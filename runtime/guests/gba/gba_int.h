@@ -118,6 +118,49 @@ typedef struct gba_ppu_sched {
     rl_event ev;
 } gba_ppu_sched;
 
+/** @brief Inclusive range of OBJ bus opportunities, numbered from one. */
+typedef struct gba_obj_burst {
+    unsigned first, last;
+    unsigned tile, units;
+    bool affine;
+    /** @brief Source position of the first visible column, stride and exclusive bounds (8.8). */
+    int u, v, du, dv, right, bottom;
+} gba_obj_burst;
+
+/** @brief One OBJ scan. The next descriptor can overlap a texture read. */
+typedef struct gba_obj_scan {
+    unsigned elapsed, index, next, extra, fetch;
+    unsigned matrix;
+    int dx, dy;
+    gba_obj_burst current, queued;
+} gba_obj_scan;
+
+/** @brief LCD reservations, independent of the renderer's register latches. */
+typedef struct gba_contend {
+    uint8_t io[0x56];
+    uint64_t sample, obj_time, write_time, next_line;
+    /** @brief Last probed LCD line and mosaic phase of the scan beginning on it. */
+    unsigned mosaic_line, mosaic_phase, tail_phase;
+    bool tick_obj;
+    uint8_t recent, older, active, early;
+    uint8_t obj_use, old_control;
+    /** @brief Unconsumed text data at write_time, in four-bit units. */
+    uint8_t pending[4];
+    unsigned character[4];
+    int8_t step[4];
+    uint16_t bus;
+    unsigned bg_hold;
+    /** @brief Affine BG2/BG3 reference and current pixel (fixed-point, modulo 2^32). */
+    uint32_t origin[4], pixel[4];
+    uint16_t tile_addr[2];
+    uint64_t palette_second;
+    bool pair_blank;
+    uint8_t reload;
+    uint8_t blank;
+    bool old_bg, short_scan;
+    gba_obj_scan scan;
+} gba_contend;
+
 /** @brief The Game Pak prefetch buffer. */
 typedef struct gba_prefetch {
     uint16_t slot[8];
@@ -186,6 +229,7 @@ struct rl_gba {
     gba_save save;
     gba_ppu ppu;
     gba_ppu_sched ps;
+    gba_contend ct;
 
     bool halt_req, stop_req, halted, in_bios;
     uint64_t dma_overlap;
@@ -286,6 +330,14 @@ bool gba_dma_quiet(const rl_gba *g, unsigned cycles);
 uint64_t gba_lcd_pos(const rl_gba *g, uint64_t t);
 
 void gba_ppu_dev_reset(rl_gba *g);
+/** @brief Power-on state of the memory contention model. */
+void gba_contend_reset(rl_gba *g);
+/** @brief Forgets the model's line state after the display position moved. */
+void gba_contend_resync(rl_gba *g);
+/** @brief Runs the model up to now, then stores a written byte of the picture unit's registers (0x04000000 to 0x04000055). */
+void gba_contend_reg(rl_gba *g, uint32_t addr, uint8_t v, uint64_t now);
+/** @brief Whether the picture unit read the memory of addr (palette RAM, video RAM or OAM) in the cycle that ends at now. */
+bool gba_contend_busy(rl_gba *g, uint32_t addr, uint64_t now);
 void gba_ppu_dev_attach(rl_gba *g);
 void gba_ppu_dev_resync(rl_gba *g);
 void gba_ppu_dev_catch_up(rl_gba *g, uint64_t to);

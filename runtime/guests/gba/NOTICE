@@ -28,6 +28,11 @@ mem.c     VRAM mirror and bitmap-mode rules, byte writes to palette, VRAM
           and OAM, the memory control register
                                    gba/ppu/memory.cpp, gba/cpu/memory.cpp
 
+contend.c uses GBATEK
+for documented hardware behavior and observations of the prior relift
+runtime as a black box for compatibility details. Those compatibility
+observations are not fresh hardware measurements.
+
 Changes found by the differential tests against NanoBoyAdvance and the
 console probe records: the prefetch buffer ends the Game Pak burst when it
 stops full (the next fetch is nonsequential), a DMA requests its interrupt
