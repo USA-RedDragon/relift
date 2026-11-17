@@ -50,6 +50,15 @@ pub fn discover(platform: &dyn Platform, config: &Config) -> Report {
     run(image, &roots, &config.hints)
 }
 
+/// Whether the instruction at `l` only goes on to the next one.
+fn falls_through(env: &Env<'_>, l: Loc) -> bool {
+    let Some(w) = env.image.fetch(l) else {
+        return false;
+    };
+    env.lift_uncached(l, w)
+        .is_ok_and(|lifted| func::falls_through(&lifted.1, l))
+}
+
 /// A code address candidate: the address, the state, the RAM copy that
 /// holds it, whether only the scan of every image word gives it, and
 /// whether that word is in another segment than the address.
@@ -151,10 +160,6 @@ struct Driver<'a> {
     moves: HashMap<u32, BTreeSet<u32>>,
     specials: RefCell<func::Specials>,
     boots: RefCell<func::Boots>,
-    /// The bytes of all table copies so far ([`MAX_TABLE_BYTES`]).
-    table_bytes: u32,
-    /// The bounds the run reached.
-    limits: BTreeSet<Limit>,
     /// Counts the changes of summaries, copies and RAM constants.
     version: u64,
     callers: HashMap<Loc, BTreeSet<Loc>>,
@@ -171,6 +176,16 @@ struct Driver<'a> {
     conc: RefCell<crate::func::Runs>,
     no_tables: BTreeSet<Loc>,
     rejected: BTreeSet<Loc>,
+    /// Instructions from which every run reaches a dead end of a rejected
+    /// candidate.
+    doomed: HashSet<Loc>,
+    /// Runs of instructions that only go on to the next one too long for
+    /// a candidate ([`func::Probe::straight`]).
+    straight_runs: RefCell<BTreeMap<(bool, u32), u32>>,
+    /// The bytes of all table copies so far ([`MAX_TABLE_BYTES`]).
+    table_bytes: u32,
+    /// The bounds the run reached.
+    limits: BTreeSet<Limit>,
     stops: BTreeSet<u32>,
     /// The address-taken tables found: base and the address after the last
     /// word read.
@@ -197,8 +212,6 @@ impl<'a> Driver<'a> {
             moves: HashMap::new(),
             specials: RefCell::new(HashMap::new()),
             boots: RefCell::new(HashMap::new()),
-            table_bytes: 0,
-            limits: BTreeSet::new(),
             version: 0,
             callers: HashMap::new(),
             site_psr: HashMap::new(),
@@ -210,6 +223,10 @@ impl<'a> Driver<'a> {
             conc,
             no_tables: BTreeSet::new(),
             rejected: BTreeSet::new(),
+            doomed: HashSet::new(),
+            straight_runs: RefCell::new(BTreeMap::new()),
+            table_bytes: 0,
+            limits: BTreeSet::new(),
             stops,
             scans: Vec::new(),
         }
@@ -300,11 +317,21 @@ impl<'a> Driver<'a> {
             }
         }
         let mut code: HashMap<u32, (u32, bool)> = HashMap::new();
+        let mut ram_code: HashMap<u32, Vec<(u16, u32, bool)>> = HashMap::new();
         for r in self.runs.values() {
             for (l, n) in &r.body {
-                if l.copy.is_none() {
-                    for i in 0..u32::from(*n) {
-                        code.insert(l.addr.wrapping_add(i), (l.addr, l.thumb));
+                for i in 0..u32::from(*n) {
+                    let a = l.addr.wrapping_add(i);
+                    match l.copy {
+                        None => {
+                            code.insert(a, (l.addr, l.thumb));
+                        }
+                        Some(c) => {
+                            let at = ram_code.entry(a).or_default();
+                            if !at.contains(&(c, l.addr, l.thumb)) {
+                                at.push((c, l.addr, l.thumb));
+                            }
+                        }
                     }
                 }
             }
@@ -407,6 +434,8 @@ impl<'a> Driver<'a> {
         self.scans.extend(scans);
         let mut added = false;
         let mut seen: HashSet<Loc> = HashSet::new();
+        let callees = RefCell::new(HashMap::new());
+        let lifts = RefCell::new(HashMap::new());
         let reached = self.reached();
         for c in cands {
             let l = c.loc();
@@ -448,21 +477,22 @@ impl<'a> Driver<'a> {
                     boots: &self.boots,
                     version: self.version,
                 };
-                func::run(&env, l, State::entry(c.thumb), &self.no_tables)
+                let probe = func::Probe {
+                    data: &data,
+                    code: &code,
+                    ram_code: &ram_code,
+                    doomed: &self.doomed,
+                    callees: &callees,
+                    depth: 0,
+                    lifts: &lifts,
+                    straight: &self.straight_runs,
+                };
+                func::probe(&env, l, &self.no_tables, &probe)
             };
-            let bad_insn = run.unresolved.iter().any(|u| {
-                matches!(
-                    u.kind,
-                    UnresolvedKind::Undefined | UnresolvedKind::OutsideCode
-                )
-            });
-            let overlap = run.body.iter().any(|(b, n)| {
-                (0..u32::from(*n)).any(|i| {
-                    let a = b.addr.wrapping_add(i);
-                    data.contains(&a) || code.get(&a).is_some_and(|c| *c != (b.addr, b.thumb))
-                })
-            });
-            if bad_insn || overlap || c.scanned && c.thumb && self.covers_arm(&run) {
+            if let Some(d) = run.dead_end {
+                self.doom(d);
+            }
+            if run.rejected || c.scanned && c.thumb && self.covers_arm(&run) {
                 self.rejected.insert(l);
                 continue;
             }
@@ -572,6 +602,22 @@ impl<'a> Driver<'a> {
         }
     }
 
+    /// Marks `end` and the instructions before it that can only fall
+    /// through to the next one as doomed.
+    fn doom(&mut self, end: Loc) {
+        let env = self.env();
+        let mut doomed = vec![end];
+        let mut l = end;
+        while let Some(addr) = l.addr.checked_sub(l.size()) {
+            l = Loc { addr, ..l };
+            if self.doomed.contains(&l) || !falls_through(&env, l) {
+                break;
+            }
+            doomed.push(l);
+        }
+        self.doomed.extend(doomed);
+    }
+
     /// Whether the instruction at `l` runs whatever the flags are, as a
     /// function's first instruction does.
     fn always_runs(&self, l: Loc) -> bool {
@@ -602,7 +648,11 @@ impl<'a> Driver<'a> {
             .body
             .keys()
             .filter(|b| b.thumb && b.addr % 4 == 2)
-            .map(|b| Loc::rom(b.addr - 2, false))
+            .map(|b| Loc {
+                addr: b.addr - 2,
+                thumb: false,
+                copy: b.copy,
+            })
             .collect();
         let arm = tops.iter().filter(|l| self.always_runs(**l)).count();
         tops.len() >= 4 && 2 * arm >= tops.len()
