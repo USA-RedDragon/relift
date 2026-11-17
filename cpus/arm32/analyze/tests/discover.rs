@@ -1294,3 +1294,108 @@ fn a_word_copied_many_constants_stops_being_followed() {
     let r = m.run(all(), arm(start));
     assert!(r.limits.contains(&Limit::WordValues));
 }
+
+const T_PUSH_LR: u16 = 0xB500;
+const T_POP_PC: u16 = 0xBD00;
+const T_NOP: u16 = 0x46C0;
+const T_UDF: u16 = 0xDE00;
+const T_CMP_R0_0: u16 = 0x2800;
+
+fn t_ldr_r0_pc(at: u32, lit: u32) -> u16 {
+    0x4800 | ((lit - ((at + 4) & !3)) >> 2) as u16
+}
+
+/// A Thumb candidate the scan of `m` gives at `at`: the word naming it
+/// sits past the code of the segment at `BASE`, which only returns.
+fn scanned(m: &mut Machine, at: u32) {
+    m.arm(BASE, &[A_BX_LR]);
+    m.arm(BASE + 0xF00, &[at | 1]);
+}
+
+#[test]
+fn a_candidate_at_the_second_half_of_a_bl_is_rejected() {
+    let mut m = Machine::new(Profile::V4t);
+    scanned(&mut m, BASE + 0x400);
+    m.thumb(BASE + 0x400, &[0xFFFF, T_BX_LR]);
+    m.arm(BASE + 0xF04, &[BASE + 0x601]);
+    m.thumb(BASE + 0x600, &[T_MOVS_R0_1, T_BX_LR]);
+    let r = m.run(all(), arm(BASE));
+    assert!(found(&r, thumb(BASE + 0x600)), "control: real Thumb code");
+    assert!(!found(&r, thumb(BASE + 0x400)));
+}
+
+#[test]
+fn a_candidate_that_runs_into_its_own_literal_is_rejected() {
+    let mut m = Machine::new(Profile::V4t);
+    let c = BASE + 0x400;
+    scanned(&mut m, c);
+    m.thumb(
+        c,
+        &[
+            t_ldr_r0_pc(c, c + 4),
+            T_NOP,
+            T_MOVS_R0_1,
+            T_MOVS_R0_1,
+            T_BX_LR,
+        ],
+    );
+    let r = m.run(all(), arm(BASE));
+    assert!(!found(&r, thumb(c)));
+}
+
+#[test]
+fn a_candidate_that_calls_no_code_is_rejected_with_its_callee() {
+    let mut m = Machine::new(Profile::V4t);
+    let c = BASE + 0x400;
+    let d = BASE + 0x500;
+    scanned(&mut m, c);
+    let bl = t_bl(c + 2, d);
+    m.thumb(c, &[T_PUSH_LR, bl[0], bl[1], T_POP_PC]);
+    m.thumb(d, &[T_UDF]);
+    let r = m.run(all(), arm(BASE));
+    assert!(!found(&r, thumb(c)));
+    assert!(!found(&r, thumb(d)));
+}
+
+/// A segment at `OTHER` of `n` bytes.
+fn big(m: &mut Machine, n: usize) {
+    m.segments.push((OTHER, vec![0; n]));
+}
+
+#[test]
+fn a_candidate_that_runs_on_without_a_branch_for_long_is_rejected() {
+    let mut m = Machine::new(Profile::V4t);
+    let n = 5000;
+    big(&mut m, 2 * n + 0x100);
+    scanned(&mut m, OTHER);
+    m.thumb(OTHER, &[T_PUSH_LR]);
+    m.thumb(OTHER + 2, &vec![T_MOVS_R0_1; n]);
+    m.thumb(OTHER + 2 + 2 * n as u32, &[T_POP_PC]);
+    let r = m.run(all(), arm(BASE));
+    assert!(!found(&r, thumb(OTHER)));
+    let short = 1000;
+    let mut s = Machine::new(Profile::V4t);
+    big(&mut s, 2 * short + 0x100);
+    scanned(&mut s, OTHER);
+    s.thumb(OTHER, &[T_PUSH_LR]);
+    s.thumb(OTHER + 2, &vec![T_MOVS_R0_1; short]);
+    s.thumb(OTHER + 2 + 2 * short as u32, &[T_POP_PC]);
+    let r = s.run(all(), arm(BASE));
+    assert!(found(&r, thumb(OTHER)), "control: a long function");
+}
+
+#[test]
+fn a_candidate_whose_run_never_ends_is_rejected() {
+    let mut m = Machine::new(Profile::V4t);
+    let units = 12_000;
+    big(&mut m, 6 * units + 0x100);
+    scanned(&mut m, OTHER);
+    m.thumb(OTHER, &[T_PUSH_LR]);
+    let body: Vec<u16> = (0..units)
+        .flat_map(|_| [T_CMP_R0_0, 0xD000, T_MOVS_R0_1])
+        .collect();
+    m.thumb(OTHER + 2, &body);
+    m.thumb(OTHER + 2 + 6 * units as u32, &[T_POP_PC]);
+    let r = m.run(all(), arm(BASE));
+    assert!(!found(&r, thumb(OTHER)));
+}

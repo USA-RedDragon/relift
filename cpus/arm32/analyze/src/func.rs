@@ -192,6 +192,15 @@ pub(crate) struct Special {
 pub(crate) type Boots = HashMap<Loc, Rc<crate::conc::Boot>>;
 
 pub(crate) type Specials = HashMap<(Loc, Args), (u64, Rc<Special>)>;
+/// The most instructions a code address candidate's run may reach: data
+/// that decodes as instructions for megabytes (text, graphics) goes on
+/// without an undefined one, and no function of a program is that large.
+const MAX_PROBE_BODY: usize = 1 << 15;
+
+/// The most instructions in a row a code address candidate's run may
+/// reach that only go on to the next one: data (graphics, text) decodes
+/// as such runs for kilobytes, compiled code branches far sooner.
+const MAX_PROBE_STRAIGHT: usize = 1 << 12;
 
 /// How deep runs of a function on its caller's constants nest.
 const MAX_SPEC_DEPTH: u8 = 3;
@@ -226,10 +235,15 @@ impl Env<'_> {
         if let Some(l) = self.cache.borrow().get(&(loc, word)) {
             return l.clone();
         }
-        let l = lift::lift_for(word, loc.addr, loc.thumb, self.image.platform.profile())
-            .map(|l| Rc::new((l.enc, relift_ir::simplify(&l.block))));
+        let l = self.lift_uncached(loc, word);
         self.cache.borrow_mut().insert((loc, word), l.clone());
         l
+    }
+
+    /// Lifts the instruction `word` at `loc` without keeping it.
+    pub(crate) fn lift_uncached(&self, loc: Loc, word: u32) -> Lifted {
+        lift::lift_for(word, loc.addr, loc.thumb, self.image.platform.profile())
+            .map(|l| Rc::new((l.enc, relift_ir::simplify(&l.block))))
     }
 
     fn summary(&self, l: Loc) -> Summary {
@@ -299,7 +313,70 @@ pub(crate) struct FnRun {
     pub outside: Vec<Loc>,
     /// Stores to constant image addresses: address and size.
     pub image_writes: Vec<(u32, u8)>,
+    /// A run under a [`Probe`] stopped: it reached an undefined
+    /// instruction or no code, or overlapped what the probe forbids.
+    pub rejected: bool,
+    /// The instruction that stopped it when any run that reaches it
+    /// stops there, whatever its state.
+    pub dead_end: Option<Loc>,
 }
+
+/// What the run of a code address candidate must not reach: the bytes
+/// discovered code reads as data, and the bytes of the instructions found,
+/// each with the address and state of the instruction that holds it. The
+/// run stops at the first such byte, undefined instruction or transfer to
+/// no code, and runs no call on constants, since it only checks.
+pub(crate) struct Probe<'a> {
+    pub data: &'a HashSet<u32>,
+    pub code: &'a HashMap<u32, (u32, bool)>,
+    /// The bytes of the instructions found in RAM copies, each with the
+    /// copy, address and state of the instruction that holds it: another
+    /// copy with the same byte there holds the same code.
+    pub ram_code: &'a HashMap<u32, Vec<(u16, u32, bool)>>,
+    /// Instructions from which every run reaches a dead end of an
+    /// earlier probe.
+    pub doomed: &'a HashSet<Loc>,
+    /// The verdicts on the callees of probes: whether their own probes
+    /// passed.
+    pub callees: &'a RefCell<HashMap<Loc, bool>>,
+    /// How many probes of callers this one runs inside.
+    pub depth: u8,
+    /// The instructions earlier probes lifted.
+    pub lifts: &'a RefCell<HashMap<(Loc, u32), Lifted>>,
+    /// Runs of instructions that only go on to the next one, found by
+    /// probes that reached too many of them: state and first address to
+    /// the address past the run (or past where its scan stopped).
+    pub straight: &'a RefCell<BTreeMap<(bool, u32), u32>>,
+}
+
+/// The most instructions a probe keeps lifted for later probes; past it
+/// they start over.
+const MAX_PROBE_LIFTS: usize = 1 << 20;
+
+/// Whether `block`, the instruction at `l`, only goes on to the next
+/// one: it transfers nowhere else and writes neither the program counter
+/// nor the state.
+pub(crate) fn falls_through(block: &relift_ir::Block, l: Loc) -> bool {
+    block.exit.flow == Flow::Jump
+        && block.exit.next == relift_ir::Next::Const(u64::from(l.addr.wrapping_add(l.size())))
+        && !block
+            .insts
+            .iter()
+            .any(|i| matches!(i.op, relift_ir::Op::Set(r, _) if r == regs::T))
+}
+
+/// How many instructions that only go on to the next one follow `loc`
+/// (itself one of them), as far as a run probes recorded knows.
+fn straight_ahead(p: &Probe<'_>, loc: Loc) -> Option<usize> {
+    let runs = p.straight.borrow();
+    let (&(thumb, first), &end) = runs.range(..=(loc.thumb, loc.addr)).next_back()?;
+    (thumb == loc.thumb && first <= loc.addr && loc.addr < end)
+        .then(|| ((end - loc.addr) / loc.size()) as usize)
+}
+
+/// How deep the probes of a candidate's callees nest; a callee deeper
+/// down passes unchecked.
+const MAX_PROBE_DEPTH: u8 = 3;
 
 struct Run<'a> {
     env: &'a Env<'a>,
@@ -311,6 +388,16 @@ struct Run<'a> {
     work: Vec<(Loc, Flags)>,
     changes: HashMap<(Loc, Flags), u32>,
     no_tables: &'a BTreeSet<Loc>,
+    probe: Option<&'a Probe<'a>>,
+    /// For a probe: the bytes of the instructions it reached and of the
+    /// literals it loaded relative to the program counter. Compiled code
+    /// never runs its own literal pool, so a probe whose two overlap runs
+    /// through data.
+    own_code: HashSet<u32>,
+    own_literals: HashSet<u32>,
+    /// For a probe: how many instructions that only go on to the next one
+    /// lead up to each instruction reached.
+    straight: HashMap<Loc, usize>,
 }
 
 /// The condition flags N, Z, C and V: states with different known flags
@@ -445,6 +532,32 @@ pub(crate) fn run(
     entry_state: State,
     no_tables: &BTreeSet<Loc>,
 ) -> FnRun {
+    run_with(env, entry, entry_state, no_tables, None)
+}
+
+/// Runs a code address candidate at `entry` under `probe`.
+pub(crate) fn probe(
+    env: &Env<'_>,
+    entry: Loc,
+    no_tables: &BTreeSet<Loc>,
+    probe: &Probe<'_>,
+) -> FnRun {
+    run_with(
+        env,
+        entry,
+        State::entry(entry.thumb),
+        no_tables,
+        Some(probe),
+    )
+}
+
+fn run_with<'a>(
+    env: &'a Env<'a>,
+    entry: Loc,
+    entry_state: State,
+    no_tables: &'a BTreeSet<Loc>,
+    probe: Option<&'a Probe<'a>>,
+) -> FnRun {
     let mut r = Run {
         env,
         entry,
@@ -455,6 +568,10 @@ pub(crate) fn run(
         work: Vec::new(),
         changes: HashMap::new(),
         no_tables,
+        probe,
+        own_code: HashSet::new(),
+        own_literals: HashSet::new(),
+        straight: HashMap::new(),
     };
     r.add(entry, entry_state);
     r.explore();
@@ -499,8 +616,129 @@ pub(crate) fn locs(
 }
 
 impl Run<'_> {
+    fn lift(&self, loc: Loc, word: u32) -> Lifted {
+        if self.probe.is_none() {
+            return self.env.lift(loc, word);
+        }
+        if let Some(l) = self.env.cache.borrow().get(&(loc, word)) {
+            return l.clone();
+        }
+        let Some(p) = self.probe else {
+            return self.env.lift(loc, word);
+        };
+        let mut lifts = p.lifts.borrow_mut();
+        if lifts.len() >= MAX_PROBE_LIFTS {
+            lifts.clear();
+        }
+        lifts
+            .entry((loc, word))
+            .or_insert_with(|| self.env.lift_uncached(loc, word))
+            .clone()
+    }
+
     fn unresolved(&mut self, at: Loc, kind: UnresolvedKind, detail: String) {
+        if self.probe.is_some()
+            && matches!(
+                kind,
+                UnresolvedKind::Undefined | UnresolvedKind::OutsideCode
+            )
+        {
+            self.reject();
+        }
         self.out.unresolved.push(Unresolved { at, kind, detail });
+    }
+
+    /// Whether the Thumb instruction at `loc` is the second half of a
+    /// `BL` with an offset and the halfword before it is no first half:
+    /// code only reaches it by falling through from that first half (a
+    /// second half with offset zero is a call through `lr`).
+    fn lone_bl_suffix(&self, loc: Loc, word: u32, enc: Encoding) -> bool {
+        enc == Encoding::BLSUF_T1
+            && word & 0x7FF != 0
+            && !self
+                .env
+                .image
+                .fetch(Loc {
+                    addr: loc.addr.wrapping_sub(2),
+                    ..loc
+                })
+                .is_some_and(|w| w & 0xF800 == 0xF000)
+    }
+
+    /// Whether `callee`, called from a probe's run, is code: an entry, or
+    /// a callee whose own probe passes.
+    fn callee_passes(&self, p: &Probe<'_>, callee: Loc) -> bool {
+        if callee.copy.is_some()
+            || self.env.entries.contains(&callee)
+            || p.depth >= MAX_PROBE_DEPTH
+            || callee == self.entry
+        {
+            return true;
+        }
+        if let Some(v) = p.callees.borrow().get(&callee) {
+            return *v;
+        }
+        p.callees.borrow_mut().insert(callee, true);
+        let inner = Probe {
+            depth: p.depth + 1,
+            ..*p
+        };
+        let ok = !probe(self.env, callee, self.no_tables, &inner).rejected;
+        p.callees.borrow_mut().insert(callee, ok);
+        ok
+    }
+
+    /// Records the run of `n` instructions that only go on to the next
+    /// one ending at `last`, and how far it goes on past `last`.
+    fn note_straight(&self, p: &Probe<'_>, last: Loc, n: usize) {
+        if last.copy.is_some() {
+            return;
+        }
+        let size = last.size();
+        let first = last.addr.wrapping_sub((n as u32 - 1) * size);
+        let mut l = Loc {
+            addr: last.addr.wrapping_add(size),
+            ..last
+        };
+        for _ in 0..MAX_PROBE_STRAIGHT {
+            let Some(w) = self.env.image.fetch(l) else {
+                break;
+            };
+            let Ok(lifted) = self.lift(l, w) else { break };
+            if !falls_through(&lifted.1, l) {
+                break;
+            }
+            l.addr = l.addr.wrapping_add(size);
+        }
+        p.straight.borrow_mut().insert((last.thumb, first), l.addr);
+    }
+
+    /// Whether the byte at `a` of the instruction at `loc`, in a RAM copy,
+    /// belongs to another instruction found in a copy that holds the same
+    /// byte there.
+    fn overlaps_copy_code(&self, p: &Probe<'_>, loc: Loc, a: u32) -> bool {
+        let Some(c) = loc.copy else {
+            return false;
+        };
+        let Some(at) = p.ram_code.get(&a) else {
+            return false;
+        };
+        let mine = self.env.image.read(Some(c), a, 1);
+        at.iter().any(|&(o, addr, thumb)| {
+            (addr, thumb) != (loc.addr, loc.thumb)
+                && (o == c || self.env.image.read(Some(o), a, 1) == mine)
+        })
+    }
+
+    fn dead_end(&mut self, loc: Loc) {
+        if self.probe.is_some() {
+            self.out.dead_end = Some(loc);
+        }
+    }
+
+    fn reject(&mut self) {
+        self.out.rejected = true;
+        self.work.clear();
     }
 
     fn succ(&mut self, from: Loc, to: Loc, st: State) {
@@ -544,6 +782,9 @@ impl Run<'_> {
 
     fn explore(&mut self) {
         while let Some(key) = self.work.pop() {
+            if self.out.rejected {
+                break;
+            }
             let Some(st) = self.states.get(&key).cloned() else {
                 continue;
             };
@@ -552,19 +793,59 @@ impl Run<'_> {
     }
 
     fn step(&mut self, loc: Loc, st: &State) {
+        if let Some(p) = self.probe
+            && loc.copy.is_none()
+            && let Some(ahead) = straight_ahead(p, loc)
+            && self.straight.get(&loc).copied().unwrap_or(0) + ahead > MAX_PROBE_STRAIGHT
+        {
+            self.reject();
+            return;
+        }
+        if self.probe.is_some_and(|p| p.doomed.contains(&loc)) {
+            self.reject();
+            return;
+        }
         let Some(word) = self.env.image.fetch(loc) else {
+            self.dead_end(loc);
             self.unresolved(loc, UnresolvedKind::OutsideCode, "no code bytes".to_owned());
             return;
         };
-        let lifted = match self.env.lift(loc, word) {
+        let lifted = match self.lift(loc, word) {
             Ok(l) => l,
             Err(e) => {
+                self.dead_end(loc);
                 self.unresolved(loc, UnresolvedKind::Undefined, e.to_string());
                 return;
             }
         };
         let (enc, block) = &*lifted;
         self.out.body.insert(loc, loc.size() as u8);
+        if self.probe.is_some() {
+            let runs_literal = (0..loc.size()).any(|i| {
+                let a = loc.addr.wrapping_add(i);
+                self.own_code.insert(a);
+                self.own_literals.contains(&a)
+            });
+            if runs_literal || self.out.body.len() > MAX_PROBE_BODY {
+                self.reject();
+                return;
+            }
+        }
+        if let Some(p) = self.probe
+            && (self.lone_bl_suffix(loc, word, *enc)
+                || (0..loc.size()).any(|i| {
+                    let a = loc.addr.wrapping_add(i);
+                    p.data.contains(&a)
+                        || p.code.get(&a).is_some_and(|c| *c != (loc.addr, loc.thumb))
+                        || self.overlaps_copy_code(p, loc, a)
+                }))
+        {
+            self.dead_end(loc);
+            {
+                self.reject();
+            }
+            return;
+        }
         let fall = Self::fall_loc(loc);
         if matches!(enc, Encoding::SVC_A1 | Encoding::SVC_T1) {
             let number = if loc.thumb {
@@ -610,6 +891,34 @@ impl Run<'_> {
             self.out.writes_psr = true;
         }
         let out = eval::eval(block, loc, st, self.env.image, literal, None);
+        if let Some(p) = self.probe
+            && falls_through(block, loc)
+        {
+            let n = self.straight.get(&loc).copied().unwrap_or(0) + 1;
+            if n > MAX_PROBE_STRAIGHT {
+                self.note_straight(p, loc, n);
+                {
+                    self.reject();
+                }
+                return;
+            }
+            let e = self.straight.entry(fall).or_insert(0);
+            *e = (*e).max(n);
+        }
+        if self.probe.is_some() && literal && out.may_run {
+            let mut hit = false;
+            for &(a, n) in &out.data {
+                for i in 0..u32::from(n) {
+                    let b = a.wrapping_add(i);
+                    self.own_literals.insert(b);
+                    hit |= self.own_code.contains(&b);
+                }
+            }
+            if hit {
+                self.reject();
+                return;
+            }
+        }
         if out.may_skip {
             self.succ(loc, fall, st.clone());
         }
@@ -1065,6 +1374,12 @@ impl Run<'_> {
                 Summary::opaque()
             };
         }
+        if let Some(p) = self.probe
+            && callees.iter().any(|c| !self.callee_passes(p, *c))
+        {
+            self.reject();
+            return;
+        }
         for callee in callees {
             self.out.edges.push(Edge {
                 site,
@@ -1315,6 +1630,9 @@ impl Run<'_> {
     /// with the constants in `r0`-`r12`; what it writes to RAM becomes
     /// copies.
     fn constant_call(&mut self, site: Loc, callee: Loc, st: &State) -> bool {
+        if self.probe.is_some() {
+            return false;
+        }
         let args: Args = std::array::from_fn(|i| st.reg(i as u8));
         let ks: Vec<u32> = args.iter().filter_map(|a| a.k32()).collect();
         let ram: BTreeSet<u32> = ks
@@ -1358,7 +1676,8 @@ impl Run<'_> {
     /// arguments on to a writer: the callee is run again with them, and
     /// the copies and constant stores that run finds are this run's.
     fn special(&mut self, callee: Loc, st: &State) {
-        if self.env.depth >= MAX_SPEC_DEPTH
+        if self.probe.is_some()
+            || self.env.depth >= MAX_SPEC_DEPTH
             || !(0..13u8).any(|r| {
                 st.reg(r)
                     .k32()
@@ -1845,7 +2164,7 @@ impl Run<'_> {
     /// The register and bound of a compare with an immediate at `l`.
     fn compare(&self, l: Loc) -> Option<(u8, u32)> {
         let w = self.env.image.fetch(l)?;
-        let (enc, _) = &*self.env.lift(l, w).ok()?;
+        let (enc, _) = &*self.lift(l, w).ok()?;
         match enc {
             Encoding::CMP_i_T1 => Some((((w >> 8) & 7) as u8, w & 0xFF)),
             Encoding::CMP_i_A1 if w >> 28 == 0xE => {
@@ -1862,7 +2181,7 @@ impl Run<'_> {
         let Some(w) = self.env.image.fetch(l) else {
             return false;
         };
-        let Ok(lifted) = self.env.lift(l, w) else {
+        let Ok(lifted) = self.lift(l, w) else {
             return false;
         };
         let b = &lifted.1;
@@ -1882,7 +2201,7 @@ impl Run<'_> {
     /// reads no memory.
     fn index_jump(&self, site: Loc) -> Option<(u32, u32)> {
         let w = self.env.image.fetch(site)?;
-        let lifted = self.env.lift(site, w).ok()?;
+        let lifted = self.lift(site, w).ok()?;
         let at = |k: u32| {
             let mut st = State::entry(site.thumb);
             for r in &mut st.regs[..15] {
@@ -1905,7 +2224,7 @@ impl Run<'_> {
         let Some(w) = self.env.image.fetch(l) else {
             return false;
         };
-        let Ok(lifted) = self.env.lift(l, w) else {
+        let Ok(lifted) = self.lift(l, w) else {
             return false;
         };
         let b = &lifted.1;
@@ -1946,7 +2265,7 @@ impl Run<'_> {
     /// The condition field of a conditional instruction at `l`.
     fn condition(&self, l: Loc) -> Option<u32> {
         let w = self.env.image.fetch(l)?;
-        let (enc, _) = &*self.env.lift(l, w).ok()?;
+        let (enc, _) = &*self.lift(l, w).ok()?;
         let c = match enc {
             Encoding::B_T1 => (w >> 8) & 0xF,
             _ if !l.thumb => w >> 28,
@@ -1973,7 +2292,7 @@ impl Run<'_> {
         let mut l = from;
         for _ in 0..32 {
             let w = self.env.image.fetch(l).ok_or(())?;
-            let lifted = self.env.lift(l, w).map_err(|_| ())?;
+            let lifted = self.lift(l, w).map_err(|_| ())?;
             let out = eval::eval(&lifted.1, l, &st, self.env.image, true, None);
             if out.may_skip && out.may_run {
                 return Err(());
