@@ -97,7 +97,10 @@ impl Abs {
     /// The least value that covers both. Two addresses in one memory
     /// region, a multiple of four apart and at most 4 KiB apart, join to
     /// a table index from the lower one: of the two entries for two
-    /// constants, not bounded once an index is involved (a loop).
+    /// constants, not bounded once an index is involved (a loop). An
+    /// unbounded index that would move its base down is unknown instead,
+    /// so a loop that walks a pointer down settles at once rather than
+    /// one stride per pass.
     pub(crate) fn join(self, o: Abs) -> Abs {
         if self == o {
             return self;
@@ -116,6 +119,15 @@ impl Abs {
         let (Some((a, sa, la)), Some((b, sb, lb))) = (span(self), span(o)) else {
             return Abs::Top;
         };
+        let unbounded = |x: Abs| {
+            matches!(
+                x,
+                Abs::Idx { n: UNBOUNDED, .. } | Abs::Tab { n: UNBOUNDED, .. }
+            )
+        };
+        if unbounded(self) && b < a || unbounded(o) && a < b {
+            return Abs::Top;
+        }
         if la != lb {
             return Abs::Top;
         }
@@ -337,16 +349,28 @@ mod tests {
 
     #[test]
     fn a_register_that_still_changes_joins_to_unknown_when_widening() {
-        let idx = |base| Abs::Idx {
-            base,
-            stride: 4,
+        let idx = |stride| Abs::Idx {
+            base: 0x0200_0040,
+            stride,
             n: UNBOUNDED,
         };
-        let mut a = state(idx(0x0200_0044));
-        assert!(a.merge(&state(idx(0x0200_0040)), true));
+        let mut a = state(idx(8));
+        assert!(a.merge(&state(idx(4)), true));
         assert_eq!(a.regs[0], Abs::Top);
-        let mut b = state(idx(0x0200_0044));
-        assert!(b.merge(&state(idx(0x0200_0040)), false));
-        assert_eq!(b.regs[0], idx(0x0200_0040));
+        let mut b = state(idx(8));
+        assert!(b.merge(&state(idx(4)), false));
+        assert_eq!(b.regs[0], idx(4));
+    }
+
+    #[test]
+    fn an_unbounded_index_does_not_move_its_base_down() {
+        let i = Abs::Idx {
+            base: 0x0800_1000,
+            stride: 8,
+            n: UNBOUNDED,
+        };
+        assert_eq!(i.join(Abs::K(0x0800_1010)), i);
+        assert_eq!(i.join(Abs::K(0x0800_0FF8)), Abs::Top);
+        assert_eq!(Abs::K(0x0800_0FF8).join(i), Abs::Top);
     }
 }
