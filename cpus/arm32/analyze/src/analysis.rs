@@ -29,6 +29,8 @@ const MAX_TABLE_BYTES: u32 = 1 << 20;
 /// a new constant after every run of its writer, and each one runs its
 /// readers again.
 const MAX_WORD_VALUES: usize = 64;
+/// How many calls down [`Driver::next_queued`] follows queued callees.
+const MAX_CALLEE_HOPS: usize = 64;
 
 /// Finds the functions of the code on `platform` reachable from the
 /// roots of `config`, and from its seeds: entries when they open a stack
@@ -957,8 +959,29 @@ impl<'a> Driver<'a> {
         any
     }
 
+    /// The next function to run: the first queued one, or a queued
+    /// function it calls, followed down at most [`MAX_CALLEE_HOPS`]
+    /// calls, so that callees settle before their callers run again.
+    fn next_queued(&mut self) -> Option<Loc> {
+        let mut f = self.queue.pop_first()?;
+        for _ in 0..MAX_CALLEE_HOPS {
+            let Some(c) = self.runs.get(&f).and_then(|r| {
+                r.edges
+                    .iter()
+                    .map(|e| e.target)
+                    .find(|t| *t != f && self.queue.contains(t))
+            }) else {
+                break;
+            };
+            self.queue.remove(&c);
+            self.queue.insert(f);
+            f = c;
+        }
+        Some(f)
+    }
+
     fn solve(&mut self) {
-        while let Some(f) = self.queue.pop_first() {
+        while let Some(f) = self.next_queued() {
             let n = self.run_count.entry(f).or_insert(0);
             *n += 1;
             if *n > MAX_RUNS_PER_FUNCTION {
