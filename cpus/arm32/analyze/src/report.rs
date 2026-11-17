@@ -238,6 +238,17 @@ pub enum Limit {
     WordValues,
 }
 
+impl Limit {
+    /// The lowercase name.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Limit::TableCopies => "table-copies",
+            Limit::WordValues => "word-values",
+        }
+    }
+}
+
 /// The analysis of one image.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Report {
