@@ -289,6 +289,13 @@ pub trait Frontend {
         None
     }
 
+    /// Whether every sync point finds its budget spent, so the sync call
+    /// is made with no test of the budget: a guest whose runtime opens each
+    /// instruction with a budget of zero and syncs after it.
+    fn sync_always(&self) -> bool {
+        false
+    }
+
     /// The registers [`Frontend::fp`] expressions read or write (the FP
     /// control and status registers).
     fn fp_state(&self) -> Vec<Reg>;

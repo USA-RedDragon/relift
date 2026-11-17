@@ -304,12 +304,19 @@ pub(crate) fn preempt(clk: &str) -> String {
 
 /// The statements of a sync point: when the budget is spent, run `store`
 /// (the context stores), call `rl_sync` (or the frontend's
-/// [`Frontend::sync_call`]) with the exit target `next` and run `reload`.
+/// [`Frontend::sync_call`]) with the exit target `next` and run `reload`;
+/// with [`Frontend::sync_always`], with no test of the budget.
 pub(crate) fn sync(fe: &dyn Frontend, b: &Block, next: &str, store: &str, reload: &str) -> String {
     let call = fe
         .sync_call(b, next)
         .unwrap_or_else(|| format!("rl_sync(c, mem, {next})"));
-    format!("    RL_E_BP({next}, {store}, {reload});\n    RL_E_SYNC({store}, {call}, {reload});\n")
+    let bp = format!("    RL_E_BP({next}, {store}, {reload});\n");
+    if fe.sync_always() {
+        return format!(
+            "{bp}    {store}\n    if (RL_UNLIKELY({call}))\n        return RL_PENDING;\n    {reload}\n"
+        );
+    }
+    format!("{bp}    RL_E_SYNC({store}, {call}, {reload});\n")
 }
 
 #[cfg(test)]
