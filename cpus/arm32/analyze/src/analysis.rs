@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::config::Config;
@@ -145,6 +146,35 @@ fn run(mut image: Image<'_>, roots: &[Loc], hints: &[Loc]) -> Report {
     d.report()
 }
 
+/// Facts that changed: the summaries of these functions, the constants
+/// stored at these RAM words, these image bytes becoming variables, and
+/// new copies (destination and length).
+#[derive(Default)]
+struct Changes {
+    summaries: HashSet<Loc>,
+    words: HashSet<u32>,
+    bytes: HashSet<u32>,
+    copies: Vec<(u32, u32)>,
+}
+
+impl Changes {
+    /// Whether a run that used `d` may find more now.
+    fn touch(&self, d: &func::Deps) -> bool {
+        d.callees.iter().any(|l| self.summaries.contains(l))
+            || d.reads.iter().any(|a| self.words.contains(a))
+            || d.data
+                .iter()
+                .any(|&(a, n)| (0..u32::from(n)).any(|i| self.bytes.contains(&a.wrapping_add(i))))
+            || !self.copies.is_empty()
+                && (d.ram_no_copy
+                    || d.ram.iter().any(|&a| {
+                        self.copies
+                            .iter()
+                            .any(|&(dst, len)| a.wrapping_sub(dst) < len)
+                    }))
+    }
+}
+
 struct Driver<'a> {
     image: Image<'a>,
     roots: BTreeMap<Loc, Origin>,
@@ -160,8 +190,6 @@ struct Driver<'a> {
     moves: HashMap<u32, BTreeSet<u32>>,
     specials: RefCell<func::Specials>,
     boots: RefCell<func::Boots>,
-    /// Counts the changes of summaries, copies and RAM constants.
-    version: u64,
     callers: HashMap<Loc, BTreeSet<Loc>>,
     /// The mode, masks, SPSRs and banked registers at each call site of a
     /// function, by function and site.
@@ -186,6 +214,9 @@ struct Driver<'a> {
     table_bytes: u32,
     /// The bounds the run reached.
     limits: BTreeSet<Limit>,
+    /// The facts changed since the runs on callers' constants were last
+    /// brought up to date.
+    changes: Changes,
     stops: BTreeSet<u32>,
     /// The address-taken tables found: base and the address after the last
     /// word read.
@@ -212,7 +243,6 @@ impl<'a> Driver<'a> {
             moves: HashMap::new(),
             specials: RefCell::new(HashMap::new()),
             boots: RefCell::new(HashMap::new()),
-            version: 0,
             callers: HashMap::new(),
             site_psr: HashMap::new(),
             entry_psr: HashMap::new(),
@@ -227,6 +257,7 @@ impl<'a> Driver<'a> {
             straight_runs: RefCell::new(BTreeMap::new()),
             table_bytes: 0,
             limits: BTreeSet::new(),
+            changes: Changes::default(),
             stops,
             scans: Vec::new(),
         }
@@ -475,7 +506,6 @@ impl<'a> Driver<'a> {
                     depth: 0,
                     specials: &self.specials,
                     boots: &self.boots,
-                    version: self.version,
                 };
                 let probe = func::Probe {
                     data: &data,
@@ -531,8 +561,8 @@ impl<'a> Driver<'a> {
             }
         }
         for t in twins {
+            self.changes.copies.push((t.dst, t.len()));
             self.image.copies.push(t);
-            self.version += 1;
         }
     }
 
@@ -598,7 +628,6 @@ impl<'a> Driver<'a> {
             depth: 0,
             specials: &self.specials,
             boots: &self.boots,
-            version: self.version,
         }
     }
 
@@ -663,6 +692,9 @@ impl<'a> Driver<'a> {
     fn settle(&mut self) {
         loop {
             self.solve();
+            while self.refresh_specials() {
+                self.solve();
+            }
             if !self.address_taken() && !self.rewritten() {
                 break;
             }
@@ -860,6 +892,7 @@ impl<'a> Driver<'a> {
             return u16::try_from(i).ok();
         }
         let i = u16::try_from(self.image.copies.len()).ok()?;
+        let len = bytes.len() as u32;
         self.image.copies.push(RamCopy {
             site,
             kind: CopyKind::Rewrite(b),
@@ -867,8 +900,61 @@ impl<'a> Driver<'a> {
             dst,
             bytes: Arc::from(bytes),
         });
-        self.version += 1;
+        self.changes.copies.push((dst, len));
         Some(i)
+    }
+
+    /// Runs again the runs on callers' constants that used older facts,
+    /// until none changes; queues the functions that took the findings of
+    /// one that changed. Whether any was queued.
+    fn refresh_specials(&mut self) -> bool {
+        let changes = std::mem::take(&mut self.changes);
+        for s in self.specials.borrow_mut().values_mut() {
+            s.stale |= changes.touch(&s.deps);
+        }
+        let mut changed: HashSet<func::SpecialKey> = HashSet::new();
+        loop {
+            let stale: Vec<(func::SpecialKey, crate::val::Psr, u8)> = self
+                .specials
+                .borrow()
+                .iter()
+                .filter(|(_, s)| s.stale)
+                .map(|(k, s)| (*k, s.psr.clone(), s.depth))
+                .collect();
+            if stale.is_empty() {
+                break;
+            }
+            let mut round: HashSet<func::SpecialKey> = HashSet::new();
+            for (k, psr, depth) in stale {
+                let (sp, deps) = func::run_special(&self.env(), k, &psr, depth, &self.no_tables);
+                let mut map = self.specials.borrow_mut();
+                let Some(e) = map.get_mut(&k) else { continue };
+                e.stale = false;
+                e.deps = deps;
+                if *e.special != sp {
+                    e.special = Rc::new(sp);
+                    round.insert(k);
+                }
+            }
+            if round.is_empty() {
+                break;
+            }
+            for e in self.specials.borrow_mut().values_mut() {
+                if e.special.uses.iter().any(|u| round.contains(u)) {
+                    e.stale = true;
+                }
+            }
+            changed.extend(round);
+        }
+        let users: Vec<Loc> = self
+            .runs
+            .iter()
+            .filter(|(_, r)| r.specials_used.iter().any(|k| changed.contains(k)))
+            .map(|(l, _)| *l)
+            .collect();
+        let any = !users.is_empty();
+        self.queue.extend(users);
+        any
     }
 
     fn solve(&mut self) {
@@ -892,7 +978,6 @@ impl<'a> Driver<'a> {
                     depth: 0,
                     specials: &self.specials,
                     boots: &self.boots,
-                    version: self.version,
                 };
                 let mut st = State::entry(f.thumb);
                 let edges_only =
@@ -930,7 +1015,7 @@ impl<'a> Driver<'a> {
             None => new,
         };
         if self.summaries.get(&f) != Some(&sum) {
-            self.version += 1;
+            self.changes.summaries.insert(f);
             self.summaries.insert(f, sum);
             if let Some(cs) = self.callers.get(&f) {
                 self.queue.extend(cs.iter().copied());
@@ -1005,7 +1090,7 @@ impl<'a> Driver<'a> {
                     });
                 }
                 self.image.copies.push(c.clone());
-                self.version += 1;
+                self.changes.copies.push((c.dst, c.len()));
                 new_copy = true;
                 new_ranges.push((c.dst, c.len()));
                 for (i, w) in c.bytes.as_chunks::<4>().0.iter().enumerate() {
@@ -1022,7 +1107,7 @@ impl<'a> Driver<'a> {
         }
         for &a in &run.ptr_open {
             if self.open.insert(a) {
-                self.version += 1;
+                self.changes.words.insert(a);
                 if let Some(rs) = self.readers.get(&a) {
                     self.queue.extend(rs.iter().copied());
                 }
@@ -1073,7 +1158,7 @@ impl<'a> Driver<'a> {
         if new.is_empty() {
             return;
         }
-        self.version += 1;
+        self.changes.bytes.extend(new.iter().copied());
         let readers: Vec<Loc> = self
             .runs
             .iter()
@@ -1098,7 +1183,7 @@ impl<'a> Driver<'a> {
             if vals.len() >= MAX_WORD_VALUES {
                 self.limits.insert(Limit::WordValues);
                 if self.open.insert(a) {
-                    self.version += 1;
+                    self.changes.words.insert(a);
                     if let Some(rs) = self.readers.get(&a) {
                         self.queue.extend(rs.iter().copied());
                     }
@@ -1106,7 +1191,7 @@ impl<'a> Driver<'a> {
                 continue;
             }
             vals.insert(v);
-            self.version += 1;
+            self.changes.words.insert(a);
             if let Some(rs) = self.readers.get(&a) {
                 self.queue.extend(rs.iter().copied());
             }
