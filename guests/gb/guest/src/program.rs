@@ -593,6 +593,59 @@ pub fn every_unit(rom: &[u8]) -> Vec<u32> {
     std::iter::once(FIXED).chain(first..banks.max(2)).collect()
 }
 
+/// The instructions of the units `keys` whose operand bytes lie past the
+/// end of their window (an instruction at `$3FFF` reads its operand from
+/// the bank mapped at `$4000`, one at `$7FFF` from video RAM), each lifted
+/// alone with its operands read as it runs, as RAM code is.
+fn window_edges(
+    rom: &[u8],
+    groups: &BTreeMap<u32, Vec<(Loc, Lifts)>>,
+    keys: &[u32],
+) -> Vec<(Loc, Lifts)> {
+    let fe = Gb::live();
+    let mut out = Vec::new();
+    for &key in keys {
+        let (bank, hi) = if key == FIXED {
+            (0u16, 0x4000u16)
+        } else {
+            let Ok(b) = u16::try_from(key) else { continue };
+            (b, 0x8000)
+        };
+        let held: BTreeSet<u64> = groups
+            .get(&key)
+            .into_iter()
+            .flatten()
+            .flat_map(|(_, f)| f.blocks.iter().map(|(pc, ..)| *pc))
+            .collect();
+        for addr in hi - 2..hi {
+            let l = Loc { bank, addr };
+            let Some(&op) = bytes_at(rom, l).and_then(|b| b.first()) else {
+                continue;
+            };
+            if held.contains(&u64::from(addr))
+                || op == 0xCB
+                || addr + u16::from(relift_cpu_sm83::BASE[usize::from(op)].length) <= hi
+            {
+                continue;
+            }
+            let pc = u64::from(addr);
+            let blocks: Vec<_> = lift_one(
+                &fe,
+                &[op, 0, 0],
+                pc,
+                (key != FIXED).then_some(u64::from(key)),
+            )
+            .into_iter()
+            .filter(|(at, r, _)| *at == pc && r.is_ok())
+            .collect();
+            if !blocks.is_empty() {
+                out.push((l, Lifts { blocks, span: 1 }));
+            }
+        }
+    }
+    out
+}
+
 /// Functions over every address of the units `keys` (a bank, or [`FIXED`])
 /// that starts an instruction the bytes decode to and no function of the
 /// unit lifts: a superset of the code there, entered at any instruction.
@@ -688,6 +741,9 @@ pub fn lift_superset(
         if !l.blocks.is_empty() {
             groups.entry(unit_key(entry)).or_default().push((entry, l));
         }
+    }
+    for (entry, l) in window_edges(rom, &groups, keys) {
+        groups.entry(unit_key(entry)).or_default().push((entry, l));
     }
     for (key, addr) in sleds {
         match lifted.sleds.last_mut() {
@@ -1424,6 +1480,28 @@ mod tests {
             .collect();
         assert!(c.contains("gb_b007_4000"), "{c}");
         assert!(l.unlifted.is_empty());
+    }
+
+    #[test]
+    fn an_instruction_across_the_end_of_a_window_reads_its_operands_as_it_runs() {
+        let mut r = rom();
+        r[0x3FFF] = 0xE0;
+        r[0x7FFE] = 0xC3;
+        let report = relift_gb_analyze::analyze(&r).expect("analyzes");
+        let l = lift_superset(&r, &report, &[], [0; 32], &every_unit(&r));
+        let text = |bank: u32| -> String {
+            l.units
+                .iter()
+                .filter(|u| u.bank == bank)
+                .flat_map(|u| &u.output.files)
+                .map(|f| f.text.as_str())
+                .collect()
+        };
+        let fixed = text(FIXED);
+        assert!(fixed.contains("L_3fff: {"), "{fixed}");
+        assert!(fixed.contains("rl_gb_operand(c, "), "{fixed}");
+        let bank = text(1);
+        assert!(bank.contains("L_7ffe: {"), "{bank}");
     }
 
     #[test]
