@@ -217,6 +217,7 @@ fn functions_text_and_strict() {
         &["functions", path(&bad), "--json", "--summary"],
     ));
     assert_eq!(v["unresolved_by_kind"]["indirect-jump"], 1);
+    assert_eq!(v["limits"], serde_json::json!([]));
     assert_eq!(v["functions"].as_array().map(Vec::len), Some(0));
 }
 

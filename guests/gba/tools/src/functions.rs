@@ -160,6 +160,7 @@ fn to_json(report: &Report, summary: bool, instructions: bool) -> Value {
         "swis": report.swis.iter().map(|s| json!({"site": loc_json(s.site), "number": s.number})).collect::<Vec<_>>(),
         "data": report.data.iter().map(|(a, n)| json!([a, n])).collect::<Vec<_>>(),
         "conflicts": report.conflicts.iter().map(|l| loc_json(*l)).collect::<Vec<_>>(),
+        "limits": report.limits.iter().map(|l| l.name()).collect::<Vec<_>>(),
         "unresolved_by_kind": kinds,
         "unresolved": report.unresolved.iter().map(|u| json!({
             "at": loc_json(u.at), "kind": u.kind.name(), "detail": u.detail,
@@ -212,6 +213,10 @@ fn print_text(report: &Report, summary: bool) -> Result<(), BoxError> {
                 if f.returns { "" } else { ", no return" }
             )?;
         }
+    }
+    if !report.limits.is_empty() {
+        let names: Vec<&str> = report.limits.iter().map(|l| l.name()).collect();
+        writeln!(out, "limits reached: {}", names.join(", "))?;
     }
     let kinds = report.unresolved_by_kind();
     if !kinds.is_empty() {
