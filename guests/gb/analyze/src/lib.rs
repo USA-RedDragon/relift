@@ -26,6 +26,10 @@
 //!   is run again inside each caller with the caller's values.
 //! - A pure helper, such as a multiply, is evaluated for every value of an
 //!   unknown index byte, so a table indexed through it keeps its bound.
+//! - A RAM cell a bank-register write stores the same value to is the
+//!   bank's shadow: a path that compares the shadow with a value and finds
+//!   them equal (a bank switch that skips the bank already mapped) has that
+//!   bank mapped.
 //!
 //! Discovery repeats until no new code, store or table appears.
 //!

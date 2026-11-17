@@ -979,3 +979,24 @@ fn a_location_seen_at_run_time_is_a_root() {
         Origin::Seen
     ));
 }
+
+#[test]
+fn a_bank_switch_that_skips_a_bank_already_mapped_keeps_the_bank_known() {
+    let r = Cart::new(0x19, 0x02)
+        .put(
+            0,
+            0x150,
+            &[0x3E, 0x02, 0xCD, 0x00, 0x02, 0xCD, 0x00, 0x40, 0x18, 0xFE],
+        )
+        .put(
+            0,
+            0x200,
+            &[
+                0x4F, 0xFA, 0xA7, 0xC0, 0xB9, 0xC8, 0x79, 0xEA, 0xA7, 0xC0, 0xEA, 0x00, 0x21, 0xC9,
+            ],
+        )
+        .put(2, 0x4000, &[0xC9])
+        .analyze();
+    assert!(has(&r, 2, 0x4000), "{:?}", r.unresolved);
+    assert!(!kinds(&r).contains(&UnresolvedKind::UnknownBank));
+}

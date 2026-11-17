@@ -143,6 +143,7 @@ impl<'a> Driver<'a> {
             inline_bodies: FxMap::default(),
             summaries: FxMap::default(),
             cells: FxMap::default(),
+            shadows: FxSet::default(),
             known: FxSet::default(),
             dependents: FxMap::default(),
             cell_dependents: FxMap::default(),
@@ -214,6 +215,7 @@ struct Driver<'a> {
     inline_bodies: FxMap<Loc, FxMap<Loc, FxMap<Loc, u8>>>,
     summaries: FxMap<Loc, Summary>,
     cells: FxMap<u16, CellInfo>,
+    shadows: FxSet<u16>,
     known: FxSet<Loc>,
     dependents: FxMap<Loc, BTreeSet<Loc>>,
     cell_dependents: FxMap<u16, BTreeSet<Loc>>,
@@ -385,6 +387,7 @@ impl Driver<'_> {
             image: &self.image,
             summaries: &self.summaries,
             cells: &self.cells,
+            shadows: &self.shadows,
             known: &self.known,
             limits: self.limits,
             cache: RefCell::new(FxMap::default()),
@@ -434,6 +437,11 @@ impl Driver<'_> {
         for o in std::iter::once(&alone).chain(root.iter()) {
             for c in &o.calls {
                 new_calls.push((c.target, Origin::Call(c.kind)));
+            }
+            for x in &o.shadows {
+                if self.shadows.insert(*x) {
+                    changed_cells.push(*x);
+                }
             }
             for s in &o.stores {
                 match s {
