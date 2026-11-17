@@ -29,6 +29,10 @@ const MAX_TABLE_BYTES: u32 = 1 << 20;
 /// a new constant after every run of its writer, and each one runs its
 /// readers again.
 const MAX_WORD_VALUES: usize = 64;
+/// The most bytes all rewrites of a run hold together: stores into code
+/// in RAM past it make no rewrite ([`CopyKind::Rewrite`]) and the report
+/// says so ([`Limit::Rewrites`]).
+const MAX_REWRITE_BYTES: u32 = 1 << 22;
 /// How many calls down [`Driver::next_queued`] follows queued callees.
 const MAX_CALLEE_HOPS: usize = 64;
 
@@ -214,6 +218,8 @@ struct Driver<'a> {
     straight_runs: RefCell<BTreeMap<(bool, u32), u32>>,
     /// The bytes of all table copies so far ([`MAX_TABLE_BYTES`]).
     table_bytes: u32,
+    /// The bytes of all rewrites so far ([`MAX_REWRITE_BYTES`]).
+    rewrite_bytes: u32,
     /// The bounds the run reached.
     limits: BTreeSet<Limit>,
     /// The facts changed since the runs on callers' constants were last
@@ -258,6 +264,7 @@ impl<'a> Driver<'a> {
             doomed: HashSet::new(),
             straight_runs: RefCell::new(BTreeMap::new()),
             table_bytes: 0,
+            rewrite_bytes: 0,
             limits: BTreeSet::new(),
             changes: Changes::default(),
             stops,
@@ -893,8 +900,13 @@ impl<'a> Driver<'a> {
         {
             return u16::try_from(i).ok();
         }
-        let i = u16::try_from(self.image.copies.len()).ok()?;
         let len = bytes.len() as u32;
+        if self.rewrite_bytes + len > MAX_REWRITE_BYTES {
+            self.limits.insert(Limit::Rewrites);
+            return None;
+        }
+        let i = u16::try_from(self.image.copies.len()).ok()?;
+        self.rewrite_bytes += len;
         self.image.copies.push(RamCopy {
             site,
             kind: CopyKind::Rewrite(b),

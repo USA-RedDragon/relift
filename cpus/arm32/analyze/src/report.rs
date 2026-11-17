@@ -236,6 +236,9 @@ pub enum Limit {
     /// one whose value is not known, and further constants stored to it
     /// are not followed.
     WordValues,
+    /// The bytes all rewrites of copies hold together: stores into code
+    /// past it make no rewrite.
+    Rewrites,
 }
 
 impl Limit {
@@ -245,6 +248,7 @@ impl Limit {
         match self {
             Limit::TableCopies => "table-copies",
             Limit::WordValues => "word-values",
+            Limit::Rewrites => "rewrites",
         }
     }
 }
