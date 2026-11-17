@@ -12,7 +12,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use relift_cpu_arm32_analyze::{BiosCall, Config, Dma, Kind, Platform, Profile, discover};
+use relift_cpu_arm32_analyze::{BiosCall, Config, Dma, Kind, Options, Platform, Profile, discover};
 use relift_gba_formats::header::{MAX_ROM, MULTIBOOT_BASE, MULTIBOOT_ENTRY};
 use relift_gba_formats::rom::OFFSET_MASK;
 use relift_gba_formats::{Error as FormatError, Header};
@@ -96,6 +96,18 @@ impl fmt::Display for AnalyzeError {
 
 impl std::error::Error for AnalyzeError {}
 
+/// The discovery rules beyond the ones always on: every word of the ROM
+/// is a code address candidate, since programs call through pointers they
+/// keep in RAM structures, which the analysis does not follow to their
+/// stores.
+const OPTIONS: Options = Options {
+    arm_pointers: false,
+    scan_words: true,
+    switches: false,
+    image_calls: false,
+    reachable_locals: false,
+};
+
 /// The reset entry.
 pub const RESET: u32 = 0x0800_0000;
 
@@ -132,6 +144,10 @@ impl Platform for Gba<'_> {
 
     fn code_addr(&self, addr: u32) -> bool {
         addr >> 24 == 0x08 && self.image(addr, 1).is_some()
+    }
+
+    fn segments(&self) -> Vec<(u32, &[u8])> {
+        vec![(RESET, self.rom)]
     }
 
     fn irq_vector(&self, addr: u32) -> bool {
@@ -190,6 +206,7 @@ pub fn analyze_with(rom: &[u8], hints: &[Loc]) -> Result<Report, AnalyzeError> {
     let config = Config {
         roots: vec![Loc::rom(RESET, false)],
         hints: hints.to_vec(),
+        options: OPTIONS,
         ..Config::default()
     };
     Ok(discover(&Gba { rom }, &config))

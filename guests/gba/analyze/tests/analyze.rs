@@ -1195,3 +1195,19 @@ fn a_hint_is_a_root_of_its_own() {
     assert_eq!(f.origin, Origin::Hint);
     assert!(f.instructions.contains_key(&Loc::rom(BASE + 0x304, false)));
 }
+
+#[test]
+fn a_function_only_a_rom_word_names_is_found() {
+    let mut a = Asm::new();
+    let e = 0x0800_0100;
+    let f = 0x0800_0400;
+    a.arm(e, &[a_b(e, e)]);
+    a.w32(0x0800_0800, f | 1);
+    a.thumb(f, &[T_PUSH_LR, T_MOVS_R0_1, T_POP_R0, 0x4700]);
+    let r = a.run(e);
+    let at = Loc::rom(f, true);
+    assert_eq!(
+        r.functions.get(&at).map(|g| g.origin),
+        Some(Origin::AddressTaken)
+    );
+}
