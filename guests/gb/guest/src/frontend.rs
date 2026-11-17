@@ -262,6 +262,10 @@ impl Frontend for Gb {
         ))
     }
 
+    fn sync_always(&self) -> bool {
+        true
+    }
+
     fn fp_state(&self) -> Vec<Reg> {
         self.inner.fp_state()
     }

@@ -1439,6 +1439,21 @@ mod tests {
     }
 
     #[test]
+    fn every_instruction_syncs_with_no_test_of_the_budget() {
+        let r = rom();
+        let report = relift_gb_analyze::analyze(&r).expect("analyzes");
+        let l = lift_superset(&r, &report, &[], [0; 32], &every_unit(&r));
+        let c: String = l
+            .units
+            .iter()
+            .flat_map(|u| &u.output.files)
+            .map(|f| f.text.as_str())
+            .collect();
+        assert!(c.contains("if (RL_UNLIKELY(rl_gb_sync(c, mem, "), "{c}");
+        assert!(!c.contains("    RL_E_SYNC("), "{c}");
+    }
+
+    #[test]
     fn every_unit_leaves_out_bank_zero_where_a_select_of_zero_maps_bank_one() {
         let mut r = vec![0u8; 0x10000];
         r[0x147] = 0x01;
