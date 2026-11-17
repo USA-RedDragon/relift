@@ -405,15 +405,7 @@ pub fn build(
     let image_id = relift_switch_formats::sha256(&rom);
     let lifted = match &report {
         Some(r) => {
-            let keys: Vec<u32> = match std::env::var("RELIFT_GB_SUPERSET").as_deref() {
-                Ok("all") => std::iter::once(u32::MAX)
-                    .chain(1..u32::try_from(rom.len() / 0x4000).unwrap_or(0))
-                    .collect(),
-                Ok("none") => Vec::new(),
-                _ => std::iter::once(u32::MAX)
-                    .chain(r.lift_banks.iter().map(|b| u32::from(*b)))
-                    .collect(),
-            };
+            let keys = relift_gb::program::every_unit(&rom);
             let ram: Vec<(u16, u16)> = learned
                 .ram
                 .iter()

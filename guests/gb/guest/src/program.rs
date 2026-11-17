@@ -572,6 +572,27 @@ pub fn lift(rom: &[u8], report: &Report, ram: &[(u16, u16)], image_id: [u8; 32])
     lift_superset(rom, report, ram, image_id, &[])
 }
 
+/// Every unit the cartridge `rom` can map: [`FIXED`] and each of its banks
+/// in the switchable window. Bank 0 is left out of the window for the
+/// mappers that turn a select of 0 into bank 1 and for a cartridge with
+/// no mapper.
+#[must_use]
+pub fn every_unit(rom: &[u8]) -> Vec<u32> {
+    use relift_gb_formats::MapperKind;
+    let banks = u32::try_from(rom.len().div_ceil(0x4000)).unwrap_or(u32::MAX);
+    let first = match relift_gb_formats::Cartridge::parse(rom).map(|c| c.mapper()) {
+        Ok(
+            MapperKind::None
+            | MapperKind::Mbc1
+            | MapperKind::Mbc1M
+            | MapperKind::Mbc2
+            | MapperKind::Mbc3,
+        ) => 1,
+        _ => 0,
+    };
+    std::iter::once(FIXED).chain(first..banks.max(2)).collect()
+}
+
 /// Functions over every address of the units `keys` (a bank, or [`FIXED`])
 /// that starts an instruction the bytes decode to and no function of the
 /// unit lifts: a superset of the code there, entered at any instruction.
@@ -1378,6 +1399,42 @@ mod tests {
         let c = fixed(&all);
         assert!(c.contains("L_300: {"), "{c}");
         assert!(c.contains("L_301: {"), "{c}");
+    }
+
+    #[test]
+    fn every_bank_a_jump_through_hl_may_reach_is_lifted() {
+        let mut r = vec![0u8; 0x20000];
+        r[0x147] = 0x19;
+        r[0x148] = 0x02;
+        r[0x100..0x104].copy_from_slice(&[0x00, 0xC3, 0x50, 0x01]);
+        let prog = [0xFA, 0x00, 0xC0, 0xEA, 0x00, 0x20, 0x2A, 0x66, 0x6F, 0xE9];
+        r[0x150..0x150 + prog.len()].copy_from_slice(&prog);
+        r[0x1C000..0x1C003].copy_from_slice(&[0x3E, 0x07, 0xC9]);
+        let report = relift_gb_analyze::analyze(&r).expect("analyzes");
+        assert!(!report.lift_banks.contains(&7));
+        let units = every_unit(&r);
+        assert_eq!(units, [FIXED, 0, 1, 2, 3, 4, 5, 6, 7]);
+        let l = lift_superset(&r, &report, &[], [0; 32], &units);
+        let c: String = l
+            .units
+            .iter()
+            .flat_map(|u| &u.output.files)
+            .map(|f| f.text.as_str())
+            .collect();
+        assert!(c.contains("gb_b007_4000"), "{c}");
+        assert!(l.unlifted.is_empty());
+    }
+
+    #[test]
+    fn every_unit_leaves_out_bank_zero_where_a_select_of_zero_maps_bank_one() {
+        let mut r = vec![0u8; 0x10000];
+        r[0x147] = 0x01;
+        r[0x148] = 0x01;
+        assert_eq!(every_unit(&r), [FIXED, 1, 2, 3]);
+        r[0x147] = 0x00;
+        r[0x148] = 0x00;
+        r.truncate(0x8000);
+        assert_eq!(every_unit(&r), [FIXED, 1]);
     }
 
     #[test]

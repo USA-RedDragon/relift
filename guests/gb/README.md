@@ -41,9 +41,10 @@ with the options below.
 The devices come from rustyboi-core (`devices`), driven at every instruction
 boundary; lifted code runs the instruction bodies (`docs/abi.md` section 13,
 "The exact Game Boy mode"). `relift build` also lifts every address that
-starts a decodable instruction in the fixed window and in each bank
-discovery found code in; `RELIFT_GB_SUPERSET=none` turns that off and `all`
-takes every bank.
+starts a decodable instruction in the fixed window and in every bank the
+cartridge's mapper can map to the switchable window, whatever discovery
+found, so code reached through a bank or address discovery could not
+resolve still has a body.
 
 - A release build (`relift build`) links the device library without its CPU
   interpreter. The first instruction with no lifted code writes a stop
