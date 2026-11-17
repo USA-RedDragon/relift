@@ -176,22 +176,108 @@ pub(crate) type Args = [Abs; 13];
 pub(crate) type Runs = HashMap<(Loc, Args), Option<Rc<crate::conc::Written>>>;
 
 /// What a run on a caller's constants found: copies, constant stores,
-/// RAM-to-RAM moves, IRQ handlers.
-#[derive(Default)]
+/// RAM-to-RAM moves, IRQ handlers; and the runs on constants it used.
+#[derive(Default, PartialEq, Eq)]
 pub(crate) struct Special {
     copies: Vec<RamCopy>,
     ptr_stores: Vec<(u32, u32)>,
     ptr_open: Vec<u32>,
     moves: Vec<(u32, u32)>,
     irq: Vec<u32>,
+    pub uses: Vec<SpecialKey>,
 }
 
-/// The runs on callers' constants, by callee and arguments, with the
-/// version of the facts they used.
+/// A run on a caller's constants: the callee and the arguments.
+pub(crate) type SpecialKey = (Loc, Args);
+
+/// A run on a caller's constants: what it found and used, what it
+/// started from (the mode, masks and banked registers, and how deep it
+/// nests), and whether a fact it used changed since.
+pub(crate) struct SpecialRun {
+    pub special: Rc<Special>,
+    pub deps: Deps,
+    pub psr: Psr,
+    pub depth: u8,
+    pub stale: bool,
+}
+
+/// The facts a run used: the functions whose summaries it took, the RAM
+/// words whose stored constants it took, the image bytes it read as
+/// constants, the RAM addresses it reached code at, and whether it reached
+/// RAM no copy holds.
+#[derive(Default)]
+pub(crate) struct Deps {
+    pub callees: Vec<Loc>,
+    pub reads: Vec<u32>,
+    pub data: Vec<(u32, u8)>,
+    pub ram: Vec<u32>,
+    pub ram_no_copy: bool,
+}
+
+/// The runs on callers' constants, by callee and arguments. A run takes
+/// the one found, stale or not; the driver runs the stale ones again once
+/// the functions settle.
+pub(crate) type Specials = HashMap<SpecialKey, SpecialRun>;
+
+/// Runs `callee` with the constants of `args` from the mode, masks and
+/// banked registers `psr`, `depth` runs on constants deep.
+pub(crate) fn run_special(
+    env: &Env<'_>,
+    (callee, args): SpecialKey,
+    psr: &Psr,
+    depth: u8,
+    no_tables: &BTreeSet<Loc>,
+) -> (Special, Deps) {
+    let mut entry = State::entry(callee.thumb);
+    entry.set_psr(psr);
+    for (r, a) in args.iter().enumerate() {
+        if a.k().is_some() {
+            entry.regs[r] = *a;
+        }
+    }
+    let env = Env { depth, ..*env };
+    let r = run(&env, callee, entry, no_tables);
+    let mut callees: Vec<Loc> = r.edges.iter().map(|e| e.target).collect();
+    callees.sort_unstable();
+    callees.dedup();
+    let mut data = r.data;
+    data.sort_unstable();
+    data.dedup();
+    let deps = Deps {
+        callees,
+        reads: r.reads.into_iter().collect(),
+        data,
+        ram: r
+            .body
+            .keys()
+            .filter(|l| l.copy.is_some())
+            .map(|l| l.addr)
+            .chain(r.outside.iter().map(|l| l.addr))
+            .collect(),
+        ram_no_copy: r
+            .unresolved
+            .iter()
+            .any(|u| u.kind == UnresolvedKind::RamNoCopy),
+    };
+    fn set<T: Ord>(mut v: Vec<T>) -> Vec<T> {
+        v.sort_unstable();
+        v.dedup();
+        v
+    }
+    let sp = Special {
+        copies: set(r.copies),
+        ptr_stores: set(r.ptr_stores),
+        ptr_open: set(r.ptr_open),
+        moves: set(r.moves),
+        irq: set(r.irq),
+        uses: r.specials_used,
+    };
+    (sp, deps)
+}
+
 /// The runs from each reset entry ([`crate::conc::boot`]).
 pub(crate) type Boots = HashMap<Loc, Rc<crate::conc::Boot>>;
 
-pub(crate) type Specials = HashMap<(Loc, Args), (u64, Rc<Special>)>;
 /// The most instructions a code address candidate's run may reach: data
 /// that decodes as instructions for megabytes (text, graphics) goes on
 /// without an undefined one, and no function of a program is that large.
@@ -226,8 +312,6 @@ pub(crate) struct Env<'a> {
     pub depth: u8,
     pub specials: &'a RefCell<Specials>,
     pub boots: &'a RefCell<Boots>,
-    /// Changes whenever a summary, a copy or a RAM constant does.
-    pub version: u64,
 }
 
 impl Env<'_> {
@@ -313,6 +397,8 @@ pub(crate) struct FnRun {
     pub outside: Vec<Loc>,
     /// Stores to constant image addresses: address and size.
     pub image_writes: Vec<(u32, u8)>,
+    /// The runs on callers' constants this run took the findings of.
+    pub specials_used: Vec<SpecialKey>,
     /// A run under a [`Probe`] stopped: it reached an undefined
     /// instruction or no code, or overlapped what the probe forbids.
     pub rejected: bool,
@@ -1691,36 +1777,35 @@ impl Run<'_> {
             _ => Abs::Top,
         });
         let key = (callee, args);
-        let cached = self.env.specials.borrow().get(&key).cloned();
+        let cached = self
+            .env
+            .specials
+            .borrow()
+            .get(&key)
+            .map(|s| s.special.clone());
         let sp = match cached {
-            Some((v, sp)) if v == self.env.version => sp,
-            _ => {
-                let mut entry = State::entry(callee.thumb);
-                entry.set_psr(&st.psr());
-                for (r, a) in args.iter().enumerate() {
-                    if a.k().is_some() {
-                        entry.regs[r] = *a;
-                    }
-                }
-                let env = Env {
-                    depth: self.env.depth + 1,
-                    ..*self.env
-                };
-                let r = run(&env, callee, entry, self.no_tables);
-                let sp = Rc::new(Special {
-                    copies: r.copies,
-                    ptr_stores: r.ptr_stores,
-                    ptr_open: r.ptr_open,
-                    moves: r.moves,
-                    irq: r.irq,
-                });
-                self.env
-                    .specials
-                    .borrow_mut()
-                    .insert(key, (self.env.version, sp.clone()));
+            Some(sp) => sp,
+            None => {
+                let psr = st.psr();
+                let depth = self.env.depth + 1;
+                let (sp, deps) = run_special(self.env, key, &psr, depth, self.no_tables);
+                let sp = Rc::new(sp);
+                self.env.specials.borrow_mut().insert(
+                    key,
+                    SpecialRun {
+                        special: sp.clone(),
+                        deps,
+                        psr,
+                        depth,
+                        stale: false,
+                    },
+                );
                 sp
             }
         };
+        if !self.out.specials_used.contains(&key) {
+            self.out.specials_used.push(key);
+        }
         self.out.copies.extend(sp.copies.iter().cloned());
         self.out.ptr_stores.extend(sp.ptr_stores.iter().copied());
         self.out.ptr_open.extend(sp.ptr_open.iter().copied());
