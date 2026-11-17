@@ -18,8 +18,8 @@ use relift_gba_formats::rom::OFFSET_MASK;
 use relift_gba_formats::{Error as FormatError, Header};
 
 pub use relift_cpu_arm32_analyze::{
-    CopyKind, Edge, EdgeKind, Function, Loc, Origin, RamCopy, RegionCoverage, Report, Swi, Table,
-    Unresolved, UnresolvedKind,
+    CopyKind, Edge, EdgeKind, Function, Limit, Loc, Origin, RamCopy, RegionCoverage, Report, Swi,
+    Table, Unresolved, UnresolvedKind,
 };
 
 /// The memory regions code can run from.
