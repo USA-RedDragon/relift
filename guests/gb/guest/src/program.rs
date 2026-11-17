@@ -763,6 +763,7 @@ pub fn lift_superset(
             regs_in_context: true,
             image_id,
             enter_anywhere: Some(0xFFFF),
+            entry_ranges: true,
             ..Options::default()
         };
         let output = relift_emit::emit(&fe, &fns, &[], &opts);
@@ -1423,6 +1424,18 @@ mod tests {
             .collect();
         assert!(c.contains("gb_b007_4000"), "{c}");
         assert!(l.unlifted.is_empty());
+    }
+
+    #[test]
+    fn a_bank_unit_lists_runs_of_superset_entries_as_ranges() {
+        let mut r = rom();
+        r[0x4100..0x4108].fill(0x3C);
+        let report = relift_gb_analyze::analyze(&r).expect("analyzes");
+        let l = lift_superset(&r, &report, &[], [0; 32], &every_unit(&r));
+        let unit = l.units.iter().find(|u| u.bank == 1).expect("bank 1");
+        let c: String = unit.output.files.iter().map(|f| f.text.as_str()).collect();
+        assert!(c.contains("RL_FN_FRAGMENT | RL_FN_RANGE"), "{c}");
+        assert!(!c.contains("{ UINT64_C(0x4101), 0u,"), "{c}");
     }
 
     #[test]

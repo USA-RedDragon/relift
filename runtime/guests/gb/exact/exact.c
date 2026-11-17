@@ -528,9 +528,11 @@ int rl_gbx_add_unit(const rl_unit *u, uint32_t bank)
             return -1;
     }
     for (uint32_t i = 0; i < u->fn_count; i++) {
-        uint64_t a = u->fns[i].guest_addr;
-        if (a >= WINDOW && a < WINDOW_END && !G.banks[bank][a - WINDOW])
-            G.banks[bank][a - WINDOW] = u->fns[i].fn;
+        const rl_fn_entry *e = &u->fns[i];
+        uint64_t end = e->guest_addr + ((e->flags & RL_FN_RANGE) && e->guest_size > 1 ? e->guest_size : 1);
+        for (uint64_t a = e->guest_addr; a < end; a++)
+            if (a >= WINDOW && a < WINDOW_END && !G.banks[bank][a - WINDOW])
+                G.banks[bank][a - WINDOW] = e->fn;
     }
     G.bank_units[bank] = u;
     return u->map_count ? rl_fn_maps_register(u->maps, u->map_count) : 0;
