@@ -26,7 +26,7 @@ pub(crate) const AAPCS_KEEP: u16 = 0x2FF0;
 
 /// An effect of a callee that depends on its arguments, applied at each
 /// call site with the caller's values.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum PEffect {
     /// A SWI with `r0`-`r2` in terms of the entry registers.
     Swi(u8, [Abs; 3]),
@@ -278,6 +278,18 @@ pub(crate) fn run_special(
 /// The runs from each reset entry ([`crate::conc::boot`]).
 pub(crate) type Boots = HashMap<Loc, Rc<crate::conc::Boot>>;
 
+/// The most store effects a function keeps whose addresses and values
+/// differ only in the offsets of their symbols.
+const MAX_SHAPE_EFFECTS: usize = 32;
+
+/// `a` with the offset of a symbol dropped.
+fn shape(a: Abs) -> Abs {
+    match a {
+        Abs::S(s) => Abs::S(Sym { off: 0, ..s }),
+        _ => a,
+    }
+}
+
 /// The most instructions a code address candidate's run may reach: data
 /// that decodes as instructions for megabytes (text, graphics) goes on
 /// without an undefined one, and no function of a program is that large.
@@ -475,6 +487,10 @@ struct Run<'a> {
     changes: HashMap<(Loc, Flags), u32>,
     no_tables: &'a BTreeSet<Loc>,
     probe: Option<&'a Probe<'a>>,
+    /// The effects in `out.peffects`, to keep each once.
+    peffects: HashSet<PEffect>,
+    /// How many store effects of each shape it keeps.
+    shapes: HashMap<(Abs, Abs), usize>,
     /// For a probe: the bytes of the instructions it reached and of the
     /// literals it loaded relative to the program counter. Compiled code
     /// never runs its own literal pool, so a probe whose two overlap runs
@@ -655,6 +671,8 @@ fn run_with<'a>(
         changes: HashMap::new(),
         no_tables,
         probe,
+        peffects: HashSet::new(),
+        shapes: HashMap::new(),
         own_code: HashSet::new(),
         own_literals: HashSet::new(),
         straight: HashMap::new(),
@@ -1110,8 +1128,22 @@ impl Run<'_> {
         }
     }
 
+    /// Keeps the effect `e`, but past [`MAX_SHAPE_EFFECTS`] stores of one
+    /// shape: functions that pass each other a pointer moved by a constant
+    /// (an interpreter's handlers and its dispatch) would otherwise grow
+    /// their effects by one offset each time they run.
     fn peffect(&mut self, e: PEffect) {
-        if !self.out.peffects.contains(&e) {
+        if self.peffects.contains(&e) {
+            return;
+        }
+        if let PEffect::Store(a, v) = e {
+            let n = self.shapes.entry((shape(a), shape(v))).or_insert(0);
+            if *n >= MAX_SHAPE_EFFECTS {
+                return;
+            }
+            *n += 1;
+        }
+        if self.peffects.insert(e) {
             self.out.peffects.push(e);
         }
     }
