@@ -378,3 +378,21 @@ fn a_driver_that_fails_on_the_guessed_branch_goes_on_along_the_other() {
     assert!(got.contains(&(0xC000, 0x3E)), "{got:x?}");
     assert!(got.contains(&(0xC002, 0xC9)), "{got:x?}");
 }
+
+#[test]
+fn a_dma_walk_that_runs_data_without_bound_adds_no_roots() {
+    let mut x: u32 = 0x1234_5678;
+    let mut noise = vec![0u8; 0x4000];
+    for b in &mut noise {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        *b = x as u8;
+    }
+    let r = predict(&[
+        (0x150, &[0x3E, 0x10, 0xE0, 0x46, 0x00, 0x00]),
+        (0x156, &noise[..0x3EAA]),
+    ]);
+    assert!(r.roots.len() < 64, "{} roots", r.roots.len());
+    assert!(r.unbounded.contains(&0x154), "{:?}", r.unbounded);
+}

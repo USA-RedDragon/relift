@@ -81,7 +81,11 @@ const DMA_PHASE: i32 = 2;
 const DMA_SLACK: i32 = 32;
 
 /// Most (address, DMA byte) states one walk of the instructions run during
-/// an OAM DMA visits before it gives up.
+/// an OAM DMA visits before it gives up. A walk that gives up adds nothing
+/// but its start to the unbounded addresses: one past this bound runs
+/// bytes the DMA moves from data, through a source no real program uses
+/// while it runs from the same bus, and its thousands of ROM roots only
+/// seed false functions and RAM code.
 const CONFLICT_STATES: usize = 1 << 16;
 
 /// Addresses from an I/O register a transfer goes to that are lifted with
@@ -586,6 +590,17 @@ impl Machine<'_> {
     /// opcode), the ROM addresses the CPU may go on from as roots, and the
     /// RAM addresses as entries.
     fn walk(&self, w: &Walk, stores: &FxMap<(u16, u8), Cell>, f: &mut Found) {
+        let mut g = Found::default();
+        self.walk_inner(w, stores, &mut g);
+        if g.unbounded.contains(&w.start) {
+            f.unbounded.insert(w.start);
+        } else {
+            f.join(g);
+        }
+    }
+
+    /// [`Machine::walk`] without the check that it stayed bounded.
+    fn walk_inner(&self, w: &Walk, stores: &FxMap<(u16, u8), Cell>, f: &mut Found) {
         let by: Vec<[u64; 4]> = (0..0xA0u16)
             .map(|i| match w.seq.get(usize::from(i)).copied().flatten() {
                 Some(v) => {
