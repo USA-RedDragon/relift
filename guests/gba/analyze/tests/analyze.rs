@@ -656,6 +656,48 @@ fn dma3_copy_to_ewram_is_lifted_at_its_run_address() {
 }
 
 #[test]
+fn dma_ignores_the_low_bits_of_its_addresses() {
+    let mut a = Asm::new();
+    let e = 0x0800_0100;
+    let src = 0x0800_0400;
+    let dst = 0x0200_0100;
+    a.arm(
+        e,
+        &[
+            a_ldr_lit(0, e, e + 0x34),
+            a_ldr_lit(1, e + 4, e + 0x38),
+            a_str(1, 0),
+            a_ldr_lit(1, e + 0xC, e + 0x3C),
+            0xE580_1004,
+            a_ldr_lit(1, e + 0x14, e + 0x40),
+            0xE580_1008,
+            a_ldr_lit(0, e + 0x1C, e + 0x3C),
+            A_MOV_LR_PC,
+            a_bx(0),
+            a_b(e + 0x28, e + 0x28),
+            0,
+            0,
+            0x0400_00D4,
+            src | 1,
+            dst | 2,
+            0x8400_0002,
+        ],
+    );
+    a.arm(src, &[A_MOV_R0_1, A_BX_LR]);
+    let r = a.run(e);
+    assert_eq!(r.copies.len(), 1);
+    assert_eq!(r.copies[0].src, Some(src));
+    assert_eq!(r.copies[0].kind, CopyKind::Dma(3));
+    assert_eq!((r.copies[0].dst, r.copies[0].len()), (dst, 8));
+    let ram = Loc {
+        addr: dst,
+        thumb: false,
+        copy: Some(0),
+    };
+    assert_eq!(r.functions[&ram].instructions.len(), 2);
+}
+
+#[test]
 fn copy_loop_called_with_constants_is_run_to_learn_ram_code() {
     let mut a = Asm::new();
     let t = 0x0800_0200;
