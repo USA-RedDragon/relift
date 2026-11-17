@@ -170,6 +170,9 @@ pub(crate) struct Outcome {
     pub cells: Vec<CellUse>,
     pub deps: BTreeSet<Loc>,
     pub cell_deps: BTreeSet<u16>,
+    /// RAM cells a bank-register write stored the same value to: the
+    /// cells a program keeps the bank it mapped in.
+    pub shadows: BTreeSet<u16>,
     pub inlined: BTreeSet<Loc>,
     pub entry_dep: bool,
     pub computed_dep: bool,
@@ -213,6 +216,9 @@ pub(crate) struct Env<'a> {
     pub image: &'a Image<'a>,
     pub summaries: &'a FxMap<Loc, Summary>,
     pub cells: &'a FxMap<u16, CellInfo>,
+    /// The cells every program path that writes the low bank register is
+    /// seen to store the same value to ([`Outcome::shadows`]).
+    pub shadows: &'a FxSet<u16>,
     pub known: &'a FxSet<Loc>,
     pub limits: &'a FxMap<Loc, usize>,
     pub cache: RefCell<FxMap<(Loc, State), Rc<Outcome>>>,
@@ -472,6 +478,9 @@ impl<'a> Run<'a> {
             | Mnemonic::Rst
             | Mnemonic::Ret
             | Mnemonic::Reti => {
+                if let Some((_, x, _)) = st.zeq {
+                    self.out.cell_deps.insert(x);
+                }
                 let (taken, mut fall) = self.branch_states(&st, cond);
                 if fall.is_none()
                     && cond.is_some()
@@ -554,6 +563,9 @@ impl<'a> Run<'a> {
                 | Mnemonic::Ret
                 | Mnemonic::Reti
         ) {
+            if let Some((_, x, _)) = st.zeq {
+                self.out.cell_deps.insert(x);
+            }
             let (taken, fall) = self.branch_states(&st, cond);
             if let Some(t) = taken {
                 self.control(loc, &ins, t, end);
@@ -603,6 +615,24 @@ impl<'a> Run<'a> {
                 Cond::Nz => t.nonzero = Some(x),
                 Cond::Z => f.nonzero = Some(x),
                 _ => {}
+            }
+        }
+        if let Some((ver, x, n)) = st.zeq
+            && ver == st.ver[A]
+        {
+            let eq = match c {
+                Cond::Z => Some(&mut t),
+                Cond::Nz => Some(&mut f),
+                _ => None,
+            };
+            if let Some(s) = eq {
+                s.know_cell(x, n);
+                if self.env.shadows.contains(&x) {
+                    s.lo = match n {
+                        Val::Const(v) => Bv::Known(self.env.model.register_value(BankReg::Lo, v)),
+                        _ => Bv::Param,
+                    };
+                }
             }
         }
         if let Some((ver, x)) = st.zcell
@@ -1045,6 +1075,7 @@ impl<'a> Run<'a> {
         }
         self.out.deps.extend(o.deps.iter().copied());
         self.out.cell_deps.extend(o.cell_deps.iter().copied());
+        self.out.shadows.extend(o.shadows.iter().copied());
         self.out.inlined.extend(o.inlined.iter().copied());
         self.out.stores.extend(o.stores.iter().cloned());
         self.out.ram.extend(o.ram.iter().copied());
@@ -1696,6 +1727,13 @@ impl<'a> Run<'a> {
                 }
                 if let (BankReg::Lo, Val::Entry(r)) = (b.reg, b.val) {
                     self.out.bank_reg.get_or_insert(usize::from(r));
+                }
+                if b.reg == BankReg::Lo && !matches!(b.val, Val::Top | Val::Dep) {
+                    for c in st.cells.get().iter() {
+                        if c.1 == b.val {
+                            self.out.shadows.insert(c.0);
+                        }
+                    }
                 }
             }
             Write::Ram { addr, val } => self.ram_store(at, st, addr, val),
