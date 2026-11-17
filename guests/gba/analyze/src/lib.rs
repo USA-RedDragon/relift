@@ -162,7 +162,7 @@ impl Platform for Gba<'_> {
             (n, _) => n,
         };
         let unit = if c & 0x400 != 0 { 4 } else { 2 };
-        Some((src, dst, count * unit))
+        Some((src & !(unit - 1), dst & !(unit - 1), count * unit))
     }
 }
 
