@@ -53,6 +53,7 @@ jobs:
           workspaces: |
             .
             check
+            check/oracle/rustyboi
             guests/gb/devices
             gpus/xlate
 
@@ -540,6 +541,29 @@ jobs:
 
       - name: Import, build and run the cases of runtime/guests/gb/devtests/ci_cases.toml, then stop one with gdb
         run: scripts/ci/gb-corpus.sh
+
+  gb-cdev:
+    name: Game Boy devices against the rustyboi oracle
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+          clang --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            check/oracle/rustyboi
+
+      - name: Compare the device path with the oracle on the ROMs of runtime/guests/gb/devtests/ci_cases.toml
+        run: scripts/ci/gb-cdev.sh
 
   z80-sst:
     name: Z80 templates against SingleStepTests
