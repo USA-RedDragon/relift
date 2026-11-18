@@ -352,7 +352,18 @@ GBDEV_ROMS ?=
 GBDEV_FRAMES ?= 60
 GBDEV_LOCKSTEP := $(BUILD)/gb_lockstep
 
-.PHONY: compile-check compile-check-test all libs test portable gbdev-lockstep test-portable charter gdb-test sched-bench vk-present clean
+# The device comparison against the rustyboi oracle (check/oracle/rustyboi):
+#   check/oracle/rustyboi/build.sh
+#   make GBORACLE_LIB=~/.cache/relift/gb-oracle/lib/librelift_gb_oracle.a gb-devcmp GBCMP_ROMS="a.gb b.gbc"
+GBORACLE_LIB ?=
+GBCMP_ROMS ?=
+GBCMP_FRAMES ?= 60
+GBCMP_MODEL ?= cgb
+GBCMP_SRCS := guests/gb/devtests/devcmp.c guests/gb/devtests/sm83.c
+GBCMP_OBJS := $(call obj,$(GBCMP_SRCS))
+GBCMP := $(BUILD)/gb_devcmp$(EXE)
+
+.PHONY: compile-check compile-check-test all libs test portable gbdev-lockstep gb-devcmp test-portable charter gdb-test sched-bench vk-present clean
 all: $(MIPS_FPU_CASES) $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC) $(SHARED) $(TESTS) $(PORTABLE)
 libs: $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC) $(SHARED)
 portable: $(PORTABLE)
@@ -525,6 +536,10 @@ $(GBDEV_OBJS): $(BUILD)/obj/%.o: %.c $(GB_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(GB_INC) $(CFLAGS) -c $< -o $@
 
+$(GBCMP_OBJS): $(BUILD)/obj/%.o: %.c guests/gb/devtests/sm83.h ../check/oracle/rustyboi/rbo.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) -Iguests/gb/devtests -I../check/oracle/rustyboi $(CFLAGS) -c $< -o $@
+
 $(GBX_OBJS): $(BUILD)/obj/%.o: %.c $(GBX_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(GBX_INC) $(CFLAGS) -c $< -o $@
@@ -619,6 +634,13 @@ $(GBDEV_LOCKSTEP): $(GBDEV_OBJS) $(CORE_OBJS) $(GB_OBJS)
 
 gbdev-lockstep: $(GBDEV_LOCKSTEP)
 	$(GBDEV_LOCKSTEP) --frames $(GBDEV_FRAMES) $(GBDEV_ROMS)
+
+$(GBCMP): $(GBCMP_OBJS)
+	$(if $(GBORACLE_LIB),,$(error set GBORACLE_LIB to librelift_gb_oracle.a))
+	$(CC) $(TARGET_FLAGS) $^ $(GBORACLE_LIB) -o $@ $(LDLIBS) -lm -ldl
+
+gb-devcmp: $(GBCMP)
+	$(GBCMP) --model $(GBCMP_MODEL) --frames $(GBCMP_FRAMES) $(GBCMP_ROMS)
 
 $(VK_PRESENT): $(VK_DEMO_OBJS) $(TC_OBJS) $(RT_OBJS)
 
