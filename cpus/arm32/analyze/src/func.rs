@@ -34,6 +34,9 @@ pub(crate) enum PEffect {
     Store(Abs, Abs),
 }
 
+/// The most argument-dependent effects a summary holds.
+pub(crate) const MAX_EFFECTS: usize = 256;
+
 /// What a function does for its callers, found by running it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Summary {
@@ -84,6 +87,38 @@ impl Summary {
             writes: false,
             spec: false,
             ret_lr: false,
+        }
+    }
+
+    /// The least summary above both `self` and `o`: what holds on some
+    /// path of either holds on the joined one, and what it keeps on every
+    /// path of both. A function's summary only moves up across its runs, so
+    /// its callers settle; past [`MAX_EFFECTS`] effects, new ones are not
+    /// followed.
+    pub(crate) fn join(&self, o: &Summary) -> Summary {
+        let mut effects: Vec<PEffect> = self.effects.to_vec();
+        for e in o.effects.iter() {
+            if effects.len() >= MAX_EFFECTS {
+                break;
+            }
+            if !effects.contains(e) {
+                effects.push(*e);
+            }
+        }
+        Summary {
+            returns: self.returns || o.returns,
+            keep: self.keep & o.keep,
+            via: self.via.or(o.via),
+            effects: if effects.len() == self.effects.len() {
+                self.effects.clone()
+            } else {
+                Rc::from(effects)
+            },
+            frame_exit: self.frame_exit.or(o.frame_exit),
+            psr: self.psr && o.psr,
+            writes: self.writes || o.writes,
+            spec: self.spec || o.spec,
+            ret_lr: self.ret_lr || o.ret_lr,
         }
     }
 
