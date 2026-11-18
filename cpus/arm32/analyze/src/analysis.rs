@@ -23,6 +23,11 @@ const MAX_RUNS_PER_FUNCTION: usize = 1024;
 /// code a writer copies to RAM ([`CopyKind::Table`]) past it are dropped
 /// and the report says so ([`Limit::TableCopies`]).
 const MAX_TABLE_BYTES: u32 = 1 << 20;
+/// The most constants one RAM word is followed with ([`Limit::WordValues`]):
+/// a word stored a value computed from its own (a counter, a cursor) holds
+/// a new constant after every run of its writer, and each one runs its
+/// readers again.
+const MAX_WORD_VALUES: usize = 64;
 
 /// Finds the functions of the code on `platform` reachable from the
 /// roots of `config`, and from its seeds: entries when they open a stack
@@ -869,7 +874,11 @@ impl<'a> Driver<'a> {
             self.queue.insert(f);
             return;
         }
-        let sum = run.summary.clone().unwrap_or_else(Summary::unknown);
+        let new = run.summary.clone().unwrap_or_else(Summary::unknown);
+        let sum = match self.summaries.get(&f) {
+            Some(old) => old.join(&new),
+            None => new,
+        };
         if self.summaries.get(&f) != Some(&sum) {
             self.version += 1;
             self.summaries.insert(f, sum);
@@ -884,7 +893,11 @@ impl<'a> Driver<'a> {
         }
         for (e, p) in run.edges.iter().zip(&run.edge_psr) {
             let site_psr = self.site_psr.entry(e.target).or_default();
-            if site_psr.insert(e.site, p.clone()) != Some(p.clone()) {
+            let p = match site_psr.get(&e.site) {
+                Some(old) => old.iter().zip(p).map(|(x, y)| x.join(*y)).collect(),
+                None => p.clone(),
+            };
+            if site_psr.insert(e.site, p.clone()) != Some(p) {
                 let joined = site_psr
                     .values()
                     .cloned()
@@ -1028,9 +1041,21 @@ impl<'a> Driver<'a> {
     /// RAM-to-RAM copies; runs the readers of every word that changes.
     fn learn(&mut self, mut work: Vec<(u32, u32)>) {
         while let Some((a, v)) = work.pop() {
-            if !self.ptrs.entry(a).or_default().insert(v) {
+            let vals = self.ptrs.entry(a).or_default();
+            if vals.contains(&v) {
                 continue;
             }
+            if vals.len() >= MAX_WORD_VALUES {
+                self.limits.insert(Limit::WordValues);
+                if self.open.insert(a) {
+                    self.version += 1;
+                    if let Some(rs) = self.readers.get(&a) {
+                        self.queue.extend(rs.iter().copied());
+                    }
+                }
+                continue;
+            }
+            vals.insert(v);
             self.version += 1;
             if let Some(rs) = self.readers.get(&a) {
                 self.queue.extend(rs.iter().copied());

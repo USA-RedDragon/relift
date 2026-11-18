@@ -1264,3 +1264,33 @@ fn table_copies_stop_at_a_total_size() {
     assert!(total <= 1 << 20, "{total:#x} bytes of table copies");
     assert!(r.limits.contains(&Limit::TableCopies));
 }
+
+#[test]
+fn a_word_copied_many_constants_stops_being_followed() {
+    let mut m = Machine::new(Profile::V5te);
+    let start = BASE + 0x200;
+    let pool = BASE + 0x900;
+    let copy = BASE + 0xF00;
+    let dst = 0x0230_0000;
+    m.segments.push((OTHER, vec![0; 0x1000]));
+    let mut code = vec![A_PUSH_R4_LR];
+    let mut words = vec![dst];
+    for i in 0..100u32 {
+        let at = |code: &Vec<u32>| start + 4 * code.len() as u32;
+        code.push(a_ldr_lit(0, at(&code), pool));
+        code.push(a_ldr_lit(1, at(&code), pool + 4 + 4 * i));
+        code.push(0xE3A0_2004);
+        code.push(a_bl(at(&code), copy));
+        words.push(OTHER + 4 * i);
+        m.arm(OTHER + 4 * i, &[0x100 + i]);
+    }
+    code.push(A_POP_R4_PC);
+    m.arm(start, &code);
+    m.arm(pool, &words);
+    m.arm(
+        copy,
+        &[0xE491_3004, 0xE480_3004, 0xE252_2004, 0x1AFF_FFFB, A_BX_LR],
+    );
+    let r = m.run(all(), arm(start));
+    assert!(r.limits.contains(&Limit::WordValues));
+}
