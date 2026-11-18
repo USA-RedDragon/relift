@@ -23,6 +23,7 @@ when it is missing.
 | SM83 | `relift-check --oracle rustyboi step\|lift\|rom` | one instruction, lifted IR on random states, or a whole ROM against rustyboi-core |
 | Z80 | `relift-check --oracle sst-z80 run DIR`, `--oracle zex FILE.com`, `--oracle ares-z80 run` | every instruction template on the IR interpreter against SingleStepTests/z80 v1 (registers, WZ, Q, RAM, ports, T-states and every bus access), ZEXDOC and ZEXALL, and random states and interrupt entries against ares; `--mutate` breaks every lifted block and expects the run to catch it |
 | ARMv4T | `relift-check --oracle nba rom FILE` | a ROM run on NanoBoyAdvance: registers, traces, I/O registers, frame and audio hashes, saves |
+| GB devices | `make -C runtime gb-devcmp` (`scripts/ci/gb-cdev.sh`) | the Game Boy device path against rustyboi-core built as a static library (`oracle/rustyboi/README.md`): registers and dots after every instruction, device state and frames at every frame |
 
 `relift-check` with no arguments prints the full usage. The A64 oracles are
 Unicorn (the default, linked), QEMU user mode, QEMU `max` and an Apple M2
