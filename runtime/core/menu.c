@@ -61,7 +61,7 @@ enum kind {
     K_HERO
 };
 
-enum pillkind { P_NEXT, P_ALL, P_USE, P_DEFAULT, P_PENDING };
+enum pillkind { PL_NEXT, PL_ALL, PL_USE, PL_DEFAULT, PL_PENDING };
 
 typedef struct row {
     int kind;
@@ -412,6 +412,13 @@ static void setting_row(row *r, const rl_setting_def *d)
     default: {
         char cv[CHOICES_MAX][128], cl[CHOICES_MAX][128];
         uint32_t n = host_choices(d->key, cv, cl, CHOICES_MAX);
+        if (g.host && g.host->opens && g.host->opens(d->key)) {
+            r->kind = K_EXTRA;
+            sentence(r->id, sizeof r->id, d->key);
+            sentence(r->sub, sizeof r->sub, n ? cl[0] : *v ? v : "Automatic");
+            sentence(r->sub2, sizeof r->sub2, n > 1 ? cl[1] : d->help);
+            break;
+        }
         const char *shown = *v ? v : "Automatic";
         for (uint32_t i = 0; i < n; i++)
             if (!strcmp(cv[i], v))
@@ -423,9 +430,9 @@ static void setting_row(row *r, const rl_setting_def *d)
     }
     }
     if (d->scope == RL_SCOPE_DEVICE && all_layer())
-        add_pill(r, P_ALL);
+        add_pill(r, PL_ALL);
     if (d->apply == RL_APPLY_START && !g.launcher)
-        add_pill(r, pending_change(d) ? P_PENDING : P_NEXT);
+        add_pill(r, pending_change(d) ? PL_PENDING : PL_NEXT);
 }
 
 typedef struct entry {
@@ -470,7 +477,7 @@ static int page_rows(const char *page, row *rows, int max)
             sentence(r->sub, sizeof r->sub, e[i].x->sub);
             sentence(r->sub2, sizeof r->sub2, e[i].x->sub2);
             if (e[i].x->pill && !strcmp(e[i].x->pill, "Next start") && !g.launcher)
-                add_pill(r, P_NEXT);
+                add_pill(r, PL_NEXT);
         }
     }
     /* pages this one opens */
@@ -739,9 +746,9 @@ static int choice_rows(const rl_setting_def *d, bool to_all, row *rows, int max,
         bool mine = !strcmp(cv[i], picked);
         r->selected = mine && (to_all || !layer || src == RL_SOURCE_GAME || src == RL_SOURCE_ENV);
         if (!to_all && !strcmp(cv[i], v))
-            add_pill(r, P_USE);
+            add_pill(r, PL_USE);
         else if ((int)i == def)
-            add_pill(r, P_DEFAULT);
+            add_pill(r, PL_DEFAULT);
     }
     if (layer && k < max) {
         row *r = &rows[k++];
@@ -1362,8 +1369,8 @@ static float pill(const dc *d, float x, float y, int kind)
     static const char *const words[] = { "Next start", "All games", "In use now", "Default", "Next start" };
     const pal *c = d->c;
     /* Next start: muted until the setting has a change waiting for the next start, then amber */
-    uint32_t bg = kind == P_NEXT ? c->card2 : kind == P_PENDING ? c->amber : kind == P_USE ? c->green : c->acc;
-    uint32_t fg = kind == P_NEXT ? c->sub : kind == P_PENDING ? c->onamber : kind == P_USE ? c->ongreen : c->onacc;
+    uint32_t bg = kind == PL_NEXT ? c->card2 : kind == PL_PENDING ? c->amber : kind == PL_USE ? c->green : c->acc;
+    uint32_t fg = kind == PL_NEXT ? c->sub : kind == PL_PENDING ? c->onamber : kind == PL_USE ? c->ongreen : c->onacc;
     float w = tw(words[kind], 26, true, d->k) + 36;
     rect(d, x, y, w, 48, 24, bg, 1, 0, 0);
     text(d, x + w / 2, y + 24, words[kind], 26, fg, AC, true);
@@ -1703,7 +1710,7 @@ static void draw_two_pane(float k, float uw, float uh, row *rows, int n, const c
     bool any_next = false;
     for (int i = 0; i < n; i++)
         for (int p = 0; p < rows[i].npills; p++)
-            any_next |= rows[i].pills[p] == P_NEXT || rows[i].pills[p] == P_PENDING;
+            any_next |= rows[i].pills[p] == PL_NEXT || rows[i].pills[p] == PL_PENDING;
     const char *msg = g.launcher ? "Changes apply when the game starts."
                       : any_next ? "Next start: applies the next time you start the game. Everything else changes right away."
                                  : "Changes apply right away.";
@@ -2462,8 +2469,8 @@ int rl_menu_test_next_start(const char *title)
     for (int i = 0; i < n; i++)
         if (!strcmp(rows[i].title, title))
             for (int p = 0; p < rows[i].npills; p++)
-                if (rows[i].pills[p] == P_NEXT || rows[i].pills[p] == P_PENDING)
-                    r = rows[i].pills[p] == P_PENDING;
+                if (rows[i].pills[p] == PL_NEXT || rows[i].pills[p] == PL_PENDING)
+                    r = rows[i].pills[p] == PL_PENDING;
     pthread_mutex_unlock(&g.lock);
     return r;
 }

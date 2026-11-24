@@ -179,6 +179,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "Sharper picture. Needs a stronger GPU",
             ],
         ),
+        "menu.launch" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "menu.script" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "present.capture" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "video" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
@@ -733,6 +734,13 @@ pub fn runtime_settings() -> Vec<Setting> {
         ui: runtime_ui(key),
     };
     let mut v = vec![
+        s(
+            "menu.launch",
+            "Open the settings screen first",
+            "Opens the settings screen as the window opens, before the game shows anything, with Start game to go on: the game icon's Settings entry on a desktop and the Game settings shortcut on Android start the program with it. A next-start setting changed there starts the program again",
+            Value::Bool(false),
+            SettingKind::Bool,
+        ),
         s(
             "menu.script",
             "Settings screen script",
@@ -2569,8 +2577,8 @@ default = "gamepad:south,key:z"
         let listed: Vec<String> = runtime_settings().into_iter().map(|s| s.key).collect();
         assert_eq!(declared, listed);
         assert!(runtime_settings().iter().all(|s| key_ok(&s.key)));
-        assert_eq!(switch_section(Vec::new()).runtime.len(), 65);
-        assert_eq!(section(Vec::new()).runtime.len(), 64);
+        assert_eq!(switch_section(Vec::new()).runtime.len(), 66);
+        assert_eq!(section(Vec::new()).runtime.len(), 65);
     }
 
     #[test]

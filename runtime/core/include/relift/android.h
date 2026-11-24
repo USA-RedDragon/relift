@@ -9,6 +9,7 @@
 #include <relift/abi_core.h>
 
 #include <stdbool.h>
+#include <stddef.h>
 
 #ifdef __ANDROID__
 
@@ -44,5 +45,10 @@ RL_RUNTIME_API void rl_android_haptic(void);
 RL_RUNTIME_API void rl_android_settings(void);
 
 #endif
+
+/** @brief Calls the activity's method with no argument or one string (on the calling thread); false when absent. */
+RL_RUNTIME_API bool rl_android_call(const char *method, const char *arg);
+/** @brief Calls the activity's String method() and writes its result into out; false when absent. */
+RL_RUNTIME_API bool rl_android_call_str(const char *method, char *out, size_t size);
 
 #endif

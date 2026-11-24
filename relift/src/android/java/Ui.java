@@ -135,7 +135,7 @@ final class Ui {
     }
 
     enum Page {
-        HOME, SETTINGS, GRAPHICS, DRIVER, MATH, MANAGE, GET, DATA, DATA_CHECK,
+        DRIVER, MATH, MANAGE, GET, DATA, DATA_CHECK,
         NEEDED, CHOOSE, LOOKING, READY, SPACE, COPYING, STOPPED, DONE
     }
 
@@ -380,9 +380,6 @@ final class Ui {
 
     String title(Page p) {
         switch (p) {
-            case HOME: return game + ": settings";
-            case SETTINGS: return "Settings";
-            case GRAPHICS: return "Graphics";
             case DRIVER: return "GPU driver";
             case MATH: return "Shader math";
             case MANAGE: return "Manage GPU drivers";
@@ -392,13 +389,10 @@ final class Ui {
     }
 
     void build(LinearLayout page, Page p, boolean land) {
-        land = land && p != Page.SETTINGS && p != Page.GRAPHICS && (p != Page.MATH || mathPending());
+        land = land && (p != Page.MATH || mathPending());
         Col a = new Col();
         Col b = land ? new Col() : a;
         switch (p) {
-            case HOME: home(a, b); break;
-            case SETTINGS: settings(a, b); break;
-            case GRAPHICS: graphics(a); break;
             case DRIVER: driver(a, b, land); break;
             case MATH: math(a, b); break;
             case MANAGE: manage(a, b, land); break;
@@ -471,18 +465,6 @@ final class Ui {
     }
 
 
-    void home(Col a, Col b) {
-        a.add(hero(), 26);
-        b.label("Graphics");
-        driverRow(b);
-        mathRow(b);
-        if (data.has()) {
-            b.label("Data");
-            b.add(data.row(), 26);
-        }
-        b.note("Applies the next time you start this game.");
-    }
-
     /** The game's card: its icon, title, platform and version. */
     View hero() {
         LinearLayout card = new LinearLayout(act);
@@ -510,29 +492,6 @@ final class Ui {
         return card;
     }
 
-    void settings(Col a, Col b) {
-        a.add(row("Graphics", list(vulkan ? "GPU driver, shader math" : "GPU driver"), Kind.NAV, false, null, () -> push(Page.GRAPHICS)), 26);
-        b.add(row("On-screen controller", list("Opacity, size, layout"), Kind.NAV, false, null,
-                () -> close(MainActivity.NEXT_CONTROLLER)), 26);
-        if (data.has()) {
-            b.add(data.row(), 26);
-        }
-    }
-
-    void graphics(Col a) {
-        driverRow(a);
-        mathRow(a);
-    }
-
-    /** The Shader math row of the Graphics page: the choice for this game and what it means. */
-    void mathRow(Col c) {
-        if (!vulkan) {
-            return;
-        }
-        String m = maths.choice();
-        c.add(row("Shader math", list(Maths.name(m), Maths.sub(m)), Kind.NAV, false, null, () -> push(Page.MATH)), 26);
-    }
-
     /** The Shader math page: the restart card while the choice differs from the running game's, then the choices. */
     void math(Col a, Col b) {
         String ch = maths.choice();
@@ -555,7 +514,7 @@ final class Ui {
 
     /**
      * The page the extra relift_open names: gpu_driver (the GPU driver page, as the driver shortcut opens it),
-     * shader_math, or a page's own name in lower case (home, settings, graphics, manage, get); null for none.
+     * shader_math, or a page's own name in lower case (manage, get); null for none.
      */
     static Page page(String name) {
         if (name == null || name.isEmpty()) {
@@ -599,22 +558,20 @@ final class Ui {
         return row(r);
     }
 
-    void driverRow(Col c) {
+    /**
+     * The GPU driver row's words on the runtime's settings screen: the driver this game uses and what it is, tab
+     * separated (the screen draws the row; the pages behind it stay here).
+     */
+    String driverLine() {
         Drivers.SystemDriver s = sys();
         if (!vulkan) {
-            c.add(row("GPU driver", list("Not available in this game", "This game always uses the phone's own driver."),
-                    Kind.PLAIN, false, null, null), 26);
-            return;
+            return "Not available in this game\tThis game always uses the phone's own driver.";
         }
         if (drivers.system() != null && !s.usable) {
-            c.add(row("GPU driver", list("Not available on this phone", "The phone's GPU driver could not be started."),
-                    Kind.PLAIN, false, null, null), 26);
-            return;
+            return "Not available on this phone\tThe phone's GPU driver could not be started.";
         }
-        String ch = drivers.choice();
-        Drivers.Pkg p = drivers.find(ch);
-        List<String> subs = p == null ? list("Phone's own driver", s.line()) : list(p.name, p.detail());
-        c.add(row("GPU driver", subs, Kind.NAV, false, null, () -> push(Page.DRIVER)), 26);
+        Drivers.Pkg p = drivers.find(drivers.choice());
+        return p == null ? "Phone's own driver\t" + s.line() : p.name + "\t" + p.detail();
     }
 
     void driver(Col a, Col b, boolean land) {
