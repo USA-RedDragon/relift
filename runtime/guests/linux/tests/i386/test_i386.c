@@ -17,6 +17,7 @@
 #include "vdso_i386.h"
 
 #include <stdlib.h>
+#include <pthread.h>
 #include <sys/mman.h>
 #include <unistd.h>
 #include <string.h>
@@ -725,4 +726,36 @@ TEST(a_guest_range_takes_a_host_mapping_placed_into_it_and_returns_to_zeroed_gue
     tg_guest_range_free(again, L_PAGE);
     munmap(shared, 4 * L_PAGE);
     close(fd);
+}
+
+static int64_t requeued, woke_first;
+
+static void *futex_mover(void *arg)
+{
+    (void)arg;
+    requeued = 0;
+    for (int i = 0; i < 4000 && requeued == 0; i++) {
+        requeued = lx_futex_requeue(0x08049000, 0, 0x08049100, 1);
+        if (!requeued)
+            usleep(1000);
+    }
+    woke_first = lx_futex_wake(0x08049000, 10, ~0u);
+    usleep(20000);
+    lx_futex_wake(0x08049100, 1, ~0u);
+    return NULL;
+}
+
+TEST(futex_requeue_moves_a_waiter_to_the_second_futex_where_a_wake_finds_it)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    wr32(0x08049000, 7);
+    pthread_t th;
+    CHECK_EQ(pthread_create(&th, NULL, futex_mover, NULL), 0);
+    uint64_t t0 = rl_clock_ns();
+    CHECK_EQ(lx_futex_wait(0x08049000, 7, 5000000000ll, ~0u), 0);
+    CHECK(rl_clock_ns() - t0 >= 15000000ull);
+    pthread_join(th, NULL);
+    CHECK_EQ(requeued, 1);
+    CHECK_EQ(woke_first, 0);
 }
