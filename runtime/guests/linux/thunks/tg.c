@@ -11,11 +11,13 @@
 
 static pthread_mutex_t tg_lock = PTHREAD_MUTEX_INITIALIZER;
 static _Thread_local tg_call *tg_cur;
+static uint64_t tg_epochs;
 
 void tg_begin(tg_call *k, rl_ctx *c, uint8_t *mem)
 {
     k->prev = tg_cur;
     tg_cur = k;
+    k->epoch = __atomic_add_fetch(&tg_epochs, 1, __ATOMIC_RELAXED);
     k->c = c;
     k->mem = mem;
     k->esp = tg_i386_esp(c);
@@ -140,7 +142,7 @@ typedef struct tg_table {
     size_t n, cap;
 } tg_table;
 
-static tg_table tg_strings, tg_handles;
+static tg_table tg_handles;
 
 static tg_pair *tg_find_h(tg_table *t, const void *h)
 {
@@ -168,6 +170,16 @@ uint32_t tg_str_out(tg_call *k, const char *h)
     return h ? tg_copy_out(k, h, strlen(h) + 1) : 0;
 }
 
+/** @brief A guest copy of host data: the host address, the copy and its capacity. */
+typedef struct tg_copy {
+    const void *h;
+    uint32_t g;
+    size_t cap;
+} tg_copy;
+
+static tg_copy *tg_copies;
+static size_t tg_ncopy, tg_capcopy;
+
 uint32_t tg_copy_out(tg_call *k, const void *h, size_t n)
 {
     if (!h)
@@ -176,15 +188,31 @@ uint32_t tg_copy_out(tg_call *k, const void *h, size_t n)
     if ((uintptr_t)h >= (uintptr_t)k->mem && d <= UINT32_MAX)
         return (uint32_t)d;
     pthread_mutex_lock(&tg_lock);
-    tg_pair *p = tg_find_h(&tg_strings, h);
-    uint32_t g = p ? p->g : 0;
-    if (!p) {
-        g = tg_guest_alloc(n);
-        if (!g)
-            tg_fail("tg_copy_out", "out of guest memory");
-        memcpy(k->mem + g, h, n);
-        tg_add(&tg_strings, h, g);
+    tg_copy *c = NULL;
+    for (size_t i = 0; i < tg_ncopy; i++)
+        if (tg_copies[i].h == h)
+            c = &tg_copies[i];
+    if (!c) {
+        if (tg_ncopy == tg_capcopy) {
+            size_t cap = tg_capcopy ? tg_capcopy * 2 : 64;
+            tg_copy *v = realloc(tg_copies, cap * sizeof *v);
+            if (!v)
+                tg_fail("tg_copy_out", "out of memory");
+            tg_copies = v;
+            tg_capcopy = cap;
+        }
+        c = &tg_copies[tg_ncopy++];
+        *c = (tg_copy){h, 0, 0};
     }
+    if (n > c->cap) {
+        size_t cap = n < 64 ? 64 : n;
+        c->g = tg_guest_alloc(cap);
+        if (!c->g)
+            tg_fail("tg_copy_out", "out of guest memory");
+        c->cap = cap;
+    }
+    memcpy(k->mem + c->g, h, n);
+    uint32_t g = c->g;
     pthread_mutex_unlock(&tg_lock);
     return g;
 }
@@ -327,4 +355,162 @@ void *tg_dlsym(const char *soname, const char *name, const char *lookup)
             f = get((const unsigned char *)name);
     }
     return f;
+}
+
+/** @brief One mirror: its key, the guest copy, its last image and the call that last wrote it. */
+typedef struct tg_mirror_rec {
+    uint32_t kind, g;
+    const void *h;
+    size_t gsize;
+    uint8_t *last;
+    uint64_t epoch;
+} tg_mirror_rec;
+
+static tg_mirror_rec *tg_mirrors;
+static size_t tg_nmirror, tg_capmirror;
+
+uint32_t tg_mirror(tg_call *k, uint32_t kind, const void *h, size_t gsize, uint8_t **last, int *convert)
+{
+    *convert = 0;
+    if (!h)
+        return 0;
+    pthread_mutex_lock(&tg_lock);
+    for (size_t i = 0; i < tg_nmirror; i++) {
+        tg_mirror_rec *m = &tg_mirrors[i];
+        if (m->kind == kind && m->h == h) {
+            *last = m->last;
+            *convert = m->epoch != k->epoch;
+            m->epoch = k->epoch;
+            uint32_t g = m->g;
+            pthread_mutex_unlock(&tg_lock);
+            return g;
+        }
+    }
+    if (tg_nmirror == tg_capmirror) {
+        size_t cap = tg_capmirror ? tg_capmirror * 2 : 16;
+        tg_mirror_rec *v = realloc(tg_mirrors, cap * sizeof *v);
+        if (!v)
+            tg_fail("tg_mirror", "out of memory");
+        tg_mirrors = v;
+        tg_capmirror = cap;
+    }
+    uint32_t g = tg_guest_alloc(gsize);
+    uint8_t *l = calloc(1, gsize ? gsize : 1);
+    if (!g || !l)
+        tg_fail("tg_mirror", "out of memory");
+    tg_mirrors[tg_nmirror++] = (tg_mirror_rec){kind, g, h, gsize, l, k->epoch};
+    pthread_mutex_unlock(&tg_lock);
+    *last = l;
+    *convert = 1;
+    return g;
+}
+
+void *tg_mirror_host(uint32_t kind, uint32_t g, uint8_t **last, const char *fn)
+{
+    pthread_mutex_lock(&tg_lock);
+    for (size_t i = 0; i < tg_nmirror; i++) {
+        if (tg_mirrors[i].kind == kind && tg_mirrors[i].g == g) {
+            void *h = (void *)tg_mirrors[i].h;
+            *last = tg_mirrors[i].last;
+            pthread_mutex_unlock(&tg_lock);
+            return h;
+        }
+    }
+    pthread_mutex_unlock(&tg_lock);
+    tg_fail(fn, "a record the host library did not make");
+}
+
+void tg_mirror_drop(uint32_t kind, uint32_t g)
+{
+    pthread_mutex_lock(&tg_lock);
+    for (size_t i = 0; i < tg_nmirror; i++) {
+        if (tg_mirrors[i].kind == kind && tg_mirrors[i].g == g) {
+            tg_guest_free(g, tg_mirrors[i].gsize);
+            free(tg_mirrors[i].last);
+            tg_mirrors[i] = tg_mirrors[--tg_nmirror];
+            break;
+        }
+    }
+    pthread_mutex_unlock(&tg_lock);
+}
+
+/** @brief Heap block header: the usable size, kept 16 bytes before the block. */
+typedef struct tg_heap_hdr {
+    size_t size;
+    size_t pad;
+} tg_heap_hdr;
+
+/** @brief Free lists of the heap by size class (16 << i bytes). */
+static uint32_t tg_heap_free_list[28];
+static pthread_mutex_t tg_heap_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static unsigned tg_heap_class(size_t n)
+{
+    unsigned c = 0;
+    while (((size_t)16 << c) < n)
+        c++;
+    return c;
+}
+
+void *tg_heap_malloc(size_t n)
+{
+    unsigned c = tg_heap_class(n ? n : 1);
+    if (c >= sizeof tg_heap_free_list / sizeof tg_heap_free_list[0])
+        return NULL;
+    size_t size = (size_t)16 << c;
+    uint8_t *base = tg_mem_base();
+    pthread_mutex_lock(&tg_heap_lock);
+    uint32_t g = tg_heap_free_list[c];
+    if (g) {
+        memcpy(&tg_heap_free_list[c], base + g, 4);
+    } else {
+        uint32_t blk = tg_guest_alloc(size + sizeof(tg_heap_hdr));
+        g = blk ? blk + (uint32_t)sizeof(tg_heap_hdr) : 0;
+    }
+    pthread_mutex_unlock(&tg_heap_lock);
+    if (!g)
+        return NULL;
+    tg_heap_hdr h = {size, c};
+    memcpy(base + g - sizeof h, &h, sizeof h);
+    return base + g;
+}
+
+void *tg_heap_calloc(size_t n, size_t size)
+{
+    if (size && n > SIZE_MAX / size)
+        return NULL;
+    void *p = tg_heap_malloc(n * size);
+    if (p)
+        memset(p, 0, n * size);
+    return p;
+}
+
+void tg_heap_free(void *p)
+{
+    if (!p)
+        return;
+    uint8_t *base = tg_mem_base();
+    tg_heap_hdr h;
+    memcpy(&h, (uint8_t *)p - sizeof h, sizeof h);
+    uint32_t g = (uint32_t)((uint8_t *)p - base);
+    pthread_mutex_lock(&tg_heap_lock);
+    memcpy(p, &tg_heap_free_list[h.pad], 4);
+    tg_heap_free_list[h.pad] = g;
+    pthread_mutex_unlock(&tg_heap_lock);
+}
+
+void *tg_heap_realloc(void *p, size_t n)
+{
+    if (!p)
+        return tg_heap_malloc(n);
+    tg_heap_hdr h;
+    memcpy(&h, (uint8_t *)p - sizeof h, sizeof h);
+    if (n <= h.size)
+        return p;
+    void *q = tg_heap_malloc(n);
+    if (q) {
+        memcpy(q, p, h.size);
+        tg_heap_free(p);
+    }
+    return q;
 }
