@@ -1240,6 +1240,13 @@ static void barrier(vkf_swap *s, VkCommandBuffer cb, VkImage img, VkImageLayout 
     DFN(s, vkCmdPipelineBarrier)(cb, sstage, dstage, 0, 0, NULL, 0, NULL, 1, &b);
 }
 
+void vkf_present_crop(uint32_t image_w, uint32_t image_h, uint32_t surface_w, uint32_t surface_h, uint32_t out[2])
+{
+    bool fits = surface_w - 1u < image_w && surface_h - 1u < image_h;
+    out[0] = fits ? surface_w : image_w;
+    out[1] = fits ? surface_h : image_h;
+}
+
 static void record(vkf_swap *s, uint32_t i, uint32_t hi)
 {
     VkCommandBuffer cb = s->cmd[i];
@@ -1254,7 +1261,13 @@ static void record(vkf_swap *s, uint32_t i, uint32_t hi)
             VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
     barrier(s, cb, dst, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
             VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-    uint32_t gw = s->extent.width, gh = s->extent.height, hw = s->host_extent.width, hh = s->host_extent.height;
+    /* a game that makes its images larger than the surface (1080p images on a 720p handheld display) draws its picture in
+     * the surface's size at the top-left; that part is what the display shows */
+    uint32_t cur[2], sh[2], crop[2];
+    uint64_t sgen;
+    vkf_surface_extent((uint64_t)(uintptr_t)s->surface, cur, sh, &sgen);
+    vkf_present_crop(s->extent.width, s->extent.height, cur[0], cur[1], crop);
+    uint32_t gw = crop[0], gh = crop[1], hw = s->host_extent.width, hh = s->host_extent.height;
     uint32_t dw = hw, dh = hh;
     if ((uint64_t)hw * gh > (uint64_t)hh * gw)
         dw = (uint32_t)((uint64_t)gw * hh / gh);

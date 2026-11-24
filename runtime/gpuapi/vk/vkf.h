@@ -614,6 +614,12 @@ void vkf_cb_release(uint64_t owner);
 /** @brief Gives the unowned callback records made during this call to owner. */
 void vkf_cb_adopt(uint64_t owner);
 
+/**
+ * @brief The part of a guest swapchain image a present shows, its width and height in out, from the top-left corner:
+ * the surface's current size when the image is larger (the console shows the surface's size of it), else the whole image.
+ */
+void vkf_present_crop(uint32_t image_w, uint32_t image_h, uint32_t surface_w, uint32_t surface_h, uint32_t out[2]);
+
 /** @brief Counts one present; true when capture is on and this frame (its number in *frame) is to be written. */
 bool vkf_capture_due(uint64_t *frame);
 /** @brief Writes a w x h image of 4-byte RGBA (or BGRA) pixels, rows stride bytes apart, as the PNG of frame. */
