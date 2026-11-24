@@ -195,6 +195,34 @@ static inline void rl_dmb_ld(void) { __atomic_thread_fence(__ATOMIC_ACQUIRE); }
 /** @brief SFENCE: a release fence (the order it adds to the weakly ordered non-temporal stores). */
 static inline void rl_dmb_st(void) { __atomic_thread_fence(__ATOMIC_RELEASE); }
 
+/**
+ * @brief A load under a run-time condition, the intrinsic x86.load_if (an
+ * element of VMASKMOV or VPMASKMOV): the bytes bytes at a, little-endian,
+ * when cond is set, else 0 without touching guest memory.
+ */
+static inline rl_u128 rl_x64_load_if(const uint8_t *mem, unsigned cond, uint64_t a, unsigned bytes)
+{
+    rl_u128 v = 0;
+    if (!cond)
+        return 0;
+    for (unsigned i = 0; i < bytes; i++)
+        v |= (rl_u128)mem[a + i] << (8 * i);
+    return v;
+}
+
+/**
+ * @brief A store under a run-time condition, the intrinsic x86.store_if: the
+ * low bytes bytes of v at a when cond is set; guest memory is not touched
+ * otherwise, so a masked-off element never faults.
+ */
+static inline void rl_x64_store_if(uint8_t *mem, unsigned cond, uint64_t a, rl_u128 v, unsigned bytes)
+{
+    if (!cond)
+        return;
+    for (unsigned i = 0; i < bytes; i++)
+        mem[a + i] = (uint8_t)(v >> (8 * i));
+}
+
 /** @brief Order selector of rl_cas: relaxed. */
 #define RL_ORD_PLAIN 0
 /** @brief Order selector of rl_cas: sequentially consistent. */

@@ -11,7 +11,7 @@
 use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure, ReturnLink};
 use relift_ir::{Block, FpOp, Reg, RegFile, Width};
 
-use crate::lift::{CPUID, EIP, LOAD_SEG, RDTSC, STR, STRV, lift_bytes};
+use crate::lift::{CPUID, EIP, LOAD_IF, LOAD_SEG, RDTSC, STORE_IF, STR, STRV, lift_bytes};
 use crate::regs;
 
 /// The intrinsics the lifted blocks call.
@@ -45,6 +45,16 @@ const INTRINSICS: &[IntrinsicSig] = &[
         name: STRV,
         args: 6,
         result: true,
+    },
+    IntrinsicSig {
+        name: LOAD_IF,
+        args: 3,
+        result: true,
+    },
+    IntrinsicSig {
+        name: STORE_IF,
+        args: 4,
+        result: false,
     },
 ];
 
@@ -139,6 +149,12 @@ impl Frontend for X86 {
                 let a: Vec<String> = a.iter().map(|x| format!("(rl_u128)({x})")).collect();
                 format!("rl_x86_{}({})", &n[4..], a.join(", "))
             }
+            (LOAD_IF, [g, a, n]) => {
+                format!("rl_x86_load_if(mem, (unsigned)({g}), (uint32_t)({a}), (unsigned)({n}))")
+            }
+            (STORE_IF, [g, a, v, n]) => format!(
+                "rl_x86_store_if(mem, (unsigned)({g}), (uint32_t)({a}), (rl_u128)({v}), (unsigned)({n}))"
+            ),
             _ => return None,
         })
     }

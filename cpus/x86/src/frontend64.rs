@@ -12,7 +12,7 @@
 use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure, ReturnLink};
 use relift_ir::{Block, FpOp, Reg, RegFile, Width};
 
-use crate::lift::{EIP, LOAD_SEG, STR, STRV, lift_bytes64};
+use crate::lift::{EIP, LOAD_IF, LOAD_SEG, STORE_IF, STR, STRV, lift_bytes64};
 use crate::regs64 as regs;
 
 /// The intrinsics the lifted blocks call.
@@ -31,6 +31,16 @@ const INTRINSICS: &[IntrinsicSig] = &[
         name: STR,
         args: 6,
         result: true,
+    },
+    IntrinsicSig {
+        name: LOAD_IF,
+        args: 3,
+        result: true,
+    },
+    IntrinsicSig {
+        name: STORE_IF,
+        args: 4,
+        result: false,
     },
     IntrinsicSig {
         name: STRV,
@@ -115,6 +125,12 @@ impl Frontend for X64 {
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
         Some(match (name, args) {
             (EIP, [v]) => format!("rl_x64_eip(c, (uint64_t)({v}))"),
+            (LOAD_IF, [g, a, n]) => {
+                format!("rl_x64_load_if(mem, (unsigned)({g}), (uint64_t)({a}), (unsigned)({n}))")
+            }
+            (STORE_IF, [g, a, v, n]) => format!(
+                "rl_x64_store_if(mem, (unsigned)({g}), (uint64_t)({a}), (rl_u128)({v}), (unsigned)({n}))"
+            ),
             (LOAD_SEG, [s, v]) => format!("rl_x64_load_seg(c, (unsigned)({s}), (uint16_t)({v}))"),
             (STR, [spec, rsi, rdi, rcx, rax, df]) => format!(
                 "rl_x64_str(mem, (uint32_t)({spec}), (uint64_t)({rsi}), (uint64_t)({rdi}), (uint64_t)({rcx}), (uint64_t)({rax}), (uint64_t)({df}))"

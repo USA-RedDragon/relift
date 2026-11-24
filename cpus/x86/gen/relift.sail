@@ -70,6 +70,27 @@ $relift patch dispatch_vex_0f_fp velem(32, src2, s3 + 4) ==> velem(32, src2[255.
 // "In 32-bit mode the MSB is ignored"; the Zen 4 agrees).
 $relift patch dispatch_vex_0f3a let mask_idx : simd_idx = unsigned(imm[7..4]); ==> let mask_idx : simd_idx = if cur_mode == LongMode then unsigned(imm[7..4]) else unsigned(imm[6..4]);
 
+// VMASKMOVPS and VMASKMOVPD loads read each element only where its mask
+// bit is set, as VPMASKMOV does in the model, so a masked-off element on an
+// unmapped page does not fault (SDM VMASKMOV: "Faults occur only due to
+// mask-bit required memory accesses"); the model reads the whole operand.
+val relift_mask_load128 : forall 'eb, 'eb in {32, 64}. (int('eb), qword, xmmword) -> xmmword
+function relift_mask_load128(eb, a, mask) = {
+  var result : xmmword = sail_zeros(128);
+  foreach (i from 0 to (128 / eb - 1)) {
+    if mask[i * eb + eb - 1] == 0b1 then
+      result = result | (zero_extend(128, (read_mem(eb, a + to_bits(64, i * (eb / 8))) : bits('eb))) << (i * eb))
+  };
+  result
+}
+val relift_mask_load : forall 'vl 'eb, 'vl in {128, 256} & 'eb in {32, 64}. (int('vl), int('eb), qword, bits('vl)) -> bits('vl)
+function relift_mask_load(vl, eb, a, mask) = match vl {
+  128 => relift_mask_load128(eb, a, mask[127..0]),
+  _ => relift_mask_load128(eb, a + 0x0000000000000010, mask[255..128]) @ relift_mask_load128(eb, a, mask[127..0])
+}
+$relift patch dispatch_vex_0f38_arith let data : ymmword = read_mem(m); ==> let data : ymmword = relift_mask_load(256, if op == 44 then 32 else 64, seg_linear(m, 32), mask);
+$relift patch dispatch_vex_0f38_arith let data : xmmword = read_mem(m); ==> let data : xmmword = relift_mask_load(128, if op == 44 then 32 else 64, seg_linear(m, 16), mask);
+
 val __X86Decode : bits(32) -> unit
 
 scattered function __X86Decode

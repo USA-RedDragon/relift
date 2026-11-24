@@ -561,10 +561,22 @@ impl<'a> St<'a> {
 
     /// Reads `n` bits at the linear address `a`.
     pub fn load(&mut self, b: &mut Builder, a: Value, n: u32, g: Option<Value>) -> Value {
-        if g.is_some() {
-            self.bad = Some("a load under a run-time condition");
-        }
         let a = self.addr(b, a);
+        if let Some(g) = g {
+            if !matches!(self.lock, Lock::No) || !n.is_multiple_of(8) || n > 128 {
+                self.bad = Some("a load under a run-time condition of this kind");
+                return b.konst(Width::new(n), 0);
+            }
+            let g = b.zext(g, Width::new(128));
+            let a = b.zext(a, Width::new(128));
+            let k = b.konst(Width::new(128), u128::from(n / 8));
+            let v = b.intrinsic(super::LOAD_IF, &[g, a, k], Some(Width::new(128)));
+            return if n == 128 {
+                v
+            } else {
+                b.trunc(v, Width::new(n))
+            };
+        }
         if !matches!(n, 8 | 16 | 32 | 64 | 128) {
             if !matches!(self.lock, Lock::No) {
                 self.bad = Some("a locked access of an odd width");
@@ -605,12 +617,25 @@ impl<'a> St<'a> {
 
     /// Writes `v` at the linear address `a`.
     pub fn store(&mut self, b: &mut Builder, a: Value, v: Value, g: Option<Value>) {
-        if g.is_some() {
-            self.bad = Some("a store under a run-time condition");
-        }
         let a = self.addr(b, a);
         self.effects = true;
         let n = b.width(v).bits();
+        if let Some(g) = g {
+            if !matches!(self.lock, Lock::No) || !n.is_multiple_of(8) || n > 128 {
+                self.bad = Some("a store under a run-time condition of this kind");
+                return;
+            }
+            let g = b.zext(g, Width::new(128));
+            let a = b.zext(a, Width::new(128));
+            let v = if n == 128 {
+                v
+            } else {
+                b.zext(v, Width::new(128))
+            };
+            let k = b.konst(Width::new(128), u128::from(n / 8));
+            b.intrinsic(super::STORE_IF, &[g, a, v, k], None);
+            return;
+        }
         if !matches!(n, 8 | 16 | 32 | 64 | 128) {
             if !matches!(self.lock, Lock::No) {
                 self.bad = Some("a locked access of an odd width");

@@ -17,16 +17,21 @@ use std::fmt::Write as _;
 use std::io::Write as _;
 use std::process::Stdio;
 
-/// The data page the instructions address.
-pub const MEM_BASE: u32 = 0x1000_0000;
+/// The bytes given and compared: the last 64 of the runner's one data page
+/// (at 1000_0000H), so the page after them is unmapped and an access past
+/// them faults (the masked stores' forms reach into it).
+pub const MEM_BASE: u32 = 0x1000_0FC0;
 /// The bytes of it given and compared.
 pub const MEM: usize = 64;
 /// The runner's record size for memory.
-const RUNNER_MEM: usize = 256;
-/// ESP on entry.
-const ESP: u32 = MEM_BASE + 0xF0;
-/// The address memory operands use (`[disp32]`), 32-byte aligned.
+const RUNNER_MEM: usize = 64;
+/// ESP on entry (no form here uses the stack).
+const ESP: u32 = MEM_BASE + 0x20;
+/// The address memory operands use (`[disp32]`), 32-byte aligned and
+/// ending at the page's end.
 pub const OPERAND: u32 = MEM_BASE + 0x20;
+/// A memory operand whose second half is on the unmapped page.
+pub const STRADDLE: u32 = MEM_BASE + 0x30;
 /// Where the runner loads the code.
 const CODE_BASE: u32 = 0x2000_0000;
 /// Vectors per form.
@@ -147,8 +152,24 @@ fn vx(p: P, op: u8, reg: u8, imm: usize, rm: Rm, out: &mut Vec<Form>) {
     }
 }
 
+/// The memory form of VEX opcode `op` with prefix fields `p` at `addr`,
+/// `n` times (more vectors for the forms whose outcome turns on the mask).
+fn vx_at(p: P, op: u8, reg: u8, addr: u32, n: usize, out: &mut Vec<Form>) {
+    let P(map, pp, w, l, v) = p;
+    let mut b = vex(map, w, l, v, pp);
+    b.push(op);
+    b.push((reg << 3) | 5);
+    b.extend_from_slice(&addr.to_le_bytes());
+    for _ in 0..n {
+        out.push(Form {
+            bytes: b.clone(),
+            imm: 0,
+        });
+    }
+}
+
 /// The classes.
-pub const CLASSES: &[&str] = &["avx-int", "avx-move"];
+pub const CLASSES: &[&str] = &["avx-int", "avx-move", "avx-mask"];
 
 /// The forms of class `class`.
 pub fn forms(class: &str) -> Option<Vec<Form>> {
@@ -320,6 +341,24 @@ pub fn forms(class: &str) -> Option<Vec<Form>> {
                     bytes: vex(1, false, l, 0, 0).into_iter().chain([0x77]).collect(),
                     imm: 0,
                 });
+            }
+        }
+        "avx-mask" => {
+            for l in both {
+                for (op, w) in [
+                    (0x2Cu8, false),
+                    (0x2D, false),
+                    (0x2E, false),
+                    (0x2F, false),
+                    (0x8C, false),
+                    (0x8C, true),
+                    (0x8E, false),
+                    (0x8E, true),
+                ] {
+                    let p = P(2, 1, w, l, 3);
+                    vx_at(p, op, 2, OPERAND, 1, &mut f);
+                    vx_at(p, op, 2, STRADDLE, 4, &mut f);
+                }
             }
         }
         _ => return None,

@@ -10,18 +10,57 @@ use relift_ir::Flow;
 use relift_ir::interp::{Error, FlatMemory, Intrinsics, State, run};
 
 /// The intrinsics a block calls: only the EIP record.
-struct Traps;
+/// The intrinsics the lifted blocks call: the EIP record, and the stores
+/// under a run-time condition, which are kept and written after the block
+/// (they are a masked store's only effects).
+#[derive(Default)]
+struct Traps {
+    /// The address, value and size of each store whose condition is 1.
+    stores: Vec<(u64, u128, usize)>,
+    /// The memory the loads under a run-time condition read (the block's
+    /// entry memory: a masked load stores nothing before it).
+    mem: Vec<u8>,
+    /// A load under a run-time condition left the memory.
+    faulted: bool,
+}
 
 impl Intrinsics for Traps {
-    fn call(&mut self, name: &'static str, _args: &[u128]) -> Result<u128, Error> {
+    fn call(&mut self, name: &'static str, args: &[u128]) -> Result<u128, Error> {
         match name {
             relift_cpu_x86::lift::EIP => Ok(0),
+            relift_cpu_x86::lift::LOAD_IF => {
+                if args[0] & 1 == 0 {
+                    return Ok(0);
+                }
+                let n = args[2] as usize;
+                let off = (args[1] as u64).checked_sub(MEM_BASE).map(|o| o as usize);
+                match off {
+                    Some(o) if o + n <= self.mem.len() => {
+                        let mut b = [0u8; 16];
+                        b[..n].copy_from_slice(&self.mem[o..o + n]);
+                        Ok(u128::from_le_bytes(b))
+                    }
+                    _ => {
+                        self.faulted = true;
+                        Ok(0)
+                    }
+                }
+            }
+            relift_cpu_x86::lift::STORE_IF => {
+                if args[0] & 1 == 1 {
+                    self.stores
+                        .push((args[1] as u64, args[2], args[3] as usize));
+                }
+                Ok(0)
+            }
             _ => Err(Error::UnknownIntrinsic(name)),
         }
     }
 }
 
-const MEM_BASE: u64 = 0x1000_0000;
+/// The compared window: the last 64 bytes of the runner's one data page,
+/// so the page after it is unmapped and an access past it faults.
+const MEM_BASE: u64 = 0x1000_0FC0;
 const MEM: usize = 64;
 const CODE: u32 = 0x2000_0000;
 
@@ -29,7 +68,7 @@ const CODE: u32 = 0x2000_0000;
 const FLAGS: u32 = 0xCD5;
 
 /// Each class's lifted-vector count at the last change.
-const FLOORS: &[(&str, usize)] = &[("avx-int", 4566), ("avx-move", 1782)];
+const FLOORS: &[(&str, usize)] = &[("avx-int", 4566), ("avx-move", 1854), ("avx-mask", 360)];
 
 const FLAG_SLOTS: [(u32, relift_ir::Reg); 7] = [
     (0, regs::CF),
@@ -116,22 +155,44 @@ fn check(line: &str, x87: bool) -> Option<Result<(), String>> {
         st.regs[regs::ymmh(k as u32).index()] = v;
     }
     st.regs[regs::seg(1).index()] = 0x23;
-    let mut bytes = hex(i[17]);
-    bytes.resize(0x1000, 0);
+    let bytes = hex(i[17]);
     let mut mem = FlatMemory {
         base: MEM_BASE,
         bytes,
     };
     let want_sig = num(o[9]) as u32;
-    let out = match run(&lifted.block, &mut st, &mut mem, &mut Traps) {
-        Ok(out) => out,
+    let mut traps = Traps {
+        mem: mem.bytes.clone(),
+        ..Traps::default()
+    };
+    let (out_next, sig) = match run(&lifted.block, &mut st, &mut mem, &mut traps) {
+        Ok(out) => (
+            out.next,
+            match out.flow {
+                Flow::Trap(c) => signal(c),
+                _ => 0,
+            },
+        ),
+        Err(Error::Fault(_)) => (0, 11),
         Err(Error::UnknownIntrinsic(_)) => return None,
         Err(e) => return Some(Err(format!("{}: {e}", i[0]))),
     };
-    let sig = match out.flow {
-        Flow::Trap(c) => signal(c),
-        _ => 0,
-    };
+    let mut sig = if traps.faulted { 11 } else { sig };
+    if sig == 0 {
+        let mut staged = mem.bytes.clone();
+        for &(a, v, n) in &traps.stores {
+            let off = a.checked_sub(MEM_BASE).map(|o| o as usize);
+            match off {
+                Some(o) if o + n <= staged.len() => {
+                    staged[o..o + n].copy_from_slice(&v.to_le_bytes()[..n]);
+                }
+                _ => sig = 11,
+            }
+        }
+        if sig == 0 {
+            mem.bytes = staged;
+        }
+    }
     if sig != want_sig {
         return Some(Err(format!("{line}\n  signal {sig}, native {want_sig}")));
     }
@@ -210,8 +271,8 @@ fn check(line: &str, x87: bool) -> Option<Result<(), String>> {
         errs.push("memory differs".to_string());
     }
     let next = u64::from(CODE) + u64::from(lifted.len);
-    if out.next != next {
-        errs.push(format!("next {:#x}, expected {next:#x}", out.next));
+    if out_next != next {
+        errs.push(format!("next {out_next:#x}, expected {next:#x}"));
     }
     Some(if errs.is_empty() {
         Ok(())

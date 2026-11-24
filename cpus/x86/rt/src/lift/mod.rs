@@ -72,6 +72,20 @@ pub const STR: &str = "x86.str";
 /// compare's EFLAGS bits CF, PF, AF, ZF, SF and OF in their positions.
 pub const STRV: &str = "x86.strv";
 
+/// The intrinsic of a store under a run-time condition (the masked
+/// stores VMASKMOV and VPMASKMOV, one per element):
+/// `x86.store_if(cond, addr, value, bytes)` writes the low `bytes` bytes of
+/// `value` at `addr` when `cond` is 1 and does not touch memory otherwise,
+/// so a masked-off element never faults (SDM VMASKMOV: "Faults occur only
+/// due to mask-bit required memory accesses").
+pub const STORE_IF: &str = "x86.store_if";
+
+/// The intrinsic of a load under a run-time condition (the masked loads
+/// VMASKMOV and VPMASKMOV, one per element): `x86.load_if(cond, addr,
+/// bytes)` gives the `bytes` bytes at `addr` when `cond` is 1 and 0 without
+/// touching memory otherwise, so a masked-off element never faults.
+pub const LOAD_IF: &str = "x86.load_if";
+
 /// The intrinsic of `RDTSC`: `x86.rdtsc()` gives the 64-bit time stamp
 /// counter, which the runtime reads from the host's monotonic clock (a guest
 /// can only use it to measure time, never to know a fixed value).

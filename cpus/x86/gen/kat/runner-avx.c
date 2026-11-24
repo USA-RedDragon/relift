@@ -16,7 +16,8 @@
 #include <unistd.h>
 
 #define MEM_BASE 0x10000000u
-#define MEM_SIZE 256u
+#define MEM_SIZE 64u
+#define WIN_OFF 0xFC0u
 #define CODE_BASE 0x20000000u
 #define XS_SIZE 832u
 #define YMMH_AT 576u
@@ -137,7 +138,7 @@ int main(void)
 		j[0] = 0xE9;
 		memcpy(j + 1, &rel, 4);
 		memset(mem, 0, 4096);
-		memcpy(mem, r.mem, MEM_SIZE);
+		memcpy(mem + WIN_OFF, r.mem, MEM_SIZE);
 		memcpy(g_in, r.regs, 32);
 		g_in[8] = r.eflags;
 		memset(g_xs_in, 0, XS_SIZE);
@@ -162,7 +163,7 @@ int main(void)
 			memcpy(o.ymmh, r.ymmh, 256);
 		}
 		o.sig = (uint32_t)g_sig;
-		memcpy(o.mem, mem, MEM_SIZE);
+		memcpy(o.mem, mem + WIN_OFF, MEM_SIZE);
 		fwrite(&o, sizeof o, 1, stdout);
 	}
 	return 0;
