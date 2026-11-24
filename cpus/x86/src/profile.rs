@@ -178,6 +178,34 @@ pub const UNDEFINED: &[(&str, &str)] = &[
     ("Op0fBD/dispatch_2byte_gpr:PF@rep", "bitzero"),
     ("Op0fBD/dispatch_2byte_gpr#0", "0x00000000"),
     // SHLD and SHRD by a count other than 0 set AF.
+    // and OF by a count past 1 follows the one-bit formula of the last step
+    // (the top bit before it against the top bit after it, measured on this
+    // CPU), not the formula on the first operand the model keeps.
+    (
+        "exec_shld#0",
+        "wide[os * 2 - 1 - clamped] ^ wide[os * 2 - clamped]",
+    ),
+    (
+        "exec_shrd#0",
+        "wide[os - 1 + clamped] ^ wide[os - 2 + clamped]",
+    ),
+    // A count past the operand size is reachable only with a 66 prefix
+    // (16 bits), which `lift_bytes` refuses; these placeholders are never
+    // the value of an instruction that lifts.
+    ("exec_shld#1", "bitzero"),
+    ("exec_shld#2", "bitzero"),
+    ("exec_shld#3", "bitzero"),
+    ("exec_shld#4", "bitzero"),
+    ("exec_shld#5", "bitzero"),
+    ("exec_shld#6", "bitzero"),
+    ("exec_shld#7", "0x00000000"),
+    ("exec_shrd#1", "bitzero"),
+    ("exec_shrd#2", "bitzero"),
+    ("exec_shrd#3", "bitzero"),
+    ("exec_shrd#4", "bitzero"),
+    ("exec_shrd#5", "bitzero"),
+    ("exec_shrd#6", "bitzero"),
+    ("exec_shrd#7", "0x00000000"),
     ("exec_shld:AF", "bitone"),
     ("exec_shrd:AF", "bitone"),
 ];
