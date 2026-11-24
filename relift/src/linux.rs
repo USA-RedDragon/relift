@@ -514,18 +514,17 @@ struct ColdMade {
 /// discovery left out. The hot unit is untouched. Dispatch finds cold code
 /// where an address is not a hot entry, so a target that only data names
 /// (a return address Go computes from a table) runs lifted code too.
-fn emit_cold(
+fn emit_cold<T: lift::Target>(
+    fe: &T,
     placed: &program::Placed,
     index: usize,
     lifted: &lift::Lifted,
-    cpu: relift_linux::cpu::GuestCpu,
     cdir: &Path,
     ui: &mut Ui,
 ) -> Result<ColdMade, BoxError> {
     let row = ui.row(&format!("{} cold", placed.name));
     ui.begin(row, "cold");
-    let fe = lift::frontend(cpu);
-    let granule = relift_guest::Frontend::granule(&fe);
+    let granule = relift_guest::Frontend::granule(fe);
     let module = &lifted.module;
     let hot_layout = relift_analyze::Layout::of(&lifted.analysis, granule);
     let sup = &lifted.superset;
@@ -545,13 +544,9 @@ fn emit_cold(
         .chain(sup.layout.functions.values())
         .collect();
     all.sort_by_key(|o| o.entry);
-    let raw = |pc: u64| {
-        module.bytes_at(pc).and_then(|b| b.get(..4)).map_or(0, |w| {
-            u64::from(u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
-        })
-    };
+    let raw = |pc: u64| fe.raw(module, pc);
     let mut lifted_fns: Vec<relift_analyze::Function> = Vec::new();
-    relift_analyze::lift_each(&fe, module, &all, &mut |_, f| lifted_fns.push(f.clone()));
+    relift_analyze::lift_each(fe, module, &all, &mut |_, f| lifted_fns.push(f.clone()));
     let fns: Vec<relift_emit::Function<'_>> = lifted_fns
         .iter()
         .map(|f| relift_emit::Function {
@@ -594,7 +589,7 @@ fn emit_cold(
         .collect();
     let unit = format!("{}_cold", lift::unit_symbol(index));
     let output = relift_emit::emit(
-        &fe,
+        fe,
         &fns,
         &[],
         &relift_emit::Options {
@@ -625,13 +620,13 @@ fn emit_cold(
         &dir.join(relift_emit::PRELUDE_NAME),
         relift_emit::PRELUDE.as_bytes(),
     )?;
-    let map = crate::total::code_map(&fe, module, &hot, &all)?;
+    let map = crate::total::code_map(fe, module, &hot, &all)?;
     let sym = format!("rl_code_{}", lift::unit_symbol(index));
     let map_c = dir.join("codemap.c");
     relift_cache::write_if_changed(
         &map_c,
         crate::total::code_map_c(
-            relift_guest::Frontend::abi_headers(&fe),
+            relift_guest::Frontend::abi_headers(fe),
             &map,
             &sym,
             &lift::unit_symbol(index),
@@ -761,7 +756,14 @@ pub fn build(
         }
         units.push(lift::unit_symbol(i));
         if settings.emit.cold {
-            let made = emit_cold(&placed[i], i, lifted, p.cpu, &cdir, ui)?;
+            let made = match program.arch {
+                relift_linux::cpu::Arch::Aarch64 => {
+                    emit_cold(&lift::frontend(p.cpu), &placed[i], i, lifted, &cdir, ui)?
+                }
+                relift_linux::cpu::Arch::I386 => {
+                    emit_cold(&lift::frontend_i386(), &placed[i], i, lifted, &cdir, ui)?
+                }
+            };
             files.extend(made.files);
             units.push(made.unit);
             maps.push(made.map);
