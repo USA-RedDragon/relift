@@ -11,6 +11,7 @@
 #include <relift/settings.h>
 
 #include "png.h"
+#include "warmup_int.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -67,7 +68,7 @@ static void fresh(bool switch_guest, const char *home_tag)
     rl_settings_set_app("rlmenutest");
     rl_settings_set_game("gba-TEST");
     rl_menu_set_host(&k_host);
-    rl_menu_set_game("Pocket Hero Adventure", "Nintendo Switch \u00b7 version 1.2.0", NULL, 0, 0);
+    rl_menu_set_game("Pocket Hero Adventure", "Nintendo Switch, version 1.2.0", NULL, 0, 0);
     rl_menu_view(1920, 1080, 0);
     g_closed = -1;
     g_restarts = 0;
@@ -323,5 +324,103 @@ TEST(menu_draws_at_every_size_in_both_themes)
     rl_menu_open(RL_MENU_SETTINGS, false);
     look();
     CHECK(!strcmp(g_title, "Settings") && find("Graphics") >= 0 && find("About") >= 0);
+    cleanup();
+}
+
+/** @brief Draws every page, every choice page and the pause sheet; returns the text the font could not draw. */
+static uint32_t draw_everything(uint32_t w, uint32_t h, float scale, char *bad, size_t bad_size)
+{
+    rl_wu_missing_glyphs(NULL, 0);
+    uint32_t pw, ph;
+    int32_t d[4];
+    rl_menu_view(w, h, scale);
+    rl_menu_open(RL_MENU_PAUSE, false);
+    rl_menu_pixels(&pw, &ph, d);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    char first[192];
+    look();
+    snprintf(first, sizeof first, "%s", g_title);
+    for (int page = 0; page < 16; page++) {
+        rl_menu_view(w + 1, h, scale);
+        rl_menu_view(w, h, scale);
+        rl_menu_pixels(&pw, &ph, d);
+        /* open each row's choices (or page) and come back */
+        look();
+        uint32_t n = g_n;
+        for (uint32_t i = 0; i < n; i++) {
+            rl_menu_nav(RL_MENU_DOWN);
+            int f = rl_menu_test_focus();
+            char t[192];
+            snprintf(t, sizeof t, "%s", g_title);
+            if (f >= 0 && strcmp(g_rows[f], "A") && strcmp(g_rows[f], "B") && strncmp(g_rows[f], "Reset", 5) &&
+                strcmp(g_rows[f], "Fullscreen") && strcmp(g_rows[f], "Copy details for a bug report")) {
+                rl_menu_nav(RL_MENU_ACCEPT);
+                rl_menu_pixels(&pw, &ph, d);
+                look();
+                if (strcmp(g_title, t)) {
+                    rl_menu_nav(RL_MENU_BACK);
+                    rl_menu_pixels(&pw, &ph, d);
+                }
+                look();
+            }
+        }
+        rl_menu_nav(RL_MENU_NEXT);
+        look();
+        if (!strcmp(g_title, first))
+            break;
+    }
+    return rl_wu_missing_glyphs(bad, bad_size);
+}
+
+TEST(menu_every_word_it_shows_is_drawable_by_the_font)
+{
+    fresh(true, "glyphs");
+    char bad[128];
+    /* the stroke font every build has: printable ASCII only */
+    uint32_t n = draw_everything(1920, 1080, 0, bad, sizeof bad);
+    if (n)
+        fprintf(stderr, "    not drawable: \"%s\"\n", bad);
+    CHECK_EQ(n, 0u);
+    /* a word the stroke font lacks fails */
+    rl_menu_set_game("Pocket Hero Adventure", "Nintendo Switch \u00b7 version 1.2.0", NULL, 0, 0);
+    if (!rl_wu_has_font()) {
+        CHECK(draw_everything(1920, 1080, 0, bad, sizeof bad) > 0);
+        CHECK(strstr(bad, "version 1.2.0") != NULL);
+    }
+    rl_menu_set_game("Pocket Hero Adventure", "Nintendo Switch, version 1.2.0", NULL, 0, 0);
+    rl_menu_set_host_kind(RL_HOST_ANDROID, false);
+    n = draw_everything(1080, 2400, 1.0f, bad, sizeof bad);
+    if (n)
+        fprintf(stderr, "    not drawable: \"%s\"\n", bad);
+    CHECK_EQ(n, 0u);
+    /* the shipped fonts (a build's fonts/<n>.ttf) when RELIFT_TEST_FONTS names their folder */
+    const char *dir = getenv("RELIFT_TEST_FONTS");
+    if (dir && *dir) {
+        int loaded = 0;
+        for (int i = 0; i < 5; i++) {
+            char path[600];
+            snprintf(path, sizeof path, "%s/%d.ttf", dir, i);
+            FILE *f = fopen(path, "rb");
+            if (!f)
+                continue;
+            fseek(f, 0, SEEK_END);
+            long len = ftell(f);
+            fseek(f, 0, SEEK_SET);
+            uint8_t *data = malloc((size_t)len);
+            if (data && fread(data, 1, (size_t)len, f) == (size_t)len) {
+                rl_wu_add_font(data, (size_t)len);
+                loaded++;
+            }
+            fclose(f);
+        }
+        CHECK(loaded > 0);
+        rl_menu_set_host_kind(RL_HOST_DESKTOP, true);
+        rl_menu_set_game("Pocket Hero Adventure", "Nintendo Switch \u00b7 version 1.2.0", NULL, 0, 0);
+        n = draw_everything(1920, 1080, 0, bad, sizeof bad);
+        if (n)
+            fprintf(stderr, "    not drawable: \"%s\"\n", bad);
+        CHECK_EQ(n, 0u);
+        rl_wu_reset_fonts();
+    }
     cleanup();
 }
