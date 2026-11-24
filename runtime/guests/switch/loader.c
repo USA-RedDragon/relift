@@ -11,6 +11,7 @@
 #include "hos_mods.h"
 #include "services.h"
 
+#include <relift/arm64/native.h>
 #include <relift/settings.h>
 #include <relift/window.h>
 
@@ -28,6 +29,21 @@ static const rl_switch_hook *g_hooks[RL_SWITCH_HOOKS];
 static uint32_t g_nhooks;
 
 uint8_t rl_switch_hooked[RL_SWITCH_HOOKED_MODULES];
+
+static const rl_switch_native_module *g_native;
+static uint32_t g_nnative;
+static uint64_t g_origin;
+
+int rl_switch_set_native(const rl_switch_native_module *mods, uint32_t count, uint64_t origin)
+{
+    if (!rl_arm64_native_host() || !mods || !count || !origin)
+        return -1;
+    rl_arm64_native_set_svc(rl_svc);
+    g_native = mods;
+    g_nnative = count;
+    g_origin = origin;
+    return 0;
+}
 
 static const rl_switch_hook *g_auto[RL_SWITCH_HOOKS];
 static uint32_t g_nauto;
@@ -107,18 +123,44 @@ static int map_segment(const rl_switch_module *m, const char *what, uint64_t off
     return 0;
 }
 
-static int load_module(const rl_switch_module *m)
+static int load_module(const rl_switch_module *m, const uint8_t *text)
 {
     if (map_segment(m, "text", m->text_off, m->text_size, HOS_PERM_RX, MS_CODE_STATIC) != 0 ||
         map_segment(m, "rodata", m->ro_off, m->ro_size, HOS_PERM_R, MS_CODE_STATIC) != 0 ||
         map_segment(m, "data", m->data_off, m->data_size + m->bss_size, HOS_PERM_RW, MS_CODE_MUTABLE) != 0)
         return -1;
     if (m->text_size)
-        rl_vm_kernel_write(&hos.vm, m->base + m->text_off, m->image + m->text_off, m->text_size);
+        rl_vm_kernel_write(&hos.vm, m->base + m->text_off, text ? text : m->image + m->text_off, m->text_size);
     if (m->ro_size)
         rl_vm_kernel_write(&hos.vm, m->base + m->ro_off, m->image + m->ro_off, m->ro_size);
     if (m->data_size)
         rl_vm_kernel_write(&hos.vm, m->base + m->data_off, m->image + m->data_off, m->data_size);
+    return 0;
+}
+
+/** @brief Maps a module's native island, fills its slots, adds its trap sites and sends its text to the native entry. */
+static int load_native(const rl_switch_module *m, const rl_switch_native_module *n)
+{
+    uint64_t at = m->base + n->island_off;
+    rl_arm64_native_slots s;
+    if ((n->island_code_size &&
+         map_segment(m, "native island", n->island_off, n->island_code_size, HOS_PERM_RX, MS_CODE_STATIC) != 0) ||
+        (n->island_size > n->island_code_size &&
+         map_segment(m, "native slots", n->island_off + n->island_code_size, n->island_size - n->island_code_size,
+                     HOS_PERM_RW, MS_CODE_MUTABLE) != 0))
+        return -1;
+    rl_vm_kernel_write(&hos.vm, at, n->island, n->island_size);
+    if (rl_arm64_native_slots_fill(&s) != 0 || rl_arm64_native_add_sites(n->sites, n->site_count, m->base) != 0) {
+        rl_log(RL_LOG_ERROR, "loader", "module %s: this host cannot run its code natively", m->name);
+        return -1;
+    }
+    rl_vm_kernel_write(&hos.vm, at + n->slots_off, &s, sizeof s);
+    rl_arm64_native_set_exit(at + n->exit_off);
+    for (uint64_t a = m->base + m->text_off; a < m->base + m->text_off + m->text_size; a += 4)
+        if (rl_dispatch_set(a, rl_arm64_native_enter) != 0)
+            return -1;
+    rl_log(RL_LOG_INFO, "loader", "module %s runs natively at 0x%llx: %u trap sites, island 0x%llx bytes", m->name,
+           (unsigned long long)m->base, n->site_count, (unsigned long long)n->island_size);
     return 0;
 }
 
@@ -490,11 +532,31 @@ static int run_program(void *arg)
         rl_log(RL_LOG_ERROR, "loader", "the program has no modules");
         return 1;
     }
+    static rl_switch_program moved_p;
+    if (g_native) {
+        rl_switch_module *moved = calloc(p->module_count, sizeof *moved);
+        if (g_nnative != p->module_count || !moved) {
+            rl_log(RL_LOG_ERROR, "loader", "native execution: %u native modules for %u modules", g_nnative,
+                   p->module_count);
+            free(moved);
+            return 1;
+        }
+        for (uint32_t i = 0; i < p->module_count; i++) {
+            moved[i] = p->modules[i];
+            moved[i].base += g_origin;
+        }
+        moved_p = *p;
+        moved_p.modules = moved;
+        moved_p.entry += g_origin;
+        p = &moved_p;
+    }
     for (uint32_t i = 0; i < p->module_count; i++) {
         uint64_t mlo, mhi;
         if (check_module(&p->modules[i]) != 0)
             return 1;
         module_extent(&p->modules[i], &mlo, &mhi);
+        if (g_native && p->modules[i].base + g_native[i].island_off + g_native[i].island_size > mhi)
+            mhi = p->modules[i].base + g_native[i].island_off + g_native[i].island_size;
         if (mlo < lo)
             lo = mlo;
         if (mhi > hi)
@@ -517,6 +579,7 @@ static int run_program(void *arg)
         cfg.code_size = hi - cfg.code_start;
     cfg.program_id = p->program_id;
     cfg.system_resource_size = p->system_resource_size;
+    cfg.native_origin = g_native ? g_origin : 0;
     rl_am_set_display_version(p->display_version);
     cfg.main_prio = p->main_prio;
     cfg.main_core = p->main_core;
@@ -548,11 +611,12 @@ static int run_program(void *arg)
             rl_log(RL_LOG_ERROR, "loader", "a static unit was refused");
             return 1;
         }
-    } else {
+    } else if (!g_native) {
         rl_log(RL_LOG_WARN, "loader", "no static units are linked into this program");
     }
     for (uint32_t i = 0; i < p->module_count; i++)
-        if (load_module(&p->modules[i]) != 0)
+        if (load_module(&p->modules[i], g_native ? g_native[i].text : NULL) != 0 ||
+            (g_native && load_native(&p->modules[i], &g_native[i]) != 0))
             return 1;
     for (uint32_t i = 0; i < p->module_count; i++)
         if (link_module(p, i) != 0)

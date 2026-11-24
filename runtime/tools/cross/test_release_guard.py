@@ -50,6 +50,14 @@ class ReleaseGuard(unittest.TestCase):
         text = "#if defined(RL_DEBUG_STUB)\n#if 1\nint a;\n#endif\nvoid f(void) { mprotect(0, 1, PROT_EXEC); }\n#endif\n"
         self.assertEqual(guard("--sources", self.source(text)).returncode, 0)
 
+    def test_executable_memory_of_native_execution_passes(self):
+        text = "#if defined(RL_NATIVE_EXEC) && defined(__linux__)\nvoid f(void) { mprotect(0, 1, PROT_EXEC); }\n#endif\n"
+        self.assertEqual(guard("--sources", self.source(text)).returncode, 0)
+
+    def test_executable_memory_after_native_execution_fails(self):
+        text = "#if defined(RL_NATIVE_EXEC)\nint a;\n#else\nvoid f(void) { mprotect(0, 1, PROT_EXEC); }\n#endif\n"
+        self.assertEqual(guard("--sources", self.source(text)).returncode, 1)
+
     def test_executable_memory_after_the_debug_stub_fails(self):
         text = "#if defined(RL_DEBUG_STUB)\nint a;\n#else\nvoid f(void) { mprotect(0, 1, PROT_EXEC); }\n#endif\n"
         self.assertEqual(guard("--sources", self.source(text)).returncode, 1)

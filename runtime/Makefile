@@ -162,6 +162,7 @@ CORE_SRCS := $(wildcard core/*.c) $(HOST_SRCS)
 CORE_ASM := $(wildcard core/*.S)
 CORE_HDRS := $(wildcard core/include/relift/*.h core/*.h)
 ARM64_SRCS := $(wildcard cpus/arm64/*.c)
+ARM64_ASM := $(wildcard cpus/arm64/*.S)
 ARM64_HDRS := $(CORE_HDRS) $(wildcard cpus/arm64/include/relift/arm64/*.h cpus/arm64/*.h)
 SM83_SRCS := $(wildcard cpus/sm83/*.c)
 Z80_SRCS := $(wildcard cpus/z80/*.c)
@@ -295,7 +296,8 @@ CORE_ASM_OBJS := $(call obj,$(CORE_ASM))
 CORE_OBJS := $(call obj,$(CORE_SRCS)) $(CORE_ASM_OBJS)
 FIBER_OBJS := $(call obj,$(FIBER_SRCS) $(FIBER_ASM))
 SCHED_OBJS := $(call obj,$(SCHED_SRCS)) $(FIBER_OBJS)
-ARM64_OBJS := $(call obj,$(ARM64_SRCS))
+ARM64_ASM_OBJS := $(call obj,$(ARM64_ASM))
+ARM64_OBJS := $(call obj,$(ARM64_SRCS)) $(ARM64_ASM_OBJS)
 SM83_OBJS := $(call obj,$(SM83_SRCS))
 Z80_OBJS := $(call obj,$(Z80_SRCS))
 X86_OBJS := $(call obj,$(X86_SRCS))
@@ -485,7 +487,11 @@ $(CORE_ASM_OBJS): $(BUILD)/obj/%.o: %.S
 	@mkdir -p $(dir $@)
 	$(CC) $(TARGET_FLAGS) -g -c $< -o $@
 
-$(ARM64_OBJS): $(BUILD)/obj/%.o: %.c $(ARM64_HDRS)
+$(ARM64_ASM_OBJS): $(BUILD)/obj/%.o: %.S
+	@mkdir -p $(dir $@)
+	$(CC) $(TARGET_FLAGS) -g -c $< -o $@
+
+$(filter-out $(ARM64_ASM_OBJS),$(ARM64_OBJS)): $(BUILD)/obj/%.o: %.c $(ARM64_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(ARM64_INC) $(CFLAGS) -c $< -o $@
 

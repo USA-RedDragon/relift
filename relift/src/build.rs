@@ -2522,7 +2522,12 @@ pub(crate) fn build_project(
         .chain(SWITCH_LAYERS.rt_inc.iter().map(|p| inc(p)))
         .chain(extras.defines())
         .chain(hotload.iter().cloned())
-        .chain((!stub).then(|| "-DRL_NO_DEBUG_STUB".to_string()))
+        .chain(
+            (!stub)
+                .then(|| ["-DRL_NO_DEBUG_STUB", "-DRL_NO_NATIVE_EXEC"].map(String::from))
+                .into_iter()
+                .flatten(),
+        )
         .collect();
     let lib_flags: Vec<String> = if dev || cross.as_ref().is_some_and(crate::cross::Build::pic) {
         rt_flags

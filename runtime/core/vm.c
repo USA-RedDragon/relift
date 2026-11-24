@@ -51,6 +51,25 @@ static void *os_reserve(uint64_t len)
 #endif
 }
 
+#if defined(RL_NATIVE_EXEC)
+/** @brief Reserves [p, p + len) at that address, or returns NULL when any of it is taken. */
+static void *os_reserve_at(void *p, uint64_t len)
+{
+#if defined(_WIN32)
+    return VirtualAlloc(p, len, MEM_RESERVE, PAGE_NOACCESS);
+#else
+    void *r = mmap(p, len, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    if (r == MAP_FAILED)
+        return NULL;
+    if (r != p) {
+        munmap(r, len);
+        return NULL;
+    }
+    return r;
+#endif
+}
+#endif
+
 static void os_release(void *p, uint64_t len)
 {
 #if defined(_WIN32)
@@ -114,11 +133,30 @@ static uint64_t g_of(const rl_vm *vm, uint64_t c)
 static uint64_t align_down(uint64_t v, uint64_t a) { return v & ~(a - 1); }
 static uint64_t align_up(uint64_t v, uint64_t a) { return (v + a - 1) & ~(a - 1); }
 
-static int prot_of(uint32_t perm)
+#if defined(RL_NATIVE_EXEC)
+/** @brief The host protection of a page guest code runs on natively: readable and executable, never writable. */
+static int exec_prot(void) { return PROT_READ | PROT_EXEC; }
+
+/** @brief Makes the host CPU fetch [p, e) afresh after the runtime wrote guest code there. */
+static void code_written(char *p, char *e) { __builtin___clear_cache(p, e); }
+#else
+/** @brief No host page is executable where native execution is not built in (RL_NATIVE_EXEC, core.h). */
+static int exec_prot(void) { return 0; }
+
+static void code_written(char *p, char *e)
+{
+    (void)p;
+    (void)e;
+}
+#endif
+
+static int prot_of(const rl_vm *vm, uint32_t perm)
 {
     int p = PROT_NONE;
     if (perm & RL_VM_R)
         p |= PROT_READ;
+    if (vm->native_exec && (perm & RL_VM_X))
+        return p | exec_prot();
     if (perm & RL_VM_W)
         p |= PROT_READ | PROT_WRITE;
     return p;
@@ -228,6 +266,61 @@ int rl_vm_slots_init(rl_vm *vm, const uint16_t *used, uint32_t count)
     vm->slot_count = count + 1;
     return 0;
 }
+
+#if defined(RL_NATIVE_EXEC)
+int rl_vm_init_identity(rl_vm *vm, uint64_t lo, uint64_t size, uint64_t host_page)
+{
+    uint64_t real = rl_os_page_size();
+    const rl_guest_desc *g = rl_core_guest();
+    memset(vm, 0, sizeof *vm);
+    if (!g || size <= lo || (g->address_bits < 64 && size > 1ull << g->address_bits))
+        return -1;
+    if (host_page == 0)
+        host_page = rl_cfg()->host_page;
+    if (host_page < real)
+        host_page = real;
+    if (host_page < g->page_size)
+        host_page = g->page_size;
+    if ((host_page & (host_page - 1)) || ((lo | size) & (host_page - 1)) || lo < RL_VM_GUARD_LO)
+        return -1;
+    vm->host_page = host_page;
+    vm->guest_page = g->page_size;
+    vm->size = size;
+    vm->map_len = RL_VM_GUARD_LO + (size - lo) + RL_VM_GUARD_HI;
+    void *p = os_reserve_at((void *)(uintptr_t)(lo - RL_VM_GUARD_LO), vm->map_len);
+    if (!p) {
+        vm->map_len = 0;
+        return -1;
+    }
+    vm->map_start = p;
+    vm->base = NULL;
+    vm->native_exec = true;
+    vm->cap = 64;
+    vm->blocks = calloc(vm->cap, sizeof *vm->blocks);
+    if (!vm->blocks) {
+        os_release(p, vm->map_len);
+        return -1;
+    }
+    vm->blocks[0] = (rl_vm_block){ 0, vm->size, 0, RL_VM_NONE, 0 };
+    vm->count = 1;
+    pthread_mutexattr_t a;
+    pthread_mutexattr_init(&a);
+    pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&vm->lock, &a);
+    pthread_mutexattr_destroy(&a);
+    regions_make(vm);
+    return 0;
+}
+#else
+int rl_vm_init_identity(rl_vm *vm, uint64_t lo, uint64_t size, uint64_t host_page)
+{
+    memset(vm, 0, sizeof *vm);
+    (void)lo;
+    (void)size;
+    (void)host_page;
+    return -1;
+}
+#endif
 
 void rl_vm_destroy(rl_vm *vm)
 {
@@ -339,7 +432,7 @@ static int union_guest(const rl_vm *vm, uint64_t hp_start, uint64_t hp_end)
         hp_end = vm->size;
     for (uint32_t i = find(vm, hp_start); i < vm->count && vm->blocks[i].addr < hp_end; i++)
         perm |= vm->blocks[i].perm;
-    return prot_of(perm);
+    return prot_of(vm, perm);
 }
 
 /** @brief prot without write access when a code page in [s, e) is watched (codewatch.c). */
@@ -478,11 +571,11 @@ static int apply_range(rl_vm *vm, uint64_t addr, uint64_t size, uint32_t perm)
     }
     if (s < in_s && host_protect(vm, s, hp, union_perm(vm, s, in_s)))
         rc = -1;
-    if ((prot_of(perm) & PROT_WRITE) && rl_cw_host_masked(vm, in_s, in_e - in_s)) {
+    if ((prot_of(vm, perm) & PROT_WRITE) && rl_cw_host_masked(vm, in_s, in_e - in_s)) {
         for (uint64_t p = in_s; p < in_e; p += hp)
             if (host_protect(vm, p, hp, union_perm(vm, p, p + hp)))
                 rc = -1;
-    } else if (host_protect(vm, in_s, in_e - in_s, prot_of(perm))) {
+    } else if (host_protect(vm, in_s, in_e - in_s, prot_of(vm, perm))) {
         rc = -1;
     }
     if (in_e < e && host_protect(vm, in_e, hp, union_perm(vm, in_e, e)))
@@ -734,21 +827,32 @@ static bool vm_uniform_c(const rl_vm *vm, uint64_t addr, uint64_t size, rl_vm_bl
     return addr + size <= b.addr + b.size;
 }
 
-static void unlock_range(rl_vm *vm, uint64_t addr, uint64_t size)
-{
-    uint64_t hp = vm->host_page;
-    for (uint64_t p = align_down(addr, hp); p < addr + size; p += hp)
-        if ((page_prot(vm, p) & (PROT_READ | PROT_WRITE)) != (PROT_READ | PROT_WRITE))
-            host_protect(vm, p, hp, PROT_READ | PROT_WRITE);
-}
+/**
+ * @brief True when a kernel access that needs need leaves the page alone: only a read of a page guest code runs on
+ * natively (always readable), so other threads keep running it while the kernel reads it.
+ */
+static bool keep_page(int prot, int need) { return exec_prot() && (prot & exec_prot()) == exec_prot() && !(need & PROT_WRITE); }
 
-static void relock_range(rl_vm *vm, uint64_t addr, uint64_t size)
+static void unlock_range(rl_vm *vm, uint64_t addr, uint64_t size, int need)
 {
     uint64_t hp = vm->host_page;
     for (uint64_t p = align_down(addr, hp); p < addr + size; p += hp) {
         int prot = page_prot(vm, p);
-        if ((prot & (PROT_READ | PROT_WRITE)) != (PROT_READ | PROT_WRITE))
+        if (!keep_page(prot, need) && (prot & (PROT_READ | PROT_WRITE)) != (PROT_READ | PROT_WRITE))
+            host_protect(vm, p, hp, PROT_READ | PROT_WRITE);
+    }
+}
+
+static void relock_range(rl_vm *vm, uint64_t addr, uint64_t size, int need)
+{
+    uint64_t hp = vm->host_page;
+    for (uint64_t p = align_down(addr, hp); p < addr + size; p += hp) {
+        int prot = page_prot(vm, p);
+        if (!keep_page(prot, need) && (prot & (PROT_READ | PROT_WRITE)) != (PROT_READ | PROT_WRITE)) {
             host_protect(vm, p, hp, prot);
+            if (exec_prot() && (prot & exec_prot()) == exec_prot())
+                code_written((char *)vm->base + p, (char *)vm->base + p + hp);
+        }
     }
 }
 
@@ -760,12 +864,12 @@ static void vm_kernel_copy_c(rl_vm *vm, uint64_t dst, uint64_t src, uint64_t siz
     const rl_vm_change_hook *hs = change_begin(vm, src, size, RL_VM_KEEP);
     const rl_vm_change_hook *hd = change_begin(vm, dst, size, RL_VM_KEEP);
     vm_lock(vm);
-    unlock_range(vm, src, size);
-    unlock_range(vm, dst, size);
+    unlock_range(vm, src, size, PROT_READ);
+    unlock_range(vm, dst, size, PROT_READ | PROT_WRITE);
     memmove(vm->base + dst, vm->base + src, size);
     rl_dirty_mark_vm(vm, dst, size);
-    relock_range(vm, src, size);
-    relock_range(vm, dst, size);
+    relock_range(vm, src, size, PROT_READ);
+    relock_range(vm, dst, size, PROT_READ | PROT_WRITE);
     vm_unlock(vm);
     change_end(hd);
     change_end(hs);
@@ -778,10 +882,10 @@ static void vm_kernel_write_c(rl_vm *vm, uint64_t dst, const void *src, uint64_t
     rl_cw_written(dst, size);
     const rl_vm_change_hook *h = change_begin(vm, dst, size, RL_VM_KEEP);
     vm_lock(vm);
-    unlock_range(vm, dst, size);
+    unlock_range(vm, dst, size, PROT_READ | PROT_WRITE);
     memcpy(vm->base + dst, src, size);
     rl_dirty_mark_vm(vm, dst, size);
-    relock_range(vm, dst, size);
+    relock_range(vm, dst, size, PROT_READ | PROT_WRITE);
     vm_unlock(vm);
     change_end(h);
 }
@@ -792,9 +896,9 @@ static void vm_kernel_read_c(rl_vm *vm, void *dst, uint64_t src, uint64_t size)
         return;
     const rl_vm_change_hook *h = change_begin(vm, src, size, RL_VM_KEEP);
     vm_lock(vm);
-    unlock_range(vm, src, size);
+    unlock_range(vm, src, size, PROT_READ);
     memcpy(dst, vm->base + src, size);
-    relock_range(vm, src, size);
+    relock_range(vm, src, size, PROT_READ);
     vm_unlock(vm);
     change_end(h);
 }

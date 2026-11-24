@@ -169,6 +169,17 @@ static void layout_36(hos_layout *l)
     l->tlsio_end = 0x80000000;
 }
 
+/** @brief Moves every region of a layout up by origin (native execution). */
+static void shift(hos_layout *l, uint64_t origin)
+{
+    uint64_t *f[] = { &l->as_start,   &l->as_end,     &l->code_start,  &l->code_end,   &l->aslr_start,
+                      &l->aslr_end,   &l->alias_start, &l->alias_end,  &l->heap_start, &l->heap_end,
+                      &l->stack_start, &l->stack_end,  &l->tlsio_start, &l->tlsio_end, &l->remote_start,
+                      &l->remote_end };
+    for (size_t i = 0; i < sizeof f / sizeof f[0]; i++)
+        *f[i] += origin;
+}
+
 static void compact(hos_layout *l)
 {
     uint64_t end;
@@ -207,6 +218,27 @@ int hos_mem_init(void)
         want = rl_cfg()->address_bits;
     memset(&hos.layout_use, 0, sizeof hos.layout_use);
     hos.compact = rl_setting_enum("kernel.layout") == RL_KERNEL_LAYOUT_COMPACT;
+    if (hos.cfg.native_origin) {
+        uint64_t o = hos.cfg.native_origin;
+        hos.compact = true;
+        if (want == 39)
+            layout_39(&hos.lay, hos.cfg.code_start - o, hos.cfg.code_size);
+        else
+            layout_36(&hos.lay);
+        compact(&hos.lay);
+        shift(&hos.lay, o);
+        if (rl_vm_init_identity(&hos.vm, hos.lay.aslr_start, hos.lay.as_end, 0) != 0) {
+            rl_log(RL_LOG_ERROR, "kernel", "native execution: host range 0x%llx-0x%llx is not free",
+                   (unsigned long long)hos.lay.aslr_start, (unsigned long long)hos.lay.as_end);
+            return -1;
+        }
+        rl_log(RL_LOG_INFO, "kernel", "native %u-bit layout at host 0x%llx-0x%llx (guest address = host address)", want,
+               (unsigned long long)hos.lay.aslr_start, (unsigned long long)hos.lay.as_end);
+        rl_arm64_set_va_bits(64);
+        rl_set_mem_base(hos.vm.base);
+        rl_fault_install(&hos.vm);
+        return 0;
+    }
     if (hos.compact) {
         if (want == 39)
             layout_39(&hos.lay, hos.cfg.code_start, hos.cfg.code_size);
