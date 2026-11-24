@@ -12,6 +12,7 @@
 #include "core.h"
 #include "crash.h"
 
+#include <relift/appinfo.h>
 #include <relift/settings.h>
 
 #include <errno.h>
@@ -99,6 +100,14 @@ void rl_report_info_each(void (*fn)(void *user, const char *key, const char *val
 {
     for (uint32_t i = 0; i < g_info_n; i++)
         fn(user, g_info[i].key, g_info[i].value);
+}
+
+const char *rl_report_info_value(const char *key)
+{
+    for (size_t i = g_info_n; key && i-- > 0;)
+        if (!strcmp(g_info[i].key, key))
+            return g_info[i].value;
+    return NULL;
 }
 
 void rl_report_module(const char *name, uint64_t base, uint64_t size, const char *build_id)

@@ -102,6 +102,13 @@ void rl_wu_draw(rl_wu_canvas *c, const rl_wu_scene *s, rl_wu_hits *hits);
 void rl_wu_add_font(const uint8_t *data, size_t size);
 /** @brief Forgets the added fonts (tests). */
 void rl_wu_reset_fonts(void);
+/** @brief The width of s at size px with the screen's font. */
+float rl_wu_text_width(const char *s, float px, bool bold);
+/** @brief Draws s with its line box (lh high) starting at top, from x; returns its width. c NULL only measures. */
+float rl_wu_text(rl_wu_canvas *c, float x, float top, float lh, const char *s, float px, bool bold, uint32_t rgb);
+/** @brief Draws s wrapped at width; returns the height used (lines times lh). c NULL only measures. */
+float rl_wu_para(rl_wu_canvas *c, float x, float top, float width, float lh, float px, const char *s, bool bold,
+                 uint32_t rgb);
 /** @brief True when a TrueType font draws the text; false when the plain stroke font does. */
 bool rl_wu_has_font(void);
 
