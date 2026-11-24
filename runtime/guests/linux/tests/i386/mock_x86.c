@@ -39,6 +39,8 @@ void rl_x86_fx_set(rl_ctx *c, const uint8_t fx[512]) { memcpy(c->fx, fx, 512); }
 
 void rl_x86_set_safepoint_hook(int (*hook)(rl_ctx *c, uint8_t *mem)) { (void)hook; }
 
+void rl_x86_set_trampoline(int on) { (void)on; }
+
 bool rl_x86_trampoline(void) { return true; }
 
 int rl_x86_call_guest(rl_ctx *c, uint8_t *mem, uint32_t entry)

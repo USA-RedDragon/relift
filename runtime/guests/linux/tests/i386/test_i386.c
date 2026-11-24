@@ -480,3 +480,17 @@ TEST(readv_reads_8_byte_iovecs_and_epoll_events_are_packed)
     CHECK(memcmp(at(0x08049604), &data, 8) == 0);
     CHECK_EQ(rd32(0x0804960c), 0);
 }
+
+TEST(read_implies_exec_adds_prot_exec_for_a_program_that_asks_for_it)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    CHECK_EQ(lx_prot_implied(L_PROT_READ), L_PROT_READ);
+    prog.read_implies_exec = true;
+    CHECK_EQ(lx_prot_implied(L_PROT_READ), L_PROT_READ | L_PROT_EXEC);
+    CHECK_EQ(lx_prot_implied(L_PROT_NONE), L_PROT_NONE);
+    int64_t m = sys(c, I386_mmap2, 0, L_PAGE, L_PROT_READ, L_MAP_PRIVATE | L_MAP_ANONYMOUS, 0xffffffffu, 0);
+    prog.read_implies_exec = false;
+    CHECK(m > 0);
+    CHECK(lx_ok((uint64_t)m, L_PAGE, RL_VM_X));
+}

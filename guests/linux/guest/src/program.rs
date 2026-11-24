@@ -6,12 +6,15 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use relift_guest::{Module, Pad, Root, RootKind, Section, SectionKind};
-use relift_objfile::{Image, Kind, Machine, Object, SeedKind, elf, unwind};
+use relift_objfile::{Image, Kind, Object, SeedKind, elf, unwind};
+
+use crate::cpu::Arch;
 
 /// The page size of the guest.
 pub const PAGE: u64 = 0x1000;
 
-/// Where a position-independent executable loads: its lowest address.
+/// Where an aarch64 position-independent executable loads: its lowest
+/// address ([`Arch::pie_base`] gives the architecture's).
 pub const PIE_BASE: u64 = 0x4000_0000;
 
 /// The most address space a program's segments may span, so a file with
@@ -68,6 +71,14 @@ pub struct Data {
 /// The files of a program placed: the code, and the data it reads.
 #[derive(Clone, Debug)]
 pub struct Program {
+    /// The instruction set of the executable, which every file shares.
+    pub arch: Arch,
+    /// Where the vDSO page sits (i386 only): the page after the last file,
+    /// inside the range the program's units cover.
+    pub vdso_base: Option<u64>,
+    /// The kernel's `READ_IMPLIES_EXEC` personality (i386 only): the
+    /// executable asks for an executable stack.
+    pub read_implies_exec: bool,
     /// The executable, the interpreter and the libraries, placed.
     pub modules: Vec<Placed>,
     /// The data files.
@@ -103,7 +114,7 @@ fn round_up(v: u64, to: u64) -> u64 {
 ///
 /// # Errors
 ///
-/// A file is not aarch64 code, has nothing to load, loads where the guest
+/// A file is not aarch64 or i386 code, or not the executable's, has nothing to load, loads where the guest
 /// has no memory, spans more than [`IMAGE_LIMIT`], or is a fixed-address
 /// file placed after the executable; or the executable is dynamically
 /// linked and no other file was given.
@@ -111,13 +122,22 @@ pub fn place(inputs: Vec<Input>, data: Vec<Data>) -> Result<Program, String> {
     let mut out: Vec<Placed> = Vec::new();
     let mut cursor = 0;
     let count = inputs.len();
+    let mut arch = None;
     for input in inputs {
         let name = input.name.clone();
         let mut object = elf::parse(&input.bytes).map_err(|e| format!("{name}: {e}"))?;
-        if object.machine != Machine::Aarch64 {
-            return Err(format!(
-                "{name}: not an aarch64 program ({:?})",
+        let this = Arch::of(object.machine).ok_or_else(|| {
+            format!(
+                "{name}: not an aarch64 or i386 program ({:?})",
                 object.machine
+            )
+        })?;
+        let arch = *arch.get_or_insert(this);
+        if this != arch {
+            return Err(format!(
+                "{name}: an {} file in an {} program",
+                this.name(),
+                arch.name()
             ));
         }
         if out.is_empty()
@@ -143,7 +163,7 @@ pub fn place(inputs: Vec<Input>, data: Vec<Data>) -> Result<Program, String> {
             .unwrap_or(1)
             .clamp(LIBRARY_ALIGN, 1 << 21);
         let want = if out.is_empty() {
-            (object.kind == Kind::Relocatable).then_some(PIE_BASE)
+            (object.kind == Kind::Relocatable).then_some(arch.pie_base())
         } else {
             if object.kind != Kind::Relocatable {
                 return Err(format!(
@@ -158,9 +178,10 @@ pub fn place(inputs: Vec<Input>, data: Vec<Data>) -> Result<Program, String> {
                 .map_err(|e| format!("{name}: {e}"))?;
         }
         let high = object.high().unwrap_or(0);
-        if high > 1 << 36 {
+        if high > arch.address_limit() {
             return Err(format!(
-                "{name}: loads up to {high:#x}, past the guest's 36-bit address space"
+                "{name}: loads up to {high:#x}, past the guest's address space ({:#x})",
+                arch.address_limit()
             ));
         }
         cursor = high + LIBRARY_ALIGN;
@@ -177,7 +198,13 @@ pub fn place(inputs: Vec<Input>, data: Vec<Data>) -> Result<Program, String> {
             image,
         });
     }
+    let arch = arch.ok_or("no program to place")?;
+    let vdso_base = (arch == Arch::I386).then(|| round_up(cursor.max(PAGE), PAGE));
+    let read_implies_exec = arch == Arch::I386 && out.first().is_some_and(|m| m.object.exec_stack);
     Ok(Program {
+        arch,
+        vdso_base,
+        read_implies_exec,
         modules: out,
         data,
         root: None,
@@ -367,7 +394,10 @@ pub fn program_c(
 ) -> String {
     let mut t = String::from("#include <stdint.h>\n#include \"linux.h\"\n");
     if trampoline {
-        t.push_str("#include \"arm64.h\"\n");
+        t.push_str(match program.arch {
+            Arch::Aarch64 => "#include \"arm64.h\"\n",
+            Arch::I386 => "#include \"x86ctx.h\"\n",
+        });
     }
     for u in units {
         let _ = writeln!(t, "extern const rl_unit {u};");
@@ -473,9 +503,15 @@ pub fn program_c(
         .filter_map(|m| m.object.high())
         .max()
         .unwrap_or(0);
+    let vdso = program.vdso_base.unwrap_or(0);
+    let high = if vdso == 0 {
+        high
+    } else {
+        high.max(vdso + PAGE)
+    };
     let _ = write!(
         t,
-        "}};\nstatic const uint8_t image_id[32] = {{ {} }};\nconst rl_linux_program rl_program = {{\n    .name = {},\n    .exec_path = {},\n    .modules = modules,\n    .module_count = {}u,\n    .code_lo = UINT64_C({:#x}),\n    .code_hi = UINT64_C({:#x}),\n    .stack_size = UINT64_C({:#x}),\n    .hwcap = UINT64_C({:#x}),\n    .hwcap2 = UINT64_C({:#x}),\n    .units = static_units,\n    .unit_count = {}u,\n    .image_id = image_id,\n    .code_maps = code_maps,\n    .code_map_count = {}u,\n    .root = {},\n}};\nRL_TEXT_BOUNDS_DEFINE()\nint main(int argc, char **argv)\n{{\n{}    return rl_linux_main(&rl_program, argc, argv);\n}}\n",
+        "}};\nstatic const uint8_t image_id[32] = {{ {} }};\nconst rl_linux_program rl_program = {{\n    .name = {},\n    .exec_path = {},\n    .modules = modules,\n    .module_count = {}u,\n    .code_lo = UINT64_C({:#x}),\n    .code_hi = UINT64_C({:#x}),\n    .stack_size = UINT64_C({:#x}),\n    .hwcap = UINT64_C({:#x}),\n    .hwcap2 = UINT64_C({:#x}),\n    .units = static_units,\n    .unit_count = {}u,\n    .image_id = image_id,\n    .code_maps = code_maps,\n    .code_map_count = {}u,\n    .root = {},\n    .vdso_base = UINT64_C({:#x}),\n    .read_implies_exec = {},\n}};\nRL_TEXT_BOUNDS_DEFINE()\nint main(int argc, char **argv)\n{{\n{}    return rl_linux_main(&rl_program, argc, argv);\n}}\n",
         id.join(", "),
         c_string(modules.first().map_or("program", |m| m.name.as_str())),
         c_string(exec_path),
@@ -483,18 +519,24 @@ pub fn program_c(
         low & !(PAGE - 1),
         high.div_ceil(PAGE) * PAGE,
         stack,
-        cpu.hwcap(),
-        cpu.hwcap2(),
+        program.arch.hwcap(cpu),
+        if program.arch == Arch::Aarch64 {
+            cpu.hwcap2()
+        } else {
+            0
+        },
         units.len(),
         code_maps.len(),
         program
             .root
             .as_deref()
             .map_or_else(|| "NULL".to_string(), c_string),
-        if trampoline {
-            "    rl_arm64_set_trampoline(1);\n"
-        } else {
-            ""
+        vdso,
+        u8::from(program.read_implies_exec),
+        match (trampoline, program.arch) {
+            (false, _) => "",
+            (true, Arch::Aarch64) => "    rl_arm64_set_trampoline(1);\n",
+            (true, Arch::I386) => "    rl_x86_set_trampoline(1);\n",
         },
     );
     t
@@ -534,4 +576,51 @@ pub fn bound_slots(placed: &[Placed]) -> Vec<BTreeMap<u64, u64>> {
                 .collect()
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TINY32: &[u8] = include_bytes!("../../../../core/objfile/tests/fixtures/elf32/tiny32");
+    const DYN32: &[u8] = include_bytes!("../../../../core/objfile/tests/fixtures/elf32/dyn32");
+
+    fn input(name: &str, role: Role, bytes: &[u8]) -> Input {
+        Input {
+            name: name.into(),
+            role,
+            paths: vec![format!("/{name}")],
+            bytes: bytes.to_vec(),
+        }
+    }
+
+    #[test]
+    fn a_static_i386_executable_places_where_it_is_linked_with_a_vdso_page_after_it() {
+        let p = place(vec![input("tiny", Role::Main, TINY32)], Vec::new()).expect("places");
+        assert_eq!(p.arch, Arch::I386);
+        let o = &p.modules[0].object;
+        let vdso = p.vdso_base.expect("an i386 program has a vDSO page");
+        assert_eq!(vdso % PAGE, 0);
+        assert!(vdso >= o.high().expect("loads"));
+        assert!(vdso + PAGE <= Arch::I386.address_limit());
+    }
+
+    #[test]
+    fn the_program_description_names_the_vdso_page_and_the_i386_hwcap() {
+        let p = place(vec![input("tiny", Role::Main, TINY32)], Vec::new()).expect("places");
+        let c = program_c(&p, "/tiny", (&[], &[]), [0; 32], true);
+        assert!(c.contains(&format!(
+            ".vdso_base = UINT64_C({:#x})",
+            p.vdso_base.unwrap_or(0)
+        )));
+        assert!(c.contains(&format!(".hwcap = UINT64_C({:#x})", Arch::I386.hwcap())));
+        assert!(c.contains("rl_x86_set_trampoline(1)"));
+        assert!(c.contains("#include \"x86ctx.h\""));
+    }
+
+    #[test]
+    fn an_i386_program_refuses_an_aarch64_companion_and_a_lone_dynamic_executable() {
+        let e = place(vec![input("dyn", Role::Main, DYN32)], Vec::new()).expect_err("refused");
+        assert!(e.contains("dynamically linked"), "{e}");
+    }
 }
