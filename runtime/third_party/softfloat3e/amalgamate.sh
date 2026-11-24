@@ -3,7 +3,7 @@
 # Release 3e (BSD-3-Clause, COPYING.txt) the IA-32 runtime vendors, from a
 # checkout of https://github.com/ucb-bar/berkeley-softfloat-3: every object
 # of build/template-FAST_INT64/Makefile with the 8086-SSE specialization
-# (x86's NaN rules), the 16-bit and 128-bit formats left out.
+# (x86's NaN rules), the 16-bit format left out.
 #
 #     runtime/third_party/softfloat3e/amalgamate.sh CHECKOUT
 set -eu
@@ -14,7 +14,7 @@ fi
 src=$1/source
 out=$(dirname "$0")
 objs=$(sed -n 's/^  \([A-Za-z0-9_]*\)\$(OBJ) \\$/\1/p; s/^  \([A-Za-z0-9_]*\)\$(OBJ)$/\1/p' \
-    "$1/build/template-FAST_INT64/Makefile" | grep -v -E 'f16|f128|F16|F128|bf16|BF16|M_|M$|ExtF80M|^extF80M')
+    "$1/build/template-FAST_INT64/Makefile" | grep -v -E 'f16|F16|bf16|BF16|M_|M$|ExtF80M|^extF80M|f128M|F128M'; printf "%s\n" s_mul128To256M s_add256M s_sub256M s_shiftRightJam256M)
 {
     echo "/* Berkeley SoftFloat Release 3e, one file (amalgamate.sh from"
     echo " * $(git -C "$1" rev-parse HEAD)); BSD-3-Clause, see COPYING.txt. */"

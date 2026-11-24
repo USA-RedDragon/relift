@@ -828,9 +828,11 @@ rl_u128 rl_x86_f80_to_bcd(rl_u128 ra, rl_u128 ctl)
  * AMD differ), so on an x86 host the host's x87 instruction computes them,
  * under the guest's precision and rounding control with every exception
  * masked (a block reaches them only with all masked, TRAP_FP_UNMASKED). The
- * status word gives the flags and C1. Elsewhere they are computed in long
- * double and rounded, which the native vectors record as mismatches.
+ * status word gives the flags and C1. Other hosts compute them in binary128
+ * (below).
  */
+#if (defined(__x86_64__) || defined(__i386__)) && !defined(RL_X87_SOFT)
+
 typedef struct {
     uint64_t m;
     uint16_t e;
@@ -847,7 +849,6 @@ static rl_u128 x87_status(rl_u128 bits, uint16_t sw)
     return bits | (rl_u128)(sw & 0x3Fu) << 96 | ((sw >> 9 & 1u) ? C1_BIT : 0);
 }
 
-#if defined(__x86_64__) || defined(__i386__)
 
 /** @brief Runs x87 operation `op` (0 FPATAN, 1 FYL2X, 2 FYL2XP1, 3 F2XM1) with ST(1) = y and ST(0) = x. */
 static rl_u128 x87_native(int op, rl_u128 y, rl_u128 x, rl_u128 ctl)
@@ -876,43 +877,198 @@ static rl_u128 x87_native(int op, rl_u128 y, rl_u128 x, rl_u128 ctl)
 
 #else
 
-#include <math.h>
+/*
+ * The fallback of hosts without an x87: the functions in SoftFloat's
+ * binary128 (113-bit significand) by series, rounded once to the guest's
+ * precision and rounding. That is correctly rounded but for results within
+ * about 2^-100 of a rounding boundary; the CPU's own results are not
+ * correctly rounded, and relift/tests/emit_x86_fp.rs records how many of
+ * the native vectors this path gets wrong (RL_X87_SOFT forces it on x86).
+ */
 
-static long double ld_of(rl_u128 a)
+static float128_t q_int(int32_t i) { return i32_to_f128(i); }
+static bool q_small(float128_t t, float128_t s)
 {
-    extFloat80_t x = sf(f80_of(a));
-    int e = (x.signExp & 0x7FFF);
-    long double v = ldexpl((long double)x.signif, (e ? e : 1) - 0x3FFF - 63);
-    if (e == 0x7FFF)
-        v = (x.signif << 1) ? NAN : INFINITY;
-    return (x.signExp >> 15) ? -v : v;
+    int32_t et = (int32_t)(t.v[1] >> 48 & 0x7FFF), es = (int32_t)(s.v[1] >> 48 & 0x7FFF);
+    return (t.v[1] << 1 == 0 && t.v[0] == 0) || es - et > 118;
 }
 
-static rl_u128 bits_of(long double v)
+/** @brief The sum of z^(2k+1)/(2k+1), with alternating signs for atan. */
+static float128_t q_odd_series(float128_t z, bool alternate)
 {
-    int e;
-    long double m = frexpl(fabsl(v), &e);
-    if (v == 0)
-        return signbit(v) ? (rl_u128)0x8000 << 64 : 0;
-    if (isinf(v))
-        return (rl_u128)(signbit(v) ? 0xFFFF : 0x7FFF) << 64 | (rl_u128)1 << 63;
-    if (isnan(v))
-        return X87_INDEFINITE;
-    uint64_t sig = (uint64_t)ldexpl(m, 64);
-    return (rl_u128)((signbit(v) ? 0x8000 : 0) | (uint16_t)(e - 1 + 0x3FFF)) << 64 | sig;
-}
-
-static rl_u128 x87_native(int op, rl_u128 y, rl_u128 x, rl_u128 ctl)
-{
-    (void)ctl;
-    long double a = ld_of(y), b = ld_of(x), r;
-    switch (op) {
-    case 0: r = atan2l(a, b); break;
-    case 1: r = a * log2l(b); break;
-    case 2: r = a * log2l(1.0L + b); break;
-    default: r = exp2l(b) - 1.0L; break;
+    float128_t z2 = f128_mul(z, z), p = z, s = z;
+    for (int32_t k = 1; k < 200; k++) {
+        p = f128_mul(p, z2);
+        float128_t t = f128_div(p, q_int(2 * k + 1));
+        s = (alternate && (k & 1)) ? f128_sub(s, t) : f128_add(s, t);
+        if (q_small(t, s))
+            break;
     }
-    return x87_status(bits_of(r), 0x20);
+    return s;
+}
+
+static float128_t q_ln2(void) { return f128_mul(q_int(2), q_odd_series(f128_div(q_int(1), q_int(3)), false)); }
+
+/** @brief atan(z) for 0 <= z <= 1. */
+static float128_t q_atan(float128_t z)
+{
+    for (int i = 0; i < 2; i++)
+        z = f128_div(z, f128_add(q_int(1), f128_sqrt(f128_add(q_int(1), f128_mul(z, z)))));
+    return f128_mul(q_int(4), q_odd_series(z, true));
+}
+
+static float128_t q_pi(void) { return f128_mul(q_int(4), q_atan(q_int(1))); }
+
+/** @brief ln(m) for m near 1. */
+static float128_t q_ln(float128_t m)
+{
+    return f128_mul(q_int(2), q_odd_series(f128_div(f128_sub(m, q_int(1)), f128_add(m, q_int(1))), false));
+}
+
+/** @brief log2(x) for a finite x > 0. */
+static float128_t q_log2(float128_t x)
+{
+    int32_t e = 0;
+    if ((x.v[1] >> 48 & 0x7FFF) == 0) {
+        x = f128_mul(x, ui64_to_f128(UINT64_C(1) << 62));
+        x = f128_mul(x, ui64_to_f128(UINT64_C(1) << 62));
+        e = -124;
+    }
+    e += (int32_t)(x.v[1] >> 48 & 0x7FFF) - 0x3FFF;
+    x.v[1] = (x.v[1] & ~(UINT64_C(0x7FFF) << 48)) | UINT64_C(0x3FFF) << 48;
+    if (f128_lt(f128_div(q_int(3), q_int(2)), x)) {
+        x = f128_div(x, q_int(2));
+        e++;
+    }
+    return f128_add(q_int(e), f128_div(q_ln(x), q_ln2()));
+}
+
+static float128_t q_neg(float128_t x)
+{
+    x.v[1] ^= UINT64_C(1) << 63;
+    return x;
+}
+
+static bool q_neg_p(float128_t x) { return x.v[1] >> 63; }
+
+static rl_u128 x87_inf(bool neg) { return (rl_u128)(neg ? 0xFFFF : 0x7FFF) << 64 | (rl_u128)1 << 63; }
+static rl_u128 x87_zero(bool neg) { return neg ? (rl_u128)0x8000 << 64 : 0; }
+
+/** @brief The x87 result of the exact-ish quad value r: rounded by the control word, flags and C1. */
+static rl_u128 x87_round_q(float128_t r, rl_u128 ctl, unsigned extra)
+{
+    x87_begin((uint16_t)ctl, true);
+    extFloat80_t z;
+    if (f128_eq(r, q_int(0)) || (r.v[1] >> 48 & 0x7FFF) == 0x7FFF) {
+        bool zero = f128_eq(r, q_int(0));
+        z = softfloat_roundPackToExtF80(q_neg_p(r), zero ? -20000 : 0x9000, UINT64_C(1) << 63, 0,
+                                        extF80_roundingPrecision);
+        softfloat_exceptionFlags |= zero ? (softfloat_flag_underflow | softfloat_flag_inexact) : 0;
+    } else
+        z = f128_to_extF80(r);
+    unsigned fl = x86_flags(softfloat_exceptionFlags) | extra;
+    rl_u128 c1 = 0;
+    if ((z.signExp & 0x7FFF) == 0x7FFF || ((z.signExp & 0x7FFF) == 0 && z.signif == 1))
+        c1 = (fl & FL_PE) ? C1_BIT : 0;
+    else
+    if (fl & FL_PE) {
+        softfloat_roundingMode = softfloat_round_minMag;
+        if (f80_mag_gt(z, f128_to_extF80(r)))
+            c1 = C1_BIT;
+    }
+    return f80_bits(z) | (rl_u128)fl << 96 | c1;
+}
+
+
+static rl_u128 x87_native(int op, rl_u128 ry, rl_u128 rx, rl_u128 ctl)
+{
+    extFloat80_t y = f80_of(ry), x = f80_of(rx);
+    bool two = op != 3;
+    if (f80_unsupported(x) || (two && f80_unsupported(y)))
+        return X87_INDEFINITE | (rl_u128)FL_IE << 96;
+    if (f80_nan(x) || (two && f80_nan(y)))
+        return two ? f80_nan2(y, x) : f80_nan2(x, x);
+    unsigned de = (f80_denormal(x) || (two && f80_denormal(y))) ? FL_DE : 0u;
+    bool xinf = (x.signExp & 0x7FFF) == 0x7FFF, yinf = (y.signExp & 0x7FFF) == 0x7FFF;
+    bool xzero = (x.signExp & 0x7FFF) == 0 && x.signif == 0, yzero = (y.signExp & 0x7FFF) == 0 && y.signif == 0;
+    bool xneg = x.signExp >> 15, yneg = y.signExp >> 15;
+    softfloat_roundingMode = softfloat_round_near_even;
+    float128_t qx = extF80_to_f128(sf(x)), qy = extF80_to_f128(sf(y));
+    switch (op) {
+    case 0: {
+        float128_t pi = q_pi(), r;
+        if (yzero)
+            r = (xneg) ? pi : q_int(0);
+        else if (xzero)
+            r = f128_div(pi, q_int(2));
+        else if (yinf)
+            r = xinf ? (xneg ? f128_div(f128_mul(pi, q_int(3)), q_int(4)) : f128_div(pi, q_int(4))) : f128_div(pi, q_int(2));
+        else if (xinf)
+            r = xneg ? pi : q_int(0);
+        else {
+            float128_t a = yneg ? q_neg(qy) : qy, b = xneg ? q_neg(qx) : qx;
+            r = f128_le(a, b) ? q_atan(f128_div(a, b)) : f128_sub(f128_div(pi, q_int(2)), q_atan(f128_div(b, a)));
+            if (xneg)
+                r = f128_sub(pi, r);
+        }
+        if (yneg)
+            r = q_neg(r);
+        if ((yzero && !xneg) || (xinf && !xneg && !yinf))
+            return x87_zero(yneg) | (rl_u128)de << 96;
+        return x87_round_q(r, ctl, de);
+    }
+    case 1:
+    case 2: {
+        if (op == 1 && xneg && !xzero)
+            return X87_INDEFINITE | (rl_u128)FL_IE << 96;
+        if (op == 2 && xneg && !f128_lt(q_int(-1), qx))
+            return rx | (rl_u128)(FL_PE | de) << 96;
+        if (op == 1 && xzero) {
+            if (yzero)
+                return X87_INDEFINITE | (rl_u128)FL_IE << 96;
+            return x87_inf(!yneg) | (rl_u128)((yinf ? 0u : FL_ZE) | de) << 96;
+        }
+        if (op == 2 && xzero) {
+            if (yinf)
+                return X87_INDEFINITE | (rl_u128)FL_IE << 96;
+            return x87_zero(yneg != xneg) | (rl_u128)de << 96;
+        }
+        if (xinf) {
+            if (yzero)
+                return X87_INDEFINITE | (rl_u128)FL_IE << 96;
+            return x87_inf(yneg) | (rl_u128)de << 96;
+        }
+        bool wide = f128_lt(f128_div(q_int(1), q_int(4)), xneg ? q_neg(qx) : qx);
+        float128_t l = op == 1 ? q_log2(qx) : wide ? q_log2(f128_add(q_int(1), qx))
+                               : f128_div(f128_mul(q_int(2), q_odd_series(f128_div(qx, f128_add(q_int(2), qx)), false)),
+                                          q_ln2());
+        bool lzero = f128_eq(l, q_int(0));
+        if (yinf) {
+            if (lzero)
+                return X87_INDEFINITE | (rl_u128)FL_IE << 96;
+            return x87_inf(yneg != q_neg_p(l)) | (rl_u128)de << 96;
+        }
+        if (yzero || lzero)
+            return x87_zero(yneg != (lzero ? false : q_neg_p(l))) | (rl_u128)de << 96;
+        return x87_round_q(f128_mul(qy, l), ctl, de);
+    }
+    default: {
+        if (xzero)
+            return rx | (rl_u128)de << 96;
+        if (xinf)
+            return xneg ? (rl_u128)0xBFFF << 64 | (rl_u128)1 << 63 : rx;
+        if (f128_lt(q_int(1), xneg ? q_neg(qx) : qx))
+            return rx | (rl_u128)(FL_PE | de) << 96;
+        float128_t t = f128_mul(qx, q_ln2()), p = t, s = t;
+        for (int32_t k = 2; k < 200; k++) {
+            p = f128_div(f128_mul(p, t), q_int(k));
+            s = f128_add(s, p);
+            if (q_small(p, s))
+                break;
+        }
+        return x87_round_q(s, ctl, de);
+    }
+    }
 }
 
 #endif
