@@ -1,0 +1,581 @@
+/**
+ * @file arch_x64.c
+ * @brief The Linux layer on x86-64: `syscall` entry (number in rax, arguments
+ * in rdi, rsi, rdx, r10, r8, r9; rcx and r11 clobbered), the x86-64 system
+ * call numbers mapped to the layer's ids, arch_prctl and the FS and GS bases,
+ * clone with a TLS pointer, the rt_sigframe with its XSAVE area, a 64-bit
+ * initial stack, and a 39-bit guest address space. Registers are reached
+ * only through x64.h (the CPU layer).
+ */
+#include "abi_x64.h"
+#include "arch.h"
+#include "compat.h"
+#include "x64.h"
+
+#include <string.h>
+#include <time.h>
+
+const char lx_arch_name[] = "x86_64";
+const unsigned lx_arch_word = 8;
+const char lx_arch_platform[] = "x86_64";
+
+enum { MAX_NEST = 64, ADDRESS_BITS = 39 };
+
+static const rl_guest_desc linux_guest = {
+    .name = "linux",
+    .page_size = L_PAGE,
+    .address_bits = ADDRESS_BITS,
+    .tick_hz = 1000000000,
+};
+
+static rl_x64_regs get_regs(const rl_ctx *c)
+{
+    rl_x64_regs r;
+    rl_x64_regs_get(c, &r);
+    return r;
+}
+
+int lx_arch_core_init(void) { return rl_core_init(&linux_guest, rl_x64_cpu()); }
+
+int lx_arch_vm_init(rl_vm *vm)
+{
+    unsigned bits = ADDRESS_BITS;
+    if (rl_vm_init(vm, bits, 0) != 0) {
+        bits = 36;
+        if (rl_vm_init(vm, bits, 0) != 0)
+            return -1;
+    }
+    rl_x64_set_address_bits(bits);
+    return 0;
+}
+
+/** @brief The trap hook of lifted code: `syscall` is a system call; any other trap is a fault the layer reports and stops on. */
+static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
+{
+    if (code == RL_X64_TRAP_SYSCALL)
+        return rl_syscall(c, mem);
+    return rl_guest_fatal(c, "trap", "trap 0x%x at guest pc 0x%llx is not a system call", code, (unsigned long long)c->pc);
+}
+
+void lx_arch_install_hooks(void)
+{
+    rl_x64_set_safepoint_hook(lx_safepoint);
+    rl_x64_set_trap_hook(trap);
+}
+
+bool lx_arch_trampoline(void) { return rl_x64_trampoline(); }
+
+int lx_arch_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry) { return rl_x64_call_guest(c, mem, entry); }
+
+int rl_syscall(rl_ctx *c, uint8_t *mem) { return lx_syscall_entry(c, mem); }
+
+void lx_arch_sys_args(const rl_ctx *c, uint32_t *nr, uint64_t a[6])
+{
+    rl_x64_regs r = get_regs(c);
+    *nr = (uint32_t)r.r[RL_X64_RAX];
+    a[0] = r.r[RL_X64_RDI];
+    a[1] = r.r[RL_X64_RSI];
+    a[2] = r.r[RL_X64_RDX];
+    a[3] = r.r[RL_X64_R10];
+    a[4] = r.r[RL_X64_R8];
+    a[5] = r.r[RL_X64_R9];
+}
+
+void lx_arch_sys_result(rl_ctx *c, int64_t v)
+{
+    rl_x64_regs r = get_regs(c);
+    r.r[RL_X64_RAX] = (uint64_t)v;
+    r.r[RL_X64_RCX] = r.rip;
+    r.r[RL_X64_R11] = r.rflags;
+    rl_x64_regs_set(c, &r);
+}
+
+void lx_arch_sys_restart(rl_ctx *c, uint32_t nr, const uint64_t a[6])
+{
+    rl_x64_regs r = get_regs(c);
+    r.r[RL_X64_RAX] = nr;
+    r.r[RL_X64_RDI] = a[0];
+    rl_x64_regs_set(c, &r);
+}
+
+void lx_arch_sys_begin(rl_ctx *c) { (void)c; }
+
+bool lx_arch_traces_path(uint32_t nr) { return nr == X64_open || nr == X64_openat || nr == X64_access || nr == X64_stat || nr == X64_newfstatat; }
+
+uint64_t lx_arch_trap_bias(void) { return 0; }
+
+uint64_t lx_arch_sp(const rl_ctx *c) { return get_regs(c).r[RL_X64_RSP]; }
+
+void lx_arch_set_sp(rl_ctx *c, uint64_t sp)
+{
+    rl_x64_regs r = get_regs(c);
+    r.r[RL_X64_RSP] = sp;
+    rl_x64_regs_set(c, &r);
+}
+
+uint64_t lx_arch_pc(const rl_ctx *c) { return get_regs(c).rip; }
+
+void lx_arch_set_pc(rl_ctx *c, uint64_t pc)
+{
+    rl_x64_regs r = get_regs(c);
+    r.rip = pc;
+    rl_x64_regs_set(c, &r);
+}
+
+uint64_t lx_arch_after_trap(const rl_ctx *c) { return get_regs(c).rip; }
+
+/** @brief Bytes of the XSAVE area a frame carries: the legacy region alone, or with the AVX component. */
+static uint32_t xsave_bytes(void) { return (rl_x64_xcr0() & RL_X64_XF_AVX) ? X64_XSAVE_AVX_BYTES : X64_XSAVE_SSE_BYTES; }
+
+/** @brief Bytes the kernel reports as the smallest signal stack (AT_MINSIGSTKSZ): the frame, its XSAVE area and alignment. */
+static uint64_t min_sigstack(void) { return X64_FRAME_BYTES + xsave_bytes() + 4 + 64 + 8 + 16; }
+
+size_t lx_arch_aux_extra(const rl_linux_program *p, uint64_t (*out)[2])
+{
+    size_t n = 0;
+    out[n][0] = L_AT_HWCAP;
+    out[n++][1] = p->hwcap;
+    out[n][0] = L_AT_HWCAP2;
+    out[n++][1] = 0;
+    out[n][0] = L_AT_MINSIGSTKSZ;
+    out[n++][1] = min_sigstack();
+    if (p->vdso_base) {
+        out[n][0] = X64_AT_SYSINFO_EHDR;
+        out[n++][1] = p->vdso_base;
+    }
+    return n;
+}
+
+int lx_arch_map_extra(void) { return 0; }
+
+uint64_t lx_arch_space_top(const rl_vm *vm) { return vm->size; }
+
+uint64_t lx_arch_frame_bytes(void) { return X64_REDZONE + X64_FRAME_BYTES + xsave_bytes() + 4 + 64 + 16 + 8; }
+
+/**
+ * @brief The frame's address for a handler entered with stack pointer sp:
+ * the kernel steps over the red zone, puts the XSAVE area at a 64-byte
+ * boundary below it, then the rt_sigframe so that the stack pointer on
+ * handler entry plus 8 is 16-byte aligned.
+ */
+uint64_t lx_arch_frame_place(uint64_t sp)
+{
+    uint64_t fp = (sp - X64_REDZONE - xsave_bytes() - 4) & ~63ull;
+    return ((fp - X64_FRAME_BYTES) & ~15ull) - 8;
+}
+
+/** @brief The XSAVE area's address for the frame at frame: the 64-byte boundary at or above its end. */
+static uint64_t xsave_at(uint64_t frame) { return (frame + 8 + X64_FRAME_BYTES + 63) & ~63ull; }
+
+static uint32_t rd32(const uint8_t *p)
+{
+    uint32_t v;
+    memcpy(&v, p, 4);
+    return v;
+}
+
+static uint64_t rd64(const uint8_t *p)
+{
+    uint64_t v;
+    memcpy(&v, p, 8);
+    return v;
+}
+
+static void wr64(uint8_t *p, uint64_t v) { memcpy(p, &v, 8); }
+
+static void wr32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }
+
+static void wr16(uint8_t *p, uint16_t v) { memcpy(p, &v, 2); }
+
+/** @brief Writes the XSAVE area of c at f: the FXSAVE image with the software-reserved bytes, the header and the AVX component, then the trailing magic. */
+static void pack_xsave(uint8_t *f, const rl_ctx *c)
+{
+    uint32_t size = xsave_bytes();
+    memset(f, 0, size + 4);
+    rl_x64_fx_get(c, f);
+    uint64_t features = rl_x64_xcr0() & (RL_X64_XF_X87 | RL_X64_XF_SSE | RL_X64_XF_AVX);
+    wr32(f + X64_FX_SW_RESERVED, X64_FP_XSTATE_MAGIC1);
+    wr32(f + X64_FX_SW_RESERVED + 4, size + 4);
+    wr64(f + X64_FX_SW_RESERVED + 8, features);
+    wr32(f + X64_FX_SW_RESERVED + 16, size);
+    if (size > X64_XSAVE_SSE_BYTES) {
+        wr64(f + X64_XSAVE_HEADER, features);
+        rl_x64_ymmh_get(c, f + X64_XSAVE_YMMH);
+    }
+    wr32(f + size, X64_FP_XSTATE_MAGIC2);
+}
+
+int lx_arch_frame_build(rl_ctx *c, uint8_t *mem, uint64_t frame, int sig, const lx_pending_sig *p, const lx_sigaction *act, uint64_t resume)
+{
+    if (!(act->flags & L_SA_RESTORER))
+        return -1;
+    rl_x64_regs r = get_regs(c);
+    uint8_t *f = mem + frame;
+    uint64_t fp = xsave_at(frame);
+    memset(f, 0, X64_FRAME_BYTES);
+    pack_xsave(mem + fp, c);
+    wr64(f, act->restorer);
+    uint8_t *uc = f + X64_FRAME_UC;
+    wr64(uc + X64_UC_FLAGS, X64_UC_FP_XSTATE | X64_UC_SIGCONTEXT_SS);
+    int32_t ss_flags = lx_cur()->on_altstack ? L_SS_ONSTACK : (lx_cur()->altstack_size ? 0 : L_SS_DISABLE);
+    wr64(uc + X64_UC_STACK, lx_cur()->altstack_sp);
+    wr32(uc + X64_UC_STACK + 8, (uint32_t)ss_flags);
+    wr64(uc + X64_UC_STACK + 16, lx_cur()->altstack_size);
+    wr64(uc + X64_UC_SIGMASK, lx_cur()->blocked);
+    uint8_t *sc = uc + X64_UC_MCONTEXT;
+    static const struct {
+        unsigned off, reg;
+    } map[] = {
+        { X64_SC_R8, RL_X64_R8 },   { X64_SC_R9, RL_X64_R9 },   { X64_SC_R10, RL_X64_R10 }, { X64_SC_R11, RL_X64_R11 },
+        { X64_SC_R12, RL_X64_R12 }, { X64_SC_R13, RL_X64_R13 }, { X64_SC_R14, RL_X64_R14 }, { X64_SC_R15, RL_X64_R15 },
+        { X64_SC_RDI, RL_X64_RDI }, { X64_SC_RSI, RL_X64_RSI }, { X64_SC_RBP, RL_X64_RBP }, { X64_SC_RBX, RL_X64_RBX },
+        { X64_SC_RDX, RL_X64_RDX }, { X64_SC_RAX, RL_X64_RAX }, { X64_SC_RCX, RL_X64_RCX }, { X64_SC_RSP, RL_X64_RSP },
+    };
+    for (unsigned i = 0; i < sizeof map / sizeof map[0]; i++)
+        wr64(sc + map[i].off, r.r[map[i].reg]);
+    wr64(sc + X64_SC_RIP, resume);
+    wr64(sc + X64_SC_EFLAGS, r.rflags);
+    wr16(sc + X64_SC_CS, r.cs);
+    wr16(sc + X64_SC_GS, r.gs);
+    wr16(sc + X64_SC_FS, r.fs);
+    wr16(sc + X64_SC_SS, r.ss);
+    wr64(sc + X64_SC_OLDMASK, 0);
+    wr64(sc + X64_SC_FPSTATE, fp);
+    uint8_t *info = f + X64_FRAME_INFO;
+    int32_t si[4] = { sig, 0, p->code, 0 };
+    memcpy(info, si, 16);
+    wr32(info + 16, (uint32_t)p->pid);
+    wr32(info + 20, p->uid);
+    r.r[RL_X64_RSP] = frame;
+    r.r[RL_X64_RAX] = 0;
+    r.r[RL_X64_RDI] = (uint64_t)sig;
+    r.r[RL_X64_RSI] = frame + X64_FRAME_INFO;
+    r.r[RL_X64_RDX] = frame + X64_FRAME_UC;
+    r.rflags &= ~(uint64_t)(0x100u | 0x400u | 0x40000u);
+    rl_x64_regs_set(c, &r);
+    return 0;
+}
+
+uint64_t lx_arch_frame_restore(rl_ctx *c, uint8_t *mem, uint64_t frame, uint64_t *mask)
+{
+    const uint8_t *f = mem + frame;
+    const uint8_t *uc = f + X64_FRAME_UC;
+    const uint8_t *sc = uc + X64_UC_MCONTEXT;
+    rl_x64_regs r = get_regs(c);
+    static const struct {
+        unsigned off, reg;
+    } map[] = {
+        { X64_SC_R8, RL_X64_R8 },   { X64_SC_R9, RL_X64_R9 },   { X64_SC_R10, RL_X64_R10 }, { X64_SC_R11, RL_X64_R11 },
+        { X64_SC_R12, RL_X64_R12 }, { X64_SC_R13, RL_X64_R13 }, { X64_SC_R14, RL_X64_R14 }, { X64_SC_R15, RL_X64_R15 },
+        { X64_SC_RDI, RL_X64_RDI }, { X64_SC_RSI, RL_X64_RSI }, { X64_SC_RBP, RL_X64_RBP }, { X64_SC_RBX, RL_X64_RBX },
+        { X64_SC_RDX, RL_X64_RDX }, { X64_SC_RAX, RL_X64_RAX }, { X64_SC_RCX, RL_X64_RCX }, { X64_SC_RSP, RL_X64_RSP },
+    };
+    for (unsigned i = 0; i < sizeof map / sizeof map[0]; i++)
+        r.r[map[i].reg] = rd64(sc + map[i].off);
+    r.rflags = (r.rflags & ~(uint64_t)X64_EFLAGS_USER) | (rd64(sc + X64_SC_EFLAGS) & X64_EFLAGS_USER);
+    uint64_t rip = rd64(sc + X64_SC_RIP);
+    uint64_t fp = rd64(sc + X64_SC_FPSTATE);
+    if (fp) {
+        uint8_t hdr[X64_XSAVE_YMMH];
+        if (lx_get(hdr, fp, sizeof hdr)) {
+            rl_x64_fx_set(c, hdr);
+            uint64_t bv = rd64(hdr + X64_XSAVE_HEADER);
+            uint8_t ymmh[256];
+            if (rd32(hdr + X64_FX_SW_RESERVED) == X64_FP_XSTATE_MAGIC1 && (rd64(hdr + X64_FX_SW_RESERVED + 8) & RL_X64_XF_AVX) &&
+                (rl_x64_xcr0() & RL_X64_XF_AVX) && lx_get(ymmh, fp + X64_XSAVE_YMMH, sizeof ymmh)) {
+                if (!(bv & RL_X64_XF_AVX))
+                    memset(ymmh, 0, sizeof ymmh);
+                rl_x64_ymmh_set(c, ymmh);
+            }
+        }
+    }
+    r.rip = rip;
+    rl_x64_regs_set(c, &r);
+    *mask = rd64(uc + X64_UC_SIGMASK);
+    return rip;
+}
+
+void lx_arch_redirect(rl_ctx *c, uint64_t resume_from) { lx_arch_set_pc(c, resume_from); }
+
+int lx_arch_clone_regs(rl_ctx *n, const rl_ctx *c, uint64_t flags, const uint64_t a[6])
+{
+    rl_x64_regs r = get_regs(c);
+    if (flags & L_CLONE_SETTLS)
+        r.fs_base = a[4];
+    uint8_t fx[512], ymmh[256];
+    rl_x64_fx_get(c, fx);
+    rl_x64_fx_set(n, fx);
+    rl_x64_ymmh_get(c, ymmh);
+    rl_x64_ymmh_set(n, ymmh);
+    r.r[RL_X64_RAX] = 0;
+    r.r[RL_X64_RCX] = r.rip;
+    r.r[RL_X64_R11] = r.rflags;
+    if (a[1])
+        r.r[RL_X64_RSP] = a[1];
+    rl_x64_regs_set(n, &r);
+    return 0;
+}
+
+unsigned lx_arch_clone_ctid_arg(void) { return 3; }
+
+void lx_arch_start_regs(rl_ctx *c, uint64_t sp, uint64_t entry)
+{
+    rl_x64_regs r;
+    memset(&r, 0, sizeof r);
+    r.r[RL_X64_RSP] = sp;
+    r.rip = entry;
+    r.rflags = 0x202;
+    r.cs = 0x33;
+    r.ss = 0x2b;
+    rl_x64_regs_set(c, &r);
+}
+
+/** @brief arch_prctl: the FS and GS bases and the CPUID-faulting query. */
+static int64_t sys_arch_prctl(rl_ctx *c, uint64_t code, uint64_t arg)
+{
+    rl_x64_regs r = get_regs(c);
+    switch (code) {
+    case X64_ARCH_SET_FS:
+    case X64_ARCH_SET_GS:
+        if (arg >= (1ull << 47))
+            return -L_EPERM;
+        if (code == X64_ARCH_SET_FS)
+            r.fs_base = arg;
+        else
+            r.gs_base = arg;
+        rl_x64_regs_set(c, &r);
+        return 0;
+    case X64_ARCH_GET_FS:
+        return lx_put(arg, &r.fs_base, 8) ? 0 : -L_EFAULT;
+    case X64_ARCH_GET_GS:
+        return lx_put(arg, &r.gs_base, 8) ? 0 : -L_EFAULT;
+    case X64_ARCH_GET_CPUID:
+        return 1;
+    case X64_ARCH_SET_CPUID:
+        return arg == 1 ? 0 : -L_ENODEV;
+    default:
+        return -L_EINVAL;
+    }
+}
+
+static uint32_t open_flags(uint32_t f)
+{
+    uint32_t o = f & ~(uint32_t)(X64_O_DIRECT | X64_O_LARGEFILE | X64_O_DIRECTORY | X64_O_NOFOLLOW);
+    if (f & X64_O_DIRECT)
+        o |= L_O_DIRECT;
+    if (f & X64_O_LARGEFILE)
+        o |= L_O_LARGEFILE;
+    if (f & X64_O_DIRECTORY)
+        o |= L_O_DIRECTORY;
+    if (f & X64_O_NOFOLLOW)
+        o |= L_O_NOFOLLOW;
+    return o;
+}
+
+static uint32_t open_flags_back(uint32_t f)
+{
+    uint32_t o = f & ~(uint32_t)(L_O_DIRECT | L_O_LARGEFILE | L_O_DIRECTORY | L_O_NOFOLLOW);
+    if (f & L_O_DIRECT)
+        o |= X64_O_DIRECT;
+    if (f & L_O_LARGEFILE)
+        o |= X64_O_LARGEFILE;
+    if (f & L_O_DIRECTORY)
+        o |= X64_O_DIRECTORY;
+    if (f & L_O_NOFOLLOW)
+        o |= X64_O_NOFOLLOW;
+    return o;
+}
+
+int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
+{
+    uint64_t b[6];
+    memcpy(b, a, sizeof b);
+    uint32_t id = NR_unmapped | nr;
+    const uint64_t cwd = (uint64_t)(int64_t)L_AT_FDCWD;
+    switch (nr) {
+    case X64_exit: id = NR_exit; break;
+    case X64_exit_group: id = NR_exit_group; break;
+    case X64_read: id = NR_read; break;
+    case X64_write: id = NR_write; break;
+    case X64_close: id = NR_close; break;
+    case X64_open:
+        id = NR_openat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = open_flags((uint32_t)a[1]);
+        b[3] = a[2];
+        break;
+    case X64_openat:
+        id = NR_openat;
+        b[2] = open_flags((uint32_t)a[2]);
+        break;
+    case X64_lseek: id = NR_lseek; break;
+    case X64_pread64: id = NR_pread64; break;
+    case X64_pwrite64: id = NR_pwrite64; break;
+    case X64_ftruncate: id = NR_ftruncate; break;
+    case X64_readv: id = NR_readv; break;
+    case X64_writev: id = NR_writev; break;
+    case X64_stat:
+    case X64_lstat:
+        id = NR_newfstatat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = a[1];
+        b[3] = nr == X64_lstat ? L_AT_SYMLINK_NOFOLLOW : 0;
+        break;
+    case X64_fstat: id = NR_fstat; break;
+    case X64_newfstatat: id = NR_newfstatat; break;
+    case X64_statx: id = NR_statx; break;
+    case X64_access:
+        id = NR_faccessat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = a[1];
+        b[3] = 0;
+        break;
+    case X64_faccessat:
+        id = NR_faccessat;
+        b[3] = 0;
+        break;
+    case X64_mkdir:
+        id = NR_mkdirat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = a[1];
+        break;
+    case X64_mkdirat: id = NR_mkdirat; break;
+    case X64_unlink:
+    case X64_rmdir:
+        id = NR_unlinkat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = nr == X64_rmdir ? L_AT_REMOVEDIR : 0;
+        break;
+    case X64_unlinkat: id = NR_unlinkat; break;
+    case X64_rename:
+        id = NR_renameat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = cwd;
+        b[3] = a[1];
+        break;
+    case X64_renameat: id = NR_renameat; break;
+    case X64_readlink:
+        id = NR_readlinkat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = a[1];
+        b[3] = a[2];
+        break;
+    case X64_readlinkat: id = NR_readlinkat; break;
+    case X64_chmod:
+        id = NR_fchmodat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = a[1];
+        b[3] = 0;
+        break;
+    case X64_fchmodat:
+        id = NR_fchmodat;
+        b[3] = 0;
+        break;
+    case X64_chdir: id = NR_chdir; break;
+    case X64_getcwd: id = NR_getcwd; break;
+    case X64_dup: id = NR_dup; break;
+    case X64_dup2:
+        if (a[0] == a[1])
+            return lx_dispatch(c, mem, NR_fcntl, (uint64_t[6]){ a[0], L_F_GETFD, 0, 0, 0, 0 }) < 0 ? -L_EBADF : (int64_t)a[1];
+        id = NR_dup3;
+        b[2] = 0;
+        break;
+    case X64_dup3: id = NR_dup3; break;
+    case X64_pipe:
+        id = NR_pipe2;
+        b[1] = 0;
+        break;
+    case X64_pipe2: id = NR_pipe2; break;
+    case X64_ioctl: id = NR_ioctl; break;
+    case X64_umask: id = NR_umask; break;
+    case X64_fsync: id = NR_fsync; break;
+    case X64_fdatasync: id = NR_fdatasync; break;
+    case X64_getdents64: id = NR_getdents64; break;
+    case X64_fcntl: {
+        id = NR_fcntl;
+        if (a[1] == L_F_SETFL)
+            b[2] = open_flags((uint32_t)a[2]);
+        int64_t r = lx_dispatch(c, mem, id, b);
+        return a[1] == L_F_GETFL && r >= 0 ? (int64_t)open_flags_back((uint32_t)r) : r;
+    }
+    case X64_poll: id = NR_poll_ms; break;
+    case X64_ppoll: id = NR_ppoll; break;
+    case X64_brk: id = NR_brk; break;
+    case X64_mmap: id = NR_mmap; break;
+    case X64_munmap: id = NR_munmap; break;
+    case X64_mprotect: id = NR_mprotect; break;
+    case X64_mremap: id = NR_mremap; break;
+    case X64_madvise: id = NR_madvise; break;
+    case X64_clone: id = NR_clone; break;
+    case X64_clone3: id = NR_clone3; break;
+    case X64_rseq: id = NR_rseq; break;
+    case X64_rt_sigreturn: id = NR_rt_sigreturn; break;
+    case X64_rt_sigaction: id = NR_rt_sigaction; break;
+    case X64_rt_sigprocmask: id = NR_rt_sigprocmask; break;
+    case X64_rt_sigpending: id = NR_rt_sigpending; break;
+    case X64_rt_sigsuspend: id = NR_rt_sigsuspend; break;
+    case X64_rt_sigtimedwait: id = NR_rt_sigtimedwait; break;
+    case X64_sigaltstack: id = NR_sigaltstack; break;
+    case X64_kill: id = NR_kill; break;
+    case X64_tkill: id = NR_tkill; break;
+    case X64_tgkill: id = NR_tgkill; break;
+    case X64_getpid: id = NR_getpid; break;
+    case X64_getppid: id = NR_getppid; break;
+    case X64_gettid: id = NR_gettid; break;
+    case X64_getuid: id = NR_getuid; break;
+    case X64_geteuid: id = NR_geteuid; break;
+    case X64_getgid: id = NR_getgid; break;
+    case X64_getegid: id = NR_getegid; break;
+    case X64_uname: id = NR_uname; break;
+    case X64_sysinfo: id = NR_sysinfo; break;
+    case X64_times: id = NR_times; break;
+    case X64_getrusage: id = NR_getrusage; break;
+    case X64_wait4: id = NR_wait4; break;
+    case X64_getrandom: id = NR_getrandom; break;
+    case X64_prctl: id = NR_prctl; break;
+    case X64_arch_prctl: return sys_arch_prctl(c, a[0], a[1]);
+    case X64_sched_yield: id = NR_sched_yield; break;
+    case X64_sched_getaffinity: id = NR_sched_getaffinity; break;
+    case X64_set_tid_address: id = NR_set_tid_address; break;
+    case X64_set_robust_list: id = NR_set_robust_list; break;
+    case X64_get_robust_list: id = NR_get_robust_list; break;
+    case X64_getrlimit: id = NR_getrlimit; break;
+    case X64_setrlimit: id = NR_setrlimit; break;
+    case X64_prlimit64: id = NR_prlimit64; break;
+    case X64_gettimeofday: id = NR_gettimeofday; break;
+    case X64_time: {
+        int64_t t = (int64_t)time(NULL);
+        if (a[0] && !lx_put(a[0], &t, 8))
+            return -L_EFAULT;
+        return t;
+    }
+    case X64_clock_gettime: id = NR_clock_gettime; break;
+    case X64_clock_getres: id = NR_clock_getres; break;
+    case X64_nanosleep: id = NR_nanosleep; break;
+    case X64_clock_nanosleep: id = NR_clock_nanosleep; break;
+    case X64_futex: id = NR_futex; break;
+    case X64_utimensat: id = NR_utimensat; break;
+    case X64_epoll_create1: id = NR_epoll_create1; break;
+    case X64_epoll_ctl: id = NR_epoll_ctl; break;
+    case X64_epoll_wait:
+        id = NR_epoll_pwait;
+        b[4] = 0;
+        b[5] = 0;
+        break;
+    case X64_epoll_pwait: id = NR_epoll_pwait; break;
+    case X64_eventfd2: id = NR_eventfd2; break;
+    case X64_timerfd_create: id = NR_timerfd_create; break;
+    case X64_timerfd_settime: id = NR_timerfd_settime; break;
+    case X64_timerfd_gettime: id = NR_timerfd_gettime; break;
+    default: break;
+    }
+    return lx_dispatch(c, mem, id, b);
+}
