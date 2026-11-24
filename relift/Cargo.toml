@@ -65,6 +65,7 @@ relift-testguest = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+relift-cpu-x86 = { workspace = true }
 relift-cpu-z80 = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
