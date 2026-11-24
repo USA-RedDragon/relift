@@ -40,6 +40,13 @@ pub const TRAP_SYSENTER: u32 = 0x300;
 /// `INT n` and `SYSENTER`) in the context.
 pub const EIP: &str = "x86.eip";
 
+/// The intrinsic of a segment register load: `x86.load_seg(seg, sel)`
+/// (the model's segment number, ES CS SS DS FS GS, and the selector, both
+/// 32 bits) gives the segment's new base. The guest layer resolves the
+/// selector in its descriptor tables; a selector it refuses ends the run
+/// with a pending fault.
+pub const LOAD_SEG: &str = "x86.load_seg";
+
 /// Why an instruction was not lifted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LiftError {

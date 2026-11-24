@@ -368,6 +368,28 @@ impl<'a> St<'a> {
         b.store(a, v, Endian::Little, Order::Plain);
     }
 
+    /// Loads segment register `seg` (the model's numbering) with `sel`
+    /// through the guest layer ([`super::LOAD_SEG`]), which gives the new
+    /// base for FS and GS (0 for the others) and faults a selector it
+    /// refuses. Under a run-time condition it is not expressible.
+    pub fn load_seg(&mut self, b: &mut Builder, seg: u32, sel: Value, g: Option<Value>) {
+        if g.is_some() {
+            self.bad = Some("a segment load under a run-time condition");
+            return;
+        }
+        let s = b.konst(Width::W32, u128::from(seg));
+        let sel32 = b.zext(sel, Width::W32);
+        self.effects = true;
+        let base = b.intrinsic(super::LOAD_SEG, &[s, sel32], Some(Width::W32));
+        let sel16 = b.trunc(sel32, Width::W16);
+        self.set(b, regs::seg(seg), sel16, None);
+        match seg {
+            4 => self.set(b, regs::FS_BASE, base, None),
+            5 => self.set(b, regs::GS_BASE, base, None),
+            _ => {}
+        }
+    }
+
     /// Records a branch to `t`, taken when `g` is 1 (always without `g`).
     pub fn branch(&mut self, _b: &mut Builder, t: Target, g: Option<Value>) {
         if self.next.is_some() {
