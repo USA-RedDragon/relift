@@ -1070,10 +1070,17 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
             let n = g.cint(&a[0])? as u32;
             let at = g.dx(&a[1])?;
             let gd = g.gd();
+            // A load under a static condition the template does not split
+            // on runs only on its path, so a load of the other path (the
+            // upper elements of a VEX.128 masked load, say) cannot fault.
+            let s = g.guard.s.as_ref().map(|(s, _)| s.clone());
+            let only = |load: String, w: u32| match &s {
+                Some(s) => format!("if {s} {{ {load} }} else {{ b.konst(Width::new({w}), 0) }}"),
+                None => load,
+            };
             if n <= 128 {
-                return Ok(Some(
-                    g.dy(K::Bits(n), format!("st.load(b, {at}, {n}, {gd})")),
-                ));
+                let e = only(format!("st.load(b, {at}, {n}, {gd})"), n);
+                return Ok(Some(g.dy(K::Bits(n), e)));
             }
             if n == 256 {
                 // A YMM operand: 128-bit loads, the value as parts low
@@ -1081,27 +1088,27 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
                 let mut parts = Vec::new();
                 for k in 0..n / 128 {
                     let p = mem_offset(g, &at, 16 * k);
-                    parts.push(g.dy(K::Bits(128), format!("st.load(b, {p}, 128, {gd})")));
+                    let e = only(format!("st.load(b, {p}, 128, {gd})"), 128);
+                    parts.push(g.dy(K::Bits(128), e));
                 }
                 return Ok(Some(V::Wide(Rc::new(parts))));
             }
-            {
-                // An x87 environment or state image: 128-bit parts and the
-                // rest, low first as a wide value holds them.
-                let mut parts = Vec::new();
-                let mut off = 0u32;
-                while off < n {
-                    let w = (n - off).min(128);
-                    let o = g.fresh();
-                    g.line(format!(
-                        "let a{o} = {{ let k = b.konst(Width::new(64), {}u128); b.add({at}, k) }};",
-                        off / 8
-                    ));
-                    parts.push(g.dy(K::Bits(w), format!("st.load(b, a{o}, {w}, {gd})")));
-                    off += w;
-                }
-                return Ok(Some(V::Wide(Rc::new(parts))));
+            // An x87 environment or state image: 128-bit parts and the
+            // rest, low first as a wide value holds them.
+            let mut parts = Vec::new();
+            let mut off = 0u32;
+            while off < n {
+                let w = (n - off).min(128);
+                let o = g.fresh();
+                g.line(format!(
+                    "let a{o} = {{ let k = b.konst(Width::new(64), {}u128); b.add({at}, k) }};",
+                    off / 8
+                ));
+                let e = only(format!("st.load(b, a{o}, {w}, {gd})"), w);
+                parts.push(g.dy(K::Bits(w), e));
+                off += w;
             }
+            return Ok(Some(V::Wide(Rc::new(parts))));
         }
         "write_mem_linear" => {
             g.used_cut.insert("MEM");

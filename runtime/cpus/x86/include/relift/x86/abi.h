@@ -429,4 +429,33 @@ RL_RUNTIME_API uint32_t rl_x86_cpuid(uint32_t leaf, uint32_t sub, unsigned reg, 
 /** @brief The time stamp counter, the intrinsic x86.rdtsc: nanoseconds of the host's monotonic clock. */
 RL_RUNTIME_API uint64_t rl_x86_rdtsc(void);
 
+/**
+ * @brief A load under a run-time condition, the intrinsic x86.load_if (an
+ * element of VMASKMOV or VPMASKMOV): the bytes bytes at a, little-endian,
+ * when cond is set, else 0 without touching guest memory.
+ */
+static inline rl_u128 rl_x86_load_if(const uint8_t *mem, unsigned cond, uint32_t a, unsigned bytes)
+{
+    rl_u128 v = 0;
+    if (!cond)
+        return 0;
+    for (unsigned i = 0; i < bytes; i++)
+        v |= (rl_u128)mem[(uint32_t)(a + i)] << (8 * i);
+    return v;
+}
+
+/**
+ * @brief A store under a run-time condition, the intrinsic x86.store_if (an
+ * element of VMASKMOV or VPMASKMOV): writes the low bytes bytes of v at a,
+ * little-endian, when cond is set, and does not touch guest memory otherwise,
+ * so a masked-off element never faults.
+ */
+static inline void rl_x86_store_if(uint8_t *mem, unsigned cond, uint32_t a, rl_u128 v, unsigned bytes)
+{
+    if (!cond)
+        return;
+    for (unsigned i = 0; i < bytes; i++)
+        mem[(uint32_t)(a + i)] = (uint8_t)(v >> (8 * i));
+}
+
 #endif
