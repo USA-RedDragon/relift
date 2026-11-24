@@ -122,6 +122,8 @@ static struct {
     char capture_key[96];
     float scroll;
     int pause_focus;
+    /** @brief Hint lines the pause sheet drew under its card last (0 with no keyboard), for tests. */
+    int pause_hint_lines;
     /* the message over the screen */
     bool dialog;
     char dlg_title[192], dlg_body[384];
@@ -1645,28 +1647,36 @@ static void draw_dialog(const dc *d, float uw, float uh)
     }
 }
 
+/**
+ * @brief The pause sheet: the buttons in a card, and the hint lines below the card, on one line where the window is
+ * wide enough for both and on two where it is not (the approved mockup).
+ */
 static void draw_pause(float k, float uw, float uh)
 {
     pitem it[6];
     int n = pause_items(it);
-    /* the hint lines inside the sheet, under its buttons: one line, or two where they do not fit across */
     static const char *const h1[] = { "F1", "or Home button opens this" };
     static const char *const h2[] = { "Minus + Plus", "held 1 second, on pads with no Home button" };
     float w = 1000;
     float l1 = tw(h1[0], 28, true, k) + 28 + 12 + tw(h1[1], 28, false, k);
     float l2 = tw(h2[0], 28, true, k) + 28 + 12 + tw(h2[1], 28, false, k);
-    bool one = l1 + 40 + l2 <= w - 100;
-    float hint_h = g.keyboard ? (one ? 70 : 120) : 0;
-    float h = 230 + (float)n * 140 + 40 + hint_h;
-    float need = h + 80;
+    bool one = l1 + 40 + l2 <= uw - 80;
+    float hint_h = g.keyboard ? (one ? 40 : 90) : 0;
+    float h = 230 + (float)n * 140 + 40;
+    float total = h + (g.keyboard ? 40 + hint_h : 0);
+    float need = total + 80;
     if (need * k > (float)g.h) {
         k = (float)g.h / need;
         uw = (float)g.w / k;
         uh = (float)g.h / k;
+        one = l1 + 40 + l2 <= uw - 80;
+        hint_h = g.keyboard ? (one ? 40 : 90) : 0;
     }
+    g.pause_hint_lines = g.keyboard ? (one ? 1 : 2) : 0;
     dc d = { k, 0, P() };
     fill_px(0, 0, (int32_t)g.w, (int32_t)g.h, 0, 0.6f);
-    float x = uw / 2 - w / 2, y = uh / 2 - h / 2;
+    total = h + (g.keyboard ? 40 + hint_h : 0);
+    float x = uw / 2 - w / 2, y = uh / 2 - total / 2;
     rect(&d, x, y, w, h, 36, g.dark ? 0x1b1d22 : 0xffffff, 1, 0x555555, 4);
     text(&d, uw / 2, y + 90, "Paused", 52, d.c->text, AC, false);
     for (int i = 0; i < n; i++) {
@@ -1679,7 +1689,7 @@ static void draw_pause(float k, float uw, float uh)
         add_hit(&d, x + 80, yy - 55, w - 160, 110, H_PAUSE, i);
     }
     if (g.keyboard) {
-        float hy = y + 230 + (float)n * 140 - 30;
+        float hy = y + h + 40;
         if (one) {
             hints(&d, uw / 2 - (l1 + 40 + l2) / 2, hy, h1, 2);
             hints(&d, uw / 2 - (l1 + 40 + l2) / 2 + l1 + 40, hy, h2, 2);
@@ -2007,7 +2017,7 @@ void rl_menu_open(int what, bool launcher)
     g.launcher = launcher;
     g.from_pause = false;
     g.changed_start = false;
-    g.pause_focus = 0;
+    g.pause_focus = PI_SETTINGS;
     g.focus = 0;
     g.sidebar = false;
     g.home = true;
@@ -2477,6 +2487,17 @@ bool rl_menu_window_shot(const char *path, uint32_t timeout_ms)
 {
     rl_menu_window_shot_fn fn = __atomic_load_n(&g_window_shot, __ATOMIC_ACQUIRE);
     return fn && fn(path, timeout_ms);
+}
+
+int rl_menu_test_pause_hint_lines(void)
+{
+    uint32_t w, h;
+    int32_t d[4];
+    rl_menu_pixels(&w, &h, d);
+    pthread_mutex_lock(&g.lock);
+    int lines = g.state == RL_MENU_PAUSE ? g.pause_hint_lines : -1;
+    pthread_mutex_unlock(&g.lock);
+    return lines;
 }
 
 int rl_menu_test_values_at_right(void)
