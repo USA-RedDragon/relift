@@ -534,7 +534,7 @@ fn compile(
         out,
         cdir,
         (lifted, prog),
-        &N64_LAYERS,
+        (&N64_LAYERS, &[]),
         (release, cross),
         ui,
     )

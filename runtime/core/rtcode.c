@@ -1,0 +1,101 @@
+/**
+ * @file rtcode.c
+ * @brief The CPU-independent C side of the run-time code engine (docs/abi.md
+ * section 6.1): guest memory and code pages as the engine (relift-rtcode, a
+ * Rust static library a build links when its program may write code) sees
+ * them, its stop reports, its counters, and the registration that makes the
+ * dispatch miss paths run code written at run time through it.
+ */
+#include "core.h"
+
+#include <string.h>
+
+static rl_rtcode_run_fn *g_engine;
+static uint64_t g_runs;
+
+void rl_rtcode_set_engine(rl_rtcode_run_fn *run) { __atomic_store_n(&g_engine, run, __ATOMIC_RELEASE); }
+
+rl_rtcode_run_fn *rl_rtcode_engine(void) { return __atomic_load_n(&g_engine, __ATOMIC_ACQUIRE); }
+
+/** @brief Copies n bytes from src to dst, one of which is guest memory, catching a guest fault: 0, or -1 with *at set. */
+static int guarded_copy(void *dst, const void *src, size_t n, uint64_t *at)
+{
+    rl_fault_catch fc;
+    rl_fault_catch *prev = rl_fault_arm(&fc);
+    int rc = 0;
+    if (RL_FAULT_SETJMP(fc.jb) == 0) {
+        volatile uint8_t *d = dst;
+        const volatile uint8_t *s = src;
+        for (size_t i = 0; i < n; i++)
+            d[i] = s[i];
+    } else {
+        rc = -1;
+        *at = fc.fault.guest_addr;
+    }
+    rl_fault_disarm(prev);
+    return rc;
+}
+
+int rl_rtcode_mem_read(uint64_t addr, void *buf, size_t n, uint64_t *at)
+{
+    uint8_t *base = rl_mem_base();
+    if (!base || addr + n < addr)
+        return *at = addr, -1;
+    return guarded_copy(buf, base + addr, n, at);
+}
+
+int rl_rtcode_mem_write(uint64_t addr, const void *buf, size_t n, uint64_t *at)
+{
+    uint8_t *base = rl_mem_base();
+    if (!base || addr + n < addr)
+        return *at = addr, -1;
+    return guarded_copy(base + addr, buf, n, at);
+}
+
+uint32_t rl_rtcode_page(uint64_t addr, uint32_t *gen)
+{
+    rl_cw_page p = rl_cw_query(addr);
+    *gen = p.gen;
+    return (uint32_t)p.kind | (p.pristine ? RL_RTCODE_PRISTINE : 0u) | (rl_cw_checked(addr) ? RL_RTCODE_CHECKED : 0u);
+}
+
+uint64_t rl_rtcode_page_size(void)
+{
+    const rl_guest_desc *g = rl_core_guest();
+    return g ? g->page_size : 4096;
+}
+
+void rl_rtcode_stop(rl_ctx *c, uint64_t pc, uint32_t kind, uint64_t insn, uint64_t addr, int write, const char *msg)
+{
+    switch (kind) {
+    case RL_RTCODE_UNDEFINED:
+        rl_guest_stop_at(c, "undefined instruction", pc,
+                         "undefined instruction 0x%llx in code written at run time at guest pc 0x%llx: %s",
+                         (unsigned long long)insn, (unsigned long long)pc, msg ? msg : "");
+        break;
+    case RL_RTCODE_FAULT:
+        rl_guest_stop_at(c, "memory fault", pc,
+                         "%s guest address 0x%llx faulted in code written at run time at guest pc 0x%llx",
+                         write ? "a write to" : "a read of", (unsigned long long)addr, (unsigned long long)pc);
+        break;
+    default:
+        rl_guest_stop_at(c, "unsupported instruction", pc,
+                         "code written at run time at guest pc 0x%llx cannot run: %s", (unsigned long long)pc,
+                         msg ? msg : "");
+        break;
+    }
+}
+
+int rl_rtcode_miss(rl_ctx *c, uint8_t *mem, uint64_t pc, uint64_t *at)
+{
+    rl_rtcode_run_fn *run = rl_rtcode_engine();
+    if (!run)
+        return -1;
+    rl_cw_page p = rl_cw_query(pc);
+    if (p.kind == RL_CW_NONE || (p.kind == RL_CW_FILE && p.pristine))
+        return -1;
+    __atomic_add_fetch(&g_runs, 1, __ATOMIC_RELAXED);
+    return run(c, mem, pc, at) == 0 ? 0 : 1;
+}
+
+uint64_t rl_rtcode_entries(void) { return __atomic_load_n(&g_runs, __ATOMIC_RELAXED); }

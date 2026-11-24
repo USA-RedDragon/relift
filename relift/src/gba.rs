@@ -390,7 +390,7 @@ fn compile(
         out,
         cdir,
         (lifted, prog),
-        &GBA_LAYERS,
+        (&GBA_LAYERS, &[]),
         (release, cross),
         ui,
     )

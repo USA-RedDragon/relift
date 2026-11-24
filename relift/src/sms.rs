@@ -350,7 +350,7 @@ pub fn build(
         &out,
         &cdir,
         (&files, &prog),
-        &SMS_LAYERS,
+        (&SMS_LAYERS, &[]),
         (release, cross.as_ref()),
         ui,
     )?;

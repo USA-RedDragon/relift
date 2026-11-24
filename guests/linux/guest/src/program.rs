@@ -574,7 +574,9 @@ pub fn program_c(
     image_id: [u8; 32],
     trampoline: bool,
 ) -> String {
-    let mut t = String::from("#include <stdint.h>\n#include \"linux.h\"\n");
+    let mut t = String::from(
+        "#include <stdint.h>\n#include \"linux.h\"\n#include \"core.h\"\nextern rl_rtcode_run_fn rl_rtcode_run;\n",
+    );
     if trampoline {
         t.push_str(match program.arch {
             Arch::Aarch64 => "#include \"arm64.h\"\n",
@@ -771,8 +773,11 @@ pub fn program_c(
         },
         u8::from(program.read_implies_exec),
         match (trampoline, program.arch) {
-            (false, _) => "",
-            (true, Arch::Aarch64) => "    rl_arm64_set_trampoline(1);\n",
+            (false, Arch::Aarch64) => "    rl_rtcode_set_engine(rl_rtcode_run);\n",
+            (false, Arch::I386) => "",
+            (true, Arch::Aarch64) => {
+                "    rl_arm64_set_trampoline(1);\n    rl_rtcode_set_engine(rl_rtcode_run);\n"
+            }
             (true, Arch::I386) => "    rl_x86_set_trampoline(1);\n",
             (true, Arch::X64) => "    rl_x64_set_trampoline(1);\n",
         },

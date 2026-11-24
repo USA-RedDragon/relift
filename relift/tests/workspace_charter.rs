@@ -966,6 +966,7 @@ const CHARTERS: &[Charter] = &[
             "relift-objfile",
             "relift-patch",
             "relift-proc",
+            "relift-rtcode",
             "relift-progress",
             "relift-prompts",
             "relift-sms",

@@ -362,7 +362,7 @@ pub fn build(
         &out,
         &cdir,
         (&files, &prog),
-        &NDS_LAYERS,
+        (&NDS_LAYERS, &[]),
         (release, cross.as_ref()),
         ui,
     )?;

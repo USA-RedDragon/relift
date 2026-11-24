@@ -27,7 +27,7 @@ fn regs() -> RegFile {
 /// A toy CPU of 4-byte instructions `op a b c`:
 /// 1 `ra = b | c << 8`, 2 `ra = rb + rc`, 3 `[rb] = ra` (32-bit),
 /// 4 `jump ra`, 5 trap `a`, 6 `bnz ra, pc + 4 * b`, 7 guard `ra != 0` code 9,
-/// 8 `ra = [rb]`.
+/// 8 `ra = [rb]`, 9 call `ra` (return address in r3), 10 return to r3.
 struct Toy;
 
 impl Decoder for Toy {
@@ -107,6 +107,28 @@ impl Decoder for Toy {
                     },
                 )
             }
+            9 => {
+                let t = k.get(r(a));
+                let back = k.konst(Width::W32, u128::from(next));
+                k.set(Reg(3), back);
+                k.finish(
+                    4,
+                    IrExit {
+                        next: Next::Dynamic(t),
+                        flow: Flow::Call { ret: next },
+                    },
+                )
+            }
+            10 => {
+                let t = k.get(Reg(3));
+                k.finish(
+                    4,
+                    IrExit {
+                        next: Next::Dynamic(t),
+                        flow: Flow::Return,
+                    },
+                )
+            }
             7 => {
                 let x = k.get(r(a));
                 let z = k.konst(Width::W32, 0);
@@ -139,6 +161,7 @@ struct Fake {
     lifted_at: Vec<u64>,
     log: Vec<String>,
     polls: u32,
+    direct: bool,
 }
 
 impl GuestMemory for Fake {
@@ -191,6 +214,7 @@ impl Fake {
             lifted_at: vec![0x10],
             log: Vec::new(),
             polls: 0,
+            direct: false,
         }
     }
 
@@ -297,6 +321,16 @@ impl Host for H<'_> {
 
     fn stop(&mut self, pc: u64, why: &Stop) {
         self.0.log.push(format!("stop at {pc:#x}: {why:?}"));
+    }
+
+    fn direct(&self) -> bool {
+        self.0.direct
+    }
+
+    fn call(&mut self, target: u64) -> Option<u64> {
+        self.0.log.push(format!("call {target:#x}"));
+        self.0.regs[0] += 1000;
+        Some(self.0.regs[3] as u64)
     }
 
     fn due(&mut self) -> bool {
@@ -474,4 +508,41 @@ fn safe_points_come_before_traces() {
     let e = engine();
     assert_eq!(run(&e, &mut f, 0x200), Exit::Pending);
     assert_eq!(f.log[0], "poll at 0x200");
+}
+
+#[test]
+fn direct_builds_call_lifted_code_and_return_to_it() {
+    let mut f = Fake::new();
+    f.direct = true;
+    f.put(
+        0x200,
+        &[
+            [1, 1, 0x10, 0],
+            [9, 1, 0, 0],
+            [1, 2, 5, 0],
+            [1, 3, 0x10, 0],
+            [10, 0, 0, 0],
+        ],
+    );
+    let e = engine();
+    assert_eq!(run(&e, &mut f, 0x200), Exit::At(0x10));
+    assert_eq!(f.log, ["call 0x10"]);
+    assert_eq!(f.regs[0], 1000);
+    assert_eq!(f.regs[2], 5, "the code after the call ran");
+    let mut f = Fake::new();
+    f.direct = true;
+    f.regs[3] = 0x10;
+    f.put(0x300, &[[1, 2, 7, 0], [10, 0, 0, 0]]);
+    assert_eq!(run(&e, &mut f, 0x300), Exit::At(0x10));
+    assert!(f.log.is_empty(), "a return leaves: {:?}", f.log);
+    let mut f = Fake::new();
+    f.direct = true;
+    f.regs[3] = 0x10;
+    f.put(0x300, &[[1, 1, 0x10, 0], [4, 1, 0, 0]]);
+    assert_eq!(run(&engine(), &mut f, 0x300), Exit::At(0x10));
+    assert_eq!(
+        f.log,
+        ["call 0x10"],
+        "a tail call is a call that returns for the code"
+    );
 }

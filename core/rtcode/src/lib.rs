@@ -15,6 +15,8 @@
 //! registers, guest memory, the code pages and the runtime's entries for
 //! traps, slow paths and stops.
 
+pub mod glue;
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -175,10 +177,30 @@ pub trait Host {
     /// runtime records a pending stop (a report, or the guest's own fault
     /// delivery), and the engine leaves.
     fn stop(&mut self, pc: u64, why: &Stop);
+    /// Whether the program's lifted code returns directly (its host stack
+    /// mirrors the guest's): a call from run-time code into lifted code is
+    /// then a nested host call, and a transfer into lifted code that is not
+    /// a return is a tail call the engine makes as one.
+    fn direct(&self) -> bool;
+    /// Calls the lifted code at `target` from the engine and runs until it
+    /// returns to the return address the context holds: that address, or
+    /// `None` when the runtime has a pending record.
+    fn call(&mut self, target: u64) -> Option<u64>;
     /// Whether the runtime wants a safe point (preemption, a signal).
     fn due(&mut self) -> bool;
     /// The safe point before the instruction at `pc`.
     fn poll(&mut self, pc: u64) -> Step;
+}
+
+/// How execution reached an address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Via {
+    /// A call, which returns to the address given.
+    Call,
+    /// A return.
+    Return,
+    /// Anything else: a jump, a branch, the instruction after a trap.
+    Jump,
 }
 
 /// One decoded instruction.
@@ -415,7 +437,22 @@ impl Engine {
         let mut st = State::new(self.slots());
         host.load(&mut st.regs);
         let mut pc = pc;
+        let mut via = Via::Jump;
         loop {
+            if host.leaves_at(pc) && host.direct() && via != Via::Return {
+                host.store(&st.regs);
+                let Some(back) = host.call(pc) else {
+                    return Exit::Pending;
+                };
+                host.load(&mut st.regs);
+                via = if via == Via::Call {
+                    Via::Jump
+                } else {
+                    Via::Return
+                };
+                pc = back;
+                continue;
+            }
             if host.leaves_at(pc) || !host.page(pc).runs_here() {
                 host.store(&st.regs);
                 return Exit::At(pc);
@@ -468,6 +505,11 @@ impl Engine {
                     }
                 };
                 pc = next;
+                via = match b.exit.flow {
+                    Flow::Call { .. } => Via::Call,
+                    Flow::Return => Via::Return,
+                    _ => Via::Jump,
+                };
                 let flowed = next != b.pc + u64::from(b.len);
                 if flowed
                     || ((insn.writes || matches!(b.exit.flow, Flow::Trap(_)))

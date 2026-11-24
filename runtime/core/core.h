@@ -738,6 +738,48 @@ RL_RUNTIME_API bool rl_cw_any_watched(const rl_vm *vm);
 /** @brief The counters. */
 RL_RUNTIME_API rl_cw_stats rl_cw_stats_get(void);
 
+/**
+ * @brief The run-time code engine's entry (relift-rtcode's rl_rtcode_run): runs the code at pc, written at run time,
+ * until execution leaves it. Returns 0 with *at the guest address execution goes on at (the context stored), or 1
+ * with a pending record set.
+ */
+typedef uint32_t rl_rtcode_run_fn(rl_ctx *c, uint8_t *mem, uint64_t pc, uint64_t *at);
+/** @brief rl_rtcode_page flag: the page holds lifted code still as lifted. */
+#define RL_RTCODE_PRISTINE 4u
+/** @brief rl_rtcode_page flag: code from the page compares its bytes (rl_cw_checked). */
+#define RL_RTCODE_CHECKED 8u
+/** @brief rl_rtcode_stop kinds. */
+enum rl_rtcode_stop_kind {
+    /** @brief The CPU frontend does not lift the instruction. */
+    RL_RTCODE_UNDEFINED = 0,
+    /** @brief A guest memory access or an instruction fetch faulted. */
+    RL_RTCODE_FAULT = 1,
+    /** @brief The instruction needs what the engine has not (an intrinsic without C). */
+    RL_RTCODE_UNSUPPORTED = 2
+};
+/** @brief Registers the engine; the program's generated code calls it before the guest starts in builds that link one. */
+RL_RUNTIME_API void rl_rtcode_set_engine(rl_rtcode_run_fn *run);
+/** @brief The registered engine, or NULL. */
+RL_RUNTIME_API rl_rtcode_run_fn *rl_rtcode_engine(void);
+/**
+ * @brief The dispatch miss at pc: when an engine is registered and pc is on a page of code written at run time (or of
+ * lifted code written over), runs it there. Returns -1 when it is not such code (the miss is missed binary code), 0
+ * with *at where execution goes on, or 1 with a pending record set.
+ */
+RL_RUNTIME_API int rl_rtcode_miss(rl_ctx *c, uint8_t *mem, uint64_t pc, uint64_t *at);
+/** @brief Runs of the engine so far. */
+RL_RUNTIME_API uint64_t rl_rtcode_entries(void);
+/** @brief The engine's guest read: 0, or -1 with *at the faulting address. */
+RL_RUNTIME_API int rl_rtcode_mem_read(uint64_t addr, void *buf, size_t n, uint64_t *at);
+/** @brief The engine's guest write: 0, or -1 with *at the faulting address. A write to watched code ends its code (codewatch.c). */
+RL_RUNTIME_API int rl_rtcode_mem_write(uint64_t addr, const void *buf, size_t n, uint64_t *at);
+/** @brief The code page holding addr: enum rl_cw_kind in the low bits, RL_RTCODE_PRISTINE and RL_RTCODE_CHECKED; *gen its generation. */
+RL_RUNTIME_API uint32_t rl_rtcode_page(uint64_t addr, uint32_t *gen);
+/** @brief The guest page size. */
+RL_RUNTIME_API uint64_t rl_rtcode_page_size(void);
+/** @brief Stops the guest at pc with a report of kind (enum rl_rtcode_stop_kind); sets the pending record. */
+RL_RUNTIME_API void rl_rtcode_stop(rl_ctx *c, uint64_t pc, uint32_t kind, uint64_t insn, uint64_t addr, int write, const char *msg);
+
 /** @brief Runtime thread object (guest-neutral part). */
 struct rl_thread {
     /** @brief The CPU layer's context (rl_cpu_desc.ctx_size bytes, ctx_align aligned), owned by this object. */
