@@ -1,0 +1,39 @@
+[package]
+name = "relift-rtcode-ffi"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/USA-RedDragon/relift"
+publish = false
+description = "The run-time code engine (relift-rtcode) with the program's CPU frontend behind a C ABI: the static library every guest's build links when its program may make code at run time; one CPU feature per build"
+
+[workspace]
+
+[lib]
+name = "relift_rtcode_ffi"
+crate-type = ["staticlib", "rlib"]
+
+[features]
+default = ["arm64"]
+# The program's CPU: exactly one.
+arm64 = ["dep:relift-cpu-arm64"]
+x86 = ["dep:relift-cpu-x86"]
+
+[dependencies]
+relift-cpu-arm64 = { path = "../../cpus/arm64", optional = true }
+relift-cpu-x86 = { path = "../../cpus/x86", optional = true }
+relift-guest = { path = "../../core/guest" }
+relift-ir = { path = "../../core/ir" }
+relift-rtcode = { path = "../../core/rtcode" }
+
+[[test]]
+name = "x86"
+required-features = ["x86"]
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[profile.release]
+opt-level = 3
+codegen-units = 16
+panic = "abort"

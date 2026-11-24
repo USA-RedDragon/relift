@@ -44,6 +44,7 @@ pub mod projectfile;
 pub mod prompts;
 pub mod push;
 pub mod report;
+pub mod rtcode;
 pub mod runtime_link;
 pub mod settings;
 pub mod sms;

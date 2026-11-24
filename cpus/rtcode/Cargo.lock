@@ -30,7 +30,7 @@ name = "relift-ir"
 version = "0.1.0"
 
 [[package]]
-name = "relift-linux-rtcode"
+name = "relift-rtcode-ffi"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-arm64",
