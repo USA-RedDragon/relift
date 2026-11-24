@@ -1,0 +1,1 @@
+xadd 200000 cmpxchg 200000 inc 200000 add 600000 or ffffffff cmpxchg8b 000061a8000061a8 xchg-lock 200000
