@@ -186,6 +186,24 @@ static inline void rl_st64(uint8_t *mem, uint64_t a, uint64_t v) { memcpy(mem + 
 /** @brief A 128-bit store. */
 static inline void rl_st128(uint8_t *mem, uint64_t a, rl_u128 v) { memcpy(mem + a, &v, 16); }
 
+/** @brief Order selector of rl_cas: relaxed. */
+#define RL_ORD_PLAIN 0
+/** @brief Order selector of rl_cas: sequentially consistent. */
+#define RL_ORD_SC 1
+
+/** @brief The compare-and-swap of a locked read-modify-write (LOCK prefix, XCHG with memory; size 1, 2, 4, 8): stores v if memory holds expected and gives the old value, zero-extended. A word that is not naturally aligned is atomic only where the host makes it so (an x86-64 host's split lock, an arm64 host with FEAT_LSE2 within 16 bytes). */
+static inline uint64_t rl_cas(uint8_t *mem, uint64_t a, unsigned size, uint64_t expected, uint64_t v, int ord)
+{
+    void *p = mem + a;
+    int o = ord ? __ATOMIC_SEQ_CST : __ATOMIC_RELAXED;
+    switch (size) {
+    case 1: { uint8_t x = (uint8_t)expected; __atomic_compare_exchange_n((uint8_t *)p, &x, (uint8_t)v, 0, o, o); return x; }
+    case 2: { uint16_t x = (uint16_t)expected; __atomic_compare_exchange_n((uint16_t *)p, &x, (uint16_t)v, 0, o, o); return x; }
+    case 4: { uint32_t x = (uint32_t)expected; __atomic_compare_exchange_n((uint32_t *)p, &x, (uint32_t)v, 0, o, o); return x; }
+    default: __atomic_compare_exchange_n((uint64_t *)p, &expected, v, 0, o, o); return expected;
+    }
+}
+
 /** @brief Dispatch miss handler. Reads the target from c->pc. Has the lifted signature so a miss is a call in place. */
 RL_RUNTIME_API uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem);
 
