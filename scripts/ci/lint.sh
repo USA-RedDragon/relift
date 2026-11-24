@@ -19,8 +19,10 @@ java_work="$CI_WORK/android-java-tests"
 rm -rf "$java_work"
 mkdir -p "$java_work/classes" "$java_work/tmp"
 javac -Xlint:all -Werror -d "$java_work/classes" \
-  relift/src/android/java/GameData.java relift/src/android/test/GameDataTest.java
+  relift/src/android/java/GameData.java relift/src/android/test/GameDataTest.java \
+  relift/src/android/java/SettingsFile.java relift/src/android/test/SettingsFileTest.java
 java -Djava.io.tmpdir="$java_work/tmp" -cp "$java_work/classes" dev.relift.app.GameDataTest
+java -Djava.io.tmpdir="$java_work/tmp" -cp "$java_work/classes" dev.relift.app.SettingsFileTest
 
 version=$(grep -A1 '^name = "configulator-rs"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
 cfg_root="$CI_WORK/configulator-$version"
