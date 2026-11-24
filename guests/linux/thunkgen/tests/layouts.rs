@@ -1,8 +1,10 @@
 //! The generator's i386 and x86-64 layouts agree with clang's for every
 //! named record of the wrapped libraries' headers: through the generated
 //! `_Static_assert`s compiled for each target, and against clang's record
-//! layout dump (which also covers bitfields). Needs `zig` (or `RELIFT_ZIG`);
-//! a library whose headers this machine lacks is reported and left out.
+//! layout dump (which also covers bitfields). Needs `zig` (or `RELIFT_ZIG`)
+//! and the libraries' development headers under `RELIFT_THUNKGEN_INCLUDE`
+//! (default `/usr/include`); without them each test reports a skip, and
+//! with `RELIFT_REQUIRE_NATIVE` set (CI) a skip is a failure.
 
 use std::path::{Path, PathBuf};
 
@@ -14,6 +16,14 @@ fn zig() -> PathBuf {
     std::env::var_os("RELIFT_ZIG").map_or_else(|| PathBuf::from("zig"), PathBuf::from)
 }
 
+fn skip(why: &str) {
+    assert!(
+        std::env::var_os("RELIFT_REQUIRE_NATIVE").is_none(),
+        "RELIFT_REQUIRE_NATIVE is set and {why}"
+    );
+    eprintln!("skipped: {why}");
+}
+
 fn include() -> String {
     std::env::var("RELIFT_THUNKGEN_INCLUDE").unwrap_or_else(|_| "/usr/include".into())
 }
@@ -21,8 +31,7 @@ fn include() -> String {
 fn run(headers: &[&str], own: &[&str], defines: &[&str], min: usize) {
     let inc = include();
     if !Path::new(&inc).join(headers[0]).exists() {
-        eprintln!("skipped {headers:?}: not under {inc}");
-        return;
+        return skip(&format!("{headers:?} are not under {inc}"));
     }
     let zig = zig();
     if !relift_proc::command(&zig)
@@ -30,8 +39,7 @@ fn run(headers: &[&str], own: &[&str], defines: &[&str], min: usize) {
         .output()
         .is_ok_and(|o| o.status.success())
     {
-        eprintln!("skipped {headers:?}: no zig");
-        return;
+        return skip("zig does not run");
     }
     let headers: Vec<String> = headers.iter().map(|s| s.to_string()).collect();
     let own: Vec<String> = own.iter().map(|o| format!("{inc}/{o}")).collect();
