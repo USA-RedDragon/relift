@@ -434,6 +434,12 @@ impl<C: Cpu> Gen<'_, C> {
     /// `UInt` or `SInt` of a bit vector.
     pub fn int_of(&mut self, a: &V, signed: bool) -> R<V> {
         let a = self.defd(a);
+        // A `bit` the evaluator holds as a boolean.
+        let a = if a.kind() == crate::value::Kind::Bool {
+            self.bitify(&a)?
+        } else {
+            a
+        };
         let w = a
             .width()
             .ok_or_else(|| crate::eval::err(format!("int of {a:?}")))?;

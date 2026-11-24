@@ -546,6 +546,7 @@ impl Model {
     }
 
     fn add_register(&mut self, it: &str) -> Option<()> {
+        let it = strip_line_comments(it);
         let s = it.trim();
         let b = s.as_bytes();
         let p = ws1(b, "register".len())?;
