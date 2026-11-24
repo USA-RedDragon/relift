@@ -21,6 +21,10 @@ pub const PIE_BASE: u64 = 0x4000_0000;
 /// segments far apart is refused instead of held in one block.
 pub const IMAGE_LIMIT: u64 = 1 << 30;
 
+/// The slots of the thunk window of an i386 program: one 16-byte slot per
+/// wrapped library function.
+pub const THUNK_SLOTS: u64 = 8192;
+
 /// The size the main stack gets when the file does not say.
 pub const DEFAULT_STACK: u64 = 8 << 20;
 
@@ -76,6 +80,9 @@ pub struct Program {
     /// Where the vDSO page sits (i386 only): the page after the last file,
     /// inside the range the program's units cover.
     pub vdso_base: Option<u64>,
+    /// Where the thunk slot window for wrapped host libraries sits (i386
+    /// only): the pages after the vDSO page, [`THUNK_SLOTS`] slots.
+    pub thunk_base: Option<u64>,
     /// The kernel's `READ_IMPLIES_EXEC` personality (i386 only): the
     /// executable asks for an executable stack.
     pub read_implies_exec: bool,
@@ -200,6 +207,7 @@ pub fn place(inputs: Vec<Input>, data: Vec<Data>) -> Result<Program, String> {
     }
     let arch = arch.ok_or("no program to place")?;
     let vdso_base = (arch == Arch::I386).then(|| round_up(cursor.max(PAGE), PAGE));
+    let thunk_base = vdso_base.map(|v| v + PAGE);
     let read_implies_exec = arch == Arch::I386
         && out
             .first()
@@ -207,6 +215,7 @@ pub fn place(inputs: Vec<Input>, data: Vec<Data>) -> Result<Program, String> {
     Ok(Program {
         arch,
         vdso_base,
+        thunk_base,
         read_implies_exec,
         modules: out,
         data,
@@ -514,14 +523,15 @@ pub fn program_c(
         .max()
         .unwrap_or(0);
     let vdso = program.vdso_base.unwrap_or(0);
+    let thunk = program.thunk_base.unwrap_or(0);
     let high = if vdso == 0 {
         high
     } else {
-        high.max(vdso + PAGE)
+        high.max(thunk + THUNK_SLOTS * 16)
     };
     let _ = write!(
         t,
-        "}};\nstatic const uint8_t image_id[32] = {{ {} }};\nconst rl_linux_program rl_program = {{\n    .name = {},\n    .exec_path = {},\n    .modules = modules,\n    .module_count = {}u,\n    .code_lo = UINT64_C({:#x}),\n    .code_hi = UINT64_C({:#x}),\n    .stack_size = UINT64_C({:#x}),\n    .hwcap = UINT64_C({:#x}),\n    .hwcap2 = UINT64_C({:#x}),\n    .units = static_units,\n    .unit_count = {}u,\n    .image_id = image_id,\n    .code_maps = code_maps,\n    .code_map_count = {}u,\n    .root = {},\n    .vdso_base = UINT64_C({:#x}),\n    .read_implies_exec = {},\n}};\nRL_TEXT_BOUNDS_DEFINE()\nint main(int argc, char **argv)\n{{\n{}    return rl_linux_main(&rl_program, argc, argv);\n}}\n",
+        "}};\nstatic const uint8_t image_id[32] = {{ {} }};\nconst rl_linux_program rl_program = {{\n    .name = {},\n    .exec_path = {},\n    .modules = modules,\n    .module_count = {}u,\n    .code_lo = UINT64_C({:#x}),\n    .code_hi = UINT64_C({:#x}),\n    .stack_size = UINT64_C({:#x}),\n    .hwcap = UINT64_C({:#x}),\n    .hwcap2 = UINT64_C({:#x}),\n    .units = static_units,\n    .unit_count = {}u,\n    .image_id = image_id,\n    .code_maps = code_maps,\n    .code_map_count = {}u,\n    .root = {},\n    .vdso_base = UINT64_C({:#x}),\n    .thunk_base = UINT64_C({:#x}),\n    .thunk_slots = {}u,\n    .read_implies_exec = {},\n}};\nRL_TEXT_BOUNDS_DEFINE()\nint main(int argc, char **argv)\n{{\n{}    return rl_linux_main(&rl_program, argc, argv);\n}}\n",
         id.join(", "),
         c_string(modules.first().map_or("program", |m| m.name.as_str())),
         c_string(exec_path),
@@ -542,6 +552,8 @@ pub fn program_c(
             .as_deref()
             .map_or_else(|| "NULL".to_string(), c_string),
         vdso,
+        thunk,
+        if thunk == 0 { 0 } else { THUNK_SLOTS },
         u8::from(program.read_implies_exec),
         match (trampoline, program.arch) {
             (false, _) => "",
@@ -621,7 +633,9 @@ mod tests {
         let vdso = p.vdso_base.expect("an i386 program has a vDSO page");
         assert_eq!(vdso % PAGE, 0);
         assert!(vdso >= o.high().expect("loads"));
-        assert!(vdso + PAGE <= Arch::I386.address_limit());
+        let thunk = p.thunk_base.expect("an i386 program has a thunk window");
+        assert_eq!(thunk, vdso + PAGE);
+        assert!(thunk + THUNK_SLOTS * 16 <= Arch::I386.address_limit());
     }
 
     #[test]

@@ -399,6 +399,8 @@ int lx_start(const rl_linux_program *p, int argc, char **argv, rl_ctx **out)
     rl_dispatch_set_image(p->image_id);
     if (rl_dispatch_reserve(p->code_lo, p->code_hi) != 0)
         return log_fail("cannot allocate the dispatch table");
+    if (lx_thunks_init() != 0)
+        return log_fail("the wrapped libraries do not fit the program's thunk window");
     if (p->unit_count && rl_units_register(p->units, p->unit_count) != 0)
         return log_fail("a lifted unit was refused");
     if (p->code_map_count && rl_code_maps_register(p->code_maps, p->code_map_count, NULL) != 0)
