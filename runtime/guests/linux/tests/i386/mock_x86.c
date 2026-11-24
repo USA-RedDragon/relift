@@ -3,8 +3,10 @@
  * @brief The stand-in x86 CPU layer for the i386 Linux tests (mock_x86.h).
  */
 #include "mock_x86.h"
+#include "thunks/tg.h"
 
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
 
 /** @brief The mock CPU's context. */
@@ -58,3 +60,30 @@ int rl_x86_call_guest(rl_ctx *c, uint8_t *mem, uint32_t entry)
 void mock_set_guest(mock_guest_fn *fn) { guest_fn = fn; }
 
 rl_x86_regs *mock_regs(rl_ctx *c) { return &c->regs; }
+
+uint32_t tg_i386_esp(rl_ctx *c) { return c->regs.esp; }
+
+void tg_i386_set_eax(rl_ctx *c, uint32_t v) { c->regs.eax = v; }
+
+void tg_i386_set_edx(rl_ctx *c, uint32_t v) { c->regs.edx = v; }
+
+void tg_i386_push_x87(rl_ctx *c, const uint8_t v[10]) { memcpy(c->fx + 32, v, 10); }
+
+uint64_t tg_i386_return(rl_ctx *c, uint8_t *mem, uint32_t pop)
+{
+    uint32_t ret;
+    memcpy(&ret, mem + c->regs.esp, 4);
+    c->regs.esp += 4 + pop;
+    return ret;
+}
+
+uint32_t tg_i386_call_guest(rl_ctx *c, uint8_t *mem, uint32_t fn, const uint32_t *slots, unsigned n, uint32_t *edx)
+{
+    (void)c;
+    (void)mem;
+    (void)fn;
+    (void)slots;
+    (void)n;
+    (void)edx;
+    abort();
+}
