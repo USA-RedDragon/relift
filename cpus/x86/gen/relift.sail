@@ -410,8 +410,6 @@ function __f80_atan2(y, x) = relift_unsupported_f80(x)
 function __f80_2xm1(x) = relift_unsupported_f80(x)
 function __f80_yl2x(y, x) = relift_unsupported_f80(x)
 function __f80_yl2xp1(y, x) = relift_unsupported_f80(x)
-function __f80_from_bcd(x) = relift_unsupported_f80(x)
-function __f80_to_bcd(x) = relift_unsupported_f80(x)
 
 // The tag word as FSTENV and FSAVE store it, with the widths written out.
 function x87_tag_word() = {

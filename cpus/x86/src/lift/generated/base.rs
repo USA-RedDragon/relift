@@ -17340,35 +17340,35 @@ pub(super) fn Op60(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
         b.add(v28, k)
     };
     if s11 {
-        st.store(b, a29, v12, None);
+        st.store(b, a29, v22, None);
     }
     let a30 = {
-        let k = b.konst(Width::new(64), 4u128);
+        let k = b.konst(Width::new(64), 16u128);
         b.add(v28, k)
     };
     if s11 {
-        st.store(b, a30, v13, None);
+        st.store(b, a30, v15, None);
     }
     let a31 = {
-        let k = b.konst(Width::new(64), 8u128);
+        let k = b.konst(Width::new(64), 20u128);
         b.add(v28, k)
     };
     if s11 {
         st.store(b, a31, v14, None);
     }
     let a32 = {
-        let k = b.konst(Width::new(64), 12u128);
+        let k = b.konst(Width::new(64), 24u128);
         b.add(v28, k)
     };
     if s11 {
-        st.store(b, a32, v15, None);
+        st.store(b, a32, v13, None);
     }
     let a33 = {
-        let k = b.konst(Width::new(64), 16u128);
+        let k = b.konst(Width::new(64), 28u128);
         b.add(v28, k)
     };
     if s11 {
-        st.store(b, a33, v22, None);
+        st.store(b, a33, v12, None);
     }
     if s11 {
         st.set_gpr(b, 4, v25, false, None);
@@ -85859,7 +85859,7 @@ pub(super) fn OpD9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
                 b.add(v559, k)
             };
             let v563 = st.load(b, a562, 96, None);
-            let v564 = b.extract(v563, 0, Width::new(16));
+            let v564 = b.extract(v561, 0, Width::new(16));
             let v565 = b.konst(Width::new(16), 0x1f3f);
             let v566 = b.bin(BinOp::And, v564, v565);
             let v567 = b.konst(Width::new(16), 0x40);
@@ -85892,7 +85892,7 @@ pub(super) fn OpD9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             if s555 {
                 st.set(b, regs::FSW, v588, None);
             }
-            let v589 = b.extract(v563, 32, Width::new(16));
+            let v589 = b.extract(v561, 32, Width::new(16));
             if s555 {
                 st.set(b, regs::FSW, v589, None);
             }
@@ -85921,31 +85921,31 @@ pub(super) fn OpD9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             if s555 {
                 st.set(b, regs::FSW, v609, None);
             }
-            let v610 = b.extract(v563, 64, Width::new(16));
+            let v610 = b.extract(v561, 64, Width::new(16));
             if s555 {
                 st.set(b, regs::FTW, v610, None);
             }
-            let v611 = b.extract(v561, 0, Width::new(32));
+            let v611 = b.extract(v561, 96, Width::new(32));
             let v612 = b.zext(v611, Width::new(64));
             let v613 = b.extract(v612, 0, Width::new(32));
             if s555 {
                 st.set(b, regs::FIP, v613, None);
             }
-            let v614 = b.extract(v561, 32, Width::new(16));
+            let v614 = b.extract(v563, 0, Width::new(16));
             if s555 {
                 st.set(b, regs::FCS, v614, None);
             }
-            let v615 = b.extract(v561, 48, Width::new(11));
+            let v615 = b.extract(v563, 16, Width::new(11));
             if s555 {
                 st.set(b, regs::FOP, v615, None);
             }
-            let v616 = b.extract(v561, 64, Width::new(32));
+            let v616 = b.extract(v563, 32, Width::new(32));
             let v617 = b.zext(v616, Width::new(64));
             let v618 = b.extract(v617, 0, Width::new(32));
             if s555 {
                 st.set(b, regs::FDP, v618, None);
             }
-            let v619 = b.extract(v561, 96, Width::new(16));
+            let v619 = b.extract(v563, 64, Width::new(16));
             if s555 {
                 st.set(b, regs::FDS, v619, None);
             }
@@ -86645,42 +86645,42 @@ pub(super) fn OpD9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
                 b.add(v1490, k)
             };
             if s1067 {
-                st.store(b, a1491, v1485, None);
+                st.store(b, a1491, v1471, None);
             }
             let a1492 = {
-                let k = b.konst(Width::new(64), 2u128);
+                let k = b.konst(Width::new(64), 16u128);
                 b.add(v1490, k)
             };
             if s1067 {
-                st.store(b, a1492, v1486, None);
+                st.store(b, a1492, v1475, None);
             }
             let a1493 = {
-                let k = b.konst(Width::new(64), 4u128);
+                let k = b.konst(Width::new(64), 18u128);
                 b.add(v1490, k)
             };
             if s1067 {
-                st.store(b, a1493, v1484, None);
+                st.store(b, a1493, v1480, None);
             }
             let a1494 = {
-                let k = b.konst(Width::new(64), 8u128);
+                let k = b.konst(Width::new(64), 20u128);
                 b.add(v1490, k)
             };
             if s1067 {
-                st.store(b, a1494, v1480, None);
+                st.store(b, a1494, v1484, None);
             }
             let a1495 = {
-                let k = b.konst(Width::new(64), 10u128);
+                let k = b.konst(Width::new(64), 24u128);
                 b.add(v1490, k)
             };
             if s1067 {
-                st.store(b, a1495, v1475, None);
+                st.store(b, a1495, v1486, None);
             }
             let a1496 = {
-                let k = b.konst(Width::new(64), 12u128);
+                let k = b.konst(Width::new(64), 26u128);
                 b.add(v1490, k)
             };
             if s1067 {
-                st.store(b, a1496, v1471, None);
+                st.store(b, a1496, v1485, None);
             }
             let v1505 = st.get(b, regs::FCW);
             let v1506 = b.konst(Width::new(16), 0x3f);
@@ -87460,7 +87460,7 @@ pub(super) fn OpD9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
                 b.add(v559, k)
             };
             let v563 = st.load(b, a562, 96, None);
-            let v564 = b.extract(v563, 0, Width::new(16));
+            let v564 = b.extract(v561, 0, Width::new(16));
             let v565 = b.konst(Width::new(16), 0x1f3f);
             let v566 = b.bin(BinOp::And, v564, v565);
             let v567 = b.konst(Width::new(16), 0x40);
@@ -87493,7 +87493,7 @@ pub(super) fn OpD9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             if s555 {
                 st.set(b, regs::FSW, v588, None);
             }
-            let v589 = b.extract(v563, 32, Width::new(16));
+            let v589 = b.extract(v561, 32, Width::new(16));
             if s555 {
                 st.set(b, regs::FSW, v589, None);
             }
@@ -87522,31 +87522,31 @@ pub(super) fn OpD9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             if s555 {
                 st.set(b, regs::FSW, v609, None);
             }
-            let v610 = b.extract(v563, 64, Width::new(16));
+            let v610 = b.extract(v561, 64, Width::new(16));
             if s555 {
                 st.set(b, regs::FTW, v610, None);
             }
-            let v611 = b.extract(v561, 0, Width::new(32));
+            let v611 = b.extract(v561, 96, Width::new(32));
             let v612 = b.zext(v611, Width::new(64));
             let v613 = b.extract(v612, 0, Width::new(32));
             if s555 {
                 st.set(b, regs::FIP, v613, None);
             }
-            let v614 = b.extract(v561, 32, Width::new(16));
+            let v614 = b.extract(v563, 0, Width::new(16));
             if s555 {
                 st.set(b, regs::FCS, v614, None);
             }
-            let v615 = b.extract(v561, 48, Width::new(11));
+            let v615 = b.extract(v563, 16, Width::new(11));
             if s555 {
                 st.set(b, regs::FOP, v615, None);
             }
-            let v616 = b.extract(v561, 64, Width::new(32));
+            let v616 = b.extract(v563, 32, Width::new(32));
             let v617 = b.zext(v616, Width::new(64));
             let v618 = b.extract(v617, 0, Width::new(32));
             if s555 {
                 st.set(b, regs::FDP, v618, None);
             }
-            let v619 = b.extract(v561, 96, Width::new(16));
+            let v619 = b.extract(v563, 64, Width::new(16));
             if s555 {
                 st.set(b, regs::FDS, v619, None);
             }
@@ -88246,42 +88246,42 @@ pub(super) fn OpD9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
                 b.add(v1490, k)
             };
             if s1067 {
-                st.store(b, a1491, v1485, None);
+                st.store(b, a1491, v1471, None);
             }
             let a1492 = {
-                let k = b.konst(Width::new(64), 2u128);
+                let k = b.konst(Width::new(64), 16u128);
                 b.add(v1490, k)
             };
             if s1067 {
-                st.store(b, a1492, v1486, None);
+                st.store(b, a1492, v1475, None);
             }
             let a1493 = {
-                let k = b.konst(Width::new(64), 4u128);
+                let k = b.konst(Width::new(64), 18u128);
                 b.add(v1490, k)
             };
             if s1067 {
-                st.store(b, a1493, v1484, None);
+                st.store(b, a1493, v1480, None);
             }
             let a1494 = {
-                let k = b.konst(Width::new(64), 8u128);
+                let k = b.konst(Width::new(64), 20u128);
                 b.add(v1490, k)
             };
             if s1067 {
-                st.store(b, a1494, v1480, None);
+                st.store(b, a1494, v1484, None);
             }
             let a1495 = {
-                let k = b.konst(Width::new(64), 10u128);
+                let k = b.konst(Width::new(64), 24u128);
                 b.add(v1490, k)
             };
             if s1067 {
-                st.store(b, a1495, v1475, None);
+                st.store(b, a1495, v1486, None);
             }
             let a1496 = {
-                let k = b.konst(Width::new(64), 12u128);
+                let k = b.konst(Width::new(64), 26u128);
                 b.add(v1490, k)
             };
             if s1067 {
-                st.store(b, a1496, v1471, None);
+                st.store(b, a1496, v1485, None);
             }
             let v1505 = st.get(b, regs::FCW);
             let v1506 = b.konst(Width::new(16), 0x3f);
@@ -89061,7 +89061,7 @@ pub(super) fn OpD9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
                 b.add(v559, k)
             };
             let v563 = st.load(b, a562, 96, None);
-            let v564 = b.extract(v563, 0, Width::new(16));
+            let v564 = b.extract(v561, 0, Width::new(16));
             let v565 = b.konst(Width::new(16), 0x1f3f);
             let v566 = b.bin(BinOp::And, v564, v565);
             let v567 = b.konst(Width::new(16), 0x40);
@@ -89094,7 +89094,7 @@ pub(super) fn OpD9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             if s555 {
                 st.set(b, regs::FSW, v588, None);
             }
-            let v589 = b.extract(v563, 32, Width::new(16));
+            let v589 = b.extract(v561, 32, Width::new(16));
             if s555 {
                 st.set(b, regs::FSW, v589, None);
             }
@@ -89123,31 +89123,31 @@ pub(super) fn OpD9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             if s555 {
                 st.set(b, regs::FSW, v609, None);
             }
-            let v610 = b.extract(v563, 64, Width::new(16));
+            let v610 = b.extract(v561, 64, Width::new(16));
             if s555 {
                 st.set(b, regs::FTW, v610, None);
             }
-            let v611 = b.extract(v561, 0, Width::new(32));
+            let v611 = b.extract(v561, 96, Width::new(32));
             let v612 = b.zext(v611, Width::new(64));
             let v613 = b.extract(v612, 0, Width::new(32));
             if s555 {
                 st.set(b, regs::FIP, v613, None);
             }
-            let v614 = b.extract(v561, 32, Width::new(16));
+            let v614 = b.extract(v563, 0, Width::new(16));
             if s555 {
                 st.set(b, regs::FCS, v614, None);
             }
-            let v615 = b.extract(v561, 48, Width::new(11));
+            let v615 = b.extract(v563, 16, Width::new(11));
             if s555 {
                 st.set(b, regs::FOP, v615, None);
             }
-            let v616 = b.extract(v561, 64, Width::new(32));
+            let v616 = b.extract(v563, 32, Width::new(32));
             let v617 = b.zext(v616, Width::new(64));
             let v618 = b.extract(v617, 0, Width::new(32));
             if s555 {
                 st.set(b, regs::FDP, v618, None);
             }
-            let v619 = b.extract(v561, 96, Width::new(16));
+            let v619 = b.extract(v563, 64, Width::new(16));
             if s555 {
                 st.set(b, regs::FDS, v619, None);
             }
@@ -89847,42 +89847,42 @@ pub(super) fn OpD9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
                 b.add(v1490, k)
             };
             if s1067 {
-                st.store(b, a1491, v1485, None);
+                st.store(b, a1491, v1471, None);
             }
             let a1492 = {
-                let k = b.konst(Width::new(64), 2u128);
+                let k = b.konst(Width::new(64), 16u128);
                 b.add(v1490, k)
             };
             if s1067 {
-                st.store(b, a1492, v1486, None);
+                st.store(b, a1492, v1475, None);
             }
             let a1493 = {
-                let k = b.konst(Width::new(64), 4u128);
+                let k = b.konst(Width::new(64), 18u128);
                 b.add(v1490, k)
             };
             if s1067 {
-                st.store(b, a1493, v1484, None);
+                st.store(b, a1493, v1480, None);
             }
             let a1494 = {
-                let k = b.konst(Width::new(64), 8u128);
+                let k = b.konst(Width::new(64), 20u128);
                 b.add(v1490, k)
             };
             if s1067 {
-                st.store(b, a1494, v1480, None);
+                st.store(b, a1494, v1484, None);
             }
             let a1495 = {
-                let k = b.konst(Width::new(64), 10u128);
+                let k = b.konst(Width::new(64), 24u128);
                 b.add(v1490, k)
             };
             if s1067 {
-                st.store(b, a1495, v1475, None);
+                st.store(b, a1495, v1486, None);
             }
             let a1496 = {
-                let k = b.konst(Width::new(64), 12u128);
+                let k = b.konst(Width::new(64), 26u128);
                 b.add(v1490, k)
             };
             if s1067 {
-                st.store(b, a1496, v1471, None);
+                st.store(b, a1496, v1485, None);
             }
             let v1505 = st.get(b, regs::FCW);
             let v1506 = b.konst(Width::new(16), 0x3f);
@@ -94064,7 +94064,7 @@ pub(super) fn OpD9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v3356 = b.select(v3333, v3355, v3316);
             let v3357 = b.not(v3356);
             let v3358 = if s3230 {
-                st.fp(b, &crate::lift::fp::FNS[60], &[v3318], Some(v3357))
+                st.fp(b, &crate::lift::fp::FNS[62], &[v3318], Some(v3357))
             } else {
                 b.konst(Width::new(80), 0)
             };
@@ -94139,7 +94139,7 @@ pub(super) fn OpD9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             }
             let v3402 = b.not(v3356);
             let v3403 = if s3230 {
-                st.fp(b, &crate::lift::fp::FNS[61], &[v3318], Some(v3402))
+                st.fp(b, &crate::lift::fp::FNS[63], &[v3318], Some(v3402))
             } else {
                 b.konst(Width::new(80), 0)
             };
@@ -114755,943 +114755,943 @@ pub(super) fn OpDD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
                 b.add(v957, k)
             };
             let v969 = st.load(b, a968, 112, None);
-            let v970 = b.extract(v969, 0, Width::new(16));
-            let v971 = b.konst(Width::new(16), 0x1f3f);
-            let v972 = b.bin(BinOp::And, v970, v971);
-            let v973 = b.konst(Width::new(16), 0x40);
-            let v974 = b.bin(BinOp::Or, v972, v973);
+            let v970 = b.extract(v959, 0, Width::new(112));
+            let v971 = b.extract(v970, 0, Width::new(16));
+            let v972 = b.konst(Width::new(16), 0x1f3f);
+            let v973 = b.bin(BinOp::And, v971, v972);
+            let v974 = b.konst(Width::new(16), 0x40);
+            let v975 = b.bin(BinOp::Or, v973, v974);
             if s953 {
-                st.set(b, regs::FCW, v974, None);
+                st.set(b, regs::FCW, v975, None);
             }
-            let v975 = st.get(b, regs::FSW);
-            let v976 = b.extract(v975, 0, Width::new(6));
-            let v977 = st.get(b, regs::FCW);
-            let v978 = b.extract(v977, 0, Width::new(6));
-            let v979 = b.not(v978);
-            let v980 = b.bin(BinOp::And, v976, v979);
-            let v981 = b.konst(Width::new(6), 0x0);
-            let v982 = b.cmp(CmpOp::Ne, v980, v981);
-            let v984 = b.konst(Width::new(1), 0x1);
-            let v985 = b.konst(Width::new(1), 0x0);
-            let v986 = b.select(v982, v984, v985);
-            let v987 = st.get(b, regs::FSW);
-            let v988 = b.extract(v987, 8, Width::new(8));
-            let v989 = b.concat(v988, v986);
-            let v990 = b.extract(v987, 0, Width::new(7));
-            let v991 = b.concat(v989, v990);
+            let v976 = st.get(b, regs::FSW);
+            let v977 = b.extract(v976, 0, Width::new(6));
+            let v978 = st.get(b, regs::FCW);
+            let v979 = b.extract(v978, 0, Width::new(6));
+            let v980 = b.not(v979);
+            let v981 = b.bin(BinOp::And, v977, v980);
+            let v982 = b.konst(Width::new(6), 0x0);
+            let v983 = b.cmp(CmpOp::Ne, v981, v982);
+            let v985 = b.konst(Width::new(1), 0x1);
+            let v986 = b.konst(Width::new(1), 0x0);
+            let v987 = b.select(v983, v985, v986);
+            let v988 = st.get(b, regs::FSW);
+            let v989 = b.extract(v988, 8, Width::new(8));
+            let v990 = b.concat(v989, v987);
+            let v991 = b.extract(v988, 0, Width::new(7));
+            let v992 = b.concat(v990, v991);
             if s953 {
-                st.set(b, regs::FSW, v991, None);
+                st.set(b, regs::FSW, v992, None);
             }
-            let v992 = st.get(b, regs::FSW);
-            let v993 = b.extract(v992, 0, Width::new(15));
-            let v994 = b.concat(v986, v993);
-            if s953 {
-                st.set(b, regs::FSW, v994, None);
-            }
-            let v995 = b.extract(v969, 16, Width::new(16));
+            let v993 = st.get(b, regs::FSW);
+            let v994 = b.extract(v993, 0, Width::new(15));
+            let v995 = b.concat(v987, v994);
             if s953 {
                 st.set(b, regs::FSW, v995, None);
             }
-            let v996 = st.get(b, regs::FSW);
-            let v997 = b.extract(v996, 0, Width::new(6));
-            let v998 = st.get(b, regs::FCW);
-            let v999 = b.extract(v998, 0, Width::new(6));
-            let v1000 = b.not(v999);
-            let v1001 = b.bin(BinOp::And, v997, v1000);
-            let v1002 = b.konst(Width::new(6), 0x0);
-            let v1003 = b.cmp(CmpOp::Ne, v1001, v1002);
-            let v1005 = b.konst(Width::new(1), 0x1);
-            let v1006 = b.konst(Width::new(1), 0x0);
-            let v1007 = b.select(v1003, v1005, v1006);
-            let v1008 = st.get(b, regs::FSW);
-            let v1009 = b.extract(v1008, 8, Width::new(8));
-            let v1010 = b.concat(v1009, v1007);
-            let v1011 = b.extract(v1008, 0, Width::new(7));
-            let v1012 = b.concat(v1010, v1011);
+            let v996 = b.extract(v970, 16, Width::new(16));
             if s953 {
-                st.set(b, regs::FSW, v1012, None);
+                st.set(b, regs::FSW, v996, None);
             }
-            let v1013 = st.get(b, regs::FSW);
-            let v1014 = b.extract(v1013, 0, Width::new(15));
-            let v1015 = b.concat(v1007, v1014);
+            let v997 = st.get(b, regs::FSW);
+            let v998 = b.extract(v997, 0, Width::new(6));
+            let v999 = st.get(b, regs::FCW);
+            let v1000 = b.extract(v999, 0, Width::new(6));
+            let v1001 = b.not(v1000);
+            let v1002 = b.bin(BinOp::And, v998, v1001);
+            let v1003 = b.konst(Width::new(6), 0x0);
+            let v1004 = b.cmp(CmpOp::Ne, v1002, v1003);
+            let v1006 = b.konst(Width::new(1), 0x1);
+            let v1007 = b.konst(Width::new(1), 0x0);
+            let v1008 = b.select(v1004, v1006, v1007);
+            let v1009 = st.get(b, regs::FSW);
+            let v1010 = b.extract(v1009, 8, Width::new(8));
+            let v1011 = b.concat(v1010, v1008);
+            let v1012 = b.extract(v1009, 0, Width::new(7));
+            let v1013 = b.concat(v1011, v1012);
             if s953 {
-                st.set(b, regs::FSW, v1015, None);
+                st.set(b, regs::FSW, v1013, None);
             }
-            let v1016 = b.extract(v969, 32, Width::new(16));
+            let v1014 = st.get(b, regs::FSW);
+            let v1015 = b.extract(v1014, 0, Width::new(15));
+            let v1016 = b.concat(v1008, v1015);
             if s953 {
-                st.set(b, regs::FTW, v1016, None);
+                st.set(b, regs::FSW, v1016, None);
+            }
+            let v1017 = b.extract(v970, 32, Width::new(16));
+            if s953 {
+                st.set(b, regs::FTW, v1017, None);
             }
             if s953 {
                 st.unmeasured("OpDD/x87_load_env16#0")?;
             }
-            let v1017 = st.undefined(b, 16);
-            let v1018 = b.extract(v969, 48, Width::new(16));
-            let v1019 = b.concat(v1017, v1018);
-            let v1020 = b.zext(v1019, Width::new(64));
-            let v1021 = b.extract(v1020, 0, Width::new(32));
+            let v1018 = st.undefined(b, 16);
+            let v1019 = b.extract(v970, 48, Width::new(16));
+            let v1020 = b.concat(v1018, v1019);
+            let v1021 = b.zext(v1020, Width::new(64));
+            let v1022 = b.extract(v1021, 0, Width::new(32));
             if s953 {
-                st.set(b, regs::FIP, v1021, None);
+                st.set(b, regs::FIP, v1022, None);
             }
-            let v1022 = b.extract(v969, 64, Width::new(16));
+            let v1023 = b.extract(v970, 64, Width::new(16));
             if s953 {
-                st.set(b, regs::FCS, v1022, None);
+                st.set(b, regs::FCS, v1023, None);
             }
             if s953 {
                 st.unmeasured("OpDD/x87_load_env16:x87_fop")?;
             }
-            let v1023 = st.undefined(b, 11);
+            let v1024 = st.undefined(b, 11);
             if s953 {
-                st.set(b, regs::FOP, v1023, None);
+                st.set(b, regs::FOP, v1024, None);
             }
             if s953 {
                 st.unmeasured("OpDD/x87_load_env16#1")?;
             }
-            let v1024 = st.undefined(b, 16);
-            let v1025 = b.extract(v969, 80, Width::new(16));
-            let v1026 = b.concat(v1024, v1025);
-            let v1027 = b.zext(v1026, Width::new(64));
-            let v1028 = b.extract(v1027, 0, Width::new(32));
-            if s953 {
-                st.set(b, regs::FDP, v1028, None);
-            }
-            let v1029 = b.extract(v969, 96, Width::new(16));
-            if s953 {
-                st.set(b, regs::FDS, v1029, None);
-            }
-            let v1030 = b.extract(v967, 0, Width::new(80));
-            let v1031 = st.get(b, regs::FSW);
-            let v1032 = b.extract(v1031, 11, Width::new(3));
-            let v1033 = b.zext(v1032, Width::W128);
-            let v1034 = b.konst(Width::new(128), 0u128);
-            let v1035 = b.bin(BinOp::Add, v1033, v1034);
-            let v1036 = b.extract(v1035, 0, Width::new(3));
-            let v1037 = b.zext(v1036, Width::W128);
-            let v1038 = st.get(b, regs::st(0));
-            let v1039 = st.get(b, regs::st(1));
-            let v1040 = st.get(b, regs::st(2));
-            let v1041 = st.get(b, regs::st(3));
-            let v1042 = st.get(b, regs::st(4));
-            let v1043 = st.get(b, regs::st(5));
-            let v1044 = st.get(b, regs::st(6));
-            let v1045 = st.get(b, regs::st(7));
-            let v1046 = b.konst(Width::new(128), 0u128);
-            let v1047 = b.cmp(CmpOp::Eq, v1037, v1046);
-            let v1048 = b.select(v1047, v1030, v1038);
+            let v1025 = st.undefined(b, 16);
+            let v1026 = b.extract(v970, 80, Width::new(16));
+            let v1027 = b.concat(v1025, v1026);
+            let v1028 = b.zext(v1027, Width::new(64));
+            let v1029 = b.extract(v1028, 0, Width::new(32));
+            if s953 {
+                st.set(b, regs::FDP, v1029, None);
+            }
+            let v1030 = b.extract(v970, 96, Width::new(16));
+            if s953 {
+                st.set(b, regs::FDS, v1030, None);
+            }
+            let v1031 = b.extract(v959, 112, Width::new(16));
+            let v1032 = b.extract(v961, 0, Width::new(64));
+            let v1033 = b.concat(v1032, v1031);
+            let v1034 = st.get(b, regs::FSW);
+            let v1035 = b.extract(v1034, 11, Width::new(3));
+            let v1036 = b.zext(v1035, Width::W128);
+            let v1037 = b.konst(Width::new(128), 0u128);
+            let v1038 = b.bin(BinOp::Add, v1036, v1037);
+            let v1039 = b.extract(v1038, 0, Width::new(3));
+            let v1040 = b.zext(v1039, Width::W128);
+            let v1041 = st.get(b, regs::st(0));
+            let v1042 = st.get(b, regs::st(1));
+            let v1043 = st.get(b, regs::st(2));
+            let v1044 = st.get(b, regs::st(3));
+            let v1045 = st.get(b, regs::st(4));
+            let v1046 = st.get(b, regs::st(5));
+            let v1047 = st.get(b, regs::st(6));
+            let v1048 = st.get(b, regs::st(7));
+            let v1049 = b.konst(Width::new(128), 0u128);
+            let v1050 = b.cmp(CmpOp::Eq, v1040, v1049);
+            let v1051 = b.select(v1050, v1033, v1041);
             if s953 {
-                st.set(b, regs::st(0), v1048, None);
+                st.set(b, regs::st(0), v1051, None);
             }
-            let v1049 = b.konst(Width::new(128), 1u128);
-            let v1050 = b.cmp(CmpOp::Eq, v1037, v1049);
-            let v1051 = b.select(v1050, v1030, v1039);
+            let v1052 = b.konst(Width::new(128), 1u128);
+            let v1053 = b.cmp(CmpOp::Eq, v1040, v1052);
+            let v1054 = b.select(v1053, v1033, v1042);
             if s953 {
-                st.set(b, regs::st(1), v1051, None);
+                st.set(b, regs::st(1), v1054, None);
             }
-            let v1052 = b.konst(Width::new(128), 2u128);
-            let v1053 = b.cmp(CmpOp::Eq, v1037, v1052);
-            let v1054 = b.select(v1053, v1030, v1040);
+            let v1055 = b.konst(Width::new(128), 2u128);
+            let v1056 = b.cmp(CmpOp::Eq, v1040, v1055);
+            let v1057 = b.select(v1056, v1033, v1043);
+            if s953 {
+                st.set(b, regs::st(2), v1057, None);
+            }
+            let v1058 = b.konst(Width::new(128), 3u128);
+            let v1059 = b.cmp(CmpOp::Eq, v1040, v1058);
+            let v1060 = b.select(v1059, v1033, v1044);
             if s953 {
-                st.set(b, regs::st(2), v1054, None);
-            }
-            let v1055 = b.konst(Width::new(128), 3u128);
-            let v1056 = b.cmp(CmpOp::Eq, v1037, v1055);
-            let v1057 = b.select(v1056, v1030, v1041);
-            if s953 {
-                st.set(b, regs::st(3), v1057, None);
-            }
-            let v1058 = b.konst(Width::new(128), 4u128);
-            let v1059 = b.cmp(CmpOp::Eq, v1037, v1058);
-            let v1060 = b.select(v1059, v1030, v1042);
+                st.set(b, regs::st(3), v1060, None);
+            }
+            let v1061 = b.konst(Width::new(128), 4u128);
+            let v1062 = b.cmp(CmpOp::Eq, v1040, v1061);
+            let v1063 = b.select(v1062, v1033, v1045);
             if s953 {
-                st.set(b, regs::st(4), v1060, None);
+                st.set(b, regs::st(4), v1063, None);
             }
-            let v1061 = b.konst(Width::new(128), 5u128);
-            let v1062 = b.cmp(CmpOp::Eq, v1037, v1061);
-            let v1063 = b.select(v1062, v1030, v1043);
+            let v1064 = b.konst(Width::new(128), 5u128);
+            let v1065 = b.cmp(CmpOp::Eq, v1040, v1064);
+            let v1066 = b.select(v1065, v1033, v1046);
             if s953 {
-                st.set(b, regs::st(5), v1063, None);
+                st.set(b, regs::st(5), v1066, None);
             }
-            let v1064 = b.konst(Width::new(128), 6u128);
-            let v1065 = b.cmp(CmpOp::Eq, v1037, v1064);
-            let v1066 = b.select(v1065, v1030, v1044);
+            let v1067 = b.konst(Width::new(128), 6u128);
+            let v1068 = b.cmp(CmpOp::Eq, v1040, v1067);
+            let v1069 = b.select(v1068, v1033, v1047);
             if s953 {
-                st.set(b, regs::st(6), v1066, None);
+                st.set(b, regs::st(6), v1069, None);
             }
-            let v1067 = b.konst(Width::new(128), 7u128);
-            let v1068 = b.cmp(CmpOp::Eq, v1037, v1067);
-            let v1069 = b.select(v1068, v1030, v1045);
+            let v1070 = b.konst(Width::new(128), 7u128);
+            let v1071 = b.cmp(CmpOp::Eq, v1040, v1070);
+            let v1072 = b.select(v1071, v1033, v1048);
             if s953 {
-                st.set(b, regs::st(7), v1069, None);
+                st.set(b, regs::st(7), v1072, None);
             }
-            let v1070 = b.extract(v967, 80, Width::new(48));
-            let v1071 = b.extract(v965, 0, Width::new(32));
-            let v1072 = b.concat(v1071, v1070);
-            let v1073 = st.get(b, regs::FSW);
-            let v1074 = b.extract(v1073, 11, Width::new(3));
-            let v1075 = b.zext(v1074, Width::W128);
-            let v1076 = b.konst(Width::new(128), 1u128);
-            let v1077 = b.bin(BinOp::Add, v1075, v1076);
-            let v1078 = b.extract(v1077, 0, Width::new(3));
-            let v1079 = b.zext(v1078, Width::W128);
-            let v1080 = b.konst(Width::new(128), 0u128);
-            let v1081 = b.cmp(CmpOp::Eq, v1079, v1080);
-            let v1082 = b.select(v1081, v1072, v1048);
+            let v1073 = b.extract(v961, 64, Width::new(64));
+            let v1074 = b.extract(v963, 0, Width::new(16));
+            let v1075 = b.concat(v1074, v1073);
+            let v1076 = st.get(b, regs::FSW);
+            let v1077 = b.extract(v1076, 11, Width::new(3));
+            let v1078 = b.zext(v1077, Width::W128);
+            let v1079 = b.konst(Width::new(128), 1u128);
+            let v1080 = b.bin(BinOp::Add, v1078, v1079);
+            let v1081 = b.extract(v1080, 0, Width::new(3));
+            let v1082 = b.zext(v1081, Width::W128);
+            let v1083 = b.konst(Width::new(128), 0u128);
+            let v1084 = b.cmp(CmpOp::Eq, v1082, v1083);
+            let v1085 = b.select(v1084, v1075, v1051);
             if s953 {
-                st.set(b, regs::st(0), v1082, None);
+                st.set(b, regs::st(0), v1085, None);
             }
-            let v1083 = b.konst(Width::new(128), 1u128);
-            let v1084 = b.cmp(CmpOp::Eq, v1079, v1083);
-            let v1085 = b.select(v1084, v1072, v1051);
+            let v1086 = b.konst(Width::new(128), 1u128);
+            let v1087 = b.cmp(CmpOp::Eq, v1082, v1086);
+            let v1088 = b.select(v1087, v1075, v1054);
             if s953 {
-                st.set(b, regs::st(1), v1085, None);
+                st.set(b, regs::st(1), v1088, None);
             }
-            let v1086 = b.konst(Width::new(128), 2u128);
-            let v1087 = b.cmp(CmpOp::Eq, v1079, v1086);
-            let v1088 = b.select(v1087, v1072, v1054);
+            let v1089 = b.konst(Width::new(128), 2u128);
+            let v1090 = b.cmp(CmpOp::Eq, v1082, v1089);
+            let v1091 = b.select(v1090, v1075, v1057);
             if s953 {
-                st.set(b, regs::st(2), v1088, None);
+                st.set(b, regs::st(2), v1091, None);
             }
-            let v1089 = b.konst(Width::new(128), 3u128);
-            let v1090 = b.cmp(CmpOp::Eq, v1079, v1089);
-            let v1091 = b.select(v1090, v1072, v1057);
+            let v1092 = b.konst(Width::new(128), 3u128);
+            let v1093 = b.cmp(CmpOp::Eq, v1082, v1092);
+            let v1094 = b.select(v1093, v1075, v1060);
             if s953 {
-                st.set(b, regs::st(3), v1091, None);
+                st.set(b, regs::st(3), v1094, None);
             }
-            let v1092 = b.konst(Width::new(128), 4u128);
-            let v1093 = b.cmp(CmpOp::Eq, v1079, v1092);
-            let v1094 = b.select(v1093, v1072, v1060);
+            let v1095 = b.konst(Width::new(128), 4u128);
+            let v1096 = b.cmp(CmpOp::Eq, v1082, v1095);
+            let v1097 = b.select(v1096, v1075, v1063);
             if s953 {
-                st.set(b, regs::st(4), v1094, None);
+                st.set(b, regs::st(4), v1097, None);
             }
-            let v1095 = b.konst(Width::new(128), 5u128);
-            let v1096 = b.cmp(CmpOp::Eq, v1079, v1095);
-            let v1097 = b.select(v1096, v1072, v1063);
+            let v1098 = b.konst(Width::new(128), 5u128);
+            let v1099 = b.cmp(CmpOp::Eq, v1082, v1098);
+            let v1100 = b.select(v1099, v1075, v1066);
             if s953 {
-                st.set(b, regs::st(5), v1097, None);
+                st.set(b, regs::st(5), v1100, None);
             }
-            let v1098 = b.konst(Width::new(128), 6u128);
-            let v1099 = b.cmp(CmpOp::Eq, v1079, v1098);
-            let v1100 = b.select(v1099, v1072, v1066);
+            let v1101 = b.konst(Width::new(128), 6u128);
+            let v1102 = b.cmp(CmpOp::Eq, v1082, v1101);
+            let v1103 = b.select(v1102, v1075, v1069);
             if s953 {
-                st.set(b, regs::st(6), v1100, None);
+                st.set(b, regs::st(6), v1103, None);
             }
-            let v1101 = b.konst(Width::new(128), 7u128);
-            let v1102 = b.cmp(CmpOp::Eq, v1079, v1101);
-            let v1103 = b.select(v1102, v1072, v1069);
+            let v1104 = b.konst(Width::new(128), 7u128);
+            let v1105 = b.cmp(CmpOp::Eq, v1082, v1104);
+            let v1106 = b.select(v1105, v1075, v1072);
             if s953 {
-                st.set(b, regs::st(7), v1103, None);
+                st.set(b, regs::st(7), v1106, None);
             }
-            let v1104 = b.extract(v965, 32, Width::new(80));
-            let v1105 = st.get(b, regs::FSW);
-            let v1106 = b.extract(v1105, 11, Width::new(3));
-            let v1107 = b.zext(v1106, Width::W128);
-            let v1108 = b.konst(Width::new(128), 2u128);
-            let v1109 = b.bin(BinOp::Add, v1107, v1108);
-            let v1110 = b.extract(v1109, 0, Width::new(3));
-            let v1111 = b.zext(v1110, Width::W128);
-            let v1112 = b.konst(Width::new(128), 0u128);
-            let v1113 = b.cmp(CmpOp::Eq, v1111, v1112);
-            let v1114 = b.select(v1113, v1104, v1082);
+            let v1107 = b.extract(v963, 16, Width::new(80));
+            let v1108 = st.get(b, regs::FSW);
+            let v1109 = b.extract(v1108, 11, Width::new(3));
+            let v1110 = b.zext(v1109, Width::W128);
+            let v1111 = b.konst(Width::new(128), 2u128);
+            let v1112 = b.bin(BinOp::Add, v1110, v1111);
+            let v1113 = b.extract(v1112, 0, Width::new(3));
+            let v1114 = b.zext(v1113, Width::W128);
+            let v1115 = b.konst(Width::new(128), 0u128);
+            let v1116 = b.cmp(CmpOp::Eq, v1114, v1115);
+            let v1117 = b.select(v1116, v1107, v1085);
             if s953 {
-                st.set(b, regs::st(0), v1114, None);
+                st.set(b, regs::st(0), v1117, None);
             }
-            let v1115 = b.konst(Width::new(128), 1u128);
-            let v1116 = b.cmp(CmpOp::Eq, v1111, v1115);
-            let v1117 = b.select(v1116, v1104, v1085);
+            let v1118 = b.konst(Width::new(128), 1u128);
+            let v1119 = b.cmp(CmpOp::Eq, v1114, v1118);
+            let v1120 = b.select(v1119, v1107, v1088);
             if s953 {
-                st.set(b, regs::st(1), v1117, None);
+                st.set(b, regs::st(1), v1120, None);
             }
-            let v1118 = b.konst(Width::new(128), 2u128);
-            let v1119 = b.cmp(CmpOp::Eq, v1111, v1118);
-            let v1120 = b.select(v1119, v1104, v1088);
+            let v1121 = b.konst(Width::new(128), 2u128);
+            let v1122 = b.cmp(CmpOp::Eq, v1114, v1121);
+            let v1123 = b.select(v1122, v1107, v1091);
             if s953 {
-                st.set(b, regs::st(2), v1120, None);
+                st.set(b, regs::st(2), v1123, None);
             }
-            let v1121 = b.konst(Width::new(128), 3u128);
-            let v1122 = b.cmp(CmpOp::Eq, v1111, v1121);
-            let v1123 = b.select(v1122, v1104, v1091);
+            let v1124 = b.konst(Width::new(128), 3u128);
+            let v1125 = b.cmp(CmpOp::Eq, v1114, v1124);
+            let v1126 = b.select(v1125, v1107, v1094);
             if s953 {
-                st.set(b, regs::st(3), v1123, None);
+                st.set(b, regs::st(3), v1126, None);
             }
-            let v1124 = b.konst(Width::new(128), 4u128);
-            let v1125 = b.cmp(CmpOp::Eq, v1111, v1124);
-            let v1126 = b.select(v1125, v1104, v1094);
+            let v1127 = b.konst(Width::new(128), 4u128);
+            let v1128 = b.cmp(CmpOp::Eq, v1114, v1127);
+            let v1129 = b.select(v1128, v1107, v1097);
             if s953 {
-                st.set(b, regs::st(4), v1126, None);
+                st.set(b, regs::st(4), v1129, None);
             }
-            let v1127 = b.konst(Width::new(128), 5u128);
-            let v1128 = b.cmp(CmpOp::Eq, v1111, v1127);
-            let v1129 = b.select(v1128, v1104, v1097);
+            let v1130 = b.konst(Width::new(128), 5u128);
+            let v1131 = b.cmp(CmpOp::Eq, v1114, v1130);
+            let v1132 = b.select(v1131, v1107, v1100);
             if s953 {
-                st.set(b, regs::st(5), v1129, None);
+                st.set(b, regs::st(5), v1132, None);
             }
-            let v1130 = b.konst(Width::new(128), 6u128);
-            let v1131 = b.cmp(CmpOp::Eq, v1111, v1130);
-            let v1132 = b.select(v1131, v1104, v1100);
+            let v1133 = b.konst(Width::new(128), 6u128);
+            let v1134 = b.cmp(CmpOp::Eq, v1114, v1133);
+            let v1135 = b.select(v1134, v1107, v1103);
             if s953 {
-                st.set(b, regs::st(6), v1132, None);
+                st.set(b, regs::st(6), v1135, None);
             }
-            let v1133 = b.konst(Width::new(128), 7u128);
-            let v1134 = b.cmp(CmpOp::Eq, v1111, v1133);
-            let v1135 = b.select(v1134, v1104, v1103);
+            let v1136 = b.konst(Width::new(128), 7u128);
+            let v1137 = b.cmp(CmpOp::Eq, v1114, v1136);
+            let v1138 = b.select(v1137, v1107, v1106);
             if s953 {
-                st.set(b, regs::st(7), v1135, None);
+                st.set(b, regs::st(7), v1138, None);
             }
-            let v1136 = b.extract(v965, 112, Width::new(16));
-            let v1137 = b.extract(v963, 0, Width::new(64));
-            let v1138 = b.concat(v1137, v1136);
-            let v1139 = st.get(b, regs::FSW);
-            let v1140 = b.extract(v1139, 11, Width::new(3));
-            let v1141 = b.zext(v1140, Width::W128);
-            let v1142 = b.konst(Width::new(128), 3u128);
-            let v1143 = b.bin(BinOp::Add, v1141, v1142);
-            let v1144 = b.extract(v1143, 0, Width::new(3));
-            let v1145 = b.zext(v1144, Width::W128);
-            let v1146 = b.konst(Width::new(128), 0u128);
-            let v1147 = b.cmp(CmpOp::Eq, v1145, v1146);
-            let v1148 = b.select(v1147, v1138, v1114);
+            let v1139 = b.extract(v963, 96, Width::new(32));
+            let v1140 = b.extract(v965, 0, Width::new(48));
+            let v1141 = b.concat(v1140, v1139);
+            let v1142 = st.get(b, regs::FSW);
+            let v1143 = b.extract(v1142, 11, Width::new(3));
+            let v1144 = b.zext(v1143, Width::W128);
+            let v1145 = b.konst(Width::new(128), 3u128);
+            let v1146 = b.bin(BinOp::Add, v1144, v1145);
+            let v1147 = b.extract(v1146, 0, Width::new(3));
+            let v1148 = b.zext(v1147, Width::W128);
+            let v1149 = b.konst(Width::new(128), 0u128);
+            let v1150 = b.cmp(CmpOp::Eq, v1148, v1149);
+            let v1151 = b.select(v1150, v1141, v1117);
             if s953 {
-                st.set(b, regs::st(0), v1148, None);
+                st.set(b, regs::st(0), v1151, None);
             }
-            let v1149 = b.konst(Width::new(128), 1u128);
-            let v1150 = b.cmp(CmpOp::Eq, v1145, v1149);
-            let v1151 = b.select(v1150, v1138, v1117);
+            let v1152 = b.konst(Width::new(128), 1u128);
+            let v1153 = b.cmp(CmpOp::Eq, v1148, v1152);
+            let v1154 = b.select(v1153, v1141, v1120);
             if s953 {
-                st.set(b, regs::st(1), v1151, None);
+                st.set(b, regs::st(1), v1154, None);
             }
-            let v1152 = b.konst(Width::new(128), 2u128);
-            let v1153 = b.cmp(CmpOp::Eq, v1145, v1152);
-            let v1154 = b.select(v1153, v1138, v1120);
+            let v1155 = b.konst(Width::new(128), 2u128);
+            let v1156 = b.cmp(CmpOp::Eq, v1148, v1155);
+            let v1157 = b.select(v1156, v1141, v1123);
             if s953 {
-                st.set(b, regs::st(2), v1154, None);
+                st.set(b, regs::st(2), v1157, None);
             }
-            let v1155 = b.konst(Width::new(128), 3u128);
-            let v1156 = b.cmp(CmpOp::Eq, v1145, v1155);
-            let v1157 = b.select(v1156, v1138, v1123);
+            let v1158 = b.konst(Width::new(128), 3u128);
+            let v1159 = b.cmp(CmpOp::Eq, v1148, v1158);
+            let v1160 = b.select(v1159, v1141, v1126);
             if s953 {
-                st.set(b, regs::st(3), v1157, None);
+                st.set(b, regs::st(3), v1160, None);
             }
-            let v1158 = b.konst(Width::new(128), 4u128);
-            let v1159 = b.cmp(CmpOp::Eq, v1145, v1158);
-            let v1160 = b.select(v1159, v1138, v1126);
+            let v1161 = b.konst(Width::new(128), 4u128);
+            let v1162 = b.cmp(CmpOp::Eq, v1148, v1161);
+            let v1163 = b.select(v1162, v1141, v1129);
             if s953 {
-                st.set(b, regs::st(4), v1160, None);
+                st.set(b, regs::st(4), v1163, None);
             }
-            let v1161 = b.konst(Width::new(128), 5u128);
-            let v1162 = b.cmp(CmpOp::Eq, v1145, v1161);
-            let v1163 = b.select(v1162, v1138, v1129);
+            let v1164 = b.konst(Width::new(128), 5u128);
+            let v1165 = b.cmp(CmpOp::Eq, v1148, v1164);
+            let v1166 = b.select(v1165, v1141, v1132);
             if s953 {
-                st.set(b, regs::st(5), v1163, None);
+                st.set(b, regs::st(5), v1166, None);
             }
-            let v1164 = b.konst(Width::new(128), 6u128);
-            let v1165 = b.cmp(CmpOp::Eq, v1145, v1164);
-            let v1166 = b.select(v1165, v1138, v1132);
+            let v1167 = b.konst(Width::new(128), 6u128);
+            let v1168 = b.cmp(CmpOp::Eq, v1148, v1167);
+            let v1169 = b.select(v1168, v1141, v1135);
             if s953 {
-                st.set(b, regs::st(6), v1166, None);
+                st.set(b, regs::st(6), v1169, None);
             }
-            let v1167 = b.konst(Width::new(128), 7u128);
-            let v1168 = b.cmp(CmpOp::Eq, v1145, v1167);
-            let v1169 = b.select(v1168, v1138, v1135);
+            let v1170 = b.konst(Width::new(128), 7u128);
+            let v1171 = b.cmp(CmpOp::Eq, v1148, v1170);
+            let v1172 = b.select(v1171, v1141, v1138);
             if s953 {
-                st.set(b, regs::st(7), v1169, None);
+                st.set(b, regs::st(7), v1172, None);
             }
-            let v1170 = b.extract(v963, 64, Width::new(64));
-            let v1171 = b.extract(v961, 0, Width::new(16));
-            let v1172 = b.concat(v1171, v1170);
-            let v1173 = st.get(b, regs::FSW);
-            let v1174 = b.extract(v1173, 11, Width::new(3));
-            let v1175 = b.zext(v1174, Width::W128);
-            let v1176 = b.konst(Width::new(128), 4u128);
-            let v1177 = b.bin(BinOp::Add, v1175, v1176);
-            let v1178 = b.extract(v1177, 0, Width::new(3));
-            let v1179 = b.zext(v1178, Width::W128);
-            let v1180 = b.konst(Width::new(128), 0u128);
-            let v1181 = b.cmp(CmpOp::Eq, v1179, v1180);
-            let v1182 = b.select(v1181, v1172, v1148);
+            let v1173 = b.extract(v965, 48, Width::new(80));
+            let v1174 = st.get(b, regs::FSW);
+            let v1175 = b.extract(v1174, 11, Width::new(3));
+            let v1176 = b.zext(v1175, Width::W128);
+            let v1177 = b.konst(Width::new(128), 4u128);
+            let v1178 = b.bin(BinOp::Add, v1176, v1177);
+            let v1179 = b.extract(v1178, 0, Width::new(3));
+            let v1180 = b.zext(v1179, Width::W128);
+            let v1181 = b.konst(Width::new(128), 0u128);
+            let v1182 = b.cmp(CmpOp::Eq, v1180, v1181);
+            let v1183 = b.select(v1182, v1173, v1151);
             if s953 {
-                st.set(b, regs::st(0), v1182, None);
+                st.set(b, regs::st(0), v1183, None);
             }
-            let v1183 = b.konst(Width::new(128), 1u128);
-            let v1184 = b.cmp(CmpOp::Eq, v1179, v1183);
-            let v1185 = b.select(v1184, v1172, v1151);
+            let v1184 = b.konst(Width::new(128), 1u128);
+            let v1185 = b.cmp(CmpOp::Eq, v1180, v1184);
+            let v1186 = b.select(v1185, v1173, v1154);
             if s953 {
-                st.set(b, regs::st(1), v1185, None);
+                st.set(b, regs::st(1), v1186, None);
             }
-            let v1186 = b.konst(Width::new(128), 2u128);
-            let v1187 = b.cmp(CmpOp::Eq, v1179, v1186);
-            let v1188 = b.select(v1187, v1172, v1154);
+            let v1187 = b.konst(Width::new(128), 2u128);
+            let v1188 = b.cmp(CmpOp::Eq, v1180, v1187);
+            let v1189 = b.select(v1188, v1173, v1157);
             if s953 {
-                st.set(b, regs::st(2), v1188, None);
+                st.set(b, regs::st(2), v1189, None);
             }
-            let v1189 = b.konst(Width::new(128), 3u128);
-            let v1190 = b.cmp(CmpOp::Eq, v1179, v1189);
-            let v1191 = b.select(v1190, v1172, v1157);
+            let v1190 = b.konst(Width::new(128), 3u128);
+            let v1191 = b.cmp(CmpOp::Eq, v1180, v1190);
+            let v1192 = b.select(v1191, v1173, v1160);
             if s953 {
-                st.set(b, regs::st(3), v1191, None);
+                st.set(b, regs::st(3), v1192, None);
             }
-            let v1192 = b.konst(Width::new(128), 4u128);
-            let v1193 = b.cmp(CmpOp::Eq, v1179, v1192);
-            let v1194 = b.select(v1193, v1172, v1160);
+            let v1193 = b.konst(Width::new(128), 4u128);
+            let v1194 = b.cmp(CmpOp::Eq, v1180, v1193);
+            let v1195 = b.select(v1194, v1173, v1163);
             if s953 {
-                st.set(b, regs::st(4), v1194, None);
+                st.set(b, regs::st(4), v1195, None);
             }
-            let v1195 = b.konst(Width::new(128), 5u128);
-            let v1196 = b.cmp(CmpOp::Eq, v1179, v1195);
-            let v1197 = b.select(v1196, v1172, v1163);
+            let v1196 = b.konst(Width::new(128), 5u128);
+            let v1197 = b.cmp(CmpOp::Eq, v1180, v1196);
+            let v1198 = b.select(v1197, v1173, v1166);
             if s953 {
-                st.set(b, regs::st(5), v1197, None);
+                st.set(b, regs::st(5), v1198, None);
             }
-            let v1198 = b.konst(Width::new(128), 6u128);
-            let v1199 = b.cmp(CmpOp::Eq, v1179, v1198);
-            let v1200 = b.select(v1199, v1172, v1166);
+            let v1199 = b.konst(Width::new(128), 6u128);
+            let v1200 = b.cmp(CmpOp::Eq, v1180, v1199);
+            let v1201 = b.select(v1200, v1173, v1169);
             if s953 {
-                st.set(b, regs::st(6), v1200, None);
+                st.set(b, regs::st(6), v1201, None);
             }
-            let v1201 = b.konst(Width::new(128), 7u128);
-            let v1202 = b.cmp(CmpOp::Eq, v1179, v1201);
-            let v1203 = b.select(v1202, v1172, v1169);
+            let v1202 = b.konst(Width::new(128), 7u128);
+            let v1203 = b.cmp(CmpOp::Eq, v1180, v1202);
+            let v1204 = b.select(v1203, v1173, v1172);
             if s953 {
-                st.set(b, regs::st(7), v1203, None);
+                st.set(b, regs::st(7), v1204, None);
             }
-            let v1204 = b.extract(v961, 16, Width::new(80));
-            let v1205 = st.get(b, regs::FSW);
-            let v1206 = b.extract(v1205, 11, Width::new(3));
-            let v1207 = b.zext(v1206, Width::W128);
-            let v1208 = b.konst(Width::new(128), 5u128);
-            let v1209 = b.bin(BinOp::Add, v1207, v1208);
-            let v1210 = b.extract(v1209, 0, Width::new(3));
-            let v1211 = b.zext(v1210, Width::W128);
-            let v1212 = b.konst(Width::new(128), 0u128);
-            let v1213 = b.cmp(CmpOp::Eq, v1211, v1212);
-            let v1214 = b.select(v1213, v1204, v1182);
+            let v1205 = b.extract(v967, 0, Width::new(80));
+            let v1206 = st.get(b, regs::FSW);
+            let v1207 = b.extract(v1206, 11, Width::new(3));
+            let v1208 = b.zext(v1207, Width::W128);
+            let v1209 = b.konst(Width::new(128), 5u128);
+            let v1210 = b.bin(BinOp::Add, v1208, v1209);
+            let v1211 = b.extract(v1210, 0, Width::new(3));
+            let v1212 = b.zext(v1211, Width::W128);
+            let v1213 = b.konst(Width::new(128), 0u128);
+            let v1214 = b.cmp(CmpOp::Eq, v1212, v1213);
+            let v1215 = b.select(v1214, v1205, v1183);
             if s953 {
-                st.set(b, regs::st(0), v1214, None);
+                st.set(b, regs::st(0), v1215, None);
             }
-            let v1215 = b.konst(Width::new(128), 1u128);
-            let v1216 = b.cmp(CmpOp::Eq, v1211, v1215);
-            let v1217 = b.select(v1216, v1204, v1185);
+            let v1216 = b.konst(Width::new(128), 1u128);
+            let v1217 = b.cmp(CmpOp::Eq, v1212, v1216);
+            let v1218 = b.select(v1217, v1205, v1186);
             if s953 {
-                st.set(b, regs::st(1), v1217, None);
+                st.set(b, regs::st(1), v1218, None);
             }
-            let v1218 = b.konst(Width::new(128), 2u128);
-            let v1219 = b.cmp(CmpOp::Eq, v1211, v1218);
-            let v1220 = b.select(v1219, v1204, v1188);
+            let v1219 = b.konst(Width::new(128), 2u128);
+            let v1220 = b.cmp(CmpOp::Eq, v1212, v1219);
+            let v1221 = b.select(v1220, v1205, v1189);
             if s953 {
-                st.set(b, regs::st(2), v1220, None);
+                st.set(b, regs::st(2), v1221, None);
             }
-            let v1221 = b.konst(Width::new(128), 3u128);
-            let v1222 = b.cmp(CmpOp::Eq, v1211, v1221);
-            let v1223 = b.select(v1222, v1204, v1191);
+            let v1222 = b.konst(Width::new(128), 3u128);
+            let v1223 = b.cmp(CmpOp::Eq, v1212, v1222);
+            let v1224 = b.select(v1223, v1205, v1192);
             if s953 {
-                st.set(b, regs::st(3), v1223, None);
+                st.set(b, regs::st(3), v1224, None);
             }
-            let v1224 = b.konst(Width::new(128), 4u128);
-            let v1225 = b.cmp(CmpOp::Eq, v1211, v1224);
-            let v1226 = b.select(v1225, v1204, v1194);
+            let v1225 = b.konst(Width::new(128), 4u128);
+            let v1226 = b.cmp(CmpOp::Eq, v1212, v1225);
+            let v1227 = b.select(v1226, v1205, v1195);
             if s953 {
-                st.set(b, regs::st(4), v1226, None);
+                st.set(b, regs::st(4), v1227, None);
             }
-            let v1227 = b.konst(Width::new(128), 5u128);
-            let v1228 = b.cmp(CmpOp::Eq, v1211, v1227);
-            let v1229 = b.select(v1228, v1204, v1197);
+            let v1228 = b.konst(Width::new(128), 5u128);
+            let v1229 = b.cmp(CmpOp::Eq, v1212, v1228);
+            let v1230 = b.select(v1229, v1205, v1198);
             if s953 {
-                st.set(b, regs::st(5), v1229, None);
+                st.set(b, regs::st(5), v1230, None);
             }
-            let v1230 = b.konst(Width::new(128), 6u128);
-            let v1231 = b.cmp(CmpOp::Eq, v1211, v1230);
-            let v1232 = b.select(v1231, v1204, v1200);
+            let v1231 = b.konst(Width::new(128), 6u128);
+            let v1232 = b.cmp(CmpOp::Eq, v1212, v1231);
+            let v1233 = b.select(v1232, v1205, v1201);
             if s953 {
-                st.set(b, regs::st(6), v1232, None);
+                st.set(b, regs::st(6), v1233, None);
             }
-            let v1233 = b.konst(Width::new(128), 7u128);
-            let v1234 = b.cmp(CmpOp::Eq, v1211, v1233);
-            let v1235 = b.select(v1234, v1204, v1203);
+            let v1234 = b.konst(Width::new(128), 7u128);
+            let v1235 = b.cmp(CmpOp::Eq, v1212, v1234);
+            let v1236 = b.select(v1235, v1205, v1204);
             if s953 {
-                st.set(b, regs::st(7), v1235, None);
+                st.set(b, regs::st(7), v1236, None);
             }
-            let v1236 = b.extract(v961, 96, Width::new(32));
-            let v1237 = b.extract(v959, 0, Width::new(48));
-            let v1238 = b.concat(v1237, v1236);
-            let v1239 = st.get(b, regs::FSW);
-            let v1240 = b.extract(v1239, 11, Width::new(3));
-            let v1241 = b.zext(v1240, Width::W128);
-            let v1242 = b.konst(Width::new(128), 6u128);
-            let v1243 = b.bin(BinOp::Add, v1241, v1242);
-            let v1244 = b.extract(v1243, 0, Width::new(3));
-            let v1245 = b.zext(v1244, Width::W128);
-            let v1246 = b.konst(Width::new(128), 0u128);
-            let v1247 = b.cmp(CmpOp::Eq, v1245, v1246);
-            let v1248 = b.select(v1247, v1238, v1214);
+            let v1237 = b.extract(v967, 80, Width::new(48));
+            let v1238 = b.extract(v969, 0, Width::new(32));
+            let v1239 = b.concat(v1238, v1237);
+            let v1240 = st.get(b, regs::FSW);
+            let v1241 = b.extract(v1240, 11, Width::new(3));
+            let v1242 = b.zext(v1241, Width::W128);
+            let v1243 = b.konst(Width::new(128), 6u128);
+            let v1244 = b.bin(BinOp::Add, v1242, v1243);
+            let v1245 = b.extract(v1244, 0, Width::new(3));
+            let v1246 = b.zext(v1245, Width::W128);
+            let v1247 = b.konst(Width::new(128), 0u128);
+            let v1248 = b.cmp(CmpOp::Eq, v1246, v1247);
+            let v1249 = b.select(v1248, v1239, v1215);
             if s953 {
-                st.set(b, regs::st(0), v1248, None);
+                st.set(b, regs::st(0), v1249, None);
             }
-            let v1249 = b.konst(Width::new(128), 1u128);
-            let v1250 = b.cmp(CmpOp::Eq, v1245, v1249);
-            let v1251 = b.select(v1250, v1238, v1217);
+            let v1250 = b.konst(Width::new(128), 1u128);
+            let v1251 = b.cmp(CmpOp::Eq, v1246, v1250);
+            let v1252 = b.select(v1251, v1239, v1218);
             if s953 {
-                st.set(b, regs::st(1), v1251, None);
+                st.set(b, regs::st(1), v1252, None);
             }
-            let v1252 = b.konst(Width::new(128), 2u128);
-            let v1253 = b.cmp(CmpOp::Eq, v1245, v1252);
-            let v1254 = b.select(v1253, v1238, v1220);
+            let v1253 = b.konst(Width::new(128), 2u128);
+            let v1254 = b.cmp(CmpOp::Eq, v1246, v1253);
+            let v1255 = b.select(v1254, v1239, v1221);
             if s953 {
-                st.set(b, regs::st(2), v1254, None);
+                st.set(b, regs::st(2), v1255, None);
             }
-            let v1255 = b.konst(Width::new(128), 3u128);
-            let v1256 = b.cmp(CmpOp::Eq, v1245, v1255);
-            let v1257 = b.select(v1256, v1238, v1223);
+            let v1256 = b.konst(Width::new(128), 3u128);
+            let v1257 = b.cmp(CmpOp::Eq, v1246, v1256);
+            let v1258 = b.select(v1257, v1239, v1224);
             if s953 {
-                st.set(b, regs::st(3), v1257, None);
+                st.set(b, regs::st(3), v1258, None);
             }
-            let v1258 = b.konst(Width::new(128), 4u128);
-            let v1259 = b.cmp(CmpOp::Eq, v1245, v1258);
-            let v1260 = b.select(v1259, v1238, v1226);
+            let v1259 = b.konst(Width::new(128), 4u128);
+            let v1260 = b.cmp(CmpOp::Eq, v1246, v1259);
+            let v1261 = b.select(v1260, v1239, v1227);
             if s953 {
-                st.set(b, regs::st(4), v1260, None);
+                st.set(b, regs::st(4), v1261, None);
             }
-            let v1261 = b.konst(Width::new(128), 5u128);
-            let v1262 = b.cmp(CmpOp::Eq, v1245, v1261);
-            let v1263 = b.select(v1262, v1238, v1229);
+            let v1262 = b.konst(Width::new(128), 5u128);
+            let v1263 = b.cmp(CmpOp::Eq, v1246, v1262);
+            let v1264 = b.select(v1263, v1239, v1230);
             if s953 {
-                st.set(b, regs::st(5), v1263, None);
+                st.set(b, regs::st(5), v1264, None);
             }
-            let v1264 = b.konst(Width::new(128), 6u128);
-            let v1265 = b.cmp(CmpOp::Eq, v1245, v1264);
-            let v1266 = b.select(v1265, v1238, v1232);
+            let v1265 = b.konst(Width::new(128), 6u128);
+            let v1266 = b.cmp(CmpOp::Eq, v1246, v1265);
+            let v1267 = b.select(v1266, v1239, v1233);
             if s953 {
-                st.set(b, regs::st(6), v1266, None);
+                st.set(b, regs::st(6), v1267, None);
             }
-            let v1267 = b.konst(Width::new(128), 7u128);
-            let v1268 = b.cmp(CmpOp::Eq, v1245, v1267);
-            let v1269 = b.select(v1268, v1238, v1235);
+            let v1268 = b.konst(Width::new(128), 7u128);
+            let v1269 = b.cmp(CmpOp::Eq, v1246, v1268);
+            let v1270 = b.select(v1269, v1239, v1236);
             if s953 {
-                st.set(b, regs::st(7), v1269, None);
+                st.set(b, regs::st(7), v1270, None);
             }
-            let v1270 = b.extract(v959, 48, Width::new(80));
-            let v1271 = st.get(b, regs::FSW);
-            let v1272 = b.extract(v1271, 11, Width::new(3));
-            let v1273 = b.zext(v1272, Width::W128);
-            let v1274 = b.konst(Width::new(128), 7u128);
-            let v1275 = b.bin(BinOp::Add, v1273, v1274);
-            let v1276 = b.extract(v1275, 0, Width::new(3));
-            let v1277 = b.zext(v1276, Width::W128);
-            let v1278 = b.konst(Width::new(128), 0u128);
-            let v1279 = b.cmp(CmpOp::Eq, v1277, v1278);
-            let v1280 = b.select(v1279, v1270, v1248);
+            let v1271 = b.extract(v969, 32, Width::new(80));
+            let v1272 = st.get(b, regs::FSW);
+            let v1273 = b.extract(v1272, 11, Width::new(3));
+            let v1274 = b.zext(v1273, Width::W128);
+            let v1275 = b.konst(Width::new(128), 7u128);
+            let v1276 = b.bin(BinOp::Add, v1274, v1275);
+            let v1277 = b.extract(v1276, 0, Width::new(3));
+            let v1278 = b.zext(v1277, Width::W128);
+            let v1279 = b.konst(Width::new(128), 0u128);
+            let v1280 = b.cmp(CmpOp::Eq, v1278, v1279);
+            let v1281 = b.select(v1280, v1271, v1249);
             if s953 {
-                st.set(b, regs::st(0), v1280, None);
+                st.set(b, regs::st(0), v1281, None);
             }
-            let v1281 = b.konst(Width::new(128), 1u128);
-            let v1282 = b.cmp(CmpOp::Eq, v1277, v1281);
-            let v1283 = b.select(v1282, v1270, v1251);
+            let v1282 = b.konst(Width::new(128), 1u128);
+            let v1283 = b.cmp(CmpOp::Eq, v1278, v1282);
+            let v1284 = b.select(v1283, v1271, v1252);
             if s953 {
-                st.set(b, regs::st(1), v1283, None);
+                st.set(b, regs::st(1), v1284, None);
             }
-            let v1284 = b.konst(Width::new(128), 2u128);
-            let v1285 = b.cmp(CmpOp::Eq, v1277, v1284);
-            let v1286 = b.select(v1285, v1270, v1254);
+            let v1285 = b.konst(Width::new(128), 2u128);
+            let v1286 = b.cmp(CmpOp::Eq, v1278, v1285);
+            let v1287 = b.select(v1286, v1271, v1255);
             if s953 {
-                st.set(b, regs::st(2), v1286, None);
+                st.set(b, regs::st(2), v1287, None);
             }
-            let v1287 = b.konst(Width::new(128), 3u128);
-            let v1288 = b.cmp(CmpOp::Eq, v1277, v1287);
-            let v1289 = b.select(v1288, v1270, v1257);
+            let v1288 = b.konst(Width::new(128), 3u128);
+            let v1289 = b.cmp(CmpOp::Eq, v1278, v1288);
+            let v1290 = b.select(v1289, v1271, v1258);
             if s953 {
-                st.set(b, regs::st(3), v1289, None);
+                st.set(b, regs::st(3), v1290, None);
             }
-            let v1290 = b.konst(Width::new(128), 4u128);
-            let v1291 = b.cmp(CmpOp::Eq, v1277, v1290);
-            let v1292 = b.select(v1291, v1270, v1260);
+            let v1291 = b.konst(Width::new(128), 4u128);
+            let v1292 = b.cmp(CmpOp::Eq, v1278, v1291);
+            let v1293 = b.select(v1292, v1271, v1261);
             if s953 {
-                st.set(b, regs::st(4), v1292, None);
+                st.set(b, regs::st(4), v1293, None);
             }
-            let v1293 = b.konst(Width::new(128), 5u128);
-            let v1294 = b.cmp(CmpOp::Eq, v1277, v1293);
-            let v1295 = b.select(v1294, v1270, v1263);
+            let v1294 = b.konst(Width::new(128), 5u128);
+            let v1295 = b.cmp(CmpOp::Eq, v1278, v1294);
+            let v1296 = b.select(v1295, v1271, v1264);
             if s953 {
-                st.set(b, regs::st(5), v1295, None);
+                st.set(b, regs::st(5), v1296, None);
             }
-            let v1296 = b.konst(Width::new(128), 6u128);
-            let v1297 = b.cmp(CmpOp::Eq, v1277, v1296);
-            let v1298 = b.select(v1297, v1270, v1266);
+            let v1297 = b.konst(Width::new(128), 6u128);
+            let v1298 = b.cmp(CmpOp::Eq, v1278, v1297);
+            let v1299 = b.select(v1298, v1271, v1267);
             if s953 {
-                st.set(b, regs::st(6), v1298, None);
+                st.set(b, regs::st(6), v1299, None);
             }
-            let v1299 = b.konst(Width::new(128), 7u128);
-            let v1300 = b.cmp(CmpOp::Eq, v1277, v1299);
-            let v1301 = b.select(v1300, v1270, v1269);
+            let v1300 = b.konst(Width::new(128), 7u128);
+            let v1301 = b.cmp(CmpOp::Eq, v1278, v1300);
+            let v1302 = b.select(v1301, v1271, v1270);
             if s953 {
-                st.set(b, regs::st(7), v1301, None);
+                st.set(b, regs::st(7), v1302, None);
             }
-            let s1302: bool = !s952;
-            let s1303: bool = s947 && s1302;
-            let v1304 = st.seg_base(b, (s20) as u32);
-            let v1305 = b.bin(BinOp::Add, v21, v1304);
-            let v1306 = b.extract(v1305, 0, Width::new(32));
-            let v1307 = b.zext(v1306, Width::new(64));
-            let a1308 = {
+            let s1303: bool = !s952;
+            let s1304: bool = s947 && s1303;
+            let v1305 = st.seg_base(b, (s20) as u32);
+            let v1306 = b.bin(BinOp::Add, v21, v1305);
+            let v1307 = b.extract(v1306, 0, Width::new(32));
+            let v1308 = b.zext(v1307, Width::new(64));
+            let a1309 = {
                 let k = b.konst(Width::new(64), 0u128);
-                b.add(v1307, k)
+                b.add(v1308, k)
             };
-            let v1309 = st.load(b, a1308, 128, None);
-            let a1310 = {
+            let v1310 = st.load(b, a1309, 128, None);
+            let a1311 = {
                 let k = b.konst(Width::new(64), 16u128);
-                b.add(v1307, k)
+                b.add(v1308, k)
             };
-            let v1311 = st.load(b, a1310, 128, None);
-            let a1312 = {
+            let v1312 = st.load(b, a1311, 128, None);
+            let a1313 = {
                 let k = b.konst(Width::new(64), 32u128);
-                b.add(v1307, k)
+                b.add(v1308, k)
             };
-            let v1313 = st.load(b, a1312, 128, None);
-            let a1314 = {
+            let v1314 = st.load(b, a1313, 128, None);
+            let a1315 = {
                 let k = b.konst(Width::new(64), 48u128);
-                b.add(v1307, k)
+                b.add(v1308, k)
             };
-            let v1315 = st.load(b, a1314, 128, None);
-            let a1316 = {
+            let v1316 = st.load(b, a1315, 128, None);
+            let a1317 = {
                 let k = b.konst(Width::new(64), 64u128);
-                b.add(v1307, k)
+                b.add(v1308, k)
             };
-            let v1317 = st.load(b, a1316, 128, None);
-            let a1318 = {
+            let v1318 = st.load(b, a1317, 128, None);
+            let a1319 = {
                 let k = b.konst(Width::new(64), 80u128);
-                b.add(v1307, k)
+                b.add(v1308, k)
             };
-            let v1319 = st.load(b, a1318, 128, None);
-            let a1320 = {
+            let v1320 = st.load(b, a1319, 128, None);
+            let a1321 = {
                 let k = b.konst(Width::new(64), 96u128);
-                b.add(v1307, k)
+                b.add(v1308, k)
             };
-            let v1321 = st.load(b, a1320, 96, None);
-            let v1322 = b.extract(v1321, 0, Width::new(16));
-            let v1323 = b.konst(Width::new(16), 0x1f3f);
-            let v1324 = b.bin(BinOp::And, v1322, v1323);
-            let v1325 = b.konst(Width::new(16), 0x40);
-            let v1326 = b.bin(BinOp::Or, v1324, v1325);
-            if s1303 {
-                st.set(b, regs::FCW, v1326, None);
+            let v1322 = st.load(b, a1321, 96, None);
+            let v1323 = b.extract(v1312, 0, Width::new(96));
+            let v1324 = b.extract(v1310, 0, Width::new(16));
+            let v1325 = b.konst(Width::new(16), 0x1f3f);
+            let v1326 = b.bin(BinOp::And, v1324, v1325);
+            let v1327 = b.konst(Width::new(16), 0x40);
+            let v1328 = b.bin(BinOp::Or, v1326, v1327);
+            if s1304 {
+                st.set(b, regs::FCW, v1328, None);
             }
-            let v1327 = st.get(b, regs::FSW);
-            let v1328 = b.extract(v1327, 0, Width::new(6));
-            let v1329 = st.get(b, regs::FCW);
+            let v1329 = st.get(b, regs::FSW);
             let v1330 = b.extract(v1329, 0, Width::new(6));
-            let v1331 = b.not(v1330);
-            let v1332 = b.bin(BinOp::And, v1328, v1331);
-            let v1333 = b.konst(Width::new(6), 0x0);
-            let v1334 = b.cmp(CmpOp::Ne, v1332, v1333);
-            let v1336 = b.konst(Width::new(1), 0x1);
-            let v1337 = b.konst(Width::new(1), 0x0);
-            let v1338 = b.select(v1334, v1336, v1337);
-            let v1339 = st.get(b, regs::FSW);
-            let v1340 = b.extract(v1339, 8, Width::new(8));
-            let v1341 = b.concat(v1340, v1338);
-            let v1342 = b.extract(v1339, 0, Width::new(7));
-            let v1343 = b.concat(v1341, v1342);
-            if s1303 {
-                st.set(b, regs::FSW, v1343, None);
+            let v1331 = st.get(b, regs::FCW);
+            let v1332 = b.extract(v1331, 0, Width::new(6));
+            let v1333 = b.not(v1332);
+            let v1334 = b.bin(BinOp::And, v1330, v1333);
+            let v1335 = b.konst(Width::new(6), 0x0);
+            let v1336 = b.cmp(CmpOp::Ne, v1334, v1335);
+            let v1338 = b.konst(Width::new(1), 0x1);
+            let v1339 = b.konst(Width::new(1), 0x0);
+            let v1340 = b.select(v1336, v1338, v1339);
+            let v1341 = st.get(b, regs::FSW);
+            let v1342 = b.extract(v1341, 8, Width::new(8));
+            let v1343 = b.concat(v1342, v1340);
+            let v1344 = b.extract(v1341, 0, Width::new(7));
+            let v1345 = b.concat(v1343, v1344);
+            if s1304 {
+                st.set(b, regs::FSW, v1345, None);
             }
-            let v1344 = st.get(b, regs::FSW);
-            let v1345 = b.extract(v1344, 0, Width::new(15));
-            let v1346 = b.concat(v1338, v1345);
-            if s1303 {
-                st.set(b, regs::FSW, v1346, None);
+            let v1346 = st.get(b, regs::FSW);
+            let v1347 = b.extract(v1346, 0, Width::new(15));
+            let v1348 = b.concat(v1340, v1347);
+            if s1304 {
+                st.set(b, regs::FSW, v1348, None);
             }
-            let v1347 = b.extract(v1321, 32, Width::new(16));
-            if s1303 {
-                st.set(b, regs::FSW, v1347, None);
+            let v1349 = b.extract(v1310, 32, Width::new(16));
+            if s1304 {
+                st.set(b, regs::FSW, v1349, None);
             }
-            let v1348 = st.get(b, regs::FSW);
-            let v1349 = b.extract(v1348, 0, Width::new(6));
-            let v1350 = st.get(b, regs::FCW);
+            let v1350 = st.get(b, regs::FSW);
             let v1351 = b.extract(v1350, 0, Width::new(6));
-            let v1352 = b.not(v1351);
-            let v1353 = b.bin(BinOp::And, v1349, v1352);
-            let v1354 = b.konst(Width::new(6), 0x0);
-            let v1355 = b.cmp(CmpOp::Ne, v1353, v1354);
-            let v1357 = b.konst(Width::new(1), 0x1);
-            let v1358 = b.konst(Width::new(1), 0x0);
-            let v1359 = b.select(v1355, v1357, v1358);
-            let v1360 = st.get(b, regs::FSW);
-            let v1361 = b.extract(v1360, 8, Width::new(8));
-            let v1362 = b.concat(v1361, v1359);
-            let v1363 = b.extract(v1360, 0, Width::new(7));
-            let v1364 = b.concat(v1362, v1363);
-            if s1303 {
-                st.set(b, regs::FSW, v1364, None);
+            let v1352 = st.get(b, regs::FCW);
+            let v1353 = b.extract(v1352, 0, Width::new(6));
+            let v1354 = b.not(v1353);
+            let v1355 = b.bin(BinOp::And, v1351, v1354);
+            let v1356 = b.konst(Width::new(6), 0x0);
+            let v1357 = b.cmp(CmpOp::Ne, v1355, v1356);
+            let v1359 = b.konst(Width::new(1), 0x1);
+            let v1360 = b.konst(Width::new(1), 0x0);
+            let v1361 = b.select(v1357, v1359, v1360);
+            let v1362 = st.get(b, regs::FSW);
+            let v1363 = b.extract(v1362, 8, Width::new(8));
+            let v1364 = b.concat(v1363, v1361);
+            let v1365 = b.extract(v1362, 0, Width::new(7));
+            let v1366 = b.concat(v1364, v1365);
+            if s1304 {
+                st.set(b, regs::FSW, v1366, None);
             }
-            let v1365 = st.get(b, regs::FSW);
-            let v1366 = b.extract(v1365, 0, Width::new(15));
-            let v1367 = b.concat(v1359, v1366);
-            if s1303 {
-                st.set(b, regs::FSW, v1367, None);
+            let v1367 = st.get(b, regs::FSW);
+            let v1368 = b.extract(v1367, 0, Width::new(15));
+            let v1369 = b.concat(v1361, v1368);
+            if s1304 {
+                st.set(b, regs::FSW, v1369, None);
             }
-            let v1368 = b.extract(v1321, 64, Width::new(16));
-            if s1303 {
-                st.set(b, regs::FTW, v1368, None);
+            let v1370 = b.extract(v1310, 64, Width::new(16));
+            if s1304 {
+                st.set(b, regs::FTW, v1370, None);
             }
-            let v1369 = b.extract(v1319, 0, Width::new(32));
-            let v1370 = b.zext(v1369, Width::new(64));
-            let v1371 = b.extract(v1370, 0, Width::new(32));
-            if s1303 {
-                st.set(b, regs::FIP, v1371, None);
+            let v1371 = b.extract(v1310, 96, Width::new(32));
+            let v1372 = b.zext(v1371, Width::new(64));
+            let v1373 = b.extract(v1372, 0, Width::new(32));
+            if s1304 {
+                st.set(b, regs::FIP, v1373, None);
             }
-            let v1372 = b.extract(v1319, 32, Width::new(16));
-            if s1303 {
-                st.set(b, regs::FCS, v1372, None);
+            let v1374 = b.extract(v1323, 0, Width::new(16));
+            if s1304 {
+                st.set(b, regs::FCS, v1374, None);
             }
-            let v1373 = b.extract(v1319, 48, Width::new(11));
-            if s1303 {
-                st.set(b, regs::FOP, v1373, None);
+            let v1375 = b.extract(v1323, 16, Width::new(11));
+            if s1304 {
+                st.set(b, regs::FOP, v1375, None);
             }
-            let v1374 = b.extract(v1319, 64, Width::new(32));
-            let v1375 = b.zext(v1374, Width::new(64));
-            let v1376 = b.extract(v1375, 0, Width::new(32));
-            if s1303 {
-                st.set(b, regs::FDP, v1376, None);
+            let v1376 = b.extract(v1323, 32, Width::new(32));
+            let v1377 = b.zext(v1376, Width::new(64));
+            let v1378 = b.extract(v1377, 0, Width::new(32));
+            if s1304 {
+                st.set(b, regs::FDP, v1378, None);
             }
-            let v1377 = b.extract(v1319, 96, Width::new(16));
-            if s1303 {
-                st.set(b, regs::FDS, v1377, None);
+            let v1379 = b.extract(v1323, 64, Width::new(16));
+            if s1304 {
+                st.set(b, regs::FDS, v1379, None);
             }
-            let v1378 = b.extract(v1317, 0, Width::new(80));
-            let v1379 = st.get(b, regs::FSW);
-            let v1380 = b.extract(v1379, 11, Width::new(3));
-            let v1381 = b.zext(v1380, Width::W128);
-            let v1382 = b.konst(Width::new(128), 0u128);
-            let v1383 = b.bin(BinOp::Add, v1381, v1382);
-            let v1384 = b.extract(v1383, 0, Width::new(3));
+            let v1380 = b.extract(v1312, 96, Width::new(32));
+            let v1381 = b.extract(v1314, 0, Width::new(48));
+            let v1382 = b.concat(v1381, v1380);
+            let v1383 = st.get(b, regs::FSW);
+            let v1384 = b.extract(v1383, 11, Width::new(3));
             let v1385 = b.zext(v1384, Width::W128);
-            let v1386 = st.get(b, regs::st(0));
-            let v1387 = st.get(b, regs::st(1));
-            let v1388 = st.get(b, regs::st(2));
-            let v1389 = st.get(b, regs::st(3));
-            let v1390 = st.get(b, regs::st(4));
-            let v1391 = st.get(b, regs::st(5));
-            let v1392 = st.get(b, regs::st(6));
-            let v1393 = st.get(b, regs::st(7));
-            let v1394 = b.konst(Width::new(128), 0u128);
-            let v1395 = b.cmp(CmpOp::Eq, v1385, v1394);
-            let v1396 = b.select(v1395, v1378, v1386);
-            if s1303 {
-                st.set(b, regs::st(0), v1396, None);
+            let v1386 = b.konst(Width::new(128), 0u128);
+            let v1387 = b.bin(BinOp::Add, v1385, v1386);
+            let v1388 = b.extract(v1387, 0, Width::new(3));
+            let v1389 = b.zext(v1388, Width::W128);
+            let v1390 = st.get(b, regs::st(0));
+            let v1391 = st.get(b, regs::st(1));
+            let v1392 = st.get(b, regs::st(2));
+            let v1393 = st.get(b, regs::st(3));
+            let v1394 = st.get(b, regs::st(4));
+            let v1395 = st.get(b, regs::st(5));
+            let v1396 = st.get(b, regs::st(6));
+            let v1397 = st.get(b, regs::st(7));
+            let v1398 = b.konst(Width::new(128), 0u128);
+            let v1399 = b.cmp(CmpOp::Eq, v1389, v1398);
+            let v1400 = b.select(v1399, v1382, v1390);
+            if s1304 {
+                st.set(b, regs::st(0), v1400, None);
             }
-            let v1397 = b.konst(Width::new(128), 1u128);
-            let v1398 = b.cmp(CmpOp::Eq, v1385, v1397);
-            let v1399 = b.select(v1398, v1378, v1387);
-            if s1303 {
-                st.set(b, regs::st(1), v1399, None);
+            let v1401 = b.konst(Width::new(128), 1u128);
+            let v1402 = b.cmp(CmpOp::Eq, v1389, v1401);
+            let v1403 = b.select(v1402, v1382, v1391);
+            if s1304 {
+                st.set(b, regs::st(1), v1403, None);
             }
-            let v1400 = b.konst(Width::new(128), 2u128);
-            let v1401 = b.cmp(CmpOp::Eq, v1385, v1400);
-            let v1402 = b.select(v1401, v1378, v1388);
-            if s1303 {
-                st.set(b, regs::st(2), v1402, None);
+            let v1404 = b.konst(Width::new(128), 2u128);
+            let v1405 = b.cmp(CmpOp::Eq, v1389, v1404);
+            let v1406 = b.select(v1405, v1382, v1392);
+            if s1304 {
+                st.set(b, regs::st(2), v1406, None);
             }
-            let v1403 = b.konst(Width::new(128), 3u128);
-            let v1404 = b.cmp(CmpOp::Eq, v1385, v1403);
-            let v1405 = b.select(v1404, v1378, v1389);
-            if s1303 {
-                st.set(b, regs::st(3), v1405, None);
+            let v1407 = b.konst(Width::new(128), 3u128);
+            let v1408 = b.cmp(CmpOp::Eq, v1389, v1407);
+            let v1409 = b.select(v1408, v1382, v1393);
+            if s1304 {
+                st.set(b, regs::st(3), v1409, None);
             }
-            let v1406 = b.konst(Width::new(128), 4u128);
-            let v1407 = b.cmp(CmpOp::Eq, v1385, v1406);
-            let v1408 = b.select(v1407, v1378, v1390);
-            if s1303 {
-                st.set(b, regs::st(4), v1408, None);
+            let v1410 = b.konst(Width::new(128), 4u128);
+            let v1411 = b.cmp(CmpOp::Eq, v1389, v1410);
+            let v1412 = b.select(v1411, v1382, v1394);
+            if s1304 {
+                st.set(b, regs::st(4), v1412, None);
             }
-            let v1409 = b.konst(Width::new(128), 5u128);
-            let v1410 = b.cmp(CmpOp::Eq, v1385, v1409);
-            let v1411 = b.select(v1410, v1378, v1391);
-            if s1303 {
-                st.set(b, regs::st(5), v1411, None);
+            let v1413 = b.konst(Width::new(128), 5u128);
+            let v1414 = b.cmp(CmpOp::Eq, v1389, v1413);
+            let v1415 = b.select(v1414, v1382, v1395);
+            if s1304 {
+                st.set(b, regs::st(5), v1415, None);
             }
-            let v1412 = b.konst(Width::new(128), 6u128);
-            let v1413 = b.cmp(CmpOp::Eq, v1385, v1412);
-            let v1414 = b.select(v1413, v1378, v1392);
-            if s1303 {
-                st.set(b, regs::st(6), v1414, None);
+            let v1416 = b.konst(Width::new(128), 6u128);
+            let v1417 = b.cmp(CmpOp::Eq, v1389, v1416);
+            let v1418 = b.select(v1417, v1382, v1396);
+            if s1304 {
+                st.set(b, regs::st(6), v1418, None);
             }
-            let v1415 = b.konst(Width::new(128), 7u128);
-            let v1416 = b.cmp(CmpOp::Eq, v1385, v1415);
-            let v1417 = b.select(v1416, v1378, v1393);
-            if s1303 {
-                st.set(b, regs::st(7), v1417, None);
+            let v1419 = b.konst(Width::new(128), 7u128);
+            let v1420 = b.cmp(CmpOp::Eq, v1389, v1419);
+            let v1421 = b.select(v1420, v1382, v1397);
+            if s1304 {
+                st.set(b, regs::st(7), v1421, None);
             }
-            let v1418 = b.extract(v1317, 80, Width::new(48));
-            let v1419 = b.extract(v1315, 0, Width::new(32));
-            let v1420 = b.concat(v1419, v1418);
-            let v1421 = st.get(b, regs::FSW);
-            let v1422 = b.extract(v1421, 11, Width::new(3));
-            let v1423 = b.zext(v1422, Width::W128);
-            let v1424 = b.konst(Width::new(128), 1u128);
-            let v1425 = b.bin(BinOp::Add, v1423, v1424);
-            let v1426 = b.extract(v1425, 0, Width::new(3));
-            let v1427 = b.zext(v1426, Width::W128);
-            let v1428 = b.konst(Width::new(128), 0u128);
-            let v1429 = b.cmp(CmpOp::Eq, v1427, v1428);
-            let v1430 = b.select(v1429, v1420, v1396);
-            if s1303 {
-                st.set(b, regs::st(0), v1430, None);
+            let v1422 = b.extract(v1314, 48, Width::new(80));
+            let v1423 = st.get(b, regs::FSW);
+            let v1424 = b.extract(v1423, 11, Width::new(3));
+            let v1425 = b.zext(v1424, Width::W128);
+            let v1426 = b.konst(Width::new(128), 1u128);
+            let v1427 = b.bin(BinOp::Add, v1425, v1426);
+            let v1428 = b.extract(v1427, 0, Width::new(3));
+            let v1429 = b.zext(v1428, Width::W128);
+            let v1430 = b.konst(Width::new(128), 0u128);
+            let v1431 = b.cmp(CmpOp::Eq, v1429, v1430);
+            let v1432 = b.select(v1431, v1422, v1400);
+            if s1304 {
+                st.set(b, regs::st(0), v1432, None);
             }
-            let v1431 = b.konst(Width::new(128), 1u128);
-            let v1432 = b.cmp(CmpOp::Eq, v1427, v1431);
-            let v1433 = b.select(v1432, v1420, v1399);
-            if s1303 {
-                st.set(b, regs::st(1), v1433, None);
+            let v1433 = b.konst(Width::new(128), 1u128);
+            let v1434 = b.cmp(CmpOp::Eq, v1429, v1433);
+            let v1435 = b.select(v1434, v1422, v1403);
+            if s1304 {
+                st.set(b, regs::st(1), v1435, None);
             }
-            let v1434 = b.konst(Width::new(128), 2u128);
-            let v1435 = b.cmp(CmpOp::Eq, v1427, v1434);
-            let v1436 = b.select(v1435, v1420, v1402);
-            if s1303 {
-                st.set(b, regs::st(2), v1436, None);
+            let v1436 = b.konst(Width::new(128), 2u128);
+            let v1437 = b.cmp(CmpOp::Eq, v1429, v1436);
+            let v1438 = b.select(v1437, v1422, v1406);
+            if s1304 {
+                st.set(b, regs::st(2), v1438, None);
             }
-            let v1437 = b.konst(Width::new(128), 3u128);
-            let v1438 = b.cmp(CmpOp::Eq, v1427, v1437);
-            let v1439 = b.select(v1438, v1420, v1405);
-            if s1303 {
-                st.set(b, regs::st(3), v1439, None);
+            let v1439 = b.konst(Width::new(128), 3u128);
+            let v1440 = b.cmp(CmpOp::Eq, v1429, v1439);
+            let v1441 = b.select(v1440, v1422, v1409);
+            if s1304 {
+                st.set(b, regs::st(3), v1441, None);
             }
-            let v1440 = b.konst(Width::new(128), 4u128);
-            let v1441 = b.cmp(CmpOp::Eq, v1427, v1440);
-            let v1442 = b.select(v1441, v1420, v1408);
-            if s1303 {
-                st.set(b, regs::st(4), v1442, None);
+            let v1442 = b.konst(Width::new(128), 4u128);
+            let v1443 = b.cmp(CmpOp::Eq, v1429, v1442);
+            let v1444 = b.select(v1443, v1422, v1412);
+            if s1304 {
+                st.set(b, regs::st(4), v1444, None);
             }
-            let v1443 = b.konst(Width::new(128), 5u128);
-            let v1444 = b.cmp(CmpOp::Eq, v1427, v1443);
-            let v1445 = b.select(v1444, v1420, v1411);
-            if s1303 {
-                st.set(b, regs::st(5), v1445, None);
+            let v1445 = b.konst(Width::new(128), 5u128);
+            let v1446 = b.cmp(CmpOp::Eq, v1429, v1445);
+            let v1447 = b.select(v1446, v1422, v1415);
+            if s1304 {
+                st.set(b, regs::st(5), v1447, None);
             }
-            let v1446 = b.konst(Width::new(128), 6u128);
-            let v1447 = b.cmp(CmpOp::Eq, v1427, v1446);
-            let v1448 = b.select(v1447, v1420, v1414);
-            if s1303 {
-                st.set(b, regs::st(6), v1448, None);
+            let v1448 = b.konst(Width::new(128), 6u128);
+            let v1449 = b.cmp(CmpOp::Eq, v1429, v1448);
+            let v1450 = b.select(v1449, v1422, v1418);
+            if s1304 {
+                st.set(b, regs::st(6), v1450, None);
             }
-            let v1449 = b.konst(Width::new(128), 7u128);
-            let v1450 = b.cmp(CmpOp::Eq, v1427, v1449);
-            let v1451 = b.select(v1450, v1420, v1417);
-            if s1303 {
-                st.set(b, regs::st(7), v1451, None);
+            let v1451 = b.konst(Width::new(128), 7u128);
+            let v1452 = b.cmp(CmpOp::Eq, v1429, v1451);
+            let v1453 = b.select(v1452, v1422, v1421);
+            if s1304 {
+                st.set(b, regs::st(7), v1453, None);
             }
-            let v1452 = b.extract(v1315, 32, Width::new(80));
-            let v1453 = st.get(b, regs::FSW);
-            let v1454 = b.extract(v1453, 11, Width::new(3));
-            let v1455 = b.zext(v1454, Width::W128);
-            let v1456 = b.konst(Width::new(128), 2u128);
-            let v1457 = b.bin(BinOp::Add, v1455, v1456);
-            let v1458 = b.extract(v1457, 0, Width::new(3));
-            let v1459 = b.zext(v1458, Width::W128);
-            let v1460 = b.konst(Width::new(128), 0u128);
-            let v1461 = b.cmp(CmpOp::Eq, v1459, v1460);
-            let v1462 = b.select(v1461, v1452, v1430);
-            if s1303 {
-                st.set(b, regs::st(0), v1462, None);
+            let v1454 = b.extract(v1316, 0, Width::new(80));
+            let v1455 = st.get(b, regs::FSW);
+            let v1456 = b.extract(v1455, 11, Width::new(3));
+            let v1457 = b.zext(v1456, Width::W128);
+            let v1458 = b.konst(Width::new(128), 2u128);
+            let v1459 = b.bin(BinOp::Add, v1457, v1458);
+            let v1460 = b.extract(v1459, 0, Width::new(3));
+            let v1461 = b.zext(v1460, Width::W128);
+            let v1462 = b.konst(Width::new(128), 0u128);
+            let v1463 = b.cmp(CmpOp::Eq, v1461, v1462);
+            let v1464 = b.select(v1463, v1454, v1432);
+            if s1304 {
+                st.set(b, regs::st(0), v1464, None);
             }
-            let v1463 = b.konst(Width::new(128), 1u128);
-            let v1464 = b.cmp(CmpOp::Eq, v1459, v1463);
-            let v1465 = b.select(v1464, v1452, v1433);
-            if s1303 {
-                st.set(b, regs::st(1), v1465, None);
+            let v1465 = b.konst(Width::new(128), 1u128);
+            let v1466 = b.cmp(CmpOp::Eq, v1461, v1465);
+            let v1467 = b.select(v1466, v1454, v1435);
+            if s1304 {
+                st.set(b, regs::st(1), v1467, None);
             }
-            let v1466 = b.konst(Width::new(128), 2u128);
-            let v1467 = b.cmp(CmpOp::Eq, v1459, v1466);
-            let v1468 = b.select(v1467, v1452, v1436);
-            if s1303 {
-                st.set(b, regs::st(2), v1468, None);
+            let v1468 = b.konst(Width::new(128), 2u128);
+            let v1469 = b.cmp(CmpOp::Eq, v1461, v1468);
+            let v1470 = b.select(v1469, v1454, v1438);
+            if s1304 {
+                st.set(b, regs::st(2), v1470, None);
             }
-            let v1469 = b.konst(Width::new(128), 3u128);
-            let v1470 = b.cmp(CmpOp::Eq, v1459, v1469);
-            let v1471 = b.select(v1470, v1452, v1439);
-            if s1303 {
-                st.set(b, regs::st(3), v1471, None);
+            let v1471 = b.konst(Width::new(128), 3u128);
+            let v1472 = b.cmp(CmpOp::Eq, v1461, v1471);
+            let v1473 = b.select(v1472, v1454, v1441);
+            if s1304 {
+                st.set(b, regs::st(3), v1473, None);
             }
-            let v1472 = b.konst(Width::new(128), 4u128);
-            let v1473 = b.cmp(CmpOp::Eq, v1459, v1472);
-            let v1474 = b.select(v1473, v1452, v1442);
-            if s1303 {
-                st.set(b, regs::st(4), v1474, None);
+            let v1474 = b.konst(Width::new(128), 4u128);
+            let v1475 = b.cmp(CmpOp::Eq, v1461, v1474);
+            let v1476 = b.select(v1475, v1454, v1444);
+            if s1304 {
+                st.set(b, regs::st(4), v1476, None);
             }
-            let v1475 = b.konst(Width::new(128), 5u128);
-            let v1476 = b.cmp(CmpOp::Eq, v1459, v1475);
-            let v1477 = b.select(v1476, v1452, v1445);
-            if s1303 {
-                st.set(b, regs::st(5), v1477, None);
+            let v1477 = b.konst(Width::new(128), 5u128);
+            let v1478 = b.cmp(CmpOp::Eq, v1461, v1477);
+            let v1479 = b.select(v1478, v1454, v1447);
+            if s1304 {
+                st.set(b, regs::st(5), v1479, None);
             }
-            let v1478 = b.konst(Width::new(128), 6u128);
-            let v1479 = b.cmp(CmpOp::Eq, v1459, v1478);
-            let v1480 = b.select(v1479, v1452, v1448);
-            if s1303 {
-                st.set(b, regs::st(6), v1480, None);
+            let v1480 = b.konst(Width::new(128), 6u128);
+            let v1481 = b.cmp(CmpOp::Eq, v1461, v1480);
+            let v1482 = b.select(v1481, v1454, v1450);
+            if s1304 {
+                st.set(b, regs::st(6), v1482, None);
             }
-            let v1481 = b.konst(Width::new(128), 7u128);
-            let v1482 = b.cmp(CmpOp::Eq, v1459, v1481);
-            let v1483 = b.select(v1482, v1452, v1451);
-            if s1303 {
-                st.set(b, regs::st(7), v1483, None);
+            let v1483 = b.konst(Width::new(128), 7u128);
+            let v1484 = b.cmp(CmpOp::Eq, v1461, v1483);
+            let v1485 = b.select(v1484, v1454, v1453);
+            if s1304 {
+                st.set(b, regs::st(7), v1485, None);
             }
-            let v1484 = b.extract(v1315, 112, Width::new(16));
-            let v1485 = b.extract(v1313, 0, Width::new(64));
-            let v1486 = b.concat(v1485, v1484);
-            let v1487 = st.get(b, regs::FSW);
-            let v1488 = b.extract(v1487, 11, Width::new(3));
-            let v1489 = b.zext(v1488, Width::W128);
-            let v1490 = b.konst(Width::new(128), 3u128);
-            let v1491 = b.bin(BinOp::Add, v1489, v1490);
-            let v1492 = b.extract(v1491, 0, Width::new(3));
-            let v1493 = b.zext(v1492, Width::W128);
-            let v1494 = b.konst(Width::new(128), 0u128);
-            let v1495 = b.cmp(CmpOp::Eq, v1493, v1494);
-            let v1496 = b.select(v1495, v1486, v1462);
-            if s1303 {
-                st.set(b, regs::st(0), v1496, None);
+            let v1486 = b.extract(v1316, 80, Width::new(48));
+            let v1487 = b.extract(v1318, 0, Width::new(32));
+            let v1488 = b.concat(v1487, v1486);
+            let v1489 = st.get(b, regs::FSW);
+            let v1490 = b.extract(v1489, 11, Width::new(3));
+            let v1491 = b.zext(v1490, Width::W128);
+            let v1492 = b.konst(Width::new(128), 3u128);
+            let v1493 = b.bin(BinOp::Add, v1491, v1492);
+            let v1494 = b.extract(v1493, 0, Width::new(3));
+            let v1495 = b.zext(v1494, Width::W128);
+            let v1496 = b.konst(Width::new(128), 0u128);
+            let v1497 = b.cmp(CmpOp::Eq, v1495, v1496);
+            let v1498 = b.select(v1497, v1488, v1464);
+            if s1304 {
+                st.set(b, regs::st(0), v1498, None);
             }
-            let v1497 = b.konst(Width::new(128), 1u128);
-            let v1498 = b.cmp(CmpOp::Eq, v1493, v1497);
-            let v1499 = b.select(v1498, v1486, v1465);
-            if s1303 {
-                st.set(b, regs::st(1), v1499, None);
+            let v1499 = b.konst(Width::new(128), 1u128);
+            let v1500 = b.cmp(CmpOp::Eq, v1495, v1499);
+            let v1501 = b.select(v1500, v1488, v1467);
+            if s1304 {
+                st.set(b, regs::st(1), v1501, None);
             }
-            let v1500 = b.konst(Width::new(128), 2u128);
-            let v1501 = b.cmp(CmpOp::Eq, v1493, v1500);
-            let v1502 = b.select(v1501, v1486, v1468);
-            if s1303 {
-                st.set(b, regs::st(2), v1502, None);
+            let v1502 = b.konst(Width::new(128), 2u128);
+            let v1503 = b.cmp(CmpOp::Eq, v1495, v1502);
+            let v1504 = b.select(v1503, v1488, v1470);
+            if s1304 {
+                st.set(b, regs::st(2), v1504, None);
             }
-            let v1503 = b.konst(Width::new(128), 3u128);
-            let v1504 = b.cmp(CmpOp::Eq, v1493, v1503);
-            let v1505 = b.select(v1504, v1486, v1471);
-            if s1303 {
-                st.set(b, regs::st(3), v1505, None);
+            let v1505 = b.konst(Width::new(128), 3u128);
+            let v1506 = b.cmp(CmpOp::Eq, v1495, v1505);
+            let v1507 = b.select(v1506, v1488, v1473);
+            if s1304 {
+                st.set(b, regs::st(3), v1507, None);
             }
-            let v1506 = b.konst(Width::new(128), 4u128);
-            let v1507 = b.cmp(CmpOp::Eq, v1493, v1506);
-            let v1508 = b.select(v1507, v1486, v1474);
-            if s1303 {
-                st.set(b, regs::st(4), v1508, None);
+            let v1508 = b.konst(Width::new(128), 4u128);
+            let v1509 = b.cmp(CmpOp::Eq, v1495, v1508);
+            let v1510 = b.select(v1509, v1488, v1476);
+            if s1304 {
+                st.set(b, regs::st(4), v1510, None);
             }
-            let v1509 = b.konst(Width::new(128), 5u128);
-            let v1510 = b.cmp(CmpOp::Eq, v1493, v1509);
-            let v1511 = b.select(v1510, v1486, v1477);
-            if s1303 {
-                st.set(b, regs::st(5), v1511, None);
+            let v1511 = b.konst(Width::new(128), 5u128);
+            let v1512 = b.cmp(CmpOp::Eq, v1495, v1511);
+            let v1513 = b.select(v1512, v1488, v1479);
+            if s1304 {
+                st.set(b, regs::st(5), v1513, None);
             }
-            let v1512 = b.konst(Width::new(128), 6u128);
-            let v1513 = b.cmp(CmpOp::Eq, v1493, v1512);
-            let v1514 = b.select(v1513, v1486, v1480);
-            if s1303 {
-                st.set(b, regs::st(6), v1514, None);
+            let v1514 = b.konst(Width::new(128), 6u128);
+            let v1515 = b.cmp(CmpOp::Eq, v1495, v1514);
+            let v1516 = b.select(v1515, v1488, v1482);
+            if s1304 {
+                st.set(b, regs::st(6), v1516, None);
             }
-            let v1515 = b.konst(Width::new(128), 7u128);
-            let v1516 = b.cmp(CmpOp::Eq, v1493, v1515);
-            let v1517 = b.select(v1516, v1486, v1483);
-            if s1303 {
-                st.set(b, regs::st(7), v1517, None);
+            let v1517 = b.konst(Width::new(128), 7u128);
+            let v1518 = b.cmp(CmpOp::Eq, v1495, v1517);
+            let v1519 = b.select(v1518, v1488, v1485);
+            if s1304 {
+                st.set(b, regs::st(7), v1519, None);
             }
-            let v1518 = b.extract(v1313, 64, Width::new(64));
-            let v1519 = b.extract(v1311, 0, Width::new(16));
-            let v1520 = b.concat(v1519, v1518);
+            let v1520 = b.extract(v1318, 32, Width::new(80));
             let v1521 = st.get(b, regs::FSW);
             let v1522 = b.extract(v1521, 11, Width::new(3));
             let v1523 = b.zext(v1522, Width::W128);
@@ -115701,1601 +115701,1603 @@ pub(super) fn OpDD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v1527 = b.zext(v1526, Width::W128);
             let v1528 = b.konst(Width::new(128), 0u128);
             let v1529 = b.cmp(CmpOp::Eq, v1527, v1528);
-            let v1530 = b.select(v1529, v1520, v1496);
-            if s1303 {
+            let v1530 = b.select(v1529, v1520, v1498);
+            if s1304 {
                 st.set(b, regs::st(0), v1530, None);
             }
             let v1531 = b.konst(Width::new(128), 1u128);
             let v1532 = b.cmp(CmpOp::Eq, v1527, v1531);
-            let v1533 = b.select(v1532, v1520, v1499);
-            if s1303 {
+            let v1533 = b.select(v1532, v1520, v1501);
+            if s1304 {
                 st.set(b, regs::st(1), v1533, None);
             }
             let v1534 = b.konst(Width::new(128), 2u128);
             let v1535 = b.cmp(CmpOp::Eq, v1527, v1534);
-            let v1536 = b.select(v1535, v1520, v1502);
-            if s1303 {
+            let v1536 = b.select(v1535, v1520, v1504);
+            if s1304 {
                 st.set(b, regs::st(2), v1536, None);
             }
             let v1537 = b.konst(Width::new(128), 3u128);
             let v1538 = b.cmp(CmpOp::Eq, v1527, v1537);
-            let v1539 = b.select(v1538, v1520, v1505);
-            if s1303 {
+            let v1539 = b.select(v1538, v1520, v1507);
+            if s1304 {
                 st.set(b, regs::st(3), v1539, None);
             }
             let v1540 = b.konst(Width::new(128), 4u128);
             let v1541 = b.cmp(CmpOp::Eq, v1527, v1540);
-            let v1542 = b.select(v1541, v1520, v1508);
-            if s1303 {
+            let v1542 = b.select(v1541, v1520, v1510);
+            if s1304 {
                 st.set(b, regs::st(4), v1542, None);
             }
             let v1543 = b.konst(Width::new(128), 5u128);
             let v1544 = b.cmp(CmpOp::Eq, v1527, v1543);
-            let v1545 = b.select(v1544, v1520, v1511);
-            if s1303 {
+            let v1545 = b.select(v1544, v1520, v1513);
+            if s1304 {
                 st.set(b, regs::st(5), v1545, None);
             }
             let v1546 = b.konst(Width::new(128), 6u128);
             let v1547 = b.cmp(CmpOp::Eq, v1527, v1546);
-            let v1548 = b.select(v1547, v1520, v1514);
-            if s1303 {
+            let v1548 = b.select(v1547, v1520, v1516);
+            if s1304 {
                 st.set(b, regs::st(6), v1548, None);
             }
             let v1549 = b.konst(Width::new(128), 7u128);
             let v1550 = b.cmp(CmpOp::Eq, v1527, v1549);
-            let v1551 = b.select(v1550, v1520, v1517);
-            if s1303 {
+            let v1551 = b.select(v1550, v1520, v1519);
+            if s1304 {
                 st.set(b, regs::st(7), v1551, None);
             }
-            let v1552 = b.extract(v1311, 16, Width::new(80));
-            let v1553 = st.get(b, regs::FSW);
-            let v1554 = b.extract(v1553, 11, Width::new(3));
-            let v1555 = b.zext(v1554, Width::W128);
-            let v1556 = b.konst(Width::new(128), 5u128);
-            let v1557 = b.bin(BinOp::Add, v1555, v1556);
-            let v1558 = b.extract(v1557, 0, Width::new(3));
-            let v1559 = b.zext(v1558, Width::W128);
-            let v1560 = b.konst(Width::new(128), 0u128);
-            let v1561 = b.cmp(CmpOp::Eq, v1559, v1560);
-            let v1562 = b.select(v1561, v1552, v1530);
-            if s1303 {
-                st.set(b, regs::st(0), v1562, None);
+            let v1552 = b.extract(v1318, 112, Width::new(16));
+            let v1553 = b.extract(v1320, 0, Width::new(64));
+            let v1554 = b.concat(v1553, v1552);
+            let v1555 = st.get(b, regs::FSW);
+            let v1556 = b.extract(v1555, 11, Width::new(3));
+            let v1557 = b.zext(v1556, Width::W128);
+            let v1558 = b.konst(Width::new(128), 5u128);
+            let v1559 = b.bin(BinOp::Add, v1557, v1558);
+            let v1560 = b.extract(v1559, 0, Width::new(3));
+            let v1561 = b.zext(v1560, Width::W128);
+            let v1562 = b.konst(Width::new(128), 0u128);
+            let v1563 = b.cmp(CmpOp::Eq, v1561, v1562);
+            let v1564 = b.select(v1563, v1554, v1530);
+            if s1304 {
+                st.set(b, regs::st(0), v1564, None);
             }
-            let v1563 = b.konst(Width::new(128), 1u128);
-            let v1564 = b.cmp(CmpOp::Eq, v1559, v1563);
-            let v1565 = b.select(v1564, v1552, v1533);
-            if s1303 {
-                st.set(b, regs::st(1), v1565, None);
+            let v1565 = b.konst(Width::new(128), 1u128);
+            let v1566 = b.cmp(CmpOp::Eq, v1561, v1565);
+            let v1567 = b.select(v1566, v1554, v1533);
+            if s1304 {
+                st.set(b, regs::st(1), v1567, None);
             }
-            let v1566 = b.konst(Width::new(128), 2u128);
-            let v1567 = b.cmp(CmpOp::Eq, v1559, v1566);
-            let v1568 = b.select(v1567, v1552, v1536);
-            if s1303 {
-                st.set(b, regs::st(2), v1568, None);
+            let v1568 = b.konst(Width::new(128), 2u128);
+            let v1569 = b.cmp(CmpOp::Eq, v1561, v1568);
+            let v1570 = b.select(v1569, v1554, v1536);
+            if s1304 {
+                st.set(b, regs::st(2), v1570, None);
             }
-            let v1569 = b.konst(Width::new(128), 3u128);
-            let v1570 = b.cmp(CmpOp::Eq, v1559, v1569);
-            let v1571 = b.select(v1570, v1552, v1539);
-            if s1303 {
-                st.set(b, regs::st(3), v1571, None);
+            let v1571 = b.konst(Width::new(128), 3u128);
+            let v1572 = b.cmp(CmpOp::Eq, v1561, v1571);
+            let v1573 = b.select(v1572, v1554, v1539);
+            if s1304 {
+                st.set(b, regs::st(3), v1573, None);
             }
-            let v1572 = b.konst(Width::new(128), 4u128);
-            let v1573 = b.cmp(CmpOp::Eq, v1559, v1572);
-            let v1574 = b.select(v1573, v1552, v1542);
-            if s1303 {
-                st.set(b, regs::st(4), v1574, None);
+            let v1574 = b.konst(Width::new(128), 4u128);
+            let v1575 = b.cmp(CmpOp::Eq, v1561, v1574);
+            let v1576 = b.select(v1575, v1554, v1542);
+            if s1304 {
+                st.set(b, regs::st(4), v1576, None);
             }
-            let v1575 = b.konst(Width::new(128), 5u128);
-            let v1576 = b.cmp(CmpOp::Eq, v1559, v1575);
-            let v1577 = b.select(v1576, v1552, v1545);
-            if s1303 {
-                st.set(b, regs::st(5), v1577, None);
+            let v1577 = b.konst(Width::new(128), 5u128);
+            let v1578 = b.cmp(CmpOp::Eq, v1561, v1577);
+            let v1579 = b.select(v1578, v1554, v1545);
+            if s1304 {
+                st.set(b, regs::st(5), v1579, None);
             }
-            let v1578 = b.konst(Width::new(128), 6u128);
-            let v1579 = b.cmp(CmpOp::Eq, v1559, v1578);
-            let v1580 = b.select(v1579, v1552, v1548);
-            if s1303 {
-                st.set(b, regs::st(6), v1580, None);
+            let v1580 = b.konst(Width::new(128), 6u128);
+            let v1581 = b.cmp(CmpOp::Eq, v1561, v1580);
+            let v1582 = b.select(v1581, v1554, v1548);
+            if s1304 {
+                st.set(b, regs::st(6), v1582, None);
             }
-            let v1581 = b.konst(Width::new(128), 7u128);
-            let v1582 = b.cmp(CmpOp::Eq, v1559, v1581);
-            let v1583 = b.select(v1582, v1552, v1551);
-            if s1303 {
-                st.set(b, regs::st(7), v1583, None);
+            let v1583 = b.konst(Width::new(128), 7u128);
+            let v1584 = b.cmp(CmpOp::Eq, v1561, v1583);
+            let v1585 = b.select(v1584, v1554, v1551);
+            if s1304 {
+                st.set(b, regs::st(7), v1585, None);
             }
-            let v1584 = b.extract(v1311, 96, Width::new(32));
-            let v1585 = b.extract(v1309, 0, Width::new(48));
-            let v1586 = b.concat(v1585, v1584);
-            let v1587 = st.get(b, regs::FSW);
-            let v1588 = b.extract(v1587, 11, Width::new(3));
-            let v1589 = b.zext(v1588, Width::W128);
-            let v1590 = b.konst(Width::new(128), 6u128);
-            let v1591 = b.bin(BinOp::Add, v1589, v1590);
-            let v1592 = b.extract(v1591, 0, Width::new(3));
-            let v1593 = b.zext(v1592, Width::W128);
-            let v1594 = b.konst(Width::new(128), 0u128);
-            let v1595 = b.cmp(CmpOp::Eq, v1593, v1594);
-            let v1596 = b.select(v1595, v1586, v1562);
-            if s1303 {
-                st.set(b, regs::st(0), v1596, None);
+            let v1586 = b.extract(v1320, 64, Width::new(64));
+            let v1587 = b.extract(v1322, 0, Width::new(16));
+            let v1588 = b.concat(v1587, v1586);
+            let v1589 = st.get(b, regs::FSW);
+            let v1590 = b.extract(v1589, 11, Width::new(3));
+            let v1591 = b.zext(v1590, Width::W128);
+            let v1592 = b.konst(Width::new(128), 6u128);
+            let v1593 = b.bin(BinOp::Add, v1591, v1592);
+            let v1594 = b.extract(v1593, 0, Width::new(3));
+            let v1595 = b.zext(v1594, Width::W128);
+            let v1596 = b.konst(Width::new(128), 0u128);
+            let v1597 = b.cmp(CmpOp::Eq, v1595, v1596);
+            let v1598 = b.select(v1597, v1588, v1564);
+            if s1304 {
+                st.set(b, regs::st(0), v1598, None);
             }
-            let v1597 = b.konst(Width::new(128), 1u128);
-            let v1598 = b.cmp(CmpOp::Eq, v1593, v1597);
-            let v1599 = b.select(v1598, v1586, v1565);
-            if s1303 {
-                st.set(b, regs::st(1), v1599, None);
+            let v1599 = b.konst(Width::new(128), 1u128);
+            let v1600 = b.cmp(CmpOp::Eq, v1595, v1599);
+            let v1601 = b.select(v1600, v1588, v1567);
+            if s1304 {
+                st.set(b, regs::st(1), v1601, None);
             }
-            let v1600 = b.konst(Width::new(128), 2u128);
-            let v1601 = b.cmp(CmpOp::Eq, v1593, v1600);
-            let v1602 = b.select(v1601, v1586, v1568);
-            if s1303 {
-                st.set(b, regs::st(2), v1602, None);
+            let v1602 = b.konst(Width::new(128), 2u128);
+            let v1603 = b.cmp(CmpOp::Eq, v1595, v1602);
+            let v1604 = b.select(v1603, v1588, v1570);
+            if s1304 {
+                st.set(b, regs::st(2), v1604, None);
             }
-            let v1603 = b.konst(Width::new(128), 3u128);
-            let v1604 = b.cmp(CmpOp::Eq, v1593, v1603);
-            let v1605 = b.select(v1604, v1586, v1571);
-            if s1303 {
-                st.set(b, regs::st(3), v1605, None);
+            let v1605 = b.konst(Width::new(128), 3u128);
+            let v1606 = b.cmp(CmpOp::Eq, v1595, v1605);
+            let v1607 = b.select(v1606, v1588, v1573);
+            if s1304 {
+                st.set(b, regs::st(3), v1607, None);
             }
-            let v1606 = b.konst(Width::new(128), 4u128);
-            let v1607 = b.cmp(CmpOp::Eq, v1593, v1606);
-            let v1608 = b.select(v1607, v1586, v1574);
-            if s1303 {
-                st.set(b, regs::st(4), v1608, None);
+            let v1608 = b.konst(Width::new(128), 4u128);
+            let v1609 = b.cmp(CmpOp::Eq, v1595, v1608);
+            let v1610 = b.select(v1609, v1588, v1576);
+            if s1304 {
+                st.set(b, regs::st(4), v1610, None);
             }
-            let v1609 = b.konst(Width::new(128), 5u128);
-            let v1610 = b.cmp(CmpOp::Eq, v1593, v1609);
-            let v1611 = b.select(v1610, v1586, v1577);
-            if s1303 {
-                st.set(b, regs::st(5), v1611, None);
+            let v1611 = b.konst(Width::new(128), 5u128);
+            let v1612 = b.cmp(CmpOp::Eq, v1595, v1611);
+            let v1613 = b.select(v1612, v1588, v1579);
+            if s1304 {
+                st.set(b, regs::st(5), v1613, None);
             }
-            let v1612 = b.konst(Width::new(128), 6u128);
-            let v1613 = b.cmp(CmpOp::Eq, v1593, v1612);
-            let v1614 = b.select(v1613, v1586, v1580);
-            if s1303 {
-                st.set(b, regs::st(6), v1614, None);
+            let v1614 = b.konst(Width::new(128), 6u128);
+            let v1615 = b.cmp(CmpOp::Eq, v1595, v1614);
+            let v1616 = b.select(v1615, v1588, v1582);
+            if s1304 {
+                st.set(b, regs::st(6), v1616, None);
             }
-            let v1615 = b.konst(Width::new(128), 7u128);
-            let v1616 = b.cmp(CmpOp::Eq, v1593, v1615);
-            let v1617 = b.select(v1616, v1586, v1583);
-            if s1303 {
-                st.set(b, regs::st(7), v1617, None);
+            let v1617 = b.konst(Width::new(128), 7u128);
+            let v1618 = b.cmp(CmpOp::Eq, v1595, v1617);
+            let v1619 = b.select(v1618, v1588, v1585);
+            if s1304 {
+                st.set(b, regs::st(7), v1619, None);
             }
-            let v1618 = b.extract(v1309, 48, Width::new(80));
-            let v1619 = st.get(b, regs::FSW);
-            let v1620 = b.extract(v1619, 11, Width::new(3));
-            let v1621 = b.zext(v1620, Width::W128);
-            let v1622 = b.konst(Width::new(128), 7u128);
-            let v1623 = b.bin(BinOp::Add, v1621, v1622);
-            let v1624 = b.extract(v1623, 0, Width::new(3));
-            let v1625 = b.zext(v1624, Width::W128);
-            let v1626 = b.konst(Width::new(128), 0u128);
-            let v1627 = b.cmp(CmpOp::Eq, v1625, v1626);
-            let v1628 = b.select(v1627, v1618, v1596);
-            if s1303 {
-                st.set(b, regs::st(0), v1628, None);
+            let v1620 = b.extract(v1322, 16, Width::new(80));
+            let v1621 = st.get(b, regs::FSW);
+            let v1622 = b.extract(v1621, 11, Width::new(3));
+            let v1623 = b.zext(v1622, Width::W128);
+            let v1624 = b.konst(Width::new(128), 7u128);
+            let v1625 = b.bin(BinOp::Add, v1623, v1624);
+            let v1626 = b.extract(v1625, 0, Width::new(3));
+            let v1627 = b.zext(v1626, Width::W128);
+            let v1628 = b.konst(Width::new(128), 0u128);
+            let v1629 = b.cmp(CmpOp::Eq, v1627, v1628);
+            let v1630 = b.select(v1629, v1620, v1598);
+            if s1304 {
+                st.set(b, regs::st(0), v1630, None);
             }
-            let v1629 = b.konst(Width::new(128), 1u128);
-            let v1630 = b.cmp(CmpOp::Eq, v1625, v1629);
-            let v1631 = b.select(v1630, v1618, v1599);
-            if s1303 {
-                st.set(b, regs::st(1), v1631, None);
+            let v1631 = b.konst(Width::new(128), 1u128);
+            let v1632 = b.cmp(CmpOp::Eq, v1627, v1631);
+            let v1633 = b.select(v1632, v1620, v1601);
+            if s1304 {
+                st.set(b, regs::st(1), v1633, None);
             }
-            let v1632 = b.konst(Width::new(128), 2u128);
-            let v1633 = b.cmp(CmpOp::Eq, v1625, v1632);
-            let v1634 = b.select(v1633, v1618, v1602);
-            if s1303 {
-                st.set(b, regs::st(2), v1634, None);
+            let v1634 = b.konst(Width::new(128), 2u128);
+            let v1635 = b.cmp(CmpOp::Eq, v1627, v1634);
+            let v1636 = b.select(v1635, v1620, v1604);
+            if s1304 {
+                st.set(b, regs::st(2), v1636, None);
             }
-            let v1635 = b.konst(Width::new(128), 3u128);
-            let v1636 = b.cmp(CmpOp::Eq, v1625, v1635);
-            let v1637 = b.select(v1636, v1618, v1605);
-            if s1303 {
-                st.set(b, regs::st(3), v1637, None);
+            let v1637 = b.konst(Width::new(128), 3u128);
+            let v1638 = b.cmp(CmpOp::Eq, v1627, v1637);
+            let v1639 = b.select(v1638, v1620, v1607);
+            if s1304 {
+                st.set(b, regs::st(3), v1639, None);
             }
-            let v1638 = b.konst(Width::new(128), 4u128);
-            let v1639 = b.cmp(CmpOp::Eq, v1625, v1638);
-            let v1640 = b.select(v1639, v1618, v1608);
-            if s1303 {
-                st.set(b, regs::st(4), v1640, None);
+            let v1640 = b.konst(Width::new(128), 4u128);
+            let v1641 = b.cmp(CmpOp::Eq, v1627, v1640);
+            let v1642 = b.select(v1641, v1620, v1610);
+            if s1304 {
+                st.set(b, regs::st(4), v1642, None);
             }
-            let v1641 = b.konst(Width::new(128), 5u128);
-            let v1642 = b.cmp(CmpOp::Eq, v1625, v1641);
-            let v1643 = b.select(v1642, v1618, v1611);
-            if s1303 {
-                st.set(b, regs::st(5), v1643, None);
+            let v1643 = b.konst(Width::new(128), 5u128);
+            let v1644 = b.cmp(CmpOp::Eq, v1627, v1643);
+            let v1645 = b.select(v1644, v1620, v1613);
+            if s1304 {
+                st.set(b, regs::st(5), v1645, None);
             }
-            let v1644 = b.konst(Width::new(128), 6u128);
-            let v1645 = b.cmp(CmpOp::Eq, v1625, v1644);
-            let v1646 = b.select(v1645, v1618, v1614);
-            if s1303 {
-                st.set(b, regs::st(6), v1646, None);
+            let v1646 = b.konst(Width::new(128), 6u128);
+            let v1647 = b.cmp(CmpOp::Eq, v1627, v1646);
+            let v1648 = b.select(v1647, v1620, v1616);
+            if s1304 {
+                st.set(b, regs::st(6), v1648, None);
             }
-            let v1647 = b.konst(Width::new(128), 7u128);
-            let v1648 = b.cmp(CmpOp::Eq, v1625, v1647);
-            let v1649 = b.select(v1648, v1618, v1617);
-            if s1303 {
-                st.set(b, regs::st(7), v1649, None);
+            let v1649 = b.konst(Width::new(128), 7u128);
+            let v1650 = b.cmp(CmpOp::Eq, v1627, v1649);
+            let v1651 = b.select(v1650, v1620, v1619);
+            if s1304 {
+                st.set(b, regs::st(7), v1651, None);
             }
-            let s1658: bool = !s946;
-            let s1659: bool = s945 && s1658;
-            let s1660: bool = s383 == (5i128);
-            let s1661: bool = s1659 && s1660;
-            if s1661 {
+            let s1660: bool = !s946;
+            let s1661: bool = s945 && s1660;
+            let s1662: bool = s383 == (5i128);
+            let s1663: bool = s1661 && s1662;
+            if s1663 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let s1662: bool = !s1660;
-            let s1663: bool = s1659 && s1662;
-            let s1664: bool = s383 == (6i128);
-            let s1665: bool = s1663 && s1664;
-            let s1669: i128 = if s6 { (16i128) } else { (32i128) };
-            let s1670: bool = s1669 == (16i128);
-            let s1671: bool = s1665 && s1670;
-            let v1672 = st.get(b, regs::FSW);
-            let v1673 = b.extract(v1672, 11, Width::new(3));
-            let v1674 = b.zext(v1673, Width::W128);
-            let v1675 = b.konst(Width::new(128), 0u128);
-            let v1676 = b.bin(BinOp::Add, v1674, v1675);
-            let v1677 = b.extract(v1676, 0, Width::new(3));
-            let v1678 = b.zext(v1677, Width::W128);
-            let v1679 = st.get(b, regs::st(0));
-            let v1680 = st.get(b, regs::st(1));
-            let v1681 = st.get(b, regs::st(2));
-            let v1682 = st.get(b, regs::st(3));
-            let v1683 = st.get(b, regs::st(4));
-            let v1684 = st.get(b, regs::st(5));
-            let v1685 = st.get(b, regs::st(6));
-            let v1686 = st.get(b, regs::st(7));
-            let v1687 = b.konst(Width::new(128), 6u128);
-            let v1688 = b.cmp(CmpOp::Eq, v1678, v1687);
-            let v1689 = b.select(v1688, v1685, v1686);
-            let v1690 = b.konst(Width::new(128), 5u128);
-            let v1691 = b.cmp(CmpOp::Eq, v1678, v1690);
-            let v1692 = b.select(v1691, v1684, v1689);
-            let v1693 = b.konst(Width::new(128), 4u128);
-            let v1694 = b.cmp(CmpOp::Eq, v1678, v1693);
-            let v1695 = b.select(v1694, v1683, v1692);
-            let v1696 = b.konst(Width::new(128), 3u128);
-            let v1697 = b.cmp(CmpOp::Eq, v1678, v1696);
-            let v1698 = b.select(v1697, v1682, v1695);
-            let v1699 = b.konst(Width::new(128), 2u128);
-            let v1700 = b.cmp(CmpOp::Eq, v1678, v1699);
-            let v1701 = b.select(v1700, v1681, v1698);
-            let v1702 = b.konst(Width::new(128), 1u128);
-            let v1703 = b.cmp(CmpOp::Eq, v1678, v1702);
-            let v1704 = b.select(v1703, v1680, v1701);
-            let v1705 = b.konst(Width::new(128), 0u128);
-            let v1706 = b.cmp(CmpOp::Eq, v1678, v1705);
-            let v1707 = b.select(v1706, v1679, v1704);
-            let v1708 = st.get(b, regs::FSW);
-            let v1709 = b.extract(v1708, 11, Width::new(3));
-            let v1710 = b.zext(v1709, Width::W128);
-            let v1711 = b.konst(Width::new(128), 1u128);
-            let v1712 = b.bin(BinOp::Add, v1710, v1711);
-            let v1713 = b.extract(v1712, 0, Width::new(3));
-            let v1714 = b.zext(v1713, Width::W128);
-            let v1715 = b.konst(Width::new(128), 6u128);
-            let v1716 = b.cmp(CmpOp::Eq, v1714, v1715);
-            let v1717 = b.select(v1716, v1685, v1686);
-            let v1718 = b.konst(Width::new(128), 5u128);
-            let v1719 = b.cmp(CmpOp::Eq, v1714, v1718);
-            let v1720 = b.select(v1719, v1684, v1717);
-            let v1721 = b.konst(Width::new(128), 4u128);
-            let v1722 = b.cmp(CmpOp::Eq, v1714, v1721);
-            let v1723 = b.select(v1722, v1683, v1720);
-            let v1724 = b.konst(Width::new(128), 3u128);
-            let v1725 = b.cmp(CmpOp::Eq, v1714, v1724);
-            let v1726 = b.select(v1725, v1682, v1723);
-            let v1727 = b.konst(Width::new(128), 2u128);
-            let v1728 = b.cmp(CmpOp::Eq, v1714, v1727);
-            let v1729 = b.select(v1728, v1681, v1726);
-            let v1730 = b.konst(Width::new(128), 1u128);
-            let v1731 = b.cmp(CmpOp::Eq, v1714, v1730);
-            let v1732 = b.select(v1731, v1680, v1729);
-            let v1733 = b.konst(Width::new(128), 0u128);
-            let v1734 = b.cmp(CmpOp::Eq, v1714, v1733);
-            let v1735 = b.select(v1734, v1679, v1732);
-            let v1736 = st.get(b, regs::FSW);
-            let v1737 = b.extract(v1736, 11, Width::new(3));
-            let v1738 = b.zext(v1737, Width::W128);
-            let v1739 = b.konst(Width::new(128), 2u128);
-            let v1740 = b.bin(BinOp::Add, v1738, v1739);
-            let v1741 = b.extract(v1740, 0, Width::new(3));
-            let v1742 = b.zext(v1741, Width::W128);
-            let v1743 = b.konst(Width::new(128), 6u128);
-            let v1744 = b.cmp(CmpOp::Eq, v1742, v1743);
-            let v1745 = b.select(v1744, v1685, v1686);
-            let v1746 = b.konst(Width::new(128), 5u128);
-            let v1747 = b.cmp(CmpOp::Eq, v1742, v1746);
-            let v1748 = b.select(v1747, v1684, v1745);
-            let v1749 = b.konst(Width::new(128), 4u128);
-            let v1750 = b.cmp(CmpOp::Eq, v1742, v1749);
-            let v1751 = b.select(v1750, v1683, v1748);
-            let v1752 = b.konst(Width::new(128), 3u128);
-            let v1753 = b.cmp(CmpOp::Eq, v1742, v1752);
-            let v1754 = b.select(v1753, v1682, v1751);
-            let v1755 = b.konst(Width::new(128), 2u128);
-            let v1756 = b.cmp(CmpOp::Eq, v1742, v1755);
-            let v1757 = b.select(v1756, v1681, v1754);
-            let v1758 = b.konst(Width::new(128), 1u128);
-            let v1759 = b.cmp(CmpOp::Eq, v1742, v1758);
-            let v1760 = b.select(v1759, v1680, v1757);
-            let v1761 = b.konst(Width::new(128), 0u128);
-            let v1762 = b.cmp(CmpOp::Eq, v1742, v1761);
-            let v1763 = b.select(v1762, v1679, v1760);
-            let v1764 = st.get(b, regs::FSW);
-            let v1765 = b.extract(v1764, 11, Width::new(3));
-            let v1766 = b.zext(v1765, Width::W128);
-            let v1767 = b.konst(Width::new(128), 3u128);
-            let v1768 = b.bin(BinOp::Add, v1766, v1767);
-            let v1769 = b.extract(v1768, 0, Width::new(3));
-            let v1770 = b.zext(v1769, Width::W128);
-            let v1771 = b.konst(Width::new(128), 6u128);
-            let v1772 = b.cmp(CmpOp::Eq, v1770, v1771);
-            let v1773 = b.select(v1772, v1685, v1686);
-            let v1774 = b.konst(Width::new(128), 5u128);
-            let v1775 = b.cmp(CmpOp::Eq, v1770, v1774);
-            let v1776 = b.select(v1775, v1684, v1773);
-            let v1777 = b.konst(Width::new(128), 4u128);
-            let v1778 = b.cmp(CmpOp::Eq, v1770, v1777);
-            let v1779 = b.select(v1778, v1683, v1776);
-            let v1780 = b.konst(Width::new(128), 3u128);
-            let v1781 = b.cmp(CmpOp::Eq, v1770, v1780);
-            let v1782 = b.select(v1781, v1682, v1779);
-            let v1783 = b.konst(Width::new(128), 2u128);
-            let v1784 = b.cmp(CmpOp::Eq, v1770, v1783);
-            let v1785 = b.select(v1784, v1681, v1782);
-            let v1786 = b.konst(Width::new(128), 1u128);
-            let v1787 = b.cmp(CmpOp::Eq, v1770, v1786);
-            let v1788 = b.select(v1787, v1680, v1785);
-            let v1789 = b.konst(Width::new(128), 0u128);
-            let v1790 = b.cmp(CmpOp::Eq, v1770, v1789);
-            let v1791 = b.select(v1790, v1679, v1788);
-            let v1792 = st.get(b, regs::FSW);
-            let v1793 = b.extract(v1792, 11, Width::new(3));
-            let v1794 = b.zext(v1793, Width::W128);
-            let v1795 = b.konst(Width::new(128), 4u128);
-            let v1796 = b.bin(BinOp::Add, v1794, v1795);
-            let v1797 = b.extract(v1796, 0, Width::new(3));
-            let v1798 = b.zext(v1797, Width::W128);
-            let v1799 = b.konst(Width::new(128), 6u128);
-            let v1800 = b.cmp(CmpOp::Eq, v1798, v1799);
-            let v1801 = b.select(v1800, v1685, v1686);
-            let v1802 = b.konst(Width::new(128), 5u128);
-            let v1803 = b.cmp(CmpOp::Eq, v1798, v1802);
-            let v1804 = b.select(v1803, v1684, v1801);
-            let v1805 = b.konst(Width::new(128), 4u128);
-            let v1806 = b.cmp(CmpOp::Eq, v1798, v1805);
-            let v1807 = b.select(v1806, v1683, v1804);
-            let v1808 = b.konst(Width::new(128), 3u128);
-            let v1809 = b.cmp(CmpOp::Eq, v1798, v1808);
-            let v1810 = b.select(v1809, v1682, v1807);
-            let v1811 = b.konst(Width::new(128), 2u128);
-            let v1812 = b.cmp(CmpOp::Eq, v1798, v1811);
-            let v1813 = b.select(v1812, v1681, v1810);
-            let v1814 = b.konst(Width::new(128), 1u128);
-            let v1815 = b.cmp(CmpOp::Eq, v1798, v1814);
-            let v1816 = b.select(v1815, v1680, v1813);
-            let v1817 = b.konst(Width::new(128), 0u128);
-            let v1818 = b.cmp(CmpOp::Eq, v1798, v1817);
-            let v1819 = b.select(v1818, v1679, v1816);
-            let v1820 = st.get(b, regs::FSW);
-            let v1821 = b.extract(v1820, 11, Width::new(3));
-            let v1822 = b.zext(v1821, Width::W128);
-            let v1823 = b.konst(Width::new(128), 5u128);
-            let v1824 = b.bin(BinOp::Add, v1822, v1823);
-            let v1825 = b.extract(v1824, 0, Width::new(3));
-            let v1826 = b.zext(v1825, Width::W128);
-            let v1827 = b.konst(Width::new(128), 6u128);
-            let v1828 = b.cmp(CmpOp::Eq, v1826, v1827);
-            let v1829 = b.select(v1828, v1685, v1686);
-            let v1830 = b.konst(Width::new(128), 5u128);
-            let v1831 = b.cmp(CmpOp::Eq, v1826, v1830);
-            let v1832 = b.select(v1831, v1684, v1829);
-            let v1833 = b.konst(Width::new(128), 4u128);
-            let v1834 = b.cmp(CmpOp::Eq, v1826, v1833);
-            let v1835 = b.select(v1834, v1683, v1832);
-            let v1836 = b.konst(Width::new(128), 3u128);
-            let v1837 = b.cmp(CmpOp::Eq, v1826, v1836);
-            let v1838 = b.select(v1837, v1682, v1835);
-            let v1839 = b.konst(Width::new(128), 2u128);
-            let v1840 = b.cmp(CmpOp::Eq, v1826, v1839);
-            let v1841 = b.select(v1840, v1681, v1838);
-            let v1842 = b.konst(Width::new(128), 1u128);
-            let v1843 = b.cmp(CmpOp::Eq, v1826, v1842);
-            let v1844 = b.select(v1843, v1680, v1841);
-            let v1845 = b.konst(Width::new(128), 0u128);
-            let v1846 = b.cmp(CmpOp::Eq, v1826, v1845);
-            let v1847 = b.select(v1846, v1679, v1844);
-            let v1848 = st.get(b, regs::FSW);
-            let v1849 = b.extract(v1848, 11, Width::new(3));
-            let v1850 = b.zext(v1849, Width::W128);
-            let v1851 = b.konst(Width::new(128), 6u128);
-            let v1852 = b.bin(BinOp::Add, v1850, v1851);
-            let v1853 = b.extract(v1852, 0, Width::new(3));
-            let v1854 = b.zext(v1853, Width::W128);
-            let v1855 = b.konst(Width::new(128), 6u128);
-            let v1856 = b.cmp(CmpOp::Eq, v1854, v1855);
-            let v1857 = b.select(v1856, v1685, v1686);
-            let v1858 = b.konst(Width::new(128), 5u128);
-            let v1859 = b.cmp(CmpOp::Eq, v1854, v1858);
-            let v1860 = b.select(v1859, v1684, v1857);
-            let v1861 = b.konst(Width::new(128), 4u128);
-            let v1862 = b.cmp(CmpOp::Eq, v1854, v1861);
-            let v1863 = b.select(v1862, v1683, v1860);
-            let v1864 = b.konst(Width::new(128), 3u128);
-            let v1865 = b.cmp(CmpOp::Eq, v1854, v1864);
-            let v1866 = b.select(v1865, v1682, v1863);
-            let v1867 = b.konst(Width::new(128), 2u128);
-            let v1868 = b.cmp(CmpOp::Eq, v1854, v1867);
-            let v1869 = b.select(v1868, v1681, v1866);
-            let v1870 = b.konst(Width::new(128), 1u128);
-            let v1871 = b.cmp(CmpOp::Eq, v1854, v1870);
-            let v1872 = b.select(v1871, v1680, v1869);
-            let v1873 = b.konst(Width::new(128), 0u128);
-            let v1874 = b.cmp(CmpOp::Eq, v1854, v1873);
-            let v1875 = b.select(v1874, v1679, v1872);
-            let v1876 = st.get(b, regs::FSW);
-            let v1877 = b.extract(v1876, 11, Width::new(3));
-            let v1878 = b.zext(v1877, Width::W128);
-            let v1879 = b.konst(Width::new(128), 7u128);
-            let v1880 = b.bin(BinOp::Add, v1878, v1879);
-            let v1881 = b.extract(v1880, 0, Width::new(3));
-            let v1882 = b.zext(v1881, Width::W128);
-            let v1883 = b.konst(Width::new(128), 6u128);
-            let v1884 = b.cmp(CmpOp::Eq, v1882, v1883);
-            let v1885 = b.select(v1884, v1685, v1686);
-            let v1886 = b.konst(Width::new(128), 5u128);
-            let v1887 = b.cmp(CmpOp::Eq, v1882, v1886);
-            let v1888 = b.select(v1887, v1684, v1885);
-            let v1889 = b.konst(Width::new(128), 4u128);
-            let v1890 = b.cmp(CmpOp::Eq, v1882, v1889);
-            let v1891 = b.select(v1890, v1683, v1888);
-            let v1892 = b.konst(Width::new(128), 3u128);
-            let v1893 = b.cmp(CmpOp::Eq, v1882, v1892);
-            let v1894 = b.select(v1893, v1682, v1891);
-            let v1895 = b.konst(Width::new(128), 2u128);
-            let v1896 = b.cmp(CmpOp::Eq, v1882, v1895);
-            let v1897 = b.select(v1896, v1681, v1894);
-            let v1898 = b.konst(Width::new(128), 1u128);
-            let v1899 = b.cmp(CmpOp::Eq, v1882, v1898);
-            let v1900 = b.select(v1899, v1680, v1897);
-            let v1901 = b.konst(Width::new(128), 0u128);
-            let v1902 = b.cmp(CmpOp::Eq, v1882, v1901);
-            let v1903 = b.select(v1902, v1679, v1900);
-            let v1904 = st.get(b, regs::FDS);
-            let v1905 = {
+            let s1664: bool = !s1662;
+            let s1665: bool = s1661 && s1664;
+            let s1666: bool = s383 == (6i128);
+            let s1667: bool = s1665 && s1666;
+            let s1671: i128 = if s6 { (16i128) } else { (32i128) };
+            let s1672: bool = s1671 == (16i128);
+            let s1673: bool = s1667 && s1672;
+            let v1674 = st.get(b, regs::FSW);
+            let v1675 = b.extract(v1674, 11, Width::new(3));
+            let v1676 = b.zext(v1675, Width::W128);
+            let v1677 = b.konst(Width::new(128), 0u128);
+            let v1678 = b.bin(BinOp::Add, v1676, v1677);
+            let v1679 = b.extract(v1678, 0, Width::new(3));
+            let v1680 = b.zext(v1679, Width::W128);
+            let v1681 = st.get(b, regs::st(0));
+            let v1682 = st.get(b, regs::st(1));
+            let v1683 = st.get(b, regs::st(2));
+            let v1684 = st.get(b, regs::st(3));
+            let v1685 = st.get(b, regs::st(4));
+            let v1686 = st.get(b, regs::st(5));
+            let v1687 = st.get(b, regs::st(6));
+            let v1688 = st.get(b, regs::st(7));
+            let v1689 = b.konst(Width::new(128), 6u128);
+            let v1690 = b.cmp(CmpOp::Eq, v1680, v1689);
+            let v1691 = b.select(v1690, v1687, v1688);
+            let v1692 = b.konst(Width::new(128), 5u128);
+            let v1693 = b.cmp(CmpOp::Eq, v1680, v1692);
+            let v1694 = b.select(v1693, v1686, v1691);
+            let v1695 = b.konst(Width::new(128), 4u128);
+            let v1696 = b.cmp(CmpOp::Eq, v1680, v1695);
+            let v1697 = b.select(v1696, v1685, v1694);
+            let v1698 = b.konst(Width::new(128), 3u128);
+            let v1699 = b.cmp(CmpOp::Eq, v1680, v1698);
+            let v1700 = b.select(v1699, v1684, v1697);
+            let v1701 = b.konst(Width::new(128), 2u128);
+            let v1702 = b.cmp(CmpOp::Eq, v1680, v1701);
+            let v1703 = b.select(v1702, v1683, v1700);
+            let v1704 = b.konst(Width::new(128), 1u128);
+            let v1705 = b.cmp(CmpOp::Eq, v1680, v1704);
+            let v1706 = b.select(v1705, v1682, v1703);
+            let v1707 = b.konst(Width::new(128), 0u128);
+            let v1708 = b.cmp(CmpOp::Eq, v1680, v1707);
+            let v1709 = b.select(v1708, v1681, v1706);
+            let v1710 = st.get(b, regs::FSW);
+            let v1711 = b.extract(v1710, 11, Width::new(3));
+            let v1712 = b.zext(v1711, Width::W128);
+            let v1713 = b.konst(Width::new(128), 1u128);
+            let v1714 = b.bin(BinOp::Add, v1712, v1713);
+            let v1715 = b.extract(v1714, 0, Width::new(3));
+            let v1716 = b.zext(v1715, Width::W128);
+            let v1717 = b.konst(Width::new(128), 6u128);
+            let v1718 = b.cmp(CmpOp::Eq, v1716, v1717);
+            let v1719 = b.select(v1718, v1687, v1688);
+            let v1720 = b.konst(Width::new(128), 5u128);
+            let v1721 = b.cmp(CmpOp::Eq, v1716, v1720);
+            let v1722 = b.select(v1721, v1686, v1719);
+            let v1723 = b.konst(Width::new(128), 4u128);
+            let v1724 = b.cmp(CmpOp::Eq, v1716, v1723);
+            let v1725 = b.select(v1724, v1685, v1722);
+            let v1726 = b.konst(Width::new(128), 3u128);
+            let v1727 = b.cmp(CmpOp::Eq, v1716, v1726);
+            let v1728 = b.select(v1727, v1684, v1725);
+            let v1729 = b.konst(Width::new(128), 2u128);
+            let v1730 = b.cmp(CmpOp::Eq, v1716, v1729);
+            let v1731 = b.select(v1730, v1683, v1728);
+            let v1732 = b.konst(Width::new(128), 1u128);
+            let v1733 = b.cmp(CmpOp::Eq, v1716, v1732);
+            let v1734 = b.select(v1733, v1682, v1731);
+            let v1735 = b.konst(Width::new(128), 0u128);
+            let v1736 = b.cmp(CmpOp::Eq, v1716, v1735);
+            let v1737 = b.select(v1736, v1681, v1734);
+            let v1738 = st.get(b, regs::FSW);
+            let v1739 = b.extract(v1738, 11, Width::new(3));
+            let v1740 = b.zext(v1739, Width::W128);
+            let v1741 = b.konst(Width::new(128), 2u128);
+            let v1742 = b.bin(BinOp::Add, v1740, v1741);
+            let v1743 = b.extract(v1742, 0, Width::new(3));
+            let v1744 = b.zext(v1743, Width::W128);
+            let v1745 = b.konst(Width::new(128), 6u128);
+            let v1746 = b.cmp(CmpOp::Eq, v1744, v1745);
+            let v1747 = b.select(v1746, v1687, v1688);
+            let v1748 = b.konst(Width::new(128), 5u128);
+            let v1749 = b.cmp(CmpOp::Eq, v1744, v1748);
+            let v1750 = b.select(v1749, v1686, v1747);
+            let v1751 = b.konst(Width::new(128), 4u128);
+            let v1752 = b.cmp(CmpOp::Eq, v1744, v1751);
+            let v1753 = b.select(v1752, v1685, v1750);
+            let v1754 = b.konst(Width::new(128), 3u128);
+            let v1755 = b.cmp(CmpOp::Eq, v1744, v1754);
+            let v1756 = b.select(v1755, v1684, v1753);
+            let v1757 = b.konst(Width::new(128), 2u128);
+            let v1758 = b.cmp(CmpOp::Eq, v1744, v1757);
+            let v1759 = b.select(v1758, v1683, v1756);
+            let v1760 = b.konst(Width::new(128), 1u128);
+            let v1761 = b.cmp(CmpOp::Eq, v1744, v1760);
+            let v1762 = b.select(v1761, v1682, v1759);
+            let v1763 = b.konst(Width::new(128), 0u128);
+            let v1764 = b.cmp(CmpOp::Eq, v1744, v1763);
+            let v1765 = b.select(v1764, v1681, v1762);
+            let v1766 = st.get(b, regs::FSW);
+            let v1767 = b.extract(v1766, 11, Width::new(3));
+            let v1768 = b.zext(v1767, Width::W128);
+            let v1769 = b.konst(Width::new(128), 3u128);
+            let v1770 = b.bin(BinOp::Add, v1768, v1769);
+            let v1771 = b.extract(v1770, 0, Width::new(3));
+            let v1772 = b.zext(v1771, Width::W128);
+            let v1773 = b.konst(Width::new(128), 6u128);
+            let v1774 = b.cmp(CmpOp::Eq, v1772, v1773);
+            let v1775 = b.select(v1774, v1687, v1688);
+            let v1776 = b.konst(Width::new(128), 5u128);
+            let v1777 = b.cmp(CmpOp::Eq, v1772, v1776);
+            let v1778 = b.select(v1777, v1686, v1775);
+            let v1779 = b.konst(Width::new(128), 4u128);
+            let v1780 = b.cmp(CmpOp::Eq, v1772, v1779);
+            let v1781 = b.select(v1780, v1685, v1778);
+            let v1782 = b.konst(Width::new(128), 3u128);
+            let v1783 = b.cmp(CmpOp::Eq, v1772, v1782);
+            let v1784 = b.select(v1783, v1684, v1781);
+            let v1785 = b.konst(Width::new(128), 2u128);
+            let v1786 = b.cmp(CmpOp::Eq, v1772, v1785);
+            let v1787 = b.select(v1786, v1683, v1784);
+            let v1788 = b.konst(Width::new(128), 1u128);
+            let v1789 = b.cmp(CmpOp::Eq, v1772, v1788);
+            let v1790 = b.select(v1789, v1682, v1787);
+            let v1791 = b.konst(Width::new(128), 0u128);
+            let v1792 = b.cmp(CmpOp::Eq, v1772, v1791);
+            let v1793 = b.select(v1792, v1681, v1790);
+            let v1794 = st.get(b, regs::FSW);
+            let v1795 = b.extract(v1794, 11, Width::new(3));
+            let v1796 = b.zext(v1795, Width::W128);
+            let v1797 = b.konst(Width::new(128), 4u128);
+            let v1798 = b.bin(BinOp::Add, v1796, v1797);
+            let v1799 = b.extract(v1798, 0, Width::new(3));
+            let v1800 = b.zext(v1799, Width::W128);
+            let v1801 = b.konst(Width::new(128), 6u128);
+            let v1802 = b.cmp(CmpOp::Eq, v1800, v1801);
+            let v1803 = b.select(v1802, v1687, v1688);
+            let v1804 = b.konst(Width::new(128), 5u128);
+            let v1805 = b.cmp(CmpOp::Eq, v1800, v1804);
+            let v1806 = b.select(v1805, v1686, v1803);
+            let v1807 = b.konst(Width::new(128), 4u128);
+            let v1808 = b.cmp(CmpOp::Eq, v1800, v1807);
+            let v1809 = b.select(v1808, v1685, v1806);
+            let v1810 = b.konst(Width::new(128), 3u128);
+            let v1811 = b.cmp(CmpOp::Eq, v1800, v1810);
+            let v1812 = b.select(v1811, v1684, v1809);
+            let v1813 = b.konst(Width::new(128), 2u128);
+            let v1814 = b.cmp(CmpOp::Eq, v1800, v1813);
+            let v1815 = b.select(v1814, v1683, v1812);
+            let v1816 = b.konst(Width::new(128), 1u128);
+            let v1817 = b.cmp(CmpOp::Eq, v1800, v1816);
+            let v1818 = b.select(v1817, v1682, v1815);
+            let v1819 = b.konst(Width::new(128), 0u128);
+            let v1820 = b.cmp(CmpOp::Eq, v1800, v1819);
+            let v1821 = b.select(v1820, v1681, v1818);
+            let v1822 = st.get(b, regs::FSW);
+            let v1823 = b.extract(v1822, 11, Width::new(3));
+            let v1824 = b.zext(v1823, Width::W128);
+            let v1825 = b.konst(Width::new(128), 5u128);
+            let v1826 = b.bin(BinOp::Add, v1824, v1825);
+            let v1827 = b.extract(v1826, 0, Width::new(3));
+            let v1828 = b.zext(v1827, Width::W128);
+            let v1829 = b.konst(Width::new(128), 6u128);
+            let v1830 = b.cmp(CmpOp::Eq, v1828, v1829);
+            let v1831 = b.select(v1830, v1687, v1688);
+            let v1832 = b.konst(Width::new(128), 5u128);
+            let v1833 = b.cmp(CmpOp::Eq, v1828, v1832);
+            let v1834 = b.select(v1833, v1686, v1831);
+            let v1835 = b.konst(Width::new(128), 4u128);
+            let v1836 = b.cmp(CmpOp::Eq, v1828, v1835);
+            let v1837 = b.select(v1836, v1685, v1834);
+            let v1838 = b.konst(Width::new(128), 3u128);
+            let v1839 = b.cmp(CmpOp::Eq, v1828, v1838);
+            let v1840 = b.select(v1839, v1684, v1837);
+            let v1841 = b.konst(Width::new(128), 2u128);
+            let v1842 = b.cmp(CmpOp::Eq, v1828, v1841);
+            let v1843 = b.select(v1842, v1683, v1840);
+            let v1844 = b.konst(Width::new(128), 1u128);
+            let v1845 = b.cmp(CmpOp::Eq, v1828, v1844);
+            let v1846 = b.select(v1845, v1682, v1843);
+            let v1847 = b.konst(Width::new(128), 0u128);
+            let v1848 = b.cmp(CmpOp::Eq, v1828, v1847);
+            let v1849 = b.select(v1848, v1681, v1846);
+            let v1850 = st.get(b, regs::FSW);
+            let v1851 = b.extract(v1850, 11, Width::new(3));
+            let v1852 = b.zext(v1851, Width::W128);
+            let v1853 = b.konst(Width::new(128), 6u128);
+            let v1854 = b.bin(BinOp::Add, v1852, v1853);
+            let v1855 = b.extract(v1854, 0, Width::new(3));
+            let v1856 = b.zext(v1855, Width::W128);
+            let v1857 = b.konst(Width::new(128), 6u128);
+            let v1858 = b.cmp(CmpOp::Eq, v1856, v1857);
+            let v1859 = b.select(v1858, v1687, v1688);
+            let v1860 = b.konst(Width::new(128), 5u128);
+            let v1861 = b.cmp(CmpOp::Eq, v1856, v1860);
+            let v1862 = b.select(v1861, v1686, v1859);
+            let v1863 = b.konst(Width::new(128), 4u128);
+            let v1864 = b.cmp(CmpOp::Eq, v1856, v1863);
+            let v1865 = b.select(v1864, v1685, v1862);
+            let v1866 = b.konst(Width::new(128), 3u128);
+            let v1867 = b.cmp(CmpOp::Eq, v1856, v1866);
+            let v1868 = b.select(v1867, v1684, v1865);
+            let v1869 = b.konst(Width::new(128), 2u128);
+            let v1870 = b.cmp(CmpOp::Eq, v1856, v1869);
+            let v1871 = b.select(v1870, v1683, v1868);
+            let v1872 = b.konst(Width::new(128), 1u128);
+            let v1873 = b.cmp(CmpOp::Eq, v1856, v1872);
+            let v1874 = b.select(v1873, v1682, v1871);
+            let v1875 = b.konst(Width::new(128), 0u128);
+            let v1876 = b.cmp(CmpOp::Eq, v1856, v1875);
+            let v1877 = b.select(v1876, v1681, v1874);
+            let v1878 = st.get(b, regs::FSW);
+            let v1879 = b.extract(v1878, 11, Width::new(3));
+            let v1880 = b.zext(v1879, Width::W128);
+            let v1881 = b.konst(Width::new(128), 7u128);
+            let v1882 = b.bin(BinOp::Add, v1880, v1881);
+            let v1883 = b.extract(v1882, 0, Width::new(3));
+            let v1884 = b.zext(v1883, Width::W128);
+            let v1885 = b.konst(Width::new(128), 6u128);
+            let v1886 = b.cmp(CmpOp::Eq, v1884, v1885);
+            let v1887 = b.select(v1886, v1687, v1688);
+            let v1888 = b.konst(Width::new(128), 5u128);
+            let v1889 = b.cmp(CmpOp::Eq, v1884, v1888);
+            let v1890 = b.select(v1889, v1686, v1887);
+            let v1891 = b.konst(Width::new(128), 4u128);
+            let v1892 = b.cmp(CmpOp::Eq, v1884, v1891);
+            let v1893 = b.select(v1892, v1685, v1890);
+            let v1894 = b.konst(Width::new(128), 3u128);
+            let v1895 = b.cmp(CmpOp::Eq, v1884, v1894);
+            let v1896 = b.select(v1895, v1684, v1893);
+            let v1897 = b.konst(Width::new(128), 2u128);
+            let v1898 = b.cmp(CmpOp::Eq, v1884, v1897);
+            let v1899 = b.select(v1898, v1683, v1896);
+            let v1900 = b.konst(Width::new(128), 1u128);
+            let v1901 = b.cmp(CmpOp::Eq, v1884, v1900);
+            let v1902 = b.select(v1901, v1682, v1899);
+            let v1903 = b.konst(Width::new(128), 0u128);
+            let v1904 = b.cmp(CmpOp::Eq, v1884, v1903);
+            let v1905 = b.select(v1904, v1681, v1902);
+            let v1906 = st.get(b, regs::FDS);
+            let v1907 = {
                 let x = st.get(b, regs::FDP);
                 b.zext(x, Width::new(64))
             };
-            let v1906 = b.extract(v1905, 0, Width::new(16));
-            let v1907 = st.get(b, regs::FCS);
-            let v1908 = {
+            let v1908 = b.extract(v1907, 0, Width::new(16));
+            let v1909 = st.get(b, regs::FCS);
+            let v1910 = {
                 let x = st.get(b, regs::FIP);
                 b.zext(x, Width::new(64))
             };
-            let v1909 = b.extract(v1908, 0, Width::new(16));
-            let v1910 = st.get(b, regs::FTW);
-            let v1911 = b.konst(Width::new(128), 0u128);
-            let v1912 = b.bin(BinOp::LShr, v1910, v1911);
-            let v1913 = b.extract(v1912, 0, Width::new(2));
-            let v1914 = b.konst(Width::new(2), 0x3);
-            let v1915 = b.cmp(CmpOp::Ne, v1913, v1914);
-            let v1916 = b.konst(Width::new(16), 0xfffc);
-            let v1917 = b.bin(BinOp::And, v1910, v1916);
-            let v1918 = b.extract(v1679, 64, Width::new(15));
-            let v1919 = b.extract(v1679, 0, Width::new(64));
-            let v1920 = b.konst(Width::new(15), 0x0);
-            let v1921 = b.cmp(CmpOp::Eq, v1918, v1920);
-            let v1923 = b.konst(Width::new(64), 0x0);
-            let v1924 = b.cmp(CmpOp::Eq, v1919, v1923);
-            let v1928 = b.konst(Width::new(2), 0x1);
-            let v1929 = b.konst(Width::new(2), 0x2);
-            let v1930 = b.select(v1924, v1928, v1929);
-            let v1933 = b.konst(Width::new(15), 0x7fff);
-            let v1934 = b.cmp(CmpOp::Eq, v1918, v1933);
-            let v1938 = b.extract(v1919, 63, Width::new(1));
-            let v1939 = b.konst(Width::new(1), 0x0);
-            let v1940 = b.cmp(CmpOp::Eq, v1938, v1939);
-            let v1944 = b.konst(Width::new(2), 0x2);
-            let v1945 = b.konst(Width::new(2), 0x0);
-            let v1946 = b.select(v1940, v1944, v1945);
-            let v1947 = b.konst(Width::new(2), 0x2);
-            let v1948 = b.select(v1934, v1947, v1946);
-            let v1949 = b.select(v1921, v1930, v1948);
-            let v1950 = b.zext(v1949, Width::new(16));
-            let v1951 = b.konst(Width::new(128), 0u128);
-            let v1952 = b.bin(BinOp::Shl, v1950, v1951);
-            let v1953 = b.bin(BinOp::Or, v1917, v1952);
-            let v1955 = b.select(v1915, v1953, v1910);
-            let v1956 = b.konst(Width::new(128), 2u128);
-            let v1957 = b.bin(BinOp::LShr, v1955, v1956);
-            let v1958 = b.extract(v1957, 0, Width::new(2));
-            let v1959 = b.konst(Width::new(2), 0x3);
-            let v1960 = b.cmp(CmpOp::Ne, v1958, v1959);
-            let v1961 = b.konst(Width::new(16), 0xfff3);
-            let v1962 = b.bin(BinOp::And, v1955, v1961);
-            let v1963 = b.extract(v1680, 64, Width::new(15));
-            let v1964 = b.extract(v1680, 0, Width::new(64));
-            let v1965 = b.konst(Width::new(15), 0x0);
-            let v1966 = b.cmp(CmpOp::Eq, v1963, v1965);
-            let v1968 = b.konst(Width::new(64), 0x0);
-            let v1969 = b.cmp(CmpOp::Eq, v1964, v1968);
-            let v1973 = b.konst(Width::new(2), 0x1);
-            let v1974 = b.konst(Width::new(2), 0x2);
-            let v1975 = b.select(v1969, v1973, v1974);
-            let v1978 = b.konst(Width::new(15), 0x7fff);
-            let v1979 = b.cmp(CmpOp::Eq, v1963, v1978);
-            let v1983 = b.extract(v1964, 63, Width::new(1));
-            let v1984 = b.konst(Width::new(1), 0x0);
-            let v1985 = b.cmp(CmpOp::Eq, v1983, v1984);
-            let v1989 = b.konst(Width::new(2), 0x2);
-            let v1990 = b.konst(Width::new(2), 0x0);
-            let v1991 = b.select(v1985, v1989, v1990);
-            let v1992 = b.konst(Width::new(2), 0x2);
-            let v1993 = b.select(v1979, v1992, v1991);
-            let v1994 = b.select(v1966, v1975, v1993);
-            let v1995 = b.zext(v1994, Width::new(16));
-            let v1996 = b.konst(Width::new(128), 2u128);
-            let v1997 = b.bin(BinOp::Shl, v1995, v1996);
-            let v1998 = b.bin(BinOp::Or, v1962, v1997);
-            let v2000 = b.select(v1960, v1998, v1955);
-            let v2001 = b.konst(Width::new(128), 4u128);
-            let v2002 = b.bin(BinOp::LShr, v2000, v2001);
-            let v2003 = b.extract(v2002, 0, Width::new(2));
-            let v2004 = b.konst(Width::new(2), 0x3);
-            let v2005 = b.cmp(CmpOp::Ne, v2003, v2004);
-            let v2006 = b.konst(Width::new(16), 0xffcf);
-            let v2007 = b.bin(BinOp::And, v2000, v2006);
-            let v2008 = b.extract(v1681, 64, Width::new(15));
-            let v2009 = b.extract(v1681, 0, Width::new(64));
-            let v2010 = b.konst(Width::new(15), 0x0);
-            let v2011 = b.cmp(CmpOp::Eq, v2008, v2010);
-            let v2013 = b.konst(Width::new(64), 0x0);
-            let v2014 = b.cmp(CmpOp::Eq, v2009, v2013);
-            let v2018 = b.konst(Width::new(2), 0x1);
-            let v2019 = b.konst(Width::new(2), 0x2);
-            let v2020 = b.select(v2014, v2018, v2019);
-            let v2023 = b.konst(Width::new(15), 0x7fff);
-            let v2024 = b.cmp(CmpOp::Eq, v2008, v2023);
-            let v2028 = b.extract(v2009, 63, Width::new(1));
-            let v2029 = b.konst(Width::new(1), 0x0);
-            let v2030 = b.cmp(CmpOp::Eq, v2028, v2029);
-            let v2034 = b.konst(Width::new(2), 0x2);
-            let v2035 = b.konst(Width::new(2), 0x0);
-            let v2036 = b.select(v2030, v2034, v2035);
-            let v2037 = b.konst(Width::new(2), 0x2);
-            let v2038 = b.select(v2024, v2037, v2036);
-            let v2039 = b.select(v2011, v2020, v2038);
-            let v2040 = b.zext(v2039, Width::new(16));
-            let v2041 = b.konst(Width::new(128), 4u128);
-            let v2042 = b.bin(BinOp::Shl, v2040, v2041);
-            let v2043 = b.bin(BinOp::Or, v2007, v2042);
-            let v2045 = b.select(v2005, v2043, v2000);
-            let v2046 = b.konst(Width::new(128), 6u128);
-            let v2047 = b.bin(BinOp::LShr, v2045, v2046);
-            let v2048 = b.extract(v2047, 0, Width::new(2));
-            let v2049 = b.konst(Width::new(2), 0x3);
-            let v2050 = b.cmp(CmpOp::Ne, v2048, v2049);
-            let v2051 = b.konst(Width::new(16), 0xff3f);
-            let v2052 = b.bin(BinOp::And, v2045, v2051);
-            let v2053 = b.extract(v1682, 64, Width::new(15));
-            let v2054 = b.extract(v1682, 0, Width::new(64));
-            let v2055 = b.konst(Width::new(15), 0x0);
-            let v2056 = b.cmp(CmpOp::Eq, v2053, v2055);
-            let v2058 = b.konst(Width::new(64), 0x0);
-            let v2059 = b.cmp(CmpOp::Eq, v2054, v2058);
-            let v2063 = b.konst(Width::new(2), 0x1);
-            let v2064 = b.konst(Width::new(2), 0x2);
-            let v2065 = b.select(v2059, v2063, v2064);
-            let v2068 = b.konst(Width::new(15), 0x7fff);
-            let v2069 = b.cmp(CmpOp::Eq, v2053, v2068);
-            let v2073 = b.extract(v2054, 63, Width::new(1));
-            let v2074 = b.konst(Width::new(1), 0x0);
-            let v2075 = b.cmp(CmpOp::Eq, v2073, v2074);
-            let v2079 = b.konst(Width::new(2), 0x2);
-            let v2080 = b.konst(Width::new(2), 0x0);
-            let v2081 = b.select(v2075, v2079, v2080);
-            let v2082 = b.konst(Width::new(2), 0x2);
-            let v2083 = b.select(v2069, v2082, v2081);
-            let v2084 = b.select(v2056, v2065, v2083);
-            let v2085 = b.zext(v2084, Width::new(16));
-            let v2086 = b.konst(Width::new(128), 6u128);
-            let v2087 = b.bin(BinOp::Shl, v2085, v2086);
-            let v2088 = b.bin(BinOp::Or, v2052, v2087);
-            let v2090 = b.select(v2050, v2088, v2045);
-            let v2091 = b.konst(Width::new(128), 8u128);
-            let v2092 = b.bin(BinOp::LShr, v2090, v2091);
-            let v2093 = b.extract(v2092, 0, Width::new(2));
-            let v2094 = b.konst(Width::new(2), 0x3);
-            let v2095 = b.cmp(CmpOp::Ne, v2093, v2094);
-            let v2096 = b.konst(Width::new(16), 0xfcff);
-            let v2097 = b.bin(BinOp::And, v2090, v2096);
-            let v2098 = b.extract(v1683, 64, Width::new(15));
-            let v2099 = b.extract(v1683, 0, Width::new(64));
-            let v2100 = b.konst(Width::new(15), 0x0);
-            let v2101 = b.cmp(CmpOp::Eq, v2098, v2100);
-            let v2103 = b.konst(Width::new(64), 0x0);
-            let v2104 = b.cmp(CmpOp::Eq, v2099, v2103);
-            let v2108 = b.konst(Width::new(2), 0x1);
-            let v2109 = b.konst(Width::new(2), 0x2);
-            let v2110 = b.select(v2104, v2108, v2109);
-            let v2113 = b.konst(Width::new(15), 0x7fff);
-            let v2114 = b.cmp(CmpOp::Eq, v2098, v2113);
-            let v2118 = b.extract(v2099, 63, Width::new(1));
-            let v2119 = b.konst(Width::new(1), 0x0);
-            let v2120 = b.cmp(CmpOp::Eq, v2118, v2119);
-            let v2124 = b.konst(Width::new(2), 0x2);
-            let v2125 = b.konst(Width::new(2), 0x0);
-            let v2126 = b.select(v2120, v2124, v2125);
-            let v2127 = b.konst(Width::new(2), 0x2);
-            let v2128 = b.select(v2114, v2127, v2126);
-            let v2129 = b.select(v2101, v2110, v2128);
-            let v2130 = b.zext(v2129, Width::new(16));
-            let v2131 = b.konst(Width::new(128), 8u128);
-            let v2132 = b.bin(BinOp::Shl, v2130, v2131);
-            let v2133 = b.bin(BinOp::Or, v2097, v2132);
-            let v2135 = b.select(v2095, v2133, v2090);
-            let v2136 = b.konst(Width::new(128), 10u128);
-            let v2137 = b.bin(BinOp::LShr, v2135, v2136);
-            let v2138 = b.extract(v2137, 0, Width::new(2));
-            let v2139 = b.konst(Width::new(2), 0x3);
-            let v2140 = b.cmp(CmpOp::Ne, v2138, v2139);
-            let v2141 = b.konst(Width::new(16), 0xf3ff);
-            let v2142 = b.bin(BinOp::And, v2135, v2141);
-            let v2143 = b.extract(v1684, 64, Width::new(15));
-            let v2144 = b.extract(v1684, 0, Width::new(64));
-            let v2145 = b.konst(Width::new(15), 0x0);
-            let v2146 = b.cmp(CmpOp::Eq, v2143, v2145);
-            let v2148 = b.konst(Width::new(64), 0x0);
-            let v2149 = b.cmp(CmpOp::Eq, v2144, v2148);
-            let v2153 = b.konst(Width::new(2), 0x1);
-            let v2154 = b.konst(Width::new(2), 0x2);
-            let v2155 = b.select(v2149, v2153, v2154);
-            let v2158 = b.konst(Width::new(15), 0x7fff);
-            let v2159 = b.cmp(CmpOp::Eq, v2143, v2158);
-            let v2163 = b.extract(v2144, 63, Width::new(1));
-            let v2164 = b.konst(Width::new(1), 0x0);
-            let v2165 = b.cmp(CmpOp::Eq, v2163, v2164);
-            let v2169 = b.konst(Width::new(2), 0x2);
-            let v2170 = b.konst(Width::new(2), 0x0);
-            let v2171 = b.select(v2165, v2169, v2170);
-            let v2172 = b.konst(Width::new(2), 0x2);
-            let v2173 = b.select(v2159, v2172, v2171);
-            let v2174 = b.select(v2146, v2155, v2173);
-            let v2175 = b.zext(v2174, Width::new(16));
-            let v2176 = b.konst(Width::new(128), 10u128);
-            let v2177 = b.bin(BinOp::Shl, v2175, v2176);
-            let v2178 = b.bin(BinOp::Or, v2142, v2177);
-            let v2180 = b.select(v2140, v2178, v2135);
-            let v2181 = b.konst(Width::new(128), 12u128);
-            let v2182 = b.bin(BinOp::LShr, v2180, v2181);
-            let v2183 = b.extract(v2182, 0, Width::new(2));
-            let v2184 = b.konst(Width::new(2), 0x3);
-            let v2185 = b.cmp(CmpOp::Ne, v2183, v2184);
-            let v2186 = b.konst(Width::new(16), 0xcfff);
-            let v2187 = b.bin(BinOp::And, v2180, v2186);
-            let v2188 = b.extract(v1685, 64, Width::new(15));
-            let v2189 = b.extract(v1685, 0, Width::new(64));
-            let v2190 = b.konst(Width::new(15), 0x0);
-            let v2191 = b.cmp(CmpOp::Eq, v2188, v2190);
-            let v2193 = b.konst(Width::new(64), 0x0);
-            let v2194 = b.cmp(CmpOp::Eq, v2189, v2193);
-            let v2198 = b.konst(Width::new(2), 0x1);
-            let v2199 = b.konst(Width::new(2), 0x2);
-            let v2200 = b.select(v2194, v2198, v2199);
-            let v2203 = b.konst(Width::new(15), 0x7fff);
-            let v2204 = b.cmp(CmpOp::Eq, v2188, v2203);
-            let v2208 = b.extract(v2189, 63, Width::new(1));
-            let v2209 = b.konst(Width::new(1), 0x0);
-            let v2210 = b.cmp(CmpOp::Eq, v2208, v2209);
-            let v2214 = b.konst(Width::new(2), 0x2);
-            let v2215 = b.konst(Width::new(2), 0x0);
-            let v2216 = b.select(v2210, v2214, v2215);
-            let v2217 = b.konst(Width::new(2), 0x2);
-            let v2218 = b.select(v2204, v2217, v2216);
-            let v2219 = b.select(v2191, v2200, v2218);
-            let v2220 = b.zext(v2219, Width::new(16));
-            let v2221 = b.konst(Width::new(128), 12u128);
-            let v2222 = b.bin(BinOp::Shl, v2220, v2221);
-            let v2223 = b.bin(BinOp::Or, v2187, v2222);
-            let v2225 = b.select(v2185, v2223, v2180);
-            let v2226 = b.konst(Width::new(128), 14u128);
-            let v2227 = b.bin(BinOp::LShr, v2225, v2226);
-            let v2228 = b.extract(v2227, 0, Width::new(2));
-            let v2229 = b.konst(Width::new(2), 0x3);
-            let v2230 = b.cmp(CmpOp::Ne, v2228, v2229);
-            let v2231 = b.konst(Width::new(16), 0x3fff);
-            let v2232 = b.bin(BinOp::And, v2225, v2231);
-            let v2233 = b.extract(v1686, 64, Width::new(15));
-            let v2234 = b.extract(v1686, 0, Width::new(64));
-            let v2235 = b.konst(Width::new(15), 0x0);
-            let v2236 = b.cmp(CmpOp::Eq, v2233, v2235);
-            let v2238 = b.konst(Width::new(64), 0x0);
-            let v2239 = b.cmp(CmpOp::Eq, v2234, v2238);
-            let v2243 = b.konst(Width::new(2), 0x1);
-            let v2244 = b.konst(Width::new(2), 0x2);
-            let v2245 = b.select(v2239, v2243, v2244);
-            let v2248 = b.konst(Width::new(15), 0x7fff);
-            let v2249 = b.cmp(CmpOp::Eq, v2233, v2248);
-            let v2253 = b.extract(v2234, 63, Width::new(1));
-            let v2254 = b.konst(Width::new(1), 0x0);
-            let v2255 = b.cmp(CmpOp::Eq, v2253, v2254);
-            let v2259 = b.konst(Width::new(2), 0x2);
-            let v2260 = b.konst(Width::new(2), 0x0);
-            let v2261 = b.select(v2255, v2259, v2260);
-            let v2262 = b.konst(Width::new(2), 0x2);
-            let v2263 = b.select(v2249, v2262, v2261);
-            let v2264 = b.select(v2236, v2245, v2263);
-            let v2265 = b.zext(v2264, Width::new(16));
-            let v2266 = b.konst(Width::new(128), 14u128);
-            let v2267 = b.bin(BinOp::Shl, v2265, v2266);
-            let v2268 = b.bin(BinOp::Or, v2232, v2267);
-            let v2270 = b.select(v2230, v2268, v2225);
-            let v2271 = st.get(b, regs::FSW);
-            let v2272 = st.get(b, regs::FCW);
-            let v2273 = b.concat(v2271, v2272);
-            let v2274 = b.concat(v2270, v2273);
-            let v2275 = b.concat(v1909, v2274);
-            let v2276 = b.concat(v1907, v2275);
-            let v2277 = b.concat(v1906, v2276);
-            let v2278 = b.concat(v1904, v2277);
-            let v2279 = st.seg_base(b, (s20) as u32);
-            let v2280 = b.bin(BinOp::Add, v21, v2279);
-            let v2281 = b.extract(v2280, 0, Width::new(32));
-            let v2282 = b.zext(v2281, Width::new(64));
-            let a2283 = {
-                let k = b.konst(Width::new(64), 0u128);
-                b.add(v2282, k)
-            };
-            if s1671 {
-                st.store(b, a2283, v1903, None);
-            }
-            let a2284 = {
-                let k = b.konst(Width::new(64), 10u128);
-                b.add(v2282, k)
-            };
-            if s1671 {
-                st.store(b, a2284, v1875, None);
-            }
+            let v1911 = b.extract(v1910, 0, Width::new(16));
+            let v1912 = st.get(b, regs::FTW);
+            let v1913 = b.konst(Width::new(128), 0u128);
+            let v1914 = b.bin(BinOp::LShr, v1912, v1913);
+            let v1915 = b.extract(v1914, 0, Width::new(2));
+            let v1916 = b.konst(Width::new(2), 0x3);
+            let v1917 = b.cmp(CmpOp::Ne, v1915, v1916);
+            let v1918 = b.konst(Width::new(16), 0xfffc);
+            let v1919 = b.bin(BinOp::And, v1912, v1918);
+            let v1920 = b.extract(v1681, 64, Width::new(15));
+            let v1921 = b.extract(v1681, 0, Width::new(64));
+            let v1922 = b.konst(Width::new(15), 0x0);
+            let v1923 = b.cmp(CmpOp::Eq, v1920, v1922);
+            let v1925 = b.konst(Width::new(64), 0x0);
+            let v1926 = b.cmp(CmpOp::Eq, v1921, v1925);
+            let v1930 = b.konst(Width::new(2), 0x1);
+            let v1931 = b.konst(Width::new(2), 0x2);
+            let v1932 = b.select(v1926, v1930, v1931);
+            let v1935 = b.konst(Width::new(15), 0x7fff);
+            let v1936 = b.cmp(CmpOp::Eq, v1920, v1935);
+            let v1940 = b.extract(v1921, 63, Width::new(1));
+            let v1941 = b.konst(Width::new(1), 0x0);
+            let v1942 = b.cmp(CmpOp::Eq, v1940, v1941);
+            let v1946 = b.konst(Width::new(2), 0x2);
+            let v1947 = b.konst(Width::new(2), 0x0);
+            let v1948 = b.select(v1942, v1946, v1947);
+            let v1949 = b.konst(Width::new(2), 0x2);
+            let v1950 = b.select(v1936, v1949, v1948);
+            let v1951 = b.select(v1923, v1932, v1950);
+            let v1952 = b.zext(v1951, Width::new(16));
+            let v1953 = b.konst(Width::new(128), 0u128);
+            let v1954 = b.bin(BinOp::Shl, v1952, v1953);
+            let v1955 = b.bin(BinOp::Or, v1919, v1954);
+            let v1957 = b.select(v1917, v1955, v1912);
+            let v1958 = b.konst(Width::new(128), 2u128);
+            let v1959 = b.bin(BinOp::LShr, v1957, v1958);
+            let v1960 = b.extract(v1959, 0, Width::new(2));
+            let v1961 = b.konst(Width::new(2), 0x3);
+            let v1962 = b.cmp(CmpOp::Ne, v1960, v1961);
+            let v1963 = b.konst(Width::new(16), 0xfff3);
+            let v1964 = b.bin(BinOp::And, v1957, v1963);
+            let v1965 = b.extract(v1682, 64, Width::new(15));
+            let v1966 = b.extract(v1682, 0, Width::new(64));
+            let v1967 = b.konst(Width::new(15), 0x0);
+            let v1968 = b.cmp(CmpOp::Eq, v1965, v1967);
+            let v1970 = b.konst(Width::new(64), 0x0);
+            let v1971 = b.cmp(CmpOp::Eq, v1966, v1970);
+            let v1975 = b.konst(Width::new(2), 0x1);
+            let v1976 = b.konst(Width::new(2), 0x2);
+            let v1977 = b.select(v1971, v1975, v1976);
+            let v1980 = b.konst(Width::new(15), 0x7fff);
+            let v1981 = b.cmp(CmpOp::Eq, v1965, v1980);
+            let v1985 = b.extract(v1966, 63, Width::new(1));
+            let v1986 = b.konst(Width::new(1), 0x0);
+            let v1987 = b.cmp(CmpOp::Eq, v1985, v1986);
+            let v1991 = b.konst(Width::new(2), 0x2);
+            let v1992 = b.konst(Width::new(2), 0x0);
+            let v1993 = b.select(v1987, v1991, v1992);
+            let v1994 = b.konst(Width::new(2), 0x2);
+            let v1995 = b.select(v1981, v1994, v1993);
+            let v1996 = b.select(v1968, v1977, v1995);
+            let v1997 = b.zext(v1996, Width::new(16));
+            let v1998 = b.konst(Width::new(128), 2u128);
+            let v1999 = b.bin(BinOp::Shl, v1997, v1998);
+            let v2000 = b.bin(BinOp::Or, v1964, v1999);
+            let v2002 = b.select(v1962, v2000, v1957);
+            let v2003 = b.konst(Width::new(128), 4u128);
+            let v2004 = b.bin(BinOp::LShr, v2002, v2003);
+            let v2005 = b.extract(v2004, 0, Width::new(2));
+            let v2006 = b.konst(Width::new(2), 0x3);
+            let v2007 = b.cmp(CmpOp::Ne, v2005, v2006);
+            let v2008 = b.konst(Width::new(16), 0xffcf);
+            let v2009 = b.bin(BinOp::And, v2002, v2008);
+            let v2010 = b.extract(v1683, 64, Width::new(15));
+            let v2011 = b.extract(v1683, 0, Width::new(64));
+            let v2012 = b.konst(Width::new(15), 0x0);
+            let v2013 = b.cmp(CmpOp::Eq, v2010, v2012);
+            let v2015 = b.konst(Width::new(64), 0x0);
+            let v2016 = b.cmp(CmpOp::Eq, v2011, v2015);
+            let v2020 = b.konst(Width::new(2), 0x1);
+            let v2021 = b.konst(Width::new(2), 0x2);
+            let v2022 = b.select(v2016, v2020, v2021);
+            let v2025 = b.konst(Width::new(15), 0x7fff);
+            let v2026 = b.cmp(CmpOp::Eq, v2010, v2025);
+            let v2030 = b.extract(v2011, 63, Width::new(1));
+            let v2031 = b.konst(Width::new(1), 0x0);
+            let v2032 = b.cmp(CmpOp::Eq, v2030, v2031);
+            let v2036 = b.konst(Width::new(2), 0x2);
+            let v2037 = b.konst(Width::new(2), 0x0);
+            let v2038 = b.select(v2032, v2036, v2037);
+            let v2039 = b.konst(Width::new(2), 0x2);
+            let v2040 = b.select(v2026, v2039, v2038);
+            let v2041 = b.select(v2013, v2022, v2040);
+            let v2042 = b.zext(v2041, Width::new(16));
+            let v2043 = b.konst(Width::new(128), 4u128);
+            let v2044 = b.bin(BinOp::Shl, v2042, v2043);
+            let v2045 = b.bin(BinOp::Or, v2009, v2044);
+            let v2047 = b.select(v2007, v2045, v2002);
+            let v2048 = b.konst(Width::new(128), 6u128);
+            let v2049 = b.bin(BinOp::LShr, v2047, v2048);
+            let v2050 = b.extract(v2049, 0, Width::new(2));
+            let v2051 = b.konst(Width::new(2), 0x3);
+            let v2052 = b.cmp(CmpOp::Ne, v2050, v2051);
+            let v2053 = b.konst(Width::new(16), 0xff3f);
+            let v2054 = b.bin(BinOp::And, v2047, v2053);
+            let v2055 = b.extract(v1684, 64, Width::new(15));
+            let v2056 = b.extract(v1684, 0, Width::new(64));
+            let v2057 = b.konst(Width::new(15), 0x0);
+            let v2058 = b.cmp(CmpOp::Eq, v2055, v2057);
+            let v2060 = b.konst(Width::new(64), 0x0);
+            let v2061 = b.cmp(CmpOp::Eq, v2056, v2060);
+            let v2065 = b.konst(Width::new(2), 0x1);
+            let v2066 = b.konst(Width::new(2), 0x2);
+            let v2067 = b.select(v2061, v2065, v2066);
+            let v2070 = b.konst(Width::new(15), 0x7fff);
+            let v2071 = b.cmp(CmpOp::Eq, v2055, v2070);
+            let v2075 = b.extract(v2056, 63, Width::new(1));
+            let v2076 = b.konst(Width::new(1), 0x0);
+            let v2077 = b.cmp(CmpOp::Eq, v2075, v2076);
+            let v2081 = b.konst(Width::new(2), 0x2);
+            let v2082 = b.konst(Width::new(2), 0x0);
+            let v2083 = b.select(v2077, v2081, v2082);
+            let v2084 = b.konst(Width::new(2), 0x2);
+            let v2085 = b.select(v2071, v2084, v2083);
+            let v2086 = b.select(v2058, v2067, v2085);
+            let v2087 = b.zext(v2086, Width::new(16));
+            let v2088 = b.konst(Width::new(128), 6u128);
+            let v2089 = b.bin(BinOp::Shl, v2087, v2088);
+            let v2090 = b.bin(BinOp::Or, v2054, v2089);
+            let v2092 = b.select(v2052, v2090, v2047);
+            let v2093 = b.konst(Width::new(128), 8u128);
+            let v2094 = b.bin(BinOp::LShr, v2092, v2093);
+            let v2095 = b.extract(v2094, 0, Width::new(2));
+            let v2096 = b.konst(Width::new(2), 0x3);
+            let v2097 = b.cmp(CmpOp::Ne, v2095, v2096);
+            let v2098 = b.konst(Width::new(16), 0xfcff);
+            let v2099 = b.bin(BinOp::And, v2092, v2098);
+            let v2100 = b.extract(v1685, 64, Width::new(15));
+            let v2101 = b.extract(v1685, 0, Width::new(64));
+            let v2102 = b.konst(Width::new(15), 0x0);
+            let v2103 = b.cmp(CmpOp::Eq, v2100, v2102);
+            let v2105 = b.konst(Width::new(64), 0x0);
+            let v2106 = b.cmp(CmpOp::Eq, v2101, v2105);
+            let v2110 = b.konst(Width::new(2), 0x1);
+            let v2111 = b.konst(Width::new(2), 0x2);
+            let v2112 = b.select(v2106, v2110, v2111);
+            let v2115 = b.konst(Width::new(15), 0x7fff);
+            let v2116 = b.cmp(CmpOp::Eq, v2100, v2115);
+            let v2120 = b.extract(v2101, 63, Width::new(1));
+            let v2121 = b.konst(Width::new(1), 0x0);
+            let v2122 = b.cmp(CmpOp::Eq, v2120, v2121);
+            let v2126 = b.konst(Width::new(2), 0x2);
+            let v2127 = b.konst(Width::new(2), 0x0);
+            let v2128 = b.select(v2122, v2126, v2127);
+            let v2129 = b.konst(Width::new(2), 0x2);
+            let v2130 = b.select(v2116, v2129, v2128);
+            let v2131 = b.select(v2103, v2112, v2130);
+            let v2132 = b.zext(v2131, Width::new(16));
+            let v2133 = b.konst(Width::new(128), 8u128);
+            let v2134 = b.bin(BinOp::Shl, v2132, v2133);
+            let v2135 = b.bin(BinOp::Or, v2099, v2134);
+            let v2137 = b.select(v2097, v2135, v2092);
+            let v2138 = b.konst(Width::new(128), 10u128);
+            let v2139 = b.bin(BinOp::LShr, v2137, v2138);
+            let v2140 = b.extract(v2139, 0, Width::new(2));
+            let v2141 = b.konst(Width::new(2), 0x3);
+            let v2142 = b.cmp(CmpOp::Ne, v2140, v2141);
+            let v2143 = b.konst(Width::new(16), 0xf3ff);
+            let v2144 = b.bin(BinOp::And, v2137, v2143);
+            let v2145 = b.extract(v1686, 64, Width::new(15));
+            let v2146 = b.extract(v1686, 0, Width::new(64));
+            let v2147 = b.konst(Width::new(15), 0x0);
+            let v2148 = b.cmp(CmpOp::Eq, v2145, v2147);
+            let v2150 = b.konst(Width::new(64), 0x0);
+            let v2151 = b.cmp(CmpOp::Eq, v2146, v2150);
+            let v2155 = b.konst(Width::new(2), 0x1);
+            let v2156 = b.konst(Width::new(2), 0x2);
+            let v2157 = b.select(v2151, v2155, v2156);
+            let v2160 = b.konst(Width::new(15), 0x7fff);
+            let v2161 = b.cmp(CmpOp::Eq, v2145, v2160);
+            let v2165 = b.extract(v2146, 63, Width::new(1));
+            let v2166 = b.konst(Width::new(1), 0x0);
+            let v2167 = b.cmp(CmpOp::Eq, v2165, v2166);
+            let v2171 = b.konst(Width::new(2), 0x2);
+            let v2172 = b.konst(Width::new(2), 0x0);
+            let v2173 = b.select(v2167, v2171, v2172);
+            let v2174 = b.konst(Width::new(2), 0x2);
+            let v2175 = b.select(v2161, v2174, v2173);
+            let v2176 = b.select(v2148, v2157, v2175);
+            let v2177 = b.zext(v2176, Width::new(16));
+            let v2178 = b.konst(Width::new(128), 10u128);
+            let v2179 = b.bin(BinOp::Shl, v2177, v2178);
+            let v2180 = b.bin(BinOp::Or, v2144, v2179);
+            let v2182 = b.select(v2142, v2180, v2137);
+            let v2183 = b.konst(Width::new(128), 12u128);
+            let v2184 = b.bin(BinOp::LShr, v2182, v2183);
+            let v2185 = b.extract(v2184, 0, Width::new(2));
+            let v2186 = b.konst(Width::new(2), 0x3);
+            let v2187 = b.cmp(CmpOp::Ne, v2185, v2186);
+            let v2188 = b.konst(Width::new(16), 0xcfff);
+            let v2189 = b.bin(BinOp::And, v2182, v2188);
+            let v2190 = b.extract(v1687, 64, Width::new(15));
+            let v2191 = b.extract(v1687, 0, Width::new(64));
+            let v2192 = b.konst(Width::new(15), 0x0);
+            let v2193 = b.cmp(CmpOp::Eq, v2190, v2192);
+            let v2195 = b.konst(Width::new(64), 0x0);
+            let v2196 = b.cmp(CmpOp::Eq, v2191, v2195);
+            let v2200 = b.konst(Width::new(2), 0x1);
+            let v2201 = b.konst(Width::new(2), 0x2);
+            let v2202 = b.select(v2196, v2200, v2201);
+            let v2205 = b.konst(Width::new(15), 0x7fff);
+            let v2206 = b.cmp(CmpOp::Eq, v2190, v2205);
+            let v2210 = b.extract(v2191, 63, Width::new(1));
+            let v2211 = b.konst(Width::new(1), 0x0);
+            let v2212 = b.cmp(CmpOp::Eq, v2210, v2211);
+            let v2216 = b.konst(Width::new(2), 0x2);
+            let v2217 = b.konst(Width::new(2), 0x0);
+            let v2218 = b.select(v2212, v2216, v2217);
+            let v2219 = b.konst(Width::new(2), 0x2);
+            let v2220 = b.select(v2206, v2219, v2218);
+            let v2221 = b.select(v2193, v2202, v2220);
+            let v2222 = b.zext(v2221, Width::new(16));
+            let v2223 = b.konst(Width::new(128), 12u128);
+            let v2224 = b.bin(BinOp::Shl, v2222, v2223);
+            let v2225 = b.bin(BinOp::Or, v2189, v2224);
+            let v2227 = b.select(v2187, v2225, v2182);
+            let v2228 = b.konst(Width::new(128), 14u128);
+            let v2229 = b.bin(BinOp::LShr, v2227, v2228);
+            let v2230 = b.extract(v2229, 0, Width::new(2));
+            let v2231 = b.konst(Width::new(2), 0x3);
+            let v2232 = b.cmp(CmpOp::Ne, v2230, v2231);
+            let v2233 = b.konst(Width::new(16), 0x3fff);
+            let v2234 = b.bin(BinOp::And, v2227, v2233);
+            let v2235 = b.extract(v1688, 64, Width::new(15));
+            let v2236 = b.extract(v1688, 0, Width::new(64));
+            let v2237 = b.konst(Width::new(15), 0x0);
+            let v2238 = b.cmp(CmpOp::Eq, v2235, v2237);
+            let v2240 = b.konst(Width::new(64), 0x0);
+            let v2241 = b.cmp(CmpOp::Eq, v2236, v2240);
+            let v2245 = b.konst(Width::new(2), 0x1);
+            let v2246 = b.konst(Width::new(2), 0x2);
+            let v2247 = b.select(v2241, v2245, v2246);
+            let v2250 = b.konst(Width::new(15), 0x7fff);
+            let v2251 = b.cmp(CmpOp::Eq, v2235, v2250);
+            let v2255 = b.extract(v2236, 63, Width::new(1));
+            let v2256 = b.konst(Width::new(1), 0x0);
+            let v2257 = b.cmp(CmpOp::Eq, v2255, v2256);
+            let v2261 = b.konst(Width::new(2), 0x2);
+            let v2262 = b.konst(Width::new(2), 0x0);
+            let v2263 = b.select(v2257, v2261, v2262);
+            let v2264 = b.konst(Width::new(2), 0x2);
+            let v2265 = b.select(v2251, v2264, v2263);
+            let v2266 = b.select(v2238, v2247, v2265);
+            let v2267 = b.zext(v2266, Width::new(16));
+            let v2268 = b.konst(Width::new(128), 14u128);
+            let v2269 = b.bin(BinOp::Shl, v2267, v2268);
+            let v2270 = b.bin(BinOp::Or, v2234, v2269);
+            let v2272 = b.select(v2232, v2270, v2227);
+            let v2273 = st.get(b, regs::FSW);
+            let v2274 = st.get(b, regs::FCW);
+            let v2275 = b.concat(v2273, v2274);
+            let v2276 = b.concat(v2272, v2275);
+            let v2277 = b.concat(v1911, v2276);
+            let v2278 = b.concat(v1909, v2277);
+            let v2279 = b.concat(v1908, v2278);
+            let v2280 = b.concat(v1906, v2279);
+            let v2281 = st.seg_base(b, (s20) as u32);
+            let v2282 = b.bin(BinOp::Add, v21, v2281);
+            let v2283 = b.extract(v2282, 0, Width::new(32));
+            let v2284 = b.zext(v2283, Width::new(64));
             let a2285 = {
-                let k = b.konst(Width::new(64), 20u128);
-                b.add(v2282, k)
+                let k = b.konst(Width::new(64), 0u128);
+                b.add(v2284, k)
             };
-            if s1671 {
-                st.store(b, a2285, v1847, None);
+            if s1673 {
+                st.store(b, a2285, v2280, None);
             }
             let a2286 = {
-                let k = b.konst(Width::new(64), 30u128);
-                b.add(v2282, k)
+                let k = b.konst(Width::new(64), 14u128);
+                b.add(v2284, k)
             };
-            if s1671 {
-                st.store(b, a2286, v1819, None);
+            if s1673 {
+                st.store(b, a2286, v1709, None);
             }
             let a2287 = {
-                let k = b.konst(Width::new(64), 40u128);
-                b.add(v2282, k)
+                let k = b.konst(Width::new(64), 24u128);
+                b.add(v2284, k)
             };
-            if s1671 {
-                st.store(b, a2287, v1791, None);
+            if s1673 {
+                st.store(b, a2287, v1737, None);
             }
             let a2288 = {
-                let k = b.konst(Width::new(64), 50u128);
-                b.add(v2282, k)
+                let k = b.konst(Width::new(64), 34u128);
+                b.add(v2284, k)
             };
-            if s1671 {
-                st.store(b, a2288, v1763, None);
+            if s1673 {
+                st.store(b, a2288, v1765, None);
             }
             let a2289 = {
-                let k = b.konst(Width::new(64), 60u128);
-                b.add(v2282, k)
+                let k = b.konst(Width::new(64), 44u128);
+                b.add(v2284, k)
             };
-            if s1671 {
-                st.store(b, a2289, v1735, None);
+            if s1673 {
+                st.store(b, a2289, v1793, None);
             }
             let a2290 = {
-                let k = b.konst(Width::new(64), 70u128);
-                b.add(v2282, k)
+                let k = b.konst(Width::new(64), 54u128);
+                b.add(v2284, k)
             };
-            if s1671 {
-                st.store(b, a2290, v1707, None);
+            if s1673 {
+                st.store(b, a2290, v1821, None);
             }
             let a2291 = {
-                let k = b.konst(Width::new(64), 80u128);
-                b.add(v2282, k)
+                let k = b.konst(Width::new(64), 64u128);
+                b.add(v2284, k)
             };
-            if s1671 {
-                st.store(b, a2291, v2278, None);
+            if s1673 {
+                st.store(b, a2291, v1849, None);
             }
-            let s2292: bool = !s1670;
-            let s2293: bool = s1665 && s2292;
-            let v2294 = st.get(b, regs::FSW);
-            let v2295 = b.extract(v2294, 11, Width::new(3));
-            let v2296 = b.zext(v2295, Width::W128);
-            let v2297 = b.konst(Width::new(128), 0u128);
-            let v2298 = b.bin(BinOp::Add, v2296, v2297);
-            let v2299 = b.extract(v2298, 0, Width::new(3));
-            let v2300 = b.zext(v2299, Width::W128);
-            let v2301 = st.get(b, regs::st(0));
-            let v2302 = st.get(b, regs::st(1));
-            let v2303 = st.get(b, regs::st(2));
-            let v2304 = st.get(b, regs::st(3));
-            let v2305 = st.get(b, regs::st(4));
-            let v2306 = st.get(b, regs::st(5));
-            let v2307 = st.get(b, regs::st(6));
-            let v2308 = st.get(b, regs::st(7));
-            let v2309 = b.konst(Width::new(128), 6u128);
-            let v2310 = b.cmp(CmpOp::Eq, v2300, v2309);
-            let v2311 = b.select(v2310, v2307, v2308);
-            let v2312 = b.konst(Width::new(128), 5u128);
-            let v2313 = b.cmp(CmpOp::Eq, v2300, v2312);
-            let v2314 = b.select(v2313, v2306, v2311);
-            let v2315 = b.konst(Width::new(128), 4u128);
-            let v2316 = b.cmp(CmpOp::Eq, v2300, v2315);
-            let v2317 = b.select(v2316, v2305, v2314);
-            let v2318 = b.konst(Width::new(128), 3u128);
-            let v2319 = b.cmp(CmpOp::Eq, v2300, v2318);
-            let v2320 = b.select(v2319, v2304, v2317);
-            let v2321 = b.konst(Width::new(128), 2u128);
-            let v2322 = b.cmp(CmpOp::Eq, v2300, v2321);
-            let v2323 = b.select(v2322, v2303, v2320);
-            let v2324 = b.konst(Width::new(128), 1u128);
-            let v2325 = b.cmp(CmpOp::Eq, v2300, v2324);
-            let v2326 = b.select(v2325, v2302, v2323);
-            let v2327 = b.konst(Width::new(128), 0u128);
-            let v2328 = b.cmp(CmpOp::Eq, v2300, v2327);
-            let v2329 = b.select(v2328, v2301, v2326);
-            let v2330 = st.get(b, regs::FSW);
-            let v2331 = b.extract(v2330, 11, Width::new(3));
-            let v2332 = b.zext(v2331, Width::W128);
-            let v2333 = b.konst(Width::new(128), 1u128);
-            let v2334 = b.bin(BinOp::Add, v2332, v2333);
-            let v2335 = b.extract(v2334, 0, Width::new(3));
-            let v2336 = b.zext(v2335, Width::W128);
-            let v2337 = b.konst(Width::new(128), 6u128);
-            let v2338 = b.cmp(CmpOp::Eq, v2336, v2337);
-            let v2339 = b.select(v2338, v2307, v2308);
-            let v2340 = b.konst(Width::new(128), 5u128);
-            let v2341 = b.cmp(CmpOp::Eq, v2336, v2340);
-            let v2342 = b.select(v2341, v2306, v2339);
-            let v2343 = b.konst(Width::new(128), 4u128);
-            let v2344 = b.cmp(CmpOp::Eq, v2336, v2343);
-            let v2345 = b.select(v2344, v2305, v2342);
-            let v2346 = b.konst(Width::new(128), 3u128);
-            let v2347 = b.cmp(CmpOp::Eq, v2336, v2346);
-            let v2348 = b.select(v2347, v2304, v2345);
-            let v2349 = b.konst(Width::new(128), 2u128);
-            let v2350 = b.cmp(CmpOp::Eq, v2336, v2349);
-            let v2351 = b.select(v2350, v2303, v2348);
-            let v2352 = b.konst(Width::new(128), 1u128);
-            let v2353 = b.cmp(CmpOp::Eq, v2336, v2352);
-            let v2354 = b.select(v2353, v2302, v2351);
-            let v2355 = b.konst(Width::new(128), 0u128);
-            let v2356 = b.cmp(CmpOp::Eq, v2336, v2355);
-            let v2357 = b.select(v2356, v2301, v2354);
-            let v2358 = st.get(b, regs::FSW);
-            let v2359 = b.extract(v2358, 11, Width::new(3));
-            let v2360 = b.zext(v2359, Width::W128);
-            let v2361 = b.konst(Width::new(128), 2u128);
-            let v2362 = b.bin(BinOp::Add, v2360, v2361);
-            let v2363 = b.extract(v2362, 0, Width::new(3));
-            let v2364 = b.zext(v2363, Width::W128);
-            let v2365 = b.konst(Width::new(128), 6u128);
-            let v2366 = b.cmp(CmpOp::Eq, v2364, v2365);
-            let v2367 = b.select(v2366, v2307, v2308);
-            let v2368 = b.konst(Width::new(128), 5u128);
-            let v2369 = b.cmp(CmpOp::Eq, v2364, v2368);
-            let v2370 = b.select(v2369, v2306, v2367);
-            let v2371 = b.konst(Width::new(128), 4u128);
-            let v2372 = b.cmp(CmpOp::Eq, v2364, v2371);
-            let v2373 = b.select(v2372, v2305, v2370);
-            let v2374 = b.konst(Width::new(128), 3u128);
-            let v2375 = b.cmp(CmpOp::Eq, v2364, v2374);
-            let v2376 = b.select(v2375, v2304, v2373);
-            let v2377 = b.konst(Width::new(128), 2u128);
-            let v2378 = b.cmp(CmpOp::Eq, v2364, v2377);
-            let v2379 = b.select(v2378, v2303, v2376);
-            let v2380 = b.konst(Width::new(128), 1u128);
-            let v2381 = b.cmp(CmpOp::Eq, v2364, v2380);
-            let v2382 = b.select(v2381, v2302, v2379);
-            let v2383 = b.konst(Width::new(128), 0u128);
-            let v2384 = b.cmp(CmpOp::Eq, v2364, v2383);
-            let v2385 = b.select(v2384, v2301, v2382);
-            let v2386 = st.get(b, regs::FSW);
-            let v2387 = b.extract(v2386, 11, Width::new(3));
-            let v2388 = b.zext(v2387, Width::W128);
-            let v2389 = b.konst(Width::new(128), 3u128);
-            let v2390 = b.bin(BinOp::Add, v2388, v2389);
-            let v2391 = b.extract(v2390, 0, Width::new(3));
-            let v2392 = b.zext(v2391, Width::W128);
-            let v2393 = b.konst(Width::new(128), 6u128);
-            let v2394 = b.cmp(CmpOp::Eq, v2392, v2393);
-            let v2395 = b.select(v2394, v2307, v2308);
-            let v2396 = b.konst(Width::new(128), 5u128);
-            let v2397 = b.cmp(CmpOp::Eq, v2392, v2396);
-            let v2398 = b.select(v2397, v2306, v2395);
-            let v2399 = b.konst(Width::new(128), 4u128);
-            let v2400 = b.cmp(CmpOp::Eq, v2392, v2399);
-            let v2401 = b.select(v2400, v2305, v2398);
-            let v2402 = b.konst(Width::new(128), 3u128);
-            let v2403 = b.cmp(CmpOp::Eq, v2392, v2402);
-            let v2404 = b.select(v2403, v2304, v2401);
-            let v2405 = b.konst(Width::new(128), 2u128);
-            let v2406 = b.cmp(CmpOp::Eq, v2392, v2405);
-            let v2407 = b.select(v2406, v2303, v2404);
-            let v2408 = b.konst(Width::new(128), 1u128);
-            let v2409 = b.cmp(CmpOp::Eq, v2392, v2408);
-            let v2410 = b.select(v2409, v2302, v2407);
-            let v2411 = b.konst(Width::new(128), 0u128);
-            let v2412 = b.cmp(CmpOp::Eq, v2392, v2411);
-            let v2413 = b.select(v2412, v2301, v2410);
-            let v2414 = st.get(b, regs::FSW);
-            let v2415 = b.extract(v2414, 11, Width::new(3));
-            let v2416 = b.zext(v2415, Width::W128);
-            let v2417 = b.konst(Width::new(128), 4u128);
-            let v2418 = b.bin(BinOp::Add, v2416, v2417);
-            let v2419 = b.extract(v2418, 0, Width::new(3));
-            let v2420 = b.zext(v2419, Width::W128);
-            let v2421 = b.konst(Width::new(128), 6u128);
-            let v2422 = b.cmp(CmpOp::Eq, v2420, v2421);
-            let v2423 = b.select(v2422, v2307, v2308);
-            let v2424 = b.konst(Width::new(128), 5u128);
-            let v2425 = b.cmp(CmpOp::Eq, v2420, v2424);
-            let v2426 = b.select(v2425, v2306, v2423);
-            let v2427 = b.konst(Width::new(128), 4u128);
-            let v2428 = b.cmp(CmpOp::Eq, v2420, v2427);
-            let v2429 = b.select(v2428, v2305, v2426);
-            let v2430 = b.konst(Width::new(128), 3u128);
-            let v2431 = b.cmp(CmpOp::Eq, v2420, v2430);
-            let v2432 = b.select(v2431, v2304, v2429);
-            let v2433 = b.konst(Width::new(128), 2u128);
-            let v2434 = b.cmp(CmpOp::Eq, v2420, v2433);
-            let v2435 = b.select(v2434, v2303, v2432);
-            let v2436 = b.konst(Width::new(128), 1u128);
-            let v2437 = b.cmp(CmpOp::Eq, v2420, v2436);
-            let v2438 = b.select(v2437, v2302, v2435);
-            let v2439 = b.konst(Width::new(128), 0u128);
-            let v2440 = b.cmp(CmpOp::Eq, v2420, v2439);
-            let v2441 = b.select(v2440, v2301, v2438);
-            let v2442 = st.get(b, regs::FSW);
-            let v2443 = b.extract(v2442, 11, Width::new(3));
-            let v2444 = b.zext(v2443, Width::W128);
-            let v2445 = b.konst(Width::new(128), 5u128);
-            let v2446 = b.bin(BinOp::Add, v2444, v2445);
-            let v2447 = b.extract(v2446, 0, Width::new(3));
-            let v2448 = b.zext(v2447, Width::W128);
-            let v2449 = b.konst(Width::new(128), 6u128);
-            let v2450 = b.cmp(CmpOp::Eq, v2448, v2449);
-            let v2451 = b.select(v2450, v2307, v2308);
-            let v2452 = b.konst(Width::new(128), 5u128);
-            let v2453 = b.cmp(CmpOp::Eq, v2448, v2452);
-            let v2454 = b.select(v2453, v2306, v2451);
-            let v2455 = b.konst(Width::new(128), 4u128);
-            let v2456 = b.cmp(CmpOp::Eq, v2448, v2455);
-            let v2457 = b.select(v2456, v2305, v2454);
-            let v2458 = b.konst(Width::new(128), 3u128);
-            let v2459 = b.cmp(CmpOp::Eq, v2448, v2458);
-            let v2460 = b.select(v2459, v2304, v2457);
-            let v2461 = b.konst(Width::new(128), 2u128);
-            let v2462 = b.cmp(CmpOp::Eq, v2448, v2461);
-            let v2463 = b.select(v2462, v2303, v2460);
-            let v2464 = b.konst(Width::new(128), 1u128);
-            let v2465 = b.cmp(CmpOp::Eq, v2448, v2464);
-            let v2466 = b.select(v2465, v2302, v2463);
-            let v2467 = b.konst(Width::new(128), 0u128);
-            let v2468 = b.cmp(CmpOp::Eq, v2448, v2467);
-            let v2469 = b.select(v2468, v2301, v2466);
-            let v2470 = st.get(b, regs::FSW);
-            let v2471 = b.extract(v2470, 11, Width::new(3));
-            let v2472 = b.zext(v2471, Width::W128);
-            let v2473 = b.konst(Width::new(128), 6u128);
-            let v2474 = b.bin(BinOp::Add, v2472, v2473);
-            let v2475 = b.extract(v2474, 0, Width::new(3));
-            let v2476 = b.zext(v2475, Width::W128);
-            let v2477 = b.konst(Width::new(128), 6u128);
-            let v2478 = b.cmp(CmpOp::Eq, v2476, v2477);
-            let v2479 = b.select(v2478, v2307, v2308);
-            let v2480 = b.konst(Width::new(128), 5u128);
-            let v2481 = b.cmp(CmpOp::Eq, v2476, v2480);
-            let v2482 = b.select(v2481, v2306, v2479);
-            let v2483 = b.konst(Width::new(128), 4u128);
-            let v2484 = b.cmp(CmpOp::Eq, v2476, v2483);
-            let v2485 = b.select(v2484, v2305, v2482);
-            let v2486 = b.konst(Width::new(128), 3u128);
-            let v2487 = b.cmp(CmpOp::Eq, v2476, v2486);
-            let v2488 = b.select(v2487, v2304, v2485);
-            let v2489 = b.konst(Width::new(128), 2u128);
-            let v2490 = b.cmp(CmpOp::Eq, v2476, v2489);
-            let v2491 = b.select(v2490, v2303, v2488);
-            let v2492 = b.konst(Width::new(128), 1u128);
-            let v2493 = b.cmp(CmpOp::Eq, v2476, v2492);
-            let v2494 = b.select(v2493, v2302, v2491);
-            let v2495 = b.konst(Width::new(128), 0u128);
-            let v2496 = b.cmp(CmpOp::Eq, v2476, v2495);
-            let v2497 = b.select(v2496, v2301, v2494);
-            let v2498 = st.get(b, regs::FSW);
-            let v2499 = b.extract(v2498, 11, Width::new(3));
-            let v2500 = b.zext(v2499, Width::W128);
-            let v2501 = b.konst(Width::new(128), 7u128);
-            let v2502 = b.bin(BinOp::Add, v2500, v2501);
-            let v2503 = b.extract(v2502, 0, Width::new(3));
-            let v2504 = b.zext(v2503, Width::W128);
-            let v2505 = b.konst(Width::new(128), 6u128);
-            let v2506 = b.cmp(CmpOp::Eq, v2504, v2505);
-            let v2507 = b.select(v2506, v2307, v2308);
-            let v2508 = b.konst(Width::new(128), 5u128);
-            let v2509 = b.cmp(CmpOp::Eq, v2504, v2508);
-            let v2510 = b.select(v2509, v2306, v2507);
-            let v2511 = b.konst(Width::new(128), 4u128);
-            let v2512 = b.cmp(CmpOp::Eq, v2504, v2511);
-            let v2513 = b.select(v2512, v2305, v2510);
-            let v2514 = b.konst(Width::new(128), 3u128);
-            let v2515 = b.cmp(CmpOp::Eq, v2504, v2514);
-            let v2516 = b.select(v2515, v2304, v2513);
-            let v2517 = b.konst(Width::new(128), 2u128);
-            let v2518 = b.cmp(CmpOp::Eq, v2504, v2517);
-            let v2519 = b.select(v2518, v2303, v2516);
-            let v2520 = b.konst(Width::new(128), 1u128);
-            let v2521 = b.cmp(CmpOp::Eq, v2504, v2520);
-            let v2522 = b.select(v2521, v2302, v2519);
-            let v2523 = b.konst(Width::new(128), 0u128);
-            let v2524 = b.cmp(CmpOp::Eq, v2504, v2523);
-            let v2525 = b.select(v2524, v2301, v2522);
-            let v2526 = st.get(b, regs::FCW);
-            if s2293 {
+            let a2292 = {
+                let k = b.konst(Width::new(64), 74u128);
+                b.add(v2284, k)
+            };
+            if s1673 {
+                st.store(b, a2292, v1877, None);
+            }
+            let a2293 = {
+                let k = b.konst(Width::new(64), 84u128);
+                b.add(v2284, k)
+            };
+            if s1673 {
+                st.store(b, a2293, v1905, None);
+            }
+            let s2294: bool = !s1672;
+            let s2295: bool = s1667 && s2294;
+            let v2296 = st.get(b, regs::FSW);
+            let v2297 = b.extract(v2296, 11, Width::new(3));
+            let v2298 = b.zext(v2297, Width::W128);
+            let v2299 = b.konst(Width::new(128), 0u128);
+            let v2300 = b.bin(BinOp::Add, v2298, v2299);
+            let v2301 = b.extract(v2300, 0, Width::new(3));
+            let v2302 = b.zext(v2301, Width::W128);
+            let v2303 = st.get(b, regs::st(0));
+            let v2304 = st.get(b, regs::st(1));
+            let v2305 = st.get(b, regs::st(2));
+            let v2306 = st.get(b, regs::st(3));
+            let v2307 = st.get(b, regs::st(4));
+            let v2308 = st.get(b, regs::st(5));
+            let v2309 = st.get(b, regs::st(6));
+            let v2310 = st.get(b, regs::st(7));
+            let v2311 = b.konst(Width::new(128), 6u128);
+            let v2312 = b.cmp(CmpOp::Eq, v2302, v2311);
+            let v2313 = b.select(v2312, v2309, v2310);
+            let v2314 = b.konst(Width::new(128), 5u128);
+            let v2315 = b.cmp(CmpOp::Eq, v2302, v2314);
+            let v2316 = b.select(v2315, v2308, v2313);
+            let v2317 = b.konst(Width::new(128), 4u128);
+            let v2318 = b.cmp(CmpOp::Eq, v2302, v2317);
+            let v2319 = b.select(v2318, v2307, v2316);
+            let v2320 = b.konst(Width::new(128), 3u128);
+            let v2321 = b.cmp(CmpOp::Eq, v2302, v2320);
+            let v2322 = b.select(v2321, v2306, v2319);
+            let v2323 = b.konst(Width::new(128), 2u128);
+            let v2324 = b.cmp(CmpOp::Eq, v2302, v2323);
+            let v2325 = b.select(v2324, v2305, v2322);
+            let v2326 = b.konst(Width::new(128), 1u128);
+            let v2327 = b.cmp(CmpOp::Eq, v2302, v2326);
+            let v2328 = b.select(v2327, v2304, v2325);
+            let v2329 = b.konst(Width::new(128), 0u128);
+            let v2330 = b.cmp(CmpOp::Eq, v2302, v2329);
+            let v2331 = b.select(v2330, v2303, v2328);
+            let v2332 = st.get(b, regs::FSW);
+            let v2333 = b.extract(v2332, 11, Width::new(3));
+            let v2334 = b.zext(v2333, Width::W128);
+            let v2335 = b.konst(Width::new(128), 1u128);
+            let v2336 = b.bin(BinOp::Add, v2334, v2335);
+            let v2337 = b.extract(v2336, 0, Width::new(3));
+            let v2338 = b.zext(v2337, Width::W128);
+            let v2339 = b.konst(Width::new(128), 6u128);
+            let v2340 = b.cmp(CmpOp::Eq, v2338, v2339);
+            let v2341 = b.select(v2340, v2309, v2310);
+            let v2342 = b.konst(Width::new(128), 5u128);
+            let v2343 = b.cmp(CmpOp::Eq, v2338, v2342);
+            let v2344 = b.select(v2343, v2308, v2341);
+            let v2345 = b.konst(Width::new(128), 4u128);
+            let v2346 = b.cmp(CmpOp::Eq, v2338, v2345);
+            let v2347 = b.select(v2346, v2307, v2344);
+            let v2348 = b.konst(Width::new(128), 3u128);
+            let v2349 = b.cmp(CmpOp::Eq, v2338, v2348);
+            let v2350 = b.select(v2349, v2306, v2347);
+            let v2351 = b.konst(Width::new(128), 2u128);
+            let v2352 = b.cmp(CmpOp::Eq, v2338, v2351);
+            let v2353 = b.select(v2352, v2305, v2350);
+            let v2354 = b.konst(Width::new(128), 1u128);
+            let v2355 = b.cmp(CmpOp::Eq, v2338, v2354);
+            let v2356 = b.select(v2355, v2304, v2353);
+            let v2357 = b.konst(Width::new(128), 0u128);
+            let v2358 = b.cmp(CmpOp::Eq, v2338, v2357);
+            let v2359 = b.select(v2358, v2303, v2356);
+            let v2360 = st.get(b, regs::FSW);
+            let v2361 = b.extract(v2360, 11, Width::new(3));
+            let v2362 = b.zext(v2361, Width::W128);
+            let v2363 = b.konst(Width::new(128), 2u128);
+            let v2364 = b.bin(BinOp::Add, v2362, v2363);
+            let v2365 = b.extract(v2364, 0, Width::new(3));
+            let v2366 = b.zext(v2365, Width::W128);
+            let v2367 = b.konst(Width::new(128), 6u128);
+            let v2368 = b.cmp(CmpOp::Eq, v2366, v2367);
+            let v2369 = b.select(v2368, v2309, v2310);
+            let v2370 = b.konst(Width::new(128), 5u128);
+            let v2371 = b.cmp(CmpOp::Eq, v2366, v2370);
+            let v2372 = b.select(v2371, v2308, v2369);
+            let v2373 = b.konst(Width::new(128), 4u128);
+            let v2374 = b.cmp(CmpOp::Eq, v2366, v2373);
+            let v2375 = b.select(v2374, v2307, v2372);
+            let v2376 = b.konst(Width::new(128), 3u128);
+            let v2377 = b.cmp(CmpOp::Eq, v2366, v2376);
+            let v2378 = b.select(v2377, v2306, v2375);
+            let v2379 = b.konst(Width::new(128), 2u128);
+            let v2380 = b.cmp(CmpOp::Eq, v2366, v2379);
+            let v2381 = b.select(v2380, v2305, v2378);
+            let v2382 = b.konst(Width::new(128), 1u128);
+            let v2383 = b.cmp(CmpOp::Eq, v2366, v2382);
+            let v2384 = b.select(v2383, v2304, v2381);
+            let v2385 = b.konst(Width::new(128), 0u128);
+            let v2386 = b.cmp(CmpOp::Eq, v2366, v2385);
+            let v2387 = b.select(v2386, v2303, v2384);
+            let v2388 = st.get(b, regs::FSW);
+            let v2389 = b.extract(v2388, 11, Width::new(3));
+            let v2390 = b.zext(v2389, Width::W128);
+            let v2391 = b.konst(Width::new(128), 3u128);
+            let v2392 = b.bin(BinOp::Add, v2390, v2391);
+            let v2393 = b.extract(v2392, 0, Width::new(3));
+            let v2394 = b.zext(v2393, Width::W128);
+            let v2395 = b.konst(Width::new(128), 6u128);
+            let v2396 = b.cmp(CmpOp::Eq, v2394, v2395);
+            let v2397 = b.select(v2396, v2309, v2310);
+            let v2398 = b.konst(Width::new(128), 5u128);
+            let v2399 = b.cmp(CmpOp::Eq, v2394, v2398);
+            let v2400 = b.select(v2399, v2308, v2397);
+            let v2401 = b.konst(Width::new(128), 4u128);
+            let v2402 = b.cmp(CmpOp::Eq, v2394, v2401);
+            let v2403 = b.select(v2402, v2307, v2400);
+            let v2404 = b.konst(Width::new(128), 3u128);
+            let v2405 = b.cmp(CmpOp::Eq, v2394, v2404);
+            let v2406 = b.select(v2405, v2306, v2403);
+            let v2407 = b.konst(Width::new(128), 2u128);
+            let v2408 = b.cmp(CmpOp::Eq, v2394, v2407);
+            let v2409 = b.select(v2408, v2305, v2406);
+            let v2410 = b.konst(Width::new(128), 1u128);
+            let v2411 = b.cmp(CmpOp::Eq, v2394, v2410);
+            let v2412 = b.select(v2411, v2304, v2409);
+            let v2413 = b.konst(Width::new(128), 0u128);
+            let v2414 = b.cmp(CmpOp::Eq, v2394, v2413);
+            let v2415 = b.select(v2414, v2303, v2412);
+            let v2416 = st.get(b, regs::FSW);
+            let v2417 = b.extract(v2416, 11, Width::new(3));
+            let v2418 = b.zext(v2417, Width::W128);
+            let v2419 = b.konst(Width::new(128), 4u128);
+            let v2420 = b.bin(BinOp::Add, v2418, v2419);
+            let v2421 = b.extract(v2420, 0, Width::new(3));
+            let v2422 = b.zext(v2421, Width::W128);
+            let v2423 = b.konst(Width::new(128), 6u128);
+            let v2424 = b.cmp(CmpOp::Eq, v2422, v2423);
+            let v2425 = b.select(v2424, v2309, v2310);
+            let v2426 = b.konst(Width::new(128), 5u128);
+            let v2427 = b.cmp(CmpOp::Eq, v2422, v2426);
+            let v2428 = b.select(v2427, v2308, v2425);
+            let v2429 = b.konst(Width::new(128), 4u128);
+            let v2430 = b.cmp(CmpOp::Eq, v2422, v2429);
+            let v2431 = b.select(v2430, v2307, v2428);
+            let v2432 = b.konst(Width::new(128), 3u128);
+            let v2433 = b.cmp(CmpOp::Eq, v2422, v2432);
+            let v2434 = b.select(v2433, v2306, v2431);
+            let v2435 = b.konst(Width::new(128), 2u128);
+            let v2436 = b.cmp(CmpOp::Eq, v2422, v2435);
+            let v2437 = b.select(v2436, v2305, v2434);
+            let v2438 = b.konst(Width::new(128), 1u128);
+            let v2439 = b.cmp(CmpOp::Eq, v2422, v2438);
+            let v2440 = b.select(v2439, v2304, v2437);
+            let v2441 = b.konst(Width::new(128), 0u128);
+            let v2442 = b.cmp(CmpOp::Eq, v2422, v2441);
+            let v2443 = b.select(v2442, v2303, v2440);
+            let v2444 = st.get(b, regs::FSW);
+            let v2445 = b.extract(v2444, 11, Width::new(3));
+            let v2446 = b.zext(v2445, Width::W128);
+            let v2447 = b.konst(Width::new(128), 5u128);
+            let v2448 = b.bin(BinOp::Add, v2446, v2447);
+            let v2449 = b.extract(v2448, 0, Width::new(3));
+            let v2450 = b.zext(v2449, Width::W128);
+            let v2451 = b.konst(Width::new(128), 6u128);
+            let v2452 = b.cmp(CmpOp::Eq, v2450, v2451);
+            let v2453 = b.select(v2452, v2309, v2310);
+            let v2454 = b.konst(Width::new(128), 5u128);
+            let v2455 = b.cmp(CmpOp::Eq, v2450, v2454);
+            let v2456 = b.select(v2455, v2308, v2453);
+            let v2457 = b.konst(Width::new(128), 4u128);
+            let v2458 = b.cmp(CmpOp::Eq, v2450, v2457);
+            let v2459 = b.select(v2458, v2307, v2456);
+            let v2460 = b.konst(Width::new(128), 3u128);
+            let v2461 = b.cmp(CmpOp::Eq, v2450, v2460);
+            let v2462 = b.select(v2461, v2306, v2459);
+            let v2463 = b.konst(Width::new(128), 2u128);
+            let v2464 = b.cmp(CmpOp::Eq, v2450, v2463);
+            let v2465 = b.select(v2464, v2305, v2462);
+            let v2466 = b.konst(Width::new(128), 1u128);
+            let v2467 = b.cmp(CmpOp::Eq, v2450, v2466);
+            let v2468 = b.select(v2467, v2304, v2465);
+            let v2469 = b.konst(Width::new(128), 0u128);
+            let v2470 = b.cmp(CmpOp::Eq, v2450, v2469);
+            let v2471 = b.select(v2470, v2303, v2468);
+            let v2472 = st.get(b, regs::FSW);
+            let v2473 = b.extract(v2472, 11, Width::new(3));
+            let v2474 = b.zext(v2473, Width::W128);
+            let v2475 = b.konst(Width::new(128), 6u128);
+            let v2476 = b.bin(BinOp::Add, v2474, v2475);
+            let v2477 = b.extract(v2476, 0, Width::new(3));
+            let v2478 = b.zext(v2477, Width::W128);
+            let v2479 = b.konst(Width::new(128), 6u128);
+            let v2480 = b.cmp(CmpOp::Eq, v2478, v2479);
+            let v2481 = b.select(v2480, v2309, v2310);
+            let v2482 = b.konst(Width::new(128), 5u128);
+            let v2483 = b.cmp(CmpOp::Eq, v2478, v2482);
+            let v2484 = b.select(v2483, v2308, v2481);
+            let v2485 = b.konst(Width::new(128), 4u128);
+            let v2486 = b.cmp(CmpOp::Eq, v2478, v2485);
+            let v2487 = b.select(v2486, v2307, v2484);
+            let v2488 = b.konst(Width::new(128), 3u128);
+            let v2489 = b.cmp(CmpOp::Eq, v2478, v2488);
+            let v2490 = b.select(v2489, v2306, v2487);
+            let v2491 = b.konst(Width::new(128), 2u128);
+            let v2492 = b.cmp(CmpOp::Eq, v2478, v2491);
+            let v2493 = b.select(v2492, v2305, v2490);
+            let v2494 = b.konst(Width::new(128), 1u128);
+            let v2495 = b.cmp(CmpOp::Eq, v2478, v2494);
+            let v2496 = b.select(v2495, v2304, v2493);
+            let v2497 = b.konst(Width::new(128), 0u128);
+            let v2498 = b.cmp(CmpOp::Eq, v2478, v2497);
+            let v2499 = b.select(v2498, v2303, v2496);
+            let v2500 = st.get(b, regs::FSW);
+            let v2501 = b.extract(v2500, 11, Width::new(3));
+            let v2502 = b.zext(v2501, Width::W128);
+            let v2503 = b.konst(Width::new(128), 7u128);
+            let v2504 = b.bin(BinOp::Add, v2502, v2503);
+            let v2505 = b.extract(v2504, 0, Width::new(3));
+            let v2506 = b.zext(v2505, Width::W128);
+            let v2507 = b.konst(Width::new(128), 6u128);
+            let v2508 = b.cmp(CmpOp::Eq, v2506, v2507);
+            let v2509 = b.select(v2508, v2309, v2310);
+            let v2510 = b.konst(Width::new(128), 5u128);
+            let v2511 = b.cmp(CmpOp::Eq, v2506, v2510);
+            let v2512 = b.select(v2511, v2308, v2509);
+            let v2513 = b.konst(Width::new(128), 4u128);
+            let v2514 = b.cmp(CmpOp::Eq, v2506, v2513);
+            let v2515 = b.select(v2514, v2307, v2512);
+            let v2516 = b.konst(Width::new(128), 3u128);
+            let v2517 = b.cmp(CmpOp::Eq, v2506, v2516);
+            let v2518 = b.select(v2517, v2306, v2515);
+            let v2519 = b.konst(Width::new(128), 2u128);
+            let v2520 = b.cmp(CmpOp::Eq, v2506, v2519);
+            let v2521 = b.select(v2520, v2305, v2518);
+            let v2522 = b.konst(Width::new(128), 1u128);
+            let v2523 = b.cmp(CmpOp::Eq, v2506, v2522);
+            let v2524 = b.select(v2523, v2304, v2521);
+            let v2525 = b.konst(Width::new(128), 0u128);
+            let v2526 = b.cmp(CmpOp::Eq, v2506, v2525);
+            let v2527 = b.select(v2526, v2303, v2524);
+            let v2528 = st.get(b, regs::FCW);
+            if s2295 {
                 st.unmeasured("OpDD/x87_save_env#0")?;
             }
-            let v2527 = st.undefined(b, 16);
-            let v2528 = st.get(b, regs::FSW);
-            let v2529 = b.concat(v2527, v2526);
-            if s2293 {
+            let v2529 = st.undefined(b, 16);
+            let v2530 = st.get(b, regs::FSW);
+            let v2531 = b.concat(v2529, v2528);
+            if s2295 {
                 st.unmeasured("OpDD/x87_save_env#1")?;
             }
-            let v2530 = st.undefined(b, 16);
-            let v2531 = b.concat(v2528, v2529);
-            let v2532 = st.get(b, regs::FTW);
-            let v2533 = b.konst(Width::new(128), 0u128);
-            let v2534 = b.bin(BinOp::LShr, v2532, v2533);
-            let v2535 = b.extract(v2534, 0, Width::new(2));
-            let v2536 = b.konst(Width::new(2), 0x3);
-            let v2537 = b.cmp(CmpOp::Ne, v2535, v2536);
-            let v2538 = b.konst(Width::new(16), 0xfffc);
-            let v2539 = b.bin(BinOp::And, v2532, v2538);
-            let v2540 = b.extract(v2301, 64, Width::new(15));
-            let v2541 = b.extract(v2301, 0, Width::new(64));
-            let v2542 = b.konst(Width::new(15), 0x0);
-            let v2543 = b.cmp(CmpOp::Eq, v2540, v2542);
-            let v2545 = b.konst(Width::new(64), 0x0);
-            let v2546 = b.cmp(CmpOp::Eq, v2541, v2545);
-            let v2550 = b.konst(Width::new(2), 0x1);
-            let v2551 = b.konst(Width::new(2), 0x2);
-            let v2552 = b.select(v2546, v2550, v2551);
-            let v2555 = b.konst(Width::new(15), 0x7fff);
-            let v2556 = b.cmp(CmpOp::Eq, v2540, v2555);
-            let v2560 = b.extract(v2541, 63, Width::new(1));
-            let v2561 = b.konst(Width::new(1), 0x0);
-            let v2562 = b.cmp(CmpOp::Eq, v2560, v2561);
-            let v2566 = b.konst(Width::new(2), 0x2);
-            let v2567 = b.konst(Width::new(2), 0x0);
-            let v2568 = b.select(v2562, v2566, v2567);
-            let v2569 = b.konst(Width::new(2), 0x2);
-            let v2570 = b.select(v2556, v2569, v2568);
-            let v2571 = b.select(v2543, v2552, v2570);
-            let v2572 = b.zext(v2571, Width::new(16));
-            let v2573 = b.konst(Width::new(128), 0u128);
-            let v2574 = b.bin(BinOp::Shl, v2572, v2573);
-            let v2575 = b.bin(BinOp::Or, v2539, v2574);
-            let v2577 = b.select(v2537, v2575, v2532);
-            let v2578 = b.konst(Width::new(128), 2u128);
-            let v2579 = b.bin(BinOp::LShr, v2577, v2578);
-            let v2580 = b.extract(v2579, 0, Width::new(2));
-            let v2581 = b.konst(Width::new(2), 0x3);
-            let v2582 = b.cmp(CmpOp::Ne, v2580, v2581);
-            let v2583 = b.konst(Width::new(16), 0xfff3);
-            let v2584 = b.bin(BinOp::And, v2577, v2583);
-            let v2585 = b.extract(v2302, 64, Width::new(15));
-            let v2586 = b.extract(v2302, 0, Width::new(64));
-            let v2587 = b.konst(Width::new(15), 0x0);
-            let v2588 = b.cmp(CmpOp::Eq, v2585, v2587);
-            let v2590 = b.konst(Width::new(64), 0x0);
-            let v2591 = b.cmp(CmpOp::Eq, v2586, v2590);
-            let v2595 = b.konst(Width::new(2), 0x1);
-            let v2596 = b.konst(Width::new(2), 0x2);
-            let v2597 = b.select(v2591, v2595, v2596);
-            let v2600 = b.konst(Width::new(15), 0x7fff);
-            let v2601 = b.cmp(CmpOp::Eq, v2585, v2600);
-            let v2605 = b.extract(v2586, 63, Width::new(1));
-            let v2606 = b.konst(Width::new(1), 0x0);
-            let v2607 = b.cmp(CmpOp::Eq, v2605, v2606);
-            let v2611 = b.konst(Width::new(2), 0x2);
-            let v2612 = b.konst(Width::new(2), 0x0);
-            let v2613 = b.select(v2607, v2611, v2612);
-            let v2614 = b.konst(Width::new(2), 0x2);
-            let v2615 = b.select(v2601, v2614, v2613);
-            let v2616 = b.select(v2588, v2597, v2615);
-            let v2617 = b.zext(v2616, Width::new(16));
-            let v2618 = b.konst(Width::new(128), 2u128);
-            let v2619 = b.bin(BinOp::Shl, v2617, v2618);
-            let v2620 = b.bin(BinOp::Or, v2584, v2619);
-            let v2622 = b.select(v2582, v2620, v2577);
-            let v2623 = b.konst(Width::new(128), 4u128);
-            let v2624 = b.bin(BinOp::LShr, v2622, v2623);
-            let v2625 = b.extract(v2624, 0, Width::new(2));
-            let v2626 = b.konst(Width::new(2), 0x3);
-            let v2627 = b.cmp(CmpOp::Ne, v2625, v2626);
-            let v2628 = b.konst(Width::new(16), 0xffcf);
-            let v2629 = b.bin(BinOp::And, v2622, v2628);
-            let v2630 = b.extract(v2303, 64, Width::new(15));
-            let v2631 = b.extract(v2303, 0, Width::new(64));
-            let v2632 = b.konst(Width::new(15), 0x0);
-            let v2633 = b.cmp(CmpOp::Eq, v2630, v2632);
-            let v2635 = b.konst(Width::new(64), 0x0);
-            let v2636 = b.cmp(CmpOp::Eq, v2631, v2635);
-            let v2640 = b.konst(Width::new(2), 0x1);
-            let v2641 = b.konst(Width::new(2), 0x2);
-            let v2642 = b.select(v2636, v2640, v2641);
-            let v2645 = b.konst(Width::new(15), 0x7fff);
-            let v2646 = b.cmp(CmpOp::Eq, v2630, v2645);
-            let v2650 = b.extract(v2631, 63, Width::new(1));
-            let v2651 = b.konst(Width::new(1), 0x0);
-            let v2652 = b.cmp(CmpOp::Eq, v2650, v2651);
-            let v2656 = b.konst(Width::new(2), 0x2);
-            let v2657 = b.konst(Width::new(2), 0x0);
-            let v2658 = b.select(v2652, v2656, v2657);
-            let v2659 = b.konst(Width::new(2), 0x2);
-            let v2660 = b.select(v2646, v2659, v2658);
-            let v2661 = b.select(v2633, v2642, v2660);
-            let v2662 = b.zext(v2661, Width::new(16));
-            let v2663 = b.konst(Width::new(128), 4u128);
-            let v2664 = b.bin(BinOp::Shl, v2662, v2663);
-            let v2665 = b.bin(BinOp::Or, v2629, v2664);
-            let v2667 = b.select(v2627, v2665, v2622);
-            let v2668 = b.konst(Width::new(128), 6u128);
-            let v2669 = b.bin(BinOp::LShr, v2667, v2668);
-            let v2670 = b.extract(v2669, 0, Width::new(2));
-            let v2671 = b.konst(Width::new(2), 0x3);
-            let v2672 = b.cmp(CmpOp::Ne, v2670, v2671);
-            let v2673 = b.konst(Width::new(16), 0xff3f);
-            let v2674 = b.bin(BinOp::And, v2667, v2673);
-            let v2675 = b.extract(v2304, 64, Width::new(15));
-            let v2676 = b.extract(v2304, 0, Width::new(64));
-            let v2677 = b.konst(Width::new(15), 0x0);
-            let v2678 = b.cmp(CmpOp::Eq, v2675, v2677);
-            let v2680 = b.konst(Width::new(64), 0x0);
-            let v2681 = b.cmp(CmpOp::Eq, v2676, v2680);
-            let v2685 = b.konst(Width::new(2), 0x1);
-            let v2686 = b.konst(Width::new(2), 0x2);
-            let v2687 = b.select(v2681, v2685, v2686);
-            let v2690 = b.konst(Width::new(15), 0x7fff);
-            let v2691 = b.cmp(CmpOp::Eq, v2675, v2690);
-            let v2695 = b.extract(v2676, 63, Width::new(1));
-            let v2696 = b.konst(Width::new(1), 0x0);
-            let v2697 = b.cmp(CmpOp::Eq, v2695, v2696);
-            let v2701 = b.konst(Width::new(2), 0x2);
-            let v2702 = b.konst(Width::new(2), 0x0);
-            let v2703 = b.select(v2697, v2701, v2702);
-            let v2704 = b.konst(Width::new(2), 0x2);
-            let v2705 = b.select(v2691, v2704, v2703);
-            let v2706 = b.select(v2678, v2687, v2705);
-            let v2707 = b.zext(v2706, Width::new(16));
-            let v2708 = b.konst(Width::new(128), 6u128);
-            let v2709 = b.bin(BinOp::Shl, v2707, v2708);
-            let v2710 = b.bin(BinOp::Or, v2674, v2709);
-            let v2712 = b.select(v2672, v2710, v2667);
-            let v2713 = b.konst(Width::new(128), 8u128);
-            let v2714 = b.bin(BinOp::LShr, v2712, v2713);
-            let v2715 = b.extract(v2714, 0, Width::new(2));
-            let v2716 = b.konst(Width::new(2), 0x3);
-            let v2717 = b.cmp(CmpOp::Ne, v2715, v2716);
-            let v2718 = b.konst(Width::new(16), 0xfcff);
-            let v2719 = b.bin(BinOp::And, v2712, v2718);
-            let v2720 = b.extract(v2305, 64, Width::new(15));
-            let v2721 = b.extract(v2305, 0, Width::new(64));
-            let v2722 = b.konst(Width::new(15), 0x0);
-            let v2723 = b.cmp(CmpOp::Eq, v2720, v2722);
-            let v2725 = b.konst(Width::new(64), 0x0);
-            let v2726 = b.cmp(CmpOp::Eq, v2721, v2725);
-            let v2730 = b.konst(Width::new(2), 0x1);
-            let v2731 = b.konst(Width::new(2), 0x2);
-            let v2732 = b.select(v2726, v2730, v2731);
-            let v2735 = b.konst(Width::new(15), 0x7fff);
-            let v2736 = b.cmp(CmpOp::Eq, v2720, v2735);
-            let v2740 = b.extract(v2721, 63, Width::new(1));
-            let v2741 = b.konst(Width::new(1), 0x0);
-            let v2742 = b.cmp(CmpOp::Eq, v2740, v2741);
-            let v2746 = b.konst(Width::new(2), 0x2);
-            let v2747 = b.konst(Width::new(2), 0x0);
-            let v2748 = b.select(v2742, v2746, v2747);
-            let v2749 = b.konst(Width::new(2), 0x2);
-            let v2750 = b.select(v2736, v2749, v2748);
-            let v2751 = b.select(v2723, v2732, v2750);
-            let v2752 = b.zext(v2751, Width::new(16));
-            let v2753 = b.konst(Width::new(128), 8u128);
-            let v2754 = b.bin(BinOp::Shl, v2752, v2753);
-            let v2755 = b.bin(BinOp::Or, v2719, v2754);
-            let v2757 = b.select(v2717, v2755, v2712);
-            let v2758 = b.konst(Width::new(128), 10u128);
-            let v2759 = b.bin(BinOp::LShr, v2757, v2758);
-            let v2760 = b.extract(v2759, 0, Width::new(2));
-            let v2761 = b.konst(Width::new(2), 0x3);
-            let v2762 = b.cmp(CmpOp::Ne, v2760, v2761);
-            let v2763 = b.konst(Width::new(16), 0xf3ff);
-            let v2764 = b.bin(BinOp::And, v2757, v2763);
-            let v2765 = b.extract(v2306, 64, Width::new(15));
-            let v2766 = b.extract(v2306, 0, Width::new(64));
-            let v2767 = b.konst(Width::new(15), 0x0);
-            let v2768 = b.cmp(CmpOp::Eq, v2765, v2767);
-            let v2770 = b.konst(Width::new(64), 0x0);
-            let v2771 = b.cmp(CmpOp::Eq, v2766, v2770);
-            let v2775 = b.konst(Width::new(2), 0x1);
-            let v2776 = b.konst(Width::new(2), 0x2);
-            let v2777 = b.select(v2771, v2775, v2776);
-            let v2780 = b.konst(Width::new(15), 0x7fff);
-            let v2781 = b.cmp(CmpOp::Eq, v2765, v2780);
-            let v2785 = b.extract(v2766, 63, Width::new(1));
-            let v2786 = b.konst(Width::new(1), 0x0);
-            let v2787 = b.cmp(CmpOp::Eq, v2785, v2786);
-            let v2791 = b.konst(Width::new(2), 0x2);
-            let v2792 = b.konst(Width::new(2), 0x0);
-            let v2793 = b.select(v2787, v2791, v2792);
-            let v2794 = b.konst(Width::new(2), 0x2);
-            let v2795 = b.select(v2781, v2794, v2793);
-            let v2796 = b.select(v2768, v2777, v2795);
-            let v2797 = b.zext(v2796, Width::new(16));
-            let v2798 = b.konst(Width::new(128), 10u128);
-            let v2799 = b.bin(BinOp::Shl, v2797, v2798);
-            let v2800 = b.bin(BinOp::Or, v2764, v2799);
-            let v2802 = b.select(v2762, v2800, v2757);
-            let v2803 = b.konst(Width::new(128), 12u128);
-            let v2804 = b.bin(BinOp::LShr, v2802, v2803);
-            let v2805 = b.extract(v2804, 0, Width::new(2));
-            let v2806 = b.konst(Width::new(2), 0x3);
-            let v2807 = b.cmp(CmpOp::Ne, v2805, v2806);
-            let v2808 = b.konst(Width::new(16), 0xcfff);
-            let v2809 = b.bin(BinOp::And, v2802, v2808);
-            let v2810 = b.extract(v2307, 64, Width::new(15));
-            let v2811 = b.extract(v2307, 0, Width::new(64));
-            let v2812 = b.konst(Width::new(15), 0x0);
-            let v2813 = b.cmp(CmpOp::Eq, v2810, v2812);
-            let v2815 = b.konst(Width::new(64), 0x0);
-            let v2816 = b.cmp(CmpOp::Eq, v2811, v2815);
-            let v2820 = b.konst(Width::new(2), 0x1);
-            let v2821 = b.konst(Width::new(2), 0x2);
-            let v2822 = b.select(v2816, v2820, v2821);
-            let v2825 = b.konst(Width::new(15), 0x7fff);
-            let v2826 = b.cmp(CmpOp::Eq, v2810, v2825);
-            let v2830 = b.extract(v2811, 63, Width::new(1));
-            let v2831 = b.konst(Width::new(1), 0x0);
-            let v2832 = b.cmp(CmpOp::Eq, v2830, v2831);
-            let v2836 = b.konst(Width::new(2), 0x2);
-            let v2837 = b.konst(Width::new(2), 0x0);
-            let v2838 = b.select(v2832, v2836, v2837);
-            let v2839 = b.konst(Width::new(2), 0x2);
-            let v2840 = b.select(v2826, v2839, v2838);
-            let v2841 = b.select(v2813, v2822, v2840);
-            let v2842 = b.zext(v2841, Width::new(16));
-            let v2843 = b.konst(Width::new(128), 12u128);
-            let v2844 = b.bin(BinOp::Shl, v2842, v2843);
-            let v2845 = b.bin(BinOp::Or, v2809, v2844);
-            let v2847 = b.select(v2807, v2845, v2802);
-            let v2848 = b.konst(Width::new(128), 14u128);
-            let v2849 = b.bin(BinOp::LShr, v2847, v2848);
-            let v2850 = b.extract(v2849, 0, Width::new(2));
-            let v2851 = b.konst(Width::new(2), 0x3);
-            let v2852 = b.cmp(CmpOp::Ne, v2850, v2851);
-            let v2853 = b.konst(Width::new(16), 0x3fff);
-            let v2854 = b.bin(BinOp::And, v2847, v2853);
-            let v2855 = b.extract(v2308, 64, Width::new(15));
-            let v2856 = b.extract(v2308, 0, Width::new(64));
-            let v2857 = b.konst(Width::new(15), 0x0);
-            let v2858 = b.cmp(CmpOp::Eq, v2855, v2857);
-            let v2860 = b.konst(Width::new(64), 0x0);
-            let v2861 = b.cmp(CmpOp::Eq, v2856, v2860);
-            let v2865 = b.konst(Width::new(2), 0x1);
-            let v2866 = b.konst(Width::new(2), 0x2);
-            let v2867 = b.select(v2861, v2865, v2866);
-            let v2870 = b.konst(Width::new(15), 0x7fff);
-            let v2871 = b.cmp(CmpOp::Eq, v2855, v2870);
-            let v2875 = b.extract(v2856, 63, Width::new(1));
-            let v2876 = b.konst(Width::new(1), 0x0);
-            let v2877 = b.cmp(CmpOp::Eq, v2875, v2876);
-            let v2881 = b.konst(Width::new(2), 0x2);
-            let v2882 = b.konst(Width::new(2), 0x0);
-            let v2883 = b.select(v2877, v2881, v2882);
-            let v2884 = b.konst(Width::new(2), 0x2);
-            let v2885 = b.select(v2871, v2884, v2883);
-            let v2886 = b.select(v2858, v2867, v2885);
-            let v2887 = b.zext(v2886, Width::new(16));
-            let v2888 = b.konst(Width::new(128), 14u128);
-            let v2889 = b.bin(BinOp::Shl, v2887, v2888);
-            let v2890 = b.bin(BinOp::Or, v2854, v2889);
-            let v2892 = b.select(v2852, v2890, v2847);
-            let v2893 = b.concat(v2530, v2531);
-            if s2293 {
+            let v2532 = st.undefined(b, 16);
+            let v2533 = b.concat(v2530, v2531);
+            let v2534 = st.get(b, regs::FTW);
+            let v2535 = b.konst(Width::new(128), 0u128);
+            let v2536 = b.bin(BinOp::LShr, v2534, v2535);
+            let v2537 = b.extract(v2536, 0, Width::new(2));
+            let v2538 = b.konst(Width::new(2), 0x3);
+            let v2539 = b.cmp(CmpOp::Ne, v2537, v2538);
+            let v2540 = b.konst(Width::new(16), 0xfffc);
+            let v2541 = b.bin(BinOp::And, v2534, v2540);
+            let v2542 = b.extract(v2303, 64, Width::new(15));
+            let v2543 = b.extract(v2303, 0, Width::new(64));
+            let v2544 = b.konst(Width::new(15), 0x0);
+            let v2545 = b.cmp(CmpOp::Eq, v2542, v2544);
+            let v2547 = b.konst(Width::new(64), 0x0);
+            let v2548 = b.cmp(CmpOp::Eq, v2543, v2547);
+            let v2552 = b.konst(Width::new(2), 0x1);
+            let v2553 = b.konst(Width::new(2), 0x2);
+            let v2554 = b.select(v2548, v2552, v2553);
+            let v2557 = b.konst(Width::new(15), 0x7fff);
+            let v2558 = b.cmp(CmpOp::Eq, v2542, v2557);
+            let v2562 = b.extract(v2543, 63, Width::new(1));
+            let v2563 = b.konst(Width::new(1), 0x0);
+            let v2564 = b.cmp(CmpOp::Eq, v2562, v2563);
+            let v2568 = b.konst(Width::new(2), 0x2);
+            let v2569 = b.konst(Width::new(2), 0x0);
+            let v2570 = b.select(v2564, v2568, v2569);
+            let v2571 = b.konst(Width::new(2), 0x2);
+            let v2572 = b.select(v2558, v2571, v2570);
+            let v2573 = b.select(v2545, v2554, v2572);
+            let v2574 = b.zext(v2573, Width::new(16));
+            let v2575 = b.konst(Width::new(128), 0u128);
+            let v2576 = b.bin(BinOp::Shl, v2574, v2575);
+            let v2577 = b.bin(BinOp::Or, v2541, v2576);
+            let v2579 = b.select(v2539, v2577, v2534);
+            let v2580 = b.konst(Width::new(128), 2u128);
+            let v2581 = b.bin(BinOp::LShr, v2579, v2580);
+            let v2582 = b.extract(v2581, 0, Width::new(2));
+            let v2583 = b.konst(Width::new(2), 0x3);
+            let v2584 = b.cmp(CmpOp::Ne, v2582, v2583);
+            let v2585 = b.konst(Width::new(16), 0xfff3);
+            let v2586 = b.bin(BinOp::And, v2579, v2585);
+            let v2587 = b.extract(v2304, 64, Width::new(15));
+            let v2588 = b.extract(v2304, 0, Width::new(64));
+            let v2589 = b.konst(Width::new(15), 0x0);
+            let v2590 = b.cmp(CmpOp::Eq, v2587, v2589);
+            let v2592 = b.konst(Width::new(64), 0x0);
+            let v2593 = b.cmp(CmpOp::Eq, v2588, v2592);
+            let v2597 = b.konst(Width::new(2), 0x1);
+            let v2598 = b.konst(Width::new(2), 0x2);
+            let v2599 = b.select(v2593, v2597, v2598);
+            let v2602 = b.konst(Width::new(15), 0x7fff);
+            let v2603 = b.cmp(CmpOp::Eq, v2587, v2602);
+            let v2607 = b.extract(v2588, 63, Width::new(1));
+            let v2608 = b.konst(Width::new(1), 0x0);
+            let v2609 = b.cmp(CmpOp::Eq, v2607, v2608);
+            let v2613 = b.konst(Width::new(2), 0x2);
+            let v2614 = b.konst(Width::new(2), 0x0);
+            let v2615 = b.select(v2609, v2613, v2614);
+            let v2616 = b.konst(Width::new(2), 0x2);
+            let v2617 = b.select(v2603, v2616, v2615);
+            let v2618 = b.select(v2590, v2599, v2617);
+            let v2619 = b.zext(v2618, Width::new(16));
+            let v2620 = b.konst(Width::new(128), 2u128);
+            let v2621 = b.bin(BinOp::Shl, v2619, v2620);
+            let v2622 = b.bin(BinOp::Or, v2586, v2621);
+            let v2624 = b.select(v2584, v2622, v2579);
+            let v2625 = b.konst(Width::new(128), 4u128);
+            let v2626 = b.bin(BinOp::LShr, v2624, v2625);
+            let v2627 = b.extract(v2626, 0, Width::new(2));
+            let v2628 = b.konst(Width::new(2), 0x3);
+            let v2629 = b.cmp(CmpOp::Ne, v2627, v2628);
+            let v2630 = b.konst(Width::new(16), 0xffcf);
+            let v2631 = b.bin(BinOp::And, v2624, v2630);
+            let v2632 = b.extract(v2305, 64, Width::new(15));
+            let v2633 = b.extract(v2305, 0, Width::new(64));
+            let v2634 = b.konst(Width::new(15), 0x0);
+            let v2635 = b.cmp(CmpOp::Eq, v2632, v2634);
+            let v2637 = b.konst(Width::new(64), 0x0);
+            let v2638 = b.cmp(CmpOp::Eq, v2633, v2637);
+            let v2642 = b.konst(Width::new(2), 0x1);
+            let v2643 = b.konst(Width::new(2), 0x2);
+            let v2644 = b.select(v2638, v2642, v2643);
+            let v2647 = b.konst(Width::new(15), 0x7fff);
+            let v2648 = b.cmp(CmpOp::Eq, v2632, v2647);
+            let v2652 = b.extract(v2633, 63, Width::new(1));
+            let v2653 = b.konst(Width::new(1), 0x0);
+            let v2654 = b.cmp(CmpOp::Eq, v2652, v2653);
+            let v2658 = b.konst(Width::new(2), 0x2);
+            let v2659 = b.konst(Width::new(2), 0x0);
+            let v2660 = b.select(v2654, v2658, v2659);
+            let v2661 = b.konst(Width::new(2), 0x2);
+            let v2662 = b.select(v2648, v2661, v2660);
+            let v2663 = b.select(v2635, v2644, v2662);
+            let v2664 = b.zext(v2663, Width::new(16));
+            let v2665 = b.konst(Width::new(128), 4u128);
+            let v2666 = b.bin(BinOp::Shl, v2664, v2665);
+            let v2667 = b.bin(BinOp::Or, v2631, v2666);
+            let v2669 = b.select(v2629, v2667, v2624);
+            let v2670 = b.konst(Width::new(128), 6u128);
+            let v2671 = b.bin(BinOp::LShr, v2669, v2670);
+            let v2672 = b.extract(v2671, 0, Width::new(2));
+            let v2673 = b.konst(Width::new(2), 0x3);
+            let v2674 = b.cmp(CmpOp::Ne, v2672, v2673);
+            let v2675 = b.konst(Width::new(16), 0xff3f);
+            let v2676 = b.bin(BinOp::And, v2669, v2675);
+            let v2677 = b.extract(v2306, 64, Width::new(15));
+            let v2678 = b.extract(v2306, 0, Width::new(64));
+            let v2679 = b.konst(Width::new(15), 0x0);
+            let v2680 = b.cmp(CmpOp::Eq, v2677, v2679);
+            let v2682 = b.konst(Width::new(64), 0x0);
+            let v2683 = b.cmp(CmpOp::Eq, v2678, v2682);
+            let v2687 = b.konst(Width::new(2), 0x1);
+            let v2688 = b.konst(Width::new(2), 0x2);
+            let v2689 = b.select(v2683, v2687, v2688);
+            let v2692 = b.konst(Width::new(15), 0x7fff);
+            let v2693 = b.cmp(CmpOp::Eq, v2677, v2692);
+            let v2697 = b.extract(v2678, 63, Width::new(1));
+            let v2698 = b.konst(Width::new(1), 0x0);
+            let v2699 = b.cmp(CmpOp::Eq, v2697, v2698);
+            let v2703 = b.konst(Width::new(2), 0x2);
+            let v2704 = b.konst(Width::new(2), 0x0);
+            let v2705 = b.select(v2699, v2703, v2704);
+            let v2706 = b.konst(Width::new(2), 0x2);
+            let v2707 = b.select(v2693, v2706, v2705);
+            let v2708 = b.select(v2680, v2689, v2707);
+            let v2709 = b.zext(v2708, Width::new(16));
+            let v2710 = b.konst(Width::new(128), 6u128);
+            let v2711 = b.bin(BinOp::Shl, v2709, v2710);
+            let v2712 = b.bin(BinOp::Or, v2676, v2711);
+            let v2714 = b.select(v2674, v2712, v2669);
+            let v2715 = b.konst(Width::new(128), 8u128);
+            let v2716 = b.bin(BinOp::LShr, v2714, v2715);
+            let v2717 = b.extract(v2716, 0, Width::new(2));
+            let v2718 = b.konst(Width::new(2), 0x3);
+            let v2719 = b.cmp(CmpOp::Ne, v2717, v2718);
+            let v2720 = b.konst(Width::new(16), 0xfcff);
+            let v2721 = b.bin(BinOp::And, v2714, v2720);
+            let v2722 = b.extract(v2307, 64, Width::new(15));
+            let v2723 = b.extract(v2307, 0, Width::new(64));
+            let v2724 = b.konst(Width::new(15), 0x0);
+            let v2725 = b.cmp(CmpOp::Eq, v2722, v2724);
+            let v2727 = b.konst(Width::new(64), 0x0);
+            let v2728 = b.cmp(CmpOp::Eq, v2723, v2727);
+            let v2732 = b.konst(Width::new(2), 0x1);
+            let v2733 = b.konst(Width::new(2), 0x2);
+            let v2734 = b.select(v2728, v2732, v2733);
+            let v2737 = b.konst(Width::new(15), 0x7fff);
+            let v2738 = b.cmp(CmpOp::Eq, v2722, v2737);
+            let v2742 = b.extract(v2723, 63, Width::new(1));
+            let v2743 = b.konst(Width::new(1), 0x0);
+            let v2744 = b.cmp(CmpOp::Eq, v2742, v2743);
+            let v2748 = b.konst(Width::new(2), 0x2);
+            let v2749 = b.konst(Width::new(2), 0x0);
+            let v2750 = b.select(v2744, v2748, v2749);
+            let v2751 = b.konst(Width::new(2), 0x2);
+            let v2752 = b.select(v2738, v2751, v2750);
+            let v2753 = b.select(v2725, v2734, v2752);
+            let v2754 = b.zext(v2753, Width::new(16));
+            let v2755 = b.konst(Width::new(128), 8u128);
+            let v2756 = b.bin(BinOp::Shl, v2754, v2755);
+            let v2757 = b.bin(BinOp::Or, v2721, v2756);
+            let v2759 = b.select(v2719, v2757, v2714);
+            let v2760 = b.konst(Width::new(128), 10u128);
+            let v2761 = b.bin(BinOp::LShr, v2759, v2760);
+            let v2762 = b.extract(v2761, 0, Width::new(2));
+            let v2763 = b.konst(Width::new(2), 0x3);
+            let v2764 = b.cmp(CmpOp::Ne, v2762, v2763);
+            let v2765 = b.konst(Width::new(16), 0xf3ff);
+            let v2766 = b.bin(BinOp::And, v2759, v2765);
+            let v2767 = b.extract(v2308, 64, Width::new(15));
+            let v2768 = b.extract(v2308, 0, Width::new(64));
+            let v2769 = b.konst(Width::new(15), 0x0);
+            let v2770 = b.cmp(CmpOp::Eq, v2767, v2769);
+            let v2772 = b.konst(Width::new(64), 0x0);
+            let v2773 = b.cmp(CmpOp::Eq, v2768, v2772);
+            let v2777 = b.konst(Width::new(2), 0x1);
+            let v2778 = b.konst(Width::new(2), 0x2);
+            let v2779 = b.select(v2773, v2777, v2778);
+            let v2782 = b.konst(Width::new(15), 0x7fff);
+            let v2783 = b.cmp(CmpOp::Eq, v2767, v2782);
+            let v2787 = b.extract(v2768, 63, Width::new(1));
+            let v2788 = b.konst(Width::new(1), 0x0);
+            let v2789 = b.cmp(CmpOp::Eq, v2787, v2788);
+            let v2793 = b.konst(Width::new(2), 0x2);
+            let v2794 = b.konst(Width::new(2), 0x0);
+            let v2795 = b.select(v2789, v2793, v2794);
+            let v2796 = b.konst(Width::new(2), 0x2);
+            let v2797 = b.select(v2783, v2796, v2795);
+            let v2798 = b.select(v2770, v2779, v2797);
+            let v2799 = b.zext(v2798, Width::new(16));
+            let v2800 = b.konst(Width::new(128), 10u128);
+            let v2801 = b.bin(BinOp::Shl, v2799, v2800);
+            let v2802 = b.bin(BinOp::Or, v2766, v2801);
+            let v2804 = b.select(v2764, v2802, v2759);
+            let v2805 = b.konst(Width::new(128), 12u128);
+            let v2806 = b.bin(BinOp::LShr, v2804, v2805);
+            let v2807 = b.extract(v2806, 0, Width::new(2));
+            let v2808 = b.konst(Width::new(2), 0x3);
+            let v2809 = b.cmp(CmpOp::Ne, v2807, v2808);
+            let v2810 = b.konst(Width::new(16), 0xcfff);
+            let v2811 = b.bin(BinOp::And, v2804, v2810);
+            let v2812 = b.extract(v2309, 64, Width::new(15));
+            let v2813 = b.extract(v2309, 0, Width::new(64));
+            let v2814 = b.konst(Width::new(15), 0x0);
+            let v2815 = b.cmp(CmpOp::Eq, v2812, v2814);
+            let v2817 = b.konst(Width::new(64), 0x0);
+            let v2818 = b.cmp(CmpOp::Eq, v2813, v2817);
+            let v2822 = b.konst(Width::new(2), 0x1);
+            let v2823 = b.konst(Width::new(2), 0x2);
+            let v2824 = b.select(v2818, v2822, v2823);
+            let v2827 = b.konst(Width::new(15), 0x7fff);
+            let v2828 = b.cmp(CmpOp::Eq, v2812, v2827);
+            let v2832 = b.extract(v2813, 63, Width::new(1));
+            let v2833 = b.konst(Width::new(1), 0x0);
+            let v2834 = b.cmp(CmpOp::Eq, v2832, v2833);
+            let v2838 = b.konst(Width::new(2), 0x2);
+            let v2839 = b.konst(Width::new(2), 0x0);
+            let v2840 = b.select(v2834, v2838, v2839);
+            let v2841 = b.konst(Width::new(2), 0x2);
+            let v2842 = b.select(v2828, v2841, v2840);
+            let v2843 = b.select(v2815, v2824, v2842);
+            let v2844 = b.zext(v2843, Width::new(16));
+            let v2845 = b.konst(Width::new(128), 12u128);
+            let v2846 = b.bin(BinOp::Shl, v2844, v2845);
+            let v2847 = b.bin(BinOp::Or, v2811, v2846);
+            let v2849 = b.select(v2809, v2847, v2804);
+            let v2850 = b.konst(Width::new(128), 14u128);
+            let v2851 = b.bin(BinOp::LShr, v2849, v2850);
+            let v2852 = b.extract(v2851, 0, Width::new(2));
+            let v2853 = b.konst(Width::new(2), 0x3);
+            let v2854 = b.cmp(CmpOp::Ne, v2852, v2853);
+            let v2855 = b.konst(Width::new(16), 0x3fff);
+            let v2856 = b.bin(BinOp::And, v2849, v2855);
+            let v2857 = b.extract(v2310, 64, Width::new(15));
+            let v2858 = b.extract(v2310, 0, Width::new(64));
+            let v2859 = b.konst(Width::new(15), 0x0);
+            let v2860 = b.cmp(CmpOp::Eq, v2857, v2859);
+            let v2862 = b.konst(Width::new(64), 0x0);
+            let v2863 = b.cmp(CmpOp::Eq, v2858, v2862);
+            let v2867 = b.konst(Width::new(2), 0x1);
+            let v2868 = b.konst(Width::new(2), 0x2);
+            let v2869 = b.select(v2863, v2867, v2868);
+            let v2872 = b.konst(Width::new(15), 0x7fff);
+            let v2873 = b.cmp(CmpOp::Eq, v2857, v2872);
+            let v2877 = b.extract(v2858, 63, Width::new(1));
+            let v2878 = b.konst(Width::new(1), 0x0);
+            let v2879 = b.cmp(CmpOp::Eq, v2877, v2878);
+            let v2883 = b.konst(Width::new(2), 0x2);
+            let v2884 = b.konst(Width::new(2), 0x0);
+            let v2885 = b.select(v2879, v2883, v2884);
+            let v2886 = b.konst(Width::new(2), 0x2);
+            let v2887 = b.select(v2873, v2886, v2885);
+            let v2888 = b.select(v2860, v2869, v2887);
+            let v2889 = b.zext(v2888, Width::new(16));
+            let v2890 = b.konst(Width::new(128), 14u128);
+            let v2891 = b.bin(BinOp::Shl, v2889, v2890);
+            let v2892 = b.bin(BinOp::Or, v2856, v2891);
+            let v2894 = b.select(v2854, v2892, v2849);
+            let v2895 = b.concat(v2532, v2533);
+            if s2295 {
                 st.unmeasured("OpDD/x87_save_env#2")?;
             }
-            let v2894 = st.undefined(b, 16);
-            let v2895 = b.concat(v2892, v2893);
-            let v2896 = {
+            let v2896 = st.undefined(b, 16);
+            let v2897 = b.concat(v2894, v2895);
+            let v2898 = {
                 let x = st.get(b, regs::FIP);
                 b.zext(x, Width::new(64))
             };
-            let v2897 = b.extract(v2896, 0, Width::new(32));
-            let v2898 = b.konst(Width::new(96), 0x0);
-            let v2899 = b.concat(v2898, v2897);
-            let v2900 = b.concat(v2894, v2895);
-            let v2901 = st.get(b, regs::FCS);
-            let v2902 = b.extract(v2899, 48, Width::new(80));
-            let v2903 = b.concat(v2902, v2901);
-            let v2904 = b.extract(v2899, 0, Width::new(32));
-            let v2905 = b.concat(v2904, v2900);
-            let v2906 = st.get(b, regs::FOP);
-            let v2907 = b.extract(v2903, 27, Width::new(69));
-            let v2908 = b.concat(v2907, v2906);
-            let v2909 = b.extract(v2903, 0, Width::new(16));
-            let v2910 = {
+            let v2899 = b.extract(v2898, 0, Width::new(32));
+            let v2900 = b.konst(Width::new(96), 0x0);
+            let v2901 = b.concat(v2900, v2899);
+            let v2902 = b.concat(v2896, v2897);
+            let v2903 = st.get(b, regs::FCS);
+            let v2904 = b.extract(v2901, 48, Width::new(80));
+            let v2905 = b.concat(v2904, v2903);
+            let v2906 = b.extract(v2901, 0, Width::new(32));
+            let v2907 = b.concat(v2906, v2902);
+            let v2908 = st.get(b, regs::FOP);
+            let v2909 = b.extract(v2905, 27, Width::new(69));
+            let v2910 = b.concat(v2909, v2908);
+            let v2911 = b.extract(v2905, 0, Width::new(16));
+            let v2912 = {
                 let x = st.get(b, regs::FDP);
                 b.zext(x, Width::new(64))
             };
-            let v2911 = b.extract(v2910, 0, Width::new(32));
-            let v2912 = b.extract(v2908, 48, Width::new(32));
-            let v2913 = b.concat(v2912, v2911);
-            let v2914 = b.extract(v2908, 0, Width::new(16));
-            let v2915 = st.get(b, regs::FDS);
-            let v2916 = b.extract(v2913, 48, Width::new(16));
-            let v2917 = b.concat(v2916, v2915);
-            let v2918 = b.extract(v2913, 0, Width::new(32));
-            if s2293 {
+            let v2913 = b.extract(v2912, 0, Width::new(32));
+            let v2914 = b.extract(v2910, 48, Width::new(32));
+            let v2915 = b.concat(v2914, v2913);
+            let v2916 = b.extract(v2910, 0, Width::new(16));
+            let v2917 = st.get(b, regs::FDS);
+            let v2918 = b.extract(v2915, 48, Width::new(16));
+            let v2919 = b.concat(v2918, v2917);
+            let v2920 = b.extract(v2915, 0, Width::new(32));
+            if s2295 {
                 st.unmeasured("OpDD/x87_save_env#3")?;
             }
-            let v2919 = st.undefined(b, 16);
-            let v2920 = b.extract(v2917, 0, Width::new(16));
-            let v2921 = st.seg_base(b, (s20) as u32);
-            let v2922 = b.bin(BinOp::Add, v21, v2921);
-            let v2923 = b.extract(v2922, 0, Width::new(32));
-            let v2924 = b.zext(v2923, Width::new(64));
-            let a2925 = {
-                let k = b.konst(Width::new(64), 0u128);
-                b.add(v2924, k)
-            };
-            if s2293 {
-                st.store(b, a2925, v2525, None);
-            }
-            let a2926 = {
-                let k = b.konst(Width::new(64), 10u128);
-                b.add(v2924, k)
-            };
-            if s2293 {
-                st.store(b, a2926, v2497, None);
-            }
+            let v2921 = st.undefined(b, 16);
+            let v2922 = b.extract(v2919, 0, Width::new(16));
+            let v2923 = st.seg_base(b, (s20) as u32);
+            let v2924 = b.bin(BinOp::Add, v21, v2923);
+            let v2925 = b.extract(v2924, 0, Width::new(32));
+            let v2926 = b.zext(v2925, Width::new(64));
             let a2927 = {
-                let k = b.konst(Width::new(64), 20u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 0u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2927, v2469, None);
+            if s2295 {
+                st.store(b, a2927, v2907, None);
             }
             let a2928 = {
-                let k = b.konst(Width::new(64), 30u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 16u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2928, v2441, None);
+            if s2295 {
+                st.store(b, a2928, v2911, None);
             }
             let a2929 = {
-                let k = b.konst(Width::new(64), 40u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 18u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2929, v2413, None);
+            if s2295 {
+                st.store(b, a2929, v2916, None);
             }
             let a2930 = {
-                let k = b.konst(Width::new(64), 50u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 20u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2930, v2385, None);
+            if s2295 {
+                st.store(b, a2930, v2920, None);
             }
             let a2931 = {
-                let k = b.konst(Width::new(64), 60u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 24u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2931, v2357, None);
+            if s2295 {
+                st.store(b, a2931, v2922, None);
             }
             let a2932 = {
-                let k = b.konst(Width::new(64), 70u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 26u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2932, v2329, None);
+            if s2295 {
+                st.store(b, a2932, v2921, None);
             }
             let a2933 = {
-                let k = b.konst(Width::new(64), 80u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 28u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2933, v2919, None);
+            if s2295 {
+                st.store(b, a2933, v2331, None);
             }
             let a2934 = {
-                let k = b.konst(Width::new(64), 82u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 38u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2934, v2920, None);
+            if s2295 {
+                st.store(b, a2934, v2359, None);
             }
             let a2935 = {
-                let k = b.konst(Width::new(64), 84u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 48u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2935, v2918, None);
+            if s2295 {
+                st.store(b, a2935, v2387, None);
             }
             let a2936 = {
-                let k = b.konst(Width::new(64), 88u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 58u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2936, v2914, None);
+            if s2295 {
+                st.store(b, a2936, v2415, None);
             }
             let a2937 = {
-                let k = b.konst(Width::new(64), 90u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 68u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2937, v2909, None);
+            if s2295 {
+                st.store(b, a2937, v2443, None);
             }
             let a2938 = {
-                let k = b.konst(Width::new(64), 92u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 78u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2938, v2905, None);
+            if s2295 {
+                st.store(b, a2938, v2471, None);
             }
-            let v2947 = b.konst(Width::new(16), 0x37f);
-            if s1665 {
-                st.set(b, regs::FCW, v2947, None);
+            let a2939 = {
+                let k = b.konst(Width::new(64), 88u128);
+                b.add(v2926, k)
+            };
+            if s2295 {
+                st.store(b, a2939, v2499, None);
             }
-            let v2948 = b.konst(Width::new(16), 0x0);
-            if s1665 {
-                st.set(b, regs::FSW, v2948, None);
+            let a2940 = {
+                let k = b.konst(Width::new(64), 98u128);
+                b.add(v2926, k)
+            };
+            if s2295 {
+                st.store(b, a2940, v2527, None);
             }
-            let v2949 = b.konst(Width::new(16), 0xffff);
-            if s1665 {
-                st.set(b, regs::FTW, v2949, None);
+            let v2949 = b.konst(Width::new(16), 0x37f);
+            if s1667 {
+                st.set(b, regs::FCW, v2949, None);
             }
-            let v2950 = b.konst(Width::new(32), 0x0);
-            if s1665 {
-                st.set(b, regs::FIP, v2950, None);
+            let v2950 = b.konst(Width::new(16), 0x0);
+            if s1667 {
+                st.set(b, regs::FSW, v2950, None);
             }
-            let v2951 = b.konst(Width::new(16), 0x0);
-            if s1665 {
-                st.set(b, regs::FCS, v2951, None);
+            let v2951 = b.konst(Width::new(16), 0xffff);
+            if s1667 {
+                st.set(b, regs::FTW, v2951, None);
             }
-            let v2952 = b.konst(Width::new(11), 0x0);
-            if s1665 {
-                st.set(b, regs::FOP, v2952, None);
+            let v2952 = b.konst(Width::new(32), 0x0);
+            if s1667 {
+                st.set(b, regs::FIP, v2952, None);
             }
-            let v2953 = b.konst(Width::new(32), 0x0);
-            if s1665 {
-                st.set(b, regs::FDP, v2953, None);
+            let v2953 = b.konst(Width::new(16), 0x0);
+            if s1667 {
+                st.set(b, regs::FCS, v2953, None);
             }
-            let v2954 = b.konst(Width::new(16), 0x0);
-            if s1665 {
-                st.set(b, regs::FDS, v2954, None);
+            let v2954 = b.konst(Width::new(11), 0x0);
+            if s1667 {
+                st.set(b, regs::FOP, v2954, None);
             }
-            let s2955: bool = !s1664;
-            let s2956: bool = s1663 && s2955;
-            let s2957: bool = s383 == (7i128);
-            let s2958: bool = s2956 && s2957;
-            let v2959 = st.get(b, regs::FSW);
-            let v2960 = st.seg_base(b, (s20) as u32);
-            let v2961 = b.bin(BinOp::Add, v21, v2960);
-            let v2962 = b.extract(v2961, 0, Width::new(32));
-            let v2963 = b.zext(v2962, Width::new(64));
-            if s2958 {
-                st.store(b, v2963, v2959, None);
+            let v2955 = b.konst(Width::new(32), 0x0);
+            if s1667 {
+                st.set(b, regs::FDP, v2955, None);
             }
-            let v3017 = b.konst(Width::new(1), 0);
-            let v3018 = if s806 { v893 } else { v3017 };
-            let v3028 = if s709 { v796 } else { v3018 };
-            let v3038 = if s569 { v656 } else { v3028 };
-            let v3048 = if s386 { v566 } else { v3038 };
-            let v3058 = if s147 { v302 } else { v3048 };
-            let s3059: u128 = (s9 >> 3) & 0x7;
-            let s3060: i128 = s3059 as i128;
-            let s3061: u128 = (s9 >> 6) & 0x3;
-            let s3062: bool = s3061 != 0x3u128;
-            let s3218: i128 = s19 as i128;
-            let s3219: bool = s3218 == (217i128);
-            let s3221: bool = s3060 >= (4i128);
-            let s3224: bool = s3060 == (2i128);
-            let s3225: bool = s9 == 0xe5u128;
-            let s3226: bool = s9 == 0xf5u128;
-            let s3227: bool = s9 == 0xf8u128;
-            let s3228: bool = s3226 || s3227;
-            let s3229: bool = s3225 || s3228;
-            let s3230: bool = s3224 || s3229;
-            let s3231: bool = if s3062 { s3221 } else { s3230 };
-            let s3233: bool = s3218 == (218i128);
-            let s3235: bool = !s3062;
-            let s3236: bool = s3060 <= (3i128);
-            let s3237: bool = s3235 && s3236;
-            let s3240: bool = s3218 == (219i128);
-            let s3242: bool = !s3062;
-            let s3243: bool = s3060 <= (6i128);
-            let s3244: bool = s3242 && s3243;
-            let s3247: bool = s3218 == (221i128);
-            let s3250: bool = s3060 >= (4i128);
-            let s3253: bool = if s3062 { s3250 } else { false };
-            let s3256: bool = s3218 == (223i128);
-            let s3258: bool = !s3062;
-            let s3259: bool = s3060 >= (1i128);
-            let s3260: bool = s3060 <= (6i128);
-            let s3261: bool = s3259 && s3260;
-            let s3262: bool = s3258 && s3261;
-            let s3265: bool = if s3256 { s3262 } else { false };
-            let s3266: bool = if s3247 { s3253 } else { s3265 };
-            let s3267: bool = if s3240 { s3244 } else { s3266 };
-            let s3268: bool = if s3233 { s3237 } else { s3267 };
-            let s3269: bool = if s3219 { s3231 } else { s3268 };
-            let v3270 = b.konst(Width::new(1), u128::from(s3269));
-            let v3271 = b.or(v3058, v3270);
-            let v3272 = b.not(v3271);
-            let v3273 = st.x87_c1(b);
-            let v3274 = st.get(b, regs::FSW);
-            let v3275 = b.extract(v3274, 10, Width::new(6));
-            let v3276 = b.concat(v3275, v3273);
-            let v3277 = b.extract(v3274, 0, Width::new(9));
-            let v3278 = b.concat(v3276, v3277);
-            st.set(b, regs::FSW, v3278, Some(v3272));
-            let s3300: u128 = (s9 >> 6) & 0x3;
-            let s3301: bool = s3300 != 0x3u128;
-            let s3302: u128 = (s9 >> 3) & 0x7;
-            let s3303: i128 = s3302 as i128;
-            let s3304: bool = s3303 == (4i128);
-            let s3305: bool = s3303 >= (6i128);
-            let s3306: bool = s3304 || s3305;
-            let s3307: bool = s3301 && s3306;
-            let s3308: bool = !s3307;
-            let s3309: u128 = (pc >> 0) & 0xffffffff;
-            let v3310 = b.konst(Width::new(32), s3309);
-            if s3308 {
-                st.set(b, regs::FIP, v3310, None);
+            let v2956 = b.konst(Width::new(16), 0x0);
+            if s1667 {
+                st.set(b, regs::FDS, v2956, None);
             }
-            let v3311 = st.get(b, regs::seg(0));
-            let v3312 = st.get(b, regs::seg(1));
-            let v3313 = st.get(b, regs::seg(2));
-            let v3314 = st.get(b, regs::seg(3));
-            let v3315 = st.get(b, regs::seg(4));
-            let v3316 = st.get(b, regs::seg(5));
-            if s3308 {
-                st.set(b, regs::FCS, v3312, None);
+            let s2957: bool = !s1666;
+            let s2958: bool = s1665 && s2957;
+            let s2959: bool = s383 == (7i128);
+            let s2960: bool = s2958 && s2959;
+            let v2961 = st.get(b, regs::FSW);
+            let v2962 = st.seg_base(b, (s20) as u32);
+            let v2963 = b.bin(BinOp::Add, v21, v2962);
+            let v2964 = b.extract(v2963, 0, Width::new(32));
+            let v2965 = b.zext(v2964, Width::new(64));
+            if s2960 {
+                st.store(b, v2965, v2961, None);
             }
-            let s3317: u128 = (0x5u128 << 8) | s9;
-            let v3318 = b.konst(Width::new(11), s3317);
-            if s3308 {
-                st.set(b, regs::FOP, v3318, None);
+            let v3019 = b.konst(Width::new(1), 0);
+            let v3020 = if s806 { v893 } else { v3019 };
+            let v3030 = if s709 { v796 } else { v3020 };
+            let v3040 = if s569 { v656 } else { v3030 };
+            let v3050 = if s386 { v566 } else { v3040 };
+            let v3060 = if s147 { v302 } else { v3050 };
+            let s3061: u128 = (s9 >> 3) & 0x7;
+            let s3062: i128 = s3061 as i128;
+            let s3063: u128 = (s9 >> 6) & 0x3;
+            let s3064: bool = s3063 != 0x3u128;
+            let s3220: i128 = s19 as i128;
+            let s3221: bool = s3220 == (217i128);
+            let s3223: bool = s3062 >= (4i128);
+            let s3226: bool = s3062 == (2i128);
+            let s3227: bool = s9 == 0xe5u128;
+            let s3228: bool = s9 == 0xf5u128;
+            let s3229: bool = s9 == 0xf8u128;
+            let s3230: bool = s3228 || s3229;
+            let s3231: bool = s3227 || s3230;
+            let s3232: bool = s3226 || s3231;
+            let s3233: bool = if s3064 { s3223 } else { s3232 };
+            let s3235: bool = s3220 == (218i128);
+            let s3237: bool = !s3064;
+            let s3238: bool = s3062 <= (3i128);
+            let s3239: bool = s3237 && s3238;
+            let s3242: bool = s3220 == (219i128);
+            let s3244: bool = !s3064;
+            let s3245: bool = s3062 <= (6i128);
+            let s3246: bool = s3244 && s3245;
+            let s3249: bool = s3220 == (221i128);
+            let s3252: bool = s3062 >= (4i128);
+            let s3255: bool = if s3064 { s3252 } else { false };
+            let s3258: bool = s3220 == (223i128);
+            let s3260: bool = !s3064;
+            let s3261: bool = s3062 >= (1i128);
+            let s3262: bool = s3062 <= (6i128);
+            let s3263: bool = s3261 && s3262;
+            let s3264: bool = s3260 && s3263;
+            let s3267: bool = if s3258 { s3264 } else { false };
+            let s3268: bool = if s3249 { s3255 } else { s3267 };
+            let s3269: bool = if s3242 { s3246 } else { s3268 };
+            let s3270: bool = if s3235 { s3239 } else { s3269 };
+            let s3271: bool = if s3221 { s3233 } else { s3270 };
+            let v3272 = b.konst(Width::new(1), u128::from(s3271));
+            let v3273 = b.or(v3060, v3272);
+            let v3274 = b.not(v3273);
+            let v3275 = st.x87_c1(b);
+            let v3276 = st.get(b, regs::FSW);
+            let v3277 = b.extract(v3276, 10, Width::new(6));
+            let v3278 = b.concat(v3277, v3275);
+            let v3279 = b.extract(v3276, 0, Width::new(9));
+            let v3280 = b.concat(v3278, v3279);
+            st.set(b, regs::FSW, v3280, Some(v3274));
+            let s3302: u128 = (s9 >> 6) & 0x3;
+            let s3303: bool = s3302 != 0x3u128;
+            let s3304: u128 = (s9 >> 3) & 0x7;
+            let s3305: i128 = s3304 as i128;
+            let s3306: bool = s3305 == (4i128);
+            let s3307: bool = s3305 >= (6i128);
+            let s3308: bool = s3306 || s3307;
+            let s3309: bool = s3303 && s3308;
+            let s3310: bool = !s3309;
+            let s3311: u128 = (pc >> 0) & 0xffffffff;
+            let v3312 = b.konst(Width::new(32), s3311);
+            if s3310 {
+                st.set(b, regs::FIP, v3312, None);
             }
-            let v3319 = b.extract(v21, 0, Width::new(32));
-            if s3308 {
-                st.set(b, regs::FDP, v3319, None);
+            let v3313 = st.get(b, regs::seg(0));
+            let v3314 = st.get(b, regs::seg(1));
+            let v3315 = st.get(b, regs::seg(2));
+            let v3316 = st.get(b, regs::seg(3));
+            let v3317 = st.get(b, regs::seg(4));
+            let v3318 = st.get(b, regs::seg(5));
+            if s3310 {
+                st.set(b, regs::FCS, v3314, None);
             }
-            let s3320: bool = s20 == (4i128);
-            let v3321 = if s3320 { v3315 } else { v3316 };
-            let s3322: bool = s20 == (3i128);
-            let v3323 = if s3322 { v3314 } else { v3321 };
-            let s3324: bool = s20 == (2i128);
-            let v3325 = if s3324 { v3313 } else { v3323 };
-            let s3326: bool = s20 == (1i128);
-            let v3327 = if s3326 { v3312 } else { v3325 };
-            let s3328: bool = s20 == (0i128);
-            let v3329 = if s3328 { v3311 } else { v3327 };
-            if s3308 {
-                st.set(b, regs::FDS, v3329, None);
+            let s3319: u128 = (0x5u128 << 8) | s9;
+            let v3320 = b.konst(Width::new(11), s3319);
+            if s3310 {
+                st.set(b, regs::FOP, v3320, None);
             }
-            let v3343 = b.konst(Width::new(1), 0x0);
-            st.set(b, regs::MMX_LAST, v3343, None);
+            let v3321 = b.extract(v21, 0, Width::new(32));
+            if s3310 {
+                st.set(b, regs::FDP, v3321, None);
+            }
+            let s3322: bool = s20 == (4i128);
+            let v3323 = if s3322 { v3317 } else { v3318 };
+            let s3324: bool = s20 == (3i128);
+            let v3325 = if s3324 { v3316 } else { v3323 };
+            let s3326: bool = s20 == (2i128);
+            let v3327 = if s3326 { v3315 } else { v3325 };
+            let s3328: bool = s20 == (1i128);
+            let v3329 = if s3328 { v3314 } else { v3327 };
+            let s3330: bool = s20 == (0i128);
+            let v3331 = if s3330 { v3313 } else { v3329 };
+            if s3310 {
+                st.set(b, regs::FDS, v3331, None);
+            }
+            let v3345 = b.konst(Width::new(1), 0x0);
+            st.set(b, regs::MMX_LAST, v3345, None);
             Ok(())
         }
         0x00004000 => {
@@ -118362,943 +118364,943 @@ pub(super) fn OpDD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
                 b.add(v957, k)
             };
             let v969 = st.load(b, a968, 112, None);
-            let v970 = b.extract(v969, 0, Width::new(16));
-            let v971 = b.konst(Width::new(16), 0x1f3f);
-            let v972 = b.bin(BinOp::And, v970, v971);
-            let v973 = b.konst(Width::new(16), 0x40);
-            let v974 = b.bin(BinOp::Or, v972, v973);
+            let v970 = b.extract(v959, 0, Width::new(112));
+            let v971 = b.extract(v970, 0, Width::new(16));
+            let v972 = b.konst(Width::new(16), 0x1f3f);
+            let v973 = b.bin(BinOp::And, v971, v972);
+            let v974 = b.konst(Width::new(16), 0x40);
+            let v975 = b.bin(BinOp::Or, v973, v974);
             if s953 {
-                st.set(b, regs::FCW, v974, None);
+                st.set(b, regs::FCW, v975, None);
             }
-            let v975 = st.get(b, regs::FSW);
-            let v976 = b.extract(v975, 0, Width::new(6));
-            let v977 = st.get(b, regs::FCW);
-            let v978 = b.extract(v977, 0, Width::new(6));
-            let v979 = b.not(v978);
-            let v980 = b.bin(BinOp::And, v976, v979);
-            let v981 = b.konst(Width::new(6), 0x0);
-            let v982 = b.cmp(CmpOp::Ne, v980, v981);
-            let v984 = b.konst(Width::new(1), 0x1);
-            let v985 = b.konst(Width::new(1), 0x0);
-            let v986 = b.select(v982, v984, v985);
-            let v987 = st.get(b, regs::FSW);
-            let v988 = b.extract(v987, 8, Width::new(8));
-            let v989 = b.concat(v988, v986);
-            let v990 = b.extract(v987, 0, Width::new(7));
-            let v991 = b.concat(v989, v990);
+            let v976 = st.get(b, regs::FSW);
+            let v977 = b.extract(v976, 0, Width::new(6));
+            let v978 = st.get(b, regs::FCW);
+            let v979 = b.extract(v978, 0, Width::new(6));
+            let v980 = b.not(v979);
+            let v981 = b.bin(BinOp::And, v977, v980);
+            let v982 = b.konst(Width::new(6), 0x0);
+            let v983 = b.cmp(CmpOp::Ne, v981, v982);
+            let v985 = b.konst(Width::new(1), 0x1);
+            let v986 = b.konst(Width::new(1), 0x0);
+            let v987 = b.select(v983, v985, v986);
+            let v988 = st.get(b, regs::FSW);
+            let v989 = b.extract(v988, 8, Width::new(8));
+            let v990 = b.concat(v989, v987);
+            let v991 = b.extract(v988, 0, Width::new(7));
+            let v992 = b.concat(v990, v991);
             if s953 {
-                st.set(b, regs::FSW, v991, None);
+                st.set(b, regs::FSW, v992, None);
             }
-            let v992 = st.get(b, regs::FSW);
-            let v993 = b.extract(v992, 0, Width::new(15));
-            let v994 = b.concat(v986, v993);
-            if s953 {
-                st.set(b, regs::FSW, v994, None);
-            }
-            let v995 = b.extract(v969, 16, Width::new(16));
+            let v993 = st.get(b, regs::FSW);
+            let v994 = b.extract(v993, 0, Width::new(15));
+            let v995 = b.concat(v987, v994);
             if s953 {
                 st.set(b, regs::FSW, v995, None);
             }
-            let v996 = st.get(b, regs::FSW);
-            let v997 = b.extract(v996, 0, Width::new(6));
-            let v998 = st.get(b, regs::FCW);
-            let v999 = b.extract(v998, 0, Width::new(6));
-            let v1000 = b.not(v999);
-            let v1001 = b.bin(BinOp::And, v997, v1000);
-            let v1002 = b.konst(Width::new(6), 0x0);
-            let v1003 = b.cmp(CmpOp::Ne, v1001, v1002);
-            let v1005 = b.konst(Width::new(1), 0x1);
-            let v1006 = b.konst(Width::new(1), 0x0);
-            let v1007 = b.select(v1003, v1005, v1006);
-            let v1008 = st.get(b, regs::FSW);
-            let v1009 = b.extract(v1008, 8, Width::new(8));
-            let v1010 = b.concat(v1009, v1007);
-            let v1011 = b.extract(v1008, 0, Width::new(7));
-            let v1012 = b.concat(v1010, v1011);
+            let v996 = b.extract(v970, 16, Width::new(16));
             if s953 {
-                st.set(b, regs::FSW, v1012, None);
+                st.set(b, regs::FSW, v996, None);
             }
-            let v1013 = st.get(b, regs::FSW);
-            let v1014 = b.extract(v1013, 0, Width::new(15));
-            let v1015 = b.concat(v1007, v1014);
+            let v997 = st.get(b, regs::FSW);
+            let v998 = b.extract(v997, 0, Width::new(6));
+            let v999 = st.get(b, regs::FCW);
+            let v1000 = b.extract(v999, 0, Width::new(6));
+            let v1001 = b.not(v1000);
+            let v1002 = b.bin(BinOp::And, v998, v1001);
+            let v1003 = b.konst(Width::new(6), 0x0);
+            let v1004 = b.cmp(CmpOp::Ne, v1002, v1003);
+            let v1006 = b.konst(Width::new(1), 0x1);
+            let v1007 = b.konst(Width::new(1), 0x0);
+            let v1008 = b.select(v1004, v1006, v1007);
+            let v1009 = st.get(b, regs::FSW);
+            let v1010 = b.extract(v1009, 8, Width::new(8));
+            let v1011 = b.concat(v1010, v1008);
+            let v1012 = b.extract(v1009, 0, Width::new(7));
+            let v1013 = b.concat(v1011, v1012);
             if s953 {
-                st.set(b, regs::FSW, v1015, None);
+                st.set(b, regs::FSW, v1013, None);
             }
-            let v1016 = b.extract(v969, 32, Width::new(16));
+            let v1014 = st.get(b, regs::FSW);
+            let v1015 = b.extract(v1014, 0, Width::new(15));
+            let v1016 = b.concat(v1008, v1015);
             if s953 {
-                st.set(b, regs::FTW, v1016, None);
+                st.set(b, regs::FSW, v1016, None);
+            }
+            let v1017 = b.extract(v970, 32, Width::new(16));
+            if s953 {
+                st.set(b, regs::FTW, v1017, None);
             }
             if s953 {
                 st.unmeasured("OpDD/x87_load_env16#0")?;
             }
-            let v1017 = st.undefined(b, 16);
-            let v1018 = b.extract(v969, 48, Width::new(16));
-            let v1019 = b.concat(v1017, v1018);
-            let v1020 = b.zext(v1019, Width::new(64));
-            let v1021 = b.extract(v1020, 0, Width::new(32));
+            let v1018 = st.undefined(b, 16);
+            let v1019 = b.extract(v970, 48, Width::new(16));
+            let v1020 = b.concat(v1018, v1019);
+            let v1021 = b.zext(v1020, Width::new(64));
+            let v1022 = b.extract(v1021, 0, Width::new(32));
             if s953 {
-                st.set(b, regs::FIP, v1021, None);
+                st.set(b, regs::FIP, v1022, None);
             }
-            let v1022 = b.extract(v969, 64, Width::new(16));
+            let v1023 = b.extract(v970, 64, Width::new(16));
             if s953 {
-                st.set(b, regs::FCS, v1022, None);
+                st.set(b, regs::FCS, v1023, None);
             }
             if s953 {
                 st.unmeasured("OpDD/x87_load_env16:x87_fop")?;
             }
-            let v1023 = st.undefined(b, 11);
+            let v1024 = st.undefined(b, 11);
             if s953 {
-                st.set(b, regs::FOP, v1023, None);
+                st.set(b, regs::FOP, v1024, None);
             }
             if s953 {
                 st.unmeasured("OpDD/x87_load_env16#1")?;
             }
-            let v1024 = st.undefined(b, 16);
-            let v1025 = b.extract(v969, 80, Width::new(16));
-            let v1026 = b.concat(v1024, v1025);
-            let v1027 = b.zext(v1026, Width::new(64));
-            let v1028 = b.extract(v1027, 0, Width::new(32));
-            if s953 {
-                st.set(b, regs::FDP, v1028, None);
-            }
-            let v1029 = b.extract(v969, 96, Width::new(16));
-            if s953 {
-                st.set(b, regs::FDS, v1029, None);
-            }
-            let v1030 = b.extract(v967, 0, Width::new(80));
-            let v1031 = st.get(b, regs::FSW);
-            let v1032 = b.extract(v1031, 11, Width::new(3));
-            let v1033 = b.zext(v1032, Width::W128);
-            let v1034 = b.konst(Width::new(128), 0u128);
-            let v1035 = b.bin(BinOp::Add, v1033, v1034);
-            let v1036 = b.extract(v1035, 0, Width::new(3));
-            let v1037 = b.zext(v1036, Width::W128);
-            let v1038 = st.get(b, regs::st(0));
-            let v1039 = st.get(b, regs::st(1));
-            let v1040 = st.get(b, regs::st(2));
-            let v1041 = st.get(b, regs::st(3));
-            let v1042 = st.get(b, regs::st(4));
-            let v1043 = st.get(b, regs::st(5));
-            let v1044 = st.get(b, regs::st(6));
-            let v1045 = st.get(b, regs::st(7));
-            let v1046 = b.konst(Width::new(128), 0u128);
-            let v1047 = b.cmp(CmpOp::Eq, v1037, v1046);
-            let v1048 = b.select(v1047, v1030, v1038);
+            let v1025 = st.undefined(b, 16);
+            let v1026 = b.extract(v970, 80, Width::new(16));
+            let v1027 = b.concat(v1025, v1026);
+            let v1028 = b.zext(v1027, Width::new(64));
+            let v1029 = b.extract(v1028, 0, Width::new(32));
+            if s953 {
+                st.set(b, regs::FDP, v1029, None);
+            }
+            let v1030 = b.extract(v970, 96, Width::new(16));
+            if s953 {
+                st.set(b, regs::FDS, v1030, None);
+            }
+            let v1031 = b.extract(v959, 112, Width::new(16));
+            let v1032 = b.extract(v961, 0, Width::new(64));
+            let v1033 = b.concat(v1032, v1031);
+            let v1034 = st.get(b, regs::FSW);
+            let v1035 = b.extract(v1034, 11, Width::new(3));
+            let v1036 = b.zext(v1035, Width::W128);
+            let v1037 = b.konst(Width::new(128), 0u128);
+            let v1038 = b.bin(BinOp::Add, v1036, v1037);
+            let v1039 = b.extract(v1038, 0, Width::new(3));
+            let v1040 = b.zext(v1039, Width::W128);
+            let v1041 = st.get(b, regs::st(0));
+            let v1042 = st.get(b, regs::st(1));
+            let v1043 = st.get(b, regs::st(2));
+            let v1044 = st.get(b, regs::st(3));
+            let v1045 = st.get(b, regs::st(4));
+            let v1046 = st.get(b, regs::st(5));
+            let v1047 = st.get(b, regs::st(6));
+            let v1048 = st.get(b, regs::st(7));
+            let v1049 = b.konst(Width::new(128), 0u128);
+            let v1050 = b.cmp(CmpOp::Eq, v1040, v1049);
+            let v1051 = b.select(v1050, v1033, v1041);
             if s953 {
-                st.set(b, regs::st(0), v1048, None);
+                st.set(b, regs::st(0), v1051, None);
             }
-            let v1049 = b.konst(Width::new(128), 1u128);
-            let v1050 = b.cmp(CmpOp::Eq, v1037, v1049);
-            let v1051 = b.select(v1050, v1030, v1039);
+            let v1052 = b.konst(Width::new(128), 1u128);
+            let v1053 = b.cmp(CmpOp::Eq, v1040, v1052);
+            let v1054 = b.select(v1053, v1033, v1042);
             if s953 {
-                st.set(b, regs::st(1), v1051, None);
+                st.set(b, regs::st(1), v1054, None);
             }
-            let v1052 = b.konst(Width::new(128), 2u128);
-            let v1053 = b.cmp(CmpOp::Eq, v1037, v1052);
-            let v1054 = b.select(v1053, v1030, v1040);
+            let v1055 = b.konst(Width::new(128), 2u128);
+            let v1056 = b.cmp(CmpOp::Eq, v1040, v1055);
+            let v1057 = b.select(v1056, v1033, v1043);
+            if s953 {
+                st.set(b, regs::st(2), v1057, None);
+            }
+            let v1058 = b.konst(Width::new(128), 3u128);
+            let v1059 = b.cmp(CmpOp::Eq, v1040, v1058);
+            let v1060 = b.select(v1059, v1033, v1044);
             if s953 {
-                st.set(b, regs::st(2), v1054, None);
-            }
-            let v1055 = b.konst(Width::new(128), 3u128);
-            let v1056 = b.cmp(CmpOp::Eq, v1037, v1055);
-            let v1057 = b.select(v1056, v1030, v1041);
-            if s953 {
-                st.set(b, regs::st(3), v1057, None);
-            }
-            let v1058 = b.konst(Width::new(128), 4u128);
-            let v1059 = b.cmp(CmpOp::Eq, v1037, v1058);
-            let v1060 = b.select(v1059, v1030, v1042);
+                st.set(b, regs::st(3), v1060, None);
+            }
+            let v1061 = b.konst(Width::new(128), 4u128);
+            let v1062 = b.cmp(CmpOp::Eq, v1040, v1061);
+            let v1063 = b.select(v1062, v1033, v1045);
             if s953 {
-                st.set(b, regs::st(4), v1060, None);
+                st.set(b, regs::st(4), v1063, None);
             }
-            let v1061 = b.konst(Width::new(128), 5u128);
-            let v1062 = b.cmp(CmpOp::Eq, v1037, v1061);
-            let v1063 = b.select(v1062, v1030, v1043);
+            let v1064 = b.konst(Width::new(128), 5u128);
+            let v1065 = b.cmp(CmpOp::Eq, v1040, v1064);
+            let v1066 = b.select(v1065, v1033, v1046);
             if s953 {
-                st.set(b, regs::st(5), v1063, None);
+                st.set(b, regs::st(5), v1066, None);
             }
-            let v1064 = b.konst(Width::new(128), 6u128);
-            let v1065 = b.cmp(CmpOp::Eq, v1037, v1064);
-            let v1066 = b.select(v1065, v1030, v1044);
+            let v1067 = b.konst(Width::new(128), 6u128);
+            let v1068 = b.cmp(CmpOp::Eq, v1040, v1067);
+            let v1069 = b.select(v1068, v1033, v1047);
             if s953 {
-                st.set(b, regs::st(6), v1066, None);
+                st.set(b, regs::st(6), v1069, None);
             }
-            let v1067 = b.konst(Width::new(128), 7u128);
-            let v1068 = b.cmp(CmpOp::Eq, v1037, v1067);
-            let v1069 = b.select(v1068, v1030, v1045);
+            let v1070 = b.konst(Width::new(128), 7u128);
+            let v1071 = b.cmp(CmpOp::Eq, v1040, v1070);
+            let v1072 = b.select(v1071, v1033, v1048);
             if s953 {
-                st.set(b, regs::st(7), v1069, None);
+                st.set(b, regs::st(7), v1072, None);
             }
-            let v1070 = b.extract(v967, 80, Width::new(48));
-            let v1071 = b.extract(v965, 0, Width::new(32));
-            let v1072 = b.concat(v1071, v1070);
-            let v1073 = st.get(b, regs::FSW);
-            let v1074 = b.extract(v1073, 11, Width::new(3));
-            let v1075 = b.zext(v1074, Width::W128);
-            let v1076 = b.konst(Width::new(128), 1u128);
-            let v1077 = b.bin(BinOp::Add, v1075, v1076);
-            let v1078 = b.extract(v1077, 0, Width::new(3));
-            let v1079 = b.zext(v1078, Width::W128);
-            let v1080 = b.konst(Width::new(128), 0u128);
-            let v1081 = b.cmp(CmpOp::Eq, v1079, v1080);
-            let v1082 = b.select(v1081, v1072, v1048);
+            let v1073 = b.extract(v961, 64, Width::new(64));
+            let v1074 = b.extract(v963, 0, Width::new(16));
+            let v1075 = b.concat(v1074, v1073);
+            let v1076 = st.get(b, regs::FSW);
+            let v1077 = b.extract(v1076, 11, Width::new(3));
+            let v1078 = b.zext(v1077, Width::W128);
+            let v1079 = b.konst(Width::new(128), 1u128);
+            let v1080 = b.bin(BinOp::Add, v1078, v1079);
+            let v1081 = b.extract(v1080, 0, Width::new(3));
+            let v1082 = b.zext(v1081, Width::W128);
+            let v1083 = b.konst(Width::new(128), 0u128);
+            let v1084 = b.cmp(CmpOp::Eq, v1082, v1083);
+            let v1085 = b.select(v1084, v1075, v1051);
             if s953 {
-                st.set(b, regs::st(0), v1082, None);
+                st.set(b, regs::st(0), v1085, None);
             }
-            let v1083 = b.konst(Width::new(128), 1u128);
-            let v1084 = b.cmp(CmpOp::Eq, v1079, v1083);
-            let v1085 = b.select(v1084, v1072, v1051);
+            let v1086 = b.konst(Width::new(128), 1u128);
+            let v1087 = b.cmp(CmpOp::Eq, v1082, v1086);
+            let v1088 = b.select(v1087, v1075, v1054);
             if s953 {
-                st.set(b, regs::st(1), v1085, None);
+                st.set(b, regs::st(1), v1088, None);
             }
-            let v1086 = b.konst(Width::new(128), 2u128);
-            let v1087 = b.cmp(CmpOp::Eq, v1079, v1086);
-            let v1088 = b.select(v1087, v1072, v1054);
+            let v1089 = b.konst(Width::new(128), 2u128);
+            let v1090 = b.cmp(CmpOp::Eq, v1082, v1089);
+            let v1091 = b.select(v1090, v1075, v1057);
             if s953 {
-                st.set(b, regs::st(2), v1088, None);
+                st.set(b, regs::st(2), v1091, None);
             }
-            let v1089 = b.konst(Width::new(128), 3u128);
-            let v1090 = b.cmp(CmpOp::Eq, v1079, v1089);
-            let v1091 = b.select(v1090, v1072, v1057);
+            let v1092 = b.konst(Width::new(128), 3u128);
+            let v1093 = b.cmp(CmpOp::Eq, v1082, v1092);
+            let v1094 = b.select(v1093, v1075, v1060);
             if s953 {
-                st.set(b, regs::st(3), v1091, None);
+                st.set(b, regs::st(3), v1094, None);
             }
-            let v1092 = b.konst(Width::new(128), 4u128);
-            let v1093 = b.cmp(CmpOp::Eq, v1079, v1092);
-            let v1094 = b.select(v1093, v1072, v1060);
+            let v1095 = b.konst(Width::new(128), 4u128);
+            let v1096 = b.cmp(CmpOp::Eq, v1082, v1095);
+            let v1097 = b.select(v1096, v1075, v1063);
             if s953 {
-                st.set(b, regs::st(4), v1094, None);
+                st.set(b, regs::st(4), v1097, None);
             }
-            let v1095 = b.konst(Width::new(128), 5u128);
-            let v1096 = b.cmp(CmpOp::Eq, v1079, v1095);
-            let v1097 = b.select(v1096, v1072, v1063);
+            let v1098 = b.konst(Width::new(128), 5u128);
+            let v1099 = b.cmp(CmpOp::Eq, v1082, v1098);
+            let v1100 = b.select(v1099, v1075, v1066);
             if s953 {
-                st.set(b, regs::st(5), v1097, None);
+                st.set(b, regs::st(5), v1100, None);
             }
-            let v1098 = b.konst(Width::new(128), 6u128);
-            let v1099 = b.cmp(CmpOp::Eq, v1079, v1098);
-            let v1100 = b.select(v1099, v1072, v1066);
+            let v1101 = b.konst(Width::new(128), 6u128);
+            let v1102 = b.cmp(CmpOp::Eq, v1082, v1101);
+            let v1103 = b.select(v1102, v1075, v1069);
             if s953 {
-                st.set(b, regs::st(6), v1100, None);
+                st.set(b, regs::st(6), v1103, None);
             }
-            let v1101 = b.konst(Width::new(128), 7u128);
-            let v1102 = b.cmp(CmpOp::Eq, v1079, v1101);
-            let v1103 = b.select(v1102, v1072, v1069);
+            let v1104 = b.konst(Width::new(128), 7u128);
+            let v1105 = b.cmp(CmpOp::Eq, v1082, v1104);
+            let v1106 = b.select(v1105, v1075, v1072);
             if s953 {
-                st.set(b, regs::st(7), v1103, None);
+                st.set(b, regs::st(7), v1106, None);
             }
-            let v1104 = b.extract(v965, 32, Width::new(80));
-            let v1105 = st.get(b, regs::FSW);
-            let v1106 = b.extract(v1105, 11, Width::new(3));
-            let v1107 = b.zext(v1106, Width::W128);
-            let v1108 = b.konst(Width::new(128), 2u128);
-            let v1109 = b.bin(BinOp::Add, v1107, v1108);
-            let v1110 = b.extract(v1109, 0, Width::new(3));
-            let v1111 = b.zext(v1110, Width::W128);
-            let v1112 = b.konst(Width::new(128), 0u128);
-            let v1113 = b.cmp(CmpOp::Eq, v1111, v1112);
-            let v1114 = b.select(v1113, v1104, v1082);
+            let v1107 = b.extract(v963, 16, Width::new(80));
+            let v1108 = st.get(b, regs::FSW);
+            let v1109 = b.extract(v1108, 11, Width::new(3));
+            let v1110 = b.zext(v1109, Width::W128);
+            let v1111 = b.konst(Width::new(128), 2u128);
+            let v1112 = b.bin(BinOp::Add, v1110, v1111);
+            let v1113 = b.extract(v1112, 0, Width::new(3));
+            let v1114 = b.zext(v1113, Width::W128);
+            let v1115 = b.konst(Width::new(128), 0u128);
+            let v1116 = b.cmp(CmpOp::Eq, v1114, v1115);
+            let v1117 = b.select(v1116, v1107, v1085);
             if s953 {
-                st.set(b, regs::st(0), v1114, None);
+                st.set(b, regs::st(0), v1117, None);
             }
-            let v1115 = b.konst(Width::new(128), 1u128);
-            let v1116 = b.cmp(CmpOp::Eq, v1111, v1115);
-            let v1117 = b.select(v1116, v1104, v1085);
+            let v1118 = b.konst(Width::new(128), 1u128);
+            let v1119 = b.cmp(CmpOp::Eq, v1114, v1118);
+            let v1120 = b.select(v1119, v1107, v1088);
             if s953 {
-                st.set(b, regs::st(1), v1117, None);
+                st.set(b, regs::st(1), v1120, None);
             }
-            let v1118 = b.konst(Width::new(128), 2u128);
-            let v1119 = b.cmp(CmpOp::Eq, v1111, v1118);
-            let v1120 = b.select(v1119, v1104, v1088);
+            let v1121 = b.konst(Width::new(128), 2u128);
+            let v1122 = b.cmp(CmpOp::Eq, v1114, v1121);
+            let v1123 = b.select(v1122, v1107, v1091);
             if s953 {
-                st.set(b, regs::st(2), v1120, None);
+                st.set(b, regs::st(2), v1123, None);
             }
-            let v1121 = b.konst(Width::new(128), 3u128);
-            let v1122 = b.cmp(CmpOp::Eq, v1111, v1121);
-            let v1123 = b.select(v1122, v1104, v1091);
+            let v1124 = b.konst(Width::new(128), 3u128);
+            let v1125 = b.cmp(CmpOp::Eq, v1114, v1124);
+            let v1126 = b.select(v1125, v1107, v1094);
             if s953 {
-                st.set(b, regs::st(3), v1123, None);
+                st.set(b, regs::st(3), v1126, None);
             }
-            let v1124 = b.konst(Width::new(128), 4u128);
-            let v1125 = b.cmp(CmpOp::Eq, v1111, v1124);
-            let v1126 = b.select(v1125, v1104, v1094);
+            let v1127 = b.konst(Width::new(128), 4u128);
+            let v1128 = b.cmp(CmpOp::Eq, v1114, v1127);
+            let v1129 = b.select(v1128, v1107, v1097);
             if s953 {
-                st.set(b, regs::st(4), v1126, None);
+                st.set(b, regs::st(4), v1129, None);
             }
-            let v1127 = b.konst(Width::new(128), 5u128);
-            let v1128 = b.cmp(CmpOp::Eq, v1111, v1127);
-            let v1129 = b.select(v1128, v1104, v1097);
+            let v1130 = b.konst(Width::new(128), 5u128);
+            let v1131 = b.cmp(CmpOp::Eq, v1114, v1130);
+            let v1132 = b.select(v1131, v1107, v1100);
             if s953 {
-                st.set(b, regs::st(5), v1129, None);
+                st.set(b, regs::st(5), v1132, None);
             }
-            let v1130 = b.konst(Width::new(128), 6u128);
-            let v1131 = b.cmp(CmpOp::Eq, v1111, v1130);
-            let v1132 = b.select(v1131, v1104, v1100);
+            let v1133 = b.konst(Width::new(128), 6u128);
+            let v1134 = b.cmp(CmpOp::Eq, v1114, v1133);
+            let v1135 = b.select(v1134, v1107, v1103);
             if s953 {
-                st.set(b, regs::st(6), v1132, None);
+                st.set(b, regs::st(6), v1135, None);
             }
-            let v1133 = b.konst(Width::new(128), 7u128);
-            let v1134 = b.cmp(CmpOp::Eq, v1111, v1133);
-            let v1135 = b.select(v1134, v1104, v1103);
+            let v1136 = b.konst(Width::new(128), 7u128);
+            let v1137 = b.cmp(CmpOp::Eq, v1114, v1136);
+            let v1138 = b.select(v1137, v1107, v1106);
             if s953 {
-                st.set(b, regs::st(7), v1135, None);
+                st.set(b, regs::st(7), v1138, None);
             }
-            let v1136 = b.extract(v965, 112, Width::new(16));
-            let v1137 = b.extract(v963, 0, Width::new(64));
-            let v1138 = b.concat(v1137, v1136);
-            let v1139 = st.get(b, regs::FSW);
-            let v1140 = b.extract(v1139, 11, Width::new(3));
-            let v1141 = b.zext(v1140, Width::W128);
-            let v1142 = b.konst(Width::new(128), 3u128);
-            let v1143 = b.bin(BinOp::Add, v1141, v1142);
-            let v1144 = b.extract(v1143, 0, Width::new(3));
-            let v1145 = b.zext(v1144, Width::W128);
-            let v1146 = b.konst(Width::new(128), 0u128);
-            let v1147 = b.cmp(CmpOp::Eq, v1145, v1146);
-            let v1148 = b.select(v1147, v1138, v1114);
+            let v1139 = b.extract(v963, 96, Width::new(32));
+            let v1140 = b.extract(v965, 0, Width::new(48));
+            let v1141 = b.concat(v1140, v1139);
+            let v1142 = st.get(b, regs::FSW);
+            let v1143 = b.extract(v1142, 11, Width::new(3));
+            let v1144 = b.zext(v1143, Width::W128);
+            let v1145 = b.konst(Width::new(128), 3u128);
+            let v1146 = b.bin(BinOp::Add, v1144, v1145);
+            let v1147 = b.extract(v1146, 0, Width::new(3));
+            let v1148 = b.zext(v1147, Width::W128);
+            let v1149 = b.konst(Width::new(128), 0u128);
+            let v1150 = b.cmp(CmpOp::Eq, v1148, v1149);
+            let v1151 = b.select(v1150, v1141, v1117);
             if s953 {
-                st.set(b, regs::st(0), v1148, None);
+                st.set(b, regs::st(0), v1151, None);
             }
-            let v1149 = b.konst(Width::new(128), 1u128);
-            let v1150 = b.cmp(CmpOp::Eq, v1145, v1149);
-            let v1151 = b.select(v1150, v1138, v1117);
+            let v1152 = b.konst(Width::new(128), 1u128);
+            let v1153 = b.cmp(CmpOp::Eq, v1148, v1152);
+            let v1154 = b.select(v1153, v1141, v1120);
             if s953 {
-                st.set(b, regs::st(1), v1151, None);
+                st.set(b, regs::st(1), v1154, None);
             }
-            let v1152 = b.konst(Width::new(128), 2u128);
-            let v1153 = b.cmp(CmpOp::Eq, v1145, v1152);
-            let v1154 = b.select(v1153, v1138, v1120);
+            let v1155 = b.konst(Width::new(128), 2u128);
+            let v1156 = b.cmp(CmpOp::Eq, v1148, v1155);
+            let v1157 = b.select(v1156, v1141, v1123);
             if s953 {
-                st.set(b, regs::st(2), v1154, None);
+                st.set(b, regs::st(2), v1157, None);
             }
-            let v1155 = b.konst(Width::new(128), 3u128);
-            let v1156 = b.cmp(CmpOp::Eq, v1145, v1155);
-            let v1157 = b.select(v1156, v1138, v1123);
+            let v1158 = b.konst(Width::new(128), 3u128);
+            let v1159 = b.cmp(CmpOp::Eq, v1148, v1158);
+            let v1160 = b.select(v1159, v1141, v1126);
             if s953 {
-                st.set(b, regs::st(3), v1157, None);
+                st.set(b, regs::st(3), v1160, None);
             }
-            let v1158 = b.konst(Width::new(128), 4u128);
-            let v1159 = b.cmp(CmpOp::Eq, v1145, v1158);
-            let v1160 = b.select(v1159, v1138, v1126);
+            let v1161 = b.konst(Width::new(128), 4u128);
+            let v1162 = b.cmp(CmpOp::Eq, v1148, v1161);
+            let v1163 = b.select(v1162, v1141, v1129);
             if s953 {
-                st.set(b, regs::st(4), v1160, None);
+                st.set(b, regs::st(4), v1163, None);
             }
-            let v1161 = b.konst(Width::new(128), 5u128);
-            let v1162 = b.cmp(CmpOp::Eq, v1145, v1161);
-            let v1163 = b.select(v1162, v1138, v1129);
+            let v1164 = b.konst(Width::new(128), 5u128);
+            let v1165 = b.cmp(CmpOp::Eq, v1148, v1164);
+            let v1166 = b.select(v1165, v1141, v1132);
             if s953 {
-                st.set(b, regs::st(5), v1163, None);
+                st.set(b, regs::st(5), v1166, None);
             }
-            let v1164 = b.konst(Width::new(128), 6u128);
-            let v1165 = b.cmp(CmpOp::Eq, v1145, v1164);
-            let v1166 = b.select(v1165, v1138, v1132);
+            let v1167 = b.konst(Width::new(128), 6u128);
+            let v1168 = b.cmp(CmpOp::Eq, v1148, v1167);
+            let v1169 = b.select(v1168, v1141, v1135);
             if s953 {
-                st.set(b, regs::st(6), v1166, None);
+                st.set(b, regs::st(6), v1169, None);
             }
-            let v1167 = b.konst(Width::new(128), 7u128);
-            let v1168 = b.cmp(CmpOp::Eq, v1145, v1167);
-            let v1169 = b.select(v1168, v1138, v1135);
+            let v1170 = b.konst(Width::new(128), 7u128);
+            let v1171 = b.cmp(CmpOp::Eq, v1148, v1170);
+            let v1172 = b.select(v1171, v1141, v1138);
             if s953 {
-                st.set(b, regs::st(7), v1169, None);
+                st.set(b, regs::st(7), v1172, None);
             }
-            let v1170 = b.extract(v963, 64, Width::new(64));
-            let v1171 = b.extract(v961, 0, Width::new(16));
-            let v1172 = b.concat(v1171, v1170);
-            let v1173 = st.get(b, regs::FSW);
-            let v1174 = b.extract(v1173, 11, Width::new(3));
-            let v1175 = b.zext(v1174, Width::W128);
-            let v1176 = b.konst(Width::new(128), 4u128);
-            let v1177 = b.bin(BinOp::Add, v1175, v1176);
-            let v1178 = b.extract(v1177, 0, Width::new(3));
-            let v1179 = b.zext(v1178, Width::W128);
-            let v1180 = b.konst(Width::new(128), 0u128);
-            let v1181 = b.cmp(CmpOp::Eq, v1179, v1180);
-            let v1182 = b.select(v1181, v1172, v1148);
+            let v1173 = b.extract(v965, 48, Width::new(80));
+            let v1174 = st.get(b, regs::FSW);
+            let v1175 = b.extract(v1174, 11, Width::new(3));
+            let v1176 = b.zext(v1175, Width::W128);
+            let v1177 = b.konst(Width::new(128), 4u128);
+            let v1178 = b.bin(BinOp::Add, v1176, v1177);
+            let v1179 = b.extract(v1178, 0, Width::new(3));
+            let v1180 = b.zext(v1179, Width::W128);
+            let v1181 = b.konst(Width::new(128), 0u128);
+            let v1182 = b.cmp(CmpOp::Eq, v1180, v1181);
+            let v1183 = b.select(v1182, v1173, v1151);
             if s953 {
-                st.set(b, regs::st(0), v1182, None);
+                st.set(b, regs::st(0), v1183, None);
             }
-            let v1183 = b.konst(Width::new(128), 1u128);
-            let v1184 = b.cmp(CmpOp::Eq, v1179, v1183);
-            let v1185 = b.select(v1184, v1172, v1151);
+            let v1184 = b.konst(Width::new(128), 1u128);
+            let v1185 = b.cmp(CmpOp::Eq, v1180, v1184);
+            let v1186 = b.select(v1185, v1173, v1154);
             if s953 {
-                st.set(b, regs::st(1), v1185, None);
+                st.set(b, regs::st(1), v1186, None);
             }
-            let v1186 = b.konst(Width::new(128), 2u128);
-            let v1187 = b.cmp(CmpOp::Eq, v1179, v1186);
-            let v1188 = b.select(v1187, v1172, v1154);
+            let v1187 = b.konst(Width::new(128), 2u128);
+            let v1188 = b.cmp(CmpOp::Eq, v1180, v1187);
+            let v1189 = b.select(v1188, v1173, v1157);
             if s953 {
-                st.set(b, regs::st(2), v1188, None);
+                st.set(b, regs::st(2), v1189, None);
             }
-            let v1189 = b.konst(Width::new(128), 3u128);
-            let v1190 = b.cmp(CmpOp::Eq, v1179, v1189);
-            let v1191 = b.select(v1190, v1172, v1157);
+            let v1190 = b.konst(Width::new(128), 3u128);
+            let v1191 = b.cmp(CmpOp::Eq, v1180, v1190);
+            let v1192 = b.select(v1191, v1173, v1160);
             if s953 {
-                st.set(b, regs::st(3), v1191, None);
+                st.set(b, regs::st(3), v1192, None);
             }
-            let v1192 = b.konst(Width::new(128), 4u128);
-            let v1193 = b.cmp(CmpOp::Eq, v1179, v1192);
-            let v1194 = b.select(v1193, v1172, v1160);
+            let v1193 = b.konst(Width::new(128), 4u128);
+            let v1194 = b.cmp(CmpOp::Eq, v1180, v1193);
+            let v1195 = b.select(v1194, v1173, v1163);
             if s953 {
-                st.set(b, regs::st(4), v1194, None);
+                st.set(b, regs::st(4), v1195, None);
             }
-            let v1195 = b.konst(Width::new(128), 5u128);
-            let v1196 = b.cmp(CmpOp::Eq, v1179, v1195);
-            let v1197 = b.select(v1196, v1172, v1163);
+            let v1196 = b.konst(Width::new(128), 5u128);
+            let v1197 = b.cmp(CmpOp::Eq, v1180, v1196);
+            let v1198 = b.select(v1197, v1173, v1166);
             if s953 {
-                st.set(b, regs::st(5), v1197, None);
+                st.set(b, regs::st(5), v1198, None);
             }
-            let v1198 = b.konst(Width::new(128), 6u128);
-            let v1199 = b.cmp(CmpOp::Eq, v1179, v1198);
-            let v1200 = b.select(v1199, v1172, v1166);
+            let v1199 = b.konst(Width::new(128), 6u128);
+            let v1200 = b.cmp(CmpOp::Eq, v1180, v1199);
+            let v1201 = b.select(v1200, v1173, v1169);
             if s953 {
-                st.set(b, regs::st(6), v1200, None);
+                st.set(b, regs::st(6), v1201, None);
             }
-            let v1201 = b.konst(Width::new(128), 7u128);
-            let v1202 = b.cmp(CmpOp::Eq, v1179, v1201);
-            let v1203 = b.select(v1202, v1172, v1169);
+            let v1202 = b.konst(Width::new(128), 7u128);
+            let v1203 = b.cmp(CmpOp::Eq, v1180, v1202);
+            let v1204 = b.select(v1203, v1173, v1172);
             if s953 {
-                st.set(b, regs::st(7), v1203, None);
+                st.set(b, regs::st(7), v1204, None);
             }
-            let v1204 = b.extract(v961, 16, Width::new(80));
-            let v1205 = st.get(b, regs::FSW);
-            let v1206 = b.extract(v1205, 11, Width::new(3));
-            let v1207 = b.zext(v1206, Width::W128);
-            let v1208 = b.konst(Width::new(128), 5u128);
-            let v1209 = b.bin(BinOp::Add, v1207, v1208);
-            let v1210 = b.extract(v1209, 0, Width::new(3));
-            let v1211 = b.zext(v1210, Width::W128);
-            let v1212 = b.konst(Width::new(128), 0u128);
-            let v1213 = b.cmp(CmpOp::Eq, v1211, v1212);
-            let v1214 = b.select(v1213, v1204, v1182);
+            let v1205 = b.extract(v967, 0, Width::new(80));
+            let v1206 = st.get(b, regs::FSW);
+            let v1207 = b.extract(v1206, 11, Width::new(3));
+            let v1208 = b.zext(v1207, Width::W128);
+            let v1209 = b.konst(Width::new(128), 5u128);
+            let v1210 = b.bin(BinOp::Add, v1208, v1209);
+            let v1211 = b.extract(v1210, 0, Width::new(3));
+            let v1212 = b.zext(v1211, Width::W128);
+            let v1213 = b.konst(Width::new(128), 0u128);
+            let v1214 = b.cmp(CmpOp::Eq, v1212, v1213);
+            let v1215 = b.select(v1214, v1205, v1183);
             if s953 {
-                st.set(b, regs::st(0), v1214, None);
+                st.set(b, regs::st(0), v1215, None);
             }
-            let v1215 = b.konst(Width::new(128), 1u128);
-            let v1216 = b.cmp(CmpOp::Eq, v1211, v1215);
-            let v1217 = b.select(v1216, v1204, v1185);
+            let v1216 = b.konst(Width::new(128), 1u128);
+            let v1217 = b.cmp(CmpOp::Eq, v1212, v1216);
+            let v1218 = b.select(v1217, v1205, v1186);
             if s953 {
-                st.set(b, regs::st(1), v1217, None);
+                st.set(b, regs::st(1), v1218, None);
             }
-            let v1218 = b.konst(Width::new(128), 2u128);
-            let v1219 = b.cmp(CmpOp::Eq, v1211, v1218);
-            let v1220 = b.select(v1219, v1204, v1188);
+            let v1219 = b.konst(Width::new(128), 2u128);
+            let v1220 = b.cmp(CmpOp::Eq, v1212, v1219);
+            let v1221 = b.select(v1220, v1205, v1189);
             if s953 {
-                st.set(b, regs::st(2), v1220, None);
+                st.set(b, regs::st(2), v1221, None);
             }
-            let v1221 = b.konst(Width::new(128), 3u128);
-            let v1222 = b.cmp(CmpOp::Eq, v1211, v1221);
-            let v1223 = b.select(v1222, v1204, v1191);
+            let v1222 = b.konst(Width::new(128), 3u128);
+            let v1223 = b.cmp(CmpOp::Eq, v1212, v1222);
+            let v1224 = b.select(v1223, v1205, v1192);
             if s953 {
-                st.set(b, regs::st(3), v1223, None);
+                st.set(b, regs::st(3), v1224, None);
             }
-            let v1224 = b.konst(Width::new(128), 4u128);
-            let v1225 = b.cmp(CmpOp::Eq, v1211, v1224);
-            let v1226 = b.select(v1225, v1204, v1194);
+            let v1225 = b.konst(Width::new(128), 4u128);
+            let v1226 = b.cmp(CmpOp::Eq, v1212, v1225);
+            let v1227 = b.select(v1226, v1205, v1195);
             if s953 {
-                st.set(b, regs::st(4), v1226, None);
+                st.set(b, regs::st(4), v1227, None);
             }
-            let v1227 = b.konst(Width::new(128), 5u128);
-            let v1228 = b.cmp(CmpOp::Eq, v1211, v1227);
-            let v1229 = b.select(v1228, v1204, v1197);
+            let v1228 = b.konst(Width::new(128), 5u128);
+            let v1229 = b.cmp(CmpOp::Eq, v1212, v1228);
+            let v1230 = b.select(v1229, v1205, v1198);
             if s953 {
-                st.set(b, regs::st(5), v1229, None);
+                st.set(b, regs::st(5), v1230, None);
             }
-            let v1230 = b.konst(Width::new(128), 6u128);
-            let v1231 = b.cmp(CmpOp::Eq, v1211, v1230);
-            let v1232 = b.select(v1231, v1204, v1200);
+            let v1231 = b.konst(Width::new(128), 6u128);
+            let v1232 = b.cmp(CmpOp::Eq, v1212, v1231);
+            let v1233 = b.select(v1232, v1205, v1201);
             if s953 {
-                st.set(b, regs::st(6), v1232, None);
+                st.set(b, regs::st(6), v1233, None);
             }
-            let v1233 = b.konst(Width::new(128), 7u128);
-            let v1234 = b.cmp(CmpOp::Eq, v1211, v1233);
-            let v1235 = b.select(v1234, v1204, v1203);
+            let v1234 = b.konst(Width::new(128), 7u128);
+            let v1235 = b.cmp(CmpOp::Eq, v1212, v1234);
+            let v1236 = b.select(v1235, v1205, v1204);
             if s953 {
-                st.set(b, regs::st(7), v1235, None);
+                st.set(b, regs::st(7), v1236, None);
             }
-            let v1236 = b.extract(v961, 96, Width::new(32));
-            let v1237 = b.extract(v959, 0, Width::new(48));
-            let v1238 = b.concat(v1237, v1236);
-            let v1239 = st.get(b, regs::FSW);
-            let v1240 = b.extract(v1239, 11, Width::new(3));
-            let v1241 = b.zext(v1240, Width::W128);
-            let v1242 = b.konst(Width::new(128), 6u128);
-            let v1243 = b.bin(BinOp::Add, v1241, v1242);
-            let v1244 = b.extract(v1243, 0, Width::new(3));
-            let v1245 = b.zext(v1244, Width::W128);
-            let v1246 = b.konst(Width::new(128), 0u128);
-            let v1247 = b.cmp(CmpOp::Eq, v1245, v1246);
-            let v1248 = b.select(v1247, v1238, v1214);
+            let v1237 = b.extract(v967, 80, Width::new(48));
+            let v1238 = b.extract(v969, 0, Width::new(32));
+            let v1239 = b.concat(v1238, v1237);
+            let v1240 = st.get(b, regs::FSW);
+            let v1241 = b.extract(v1240, 11, Width::new(3));
+            let v1242 = b.zext(v1241, Width::W128);
+            let v1243 = b.konst(Width::new(128), 6u128);
+            let v1244 = b.bin(BinOp::Add, v1242, v1243);
+            let v1245 = b.extract(v1244, 0, Width::new(3));
+            let v1246 = b.zext(v1245, Width::W128);
+            let v1247 = b.konst(Width::new(128), 0u128);
+            let v1248 = b.cmp(CmpOp::Eq, v1246, v1247);
+            let v1249 = b.select(v1248, v1239, v1215);
             if s953 {
-                st.set(b, regs::st(0), v1248, None);
+                st.set(b, regs::st(0), v1249, None);
             }
-            let v1249 = b.konst(Width::new(128), 1u128);
-            let v1250 = b.cmp(CmpOp::Eq, v1245, v1249);
-            let v1251 = b.select(v1250, v1238, v1217);
+            let v1250 = b.konst(Width::new(128), 1u128);
+            let v1251 = b.cmp(CmpOp::Eq, v1246, v1250);
+            let v1252 = b.select(v1251, v1239, v1218);
             if s953 {
-                st.set(b, regs::st(1), v1251, None);
+                st.set(b, regs::st(1), v1252, None);
             }
-            let v1252 = b.konst(Width::new(128), 2u128);
-            let v1253 = b.cmp(CmpOp::Eq, v1245, v1252);
-            let v1254 = b.select(v1253, v1238, v1220);
+            let v1253 = b.konst(Width::new(128), 2u128);
+            let v1254 = b.cmp(CmpOp::Eq, v1246, v1253);
+            let v1255 = b.select(v1254, v1239, v1221);
             if s953 {
-                st.set(b, regs::st(2), v1254, None);
+                st.set(b, regs::st(2), v1255, None);
             }
-            let v1255 = b.konst(Width::new(128), 3u128);
-            let v1256 = b.cmp(CmpOp::Eq, v1245, v1255);
-            let v1257 = b.select(v1256, v1238, v1223);
+            let v1256 = b.konst(Width::new(128), 3u128);
+            let v1257 = b.cmp(CmpOp::Eq, v1246, v1256);
+            let v1258 = b.select(v1257, v1239, v1224);
             if s953 {
-                st.set(b, regs::st(3), v1257, None);
+                st.set(b, regs::st(3), v1258, None);
             }
-            let v1258 = b.konst(Width::new(128), 4u128);
-            let v1259 = b.cmp(CmpOp::Eq, v1245, v1258);
-            let v1260 = b.select(v1259, v1238, v1226);
+            let v1259 = b.konst(Width::new(128), 4u128);
+            let v1260 = b.cmp(CmpOp::Eq, v1246, v1259);
+            let v1261 = b.select(v1260, v1239, v1227);
             if s953 {
-                st.set(b, regs::st(4), v1260, None);
+                st.set(b, regs::st(4), v1261, None);
             }
-            let v1261 = b.konst(Width::new(128), 5u128);
-            let v1262 = b.cmp(CmpOp::Eq, v1245, v1261);
-            let v1263 = b.select(v1262, v1238, v1229);
+            let v1262 = b.konst(Width::new(128), 5u128);
+            let v1263 = b.cmp(CmpOp::Eq, v1246, v1262);
+            let v1264 = b.select(v1263, v1239, v1230);
             if s953 {
-                st.set(b, regs::st(5), v1263, None);
+                st.set(b, regs::st(5), v1264, None);
             }
-            let v1264 = b.konst(Width::new(128), 6u128);
-            let v1265 = b.cmp(CmpOp::Eq, v1245, v1264);
-            let v1266 = b.select(v1265, v1238, v1232);
+            let v1265 = b.konst(Width::new(128), 6u128);
+            let v1266 = b.cmp(CmpOp::Eq, v1246, v1265);
+            let v1267 = b.select(v1266, v1239, v1233);
             if s953 {
-                st.set(b, regs::st(6), v1266, None);
+                st.set(b, regs::st(6), v1267, None);
             }
-            let v1267 = b.konst(Width::new(128), 7u128);
-            let v1268 = b.cmp(CmpOp::Eq, v1245, v1267);
-            let v1269 = b.select(v1268, v1238, v1235);
+            let v1268 = b.konst(Width::new(128), 7u128);
+            let v1269 = b.cmp(CmpOp::Eq, v1246, v1268);
+            let v1270 = b.select(v1269, v1239, v1236);
             if s953 {
-                st.set(b, regs::st(7), v1269, None);
+                st.set(b, regs::st(7), v1270, None);
             }
-            let v1270 = b.extract(v959, 48, Width::new(80));
-            let v1271 = st.get(b, regs::FSW);
-            let v1272 = b.extract(v1271, 11, Width::new(3));
-            let v1273 = b.zext(v1272, Width::W128);
-            let v1274 = b.konst(Width::new(128), 7u128);
-            let v1275 = b.bin(BinOp::Add, v1273, v1274);
-            let v1276 = b.extract(v1275, 0, Width::new(3));
-            let v1277 = b.zext(v1276, Width::W128);
-            let v1278 = b.konst(Width::new(128), 0u128);
-            let v1279 = b.cmp(CmpOp::Eq, v1277, v1278);
-            let v1280 = b.select(v1279, v1270, v1248);
+            let v1271 = b.extract(v969, 32, Width::new(80));
+            let v1272 = st.get(b, regs::FSW);
+            let v1273 = b.extract(v1272, 11, Width::new(3));
+            let v1274 = b.zext(v1273, Width::W128);
+            let v1275 = b.konst(Width::new(128), 7u128);
+            let v1276 = b.bin(BinOp::Add, v1274, v1275);
+            let v1277 = b.extract(v1276, 0, Width::new(3));
+            let v1278 = b.zext(v1277, Width::W128);
+            let v1279 = b.konst(Width::new(128), 0u128);
+            let v1280 = b.cmp(CmpOp::Eq, v1278, v1279);
+            let v1281 = b.select(v1280, v1271, v1249);
             if s953 {
-                st.set(b, regs::st(0), v1280, None);
+                st.set(b, regs::st(0), v1281, None);
             }
-            let v1281 = b.konst(Width::new(128), 1u128);
-            let v1282 = b.cmp(CmpOp::Eq, v1277, v1281);
-            let v1283 = b.select(v1282, v1270, v1251);
+            let v1282 = b.konst(Width::new(128), 1u128);
+            let v1283 = b.cmp(CmpOp::Eq, v1278, v1282);
+            let v1284 = b.select(v1283, v1271, v1252);
             if s953 {
-                st.set(b, regs::st(1), v1283, None);
+                st.set(b, regs::st(1), v1284, None);
             }
-            let v1284 = b.konst(Width::new(128), 2u128);
-            let v1285 = b.cmp(CmpOp::Eq, v1277, v1284);
-            let v1286 = b.select(v1285, v1270, v1254);
+            let v1285 = b.konst(Width::new(128), 2u128);
+            let v1286 = b.cmp(CmpOp::Eq, v1278, v1285);
+            let v1287 = b.select(v1286, v1271, v1255);
             if s953 {
-                st.set(b, regs::st(2), v1286, None);
+                st.set(b, regs::st(2), v1287, None);
             }
-            let v1287 = b.konst(Width::new(128), 3u128);
-            let v1288 = b.cmp(CmpOp::Eq, v1277, v1287);
-            let v1289 = b.select(v1288, v1270, v1257);
+            let v1288 = b.konst(Width::new(128), 3u128);
+            let v1289 = b.cmp(CmpOp::Eq, v1278, v1288);
+            let v1290 = b.select(v1289, v1271, v1258);
             if s953 {
-                st.set(b, regs::st(3), v1289, None);
+                st.set(b, regs::st(3), v1290, None);
             }
-            let v1290 = b.konst(Width::new(128), 4u128);
-            let v1291 = b.cmp(CmpOp::Eq, v1277, v1290);
-            let v1292 = b.select(v1291, v1270, v1260);
+            let v1291 = b.konst(Width::new(128), 4u128);
+            let v1292 = b.cmp(CmpOp::Eq, v1278, v1291);
+            let v1293 = b.select(v1292, v1271, v1261);
             if s953 {
-                st.set(b, regs::st(4), v1292, None);
+                st.set(b, regs::st(4), v1293, None);
             }
-            let v1293 = b.konst(Width::new(128), 5u128);
-            let v1294 = b.cmp(CmpOp::Eq, v1277, v1293);
-            let v1295 = b.select(v1294, v1270, v1263);
+            let v1294 = b.konst(Width::new(128), 5u128);
+            let v1295 = b.cmp(CmpOp::Eq, v1278, v1294);
+            let v1296 = b.select(v1295, v1271, v1264);
             if s953 {
-                st.set(b, regs::st(5), v1295, None);
+                st.set(b, regs::st(5), v1296, None);
             }
-            let v1296 = b.konst(Width::new(128), 6u128);
-            let v1297 = b.cmp(CmpOp::Eq, v1277, v1296);
-            let v1298 = b.select(v1297, v1270, v1266);
+            let v1297 = b.konst(Width::new(128), 6u128);
+            let v1298 = b.cmp(CmpOp::Eq, v1278, v1297);
+            let v1299 = b.select(v1298, v1271, v1267);
             if s953 {
-                st.set(b, regs::st(6), v1298, None);
+                st.set(b, regs::st(6), v1299, None);
             }
-            let v1299 = b.konst(Width::new(128), 7u128);
-            let v1300 = b.cmp(CmpOp::Eq, v1277, v1299);
-            let v1301 = b.select(v1300, v1270, v1269);
+            let v1300 = b.konst(Width::new(128), 7u128);
+            let v1301 = b.cmp(CmpOp::Eq, v1278, v1300);
+            let v1302 = b.select(v1301, v1271, v1270);
             if s953 {
-                st.set(b, regs::st(7), v1301, None);
+                st.set(b, regs::st(7), v1302, None);
             }
-            let s1302: bool = !s952;
-            let s1303: bool = s947 && s1302;
-            let v1304 = st.seg_base(b, (s20) as u32);
-            let v1305 = b.bin(BinOp::Add, v21, v1304);
-            let v1306 = b.extract(v1305, 0, Width::new(32));
-            let v1307 = b.zext(v1306, Width::new(64));
-            let a1308 = {
+            let s1303: bool = !s952;
+            let s1304: bool = s947 && s1303;
+            let v1305 = st.seg_base(b, (s20) as u32);
+            let v1306 = b.bin(BinOp::Add, v21, v1305);
+            let v1307 = b.extract(v1306, 0, Width::new(32));
+            let v1308 = b.zext(v1307, Width::new(64));
+            let a1309 = {
                 let k = b.konst(Width::new(64), 0u128);
-                b.add(v1307, k)
+                b.add(v1308, k)
             };
-            let v1309 = st.load(b, a1308, 128, None);
-            let a1310 = {
+            let v1310 = st.load(b, a1309, 128, None);
+            let a1311 = {
                 let k = b.konst(Width::new(64), 16u128);
-                b.add(v1307, k)
+                b.add(v1308, k)
             };
-            let v1311 = st.load(b, a1310, 128, None);
-            let a1312 = {
+            let v1312 = st.load(b, a1311, 128, None);
+            let a1313 = {
                 let k = b.konst(Width::new(64), 32u128);
-                b.add(v1307, k)
+                b.add(v1308, k)
             };
-            let v1313 = st.load(b, a1312, 128, None);
-            let a1314 = {
+            let v1314 = st.load(b, a1313, 128, None);
+            let a1315 = {
                 let k = b.konst(Width::new(64), 48u128);
-                b.add(v1307, k)
+                b.add(v1308, k)
             };
-            let v1315 = st.load(b, a1314, 128, None);
-            let a1316 = {
+            let v1316 = st.load(b, a1315, 128, None);
+            let a1317 = {
                 let k = b.konst(Width::new(64), 64u128);
-                b.add(v1307, k)
+                b.add(v1308, k)
             };
-            let v1317 = st.load(b, a1316, 128, None);
-            let a1318 = {
+            let v1318 = st.load(b, a1317, 128, None);
+            let a1319 = {
                 let k = b.konst(Width::new(64), 80u128);
-                b.add(v1307, k)
+                b.add(v1308, k)
             };
-            let v1319 = st.load(b, a1318, 128, None);
-            let a1320 = {
+            let v1320 = st.load(b, a1319, 128, None);
+            let a1321 = {
                 let k = b.konst(Width::new(64), 96u128);
-                b.add(v1307, k)
+                b.add(v1308, k)
             };
-            let v1321 = st.load(b, a1320, 96, None);
-            let v1322 = b.extract(v1321, 0, Width::new(16));
-            let v1323 = b.konst(Width::new(16), 0x1f3f);
-            let v1324 = b.bin(BinOp::And, v1322, v1323);
-            let v1325 = b.konst(Width::new(16), 0x40);
-            let v1326 = b.bin(BinOp::Or, v1324, v1325);
-            if s1303 {
-                st.set(b, regs::FCW, v1326, None);
+            let v1322 = st.load(b, a1321, 96, None);
+            let v1323 = b.extract(v1312, 0, Width::new(96));
+            let v1324 = b.extract(v1310, 0, Width::new(16));
+            let v1325 = b.konst(Width::new(16), 0x1f3f);
+            let v1326 = b.bin(BinOp::And, v1324, v1325);
+            let v1327 = b.konst(Width::new(16), 0x40);
+            let v1328 = b.bin(BinOp::Or, v1326, v1327);
+            if s1304 {
+                st.set(b, regs::FCW, v1328, None);
             }
-            let v1327 = st.get(b, regs::FSW);
-            let v1328 = b.extract(v1327, 0, Width::new(6));
-            let v1329 = st.get(b, regs::FCW);
+            let v1329 = st.get(b, regs::FSW);
             let v1330 = b.extract(v1329, 0, Width::new(6));
-            let v1331 = b.not(v1330);
-            let v1332 = b.bin(BinOp::And, v1328, v1331);
-            let v1333 = b.konst(Width::new(6), 0x0);
-            let v1334 = b.cmp(CmpOp::Ne, v1332, v1333);
-            let v1336 = b.konst(Width::new(1), 0x1);
-            let v1337 = b.konst(Width::new(1), 0x0);
-            let v1338 = b.select(v1334, v1336, v1337);
-            let v1339 = st.get(b, regs::FSW);
-            let v1340 = b.extract(v1339, 8, Width::new(8));
-            let v1341 = b.concat(v1340, v1338);
-            let v1342 = b.extract(v1339, 0, Width::new(7));
-            let v1343 = b.concat(v1341, v1342);
-            if s1303 {
-                st.set(b, regs::FSW, v1343, None);
+            let v1331 = st.get(b, regs::FCW);
+            let v1332 = b.extract(v1331, 0, Width::new(6));
+            let v1333 = b.not(v1332);
+            let v1334 = b.bin(BinOp::And, v1330, v1333);
+            let v1335 = b.konst(Width::new(6), 0x0);
+            let v1336 = b.cmp(CmpOp::Ne, v1334, v1335);
+            let v1338 = b.konst(Width::new(1), 0x1);
+            let v1339 = b.konst(Width::new(1), 0x0);
+            let v1340 = b.select(v1336, v1338, v1339);
+            let v1341 = st.get(b, regs::FSW);
+            let v1342 = b.extract(v1341, 8, Width::new(8));
+            let v1343 = b.concat(v1342, v1340);
+            let v1344 = b.extract(v1341, 0, Width::new(7));
+            let v1345 = b.concat(v1343, v1344);
+            if s1304 {
+                st.set(b, regs::FSW, v1345, None);
             }
-            let v1344 = st.get(b, regs::FSW);
-            let v1345 = b.extract(v1344, 0, Width::new(15));
-            let v1346 = b.concat(v1338, v1345);
-            if s1303 {
-                st.set(b, regs::FSW, v1346, None);
+            let v1346 = st.get(b, regs::FSW);
+            let v1347 = b.extract(v1346, 0, Width::new(15));
+            let v1348 = b.concat(v1340, v1347);
+            if s1304 {
+                st.set(b, regs::FSW, v1348, None);
             }
-            let v1347 = b.extract(v1321, 32, Width::new(16));
-            if s1303 {
-                st.set(b, regs::FSW, v1347, None);
+            let v1349 = b.extract(v1310, 32, Width::new(16));
+            if s1304 {
+                st.set(b, regs::FSW, v1349, None);
             }
-            let v1348 = st.get(b, regs::FSW);
-            let v1349 = b.extract(v1348, 0, Width::new(6));
-            let v1350 = st.get(b, regs::FCW);
+            let v1350 = st.get(b, regs::FSW);
             let v1351 = b.extract(v1350, 0, Width::new(6));
-            let v1352 = b.not(v1351);
-            let v1353 = b.bin(BinOp::And, v1349, v1352);
-            let v1354 = b.konst(Width::new(6), 0x0);
-            let v1355 = b.cmp(CmpOp::Ne, v1353, v1354);
-            let v1357 = b.konst(Width::new(1), 0x1);
-            let v1358 = b.konst(Width::new(1), 0x0);
-            let v1359 = b.select(v1355, v1357, v1358);
-            let v1360 = st.get(b, regs::FSW);
-            let v1361 = b.extract(v1360, 8, Width::new(8));
-            let v1362 = b.concat(v1361, v1359);
-            let v1363 = b.extract(v1360, 0, Width::new(7));
-            let v1364 = b.concat(v1362, v1363);
-            if s1303 {
-                st.set(b, regs::FSW, v1364, None);
+            let v1352 = st.get(b, regs::FCW);
+            let v1353 = b.extract(v1352, 0, Width::new(6));
+            let v1354 = b.not(v1353);
+            let v1355 = b.bin(BinOp::And, v1351, v1354);
+            let v1356 = b.konst(Width::new(6), 0x0);
+            let v1357 = b.cmp(CmpOp::Ne, v1355, v1356);
+            let v1359 = b.konst(Width::new(1), 0x1);
+            let v1360 = b.konst(Width::new(1), 0x0);
+            let v1361 = b.select(v1357, v1359, v1360);
+            let v1362 = st.get(b, regs::FSW);
+            let v1363 = b.extract(v1362, 8, Width::new(8));
+            let v1364 = b.concat(v1363, v1361);
+            let v1365 = b.extract(v1362, 0, Width::new(7));
+            let v1366 = b.concat(v1364, v1365);
+            if s1304 {
+                st.set(b, regs::FSW, v1366, None);
             }
-            let v1365 = st.get(b, regs::FSW);
-            let v1366 = b.extract(v1365, 0, Width::new(15));
-            let v1367 = b.concat(v1359, v1366);
-            if s1303 {
-                st.set(b, regs::FSW, v1367, None);
+            let v1367 = st.get(b, regs::FSW);
+            let v1368 = b.extract(v1367, 0, Width::new(15));
+            let v1369 = b.concat(v1361, v1368);
+            if s1304 {
+                st.set(b, regs::FSW, v1369, None);
             }
-            let v1368 = b.extract(v1321, 64, Width::new(16));
-            if s1303 {
-                st.set(b, regs::FTW, v1368, None);
+            let v1370 = b.extract(v1310, 64, Width::new(16));
+            if s1304 {
+                st.set(b, regs::FTW, v1370, None);
             }
-            let v1369 = b.extract(v1319, 0, Width::new(32));
-            let v1370 = b.zext(v1369, Width::new(64));
-            let v1371 = b.extract(v1370, 0, Width::new(32));
-            if s1303 {
-                st.set(b, regs::FIP, v1371, None);
+            let v1371 = b.extract(v1310, 96, Width::new(32));
+            let v1372 = b.zext(v1371, Width::new(64));
+            let v1373 = b.extract(v1372, 0, Width::new(32));
+            if s1304 {
+                st.set(b, regs::FIP, v1373, None);
             }
-            let v1372 = b.extract(v1319, 32, Width::new(16));
-            if s1303 {
-                st.set(b, regs::FCS, v1372, None);
+            let v1374 = b.extract(v1323, 0, Width::new(16));
+            if s1304 {
+                st.set(b, regs::FCS, v1374, None);
             }
-            let v1373 = b.extract(v1319, 48, Width::new(11));
-            if s1303 {
-                st.set(b, regs::FOP, v1373, None);
+            let v1375 = b.extract(v1323, 16, Width::new(11));
+            if s1304 {
+                st.set(b, regs::FOP, v1375, None);
             }
-            let v1374 = b.extract(v1319, 64, Width::new(32));
-            let v1375 = b.zext(v1374, Width::new(64));
-            let v1376 = b.extract(v1375, 0, Width::new(32));
-            if s1303 {
-                st.set(b, regs::FDP, v1376, None);
+            let v1376 = b.extract(v1323, 32, Width::new(32));
+            let v1377 = b.zext(v1376, Width::new(64));
+            let v1378 = b.extract(v1377, 0, Width::new(32));
+            if s1304 {
+                st.set(b, regs::FDP, v1378, None);
             }
-            let v1377 = b.extract(v1319, 96, Width::new(16));
-            if s1303 {
-                st.set(b, regs::FDS, v1377, None);
+            let v1379 = b.extract(v1323, 64, Width::new(16));
+            if s1304 {
+                st.set(b, regs::FDS, v1379, None);
             }
-            let v1378 = b.extract(v1317, 0, Width::new(80));
-            let v1379 = st.get(b, regs::FSW);
-            let v1380 = b.extract(v1379, 11, Width::new(3));
-            let v1381 = b.zext(v1380, Width::W128);
-            let v1382 = b.konst(Width::new(128), 0u128);
-            let v1383 = b.bin(BinOp::Add, v1381, v1382);
-            let v1384 = b.extract(v1383, 0, Width::new(3));
+            let v1380 = b.extract(v1312, 96, Width::new(32));
+            let v1381 = b.extract(v1314, 0, Width::new(48));
+            let v1382 = b.concat(v1381, v1380);
+            let v1383 = st.get(b, regs::FSW);
+            let v1384 = b.extract(v1383, 11, Width::new(3));
             let v1385 = b.zext(v1384, Width::W128);
-            let v1386 = st.get(b, regs::st(0));
-            let v1387 = st.get(b, regs::st(1));
-            let v1388 = st.get(b, regs::st(2));
-            let v1389 = st.get(b, regs::st(3));
-            let v1390 = st.get(b, regs::st(4));
-            let v1391 = st.get(b, regs::st(5));
-            let v1392 = st.get(b, regs::st(6));
-            let v1393 = st.get(b, regs::st(7));
-            let v1394 = b.konst(Width::new(128), 0u128);
-            let v1395 = b.cmp(CmpOp::Eq, v1385, v1394);
-            let v1396 = b.select(v1395, v1378, v1386);
-            if s1303 {
-                st.set(b, regs::st(0), v1396, None);
+            let v1386 = b.konst(Width::new(128), 0u128);
+            let v1387 = b.bin(BinOp::Add, v1385, v1386);
+            let v1388 = b.extract(v1387, 0, Width::new(3));
+            let v1389 = b.zext(v1388, Width::W128);
+            let v1390 = st.get(b, regs::st(0));
+            let v1391 = st.get(b, regs::st(1));
+            let v1392 = st.get(b, regs::st(2));
+            let v1393 = st.get(b, regs::st(3));
+            let v1394 = st.get(b, regs::st(4));
+            let v1395 = st.get(b, regs::st(5));
+            let v1396 = st.get(b, regs::st(6));
+            let v1397 = st.get(b, regs::st(7));
+            let v1398 = b.konst(Width::new(128), 0u128);
+            let v1399 = b.cmp(CmpOp::Eq, v1389, v1398);
+            let v1400 = b.select(v1399, v1382, v1390);
+            if s1304 {
+                st.set(b, regs::st(0), v1400, None);
             }
-            let v1397 = b.konst(Width::new(128), 1u128);
-            let v1398 = b.cmp(CmpOp::Eq, v1385, v1397);
-            let v1399 = b.select(v1398, v1378, v1387);
-            if s1303 {
-                st.set(b, regs::st(1), v1399, None);
+            let v1401 = b.konst(Width::new(128), 1u128);
+            let v1402 = b.cmp(CmpOp::Eq, v1389, v1401);
+            let v1403 = b.select(v1402, v1382, v1391);
+            if s1304 {
+                st.set(b, regs::st(1), v1403, None);
             }
-            let v1400 = b.konst(Width::new(128), 2u128);
-            let v1401 = b.cmp(CmpOp::Eq, v1385, v1400);
-            let v1402 = b.select(v1401, v1378, v1388);
-            if s1303 {
-                st.set(b, regs::st(2), v1402, None);
+            let v1404 = b.konst(Width::new(128), 2u128);
+            let v1405 = b.cmp(CmpOp::Eq, v1389, v1404);
+            let v1406 = b.select(v1405, v1382, v1392);
+            if s1304 {
+                st.set(b, regs::st(2), v1406, None);
             }
-            let v1403 = b.konst(Width::new(128), 3u128);
-            let v1404 = b.cmp(CmpOp::Eq, v1385, v1403);
-            let v1405 = b.select(v1404, v1378, v1389);
-            if s1303 {
-                st.set(b, regs::st(3), v1405, None);
+            let v1407 = b.konst(Width::new(128), 3u128);
+            let v1408 = b.cmp(CmpOp::Eq, v1389, v1407);
+            let v1409 = b.select(v1408, v1382, v1393);
+            if s1304 {
+                st.set(b, regs::st(3), v1409, None);
             }
-            let v1406 = b.konst(Width::new(128), 4u128);
-            let v1407 = b.cmp(CmpOp::Eq, v1385, v1406);
-            let v1408 = b.select(v1407, v1378, v1390);
-            if s1303 {
-                st.set(b, regs::st(4), v1408, None);
+            let v1410 = b.konst(Width::new(128), 4u128);
+            let v1411 = b.cmp(CmpOp::Eq, v1389, v1410);
+            let v1412 = b.select(v1411, v1382, v1394);
+            if s1304 {
+                st.set(b, regs::st(4), v1412, None);
             }
-            let v1409 = b.konst(Width::new(128), 5u128);
-            let v1410 = b.cmp(CmpOp::Eq, v1385, v1409);
-            let v1411 = b.select(v1410, v1378, v1391);
-            if s1303 {
-                st.set(b, regs::st(5), v1411, None);
+            let v1413 = b.konst(Width::new(128), 5u128);
+            let v1414 = b.cmp(CmpOp::Eq, v1389, v1413);
+            let v1415 = b.select(v1414, v1382, v1395);
+            if s1304 {
+                st.set(b, regs::st(5), v1415, None);
             }
-            let v1412 = b.konst(Width::new(128), 6u128);
-            let v1413 = b.cmp(CmpOp::Eq, v1385, v1412);
-            let v1414 = b.select(v1413, v1378, v1392);
-            if s1303 {
-                st.set(b, regs::st(6), v1414, None);
+            let v1416 = b.konst(Width::new(128), 6u128);
+            let v1417 = b.cmp(CmpOp::Eq, v1389, v1416);
+            let v1418 = b.select(v1417, v1382, v1396);
+            if s1304 {
+                st.set(b, regs::st(6), v1418, None);
             }
-            let v1415 = b.konst(Width::new(128), 7u128);
-            let v1416 = b.cmp(CmpOp::Eq, v1385, v1415);
-            let v1417 = b.select(v1416, v1378, v1393);
-            if s1303 {
-                st.set(b, regs::st(7), v1417, None);
+            let v1419 = b.konst(Width::new(128), 7u128);
+            let v1420 = b.cmp(CmpOp::Eq, v1389, v1419);
+            let v1421 = b.select(v1420, v1382, v1397);
+            if s1304 {
+                st.set(b, regs::st(7), v1421, None);
             }
-            let v1418 = b.extract(v1317, 80, Width::new(48));
-            let v1419 = b.extract(v1315, 0, Width::new(32));
-            let v1420 = b.concat(v1419, v1418);
-            let v1421 = st.get(b, regs::FSW);
-            let v1422 = b.extract(v1421, 11, Width::new(3));
-            let v1423 = b.zext(v1422, Width::W128);
-            let v1424 = b.konst(Width::new(128), 1u128);
-            let v1425 = b.bin(BinOp::Add, v1423, v1424);
-            let v1426 = b.extract(v1425, 0, Width::new(3));
-            let v1427 = b.zext(v1426, Width::W128);
-            let v1428 = b.konst(Width::new(128), 0u128);
-            let v1429 = b.cmp(CmpOp::Eq, v1427, v1428);
-            let v1430 = b.select(v1429, v1420, v1396);
-            if s1303 {
-                st.set(b, regs::st(0), v1430, None);
+            let v1422 = b.extract(v1314, 48, Width::new(80));
+            let v1423 = st.get(b, regs::FSW);
+            let v1424 = b.extract(v1423, 11, Width::new(3));
+            let v1425 = b.zext(v1424, Width::W128);
+            let v1426 = b.konst(Width::new(128), 1u128);
+            let v1427 = b.bin(BinOp::Add, v1425, v1426);
+            let v1428 = b.extract(v1427, 0, Width::new(3));
+            let v1429 = b.zext(v1428, Width::W128);
+            let v1430 = b.konst(Width::new(128), 0u128);
+            let v1431 = b.cmp(CmpOp::Eq, v1429, v1430);
+            let v1432 = b.select(v1431, v1422, v1400);
+            if s1304 {
+                st.set(b, regs::st(0), v1432, None);
             }
-            let v1431 = b.konst(Width::new(128), 1u128);
-            let v1432 = b.cmp(CmpOp::Eq, v1427, v1431);
-            let v1433 = b.select(v1432, v1420, v1399);
-            if s1303 {
-                st.set(b, regs::st(1), v1433, None);
+            let v1433 = b.konst(Width::new(128), 1u128);
+            let v1434 = b.cmp(CmpOp::Eq, v1429, v1433);
+            let v1435 = b.select(v1434, v1422, v1403);
+            if s1304 {
+                st.set(b, regs::st(1), v1435, None);
             }
-            let v1434 = b.konst(Width::new(128), 2u128);
-            let v1435 = b.cmp(CmpOp::Eq, v1427, v1434);
-            let v1436 = b.select(v1435, v1420, v1402);
-            if s1303 {
-                st.set(b, regs::st(2), v1436, None);
+            let v1436 = b.konst(Width::new(128), 2u128);
+            let v1437 = b.cmp(CmpOp::Eq, v1429, v1436);
+            let v1438 = b.select(v1437, v1422, v1406);
+            if s1304 {
+                st.set(b, regs::st(2), v1438, None);
             }
-            let v1437 = b.konst(Width::new(128), 3u128);
-            let v1438 = b.cmp(CmpOp::Eq, v1427, v1437);
-            let v1439 = b.select(v1438, v1420, v1405);
-            if s1303 {
-                st.set(b, regs::st(3), v1439, None);
+            let v1439 = b.konst(Width::new(128), 3u128);
+            let v1440 = b.cmp(CmpOp::Eq, v1429, v1439);
+            let v1441 = b.select(v1440, v1422, v1409);
+            if s1304 {
+                st.set(b, regs::st(3), v1441, None);
             }
-            let v1440 = b.konst(Width::new(128), 4u128);
-            let v1441 = b.cmp(CmpOp::Eq, v1427, v1440);
-            let v1442 = b.select(v1441, v1420, v1408);
-            if s1303 {
-                st.set(b, regs::st(4), v1442, None);
+            let v1442 = b.konst(Width::new(128), 4u128);
+            let v1443 = b.cmp(CmpOp::Eq, v1429, v1442);
+            let v1444 = b.select(v1443, v1422, v1412);
+            if s1304 {
+                st.set(b, regs::st(4), v1444, None);
             }
-            let v1443 = b.konst(Width::new(128), 5u128);
-            let v1444 = b.cmp(CmpOp::Eq, v1427, v1443);
-            let v1445 = b.select(v1444, v1420, v1411);
-            if s1303 {
-                st.set(b, regs::st(5), v1445, None);
+            let v1445 = b.konst(Width::new(128), 5u128);
+            let v1446 = b.cmp(CmpOp::Eq, v1429, v1445);
+            let v1447 = b.select(v1446, v1422, v1415);
+            if s1304 {
+                st.set(b, regs::st(5), v1447, None);
             }
-            let v1446 = b.konst(Width::new(128), 6u128);
-            let v1447 = b.cmp(CmpOp::Eq, v1427, v1446);
-            let v1448 = b.select(v1447, v1420, v1414);
-            if s1303 {
-                st.set(b, regs::st(6), v1448, None);
+            let v1448 = b.konst(Width::new(128), 6u128);
+            let v1449 = b.cmp(CmpOp::Eq, v1429, v1448);
+            let v1450 = b.select(v1449, v1422, v1418);
+            if s1304 {
+                st.set(b, regs::st(6), v1450, None);
             }
-            let v1449 = b.konst(Width::new(128), 7u128);
-            let v1450 = b.cmp(CmpOp::Eq, v1427, v1449);
-            let v1451 = b.select(v1450, v1420, v1417);
-            if s1303 {
-                st.set(b, regs::st(7), v1451, None);
+            let v1451 = b.konst(Width::new(128), 7u128);
+            let v1452 = b.cmp(CmpOp::Eq, v1429, v1451);
+            let v1453 = b.select(v1452, v1422, v1421);
+            if s1304 {
+                st.set(b, regs::st(7), v1453, None);
             }
-            let v1452 = b.extract(v1315, 32, Width::new(80));
-            let v1453 = st.get(b, regs::FSW);
-            let v1454 = b.extract(v1453, 11, Width::new(3));
-            let v1455 = b.zext(v1454, Width::W128);
-            let v1456 = b.konst(Width::new(128), 2u128);
-            let v1457 = b.bin(BinOp::Add, v1455, v1456);
-            let v1458 = b.extract(v1457, 0, Width::new(3));
-            let v1459 = b.zext(v1458, Width::W128);
-            let v1460 = b.konst(Width::new(128), 0u128);
-            let v1461 = b.cmp(CmpOp::Eq, v1459, v1460);
-            let v1462 = b.select(v1461, v1452, v1430);
-            if s1303 {
-                st.set(b, regs::st(0), v1462, None);
+            let v1454 = b.extract(v1316, 0, Width::new(80));
+            let v1455 = st.get(b, regs::FSW);
+            let v1456 = b.extract(v1455, 11, Width::new(3));
+            let v1457 = b.zext(v1456, Width::W128);
+            let v1458 = b.konst(Width::new(128), 2u128);
+            let v1459 = b.bin(BinOp::Add, v1457, v1458);
+            let v1460 = b.extract(v1459, 0, Width::new(3));
+            let v1461 = b.zext(v1460, Width::W128);
+            let v1462 = b.konst(Width::new(128), 0u128);
+            let v1463 = b.cmp(CmpOp::Eq, v1461, v1462);
+            let v1464 = b.select(v1463, v1454, v1432);
+            if s1304 {
+                st.set(b, regs::st(0), v1464, None);
             }
-            let v1463 = b.konst(Width::new(128), 1u128);
-            let v1464 = b.cmp(CmpOp::Eq, v1459, v1463);
-            let v1465 = b.select(v1464, v1452, v1433);
-            if s1303 {
-                st.set(b, regs::st(1), v1465, None);
+            let v1465 = b.konst(Width::new(128), 1u128);
+            let v1466 = b.cmp(CmpOp::Eq, v1461, v1465);
+            let v1467 = b.select(v1466, v1454, v1435);
+            if s1304 {
+                st.set(b, regs::st(1), v1467, None);
             }
-            let v1466 = b.konst(Width::new(128), 2u128);
-            let v1467 = b.cmp(CmpOp::Eq, v1459, v1466);
-            let v1468 = b.select(v1467, v1452, v1436);
-            if s1303 {
-                st.set(b, regs::st(2), v1468, None);
+            let v1468 = b.konst(Width::new(128), 2u128);
+            let v1469 = b.cmp(CmpOp::Eq, v1461, v1468);
+            let v1470 = b.select(v1469, v1454, v1438);
+            if s1304 {
+                st.set(b, regs::st(2), v1470, None);
             }
-            let v1469 = b.konst(Width::new(128), 3u128);
-            let v1470 = b.cmp(CmpOp::Eq, v1459, v1469);
-            let v1471 = b.select(v1470, v1452, v1439);
-            if s1303 {
-                st.set(b, regs::st(3), v1471, None);
+            let v1471 = b.konst(Width::new(128), 3u128);
+            let v1472 = b.cmp(CmpOp::Eq, v1461, v1471);
+            let v1473 = b.select(v1472, v1454, v1441);
+            if s1304 {
+                st.set(b, regs::st(3), v1473, None);
             }
-            let v1472 = b.konst(Width::new(128), 4u128);
-            let v1473 = b.cmp(CmpOp::Eq, v1459, v1472);
-            let v1474 = b.select(v1473, v1452, v1442);
-            if s1303 {
-                st.set(b, regs::st(4), v1474, None);
+            let v1474 = b.konst(Width::new(128), 4u128);
+            let v1475 = b.cmp(CmpOp::Eq, v1461, v1474);
+            let v1476 = b.select(v1475, v1454, v1444);
+            if s1304 {
+                st.set(b, regs::st(4), v1476, None);
             }
-            let v1475 = b.konst(Width::new(128), 5u128);
-            let v1476 = b.cmp(CmpOp::Eq, v1459, v1475);
-            let v1477 = b.select(v1476, v1452, v1445);
-            if s1303 {
-                st.set(b, regs::st(5), v1477, None);
+            let v1477 = b.konst(Width::new(128), 5u128);
+            let v1478 = b.cmp(CmpOp::Eq, v1461, v1477);
+            let v1479 = b.select(v1478, v1454, v1447);
+            if s1304 {
+                st.set(b, regs::st(5), v1479, None);
             }
-            let v1478 = b.konst(Width::new(128), 6u128);
-            let v1479 = b.cmp(CmpOp::Eq, v1459, v1478);
-            let v1480 = b.select(v1479, v1452, v1448);
-            if s1303 {
-                st.set(b, regs::st(6), v1480, None);
+            let v1480 = b.konst(Width::new(128), 6u128);
+            let v1481 = b.cmp(CmpOp::Eq, v1461, v1480);
+            let v1482 = b.select(v1481, v1454, v1450);
+            if s1304 {
+                st.set(b, regs::st(6), v1482, None);
             }
-            let v1481 = b.konst(Width::new(128), 7u128);
-            let v1482 = b.cmp(CmpOp::Eq, v1459, v1481);
-            let v1483 = b.select(v1482, v1452, v1451);
-            if s1303 {
-                st.set(b, regs::st(7), v1483, None);
+            let v1483 = b.konst(Width::new(128), 7u128);
+            let v1484 = b.cmp(CmpOp::Eq, v1461, v1483);
+            let v1485 = b.select(v1484, v1454, v1453);
+            if s1304 {
+                st.set(b, regs::st(7), v1485, None);
             }
-            let v1484 = b.extract(v1315, 112, Width::new(16));
-            let v1485 = b.extract(v1313, 0, Width::new(64));
-            let v1486 = b.concat(v1485, v1484);
-            let v1487 = st.get(b, regs::FSW);
-            let v1488 = b.extract(v1487, 11, Width::new(3));
-            let v1489 = b.zext(v1488, Width::W128);
-            let v1490 = b.konst(Width::new(128), 3u128);
-            let v1491 = b.bin(BinOp::Add, v1489, v1490);
-            let v1492 = b.extract(v1491, 0, Width::new(3));
-            let v1493 = b.zext(v1492, Width::W128);
-            let v1494 = b.konst(Width::new(128), 0u128);
-            let v1495 = b.cmp(CmpOp::Eq, v1493, v1494);
-            let v1496 = b.select(v1495, v1486, v1462);
-            if s1303 {
-                st.set(b, regs::st(0), v1496, None);
+            let v1486 = b.extract(v1316, 80, Width::new(48));
+            let v1487 = b.extract(v1318, 0, Width::new(32));
+            let v1488 = b.concat(v1487, v1486);
+            let v1489 = st.get(b, regs::FSW);
+            let v1490 = b.extract(v1489, 11, Width::new(3));
+            let v1491 = b.zext(v1490, Width::W128);
+            let v1492 = b.konst(Width::new(128), 3u128);
+            let v1493 = b.bin(BinOp::Add, v1491, v1492);
+            let v1494 = b.extract(v1493, 0, Width::new(3));
+            let v1495 = b.zext(v1494, Width::W128);
+            let v1496 = b.konst(Width::new(128), 0u128);
+            let v1497 = b.cmp(CmpOp::Eq, v1495, v1496);
+            let v1498 = b.select(v1497, v1488, v1464);
+            if s1304 {
+                st.set(b, regs::st(0), v1498, None);
             }
-            let v1497 = b.konst(Width::new(128), 1u128);
-            let v1498 = b.cmp(CmpOp::Eq, v1493, v1497);
-            let v1499 = b.select(v1498, v1486, v1465);
-            if s1303 {
-                st.set(b, regs::st(1), v1499, None);
+            let v1499 = b.konst(Width::new(128), 1u128);
+            let v1500 = b.cmp(CmpOp::Eq, v1495, v1499);
+            let v1501 = b.select(v1500, v1488, v1467);
+            if s1304 {
+                st.set(b, regs::st(1), v1501, None);
             }
-            let v1500 = b.konst(Width::new(128), 2u128);
-            let v1501 = b.cmp(CmpOp::Eq, v1493, v1500);
-            let v1502 = b.select(v1501, v1486, v1468);
-            if s1303 {
-                st.set(b, regs::st(2), v1502, None);
+            let v1502 = b.konst(Width::new(128), 2u128);
+            let v1503 = b.cmp(CmpOp::Eq, v1495, v1502);
+            let v1504 = b.select(v1503, v1488, v1470);
+            if s1304 {
+                st.set(b, regs::st(2), v1504, None);
             }
-            let v1503 = b.konst(Width::new(128), 3u128);
-            let v1504 = b.cmp(CmpOp::Eq, v1493, v1503);
-            let v1505 = b.select(v1504, v1486, v1471);
-            if s1303 {
-                st.set(b, regs::st(3), v1505, None);
+            let v1505 = b.konst(Width::new(128), 3u128);
+            let v1506 = b.cmp(CmpOp::Eq, v1495, v1505);
+            let v1507 = b.select(v1506, v1488, v1473);
+            if s1304 {
+                st.set(b, regs::st(3), v1507, None);
             }
-            let v1506 = b.konst(Width::new(128), 4u128);
-            let v1507 = b.cmp(CmpOp::Eq, v1493, v1506);
-            let v1508 = b.select(v1507, v1486, v1474);
-            if s1303 {
-                st.set(b, regs::st(4), v1508, None);
+            let v1508 = b.konst(Width::new(128), 4u128);
+            let v1509 = b.cmp(CmpOp::Eq, v1495, v1508);
+            let v1510 = b.select(v1509, v1488, v1476);
+            if s1304 {
+                st.set(b, regs::st(4), v1510, None);
             }
-            let v1509 = b.konst(Width::new(128), 5u128);
-            let v1510 = b.cmp(CmpOp::Eq, v1493, v1509);
-            let v1511 = b.select(v1510, v1486, v1477);
-            if s1303 {
-                st.set(b, regs::st(5), v1511, None);
+            let v1511 = b.konst(Width::new(128), 5u128);
+            let v1512 = b.cmp(CmpOp::Eq, v1495, v1511);
+            let v1513 = b.select(v1512, v1488, v1479);
+            if s1304 {
+                st.set(b, regs::st(5), v1513, None);
             }
-            let v1512 = b.konst(Width::new(128), 6u128);
-            let v1513 = b.cmp(CmpOp::Eq, v1493, v1512);
-            let v1514 = b.select(v1513, v1486, v1480);
-            if s1303 {
-                st.set(b, regs::st(6), v1514, None);
+            let v1514 = b.konst(Width::new(128), 6u128);
+            let v1515 = b.cmp(CmpOp::Eq, v1495, v1514);
+            let v1516 = b.select(v1515, v1488, v1482);
+            if s1304 {
+                st.set(b, regs::st(6), v1516, None);
             }
-            let v1515 = b.konst(Width::new(128), 7u128);
-            let v1516 = b.cmp(CmpOp::Eq, v1493, v1515);
-            let v1517 = b.select(v1516, v1486, v1483);
-            if s1303 {
-                st.set(b, regs::st(7), v1517, None);
+            let v1517 = b.konst(Width::new(128), 7u128);
+            let v1518 = b.cmp(CmpOp::Eq, v1495, v1517);
+            let v1519 = b.select(v1518, v1488, v1485);
+            if s1304 {
+                st.set(b, regs::st(7), v1519, None);
             }
-            let v1518 = b.extract(v1313, 64, Width::new(64));
-            let v1519 = b.extract(v1311, 0, Width::new(16));
-            let v1520 = b.concat(v1519, v1518);
+            let v1520 = b.extract(v1318, 32, Width::new(80));
             let v1521 = st.get(b, regs::FSW);
             let v1522 = b.extract(v1521, 11, Width::new(3));
             let v1523 = b.zext(v1522, Width::W128);
@@ -119308,1601 +119310,1603 @@ pub(super) fn OpDD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v1527 = b.zext(v1526, Width::W128);
             let v1528 = b.konst(Width::new(128), 0u128);
             let v1529 = b.cmp(CmpOp::Eq, v1527, v1528);
-            let v1530 = b.select(v1529, v1520, v1496);
-            if s1303 {
+            let v1530 = b.select(v1529, v1520, v1498);
+            if s1304 {
                 st.set(b, regs::st(0), v1530, None);
             }
             let v1531 = b.konst(Width::new(128), 1u128);
             let v1532 = b.cmp(CmpOp::Eq, v1527, v1531);
-            let v1533 = b.select(v1532, v1520, v1499);
-            if s1303 {
+            let v1533 = b.select(v1532, v1520, v1501);
+            if s1304 {
                 st.set(b, regs::st(1), v1533, None);
             }
             let v1534 = b.konst(Width::new(128), 2u128);
             let v1535 = b.cmp(CmpOp::Eq, v1527, v1534);
-            let v1536 = b.select(v1535, v1520, v1502);
-            if s1303 {
+            let v1536 = b.select(v1535, v1520, v1504);
+            if s1304 {
                 st.set(b, regs::st(2), v1536, None);
             }
             let v1537 = b.konst(Width::new(128), 3u128);
             let v1538 = b.cmp(CmpOp::Eq, v1527, v1537);
-            let v1539 = b.select(v1538, v1520, v1505);
-            if s1303 {
+            let v1539 = b.select(v1538, v1520, v1507);
+            if s1304 {
                 st.set(b, regs::st(3), v1539, None);
             }
             let v1540 = b.konst(Width::new(128), 4u128);
             let v1541 = b.cmp(CmpOp::Eq, v1527, v1540);
-            let v1542 = b.select(v1541, v1520, v1508);
-            if s1303 {
+            let v1542 = b.select(v1541, v1520, v1510);
+            if s1304 {
                 st.set(b, regs::st(4), v1542, None);
             }
             let v1543 = b.konst(Width::new(128), 5u128);
             let v1544 = b.cmp(CmpOp::Eq, v1527, v1543);
-            let v1545 = b.select(v1544, v1520, v1511);
-            if s1303 {
+            let v1545 = b.select(v1544, v1520, v1513);
+            if s1304 {
                 st.set(b, regs::st(5), v1545, None);
             }
             let v1546 = b.konst(Width::new(128), 6u128);
             let v1547 = b.cmp(CmpOp::Eq, v1527, v1546);
-            let v1548 = b.select(v1547, v1520, v1514);
-            if s1303 {
+            let v1548 = b.select(v1547, v1520, v1516);
+            if s1304 {
                 st.set(b, regs::st(6), v1548, None);
             }
             let v1549 = b.konst(Width::new(128), 7u128);
             let v1550 = b.cmp(CmpOp::Eq, v1527, v1549);
-            let v1551 = b.select(v1550, v1520, v1517);
-            if s1303 {
+            let v1551 = b.select(v1550, v1520, v1519);
+            if s1304 {
                 st.set(b, regs::st(7), v1551, None);
             }
-            let v1552 = b.extract(v1311, 16, Width::new(80));
-            let v1553 = st.get(b, regs::FSW);
-            let v1554 = b.extract(v1553, 11, Width::new(3));
-            let v1555 = b.zext(v1554, Width::W128);
-            let v1556 = b.konst(Width::new(128), 5u128);
-            let v1557 = b.bin(BinOp::Add, v1555, v1556);
-            let v1558 = b.extract(v1557, 0, Width::new(3));
-            let v1559 = b.zext(v1558, Width::W128);
-            let v1560 = b.konst(Width::new(128), 0u128);
-            let v1561 = b.cmp(CmpOp::Eq, v1559, v1560);
-            let v1562 = b.select(v1561, v1552, v1530);
-            if s1303 {
-                st.set(b, regs::st(0), v1562, None);
+            let v1552 = b.extract(v1318, 112, Width::new(16));
+            let v1553 = b.extract(v1320, 0, Width::new(64));
+            let v1554 = b.concat(v1553, v1552);
+            let v1555 = st.get(b, regs::FSW);
+            let v1556 = b.extract(v1555, 11, Width::new(3));
+            let v1557 = b.zext(v1556, Width::W128);
+            let v1558 = b.konst(Width::new(128), 5u128);
+            let v1559 = b.bin(BinOp::Add, v1557, v1558);
+            let v1560 = b.extract(v1559, 0, Width::new(3));
+            let v1561 = b.zext(v1560, Width::W128);
+            let v1562 = b.konst(Width::new(128), 0u128);
+            let v1563 = b.cmp(CmpOp::Eq, v1561, v1562);
+            let v1564 = b.select(v1563, v1554, v1530);
+            if s1304 {
+                st.set(b, regs::st(0), v1564, None);
             }
-            let v1563 = b.konst(Width::new(128), 1u128);
-            let v1564 = b.cmp(CmpOp::Eq, v1559, v1563);
-            let v1565 = b.select(v1564, v1552, v1533);
-            if s1303 {
-                st.set(b, regs::st(1), v1565, None);
+            let v1565 = b.konst(Width::new(128), 1u128);
+            let v1566 = b.cmp(CmpOp::Eq, v1561, v1565);
+            let v1567 = b.select(v1566, v1554, v1533);
+            if s1304 {
+                st.set(b, regs::st(1), v1567, None);
             }
-            let v1566 = b.konst(Width::new(128), 2u128);
-            let v1567 = b.cmp(CmpOp::Eq, v1559, v1566);
-            let v1568 = b.select(v1567, v1552, v1536);
-            if s1303 {
-                st.set(b, regs::st(2), v1568, None);
+            let v1568 = b.konst(Width::new(128), 2u128);
+            let v1569 = b.cmp(CmpOp::Eq, v1561, v1568);
+            let v1570 = b.select(v1569, v1554, v1536);
+            if s1304 {
+                st.set(b, regs::st(2), v1570, None);
             }
-            let v1569 = b.konst(Width::new(128), 3u128);
-            let v1570 = b.cmp(CmpOp::Eq, v1559, v1569);
-            let v1571 = b.select(v1570, v1552, v1539);
-            if s1303 {
-                st.set(b, regs::st(3), v1571, None);
+            let v1571 = b.konst(Width::new(128), 3u128);
+            let v1572 = b.cmp(CmpOp::Eq, v1561, v1571);
+            let v1573 = b.select(v1572, v1554, v1539);
+            if s1304 {
+                st.set(b, regs::st(3), v1573, None);
             }
-            let v1572 = b.konst(Width::new(128), 4u128);
-            let v1573 = b.cmp(CmpOp::Eq, v1559, v1572);
-            let v1574 = b.select(v1573, v1552, v1542);
-            if s1303 {
-                st.set(b, regs::st(4), v1574, None);
+            let v1574 = b.konst(Width::new(128), 4u128);
+            let v1575 = b.cmp(CmpOp::Eq, v1561, v1574);
+            let v1576 = b.select(v1575, v1554, v1542);
+            if s1304 {
+                st.set(b, regs::st(4), v1576, None);
             }
-            let v1575 = b.konst(Width::new(128), 5u128);
-            let v1576 = b.cmp(CmpOp::Eq, v1559, v1575);
-            let v1577 = b.select(v1576, v1552, v1545);
-            if s1303 {
-                st.set(b, regs::st(5), v1577, None);
+            let v1577 = b.konst(Width::new(128), 5u128);
+            let v1578 = b.cmp(CmpOp::Eq, v1561, v1577);
+            let v1579 = b.select(v1578, v1554, v1545);
+            if s1304 {
+                st.set(b, regs::st(5), v1579, None);
             }
-            let v1578 = b.konst(Width::new(128), 6u128);
-            let v1579 = b.cmp(CmpOp::Eq, v1559, v1578);
-            let v1580 = b.select(v1579, v1552, v1548);
-            if s1303 {
-                st.set(b, regs::st(6), v1580, None);
+            let v1580 = b.konst(Width::new(128), 6u128);
+            let v1581 = b.cmp(CmpOp::Eq, v1561, v1580);
+            let v1582 = b.select(v1581, v1554, v1548);
+            if s1304 {
+                st.set(b, regs::st(6), v1582, None);
             }
-            let v1581 = b.konst(Width::new(128), 7u128);
-            let v1582 = b.cmp(CmpOp::Eq, v1559, v1581);
-            let v1583 = b.select(v1582, v1552, v1551);
-            if s1303 {
-                st.set(b, regs::st(7), v1583, None);
+            let v1583 = b.konst(Width::new(128), 7u128);
+            let v1584 = b.cmp(CmpOp::Eq, v1561, v1583);
+            let v1585 = b.select(v1584, v1554, v1551);
+            if s1304 {
+                st.set(b, regs::st(7), v1585, None);
             }
-            let v1584 = b.extract(v1311, 96, Width::new(32));
-            let v1585 = b.extract(v1309, 0, Width::new(48));
-            let v1586 = b.concat(v1585, v1584);
-            let v1587 = st.get(b, regs::FSW);
-            let v1588 = b.extract(v1587, 11, Width::new(3));
-            let v1589 = b.zext(v1588, Width::W128);
-            let v1590 = b.konst(Width::new(128), 6u128);
-            let v1591 = b.bin(BinOp::Add, v1589, v1590);
-            let v1592 = b.extract(v1591, 0, Width::new(3));
-            let v1593 = b.zext(v1592, Width::W128);
-            let v1594 = b.konst(Width::new(128), 0u128);
-            let v1595 = b.cmp(CmpOp::Eq, v1593, v1594);
-            let v1596 = b.select(v1595, v1586, v1562);
-            if s1303 {
-                st.set(b, regs::st(0), v1596, None);
+            let v1586 = b.extract(v1320, 64, Width::new(64));
+            let v1587 = b.extract(v1322, 0, Width::new(16));
+            let v1588 = b.concat(v1587, v1586);
+            let v1589 = st.get(b, regs::FSW);
+            let v1590 = b.extract(v1589, 11, Width::new(3));
+            let v1591 = b.zext(v1590, Width::W128);
+            let v1592 = b.konst(Width::new(128), 6u128);
+            let v1593 = b.bin(BinOp::Add, v1591, v1592);
+            let v1594 = b.extract(v1593, 0, Width::new(3));
+            let v1595 = b.zext(v1594, Width::W128);
+            let v1596 = b.konst(Width::new(128), 0u128);
+            let v1597 = b.cmp(CmpOp::Eq, v1595, v1596);
+            let v1598 = b.select(v1597, v1588, v1564);
+            if s1304 {
+                st.set(b, regs::st(0), v1598, None);
             }
-            let v1597 = b.konst(Width::new(128), 1u128);
-            let v1598 = b.cmp(CmpOp::Eq, v1593, v1597);
-            let v1599 = b.select(v1598, v1586, v1565);
-            if s1303 {
-                st.set(b, regs::st(1), v1599, None);
+            let v1599 = b.konst(Width::new(128), 1u128);
+            let v1600 = b.cmp(CmpOp::Eq, v1595, v1599);
+            let v1601 = b.select(v1600, v1588, v1567);
+            if s1304 {
+                st.set(b, regs::st(1), v1601, None);
             }
-            let v1600 = b.konst(Width::new(128), 2u128);
-            let v1601 = b.cmp(CmpOp::Eq, v1593, v1600);
-            let v1602 = b.select(v1601, v1586, v1568);
-            if s1303 {
-                st.set(b, regs::st(2), v1602, None);
+            let v1602 = b.konst(Width::new(128), 2u128);
+            let v1603 = b.cmp(CmpOp::Eq, v1595, v1602);
+            let v1604 = b.select(v1603, v1588, v1570);
+            if s1304 {
+                st.set(b, regs::st(2), v1604, None);
             }
-            let v1603 = b.konst(Width::new(128), 3u128);
-            let v1604 = b.cmp(CmpOp::Eq, v1593, v1603);
-            let v1605 = b.select(v1604, v1586, v1571);
-            if s1303 {
-                st.set(b, regs::st(3), v1605, None);
+            let v1605 = b.konst(Width::new(128), 3u128);
+            let v1606 = b.cmp(CmpOp::Eq, v1595, v1605);
+            let v1607 = b.select(v1606, v1588, v1573);
+            if s1304 {
+                st.set(b, regs::st(3), v1607, None);
             }
-            let v1606 = b.konst(Width::new(128), 4u128);
-            let v1607 = b.cmp(CmpOp::Eq, v1593, v1606);
-            let v1608 = b.select(v1607, v1586, v1574);
-            if s1303 {
-                st.set(b, regs::st(4), v1608, None);
+            let v1608 = b.konst(Width::new(128), 4u128);
+            let v1609 = b.cmp(CmpOp::Eq, v1595, v1608);
+            let v1610 = b.select(v1609, v1588, v1576);
+            if s1304 {
+                st.set(b, regs::st(4), v1610, None);
             }
-            let v1609 = b.konst(Width::new(128), 5u128);
-            let v1610 = b.cmp(CmpOp::Eq, v1593, v1609);
-            let v1611 = b.select(v1610, v1586, v1577);
-            if s1303 {
-                st.set(b, regs::st(5), v1611, None);
+            let v1611 = b.konst(Width::new(128), 5u128);
+            let v1612 = b.cmp(CmpOp::Eq, v1595, v1611);
+            let v1613 = b.select(v1612, v1588, v1579);
+            if s1304 {
+                st.set(b, regs::st(5), v1613, None);
             }
-            let v1612 = b.konst(Width::new(128), 6u128);
-            let v1613 = b.cmp(CmpOp::Eq, v1593, v1612);
-            let v1614 = b.select(v1613, v1586, v1580);
-            if s1303 {
-                st.set(b, regs::st(6), v1614, None);
+            let v1614 = b.konst(Width::new(128), 6u128);
+            let v1615 = b.cmp(CmpOp::Eq, v1595, v1614);
+            let v1616 = b.select(v1615, v1588, v1582);
+            if s1304 {
+                st.set(b, regs::st(6), v1616, None);
             }
-            let v1615 = b.konst(Width::new(128), 7u128);
-            let v1616 = b.cmp(CmpOp::Eq, v1593, v1615);
-            let v1617 = b.select(v1616, v1586, v1583);
-            if s1303 {
-                st.set(b, regs::st(7), v1617, None);
+            let v1617 = b.konst(Width::new(128), 7u128);
+            let v1618 = b.cmp(CmpOp::Eq, v1595, v1617);
+            let v1619 = b.select(v1618, v1588, v1585);
+            if s1304 {
+                st.set(b, regs::st(7), v1619, None);
             }
-            let v1618 = b.extract(v1309, 48, Width::new(80));
-            let v1619 = st.get(b, regs::FSW);
-            let v1620 = b.extract(v1619, 11, Width::new(3));
-            let v1621 = b.zext(v1620, Width::W128);
-            let v1622 = b.konst(Width::new(128), 7u128);
-            let v1623 = b.bin(BinOp::Add, v1621, v1622);
-            let v1624 = b.extract(v1623, 0, Width::new(3));
-            let v1625 = b.zext(v1624, Width::W128);
-            let v1626 = b.konst(Width::new(128), 0u128);
-            let v1627 = b.cmp(CmpOp::Eq, v1625, v1626);
-            let v1628 = b.select(v1627, v1618, v1596);
-            if s1303 {
-                st.set(b, regs::st(0), v1628, None);
+            let v1620 = b.extract(v1322, 16, Width::new(80));
+            let v1621 = st.get(b, regs::FSW);
+            let v1622 = b.extract(v1621, 11, Width::new(3));
+            let v1623 = b.zext(v1622, Width::W128);
+            let v1624 = b.konst(Width::new(128), 7u128);
+            let v1625 = b.bin(BinOp::Add, v1623, v1624);
+            let v1626 = b.extract(v1625, 0, Width::new(3));
+            let v1627 = b.zext(v1626, Width::W128);
+            let v1628 = b.konst(Width::new(128), 0u128);
+            let v1629 = b.cmp(CmpOp::Eq, v1627, v1628);
+            let v1630 = b.select(v1629, v1620, v1598);
+            if s1304 {
+                st.set(b, regs::st(0), v1630, None);
             }
-            let v1629 = b.konst(Width::new(128), 1u128);
-            let v1630 = b.cmp(CmpOp::Eq, v1625, v1629);
-            let v1631 = b.select(v1630, v1618, v1599);
-            if s1303 {
-                st.set(b, regs::st(1), v1631, None);
+            let v1631 = b.konst(Width::new(128), 1u128);
+            let v1632 = b.cmp(CmpOp::Eq, v1627, v1631);
+            let v1633 = b.select(v1632, v1620, v1601);
+            if s1304 {
+                st.set(b, regs::st(1), v1633, None);
             }
-            let v1632 = b.konst(Width::new(128), 2u128);
-            let v1633 = b.cmp(CmpOp::Eq, v1625, v1632);
-            let v1634 = b.select(v1633, v1618, v1602);
-            if s1303 {
-                st.set(b, regs::st(2), v1634, None);
+            let v1634 = b.konst(Width::new(128), 2u128);
+            let v1635 = b.cmp(CmpOp::Eq, v1627, v1634);
+            let v1636 = b.select(v1635, v1620, v1604);
+            if s1304 {
+                st.set(b, regs::st(2), v1636, None);
             }
-            let v1635 = b.konst(Width::new(128), 3u128);
-            let v1636 = b.cmp(CmpOp::Eq, v1625, v1635);
-            let v1637 = b.select(v1636, v1618, v1605);
-            if s1303 {
-                st.set(b, regs::st(3), v1637, None);
+            let v1637 = b.konst(Width::new(128), 3u128);
+            let v1638 = b.cmp(CmpOp::Eq, v1627, v1637);
+            let v1639 = b.select(v1638, v1620, v1607);
+            if s1304 {
+                st.set(b, regs::st(3), v1639, None);
             }
-            let v1638 = b.konst(Width::new(128), 4u128);
-            let v1639 = b.cmp(CmpOp::Eq, v1625, v1638);
-            let v1640 = b.select(v1639, v1618, v1608);
-            if s1303 {
-                st.set(b, regs::st(4), v1640, None);
+            let v1640 = b.konst(Width::new(128), 4u128);
+            let v1641 = b.cmp(CmpOp::Eq, v1627, v1640);
+            let v1642 = b.select(v1641, v1620, v1610);
+            if s1304 {
+                st.set(b, regs::st(4), v1642, None);
             }
-            let v1641 = b.konst(Width::new(128), 5u128);
-            let v1642 = b.cmp(CmpOp::Eq, v1625, v1641);
-            let v1643 = b.select(v1642, v1618, v1611);
-            if s1303 {
-                st.set(b, regs::st(5), v1643, None);
+            let v1643 = b.konst(Width::new(128), 5u128);
+            let v1644 = b.cmp(CmpOp::Eq, v1627, v1643);
+            let v1645 = b.select(v1644, v1620, v1613);
+            if s1304 {
+                st.set(b, regs::st(5), v1645, None);
             }
-            let v1644 = b.konst(Width::new(128), 6u128);
-            let v1645 = b.cmp(CmpOp::Eq, v1625, v1644);
-            let v1646 = b.select(v1645, v1618, v1614);
-            if s1303 {
-                st.set(b, regs::st(6), v1646, None);
+            let v1646 = b.konst(Width::new(128), 6u128);
+            let v1647 = b.cmp(CmpOp::Eq, v1627, v1646);
+            let v1648 = b.select(v1647, v1620, v1616);
+            if s1304 {
+                st.set(b, regs::st(6), v1648, None);
             }
-            let v1647 = b.konst(Width::new(128), 7u128);
-            let v1648 = b.cmp(CmpOp::Eq, v1625, v1647);
-            let v1649 = b.select(v1648, v1618, v1617);
-            if s1303 {
-                st.set(b, regs::st(7), v1649, None);
+            let v1649 = b.konst(Width::new(128), 7u128);
+            let v1650 = b.cmp(CmpOp::Eq, v1627, v1649);
+            let v1651 = b.select(v1650, v1620, v1619);
+            if s1304 {
+                st.set(b, regs::st(7), v1651, None);
             }
-            let s1658: bool = !s946;
-            let s1659: bool = s945 && s1658;
-            let s1660: bool = s383 == (5i128);
-            let s1661: bool = s1659 && s1660;
-            if s1661 {
+            let s1660: bool = !s946;
+            let s1661: bool = s945 && s1660;
+            let s1662: bool = s383 == (5i128);
+            let s1663: bool = s1661 && s1662;
+            if s1663 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let s1662: bool = !s1660;
-            let s1663: bool = s1659 && s1662;
-            let s1664: bool = s383 == (6i128);
-            let s1665: bool = s1663 && s1664;
-            let s1669: i128 = if s6 { (16i128) } else { (32i128) };
-            let s1670: bool = s1669 == (16i128);
-            let s1671: bool = s1665 && s1670;
-            let v1672 = st.get(b, regs::FSW);
-            let v1673 = b.extract(v1672, 11, Width::new(3));
-            let v1674 = b.zext(v1673, Width::W128);
-            let v1675 = b.konst(Width::new(128), 0u128);
-            let v1676 = b.bin(BinOp::Add, v1674, v1675);
-            let v1677 = b.extract(v1676, 0, Width::new(3));
-            let v1678 = b.zext(v1677, Width::W128);
-            let v1679 = st.get(b, regs::st(0));
-            let v1680 = st.get(b, regs::st(1));
-            let v1681 = st.get(b, regs::st(2));
-            let v1682 = st.get(b, regs::st(3));
-            let v1683 = st.get(b, regs::st(4));
-            let v1684 = st.get(b, regs::st(5));
-            let v1685 = st.get(b, regs::st(6));
-            let v1686 = st.get(b, regs::st(7));
-            let v1687 = b.konst(Width::new(128), 6u128);
-            let v1688 = b.cmp(CmpOp::Eq, v1678, v1687);
-            let v1689 = b.select(v1688, v1685, v1686);
-            let v1690 = b.konst(Width::new(128), 5u128);
-            let v1691 = b.cmp(CmpOp::Eq, v1678, v1690);
-            let v1692 = b.select(v1691, v1684, v1689);
-            let v1693 = b.konst(Width::new(128), 4u128);
-            let v1694 = b.cmp(CmpOp::Eq, v1678, v1693);
-            let v1695 = b.select(v1694, v1683, v1692);
-            let v1696 = b.konst(Width::new(128), 3u128);
-            let v1697 = b.cmp(CmpOp::Eq, v1678, v1696);
-            let v1698 = b.select(v1697, v1682, v1695);
-            let v1699 = b.konst(Width::new(128), 2u128);
-            let v1700 = b.cmp(CmpOp::Eq, v1678, v1699);
-            let v1701 = b.select(v1700, v1681, v1698);
-            let v1702 = b.konst(Width::new(128), 1u128);
-            let v1703 = b.cmp(CmpOp::Eq, v1678, v1702);
-            let v1704 = b.select(v1703, v1680, v1701);
-            let v1705 = b.konst(Width::new(128), 0u128);
-            let v1706 = b.cmp(CmpOp::Eq, v1678, v1705);
-            let v1707 = b.select(v1706, v1679, v1704);
-            let v1708 = st.get(b, regs::FSW);
-            let v1709 = b.extract(v1708, 11, Width::new(3));
-            let v1710 = b.zext(v1709, Width::W128);
-            let v1711 = b.konst(Width::new(128), 1u128);
-            let v1712 = b.bin(BinOp::Add, v1710, v1711);
-            let v1713 = b.extract(v1712, 0, Width::new(3));
-            let v1714 = b.zext(v1713, Width::W128);
-            let v1715 = b.konst(Width::new(128), 6u128);
-            let v1716 = b.cmp(CmpOp::Eq, v1714, v1715);
-            let v1717 = b.select(v1716, v1685, v1686);
-            let v1718 = b.konst(Width::new(128), 5u128);
-            let v1719 = b.cmp(CmpOp::Eq, v1714, v1718);
-            let v1720 = b.select(v1719, v1684, v1717);
-            let v1721 = b.konst(Width::new(128), 4u128);
-            let v1722 = b.cmp(CmpOp::Eq, v1714, v1721);
-            let v1723 = b.select(v1722, v1683, v1720);
-            let v1724 = b.konst(Width::new(128), 3u128);
-            let v1725 = b.cmp(CmpOp::Eq, v1714, v1724);
-            let v1726 = b.select(v1725, v1682, v1723);
-            let v1727 = b.konst(Width::new(128), 2u128);
-            let v1728 = b.cmp(CmpOp::Eq, v1714, v1727);
-            let v1729 = b.select(v1728, v1681, v1726);
-            let v1730 = b.konst(Width::new(128), 1u128);
-            let v1731 = b.cmp(CmpOp::Eq, v1714, v1730);
-            let v1732 = b.select(v1731, v1680, v1729);
-            let v1733 = b.konst(Width::new(128), 0u128);
-            let v1734 = b.cmp(CmpOp::Eq, v1714, v1733);
-            let v1735 = b.select(v1734, v1679, v1732);
-            let v1736 = st.get(b, regs::FSW);
-            let v1737 = b.extract(v1736, 11, Width::new(3));
-            let v1738 = b.zext(v1737, Width::W128);
-            let v1739 = b.konst(Width::new(128), 2u128);
-            let v1740 = b.bin(BinOp::Add, v1738, v1739);
-            let v1741 = b.extract(v1740, 0, Width::new(3));
-            let v1742 = b.zext(v1741, Width::W128);
-            let v1743 = b.konst(Width::new(128), 6u128);
-            let v1744 = b.cmp(CmpOp::Eq, v1742, v1743);
-            let v1745 = b.select(v1744, v1685, v1686);
-            let v1746 = b.konst(Width::new(128), 5u128);
-            let v1747 = b.cmp(CmpOp::Eq, v1742, v1746);
-            let v1748 = b.select(v1747, v1684, v1745);
-            let v1749 = b.konst(Width::new(128), 4u128);
-            let v1750 = b.cmp(CmpOp::Eq, v1742, v1749);
-            let v1751 = b.select(v1750, v1683, v1748);
-            let v1752 = b.konst(Width::new(128), 3u128);
-            let v1753 = b.cmp(CmpOp::Eq, v1742, v1752);
-            let v1754 = b.select(v1753, v1682, v1751);
-            let v1755 = b.konst(Width::new(128), 2u128);
-            let v1756 = b.cmp(CmpOp::Eq, v1742, v1755);
-            let v1757 = b.select(v1756, v1681, v1754);
-            let v1758 = b.konst(Width::new(128), 1u128);
-            let v1759 = b.cmp(CmpOp::Eq, v1742, v1758);
-            let v1760 = b.select(v1759, v1680, v1757);
-            let v1761 = b.konst(Width::new(128), 0u128);
-            let v1762 = b.cmp(CmpOp::Eq, v1742, v1761);
-            let v1763 = b.select(v1762, v1679, v1760);
-            let v1764 = st.get(b, regs::FSW);
-            let v1765 = b.extract(v1764, 11, Width::new(3));
-            let v1766 = b.zext(v1765, Width::W128);
-            let v1767 = b.konst(Width::new(128), 3u128);
-            let v1768 = b.bin(BinOp::Add, v1766, v1767);
-            let v1769 = b.extract(v1768, 0, Width::new(3));
-            let v1770 = b.zext(v1769, Width::W128);
-            let v1771 = b.konst(Width::new(128), 6u128);
-            let v1772 = b.cmp(CmpOp::Eq, v1770, v1771);
-            let v1773 = b.select(v1772, v1685, v1686);
-            let v1774 = b.konst(Width::new(128), 5u128);
-            let v1775 = b.cmp(CmpOp::Eq, v1770, v1774);
-            let v1776 = b.select(v1775, v1684, v1773);
-            let v1777 = b.konst(Width::new(128), 4u128);
-            let v1778 = b.cmp(CmpOp::Eq, v1770, v1777);
-            let v1779 = b.select(v1778, v1683, v1776);
-            let v1780 = b.konst(Width::new(128), 3u128);
-            let v1781 = b.cmp(CmpOp::Eq, v1770, v1780);
-            let v1782 = b.select(v1781, v1682, v1779);
-            let v1783 = b.konst(Width::new(128), 2u128);
-            let v1784 = b.cmp(CmpOp::Eq, v1770, v1783);
-            let v1785 = b.select(v1784, v1681, v1782);
-            let v1786 = b.konst(Width::new(128), 1u128);
-            let v1787 = b.cmp(CmpOp::Eq, v1770, v1786);
-            let v1788 = b.select(v1787, v1680, v1785);
-            let v1789 = b.konst(Width::new(128), 0u128);
-            let v1790 = b.cmp(CmpOp::Eq, v1770, v1789);
-            let v1791 = b.select(v1790, v1679, v1788);
-            let v1792 = st.get(b, regs::FSW);
-            let v1793 = b.extract(v1792, 11, Width::new(3));
-            let v1794 = b.zext(v1793, Width::W128);
-            let v1795 = b.konst(Width::new(128), 4u128);
-            let v1796 = b.bin(BinOp::Add, v1794, v1795);
-            let v1797 = b.extract(v1796, 0, Width::new(3));
-            let v1798 = b.zext(v1797, Width::W128);
-            let v1799 = b.konst(Width::new(128), 6u128);
-            let v1800 = b.cmp(CmpOp::Eq, v1798, v1799);
-            let v1801 = b.select(v1800, v1685, v1686);
-            let v1802 = b.konst(Width::new(128), 5u128);
-            let v1803 = b.cmp(CmpOp::Eq, v1798, v1802);
-            let v1804 = b.select(v1803, v1684, v1801);
-            let v1805 = b.konst(Width::new(128), 4u128);
-            let v1806 = b.cmp(CmpOp::Eq, v1798, v1805);
-            let v1807 = b.select(v1806, v1683, v1804);
-            let v1808 = b.konst(Width::new(128), 3u128);
-            let v1809 = b.cmp(CmpOp::Eq, v1798, v1808);
-            let v1810 = b.select(v1809, v1682, v1807);
-            let v1811 = b.konst(Width::new(128), 2u128);
-            let v1812 = b.cmp(CmpOp::Eq, v1798, v1811);
-            let v1813 = b.select(v1812, v1681, v1810);
-            let v1814 = b.konst(Width::new(128), 1u128);
-            let v1815 = b.cmp(CmpOp::Eq, v1798, v1814);
-            let v1816 = b.select(v1815, v1680, v1813);
-            let v1817 = b.konst(Width::new(128), 0u128);
-            let v1818 = b.cmp(CmpOp::Eq, v1798, v1817);
-            let v1819 = b.select(v1818, v1679, v1816);
-            let v1820 = st.get(b, regs::FSW);
-            let v1821 = b.extract(v1820, 11, Width::new(3));
-            let v1822 = b.zext(v1821, Width::W128);
-            let v1823 = b.konst(Width::new(128), 5u128);
-            let v1824 = b.bin(BinOp::Add, v1822, v1823);
-            let v1825 = b.extract(v1824, 0, Width::new(3));
-            let v1826 = b.zext(v1825, Width::W128);
-            let v1827 = b.konst(Width::new(128), 6u128);
-            let v1828 = b.cmp(CmpOp::Eq, v1826, v1827);
-            let v1829 = b.select(v1828, v1685, v1686);
-            let v1830 = b.konst(Width::new(128), 5u128);
-            let v1831 = b.cmp(CmpOp::Eq, v1826, v1830);
-            let v1832 = b.select(v1831, v1684, v1829);
-            let v1833 = b.konst(Width::new(128), 4u128);
-            let v1834 = b.cmp(CmpOp::Eq, v1826, v1833);
-            let v1835 = b.select(v1834, v1683, v1832);
-            let v1836 = b.konst(Width::new(128), 3u128);
-            let v1837 = b.cmp(CmpOp::Eq, v1826, v1836);
-            let v1838 = b.select(v1837, v1682, v1835);
-            let v1839 = b.konst(Width::new(128), 2u128);
-            let v1840 = b.cmp(CmpOp::Eq, v1826, v1839);
-            let v1841 = b.select(v1840, v1681, v1838);
-            let v1842 = b.konst(Width::new(128), 1u128);
-            let v1843 = b.cmp(CmpOp::Eq, v1826, v1842);
-            let v1844 = b.select(v1843, v1680, v1841);
-            let v1845 = b.konst(Width::new(128), 0u128);
-            let v1846 = b.cmp(CmpOp::Eq, v1826, v1845);
-            let v1847 = b.select(v1846, v1679, v1844);
-            let v1848 = st.get(b, regs::FSW);
-            let v1849 = b.extract(v1848, 11, Width::new(3));
-            let v1850 = b.zext(v1849, Width::W128);
-            let v1851 = b.konst(Width::new(128), 6u128);
-            let v1852 = b.bin(BinOp::Add, v1850, v1851);
-            let v1853 = b.extract(v1852, 0, Width::new(3));
-            let v1854 = b.zext(v1853, Width::W128);
-            let v1855 = b.konst(Width::new(128), 6u128);
-            let v1856 = b.cmp(CmpOp::Eq, v1854, v1855);
-            let v1857 = b.select(v1856, v1685, v1686);
-            let v1858 = b.konst(Width::new(128), 5u128);
-            let v1859 = b.cmp(CmpOp::Eq, v1854, v1858);
-            let v1860 = b.select(v1859, v1684, v1857);
-            let v1861 = b.konst(Width::new(128), 4u128);
-            let v1862 = b.cmp(CmpOp::Eq, v1854, v1861);
-            let v1863 = b.select(v1862, v1683, v1860);
-            let v1864 = b.konst(Width::new(128), 3u128);
-            let v1865 = b.cmp(CmpOp::Eq, v1854, v1864);
-            let v1866 = b.select(v1865, v1682, v1863);
-            let v1867 = b.konst(Width::new(128), 2u128);
-            let v1868 = b.cmp(CmpOp::Eq, v1854, v1867);
-            let v1869 = b.select(v1868, v1681, v1866);
-            let v1870 = b.konst(Width::new(128), 1u128);
-            let v1871 = b.cmp(CmpOp::Eq, v1854, v1870);
-            let v1872 = b.select(v1871, v1680, v1869);
-            let v1873 = b.konst(Width::new(128), 0u128);
-            let v1874 = b.cmp(CmpOp::Eq, v1854, v1873);
-            let v1875 = b.select(v1874, v1679, v1872);
-            let v1876 = st.get(b, regs::FSW);
-            let v1877 = b.extract(v1876, 11, Width::new(3));
-            let v1878 = b.zext(v1877, Width::W128);
-            let v1879 = b.konst(Width::new(128), 7u128);
-            let v1880 = b.bin(BinOp::Add, v1878, v1879);
-            let v1881 = b.extract(v1880, 0, Width::new(3));
-            let v1882 = b.zext(v1881, Width::W128);
-            let v1883 = b.konst(Width::new(128), 6u128);
-            let v1884 = b.cmp(CmpOp::Eq, v1882, v1883);
-            let v1885 = b.select(v1884, v1685, v1686);
-            let v1886 = b.konst(Width::new(128), 5u128);
-            let v1887 = b.cmp(CmpOp::Eq, v1882, v1886);
-            let v1888 = b.select(v1887, v1684, v1885);
-            let v1889 = b.konst(Width::new(128), 4u128);
-            let v1890 = b.cmp(CmpOp::Eq, v1882, v1889);
-            let v1891 = b.select(v1890, v1683, v1888);
-            let v1892 = b.konst(Width::new(128), 3u128);
-            let v1893 = b.cmp(CmpOp::Eq, v1882, v1892);
-            let v1894 = b.select(v1893, v1682, v1891);
-            let v1895 = b.konst(Width::new(128), 2u128);
-            let v1896 = b.cmp(CmpOp::Eq, v1882, v1895);
-            let v1897 = b.select(v1896, v1681, v1894);
-            let v1898 = b.konst(Width::new(128), 1u128);
-            let v1899 = b.cmp(CmpOp::Eq, v1882, v1898);
-            let v1900 = b.select(v1899, v1680, v1897);
-            let v1901 = b.konst(Width::new(128), 0u128);
-            let v1902 = b.cmp(CmpOp::Eq, v1882, v1901);
-            let v1903 = b.select(v1902, v1679, v1900);
-            let v1904 = st.get(b, regs::FDS);
-            let v1905 = {
+            let s1664: bool = !s1662;
+            let s1665: bool = s1661 && s1664;
+            let s1666: bool = s383 == (6i128);
+            let s1667: bool = s1665 && s1666;
+            let s1671: i128 = if s6 { (16i128) } else { (32i128) };
+            let s1672: bool = s1671 == (16i128);
+            let s1673: bool = s1667 && s1672;
+            let v1674 = st.get(b, regs::FSW);
+            let v1675 = b.extract(v1674, 11, Width::new(3));
+            let v1676 = b.zext(v1675, Width::W128);
+            let v1677 = b.konst(Width::new(128), 0u128);
+            let v1678 = b.bin(BinOp::Add, v1676, v1677);
+            let v1679 = b.extract(v1678, 0, Width::new(3));
+            let v1680 = b.zext(v1679, Width::W128);
+            let v1681 = st.get(b, regs::st(0));
+            let v1682 = st.get(b, regs::st(1));
+            let v1683 = st.get(b, regs::st(2));
+            let v1684 = st.get(b, regs::st(3));
+            let v1685 = st.get(b, regs::st(4));
+            let v1686 = st.get(b, regs::st(5));
+            let v1687 = st.get(b, regs::st(6));
+            let v1688 = st.get(b, regs::st(7));
+            let v1689 = b.konst(Width::new(128), 6u128);
+            let v1690 = b.cmp(CmpOp::Eq, v1680, v1689);
+            let v1691 = b.select(v1690, v1687, v1688);
+            let v1692 = b.konst(Width::new(128), 5u128);
+            let v1693 = b.cmp(CmpOp::Eq, v1680, v1692);
+            let v1694 = b.select(v1693, v1686, v1691);
+            let v1695 = b.konst(Width::new(128), 4u128);
+            let v1696 = b.cmp(CmpOp::Eq, v1680, v1695);
+            let v1697 = b.select(v1696, v1685, v1694);
+            let v1698 = b.konst(Width::new(128), 3u128);
+            let v1699 = b.cmp(CmpOp::Eq, v1680, v1698);
+            let v1700 = b.select(v1699, v1684, v1697);
+            let v1701 = b.konst(Width::new(128), 2u128);
+            let v1702 = b.cmp(CmpOp::Eq, v1680, v1701);
+            let v1703 = b.select(v1702, v1683, v1700);
+            let v1704 = b.konst(Width::new(128), 1u128);
+            let v1705 = b.cmp(CmpOp::Eq, v1680, v1704);
+            let v1706 = b.select(v1705, v1682, v1703);
+            let v1707 = b.konst(Width::new(128), 0u128);
+            let v1708 = b.cmp(CmpOp::Eq, v1680, v1707);
+            let v1709 = b.select(v1708, v1681, v1706);
+            let v1710 = st.get(b, regs::FSW);
+            let v1711 = b.extract(v1710, 11, Width::new(3));
+            let v1712 = b.zext(v1711, Width::W128);
+            let v1713 = b.konst(Width::new(128), 1u128);
+            let v1714 = b.bin(BinOp::Add, v1712, v1713);
+            let v1715 = b.extract(v1714, 0, Width::new(3));
+            let v1716 = b.zext(v1715, Width::W128);
+            let v1717 = b.konst(Width::new(128), 6u128);
+            let v1718 = b.cmp(CmpOp::Eq, v1716, v1717);
+            let v1719 = b.select(v1718, v1687, v1688);
+            let v1720 = b.konst(Width::new(128), 5u128);
+            let v1721 = b.cmp(CmpOp::Eq, v1716, v1720);
+            let v1722 = b.select(v1721, v1686, v1719);
+            let v1723 = b.konst(Width::new(128), 4u128);
+            let v1724 = b.cmp(CmpOp::Eq, v1716, v1723);
+            let v1725 = b.select(v1724, v1685, v1722);
+            let v1726 = b.konst(Width::new(128), 3u128);
+            let v1727 = b.cmp(CmpOp::Eq, v1716, v1726);
+            let v1728 = b.select(v1727, v1684, v1725);
+            let v1729 = b.konst(Width::new(128), 2u128);
+            let v1730 = b.cmp(CmpOp::Eq, v1716, v1729);
+            let v1731 = b.select(v1730, v1683, v1728);
+            let v1732 = b.konst(Width::new(128), 1u128);
+            let v1733 = b.cmp(CmpOp::Eq, v1716, v1732);
+            let v1734 = b.select(v1733, v1682, v1731);
+            let v1735 = b.konst(Width::new(128), 0u128);
+            let v1736 = b.cmp(CmpOp::Eq, v1716, v1735);
+            let v1737 = b.select(v1736, v1681, v1734);
+            let v1738 = st.get(b, regs::FSW);
+            let v1739 = b.extract(v1738, 11, Width::new(3));
+            let v1740 = b.zext(v1739, Width::W128);
+            let v1741 = b.konst(Width::new(128), 2u128);
+            let v1742 = b.bin(BinOp::Add, v1740, v1741);
+            let v1743 = b.extract(v1742, 0, Width::new(3));
+            let v1744 = b.zext(v1743, Width::W128);
+            let v1745 = b.konst(Width::new(128), 6u128);
+            let v1746 = b.cmp(CmpOp::Eq, v1744, v1745);
+            let v1747 = b.select(v1746, v1687, v1688);
+            let v1748 = b.konst(Width::new(128), 5u128);
+            let v1749 = b.cmp(CmpOp::Eq, v1744, v1748);
+            let v1750 = b.select(v1749, v1686, v1747);
+            let v1751 = b.konst(Width::new(128), 4u128);
+            let v1752 = b.cmp(CmpOp::Eq, v1744, v1751);
+            let v1753 = b.select(v1752, v1685, v1750);
+            let v1754 = b.konst(Width::new(128), 3u128);
+            let v1755 = b.cmp(CmpOp::Eq, v1744, v1754);
+            let v1756 = b.select(v1755, v1684, v1753);
+            let v1757 = b.konst(Width::new(128), 2u128);
+            let v1758 = b.cmp(CmpOp::Eq, v1744, v1757);
+            let v1759 = b.select(v1758, v1683, v1756);
+            let v1760 = b.konst(Width::new(128), 1u128);
+            let v1761 = b.cmp(CmpOp::Eq, v1744, v1760);
+            let v1762 = b.select(v1761, v1682, v1759);
+            let v1763 = b.konst(Width::new(128), 0u128);
+            let v1764 = b.cmp(CmpOp::Eq, v1744, v1763);
+            let v1765 = b.select(v1764, v1681, v1762);
+            let v1766 = st.get(b, regs::FSW);
+            let v1767 = b.extract(v1766, 11, Width::new(3));
+            let v1768 = b.zext(v1767, Width::W128);
+            let v1769 = b.konst(Width::new(128), 3u128);
+            let v1770 = b.bin(BinOp::Add, v1768, v1769);
+            let v1771 = b.extract(v1770, 0, Width::new(3));
+            let v1772 = b.zext(v1771, Width::W128);
+            let v1773 = b.konst(Width::new(128), 6u128);
+            let v1774 = b.cmp(CmpOp::Eq, v1772, v1773);
+            let v1775 = b.select(v1774, v1687, v1688);
+            let v1776 = b.konst(Width::new(128), 5u128);
+            let v1777 = b.cmp(CmpOp::Eq, v1772, v1776);
+            let v1778 = b.select(v1777, v1686, v1775);
+            let v1779 = b.konst(Width::new(128), 4u128);
+            let v1780 = b.cmp(CmpOp::Eq, v1772, v1779);
+            let v1781 = b.select(v1780, v1685, v1778);
+            let v1782 = b.konst(Width::new(128), 3u128);
+            let v1783 = b.cmp(CmpOp::Eq, v1772, v1782);
+            let v1784 = b.select(v1783, v1684, v1781);
+            let v1785 = b.konst(Width::new(128), 2u128);
+            let v1786 = b.cmp(CmpOp::Eq, v1772, v1785);
+            let v1787 = b.select(v1786, v1683, v1784);
+            let v1788 = b.konst(Width::new(128), 1u128);
+            let v1789 = b.cmp(CmpOp::Eq, v1772, v1788);
+            let v1790 = b.select(v1789, v1682, v1787);
+            let v1791 = b.konst(Width::new(128), 0u128);
+            let v1792 = b.cmp(CmpOp::Eq, v1772, v1791);
+            let v1793 = b.select(v1792, v1681, v1790);
+            let v1794 = st.get(b, regs::FSW);
+            let v1795 = b.extract(v1794, 11, Width::new(3));
+            let v1796 = b.zext(v1795, Width::W128);
+            let v1797 = b.konst(Width::new(128), 4u128);
+            let v1798 = b.bin(BinOp::Add, v1796, v1797);
+            let v1799 = b.extract(v1798, 0, Width::new(3));
+            let v1800 = b.zext(v1799, Width::W128);
+            let v1801 = b.konst(Width::new(128), 6u128);
+            let v1802 = b.cmp(CmpOp::Eq, v1800, v1801);
+            let v1803 = b.select(v1802, v1687, v1688);
+            let v1804 = b.konst(Width::new(128), 5u128);
+            let v1805 = b.cmp(CmpOp::Eq, v1800, v1804);
+            let v1806 = b.select(v1805, v1686, v1803);
+            let v1807 = b.konst(Width::new(128), 4u128);
+            let v1808 = b.cmp(CmpOp::Eq, v1800, v1807);
+            let v1809 = b.select(v1808, v1685, v1806);
+            let v1810 = b.konst(Width::new(128), 3u128);
+            let v1811 = b.cmp(CmpOp::Eq, v1800, v1810);
+            let v1812 = b.select(v1811, v1684, v1809);
+            let v1813 = b.konst(Width::new(128), 2u128);
+            let v1814 = b.cmp(CmpOp::Eq, v1800, v1813);
+            let v1815 = b.select(v1814, v1683, v1812);
+            let v1816 = b.konst(Width::new(128), 1u128);
+            let v1817 = b.cmp(CmpOp::Eq, v1800, v1816);
+            let v1818 = b.select(v1817, v1682, v1815);
+            let v1819 = b.konst(Width::new(128), 0u128);
+            let v1820 = b.cmp(CmpOp::Eq, v1800, v1819);
+            let v1821 = b.select(v1820, v1681, v1818);
+            let v1822 = st.get(b, regs::FSW);
+            let v1823 = b.extract(v1822, 11, Width::new(3));
+            let v1824 = b.zext(v1823, Width::W128);
+            let v1825 = b.konst(Width::new(128), 5u128);
+            let v1826 = b.bin(BinOp::Add, v1824, v1825);
+            let v1827 = b.extract(v1826, 0, Width::new(3));
+            let v1828 = b.zext(v1827, Width::W128);
+            let v1829 = b.konst(Width::new(128), 6u128);
+            let v1830 = b.cmp(CmpOp::Eq, v1828, v1829);
+            let v1831 = b.select(v1830, v1687, v1688);
+            let v1832 = b.konst(Width::new(128), 5u128);
+            let v1833 = b.cmp(CmpOp::Eq, v1828, v1832);
+            let v1834 = b.select(v1833, v1686, v1831);
+            let v1835 = b.konst(Width::new(128), 4u128);
+            let v1836 = b.cmp(CmpOp::Eq, v1828, v1835);
+            let v1837 = b.select(v1836, v1685, v1834);
+            let v1838 = b.konst(Width::new(128), 3u128);
+            let v1839 = b.cmp(CmpOp::Eq, v1828, v1838);
+            let v1840 = b.select(v1839, v1684, v1837);
+            let v1841 = b.konst(Width::new(128), 2u128);
+            let v1842 = b.cmp(CmpOp::Eq, v1828, v1841);
+            let v1843 = b.select(v1842, v1683, v1840);
+            let v1844 = b.konst(Width::new(128), 1u128);
+            let v1845 = b.cmp(CmpOp::Eq, v1828, v1844);
+            let v1846 = b.select(v1845, v1682, v1843);
+            let v1847 = b.konst(Width::new(128), 0u128);
+            let v1848 = b.cmp(CmpOp::Eq, v1828, v1847);
+            let v1849 = b.select(v1848, v1681, v1846);
+            let v1850 = st.get(b, regs::FSW);
+            let v1851 = b.extract(v1850, 11, Width::new(3));
+            let v1852 = b.zext(v1851, Width::W128);
+            let v1853 = b.konst(Width::new(128), 6u128);
+            let v1854 = b.bin(BinOp::Add, v1852, v1853);
+            let v1855 = b.extract(v1854, 0, Width::new(3));
+            let v1856 = b.zext(v1855, Width::W128);
+            let v1857 = b.konst(Width::new(128), 6u128);
+            let v1858 = b.cmp(CmpOp::Eq, v1856, v1857);
+            let v1859 = b.select(v1858, v1687, v1688);
+            let v1860 = b.konst(Width::new(128), 5u128);
+            let v1861 = b.cmp(CmpOp::Eq, v1856, v1860);
+            let v1862 = b.select(v1861, v1686, v1859);
+            let v1863 = b.konst(Width::new(128), 4u128);
+            let v1864 = b.cmp(CmpOp::Eq, v1856, v1863);
+            let v1865 = b.select(v1864, v1685, v1862);
+            let v1866 = b.konst(Width::new(128), 3u128);
+            let v1867 = b.cmp(CmpOp::Eq, v1856, v1866);
+            let v1868 = b.select(v1867, v1684, v1865);
+            let v1869 = b.konst(Width::new(128), 2u128);
+            let v1870 = b.cmp(CmpOp::Eq, v1856, v1869);
+            let v1871 = b.select(v1870, v1683, v1868);
+            let v1872 = b.konst(Width::new(128), 1u128);
+            let v1873 = b.cmp(CmpOp::Eq, v1856, v1872);
+            let v1874 = b.select(v1873, v1682, v1871);
+            let v1875 = b.konst(Width::new(128), 0u128);
+            let v1876 = b.cmp(CmpOp::Eq, v1856, v1875);
+            let v1877 = b.select(v1876, v1681, v1874);
+            let v1878 = st.get(b, regs::FSW);
+            let v1879 = b.extract(v1878, 11, Width::new(3));
+            let v1880 = b.zext(v1879, Width::W128);
+            let v1881 = b.konst(Width::new(128), 7u128);
+            let v1882 = b.bin(BinOp::Add, v1880, v1881);
+            let v1883 = b.extract(v1882, 0, Width::new(3));
+            let v1884 = b.zext(v1883, Width::W128);
+            let v1885 = b.konst(Width::new(128), 6u128);
+            let v1886 = b.cmp(CmpOp::Eq, v1884, v1885);
+            let v1887 = b.select(v1886, v1687, v1688);
+            let v1888 = b.konst(Width::new(128), 5u128);
+            let v1889 = b.cmp(CmpOp::Eq, v1884, v1888);
+            let v1890 = b.select(v1889, v1686, v1887);
+            let v1891 = b.konst(Width::new(128), 4u128);
+            let v1892 = b.cmp(CmpOp::Eq, v1884, v1891);
+            let v1893 = b.select(v1892, v1685, v1890);
+            let v1894 = b.konst(Width::new(128), 3u128);
+            let v1895 = b.cmp(CmpOp::Eq, v1884, v1894);
+            let v1896 = b.select(v1895, v1684, v1893);
+            let v1897 = b.konst(Width::new(128), 2u128);
+            let v1898 = b.cmp(CmpOp::Eq, v1884, v1897);
+            let v1899 = b.select(v1898, v1683, v1896);
+            let v1900 = b.konst(Width::new(128), 1u128);
+            let v1901 = b.cmp(CmpOp::Eq, v1884, v1900);
+            let v1902 = b.select(v1901, v1682, v1899);
+            let v1903 = b.konst(Width::new(128), 0u128);
+            let v1904 = b.cmp(CmpOp::Eq, v1884, v1903);
+            let v1905 = b.select(v1904, v1681, v1902);
+            let v1906 = st.get(b, regs::FDS);
+            let v1907 = {
                 let x = st.get(b, regs::FDP);
                 b.zext(x, Width::new(64))
             };
-            let v1906 = b.extract(v1905, 0, Width::new(16));
-            let v1907 = st.get(b, regs::FCS);
-            let v1908 = {
+            let v1908 = b.extract(v1907, 0, Width::new(16));
+            let v1909 = st.get(b, regs::FCS);
+            let v1910 = {
                 let x = st.get(b, regs::FIP);
                 b.zext(x, Width::new(64))
             };
-            let v1909 = b.extract(v1908, 0, Width::new(16));
-            let v1910 = st.get(b, regs::FTW);
-            let v1911 = b.konst(Width::new(128), 0u128);
-            let v1912 = b.bin(BinOp::LShr, v1910, v1911);
-            let v1913 = b.extract(v1912, 0, Width::new(2));
-            let v1914 = b.konst(Width::new(2), 0x3);
-            let v1915 = b.cmp(CmpOp::Ne, v1913, v1914);
-            let v1916 = b.konst(Width::new(16), 0xfffc);
-            let v1917 = b.bin(BinOp::And, v1910, v1916);
-            let v1918 = b.extract(v1679, 64, Width::new(15));
-            let v1919 = b.extract(v1679, 0, Width::new(64));
-            let v1920 = b.konst(Width::new(15), 0x0);
-            let v1921 = b.cmp(CmpOp::Eq, v1918, v1920);
-            let v1923 = b.konst(Width::new(64), 0x0);
-            let v1924 = b.cmp(CmpOp::Eq, v1919, v1923);
-            let v1928 = b.konst(Width::new(2), 0x1);
-            let v1929 = b.konst(Width::new(2), 0x2);
-            let v1930 = b.select(v1924, v1928, v1929);
-            let v1933 = b.konst(Width::new(15), 0x7fff);
-            let v1934 = b.cmp(CmpOp::Eq, v1918, v1933);
-            let v1938 = b.extract(v1919, 63, Width::new(1));
-            let v1939 = b.konst(Width::new(1), 0x0);
-            let v1940 = b.cmp(CmpOp::Eq, v1938, v1939);
-            let v1944 = b.konst(Width::new(2), 0x2);
-            let v1945 = b.konst(Width::new(2), 0x0);
-            let v1946 = b.select(v1940, v1944, v1945);
-            let v1947 = b.konst(Width::new(2), 0x2);
-            let v1948 = b.select(v1934, v1947, v1946);
-            let v1949 = b.select(v1921, v1930, v1948);
-            let v1950 = b.zext(v1949, Width::new(16));
-            let v1951 = b.konst(Width::new(128), 0u128);
-            let v1952 = b.bin(BinOp::Shl, v1950, v1951);
-            let v1953 = b.bin(BinOp::Or, v1917, v1952);
-            let v1955 = b.select(v1915, v1953, v1910);
-            let v1956 = b.konst(Width::new(128), 2u128);
-            let v1957 = b.bin(BinOp::LShr, v1955, v1956);
-            let v1958 = b.extract(v1957, 0, Width::new(2));
-            let v1959 = b.konst(Width::new(2), 0x3);
-            let v1960 = b.cmp(CmpOp::Ne, v1958, v1959);
-            let v1961 = b.konst(Width::new(16), 0xfff3);
-            let v1962 = b.bin(BinOp::And, v1955, v1961);
-            let v1963 = b.extract(v1680, 64, Width::new(15));
-            let v1964 = b.extract(v1680, 0, Width::new(64));
-            let v1965 = b.konst(Width::new(15), 0x0);
-            let v1966 = b.cmp(CmpOp::Eq, v1963, v1965);
-            let v1968 = b.konst(Width::new(64), 0x0);
-            let v1969 = b.cmp(CmpOp::Eq, v1964, v1968);
-            let v1973 = b.konst(Width::new(2), 0x1);
-            let v1974 = b.konst(Width::new(2), 0x2);
-            let v1975 = b.select(v1969, v1973, v1974);
-            let v1978 = b.konst(Width::new(15), 0x7fff);
-            let v1979 = b.cmp(CmpOp::Eq, v1963, v1978);
-            let v1983 = b.extract(v1964, 63, Width::new(1));
-            let v1984 = b.konst(Width::new(1), 0x0);
-            let v1985 = b.cmp(CmpOp::Eq, v1983, v1984);
-            let v1989 = b.konst(Width::new(2), 0x2);
-            let v1990 = b.konst(Width::new(2), 0x0);
-            let v1991 = b.select(v1985, v1989, v1990);
-            let v1992 = b.konst(Width::new(2), 0x2);
-            let v1993 = b.select(v1979, v1992, v1991);
-            let v1994 = b.select(v1966, v1975, v1993);
-            let v1995 = b.zext(v1994, Width::new(16));
-            let v1996 = b.konst(Width::new(128), 2u128);
-            let v1997 = b.bin(BinOp::Shl, v1995, v1996);
-            let v1998 = b.bin(BinOp::Or, v1962, v1997);
-            let v2000 = b.select(v1960, v1998, v1955);
-            let v2001 = b.konst(Width::new(128), 4u128);
-            let v2002 = b.bin(BinOp::LShr, v2000, v2001);
-            let v2003 = b.extract(v2002, 0, Width::new(2));
-            let v2004 = b.konst(Width::new(2), 0x3);
-            let v2005 = b.cmp(CmpOp::Ne, v2003, v2004);
-            let v2006 = b.konst(Width::new(16), 0xffcf);
-            let v2007 = b.bin(BinOp::And, v2000, v2006);
-            let v2008 = b.extract(v1681, 64, Width::new(15));
-            let v2009 = b.extract(v1681, 0, Width::new(64));
-            let v2010 = b.konst(Width::new(15), 0x0);
-            let v2011 = b.cmp(CmpOp::Eq, v2008, v2010);
-            let v2013 = b.konst(Width::new(64), 0x0);
-            let v2014 = b.cmp(CmpOp::Eq, v2009, v2013);
-            let v2018 = b.konst(Width::new(2), 0x1);
-            let v2019 = b.konst(Width::new(2), 0x2);
-            let v2020 = b.select(v2014, v2018, v2019);
-            let v2023 = b.konst(Width::new(15), 0x7fff);
-            let v2024 = b.cmp(CmpOp::Eq, v2008, v2023);
-            let v2028 = b.extract(v2009, 63, Width::new(1));
-            let v2029 = b.konst(Width::new(1), 0x0);
-            let v2030 = b.cmp(CmpOp::Eq, v2028, v2029);
-            let v2034 = b.konst(Width::new(2), 0x2);
-            let v2035 = b.konst(Width::new(2), 0x0);
-            let v2036 = b.select(v2030, v2034, v2035);
-            let v2037 = b.konst(Width::new(2), 0x2);
-            let v2038 = b.select(v2024, v2037, v2036);
-            let v2039 = b.select(v2011, v2020, v2038);
-            let v2040 = b.zext(v2039, Width::new(16));
-            let v2041 = b.konst(Width::new(128), 4u128);
-            let v2042 = b.bin(BinOp::Shl, v2040, v2041);
-            let v2043 = b.bin(BinOp::Or, v2007, v2042);
-            let v2045 = b.select(v2005, v2043, v2000);
-            let v2046 = b.konst(Width::new(128), 6u128);
-            let v2047 = b.bin(BinOp::LShr, v2045, v2046);
-            let v2048 = b.extract(v2047, 0, Width::new(2));
-            let v2049 = b.konst(Width::new(2), 0x3);
-            let v2050 = b.cmp(CmpOp::Ne, v2048, v2049);
-            let v2051 = b.konst(Width::new(16), 0xff3f);
-            let v2052 = b.bin(BinOp::And, v2045, v2051);
-            let v2053 = b.extract(v1682, 64, Width::new(15));
-            let v2054 = b.extract(v1682, 0, Width::new(64));
-            let v2055 = b.konst(Width::new(15), 0x0);
-            let v2056 = b.cmp(CmpOp::Eq, v2053, v2055);
-            let v2058 = b.konst(Width::new(64), 0x0);
-            let v2059 = b.cmp(CmpOp::Eq, v2054, v2058);
-            let v2063 = b.konst(Width::new(2), 0x1);
-            let v2064 = b.konst(Width::new(2), 0x2);
-            let v2065 = b.select(v2059, v2063, v2064);
-            let v2068 = b.konst(Width::new(15), 0x7fff);
-            let v2069 = b.cmp(CmpOp::Eq, v2053, v2068);
-            let v2073 = b.extract(v2054, 63, Width::new(1));
-            let v2074 = b.konst(Width::new(1), 0x0);
-            let v2075 = b.cmp(CmpOp::Eq, v2073, v2074);
-            let v2079 = b.konst(Width::new(2), 0x2);
-            let v2080 = b.konst(Width::new(2), 0x0);
-            let v2081 = b.select(v2075, v2079, v2080);
-            let v2082 = b.konst(Width::new(2), 0x2);
-            let v2083 = b.select(v2069, v2082, v2081);
-            let v2084 = b.select(v2056, v2065, v2083);
-            let v2085 = b.zext(v2084, Width::new(16));
-            let v2086 = b.konst(Width::new(128), 6u128);
-            let v2087 = b.bin(BinOp::Shl, v2085, v2086);
-            let v2088 = b.bin(BinOp::Or, v2052, v2087);
-            let v2090 = b.select(v2050, v2088, v2045);
-            let v2091 = b.konst(Width::new(128), 8u128);
-            let v2092 = b.bin(BinOp::LShr, v2090, v2091);
-            let v2093 = b.extract(v2092, 0, Width::new(2));
-            let v2094 = b.konst(Width::new(2), 0x3);
-            let v2095 = b.cmp(CmpOp::Ne, v2093, v2094);
-            let v2096 = b.konst(Width::new(16), 0xfcff);
-            let v2097 = b.bin(BinOp::And, v2090, v2096);
-            let v2098 = b.extract(v1683, 64, Width::new(15));
-            let v2099 = b.extract(v1683, 0, Width::new(64));
-            let v2100 = b.konst(Width::new(15), 0x0);
-            let v2101 = b.cmp(CmpOp::Eq, v2098, v2100);
-            let v2103 = b.konst(Width::new(64), 0x0);
-            let v2104 = b.cmp(CmpOp::Eq, v2099, v2103);
-            let v2108 = b.konst(Width::new(2), 0x1);
-            let v2109 = b.konst(Width::new(2), 0x2);
-            let v2110 = b.select(v2104, v2108, v2109);
-            let v2113 = b.konst(Width::new(15), 0x7fff);
-            let v2114 = b.cmp(CmpOp::Eq, v2098, v2113);
-            let v2118 = b.extract(v2099, 63, Width::new(1));
-            let v2119 = b.konst(Width::new(1), 0x0);
-            let v2120 = b.cmp(CmpOp::Eq, v2118, v2119);
-            let v2124 = b.konst(Width::new(2), 0x2);
-            let v2125 = b.konst(Width::new(2), 0x0);
-            let v2126 = b.select(v2120, v2124, v2125);
-            let v2127 = b.konst(Width::new(2), 0x2);
-            let v2128 = b.select(v2114, v2127, v2126);
-            let v2129 = b.select(v2101, v2110, v2128);
-            let v2130 = b.zext(v2129, Width::new(16));
-            let v2131 = b.konst(Width::new(128), 8u128);
-            let v2132 = b.bin(BinOp::Shl, v2130, v2131);
-            let v2133 = b.bin(BinOp::Or, v2097, v2132);
-            let v2135 = b.select(v2095, v2133, v2090);
-            let v2136 = b.konst(Width::new(128), 10u128);
-            let v2137 = b.bin(BinOp::LShr, v2135, v2136);
-            let v2138 = b.extract(v2137, 0, Width::new(2));
-            let v2139 = b.konst(Width::new(2), 0x3);
-            let v2140 = b.cmp(CmpOp::Ne, v2138, v2139);
-            let v2141 = b.konst(Width::new(16), 0xf3ff);
-            let v2142 = b.bin(BinOp::And, v2135, v2141);
-            let v2143 = b.extract(v1684, 64, Width::new(15));
-            let v2144 = b.extract(v1684, 0, Width::new(64));
-            let v2145 = b.konst(Width::new(15), 0x0);
-            let v2146 = b.cmp(CmpOp::Eq, v2143, v2145);
-            let v2148 = b.konst(Width::new(64), 0x0);
-            let v2149 = b.cmp(CmpOp::Eq, v2144, v2148);
-            let v2153 = b.konst(Width::new(2), 0x1);
-            let v2154 = b.konst(Width::new(2), 0x2);
-            let v2155 = b.select(v2149, v2153, v2154);
-            let v2158 = b.konst(Width::new(15), 0x7fff);
-            let v2159 = b.cmp(CmpOp::Eq, v2143, v2158);
-            let v2163 = b.extract(v2144, 63, Width::new(1));
-            let v2164 = b.konst(Width::new(1), 0x0);
-            let v2165 = b.cmp(CmpOp::Eq, v2163, v2164);
-            let v2169 = b.konst(Width::new(2), 0x2);
-            let v2170 = b.konst(Width::new(2), 0x0);
-            let v2171 = b.select(v2165, v2169, v2170);
-            let v2172 = b.konst(Width::new(2), 0x2);
-            let v2173 = b.select(v2159, v2172, v2171);
-            let v2174 = b.select(v2146, v2155, v2173);
-            let v2175 = b.zext(v2174, Width::new(16));
-            let v2176 = b.konst(Width::new(128), 10u128);
-            let v2177 = b.bin(BinOp::Shl, v2175, v2176);
-            let v2178 = b.bin(BinOp::Or, v2142, v2177);
-            let v2180 = b.select(v2140, v2178, v2135);
-            let v2181 = b.konst(Width::new(128), 12u128);
-            let v2182 = b.bin(BinOp::LShr, v2180, v2181);
-            let v2183 = b.extract(v2182, 0, Width::new(2));
-            let v2184 = b.konst(Width::new(2), 0x3);
-            let v2185 = b.cmp(CmpOp::Ne, v2183, v2184);
-            let v2186 = b.konst(Width::new(16), 0xcfff);
-            let v2187 = b.bin(BinOp::And, v2180, v2186);
-            let v2188 = b.extract(v1685, 64, Width::new(15));
-            let v2189 = b.extract(v1685, 0, Width::new(64));
-            let v2190 = b.konst(Width::new(15), 0x0);
-            let v2191 = b.cmp(CmpOp::Eq, v2188, v2190);
-            let v2193 = b.konst(Width::new(64), 0x0);
-            let v2194 = b.cmp(CmpOp::Eq, v2189, v2193);
-            let v2198 = b.konst(Width::new(2), 0x1);
-            let v2199 = b.konst(Width::new(2), 0x2);
-            let v2200 = b.select(v2194, v2198, v2199);
-            let v2203 = b.konst(Width::new(15), 0x7fff);
-            let v2204 = b.cmp(CmpOp::Eq, v2188, v2203);
-            let v2208 = b.extract(v2189, 63, Width::new(1));
-            let v2209 = b.konst(Width::new(1), 0x0);
-            let v2210 = b.cmp(CmpOp::Eq, v2208, v2209);
-            let v2214 = b.konst(Width::new(2), 0x2);
-            let v2215 = b.konst(Width::new(2), 0x0);
-            let v2216 = b.select(v2210, v2214, v2215);
-            let v2217 = b.konst(Width::new(2), 0x2);
-            let v2218 = b.select(v2204, v2217, v2216);
-            let v2219 = b.select(v2191, v2200, v2218);
-            let v2220 = b.zext(v2219, Width::new(16));
-            let v2221 = b.konst(Width::new(128), 12u128);
-            let v2222 = b.bin(BinOp::Shl, v2220, v2221);
-            let v2223 = b.bin(BinOp::Or, v2187, v2222);
-            let v2225 = b.select(v2185, v2223, v2180);
-            let v2226 = b.konst(Width::new(128), 14u128);
-            let v2227 = b.bin(BinOp::LShr, v2225, v2226);
-            let v2228 = b.extract(v2227, 0, Width::new(2));
-            let v2229 = b.konst(Width::new(2), 0x3);
-            let v2230 = b.cmp(CmpOp::Ne, v2228, v2229);
-            let v2231 = b.konst(Width::new(16), 0x3fff);
-            let v2232 = b.bin(BinOp::And, v2225, v2231);
-            let v2233 = b.extract(v1686, 64, Width::new(15));
-            let v2234 = b.extract(v1686, 0, Width::new(64));
-            let v2235 = b.konst(Width::new(15), 0x0);
-            let v2236 = b.cmp(CmpOp::Eq, v2233, v2235);
-            let v2238 = b.konst(Width::new(64), 0x0);
-            let v2239 = b.cmp(CmpOp::Eq, v2234, v2238);
-            let v2243 = b.konst(Width::new(2), 0x1);
-            let v2244 = b.konst(Width::new(2), 0x2);
-            let v2245 = b.select(v2239, v2243, v2244);
-            let v2248 = b.konst(Width::new(15), 0x7fff);
-            let v2249 = b.cmp(CmpOp::Eq, v2233, v2248);
-            let v2253 = b.extract(v2234, 63, Width::new(1));
-            let v2254 = b.konst(Width::new(1), 0x0);
-            let v2255 = b.cmp(CmpOp::Eq, v2253, v2254);
-            let v2259 = b.konst(Width::new(2), 0x2);
-            let v2260 = b.konst(Width::new(2), 0x0);
-            let v2261 = b.select(v2255, v2259, v2260);
-            let v2262 = b.konst(Width::new(2), 0x2);
-            let v2263 = b.select(v2249, v2262, v2261);
-            let v2264 = b.select(v2236, v2245, v2263);
-            let v2265 = b.zext(v2264, Width::new(16));
-            let v2266 = b.konst(Width::new(128), 14u128);
-            let v2267 = b.bin(BinOp::Shl, v2265, v2266);
-            let v2268 = b.bin(BinOp::Or, v2232, v2267);
-            let v2270 = b.select(v2230, v2268, v2225);
-            let v2271 = st.get(b, regs::FSW);
-            let v2272 = st.get(b, regs::FCW);
-            let v2273 = b.concat(v2271, v2272);
-            let v2274 = b.concat(v2270, v2273);
-            let v2275 = b.concat(v1909, v2274);
-            let v2276 = b.concat(v1907, v2275);
-            let v2277 = b.concat(v1906, v2276);
-            let v2278 = b.concat(v1904, v2277);
-            let v2279 = st.seg_base(b, (s20) as u32);
-            let v2280 = b.bin(BinOp::Add, v21, v2279);
-            let v2281 = b.extract(v2280, 0, Width::new(32));
-            let v2282 = b.zext(v2281, Width::new(64));
-            let a2283 = {
-                let k = b.konst(Width::new(64), 0u128);
-                b.add(v2282, k)
-            };
-            if s1671 {
-                st.store(b, a2283, v1903, None);
-            }
-            let a2284 = {
-                let k = b.konst(Width::new(64), 10u128);
-                b.add(v2282, k)
-            };
-            if s1671 {
-                st.store(b, a2284, v1875, None);
-            }
+            let v1911 = b.extract(v1910, 0, Width::new(16));
+            let v1912 = st.get(b, regs::FTW);
+            let v1913 = b.konst(Width::new(128), 0u128);
+            let v1914 = b.bin(BinOp::LShr, v1912, v1913);
+            let v1915 = b.extract(v1914, 0, Width::new(2));
+            let v1916 = b.konst(Width::new(2), 0x3);
+            let v1917 = b.cmp(CmpOp::Ne, v1915, v1916);
+            let v1918 = b.konst(Width::new(16), 0xfffc);
+            let v1919 = b.bin(BinOp::And, v1912, v1918);
+            let v1920 = b.extract(v1681, 64, Width::new(15));
+            let v1921 = b.extract(v1681, 0, Width::new(64));
+            let v1922 = b.konst(Width::new(15), 0x0);
+            let v1923 = b.cmp(CmpOp::Eq, v1920, v1922);
+            let v1925 = b.konst(Width::new(64), 0x0);
+            let v1926 = b.cmp(CmpOp::Eq, v1921, v1925);
+            let v1930 = b.konst(Width::new(2), 0x1);
+            let v1931 = b.konst(Width::new(2), 0x2);
+            let v1932 = b.select(v1926, v1930, v1931);
+            let v1935 = b.konst(Width::new(15), 0x7fff);
+            let v1936 = b.cmp(CmpOp::Eq, v1920, v1935);
+            let v1940 = b.extract(v1921, 63, Width::new(1));
+            let v1941 = b.konst(Width::new(1), 0x0);
+            let v1942 = b.cmp(CmpOp::Eq, v1940, v1941);
+            let v1946 = b.konst(Width::new(2), 0x2);
+            let v1947 = b.konst(Width::new(2), 0x0);
+            let v1948 = b.select(v1942, v1946, v1947);
+            let v1949 = b.konst(Width::new(2), 0x2);
+            let v1950 = b.select(v1936, v1949, v1948);
+            let v1951 = b.select(v1923, v1932, v1950);
+            let v1952 = b.zext(v1951, Width::new(16));
+            let v1953 = b.konst(Width::new(128), 0u128);
+            let v1954 = b.bin(BinOp::Shl, v1952, v1953);
+            let v1955 = b.bin(BinOp::Or, v1919, v1954);
+            let v1957 = b.select(v1917, v1955, v1912);
+            let v1958 = b.konst(Width::new(128), 2u128);
+            let v1959 = b.bin(BinOp::LShr, v1957, v1958);
+            let v1960 = b.extract(v1959, 0, Width::new(2));
+            let v1961 = b.konst(Width::new(2), 0x3);
+            let v1962 = b.cmp(CmpOp::Ne, v1960, v1961);
+            let v1963 = b.konst(Width::new(16), 0xfff3);
+            let v1964 = b.bin(BinOp::And, v1957, v1963);
+            let v1965 = b.extract(v1682, 64, Width::new(15));
+            let v1966 = b.extract(v1682, 0, Width::new(64));
+            let v1967 = b.konst(Width::new(15), 0x0);
+            let v1968 = b.cmp(CmpOp::Eq, v1965, v1967);
+            let v1970 = b.konst(Width::new(64), 0x0);
+            let v1971 = b.cmp(CmpOp::Eq, v1966, v1970);
+            let v1975 = b.konst(Width::new(2), 0x1);
+            let v1976 = b.konst(Width::new(2), 0x2);
+            let v1977 = b.select(v1971, v1975, v1976);
+            let v1980 = b.konst(Width::new(15), 0x7fff);
+            let v1981 = b.cmp(CmpOp::Eq, v1965, v1980);
+            let v1985 = b.extract(v1966, 63, Width::new(1));
+            let v1986 = b.konst(Width::new(1), 0x0);
+            let v1987 = b.cmp(CmpOp::Eq, v1985, v1986);
+            let v1991 = b.konst(Width::new(2), 0x2);
+            let v1992 = b.konst(Width::new(2), 0x0);
+            let v1993 = b.select(v1987, v1991, v1992);
+            let v1994 = b.konst(Width::new(2), 0x2);
+            let v1995 = b.select(v1981, v1994, v1993);
+            let v1996 = b.select(v1968, v1977, v1995);
+            let v1997 = b.zext(v1996, Width::new(16));
+            let v1998 = b.konst(Width::new(128), 2u128);
+            let v1999 = b.bin(BinOp::Shl, v1997, v1998);
+            let v2000 = b.bin(BinOp::Or, v1964, v1999);
+            let v2002 = b.select(v1962, v2000, v1957);
+            let v2003 = b.konst(Width::new(128), 4u128);
+            let v2004 = b.bin(BinOp::LShr, v2002, v2003);
+            let v2005 = b.extract(v2004, 0, Width::new(2));
+            let v2006 = b.konst(Width::new(2), 0x3);
+            let v2007 = b.cmp(CmpOp::Ne, v2005, v2006);
+            let v2008 = b.konst(Width::new(16), 0xffcf);
+            let v2009 = b.bin(BinOp::And, v2002, v2008);
+            let v2010 = b.extract(v1683, 64, Width::new(15));
+            let v2011 = b.extract(v1683, 0, Width::new(64));
+            let v2012 = b.konst(Width::new(15), 0x0);
+            let v2013 = b.cmp(CmpOp::Eq, v2010, v2012);
+            let v2015 = b.konst(Width::new(64), 0x0);
+            let v2016 = b.cmp(CmpOp::Eq, v2011, v2015);
+            let v2020 = b.konst(Width::new(2), 0x1);
+            let v2021 = b.konst(Width::new(2), 0x2);
+            let v2022 = b.select(v2016, v2020, v2021);
+            let v2025 = b.konst(Width::new(15), 0x7fff);
+            let v2026 = b.cmp(CmpOp::Eq, v2010, v2025);
+            let v2030 = b.extract(v2011, 63, Width::new(1));
+            let v2031 = b.konst(Width::new(1), 0x0);
+            let v2032 = b.cmp(CmpOp::Eq, v2030, v2031);
+            let v2036 = b.konst(Width::new(2), 0x2);
+            let v2037 = b.konst(Width::new(2), 0x0);
+            let v2038 = b.select(v2032, v2036, v2037);
+            let v2039 = b.konst(Width::new(2), 0x2);
+            let v2040 = b.select(v2026, v2039, v2038);
+            let v2041 = b.select(v2013, v2022, v2040);
+            let v2042 = b.zext(v2041, Width::new(16));
+            let v2043 = b.konst(Width::new(128), 4u128);
+            let v2044 = b.bin(BinOp::Shl, v2042, v2043);
+            let v2045 = b.bin(BinOp::Or, v2009, v2044);
+            let v2047 = b.select(v2007, v2045, v2002);
+            let v2048 = b.konst(Width::new(128), 6u128);
+            let v2049 = b.bin(BinOp::LShr, v2047, v2048);
+            let v2050 = b.extract(v2049, 0, Width::new(2));
+            let v2051 = b.konst(Width::new(2), 0x3);
+            let v2052 = b.cmp(CmpOp::Ne, v2050, v2051);
+            let v2053 = b.konst(Width::new(16), 0xff3f);
+            let v2054 = b.bin(BinOp::And, v2047, v2053);
+            let v2055 = b.extract(v1684, 64, Width::new(15));
+            let v2056 = b.extract(v1684, 0, Width::new(64));
+            let v2057 = b.konst(Width::new(15), 0x0);
+            let v2058 = b.cmp(CmpOp::Eq, v2055, v2057);
+            let v2060 = b.konst(Width::new(64), 0x0);
+            let v2061 = b.cmp(CmpOp::Eq, v2056, v2060);
+            let v2065 = b.konst(Width::new(2), 0x1);
+            let v2066 = b.konst(Width::new(2), 0x2);
+            let v2067 = b.select(v2061, v2065, v2066);
+            let v2070 = b.konst(Width::new(15), 0x7fff);
+            let v2071 = b.cmp(CmpOp::Eq, v2055, v2070);
+            let v2075 = b.extract(v2056, 63, Width::new(1));
+            let v2076 = b.konst(Width::new(1), 0x0);
+            let v2077 = b.cmp(CmpOp::Eq, v2075, v2076);
+            let v2081 = b.konst(Width::new(2), 0x2);
+            let v2082 = b.konst(Width::new(2), 0x0);
+            let v2083 = b.select(v2077, v2081, v2082);
+            let v2084 = b.konst(Width::new(2), 0x2);
+            let v2085 = b.select(v2071, v2084, v2083);
+            let v2086 = b.select(v2058, v2067, v2085);
+            let v2087 = b.zext(v2086, Width::new(16));
+            let v2088 = b.konst(Width::new(128), 6u128);
+            let v2089 = b.bin(BinOp::Shl, v2087, v2088);
+            let v2090 = b.bin(BinOp::Or, v2054, v2089);
+            let v2092 = b.select(v2052, v2090, v2047);
+            let v2093 = b.konst(Width::new(128), 8u128);
+            let v2094 = b.bin(BinOp::LShr, v2092, v2093);
+            let v2095 = b.extract(v2094, 0, Width::new(2));
+            let v2096 = b.konst(Width::new(2), 0x3);
+            let v2097 = b.cmp(CmpOp::Ne, v2095, v2096);
+            let v2098 = b.konst(Width::new(16), 0xfcff);
+            let v2099 = b.bin(BinOp::And, v2092, v2098);
+            let v2100 = b.extract(v1685, 64, Width::new(15));
+            let v2101 = b.extract(v1685, 0, Width::new(64));
+            let v2102 = b.konst(Width::new(15), 0x0);
+            let v2103 = b.cmp(CmpOp::Eq, v2100, v2102);
+            let v2105 = b.konst(Width::new(64), 0x0);
+            let v2106 = b.cmp(CmpOp::Eq, v2101, v2105);
+            let v2110 = b.konst(Width::new(2), 0x1);
+            let v2111 = b.konst(Width::new(2), 0x2);
+            let v2112 = b.select(v2106, v2110, v2111);
+            let v2115 = b.konst(Width::new(15), 0x7fff);
+            let v2116 = b.cmp(CmpOp::Eq, v2100, v2115);
+            let v2120 = b.extract(v2101, 63, Width::new(1));
+            let v2121 = b.konst(Width::new(1), 0x0);
+            let v2122 = b.cmp(CmpOp::Eq, v2120, v2121);
+            let v2126 = b.konst(Width::new(2), 0x2);
+            let v2127 = b.konst(Width::new(2), 0x0);
+            let v2128 = b.select(v2122, v2126, v2127);
+            let v2129 = b.konst(Width::new(2), 0x2);
+            let v2130 = b.select(v2116, v2129, v2128);
+            let v2131 = b.select(v2103, v2112, v2130);
+            let v2132 = b.zext(v2131, Width::new(16));
+            let v2133 = b.konst(Width::new(128), 8u128);
+            let v2134 = b.bin(BinOp::Shl, v2132, v2133);
+            let v2135 = b.bin(BinOp::Or, v2099, v2134);
+            let v2137 = b.select(v2097, v2135, v2092);
+            let v2138 = b.konst(Width::new(128), 10u128);
+            let v2139 = b.bin(BinOp::LShr, v2137, v2138);
+            let v2140 = b.extract(v2139, 0, Width::new(2));
+            let v2141 = b.konst(Width::new(2), 0x3);
+            let v2142 = b.cmp(CmpOp::Ne, v2140, v2141);
+            let v2143 = b.konst(Width::new(16), 0xf3ff);
+            let v2144 = b.bin(BinOp::And, v2137, v2143);
+            let v2145 = b.extract(v1686, 64, Width::new(15));
+            let v2146 = b.extract(v1686, 0, Width::new(64));
+            let v2147 = b.konst(Width::new(15), 0x0);
+            let v2148 = b.cmp(CmpOp::Eq, v2145, v2147);
+            let v2150 = b.konst(Width::new(64), 0x0);
+            let v2151 = b.cmp(CmpOp::Eq, v2146, v2150);
+            let v2155 = b.konst(Width::new(2), 0x1);
+            let v2156 = b.konst(Width::new(2), 0x2);
+            let v2157 = b.select(v2151, v2155, v2156);
+            let v2160 = b.konst(Width::new(15), 0x7fff);
+            let v2161 = b.cmp(CmpOp::Eq, v2145, v2160);
+            let v2165 = b.extract(v2146, 63, Width::new(1));
+            let v2166 = b.konst(Width::new(1), 0x0);
+            let v2167 = b.cmp(CmpOp::Eq, v2165, v2166);
+            let v2171 = b.konst(Width::new(2), 0x2);
+            let v2172 = b.konst(Width::new(2), 0x0);
+            let v2173 = b.select(v2167, v2171, v2172);
+            let v2174 = b.konst(Width::new(2), 0x2);
+            let v2175 = b.select(v2161, v2174, v2173);
+            let v2176 = b.select(v2148, v2157, v2175);
+            let v2177 = b.zext(v2176, Width::new(16));
+            let v2178 = b.konst(Width::new(128), 10u128);
+            let v2179 = b.bin(BinOp::Shl, v2177, v2178);
+            let v2180 = b.bin(BinOp::Or, v2144, v2179);
+            let v2182 = b.select(v2142, v2180, v2137);
+            let v2183 = b.konst(Width::new(128), 12u128);
+            let v2184 = b.bin(BinOp::LShr, v2182, v2183);
+            let v2185 = b.extract(v2184, 0, Width::new(2));
+            let v2186 = b.konst(Width::new(2), 0x3);
+            let v2187 = b.cmp(CmpOp::Ne, v2185, v2186);
+            let v2188 = b.konst(Width::new(16), 0xcfff);
+            let v2189 = b.bin(BinOp::And, v2182, v2188);
+            let v2190 = b.extract(v1687, 64, Width::new(15));
+            let v2191 = b.extract(v1687, 0, Width::new(64));
+            let v2192 = b.konst(Width::new(15), 0x0);
+            let v2193 = b.cmp(CmpOp::Eq, v2190, v2192);
+            let v2195 = b.konst(Width::new(64), 0x0);
+            let v2196 = b.cmp(CmpOp::Eq, v2191, v2195);
+            let v2200 = b.konst(Width::new(2), 0x1);
+            let v2201 = b.konst(Width::new(2), 0x2);
+            let v2202 = b.select(v2196, v2200, v2201);
+            let v2205 = b.konst(Width::new(15), 0x7fff);
+            let v2206 = b.cmp(CmpOp::Eq, v2190, v2205);
+            let v2210 = b.extract(v2191, 63, Width::new(1));
+            let v2211 = b.konst(Width::new(1), 0x0);
+            let v2212 = b.cmp(CmpOp::Eq, v2210, v2211);
+            let v2216 = b.konst(Width::new(2), 0x2);
+            let v2217 = b.konst(Width::new(2), 0x0);
+            let v2218 = b.select(v2212, v2216, v2217);
+            let v2219 = b.konst(Width::new(2), 0x2);
+            let v2220 = b.select(v2206, v2219, v2218);
+            let v2221 = b.select(v2193, v2202, v2220);
+            let v2222 = b.zext(v2221, Width::new(16));
+            let v2223 = b.konst(Width::new(128), 12u128);
+            let v2224 = b.bin(BinOp::Shl, v2222, v2223);
+            let v2225 = b.bin(BinOp::Or, v2189, v2224);
+            let v2227 = b.select(v2187, v2225, v2182);
+            let v2228 = b.konst(Width::new(128), 14u128);
+            let v2229 = b.bin(BinOp::LShr, v2227, v2228);
+            let v2230 = b.extract(v2229, 0, Width::new(2));
+            let v2231 = b.konst(Width::new(2), 0x3);
+            let v2232 = b.cmp(CmpOp::Ne, v2230, v2231);
+            let v2233 = b.konst(Width::new(16), 0x3fff);
+            let v2234 = b.bin(BinOp::And, v2227, v2233);
+            let v2235 = b.extract(v1688, 64, Width::new(15));
+            let v2236 = b.extract(v1688, 0, Width::new(64));
+            let v2237 = b.konst(Width::new(15), 0x0);
+            let v2238 = b.cmp(CmpOp::Eq, v2235, v2237);
+            let v2240 = b.konst(Width::new(64), 0x0);
+            let v2241 = b.cmp(CmpOp::Eq, v2236, v2240);
+            let v2245 = b.konst(Width::new(2), 0x1);
+            let v2246 = b.konst(Width::new(2), 0x2);
+            let v2247 = b.select(v2241, v2245, v2246);
+            let v2250 = b.konst(Width::new(15), 0x7fff);
+            let v2251 = b.cmp(CmpOp::Eq, v2235, v2250);
+            let v2255 = b.extract(v2236, 63, Width::new(1));
+            let v2256 = b.konst(Width::new(1), 0x0);
+            let v2257 = b.cmp(CmpOp::Eq, v2255, v2256);
+            let v2261 = b.konst(Width::new(2), 0x2);
+            let v2262 = b.konst(Width::new(2), 0x0);
+            let v2263 = b.select(v2257, v2261, v2262);
+            let v2264 = b.konst(Width::new(2), 0x2);
+            let v2265 = b.select(v2251, v2264, v2263);
+            let v2266 = b.select(v2238, v2247, v2265);
+            let v2267 = b.zext(v2266, Width::new(16));
+            let v2268 = b.konst(Width::new(128), 14u128);
+            let v2269 = b.bin(BinOp::Shl, v2267, v2268);
+            let v2270 = b.bin(BinOp::Or, v2234, v2269);
+            let v2272 = b.select(v2232, v2270, v2227);
+            let v2273 = st.get(b, regs::FSW);
+            let v2274 = st.get(b, regs::FCW);
+            let v2275 = b.concat(v2273, v2274);
+            let v2276 = b.concat(v2272, v2275);
+            let v2277 = b.concat(v1911, v2276);
+            let v2278 = b.concat(v1909, v2277);
+            let v2279 = b.concat(v1908, v2278);
+            let v2280 = b.concat(v1906, v2279);
+            let v2281 = st.seg_base(b, (s20) as u32);
+            let v2282 = b.bin(BinOp::Add, v21, v2281);
+            let v2283 = b.extract(v2282, 0, Width::new(32));
+            let v2284 = b.zext(v2283, Width::new(64));
             let a2285 = {
-                let k = b.konst(Width::new(64), 20u128);
-                b.add(v2282, k)
+                let k = b.konst(Width::new(64), 0u128);
+                b.add(v2284, k)
             };
-            if s1671 {
-                st.store(b, a2285, v1847, None);
+            if s1673 {
+                st.store(b, a2285, v2280, None);
             }
             let a2286 = {
-                let k = b.konst(Width::new(64), 30u128);
-                b.add(v2282, k)
+                let k = b.konst(Width::new(64), 14u128);
+                b.add(v2284, k)
             };
-            if s1671 {
-                st.store(b, a2286, v1819, None);
+            if s1673 {
+                st.store(b, a2286, v1709, None);
             }
             let a2287 = {
-                let k = b.konst(Width::new(64), 40u128);
-                b.add(v2282, k)
+                let k = b.konst(Width::new(64), 24u128);
+                b.add(v2284, k)
             };
-            if s1671 {
-                st.store(b, a2287, v1791, None);
+            if s1673 {
+                st.store(b, a2287, v1737, None);
             }
             let a2288 = {
-                let k = b.konst(Width::new(64), 50u128);
-                b.add(v2282, k)
+                let k = b.konst(Width::new(64), 34u128);
+                b.add(v2284, k)
             };
-            if s1671 {
-                st.store(b, a2288, v1763, None);
+            if s1673 {
+                st.store(b, a2288, v1765, None);
             }
             let a2289 = {
-                let k = b.konst(Width::new(64), 60u128);
-                b.add(v2282, k)
+                let k = b.konst(Width::new(64), 44u128);
+                b.add(v2284, k)
             };
-            if s1671 {
-                st.store(b, a2289, v1735, None);
+            if s1673 {
+                st.store(b, a2289, v1793, None);
             }
             let a2290 = {
-                let k = b.konst(Width::new(64), 70u128);
-                b.add(v2282, k)
+                let k = b.konst(Width::new(64), 54u128);
+                b.add(v2284, k)
             };
-            if s1671 {
-                st.store(b, a2290, v1707, None);
+            if s1673 {
+                st.store(b, a2290, v1821, None);
             }
             let a2291 = {
-                let k = b.konst(Width::new(64), 80u128);
-                b.add(v2282, k)
+                let k = b.konst(Width::new(64), 64u128);
+                b.add(v2284, k)
             };
-            if s1671 {
-                st.store(b, a2291, v2278, None);
+            if s1673 {
+                st.store(b, a2291, v1849, None);
             }
-            let s2292: bool = !s1670;
-            let s2293: bool = s1665 && s2292;
-            let v2294 = st.get(b, regs::FSW);
-            let v2295 = b.extract(v2294, 11, Width::new(3));
-            let v2296 = b.zext(v2295, Width::W128);
-            let v2297 = b.konst(Width::new(128), 0u128);
-            let v2298 = b.bin(BinOp::Add, v2296, v2297);
-            let v2299 = b.extract(v2298, 0, Width::new(3));
-            let v2300 = b.zext(v2299, Width::W128);
-            let v2301 = st.get(b, regs::st(0));
-            let v2302 = st.get(b, regs::st(1));
-            let v2303 = st.get(b, regs::st(2));
-            let v2304 = st.get(b, regs::st(3));
-            let v2305 = st.get(b, regs::st(4));
-            let v2306 = st.get(b, regs::st(5));
-            let v2307 = st.get(b, regs::st(6));
-            let v2308 = st.get(b, regs::st(7));
-            let v2309 = b.konst(Width::new(128), 6u128);
-            let v2310 = b.cmp(CmpOp::Eq, v2300, v2309);
-            let v2311 = b.select(v2310, v2307, v2308);
-            let v2312 = b.konst(Width::new(128), 5u128);
-            let v2313 = b.cmp(CmpOp::Eq, v2300, v2312);
-            let v2314 = b.select(v2313, v2306, v2311);
-            let v2315 = b.konst(Width::new(128), 4u128);
-            let v2316 = b.cmp(CmpOp::Eq, v2300, v2315);
-            let v2317 = b.select(v2316, v2305, v2314);
-            let v2318 = b.konst(Width::new(128), 3u128);
-            let v2319 = b.cmp(CmpOp::Eq, v2300, v2318);
-            let v2320 = b.select(v2319, v2304, v2317);
-            let v2321 = b.konst(Width::new(128), 2u128);
-            let v2322 = b.cmp(CmpOp::Eq, v2300, v2321);
-            let v2323 = b.select(v2322, v2303, v2320);
-            let v2324 = b.konst(Width::new(128), 1u128);
-            let v2325 = b.cmp(CmpOp::Eq, v2300, v2324);
-            let v2326 = b.select(v2325, v2302, v2323);
-            let v2327 = b.konst(Width::new(128), 0u128);
-            let v2328 = b.cmp(CmpOp::Eq, v2300, v2327);
-            let v2329 = b.select(v2328, v2301, v2326);
-            let v2330 = st.get(b, regs::FSW);
-            let v2331 = b.extract(v2330, 11, Width::new(3));
-            let v2332 = b.zext(v2331, Width::W128);
-            let v2333 = b.konst(Width::new(128), 1u128);
-            let v2334 = b.bin(BinOp::Add, v2332, v2333);
-            let v2335 = b.extract(v2334, 0, Width::new(3));
-            let v2336 = b.zext(v2335, Width::W128);
-            let v2337 = b.konst(Width::new(128), 6u128);
-            let v2338 = b.cmp(CmpOp::Eq, v2336, v2337);
-            let v2339 = b.select(v2338, v2307, v2308);
-            let v2340 = b.konst(Width::new(128), 5u128);
-            let v2341 = b.cmp(CmpOp::Eq, v2336, v2340);
-            let v2342 = b.select(v2341, v2306, v2339);
-            let v2343 = b.konst(Width::new(128), 4u128);
-            let v2344 = b.cmp(CmpOp::Eq, v2336, v2343);
-            let v2345 = b.select(v2344, v2305, v2342);
-            let v2346 = b.konst(Width::new(128), 3u128);
-            let v2347 = b.cmp(CmpOp::Eq, v2336, v2346);
-            let v2348 = b.select(v2347, v2304, v2345);
-            let v2349 = b.konst(Width::new(128), 2u128);
-            let v2350 = b.cmp(CmpOp::Eq, v2336, v2349);
-            let v2351 = b.select(v2350, v2303, v2348);
-            let v2352 = b.konst(Width::new(128), 1u128);
-            let v2353 = b.cmp(CmpOp::Eq, v2336, v2352);
-            let v2354 = b.select(v2353, v2302, v2351);
-            let v2355 = b.konst(Width::new(128), 0u128);
-            let v2356 = b.cmp(CmpOp::Eq, v2336, v2355);
-            let v2357 = b.select(v2356, v2301, v2354);
-            let v2358 = st.get(b, regs::FSW);
-            let v2359 = b.extract(v2358, 11, Width::new(3));
-            let v2360 = b.zext(v2359, Width::W128);
-            let v2361 = b.konst(Width::new(128), 2u128);
-            let v2362 = b.bin(BinOp::Add, v2360, v2361);
-            let v2363 = b.extract(v2362, 0, Width::new(3));
-            let v2364 = b.zext(v2363, Width::W128);
-            let v2365 = b.konst(Width::new(128), 6u128);
-            let v2366 = b.cmp(CmpOp::Eq, v2364, v2365);
-            let v2367 = b.select(v2366, v2307, v2308);
-            let v2368 = b.konst(Width::new(128), 5u128);
-            let v2369 = b.cmp(CmpOp::Eq, v2364, v2368);
-            let v2370 = b.select(v2369, v2306, v2367);
-            let v2371 = b.konst(Width::new(128), 4u128);
-            let v2372 = b.cmp(CmpOp::Eq, v2364, v2371);
-            let v2373 = b.select(v2372, v2305, v2370);
-            let v2374 = b.konst(Width::new(128), 3u128);
-            let v2375 = b.cmp(CmpOp::Eq, v2364, v2374);
-            let v2376 = b.select(v2375, v2304, v2373);
-            let v2377 = b.konst(Width::new(128), 2u128);
-            let v2378 = b.cmp(CmpOp::Eq, v2364, v2377);
-            let v2379 = b.select(v2378, v2303, v2376);
-            let v2380 = b.konst(Width::new(128), 1u128);
-            let v2381 = b.cmp(CmpOp::Eq, v2364, v2380);
-            let v2382 = b.select(v2381, v2302, v2379);
-            let v2383 = b.konst(Width::new(128), 0u128);
-            let v2384 = b.cmp(CmpOp::Eq, v2364, v2383);
-            let v2385 = b.select(v2384, v2301, v2382);
-            let v2386 = st.get(b, regs::FSW);
-            let v2387 = b.extract(v2386, 11, Width::new(3));
-            let v2388 = b.zext(v2387, Width::W128);
-            let v2389 = b.konst(Width::new(128), 3u128);
-            let v2390 = b.bin(BinOp::Add, v2388, v2389);
-            let v2391 = b.extract(v2390, 0, Width::new(3));
-            let v2392 = b.zext(v2391, Width::W128);
-            let v2393 = b.konst(Width::new(128), 6u128);
-            let v2394 = b.cmp(CmpOp::Eq, v2392, v2393);
-            let v2395 = b.select(v2394, v2307, v2308);
-            let v2396 = b.konst(Width::new(128), 5u128);
-            let v2397 = b.cmp(CmpOp::Eq, v2392, v2396);
-            let v2398 = b.select(v2397, v2306, v2395);
-            let v2399 = b.konst(Width::new(128), 4u128);
-            let v2400 = b.cmp(CmpOp::Eq, v2392, v2399);
-            let v2401 = b.select(v2400, v2305, v2398);
-            let v2402 = b.konst(Width::new(128), 3u128);
-            let v2403 = b.cmp(CmpOp::Eq, v2392, v2402);
-            let v2404 = b.select(v2403, v2304, v2401);
-            let v2405 = b.konst(Width::new(128), 2u128);
-            let v2406 = b.cmp(CmpOp::Eq, v2392, v2405);
-            let v2407 = b.select(v2406, v2303, v2404);
-            let v2408 = b.konst(Width::new(128), 1u128);
-            let v2409 = b.cmp(CmpOp::Eq, v2392, v2408);
-            let v2410 = b.select(v2409, v2302, v2407);
-            let v2411 = b.konst(Width::new(128), 0u128);
-            let v2412 = b.cmp(CmpOp::Eq, v2392, v2411);
-            let v2413 = b.select(v2412, v2301, v2410);
-            let v2414 = st.get(b, regs::FSW);
-            let v2415 = b.extract(v2414, 11, Width::new(3));
-            let v2416 = b.zext(v2415, Width::W128);
-            let v2417 = b.konst(Width::new(128), 4u128);
-            let v2418 = b.bin(BinOp::Add, v2416, v2417);
-            let v2419 = b.extract(v2418, 0, Width::new(3));
-            let v2420 = b.zext(v2419, Width::W128);
-            let v2421 = b.konst(Width::new(128), 6u128);
-            let v2422 = b.cmp(CmpOp::Eq, v2420, v2421);
-            let v2423 = b.select(v2422, v2307, v2308);
-            let v2424 = b.konst(Width::new(128), 5u128);
-            let v2425 = b.cmp(CmpOp::Eq, v2420, v2424);
-            let v2426 = b.select(v2425, v2306, v2423);
-            let v2427 = b.konst(Width::new(128), 4u128);
-            let v2428 = b.cmp(CmpOp::Eq, v2420, v2427);
-            let v2429 = b.select(v2428, v2305, v2426);
-            let v2430 = b.konst(Width::new(128), 3u128);
-            let v2431 = b.cmp(CmpOp::Eq, v2420, v2430);
-            let v2432 = b.select(v2431, v2304, v2429);
-            let v2433 = b.konst(Width::new(128), 2u128);
-            let v2434 = b.cmp(CmpOp::Eq, v2420, v2433);
-            let v2435 = b.select(v2434, v2303, v2432);
-            let v2436 = b.konst(Width::new(128), 1u128);
-            let v2437 = b.cmp(CmpOp::Eq, v2420, v2436);
-            let v2438 = b.select(v2437, v2302, v2435);
-            let v2439 = b.konst(Width::new(128), 0u128);
-            let v2440 = b.cmp(CmpOp::Eq, v2420, v2439);
-            let v2441 = b.select(v2440, v2301, v2438);
-            let v2442 = st.get(b, regs::FSW);
-            let v2443 = b.extract(v2442, 11, Width::new(3));
-            let v2444 = b.zext(v2443, Width::W128);
-            let v2445 = b.konst(Width::new(128), 5u128);
-            let v2446 = b.bin(BinOp::Add, v2444, v2445);
-            let v2447 = b.extract(v2446, 0, Width::new(3));
-            let v2448 = b.zext(v2447, Width::W128);
-            let v2449 = b.konst(Width::new(128), 6u128);
-            let v2450 = b.cmp(CmpOp::Eq, v2448, v2449);
-            let v2451 = b.select(v2450, v2307, v2308);
-            let v2452 = b.konst(Width::new(128), 5u128);
-            let v2453 = b.cmp(CmpOp::Eq, v2448, v2452);
-            let v2454 = b.select(v2453, v2306, v2451);
-            let v2455 = b.konst(Width::new(128), 4u128);
-            let v2456 = b.cmp(CmpOp::Eq, v2448, v2455);
-            let v2457 = b.select(v2456, v2305, v2454);
-            let v2458 = b.konst(Width::new(128), 3u128);
-            let v2459 = b.cmp(CmpOp::Eq, v2448, v2458);
-            let v2460 = b.select(v2459, v2304, v2457);
-            let v2461 = b.konst(Width::new(128), 2u128);
-            let v2462 = b.cmp(CmpOp::Eq, v2448, v2461);
-            let v2463 = b.select(v2462, v2303, v2460);
-            let v2464 = b.konst(Width::new(128), 1u128);
-            let v2465 = b.cmp(CmpOp::Eq, v2448, v2464);
-            let v2466 = b.select(v2465, v2302, v2463);
-            let v2467 = b.konst(Width::new(128), 0u128);
-            let v2468 = b.cmp(CmpOp::Eq, v2448, v2467);
-            let v2469 = b.select(v2468, v2301, v2466);
-            let v2470 = st.get(b, regs::FSW);
-            let v2471 = b.extract(v2470, 11, Width::new(3));
-            let v2472 = b.zext(v2471, Width::W128);
-            let v2473 = b.konst(Width::new(128), 6u128);
-            let v2474 = b.bin(BinOp::Add, v2472, v2473);
-            let v2475 = b.extract(v2474, 0, Width::new(3));
-            let v2476 = b.zext(v2475, Width::W128);
-            let v2477 = b.konst(Width::new(128), 6u128);
-            let v2478 = b.cmp(CmpOp::Eq, v2476, v2477);
-            let v2479 = b.select(v2478, v2307, v2308);
-            let v2480 = b.konst(Width::new(128), 5u128);
-            let v2481 = b.cmp(CmpOp::Eq, v2476, v2480);
-            let v2482 = b.select(v2481, v2306, v2479);
-            let v2483 = b.konst(Width::new(128), 4u128);
-            let v2484 = b.cmp(CmpOp::Eq, v2476, v2483);
-            let v2485 = b.select(v2484, v2305, v2482);
-            let v2486 = b.konst(Width::new(128), 3u128);
-            let v2487 = b.cmp(CmpOp::Eq, v2476, v2486);
-            let v2488 = b.select(v2487, v2304, v2485);
-            let v2489 = b.konst(Width::new(128), 2u128);
-            let v2490 = b.cmp(CmpOp::Eq, v2476, v2489);
-            let v2491 = b.select(v2490, v2303, v2488);
-            let v2492 = b.konst(Width::new(128), 1u128);
-            let v2493 = b.cmp(CmpOp::Eq, v2476, v2492);
-            let v2494 = b.select(v2493, v2302, v2491);
-            let v2495 = b.konst(Width::new(128), 0u128);
-            let v2496 = b.cmp(CmpOp::Eq, v2476, v2495);
-            let v2497 = b.select(v2496, v2301, v2494);
-            let v2498 = st.get(b, regs::FSW);
-            let v2499 = b.extract(v2498, 11, Width::new(3));
-            let v2500 = b.zext(v2499, Width::W128);
-            let v2501 = b.konst(Width::new(128), 7u128);
-            let v2502 = b.bin(BinOp::Add, v2500, v2501);
-            let v2503 = b.extract(v2502, 0, Width::new(3));
-            let v2504 = b.zext(v2503, Width::W128);
-            let v2505 = b.konst(Width::new(128), 6u128);
-            let v2506 = b.cmp(CmpOp::Eq, v2504, v2505);
-            let v2507 = b.select(v2506, v2307, v2308);
-            let v2508 = b.konst(Width::new(128), 5u128);
-            let v2509 = b.cmp(CmpOp::Eq, v2504, v2508);
-            let v2510 = b.select(v2509, v2306, v2507);
-            let v2511 = b.konst(Width::new(128), 4u128);
-            let v2512 = b.cmp(CmpOp::Eq, v2504, v2511);
-            let v2513 = b.select(v2512, v2305, v2510);
-            let v2514 = b.konst(Width::new(128), 3u128);
-            let v2515 = b.cmp(CmpOp::Eq, v2504, v2514);
-            let v2516 = b.select(v2515, v2304, v2513);
-            let v2517 = b.konst(Width::new(128), 2u128);
-            let v2518 = b.cmp(CmpOp::Eq, v2504, v2517);
-            let v2519 = b.select(v2518, v2303, v2516);
-            let v2520 = b.konst(Width::new(128), 1u128);
-            let v2521 = b.cmp(CmpOp::Eq, v2504, v2520);
-            let v2522 = b.select(v2521, v2302, v2519);
-            let v2523 = b.konst(Width::new(128), 0u128);
-            let v2524 = b.cmp(CmpOp::Eq, v2504, v2523);
-            let v2525 = b.select(v2524, v2301, v2522);
-            let v2526 = st.get(b, regs::FCW);
-            if s2293 {
+            let a2292 = {
+                let k = b.konst(Width::new(64), 74u128);
+                b.add(v2284, k)
+            };
+            if s1673 {
+                st.store(b, a2292, v1877, None);
+            }
+            let a2293 = {
+                let k = b.konst(Width::new(64), 84u128);
+                b.add(v2284, k)
+            };
+            if s1673 {
+                st.store(b, a2293, v1905, None);
+            }
+            let s2294: bool = !s1672;
+            let s2295: bool = s1667 && s2294;
+            let v2296 = st.get(b, regs::FSW);
+            let v2297 = b.extract(v2296, 11, Width::new(3));
+            let v2298 = b.zext(v2297, Width::W128);
+            let v2299 = b.konst(Width::new(128), 0u128);
+            let v2300 = b.bin(BinOp::Add, v2298, v2299);
+            let v2301 = b.extract(v2300, 0, Width::new(3));
+            let v2302 = b.zext(v2301, Width::W128);
+            let v2303 = st.get(b, regs::st(0));
+            let v2304 = st.get(b, regs::st(1));
+            let v2305 = st.get(b, regs::st(2));
+            let v2306 = st.get(b, regs::st(3));
+            let v2307 = st.get(b, regs::st(4));
+            let v2308 = st.get(b, regs::st(5));
+            let v2309 = st.get(b, regs::st(6));
+            let v2310 = st.get(b, regs::st(7));
+            let v2311 = b.konst(Width::new(128), 6u128);
+            let v2312 = b.cmp(CmpOp::Eq, v2302, v2311);
+            let v2313 = b.select(v2312, v2309, v2310);
+            let v2314 = b.konst(Width::new(128), 5u128);
+            let v2315 = b.cmp(CmpOp::Eq, v2302, v2314);
+            let v2316 = b.select(v2315, v2308, v2313);
+            let v2317 = b.konst(Width::new(128), 4u128);
+            let v2318 = b.cmp(CmpOp::Eq, v2302, v2317);
+            let v2319 = b.select(v2318, v2307, v2316);
+            let v2320 = b.konst(Width::new(128), 3u128);
+            let v2321 = b.cmp(CmpOp::Eq, v2302, v2320);
+            let v2322 = b.select(v2321, v2306, v2319);
+            let v2323 = b.konst(Width::new(128), 2u128);
+            let v2324 = b.cmp(CmpOp::Eq, v2302, v2323);
+            let v2325 = b.select(v2324, v2305, v2322);
+            let v2326 = b.konst(Width::new(128), 1u128);
+            let v2327 = b.cmp(CmpOp::Eq, v2302, v2326);
+            let v2328 = b.select(v2327, v2304, v2325);
+            let v2329 = b.konst(Width::new(128), 0u128);
+            let v2330 = b.cmp(CmpOp::Eq, v2302, v2329);
+            let v2331 = b.select(v2330, v2303, v2328);
+            let v2332 = st.get(b, regs::FSW);
+            let v2333 = b.extract(v2332, 11, Width::new(3));
+            let v2334 = b.zext(v2333, Width::W128);
+            let v2335 = b.konst(Width::new(128), 1u128);
+            let v2336 = b.bin(BinOp::Add, v2334, v2335);
+            let v2337 = b.extract(v2336, 0, Width::new(3));
+            let v2338 = b.zext(v2337, Width::W128);
+            let v2339 = b.konst(Width::new(128), 6u128);
+            let v2340 = b.cmp(CmpOp::Eq, v2338, v2339);
+            let v2341 = b.select(v2340, v2309, v2310);
+            let v2342 = b.konst(Width::new(128), 5u128);
+            let v2343 = b.cmp(CmpOp::Eq, v2338, v2342);
+            let v2344 = b.select(v2343, v2308, v2341);
+            let v2345 = b.konst(Width::new(128), 4u128);
+            let v2346 = b.cmp(CmpOp::Eq, v2338, v2345);
+            let v2347 = b.select(v2346, v2307, v2344);
+            let v2348 = b.konst(Width::new(128), 3u128);
+            let v2349 = b.cmp(CmpOp::Eq, v2338, v2348);
+            let v2350 = b.select(v2349, v2306, v2347);
+            let v2351 = b.konst(Width::new(128), 2u128);
+            let v2352 = b.cmp(CmpOp::Eq, v2338, v2351);
+            let v2353 = b.select(v2352, v2305, v2350);
+            let v2354 = b.konst(Width::new(128), 1u128);
+            let v2355 = b.cmp(CmpOp::Eq, v2338, v2354);
+            let v2356 = b.select(v2355, v2304, v2353);
+            let v2357 = b.konst(Width::new(128), 0u128);
+            let v2358 = b.cmp(CmpOp::Eq, v2338, v2357);
+            let v2359 = b.select(v2358, v2303, v2356);
+            let v2360 = st.get(b, regs::FSW);
+            let v2361 = b.extract(v2360, 11, Width::new(3));
+            let v2362 = b.zext(v2361, Width::W128);
+            let v2363 = b.konst(Width::new(128), 2u128);
+            let v2364 = b.bin(BinOp::Add, v2362, v2363);
+            let v2365 = b.extract(v2364, 0, Width::new(3));
+            let v2366 = b.zext(v2365, Width::W128);
+            let v2367 = b.konst(Width::new(128), 6u128);
+            let v2368 = b.cmp(CmpOp::Eq, v2366, v2367);
+            let v2369 = b.select(v2368, v2309, v2310);
+            let v2370 = b.konst(Width::new(128), 5u128);
+            let v2371 = b.cmp(CmpOp::Eq, v2366, v2370);
+            let v2372 = b.select(v2371, v2308, v2369);
+            let v2373 = b.konst(Width::new(128), 4u128);
+            let v2374 = b.cmp(CmpOp::Eq, v2366, v2373);
+            let v2375 = b.select(v2374, v2307, v2372);
+            let v2376 = b.konst(Width::new(128), 3u128);
+            let v2377 = b.cmp(CmpOp::Eq, v2366, v2376);
+            let v2378 = b.select(v2377, v2306, v2375);
+            let v2379 = b.konst(Width::new(128), 2u128);
+            let v2380 = b.cmp(CmpOp::Eq, v2366, v2379);
+            let v2381 = b.select(v2380, v2305, v2378);
+            let v2382 = b.konst(Width::new(128), 1u128);
+            let v2383 = b.cmp(CmpOp::Eq, v2366, v2382);
+            let v2384 = b.select(v2383, v2304, v2381);
+            let v2385 = b.konst(Width::new(128), 0u128);
+            let v2386 = b.cmp(CmpOp::Eq, v2366, v2385);
+            let v2387 = b.select(v2386, v2303, v2384);
+            let v2388 = st.get(b, regs::FSW);
+            let v2389 = b.extract(v2388, 11, Width::new(3));
+            let v2390 = b.zext(v2389, Width::W128);
+            let v2391 = b.konst(Width::new(128), 3u128);
+            let v2392 = b.bin(BinOp::Add, v2390, v2391);
+            let v2393 = b.extract(v2392, 0, Width::new(3));
+            let v2394 = b.zext(v2393, Width::W128);
+            let v2395 = b.konst(Width::new(128), 6u128);
+            let v2396 = b.cmp(CmpOp::Eq, v2394, v2395);
+            let v2397 = b.select(v2396, v2309, v2310);
+            let v2398 = b.konst(Width::new(128), 5u128);
+            let v2399 = b.cmp(CmpOp::Eq, v2394, v2398);
+            let v2400 = b.select(v2399, v2308, v2397);
+            let v2401 = b.konst(Width::new(128), 4u128);
+            let v2402 = b.cmp(CmpOp::Eq, v2394, v2401);
+            let v2403 = b.select(v2402, v2307, v2400);
+            let v2404 = b.konst(Width::new(128), 3u128);
+            let v2405 = b.cmp(CmpOp::Eq, v2394, v2404);
+            let v2406 = b.select(v2405, v2306, v2403);
+            let v2407 = b.konst(Width::new(128), 2u128);
+            let v2408 = b.cmp(CmpOp::Eq, v2394, v2407);
+            let v2409 = b.select(v2408, v2305, v2406);
+            let v2410 = b.konst(Width::new(128), 1u128);
+            let v2411 = b.cmp(CmpOp::Eq, v2394, v2410);
+            let v2412 = b.select(v2411, v2304, v2409);
+            let v2413 = b.konst(Width::new(128), 0u128);
+            let v2414 = b.cmp(CmpOp::Eq, v2394, v2413);
+            let v2415 = b.select(v2414, v2303, v2412);
+            let v2416 = st.get(b, regs::FSW);
+            let v2417 = b.extract(v2416, 11, Width::new(3));
+            let v2418 = b.zext(v2417, Width::W128);
+            let v2419 = b.konst(Width::new(128), 4u128);
+            let v2420 = b.bin(BinOp::Add, v2418, v2419);
+            let v2421 = b.extract(v2420, 0, Width::new(3));
+            let v2422 = b.zext(v2421, Width::W128);
+            let v2423 = b.konst(Width::new(128), 6u128);
+            let v2424 = b.cmp(CmpOp::Eq, v2422, v2423);
+            let v2425 = b.select(v2424, v2309, v2310);
+            let v2426 = b.konst(Width::new(128), 5u128);
+            let v2427 = b.cmp(CmpOp::Eq, v2422, v2426);
+            let v2428 = b.select(v2427, v2308, v2425);
+            let v2429 = b.konst(Width::new(128), 4u128);
+            let v2430 = b.cmp(CmpOp::Eq, v2422, v2429);
+            let v2431 = b.select(v2430, v2307, v2428);
+            let v2432 = b.konst(Width::new(128), 3u128);
+            let v2433 = b.cmp(CmpOp::Eq, v2422, v2432);
+            let v2434 = b.select(v2433, v2306, v2431);
+            let v2435 = b.konst(Width::new(128), 2u128);
+            let v2436 = b.cmp(CmpOp::Eq, v2422, v2435);
+            let v2437 = b.select(v2436, v2305, v2434);
+            let v2438 = b.konst(Width::new(128), 1u128);
+            let v2439 = b.cmp(CmpOp::Eq, v2422, v2438);
+            let v2440 = b.select(v2439, v2304, v2437);
+            let v2441 = b.konst(Width::new(128), 0u128);
+            let v2442 = b.cmp(CmpOp::Eq, v2422, v2441);
+            let v2443 = b.select(v2442, v2303, v2440);
+            let v2444 = st.get(b, regs::FSW);
+            let v2445 = b.extract(v2444, 11, Width::new(3));
+            let v2446 = b.zext(v2445, Width::W128);
+            let v2447 = b.konst(Width::new(128), 5u128);
+            let v2448 = b.bin(BinOp::Add, v2446, v2447);
+            let v2449 = b.extract(v2448, 0, Width::new(3));
+            let v2450 = b.zext(v2449, Width::W128);
+            let v2451 = b.konst(Width::new(128), 6u128);
+            let v2452 = b.cmp(CmpOp::Eq, v2450, v2451);
+            let v2453 = b.select(v2452, v2309, v2310);
+            let v2454 = b.konst(Width::new(128), 5u128);
+            let v2455 = b.cmp(CmpOp::Eq, v2450, v2454);
+            let v2456 = b.select(v2455, v2308, v2453);
+            let v2457 = b.konst(Width::new(128), 4u128);
+            let v2458 = b.cmp(CmpOp::Eq, v2450, v2457);
+            let v2459 = b.select(v2458, v2307, v2456);
+            let v2460 = b.konst(Width::new(128), 3u128);
+            let v2461 = b.cmp(CmpOp::Eq, v2450, v2460);
+            let v2462 = b.select(v2461, v2306, v2459);
+            let v2463 = b.konst(Width::new(128), 2u128);
+            let v2464 = b.cmp(CmpOp::Eq, v2450, v2463);
+            let v2465 = b.select(v2464, v2305, v2462);
+            let v2466 = b.konst(Width::new(128), 1u128);
+            let v2467 = b.cmp(CmpOp::Eq, v2450, v2466);
+            let v2468 = b.select(v2467, v2304, v2465);
+            let v2469 = b.konst(Width::new(128), 0u128);
+            let v2470 = b.cmp(CmpOp::Eq, v2450, v2469);
+            let v2471 = b.select(v2470, v2303, v2468);
+            let v2472 = st.get(b, regs::FSW);
+            let v2473 = b.extract(v2472, 11, Width::new(3));
+            let v2474 = b.zext(v2473, Width::W128);
+            let v2475 = b.konst(Width::new(128), 6u128);
+            let v2476 = b.bin(BinOp::Add, v2474, v2475);
+            let v2477 = b.extract(v2476, 0, Width::new(3));
+            let v2478 = b.zext(v2477, Width::W128);
+            let v2479 = b.konst(Width::new(128), 6u128);
+            let v2480 = b.cmp(CmpOp::Eq, v2478, v2479);
+            let v2481 = b.select(v2480, v2309, v2310);
+            let v2482 = b.konst(Width::new(128), 5u128);
+            let v2483 = b.cmp(CmpOp::Eq, v2478, v2482);
+            let v2484 = b.select(v2483, v2308, v2481);
+            let v2485 = b.konst(Width::new(128), 4u128);
+            let v2486 = b.cmp(CmpOp::Eq, v2478, v2485);
+            let v2487 = b.select(v2486, v2307, v2484);
+            let v2488 = b.konst(Width::new(128), 3u128);
+            let v2489 = b.cmp(CmpOp::Eq, v2478, v2488);
+            let v2490 = b.select(v2489, v2306, v2487);
+            let v2491 = b.konst(Width::new(128), 2u128);
+            let v2492 = b.cmp(CmpOp::Eq, v2478, v2491);
+            let v2493 = b.select(v2492, v2305, v2490);
+            let v2494 = b.konst(Width::new(128), 1u128);
+            let v2495 = b.cmp(CmpOp::Eq, v2478, v2494);
+            let v2496 = b.select(v2495, v2304, v2493);
+            let v2497 = b.konst(Width::new(128), 0u128);
+            let v2498 = b.cmp(CmpOp::Eq, v2478, v2497);
+            let v2499 = b.select(v2498, v2303, v2496);
+            let v2500 = st.get(b, regs::FSW);
+            let v2501 = b.extract(v2500, 11, Width::new(3));
+            let v2502 = b.zext(v2501, Width::W128);
+            let v2503 = b.konst(Width::new(128), 7u128);
+            let v2504 = b.bin(BinOp::Add, v2502, v2503);
+            let v2505 = b.extract(v2504, 0, Width::new(3));
+            let v2506 = b.zext(v2505, Width::W128);
+            let v2507 = b.konst(Width::new(128), 6u128);
+            let v2508 = b.cmp(CmpOp::Eq, v2506, v2507);
+            let v2509 = b.select(v2508, v2309, v2310);
+            let v2510 = b.konst(Width::new(128), 5u128);
+            let v2511 = b.cmp(CmpOp::Eq, v2506, v2510);
+            let v2512 = b.select(v2511, v2308, v2509);
+            let v2513 = b.konst(Width::new(128), 4u128);
+            let v2514 = b.cmp(CmpOp::Eq, v2506, v2513);
+            let v2515 = b.select(v2514, v2307, v2512);
+            let v2516 = b.konst(Width::new(128), 3u128);
+            let v2517 = b.cmp(CmpOp::Eq, v2506, v2516);
+            let v2518 = b.select(v2517, v2306, v2515);
+            let v2519 = b.konst(Width::new(128), 2u128);
+            let v2520 = b.cmp(CmpOp::Eq, v2506, v2519);
+            let v2521 = b.select(v2520, v2305, v2518);
+            let v2522 = b.konst(Width::new(128), 1u128);
+            let v2523 = b.cmp(CmpOp::Eq, v2506, v2522);
+            let v2524 = b.select(v2523, v2304, v2521);
+            let v2525 = b.konst(Width::new(128), 0u128);
+            let v2526 = b.cmp(CmpOp::Eq, v2506, v2525);
+            let v2527 = b.select(v2526, v2303, v2524);
+            let v2528 = st.get(b, regs::FCW);
+            if s2295 {
                 st.unmeasured("OpDD/x87_save_env#0")?;
             }
-            let v2527 = st.undefined(b, 16);
-            let v2528 = st.get(b, regs::FSW);
-            let v2529 = b.concat(v2527, v2526);
-            if s2293 {
+            let v2529 = st.undefined(b, 16);
+            let v2530 = st.get(b, regs::FSW);
+            let v2531 = b.concat(v2529, v2528);
+            if s2295 {
                 st.unmeasured("OpDD/x87_save_env#1")?;
             }
-            let v2530 = st.undefined(b, 16);
-            let v2531 = b.concat(v2528, v2529);
-            let v2532 = st.get(b, regs::FTW);
-            let v2533 = b.konst(Width::new(128), 0u128);
-            let v2534 = b.bin(BinOp::LShr, v2532, v2533);
-            let v2535 = b.extract(v2534, 0, Width::new(2));
-            let v2536 = b.konst(Width::new(2), 0x3);
-            let v2537 = b.cmp(CmpOp::Ne, v2535, v2536);
-            let v2538 = b.konst(Width::new(16), 0xfffc);
-            let v2539 = b.bin(BinOp::And, v2532, v2538);
-            let v2540 = b.extract(v2301, 64, Width::new(15));
-            let v2541 = b.extract(v2301, 0, Width::new(64));
-            let v2542 = b.konst(Width::new(15), 0x0);
-            let v2543 = b.cmp(CmpOp::Eq, v2540, v2542);
-            let v2545 = b.konst(Width::new(64), 0x0);
-            let v2546 = b.cmp(CmpOp::Eq, v2541, v2545);
-            let v2550 = b.konst(Width::new(2), 0x1);
-            let v2551 = b.konst(Width::new(2), 0x2);
-            let v2552 = b.select(v2546, v2550, v2551);
-            let v2555 = b.konst(Width::new(15), 0x7fff);
-            let v2556 = b.cmp(CmpOp::Eq, v2540, v2555);
-            let v2560 = b.extract(v2541, 63, Width::new(1));
-            let v2561 = b.konst(Width::new(1), 0x0);
-            let v2562 = b.cmp(CmpOp::Eq, v2560, v2561);
-            let v2566 = b.konst(Width::new(2), 0x2);
-            let v2567 = b.konst(Width::new(2), 0x0);
-            let v2568 = b.select(v2562, v2566, v2567);
-            let v2569 = b.konst(Width::new(2), 0x2);
-            let v2570 = b.select(v2556, v2569, v2568);
-            let v2571 = b.select(v2543, v2552, v2570);
-            let v2572 = b.zext(v2571, Width::new(16));
-            let v2573 = b.konst(Width::new(128), 0u128);
-            let v2574 = b.bin(BinOp::Shl, v2572, v2573);
-            let v2575 = b.bin(BinOp::Or, v2539, v2574);
-            let v2577 = b.select(v2537, v2575, v2532);
-            let v2578 = b.konst(Width::new(128), 2u128);
-            let v2579 = b.bin(BinOp::LShr, v2577, v2578);
-            let v2580 = b.extract(v2579, 0, Width::new(2));
-            let v2581 = b.konst(Width::new(2), 0x3);
-            let v2582 = b.cmp(CmpOp::Ne, v2580, v2581);
-            let v2583 = b.konst(Width::new(16), 0xfff3);
-            let v2584 = b.bin(BinOp::And, v2577, v2583);
-            let v2585 = b.extract(v2302, 64, Width::new(15));
-            let v2586 = b.extract(v2302, 0, Width::new(64));
-            let v2587 = b.konst(Width::new(15), 0x0);
-            let v2588 = b.cmp(CmpOp::Eq, v2585, v2587);
-            let v2590 = b.konst(Width::new(64), 0x0);
-            let v2591 = b.cmp(CmpOp::Eq, v2586, v2590);
-            let v2595 = b.konst(Width::new(2), 0x1);
-            let v2596 = b.konst(Width::new(2), 0x2);
-            let v2597 = b.select(v2591, v2595, v2596);
-            let v2600 = b.konst(Width::new(15), 0x7fff);
-            let v2601 = b.cmp(CmpOp::Eq, v2585, v2600);
-            let v2605 = b.extract(v2586, 63, Width::new(1));
-            let v2606 = b.konst(Width::new(1), 0x0);
-            let v2607 = b.cmp(CmpOp::Eq, v2605, v2606);
-            let v2611 = b.konst(Width::new(2), 0x2);
-            let v2612 = b.konst(Width::new(2), 0x0);
-            let v2613 = b.select(v2607, v2611, v2612);
-            let v2614 = b.konst(Width::new(2), 0x2);
-            let v2615 = b.select(v2601, v2614, v2613);
-            let v2616 = b.select(v2588, v2597, v2615);
-            let v2617 = b.zext(v2616, Width::new(16));
-            let v2618 = b.konst(Width::new(128), 2u128);
-            let v2619 = b.bin(BinOp::Shl, v2617, v2618);
-            let v2620 = b.bin(BinOp::Or, v2584, v2619);
-            let v2622 = b.select(v2582, v2620, v2577);
-            let v2623 = b.konst(Width::new(128), 4u128);
-            let v2624 = b.bin(BinOp::LShr, v2622, v2623);
-            let v2625 = b.extract(v2624, 0, Width::new(2));
-            let v2626 = b.konst(Width::new(2), 0x3);
-            let v2627 = b.cmp(CmpOp::Ne, v2625, v2626);
-            let v2628 = b.konst(Width::new(16), 0xffcf);
-            let v2629 = b.bin(BinOp::And, v2622, v2628);
-            let v2630 = b.extract(v2303, 64, Width::new(15));
-            let v2631 = b.extract(v2303, 0, Width::new(64));
-            let v2632 = b.konst(Width::new(15), 0x0);
-            let v2633 = b.cmp(CmpOp::Eq, v2630, v2632);
-            let v2635 = b.konst(Width::new(64), 0x0);
-            let v2636 = b.cmp(CmpOp::Eq, v2631, v2635);
-            let v2640 = b.konst(Width::new(2), 0x1);
-            let v2641 = b.konst(Width::new(2), 0x2);
-            let v2642 = b.select(v2636, v2640, v2641);
-            let v2645 = b.konst(Width::new(15), 0x7fff);
-            let v2646 = b.cmp(CmpOp::Eq, v2630, v2645);
-            let v2650 = b.extract(v2631, 63, Width::new(1));
-            let v2651 = b.konst(Width::new(1), 0x0);
-            let v2652 = b.cmp(CmpOp::Eq, v2650, v2651);
-            let v2656 = b.konst(Width::new(2), 0x2);
-            let v2657 = b.konst(Width::new(2), 0x0);
-            let v2658 = b.select(v2652, v2656, v2657);
-            let v2659 = b.konst(Width::new(2), 0x2);
-            let v2660 = b.select(v2646, v2659, v2658);
-            let v2661 = b.select(v2633, v2642, v2660);
-            let v2662 = b.zext(v2661, Width::new(16));
-            let v2663 = b.konst(Width::new(128), 4u128);
-            let v2664 = b.bin(BinOp::Shl, v2662, v2663);
-            let v2665 = b.bin(BinOp::Or, v2629, v2664);
-            let v2667 = b.select(v2627, v2665, v2622);
-            let v2668 = b.konst(Width::new(128), 6u128);
-            let v2669 = b.bin(BinOp::LShr, v2667, v2668);
-            let v2670 = b.extract(v2669, 0, Width::new(2));
-            let v2671 = b.konst(Width::new(2), 0x3);
-            let v2672 = b.cmp(CmpOp::Ne, v2670, v2671);
-            let v2673 = b.konst(Width::new(16), 0xff3f);
-            let v2674 = b.bin(BinOp::And, v2667, v2673);
-            let v2675 = b.extract(v2304, 64, Width::new(15));
-            let v2676 = b.extract(v2304, 0, Width::new(64));
-            let v2677 = b.konst(Width::new(15), 0x0);
-            let v2678 = b.cmp(CmpOp::Eq, v2675, v2677);
-            let v2680 = b.konst(Width::new(64), 0x0);
-            let v2681 = b.cmp(CmpOp::Eq, v2676, v2680);
-            let v2685 = b.konst(Width::new(2), 0x1);
-            let v2686 = b.konst(Width::new(2), 0x2);
-            let v2687 = b.select(v2681, v2685, v2686);
-            let v2690 = b.konst(Width::new(15), 0x7fff);
-            let v2691 = b.cmp(CmpOp::Eq, v2675, v2690);
-            let v2695 = b.extract(v2676, 63, Width::new(1));
-            let v2696 = b.konst(Width::new(1), 0x0);
-            let v2697 = b.cmp(CmpOp::Eq, v2695, v2696);
-            let v2701 = b.konst(Width::new(2), 0x2);
-            let v2702 = b.konst(Width::new(2), 0x0);
-            let v2703 = b.select(v2697, v2701, v2702);
-            let v2704 = b.konst(Width::new(2), 0x2);
-            let v2705 = b.select(v2691, v2704, v2703);
-            let v2706 = b.select(v2678, v2687, v2705);
-            let v2707 = b.zext(v2706, Width::new(16));
-            let v2708 = b.konst(Width::new(128), 6u128);
-            let v2709 = b.bin(BinOp::Shl, v2707, v2708);
-            let v2710 = b.bin(BinOp::Or, v2674, v2709);
-            let v2712 = b.select(v2672, v2710, v2667);
-            let v2713 = b.konst(Width::new(128), 8u128);
-            let v2714 = b.bin(BinOp::LShr, v2712, v2713);
-            let v2715 = b.extract(v2714, 0, Width::new(2));
-            let v2716 = b.konst(Width::new(2), 0x3);
-            let v2717 = b.cmp(CmpOp::Ne, v2715, v2716);
-            let v2718 = b.konst(Width::new(16), 0xfcff);
-            let v2719 = b.bin(BinOp::And, v2712, v2718);
-            let v2720 = b.extract(v2305, 64, Width::new(15));
-            let v2721 = b.extract(v2305, 0, Width::new(64));
-            let v2722 = b.konst(Width::new(15), 0x0);
-            let v2723 = b.cmp(CmpOp::Eq, v2720, v2722);
-            let v2725 = b.konst(Width::new(64), 0x0);
-            let v2726 = b.cmp(CmpOp::Eq, v2721, v2725);
-            let v2730 = b.konst(Width::new(2), 0x1);
-            let v2731 = b.konst(Width::new(2), 0x2);
-            let v2732 = b.select(v2726, v2730, v2731);
-            let v2735 = b.konst(Width::new(15), 0x7fff);
-            let v2736 = b.cmp(CmpOp::Eq, v2720, v2735);
-            let v2740 = b.extract(v2721, 63, Width::new(1));
-            let v2741 = b.konst(Width::new(1), 0x0);
-            let v2742 = b.cmp(CmpOp::Eq, v2740, v2741);
-            let v2746 = b.konst(Width::new(2), 0x2);
-            let v2747 = b.konst(Width::new(2), 0x0);
-            let v2748 = b.select(v2742, v2746, v2747);
-            let v2749 = b.konst(Width::new(2), 0x2);
-            let v2750 = b.select(v2736, v2749, v2748);
-            let v2751 = b.select(v2723, v2732, v2750);
-            let v2752 = b.zext(v2751, Width::new(16));
-            let v2753 = b.konst(Width::new(128), 8u128);
-            let v2754 = b.bin(BinOp::Shl, v2752, v2753);
-            let v2755 = b.bin(BinOp::Or, v2719, v2754);
-            let v2757 = b.select(v2717, v2755, v2712);
-            let v2758 = b.konst(Width::new(128), 10u128);
-            let v2759 = b.bin(BinOp::LShr, v2757, v2758);
-            let v2760 = b.extract(v2759, 0, Width::new(2));
-            let v2761 = b.konst(Width::new(2), 0x3);
-            let v2762 = b.cmp(CmpOp::Ne, v2760, v2761);
-            let v2763 = b.konst(Width::new(16), 0xf3ff);
-            let v2764 = b.bin(BinOp::And, v2757, v2763);
-            let v2765 = b.extract(v2306, 64, Width::new(15));
-            let v2766 = b.extract(v2306, 0, Width::new(64));
-            let v2767 = b.konst(Width::new(15), 0x0);
-            let v2768 = b.cmp(CmpOp::Eq, v2765, v2767);
-            let v2770 = b.konst(Width::new(64), 0x0);
-            let v2771 = b.cmp(CmpOp::Eq, v2766, v2770);
-            let v2775 = b.konst(Width::new(2), 0x1);
-            let v2776 = b.konst(Width::new(2), 0x2);
-            let v2777 = b.select(v2771, v2775, v2776);
-            let v2780 = b.konst(Width::new(15), 0x7fff);
-            let v2781 = b.cmp(CmpOp::Eq, v2765, v2780);
-            let v2785 = b.extract(v2766, 63, Width::new(1));
-            let v2786 = b.konst(Width::new(1), 0x0);
-            let v2787 = b.cmp(CmpOp::Eq, v2785, v2786);
-            let v2791 = b.konst(Width::new(2), 0x2);
-            let v2792 = b.konst(Width::new(2), 0x0);
-            let v2793 = b.select(v2787, v2791, v2792);
-            let v2794 = b.konst(Width::new(2), 0x2);
-            let v2795 = b.select(v2781, v2794, v2793);
-            let v2796 = b.select(v2768, v2777, v2795);
-            let v2797 = b.zext(v2796, Width::new(16));
-            let v2798 = b.konst(Width::new(128), 10u128);
-            let v2799 = b.bin(BinOp::Shl, v2797, v2798);
-            let v2800 = b.bin(BinOp::Or, v2764, v2799);
-            let v2802 = b.select(v2762, v2800, v2757);
-            let v2803 = b.konst(Width::new(128), 12u128);
-            let v2804 = b.bin(BinOp::LShr, v2802, v2803);
-            let v2805 = b.extract(v2804, 0, Width::new(2));
-            let v2806 = b.konst(Width::new(2), 0x3);
-            let v2807 = b.cmp(CmpOp::Ne, v2805, v2806);
-            let v2808 = b.konst(Width::new(16), 0xcfff);
-            let v2809 = b.bin(BinOp::And, v2802, v2808);
-            let v2810 = b.extract(v2307, 64, Width::new(15));
-            let v2811 = b.extract(v2307, 0, Width::new(64));
-            let v2812 = b.konst(Width::new(15), 0x0);
-            let v2813 = b.cmp(CmpOp::Eq, v2810, v2812);
-            let v2815 = b.konst(Width::new(64), 0x0);
-            let v2816 = b.cmp(CmpOp::Eq, v2811, v2815);
-            let v2820 = b.konst(Width::new(2), 0x1);
-            let v2821 = b.konst(Width::new(2), 0x2);
-            let v2822 = b.select(v2816, v2820, v2821);
-            let v2825 = b.konst(Width::new(15), 0x7fff);
-            let v2826 = b.cmp(CmpOp::Eq, v2810, v2825);
-            let v2830 = b.extract(v2811, 63, Width::new(1));
-            let v2831 = b.konst(Width::new(1), 0x0);
-            let v2832 = b.cmp(CmpOp::Eq, v2830, v2831);
-            let v2836 = b.konst(Width::new(2), 0x2);
-            let v2837 = b.konst(Width::new(2), 0x0);
-            let v2838 = b.select(v2832, v2836, v2837);
-            let v2839 = b.konst(Width::new(2), 0x2);
-            let v2840 = b.select(v2826, v2839, v2838);
-            let v2841 = b.select(v2813, v2822, v2840);
-            let v2842 = b.zext(v2841, Width::new(16));
-            let v2843 = b.konst(Width::new(128), 12u128);
-            let v2844 = b.bin(BinOp::Shl, v2842, v2843);
-            let v2845 = b.bin(BinOp::Or, v2809, v2844);
-            let v2847 = b.select(v2807, v2845, v2802);
-            let v2848 = b.konst(Width::new(128), 14u128);
-            let v2849 = b.bin(BinOp::LShr, v2847, v2848);
-            let v2850 = b.extract(v2849, 0, Width::new(2));
-            let v2851 = b.konst(Width::new(2), 0x3);
-            let v2852 = b.cmp(CmpOp::Ne, v2850, v2851);
-            let v2853 = b.konst(Width::new(16), 0x3fff);
-            let v2854 = b.bin(BinOp::And, v2847, v2853);
-            let v2855 = b.extract(v2308, 64, Width::new(15));
-            let v2856 = b.extract(v2308, 0, Width::new(64));
-            let v2857 = b.konst(Width::new(15), 0x0);
-            let v2858 = b.cmp(CmpOp::Eq, v2855, v2857);
-            let v2860 = b.konst(Width::new(64), 0x0);
-            let v2861 = b.cmp(CmpOp::Eq, v2856, v2860);
-            let v2865 = b.konst(Width::new(2), 0x1);
-            let v2866 = b.konst(Width::new(2), 0x2);
-            let v2867 = b.select(v2861, v2865, v2866);
-            let v2870 = b.konst(Width::new(15), 0x7fff);
-            let v2871 = b.cmp(CmpOp::Eq, v2855, v2870);
-            let v2875 = b.extract(v2856, 63, Width::new(1));
-            let v2876 = b.konst(Width::new(1), 0x0);
-            let v2877 = b.cmp(CmpOp::Eq, v2875, v2876);
-            let v2881 = b.konst(Width::new(2), 0x2);
-            let v2882 = b.konst(Width::new(2), 0x0);
-            let v2883 = b.select(v2877, v2881, v2882);
-            let v2884 = b.konst(Width::new(2), 0x2);
-            let v2885 = b.select(v2871, v2884, v2883);
-            let v2886 = b.select(v2858, v2867, v2885);
-            let v2887 = b.zext(v2886, Width::new(16));
-            let v2888 = b.konst(Width::new(128), 14u128);
-            let v2889 = b.bin(BinOp::Shl, v2887, v2888);
-            let v2890 = b.bin(BinOp::Or, v2854, v2889);
-            let v2892 = b.select(v2852, v2890, v2847);
-            let v2893 = b.concat(v2530, v2531);
-            if s2293 {
+            let v2532 = st.undefined(b, 16);
+            let v2533 = b.concat(v2530, v2531);
+            let v2534 = st.get(b, regs::FTW);
+            let v2535 = b.konst(Width::new(128), 0u128);
+            let v2536 = b.bin(BinOp::LShr, v2534, v2535);
+            let v2537 = b.extract(v2536, 0, Width::new(2));
+            let v2538 = b.konst(Width::new(2), 0x3);
+            let v2539 = b.cmp(CmpOp::Ne, v2537, v2538);
+            let v2540 = b.konst(Width::new(16), 0xfffc);
+            let v2541 = b.bin(BinOp::And, v2534, v2540);
+            let v2542 = b.extract(v2303, 64, Width::new(15));
+            let v2543 = b.extract(v2303, 0, Width::new(64));
+            let v2544 = b.konst(Width::new(15), 0x0);
+            let v2545 = b.cmp(CmpOp::Eq, v2542, v2544);
+            let v2547 = b.konst(Width::new(64), 0x0);
+            let v2548 = b.cmp(CmpOp::Eq, v2543, v2547);
+            let v2552 = b.konst(Width::new(2), 0x1);
+            let v2553 = b.konst(Width::new(2), 0x2);
+            let v2554 = b.select(v2548, v2552, v2553);
+            let v2557 = b.konst(Width::new(15), 0x7fff);
+            let v2558 = b.cmp(CmpOp::Eq, v2542, v2557);
+            let v2562 = b.extract(v2543, 63, Width::new(1));
+            let v2563 = b.konst(Width::new(1), 0x0);
+            let v2564 = b.cmp(CmpOp::Eq, v2562, v2563);
+            let v2568 = b.konst(Width::new(2), 0x2);
+            let v2569 = b.konst(Width::new(2), 0x0);
+            let v2570 = b.select(v2564, v2568, v2569);
+            let v2571 = b.konst(Width::new(2), 0x2);
+            let v2572 = b.select(v2558, v2571, v2570);
+            let v2573 = b.select(v2545, v2554, v2572);
+            let v2574 = b.zext(v2573, Width::new(16));
+            let v2575 = b.konst(Width::new(128), 0u128);
+            let v2576 = b.bin(BinOp::Shl, v2574, v2575);
+            let v2577 = b.bin(BinOp::Or, v2541, v2576);
+            let v2579 = b.select(v2539, v2577, v2534);
+            let v2580 = b.konst(Width::new(128), 2u128);
+            let v2581 = b.bin(BinOp::LShr, v2579, v2580);
+            let v2582 = b.extract(v2581, 0, Width::new(2));
+            let v2583 = b.konst(Width::new(2), 0x3);
+            let v2584 = b.cmp(CmpOp::Ne, v2582, v2583);
+            let v2585 = b.konst(Width::new(16), 0xfff3);
+            let v2586 = b.bin(BinOp::And, v2579, v2585);
+            let v2587 = b.extract(v2304, 64, Width::new(15));
+            let v2588 = b.extract(v2304, 0, Width::new(64));
+            let v2589 = b.konst(Width::new(15), 0x0);
+            let v2590 = b.cmp(CmpOp::Eq, v2587, v2589);
+            let v2592 = b.konst(Width::new(64), 0x0);
+            let v2593 = b.cmp(CmpOp::Eq, v2588, v2592);
+            let v2597 = b.konst(Width::new(2), 0x1);
+            let v2598 = b.konst(Width::new(2), 0x2);
+            let v2599 = b.select(v2593, v2597, v2598);
+            let v2602 = b.konst(Width::new(15), 0x7fff);
+            let v2603 = b.cmp(CmpOp::Eq, v2587, v2602);
+            let v2607 = b.extract(v2588, 63, Width::new(1));
+            let v2608 = b.konst(Width::new(1), 0x0);
+            let v2609 = b.cmp(CmpOp::Eq, v2607, v2608);
+            let v2613 = b.konst(Width::new(2), 0x2);
+            let v2614 = b.konst(Width::new(2), 0x0);
+            let v2615 = b.select(v2609, v2613, v2614);
+            let v2616 = b.konst(Width::new(2), 0x2);
+            let v2617 = b.select(v2603, v2616, v2615);
+            let v2618 = b.select(v2590, v2599, v2617);
+            let v2619 = b.zext(v2618, Width::new(16));
+            let v2620 = b.konst(Width::new(128), 2u128);
+            let v2621 = b.bin(BinOp::Shl, v2619, v2620);
+            let v2622 = b.bin(BinOp::Or, v2586, v2621);
+            let v2624 = b.select(v2584, v2622, v2579);
+            let v2625 = b.konst(Width::new(128), 4u128);
+            let v2626 = b.bin(BinOp::LShr, v2624, v2625);
+            let v2627 = b.extract(v2626, 0, Width::new(2));
+            let v2628 = b.konst(Width::new(2), 0x3);
+            let v2629 = b.cmp(CmpOp::Ne, v2627, v2628);
+            let v2630 = b.konst(Width::new(16), 0xffcf);
+            let v2631 = b.bin(BinOp::And, v2624, v2630);
+            let v2632 = b.extract(v2305, 64, Width::new(15));
+            let v2633 = b.extract(v2305, 0, Width::new(64));
+            let v2634 = b.konst(Width::new(15), 0x0);
+            let v2635 = b.cmp(CmpOp::Eq, v2632, v2634);
+            let v2637 = b.konst(Width::new(64), 0x0);
+            let v2638 = b.cmp(CmpOp::Eq, v2633, v2637);
+            let v2642 = b.konst(Width::new(2), 0x1);
+            let v2643 = b.konst(Width::new(2), 0x2);
+            let v2644 = b.select(v2638, v2642, v2643);
+            let v2647 = b.konst(Width::new(15), 0x7fff);
+            let v2648 = b.cmp(CmpOp::Eq, v2632, v2647);
+            let v2652 = b.extract(v2633, 63, Width::new(1));
+            let v2653 = b.konst(Width::new(1), 0x0);
+            let v2654 = b.cmp(CmpOp::Eq, v2652, v2653);
+            let v2658 = b.konst(Width::new(2), 0x2);
+            let v2659 = b.konst(Width::new(2), 0x0);
+            let v2660 = b.select(v2654, v2658, v2659);
+            let v2661 = b.konst(Width::new(2), 0x2);
+            let v2662 = b.select(v2648, v2661, v2660);
+            let v2663 = b.select(v2635, v2644, v2662);
+            let v2664 = b.zext(v2663, Width::new(16));
+            let v2665 = b.konst(Width::new(128), 4u128);
+            let v2666 = b.bin(BinOp::Shl, v2664, v2665);
+            let v2667 = b.bin(BinOp::Or, v2631, v2666);
+            let v2669 = b.select(v2629, v2667, v2624);
+            let v2670 = b.konst(Width::new(128), 6u128);
+            let v2671 = b.bin(BinOp::LShr, v2669, v2670);
+            let v2672 = b.extract(v2671, 0, Width::new(2));
+            let v2673 = b.konst(Width::new(2), 0x3);
+            let v2674 = b.cmp(CmpOp::Ne, v2672, v2673);
+            let v2675 = b.konst(Width::new(16), 0xff3f);
+            let v2676 = b.bin(BinOp::And, v2669, v2675);
+            let v2677 = b.extract(v2306, 64, Width::new(15));
+            let v2678 = b.extract(v2306, 0, Width::new(64));
+            let v2679 = b.konst(Width::new(15), 0x0);
+            let v2680 = b.cmp(CmpOp::Eq, v2677, v2679);
+            let v2682 = b.konst(Width::new(64), 0x0);
+            let v2683 = b.cmp(CmpOp::Eq, v2678, v2682);
+            let v2687 = b.konst(Width::new(2), 0x1);
+            let v2688 = b.konst(Width::new(2), 0x2);
+            let v2689 = b.select(v2683, v2687, v2688);
+            let v2692 = b.konst(Width::new(15), 0x7fff);
+            let v2693 = b.cmp(CmpOp::Eq, v2677, v2692);
+            let v2697 = b.extract(v2678, 63, Width::new(1));
+            let v2698 = b.konst(Width::new(1), 0x0);
+            let v2699 = b.cmp(CmpOp::Eq, v2697, v2698);
+            let v2703 = b.konst(Width::new(2), 0x2);
+            let v2704 = b.konst(Width::new(2), 0x0);
+            let v2705 = b.select(v2699, v2703, v2704);
+            let v2706 = b.konst(Width::new(2), 0x2);
+            let v2707 = b.select(v2693, v2706, v2705);
+            let v2708 = b.select(v2680, v2689, v2707);
+            let v2709 = b.zext(v2708, Width::new(16));
+            let v2710 = b.konst(Width::new(128), 6u128);
+            let v2711 = b.bin(BinOp::Shl, v2709, v2710);
+            let v2712 = b.bin(BinOp::Or, v2676, v2711);
+            let v2714 = b.select(v2674, v2712, v2669);
+            let v2715 = b.konst(Width::new(128), 8u128);
+            let v2716 = b.bin(BinOp::LShr, v2714, v2715);
+            let v2717 = b.extract(v2716, 0, Width::new(2));
+            let v2718 = b.konst(Width::new(2), 0x3);
+            let v2719 = b.cmp(CmpOp::Ne, v2717, v2718);
+            let v2720 = b.konst(Width::new(16), 0xfcff);
+            let v2721 = b.bin(BinOp::And, v2714, v2720);
+            let v2722 = b.extract(v2307, 64, Width::new(15));
+            let v2723 = b.extract(v2307, 0, Width::new(64));
+            let v2724 = b.konst(Width::new(15), 0x0);
+            let v2725 = b.cmp(CmpOp::Eq, v2722, v2724);
+            let v2727 = b.konst(Width::new(64), 0x0);
+            let v2728 = b.cmp(CmpOp::Eq, v2723, v2727);
+            let v2732 = b.konst(Width::new(2), 0x1);
+            let v2733 = b.konst(Width::new(2), 0x2);
+            let v2734 = b.select(v2728, v2732, v2733);
+            let v2737 = b.konst(Width::new(15), 0x7fff);
+            let v2738 = b.cmp(CmpOp::Eq, v2722, v2737);
+            let v2742 = b.extract(v2723, 63, Width::new(1));
+            let v2743 = b.konst(Width::new(1), 0x0);
+            let v2744 = b.cmp(CmpOp::Eq, v2742, v2743);
+            let v2748 = b.konst(Width::new(2), 0x2);
+            let v2749 = b.konst(Width::new(2), 0x0);
+            let v2750 = b.select(v2744, v2748, v2749);
+            let v2751 = b.konst(Width::new(2), 0x2);
+            let v2752 = b.select(v2738, v2751, v2750);
+            let v2753 = b.select(v2725, v2734, v2752);
+            let v2754 = b.zext(v2753, Width::new(16));
+            let v2755 = b.konst(Width::new(128), 8u128);
+            let v2756 = b.bin(BinOp::Shl, v2754, v2755);
+            let v2757 = b.bin(BinOp::Or, v2721, v2756);
+            let v2759 = b.select(v2719, v2757, v2714);
+            let v2760 = b.konst(Width::new(128), 10u128);
+            let v2761 = b.bin(BinOp::LShr, v2759, v2760);
+            let v2762 = b.extract(v2761, 0, Width::new(2));
+            let v2763 = b.konst(Width::new(2), 0x3);
+            let v2764 = b.cmp(CmpOp::Ne, v2762, v2763);
+            let v2765 = b.konst(Width::new(16), 0xf3ff);
+            let v2766 = b.bin(BinOp::And, v2759, v2765);
+            let v2767 = b.extract(v2308, 64, Width::new(15));
+            let v2768 = b.extract(v2308, 0, Width::new(64));
+            let v2769 = b.konst(Width::new(15), 0x0);
+            let v2770 = b.cmp(CmpOp::Eq, v2767, v2769);
+            let v2772 = b.konst(Width::new(64), 0x0);
+            let v2773 = b.cmp(CmpOp::Eq, v2768, v2772);
+            let v2777 = b.konst(Width::new(2), 0x1);
+            let v2778 = b.konst(Width::new(2), 0x2);
+            let v2779 = b.select(v2773, v2777, v2778);
+            let v2782 = b.konst(Width::new(15), 0x7fff);
+            let v2783 = b.cmp(CmpOp::Eq, v2767, v2782);
+            let v2787 = b.extract(v2768, 63, Width::new(1));
+            let v2788 = b.konst(Width::new(1), 0x0);
+            let v2789 = b.cmp(CmpOp::Eq, v2787, v2788);
+            let v2793 = b.konst(Width::new(2), 0x2);
+            let v2794 = b.konst(Width::new(2), 0x0);
+            let v2795 = b.select(v2789, v2793, v2794);
+            let v2796 = b.konst(Width::new(2), 0x2);
+            let v2797 = b.select(v2783, v2796, v2795);
+            let v2798 = b.select(v2770, v2779, v2797);
+            let v2799 = b.zext(v2798, Width::new(16));
+            let v2800 = b.konst(Width::new(128), 10u128);
+            let v2801 = b.bin(BinOp::Shl, v2799, v2800);
+            let v2802 = b.bin(BinOp::Or, v2766, v2801);
+            let v2804 = b.select(v2764, v2802, v2759);
+            let v2805 = b.konst(Width::new(128), 12u128);
+            let v2806 = b.bin(BinOp::LShr, v2804, v2805);
+            let v2807 = b.extract(v2806, 0, Width::new(2));
+            let v2808 = b.konst(Width::new(2), 0x3);
+            let v2809 = b.cmp(CmpOp::Ne, v2807, v2808);
+            let v2810 = b.konst(Width::new(16), 0xcfff);
+            let v2811 = b.bin(BinOp::And, v2804, v2810);
+            let v2812 = b.extract(v2309, 64, Width::new(15));
+            let v2813 = b.extract(v2309, 0, Width::new(64));
+            let v2814 = b.konst(Width::new(15), 0x0);
+            let v2815 = b.cmp(CmpOp::Eq, v2812, v2814);
+            let v2817 = b.konst(Width::new(64), 0x0);
+            let v2818 = b.cmp(CmpOp::Eq, v2813, v2817);
+            let v2822 = b.konst(Width::new(2), 0x1);
+            let v2823 = b.konst(Width::new(2), 0x2);
+            let v2824 = b.select(v2818, v2822, v2823);
+            let v2827 = b.konst(Width::new(15), 0x7fff);
+            let v2828 = b.cmp(CmpOp::Eq, v2812, v2827);
+            let v2832 = b.extract(v2813, 63, Width::new(1));
+            let v2833 = b.konst(Width::new(1), 0x0);
+            let v2834 = b.cmp(CmpOp::Eq, v2832, v2833);
+            let v2838 = b.konst(Width::new(2), 0x2);
+            let v2839 = b.konst(Width::new(2), 0x0);
+            let v2840 = b.select(v2834, v2838, v2839);
+            let v2841 = b.konst(Width::new(2), 0x2);
+            let v2842 = b.select(v2828, v2841, v2840);
+            let v2843 = b.select(v2815, v2824, v2842);
+            let v2844 = b.zext(v2843, Width::new(16));
+            let v2845 = b.konst(Width::new(128), 12u128);
+            let v2846 = b.bin(BinOp::Shl, v2844, v2845);
+            let v2847 = b.bin(BinOp::Or, v2811, v2846);
+            let v2849 = b.select(v2809, v2847, v2804);
+            let v2850 = b.konst(Width::new(128), 14u128);
+            let v2851 = b.bin(BinOp::LShr, v2849, v2850);
+            let v2852 = b.extract(v2851, 0, Width::new(2));
+            let v2853 = b.konst(Width::new(2), 0x3);
+            let v2854 = b.cmp(CmpOp::Ne, v2852, v2853);
+            let v2855 = b.konst(Width::new(16), 0x3fff);
+            let v2856 = b.bin(BinOp::And, v2849, v2855);
+            let v2857 = b.extract(v2310, 64, Width::new(15));
+            let v2858 = b.extract(v2310, 0, Width::new(64));
+            let v2859 = b.konst(Width::new(15), 0x0);
+            let v2860 = b.cmp(CmpOp::Eq, v2857, v2859);
+            let v2862 = b.konst(Width::new(64), 0x0);
+            let v2863 = b.cmp(CmpOp::Eq, v2858, v2862);
+            let v2867 = b.konst(Width::new(2), 0x1);
+            let v2868 = b.konst(Width::new(2), 0x2);
+            let v2869 = b.select(v2863, v2867, v2868);
+            let v2872 = b.konst(Width::new(15), 0x7fff);
+            let v2873 = b.cmp(CmpOp::Eq, v2857, v2872);
+            let v2877 = b.extract(v2858, 63, Width::new(1));
+            let v2878 = b.konst(Width::new(1), 0x0);
+            let v2879 = b.cmp(CmpOp::Eq, v2877, v2878);
+            let v2883 = b.konst(Width::new(2), 0x2);
+            let v2884 = b.konst(Width::new(2), 0x0);
+            let v2885 = b.select(v2879, v2883, v2884);
+            let v2886 = b.konst(Width::new(2), 0x2);
+            let v2887 = b.select(v2873, v2886, v2885);
+            let v2888 = b.select(v2860, v2869, v2887);
+            let v2889 = b.zext(v2888, Width::new(16));
+            let v2890 = b.konst(Width::new(128), 14u128);
+            let v2891 = b.bin(BinOp::Shl, v2889, v2890);
+            let v2892 = b.bin(BinOp::Or, v2856, v2891);
+            let v2894 = b.select(v2854, v2892, v2849);
+            let v2895 = b.concat(v2532, v2533);
+            if s2295 {
                 st.unmeasured("OpDD/x87_save_env#2")?;
             }
-            let v2894 = st.undefined(b, 16);
-            let v2895 = b.concat(v2892, v2893);
-            let v2896 = {
+            let v2896 = st.undefined(b, 16);
+            let v2897 = b.concat(v2894, v2895);
+            let v2898 = {
                 let x = st.get(b, regs::FIP);
                 b.zext(x, Width::new(64))
             };
-            let v2897 = b.extract(v2896, 0, Width::new(32));
-            let v2898 = b.konst(Width::new(96), 0x0);
-            let v2899 = b.concat(v2898, v2897);
-            let v2900 = b.concat(v2894, v2895);
-            let v2901 = st.get(b, regs::FCS);
-            let v2902 = b.extract(v2899, 48, Width::new(80));
-            let v2903 = b.concat(v2902, v2901);
-            let v2904 = b.extract(v2899, 0, Width::new(32));
-            let v2905 = b.concat(v2904, v2900);
-            let v2906 = st.get(b, regs::FOP);
-            let v2907 = b.extract(v2903, 27, Width::new(69));
-            let v2908 = b.concat(v2907, v2906);
-            let v2909 = b.extract(v2903, 0, Width::new(16));
-            let v2910 = {
+            let v2899 = b.extract(v2898, 0, Width::new(32));
+            let v2900 = b.konst(Width::new(96), 0x0);
+            let v2901 = b.concat(v2900, v2899);
+            let v2902 = b.concat(v2896, v2897);
+            let v2903 = st.get(b, regs::FCS);
+            let v2904 = b.extract(v2901, 48, Width::new(80));
+            let v2905 = b.concat(v2904, v2903);
+            let v2906 = b.extract(v2901, 0, Width::new(32));
+            let v2907 = b.concat(v2906, v2902);
+            let v2908 = st.get(b, regs::FOP);
+            let v2909 = b.extract(v2905, 27, Width::new(69));
+            let v2910 = b.concat(v2909, v2908);
+            let v2911 = b.extract(v2905, 0, Width::new(16));
+            let v2912 = {
                 let x = st.get(b, regs::FDP);
                 b.zext(x, Width::new(64))
             };
-            let v2911 = b.extract(v2910, 0, Width::new(32));
-            let v2912 = b.extract(v2908, 48, Width::new(32));
-            let v2913 = b.concat(v2912, v2911);
-            let v2914 = b.extract(v2908, 0, Width::new(16));
-            let v2915 = st.get(b, regs::FDS);
-            let v2916 = b.extract(v2913, 48, Width::new(16));
-            let v2917 = b.concat(v2916, v2915);
-            let v2918 = b.extract(v2913, 0, Width::new(32));
-            if s2293 {
+            let v2913 = b.extract(v2912, 0, Width::new(32));
+            let v2914 = b.extract(v2910, 48, Width::new(32));
+            let v2915 = b.concat(v2914, v2913);
+            let v2916 = b.extract(v2910, 0, Width::new(16));
+            let v2917 = st.get(b, regs::FDS);
+            let v2918 = b.extract(v2915, 48, Width::new(16));
+            let v2919 = b.concat(v2918, v2917);
+            let v2920 = b.extract(v2915, 0, Width::new(32));
+            if s2295 {
                 st.unmeasured("OpDD/x87_save_env#3")?;
             }
-            let v2919 = st.undefined(b, 16);
-            let v2920 = b.extract(v2917, 0, Width::new(16));
-            let v2921 = st.seg_base(b, (s20) as u32);
-            let v2922 = b.bin(BinOp::Add, v21, v2921);
-            let v2923 = b.extract(v2922, 0, Width::new(32));
-            let v2924 = b.zext(v2923, Width::new(64));
-            let a2925 = {
-                let k = b.konst(Width::new(64), 0u128);
-                b.add(v2924, k)
-            };
-            if s2293 {
-                st.store(b, a2925, v2525, None);
-            }
-            let a2926 = {
-                let k = b.konst(Width::new(64), 10u128);
-                b.add(v2924, k)
-            };
-            if s2293 {
-                st.store(b, a2926, v2497, None);
-            }
+            let v2921 = st.undefined(b, 16);
+            let v2922 = b.extract(v2919, 0, Width::new(16));
+            let v2923 = st.seg_base(b, (s20) as u32);
+            let v2924 = b.bin(BinOp::Add, v21, v2923);
+            let v2925 = b.extract(v2924, 0, Width::new(32));
+            let v2926 = b.zext(v2925, Width::new(64));
             let a2927 = {
-                let k = b.konst(Width::new(64), 20u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 0u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2927, v2469, None);
+            if s2295 {
+                st.store(b, a2927, v2907, None);
             }
             let a2928 = {
-                let k = b.konst(Width::new(64), 30u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 16u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2928, v2441, None);
+            if s2295 {
+                st.store(b, a2928, v2911, None);
             }
             let a2929 = {
-                let k = b.konst(Width::new(64), 40u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 18u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2929, v2413, None);
+            if s2295 {
+                st.store(b, a2929, v2916, None);
             }
             let a2930 = {
-                let k = b.konst(Width::new(64), 50u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 20u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2930, v2385, None);
+            if s2295 {
+                st.store(b, a2930, v2920, None);
             }
             let a2931 = {
-                let k = b.konst(Width::new(64), 60u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 24u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2931, v2357, None);
+            if s2295 {
+                st.store(b, a2931, v2922, None);
             }
             let a2932 = {
-                let k = b.konst(Width::new(64), 70u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 26u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2932, v2329, None);
+            if s2295 {
+                st.store(b, a2932, v2921, None);
             }
             let a2933 = {
-                let k = b.konst(Width::new(64), 80u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 28u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2933, v2919, None);
+            if s2295 {
+                st.store(b, a2933, v2331, None);
             }
             let a2934 = {
-                let k = b.konst(Width::new(64), 82u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 38u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2934, v2920, None);
+            if s2295 {
+                st.store(b, a2934, v2359, None);
             }
             let a2935 = {
-                let k = b.konst(Width::new(64), 84u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 48u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2935, v2918, None);
+            if s2295 {
+                st.store(b, a2935, v2387, None);
             }
             let a2936 = {
-                let k = b.konst(Width::new(64), 88u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 58u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2936, v2914, None);
+            if s2295 {
+                st.store(b, a2936, v2415, None);
             }
             let a2937 = {
-                let k = b.konst(Width::new(64), 90u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 68u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2937, v2909, None);
+            if s2295 {
+                st.store(b, a2937, v2443, None);
             }
             let a2938 = {
-                let k = b.konst(Width::new(64), 92u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 78u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2938, v2905, None);
+            if s2295 {
+                st.store(b, a2938, v2471, None);
             }
-            let v2947 = b.konst(Width::new(16), 0x37f);
-            if s1665 {
-                st.set(b, regs::FCW, v2947, None);
+            let a2939 = {
+                let k = b.konst(Width::new(64), 88u128);
+                b.add(v2926, k)
+            };
+            if s2295 {
+                st.store(b, a2939, v2499, None);
             }
-            let v2948 = b.konst(Width::new(16), 0x0);
-            if s1665 {
-                st.set(b, regs::FSW, v2948, None);
+            let a2940 = {
+                let k = b.konst(Width::new(64), 98u128);
+                b.add(v2926, k)
+            };
+            if s2295 {
+                st.store(b, a2940, v2527, None);
             }
-            let v2949 = b.konst(Width::new(16), 0xffff);
-            if s1665 {
-                st.set(b, regs::FTW, v2949, None);
+            let v2949 = b.konst(Width::new(16), 0x37f);
+            if s1667 {
+                st.set(b, regs::FCW, v2949, None);
             }
-            let v2950 = b.konst(Width::new(32), 0x0);
-            if s1665 {
-                st.set(b, regs::FIP, v2950, None);
+            let v2950 = b.konst(Width::new(16), 0x0);
+            if s1667 {
+                st.set(b, regs::FSW, v2950, None);
             }
-            let v2951 = b.konst(Width::new(16), 0x0);
-            if s1665 {
-                st.set(b, regs::FCS, v2951, None);
+            let v2951 = b.konst(Width::new(16), 0xffff);
+            if s1667 {
+                st.set(b, regs::FTW, v2951, None);
             }
-            let v2952 = b.konst(Width::new(11), 0x0);
-            if s1665 {
-                st.set(b, regs::FOP, v2952, None);
+            let v2952 = b.konst(Width::new(32), 0x0);
+            if s1667 {
+                st.set(b, regs::FIP, v2952, None);
             }
-            let v2953 = b.konst(Width::new(32), 0x0);
-            if s1665 {
-                st.set(b, regs::FDP, v2953, None);
+            let v2953 = b.konst(Width::new(16), 0x0);
+            if s1667 {
+                st.set(b, regs::FCS, v2953, None);
             }
-            let v2954 = b.konst(Width::new(16), 0x0);
-            if s1665 {
-                st.set(b, regs::FDS, v2954, None);
+            let v2954 = b.konst(Width::new(11), 0x0);
+            if s1667 {
+                st.set(b, regs::FOP, v2954, None);
             }
-            let s2955: bool = !s1664;
-            let s2956: bool = s1663 && s2955;
-            let s2957: bool = s383 == (7i128);
-            let s2958: bool = s2956 && s2957;
-            let v2959 = st.get(b, regs::FSW);
-            let v2960 = st.seg_base(b, (s20) as u32);
-            let v2961 = b.bin(BinOp::Add, v21, v2960);
-            let v2962 = b.extract(v2961, 0, Width::new(32));
-            let v2963 = b.zext(v2962, Width::new(64));
-            if s2958 {
-                st.store(b, v2963, v2959, None);
+            let v2955 = b.konst(Width::new(32), 0x0);
+            if s1667 {
+                st.set(b, regs::FDP, v2955, None);
             }
-            let v3017 = b.konst(Width::new(1), 0);
-            let v3018 = if s806 { v893 } else { v3017 };
-            let v3028 = if s709 { v796 } else { v3018 };
-            let v3038 = if s569 { v656 } else { v3028 };
-            let v3048 = if s386 { v566 } else { v3038 };
-            let v3058 = if s147 { v302 } else { v3048 };
-            let s3059: u128 = (s9 >> 3) & 0x7;
-            let s3060: i128 = s3059 as i128;
-            let s3061: u128 = (s9 >> 6) & 0x3;
-            let s3062: bool = s3061 != 0x3u128;
-            let s3218: i128 = s19 as i128;
-            let s3219: bool = s3218 == (217i128);
-            let s3221: bool = s3060 >= (4i128);
-            let s3224: bool = s3060 == (2i128);
-            let s3225: bool = s9 == 0xe5u128;
-            let s3226: bool = s9 == 0xf5u128;
-            let s3227: bool = s9 == 0xf8u128;
-            let s3228: bool = s3226 || s3227;
-            let s3229: bool = s3225 || s3228;
-            let s3230: bool = s3224 || s3229;
-            let s3231: bool = if s3062 { s3221 } else { s3230 };
-            let s3233: bool = s3218 == (218i128);
-            let s3235: bool = !s3062;
-            let s3236: bool = s3060 <= (3i128);
-            let s3237: bool = s3235 && s3236;
-            let s3240: bool = s3218 == (219i128);
-            let s3242: bool = !s3062;
-            let s3243: bool = s3060 <= (6i128);
-            let s3244: bool = s3242 && s3243;
-            let s3247: bool = s3218 == (221i128);
-            let s3250: bool = s3060 >= (4i128);
-            let s3253: bool = if s3062 { s3250 } else { false };
-            let s3256: bool = s3218 == (223i128);
-            let s3258: bool = !s3062;
-            let s3259: bool = s3060 >= (1i128);
-            let s3260: bool = s3060 <= (6i128);
-            let s3261: bool = s3259 && s3260;
-            let s3262: bool = s3258 && s3261;
-            let s3265: bool = if s3256 { s3262 } else { false };
-            let s3266: bool = if s3247 { s3253 } else { s3265 };
-            let s3267: bool = if s3240 { s3244 } else { s3266 };
-            let s3268: bool = if s3233 { s3237 } else { s3267 };
-            let s3269: bool = if s3219 { s3231 } else { s3268 };
-            let v3270 = b.konst(Width::new(1), u128::from(s3269));
-            let v3271 = b.or(v3058, v3270);
-            let v3272 = b.not(v3271);
-            let v3273 = st.x87_c1(b);
-            let v3274 = st.get(b, regs::FSW);
-            let v3275 = b.extract(v3274, 10, Width::new(6));
-            let v3276 = b.concat(v3275, v3273);
-            let v3277 = b.extract(v3274, 0, Width::new(9));
-            let v3278 = b.concat(v3276, v3277);
-            st.set(b, regs::FSW, v3278, Some(v3272));
-            let s3300: u128 = (s9 >> 6) & 0x3;
-            let s3301: bool = s3300 != 0x3u128;
-            let s3302: u128 = (s9 >> 3) & 0x7;
-            let s3303: i128 = s3302 as i128;
-            let s3304: bool = s3303 == (4i128);
-            let s3305: bool = s3303 >= (6i128);
-            let s3306: bool = s3304 || s3305;
-            let s3307: bool = s3301 && s3306;
-            let s3308: bool = !s3307;
-            let s3309: u128 = (pc >> 0) & 0xffffffff;
-            let v3310 = b.konst(Width::new(32), s3309);
-            if s3308 {
-                st.set(b, regs::FIP, v3310, None);
+            let v2956 = b.konst(Width::new(16), 0x0);
+            if s1667 {
+                st.set(b, regs::FDS, v2956, None);
             }
-            let v3311 = st.get(b, regs::seg(0));
-            let v3312 = st.get(b, regs::seg(1));
-            let v3313 = st.get(b, regs::seg(2));
-            let v3314 = st.get(b, regs::seg(3));
-            let v3315 = st.get(b, regs::seg(4));
-            let v3316 = st.get(b, regs::seg(5));
-            if s3308 {
-                st.set(b, regs::FCS, v3312, None);
+            let s2957: bool = !s1666;
+            let s2958: bool = s1665 && s2957;
+            let s2959: bool = s383 == (7i128);
+            let s2960: bool = s2958 && s2959;
+            let v2961 = st.get(b, regs::FSW);
+            let v2962 = st.seg_base(b, (s20) as u32);
+            let v2963 = b.bin(BinOp::Add, v21, v2962);
+            let v2964 = b.extract(v2963, 0, Width::new(32));
+            let v2965 = b.zext(v2964, Width::new(64));
+            if s2960 {
+                st.store(b, v2965, v2961, None);
             }
-            let s3317: u128 = (0x5u128 << 8) | s9;
-            let v3318 = b.konst(Width::new(11), s3317);
-            if s3308 {
-                st.set(b, regs::FOP, v3318, None);
+            let v3019 = b.konst(Width::new(1), 0);
+            let v3020 = if s806 { v893 } else { v3019 };
+            let v3030 = if s709 { v796 } else { v3020 };
+            let v3040 = if s569 { v656 } else { v3030 };
+            let v3050 = if s386 { v566 } else { v3040 };
+            let v3060 = if s147 { v302 } else { v3050 };
+            let s3061: u128 = (s9 >> 3) & 0x7;
+            let s3062: i128 = s3061 as i128;
+            let s3063: u128 = (s9 >> 6) & 0x3;
+            let s3064: bool = s3063 != 0x3u128;
+            let s3220: i128 = s19 as i128;
+            let s3221: bool = s3220 == (217i128);
+            let s3223: bool = s3062 >= (4i128);
+            let s3226: bool = s3062 == (2i128);
+            let s3227: bool = s9 == 0xe5u128;
+            let s3228: bool = s9 == 0xf5u128;
+            let s3229: bool = s9 == 0xf8u128;
+            let s3230: bool = s3228 || s3229;
+            let s3231: bool = s3227 || s3230;
+            let s3232: bool = s3226 || s3231;
+            let s3233: bool = if s3064 { s3223 } else { s3232 };
+            let s3235: bool = s3220 == (218i128);
+            let s3237: bool = !s3064;
+            let s3238: bool = s3062 <= (3i128);
+            let s3239: bool = s3237 && s3238;
+            let s3242: bool = s3220 == (219i128);
+            let s3244: bool = !s3064;
+            let s3245: bool = s3062 <= (6i128);
+            let s3246: bool = s3244 && s3245;
+            let s3249: bool = s3220 == (221i128);
+            let s3252: bool = s3062 >= (4i128);
+            let s3255: bool = if s3064 { s3252 } else { false };
+            let s3258: bool = s3220 == (223i128);
+            let s3260: bool = !s3064;
+            let s3261: bool = s3062 >= (1i128);
+            let s3262: bool = s3062 <= (6i128);
+            let s3263: bool = s3261 && s3262;
+            let s3264: bool = s3260 && s3263;
+            let s3267: bool = if s3258 { s3264 } else { false };
+            let s3268: bool = if s3249 { s3255 } else { s3267 };
+            let s3269: bool = if s3242 { s3246 } else { s3268 };
+            let s3270: bool = if s3235 { s3239 } else { s3269 };
+            let s3271: bool = if s3221 { s3233 } else { s3270 };
+            let v3272 = b.konst(Width::new(1), u128::from(s3271));
+            let v3273 = b.or(v3060, v3272);
+            let v3274 = b.not(v3273);
+            let v3275 = st.x87_c1(b);
+            let v3276 = st.get(b, regs::FSW);
+            let v3277 = b.extract(v3276, 10, Width::new(6));
+            let v3278 = b.concat(v3277, v3275);
+            let v3279 = b.extract(v3276, 0, Width::new(9));
+            let v3280 = b.concat(v3278, v3279);
+            st.set(b, regs::FSW, v3280, Some(v3274));
+            let s3302: u128 = (s9 >> 6) & 0x3;
+            let s3303: bool = s3302 != 0x3u128;
+            let s3304: u128 = (s9 >> 3) & 0x7;
+            let s3305: i128 = s3304 as i128;
+            let s3306: bool = s3305 == (4i128);
+            let s3307: bool = s3305 >= (6i128);
+            let s3308: bool = s3306 || s3307;
+            let s3309: bool = s3303 && s3308;
+            let s3310: bool = !s3309;
+            let s3311: u128 = (pc >> 0) & 0xffffffff;
+            let v3312 = b.konst(Width::new(32), s3311);
+            if s3310 {
+                st.set(b, regs::FIP, v3312, None);
             }
-            let v3319 = b.extract(v21, 0, Width::new(32));
-            if s3308 {
-                st.set(b, regs::FDP, v3319, None);
+            let v3313 = st.get(b, regs::seg(0));
+            let v3314 = st.get(b, regs::seg(1));
+            let v3315 = st.get(b, regs::seg(2));
+            let v3316 = st.get(b, regs::seg(3));
+            let v3317 = st.get(b, regs::seg(4));
+            let v3318 = st.get(b, regs::seg(5));
+            if s3310 {
+                st.set(b, regs::FCS, v3314, None);
             }
-            let s3320: bool = s20 == (4i128);
-            let v3321 = if s3320 { v3315 } else { v3316 };
-            let s3322: bool = s20 == (3i128);
-            let v3323 = if s3322 { v3314 } else { v3321 };
-            let s3324: bool = s20 == (2i128);
-            let v3325 = if s3324 { v3313 } else { v3323 };
-            let s3326: bool = s20 == (1i128);
-            let v3327 = if s3326 { v3312 } else { v3325 };
-            let s3328: bool = s20 == (0i128);
-            let v3329 = if s3328 { v3311 } else { v3327 };
-            if s3308 {
-                st.set(b, regs::FDS, v3329, None);
+            let s3319: u128 = (0x5u128 << 8) | s9;
+            let v3320 = b.konst(Width::new(11), s3319);
+            if s3310 {
+                st.set(b, regs::FOP, v3320, None);
             }
-            let v3343 = b.konst(Width::new(1), 0x0);
-            st.set(b, regs::MMX_LAST, v3343, None);
+            let v3321 = b.extract(v21, 0, Width::new(32));
+            if s3310 {
+                st.set(b, regs::FDP, v3321, None);
+            }
+            let s3322: bool = s20 == (4i128);
+            let v3323 = if s3322 { v3317 } else { v3318 };
+            let s3324: bool = s20 == (3i128);
+            let v3325 = if s3324 { v3316 } else { v3323 };
+            let s3326: bool = s20 == (2i128);
+            let v3327 = if s3326 { v3315 } else { v3325 };
+            let s3328: bool = s20 == (1i128);
+            let v3329 = if s3328 { v3314 } else { v3327 };
+            let s3330: bool = s20 == (0i128);
+            let v3331 = if s3330 { v3313 } else { v3329 };
+            if s3310 {
+                st.set(b, regs::FDS, v3331, None);
+            }
+            let v3345 = b.konst(Width::new(1), 0x0);
+            st.set(b, regs::MMX_LAST, v3345, None);
             Ok(())
         }
         0x00008000 => {
@@ -121969,943 +121973,943 @@ pub(super) fn OpDD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
                 b.add(v957, k)
             };
             let v969 = st.load(b, a968, 112, None);
-            let v970 = b.extract(v969, 0, Width::new(16));
-            let v971 = b.konst(Width::new(16), 0x1f3f);
-            let v972 = b.bin(BinOp::And, v970, v971);
-            let v973 = b.konst(Width::new(16), 0x40);
-            let v974 = b.bin(BinOp::Or, v972, v973);
+            let v970 = b.extract(v959, 0, Width::new(112));
+            let v971 = b.extract(v970, 0, Width::new(16));
+            let v972 = b.konst(Width::new(16), 0x1f3f);
+            let v973 = b.bin(BinOp::And, v971, v972);
+            let v974 = b.konst(Width::new(16), 0x40);
+            let v975 = b.bin(BinOp::Or, v973, v974);
             if s953 {
-                st.set(b, regs::FCW, v974, None);
+                st.set(b, regs::FCW, v975, None);
             }
-            let v975 = st.get(b, regs::FSW);
-            let v976 = b.extract(v975, 0, Width::new(6));
-            let v977 = st.get(b, regs::FCW);
-            let v978 = b.extract(v977, 0, Width::new(6));
-            let v979 = b.not(v978);
-            let v980 = b.bin(BinOp::And, v976, v979);
-            let v981 = b.konst(Width::new(6), 0x0);
-            let v982 = b.cmp(CmpOp::Ne, v980, v981);
-            let v984 = b.konst(Width::new(1), 0x1);
-            let v985 = b.konst(Width::new(1), 0x0);
-            let v986 = b.select(v982, v984, v985);
-            let v987 = st.get(b, regs::FSW);
-            let v988 = b.extract(v987, 8, Width::new(8));
-            let v989 = b.concat(v988, v986);
-            let v990 = b.extract(v987, 0, Width::new(7));
-            let v991 = b.concat(v989, v990);
+            let v976 = st.get(b, regs::FSW);
+            let v977 = b.extract(v976, 0, Width::new(6));
+            let v978 = st.get(b, regs::FCW);
+            let v979 = b.extract(v978, 0, Width::new(6));
+            let v980 = b.not(v979);
+            let v981 = b.bin(BinOp::And, v977, v980);
+            let v982 = b.konst(Width::new(6), 0x0);
+            let v983 = b.cmp(CmpOp::Ne, v981, v982);
+            let v985 = b.konst(Width::new(1), 0x1);
+            let v986 = b.konst(Width::new(1), 0x0);
+            let v987 = b.select(v983, v985, v986);
+            let v988 = st.get(b, regs::FSW);
+            let v989 = b.extract(v988, 8, Width::new(8));
+            let v990 = b.concat(v989, v987);
+            let v991 = b.extract(v988, 0, Width::new(7));
+            let v992 = b.concat(v990, v991);
             if s953 {
-                st.set(b, regs::FSW, v991, None);
+                st.set(b, regs::FSW, v992, None);
             }
-            let v992 = st.get(b, regs::FSW);
-            let v993 = b.extract(v992, 0, Width::new(15));
-            let v994 = b.concat(v986, v993);
-            if s953 {
-                st.set(b, regs::FSW, v994, None);
-            }
-            let v995 = b.extract(v969, 16, Width::new(16));
+            let v993 = st.get(b, regs::FSW);
+            let v994 = b.extract(v993, 0, Width::new(15));
+            let v995 = b.concat(v987, v994);
             if s953 {
                 st.set(b, regs::FSW, v995, None);
             }
-            let v996 = st.get(b, regs::FSW);
-            let v997 = b.extract(v996, 0, Width::new(6));
-            let v998 = st.get(b, regs::FCW);
-            let v999 = b.extract(v998, 0, Width::new(6));
-            let v1000 = b.not(v999);
-            let v1001 = b.bin(BinOp::And, v997, v1000);
-            let v1002 = b.konst(Width::new(6), 0x0);
-            let v1003 = b.cmp(CmpOp::Ne, v1001, v1002);
-            let v1005 = b.konst(Width::new(1), 0x1);
-            let v1006 = b.konst(Width::new(1), 0x0);
-            let v1007 = b.select(v1003, v1005, v1006);
-            let v1008 = st.get(b, regs::FSW);
-            let v1009 = b.extract(v1008, 8, Width::new(8));
-            let v1010 = b.concat(v1009, v1007);
-            let v1011 = b.extract(v1008, 0, Width::new(7));
-            let v1012 = b.concat(v1010, v1011);
+            let v996 = b.extract(v970, 16, Width::new(16));
             if s953 {
-                st.set(b, regs::FSW, v1012, None);
+                st.set(b, regs::FSW, v996, None);
             }
-            let v1013 = st.get(b, regs::FSW);
-            let v1014 = b.extract(v1013, 0, Width::new(15));
-            let v1015 = b.concat(v1007, v1014);
+            let v997 = st.get(b, regs::FSW);
+            let v998 = b.extract(v997, 0, Width::new(6));
+            let v999 = st.get(b, regs::FCW);
+            let v1000 = b.extract(v999, 0, Width::new(6));
+            let v1001 = b.not(v1000);
+            let v1002 = b.bin(BinOp::And, v998, v1001);
+            let v1003 = b.konst(Width::new(6), 0x0);
+            let v1004 = b.cmp(CmpOp::Ne, v1002, v1003);
+            let v1006 = b.konst(Width::new(1), 0x1);
+            let v1007 = b.konst(Width::new(1), 0x0);
+            let v1008 = b.select(v1004, v1006, v1007);
+            let v1009 = st.get(b, regs::FSW);
+            let v1010 = b.extract(v1009, 8, Width::new(8));
+            let v1011 = b.concat(v1010, v1008);
+            let v1012 = b.extract(v1009, 0, Width::new(7));
+            let v1013 = b.concat(v1011, v1012);
             if s953 {
-                st.set(b, regs::FSW, v1015, None);
+                st.set(b, regs::FSW, v1013, None);
             }
-            let v1016 = b.extract(v969, 32, Width::new(16));
+            let v1014 = st.get(b, regs::FSW);
+            let v1015 = b.extract(v1014, 0, Width::new(15));
+            let v1016 = b.concat(v1008, v1015);
             if s953 {
-                st.set(b, regs::FTW, v1016, None);
+                st.set(b, regs::FSW, v1016, None);
+            }
+            let v1017 = b.extract(v970, 32, Width::new(16));
+            if s953 {
+                st.set(b, regs::FTW, v1017, None);
             }
             if s953 {
                 st.unmeasured("OpDD/x87_load_env16#0")?;
             }
-            let v1017 = st.undefined(b, 16);
-            let v1018 = b.extract(v969, 48, Width::new(16));
-            let v1019 = b.concat(v1017, v1018);
-            let v1020 = b.zext(v1019, Width::new(64));
-            let v1021 = b.extract(v1020, 0, Width::new(32));
+            let v1018 = st.undefined(b, 16);
+            let v1019 = b.extract(v970, 48, Width::new(16));
+            let v1020 = b.concat(v1018, v1019);
+            let v1021 = b.zext(v1020, Width::new(64));
+            let v1022 = b.extract(v1021, 0, Width::new(32));
             if s953 {
-                st.set(b, regs::FIP, v1021, None);
+                st.set(b, regs::FIP, v1022, None);
             }
-            let v1022 = b.extract(v969, 64, Width::new(16));
+            let v1023 = b.extract(v970, 64, Width::new(16));
             if s953 {
-                st.set(b, regs::FCS, v1022, None);
+                st.set(b, regs::FCS, v1023, None);
             }
             if s953 {
                 st.unmeasured("OpDD/x87_load_env16:x87_fop")?;
             }
-            let v1023 = st.undefined(b, 11);
+            let v1024 = st.undefined(b, 11);
             if s953 {
-                st.set(b, regs::FOP, v1023, None);
+                st.set(b, regs::FOP, v1024, None);
             }
             if s953 {
                 st.unmeasured("OpDD/x87_load_env16#1")?;
             }
-            let v1024 = st.undefined(b, 16);
-            let v1025 = b.extract(v969, 80, Width::new(16));
-            let v1026 = b.concat(v1024, v1025);
-            let v1027 = b.zext(v1026, Width::new(64));
-            let v1028 = b.extract(v1027, 0, Width::new(32));
-            if s953 {
-                st.set(b, regs::FDP, v1028, None);
-            }
-            let v1029 = b.extract(v969, 96, Width::new(16));
-            if s953 {
-                st.set(b, regs::FDS, v1029, None);
-            }
-            let v1030 = b.extract(v967, 0, Width::new(80));
-            let v1031 = st.get(b, regs::FSW);
-            let v1032 = b.extract(v1031, 11, Width::new(3));
-            let v1033 = b.zext(v1032, Width::W128);
-            let v1034 = b.konst(Width::new(128), 0u128);
-            let v1035 = b.bin(BinOp::Add, v1033, v1034);
-            let v1036 = b.extract(v1035, 0, Width::new(3));
-            let v1037 = b.zext(v1036, Width::W128);
-            let v1038 = st.get(b, regs::st(0));
-            let v1039 = st.get(b, regs::st(1));
-            let v1040 = st.get(b, regs::st(2));
-            let v1041 = st.get(b, regs::st(3));
-            let v1042 = st.get(b, regs::st(4));
-            let v1043 = st.get(b, regs::st(5));
-            let v1044 = st.get(b, regs::st(6));
-            let v1045 = st.get(b, regs::st(7));
-            let v1046 = b.konst(Width::new(128), 0u128);
-            let v1047 = b.cmp(CmpOp::Eq, v1037, v1046);
-            let v1048 = b.select(v1047, v1030, v1038);
+            let v1025 = st.undefined(b, 16);
+            let v1026 = b.extract(v970, 80, Width::new(16));
+            let v1027 = b.concat(v1025, v1026);
+            let v1028 = b.zext(v1027, Width::new(64));
+            let v1029 = b.extract(v1028, 0, Width::new(32));
+            if s953 {
+                st.set(b, regs::FDP, v1029, None);
+            }
+            let v1030 = b.extract(v970, 96, Width::new(16));
+            if s953 {
+                st.set(b, regs::FDS, v1030, None);
+            }
+            let v1031 = b.extract(v959, 112, Width::new(16));
+            let v1032 = b.extract(v961, 0, Width::new(64));
+            let v1033 = b.concat(v1032, v1031);
+            let v1034 = st.get(b, regs::FSW);
+            let v1035 = b.extract(v1034, 11, Width::new(3));
+            let v1036 = b.zext(v1035, Width::W128);
+            let v1037 = b.konst(Width::new(128), 0u128);
+            let v1038 = b.bin(BinOp::Add, v1036, v1037);
+            let v1039 = b.extract(v1038, 0, Width::new(3));
+            let v1040 = b.zext(v1039, Width::W128);
+            let v1041 = st.get(b, regs::st(0));
+            let v1042 = st.get(b, regs::st(1));
+            let v1043 = st.get(b, regs::st(2));
+            let v1044 = st.get(b, regs::st(3));
+            let v1045 = st.get(b, regs::st(4));
+            let v1046 = st.get(b, regs::st(5));
+            let v1047 = st.get(b, regs::st(6));
+            let v1048 = st.get(b, regs::st(7));
+            let v1049 = b.konst(Width::new(128), 0u128);
+            let v1050 = b.cmp(CmpOp::Eq, v1040, v1049);
+            let v1051 = b.select(v1050, v1033, v1041);
             if s953 {
-                st.set(b, regs::st(0), v1048, None);
+                st.set(b, regs::st(0), v1051, None);
             }
-            let v1049 = b.konst(Width::new(128), 1u128);
-            let v1050 = b.cmp(CmpOp::Eq, v1037, v1049);
-            let v1051 = b.select(v1050, v1030, v1039);
+            let v1052 = b.konst(Width::new(128), 1u128);
+            let v1053 = b.cmp(CmpOp::Eq, v1040, v1052);
+            let v1054 = b.select(v1053, v1033, v1042);
             if s953 {
-                st.set(b, regs::st(1), v1051, None);
+                st.set(b, regs::st(1), v1054, None);
             }
-            let v1052 = b.konst(Width::new(128), 2u128);
-            let v1053 = b.cmp(CmpOp::Eq, v1037, v1052);
-            let v1054 = b.select(v1053, v1030, v1040);
+            let v1055 = b.konst(Width::new(128), 2u128);
+            let v1056 = b.cmp(CmpOp::Eq, v1040, v1055);
+            let v1057 = b.select(v1056, v1033, v1043);
+            if s953 {
+                st.set(b, regs::st(2), v1057, None);
+            }
+            let v1058 = b.konst(Width::new(128), 3u128);
+            let v1059 = b.cmp(CmpOp::Eq, v1040, v1058);
+            let v1060 = b.select(v1059, v1033, v1044);
             if s953 {
-                st.set(b, regs::st(2), v1054, None);
-            }
-            let v1055 = b.konst(Width::new(128), 3u128);
-            let v1056 = b.cmp(CmpOp::Eq, v1037, v1055);
-            let v1057 = b.select(v1056, v1030, v1041);
-            if s953 {
-                st.set(b, regs::st(3), v1057, None);
-            }
-            let v1058 = b.konst(Width::new(128), 4u128);
-            let v1059 = b.cmp(CmpOp::Eq, v1037, v1058);
-            let v1060 = b.select(v1059, v1030, v1042);
+                st.set(b, regs::st(3), v1060, None);
+            }
+            let v1061 = b.konst(Width::new(128), 4u128);
+            let v1062 = b.cmp(CmpOp::Eq, v1040, v1061);
+            let v1063 = b.select(v1062, v1033, v1045);
             if s953 {
-                st.set(b, regs::st(4), v1060, None);
+                st.set(b, regs::st(4), v1063, None);
             }
-            let v1061 = b.konst(Width::new(128), 5u128);
-            let v1062 = b.cmp(CmpOp::Eq, v1037, v1061);
-            let v1063 = b.select(v1062, v1030, v1043);
+            let v1064 = b.konst(Width::new(128), 5u128);
+            let v1065 = b.cmp(CmpOp::Eq, v1040, v1064);
+            let v1066 = b.select(v1065, v1033, v1046);
             if s953 {
-                st.set(b, regs::st(5), v1063, None);
+                st.set(b, regs::st(5), v1066, None);
             }
-            let v1064 = b.konst(Width::new(128), 6u128);
-            let v1065 = b.cmp(CmpOp::Eq, v1037, v1064);
-            let v1066 = b.select(v1065, v1030, v1044);
+            let v1067 = b.konst(Width::new(128), 6u128);
+            let v1068 = b.cmp(CmpOp::Eq, v1040, v1067);
+            let v1069 = b.select(v1068, v1033, v1047);
             if s953 {
-                st.set(b, regs::st(6), v1066, None);
+                st.set(b, regs::st(6), v1069, None);
             }
-            let v1067 = b.konst(Width::new(128), 7u128);
-            let v1068 = b.cmp(CmpOp::Eq, v1037, v1067);
-            let v1069 = b.select(v1068, v1030, v1045);
+            let v1070 = b.konst(Width::new(128), 7u128);
+            let v1071 = b.cmp(CmpOp::Eq, v1040, v1070);
+            let v1072 = b.select(v1071, v1033, v1048);
             if s953 {
-                st.set(b, regs::st(7), v1069, None);
+                st.set(b, regs::st(7), v1072, None);
             }
-            let v1070 = b.extract(v967, 80, Width::new(48));
-            let v1071 = b.extract(v965, 0, Width::new(32));
-            let v1072 = b.concat(v1071, v1070);
-            let v1073 = st.get(b, regs::FSW);
-            let v1074 = b.extract(v1073, 11, Width::new(3));
-            let v1075 = b.zext(v1074, Width::W128);
-            let v1076 = b.konst(Width::new(128), 1u128);
-            let v1077 = b.bin(BinOp::Add, v1075, v1076);
-            let v1078 = b.extract(v1077, 0, Width::new(3));
-            let v1079 = b.zext(v1078, Width::W128);
-            let v1080 = b.konst(Width::new(128), 0u128);
-            let v1081 = b.cmp(CmpOp::Eq, v1079, v1080);
-            let v1082 = b.select(v1081, v1072, v1048);
+            let v1073 = b.extract(v961, 64, Width::new(64));
+            let v1074 = b.extract(v963, 0, Width::new(16));
+            let v1075 = b.concat(v1074, v1073);
+            let v1076 = st.get(b, regs::FSW);
+            let v1077 = b.extract(v1076, 11, Width::new(3));
+            let v1078 = b.zext(v1077, Width::W128);
+            let v1079 = b.konst(Width::new(128), 1u128);
+            let v1080 = b.bin(BinOp::Add, v1078, v1079);
+            let v1081 = b.extract(v1080, 0, Width::new(3));
+            let v1082 = b.zext(v1081, Width::W128);
+            let v1083 = b.konst(Width::new(128), 0u128);
+            let v1084 = b.cmp(CmpOp::Eq, v1082, v1083);
+            let v1085 = b.select(v1084, v1075, v1051);
             if s953 {
-                st.set(b, regs::st(0), v1082, None);
+                st.set(b, regs::st(0), v1085, None);
             }
-            let v1083 = b.konst(Width::new(128), 1u128);
-            let v1084 = b.cmp(CmpOp::Eq, v1079, v1083);
-            let v1085 = b.select(v1084, v1072, v1051);
+            let v1086 = b.konst(Width::new(128), 1u128);
+            let v1087 = b.cmp(CmpOp::Eq, v1082, v1086);
+            let v1088 = b.select(v1087, v1075, v1054);
             if s953 {
-                st.set(b, regs::st(1), v1085, None);
+                st.set(b, regs::st(1), v1088, None);
             }
-            let v1086 = b.konst(Width::new(128), 2u128);
-            let v1087 = b.cmp(CmpOp::Eq, v1079, v1086);
-            let v1088 = b.select(v1087, v1072, v1054);
+            let v1089 = b.konst(Width::new(128), 2u128);
+            let v1090 = b.cmp(CmpOp::Eq, v1082, v1089);
+            let v1091 = b.select(v1090, v1075, v1057);
             if s953 {
-                st.set(b, regs::st(2), v1088, None);
+                st.set(b, regs::st(2), v1091, None);
             }
-            let v1089 = b.konst(Width::new(128), 3u128);
-            let v1090 = b.cmp(CmpOp::Eq, v1079, v1089);
-            let v1091 = b.select(v1090, v1072, v1057);
+            let v1092 = b.konst(Width::new(128), 3u128);
+            let v1093 = b.cmp(CmpOp::Eq, v1082, v1092);
+            let v1094 = b.select(v1093, v1075, v1060);
             if s953 {
-                st.set(b, regs::st(3), v1091, None);
+                st.set(b, regs::st(3), v1094, None);
             }
-            let v1092 = b.konst(Width::new(128), 4u128);
-            let v1093 = b.cmp(CmpOp::Eq, v1079, v1092);
-            let v1094 = b.select(v1093, v1072, v1060);
+            let v1095 = b.konst(Width::new(128), 4u128);
+            let v1096 = b.cmp(CmpOp::Eq, v1082, v1095);
+            let v1097 = b.select(v1096, v1075, v1063);
             if s953 {
-                st.set(b, regs::st(4), v1094, None);
+                st.set(b, regs::st(4), v1097, None);
             }
-            let v1095 = b.konst(Width::new(128), 5u128);
-            let v1096 = b.cmp(CmpOp::Eq, v1079, v1095);
-            let v1097 = b.select(v1096, v1072, v1063);
+            let v1098 = b.konst(Width::new(128), 5u128);
+            let v1099 = b.cmp(CmpOp::Eq, v1082, v1098);
+            let v1100 = b.select(v1099, v1075, v1066);
             if s953 {
-                st.set(b, regs::st(5), v1097, None);
+                st.set(b, regs::st(5), v1100, None);
             }
-            let v1098 = b.konst(Width::new(128), 6u128);
-            let v1099 = b.cmp(CmpOp::Eq, v1079, v1098);
-            let v1100 = b.select(v1099, v1072, v1066);
+            let v1101 = b.konst(Width::new(128), 6u128);
+            let v1102 = b.cmp(CmpOp::Eq, v1082, v1101);
+            let v1103 = b.select(v1102, v1075, v1069);
             if s953 {
-                st.set(b, regs::st(6), v1100, None);
+                st.set(b, regs::st(6), v1103, None);
             }
-            let v1101 = b.konst(Width::new(128), 7u128);
-            let v1102 = b.cmp(CmpOp::Eq, v1079, v1101);
-            let v1103 = b.select(v1102, v1072, v1069);
+            let v1104 = b.konst(Width::new(128), 7u128);
+            let v1105 = b.cmp(CmpOp::Eq, v1082, v1104);
+            let v1106 = b.select(v1105, v1075, v1072);
             if s953 {
-                st.set(b, regs::st(7), v1103, None);
+                st.set(b, regs::st(7), v1106, None);
             }
-            let v1104 = b.extract(v965, 32, Width::new(80));
-            let v1105 = st.get(b, regs::FSW);
-            let v1106 = b.extract(v1105, 11, Width::new(3));
-            let v1107 = b.zext(v1106, Width::W128);
-            let v1108 = b.konst(Width::new(128), 2u128);
-            let v1109 = b.bin(BinOp::Add, v1107, v1108);
-            let v1110 = b.extract(v1109, 0, Width::new(3));
-            let v1111 = b.zext(v1110, Width::W128);
-            let v1112 = b.konst(Width::new(128), 0u128);
-            let v1113 = b.cmp(CmpOp::Eq, v1111, v1112);
-            let v1114 = b.select(v1113, v1104, v1082);
+            let v1107 = b.extract(v963, 16, Width::new(80));
+            let v1108 = st.get(b, regs::FSW);
+            let v1109 = b.extract(v1108, 11, Width::new(3));
+            let v1110 = b.zext(v1109, Width::W128);
+            let v1111 = b.konst(Width::new(128), 2u128);
+            let v1112 = b.bin(BinOp::Add, v1110, v1111);
+            let v1113 = b.extract(v1112, 0, Width::new(3));
+            let v1114 = b.zext(v1113, Width::W128);
+            let v1115 = b.konst(Width::new(128), 0u128);
+            let v1116 = b.cmp(CmpOp::Eq, v1114, v1115);
+            let v1117 = b.select(v1116, v1107, v1085);
             if s953 {
-                st.set(b, regs::st(0), v1114, None);
+                st.set(b, regs::st(0), v1117, None);
             }
-            let v1115 = b.konst(Width::new(128), 1u128);
-            let v1116 = b.cmp(CmpOp::Eq, v1111, v1115);
-            let v1117 = b.select(v1116, v1104, v1085);
+            let v1118 = b.konst(Width::new(128), 1u128);
+            let v1119 = b.cmp(CmpOp::Eq, v1114, v1118);
+            let v1120 = b.select(v1119, v1107, v1088);
             if s953 {
-                st.set(b, regs::st(1), v1117, None);
+                st.set(b, regs::st(1), v1120, None);
             }
-            let v1118 = b.konst(Width::new(128), 2u128);
-            let v1119 = b.cmp(CmpOp::Eq, v1111, v1118);
-            let v1120 = b.select(v1119, v1104, v1088);
+            let v1121 = b.konst(Width::new(128), 2u128);
+            let v1122 = b.cmp(CmpOp::Eq, v1114, v1121);
+            let v1123 = b.select(v1122, v1107, v1091);
             if s953 {
-                st.set(b, regs::st(2), v1120, None);
+                st.set(b, regs::st(2), v1123, None);
             }
-            let v1121 = b.konst(Width::new(128), 3u128);
-            let v1122 = b.cmp(CmpOp::Eq, v1111, v1121);
-            let v1123 = b.select(v1122, v1104, v1091);
+            let v1124 = b.konst(Width::new(128), 3u128);
+            let v1125 = b.cmp(CmpOp::Eq, v1114, v1124);
+            let v1126 = b.select(v1125, v1107, v1094);
             if s953 {
-                st.set(b, regs::st(3), v1123, None);
+                st.set(b, regs::st(3), v1126, None);
             }
-            let v1124 = b.konst(Width::new(128), 4u128);
-            let v1125 = b.cmp(CmpOp::Eq, v1111, v1124);
-            let v1126 = b.select(v1125, v1104, v1094);
+            let v1127 = b.konst(Width::new(128), 4u128);
+            let v1128 = b.cmp(CmpOp::Eq, v1114, v1127);
+            let v1129 = b.select(v1128, v1107, v1097);
             if s953 {
-                st.set(b, regs::st(4), v1126, None);
+                st.set(b, regs::st(4), v1129, None);
             }
-            let v1127 = b.konst(Width::new(128), 5u128);
-            let v1128 = b.cmp(CmpOp::Eq, v1111, v1127);
-            let v1129 = b.select(v1128, v1104, v1097);
+            let v1130 = b.konst(Width::new(128), 5u128);
+            let v1131 = b.cmp(CmpOp::Eq, v1114, v1130);
+            let v1132 = b.select(v1131, v1107, v1100);
             if s953 {
-                st.set(b, regs::st(5), v1129, None);
+                st.set(b, regs::st(5), v1132, None);
             }
-            let v1130 = b.konst(Width::new(128), 6u128);
-            let v1131 = b.cmp(CmpOp::Eq, v1111, v1130);
-            let v1132 = b.select(v1131, v1104, v1100);
+            let v1133 = b.konst(Width::new(128), 6u128);
+            let v1134 = b.cmp(CmpOp::Eq, v1114, v1133);
+            let v1135 = b.select(v1134, v1107, v1103);
             if s953 {
-                st.set(b, regs::st(6), v1132, None);
+                st.set(b, regs::st(6), v1135, None);
             }
-            let v1133 = b.konst(Width::new(128), 7u128);
-            let v1134 = b.cmp(CmpOp::Eq, v1111, v1133);
-            let v1135 = b.select(v1134, v1104, v1103);
+            let v1136 = b.konst(Width::new(128), 7u128);
+            let v1137 = b.cmp(CmpOp::Eq, v1114, v1136);
+            let v1138 = b.select(v1137, v1107, v1106);
             if s953 {
-                st.set(b, regs::st(7), v1135, None);
+                st.set(b, regs::st(7), v1138, None);
             }
-            let v1136 = b.extract(v965, 112, Width::new(16));
-            let v1137 = b.extract(v963, 0, Width::new(64));
-            let v1138 = b.concat(v1137, v1136);
-            let v1139 = st.get(b, regs::FSW);
-            let v1140 = b.extract(v1139, 11, Width::new(3));
-            let v1141 = b.zext(v1140, Width::W128);
-            let v1142 = b.konst(Width::new(128), 3u128);
-            let v1143 = b.bin(BinOp::Add, v1141, v1142);
-            let v1144 = b.extract(v1143, 0, Width::new(3));
-            let v1145 = b.zext(v1144, Width::W128);
-            let v1146 = b.konst(Width::new(128), 0u128);
-            let v1147 = b.cmp(CmpOp::Eq, v1145, v1146);
-            let v1148 = b.select(v1147, v1138, v1114);
+            let v1139 = b.extract(v963, 96, Width::new(32));
+            let v1140 = b.extract(v965, 0, Width::new(48));
+            let v1141 = b.concat(v1140, v1139);
+            let v1142 = st.get(b, regs::FSW);
+            let v1143 = b.extract(v1142, 11, Width::new(3));
+            let v1144 = b.zext(v1143, Width::W128);
+            let v1145 = b.konst(Width::new(128), 3u128);
+            let v1146 = b.bin(BinOp::Add, v1144, v1145);
+            let v1147 = b.extract(v1146, 0, Width::new(3));
+            let v1148 = b.zext(v1147, Width::W128);
+            let v1149 = b.konst(Width::new(128), 0u128);
+            let v1150 = b.cmp(CmpOp::Eq, v1148, v1149);
+            let v1151 = b.select(v1150, v1141, v1117);
             if s953 {
-                st.set(b, regs::st(0), v1148, None);
+                st.set(b, regs::st(0), v1151, None);
             }
-            let v1149 = b.konst(Width::new(128), 1u128);
-            let v1150 = b.cmp(CmpOp::Eq, v1145, v1149);
-            let v1151 = b.select(v1150, v1138, v1117);
+            let v1152 = b.konst(Width::new(128), 1u128);
+            let v1153 = b.cmp(CmpOp::Eq, v1148, v1152);
+            let v1154 = b.select(v1153, v1141, v1120);
             if s953 {
-                st.set(b, regs::st(1), v1151, None);
+                st.set(b, regs::st(1), v1154, None);
             }
-            let v1152 = b.konst(Width::new(128), 2u128);
-            let v1153 = b.cmp(CmpOp::Eq, v1145, v1152);
-            let v1154 = b.select(v1153, v1138, v1120);
+            let v1155 = b.konst(Width::new(128), 2u128);
+            let v1156 = b.cmp(CmpOp::Eq, v1148, v1155);
+            let v1157 = b.select(v1156, v1141, v1123);
             if s953 {
-                st.set(b, regs::st(2), v1154, None);
+                st.set(b, regs::st(2), v1157, None);
             }
-            let v1155 = b.konst(Width::new(128), 3u128);
-            let v1156 = b.cmp(CmpOp::Eq, v1145, v1155);
-            let v1157 = b.select(v1156, v1138, v1123);
+            let v1158 = b.konst(Width::new(128), 3u128);
+            let v1159 = b.cmp(CmpOp::Eq, v1148, v1158);
+            let v1160 = b.select(v1159, v1141, v1126);
             if s953 {
-                st.set(b, regs::st(3), v1157, None);
+                st.set(b, regs::st(3), v1160, None);
             }
-            let v1158 = b.konst(Width::new(128), 4u128);
-            let v1159 = b.cmp(CmpOp::Eq, v1145, v1158);
-            let v1160 = b.select(v1159, v1138, v1126);
+            let v1161 = b.konst(Width::new(128), 4u128);
+            let v1162 = b.cmp(CmpOp::Eq, v1148, v1161);
+            let v1163 = b.select(v1162, v1141, v1129);
             if s953 {
-                st.set(b, regs::st(4), v1160, None);
+                st.set(b, regs::st(4), v1163, None);
             }
-            let v1161 = b.konst(Width::new(128), 5u128);
-            let v1162 = b.cmp(CmpOp::Eq, v1145, v1161);
-            let v1163 = b.select(v1162, v1138, v1129);
+            let v1164 = b.konst(Width::new(128), 5u128);
+            let v1165 = b.cmp(CmpOp::Eq, v1148, v1164);
+            let v1166 = b.select(v1165, v1141, v1132);
             if s953 {
-                st.set(b, regs::st(5), v1163, None);
+                st.set(b, regs::st(5), v1166, None);
             }
-            let v1164 = b.konst(Width::new(128), 6u128);
-            let v1165 = b.cmp(CmpOp::Eq, v1145, v1164);
-            let v1166 = b.select(v1165, v1138, v1132);
+            let v1167 = b.konst(Width::new(128), 6u128);
+            let v1168 = b.cmp(CmpOp::Eq, v1148, v1167);
+            let v1169 = b.select(v1168, v1141, v1135);
             if s953 {
-                st.set(b, regs::st(6), v1166, None);
+                st.set(b, regs::st(6), v1169, None);
             }
-            let v1167 = b.konst(Width::new(128), 7u128);
-            let v1168 = b.cmp(CmpOp::Eq, v1145, v1167);
-            let v1169 = b.select(v1168, v1138, v1135);
+            let v1170 = b.konst(Width::new(128), 7u128);
+            let v1171 = b.cmp(CmpOp::Eq, v1148, v1170);
+            let v1172 = b.select(v1171, v1141, v1138);
             if s953 {
-                st.set(b, regs::st(7), v1169, None);
+                st.set(b, regs::st(7), v1172, None);
             }
-            let v1170 = b.extract(v963, 64, Width::new(64));
-            let v1171 = b.extract(v961, 0, Width::new(16));
-            let v1172 = b.concat(v1171, v1170);
-            let v1173 = st.get(b, regs::FSW);
-            let v1174 = b.extract(v1173, 11, Width::new(3));
-            let v1175 = b.zext(v1174, Width::W128);
-            let v1176 = b.konst(Width::new(128), 4u128);
-            let v1177 = b.bin(BinOp::Add, v1175, v1176);
-            let v1178 = b.extract(v1177, 0, Width::new(3));
-            let v1179 = b.zext(v1178, Width::W128);
-            let v1180 = b.konst(Width::new(128), 0u128);
-            let v1181 = b.cmp(CmpOp::Eq, v1179, v1180);
-            let v1182 = b.select(v1181, v1172, v1148);
+            let v1173 = b.extract(v965, 48, Width::new(80));
+            let v1174 = st.get(b, regs::FSW);
+            let v1175 = b.extract(v1174, 11, Width::new(3));
+            let v1176 = b.zext(v1175, Width::W128);
+            let v1177 = b.konst(Width::new(128), 4u128);
+            let v1178 = b.bin(BinOp::Add, v1176, v1177);
+            let v1179 = b.extract(v1178, 0, Width::new(3));
+            let v1180 = b.zext(v1179, Width::W128);
+            let v1181 = b.konst(Width::new(128), 0u128);
+            let v1182 = b.cmp(CmpOp::Eq, v1180, v1181);
+            let v1183 = b.select(v1182, v1173, v1151);
             if s953 {
-                st.set(b, regs::st(0), v1182, None);
+                st.set(b, regs::st(0), v1183, None);
             }
-            let v1183 = b.konst(Width::new(128), 1u128);
-            let v1184 = b.cmp(CmpOp::Eq, v1179, v1183);
-            let v1185 = b.select(v1184, v1172, v1151);
+            let v1184 = b.konst(Width::new(128), 1u128);
+            let v1185 = b.cmp(CmpOp::Eq, v1180, v1184);
+            let v1186 = b.select(v1185, v1173, v1154);
             if s953 {
-                st.set(b, regs::st(1), v1185, None);
+                st.set(b, regs::st(1), v1186, None);
             }
-            let v1186 = b.konst(Width::new(128), 2u128);
-            let v1187 = b.cmp(CmpOp::Eq, v1179, v1186);
-            let v1188 = b.select(v1187, v1172, v1154);
+            let v1187 = b.konst(Width::new(128), 2u128);
+            let v1188 = b.cmp(CmpOp::Eq, v1180, v1187);
+            let v1189 = b.select(v1188, v1173, v1157);
             if s953 {
-                st.set(b, regs::st(2), v1188, None);
+                st.set(b, regs::st(2), v1189, None);
             }
-            let v1189 = b.konst(Width::new(128), 3u128);
-            let v1190 = b.cmp(CmpOp::Eq, v1179, v1189);
-            let v1191 = b.select(v1190, v1172, v1157);
+            let v1190 = b.konst(Width::new(128), 3u128);
+            let v1191 = b.cmp(CmpOp::Eq, v1180, v1190);
+            let v1192 = b.select(v1191, v1173, v1160);
             if s953 {
-                st.set(b, regs::st(3), v1191, None);
+                st.set(b, regs::st(3), v1192, None);
             }
-            let v1192 = b.konst(Width::new(128), 4u128);
-            let v1193 = b.cmp(CmpOp::Eq, v1179, v1192);
-            let v1194 = b.select(v1193, v1172, v1160);
+            let v1193 = b.konst(Width::new(128), 4u128);
+            let v1194 = b.cmp(CmpOp::Eq, v1180, v1193);
+            let v1195 = b.select(v1194, v1173, v1163);
             if s953 {
-                st.set(b, regs::st(4), v1194, None);
+                st.set(b, regs::st(4), v1195, None);
             }
-            let v1195 = b.konst(Width::new(128), 5u128);
-            let v1196 = b.cmp(CmpOp::Eq, v1179, v1195);
-            let v1197 = b.select(v1196, v1172, v1163);
+            let v1196 = b.konst(Width::new(128), 5u128);
+            let v1197 = b.cmp(CmpOp::Eq, v1180, v1196);
+            let v1198 = b.select(v1197, v1173, v1166);
             if s953 {
-                st.set(b, regs::st(5), v1197, None);
+                st.set(b, regs::st(5), v1198, None);
             }
-            let v1198 = b.konst(Width::new(128), 6u128);
-            let v1199 = b.cmp(CmpOp::Eq, v1179, v1198);
-            let v1200 = b.select(v1199, v1172, v1166);
+            let v1199 = b.konst(Width::new(128), 6u128);
+            let v1200 = b.cmp(CmpOp::Eq, v1180, v1199);
+            let v1201 = b.select(v1200, v1173, v1169);
             if s953 {
-                st.set(b, regs::st(6), v1200, None);
+                st.set(b, regs::st(6), v1201, None);
             }
-            let v1201 = b.konst(Width::new(128), 7u128);
-            let v1202 = b.cmp(CmpOp::Eq, v1179, v1201);
-            let v1203 = b.select(v1202, v1172, v1169);
+            let v1202 = b.konst(Width::new(128), 7u128);
+            let v1203 = b.cmp(CmpOp::Eq, v1180, v1202);
+            let v1204 = b.select(v1203, v1173, v1172);
             if s953 {
-                st.set(b, regs::st(7), v1203, None);
+                st.set(b, regs::st(7), v1204, None);
             }
-            let v1204 = b.extract(v961, 16, Width::new(80));
-            let v1205 = st.get(b, regs::FSW);
-            let v1206 = b.extract(v1205, 11, Width::new(3));
-            let v1207 = b.zext(v1206, Width::W128);
-            let v1208 = b.konst(Width::new(128), 5u128);
-            let v1209 = b.bin(BinOp::Add, v1207, v1208);
-            let v1210 = b.extract(v1209, 0, Width::new(3));
-            let v1211 = b.zext(v1210, Width::W128);
-            let v1212 = b.konst(Width::new(128), 0u128);
-            let v1213 = b.cmp(CmpOp::Eq, v1211, v1212);
-            let v1214 = b.select(v1213, v1204, v1182);
+            let v1205 = b.extract(v967, 0, Width::new(80));
+            let v1206 = st.get(b, regs::FSW);
+            let v1207 = b.extract(v1206, 11, Width::new(3));
+            let v1208 = b.zext(v1207, Width::W128);
+            let v1209 = b.konst(Width::new(128), 5u128);
+            let v1210 = b.bin(BinOp::Add, v1208, v1209);
+            let v1211 = b.extract(v1210, 0, Width::new(3));
+            let v1212 = b.zext(v1211, Width::W128);
+            let v1213 = b.konst(Width::new(128), 0u128);
+            let v1214 = b.cmp(CmpOp::Eq, v1212, v1213);
+            let v1215 = b.select(v1214, v1205, v1183);
             if s953 {
-                st.set(b, regs::st(0), v1214, None);
+                st.set(b, regs::st(0), v1215, None);
             }
-            let v1215 = b.konst(Width::new(128), 1u128);
-            let v1216 = b.cmp(CmpOp::Eq, v1211, v1215);
-            let v1217 = b.select(v1216, v1204, v1185);
+            let v1216 = b.konst(Width::new(128), 1u128);
+            let v1217 = b.cmp(CmpOp::Eq, v1212, v1216);
+            let v1218 = b.select(v1217, v1205, v1186);
             if s953 {
-                st.set(b, regs::st(1), v1217, None);
+                st.set(b, regs::st(1), v1218, None);
             }
-            let v1218 = b.konst(Width::new(128), 2u128);
-            let v1219 = b.cmp(CmpOp::Eq, v1211, v1218);
-            let v1220 = b.select(v1219, v1204, v1188);
+            let v1219 = b.konst(Width::new(128), 2u128);
+            let v1220 = b.cmp(CmpOp::Eq, v1212, v1219);
+            let v1221 = b.select(v1220, v1205, v1189);
             if s953 {
-                st.set(b, regs::st(2), v1220, None);
+                st.set(b, regs::st(2), v1221, None);
             }
-            let v1221 = b.konst(Width::new(128), 3u128);
-            let v1222 = b.cmp(CmpOp::Eq, v1211, v1221);
-            let v1223 = b.select(v1222, v1204, v1191);
+            let v1222 = b.konst(Width::new(128), 3u128);
+            let v1223 = b.cmp(CmpOp::Eq, v1212, v1222);
+            let v1224 = b.select(v1223, v1205, v1192);
             if s953 {
-                st.set(b, regs::st(3), v1223, None);
+                st.set(b, regs::st(3), v1224, None);
             }
-            let v1224 = b.konst(Width::new(128), 4u128);
-            let v1225 = b.cmp(CmpOp::Eq, v1211, v1224);
-            let v1226 = b.select(v1225, v1204, v1194);
+            let v1225 = b.konst(Width::new(128), 4u128);
+            let v1226 = b.cmp(CmpOp::Eq, v1212, v1225);
+            let v1227 = b.select(v1226, v1205, v1195);
             if s953 {
-                st.set(b, regs::st(4), v1226, None);
+                st.set(b, regs::st(4), v1227, None);
             }
-            let v1227 = b.konst(Width::new(128), 5u128);
-            let v1228 = b.cmp(CmpOp::Eq, v1211, v1227);
-            let v1229 = b.select(v1228, v1204, v1197);
+            let v1228 = b.konst(Width::new(128), 5u128);
+            let v1229 = b.cmp(CmpOp::Eq, v1212, v1228);
+            let v1230 = b.select(v1229, v1205, v1198);
             if s953 {
-                st.set(b, regs::st(5), v1229, None);
+                st.set(b, regs::st(5), v1230, None);
             }
-            let v1230 = b.konst(Width::new(128), 6u128);
-            let v1231 = b.cmp(CmpOp::Eq, v1211, v1230);
-            let v1232 = b.select(v1231, v1204, v1200);
+            let v1231 = b.konst(Width::new(128), 6u128);
+            let v1232 = b.cmp(CmpOp::Eq, v1212, v1231);
+            let v1233 = b.select(v1232, v1205, v1201);
             if s953 {
-                st.set(b, regs::st(6), v1232, None);
+                st.set(b, regs::st(6), v1233, None);
             }
-            let v1233 = b.konst(Width::new(128), 7u128);
-            let v1234 = b.cmp(CmpOp::Eq, v1211, v1233);
-            let v1235 = b.select(v1234, v1204, v1203);
+            let v1234 = b.konst(Width::new(128), 7u128);
+            let v1235 = b.cmp(CmpOp::Eq, v1212, v1234);
+            let v1236 = b.select(v1235, v1205, v1204);
             if s953 {
-                st.set(b, regs::st(7), v1235, None);
+                st.set(b, regs::st(7), v1236, None);
             }
-            let v1236 = b.extract(v961, 96, Width::new(32));
-            let v1237 = b.extract(v959, 0, Width::new(48));
-            let v1238 = b.concat(v1237, v1236);
-            let v1239 = st.get(b, regs::FSW);
-            let v1240 = b.extract(v1239, 11, Width::new(3));
-            let v1241 = b.zext(v1240, Width::W128);
-            let v1242 = b.konst(Width::new(128), 6u128);
-            let v1243 = b.bin(BinOp::Add, v1241, v1242);
-            let v1244 = b.extract(v1243, 0, Width::new(3));
-            let v1245 = b.zext(v1244, Width::W128);
-            let v1246 = b.konst(Width::new(128), 0u128);
-            let v1247 = b.cmp(CmpOp::Eq, v1245, v1246);
-            let v1248 = b.select(v1247, v1238, v1214);
+            let v1237 = b.extract(v967, 80, Width::new(48));
+            let v1238 = b.extract(v969, 0, Width::new(32));
+            let v1239 = b.concat(v1238, v1237);
+            let v1240 = st.get(b, regs::FSW);
+            let v1241 = b.extract(v1240, 11, Width::new(3));
+            let v1242 = b.zext(v1241, Width::W128);
+            let v1243 = b.konst(Width::new(128), 6u128);
+            let v1244 = b.bin(BinOp::Add, v1242, v1243);
+            let v1245 = b.extract(v1244, 0, Width::new(3));
+            let v1246 = b.zext(v1245, Width::W128);
+            let v1247 = b.konst(Width::new(128), 0u128);
+            let v1248 = b.cmp(CmpOp::Eq, v1246, v1247);
+            let v1249 = b.select(v1248, v1239, v1215);
             if s953 {
-                st.set(b, regs::st(0), v1248, None);
+                st.set(b, regs::st(0), v1249, None);
             }
-            let v1249 = b.konst(Width::new(128), 1u128);
-            let v1250 = b.cmp(CmpOp::Eq, v1245, v1249);
-            let v1251 = b.select(v1250, v1238, v1217);
+            let v1250 = b.konst(Width::new(128), 1u128);
+            let v1251 = b.cmp(CmpOp::Eq, v1246, v1250);
+            let v1252 = b.select(v1251, v1239, v1218);
             if s953 {
-                st.set(b, regs::st(1), v1251, None);
+                st.set(b, regs::st(1), v1252, None);
             }
-            let v1252 = b.konst(Width::new(128), 2u128);
-            let v1253 = b.cmp(CmpOp::Eq, v1245, v1252);
-            let v1254 = b.select(v1253, v1238, v1220);
+            let v1253 = b.konst(Width::new(128), 2u128);
+            let v1254 = b.cmp(CmpOp::Eq, v1246, v1253);
+            let v1255 = b.select(v1254, v1239, v1221);
             if s953 {
-                st.set(b, regs::st(2), v1254, None);
+                st.set(b, regs::st(2), v1255, None);
             }
-            let v1255 = b.konst(Width::new(128), 3u128);
-            let v1256 = b.cmp(CmpOp::Eq, v1245, v1255);
-            let v1257 = b.select(v1256, v1238, v1223);
+            let v1256 = b.konst(Width::new(128), 3u128);
+            let v1257 = b.cmp(CmpOp::Eq, v1246, v1256);
+            let v1258 = b.select(v1257, v1239, v1224);
             if s953 {
-                st.set(b, regs::st(3), v1257, None);
+                st.set(b, regs::st(3), v1258, None);
             }
-            let v1258 = b.konst(Width::new(128), 4u128);
-            let v1259 = b.cmp(CmpOp::Eq, v1245, v1258);
-            let v1260 = b.select(v1259, v1238, v1226);
+            let v1259 = b.konst(Width::new(128), 4u128);
+            let v1260 = b.cmp(CmpOp::Eq, v1246, v1259);
+            let v1261 = b.select(v1260, v1239, v1227);
             if s953 {
-                st.set(b, regs::st(4), v1260, None);
+                st.set(b, regs::st(4), v1261, None);
             }
-            let v1261 = b.konst(Width::new(128), 5u128);
-            let v1262 = b.cmp(CmpOp::Eq, v1245, v1261);
-            let v1263 = b.select(v1262, v1238, v1229);
+            let v1262 = b.konst(Width::new(128), 5u128);
+            let v1263 = b.cmp(CmpOp::Eq, v1246, v1262);
+            let v1264 = b.select(v1263, v1239, v1230);
             if s953 {
-                st.set(b, regs::st(5), v1263, None);
+                st.set(b, regs::st(5), v1264, None);
             }
-            let v1264 = b.konst(Width::new(128), 6u128);
-            let v1265 = b.cmp(CmpOp::Eq, v1245, v1264);
-            let v1266 = b.select(v1265, v1238, v1232);
+            let v1265 = b.konst(Width::new(128), 6u128);
+            let v1266 = b.cmp(CmpOp::Eq, v1246, v1265);
+            let v1267 = b.select(v1266, v1239, v1233);
             if s953 {
-                st.set(b, regs::st(6), v1266, None);
+                st.set(b, regs::st(6), v1267, None);
             }
-            let v1267 = b.konst(Width::new(128), 7u128);
-            let v1268 = b.cmp(CmpOp::Eq, v1245, v1267);
-            let v1269 = b.select(v1268, v1238, v1235);
+            let v1268 = b.konst(Width::new(128), 7u128);
+            let v1269 = b.cmp(CmpOp::Eq, v1246, v1268);
+            let v1270 = b.select(v1269, v1239, v1236);
             if s953 {
-                st.set(b, regs::st(7), v1269, None);
+                st.set(b, regs::st(7), v1270, None);
             }
-            let v1270 = b.extract(v959, 48, Width::new(80));
-            let v1271 = st.get(b, regs::FSW);
-            let v1272 = b.extract(v1271, 11, Width::new(3));
-            let v1273 = b.zext(v1272, Width::W128);
-            let v1274 = b.konst(Width::new(128), 7u128);
-            let v1275 = b.bin(BinOp::Add, v1273, v1274);
-            let v1276 = b.extract(v1275, 0, Width::new(3));
-            let v1277 = b.zext(v1276, Width::W128);
-            let v1278 = b.konst(Width::new(128), 0u128);
-            let v1279 = b.cmp(CmpOp::Eq, v1277, v1278);
-            let v1280 = b.select(v1279, v1270, v1248);
+            let v1271 = b.extract(v969, 32, Width::new(80));
+            let v1272 = st.get(b, regs::FSW);
+            let v1273 = b.extract(v1272, 11, Width::new(3));
+            let v1274 = b.zext(v1273, Width::W128);
+            let v1275 = b.konst(Width::new(128), 7u128);
+            let v1276 = b.bin(BinOp::Add, v1274, v1275);
+            let v1277 = b.extract(v1276, 0, Width::new(3));
+            let v1278 = b.zext(v1277, Width::W128);
+            let v1279 = b.konst(Width::new(128), 0u128);
+            let v1280 = b.cmp(CmpOp::Eq, v1278, v1279);
+            let v1281 = b.select(v1280, v1271, v1249);
             if s953 {
-                st.set(b, regs::st(0), v1280, None);
+                st.set(b, regs::st(0), v1281, None);
             }
-            let v1281 = b.konst(Width::new(128), 1u128);
-            let v1282 = b.cmp(CmpOp::Eq, v1277, v1281);
-            let v1283 = b.select(v1282, v1270, v1251);
+            let v1282 = b.konst(Width::new(128), 1u128);
+            let v1283 = b.cmp(CmpOp::Eq, v1278, v1282);
+            let v1284 = b.select(v1283, v1271, v1252);
             if s953 {
-                st.set(b, regs::st(1), v1283, None);
+                st.set(b, regs::st(1), v1284, None);
             }
-            let v1284 = b.konst(Width::new(128), 2u128);
-            let v1285 = b.cmp(CmpOp::Eq, v1277, v1284);
-            let v1286 = b.select(v1285, v1270, v1254);
+            let v1285 = b.konst(Width::new(128), 2u128);
+            let v1286 = b.cmp(CmpOp::Eq, v1278, v1285);
+            let v1287 = b.select(v1286, v1271, v1255);
             if s953 {
-                st.set(b, regs::st(2), v1286, None);
+                st.set(b, regs::st(2), v1287, None);
             }
-            let v1287 = b.konst(Width::new(128), 3u128);
-            let v1288 = b.cmp(CmpOp::Eq, v1277, v1287);
-            let v1289 = b.select(v1288, v1270, v1257);
+            let v1288 = b.konst(Width::new(128), 3u128);
+            let v1289 = b.cmp(CmpOp::Eq, v1278, v1288);
+            let v1290 = b.select(v1289, v1271, v1258);
             if s953 {
-                st.set(b, regs::st(3), v1289, None);
+                st.set(b, regs::st(3), v1290, None);
             }
-            let v1290 = b.konst(Width::new(128), 4u128);
-            let v1291 = b.cmp(CmpOp::Eq, v1277, v1290);
-            let v1292 = b.select(v1291, v1270, v1260);
+            let v1291 = b.konst(Width::new(128), 4u128);
+            let v1292 = b.cmp(CmpOp::Eq, v1278, v1291);
+            let v1293 = b.select(v1292, v1271, v1261);
             if s953 {
-                st.set(b, regs::st(4), v1292, None);
+                st.set(b, regs::st(4), v1293, None);
             }
-            let v1293 = b.konst(Width::new(128), 5u128);
-            let v1294 = b.cmp(CmpOp::Eq, v1277, v1293);
-            let v1295 = b.select(v1294, v1270, v1263);
+            let v1294 = b.konst(Width::new(128), 5u128);
+            let v1295 = b.cmp(CmpOp::Eq, v1278, v1294);
+            let v1296 = b.select(v1295, v1271, v1264);
             if s953 {
-                st.set(b, regs::st(5), v1295, None);
+                st.set(b, regs::st(5), v1296, None);
             }
-            let v1296 = b.konst(Width::new(128), 6u128);
-            let v1297 = b.cmp(CmpOp::Eq, v1277, v1296);
-            let v1298 = b.select(v1297, v1270, v1266);
+            let v1297 = b.konst(Width::new(128), 6u128);
+            let v1298 = b.cmp(CmpOp::Eq, v1278, v1297);
+            let v1299 = b.select(v1298, v1271, v1267);
             if s953 {
-                st.set(b, regs::st(6), v1298, None);
+                st.set(b, regs::st(6), v1299, None);
             }
-            let v1299 = b.konst(Width::new(128), 7u128);
-            let v1300 = b.cmp(CmpOp::Eq, v1277, v1299);
-            let v1301 = b.select(v1300, v1270, v1269);
+            let v1300 = b.konst(Width::new(128), 7u128);
+            let v1301 = b.cmp(CmpOp::Eq, v1278, v1300);
+            let v1302 = b.select(v1301, v1271, v1270);
             if s953 {
-                st.set(b, regs::st(7), v1301, None);
+                st.set(b, regs::st(7), v1302, None);
             }
-            let s1302: bool = !s952;
-            let s1303: bool = s947 && s1302;
-            let v1304 = st.seg_base(b, (s20) as u32);
-            let v1305 = b.bin(BinOp::Add, v21, v1304);
-            let v1306 = b.extract(v1305, 0, Width::new(32));
-            let v1307 = b.zext(v1306, Width::new(64));
-            let a1308 = {
+            let s1303: bool = !s952;
+            let s1304: bool = s947 && s1303;
+            let v1305 = st.seg_base(b, (s20) as u32);
+            let v1306 = b.bin(BinOp::Add, v21, v1305);
+            let v1307 = b.extract(v1306, 0, Width::new(32));
+            let v1308 = b.zext(v1307, Width::new(64));
+            let a1309 = {
                 let k = b.konst(Width::new(64), 0u128);
-                b.add(v1307, k)
+                b.add(v1308, k)
             };
-            let v1309 = st.load(b, a1308, 128, None);
-            let a1310 = {
+            let v1310 = st.load(b, a1309, 128, None);
+            let a1311 = {
                 let k = b.konst(Width::new(64), 16u128);
-                b.add(v1307, k)
+                b.add(v1308, k)
             };
-            let v1311 = st.load(b, a1310, 128, None);
-            let a1312 = {
+            let v1312 = st.load(b, a1311, 128, None);
+            let a1313 = {
                 let k = b.konst(Width::new(64), 32u128);
-                b.add(v1307, k)
+                b.add(v1308, k)
             };
-            let v1313 = st.load(b, a1312, 128, None);
-            let a1314 = {
+            let v1314 = st.load(b, a1313, 128, None);
+            let a1315 = {
                 let k = b.konst(Width::new(64), 48u128);
-                b.add(v1307, k)
+                b.add(v1308, k)
             };
-            let v1315 = st.load(b, a1314, 128, None);
-            let a1316 = {
+            let v1316 = st.load(b, a1315, 128, None);
+            let a1317 = {
                 let k = b.konst(Width::new(64), 64u128);
-                b.add(v1307, k)
+                b.add(v1308, k)
             };
-            let v1317 = st.load(b, a1316, 128, None);
-            let a1318 = {
+            let v1318 = st.load(b, a1317, 128, None);
+            let a1319 = {
                 let k = b.konst(Width::new(64), 80u128);
-                b.add(v1307, k)
+                b.add(v1308, k)
             };
-            let v1319 = st.load(b, a1318, 128, None);
-            let a1320 = {
+            let v1320 = st.load(b, a1319, 128, None);
+            let a1321 = {
                 let k = b.konst(Width::new(64), 96u128);
-                b.add(v1307, k)
+                b.add(v1308, k)
             };
-            let v1321 = st.load(b, a1320, 96, None);
-            let v1322 = b.extract(v1321, 0, Width::new(16));
-            let v1323 = b.konst(Width::new(16), 0x1f3f);
-            let v1324 = b.bin(BinOp::And, v1322, v1323);
-            let v1325 = b.konst(Width::new(16), 0x40);
-            let v1326 = b.bin(BinOp::Or, v1324, v1325);
-            if s1303 {
-                st.set(b, regs::FCW, v1326, None);
+            let v1322 = st.load(b, a1321, 96, None);
+            let v1323 = b.extract(v1312, 0, Width::new(96));
+            let v1324 = b.extract(v1310, 0, Width::new(16));
+            let v1325 = b.konst(Width::new(16), 0x1f3f);
+            let v1326 = b.bin(BinOp::And, v1324, v1325);
+            let v1327 = b.konst(Width::new(16), 0x40);
+            let v1328 = b.bin(BinOp::Or, v1326, v1327);
+            if s1304 {
+                st.set(b, regs::FCW, v1328, None);
             }
-            let v1327 = st.get(b, regs::FSW);
-            let v1328 = b.extract(v1327, 0, Width::new(6));
-            let v1329 = st.get(b, regs::FCW);
+            let v1329 = st.get(b, regs::FSW);
             let v1330 = b.extract(v1329, 0, Width::new(6));
-            let v1331 = b.not(v1330);
-            let v1332 = b.bin(BinOp::And, v1328, v1331);
-            let v1333 = b.konst(Width::new(6), 0x0);
-            let v1334 = b.cmp(CmpOp::Ne, v1332, v1333);
-            let v1336 = b.konst(Width::new(1), 0x1);
-            let v1337 = b.konst(Width::new(1), 0x0);
-            let v1338 = b.select(v1334, v1336, v1337);
-            let v1339 = st.get(b, regs::FSW);
-            let v1340 = b.extract(v1339, 8, Width::new(8));
-            let v1341 = b.concat(v1340, v1338);
-            let v1342 = b.extract(v1339, 0, Width::new(7));
-            let v1343 = b.concat(v1341, v1342);
-            if s1303 {
-                st.set(b, regs::FSW, v1343, None);
+            let v1331 = st.get(b, regs::FCW);
+            let v1332 = b.extract(v1331, 0, Width::new(6));
+            let v1333 = b.not(v1332);
+            let v1334 = b.bin(BinOp::And, v1330, v1333);
+            let v1335 = b.konst(Width::new(6), 0x0);
+            let v1336 = b.cmp(CmpOp::Ne, v1334, v1335);
+            let v1338 = b.konst(Width::new(1), 0x1);
+            let v1339 = b.konst(Width::new(1), 0x0);
+            let v1340 = b.select(v1336, v1338, v1339);
+            let v1341 = st.get(b, regs::FSW);
+            let v1342 = b.extract(v1341, 8, Width::new(8));
+            let v1343 = b.concat(v1342, v1340);
+            let v1344 = b.extract(v1341, 0, Width::new(7));
+            let v1345 = b.concat(v1343, v1344);
+            if s1304 {
+                st.set(b, regs::FSW, v1345, None);
             }
-            let v1344 = st.get(b, regs::FSW);
-            let v1345 = b.extract(v1344, 0, Width::new(15));
-            let v1346 = b.concat(v1338, v1345);
-            if s1303 {
-                st.set(b, regs::FSW, v1346, None);
+            let v1346 = st.get(b, regs::FSW);
+            let v1347 = b.extract(v1346, 0, Width::new(15));
+            let v1348 = b.concat(v1340, v1347);
+            if s1304 {
+                st.set(b, regs::FSW, v1348, None);
             }
-            let v1347 = b.extract(v1321, 32, Width::new(16));
-            if s1303 {
-                st.set(b, regs::FSW, v1347, None);
+            let v1349 = b.extract(v1310, 32, Width::new(16));
+            if s1304 {
+                st.set(b, regs::FSW, v1349, None);
             }
-            let v1348 = st.get(b, regs::FSW);
-            let v1349 = b.extract(v1348, 0, Width::new(6));
-            let v1350 = st.get(b, regs::FCW);
+            let v1350 = st.get(b, regs::FSW);
             let v1351 = b.extract(v1350, 0, Width::new(6));
-            let v1352 = b.not(v1351);
-            let v1353 = b.bin(BinOp::And, v1349, v1352);
-            let v1354 = b.konst(Width::new(6), 0x0);
-            let v1355 = b.cmp(CmpOp::Ne, v1353, v1354);
-            let v1357 = b.konst(Width::new(1), 0x1);
-            let v1358 = b.konst(Width::new(1), 0x0);
-            let v1359 = b.select(v1355, v1357, v1358);
-            let v1360 = st.get(b, regs::FSW);
-            let v1361 = b.extract(v1360, 8, Width::new(8));
-            let v1362 = b.concat(v1361, v1359);
-            let v1363 = b.extract(v1360, 0, Width::new(7));
-            let v1364 = b.concat(v1362, v1363);
-            if s1303 {
-                st.set(b, regs::FSW, v1364, None);
+            let v1352 = st.get(b, regs::FCW);
+            let v1353 = b.extract(v1352, 0, Width::new(6));
+            let v1354 = b.not(v1353);
+            let v1355 = b.bin(BinOp::And, v1351, v1354);
+            let v1356 = b.konst(Width::new(6), 0x0);
+            let v1357 = b.cmp(CmpOp::Ne, v1355, v1356);
+            let v1359 = b.konst(Width::new(1), 0x1);
+            let v1360 = b.konst(Width::new(1), 0x0);
+            let v1361 = b.select(v1357, v1359, v1360);
+            let v1362 = st.get(b, regs::FSW);
+            let v1363 = b.extract(v1362, 8, Width::new(8));
+            let v1364 = b.concat(v1363, v1361);
+            let v1365 = b.extract(v1362, 0, Width::new(7));
+            let v1366 = b.concat(v1364, v1365);
+            if s1304 {
+                st.set(b, regs::FSW, v1366, None);
             }
-            let v1365 = st.get(b, regs::FSW);
-            let v1366 = b.extract(v1365, 0, Width::new(15));
-            let v1367 = b.concat(v1359, v1366);
-            if s1303 {
-                st.set(b, regs::FSW, v1367, None);
+            let v1367 = st.get(b, regs::FSW);
+            let v1368 = b.extract(v1367, 0, Width::new(15));
+            let v1369 = b.concat(v1361, v1368);
+            if s1304 {
+                st.set(b, regs::FSW, v1369, None);
             }
-            let v1368 = b.extract(v1321, 64, Width::new(16));
-            if s1303 {
-                st.set(b, regs::FTW, v1368, None);
+            let v1370 = b.extract(v1310, 64, Width::new(16));
+            if s1304 {
+                st.set(b, regs::FTW, v1370, None);
             }
-            let v1369 = b.extract(v1319, 0, Width::new(32));
-            let v1370 = b.zext(v1369, Width::new(64));
-            let v1371 = b.extract(v1370, 0, Width::new(32));
-            if s1303 {
-                st.set(b, regs::FIP, v1371, None);
+            let v1371 = b.extract(v1310, 96, Width::new(32));
+            let v1372 = b.zext(v1371, Width::new(64));
+            let v1373 = b.extract(v1372, 0, Width::new(32));
+            if s1304 {
+                st.set(b, regs::FIP, v1373, None);
             }
-            let v1372 = b.extract(v1319, 32, Width::new(16));
-            if s1303 {
-                st.set(b, regs::FCS, v1372, None);
+            let v1374 = b.extract(v1323, 0, Width::new(16));
+            if s1304 {
+                st.set(b, regs::FCS, v1374, None);
             }
-            let v1373 = b.extract(v1319, 48, Width::new(11));
-            if s1303 {
-                st.set(b, regs::FOP, v1373, None);
+            let v1375 = b.extract(v1323, 16, Width::new(11));
+            if s1304 {
+                st.set(b, regs::FOP, v1375, None);
             }
-            let v1374 = b.extract(v1319, 64, Width::new(32));
-            let v1375 = b.zext(v1374, Width::new(64));
-            let v1376 = b.extract(v1375, 0, Width::new(32));
-            if s1303 {
-                st.set(b, regs::FDP, v1376, None);
+            let v1376 = b.extract(v1323, 32, Width::new(32));
+            let v1377 = b.zext(v1376, Width::new(64));
+            let v1378 = b.extract(v1377, 0, Width::new(32));
+            if s1304 {
+                st.set(b, regs::FDP, v1378, None);
             }
-            let v1377 = b.extract(v1319, 96, Width::new(16));
-            if s1303 {
-                st.set(b, regs::FDS, v1377, None);
+            let v1379 = b.extract(v1323, 64, Width::new(16));
+            if s1304 {
+                st.set(b, regs::FDS, v1379, None);
             }
-            let v1378 = b.extract(v1317, 0, Width::new(80));
-            let v1379 = st.get(b, regs::FSW);
-            let v1380 = b.extract(v1379, 11, Width::new(3));
-            let v1381 = b.zext(v1380, Width::W128);
-            let v1382 = b.konst(Width::new(128), 0u128);
-            let v1383 = b.bin(BinOp::Add, v1381, v1382);
-            let v1384 = b.extract(v1383, 0, Width::new(3));
+            let v1380 = b.extract(v1312, 96, Width::new(32));
+            let v1381 = b.extract(v1314, 0, Width::new(48));
+            let v1382 = b.concat(v1381, v1380);
+            let v1383 = st.get(b, regs::FSW);
+            let v1384 = b.extract(v1383, 11, Width::new(3));
             let v1385 = b.zext(v1384, Width::W128);
-            let v1386 = st.get(b, regs::st(0));
-            let v1387 = st.get(b, regs::st(1));
-            let v1388 = st.get(b, regs::st(2));
-            let v1389 = st.get(b, regs::st(3));
-            let v1390 = st.get(b, regs::st(4));
-            let v1391 = st.get(b, regs::st(5));
-            let v1392 = st.get(b, regs::st(6));
-            let v1393 = st.get(b, regs::st(7));
-            let v1394 = b.konst(Width::new(128), 0u128);
-            let v1395 = b.cmp(CmpOp::Eq, v1385, v1394);
-            let v1396 = b.select(v1395, v1378, v1386);
-            if s1303 {
-                st.set(b, regs::st(0), v1396, None);
+            let v1386 = b.konst(Width::new(128), 0u128);
+            let v1387 = b.bin(BinOp::Add, v1385, v1386);
+            let v1388 = b.extract(v1387, 0, Width::new(3));
+            let v1389 = b.zext(v1388, Width::W128);
+            let v1390 = st.get(b, regs::st(0));
+            let v1391 = st.get(b, regs::st(1));
+            let v1392 = st.get(b, regs::st(2));
+            let v1393 = st.get(b, regs::st(3));
+            let v1394 = st.get(b, regs::st(4));
+            let v1395 = st.get(b, regs::st(5));
+            let v1396 = st.get(b, regs::st(6));
+            let v1397 = st.get(b, regs::st(7));
+            let v1398 = b.konst(Width::new(128), 0u128);
+            let v1399 = b.cmp(CmpOp::Eq, v1389, v1398);
+            let v1400 = b.select(v1399, v1382, v1390);
+            if s1304 {
+                st.set(b, regs::st(0), v1400, None);
             }
-            let v1397 = b.konst(Width::new(128), 1u128);
-            let v1398 = b.cmp(CmpOp::Eq, v1385, v1397);
-            let v1399 = b.select(v1398, v1378, v1387);
-            if s1303 {
-                st.set(b, regs::st(1), v1399, None);
+            let v1401 = b.konst(Width::new(128), 1u128);
+            let v1402 = b.cmp(CmpOp::Eq, v1389, v1401);
+            let v1403 = b.select(v1402, v1382, v1391);
+            if s1304 {
+                st.set(b, regs::st(1), v1403, None);
             }
-            let v1400 = b.konst(Width::new(128), 2u128);
-            let v1401 = b.cmp(CmpOp::Eq, v1385, v1400);
-            let v1402 = b.select(v1401, v1378, v1388);
-            if s1303 {
-                st.set(b, regs::st(2), v1402, None);
+            let v1404 = b.konst(Width::new(128), 2u128);
+            let v1405 = b.cmp(CmpOp::Eq, v1389, v1404);
+            let v1406 = b.select(v1405, v1382, v1392);
+            if s1304 {
+                st.set(b, regs::st(2), v1406, None);
             }
-            let v1403 = b.konst(Width::new(128), 3u128);
-            let v1404 = b.cmp(CmpOp::Eq, v1385, v1403);
-            let v1405 = b.select(v1404, v1378, v1389);
-            if s1303 {
-                st.set(b, regs::st(3), v1405, None);
+            let v1407 = b.konst(Width::new(128), 3u128);
+            let v1408 = b.cmp(CmpOp::Eq, v1389, v1407);
+            let v1409 = b.select(v1408, v1382, v1393);
+            if s1304 {
+                st.set(b, regs::st(3), v1409, None);
             }
-            let v1406 = b.konst(Width::new(128), 4u128);
-            let v1407 = b.cmp(CmpOp::Eq, v1385, v1406);
-            let v1408 = b.select(v1407, v1378, v1390);
-            if s1303 {
-                st.set(b, regs::st(4), v1408, None);
+            let v1410 = b.konst(Width::new(128), 4u128);
+            let v1411 = b.cmp(CmpOp::Eq, v1389, v1410);
+            let v1412 = b.select(v1411, v1382, v1394);
+            if s1304 {
+                st.set(b, regs::st(4), v1412, None);
             }
-            let v1409 = b.konst(Width::new(128), 5u128);
-            let v1410 = b.cmp(CmpOp::Eq, v1385, v1409);
-            let v1411 = b.select(v1410, v1378, v1391);
-            if s1303 {
-                st.set(b, regs::st(5), v1411, None);
+            let v1413 = b.konst(Width::new(128), 5u128);
+            let v1414 = b.cmp(CmpOp::Eq, v1389, v1413);
+            let v1415 = b.select(v1414, v1382, v1395);
+            if s1304 {
+                st.set(b, regs::st(5), v1415, None);
             }
-            let v1412 = b.konst(Width::new(128), 6u128);
-            let v1413 = b.cmp(CmpOp::Eq, v1385, v1412);
-            let v1414 = b.select(v1413, v1378, v1392);
-            if s1303 {
-                st.set(b, regs::st(6), v1414, None);
+            let v1416 = b.konst(Width::new(128), 6u128);
+            let v1417 = b.cmp(CmpOp::Eq, v1389, v1416);
+            let v1418 = b.select(v1417, v1382, v1396);
+            if s1304 {
+                st.set(b, regs::st(6), v1418, None);
             }
-            let v1415 = b.konst(Width::new(128), 7u128);
-            let v1416 = b.cmp(CmpOp::Eq, v1385, v1415);
-            let v1417 = b.select(v1416, v1378, v1393);
-            if s1303 {
-                st.set(b, regs::st(7), v1417, None);
+            let v1419 = b.konst(Width::new(128), 7u128);
+            let v1420 = b.cmp(CmpOp::Eq, v1389, v1419);
+            let v1421 = b.select(v1420, v1382, v1397);
+            if s1304 {
+                st.set(b, regs::st(7), v1421, None);
             }
-            let v1418 = b.extract(v1317, 80, Width::new(48));
-            let v1419 = b.extract(v1315, 0, Width::new(32));
-            let v1420 = b.concat(v1419, v1418);
-            let v1421 = st.get(b, regs::FSW);
-            let v1422 = b.extract(v1421, 11, Width::new(3));
-            let v1423 = b.zext(v1422, Width::W128);
-            let v1424 = b.konst(Width::new(128), 1u128);
-            let v1425 = b.bin(BinOp::Add, v1423, v1424);
-            let v1426 = b.extract(v1425, 0, Width::new(3));
-            let v1427 = b.zext(v1426, Width::W128);
-            let v1428 = b.konst(Width::new(128), 0u128);
-            let v1429 = b.cmp(CmpOp::Eq, v1427, v1428);
-            let v1430 = b.select(v1429, v1420, v1396);
-            if s1303 {
-                st.set(b, regs::st(0), v1430, None);
+            let v1422 = b.extract(v1314, 48, Width::new(80));
+            let v1423 = st.get(b, regs::FSW);
+            let v1424 = b.extract(v1423, 11, Width::new(3));
+            let v1425 = b.zext(v1424, Width::W128);
+            let v1426 = b.konst(Width::new(128), 1u128);
+            let v1427 = b.bin(BinOp::Add, v1425, v1426);
+            let v1428 = b.extract(v1427, 0, Width::new(3));
+            let v1429 = b.zext(v1428, Width::W128);
+            let v1430 = b.konst(Width::new(128), 0u128);
+            let v1431 = b.cmp(CmpOp::Eq, v1429, v1430);
+            let v1432 = b.select(v1431, v1422, v1400);
+            if s1304 {
+                st.set(b, regs::st(0), v1432, None);
             }
-            let v1431 = b.konst(Width::new(128), 1u128);
-            let v1432 = b.cmp(CmpOp::Eq, v1427, v1431);
-            let v1433 = b.select(v1432, v1420, v1399);
-            if s1303 {
-                st.set(b, regs::st(1), v1433, None);
+            let v1433 = b.konst(Width::new(128), 1u128);
+            let v1434 = b.cmp(CmpOp::Eq, v1429, v1433);
+            let v1435 = b.select(v1434, v1422, v1403);
+            if s1304 {
+                st.set(b, regs::st(1), v1435, None);
             }
-            let v1434 = b.konst(Width::new(128), 2u128);
-            let v1435 = b.cmp(CmpOp::Eq, v1427, v1434);
-            let v1436 = b.select(v1435, v1420, v1402);
-            if s1303 {
-                st.set(b, regs::st(2), v1436, None);
+            let v1436 = b.konst(Width::new(128), 2u128);
+            let v1437 = b.cmp(CmpOp::Eq, v1429, v1436);
+            let v1438 = b.select(v1437, v1422, v1406);
+            if s1304 {
+                st.set(b, regs::st(2), v1438, None);
             }
-            let v1437 = b.konst(Width::new(128), 3u128);
-            let v1438 = b.cmp(CmpOp::Eq, v1427, v1437);
-            let v1439 = b.select(v1438, v1420, v1405);
-            if s1303 {
-                st.set(b, regs::st(3), v1439, None);
+            let v1439 = b.konst(Width::new(128), 3u128);
+            let v1440 = b.cmp(CmpOp::Eq, v1429, v1439);
+            let v1441 = b.select(v1440, v1422, v1409);
+            if s1304 {
+                st.set(b, regs::st(3), v1441, None);
             }
-            let v1440 = b.konst(Width::new(128), 4u128);
-            let v1441 = b.cmp(CmpOp::Eq, v1427, v1440);
-            let v1442 = b.select(v1441, v1420, v1408);
-            if s1303 {
-                st.set(b, regs::st(4), v1442, None);
+            let v1442 = b.konst(Width::new(128), 4u128);
+            let v1443 = b.cmp(CmpOp::Eq, v1429, v1442);
+            let v1444 = b.select(v1443, v1422, v1412);
+            if s1304 {
+                st.set(b, regs::st(4), v1444, None);
             }
-            let v1443 = b.konst(Width::new(128), 5u128);
-            let v1444 = b.cmp(CmpOp::Eq, v1427, v1443);
-            let v1445 = b.select(v1444, v1420, v1411);
-            if s1303 {
-                st.set(b, regs::st(5), v1445, None);
+            let v1445 = b.konst(Width::new(128), 5u128);
+            let v1446 = b.cmp(CmpOp::Eq, v1429, v1445);
+            let v1447 = b.select(v1446, v1422, v1415);
+            if s1304 {
+                st.set(b, regs::st(5), v1447, None);
             }
-            let v1446 = b.konst(Width::new(128), 6u128);
-            let v1447 = b.cmp(CmpOp::Eq, v1427, v1446);
-            let v1448 = b.select(v1447, v1420, v1414);
-            if s1303 {
-                st.set(b, regs::st(6), v1448, None);
+            let v1448 = b.konst(Width::new(128), 6u128);
+            let v1449 = b.cmp(CmpOp::Eq, v1429, v1448);
+            let v1450 = b.select(v1449, v1422, v1418);
+            if s1304 {
+                st.set(b, regs::st(6), v1450, None);
             }
-            let v1449 = b.konst(Width::new(128), 7u128);
-            let v1450 = b.cmp(CmpOp::Eq, v1427, v1449);
-            let v1451 = b.select(v1450, v1420, v1417);
-            if s1303 {
-                st.set(b, regs::st(7), v1451, None);
+            let v1451 = b.konst(Width::new(128), 7u128);
+            let v1452 = b.cmp(CmpOp::Eq, v1429, v1451);
+            let v1453 = b.select(v1452, v1422, v1421);
+            if s1304 {
+                st.set(b, regs::st(7), v1453, None);
             }
-            let v1452 = b.extract(v1315, 32, Width::new(80));
-            let v1453 = st.get(b, regs::FSW);
-            let v1454 = b.extract(v1453, 11, Width::new(3));
-            let v1455 = b.zext(v1454, Width::W128);
-            let v1456 = b.konst(Width::new(128), 2u128);
-            let v1457 = b.bin(BinOp::Add, v1455, v1456);
-            let v1458 = b.extract(v1457, 0, Width::new(3));
-            let v1459 = b.zext(v1458, Width::W128);
-            let v1460 = b.konst(Width::new(128), 0u128);
-            let v1461 = b.cmp(CmpOp::Eq, v1459, v1460);
-            let v1462 = b.select(v1461, v1452, v1430);
-            if s1303 {
-                st.set(b, regs::st(0), v1462, None);
+            let v1454 = b.extract(v1316, 0, Width::new(80));
+            let v1455 = st.get(b, regs::FSW);
+            let v1456 = b.extract(v1455, 11, Width::new(3));
+            let v1457 = b.zext(v1456, Width::W128);
+            let v1458 = b.konst(Width::new(128), 2u128);
+            let v1459 = b.bin(BinOp::Add, v1457, v1458);
+            let v1460 = b.extract(v1459, 0, Width::new(3));
+            let v1461 = b.zext(v1460, Width::W128);
+            let v1462 = b.konst(Width::new(128), 0u128);
+            let v1463 = b.cmp(CmpOp::Eq, v1461, v1462);
+            let v1464 = b.select(v1463, v1454, v1432);
+            if s1304 {
+                st.set(b, regs::st(0), v1464, None);
             }
-            let v1463 = b.konst(Width::new(128), 1u128);
-            let v1464 = b.cmp(CmpOp::Eq, v1459, v1463);
-            let v1465 = b.select(v1464, v1452, v1433);
-            if s1303 {
-                st.set(b, regs::st(1), v1465, None);
+            let v1465 = b.konst(Width::new(128), 1u128);
+            let v1466 = b.cmp(CmpOp::Eq, v1461, v1465);
+            let v1467 = b.select(v1466, v1454, v1435);
+            if s1304 {
+                st.set(b, regs::st(1), v1467, None);
             }
-            let v1466 = b.konst(Width::new(128), 2u128);
-            let v1467 = b.cmp(CmpOp::Eq, v1459, v1466);
-            let v1468 = b.select(v1467, v1452, v1436);
-            if s1303 {
-                st.set(b, regs::st(2), v1468, None);
+            let v1468 = b.konst(Width::new(128), 2u128);
+            let v1469 = b.cmp(CmpOp::Eq, v1461, v1468);
+            let v1470 = b.select(v1469, v1454, v1438);
+            if s1304 {
+                st.set(b, regs::st(2), v1470, None);
             }
-            let v1469 = b.konst(Width::new(128), 3u128);
-            let v1470 = b.cmp(CmpOp::Eq, v1459, v1469);
-            let v1471 = b.select(v1470, v1452, v1439);
-            if s1303 {
-                st.set(b, regs::st(3), v1471, None);
+            let v1471 = b.konst(Width::new(128), 3u128);
+            let v1472 = b.cmp(CmpOp::Eq, v1461, v1471);
+            let v1473 = b.select(v1472, v1454, v1441);
+            if s1304 {
+                st.set(b, regs::st(3), v1473, None);
             }
-            let v1472 = b.konst(Width::new(128), 4u128);
-            let v1473 = b.cmp(CmpOp::Eq, v1459, v1472);
-            let v1474 = b.select(v1473, v1452, v1442);
-            if s1303 {
-                st.set(b, regs::st(4), v1474, None);
+            let v1474 = b.konst(Width::new(128), 4u128);
+            let v1475 = b.cmp(CmpOp::Eq, v1461, v1474);
+            let v1476 = b.select(v1475, v1454, v1444);
+            if s1304 {
+                st.set(b, regs::st(4), v1476, None);
             }
-            let v1475 = b.konst(Width::new(128), 5u128);
-            let v1476 = b.cmp(CmpOp::Eq, v1459, v1475);
-            let v1477 = b.select(v1476, v1452, v1445);
-            if s1303 {
-                st.set(b, regs::st(5), v1477, None);
+            let v1477 = b.konst(Width::new(128), 5u128);
+            let v1478 = b.cmp(CmpOp::Eq, v1461, v1477);
+            let v1479 = b.select(v1478, v1454, v1447);
+            if s1304 {
+                st.set(b, regs::st(5), v1479, None);
             }
-            let v1478 = b.konst(Width::new(128), 6u128);
-            let v1479 = b.cmp(CmpOp::Eq, v1459, v1478);
-            let v1480 = b.select(v1479, v1452, v1448);
-            if s1303 {
-                st.set(b, regs::st(6), v1480, None);
+            let v1480 = b.konst(Width::new(128), 6u128);
+            let v1481 = b.cmp(CmpOp::Eq, v1461, v1480);
+            let v1482 = b.select(v1481, v1454, v1450);
+            if s1304 {
+                st.set(b, regs::st(6), v1482, None);
             }
-            let v1481 = b.konst(Width::new(128), 7u128);
-            let v1482 = b.cmp(CmpOp::Eq, v1459, v1481);
-            let v1483 = b.select(v1482, v1452, v1451);
-            if s1303 {
-                st.set(b, regs::st(7), v1483, None);
+            let v1483 = b.konst(Width::new(128), 7u128);
+            let v1484 = b.cmp(CmpOp::Eq, v1461, v1483);
+            let v1485 = b.select(v1484, v1454, v1453);
+            if s1304 {
+                st.set(b, regs::st(7), v1485, None);
             }
-            let v1484 = b.extract(v1315, 112, Width::new(16));
-            let v1485 = b.extract(v1313, 0, Width::new(64));
-            let v1486 = b.concat(v1485, v1484);
-            let v1487 = st.get(b, regs::FSW);
-            let v1488 = b.extract(v1487, 11, Width::new(3));
-            let v1489 = b.zext(v1488, Width::W128);
-            let v1490 = b.konst(Width::new(128), 3u128);
-            let v1491 = b.bin(BinOp::Add, v1489, v1490);
-            let v1492 = b.extract(v1491, 0, Width::new(3));
-            let v1493 = b.zext(v1492, Width::W128);
-            let v1494 = b.konst(Width::new(128), 0u128);
-            let v1495 = b.cmp(CmpOp::Eq, v1493, v1494);
-            let v1496 = b.select(v1495, v1486, v1462);
-            if s1303 {
-                st.set(b, regs::st(0), v1496, None);
+            let v1486 = b.extract(v1316, 80, Width::new(48));
+            let v1487 = b.extract(v1318, 0, Width::new(32));
+            let v1488 = b.concat(v1487, v1486);
+            let v1489 = st.get(b, regs::FSW);
+            let v1490 = b.extract(v1489, 11, Width::new(3));
+            let v1491 = b.zext(v1490, Width::W128);
+            let v1492 = b.konst(Width::new(128), 3u128);
+            let v1493 = b.bin(BinOp::Add, v1491, v1492);
+            let v1494 = b.extract(v1493, 0, Width::new(3));
+            let v1495 = b.zext(v1494, Width::W128);
+            let v1496 = b.konst(Width::new(128), 0u128);
+            let v1497 = b.cmp(CmpOp::Eq, v1495, v1496);
+            let v1498 = b.select(v1497, v1488, v1464);
+            if s1304 {
+                st.set(b, regs::st(0), v1498, None);
             }
-            let v1497 = b.konst(Width::new(128), 1u128);
-            let v1498 = b.cmp(CmpOp::Eq, v1493, v1497);
-            let v1499 = b.select(v1498, v1486, v1465);
-            if s1303 {
-                st.set(b, regs::st(1), v1499, None);
+            let v1499 = b.konst(Width::new(128), 1u128);
+            let v1500 = b.cmp(CmpOp::Eq, v1495, v1499);
+            let v1501 = b.select(v1500, v1488, v1467);
+            if s1304 {
+                st.set(b, regs::st(1), v1501, None);
             }
-            let v1500 = b.konst(Width::new(128), 2u128);
-            let v1501 = b.cmp(CmpOp::Eq, v1493, v1500);
-            let v1502 = b.select(v1501, v1486, v1468);
-            if s1303 {
-                st.set(b, regs::st(2), v1502, None);
+            let v1502 = b.konst(Width::new(128), 2u128);
+            let v1503 = b.cmp(CmpOp::Eq, v1495, v1502);
+            let v1504 = b.select(v1503, v1488, v1470);
+            if s1304 {
+                st.set(b, regs::st(2), v1504, None);
             }
-            let v1503 = b.konst(Width::new(128), 3u128);
-            let v1504 = b.cmp(CmpOp::Eq, v1493, v1503);
-            let v1505 = b.select(v1504, v1486, v1471);
-            if s1303 {
-                st.set(b, regs::st(3), v1505, None);
+            let v1505 = b.konst(Width::new(128), 3u128);
+            let v1506 = b.cmp(CmpOp::Eq, v1495, v1505);
+            let v1507 = b.select(v1506, v1488, v1473);
+            if s1304 {
+                st.set(b, regs::st(3), v1507, None);
             }
-            let v1506 = b.konst(Width::new(128), 4u128);
-            let v1507 = b.cmp(CmpOp::Eq, v1493, v1506);
-            let v1508 = b.select(v1507, v1486, v1474);
-            if s1303 {
-                st.set(b, regs::st(4), v1508, None);
+            let v1508 = b.konst(Width::new(128), 4u128);
+            let v1509 = b.cmp(CmpOp::Eq, v1495, v1508);
+            let v1510 = b.select(v1509, v1488, v1476);
+            if s1304 {
+                st.set(b, regs::st(4), v1510, None);
             }
-            let v1509 = b.konst(Width::new(128), 5u128);
-            let v1510 = b.cmp(CmpOp::Eq, v1493, v1509);
-            let v1511 = b.select(v1510, v1486, v1477);
-            if s1303 {
-                st.set(b, regs::st(5), v1511, None);
+            let v1511 = b.konst(Width::new(128), 5u128);
+            let v1512 = b.cmp(CmpOp::Eq, v1495, v1511);
+            let v1513 = b.select(v1512, v1488, v1479);
+            if s1304 {
+                st.set(b, regs::st(5), v1513, None);
             }
-            let v1512 = b.konst(Width::new(128), 6u128);
-            let v1513 = b.cmp(CmpOp::Eq, v1493, v1512);
-            let v1514 = b.select(v1513, v1486, v1480);
-            if s1303 {
-                st.set(b, regs::st(6), v1514, None);
+            let v1514 = b.konst(Width::new(128), 6u128);
+            let v1515 = b.cmp(CmpOp::Eq, v1495, v1514);
+            let v1516 = b.select(v1515, v1488, v1482);
+            if s1304 {
+                st.set(b, regs::st(6), v1516, None);
             }
-            let v1515 = b.konst(Width::new(128), 7u128);
-            let v1516 = b.cmp(CmpOp::Eq, v1493, v1515);
-            let v1517 = b.select(v1516, v1486, v1483);
-            if s1303 {
-                st.set(b, regs::st(7), v1517, None);
+            let v1517 = b.konst(Width::new(128), 7u128);
+            let v1518 = b.cmp(CmpOp::Eq, v1495, v1517);
+            let v1519 = b.select(v1518, v1488, v1485);
+            if s1304 {
+                st.set(b, regs::st(7), v1519, None);
             }
-            let v1518 = b.extract(v1313, 64, Width::new(64));
-            let v1519 = b.extract(v1311, 0, Width::new(16));
-            let v1520 = b.concat(v1519, v1518);
+            let v1520 = b.extract(v1318, 32, Width::new(80));
             let v1521 = st.get(b, regs::FSW);
             let v1522 = b.extract(v1521, 11, Width::new(3));
             let v1523 = b.zext(v1522, Width::W128);
@@ -122915,1601 +122919,1603 @@ pub(super) fn OpDD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v1527 = b.zext(v1526, Width::W128);
             let v1528 = b.konst(Width::new(128), 0u128);
             let v1529 = b.cmp(CmpOp::Eq, v1527, v1528);
-            let v1530 = b.select(v1529, v1520, v1496);
-            if s1303 {
+            let v1530 = b.select(v1529, v1520, v1498);
+            if s1304 {
                 st.set(b, regs::st(0), v1530, None);
             }
             let v1531 = b.konst(Width::new(128), 1u128);
             let v1532 = b.cmp(CmpOp::Eq, v1527, v1531);
-            let v1533 = b.select(v1532, v1520, v1499);
-            if s1303 {
+            let v1533 = b.select(v1532, v1520, v1501);
+            if s1304 {
                 st.set(b, regs::st(1), v1533, None);
             }
             let v1534 = b.konst(Width::new(128), 2u128);
             let v1535 = b.cmp(CmpOp::Eq, v1527, v1534);
-            let v1536 = b.select(v1535, v1520, v1502);
-            if s1303 {
+            let v1536 = b.select(v1535, v1520, v1504);
+            if s1304 {
                 st.set(b, regs::st(2), v1536, None);
             }
             let v1537 = b.konst(Width::new(128), 3u128);
             let v1538 = b.cmp(CmpOp::Eq, v1527, v1537);
-            let v1539 = b.select(v1538, v1520, v1505);
-            if s1303 {
+            let v1539 = b.select(v1538, v1520, v1507);
+            if s1304 {
                 st.set(b, regs::st(3), v1539, None);
             }
             let v1540 = b.konst(Width::new(128), 4u128);
             let v1541 = b.cmp(CmpOp::Eq, v1527, v1540);
-            let v1542 = b.select(v1541, v1520, v1508);
-            if s1303 {
+            let v1542 = b.select(v1541, v1520, v1510);
+            if s1304 {
                 st.set(b, regs::st(4), v1542, None);
             }
             let v1543 = b.konst(Width::new(128), 5u128);
             let v1544 = b.cmp(CmpOp::Eq, v1527, v1543);
-            let v1545 = b.select(v1544, v1520, v1511);
-            if s1303 {
+            let v1545 = b.select(v1544, v1520, v1513);
+            if s1304 {
                 st.set(b, regs::st(5), v1545, None);
             }
             let v1546 = b.konst(Width::new(128), 6u128);
             let v1547 = b.cmp(CmpOp::Eq, v1527, v1546);
-            let v1548 = b.select(v1547, v1520, v1514);
-            if s1303 {
+            let v1548 = b.select(v1547, v1520, v1516);
+            if s1304 {
                 st.set(b, regs::st(6), v1548, None);
             }
             let v1549 = b.konst(Width::new(128), 7u128);
             let v1550 = b.cmp(CmpOp::Eq, v1527, v1549);
-            let v1551 = b.select(v1550, v1520, v1517);
-            if s1303 {
+            let v1551 = b.select(v1550, v1520, v1519);
+            if s1304 {
                 st.set(b, regs::st(7), v1551, None);
             }
-            let v1552 = b.extract(v1311, 16, Width::new(80));
-            let v1553 = st.get(b, regs::FSW);
-            let v1554 = b.extract(v1553, 11, Width::new(3));
-            let v1555 = b.zext(v1554, Width::W128);
-            let v1556 = b.konst(Width::new(128), 5u128);
-            let v1557 = b.bin(BinOp::Add, v1555, v1556);
-            let v1558 = b.extract(v1557, 0, Width::new(3));
-            let v1559 = b.zext(v1558, Width::W128);
-            let v1560 = b.konst(Width::new(128), 0u128);
-            let v1561 = b.cmp(CmpOp::Eq, v1559, v1560);
-            let v1562 = b.select(v1561, v1552, v1530);
-            if s1303 {
-                st.set(b, regs::st(0), v1562, None);
+            let v1552 = b.extract(v1318, 112, Width::new(16));
+            let v1553 = b.extract(v1320, 0, Width::new(64));
+            let v1554 = b.concat(v1553, v1552);
+            let v1555 = st.get(b, regs::FSW);
+            let v1556 = b.extract(v1555, 11, Width::new(3));
+            let v1557 = b.zext(v1556, Width::W128);
+            let v1558 = b.konst(Width::new(128), 5u128);
+            let v1559 = b.bin(BinOp::Add, v1557, v1558);
+            let v1560 = b.extract(v1559, 0, Width::new(3));
+            let v1561 = b.zext(v1560, Width::W128);
+            let v1562 = b.konst(Width::new(128), 0u128);
+            let v1563 = b.cmp(CmpOp::Eq, v1561, v1562);
+            let v1564 = b.select(v1563, v1554, v1530);
+            if s1304 {
+                st.set(b, regs::st(0), v1564, None);
             }
-            let v1563 = b.konst(Width::new(128), 1u128);
-            let v1564 = b.cmp(CmpOp::Eq, v1559, v1563);
-            let v1565 = b.select(v1564, v1552, v1533);
-            if s1303 {
-                st.set(b, regs::st(1), v1565, None);
+            let v1565 = b.konst(Width::new(128), 1u128);
+            let v1566 = b.cmp(CmpOp::Eq, v1561, v1565);
+            let v1567 = b.select(v1566, v1554, v1533);
+            if s1304 {
+                st.set(b, regs::st(1), v1567, None);
             }
-            let v1566 = b.konst(Width::new(128), 2u128);
-            let v1567 = b.cmp(CmpOp::Eq, v1559, v1566);
-            let v1568 = b.select(v1567, v1552, v1536);
-            if s1303 {
-                st.set(b, regs::st(2), v1568, None);
+            let v1568 = b.konst(Width::new(128), 2u128);
+            let v1569 = b.cmp(CmpOp::Eq, v1561, v1568);
+            let v1570 = b.select(v1569, v1554, v1536);
+            if s1304 {
+                st.set(b, regs::st(2), v1570, None);
             }
-            let v1569 = b.konst(Width::new(128), 3u128);
-            let v1570 = b.cmp(CmpOp::Eq, v1559, v1569);
-            let v1571 = b.select(v1570, v1552, v1539);
-            if s1303 {
-                st.set(b, regs::st(3), v1571, None);
+            let v1571 = b.konst(Width::new(128), 3u128);
+            let v1572 = b.cmp(CmpOp::Eq, v1561, v1571);
+            let v1573 = b.select(v1572, v1554, v1539);
+            if s1304 {
+                st.set(b, regs::st(3), v1573, None);
             }
-            let v1572 = b.konst(Width::new(128), 4u128);
-            let v1573 = b.cmp(CmpOp::Eq, v1559, v1572);
-            let v1574 = b.select(v1573, v1552, v1542);
-            if s1303 {
-                st.set(b, regs::st(4), v1574, None);
+            let v1574 = b.konst(Width::new(128), 4u128);
+            let v1575 = b.cmp(CmpOp::Eq, v1561, v1574);
+            let v1576 = b.select(v1575, v1554, v1542);
+            if s1304 {
+                st.set(b, regs::st(4), v1576, None);
             }
-            let v1575 = b.konst(Width::new(128), 5u128);
-            let v1576 = b.cmp(CmpOp::Eq, v1559, v1575);
-            let v1577 = b.select(v1576, v1552, v1545);
-            if s1303 {
-                st.set(b, regs::st(5), v1577, None);
+            let v1577 = b.konst(Width::new(128), 5u128);
+            let v1578 = b.cmp(CmpOp::Eq, v1561, v1577);
+            let v1579 = b.select(v1578, v1554, v1545);
+            if s1304 {
+                st.set(b, regs::st(5), v1579, None);
             }
-            let v1578 = b.konst(Width::new(128), 6u128);
-            let v1579 = b.cmp(CmpOp::Eq, v1559, v1578);
-            let v1580 = b.select(v1579, v1552, v1548);
-            if s1303 {
-                st.set(b, regs::st(6), v1580, None);
+            let v1580 = b.konst(Width::new(128), 6u128);
+            let v1581 = b.cmp(CmpOp::Eq, v1561, v1580);
+            let v1582 = b.select(v1581, v1554, v1548);
+            if s1304 {
+                st.set(b, regs::st(6), v1582, None);
             }
-            let v1581 = b.konst(Width::new(128), 7u128);
-            let v1582 = b.cmp(CmpOp::Eq, v1559, v1581);
-            let v1583 = b.select(v1582, v1552, v1551);
-            if s1303 {
-                st.set(b, regs::st(7), v1583, None);
+            let v1583 = b.konst(Width::new(128), 7u128);
+            let v1584 = b.cmp(CmpOp::Eq, v1561, v1583);
+            let v1585 = b.select(v1584, v1554, v1551);
+            if s1304 {
+                st.set(b, regs::st(7), v1585, None);
             }
-            let v1584 = b.extract(v1311, 96, Width::new(32));
-            let v1585 = b.extract(v1309, 0, Width::new(48));
-            let v1586 = b.concat(v1585, v1584);
-            let v1587 = st.get(b, regs::FSW);
-            let v1588 = b.extract(v1587, 11, Width::new(3));
-            let v1589 = b.zext(v1588, Width::W128);
-            let v1590 = b.konst(Width::new(128), 6u128);
-            let v1591 = b.bin(BinOp::Add, v1589, v1590);
-            let v1592 = b.extract(v1591, 0, Width::new(3));
-            let v1593 = b.zext(v1592, Width::W128);
-            let v1594 = b.konst(Width::new(128), 0u128);
-            let v1595 = b.cmp(CmpOp::Eq, v1593, v1594);
-            let v1596 = b.select(v1595, v1586, v1562);
-            if s1303 {
-                st.set(b, regs::st(0), v1596, None);
+            let v1586 = b.extract(v1320, 64, Width::new(64));
+            let v1587 = b.extract(v1322, 0, Width::new(16));
+            let v1588 = b.concat(v1587, v1586);
+            let v1589 = st.get(b, regs::FSW);
+            let v1590 = b.extract(v1589, 11, Width::new(3));
+            let v1591 = b.zext(v1590, Width::W128);
+            let v1592 = b.konst(Width::new(128), 6u128);
+            let v1593 = b.bin(BinOp::Add, v1591, v1592);
+            let v1594 = b.extract(v1593, 0, Width::new(3));
+            let v1595 = b.zext(v1594, Width::W128);
+            let v1596 = b.konst(Width::new(128), 0u128);
+            let v1597 = b.cmp(CmpOp::Eq, v1595, v1596);
+            let v1598 = b.select(v1597, v1588, v1564);
+            if s1304 {
+                st.set(b, regs::st(0), v1598, None);
             }
-            let v1597 = b.konst(Width::new(128), 1u128);
-            let v1598 = b.cmp(CmpOp::Eq, v1593, v1597);
-            let v1599 = b.select(v1598, v1586, v1565);
-            if s1303 {
-                st.set(b, regs::st(1), v1599, None);
+            let v1599 = b.konst(Width::new(128), 1u128);
+            let v1600 = b.cmp(CmpOp::Eq, v1595, v1599);
+            let v1601 = b.select(v1600, v1588, v1567);
+            if s1304 {
+                st.set(b, regs::st(1), v1601, None);
             }
-            let v1600 = b.konst(Width::new(128), 2u128);
-            let v1601 = b.cmp(CmpOp::Eq, v1593, v1600);
-            let v1602 = b.select(v1601, v1586, v1568);
-            if s1303 {
-                st.set(b, regs::st(2), v1602, None);
+            let v1602 = b.konst(Width::new(128), 2u128);
+            let v1603 = b.cmp(CmpOp::Eq, v1595, v1602);
+            let v1604 = b.select(v1603, v1588, v1570);
+            if s1304 {
+                st.set(b, regs::st(2), v1604, None);
             }
-            let v1603 = b.konst(Width::new(128), 3u128);
-            let v1604 = b.cmp(CmpOp::Eq, v1593, v1603);
-            let v1605 = b.select(v1604, v1586, v1571);
-            if s1303 {
-                st.set(b, regs::st(3), v1605, None);
+            let v1605 = b.konst(Width::new(128), 3u128);
+            let v1606 = b.cmp(CmpOp::Eq, v1595, v1605);
+            let v1607 = b.select(v1606, v1588, v1573);
+            if s1304 {
+                st.set(b, regs::st(3), v1607, None);
             }
-            let v1606 = b.konst(Width::new(128), 4u128);
-            let v1607 = b.cmp(CmpOp::Eq, v1593, v1606);
-            let v1608 = b.select(v1607, v1586, v1574);
-            if s1303 {
-                st.set(b, regs::st(4), v1608, None);
+            let v1608 = b.konst(Width::new(128), 4u128);
+            let v1609 = b.cmp(CmpOp::Eq, v1595, v1608);
+            let v1610 = b.select(v1609, v1588, v1576);
+            if s1304 {
+                st.set(b, regs::st(4), v1610, None);
             }
-            let v1609 = b.konst(Width::new(128), 5u128);
-            let v1610 = b.cmp(CmpOp::Eq, v1593, v1609);
-            let v1611 = b.select(v1610, v1586, v1577);
-            if s1303 {
-                st.set(b, regs::st(5), v1611, None);
+            let v1611 = b.konst(Width::new(128), 5u128);
+            let v1612 = b.cmp(CmpOp::Eq, v1595, v1611);
+            let v1613 = b.select(v1612, v1588, v1579);
+            if s1304 {
+                st.set(b, regs::st(5), v1613, None);
             }
-            let v1612 = b.konst(Width::new(128), 6u128);
-            let v1613 = b.cmp(CmpOp::Eq, v1593, v1612);
-            let v1614 = b.select(v1613, v1586, v1580);
-            if s1303 {
-                st.set(b, regs::st(6), v1614, None);
+            let v1614 = b.konst(Width::new(128), 6u128);
+            let v1615 = b.cmp(CmpOp::Eq, v1595, v1614);
+            let v1616 = b.select(v1615, v1588, v1582);
+            if s1304 {
+                st.set(b, regs::st(6), v1616, None);
             }
-            let v1615 = b.konst(Width::new(128), 7u128);
-            let v1616 = b.cmp(CmpOp::Eq, v1593, v1615);
-            let v1617 = b.select(v1616, v1586, v1583);
-            if s1303 {
-                st.set(b, regs::st(7), v1617, None);
+            let v1617 = b.konst(Width::new(128), 7u128);
+            let v1618 = b.cmp(CmpOp::Eq, v1595, v1617);
+            let v1619 = b.select(v1618, v1588, v1585);
+            if s1304 {
+                st.set(b, regs::st(7), v1619, None);
             }
-            let v1618 = b.extract(v1309, 48, Width::new(80));
-            let v1619 = st.get(b, regs::FSW);
-            let v1620 = b.extract(v1619, 11, Width::new(3));
-            let v1621 = b.zext(v1620, Width::W128);
-            let v1622 = b.konst(Width::new(128), 7u128);
-            let v1623 = b.bin(BinOp::Add, v1621, v1622);
-            let v1624 = b.extract(v1623, 0, Width::new(3));
-            let v1625 = b.zext(v1624, Width::W128);
-            let v1626 = b.konst(Width::new(128), 0u128);
-            let v1627 = b.cmp(CmpOp::Eq, v1625, v1626);
-            let v1628 = b.select(v1627, v1618, v1596);
-            if s1303 {
-                st.set(b, regs::st(0), v1628, None);
+            let v1620 = b.extract(v1322, 16, Width::new(80));
+            let v1621 = st.get(b, regs::FSW);
+            let v1622 = b.extract(v1621, 11, Width::new(3));
+            let v1623 = b.zext(v1622, Width::W128);
+            let v1624 = b.konst(Width::new(128), 7u128);
+            let v1625 = b.bin(BinOp::Add, v1623, v1624);
+            let v1626 = b.extract(v1625, 0, Width::new(3));
+            let v1627 = b.zext(v1626, Width::W128);
+            let v1628 = b.konst(Width::new(128), 0u128);
+            let v1629 = b.cmp(CmpOp::Eq, v1627, v1628);
+            let v1630 = b.select(v1629, v1620, v1598);
+            if s1304 {
+                st.set(b, regs::st(0), v1630, None);
             }
-            let v1629 = b.konst(Width::new(128), 1u128);
-            let v1630 = b.cmp(CmpOp::Eq, v1625, v1629);
-            let v1631 = b.select(v1630, v1618, v1599);
-            if s1303 {
-                st.set(b, regs::st(1), v1631, None);
+            let v1631 = b.konst(Width::new(128), 1u128);
+            let v1632 = b.cmp(CmpOp::Eq, v1627, v1631);
+            let v1633 = b.select(v1632, v1620, v1601);
+            if s1304 {
+                st.set(b, regs::st(1), v1633, None);
             }
-            let v1632 = b.konst(Width::new(128), 2u128);
-            let v1633 = b.cmp(CmpOp::Eq, v1625, v1632);
-            let v1634 = b.select(v1633, v1618, v1602);
-            if s1303 {
-                st.set(b, regs::st(2), v1634, None);
+            let v1634 = b.konst(Width::new(128), 2u128);
+            let v1635 = b.cmp(CmpOp::Eq, v1627, v1634);
+            let v1636 = b.select(v1635, v1620, v1604);
+            if s1304 {
+                st.set(b, regs::st(2), v1636, None);
             }
-            let v1635 = b.konst(Width::new(128), 3u128);
-            let v1636 = b.cmp(CmpOp::Eq, v1625, v1635);
-            let v1637 = b.select(v1636, v1618, v1605);
-            if s1303 {
-                st.set(b, regs::st(3), v1637, None);
+            let v1637 = b.konst(Width::new(128), 3u128);
+            let v1638 = b.cmp(CmpOp::Eq, v1627, v1637);
+            let v1639 = b.select(v1638, v1620, v1607);
+            if s1304 {
+                st.set(b, regs::st(3), v1639, None);
             }
-            let v1638 = b.konst(Width::new(128), 4u128);
-            let v1639 = b.cmp(CmpOp::Eq, v1625, v1638);
-            let v1640 = b.select(v1639, v1618, v1608);
-            if s1303 {
-                st.set(b, regs::st(4), v1640, None);
+            let v1640 = b.konst(Width::new(128), 4u128);
+            let v1641 = b.cmp(CmpOp::Eq, v1627, v1640);
+            let v1642 = b.select(v1641, v1620, v1610);
+            if s1304 {
+                st.set(b, regs::st(4), v1642, None);
             }
-            let v1641 = b.konst(Width::new(128), 5u128);
-            let v1642 = b.cmp(CmpOp::Eq, v1625, v1641);
-            let v1643 = b.select(v1642, v1618, v1611);
-            if s1303 {
-                st.set(b, regs::st(5), v1643, None);
+            let v1643 = b.konst(Width::new(128), 5u128);
+            let v1644 = b.cmp(CmpOp::Eq, v1627, v1643);
+            let v1645 = b.select(v1644, v1620, v1613);
+            if s1304 {
+                st.set(b, regs::st(5), v1645, None);
             }
-            let v1644 = b.konst(Width::new(128), 6u128);
-            let v1645 = b.cmp(CmpOp::Eq, v1625, v1644);
-            let v1646 = b.select(v1645, v1618, v1614);
-            if s1303 {
-                st.set(b, regs::st(6), v1646, None);
+            let v1646 = b.konst(Width::new(128), 6u128);
+            let v1647 = b.cmp(CmpOp::Eq, v1627, v1646);
+            let v1648 = b.select(v1647, v1620, v1616);
+            if s1304 {
+                st.set(b, regs::st(6), v1648, None);
             }
-            let v1647 = b.konst(Width::new(128), 7u128);
-            let v1648 = b.cmp(CmpOp::Eq, v1625, v1647);
-            let v1649 = b.select(v1648, v1618, v1617);
-            if s1303 {
-                st.set(b, regs::st(7), v1649, None);
+            let v1649 = b.konst(Width::new(128), 7u128);
+            let v1650 = b.cmp(CmpOp::Eq, v1627, v1649);
+            let v1651 = b.select(v1650, v1620, v1619);
+            if s1304 {
+                st.set(b, regs::st(7), v1651, None);
             }
-            let s1658: bool = !s946;
-            let s1659: bool = s945 && s1658;
-            let s1660: bool = s383 == (5i128);
-            let s1661: bool = s1659 && s1660;
-            if s1661 {
+            let s1660: bool = !s946;
+            let s1661: bool = s945 && s1660;
+            let s1662: bool = s383 == (5i128);
+            let s1663: bool = s1661 && s1662;
+            if s1663 {
                 return Err(LiftError::Undefined(ENC));
             }
-            let s1662: bool = !s1660;
-            let s1663: bool = s1659 && s1662;
-            let s1664: bool = s383 == (6i128);
-            let s1665: bool = s1663 && s1664;
-            let s1669: i128 = if s6 { (16i128) } else { (32i128) };
-            let s1670: bool = s1669 == (16i128);
-            let s1671: bool = s1665 && s1670;
-            let v1672 = st.get(b, regs::FSW);
-            let v1673 = b.extract(v1672, 11, Width::new(3));
-            let v1674 = b.zext(v1673, Width::W128);
-            let v1675 = b.konst(Width::new(128), 0u128);
-            let v1676 = b.bin(BinOp::Add, v1674, v1675);
-            let v1677 = b.extract(v1676, 0, Width::new(3));
-            let v1678 = b.zext(v1677, Width::W128);
-            let v1679 = st.get(b, regs::st(0));
-            let v1680 = st.get(b, regs::st(1));
-            let v1681 = st.get(b, regs::st(2));
-            let v1682 = st.get(b, regs::st(3));
-            let v1683 = st.get(b, regs::st(4));
-            let v1684 = st.get(b, regs::st(5));
-            let v1685 = st.get(b, regs::st(6));
-            let v1686 = st.get(b, regs::st(7));
-            let v1687 = b.konst(Width::new(128), 6u128);
-            let v1688 = b.cmp(CmpOp::Eq, v1678, v1687);
-            let v1689 = b.select(v1688, v1685, v1686);
-            let v1690 = b.konst(Width::new(128), 5u128);
-            let v1691 = b.cmp(CmpOp::Eq, v1678, v1690);
-            let v1692 = b.select(v1691, v1684, v1689);
-            let v1693 = b.konst(Width::new(128), 4u128);
-            let v1694 = b.cmp(CmpOp::Eq, v1678, v1693);
-            let v1695 = b.select(v1694, v1683, v1692);
-            let v1696 = b.konst(Width::new(128), 3u128);
-            let v1697 = b.cmp(CmpOp::Eq, v1678, v1696);
-            let v1698 = b.select(v1697, v1682, v1695);
-            let v1699 = b.konst(Width::new(128), 2u128);
-            let v1700 = b.cmp(CmpOp::Eq, v1678, v1699);
-            let v1701 = b.select(v1700, v1681, v1698);
-            let v1702 = b.konst(Width::new(128), 1u128);
-            let v1703 = b.cmp(CmpOp::Eq, v1678, v1702);
-            let v1704 = b.select(v1703, v1680, v1701);
-            let v1705 = b.konst(Width::new(128), 0u128);
-            let v1706 = b.cmp(CmpOp::Eq, v1678, v1705);
-            let v1707 = b.select(v1706, v1679, v1704);
-            let v1708 = st.get(b, regs::FSW);
-            let v1709 = b.extract(v1708, 11, Width::new(3));
-            let v1710 = b.zext(v1709, Width::W128);
-            let v1711 = b.konst(Width::new(128), 1u128);
-            let v1712 = b.bin(BinOp::Add, v1710, v1711);
-            let v1713 = b.extract(v1712, 0, Width::new(3));
-            let v1714 = b.zext(v1713, Width::W128);
-            let v1715 = b.konst(Width::new(128), 6u128);
-            let v1716 = b.cmp(CmpOp::Eq, v1714, v1715);
-            let v1717 = b.select(v1716, v1685, v1686);
-            let v1718 = b.konst(Width::new(128), 5u128);
-            let v1719 = b.cmp(CmpOp::Eq, v1714, v1718);
-            let v1720 = b.select(v1719, v1684, v1717);
-            let v1721 = b.konst(Width::new(128), 4u128);
-            let v1722 = b.cmp(CmpOp::Eq, v1714, v1721);
-            let v1723 = b.select(v1722, v1683, v1720);
-            let v1724 = b.konst(Width::new(128), 3u128);
-            let v1725 = b.cmp(CmpOp::Eq, v1714, v1724);
-            let v1726 = b.select(v1725, v1682, v1723);
-            let v1727 = b.konst(Width::new(128), 2u128);
-            let v1728 = b.cmp(CmpOp::Eq, v1714, v1727);
-            let v1729 = b.select(v1728, v1681, v1726);
-            let v1730 = b.konst(Width::new(128), 1u128);
-            let v1731 = b.cmp(CmpOp::Eq, v1714, v1730);
-            let v1732 = b.select(v1731, v1680, v1729);
-            let v1733 = b.konst(Width::new(128), 0u128);
-            let v1734 = b.cmp(CmpOp::Eq, v1714, v1733);
-            let v1735 = b.select(v1734, v1679, v1732);
-            let v1736 = st.get(b, regs::FSW);
-            let v1737 = b.extract(v1736, 11, Width::new(3));
-            let v1738 = b.zext(v1737, Width::W128);
-            let v1739 = b.konst(Width::new(128), 2u128);
-            let v1740 = b.bin(BinOp::Add, v1738, v1739);
-            let v1741 = b.extract(v1740, 0, Width::new(3));
-            let v1742 = b.zext(v1741, Width::W128);
-            let v1743 = b.konst(Width::new(128), 6u128);
-            let v1744 = b.cmp(CmpOp::Eq, v1742, v1743);
-            let v1745 = b.select(v1744, v1685, v1686);
-            let v1746 = b.konst(Width::new(128), 5u128);
-            let v1747 = b.cmp(CmpOp::Eq, v1742, v1746);
-            let v1748 = b.select(v1747, v1684, v1745);
-            let v1749 = b.konst(Width::new(128), 4u128);
-            let v1750 = b.cmp(CmpOp::Eq, v1742, v1749);
-            let v1751 = b.select(v1750, v1683, v1748);
-            let v1752 = b.konst(Width::new(128), 3u128);
-            let v1753 = b.cmp(CmpOp::Eq, v1742, v1752);
-            let v1754 = b.select(v1753, v1682, v1751);
-            let v1755 = b.konst(Width::new(128), 2u128);
-            let v1756 = b.cmp(CmpOp::Eq, v1742, v1755);
-            let v1757 = b.select(v1756, v1681, v1754);
-            let v1758 = b.konst(Width::new(128), 1u128);
-            let v1759 = b.cmp(CmpOp::Eq, v1742, v1758);
-            let v1760 = b.select(v1759, v1680, v1757);
-            let v1761 = b.konst(Width::new(128), 0u128);
-            let v1762 = b.cmp(CmpOp::Eq, v1742, v1761);
-            let v1763 = b.select(v1762, v1679, v1760);
-            let v1764 = st.get(b, regs::FSW);
-            let v1765 = b.extract(v1764, 11, Width::new(3));
-            let v1766 = b.zext(v1765, Width::W128);
-            let v1767 = b.konst(Width::new(128), 3u128);
-            let v1768 = b.bin(BinOp::Add, v1766, v1767);
-            let v1769 = b.extract(v1768, 0, Width::new(3));
-            let v1770 = b.zext(v1769, Width::W128);
-            let v1771 = b.konst(Width::new(128), 6u128);
-            let v1772 = b.cmp(CmpOp::Eq, v1770, v1771);
-            let v1773 = b.select(v1772, v1685, v1686);
-            let v1774 = b.konst(Width::new(128), 5u128);
-            let v1775 = b.cmp(CmpOp::Eq, v1770, v1774);
-            let v1776 = b.select(v1775, v1684, v1773);
-            let v1777 = b.konst(Width::new(128), 4u128);
-            let v1778 = b.cmp(CmpOp::Eq, v1770, v1777);
-            let v1779 = b.select(v1778, v1683, v1776);
-            let v1780 = b.konst(Width::new(128), 3u128);
-            let v1781 = b.cmp(CmpOp::Eq, v1770, v1780);
-            let v1782 = b.select(v1781, v1682, v1779);
-            let v1783 = b.konst(Width::new(128), 2u128);
-            let v1784 = b.cmp(CmpOp::Eq, v1770, v1783);
-            let v1785 = b.select(v1784, v1681, v1782);
-            let v1786 = b.konst(Width::new(128), 1u128);
-            let v1787 = b.cmp(CmpOp::Eq, v1770, v1786);
-            let v1788 = b.select(v1787, v1680, v1785);
-            let v1789 = b.konst(Width::new(128), 0u128);
-            let v1790 = b.cmp(CmpOp::Eq, v1770, v1789);
-            let v1791 = b.select(v1790, v1679, v1788);
-            let v1792 = st.get(b, regs::FSW);
-            let v1793 = b.extract(v1792, 11, Width::new(3));
-            let v1794 = b.zext(v1793, Width::W128);
-            let v1795 = b.konst(Width::new(128), 4u128);
-            let v1796 = b.bin(BinOp::Add, v1794, v1795);
-            let v1797 = b.extract(v1796, 0, Width::new(3));
-            let v1798 = b.zext(v1797, Width::W128);
-            let v1799 = b.konst(Width::new(128), 6u128);
-            let v1800 = b.cmp(CmpOp::Eq, v1798, v1799);
-            let v1801 = b.select(v1800, v1685, v1686);
-            let v1802 = b.konst(Width::new(128), 5u128);
-            let v1803 = b.cmp(CmpOp::Eq, v1798, v1802);
-            let v1804 = b.select(v1803, v1684, v1801);
-            let v1805 = b.konst(Width::new(128), 4u128);
-            let v1806 = b.cmp(CmpOp::Eq, v1798, v1805);
-            let v1807 = b.select(v1806, v1683, v1804);
-            let v1808 = b.konst(Width::new(128), 3u128);
-            let v1809 = b.cmp(CmpOp::Eq, v1798, v1808);
-            let v1810 = b.select(v1809, v1682, v1807);
-            let v1811 = b.konst(Width::new(128), 2u128);
-            let v1812 = b.cmp(CmpOp::Eq, v1798, v1811);
-            let v1813 = b.select(v1812, v1681, v1810);
-            let v1814 = b.konst(Width::new(128), 1u128);
-            let v1815 = b.cmp(CmpOp::Eq, v1798, v1814);
-            let v1816 = b.select(v1815, v1680, v1813);
-            let v1817 = b.konst(Width::new(128), 0u128);
-            let v1818 = b.cmp(CmpOp::Eq, v1798, v1817);
-            let v1819 = b.select(v1818, v1679, v1816);
-            let v1820 = st.get(b, regs::FSW);
-            let v1821 = b.extract(v1820, 11, Width::new(3));
-            let v1822 = b.zext(v1821, Width::W128);
-            let v1823 = b.konst(Width::new(128), 5u128);
-            let v1824 = b.bin(BinOp::Add, v1822, v1823);
-            let v1825 = b.extract(v1824, 0, Width::new(3));
-            let v1826 = b.zext(v1825, Width::W128);
-            let v1827 = b.konst(Width::new(128), 6u128);
-            let v1828 = b.cmp(CmpOp::Eq, v1826, v1827);
-            let v1829 = b.select(v1828, v1685, v1686);
-            let v1830 = b.konst(Width::new(128), 5u128);
-            let v1831 = b.cmp(CmpOp::Eq, v1826, v1830);
-            let v1832 = b.select(v1831, v1684, v1829);
-            let v1833 = b.konst(Width::new(128), 4u128);
-            let v1834 = b.cmp(CmpOp::Eq, v1826, v1833);
-            let v1835 = b.select(v1834, v1683, v1832);
-            let v1836 = b.konst(Width::new(128), 3u128);
-            let v1837 = b.cmp(CmpOp::Eq, v1826, v1836);
-            let v1838 = b.select(v1837, v1682, v1835);
-            let v1839 = b.konst(Width::new(128), 2u128);
-            let v1840 = b.cmp(CmpOp::Eq, v1826, v1839);
-            let v1841 = b.select(v1840, v1681, v1838);
-            let v1842 = b.konst(Width::new(128), 1u128);
-            let v1843 = b.cmp(CmpOp::Eq, v1826, v1842);
-            let v1844 = b.select(v1843, v1680, v1841);
-            let v1845 = b.konst(Width::new(128), 0u128);
-            let v1846 = b.cmp(CmpOp::Eq, v1826, v1845);
-            let v1847 = b.select(v1846, v1679, v1844);
-            let v1848 = st.get(b, regs::FSW);
-            let v1849 = b.extract(v1848, 11, Width::new(3));
-            let v1850 = b.zext(v1849, Width::W128);
-            let v1851 = b.konst(Width::new(128), 6u128);
-            let v1852 = b.bin(BinOp::Add, v1850, v1851);
-            let v1853 = b.extract(v1852, 0, Width::new(3));
-            let v1854 = b.zext(v1853, Width::W128);
-            let v1855 = b.konst(Width::new(128), 6u128);
-            let v1856 = b.cmp(CmpOp::Eq, v1854, v1855);
-            let v1857 = b.select(v1856, v1685, v1686);
-            let v1858 = b.konst(Width::new(128), 5u128);
-            let v1859 = b.cmp(CmpOp::Eq, v1854, v1858);
-            let v1860 = b.select(v1859, v1684, v1857);
-            let v1861 = b.konst(Width::new(128), 4u128);
-            let v1862 = b.cmp(CmpOp::Eq, v1854, v1861);
-            let v1863 = b.select(v1862, v1683, v1860);
-            let v1864 = b.konst(Width::new(128), 3u128);
-            let v1865 = b.cmp(CmpOp::Eq, v1854, v1864);
-            let v1866 = b.select(v1865, v1682, v1863);
-            let v1867 = b.konst(Width::new(128), 2u128);
-            let v1868 = b.cmp(CmpOp::Eq, v1854, v1867);
-            let v1869 = b.select(v1868, v1681, v1866);
-            let v1870 = b.konst(Width::new(128), 1u128);
-            let v1871 = b.cmp(CmpOp::Eq, v1854, v1870);
-            let v1872 = b.select(v1871, v1680, v1869);
-            let v1873 = b.konst(Width::new(128), 0u128);
-            let v1874 = b.cmp(CmpOp::Eq, v1854, v1873);
-            let v1875 = b.select(v1874, v1679, v1872);
-            let v1876 = st.get(b, regs::FSW);
-            let v1877 = b.extract(v1876, 11, Width::new(3));
-            let v1878 = b.zext(v1877, Width::W128);
-            let v1879 = b.konst(Width::new(128), 7u128);
-            let v1880 = b.bin(BinOp::Add, v1878, v1879);
-            let v1881 = b.extract(v1880, 0, Width::new(3));
-            let v1882 = b.zext(v1881, Width::W128);
-            let v1883 = b.konst(Width::new(128), 6u128);
-            let v1884 = b.cmp(CmpOp::Eq, v1882, v1883);
-            let v1885 = b.select(v1884, v1685, v1686);
-            let v1886 = b.konst(Width::new(128), 5u128);
-            let v1887 = b.cmp(CmpOp::Eq, v1882, v1886);
-            let v1888 = b.select(v1887, v1684, v1885);
-            let v1889 = b.konst(Width::new(128), 4u128);
-            let v1890 = b.cmp(CmpOp::Eq, v1882, v1889);
-            let v1891 = b.select(v1890, v1683, v1888);
-            let v1892 = b.konst(Width::new(128), 3u128);
-            let v1893 = b.cmp(CmpOp::Eq, v1882, v1892);
-            let v1894 = b.select(v1893, v1682, v1891);
-            let v1895 = b.konst(Width::new(128), 2u128);
-            let v1896 = b.cmp(CmpOp::Eq, v1882, v1895);
-            let v1897 = b.select(v1896, v1681, v1894);
-            let v1898 = b.konst(Width::new(128), 1u128);
-            let v1899 = b.cmp(CmpOp::Eq, v1882, v1898);
-            let v1900 = b.select(v1899, v1680, v1897);
-            let v1901 = b.konst(Width::new(128), 0u128);
-            let v1902 = b.cmp(CmpOp::Eq, v1882, v1901);
-            let v1903 = b.select(v1902, v1679, v1900);
-            let v1904 = st.get(b, regs::FDS);
-            let v1905 = {
+            let s1664: bool = !s1662;
+            let s1665: bool = s1661 && s1664;
+            let s1666: bool = s383 == (6i128);
+            let s1667: bool = s1665 && s1666;
+            let s1671: i128 = if s6 { (16i128) } else { (32i128) };
+            let s1672: bool = s1671 == (16i128);
+            let s1673: bool = s1667 && s1672;
+            let v1674 = st.get(b, regs::FSW);
+            let v1675 = b.extract(v1674, 11, Width::new(3));
+            let v1676 = b.zext(v1675, Width::W128);
+            let v1677 = b.konst(Width::new(128), 0u128);
+            let v1678 = b.bin(BinOp::Add, v1676, v1677);
+            let v1679 = b.extract(v1678, 0, Width::new(3));
+            let v1680 = b.zext(v1679, Width::W128);
+            let v1681 = st.get(b, regs::st(0));
+            let v1682 = st.get(b, regs::st(1));
+            let v1683 = st.get(b, regs::st(2));
+            let v1684 = st.get(b, regs::st(3));
+            let v1685 = st.get(b, regs::st(4));
+            let v1686 = st.get(b, regs::st(5));
+            let v1687 = st.get(b, regs::st(6));
+            let v1688 = st.get(b, regs::st(7));
+            let v1689 = b.konst(Width::new(128), 6u128);
+            let v1690 = b.cmp(CmpOp::Eq, v1680, v1689);
+            let v1691 = b.select(v1690, v1687, v1688);
+            let v1692 = b.konst(Width::new(128), 5u128);
+            let v1693 = b.cmp(CmpOp::Eq, v1680, v1692);
+            let v1694 = b.select(v1693, v1686, v1691);
+            let v1695 = b.konst(Width::new(128), 4u128);
+            let v1696 = b.cmp(CmpOp::Eq, v1680, v1695);
+            let v1697 = b.select(v1696, v1685, v1694);
+            let v1698 = b.konst(Width::new(128), 3u128);
+            let v1699 = b.cmp(CmpOp::Eq, v1680, v1698);
+            let v1700 = b.select(v1699, v1684, v1697);
+            let v1701 = b.konst(Width::new(128), 2u128);
+            let v1702 = b.cmp(CmpOp::Eq, v1680, v1701);
+            let v1703 = b.select(v1702, v1683, v1700);
+            let v1704 = b.konst(Width::new(128), 1u128);
+            let v1705 = b.cmp(CmpOp::Eq, v1680, v1704);
+            let v1706 = b.select(v1705, v1682, v1703);
+            let v1707 = b.konst(Width::new(128), 0u128);
+            let v1708 = b.cmp(CmpOp::Eq, v1680, v1707);
+            let v1709 = b.select(v1708, v1681, v1706);
+            let v1710 = st.get(b, regs::FSW);
+            let v1711 = b.extract(v1710, 11, Width::new(3));
+            let v1712 = b.zext(v1711, Width::W128);
+            let v1713 = b.konst(Width::new(128), 1u128);
+            let v1714 = b.bin(BinOp::Add, v1712, v1713);
+            let v1715 = b.extract(v1714, 0, Width::new(3));
+            let v1716 = b.zext(v1715, Width::W128);
+            let v1717 = b.konst(Width::new(128), 6u128);
+            let v1718 = b.cmp(CmpOp::Eq, v1716, v1717);
+            let v1719 = b.select(v1718, v1687, v1688);
+            let v1720 = b.konst(Width::new(128), 5u128);
+            let v1721 = b.cmp(CmpOp::Eq, v1716, v1720);
+            let v1722 = b.select(v1721, v1686, v1719);
+            let v1723 = b.konst(Width::new(128), 4u128);
+            let v1724 = b.cmp(CmpOp::Eq, v1716, v1723);
+            let v1725 = b.select(v1724, v1685, v1722);
+            let v1726 = b.konst(Width::new(128), 3u128);
+            let v1727 = b.cmp(CmpOp::Eq, v1716, v1726);
+            let v1728 = b.select(v1727, v1684, v1725);
+            let v1729 = b.konst(Width::new(128), 2u128);
+            let v1730 = b.cmp(CmpOp::Eq, v1716, v1729);
+            let v1731 = b.select(v1730, v1683, v1728);
+            let v1732 = b.konst(Width::new(128), 1u128);
+            let v1733 = b.cmp(CmpOp::Eq, v1716, v1732);
+            let v1734 = b.select(v1733, v1682, v1731);
+            let v1735 = b.konst(Width::new(128), 0u128);
+            let v1736 = b.cmp(CmpOp::Eq, v1716, v1735);
+            let v1737 = b.select(v1736, v1681, v1734);
+            let v1738 = st.get(b, regs::FSW);
+            let v1739 = b.extract(v1738, 11, Width::new(3));
+            let v1740 = b.zext(v1739, Width::W128);
+            let v1741 = b.konst(Width::new(128), 2u128);
+            let v1742 = b.bin(BinOp::Add, v1740, v1741);
+            let v1743 = b.extract(v1742, 0, Width::new(3));
+            let v1744 = b.zext(v1743, Width::W128);
+            let v1745 = b.konst(Width::new(128), 6u128);
+            let v1746 = b.cmp(CmpOp::Eq, v1744, v1745);
+            let v1747 = b.select(v1746, v1687, v1688);
+            let v1748 = b.konst(Width::new(128), 5u128);
+            let v1749 = b.cmp(CmpOp::Eq, v1744, v1748);
+            let v1750 = b.select(v1749, v1686, v1747);
+            let v1751 = b.konst(Width::new(128), 4u128);
+            let v1752 = b.cmp(CmpOp::Eq, v1744, v1751);
+            let v1753 = b.select(v1752, v1685, v1750);
+            let v1754 = b.konst(Width::new(128), 3u128);
+            let v1755 = b.cmp(CmpOp::Eq, v1744, v1754);
+            let v1756 = b.select(v1755, v1684, v1753);
+            let v1757 = b.konst(Width::new(128), 2u128);
+            let v1758 = b.cmp(CmpOp::Eq, v1744, v1757);
+            let v1759 = b.select(v1758, v1683, v1756);
+            let v1760 = b.konst(Width::new(128), 1u128);
+            let v1761 = b.cmp(CmpOp::Eq, v1744, v1760);
+            let v1762 = b.select(v1761, v1682, v1759);
+            let v1763 = b.konst(Width::new(128), 0u128);
+            let v1764 = b.cmp(CmpOp::Eq, v1744, v1763);
+            let v1765 = b.select(v1764, v1681, v1762);
+            let v1766 = st.get(b, regs::FSW);
+            let v1767 = b.extract(v1766, 11, Width::new(3));
+            let v1768 = b.zext(v1767, Width::W128);
+            let v1769 = b.konst(Width::new(128), 3u128);
+            let v1770 = b.bin(BinOp::Add, v1768, v1769);
+            let v1771 = b.extract(v1770, 0, Width::new(3));
+            let v1772 = b.zext(v1771, Width::W128);
+            let v1773 = b.konst(Width::new(128), 6u128);
+            let v1774 = b.cmp(CmpOp::Eq, v1772, v1773);
+            let v1775 = b.select(v1774, v1687, v1688);
+            let v1776 = b.konst(Width::new(128), 5u128);
+            let v1777 = b.cmp(CmpOp::Eq, v1772, v1776);
+            let v1778 = b.select(v1777, v1686, v1775);
+            let v1779 = b.konst(Width::new(128), 4u128);
+            let v1780 = b.cmp(CmpOp::Eq, v1772, v1779);
+            let v1781 = b.select(v1780, v1685, v1778);
+            let v1782 = b.konst(Width::new(128), 3u128);
+            let v1783 = b.cmp(CmpOp::Eq, v1772, v1782);
+            let v1784 = b.select(v1783, v1684, v1781);
+            let v1785 = b.konst(Width::new(128), 2u128);
+            let v1786 = b.cmp(CmpOp::Eq, v1772, v1785);
+            let v1787 = b.select(v1786, v1683, v1784);
+            let v1788 = b.konst(Width::new(128), 1u128);
+            let v1789 = b.cmp(CmpOp::Eq, v1772, v1788);
+            let v1790 = b.select(v1789, v1682, v1787);
+            let v1791 = b.konst(Width::new(128), 0u128);
+            let v1792 = b.cmp(CmpOp::Eq, v1772, v1791);
+            let v1793 = b.select(v1792, v1681, v1790);
+            let v1794 = st.get(b, regs::FSW);
+            let v1795 = b.extract(v1794, 11, Width::new(3));
+            let v1796 = b.zext(v1795, Width::W128);
+            let v1797 = b.konst(Width::new(128), 4u128);
+            let v1798 = b.bin(BinOp::Add, v1796, v1797);
+            let v1799 = b.extract(v1798, 0, Width::new(3));
+            let v1800 = b.zext(v1799, Width::W128);
+            let v1801 = b.konst(Width::new(128), 6u128);
+            let v1802 = b.cmp(CmpOp::Eq, v1800, v1801);
+            let v1803 = b.select(v1802, v1687, v1688);
+            let v1804 = b.konst(Width::new(128), 5u128);
+            let v1805 = b.cmp(CmpOp::Eq, v1800, v1804);
+            let v1806 = b.select(v1805, v1686, v1803);
+            let v1807 = b.konst(Width::new(128), 4u128);
+            let v1808 = b.cmp(CmpOp::Eq, v1800, v1807);
+            let v1809 = b.select(v1808, v1685, v1806);
+            let v1810 = b.konst(Width::new(128), 3u128);
+            let v1811 = b.cmp(CmpOp::Eq, v1800, v1810);
+            let v1812 = b.select(v1811, v1684, v1809);
+            let v1813 = b.konst(Width::new(128), 2u128);
+            let v1814 = b.cmp(CmpOp::Eq, v1800, v1813);
+            let v1815 = b.select(v1814, v1683, v1812);
+            let v1816 = b.konst(Width::new(128), 1u128);
+            let v1817 = b.cmp(CmpOp::Eq, v1800, v1816);
+            let v1818 = b.select(v1817, v1682, v1815);
+            let v1819 = b.konst(Width::new(128), 0u128);
+            let v1820 = b.cmp(CmpOp::Eq, v1800, v1819);
+            let v1821 = b.select(v1820, v1681, v1818);
+            let v1822 = st.get(b, regs::FSW);
+            let v1823 = b.extract(v1822, 11, Width::new(3));
+            let v1824 = b.zext(v1823, Width::W128);
+            let v1825 = b.konst(Width::new(128), 5u128);
+            let v1826 = b.bin(BinOp::Add, v1824, v1825);
+            let v1827 = b.extract(v1826, 0, Width::new(3));
+            let v1828 = b.zext(v1827, Width::W128);
+            let v1829 = b.konst(Width::new(128), 6u128);
+            let v1830 = b.cmp(CmpOp::Eq, v1828, v1829);
+            let v1831 = b.select(v1830, v1687, v1688);
+            let v1832 = b.konst(Width::new(128), 5u128);
+            let v1833 = b.cmp(CmpOp::Eq, v1828, v1832);
+            let v1834 = b.select(v1833, v1686, v1831);
+            let v1835 = b.konst(Width::new(128), 4u128);
+            let v1836 = b.cmp(CmpOp::Eq, v1828, v1835);
+            let v1837 = b.select(v1836, v1685, v1834);
+            let v1838 = b.konst(Width::new(128), 3u128);
+            let v1839 = b.cmp(CmpOp::Eq, v1828, v1838);
+            let v1840 = b.select(v1839, v1684, v1837);
+            let v1841 = b.konst(Width::new(128), 2u128);
+            let v1842 = b.cmp(CmpOp::Eq, v1828, v1841);
+            let v1843 = b.select(v1842, v1683, v1840);
+            let v1844 = b.konst(Width::new(128), 1u128);
+            let v1845 = b.cmp(CmpOp::Eq, v1828, v1844);
+            let v1846 = b.select(v1845, v1682, v1843);
+            let v1847 = b.konst(Width::new(128), 0u128);
+            let v1848 = b.cmp(CmpOp::Eq, v1828, v1847);
+            let v1849 = b.select(v1848, v1681, v1846);
+            let v1850 = st.get(b, regs::FSW);
+            let v1851 = b.extract(v1850, 11, Width::new(3));
+            let v1852 = b.zext(v1851, Width::W128);
+            let v1853 = b.konst(Width::new(128), 6u128);
+            let v1854 = b.bin(BinOp::Add, v1852, v1853);
+            let v1855 = b.extract(v1854, 0, Width::new(3));
+            let v1856 = b.zext(v1855, Width::W128);
+            let v1857 = b.konst(Width::new(128), 6u128);
+            let v1858 = b.cmp(CmpOp::Eq, v1856, v1857);
+            let v1859 = b.select(v1858, v1687, v1688);
+            let v1860 = b.konst(Width::new(128), 5u128);
+            let v1861 = b.cmp(CmpOp::Eq, v1856, v1860);
+            let v1862 = b.select(v1861, v1686, v1859);
+            let v1863 = b.konst(Width::new(128), 4u128);
+            let v1864 = b.cmp(CmpOp::Eq, v1856, v1863);
+            let v1865 = b.select(v1864, v1685, v1862);
+            let v1866 = b.konst(Width::new(128), 3u128);
+            let v1867 = b.cmp(CmpOp::Eq, v1856, v1866);
+            let v1868 = b.select(v1867, v1684, v1865);
+            let v1869 = b.konst(Width::new(128), 2u128);
+            let v1870 = b.cmp(CmpOp::Eq, v1856, v1869);
+            let v1871 = b.select(v1870, v1683, v1868);
+            let v1872 = b.konst(Width::new(128), 1u128);
+            let v1873 = b.cmp(CmpOp::Eq, v1856, v1872);
+            let v1874 = b.select(v1873, v1682, v1871);
+            let v1875 = b.konst(Width::new(128), 0u128);
+            let v1876 = b.cmp(CmpOp::Eq, v1856, v1875);
+            let v1877 = b.select(v1876, v1681, v1874);
+            let v1878 = st.get(b, regs::FSW);
+            let v1879 = b.extract(v1878, 11, Width::new(3));
+            let v1880 = b.zext(v1879, Width::W128);
+            let v1881 = b.konst(Width::new(128), 7u128);
+            let v1882 = b.bin(BinOp::Add, v1880, v1881);
+            let v1883 = b.extract(v1882, 0, Width::new(3));
+            let v1884 = b.zext(v1883, Width::W128);
+            let v1885 = b.konst(Width::new(128), 6u128);
+            let v1886 = b.cmp(CmpOp::Eq, v1884, v1885);
+            let v1887 = b.select(v1886, v1687, v1688);
+            let v1888 = b.konst(Width::new(128), 5u128);
+            let v1889 = b.cmp(CmpOp::Eq, v1884, v1888);
+            let v1890 = b.select(v1889, v1686, v1887);
+            let v1891 = b.konst(Width::new(128), 4u128);
+            let v1892 = b.cmp(CmpOp::Eq, v1884, v1891);
+            let v1893 = b.select(v1892, v1685, v1890);
+            let v1894 = b.konst(Width::new(128), 3u128);
+            let v1895 = b.cmp(CmpOp::Eq, v1884, v1894);
+            let v1896 = b.select(v1895, v1684, v1893);
+            let v1897 = b.konst(Width::new(128), 2u128);
+            let v1898 = b.cmp(CmpOp::Eq, v1884, v1897);
+            let v1899 = b.select(v1898, v1683, v1896);
+            let v1900 = b.konst(Width::new(128), 1u128);
+            let v1901 = b.cmp(CmpOp::Eq, v1884, v1900);
+            let v1902 = b.select(v1901, v1682, v1899);
+            let v1903 = b.konst(Width::new(128), 0u128);
+            let v1904 = b.cmp(CmpOp::Eq, v1884, v1903);
+            let v1905 = b.select(v1904, v1681, v1902);
+            let v1906 = st.get(b, regs::FDS);
+            let v1907 = {
                 let x = st.get(b, regs::FDP);
                 b.zext(x, Width::new(64))
             };
-            let v1906 = b.extract(v1905, 0, Width::new(16));
-            let v1907 = st.get(b, regs::FCS);
-            let v1908 = {
+            let v1908 = b.extract(v1907, 0, Width::new(16));
+            let v1909 = st.get(b, regs::FCS);
+            let v1910 = {
                 let x = st.get(b, regs::FIP);
                 b.zext(x, Width::new(64))
             };
-            let v1909 = b.extract(v1908, 0, Width::new(16));
-            let v1910 = st.get(b, regs::FTW);
-            let v1911 = b.konst(Width::new(128), 0u128);
-            let v1912 = b.bin(BinOp::LShr, v1910, v1911);
-            let v1913 = b.extract(v1912, 0, Width::new(2));
-            let v1914 = b.konst(Width::new(2), 0x3);
-            let v1915 = b.cmp(CmpOp::Ne, v1913, v1914);
-            let v1916 = b.konst(Width::new(16), 0xfffc);
-            let v1917 = b.bin(BinOp::And, v1910, v1916);
-            let v1918 = b.extract(v1679, 64, Width::new(15));
-            let v1919 = b.extract(v1679, 0, Width::new(64));
-            let v1920 = b.konst(Width::new(15), 0x0);
-            let v1921 = b.cmp(CmpOp::Eq, v1918, v1920);
-            let v1923 = b.konst(Width::new(64), 0x0);
-            let v1924 = b.cmp(CmpOp::Eq, v1919, v1923);
-            let v1928 = b.konst(Width::new(2), 0x1);
-            let v1929 = b.konst(Width::new(2), 0x2);
-            let v1930 = b.select(v1924, v1928, v1929);
-            let v1933 = b.konst(Width::new(15), 0x7fff);
-            let v1934 = b.cmp(CmpOp::Eq, v1918, v1933);
-            let v1938 = b.extract(v1919, 63, Width::new(1));
-            let v1939 = b.konst(Width::new(1), 0x0);
-            let v1940 = b.cmp(CmpOp::Eq, v1938, v1939);
-            let v1944 = b.konst(Width::new(2), 0x2);
-            let v1945 = b.konst(Width::new(2), 0x0);
-            let v1946 = b.select(v1940, v1944, v1945);
-            let v1947 = b.konst(Width::new(2), 0x2);
-            let v1948 = b.select(v1934, v1947, v1946);
-            let v1949 = b.select(v1921, v1930, v1948);
-            let v1950 = b.zext(v1949, Width::new(16));
-            let v1951 = b.konst(Width::new(128), 0u128);
-            let v1952 = b.bin(BinOp::Shl, v1950, v1951);
-            let v1953 = b.bin(BinOp::Or, v1917, v1952);
-            let v1955 = b.select(v1915, v1953, v1910);
-            let v1956 = b.konst(Width::new(128), 2u128);
-            let v1957 = b.bin(BinOp::LShr, v1955, v1956);
-            let v1958 = b.extract(v1957, 0, Width::new(2));
-            let v1959 = b.konst(Width::new(2), 0x3);
-            let v1960 = b.cmp(CmpOp::Ne, v1958, v1959);
-            let v1961 = b.konst(Width::new(16), 0xfff3);
-            let v1962 = b.bin(BinOp::And, v1955, v1961);
-            let v1963 = b.extract(v1680, 64, Width::new(15));
-            let v1964 = b.extract(v1680, 0, Width::new(64));
-            let v1965 = b.konst(Width::new(15), 0x0);
-            let v1966 = b.cmp(CmpOp::Eq, v1963, v1965);
-            let v1968 = b.konst(Width::new(64), 0x0);
-            let v1969 = b.cmp(CmpOp::Eq, v1964, v1968);
-            let v1973 = b.konst(Width::new(2), 0x1);
-            let v1974 = b.konst(Width::new(2), 0x2);
-            let v1975 = b.select(v1969, v1973, v1974);
-            let v1978 = b.konst(Width::new(15), 0x7fff);
-            let v1979 = b.cmp(CmpOp::Eq, v1963, v1978);
-            let v1983 = b.extract(v1964, 63, Width::new(1));
-            let v1984 = b.konst(Width::new(1), 0x0);
-            let v1985 = b.cmp(CmpOp::Eq, v1983, v1984);
-            let v1989 = b.konst(Width::new(2), 0x2);
-            let v1990 = b.konst(Width::new(2), 0x0);
-            let v1991 = b.select(v1985, v1989, v1990);
-            let v1992 = b.konst(Width::new(2), 0x2);
-            let v1993 = b.select(v1979, v1992, v1991);
-            let v1994 = b.select(v1966, v1975, v1993);
-            let v1995 = b.zext(v1994, Width::new(16));
-            let v1996 = b.konst(Width::new(128), 2u128);
-            let v1997 = b.bin(BinOp::Shl, v1995, v1996);
-            let v1998 = b.bin(BinOp::Or, v1962, v1997);
-            let v2000 = b.select(v1960, v1998, v1955);
-            let v2001 = b.konst(Width::new(128), 4u128);
-            let v2002 = b.bin(BinOp::LShr, v2000, v2001);
-            let v2003 = b.extract(v2002, 0, Width::new(2));
-            let v2004 = b.konst(Width::new(2), 0x3);
-            let v2005 = b.cmp(CmpOp::Ne, v2003, v2004);
-            let v2006 = b.konst(Width::new(16), 0xffcf);
-            let v2007 = b.bin(BinOp::And, v2000, v2006);
-            let v2008 = b.extract(v1681, 64, Width::new(15));
-            let v2009 = b.extract(v1681, 0, Width::new(64));
-            let v2010 = b.konst(Width::new(15), 0x0);
-            let v2011 = b.cmp(CmpOp::Eq, v2008, v2010);
-            let v2013 = b.konst(Width::new(64), 0x0);
-            let v2014 = b.cmp(CmpOp::Eq, v2009, v2013);
-            let v2018 = b.konst(Width::new(2), 0x1);
-            let v2019 = b.konst(Width::new(2), 0x2);
-            let v2020 = b.select(v2014, v2018, v2019);
-            let v2023 = b.konst(Width::new(15), 0x7fff);
-            let v2024 = b.cmp(CmpOp::Eq, v2008, v2023);
-            let v2028 = b.extract(v2009, 63, Width::new(1));
-            let v2029 = b.konst(Width::new(1), 0x0);
-            let v2030 = b.cmp(CmpOp::Eq, v2028, v2029);
-            let v2034 = b.konst(Width::new(2), 0x2);
-            let v2035 = b.konst(Width::new(2), 0x0);
-            let v2036 = b.select(v2030, v2034, v2035);
-            let v2037 = b.konst(Width::new(2), 0x2);
-            let v2038 = b.select(v2024, v2037, v2036);
-            let v2039 = b.select(v2011, v2020, v2038);
-            let v2040 = b.zext(v2039, Width::new(16));
-            let v2041 = b.konst(Width::new(128), 4u128);
-            let v2042 = b.bin(BinOp::Shl, v2040, v2041);
-            let v2043 = b.bin(BinOp::Or, v2007, v2042);
-            let v2045 = b.select(v2005, v2043, v2000);
-            let v2046 = b.konst(Width::new(128), 6u128);
-            let v2047 = b.bin(BinOp::LShr, v2045, v2046);
-            let v2048 = b.extract(v2047, 0, Width::new(2));
-            let v2049 = b.konst(Width::new(2), 0x3);
-            let v2050 = b.cmp(CmpOp::Ne, v2048, v2049);
-            let v2051 = b.konst(Width::new(16), 0xff3f);
-            let v2052 = b.bin(BinOp::And, v2045, v2051);
-            let v2053 = b.extract(v1682, 64, Width::new(15));
-            let v2054 = b.extract(v1682, 0, Width::new(64));
-            let v2055 = b.konst(Width::new(15), 0x0);
-            let v2056 = b.cmp(CmpOp::Eq, v2053, v2055);
-            let v2058 = b.konst(Width::new(64), 0x0);
-            let v2059 = b.cmp(CmpOp::Eq, v2054, v2058);
-            let v2063 = b.konst(Width::new(2), 0x1);
-            let v2064 = b.konst(Width::new(2), 0x2);
-            let v2065 = b.select(v2059, v2063, v2064);
-            let v2068 = b.konst(Width::new(15), 0x7fff);
-            let v2069 = b.cmp(CmpOp::Eq, v2053, v2068);
-            let v2073 = b.extract(v2054, 63, Width::new(1));
-            let v2074 = b.konst(Width::new(1), 0x0);
-            let v2075 = b.cmp(CmpOp::Eq, v2073, v2074);
-            let v2079 = b.konst(Width::new(2), 0x2);
-            let v2080 = b.konst(Width::new(2), 0x0);
-            let v2081 = b.select(v2075, v2079, v2080);
-            let v2082 = b.konst(Width::new(2), 0x2);
-            let v2083 = b.select(v2069, v2082, v2081);
-            let v2084 = b.select(v2056, v2065, v2083);
-            let v2085 = b.zext(v2084, Width::new(16));
-            let v2086 = b.konst(Width::new(128), 6u128);
-            let v2087 = b.bin(BinOp::Shl, v2085, v2086);
-            let v2088 = b.bin(BinOp::Or, v2052, v2087);
-            let v2090 = b.select(v2050, v2088, v2045);
-            let v2091 = b.konst(Width::new(128), 8u128);
-            let v2092 = b.bin(BinOp::LShr, v2090, v2091);
-            let v2093 = b.extract(v2092, 0, Width::new(2));
-            let v2094 = b.konst(Width::new(2), 0x3);
-            let v2095 = b.cmp(CmpOp::Ne, v2093, v2094);
-            let v2096 = b.konst(Width::new(16), 0xfcff);
-            let v2097 = b.bin(BinOp::And, v2090, v2096);
-            let v2098 = b.extract(v1683, 64, Width::new(15));
-            let v2099 = b.extract(v1683, 0, Width::new(64));
-            let v2100 = b.konst(Width::new(15), 0x0);
-            let v2101 = b.cmp(CmpOp::Eq, v2098, v2100);
-            let v2103 = b.konst(Width::new(64), 0x0);
-            let v2104 = b.cmp(CmpOp::Eq, v2099, v2103);
-            let v2108 = b.konst(Width::new(2), 0x1);
-            let v2109 = b.konst(Width::new(2), 0x2);
-            let v2110 = b.select(v2104, v2108, v2109);
-            let v2113 = b.konst(Width::new(15), 0x7fff);
-            let v2114 = b.cmp(CmpOp::Eq, v2098, v2113);
-            let v2118 = b.extract(v2099, 63, Width::new(1));
-            let v2119 = b.konst(Width::new(1), 0x0);
-            let v2120 = b.cmp(CmpOp::Eq, v2118, v2119);
-            let v2124 = b.konst(Width::new(2), 0x2);
-            let v2125 = b.konst(Width::new(2), 0x0);
-            let v2126 = b.select(v2120, v2124, v2125);
-            let v2127 = b.konst(Width::new(2), 0x2);
-            let v2128 = b.select(v2114, v2127, v2126);
-            let v2129 = b.select(v2101, v2110, v2128);
-            let v2130 = b.zext(v2129, Width::new(16));
-            let v2131 = b.konst(Width::new(128), 8u128);
-            let v2132 = b.bin(BinOp::Shl, v2130, v2131);
-            let v2133 = b.bin(BinOp::Or, v2097, v2132);
-            let v2135 = b.select(v2095, v2133, v2090);
-            let v2136 = b.konst(Width::new(128), 10u128);
-            let v2137 = b.bin(BinOp::LShr, v2135, v2136);
-            let v2138 = b.extract(v2137, 0, Width::new(2));
-            let v2139 = b.konst(Width::new(2), 0x3);
-            let v2140 = b.cmp(CmpOp::Ne, v2138, v2139);
-            let v2141 = b.konst(Width::new(16), 0xf3ff);
-            let v2142 = b.bin(BinOp::And, v2135, v2141);
-            let v2143 = b.extract(v1684, 64, Width::new(15));
-            let v2144 = b.extract(v1684, 0, Width::new(64));
-            let v2145 = b.konst(Width::new(15), 0x0);
-            let v2146 = b.cmp(CmpOp::Eq, v2143, v2145);
-            let v2148 = b.konst(Width::new(64), 0x0);
-            let v2149 = b.cmp(CmpOp::Eq, v2144, v2148);
-            let v2153 = b.konst(Width::new(2), 0x1);
-            let v2154 = b.konst(Width::new(2), 0x2);
-            let v2155 = b.select(v2149, v2153, v2154);
-            let v2158 = b.konst(Width::new(15), 0x7fff);
-            let v2159 = b.cmp(CmpOp::Eq, v2143, v2158);
-            let v2163 = b.extract(v2144, 63, Width::new(1));
-            let v2164 = b.konst(Width::new(1), 0x0);
-            let v2165 = b.cmp(CmpOp::Eq, v2163, v2164);
-            let v2169 = b.konst(Width::new(2), 0x2);
-            let v2170 = b.konst(Width::new(2), 0x0);
-            let v2171 = b.select(v2165, v2169, v2170);
-            let v2172 = b.konst(Width::new(2), 0x2);
-            let v2173 = b.select(v2159, v2172, v2171);
-            let v2174 = b.select(v2146, v2155, v2173);
-            let v2175 = b.zext(v2174, Width::new(16));
-            let v2176 = b.konst(Width::new(128), 10u128);
-            let v2177 = b.bin(BinOp::Shl, v2175, v2176);
-            let v2178 = b.bin(BinOp::Or, v2142, v2177);
-            let v2180 = b.select(v2140, v2178, v2135);
-            let v2181 = b.konst(Width::new(128), 12u128);
-            let v2182 = b.bin(BinOp::LShr, v2180, v2181);
-            let v2183 = b.extract(v2182, 0, Width::new(2));
-            let v2184 = b.konst(Width::new(2), 0x3);
-            let v2185 = b.cmp(CmpOp::Ne, v2183, v2184);
-            let v2186 = b.konst(Width::new(16), 0xcfff);
-            let v2187 = b.bin(BinOp::And, v2180, v2186);
-            let v2188 = b.extract(v1685, 64, Width::new(15));
-            let v2189 = b.extract(v1685, 0, Width::new(64));
-            let v2190 = b.konst(Width::new(15), 0x0);
-            let v2191 = b.cmp(CmpOp::Eq, v2188, v2190);
-            let v2193 = b.konst(Width::new(64), 0x0);
-            let v2194 = b.cmp(CmpOp::Eq, v2189, v2193);
-            let v2198 = b.konst(Width::new(2), 0x1);
-            let v2199 = b.konst(Width::new(2), 0x2);
-            let v2200 = b.select(v2194, v2198, v2199);
-            let v2203 = b.konst(Width::new(15), 0x7fff);
-            let v2204 = b.cmp(CmpOp::Eq, v2188, v2203);
-            let v2208 = b.extract(v2189, 63, Width::new(1));
-            let v2209 = b.konst(Width::new(1), 0x0);
-            let v2210 = b.cmp(CmpOp::Eq, v2208, v2209);
-            let v2214 = b.konst(Width::new(2), 0x2);
-            let v2215 = b.konst(Width::new(2), 0x0);
-            let v2216 = b.select(v2210, v2214, v2215);
-            let v2217 = b.konst(Width::new(2), 0x2);
-            let v2218 = b.select(v2204, v2217, v2216);
-            let v2219 = b.select(v2191, v2200, v2218);
-            let v2220 = b.zext(v2219, Width::new(16));
-            let v2221 = b.konst(Width::new(128), 12u128);
-            let v2222 = b.bin(BinOp::Shl, v2220, v2221);
-            let v2223 = b.bin(BinOp::Or, v2187, v2222);
-            let v2225 = b.select(v2185, v2223, v2180);
-            let v2226 = b.konst(Width::new(128), 14u128);
-            let v2227 = b.bin(BinOp::LShr, v2225, v2226);
-            let v2228 = b.extract(v2227, 0, Width::new(2));
-            let v2229 = b.konst(Width::new(2), 0x3);
-            let v2230 = b.cmp(CmpOp::Ne, v2228, v2229);
-            let v2231 = b.konst(Width::new(16), 0x3fff);
-            let v2232 = b.bin(BinOp::And, v2225, v2231);
-            let v2233 = b.extract(v1686, 64, Width::new(15));
-            let v2234 = b.extract(v1686, 0, Width::new(64));
-            let v2235 = b.konst(Width::new(15), 0x0);
-            let v2236 = b.cmp(CmpOp::Eq, v2233, v2235);
-            let v2238 = b.konst(Width::new(64), 0x0);
-            let v2239 = b.cmp(CmpOp::Eq, v2234, v2238);
-            let v2243 = b.konst(Width::new(2), 0x1);
-            let v2244 = b.konst(Width::new(2), 0x2);
-            let v2245 = b.select(v2239, v2243, v2244);
-            let v2248 = b.konst(Width::new(15), 0x7fff);
-            let v2249 = b.cmp(CmpOp::Eq, v2233, v2248);
-            let v2253 = b.extract(v2234, 63, Width::new(1));
-            let v2254 = b.konst(Width::new(1), 0x0);
-            let v2255 = b.cmp(CmpOp::Eq, v2253, v2254);
-            let v2259 = b.konst(Width::new(2), 0x2);
-            let v2260 = b.konst(Width::new(2), 0x0);
-            let v2261 = b.select(v2255, v2259, v2260);
-            let v2262 = b.konst(Width::new(2), 0x2);
-            let v2263 = b.select(v2249, v2262, v2261);
-            let v2264 = b.select(v2236, v2245, v2263);
-            let v2265 = b.zext(v2264, Width::new(16));
-            let v2266 = b.konst(Width::new(128), 14u128);
-            let v2267 = b.bin(BinOp::Shl, v2265, v2266);
-            let v2268 = b.bin(BinOp::Or, v2232, v2267);
-            let v2270 = b.select(v2230, v2268, v2225);
-            let v2271 = st.get(b, regs::FSW);
-            let v2272 = st.get(b, regs::FCW);
-            let v2273 = b.concat(v2271, v2272);
-            let v2274 = b.concat(v2270, v2273);
-            let v2275 = b.concat(v1909, v2274);
-            let v2276 = b.concat(v1907, v2275);
-            let v2277 = b.concat(v1906, v2276);
-            let v2278 = b.concat(v1904, v2277);
-            let v2279 = st.seg_base(b, (s20) as u32);
-            let v2280 = b.bin(BinOp::Add, v21, v2279);
-            let v2281 = b.extract(v2280, 0, Width::new(32));
-            let v2282 = b.zext(v2281, Width::new(64));
-            let a2283 = {
-                let k = b.konst(Width::new(64), 0u128);
-                b.add(v2282, k)
-            };
-            if s1671 {
-                st.store(b, a2283, v1903, None);
-            }
-            let a2284 = {
-                let k = b.konst(Width::new(64), 10u128);
-                b.add(v2282, k)
-            };
-            if s1671 {
-                st.store(b, a2284, v1875, None);
-            }
+            let v1911 = b.extract(v1910, 0, Width::new(16));
+            let v1912 = st.get(b, regs::FTW);
+            let v1913 = b.konst(Width::new(128), 0u128);
+            let v1914 = b.bin(BinOp::LShr, v1912, v1913);
+            let v1915 = b.extract(v1914, 0, Width::new(2));
+            let v1916 = b.konst(Width::new(2), 0x3);
+            let v1917 = b.cmp(CmpOp::Ne, v1915, v1916);
+            let v1918 = b.konst(Width::new(16), 0xfffc);
+            let v1919 = b.bin(BinOp::And, v1912, v1918);
+            let v1920 = b.extract(v1681, 64, Width::new(15));
+            let v1921 = b.extract(v1681, 0, Width::new(64));
+            let v1922 = b.konst(Width::new(15), 0x0);
+            let v1923 = b.cmp(CmpOp::Eq, v1920, v1922);
+            let v1925 = b.konst(Width::new(64), 0x0);
+            let v1926 = b.cmp(CmpOp::Eq, v1921, v1925);
+            let v1930 = b.konst(Width::new(2), 0x1);
+            let v1931 = b.konst(Width::new(2), 0x2);
+            let v1932 = b.select(v1926, v1930, v1931);
+            let v1935 = b.konst(Width::new(15), 0x7fff);
+            let v1936 = b.cmp(CmpOp::Eq, v1920, v1935);
+            let v1940 = b.extract(v1921, 63, Width::new(1));
+            let v1941 = b.konst(Width::new(1), 0x0);
+            let v1942 = b.cmp(CmpOp::Eq, v1940, v1941);
+            let v1946 = b.konst(Width::new(2), 0x2);
+            let v1947 = b.konst(Width::new(2), 0x0);
+            let v1948 = b.select(v1942, v1946, v1947);
+            let v1949 = b.konst(Width::new(2), 0x2);
+            let v1950 = b.select(v1936, v1949, v1948);
+            let v1951 = b.select(v1923, v1932, v1950);
+            let v1952 = b.zext(v1951, Width::new(16));
+            let v1953 = b.konst(Width::new(128), 0u128);
+            let v1954 = b.bin(BinOp::Shl, v1952, v1953);
+            let v1955 = b.bin(BinOp::Or, v1919, v1954);
+            let v1957 = b.select(v1917, v1955, v1912);
+            let v1958 = b.konst(Width::new(128), 2u128);
+            let v1959 = b.bin(BinOp::LShr, v1957, v1958);
+            let v1960 = b.extract(v1959, 0, Width::new(2));
+            let v1961 = b.konst(Width::new(2), 0x3);
+            let v1962 = b.cmp(CmpOp::Ne, v1960, v1961);
+            let v1963 = b.konst(Width::new(16), 0xfff3);
+            let v1964 = b.bin(BinOp::And, v1957, v1963);
+            let v1965 = b.extract(v1682, 64, Width::new(15));
+            let v1966 = b.extract(v1682, 0, Width::new(64));
+            let v1967 = b.konst(Width::new(15), 0x0);
+            let v1968 = b.cmp(CmpOp::Eq, v1965, v1967);
+            let v1970 = b.konst(Width::new(64), 0x0);
+            let v1971 = b.cmp(CmpOp::Eq, v1966, v1970);
+            let v1975 = b.konst(Width::new(2), 0x1);
+            let v1976 = b.konst(Width::new(2), 0x2);
+            let v1977 = b.select(v1971, v1975, v1976);
+            let v1980 = b.konst(Width::new(15), 0x7fff);
+            let v1981 = b.cmp(CmpOp::Eq, v1965, v1980);
+            let v1985 = b.extract(v1966, 63, Width::new(1));
+            let v1986 = b.konst(Width::new(1), 0x0);
+            let v1987 = b.cmp(CmpOp::Eq, v1985, v1986);
+            let v1991 = b.konst(Width::new(2), 0x2);
+            let v1992 = b.konst(Width::new(2), 0x0);
+            let v1993 = b.select(v1987, v1991, v1992);
+            let v1994 = b.konst(Width::new(2), 0x2);
+            let v1995 = b.select(v1981, v1994, v1993);
+            let v1996 = b.select(v1968, v1977, v1995);
+            let v1997 = b.zext(v1996, Width::new(16));
+            let v1998 = b.konst(Width::new(128), 2u128);
+            let v1999 = b.bin(BinOp::Shl, v1997, v1998);
+            let v2000 = b.bin(BinOp::Or, v1964, v1999);
+            let v2002 = b.select(v1962, v2000, v1957);
+            let v2003 = b.konst(Width::new(128), 4u128);
+            let v2004 = b.bin(BinOp::LShr, v2002, v2003);
+            let v2005 = b.extract(v2004, 0, Width::new(2));
+            let v2006 = b.konst(Width::new(2), 0x3);
+            let v2007 = b.cmp(CmpOp::Ne, v2005, v2006);
+            let v2008 = b.konst(Width::new(16), 0xffcf);
+            let v2009 = b.bin(BinOp::And, v2002, v2008);
+            let v2010 = b.extract(v1683, 64, Width::new(15));
+            let v2011 = b.extract(v1683, 0, Width::new(64));
+            let v2012 = b.konst(Width::new(15), 0x0);
+            let v2013 = b.cmp(CmpOp::Eq, v2010, v2012);
+            let v2015 = b.konst(Width::new(64), 0x0);
+            let v2016 = b.cmp(CmpOp::Eq, v2011, v2015);
+            let v2020 = b.konst(Width::new(2), 0x1);
+            let v2021 = b.konst(Width::new(2), 0x2);
+            let v2022 = b.select(v2016, v2020, v2021);
+            let v2025 = b.konst(Width::new(15), 0x7fff);
+            let v2026 = b.cmp(CmpOp::Eq, v2010, v2025);
+            let v2030 = b.extract(v2011, 63, Width::new(1));
+            let v2031 = b.konst(Width::new(1), 0x0);
+            let v2032 = b.cmp(CmpOp::Eq, v2030, v2031);
+            let v2036 = b.konst(Width::new(2), 0x2);
+            let v2037 = b.konst(Width::new(2), 0x0);
+            let v2038 = b.select(v2032, v2036, v2037);
+            let v2039 = b.konst(Width::new(2), 0x2);
+            let v2040 = b.select(v2026, v2039, v2038);
+            let v2041 = b.select(v2013, v2022, v2040);
+            let v2042 = b.zext(v2041, Width::new(16));
+            let v2043 = b.konst(Width::new(128), 4u128);
+            let v2044 = b.bin(BinOp::Shl, v2042, v2043);
+            let v2045 = b.bin(BinOp::Or, v2009, v2044);
+            let v2047 = b.select(v2007, v2045, v2002);
+            let v2048 = b.konst(Width::new(128), 6u128);
+            let v2049 = b.bin(BinOp::LShr, v2047, v2048);
+            let v2050 = b.extract(v2049, 0, Width::new(2));
+            let v2051 = b.konst(Width::new(2), 0x3);
+            let v2052 = b.cmp(CmpOp::Ne, v2050, v2051);
+            let v2053 = b.konst(Width::new(16), 0xff3f);
+            let v2054 = b.bin(BinOp::And, v2047, v2053);
+            let v2055 = b.extract(v1684, 64, Width::new(15));
+            let v2056 = b.extract(v1684, 0, Width::new(64));
+            let v2057 = b.konst(Width::new(15), 0x0);
+            let v2058 = b.cmp(CmpOp::Eq, v2055, v2057);
+            let v2060 = b.konst(Width::new(64), 0x0);
+            let v2061 = b.cmp(CmpOp::Eq, v2056, v2060);
+            let v2065 = b.konst(Width::new(2), 0x1);
+            let v2066 = b.konst(Width::new(2), 0x2);
+            let v2067 = b.select(v2061, v2065, v2066);
+            let v2070 = b.konst(Width::new(15), 0x7fff);
+            let v2071 = b.cmp(CmpOp::Eq, v2055, v2070);
+            let v2075 = b.extract(v2056, 63, Width::new(1));
+            let v2076 = b.konst(Width::new(1), 0x0);
+            let v2077 = b.cmp(CmpOp::Eq, v2075, v2076);
+            let v2081 = b.konst(Width::new(2), 0x2);
+            let v2082 = b.konst(Width::new(2), 0x0);
+            let v2083 = b.select(v2077, v2081, v2082);
+            let v2084 = b.konst(Width::new(2), 0x2);
+            let v2085 = b.select(v2071, v2084, v2083);
+            let v2086 = b.select(v2058, v2067, v2085);
+            let v2087 = b.zext(v2086, Width::new(16));
+            let v2088 = b.konst(Width::new(128), 6u128);
+            let v2089 = b.bin(BinOp::Shl, v2087, v2088);
+            let v2090 = b.bin(BinOp::Or, v2054, v2089);
+            let v2092 = b.select(v2052, v2090, v2047);
+            let v2093 = b.konst(Width::new(128), 8u128);
+            let v2094 = b.bin(BinOp::LShr, v2092, v2093);
+            let v2095 = b.extract(v2094, 0, Width::new(2));
+            let v2096 = b.konst(Width::new(2), 0x3);
+            let v2097 = b.cmp(CmpOp::Ne, v2095, v2096);
+            let v2098 = b.konst(Width::new(16), 0xfcff);
+            let v2099 = b.bin(BinOp::And, v2092, v2098);
+            let v2100 = b.extract(v1685, 64, Width::new(15));
+            let v2101 = b.extract(v1685, 0, Width::new(64));
+            let v2102 = b.konst(Width::new(15), 0x0);
+            let v2103 = b.cmp(CmpOp::Eq, v2100, v2102);
+            let v2105 = b.konst(Width::new(64), 0x0);
+            let v2106 = b.cmp(CmpOp::Eq, v2101, v2105);
+            let v2110 = b.konst(Width::new(2), 0x1);
+            let v2111 = b.konst(Width::new(2), 0x2);
+            let v2112 = b.select(v2106, v2110, v2111);
+            let v2115 = b.konst(Width::new(15), 0x7fff);
+            let v2116 = b.cmp(CmpOp::Eq, v2100, v2115);
+            let v2120 = b.extract(v2101, 63, Width::new(1));
+            let v2121 = b.konst(Width::new(1), 0x0);
+            let v2122 = b.cmp(CmpOp::Eq, v2120, v2121);
+            let v2126 = b.konst(Width::new(2), 0x2);
+            let v2127 = b.konst(Width::new(2), 0x0);
+            let v2128 = b.select(v2122, v2126, v2127);
+            let v2129 = b.konst(Width::new(2), 0x2);
+            let v2130 = b.select(v2116, v2129, v2128);
+            let v2131 = b.select(v2103, v2112, v2130);
+            let v2132 = b.zext(v2131, Width::new(16));
+            let v2133 = b.konst(Width::new(128), 8u128);
+            let v2134 = b.bin(BinOp::Shl, v2132, v2133);
+            let v2135 = b.bin(BinOp::Or, v2099, v2134);
+            let v2137 = b.select(v2097, v2135, v2092);
+            let v2138 = b.konst(Width::new(128), 10u128);
+            let v2139 = b.bin(BinOp::LShr, v2137, v2138);
+            let v2140 = b.extract(v2139, 0, Width::new(2));
+            let v2141 = b.konst(Width::new(2), 0x3);
+            let v2142 = b.cmp(CmpOp::Ne, v2140, v2141);
+            let v2143 = b.konst(Width::new(16), 0xf3ff);
+            let v2144 = b.bin(BinOp::And, v2137, v2143);
+            let v2145 = b.extract(v1686, 64, Width::new(15));
+            let v2146 = b.extract(v1686, 0, Width::new(64));
+            let v2147 = b.konst(Width::new(15), 0x0);
+            let v2148 = b.cmp(CmpOp::Eq, v2145, v2147);
+            let v2150 = b.konst(Width::new(64), 0x0);
+            let v2151 = b.cmp(CmpOp::Eq, v2146, v2150);
+            let v2155 = b.konst(Width::new(2), 0x1);
+            let v2156 = b.konst(Width::new(2), 0x2);
+            let v2157 = b.select(v2151, v2155, v2156);
+            let v2160 = b.konst(Width::new(15), 0x7fff);
+            let v2161 = b.cmp(CmpOp::Eq, v2145, v2160);
+            let v2165 = b.extract(v2146, 63, Width::new(1));
+            let v2166 = b.konst(Width::new(1), 0x0);
+            let v2167 = b.cmp(CmpOp::Eq, v2165, v2166);
+            let v2171 = b.konst(Width::new(2), 0x2);
+            let v2172 = b.konst(Width::new(2), 0x0);
+            let v2173 = b.select(v2167, v2171, v2172);
+            let v2174 = b.konst(Width::new(2), 0x2);
+            let v2175 = b.select(v2161, v2174, v2173);
+            let v2176 = b.select(v2148, v2157, v2175);
+            let v2177 = b.zext(v2176, Width::new(16));
+            let v2178 = b.konst(Width::new(128), 10u128);
+            let v2179 = b.bin(BinOp::Shl, v2177, v2178);
+            let v2180 = b.bin(BinOp::Or, v2144, v2179);
+            let v2182 = b.select(v2142, v2180, v2137);
+            let v2183 = b.konst(Width::new(128), 12u128);
+            let v2184 = b.bin(BinOp::LShr, v2182, v2183);
+            let v2185 = b.extract(v2184, 0, Width::new(2));
+            let v2186 = b.konst(Width::new(2), 0x3);
+            let v2187 = b.cmp(CmpOp::Ne, v2185, v2186);
+            let v2188 = b.konst(Width::new(16), 0xcfff);
+            let v2189 = b.bin(BinOp::And, v2182, v2188);
+            let v2190 = b.extract(v1687, 64, Width::new(15));
+            let v2191 = b.extract(v1687, 0, Width::new(64));
+            let v2192 = b.konst(Width::new(15), 0x0);
+            let v2193 = b.cmp(CmpOp::Eq, v2190, v2192);
+            let v2195 = b.konst(Width::new(64), 0x0);
+            let v2196 = b.cmp(CmpOp::Eq, v2191, v2195);
+            let v2200 = b.konst(Width::new(2), 0x1);
+            let v2201 = b.konst(Width::new(2), 0x2);
+            let v2202 = b.select(v2196, v2200, v2201);
+            let v2205 = b.konst(Width::new(15), 0x7fff);
+            let v2206 = b.cmp(CmpOp::Eq, v2190, v2205);
+            let v2210 = b.extract(v2191, 63, Width::new(1));
+            let v2211 = b.konst(Width::new(1), 0x0);
+            let v2212 = b.cmp(CmpOp::Eq, v2210, v2211);
+            let v2216 = b.konst(Width::new(2), 0x2);
+            let v2217 = b.konst(Width::new(2), 0x0);
+            let v2218 = b.select(v2212, v2216, v2217);
+            let v2219 = b.konst(Width::new(2), 0x2);
+            let v2220 = b.select(v2206, v2219, v2218);
+            let v2221 = b.select(v2193, v2202, v2220);
+            let v2222 = b.zext(v2221, Width::new(16));
+            let v2223 = b.konst(Width::new(128), 12u128);
+            let v2224 = b.bin(BinOp::Shl, v2222, v2223);
+            let v2225 = b.bin(BinOp::Or, v2189, v2224);
+            let v2227 = b.select(v2187, v2225, v2182);
+            let v2228 = b.konst(Width::new(128), 14u128);
+            let v2229 = b.bin(BinOp::LShr, v2227, v2228);
+            let v2230 = b.extract(v2229, 0, Width::new(2));
+            let v2231 = b.konst(Width::new(2), 0x3);
+            let v2232 = b.cmp(CmpOp::Ne, v2230, v2231);
+            let v2233 = b.konst(Width::new(16), 0x3fff);
+            let v2234 = b.bin(BinOp::And, v2227, v2233);
+            let v2235 = b.extract(v1688, 64, Width::new(15));
+            let v2236 = b.extract(v1688, 0, Width::new(64));
+            let v2237 = b.konst(Width::new(15), 0x0);
+            let v2238 = b.cmp(CmpOp::Eq, v2235, v2237);
+            let v2240 = b.konst(Width::new(64), 0x0);
+            let v2241 = b.cmp(CmpOp::Eq, v2236, v2240);
+            let v2245 = b.konst(Width::new(2), 0x1);
+            let v2246 = b.konst(Width::new(2), 0x2);
+            let v2247 = b.select(v2241, v2245, v2246);
+            let v2250 = b.konst(Width::new(15), 0x7fff);
+            let v2251 = b.cmp(CmpOp::Eq, v2235, v2250);
+            let v2255 = b.extract(v2236, 63, Width::new(1));
+            let v2256 = b.konst(Width::new(1), 0x0);
+            let v2257 = b.cmp(CmpOp::Eq, v2255, v2256);
+            let v2261 = b.konst(Width::new(2), 0x2);
+            let v2262 = b.konst(Width::new(2), 0x0);
+            let v2263 = b.select(v2257, v2261, v2262);
+            let v2264 = b.konst(Width::new(2), 0x2);
+            let v2265 = b.select(v2251, v2264, v2263);
+            let v2266 = b.select(v2238, v2247, v2265);
+            let v2267 = b.zext(v2266, Width::new(16));
+            let v2268 = b.konst(Width::new(128), 14u128);
+            let v2269 = b.bin(BinOp::Shl, v2267, v2268);
+            let v2270 = b.bin(BinOp::Or, v2234, v2269);
+            let v2272 = b.select(v2232, v2270, v2227);
+            let v2273 = st.get(b, regs::FSW);
+            let v2274 = st.get(b, regs::FCW);
+            let v2275 = b.concat(v2273, v2274);
+            let v2276 = b.concat(v2272, v2275);
+            let v2277 = b.concat(v1911, v2276);
+            let v2278 = b.concat(v1909, v2277);
+            let v2279 = b.concat(v1908, v2278);
+            let v2280 = b.concat(v1906, v2279);
+            let v2281 = st.seg_base(b, (s20) as u32);
+            let v2282 = b.bin(BinOp::Add, v21, v2281);
+            let v2283 = b.extract(v2282, 0, Width::new(32));
+            let v2284 = b.zext(v2283, Width::new(64));
             let a2285 = {
-                let k = b.konst(Width::new(64), 20u128);
-                b.add(v2282, k)
+                let k = b.konst(Width::new(64), 0u128);
+                b.add(v2284, k)
             };
-            if s1671 {
-                st.store(b, a2285, v1847, None);
+            if s1673 {
+                st.store(b, a2285, v2280, None);
             }
             let a2286 = {
-                let k = b.konst(Width::new(64), 30u128);
-                b.add(v2282, k)
+                let k = b.konst(Width::new(64), 14u128);
+                b.add(v2284, k)
             };
-            if s1671 {
-                st.store(b, a2286, v1819, None);
+            if s1673 {
+                st.store(b, a2286, v1709, None);
             }
             let a2287 = {
-                let k = b.konst(Width::new(64), 40u128);
-                b.add(v2282, k)
+                let k = b.konst(Width::new(64), 24u128);
+                b.add(v2284, k)
             };
-            if s1671 {
-                st.store(b, a2287, v1791, None);
+            if s1673 {
+                st.store(b, a2287, v1737, None);
             }
             let a2288 = {
-                let k = b.konst(Width::new(64), 50u128);
-                b.add(v2282, k)
+                let k = b.konst(Width::new(64), 34u128);
+                b.add(v2284, k)
             };
-            if s1671 {
-                st.store(b, a2288, v1763, None);
+            if s1673 {
+                st.store(b, a2288, v1765, None);
             }
             let a2289 = {
-                let k = b.konst(Width::new(64), 60u128);
-                b.add(v2282, k)
+                let k = b.konst(Width::new(64), 44u128);
+                b.add(v2284, k)
             };
-            if s1671 {
-                st.store(b, a2289, v1735, None);
+            if s1673 {
+                st.store(b, a2289, v1793, None);
             }
             let a2290 = {
-                let k = b.konst(Width::new(64), 70u128);
-                b.add(v2282, k)
+                let k = b.konst(Width::new(64), 54u128);
+                b.add(v2284, k)
             };
-            if s1671 {
-                st.store(b, a2290, v1707, None);
+            if s1673 {
+                st.store(b, a2290, v1821, None);
             }
             let a2291 = {
-                let k = b.konst(Width::new(64), 80u128);
-                b.add(v2282, k)
+                let k = b.konst(Width::new(64), 64u128);
+                b.add(v2284, k)
             };
-            if s1671 {
-                st.store(b, a2291, v2278, None);
+            if s1673 {
+                st.store(b, a2291, v1849, None);
             }
-            let s2292: bool = !s1670;
-            let s2293: bool = s1665 && s2292;
-            let v2294 = st.get(b, regs::FSW);
-            let v2295 = b.extract(v2294, 11, Width::new(3));
-            let v2296 = b.zext(v2295, Width::W128);
-            let v2297 = b.konst(Width::new(128), 0u128);
-            let v2298 = b.bin(BinOp::Add, v2296, v2297);
-            let v2299 = b.extract(v2298, 0, Width::new(3));
-            let v2300 = b.zext(v2299, Width::W128);
-            let v2301 = st.get(b, regs::st(0));
-            let v2302 = st.get(b, regs::st(1));
-            let v2303 = st.get(b, regs::st(2));
-            let v2304 = st.get(b, regs::st(3));
-            let v2305 = st.get(b, regs::st(4));
-            let v2306 = st.get(b, regs::st(5));
-            let v2307 = st.get(b, regs::st(6));
-            let v2308 = st.get(b, regs::st(7));
-            let v2309 = b.konst(Width::new(128), 6u128);
-            let v2310 = b.cmp(CmpOp::Eq, v2300, v2309);
-            let v2311 = b.select(v2310, v2307, v2308);
-            let v2312 = b.konst(Width::new(128), 5u128);
-            let v2313 = b.cmp(CmpOp::Eq, v2300, v2312);
-            let v2314 = b.select(v2313, v2306, v2311);
-            let v2315 = b.konst(Width::new(128), 4u128);
-            let v2316 = b.cmp(CmpOp::Eq, v2300, v2315);
-            let v2317 = b.select(v2316, v2305, v2314);
-            let v2318 = b.konst(Width::new(128), 3u128);
-            let v2319 = b.cmp(CmpOp::Eq, v2300, v2318);
-            let v2320 = b.select(v2319, v2304, v2317);
-            let v2321 = b.konst(Width::new(128), 2u128);
-            let v2322 = b.cmp(CmpOp::Eq, v2300, v2321);
-            let v2323 = b.select(v2322, v2303, v2320);
-            let v2324 = b.konst(Width::new(128), 1u128);
-            let v2325 = b.cmp(CmpOp::Eq, v2300, v2324);
-            let v2326 = b.select(v2325, v2302, v2323);
-            let v2327 = b.konst(Width::new(128), 0u128);
-            let v2328 = b.cmp(CmpOp::Eq, v2300, v2327);
-            let v2329 = b.select(v2328, v2301, v2326);
-            let v2330 = st.get(b, regs::FSW);
-            let v2331 = b.extract(v2330, 11, Width::new(3));
-            let v2332 = b.zext(v2331, Width::W128);
-            let v2333 = b.konst(Width::new(128), 1u128);
-            let v2334 = b.bin(BinOp::Add, v2332, v2333);
-            let v2335 = b.extract(v2334, 0, Width::new(3));
-            let v2336 = b.zext(v2335, Width::W128);
-            let v2337 = b.konst(Width::new(128), 6u128);
-            let v2338 = b.cmp(CmpOp::Eq, v2336, v2337);
-            let v2339 = b.select(v2338, v2307, v2308);
-            let v2340 = b.konst(Width::new(128), 5u128);
-            let v2341 = b.cmp(CmpOp::Eq, v2336, v2340);
-            let v2342 = b.select(v2341, v2306, v2339);
-            let v2343 = b.konst(Width::new(128), 4u128);
-            let v2344 = b.cmp(CmpOp::Eq, v2336, v2343);
-            let v2345 = b.select(v2344, v2305, v2342);
-            let v2346 = b.konst(Width::new(128), 3u128);
-            let v2347 = b.cmp(CmpOp::Eq, v2336, v2346);
-            let v2348 = b.select(v2347, v2304, v2345);
-            let v2349 = b.konst(Width::new(128), 2u128);
-            let v2350 = b.cmp(CmpOp::Eq, v2336, v2349);
-            let v2351 = b.select(v2350, v2303, v2348);
-            let v2352 = b.konst(Width::new(128), 1u128);
-            let v2353 = b.cmp(CmpOp::Eq, v2336, v2352);
-            let v2354 = b.select(v2353, v2302, v2351);
-            let v2355 = b.konst(Width::new(128), 0u128);
-            let v2356 = b.cmp(CmpOp::Eq, v2336, v2355);
-            let v2357 = b.select(v2356, v2301, v2354);
-            let v2358 = st.get(b, regs::FSW);
-            let v2359 = b.extract(v2358, 11, Width::new(3));
-            let v2360 = b.zext(v2359, Width::W128);
-            let v2361 = b.konst(Width::new(128), 2u128);
-            let v2362 = b.bin(BinOp::Add, v2360, v2361);
-            let v2363 = b.extract(v2362, 0, Width::new(3));
-            let v2364 = b.zext(v2363, Width::W128);
-            let v2365 = b.konst(Width::new(128), 6u128);
-            let v2366 = b.cmp(CmpOp::Eq, v2364, v2365);
-            let v2367 = b.select(v2366, v2307, v2308);
-            let v2368 = b.konst(Width::new(128), 5u128);
-            let v2369 = b.cmp(CmpOp::Eq, v2364, v2368);
-            let v2370 = b.select(v2369, v2306, v2367);
-            let v2371 = b.konst(Width::new(128), 4u128);
-            let v2372 = b.cmp(CmpOp::Eq, v2364, v2371);
-            let v2373 = b.select(v2372, v2305, v2370);
-            let v2374 = b.konst(Width::new(128), 3u128);
-            let v2375 = b.cmp(CmpOp::Eq, v2364, v2374);
-            let v2376 = b.select(v2375, v2304, v2373);
-            let v2377 = b.konst(Width::new(128), 2u128);
-            let v2378 = b.cmp(CmpOp::Eq, v2364, v2377);
-            let v2379 = b.select(v2378, v2303, v2376);
-            let v2380 = b.konst(Width::new(128), 1u128);
-            let v2381 = b.cmp(CmpOp::Eq, v2364, v2380);
-            let v2382 = b.select(v2381, v2302, v2379);
-            let v2383 = b.konst(Width::new(128), 0u128);
-            let v2384 = b.cmp(CmpOp::Eq, v2364, v2383);
-            let v2385 = b.select(v2384, v2301, v2382);
-            let v2386 = st.get(b, regs::FSW);
-            let v2387 = b.extract(v2386, 11, Width::new(3));
-            let v2388 = b.zext(v2387, Width::W128);
-            let v2389 = b.konst(Width::new(128), 3u128);
-            let v2390 = b.bin(BinOp::Add, v2388, v2389);
-            let v2391 = b.extract(v2390, 0, Width::new(3));
-            let v2392 = b.zext(v2391, Width::W128);
-            let v2393 = b.konst(Width::new(128), 6u128);
-            let v2394 = b.cmp(CmpOp::Eq, v2392, v2393);
-            let v2395 = b.select(v2394, v2307, v2308);
-            let v2396 = b.konst(Width::new(128), 5u128);
-            let v2397 = b.cmp(CmpOp::Eq, v2392, v2396);
-            let v2398 = b.select(v2397, v2306, v2395);
-            let v2399 = b.konst(Width::new(128), 4u128);
-            let v2400 = b.cmp(CmpOp::Eq, v2392, v2399);
-            let v2401 = b.select(v2400, v2305, v2398);
-            let v2402 = b.konst(Width::new(128), 3u128);
-            let v2403 = b.cmp(CmpOp::Eq, v2392, v2402);
-            let v2404 = b.select(v2403, v2304, v2401);
-            let v2405 = b.konst(Width::new(128), 2u128);
-            let v2406 = b.cmp(CmpOp::Eq, v2392, v2405);
-            let v2407 = b.select(v2406, v2303, v2404);
-            let v2408 = b.konst(Width::new(128), 1u128);
-            let v2409 = b.cmp(CmpOp::Eq, v2392, v2408);
-            let v2410 = b.select(v2409, v2302, v2407);
-            let v2411 = b.konst(Width::new(128), 0u128);
-            let v2412 = b.cmp(CmpOp::Eq, v2392, v2411);
-            let v2413 = b.select(v2412, v2301, v2410);
-            let v2414 = st.get(b, regs::FSW);
-            let v2415 = b.extract(v2414, 11, Width::new(3));
-            let v2416 = b.zext(v2415, Width::W128);
-            let v2417 = b.konst(Width::new(128), 4u128);
-            let v2418 = b.bin(BinOp::Add, v2416, v2417);
-            let v2419 = b.extract(v2418, 0, Width::new(3));
-            let v2420 = b.zext(v2419, Width::W128);
-            let v2421 = b.konst(Width::new(128), 6u128);
-            let v2422 = b.cmp(CmpOp::Eq, v2420, v2421);
-            let v2423 = b.select(v2422, v2307, v2308);
-            let v2424 = b.konst(Width::new(128), 5u128);
-            let v2425 = b.cmp(CmpOp::Eq, v2420, v2424);
-            let v2426 = b.select(v2425, v2306, v2423);
-            let v2427 = b.konst(Width::new(128), 4u128);
-            let v2428 = b.cmp(CmpOp::Eq, v2420, v2427);
-            let v2429 = b.select(v2428, v2305, v2426);
-            let v2430 = b.konst(Width::new(128), 3u128);
-            let v2431 = b.cmp(CmpOp::Eq, v2420, v2430);
-            let v2432 = b.select(v2431, v2304, v2429);
-            let v2433 = b.konst(Width::new(128), 2u128);
-            let v2434 = b.cmp(CmpOp::Eq, v2420, v2433);
-            let v2435 = b.select(v2434, v2303, v2432);
-            let v2436 = b.konst(Width::new(128), 1u128);
-            let v2437 = b.cmp(CmpOp::Eq, v2420, v2436);
-            let v2438 = b.select(v2437, v2302, v2435);
-            let v2439 = b.konst(Width::new(128), 0u128);
-            let v2440 = b.cmp(CmpOp::Eq, v2420, v2439);
-            let v2441 = b.select(v2440, v2301, v2438);
-            let v2442 = st.get(b, regs::FSW);
-            let v2443 = b.extract(v2442, 11, Width::new(3));
-            let v2444 = b.zext(v2443, Width::W128);
-            let v2445 = b.konst(Width::new(128), 5u128);
-            let v2446 = b.bin(BinOp::Add, v2444, v2445);
-            let v2447 = b.extract(v2446, 0, Width::new(3));
-            let v2448 = b.zext(v2447, Width::W128);
-            let v2449 = b.konst(Width::new(128), 6u128);
-            let v2450 = b.cmp(CmpOp::Eq, v2448, v2449);
-            let v2451 = b.select(v2450, v2307, v2308);
-            let v2452 = b.konst(Width::new(128), 5u128);
-            let v2453 = b.cmp(CmpOp::Eq, v2448, v2452);
-            let v2454 = b.select(v2453, v2306, v2451);
-            let v2455 = b.konst(Width::new(128), 4u128);
-            let v2456 = b.cmp(CmpOp::Eq, v2448, v2455);
-            let v2457 = b.select(v2456, v2305, v2454);
-            let v2458 = b.konst(Width::new(128), 3u128);
-            let v2459 = b.cmp(CmpOp::Eq, v2448, v2458);
-            let v2460 = b.select(v2459, v2304, v2457);
-            let v2461 = b.konst(Width::new(128), 2u128);
-            let v2462 = b.cmp(CmpOp::Eq, v2448, v2461);
-            let v2463 = b.select(v2462, v2303, v2460);
-            let v2464 = b.konst(Width::new(128), 1u128);
-            let v2465 = b.cmp(CmpOp::Eq, v2448, v2464);
-            let v2466 = b.select(v2465, v2302, v2463);
-            let v2467 = b.konst(Width::new(128), 0u128);
-            let v2468 = b.cmp(CmpOp::Eq, v2448, v2467);
-            let v2469 = b.select(v2468, v2301, v2466);
-            let v2470 = st.get(b, regs::FSW);
-            let v2471 = b.extract(v2470, 11, Width::new(3));
-            let v2472 = b.zext(v2471, Width::W128);
-            let v2473 = b.konst(Width::new(128), 6u128);
-            let v2474 = b.bin(BinOp::Add, v2472, v2473);
-            let v2475 = b.extract(v2474, 0, Width::new(3));
-            let v2476 = b.zext(v2475, Width::W128);
-            let v2477 = b.konst(Width::new(128), 6u128);
-            let v2478 = b.cmp(CmpOp::Eq, v2476, v2477);
-            let v2479 = b.select(v2478, v2307, v2308);
-            let v2480 = b.konst(Width::new(128), 5u128);
-            let v2481 = b.cmp(CmpOp::Eq, v2476, v2480);
-            let v2482 = b.select(v2481, v2306, v2479);
-            let v2483 = b.konst(Width::new(128), 4u128);
-            let v2484 = b.cmp(CmpOp::Eq, v2476, v2483);
-            let v2485 = b.select(v2484, v2305, v2482);
-            let v2486 = b.konst(Width::new(128), 3u128);
-            let v2487 = b.cmp(CmpOp::Eq, v2476, v2486);
-            let v2488 = b.select(v2487, v2304, v2485);
-            let v2489 = b.konst(Width::new(128), 2u128);
-            let v2490 = b.cmp(CmpOp::Eq, v2476, v2489);
-            let v2491 = b.select(v2490, v2303, v2488);
-            let v2492 = b.konst(Width::new(128), 1u128);
-            let v2493 = b.cmp(CmpOp::Eq, v2476, v2492);
-            let v2494 = b.select(v2493, v2302, v2491);
-            let v2495 = b.konst(Width::new(128), 0u128);
-            let v2496 = b.cmp(CmpOp::Eq, v2476, v2495);
-            let v2497 = b.select(v2496, v2301, v2494);
-            let v2498 = st.get(b, regs::FSW);
-            let v2499 = b.extract(v2498, 11, Width::new(3));
-            let v2500 = b.zext(v2499, Width::W128);
-            let v2501 = b.konst(Width::new(128), 7u128);
-            let v2502 = b.bin(BinOp::Add, v2500, v2501);
-            let v2503 = b.extract(v2502, 0, Width::new(3));
-            let v2504 = b.zext(v2503, Width::W128);
-            let v2505 = b.konst(Width::new(128), 6u128);
-            let v2506 = b.cmp(CmpOp::Eq, v2504, v2505);
-            let v2507 = b.select(v2506, v2307, v2308);
-            let v2508 = b.konst(Width::new(128), 5u128);
-            let v2509 = b.cmp(CmpOp::Eq, v2504, v2508);
-            let v2510 = b.select(v2509, v2306, v2507);
-            let v2511 = b.konst(Width::new(128), 4u128);
-            let v2512 = b.cmp(CmpOp::Eq, v2504, v2511);
-            let v2513 = b.select(v2512, v2305, v2510);
-            let v2514 = b.konst(Width::new(128), 3u128);
-            let v2515 = b.cmp(CmpOp::Eq, v2504, v2514);
-            let v2516 = b.select(v2515, v2304, v2513);
-            let v2517 = b.konst(Width::new(128), 2u128);
-            let v2518 = b.cmp(CmpOp::Eq, v2504, v2517);
-            let v2519 = b.select(v2518, v2303, v2516);
-            let v2520 = b.konst(Width::new(128), 1u128);
-            let v2521 = b.cmp(CmpOp::Eq, v2504, v2520);
-            let v2522 = b.select(v2521, v2302, v2519);
-            let v2523 = b.konst(Width::new(128), 0u128);
-            let v2524 = b.cmp(CmpOp::Eq, v2504, v2523);
-            let v2525 = b.select(v2524, v2301, v2522);
-            let v2526 = st.get(b, regs::FCW);
-            if s2293 {
+            let a2292 = {
+                let k = b.konst(Width::new(64), 74u128);
+                b.add(v2284, k)
+            };
+            if s1673 {
+                st.store(b, a2292, v1877, None);
+            }
+            let a2293 = {
+                let k = b.konst(Width::new(64), 84u128);
+                b.add(v2284, k)
+            };
+            if s1673 {
+                st.store(b, a2293, v1905, None);
+            }
+            let s2294: bool = !s1672;
+            let s2295: bool = s1667 && s2294;
+            let v2296 = st.get(b, regs::FSW);
+            let v2297 = b.extract(v2296, 11, Width::new(3));
+            let v2298 = b.zext(v2297, Width::W128);
+            let v2299 = b.konst(Width::new(128), 0u128);
+            let v2300 = b.bin(BinOp::Add, v2298, v2299);
+            let v2301 = b.extract(v2300, 0, Width::new(3));
+            let v2302 = b.zext(v2301, Width::W128);
+            let v2303 = st.get(b, regs::st(0));
+            let v2304 = st.get(b, regs::st(1));
+            let v2305 = st.get(b, regs::st(2));
+            let v2306 = st.get(b, regs::st(3));
+            let v2307 = st.get(b, regs::st(4));
+            let v2308 = st.get(b, regs::st(5));
+            let v2309 = st.get(b, regs::st(6));
+            let v2310 = st.get(b, regs::st(7));
+            let v2311 = b.konst(Width::new(128), 6u128);
+            let v2312 = b.cmp(CmpOp::Eq, v2302, v2311);
+            let v2313 = b.select(v2312, v2309, v2310);
+            let v2314 = b.konst(Width::new(128), 5u128);
+            let v2315 = b.cmp(CmpOp::Eq, v2302, v2314);
+            let v2316 = b.select(v2315, v2308, v2313);
+            let v2317 = b.konst(Width::new(128), 4u128);
+            let v2318 = b.cmp(CmpOp::Eq, v2302, v2317);
+            let v2319 = b.select(v2318, v2307, v2316);
+            let v2320 = b.konst(Width::new(128), 3u128);
+            let v2321 = b.cmp(CmpOp::Eq, v2302, v2320);
+            let v2322 = b.select(v2321, v2306, v2319);
+            let v2323 = b.konst(Width::new(128), 2u128);
+            let v2324 = b.cmp(CmpOp::Eq, v2302, v2323);
+            let v2325 = b.select(v2324, v2305, v2322);
+            let v2326 = b.konst(Width::new(128), 1u128);
+            let v2327 = b.cmp(CmpOp::Eq, v2302, v2326);
+            let v2328 = b.select(v2327, v2304, v2325);
+            let v2329 = b.konst(Width::new(128), 0u128);
+            let v2330 = b.cmp(CmpOp::Eq, v2302, v2329);
+            let v2331 = b.select(v2330, v2303, v2328);
+            let v2332 = st.get(b, regs::FSW);
+            let v2333 = b.extract(v2332, 11, Width::new(3));
+            let v2334 = b.zext(v2333, Width::W128);
+            let v2335 = b.konst(Width::new(128), 1u128);
+            let v2336 = b.bin(BinOp::Add, v2334, v2335);
+            let v2337 = b.extract(v2336, 0, Width::new(3));
+            let v2338 = b.zext(v2337, Width::W128);
+            let v2339 = b.konst(Width::new(128), 6u128);
+            let v2340 = b.cmp(CmpOp::Eq, v2338, v2339);
+            let v2341 = b.select(v2340, v2309, v2310);
+            let v2342 = b.konst(Width::new(128), 5u128);
+            let v2343 = b.cmp(CmpOp::Eq, v2338, v2342);
+            let v2344 = b.select(v2343, v2308, v2341);
+            let v2345 = b.konst(Width::new(128), 4u128);
+            let v2346 = b.cmp(CmpOp::Eq, v2338, v2345);
+            let v2347 = b.select(v2346, v2307, v2344);
+            let v2348 = b.konst(Width::new(128), 3u128);
+            let v2349 = b.cmp(CmpOp::Eq, v2338, v2348);
+            let v2350 = b.select(v2349, v2306, v2347);
+            let v2351 = b.konst(Width::new(128), 2u128);
+            let v2352 = b.cmp(CmpOp::Eq, v2338, v2351);
+            let v2353 = b.select(v2352, v2305, v2350);
+            let v2354 = b.konst(Width::new(128), 1u128);
+            let v2355 = b.cmp(CmpOp::Eq, v2338, v2354);
+            let v2356 = b.select(v2355, v2304, v2353);
+            let v2357 = b.konst(Width::new(128), 0u128);
+            let v2358 = b.cmp(CmpOp::Eq, v2338, v2357);
+            let v2359 = b.select(v2358, v2303, v2356);
+            let v2360 = st.get(b, regs::FSW);
+            let v2361 = b.extract(v2360, 11, Width::new(3));
+            let v2362 = b.zext(v2361, Width::W128);
+            let v2363 = b.konst(Width::new(128), 2u128);
+            let v2364 = b.bin(BinOp::Add, v2362, v2363);
+            let v2365 = b.extract(v2364, 0, Width::new(3));
+            let v2366 = b.zext(v2365, Width::W128);
+            let v2367 = b.konst(Width::new(128), 6u128);
+            let v2368 = b.cmp(CmpOp::Eq, v2366, v2367);
+            let v2369 = b.select(v2368, v2309, v2310);
+            let v2370 = b.konst(Width::new(128), 5u128);
+            let v2371 = b.cmp(CmpOp::Eq, v2366, v2370);
+            let v2372 = b.select(v2371, v2308, v2369);
+            let v2373 = b.konst(Width::new(128), 4u128);
+            let v2374 = b.cmp(CmpOp::Eq, v2366, v2373);
+            let v2375 = b.select(v2374, v2307, v2372);
+            let v2376 = b.konst(Width::new(128), 3u128);
+            let v2377 = b.cmp(CmpOp::Eq, v2366, v2376);
+            let v2378 = b.select(v2377, v2306, v2375);
+            let v2379 = b.konst(Width::new(128), 2u128);
+            let v2380 = b.cmp(CmpOp::Eq, v2366, v2379);
+            let v2381 = b.select(v2380, v2305, v2378);
+            let v2382 = b.konst(Width::new(128), 1u128);
+            let v2383 = b.cmp(CmpOp::Eq, v2366, v2382);
+            let v2384 = b.select(v2383, v2304, v2381);
+            let v2385 = b.konst(Width::new(128), 0u128);
+            let v2386 = b.cmp(CmpOp::Eq, v2366, v2385);
+            let v2387 = b.select(v2386, v2303, v2384);
+            let v2388 = st.get(b, regs::FSW);
+            let v2389 = b.extract(v2388, 11, Width::new(3));
+            let v2390 = b.zext(v2389, Width::W128);
+            let v2391 = b.konst(Width::new(128), 3u128);
+            let v2392 = b.bin(BinOp::Add, v2390, v2391);
+            let v2393 = b.extract(v2392, 0, Width::new(3));
+            let v2394 = b.zext(v2393, Width::W128);
+            let v2395 = b.konst(Width::new(128), 6u128);
+            let v2396 = b.cmp(CmpOp::Eq, v2394, v2395);
+            let v2397 = b.select(v2396, v2309, v2310);
+            let v2398 = b.konst(Width::new(128), 5u128);
+            let v2399 = b.cmp(CmpOp::Eq, v2394, v2398);
+            let v2400 = b.select(v2399, v2308, v2397);
+            let v2401 = b.konst(Width::new(128), 4u128);
+            let v2402 = b.cmp(CmpOp::Eq, v2394, v2401);
+            let v2403 = b.select(v2402, v2307, v2400);
+            let v2404 = b.konst(Width::new(128), 3u128);
+            let v2405 = b.cmp(CmpOp::Eq, v2394, v2404);
+            let v2406 = b.select(v2405, v2306, v2403);
+            let v2407 = b.konst(Width::new(128), 2u128);
+            let v2408 = b.cmp(CmpOp::Eq, v2394, v2407);
+            let v2409 = b.select(v2408, v2305, v2406);
+            let v2410 = b.konst(Width::new(128), 1u128);
+            let v2411 = b.cmp(CmpOp::Eq, v2394, v2410);
+            let v2412 = b.select(v2411, v2304, v2409);
+            let v2413 = b.konst(Width::new(128), 0u128);
+            let v2414 = b.cmp(CmpOp::Eq, v2394, v2413);
+            let v2415 = b.select(v2414, v2303, v2412);
+            let v2416 = st.get(b, regs::FSW);
+            let v2417 = b.extract(v2416, 11, Width::new(3));
+            let v2418 = b.zext(v2417, Width::W128);
+            let v2419 = b.konst(Width::new(128), 4u128);
+            let v2420 = b.bin(BinOp::Add, v2418, v2419);
+            let v2421 = b.extract(v2420, 0, Width::new(3));
+            let v2422 = b.zext(v2421, Width::W128);
+            let v2423 = b.konst(Width::new(128), 6u128);
+            let v2424 = b.cmp(CmpOp::Eq, v2422, v2423);
+            let v2425 = b.select(v2424, v2309, v2310);
+            let v2426 = b.konst(Width::new(128), 5u128);
+            let v2427 = b.cmp(CmpOp::Eq, v2422, v2426);
+            let v2428 = b.select(v2427, v2308, v2425);
+            let v2429 = b.konst(Width::new(128), 4u128);
+            let v2430 = b.cmp(CmpOp::Eq, v2422, v2429);
+            let v2431 = b.select(v2430, v2307, v2428);
+            let v2432 = b.konst(Width::new(128), 3u128);
+            let v2433 = b.cmp(CmpOp::Eq, v2422, v2432);
+            let v2434 = b.select(v2433, v2306, v2431);
+            let v2435 = b.konst(Width::new(128), 2u128);
+            let v2436 = b.cmp(CmpOp::Eq, v2422, v2435);
+            let v2437 = b.select(v2436, v2305, v2434);
+            let v2438 = b.konst(Width::new(128), 1u128);
+            let v2439 = b.cmp(CmpOp::Eq, v2422, v2438);
+            let v2440 = b.select(v2439, v2304, v2437);
+            let v2441 = b.konst(Width::new(128), 0u128);
+            let v2442 = b.cmp(CmpOp::Eq, v2422, v2441);
+            let v2443 = b.select(v2442, v2303, v2440);
+            let v2444 = st.get(b, regs::FSW);
+            let v2445 = b.extract(v2444, 11, Width::new(3));
+            let v2446 = b.zext(v2445, Width::W128);
+            let v2447 = b.konst(Width::new(128), 5u128);
+            let v2448 = b.bin(BinOp::Add, v2446, v2447);
+            let v2449 = b.extract(v2448, 0, Width::new(3));
+            let v2450 = b.zext(v2449, Width::W128);
+            let v2451 = b.konst(Width::new(128), 6u128);
+            let v2452 = b.cmp(CmpOp::Eq, v2450, v2451);
+            let v2453 = b.select(v2452, v2309, v2310);
+            let v2454 = b.konst(Width::new(128), 5u128);
+            let v2455 = b.cmp(CmpOp::Eq, v2450, v2454);
+            let v2456 = b.select(v2455, v2308, v2453);
+            let v2457 = b.konst(Width::new(128), 4u128);
+            let v2458 = b.cmp(CmpOp::Eq, v2450, v2457);
+            let v2459 = b.select(v2458, v2307, v2456);
+            let v2460 = b.konst(Width::new(128), 3u128);
+            let v2461 = b.cmp(CmpOp::Eq, v2450, v2460);
+            let v2462 = b.select(v2461, v2306, v2459);
+            let v2463 = b.konst(Width::new(128), 2u128);
+            let v2464 = b.cmp(CmpOp::Eq, v2450, v2463);
+            let v2465 = b.select(v2464, v2305, v2462);
+            let v2466 = b.konst(Width::new(128), 1u128);
+            let v2467 = b.cmp(CmpOp::Eq, v2450, v2466);
+            let v2468 = b.select(v2467, v2304, v2465);
+            let v2469 = b.konst(Width::new(128), 0u128);
+            let v2470 = b.cmp(CmpOp::Eq, v2450, v2469);
+            let v2471 = b.select(v2470, v2303, v2468);
+            let v2472 = st.get(b, regs::FSW);
+            let v2473 = b.extract(v2472, 11, Width::new(3));
+            let v2474 = b.zext(v2473, Width::W128);
+            let v2475 = b.konst(Width::new(128), 6u128);
+            let v2476 = b.bin(BinOp::Add, v2474, v2475);
+            let v2477 = b.extract(v2476, 0, Width::new(3));
+            let v2478 = b.zext(v2477, Width::W128);
+            let v2479 = b.konst(Width::new(128), 6u128);
+            let v2480 = b.cmp(CmpOp::Eq, v2478, v2479);
+            let v2481 = b.select(v2480, v2309, v2310);
+            let v2482 = b.konst(Width::new(128), 5u128);
+            let v2483 = b.cmp(CmpOp::Eq, v2478, v2482);
+            let v2484 = b.select(v2483, v2308, v2481);
+            let v2485 = b.konst(Width::new(128), 4u128);
+            let v2486 = b.cmp(CmpOp::Eq, v2478, v2485);
+            let v2487 = b.select(v2486, v2307, v2484);
+            let v2488 = b.konst(Width::new(128), 3u128);
+            let v2489 = b.cmp(CmpOp::Eq, v2478, v2488);
+            let v2490 = b.select(v2489, v2306, v2487);
+            let v2491 = b.konst(Width::new(128), 2u128);
+            let v2492 = b.cmp(CmpOp::Eq, v2478, v2491);
+            let v2493 = b.select(v2492, v2305, v2490);
+            let v2494 = b.konst(Width::new(128), 1u128);
+            let v2495 = b.cmp(CmpOp::Eq, v2478, v2494);
+            let v2496 = b.select(v2495, v2304, v2493);
+            let v2497 = b.konst(Width::new(128), 0u128);
+            let v2498 = b.cmp(CmpOp::Eq, v2478, v2497);
+            let v2499 = b.select(v2498, v2303, v2496);
+            let v2500 = st.get(b, regs::FSW);
+            let v2501 = b.extract(v2500, 11, Width::new(3));
+            let v2502 = b.zext(v2501, Width::W128);
+            let v2503 = b.konst(Width::new(128), 7u128);
+            let v2504 = b.bin(BinOp::Add, v2502, v2503);
+            let v2505 = b.extract(v2504, 0, Width::new(3));
+            let v2506 = b.zext(v2505, Width::W128);
+            let v2507 = b.konst(Width::new(128), 6u128);
+            let v2508 = b.cmp(CmpOp::Eq, v2506, v2507);
+            let v2509 = b.select(v2508, v2309, v2310);
+            let v2510 = b.konst(Width::new(128), 5u128);
+            let v2511 = b.cmp(CmpOp::Eq, v2506, v2510);
+            let v2512 = b.select(v2511, v2308, v2509);
+            let v2513 = b.konst(Width::new(128), 4u128);
+            let v2514 = b.cmp(CmpOp::Eq, v2506, v2513);
+            let v2515 = b.select(v2514, v2307, v2512);
+            let v2516 = b.konst(Width::new(128), 3u128);
+            let v2517 = b.cmp(CmpOp::Eq, v2506, v2516);
+            let v2518 = b.select(v2517, v2306, v2515);
+            let v2519 = b.konst(Width::new(128), 2u128);
+            let v2520 = b.cmp(CmpOp::Eq, v2506, v2519);
+            let v2521 = b.select(v2520, v2305, v2518);
+            let v2522 = b.konst(Width::new(128), 1u128);
+            let v2523 = b.cmp(CmpOp::Eq, v2506, v2522);
+            let v2524 = b.select(v2523, v2304, v2521);
+            let v2525 = b.konst(Width::new(128), 0u128);
+            let v2526 = b.cmp(CmpOp::Eq, v2506, v2525);
+            let v2527 = b.select(v2526, v2303, v2524);
+            let v2528 = st.get(b, regs::FCW);
+            if s2295 {
                 st.unmeasured("OpDD/x87_save_env#0")?;
             }
-            let v2527 = st.undefined(b, 16);
-            let v2528 = st.get(b, regs::FSW);
-            let v2529 = b.concat(v2527, v2526);
-            if s2293 {
+            let v2529 = st.undefined(b, 16);
+            let v2530 = st.get(b, regs::FSW);
+            let v2531 = b.concat(v2529, v2528);
+            if s2295 {
                 st.unmeasured("OpDD/x87_save_env#1")?;
             }
-            let v2530 = st.undefined(b, 16);
-            let v2531 = b.concat(v2528, v2529);
-            let v2532 = st.get(b, regs::FTW);
-            let v2533 = b.konst(Width::new(128), 0u128);
-            let v2534 = b.bin(BinOp::LShr, v2532, v2533);
-            let v2535 = b.extract(v2534, 0, Width::new(2));
-            let v2536 = b.konst(Width::new(2), 0x3);
-            let v2537 = b.cmp(CmpOp::Ne, v2535, v2536);
-            let v2538 = b.konst(Width::new(16), 0xfffc);
-            let v2539 = b.bin(BinOp::And, v2532, v2538);
-            let v2540 = b.extract(v2301, 64, Width::new(15));
-            let v2541 = b.extract(v2301, 0, Width::new(64));
-            let v2542 = b.konst(Width::new(15), 0x0);
-            let v2543 = b.cmp(CmpOp::Eq, v2540, v2542);
-            let v2545 = b.konst(Width::new(64), 0x0);
-            let v2546 = b.cmp(CmpOp::Eq, v2541, v2545);
-            let v2550 = b.konst(Width::new(2), 0x1);
-            let v2551 = b.konst(Width::new(2), 0x2);
-            let v2552 = b.select(v2546, v2550, v2551);
-            let v2555 = b.konst(Width::new(15), 0x7fff);
-            let v2556 = b.cmp(CmpOp::Eq, v2540, v2555);
-            let v2560 = b.extract(v2541, 63, Width::new(1));
-            let v2561 = b.konst(Width::new(1), 0x0);
-            let v2562 = b.cmp(CmpOp::Eq, v2560, v2561);
-            let v2566 = b.konst(Width::new(2), 0x2);
-            let v2567 = b.konst(Width::new(2), 0x0);
-            let v2568 = b.select(v2562, v2566, v2567);
-            let v2569 = b.konst(Width::new(2), 0x2);
-            let v2570 = b.select(v2556, v2569, v2568);
-            let v2571 = b.select(v2543, v2552, v2570);
-            let v2572 = b.zext(v2571, Width::new(16));
-            let v2573 = b.konst(Width::new(128), 0u128);
-            let v2574 = b.bin(BinOp::Shl, v2572, v2573);
-            let v2575 = b.bin(BinOp::Or, v2539, v2574);
-            let v2577 = b.select(v2537, v2575, v2532);
-            let v2578 = b.konst(Width::new(128), 2u128);
-            let v2579 = b.bin(BinOp::LShr, v2577, v2578);
-            let v2580 = b.extract(v2579, 0, Width::new(2));
-            let v2581 = b.konst(Width::new(2), 0x3);
-            let v2582 = b.cmp(CmpOp::Ne, v2580, v2581);
-            let v2583 = b.konst(Width::new(16), 0xfff3);
-            let v2584 = b.bin(BinOp::And, v2577, v2583);
-            let v2585 = b.extract(v2302, 64, Width::new(15));
-            let v2586 = b.extract(v2302, 0, Width::new(64));
-            let v2587 = b.konst(Width::new(15), 0x0);
-            let v2588 = b.cmp(CmpOp::Eq, v2585, v2587);
-            let v2590 = b.konst(Width::new(64), 0x0);
-            let v2591 = b.cmp(CmpOp::Eq, v2586, v2590);
-            let v2595 = b.konst(Width::new(2), 0x1);
-            let v2596 = b.konst(Width::new(2), 0x2);
-            let v2597 = b.select(v2591, v2595, v2596);
-            let v2600 = b.konst(Width::new(15), 0x7fff);
-            let v2601 = b.cmp(CmpOp::Eq, v2585, v2600);
-            let v2605 = b.extract(v2586, 63, Width::new(1));
-            let v2606 = b.konst(Width::new(1), 0x0);
-            let v2607 = b.cmp(CmpOp::Eq, v2605, v2606);
-            let v2611 = b.konst(Width::new(2), 0x2);
-            let v2612 = b.konst(Width::new(2), 0x0);
-            let v2613 = b.select(v2607, v2611, v2612);
-            let v2614 = b.konst(Width::new(2), 0x2);
-            let v2615 = b.select(v2601, v2614, v2613);
-            let v2616 = b.select(v2588, v2597, v2615);
-            let v2617 = b.zext(v2616, Width::new(16));
-            let v2618 = b.konst(Width::new(128), 2u128);
-            let v2619 = b.bin(BinOp::Shl, v2617, v2618);
-            let v2620 = b.bin(BinOp::Or, v2584, v2619);
-            let v2622 = b.select(v2582, v2620, v2577);
-            let v2623 = b.konst(Width::new(128), 4u128);
-            let v2624 = b.bin(BinOp::LShr, v2622, v2623);
-            let v2625 = b.extract(v2624, 0, Width::new(2));
-            let v2626 = b.konst(Width::new(2), 0x3);
-            let v2627 = b.cmp(CmpOp::Ne, v2625, v2626);
-            let v2628 = b.konst(Width::new(16), 0xffcf);
-            let v2629 = b.bin(BinOp::And, v2622, v2628);
-            let v2630 = b.extract(v2303, 64, Width::new(15));
-            let v2631 = b.extract(v2303, 0, Width::new(64));
-            let v2632 = b.konst(Width::new(15), 0x0);
-            let v2633 = b.cmp(CmpOp::Eq, v2630, v2632);
-            let v2635 = b.konst(Width::new(64), 0x0);
-            let v2636 = b.cmp(CmpOp::Eq, v2631, v2635);
-            let v2640 = b.konst(Width::new(2), 0x1);
-            let v2641 = b.konst(Width::new(2), 0x2);
-            let v2642 = b.select(v2636, v2640, v2641);
-            let v2645 = b.konst(Width::new(15), 0x7fff);
-            let v2646 = b.cmp(CmpOp::Eq, v2630, v2645);
-            let v2650 = b.extract(v2631, 63, Width::new(1));
-            let v2651 = b.konst(Width::new(1), 0x0);
-            let v2652 = b.cmp(CmpOp::Eq, v2650, v2651);
-            let v2656 = b.konst(Width::new(2), 0x2);
-            let v2657 = b.konst(Width::new(2), 0x0);
-            let v2658 = b.select(v2652, v2656, v2657);
-            let v2659 = b.konst(Width::new(2), 0x2);
-            let v2660 = b.select(v2646, v2659, v2658);
-            let v2661 = b.select(v2633, v2642, v2660);
-            let v2662 = b.zext(v2661, Width::new(16));
-            let v2663 = b.konst(Width::new(128), 4u128);
-            let v2664 = b.bin(BinOp::Shl, v2662, v2663);
-            let v2665 = b.bin(BinOp::Or, v2629, v2664);
-            let v2667 = b.select(v2627, v2665, v2622);
-            let v2668 = b.konst(Width::new(128), 6u128);
-            let v2669 = b.bin(BinOp::LShr, v2667, v2668);
-            let v2670 = b.extract(v2669, 0, Width::new(2));
-            let v2671 = b.konst(Width::new(2), 0x3);
-            let v2672 = b.cmp(CmpOp::Ne, v2670, v2671);
-            let v2673 = b.konst(Width::new(16), 0xff3f);
-            let v2674 = b.bin(BinOp::And, v2667, v2673);
-            let v2675 = b.extract(v2304, 64, Width::new(15));
-            let v2676 = b.extract(v2304, 0, Width::new(64));
-            let v2677 = b.konst(Width::new(15), 0x0);
-            let v2678 = b.cmp(CmpOp::Eq, v2675, v2677);
-            let v2680 = b.konst(Width::new(64), 0x0);
-            let v2681 = b.cmp(CmpOp::Eq, v2676, v2680);
-            let v2685 = b.konst(Width::new(2), 0x1);
-            let v2686 = b.konst(Width::new(2), 0x2);
-            let v2687 = b.select(v2681, v2685, v2686);
-            let v2690 = b.konst(Width::new(15), 0x7fff);
-            let v2691 = b.cmp(CmpOp::Eq, v2675, v2690);
-            let v2695 = b.extract(v2676, 63, Width::new(1));
-            let v2696 = b.konst(Width::new(1), 0x0);
-            let v2697 = b.cmp(CmpOp::Eq, v2695, v2696);
-            let v2701 = b.konst(Width::new(2), 0x2);
-            let v2702 = b.konst(Width::new(2), 0x0);
-            let v2703 = b.select(v2697, v2701, v2702);
-            let v2704 = b.konst(Width::new(2), 0x2);
-            let v2705 = b.select(v2691, v2704, v2703);
-            let v2706 = b.select(v2678, v2687, v2705);
-            let v2707 = b.zext(v2706, Width::new(16));
-            let v2708 = b.konst(Width::new(128), 6u128);
-            let v2709 = b.bin(BinOp::Shl, v2707, v2708);
-            let v2710 = b.bin(BinOp::Or, v2674, v2709);
-            let v2712 = b.select(v2672, v2710, v2667);
-            let v2713 = b.konst(Width::new(128), 8u128);
-            let v2714 = b.bin(BinOp::LShr, v2712, v2713);
-            let v2715 = b.extract(v2714, 0, Width::new(2));
-            let v2716 = b.konst(Width::new(2), 0x3);
-            let v2717 = b.cmp(CmpOp::Ne, v2715, v2716);
-            let v2718 = b.konst(Width::new(16), 0xfcff);
-            let v2719 = b.bin(BinOp::And, v2712, v2718);
-            let v2720 = b.extract(v2305, 64, Width::new(15));
-            let v2721 = b.extract(v2305, 0, Width::new(64));
-            let v2722 = b.konst(Width::new(15), 0x0);
-            let v2723 = b.cmp(CmpOp::Eq, v2720, v2722);
-            let v2725 = b.konst(Width::new(64), 0x0);
-            let v2726 = b.cmp(CmpOp::Eq, v2721, v2725);
-            let v2730 = b.konst(Width::new(2), 0x1);
-            let v2731 = b.konst(Width::new(2), 0x2);
-            let v2732 = b.select(v2726, v2730, v2731);
-            let v2735 = b.konst(Width::new(15), 0x7fff);
-            let v2736 = b.cmp(CmpOp::Eq, v2720, v2735);
-            let v2740 = b.extract(v2721, 63, Width::new(1));
-            let v2741 = b.konst(Width::new(1), 0x0);
-            let v2742 = b.cmp(CmpOp::Eq, v2740, v2741);
-            let v2746 = b.konst(Width::new(2), 0x2);
-            let v2747 = b.konst(Width::new(2), 0x0);
-            let v2748 = b.select(v2742, v2746, v2747);
-            let v2749 = b.konst(Width::new(2), 0x2);
-            let v2750 = b.select(v2736, v2749, v2748);
-            let v2751 = b.select(v2723, v2732, v2750);
-            let v2752 = b.zext(v2751, Width::new(16));
-            let v2753 = b.konst(Width::new(128), 8u128);
-            let v2754 = b.bin(BinOp::Shl, v2752, v2753);
-            let v2755 = b.bin(BinOp::Or, v2719, v2754);
-            let v2757 = b.select(v2717, v2755, v2712);
-            let v2758 = b.konst(Width::new(128), 10u128);
-            let v2759 = b.bin(BinOp::LShr, v2757, v2758);
-            let v2760 = b.extract(v2759, 0, Width::new(2));
-            let v2761 = b.konst(Width::new(2), 0x3);
-            let v2762 = b.cmp(CmpOp::Ne, v2760, v2761);
-            let v2763 = b.konst(Width::new(16), 0xf3ff);
-            let v2764 = b.bin(BinOp::And, v2757, v2763);
-            let v2765 = b.extract(v2306, 64, Width::new(15));
-            let v2766 = b.extract(v2306, 0, Width::new(64));
-            let v2767 = b.konst(Width::new(15), 0x0);
-            let v2768 = b.cmp(CmpOp::Eq, v2765, v2767);
-            let v2770 = b.konst(Width::new(64), 0x0);
-            let v2771 = b.cmp(CmpOp::Eq, v2766, v2770);
-            let v2775 = b.konst(Width::new(2), 0x1);
-            let v2776 = b.konst(Width::new(2), 0x2);
-            let v2777 = b.select(v2771, v2775, v2776);
-            let v2780 = b.konst(Width::new(15), 0x7fff);
-            let v2781 = b.cmp(CmpOp::Eq, v2765, v2780);
-            let v2785 = b.extract(v2766, 63, Width::new(1));
-            let v2786 = b.konst(Width::new(1), 0x0);
-            let v2787 = b.cmp(CmpOp::Eq, v2785, v2786);
-            let v2791 = b.konst(Width::new(2), 0x2);
-            let v2792 = b.konst(Width::new(2), 0x0);
-            let v2793 = b.select(v2787, v2791, v2792);
-            let v2794 = b.konst(Width::new(2), 0x2);
-            let v2795 = b.select(v2781, v2794, v2793);
-            let v2796 = b.select(v2768, v2777, v2795);
-            let v2797 = b.zext(v2796, Width::new(16));
-            let v2798 = b.konst(Width::new(128), 10u128);
-            let v2799 = b.bin(BinOp::Shl, v2797, v2798);
-            let v2800 = b.bin(BinOp::Or, v2764, v2799);
-            let v2802 = b.select(v2762, v2800, v2757);
-            let v2803 = b.konst(Width::new(128), 12u128);
-            let v2804 = b.bin(BinOp::LShr, v2802, v2803);
-            let v2805 = b.extract(v2804, 0, Width::new(2));
-            let v2806 = b.konst(Width::new(2), 0x3);
-            let v2807 = b.cmp(CmpOp::Ne, v2805, v2806);
-            let v2808 = b.konst(Width::new(16), 0xcfff);
-            let v2809 = b.bin(BinOp::And, v2802, v2808);
-            let v2810 = b.extract(v2307, 64, Width::new(15));
-            let v2811 = b.extract(v2307, 0, Width::new(64));
-            let v2812 = b.konst(Width::new(15), 0x0);
-            let v2813 = b.cmp(CmpOp::Eq, v2810, v2812);
-            let v2815 = b.konst(Width::new(64), 0x0);
-            let v2816 = b.cmp(CmpOp::Eq, v2811, v2815);
-            let v2820 = b.konst(Width::new(2), 0x1);
-            let v2821 = b.konst(Width::new(2), 0x2);
-            let v2822 = b.select(v2816, v2820, v2821);
-            let v2825 = b.konst(Width::new(15), 0x7fff);
-            let v2826 = b.cmp(CmpOp::Eq, v2810, v2825);
-            let v2830 = b.extract(v2811, 63, Width::new(1));
-            let v2831 = b.konst(Width::new(1), 0x0);
-            let v2832 = b.cmp(CmpOp::Eq, v2830, v2831);
-            let v2836 = b.konst(Width::new(2), 0x2);
-            let v2837 = b.konst(Width::new(2), 0x0);
-            let v2838 = b.select(v2832, v2836, v2837);
-            let v2839 = b.konst(Width::new(2), 0x2);
-            let v2840 = b.select(v2826, v2839, v2838);
-            let v2841 = b.select(v2813, v2822, v2840);
-            let v2842 = b.zext(v2841, Width::new(16));
-            let v2843 = b.konst(Width::new(128), 12u128);
-            let v2844 = b.bin(BinOp::Shl, v2842, v2843);
-            let v2845 = b.bin(BinOp::Or, v2809, v2844);
-            let v2847 = b.select(v2807, v2845, v2802);
-            let v2848 = b.konst(Width::new(128), 14u128);
-            let v2849 = b.bin(BinOp::LShr, v2847, v2848);
-            let v2850 = b.extract(v2849, 0, Width::new(2));
-            let v2851 = b.konst(Width::new(2), 0x3);
-            let v2852 = b.cmp(CmpOp::Ne, v2850, v2851);
-            let v2853 = b.konst(Width::new(16), 0x3fff);
-            let v2854 = b.bin(BinOp::And, v2847, v2853);
-            let v2855 = b.extract(v2308, 64, Width::new(15));
-            let v2856 = b.extract(v2308, 0, Width::new(64));
-            let v2857 = b.konst(Width::new(15), 0x0);
-            let v2858 = b.cmp(CmpOp::Eq, v2855, v2857);
-            let v2860 = b.konst(Width::new(64), 0x0);
-            let v2861 = b.cmp(CmpOp::Eq, v2856, v2860);
-            let v2865 = b.konst(Width::new(2), 0x1);
-            let v2866 = b.konst(Width::new(2), 0x2);
-            let v2867 = b.select(v2861, v2865, v2866);
-            let v2870 = b.konst(Width::new(15), 0x7fff);
-            let v2871 = b.cmp(CmpOp::Eq, v2855, v2870);
-            let v2875 = b.extract(v2856, 63, Width::new(1));
-            let v2876 = b.konst(Width::new(1), 0x0);
-            let v2877 = b.cmp(CmpOp::Eq, v2875, v2876);
-            let v2881 = b.konst(Width::new(2), 0x2);
-            let v2882 = b.konst(Width::new(2), 0x0);
-            let v2883 = b.select(v2877, v2881, v2882);
-            let v2884 = b.konst(Width::new(2), 0x2);
-            let v2885 = b.select(v2871, v2884, v2883);
-            let v2886 = b.select(v2858, v2867, v2885);
-            let v2887 = b.zext(v2886, Width::new(16));
-            let v2888 = b.konst(Width::new(128), 14u128);
-            let v2889 = b.bin(BinOp::Shl, v2887, v2888);
-            let v2890 = b.bin(BinOp::Or, v2854, v2889);
-            let v2892 = b.select(v2852, v2890, v2847);
-            let v2893 = b.concat(v2530, v2531);
-            if s2293 {
+            let v2532 = st.undefined(b, 16);
+            let v2533 = b.concat(v2530, v2531);
+            let v2534 = st.get(b, regs::FTW);
+            let v2535 = b.konst(Width::new(128), 0u128);
+            let v2536 = b.bin(BinOp::LShr, v2534, v2535);
+            let v2537 = b.extract(v2536, 0, Width::new(2));
+            let v2538 = b.konst(Width::new(2), 0x3);
+            let v2539 = b.cmp(CmpOp::Ne, v2537, v2538);
+            let v2540 = b.konst(Width::new(16), 0xfffc);
+            let v2541 = b.bin(BinOp::And, v2534, v2540);
+            let v2542 = b.extract(v2303, 64, Width::new(15));
+            let v2543 = b.extract(v2303, 0, Width::new(64));
+            let v2544 = b.konst(Width::new(15), 0x0);
+            let v2545 = b.cmp(CmpOp::Eq, v2542, v2544);
+            let v2547 = b.konst(Width::new(64), 0x0);
+            let v2548 = b.cmp(CmpOp::Eq, v2543, v2547);
+            let v2552 = b.konst(Width::new(2), 0x1);
+            let v2553 = b.konst(Width::new(2), 0x2);
+            let v2554 = b.select(v2548, v2552, v2553);
+            let v2557 = b.konst(Width::new(15), 0x7fff);
+            let v2558 = b.cmp(CmpOp::Eq, v2542, v2557);
+            let v2562 = b.extract(v2543, 63, Width::new(1));
+            let v2563 = b.konst(Width::new(1), 0x0);
+            let v2564 = b.cmp(CmpOp::Eq, v2562, v2563);
+            let v2568 = b.konst(Width::new(2), 0x2);
+            let v2569 = b.konst(Width::new(2), 0x0);
+            let v2570 = b.select(v2564, v2568, v2569);
+            let v2571 = b.konst(Width::new(2), 0x2);
+            let v2572 = b.select(v2558, v2571, v2570);
+            let v2573 = b.select(v2545, v2554, v2572);
+            let v2574 = b.zext(v2573, Width::new(16));
+            let v2575 = b.konst(Width::new(128), 0u128);
+            let v2576 = b.bin(BinOp::Shl, v2574, v2575);
+            let v2577 = b.bin(BinOp::Or, v2541, v2576);
+            let v2579 = b.select(v2539, v2577, v2534);
+            let v2580 = b.konst(Width::new(128), 2u128);
+            let v2581 = b.bin(BinOp::LShr, v2579, v2580);
+            let v2582 = b.extract(v2581, 0, Width::new(2));
+            let v2583 = b.konst(Width::new(2), 0x3);
+            let v2584 = b.cmp(CmpOp::Ne, v2582, v2583);
+            let v2585 = b.konst(Width::new(16), 0xfff3);
+            let v2586 = b.bin(BinOp::And, v2579, v2585);
+            let v2587 = b.extract(v2304, 64, Width::new(15));
+            let v2588 = b.extract(v2304, 0, Width::new(64));
+            let v2589 = b.konst(Width::new(15), 0x0);
+            let v2590 = b.cmp(CmpOp::Eq, v2587, v2589);
+            let v2592 = b.konst(Width::new(64), 0x0);
+            let v2593 = b.cmp(CmpOp::Eq, v2588, v2592);
+            let v2597 = b.konst(Width::new(2), 0x1);
+            let v2598 = b.konst(Width::new(2), 0x2);
+            let v2599 = b.select(v2593, v2597, v2598);
+            let v2602 = b.konst(Width::new(15), 0x7fff);
+            let v2603 = b.cmp(CmpOp::Eq, v2587, v2602);
+            let v2607 = b.extract(v2588, 63, Width::new(1));
+            let v2608 = b.konst(Width::new(1), 0x0);
+            let v2609 = b.cmp(CmpOp::Eq, v2607, v2608);
+            let v2613 = b.konst(Width::new(2), 0x2);
+            let v2614 = b.konst(Width::new(2), 0x0);
+            let v2615 = b.select(v2609, v2613, v2614);
+            let v2616 = b.konst(Width::new(2), 0x2);
+            let v2617 = b.select(v2603, v2616, v2615);
+            let v2618 = b.select(v2590, v2599, v2617);
+            let v2619 = b.zext(v2618, Width::new(16));
+            let v2620 = b.konst(Width::new(128), 2u128);
+            let v2621 = b.bin(BinOp::Shl, v2619, v2620);
+            let v2622 = b.bin(BinOp::Or, v2586, v2621);
+            let v2624 = b.select(v2584, v2622, v2579);
+            let v2625 = b.konst(Width::new(128), 4u128);
+            let v2626 = b.bin(BinOp::LShr, v2624, v2625);
+            let v2627 = b.extract(v2626, 0, Width::new(2));
+            let v2628 = b.konst(Width::new(2), 0x3);
+            let v2629 = b.cmp(CmpOp::Ne, v2627, v2628);
+            let v2630 = b.konst(Width::new(16), 0xffcf);
+            let v2631 = b.bin(BinOp::And, v2624, v2630);
+            let v2632 = b.extract(v2305, 64, Width::new(15));
+            let v2633 = b.extract(v2305, 0, Width::new(64));
+            let v2634 = b.konst(Width::new(15), 0x0);
+            let v2635 = b.cmp(CmpOp::Eq, v2632, v2634);
+            let v2637 = b.konst(Width::new(64), 0x0);
+            let v2638 = b.cmp(CmpOp::Eq, v2633, v2637);
+            let v2642 = b.konst(Width::new(2), 0x1);
+            let v2643 = b.konst(Width::new(2), 0x2);
+            let v2644 = b.select(v2638, v2642, v2643);
+            let v2647 = b.konst(Width::new(15), 0x7fff);
+            let v2648 = b.cmp(CmpOp::Eq, v2632, v2647);
+            let v2652 = b.extract(v2633, 63, Width::new(1));
+            let v2653 = b.konst(Width::new(1), 0x0);
+            let v2654 = b.cmp(CmpOp::Eq, v2652, v2653);
+            let v2658 = b.konst(Width::new(2), 0x2);
+            let v2659 = b.konst(Width::new(2), 0x0);
+            let v2660 = b.select(v2654, v2658, v2659);
+            let v2661 = b.konst(Width::new(2), 0x2);
+            let v2662 = b.select(v2648, v2661, v2660);
+            let v2663 = b.select(v2635, v2644, v2662);
+            let v2664 = b.zext(v2663, Width::new(16));
+            let v2665 = b.konst(Width::new(128), 4u128);
+            let v2666 = b.bin(BinOp::Shl, v2664, v2665);
+            let v2667 = b.bin(BinOp::Or, v2631, v2666);
+            let v2669 = b.select(v2629, v2667, v2624);
+            let v2670 = b.konst(Width::new(128), 6u128);
+            let v2671 = b.bin(BinOp::LShr, v2669, v2670);
+            let v2672 = b.extract(v2671, 0, Width::new(2));
+            let v2673 = b.konst(Width::new(2), 0x3);
+            let v2674 = b.cmp(CmpOp::Ne, v2672, v2673);
+            let v2675 = b.konst(Width::new(16), 0xff3f);
+            let v2676 = b.bin(BinOp::And, v2669, v2675);
+            let v2677 = b.extract(v2306, 64, Width::new(15));
+            let v2678 = b.extract(v2306, 0, Width::new(64));
+            let v2679 = b.konst(Width::new(15), 0x0);
+            let v2680 = b.cmp(CmpOp::Eq, v2677, v2679);
+            let v2682 = b.konst(Width::new(64), 0x0);
+            let v2683 = b.cmp(CmpOp::Eq, v2678, v2682);
+            let v2687 = b.konst(Width::new(2), 0x1);
+            let v2688 = b.konst(Width::new(2), 0x2);
+            let v2689 = b.select(v2683, v2687, v2688);
+            let v2692 = b.konst(Width::new(15), 0x7fff);
+            let v2693 = b.cmp(CmpOp::Eq, v2677, v2692);
+            let v2697 = b.extract(v2678, 63, Width::new(1));
+            let v2698 = b.konst(Width::new(1), 0x0);
+            let v2699 = b.cmp(CmpOp::Eq, v2697, v2698);
+            let v2703 = b.konst(Width::new(2), 0x2);
+            let v2704 = b.konst(Width::new(2), 0x0);
+            let v2705 = b.select(v2699, v2703, v2704);
+            let v2706 = b.konst(Width::new(2), 0x2);
+            let v2707 = b.select(v2693, v2706, v2705);
+            let v2708 = b.select(v2680, v2689, v2707);
+            let v2709 = b.zext(v2708, Width::new(16));
+            let v2710 = b.konst(Width::new(128), 6u128);
+            let v2711 = b.bin(BinOp::Shl, v2709, v2710);
+            let v2712 = b.bin(BinOp::Or, v2676, v2711);
+            let v2714 = b.select(v2674, v2712, v2669);
+            let v2715 = b.konst(Width::new(128), 8u128);
+            let v2716 = b.bin(BinOp::LShr, v2714, v2715);
+            let v2717 = b.extract(v2716, 0, Width::new(2));
+            let v2718 = b.konst(Width::new(2), 0x3);
+            let v2719 = b.cmp(CmpOp::Ne, v2717, v2718);
+            let v2720 = b.konst(Width::new(16), 0xfcff);
+            let v2721 = b.bin(BinOp::And, v2714, v2720);
+            let v2722 = b.extract(v2307, 64, Width::new(15));
+            let v2723 = b.extract(v2307, 0, Width::new(64));
+            let v2724 = b.konst(Width::new(15), 0x0);
+            let v2725 = b.cmp(CmpOp::Eq, v2722, v2724);
+            let v2727 = b.konst(Width::new(64), 0x0);
+            let v2728 = b.cmp(CmpOp::Eq, v2723, v2727);
+            let v2732 = b.konst(Width::new(2), 0x1);
+            let v2733 = b.konst(Width::new(2), 0x2);
+            let v2734 = b.select(v2728, v2732, v2733);
+            let v2737 = b.konst(Width::new(15), 0x7fff);
+            let v2738 = b.cmp(CmpOp::Eq, v2722, v2737);
+            let v2742 = b.extract(v2723, 63, Width::new(1));
+            let v2743 = b.konst(Width::new(1), 0x0);
+            let v2744 = b.cmp(CmpOp::Eq, v2742, v2743);
+            let v2748 = b.konst(Width::new(2), 0x2);
+            let v2749 = b.konst(Width::new(2), 0x0);
+            let v2750 = b.select(v2744, v2748, v2749);
+            let v2751 = b.konst(Width::new(2), 0x2);
+            let v2752 = b.select(v2738, v2751, v2750);
+            let v2753 = b.select(v2725, v2734, v2752);
+            let v2754 = b.zext(v2753, Width::new(16));
+            let v2755 = b.konst(Width::new(128), 8u128);
+            let v2756 = b.bin(BinOp::Shl, v2754, v2755);
+            let v2757 = b.bin(BinOp::Or, v2721, v2756);
+            let v2759 = b.select(v2719, v2757, v2714);
+            let v2760 = b.konst(Width::new(128), 10u128);
+            let v2761 = b.bin(BinOp::LShr, v2759, v2760);
+            let v2762 = b.extract(v2761, 0, Width::new(2));
+            let v2763 = b.konst(Width::new(2), 0x3);
+            let v2764 = b.cmp(CmpOp::Ne, v2762, v2763);
+            let v2765 = b.konst(Width::new(16), 0xf3ff);
+            let v2766 = b.bin(BinOp::And, v2759, v2765);
+            let v2767 = b.extract(v2308, 64, Width::new(15));
+            let v2768 = b.extract(v2308, 0, Width::new(64));
+            let v2769 = b.konst(Width::new(15), 0x0);
+            let v2770 = b.cmp(CmpOp::Eq, v2767, v2769);
+            let v2772 = b.konst(Width::new(64), 0x0);
+            let v2773 = b.cmp(CmpOp::Eq, v2768, v2772);
+            let v2777 = b.konst(Width::new(2), 0x1);
+            let v2778 = b.konst(Width::new(2), 0x2);
+            let v2779 = b.select(v2773, v2777, v2778);
+            let v2782 = b.konst(Width::new(15), 0x7fff);
+            let v2783 = b.cmp(CmpOp::Eq, v2767, v2782);
+            let v2787 = b.extract(v2768, 63, Width::new(1));
+            let v2788 = b.konst(Width::new(1), 0x0);
+            let v2789 = b.cmp(CmpOp::Eq, v2787, v2788);
+            let v2793 = b.konst(Width::new(2), 0x2);
+            let v2794 = b.konst(Width::new(2), 0x0);
+            let v2795 = b.select(v2789, v2793, v2794);
+            let v2796 = b.konst(Width::new(2), 0x2);
+            let v2797 = b.select(v2783, v2796, v2795);
+            let v2798 = b.select(v2770, v2779, v2797);
+            let v2799 = b.zext(v2798, Width::new(16));
+            let v2800 = b.konst(Width::new(128), 10u128);
+            let v2801 = b.bin(BinOp::Shl, v2799, v2800);
+            let v2802 = b.bin(BinOp::Or, v2766, v2801);
+            let v2804 = b.select(v2764, v2802, v2759);
+            let v2805 = b.konst(Width::new(128), 12u128);
+            let v2806 = b.bin(BinOp::LShr, v2804, v2805);
+            let v2807 = b.extract(v2806, 0, Width::new(2));
+            let v2808 = b.konst(Width::new(2), 0x3);
+            let v2809 = b.cmp(CmpOp::Ne, v2807, v2808);
+            let v2810 = b.konst(Width::new(16), 0xcfff);
+            let v2811 = b.bin(BinOp::And, v2804, v2810);
+            let v2812 = b.extract(v2309, 64, Width::new(15));
+            let v2813 = b.extract(v2309, 0, Width::new(64));
+            let v2814 = b.konst(Width::new(15), 0x0);
+            let v2815 = b.cmp(CmpOp::Eq, v2812, v2814);
+            let v2817 = b.konst(Width::new(64), 0x0);
+            let v2818 = b.cmp(CmpOp::Eq, v2813, v2817);
+            let v2822 = b.konst(Width::new(2), 0x1);
+            let v2823 = b.konst(Width::new(2), 0x2);
+            let v2824 = b.select(v2818, v2822, v2823);
+            let v2827 = b.konst(Width::new(15), 0x7fff);
+            let v2828 = b.cmp(CmpOp::Eq, v2812, v2827);
+            let v2832 = b.extract(v2813, 63, Width::new(1));
+            let v2833 = b.konst(Width::new(1), 0x0);
+            let v2834 = b.cmp(CmpOp::Eq, v2832, v2833);
+            let v2838 = b.konst(Width::new(2), 0x2);
+            let v2839 = b.konst(Width::new(2), 0x0);
+            let v2840 = b.select(v2834, v2838, v2839);
+            let v2841 = b.konst(Width::new(2), 0x2);
+            let v2842 = b.select(v2828, v2841, v2840);
+            let v2843 = b.select(v2815, v2824, v2842);
+            let v2844 = b.zext(v2843, Width::new(16));
+            let v2845 = b.konst(Width::new(128), 12u128);
+            let v2846 = b.bin(BinOp::Shl, v2844, v2845);
+            let v2847 = b.bin(BinOp::Or, v2811, v2846);
+            let v2849 = b.select(v2809, v2847, v2804);
+            let v2850 = b.konst(Width::new(128), 14u128);
+            let v2851 = b.bin(BinOp::LShr, v2849, v2850);
+            let v2852 = b.extract(v2851, 0, Width::new(2));
+            let v2853 = b.konst(Width::new(2), 0x3);
+            let v2854 = b.cmp(CmpOp::Ne, v2852, v2853);
+            let v2855 = b.konst(Width::new(16), 0x3fff);
+            let v2856 = b.bin(BinOp::And, v2849, v2855);
+            let v2857 = b.extract(v2310, 64, Width::new(15));
+            let v2858 = b.extract(v2310, 0, Width::new(64));
+            let v2859 = b.konst(Width::new(15), 0x0);
+            let v2860 = b.cmp(CmpOp::Eq, v2857, v2859);
+            let v2862 = b.konst(Width::new(64), 0x0);
+            let v2863 = b.cmp(CmpOp::Eq, v2858, v2862);
+            let v2867 = b.konst(Width::new(2), 0x1);
+            let v2868 = b.konst(Width::new(2), 0x2);
+            let v2869 = b.select(v2863, v2867, v2868);
+            let v2872 = b.konst(Width::new(15), 0x7fff);
+            let v2873 = b.cmp(CmpOp::Eq, v2857, v2872);
+            let v2877 = b.extract(v2858, 63, Width::new(1));
+            let v2878 = b.konst(Width::new(1), 0x0);
+            let v2879 = b.cmp(CmpOp::Eq, v2877, v2878);
+            let v2883 = b.konst(Width::new(2), 0x2);
+            let v2884 = b.konst(Width::new(2), 0x0);
+            let v2885 = b.select(v2879, v2883, v2884);
+            let v2886 = b.konst(Width::new(2), 0x2);
+            let v2887 = b.select(v2873, v2886, v2885);
+            let v2888 = b.select(v2860, v2869, v2887);
+            let v2889 = b.zext(v2888, Width::new(16));
+            let v2890 = b.konst(Width::new(128), 14u128);
+            let v2891 = b.bin(BinOp::Shl, v2889, v2890);
+            let v2892 = b.bin(BinOp::Or, v2856, v2891);
+            let v2894 = b.select(v2854, v2892, v2849);
+            let v2895 = b.concat(v2532, v2533);
+            if s2295 {
                 st.unmeasured("OpDD/x87_save_env#2")?;
             }
-            let v2894 = st.undefined(b, 16);
-            let v2895 = b.concat(v2892, v2893);
-            let v2896 = {
+            let v2896 = st.undefined(b, 16);
+            let v2897 = b.concat(v2894, v2895);
+            let v2898 = {
                 let x = st.get(b, regs::FIP);
                 b.zext(x, Width::new(64))
             };
-            let v2897 = b.extract(v2896, 0, Width::new(32));
-            let v2898 = b.konst(Width::new(96), 0x0);
-            let v2899 = b.concat(v2898, v2897);
-            let v2900 = b.concat(v2894, v2895);
-            let v2901 = st.get(b, regs::FCS);
-            let v2902 = b.extract(v2899, 48, Width::new(80));
-            let v2903 = b.concat(v2902, v2901);
-            let v2904 = b.extract(v2899, 0, Width::new(32));
-            let v2905 = b.concat(v2904, v2900);
-            let v2906 = st.get(b, regs::FOP);
-            let v2907 = b.extract(v2903, 27, Width::new(69));
-            let v2908 = b.concat(v2907, v2906);
-            let v2909 = b.extract(v2903, 0, Width::new(16));
-            let v2910 = {
+            let v2899 = b.extract(v2898, 0, Width::new(32));
+            let v2900 = b.konst(Width::new(96), 0x0);
+            let v2901 = b.concat(v2900, v2899);
+            let v2902 = b.concat(v2896, v2897);
+            let v2903 = st.get(b, regs::FCS);
+            let v2904 = b.extract(v2901, 48, Width::new(80));
+            let v2905 = b.concat(v2904, v2903);
+            let v2906 = b.extract(v2901, 0, Width::new(32));
+            let v2907 = b.concat(v2906, v2902);
+            let v2908 = st.get(b, regs::FOP);
+            let v2909 = b.extract(v2905, 27, Width::new(69));
+            let v2910 = b.concat(v2909, v2908);
+            let v2911 = b.extract(v2905, 0, Width::new(16));
+            let v2912 = {
                 let x = st.get(b, regs::FDP);
                 b.zext(x, Width::new(64))
             };
-            let v2911 = b.extract(v2910, 0, Width::new(32));
-            let v2912 = b.extract(v2908, 48, Width::new(32));
-            let v2913 = b.concat(v2912, v2911);
-            let v2914 = b.extract(v2908, 0, Width::new(16));
-            let v2915 = st.get(b, regs::FDS);
-            let v2916 = b.extract(v2913, 48, Width::new(16));
-            let v2917 = b.concat(v2916, v2915);
-            let v2918 = b.extract(v2913, 0, Width::new(32));
-            if s2293 {
+            let v2913 = b.extract(v2912, 0, Width::new(32));
+            let v2914 = b.extract(v2910, 48, Width::new(32));
+            let v2915 = b.concat(v2914, v2913);
+            let v2916 = b.extract(v2910, 0, Width::new(16));
+            let v2917 = st.get(b, regs::FDS);
+            let v2918 = b.extract(v2915, 48, Width::new(16));
+            let v2919 = b.concat(v2918, v2917);
+            let v2920 = b.extract(v2915, 0, Width::new(32));
+            if s2295 {
                 st.unmeasured("OpDD/x87_save_env#3")?;
             }
-            let v2919 = st.undefined(b, 16);
-            let v2920 = b.extract(v2917, 0, Width::new(16));
-            let v2921 = st.seg_base(b, (s20) as u32);
-            let v2922 = b.bin(BinOp::Add, v21, v2921);
-            let v2923 = b.extract(v2922, 0, Width::new(32));
-            let v2924 = b.zext(v2923, Width::new(64));
-            let a2925 = {
-                let k = b.konst(Width::new(64), 0u128);
-                b.add(v2924, k)
-            };
-            if s2293 {
-                st.store(b, a2925, v2525, None);
-            }
-            let a2926 = {
-                let k = b.konst(Width::new(64), 10u128);
-                b.add(v2924, k)
-            };
-            if s2293 {
-                st.store(b, a2926, v2497, None);
-            }
+            let v2921 = st.undefined(b, 16);
+            let v2922 = b.extract(v2919, 0, Width::new(16));
+            let v2923 = st.seg_base(b, (s20) as u32);
+            let v2924 = b.bin(BinOp::Add, v21, v2923);
+            let v2925 = b.extract(v2924, 0, Width::new(32));
+            let v2926 = b.zext(v2925, Width::new(64));
             let a2927 = {
-                let k = b.konst(Width::new(64), 20u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 0u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2927, v2469, None);
+            if s2295 {
+                st.store(b, a2927, v2907, None);
             }
             let a2928 = {
-                let k = b.konst(Width::new(64), 30u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 16u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2928, v2441, None);
+            if s2295 {
+                st.store(b, a2928, v2911, None);
             }
             let a2929 = {
-                let k = b.konst(Width::new(64), 40u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 18u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2929, v2413, None);
+            if s2295 {
+                st.store(b, a2929, v2916, None);
             }
             let a2930 = {
-                let k = b.konst(Width::new(64), 50u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 20u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2930, v2385, None);
+            if s2295 {
+                st.store(b, a2930, v2920, None);
             }
             let a2931 = {
-                let k = b.konst(Width::new(64), 60u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 24u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2931, v2357, None);
+            if s2295 {
+                st.store(b, a2931, v2922, None);
             }
             let a2932 = {
-                let k = b.konst(Width::new(64), 70u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 26u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2932, v2329, None);
+            if s2295 {
+                st.store(b, a2932, v2921, None);
             }
             let a2933 = {
-                let k = b.konst(Width::new(64), 80u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 28u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2933, v2919, None);
+            if s2295 {
+                st.store(b, a2933, v2331, None);
             }
             let a2934 = {
-                let k = b.konst(Width::new(64), 82u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 38u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2934, v2920, None);
+            if s2295 {
+                st.store(b, a2934, v2359, None);
             }
             let a2935 = {
-                let k = b.konst(Width::new(64), 84u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 48u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2935, v2918, None);
+            if s2295 {
+                st.store(b, a2935, v2387, None);
             }
             let a2936 = {
-                let k = b.konst(Width::new(64), 88u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 58u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2936, v2914, None);
+            if s2295 {
+                st.store(b, a2936, v2415, None);
             }
             let a2937 = {
-                let k = b.konst(Width::new(64), 90u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 68u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2937, v2909, None);
+            if s2295 {
+                st.store(b, a2937, v2443, None);
             }
             let a2938 = {
-                let k = b.konst(Width::new(64), 92u128);
-                b.add(v2924, k)
+                let k = b.konst(Width::new(64), 78u128);
+                b.add(v2926, k)
             };
-            if s2293 {
-                st.store(b, a2938, v2905, None);
+            if s2295 {
+                st.store(b, a2938, v2471, None);
             }
-            let v2947 = b.konst(Width::new(16), 0x37f);
-            if s1665 {
-                st.set(b, regs::FCW, v2947, None);
+            let a2939 = {
+                let k = b.konst(Width::new(64), 88u128);
+                b.add(v2926, k)
+            };
+            if s2295 {
+                st.store(b, a2939, v2499, None);
             }
-            let v2948 = b.konst(Width::new(16), 0x0);
-            if s1665 {
-                st.set(b, regs::FSW, v2948, None);
+            let a2940 = {
+                let k = b.konst(Width::new(64), 98u128);
+                b.add(v2926, k)
+            };
+            if s2295 {
+                st.store(b, a2940, v2527, None);
             }
-            let v2949 = b.konst(Width::new(16), 0xffff);
-            if s1665 {
-                st.set(b, regs::FTW, v2949, None);
+            let v2949 = b.konst(Width::new(16), 0x37f);
+            if s1667 {
+                st.set(b, regs::FCW, v2949, None);
             }
-            let v2950 = b.konst(Width::new(32), 0x0);
-            if s1665 {
-                st.set(b, regs::FIP, v2950, None);
+            let v2950 = b.konst(Width::new(16), 0x0);
+            if s1667 {
+                st.set(b, regs::FSW, v2950, None);
             }
-            let v2951 = b.konst(Width::new(16), 0x0);
-            if s1665 {
-                st.set(b, regs::FCS, v2951, None);
+            let v2951 = b.konst(Width::new(16), 0xffff);
+            if s1667 {
+                st.set(b, regs::FTW, v2951, None);
             }
-            let v2952 = b.konst(Width::new(11), 0x0);
-            if s1665 {
-                st.set(b, regs::FOP, v2952, None);
+            let v2952 = b.konst(Width::new(32), 0x0);
+            if s1667 {
+                st.set(b, regs::FIP, v2952, None);
             }
-            let v2953 = b.konst(Width::new(32), 0x0);
-            if s1665 {
-                st.set(b, regs::FDP, v2953, None);
+            let v2953 = b.konst(Width::new(16), 0x0);
+            if s1667 {
+                st.set(b, regs::FCS, v2953, None);
             }
-            let v2954 = b.konst(Width::new(16), 0x0);
-            if s1665 {
-                st.set(b, regs::FDS, v2954, None);
+            let v2954 = b.konst(Width::new(11), 0x0);
+            if s1667 {
+                st.set(b, regs::FOP, v2954, None);
             }
-            let s2955: bool = !s1664;
-            let s2956: bool = s1663 && s2955;
-            let s2957: bool = s383 == (7i128);
-            let s2958: bool = s2956 && s2957;
-            let v2959 = st.get(b, regs::FSW);
-            let v2960 = st.seg_base(b, (s20) as u32);
-            let v2961 = b.bin(BinOp::Add, v21, v2960);
-            let v2962 = b.extract(v2961, 0, Width::new(32));
-            let v2963 = b.zext(v2962, Width::new(64));
-            if s2958 {
-                st.store(b, v2963, v2959, None);
+            let v2955 = b.konst(Width::new(32), 0x0);
+            if s1667 {
+                st.set(b, regs::FDP, v2955, None);
             }
-            let v3017 = b.konst(Width::new(1), 0);
-            let v3018 = if s806 { v893 } else { v3017 };
-            let v3028 = if s709 { v796 } else { v3018 };
-            let v3038 = if s569 { v656 } else { v3028 };
-            let v3048 = if s386 { v566 } else { v3038 };
-            let v3058 = if s147 { v302 } else { v3048 };
-            let s3059: u128 = (s9 >> 3) & 0x7;
-            let s3060: i128 = s3059 as i128;
-            let s3061: u128 = (s9 >> 6) & 0x3;
-            let s3062: bool = s3061 != 0x3u128;
-            let s3218: i128 = s19 as i128;
-            let s3219: bool = s3218 == (217i128);
-            let s3221: bool = s3060 >= (4i128);
-            let s3224: bool = s3060 == (2i128);
-            let s3225: bool = s9 == 0xe5u128;
-            let s3226: bool = s9 == 0xf5u128;
-            let s3227: bool = s9 == 0xf8u128;
-            let s3228: bool = s3226 || s3227;
-            let s3229: bool = s3225 || s3228;
-            let s3230: bool = s3224 || s3229;
-            let s3231: bool = if s3062 { s3221 } else { s3230 };
-            let s3233: bool = s3218 == (218i128);
-            let s3235: bool = !s3062;
-            let s3236: bool = s3060 <= (3i128);
-            let s3237: bool = s3235 && s3236;
-            let s3240: bool = s3218 == (219i128);
-            let s3242: bool = !s3062;
-            let s3243: bool = s3060 <= (6i128);
-            let s3244: bool = s3242 && s3243;
-            let s3247: bool = s3218 == (221i128);
-            let s3250: bool = s3060 >= (4i128);
-            let s3253: bool = if s3062 { s3250 } else { false };
-            let s3256: bool = s3218 == (223i128);
-            let s3258: bool = !s3062;
-            let s3259: bool = s3060 >= (1i128);
-            let s3260: bool = s3060 <= (6i128);
-            let s3261: bool = s3259 && s3260;
-            let s3262: bool = s3258 && s3261;
-            let s3265: bool = if s3256 { s3262 } else { false };
-            let s3266: bool = if s3247 { s3253 } else { s3265 };
-            let s3267: bool = if s3240 { s3244 } else { s3266 };
-            let s3268: bool = if s3233 { s3237 } else { s3267 };
-            let s3269: bool = if s3219 { s3231 } else { s3268 };
-            let v3270 = b.konst(Width::new(1), u128::from(s3269));
-            let v3271 = b.or(v3058, v3270);
-            let v3272 = b.not(v3271);
-            let v3273 = st.x87_c1(b);
-            let v3274 = st.get(b, regs::FSW);
-            let v3275 = b.extract(v3274, 10, Width::new(6));
-            let v3276 = b.concat(v3275, v3273);
-            let v3277 = b.extract(v3274, 0, Width::new(9));
-            let v3278 = b.concat(v3276, v3277);
-            st.set(b, regs::FSW, v3278, Some(v3272));
-            let s3300: u128 = (s9 >> 6) & 0x3;
-            let s3301: bool = s3300 != 0x3u128;
-            let s3302: u128 = (s9 >> 3) & 0x7;
-            let s3303: i128 = s3302 as i128;
-            let s3304: bool = s3303 == (4i128);
-            let s3305: bool = s3303 >= (6i128);
-            let s3306: bool = s3304 || s3305;
-            let s3307: bool = s3301 && s3306;
-            let s3308: bool = !s3307;
-            let s3309: u128 = (pc >> 0) & 0xffffffff;
-            let v3310 = b.konst(Width::new(32), s3309);
-            if s3308 {
-                st.set(b, regs::FIP, v3310, None);
+            let v2956 = b.konst(Width::new(16), 0x0);
+            if s1667 {
+                st.set(b, regs::FDS, v2956, None);
             }
-            let v3311 = st.get(b, regs::seg(0));
-            let v3312 = st.get(b, regs::seg(1));
-            let v3313 = st.get(b, regs::seg(2));
-            let v3314 = st.get(b, regs::seg(3));
-            let v3315 = st.get(b, regs::seg(4));
-            let v3316 = st.get(b, regs::seg(5));
-            if s3308 {
-                st.set(b, regs::FCS, v3312, None);
+            let s2957: bool = !s1666;
+            let s2958: bool = s1665 && s2957;
+            let s2959: bool = s383 == (7i128);
+            let s2960: bool = s2958 && s2959;
+            let v2961 = st.get(b, regs::FSW);
+            let v2962 = st.seg_base(b, (s20) as u32);
+            let v2963 = b.bin(BinOp::Add, v21, v2962);
+            let v2964 = b.extract(v2963, 0, Width::new(32));
+            let v2965 = b.zext(v2964, Width::new(64));
+            if s2960 {
+                st.store(b, v2965, v2961, None);
             }
-            let s3317: u128 = (0x5u128 << 8) | s9;
-            let v3318 = b.konst(Width::new(11), s3317);
-            if s3308 {
-                st.set(b, regs::FOP, v3318, None);
+            let v3019 = b.konst(Width::new(1), 0);
+            let v3020 = if s806 { v893 } else { v3019 };
+            let v3030 = if s709 { v796 } else { v3020 };
+            let v3040 = if s569 { v656 } else { v3030 };
+            let v3050 = if s386 { v566 } else { v3040 };
+            let v3060 = if s147 { v302 } else { v3050 };
+            let s3061: u128 = (s9 >> 3) & 0x7;
+            let s3062: i128 = s3061 as i128;
+            let s3063: u128 = (s9 >> 6) & 0x3;
+            let s3064: bool = s3063 != 0x3u128;
+            let s3220: i128 = s19 as i128;
+            let s3221: bool = s3220 == (217i128);
+            let s3223: bool = s3062 >= (4i128);
+            let s3226: bool = s3062 == (2i128);
+            let s3227: bool = s9 == 0xe5u128;
+            let s3228: bool = s9 == 0xf5u128;
+            let s3229: bool = s9 == 0xf8u128;
+            let s3230: bool = s3228 || s3229;
+            let s3231: bool = s3227 || s3230;
+            let s3232: bool = s3226 || s3231;
+            let s3233: bool = if s3064 { s3223 } else { s3232 };
+            let s3235: bool = s3220 == (218i128);
+            let s3237: bool = !s3064;
+            let s3238: bool = s3062 <= (3i128);
+            let s3239: bool = s3237 && s3238;
+            let s3242: bool = s3220 == (219i128);
+            let s3244: bool = !s3064;
+            let s3245: bool = s3062 <= (6i128);
+            let s3246: bool = s3244 && s3245;
+            let s3249: bool = s3220 == (221i128);
+            let s3252: bool = s3062 >= (4i128);
+            let s3255: bool = if s3064 { s3252 } else { false };
+            let s3258: bool = s3220 == (223i128);
+            let s3260: bool = !s3064;
+            let s3261: bool = s3062 >= (1i128);
+            let s3262: bool = s3062 <= (6i128);
+            let s3263: bool = s3261 && s3262;
+            let s3264: bool = s3260 && s3263;
+            let s3267: bool = if s3258 { s3264 } else { false };
+            let s3268: bool = if s3249 { s3255 } else { s3267 };
+            let s3269: bool = if s3242 { s3246 } else { s3268 };
+            let s3270: bool = if s3235 { s3239 } else { s3269 };
+            let s3271: bool = if s3221 { s3233 } else { s3270 };
+            let v3272 = b.konst(Width::new(1), u128::from(s3271));
+            let v3273 = b.or(v3060, v3272);
+            let v3274 = b.not(v3273);
+            let v3275 = st.x87_c1(b);
+            let v3276 = st.get(b, regs::FSW);
+            let v3277 = b.extract(v3276, 10, Width::new(6));
+            let v3278 = b.concat(v3277, v3275);
+            let v3279 = b.extract(v3276, 0, Width::new(9));
+            let v3280 = b.concat(v3278, v3279);
+            st.set(b, regs::FSW, v3280, Some(v3274));
+            let s3302: u128 = (s9 >> 6) & 0x3;
+            let s3303: bool = s3302 != 0x3u128;
+            let s3304: u128 = (s9 >> 3) & 0x7;
+            let s3305: i128 = s3304 as i128;
+            let s3306: bool = s3305 == (4i128);
+            let s3307: bool = s3305 >= (6i128);
+            let s3308: bool = s3306 || s3307;
+            let s3309: bool = s3303 && s3308;
+            let s3310: bool = !s3309;
+            let s3311: u128 = (pc >> 0) & 0xffffffff;
+            let v3312 = b.konst(Width::new(32), s3311);
+            if s3310 {
+                st.set(b, regs::FIP, v3312, None);
             }
-            let v3319 = b.extract(v21, 0, Width::new(32));
-            if s3308 {
-                st.set(b, regs::FDP, v3319, None);
+            let v3313 = st.get(b, regs::seg(0));
+            let v3314 = st.get(b, regs::seg(1));
+            let v3315 = st.get(b, regs::seg(2));
+            let v3316 = st.get(b, regs::seg(3));
+            let v3317 = st.get(b, regs::seg(4));
+            let v3318 = st.get(b, regs::seg(5));
+            if s3310 {
+                st.set(b, regs::FCS, v3314, None);
             }
-            let s3320: bool = s20 == (4i128);
-            let v3321 = if s3320 { v3315 } else { v3316 };
-            let s3322: bool = s20 == (3i128);
-            let v3323 = if s3322 { v3314 } else { v3321 };
-            let s3324: bool = s20 == (2i128);
-            let v3325 = if s3324 { v3313 } else { v3323 };
-            let s3326: bool = s20 == (1i128);
-            let v3327 = if s3326 { v3312 } else { v3325 };
-            let s3328: bool = s20 == (0i128);
-            let v3329 = if s3328 { v3311 } else { v3327 };
-            if s3308 {
-                st.set(b, regs::FDS, v3329, None);
+            let s3319: u128 = (0x5u128 << 8) | s9;
+            let v3320 = b.konst(Width::new(11), s3319);
+            if s3310 {
+                st.set(b, regs::FOP, v3320, None);
             }
-            let v3343 = b.konst(Width::new(1), 0x0);
-            st.set(b, regs::MMX_LAST, v3343, None);
+            let v3321 = b.extract(v21, 0, Width::new(32));
+            if s3310 {
+                st.set(b, regs::FDP, v3321, None);
+            }
+            let s3322: bool = s20 == (4i128);
+            let v3323 = if s3322 { v3317 } else { v3318 };
+            let s3324: bool = s20 == (3i128);
+            let v3325 = if s3324 { v3316 } else { v3323 };
+            let s3326: bool = s20 == (2i128);
+            let v3327 = if s3326 { v3315 } else { v3325 };
+            let s3328: bool = s20 == (1i128);
+            let v3329 = if s3328 { v3314 } else { v3327 };
+            let s3330: bool = s20 == (0i128);
+            let v3331 = if s3330 { v3313 } else { v3329 };
+            if s3310 {
+                st.set(b, regs::FDS, v3331, None);
+            }
+            let v3345 = b.konst(Width::new(1), 0x0);
+            st.set(b, regs::MMX_LAST, v3345, None);
             Ok(())
         }
         0x0000c000 => {
@@ -136893,811 +136899,816 @@ pub(super) fn OpDF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v1118 = b.extract(v1117, 0, Width::new(32));
             let v1119 = b.zext(v1118, Width::new(64));
             let v1120 = st.load(b, v1119, 80, None);
-            if s1115 {
-                return Err(LiftError::Unsupported(ENC));
-            }
-            let v1121 = st.get(b, regs::FTW);
-            let v1122 = st.get(b, regs::FSW);
-            let v1123 = b.extract(v1122, 11, Width::new(3));
-            let v1124 = b.zext(v1123, Width::W128);
-            let v1125 = b.konst(Width::new(128), 7u128);
-            let v1126 = b.bin(BinOp::Add, v1124, v1125);
-            let v1127 = b.extract(v1126, 0, Width::new(3));
-            let v1128 = b.zext(v1127, Width::W128);
-            let v1129 = b.konst(Width::new(128), 2u128);
-            let v1130 = b.bin(BinOp::Mul, v1129, v1128);
-            let v1131 = b.bin(BinOp::LShr, v1121, v1130);
-            let v1132 = b.extract(v1131, 0, Width::new(2));
-            let v1133 = b.konst(Width::new(2), 0x3);
-            let v1134 = b.cmp(CmpOp::Eq, v1132, v1133);
-            let v1135 = b.not(v1134);
-            let v1136 = st.get(b, regs::FSW);
-            let v1137 = b.extract(v1136, 1, Width::new(15));
-            let v1138 = b.konst(Width::new(1), 0x1);
-            let v1139 = b.concat(v1137, v1138);
-            if s1115 {
-                st.set(b, regs::FSW, v1139, Some(v1135));
-            }
-            let v1140 = st.get(b, regs::FSW);
-            let v1141 = b.extract(v1140, 7, Width::new(9));
-            let v1142 = b.konst(Width::new(1), 0x1);
-            let v1143 = b.concat(v1141, v1142);
-            let v1144 = b.extract(v1140, 0, Width::new(6));
-            let v1145 = b.concat(v1143, v1144);
-            if s1115 {
-                st.set(b, regs::FSW, v1145, Some(v1135));
-            }
-            let v1146 = st.get(b, regs::FSW);
-            let v1147 = b.extract(v1146, 10, Width::new(6));
-            let v1148 = b.konst(Width::new(1), 0x1);
-            let v1149 = b.concat(v1147, v1148);
-            let v1150 = b.extract(v1146, 0, Width::new(9));
-            let v1151 = b.concat(v1149, v1150);
-            if s1115 {
-                st.set(b, regs::FSW, v1151, Some(v1135));
-            }
-            if s1115 {
-                st.fp_units |= 2;
-            }
-            let v1152 = st.get(b, regs::FSW);
-            let v1153 = b.extract(v1152, 11, Width::new(3));
-            let v1154 = b.zext(v1153, Width::W128);
-            let v1155 = b.konst(Width::new(128), 340282366920938463463374607431768211455u128);
-            let v1156 = b.bin(BinOp::Add, v1154, v1155);
-            let v1157 = b.extract(v1156, 0, Width::new(3));
-            let v1158 = b.zext(v1157, Width::W128);
-            let v1159 = b.extract(v1158, 0, Width::new(3));
-            let v1160 = st.get(b, regs::FSW);
-            let v1161 = b.extract(v1160, 14, Width::new(2));
-            let v1162 = b.concat(v1161, v1159);
-            let v1163 = b.extract(v1160, 0, Width::new(11));
-            let v1164 = b.concat(v1162, v1163);
-            if s1115 {
-                st.set(b, regs::FSW, v1164, Some(v1135));
-            }
-            let v1165 = st.get(b, regs::st(0));
-            let v1166 = st.get(b, regs::st(1));
-            let v1167 = st.get(b, regs::st(2));
-            let v1168 = st.get(b, regs::st(3));
-            let v1169 = st.get(b, regs::st(4));
-            let v1170 = st.get(b, regs::st(5));
-            let v1171 = st.get(b, regs::st(6));
-            let v1172 = st.get(b, regs::st(7));
-            let v1173 = b.konst(Width::new(128), 0u128);
-            let v1174 = b.cmp(CmpOp::Eq, v1158, v1173);
-            let v1175 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1176 = b.select(v1174, v1175, v1165);
-            if s1115 {
-                st.set(b, regs::st(0), v1176, Some(v1135));
-            }
-            let v1177 = b.konst(Width::new(128), 1u128);
-            let v1178 = b.cmp(CmpOp::Eq, v1158, v1177);
-            let v1179 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1180 = b.select(v1178, v1179, v1166);
-            if s1115 {
-                st.set(b, regs::st(1), v1180, Some(v1135));
-            }
-            let v1181 = b.konst(Width::new(128), 2u128);
-            let v1182 = b.cmp(CmpOp::Eq, v1158, v1181);
-            let v1183 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1184 = b.select(v1182, v1183, v1167);
-            if s1115 {
-                st.set(b, regs::st(2), v1184, Some(v1135));
-            }
-            let v1185 = b.konst(Width::new(128), 3u128);
-            let v1186 = b.cmp(CmpOp::Eq, v1158, v1185);
-            let v1187 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1188 = b.select(v1186, v1187, v1168);
-            if s1115 {
-                st.set(b, regs::st(3), v1188, Some(v1135));
-            }
-            let v1189 = b.konst(Width::new(128), 4u128);
-            let v1190 = b.cmp(CmpOp::Eq, v1158, v1189);
-            let v1191 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1192 = b.select(v1190, v1191, v1169);
-            if s1115 {
-                st.set(b, regs::st(4), v1192, Some(v1135));
-            }
-            let v1193 = b.konst(Width::new(128), 5u128);
-            let v1194 = b.cmp(CmpOp::Eq, v1158, v1193);
-            let v1195 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1196 = b.select(v1194, v1195, v1170);
-            if s1115 {
-                st.set(b, regs::st(5), v1196, Some(v1135));
-            }
-            let v1197 = b.konst(Width::new(128), 6u128);
-            let v1198 = b.cmp(CmpOp::Eq, v1158, v1197);
-            let v1199 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1200 = b.select(v1198, v1199, v1171);
-            if s1115 {
-                st.set(b, regs::st(6), v1200, Some(v1135));
-            }
-            let v1201 = b.konst(Width::new(128), 7u128);
-            let v1202 = b.cmp(CmpOp::Eq, v1158, v1201);
-            let v1203 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1204 = b.select(v1202, v1203, v1172);
-            if s1115 {
-                st.set(b, regs::st(7), v1204, Some(v1135));
-            }
-            let v1205 = b.konst(Width::new(128), 2u128);
-            let v1206 = b.bin(BinOp::Mul, v1205, v1158);
-            let v1207 = b.konst(Width::new(16), 0x3);
-            let v1208 = b.bin(BinOp::Shl, v1207, v1206);
-            let v1209 = b.not(v1208);
-            let v1210 = st.get(b, regs::FTW);
-            let v1211 = b.bin(BinOp::And, v1210, v1209);
-            if s1115 {
-                st.set(b, regs::FTW, v1211, Some(v1135));
-            }
-            let v1212 = b.not(v1135);
-            let v1213 = st.get(b, regs::FSW);
-            let v1214 = b.extract(v1213, 11, Width::new(3));
-            let v1215 = b.zext(v1214, Width::W128);
-            let v1216 = b.konst(Width::new(128), 340282366920938463463374607431768211455u128);
-            let v1217 = b.bin(BinOp::Add, v1215, v1216);
-            let v1218 = b.extract(v1217, 0, Width::new(3));
-            let v1219 = b.zext(v1218, Width::W128);
-            let v1220 = b.extract(v1219, 0, Width::new(3));
-            let v1221 = st.get(b, regs::FSW);
-            let v1222 = b.extract(v1221, 14, Width::new(2));
-            let v1223 = b.concat(v1222, v1220);
-            let v1224 = b.extract(v1221, 0, Width::new(11));
-            let v1225 = b.concat(v1223, v1224);
-            if s1115 {
-                st.set(b, regs::FSW, v1225, Some(v1212));
-            }
-            let v1226 = st.get(b, regs::st(0));
-            let v1227 = st.get(b, regs::st(1));
-            let v1228 = st.get(b, regs::st(2));
-            let v1229 = st.get(b, regs::st(3));
-            let v1230 = st.get(b, regs::st(4));
-            let v1231 = st.get(b, regs::st(5));
-            let v1232 = st.get(b, regs::st(6));
-            let v1233 = st.get(b, regs::st(7));
-            let v1234 = b.konst(Width::new(128), 0u128);
-            let v1235 = b.cmp(CmpOp::Eq, v1219, v1234);
-            let v1236 = b.select(v1235, v1120, v1226);
-            if s1115 {
-                st.set(b, regs::st(0), v1236, Some(v1212));
-            }
-            let v1237 = b.konst(Width::new(128), 1u128);
-            let v1238 = b.cmp(CmpOp::Eq, v1219, v1237);
-            let v1239 = b.select(v1238, v1120, v1227);
-            if s1115 {
-                st.set(b, regs::st(1), v1239, Some(v1212));
-            }
-            let v1240 = b.konst(Width::new(128), 2u128);
-            let v1241 = b.cmp(CmpOp::Eq, v1219, v1240);
-            let v1242 = b.select(v1241, v1120, v1228);
-            if s1115 {
-                st.set(b, regs::st(2), v1242, Some(v1212));
-            }
-            let v1243 = b.konst(Width::new(128), 3u128);
-            let v1244 = b.cmp(CmpOp::Eq, v1219, v1243);
-            let v1245 = b.select(v1244, v1120, v1229);
-            if s1115 {
-                st.set(b, regs::st(3), v1245, Some(v1212));
-            }
-            let v1246 = b.konst(Width::new(128), 4u128);
-            let v1247 = b.cmp(CmpOp::Eq, v1219, v1246);
-            let v1248 = b.select(v1247, v1120, v1230);
-            if s1115 {
-                st.set(b, regs::st(4), v1248, Some(v1212));
-            }
-            let v1249 = b.konst(Width::new(128), 5u128);
-            let v1250 = b.cmp(CmpOp::Eq, v1219, v1249);
-            let v1251 = b.select(v1250, v1120, v1231);
-            if s1115 {
-                st.set(b, regs::st(5), v1251, Some(v1212));
-            }
-            let v1252 = b.konst(Width::new(128), 6u128);
-            let v1253 = b.cmp(CmpOp::Eq, v1219, v1252);
-            let v1254 = b.select(v1253, v1120, v1232);
-            if s1115 {
-                st.set(b, regs::st(6), v1254, Some(v1212));
-            }
-            let v1255 = b.konst(Width::new(128), 7u128);
-            let v1256 = b.cmp(CmpOp::Eq, v1219, v1255);
-            let v1257 = b.select(v1256, v1120, v1233);
-            if s1115 {
-                st.set(b, regs::st(7), v1257, Some(v1212));
-            }
-            let v1258 = b.konst(Width::new(128), 2u128);
-            let v1259 = b.bin(BinOp::Mul, v1258, v1219);
-            let v1260 = b.konst(Width::new(16), 0x3);
-            let v1261 = b.bin(BinOp::Shl, v1260, v1259);
-            let v1262 = b.not(v1261);
-            let v1263 = st.get(b, regs::FTW);
-            let v1264 = b.bin(BinOp::And, v1263, v1262);
-            if s1115 {
-                st.set(b, regs::FTW, v1264, Some(v1212));
-            }
-            let v1273 = b.konst(Width::new(1), 1);
-            let v1274 = b.konst(Width::new(1), 0);
-            let v1275 = b.select(v1135, v1273, v1274);
-            let s1276: bool = !s1114;
-            let s1277: bool = s1113 && s1276;
-            let s1278: bool = s569 == (5i128);
-            let s1279: bool = s1277 && s1278;
-            let v1280 = st.seg_base(b, (s30) as u32);
-            let v1281 = b.bin(BinOp::Add, v31, v1280);
-            let v1282 = b.extract(v1281, 0, Width::new(32));
-            let v1283 = b.zext(v1282, Width::new(64));
-            let v1284 = st.load(b, v1283, 64, None);
-            let v1285 = if s1279 {
-                st.fp(b, &crate::lift::fp::FNS[48], &[v1284], None)
+            let v1121 = if s1115 {
+                st.fp(b, &crate::lift::fp::FNS[60], &[v1120], None)
             } else {
                 b.konst(Width::new(80), 0)
             };
-            let v1286 = st.get(b, regs::FTW);
-            let v1287 = st.get(b, regs::FSW);
-            let v1288 = b.extract(v1287, 11, Width::new(3));
-            let v1289 = b.zext(v1288, Width::W128);
-            let v1290 = b.konst(Width::new(128), 7u128);
-            let v1291 = b.bin(BinOp::Add, v1289, v1290);
-            let v1292 = b.extract(v1291, 0, Width::new(3));
-            let v1293 = b.zext(v1292, Width::W128);
-            let v1294 = b.konst(Width::new(128), 2u128);
-            let v1295 = b.bin(BinOp::Mul, v1294, v1293);
-            let v1296 = b.bin(BinOp::LShr, v1286, v1295);
-            let v1297 = b.extract(v1296, 0, Width::new(2));
-            let v1298 = b.konst(Width::new(2), 0x3);
-            let v1299 = b.cmp(CmpOp::Eq, v1297, v1298);
-            let v1300 = b.not(v1299);
-            let v1301 = st.get(b, regs::FSW);
-            let v1302 = b.extract(v1301, 1, Width::new(15));
-            let v1303 = b.konst(Width::new(1), 0x1);
-            let v1304 = b.concat(v1302, v1303);
-            if s1279 {
-                st.set(b, regs::FSW, v1304, Some(v1300));
+            let v1122 = st.get(b, regs::FTW);
+            let v1123 = st.get(b, regs::FSW);
+            let v1124 = b.extract(v1123, 11, Width::new(3));
+            let v1125 = b.zext(v1124, Width::W128);
+            let v1126 = b.konst(Width::new(128), 7u128);
+            let v1127 = b.bin(BinOp::Add, v1125, v1126);
+            let v1128 = b.extract(v1127, 0, Width::new(3));
+            let v1129 = b.zext(v1128, Width::W128);
+            let v1130 = b.konst(Width::new(128), 2u128);
+            let v1131 = b.bin(BinOp::Mul, v1130, v1129);
+            let v1132 = b.bin(BinOp::LShr, v1122, v1131);
+            let v1133 = b.extract(v1132, 0, Width::new(2));
+            let v1134 = b.konst(Width::new(2), 0x3);
+            let v1135 = b.cmp(CmpOp::Eq, v1133, v1134);
+            let v1136 = b.not(v1135);
+            let v1137 = st.get(b, regs::FSW);
+            let v1138 = b.extract(v1137, 1, Width::new(15));
+            let v1139 = b.konst(Width::new(1), 0x1);
+            let v1140 = b.concat(v1138, v1139);
+            if s1115 {
+                st.set(b, regs::FSW, v1140, Some(v1136));
             }
-            let v1305 = st.get(b, regs::FSW);
-            let v1306 = b.extract(v1305, 7, Width::new(9));
-            let v1307 = b.konst(Width::new(1), 0x1);
-            let v1308 = b.concat(v1306, v1307);
-            let v1309 = b.extract(v1305, 0, Width::new(6));
-            let v1310 = b.concat(v1308, v1309);
-            if s1279 {
-                st.set(b, regs::FSW, v1310, Some(v1300));
+            let v1141 = st.get(b, regs::FSW);
+            let v1142 = b.extract(v1141, 7, Width::new(9));
+            let v1143 = b.konst(Width::new(1), 0x1);
+            let v1144 = b.concat(v1142, v1143);
+            let v1145 = b.extract(v1141, 0, Width::new(6));
+            let v1146 = b.concat(v1144, v1145);
+            if s1115 {
+                st.set(b, regs::FSW, v1146, Some(v1136));
             }
-            let v1311 = st.get(b, regs::FSW);
-            let v1312 = b.extract(v1311, 10, Width::new(6));
-            let v1313 = b.konst(Width::new(1), 0x1);
-            let v1314 = b.concat(v1312, v1313);
-            let v1315 = b.extract(v1311, 0, Width::new(9));
-            let v1316 = b.concat(v1314, v1315);
-            if s1279 {
-                st.set(b, regs::FSW, v1316, Some(v1300));
+            let v1147 = st.get(b, regs::FSW);
+            let v1148 = b.extract(v1147, 10, Width::new(6));
+            let v1149 = b.konst(Width::new(1), 0x1);
+            let v1150 = b.concat(v1148, v1149);
+            let v1151 = b.extract(v1147, 0, Width::new(9));
+            let v1152 = b.concat(v1150, v1151);
+            if s1115 {
+                st.set(b, regs::FSW, v1152, Some(v1136));
             }
-            if s1279 {
+            if s1115 {
                 st.fp_units |= 2;
             }
-            let v1317 = st.get(b, regs::FSW);
-            let v1318 = b.extract(v1317, 11, Width::new(3));
-            let v1319 = b.zext(v1318, Width::W128);
-            let v1320 = b.konst(Width::new(128), 340282366920938463463374607431768211455u128);
-            let v1321 = b.bin(BinOp::Add, v1319, v1320);
-            let v1322 = b.extract(v1321, 0, Width::new(3));
-            let v1323 = b.zext(v1322, Width::W128);
-            let v1324 = b.extract(v1323, 0, Width::new(3));
-            let v1325 = st.get(b, regs::FSW);
-            let v1326 = b.extract(v1325, 14, Width::new(2));
-            let v1327 = b.concat(v1326, v1324);
-            let v1328 = b.extract(v1325, 0, Width::new(11));
-            let v1329 = b.concat(v1327, v1328);
-            if s1279 {
-                st.set(b, regs::FSW, v1329, Some(v1300));
+            let v1153 = st.get(b, regs::FSW);
+            let v1154 = b.extract(v1153, 11, Width::new(3));
+            let v1155 = b.zext(v1154, Width::W128);
+            let v1156 = b.konst(Width::new(128), 340282366920938463463374607431768211455u128);
+            let v1157 = b.bin(BinOp::Add, v1155, v1156);
+            let v1158 = b.extract(v1157, 0, Width::new(3));
+            let v1159 = b.zext(v1158, Width::W128);
+            let v1160 = b.extract(v1159, 0, Width::new(3));
+            let v1161 = st.get(b, regs::FSW);
+            let v1162 = b.extract(v1161, 14, Width::new(2));
+            let v1163 = b.concat(v1162, v1160);
+            let v1164 = b.extract(v1161, 0, Width::new(11));
+            let v1165 = b.concat(v1163, v1164);
+            if s1115 {
+                st.set(b, regs::FSW, v1165, Some(v1136));
             }
-            let v1330 = st.get(b, regs::st(0));
-            let v1331 = st.get(b, regs::st(1));
-            let v1332 = st.get(b, regs::st(2));
-            let v1333 = st.get(b, regs::st(3));
-            let v1334 = st.get(b, regs::st(4));
-            let v1335 = st.get(b, regs::st(5));
-            let v1336 = st.get(b, regs::st(6));
-            let v1337 = st.get(b, regs::st(7));
-            let v1338 = b.konst(Width::new(128), 0u128);
-            let v1339 = b.cmp(CmpOp::Eq, v1323, v1338);
-            let v1340 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1341 = b.select(v1339, v1340, v1330);
-            if s1279 {
-                st.set(b, regs::st(0), v1341, Some(v1300));
+            let v1166 = st.get(b, regs::st(0));
+            let v1167 = st.get(b, regs::st(1));
+            let v1168 = st.get(b, regs::st(2));
+            let v1169 = st.get(b, regs::st(3));
+            let v1170 = st.get(b, regs::st(4));
+            let v1171 = st.get(b, regs::st(5));
+            let v1172 = st.get(b, regs::st(6));
+            let v1173 = st.get(b, regs::st(7));
+            let v1174 = b.konst(Width::new(128), 0u128);
+            let v1175 = b.cmp(CmpOp::Eq, v1159, v1174);
+            let v1176 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1177 = b.select(v1175, v1176, v1166);
+            if s1115 {
+                st.set(b, regs::st(0), v1177, Some(v1136));
             }
-            let v1342 = b.konst(Width::new(128), 1u128);
-            let v1343 = b.cmp(CmpOp::Eq, v1323, v1342);
-            let v1344 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1345 = b.select(v1343, v1344, v1331);
-            if s1279 {
-                st.set(b, regs::st(1), v1345, Some(v1300));
+            let v1178 = b.konst(Width::new(128), 1u128);
+            let v1179 = b.cmp(CmpOp::Eq, v1159, v1178);
+            let v1180 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1181 = b.select(v1179, v1180, v1167);
+            if s1115 {
+                st.set(b, regs::st(1), v1181, Some(v1136));
             }
-            let v1346 = b.konst(Width::new(128), 2u128);
-            let v1347 = b.cmp(CmpOp::Eq, v1323, v1346);
-            let v1348 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1349 = b.select(v1347, v1348, v1332);
-            if s1279 {
-                st.set(b, regs::st(2), v1349, Some(v1300));
+            let v1182 = b.konst(Width::new(128), 2u128);
+            let v1183 = b.cmp(CmpOp::Eq, v1159, v1182);
+            let v1184 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1185 = b.select(v1183, v1184, v1168);
+            if s1115 {
+                st.set(b, regs::st(2), v1185, Some(v1136));
             }
-            let v1350 = b.konst(Width::new(128), 3u128);
-            let v1351 = b.cmp(CmpOp::Eq, v1323, v1350);
-            let v1352 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1353 = b.select(v1351, v1352, v1333);
-            if s1279 {
-                st.set(b, regs::st(3), v1353, Some(v1300));
+            let v1186 = b.konst(Width::new(128), 3u128);
+            let v1187 = b.cmp(CmpOp::Eq, v1159, v1186);
+            let v1188 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1189 = b.select(v1187, v1188, v1169);
+            if s1115 {
+                st.set(b, regs::st(3), v1189, Some(v1136));
             }
-            let v1354 = b.konst(Width::new(128), 4u128);
-            let v1355 = b.cmp(CmpOp::Eq, v1323, v1354);
-            let v1356 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1357 = b.select(v1355, v1356, v1334);
-            if s1279 {
-                st.set(b, regs::st(4), v1357, Some(v1300));
+            let v1190 = b.konst(Width::new(128), 4u128);
+            let v1191 = b.cmp(CmpOp::Eq, v1159, v1190);
+            let v1192 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1193 = b.select(v1191, v1192, v1170);
+            if s1115 {
+                st.set(b, regs::st(4), v1193, Some(v1136));
             }
-            let v1358 = b.konst(Width::new(128), 5u128);
-            let v1359 = b.cmp(CmpOp::Eq, v1323, v1358);
-            let v1360 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1361 = b.select(v1359, v1360, v1335);
-            if s1279 {
-                st.set(b, regs::st(5), v1361, Some(v1300));
+            let v1194 = b.konst(Width::new(128), 5u128);
+            let v1195 = b.cmp(CmpOp::Eq, v1159, v1194);
+            let v1196 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1197 = b.select(v1195, v1196, v1171);
+            if s1115 {
+                st.set(b, regs::st(5), v1197, Some(v1136));
             }
-            let v1362 = b.konst(Width::new(128), 6u128);
-            let v1363 = b.cmp(CmpOp::Eq, v1323, v1362);
-            let v1364 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1365 = b.select(v1363, v1364, v1336);
-            if s1279 {
-                st.set(b, regs::st(6), v1365, Some(v1300));
+            let v1198 = b.konst(Width::new(128), 6u128);
+            let v1199 = b.cmp(CmpOp::Eq, v1159, v1198);
+            let v1200 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1201 = b.select(v1199, v1200, v1172);
+            if s1115 {
+                st.set(b, regs::st(6), v1201, Some(v1136));
             }
-            let v1366 = b.konst(Width::new(128), 7u128);
-            let v1367 = b.cmp(CmpOp::Eq, v1323, v1366);
-            let v1368 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1369 = b.select(v1367, v1368, v1337);
-            if s1279 {
-                st.set(b, regs::st(7), v1369, Some(v1300));
+            let v1202 = b.konst(Width::new(128), 7u128);
+            let v1203 = b.cmp(CmpOp::Eq, v1159, v1202);
+            let v1204 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1205 = b.select(v1203, v1204, v1173);
+            if s1115 {
+                st.set(b, regs::st(7), v1205, Some(v1136));
             }
-            let v1370 = b.konst(Width::new(128), 2u128);
-            let v1371 = b.bin(BinOp::Mul, v1370, v1323);
-            let v1372 = b.konst(Width::new(16), 0x3);
-            let v1373 = b.bin(BinOp::Shl, v1372, v1371);
-            let v1374 = b.not(v1373);
-            let v1375 = st.get(b, regs::FTW);
-            let v1376 = b.bin(BinOp::And, v1375, v1374);
-            if s1279 {
-                st.set(b, regs::FTW, v1376, Some(v1300));
+            let v1206 = b.konst(Width::new(128), 2u128);
+            let v1207 = b.bin(BinOp::Mul, v1206, v1159);
+            let v1208 = b.konst(Width::new(16), 0x3);
+            let v1209 = b.bin(BinOp::Shl, v1208, v1207);
+            let v1210 = b.not(v1209);
+            let v1211 = st.get(b, regs::FTW);
+            let v1212 = b.bin(BinOp::And, v1211, v1210);
+            if s1115 {
+                st.set(b, regs::FTW, v1212, Some(v1136));
             }
-            let v1377 = b.not(v1300);
-            let v1378 = st.get(b, regs::FSW);
-            let v1379 = b.extract(v1378, 11, Width::new(3));
-            let v1380 = b.zext(v1379, Width::W128);
-            let v1381 = b.konst(Width::new(128), 340282366920938463463374607431768211455u128);
-            let v1382 = b.bin(BinOp::Add, v1380, v1381);
-            let v1383 = b.extract(v1382, 0, Width::new(3));
-            let v1384 = b.zext(v1383, Width::W128);
-            let v1385 = b.extract(v1384, 0, Width::new(3));
-            let v1386 = st.get(b, regs::FSW);
-            let v1387 = b.extract(v1386, 14, Width::new(2));
-            let v1388 = b.concat(v1387, v1385);
-            let v1389 = b.extract(v1386, 0, Width::new(11));
-            let v1390 = b.concat(v1388, v1389);
-            if s1279 {
-                st.set(b, regs::FSW, v1390, Some(v1377));
+            let v1213 = b.not(v1136);
+            let v1214 = st.get(b, regs::FSW);
+            let v1215 = b.extract(v1214, 11, Width::new(3));
+            let v1216 = b.zext(v1215, Width::W128);
+            let v1217 = b.konst(Width::new(128), 340282366920938463463374607431768211455u128);
+            let v1218 = b.bin(BinOp::Add, v1216, v1217);
+            let v1219 = b.extract(v1218, 0, Width::new(3));
+            let v1220 = b.zext(v1219, Width::W128);
+            let v1221 = b.extract(v1220, 0, Width::new(3));
+            let v1222 = st.get(b, regs::FSW);
+            let v1223 = b.extract(v1222, 14, Width::new(2));
+            let v1224 = b.concat(v1223, v1221);
+            let v1225 = b.extract(v1222, 0, Width::new(11));
+            let v1226 = b.concat(v1224, v1225);
+            if s1115 {
+                st.set(b, regs::FSW, v1226, Some(v1213));
             }
-            let v1391 = st.get(b, regs::st(0));
-            let v1392 = st.get(b, regs::st(1));
-            let v1393 = st.get(b, regs::st(2));
-            let v1394 = st.get(b, regs::st(3));
-            let v1395 = st.get(b, regs::st(4));
-            let v1396 = st.get(b, regs::st(5));
-            let v1397 = st.get(b, regs::st(6));
-            let v1398 = st.get(b, regs::st(7));
-            let v1399 = b.konst(Width::new(128), 0u128);
-            let v1400 = b.cmp(CmpOp::Eq, v1384, v1399);
-            let v1401 = b.select(v1400, v1285, v1391);
-            if s1279 {
-                st.set(b, regs::st(0), v1401, Some(v1377));
+            let v1227 = st.get(b, regs::st(0));
+            let v1228 = st.get(b, regs::st(1));
+            let v1229 = st.get(b, regs::st(2));
+            let v1230 = st.get(b, regs::st(3));
+            let v1231 = st.get(b, regs::st(4));
+            let v1232 = st.get(b, regs::st(5));
+            let v1233 = st.get(b, regs::st(6));
+            let v1234 = st.get(b, regs::st(7));
+            let v1235 = b.konst(Width::new(128), 0u128);
+            let v1236 = b.cmp(CmpOp::Eq, v1220, v1235);
+            let v1237 = b.select(v1236, v1121, v1227);
+            if s1115 {
+                st.set(b, regs::st(0), v1237, Some(v1213));
             }
-            let v1402 = b.konst(Width::new(128), 1u128);
-            let v1403 = b.cmp(CmpOp::Eq, v1384, v1402);
-            let v1404 = b.select(v1403, v1285, v1392);
-            if s1279 {
-                st.set(b, regs::st(1), v1404, Some(v1377));
+            let v1238 = b.konst(Width::new(128), 1u128);
+            let v1239 = b.cmp(CmpOp::Eq, v1220, v1238);
+            let v1240 = b.select(v1239, v1121, v1228);
+            if s1115 {
+                st.set(b, regs::st(1), v1240, Some(v1213));
             }
-            let v1405 = b.konst(Width::new(128), 2u128);
-            let v1406 = b.cmp(CmpOp::Eq, v1384, v1405);
-            let v1407 = b.select(v1406, v1285, v1393);
-            if s1279 {
-                st.set(b, regs::st(2), v1407, Some(v1377));
+            let v1241 = b.konst(Width::new(128), 2u128);
+            let v1242 = b.cmp(CmpOp::Eq, v1220, v1241);
+            let v1243 = b.select(v1242, v1121, v1229);
+            if s1115 {
+                st.set(b, regs::st(2), v1243, Some(v1213));
             }
-            let v1408 = b.konst(Width::new(128), 3u128);
-            let v1409 = b.cmp(CmpOp::Eq, v1384, v1408);
-            let v1410 = b.select(v1409, v1285, v1394);
-            if s1279 {
-                st.set(b, regs::st(3), v1410, Some(v1377));
+            let v1244 = b.konst(Width::new(128), 3u128);
+            let v1245 = b.cmp(CmpOp::Eq, v1220, v1244);
+            let v1246 = b.select(v1245, v1121, v1230);
+            if s1115 {
+                st.set(b, regs::st(3), v1246, Some(v1213));
             }
-            let v1411 = b.konst(Width::new(128), 4u128);
-            let v1412 = b.cmp(CmpOp::Eq, v1384, v1411);
-            let v1413 = b.select(v1412, v1285, v1395);
-            if s1279 {
-                st.set(b, regs::st(4), v1413, Some(v1377));
+            let v1247 = b.konst(Width::new(128), 4u128);
+            let v1248 = b.cmp(CmpOp::Eq, v1220, v1247);
+            let v1249 = b.select(v1248, v1121, v1231);
+            if s1115 {
+                st.set(b, regs::st(4), v1249, Some(v1213));
             }
-            let v1414 = b.konst(Width::new(128), 5u128);
-            let v1415 = b.cmp(CmpOp::Eq, v1384, v1414);
-            let v1416 = b.select(v1415, v1285, v1396);
-            if s1279 {
-                st.set(b, regs::st(5), v1416, Some(v1377));
+            let v1250 = b.konst(Width::new(128), 5u128);
+            let v1251 = b.cmp(CmpOp::Eq, v1220, v1250);
+            let v1252 = b.select(v1251, v1121, v1232);
+            if s1115 {
+                st.set(b, regs::st(5), v1252, Some(v1213));
             }
-            let v1417 = b.konst(Width::new(128), 6u128);
-            let v1418 = b.cmp(CmpOp::Eq, v1384, v1417);
-            let v1419 = b.select(v1418, v1285, v1397);
-            if s1279 {
-                st.set(b, regs::st(6), v1419, Some(v1377));
+            let v1253 = b.konst(Width::new(128), 6u128);
+            let v1254 = b.cmp(CmpOp::Eq, v1220, v1253);
+            let v1255 = b.select(v1254, v1121, v1233);
+            if s1115 {
+                st.set(b, regs::st(6), v1255, Some(v1213));
             }
-            let v1420 = b.konst(Width::new(128), 7u128);
-            let v1421 = b.cmp(CmpOp::Eq, v1384, v1420);
-            let v1422 = b.select(v1421, v1285, v1398);
-            if s1279 {
-                st.set(b, regs::st(7), v1422, Some(v1377));
+            let v1256 = b.konst(Width::new(128), 7u128);
+            let v1257 = b.cmp(CmpOp::Eq, v1220, v1256);
+            let v1258 = b.select(v1257, v1121, v1234);
+            if s1115 {
+                st.set(b, regs::st(7), v1258, Some(v1213));
             }
-            let v1423 = b.konst(Width::new(128), 2u128);
-            let v1424 = b.bin(BinOp::Mul, v1423, v1384);
-            let v1425 = b.konst(Width::new(16), 0x3);
-            let v1426 = b.bin(BinOp::Shl, v1425, v1424);
-            let v1427 = b.not(v1426);
-            let v1428 = st.get(b, regs::FTW);
-            let v1429 = b.bin(BinOp::And, v1428, v1427);
-            if s1279 {
-                st.set(b, regs::FTW, v1429, Some(v1377));
+            let v1259 = b.konst(Width::new(128), 2u128);
+            let v1260 = b.bin(BinOp::Mul, v1259, v1220);
+            let v1261 = b.konst(Width::new(16), 0x3);
+            let v1262 = b.bin(BinOp::Shl, v1261, v1260);
+            let v1263 = b.not(v1262);
+            let v1264 = st.get(b, regs::FTW);
+            let v1265 = b.bin(BinOp::And, v1264, v1263);
+            if s1115 {
+                st.set(b, regs::FTW, v1265, Some(v1213));
             }
-            let v1438 = b.konst(Width::new(1), 1);
-            let v1439 = b.konst(Width::new(1), 0);
-            let v1440 = b.select(v1300, v1438, v1439);
-            let s1441: bool = !s1278;
-            let s1442: bool = s1277 && s1441;
-            let s1443: bool = s569 == (6i128);
-            let s1444: bool = s1442 && s1443;
-            let v1445 = st.get(b, regs::FTW);
-            let v1446 = st.get(b, regs::FSW);
-            let v1447 = b.extract(v1446, 11, Width::new(3));
-            let v1448 = b.zext(v1447, Width::W128);
-            let v1449 = b.konst(Width::new(128), 0u128);
-            let v1450 = b.bin(BinOp::Add, v1448, v1449);
-            let v1451 = b.extract(v1450, 0, Width::new(3));
-            let v1452 = b.zext(v1451, Width::W128);
-            let v1453 = b.konst(Width::new(128), 2u128);
-            let v1454 = b.bin(BinOp::Mul, v1453, v1452);
-            let v1455 = b.bin(BinOp::LShr, v1445, v1454);
-            let v1456 = b.extract(v1455, 0, Width::new(2));
-            let v1457 = b.konst(Width::new(2), 0x3);
-            let v1458 = b.cmp(CmpOp::Eq, v1456, v1457);
-            let v1459 = st.get(b, regs::FSW);
-            let v1460 = b.extract(v1459, 1, Width::new(15));
-            let v1461 = b.konst(Width::new(1), 0x1);
-            let v1462 = b.concat(v1460, v1461);
-            if s1444 {
-                st.set(b, regs::FSW, v1462, Some(v1458));
+            let v1274 = b.konst(Width::new(1), 1);
+            let v1275 = b.konst(Width::new(1), 0);
+            let v1276 = b.select(v1136, v1274, v1275);
+            let s1277: bool = !s1114;
+            let s1278: bool = s1113 && s1277;
+            let s1279: bool = s569 == (5i128);
+            let s1280: bool = s1278 && s1279;
+            let v1281 = st.seg_base(b, (s30) as u32);
+            let v1282 = b.bin(BinOp::Add, v31, v1281);
+            let v1283 = b.extract(v1282, 0, Width::new(32));
+            let v1284 = b.zext(v1283, Width::new(64));
+            let v1285 = st.load(b, v1284, 64, None);
+            let v1286 = if s1280 {
+                st.fp(b, &crate::lift::fp::FNS[48], &[v1285], None)
+            } else {
+                b.konst(Width::new(80), 0)
+            };
+            let v1287 = st.get(b, regs::FTW);
+            let v1288 = st.get(b, regs::FSW);
+            let v1289 = b.extract(v1288, 11, Width::new(3));
+            let v1290 = b.zext(v1289, Width::W128);
+            let v1291 = b.konst(Width::new(128), 7u128);
+            let v1292 = b.bin(BinOp::Add, v1290, v1291);
+            let v1293 = b.extract(v1292, 0, Width::new(3));
+            let v1294 = b.zext(v1293, Width::W128);
+            let v1295 = b.konst(Width::new(128), 2u128);
+            let v1296 = b.bin(BinOp::Mul, v1295, v1294);
+            let v1297 = b.bin(BinOp::LShr, v1287, v1296);
+            let v1298 = b.extract(v1297, 0, Width::new(2));
+            let v1299 = b.konst(Width::new(2), 0x3);
+            let v1300 = b.cmp(CmpOp::Eq, v1298, v1299);
+            let v1301 = b.not(v1300);
+            let v1302 = st.get(b, regs::FSW);
+            let v1303 = b.extract(v1302, 1, Width::new(15));
+            let v1304 = b.konst(Width::new(1), 0x1);
+            let v1305 = b.concat(v1303, v1304);
+            if s1280 {
+                st.set(b, regs::FSW, v1305, Some(v1301));
             }
-            let v1463 = st.get(b, regs::FSW);
-            let v1464 = b.extract(v1463, 7, Width::new(9));
-            let v1465 = b.konst(Width::new(1), 0x1);
-            let v1466 = b.concat(v1464, v1465);
-            let v1467 = b.extract(v1463, 0, Width::new(6));
-            let v1468 = b.concat(v1466, v1467);
-            if s1444 {
-                st.set(b, regs::FSW, v1468, Some(v1458));
+            let v1306 = st.get(b, regs::FSW);
+            let v1307 = b.extract(v1306, 7, Width::new(9));
+            let v1308 = b.konst(Width::new(1), 0x1);
+            let v1309 = b.concat(v1307, v1308);
+            let v1310 = b.extract(v1306, 0, Width::new(6));
+            let v1311 = b.concat(v1309, v1310);
+            if s1280 {
+                st.set(b, regs::FSW, v1311, Some(v1301));
             }
-            let v1469 = st.get(b, regs::FSW);
-            let v1470 = b.extract(v1469, 10, Width::new(6));
-            let v1471 = b.konst(Width::new(1), 0x0);
-            let v1472 = b.concat(v1470, v1471);
-            let v1473 = b.extract(v1469, 0, Width::new(9));
-            let v1474 = b.concat(v1472, v1473);
-            if s1444 {
-                st.set(b, regs::FSW, v1474, Some(v1458));
+            let v1312 = st.get(b, regs::FSW);
+            let v1313 = b.extract(v1312, 10, Width::new(6));
+            let v1314 = b.konst(Width::new(1), 0x1);
+            let v1315 = b.concat(v1313, v1314);
+            let v1316 = b.extract(v1312, 0, Width::new(9));
+            let v1317 = b.concat(v1315, v1316);
+            if s1280 {
+                st.set(b, regs::FSW, v1317, Some(v1301));
             }
-            if s1444 {
+            if s1280 {
                 st.fp_units |= 2;
             }
-            let v1476 = st.get(b, regs::FSW);
-            let v1477 = b.extract(v1476, 11, Width::new(3));
-            let v1478 = b.zext(v1477, Width::W128);
-            let v1479 = b.konst(Width::new(128), 0u128);
-            let v1480 = b.bin(BinOp::Add, v1478, v1479);
-            let v1481 = b.extract(v1480, 0, Width::new(3));
-            let v1482 = b.zext(v1481, Width::W128);
-            let v1483 = st.get(b, regs::st(0));
-            let v1484 = st.get(b, regs::st(1));
-            let v1485 = st.get(b, regs::st(2));
-            let v1486 = st.get(b, regs::st(3));
-            let v1487 = st.get(b, regs::st(4));
-            let v1488 = st.get(b, regs::st(5));
-            let v1489 = st.get(b, regs::st(6));
-            let v1490 = st.get(b, regs::st(7));
-            let v1491 = b.konst(Width::new(128), 6u128);
-            let v1492 = b.cmp(CmpOp::Eq, v1482, v1491);
-            let v1493 = b.select(v1492, v1489, v1490);
-            let v1494 = b.konst(Width::new(128), 5u128);
-            let v1495 = b.cmp(CmpOp::Eq, v1482, v1494);
-            let v1496 = b.select(v1495, v1488, v1493);
-            let v1497 = b.konst(Width::new(128), 4u128);
-            let v1498 = b.cmp(CmpOp::Eq, v1482, v1497);
-            let v1499 = b.select(v1498, v1487, v1496);
-            let v1500 = b.konst(Width::new(128), 3u128);
-            let v1501 = b.cmp(CmpOp::Eq, v1482, v1500);
-            let v1502 = b.select(v1501, v1486, v1499);
-            let v1503 = b.konst(Width::new(128), 2u128);
-            let v1504 = b.cmp(CmpOp::Eq, v1482, v1503);
-            let v1505 = b.select(v1504, v1485, v1502);
-            let v1506 = b.konst(Width::new(128), 1u128);
-            let v1507 = b.cmp(CmpOp::Eq, v1482, v1506);
-            let v1508 = b.select(v1507, v1484, v1505);
-            let v1509 = b.konst(Width::new(128), 0u128);
-            let v1510 = b.cmp(CmpOp::Eq, v1482, v1509);
-            let v1511 = b.select(v1510, v1483, v1508);
-            let v1528 = b.konst(Width::new(1), 1);
-            let v1529 = b.konst(Width::new(1), 0);
-            let v1530 = b.select(v1458, v1528, v1529);
-            let v1531 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1532 = b.select(v1458, v1531, v1511);
-            if s1444 {
-                return Err(LiftError::Unsupported(ENC));
+            let v1318 = st.get(b, regs::FSW);
+            let v1319 = b.extract(v1318, 11, Width::new(3));
+            let v1320 = b.zext(v1319, Width::W128);
+            let v1321 = b.konst(Width::new(128), 340282366920938463463374607431768211455u128);
+            let v1322 = b.bin(BinOp::Add, v1320, v1321);
+            let v1323 = b.extract(v1322, 0, Width::new(3));
+            let v1324 = b.zext(v1323, Width::W128);
+            let v1325 = b.extract(v1324, 0, Width::new(3));
+            let v1326 = st.get(b, regs::FSW);
+            let v1327 = b.extract(v1326, 14, Width::new(2));
+            let v1328 = b.concat(v1327, v1325);
+            let v1329 = b.extract(v1326, 0, Width::new(11));
+            let v1330 = b.concat(v1328, v1329);
+            if s1280 {
+                st.set(b, regs::FSW, v1330, Some(v1301));
             }
-            let v1534 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1535 = b.select(v1530, v1534, v1532);
-            let v1536 = st.seg_base(b, (s30) as u32);
-            let v1537 = b.bin(BinOp::Add, v31, v1536);
-            let v1538 = b.extract(v1537, 0, Width::new(32));
-            let v1539 = b.zext(v1538, Width::new(64));
-            if s1444 {
-                st.store(b, v1539, v1535, None);
+            let v1331 = st.get(b, regs::st(0));
+            let v1332 = st.get(b, regs::st(1));
+            let v1333 = st.get(b, regs::st(2));
+            let v1334 = st.get(b, regs::st(3));
+            let v1335 = st.get(b, regs::st(4));
+            let v1336 = st.get(b, regs::st(5));
+            let v1337 = st.get(b, regs::st(6));
+            let v1338 = st.get(b, regs::st(7));
+            let v1339 = b.konst(Width::new(128), 0u128);
+            let v1340 = b.cmp(CmpOp::Eq, v1324, v1339);
+            let v1341 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1342 = b.select(v1340, v1341, v1331);
+            if s1280 {
+                st.set(b, regs::st(0), v1342, Some(v1301));
             }
-            let v1540 = st.get(b, regs::FSW);
-            let v1541 = b.extract(v1540, 11, Width::new(3));
-            let v1542 = b.zext(v1541, Width::W128);
-            let v1564 = b.konst(Width::new(128), 2u128);
-            let v1565 = b.bin(BinOp::Mul, v1564, v1542);
-            let v1566 = b.konst(Width::new(16), 0x3);
-            let v1567 = b.bin(BinOp::Shl, v1566, v1565);
-            let v1568 = st.get(b, regs::FTW);
-            let v1569 = b.bin(BinOp::Or, v1568, v1567);
-            if s1444 {
-                st.set(b, regs::FTW, v1569, None);
+            let v1343 = b.konst(Width::new(128), 1u128);
+            let v1344 = b.cmp(CmpOp::Eq, v1324, v1343);
+            let v1345 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1346 = b.select(v1344, v1345, v1332);
+            if s1280 {
+                st.set(b, regs::st(1), v1346, Some(v1301));
             }
-            let v1570 = st.get(b, regs::FSW);
-            let v1571 = b.extract(v1570, 11, Width::new(3));
-            let v1572 = b.zext(v1571, Width::W128);
-            let v1573 = b.konst(Width::new(128), 1u128);
-            let v1574 = b.bin(BinOp::Add, v1572, v1573);
-            let v1575 = b.extract(v1574, 0, Width::new(3));
-            let v1576 = b.zext(v1575, Width::W128);
+            let v1347 = b.konst(Width::new(128), 2u128);
+            let v1348 = b.cmp(CmpOp::Eq, v1324, v1347);
+            let v1349 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1350 = b.select(v1348, v1349, v1333);
+            if s1280 {
+                st.set(b, regs::st(2), v1350, Some(v1301));
+            }
+            let v1351 = b.konst(Width::new(128), 3u128);
+            let v1352 = b.cmp(CmpOp::Eq, v1324, v1351);
+            let v1353 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1354 = b.select(v1352, v1353, v1334);
+            if s1280 {
+                st.set(b, regs::st(3), v1354, Some(v1301));
+            }
+            let v1355 = b.konst(Width::new(128), 4u128);
+            let v1356 = b.cmp(CmpOp::Eq, v1324, v1355);
+            let v1357 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1358 = b.select(v1356, v1357, v1335);
+            if s1280 {
+                st.set(b, regs::st(4), v1358, Some(v1301));
+            }
+            let v1359 = b.konst(Width::new(128), 5u128);
+            let v1360 = b.cmp(CmpOp::Eq, v1324, v1359);
+            let v1361 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1362 = b.select(v1360, v1361, v1336);
+            if s1280 {
+                st.set(b, regs::st(5), v1362, Some(v1301));
+            }
+            let v1363 = b.konst(Width::new(128), 6u128);
+            let v1364 = b.cmp(CmpOp::Eq, v1324, v1363);
+            let v1365 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1366 = b.select(v1364, v1365, v1337);
+            if s1280 {
+                st.set(b, regs::st(6), v1366, Some(v1301));
+            }
+            let v1367 = b.konst(Width::new(128), 7u128);
+            let v1368 = b.cmp(CmpOp::Eq, v1324, v1367);
+            let v1369 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1370 = b.select(v1368, v1369, v1338);
+            if s1280 {
+                st.set(b, regs::st(7), v1370, Some(v1301));
+            }
+            let v1371 = b.konst(Width::new(128), 2u128);
+            let v1372 = b.bin(BinOp::Mul, v1371, v1324);
+            let v1373 = b.konst(Width::new(16), 0x3);
+            let v1374 = b.bin(BinOp::Shl, v1373, v1372);
+            let v1375 = b.not(v1374);
+            let v1376 = st.get(b, regs::FTW);
+            let v1377 = b.bin(BinOp::And, v1376, v1375);
+            if s1280 {
+                st.set(b, regs::FTW, v1377, Some(v1301));
+            }
+            let v1378 = b.not(v1301);
+            let v1379 = st.get(b, regs::FSW);
+            let v1380 = b.extract(v1379, 11, Width::new(3));
+            let v1381 = b.zext(v1380, Width::W128);
+            let v1382 = b.konst(Width::new(128), 340282366920938463463374607431768211455u128);
+            let v1383 = b.bin(BinOp::Add, v1381, v1382);
+            let v1384 = b.extract(v1383, 0, Width::new(3));
+            let v1385 = b.zext(v1384, Width::W128);
+            let v1386 = b.extract(v1385, 0, Width::new(3));
+            let v1387 = st.get(b, regs::FSW);
+            let v1388 = b.extract(v1387, 14, Width::new(2));
+            let v1389 = b.concat(v1388, v1386);
+            let v1390 = b.extract(v1387, 0, Width::new(11));
+            let v1391 = b.concat(v1389, v1390);
+            if s1280 {
+                st.set(b, regs::FSW, v1391, Some(v1378));
+            }
+            let v1392 = st.get(b, regs::st(0));
+            let v1393 = st.get(b, regs::st(1));
+            let v1394 = st.get(b, regs::st(2));
+            let v1395 = st.get(b, regs::st(3));
+            let v1396 = st.get(b, regs::st(4));
+            let v1397 = st.get(b, regs::st(5));
+            let v1398 = st.get(b, regs::st(6));
+            let v1399 = st.get(b, regs::st(7));
+            let v1400 = b.konst(Width::new(128), 0u128);
+            let v1401 = b.cmp(CmpOp::Eq, v1385, v1400);
+            let v1402 = b.select(v1401, v1286, v1392);
+            if s1280 {
+                st.set(b, regs::st(0), v1402, Some(v1378));
+            }
+            let v1403 = b.konst(Width::new(128), 1u128);
+            let v1404 = b.cmp(CmpOp::Eq, v1385, v1403);
+            let v1405 = b.select(v1404, v1286, v1393);
+            if s1280 {
+                st.set(b, regs::st(1), v1405, Some(v1378));
+            }
+            let v1406 = b.konst(Width::new(128), 2u128);
+            let v1407 = b.cmp(CmpOp::Eq, v1385, v1406);
+            let v1408 = b.select(v1407, v1286, v1394);
+            if s1280 {
+                st.set(b, regs::st(2), v1408, Some(v1378));
+            }
+            let v1409 = b.konst(Width::new(128), 3u128);
+            let v1410 = b.cmp(CmpOp::Eq, v1385, v1409);
+            let v1411 = b.select(v1410, v1286, v1395);
+            if s1280 {
+                st.set(b, regs::st(3), v1411, Some(v1378));
+            }
+            let v1412 = b.konst(Width::new(128), 4u128);
+            let v1413 = b.cmp(CmpOp::Eq, v1385, v1412);
+            let v1414 = b.select(v1413, v1286, v1396);
+            if s1280 {
+                st.set(b, regs::st(4), v1414, Some(v1378));
+            }
+            let v1415 = b.konst(Width::new(128), 5u128);
+            let v1416 = b.cmp(CmpOp::Eq, v1385, v1415);
+            let v1417 = b.select(v1416, v1286, v1397);
+            if s1280 {
+                st.set(b, regs::st(5), v1417, Some(v1378));
+            }
+            let v1418 = b.konst(Width::new(128), 6u128);
+            let v1419 = b.cmp(CmpOp::Eq, v1385, v1418);
+            let v1420 = b.select(v1419, v1286, v1398);
+            if s1280 {
+                st.set(b, regs::st(6), v1420, Some(v1378));
+            }
+            let v1421 = b.konst(Width::new(128), 7u128);
+            let v1422 = b.cmp(CmpOp::Eq, v1385, v1421);
+            let v1423 = b.select(v1422, v1286, v1399);
+            if s1280 {
+                st.set(b, regs::st(7), v1423, Some(v1378));
+            }
+            let v1424 = b.konst(Width::new(128), 2u128);
+            let v1425 = b.bin(BinOp::Mul, v1424, v1385);
+            let v1426 = b.konst(Width::new(16), 0x3);
+            let v1427 = b.bin(BinOp::Shl, v1426, v1425);
+            let v1428 = b.not(v1427);
+            let v1429 = st.get(b, regs::FTW);
+            let v1430 = b.bin(BinOp::And, v1429, v1428);
+            if s1280 {
+                st.set(b, regs::FTW, v1430, Some(v1378));
+            }
+            let v1439 = b.konst(Width::new(1), 1);
+            let v1440 = b.konst(Width::new(1), 0);
+            let v1441 = b.select(v1301, v1439, v1440);
+            let s1442: bool = !s1279;
+            let s1443: bool = s1278 && s1442;
+            let s1444: bool = s569 == (6i128);
+            let s1445: bool = s1443 && s1444;
+            let v1446 = st.get(b, regs::FTW);
+            let v1447 = st.get(b, regs::FSW);
+            let v1448 = b.extract(v1447, 11, Width::new(3));
+            let v1449 = b.zext(v1448, Width::W128);
+            let v1450 = b.konst(Width::new(128), 0u128);
+            let v1451 = b.bin(BinOp::Add, v1449, v1450);
+            let v1452 = b.extract(v1451, 0, Width::new(3));
+            let v1453 = b.zext(v1452, Width::W128);
+            let v1454 = b.konst(Width::new(128), 2u128);
+            let v1455 = b.bin(BinOp::Mul, v1454, v1453);
+            let v1456 = b.bin(BinOp::LShr, v1446, v1455);
+            let v1457 = b.extract(v1456, 0, Width::new(2));
+            let v1458 = b.konst(Width::new(2), 0x3);
+            let v1459 = b.cmp(CmpOp::Eq, v1457, v1458);
+            let v1460 = st.get(b, regs::FSW);
+            let v1461 = b.extract(v1460, 1, Width::new(15));
+            let v1462 = b.konst(Width::new(1), 0x1);
+            let v1463 = b.concat(v1461, v1462);
+            if s1445 {
+                st.set(b, regs::FSW, v1463, Some(v1459));
+            }
+            let v1464 = st.get(b, regs::FSW);
+            let v1465 = b.extract(v1464, 7, Width::new(9));
+            let v1466 = b.konst(Width::new(1), 0x1);
+            let v1467 = b.concat(v1465, v1466);
+            let v1468 = b.extract(v1464, 0, Width::new(6));
+            let v1469 = b.concat(v1467, v1468);
+            if s1445 {
+                st.set(b, regs::FSW, v1469, Some(v1459));
+            }
+            let v1470 = st.get(b, regs::FSW);
+            let v1471 = b.extract(v1470, 10, Width::new(6));
+            let v1472 = b.konst(Width::new(1), 0x0);
+            let v1473 = b.concat(v1471, v1472);
+            let v1474 = b.extract(v1470, 0, Width::new(9));
+            let v1475 = b.concat(v1473, v1474);
+            if s1445 {
+                st.set(b, regs::FSW, v1475, Some(v1459));
+            }
+            if s1445 {
+                st.fp_units |= 2;
+            }
+            let v1477 = st.get(b, regs::FSW);
+            let v1478 = b.extract(v1477, 11, Width::new(3));
+            let v1479 = b.zext(v1478, Width::W128);
+            let v1480 = b.konst(Width::new(128), 0u128);
+            let v1481 = b.bin(BinOp::Add, v1479, v1480);
+            let v1482 = b.extract(v1481, 0, Width::new(3));
+            let v1483 = b.zext(v1482, Width::W128);
+            let v1484 = st.get(b, regs::st(0));
+            let v1485 = st.get(b, regs::st(1));
+            let v1486 = st.get(b, regs::st(2));
+            let v1487 = st.get(b, regs::st(3));
+            let v1488 = st.get(b, regs::st(4));
+            let v1489 = st.get(b, regs::st(5));
+            let v1490 = st.get(b, regs::st(6));
+            let v1491 = st.get(b, regs::st(7));
+            let v1492 = b.konst(Width::new(128), 6u128);
+            let v1493 = b.cmp(CmpOp::Eq, v1483, v1492);
+            let v1494 = b.select(v1493, v1490, v1491);
+            let v1495 = b.konst(Width::new(128), 5u128);
+            let v1496 = b.cmp(CmpOp::Eq, v1483, v1495);
+            let v1497 = b.select(v1496, v1489, v1494);
+            let v1498 = b.konst(Width::new(128), 4u128);
+            let v1499 = b.cmp(CmpOp::Eq, v1483, v1498);
+            let v1500 = b.select(v1499, v1488, v1497);
+            let v1501 = b.konst(Width::new(128), 3u128);
+            let v1502 = b.cmp(CmpOp::Eq, v1483, v1501);
+            let v1503 = b.select(v1502, v1487, v1500);
+            let v1504 = b.konst(Width::new(128), 2u128);
+            let v1505 = b.cmp(CmpOp::Eq, v1483, v1504);
+            let v1506 = b.select(v1505, v1486, v1503);
+            let v1507 = b.konst(Width::new(128), 1u128);
+            let v1508 = b.cmp(CmpOp::Eq, v1483, v1507);
+            let v1509 = b.select(v1508, v1485, v1506);
+            let v1510 = b.konst(Width::new(128), 0u128);
+            let v1511 = b.cmp(CmpOp::Eq, v1483, v1510);
+            let v1512 = b.select(v1511, v1484, v1509);
+            let v1529 = b.konst(Width::new(1), 1);
+            let v1530 = b.konst(Width::new(1), 0);
+            let v1531 = b.select(v1459, v1529, v1530);
+            let v1532 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1533 = b.select(v1459, v1532, v1512);
+            let v1534 = b.not(v1531);
+            let v1535 = if s1445 {
+                st.fp(b, &crate::lift::fp::FNS[61], &[v1533], Some(v1534))
+            } else {
+                b.konst(Width::new(80), 0)
+            };
+            let v1536 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1537 = b.select(v1531, v1536, v1535);
+            let v1538 = st.seg_base(b, (s30) as u32);
+            let v1539 = b.bin(BinOp::Add, v31, v1538);
+            let v1540 = b.extract(v1539, 0, Width::new(32));
+            let v1541 = b.zext(v1540, Width::new(64));
+            if s1445 {
+                st.store(b, v1541, v1537, None);
+            }
+            let v1542 = st.get(b, regs::FSW);
+            let v1543 = b.extract(v1542, 11, Width::new(3));
+            let v1544 = b.zext(v1543, Width::W128);
+            let v1566 = b.konst(Width::new(128), 2u128);
+            let v1567 = b.bin(BinOp::Mul, v1566, v1544);
+            let v1568 = b.konst(Width::new(16), 0x3);
+            let v1569 = b.bin(BinOp::Shl, v1568, v1567);
+            let v1570 = st.get(b, regs::FTW);
+            let v1571 = b.bin(BinOp::Or, v1570, v1569);
+            if s1445 {
+                st.set(b, regs::FTW, v1571, None);
+            }
+            let v1572 = st.get(b, regs::FSW);
+            let v1573 = b.extract(v1572, 11, Width::new(3));
+            let v1574 = b.zext(v1573, Width::W128);
+            let v1575 = b.konst(Width::new(128), 1u128);
+            let v1576 = b.bin(BinOp::Add, v1574, v1575);
             let v1577 = b.extract(v1576, 0, Width::new(3));
-            let v1578 = st.get(b, regs::FSW);
-            let v1579 = b.extract(v1578, 14, Width::new(2));
-            let v1580 = b.concat(v1579, v1577);
-            let v1581 = b.extract(v1578, 0, Width::new(11));
-            let v1582 = b.concat(v1580, v1581);
-            if s1444 {
-                st.set(b, regs::FSW, v1582, None);
+            let v1578 = b.zext(v1577, Width::W128);
+            let v1579 = b.extract(v1578, 0, Width::new(3));
+            let v1580 = st.get(b, regs::FSW);
+            let v1581 = b.extract(v1580, 14, Width::new(2));
+            let v1582 = b.concat(v1581, v1579);
+            let v1583 = b.extract(v1580, 0, Width::new(11));
+            let v1584 = b.concat(v1582, v1583);
+            if s1445 {
+                st.set(b, regs::FSW, v1584, None);
             }
-            let s1583: bool = !s1443;
-            let s1584: bool = s1442 && s1583;
-            let s1585: bool = s569 == (7i128);
-            let s1586: bool = s1584 && s1585;
-            let v1587 = st.get(b, regs::FTW);
-            let v1588 = st.get(b, regs::FSW);
-            let v1589 = b.extract(v1588, 11, Width::new(3));
-            let v1590 = b.zext(v1589, Width::W128);
-            let v1591 = b.konst(Width::new(128), 0u128);
-            let v1592 = b.bin(BinOp::Add, v1590, v1591);
-            let v1593 = b.extract(v1592, 0, Width::new(3));
-            let v1594 = b.zext(v1593, Width::W128);
-            let v1595 = b.konst(Width::new(128), 2u128);
-            let v1596 = b.bin(BinOp::Mul, v1595, v1594);
-            let v1597 = b.bin(BinOp::LShr, v1587, v1596);
-            let v1598 = b.extract(v1597, 0, Width::new(2));
-            let v1599 = b.konst(Width::new(2), 0x3);
-            let v1600 = b.cmp(CmpOp::Eq, v1598, v1599);
-            let v1601 = st.get(b, regs::FSW);
-            let v1602 = b.extract(v1601, 1, Width::new(15));
-            let v1603 = b.konst(Width::new(1), 0x1);
-            let v1604 = b.concat(v1602, v1603);
-            if s1586 {
-                st.set(b, regs::FSW, v1604, Some(v1600));
+            let s1585: bool = !s1444;
+            let s1586: bool = s1443 && s1585;
+            let s1587: bool = s569 == (7i128);
+            let s1588: bool = s1586 && s1587;
+            let v1589 = st.get(b, regs::FTW);
+            let v1590 = st.get(b, regs::FSW);
+            let v1591 = b.extract(v1590, 11, Width::new(3));
+            let v1592 = b.zext(v1591, Width::W128);
+            let v1593 = b.konst(Width::new(128), 0u128);
+            let v1594 = b.bin(BinOp::Add, v1592, v1593);
+            let v1595 = b.extract(v1594, 0, Width::new(3));
+            let v1596 = b.zext(v1595, Width::W128);
+            let v1597 = b.konst(Width::new(128), 2u128);
+            let v1598 = b.bin(BinOp::Mul, v1597, v1596);
+            let v1599 = b.bin(BinOp::LShr, v1589, v1598);
+            let v1600 = b.extract(v1599, 0, Width::new(2));
+            let v1601 = b.konst(Width::new(2), 0x3);
+            let v1602 = b.cmp(CmpOp::Eq, v1600, v1601);
+            let v1603 = st.get(b, regs::FSW);
+            let v1604 = b.extract(v1603, 1, Width::new(15));
+            let v1605 = b.konst(Width::new(1), 0x1);
+            let v1606 = b.concat(v1604, v1605);
+            if s1588 {
+                st.set(b, regs::FSW, v1606, Some(v1602));
             }
-            let v1605 = st.get(b, regs::FSW);
-            let v1606 = b.extract(v1605, 7, Width::new(9));
-            let v1607 = b.konst(Width::new(1), 0x1);
-            let v1608 = b.concat(v1606, v1607);
-            let v1609 = b.extract(v1605, 0, Width::new(6));
+            let v1607 = st.get(b, regs::FSW);
+            let v1608 = b.extract(v1607, 7, Width::new(9));
+            let v1609 = b.konst(Width::new(1), 0x1);
             let v1610 = b.concat(v1608, v1609);
-            if s1586 {
-                st.set(b, regs::FSW, v1610, Some(v1600));
+            let v1611 = b.extract(v1607, 0, Width::new(6));
+            let v1612 = b.concat(v1610, v1611);
+            if s1588 {
+                st.set(b, regs::FSW, v1612, Some(v1602));
             }
-            let v1611 = st.get(b, regs::FSW);
-            let v1612 = b.extract(v1611, 10, Width::new(6));
-            let v1613 = b.konst(Width::new(1), 0x0);
-            let v1614 = b.concat(v1612, v1613);
-            let v1615 = b.extract(v1611, 0, Width::new(9));
+            let v1613 = st.get(b, regs::FSW);
+            let v1614 = b.extract(v1613, 10, Width::new(6));
+            let v1615 = b.konst(Width::new(1), 0x0);
             let v1616 = b.concat(v1614, v1615);
-            if s1586 {
-                st.set(b, regs::FSW, v1616, Some(v1600));
+            let v1617 = b.extract(v1613, 0, Width::new(9));
+            let v1618 = b.concat(v1616, v1617);
+            if s1588 {
+                st.set(b, regs::FSW, v1618, Some(v1602));
             }
-            if s1586 {
+            if s1588 {
                 st.fp_units |= 2;
             }
-            let v1618 = st.get(b, regs::FSW);
-            let v1619 = b.extract(v1618, 11, Width::new(3));
-            let v1620 = b.zext(v1619, Width::W128);
-            let v1621 = b.konst(Width::new(128), 0u128);
-            let v1622 = b.bin(BinOp::Add, v1620, v1621);
-            let v1623 = b.extract(v1622, 0, Width::new(3));
-            let v1624 = b.zext(v1623, Width::W128);
-            let v1625 = st.get(b, regs::st(0));
-            let v1626 = st.get(b, regs::st(1));
-            let v1627 = st.get(b, regs::st(2));
-            let v1628 = st.get(b, regs::st(3));
-            let v1629 = st.get(b, regs::st(4));
-            let v1630 = st.get(b, regs::st(5));
-            let v1631 = st.get(b, regs::st(6));
-            let v1632 = st.get(b, regs::st(7));
-            let v1633 = b.konst(Width::new(128), 6u128);
-            let v1634 = b.cmp(CmpOp::Eq, v1624, v1633);
-            let v1635 = b.select(v1634, v1631, v1632);
-            let v1636 = b.konst(Width::new(128), 5u128);
-            let v1637 = b.cmp(CmpOp::Eq, v1624, v1636);
-            let v1638 = b.select(v1637, v1630, v1635);
-            let v1639 = b.konst(Width::new(128), 4u128);
-            let v1640 = b.cmp(CmpOp::Eq, v1624, v1639);
-            let v1641 = b.select(v1640, v1629, v1638);
-            let v1642 = b.konst(Width::new(128), 3u128);
-            let v1643 = b.cmp(CmpOp::Eq, v1624, v1642);
-            let v1644 = b.select(v1643, v1628, v1641);
-            let v1645 = b.konst(Width::new(128), 2u128);
-            let v1646 = b.cmp(CmpOp::Eq, v1624, v1645);
-            let v1647 = b.select(v1646, v1627, v1644);
-            let v1648 = b.konst(Width::new(128), 1u128);
-            let v1649 = b.cmp(CmpOp::Eq, v1624, v1648);
-            let v1650 = b.select(v1649, v1626, v1647);
-            let v1651 = b.konst(Width::new(128), 0u128);
-            let v1652 = b.cmp(CmpOp::Eq, v1624, v1651);
-            let v1653 = b.select(v1652, v1625, v1650);
-            let v1670 = b.konst(Width::new(1), 1);
-            let v1671 = b.konst(Width::new(1), 0);
-            let v1672 = b.select(v1600, v1670, v1671);
-            let v1673 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1674 = b.select(v1600, v1673, v1653);
-            let v1675 = if s1586 {
-                st.fp(b, &crate::lift::fp::FNS[53], &[v1674], None)
+            let v1620 = st.get(b, regs::FSW);
+            let v1621 = b.extract(v1620, 11, Width::new(3));
+            let v1622 = b.zext(v1621, Width::W128);
+            let v1623 = b.konst(Width::new(128), 0u128);
+            let v1624 = b.bin(BinOp::Add, v1622, v1623);
+            let v1625 = b.extract(v1624, 0, Width::new(3));
+            let v1626 = b.zext(v1625, Width::W128);
+            let v1627 = st.get(b, regs::st(0));
+            let v1628 = st.get(b, regs::st(1));
+            let v1629 = st.get(b, regs::st(2));
+            let v1630 = st.get(b, regs::st(3));
+            let v1631 = st.get(b, regs::st(4));
+            let v1632 = st.get(b, regs::st(5));
+            let v1633 = st.get(b, regs::st(6));
+            let v1634 = st.get(b, regs::st(7));
+            let v1635 = b.konst(Width::new(128), 6u128);
+            let v1636 = b.cmp(CmpOp::Eq, v1626, v1635);
+            let v1637 = b.select(v1636, v1633, v1634);
+            let v1638 = b.konst(Width::new(128), 5u128);
+            let v1639 = b.cmp(CmpOp::Eq, v1626, v1638);
+            let v1640 = b.select(v1639, v1632, v1637);
+            let v1641 = b.konst(Width::new(128), 4u128);
+            let v1642 = b.cmp(CmpOp::Eq, v1626, v1641);
+            let v1643 = b.select(v1642, v1631, v1640);
+            let v1644 = b.konst(Width::new(128), 3u128);
+            let v1645 = b.cmp(CmpOp::Eq, v1626, v1644);
+            let v1646 = b.select(v1645, v1630, v1643);
+            let v1647 = b.konst(Width::new(128), 2u128);
+            let v1648 = b.cmp(CmpOp::Eq, v1626, v1647);
+            let v1649 = b.select(v1648, v1629, v1646);
+            let v1650 = b.konst(Width::new(128), 1u128);
+            let v1651 = b.cmp(CmpOp::Eq, v1626, v1650);
+            let v1652 = b.select(v1651, v1628, v1649);
+            let v1653 = b.konst(Width::new(128), 0u128);
+            let v1654 = b.cmp(CmpOp::Eq, v1626, v1653);
+            let v1655 = b.select(v1654, v1627, v1652);
+            let v1672 = b.konst(Width::new(1), 1);
+            let v1673 = b.konst(Width::new(1), 0);
+            let v1674 = b.select(v1602, v1672, v1673);
+            let v1675 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1676 = b.select(v1602, v1675, v1655);
+            let v1677 = if s1588 {
+                st.fp(b, &crate::lift::fp::FNS[53], &[v1676], None)
             } else {
                 b.konst(Width::new(64), 0)
             };
-            let v1676 = st.seg_base(b, (s30) as u32);
-            let v1677 = b.bin(BinOp::Add, v31, v1676);
-            let v1678 = b.extract(v1677, 0, Width::new(32));
-            let v1679 = b.zext(v1678, Width::new(64));
-            if s1586 {
-                st.store(b, v1679, v1675, None);
+            let v1678 = st.seg_base(b, (s30) as u32);
+            let v1679 = b.bin(BinOp::Add, v31, v1678);
+            let v1680 = b.extract(v1679, 0, Width::new(32));
+            let v1681 = b.zext(v1680, Width::new(64));
+            if s1588 {
+                st.store(b, v1681, v1677, None);
             }
-            let v1680 = st.get(b, regs::FSW);
-            let v1681 = b.extract(v1680, 11, Width::new(3));
-            let v1682 = b.zext(v1681, Width::W128);
-            let v1704 = b.konst(Width::new(128), 2u128);
-            let v1705 = b.bin(BinOp::Mul, v1704, v1682);
-            let v1706 = b.konst(Width::new(16), 0x3);
-            let v1707 = b.bin(BinOp::Shl, v1706, v1705);
-            let v1708 = st.get(b, regs::FTW);
-            let v1709 = b.bin(BinOp::Or, v1708, v1707);
-            if s1586 {
-                st.set(b, regs::FTW, v1709, None);
+            let v1682 = st.get(b, regs::FSW);
+            let v1683 = b.extract(v1682, 11, Width::new(3));
+            let v1684 = b.zext(v1683, Width::W128);
+            let v1706 = b.konst(Width::new(128), 2u128);
+            let v1707 = b.bin(BinOp::Mul, v1706, v1684);
+            let v1708 = b.konst(Width::new(16), 0x3);
+            let v1709 = b.bin(BinOp::Shl, v1708, v1707);
+            let v1710 = st.get(b, regs::FTW);
+            let v1711 = b.bin(BinOp::Or, v1710, v1709);
+            if s1588 {
+                st.set(b, regs::FTW, v1711, None);
             }
-            let v1710 = st.get(b, regs::FSW);
-            let v1711 = b.extract(v1710, 11, Width::new(3));
-            let v1712 = b.zext(v1711, Width::W128);
-            let v1713 = b.konst(Width::new(128), 1u128);
-            let v1714 = b.bin(BinOp::Add, v1712, v1713);
-            let v1715 = b.extract(v1714, 0, Width::new(3));
-            let v1716 = b.zext(v1715, Width::W128);
+            let v1712 = st.get(b, regs::FSW);
+            let v1713 = b.extract(v1712, 11, Width::new(3));
+            let v1714 = b.zext(v1713, Width::W128);
+            let v1715 = b.konst(Width::new(128), 1u128);
+            let v1716 = b.bin(BinOp::Add, v1714, v1715);
             let v1717 = b.extract(v1716, 0, Width::new(3));
-            let v1718 = st.get(b, regs::FSW);
-            let v1719 = b.extract(v1718, 14, Width::new(2));
-            let v1720 = b.concat(v1719, v1717);
-            let v1721 = b.extract(v1718, 0, Width::new(11));
-            let v1722 = b.concat(v1720, v1721);
-            if s1586 {
-                st.set(b, regs::FSW, v1722, None);
+            let v1718 = b.zext(v1717, Width::W128);
+            let v1719 = b.extract(v1718, 0, Width::new(3));
+            let v1720 = st.get(b, regs::FSW);
+            let v1721 = b.extract(v1720, 14, Width::new(2));
+            let v1722 = b.concat(v1721, v1719);
+            let v1723 = b.extract(v1720, 0, Width::new(11));
+            let v1724 = b.concat(v1722, v1723);
+            if s1588 {
+                st.set(b, regs::FSW, v1724, None);
             }
-            let v1733 = if s1443 { v1530 } else { v1672 };
-            let v1743 = if s1278 { v1440 } else { v1733 };
-            let v1753 = if s1114 { v1275 } else { v1743 };
-            let v1763 = if s974 { v1061 } else { v1753 };
-            let v1773 = if s877 { v964 } else { v1763 };
-            let v1783 = if s737 { v824 } else { v1773 };
-            let v1793 = if s572 { v734 } else { v1783 };
-            let v1803 = if s393 { v482 } else { v1793 };
-            let v1812 = if s157 { v312 } else { v1803 };
-            let s1813: u128 = (s29 >> 3) & 0x7;
-            let s1814: i128 = s1813 as i128;
-            let s1815: u128 = (s29 >> 6) & 0x3;
-            let s1816: bool = s1815 != 0x3u128;
-            let s1972: i128 = s28 as i128;
-            let s1973: bool = s1972 == (217i128);
-            let s1975: bool = s1814 >= (4i128);
-            let s1978: bool = s1814 == (2i128);
-            let s1979: bool = s29 == 0xe5u128;
-            let s1980: bool = s29 == 0xf5u128;
-            let s1981: bool = s29 == 0xf8u128;
-            let s1982: bool = s1980 || s1981;
-            let s1983: bool = s1979 || s1982;
-            let s1984: bool = s1978 || s1983;
-            let s1985: bool = if s1816 { s1975 } else { s1984 };
-            let s1987: bool = s1972 == (218i128);
-            let s1989: bool = !s1816;
-            let s1990: bool = s1814 <= (3i128);
-            let s1991: bool = s1989 && s1990;
-            let s1994: bool = s1972 == (219i128);
-            let s1996: bool = !s1816;
-            let s1997: bool = s1814 <= (6i128);
-            let s1998: bool = s1996 && s1997;
-            let s2001: bool = s1972 == (221i128);
-            let s2004: bool = s1814 >= (4i128);
-            let s2007: bool = if s1816 { s2004 } else { false };
-            let s2010: bool = s1972 == (223i128);
-            let s2012: bool = !s1816;
-            let s2013: bool = s1814 >= (1i128);
-            let s2014: bool = s1814 <= (6i128);
-            let s2015: bool = s2013 && s2014;
-            let s2016: bool = s2012 && s2015;
-            let s2019: bool = if s2010 { s2016 } else { false };
-            let s2020: bool = if s2001 { s2007 } else { s2019 };
-            let s2021: bool = if s1994 { s1998 } else { s2020 };
-            let s2022: bool = if s1987 { s1991 } else { s2021 };
-            let s2023: bool = if s1973 { s1985 } else { s2022 };
-            let v2024 = b.konst(Width::new(1), u128::from(s2023));
-            let v2025 = b.or(v1812, v2024);
-            let v2026 = b.not(v2025);
-            let v2027 = st.x87_c1(b);
-            let v2028 = st.get(b, regs::FSW);
-            let v2029 = b.extract(v2028, 10, Width::new(6));
-            let v2030 = b.concat(v2029, v2027);
-            let v2031 = b.extract(v2028, 0, Width::new(9));
-            let v2032 = b.concat(v2030, v2031);
-            st.set(b, regs::FSW, v2032, Some(v2026));
-            let s2058: bool = s9 == 0xe0u128;
-            let s2059: bool = !s2058;
-            let s2060: u128 = (pc >> 0) & 0xffffffff;
-            let v2061 = b.konst(Width::new(32), s2060);
-            if s2059 {
-                st.set(b, regs::FIP, v2061, None);
+            let v1735 = if s1444 { v1531 } else { v1674 };
+            let v1745 = if s1279 { v1441 } else { v1735 };
+            let v1755 = if s1114 { v1276 } else { v1745 };
+            let v1765 = if s974 { v1061 } else { v1755 };
+            let v1775 = if s877 { v964 } else { v1765 };
+            let v1785 = if s737 { v824 } else { v1775 };
+            let v1795 = if s572 { v734 } else { v1785 };
+            let v1805 = if s393 { v482 } else { v1795 };
+            let v1814 = if s157 { v312 } else { v1805 };
+            let s1815: u128 = (s29 >> 3) & 0x7;
+            let s1816: i128 = s1815 as i128;
+            let s1817: u128 = (s29 >> 6) & 0x3;
+            let s1818: bool = s1817 != 0x3u128;
+            let s1974: i128 = s28 as i128;
+            let s1975: bool = s1974 == (217i128);
+            let s1977: bool = s1816 >= (4i128);
+            let s1980: bool = s1816 == (2i128);
+            let s1981: bool = s29 == 0xe5u128;
+            let s1982: bool = s29 == 0xf5u128;
+            let s1983: bool = s29 == 0xf8u128;
+            let s1984: bool = s1982 || s1983;
+            let s1985: bool = s1981 || s1984;
+            let s1986: bool = s1980 || s1985;
+            let s1987: bool = if s1818 { s1977 } else { s1986 };
+            let s1989: bool = s1974 == (218i128);
+            let s1991: bool = !s1818;
+            let s1992: bool = s1816 <= (3i128);
+            let s1993: bool = s1991 && s1992;
+            let s1996: bool = s1974 == (219i128);
+            let s1998: bool = !s1818;
+            let s1999: bool = s1816 <= (6i128);
+            let s2000: bool = s1998 && s1999;
+            let s2003: bool = s1974 == (221i128);
+            let s2006: bool = s1816 >= (4i128);
+            let s2009: bool = if s1818 { s2006 } else { false };
+            let s2012: bool = s1974 == (223i128);
+            let s2014: bool = !s1818;
+            let s2015: bool = s1816 >= (1i128);
+            let s2016: bool = s1816 <= (6i128);
+            let s2017: bool = s2015 && s2016;
+            let s2018: bool = s2014 && s2017;
+            let s2021: bool = if s2012 { s2018 } else { false };
+            let s2022: bool = if s2003 { s2009 } else { s2021 };
+            let s2023: bool = if s1996 { s2000 } else { s2022 };
+            let s2024: bool = if s1989 { s1993 } else { s2023 };
+            let s2025: bool = if s1975 { s1987 } else { s2024 };
+            let v2026 = b.konst(Width::new(1), u128::from(s2025));
+            let v2027 = b.or(v1814, v2026);
+            let v2028 = b.not(v2027);
+            let v2029 = st.x87_c1(b);
+            let v2030 = st.get(b, regs::FSW);
+            let v2031 = b.extract(v2030, 10, Width::new(6));
+            let v2032 = b.concat(v2031, v2029);
+            let v2033 = b.extract(v2030, 0, Width::new(9));
+            let v2034 = b.concat(v2032, v2033);
+            st.set(b, regs::FSW, v2034, Some(v2028));
+            let s2060: bool = s9 == 0xe0u128;
+            let s2061: bool = !s2060;
+            let s2062: u128 = (pc >> 0) & 0xffffffff;
+            let v2063 = b.konst(Width::new(32), s2062);
+            if s2061 {
+                st.set(b, regs::FIP, v2063, None);
             }
-            let v2062 = st.get(b, regs::seg(0));
-            let v2063 = st.get(b, regs::seg(1));
-            let v2064 = st.get(b, regs::seg(2));
-            let v2065 = st.get(b, regs::seg(3));
-            let v2066 = st.get(b, regs::seg(4));
-            let v2067 = st.get(b, regs::seg(5));
-            if s2059 {
-                st.set(b, regs::FCS, v2063, None);
+            let v2064 = st.get(b, regs::seg(0));
+            let v2065 = st.get(b, regs::seg(1));
+            let v2066 = st.get(b, regs::seg(2));
+            let v2067 = st.get(b, regs::seg(3));
+            let v2068 = st.get(b, regs::seg(4));
+            let v2069 = st.get(b, regs::seg(5));
+            if s2061 {
+                st.set(b, regs::FCS, v2065, None);
             }
-            let s2068: u128 = (0x7u128 << 8) | s9;
-            let v2069 = b.konst(Width::new(11), s2068);
-            if s2059 {
-                st.set(b, regs::FOP, v2069, None);
+            let s2070: u128 = (0x7u128 << 8) | s9;
+            let v2071 = b.konst(Width::new(11), s2070);
+            if s2061 {
+                st.set(b, regs::FOP, v2071, None);
             }
-            let v2070 = b.extract(v31, 0, Width::new(32));
-            if s2059 {
-                st.set(b, regs::FDP, v2070, None);
+            let v2072 = b.extract(v31, 0, Width::new(32));
+            if s2061 {
+                st.set(b, regs::FDP, v2072, None);
             }
-            let s2071: bool = s30 == (4i128);
-            let v2072 = if s2071 { v2066 } else { v2067 };
-            let s2073: bool = s30 == (3i128);
-            let v2074 = if s2073 { v2065 } else { v2072 };
-            let s2075: bool = s30 == (2i128);
-            let v2076 = if s2075 { v2064 } else { v2074 };
-            let s2077: bool = s30 == (1i128);
-            let v2078 = if s2077 { v2063 } else { v2076 };
-            let s2079: bool = s30 == (0i128);
-            let v2080 = if s2079 { v2062 } else { v2078 };
-            if s2059 {
-                st.set(b, regs::FDS, v2080, None);
+            let s2073: bool = s30 == (4i128);
+            let v2074 = if s2073 { v2068 } else { v2069 };
+            let s2075: bool = s30 == (3i128);
+            let v2076 = if s2075 { v2067 } else { v2074 };
+            let s2077: bool = s30 == (2i128);
+            let v2078 = if s2077 { v2066 } else { v2076 };
+            let s2079: bool = s30 == (1i128);
+            let v2080 = if s2079 { v2065 } else { v2078 };
+            let s2081: bool = s30 == (0i128);
+            let v2082 = if s2081 { v2064 } else { v2080 };
+            if s2061 {
+                st.set(b, regs::FDS, v2082, None);
             }
-            let v2094 = b.konst(Width::new(1), 0x0);
-            st.set(b, regs::MMX_LAST, v2094, None);
+            let v2096 = b.konst(Width::new(1), 0x0);
+            st.set(b, regs::MMX_LAST, v2096, None);
             Ok(())
         }
         0x00004000 => {
@@ -138919,811 +138930,816 @@ pub(super) fn OpDF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v1118 = b.extract(v1117, 0, Width::new(32));
             let v1119 = b.zext(v1118, Width::new(64));
             let v1120 = st.load(b, v1119, 80, None);
-            if s1115 {
-                return Err(LiftError::Unsupported(ENC));
-            }
-            let v1121 = st.get(b, regs::FTW);
-            let v1122 = st.get(b, regs::FSW);
-            let v1123 = b.extract(v1122, 11, Width::new(3));
-            let v1124 = b.zext(v1123, Width::W128);
-            let v1125 = b.konst(Width::new(128), 7u128);
-            let v1126 = b.bin(BinOp::Add, v1124, v1125);
-            let v1127 = b.extract(v1126, 0, Width::new(3));
-            let v1128 = b.zext(v1127, Width::W128);
-            let v1129 = b.konst(Width::new(128), 2u128);
-            let v1130 = b.bin(BinOp::Mul, v1129, v1128);
-            let v1131 = b.bin(BinOp::LShr, v1121, v1130);
-            let v1132 = b.extract(v1131, 0, Width::new(2));
-            let v1133 = b.konst(Width::new(2), 0x3);
-            let v1134 = b.cmp(CmpOp::Eq, v1132, v1133);
-            let v1135 = b.not(v1134);
-            let v1136 = st.get(b, regs::FSW);
-            let v1137 = b.extract(v1136, 1, Width::new(15));
-            let v1138 = b.konst(Width::new(1), 0x1);
-            let v1139 = b.concat(v1137, v1138);
-            if s1115 {
-                st.set(b, regs::FSW, v1139, Some(v1135));
-            }
-            let v1140 = st.get(b, regs::FSW);
-            let v1141 = b.extract(v1140, 7, Width::new(9));
-            let v1142 = b.konst(Width::new(1), 0x1);
-            let v1143 = b.concat(v1141, v1142);
-            let v1144 = b.extract(v1140, 0, Width::new(6));
-            let v1145 = b.concat(v1143, v1144);
-            if s1115 {
-                st.set(b, regs::FSW, v1145, Some(v1135));
-            }
-            let v1146 = st.get(b, regs::FSW);
-            let v1147 = b.extract(v1146, 10, Width::new(6));
-            let v1148 = b.konst(Width::new(1), 0x1);
-            let v1149 = b.concat(v1147, v1148);
-            let v1150 = b.extract(v1146, 0, Width::new(9));
-            let v1151 = b.concat(v1149, v1150);
-            if s1115 {
-                st.set(b, regs::FSW, v1151, Some(v1135));
-            }
-            if s1115 {
-                st.fp_units |= 2;
-            }
-            let v1152 = st.get(b, regs::FSW);
-            let v1153 = b.extract(v1152, 11, Width::new(3));
-            let v1154 = b.zext(v1153, Width::W128);
-            let v1155 = b.konst(Width::new(128), 340282366920938463463374607431768211455u128);
-            let v1156 = b.bin(BinOp::Add, v1154, v1155);
-            let v1157 = b.extract(v1156, 0, Width::new(3));
-            let v1158 = b.zext(v1157, Width::W128);
-            let v1159 = b.extract(v1158, 0, Width::new(3));
-            let v1160 = st.get(b, regs::FSW);
-            let v1161 = b.extract(v1160, 14, Width::new(2));
-            let v1162 = b.concat(v1161, v1159);
-            let v1163 = b.extract(v1160, 0, Width::new(11));
-            let v1164 = b.concat(v1162, v1163);
-            if s1115 {
-                st.set(b, regs::FSW, v1164, Some(v1135));
-            }
-            let v1165 = st.get(b, regs::st(0));
-            let v1166 = st.get(b, regs::st(1));
-            let v1167 = st.get(b, regs::st(2));
-            let v1168 = st.get(b, regs::st(3));
-            let v1169 = st.get(b, regs::st(4));
-            let v1170 = st.get(b, regs::st(5));
-            let v1171 = st.get(b, regs::st(6));
-            let v1172 = st.get(b, regs::st(7));
-            let v1173 = b.konst(Width::new(128), 0u128);
-            let v1174 = b.cmp(CmpOp::Eq, v1158, v1173);
-            let v1175 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1176 = b.select(v1174, v1175, v1165);
-            if s1115 {
-                st.set(b, regs::st(0), v1176, Some(v1135));
-            }
-            let v1177 = b.konst(Width::new(128), 1u128);
-            let v1178 = b.cmp(CmpOp::Eq, v1158, v1177);
-            let v1179 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1180 = b.select(v1178, v1179, v1166);
-            if s1115 {
-                st.set(b, regs::st(1), v1180, Some(v1135));
-            }
-            let v1181 = b.konst(Width::new(128), 2u128);
-            let v1182 = b.cmp(CmpOp::Eq, v1158, v1181);
-            let v1183 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1184 = b.select(v1182, v1183, v1167);
-            if s1115 {
-                st.set(b, regs::st(2), v1184, Some(v1135));
-            }
-            let v1185 = b.konst(Width::new(128), 3u128);
-            let v1186 = b.cmp(CmpOp::Eq, v1158, v1185);
-            let v1187 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1188 = b.select(v1186, v1187, v1168);
-            if s1115 {
-                st.set(b, regs::st(3), v1188, Some(v1135));
-            }
-            let v1189 = b.konst(Width::new(128), 4u128);
-            let v1190 = b.cmp(CmpOp::Eq, v1158, v1189);
-            let v1191 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1192 = b.select(v1190, v1191, v1169);
-            if s1115 {
-                st.set(b, regs::st(4), v1192, Some(v1135));
-            }
-            let v1193 = b.konst(Width::new(128), 5u128);
-            let v1194 = b.cmp(CmpOp::Eq, v1158, v1193);
-            let v1195 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1196 = b.select(v1194, v1195, v1170);
-            if s1115 {
-                st.set(b, regs::st(5), v1196, Some(v1135));
-            }
-            let v1197 = b.konst(Width::new(128), 6u128);
-            let v1198 = b.cmp(CmpOp::Eq, v1158, v1197);
-            let v1199 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1200 = b.select(v1198, v1199, v1171);
-            if s1115 {
-                st.set(b, regs::st(6), v1200, Some(v1135));
-            }
-            let v1201 = b.konst(Width::new(128), 7u128);
-            let v1202 = b.cmp(CmpOp::Eq, v1158, v1201);
-            let v1203 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1204 = b.select(v1202, v1203, v1172);
-            if s1115 {
-                st.set(b, regs::st(7), v1204, Some(v1135));
-            }
-            let v1205 = b.konst(Width::new(128), 2u128);
-            let v1206 = b.bin(BinOp::Mul, v1205, v1158);
-            let v1207 = b.konst(Width::new(16), 0x3);
-            let v1208 = b.bin(BinOp::Shl, v1207, v1206);
-            let v1209 = b.not(v1208);
-            let v1210 = st.get(b, regs::FTW);
-            let v1211 = b.bin(BinOp::And, v1210, v1209);
-            if s1115 {
-                st.set(b, regs::FTW, v1211, Some(v1135));
-            }
-            let v1212 = b.not(v1135);
-            let v1213 = st.get(b, regs::FSW);
-            let v1214 = b.extract(v1213, 11, Width::new(3));
-            let v1215 = b.zext(v1214, Width::W128);
-            let v1216 = b.konst(Width::new(128), 340282366920938463463374607431768211455u128);
-            let v1217 = b.bin(BinOp::Add, v1215, v1216);
-            let v1218 = b.extract(v1217, 0, Width::new(3));
-            let v1219 = b.zext(v1218, Width::W128);
-            let v1220 = b.extract(v1219, 0, Width::new(3));
-            let v1221 = st.get(b, regs::FSW);
-            let v1222 = b.extract(v1221, 14, Width::new(2));
-            let v1223 = b.concat(v1222, v1220);
-            let v1224 = b.extract(v1221, 0, Width::new(11));
-            let v1225 = b.concat(v1223, v1224);
-            if s1115 {
-                st.set(b, regs::FSW, v1225, Some(v1212));
-            }
-            let v1226 = st.get(b, regs::st(0));
-            let v1227 = st.get(b, regs::st(1));
-            let v1228 = st.get(b, regs::st(2));
-            let v1229 = st.get(b, regs::st(3));
-            let v1230 = st.get(b, regs::st(4));
-            let v1231 = st.get(b, regs::st(5));
-            let v1232 = st.get(b, regs::st(6));
-            let v1233 = st.get(b, regs::st(7));
-            let v1234 = b.konst(Width::new(128), 0u128);
-            let v1235 = b.cmp(CmpOp::Eq, v1219, v1234);
-            let v1236 = b.select(v1235, v1120, v1226);
-            if s1115 {
-                st.set(b, regs::st(0), v1236, Some(v1212));
-            }
-            let v1237 = b.konst(Width::new(128), 1u128);
-            let v1238 = b.cmp(CmpOp::Eq, v1219, v1237);
-            let v1239 = b.select(v1238, v1120, v1227);
-            if s1115 {
-                st.set(b, regs::st(1), v1239, Some(v1212));
-            }
-            let v1240 = b.konst(Width::new(128), 2u128);
-            let v1241 = b.cmp(CmpOp::Eq, v1219, v1240);
-            let v1242 = b.select(v1241, v1120, v1228);
-            if s1115 {
-                st.set(b, regs::st(2), v1242, Some(v1212));
-            }
-            let v1243 = b.konst(Width::new(128), 3u128);
-            let v1244 = b.cmp(CmpOp::Eq, v1219, v1243);
-            let v1245 = b.select(v1244, v1120, v1229);
-            if s1115 {
-                st.set(b, regs::st(3), v1245, Some(v1212));
-            }
-            let v1246 = b.konst(Width::new(128), 4u128);
-            let v1247 = b.cmp(CmpOp::Eq, v1219, v1246);
-            let v1248 = b.select(v1247, v1120, v1230);
-            if s1115 {
-                st.set(b, regs::st(4), v1248, Some(v1212));
-            }
-            let v1249 = b.konst(Width::new(128), 5u128);
-            let v1250 = b.cmp(CmpOp::Eq, v1219, v1249);
-            let v1251 = b.select(v1250, v1120, v1231);
-            if s1115 {
-                st.set(b, regs::st(5), v1251, Some(v1212));
-            }
-            let v1252 = b.konst(Width::new(128), 6u128);
-            let v1253 = b.cmp(CmpOp::Eq, v1219, v1252);
-            let v1254 = b.select(v1253, v1120, v1232);
-            if s1115 {
-                st.set(b, regs::st(6), v1254, Some(v1212));
-            }
-            let v1255 = b.konst(Width::new(128), 7u128);
-            let v1256 = b.cmp(CmpOp::Eq, v1219, v1255);
-            let v1257 = b.select(v1256, v1120, v1233);
-            if s1115 {
-                st.set(b, regs::st(7), v1257, Some(v1212));
-            }
-            let v1258 = b.konst(Width::new(128), 2u128);
-            let v1259 = b.bin(BinOp::Mul, v1258, v1219);
-            let v1260 = b.konst(Width::new(16), 0x3);
-            let v1261 = b.bin(BinOp::Shl, v1260, v1259);
-            let v1262 = b.not(v1261);
-            let v1263 = st.get(b, regs::FTW);
-            let v1264 = b.bin(BinOp::And, v1263, v1262);
-            if s1115 {
-                st.set(b, regs::FTW, v1264, Some(v1212));
-            }
-            let v1273 = b.konst(Width::new(1), 1);
-            let v1274 = b.konst(Width::new(1), 0);
-            let v1275 = b.select(v1135, v1273, v1274);
-            let s1276: bool = !s1114;
-            let s1277: bool = s1113 && s1276;
-            let s1278: bool = s569 == (5i128);
-            let s1279: bool = s1277 && s1278;
-            let v1280 = st.seg_base(b, (s30) as u32);
-            let v1281 = b.bin(BinOp::Add, v31, v1280);
-            let v1282 = b.extract(v1281, 0, Width::new(32));
-            let v1283 = b.zext(v1282, Width::new(64));
-            let v1284 = st.load(b, v1283, 64, None);
-            let v1285 = if s1279 {
-                st.fp(b, &crate::lift::fp::FNS[48], &[v1284], None)
+            let v1121 = if s1115 {
+                st.fp(b, &crate::lift::fp::FNS[60], &[v1120], None)
             } else {
                 b.konst(Width::new(80), 0)
             };
-            let v1286 = st.get(b, regs::FTW);
-            let v1287 = st.get(b, regs::FSW);
-            let v1288 = b.extract(v1287, 11, Width::new(3));
-            let v1289 = b.zext(v1288, Width::W128);
-            let v1290 = b.konst(Width::new(128), 7u128);
-            let v1291 = b.bin(BinOp::Add, v1289, v1290);
-            let v1292 = b.extract(v1291, 0, Width::new(3));
-            let v1293 = b.zext(v1292, Width::W128);
-            let v1294 = b.konst(Width::new(128), 2u128);
-            let v1295 = b.bin(BinOp::Mul, v1294, v1293);
-            let v1296 = b.bin(BinOp::LShr, v1286, v1295);
-            let v1297 = b.extract(v1296, 0, Width::new(2));
-            let v1298 = b.konst(Width::new(2), 0x3);
-            let v1299 = b.cmp(CmpOp::Eq, v1297, v1298);
-            let v1300 = b.not(v1299);
-            let v1301 = st.get(b, regs::FSW);
-            let v1302 = b.extract(v1301, 1, Width::new(15));
-            let v1303 = b.konst(Width::new(1), 0x1);
-            let v1304 = b.concat(v1302, v1303);
-            if s1279 {
-                st.set(b, regs::FSW, v1304, Some(v1300));
+            let v1122 = st.get(b, regs::FTW);
+            let v1123 = st.get(b, regs::FSW);
+            let v1124 = b.extract(v1123, 11, Width::new(3));
+            let v1125 = b.zext(v1124, Width::W128);
+            let v1126 = b.konst(Width::new(128), 7u128);
+            let v1127 = b.bin(BinOp::Add, v1125, v1126);
+            let v1128 = b.extract(v1127, 0, Width::new(3));
+            let v1129 = b.zext(v1128, Width::W128);
+            let v1130 = b.konst(Width::new(128), 2u128);
+            let v1131 = b.bin(BinOp::Mul, v1130, v1129);
+            let v1132 = b.bin(BinOp::LShr, v1122, v1131);
+            let v1133 = b.extract(v1132, 0, Width::new(2));
+            let v1134 = b.konst(Width::new(2), 0x3);
+            let v1135 = b.cmp(CmpOp::Eq, v1133, v1134);
+            let v1136 = b.not(v1135);
+            let v1137 = st.get(b, regs::FSW);
+            let v1138 = b.extract(v1137, 1, Width::new(15));
+            let v1139 = b.konst(Width::new(1), 0x1);
+            let v1140 = b.concat(v1138, v1139);
+            if s1115 {
+                st.set(b, regs::FSW, v1140, Some(v1136));
             }
-            let v1305 = st.get(b, regs::FSW);
-            let v1306 = b.extract(v1305, 7, Width::new(9));
-            let v1307 = b.konst(Width::new(1), 0x1);
-            let v1308 = b.concat(v1306, v1307);
-            let v1309 = b.extract(v1305, 0, Width::new(6));
-            let v1310 = b.concat(v1308, v1309);
-            if s1279 {
-                st.set(b, regs::FSW, v1310, Some(v1300));
+            let v1141 = st.get(b, regs::FSW);
+            let v1142 = b.extract(v1141, 7, Width::new(9));
+            let v1143 = b.konst(Width::new(1), 0x1);
+            let v1144 = b.concat(v1142, v1143);
+            let v1145 = b.extract(v1141, 0, Width::new(6));
+            let v1146 = b.concat(v1144, v1145);
+            if s1115 {
+                st.set(b, regs::FSW, v1146, Some(v1136));
             }
-            let v1311 = st.get(b, regs::FSW);
-            let v1312 = b.extract(v1311, 10, Width::new(6));
-            let v1313 = b.konst(Width::new(1), 0x1);
-            let v1314 = b.concat(v1312, v1313);
-            let v1315 = b.extract(v1311, 0, Width::new(9));
-            let v1316 = b.concat(v1314, v1315);
-            if s1279 {
-                st.set(b, regs::FSW, v1316, Some(v1300));
+            let v1147 = st.get(b, regs::FSW);
+            let v1148 = b.extract(v1147, 10, Width::new(6));
+            let v1149 = b.konst(Width::new(1), 0x1);
+            let v1150 = b.concat(v1148, v1149);
+            let v1151 = b.extract(v1147, 0, Width::new(9));
+            let v1152 = b.concat(v1150, v1151);
+            if s1115 {
+                st.set(b, regs::FSW, v1152, Some(v1136));
             }
-            if s1279 {
+            if s1115 {
                 st.fp_units |= 2;
             }
-            let v1317 = st.get(b, regs::FSW);
-            let v1318 = b.extract(v1317, 11, Width::new(3));
-            let v1319 = b.zext(v1318, Width::W128);
-            let v1320 = b.konst(Width::new(128), 340282366920938463463374607431768211455u128);
-            let v1321 = b.bin(BinOp::Add, v1319, v1320);
-            let v1322 = b.extract(v1321, 0, Width::new(3));
-            let v1323 = b.zext(v1322, Width::W128);
-            let v1324 = b.extract(v1323, 0, Width::new(3));
-            let v1325 = st.get(b, regs::FSW);
-            let v1326 = b.extract(v1325, 14, Width::new(2));
-            let v1327 = b.concat(v1326, v1324);
-            let v1328 = b.extract(v1325, 0, Width::new(11));
-            let v1329 = b.concat(v1327, v1328);
-            if s1279 {
-                st.set(b, regs::FSW, v1329, Some(v1300));
+            let v1153 = st.get(b, regs::FSW);
+            let v1154 = b.extract(v1153, 11, Width::new(3));
+            let v1155 = b.zext(v1154, Width::W128);
+            let v1156 = b.konst(Width::new(128), 340282366920938463463374607431768211455u128);
+            let v1157 = b.bin(BinOp::Add, v1155, v1156);
+            let v1158 = b.extract(v1157, 0, Width::new(3));
+            let v1159 = b.zext(v1158, Width::W128);
+            let v1160 = b.extract(v1159, 0, Width::new(3));
+            let v1161 = st.get(b, regs::FSW);
+            let v1162 = b.extract(v1161, 14, Width::new(2));
+            let v1163 = b.concat(v1162, v1160);
+            let v1164 = b.extract(v1161, 0, Width::new(11));
+            let v1165 = b.concat(v1163, v1164);
+            if s1115 {
+                st.set(b, regs::FSW, v1165, Some(v1136));
             }
-            let v1330 = st.get(b, regs::st(0));
-            let v1331 = st.get(b, regs::st(1));
-            let v1332 = st.get(b, regs::st(2));
-            let v1333 = st.get(b, regs::st(3));
-            let v1334 = st.get(b, regs::st(4));
-            let v1335 = st.get(b, regs::st(5));
-            let v1336 = st.get(b, regs::st(6));
-            let v1337 = st.get(b, regs::st(7));
-            let v1338 = b.konst(Width::new(128), 0u128);
-            let v1339 = b.cmp(CmpOp::Eq, v1323, v1338);
-            let v1340 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1341 = b.select(v1339, v1340, v1330);
-            if s1279 {
-                st.set(b, regs::st(0), v1341, Some(v1300));
+            let v1166 = st.get(b, regs::st(0));
+            let v1167 = st.get(b, regs::st(1));
+            let v1168 = st.get(b, regs::st(2));
+            let v1169 = st.get(b, regs::st(3));
+            let v1170 = st.get(b, regs::st(4));
+            let v1171 = st.get(b, regs::st(5));
+            let v1172 = st.get(b, regs::st(6));
+            let v1173 = st.get(b, regs::st(7));
+            let v1174 = b.konst(Width::new(128), 0u128);
+            let v1175 = b.cmp(CmpOp::Eq, v1159, v1174);
+            let v1176 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1177 = b.select(v1175, v1176, v1166);
+            if s1115 {
+                st.set(b, regs::st(0), v1177, Some(v1136));
             }
-            let v1342 = b.konst(Width::new(128), 1u128);
-            let v1343 = b.cmp(CmpOp::Eq, v1323, v1342);
-            let v1344 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1345 = b.select(v1343, v1344, v1331);
-            if s1279 {
-                st.set(b, regs::st(1), v1345, Some(v1300));
+            let v1178 = b.konst(Width::new(128), 1u128);
+            let v1179 = b.cmp(CmpOp::Eq, v1159, v1178);
+            let v1180 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1181 = b.select(v1179, v1180, v1167);
+            if s1115 {
+                st.set(b, regs::st(1), v1181, Some(v1136));
             }
-            let v1346 = b.konst(Width::new(128), 2u128);
-            let v1347 = b.cmp(CmpOp::Eq, v1323, v1346);
-            let v1348 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1349 = b.select(v1347, v1348, v1332);
-            if s1279 {
-                st.set(b, regs::st(2), v1349, Some(v1300));
+            let v1182 = b.konst(Width::new(128), 2u128);
+            let v1183 = b.cmp(CmpOp::Eq, v1159, v1182);
+            let v1184 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1185 = b.select(v1183, v1184, v1168);
+            if s1115 {
+                st.set(b, regs::st(2), v1185, Some(v1136));
             }
-            let v1350 = b.konst(Width::new(128), 3u128);
-            let v1351 = b.cmp(CmpOp::Eq, v1323, v1350);
-            let v1352 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1353 = b.select(v1351, v1352, v1333);
-            if s1279 {
-                st.set(b, regs::st(3), v1353, Some(v1300));
+            let v1186 = b.konst(Width::new(128), 3u128);
+            let v1187 = b.cmp(CmpOp::Eq, v1159, v1186);
+            let v1188 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1189 = b.select(v1187, v1188, v1169);
+            if s1115 {
+                st.set(b, regs::st(3), v1189, Some(v1136));
             }
-            let v1354 = b.konst(Width::new(128), 4u128);
-            let v1355 = b.cmp(CmpOp::Eq, v1323, v1354);
-            let v1356 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1357 = b.select(v1355, v1356, v1334);
-            if s1279 {
-                st.set(b, regs::st(4), v1357, Some(v1300));
+            let v1190 = b.konst(Width::new(128), 4u128);
+            let v1191 = b.cmp(CmpOp::Eq, v1159, v1190);
+            let v1192 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1193 = b.select(v1191, v1192, v1170);
+            if s1115 {
+                st.set(b, regs::st(4), v1193, Some(v1136));
             }
-            let v1358 = b.konst(Width::new(128), 5u128);
-            let v1359 = b.cmp(CmpOp::Eq, v1323, v1358);
-            let v1360 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1361 = b.select(v1359, v1360, v1335);
-            if s1279 {
-                st.set(b, regs::st(5), v1361, Some(v1300));
+            let v1194 = b.konst(Width::new(128), 5u128);
+            let v1195 = b.cmp(CmpOp::Eq, v1159, v1194);
+            let v1196 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1197 = b.select(v1195, v1196, v1171);
+            if s1115 {
+                st.set(b, regs::st(5), v1197, Some(v1136));
             }
-            let v1362 = b.konst(Width::new(128), 6u128);
-            let v1363 = b.cmp(CmpOp::Eq, v1323, v1362);
-            let v1364 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1365 = b.select(v1363, v1364, v1336);
-            if s1279 {
-                st.set(b, regs::st(6), v1365, Some(v1300));
+            let v1198 = b.konst(Width::new(128), 6u128);
+            let v1199 = b.cmp(CmpOp::Eq, v1159, v1198);
+            let v1200 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1201 = b.select(v1199, v1200, v1172);
+            if s1115 {
+                st.set(b, regs::st(6), v1201, Some(v1136));
             }
-            let v1366 = b.konst(Width::new(128), 7u128);
-            let v1367 = b.cmp(CmpOp::Eq, v1323, v1366);
-            let v1368 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1369 = b.select(v1367, v1368, v1337);
-            if s1279 {
-                st.set(b, regs::st(7), v1369, Some(v1300));
+            let v1202 = b.konst(Width::new(128), 7u128);
+            let v1203 = b.cmp(CmpOp::Eq, v1159, v1202);
+            let v1204 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1205 = b.select(v1203, v1204, v1173);
+            if s1115 {
+                st.set(b, regs::st(7), v1205, Some(v1136));
             }
-            let v1370 = b.konst(Width::new(128), 2u128);
-            let v1371 = b.bin(BinOp::Mul, v1370, v1323);
-            let v1372 = b.konst(Width::new(16), 0x3);
-            let v1373 = b.bin(BinOp::Shl, v1372, v1371);
-            let v1374 = b.not(v1373);
-            let v1375 = st.get(b, regs::FTW);
-            let v1376 = b.bin(BinOp::And, v1375, v1374);
-            if s1279 {
-                st.set(b, regs::FTW, v1376, Some(v1300));
+            let v1206 = b.konst(Width::new(128), 2u128);
+            let v1207 = b.bin(BinOp::Mul, v1206, v1159);
+            let v1208 = b.konst(Width::new(16), 0x3);
+            let v1209 = b.bin(BinOp::Shl, v1208, v1207);
+            let v1210 = b.not(v1209);
+            let v1211 = st.get(b, regs::FTW);
+            let v1212 = b.bin(BinOp::And, v1211, v1210);
+            if s1115 {
+                st.set(b, regs::FTW, v1212, Some(v1136));
             }
-            let v1377 = b.not(v1300);
-            let v1378 = st.get(b, regs::FSW);
-            let v1379 = b.extract(v1378, 11, Width::new(3));
-            let v1380 = b.zext(v1379, Width::W128);
-            let v1381 = b.konst(Width::new(128), 340282366920938463463374607431768211455u128);
-            let v1382 = b.bin(BinOp::Add, v1380, v1381);
-            let v1383 = b.extract(v1382, 0, Width::new(3));
-            let v1384 = b.zext(v1383, Width::W128);
-            let v1385 = b.extract(v1384, 0, Width::new(3));
-            let v1386 = st.get(b, regs::FSW);
-            let v1387 = b.extract(v1386, 14, Width::new(2));
-            let v1388 = b.concat(v1387, v1385);
-            let v1389 = b.extract(v1386, 0, Width::new(11));
-            let v1390 = b.concat(v1388, v1389);
-            if s1279 {
-                st.set(b, regs::FSW, v1390, Some(v1377));
+            let v1213 = b.not(v1136);
+            let v1214 = st.get(b, regs::FSW);
+            let v1215 = b.extract(v1214, 11, Width::new(3));
+            let v1216 = b.zext(v1215, Width::W128);
+            let v1217 = b.konst(Width::new(128), 340282366920938463463374607431768211455u128);
+            let v1218 = b.bin(BinOp::Add, v1216, v1217);
+            let v1219 = b.extract(v1218, 0, Width::new(3));
+            let v1220 = b.zext(v1219, Width::W128);
+            let v1221 = b.extract(v1220, 0, Width::new(3));
+            let v1222 = st.get(b, regs::FSW);
+            let v1223 = b.extract(v1222, 14, Width::new(2));
+            let v1224 = b.concat(v1223, v1221);
+            let v1225 = b.extract(v1222, 0, Width::new(11));
+            let v1226 = b.concat(v1224, v1225);
+            if s1115 {
+                st.set(b, regs::FSW, v1226, Some(v1213));
             }
-            let v1391 = st.get(b, regs::st(0));
-            let v1392 = st.get(b, regs::st(1));
-            let v1393 = st.get(b, regs::st(2));
-            let v1394 = st.get(b, regs::st(3));
-            let v1395 = st.get(b, regs::st(4));
-            let v1396 = st.get(b, regs::st(5));
-            let v1397 = st.get(b, regs::st(6));
-            let v1398 = st.get(b, regs::st(7));
-            let v1399 = b.konst(Width::new(128), 0u128);
-            let v1400 = b.cmp(CmpOp::Eq, v1384, v1399);
-            let v1401 = b.select(v1400, v1285, v1391);
-            if s1279 {
-                st.set(b, regs::st(0), v1401, Some(v1377));
+            let v1227 = st.get(b, regs::st(0));
+            let v1228 = st.get(b, regs::st(1));
+            let v1229 = st.get(b, regs::st(2));
+            let v1230 = st.get(b, regs::st(3));
+            let v1231 = st.get(b, regs::st(4));
+            let v1232 = st.get(b, regs::st(5));
+            let v1233 = st.get(b, regs::st(6));
+            let v1234 = st.get(b, regs::st(7));
+            let v1235 = b.konst(Width::new(128), 0u128);
+            let v1236 = b.cmp(CmpOp::Eq, v1220, v1235);
+            let v1237 = b.select(v1236, v1121, v1227);
+            if s1115 {
+                st.set(b, regs::st(0), v1237, Some(v1213));
             }
-            let v1402 = b.konst(Width::new(128), 1u128);
-            let v1403 = b.cmp(CmpOp::Eq, v1384, v1402);
-            let v1404 = b.select(v1403, v1285, v1392);
-            if s1279 {
-                st.set(b, regs::st(1), v1404, Some(v1377));
+            let v1238 = b.konst(Width::new(128), 1u128);
+            let v1239 = b.cmp(CmpOp::Eq, v1220, v1238);
+            let v1240 = b.select(v1239, v1121, v1228);
+            if s1115 {
+                st.set(b, regs::st(1), v1240, Some(v1213));
             }
-            let v1405 = b.konst(Width::new(128), 2u128);
-            let v1406 = b.cmp(CmpOp::Eq, v1384, v1405);
-            let v1407 = b.select(v1406, v1285, v1393);
-            if s1279 {
-                st.set(b, regs::st(2), v1407, Some(v1377));
+            let v1241 = b.konst(Width::new(128), 2u128);
+            let v1242 = b.cmp(CmpOp::Eq, v1220, v1241);
+            let v1243 = b.select(v1242, v1121, v1229);
+            if s1115 {
+                st.set(b, regs::st(2), v1243, Some(v1213));
             }
-            let v1408 = b.konst(Width::new(128), 3u128);
-            let v1409 = b.cmp(CmpOp::Eq, v1384, v1408);
-            let v1410 = b.select(v1409, v1285, v1394);
-            if s1279 {
-                st.set(b, regs::st(3), v1410, Some(v1377));
+            let v1244 = b.konst(Width::new(128), 3u128);
+            let v1245 = b.cmp(CmpOp::Eq, v1220, v1244);
+            let v1246 = b.select(v1245, v1121, v1230);
+            if s1115 {
+                st.set(b, regs::st(3), v1246, Some(v1213));
             }
-            let v1411 = b.konst(Width::new(128), 4u128);
-            let v1412 = b.cmp(CmpOp::Eq, v1384, v1411);
-            let v1413 = b.select(v1412, v1285, v1395);
-            if s1279 {
-                st.set(b, regs::st(4), v1413, Some(v1377));
+            let v1247 = b.konst(Width::new(128), 4u128);
+            let v1248 = b.cmp(CmpOp::Eq, v1220, v1247);
+            let v1249 = b.select(v1248, v1121, v1231);
+            if s1115 {
+                st.set(b, regs::st(4), v1249, Some(v1213));
             }
-            let v1414 = b.konst(Width::new(128), 5u128);
-            let v1415 = b.cmp(CmpOp::Eq, v1384, v1414);
-            let v1416 = b.select(v1415, v1285, v1396);
-            if s1279 {
-                st.set(b, regs::st(5), v1416, Some(v1377));
+            let v1250 = b.konst(Width::new(128), 5u128);
+            let v1251 = b.cmp(CmpOp::Eq, v1220, v1250);
+            let v1252 = b.select(v1251, v1121, v1232);
+            if s1115 {
+                st.set(b, regs::st(5), v1252, Some(v1213));
             }
-            let v1417 = b.konst(Width::new(128), 6u128);
-            let v1418 = b.cmp(CmpOp::Eq, v1384, v1417);
-            let v1419 = b.select(v1418, v1285, v1397);
-            if s1279 {
-                st.set(b, regs::st(6), v1419, Some(v1377));
+            let v1253 = b.konst(Width::new(128), 6u128);
+            let v1254 = b.cmp(CmpOp::Eq, v1220, v1253);
+            let v1255 = b.select(v1254, v1121, v1233);
+            if s1115 {
+                st.set(b, regs::st(6), v1255, Some(v1213));
             }
-            let v1420 = b.konst(Width::new(128), 7u128);
-            let v1421 = b.cmp(CmpOp::Eq, v1384, v1420);
-            let v1422 = b.select(v1421, v1285, v1398);
-            if s1279 {
-                st.set(b, regs::st(7), v1422, Some(v1377));
+            let v1256 = b.konst(Width::new(128), 7u128);
+            let v1257 = b.cmp(CmpOp::Eq, v1220, v1256);
+            let v1258 = b.select(v1257, v1121, v1234);
+            if s1115 {
+                st.set(b, regs::st(7), v1258, Some(v1213));
             }
-            let v1423 = b.konst(Width::new(128), 2u128);
-            let v1424 = b.bin(BinOp::Mul, v1423, v1384);
-            let v1425 = b.konst(Width::new(16), 0x3);
-            let v1426 = b.bin(BinOp::Shl, v1425, v1424);
-            let v1427 = b.not(v1426);
-            let v1428 = st.get(b, regs::FTW);
-            let v1429 = b.bin(BinOp::And, v1428, v1427);
-            if s1279 {
-                st.set(b, regs::FTW, v1429, Some(v1377));
+            let v1259 = b.konst(Width::new(128), 2u128);
+            let v1260 = b.bin(BinOp::Mul, v1259, v1220);
+            let v1261 = b.konst(Width::new(16), 0x3);
+            let v1262 = b.bin(BinOp::Shl, v1261, v1260);
+            let v1263 = b.not(v1262);
+            let v1264 = st.get(b, regs::FTW);
+            let v1265 = b.bin(BinOp::And, v1264, v1263);
+            if s1115 {
+                st.set(b, regs::FTW, v1265, Some(v1213));
             }
-            let v1438 = b.konst(Width::new(1), 1);
-            let v1439 = b.konst(Width::new(1), 0);
-            let v1440 = b.select(v1300, v1438, v1439);
-            let s1441: bool = !s1278;
-            let s1442: bool = s1277 && s1441;
-            let s1443: bool = s569 == (6i128);
-            let s1444: bool = s1442 && s1443;
-            let v1445 = st.get(b, regs::FTW);
-            let v1446 = st.get(b, regs::FSW);
-            let v1447 = b.extract(v1446, 11, Width::new(3));
-            let v1448 = b.zext(v1447, Width::W128);
-            let v1449 = b.konst(Width::new(128), 0u128);
-            let v1450 = b.bin(BinOp::Add, v1448, v1449);
-            let v1451 = b.extract(v1450, 0, Width::new(3));
-            let v1452 = b.zext(v1451, Width::W128);
-            let v1453 = b.konst(Width::new(128), 2u128);
-            let v1454 = b.bin(BinOp::Mul, v1453, v1452);
-            let v1455 = b.bin(BinOp::LShr, v1445, v1454);
-            let v1456 = b.extract(v1455, 0, Width::new(2));
-            let v1457 = b.konst(Width::new(2), 0x3);
-            let v1458 = b.cmp(CmpOp::Eq, v1456, v1457);
-            let v1459 = st.get(b, regs::FSW);
-            let v1460 = b.extract(v1459, 1, Width::new(15));
-            let v1461 = b.konst(Width::new(1), 0x1);
-            let v1462 = b.concat(v1460, v1461);
-            if s1444 {
-                st.set(b, regs::FSW, v1462, Some(v1458));
+            let v1274 = b.konst(Width::new(1), 1);
+            let v1275 = b.konst(Width::new(1), 0);
+            let v1276 = b.select(v1136, v1274, v1275);
+            let s1277: bool = !s1114;
+            let s1278: bool = s1113 && s1277;
+            let s1279: bool = s569 == (5i128);
+            let s1280: bool = s1278 && s1279;
+            let v1281 = st.seg_base(b, (s30) as u32);
+            let v1282 = b.bin(BinOp::Add, v31, v1281);
+            let v1283 = b.extract(v1282, 0, Width::new(32));
+            let v1284 = b.zext(v1283, Width::new(64));
+            let v1285 = st.load(b, v1284, 64, None);
+            let v1286 = if s1280 {
+                st.fp(b, &crate::lift::fp::FNS[48], &[v1285], None)
+            } else {
+                b.konst(Width::new(80), 0)
+            };
+            let v1287 = st.get(b, regs::FTW);
+            let v1288 = st.get(b, regs::FSW);
+            let v1289 = b.extract(v1288, 11, Width::new(3));
+            let v1290 = b.zext(v1289, Width::W128);
+            let v1291 = b.konst(Width::new(128), 7u128);
+            let v1292 = b.bin(BinOp::Add, v1290, v1291);
+            let v1293 = b.extract(v1292, 0, Width::new(3));
+            let v1294 = b.zext(v1293, Width::W128);
+            let v1295 = b.konst(Width::new(128), 2u128);
+            let v1296 = b.bin(BinOp::Mul, v1295, v1294);
+            let v1297 = b.bin(BinOp::LShr, v1287, v1296);
+            let v1298 = b.extract(v1297, 0, Width::new(2));
+            let v1299 = b.konst(Width::new(2), 0x3);
+            let v1300 = b.cmp(CmpOp::Eq, v1298, v1299);
+            let v1301 = b.not(v1300);
+            let v1302 = st.get(b, regs::FSW);
+            let v1303 = b.extract(v1302, 1, Width::new(15));
+            let v1304 = b.konst(Width::new(1), 0x1);
+            let v1305 = b.concat(v1303, v1304);
+            if s1280 {
+                st.set(b, regs::FSW, v1305, Some(v1301));
             }
-            let v1463 = st.get(b, regs::FSW);
-            let v1464 = b.extract(v1463, 7, Width::new(9));
-            let v1465 = b.konst(Width::new(1), 0x1);
-            let v1466 = b.concat(v1464, v1465);
-            let v1467 = b.extract(v1463, 0, Width::new(6));
-            let v1468 = b.concat(v1466, v1467);
-            if s1444 {
-                st.set(b, regs::FSW, v1468, Some(v1458));
+            let v1306 = st.get(b, regs::FSW);
+            let v1307 = b.extract(v1306, 7, Width::new(9));
+            let v1308 = b.konst(Width::new(1), 0x1);
+            let v1309 = b.concat(v1307, v1308);
+            let v1310 = b.extract(v1306, 0, Width::new(6));
+            let v1311 = b.concat(v1309, v1310);
+            if s1280 {
+                st.set(b, regs::FSW, v1311, Some(v1301));
             }
-            let v1469 = st.get(b, regs::FSW);
-            let v1470 = b.extract(v1469, 10, Width::new(6));
-            let v1471 = b.konst(Width::new(1), 0x0);
-            let v1472 = b.concat(v1470, v1471);
-            let v1473 = b.extract(v1469, 0, Width::new(9));
-            let v1474 = b.concat(v1472, v1473);
-            if s1444 {
-                st.set(b, regs::FSW, v1474, Some(v1458));
+            let v1312 = st.get(b, regs::FSW);
+            let v1313 = b.extract(v1312, 10, Width::new(6));
+            let v1314 = b.konst(Width::new(1), 0x1);
+            let v1315 = b.concat(v1313, v1314);
+            let v1316 = b.extract(v1312, 0, Width::new(9));
+            let v1317 = b.concat(v1315, v1316);
+            if s1280 {
+                st.set(b, regs::FSW, v1317, Some(v1301));
             }
-            if s1444 {
+            if s1280 {
                 st.fp_units |= 2;
             }
-            let v1476 = st.get(b, regs::FSW);
-            let v1477 = b.extract(v1476, 11, Width::new(3));
-            let v1478 = b.zext(v1477, Width::W128);
-            let v1479 = b.konst(Width::new(128), 0u128);
-            let v1480 = b.bin(BinOp::Add, v1478, v1479);
-            let v1481 = b.extract(v1480, 0, Width::new(3));
-            let v1482 = b.zext(v1481, Width::W128);
-            let v1483 = st.get(b, regs::st(0));
-            let v1484 = st.get(b, regs::st(1));
-            let v1485 = st.get(b, regs::st(2));
-            let v1486 = st.get(b, regs::st(3));
-            let v1487 = st.get(b, regs::st(4));
-            let v1488 = st.get(b, regs::st(5));
-            let v1489 = st.get(b, regs::st(6));
-            let v1490 = st.get(b, regs::st(7));
-            let v1491 = b.konst(Width::new(128), 6u128);
-            let v1492 = b.cmp(CmpOp::Eq, v1482, v1491);
-            let v1493 = b.select(v1492, v1489, v1490);
-            let v1494 = b.konst(Width::new(128), 5u128);
-            let v1495 = b.cmp(CmpOp::Eq, v1482, v1494);
-            let v1496 = b.select(v1495, v1488, v1493);
-            let v1497 = b.konst(Width::new(128), 4u128);
-            let v1498 = b.cmp(CmpOp::Eq, v1482, v1497);
-            let v1499 = b.select(v1498, v1487, v1496);
-            let v1500 = b.konst(Width::new(128), 3u128);
-            let v1501 = b.cmp(CmpOp::Eq, v1482, v1500);
-            let v1502 = b.select(v1501, v1486, v1499);
-            let v1503 = b.konst(Width::new(128), 2u128);
-            let v1504 = b.cmp(CmpOp::Eq, v1482, v1503);
-            let v1505 = b.select(v1504, v1485, v1502);
-            let v1506 = b.konst(Width::new(128), 1u128);
-            let v1507 = b.cmp(CmpOp::Eq, v1482, v1506);
-            let v1508 = b.select(v1507, v1484, v1505);
-            let v1509 = b.konst(Width::new(128), 0u128);
-            let v1510 = b.cmp(CmpOp::Eq, v1482, v1509);
-            let v1511 = b.select(v1510, v1483, v1508);
-            let v1528 = b.konst(Width::new(1), 1);
-            let v1529 = b.konst(Width::new(1), 0);
-            let v1530 = b.select(v1458, v1528, v1529);
-            let v1531 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1532 = b.select(v1458, v1531, v1511);
-            if s1444 {
-                return Err(LiftError::Unsupported(ENC));
+            let v1318 = st.get(b, regs::FSW);
+            let v1319 = b.extract(v1318, 11, Width::new(3));
+            let v1320 = b.zext(v1319, Width::W128);
+            let v1321 = b.konst(Width::new(128), 340282366920938463463374607431768211455u128);
+            let v1322 = b.bin(BinOp::Add, v1320, v1321);
+            let v1323 = b.extract(v1322, 0, Width::new(3));
+            let v1324 = b.zext(v1323, Width::W128);
+            let v1325 = b.extract(v1324, 0, Width::new(3));
+            let v1326 = st.get(b, regs::FSW);
+            let v1327 = b.extract(v1326, 14, Width::new(2));
+            let v1328 = b.concat(v1327, v1325);
+            let v1329 = b.extract(v1326, 0, Width::new(11));
+            let v1330 = b.concat(v1328, v1329);
+            if s1280 {
+                st.set(b, regs::FSW, v1330, Some(v1301));
             }
-            let v1534 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1535 = b.select(v1530, v1534, v1532);
-            let v1536 = st.seg_base(b, (s30) as u32);
-            let v1537 = b.bin(BinOp::Add, v31, v1536);
-            let v1538 = b.extract(v1537, 0, Width::new(32));
-            let v1539 = b.zext(v1538, Width::new(64));
-            if s1444 {
-                st.store(b, v1539, v1535, None);
+            let v1331 = st.get(b, regs::st(0));
+            let v1332 = st.get(b, regs::st(1));
+            let v1333 = st.get(b, regs::st(2));
+            let v1334 = st.get(b, regs::st(3));
+            let v1335 = st.get(b, regs::st(4));
+            let v1336 = st.get(b, regs::st(5));
+            let v1337 = st.get(b, regs::st(6));
+            let v1338 = st.get(b, regs::st(7));
+            let v1339 = b.konst(Width::new(128), 0u128);
+            let v1340 = b.cmp(CmpOp::Eq, v1324, v1339);
+            let v1341 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1342 = b.select(v1340, v1341, v1331);
+            if s1280 {
+                st.set(b, regs::st(0), v1342, Some(v1301));
             }
-            let v1540 = st.get(b, regs::FSW);
-            let v1541 = b.extract(v1540, 11, Width::new(3));
-            let v1542 = b.zext(v1541, Width::W128);
-            let v1564 = b.konst(Width::new(128), 2u128);
-            let v1565 = b.bin(BinOp::Mul, v1564, v1542);
-            let v1566 = b.konst(Width::new(16), 0x3);
-            let v1567 = b.bin(BinOp::Shl, v1566, v1565);
-            let v1568 = st.get(b, regs::FTW);
-            let v1569 = b.bin(BinOp::Or, v1568, v1567);
-            if s1444 {
-                st.set(b, regs::FTW, v1569, None);
+            let v1343 = b.konst(Width::new(128), 1u128);
+            let v1344 = b.cmp(CmpOp::Eq, v1324, v1343);
+            let v1345 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1346 = b.select(v1344, v1345, v1332);
+            if s1280 {
+                st.set(b, regs::st(1), v1346, Some(v1301));
             }
-            let v1570 = st.get(b, regs::FSW);
-            let v1571 = b.extract(v1570, 11, Width::new(3));
-            let v1572 = b.zext(v1571, Width::W128);
-            let v1573 = b.konst(Width::new(128), 1u128);
-            let v1574 = b.bin(BinOp::Add, v1572, v1573);
-            let v1575 = b.extract(v1574, 0, Width::new(3));
-            let v1576 = b.zext(v1575, Width::W128);
+            let v1347 = b.konst(Width::new(128), 2u128);
+            let v1348 = b.cmp(CmpOp::Eq, v1324, v1347);
+            let v1349 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1350 = b.select(v1348, v1349, v1333);
+            if s1280 {
+                st.set(b, regs::st(2), v1350, Some(v1301));
+            }
+            let v1351 = b.konst(Width::new(128), 3u128);
+            let v1352 = b.cmp(CmpOp::Eq, v1324, v1351);
+            let v1353 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1354 = b.select(v1352, v1353, v1334);
+            if s1280 {
+                st.set(b, regs::st(3), v1354, Some(v1301));
+            }
+            let v1355 = b.konst(Width::new(128), 4u128);
+            let v1356 = b.cmp(CmpOp::Eq, v1324, v1355);
+            let v1357 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1358 = b.select(v1356, v1357, v1335);
+            if s1280 {
+                st.set(b, regs::st(4), v1358, Some(v1301));
+            }
+            let v1359 = b.konst(Width::new(128), 5u128);
+            let v1360 = b.cmp(CmpOp::Eq, v1324, v1359);
+            let v1361 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1362 = b.select(v1360, v1361, v1336);
+            if s1280 {
+                st.set(b, regs::st(5), v1362, Some(v1301));
+            }
+            let v1363 = b.konst(Width::new(128), 6u128);
+            let v1364 = b.cmp(CmpOp::Eq, v1324, v1363);
+            let v1365 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1366 = b.select(v1364, v1365, v1337);
+            if s1280 {
+                st.set(b, regs::st(6), v1366, Some(v1301));
+            }
+            let v1367 = b.konst(Width::new(128), 7u128);
+            let v1368 = b.cmp(CmpOp::Eq, v1324, v1367);
+            let v1369 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1370 = b.select(v1368, v1369, v1338);
+            if s1280 {
+                st.set(b, regs::st(7), v1370, Some(v1301));
+            }
+            let v1371 = b.konst(Width::new(128), 2u128);
+            let v1372 = b.bin(BinOp::Mul, v1371, v1324);
+            let v1373 = b.konst(Width::new(16), 0x3);
+            let v1374 = b.bin(BinOp::Shl, v1373, v1372);
+            let v1375 = b.not(v1374);
+            let v1376 = st.get(b, regs::FTW);
+            let v1377 = b.bin(BinOp::And, v1376, v1375);
+            if s1280 {
+                st.set(b, regs::FTW, v1377, Some(v1301));
+            }
+            let v1378 = b.not(v1301);
+            let v1379 = st.get(b, regs::FSW);
+            let v1380 = b.extract(v1379, 11, Width::new(3));
+            let v1381 = b.zext(v1380, Width::W128);
+            let v1382 = b.konst(Width::new(128), 340282366920938463463374607431768211455u128);
+            let v1383 = b.bin(BinOp::Add, v1381, v1382);
+            let v1384 = b.extract(v1383, 0, Width::new(3));
+            let v1385 = b.zext(v1384, Width::W128);
+            let v1386 = b.extract(v1385, 0, Width::new(3));
+            let v1387 = st.get(b, regs::FSW);
+            let v1388 = b.extract(v1387, 14, Width::new(2));
+            let v1389 = b.concat(v1388, v1386);
+            let v1390 = b.extract(v1387, 0, Width::new(11));
+            let v1391 = b.concat(v1389, v1390);
+            if s1280 {
+                st.set(b, regs::FSW, v1391, Some(v1378));
+            }
+            let v1392 = st.get(b, regs::st(0));
+            let v1393 = st.get(b, regs::st(1));
+            let v1394 = st.get(b, regs::st(2));
+            let v1395 = st.get(b, regs::st(3));
+            let v1396 = st.get(b, regs::st(4));
+            let v1397 = st.get(b, regs::st(5));
+            let v1398 = st.get(b, regs::st(6));
+            let v1399 = st.get(b, regs::st(7));
+            let v1400 = b.konst(Width::new(128), 0u128);
+            let v1401 = b.cmp(CmpOp::Eq, v1385, v1400);
+            let v1402 = b.select(v1401, v1286, v1392);
+            if s1280 {
+                st.set(b, regs::st(0), v1402, Some(v1378));
+            }
+            let v1403 = b.konst(Width::new(128), 1u128);
+            let v1404 = b.cmp(CmpOp::Eq, v1385, v1403);
+            let v1405 = b.select(v1404, v1286, v1393);
+            if s1280 {
+                st.set(b, regs::st(1), v1405, Some(v1378));
+            }
+            let v1406 = b.konst(Width::new(128), 2u128);
+            let v1407 = b.cmp(CmpOp::Eq, v1385, v1406);
+            let v1408 = b.select(v1407, v1286, v1394);
+            if s1280 {
+                st.set(b, regs::st(2), v1408, Some(v1378));
+            }
+            let v1409 = b.konst(Width::new(128), 3u128);
+            let v1410 = b.cmp(CmpOp::Eq, v1385, v1409);
+            let v1411 = b.select(v1410, v1286, v1395);
+            if s1280 {
+                st.set(b, regs::st(3), v1411, Some(v1378));
+            }
+            let v1412 = b.konst(Width::new(128), 4u128);
+            let v1413 = b.cmp(CmpOp::Eq, v1385, v1412);
+            let v1414 = b.select(v1413, v1286, v1396);
+            if s1280 {
+                st.set(b, regs::st(4), v1414, Some(v1378));
+            }
+            let v1415 = b.konst(Width::new(128), 5u128);
+            let v1416 = b.cmp(CmpOp::Eq, v1385, v1415);
+            let v1417 = b.select(v1416, v1286, v1397);
+            if s1280 {
+                st.set(b, regs::st(5), v1417, Some(v1378));
+            }
+            let v1418 = b.konst(Width::new(128), 6u128);
+            let v1419 = b.cmp(CmpOp::Eq, v1385, v1418);
+            let v1420 = b.select(v1419, v1286, v1398);
+            if s1280 {
+                st.set(b, regs::st(6), v1420, Some(v1378));
+            }
+            let v1421 = b.konst(Width::new(128), 7u128);
+            let v1422 = b.cmp(CmpOp::Eq, v1385, v1421);
+            let v1423 = b.select(v1422, v1286, v1399);
+            if s1280 {
+                st.set(b, regs::st(7), v1423, Some(v1378));
+            }
+            let v1424 = b.konst(Width::new(128), 2u128);
+            let v1425 = b.bin(BinOp::Mul, v1424, v1385);
+            let v1426 = b.konst(Width::new(16), 0x3);
+            let v1427 = b.bin(BinOp::Shl, v1426, v1425);
+            let v1428 = b.not(v1427);
+            let v1429 = st.get(b, regs::FTW);
+            let v1430 = b.bin(BinOp::And, v1429, v1428);
+            if s1280 {
+                st.set(b, regs::FTW, v1430, Some(v1378));
+            }
+            let v1439 = b.konst(Width::new(1), 1);
+            let v1440 = b.konst(Width::new(1), 0);
+            let v1441 = b.select(v1301, v1439, v1440);
+            let s1442: bool = !s1279;
+            let s1443: bool = s1278 && s1442;
+            let s1444: bool = s569 == (6i128);
+            let s1445: bool = s1443 && s1444;
+            let v1446 = st.get(b, regs::FTW);
+            let v1447 = st.get(b, regs::FSW);
+            let v1448 = b.extract(v1447, 11, Width::new(3));
+            let v1449 = b.zext(v1448, Width::W128);
+            let v1450 = b.konst(Width::new(128), 0u128);
+            let v1451 = b.bin(BinOp::Add, v1449, v1450);
+            let v1452 = b.extract(v1451, 0, Width::new(3));
+            let v1453 = b.zext(v1452, Width::W128);
+            let v1454 = b.konst(Width::new(128), 2u128);
+            let v1455 = b.bin(BinOp::Mul, v1454, v1453);
+            let v1456 = b.bin(BinOp::LShr, v1446, v1455);
+            let v1457 = b.extract(v1456, 0, Width::new(2));
+            let v1458 = b.konst(Width::new(2), 0x3);
+            let v1459 = b.cmp(CmpOp::Eq, v1457, v1458);
+            let v1460 = st.get(b, regs::FSW);
+            let v1461 = b.extract(v1460, 1, Width::new(15));
+            let v1462 = b.konst(Width::new(1), 0x1);
+            let v1463 = b.concat(v1461, v1462);
+            if s1445 {
+                st.set(b, regs::FSW, v1463, Some(v1459));
+            }
+            let v1464 = st.get(b, regs::FSW);
+            let v1465 = b.extract(v1464, 7, Width::new(9));
+            let v1466 = b.konst(Width::new(1), 0x1);
+            let v1467 = b.concat(v1465, v1466);
+            let v1468 = b.extract(v1464, 0, Width::new(6));
+            let v1469 = b.concat(v1467, v1468);
+            if s1445 {
+                st.set(b, regs::FSW, v1469, Some(v1459));
+            }
+            let v1470 = st.get(b, regs::FSW);
+            let v1471 = b.extract(v1470, 10, Width::new(6));
+            let v1472 = b.konst(Width::new(1), 0x0);
+            let v1473 = b.concat(v1471, v1472);
+            let v1474 = b.extract(v1470, 0, Width::new(9));
+            let v1475 = b.concat(v1473, v1474);
+            if s1445 {
+                st.set(b, regs::FSW, v1475, Some(v1459));
+            }
+            if s1445 {
+                st.fp_units |= 2;
+            }
+            let v1477 = st.get(b, regs::FSW);
+            let v1478 = b.extract(v1477, 11, Width::new(3));
+            let v1479 = b.zext(v1478, Width::W128);
+            let v1480 = b.konst(Width::new(128), 0u128);
+            let v1481 = b.bin(BinOp::Add, v1479, v1480);
+            let v1482 = b.extract(v1481, 0, Width::new(3));
+            let v1483 = b.zext(v1482, Width::W128);
+            let v1484 = st.get(b, regs::st(0));
+            let v1485 = st.get(b, regs::st(1));
+            let v1486 = st.get(b, regs::st(2));
+            let v1487 = st.get(b, regs::st(3));
+            let v1488 = st.get(b, regs::st(4));
+            let v1489 = st.get(b, regs::st(5));
+            let v1490 = st.get(b, regs::st(6));
+            let v1491 = st.get(b, regs::st(7));
+            let v1492 = b.konst(Width::new(128), 6u128);
+            let v1493 = b.cmp(CmpOp::Eq, v1483, v1492);
+            let v1494 = b.select(v1493, v1490, v1491);
+            let v1495 = b.konst(Width::new(128), 5u128);
+            let v1496 = b.cmp(CmpOp::Eq, v1483, v1495);
+            let v1497 = b.select(v1496, v1489, v1494);
+            let v1498 = b.konst(Width::new(128), 4u128);
+            let v1499 = b.cmp(CmpOp::Eq, v1483, v1498);
+            let v1500 = b.select(v1499, v1488, v1497);
+            let v1501 = b.konst(Width::new(128), 3u128);
+            let v1502 = b.cmp(CmpOp::Eq, v1483, v1501);
+            let v1503 = b.select(v1502, v1487, v1500);
+            let v1504 = b.konst(Width::new(128), 2u128);
+            let v1505 = b.cmp(CmpOp::Eq, v1483, v1504);
+            let v1506 = b.select(v1505, v1486, v1503);
+            let v1507 = b.konst(Width::new(128), 1u128);
+            let v1508 = b.cmp(CmpOp::Eq, v1483, v1507);
+            let v1509 = b.select(v1508, v1485, v1506);
+            let v1510 = b.konst(Width::new(128), 0u128);
+            let v1511 = b.cmp(CmpOp::Eq, v1483, v1510);
+            let v1512 = b.select(v1511, v1484, v1509);
+            let v1529 = b.konst(Width::new(1), 1);
+            let v1530 = b.konst(Width::new(1), 0);
+            let v1531 = b.select(v1459, v1529, v1530);
+            let v1532 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1533 = b.select(v1459, v1532, v1512);
+            let v1534 = b.not(v1531);
+            let v1535 = if s1445 {
+                st.fp(b, &crate::lift::fp::FNS[61], &[v1533], Some(v1534))
+            } else {
+                b.konst(Width::new(80), 0)
+            };
+            let v1536 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1537 = b.select(v1531, v1536, v1535);
+            let v1538 = st.seg_base(b, (s30) as u32);
+            let v1539 = b.bin(BinOp::Add, v31, v1538);
+            let v1540 = b.extract(v1539, 0, Width::new(32));
+            let v1541 = b.zext(v1540, Width::new(64));
+            if s1445 {
+                st.store(b, v1541, v1537, None);
+            }
+            let v1542 = st.get(b, regs::FSW);
+            let v1543 = b.extract(v1542, 11, Width::new(3));
+            let v1544 = b.zext(v1543, Width::W128);
+            let v1566 = b.konst(Width::new(128), 2u128);
+            let v1567 = b.bin(BinOp::Mul, v1566, v1544);
+            let v1568 = b.konst(Width::new(16), 0x3);
+            let v1569 = b.bin(BinOp::Shl, v1568, v1567);
+            let v1570 = st.get(b, regs::FTW);
+            let v1571 = b.bin(BinOp::Or, v1570, v1569);
+            if s1445 {
+                st.set(b, regs::FTW, v1571, None);
+            }
+            let v1572 = st.get(b, regs::FSW);
+            let v1573 = b.extract(v1572, 11, Width::new(3));
+            let v1574 = b.zext(v1573, Width::W128);
+            let v1575 = b.konst(Width::new(128), 1u128);
+            let v1576 = b.bin(BinOp::Add, v1574, v1575);
             let v1577 = b.extract(v1576, 0, Width::new(3));
-            let v1578 = st.get(b, regs::FSW);
-            let v1579 = b.extract(v1578, 14, Width::new(2));
-            let v1580 = b.concat(v1579, v1577);
-            let v1581 = b.extract(v1578, 0, Width::new(11));
-            let v1582 = b.concat(v1580, v1581);
-            if s1444 {
-                st.set(b, regs::FSW, v1582, None);
+            let v1578 = b.zext(v1577, Width::W128);
+            let v1579 = b.extract(v1578, 0, Width::new(3));
+            let v1580 = st.get(b, regs::FSW);
+            let v1581 = b.extract(v1580, 14, Width::new(2));
+            let v1582 = b.concat(v1581, v1579);
+            let v1583 = b.extract(v1580, 0, Width::new(11));
+            let v1584 = b.concat(v1582, v1583);
+            if s1445 {
+                st.set(b, regs::FSW, v1584, None);
             }
-            let s1583: bool = !s1443;
-            let s1584: bool = s1442 && s1583;
-            let s1585: bool = s569 == (7i128);
-            let s1586: bool = s1584 && s1585;
-            let v1587 = st.get(b, regs::FTW);
-            let v1588 = st.get(b, regs::FSW);
-            let v1589 = b.extract(v1588, 11, Width::new(3));
-            let v1590 = b.zext(v1589, Width::W128);
-            let v1591 = b.konst(Width::new(128), 0u128);
-            let v1592 = b.bin(BinOp::Add, v1590, v1591);
-            let v1593 = b.extract(v1592, 0, Width::new(3));
-            let v1594 = b.zext(v1593, Width::W128);
-            let v1595 = b.konst(Width::new(128), 2u128);
-            let v1596 = b.bin(BinOp::Mul, v1595, v1594);
-            let v1597 = b.bin(BinOp::LShr, v1587, v1596);
-            let v1598 = b.extract(v1597, 0, Width::new(2));
-            let v1599 = b.konst(Width::new(2), 0x3);
-            let v1600 = b.cmp(CmpOp::Eq, v1598, v1599);
-            let v1601 = st.get(b, regs::FSW);
-            let v1602 = b.extract(v1601, 1, Width::new(15));
-            let v1603 = b.konst(Width::new(1), 0x1);
-            let v1604 = b.concat(v1602, v1603);
-            if s1586 {
-                st.set(b, regs::FSW, v1604, Some(v1600));
+            let s1585: bool = !s1444;
+            let s1586: bool = s1443 && s1585;
+            let s1587: bool = s569 == (7i128);
+            let s1588: bool = s1586 && s1587;
+            let v1589 = st.get(b, regs::FTW);
+            let v1590 = st.get(b, regs::FSW);
+            let v1591 = b.extract(v1590, 11, Width::new(3));
+            let v1592 = b.zext(v1591, Width::W128);
+            let v1593 = b.konst(Width::new(128), 0u128);
+            let v1594 = b.bin(BinOp::Add, v1592, v1593);
+            let v1595 = b.extract(v1594, 0, Width::new(3));
+            let v1596 = b.zext(v1595, Width::W128);
+            let v1597 = b.konst(Width::new(128), 2u128);
+            let v1598 = b.bin(BinOp::Mul, v1597, v1596);
+            let v1599 = b.bin(BinOp::LShr, v1589, v1598);
+            let v1600 = b.extract(v1599, 0, Width::new(2));
+            let v1601 = b.konst(Width::new(2), 0x3);
+            let v1602 = b.cmp(CmpOp::Eq, v1600, v1601);
+            let v1603 = st.get(b, regs::FSW);
+            let v1604 = b.extract(v1603, 1, Width::new(15));
+            let v1605 = b.konst(Width::new(1), 0x1);
+            let v1606 = b.concat(v1604, v1605);
+            if s1588 {
+                st.set(b, regs::FSW, v1606, Some(v1602));
             }
-            let v1605 = st.get(b, regs::FSW);
-            let v1606 = b.extract(v1605, 7, Width::new(9));
-            let v1607 = b.konst(Width::new(1), 0x1);
-            let v1608 = b.concat(v1606, v1607);
-            let v1609 = b.extract(v1605, 0, Width::new(6));
+            let v1607 = st.get(b, regs::FSW);
+            let v1608 = b.extract(v1607, 7, Width::new(9));
+            let v1609 = b.konst(Width::new(1), 0x1);
             let v1610 = b.concat(v1608, v1609);
-            if s1586 {
-                st.set(b, regs::FSW, v1610, Some(v1600));
+            let v1611 = b.extract(v1607, 0, Width::new(6));
+            let v1612 = b.concat(v1610, v1611);
+            if s1588 {
+                st.set(b, regs::FSW, v1612, Some(v1602));
             }
-            let v1611 = st.get(b, regs::FSW);
-            let v1612 = b.extract(v1611, 10, Width::new(6));
-            let v1613 = b.konst(Width::new(1), 0x0);
-            let v1614 = b.concat(v1612, v1613);
-            let v1615 = b.extract(v1611, 0, Width::new(9));
+            let v1613 = st.get(b, regs::FSW);
+            let v1614 = b.extract(v1613, 10, Width::new(6));
+            let v1615 = b.konst(Width::new(1), 0x0);
             let v1616 = b.concat(v1614, v1615);
-            if s1586 {
-                st.set(b, regs::FSW, v1616, Some(v1600));
+            let v1617 = b.extract(v1613, 0, Width::new(9));
+            let v1618 = b.concat(v1616, v1617);
+            if s1588 {
+                st.set(b, regs::FSW, v1618, Some(v1602));
             }
-            if s1586 {
+            if s1588 {
                 st.fp_units |= 2;
             }
-            let v1618 = st.get(b, regs::FSW);
-            let v1619 = b.extract(v1618, 11, Width::new(3));
-            let v1620 = b.zext(v1619, Width::W128);
-            let v1621 = b.konst(Width::new(128), 0u128);
-            let v1622 = b.bin(BinOp::Add, v1620, v1621);
-            let v1623 = b.extract(v1622, 0, Width::new(3));
-            let v1624 = b.zext(v1623, Width::W128);
-            let v1625 = st.get(b, regs::st(0));
-            let v1626 = st.get(b, regs::st(1));
-            let v1627 = st.get(b, regs::st(2));
-            let v1628 = st.get(b, regs::st(3));
-            let v1629 = st.get(b, regs::st(4));
-            let v1630 = st.get(b, regs::st(5));
-            let v1631 = st.get(b, regs::st(6));
-            let v1632 = st.get(b, regs::st(7));
-            let v1633 = b.konst(Width::new(128), 6u128);
-            let v1634 = b.cmp(CmpOp::Eq, v1624, v1633);
-            let v1635 = b.select(v1634, v1631, v1632);
-            let v1636 = b.konst(Width::new(128), 5u128);
-            let v1637 = b.cmp(CmpOp::Eq, v1624, v1636);
-            let v1638 = b.select(v1637, v1630, v1635);
-            let v1639 = b.konst(Width::new(128), 4u128);
-            let v1640 = b.cmp(CmpOp::Eq, v1624, v1639);
-            let v1641 = b.select(v1640, v1629, v1638);
-            let v1642 = b.konst(Width::new(128), 3u128);
-            let v1643 = b.cmp(CmpOp::Eq, v1624, v1642);
-            let v1644 = b.select(v1643, v1628, v1641);
-            let v1645 = b.konst(Width::new(128), 2u128);
-            let v1646 = b.cmp(CmpOp::Eq, v1624, v1645);
-            let v1647 = b.select(v1646, v1627, v1644);
-            let v1648 = b.konst(Width::new(128), 1u128);
-            let v1649 = b.cmp(CmpOp::Eq, v1624, v1648);
-            let v1650 = b.select(v1649, v1626, v1647);
-            let v1651 = b.konst(Width::new(128), 0u128);
-            let v1652 = b.cmp(CmpOp::Eq, v1624, v1651);
-            let v1653 = b.select(v1652, v1625, v1650);
-            let v1670 = b.konst(Width::new(1), 1);
-            let v1671 = b.konst(Width::new(1), 0);
-            let v1672 = b.select(v1600, v1670, v1671);
-            let v1673 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1674 = b.select(v1600, v1673, v1653);
-            let v1675 = if s1586 {
-                st.fp(b, &crate::lift::fp::FNS[53], &[v1674], None)
+            let v1620 = st.get(b, regs::FSW);
+            let v1621 = b.extract(v1620, 11, Width::new(3));
+            let v1622 = b.zext(v1621, Width::W128);
+            let v1623 = b.konst(Width::new(128), 0u128);
+            let v1624 = b.bin(BinOp::Add, v1622, v1623);
+            let v1625 = b.extract(v1624, 0, Width::new(3));
+            let v1626 = b.zext(v1625, Width::W128);
+            let v1627 = st.get(b, regs::st(0));
+            let v1628 = st.get(b, regs::st(1));
+            let v1629 = st.get(b, regs::st(2));
+            let v1630 = st.get(b, regs::st(3));
+            let v1631 = st.get(b, regs::st(4));
+            let v1632 = st.get(b, regs::st(5));
+            let v1633 = st.get(b, regs::st(6));
+            let v1634 = st.get(b, regs::st(7));
+            let v1635 = b.konst(Width::new(128), 6u128);
+            let v1636 = b.cmp(CmpOp::Eq, v1626, v1635);
+            let v1637 = b.select(v1636, v1633, v1634);
+            let v1638 = b.konst(Width::new(128), 5u128);
+            let v1639 = b.cmp(CmpOp::Eq, v1626, v1638);
+            let v1640 = b.select(v1639, v1632, v1637);
+            let v1641 = b.konst(Width::new(128), 4u128);
+            let v1642 = b.cmp(CmpOp::Eq, v1626, v1641);
+            let v1643 = b.select(v1642, v1631, v1640);
+            let v1644 = b.konst(Width::new(128), 3u128);
+            let v1645 = b.cmp(CmpOp::Eq, v1626, v1644);
+            let v1646 = b.select(v1645, v1630, v1643);
+            let v1647 = b.konst(Width::new(128), 2u128);
+            let v1648 = b.cmp(CmpOp::Eq, v1626, v1647);
+            let v1649 = b.select(v1648, v1629, v1646);
+            let v1650 = b.konst(Width::new(128), 1u128);
+            let v1651 = b.cmp(CmpOp::Eq, v1626, v1650);
+            let v1652 = b.select(v1651, v1628, v1649);
+            let v1653 = b.konst(Width::new(128), 0u128);
+            let v1654 = b.cmp(CmpOp::Eq, v1626, v1653);
+            let v1655 = b.select(v1654, v1627, v1652);
+            let v1672 = b.konst(Width::new(1), 1);
+            let v1673 = b.konst(Width::new(1), 0);
+            let v1674 = b.select(v1602, v1672, v1673);
+            let v1675 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1676 = b.select(v1602, v1675, v1655);
+            let v1677 = if s1588 {
+                st.fp(b, &crate::lift::fp::FNS[53], &[v1676], None)
             } else {
                 b.konst(Width::new(64), 0)
             };
-            let v1676 = st.seg_base(b, (s30) as u32);
-            let v1677 = b.bin(BinOp::Add, v31, v1676);
-            let v1678 = b.extract(v1677, 0, Width::new(32));
-            let v1679 = b.zext(v1678, Width::new(64));
-            if s1586 {
-                st.store(b, v1679, v1675, None);
+            let v1678 = st.seg_base(b, (s30) as u32);
+            let v1679 = b.bin(BinOp::Add, v31, v1678);
+            let v1680 = b.extract(v1679, 0, Width::new(32));
+            let v1681 = b.zext(v1680, Width::new(64));
+            if s1588 {
+                st.store(b, v1681, v1677, None);
             }
-            let v1680 = st.get(b, regs::FSW);
-            let v1681 = b.extract(v1680, 11, Width::new(3));
-            let v1682 = b.zext(v1681, Width::W128);
-            let v1704 = b.konst(Width::new(128), 2u128);
-            let v1705 = b.bin(BinOp::Mul, v1704, v1682);
-            let v1706 = b.konst(Width::new(16), 0x3);
-            let v1707 = b.bin(BinOp::Shl, v1706, v1705);
-            let v1708 = st.get(b, regs::FTW);
-            let v1709 = b.bin(BinOp::Or, v1708, v1707);
-            if s1586 {
-                st.set(b, regs::FTW, v1709, None);
+            let v1682 = st.get(b, regs::FSW);
+            let v1683 = b.extract(v1682, 11, Width::new(3));
+            let v1684 = b.zext(v1683, Width::W128);
+            let v1706 = b.konst(Width::new(128), 2u128);
+            let v1707 = b.bin(BinOp::Mul, v1706, v1684);
+            let v1708 = b.konst(Width::new(16), 0x3);
+            let v1709 = b.bin(BinOp::Shl, v1708, v1707);
+            let v1710 = st.get(b, regs::FTW);
+            let v1711 = b.bin(BinOp::Or, v1710, v1709);
+            if s1588 {
+                st.set(b, regs::FTW, v1711, None);
             }
-            let v1710 = st.get(b, regs::FSW);
-            let v1711 = b.extract(v1710, 11, Width::new(3));
-            let v1712 = b.zext(v1711, Width::W128);
-            let v1713 = b.konst(Width::new(128), 1u128);
-            let v1714 = b.bin(BinOp::Add, v1712, v1713);
-            let v1715 = b.extract(v1714, 0, Width::new(3));
-            let v1716 = b.zext(v1715, Width::W128);
+            let v1712 = st.get(b, regs::FSW);
+            let v1713 = b.extract(v1712, 11, Width::new(3));
+            let v1714 = b.zext(v1713, Width::W128);
+            let v1715 = b.konst(Width::new(128), 1u128);
+            let v1716 = b.bin(BinOp::Add, v1714, v1715);
             let v1717 = b.extract(v1716, 0, Width::new(3));
-            let v1718 = st.get(b, regs::FSW);
-            let v1719 = b.extract(v1718, 14, Width::new(2));
-            let v1720 = b.concat(v1719, v1717);
-            let v1721 = b.extract(v1718, 0, Width::new(11));
-            let v1722 = b.concat(v1720, v1721);
-            if s1586 {
-                st.set(b, regs::FSW, v1722, None);
+            let v1718 = b.zext(v1717, Width::W128);
+            let v1719 = b.extract(v1718, 0, Width::new(3));
+            let v1720 = st.get(b, regs::FSW);
+            let v1721 = b.extract(v1720, 14, Width::new(2));
+            let v1722 = b.concat(v1721, v1719);
+            let v1723 = b.extract(v1720, 0, Width::new(11));
+            let v1724 = b.concat(v1722, v1723);
+            if s1588 {
+                st.set(b, regs::FSW, v1724, None);
             }
-            let v1733 = if s1443 { v1530 } else { v1672 };
-            let v1743 = if s1278 { v1440 } else { v1733 };
-            let v1753 = if s1114 { v1275 } else { v1743 };
-            let v1763 = if s974 { v1061 } else { v1753 };
-            let v1773 = if s877 { v964 } else { v1763 };
-            let v1783 = if s737 { v824 } else { v1773 };
-            let v1793 = if s572 { v734 } else { v1783 };
-            let v1803 = if s393 { v482 } else { v1793 };
-            let v1812 = if s157 { v312 } else { v1803 };
-            let s1813: u128 = (s29 >> 3) & 0x7;
-            let s1814: i128 = s1813 as i128;
-            let s1815: u128 = (s29 >> 6) & 0x3;
-            let s1816: bool = s1815 != 0x3u128;
-            let s1972: i128 = s28 as i128;
-            let s1973: bool = s1972 == (217i128);
-            let s1975: bool = s1814 >= (4i128);
-            let s1978: bool = s1814 == (2i128);
-            let s1979: bool = s29 == 0xe5u128;
-            let s1980: bool = s29 == 0xf5u128;
-            let s1981: bool = s29 == 0xf8u128;
-            let s1982: bool = s1980 || s1981;
-            let s1983: bool = s1979 || s1982;
-            let s1984: bool = s1978 || s1983;
-            let s1985: bool = if s1816 { s1975 } else { s1984 };
-            let s1987: bool = s1972 == (218i128);
-            let s1989: bool = !s1816;
-            let s1990: bool = s1814 <= (3i128);
-            let s1991: bool = s1989 && s1990;
-            let s1994: bool = s1972 == (219i128);
-            let s1996: bool = !s1816;
-            let s1997: bool = s1814 <= (6i128);
-            let s1998: bool = s1996 && s1997;
-            let s2001: bool = s1972 == (221i128);
-            let s2004: bool = s1814 >= (4i128);
-            let s2007: bool = if s1816 { s2004 } else { false };
-            let s2010: bool = s1972 == (223i128);
-            let s2012: bool = !s1816;
-            let s2013: bool = s1814 >= (1i128);
-            let s2014: bool = s1814 <= (6i128);
-            let s2015: bool = s2013 && s2014;
-            let s2016: bool = s2012 && s2015;
-            let s2019: bool = if s2010 { s2016 } else { false };
-            let s2020: bool = if s2001 { s2007 } else { s2019 };
-            let s2021: bool = if s1994 { s1998 } else { s2020 };
-            let s2022: bool = if s1987 { s1991 } else { s2021 };
-            let s2023: bool = if s1973 { s1985 } else { s2022 };
-            let v2024 = b.konst(Width::new(1), u128::from(s2023));
-            let v2025 = b.or(v1812, v2024);
-            let v2026 = b.not(v2025);
-            let v2027 = st.x87_c1(b);
-            let v2028 = st.get(b, regs::FSW);
-            let v2029 = b.extract(v2028, 10, Width::new(6));
-            let v2030 = b.concat(v2029, v2027);
-            let v2031 = b.extract(v2028, 0, Width::new(9));
-            let v2032 = b.concat(v2030, v2031);
-            st.set(b, regs::FSW, v2032, Some(v2026));
-            let s2058: bool = s9 == 0xe0u128;
-            let s2059: bool = !s2058;
-            let s2060: u128 = (pc >> 0) & 0xffffffff;
-            let v2061 = b.konst(Width::new(32), s2060);
-            if s2059 {
-                st.set(b, regs::FIP, v2061, None);
+            let v1735 = if s1444 { v1531 } else { v1674 };
+            let v1745 = if s1279 { v1441 } else { v1735 };
+            let v1755 = if s1114 { v1276 } else { v1745 };
+            let v1765 = if s974 { v1061 } else { v1755 };
+            let v1775 = if s877 { v964 } else { v1765 };
+            let v1785 = if s737 { v824 } else { v1775 };
+            let v1795 = if s572 { v734 } else { v1785 };
+            let v1805 = if s393 { v482 } else { v1795 };
+            let v1814 = if s157 { v312 } else { v1805 };
+            let s1815: u128 = (s29 >> 3) & 0x7;
+            let s1816: i128 = s1815 as i128;
+            let s1817: u128 = (s29 >> 6) & 0x3;
+            let s1818: bool = s1817 != 0x3u128;
+            let s1974: i128 = s28 as i128;
+            let s1975: bool = s1974 == (217i128);
+            let s1977: bool = s1816 >= (4i128);
+            let s1980: bool = s1816 == (2i128);
+            let s1981: bool = s29 == 0xe5u128;
+            let s1982: bool = s29 == 0xf5u128;
+            let s1983: bool = s29 == 0xf8u128;
+            let s1984: bool = s1982 || s1983;
+            let s1985: bool = s1981 || s1984;
+            let s1986: bool = s1980 || s1985;
+            let s1987: bool = if s1818 { s1977 } else { s1986 };
+            let s1989: bool = s1974 == (218i128);
+            let s1991: bool = !s1818;
+            let s1992: bool = s1816 <= (3i128);
+            let s1993: bool = s1991 && s1992;
+            let s1996: bool = s1974 == (219i128);
+            let s1998: bool = !s1818;
+            let s1999: bool = s1816 <= (6i128);
+            let s2000: bool = s1998 && s1999;
+            let s2003: bool = s1974 == (221i128);
+            let s2006: bool = s1816 >= (4i128);
+            let s2009: bool = if s1818 { s2006 } else { false };
+            let s2012: bool = s1974 == (223i128);
+            let s2014: bool = !s1818;
+            let s2015: bool = s1816 >= (1i128);
+            let s2016: bool = s1816 <= (6i128);
+            let s2017: bool = s2015 && s2016;
+            let s2018: bool = s2014 && s2017;
+            let s2021: bool = if s2012 { s2018 } else { false };
+            let s2022: bool = if s2003 { s2009 } else { s2021 };
+            let s2023: bool = if s1996 { s2000 } else { s2022 };
+            let s2024: bool = if s1989 { s1993 } else { s2023 };
+            let s2025: bool = if s1975 { s1987 } else { s2024 };
+            let v2026 = b.konst(Width::new(1), u128::from(s2025));
+            let v2027 = b.or(v1814, v2026);
+            let v2028 = b.not(v2027);
+            let v2029 = st.x87_c1(b);
+            let v2030 = st.get(b, regs::FSW);
+            let v2031 = b.extract(v2030, 10, Width::new(6));
+            let v2032 = b.concat(v2031, v2029);
+            let v2033 = b.extract(v2030, 0, Width::new(9));
+            let v2034 = b.concat(v2032, v2033);
+            st.set(b, regs::FSW, v2034, Some(v2028));
+            let s2060: bool = s9 == 0xe0u128;
+            let s2061: bool = !s2060;
+            let s2062: u128 = (pc >> 0) & 0xffffffff;
+            let v2063 = b.konst(Width::new(32), s2062);
+            if s2061 {
+                st.set(b, regs::FIP, v2063, None);
             }
-            let v2062 = st.get(b, regs::seg(0));
-            let v2063 = st.get(b, regs::seg(1));
-            let v2064 = st.get(b, regs::seg(2));
-            let v2065 = st.get(b, regs::seg(3));
-            let v2066 = st.get(b, regs::seg(4));
-            let v2067 = st.get(b, regs::seg(5));
-            if s2059 {
-                st.set(b, regs::FCS, v2063, None);
+            let v2064 = st.get(b, regs::seg(0));
+            let v2065 = st.get(b, regs::seg(1));
+            let v2066 = st.get(b, regs::seg(2));
+            let v2067 = st.get(b, regs::seg(3));
+            let v2068 = st.get(b, regs::seg(4));
+            let v2069 = st.get(b, regs::seg(5));
+            if s2061 {
+                st.set(b, regs::FCS, v2065, None);
             }
-            let s2068: u128 = (0x7u128 << 8) | s9;
-            let v2069 = b.konst(Width::new(11), s2068);
-            if s2059 {
-                st.set(b, regs::FOP, v2069, None);
+            let s2070: u128 = (0x7u128 << 8) | s9;
+            let v2071 = b.konst(Width::new(11), s2070);
+            if s2061 {
+                st.set(b, regs::FOP, v2071, None);
             }
-            let v2070 = b.extract(v31, 0, Width::new(32));
-            if s2059 {
-                st.set(b, regs::FDP, v2070, None);
+            let v2072 = b.extract(v31, 0, Width::new(32));
+            if s2061 {
+                st.set(b, regs::FDP, v2072, None);
             }
-            let s2071: bool = s30 == (4i128);
-            let v2072 = if s2071 { v2066 } else { v2067 };
-            let s2073: bool = s30 == (3i128);
-            let v2074 = if s2073 { v2065 } else { v2072 };
-            let s2075: bool = s30 == (2i128);
-            let v2076 = if s2075 { v2064 } else { v2074 };
-            let s2077: bool = s30 == (1i128);
-            let v2078 = if s2077 { v2063 } else { v2076 };
-            let s2079: bool = s30 == (0i128);
-            let v2080 = if s2079 { v2062 } else { v2078 };
-            if s2059 {
-                st.set(b, regs::FDS, v2080, None);
+            let s2073: bool = s30 == (4i128);
+            let v2074 = if s2073 { v2068 } else { v2069 };
+            let s2075: bool = s30 == (3i128);
+            let v2076 = if s2075 { v2067 } else { v2074 };
+            let s2077: bool = s30 == (2i128);
+            let v2078 = if s2077 { v2066 } else { v2076 };
+            let s2079: bool = s30 == (1i128);
+            let v2080 = if s2079 { v2065 } else { v2078 };
+            let s2081: bool = s30 == (0i128);
+            let v2082 = if s2081 { v2064 } else { v2080 };
+            if s2061 {
+                st.set(b, regs::FDS, v2082, None);
             }
-            let v2094 = b.konst(Width::new(1), 0x0);
-            st.set(b, regs::MMX_LAST, v2094, None);
+            let v2096 = b.konst(Width::new(1), 0x0);
+            st.set(b, regs::MMX_LAST, v2096, None);
             Ok(())
         }
         0x00008000 => {
@@ -140945,811 +140961,816 @@ pub(super) fn OpDF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v1118 = b.extract(v1117, 0, Width::new(32));
             let v1119 = b.zext(v1118, Width::new(64));
             let v1120 = st.load(b, v1119, 80, None);
-            if s1115 {
-                return Err(LiftError::Unsupported(ENC));
-            }
-            let v1121 = st.get(b, regs::FTW);
-            let v1122 = st.get(b, regs::FSW);
-            let v1123 = b.extract(v1122, 11, Width::new(3));
-            let v1124 = b.zext(v1123, Width::W128);
-            let v1125 = b.konst(Width::new(128), 7u128);
-            let v1126 = b.bin(BinOp::Add, v1124, v1125);
-            let v1127 = b.extract(v1126, 0, Width::new(3));
-            let v1128 = b.zext(v1127, Width::W128);
-            let v1129 = b.konst(Width::new(128), 2u128);
-            let v1130 = b.bin(BinOp::Mul, v1129, v1128);
-            let v1131 = b.bin(BinOp::LShr, v1121, v1130);
-            let v1132 = b.extract(v1131, 0, Width::new(2));
-            let v1133 = b.konst(Width::new(2), 0x3);
-            let v1134 = b.cmp(CmpOp::Eq, v1132, v1133);
-            let v1135 = b.not(v1134);
-            let v1136 = st.get(b, regs::FSW);
-            let v1137 = b.extract(v1136, 1, Width::new(15));
-            let v1138 = b.konst(Width::new(1), 0x1);
-            let v1139 = b.concat(v1137, v1138);
-            if s1115 {
-                st.set(b, regs::FSW, v1139, Some(v1135));
-            }
-            let v1140 = st.get(b, regs::FSW);
-            let v1141 = b.extract(v1140, 7, Width::new(9));
-            let v1142 = b.konst(Width::new(1), 0x1);
-            let v1143 = b.concat(v1141, v1142);
-            let v1144 = b.extract(v1140, 0, Width::new(6));
-            let v1145 = b.concat(v1143, v1144);
-            if s1115 {
-                st.set(b, regs::FSW, v1145, Some(v1135));
-            }
-            let v1146 = st.get(b, regs::FSW);
-            let v1147 = b.extract(v1146, 10, Width::new(6));
-            let v1148 = b.konst(Width::new(1), 0x1);
-            let v1149 = b.concat(v1147, v1148);
-            let v1150 = b.extract(v1146, 0, Width::new(9));
-            let v1151 = b.concat(v1149, v1150);
-            if s1115 {
-                st.set(b, regs::FSW, v1151, Some(v1135));
-            }
-            if s1115 {
-                st.fp_units |= 2;
-            }
-            let v1152 = st.get(b, regs::FSW);
-            let v1153 = b.extract(v1152, 11, Width::new(3));
-            let v1154 = b.zext(v1153, Width::W128);
-            let v1155 = b.konst(Width::new(128), 340282366920938463463374607431768211455u128);
-            let v1156 = b.bin(BinOp::Add, v1154, v1155);
-            let v1157 = b.extract(v1156, 0, Width::new(3));
-            let v1158 = b.zext(v1157, Width::W128);
-            let v1159 = b.extract(v1158, 0, Width::new(3));
-            let v1160 = st.get(b, regs::FSW);
-            let v1161 = b.extract(v1160, 14, Width::new(2));
-            let v1162 = b.concat(v1161, v1159);
-            let v1163 = b.extract(v1160, 0, Width::new(11));
-            let v1164 = b.concat(v1162, v1163);
-            if s1115 {
-                st.set(b, regs::FSW, v1164, Some(v1135));
-            }
-            let v1165 = st.get(b, regs::st(0));
-            let v1166 = st.get(b, regs::st(1));
-            let v1167 = st.get(b, regs::st(2));
-            let v1168 = st.get(b, regs::st(3));
-            let v1169 = st.get(b, regs::st(4));
-            let v1170 = st.get(b, regs::st(5));
-            let v1171 = st.get(b, regs::st(6));
-            let v1172 = st.get(b, regs::st(7));
-            let v1173 = b.konst(Width::new(128), 0u128);
-            let v1174 = b.cmp(CmpOp::Eq, v1158, v1173);
-            let v1175 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1176 = b.select(v1174, v1175, v1165);
-            if s1115 {
-                st.set(b, regs::st(0), v1176, Some(v1135));
-            }
-            let v1177 = b.konst(Width::new(128), 1u128);
-            let v1178 = b.cmp(CmpOp::Eq, v1158, v1177);
-            let v1179 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1180 = b.select(v1178, v1179, v1166);
-            if s1115 {
-                st.set(b, regs::st(1), v1180, Some(v1135));
-            }
-            let v1181 = b.konst(Width::new(128), 2u128);
-            let v1182 = b.cmp(CmpOp::Eq, v1158, v1181);
-            let v1183 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1184 = b.select(v1182, v1183, v1167);
-            if s1115 {
-                st.set(b, regs::st(2), v1184, Some(v1135));
-            }
-            let v1185 = b.konst(Width::new(128), 3u128);
-            let v1186 = b.cmp(CmpOp::Eq, v1158, v1185);
-            let v1187 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1188 = b.select(v1186, v1187, v1168);
-            if s1115 {
-                st.set(b, regs::st(3), v1188, Some(v1135));
-            }
-            let v1189 = b.konst(Width::new(128), 4u128);
-            let v1190 = b.cmp(CmpOp::Eq, v1158, v1189);
-            let v1191 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1192 = b.select(v1190, v1191, v1169);
-            if s1115 {
-                st.set(b, regs::st(4), v1192, Some(v1135));
-            }
-            let v1193 = b.konst(Width::new(128), 5u128);
-            let v1194 = b.cmp(CmpOp::Eq, v1158, v1193);
-            let v1195 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1196 = b.select(v1194, v1195, v1170);
-            if s1115 {
-                st.set(b, regs::st(5), v1196, Some(v1135));
-            }
-            let v1197 = b.konst(Width::new(128), 6u128);
-            let v1198 = b.cmp(CmpOp::Eq, v1158, v1197);
-            let v1199 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1200 = b.select(v1198, v1199, v1171);
-            if s1115 {
-                st.set(b, regs::st(6), v1200, Some(v1135));
-            }
-            let v1201 = b.konst(Width::new(128), 7u128);
-            let v1202 = b.cmp(CmpOp::Eq, v1158, v1201);
-            let v1203 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1204 = b.select(v1202, v1203, v1172);
-            if s1115 {
-                st.set(b, regs::st(7), v1204, Some(v1135));
-            }
-            let v1205 = b.konst(Width::new(128), 2u128);
-            let v1206 = b.bin(BinOp::Mul, v1205, v1158);
-            let v1207 = b.konst(Width::new(16), 0x3);
-            let v1208 = b.bin(BinOp::Shl, v1207, v1206);
-            let v1209 = b.not(v1208);
-            let v1210 = st.get(b, regs::FTW);
-            let v1211 = b.bin(BinOp::And, v1210, v1209);
-            if s1115 {
-                st.set(b, regs::FTW, v1211, Some(v1135));
-            }
-            let v1212 = b.not(v1135);
-            let v1213 = st.get(b, regs::FSW);
-            let v1214 = b.extract(v1213, 11, Width::new(3));
-            let v1215 = b.zext(v1214, Width::W128);
-            let v1216 = b.konst(Width::new(128), 340282366920938463463374607431768211455u128);
-            let v1217 = b.bin(BinOp::Add, v1215, v1216);
-            let v1218 = b.extract(v1217, 0, Width::new(3));
-            let v1219 = b.zext(v1218, Width::W128);
-            let v1220 = b.extract(v1219, 0, Width::new(3));
-            let v1221 = st.get(b, regs::FSW);
-            let v1222 = b.extract(v1221, 14, Width::new(2));
-            let v1223 = b.concat(v1222, v1220);
-            let v1224 = b.extract(v1221, 0, Width::new(11));
-            let v1225 = b.concat(v1223, v1224);
-            if s1115 {
-                st.set(b, regs::FSW, v1225, Some(v1212));
-            }
-            let v1226 = st.get(b, regs::st(0));
-            let v1227 = st.get(b, regs::st(1));
-            let v1228 = st.get(b, regs::st(2));
-            let v1229 = st.get(b, regs::st(3));
-            let v1230 = st.get(b, regs::st(4));
-            let v1231 = st.get(b, regs::st(5));
-            let v1232 = st.get(b, regs::st(6));
-            let v1233 = st.get(b, regs::st(7));
-            let v1234 = b.konst(Width::new(128), 0u128);
-            let v1235 = b.cmp(CmpOp::Eq, v1219, v1234);
-            let v1236 = b.select(v1235, v1120, v1226);
-            if s1115 {
-                st.set(b, regs::st(0), v1236, Some(v1212));
-            }
-            let v1237 = b.konst(Width::new(128), 1u128);
-            let v1238 = b.cmp(CmpOp::Eq, v1219, v1237);
-            let v1239 = b.select(v1238, v1120, v1227);
-            if s1115 {
-                st.set(b, regs::st(1), v1239, Some(v1212));
-            }
-            let v1240 = b.konst(Width::new(128), 2u128);
-            let v1241 = b.cmp(CmpOp::Eq, v1219, v1240);
-            let v1242 = b.select(v1241, v1120, v1228);
-            if s1115 {
-                st.set(b, regs::st(2), v1242, Some(v1212));
-            }
-            let v1243 = b.konst(Width::new(128), 3u128);
-            let v1244 = b.cmp(CmpOp::Eq, v1219, v1243);
-            let v1245 = b.select(v1244, v1120, v1229);
-            if s1115 {
-                st.set(b, regs::st(3), v1245, Some(v1212));
-            }
-            let v1246 = b.konst(Width::new(128), 4u128);
-            let v1247 = b.cmp(CmpOp::Eq, v1219, v1246);
-            let v1248 = b.select(v1247, v1120, v1230);
-            if s1115 {
-                st.set(b, regs::st(4), v1248, Some(v1212));
-            }
-            let v1249 = b.konst(Width::new(128), 5u128);
-            let v1250 = b.cmp(CmpOp::Eq, v1219, v1249);
-            let v1251 = b.select(v1250, v1120, v1231);
-            if s1115 {
-                st.set(b, regs::st(5), v1251, Some(v1212));
-            }
-            let v1252 = b.konst(Width::new(128), 6u128);
-            let v1253 = b.cmp(CmpOp::Eq, v1219, v1252);
-            let v1254 = b.select(v1253, v1120, v1232);
-            if s1115 {
-                st.set(b, regs::st(6), v1254, Some(v1212));
-            }
-            let v1255 = b.konst(Width::new(128), 7u128);
-            let v1256 = b.cmp(CmpOp::Eq, v1219, v1255);
-            let v1257 = b.select(v1256, v1120, v1233);
-            if s1115 {
-                st.set(b, regs::st(7), v1257, Some(v1212));
-            }
-            let v1258 = b.konst(Width::new(128), 2u128);
-            let v1259 = b.bin(BinOp::Mul, v1258, v1219);
-            let v1260 = b.konst(Width::new(16), 0x3);
-            let v1261 = b.bin(BinOp::Shl, v1260, v1259);
-            let v1262 = b.not(v1261);
-            let v1263 = st.get(b, regs::FTW);
-            let v1264 = b.bin(BinOp::And, v1263, v1262);
-            if s1115 {
-                st.set(b, regs::FTW, v1264, Some(v1212));
-            }
-            let v1273 = b.konst(Width::new(1), 1);
-            let v1274 = b.konst(Width::new(1), 0);
-            let v1275 = b.select(v1135, v1273, v1274);
-            let s1276: bool = !s1114;
-            let s1277: bool = s1113 && s1276;
-            let s1278: bool = s569 == (5i128);
-            let s1279: bool = s1277 && s1278;
-            let v1280 = st.seg_base(b, (s30) as u32);
-            let v1281 = b.bin(BinOp::Add, v31, v1280);
-            let v1282 = b.extract(v1281, 0, Width::new(32));
-            let v1283 = b.zext(v1282, Width::new(64));
-            let v1284 = st.load(b, v1283, 64, None);
-            let v1285 = if s1279 {
-                st.fp(b, &crate::lift::fp::FNS[48], &[v1284], None)
+            let v1121 = if s1115 {
+                st.fp(b, &crate::lift::fp::FNS[60], &[v1120], None)
             } else {
                 b.konst(Width::new(80), 0)
             };
-            let v1286 = st.get(b, regs::FTW);
-            let v1287 = st.get(b, regs::FSW);
-            let v1288 = b.extract(v1287, 11, Width::new(3));
-            let v1289 = b.zext(v1288, Width::W128);
-            let v1290 = b.konst(Width::new(128), 7u128);
-            let v1291 = b.bin(BinOp::Add, v1289, v1290);
-            let v1292 = b.extract(v1291, 0, Width::new(3));
-            let v1293 = b.zext(v1292, Width::W128);
-            let v1294 = b.konst(Width::new(128), 2u128);
-            let v1295 = b.bin(BinOp::Mul, v1294, v1293);
-            let v1296 = b.bin(BinOp::LShr, v1286, v1295);
-            let v1297 = b.extract(v1296, 0, Width::new(2));
-            let v1298 = b.konst(Width::new(2), 0x3);
-            let v1299 = b.cmp(CmpOp::Eq, v1297, v1298);
-            let v1300 = b.not(v1299);
-            let v1301 = st.get(b, regs::FSW);
-            let v1302 = b.extract(v1301, 1, Width::new(15));
-            let v1303 = b.konst(Width::new(1), 0x1);
-            let v1304 = b.concat(v1302, v1303);
-            if s1279 {
-                st.set(b, regs::FSW, v1304, Some(v1300));
+            let v1122 = st.get(b, regs::FTW);
+            let v1123 = st.get(b, regs::FSW);
+            let v1124 = b.extract(v1123, 11, Width::new(3));
+            let v1125 = b.zext(v1124, Width::W128);
+            let v1126 = b.konst(Width::new(128), 7u128);
+            let v1127 = b.bin(BinOp::Add, v1125, v1126);
+            let v1128 = b.extract(v1127, 0, Width::new(3));
+            let v1129 = b.zext(v1128, Width::W128);
+            let v1130 = b.konst(Width::new(128), 2u128);
+            let v1131 = b.bin(BinOp::Mul, v1130, v1129);
+            let v1132 = b.bin(BinOp::LShr, v1122, v1131);
+            let v1133 = b.extract(v1132, 0, Width::new(2));
+            let v1134 = b.konst(Width::new(2), 0x3);
+            let v1135 = b.cmp(CmpOp::Eq, v1133, v1134);
+            let v1136 = b.not(v1135);
+            let v1137 = st.get(b, regs::FSW);
+            let v1138 = b.extract(v1137, 1, Width::new(15));
+            let v1139 = b.konst(Width::new(1), 0x1);
+            let v1140 = b.concat(v1138, v1139);
+            if s1115 {
+                st.set(b, regs::FSW, v1140, Some(v1136));
             }
-            let v1305 = st.get(b, regs::FSW);
-            let v1306 = b.extract(v1305, 7, Width::new(9));
-            let v1307 = b.konst(Width::new(1), 0x1);
-            let v1308 = b.concat(v1306, v1307);
-            let v1309 = b.extract(v1305, 0, Width::new(6));
-            let v1310 = b.concat(v1308, v1309);
-            if s1279 {
-                st.set(b, regs::FSW, v1310, Some(v1300));
+            let v1141 = st.get(b, regs::FSW);
+            let v1142 = b.extract(v1141, 7, Width::new(9));
+            let v1143 = b.konst(Width::new(1), 0x1);
+            let v1144 = b.concat(v1142, v1143);
+            let v1145 = b.extract(v1141, 0, Width::new(6));
+            let v1146 = b.concat(v1144, v1145);
+            if s1115 {
+                st.set(b, regs::FSW, v1146, Some(v1136));
             }
-            let v1311 = st.get(b, regs::FSW);
-            let v1312 = b.extract(v1311, 10, Width::new(6));
-            let v1313 = b.konst(Width::new(1), 0x1);
-            let v1314 = b.concat(v1312, v1313);
-            let v1315 = b.extract(v1311, 0, Width::new(9));
-            let v1316 = b.concat(v1314, v1315);
-            if s1279 {
-                st.set(b, regs::FSW, v1316, Some(v1300));
+            let v1147 = st.get(b, regs::FSW);
+            let v1148 = b.extract(v1147, 10, Width::new(6));
+            let v1149 = b.konst(Width::new(1), 0x1);
+            let v1150 = b.concat(v1148, v1149);
+            let v1151 = b.extract(v1147, 0, Width::new(9));
+            let v1152 = b.concat(v1150, v1151);
+            if s1115 {
+                st.set(b, regs::FSW, v1152, Some(v1136));
             }
-            if s1279 {
+            if s1115 {
                 st.fp_units |= 2;
             }
-            let v1317 = st.get(b, regs::FSW);
-            let v1318 = b.extract(v1317, 11, Width::new(3));
-            let v1319 = b.zext(v1318, Width::W128);
-            let v1320 = b.konst(Width::new(128), 340282366920938463463374607431768211455u128);
-            let v1321 = b.bin(BinOp::Add, v1319, v1320);
-            let v1322 = b.extract(v1321, 0, Width::new(3));
-            let v1323 = b.zext(v1322, Width::W128);
-            let v1324 = b.extract(v1323, 0, Width::new(3));
-            let v1325 = st.get(b, regs::FSW);
-            let v1326 = b.extract(v1325, 14, Width::new(2));
-            let v1327 = b.concat(v1326, v1324);
-            let v1328 = b.extract(v1325, 0, Width::new(11));
-            let v1329 = b.concat(v1327, v1328);
-            if s1279 {
-                st.set(b, regs::FSW, v1329, Some(v1300));
+            let v1153 = st.get(b, regs::FSW);
+            let v1154 = b.extract(v1153, 11, Width::new(3));
+            let v1155 = b.zext(v1154, Width::W128);
+            let v1156 = b.konst(Width::new(128), 340282366920938463463374607431768211455u128);
+            let v1157 = b.bin(BinOp::Add, v1155, v1156);
+            let v1158 = b.extract(v1157, 0, Width::new(3));
+            let v1159 = b.zext(v1158, Width::W128);
+            let v1160 = b.extract(v1159, 0, Width::new(3));
+            let v1161 = st.get(b, regs::FSW);
+            let v1162 = b.extract(v1161, 14, Width::new(2));
+            let v1163 = b.concat(v1162, v1160);
+            let v1164 = b.extract(v1161, 0, Width::new(11));
+            let v1165 = b.concat(v1163, v1164);
+            if s1115 {
+                st.set(b, regs::FSW, v1165, Some(v1136));
             }
-            let v1330 = st.get(b, regs::st(0));
-            let v1331 = st.get(b, regs::st(1));
-            let v1332 = st.get(b, regs::st(2));
-            let v1333 = st.get(b, regs::st(3));
-            let v1334 = st.get(b, regs::st(4));
-            let v1335 = st.get(b, regs::st(5));
-            let v1336 = st.get(b, regs::st(6));
-            let v1337 = st.get(b, regs::st(7));
-            let v1338 = b.konst(Width::new(128), 0u128);
-            let v1339 = b.cmp(CmpOp::Eq, v1323, v1338);
-            let v1340 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1341 = b.select(v1339, v1340, v1330);
-            if s1279 {
-                st.set(b, regs::st(0), v1341, Some(v1300));
+            let v1166 = st.get(b, regs::st(0));
+            let v1167 = st.get(b, regs::st(1));
+            let v1168 = st.get(b, regs::st(2));
+            let v1169 = st.get(b, regs::st(3));
+            let v1170 = st.get(b, regs::st(4));
+            let v1171 = st.get(b, regs::st(5));
+            let v1172 = st.get(b, regs::st(6));
+            let v1173 = st.get(b, regs::st(7));
+            let v1174 = b.konst(Width::new(128), 0u128);
+            let v1175 = b.cmp(CmpOp::Eq, v1159, v1174);
+            let v1176 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1177 = b.select(v1175, v1176, v1166);
+            if s1115 {
+                st.set(b, regs::st(0), v1177, Some(v1136));
             }
-            let v1342 = b.konst(Width::new(128), 1u128);
-            let v1343 = b.cmp(CmpOp::Eq, v1323, v1342);
-            let v1344 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1345 = b.select(v1343, v1344, v1331);
-            if s1279 {
-                st.set(b, regs::st(1), v1345, Some(v1300));
+            let v1178 = b.konst(Width::new(128), 1u128);
+            let v1179 = b.cmp(CmpOp::Eq, v1159, v1178);
+            let v1180 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1181 = b.select(v1179, v1180, v1167);
+            if s1115 {
+                st.set(b, regs::st(1), v1181, Some(v1136));
             }
-            let v1346 = b.konst(Width::new(128), 2u128);
-            let v1347 = b.cmp(CmpOp::Eq, v1323, v1346);
-            let v1348 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1349 = b.select(v1347, v1348, v1332);
-            if s1279 {
-                st.set(b, regs::st(2), v1349, Some(v1300));
+            let v1182 = b.konst(Width::new(128), 2u128);
+            let v1183 = b.cmp(CmpOp::Eq, v1159, v1182);
+            let v1184 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1185 = b.select(v1183, v1184, v1168);
+            if s1115 {
+                st.set(b, regs::st(2), v1185, Some(v1136));
             }
-            let v1350 = b.konst(Width::new(128), 3u128);
-            let v1351 = b.cmp(CmpOp::Eq, v1323, v1350);
-            let v1352 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1353 = b.select(v1351, v1352, v1333);
-            if s1279 {
-                st.set(b, regs::st(3), v1353, Some(v1300));
+            let v1186 = b.konst(Width::new(128), 3u128);
+            let v1187 = b.cmp(CmpOp::Eq, v1159, v1186);
+            let v1188 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1189 = b.select(v1187, v1188, v1169);
+            if s1115 {
+                st.set(b, regs::st(3), v1189, Some(v1136));
             }
-            let v1354 = b.konst(Width::new(128), 4u128);
-            let v1355 = b.cmp(CmpOp::Eq, v1323, v1354);
-            let v1356 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1357 = b.select(v1355, v1356, v1334);
-            if s1279 {
-                st.set(b, regs::st(4), v1357, Some(v1300));
+            let v1190 = b.konst(Width::new(128), 4u128);
+            let v1191 = b.cmp(CmpOp::Eq, v1159, v1190);
+            let v1192 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1193 = b.select(v1191, v1192, v1170);
+            if s1115 {
+                st.set(b, regs::st(4), v1193, Some(v1136));
             }
-            let v1358 = b.konst(Width::new(128), 5u128);
-            let v1359 = b.cmp(CmpOp::Eq, v1323, v1358);
-            let v1360 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1361 = b.select(v1359, v1360, v1335);
-            if s1279 {
-                st.set(b, regs::st(5), v1361, Some(v1300));
+            let v1194 = b.konst(Width::new(128), 5u128);
+            let v1195 = b.cmp(CmpOp::Eq, v1159, v1194);
+            let v1196 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1197 = b.select(v1195, v1196, v1171);
+            if s1115 {
+                st.set(b, regs::st(5), v1197, Some(v1136));
             }
-            let v1362 = b.konst(Width::new(128), 6u128);
-            let v1363 = b.cmp(CmpOp::Eq, v1323, v1362);
-            let v1364 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1365 = b.select(v1363, v1364, v1336);
-            if s1279 {
-                st.set(b, regs::st(6), v1365, Some(v1300));
+            let v1198 = b.konst(Width::new(128), 6u128);
+            let v1199 = b.cmp(CmpOp::Eq, v1159, v1198);
+            let v1200 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1201 = b.select(v1199, v1200, v1172);
+            if s1115 {
+                st.set(b, regs::st(6), v1201, Some(v1136));
             }
-            let v1366 = b.konst(Width::new(128), 7u128);
-            let v1367 = b.cmp(CmpOp::Eq, v1323, v1366);
-            let v1368 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1369 = b.select(v1367, v1368, v1337);
-            if s1279 {
-                st.set(b, regs::st(7), v1369, Some(v1300));
+            let v1202 = b.konst(Width::new(128), 7u128);
+            let v1203 = b.cmp(CmpOp::Eq, v1159, v1202);
+            let v1204 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1205 = b.select(v1203, v1204, v1173);
+            if s1115 {
+                st.set(b, regs::st(7), v1205, Some(v1136));
             }
-            let v1370 = b.konst(Width::new(128), 2u128);
-            let v1371 = b.bin(BinOp::Mul, v1370, v1323);
-            let v1372 = b.konst(Width::new(16), 0x3);
-            let v1373 = b.bin(BinOp::Shl, v1372, v1371);
-            let v1374 = b.not(v1373);
-            let v1375 = st.get(b, regs::FTW);
-            let v1376 = b.bin(BinOp::And, v1375, v1374);
-            if s1279 {
-                st.set(b, regs::FTW, v1376, Some(v1300));
+            let v1206 = b.konst(Width::new(128), 2u128);
+            let v1207 = b.bin(BinOp::Mul, v1206, v1159);
+            let v1208 = b.konst(Width::new(16), 0x3);
+            let v1209 = b.bin(BinOp::Shl, v1208, v1207);
+            let v1210 = b.not(v1209);
+            let v1211 = st.get(b, regs::FTW);
+            let v1212 = b.bin(BinOp::And, v1211, v1210);
+            if s1115 {
+                st.set(b, regs::FTW, v1212, Some(v1136));
             }
-            let v1377 = b.not(v1300);
-            let v1378 = st.get(b, regs::FSW);
-            let v1379 = b.extract(v1378, 11, Width::new(3));
-            let v1380 = b.zext(v1379, Width::W128);
-            let v1381 = b.konst(Width::new(128), 340282366920938463463374607431768211455u128);
-            let v1382 = b.bin(BinOp::Add, v1380, v1381);
-            let v1383 = b.extract(v1382, 0, Width::new(3));
-            let v1384 = b.zext(v1383, Width::W128);
-            let v1385 = b.extract(v1384, 0, Width::new(3));
-            let v1386 = st.get(b, regs::FSW);
-            let v1387 = b.extract(v1386, 14, Width::new(2));
-            let v1388 = b.concat(v1387, v1385);
-            let v1389 = b.extract(v1386, 0, Width::new(11));
-            let v1390 = b.concat(v1388, v1389);
-            if s1279 {
-                st.set(b, regs::FSW, v1390, Some(v1377));
+            let v1213 = b.not(v1136);
+            let v1214 = st.get(b, regs::FSW);
+            let v1215 = b.extract(v1214, 11, Width::new(3));
+            let v1216 = b.zext(v1215, Width::W128);
+            let v1217 = b.konst(Width::new(128), 340282366920938463463374607431768211455u128);
+            let v1218 = b.bin(BinOp::Add, v1216, v1217);
+            let v1219 = b.extract(v1218, 0, Width::new(3));
+            let v1220 = b.zext(v1219, Width::W128);
+            let v1221 = b.extract(v1220, 0, Width::new(3));
+            let v1222 = st.get(b, regs::FSW);
+            let v1223 = b.extract(v1222, 14, Width::new(2));
+            let v1224 = b.concat(v1223, v1221);
+            let v1225 = b.extract(v1222, 0, Width::new(11));
+            let v1226 = b.concat(v1224, v1225);
+            if s1115 {
+                st.set(b, regs::FSW, v1226, Some(v1213));
             }
-            let v1391 = st.get(b, regs::st(0));
-            let v1392 = st.get(b, regs::st(1));
-            let v1393 = st.get(b, regs::st(2));
-            let v1394 = st.get(b, regs::st(3));
-            let v1395 = st.get(b, regs::st(4));
-            let v1396 = st.get(b, regs::st(5));
-            let v1397 = st.get(b, regs::st(6));
-            let v1398 = st.get(b, regs::st(7));
-            let v1399 = b.konst(Width::new(128), 0u128);
-            let v1400 = b.cmp(CmpOp::Eq, v1384, v1399);
-            let v1401 = b.select(v1400, v1285, v1391);
-            if s1279 {
-                st.set(b, regs::st(0), v1401, Some(v1377));
+            let v1227 = st.get(b, regs::st(0));
+            let v1228 = st.get(b, regs::st(1));
+            let v1229 = st.get(b, regs::st(2));
+            let v1230 = st.get(b, regs::st(3));
+            let v1231 = st.get(b, regs::st(4));
+            let v1232 = st.get(b, regs::st(5));
+            let v1233 = st.get(b, regs::st(6));
+            let v1234 = st.get(b, regs::st(7));
+            let v1235 = b.konst(Width::new(128), 0u128);
+            let v1236 = b.cmp(CmpOp::Eq, v1220, v1235);
+            let v1237 = b.select(v1236, v1121, v1227);
+            if s1115 {
+                st.set(b, regs::st(0), v1237, Some(v1213));
             }
-            let v1402 = b.konst(Width::new(128), 1u128);
-            let v1403 = b.cmp(CmpOp::Eq, v1384, v1402);
-            let v1404 = b.select(v1403, v1285, v1392);
-            if s1279 {
-                st.set(b, regs::st(1), v1404, Some(v1377));
+            let v1238 = b.konst(Width::new(128), 1u128);
+            let v1239 = b.cmp(CmpOp::Eq, v1220, v1238);
+            let v1240 = b.select(v1239, v1121, v1228);
+            if s1115 {
+                st.set(b, regs::st(1), v1240, Some(v1213));
             }
-            let v1405 = b.konst(Width::new(128), 2u128);
-            let v1406 = b.cmp(CmpOp::Eq, v1384, v1405);
-            let v1407 = b.select(v1406, v1285, v1393);
-            if s1279 {
-                st.set(b, regs::st(2), v1407, Some(v1377));
+            let v1241 = b.konst(Width::new(128), 2u128);
+            let v1242 = b.cmp(CmpOp::Eq, v1220, v1241);
+            let v1243 = b.select(v1242, v1121, v1229);
+            if s1115 {
+                st.set(b, regs::st(2), v1243, Some(v1213));
             }
-            let v1408 = b.konst(Width::new(128), 3u128);
-            let v1409 = b.cmp(CmpOp::Eq, v1384, v1408);
-            let v1410 = b.select(v1409, v1285, v1394);
-            if s1279 {
-                st.set(b, regs::st(3), v1410, Some(v1377));
+            let v1244 = b.konst(Width::new(128), 3u128);
+            let v1245 = b.cmp(CmpOp::Eq, v1220, v1244);
+            let v1246 = b.select(v1245, v1121, v1230);
+            if s1115 {
+                st.set(b, regs::st(3), v1246, Some(v1213));
             }
-            let v1411 = b.konst(Width::new(128), 4u128);
-            let v1412 = b.cmp(CmpOp::Eq, v1384, v1411);
-            let v1413 = b.select(v1412, v1285, v1395);
-            if s1279 {
-                st.set(b, regs::st(4), v1413, Some(v1377));
+            let v1247 = b.konst(Width::new(128), 4u128);
+            let v1248 = b.cmp(CmpOp::Eq, v1220, v1247);
+            let v1249 = b.select(v1248, v1121, v1231);
+            if s1115 {
+                st.set(b, regs::st(4), v1249, Some(v1213));
             }
-            let v1414 = b.konst(Width::new(128), 5u128);
-            let v1415 = b.cmp(CmpOp::Eq, v1384, v1414);
-            let v1416 = b.select(v1415, v1285, v1396);
-            if s1279 {
-                st.set(b, regs::st(5), v1416, Some(v1377));
+            let v1250 = b.konst(Width::new(128), 5u128);
+            let v1251 = b.cmp(CmpOp::Eq, v1220, v1250);
+            let v1252 = b.select(v1251, v1121, v1232);
+            if s1115 {
+                st.set(b, regs::st(5), v1252, Some(v1213));
             }
-            let v1417 = b.konst(Width::new(128), 6u128);
-            let v1418 = b.cmp(CmpOp::Eq, v1384, v1417);
-            let v1419 = b.select(v1418, v1285, v1397);
-            if s1279 {
-                st.set(b, regs::st(6), v1419, Some(v1377));
+            let v1253 = b.konst(Width::new(128), 6u128);
+            let v1254 = b.cmp(CmpOp::Eq, v1220, v1253);
+            let v1255 = b.select(v1254, v1121, v1233);
+            if s1115 {
+                st.set(b, regs::st(6), v1255, Some(v1213));
             }
-            let v1420 = b.konst(Width::new(128), 7u128);
-            let v1421 = b.cmp(CmpOp::Eq, v1384, v1420);
-            let v1422 = b.select(v1421, v1285, v1398);
-            if s1279 {
-                st.set(b, regs::st(7), v1422, Some(v1377));
+            let v1256 = b.konst(Width::new(128), 7u128);
+            let v1257 = b.cmp(CmpOp::Eq, v1220, v1256);
+            let v1258 = b.select(v1257, v1121, v1234);
+            if s1115 {
+                st.set(b, regs::st(7), v1258, Some(v1213));
             }
-            let v1423 = b.konst(Width::new(128), 2u128);
-            let v1424 = b.bin(BinOp::Mul, v1423, v1384);
-            let v1425 = b.konst(Width::new(16), 0x3);
-            let v1426 = b.bin(BinOp::Shl, v1425, v1424);
-            let v1427 = b.not(v1426);
-            let v1428 = st.get(b, regs::FTW);
-            let v1429 = b.bin(BinOp::And, v1428, v1427);
-            if s1279 {
-                st.set(b, regs::FTW, v1429, Some(v1377));
+            let v1259 = b.konst(Width::new(128), 2u128);
+            let v1260 = b.bin(BinOp::Mul, v1259, v1220);
+            let v1261 = b.konst(Width::new(16), 0x3);
+            let v1262 = b.bin(BinOp::Shl, v1261, v1260);
+            let v1263 = b.not(v1262);
+            let v1264 = st.get(b, regs::FTW);
+            let v1265 = b.bin(BinOp::And, v1264, v1263);
+            if s1115 {
+                st.set(b, regs::FTW, v1265, Some(v1213));
             }
-            let v1438 = b.konst(Width::new(1), 1);
-            let v1439 = b.konst(Width::new(1), 0);
-            let v1440 = b.select(v1300, v1438, v1439);
-            let s1441: bool = !s1278;
-            let s1442: bool = s1277 && s1441;
-            let s1443: bool = s569 == (6i128);
-            let s1444: bool = s1442 && s1443;
-            let v1445 = st.get(b, regs::FTW);
-            let v1446 = st.get(b, regs::FSW);
-            let v1447 = b.extract(v1446, 11, Width::new(3));
-            let v1448 = b.zext(v1447, Width::W128);
-            let v1449 = b.konst(Width::new(128), 0u128);
-            let v1450 = b.bin(BinOp::Add, v1448, v1449);
-            let v1451 = b.extract(v1450, 0, Width::new(3));
-            let v1452 = b.zext(v1451, Width::W128);
-            let v1453 = b.konst(Width::new(128), 2u128);
-            let v1454 = b.bin(BinOp::Mul, v1453, v1452);
-            let v1455 = b.bin(BinOp::LShr, v1445, v1454);
-            let v1456 = b.extract(v1455, 0, Width::new(2));
-            let v1457 = b.konst(Width::new(2), 0x3);
-            let v1458 = b.cmp(CmpOp::Eq, v1456, v1457);
-            let v1459 = st.get(b, regs::FSW);
-            let v1460 = b.extract(v1459, 1, Width::new(15));
-            let v1461 = b.konst(Width::new(1), 0x1);
-            let v1462 = b.concat(v1460, v1461);
-            if s1444 {
-                st.set(b, regs::FSW, v1462, Some(v1458));
+            let v1274 = b.konst(Width::new(1), 1);
+            let v1275 = b.konst(Width::new(1), 0);
+            let v1276 = b.select(v1136, v1274, v1275);
+            let s1277: bool = !s1114;
+            let s1278: bool = s1113 && s1277;
+            let s1279: bool = s569 == (5i128);
+            let s1280: bool = s1278 && s1279;
+            let v1281 = st.seg_base(b, (s30) as u32);
+            let v1282 = b.bin(BinOp::Add, v31, v1281);
+            let v1283 = b.extract(v1282, 0, Width::new(32));
+            let v1284 = b.zext(v1283, Width::new(64));
+            let v1285 = st.load(b, v1284, 64, None);
+            let v1286 = if s1280 {
+                st.fp(b, &crate::lift::fp::FNS[48], &[v1285], None)
+            } else {
+                b.konst(Width::new(80), 0)
+            };
+            let v1287 = st.get(b, regs::FTW);
+            let v1288 = st.get(b, regs::FSW);
+            let v1289 = b.extract(v1288, 11, Width::new(3));
+            let v1290 = b.zext(v1289, Width::W128);
+            let v1291 = b.konst(Width::new(128), 7u128);
+            let v1292 = b.bin(BinOp::Add, v1290, v1291);
+            let v1293 = b.extract(v1292, 0, Width::new(3));
+            let v1294 = b.zext(v1293, Width::W128);
+            let v1295 = b.konst(Width::new(128), 2u128);
+            let v1296 = b.bin(BinOp::Mul, v1295, v1294);
+            let v1297 = b.bin(BinOp::LShr, v1287, v1296);
+            let v1298 = b.extract(v1297, 0, Width::new(2));
+            let v1299 = b.konst(Width::new(2), 0x3);
+            let v1300 = b.cmp(CmpOp::Eq, v1298, v1299);
+            let v1301 = b.not(v1300);
+            let v1302 = st.get(b, regs::FSW);
+            let v1303 = b.extract(v1302, 1, Width::new(15));
+            let v1304 = b.konst(Width::new(1), 0x1);
+            let v1305 = b.concat(v1303, v1304);
+            if s1280 {
+                st.set(b, regs::FSW, v1305, Some(v1301));
             }
-            let v1463 = st.get(b, regs::FSW);
-            let v1464 = b.extract(v1463, 7, Width::new(9));
-            let v1465 = b.konst(Width::new(1), 0x1);
-            let v1466 = b.concat(v1464, v1465);
-            let v1467 = b.extract(v1463, 0, Width::new(6));
-            let v1468 = b.concat(v1466, v1467);
-            if s1444 {
-                st.set(b, regs::FSW, v1468, Some(v1458));
+            let v1306 = st.get(b, regs::FSW);
+            let v1307 = b.extract(v1306, 7, Width::new(9));
+            let v1308 = b.konst(Width::new(1), 0x1);
+            let v1309 = b.concat(v1307, v1308);
+            let v1310 = b.extract(v1306, 0, Width::new(6));
+            let v1311 = b.concat(v1309, v1310);
+            if s1280 {
+                st.set(b, regs::FSW, v1311, Some(v1301));
             }
-            let v1469 = st.get(b, regs::FSW);
-            let v1470 = b.extract(v1469, 10, Width::new(6));
-            let v1471 = b.konst(Width::new(1), 0x0);
-            let v1472 = b.concat(v1470, v1471);
-            let v1473 = b.extract(v1469, 0, Width::new(9));
-            let v1474 = b.concat(v1472, v1473);
-            if s1444 {
-                st.set(b, regs::FSW, v1474, Some(v1458));
+            let v1312 = st.get(b, regs::FSW);
+            let v1313 = b.extract(v1312, 10, Width::new(6));
+            let v1314 = b.konst(Width::new(1), 0x1);
+            let v1315 = b.concat(v1313, v1314);
+            let v1316 = b.extract(v1312, 0, Width::new(9));
+            let v1317 = b.concat(v1315, v1316);
+            if s1280 {
+                st.set(b, regs::FSW, v1317, Some(v1301));
             }
-            if s1444 {
+            if s1280 {
                 st.fp_units |= 2;
             }
-            let v1476 = st.get(b, regs::FSW);
-            let v1477 = b.extract(v1476, 11, Width::new(3));
-            let v1478 = b.zext(v1477, Width::W128);
-            let v1479 = b.konst(Width::new(128), 0u128);
-            let v1480 = b.bin(BinOp::Add, v1478, v1479);
-            let v1481 = b.extract(v1480, 0, Width::new(3));
-            let v1482 = b.zext(v1481, Width::W128);
-            let v1483 = st.get(b, regs::st(0));
-            let v1484 = st.get(b, regs::st(1));
-            let v1485 = st.get(b, regs::st(2));
-            let v1486 = st.get(b, regs::st(3));
-            let v1487 = st.get(b, regs::st(4));
-            let v1488 = st.get(b, regs::st(5));
-            let v1489 = st.get(b, regs::st(6));
-            let v1490 = st.get(b, regs::st(7));
-            let v1491 = b.konst(Width::new(128), 6u128);
-            let v1492 = b.cmp(CmpOp::Eq, v1482, v1491);
-            let v1493 = b.select(v1492, v1489, v1490);
-            let v1494 = b.konst(Width::new(128), 5u128);
-            let v1495 = b.cmp(CmpOp::Eq, v1482, v1494);
-            let v1496 = b.select(v1495, v1488, v1493);
-            let v1497 = b.konst(Width::new(128), 4u128);
-            let v1498 = b.cmp(CmpOp::Eq, v1482, v1497);
-            let v1499 = b.select(v1498, v1487, v1496);
-            let v1500 = b.konst(Width::new(128), 3u128);
-            let v1501 = b.cmp(CmpOp::Eq, v1482, v1500);
-            let v1502 = b.select(v1501, v1486, v1499);
-            let v1503 = b.konst(Width::new(128), 2u128);
-            let v1504 = b.cmp(CmpOp::Eq, v1482, v1503);
-            let v1505 = b.select(v1504, v1485, v1502);
-            let v1506 = b.konst(Width::new(128), 1u128);
-            let v1507 = b.cmp(CmpOp::Eq, v1482, v1506);
-            let v1508 = b.select(v1507, v1484, v1505);
-            let v1509 = b.konst(Width::new(128), 0u128);
-            let v1510 = b.cmp(CmpOp::Eq, v1482, v1509);
-            let v1511 = b.select(v1510, v1483, v1508);
-            let v1528 = b.konst(Width::new(1), 1);
-            let v1529 = b.konst(Width::new(1), 0);
-            let v1530 = b.select(v1458, v1528, v1529);
-            let v1531 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1532 = b.select(v1458, v1531, v1511);
-            if s1444 {
-                return Err(LiftError::Unsupported(ENC));
+            let v1318 = st.get(b, regs::FSW);
+            let v1319 = b.extract(v1318, 11, Width::new(3));
+            let v1320 = b.zext(v1319, Width::W128);
+            let v1321 = b.konst(Width::new(128), 340282366920938463463374607431768211455u128);
+            let v1322 = b.bin(BinOp::Add, v1320, v1321);
+            let v1323 = b.extract(v1322, 0, Width::new(3));
+            let v1324 = b.zext(v1323, Width::W128);
+            let v1325 = b.extract(v1324, 0, Width::new(3));
+            let v1326 = st.get(b, regs::FSW);
+            let v1327 = b.extract(v1326, 14, Width::new(2));
+            let v1328 = b.concat(v1327, v1325);
+            let v1329 = b.extract(v1326, 0, Width::new(11));
+            let v1330 = b.concat(v1328, v1329);
+            if s1280 {
+                st.set(b, regs::FSW, v1330, Some(v1301));
             }
-            let v1534 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1535 = b.select(v1530, v1534, v1532);
-            let v1536 = st.seg_base(b, (s30) as u32);
-            let v1537 = b.bin(BinOp::Add, v31, v1536);
-            let v1538 = b.extract(v1537, 0, Width::new(32));
-            let v1539 = b.zext(v1538, Width::new(64));
-            if s1444 {
-                st.store(b, v1539, v1535, None);
+            let v1331 = st.get(b, regs::st(0));
+            let v1332 = st.get(b, regs::st(1));
+            let v1333 = st.get(b, regs::st(2));
+            let v1334 = st.get(b, regs::st(3));
+            let v1335 = st.get(b, regs::st(4));
+            let v1336 = st.get(b, regs::st(5));
+            let v1337 = st.get(b, regs::st(6));
+            let v1338 = st.get(b, regs::st(7));
+            let v1339 = b.konst(Width::new(128), 0u128);
+            let v1340 = b.cmp(CmpOp::Eq, v1324, v1339);
+            let v1341 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1342 = b.select(v1340, v1341, v1331);
+            if s1280 {
+                st.set(b, regs::st(0), v1342, Some(v1301));
             }
-            let v1540 = st.get(b, regs::FSW);
-            let v1541 = b.extract(v1540, 11, Width::new(3));
-            let v1542 = b.zext(v1541, Width::W128);
-            let v1564 = b.konst(Width::new(128), 2u128);
-            let v1565 = b.bin(BinOp::Mul, v1564, v1542);
-            let v1566 = b.konst(Width::new(16), 0x3);
-            let v1567 = b.bin(BinOp::Shl, v1566, v1565);
-            let v1568 = st.get(b, regs::FTW);
-            let v1569 = b.bin(BinOp::Or, v1568, v1567);
-            if s1444 {
-                st.set(b, regs::FTW, v1569, None);
+            let v1343 = b.konst(Width::new(128), 1u128);
+            let v1344 = b.cmp(CmpOp::Eq, v1324, v1343);
+            let v1345 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1346 = b.select(v1344, v1345, v1332);
+            if s1280 {
+                st.set(b, regs::st(1), v1346, Some(v1301));
             }
-            let v1570 = st.get(b, regs::FSW);
-            let v1571 = b.extract(v1570, 11, Width::new(3));
-            let v1572 = b.zext(v1571, Width::W128);
-            let v1573 = b.konst(Width::new(128), 1u128);
-            let v1574 = b.bin(BinOp::Add, v1572, v1573);
-            let v1575 = b.extract(v1574, 0, Width::new(3));
-            let v1576 = b.zext(v1575, Width::W128);
+            let v1347 = b.konst(Width::new(128), 2u128);
+            let v1348 = b.cmp(CmpOp::Eq, v1324, v1347);
+            let v1349 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1350 = b.select(v1348, v1349, v1333);
+            if s1280 {
+                st.set(b, regs::st(2), v1350, Some(v1301));
+            }
+            let v1351 = b.konst(Width::new(128), 3u128);
+            let v1352 = b.cmp(CmpOp::Eq, v1324, v1351);
+            let v1353 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1354 = b.select(v1352, v1353, v1334);
+            if s1280 {
+                st.set(b, regs::st(3), v1354, Some(v1301));
+            }
+            let v1355 = b.konst(Width::new(128), 4u128);
+            let v1356 = b.cmp(CmpOp::Eq, v1324, v1355);
+            let v1357 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1358 = b.select(v1356, v1357, v1335);
+            if s1280 {
+                st.set(b, regs::st(4), v1358, Some(v1301));
+            }
+            let v1359 = b.konst(Width::new(128), 5u128);
+            let v1360 = b.cmp(CmpOp::Eq, v1324, v1359);
+            let v1361 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1362 = b.select(v1360, v1361, v1336);
+            if s1280 {
+                st.set(b, regs::st(5), v1362, Some(v1301));
+            }
+            let v1363 = b.konst(Width::new(128), 6u128);
+            let v1364 = b.cmp(CmpOp::Eq, v1324, v1363);
+            let v1365 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1366 = b.select(v1364, v1365, v1337);
+            if s1280 {
+                st.set(b, regs::st(6), v1366, Some(v1301));
+            }
+            let v1367 = b.konst(Width::new(128), 7u128);
+            let v1368 = b.cmp(CmpOp::Eq, v1324, v1367);
+            let v1369 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1370 = b.select(v1368, v1369, v1338);
+            if s1280 {
+                st.set(b, regs::st(7), v1370, Some(v1301));
+            }
+            let v1371 = b.konst(Width::new(128), 2u128);
+            let v1372 = b.bin(BinOp::Mul, v1371, v1324);
+            let v1373 = b.konst(Width::new(16), 0x3);
+            let v1374 = b.bin(BinOp::Shl, v1373, v1372);
+            let v1375 = b.not(v1374);
+            let v1376 = st.get(b, regs::FTW);
+            let v1377 = b.bin(BinOp::And, v1376, v1375);
+            if s1280 {
+                st.set(b, regs::FTW, v1377, Some(v1301));
+            }
+            let v1378 = b.not(v1301);
+            let v1379 = st.get(b, regs::FSW);
+            let v1380 = b.extract(v1379, 11, Width::new(3));
+            let v1381 = b.zext(v1380, Width::W128);
+            let v1382 = b.konst(Width::new(128), 340282366920938463463374607431768211455u128);
+            let v1383 = b.bin(BinOp::Add, v1381, v1382);
+            let v1384 = b.extract(v1383, 0, Width::new(3));
+            let v1385 = b.zext(v1384, Width::W128);
+            let v1386 = b.extract(v1385, 0, Width::new(3));
+            let v1387 = st.get(b, regs::FSW);
+            let v1388 = b.extract(v1387, 14, Width::new(2));
+            let v1389 = b.concat(v1388, v1386);
+            let v1390 = b.extract(v1387, 0, Width::new(11));
+            let v1391 = b.concat(v1389, v1390);
+            if s1280 {
+                st.set(b, regs::FSW, v1391, Some(v1378));
+            }
+            let v1392 = st.get(b, regs::st(0));
+            let v1393 = st.get(b, regs::st(1));
+            let v1394 = st.get(b, regs::st(2));
+            let v1395 = st.get(b, regs::st(3));
+            let v1396 = st.get(b, regs::st(4));
+            let v1397 = st.get(b, regs::st(5));
+            let v1398 = st.get(b, regs::st(6));
+            let v1399 = st.get(b, regs::st(7));
+            let v1400 = b.konst(Width::new(128), 0u128);
+            let v1401 = b.cmp(CmpOp::Eq, v1385, v1400);
+            let v1402 = b.select(v1401, v1286, v1392);
+            if s1280 {
+                st.set(b, regs::st(0), v1402, Some(v1378));
+            }
+            let v1403 = b.konst(Width::new(128), 1u128);
+            let v1404 = b.cmp(CmpOp::Eq, v1385, v1403);
+            let v1405 = b.select(v1404, v1286, v1393);
+            if s1280 {
+                st.set(b, regs::st(1), v1405, Some(v1378));
+            }
+            let v1406 = b.konst(Width::new(128), 2u128);
+            let v1407 = b.cmp(CmpOp::Eq, v1385, v1406);
+            let v1408 = b.select(v1407, v1286, v1394);
+            if s1280 {
+                st.set(b, regs::st(2), v1408, Some(v1378));
+            }
+            let v1409 = b.konst(Width::new(128), 3u128);
+            let v1410 = b.cmp(CmpOp::Eq, v1385, v1409);
+            let v1411 = b.select(v1410, v1286, v1395);
+            if s1280 {
+                st.set(b, regs::st(3), v1411, Some(v1378));
+            }
+            let v1412 = b.konst(Width::new(128), 4u128);
+            let v1413 = b.cmp(CmpOp::Eq, v1385, v1412);
+            let v1414 = b.select(v1413, v1286, v1396);
+            if s1280 {
+                st.set(b, regs::st(4), v1414, Some(v1378));
+            }
+            let v1415 = b.konst(Width::new(128), 5u128);
+            let v1416 = b.cmp(CmpOp::Eq, v1385, v1415);
+            let v1417 = b.select(v1416, v1286, v1397);
+            if s1280 {
+                st.set(b, regs::st(5), v1417, Some(v1378));
+            }
+            let v1418 = b.konst(Width::new(128), 6u128);
+            let v1419 = b.cmp(CmpOp::Eq, v1385, v1418);
+            let v1420 = b.select(v1419, v1286, v1398);
+            if s1280 {
+                st.set(b, regs::st(6), v1420, Some(v1378));
+            }
+            let v1421 = b.konst(Width::new(128), 7u128);
+            let v1422 = b.cmp(CmpOp::Eq, v1385, v1421);
+            let v1423 = b.select(v1422, v1286, v1399);
+            if s1280 {
+                st.set(b, regs::st(7), v1423, Some(v1378));
+            }
+            let v1424 = b.konst(Width::new(128), 2u128);
+            let v1425 = b.bin(BinOp::Mul, v1424, v1385);
+            let v1426 = b.konst(Width::new(16), 0x3);
+            let v1427 = b.bin(BinOp::Shl, v1426, v1425);
+            let v1428 = b.not(v1427);
+            let v1429 = st.get(b, regs::FTW);
+            let v1430 = b.bin(BinOp::And, v1429, v1428);
+            if s1280 {
+                st.set(b, regs::FTW, v1430, Some(v1378));
+            }
+            let v1439 = b.konst(Width::new(1), 1);
+            let v1440 = b.konst(Width::new(1), 0);
+            let v1441 = b.select(v1301, v1439, v1440);
+            let s1442: bool = !s1279;
+            let s1443: bool = s1278 && s1442;
+            let s1444: bool = s569 == (6i128);
+            let s1445: bool = s1443 && s1444;
+            let v1446 = st.get(b, regs::FTW);
+            let v1447 = st.get(b, regs::FSW);
+            let v1448 = b.extract(v1447, 11, Width::new(3));
+            let v1449 = b.zext(v1448, Width::W128);
+            let v1450 = b.konst(Width::new(128), 0u128);
+            let v1451 = b.bin(BinOp::Add, v1449, v1450);
+            let v1452 = b.extract(v1451, 0, Width::new(3));
+            let v1453 = b.zext(v1452, Width::W128);
+            let v1454 = b.konst(Width::new(128), 2u128);
+            let v1455 = b.bin(BinOp::Mul, v1454, v1453);
+            let v1456 = b.bin(BinOp::LShr, v1446, v1455);
+            let v1457 = b.extract(v1456, 0, Width::new(2));
+            let v1458 = b.konst(Width::new(2), 0x3);
+            let v1459 = b.cmp(CmpOp::Eq, v1457, v1458);
+            let v1460 = st.get(b, regs::FSW);
+            let v1461 = b.extract(v1460, 1, Width::new(15));
+            let v1462 = b.konst(Width::new(1), 0x1);
+            let v1463 = b.concat(v1461, v1462);
+            if s1445 {
+                st.set(b, regs::FSW, v1463, Some(v1459));
+            }
+            let v1464 = st.get(b, regs::FSW);
+            let v1465 = b.extract(v1464, 7, Width::new(9));
+            let v1466 = b.konst(Width::new(1), 0x1);
+            let v1467 = b.concat(v1465, v1466);
+            let v1468 = b.extract(v1464, 0, Width::new(6));
+            let v1469 = b.concat(v1467, v1468);
+            if s1445 {
+                st.set(b, regs::FSW, v1469, Some(v1459));
+            }
+            let v1470 = st.get(b, regs::FSW);
+            let v1471 = b.extract(v1470, 10, Width::new(6));
+            let v1472 = b.konst(Width::new(1), 0x0);
+            let v1473 = b.concat(v1471, v1472);
+            let v1474 = b.extract(v1470, 0, Width::new(9));
+            let v1475 = b.concat(v1473, v1474);
+            if s1445 {
+                st.set(b, regs::FSW, v1475, Some(v1459));
+            }
+            if s1445 {
+                st.fp_units |= 2;
+            }
+            let v1477 = st.get(b, regs::FSW);
+            let v1478 = b.extract(v1477, 11, Width::new(3));
+            let v1479 = b.zext(v1478, Width::W128);
+            let v1480 = b.konst(Width::new(128), 0u128);
+            let v1481 = b.bin(BinOp::Add, v1479, v1480);
+            let v1482 = b.extract(v1481, 0, Width::new(3));
+            let v1483 = b.zext(v1482, Width::W128);
+            let v1484 = st.get(b, regs::st(0));
+            let v1485 = st.get(b, regs::st(1));
+            let v1486 = st.get(b, regs::st(2));
+            let v1487 = st.get(b, regs::st(3));
+            let v1488 = st.get(b, regs::st(4));
+            let v1489 = st.get(b, regs::st(5));
+            let v1490 = st.get(b, regs::st(6));
+            let v1491 = st.get(b, regs::st(7));
+            let v1492 = b.konst(Width::new(128), 6u128);
+            let v1493 = b.cmp(CmpOp::Eq, v1483, v1492);
+            let v1494 = b.select(v1493, v1490, v1491);
+            let v1495 = b.konst(Width::new(128), 5u128);
+            let v1496 = b.cmp(CmpOp::Eq, v1483, v1495);
+            let v1497 = b.select(v1496, v1489, v1494);
+            let v1498 = b.konst(Width::new(128), 4u128);
+            let v1499 = b.cmp(CmpOp::Eq, v1483, v1498);
+            let v1500 = b.select(v1499, v1488, v1497);
+            let v1501 = b.konst(Width::new(128), 3u128);
+            let v1502 = b.cmp(CmpOp::Eq, v1483, v1501);
+            let v1503 = b.select(v1502, v1487, v1500);
+            let v1504 = b.konst(Width::new(128), 2u128);
+            let v1505 = b.cmp(CmpOp::Eq, v1483, v1504);
+            let v1506 = b.select(v1505, v1486, v1503);
+            let v1507 = b.konst(Width::new(128), 1u128);
+            let v1508 = b.cmp(CmpOp::Eq, v1483, v1507);
+            let v1509 = b.select(v1508, v1485, v1506);
+            let v1510 = b.konst(Width::new(128), 0u128);
+            let v1511 = b.cmp(CmpOp::Eq, v1483, v1510);
+            let v1512 = b.select(v1511, v1484, v1509);
+            let v1529 = b.konst(Width::new(1), 1);
+            let v1530 = b.konst(Width::new(1), 0);
+            let v1531 = b.select(v1459, v1529, v1530);
+            let v1532 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1533 = b.select(v1459, v1532, v1512);
+            let v1534 = b.not(v1531);
+            let v1535 = if s1445 {
+                st.fp(b, &crate::lift::fp::FNS[61], &[v1533], Some(v1534))
+            } else {
+                b.konst(Width::new(80), 0)
+            };
+            let v1536 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1537 = b.select(v1531, v1536, v1535);
+            let v1538 = st.seg_base(b, (s30) as u32);
+            let v1539 = b.bin(BinOp::Add, v31, v1538);
+            let v1540 = b.extract(v1539, 0, Width::new(32));
+            let v1541 = b.zext(v1540, Width::new(64));
+            if s1445 {
+                st.store(b, v1541, v1537, None);
+            }
+            let v1542 = st.get(b, regs::FSW);
+            let v1543 = b.extract(v1542, 11, Width::new(3));
+            let v1544 = b.zext(v1543, Width::W128);
+            let v1566 = b.konst(Width::new(128), 2u128);
+            let v1567 = b.bin(BinOp::Mul, v1566, v1544);
+            let v1568 = b.konst(Width::new(16), 0x3);
+            let v1569 = b.bin(BinOp::Shl, v1568, v1567);
+            let v1570 = st.get(b, regs::FTW);
+            let v1571 = b.bin(BinOp::Or, v1570, v1569);
+            if s1445 {
+                st.set(b, regs::FTW, v1571, None);
+            }
+            let v1572 = st.get(b, regs::FSW);
+            let v1573 = b.extract(v1572, 11, Width::new(3));
+            let v1574 = b.zext(v1573, Width::W128);
+            let v1575 = b.konst(Width::new(128), 1u128);
+            let v1576 = b.bin(BinOp::Add, v1574, v1575);
             let v1577 = b.extract(v1576, 0, Width::new(3));
-            let v1578 = st.get(b, regs::FSW);
-            let v1579 = b.extract(v1578, 14, Width::new(2));
-            let v1580 = b.concat(v1579, v1577);
-            let v1581 = b.extract(v1578, 0, Width::new(11));
-            let v1582 = b.concat(v1580, v1581);
-            if s1444 {
-                st.set(b, regs::FSW, v1582, None);
+            let v1578 = b.zext(v1577, Width::W128);
+            let v1579 = b.extract(v1578, 0, Width::new(3));
+            let v1580 = st.get(b, regs::FSW);
+            let v1581 = b.extract(v1580, 14, Width::new(2));
+            let v1582 = b.concat(v1581, v1579);
+            let v1583 = b.extract(v1580, 0, Width::new(11));
+            let v1584 = b.concat(v1582, v1583);
+            if s1445 {
+                st.set(b, regs::FSW, v1584, None);
             }
-            let s1583: bool = !s1443;
-            let s1584: bool = s1442 && s1583;
-            let s1585: bool = s569 == (7i128);
-            let s1586: bool = s1584 && s1585;
-            let v1587 = st.get(b, regs::FTW);
-            let v1588 = st.get(b, regs::FSW);
-            let v1589 = b.extract(v1588, 11, Width::new(3));
-            let v1590 = b.zext(v1589, Width::W128);
-            let v1591 = b.konst(Width::new(128), 0u128);
-            let v1592 = b.bin(BinOp::Add, v1590, v1591);
-            let v1593 = b.extract(v1592, 0, Width::new(3));
-            let v1594 = b.zext(v1593, Width::W128);
-            let v1595 = b.konst(Width::new(128), 2u128);
-            let v1596 = b.bin(BinOp::Mul, v1595, v1594);
-            let v1597 = b.bin(BinOp::LShr, v1587, v1596);
-            let v1598 = b.extract(v1597, 0, Width::new(2));
-            let v1599 = b.konst(Width::new(2), 0x3);
-            let v1600 = b.cmp(CmpOp::Eq, v1598, v1599);
-            let v1601 = st.get(b, regs::FSW);
-            let v1602 = b.extract(v1601, 1, Width::new(15));
-            let v1603 = b.konst(Width::new(1), 0x1);
-            let v1604 = b.concat(v1602, v1603);
-            if s1586 {
-                st.set(b, regs::FSW, v1604, Some(v1600));
+            let s1585: bool = !s1444;
+            let s1586: bool = s1443 && s1585;
+            let s1587: bool = s569 == (7i128);
+            let s1588: bool = s1586 && s1587;
+            let v1589 = st.get(b, regs::FTW);
+            let v1590 = st.get(b, regs::FSW);
+            let v1591 = b.extract(v1590, 11, Width::new(3));
+            let v1592 = b.zext(v1591, Width::W128);
+            let v1593 = b.konst(Width::new(128), 0u128);
+            let v1594 = b.bin(BinOp::Add, v1592, v1593);
+            let v1595 = b.extract(v1594, 0, Width::new(3));
+            let v1596 = b.zext(v1595, Width::W128);
+            let v1597 = b.konst(Width::new(128), 2u128);
+            let v1598 = b.bin(BinOp::Mul, v1597, v1596);
+            let v1599 = b.bin(BinOp::LShr, v1589, v1598);
+            let v1600 = b.extract(v1599, 0, Width::new(2));
+            let v1601 = b.konst(Width::new(2), 0x3);
+            let v1602 = b.cmp(CmpOp::Eq, v1600, v1601);
+            let v1603 = st.get(b, regs::FSW);
+            let v1604 = b.extract(v1603, 1, Width::new(15));
+            let v1605 = b.konst(Width::new(1), 0x1);
+            let v1606 = b.concat(v1604, v1605);
+            if s1588 {
+                st.set(b, regs::FSW, v1606, Some(v1602));
             }
-            let v1605 = st.get(b, regs::FSW);
-            let v1606 = b.extract(v1605, 7, Width::new(9));
-            let v1607 = b.konst(Width::new(1), 0x1);
-            let v1608 = b.concat(v1606, v1607);
-            let v1609 = b.extract(v1605, 0, Width::new(6));
+            let v1607 = st.get(b, regs::FSW);
+            let v1608 = b.extract(v1607, 7, Width::new(9));
+            let v1609 = b.konst(Width::new(1), 0x1);
             let v1610 = b.concat(v1608, v1609);
-            if s1586 {
-                st.set(b, regs::FSW, v1610, Some(v1600));
+            let v1611 = b.extract(v1607, 0, Width::new(6));
+            let v1612 = b.concat(v1610, v1611);
+            if s1588 {
+                st.set(b, regs::FSW, v1612, Some(v1602));
             }
-            let v1611 = st.get(b, regs::FSW);
-            let v1612 = b.extract(v1611, 10, Width::new(6));
-            let v1613 = b.konst(Width::new(1), 0x0);
-            let v1614 = b.concat(v1612, v1613);
-            let v1615 = b.extract(v1611, 0, Width::new(9));
+            let v1613 = st.get(b, regs::FSW);
+            let v1614 = b.extract(v1613, 10, Width::new(6));
+            let v1615 = b.konst(Width::new(1), 0x0);
             let v1616 = b.concat(v1614, v1615);
-            if s1586 {
-                st.set(b, regs::FSW, v1616, Some(v1600));
+            let v1617 = b.extract(v1613, 0, Width::new(9));
+            let v1618 = b.concat(v1616, v1617);
+            if s1588 {
+                st.set(b, regs::FSW, v1618, Some(v1602));
             }
-            if s1586 {
+            if s1588 {
                 st.fp_units |= 2;
             }
-            let v1618 = st.get(b, regs::FSW);
-            let v1619 = b.extract(v1618, 11, Width::new(3));
-            let v1620 = b.zext(v1619, Width::W128);
-            let v1621 = b.konst(Width::new(128), 0u128);
-            let v1622 = b.bin(BinOp::Add, v1620, v1621);
-            let v1623 = b.extract(v1622, 0, Width::new(3));
-            let v1624 = b.zext(v1623, Width::W128);
-            let v1625 = st.get(b, regs::st(0));
-            let v1626 = st.get(b, regs::st(1));
-            let v1627 = st.get(b, regs::st(2));
-            let v1628 = st.get(b, regs::st(3));
-            let v1629 = st.get(b, regs::st(4));
-            let v1630 = st.get(b, regs::st(5));
-            let v1631 = st.get(b, regs::st(6));
-            let v1632 = st.get(b, regs::st(7));
-            let v1633 = b.konst(Width::new(128), 6u128);
-            let v1634 = b.cmp(CmpOp::Eq, v1624, v1633);
-            let v1635 = b.select(v1634, v1631, v1632);
-            let v1636 = b.konst(Width::new(128), 5u128);
-            let v1637 = b.cmp(CmpOp::Eq, v1624, v1636);
-            let v1638 = b.select(v1637, v1630, v1635);
-            let v1639 = b.konst(Width::new(128), 4u128);
-            let v1640 = b.cmp(CmpOp::Eq, v1624, v1639);
-            let v1641 = b.select(v1640, v1629, v1638);
-            let v1642 = b.konst(Width::new(128), 3u128);
-            let v1643 = b.cmp(CmpOp::Eq, v1624, v1642);
-            let v1644 = b.select(v1643, v1628, v1641);
-            let v1645 = b.konst(Width::new(128), 2u128);
-            let v1646 = b.cmp(CmpOp::Eq, v1624, v1645);
-            let v1647 = b.select(v1646, v1627, v1644);
-            let v1648 = b.konst(Width::new(128), 1u128);
-            let v1649 = b.cmp(CmpOp::Eq, v1624, v1648);
-            let v1650 = b.select(v1649, v1626, v1647);
-            let v1651 = b.konst(Width::new(128), 0u128);
-            let v1652 = b.cmp(CmpOp::Eq, v1624, v1651);
-            let v1653 = b.select(v1652, v1625, v1650);
-            let v1670 = b.konst(Width::new(1), 1);
-            let v1671 = b.konst(Width::new(1), 0);
-            let v1672 = b.select(v1600, v1670, v1671);
-            let v1673 = b.konst(Width::new(80), 0xffffc000000000000000);
-            let v1674 = b.select(v1600, v1673, v1653);
-            let v1675 = if s1586 {
-                st.fp(b, &crate::lift::fp::FNS[53], &[v1674], None)
+            let v1620 = st.get(b, regs::FSW);
+            let v1621 = b.extract(v1620, 11, Width::new(3));
+            let v1622 = b.zext(v1621, Width::W128);
+            let v1623 = b.konst(Width::new(128), 0u128);
+            let v1624 = b.bin(BinOp::Add, v1622, v1623);
+            let v1625 = b.extract(v1624, 0, Width::new(3));
+            let v1626 = b.zext(v1625, Width::W128);
+            let v1627 = st.get(b, regs::st(0));
+            let v1628 = st.get(b, regs::st(1));
+            let v1629 = st.get(b, regs::st(2));
+            let v1630 = st.get(b, regs::st(3));
+            let v1631 = st.get(b, regs::st(4));
+            let v1632 = st.get(b, regs::st(5));
+            let v1633 = st.get(b, regs::st(6));
+            let v1634 = st.get(b, regs::st(7));
+            let v1635 = b.konst(Width::new(128), 6u128);
+            let v1636 = b.cmp(CmpOp::Eq, v1626, v1635);
+            let v1637 = b.select(v1636, v1633, v1634);
+            let v1638 = b.konst(Width::new(128), 5u128);
+            let v1639 = b.cmp(CmpOp::Eq, v1626, v1638);
+            let v1640 = b.select(v1639, v1632, v1637);
+            let v1641 = b.konst(Width::new(128), 4u128);
+            let v1642 = b.cmp(CmpOp::Eq, v1626, v1641);
+            let v1643 = b.select(v1642, v1631, v1640);
+            let v1644 = b.konst(Width::new(128), 3u128);
+            let v1645 = b.cmp(CmpOp::Eq, v1626, v1644);
+            let v1646 = b.select(v1645, v1630, v1643);
+            let v1647 = b.konst(Width::new(128), 2u128);
+            let v1648 = b.cmp(CmpOp::Eq, v1626, v1647);
+            let v1649 = b.select(v1648, v1629, v1646);
+            let v1650 = b.konst(Width::new(128), 1u128);
+            let v1651 = b.cmp(CmpOp::Eq, v1626, v1650);
+            let v1652 = b.select(v1651, v1628, v1649);
+            let v1653 = b.konst(Width::new(128), 0u128);
+            let v1654 = b.cmp(CmpOp::Eq, v1626, v1653);
+            let v1655 = b.select(v1654, v1627, v1652);
+            let v1672 = b.konst(Width::new(1), 1);
+            let v1673 = b.konst(Width::new(1), 0);
+            let v1674 = b.select(v1602, v1672, v1673);
+            let v1675 = b.konst(Width::new(80), 0xffffc000000000000000);
+            let v1676 = b.select(v1602, v1675, v1655);
+            let v1677 = if s1588 {
+                st.fp(b, &crate::lift::fp::FNS[53], &[v1676], None)
             } else {
                 b.konst(Width::new(64), 0)
             };
-            let v1676 = st.seg_base(b, (s30) as u32);
-            let v1677 = b.bin(BinOp::Add, v31, v1676);
-            let v1678 = b.extract(v1677, 0, Width::new(32));
-            let v1679 = b.zext(v1678, Width::new(64));
-            if s1586 {
-                st.store(b, v1679, v1675, None);
+            let v1678 = st.seg_base(b, (s30) as u32);
+            let v1679 = b.bin(BinOp::Add, v31, v1678);
+            let v1680 = b.extract(v1679, 0, Width::new(32));
+            let v1681 = b.zext(v1680, Width::new(64));
+            if s1588 {
+                st.store(b, v1681, v1677, None);
             }
-            let v1680 = st.get(b, regs::FSW);
-            let v1681 = b.extract(v1680, 11, Width::new(3));
-            let v1682 = b.zext(v1681, Width::W128);
-            let v1704 = b.konst(Width::new(128), 2u128);
-            let v1705 = b.bin(BinOp::Mul, v1704, v1682);
-            let v1706 = b.konst(Width::new(16), 0x3);
-            let v1707 = b.bin(BinOp::Shl, v1706, v1705);
-            let v1708 = st.get(b, regs::FTW);
-            let v1709 = b.bin(BinOp::Or, v1708, v1707);
-            if s1586 {
-                st.set(b, regs::FTW, v1709, None);
+            let v1682 = st.get(b, regs::FSW);
+            let v1683 = b.extract(v1682, 11, Width::new(3));
+            let v1684 = b.zext(v1683, Width::W128);
+            let v1706 = b.konst(Width::new(128), 2u128);
+            let v1707 = b.bin(BinOp::Mul, v1706, v1684);
+            let v1708 = b.konst(Width::new(16), 0x3);
+            let v1709 = b.bin(BinOp::Shl, v1708, v1707);
+            let v1710 = st.get(b, regs::FTW);
+            let v1711 = b.bin(BinOp::Or, v1710, v1709);
+            if s1588 {
+                st.set(b, regs::FTW, v1711, None);
             }
-            let v1710 = st.get(b, regs::FSW);
-            let v1711 = b.extract(v1710, 11, Width::new(3));
-            let v1712 = b.zext(v1711, Width::W128);
-            let v1713 = b.konst(Width::new(128), 1u128);
-            let v1714 = b.bin(BinOp::Add, v1712, v1713);
-            let v1715 = b.extract(v1714, 0, Width::new(3));
-            let v1716 = b.zext(v1715, Width::W128);
+            let v1712 = st.get(b, regs::FSW);
+            let v1713 = b.extract(v1712, 11, Width::new(3));
+            let v1714 = b.zext(v1713, Width::W128);
+            let v1715 = b.konst(Width::new(128), 1u128);
+            let v1716 = b.bin(BinOp::Add, v1714, v1715);
             let v1717 = b.extract(v1716, 0, Width::new(3));
-            let v1718 = st.get(b, regs::FSW);
-            let v1719 = b.extract(v1718, 14, Width::new(2));
-            let v1720 = b.concat(v1719, v1717);
-            let v1721 = b.extract(v1718, 0, Width::new(11));
-            let v1722 = b.concat(v1720, v1721);
-            if s1586 {
-                st.set(b, regs::FSW, v1722, None);
+            let v1718 = b.zext(v1717, Width::W128);
+            let v1719 = b.extract(v1718, 0, Width::new(3));
+            let v1720 = st.get(b, regs::FSW);
+            let v1721 = b.extract(v1720, 14, Width::new(2));
+            let v1722 = b.concat(v1721, v1719);
+            let v1723 = b.extract(v1720, 0, Width::new(11));
+            let v1724 = b.concat(v1722, v1723);
+            if s1588 {
+                st.set(b, regs::FSW, v1724, None);
             }
-            let v1733 = if s1443 { v1530 } else { v1672 };
-            let v1743 = if s1278 { v1440 } else { v1733 };
-            let v1753 = if s1114 { v1275 } else { v1743 };
-            let v1763 = if s974 { v1061 } else { v1753 };
-            let v1773 = if s877 { v964 } else { v1763 };
-            let v1783 = if s737 { v824 } else { v1773 };
-            let v1793 = if s572 { v734 } else { v1783 };
-            let v1803 = if s393 { v482 } else { v1793 };
-            let v1812 = if s157 { v312 } else { v1803 };
-            let s1813: u128 = (s29 >> 3) & 0x7;
-            let s1814: i128 = s1813 as i128;
-            let s1815: u128 = (s29 >> 6) & 0x3;
-            let s1816: bool = s1815 != 0x3u128;
-            let s1972: i128 = s28 as i128;
-            let s1973: bool = s1972 == (217i128);
-            let s1975: bool = s1814 >= (4i128);
-            let s1978: bool = s1814 == (2i128);
-            let s1979: bool = s29 == 0xe5u128;
-            let s1980: bool = s29 == 0xf5u128;
-            let s1981: bool = s29 == 0xf8u128;
-            let s1982: bool = s1980 || s1981;
-            let s1983: bool = s1979 || s1982;
-            let s1984: bool = s1978 || s1983;
-            let s1985: bool = if s1816 { s1975 } else { s1984 };
-            let s1987: bool = s1972 == (218i128);
-            let s1989: bool = !s1816;
-            let s1990: bool = s1814 <= (3i128);
-            let s1991: bool = s1989 && s1990;
-            let s1994: bool = s1972 == (219i128);
-            let s1996: bool = !s1816;
-            let s1997: bool = s1814 <= (6i128);
-            let s1998: bool = s1996 && s1997;
-            let s2001: bool = s1972 == (221i128);
-            let s2004: bool = s1814 >= (4i128);
-            let s2007: bool = if s1816 { s2004 } else { false };
-            let s2010: bool = s1972 == (223i128);
-            let s2012: bool = !s1816;
-            let s2013: bool = s1814 >= (1i128);
-            let s2014: bool = s1814 <= (6i128);
-            let s2015: bool = s2013 && s2014;
-            let s2016: bool = s2012 && s2015;
-            let s2019: bool = if s2010 { s2016 } else { false };
-            let s2020: bool = if s2001 { s2007 } else { s2019 };
-            let s2021: bool = if s1994 { s1998 } else { s2020 };
-            let s2022: bool = if s1987 { s1991 } else { s2021 };
-            let s2023: bool = if s1973 { s1985 } else { s2022 };
-            let v2024 = b.konst(Width::new(1), u128::from(s2023));
-            let v2025 = b.or(v1812, v2024);
-            let v2026 = b.not(v2025);
-            let v2027 = st.x87_c1(b);
-            let v2028 = st.get(b, regs::FSW);
-            let v2029 = b.extract(v2028, 10, Width::new(6));
-            let v2030 = b.concat(v2029, v2027);
-            let v2031 = b.extract(v2028, 0, Width::new(9));
-            let v2032 = b.concat(v2030, v2031);
-            st.set(b, regs::FSW, v2032, Some(v2026));
-            let s2058: bool = s9 == 0xe0u128;
-            let s2059: bool = !s2058;
-            let s2060: u128 = (pc >> 0) & 0xffffffff;
-            let v2061 = b.konst(Width::new(32), s2060);
-            if s2059 {
-                st.set(b, regs::FIP, v2061, None);
+            let v1735 = if s1444 { v1531 } else { v1674 };
+            let v1745 = if s1279 { v1441 } else { v1735 };
+            let v1755 = if s1114 { v1276 } else { v1745 };
+            let v1765 = if s974 { v1061 } else { v1755 };
+            let v1775 = if s877 { v964 } else { v1765 };
+            let v1785 = if s737 { v824 } else { v1775 };
+            let v1795 = if s572 { v734 } else { v1785 };
+            let v1805 = if s393 { v482 } else { v1795 };
+            let v1814 = if s157 { v312 } else { v1805 };
+            let s1815: u128 = (s29 >> 3) & 0x7;
+            let s1816: i128 = s1815 as i128;
+            let s1817: u128 = (s29 >> 6) & 0x3;
+            let s1818: bool = s1817 != 0x3u128;
+            let s1974: i128 = s28 as i128;
+            let s1975: bool = s1974 == (217i128);
+            let s1977: bool = s1816 >= (4i128);
+            let s1980: bool = s1816 == (2i128);
+            let s1981: bool = s29 == 0xe5u128;
+            let s1982: bool = s29 == 0xf5u128;
+            let s1983: bool = s29 == 0xf8u128;
+            let s1984: bool = s1982 || s1983;
+            let s1985: bool = s1981 || s1984;
+            let s1986: bool = s1980 || s1985;
+            let s1987: bool = if s1818 { s1977 } else { s1986 };
+            let s1989: bool = s1974 == (218i128);
+            let s1991: bool = !s1818;
+            let s1992: bool = s1816 <= (3i128);
+            let s1993: bool = s1991 && s1992;
+            let s1996: bool = s1974 == (219i128);
+            let s1998: bool = !s1818;
+            let s1999: bool = s1816 <= (6i128);
+            let s2000: bool = s1998 && s1999;
+            let s2003: bool = s1974 == (221i128);
+            let s2006: bool = s1816 >= (4i128);
+            let s2009: bool = if s1818 { s2006 } else { false };
+            let s2012: bool = s1974 == (223i128);
+            let s2014: bool = !s1818;
+            let s2015: bool = s1816 >= (1i128);
+            let s2016: bool = s1816 <= (6i128);
+            let s2017: bool = s2015 && s2016;
+            let s2018: bool = s2014 && s2017;
+            let s2021: bool = if s2012 { s2018 } else { false };
+            let s2022: bool = if s2003 { s2009 } else { s2021 };
+            let s2023: bool = if s1996 { s2000 } else { s2022 };
+            let s2024: bool = if s1989 { s1993 } else { s2023 };
+            let s2025: bool = if s1975 { s1987 } else { s2024 };
+            let v2026 = b.konst(Width::new(1), u128::from(s2025));
+            let v2027 = b.or(v1814, v2026);
+            let v2028 = b.not(v2027);
+            let v2029 = st.x87_c1(b);
+            let v2030 = st.get(b, regs::FSW);
+            let v2031 = b.extract(v2030, 10, Width::new(6));
+            let v2032 = b.concat(v2031, v2029);
+            let v2033 = b.extract(v2030, 0, Width::new(9));
+            let v2034 = b.concat(v2032, v2033);
+            st.set(b, regs::FSW, v2034, Some(v2028));
+            let s2060: bool = s9 == 0xe0u128;
+            let s2061: bool = !s2060;
+            let s2062: u128 = (pc >> 0) & 0xffffffff;
+            let v2063 = b.konst(Width::new(32), s2062);
+            if s2061 {
+                st.set(b, regs::FIP, v2063, None);
             }
-            let v2062 = st.get(b, regs::seg(0));
-            let v2063 = st.get(b, regs::seg(1));
-            let v2064 = st.get(b, regs::seg(2));
-            let v2065 = st.get(b, regs::seg(3));
-            let v2066 = st.get(b, regs::seg(4));
-            let v2067 = st.get(b, regs::seg(5));
-            if s2059 {
-                st.set(b, regs::FCS, v2063, None);
+            let v2064 = st.get(b, regs::seg(0));
+            let v2065 = st.get(b, regs::seg(1));
+            let v2066 = st.get(b, regs::seg(2));
+            let v2067 = st.get(b, regs::seg(3));
+            let v2068 = st.get(b, regs::seg(4));
+            let v2069 = st.get(b, regs::seg(5));
+            if s2061 {
+                st.set(b, regs::FCS, v2065, None);
             }
-            let s2068: u128 = (0x7u128 << 8) | s9;
-            let v2069 = b.konst(Width::new(11), s2068);
-            if s2059 {
-                st.set(b, regs::FOP, v2069, None);
+            let s2070: u128 = (0x7u128 << 8) | s9;
+            let v2071 = b.konst(Width::new(11), s2070);
+            if s2061 {
+                st.set(b, regs::FOP, v2071, None);
             }
-            let v2070 = b.extract(v31, 0, Width::new(32));
-            if s2059 {
-                st.set(b, regs::FDP, v2070, None);
+            let v2072 = b.extract(v31, 0, Width::new(32));
+            if s2061 {
+                st.set(b, regs::FDP, v2072, None);
             }
-            let s2071: bool = s30 == (4i128);
-            let v2072 = if s2071 { v2066 } else { v2067 };
-            let s2073: bool = s30 == (3i128);
-            let v2074 = if s2073 { v2065 } else { v2072 };
-            let s2075: bool = s30 == (2i128);
-            let v2076 = if s2075 { v2064 } else { v2074 };
-            let s2077: bool = s30 == (1i128);
-            let v2078 = if s2077 { v2063 } else { v2076 };
-            let s2079: bool = s30 == (0i128);
-            let v2080 = if s2079 { v2062 } else { v2078 };
-            if s2059 {
-                st.set(b, regs::FDS, v2080, None);
+            let s2073: bool = s30 == (4i128);
+            let v2074 = if s2073 { v2068 } else { v2069 };
+            let s2075: bool = s30 == (3i128);
+            let v2076 = if s2075 { v2067 } else { v2074 };
+            let s2077: bool = s30 == (2i128);
+            let v2078 = if s2077 { v2066 } else { v2076 };
+            let s2079: bool = s30 == (1i128);
+            let v2080 = if s2079 { v2065 } else { v2078 };
+            let s2081: bool = s30 == (0i128);
+            let v2082 = if s2081 { v2064 } else { v2080 };
+            if s2061 {
+                st.set(b, regs::FDS, v2082, None);
             }
-            let v2094 = b.konst(Width::new(1), 0x0);
-            st.set(b, regs::MMX_LAST, v2094, None);
+            let v2096 = b.konst(Width::new(1), 0x0);
+            st.set(b, regs::MMX_LAST, v2096, None);
             Ok(())
         }
         0x0000c000 => {

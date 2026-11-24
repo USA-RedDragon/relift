@@ -776,3 +776,48 @@ rl_u128 rl_x86_f80_extract_significand(rl_u128 ra, rl_u128 ctl)
     f80_unpack(sf(a), &m, &e);
     return (rl_u128)((a.signExp & 0x8000) | 0x3FFF) << 64 | m | (rl_u128)(f80_denormal(a) ? FL_DE : 0u) << 96;
 }
+
+/** @brief FBLD: the 18 packed BCD digits of a (sign in bit 79) as an exact value; a digit over 9 counts as its value. */
+rl_u128 rl_x86_f80_from_bcd(rl_u128 a, rl_u128 ctl)
+{
+    (void)ctl;
+    uint64_t v = 0;
+    for (int i = 17; i >= 0; i--)
+        v = v * 10 + (uint64_t)(a >> (4 * i) & 0xF);
+    extFloat80_t z = ui64_to_extF80(v);
+    if (a >> 79 & 1)
+        z.signExp |= 0x8000;
+    return f80_bits(z);
+}
+
+/** @brief FBSTP: a rounded by RC to an integer, as 18 packed BCD digits; out of range, infinite or NaN gives IE and the BCD indefinite; a denormal source sets no DE (Zen 4). */
+rl_u128 rl_x86_f80_to_bcd(rl_u128 ra, rl_u128 ctl)
+{
+    static const rl_u128 indefinite = (rl_u128)0xFFFF << 64 | (rl_u128)UINT64_C(0xC000000000000000);
+    extFloat80_t a = f80_of(ra);
+    if (f80_unsupported(a) || f80_nan(a) || (a.signExp & 0x7FFF) == 0x7FFF)
+        return indefinite | (rl_u128)FL_IE << 96;
+    x87_begin((uint16_t)ctl, false);
+    extFloat80_t r = extF80_roundToInt(sf(a), softfloat_roundingMode, true);
+    extFloat80_t mag = r;
+    mag.signExp &= 0x7FFF;
+    uint64_t v = (mag.signExp & 0x7FFF) >= 0x3FFF + 60 ? 0 : extF80_to_ui64(mag, softfloat_round_minMag, false);
+    unsigned fl = x86_flags(softfloat_exceptionFlags) & FL_PE;
+    bool neg = (a.signExp >> 15) != 0;
+    if ((r.signExp & 0x7FFF) >= 0x3FFF + 60 || v >= UINT64_C(1000000000000000000))
+        return indefinite | (rl_u128)FL_IE << 96;
+    rl_u128 c1 = 0;
+    if (fl & FL_PE) {
+        extFloat80_t am = sf(a);
+        am.signExp &= 0x7FFF;
+        uint64_t t = extF80_to_ui64(am, softfloat_round_minMag, false);
+        if (v > t)
+            c1 = C1_BIT;
+    }
+    rl_u128 z = neg ? (rl_u128)0x8000 << 64 : 0;
+    for (int i = 0; i < 18; i++) {
+        z |= (rl_u128)(v % 10) << (4 * i);
+        v /= 10;
+    }
+    return z | (rl_u128)fl << 96 | c1;
+}

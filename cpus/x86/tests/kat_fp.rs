@@ -43,7 +43,7 @@ const FLOORS: &[(&str, usize)] = &[
     ("sse-fp", 0),
     ("cmpxchg", 48),
     ("x87-arith", 281),
-    ("x87-ldst", 982),
+    ("x87-ldst", 1034),
     ("x87-cmp", 24),
     ("x87-trans", 0),
 ];
