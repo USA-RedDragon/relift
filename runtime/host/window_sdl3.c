@@ -1409,7 +1409,9 @@ static void menu_script(void)
         if (done)
             continue;
         if (!strcmp(a, "open") || !strcmp(a, "f1"))
-            menu_toggle();
+            menu_toggle(); /* gated like the key: only a game offers the pause sheet */
+        else if ((!strcmp(a, "f2") || !strcmp(a, "f11")) && !hotkeys_on())
+            rl_log(RL_LOG_INFO, "menu", "menu.script: %s skipped: not a game", a);
         else if (!strcmp(a, "settings"))
             rl_menu_open(RL_MENU_SETTINGS, false);
         else if (!strncmp(a, "page=", 5))
