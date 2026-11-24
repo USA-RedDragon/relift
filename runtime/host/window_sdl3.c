@@ -1291,6 +1291,8 @@ static void menu_script(void)
             menu_toggle();
         else if (!strcmp(a, "settings"))
             rl_menu_open(RL_MENU_SETTINGS, false);
+        else if (!strncmp(a, "page=", 5))
+            rl_menu_show_page(a + 5);
         else if (!strcmp(a, "f2"))
             rl_menu_toggle_console_mode();
         else if (!strcmp(a, "f11"))

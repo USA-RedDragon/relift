@@ -160,7 +160,7 @@ static const rl_setting_def g_runtime_defs[] = {
         .label = "Settings screen script",
         .description = "Drives the window's settings screen by time, for tests and screenshots: comma separated "
                        "<ms>:<step> after the window opens, steps open (the pause sheet), settings, f1, f2, f11, up, "
-                       "down, left, right, accept, back, next, prev, dark, light, quit and shot=<file.png> (what "
+                       "down, left, right, accept, back, next, prev, page=<title>, dark, light, quit and shot=<file.png> (what "
                        "the window shows). Empty: off",
         .env = "RELIFT_MENU_SCRIPT",
         .audience = RL_AUDIENCE_DEBUG,
@@ -1575,7 +1575,8 @@ bool rl_settings_game_file(char *out, size_t size)
     pthread_mutex_lock(&g_lock);
     bool game = g_game && has_all_layer();
     int n = 0;
-    if (game && g_app && rl_settings_user_dir(dir, sizeof dir, g_app))
+    const char *app = g_app ? g_app : "relift";
+    if (game && rl_settings_user_dir(dir, sizeof dir, app))
         n = snprintf(out, size, "%s/games/%s/settings.json", dir, g_game);
     pthread_mutex_unlock(&g_lock);
     if (game)
@@ -2417,7 +2418,10 @@ const char *rl_settings_app(void) { return g_app; }
 bool rl_settings_user_file(char *out, size_t size)
 {
     char dir[4096];
-    if (!g_app || !rl_settings_user_dir(dir, sizeof dir, g_app))
+    /* a game named by rl_settings_set_game keeps its settings in relift's folder even when the program names no app
+       (the guests that keep their saves beside the ROM) */
+    const char *app = g_app ? g_app : g_game ? "relift" : NULL;
+    if (!app || !rl_settings_user_dir(dir, sizeof dir, app))
         return false;
     int n = snprintf(out, size, "%s/settings.json", dir);
     return n > 0 && (size_t)n < size;

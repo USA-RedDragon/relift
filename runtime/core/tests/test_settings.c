@@ -753,3 +753,39 @@ TEST(settings_android_has_no_all_games_layer)
     free(old);
     free(oldx);
 }
+
+TEST(settings_a_game_with_no_app_name_keeps_its_settings_in_relift_s_folder)
+{
+    fresh();
+    rl_settings_test_all_layer(1);
+    char home[512];
+    const char *tmp = getenv("TMPDIR");
+    snprintf(home, sizeof home, "%s/rl_noapp_XXXXXX", tmp && *tmp ? tmp : "/tmp");
+    CHECK(mkdtemp(home) != NULL);
+    char *old = getenv("HOME") ? strdup(getenv("HOME")) : NULL;
+    char *oldx = getenv("XDG_DATA_HOME") ? strdup(getenv("XDG_DATA_HOME")) : NULL;
+    setenv("HOME", home, 1);
+    unsetenv("XDG_DATA_HOME");
+    CHECK(rl_settings_app() == NULL);
+    rl_settings_set_game("gba-AXYE");
+    char game[600], all[600];
+    CHECK(rl_settings_game_file(game, sizeof game));
+    CHECK(rl_settings_all_file(all, sizeof all));
+    CHECK(strstr(game, "/relift/games/gba-AXYE/settings.json") != NULL);
+    CHECK(rl_settings_save("scale", "5"));
+    CHECK(strstr(slurp(game), "\"scale\": 5") != NULL);
+    CHECK(rl_settings_app() == NULL);
+    unlink(game);
+    char dir[600];
+    snprintf(dir, sizeof dir, "%s", game);
+    *strrchr(dir, '/') = 0;
+    remove_dirs_up_to(dir, home);
+    rmdir(home);
+    rl_settings_test_all_layer(-1);
+    if (old)
+        setenv("HOME", old, 1);
+    if (oldx)
+        setenv("XDG_DATA_HOME", oldx, 1);
+    free(old);
+    free(oldx);
+}
