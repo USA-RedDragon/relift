@@ -48,6 +48,51 @@ uint64_t tg_i386_return(rl_ctx *c, uint8_t *m, uint32_t pop)
     return ret;
 }
 
+/** @brief A stand-in for a lifted guest function: reads its cdecl arguments at esp + 4 and returns eax. */
+typedef uint32_t harness_guest_fn(rl_ctx *c, uint8_t *m);
+
+/** @brief Guest address of the first stand-in function; each takes 16 bytes. */
+#define GUEST_CODE 0x1000u
+
+static harness_guest_fn *guest_fns[64];
+static unsigned guest_nfns;
+
+/** @brief Gives fn a guest address that tg_i386_call_guest runs it at. */
+static inline uint32_t harness_guest(harness_guest_fn *fn)
+{
+    guest_fns[guest_nfns] = fn;
+    return GUEST_CODE + 16 * guest_nfns++;
+}
+
+/** @brief The 4-byte argument slot i of the running stand-in. */
+static inline uint32_t harness_arg(rl_ctx *c, uint8_t *m, unsigned i)
+{
+    uint32_t v;
+    memcpy(&v, m + c->esp + 4 + 4 * i, 4);
+    return v;
+}
+
+uint32_t tg_i386_call_guest(rl_ctx *c, uint8_t *m, uint32_t fn, const uint32_t *slots, unsigned n, uint32_t *edx)
+{
+    unsigned i = (fn - GUEST_CODE) / 16;
+    if (fn < GUEST_CODE || (fn - GUEST_CODE) % 16 || i >= guest_nfns) {
+        fprintf(stderr, "harness: call to unknown guest function %x\n", fn);
+        exit(2);
+    }
+    uint32_t saved = c->esp;
+    c->esp = ((c->esp - 4 * n) & ~15u) - 4;
+    uint32_t ret = RET_SENTINEL;
+    memcpy(m + c->esp, &ret, 4);
+    if (n)
+        memcpy(m + c->esp + 4, slots, 4 * n);
+    c->edx = 0;
+    uint32_t r = guest_fns[i](c, m);
+    c->esp = saved;
+    if (edx)
+        *edx = c->edx;
+    return r;
+}
+
 uint32_t tg_guest_alloc(size_t n)
 {
     uint32_t a = (brk_next + 15) & ~15u;
@@ -67,12 +112,12 @@ void tg_guest_free(uint32_t g, size_t n)
 
 typedef uint32_t gaddr;
 
-static gaddr galloc(size_t n)
+static inline gaddr galloc(size_t n)
 {
     return tg_guest_alloc(n);
 }
 
-static uint8_t *gp(gaddr a)
+static inline uint8_t *gp(gaddr a)
 {
     return mem + a;
 }

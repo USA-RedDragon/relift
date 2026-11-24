@@ -33,6 +33,9 @@ static uint8_t *gp(gaddr a)
 #define ZS_msg offsetof(z_stream, msg)
 #define ZS_data_type offsetof(z_stream, data_type)
 #define ZS_adler offsetof(z_stream, adler)
+#define ZS_zalloc offsetof(z_stream, zalloc)
+#define ZS_zfree offsetof(z_stream, zfree)
+#define ZS_opaque offsetof(z_stream, opaque)
 
 static uint32_t zc_zlibVersion(void) { return (uint32_t)(uintptr_t)zlibVersion(); }
 static uint32_t zc_zError(uint32_t e) { return (uint32_t)(uintptr_t)zError((int)e); }
@@ -55,6 +58,22 @@ static uint32_t zc_inflateInit_(gaddr s, gaddr v, uint32_t sz) { return (uint32_
 static uint32_t zc_inflateInit2_(gaddr s, uint32_t w, gaddr v, uint32_t sz) { return (uint32_t)inflateInit2_(P(s), (int)w, P(v), (int)sz); }
 static uint32_t zc_inflate(gaddr s, uint32_t f) { return (uint32_t)inflate(P(s), (int)f); }
 static uint32_t zc_inflateEnd(gaddr s) { return (uint32_t)inflateEnd(P(s)); }
+
+static uint32_t guest_zalloc(uint32_t opaque, uint32_t items, uint32_t size);
+static void guest_zfree(uint32_t opaque, uint32_t p);
+
+static voidpf native_alloc(voidpf op, uInt items, uInt size)
+{
+    return (voidpf)(uintptr_t)guest_zalloc((uint32_t)(uintptr_t)op, items, size);
+}
+
+static void native_free(voidpf op, voidpf p)
+{
+    guest_zfree((uint32_t)(uintptr_t)op, (uint32_t)(uintptr_t)p);
+}
+
+static uint32_t guest_alloc_fn(void) { return (uint32_t)(uintptr_t)native_alloc; }
+static uint32_t guest_free_fn(void) { return (uint32_t)(uintptr_t)native_free; }
 
 #include "zlib_scenario.h"
 

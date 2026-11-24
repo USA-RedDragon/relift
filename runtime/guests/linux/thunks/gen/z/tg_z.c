@@ -84,12 +84,193 @@ static inline void *tg_unhandle_field(uint32_t t)
     return t ? tg_unhandle(t, "record field") : NULL;
 }
 
-/** @brief A function pointer in a record field: a host function the guest got back as a token, or NULL. */
-static inline void *tg_func_field(uint32_t t, const char *fn)
+/** @brief Trampolines per callback signature. */
+#define TG_CB_POOL 16
+
+/** @brief The guest functions behind the trampolines of callback signature 0. */
+static uint32_t tgcb0_fn[TG_CB_POOL];
+
+static void * tgcb0_run(unsigned i, void * p0, unsigned int p1, unsigned int p2)
 {
-    if (t && !tg_is_handle(t))
-        tg_fail(fn, "a guest callback in a record (not supported yet)");
-    return t ? tg_unhandle(t, fn) : NULL;
+    tg_call *k = tg_current("callback");
+    uint32_t s[6], n = 0, hi = 0;
+    (void)hi;
+    s[n++] = tg_unptr(k, p0, "callback");
+    s[n++] = (uint32_t)p1;
+    s[n++] = (uint32_t)p2;
+    uint32_t r = tg_i386_call_guest(k->c, k->mem, tgcb0_fn[i], s, n, &hi);
+    (void)r;
+    return tg_ptr(k, r);
+}
+
+static void * tgcb0_0(void * p0, unsigned int p1, unsigned int p2)
+{
+    return tgcb0_run(0, p0, p1, p2);
+}
+static void * tgcb0_1(void * p0, unsigned int p1, unsigned int p2)
+{
+    return tgcb0_run(1, p0, p1, p2);
+}
+static void * tgcb0_2(void * p0, unsigned int p1, unsigned int p2)
+{
+    return tgcb0_run(2, p0, p1, p2);
+}
+static void * tgcb0_3(void * p0, unsigned int p1, unsigned int p2)
+{
+    return tgcb0_run(3, p0, p1, p2);
+}
+static void * tgcb0_4(void * p0, unsigned int p1, unsigned int p2)
+{
+    return tgcb0_run(4, p0, p1, p2);
+}
+static void * tgcb0_5(void * p0, unsigned int p1, unsigned int p2)
+{
+    return tgcb0_run(5, p0, p1, p2);
+}
+static void * tgcb0_6(void * p0, unsigned int p1, unsigned int p2)
+{
+    return tgcb0_run(6, p0, p1, p2);
+}
+static void * tgcb0_7(void * p0, unsigned int p1, unsigned int p2)
+{
+    return tgcb0_run(7, p0, p1, p2);
+}
+static void * tgcb0_8(void * p0, unsigned int p1, unsigned int p2)
+{
+    return tgcb0_run(8, p0, p1, p2);
+}
+static void * tgcb0_9(void * p0, unsigned int p1, unsigned int p2)
+{
+    return tgcb0_run(9, p0, p1, p2);
+}
+static void * tgcb0_10(void * p0, unsigned int p1, unsigned int p2)
+{
+    return tgcb0_run(10, p0, p1, p2);
+}
+static void * tgcb0_11(void * p0, unsigned int p1, unsigned int p2)
+{
+    return tgcb0_run(11, p0, p1, p2);
+}
+static void * tgcb0_12(void * p0, unsigned int p1, unsigned int p2)
+{
+    return tgcb0_run(12, p0, p1, p2);
+}
+static void * tgcb0_13(void * p0, unsigned int p1, unsigned int p2)
+{
+    return tgcb0_run(13, p0, p1, p2);
+}
+static void * tgcb0_14(void * p0, unsigned int p1, unsigned int p2)
+{
+    return tgcb0_run(14, p0, p1, p2);
+}
+static void * tgcb0_15(void * p0, unsigned int p1, unsigned int p2)
+{
+    return tgcb0_run(15, p0, p1, p2);
+}
+
+static void *const tgcb0_tramp[TG_CB_POOL] = {(void *)tgcb0_0, (void *)tgcb0_1, (void *)tgcb0_2, (void *)tgcb0_3, (void *)tgcb0_4, (void *)tgcb0_5, (void *)tgcb0_6, (void *)tgcb0_7, (void *)tgcb0_8, (void *)tgcb0_9, (void *)tgcb0_10, (void *)tgcb0_11, (void *)tgcb0_12, (void *)tgcb0_13, (void *)tgcb0_14, (void *)tgcb0_15};
+
+static void *tgcb0_bind(uint32_t g)
+{
+    return tg_cb_bind(tgcb0_fn, tgcb0_tramp, TG_CB_POOL, g, "callback signature 0");
+}
+
+static uint32_t tgcb0_unbind(const void *h)
+{
+    uint32_t g = tg_cb_guest(tgcb0_fn, tgcb0_tramp, TG_CB_POOL, h);
+    return g ? g : tg_handle(h);
+}
+
+/** @brief The guest functions behind the trampolines of callback signature 1. */
+static uint32_t tgcb1_fn[TG_CB_POOL];
+
+static void tgcb1_run(unsigned i, void * p0, void * p1)
+{
+    tg_call *k = tg_current("callback");
+    uint32_t s[4], n = 0, hi = 0;
+    (void)hi;
+    s[n++] = tg_unptr(k, p0, "callback");
+    s[n++] = tg_unptr(k, p1, "callback");
+    uint32_t r = tg_i386_call_guest(k->c, k->mem, tgcb1_fn[i], s, n, &hi);
+    (void)r;
+}
+
+static void tgcb1_0(void * p0, void * p1)
+{
+    tgcb1_run(0, p0, p1);
+}
+static void tgcb1_1(void * p0, void * p1)
+{
+    tgcb1_run(1, p0, p1);
+}
+static void tgcb1_2(void * p0, void * p1)
+{
+    tgcb1_run(2, p0, p1);
+}
+static void tgcb1_3(void * p0, void * p1)
+{
+    tgcb1_run(3, p0, p1);
+}
+static void tgcb1_4(void * p0, void * p1)
+{
+    tgcb1_run(4, p0, p1);
+}
+static void tgcb1_5(void * p0, void * p1)
+{
+    tgcb1_run(5, p0, p1);
+}
+static void tgcb1_6(void * p0, void * p1)
+{
+    tgcb1_run(6, p0, p1);
+}
+static void tgcb1_7(void * p0, void * p1)
+{
+    tgcb1_run(7, p0, p1);
+}
+static void tgcb1_8(void * p0, void * p1)
+{
+    tgcb1_run(8, p0, p1);
+}
+static void tgcb1_9(void * p0, void * p1)
+{
+    tgcb1_run(9, p0, p1);
+}
+static void tgcb1_10(void * p0, void * p1)
+{
+    tgcb1_run(10, p0, p1);
+}
+static void tgcb1_11(void * p0, void * p1)
+{
+    tgcb1_run(11, p0, p1);
+}
+static void tgcb1_12(void * p0, void * p1)
+{
+    tgcb1_run(12, p0, p1);
+}
+static void tgcb1_13(void * p0, void * p1)
+{
+    tgcb1_run(13, p0, p1);
+}
+static void tgcb1_14(void * p0, void * p1)
+{
+    tgcb1_run(14, p0, p1);
+}
+static void tgcb1_15(void * p0, void * p1)
+{
+    tgcb1_run(15, p0, p1);
+}
+
+static void *const tgcb1_tramp[TG_CB_POOL] = {(void *)tgcb1_0, (void *)tgcb1_1, (void *)tgcb1_2, (void *)tgcb1_3, (void *)tgcb1_4, (void *)tgcb1_5, (void *)tgcb1_6, (void *)tgcb1_7, (void *)tgcb1_8, (void *)tgcb1_9, (void *)tgcb1_10, (void *)tgcb1_11, (void *)tgcb1_12, (void *)tgcb1_13, (void *)tgcb1_14, (void *)tgcb1_15};
+
+static void *tgcb1_bind(uint32_t g)
+{
+    return tg_cb_bind(tgcb1_fn, tgcb1_tramp, TG_CB_POOL, g, "callback signature 1");
+}
+
+static uint32_t tgcb1_unbind(const void *h)
+{
+    uint32_t g = tg_cb_guest(tgcb1_fn, tgcb1_tramp, TG_CB_POOL, h);
+    return g ? g : tg_handle(h);
 }
 
 static void tgi_z_stream_s(tg_call *k, uint8_t *h, uint32_t g, const uint8_t *last);
@@ -137,13 +318,13 @@ static void tgi_z_stream_s(tg_call *k, uint8_t *h, uint32_t g, const uint8_t *la
     }
     if (!last || memcmp(k->mem + g + 32, last + 32, 4)) {
         {
-            void *p = tg_func_field((uint32_t)tg_ld(k->mem + g + 32, 4), "struct z_stream_s");
+            void *p = tgcb0_bind((uint32_t)tg_ld(k->mem + g + 32, 4));
             memcpy(h + 64, &p, 8);
         }
     }
     if (!last || memcmp(k->mem + g + 36, last + 36, 4)) {
         {
-            void *p = tg_func_field((uint32_t)tg_ld(k->mem + g + 36, 4), "struct z_stream_s");
+            void *p = tgcb1_bind((uint32_t)tg_ld(k->mem + g + 36, 4));
             memcpy(h + 72, &p, 8);
         }
     }
@@ -193,12 +374,12 @@ static void tgo_z_stream_s(tg_call *k, uint32_t g, const uint8_t *h)
     {
         void *p;
         memcpy(&p, h + 64, 8);
-        tg_st(k->mem + g + 32, 4, tg_handle(p));
+        tg_st(k->mem + g + 32, 4, tgcb0_unbind(p));
     }
     {
         void *p;
         memcpy(&p, h + 72, 8);
-        tg_st(k->mem + g + 36, 4, tg_handle(p));
+        tg_st(k->mem + g + 36, 4, tgcb1_unbind(p));
     }
     {
         void *p;
