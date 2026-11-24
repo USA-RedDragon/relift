@@ -25,6 +25,7 @@
 #define LEAST_DECAY 0.20
 
 static const char *const g_mode_choices[] = { "off", "stick", "delta" };
+static const char *const g_mode_labels[] = { "Off", "As the right stick", "Turns the camera" };
 
 static const rl_setting_def g_defs[] = {
     { .key = "input.mouse.mode",
@@ -35,7 +36,11 @@ static const rl_setting_def g_defs[] = {
                      "a camera itself",
       .apply = RL_APPLY_LIVE,
       .choices = g_mode_choices,
-      .nchoices = 3 },
+      .nchoices = 3,
+      .page = "Controls",
+      .order = 50,
+      .help = "What moving the mouse does in the game",
+      .choice_labels = g_mode_labels },
     { .key = "input.mouse.sensitivity",
       .type = RL_SETTING_FLOAT,
       .label = "Mouse sensitivity",
@@ -44,23 +49,34 @@ static const rl_setting_def g_defs[] = {
       .def_float = 1.0,
       .min_float = 0.1,
       .max_float = 5.0,
-      .step_float = 0.1 },
+      .step_float = 0.1,
+      .page = "Controls",
+      .order = 60,
+      .help = "How far the mouse turns the camera" },
     { .key = "input.mouse.invert_x",
       .type = RL_SETTING_BOOL,
       .label = "Flip mouse left and right",
       .description = "Moving the mouse right turns left",
-      .apply = RL_APPLY_LIVE },
+      .apply = RL_APPLY_LIVE,
+      .page = "Controls",
+      .order = 70 },
     { .key = "input.mouse.invert_y",
       .type = RL_SETTING_BOOL,
       .label = "Flip mouse up and down",
       .description = "Moving the mouse up looks down",
-      .apply = RL_APPLY_LIVE },
+      .apply = RL_APPLY_LIVE,
+      .page = "Controls",
+      .order = 80 },
     { .key = "input.mouse.capture",
       .type = RL_SETTING_BOOL,
       .label = "Capture the mouse",
       .description = "A click in the window hides and holds the mouse while something reads its motion; Escape lets it go",
       .apply = RL_APPLY_LIVE,
-      .def_int = 1 },
+      .def_int = 1,
+      .page = "Controls",
+      .order = 90,
+      .hosts = RL_HOST_DESKTOP,
+      .help = "A click hides and holds the mouse. Escape lets it go" },
 };
 
 static struct {

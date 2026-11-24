@@ -54,6 +54,34 @@ typedef enum rl_setting_apply {
     RL_APPLY_FRAME = 2
 } rl_setting_apply;
 
+/** @brief Who a settings screen shows a setting to. */
+typedef enum rl_setting_audience {
+    /** @brief Every player: on its page of the settings screen. */
+    RL_AUDIENCE_PLAYER = 0,
+    /** @brief On the settings screen's Advanced page only. */
+    RL_AUDIENCE_ADVANCED = 1,
+    /** @brief Never on the settings screen: environment, flags and settings files only. */
+    RL_AUDIENCE_DEBUG = 2
+} rl_setting_audience;
+
+/** @brief Where a value is kept. */
+typedef enum rl_setting_scope {
+    /** @brief Each game keeps its own value. */
+    RL_SCOPE_GAME = 0,
+    /** @brief One value for every game on the device, such as the graphics device. */
+    RL_SCOPE_DEVICE = 1
+} rl_setting_scope;
+
+/** @brief The hosts a settings screen shows a setting on, as bits; 0 is every host. */
+enum {
+    /** @brief Linux, macOS and Windows. */
+    RL_HOST_DESKTOP = 1u << 0,
+    /** @brief Android. */
+    RL_HOST_ANDROID = 1u << 1,
+    /** @brief iOS. */
+    RL_HOST_IOS = 1u << 2
+};
+
 /** @brief The declaration of one setting. Every pointer must outlive the run. */
 typedef struct rl_setting_def {
     /** @brief The key: lowercase letters, digits, '_' and '.'. */
@@ -90,6 +118,22 @@ typedef struct rl_setting_def {
     const char *const *choices;
     /** @brief The number of names in choices. */
     uint32_t nchoices;
+    /** @brief Who a settings screen shows it to. */
+    rl_setting_audience audience;
+    /** @brief The settings screen's page that holds it (its title, such as "Graphics"), or NULL. */
+    const char *page;
+    /** @brief Its place on the page, smallest first. */
+    int32_t order;
+    /** @brief RL_HOST_* bits of the hosts that show it; 0 is every host. */
+    uint32_t hosts;
+    /** @brief Where its value is kept. */
+    rl_setting_scope scope;
+    /** @brief One short line in player words under the label, or NULL. */
+    const char *help;
+    /** @brief The player words of each choice of an enum (nchoices of them), or NULL. */
+    const char *const *choice_labels;
+    /** @brief One short line for each choice of an enum (nchoices of them, NULL entries for none), or NULL. */
+    const char *const *choice_help;
 } rl_setting_def;
 
 /** @brief The result of setting a key. */

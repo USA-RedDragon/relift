@@ -122,6 +122,8 @@ typedef struct key_slot {
 
 static const char *const g_show_choices[] = { "auto", "always", "never" };
 
+static const char *const g_ui_input_touch_pad_show_labels[] = { "Automatic", "Always", "Never" };
+
 static const rl_setting_def g_defs[] = {
     { .key = "input.touch_pad.show",
       .type = RL_SETTING_ENUM,
@@ -129,7 +131,11 @@ static const rl_setting_def g_defs[] = {
       .description = "Automatic shows the on-screen controller only while no controller is connected",
       .apply = RL_APPLY_LIVE,
       .choices = g_show_choices,
-      .nchoices = 3 },
+      .nchoices = 3,
+      .page = "On-screen controller",
+      .order = 10,
+      .help = "Automatic shows it only while no controller is connected",
+      .choice_labels = g_ui_input_touch_pad_show_labels },
     { .key = "input.touch_pad.opacity",
       .type = RL_SETTING_INT,
       .label = "Opacity",
@@ -138,7 +144,9 @@ static const rl_setting_def g_defs[] = {
       .def_int = 45,
       .min_int = 20,
       .max_int = 100,
-      .step_int = 1 },
+      .step_int = 1,
+      .page = "On-screen controller",
+      .order = 20 },
     { .key = "input.touch_pad.size",
       .type = RL_SETTING_INT,
       .label = "Button size",
@@ -147,13 +155,18 @@ static const rl_setting_def g_defs[] = {
       .def_int = 100,
       .min_int = 70,
       .max_int = 150,
-      .step_int = 1 },
+      .step_int = 1,
+      .page = "On-screen controller",
+      .order = 30 },
     { .key = "input.touch_pad.haptics",
       .type = RL_SETTING_BOOL,
       .label = "Vibrate on press",
       .description = "A short tick when a button goes down",
       .apply = RL_APPLY_LIVE,
-      .def_int = 1 },
+      .def_int = 1,
+      .page = "On-screen controller",
+      .order = 40,
+      .hosts = RL_HOST_ANDROID | RL_HOST_IOS },
 };
 
 typedef struct input_name {
@@ -2273,6 +2286,7 @@ static void add_key(const char *key)
     k->def.key = k->key;
     k->def.type = RL_SETTING_STRING;
     k->def.label = "Layout";
+    k->def.audience = RL_AUDIENCE_DEBUG;
     k->def.description = "A place and size the layout editor saved";
     k->def.apply = RL_APPLY_LIVE;
     g.keys[g.nkeys++] = k;

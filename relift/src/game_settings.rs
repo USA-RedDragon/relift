@@ -17,7 +17,21 @@
 //! min = 1
 //! max = 4
 //! step = 1
+//!
+//! [settings.speed]
+//! type = "enum"
+//! choices = ["slow", "fast"]
+//! choice_labels = ["Slow", "Fast"]          # the player's words for each choice
+//! choice_help = ["As on the console", ""]   # one short line per choice, "" for none
+//! help = "How fast the text scrolls"        # one short line under the label
+//! page = "Game"                             # the settings screen's page that holds it
+//! order = 10                                # its place on the page, smallest first
+//! audience = "player"                       # player, advanced (the Advanced page) or debug (never shown)
+//! hosts = ["desktop", "android"]            # where the screen shows it; absent: every host
 //! ```
+//!
+//! The settings screen of every host reads only these fields, so a setting's
+//! words and place are written once, here or in its runtime declaration.
 //!
 //! A key binding's value is a comma separated list of host inputs such as
 //! `"gamepad:south,key:z"` (see docs/reference/input.md). The keys `bind.<port>.<control>`
@@ -27,7 +41,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use relift_info::{Apply, Setting, SettingKind};
+use relift_info::{Apply, Audience, Scope, Setting, SettingKind, SettingUi};
 use serde_json::Value;
 
 use crate::import::BoxError;
@@ -69,6 +83,580 @@ pub fn type_name(kind: &SettingKind) -> &'static str {
     }
 }
 
+/// The settings screen's fields of a runtime setting (its page, words and audience), equal to its C declaration.
+#[must_use]
+pub fn runtime_ui(key: &str) -> SettingUi {
+    let v = |s: &[&str]| s.iter().map(|x| (*x).to_string()).collect::<Vec<_>>();
+    let ui = |audience,
+              page: &str,
+              order,
+              hosts: &[&str],
+              scope,
+              help: &str,
+              labels: &[&str],
+              chelp: &[&str]| SettingUi {
+        choice_labels: v(labels),
+        choice_help: v(chelp),
+        audience,
+        page: page.into(),
+        order,
+        hosts: v(hosts),
+        scope,
+        help: help.into(),
+    };
+    match key {
+        "video" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
+        "language" => ui(
+            Audience::Player,
+            "Console",
+            30,
+            &["desktop"],
+            Scope::Game,
+            "The language of the game's name in the window title",
+            &[],
+            &[],
+        ),
+        "video.present_mode" => ui(
+            Audience::Player,
+            "Graphics",
+            10,
+            &[],
+            Scope::Game,
+            "How a finished picture reaches the screen",
+            &[
+                "Automatic",
+                "On",
+                "Adaptive",
+                "On, lowest delay",
+                "Fast, no tearing",
+                "Off",
+            ],
+            &[
+                "On, or the fastest way without tearing on a second screen",
+                "Wait for the screen to refresh, no tearing",
+                "A late picture shows at once. May tear without variable refresh",
+                "Wait for the refresh, but skip pictures a newer one has passed",
+                "The newest picture at each refresh, where the screen has it",
+                "Show every picture at once. May tear",
+            ],
+        ),
+        "video.fullscreen" => ui(
+            Audience::Player,
+            "Graphics",
+            30,
+            &["desktop"],
+            Scope::Game,
+            "Variable refresh (VRR) works only in fullscreen",
+            &[],
+            &[],
+        ),
+        "video.gpu_driver" => ui(
+            Audience::Player,
+            "Graphics",
+            20,
+            &["android"],
+            Scope::Game,
+            "The phone's own driver, or one you added",
+            &[],
+            &[],
+        ),
+        "gpu.math" => ui(
+            Audience::Player,
+            "Graphics",
+            40,
+            &[],
+            Scope::Game,
+            "How the game's shaders do their arithmetic on this GPU",
+            &["Exact", "Fast"],
+            &[
+                "The same picture as the console",
+                "Faster on most GPUs. The picture may differ slightly from the console's",
+            ],
+        ),
+        "picture.upscaler" => ui(
+            Audience::Player,
+            "Picture",
+            20,
+            &[],
+            Scope::Game,
+            "Makes the game's picture bigger and sharper",
+            &[
+                "Automatic",
+                "The game's own",
+                "Off",
+                "Sharp pixels",
+                "Smooth",
+                "Sharp, even pixels",
+                "Lanczos",
+                "AMD FSR 1",
+                "AMD FSR 2",
+                "AMD FSR 3",
+                "relift TAA",
+                "NVIDIA DLSS",
+            ],
+            &[
+                "The game's own where this device can run it, else the best one for this GPU",
+                "What the console does",
+                "The picture at the size the game draws it",
+                "",
+                "",
+                "",
+                "",
+                "Quick, for any GPU",
+                "Sharper over time. Needs a stronger GPU",
+                "Sharper over time. Needs a stronger GPU",
+                "Sharper over time, for any GPU",
+                "NVIDIA graphics cards only",
+            ],
+        ),
+        "picture.upscale_scale" => ui(
+            Audience::Player,
+            "Picture",
+            30,
+            &[],
+            Scope::Game,
+            "How many times bigger the upscaler makes the picture",
+            &[],
+            &[],
+        ),
+        "picture.taa_sharpness" => ui(
+            Audience::Player,
+            "Picture",
+            40,
+            &[],
+            Scope::Game,
+            "How much relift TAA sharpens the picture",
+            &[],
+            &[],
+        ),
+        "picture.aa" => ui(
+            Audience::Player,
+            "Picture",
+            50,
+            &[],
+            Scope::Game,
+            "Smooths jagged edges",
+            &["Off", "FXAA", "SMAA"],
+            &[
+                "The console's picture",
+                "Light and quick",
+                "Cleaner edges. Costs more",
+            ],
+        ),
+        "picture.aa_quality" => ui(
+            Audience::Player,
+            "Picture",
+            60,
+            &[],
+            Scope::Game,
+            "Higher finds more edges with SMAA and costs more",
+            &["Low", "Medium", "High", "Ultra"],
+            &[],
+        ),
+        "picture.filter" => ui(
+            Audience::Player,
+            "Picture",
+            70,
+            &[],
+            Scope::Game,
+            "How the picture fills the window",
+            &[
+                "Automatic",
+                "Whole steps",
+                "Fill, sharp",
+                "Fill, smooth edges",
+            ],
+            &[
+                "Whole steps where they fit, else smooth edges",
+                "Every pixel the same size, with borders",
+                "Fills the window. Some pixels wider than others",
+                "Fills the window. Every pixel the same size, edges blended",
+            ],
+        ),
+        "renderdoc.capture" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
+        "renderdoc.capture_dir" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
+        "text_entry.text" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
+        "text_entry.default" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
+        "text_entry.panel" => ui(
+            Audience::Advanced,
+            "",
+            0,
+            &[],
+            Scope::Game,
+            "When the panel for typing text shows",
+            &["Automatic", "Always", "Never"],
+            &[],
+        ),
+        "video.present_trace" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
+        "save.dir" => ui(
+            Audience::Player,
+            "Storage",
+            10,
+            &["desktop"],
+            Scope::Game,
+            "Where this game keeps its saves",
+            &[],
+            &[],
+        ),
+        "save.type" => ui(Audience::Advanced, "", 0, &[], Scope::Game, "", &[], &[]),
+        "vk.device" => ui(
+            Audience::Player,
+            "Graphics",
+            50,
+            &["desktop"],
+            Scope::Device,
+            "The GPU the games draw with, when there is more than one",
+            &[],
+            &[],
+        ),
+        "stats.every" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
+        "stats.trace" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
+        "vi.follow_display" => ui(
+            Audience::Player,
+            "Graphics",
+            60,
+            &[],
+            Scope::Game,
+            "Keeps the game's 60 Hz in step with the screen, so no picture shows twice",
+            &[],
+            &[],
+        ),
+        "vk.keep_attachments" => ui(
+            Audience::Advanced,
+            "",
+            0,
+            &[],
+            Scope::Game,
+            "",
+            &["Automatic", "On", "Off"],
+            &[],
+        ),
+        "vk.decode_bc" => ui(
+            Audience::Advanced,
+            "",
+            0,
+            &[],
+            Scope::Game,
+            "",
+            &["Automatic", "On", "Off"],
+            &[],
+        ),
+        "nvn.memory" => ui(
+            Audience::Advanced,
+            "",
+            0,
+            &[],
+            Scope::Game,
+            "",
+            &["Automatic", "Shared", "Copied", "Placed"],
+            &[],
+        ),
+        "kernel.layout" => ui(
+            Audience::Advanced,
+            "",
+            0,
+            &[],
+            Scope::Game,
+            "",
+            &["Compact", "As on the console"],
+            &[],
+        ),
+        "clock.fixed_step" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
+        "net.mode" => ui(
+            Audience::Player,
+            "Network",
+            10,
+            &[],
+            Scope::Game,
+            "Play with others nearby over your network",
+            &["Off", "Over your network"],
+            &[
+                "The game finds no one nearby",
+                "Other relift games and consoles with ldn_mitm on the same network can join",
+            ],
+        ),
+        "net.interface" => ui(
+            Audience::Player,
+            "Network",
+            20,
+            &["desktop"],
+            Scope::Game,
+            "Empty picks the first network that works",
+            &[],
+            &[],
+        ),
+        "cpu.pac" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
+        "cpu.pac_seed" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
+        "input.touch_pad.show" => ui(
+            Audience::Player,
+            "On-screen controller",
+            10,
+            &[],
+            Scope::Game,
+            "Automatic shows it only while no controller is connected",
+            &["Automatic", "Always", "Never"],
+            &[],
+        ),
+        "input.touch_pad.opacity" => ui(
+            Audience::Player,
+            "On-screen controller",
+            20,
+            &[],
+            Scope::Game,
+            "",
+            &[],
+            &[],
+        ),
+        "input.touch_pad.size" => ui(
+            Audience::Player,
+            "On-screen controller",
+            30,
+            &[],
+            Scope::Game,
+            "",
+            &[],
+            &[],
+        ),
+        "input.touch_pad.haptics" => ui(
+            Audience::Player,
+            "On-screen controller",
+            40,
+            &["android", "ios"],
+            Scope::Game,
+            "",
+            &[],
+            &[],
+        ),
+        "video.nds_layout" => ui(
+            Audience::Player,
+            "Screens",
+            10,
+            &[],
+            Scope::Game,
+            "How the two screens share the window",
+            &[
+                "Automatic",
+                "Stacked",
+                "Side by side",
+                "Large top",
+                "Large bottom",
+                "Top only",
+                "Bottom only",
+            ],
+            &[],
+        ),
+        "video.nds_displays" => ui(
+            Audience::Player,
+            "Screens",
+            20,
+            &[],
+            Scope::Game,
+            "What each display shows when there are two",
+            &[
+                "Automatic",
+                "Swapped",
+                "Top on both",
+                "Bottom on both",
+                "One display",
+            ],
+            &[],
+        ),
+        "video.nds_integer_scale" => ui(
+            Audience::Player,
+            "Screens",
+            30,
+            &[],
+            Scope::Game,
+            "Every pixel keeps its size",
+            &[],
+            &[],
+        ),
+        "video.nds_lcd_response" => ui(
+            Audience::Player,
+            "Screens",
+            40,
+            &[],
+            Scope::Game,
+            "Steady flicker effects, the way the console's slow screen shows them",
+            &[],
+            &[],
+        ),
+        "video.gb_color_correction" => ui(
+            Audience::Player,
+            "Picture",
+            10,
+            &[],
+            Scope::Game,
+            "The colors as the console's screen shows them",
+            &[],
+            &[],
+        ),
+        "n64.picture.mode" => ui(
+            Audience::Player,
+            "Picture",
+            10,
+            &[],
+            Scope::Game,
+            "Console: the console's picture. Custom: the settings below",
+            &["Console", "Custom"],
+            &[],
+        ),
+        "n64.picture.upscale" => ui(
+            Audience::Player,
+            "Picture",
+            20,
+            &[],
+            Scope::Game,
+            "Draws the 3D at a multiple of the console's resolution",
+            &["Console (1x)", "2x", "4x", "8x", "Fit the screen"],
+            &[],
+        ),
+        "n64.picture.downscale_steps" => {
+            ui(Audience::Advanced, "", 0, &[], Scope::Game, "", &[], &[])
+        }
+        "n64.picture.crop_overscan" => {
+            ui(Audience::Advanced, "", 0, &[], Scope::Game, "", &[], &[])
+        }
+        "n64.picture.deinterlace" => ui(
+            Audience::Advanced,
+            "",
+            0,
+            &[],
+            Scope::Game,
+            "",
+            &["Bob", "Weave"],
+            &[],
+        ),
+        "video.frame_cap" => ui(
+            Audience::Advanced,
+            "",
+            0,
+            &[],
+            Scope::Game,
+            "Raise it only with a mod made for a faster rate",
+            &[],
+            &[],
+        ),
+        "gpu.clock_floor" => ui(
+            Audience::Player,
+            "Graphics",
+            47,
+            &["android"],
+            Scope::Game,
+            "Keeps the GPU from slowing down mid-game",
+            &[],
+            &[],
+        ),
+        "video.render_resolution" => ui(
+            Audience::Player,
+            "Graphics",
+            46,
+            &[],
+            Scope::Game,
+            "How sharp the game draws its picture",
+            &[],
+            &[],
+        ),
+        "gpu.profile" | "gpu.profile_memory" | "present.capture" | "present.flash"
+        | "debug.gdb" | "debug.trace_fn" | "debug.gdb_wait" | "debug.snapshot"
+        | "debug.check_marks" | "debug.hang_after" => {
+            ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[])
+        }
+        "user.name" => ui(
+            Audience::Player,
+            "Console",
+            20,
+            &[],
+            Scope::Game,
+            "The name the game shows for you, also to other players",
+            &[],
+            &[],
+        ),
+        "system.console_mode" => ui(
+            Audience::Player,
+            "Graphics",
+            45,
+            &[],
+            Scope::Game,
+            "Lighter on the GPU in handheld mode, sharper on a TV",
+            &["Handheld mode", "TV mode (docked)"],
+            &[
+                "Lighter on the GPU. The picture the game draws for the console's own screen",
+                "Sharper picture. Needs a stronger GPU",
+            ],
+        ),
+        "input.mouse.mode" => ui(
+            Audience::Player,
+            "Controls",
+            50,
+            &[],
+            Scope::Game,
+            "What moving the mouse does in the game",
+            &["Off", "As the right stick", "Turns the camera"],
+            &[],
+        ),
+        "input.mouse.sensitivity" => ui(
+            Audience::Player,
+            "Controls",
+            60,
+            &[],
+            Scope::Game,
+            "How far the mouse turns the camera",
+            &[],
+            &[],
+        ),
+        "input.mouse.invert_x" => ui(
+            Audience::Player,
+            "Controls",
+            70,
+            &[],
+            Scope::Game,
+            "",
+            &[],
+            &[],
+        ),
+        "input.mouse.invert_y" => ui(
+            Audience::Player,
+            "Controls",
+            80,
+            &[],
+            Scope::Game,
+            "",
+            &[],
+            &[],
+        ),
+        "input.mouse.capture" => ui(
+            Audience::Player,
+            "Controls",
+            90,
+            &["desktop"],
+            Scope::Game,
+            "A click hides and holds the mouse. Escape lets it go",
+            &[],
+            &[],
+        ),
+        "input.prompts" => ui(
+            Audience::Player,
+            "Controls",
+            100,
+            &[],
+            Scope::Game,
+            "Which controller's buttons the game shows",
+            &[
+                "Automatic",
+                "Keyboard",
+                "Xbox",
+                "PlayStation 4",
+                "PlayStation 5",
+                "Nintendo Switch",
+                "Steam",
+            ],
+            &[],
+        ),
+        _ => SettingUi::default(),
+    }
+}
+
 /// The settings the runtime defines, as the self-description lists them.
 /// A test keeps this list equal to the declarations in `runtime/`.
 #[must_use]
@@ -80,6 +668,7 @@ pub fn runtime_settings() -> Vec<Setting> {
         apply: Apply::Start,
         default,
         kind,
+        ui: runtime_ui(key),
     };
     vec![
         s(
@@ -95,14 +684,14 @@ pub fn runtime_settings() -> Vec<Setting> {
         ),
         s(
             "language",
-            "Title language",
+            "Game name language",
             "The language of the game's window title: a language name such as AmericanEnglish or French, or a locale such as ja or fr_CA. Empty follows the host's language",
             Value::String(String::new()),
             SettingKind::String,
         ),
         s(
             "video.present_mode",
-            "Present mode",
+            "Vertical sync",
             "How the host shows a finished frame. auto: fifo for the game's own window, mailbox where the surface has it for windows on other displays. fifo: at the display's next refresh. relaxed: at once when the frame is late (a variable refresh display shows it as it arrives; a fixed one may tear). latest_ready: fifo that drops queued frames a newer one has passed. mailbox: the newest frame at each refresh. immediate: at once, may tear. A mode the surface lacks falls back to auto",
             Value::String("auto".into()),
             SettingKind::Enum {
@@ -152,7 +741,7 @@ pub fn runtime_settings() -> Vec<Setting> {
         ),
         s(
             "gpu.math",
-            "GPU float math",
+            "Shader math",
             "exact gives the console GPU's float results bit for bit; native uses this GPU's own multiply-add, special functions and denormal handling, which is faster on GPUs that are not NVIDIA's and changes the picture from the console's. Games that translate shaders read the tables of the mode chosen",
             Value::String("exact".into()),
             SettingKind::Enum {
@@ -161,7 +750,7 @@ pub fn runtime_settings() -> Vec<Setting> {
         ),
         s(
             "gpu.clock_floor",
-            "Keep GPU clock up",
+            "Minimum GPU speed",
             "Android: keeps the GPU clock up while a frame's work runs, so the GPU does not clock down between frames and stretch the next one: steadier frame times, more battery. Through VK_QCOM_queue_perf_hint on Qualcomm's driver, else an ADPF performance hint session told each frame's work time against 60 frames a second. Other hosts: no effect",
             Value::Bool(true),
             SettingKind::Bool,
@@ -219,7 +808,7 @@ pub fn runtime_settings() -> Vec<Setting> {
             apply: Apply::Live,
             ..s(
                 "picture.filter",
-                "Scaling filter",
+                "Scaling",
                 "How windows scale and sample the picture. default: the window's own scaling (whole multiples, or filling the window where a setting such as video.nds_integer_scale asks), nearest at whole multiples, sharp_bilinear above 2x when the scale is not whole, bilinear below 2x. integer: whole multiples only, sharp. nearest: fill the window, sharp uneven pixels. sharp_bilinear: fill the window with even pixels whose edges blend over one screen pixel. Anything but nearest sampling changes the picture from the console's",
                 Value::String("default".into()),
                 SettingKind::Enum {
@@ -260,7 +849,7 @@ pub fn runtime_settings() -> Vec<Setting> {
             apply: Apply::Live,
             ..s(
                 "picture.upscale_scale",
-                "Window upscale factor",
+                "Upscale size",
                 "For guests that do not upscale inside their frame: with picture.upscaler set to one of relift's upscalers, the window's picture is upscaled to this many times its size ahead of anti-aliasing and the window's own scaling",
                 Value::from(2),
                 SettingKind::Int {
@@ -274,7 +863,7 @@ pub fn runtime_settings() -> Vec<Setting> {
             apply: Apply::Live,
             ..s(
                 "picture.taa_sharpness",
-                "TAA sharpening",
+                "Sharpening",
                 "How strongly AMD's RCAS sharpens the picture the taa upscaler writes, from 0 (no sharpening pass) to 1 (its strongest). Anything but 0 changes the picture further from the console's",
                 Value::from(0.5),
                 SettingKind::Float {
@@ -387,7 +976,7 @@ pub fn runtime_settings() -> Vec<Setting> {
         ),
         s(
             "vk.device",
-            "Graphics device",
+            "Graphics card",
             "A part of the name of the host graphics device the game uses. Empty: the first device that can present",
             Value::String(String::new()),
             SettingKind::String,
@@ -430,7 +1019,7 @@ pub fn runtime_settings() -> Vec<Setting> {
         ),
         s(
             "vi.follow_display",
-            "Follow the display's refresh",
+            "Match the screen's refresh",
             "Keep the game's 60 Hz vsync in step with the display, where the host reports when it shows a frame, so no frame is shown twice or dropped when the display runs slightly off 60 Hz",
             Value::Bool(true),
             SettingKind::Bool,
@@ -480,7 +1069,7 @@ pub fn runtime_settings() -> Vec<Setting> {
         ),
         s(
             "net.interface",
-            "Local play network interface",
+            "Network for local play",
             "The host network interface (a name or one of its IPv4 addresses) local wireless play uses. Empty: the first interface that is up and has an IPv4 address that is not loopback",
             Value::String(String::new()),
             SettingKind::String,
@@ -534,11 +1123,12 @@ pub fn runtime_settings() -> Vec<Setting> {
 pub fn gb_settings() -> Vec<Setting> {
     vec![Setting {
         key: "video.gb_color_correction".into(),
-        label: "Colour correction".into(),
+        label: "Color correction".into(),
         description: "Shows the colours as the LCD of the console does. Off: the plain expansion of the 5-bit channels the game writes".into(),
         apply: Apply::Start,
         default: Value::Bool(true),
         kind: SettingKind::Bool,
+        ui: runtime_ui("video.gb_color_correction"),
     }]
 }
 
@@ -553,6 +1143,7 @@ pub fn nds_settings() -> Vec<Setting> {
         apply: Apply::Live,
         default,
         kind,
+        ui: runtime_ui(key),
     };
     vec![
         s(
@@ -613,6 +1204,7 @@ pub fn touch_pad_settings() -> Vec<Setting> {
         apply: Apply::Live,
         default,
         kind,
+        ui: runtime_ui(key),
     };
     vec![
         s(
@@ -667,6 +1259,7 @@ pub fn input_settings() -> Vec<Setting> {
         apply: Apply::Live,
         default,
         kind,
+        ui: runtime_ui(key),
     };
     let choices = |names: &[&str]| SettingKind::Enum {
         choices: names.iter().map(|n| (*n).to_string()).collect(),
@@ -821,6 +1414,13 @@ fn setting(key: &str, t: &toml::Table) -> Result<Setting, BoxError> {
         "max",
         "step",
         "choices",
+        "choice_labels",
+        "choice_help",
+        "audience",
+        "page",
+        "order",
+        "hosts",
+        "help",
     ];
     if let Some(k) = t.keys().find(|k| !known.contains(&k.as_str())) {
         return Err(format!("{what}: unknown field {k}").into());
@@ -917,6 +1517,7 @@ fn setting(key: &str, t: &toml::Table) -> Result<Setting, BoxError> {
             .into());
         }
     };
+    let ui = ui_fields(t, &kind, &what)?;
     Ok(Setting {
         key: key.to_string(),
         label: text(t, "label", &what)?,
@@ -924,6 +1525,75 @@ fn setting(key: &str, t: &toml::Table) -> Result<Setting, BoxError> {
         apply,
         default,
         kind,
+        ui,
+    })
+}
+
+fn texts(t: &toml::Table, key: &str, what: &str) -> Result<Vec<String>, BoxError> {
+    match t.get(key) {
+        None => Ok(Vec::new()),
+        Some(toml::Value::Array(a)) => a
+            .iter()
+            .map(|v| v.as_str().map(str::to_string))
+            .collect::<Option<_>>()
+            .ok_or_else(|| format!("{what}: {key} is a list of strings").into()),
+        Some(_) => Err(format!("{what}: {key} is a list of strings").into()),
+    }
+}
+
+/// The settings screen's fields of a `[settings.<key>]` table: `help`, `page`, `order`, `audience` (player,
+/// advanced or debug), `hosts` (desktop, android, ios) and, for an enum, `choice_labels` and `choice_help`.
+fn ui_fields(t: &toml::Table, kind: &SettingKind, what: &str) -> Result<SettingUi, BoxError> {
+    let audience = match text(t, "audience", what)?.as_str() {
+        "" | "player" => Audience::Player,
+        "advanced" => Audience::Advanced,
+        "debug" => Audience::Debug,
+        o => {
+            return Err(
+                format!("{what}: audience must be player, advanced or debug, not {o:?}").into(),
+            );
+        }
+    };
+    let hosts = texts(t, "hosts", what)?;
+    if let Some(h) = hosts
+        .iter()
+        .find(|h| !matches!(h.as_str(), "desktop" | "android" | "ios"))
+    {
+        return Err(format!("{what}: hosts are desktop, android or ios, not {h:?}").into());
+    }
+    let order = int(t, "order", what)?.unwrap_or(0);
+    let order = i32::try_from(order).map_err(|_| format!("{what}: order {order} is too large"))?;
+    let (choice_labels, choice_help) = (
+        texts(t, "choice_labels", what)?,
+        texts(t, "choice_help", what)?,
+    );
+    let n = match kind {
+        SettingKind::Enum { choices } => choices.len(),
+        _ if choice_labels.is_empty() && choice_help.is_empty() => 0,
+        _ => return Err(format!("{what}: choice_labels and choice_help are for an enum").into()),
+    };
+    for (name, list) in [
+        ("choice_labels", &choice_labels),
+        ("choice_help", &choice_help),
+    ] {
+        if !list.is_empty() && list.len() != n {
+            return Err(
+                format!("{what}: {name} needs one entry for each of the {n} choices").into(),
+            );
+        }
+    }
+    if choice_labels.iter().any(String::is_empty) {
+        return Err(format!("{what}: choice_labels needs words for every choice").into());
+    }
+    Ok(SettingUi {
+        choice_labels,
+        choice_help,
+        audience,
+        page: text(t, "page", what)?,
+        order,
+        hosts,
+        scope: Scope::Game,
+        help: text(t, "help", what)?,
     })
 }
 
@@ -1162,12 +1832,21 @@ pub fn generate_c(settings: &[Setting]) -> String {
     );
     for (i, d) in settings.iter().enumerate() {
         if let SettingKind::Enum { choices } = &d.kind {
-            let names: Vec<String> = choices.iter().map(|c| c_str(c)).collect();
-            let _ = writeln!(
-                s,
-                "static const char *const rl_game_choices_{i}[] = {{ {} }};",
-                names.join(", ")
-            );
+            for (name, list) in [
+                ("choices", choices),
+                ("labels", &d.ui.choice_labels),
+                ("help", &d.ui.choice_help),
+            ] {
+                if list.is_empty() {
+                    continue;
+                }
+                let names: Vec<String> = list.iter().map(|c| c_str(c)).collect();
+                let _ = writeln!(
+                    s,
+                    "static const char *const rl_game_{name}_{i}[] = {{ {} }};",
+                    names.join(", ")
+                );
+            }
         }
     }
     s.push_str("\nstatic const rl_setting_def rl_game_settings[] = {\n");
@@ -1237,6 +1916,35 @@ pub fn generate_c(settings: &[Setting]) -> String {
                     c_str(d.default.as_str().unwrap_or(""))
                 );
             }
+        }
+        let u = &d.ui;
+        match u.audience {
+            Audience::Player => {}
+            Audience::Advanced => s.push_str(", .audience = RL_AUDIENCE_ADVANCED"),
+            Audience::Debug => s.push_str(", .audience = RL_AUDIENCE_DEBUG"),
+        }
+        if !u.page.is_empty() {
+            let _ = write!(s, ", .page = {}", c_str(&u.page));
+        }
+        if u.order != 0 {
+            let _ = write!(s, ", .order = {}", u.order);
+        }
+        if !u.hosts.is_empty() {
+            let bits: Vec<String> = u
+                .hosts
+                .iter()
+                .map(|h| format!("RL_HOST_{}", h.to_ascii_uppercase()))
+                .collect();
+            let _ = write!(s, ", .hosts = {}", bits.join(" | "));
+        }
+        if !u.help.is_empty() {
+            let _ = write!(s, ", .help = {}", c_str(&u.help));
+        }
+        if !u.choice_labels.is_empty() {
+            let _ = write!(s, ", .choice_labels = rl_game_labels_{i}");
+        }
+        if !u.choice_help.is_empty() {
+            let _ = write!(s, ", .choice_help = rl_game_help_{i}");
         }
         s.push_str(" },\n");
     }
@@ -1512,6 +2220,112 @@ pub fn check_dir(dir: &Path, settings: &[Setting]) -> Result<(), BoxError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_runtime_setting_a_player_sees_has_a_page_and_words_for_its_choices() {
+        let mut all = runtime_settings();
+        all.extend(touch_pad_settings());
+        all.extend(gb_settings());
+        all.extend(nds_settings());
+        all.extend(crate::n64_picture::settings());
+        for s in &all {
+            if s.ui.audience == Audience::Player {
+                assert!(!s.ui.page.is_empty(), "{} has no page", s.key);
+                assert!(!s.label.is_empty(), "{} has no label", s.key);
+            }
+            if let SettingKind::Enum { choices } = &s.kind {
+                for list in [&s.ui.choice_labels, &s.ui.choice_help] {
+                    assert!(list.is_empty() || list.len() == choices.len(), "{}", s.key);
+                }
+                if s.ui.audience == Audience::Player {
+                    assert_eq!(
+                        s.ui.choice_labels.len(),
+                        choices.len(),
+                        "{} needs choice words",
+                        s.key
+                    );
+                }
+            }
+            for h in &s.ui.hosts {
+                assert!(
+                    matches!(h.as_str(), "desktop" | "android" | "ios"),
+                    "{}",
+                    s.key
+                );
+            }
+        }
+        let audience = |k: &str| all.iter().find(|s| s.key == k).unwrap().ui.audience;
+        for k in [
+            "renderdoc.capture",
+            "stats.every",
+            "video.present_trace",
+            "clock.fixed_step",
+            "cpu.pac",
+        ] {
+            assert_eq!(audience(k), Audience::Debug, "{k}");
+        }
+        for k in [
+            "vk.decode_bc",
+            "nvn.memory",
+            "vk.keep_attachments",
+            "kernel.layout",
+        ] {
+            assert_eq!(audience(k), Audience::Advanced, "{k}");
+        }
+        for k in [
+            "gpu.math",
+            "picture.upscaler",
+            "picture.aa",
+            "video.present_mode",
+            "net.mode",
+        ] {
+            assert_eq!(audience(k), Audience::Player, "{k}");
+        }
+    }
+
+    #[test]
+    fn a_game_setting_carries_its_screen_fields_into_the_c() {
+        let toml = r#"
+[settings.speed]
+type = "enum"
+choices = ["slow", "fast"]
+choice_labels = ["Slow", "Fast"]
+choice_help = ["As the console", ""]
+page = "Game"
+order = 5
+help = "How fast text scrolls"
+hosts = ["desktop"]
+audience = "advanced"
+"#;
+        let s = parse(toml).unwrap();
+        let u = &s[0].ui;
+        assert_eq!(u.choice_labels, ["Slow", "Fast"]);
+        assert_eq!(
+            (u.page.as_str(), u.order, u.audience),
+            ("Game", 5, Audience::Advanced)
+        );
+        assert_eq!(u.hosts, ["desktop"]);
+        let c = generate_c(&s);
+        assert!(
+            c.contains("rl_game_labels_0[] = { \"Slow\", \"Fast\" };"),
+            "{c}"
+        );
+        assert!(c.contains(
+            ".audience = RL_AUDIENCE_ADVANCED, .page = \"Game\", .order = 5, .hosts = RL_HOST_DESKTOP, .help = \"How fast text scrolls\", .choice_labels = rl_game_labels_0, .choice_help = rl_game_help_0"
+        ), "{c}");
+        for bad in [
+            "choice_labels = [\"Slow\"]",
+            "audience = \"everyone\"",
+            "hosts = [\"tv\"]",
+            "choice_labels = [\"Slow\", \"\"]",
+        ] {
+            let t = format!(
+                "[settings.speed]\ntype = \"enum\"\nchoices = [\"slow\", \"fast\"]\n{bad}\n"
+            );
+            assert!(parse(&t).is_err(), "{bad}");
+        }
+        assert!(parse("[settings.on]\ntype = \"bool\"\nchoice_labels = [\"On\"]\n").is_err());
+    }
 
     #[test]
     fn a_game_boy_section_adds_the_colour_correction_after_the_runtime_ones() {

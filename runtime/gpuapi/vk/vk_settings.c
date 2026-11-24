@@ -8,6 +8,7 @@
 #include <relift/settings.h>
 
 static const char *const g_keep[] = { "auto", "on", "off" };
+static const char *const g_keep_labels[] = { "Automatic", "On", "Off" };
 
 static const rl_setting_def g_defs[] = {
     {
@@ -19,6 +20,8 @@ static const rl_setting_def g_defs[] = {
         .env = "RELIFT_VK_KEEP_ATTACHMENTS",
         .choices = g_keep,
         .nchoices = 3,
+        .audience = RL_AUDIENCE_ADVANCED,
+        .choice_labels = g_keep_labels,
     },
     {
         .key = "vk.decode_bc",
@@ -29,6 +32,8 @@ static const rl_setting_def g_defs[] = {
         .env = "RELIFT_VK_DECODE_BC",
         .choices = g_keep,
         .nchoices = 3,
+        .audience = RL_AUDIENCE_ADVANCED,
+        .choice_labels = g_keep_labels,
     },
 };
 

@@ -326,6 +326,67 @@ pub struct Setting {
     /// The type and its limits.
     #[serde(flatten)]
     pub kind: SettingKind,
+    /// How a settings screen shows it.
+    #[serde(flatten)]
+    pub ui: SettingUi,
+}
+
+/// Who a settings screen shows a setting to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Audience {
+    /// Every player, on the setting's page.
+    #[default]
+    Player,
+    /// The Advanced page only.
+    Advanced,
+    /// Never on the settings screen: environment, flags and settings files only.
+    Debug,
+}
+
+/// Where a setting's value is kept.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Scope {
+    /// Each game keeps its own value.
+    #[default]
+    Game,
+    /// One value for every game on the device.
+    Device,
+}
+
+/// How a settings screen shows a setting: the fields every settings screen (the shared one in the runtime, a
+/// launcher's) reads, so no screen defines a setting's words or place itself.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettingUi {
+    /// The player words of each choice of an enum, in the order of its choices; empty for none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choice_labels: Vec<String>,
+    /// One short line for each choice of an enum (empty strings for none); empty for none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choice_help: Vec<String>,
+    /// Who sees it.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub audience: Audience,
+    /// The title of the page that holds it, such as `Graphics`; empty for none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub page: String,
+    /// Its place on the page, smallest first.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub order: i32,
+    /// The hosts that show it (`desktop`, `android`, `ios`); empty for every host.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hosts: Vec<String>,
+    /// Where its value is kept.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub scope: Scope,
+    /// One short line in player words under the label; empty for none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub help: String,
+}
+
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
 }
 
 /// A setting's type.
@@ -600,6 +661,7 @@ mod tests {
                 max: 4,
                 step: 1,
             },
+            ui: SettingUi::default(),
         });
         let bytes = info.to_bytes();
         let back = Info::from_bytes(&bytes).expect("parses");
@@ -662,6 +724,7 @@ mod tests {
                 apply: Apply::Start,
                 default: Value::Null,
                 kind,
+                ui: SettingUi::default(),
             };
             let v = serde_json::to_value(&s).unwrap();
             assert_eq!(v["type"], name);

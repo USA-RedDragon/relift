@@ -32,18 +32,21 @@ pub fn settings() -> Vec<Setting> {
         apply: Apply::Start,
         default,
         kind,
+        ui: crate::game_settings::runtime_ui(&format!("{PREFIX}{key}")),
     };
     let choices = |c: &[&str]| SettingKind::Enum {
         choices: c.iter().map(|s| (*s).to_string()).collect(),
     };
     let b = |key: &str, label: &str, description: &str, default: bool| {
-        s(
+        let mut d = s(
             key,
             label,
             description,
             Value::Bool(default),
             SettingKind::Bool,
-        )
+        );
+        d.ui.audience = relift_info::Audience::Advanced;
+        d
     };
     vec![
         s(
@@ -55,7 +58,7 @@ pub fn settings() -> Vec<Setting> {
         ),
         s(
             "upscale",
-            "Internal resolution",
+            "Render resolution",
             "The RDP draws at this multiple of the console's resolution; auto picks the one whose picture is nearest the screen's height. Above 1x it changes the picture from the console's",
             Value::String("1x".into()),
             choices(&["1x", "2x", "4x", "8x", "auto"]),

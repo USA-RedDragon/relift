@@ -275,6 +275,7 @@ static void declare_setting(const port *p, const control *c)
         t->def.key = t->key;
         t->def.type = RL_SETTING_BINDING;
         t->def.label = "Binding";
+        t->def.page = "Controls";
         t->def.description = "";
         if (c->defaults && strlen(c->defaults) < sizeof t->defaults) {
             strcpy(t->defaults, c->defaults);
