@@ -86,6 +86,15 @@ fn rm(pre: &[u8], op: &[u8], reg: u8, imm: usize, out: &mut Vec<Form>) {
     out.push(form(&b, imm));
 }
 
+/// The memory form (at [`OPERAND`]) of an opcode.
+fn mem(pre: &[u8], op: &[u8], reg: u8, imm: usize, out: &mut Vec<Form>) {
+    let mut b = pre.to_vec();
+    b.extend_from_slice(op);
+    b.push((reg << 3) | 5);
+    b.extend_from_slice(&OPERAND.to_le_bytes());
+    out.push(form(&b, imm));
+}
+
 /// The forms of class `class`.
 pub fn forms(class: &str) -> Option<Vec<Form>> {
     let mut f = Vec::new();
@@ -213,13 +222,44 @@ pub fn forms(class: &str) -> Option<Vec<Form>> {
             f.push(form(&[0x68], 4));
             f.push(form(&[0x6A], 1));
         }
+        "lock" => {
+            const L: u8 = 0xF0;
+            for op in 0..7u8 {
+                mem(&[L], &[op * 8 + 1], 2, 0, &mut f);
+                mem(&[L], &[op * 8], 3, 0, &mut f);
+                mem(&[L, 0x66], &[op * 8 + 1], 1, 0, &mut f);
+                mem(&[L], &[0x81], op, 4, &mut f);
+                mem(&[L], &[0x83], op, 1, &mut f);
+                mem(&[L], &[0x80], op, 1, &mut f);
+            }
+            for reg in 0..2u8 {
+                mem(&[L], &[0xFF], reg, 0, &mut f);
+                mem(&[L], &[0xFE], reg, 0, &mut f);
+            }
+            for reg in 2..4u8 {
+                mem(&[L], &[0xF7], reg, 0, &mut f);
+                mem(&[L], &[0xF6], reg, 0, &mut f);
+            }
+            for op in [0xC0u8, 0xC1, 0xB0, 0xB1, 0xAB, 0xB3, 0xBB] {
+                mem(&[L], &[0x0F, op], 2, 0, &mut f);
+            }
+            for reg in 5..8u8 {
+                mem(&[L], &[0x0F, 0xBA], reg, 1, &mut f);
+            }
+            mem(&[L], &[0x0F, 0xC7], 1, 0, &mut f);
+            for op in [0x86u8, 0x87] {
+                mem(&[], &[op], 2, 0, &mut f);
+                mem(&[L], &[op], 3, 0, &mut f);
+            }
+            rm(&[L], &[0x01], 2, 0, &mut f);
+        }
         _ => return None,
     }
     Some(f)
 }
 
 /// The classes.
-pub const CLASSES: &[&str] = &["alu", "shift", "muldiv", "div", "bit", "mov"];
+pub const CLASSES: &[&str] = &["alu", "shift", "muldiv", "div", "bit", "mov", "lock"];
 
 /// Runs class `class` through `runner` and gives the vector file.
 ///
@@ -254,7 +294,7 @@ pub fn run(
                 *r = rng.value();
             }
             regs[4] = ESP;
-            if class == "bit" {
+            if class == "bit" || class == "lock" {
                 regs[2] &= 0x7F;
             }
             if class == "div" {

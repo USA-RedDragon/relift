@@ -6,10 +6,16 @@
 //! Register writes are kept in `St` and emitted when the template ends, so
 //! the model's reads see its own writes and a fault raised under a
 //! run-time condition (an IR guard) still comes before every effect.
+//!
+//! A locked instruction (a LOCK prefix, or XCHG with a memory operand) is
+//! one atomic read-modify-write: its one load is a first guess of the old
+//! value, its one store a sequentially consistent compare-and-swap against
+//! that guess, and when another thread changed the word in between, the
+//! swap fails, no register is written, and the instruction runs again.
 
-use relift_ir::{BinOp, Builder, Endian, Next, Order, Reg, Value, Width};
+use relift_ir::{BinOp, Builder, CmpOp, Endian, Next, Op, Order, Reg, Value, Width};
 
-use crate::decode::{Head, modrm_tail};
+use crate::decode::{Head, Map, modrm_tail, word};
 use crate::regs;
 
 pub use super::LiftError;
@@ -51,6 +57,21 @@ pub struct St<'a> {
     end_kind: End,
     effects: bool,
     bad: Option<&'static str>,
+    lock: Lock,
+}
+
+/// Where a locked instruction's read-modify-write stands.
+#[derive(Clone, Copy, Debug)]
+enum Lock {
+    /// Not a locked instruction.
+    No,
+    /// Locked; no load yet.
+    Armed,
+    /// Locked; loaded `old` at `addr`.
+    Loaded { addr: Value, old: Value },
+    /// Locked; the compare-and-swap of `new` at `addr` succeeded when `ok`
+    /// is 1.
+    Swapped { addr: Value, new: Value, ok: Value },
 }
 
 /// How an instruction left off.
@@ -68,6 +89,14 @@ impl<'a> St<'a> {
     /// opcode `head` has read.
     pub fn new(bytes: &'a [u8], head: Head, pc: u32) -> St<'a> {
         let op_at = head.after_opcode - 1;
+        let xchg_mem = head.map() == Map::Base
+            && matches!(head.opcode(), 0x86 | 0x87)
+            && head.modrm() >> 6 != 3;
+        let lock = if head.word & word::LOCK != 0 || xchg_mem {
+            Lock::Armed
+        } else {
+            Lock::No
+        };
         St {
             bytes,
             head,
@@ -80,6 +109,7 @@ impl<'a> St<'a> {
             end_kind: End::Normal,
             effects: false,
             bad: None,
+            lock,
         }
     }
 
@@ -355,7 +385,23 @@ impl<'a> St<'a> {
             self.bad = Some("a load under a run-time condition");
         }
         let a = Self::addr(b, a);
-        b.load(a, Width::new(n), Endian::Little, Order::Plain)
+        match self.lock {
+            Lock::Loaded { addr, old: v } | Lock::Swapped { addr, new: v, .. }
+                if same(b, addr, a) && b.width(v).bits() == n =>
+            {
+                return v;
+            }
+            _ => {}
+        }
+        let v = b.load(a, Width::new(n), Endian::Little, Order::Plain);
+        match self.lock {
+            Lock::No => {}
+            Lock::Armed => self.lock = Lock::Loaded { addr: a, old: v },
+            Lock::Loaded { .. } | Lock::Swapped { .. } => {
+                self.bad = Some("a locked instruction that loads two words");
+            }
+        }
+        v
     }
 
     /// Writes `v` at the linear address `a`.
@@ -365,7 +411,21 @@ impl<'a> St<'a> {
         }
         let a = Self::addr(b, a);
         self.effects = true;
-        b.store(a, v, Endian::Little, Order::Plain);
+        match self.lock {
+            Lock::No => b.store(a, v, Endian::Little, Order::Plain),
+            Lock::Loaded { addr, old } => {
+                if b.width(old) != b.width(v) {
+                    self.bad = Some("a locked store of another width than its load");
+                    return;
+                }
+                let seen = b.compare_swap(addr, old, v, Endian::Little, Order::SeqCst);
+                let ok = b.cmp(CmpOp::Eq, seen, old);
+                self.lock = Lock::Swapped { addr, new: v, ok };
+            }
+            Lock::Armed | Lock::Swapped { .. } => {
+                self.bad = Some("a locked store without one load before it");
+            }
+        }
     }
 
     /// Loads segment register `seg` (the model's numbering) with `sel`
@@ -448,10 +508,37 @@ impl<'a> St<'a> {
             return Err(e);
         }
         let after = self.pc.wrapping_add(self.end as u32);
+        let ok = match self.lock {
+            Lock::Swapped { ok, .. } => Some(ok),
+            Lock::Loaded { .. } if !matches!(self.end_kind, End::Normal) => None,
+            Lock::Loaded { .. } => return Err("a locked load without its store"),
+            Lock::No | Lock::Armed => None,
+        };
         for r in &self.written {
             if let Some(Some(v)) = self.cur.get(r.index()) {
-                b.set(*r, *v);
+                let v = match ok {
+                    Some(ok) => {
+                        let old = b.get(*r);
+                        b.select(ok, *v, old)
+                    }
+                    None => *v,
+                };
+                b.set(*r, v);
             }
+        }
+        if let Some(ok) = ok {
+            if self.next.is_some() || !matches!(self.end_kind, End::Normal) {
+                return Err("a locked instruction that branches or traps");
+            }
+            return Ok(Finished {
+                next: Next::Select {
+                    cond: ok,
+                    taken: u64::from(after),
+                    not_taken: u64::from(self.pc),
+                },
+                end: self.end_kind,
+                len: self.end as u32,
+            });
         }
         let next = match (self.end_kind, self.next) {
             (End::Fault(_), _) => Next::Const(u64::from(self.pc)),
@@ -475,6 +562,38 @@ impl<'a> St<'a> {
             len: self.end as u32,
         })
     }
+}
+
+/// Whether `x` and `y` are one value: the same instruction, or the same
+/// pure operation (no memory access) on operands that are one value. The
+/// templates of the group opcodes compute their memory operand's address,
+/// and read it, twice.
+fn same(b: &Builder, x: Value, y: Value) -> bool {
+    if x == y {
+        return true;
+    }
+    let (Some(ox), Some(oy)) = (b.op(x), b.op(y)) else {
+        return false;
+    };
+    let pure = matches!(
+        ox,
+        Op::Const(_)
+            | Op::Get(_)
+            | Op::Un(..)
+            | Op::Bin(..)
+            | Op::Cmp(..)
+            | Op::Select(..)
+            | Op::Ext(..)
+            | Op::Extract(..)
+            | Op::Concat(..)
+    );
+    pure && b.width(x) == b.width(y)
+        && ox.map_values(&|_| x) == oy.map_values(&|_| x)
+        && ox
+            .operands()
+            .iter()
+            .zip(oy.operands())
+            .all(|(p, q)| same(b, *p, q))
 }
 
 /// `old` with `v` written at bit `lo`.
