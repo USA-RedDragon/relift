@@ -113813,7 +113813,6 @@ pub(super) fn OpFE(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `OpFF`.
 ///
 /// Split on the word bits `0x0001c000`.
-/// 6 of 8 arms are unsupported: signature mismatch far_pointer_offset_size [Int].
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT, MEM, STATE.
 pub(super) fn OpFF(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
@@ -113822,15 +113821,678 @@ pub(super) fn OpFF(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
     let pc = u128::from(b.pc());
     match word & 0x0001c000 {
         0x00000000 => {
-            return Err(LiftError::Unsupported(ENC));
+            let s2: bool = (w & 0x100000) != 0;
+            st.used(1);
+            let s7: u128 = (w >> 8) & 0xff;
+            let s8: u128 = (s7 >> 3) & 0x7;
+            let s9: i128 = s8 as i128;
+            let s10: i128 = st.ea_seg();
+            let v11 = st.ea(b);
+            let s12: bool = s9 >= (2i128);
+            let s13: bool = s2 && s12;
+            if s13 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = s9 == (0i128);
+            let v17 = st.seg_base(b, (s10) as u32);
+            let v18 = b.bin(BinOp::Add, v11, v17);
+            let v19 = b.extract(v18, 0, Width::new(32));
+            let v20 = b.zext(v19, Width::new(64));
+            let v21 = st.load(b, v20, 32, None);
+            let v22 = b.konst(Width::new(32), 0x1);
+            let v23 = b.bin(BinOp::Add, v21, v22);
+            let v24 = b.extract(v21, 31, Width::new(1));
+            let v25 = b.konst(Width::new(1), 0x0);
+            let v26 = b.bin(BinOp::Xor, v24, v25);
+            let v27 = b.not(v26);
+            let v28 = b.extract(v23, 31, Width::new(1));
+            let v29 = b.extract(v21, 31, Width::new(1));
+            let v30 = b.bin(BinOp::Xor, v28, v29);
+            let v31 = b.and(v27, v30);
+            if s16 {
+                st.set(b, regs::OF, v31, None);
+            }
+            let v32 = b.extract(v21, 0, Width::new(4));
+            let v33 = b.konst(Width::new(1), 0x0);
+            let v34 = b.concat(v33, v32);
+            let v35 = b.konst(Width::new(5), 0x1);
+            let v36 = b.bin(BinOp::Add, v34, v35);
+            let v37 = b.extract(v36, 4, Width::new(1));
+            if s16 {
+                st.set(b, regs::AF, v37, None);
+            }
+            let v38 = b.extract(v23, 31, Width::new(1));
+            if s16 {
+                st.set(b, regs::SF, v38, None);
+            }
+            let v39 = b.konst(Width::new(1), 0x0);
+            let v40 = b.concat(v39, v23);
+            let v41 = b.konst(Width::new(33), 0x1);
+            let v42 = b.bin(BinOp::Sub, v40, v41);
+            let v43 = b.extract(v42, 32, Width::new(1));
+            if s16 {
+                st.set(b, regs::ZF, v43, None);
+            }
+            let v44 = b.extract(v23, 0, Width::new(8));
+            let v45 = b.extract(v44, 4, Width::new(4));
+            let v46 = b.extract(v44, 0, Width::new(4));
+            let v47 = b.bin(BinOp::Xor, v45, v46);
+            let v48 = b.extract(v47, 2, Width::new(2));
+            let v49 = b.extract(v47, 0, Width::new(2));
+            let v50 = b.bin(BinOp::Xor, v48, v49);
+            let v51 = b.extract(v50, 1, Width::new(1));
+            let v52 = b.extract(v50, 0, Width::new(1));
+            let v53 = b.bin(BinOp::Xor, v51, v52);
+            let v54 = b.not(v53);
+            if s16 {
+                st.set(b, regs::PF, v54, None);
+            }
+            let v55 = b.konst(Width::new(32), 0x1);
+            let v56 = b.bin(BinOp::Add, v21, v55);
+            let v57 = st.seg_base(b, (s10) as u32);
+            let v58 = b.bin(BinOp::Add, v11, v57);
+            let v59 = b.extract(v58, 0, Width::new(32));
+            let v60 = b.zext(v59, Width::new(64));
+            if s16 {
+                st.store(b, v60, v56, None);
+            }
+            let s61: bool = !s16;
+            let s62: bool = s9 == (1i128);
+            let s63: bool = s61 && s62;
+            let v64 = st.seg_base(b, (s10) as u32);
+            let v65 = b.bin(BinOp::Add, v11, v64);
+            let v66 = b.extract(v65, 0, Width::new(32));
+            let v67 = b.zext(v66, Width::new(64));
+            let v68 = st.load(b, v67, 32, None);
+            let v69 = b.konst(Width::new(32), 0x1);
+            let v70 = b.bin(BinOp::Sub, v68, v69);
+            let v71 = b.extract(v68, 31, Width::new(1));
+            let v72 = b.konst(Width::new(1), 0x0);
+            let v73 = b.bin(BinOp::Xor, v71, v72);
+            let v74 = b.extract(v70, 31, Width::new(1));
+            let v75 = b.extract(v68, 31, Width::new(1));
+            let v76 = b.bin(BinOp::Xor, v74, v75);
+            let v77 = b.and(v73, v76);
+            if s63 {
+                st.set(b, regs::OF, v77, None);
+            }
+            let v78 = b.extract(v68, 0, Width::new(4));
+            let v79 = b.konst(Width::new(1), 0x0);
+            let v80 = b.concat(v79, v78);
+            let v81 = b.konst(Width::new(5), 0x1);
+            let v82 = b.bin(BinOp::Sub, v80, v81);
+            let v83 = b.extract(v82, 4, Width::new(1));
+            if s63 {
+                st.set(b, regs::AF, v83, None);
+            }
+            let v84 = b.extract(v70, 31, Width::new(1));
+            if s63 {
+                st.set(b, regs::SF, v84, None);
+            }
+            let v85 = b.konst(Width::new(1), 0x0);
+            let v86 = b.concat(v85, v70);
+            let v87 = b.konst(Width::new(33), 0x1);
+            let v88 = b.bin(BinOp::Sub, v86, v87);
+            let v89 = b.extract(v88, 32, Width::new(1));
+            if s63 {
+                st.set(b, regs::ZF, v89, None);
+            }
+            let v90 = b.extract(v70, 0, Width::new(8));
+            let v91 = b.extract(v90, 4, Width::new(4));
+            let v92 = b.extract(v90, 0, Width::new(4));
+            let v93 = b.bin(BinOp::Xor, v91, v92);
+            let v94 = b.extract(v93, 2, Width::new(2));
+            let v95 = b.extract(v93, 0, Width::new(2));
+            let v96 = b.bin(BinOp::Xor, v94, v95);
+            let v97 = b.extract(v96, 1, Width::new(1));
+            let v98 = b.extract(v96, 0, Width::new(1));
+            let v99 = b.bin(BinOp::Xor, v97, v98);
+            let v100 = b.not(v99);
+            if s63 {
+                st.set(b, regs::PF, v100, None);
+            }
+            let v101 = b.konst(Width::new(32), 0x1);
+            let v102 = b.bin(BinOp::Sub, v68, v101);
+            let v103 = st.seg_base(b, (s10) as u32);
+            let v104 = b.bin(BinOp::Add, v11, v103);
+            let v105 = b.extract(v104, 0, Width::new(32));
+            let v106 = b.zext(v105, Width::new(64));
+            if s63 {
+                st.store(b, v106, v102, None);
+            }
+            let s107: bool = !s62;
+            let s108: bool = s61 && s107;
+            let s109: bool = s9 == (2i128);
+            let s110: bool = s108 && s109;
+            let v111 = st.seg_base(b, (s10) as u32);
+            let v112 = b.bin(BinOp::Add, v11, v111);
+            let v113 = b.extract(v112, 0, Width::new(32));
+            let v114 = b.zext(v113, Width::new(64));
+            let v115 = st.load(b, v114, 32, None);
+            let v116 = b.zext(v115, Width::new(64));
+            let s117: u128 = st.next_pc();
+            let s118: u128 = (s117 >> 0) & 0xffffffff;
+            let v119 = st.gpr(b, 4, 32, false);
+            let v120 = b.konst(Width::new(32), 0x4);
+            let v121 = b.bin(BinOp::Sub, v119, v120);
+            let v122 = st.seg_base(b, 2);
+            let v123 = b.zext(v121, Width::new(64));
+            let v124 = b.bin(BinOp::Add, v122, v123);
+            let v125 = b.konst(Width::new(32), s118);
+            if s110 {
+                st.store(b, v124, v125, None);
+            }
+            if s110 {
+                st.set_gpr(b, 4, v121, false, None);
+            }
+            if s110 {
+                st.branch(b, Target::Dynamic(v116), None);
+            }
+            let s126: bool = !s109;
+            let s127: bool = s108 && s126;
+            let s128: bool = s9 == (3i128);
+            let s129: bool = s127 && s128;
+            if s129 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s130: bool = !s128;
+            let s131: bool = s127 && s130;
+            let s132: bool = s9 == (4i128);
+            let s133: bool = s131 && s132;
+            let v134 = st.seg_base(b, (s10) as u32);
+            let v135 = b.bin(BinOp::Add, v11, v134);
+            let v136 = b.extract(v135, 0, Width::new(32));
+            let v137 = b.zext(v136, Width::new(64));
+            let v138 = st.load(b, v137, 32, None);
+            let v139 = b.zext(v138, Width::new(64));
+            if s133 {
+                st.branch(b, Target::Dynamic(v139), None);
+            }
+            let s140: bool = !s132;
+            let s141: bool = s131 && s140;
+            let s142: bool = s9 == (5i128);
+            let s143: bool = s141 && s142;
+            if s143 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s144: bool = !s142;
+            let s145: bool = s141 && s144;
+            let s146: bool = s9 == (6i128);
+            let s147: bool = s145 && s146;
+            let v148 = st.seg_base(b, (s10) as u32);
+            let v149 = b.bin(BinOp::Add, v11, v148);
+            let v150 = b.extract(v149, 0, Width::new(32));
+            let v151 = b.zext(v150, Width::new(64));
+            let v152 = st.load(b, v151, 32, None);
+            let v153 = st.gpr(b, 4, 32, false);
+            let v154 = b.konst(Width::new(32), 0x4);
+            let v155 = b.bin(BinOp::Sub, v153, v154);
+            let v156 = st.seg_base(b, 2);
+            let v157 = b.zext(v155, Width::new(64));
+            let v158 = b.bin(BinOp::Add, v156, v157);
+            if s147 {
+                st.store(b, v158, v152, None);
+            }
+            if s147 {
+                st.set_gpr(b, 4, v155, false, None);
+            }
+            let s159: bool = !s146;
+            let s160: bool = s145 && s159;
+            let s161: bool = s9 == (7i128);
+            let s162: bool = s160 && s161;
+            if s162 {
+                return Err(LiftError::Undefined(ENC));
+            }
             Ok(())
         }
         0x00004000 => {
-            return Err(LiftError::Unsupported(ENC));
+            let s2: bool = (w & 0x100000) != 0;
+            st.used(1);
+            let s7: u128 = (w >> 8) & 0xff;
+            let s8: u128 = (s7 >> 3) & 0x7;
+            let s9: i128 = s8 as i128;
+            let s10: i128 = st.ea_seg();
+            let v11 = st.ea(b);
+            let s12: bool = s9 >= (2i128);
+            let s13: bool = s2 && s12;
+            if s13 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = s9 == (0i128);
+            let v17 = st.seg_base(b, (s10) as u32);
+            let v18 = b.bin(BinOp::Add, v11, v17);
+            let v19 = b.extract(v18, 0, Width::new(32));
+            let v20 = b.zext(v19, Width::new(64));
+            let v21 = st.load(b, v20, 32, None);
+            let v22 = b.konst(Width::new(32), 0x1);
+            let v23 = b.bin(BinOp::Add, v21, v22);
+            let v24 = b.extract(v21, 31, Width::new(1));
+            let v25 = b.konst(Width::new(1), 0x0);
+            let v26 = b.bin(BinOp::Xor, v24, v25);
+            let v27 = b.not(v26);
+            let v28 = b.extract(v23, 31, Width::new(1));
+            let v29 = b.extract(v21, 31, Width::new(1));
+            let v30 = b.bin(BinOp::Xor, v28, v29);
+            let v31 = b.and(v27, v30);
+            if s16 {
+                st.set(b, regs::OF, v31, None);
+            }
+            let v32 = b.extract(v21, 0, Width::new(4));
+            let v33 = b.konst(Width::new(1), 0x0);
+            let v34 = b.concat(v33, v32);
+            let v35 = b.konst(Width::new(5), 0x1);
+            let v36 = b.bin(BinOp::Add, v34, v35);
+            let v37 = b.extract(v36, 4, Width::new(1));
+            if s16 {
+                st.set(b, regs::AF, v37, None);
+            }
+            let v38 = b.extract(v23, 31, Width::new(1));
+            if s16 {
+                st.set(b, regs::SF, v38, None);
+            }
+            let v39 = b.konst(Width::new(1), 0x0);
+            let v40 = b.concat(v39, v23);
+            let v41 = b.konst(Width::new(33), 0x1);
+            let v42 = b.bin(BinOp::Sub, v40, v41);
+            let v43 = b.extract(v42, 32, Width::new(1));
+            if s16 {
+                st.set(b, regs::ZF, v43, None);
+            }
+            let v44 = b.extract(v23, 0, Width::new(8));
+            let v45 = b.extract(v44, 4, Width::new(4));
+            let v46 = b.extract(v44, 0, Width::new(4));
+            let v47 = b.bin(BinOp::Xor, v45, v46);
+            let v48 = b.extract(v47, 2, Width::new(2));
+            let v49 = b.extract(v47, 0, Width::new(2));
+            let v50 = b.bin(BinOp::Xor, v48, v49);
+            let v51 = b.extract(v50, 1, Width::new(1));
+            let v52 = b.extract(v50, 0, Width::new(1));
+            let v53 = b.bin(BinOp::Xor, v51, v52);
+            let v54 = b.not(v53);
+            if s16 {
+                st.set(b, regs::PF, v54, None);
+            }
+            let v55 = b.konst(Width::new(32), 0x1);
+            let v56 = b.bin(BinOp::Add, v21, v55);
+            let v57 = st.seg_base(b, (s10) as u32);
+            let v58 = b.bin(BinOp::Add, v11, v57);
+            let v59 = b.extract(v58, 0, Width::new(32));
+            let v60 = b.zext(v59, Width::new(64));
+            if s16 {
+                st.store(b, v60, v56, None);
+            }
+            let s61: bool = !s16;
+            let s62: bool = s9 == (1i128);
+            let s63: bool = s61 && s62;
+            let v64 = st.seg_base(b, (s10) as u32);
+            let v65 = b.bin(BinOp::Add, v11, v64);
+            let v66 = b.extract(v65, 0, Width::new(32));
+            let v67 = b.zext(v66, Width::new(64));
+            let v68 = st.load(b, v67, 32, None);
+            let v69 = b.konst(Width::new(32), 0x1);
+            let v70 = b.bin(BinOp::Sub, v68, v69);
+            let v71 = b.extract(v68, 31, Width::new(1));
+            let v72 = b.konst(Width::new(1), 0x0);
+            let v73 = b.bin(BinOp::Xor, v71, v72);
+            let v74 = b.extract(v70, 31, Width::new(1));
+            let v75 = b.extract(v68, 31, Width::new(1));
+            let v76 = b.bin(BinOp::Xor, v74, v75);
+            let v77 = b.and(v73, v76);
+            if s63 {
+                st.set(b, regs::OF, v77, None);
+            }
+            let v78 = b.extract(v68, 0, Width::new(4));
+            let v79 = b.konst(Width::new(1), 0x0);
+            let v80 = b.concat(v79, v78);
+            let v81 = b.konst(Width::new(5), 0x1);
+            let v82 = b.bin(BinOp::Sub, v80, v81);
+            let v83 = b.extract(v82, 4, Width::new(1));
+            if s63 {
+                st.set(b, regs::AF, v83, None);
+            }
+            let v84 = b.extract(v70, 31, Width::new(1));
+            if s63 {
+                st.set(b, regs::SF, v84, None);
+            }
+            let v85 = b.konst(Width::new(1), 0x0);
+            let v86 = b.concat(v85, v70);
+            let v87 = b.konst(Width::new(33), 0x1);
+            let v88 = b.bin(BinOp::Sub, v86, v87);
+            let v89 = b.extract(v88, 32, Width::new(1));
+            if s63 {
+                st.set(b, regs::ZF, v89, None);
+            }
+            let v90 = b.extract(v70, 0, Width::new(8));
+            let v91 = b.extract(v90, 4, Width::new(4));
+            let v92 = b.extract(v90, 0, Width::new(4));
+            let v93 = b.bin(BinOp::Xor, v91, v92);
+            let v94 = b.extract(v93, 2, Width::new(2));
+            let v95 = b.extract(v93, 0, Width::new(2));
+            let v96 = b.bin(BinOp::Xor, v94, v95);
+            let v97 = b.extract(v96, 1, Width::new(1));
+            let v98 = b.extract(v96, 0, Width::new(1));
+            let v99 = b.bin(BinOp::Xor, v97, v98);
+            let v100 = b.not(v99);
+            if s63 {
+                st.set(b, regs::PF, v100, None);
+            }
+            let v101 = b.konst(Width::new(32), 0x1);
+            let v102 = b.bin(BinOp::Sub, v68, v101);
+            let v103 = st.seg_base(b, (s10) as u32);
+            let v104 = b.bin(BinOp::Add, v11, v103);
+            let v105 = b.extract(v104, 0, Width::new(32));
+            let v106 = b.zext(v105, Width::new(64));
+            if s63 {
+                st.store(b, v106, v102, None);
+            }
+            let s107: bool = !s62;
+            let s108: bool = s61 && s107;
+            let s109: bool = s9 == (2i128);
+            let s110: bool = s108 && s109;
+            let v111 = st.seg_base(b, (s10) as u32);
+            let v112 = b.bin(BinOp::Add, v11, v111);
+            let v113 = b.extract(v112, 0, Width::new(32));
+            let v114 = b.zext(v113, Width::new(64));
+            let v115 = st.load(b, v114, 32, None);
+            let v116 = b.zext(v115, Width::new(64));
+            let s117: u128 = st.next_pc();
+            let s118: u128 = (s117 >> 0) & 0xffffffff;
+            let v119 = st.gpr(b, 4, 32, false);
+            let v120 = b.konst(Width::new(32), 0x4);
+            let v121 = b.bin(BinOp::Sub, v119, v120);
+            let v122 = st.seg_base(b, 2);
+            let v123 = b.zext(v121, Width::new(64));
+            let v124 = b.bin(BinOp::Add, v122, v123);
+            let v125 = b.konst(Width::new(32), s118);
+            if s110 {
+                st.store(b, v124, v125, None);
+            }
+            if s110 {
+                st.set_gpr(b, 4, v121, false, None);
+            }
+            if s110 {
+                st.branch(b, Target::Dynamic(v116), None);
+            }
+            let s126: bool = !s109;
+            let s127: bool = s108 && s126;
+            let s128: bool = s9 == (3i128);
+            let s129: bool = s127 && s128;
+            if s129 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s130: bool = !s128;
+            let s131: bool = s127 && s130;
+            let s132: bool = s9 == (4i128);
+            let s133: bool = s131 && s132;
+            let v134 = st.seg_base(b, (s10) as u32);
+            let v135 = b.bin(BinOp::Add, v11, v134);
+            let v136 = b.extract(v135, 0, Width::new(32));
+            let v137 = b.zext(v136, Width::new(64));
+            let v138 = st.load(b, v137, 32, None);
+            let v139 = b.zext(v138, Width::new(64));
+            if s133 {
+                st.branch(b, Target::Dynamic(v139), None);
+            }
+            let s140: bool = !s132;
+            let s141: bool = s131 && s140;
+            let s142: bool = s9 == (5i128);
+            let s143: bool = s141 && s142;
+            if s143 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s144: bool = !s142;
+            let s145: bool = s141 && s144;
+            let s146: bool = s9 == (6i128);
+            let s147: bool = s145 && s146;
+            let v148 = st.seg_base(b, (s10) as u32);
+            let v149 = b.bin(BinOp::Add, v11, v148);
+            let v150 = b.extract(v149, 0, Width::new(32));
+            let v151 = b.zext(v150, Width::new(64));
+            let v152 = st.load(b, v151, 32, None);
+            let v153 = st.gpr(b, 4, 32, false);
+            let v154 = b.konst(Width::new(32), 0x4);
+            let v155 = b.bin(BinOp::Sub, v153, v154);
+            let v156 = st.seg_base(b, 2);
+            let v157 = b.zext(v155, Width::new(64));
+            let v158 = b.bin(BinOp::Add, v156, v157);
+            if s147 {
+                st.store(b, v158, v152, None);
+            }
+            if s147 {
+                st.set_gpr(b, 4, v155, false, None);
+            }
+            let s159: bool = !s146;
+            let s160: bool = s145 && s159;
+            let s161: bool = s9 == (7i128);
+            let s162: bool = s160 && s161;
+            if s162 {
+                return Err(LiftError::Undefined(ENC));
+            }
             Ok(())
         }
         0x00008000 => {
-            return Err(LiftError::Unsupported(ENC));
+            let s2: bool = (w & 0x100000) != 0;
+            st.used(1);
+            let s7: u128 = (w >> 8) & 0xff;
+            let s8: u128 = (s7 >> 3) & 0x7;
+            let s9: i128 = s8 as i128;
+            let s10: i128 = st.ea_seg();
+            let v11 = st.ea(b);
+            let s12: bool = s9 >= (2i128);
+            let s13: bool = s2 && s12;
+            if s13 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = s9 == (0i128);
+            let v17 = st.seg_base(b, (s10) as u32);
+            let v18 = b.bin(BinOp::Add, v11, v17);
+            let v19 = b.extract(v18, 0, Width::new(32));
+            let v20 = b.zext(v19, Width::new(64));
+            let v21 = st.load(b, v20, 32, None);
+            let v22 = b.konst(Width::new(32), 0x1);
+            let v23 = b.bin(BinOp::Add, v21, v22);
+            let v24 = b.extract(v21, 31, Width::new(1));
+            let v25 = b.konst(Width::new(1), 0x0);
+            let v26 = b.bin(BinOp::Xor, v24, v25);
+            let v27 = b.not(v26);
+            let v28 = b.extract(v23, 31, Width::new(1));
+            let v29 = b.extract(v21, 31, Width::new(1));
+            let v30 = b.bin(BinOp::Xor, v28, v29);
+            let v31 = b.and(v27, v30);
+            if s16 {
+                st.set(b, regs::OF, v31, None);
+            }
+            let v32 = b.extract(v21, 0, Width::new(4));
+            let v33 = b.konst(Width::new(1), 0x0);
+            let v34 = b.concat(v33, v32);
+            let v35 = b.konst(Width::new(5), 0x1);
+            let v36 = b.bin(BinOp::Add, v34, v35);
+            let v37 = b.extract(v36, 4, Width::new(1));
+            if s16 {
+                st.set(b, regs::AF, v37, None);
+            }
+            let v38 = b.extract(v23, 31, Width::new(1));
+            if s16 {
+                st.set(b, regs::SF, v38, None);
+            }
+            let v39 = b.konst(Width::new(1), 0x0);
+            let v40 = b.concat(v39, v23);
+            let v41 = b.konst(Width::new(33), 0x1);
+            let v42 = b.bin(BinOp::Sub, v40, v41);
+            let v43 = b.extract(v42, 32, Width::new(1));
+            if s16 {
+                st.set(b, regs::ZF, v43, None);
+            }
+            let v44 = b.extract(v23, 0, Width::new(8));
+            let v45 = b.extract(v44, 4, Width::new(4));
+            let v46 = b.extract(v44, 0, Width::new(4));
+            let v47 = b.bin(BinOp::Xor, v45, v46);
+            let v48 = b.extract(v47, 2, Width::new(2));
+            let v49 = b.extract(v47, 0, Width::new(2));
+            let v50 = b.bin(BinOp::Xor, v48, v49);
+            let v51 = b.extract(v50, 1, Width::new(1));
+            let v52 = b.extract(v50, 0, Width::new(1));
+            let v53 = b.bin(BinOp::Xor, v51, v52);
+            let v54 = b.not(v53);
+            if s16 {
+                st.set(b, regs::PF, v54, None);
+            }
+            let v55 = b.konst(Width::new(32), 0x1);
+            let v56 = b.bin(BinOp::Add, v21, v55);
+            let v57 = st.seg_base(b, (s10) as u32);
+            let v58 = b.bin(BinOp::Add, v11, v57);
+            let v59 = b.extract(v58, 0, Width::new(32));
+            let v60 = b.zext(v59, Width::new(64));
+            if s16 {
+                st.store(b, v60, v56, None);
+            }
+            let s61: bool = !s16;
+            let s62: bool = s9 == (1i128);
+            let s63: bool = s61 && s62;
+            let v64 = st.seg_base(b, (s10) as u32);
+            let v65 = b.bin(BinOp::Add, v11, v64);
+            let v66 = b.extract(v65, 0, Width::new(32));
+            let v67 = b.zext(v66, Width::new(64));
+            let v68 = st.load(b, v67, 32, None);
+            let v69 = b.konst(Width::new(32), 0x1);
+            let v70 = b.bin(BinOp::Sub, v68, v69);
+            let v71 = b.extract(v68, 31, Width::new(1));
+            let v72 = b.konst(Width::new(1), 0x0);
+            let v73 = b.bin(BinOp::Xor, v71, v72);
+            let v74 = b.extract(v70, 31, Width::new(1));
+            let v75 = b.extract(v68, 31, Width::new(1));
+            let v76 = b.bin(BinOp::Xor, v74, v75);
+            let v77 = b.and(v73, v76);
+            if s63 {
+                st.set(b, regs::OF, v77, None);
+            }
+            let v78 = b.extract(v68, 0, Width::new(4));
+            let v79 = b.konst(Width::new(1), 0x0);
+            let v80 = b.concat(v79, v78);
+            let v81 = b.konst(Width::new(5), 0x1);
+            let v82 = b.bin(BinOp::Sub, v80, v81);
+            let v83 = b.extract(v82, 4, Width::new(1));
+            if s63 {
+                st.set(b, regs::AF, v83, None);
+            }
+            let v84 = b.extract(v70, 31, Width::new(1));
+            if s63 {
+                st.set(b, regs::SF, v84, None);
+            }
+            let v85 = b.konst(Width::new(1), 0x0);
+            let v86 = b.concat(v85, v70);
+            let v87 = b.konst(Width::new(33), 0x1);
+            let v88 = b.bin(BinOp::Sub, v86, v87);
+            let v89 = b.extract(v88, 32, Width::new(1));
+            if s63 {
+                st.set(b, regs::ZF, v89, None);
+            }
+            let v90 = b.extract(v70, 0, Width::new(8));
+            let v91 = b.extract(v90, 4, Width::new(4));
+            let v92 = b.extract(v90, 0, Width::new(4));
+            let v93 = b.bin(BinOp::Xor, v91, v92);
+            let v94 = b.extract(v93, 2, Width::new(2));
+            let v95 = b.extract(v93, 0, Width::new(2));
+            let v96 = b.bin(BinOp::Xor, v94, v95);
+            let v97 = b.extract(v96, 1, Width::new(1));
+            let v98 = b.extract(v96, 0, Width::new(1));
+            let v99 = b.bin(BinOp::Xor, v97, v98);
+            let v100 = b.not(v99);
+            if s63 {
+                st.set(b, regs::PF, v100, None);
+            }
+            let v101 = b.konst(Width::new(32), 0x1);
+            let v102 = b.bin(BinOp::Sub, v68, v101);
+            let v103 = st.seg_base(b, (s10) as u32);
+            let v104 = b.bin(BinOp::Add, v11, v103);
+            let v105 = b.extract(v104, 0, Width::new(32));
+            let v106 = b.zext(v105, Width::new(64));
+            if s63 {
+                st.store(b, v106, v102, None);
+            }
+            let s107: bool = !s62;
+            let s108: bool = s61 && s107;
+            let s109: bool = s9 == (2i128);
+            let s110: bool = s108 && s109;
+            let v111 = st.seg_base(b, (s10) as u32);
+            let v112 = b.bin(BinOp::Add, v11, v111);
+            let v113 = b.extract(v112, 0, Width::new(32));
+            let v114 = b.zext(v113, Width::new(64));
+            let v115 = st.load(b, v114, 32, None);
+            let v116 = b.zext(v115, Width::new(64));
+            let s117: u128 = st.next_pc();
+            let s118: u128 = (s117 >> 0) & 0xffffffff;
+            let v119 = st.gpr(b, 4, 32, false);
+            let v120 = b.konst(Width::new(32), 0x4);
+            let v121 = b.bin(BinOp::Sub, v119, v120);
+            let v122 = st.seg_base(b, 2);
+            let v123 = b.zext(v121, Width::new(64));
+            let v124 = b.bin(BinOp::Add, v122, v123);
+            let v125 = b.konst(Width::new(32), s118);
+            if s110 {
+                st.store(b, v124, v125, None);
+            }
+            if s110 {
+                st.set_gpr(b, 4, v121, false, None);
+            }
+            if s110 {
+                st.branch(b, Target::Dynamic(v116), None);
+            }
+            let s126: bool = !s109;
+            let s127: bool = s108 && s126;
+            let s128: bool = s9 == (3i128);
+            let s129: bool = s127 && s128;
+            if s129 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s130: bool = !s128;
+            let s131: bool = s127 && s130;
+            let s132: bool = s9 == (4i128);
+            let s133: bool = s131 && s132;
+            let v134 = st.seg_base(b, (s10) as u32);
+            let v135 = b.bin(BinOp::Add, v11, v134);
+            let v136 = b.extract(v135, 0, Width::new(32));
+            let v137 = b.zext(v136, Width::new(64));
+            let v138 = st.load(b, v137, 32, None);
+            let v139 = b.zext(v138, Width::new(64));
+            if s133 {
+                st.branch(b, Target::Dynamic(v139), None);
+            }
+            let s140: bool = !s132;
+            let s141: bool = s131 && s140;
+            let s142: bool = s9 == (5i128);
+            let s143: bool = s141 && s142;
+            if s143 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s144: bool = !s142;
+            let s145: bool = s141 && s144;
+            let s146: bool = s9 == (6i128);
+            let s147: bool = s145 && s146;
+            let v148 = st.seg_base(b, (s10) as u32);
+            let v149 = b.bin(BinOp::Add, v11, v148);
+            let v150 = b.extract(v149, 0, Width::new(32));
+            let v151 = b.zext(v150, Width::new(64));
+            let v152 = st.load(b, v151, 32, None);
+            let v153 = st.gpr(b, 4, 32, false);
+            let v154 = b.konst(Width::new(32), 0x4);
+            let v155 = b.bin(BinOp::Sub, v153, v154);
+            let v156 = st.seg_base(b, 2);
+            let v157 = b.zext(v155, Width::new(64));
+            let v158 = b.bin(BinOp::Add, v156, v157);
+            if s147 {
+                st.store(b, v158, v152, None);
+            }
+            if s147 {
+                st.set_gpr(b, 4, v155, false, None);
+            }
+            let s159: bool = !s146;
+            let s160: bool = s145 && s159;
+            let s161: bool = s9 == (7i128);
+            let s162: bool = s160 && s161;
+            if s162 {
+                return Err(LiftError::Undefined(ENC));
+            }
             Ok(())
         }
         0x0000c000 => {
@@ -114034,15 +114696,678 @@ pub(super) fn OpFF(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             Ok(())
         }
         0x00010000 => {
-            return Err(LiftError::Unsupported(ENC));
+            let s2: bool = (w & 0x100000) != 0;
+            st.used(1);
+            let s7: u128 = (w >> 8) & 0xff;
+            let s8: u128 = (s7 >> 3) & 0x7;
+            let s9: i128 = s8 as i128;
+            let s10: i128 = st.ea_seg();
+            let v11 = st.ea(b);
+            let s12: bool = s9 >= (2i128);
+            let s13: bool = s2 && s12;
+            if s13 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = s9 == (0i128);
+            let v17 = st.seg_base(b, (s10) as u32);
+            let v18 = b.bin(BinOp::Add, v11, v17);
+            let v19 = b.extract(v18, 0, Width::new(32));
+            let v20 = b.zext(v19, Width::new(64));
+            let v21 = st.load(b, v20, 16, None);
+            let v22 = b.konst(Width::new(16), 0x1);
+            let v23 = b.bin(BinOp::Add, v21, v22);
+            let v24 = b.extract(v21, 15, Width::new(1));
+            let v25 = b.konst(Width::new(1), 0x0);
+            let v26 = b.bin(BinOp::Xor, v24, v25);
+            let v27 = b.not(v26);
+            let v28 = b.extract(v23, 15, Width::new(1));
+            let v29 = b.extract(v21, 15, Width::new(1));
+            let v30 = b.bin(BinOp::Xor, v28, v29);
+            let v31 = b.and(v27, v30);
+            if s16 {
+                st.set(b, regs::OF, v31, None);
+            }
+            let v32 = b.extract(v21, 0, Width::new(4));
+            let v33 = b.konst(Width::new(1), 0x0);
+            let v34 = b.concat(v33, v32);
+            let v35 = b.konst(Width::new(5), 0x1);
+            let v36 = b.bin(BinOp::Add, v34, v35);
+            let v37 = b.extract(v36, 4, Width::new(1));
+            if s16 {
+                st.set(b, regs::AF, v37, None);
+            }
+            let v38 = b.extract(v23, 15, Width::new(1));
+            if s16 {
+                st.set(b, regs::SF, v38, None);
+            }
+            let v39 = b.konst(Width::new(1), 0x0);
+            let v40 = b.concat(v39, v23);
+            let v41 = b.konst(Width::new(17), 0x1);
+            let v42 = b.bin(BinOp::Sub, v40, v41);
+            let v43 = b.extract(v42, 16, Width::new(1));
+            if s16 {
+                st.set(b, regs::ZF, v43, None);
+            }
+            let v44 = b.extract(v23, 0, Width::new(8));
+            let v45 = b.extract(v44, 4, Width::new(4));
+            let v46 = b.extract(v44, 0, Width::new(4));
+            let v47 = b.bin(BinOp::Xor, v45, v46);
+            let v48 = b.extract(v47, 2, Width::new(2));
+            let v49 = b.extract(v47, 0, Width::new(2));
+            let v50 = b.bin(BinOp::Xor, v48, v49);
+            let v51 = b.extract(v50, 1, Width::new(1));
+            let v52 = b.extract(v50, 0, Width::new(1));
+            let v53 = b.bin(BinOp::Xor, v51, v52);
+            let v54 = b.not(v53);
+            if s16 {
+                st.set(b, regs::PF, v54, None);
+            }
+            let v55 = b.konst(Width::new(16), 0x1);
+            let v56 = b.bin(BinOp::Add, v21, v55);
+            let v57 = st.seg_base(b, (s10) as u32);
+            let v58 = b.bin(BinOp::Add, v11, v57);
+            let v59 = b.extract(v58, 0, Width::new(32));
+            let v60 = b.zext(v59, Width::new(64));
+            if s16 {
+                st.store(b, v60, v56, None);
+            }
+            let s61: bool = !s16;
+            let s62: bool = s9 == (1i128);
+            let s63: bool = s61 && s62;
+            let v64 = st.seg_base(b, (s10) as u32);
+            let v65 = b.bin(BinOp::Add, v11, v64);
+            let v66 = b.extract(v65, 0, Width::new(32));
+            let v67 = b.zext(v66, Width::new(64));
+            let v68 = st.load(b, v67, 16, None);
+            let v69 = b.konst(Width::new(16), 0x1);
+            let v70 = b.bin(BinOp::Sub, v68, v69);
+            let v71 = b.extract(v68, 15, Width::new(1));
+            let v72 = b.konst(Width::new(1), 0x0);
+            let v73 = b.bin(BinOp::Xor, v71, v72);
+            let v74 = b.extract(v70, 15, Width::new(1));
+            let v75 = b.extract(v68, 15, Width::new(1));
+            let v76 = b.bin(BinOp::Xor, v74, v75);
+            let v77 = b.and(v73, v76);
+            if s63 {
+                st.set(b, regs::OF, v77, None);
+            }
+            let v78 = b.extract(v68, 0, Width::new(4));
+            let v79 = b.konst(Width::new(1), 0x0);
+            let v80 = b.concat(v79, v78);
+            let v81 = b.konst(Width::new(5), 0x1);
+            let v82 = b.bin(BinOp::Sub, v80, v81);
+            let v83 = b.extract(v82, 4, Width::new(1));
+            if s63 {
+                st.set(b, regs::AF, v83, None);
+            }
+            let v84 = b.extract(v70, 15, Width::new(1));
+            if s63 {
+                st.set(b, regs::SF, v84, None);
+            }
+            let v85 = b.konst(Width::new(1), 0x0);
+            let v86 = b.concat(v85, v70);
+            let v87 = b.konst(Width::new(17), 0x1);
+            let v88 = b.bin(BinOp::Sub, v86, v87);
+            let v89 = b.extract(v88, 16, Width::new(1));
+            if s63 {
+                st.set(b, regs::ZF, v89, None);
+            }
+            let v90 = b.extract(v70, 0, Width::new(8));
+            let v91 = b.extract(v90, 4, Width::new(4));
+            let v92 = b.extract(v90, 0, Width::new(4));
+            let v93 = b.bin(BinOp::Xor, v91, v92);
+            let v94 = b.extract(v93, 2, Width::new(2));
+            let v95 = b.extract(v93, 0, Width::new(2));
+            let v96 = b.bin(BinOp::Xor, v94, v95);
+            let v97 = b.extract(v96, 1, Width::new(1));
+            let v98 = b.extract(v96, 0, Width::new(1));
+            let v99 = b.bin(BinOp::Xor, v97, v98);
+            let v100 = b.not(v99);
+            if s63 {
+                st.set(b, regs::PF, v100, None);
+            }
+            let v101 = b.konst(Width::new(16), 0x1);
+            let v102 = b.bin(BinOp::Sub, v68, v101);
+            let v103 = st.seg_base(b, (s10) as u32);
+            let v104 = b.bin(BinOp::Add, v11, v103);
+            let v105 = b.extract(v104, 0, Width::new(32));
+            let v106 = b.zext(v105, Width::new(64));
+            if s63 {
+                st.store(b, v106, v102, None);
+            }
+            let s107: bool = !s62;
+            let s108: bool = s61 && s107;
+            let s109: bool = s9 == (2i128);
+            let s110: bool = s108 && s109;
+            let v111 = st.seg_base(b, (s10) as u32);
+            let v112 = b.bin(BinOp::Add, v11, v111);
+            let v113 = b.extract(v112, 0, Width::new(32));
+            let v114 = b.zext(v113, Width::new(64));
+            let v115 = st.load(b, v114, 16, None);
+            let v116 = b.zext(v115, Width::new(64));
+            let s117: u128 = st.next_pc();
+            let s118: u128 = (s117 >> 0) & 0xffff;
+            let v119 = st.gpr(b, 4, 32, false);
+            let v120 = b.konst(Width::new(32), 0x2);
+            let v121 = b.bin(BinOp::Sub, v119, v120);
+            let v122 = st.seg_base(b, 2);
+            let v123 = b.zext(v121, Width::new(64));
+            let v124 = b.bin(BinOp::Add, v122, v123);
+            let v125 = b.konst(Width::new(16), s118);
+            if s110 {
+                st.store(b, v124, v125, None);
+            }
+            if s110 {
+                st.set_gpr(b, 4, v121, false, None);
+            }
+            if s110 {
+                st.branch(b, Target::Dynamic(v116), None);
+            }
+            let s126: bool = !s109;
+            let s127: bool = s108 && s126;
+            let s128: bool = s9 == (3i128);
+            let s129: bool = s127 && s128;
+            if s129 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s130: bool = !s128;
+            let s131: bool = s127 && s130;
+            let s132: bool = s9 == (4i128);
+            let s133: bool = s131 && s132;
+            let v134 = st.seg_base(b, (s10) as u32);
+            let v135 = b.bin(BinOp::Add, v11, v134);
+            let v136 = b.extract(v135, 0, Width::new(32));
+            let v137 = b.zext(v136, Width::new(64));
+            let v138 = st.load(b, v137, 16, None);
+            let v139 = b.zext(v138, Width::new(64));
+            if s133 {
+                st.branch(b, Target::Dynamic(v139), None);
+            }
+            let s140: bool = !s132;
+            let s141: bool = s131 && s140;
+            let s142: bool = s9 == (5i128);
+            let s143: bool = s141 && s142;
+            if s143 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s144: bool = !s142;
+            let s145: bool = s141 && s144;
+            let s146: bool = s9 == (6i128);
+            let s147: bool = s145 && s146;
+            let v148 = st.seg_base(b, (s10) as u32);
+            let v149 = b.bin(BinOp::Add, v11, v148);
+            let v150 = b.extract(v149, 0, Width::new(32));
+            let v151 = b.zext(v150, Width::new(64));
+            let v152 = st.load(b, v151, 16, None);
+            let v153 = st.gpr(b, 4, 32, false);
+            let v154 = b.konst(Width::new(32), 0x2);
+            let v155 = b.bin(BinOp::Sub, v153, v154);
+            let v156 = st.seg_base(b, 2);
+            let v157 = b.zext(v155, Width::new(64));
+            let v158 = b.bin(BinOp::Add, v156, v157);
+            if s147 {
+                st.store(b, v158, v152, None);
+            }
+            if s147 {
+                st.set_gpr(b, 4, v155, false, None);
+            }
+            let s159: bool = !s146;
+            let s160: bool = s145 && s159;
+            let s161: bool = s9 == (7i128);
+            let s162: bool = s160 && s161;
+            if s162 {
+                return Err(LiftError::Undefined(ENC));
+            }
             Ok(())
         }
         0x00014000 => {
-            return Err(LiftError::Unsupported(ENC));
+            let s2: bool = (w & 0x100000) != 0;
+            st.used(1);
+            let s7: u128 = (w >> 8) & 0xff;
+            let s8: u128 = (s7 >> 3) & 0x7;
+            let s9: i128 = s8 as i128;
+            let s10: i128 = st.ea_seg();
+            let v11 = st.ea(b);
+            let s12: bool = s9 >= (2i128);
+            let s13: bool = s2 && s12;
+            if s13 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = s9 == (0i128);
+            let v17 = st.seg_base(b, (s10) as u32);
+            let v18 = b.bin(BinOp::Add, v11, v17);
+            let v19 = b.extract(v18, 0, Width::new(32));
+            let v20 = b.zext(v19, Width::new(64));
+            let v21 = st.load(b, v20, 16, None);
+            let v22 = b.konst(Width::new(16), 0x1);
+            let v23 = b.bin(BinOp::Add, v21, v22);
+            let v24 = b.extract(v21, 15, Width::new(1));
+            let v25 = b.konst(Width::new(1), 0x0);
+            let v26 = b.bin(BinOp::Xor, v24, v25);
+            let v27 = b.not(v26);
+            let v28 = b.extract(v23, 15, Width::new(1));
+            let v29 = b.extract(v21, 15, Width::new(1));
+            let v30 = b.bin(BinOp::Xor, v28, v29);
+            let v31 = b.and(v27, v30);
+            if s16 {
+                st.set(b, regs::OF, v31, None);
+            }
+            let v32 = b.extract(v21, 0, Width::new(4));
+            let v33 = b.konst(Width::new(1), 0x0);
+            let v34 = b.concat(v33, v32);
+            let v35 = b.konst(Width::new(5), 0x1);
+            let v36 = b.bin(BinOp::Add, v34, v35);
+            let v37 = b.extract(v36, 4, Width::new(1));
+            if s16 {
+                st.set(b, regs::AF, v37, None);
+            }
+            let v38 = b.extract(v23, 15, Width::new(1));
+            if s16 {
+                st.set(b, regs::SF, v38, None);
+            }
+            let v39 = b.konst(Width::new(1), 0x0);
+            let v40 = b.concat(v39, v23);
+            let v41 = b.konst(Width::new(17), 0x1);
+            let v42 = b.bin(BinOp::Sub, v40, v41);
+            let v43 = b.extract(v42, 16, Width::new(1));
+            if s16 {
+                st.set(b, regs::ZF, v43, None);
+            }
+            let v44 = b.extract(v23, 0, Width::new(8));
+            let v45 = b.extract(v44, 4, Width::new(4));
+            let v46 = b.extract(v44, 0, Width::new(4));
+            let v47 = b.bin(BinOp::Xor, v45, v46);
+            let v48 = b.extract(v47, 2, Width::new(2));
+            let v49 = b.extract(v47, 0, Width::new(2));
+            let v50 = b.bin(BinOp::Xor, v48, v49);
+            let v51 = b.extract(v50, 1, Width::new(1));
+            let v52 = b.extract(v50, 0, Width::new(1));
+            let v53 = b.bin(BinOp::Xor, v51, v52);
+            let v54 = b.not(v53);
+            if s16 {
+                st.set(b, regs::PF, v54, None);
+            }
+            let v55 = b.konst(Width::new(16), 0x1);
+            let v56 = b.bin(BinOp::Add, v21, v55);
+            let v57 = st.seg_base(b, (s10) as u32);
+            let v58 = b.bin(BinOp::Add, v11, v57);
+            let v59 = b.extract(v58, 0, Width::new(32));
+            let v60 = b.zext(v59, Width::new(64));
+            if s16 {
+                st.store(b, v60, v56, None);
+            }
+            let s61: bool = !s16;
+            let s62: bool = s9 == (1i128);
+            let s63: bool = s61 && s62;
+            let v64 = st.seg_base(b, (s10) as u32);
+            let v65 = b.bin(BinOp::Add, v11, v64);
+            let v66 = b.extract(v65, 0, Width::new(32));
+            let v67 = b.zext(v66, Width::new(64));
+            let v68 = st.load(b, v67, 16, None);
+            let v69 = b.konst(Width::new(16), 0x1);
+            let v70 = b.bin(BinOp::Sub, v68, v69);
+            let v71 = b.extract(v68, 15, Width::new(1));
+            let v72 = b.konst(Width::new(1), 0x0);
+            let v73 = b.bin(BinOp::Xor, v71, v72);
+            let v74 = b.extract(v70, 15, Width::new(1));
+            let v75 = b.extract(v68, 15, Width::new(1));
+            let v76 = b.bin(BinOp::Xor, v74, v75);
+            let v77 = b.and(v73, v76);
+            if s63 {
+                st.set(b, regs::OF, v77, None);
+            }
+            let v78 = b.extract(v68, 0, Width::new(4));
+            let v79 = b.konst(Width::new(1), 0x0);
+            let v80 = b.concat(v79, v78);
+            let v81 = b.konst(Width::new(5), 0x1);
+            let v82 = b.bin(BinOp::Sub, v80, v81);
+            let v83 = b.extract(v82, 4, Width::new(1));
+            if s63 {
+                st.set(b, regs::AF, v83, None);
+            }
+            let v84 = b.extract(v70, 15, Width::new(1));
+            if s63 {
+                st.set(b, regs::SF, v84, None);
+            }
+            let v85 = b.konst(Width::new(1), 0x0);
+            let v86 = b.concat(v85, v70);
+            let v87 = b.konst(Width::new(17), 0x1);
+            let v88 = b.bin(BinOp::Sub, v86, v87);
+            let v89 = b.extract(v88, 16, Width::new(1));
+            if s63 {
+                st.set(b, regs::ZF, v89, None);
+            }
+            let v90 = b.extract(v70, 0, Width::new(8));
+            let v91 = b.extract(v90, 4, Width::new(4));
+            let v92 = b.extract(v90, 0, Width::new(4));
+            let v93 = b.bin(BinOp::Xor, v91, v92);
+            let v94 = b.extract(v93, 2, Width::new(2));
+            let v95 = b.extract(v93, 0, Width::new(2));
+            let v96 = b.bin(BinOp::Xor, v94, v95);
+            let v97 = b.extract(v96, 1, Width::new(1));
+            let v98 = b.extract(v96, 0, Width::new(1));
+            let v99 = b.bin(BinOp::Xor, v97, v98);
+            let v100 = b.not(v99);
+            if s63 {
+                st.set(b, regs::PF, v100, None);
+            }
+            let v101 = b.konst(Width::new(16), 0x1);
+            let v102 = b.bin(BinOp::Sub, v68, v101);
+            let v103 = st.seg_base(b, (s10) as u32);
+            let v104 = b.bin(BinOp::Add, v11, v103);
+            let v105 = b.extract(v104, 0, Width::new(32));
+            let v106 = b.zext(v105, Width::new(64));
+            if s63 {
+                st.store(b, v106, v102, None);
+            }
+            let s107: bool = !s62;
+            let s108: bool = s61 && s107;
+            let s109: bool = s9 == (2i128);
+            let s110: bool = s108 && s109;
+            let v111 = st.seg_base(b, (s10) as u32);
+            let v112 = b.bin(BinOp::Add, v11, v111);
+            let v113 = b.extract(v112, 0, Width::new(32));
+            let v114 = b.zext(v113, Width::new(64));
+            let v115 = st.load(b, v114, 16, None);
+            let v116 = b.zext(v115, Width::new(64));
+            let s117: u128 = st.next_pc();
+            let s118: u128 = (s117 >> 0) & 0xffff;
+            let v119 = st.gpr(b, 4, 32, false);
+            let v120 = b.konst(Width::new(32), 0x2);
+            let v121 = b.bin(BinOp::Sub, v119, v120);
+            let v122 = st.seg_base(b, 2);
+            let v123 = b.zext(v121, Width::new(64));
+            let v124 = b.bin(BinOp::Add, v122, v123);
+            let v125 = b.konst(Width::new(16), s118);
+            if s110 {
+                st.store(b, v124, v125, None);
+            }
+            if s110 {
+                st.set_gpr(b, 4, v121, false, None);
+            }
+            if s110 {
+                st.branch(b, Target::Dynamic(v116), None);
+            }
+            let s126: bool = !s109;
+            let s127: bool = s108 && s126;
+            let s128: bool = s9 == (3i128);
+            let s129: bool = s127 && s128;
+            if s129 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s130: bool = !s128;
+            let s131: bool = s127 && s130;
+            let s132: bool = s9 == (4i128);
+            let s133: bool = s131 && s132;
+            let v134 = st.seg_base(b, (s10) as u32);
+            let v135 = b.bin(BinOp::Add, v11, v134);
+            let v136 = b.extract(v135, 0, Width::new(32));
+            let v137 = b.zext(v136, Width::new(64));
+            let v138 = st.load(b, v137, 16, None);
+            let v139 = b.zext(v138, Width::new(64));
+            if s133 {
+                st.branch(b, Target::Dynamic(v139), None);
+            }
+            let s140: bool = !s132;
+            let s141: bool = s131 && s140;
+            let s142: bool = s9 == (5i128);
+            let s143: bool = s141 && s142;
+            if s143 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s144: bool = !s142;
+            let s145: bool = s141 && s144;
+            let s146: bool = s9 == (6i128);
+            let s147: bool = s145 && s146;
+            let v148 = st.seg_base(b, (s10) as u32);
+            let v149 = b.bin(BinOp::Add, v11, v148);
+            let v150 = b.extract(v149, 0, Width::new(32));
+            let v151 = b.zext(v150, Width::new(64));
+            let v152 = st.load(b, v151, 16, None);
+            let v153 = st.gpr(b, 4, 32, false);
+            let v154 = b.konst(Width::new(32), 0x2);
+            let v155 = b.bin(BinOp::Sub, v153, v154);
+            let v156 = st.seg_base(b, 2);
+            let v157 = b.zext(v155, Width::new(64));
+            let v158 = b.bin(BinOp::Add, v156, v157);
+            if s147 {
+                st.store(b, v158, v152, None);
+            }
+            if s147 {
+                st.set_gpr(b, 4, v155, false, None);
+            }
+            let s159: bool = !s146;
+            let s160: bool = s145 && s159;
+            let s161: bool = s9 == (7i128);
+            let s162: bool = s160 && s161;
+            if s162 {
+                return Err(LiftError::Undefined(ENC));
+            }
             Ok(())
         }
         0x00018000 => {
-            return Err(LiftError::Unsupported(ENC));
+            let s2: bool = (w & 0x100000) != 0;
+            st.used(1);
+            let s7: u128 = (w >> 8) & 0xff;
+            let s8: u128 = (s7 >> 3) & 0x7;
+            let s9: i128 = s8 as i128;
+            let s10: i128 = st.ea_seg();
+            let v11 = st.ea(b);
+            let s12: bool = s9 >= (2i128);
+            let s13: bool = s2 && s12;
+            if s13 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = s9 == (0i128);
+            let v17 = st.seg_base(b, (s10) as u32);
+            let v18 = b.bin(BinOp::Add, v11, v17);
+            let v19 = b.extract(v18, 0, Width::new(32));
+            let v20 = b.zext(v19, Width::new(64));
+            let v21 = st.load(b, v20, 16, None);
+            let v22 = b.konst(Width::new(16), 0x1);
+            let v23 = b.bin(BinOp::Add, v21, v22);
+            let v24 = b.extract(v21, 15, Width::new(1));
+            let v25 = b.konst(Width::new(1), 0x0);
+            let v26 = b.bin(BinOp::Xor, v24, v25);
+            let v27 = b.not(v26);
+            let v28 = b.extract(v23, 15, Width::new(1));
+            let v29 = b.extract(v21, 15, Width::new(1));
+            let v30 = b.bin(BinOp::Xor, v28, v29);
+            let v31 = b.and(v27, v30);
+            if s16 {
+                st.set(b, regs::OF, v31, None);
+            }
+            let v32 = b.extract(v21, 0, Width::new(4));
+            let v33 = b.konst(Width::new(1), 0x0);
+            let v34 = b.concat(v33, v32);
+            let v35 = b.konst(Width::new(5), 0x1);
+            let v36 = b.bin(BinOp::Add, v34, v35);
+            let v37 = b.extract(v36, 4, Width::new(1));
+            if s16 {
+                st.set(b, regs::AF, v37, None);
+            }
+            let v38 = b.extract(v23, 15, Width::new(1));
+            if s16 {
+                st.set(b, regs::SF, v38, None);
+            }
+            let v39 = b.konst(Width::new(1), 0x0);
+            let v40 = b.concat(v39, v23);
+            let v41 = b.konst(Width::new(17), 0x1);
+            let v42 = b.bin(BinOp::Sub, v40, v41);
+            let v43 = b.extract(v42, 16, Width::new(1));
+            if s16 {
+                st.set(b, regs::ZF, v43, None);
+            }
+            let v44 = b.extract(v23, 0, Width::new(8));
+            let v45 = b.extract(v44, 4, Width::new(4));
+            let v46 = b.extract(v44, 0, Width::new(4));
+            let v47 = b.bin(BinOp::Xor, v45, v46);
+            let v48 = b.extract(v47, 2, Width::new(2));
+            let v49 = b.extract(v47, 0, Width::new(2));
+            let v50 = b.bin(BinOp::Xor, v48, v49);
+            let v51 = b.extract(v50, 1, Width::new(1));
+            let v52 = b.extract(v50, 0, Width::new(1));
+            let v53 = b.bin(BinOp::Xor, v51, v52);
+            let v54 = b.not(v53);
+            if s16 {
+                st.set(b, regs::PF, v54, None);
+            }
+            let v55 = b.konst(Width::new(16), 0x1);
+            let v56 = b.bin(BinOp::Add, v21, v55);
+            let v57 = st.seg_base(b, (s10) as u32);
+            let v58 = b.bin(BinOp::Add, v11, v57);
+            let v59 = b.extract(v58, 0, Width::new(32));
+            let v60 = b.zext(v59, Width::new(64));
+            if s16 {
+                st.store(b, v60, v56, None);
+            }
+            let s61: bool = !s16;
+            let s62: bool = s9 == (1i128);
+            let s63: bool = s61 && s62;
+            let v64 = st.seg_base(b, (s10) as u32);
+            let v65 = b.bin(BinOp::Add, v11, v64);
+            let v66 = b.extract(v65, 0, Width::new(32));
+            let v67 = b.zext(v66, Width::new(64));
+            let v68 = st.load(b, v67, 16, None);
+            let v69 = b.konst(Width::new(16), 0x1);
+            let v70 = b.bin(BinOp::Sub, v68, v69);
+            let v71 = b.extract(v68, 15, Width::new(1));
+            let v72 = b.konst(Width::new(1), 0x0);
+            let v73 = b.bin(BinOp::Xor, v71, v72);
+            let v74 = b.extract(v70, 15, Width::new(1));
+            let v75 = b.extract(v68, 15, Width::new(1));
+            let v76 = b.bin(BinOp::Xor, v74, v75);
+            let v77 = b.and(v73, v76);
+            if s63 {
+                st.set(b, regs::OF, v77, None);
+            }
+            let v78 = b.extract(v68, 0, Width::new(4));
+            let v79 = b.konst(Width::new(1), 0x0);
+            let v80 = b.concat(v79, v78);
+            let v81 = b.konst(Width::new(5), 0x1);
+            let v82 = b.bin(BinOp::Sub, v80, v81);
+            let v83 = b.extract(v82, 4, Width::new(1));
+            if s63 {
+                st.set(b, regs::AF, v83, None);
+            }
+            let v84 = b.extract(v70, 15, Width::new(1));
+            if s63 {
+                st.set(b, regs::SF, v84, None);
+            }
+            let v85 = b.konst(Width::new(1), 0x0);
+            let v86 = b.concat(v85, v70);
+            let v87 = b.konst(Width::new(17), 0x1);
+            let v88 = b.bin(BinOp::Sub, v86, v87);
+            let v89 = b.extract(v88, 16, Width::new(1));
+            if s63 {
+                st.set(b, regs::ZF, v89, None);
+            }
+            let v90 = b.extract(v70, 0, Width::new(8));
+            let v91 = b.extract(v90, 4, Width::new(4));
+            let v92 = b.extract(v90, 0, Width::new(4));
+            let v93 = b.bin(BinOp::Xor, v91, v92);
+            let v94 = b.extract(v93, 2, Width::new(2));
+            let v95 = b.extract(v93, 0, Width::new(2));
+            let v96 = b.bin(BinOp::Xor, v94, v95);
+            let v97 = b.extract(v96, 1, Width::new(1));
+            let v98 = b.extract(v96, 0, Width::new(1));
+            let v99 = b.bin(BinOp::Xor, v97, v98);
+            let v100 = b.not(v99);
+            if s63 {
+                st.set(b, regs::PF, v100, None);
+            }
+            let v101 = b.konst(Width::new(16), 0x1);
+            let v102 = b.bin(BinOp::Sub, v68, v101);
+            let v103 = st.seg_base(b, (s10) as u32);
+            let v104 = b.bin(BinOp::Add, v11, v103);
+            let v105 = b.extract(v104, 0, Width::new(32));
+            let v106 = b.zext(v105, Width::new(64));
+            if s63 {
+                st.store(b, v106, v102, None);
+            }
+            let s107: bool = !s62;
+            let s108: bool = s61 && s107;
+            let s109: bool = s9 == (2i128);
+            let s110: bool = s108 && s109;
+            let v111 = st.seg_base(b, (s10) as u32);
+            let v112 = b.bin(BinOp::Add, v11, v111);
+            let v113 = b.extract(v112, 0, Width::new(32));
+            let v114 = b.zext(v113, Width::new(64));
+            let v115 = st.load(b, v114, 16, None);
+            let v116 = b.zext(v115, Width::new(64));
+            let s117: u128 = st.next_pc();
+            let s118: u128 = (s117 >> 0) & 0xffff;
+            let v119 = st.gpr(b, 4, 32, false);
+            let v120 = b.konst(Width::new(32), 0x2);
+            let v121 = b.bin(BinOp::Sub, v119, v120);
+            let v122 = st.seg_base(b, 2);
+            let v123 = b.zext(v121, Width::new(64));
+            let v124 = b.bin(BinOp::Add, v122, v123);
+            let v125 = b.konst(Width::new(16), s118);
+            if s110 {
+                st.store(b, v124, v125, None);
+            }
+            if s110 {
+                st.set_gpr(b, 4, v121, false, None);
+            }
+            if s110 {
+                st.branch(b, Target::Dynamic(v116), None);
+            }
+            let s126: bool = !s109;
+            let s127: bool = s108 && s126;
+            let s128: bool = s9 == (3i128);
+            let s129: bool = s127 && s128;
+            if s129 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s130: bool = !s128;
+            let s131: bool = s127 && s130;
+            let s132: bool = s9 == (4i128);
+            let s133: bool = s131 && s132;
+            let v134 = st.seg_base(b, (s10) as u32);
+            let v135 = b.bin(BinOp::Add, v11, v134);
+            let v136 = b.extract(v135, 0, Width::new(32));
+            let v137 = b.zext(v136, Width::new(64));
+            let v138 = st.load(b, v137, 16, None);
+            let v139 = b.zext(v138, Width::new(64));
+            if s133 {
+                st.branch(b, Target::Dynamic(v139), None);
+            }
+            let s140: bool = !s132;
+            let s141: bool = s131 && s140;
+            let s142: bool = s9 == (5i128);
+            let s143: bool = s141 && s142;
+            if s143 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s144: bool = !s142;
+            let s145: bool = s141 && s144;
+            let s146: bool = s9 == (6i128);
+            let s147: bool = s145 && s146;
+            let v148 = st.seg_base(b, (s10) as u32);
+            let v149 = b.bin(BinOp::Add, v11, v148);
+            let v150 = b.extract(v149, 0, Width::new(32));
+            let v151 = b.zext(v150, Width::new(64));
+            let v152 = st.load(b, v151, 16, None);
+            let v153 = st.gpr(b, 4, 32, false);
+            let v154 = b.konst(Width::new(32), 0x2);
+            let v155 = b.bin(BinOp::Sub, v153, v154);
+            let v156 = st.seg_base(b, 2);
+            let v157 = b.zext(v155, Width::new(64));
+            let v158 = b.bin(BinOp::Add, v156, v157);
+            if s147 {
+                st.store(b, v158, v152, None);
+            }
+            if s147 {
+                st.set_gpr(b, 4, v155, false, None);
+            }
+            let s159: bool = !s146;
+            let s160: bool = s145 && s159;
+            let s161: bool = s9 == (7i128);
+            let s162: bool = s160 && s161;
+            if s162 {
+                return Err(LiftError::Undefined(ENC));
+            }
             Ok(())
         }
         0x0001c000 => {

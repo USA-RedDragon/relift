@@ -40,3 +40,11 @@ overload operator == = {eq_anything}
 val neq_anything = pure {_: "neq_anything"} : forall ('a : Type). ('a, 'a) -> bool
 
 overload operator != = {neq_anything}
+
+// Far CALL and far JMP through memory (FF /3, FF /5) change CS through the
+// descriptor tables, which flat 32-bit user code has no use for: they raise
+// #UD here, so the rest of group 5 (INC, DEC, near CALL and JMP, PUSH of
+// memory) lifts.
+$relift patch dispatch_group5 let (far_offset, far_selector) = read_far_pointer(far_pointer_offset_size(os), m); ==> raise_UD(); let far_offset : bits(32) = zeros(32); let far_selector : bits(16) = zeros(16);
+$relift patch dispatch_group5 exec_far_call(far_selector, far_offset, os) ==> ()
+$relift patch dispatch_group5 exec_far_jmp(far_selector, far_offset, os) ==> ()
