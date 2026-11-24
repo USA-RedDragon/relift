@@ -16,7 +16,10 @@
 # aarch64-linux-gnu-gcc), plus the program's `etc` directory when it has
 # one. TARGET=x86-linux-musl checks the i386 builds against expected.i386.*
 # (record_i386.sh), TARGET=x86_64-linux-musl the x86-64 builds against
-# expected.x86_64.* (record_x64.sh). Exit status 1 when any differs.
+# expected.x86_64.* (record_x64.sh); a `.dyn` build whose libc prints
+# something else than musl does has its own expected.x86_64.dyn.stdout. For
+# x86-64 SYSROOT is the amd64 root file system the `.dyn` programs load
+# their libraries from. Exit status 1 when any differs.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 out=${1:?usage: check.sh OUT_DIR WORK_DIR [NAME[.VARIANT]...]}
@@ -90,10 +93,12 @@ for b in $list; do
     mkdir -p "$tmp"
     (cd "$tmp" && env TMPDIR="$tmp" $envs "$exe" "$@" >"$proj/stdout" 2>"$proj/stderr")
     code=$?
-    if cmp -s "$proj/stdout" "$dir/expected$sfx.stdout" && [ "$code" = "$(cat "$dir/expected$sfx.exit")" ]; then
+    want=$dir/expected$sfx.stdout
+    [ "$sfx" = .x86_64 ] && [ "${b##*.}" = dyn ] && [ -f "$dir/expected.x86_64.dyn.stdout" ] && want=$dir/expected.x86_64.dyn.stdout
+    if cmp -s "$proj/stdout" "$want" && [ "$code" = "$(cat "$dir/expected$sfx.exit")" ]; then
         echo "ok   $tag"
     else
-        echo "FAIL $tag: exit $code, expected $(cat "$dir/expected$sfx.exit"); diff $proj/stdout $dir/expected$sfx.stdout"
+        echo "FAIL $tag: exit $code, expected $(cat "$dir/expected$sfx.exit"); diff $proj/stdout $want"
         failed=1
     fi
 done
