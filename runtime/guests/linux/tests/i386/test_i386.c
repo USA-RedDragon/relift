@@ -7,6 +7,7 @@
  * (runtime/cpus/x86), with handlers and thunks standing in for lifted code.
  */
 #include "abi_i386.h"
+#include "alsa.h"
 #include "arch.h"
 #include "compat.h"
 #include "hostio.h"
@@ -758,4 +759,143 @@ TEST(futex_requeue_moves_a_waiter_to_the_second_futex_where_a_wake_finds_it)
     pthread_join(th, NULL);
     CHECK_EQ(requeued, 1);
     CHECK_EQ(woke_first, 0);
+}
+
+/** @brief What the fake host kernel saw and what it answers with. */
+static struct {
+    unsigned long req;
+    uint8_t in[2048];
+    uint8_t out[2048];
+    size_t out_n;
+    int64_t rc;
+} host;
+
+static int64_t fake_host(void *ctx, unsigned long req, void *buf)
+{
+    (void)ctx;
+    host.req = req;
+    if (buf)
+        memcpy(host.in, buf, 1300);
+    if (buf && host.out_n)
+        memcpy(buf, host.out, host.out_n);
+    return host.rc;
+}
+
+static uint32_t ioc(unsigned dir, unsigned type, unsigned nr, unsigned size) { return dir << 30 | size << 16 | type << 8 | nr; }
+
+static uint64_t h64(const uint8_t *b, unsigned at)
+{
+    uint64_t v;
+    memcpy(&v, b + at, 8);
+    return v;
+}
+
+TEST(alsa_sw_params_widen_the_longs_and_the_request_number_takes_the_host_size)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    memset(&host, 0, sizeof host);
+    uint8_t g[104] = { 0 };
+    uint32_t v[] = { 1, 2, 3, 0x1000, 0, 0x2000, 0xfffffff0u, 0, 0, 0xfffffffeu };
+    memcpy(g, &v[0], 4);
+    memcpy(g + 4, &v[1], 4);
+    memcpy(g + 8, &v[2], 4);
+    for (int i = 3; i < 10; i++)
+        memcpy(g + 12 + 4 * (i - 3), &v[i], 4);
+    uint32_t proto = 0x20010, ts = 1;
+    memcpy(g + 40, &proto, 4);
+    memcpy(g + 44, &ts, 4);
+    memcpy(at(0x08049000), g, 104);
+    CHECK_EQ(lx_alsa_ioctl_with(fake_host, NULL, rl_mem_base(), ioc(3, 'A', 0x13, 104), 0x08049000), 0);
+    CHECK_EQ(host.req, ioc(3, 'A', 0x13, 136));
+    CHECK_EQ(h64(host.in, 16), 0x1000);
+    CHECK_EQ(h64(host.in, 32), 0x2000);
+    CHECK_EQ(h64(host.in, 40), 0xfffffff0u);
+    CHECK_EQ(h64(host.in, 64), 0xfffffffeu);
+    uint32_t hp;
+    memcpy(&hp, host.in + 72, 4);
+    CHECK_EQ(hp, 0x20010);
+    memcpy(&hp, host.in + 76, 4);
+    CHECK_EQ(hp, 1);
+    uint8_t answer[136] = { 0 };
+    uint64_t boundary = 0x7fffffffffffffffull;
+    memcpy(answer + 64, &boundary, 8);
+    uint64_t avail_min = 480;
+    memcpy(answer + 16, &avail_min, 8);
+    memcpy(host.out, answer, sizeof answer);
+    host.out_n = sizeof answer;
+    CHECK_EQ(lx_alsa_ioctl_with(fake_host, NULL, rl_mem_base(), ioc(3, 'A', 0x13, 104), 0x08049000), 0);
+    CHECK_EQ(rd32(0x08049000 + 12), 480);
+    CHECK_EQ(rd32(0x08049000 + 36), 0xffffffffu);
+}
+
+TEST(alsa_status_and_delay_narrow_the_hosts_longs_into_the_guests_layout)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    memset(&host, 0, sizeof host);
+    uint8_t st[152] = { 0 };
+    uint32_t state = 3;
+    memcpy(st, &state, 4);
+    uint64_t trig[2] = { 5, 6 };
+    memcpy(st + 8, trig, 16);
+    uint64_t appl = 100, hw = 200, avail = 300;
+    int64_t delay = -7;
+    memcpy(st + 40, &appl, 8);
+    memcpy(st + 48, &hw, 8);
+    memcpy(st + 56, &delay, 8);
+    memcpy(st + 64, &avail, 8);
+    uint64_t audio[2] = { 9, 10 };
+    memcpy(st + 96, audio, 16);
+    memcpy(host.out, st, sizeof st);
+    host.out_n = sizeof st;
+    CHECK_EQ(lx_alsa_ioctl_with(fake_host, NULL, rl_mem_base(), ioc(2, 'A', 0x20, 128), 0x08049000), 0);
+    CHECK_EQ(host.req, ioc(2, 'A', 0x20, 152));
+    CHECK_EQ(rd32(0x08049000), 3);
+    CHECK_EQ(rd32(0x08049000 + 8), 5);
+    CHECK_EQ(rd32(0x08049000 + 40), 100);
+    CHECK_EQ(rd32(0x08049000 + 44), 200);
+    CHECK_EQ(rd32(0x08049000 + 48), (uint32_t)-7);
+    CHECK_EQ(rd32(0x08049000 + 52), 300);
+    CHECK_EQ(rd32(0x08049000 + 72), 9);
+    memset(host.out, 0, 16);
+    int64_t d = -3;
+    memcpy(host.out, &d, 8);
+    host.out_n = 8;
+    CHECK_EQ(lx_alsa_ioctl_with(fake_host, NULL, rl_mem_base(), ioc(2, 'A', 0x21, 4), 0x08049100), 0);
+    CHECK_EQ(host.req, ioc(2, 'A', 0x21, 8));
+    CHECK_EQ(rd32(0x08049100), (uint32_t)-3);
+}
+
+TEST(alsa_writei_turns_the_guest_buffer_pointer_into_a_host_pointer_and_returns_frames)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    memset(&host, 0, sizeof host);
+    wr32(0x08049200, 0);
+    wr32(0x08049204, 0x08049400);
+    wr32(0x08049208, 64);
+    int64_t frames = 64;
+    memcpy(host.out, &frames, 8);
+    memcpy(host.out + 8, &(uint64_t){ 0 }, 8);
+    host.out_n = 24;
+    CHECK_EQ(lx_alsa_ioctl_with(fake_host, NULL, rl_mem_base(), ioc(1, 'A', 0x50, 12), 0x08049200), 0);
+    CHECK_EQ(host.req, ioc(1, 'A', 0x50, 24));
+    CHECK_EQ(h64(host.in, 16), 64);
+    CHECK_EQ(h64(host.in, 8), (uint64_t)(uintptr_t)at(0x08049400));
+}
+
+TEST(alsa_control_values_widen_by_element_type_and_unknown_requests_are_enotty)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    memset(&host, 0, sizeof host);
+    CHECK_EQ(lx_alsa_ioctl_with(fake_host, NULL, rl_mem_base(), ioc(3, 'U', 0x7f, 4), 0x08049000), -L_ENOTTY);
+    CHECK_EQ(lx_alsa_ioctl_with(fake_host, NULL, rl_mem_base(), ioc(1, 'A', 0x52, 12), 0x08049000), -L_ENOTTY);
+    CHECK_EQ(lx_alsa_ioctl_with(fake_host, NULL, rl_mem_base(), ioc(3, 'U', 0x12, 708), 0x08049000) != -L_ENOTTY, true);
+    CHECK(lx_alsa_request(ioc(3, 'U', 0x12, 708)));
+    CHECK(!lx_alsa_request(0x5413));
+    memset(&host, 0, sizeof host);
+    CHECK_EQ(lx_alsa_ioctl_with(fake_host, NULL, rl_mem_base(), ioc(2, 'A', 0x00, 4), 0x08049000), 0);
+    CHECK_EQ(host.req, ioc(2, 'A', 0x00, 4));
 }
