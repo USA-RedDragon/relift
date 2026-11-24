@@ -1,0 +1,90 @@
+libz.so.1: 54 wrapped
+  adler32
+  adler32_combine
+  adler32_z
+  compress
+  compress2
+  compress2_z
+  compressBound
+  compressBound_z
+  compress_z
+  crc32
+  crc32_combine
+  crc32_combine_gen
+  crc32_combine_op
+  crc32_z
+  deflate
+  deflateBound
+  deflateBound_z
+  deflateCopy
+  deflateEnd
+  deflateGetDictionary
+  deflateInit2_
+  deflateInit_
+  deflateParams
+  deflatePending
+  deflatePrime
+  deflateReset
+  deflateResetKeep
+  deflateSetDictionary
+  deflateTune
+  deflateUsed
+  get_crc_table
+  inflate
+  inflateCodesUsed
+  inflateCopy
+  inflateEnd
+  inflateGetDictionary
+  inflateInit2_
+  inflateInit_
+  inflateMark
+  inflatePrime
+  inflateReset
+  inflateReset2
+  inflateResetKeep
+  inflateSetDictionary
+  inflateSync
+  inflateSyncPoint
+  inflateUndermine
+  inflateValidate
+  uncompress
+  uncompress2
+  uncompress2_z
+  uncompress_z
+  zError
+  zlibVersion
+left out: 34
+  deflateSetHeader: skipped by the annotations
+  gzbuffer: skipped by the annotations
+  gzclearerr: skipped by the annotations
+  gzclose: skipped by the annotations
+  gzclose_r: skipped by the annotations
+  gzclose_w: skipped by the annotations
+  gzdirect: skipped by the annotations
+  gzdopen: skipped by the annotations
+  gzeof: skipped by the annotations
+  gzerror: skipped by the annotations
+  gzflush: skipped by the annotations
+  gzfread: skipped by the annotations
+  gzfwrite: skipped by the annotations
+  gzgetc: skipped by the annotations
+  gzgetc_: skipped by the annotations
+  gzgets: skipped by the annotations
+  gzoffset: skipped by the annotations
+  gzopen: skipped by the annotations
+  gzprintf: skipped by the annotations
+  gzputc: skipped by the annotations
+  gzputs: skipped by the annotations
+  gzread: skipped by the annotations
+  gzrewind: skipped by the annotations
+  gzseek: skipped by the annotations
+  gzsetparams: skipped by the annotations
+  gztell: skipped by the annotations
+  gzungetc: skipped by the annotations
+  gzvprintf: skipped by the annotations
+  gzwrite: skipped by the annotations
+  inflateBack: skipped by the annotations
+  inflateBackEnd: skipped by the annotations
+  inflateBackInit_: skipped by the annotations
+  inflateGetHeader: skipped by the annotations
+  zlibCompileFlags: skipped by the annotations
