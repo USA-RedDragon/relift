@@ -496,6 +496,13 @@ impl<C: Cpu> Gen<'_, C> {
     /// Bits `lo .. lo + w` of a bit vector; `lo` may be static or dynamic.
     pub fn extract(&mut self, a: &V, lo: &V, w: u32) -> R<V> {
         let a = self.defd(a);
+        // A `bits(1)` the evaluator holds as a boolean (`~` of one bit
+        // resolves to `not_bool`).
+        let a = if a.kind() == crate::value::Kind::Bool {
+            self.bitify(&a)?
+        } else {
+            a
+        };
         if let V::Int(_) | V::S(K::Int, ..) | V::D(K::Int, _) = a {
             if let V::Int(l) = lo {
                 return self.int_bits(&a, *l as u32, w);

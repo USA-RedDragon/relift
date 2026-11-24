@@ -1,0 +1,450 @@
+//! The cut line of the Sail x86 model: the functions the generator replaces
+//! with calls into the template's `St` (`cpus/x86/src/lift/rt.rs`), and the
+//! fixed configuration of 32-bit protected-mode user code.
+//!
+//! - CONFIG: protected mode, CS.D = 1, SS.B = 1, CPL 3, no system mode;
+//!   flat segments, so limit checks never fail and only FS and GS have a
+//!   base (`St::seg_base`).
+//! - DECODE: `scan_prefixes`, `fetch`, `peek_modrm`, `modrm_rm` and
+//!   `resolve_seg`. The prefixes, opcode and the byte after it come from
+//!   the template word; the escape bytes are the map's; other bytes are the
+//!   instruction's own, read at lift time (`St::byte` before the ModR/M
+//!   operand, `St::imm` after it). The ModR/M memory operand's address is
+//!   computed by `St::ea` from the SIB and displacement.
+//! - STATE: the general-purpose registers (`St::gpr`, with the legacy high
+//!   byte registers), the flags and the other registers of `regs.rs`.
+//! - MEM: `read_mem_linear` and `write_mem_linear`, little-endian loads and
+//!   stores of the linear address truncated to 32 bits.
+//! - CTRL: `RIP` and `insn_start` are the instruction's address,
+//!   `decode_pos` (read only after the last fetch) the next instruction's;
+//!   `next_rip` set to `Some(target)` is a branch.
+//! - FAULT: `throw Fault(vector, code)`: #UD refuses to lift (`Undefined`);
+//!   any other vector is a trap to the runtime, under the condition it is
+//!   raised.
+
+use std::rc::Rc;
+
+use relift_cpu_x86::decode::{Map, word};
+use relift_sail::eval::{Cpu, E, Gen, Guard, R, fail};
+use relift_sail::stage::Stage;
+use relift_sail::value::{K, V};
+
+thread_local! {
+    /// The opcode map of the template being generated.
+    pub static MAP: std::cell::Cell<Map> = const { std::cell::Cell::new(Map::Base) };
+}
+
+/// Where the next fetched byte is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Pos {
+    /// Before the instruction: the prefixes are not scanned yet.
+    #[default]
+    Start,
+    /// At this offset from the first byte after the prefixes.
+    At(u32),
+    /// At this offset after the ModR/M operand (SIB and displacement).
+    AfterEa(u32),
+}
+
+/// The x86 layer of the evaluator and its per-run state.
+#[derive(Default)]
+pub struct X86 {
+    pos: Pos,
+}
+
+/// The one-bit registers of the model and their slots in `regs.rs`.
+const FLAGS: &[(&str, &str)] = &[
+    ("CF", "CF"),
+    ("PF", "PF"),
+    ("AF", "AF"),
+    ("ZF", "ZF"),
+    ("SF", "SF"),
+    ("OF", "OF"),
+    ("DF", "DF"),
+    ("AC_flag", "AC"),
+    ("ID", "ID"),
+    ("TF", "TF"),
+    ("RF", "RF"),
+    ("NT", "NT"),
+    ("IF_flag", "IF"),
+];
+
+/// The other registers with a slot: model name, slot and width.
+const REGS: &[(&str, &str, u32)] = &[("IOPL", "IOPL", 2)];
+
+/// Functions with no effect in this configuration.
+const NOOPS: &[&str] = &[
+    "check_seg_limit",
+    "note_data_access",
+    "note_io_access",
+    "check_crossing_pages",
+];
+
+impl Cpu for X86 {
+    fn cut(_g: &mut Gen<'_, X86>, _name: &str, _a: &[V], _hint: Option<u32>) -> R<Option<V>> {
+        Ok(None)
+    }
+
+    fn cut_resolved(g: &mut Gen<'_, X86>, name: &str, a: &[V], _hint: Option<u32>) -> R<Option<V>> {
+        cut(g, name, a)
+    }
+
+    fn throw(g: &mut Gen<'_, X86>, v: &V) -> Option<R<()>> {
+        let V::Union(c, arg) = v else {
+            return None;
+        };
+        if c.as_ref() != "Fault" {
+            return None;
+        }
+        Some(fault(g, arg))
+    }
+
+    fn init_reg(g: &mut Gen<'_, X86>, name: &str) -> Option<R<V>> {
+        Some(Ok(match name {
+            "cur_mode" => match g.m.enums.get("ProcessorMode") {
+                Some(list) => match list.iter().position(|n| n == "ProtectedMode") {
+                    Some(i) => V::Enum("ProcessorMode".into(), i),
+                    None => return Some(fail("no ProtectedMode")),
+                },
+                None => return Some(fail("no ProcessorMode")),
+            },
+            "cur_cpl" => V::Int(3),
+            "system_mode" | "rip_rel_pending" | "in_vmx_non_root" | "in_vmx_root" | "in_smm" => {
+                V::Bool(false)
+            }
+            "RIP" | "insn_start" => V::S(K::Bits(64), "pc".into(), 0),
+            _ => return None,
+        }))
+    }
+
+    fn read_reg(g: &mut Gen<'_, X86>, name: &str) -> Option<R<V>> {
+        if name == "decode_pos" {
+            g.used_cut.insert("CTRL");
+            return Some(Ok(g.st(K::Bits(64), "st.next_pc()".into(), 0)));
+        }
+        let (slot, w) = slot(name)?;
+        g.used_cut.insert("STATE");
+        Some(Ok(g.dy(K::Bits(w), format!("st.get(b, regs::{slot})"))))
+    }
+
+    fn assign_reg(g: &mut Gen<'_, X86>, name: &str, v: &V) -> Option<R<()>> {
+        if name == "next_rip" {
+            g.used_cut.insert("CTRL");
+            return Some(branch(g, v));
+        }
+        let (slot, _) = slot(name)?;
+        g.used_cut.insert("STATE");
+        Some((|| {
+            let v = g.bitify(v)?;
+            let x = g.dx(&v)?;
+            let gd = g.gd();
+            g.effect(format!("st.set(b, regs::{slot}, {x}, {gd});"));
+            Ok(())
+        })())
+    }
+}
+
+impl Stage for X86 {
+    const MAX_SPLIT: u32 = 12;
+    const PURE_READS: &'static [&'static str] =
+        &["st.byte(", "st.imm(", "st.next_pc(", "st.seg_or("];
+}
+
+/// The slot and width of a register with one.
+fn slot(name: &str) -> Option<(&'static str, u32)> {
+    if let Some((_, s)) = FLAGS.iter().find(|(n, _)| *n == name) {
+        return Some((s, 1));
+    }
+    REGS.iter()
+        .find(|(n, _, _)| *n == name)
+        .map(|(_, s, w)| (*s, *w))
+}
+
+fn branch(g: &mut Gen<'_, X86>, v: &V) -> R<()> {
+    match v {
+        V::Union(c, t) if c.as_ref() == "Some" => {
+            let gd = g.gd();
+            let target = if t.is_dyn() {
+                format!("Target::Dynamic({})", g.dx(t)?)
+            } else {
+                format!("Target::Const(({}) as u32)", g.sx(t)?)
+            };
+            g.effect(format!("st.branch(b, {target}, {gd});"));
+            Ok(())
+        }
+        V::Union(c, _) if c.as_ref() == "None" => Ok(()),
+        _ => fail(format!("next_rip = {v:?}")),
+    }
+}
+
+/// `throw Fault(vector, code)`.
+fn fault(g: &mut Gen<'_, X86>, arg: &V) -> R<()> {
+    let V::Tuple(parts) = arg else {
+        return fail("Fault without a tuple");
+    };
+    let vec = g.cint(&parts[0])?;
+    g.used_cut.insert("FAULT");
+    if vec == 6 {
+        return g.throw("Undefined");
+    }
+    if g.guard.dead {
+        return Ok(());
+    }
+    let gd = g.gd();
+    g.effect(format!("st.fault(b, {vec}, {gd});"));
+    g.guard = Guard {
+        dead: true,
+        s: None,
+        d: None,
+    };
+    Ok(())
+}
+
+/// A static boolean from word bits `m`.
+fn flag(g: &mut Gen<'_, X86>, m: u32) -> V {
+    if g.known & m == m {
+        return V::Bool(g.value & m != 0);
+    }
+    g.st(K::Bool, format!("(w & {m:#x}) != 0"), m & !g.known)
+}
+
+/// The model's `Prefixes` for the template word.
+fn prefixes(g: &mut Gen<'_, X86>) -> R<V> {
+    let fields =
+        g.m.structs
+            .get("Prefixes")
+            .ok_or_else(|| relift_sail::eval::err("no Prefixes"))?
+            .clone();
+    let mut out = Vec::new();
+    for (n, _) in fields.iter() {
+        let v = match n.as_str() {
+            "has_lock" => flag(g, word::LOCK),
+            "has_repne" => flag(g, word::REPNE),
+            "has_rep" => flag(g, word::REP),
+            "has_opsize" => flag(g, word::OPSIZE),
+            "has_adsize" => {
+                if g.known & word::ADSIZE != 0 {
+                    V::Bits(1, u128::from(g.value & word::ADSIZE != 0))
+                } else {
+                    g.st(K::Bits(1), "(w >> 17) & 1".into(), word::ADSIZE)
+                }
+            }
+            "seg_override" => {
+                let s = g.st(K::Int, "rt::seg_or(w, 3)".into(), word::SEG & !g.known);
+                V::Union("Some".into(), Box::new(s))
+            }
+            "rex_w" | "has_rex" | "vex_present" | "vex_l" | "vex_w" | "evex_present" | "evex_b" => {
+                V::Bool(false)
+            }
+            "rex_r" | "rex_x" | "rex_b" | "evex_z" | "evex_rr" => V::Bits(1, 0),
+            "vex_vvvv" | "evex_ll" | "evex_vvvvv" | "evex_aaa" => V::Int(0),
+            f => return fail(format!("Prefixes field {f}")),
+        };
+        out.push((n.clone(), v));
+    }
+    Ok(V::Struct("Prefixes".into(), Rc::new(out)))
+}
+
+/// The byte at offset `p` from the first byte after the prefixes.
+fn byte_at(g: &mut Gen<'_, X86>, p: u32) -> V {
+    let map = MAP.with(std::cell::Cell::get);
+    let esc = map.escape();
+    let n = esc.len() as u32;
+    if p < n {
+        return V::Bits(8, u128::from(esc[p as usize]));
+    }
+    if p == n {
+        return g.word_bits(0, 8);
+    }
+    if p == n + 1 {
+        return g.word_bits(word::MODRM_SHIFT, 8);
+    }
+    g.st(K::Bits(8), format!("st.byte({p})"), 0)
+}
+
+fn fetch(g: &mut Gen<'_, X86>, n: u32) -> R<V> {
+    if g.guard.dead {
+        return Ok(V::Undef(Some(8 * n)));
+    }
+    if let Some((_, d)) = &g.guard.s {
+        return Err(E::Split(*d));
+    }
+    if g.guard.d.is_some() {
+        return fail("an instruction fetch under a run-time condition");
+    }
+    let mut out: Option<V> = None;
+    for k in 0..n {
+        let b = match g.cpu.pos {
+            Pos::Start => return fail("fetch before scan_prefixes"),
+            Pos::At(p) => byte_at(g, p + k),
+            Pos::AfterEa(p) => g.st(K::Bits(8), format!("st.imm({})", p + k), 0),
+        };
+        out = Some(match out {
+            None => b,
+            Some(lo) => g.concat(&b, &lo)?,
+        });
+    }
+    g.cpu.pos = match g.cpu.pos {
+        Pos::At(p) => Pos::At(p + n),
+        Pos::AfterEa(p) => Pos::AfterEa(p + n),
+        Pos::Start => Pos::Start,
+    };
+    out.ok_or_else(|| relift_sail::eval::err("fetch of no bytes"))
+}
+
+/// `modrm_rm`: the ModR/M operand, a register or a memory reference whose
+/// address `St::ea` computes.
+fn modrm_rm(g: &mut Gen<'_, X86>) -> R<V> {
+    let map = MAP.with(std::cell::Cell::get);
+    let at = map.escape().len() as u32 + 2;
+    if g.cpu.pos != Pos::At(at) {
+        return fail(format!("modrm_rm at {:?}", g.cpu.pos));
+    }
+    let md = 0b11 << (word::MODRM_SHIFT + 6);
+    if g.known & md != md {
+        return Err(E::Split(md & !g.known));
+    }
+    if g.value & md == md {
+        let rm = g.word_bits(word::MODRM_SHIFT, 3);
+        let idx = g.int_of(&rm, false)?;
+        let r = V::Struct(
+            "GPRRef".into(),
+            Rc::new(vec![
+                ("gpr_idx".into(), idx),
+                ("has_rex".into(), V::Bool(false)),
+            ]),
+        );
+        return Ok(V::Union("RM_reg".into(), Box::new(r)));
+    }
+    g.used_cut.insert("DECODE");
+    let seg = g.st(K::Int, "st.ea_seg()".into(), 0);
+    let addr = g.dy(K::Bits(64), "st.ea(b)".into());
+    g.cpu.pos = Pos::AfterEa(0);
+    let m = V::Struct(
+        "MemRef".into(),
+        Rc::new(vec![("seg".into(), seg), ("addr".into(), addr)]),
+    );
+    Ok(V::Union("RM_mem".into(), Box::new(m)))
+}
+
+fn reg_index(g: &Gen<'_, X86>, v: &V) -> R<String> {
+    match v {
+        V::Int(i) => Ok(format!("{i}")),
+        V::S(K::Int, e, _) => Ok(format!("({e}) as u32")),
+        V::S(K::Bits(_), e, _) => Ok(format!("({e}) as u32")),
+        V::Bits(_, x) => Ok(format!("{x}")),
+        _ => {
+            let _ = g;
+            fail(format!("register index {v:?}"))
+        }
+    }
+}
+
+/// The index and legacy-high-byte flag of a `GPRRef`.
+fn gpr_ref(g: &Gen<'_, X86>, r: &V) -> R<(String, bool)> {
+    let V::Struct(_, f) = r else {
+        return fail("GPRRef");
+    };
+    let get = |n: &str| f.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
+    let idx = get("gpr_idx").ok_or_else(|| relift_sail::eval::err("gpr_idx"))?;
+    let rex = get("has_rex") == Some(V::Bool(true));
+    Ok((reg_index(g, &idx)?, !rex))
+}
+
+fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
+    if NOOPS.contains(&name) {
+        g.used_cut.insert("CONFIG");
+        return Ok(Some(V::Unit));
+    }
+    let v = match name {
+        "get_cs_db" => V::Bits(1, 1),
+        "stack_addr_size" => V::Int(32),
+        "scan_prefixes" => {
+            g.used_cut.insert("DECODE");
+            let p = prefixes(g)?;
+            let map = MAP.with(std::cell::Cell::get);
+            let op = if map == Map::Base {
+                g.word_bits(0, 8)
+            } else {
+                V::Bits(8, 0x0F)
+            };
+            g.cpu.pos = Pos::At(1);
+            V::tuple(vec![p, op])
+        }
+        "fetch" => {
+            g.used_cut.insert("DECODE");
+            let n = g.cint(&a[0])?;
+            fetch(g, n as u32)?
+        }
+        "peek_modrm" => {
+            g.used_cut.insert("DECODE");
+            let map = MAP.with(std::cell::Cell::get);
+            let at = map.escape().len() as u32 + 1;
+            if g.cpu.pos != Pos::At(at) {
+                return fail(format!("peek_modrm at {:?}", g.cpu.pos));
+            }
+            g.word_bits(word::MODRM_SHIFT, 8)
+        }
+        "modrm_rm" | "modrm_rm_16" => modrm_rm(g)?,
+        "resolve_seg" => {
+            g.used_cut.insert("DECODE");
+            let d = g.sx(&a[1])?;
+            let deps = a[1].deps() | (word::SEG & !g.known);
+            g.st(K::Int, format!("rt::seg_or(w, ({d}) as i128)"), deps)
+        }
+        "get_seg_base" => {
+            g.used_cut.insert("CONFIG");
+            let s = reg_index(g, &a[0])?;
+            g.dy(K::Bits(64), format!("st.seg_base(b, {s})"))
+        }
+        "read_mem_linear" => {
+            g.used_cut.insert("MEM");
+            let n = g.cint(&a[0])? as u32;
+            let at = g.dx(&a[1])?;
+            let gd = g.gd();
+            g.dy(K::Bits(n), format!("st.load(b, {at}, {n}, {gd})"))
+        }
+        "write_mem_linear" => {
+            g.used_cut.insert("MEM");
+            let at = g.dx(&a[1])?;
+            let v = g.bitify(&a[2])?;
+            let x = g.dx(&v)?;
+            let gd = g.gd();
+            g.effect(format!("st.store(b, {at}, {x}, {gd});"));
+            V::Unit
+        }
+        "read_gpr" => {
+            g.used_cut.insert("STATE");
+            let os = g.cint(&a[0])? as u32;
+            let i = reg_index(g, &a[1])?;
+            g.dy(K::Bits(os), format!("st.gpr(b, {i}, {os}, false)"))
+        }
+        "write_gpr" => {
+            g.used_cut.insert("STATE");
+            let i = reg_index(g, &a[1])?;
+            let v = g.bitify(&a[2])?;
+            let x = g.dx(&v)?;
+            let gd = g.gd();
+            g.effect(format!("st.set_gpr(b, {i}, {x}, false, {gd});"));
+            V::Unit
+        }
+        "read_gpr_ref" => {
+            g.used_cut.insert("STATE");
+            let os = g.cint(&a[0])? as u32;
+            let (i, hi) = gpr_ref(g, &a[1])?;
+            g.dy(K::Bits(os), format!("st.gpr(b, {i}, {os}, {hi})"))
+        }
+        "write_gpr_ref" => {
+            g.used_cut.insert("STATE");
+            let (i, hi) = gpr_ref(g, &a[1])?;
+            let v = g.bitify(&a[2])?;
+            let x = g.dx(&v)?;
+            let gd = g.gd();
+            g.effect(format!("st.set_gpr(b, {i}, {x}, {hi}, {gd});"));
+            V::Unit
+        }
+        _ => return Ok(None),
+    };
+    g.used_cut.insert("CONFIG");
+    Ok(Some(v))
+}

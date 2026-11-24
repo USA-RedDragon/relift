@@ -142,6 +142,14 @@ fn relax_pattern(c: &str, mask: u32) -> Option<String> {
 
 /// Blanks block comments (Sail's nest), keeping line breaks, so text in a
 /// comment at column 0 does not start an item.
+/// `text` without its `//` comments.
+fn strip_line_comments(text: &str) -> String {
+    text.lines()
+        .map(|l| l.split_once("//").map_or(l, |(a, _)| a))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn strip_block_comments(text: &str) -> String {
     let b: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
@@ -630,7 +638,7 @@ impl Model {
         let b = it.as_bytes();
         let p = ws1(b, 6)?;
         let e = ident(b, p)?;
-        let body = braced(it)?;
+        let body = strip_line_comments(braced(it)?);
         let fields = body
             .split(',')
             .filter_map(|f| f.split_once(':'))
@@ -778,7 +786,7 @@ impl Model {
         }
         let e = ident(b, p)?;
         let name = &it[p..e];
-        for f in braced(it)?.split(',') {
+        for f in strip_line_comments(braced(it)?).split(',') {
             if let Some((c, _)) = f.split_once(':') {
                 self.unions.insert(c.trim().to_string(), name.to_string());
             }

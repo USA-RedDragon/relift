@@ -110,12 +110,14 @@ impl<C: Cpu> Gen<'_, C> {
                 self.shift(arg(0)?, &n, "ashr")?
             }
             "sail_zero_extend" | "zero_extend" | "ZeroExtend0" => {
-                let n = self.cw(arg(1)?)?;
-                self.extend(arg(0)?, n, false)?
+                let (v, n) = value_and_width(a)?;
+                let n = self.cw(n)?;
+                self.extend(v, n, false)?
             }
             "sail_sign_extend" | "sign_extend" | "SignExtend0" => {
-                let n = self.cw(arg(1)?)?;
-                self.extend(arg(0)?, n, true)?
+                let (v, n) = value_and_width(a)?;
+                let n = self.cw(n)?;
+                self.extend(v, n, true)?
             }
             "sail_zeros" | "zeros" => {
                 let n = self.cw(arg(0)?)?;
@@ -246,5 +248,15 @@ impl<C: Cpu> Gen<'_, C> {
             }
         };
         Ok(Some(v))
+    }
+}
+
+/// The value and the width of an extension, in either argument order: the
+/// Sail library's `(value, width)` or a model's `(implicit width, value)`.
+fn value_and_width(a: &[V]) -> R<(&V, &V)> {
+    match a {
+        [n, v] if n.kind() == Kind::Int && v.kind() != Kind::Int => Ok((v, n)),
+        [v, n] => Ok((v, n)),
+        _ => fail("an extension takes two arguments"),
     }
 }
