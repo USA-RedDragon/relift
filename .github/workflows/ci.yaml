@@ -91,6 +91,27 @@ jobs:
           path: ~/.cache/relift/sdk/fonts
           key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
 
+      - name: Restore the cached packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}
+          restore-keys: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install the i386 zlib and the wrapped libraries' headers for the thunk generator
+        run: |
+          scripts/ci/apt-install.sh lib32z1 libsdl2-dev libasound2-dev libx11-dev mesa-common-dev
+          echo "RELIFT_REQUIRE_NATIVE=1" >> "$GITHUB_ENV"
+
+      - name: Install the pinned zig for the thunk generator's clang
+        run: scripts/ci/install-zig.sh
+
+      - name: Fetch the pinned zlib headers for the thunk generator
+        run: |
+          . scripts/ci/lib.sh
+          scripts/ci/thunkgen-headers.sh guests/linux/thunkgen/libs/z.toml "$CI_WORK/thunkgen-zlib"
+          echo "RELIFT_THUNKGEN_ZLIB=$CI_WORK/thunkgen-zlib" >> "$GITHUB_ENV"
+
       - name: tests of every crate but relift and the GB devices, SPIR-V validation
         run: scripts/ci/tests-workspace.sh
 

@@ -48,6 +48,10 @@ pub struct Library {
     /// other headers unless this is empty.
     #[serde(default)]
     pub sha256: BTreeMap<String, String>,
+    /// Where the pinned headers are fetched from: each file of `sha256` is
+    /// this prefix followed by its path.
+    #[serde(default)]
+    pub url: String,
 }
 
 /// Type classes that need judgment.
