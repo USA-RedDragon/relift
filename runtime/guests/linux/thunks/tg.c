@@ -2,12 +2,16 @@
  * @file tg.c
  * @brief The support functions of the generated library thunks (tg.h).
  */
+#define _GNU_SOURCE
 #include "tg.h"
 
 #include <dlfcn.h>
+#include <link.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdarg.h>
 #include <stdlib.h>
+#include <sys/types.h>
 
 static pthread_mutex_t tg_lock = PTHREAD_MUTEX_INITIALIZER;
 static _Thread_local tg_call *tg_cur;
@@ -25,8 +29,31 @@ void tg_begin(tg_call *k, rl_ctx *c, uint8_t *mem)
     k->nspill = 0;
 }
 
+static void (*tg_syncs[16])(void);
+static unsigned tg_nsync;
+
+void tg_sync_register(void (*sync)(void))
+{
+    pthread_mutex_lock(&tg_lock);
+    if (tg_nsync == sizeof tg_syncs / sizeof tg_syncs[0])
+        tg_fail("tg_sync_register", "too many libraries with exported variables");
+    tg_syncs[tg_nsync++] = sync;
+    pthread_mutex_unlock(&tg_lock);
+}
+
+size_t tg_symbol_size(const void *p)
+{
+    Dl_info info;
+    const ElfW(Sym) *sym = NULL;
+    if (!dladdr1(p, &info, (void **)&sym, RTLD_DL_SYMENT) || !sym)
+        return 0;
+    return sym->st_size;
+}
+
 uint64_t tg_end(tg_call *k, uint32_t pop)
 {
+    for (unsigned i = 0; i < tg_nsync; i++)
+        tg_syncs[i]();
     for (unsigned i = 0; i < k->nspill; i++)
         free(k->spill[i]);
     k->nspill = 0;
@@ -794,4 +821,191 @@ char *tg_vformat(tg_call *k, const char *fmt, uint32_t ap, tg_fmt1 *one, size_t 
     }
     *len = b.n;
     return b.p;
+}
+
+uint32_t tg_va_to_guest(tg_call *k, const char *fmt, va_list *ap, unsigned *nslots)
+{
+    uint32_t slots[64];
+    size_t n = 0, chars = 0;
+    const char *strs[64];
+    int str_at[64];
+    size_t nstr = 0;
+    for (const char *f = fmt; *f; f++) {
+        if (*f != '%')
+            continue;
+        f++;
+        if (*f == '%')
+            continue;
+        while (*f && strchr("-+ #0'", *f))
+            f++;
+        if (*f == '*') {
+            slots[n++] = (uint32_t)va_arg(*ap, int);
+            f++;
+        } else {
+            while (*f >= '0' && *f <= '9')
+                f++;
+        }
+        if (*f == '.') {
+            f++;
+            if (*f == '*') {
+                slots[n++] = (uint32_t)va_arg(*ap, int);
+                f++;
+            } else {
+                while (*f >= '0' && *f <= '9')
+                    f++;
+            }
+        }
+        int lng = 0;
+        while (*f && strchr("hlLqjzt", *f)) {
+            lng += *f == 'l' ? 1 : (*f == 'L' || *f == 'q' || *f == 'j') ? 2 : *f == 'z' || *f == 't' ? 3 : 0;
+            f++;
+        }
+        if (n + 3 >= sizeof slots / sizeof slots[0])
+            tg_fail("tg_va_to_guest", "too many arguments");
+        switch (*f) {
+        case 'd': case 'i': case 'u': case 'o': case 'x': case 'X': case 'c':
+            if (lng >= 2 && lng != 3) {
+                uint64_t v = va_arg(*ap, unsigned long long);
+                slots[n++] = (uint32_t)v;
+                slots[n++] = (uint32_t)(v >> 32);
+            } else if (lng == 1 || lng == 3) {
+                slots[n++] = (uint32_t)va_arg(*ap, unsigned long);
+            } else {
+                slots[n++] = (uint32_t)va_arg(*ap, unsigned);
+            }
+            break;
+        case 'e': case 'E': case 'f': case 'F': case 'g': case 'G': case 'a': case 'A':
+            if (lng == 2) {
+                long double v = va_arg(*ap, long double);
+                uint8_t b[12] = {0};
+                memcpy(b, &v, 10);
+                memcpy(&slots[n], b, 12);
+                n += 3;
+            } else {
+                double v = va_arg(*ap, double);
+                memcpy(&slots[n], &v, 8);
+                n += 2;
+            }
+            break;
+        case 's': {
+            const char *s = va_arg(*ap, const char *);
+            if (s && nstr < 64) {
+                strs[nstr] = s;
+                str_at[nstr++] = (int)n;
+                chars += strlen(s) + 1;
+            }
+            slots[n++] = 0;
+            break;
+        }
+        case 'p': {
+            const void *p = va_arg(*ap, const void *);
+            uintptr_t d = (uintptr_t)p - (uintptr_t)k->mem;
+            slots[n++] = (uintptr_t)p >= (uintptr_t)k->mem && d <= UINT32_MAX ? (uint32_t)d : tg_handle(p);
+            break;
+        }
+        case 'n':
+            tg_fail("tg_va_to_guest", "%n in a format the host passes to the guest");
+        default:
+            break;
+        }
+        if (!*f)
+            break;
+    }
+    uint8_t *blk = tg_heap_malloc(4 * n + chars + 4);
+    if (!blk)
+        tg_fail("tg_va_to_guest", "out of guest memory");
+    uint32_t g = (uint32_t)(blk - k->mem), at = g + 4 * (uint32_t)n;
+    for (size_t i = 0; i < nstr; i++) {
+        size_t len = strlen(strs[i]) + 1;
+        memcpy(k->mem + at, strs[i], len);
+        slots[str_at[i]] = at;
+        at += (uint32_t)len;
+    }
+    memcpy(blk, slots, 4 * n);
+    *nslots = (unsigned)n;
+    return g;
+}
+
+/** @brief A host FILE over a guest stdio stream: the guest stream and whether closing the host one closes it. */
+typedef struct tg_cookie {
+    uint32_t fp;
+    int close;
+} tg_cookie;
+
+uint64_t tg_guest_libc(const char *name, const uint32_t *slots, unsigned n)
+{
+    tg_call *k = tg_current(name);
+    uint32_t f = tg_guest_symbol("libc.so.6", name);
+    if (!f)
+        tg_fail(name, "missing in the guest's C library");
+    uint32_t hi = 0;
+    uint32_t lo = tg_i386_call_guest(k->c, k->mem, f, slots, n, &hi);
+    return (uint64_t)hi << 32 | lo;
+}
+
+static ssize_t tg_cookie_io(tg_cookie *c, const char *fn, const char *buf, size_t n)
+{
+    tg_call *k = tg_current(fn);
+    uint8_t *t = tg_heap_malloc(n ? n : 1);
+    if (!t)
+        return -1;
+    uint32_t g = (uint32_t)(t - k->mem);
+    if (fn[1] == 'w')
+        memcpy(t, buf, n);
+    uint32_t a[4] = {g, 1, (uint32_t)n, c->fp};
+    size_t done = (uint32_t)tg_guest_libc(fn, a, 4);
+    if (fn[1] == 'r')
+        memcpy((char *)buf, t, done);
+    tg_heap_free(t);
+    return (ssize_t)done;
+}
+
+static ssize_t tg_cookie_read(void *c, char *buf, size_t n)
+{
+    return tg_cookie_io(c, "fread", buf, n);
+}
+
+static ssize_t tg_cookie_write(void *c, const char *buf, size_t n)
+{
+    ssize_t r = tg_cookie_io(c, "fwrite", buf, n);
+    uint32_t a[1] = {((tg_cookie *)c)->fp};
+    tg_guest_libc("fflush", a, 1);
+    return r;
+}
+
+static int tg_cookie_seek(void *c, off64_t *off, int whence)
+{
+    uint32_t a[3] = {((tg_cookie *)c)->fp, (uint32_t)(int32_t)*off, (uint32_t)whence};
+    if ((int32_t)tg_guest_libc("fseek", a, 3) != 0)
+        return -1;
+    *off = (int32_t)tg_guest_libc("ftell", a, 1);
+    return 0;
+}
+
+static int tg_cookie_close(void *c)
+{
+    tg_cookie *ck = c;
+    int r = 0;
+    if (ck->close) {
+        uint32_t a[1] = {ck->fp};
+        r = (int32_t)tg_guest_libc("fclose", a, 1);
+    }
+    free(ck);
+    return r;
+}
+
+FILE *tg_host_file(uint32_t fp, const char *mode, int close)
+{
+    tg_cookie *c = malloc(sizeof *c);
+    if (!c)
+        return NULL;
+    *c = (tg_cookie){fp, close};
+    cookie_io_functions_t io = {tg_cookie_read, tg_cookie_write, tg_cookie_seek, tg_cookie_close};
+    FILE *f = fopencookie(c, mode, io);
+    if (!f) {
+        free(c);
+        return NULL;
+    }
+    setvbuf(f, NULL, _IONBF, 0);
+    return f;
 }

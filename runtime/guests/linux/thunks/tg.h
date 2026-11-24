@@ -16,7 +16,9 @@
 
 #include <relift/abi_core.h>
 
+#include <stdarg.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -79,6 +81,22 @@ typedef struct tg_fn {
     rl_fn thunk;
 } tg_fn;
 
+/**
+ * @brief A variable a wrapped library exports. The guest layer gives it
+ * gsize bytes of guest memory at `at` (the guest's copy that its copy
+ * relocation names); the thunks keep it equal to the host variable,
+ * converted, after every thunk call. gsize 0: the size of the host
+ * variable's ELF symbol, for arrays of unknown bound.
+ */
+typedef struct tg_data {
+    /** @brief The symbol name. */
+    const char *name;
+    /** @brief Guest size in bytes, or 0 for the host symbol's size. */
+    uint32_t gsize;
+    /** @brief Guest address of the guest copy; 0 until the guest layer sets it. */
+    uint32_t at;
+} tg_data;
+
 /** @brief A wrapped library: the soname the guest links and its functions. */
 typedef struct tg_lib {
     /** @brief The soname. */
@@ -95,7 +113,23 @@ typedef struct tg_lib {
      * results whose x87 precision the host cannot reproduce, pure code).
      */
     const char *const *lifted;
+    /** @brief Number of exported variables. */
+    uint32_t data_count;
+    /** @brief The exported variables. */
+    tg_data *data;
+    /**
+     * @brief Loads the host library and binds its functions; the guest
+     * layer calls it once after it sets every data[].at and before the guest
+     * runs, so the host library sees its init (such as allocators) first and
+     * the exported variables hold their values.
+     */
+    void (*bind)(void);
 } tg_lib;
+
+/** @brief Runs sync after every thunk call from now on (a library with exported variables registers one when it binds). */
+void tg_sync_register(void (*sync)(void));
+/** @brief The size of the ELF symbol at host address p, 0 when unknown. */
+size_t tg_symbol_size(const void *p);
 
 /** @brief Starts a call. */
 void tg_begin(tg_call *k, rl_ctx *c, uint8_t *mem);
@@ -262,6 +296,21 @@ typedef int tg_fmt1(char *buf, size_t n, const char *fmt, ...);
  */
 char *tg_vformat(tg_call *k, const char *fmt, uint32_t ap, tg_fmt1 *one, size_t *len);
 
+/**
+ * @brief The varargs the host passes to a printf-style guest callback, as
+ * i386 argument slots in guest memory (tg_heap_free it): each conversion of
+ * fmt read from *ap at its host type and written at its i386 size, strings
+ * copied after the slots; *nslots is the number of slots.
+ */
+uint32_t tg_va_to_guest(tg_call *k, const char *fmt, va_list *ap, unsigned *nslots);
+/**
+ * @brief A host FILE that reads, writes, seeks and closes through the
+ * guest C library's stream fp (unbuffered, so the guest stream sees every
+ * write when it happens); close says whether closing it closes fp.
+ */
+FILE *tg_host_file(uint32_t fp, const char *mode, int close);
+/** @brief Calls the guest C library's function name with n argument slots, inside the current thunk call; gives edx:eax. */
+uint64_t tg_guest_libc(const char *name, const uint32_t *slots, unsigned n);
 /**
  * @brief The host function name in library soname, or, when the library
  * does not export it, what the library's lookup function (such as

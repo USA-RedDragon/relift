@@ -208,18 +208,6 @@ typedef struct tg_sdl_rw {
     void *data1, *data2;
 } tg_sdl_rw;
 
-/** @brief Calls the guest C library's function name with n slots; gives eax and edx. */
-static uint64_t tg_sdl_libc(const char *name, const uint32_t *slots, unsigned n)
-{
-    tg_call *k = tg_current(name);
-    uint32_t f = tg_guest_symbol("libc.so.6", name);
-    if (!f)
-        tg_fail(name, "missing in the guest's C library");
-    uint32_t hi = 0;
-    uint32_t lo = tg_i386_call_guest(k->c, k->mem, f, slots, n, &hi);
-    return (uint64_t)hi << 32 | lo;
-}
-
 static uint32_t tg_rw_fp(tg_sdl_rw *rw)
 {
     return (uint32_t)(uintptr_t)rw->data1;
@@ -241,8 +229,8 @@ static int64_t tg_rw_seek(tg_sdl_rw *rw, int64_t off, int whence)
         return -1;
     }
     uint32_t a[3] = {tg_rw_fp(rw), (uint32_t)(int32_t)off, (uint32_t)whence};
-    if ((int32_t)tg_sdl_libc("fseek", a, 3) == 0) {
-        int64_t pos = (int32_t)tg_sdl_libc("ftell", a, 1);
+    if ((int32_t)tg_guest_libc("fseek", a, 3) == 0) {
+        int64_t pos = (int32_t)tg_guest_libc("ftell", a, 1);
         if (pos < 0) {
             ((int (*)(const char *, ...))tg_sdl_fn("SDL_SetError"))("%s", "Couldn't get stream offset");
             return -1;
@@ -266,8 +254,8 @@ static size_t tg_rw_io(tg_sdl_rw *rw, const char *fn, int code, const void *p, s
 {
     tg_call *k = tg_current(fn);
     uint32_t a[4] = {tg_unptr(k, p, fn), (uint32_t)size, (uint32_t)n, tg_rw_fp(rw)};
-    size_t done = (uint32_t)tg_sdl_libc(fn, a, 4);
-    if (done == 0 && (int32_t)tg_sdl_libc("ferror", a + 3, 1))
+    size_t done = (uint32_t)tg_guest_libc(fn, a, 4);
+    if (done == 0 && (int32_t)tg_guest_libc("ferror", a + 3, 1))
         tg_rw_error(code);
     return done;
 }
@@ -287,7 +275,7 @@ static int tg_rw_close(tg_sdl_rw *rw)
     int r = 0;
     if (rw->data2) {
         uint32_t a[1] = {tg_rw_fp(rw)};
-        if ((int32_t)tg_sdl_libc("fclose", a, 1) != 0)
+        if ((int32_t)tg_guest_libc("fclose", a, 1) != 0)
             r = tg_rw_error(TG_SDL_EFWRITE);
     }
     ((void (*)(void *))tg_sdl_fn("SDL_FreeRW"))(rw);

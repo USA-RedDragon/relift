@@ -305,25 +305,35 @@ impl<'a> Gen<'a> {
                             format!("g{i}")
                         }
                         PtrClass::Deep => {
-                            let Ty::Record(gi) = gp.strip(self.g).clone() else {
-                                return Err(format!(
-                                    "parameter {i} points to data that needs conversion"
-                                ));
-                            };
-                            self.force_record(gi).map_err(|e| e.0)?;
-                            let rn = self.rname(gi);
-                            let gsz = self.gl.record(gi).map_err(|e| e.0)?.layout.size;
+                            let c = self.class(gp, hp);
+                            if let Class::No(e) = &c {
+                                return Err(format!("parameter {i}: {e}"));
+                            }
+                            let gsz = self.gl.of(gp).map_err(|e| e.0)?.size;
+                            let mut out = String::new();
+                            self.emit_out(
+                                &c,
+                                &format!("g{i}"),
+                                &format!("((uint8_t *)p{i})"),
+                                "callback",
+                                &mut out,
+                                "        ",
+                            );
                             writeln!(
                                 body,
-                                "    uint8_t *t{i} = p{i} ? tg_heap_malloc({gsz}) : NULL;\n    uint32_t g{i} = t{i} ? (uint32_t)(t{i} - k->mem) : 0;\n    if (t{i})\n        tgo_{rn}(k, g{i}, p{i});"
+                                "    uint8_t *t{i} = p{i} ? tg_heap_malloc({gsz}) : NULL;\n    uint32_t g{i} = t{i} ? (uint32_t)(t{i} - k->mem) : 0;\n    if (t{i}) {{\n{out}    }}"
                             )
                             .ok();
                             if !gp.is_const(self.g) {
-                                writeln!(
-                                    after,
-                                    "    if (t{i})\n        tgi_{rn}(k, p{i}, g{i}, NULL);"
-                                )
-                                .ok();
+                                let mut inn = String::new();
+                                self.emit_in(
+                                    &c,
+                                    (&format!("g{i}"), &format!("((uint8_t *)p{i})"), "NULL"),
+                                    "callback",
+                                    &mut inn,
+                                    "        ",
+                                );
+                                writeln!(after, "    if (t{i}) {{\n{inn}    }}").ok();
                             }
                             writeln!(after, "    tg_heap_free(t{i});").ok();
                             format!("g{i}")
@@ -900,8 +910,13 @@ impl<'a> Gen<'a> {
             hf.ty.ret.strip(self.h).clone(),
         ) {
             (Ty::Record(gi), Ty::Record(hi)) => match self.record_class(gi, hi) {
-                Class::Same(size) => Some((hi, size)),
-                _ => return Err(Error("a record result whose layout differs".into())),
+                Class::Same(size) => Some((hi, size, None)),
+                Class::Record(_) => {
+                    self.force_record(gi)?;
+                    Some((hi, 0, Some(gi)))
+                }
+                Class::No(e) => return Err(Error(format!("the record result: {e}"))),
+                _ => return Err(Error("a record result that cannot be converted".into())),
             },
             _ => None,
         };
@@ -944,19 +959,32 @@ impl<'a> Gen<'a> {
             let gs = gt.strip(self.g).clone();
             let hs = ht.strip(self.h).clone();
             if let (Ty::Record(gi), Ty::Record(hi)) = (&gs, &hs) {
-                let Class::Same(size) = self.record_class(*gi, *hi) else {
-                    return Err(Error(format!(
-                        "parameter {pn}: a record by value whose layout differs"
-                    )));
-                };
                 let vt = self.value_type(*hi)?;
                 protos.pop();
                 protos.push(vt.clone());
-                writeln!(
-                    pre,
-                    "    {vt} {a};\n    tg_get(k, &{a}, k->esp + 4 + {off}, {size});"
-                )
-                .ok();
+                match self.record_class(*gi, *hi) {
+                    Class::Same(size) => {
+                        writeln!(
+                            pre,
+                            "    {vt} {a};\n    tg_get(k, &{a}, k->esp + 4 + {off}, {size});"
+                        )
+                        .ok();
+                    }
+                    Class::Record(_) => {
+                        self.force_record(*gi)?;
+                        writeln!(
+                            pre,
+                            "    {vt} {a};\n    memset(&{a}, 0, sizeof {a});\n    tgi_{}(k, (uint8_t *)&{a}, k->esp + 4 + {off}, NULL);",
+                            self.rname(*gi)
+                        )
+                        .ok();
+                    }
+                    other => {
+                        return Err(Error(format!(
+                            "parameter {pn}: a record by value: {other:?}"
+                        )));
+                    }
+                }
                 args.push(a);
                 continue;
             }
@@ -1114,15 +1142,27 @@ impl<'a> Gen<'a> {
         let gr = gf.ty.ret.strip(self.g).clone();
         let hr = hf.ty.ret.strip(self.h).clone();
         let ret_c = match (&hr, sret) {
-            (_, Some((hi, _))) => self.value_type(hi)?,
+            (_, Some((hi, _, _))) => self.value_type(hi)?,
             (Ty::Prim(Prim::Void), _) => "void".to_string(),
             _ => self.host_c(&hf.ty.ret)?,
         };
         let mut fin = String::new();
         match (&gr, &hr) {
             _ if sret.is_some() => {
-                let size = sret.map_or(0, |(_, s)| s);
-                writeln!(fin, "    uint32_t ret = tg_arg32(k, 0);\n    tg_put(k, ret, &r, {size});\n    tg_i386_set_eax(k->c, ret);").ok();
+                let (_, size, conv) = sret.unwrap_or((0, 0, None));
+                match conv {
+                    None => {
+                        writeln!(fin, "    uint32_t ret = tg_arg32(k, 0);\n    tg_put(k, ret, &r, {size});\n    tg_i386_set_eax(k->c, ret);").ok();
+                    }
+                    Some(gi) => {
+                        writeln!(
+                            fin,
+                            "    uint32_t ret = tg_arg32(k, 0);\n    tgo_{}(k, ret, (const uint8_t *)&r);\n    tg_i386_set_eax(k->c, ret);",
+                            self.rname(gi)
+                        )
+                        .ok();
+                    }
+                }
             }
             (Ty::Prim(Prim::Void), _) => {}
             (Ty::Ptr(gp), Ty::Ptr(hp)) if fc.ret_count.is_some() => {
@@ -1324,6 +1364,52 @@ pub fn emit(g: &Api, h: &Api, cfg: &Config) -> Result<Output, Error> {
             )));
         }
     }
+    let mut data_code = String::new();
+    let mut data_entries = Vec::new();
+    for (vn, gty) in &g.vars {
+        if cfg.skipped(vn) {
+            left_out.push((
+                vn.clone(),
+                "an exported variable skipped by the annotations".into(),
+            ));
+            continue;
+        }
+        let Some((_, hty)) = h.vars.iter().find(|(n, _)| n == vn) else {
+            return Err(Error(format!("variable {vn} is missing on the host")));
+        };
+        let i = data_entries.len();
+        let (gsize, conv) = match gty.strip(g) {
+            Ty::Array(e, None) => {
+                let he = match hty.strip(h) {
+                    Ty::Array(he, _) => he.as_ref().clone(),
+                    _ => return Err(Error(format!("variable {vn} differs between targets"))),
+                };
+                if !matches!(gn.class(e, &he), Class::Same(_)) {
+                    return Err(Error(format!(
+                        "variable {vn}: an array of unknown bound whose elements need conversion"
+                    )));
+                }
+                (
+                    0,
+                    format!(
+                        "        size_t n = tg_symbol_size(hp);\n        memcpy(k->mem + d->at, hp, n);\n"
+                    ),
+                )
+            }
+            _ => {
+                let c = gn.class(gty, hty);
+                if let Class::No(e) = &c {
+                    return Err(Error(format!("variable {vn}: {e}")));
+                }
+                let gsize = gn.gl.of(gty)?.size;
+                let mut o = String::new();
+                gn.emit_out(&c, "d->at", "hp", vn, &mut o, "        ");
+                (gsize, o)
+            }
+        };
+        writeln!(data_code, "    {{\n        tg_data *d = &tg_{0}_data[{i}];\n        const uint8_t *hp = tg_{0}_dataptr[{i}];\n        if (d->at && hp) {{\n{conv}        }}\n    }}", ident(&cfg.library.name)).ok();
+        data_entries.push((vn.clone(), gsize));
+    }
     let mut rev = String::new();
     let mut done_sigs = 0;
     while done_sigs < gn.sigs.len() {
@@ -1434,7 +1520,7 @@ pub fn emit(g: &Api, h: &Api, cfg: &Config) -> Result<Output, Error> {
     writeln!(o, "}};\nstatic void *tg_{lib}_fns[{}];\nstatic pthread_once_t tg_{lib}_once = PTHREAD_ONCE_INIT;\n", wrapped.len().max(1)).ok();
     writeln!(
         o,
-        "{}static void tg_{lib}_bind(void)\n{{\n{}    for (uint32_t i = 0; i < {}; i++)\n        tg_{lib}_fns[i] = tg_dlsym(\"{}\", tg_{lib}_names[i], {});\n}}\n",
+        "{}static void tg_{lib}_bind_data(void);\n\nstatic void tg_{lib}_bind(void)\n{{\n{}    for (uint32_t i = 0; i < {}; i++)\n        tg_{lib}_fns[i] = tg_dlsym(\"{}\", tg_{lib}_names[i], {});\n    tg_{lib}_bind_data();\n}}\n",
         if cfg.library.init.is_empty() {
             String::new()
         } else {
@@ -1482,13 +1568,33 @@ pub fn emit(g: &Api, h: &Api, cfg: &Config) -> Result<Output, Error> {
     o.push_str(&conv);
     o.push_str(&rev);
     o.push_str(&thunks);
+    writeln!(
+        o,
+        "static tg_data tg_{lib}_data[] = {{{}}};\nstatic const uint8_t *tg_{lib}_dataptr[{}];\n\n/** @brief Copies the exported variables to their guest copies. */\nstatic void tg_{lib}_sync(void)\n{{\n    tg_call kk = {{0}}, *k = &kk;\n    k->mem = tg_mem_base();\n    (void)k;\n{data_code}}}\n\nstatic void tg_{lib}_bind_data(void)\n{{\n{bind_body}}}\n",
+        if data_entries.is_empty() {
+            "{NULL, 0, 0}".to_string()
+        } else {
+            data_entries.iter().map(|(n, s)| format!("{{\"{n}\", {s}, 0}}")).collect::<Vec<_>>().join(", ")
+        },
+        data_entries.len().max(1),
+        bind_body = if data_entries.is_empty() {
+            "    (void)tg_{lib}_sync;\n    (void)tg_{lib}_dataptr;\n".replace("{lib}", lib)
+        } else {
+            format!(
+                "    for (uint32_t i = 0; i < {}; i++)\n        tg_{lib}_dataptr[i] = tg_dlsym(\"{}\", tg_{lib}_data[i].name, NULL);\n    tg_sync_register(tg_{lib}_sync);\n    tg_{lib}_sync();\n",
+                data_entries.len(),
+                cfg.library.soname
+            )
+        }
+    )
+    .ok();
     writeln!(o, "static const tg_fn tg_{lib}_table[] = {{").ok();
     for n in &wrapped {
         writeln!(o, "    {{\"{n}\", tgt_{n}}},").ok();
     }
     writeln!(
         o,
-        "}};\n\nstatic const char *const tg_{lib}_lifted[] = {{{}}};\n\nconst tg_lib tg_lib_{lib} = {{\"{}\", {}, tg_{lib}_table, {}, tg_{lib}_lifted}};",
+        "}};\n\nstatic const char *const tg_{lib}_lifted[] = {{{}}};\n\nstatic void tg_{lib}_load(void)\n{{\n    pthread_once(&tg_{lib}_once, tg_{lib}_bind);\n}}\n\nconst tg_lib tg_lib_{lib} = {{\"{}\", {}, tg_{lib}_table, {}, tg_{lib}_lifted, {}, tg_{lib}_data, tg_{lib}_load}};",
         if lifted.is_empty() {
             "NULL".to_string()
         } else {
@@ -1496,7 +1602,8 @@ pub fn emit(g: &Api, h: &Api, cfg: &Config) -> Result<Output, Error> {
         },
         cfg.library.soname,
         wrapped.len(),
-        lifted.len()
+        lifted.len(),
+        data_entries.len()
     )
     .ok();
     Ok(Output {

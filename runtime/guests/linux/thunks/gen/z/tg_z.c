@@ -64,10 +64,13 @@ static const char *const tg_z_names[54] = {
 static void *tg_z_fns[54];
 static pthread_once_t tg_z_once = PTHREAD_ONCE_INIT;
 
+static void tg_z_bind_data(void);
+
 static void tg_z_bind(void)
 {
     for (uint32_t i = 0; i < 54; i++)
         tg_z_fns[i] = tg_dlsym("libz.so.1", tg_z_names[i], NULL);
+    tg_z_bind_data();
 }
 
 static void *tg_z_host(uint32_t i, const char *name)
@@ -2072,6 +2075,23 @@ static uint64_t tgt_zlibVersion(rl_ctx *c, uint8_t *mem)
     return tg_end(k, 0);
 }
 
+static tg_data tg_z_data[] = {{NULL, 0, 0}};
+static const uint8_t *tg_z_dataptr[1];
+
+/** @brief Copies the exported variables to their guest copies. */
+static void tg_z_sync(void)
+{
+    tg_call kk = {0}, *k = &kk;
+    k->mem = tg_mem_base();
+    (void)k;
+}
+
+static void tg_z_bind_data(void)
+{
+    (void)tg_z_sync;
+    (void)tg_z_dataptr;
+}
+
 static const tg_fn tg_z_table[] = {
     {"adler32", tgt_adler32},
     {"adler32_combine", tgt_adler32_combine},
@@ -2131,4 +2151,9 @@ static const tg_fn tg_z_table[] = {
 
 static const char *const tg_z_lifted[] = {NULL};
 
-const tg_lib tg_lib_z = {"libz.so.1", 54, tg_z_table, 0, tg_z_lifted};
+static void tg_z_load(void)
+{
+    pthread_once(&tg_z_once, tg_z_bind);
+}
+
+const tg_lib tg_lib_z = {"libz.so.1", 54, tg_z_table, 0, tg_z_lifted, 0, tg_z_data, tg_z_load};

@@ -1,0 +1,40 @@
+# ALSA's libasound: PCM, mixer, control, sequencer and rawmidi.
+
+[library]
+name = "asound"
+soname = "libasound.so.2"
+headers = ["alsa/asoundlib.h"]
+own = ["alsa/"]
+package = "alsa-lib 1.2.16.1"
+
+# Hand thunks (runtime/guests/linux/thunks/asound_hand.c).
+[fn.snd_lib_log]
+hand = true
+[fn.snd_lib_check]
+hand = true
+[fn.snd_output_printf]
+hand = true
+[fn.snd_output_vprintf]
+hand = true
+[fn.snd_input_scanf]
+hand = true
+[fn.snd_config_searchv]
+hand = true
+[fn.snd_input_stdio_attach]
+hand = true
+[fn.snd_output_stdio_attach]
+hand = true
+[fn.snd_pcm_query_chmaps]
+hand = true
+[fn.snd_pcm_query_chmaps_from_hw]
+hand = true
+[fn.snd_pcm_free_chmaps]
+hand = true
+[fn.snd_lib_error_set_handler]
+hand = true
+[fn.snd_lib_error_set_local]
+hand = true
+[fn.snd_lib_log_set_handler]
+hand = true
+[fn.snd_lib_log_set_local]
+hand = true

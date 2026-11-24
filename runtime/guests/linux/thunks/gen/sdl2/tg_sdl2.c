@@ -801,11 +801,14 @@ static pthread_once_t tg_sdl2_once = PTHREAD_ONCE_INIT;
 
 void tg_sdl2_init(void);
 
+static void tg_sdl2_bind_data(void);
+
 static void tg_sdl2_bind(void)
 {
     tg_sdl2_init();
     for (uint32_t i = 0; i < 789; i++)
         tg_sdl2_fns[i] = tg_dlsym("libSDL2-2.0.so.0", tg_sdl2_names[i], NULL);
+    tg_sdl2_bind_data();
 }
 
 static void *tg_sdl2_host(uint32_t i, const char *name)
@@ -961,13 +964,15 @@ static int tgcb0_run(unsigned i, void * p0, void * p1)
     s[n++] = tg_unptr(k, p0, "callback");
     uint8_t *t1 = p1 ? tg_heap_malloc(56) : NULL;
     uint32_t g1 = t1 ? (uint32_t)(t1 - k->mem) : 0;
-    if (t1)
-        tgo_SDL_Event(k, g1, p1);
+    if (t1) {
+        tgo_SDL_Event(k, g1, ((uint8_t *)p1));
+    }
     s[n++] = g1;
     uint32_t r = tg_i386_call_guest(k->c, k->mem, tgcb0_fn[i], s, n, &hi);
     (void)r;
-    if (t1)
-        tgi_SDL_Event(k, p1, g1, NULL);
+    if (t1) {
+        tgi_SDL_Event(k, ((uint8_t *)p1), g1, NULL);
+    }
     tg_heap_free(t1);
     return (int)(int64_t)tg_sext(r, 4);
 }
@@ -1214,14 +1219,16 @@ static void tgcb3_run(unsigned i, void * p0, unsigned short p1)
     (void)hi;
     uint8_t *t0 = p0 ? tg_heap_malloc(84) : NULL;
     uint32_t g0 = t0 ? (uint32_t)(t0 - k->mem) : 0;
-    if (t0)
-        tgo_SDL_AudioCVT(k, g0, p0);
+    if (t0) {
+        tgo_SDL_AudioCVT(k, g0, ((uint8_t *)p0));
+    }
     s[n++] = g0;
     s[n++] = (uint32_t)p1;
     uint32_t r = tg_i386_call_guest(k->c, k->mem, tgcb3_fn[i], s, n, &hi);
     (void)r;
-    if (t0)
-        tgi_SDL_AudioCVT(k, p0, g0, NULL);
+    if (t0) {
+        tgi_SDL_AudioCVT(k, ((uint8_t *)p0), g0, NULL);
+    }
     tg_heap_free(t0);
 }
 
@@ -20355,6 +20362,23 @@ static uint64_t tgt___builtin_mul_overflow(rl_ctx *c, uint8_t *mem)
     return tg_end(k, 0);
 }
 
+static tg_data tg_sdl2_data[] = {{NULL, 0, 0}};
+static const uint8_t *tg_sdl2_dataptr[1];
+
+/** @brief Copies the exported variables to their guest copies. */
+static void tg_sdl2_sync(void)
+{
+    tg_call kk = {0}, *k = &kk;
+    k->mem = tg_mem_base();
+    (void)k;
+}
+
+static void tg_sdl2_bind_data(void)
+{
+    (void)tg_sdl2_sync;
+    (void)tg_sdl2_dataptr;
+}
+
 static const tg_fn tg_sdl2_table[] = {
     {"SDL_AddEventWatch", tgt_SDL_AddEventWatch},
     {"SDL_AddHintCallback", tgt_SDL_AddHintCallback},
@@ -21149,4 +21173,9 @@ static const tg_fn tg_sdl2_table[] = {
 
 static const char *const tg_sdl2_lifted[] = {"SDL_acos", "SDL_acosf", "SDL_asin", "SDL_asinf", "SDL_atan", "SDL_atan2", "SDL_atan2f", "SDL_atanf", "SDL_atof", "SDL_ceil", "SDL_ceilf", "SDL_copysign", "SDL_copysignf", "SDL_cos", "SDL_cosf", "SDL_exp", "SDL_expf", "SDL_fabs", "SDL_fabsf", "SDL_floor", "SDL_floorf", "SDL_fmod", "SDL_fmodf", "SDL_log", "SDL_log10", "SDL_log10f", "SDL_logf", "SDL_pow", "SDL_powf", "SDL_round", "SDL_roundf", "SDL_scalbn", "SDL_scalbnf", "SDL_sin", "SDL_sinf", "SDL_snprintf", "SDL_sqrt", "SDL_sqrtf", "SDL_sscanf", "SDL_strtod", "SDL_tan", "SDL_tanf", "SDL_trunc", "SDL_truncf", "SDL_vsnprintf", "SDL_vsscanf"};
 
-const tg_lib tg_lib_sdl2 = {"libSDL2-2.0.so.0", 789, tg_sdl2_table, 46, tg_sdl2_lifted};
+static void tg_sdl2_load(void)
+{
+    pthread_once(&tg_sdl2_once, tg_sdl2_bind);
+}
+
+const tg_lib tg_lib_sdl2 = {"libSDL2-2.0.so.0", 789, tg_sdl2_table, 46, tg_sdl2_lifted, 0, tg_sdl2_data, tg_sdl2_load};
