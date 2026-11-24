@@ -184,7 +184,7 @@ uint32_t tg_unptr(tg_call *k, const void *h, const char *fn);
 uint32_t tg_str_out(tg_call *k, const char *h);
 /** @brief n bytes of host data as a guest pointer, the way tg_str_out copies strings. */
 uint32_t tg_copy_out(tg_call *k, const void *h, size_t n);
-/** @brief A token for an opaque host pointer (the same pointer, the same token); NULL is 0. */
+/** @brief A token for an opaque host pointer (the same pointer, the same token; an address in guest memory reserved for tokens); NULL is 0. */
 uint32_t tg_handle(const void *h);
 /** @brief True when t is a token tg_handle gave. */
 int tg_is_handle(uint32_t t);

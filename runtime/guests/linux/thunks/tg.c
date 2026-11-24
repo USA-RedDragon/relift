@@ -217,8 +217,44 @@ uint32_t tg_copy_out(tg_call *k, const void *h, size_t n)
     return g;
 }
 
-/** @brief The first token; tokens step by 16 so they look like aligned addresses. */
-#define TG_TOKEN0 0x10u
+/**
+ * @brief Tokens are addresses inside guest memory reserved for them, so no
+ * token is ever also a guest function or object address: TG_TOKENS_PER
+ * tokens 16 bytes apart per block.
+ */
+#define TG_TOKENS_PER 4096u
+
+static uint32_t *tg_token_blocks;
+static size_t tg_ntoken_blocks;
+
+/** @brief Token i; with tg_lock held. */
+static uint32_t tg_token(size_t i)
+{
+    size_t b = i / TG_TOKENS_PER;
+    if (b == tg_ntoken_blocks) {
+        uint32_t *v = realloc(tg_token_blocks, (b + 1) * sizeof *v);
+        uint32_t g = tg_guest_alloc(16u * TG_TOKENS_PER);
+        if (!v || !g)
+            tg_fail("tg_handle", "out of memory");
+        v[b] = g;
+        tg_token_blocks = v;
+        tg_ntoken_blocks = b + 1;
+    }
+    return tg_token_blocks[b] + 16u * (uint32_t)(i % TG_TOKENS_PER);
+}
+
+/** @brief The index of token t, or SIZE_MAX when t is none; with tg_lock held. */
+static size_t tg_token_index(uint32_t t)
+{
+    for (size_t b = 0; b < tg_ntoken_blocks; b++) {
+        uint32_t d = t - tg_token_blocks[b];
+        if (t >= tg_token_blocks[b] && d < 16u * TG_TOKENS_PER && d % 16 == 0) {
+            size_t i = b * TG_TOKENS_PER + d / 16;
+            return i < tg_handles.n ? i : SIZE_MAX;
+        }
+    }
+    return SIZE_MAX;
+}
 
 uint32_t tg_handle(const void *h)
 {
@@ -226,7 +262,7 @@ uint32_t tg_handle(const void *h)
         return 0;
     pthread_mutex_lock(&tg_lock);
     tg_pair *p = tg_find_h(&tg_handles, h);
-    uint32_t g = p ? p->g : TG_TOKEN0 + 16u * (uint32_t)tg_handles.n;
+    uint32_t g = p ? p->g : tg_token(tg_handles.n);
     if (!p)
         tg_add(&tg_handles, h, g);
     pthread_mutex_unlock(&tg_lock);
@@ -236,7 +272,7 @@ uint32_t tg_handle(const void *h)
 int tg_is_handle(uint32_t t)
 {
     pthread_mutex_lock(&tg_lock);
-    int ok = t >= TG_TOKEN0 && (t - TG_TOKEN0) % 16 == 0 && (t - TG_TOKEN0) / 16 < tg_handles.n;
+    int ok = tg_token_index(t) != SIZE_MAX;
     pthread_mutex_unlock(&tg_lock);
     return ok;
 }
@@ -246,8 +282,8 @@ void *tg_unhandle(uint32_t t, const char *fn)
     if (!t)
         return NULL;
     pthread_mutex_lock(&tg_lock);
-    size_t i = (t - TG_TOKEN0) / 16;
-    void *h = (t >= TG_TOKEN0 && (t - TG_TOKEN0) % 16 == 0 && i < tg_handles.n) ? (void *)tg_handles.v[i].h : NULL;
+    size_t i = tg_token_index(t);
+    void *h = i != SIZE_MAX ? (void *)tg_handles.v[i].h : NULL;
     pthread_mutex_unlock(&tg_lock);
     if (!h)
         tg_fail(fn, "an unknown handle");

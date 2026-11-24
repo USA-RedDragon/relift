@@ -1,5 +1,7 @@
 # SDL2's core surface. The host's SDL2 (or sdl2-compat over SDL3) does the
-# windowing, input, audio and GL context work.
+# windowing, input, audio and GL context work. SDL allocates through guest
+# memory (sdl2_init in runtime/guests/linux/thunks/sdl2_hand.c), so pixels,
+# strings and buffers SDL returns are guest addressable as they are.
 
 [library]
 name = "sdl2"
@@ -8,3 +10,25 @@ headers = ["SDL2/SDL.h"]
 own = ["SDL2/"]
 package = "sdl2-compat 2.32.74"
 defines = ["SDL_DISABLE_IMMINTRIN_H", "SDL_DISABLE_MMINTRIN_H", "SDL_DISABLE_XMMINTRIN_H", "SDL_DISABLE_EMMINTRIN_H", "SDL_DISABLE_PMMINTRIN_H"]
+init = "tg_sdl2_init"
+
+[types]
+mirror = ["SDL_Surface", "SDL_PixelFormat", "SDL_Palette"]
+# The guest reads and writes through SDL_RWread and friends, never through
+# the function pointers inside.
+opaque = ["SDL_RWops"]
+
+[types.tagged.SDL_Event]
+field = "type"
+cases = { "0x201" = "syswm", "0x305" = "editExt", "0x659" = "csensor", "0x700-0x702" = "tfinger", "0x800-0x801" = "dgesture", "0x802" = "mgesture", "0x1000-0x1003" = "drop", "0x1200" = "sensor", "0x8000-0xffff" = "user" }
+
+[fn.SDL_FreeSurface]
+ends = "surface"
+[fn.SDL_PollEvent]
+out = ["event"]
+[fn.SDL_WaitEvent]
+out = ["event"]
+[fn.SDL_WaitEventTimeout]
+out = ["event"]
+[fn.SDL_PeepEvents]
+len = { events = "numevents" }
