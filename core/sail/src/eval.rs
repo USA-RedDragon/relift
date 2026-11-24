@@ -18,6 +18,16 @@ use crate::model::Model;
 use crate::ops::{BOp, Cmp, IOp};
 use crate::value::{K, Kind, V, mask};
 
+thread_local! {
+    static TRACE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Makes every failure name the functions it happened in, innermost first
+/// (for a generator's diagnostics; templates are the same either way).
+pub fn set_trace(on: bool) {
+    TRACE.with(|t| t.set(on));
+}
+
 /// Why a run stopped.
 #[derive(Clone, Debug)]
 pub enum E {
@@ -83,6 +93,24 @@ impl Guard {
 pub trait Cpu: Default + Sized {
     /// Runs the cut function `name`, or gives `None` when it is not cut.
     fn cut(g: &mut Gen<'_, Self>, name: &str, a: &[V], hint: Option<u32>) -> R<Option<V>>;
+
+    /// Runs the cut function `name` once a call is resolved: after overload
+    /// resolution, with the implicit arguments filled in; `None` when it is
+    /// not cut.
+    fn cut_resolved(
+        _g: &mut Gen<'_, Self>,
+        _name: &str,
+        _a: &[V],
+        _hint: Option<u32>,
+    ) -> R<Option<V>> {
+        Ok(None)
+    }
+
+    /// Handles `throw` of a value the generic rule does not know, such as a
+    /// CPU's own exception union; `None` for the generic rule.
+    fn throw(_g: &mut Gen<'_, Self>, _v: &V) -> Option<R<()>> {
+        None
+    }
 
     /// The initial value of a register or top-level `let`, before the
     /// generic rules; `None` to use them.
@@ -782,6 +810,10 @@ impl<'m, C: Cpu> Gen<'m, C> {
             }
             Expr::Throw(x) => {
                 let v = self.eval(x, None)?;
+                if let Some(r) = C::throw(self, &v) {
+                    r?;
+                    return Ok(V::Undef(None));
+                }
                 let kind = match &v {
                     V::Union(c, _) => match c.as_ref() {
                         "Error_Undefined" | "Error_ReservedEncoding" => "Undefined",
@@ -971,7 +1003,7 @@ impl<'m, C: Cpu> Gen<'m, C> {
         match r {
             Typ::App(nm, a)
                 if (nm == "bits" || nm == "bitvector")
-                    && matches!(a.first(), Some(TypArg::Expr(Expr::Lit(_)))) =>
+                    && matches!(a.first(), Some(TypArg::Expr(Expr::Lit(_) | Expr::Id(_)))) =>
             {
                 let r = r.clone();
                 self.type_width(&r)
@@ -1714,6 +1746,9 @@ impl<'m, C: Cpu> Gen<'m, C> {
                 }
             }
         }
+        if let Some(r) = C::cut_resolved(self, name, &args, hint)? {
+            return Ok(r);
+        }
         if let Some(r) = self.builtin(name, &args, hint)? {
             return Ok(r);
         }
@@ -1756,8 +1791,11 @@ impl<'m, C: Cpu> Gen<'m, C> {
         }
         if args.len() != ptys.len() {
             if args.len() + nimpl == ptys.len() && nimpl == 1 {
-                let h = hint?;
                 let i = ptys.iter().position(is_implicit)?;
+                let h = match hint {
+                    Some(h) => h,
+                    None => implicit_from_args(ptys, i, &args)?,
+                };
                 args.insert(i, V::Int(i128::from(h)));
             } else {
                 return None;
@@ -1874,6 +1912,12 @@ impl<'m, C: Cpu> Gen<'m, C> {
         let g0 = self.guard.clone();
         self.frames.push(Vec::new());
         let r = self.invoke_body(name, &clauses, &args);
+        let r = match r {
+            Err(E::Fail(m)) if TRACE.with(std::cell::Cell::get) => {
+                Err(E::Fail(format!("{m} <- {name}")))
+            }
+            r => r,
+        };
         self.frames.pop();
         self.guard = g0;
         self.locals = saved_l;
@@ -1895,6 +1939,9 @@ impl<'m, C: Cpu> Gen<'m, C> {
                         "bits" | "bitvector" => {
                             let w = a.width().unwrap_or(0);
                             self.locals.insert(v.clone(), V::Int(i128::from(w)));
+                        }
+                        "implicit" if !a.is_concrete() && a.deps() != 0 => {
+                            return Err(E::Split(a.deps()));
                         }
                         "int" | "atom" | "implicit" | "bool" => {
                             self.locals.insert(v.clone(), a.clone());
@@ -2034,4 +2081,26 @@ impl<C: Cpu> Gen<'_, C> {
     pub fn iop(&mut self, op: IOp, a: &V, b: &V) -> R<V> {
         self.int_op(op, a, b)
     }
+}
+
+/// The width an implicit parameter (position `i` of `ptys`) takes from
+/// another argument of type `bits` of the same type variable, as Sail
+/// infers it; `args` leave out the implicit one.
+fn implicit_from_args(ptys: &[Typ], i: usize, args: &[V]) -> Option<u32> {
+    let tv = |t: &Typ| match t {
+        Typ::App(_, a) => match a.first() {
+            Some(TypArg::Expr(Expr::Id(v))) => Some(v.clone()),
+            _ => None,
+        },
+        _ => None,
+    };
+    let want = tv(&ptys[i])?;
+    ptys.iter()
+        .enumerate()
+        .filter(|(k, _)| *k != i)
+        .zip(args)
+        .find_map(|((_, t), a)| match t {
+            Typ::App(n, _) if n == "bits" && tv(t).as_ref() == Some(&want) => a.width(),
+            _ => None,
+        })
 }
