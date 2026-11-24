@@ -230,6 +230,127 @@ fn missing(ok: usize, bad: &[String]) -> String {
     out
 }
 
+/// `code`, one template, with its `let vN` and `let sN: T` bindings turned
+/// into assignments to one array per type (`v`, `s_bool`, `s_u128`,
+/// `s_i128`), declared once at the top. Every `let` is a nested lexical
+/// scope to the debug information, and rustc's DWARF pass recurses once per
+/// scope, so the long chains of a large template overflow its stack; the
+/// arrays leave the template one scope deep.
+fn flatten(code: &str) -> String {
+    let mut types: std::collections::HashMap<u32, String> = Default::default();
+    let mut vmax: Option<u32> = None;
+    let mut smax: std::collections::BTreeMap<String, u32> = Default::default();
+    let mut body = String::new();
+    let all: Vec<&str> = code.lines().collect();
+    let sig = all
+        .iter()
+        .position(|l| l.contains("fn ") && l.trim_end().ends_with('{'))
+        .unwrap_or(0);
+    let head = all[..=sig.min(all.len().saturating_sub(1))].join("\n");
+    for line in all.iter().skip(sig + 1) {
+        let ind = line.len() - line.trim_start().len();
+        let t = line.trim_start();
+        let mut def: Option<(String, String)> = None;
+        if let Some(r) = t.strip_prefix("let v")
+            && let Some((n, rest)) = r.split_once(" = ")
+            && let Ok(n) = n.parse::<u32>()
+        {
+            vmax = Some(vmax.map_or(n, |m| m.max(n)));
+            def = Some((format!("v[{n}]"), rest.to_string()));
+        } else if let Some(r) = t.strip_prefix("let s")
+            && let Some((n, rest)) = r.split_once(": ")
+            && let Ok(n) = n.parse::<u32>()
+            && let Some((ty, rest)) = rest.split_once(" = ")
+            && ty.chars().all(|c| c.is_ascii_alphanumeric())
+        {
+            let rest = rename(rest, &types, vmax);
+            types.insert(n, ty.to_string());
+            let m = smax.entry(ty.to_string()).or_insert(n);
+            *m = (*m).max(n);
+            body.push_str(&format!("{}s_{ty}[{n}] = {rest}\n", &line[..ind]));
+            continue;
+        }
+        match def {
+            Some((lhs, rest)) => {
+                let rest = rename(&rest, &types, vmax);
+                body.push_str(&format!("{}{lhs} = {rest}\n", &line[..ind]));
+            }
+            None => {
+                body.push_str(&rename(line, &types, vmax));
+                body.push('\n');
+            }
+        }
+    }
+    let mut out = head;
+    out.push('\n');
+    if let Some(m) = vmax {
+        out.push_str(&format!(
+            "    let mut v = vec![relift_ir::Value(0); {}];\n",
+            m + 1
+        ));
+    }
+    for (ty, m) in &smax {
+        out.push_str(&format!(
+            "    let mut s_{ty}: Vec<{ty}> = vec![Default::default(); {}];\n",
+            m + 1
+        ));
+    }
+    out.push_str(&body);
+    out
+}
+
+/// `line` with the identifiers `vN` and `sN` of [`flatten`]'s bindings as
+/// their array elements; string literals are left alone.
+fn rename(line: &str, types: &std::collections::HashMap<u32, String>, vmax: Option<u32>) -> String {
+    let b = line.as_bytes();
+    let mut out = String::with_capacity(line.len() + 16);
+    let mut i = 0;
+    let mut in_str = false;
+    while i < b.len() {
+        let c = b[i] as char;
+        if in_str {
+            out.push(c);
+            if c == '\\' && i + 1 < b.len() {
+                out.push(b[i + 1] as char);
+                i += 2;
+                continue;
+            }
+            if c == '"' {
+                in_str = false;
+            }
+            i += 1;
+            continue;
+        }
+        if c == '"' {
+            in_str = true;
+            out.push(c);
+            i += 1;
+            continue;
+        }
+        let ident = |x: u8| x.is_ascii_alphanumeric() || x == b'_';
+        if ident(b[i]) && (i == 0 || !ident(b[i - 1])) {
+            let mut j = i;
+            while j < b.len() && ident(b[j]) {
+                j += 1;
+            }
+            let w = &line[i..j];
+            let num = |p: &str| w.strip_prefix(p).and_then(|n| n.parse::<u32>().ok());
+            match (num("v"), num("s")) {
+                (Some(n), _) if vmax.is_some_and(|m| n <= m) => out.push_str(&format!("v[{n}]")),
+                (_, Some(n)) if types.contains_key(&n) => {
+                    out.push_str(&format!("s_{}[{n}]", types[&n]));
+                }
+                _ => out.push_str(w),
+            }
+            i = j;
+            continue;
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+
 /// Output file `class` of the generated templates `ok`.
 fn render(ok: &[(Op, String)], class: &str) -> String {
     let long = MODE.with(std::cell::Cell::get) == Mode::Long;
@@ -271,7 +392,7 @@ fn render(ok: &[(Op, String)], class: &str) -> String {
     });
     for (o, code) in ok {
         if class_of(o.map) == class {
-            let mut code = code.replace("st: &mut St)", "st: &mut St<'_>)");
+            let mut code = flatten(&code.replace("st: &mut St)", "st: &mut St<'_>)"));
             if long {
                 code = code
                     .replace("LiftError::Undefined(ENC)", "LiftError::Undefined64(ENC)")
