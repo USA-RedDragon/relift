@@ -87,8 +87,9 @@ pub const CPUID: &str = "x86.cpuid";
 pub enum LiftError {
     /// The bytes do not hold a whole instruction.
     Decode(DecodeError),
-    /// The opcode has no template yet.
-    NoTemplate(Map, u8),
+    /// The opcode has no template yet (with a VEX prefix when the flag is
+    /// set).
+    NoTemplate(Map, u8, bool),
     /// The model raises #UD for this form (lifted as a trap by
     /// the lifter).
     Undefined(encoding::Encoding),
@@ -110,7 +111,10 @@ impl fmt::Display for LiftError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             LiftError::Decode(e) => write!(f, "{e:?}"),
-            LiftError::NoTemplate(m, op) => write!(f, "no template for {m:?} {op:#04x}"),
+            LiftError::NoTemplate(m, op, vex) => {
+                let v = if *vex { "VEX " } else { "" };
+                write!(f, "no template for {v}{m:?} {op:#04x}")
+            }
             LiftError::Undefined(e) => write!(f, "{e:?} raises #UD"),
             LiftError::Undefined64(e) => write!(f, "{e:?} raises #UD in 64-bit mode"),
             LiftError::Unmeasured(s) => write!(f, "an unmeasured undefined value in {s}"),

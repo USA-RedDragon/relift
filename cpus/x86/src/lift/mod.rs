@@ -131,12 +131,18 @@ pub fn lift_in(bytes: &[u8], pc: u64, mode: Mode) -> Result<Lifted, LiftError> {
     } else {
         None
     };
+    if h.vex_ud {
+        return Ok(trap_ud(mode, pc, h.after_opcode));
+    }
     let template = match hand {
         Some(t) => t,
-        None if long => generated64::template(map as u8, h.opcode())
-            .ok_or(LiftError::NoTemplate(map, h.opcode()))?,
-        None => generated::template(map as u8, h.opcode())
-            .ok_or(LiftError::NoTemplate(map, h.opcode()))?,
+        None if long => generated64::template(h.table(), h.opcode())
+            .ok_or(LiftError::NoTemplate(map, h.opcode(), h.vex()))?,
+        None => generated::template(h.table(), h.opcode()).ok_or(LiftError::NoTemplate(
+            map,
+            h.opcode(),
+            h.vex(),
+        ))?,
     };
     let run = |len: Option<usize>, units: u8| {
         let mut b = builder(mode, pc);

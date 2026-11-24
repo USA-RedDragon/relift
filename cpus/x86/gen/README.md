@@ -1,7 +1,8 @@
 # IA-32 lifting templates from Sail
 
 `src/lift/generated/` in `cpus/x86` holds one Rust function per opcode of
-the one-byte, `0F`, `0F 38` and `0F 3A` maps, one file per map, generated
+the one-byte, `0F`, `0F 38` and `0F 3A` maps and of the VEX `0F`, `0F 38`
+and `0F 3A` maps (`v0f*.rs`), one file per map, generated
 from the MIT Sail x86 model [sail-x86](https://github.com/shina-lab/sail-x86)
 (commit `1829cb6ecc5f924b0fd920582953a2402357a12a`, `NOTICE-sail-x86`) by
 this crate on the shared Sail frontend `core/sail`. Neither the generator
@@ -30,7 +31,8 @@ Regenerate from the repository root:
     cpus/x86/gen/fetch-model.sh "$DIR/sail-x86"
     cpus/x86/gen/regen.sh "$DIR/lib" "$DIR/sail-x86/model"
 
-`try` prints the templates of named opcodes (`01`, `0faf`, `0f38f0`) or
+`try` prints the templates of named opcodes (`01`, `0faf`, `0f38f0`, and
+`v0f38f2` for a VEX one) or
 why one fails; `survey` lists every failure.
 
 ## Known answers

@@ -20,7 +20,9 @@
 //! `cpus/arm64/gen/fetch-sail.sh` downloads it; `MODEL_DIR` is the model's
 //! `model` directory, read in the order of its `x86.sail_project`.
 //! `OPCODE` is a hex opcode with its map's escape bytes: `01`, `0faf`,
-//! `0f38f0`, `0f3a0f`.
+//! `0f38f0`, `0f3a0f`; a `v` in front is the VEX form (`v0f58`, `v0f38f2`).
+//! A VEX template is the opcode of a VEX map, its word carrying VEX.pp,
+//! VEX.L, VEX.W and whether VEX.vvvv names a register (`decode.rs`).
 
 mod cut;
 mod kat;
@@ -35,7 +37,7 @@ use relift_cpu_x86::decode::{Map, Mode, word};
 use relift_sail::model::Model;
 use relift_sail::stage::{self, Form};
 
-use cut::{MAP, MODE, X86};
+use cut::{MAP, MODE, VEX, X86};
 
 /// The overlay with relift's decode entry.
 const OVERLAY: &str = include_str!("../relift.sail");
@@ -50,6 +52,7 @@ const PREFIX_BYTES: [u8; 11] = [
 struct Op {
     map: Map,
     code: u8,
+    vex: bool,
 }
 
 impl Op {
@@ -65,8 +68,21 @@ impl Op {
                     _ => false,
                 };
                 if !skip {
-                    out.push(Op { map, code });
+                    out.push(Op {
+                        map,
+                        code,
+                        vex: false,
+                    });
                 }
+            }
+        }
+        for map in [Map::M0f, Map::M0f38, Map::M0f3a] {
+            for code in 0..=255u8 {
+                out.push(Op {
+                    map,
+                    code,
+                    vex: true,
+                });
             }
         }
         out
@@ -74,6 +90,10 @@ impl Op {
 
     fn parse(s: &str) -> Option<Op> {
         let s = s.replace(' ', "").to_ascii_lowercase();
+        let (vex, s) = match s.strip_prefix('v') {
+            Some(r) => (true, r.to_string()),
+            None => (false, s),
+        };
         let (map, rest) = if let Some(r) = s.strip_prefix("0f38") {
             (Map::M0f38, r)
         } else if let Some(r) = s.strip_prefix("0f3a") {
@@ -86,35 +106,44 @@ impl Op {
             (Map::Base, s.as_str())
         };
         let code = u8::from_str_radix(rest, 16).ok()?;
-        Some(Op { map, code })
+        if vex && map == Map::Base {
+            return None;
+        }
+        Some(Op { map, code, vex })
     }
 }
 
 impl Form for Op {
     fn name(&self) -> String {
         let m = match self.map {
-            Map::Base => "Op",
-            Map::M0f => "Op0f",
-            Map::M0f38 => "Op0f38",
-            Map::M0f3a => "Op0f3a",
+            Map::Base => "",
+            Map::M0f => "0f",
+            Map::M0f38 => "0f38",
+            Map::M0f3a => "0f3a",
         };
-        format!("{m}{:02X}", self.code)
+        let v = if self.vex { "V" } else { "" };
+        format!("Op{v}{m}{:02X}", self.code)
     }
 
     fn mask(&self) -> u64 {
-        word::MAP | word::OPCODE
+        word::MAP | word::OPCODE | word::VEX
     }
 
     fn value(&self) -> u64 {
-        ((self.map as u64) << word::MAP_SHIFT) | u64::from(self.code)
+        let v = if self.vex { word::VEX } else { 0 };
+        ((self.map as u64) << word::MAP_SHIFT) | u64::from(self.code) | v
     }
 
     fn group(&self) -> Option<&'static str> {
         Some("__X86Decode")
     }
 
-    fn reachable(&self, _known: u64, _value: u64) -> bool {
-        true
+    /// LES and LDS (C4, C5) with a register operand are VEX prefixes,
+    /// which the decoder gives the VEX templates.
+    fn reachable(&self, known: u64, value: u64) -> bool {
+        let md = 0b11 << (word::MODRM_SHIFT + 6);
+        let les = !self.vex && self.map == Map::Base && matches!(self.code, 0xC4 | 0xC5);
+        !(les && known & md == md && value & md == md)
     }
 }
 
@@ -173,20 +202,26 @@ fn one(m: &Model, o: &Op) -> Result<stage::Template, String> {
         return Err((*why).to_string());
     }
     MAP.with(|c| c.set(o.map));
+    VEX.with(|c| c.set(o.vex));
     cut::OPNAME.with(|n| *n.borrow_mut() = o.name());
     let t = stage::template::<X86>(m, o)?;
     Ok(t)
 }
 
 /// The output files: the module with the dispatch, and one per map.
-const CLASSES: &[&str] = &["mod", "base", "m0f", "m0f38", "m0f3a"];
+const CLASSES: &[&str] = &[
+    "mod", "base", "m0f", "m0f38", "m0f3a", "v0f", "v0f38", "v0f3a",
+];
 
-fn class_of(map: Map) -> &'static str {
-    match map {
-        Map::Base => "base",
-        Map::M0f => "m0f",
-        Map::M0f38 => "m0f38",
-        Map::M0f3a => "m0f3a",
+fn class_of(o: &Op) -> &'static str {
+    match (o.vex, o.map) {
+        (_, Map::Base) => "base",
+        (false, Map::M0f) => "m0f",
+        (false, Map::M0f38) => "m0f38",
+        (false, Map::M0f3a) => "m0f3a",
+        (true, Map::M0f) => "v0f",
+        (true, Map::M0f38) => "v0f38",
+        (true, Map::M0f3a) => "v0f3a",
     }
 }
 
@@ -518,6 +553,9 @@ const CHUNKS: &[(&str, usize, usize)] = &[
     ("m0f", 3, 4),
     ("m0f38", 1, 1),
     ("m0f3a", 1, 1),
+    ("v0f", 1, 1),
+    ("v0f38", 1, 1),
+    ("v0f3a", 1, 1),
 ];
 
 /// The number of crates of map `class` in the current mode.
@@ -555,7 +593,7 @@ fn assign(ok: &[(Op, String)]) -> Vec<usize> {
     for class in &CLASSES[1..] {
         let n = chunks(class);
         let mine: Vec<usize> = (0..ok.len())
-            .filter(|&i| class_of(ok[i].0.map) == *class)
+            .filter(|&i| class_of(&ok[i].0) == *class)
             .collect();
         let total: usize = mine.iter().map(|&i| ok[i].1.len()).sum::<usize>().max(1);
         let mut before = 0;
@@ -599,9 +637,9 @@ fn render_dispatch(ok: &[(Op, String)]) -> String {
         let _ = writeln!(
             out,
             "        ({}, {:#04x}) => {}::{},",
-            o.map as u8,
+            o.map as u8 | if o.vex { 4 } else { 0 },
             o.code,
-            chunk_crate(class_of(o.map), at[i]),
+            chunk_crate(class_of(o), at[i]),
             o.name()
         );
     }
@@ -632,7 +670,7 @@ fn render_chunk(ok: &[(Op, String)], class: &str, k: usize) -> String {
         "use relift_cpu_x86_rt::regs;\n\n"
     });
     for (i, (o, code)) in ok.iter().enumerate() {
-        if class_of(o.map) == class && at[i] == k {
+        if class_of(o) == class && at[i] == k {
             let mut code = flatten(&code.replace("st: &mut St)", "st: &mut St<'_>)"))
                 .replace("pub(super) fn ", "pub fn ")
                 .replace("crate::", "relift_cpu_x86_rt::");

@@ -95,6 +95,22 @@ fn mem(pre: &[u8], op: &[u8], reg: u8, imm: usize, out: &mut Vec<Form>) {
     out.push(form(&b, imm));
 }
 
+/// A three-byte VEX prefix of IA-32 code (VEX.R, X and B clear) for map
+/// `map`, VEX.W `w`, the register `v` in VEX.vvvv and mandatory prefix
+/// `pp`, with VEX.L clear.
+fn vex(map: u8, w: bool, v: u8, pp: u8) -> [u8; 2] {
+    [0xE0 | map, (u8::from(w) << 7) | ((!v & 15) << 3) | pp]
+}
+
+/// The VEX general-purpose forms of opcode `op` in map `map`: W0 and W1
+/// (W1 is ignored outside 64-bit mode), vvvv naming EBX.
+fn vex_rm(map: u8, pp: u8, op: u8, reg: u8, imm: usize, out: &mut Vec<Form>) {
+    for w in [false, true] {
+        let p = vex(map, w, 3, pp);
+        rm(&[0xC4, p[0], p[1]], &[op], reg, imm, out);
+    }
+}
+
 /// The forms of class `class`.
 pub fn forms(class: &str) -> Option<Vec<Form>> {
     let mut f = Vec::new();
@@ -258,13 +274,30 @@ pub fn forms(class: &str) -> Option<Vec<Form>> {
             }
             rm(&[L], &[0x01], 2, 0, &mut f);
         }
+        "bmi" => {
+            vex_rm(2, 0, 0xF2, 2, 0, &mut f);
+            for digit in 1..4u8 {
+                for w in [false, true] {
+                    let p = vex(2, w, 2, 0);
+                    rm(&[0xC4, p[0], p[1]], &[0xF3], digit, 0, &mut f);
+                }
+            }
+            for pp in [0u8, 2, 3] {
+                vex_rm(2, pp, 0xF5, 2, 0, &mut f);
+            }
+            vex_rm(2, 3, 0xF6, 2, 0, &mut f);
+            for pp in 0..4u8 {
+                vex_rm(2, pp, 0xF7, 2, 0, &mut f);
+            }
+            vex_rm(3, 3, 0xF0, 2, 1, &mut f);
+        }
         _ => return None,
     }
     Some(f)
 }
 
 /// The classes.
-pub const CLASSES: &[&str] = &["alu", "shift", "muldiv", "div", "bit", "mov", "lock"];
+pub const CLASSES: &[&str] = &["alu", "shift", "muldiv", "div", "bit", "mov", "lock", "bmi"];
 
 /// Runs class `class` through `runner` and gives the vector file.
 ///
@@ -301,6 +334,15 @@ pub fn run(
             regs[4] = ESP;
             if class == "bit" || class == "lock" {
                 regs[2] &= 0x7F;
+            }
+            if class == "bmi" && rng.u32() & 1 == 0 {
+                // EBX in VEX.vvvv as BEXTR's start and length, BZHI's
+                // index and SARX's count: mostly within the operand.
+                regs[3] = if rng.u32().is_multiple_of(4) {
+                    0x2000
+                } else {
+                    (rng.u32() % 36) | ((rng.u32() % 36) << 8)
+                };
             }
             if class == "div" {
                 // A dividend whose quotient fits: EDX (AH, DX) holds the
