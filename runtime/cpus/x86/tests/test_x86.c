@@ -275,3 +275,52 @@ TEST(x86_wrappers_call_guest_functions_and_pop_returns)
     CHECK_EQ(c->r[0], 3);
     CHECK_EQ(c->r[2], 4);
 }
+
+#define STR(kind, rep, size) ((kind) | (rep) << 4 | (size) << 8)
+
+TEST(x86_rep_movs_copies_byte_by_byte_so_an_overlap_repeats_the_pattern)
+{
+    memcpy(g_mem + 0x100, "abc", 3);
+    CHECK_EQ(rl_x86_str(g_mem, STR(0, 1, 1), 0x100, 0x101, 5, 0, 0), 5);
+    CHECK(memcmp(g_mem + 0x100, "aaaaaa", 6) == 0);
+    memcpy(g_mem + 0x200, "12345678", 8);
+    CHECK_EQ(rl_x86_str(g_mem, STR(0, 1, 4), 0x200, 0x300, 2, 0, 0), 2);
+    CHECK(memcmp(g_mem + 0x300, "12345678", 8) == 0);
+    memcpy(g_mem + 0x400, "xyz", 3);
+    CHECK_EQ(rl_x86_str(g_mem, STR(0, 1, 1), 0x402, 0x412, 3, 0, 1), 3);
+    CHECK(memcmp(g_mem + 0x410, "xyz", 3) == 0);
+    CHECK_EQ(rl_x86_str(g_mem, STR(0, 1, 1), 0x400, 0x500, 0, 0, 0), 0);
+    CHECK_EQ(rl_x86_str(g_mem, STR(0, 0, 1), 0x400, 0x500, 0, 0, 0), 1);
+    CHECK_EQ(g_mem[0x500], 'x');
+}
+
+TEST(x86_rep_stos_and_lods_use_the_size_and_merge_into_eax)
+{
+    memset(g_mem + 0x600, 0, 16);
+    CHECK_EQ(rl_x86_str(g_mem, STR(1, 1, 2), 0, 0x600, 3, 0xdead1234, 0), 3);
+    CHECK_EQ(g_mem[0x600], 0x34);
+    CHECK_EQ(g_mem[0x605], 0x12);
+    CHECK_EQ(g_mem[0x606], 0);
+    memcpy(g_mem + 0x700, "\x11\x22\x33\x44", 4);
+    CHECK_EQ(rl_x86_str(g_mem, STR(2, 1, 1), 0x700, 0, 3, 0, 0), 3);
+    CHECK_EQ(rl_x86_strv(g_mem, STR(2, 1, 1), 0x700, 0, 3, 0xaabbccdd, 0), 0xaabbcc33u);
+    CHECK_EQ(rl_x86_strv(g_mem, STR(2, 1, 4), 0x700, 0, 1, 0, 0), 0x44332211u);
+    CHECK_EQ(rl_x86_strv(g_mem, STR(2, 1, 4), 0x700, 0, 0, 0x55, 0), 0x55);
+}
+
+TEST(x86_repe_cmps_and_repne_scas_stop_where_the_cpu_stops_and_give_its_flags)
+{
+    memcpy(g_mem + 0x800, "hello", 5);
+    memcpy(g_mem + 0x900, "help!", 5);
+    uint32_t n = rl_x86_str(g_mem, STR(3, 1, 1), 0x800, 0x900, 5, 0, 0);
+    CHECK_EQ(n, 4);
+    uint32_t fl = rl_x86_strv(g_mem, STR(3, 1, 1), 0x800, 0x900, n, 0, 0);
+    CHECK_EQ(fl & 0x40, 0);
+    CHECK_EQ(fl & 1, 1);
+    CHECK_EQ(fl & 0x80, 0x80);
+    CHECK_EQ(rl_x86_str(g_mem, STR(3, 1, 1), 0x800, 0x800, 5, 0, 0), 5);
+    CHECK_EQ(rl_x86_strv(g_mem, STR(3, 1, 1), 0x800, 0x800, 5, 0, 0) & 0x40, 0x40);
+    CHECK_EQ(rl_x86_str(g_mem, STR(4, 2, 1), 0, 0x800, 9, 'l', 0), 3);
+    CHECK_EQ(rl_x86_strv(g_mem, STR(4, 2, 1), 0, 0x800, 3, 'l', 0) & 0x40, 0x40);
+    CHECK_EQ(rl_x86_str(g_mem, STR(4, 2, 1), 0, 0x800, 2, 'z', 0), 2);
+}
