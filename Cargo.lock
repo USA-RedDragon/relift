@@ -1270,6 +1270,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-x86"
+version = "0.1.0"
+dependencies = [
+ "relift-guest",
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-cpu-x86-gen"
+version = "0.1.0"
+dependencies = [
+ "relift-sail",
+]
+
+[[package]]
 name = "relift-cpu-z80"
 version = "0.1.0"
 dependencies = [

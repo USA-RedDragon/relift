@@ -1,0 +1,18 @@
+[package]
+name = "relift-cpu-x86"
+description = "IA-32 decoder and lifter to `relift-ir` over the templates generated from the MIT Sail x86 model (32-bit protected-mode user code: general purpose, x87, MMX, SSE, SSE2)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+
+[lints]
+workspace = true
