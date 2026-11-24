@@ -875,6 +875,7 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
                 g.dy(K::Bits(w), e)
             }
         }
+        "relift_bit" => g.bitify(&a[0])?,
         "relift_x87_masked" => {
             g.used_cut.insert("STATE");
             g.effect("st.fp_units |= 2;".into());

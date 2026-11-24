@@ -42,9 +42,9 @@ const FLOORS: &[(&str, usize)] = &[
     ("sse-state", 48),
     ("sse-fp", 0),
     ("cmpxchg", 48),
-    ("x87-arith", 0),
-    ("x87-ldst", 0),
-    ("x87-cmp", 0),
+    ("x87-arith", 68),
+    ("x87-ldst", 110),
+    ("x87-cmp", 8),
 ];
 
 const FLAG_SLOTS: [(u32, relift_ir::Reg); 7] = [
