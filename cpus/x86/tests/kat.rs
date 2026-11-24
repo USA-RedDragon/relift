@@ -34,7 +34,7 @@ const FLAGS: u32 = 0xCD5;
 /// Each class's lifted-vector count at the last change.
 const FLOORS: &[(&str, usize)] = &[
     ("alu", 2848),
-    ("shift", 1176),
+    ("shift", 1272),
     ("muldiv", 384),
     ("div", 864),
     ("bit", 520),
