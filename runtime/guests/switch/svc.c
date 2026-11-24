@@ -67,6 +67,8 @@ static const char *const svc_names[0x80] = {
     [0x36] = "SynchronizePreemptionState",
     [0x37] = "GetResourceLimitPeakValue",
     [0x45] = "CreateEvent",
+    [0x4B] = "CreateCodeMemory",
+    [0x4C] = "ControlCodeMemory",
     [0x5D] = "InvalidateProcessDataCache",
     [0x5E] = "StoreProcessDataCache",
     [0x5F] = "FlushProcessDataCache",
@@ -479,6 +481,13 @@ static int dispatch(rl_ctx *c, uint32_t imm)
     case 0x34: rc = hos_wait_for_address(x[0], w1, (int64_t)x[2], (int64_t)x[3]); break;
     case 0x35: rc = hos_signal_to_address(x[0], w1, (int32_t)w2, (int32_t)w3); break;
     case 0x36: rc = KR_SUCCESS; break;
+    case 0x4B: {
+        uint32_t h = 0;
+        rc = hos_create_code_memory(&h, x[1], x[2]);
+        x[1] = h;
+        break;
+    }
+    case 0x4C: rc = hos_control_code_memory(w0, w1, x[2], x[3], (uint32_t)x[4]); break;
     case 0x45: {
         uint32_t wh = 0, rh = 0;
         rc = hos_create_event(&wh, &rh);
@@ -638,4 +647,13 @@ void rl_hos_shutdown(void)
     rl_vm_destroy(&hos.vm);
     pthread_mutex_destroy(&hos.lock);
     hos.up = false;
+}
+
+int rl_rtcode_trap(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc, uint64_t next)
+{
+    (void)next;
+    c->pc = pc;
+    if (code & RL_TRAP_BRK)
+        return rl_brk(c, mem, code & ~(uint32_t)RL_TRAP_BRK);
+    return rl_svc(c, mem, code);
 }

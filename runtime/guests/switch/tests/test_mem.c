@@ -2,7 +2,7 @@
  * @file test_mem.c
  * @brief Memory svcs: heap growth, permissions and faults at the right 4 KiB
  * page (also with simulated 16 KiB host pages), MapMemory copy semantics,
- * QueryMemory, shared and transfer memory, svcGetInfo regions and the data
+ * QueryMemory, shared and transfer memory, code memory, svcGetInfo regions and the data
  * cache svcs.
  */
 #include "t.h"
@@ -741,4 +741,39 @@ TEST(get_info_used_memory_follows_every_map_change)
         CHECK_EQ(info(c, 7), hos_used_memory_walk());
     }
     CHECK_EQ(info(c, 22), info(c, 7));
+}
+
+TEST(code_memory_views_share_bytes_and_the_slave_is_run_time_code)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000);
+    uint64_t src = heap + 0x20000, size = 0x2000;
+    t_mem()[src + 5] = 0x5A;
+    CHECK_EQ(t_svc(c, 0x4B, 0, src, size, 0, 0, 0), 0);
+    uint32_t h = (uint32_t)c->x[1];
+    CHECK(h != 0);
+    CHECK(t_read(src).faulted);
+    CHECK_EQ(t_svc(c, 0x4B, 0, src, size, 0, 0, 0), KR_INVALID_MEM_STATE);
+    uint64_t rw = hos.lay.aslr_start + 0x40000000ull, rx = rw + 0x100000;
+    CHECK_EQ(t_svc(c, 0x4C, h, 0, rw, size, HOS_PERM_R | HOS_PERM_X, 0), KR_INVALID_PERMISSION);
+    CHECK_EQ(t_svc(c, 0x4C, h, 0, rw, size, HOS_PERM_RW, 0), 0);
+    CHECK_EQ(t_svc(c, 0x4C, h, 1, rx, size, HOS_PERM_R | HOS_PERM_X, 0), 0);
+    CHECK_EQ(t_mem()[rw + 5], 0x5A);
+    CHECK_EQ(t_mem()[rx + 5], 0x5A);
+    CHECK(!t_write(rw + 0x1000, 0x77).faulted);
+    CHECK_EQ(t_mem()[rx + 0x1000], 0x77);
+    CHECK(t_write(rx, 1).faulted);
+    rl_cw_page p = rl_cw_query(rx);
+    CHECK_EQ(p.kind, RL_CW_RUN);
+    CHECK(rl_cw_checked(rx));
+    CHECK_EQ(query(c, heap, rw).type, MS_GENERATED_CODE & 0xFF);
+    CHECK_EQ(query(c, heap, rx).type, MS_CODE_OUT & 0xFF);
+    CHECK_EQ(query(c, heap, rx).perm, HOS_PERM_R | HOS_PERM_X);
+    CHECK_EQ(t_svc(c, 0x4C, h, 3, rx, size, 0, 0), 0);
+    CHECK_EQ(rl_cw_query(rx).kind, RL_CW_NONE);
+    CHECK_EQ(t_svc(c, 0x4C, h, 2, rw, size, 0, 0), 0);
+    CHECK_EQ(t_svc(c, SVC_CLOSE_HANDLE, h, 0, 0, 0, 0, 0), 0);
+    CHECK(!t_read(src).faulted);
+    CHECK_EQ(t_mem()[src + 0x1000], 0x77);
+    CHECK_EQ(t_mem()[src + 5], 0x5A);
 }

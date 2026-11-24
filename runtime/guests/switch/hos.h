@@ -131,6 +131,10 @@ enum {
     MS_TRANSFER_MEMORY = MS_IPC_SEND_TYPE3 | MS_IPC_SEND_TYPE1 | MS_MAPPED | MS_QUERY_PHYSICAL_ALLOWED |
                          MS_MAP_DEVICE_ALLOWED | MS_MAP_DEVICE_ALIGNED_ALLOWED | MS_POOL_ALLOCATED | MS_LINEAR_MAPPED | 0xE,
     MS_INACCESSIBLE = 0x10,
+    /** @brief The owner's writable view of code memory (svcControlCodeMemory MapOwner). */
+    MS_GENERATED_CODE = MS_MAPPED | MS_POOL_ALLOCATED | MS_LINEAR_MAPPED | 0x14,
+    /** @brief The executable view of code memory (svcControlCodeMemory MapSlave). */
+    MS_CODE_OUT = MS_MAPPED | MS_POOL_ALLOCATED | MS_LINEAR_MAPPED | 0x15,
     /** @brief Rest of a host page that a shared memory view fills in part: reported free, refused to maps. */
     MS_HOST_RESERVED = 1u << 30
 };
@@ -166,7 +170,8 @@ enum hos_kobj_type {
     KOBJ_SESSION = 5,
     KOBJ_SHARED_MEMORY = 6,
     KOBJ_TRANSFER_MEMORY = 7,
-    KOBJ_RESOURCE_LIMIT = 8
+    KOBJ_RESOURCE_LIMIT = 8,
+    KOBJ_CODE_MEMORY = 9
 };
 
 typedef struct hos_kobj hos_kobj;
@@ -644,6 +649,18 @@ RL_RUNTIME_API void rl_hos_event_signal(hos_revent *e);
 RL_RUNTIME_API void rl_hos_event_clear(hos_revent *e);
 
 /** @brief Creates a shared memory object (service side), zero filled; user_perm in Horizon bits. */
+/**
+ * @brief svcCreateCodeMemory: a code memory object over the heap pages [addr, addr+size), which become inaccessible
+ * to the guest until the object goes (their bytes move to the object and back). Its views share one host object, so
+ * a write through the writable view is what the executable view runs.
+ */
+rl_result hos_create_code_memory(uint32_t *out, uint64_t addr, uint64_t size);
+/**
+ * @brief svcControlCodeMemory: op 0 maps the writable (owner) view at addr, 1 the executable (slave) view, 2 and 3
+ * unmap them. The executable view's pages are code written at run time for the code watch (docs/abi.md section 6.1),
+ * compared byte for byte at each run, since a write through the other view is not seen there.
+ */
+rl_result hos_control_code_memory(uint32_t h, uint32_t op, uint64_t addr, uint64_t size, uint32_t perm);
 RL_RUNTIME_API hos_shmem *rl_hos_shmem_create(uint64_t size, uint32_t user_perm);
 /**
  * @brief Host pointer to a shared memory object's bytes (always writable,
