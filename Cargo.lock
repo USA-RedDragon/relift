@@ -1505,6 +1505,7 @@ dependencies = [
  "relift-analyze",
  "relift-cache",
  "relift-cpu-arm64",
+ "relift-cpu-x86",
  "relift-emit",
  "relift-guest",
  "relift-ir",

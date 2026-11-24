@@ -161,6 +161,79 @@ impl Target for Arm64 {
     }
 }
 
+/// The constant `reg` holds at the trap at `pc` on i386, set by the
+/// straight-line instructions that fall into it (at most eight back):
+/// instructions have no fixed size, so the walk goes by each block's successor.
+fn x86_constant_before(f: &relift_analyze::Function, pc: u64, reg: relift_ir::Reg) -> Option<u128> {
+    let mut at = pc;
+    for _ in 0..8 {
+        let (&prev, Insn::Lifted(p)) = f.insts.iter().find(|(_, i)| {
+            matches!(i, Insn::Lifted(b) if b.exit.flow == Flow::Jump && b.exit.next == Next::Const(at))
+        })?
+        else {
+            return None;
+        };
+        let set = p.insts.iter().find_map(|i| match i.op {
+            Op::Set(r, v) if r == reg => Some(v),
+            _ => None,
+        });
+        if let Some(v) = set {
+            return match p.insts[v.index()].op {
+                Op::Const(c) => Some(c.get()),
+                _ => None,
+            };
+        }
+        at = prev;
+    }
+    None
+}
+
+/// `__NR_clone` on i386.
+const X86_NR_CLONE: u128 = 120;
+
+/// `__NR_mmap2` and `__NR_mprotect` on i386.
+const X86_NR_MAP: [u128; 2] = [192, 125];
+
+impl Target for relift_cpu_x86::X86 {
+    fn clone_continuations(&self, a: &relift_analyze::Analysis) -> BTreeSet<u64> {
+        let mut out = BTreeSet::new();
+        for f in a.functions.values() {
+            for (&pc, i) in &f.insts {
+                let Insn::Lifted(b) = i else { continue };
+                if b.exit.flow == Flow::Trap(relift_cpu_x86::lift::TRAP_INT80)
+                    && x86_constant_before(f, pc, relift_cpu_x86::regs::EAX) == Some(X86_NR_CLONE)
+                    && let Next::Const(after) = b.exit.next
+                {
+                    out.insert(after);
+                }
+            }
+        }
+        out
+    }
+
+    fn maps_executable(&self, a: &relift_analyze::Analysis) -> Option<u64> {
+        use relift_cpu_x86::regs::{EAX, EDX};
+        a.functions.values().find_map(|f| {
+            f.insts.iter().find_map(|(&pc, i)| {
+                let Insn::Lifted(b) = i else { return None };
+                let maps = b.exit.flow == Flow::Trap(relift_cpu_x86::lift::TRAP_INT80)
+                    && x86_constant_before(f, pc, EAX).is_some_and(|n| X86_NR_MAP.contains(&n));
+                (maps && x86_constant_before(f, pc, EDX).is_some_and(|p| p & PROT_EXEC != 0))
+                    .then_some(pc)
+            })
+        })
+    }
+
+    fn raw(&self, module: &relift_guest::Module, pc: u64) -> u64 {
+        module.bytes_at(pc).map_or(0, |b| {
+            let mut w = [0u8; 8];
+            let n = b.len().min(8);
+            w[..n].copy_from_slice(&b[..n]);
+            u64::from_be_bytes(w)
+        })
+    }
+}
+
 /// Why the program needs trampoline mode (`docs/abi.md` section 5.5), or
 /// `None` when direct returns are proven safe: the build forces it, a
 /// segment is writable and executable, a system call maps executable memory,
@@ -202,6 +275,11 @@ pub fn frontend(cpu: cpu::GuestCpu) -> Arm64 {
     Arm64 { cpu: cpu.cpu() }
 }
 
+/// The IA-32 frontend of the i386 programs.
+pub fn frontend_i386() -> relift_cpu_x86::X86 {
+    relift_cpu_x86::X86
+}
+
 /// Discovery of one module, then the escapes found with the other modules
 /// in view: each module's analysis, the slots each is bound through and the
 /// continuations the analysis added as roots.
@@ -232,7 +310,13 @@ pub fn lift_program(
             force_trampoline,
             cold,
         )),
-        Arch::I386 => Err(format!("no {} frontend is part of this build", arch.name())),
+        Arch::I386 => Ok(lift_with(
+            &relift_cpu_x86::X86,
+            placed,
+            image_id,
+            force_trampoline,
+            cold,
+        )),
     }
 }
 
@@ -428,9 +512,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_architecture_without_a_frontend_is_refused_by_name() {
-        let e = lift_program(&[], Arch::I386, [0; 32], false, false).expect_err("no frontend");
-        assert!(e.contains("i386"), "{e}");
+    fn i386_lifts_through_the_generic_driver_too() {
+        assert_eq!(
+            lift_program(&[], Arch::I386, [0; 32], false, false)
+                .expect("i386 lifts")
+                .len(),
+            0
+        );
     }
 
     #[test]

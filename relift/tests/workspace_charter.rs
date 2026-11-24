@@ -593,6 +593,7 @@ const CHARTERS: &[Charter] = &[
         normal: &[
             "relift-analyze",
             "relift-cpu-arm64",
+            "relift-cpu-x86",
             "relift-emit",
             "relift-guest",
             "relift-ir",

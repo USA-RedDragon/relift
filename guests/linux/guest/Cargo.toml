@@ -1,6 +1,6 @@
 [package]
 name = "relift-linux"
-description = "The Linux guest: static and dynamically linked aarch64 ELF programs over `relift-objfile` and `relift-cpu-arm64`"
+description = "The Linux guest: static and dynamically linked aarch64 and i386 ELF programs over `relift-objfile`, `relift-cpu-arm64` and `relift-cpu-x86`"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,6 +13,7 @@ band = "2"
 [dependencies]
 relift-analyze = { workspace = true }
 relift-cpu-arm64 = { workspace = true }
+relift-cpu-x86 = { workspace = true }
 relift-emit = { workspace = true }
 relift-guest = { workspace = true }
 relift-ir = { workspace = true }
