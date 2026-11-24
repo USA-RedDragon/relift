@@ -753,7 +753,7 @@ impl<C: Cpu> Gen<'_, C> {
             .ok_or_else(|| crate::eval::err(format!("shift {a:?}")))?;
         if w > 128 {
             let V::Int(s) = n else {
-                return fail("wide shift by a non-concrete amount");
+                return self.wide_shift(&a, n, kind);
             };
             let s = (*s).clamp(0, i128::from(w)) as u32;
             if s == 0 {
@@ -823,6 +823,89 @@ impl<C: Cpu> Gen<'_, C> {
             _ => "AShr",
         };
         Ok(self.dy(K::Bits(w), format!("b.bin(BinOp::{op}, {x}, {s})")))
+    }
+
+    /// A logical shift of a value wider than 128 bits, held as 128-bit
+    /// parts low first, by an amount known only at lift time or at run
+    /// time: part `j` of the result ORs, from each part `i` whose distance
+    /// `d` it can reach, that part shifted by `n - 128 d` one way and by
+    /// `128 d - n` the other. The amounts are 128-bit IR values, so the one
+    /// of the two that is negative wraps far past 128 and the IR's shift
+    /// gives 0 (a shift reaches 0 once its amount reaches the width), and
+    /// parts farther than one part away give 0 both ways. Arithmetic
+    /// shifts and parts of other widths are refused.
+    fn wide_shift(&mut self, a: &V, n: &V, kind: &str) -> R<V> {
+        let V::Wide(ps) = a else {
+            return fail(format!("wide shift of {a:?}"));
+        };
+        if kind == "ashr" {
+            return fail("wide arithmetic shift by a non-concrete amount");
+        }
+        if ps.iter().any(|p| p.width() != Some(128)) {
+            return fail("wide shift of parts other than 128 bits");
+        }
+        let parts: Vec<Rc<str>> = ps.iter().map(|p| self.dx(p)).collect::<R<_>>()?;
+        let amount = match n.kind() {
+            crate::value::Kind::Int => self.dx(n)?,
+            crate::value::Kind::Bits => {
+                let x = self.dx(n)?;
+                let w = n.width().unwrap_or(128);
+                if w == 128 {
+                    x
+                } else {
+                    match self.dy(K::Bits(128), format!("b.zext({x}, Width::new(128))")) {
+                        V::D(_, x) => x,
+                        _ => unreachable!(),
+                    }
+                }
+            }
+            k => return fail(format!("wide shift by a {k:?}")),
+        };
+        let (fwd, back) = if kind == "shl" {
+            ("Shl", "LShr")
+        } else {
+            ("LShr", "Shl")
+        };
+        let k = parts.len();
+        let mut out = Vec::new();
+        for j in 0..k {
+            let mut acc: Option<Rc<str>> = None;
+            for (i, p) in parts.iter().enumerate() {
+                let d = if kind == "shl" {
+                    match j.checked_sub(i) {
+                        Some(d) => d,
+                        None => continue,
+                    }
+                } else {
+                    match i.checked_sub(j) {
+                        Some(d) => d,
+                        None => continue,
+                    }
+                };
+                let off = 128 * d as u128;
+                let c = self.dx(&V::Bits(128, off))?;
+                let s1 = self.dy(K::Bits(128), format!("b.bin(BinOp::Sub, {amount}, {c})"));
+                let s2 = self.dy(K::Bits(128), format!("b.bin(BinOp::Sub, {c}, {amount})"));
+                let (s1, s2) = (self.dx(&s1)?, self.dx(&s2)?);
+                let x = self.dy(K::Bits(128), format!("b.bin(BinOp::{fwd}, {p}, {s1})"));
+                let y = self.dy(K::Bits(128), format!("b.bin(BinOp::{back}, {p}, {s2})"));
+                let (x, y) = (self.dx(&x)?, self.dx(&y)?);
+                let t = self.dy(K::Bits(128), format!("b.bin(BinOp::Or, {x}, {y})"));
+                let t = self.dx(&t)?;
+                acc = Some(match acc {
+                    None => t,
+                    Some(a) => {
+                        let v = self.dy(K::Bits(128), format!("b.bin(BinOp::Or, {a}, {t})"));
+                        self.dx(&v)?
+                    }
+                });
+            }
+            out.push(match acc {
+                Some(x) => V::D(K::Bits(128), x),
+                None => Self::zeros(128),
+            });
+        }
+        Ok(V::Wide(Rc::new(out)))
     }
 
     /// `a` repeated `n` times; one bit repeated is its sign extension.
