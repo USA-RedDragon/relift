@@ -935,6 +935,7 @@ const CHARTERS: &[Charter] = &[
             "relift-build",
             "relift-cache",
             "relift-cpu-arm64",
+            "relift-cpu-x86",
             "relift-cpu-sm83",
             "relift-diff",
             "relift-emit",

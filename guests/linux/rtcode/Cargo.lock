@@ -11,6 +11,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-x86"
+version = "0.1.0"
+dependencies = [
+ "relift-guest",
+ "relift-ir",
+]
+
+[[package]]
 name = "relift-guest"
 version = "0.1.0"
 dependencies = [
@@ -26,6 +34,7 @@ name = "relift-linux-rtcode"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-arm64",
+ "relift-cpu-x86",
  "relift-guest",
  "relift-ir",
  "relift-rtcode",

@@ -13,11 +13,22 @@ description = "The run-time code engine (relift-rtcode) with the program's CPU f
 name = "relift_linux_rtcode"
 crate-type = ["staticlib", "rlib"]
 
+[features]
+default = ["arm64"]
+# The program's CPU: exactly one.
+arm64 = ["dep:relift-cpu-arm64"]
+x86 = ["dep:relift-cpu-x86"]
+
 [dependencies]
-relift-cpu-arm64 = { path = "../../../cpus/arm64" }
+relift-cpu-arm64 = { path = "../../../cpus/arm64", optional = true }
+relift-cpu-x86 = { path = "../../../cpus/x86", optional = true }
 relift-guest = { path = "../../../core/guest" }
 relift-ir = { path = "../../../core/ir" }
 relift-rtcode = { path = "../../../core/rtcode" }
+
+[[test]]
+name = "x86"
+required-features = ["x86"]
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

@@ -24,6 +24,7 @@ relift-analyze = { workspace = true }
 relift-build = { workspace = true }
 relift-cache = { workspace = true }
 relift-cpu-arm64 = { workspace = true }
+relift-cpu-x86 = { workspace = true }
 relift-cpu-sm83 = { workspace = true }
 relift-diff = { workspace = true }
 relift-emit = { workspace = true }
