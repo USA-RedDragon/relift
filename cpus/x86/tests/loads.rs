@@ -29,3 +29,16 @@ fn a_load_that_feeds_the_result_stays() {
     assert_eq!(loads(&[0x8f, 0x00]), [32]);
     assert!(loads(&[0x89, 0xd8]).is_empty());
 }
+
+#[test]
+fn rdtsc_sets_eax_and_edx_from_the_counter_intrinsic() {
+    let l = lift_bytes(&[0x0f, 0x31], 0x1000).expect("lifts");
+    assert_eq!(l.len, 2);
+    let intrinsics = l
+        .block
+        .insts
+        .iter()
+        .filter(|i| matches!(&i.op, Op::Intrinsic(x) if x.name == "x86.rdtsc"))
+        .count();
+    assert_eq!(intrinsics, 1);
+}

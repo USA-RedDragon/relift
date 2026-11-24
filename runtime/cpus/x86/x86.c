@@ -457,3 +457,5 @@ uint32_t rl_x86_strv(uint8_t *mem, uint32_t spec, uint32_t esi, uint32_t edi, ui
     uint32_t m = size == 4 ? 0xffffffffu : (1u << (8 * size)) - 1u;
     return str_cmp_flags(eax & m, str_ld(mem, edi + back, size), size);
 }
+
+uint64_t rl_x86_rdtsc(void) { return rl_clock_ns(); }

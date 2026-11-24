@@ -392,4 +392,7 @@ rl_u128 rl_x86_f80_to_int32_trunc(rl_u128, rl_u128);
 rl_u128 rl_x86_f80_to_int64_trunc(rl_u128, rl_u128);
 /** @} */
 
+/** @brief The time stamp counter, the intrinsic x86.rdtsc: nanoseconds of the host's monotonic clock. */
+RL_RUNTIME_API uint64_t rl_x86_rdtsc(void);
+
 #endif
