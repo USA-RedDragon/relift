@@ -9,6 +9,7 @@
 #include "core.h"
 #include "crash.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 static rl_rtcode_run_fn *g_engine;
@@ -32,10 +33,19 @@ void rl_rtcode_apply_interpret(void)
                    (unsigned long long)g_interpret[i]);
 }
 
+/** @brief The counters at process exit, when RELIFT_STATS is set to anything but 0. */
+static void report_at_exit(void)
+{
+    const char *e = getenv("RELIFT_STATS");
+    if (e && *e && strcmp(e, "0") != 0)
+        rl_rtcode_report();
+}
+
 void rl_rtcode_set_engine(rl_rtcode_run_fn *run, rl_rtcode_counts_fn *counts)
 {
     g_counts = counts;
     __atomic_store_n(&g_engine, run, __ATOMIC_RELEASE);
+    rl_at_process_exit(report_at_exit);
 }
 
 void rl_rtcode_report(void)

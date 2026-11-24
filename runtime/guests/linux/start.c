@@ -469,8 +469,6 @@ void lx_report_cold(void)
     if (e && e[0] == '1') {
         rl_log(RL_LOG_INFO, "cold", "%llu instructions ran in the cold copy",
                (unsigned long long)__atomic_load_n(&rl_counted_insns, __ATOMIC_RELAXED));
-        if (rl_rtcode_engine())
-            rl_rtcode_report();
     }
 }
 
