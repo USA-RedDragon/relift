@@ -328,6 +328,7 @@ pub fn parse(file: &[u8]) -> Result<Object, Error> {
         stack_size: 0,
         bias: 0,
         exec_stack: false,
+        gnu_stack: None,
     };
     for p in &phdrs {
         match p.kind {
@@ -354,6 +355,7 @@ pub fn parse(file: &[u8]) -> Result<Object, Error> {
             PT_GNU_STACK => {
                 o.stack_size = p.memsz;
                 o.exec_stack = p.flags & 1 != 0;
+                o.gnu_stack = Some(o.exec_stack);
             }
             _ => {}
         }
@@ -1232,5 +1234,26 @@ mod tests {
         let mut big = f.clone();
         big[44] = 200;
         let _ = parse(&big);
+    }
+
+    #[test]
+    fn the_gnu_stack_header_is_told_apart_from_its_absence() {
+        let mut b = Builder {
+            entry: 0x1000,
+            segments: vec![text(0x1000)],
+            ..Builder::default()
+        };
+        let none = parse(&b.build()).expect("parses");
+        assert_eq!(none.gnu_stack, None);
+        b.stack = Some(0x80_0000);
+        let mut file = b.build();
+        assert_eq!(parse(&file).expect("parses").gnu_stack, Some(false));
+        let at = (0..8)
+            .map(|i| 64 + 56 * i)
+            .find(|&o| u32_at(&file, o) == Some(PT_GNU_STACK))
+            .expect("header");
+        file[at + 4] |= 1;
+        let o = parse(&file).expect("parses");
+        assert_eq!((o.gnu_stack, o.exec_stack), (Some(true), true));
     }
 }
