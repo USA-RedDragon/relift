@@ -5,7 +5,7 @@
 
 #include <pthread.h>
 
-static const char *const tg_sdl2_names[831] = {
+static const char *const tg_sdl2_names[789] = {
     "SDL_AddEventWatch",
     "SDL_AddHintCallback",
     "SDL_AddTimer",
@@ -86,9 +86,6 @@ static const char *const tg_sdl2_names[831] = {
     "SDL_EnclosePoints",
     "SDL_Error",
     "SDL_EventState",
-    "SDL_FRectEmpty",
-    "SDL_FRectEquals",
-    "SDL_FRectEqualsEpsilon",
     "SDL_FillRect",
     "SDL_FillRects",
     "SDL_FilterEvents",
@@ -180,6 +177,7 @@ static const char *const tg_sdl2_names[831] = {
     "SDL_GameControllerTypeForIndex",
     "SDL_GameControllerUpdate",
     "SDL_GetAssertionHandler",
+    "SDL_GetAssertionReport",
     "SDL_GetAudioDeviceName",
     "SDL_GetAudioDeviceSpec",
     "SDL_GetAudioDeviceStatus",
@@ -196,6 +194,7 @@ static const char *const tg_sdl2_names[831] = {
     "SDL_GetCurrentDisplayMode",
     "SDL_GetCurrentVideoDriver",
     "SDL_GetCursor",
+    "SDL_GetDefaultAssertionHandler",
     "SDL_GetDefaultAudioInfo",
     "SDL_GetDefaultCursor",
     "SDL_GetDesktopDisplayMode",
@@ -239,6 +238,7 @@ static const char *const tg_sdl2_names[831] = {
     "SDL_GetPointDisplayIndex",
     "SDL_GetPowerInfo",
     "SDL_GetPrefPath",
+    "SDL_GetPreferredLocales",
     "SDL_GetPrimarySelectionText",
     "SDL_GetQueuedAudioSize",
     "SDL_GetRGB",
@@ -274,6 +274,7 @@ static const char *const tg_sdl2_names[831] = {
     "SDL_GetTicks64",
     "SDL_GetTouchDevice",
     "SDL_GetTouchDeviceType",
+    "SDL_GetTouchFinger",
     "SDL_GetTouchName",
     "SDL_GetVersion",
     "SDL_GetVideoDriver",
@@ -441,13 +442,21 @@ static const char *const tg_sdl2_names[831] = {
     "SDL_LockSurface",
     "SDL_LockTexture",
     "SDL_LockTextureToSurface",
+    "SDL_Log",
+    "SDL_LogCritical",
+    "SDL_LogDebug",
+    "SDL_LogError",
     "SDL_LogGetOutputFunction",
     "SDL_LogGetPriority",
+    "SDL_LogInfo",
+    "SDL_LogMessage",
     "SDL_LogMessageV",
     "SDL_LogResetPriorities",
     "SDL_LogSetAllPriority",
     "SDL_LogSetOutputFunction",
     "SDL_LogSetPriority",
+    "SDL_LogVerbose",
+    "SDL_LogWarn",
     "SDL_LowerBlit",
     "SDL_LowerBlitScaled",
     "SDL_MapRGB",
@@ -481,8 +490,6 @@ static const char *const tg_sdl2_names[831] = {
     "SDL_PauseAudioDevice",
     "SDL_PeepEvents",
     "SDL_PixelFormatEnumToMasks",
-    "SDL_PointInFRect",
-    "SDL_PointInRect",
     "SDL_PollEvent",
     "SDL_PremultiplyAlpha",
     "SDL_PumpEvents",
@@ -492,6 +499,7 @@ static const char *const tg_sdl2_names[831] = {
     "SDL_Quit",
     "SDL_QuitSubSystem",
     "SDL_RWFromConstMem",
+    "SDL_RWFromFP",
     "SDL_RWFromFile",
     "SDL_RWFromMem",
     "SDL_RWclose",
@@ -509,8 +517,6 @@ static const char *const tg_sdl2_names[831] = {
     "SDL_ReadLE64",
     "SDL_ReadU8",
     "SDL_RecordGesture",
-    "SDL_RectEmpty",
-    "SDL_RectEquals",
     "SDL_RegisterEvents",
     "SDL_RemoveTimer",
     "SDL_RenderClear",
@@ -594,6 +600,7 @@ static const char *const tg_sdl2_names[831] = {
     "SDL_SetClipboardText",
     "SDL_SetColorKey",
     "SDL_SetCursor",
+    "SDL_SetError",
     "SDL_SetEventFilter",
     "SDL_SetHint",
     "SDL_SetHintWithPriority",
@@ -651,7 +658,6 @@ static const char *const tg_sdl2_names[831] = {
     "SDL_SoftStretchLinear",
     "SDL_StartTextInput",
     "SDL_StopTextInput",
-    "SDL_SwapFloat",
     "SDL_TLSCleanup",
     "SDL_TLSCreate",
     "SDL_TLSGet",
@@ -691,39 +697,18 @@ static const char *const tg_sdl2_names[831] = {
     "SDL_WriteLE64",
     "SDL_WriteU8",
     "SDL_abs",
-    "SDL_acos",
-    "SDL_acosf",
-    "SDL_asin",
-    "SDL_asinf",
-    "SDL_atan",
-    "SDL_atan2",
-    "SDL_atan2f",
-    "SDL_atanf",
-    "SDL_atof",
+    "SDL_asprintf",
     "SDL_atoi",
     "SDL_bsearch",
     "SDL_calloc",
-    "SDL_ceil",
-    "SDL_ceilf",
-    "SDL_copysign",
-    "SDL_copysignf",
-    "SDL_cos",
-    "SDL_cosf",
     "SDL_crc16",
     "SDL_crc32",
-    "SDL_exp",
-    "SDL_expf",
-    "SDL_fabs",
-    "SDL_fabsf",
-    "SDL_floor",
-    "SDL_floorf",
-    "SDL_fmod",
-    "SDL_fmodf",
     "SDL_free",
     "SDL_getenv",
     "SDL_hid_ble_scan",
     "SDL_hid_close",
     "SDL_hid_device_change_count",
+    "SDL_hid_enumerate",
     "SDL_hid_exit",
     "SDL_hid_free_enumeration",
     "SDL_hid_get_feature_report",
@@ -757,10 +742,6 @@ static const char *const tg_sdl2_names[831] = {
     "SDL_isxdigit",
     "SDL_itoa",
     "SDL_lltoa",
-    "SDL_log",
-    "SDL_log10",
-    "SDL_log10f",
-    "SDL_logf",
     "SDL_lround",
     "SDL_lroundf",
     "SDL_ltoa",
@@ -768,25 +749,11 @@ static const char *const tg_sdl2_names[831] = {
     "SDL_malloc",
     "SDL_memcmp",
     "SDL_memcpy",
-    "SDL_memcpy4",
     "SDL_memmove",
     "SDL_memset",
-    "SDL_memset4",
-    "SDL_pow",
-    "SDL_powf",
     "SDL_qsort",
     "SDL_realloc",
-    "SDL_round",
-    "SDL_roundf",
-    "SDL_scalbn",
-    "SDL_scalbnf",
     "SDL_setenv",
-    "SDL_sin",
-    "SDL_sinf",
-    "SDL_size_add_overflow",
-    "SDL_size_mul_overflow",
-    "SDL_sqrt",
-    "SDL_sqrtf",
     "SDL_strcasecmp",
     "SDL_strcasestr",
     "SDL_strchr",
@@ -801,19 +768,14 @@ static const char *const tg_sdl2_names[831] = {
     "SDL_strrchr",
     "SDL_strrev",
     "SDL_strstr",
-    "SDL_strtod",
     "SDL_strtokr",
     "SDL_strtol",
     "SDL_strtoll",
     "SDL_strtoul",
     "SDL_strtoull",
     "SDL_strupr",
-    "SDL_tan",
-    "SDL_tanf",
     "SDL_tolower",
     "SDL_toupper",
-    "SDL_trunc",
-    "SDL_truncf",
     "SDL_uitoa",
     "SDL_ulltoa",
     "SDL_ultoa",
@@ -821,8 +783,6 @@ static const char *const tg_sdl2_names[831] = {
     "SDL_utf8strlen",
     "SDL_utf8strnlen",
     "SDL_vasprintf",
-    "SDL_vsnprintf",
-    "SDL_vsscanf",
     "SDL_wcscasecmp",
     "SDL_wcscmp",
     "SDL_wcsdup",
@@ -832,13 +792,11 @@ static const char *const tg_sdl2_names[831] = {
     "SDL_wcsncasecmp",
     "SDL_wcsncmp",
     "SDL_wcsstr",
-    "_SDL_size_add_overflow_builtin",
-    "_SDL_size_mul_overflow_builtin",
     "__builtin_add_overflow",
     "__builtin_bswap32",
     "__builtin_mul_overflow",
 };
-static void *tg_sdl2_fns[831];
+static void *tg_sdl2_fns[789];
 static pthread_once_t tg_sdl2_once = PTHREAD_ONCE_INIT;
 
 void tg_sdl2_init(void);
@@ -846,7 +804,7 @@ void tg_sdl2_init(void);
 static void tg_sdl2_bind(void)
 {
     tg_sdl2_init();
-    for (uint32_t i = 0; i < 831; i++)
+    for (uint32_t i = 0; i < 789; i++)
         tg_sdl2_fns[i] = tg_dlsym("libSDL2-2.0.so.0", tg_sdl2_names[i], NULL);
 }
 
@@ -923,6 +881,8 @@ static inline void tgi_SDL_DisplayMode(tg_call *k, uint8_t *h, uint32_t g, const
 static inline void tgo_SDL_DisplayMode(tg_call *k, uint32_t g, const uint8_t *h);
 static inline void tgi_SDL_RendererInfo(tg_call *k, uint8_t *h, uint32_t g, const uint8_t *last);
 static inline void tgo_SDL_RendererInfo(tg_call *k, uint32_t g, const uint8_t *h);
+static inline void tgi_SDL_Finger(tg_call *k, uint8_t *h, uint32_t g, const uint8_t *last);
+static inline void tgo_SDL_Finger(tg_call *k, uint32_t g, const uint8_t *h);
 static inline void tgi_SDL_HapticCustom(tg_call *k, uint8_t *h, uint32_t g, const uint8_t *last);
 static inline void tgo_SDL_HapticCustom(tg_call *k, uint32_t g, const uint8_t *h);
 static inline void tgi_SDL_HapticEffect(tg_call *k, uint8_t *h, uint32_t g, const uint8_t *last);
@@ -944,6 +904,51 @@ static inline void *tgm_SDL_PixelFormat_host(uint32_t g);
 static inline uint32_t tgm_SDL_Surface_out(tg_call *k, const void *h);
 static inline void *tgm_SDL_Surface_in(tg_call *k, uint32_t g);
 static inline void *tgm_SDL_Surface_host(uint32_t g);
+static inline uint32_t tgm_SDL_AssertData_out(tg_call *k, const void *h);
+static inline void *tgm_SDL_AssertData_in(tg_call *k, uint32_t g);
+static inline void *tgm_SDL_AssertData_host(uint32_t g);
+static inline uint32_t tgm_SDL_Finger_out(tg_call *k, const void *h);
+static inline void *tgm_SDL_Finger_in(tg_call *k, uint32_t g);
+static inline void *tgm_SDL_Finger_host(uint32_t g);
+static inline uint32_t tgm_SDL_hid_device_info_out(tg_call *k, const void *h);
+static inline void *tgm_SDL_hid_device_info_in(tg_call *k, uint32_t g);
+static inline void *tgm_SDL_hid_device_info_host(uint32_t g);
+static void *tgcb0_bind(uint32_t g);
+static uint32_t tgcb0_unbind(const void *h);
+static void *tgcb1_bind(uint32_t g);
+static uint32_t tgcb1_unbind(const void *h);
+static void *tgcb2_bind(uint32_t g);
+static uint32_t tgcb2_unbind(const void *h);
+static void *tgcb3_bind(uint32_t g);
+static uint32_t tgcb3_unbind(const void *h);
+static void *tgcb4_bind(uint32_t g);
+static uint32_t tgcb4_unbind(const void *h);
+static void *tgcb5_bind(uint32_t g);
+static uint32_t tgcb5_unbind(const void *h);
+static void *tgcb6_bind(uint32_t g);
+static uint32_t tgcb6_unbind(const void *h);
+static void *tgcb7_bind(uint32_t g);
+static uint32_t tgcb7_unbind(const void *h);
+static void *tgcb8_bind(uint32_t g);
+static uint32_t tgcb8_unbind(const void *h);
+static void *tgcb9_bind(uint32_t g);
+static uint32_t tgcb9_unbind(const void *h);
+static void *tgcb10_bind(uint32_t g);
+static uint32_t tgcb10_unbind(const void *h);
+static void *tgcb11_bind(uint32_t g);
+static uint32_t tgcb11_unbind(const void *h);
+static void *tgcb12_bind(uint32_t g);
+static uint32_t tgcb12_unbind(const void *h);
+static void *tgcb13_bind(uint32_t g);
+static uint32_t tgcb13_unbind(const void *h);
+static void *tgcb14_bind(uint32_t g);
+static uint32_t tgcb14_unbind(const void *h);
+static void *tgcb15_bind(uint32_t g);
+static uint32_t tgcb15_unbind(const void *h);
+static void *tgcb16_bind(uint32_t g);
+static uint32_t tgcb16_unbind(const void *h);
+static void *tgcb17_bind(uint32_t g);
+static uint32_t tgcb17_unbind(const void *h);
 
 /** @brief The guest functions behind the trampolines of callback signature 0. */
 static uint32_t tgcb0_fn[TG_CB_POOL];
@@ -1034,17 +1039,6 @@ static int tgcb0_15(void * p0, void * p1)
 
 static void *const tgcb0_tramp[TG_CB_POOL] = {(void *)tgcb0_0, (void *)tgcb0_1, (void *)tgcb0_2, (void *)tgcb0_3, (void *)tgcb0_4, (void *)tgcb0_5, (void *)tgcb0_6, (void *)tgcb0_7, (void *)tgcb0_8, (void *)tgcb0_9, (void *)tgcb0_10, (void *)tgcb0_11, (void *)tgcb0_12, (void *)tgcb0_13, (void *)tgcb0_14, (void *)tgcb0_15};
 
-static inline void *tgcb0_bind(uint32_t g)
-{
-    return tg_cb_bind(tgcb0_fn, tgcb0_tramp, TG_CB_POOL, g, "callback signature 0");
-}
-
-static inline uint32_t tgcb0_unbind(const void *h)
-{
-    uint32_t g = tg_cb_guest(tgcb0_fn, tgcb0_tramp, TG_CB_POOL, h);
-    return g ? g : tg_handle(h);
-}
-
 /** @brief The guest functions behind the trampolines of callback signature 1. */
 static uint32_t tgcb1_fn[TG_CB_POOL];
 
@@ -1128,17 +1122,6 @@ static void tgcb1_15(void * p0, void * p1, void * p2, void * p3)
 
 static void *const tgcb1_tramp[TG_CB_POOL] = {(void *)tgcb1_0, (void *)tgcb1_1, (void *)tgcb1_2, (void *)tgcb1_3, (void *)tgcb1_4, (void *)tgcb1_5, (void *)tgcb1_6, (void *)tgcb1_7, (void *)tgcb1_8, (void *)tgcb1_9, (void *)tgcb1_10, (void *)tgcb1_11, (void *)tgcb1_12, (void *)tgcb1_13, (void *)tgcb1_14, (void *)tgcb1_15};
 
-static inline void *tgcb1_bind(uint32_t g)
-{
-    return tg_cb_bind(tgcb1_fn, tgcb1_tramp, TG_CB_POOL, g, "callback signature 1");
-}
-
-static inline uint32_t tgcb1_unbind(const void *h)
-{
-    uint32_t g = tg_cb_guest(tgcb1_fn, tgcb1_tramp, TG_CB_POOL, h);
-    return g ? g : tg_handle(h);
-}
-
 /** @brief The guest functions behind the trampolines of callback signature 2. */
 static uint32_t tgcb2_fn[TG_CB_POOL];
 
@@ -1220,17 +1203,6 @@ static unsigned int tgcb2_15(unsigned int p0, void * p1)
 }
 
 static void *const tgcb2_tramp[TG_CB_POOL] = {(void *)tgcb2_0, (void *)tgcb2_1, (void *)tgcb2_2, (void *)tgcb2_3, (void *)tgcb2_4, (void *)tgcb2_5, (void *)tgcb2_6, (void *)tgcb2_7, (void *)tgcb2_8, (void *)tgcb2_9, (void *)tgcb2_10, (void *)tgcb2_11, (void *)tgcb2_12, (void *)tgcb2_13, (void *)tgcb2_14, (void *)tgcb2_15};
-
-static inline void *tgcb2_bind(uint32_t g)
-{
-    return tg_cb_bind(tgcb2_fn, tgcb2_tramp, TG_CB_POOL, g, "callback signature 2");
-}
-
-static inline uint32_t tgcb2_unbind(const void *h)
-{
-    uint32_t g = tg_cb_guest(tgcb2_fn, tgcb2_tramp, TG_CB_POOL, h);
-    return g ? g : tg_handle(h);
-}
 
 /** @brief The guest functions behind the trampolines of callback signature 3. */
 static uint32_t tgcb3_fn[TG_CB_POOL];
@@ -1320,17 +1292,6 @@ static void tgcb3_15(void * p0, unsigned short p1)
 
 static void *const tgcb3_tramp[TG_CB_POOL] = {(void *)tgcb3_0, (void *)tgcb3_1, (void *)tgcb3_2, (void *)tgcb3_3, (void *)tgcb3_4, (void *)tgcb3_5, (void *)tgcb3_6, (void *)tgcb3_7, (void *)tgcb3_8, (void *)tgcb3_9, (void *)tgcb3_10, (void *)tgcb3_11, (void *)tgcb3_12, (void *)tgcb3_13, (void *)tgcb3_14, (void *)tgcb3_15};
 
-static inline void *tgcb3_bind(uint32_t g)
-{
-    return tg_cb_bind(tgcb3_fn, tgcb3_tramp, TG_CB_POOL, g, "callback signature 3");
-}
-
-static inline uint32_t tgcb3_unbind(const void *h)
-{
-    uint32_t g = tg_cb_guest(tgcb3_fn, tgcb3_tramp, TG_CB_POOL, h);
-    return g ? g : tg_handle(h);
-}
-
 /** @brief The guest functions behind the trampolines of callback signature 4. */
 static uint32_t tgcb4_fn[TG_CB_POOL];
 
@@ -1412,17 +1373,6 @@ static int tgcb4_15(void * p0)
 
 static void *const tgcb4_tramp[TG_CB_POOL] = {(void *)tgcb4_0, (void *)tgcb4_1, (void *)tgcb4_2, (void *)tgcb4_3, (void *)tgcb4_4, (void *)tgcb4_5, (void *)tgcb4_6, (void *)tgcb4_7, (void *)tgcb4_8, (void *)tgcb4_9, (void *)tgcb4_10, (void *)tgcb4_11, (void *)tgcb4_12, (void *)tgcb4_13, (void *)tgcb4_14, (void *)tgcb4_15};
 
-static inline void *tgcb4_bind(uint32_t g)
-{
-    return tg_cb_bind(tgcb4_fn, tgcb4_tramp, TG_CB_POOL, g, "callback signature 4");
-}
-
-static inline uint32_t tgcb4_unbind(const void *h)
-{
-    uint32_t g = tg_cb_guest(tgcb4_fn, tgcb4_tramp, TG_CB_POOL, h);
-    return g ? g : tg_handle(h);
-}
-
 /** @brief The guest functions behind the trampolines of callback signature 5. */
 static uint32_t tgcb5_fn[TG_CB_POOL];
 
@@ -1431,15 +1381,13 @@ static int tgcb5_run(unsigned i, void * p0, void * p1)
     tg_call *k = tg_current("callback");
     uint32_t s[4], n = 0, hi = 0;
     (void)hi;
-    uint8_t *t0 = p0 ? tg_heap_malloc(28) : NULL;
-    uint32_t g0 = t0 ? (uint32_t)(t0 - k->mem) : 0;
-    if (t0)
-        tgo_SDL_AssertData(k, g0, p0);
+    uint32_t g0 = tgm_SDL_AssertData_out(k, p0);
     s[n++] = g0;
     s[n++] = tg_unptr(k, p1, "callback");
     uint32_t r = tg_i386_call_guest(k->c, k->mem, tgcb5_fn[i], s, n, &hi);
     (void)r;
-    tg_heap_free(t0);
+    if (p0)
+        tgm_SDL_AssertData_in(k, g0);
     return (int)(int64_t)tg_sext(r, 4);
 }
 
@@ -1509,17 +1457,6 @@ static int tgcb5_15(void * p0, void * p1)
 }
 
 static void *const tgcb5_tramp[TG_CB_POOL] = {(void *)tgcb5_0, (void *)tgcb5_1, (void *)tgcb5_2, (void *)tgcb5_3, (void *)tgcb5_4, (void *)tgcb5_5, (void *)tgcb5_6, (void *)tgcb5_7, (void *)tgcb5_8, (void *)tgcb5_9, (void *)tgcb5_10, (void *)tgcb5_11, (void *)tgcb5_12, (void *)tgcb5_13, (void *)tgcb5_14, (void *)tgcb5_15};
-
-static inline void *tgcb5_bind(uint32_t g)
-{
-    return tg_cb_bind(tgcb5_fn, tgcb5_tramp, TG_CB_POOL, g, "callback signature 5");
-}
-
-static inline uint32_t tgcb5_unbind(const void *h)
-{
-    uint32_t g = tg_cb_guest(tgcb5_fn, tgcb5_tramp, TG_CB_POOL, h);
-    return g ? g : tg_handle(h);
-}
 
 /** @brief The guest functions behind the trampolines of callback signature 6. */
 static uint32_t tgcb6_fn[TG_CB_POOL];
@@ -1603,17 +1540,6 @@ static void tgcb6_15(void * p0, void * p1, int p2)
 
 static void *const tgcb6_tramp[TG_CB_POOL] = {(void *)tgcb6_0, (void *)tgcb6_1, (void *)tgcb6_2, (void *)tgcb6_3, (void *)tgcb6_4, (void *)tgcb6_5, (void *)tgcb6_6, (void *)tgcb6_7, (void *)tgcb6_8, (void *)tgcb6_9, (void *)tgcb6_10, (void *)tgcb6_11, (void *)tgcb6_12, (void *)tgcb6_13, (void *)tgcb6_14, (void *)tgcb6_15};
 
-static inline void *tgcb6_bind(uint32_t g)
-{
-    return tg_cb_bind(tgcb6_fn, tgcb6_tramp, TG_CB_POOL, g, "callback signature 6");
-}
-
-static inline uint32_t tgcb6_unbind(const void *h)
-{
-    uint32_t g = tg_cb_guest(tgcb6_fn, tgcb6_tramp, TG_CB_POOL, h);
-    return g ? g : tg_handle(h);
-}
-
 /** @brief The guest functions behind the trampolines of callback signature 7. */
 static uint32_t tgcb7_fn[TG_CB_POOL];
 
@@ -1694,17 +1620,6 @@ static void * tgcb7_15(unsigned long p0)
 }
 
 static void *const tgcb7_tramp[TG_CB_POOL] = {(void *)tgcb7_0, (void *)tgcb7_1, (void *)tgcb7_2, (void *)tgcb7_3, (void *)tgcb7_4, (void *)tgcb7_5, (void *)tgcb7_6, (void *)tgcb7_7, (void *)tgcb7_8, (void *)tgcb7_9, (void *)tgcb7_10, (void *)tgcb7_11, (void *)tgcb7_12, (void *)tgcb7_13, (void *)tgcb7_14, (void *)tgcb7_15};
-
-static inline void *tgcb7_bind(uint32_t g)
-{
-    return tg_cb_bind(tgcb7_fn, tgcb7_tramp, TG_CB_POOL, g, "callback signature 7");
-}
-
-static inline uint32_t tgcb7_unbind(const void *h)
-{
-    uint32_t g = tg_cb_guest(tgcb7_fn, tgcb7_tramp, TG_CB_POOL, h);
-    return g ? g : tg_handle(h);
-}
 
 /** @brief The guest functions behind the trampolines of callback signature 8. */
 static uint32_t tgcb8_fn[TG_CB_POOL];
@@ -1788,17 +1703,6 @@ static void * tgcb8_15(unsigned long p0, unsigned long p1)
 
 static void *const tgcb8_tramp[TG_CB_POOL] = {(void *)tgcb8_0, (void *)tgcb8_1, (void *)tgcb8_2, (void *)tgcb8_3, (void *)tgcb8_4, (void *)tgcb8_5, (void *)tgcb8_6, (void *)tgcb8_7, (void *)tgcb8_8, (void *)tgcb8_9, (void *)tgcb8_10, (void *)tgcb8_11, (void *)tgcb8_12, (void *)tgcb8_13, (void *)tgcb8_14, (void *)tgcb8_15};
 
-static inline void *tgcb8_bind(uint32_t g)
-{
-    return tg_cb_bind(tgcb8_fn, tgcb8_tramp, TG_CB_POOL, g, "callback signature 8");
-}
-
-static inline uint32_t tgcb8_unbind(const void *h)
-{
-    uint32_t g = tg_cb_guest(tgcb8_fn, tgcb8_tramp, TG_CB_POOL, h);
-    return g ? g : tg_handle(h);
-}
-
 /** @brief The guest functions behind the trampolines of callback signature 9. */
 static uint32_t tgcb9_fn[TG_CB_POOL];
 
@@ -1881,17 +1785,6 @@ static void * tgcb9_15(void * p0, unsigned long p1)
 
 static void *const tgcb9_tramp[TG_CB_POOL] = {(void *)tgcb9_0, (void *)tgcb9_1, (void *)tgcb9_2, (void *)tgcb9_3, (void *)tgcb9_4, (void *)tgcb9_5, (void *)tgcb9_6, (void *)tgcb9_7, (void *)tgcb9_8, (void *)tgcb9_9, (void *)tgcb9_10, (void *)tgcb9_11, (void *)tgcb9_12, (void *)tgcb9_13, (void *)tgcb9_14, (void *)tgcb9_15};
 
-static inline void *tgcb9_bind(uint32_t g)
-{
-    return tg_cb_bind(tgcb9_fn, tgcb9_tramp, TG_CB_POOL, g, "callback signature 9");
-}
-
-static inline uint32_t tgcb9_unbind(const void *h)
-{
-    uint32_t g = tg_cb_guest(tgcb9_fn, tgcb9_tramp, TG_CB_POOL, h);
-    return g ? g : tg_handle(h);
-}
-
 /** @brief The guest functions behind the trampolines of callback signature 10. */
 static uint32_t tgcb10_fn[TG_CB_POOL];
 
@@ -1971,17 +1864,6 @@ static void tgcb10_15(void * p0)
 }
 
 static void *const tgcb10_tramp[TG_CB_POOL] = {(void *)tgcb10_0, (void *)tgcb10_1, (void *)tgcb10_2, (void *)tgcb10_3, (void *)tgcb10_4, (void *)tgcb10_5, (void *)tgcb10_6, (void *)tgcb10_7, (void *)tgcb10_8, (void *)tgcb10_9, (void *)tgcb10_10, (void *)tgcb10_11, (void *)tgcb10_12, (void *)tgcb10_13, (void *)tgcb10_14, (void *)tgcb10_15};
-
-static inline void *tgcb10_bind(uint32_t g)
-{
-    return tg_cb_bind(tgcb10_fn, tgcb10_tramp, TG_CB_POOL, g, "callback signature 10");
-}
-
-static inline uint32_t tgcb10_unbind(const void *h)
-{
-    uint32_t g = tg_cb_guest(tgcb10_fn, tgcb10_tramp, TG_CB_POOL, h);
-    return g ? g : tg_handle(h);
-}
 
 /** @brief The guest functions behind the trampolines of callback signature 11. */
 static uint32_t tgcb11_fn[TG_CB_POOL];
@@ -2063,17 +1945,6 @@ static void tgcb11_15(void * p0, int p1)
 }
 
 static void *const tgcb11_tramp[TG_CB_POOL] = {(void *)tgcb11_0, (void *)tgcb11_1, (void *)tgcb11_2, (void *)tgcb11_3, (void *)tgcb11_4, (void *)tgcb11_5, (void *)tgcb11_6, (void *)tgcb11_7, (void *)tgcb11_8, (void *)tgcb11_9, (void *)tgcb11_10, (void *)tgcb11_11, (void *)tgcb11_12, (void *)tgcb11_13, (void *)tgcb11_14, (void *)tgcb11_15};
-
-static inline void *tgcb11_bind(uint32_t g)
-{
-    return tg_cb_bind(tgcb11_fn, tgcb11_tramp, TG_CB_POOL, g, "callback signature 11");
-}
-
-static inline uint32_t tgcb11_unbind(const void *h)
-{
-    uint32_t g = tg_cb_guest(tgcb11_fn, tgcb11_tramp, TG_CB_POOL, h);
-    return g ? g : tg_handle(h);
-}
 
 /** @brief The guest functions behind the trampolines of callback signature 12. */
 static uint32_t tgcb12_fn[TG_CB_POOL];
@@ -2157,17 +2028,6 @@ static int tgcb12_15(void * p0, unsigned short p1, unsigned short p2)
 }
 
 static void *const tgcb12_tramp[TG_CB_POOL] = {(void *)tgcb12_0, (void *)tgcb12_1, (void *)tgcb12_2, (void *)tgcb12_3, (void *)tgcb12_4, (void *)tgcb12_5, (void *)tgcb12_6, (void *)tgcb12_7, (void *)tgcb12_8, (void *)tgcb12_9, (void *)tgcb12_10, (void *)tgcb12_11, (void *)tgcb12_12, (void *)tgcb12_13, (void *)tgcb12_14, (void *)tgcb12_15};
-
-static inline void *tgcb12_bind(uint32_t g)
-{
-    return tg_cb_bind(tgcb12_fn, tgcb12_tramp, TG_CB_POOL, g, "callback signature 12");
-}
-
-static inline uint32_t tgcb12_unbind(const void *h)
-{
-    uint32_t g = tg_cb_guest(tgcb12_fn, tgcb12_tramp, TG_CB_POOL, h);
-    return g ? g : tg_handle(h);
-}
 
 /** @brief The guest functions behind the trampolines of callback signature 13. */
 static uint32_t tgcb13_fn[TG_CB_POOL];
@@ -2253,17 +2113,6 @@ static int tgcb13_15(void * p0, unsigned char p1, unsigned char p2, unsigned cha
 
 static void *const tgcb13_tramp[TG_CB_POOL] = {(void *)tgcb13_0, (void *)tgcb13_1, (void *)tgcb13_2, (void *)tgcb13_3, (void *)tgcb13_4, (void *)tgcb13_5, (void *)tgcb13_6, (void *)tgcb13_7, (void *)tgcb13_8, (void *)tgcb13_9, (void *)tgcb13_10, (void *)tgcb13_11, (void *)tgcb13_12, (void *)tgcb13_13, (void *)tgcb13_14, (void *)tgcb13_15};
 
-static inline void *tgcb13_bind(uint32_t g)
-{
-    return tg_cb_bind(tgcb13_fn, tgcb13_tramp, TG_CB_POOL, g, "callback signature 13");
-}
-
-static inline uint32_t tgcb13_unbind(const void *h)
-{
-    uint32_t g = tg_cb_guest(tgcb13_fn, tgcb13_tramp, TG_CB_POOL, h);
-    return g ? g : tg_handle(h);
-}
-
 /** @brief The guest functions behind the trampolines of callback signature 14. */
 static uint32_t tgcb14_fn[TG_CB_POOL];
 
@@ -2346,17 +2195,6 @@ static int tgcb14_15(void * p0, void * p1, int p2)
 }
 
 static void *const tgcb14_tramp[TG_CB_POOL] = {(void *)tgcb14_0, (void *)tgcb14_1, (void *)tgcb14_2, (void *)tgcb14_3, (void *)tgcb14_4, (void *)tgcb14_5, (void *)tgcb14_6, (void *)tgcb14_7, (void *)tgcb14_8, (void *)tgcb14_9, (void *)tgcb14_10, (void *)tgcb14_11, (void *)tgcb14_12, (void *)tgcb14_13, (void *)tgcb14_14, (void *)tgcb14_15};
-
-static inline void *tgcb14_bind(uint32_t g)
-{
-    return tg_cb_bind(tgcb14_fn, tgcb14_tramp, TG_CB_POOL, g, "callback signature 14");
-}
-
-static inline uint32_t tgcb14_unbind(const void *h)
-{
-    uint32_t g = tg_cb_guest(tgcb14_fn, tgcb14_tramp, TG_CB_POOL, h);
-    return g ? g : tg_handle(h);
-}
 
 /** @brief The guest functions behind the trampolines of callback signature 15. */
 static uint32_t tgcb15_fn[TG_CB_POOL];
@@ -2441,17 +2279,6 @@ static void tgcb15_15(void * p0, int p1, int p2, void * p3)
 
 static void *const tgcb15_tramp[TG_CB_POOL] = {(void *)tgcb15_0, (void *)tgcb15_1, (void *)tgcb15_2, (void *)tgcb15_3, (void *)tgcb15_4, (void *)tgcb15_5, (void *)tgcb15_6, (void *)tgcb15_7, (void *)tgcb15_8, (void *)tgcb15_9, (void *)tgcb15_10, (void *)tgcb15_11, (void *)tgcb15_12, (void *)tgcb15_13, (void *)tgcb15_14, (void *)tgcb15_15};
 
-static inline void *tgcb15_bind(uint32_t g)
-{
-    return tg_cb_bind(tgcb15_fn, tgcb15_tramp, TG_CB_POOL, g, "callback signature 15");
-}
-
-static inline uint32_t tgcb15_unbind(const void *h)
-{
-    uint32_t g = tg_cb_guest(tgcb15_fn, tgcb15_tramp, TG_CB_POOL, h);
-    return g ? g : tg_handle(h);
-}
-
 /** @brief The guest functions behind the trampolines of callback signature 16. */
 static uint32_t tgcb16_fn[TG_CB_POOL];
 
@@ -2535,17 +2362,6 @@ static int tgcb16_15(void * p0, void * p1, void * p2)
 
 static void *const tgcb16_tramp[TG_CB_POOL] = {(void *)tgcb16_0, (void *)tgcb16_1, (void *)tgcb16_2, (void *)tgcb16_3, (void *)tgcb16_4, (void *)tgcb16_5, (void *)tgcb16_6, (void *)tgcb16_7, (void *)tgcb16_8, (void *)tgcb16_9, (void *)tgcb16_10, (void *)tgcb16_11, (void *)tgcb16_12, (void *)tgcb16_13, (void *)tgcb16_14, (void *)tgcb16_15};
 
-static inline void *tgcb16_bind(uint32_t g)
-{
-    return tg_cb_bind(tgcb16_fn, tgcb16_tramp, TG_CB_POOL, g, "callback signature 16");
-}
-
-static inline uint32_t tgcb16_unbind(const void *h)
-{
-    uint32_t g = tg_cb_guest(tgcb16_fn, tgcb16_tramp, TG_CB_POOL, h);
-    return g ? g : tg_handle(h);
-}
-
 /** @brief The guest functions behind the trampolines of callback signature 17. */
 static uint32_t tgcb17_fn[TG_CB_POOL];
 
@@ -2627,17 +2443,6 @@ static int tgcb17_15(void * p0, void * p1)
 }
 
 static void *const tgcb17_tramp[TG_CB_POOL] = {(void *)tgcb17_0, (void *)tgcb17_1, (void *)tgcb17_2, (void *)tgcb17_3, (void *)tgcb17_4, (void *)tgcb17_5, (void *)tgcb17_6, (void *)tgcb17_7, (void *)tgcb17_8, (void *)tgcb17_9, (void *)tgcb17_10, (void *)tgcb17_11, (void *)tgcb17_12, (void *)tgcb17_13, (void *)tgcb17_14, (void *)tgcb17_15};
-
-static inline void *tgcb17_bind(uint32_t g)
-{
-    return tg_cb_bind(tgcb17_fn, tgcb17_tramp, TG_CB_POOL, g, "callback signature 17");
-}
-
-static inline uint32_t tgcb17_unbind(const void *h)
-{
-    uint32_t g = tg_cb_guest(tgcb17_fn, tgcb17_tramp, TG_CB_POOL, h);
-    return g ? g : tg_handle(h);
-}
 
 
 /** @brief Converters of struct SDL_TextEditingExtEvent: guest 24 bytes, host 32 bytes. */
@@ -3391,10 +3196,8 @@ static inline void tgi_SDL_AssertData(tg_call *k, uint8_t *h, uint32_t g, const 
         }
     }
     if (!last || memcmp(k->mem + g + 24, last + 24, 4)) {
-        if ((uint32_t)tg_ld(k->mem + g + 24, 4))
-            tg_fail("struct SDL_AssertData", "a pointer in a record to data that needs conversion");
         {
-            void *p = NULL;
+            void *p = tgm_SDL_AssertData_host((uint32_t)tg_ld(k->mem + g + 24, 4));
             memcpy(h + 40, &p, 8);
         }
     }
@@ -3423,9 +3226,7 @@ static inline void tgo_SDL_AssertData(tg_call *k, uint32_t g, const uint8_t *h)
     {
         void *p;
         memcpy(&p, h + 40, 8);
-        if (p)
-            tg_fail("struct SDL_AssertData", "a host pointer in a record that needs conversion");
-        tg_st(k->mem + g + 24, 4, 0);
+        tg_st(k->mem + g + 24, 4, tgm_SDL_AssertData_out(k, p));
     }
 }
 
@@ -3565,6 +3366,32 @@ static inline void tgo_SDL_RendererInfo(tg_call *k, uint32_t g, const uint8_t *h
     tg_put(k, g + 12, h + 16, 64);
     tg_put(k, g + 76, h + 80, 4);
     tg_put(k, g + 80, h + 84, 4);
+}
+
+/** @brief Converters of struct SDL_Finger: guest 20 bytes, host 24 bytes. */
+static inline void tgi_SDL_Finger(tg_call *k, uint8_t *h, uint32_t g, const uint8_t *last)
+{
+    (void)last;
+    if (!last || memcmp(k->mem + g + 0, last + 0, 8)) {
+        tg_get(k, h + 0, g + 0, 8);
+    }
+    if (!last || memcmp(k->mem + g + 8, last + 8, 4)) {
+        tg_get(k, h + 8, g + 8, 4);
+    }
+    if (!last || memcmp(k->mem + g + 12, last + 12, 4)) {
+        tg_get(k, h + 12, g + 12, 4);
+    }
+    if (!last || memcmp(k->mem + g + 16, last + 16, 4)) {
+        tg_get(k, h + 16, g + 16, 4);
+    }
+}
+
+static inline void tgo_SDL_Finger(tg_call *k, uint32_t g, const uint8_t *h)
+{
+    tg_put(k, g + 0, h + 0, 8);
+    tg_put(k, g + 8, h + 8, 4);
+    tg_put(k, g + 12, h + 12, 4);
+    tg_put(k, g + 16, h + 16, 4);
 }
 
 /** @brief Converters of struct SDL_HapticCustom: guest 48 bytes, host 56 bytes. */
@@ -3978,10 +3805,8 @@ static inline void tgi_SDL_hid_device_info(tg_call *k, uint8_t *h, uint32_t g, c
         tg_get(k, h + 64, g + 40, 4);
     }
     if (!last || memcmp(k->mem + g + 44, last + 44, 4)) {
-        if ((uint32_t)tg_ld(k->mem + g + 44, 4))
-            tg_fail("struct SDL_hid_device_info", "a pointer in a record to data that needs conversion");
         {
-            void *p = NULL;
+            void *p = tgm_SDL_hid_device_info_host((uint32_t)tg_ld(k->mem + g + 44, 4));
             memcpy(h + 72, &p, 8);
         }
     }
@@ -3999,18 +3824,18 @@ static inline void tgo_SDL_hid_device_info(tg_call *k, uint32_t g, const uint8_t
     {
         void *p;
         memcpy(&p, h + 16, 8);
-        tg_st(k->mem + g + 8, 4, tg_unptr(k, p, "struct SDL_hid_device_info"));
+        tg_st(k->mem + g + 8, 4, tg_wstr_out(k, p));
     }
     tg_put(k, g + 12, h + 24, 2);
     {
         void *p;
         memcpy(&p, h + 32, 8);
-        tg_st(k->mem + g + 16, 4, tg_unptr(k, p, "struct SDL_hid_device_info"));
+        tg_st(k->mem + g + 16, 4, tg_wstr_out(k, p));
     }
     {
         void *p;
         memcpy(&p, h + 40, 8);
-        tg_st(k->mem + g + 20, 4, tg_unptr(k, p, "struct SDL_hid_device_info"));
+        tg_st(k->mem + g + 20, 4, tg_wstr_out(k, p));
     }
     tg_put(k, g + 24, h + 48, 2);
     tg_put(k, g + 26, h + 50, 2);
@@ -4021,9 +3846,7 @@ static inline void tgo_SDL_hid_device_info(tg_call *k, uint32_t g, const uint8_t
     {
         void *p;
         memcpy(&p, h + 72, 8);
-        if (p)
-            tg_fail("struct SDL_hid_device_info", "a host pointer in a record that needs conversion");
-        tg_st(k->mem + g + 44, 4, 0);
+        tg_st(k->mem + g + 44, 4, tgm_SDL_hid_device_info_out(k, p));
     }
 }
 
@@ -4123,6 +3946,4892 @@ static inline void *tgm_SDL_Surface_host(uint32_t g)
     return g ? tg_mirror_host(0, g, &last, "SDL_Surface") : NULL;
 }
 
+/** @brief The guest mirror of a host SDL_AssertData, written when this call has not written it yet. */
+static inline uint32_t tgm_SDL_AssertData_out(tg_call *k, const void *h)
+{
+    uint8_t *last;
+    int convert;
+    uint32_t g = tg_mirror(k, 4, h, 28, &last, &convert);
+    if (convert) {
+        tgo_SDL_AssertData(k, g, h);
+        memcpy(last, k->mem + g, 28);
+    }
+    return g;
+}
+
+/** @brief The host SDL_AssertData of a guest mirror, with the fields the guest changed written to it. */
+static inline void *tgm_SDL_AssertData_in(tg_call *k, uint32_t g)
+{
+    uint8_t *last;
+    if (!g)
+        return NULL;
+    uint8_t *h = tg_mirror_host(4, g, &last, "SDL_AssertData");
+    tgi_SDL_AssertData(k, h, g, last);
+    memcpy(last, k->mem + g, 28);
+    return h;
+}
+
+/** @brief The host SDL_AssertData of a guest mirror, unchanged. */
+static inline void *tgm_SDL_AssertData_host(uint32_t g)
+{
+    uint8_t *last;
+    return g ? tg_mirror_host(4, g, &last, "SDL_AssertData") : NULL;
+}
+
+/** @brief The guest mirror of a host SDL_Finger, written when this call has not written it yet. */
+static inline uint32_t tgm_SDL_Finger_out(tg_call *k, const void *h)
+{
+    uint8_t *last;
+    int convert;
+    uint32_t g = tg_mirror(k, 3, h, 20, &last, &convert);
+    if (convert) {
+        tgo_SDL_Finger(k, g, h);
+        memcpy(last, k->mem + g, 20);
+    }
+    return g;
+}
+
+/** @brief The host SDL_Finger of a guest mirror, with the fields the guest changed written to it. */
+static inline void *tgm_SDL_Finger_in(tg_call *k, uint32_t g)
+{
+    uint8_t *last;
+    if (!g)
+        return NULL;
+    uint8_t *h = tg_mirror_host(3, g, &last, "SDL_Finger");
+    tgi_SDL_Finger(k, h, g, last);
+    memcpy(last, k->mem + g, 20);
+    return h;
+}
+
+/** @brief The host SDL_Finger of a guest mirror, unchanged. */
+static inline void *tgm_SDL_Finger_host(uint32_t g)
+{
+    uint8_t *last;
+    return g ? tg_mirror_host(3, g, &last, "SDL_Finger") : NULL;
+}
+
+/** @brief The guest mirror of a host SDL_hid_device_info, written when this call has not written it yet. */
+static inline uint32_t tgm_SDL_hid_device_info_out(tg_call *k, const void *h)
+{
+    uint8_t *last;
+    int convert;
+    uint32_t g = tg_mirror(k, 5, h, 48, &last, &convert);
+    if (convert) {
+        tgo_SDL_hid_device_info(k, g, h);
+        memcpy(last, k->mem + g, 48);
+    }
+    return g;
+}
+
+/** @brief The host SDL_hid_device_info of a guest mirror, with the fields the guest changed written to it. */
+static inline void *tgm_SDL_hid_device_info_in(tg_call *k, uint32_t g)
+{
+    uint8_t *last;
+    if (!g)
+        return NULL;
+    uint8_t *h = tg_mirror_host(5, g, &last, "SDL_hid_device_info");
+    tgi_SDL_hid_device_info(k, h, g, last);
+    memcpy(last, k->mem + g, 48);
+    return h;
+}
+
+/** @brief The host SDL_hid_device_info of a guest mirror, unchanged. */
+static inline void *tgm_SDL_hid_device_info_host(uint32_t g)
+{
+    uint8_t *last;
+    return g ? tg_mirror_host(5, g, &last, "SDL_hid_device_info") : NULL;
+}
+
+/** @brief Host functions of callback signature 0 the guest holds, and their guest addresses. */
+static void *tgrv0_fn[TG_CB_POOL];
+static uint32_t tgrv0_at[TG_CB_POOL];
+static uint64_t tgrv0_0(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    uint32_t n1 = 1;
+    uint8_t *a1 = g1 ? tg_alloc(k, (size_t)n1 * 56) : NULL;
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgi_SDL_Event(k, a1 + 56 * j, g1 + 56 * j, NULL);
+    }
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv0_fn[0]);
+    int r = fn(a0, a1);
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgo_SDL_Event(k, g1 + 56 * j, a1 + 56 * j);
+    }
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_1(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    uint32_t n1 = 1;
+    uint8_t *a1 = g1 ? tg_alloc(k, (size_t)n1 * 56) : NULL;
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgi_SDL_Event(k, a1 + 56 * j, g1 + 56 * j, NULL);
+    }
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv0_fn[1]);
+    int r = fn(a0, a1);
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgo_SDL_Event(k, g1 + 56 * j, a1 + 56 * j);
+    }
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_2(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    uint32_t n1 = 1;
+    uint8_t *a1 = g1 ? tg_alloc(k, (size_t)n1 * 56) : NULL;
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgi_SDL_Event(k, a1 + 56 * j, g1 + 56 * j, NULL);
+    }
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv0_fn[2]);
+    int r = fn(a0, a1);
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgo_SDL_Event(k, g1 + 56 * j, a1 + 56 * j);
+    }
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_3(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    uint32_t n1 = 1;
+    uint8_t *a1 = g1 ? tg_alloc(k, (size_t)n1 * 56) : NULL;
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgi_SDL_Event(k, a1 + 56 * j, g1 + 56 * j, NULL);
+    }
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv0_fn[3]);
+    int r = fn(a0, a1);
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgo_SDL_Event(k, g1 + 56 * j, a1 + 56 * j);
+    }
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_4(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    uint32_t n1 = 1;
+    uint8_t *a1 = g1 ? tg_alloc(k, (size_t)n1 * 56) : NULL;
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgi_SDL_Event(k, a1 + 56 * j, g1 + 56 * j, NULL);
+    }
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv0_fn[4]);
+    int r = fn(a0, a1);
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgo_SDL_Event(k, g1 + 56 * j, a1 + 56 * j);
+    }
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_5(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    uint32_t n1 = 1;
+    uint8_t *a1 = g1 ? tg_alloc(k, (size_t)n1 * 56) : NULL;
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgi_SDL_Event(k, a1 + 56 * j, g1 + 56 * j, NULL);
+    }
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv0_fn[5]);
+    int r = fn(a0, a1);
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgo_SDL_Event(k, g1 + 56 * j, a1 + 56 * j);
+    }
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_6(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    uint32_t n1 = 1;
+    uint8_t *a1 = g1 ? tg_alloc(k, (size_t)n1 * 56) : NULL;
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgi_SDL_Event(k, a1 + 56 * j, g1 + 56 * j, NULL);
+    }
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv0_fn[6]);
+    int r = fn(a0, a1);
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgo_SDL_Event(k, g1 + 56 * j, a1 + 56 * j);
+    }
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_7(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    uint32_t n1 = 1;
+    uint8_t *a1 = g1 ? tg_alloc(k, (size_t)n1 * 56) : NULL;
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgi_SDL_Event(k, a1 + 56 * j, g1 + 56 * j, NULL);
+    }
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv0_fn[7]);
+    int r = fn(a0, a1);
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgo_SDL_Event(k, g1 + 56 * j, a1 + 56 * j);
+    }
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_8(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    uint32_t n1 = 1;
+    uint8_t *a1 = g1 ? tg_alloc(k, (size_t)n1 * 56) : NULL;
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgi_SDL_Event(k, a1 + 56 * j, g1 + 56 * j, NULL);
+    }
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv0_fn[8]);
+    int r = fn(a0, a1);
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgo_SDL_Event(k, g1 + 56 * j, a1 + 56 * j);
+    }
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_9(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    uint32_t n1 = 1;
+    uint8_t *a1 = g1 ? tg_alloc(k, (size_t)n1 * 56) : NULL;
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgi_SDL_Event(k, a1 + 56 * j, g1 + 56 * j, NULL);
+    }
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv0_fn[9]);
+    int r = fn(a0, a1);
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgo_SDL_Event(k, g1 + 56 * j, a1 + 56 * j);
+    }
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_10(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    uint32_t n1 = 1;
+    uint8_t *a1 = g1 ? tg_alloc(k, (size_t)n1 * 56) : NULL;
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgi_SDL_Event(k, a1 + 56 * j, g1 + 56 * j, NULL);
+    }
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv0_fn[10]);
+    int r = fn(a0, a1);
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgo_SDL_Event(k, g1 + 56 * j, a1 + 56 * j);
+    }
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_11(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    uint32_t n1 = 1;
+    uint8_t *a1 = g1 ? tg_alloc(k, (size_t)n1 * 56) : NULL;
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgi_SDL_Event(k, a1 + 56 * j, g1 + 56 * j, NULL);
+    }
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv0_fn[11]);
+    int r = fn(a0, a1);
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgo_SDL_Event(k, g1 + 56 * j, a1 + 56 * j);
+    }
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_12(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    uint32_t n1 = 1;
+    uint8_t *a1 = g1 ? tg_alloc(k, (size_t)n1 * 56) : NULL;
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgi_SDL_Event(k, a1 + 56 * j, g1 + 56 * j, NULL);
+    }
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv0_fn[12]);
+    int r = fn(a0, a1);
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgo_SDL_Event(k, g1 + 56 * j, a1 + 56 * j);
+    }
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_13(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    uint32_t n1 = 1;
+    uint8_t *a1 = g1 ? tg_alloc(k, (size_t)n1 * 56) : NULL;
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgi_SDL_Event(k, a1 + 56 * j, g1 + 56 * j, NULL);
+    }
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv0_fn[13]);
+    int r = fn(a0, a1);
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgo_SDL_Event(k, g1 + 56 * j, a1 + 56 * j);
+    }
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_14(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    uint32_t n1 = 1;
+    uint8_t *a1 = g1 ? tg_alloc(k, (size_t)n1 * 56) : NULL;
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgi_SDL_Event(k, a1 + 56 * j, g1 + 56 * j, NULL);
+    }
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv0_fn[14]);
+    int r = fn(a0, a1);
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgo_SDL_Event(k, g1 + 56 * j, a1 + 56 * j);
+    }
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_15(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    uint32_t n1 = 1;
+    uint8_t *a1 = g1 ? tg_alloc(k, (size_t)n1 * 56) : NULL;
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgi_SDL_Event(k, a1 + 56 * j, g1 + 56 * j, NULL);
+    }
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv0_fn[15]);
+    int r = fn(a0, a1);
+    for (uint32_t j = 0; a1 && j < n1; j++) {
+        tgo_SDL_Event(k, g1 + 56 * j, a1 + 56 * j);
+    }
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static const rl_fn tgrv0_thunk[TG_CB_POOL] = {tgrv0_0, tgrv0_1, tgrv0_2, tgrv0_3, tgrv0_4, tgrv0_5, tgrv0_6, tgrv0_7, tgrv0_8, tgrv0_9, tgrv0_10, tgrv0_11, tgrv0_12, tgrv0_13, tgrv0_14, tgrv0_15};
+
+static inline void *tgcb0_bind(uint32_t g)
+{
+    void *h = tg_cb_bind_host(g, tgrv0_fn, tgrv0_at, TG_CB_POOL);
+    if (h)
+        return h;
+    return tg_cb_bind(tgcb0_fn, tgcb0_tramp, TG_CB_POOL, g, "callback signature 0");
+}
+
+static inline uint32_t tgcb0_unbind(const void *h)
+{
+    uint32_t g = tg_cb_guest(tgcb0_fn, tgcb0_tramp, TG_CB_POOL, h);
+    return g ? g : tg_cb_guest_host(h, tgrv0_fn, tgrv0_at, tgrv0_thunk, TG_CB_POOL, "callback signature 0");
+}
+
+/** @brief Host functions of callback signature 1 the guest holds, and their guest addresses. */
+static void *tgrv1_fn[TG_CB_POOL];
+static uint32_t tgrv1_at[TG_CB_POOL];
+static uint64_t tgrv1_0(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[0]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_1(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[1]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_2(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[2]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_3(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[3]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_4(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[4]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_5(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[5]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_6(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[6]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_7(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[7]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_8(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[8]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_9(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[9]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_10(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[10]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_11(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[11]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_12(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[12]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_13(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[13]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_14(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[14]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_15(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[15]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static const rl_fn tgrv1_thunk[TG_CB_POOL] = {tgrv1_0, tgrv1_1, tgrv1_2, tgrv1_3, tgrv1_4, tgrv1_5, tgrv1_6, tgrv1_7, tgrv1_8, tgrv1_9, tgrv1_10, tgrv1_11, tgrv1_12, tgrv1_13, tgrv1_14, tgrv1_15};
+
+static inline void *tgcb1_bind(uint32_t g)
+{
+    void *h = tg_cb_bind_host(g, tgrv1_fn, tgrv1_at, TG_CB_POOL);
+    if (h)
+        return h;
+    return tg_cb_bind(tgcb1_fn, tgcb1_tramp, TG_CB_POOL, g, "callback signature 1");
+}
+
+static inline uint32_t tgcb1_unbind(const void *h)
+{
+    uint32_t g = tg_cb_guest(tgcb1_fn, tgcb1_tramp, TG_CB_POOL, h);
+    return g ? g : tg_cb_guest_host(h, tgrv1_fn, tgrv1_at, tgrv1_thunk, TG_CB_POOL, "callback signature 1");
+}
+
+/** @brief Host functions of callback signature 2 the guest holds, and their guest addresses. */
+static void *tgrv2_fn[TG_CB_POOL];
+static uint32_t tgrv2_at[TG_CB_POOL];
+static uint64_t tgrv2_0(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned int a0 = (unsigned int)tg_arg32(k, 0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef unsigned int (*fn_t)(unsigned int, void *);
+    fn_t fn = (fn_t)(tgrv2_fn[0]);
+    unsigned int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv2_1(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned int a0 = (unsigned int)tg_arg32(k, 0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef unsigned int (*fn_t)(unsigned int, void *);
+    fn_t fn = (fn_t)(tgrv2_fn[1]);
+    unsigned int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv2_2(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned int a0 = (unsigned int)tg_arg32(k, 0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef unsigned int (*fn_t)(unsigned int, void *);
+    fn_t fn = (fn_t)(tgrv2_fn[2]);
+    unsigned int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv2_3(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned int a0 = (unsigned int)tg_arg32(k, 0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef unsigned int (*fn_t)(unsigned int, void *);
+    fn_t fn = (fn_t)(tgrv2_fn[3]);
+    unsigned int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv2_4(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned int a0 = (unsigned int)tg_arg32(k, 0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef unsigned int (*fn_t)(unsigned int, void *);
+    fn_t fn = (fn_t)(tgrv2_fn[4]);
+    unsigned int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv2_5(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned int a0 = (unsigned int)tg_arg32(k, 0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef unsigned int (*fn_t)(unsigned int, void *);
+    fn_t fn = (fn_t)(tgrv2_fn[5]);
+    unsigned int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv2_6(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned int a0 = (unsigned int)tg_arg32(k, 0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef unsigned int (*fn_t)(unsigned int, void *);
+    fn_t fn = (fn_t)(tgrv2_fn[6]);
+    unsigned int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv2_7(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned int a0 = (unsigned int)tg_arg32(k, 0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef unsigned int (*fn_t)(unsigned int, void *);
+    fn_t fn = (fn_t)(tgrv2_fn[7]);
+    unsigned int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv2_8(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned int a0 = (unsigned int)tg_arg32(k, 0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef unsigned int (*fn_t)(unsigned int, void *);
+    fn_t fn = (fn_t)(tgrv2_fn[8]);
+    unsigned int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv2_9(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned int a0 = (unsigned int)tg_arg32(k, 0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef unsigned int (*fn_t)(unsigned int, void *);
+    fn_t fn = (fn_t)(tgrv2_fn[9]);
+    unsigned int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv2_10(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned int a0 = (unsigned int)tg_arg32(k, 0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef unsigned int (*fn_t)(unsigned int, void *);
+    fn_t fn = (fn_t)(tgrv2_fn[10]);
+    unsigned int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv2_11(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned int a0 = (unsigned int)tg_arg32(k, 0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef unsigned int (*fn_t)(unsigned int, void *);
+    fn_t fn = (fn_t)(tgrv2_fn[11]);
+    unsigned int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv2_12(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned int a0 = (unsigned int)tg_arg32(k, 0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef unsigned int (*fn_t)(unsigned int, void *);
+    fn_t fn = (fn_t)(tgrv2_fn[12]);
+    unsigned int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv2_13(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned int a0 = (unsigned int)tg_arg32(k, 0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef unsigned int (*fn_t)(unsigned int, void *);
+    fn_t fn = (fn_t)(tgrv2_fn[13]);
+    unsigned int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv2_14(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned int a0 = (unsigned int)tg_arg32(k, 0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef unsigned int (*fn_t)(unsigned int, void *);
+    fn_t fn = (fn_t)(tgrv2_fn[14]);
+    unsigned int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv2_15(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned int a0 = (unsigned int)tg_arg32(k, 0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef unsigned int (*fn_t)(unsigned int, void *);
+    fn_t fn = (fn_t)(tgrv2_fn[15]);
+    unsigned int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
+    return tg_end(k, 0);
+}
+
+static const rl_fn tgrv2_thunk[TG_CB_POOL] = {tgrv2_0, tgrv2_1, tgrv2_2, tgrv2_3, tgrv2_4, tgrv2_5, tgrv2_6, tgrv2_7, tgrv2_8, tgrv2_9, tgrv2_10, tgrv2_11, tgrv2_12, tgrv2_13, tgrv2_14, tgrv2_15};
+
+static inline void *tgcb2_bind(uint32_t g)
+{
+    void *h = tg_cb_bind_host(g, tgrv2_fn, tgrv2_at, TG_CB_POOL);
+    if (h)
+        return h;
+    return tg_cb_bind(tgcb2_fn, tgcb2_tramp, TG_CB_POOL, g, "callback signature 2");
+}
+
+static inline uint32_t tgcb2_unbind(const void *h)
+{
+    uint32_t g = tg_cb_guest(tgcb2_fn, tgcb2_tramp, TG_CB_POOL, h);
+    return g ? g : tg_cb_guest_host(h, tgrv2_fn, tgrv2_at, tgrv2_thunk, TG_CB_POOL, "callback signature 2");
+}
+
+/** @brief Host functions of callback signature 3 the guest holds, and their guest addresses. */
+static void *tgrv3_fn[TG_CB_POOL];
+static uint32_t tgrv3_at[TG_CB_POOL];
+static uint64_t tgrv3_0(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    uint32_t n0 = 1;
+    uint8_t *a0 = g0 ? tg_alloc(k, (size_t)n0 * 128) : NULL;
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgi_SDL_AudioCVT(k, a0 + 128 * j, g0 + 84 * j, NULL);
+    }
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    typedef void (*fn_t)(void *, unsigned short);
+    fn_t fn = (fn_t)(tgrv3_fn[0]);
+    fn(a0, a1);
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgo_SDL_AudioCVT(k, g0 + 84 * j, a0 + 128 * j);
+    }
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv3_1(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    uint32_t n0 = 1;
+    uint8_t *a0 = g0 ? tg_alloc(k, (size_t)n0 * 128) : NULL;
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgi_SDL_AudioCVT(k, a0 + 128 * j, g0 + 84 * j, NULL);
+    }
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    typedef void (*fn_t)(void *, unsigned short);
+    fn_t fn = (fn_t)(tgrv3_fn[1]);
+    fn(a0, a1);
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgo_SDL_AudioCVT(k, g0 + 84 * j, a0 + 128 * j);
+    }
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv3_2(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    uint32_t n0 = 1;
+    uint8_t *a0 = g0 ? tg_alloc(k, (size_t)n0 * 128) : NULL;
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgi_SDL_AudioCVT(k, a0 + 128 * j, g0 + 84 * j, NULL);
+    }
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    typedef void (*fn_t)(void *, unsigned short);
+    fn_t fn = (fn_t)(tgrv3_fn[2]);
+    fn(a0, a1);
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgo_SDL_AudioCVT(k, g0 + 84 * j, a0 + 128 * j);
+    }
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv3_3(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    uint32_t n0 = 1;
+    uint8_t *a0 = g0 ? tg_alloc(k, (size_t)n0 * 128) : NULL;
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgi_SDL_AudioCVT(k, a0 + 128 * j, g0 + 84 * j, NULL);
+    }
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    typedef void (*fn_t)(void *, unsigned short);
+    fn_t fn = (fn_t)(tgrv3_fn[3]);
+    fn(a0, a1);
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgo_SDL_AudioCVT(k, g0 + 84 * j, a0 + 128 * j);
+    }
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv3_4(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    uint32_t n0 = 1;
+    uint8_t *a0 = g0 ? tg_alloc(k, (size_t)n0 * 128) : NULL;
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgi_SDL_AudioCVT(k, a0 + 128 * j, g0 + 84 * j, NULL);
+    }
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    typedef void (*fn_t)(void *, unsigned short);
+    fn_t fn = (fn_t)(tgrv3_fn[4]);
+    fn(a0, a1);
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgo_SDL_AudioCVT(k, g0 + 84 * j, a0 + 128 * j);
+    }
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv3_5(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    uint32_t n0 = 1;
+    uint8_t *a0 = g0 ? tg_alloc(k, (size_t)n0 * 128) : NULL;
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgi_SDL_AudioCVT(k, a0 + 128 * j, g0 + 84 * j, NULL);
+    }
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    typedef void (*fn_t)(void *, unsigned short);
+    fn_t fn = (fn_t)(tgrv3_fn[5]);
+    fn(a0, a1);
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgo_SDL_AudioCVT(k, g0 + 84 * j, a0 + 128 * j);
+    }
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv3_6(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    uint32_t n0 = 1;
+    uint8_t *a0 = g0 ? tg_alloc(k, (size_t)n0 * 128) : NULL;
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgi_SDL_AudioCVT(k, a0 + 128 * j, g0 + 84 * j, NULL);
+    }
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    typedef void (*fn_t)(void *, unsigned short);
+    fn_t fn = (fn_t)(tgrv3_fn[6]);
+    fn(a0, a1);
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgo_SDL_AudioCVT(k, g0 + 84 * j, a0 + 128 * j);
+    }
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv3_7(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    uint32_t n0 = 1;
+    uint8_t *a0 = g0 ? tg_alloc(k, (size_t)n0 * 128) : NULL;
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgi_SDL_AudioCVT(k, a0 + 128 * j, g0 + 84 * j, NULL);
+    }
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    typedef void (*fn_t)(void *, unsigned short);
+    fn_t fn = (fn_t)(tgrv3_fn[7]);
+    fn(a0, a1);
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgo_SDL_AudioCVT(k, g0 + 84 * j, a0 + 128 * j);
+    }
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv3_8(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    uint32_t n0 = 1;
+    uint8_t *a0 = g0 ? tg_alloc(k, (size_t)n0 * 128) : NULL;
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgi_SDL_AudioCVT(k, a0 + 128 * j, g0 + 84 * j, NULL);
+    }
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    typedef void (*fn_t)(void *, unsigned short);
+    fn_t fn = (fn_t)(tgrv3_fn[8]);
+    fn(a0, a1);
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgo_SDL_AudioCVT(k, g0 + 84 * j, a0 + 128 * j);
+    }
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv3_9(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    uint32_t n0 = 1;
+    uint8_t *a0 = g0 ? tg_alloc(k, (size_t)n0 * 128) : NULL;
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgi_SDL_AudioCVT(k, a0 + 128 * j, g0 + 84 * j, NULL);
+    }
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    typedef void (*fn_t)(void *, unsigned short);
+    fn_t fn = (fn_t)(tgrv3_fn[9]);
+    fn(a0, a1);
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgo_SDL_AudioCVT(k, g0 + 84 * j, a0 + 128 * j);
+    }
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv3_10(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    uint32_t n0 = 1;
+    uint8_t *a0 = g0 ? tg_alloc(k, (size_t)n0 * 128) : NULL;
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgi_SDL_AudioCVT(k, a0 + 128 * j, g0 + 84 * j, NULL);
+    }
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    typedef void (*fn_t)(void *, unsigned short);
+    fn_t fn = (fn_t)(tgrv3_fn[10]);
+    fn(a0, a1);
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgo_SDL_AudioCVT(k, g0 + 84 * j, a0 + 128 * j);
+    }
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv3_11(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    uint32_t n0 = 1;
+    uint8_t *a0 = g0 ? tg_alloc(k, (size_t)n0 * 128) : NULL;
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgi_SDL_AudioCVT(k, a0 + 128 * j, g0 + 84 * j, NULL);
+    }
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    typedef void (*fn_t)(void *, unsigned short);
+    fn_t fn = (fn_t)(tgrv3_fn[11]);
+    fn(a0, a1);
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgo_SDL_AudioCVT(k, g0 + 84 * j, a0 + 128 * j);
+    }
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv3_12(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    uint32_t n0 = 1;
+    uint8_t *a0 = g0 ? tg_alloc(k, (size_t)n0 * 128) : NULL;
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgi_SDL_AudioCVT(k, a0 + 128 * j, g0 + 84 * j, NULL);
+    }
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    typedef void (*fn_t)(void *, unsigned short);
+    fn_t fn = (fn_t)(tgrv3_fn[12]);
+    fn(a0, a1);
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgo_SDL_AudioCVT(k, g0 + 84 * j, a0 + 128 * j);
+    }
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv3_13(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    uint32_t n0 = 1;
+    uint8_t *a0 = g0 ? tg_alloc(k, (size_t)n0 * 128) : NULL;
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgi_SDL_AudioCVT(k, a0 + 128 * j, g0 + 84 * j, NULL);
+    }
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    typedef void (*fn_t)(void *, unsigned short);
+    fn_t fn = (fn_t)(tgrv3_fn[13]);
+    fn(a0, a1);
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgo_SDL_AudioCVT(k, g0 + 84 * j, a0 + 128 * j);
+    }
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv3_14(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    uint32_t n0 = 1;
+    uint8_t *a0 = g0 ? tg_alloc(k, (size_t)n0 * 128) : NULL;
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgi_SDL_AudioCVT(k, a0 + 128 * j, g0 + 84 * j, NULL);
+    }
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    typedef void (*fn_t)(void *, unsigned short);
+    fn_t fn = (fn_t)(tgrv3_fn[14]);
+    fn(a0, a1);
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgo_SDL_AudioCVT(k, g0 + 84 * j, a0 + 128 * j);
+    }
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv3_15(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    uint32_t n0 = 1;
+    uint8_t *a0 = g0 ? tg_alloc(k, (size_t)n0 * 128) : NULL;
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgi_SDL_AudioCVT(k, a0 + 128 * j, g0 + 84 * j, NULL);
+    }
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    typedef void (*fn_t)(void *, unsigned short);
+    fn_t fn = (fn_t)(tgrv3_fn[15]);
+    fn(a0, a1);
+    for (uint32_t j = 0; a0 && j < n0; j++) {
+        tgo_SDL_AudioCVT(k, g0 + 84 * j, a0 + 128 * j);
+    }
+    return tg_end(k, 0);
+}
+
+static const rl_fn tgrv3_thunk[TG_CB_POOL] = {tgrv3_0, tgrv3_1, tgrv3_2, tgrv3_3, tgrv3_4, tgrv3_5, tgrv3_6, tgrv3_7, tgrv3_8, tgrv3_9, tgrv3_10, tgrv3_11, tgrv3_12, tgrv3_13, tgrv3_14, tgrv3_15};
+
+static inline void *tgcb3_bind(uint32_t g)
+{
+    void *h = tg_cb_bind_host(g, tgrv3_fn, tgrv3_at, TG_CB_POOL);
+    if (h)
+        return h;
+    return tg_cb_bind(tgcb3_fn, tgcb3_tramp, TG_CB_POOL, g, "callback signature 3");
+}
+
+static inline uint32_t tgcb3_unbind(const void *h)
+{
+    uint32_t g = tg_cb_guest(tgcb3_fn, tgcb3_tramp, TG_CB_POOL, h);
+    return g ? g : tg_cb_guest_host(h, tgrv3_fn, tgrv3_at, tgrv3_thunk, TG_CB_POOL, "callback signature 3");
+}
+
+/** @brief Host functions of callback signature 4 the guest holds, and their guest addresses. */
+static void *tgrv4_fn[TG_CB_POOL];
+static uint32_t tgrv4_at[TG_CB_POOL];
+static uint64_t tgrv4_0(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef int (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv4_fn[0]);
+    int r = fn(a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv4_1(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef int (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv4_fn[1]);
+    int r = fn(a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv4_2(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef int (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv4_fn[2]);
+    int r = fn(a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv4_3(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef int (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv4_fn[3]);
+    int r = fn(a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv4_4(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef int (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv4_fn[4]);
+    int r = fn(a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv4_5(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef int (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv4_fn[5]);
+    int r = fn(a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv4_6(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef int (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv4_fn[6]);
+    int r = fn(a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv4_7(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef int (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv4_fn[7]);
+    int r = fn(a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv4_8(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef int (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv4_fn[8]);
+    int r = fn(a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv4_9(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef int (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv4_fn[9]);
+    int r = fn(a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv4_10(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef int (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv4_fn[10]);
+    int r = fn(a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv4_11(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef int (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv4_fn[11]);
+    int r = fn(a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv4_12(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef int (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv4_fn[12]);
+    int r = fn(a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv4_13(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef int (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv4_fn[13]);
+    int r = fn(a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv4_14(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef int (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv4_fn[14]);
+    int r = fn(a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv4_15(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef int (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv4_fn[15]);
+    int r = fn(a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static const rl_fn tgrv4_thunk[TG_CB_POOL] = {tgrv4_0, tgrv4_1, tgrv4_2, tgrv4_3, tgrv4_4, tgrv4_5, tgrv4_6, tgrv4_7, tgrv4_8, tgrv4_9, tgrv4_10, tgrv4_11, tgrv4_12, tgrv4_13, tgrv4_14, tgrv4_15};
+
+static inline void *tgcb4_bind(uint32_t g)
+{
+    void *h = tg_cb_bind_host(g, tgrv4_fn, tgrv4_at, TG_CB_POOL);
+    if (h)
+        return h;
+    return tg_cb_bind(tgcb4_fn, tgcb4_tramp, TG_CB_POOL, g, "callback signature 4");
+}
+
+static inline uint32_t tgcb4_unbind(const void *h)
+{
+    uint32_t g = tg_cb_guest(tgcb4_fn, tgcb4_tramp, TG_CB_POOL, h);
+    return g ? g : tg_cb_guest_host(h, tgrv4_fn, tgrv4_at, tgrv4_thunk, TG_CB_POOL, "callback signature 4");
+}
+
+/** @brief Host functions of callback signature 5 the guest holds, and their guest addresses. */
+static void *tgrv5_fn[TG_CB_POOL];
+static uint32_t tgrv5_at[TG_CB_POOL];
+static uint64_t tgrv5_0(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tgm_SDL_AssertData_in(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv5_fn[0]);
+    int r = fn(a0, a1);
+    if (a0)
+        tgm_SDL_AssertData_out(k, a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv5_1(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tgm_SDL_AssertData_in(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv5_fn[1]);
+    int r = fn(a0, a1);
+    if (a0)
+        tgm_SDL_AssertData_out(k, a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv5_2(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tgm_SDL_AssertData_in(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv5_fn[2]);
+    int r = fn(a0, a1);
+    if (a0)
+        tgm_SDL_AssertData_out(k, a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv5_3(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tgm_SDL_AssertData_in(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv5_fn[3]);
+    int r = fn(a0, a1);
+    if (a0)
+        tgm_SDL_AssertData_out(k, a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv5_4(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tgm_SDL_AssertData_in(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv5_fn[4]);
+    int r = fn(a0, a1);
+    if (a0)
+        tgm_SDL_AssertData_out(k, a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv5_5(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tgm_SDL_AssertData_in(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv5_fn[5]);
+    int r = fn(a0, a1);
+    if (a0)
+        tgm_SDL_AssertData_out(k, a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv5_6(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tgm_SDL_AssertData_in(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv5_fn[6]);
+    int r = fn(a0, a1);
+    if (a0)
+        tgm_SDL_AssertData_out(k, a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv5_7(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tgm_SDL_AssertData_in(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv5_fn[7]);
+    int r = fn(a0, a1);
+    if (a0)
+        tgm_SDL_AssertData_out(k, a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv5_8(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tgm_SDL_AssertData_in(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv5_fn[8]);
+    int r = fn(a0, a1);
+    if (a0)
+        tgm_SDL_AssertData_out(k, a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv5_9(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tgm_SDL_AssertData_in(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv5_fn[9]);
+    int r = fn(a0, a1);
+    if (a0)
+        tgm_SDL_AssertData_out(k, a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv5_10(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tgm_SDL_AssertData_in(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv5_fn[10]);
+    int r = fn(a0, a1);
+    if (a0)
+        tgm_SDL_AssertData_out(k, a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv5_11(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tgm_SDL_AssertData_in(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv5_fn[11]);
+    int r = fn(a0, a1);
+    if (a0)
+        tgm_SDL_AssertData_out(k, a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv5_12(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tgm_SDL_AssertData_in(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv5_fn[12]);
+    int r = fn(a0, a1);
+    if (a0)
+        tgm_SDL_AssertData_out(k, a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv5_13(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tgm_SDL_AssertData_in(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv5_fn[13]);
+    int r = fn(a0, a1);
+    if (a0)
+        tgm_SDL_AssertData_out(k, a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv5_14(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tgm_SDL_AssertData_in(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv5_fn[14]);
+    int r = fn(a0, a1);
+    if (a0)
+        tgm_SDL_AssertData_out(k, a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv5_15(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tgm_SDL_AssertData_in(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv5_fn[15]);
+    int r = fn(a0, a1);
+    if (a0)
+        tgm_SDL_AssertData_out(k, a0);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static const rl_fn tgrv5_thunk[TG_CB_POOL] = {tgrv5_0, tgrv5_1, tgrv5_2, tgrv5_3, tgrv5_4, tgrv5_5, tgrv5_6, tgrv5_7, tgrv5_8, tgrv5_9, tgrv5_10, tgrv5_11, tgrv5_12, tgrv5_13, tgrv5_14, tgrv5_15};
+
+static inline void *tgcb5_bind(uint32_t g)
+{
+    void *h = tg_cb_bind_host(g, tgrv5_fn, tgrv5_at, TG_CB_POOL);
+    if (h)
+        return h;
+    return tg_cb_bind(tgcb5_fn, tgcb5_tramp, TG_CB_POOL, g, "callback signature 5");
+}
+
+static inline uint32_t tgcb5_unbind(const void *h)
+{
+    uint32_t g = tg_cb_guest(tgcb5_fn, tgcb5_tramp, TG_CB_POOL, h);
+    return g ? g : tg_cb_guest_host(h, tgrv5_fn, tgrv5_at, tgrv5_thunk, TG_CB_POOL, "callback signature 5");
+}
+
+/** @brief Host functions of callback signature 6 the guest holds, and their guest addresses. */
+static void *tgrv6_fn[TG_CB_POOL];
+static uint32_t tgrv6_at[TG_CB_POOL];
+static uint64_t tgrv6_0(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef void (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv6_fn[0]);
+    fn(a0, a1, a2);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv6_1(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef void (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv6_fn[1]);
+    fn(a0, a1, a2);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv6_2(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef void (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv6_fn[2]);
+    fn(a0, a1, a2);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv6_3(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef void (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv6_fn[3]);
+    fn(a0, a1, a2);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv6_4(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef void (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv6_fn[4]);
+    fn(a0, a1, a2);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv6_5(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef void (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv6_fn[5]);
+    fn(a0, a1, a2);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv6_6(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef void (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv6_fn[6]);
+    fn(a0, a1, a2);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv6_7(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef void (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv6_fn[7]);
+    fn(a0, a1, a2);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv6_8(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef void (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv6_fn[8]);
+    fn(a0, a1, a2);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv6_9(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef void (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv6_fn[9]);
+    fn(a0, a1, a2);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv6_10(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef void (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv6_fn[10]);
+    fn(a0, a1, a2);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv6_11(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef void (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv6_fn[11]);
+    fn(a0, a1, a2);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv6_12(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef void (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv6_fn[12]);
+    fn(a0, a1, a2);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv6_13(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef void (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv6_fn[13]);
+    fn(a0, a1, a2);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv6_14(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef void (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv6_fn[14]);
+    fn(a0, a1, a2);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv6_15(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef void (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv6_fn[15]);
+    fn(a0, a1, a2);
+    return tg_end(k, 0);
+}
+
+static const rl_fn tgrv6_thunk[TG_CB_POOL] = {tgrv6_0, tgrv6_1, tgrv6_2, tgrv6_3, tgrv6_4, tgrv6_5, tgrv6_6, tgrv6_7, tgrv6_8, tgrv6_9, tgrv6_10, tgrv6_11, tgrv6_12, tgrv6_13, tgrv6_14, tgrv6_15};
+
+static inline void *tgcb6_bind(uint32_t g)
+{
+    void *h = tg_cb_bind_host(g, tgrv6_fn, tgrv6_at, TG_CB_POOL);
+    if (h)
+        return h;
+    return tg_cb_bind(tgcb6_fn, tgcb6_tramp, TG_CB_POOL, g, "callback signature 6");
+}
+
+static inline uint32_t tgcb6_unbind(const void *h)
+{
+    uint32_t g = tg_cb_guest(tgcb6_fn, tgcb6_tramp, TG_CB_POOL, h);
+    return g ? g : tg_cb_guest_host(h, tgrv6_fn, tgrv6_at, tgrv6_thunk, TG_CB_POOL, "callback signature 6");
+}
+
+/** @brief Host functions of callback signature 7 the guest holds, and their guest addresses. */
+static void *tgrv7_fn[TG_CB_POOL];
+static uint32_t tgrv7_at[TG_CB_POOL];
+static uint64_t tgrv7_0(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    typedef void * (*fn_t)(unsigned long);
+    fn_t fn = (fn_t)(tgrv7_fn[0]);
+    void * r = fn(a0);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 7"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv7_1(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    typedef void * (*fn_t)(unsigned long);
+    fn_t fn = (fn_t)(tgrv7_fn[1]);
+    void * r = fn(a0);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 7"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv7_2(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    typedef void * (*fn_t)(unsigned long);
+    fn_t fn = (fn_t)(tgrv7_fn[2]);
+    void * r = fn(a0);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 7"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv7_3(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    typedef void * (*fn_t)(unsigned long);
+    fn_t fn = (fn_t)(tgrv7_fn[3]);
+    void * r = fn(a0);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 7"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv7_4(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    typedef void * (*fn_t)(unsigned long);
+    fn_t fn = (fn_t)(tgrv7_fn[4]);
+    void * r = fn(a0);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 7"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv7_5(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    typedef void * (*fn_t)(unsigned long);
+    fn_t fn = (fn_t)(tgrv7_fn[5]);
+    void * r = fn(a0);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 7"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv7_6(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    typedef void * (*fn_t)(unsigned long);
+    fn_t fn = (fn_t)(tgrv7_fn[6]);
+    void * r = fn(a0);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 7"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv7_7(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    typedef void * (*fn_t)(unsigned long);
+    fn_t fn = (fn_t)(tgrv7_fn[7]);
+    void * r = fn(a0);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 7"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv7_8(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    typedef void * (*fn_t)(unsigned long);
+    fn_t fn = (fn_t)(tgrv7_fn[8]);
+    void * r = fn(a0);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 7"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv7_9(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    typedef void * (*fn_t)(unsigned long);
+    fn_t fn = (fn_t)(tgrv7_fn[9]);
+    void * r = fn(a0);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 7"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv7_10(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    typedef void * (*fn_t)(unsigned long);
+    fn_t fn = (fn_t)(tgrv7_fn[10]);
+    void * r = fn(a0);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 7"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv7_11(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    typedef void * (*fn_t)(unsigned long);
+    fn_t fn = (fn_t)(tgrv7_fn[11]);
+    void * r = fn(a0);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 7"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv7_12(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    typedef void * (*fn_t)(unsigned long);
+    fn_t fn = (fn_t)(tgrv7_fn[12]);
+    void * r = fn(a0);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 7"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv7_13(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    typedef void * (*fn_t)(unsigned long);
+    fn_t fn = (fn_t)(tgrv7_fn[13]);
+    void * r = fn(a0);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 7"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv7_14(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    typedef void * (*fn_t)(unsigned long);
+    fn_t fn = (fn_t)(tgrv7_fn[14]);
+    void * r = fn(a0);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 7"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv7_15(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    typedef void * (*fn_t)(unsigned long);
+    fn_t fn = (fn_t)(tgrv7_fn[15]);
+    void * r = fn(a0);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 7"));
+    return tg_end(k, 0);
+}
+
+static const rl_fn tgrv7_thunk[TG_CB_POOL] = {tgrv7_0, tgrv7_1, tgrv7_2, tgrv7_3, tgrv7_4, tgrv7_5, tgrv7_6, tgrv7_7, tgrv7_8, tgrv7_9, tgrv7_10, tgrv7_11, tgrv7_12, tgrv7_13, tgrv7_14, tgrv7_15};
+
+static inline void *tgcb7_bind(uint32_t g)
+{
+    void *h = tg_cb_bind_host(g, tgrv7_fn, tgrv7_at, TG_CB_POOL);
+    if (h)
+        return h;
+    return tg_cb_bind(tgcb7_fn, tgcb7_tramp, TG_CB_POOL, g, "callback signature 7");
+}
+
+static inline uint32_t tgcb7_unbind(const void *h)
+{
+    uint32_t g = tg_cb_guest(tgcb7_fn, tgcb7_tramp, TG_CB_POOL, h);
+    return g ? g : tg_cb_guest_host(h, tgrv7_fn, tgrv7_at, tgrv7_thunk, TG_CB_POOL, "callback signature 7");
+}
+
+/** @brief Host functions of callback signature 8 the guest holds, and their guest addresses. */
+static void *tgrv8_fn[TG_CB_POOL];
+static uint32_t tgrv8_at[TG_CB_POOL];
+static uint64_t tgrv8_0(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(unsigned long, unsigned long);
+    fn_t fn = (fn_t)(tgrv8_fn[0]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 8"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv8_1(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(unsigned long, unsigned long);
+    fn_t fn = (fn_t)(tgrv8_fn[1]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 8"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv8_2(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(unsigned long, unsigned long);
+    fn_t fn = (fn_t)(tgrv8_fn[2]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 8"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv8_3(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(unsigned long, unsigned long);
+    fn_t fn = (fn_t)(tgrv8_fn[3]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 8"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv8_4(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(unsigned long, unsigned long);
+    fn_t fn = (fn_t)(tgrv8_fn[4]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 8"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv8_5(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(unsigned long, unsigned long);
+    fn_t fn = (fn_t)(tgrv8_fn[5]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 8"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv8_6(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(unsigned long, unsigned long);
+    fn_t fn = (fn_t)(tgrv8_fn[6]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 8"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv8_7(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(unsigned long, unsigned long);
+    fn_t fn = (fn_t)(tgrv8_fn[7]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 8"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv8_8(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(unsigned long, unsigned long);
+    fn_t fn = (fn_t)(tgrv8_fn[8]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 8"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv8_9(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(unsigned long, unsigned long);
+    fn_t fn = (fn_t)(tgrv8_fn[9]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 8"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv8_10(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(unsigned long, unsigned long);
+    fn_t fn = (fn_t)(tgrv8_fn[10]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 8"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv8_11(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(unsigned long, unsigned long);
+    fn_t fn = (fn_t)(tgrv8_fn[11]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 8"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv8_12(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(unsigned long, unsigned long);
+    fn_t fn = (fn_t)(tgrv8_fn[12]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 8"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv8_13(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(unsigned long, unsigned long);
+    fn_t fn = (fn_t)(tgrv8_fn[13]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 8"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv8_14(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(unsigned long, unsigned long);
+    fn_t fn = (fn_t)(tgrv8_fn[14]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 8"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv8_15(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(unsigned long, unsigned long);
+    fn_t fn = (fn_t)(tgrv8_fn[15]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 8"));
+    return tg_end(k, 0);
+}
+
+static const rl_fn tgrv8_thunk[TG_CB_POOL] = {tgrv8_0, tgrv8_1, tgrv8_2, tgrv8_3, tgrv8_4, tgrv8_5, tgrv8_6, tgrv8_7, tgrv8_8, tgrv8_9, tgrv8_10, tgrv8_11, tgrv8_12, tgrv8_13, tgrv8_14, tgrv8_15};
+
+static inline void *tgcb8_bind(uint32_t g)
+{
+    void *h = tg_cb_bind_host(g, tgrv8_fn, tgrv8_at, TG_CB_POOL);
+    if (h)
+        return h;
+    return tg_cb_bind(tgcb8_fn, tgcb8_tramp, TG_CB_POOL, g, "callback signature 8");
+}
+
+static inline uint32_t tgcb8_unbind(const void *h)
+{
+    uint32_t g = tg_cb_guest(tgcb8_fn, tgcb8_tramp, TG_CB_POOL, h);
+    return g ? g : tg_cb_guest_host(h, tgrv8_fn, tgrv8_at, tgrv8_thunk, TG_CB_POOL, "callback signature 8");
+}
+
+/** @brief Host functions of callback signature 9 the guest holds, and their guest addresses. */
+static void *tgrv9_fn[TG_CB_POOL];
+static uint32_t tgrv9_at[TG_CB_POOL];
+static uint64_t tgrv9_0(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(void *, unsigned long);
+    fn_t fn = (fn_t)(tgrv9_fn[0]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 9"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv9_1(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(void *, unsigned long);
+    fn_t fn = (fn_t)(tgrv9_fn[1]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 9"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv9_2(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(void *, unsigned long);
+    fn_t fn = (fn_t)(tgrv9_fn[2]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 9"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv9_3(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(void *, unsigned long);
+    fn_t fn = (fn_t)(tgrv9_fn[3]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 9"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv9_4(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(void *, unsigned long);
+    fn_t fn = (fn_t)(tgrv9_fn[4]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 9"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv9_5(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(void *, unsigned long);
+    fn_t fn = (fn_t)(tgrv9_fn[5]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 9"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv9_6(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(void *, unsigned long);
+    fn_t fn = (fn_t)(tgrv9_fn[6]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 9"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv9_7(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(void *, unsigned long);
+    fn_t fn = (fn_t)(tgrv9_fn[7]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 9"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv9_8(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(void *, unsigned long);
+    fn_t fn = (fn_t)(tgrv9_fn[8]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 9"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv9_9(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(void *, unsigned long);
+    fn_t fn = (fn_t)(tgrv9_fn[9]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 9"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv9_10(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(void *, unsigned long);
+    fn_t fn = (fn_t)(tgrv9_fn[10]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 9"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv9_11(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(void *, unsigned long);
+    fn_t fn = (fn_t)(tgrv9_fn[11]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 9"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv9_12(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(void *, unsigned long);
+    fn_t fn = (fn_t)(tgrv9_fn[12]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 9"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv9_13(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(void *, unsigned long);
+    fn_t fn = (fn_t)(tgrv9_fn[13]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 9"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv9_14(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(void *, unsigned long);
+    fn_t fn = (fn_t)(tgrv9_fn[14]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 9"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv9_15(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
+    typedef void * (*fn_t)(void *, unsigned long);
+    fn_t fn = (fn_t)(tgrv9_fn[15]);
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 9"));
+    return tg_end(k, 0);
+}
+
+static const rl_fn tgrv9_thunk[TG_CB_POOL] = {tgrv9_0, tgrv9_1, tgrv9_2, tgrv9_3, tgrv9_4, tgrv9_5, tgrv9_6, tgrv9_7, tgrv9_8, tgrv9_9, tgrv9_10, tgrv9_11, tgrv9_12, tgrv9_13, tgrv9_14, tgrv9_15};
+
+static inline void *tgcb9_bind(uint32_t g)
+{
+    void *h = tg_cb_bind_host(g, tgrv9_fn, tgrv9_at, TG_CB_POOL);
+    if (h)
+        return h;
+    return tg_cb_bind(tgcb9_fn, tgcb9_tramp, TG_CB_POOL, g, "callback signature 9");
+}
+
+static inline uint32_t tgcb9_unbind(const void *h)
+{
+    uint32_t g = tg_cb_guest(tgcb9_fn, tgcb9_tramp, TG_CB_POOL, h);
+    return g ? g : tg_cb_guest_host(h, tgrv9_fn, tgrv9_at, tgrv9_thunk, TG_CB_POOL, "callback signature 9");
+}
+
+/** @brief Host functions of callback signature 10 the guest holds, and their guest addresses. */
+static void *tgrv10_fn[TG_CB_POOL];
+static uint32_t tgrv10_at[TG_CB_POOL];
+static uint64_t tgrv10_0(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef void (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv10_fn[0]);
+    fn(a0);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv10_1(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef void (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv10_fn[1]);
+    fn(a0);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv10_2(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef void (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv10_fn[2]);
+    fn(a0);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv10_3(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef void (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv10_fn[3]);
+    fn(a0);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv10_4(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef void (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv10_fn[4]);
+    fn(a0);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv10_5(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef void (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv10_fn[5]);
+    fn(a0);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv10_6(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef void (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv10_fn[6]);
+    fn(a0);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv10_7(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef void (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv10_fn[7]);
+    fn(a0);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv10_8(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef void (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv10_fn[8]);
+    fn(a0);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv10_9(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef void (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv10_fn[9]);
+    fn(a0);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv10_10(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef void (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv10_fn[10]);
+    fn(a0);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv10_11(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef void (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv10_fn[11]);
+    fn(a0);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv10_12(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef void (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv10_fn[12]);
+    fn(a0);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv10_13(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef void (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv10_fn[13]);
+    fn(a0);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv10_14(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef void (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv10_fn[14]);
+    fn(a0);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv10_15(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    typedef void (*fn_t)(void *);
+    fn_t fn = (fn_t)(tgrv10_fn[15]);
+    fn(a0);
+    return tg_end(k, 0);
+}
+
+static const rl_fn tgrv10_thunk[TG_CB_POOL] = {tgrv10_0, tgrv10_1, tgrv10_2, tgrv10_3, tgrv10_4, tgrv10_5, tgrv10_6, tgrv10_7, tgrv10_8, tgrv10_9, tgrv10_10, tgrv10_11, tgrv10_12, tgrv10_13, tgrv10_14, tgrv10_15};
+
+static inline void *tgcb10_bind(uint32_t g)
+{
+    void *h = tg_cb_bind_host(g, tgrv10_fn, tgrv10_at, TG_CB_POOL);
+    if (h)
+        return h;
+    return tg_cb_bind(tgcb10_fn, tgcb10_tramp, TG_CB_POOL, g, "callback signature 10");
+}
+
+static inline uint32_t tgcb10_unbind(const void *h)
+{
+    uint32_t g = tg_cb_guest(tgcb10_fn, tgcb10_tramp, TG_CB_POOL, h);
+    return g ? g : tg_cb_guest_host(h, tgrv10_fn, tgrv10_at, tgrv10_thunk, TG_CB_POOL, "callback signature 10");
+}
+
+/** @brief Host functions of callback signature 11 the guest holds, and their guest addresses. */
+static void *tgrv11_fn[TG_CB_POOL];
+static uint32_t tgrv11_at[TG_CB_POOL];
+static uint64_t tgrv11_0(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    typedef void (*fn_t)(void *, int);
+    fn_t fn = (fn_t)(tgrv11_fn[0]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv11_1(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    typedef void (*fn_t)(void *, int);
+    fn_t fn = (fn_t)(tgrv11_fn[1]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv11_2(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    typedef void (*fn_t)(void *, int);
+    fn_t fn = (fn_t)(tgrv11_fn[2]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv11_3(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    typedef void (*fn_t)(void *, int);
+    fn_t fn = (fn_t)(tgrv11_fn[3]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv11_4(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    typedef void (*fn_t)(void *, int);
+    fn_t fn = (fn_t)(tgrv11_fn[4]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv11_5(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    typedef void (*fn_t)(void *, int);
+    fn_t fn = (fn_t)(tgrv11_fn[5]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv11_6(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    typedef void (*fn_t)(void *, int);
+    fn_t fn = (fn_t)(tgrv11_fn[6]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv11_7(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    typedef void (*fn_t)(void *, int);
+    fn_t fn = (fn_t)(tgrv11_fn[7]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv11_8(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    typedef void (*fn_t)(void *, int);
+    fn_t fn = (fn_t)(tgrv11_fn[8]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv11_9(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    typedef void (*fn_t)(void *, int);
+    fn_t fn = (fn_t)(tgrv11_fn[9]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv11_10(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    typedef void (*fn_t)(void *, int);
+    fn_t fn = (fn_t)(tgrv11_fn[10]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv11_11(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    typedef void (*fn_t)(void *, int);
+    fn_t fn = (fn_t)(tgrv11_fn[11]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv11_12(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    typedef void (*fn_t)(void *, int);
+    fn_t fn = (fn_t)(tgrv11_fn[12]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv11_13(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    typedef void (*fn_t)(void *, int);
+    fn_t fn = (fn_t)(tgrv11_fn[13]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv11_14(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    typedef void (*fn_t)(void *, int);
+    fn_t fn = (fn_t)(tgrv11_fn[14]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv11_15(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    typedef void (*fn_t)(void *, int);
+    fn_t fn = (fn_t)(tgrv11_fn[15]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static const rl_fn tgrv11_thunk[TG_CB_POOL] = {tgrv11_0, tgrv11_1, tgrv11_2, tgrv11_3, tgrv11_4, tgrv11_5, tgrv11_6, tgrv11_7, tgrv11_8, tgrv11_9, tgrv11_10, tgrv11_11, tgrv11_12, tgrv11_13, tgrv11_14, tgrv11_15};
+
+static inline void *tgcb11_bind(uint32_t g)
+{
+    void *h = tg_cb_bind_host(g, tgrv11_fn, tgrv11_at, TG_CB_POOL);
+    if (h)
+        return h;
+    return tg_cb_bind(tgcb11_fn, tgcb11_tramp, TG_CB_POOL, g, "callback signature 11");
+}
+
+static inline uint32_t tgcb11_unbind(const void *h)
+{
+    uint32_t g = tg_cb_guest(tgcb11_fn, tgcb11_tramp, TG_CB_POOL, h);
+    return g ? g : tg_cb_guest_host(h, tgrv11_fn, tgrv11_at, tgrv11_thunk, TG_CB_POOL, "callback signature 11");
+}
+
+/** @brief Host functions of callback signature 12 the guest holds, and their guest addresses. */
+static void *tgrv12_fn[TG_CB_POOL];
+static uint32_t tgrv12_at[TG_CB_POOL];
+static uint64_t tgrv12_0(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    unsigned short a2 = (unsigned short)(tg_arg32(k, 8) & 0xffffu);
+    typedef int (*fn_t)(void *, unsigned short, unsigned short);
+    fn_t fn = (fn_t)(tgrv12_fn[0]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv12_1(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    unsigned short a2 = (unsigned short)(tg_arg32(k, 8) & 0xffffu);
+    typedef int (*fn_t)(void *, unsigned short, unsigned short);
+    fn_t fn = (fn_t)(tgrv12_fn[1]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv12_2(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    unsigned short a2 = (unsigned short)(tg_arg32(k, 8) & 0xffffu);
+    typedef int (*fn_t)(void *, unsigned short, unsigned short);
+    fn_t fn = (fn_t)(tgrv12_fn[2]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv12_3(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    unsigned short a2 = (unsigned short)(tg_arg32(k, 8) & 0xffffu);
+    typedef int (*fn_t)(void *, unsigned short, unsigned short);
+    fn_t fn = (fn_t)(tgrv12_fn[3]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv12_4(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    unsigned short a2 = (unsigned short)(tg_arg32(k, 8) & 0xffffu);
+    typedef int (*fn_t)(void *, unsigned short, unsigned short);
+    fn_t fn = (fn_t)(tgrv12_fn[4]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv12_5(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    unsigned short a2 = (unsigned short)(tg_arg32(k, 8) & 0xffffu);
+    typedef int (*fn_t)(void *, unsigned short, unsigned short);
+    fn_t fn = (fn_t)(tgrv12_fn[5]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv12_6(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    unsigned short a2 = (unsigned short)(tg_arg32(k, 8) & 0xffffu);
+    typedef int (*fn_t)(void *, unsigned short, unsigned short);
+    fn_t fn = (fn_t)(tgrv12_fn[6]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv12_7(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    unsigned short a2 = (unsigned short)(tg_arg32(k, 8) & 0xffffu);
+    typedef int (*fn_t)(void *, unsigned short, unsigned short);
+    fn_t fn = (fn_t)(tgrv12_fn[7]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv12_8(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    unsigned short a2 = (unsigned short)(tg_arg32(k, 8) & 0xffffu);
+    typedef int (*fn_t)(void *, unsigned short, unsigned short);
+    fn_t fn = (fn_t)(tgrv12_fn[8]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv12_9(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    unsigned short a2 = (unsigned short)(tg_arg32(k, 8) & 0xffffu);
+    typedef int (*fn_t)(void *, unsigned short, unsigned short);
+    fn_t fn = (fn_t)(tgrv12_fn[9]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv12_10(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    unsigned short a2 = (unsigned short)(tg_arg32(k, 8) & 0xffffu);
+    typedef int (*fn_t)(void *, unsigned short, unsigned short);
+    fn_t fn = (fn_t)(tgrv12_fn[10]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv12_11(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    unsigned short a2 = (unsigned short)(tg_arg32(k, 8) & 0xffffu);
+    typedef int (*fn_t)(void *, unsigned short, unsigned short);
+    fn_t fn = (fn_t)(tgrv12_fn[11]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv12_12(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    unsigned short a2 = (unsigned short)(tg_arg32(k, 8) & 0xffffu);
+    typedef int (*fn_t)(void *, unsigned short, unsigned short);
+    fn_t fn = (fn_t)(tgrv12_fn[12]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv12_13(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    unsigned short a2 = (unsigned short)(tg_arg32(k, 8) & 0xffffu);
+    typedef int (*fn_t)(void *, unsigned short, unsigned short);
+    fn_t fn = (fn_t)(tgrv12_fn[13]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv12_14(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    unsigned short a2 = (unsigned short)(tg_arg32(k, 8) & 0xffffu);
+    typedef int (*fn_t)(void *, unsigned short, unsigned short);
+    fn_t fn = (fn_t)(tgrv12_fn[14]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv12_15(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    unsigned short a2 = (unsigned short)(tg_arg32(k, 8) & 0xffffu);
+    typedef int (*fn_t)(void *, unsigned short, unsigned short);
+    fn_t fn = (fn_t)(tgrv12_fn[15]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static const rl_fn tgrv12_thunk[TG_CB_POOL] = {tgrv12_0, tgrv12_1, tgrv12_2, tgrv12_3, tgrv12_4, tgrv12_5, tgrv12_6, tgrv12_7, tgrv12_8, tgrv12_9, tgrv12_10, tgrv12_11, tgrv12_12, tgrv12_13, tgrv12_14, tgrv12_15};
+
+static inline void *tgcb12_bind(uint32_t g)
+{
+    void *h = tg_cb_bind_host(g, tgrv12_fn, tgrv12_at, TG_CB_POOL);
+    if (h)
+        return h;
+    return tg_cb_bind(tgcb12_fn, tgcb12_tramp, TG_CB_POOL, g, "callback signature 12");
+}
+
+static inline uint32_t tgcb12_unbind(const void *h)
+{
+    uint32_t g = tg_cb_guest(tgcb12_fn, tgcb12_tramp, TG_CB_POOL, h);
+    return g ? g : tg_cb_guest_host(h, tgrv12_fn, tgrv12_at, tgrv12_thunk, TG_CB_POOL, "callback signature 12");
+}
+
+/** @brief Host functions of callback signature 13 the guest holds, and their guest addresses. */
+static void *tgrv13_fn[TG_CB_POOL];
+static uint32_t tgrv13_at[TG_CB_POOL];
+static uint64_t tgrv13_0(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned char a1 = (unsigned char)(tg_arg32(k, 4) & 0xffu);
+    unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
+    unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
+    typedef int (*fn_t)(void *, unsigned char, unsigned char, unsigned char);
+    fn_t fn = (fn_t)(tgrv13_fn[0]);
+    int r = fn(a0, a1, a2, a3);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv13_1(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned char a1 = (unsigned char)(tg_arg32(k, 4) & 0xffu);
+    unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
+    unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
+    typedef int (*fn_t)(void *, unsigned char, unsigned char, unsigned char);
+    fn_t fn = (fn_t)(tgrv13_fn[1]);
+    int r = fn(a0, a1, a2, a3);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv13_2(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned char a1 = (unsigned char)(tg_arg32(k, 4) & 0xffu);
+    unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
+    unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
+    typedef int (*fn_t)(void *, unsigned char, unsigned char, unsigned char);
+    fn_t fn = (fn_t)(tgrv13_fn[2]);
+    int r = fn(a0, a1, a2, a3);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv13_3(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned char a1 = (unsigned char)(tg_arg32(k, 4) & 0xffu);
+    unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
+    unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
+    typedef int (*fn_t)(void *, unsigned char, unsigned char, unsigned char);
+    fn_t fn = (fn_t)(tgrv13_fn[3]);
+    int r = fn(a0, a1, a2, a3);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv13_4(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned char a1 = (unsigned char)(tg_arg32(k, 4) & 0xffu);
+    unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
+    unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
+    typedef int (*fn_t)(void *, unsigned char, unsigned char, unsigned char);
+    fn_t fn = (fn_t)(tgrv13_fn[4]);
+    int r = fn(a0, a1, a2, a3);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv13_5(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned char a1 = (unsigned char)(tg_arg32(k, 4) & 0xffu);
+    unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
+    unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
+    typedef int (*fn_t)(void *, unsigned char, unsigned char, unsigned char);
+    fn_t fn = (fn_t)(tgrv13_fn[5]);
+    int r = fn(a0, a1, a2, a3);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv13_6(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned char a1 = (unsigned char)(tg_arg32(k, 4) & 0xffu);
+    unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
+    unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
+    typedef int (*fn_t)(void *, unsigned char, unsigned char, unsigned char);
+    fn_t fn = (fn_t)(tgrv13_fn[6]);
+    int r = fn(a0, a1, a2, a3);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv13_7(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned char a1 = (unsigned char)(tg_arg32(k, 4) & 0xffu);
+    unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
+    unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
+    typedef int (*fn_t)(void *, unsigned char, unsigned char, unsigned char);
+    fn_t fn = (fn_t)(tgrv13_fn[7]);
+    int r = fn(a0, a1, a2, a3);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv13_8(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned char a1 = (unsigned char)(tg_arg32(k, 4) & 0xffu);
+    unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
+    unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
+    typedef int (*fn_t)(void *, unsigned char, unsigned char, unsigned char);
+    fn_t fn = (fn_t)(tgrv13_fn[8]);
+    int r = fn(a0, a1, a2, a3);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv13_9(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned char a1 = (unsigned char)(tg_arg32(k, 4) & 0xffu);
+    unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
+    unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
+    typedef int (*fn_t)(void *, unsigned char, unsigned char, unsigned char);
+    fn_t fn = (fn_t)(tgrv13_fn[9]);
+    int r = fn(a0, a1, a2, a3);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv13_10(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned char a1 = (unsigned char)(tg_arg32(k, 4) & 0xffu);
+    unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
+    unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
+    typedef int (*fn_t)(void *, unsigned char, unsigned char, unsigned char);
+    fn_t fn = (fn_t)(tgrv13_fn[10]);
+    int r = fn(a0, a1, a2, a3);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv13_11(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned char a1 = (unsigned char)(tg_arg32(k, 4) & 0xffu);
+    unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
+    unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
+    typedef int (*fn_t)(void *, unsigned char, unsigned char, unsigned char);
+    fn_t fn = (fn_t)(tgrv13_fn[11]);
+    int r = fn(a0, a1, a2, a3);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv13_12(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned char a1 = (unsigned char)(tg_arg32(k, 4) & 0xffu);
+    unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
+    unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
+    typedef int (*fn_t)(void *, unsigned char, unsigned char, unsigned char);
+    fn_t fn = (fn_t)(tgrv13_fn[12]);
+    int r = fn(a0, a1, a2, a3);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv13_13(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned char a1 = (unsigned char)(tg_arg32(k, 4) & 0xffu);
+    unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
+    unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
+    typedef int (*fn_t)(void *, unsigned char, unsigned char, unsigned char);
+    fn_t fn = (fn_t)(tgrv13_fn[13]);
+    int r = fn(a0, a1, a2, a3);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv13_14(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned char a1 = (unsigned char)(tg_arg32(k, 4) & 0xffu);
+    unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
+    unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
+    typedef int (*fn_t)(void *, unsigned char, unsigned char, unsigned char);
+    fn_t fn = (fn_t)(tgrv13_fn[14]);
+    int r = fn(a0, a1, a2, a3);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv13_15(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned char a1 = (unsigned char)(tg_arg32(k, 4) & 0xffu);
+    unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
+    unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
+    typedef int (*fn_t)(void *, unsigned char, unsigned char, unsigned char);
+    fn_t fn = (fn_t)(tgrv13_fn[15]);
+    int r = fn(a0, a1, a2, a3);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static const rl_fn tgrv13_thunk[TG_CB_POOL] = {tgrv13_0, tgrv13_1, tgrv13_2, tgrv13_3, tgrv13_4, tgrv13_5, tgrv13_6, tgrv13_7, tgrv13_8, tgrv13_9, tgrv13_10, tgrv13_11, tgrv13_12, tgrv13_13, tgrv13_14, tgrv13_15};
+
+static inline void *tgcb13_bind(uint32_t g)
+{
+    void *h = tg_cb_bind_host(g, tgrv13_fn, tgrv13_at, TG_CB_POOL);
+    if (h)
+        return h;
+    return tg_cb_bind(tgcb13_fn, tgcb13_tramp, TG_CB_POOL, g, "callback signature 13");
+}
+
+static inline uint32_t tgcb13_unbind(const void *h)
+{
+    uint32_t g = tg_cb_guest(tgcb13_fn, tgcb13_tramp, TG_CB_POOL, h);
+    return g ? g : tg_cb_guest_host(h, tgrv13_fn, tgrv13_at, tgrv13_thunk, TG_CB_POOL, "callback signature 13");
+}
+
+/** @brief Host functions of callback signature 14 the guest holds, and their guest addresses. */
+static void *tgrv14_fn[TG_CB_POOL];
+static uint32_t tgrv14_at[TG_CB_POOL];
+static uint64_t tgrv14_0(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef int (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv14_fn[0]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv14_1(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef int (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv14_fn[1]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv14_2(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef int (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv14_fn[2]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv14_3(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef int (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv14_fn[3]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv14_4(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef int (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv14_fn[4]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv14_5(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef int (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv14_fn[5]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv14_6(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef int (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv14_fn[6]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv14_7(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef int (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv14_fn[7]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv14_8(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef int (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv14_fn[8]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv14_9(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef int (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv14_fn[9]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv14_10(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef int (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv14_fn[10]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv14_11(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef int (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv14_fn[11]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv14_12(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef int (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv14_fn[12]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv14_13(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef int (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv14_fn[13]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv14_14(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef int (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv14_fn[14]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv14_15(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef int (*fn_t)(void *, void *, int);
+    fn_t fn = (fn_t)(tgrv14_fn[15]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static const rl_fn tgrv14_thunk[TG_CB_POOL] = {tgrv14_0, tgrv14_1, tgrv14_2, tgrv14_3, tgrv14_4, tgrv14_5, tgrv14_6, tgrv14_7, tgrv14_8, tgrv14_9, tgrv14_10, tgrv14_11, tgrv14_12, tgrv14_13, tgrv14_14, tgrv14_15};
+
+static inline void *tgcb14_bind(uint32_t g)
+{
+    void *h = tg_cb_bind_host(g, tgrv14_fn, tgrv14_at, TG_CB_POOL);
+    if (h)
+        return h;
+    return tg_cb_bind(tgcb14_fn, tgcb14_tramp, TG_CB_POOL, g, "callback signature 14");
+}
+
+static inline uint32_t tgcb14_unbind(const void *h)
+{
+    uint32_t g = tg_cb_guest(tgcb14_fn, tgcb14_tramp, TG_CB_POOL, h);
+    return g ? g : tg_cb_guest_host(h, tgrv14_fn, tgrv14_at, tgrv14_thunk, TG_CB_POOL, "callback signature 14");
+}
+
+/** @brief Host functions of callback signature 15 the guest holds, and their guest addresses. */
+static void *tgrv15_fn[TG_CB_POOL];
+static uint32_t tgrv15_at[TG_CB_POOL];
+static uint64_t tgrv15_0(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, int, int, void *);
+    fn_t fn = (fn_t)(tgrv15_fn[0]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv15_1(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, int, int, void *);
+    fn_t fn = (fn_t)(tgrv15_fn[1]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv15_2(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, int, int, void *);
+    fn_t fn = (fn_t)(tgrv15_fn[2]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv15_3(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, int, int, void *);
+    fn_t fn = (fn_t)(tgrv15_fn[3]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv15_4(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, int, int, void *);
+    fn_t fn = (fn_t)(tgrv15_fn[4]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv15_5(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, int, int, void *);
+    fn_t fn = (fn_t)(tgrv15_fn[5]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv15_6(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, int, int, void *);
+    fn_t fn = (fn_t)(tgrv15_fn[6]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv15_7(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, int, int, void *);
+    fn_t fn = (fn_t)(tgrv15_fn[7]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv15_8(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, int, int, void *);
+    fn_t fn = (fn_t)(tgrv15_fn[8]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv15_9(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, int, int, void *);
+    fn_t fn = (fn_t)(tgrv15_fn[9]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv15_10(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, int, int, void *);
+    fn_t fn = (fn_t)(tgrv15_fn[10]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv15_11(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, int, int, void *);
+    fn_t fn = (fn_t)(tgrv15_fn[11]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv15_12(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, int, int, void *);
+    fn_t fn = (fn_t)(tgrv15_fn[12]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv15_13(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, int, int, void *);
+    fn_t fn = (fn_t)(tgrv15_fn[13]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv15_14(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, int, int, void *);
+    fn_t fn = (fn_t)(tgrv15_fn[14]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv15_15(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
+    int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
+    uint32_t g3 = tg_arg32(k, 12);
+    void *a3 = tg_ptr(k, g3);
+    typedef void (*fn_t)(void *, int, int, void *);
+    fn_t fn = (fn_t)(tgrv15_fn[15]);
+    fn(a0, a1, a2, a3);
+    return tg_end(k, 0);
+}
+
+static const rl_fn tgrv15_thunk[TG_CB_POOL] = {tgrv15_0, tgrv15_1, tgrv15_2, tgrv15_3, tgrv15_4, tgrv15_5, tgrv15_6, tgrv15_7, tgrv15_8, tgrv15_9, tgrv15_10, tgrv15_11, tgrv15_12, tgrv15_13, tgrv15_14, tgrv15_15};
+
+static inline void *tgcb15_bind(uint32_t g)
+{
+    void *h = tg_cb_bind_host(g, tgrv15_fn, tgrv15_at, TG_CB_POOL);
+    if (h)
+        return h;
+    return tg_cb_bind(tgcb15_fn, tgcb15_tramp, TG_CB_POOL, g, "callback signature 15");
+}
+
+static inline uint32_t tgcb15_unbind(const void *h)
+{
+    uint32_t g = tg_cb_guest(tgcb15_fn, tgcb15_tramp, TG_CB_POOL, h);
+    return g ? g : tg_cb_guest_host(h, tgrv15_fn, tgrv15_at, tgrv15_thunk, TG_CB_POOL, "callback signature 15");
+}
+
+/** @brief Host functions of callback signature 16 the guest holds, and their guest addresses. */
+static void *tgrv16_fn[TG_CB_POOL];
+static uint32_t tgrv16_at[TG_CB_POOL];
+static uint64_t tgrv16_0(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_unhandle(g0, "host function of callback signature 16");
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    typedef int (*fn_t)(void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv16_fn[0]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv16_1(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_unhandle(g0, "host function of callback signature 16");
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    typedef int (*fn_t)(void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv16_fn[1]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv16_2(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_unhandle(g0, "host function of callback signature 16");
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    typedef int (*fn_t)(void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv16_fn[2]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv16_3(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_unhandle(g0, "host function of callback signature 16");
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    typedef int (*fn_t)(void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv16_fn[3]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv16_4(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_unhandle(g0, "host function of callback signature 16");
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    typedef int (*fn_t)(void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv16_fn[4]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv16_5(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_unhandle(g0, "host function of callback signature 16");
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    typedef int (*fn_t)(void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv16_fn[5]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv16_6(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_unhandle(g0, "host function of callback signature 16");
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    typedef int (*fn_t)(void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv16_fn[6]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv16_7(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_unhandle(g0, "host function of callback signature 16");
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    typedef int (*fn_t)(void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv16_fn[7]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv16_8(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_unhandle(g0, "host function of callback signature 16");
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    typedef int (*fn_t)(void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv16_fn[8]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv16_9(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_unhandle(g0, "host function of callback signature 16");
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    typedef int (*fn_t)(void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv16_fn[9]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv16_10(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_unhandle(g0, "host function of callback signature 16");
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    typedef int (*fn_t)(void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv16_fn[10]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv16_11(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_unhandle(g0, "host function of callback signature 16");
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    typedef int (*fn_t)(void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv16_fn[11]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv16_12(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_unhandle(g0, "host function of callback signature 16");
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    typedef int (*fn_t)(void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv16_fn[12]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv16_13(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_unhandle(g0, "host function of callback signature 16");
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    typedef int (*fn_t)(void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv16_fn[13]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv16_14(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_unhandle(g0, "host function of callback signature 16");
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    typedef int (*fn_t)(void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv16_fn[14]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv16_15(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_unhandle(g0, "host function of callback signature 16");
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    uint32_t g2 = tg_arg32(k, 8);
+    void *a2 = tg_ptr(k, g2);
+    typedef int (*fn_t)(void *, void *, void *);
+    fn_t fn = (fn_t)(tgrv16_fn[15]);
+    int r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static const rl_fn tgrv16_thunk[TG_CB_POOL] = {tgrv16_0, tgrv16_1, tgrv16_2, tgrv16_3, tgrv16_4, tgrv16_5, tgrv16_6, tgrv16_7, tgrv16_8, tgrv16_9, tgrv16_10, tgrv16_11, tgrv16_12, tgrv16_13, tgrv16_14, tgrv16_15};
+
+static inline void *tgcb16_bind(uint32_t g)
+{
+    void *h = tg_cb_bind_host(g, tgrv16_fn, tgrv16_at, TG_CB_POOL);
+    if (h)
+        return h;
+    return tg_cb_bind(tgcb16_fn, tgcb16_tramp, TG_CB_POOL, g, "callback signature 16");
+}
+
+static inline uint32_t tgcb16_unbind(const void *h)
+{
+    uint32_t g = tg_cb_guest(tgcb16_fn, tgcb16_tramp, TG_CB_POOL, h);
+    return g ? g : tg_cb_guest_host(h, tgrv16_fn, tgrv16_at, tgrv16_thunk, TG_CB_POOL, "callback signature 16");
+}
+
+/** @brief Host functions of callback signature 17 the guest holds, and their guest addresses. */
+static void *tgrv17_fn[TG_CB_POOL];
+static uint32_t tgrv17_at[TG_CB_POOL];
+static uint64_t tgrv17_0(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv17_fn[0]);
+    int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv17_1(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv17_fn[1]);
+    int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv17_2(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv17_fn[2]);
+    int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv17_3(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv17_fn[3]);
+    int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv17_4(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv17_fn[4]);
+    int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv17_5(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv17_fn[5]);
+    int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv17_6(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv17_fn[6]);
+    int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv17_7(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv17_fn[7]);
+    int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv17_8(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv17_fn[8]);
+    int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv17_9(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv17_fn[9]);
+    int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv17_10(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv17_fn[10]);
+    int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv17_11(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv17_fn[11]);
+    int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv17_12(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv17_fn[12]);
+    int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv17_13(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv17_fn[13]);
+    int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv17_14(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv17_fn[14]);
+    int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv17_15(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef int (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv17_fn[15]);
+    int r = fn(a0, a1);
+    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static const rl_fn tgrv17_thunk[TG_CB_POOL] = {tgrv17_0, tgrv17_1, tgrv17_2, tgrv17_3, tgrv17_4, tgrv17_5, tgrv17_6, tgrv17_7, tgrv17_8, tgrv17_9, tgrv17_10, tgrv17_11, tgrv17_12, tgrv17_13, tgrv17_14, tgrv17_15};
+
+static inline void *tgcb17_bind(uint32_t g)
+{
+    void *h = tg_cb_bind_host(g, tgrv17_fn, tgrv17_at, TG_CB_POOL);
+    if (h)
+        return h;
+    return tg_cb_bind(tgcb17_fn, tgcb17_tramp, TG_CB_POOL, g, "callback signature 17");
+}
+
+static inline uint32_t tgcb17_unbind(const void *h)
+{
+    uint32_t g = tg_cb_guest(tgcb17_fn, tgcb17_tramp, TG_CB_POOL, h);
+    return g ? g : tg_cb_guest_host(h, tgrv17_fn, tgrv17_at, tgrv17_thunk, TG_CB_POOL, "callback signature 17");
+}
+
 static uint64_t tgt_SDL_AddEventWatch(rl_ctx *c, uint8_t *mem)
 {
     tg_call kk, *k = &kk;
@@ -4132,7 +8841,7 @@ static uint64_t tgt_SDL_AddEventWatch(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(0, "SDL_AddEventWatch");
+    fn_t fn = (fn_t)(tg_sdl2_host(0, "SDL_AddEventWatch"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4148,7 +8857,7 @@ static uint64_t tgt_SDL_AddHintCallback(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(1, "SDL_AddHintCallback");
+    fn_t fn = (fn_t)(tg_sdl2_host(1, "SDL_AddHintCallback"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -4163,7 +8872,7 @@ static uint64_t tgt_SDL_AddTimer(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef int (*fn_t)(unsigned int, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(2, "SDL_AddTimer");
+    fn_t fn = (fn_t)(tg_sdl2_host(2, "SDL_AddTimer"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -4175,7 +8884,7 @@ static uint64_t tgt_SDL_AllocFormat(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void * (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(3, "SDL_AllocFormat");
+    fn_t fn = (fn_t)(tg_sdl2_host(3, "SDL_AllocFormat"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tgm_SDL_PixelFormat_out(k, r));
     return tg_end(k, 0);
@@ -4187,7 +8896,7 @@ static uint64_t tgt_SDL_AllocPalette(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(4, "SDL_AllocPalette");
+    fn_t fn = (fn_t)(tg_sdl2_host(4, "SDL_AllocPalette"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tgm_SDL_Palette_out(k, r));
     return tg_end(k, 0);
@@ -4198,7 +8907,7 @@ static uint64_t tgt_SDL_AllocRW(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void * (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(5, "SDL_AllocRW");
+    fn_t fn = (fn_t)(tg_sdl2_host(5, "SDL_AllocRW"));
     void * r = fn();
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -4212,7 +8921,7 @@ static uint64_t tgt_SDL_AtomicAdd(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_ptr(k, g0);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(6, "SDL_AtomicAdd");
+    fn_t fn = (fn_t)(tg_sdl2_host(6, "SDL_AtomicAdd"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -4227,7 +8936,7 @@ static uint64_t tgt_SDL_AtomicCAS(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(void *, int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(7, "SDL_AtomicCAS");
+    fn_t fn = (fn_t)(tg_sdl2_host(7, "SDL_AtomicCAS"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -4251,7 +8960,7 @@ static uint64_t tgt_SDL_AtomicCASPtr(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef int (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(8, "SDL_AtomicCASPtr");
+    fn_t fn = (fn_t)(tg_sdl2_host(8, "SDL_AtomicCASPtr"));
     int r = fn(a0, a1, a2);
     for (uint32_t j = 0; a0 && j < n0; j++) {
         {
@@ -4271,7 +8980,7 @@ static uint64_t tgt_SDL_AtomicGet(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(9, "SDL_AtomicGet");
+    fn_t fn = (fn_t)(tg_sdl2_host(9, "SDL_AtomicGet"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -4291,7 +9000,7 @@ static uint64_t tgt_SDL_AtomicGetPtr(rl_ctx *c, uint8_t *mem)
         }
     }
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(10, "SDL_AtomicGetPtr");
+    fn_t fn = (fn_t)(tg_sdl2_host(10, "SDL_AtomicGetPtr"));
     void * r = fn(a0);
     for (uint32_t j = 0; a0 && j < n0; j++) {
         {
@@ -4311,7 +9020,7 @@ static uint64_t tgt_SDL_AtomicLock(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(11, "SDL_AtomicLock");
+    fn_t fn = (fn_t)(tg_sdl2_host(11, "SDL_AtomicLock"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -4324,7 +9033,7 @@ static uint64_t tgt_SDL_AtomicSet(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_ptr(k, g0);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(12, "SDL_AtomicSet");
+    fn_t fn = (fn_t)(tg_sdl2_host(12, "SDL_AtomicSet"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -4346,7 +9055,7 @@ static uint64_t tgt_SDL_AtomicSetPtr(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void * (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(13, "SDL_AtomicSetPtr");
+    fn_t fn = (fn_t)(tg_sdl2_host(13, "SDL_AtomicSetPtr"));
     void * r = fn(a0, a1);
     for (uint32_t j = 0; a0 && j < n0; j++) {
         {
@@ -4366,7 +9075,7 @@ static uint64_t tgt_SDL_AtomicTryLock(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(14, "SDL_AtomicTryLock");
+    fn_t fn = (fn_t)(tg_sdl2_host(14, "SDL_AtomicTryLock"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -4379,7 +9088,7 @@ static uint64_t tgt_SDL_AtomicUnlock(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(15, "SDL_AtomicUnlock");
+    fn_t fn = (fn_t)(tg_sdl2_host(15, "SDL_AtomicUnlock"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -4391,7 +9100,7 @@ static uint64_t tgt_SDL_AudioInit(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(16, "SDL_AudioInit");
+    fn_t fn = (fn_t)(tg_sdl2_host(16, "SDL_AudioInit"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -4402,7 +9111,7 @@ static uint64_t tgt_SDL_AudioQuit(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(17, "SDL_AudioQuit");
+    fn_t fn = (fn_t)(tg_sdl2_host(17, "SDL_AudioQuit"));
     fn();
     return tg_end(k, 0);
 }
@@ -4414,7 +9123,7 @@ static uint64_t tgt_SDL_AudioStreamAvailable(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_AudioStreamAvailable");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(18, "SDL_AudioStreamAvailable");
+    fn_t fn = (fn_t)(tg_sdl2_host(18, "SDL_AudioStreamAvailable"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -4427,7 +9136,7 @@ static uint64_t tgt_SDL_AudioStreamClear(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_AudioStreamClear");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(19, "SDL_AudioStreamClear");
+    fn_t fn = (fn_t)(tg_sdl2_host(19, "SDL_AudioStreamClear"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -4439,7 +9148,7 @@ static uint64_t tgt_SDL_AudioStreamFlush(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_AudioStreamFlush");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(20, "SDL_AudioStreamFlush");
+    fn_t fn = (fn_t)(tg_sdl2_host(20, "SDL_AudioStreamFlush"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -4455,7 +9164,7 @@ static uint64_t tgt_SDL_AudioStreamGet(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(21, "SDL_AudioStreamGet");
+    fn_t fn = (fn_t)(tg_sdl2_host(21, "SDL_AudioStreamGet"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -4471,7 +9180,7 @@ static uint64_t tgt_SDL_AudioStreamPut(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(22, "SDL_AudioStreamPut");
+    fn_t fn = (fn_t)(tg_sdl2_host(22, "SDL_AudioStreamPut"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -4494,7 +9203,7 @@ static uint64_t tgt_SDL_BuildAudioCVT(rl_ctx *c, uint8_t *mem)
     unsigned char a5 = (unsigned char)(tg_arg32(k, 20) & 0xffu);
     int a6 = (int)tg_sext(tg_arg32(k, 24), 4);
     typedef int (*fn_t)(void *, unsigned short, unsigned char, int, unsigned short, unsigned char, int);
-    fn_t fn = (fn_t)tg_sdl2_host(23, "SDL_BuildAudioCVT");
+    fn_t fn = (fn_t)(tg_sdl2_host(23, "SDL_BuildAudioCVT"));
     int r = fn(a0, a1, a2, a3, a4, a5, a6);
     for (uint32_t j = 0; a0 && j < n0; j++) {
         tgo_SDL_AudioCVT(k, g0 + 84 * j, a0 + 128 * j);
@@ -4513,7 +9222,7 @@ static uint64_t tgt_SDL_CalculateGammaRamp(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(float, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(24, "SDL_CalculateGammaRamp");
+    fn_t fn = (fn_t)(tg_sdl2_host(24, "SDL_CalculateGammaRamp"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4524,7 +9233,7 @@ static uint64_t tgt_SDL_CaptureMouse(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(25, "SDL_CaptureMouse");
+    fn_t fn = (fn_t)(tg_sdl2_host(25, "SDL_CaptureMouse"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -4535,7 +9244,7 @@ static uint64_t tgt_SDL_ClearComposition(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(26, "SDL_ClearComposition");
+    fn_t fn = (fn_t)(tg_sdl2_host(26, "SDL_ClearComposition"));
     fn();
     return tg_end(k, 0);
 }
@@ -4545,7 +9254,7 @@ static uint64_t tgt_SDL_ClearError(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(27, "SDL_ClearError");
+    fn_t fn = (fn_t)(tg_sdl2_host(27, "SDL_ClearError"));
     fn();
     return tg_end(k, 0);
 }
@@ -4555,7 +9264,7 @@ static uint64_t tgt_SDL_ClearHints(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(28, "SDL_ClearHints");
+    fn_t fn = (fn_t)(tg_sdl2_host(28, "SDL_ClearHints"));
     fn();
     return tg_end(k, 0);
 }
@@ -4566,7 +9275,7 @@ static uint64_t tgt_SDL_ClearQueuedAudio(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(29, "SDL_ClearQueuedAudio");
+    fn_t fn = (fn_t)(tg_sdl2_host(29, "SDL_ClearQueuedAudio"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -4576,7 +9285,7 @@ static uint64_t tgt_SDL_CloseAudio(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(30, "SDL_CloseAudio");
+    fn_t fn = (fn_t)(tg_sdl2_host(30, "SDL_CloseAudio"));
     fn();
     return tg_end(k, 0);
 }
@@ -4587,7 +9296,7 @@ static uint64_t tgt_SDL_CloseAudioDevice(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(31, "SDL_CloseAudioDevice");
+    fn_t fn = (fn_t)(tg_sdl2_host(31, "SDL_CloseAudioDevice"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -4603,7 +9312,7 @@ static uint64_t tgt_SDL_ComposeCustomBlendMode(rl_ctx *c, uint8_t *mem)
     int a4 = (int)tg_sext(tg_arg32(k, 16), 4);
     int a5 = (int)tg_sext(tg_arg32(k, 20), 4);
     typedef int (*fn_t)(int, int, int, int, int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(32, "SDL_ComposeCustomBlendMode");
+    fn_t fn = (fn_t)(tg_sdl2_host(32, "SDL_ComposeCustomBlendMode"));
     int r = fn(a0, a1, a2, a3, a4, a5);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -4616,7 +9325,7 @@ static uint64_t tgt_SDL_CondBroadcast(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_CondBroadcast");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(33, "SDL_CondBroadcast");
+    fn_t fn = (fn_t)(tg_sdl2_host(33, "SDL_CondBroadcast"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -4629,7 +9338,7 @@ static uint64_t tgt_SDL_CondSignal(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_CondSignal");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(34, "SDL_CondSignal");
+    fn_t fn = (fn_t)(tg_sdl2_host(34, "SDL_CondSignal"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -4644,7 +9353,7 @@ static uint64_t tgt_SDL_CondWait(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_unhandle(g1, "SDL_CondWait");
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(35, "SDL_CondWait");
+    fn_t fn = (fn_t)(tg_sdl2_host(35, "SDL_CondWait"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -4660,7 +9369,7 @@ static uint64_t tgt_SDL_CondWaitTimeout(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_unhandle(g1, "SDL_CondWaitTimeout");
     unsigned int a2 = (unsigned int)tg_arg32(k, 8);
     typedef int (*fn_t)(void *, void *, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(36, "SDL_CondWaitTimeout");
+    fn_t fn = (fn_t)(tg_sdl2_host(36, "SDL_CondWaitTimeout"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -4677,7 +9386,7 @@ static uint64_t tgt_SDL_ConvertAudio(rl_ctx *c, uint8_t *mem)
         tgi_SDL_AudioCVT(k, a0 + 128 * j, g0 + 84 * j, NULL);
     }
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(37, "SDL_ConvertAudio");
+    fn_t fn = (fn_t)(tg_sdl2_host(37, "SDL_ConvertAudio"));
     int r = fn(a0);
     for (uint32_t j = 0; a0 && j < n0; j++) {
         tgo_SDL_AudioCVT(k, g0 + 84 * j, a0 + 128 * j);
@@ -4701,7 +9410,7 @@ static uint64_t tgt_SDL_ConvertPixels(rl_ctx *c, uint8_t *mem)
     void *a6 = tg_ptr(k, g6);
     int a7 = (int)tg_sext(tg_arg32(k, 28), 4);
     typedef int (*fn_t)(int, int, unsigned int, void *, int, unsigned int, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(38, "SDL_ConvertPixels");
+    fn_t fn = (fn_t)(tg_sdl2_host(38, "SDL_ConvertPixels"));
     int r = fn(a0, a1, a2, a3, a4, a5, a6, a7);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -4717,7 +9426,7 @@ static uint64_t tgt_SDL_ConvertSurface(rl_ctx *c, uint8_t *mem)
     void *a1 = tgm_SDL_PixelFormat_in(k, g1);
     unsigned int a2 = (unsigned int)tg_arg32(k, 8);
     typedef void * (*fn_t)(void *, void *, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(39, "SDL_ConvertSurface");
+    fn_t fn = (fn_t)(tg_sdl2_host(39, "SDL_ConvertSurface"));
     void * r = fn(a0, a1, a2);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -4736,7 +9445,7 @@ static uint64_t tgt_SDL_ConvertSurfaceFormat(rl_ctx *c, uint8_t *mem)
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     unsigned int a2 = (unsigned int)tg_arg32(k, 8);
     typedef void * (*fn_t)(void *, unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(40, "SDL_ConvertSurfaceFormat");
+    fn_t fn = (fn_t)(tg_sdl2_host(40, "SDL_ConvertSurfaceFormat"));
     void * r = fn(a0, a1, a2);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -4753,7 +9462,7 @@ static uint64_t tgt_SDL_CreateColorCursor(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void * (*fn_t)(void *, int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(41, "SDL_CreateColorCursor");
+    fn_t fn = (fn_t)(tg_sdl2_host(41, "SDL_CreateColorCursor"));
     void * r = fn(a0, a1, a2);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -4766,7 +9475,7 @@ static uint64_t tgt_SDL_CreateCond(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void * (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(42, "SDL_CreateCond");
+    fn_t fn = (fn_t)(tg_sdl2_host(42, "SDL_CreateCond"));
     void * r = fn();
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -4785,7 +9494,7 @@ static uint64_t tgt_SDL_CreateCursor(rl_ctx *c, uint8_t *mem)
     int a4 = (int)tg_sext(tg_arg32(k, 16), 4);
     int a5 = (int)tg_sext(tg_arg32(k, 20), 4);
     typedef void * (*fn_t)(void *, void *, int, int, int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(43, "SDL_CreateCursor");
+    fn_t fn = (fn_t)(tg_sdl2_host(43, "SDL_CreateCursor"));
     void * r = fn(a0, a1, a2, a3, a4, a5);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -4796,7 +9505,7 @@ static uint64_t tgt_SDL_CreateMutex(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void * (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(44, "SDL_CreateMutex");
+    fn_t fn = (fn_t)(tg_sdl2_host(44, "SDL_CreateMutex"));
     void * r = fn();
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -4815,7 +9524,7 @@ static uint64_t tgt_SDL_CreateRGBSurface(rl_ctx *c, uint8_t *mem)
     unsigned int a6 = (unsigned int)tg_arg32(k, 24);
     unsigned int a7 = (unsigned int)tg_arg32(k, 28);
     typedef void * (*fn_t)(unsigned int, int, int, int, unsigned int, unsigned int, unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(45, "SDL_CreateRGBSurface");
+    fn_t fn = (fn_t)(tg_sdl2_host(45, "SDL_CreateRGBSurface"));
     void * r = fn(a0, a1, a2, a3, a4, a5, a6, a7);
     tg_i386_set_eax(k->c, tgm_SDL_Surface_out(k, r));
     return tg_end(k, 0);
@@ -4836,7 +9545,7 @@ static uint64_t tgt_SDL_CreateRGBSurfaceFrom(rl_ctx *c, uint8_t *mem)
     unsigned int a7 = (unsigned int)tg_arg32(k, 28);
     unsigned int a8 = (unsigned int)tg_arg32(k, 32);
     typedef void * (*fn_t)(void *, int, int, int, int, unsigned int, unsigned int, unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(46, "SDL_CreateRGBSurfaceFrom");
+    fn_t fn = (fn_t)(tg_sdl2_host(46, "SDL_CreateRGBSurfaceFrom"));
     void * r = fn(a0, a1, a2, a3, a4, a5, a6, a7, a8);
     tg_i386_set_eax(k->c, tgm_SDL_Surface_out(k, r));
     return tg_end(k, 0);
@@ -4852,7 +9561,7 @@ static uint64_t tgt_SDL_CreateRGBSurfaceWithFormat(rl_ctx *c, uint8_t *mem)
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     unsigned int a4 = (unsigned int)tg_arg32(k, 16);
     typedef void * (*fn_t)(unsigned int, int, int, int, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(47, "SDL_CreateRGBSurfaceWithFormat");
+    fn_t fn = (fn_t)(tg_sdl2_host(47, "SDL_CreateRGBSurfaceWithFormat"));
     void * r = fn(a0, a1, a2, a3, a4);
     tg_i386_set_eax(k->c, tgm_SDL_Surface_out(k, r));
     return tg_end(k, 0);
@@ -4870,7 +9579,7 @@ static uint64_t tgt_SDL_CreateRGBSurfaceWithFormatFrom(rl_ctx *c, uint8_t *mem)
     int a4 = (int)tg_sext(tg_arg32(k, 16), 4);
     unsigned int a5 = (unsigned int)tg_arg32(k, 20);
     typedef void * (*fn_t)(void *, int, int, int, int, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(48, "SDL_CreateRGBSurfaceWithFormatFrom");
+    fn_t fn = (fn_t)(tg_sdl2_host(48, "SDL_CreateRGBSurfaceWithFormatFrom"));
     void * r = fn(a0, a1, a2, a3, a4, a5);
     tg_i386_set_eax(k->c, tgm_SDL_Surface_out(k, r));
     return tg_end(k, 0);
@@ -4885,7 +9594,7 @@ static uint64_t tgt_SDL_CreateRenderer(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     unsigned int a2 = (unsigned int)tg_arg32(k, 8);
     typedef void * (*fn_t)(void *, int, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(49, "SDL_CreateRenderer");
+    fn_t fn = (fn_t)(tg_sdl2_host(49, "SDL_CreateRenderer"));
     void * r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -4897,7 +9606,7 @@ static uint64_t tgt_SDL_CreateSemaphore(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void * (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(50, "SDL_CreateSemaphore");
+    fn_t fn = (fn_t)(tg_sdl2_host(50, "SDL_CreateSemaphore"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -4915,7 +9624,7 @@ static uint64_t tgt_SDL_CreateShapedWindow(rl_ctx *c, uint8_t *mem)
     unsigned int a4 = (unsigned int)tg_arg32(k, 16);
     unsigned int a5 = (unsigned int)tg_arg32(k, 20);
     typedef void * (*fn_t)(void *, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(51, "SDL_CreateShapedWindow");
+    fn_t fn = (fn_t)(tg_sdl2_host(51, "SDL_CreateShapedWindow"));
     void * r = fn(a0, a1, a2, a3, a4, a5);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -4928,7 +9637,7 @@ static uint64_t tgt_SDL_CreateSoftwareRenderer(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tgm_SDL_Surface_in(k, g0);
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(52, "SDL_CreateSoftwareRenderer");
+    fn_t fn = (fn_t)(tg_sdl2_host(52, "SDL_CreateSoftwareRenderer"));
     void * r = fn(a0);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -4942,7 +9651,7 @@ static uint64_t tgt_SDL_CreateSystemCursor(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(53, "SDL_CreateSystemCursor");
+    fn_t fn = (fn_t)(tg_sdl2_host(53, "SDL_CreateSystemCursor"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -4959,7 +9668,7 @@ static uint64_t tgt_SDL_CreateTexture(rl_ctx *c, uint8_t *mem)
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     int a4 = (int)tg_sext(tg_arg32(k, 16), 4);
     typedef void * (*fn_t)(void *, unsigned int, int, int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(54, "SDL_CreateTexture");
+    fn_t fn = (fn_t)(tg_sdl2_host(54, "SDL_CreateTexture"));
     void * r = fn(a0, a1, a2, a3, a4);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -4974,7 +9683,7 @@ static uint64_t tgt_SDL_CreateTextureFromSurface(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tgm_SDL_Surface_in(k, g1);
     typedef void * (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(55, "SDL_CreateTextureFromSurface");
+    fn_t fn = (fn_t)(tg_sdl2_host(55, "SDL_CreateTextureFromSurface"));
     void * r = fn(a0, a1);
     if (a1)
         tgm_SDL_Surface_out(k, a1);
@@ -4993,7 +9702,7 @@ static uint64_t tgt_SDL_CreateThread(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void * (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(56, "SDL_CreateThread");
+    fn_t fn = (fn_t)(tg_sdl2_host(56, "SDL_CreateThread"));
     void * r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -5011,7 +9720,7 @@ static uint64_t tgt_SDL_CreateThreadWithStackSize(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef void * (*fn_t)(void *, void *, unsigned long, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(57, "SDL_CreateThreadWithStackSize");
+    fn_t fn = (fn_t)(tg_sdl2_host(57, "SDL_CreateThreadWithStackSize"));
     void * r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -5029,7 +9738,7 @@ static uint64_t tgt_SDL_CreateWindow(rl_ctx *c, uint8_t *mem)
     int a4 = (int)tg_sext(tg_arg32(k, 16), 4);
     unsigned int a5 = (unsigned int)tg_arg32(k, 20);
     typedef void * (*fn_t)(void *, int, int, int, int, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(58, "SDL_CreateWindow");
+    fn_t fn = (fn_t)(tg_sdl2_host(58, "SDL_CreateWindow"));
     void * r = fn(a0, a1, a2, a3, a4, a5);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -5061,7 +9770,7 @@ static uint64_t tgt_SDL_CreateWindowAndRenderer(rl_ctx *c, uint8_t *mem)
         }
     }
     typedef int (*fn_t)(int, int, unsigned int, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(59, "SDL_CreateWindowAndRenderer");
+    fn_t fn = (fn_t)(tg_sdl2_host(59, "SDL_CreateWindowAndRenderer"));
     int r = fn(a0, a1, a2, a3, a4);
     for (uint32_t j = 0; a3 && j < n3; j++) {
         {
@@ -5088,7 +9797,7 @@ static uint64_t tgt_SDL_CreateWindowFrom(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(60, "SDL_CreateWindowFrom");
+    fn_t fn = (fn_t)(tg_sdl2_host(60, "SDL_CreateWindowFrom"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -5103,7 +9812,7 @@ static uint64_t tgt_SDL_DelEventWatch(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(61, "SDL_DelEventWatch");
+    fn_t fn = (fn_t)(tg_sdl2_host(61, "SDL_DelEventWatch"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -5119,7 +9828,7 @@ static uint64_t tgt_SDL_DelHintCallback(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(62, "SDL_DelHintCallback");
+    fn_t fn = (fn_t)(tg_sdl2_host(62, "SDL_DelHintCallback"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -5130,7 +9839,7 @@ static uint64_t tgt_SDL_Delay(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(63, "SDL_Delay");
+    fn_t fn = (fn_t)(tg_sdl2_host(63, "SDL_Delay"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5144,7 +9853,7 @@ static uint64_t tgt_SDL_DequeueAudio(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned int a2 = (unsigned int)tg_arg32(k, 8);
     typedef unsigned int (*fn_t)(unsigned int, void *, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(64, "SDL_DequeueAudio");
+    fn_t fn = (fn_t)(tg_sdl2_host(64, "SDL_DequeueAudio"));
     unsigned int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -5157,7 +9866,7 @@ static uint64_t tgt_SDL_DestroyCond(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_DestroyCond");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(65, "SDL_DestroyCond");
+    fn_t fn = (fn_t)(tg_sdl2_host(65, "SDL_DestroyCond"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5169,7 +9878,7 @@ static uint64_t tgt_SDL_DestroyMutex(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_DestroyMutex");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(66, "SDL_DestroyMutex");
+    fn_t fn = (fn_t)(tg_sdl2_host(66, "SDL_DestroyMutex"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5181,7 +9890,7 @@ static uint64_t tgt_SDL_DestroyRenderer(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_DestroyRenderer");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(67, "SDL_DestroyRenderer");
+    fn_t fn = (fn_t)(tg_sdl2_host(67, "SDL_DestroyRenderer"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5193,7 +9902,7 @@ static uint64_t tgt_SDL_DestroySemaphore(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_DestroySemaphore");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(68, "SDL_DestroySemaphore");
+    fn_t fn = (fn_t)(tg_sdl2_host(68, "SDL_DestroySemaphore"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5205,7 +9914,7 @@ static uint64_t tgt_SDL_DestroyTexture(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_DestroyTexture");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(69, "SDL_DestroyTexture");
+    fn_t fn = (fn_t)(tg_sdl2_host(69, "SDL_DestroyTexture"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5217,7 +9926,7 @@ static uint64_t tgt_SDL_DestroyWindow(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_DestroyWindow");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(70, "SDL_DestroyWindow");
+    fn_t fn = (fn_t)(tg_sdl2_host(70, "SDL_DestroyWindow"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5229,7 +9938,7 @@ static uint64_t tgt_SDL_DestroyWindowSurface(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_DestroyWindowSurface");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(71, "SDL_DestroyWindowSurface");
+    fn_t fn = (fn_t)(tg_sdl2_host(71, "SDL_DestroyWindowSurface"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -5242,7 +9951,7 @@ static uint64_t tgt_SDL_DetachThread(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_DetachThread");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(72, "SDL_DetachThread");
+    fn_t fn = (fn_t)(tg_sdl2_host(72, "SDL_DetachThread"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5252,7 +9961,7 @@ static uint64_t tgt_SDL_DisableScreenSaver(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(73, "SDL_DisableScreenSaver");
+    fn_t fn = (fn_t)(tg_sdl2_host(73, "SDL_DisableScreenSaver"));
     fn();
     return tg_end(k, 0);
 }
@@ -5264,7 +9973,7 @@ static uint64_t tgt_SDL_DuplicateSurface(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tgm_SDL_Surface_in(k, g0);
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(74, "SDL_DuplicateSurface");
+    fn_t fn = (fn_t)(tg_sdl2_host(74, "SDL_DuplicateSurface"));
     void * r = fn(a0);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -5277,7 +9986,7 @@ static uint64_t tgt_SDL_EnableScreenSaver(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(75, "SDL_EnableScreenSaver");
+    fn_t fn = (fn_t)(tg_sdl2_host(75, "SDL_EnableScreenSaver"));
     fn();
     return tg_end(k, 0);
 }
@@ -5294,7 +10003,7 @@ static uint64_t tgt_SDL_EncloseFPoints(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef int (*fn_t)(void *, int, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(76, "SDL_EncloseFPoints");
+    fn_t fn = (fn_t)(tg_sdl2_host(76, "SDL_EncloseFPoints"));
     int r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -5312,7 +10021,7 @@ static uint64_t tgt_SDL_EnclosePoints(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef int (*fn_t)(void *, int, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(77, "SDL_EnclosePoints");
+    fn_t fn = (fn_t)(tg_sdl2_host(77, "SDL_EnclosePoints"));
     int r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -5324,7 +10033,7 @@ static uint64_t tgt_SDL_Error(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(78, "SDL_Error");
+    fn_t fn = (fn_t)(tg_sdl2_host(78, "SDL_Error"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -5337,55 +10046,9 @@ static uint64_t tgt_SDL_EventState(rl_ctx *c, uint8_t *mem)
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef unsigned char (*fn_t)(unsigned int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(79, "SDL_EventState");
+    fn_t fn = (fn_t)(tg_sdl2_host(79, "SDL_EventState"));
     unsigned char r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffu));
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_FRectEmpty(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t g0 = tg_arg32(k, 0);
-    void *a0 = tg_ptr(k, g0);
-    typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(80, "SDL_FRectEmpty");
-    int r = fn(a0);
-    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_FRectEquals(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t g0 = tg_arg32(k, 0);
-    void *a0 = tg_ptr(k, g0);
-    uint32_t g1 = tg_arg32(k, 4);
-    void *a1 = tg_ptr(k, g1);
-    typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(81, "SDL_FRectEquals");
-    int r = fn(a0, a1);
-    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_FRectEqualsEpsilon(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t g0 = tg_arg32(k, 0);
-    void *a0 = tg_ptr(k, g0);
-    uint32_t g1 = tg_arg32(k, 4);
-    void *a1 = tg_ptr(k, g1);
-    uint32_t b2 = tg_arg32(k, 8);
-    float a2;
-    memcpy(&a2, &b2, 4);
-    typedef int (*fn_t)(void *, void *, float);
-    fn_t fn = (fn_t)tg_sdl2_host(82, "SDL_FRectEqualsEpsilon");
-    int r = fn(a0, a1, a2);
-    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
 }
 
@@ -5399,7 +10062,7 @@ static uint64_t tgt_SDL_FillRect(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned int a2 = (unsigned int)tg_arg32(k, 8);
     typedef int (*fn_t)(void *, void *, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(83, "SDL_FillRect");
+    fn_t fn = (fn_t)(tg_sdl2_host(80, "SDL_FillRect"));
     int r = fn(a0, a1, a2);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -5418,7 +10081,7 @@ static uint64_t tgt_SDL_FillRects(rl_ctx *c, uint8_t *mem)
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     unsigned int a3 = (unsigned int)tg_arg32(k, 12);
     typedef int (*fn_t)(void *, void *, int, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(84, "SDL_FillRects");
+    fn_t fn = (fn_t)(tg_sdl2_host(81, "SDL_FillRects"));
     int r = fn(a0, a1, a2, a3);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -5435,7 +10098,7 @@ static uint64_t tgt_SDL_FilterEvents(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(85, "SDL_FilterEvents");
+    fn_t fn = (fn_t)(tg_sdl2_host(82, "SDL_FilterEvents"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -5448,7 +10111,7 @@ static uint64_t tgt_SDL_FlashWindow(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_FlashWindow");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(86, "SDL_FlashWindow");
+    fn_t fn = (fn_t)(tg_sdl2_host(83, "SDL_FlashWindow"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -5460,7 +10123,7 @@ static uint64_t tgt_SDL_FlushEvent(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(87, "SDL_FlushEvent");
+    fn_t fn = (fn_t)(tg_sdl2_host(84, "SDL_FlushEvent"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5472,7 +10135,7 @@ static uint64_t tgt_SDL_FlushEvents(rl_ctx *c, uint8_t *mem)
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     typedef void (*fn_t)(unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(88, "SDL_FlushEvents");
+    fn_t fn = (fn_t)(tg_sdl2_host(85, "SDL_FlushEvents"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -5484,7 +10147,7 @@ static uint64_t tgt_SDL_FreeAudioStream(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_FreeAudioStream");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(89, "SDL_FreeAudioStream");
+    fn_t fn = (fn_t)(tg_sdl2_host(86, "SDL_FreeAudioStream"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5496,7 +10159,7 @@ static uint64_t tgt_SDL_FreeCursor(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_FreeCursor");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(90, "SDL_FreeCursor");
+    fn_t fn = (fn_t)(tg_sdl2_host(87, "SDL_FreeCursor"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5508,7 +10171,7 @@ static uint64_t tgt_SDL_FreeFormat(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tgm_SDL_PixelFormat_in(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(91, "SDL_FreeFormat");
+    fn_t fn = (fn_t)(tg_sdl2_host(88, "SDL_FreeFormat"));
     fn(a0);
     if (a0)
         tgm_SDL_PixelFormat_out(k, a0);
@@ -5522,7 +10185,7 @@ static uint64_t tgt_SDL_FreePalette(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tgm_SDL_Palette_in(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(92, "SDL_FreePalette");
+    fn_t fn = (fn_t)(tg_sdl2_host(89, "SDL_FreePalette"));
     fn(a0);
     if (a0)
         tgm_SDL_Palette_out(k, a0);
@@ -5536,7 +10199,7 @@ static uint64_t tgt_SDL_FreeRW(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_FreeRW");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(93, "SDL_FreeRW");
+    fn_t fn = (fn_t)(tg_sdl2_host(90, "SDL_FreeRW"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5548,7 +10211,7 @@ static uint64_t tgt_SDL_FreeSurface(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tgm_SDL_Surface_in(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(94, "SDL_FreeSurface");
+    fn_t fn = (fn_t)(tg_sdl2_host(91, "SDL_FreeSurface"));
     fn(a0);
     if (g0)
         tg_mirror_drop(0, g0);
@@ -5562,7 +10225,7 @@ static uint64_t tgt_SDL_FreeWAV(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(95, "SDL_FreeWAV");
+    fn_t fn = (fn_t)(tg_sdl2_host(92, "SDL_FreeWAV"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5578,7 +10241,7 @@ static uint64_t tgt_SDL_GL_BindTexture(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef int (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(96, "SDL_GL_BindTexture");
+    fn_t fn = (fn_t)(tg_sdl2_host(93, "SDL_GL_BindTexture"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -5591,7 +10254,7 @@ static uint64_t tgt_SDL_GL_CreateContext(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GL_CreateContext");
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(97, "SDL_GL_CreateContext");
+    fn_t fn = (fn_t)(tg_sdl2_host(94, "SDL_GL_CreateContext"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_GL_CreateContext"));
     return tg_end(k, 0);
@@ -5604,7 +10267,7 @@ static uint64_t tgt_SDL_GL_DeleteContext(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(98, "SDL_GL_DeleteContext");
+    fn_t fn = (fn_t)(tg_sdl2_host(95, "SDL_GL_DeleteContext"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5616,7 +10279,7 @@ static uint64_t tgt_SDL_GL_ExtensionSupported(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(99, "SDL_GL_ExtensionSupported");
+    fn_t fn = (fn_t)(tg_sdl2_host(96, "SDL_GL_ExtensionSupported"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -5630,7 +10293,7 @@ static uint64_t tgt_SDL_GL_GetAttribute(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(int, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(100, "SDL_GL_GetAttribute");
+    fn_t fn = (fn_t)(tg_sdl2_host(97, "SDL_GL_GetAttribute"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -5641,7 +10304,7 @@ static uint64_t tgt_SDL_GL_GetCurrentContext(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void * (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(101, "SDL_GL_GetCurrentContext");
+    fn_t fn = (fn_t)(tg_sdl2_host(98, "SDL_GL_GetCurrentContext"));
     void * r = fn();
     tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_GL_GetCurrentContext"));
     return tg_end(k, 0);
@@ -5652,7 +10315,7 @@ static uint64_t tgt_SDL_GL_GetCurrentWindow(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void * (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(102, "SDL_GL_GetCurrentWindow");
+    fn_t fn = (fn_t)(tg_sdl2_host(99, "SDL_GL_GetCurrentWindow"));
     void * r = fn();
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -5669,22 +10332,15 @@ static uint64_t tgt_SDL_GL_GetDrawableSize(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(103, "SDL_GL_GetDrawableSize");
+    fn_t fn = (fn_t)(tg_sdl2_host(100, "SDL_GL_GetDrawableSize"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
 
+uint64_t tgh_SDL_GL_GetProcAddress(rl_ctx *c, uint8_t *mem);
 static uint64_t tgt_SDL_GL_GetProcAddress(rl_ctx *c, uint8_t *mem)
 {
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t g0 = tg_arg32(k, 0);
-    void *a0 = tg_ptr(k, g0);
-    typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(104, "SDL_GL_GetProcAddress");
-    void * r = fn(a0);
-    tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_GL_GetProcAddress"));
-    return tg_end(k, 0);
+    return tgh_SDL_GL_GetProcAddress(c, mem);
 }
 
 static uint64_t tgt_SDL_GL_GetSwapInterval(rl_ctx *c, uint8_t *mem)
@@ -5692,7 +10348,7 @@ static uint64_t tgt_SDL_GL_GetSwapInterval(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(105, "SDL_GL_GetSwapInterval");
+    fn_t fn = (fn_t)(tg_sdl2_host(102, "SDL_GL_GetSwapInterval"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -5705,7 +10361,7 @@ static uint64_t tgt_SDL_GL_LoadLibrary(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(106, "SDL_GL_LoadLibrary");
+    fn_t fn = (fn_t)(tg_sdl2_host(103, "SDL_GL_LoadLibrary"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -5720,7 +10376,7 @@ static uint64_t tgt_SDL_GL_MakeCurrent(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(107, "SDL_GL_MakeCurrent");
+    fn_t fn = (fn_t)(tg_sdl2_host(104, "SDL_GL_MakeCurrent"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -5731,7 +10387,7 @@ static uint64_t tgt_SDL_GL_ResetAttributes(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(108, "SDL_GL_ResetAttributes");
+    fn_t fn = (fn_t)(tg_sdl2_host(105, "SDL_GL_ResetAttributes"));
     fn();
     return tg_end(k, 0);
 }
@@ -5743,7 +10399,7 @@ static uint64_t tgt_SDL_GL_SetAttribute(rl_ctx *c, uint8_t *mem)
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(109, "SDL_GL_SetAttribute");
+    fn_t fn = (fn_t)(tg_sdl2_host(106, "SDL_GL_SetAttribute"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -5755,7 +10411,7 @@ static uint64_t tgt_SDL_GL_SetSwapInterval(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(110, "SDL_GL_SetSwapInterval");
+    fn_t fn = (fn_t)(tg_sdl2_host(107, "SDL_GL_SetSwapInterval"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -5768,7 +10424,7 @@ static uint64_t tgt_SDL_GL_SwapWindow(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GL_SwapWindow");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(111, "SDL_GL_SwapWindow");
+    fn_t fn = (fn_t)(tg_sdl2_host(108, "SDL_GL_SwapWindow"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5780,7 +10436,7 @@ static uint64_t tgt_SDL_GL_UnbindTexture(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GL_UnbindTexture");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(112, "SDL_GL_UnbindTexture");
+    fn_t fn = (fn_t)(tg_sdl2_host(109, "SDL_GL_UnbindTexture"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -5791,7 +10447,7 @@ static uint64_t tgt_SDL_GL_UnloadLibrary(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(113, "SDL_GL_UnloadLibrary");
+    fn_t fn = (fn_t)(tg_sdl2_host(110, "SDL_GL_UnloadLibrary"));
     fn();
     return tg_end(k, 0);
 }
@@ -5803,7 +10459,7 @@ static uint64_t tgt_SDL_GUIDFromString(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 4);
     void *a0 = tg_ptr(k, g0);
     typedef tgv69 (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(114, "SDL_GUIDFromString");
+    fn_t fn = (fn_t)(tg_sdl2_host(111, "SDL_GUIDFromString"));
     tgv69 r = fn(a0);
     uint32_t ret = tg_arg32(k, 0);
     tg_put(k, ret, &r, 16);
@@ -5821,7 +10477,7 @@ static uint64_t tgt_SDL_GUIDToString(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     int a2 = (int)tg_sext(tg_arg32(k, 20), 4);
     typedef void (*fn_t)(tgv69, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(115, "SDL_GUIDToString");
+    fn_t fn = (fn_t)(tg_sdl2_host(112, "SDL_GUIDToString"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -5833,7 +10489,7 @@ static uint64_t tgt_SDL_GameControllerAddMapping(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(116, "SDL_GameControllerAddMapping");
+    fn_t fn = (fn_t)(tg_sdl2_host(113, "SDL_GameControllerAddMapping"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -5847,7 +10503,7 @@ static uint64_t tgt_SDL_GameControllerAddMappingsFromRW(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_GameControllerAddMappingsFromRW");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(117, "SDL_GameControllerAddMappingsFromRW");
+    fn_t fn = (fn_t)(tg_sdl2_host(114, "SDL_GameControllerAddMappingsFromRW"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -5860,7 +10516,7 @@ static uint64_t tgt_SDL_GameControllerClose(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GameControllerClose");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(118, "SDL_GameControllerClose");
+    fn_t fn = (fn_t)(tg_sdl2_host(115, "SDL_GameControllerClose"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5871,7 +10527,7 @@ static uint64_t tgt_SDL_GameControllerEventState(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(119, "SDL_GameControllerEventState");
+    fn_t fn = (fn_t)(tg_sdl2_host(116, "SDL_GameControllerEventState"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -5883,7 +10539,7 @@ static uint64_t tgt_SDL_GameControllerFromInstanceID(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(120, "SDL_GameControllerFromInstanceID");
+    fn_t fn = (fn_t)(tg_sdl2_host(117, "SDL_GameControllerFromInstanceID"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -5895,7 +10551,7 @@ static uint64_t tgt_SDL_GameControllerFromPlayerIndex(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(121, "SDL_GameControllerFromPlayerIndex");
+    fn_t fn = (fn_t)(tg_sdl2_host(118, "SDL_GameControllerFromPlayerIndex"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -5909,7 +10565,7 @@ static uint64_t tgt_SDL_GameControllerGetAppleSFSymbolsNameForAxis(rl_ctx *c, ui
     void *a0 = tg_unhandle(g0, "SDL_GameControllerGetAppleSFSymbolsNameForAxis");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void * (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(122, "SDL_GameControllerGetAppleSFSymbolsNameForAxis");
+    fn_t fn = (fn_t)(tg_sdl2_host(119, "SDL_GameControllerGetAppleSFSymbolsNameForAxis"));
     void * r = fn(a0, a1);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -5923,7 +10579,7 @@ static uint64_t tgt_SDL_GameControllerGetAppleSFSymbolsNameForButton(rl_ctx *c, 
     void *a0 = tg_unhandle(g0, "SDL_GameControllerGetAppleSFSymbolsNameForButton");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void * (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(123, "SDL_GameControllerGetAppleSFSymbolsNameForButton");
+    fn_t fn = (fn_t)(tg_sdl2_host(120, "SDL_GameControllerGetAppleSFSymbolsNameForButton"));
     void * r = fn(a0, a1);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -5936,7 +10592,7 @@ static uint64_t tgt_SDL_GameControllerGetAttached(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GameControllerGetAttached");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(124, "SDL_GameControllerGetAttached");
+    fn_t fn = (fn_t)(tg_sdl2_host(121, "SDL_GameControllerGetAttached"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -5950,7 +10606,7 @@ static uint64_t tgt_SDL_GameControllerGetAxis(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_GameControllerGetAxis");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef short (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(125, "SDL_GameControllerGetAxis");
+    fn_t fn = (fn_t)(tg_sdl2_host(122, "SDL_GameControllerGetAxis"));
     short r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 2));
     return tg_end(k, 0);
@@ -5963,7 +10619,7 @@ static uint64_t tgt_SDL_GameControllerGetAxisFromString(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(126, "SDL_GameControllerGetAxisFromString");
+    fn_t fn = (fn_t)(tg_sdl2_host(123, "SDL_GameControllerGetAxisFromString"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -5977,7 +10633,7 @@ static uint64_t tgt_SDL_GameControllerGetBindForAxis(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_GameControllerGetBindForAxis");
     int a1 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef tgv74 (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(127, "SDL_GameControllerGetBindForAxis");
+    fn_t fn = (fn_t)(tg_sdl2_host(124, "SDL_GameControllerGetBindForAxis"));
     tgv74 r = fn(a0, a1);
     uint32_t ret = tg_arg32(k, 0);
     tg_put(k, ret, &r, 12);
@@ -5993,7 +10649,7 @@ static uint64_t tgt_SDL_GameControllerGetBindForButton(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_GameControllerGetBindForButton");
     int a1 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef tgv74 (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(128, "SDL_GameControllerGetBindForButton");
+    fn_t fn = (fn_t)(tg_sdl2_host(125, "SDL_GameControllerGetBindForButton"));
     tgv74 r = fn(a0, a1);
     uint32_t ret = tg_arg32(k, 0);
     tg_put(k, ret, &r, 12);
@@ -6009,7 +10665,7 @@ static uint64_t tgt_SDL_GameControllerGetButton(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_GameControllerGetButton");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef unsigned char (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(129, "SDL_GameControllerGetButton");
+    fn_t fn = (fn_t)(tg_sdl2_host(126, "SDL_GameControllerGetButton"));
     unsigned char r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffu));
     return tg_end(k, 0);
@@ -6022,7 +10678,7 @@ static uint64_t tgt_SDL_GameControllerGetButtonFromString(rl_ctx *c, uint8_t *me
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(130, "SDL_GameControllerGetButtonFromString");
+    fn_t fn = (fn_t)(tg_sdl2_host(127, "SDL_GameControllerGetButtonFromString"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6035,7 +10691,7 @@ static uint64_t tgt_SDL_GameControllerGetFirmwareVersion(rl_ctx *c, uint8_t *mem
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GameControllerGetFirmwareVersion");
     typedef unsigned short (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(131, "SDL_GameControllerGetFirmwareVersion");
+    fn_t fn = (fn_t)(tg_sdl2_host(128, "SDL_GameControllerGetFirmwareVersion"));
     unsigned short r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffu));
     return tg_end(k, 0);
@@ -6048,7 +10704,7 @@ static uint64_t tgt_SDL_GameControllerGetJoystick(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GameControllerGetJoystick");
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(132, "SDL_GameControllerGetJoystick");
+    fn_t fn = (fn_t)(tg_sdl2_host(129, "SDL_GameControllerGetJoystick"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -6062,7 +10718,7 @@ static uint64_t tgt_SDL_GameControllerGetNumTouchpadFingers(rl_ctx *c, uint8_t *
     void *a0 = tg_unhandle(g0, "SDL_GameControllerGetNumTouchpadFingers");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(133, "SDL_GameControllerGetNumTouchpadFingers");
+    fn_t fn = (fn_t)(tg_sdl2_host(130, "SDL_GameControllerGetNumTouchpadFingers"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6075,7 +10731,7 @@ static uint64_t tgt_SDL_GameControllerGetNumTouchpads(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GameControllerGetNumTouchpads");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(134, "SDL_GameControllerGetNumTouchpads");
+    fn_t fn = (fn_t)(tg_sdl2_host(131, "SDL_GameControllerGetNumTouchpads"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6088,7 +10744,7 @@ static uint64_t tgt_SDL_GameControllerGetPlayerIndex(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GameControllerGetPlayerIndex");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(135, "SDL_GameControllerGetPlayerIndex");
+    fn_t fn = (fn_t)(tg_sdl2_host(132, "SDL_GameControllerGetPlayerIndex"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6101,7 +10757,7 @@ static uint64_t tgt_SDL_GameControllerGetProduct(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GameControllerGetProduct");
     typedef unsigned short (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(136, "SDL_GameControllerGetProduct");
+    fn_t fn = (fn_t)(tg_sdl2_host(133, "SDL_GameControllerGetProduct"));
     unsigned short r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffu));
     return tg_end(k, 0);
@@ -6114,7 +10770,7 @@ static uint64_t tgt_SDL_GameControllerGetProductVersion(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GameControllerGetProductVersion");
     typedef unsigned short (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(137, "SDL_GameControllerGetProductVersion");
+    fn_t fn = (fn_t)(tg_sdl2_host(134, "SDL_GameControllerGetProductVersion"));
     unsigned short r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffu));
     return tg_end(k, 0);
@@ -6131,7 +10787,7 @@ static uint64_t tgt_SDL_GameControllerGetSensorData(rl_ctx *c, uint8_t *mem)
     void *a2 = tg_ptr(k, g2);
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     typedef int (*fn_t)(void *, int, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(138, "SDL_GameControllerGetSensorData");
+    fn_t fn = (fn_t)(tg_sdl2_host(135, "SDL_GameControllerGetSensorData"));
     int r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6145,7 +10801,7 @@ static uint64_t tgt_SDL_GameControllerGetSensorDataRate(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_GameControllerGetSensorDataRate");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef float (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(139, "SDL_GameControllerGetSensorDataRate");
+    fn_t fn = (fn_t)(tg_sdl2_host(136, "SDL_GameControllerGetSensorDataRate"));
     float r = fn(a0, a1);
     uint8_t x[10];
     tg_f64_to_x87((double)r, x);
@@ -6166,7 +10822,7 @@ static uint64_t tgt_SDL_GameControllerGetSensorDataWithTimestamp(rl_ctx *c, uint
     void *a3 = tg_ptr(k, g3);
     int a4 = (int)tg_sext(tg_arg32(k, 16), 4);
     typedef int (*fn_t)(void *, int, void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(140, "SDL_GameControllerGetSensorDataWithTimestamp");
+    fn_t fn = (fn_t)(tg_sdl2_host(137, "SDL_GameControllerGetSensorDataWithTimestamp"));
     int r = fn(a0, a1, a2, a3, a4);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6179,7 +10835,7 @@ static uint64_t tgt_SDL_GameControllerGetSerial(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GameControllerGetSerial");
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(141, "SDL_GameControllerGetSerial");
+    fn_t fn = (fn_t)(tg_sdl2_host(138, "SDL_GameControllerGetSerial"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -6192,7 +10848,7 @@ static uint64_t tgt_SDL_GameControllerGetSteamHandle(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GameControllerGetSteamHandle");
     typedef unsigned long (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(142, "SDL_GameControllerGetSteamHandle");
+    fn_t fn = (fn_t)(tg_sdl2_host(139, "SDL_GameControllerGetSteamHandle"));
     unsigned long r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)(uint64_t)r);
     tg_i386_set_edx(k->c, (uint32_t)((uint64_t)r >> 32));
@@ -6205,7 +10861,7 @@ static uint64_t tgt_SDL_GameControllerGetStringForAxis(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(143, "SDL_GameControllerGetStringForAxis");
+    fn_t fn = (fn_t)(tg_sdl2_host(140, "SDL_GameControllerGetStringForAxis"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -6217,7 +10873,7 @@ static uint64_t tgt_SDL_GameControllerGetStringForButton(rl_ctx *c, uint8_t *mem
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(144, "SDL_GameControllerGetStringForButton");
+    fn_t fn = (fn_t)(tg_sdl2_host(141, "SDL_GameControllerGetStringForButton"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -6240,7 +10896,7 @@ static uint64_t tgt_SDL_GameControllerGetTouchpadFinger(rl_ctx *c, uint8_t *mem)
     uint32_t g6 = tg_arg32(k, 24);
     void *a6 = tg_ptr(k, g6);
     typedef int (*fn_t)(void *, int, int, void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(145, "SDL_GameControllerGetTouchpadFinger");
+    fn_t fn = (fn_t)(tg_sdl2_host(142, "SDL_GameControllerGetTouchpadFinger"));
     int r = fn(a0, a1, a2, a3, a4, a5, a6);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6253,7 +10909,7 @@ static uint64_t tgt_SDL_GameControllerGetType(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GameControllerGetType");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(146, "SDL_GameControllerGetType");
+    fn_t fn = (fn_t)(tg_sdl2_host(143, "SDL_GameControllerGetType"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6266,7 +10922,7 @@ static uint64_t tgt_SDL_GameControllerGetVendor(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GameControllerGetVendor");
     typedef unsigned short (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(147, "SDL_GameControllerGetVendor");
+    fn_t fn = (fn_t)(tg_sdl2_host(144, "SDL_GameControllerGetVendor"));
     unsigned short r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffu));
     return tg_end(k, 0);
@@ -6280,7 +10936,7 @@ static uint64_t tgt_SDL_GameControllerHasAxis(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_GameControllerHasAxis");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(148, "SDL_GameControllerHasAxis");
+    fn_t fn = (fn_t)(tg_sdl2_host(145, "SDL_GameControllerHasAxis"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6294,7 +10950,7 @@ static uint64_t tgt_SDL_GameControllerHasButton(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_GameControllerHasButton");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(149, "SDL_GameControllerHasButton");
+    fn_t fn = (fn_t)(tg_sdl2_host(146, "SDL_GameControllerHasButton"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6307,7 +10963,7 @@ static uint64_t tgt_SDL_GameControllerHasLED(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GameControllerHasLED");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(150, "SDL_GameControllerHasLED");
+    fn_t fn = (fn_t)(tg_sdl2_host(147, "SDL_GameControllerHasLED"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6320,7 +10976,7 @@ static uint64_t tgt_SDL_GameControllerHasRumble(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GameControllerHasRumble");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(151, "SDL_GameControllerHasRumble");
+    fn_t fn = (fn_t)(tg_sdl2_host(148, "SDL_GameControllerHasRumble"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6333,7 +10989,7 @@ static uint64_t tgt_SDL_GameControllerHasRumbleTriggers(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GameControllerHasRumbleTriggers");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(152, "SDL_GameControllerHasRumbleTriggers");
+    fn_t fn = (fn_t)(tg_sdl2_host(149, "SDL_GameControllerHasRumbleTriggers"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6347,7 +11003,7 @@ static uint64_t tgt_SDL_GameControllerHasSensor(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_GameControllerHasSensor");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(153, "SDL_GameControllerHasSensor");
+    fn_t fn = (fn_t)(tg_sdl2_host(150, "SDL_GameControllerHasSensor"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6361,7 +11017,7 @@ static uint64_t tgt_SDL_GameControllerIsSensorEnabled(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_GameControllerIsSensorEnabled");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(154, "SDL_GameControllerIsSensorEnabled");
+    fn_t fn = (fn_t)(tg_sdl2_host(151, "SDL_GameControllerIsSensorEnabled"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6374,7 +11030,7 @@ static uint64_t tgt_SDL_GameControllerMapping(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GameControllerMapping");
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(155, "SDL_GameControllerMapping");
+    fn_t fn = (fn_t)(tg_sdl2_host(152, "SDL_GameControllerMapping"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -6386,7 +11042,7 @@ static uint64_t tgt_SDL_GameControllerMappingForDeviceIndex(rl_ctx *c, uint8_t *
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(156, "SDL_GameControllerMappingForDeviceIndex");
+    fn_t fn = (fn_t)(tg_sdl2_host(153, "SDL_GameControllerMappingForDeviceIndex"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -6399,7 +11055,7 @@ static uint64_t tgt_SDL_GameControllerMappingForGUID(rl_ctx *c, uint8_t *mem)
     tgv69 a0;
     tg_get(k, &a0, k->esp + 4 + 0, 16);
     typedef void * (*fn_t)(tgv69);
-    fn_t fn = (fn_t)tg_sdl2_host(157, "SDL_GameControllerMappingForGUID");
+    fn_t fn = (fn_t)(tg_sdl2_host(154, "SDL_GameControllerMappingForGUID"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -6411,7 +11067,7 @@ static uint64_t tgt_SDL_GameControllerMappingForIndex(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(158, "SDL_GameControllerMappingForIndex");
+    fn_t fn = (fn_t)(tg_sdl2_host(155, "SDL_GameControllerMappingForIndex"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -6424,7 +11080,7 @@ static uint64_t tgt_SDL_GameControllerName(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GameControllerName");
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(159, "SDL_GameControllerName");
+    fn_t fn = (fn_t)(tg_sdl2_host(156, "SDL_GameControllerName"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -6436,7 +11092,7 @@ static uint64_t tgt_SDL_GameControllerNameForIndex(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(160, "SDL_GameControllerNameForIndex");
+    fn_t fn = (fn_t)(tg_sdl2_host(157, "SDL_GameControllerNameForIndex"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -6447,7 +11103,7 @@ static uint64_t tgt_SDL_GameControllerNumMappings(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(161, "SDL_GameControllerNumMappings");
+    fn_t fn = (fn_t)(tg_sdl2_host(158, "SDL_GameControllerNumMappings"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6459,7 +11115,7 @@ static uint64_t tgt_SDL_GameControllerOpen(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(162, "SDL_GameControllerOpen");
+    fn_t fn = (fn_t)(tg_sdl2_host(159, "SDL_GameControllerOpen"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -6472,7 +11128,7 @@ static uint64_t tgt_SDL_GameControllerPath(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GameControllerPath");
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(163, "SDL_GameControllerPath");
+    fn_t fn = (fn_t)(tg_sdl2_host(160, "SDL_GameControllerPath"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -6484,7 +11140,7 @@ static uint64_t tgt_SDL_GameControllerPathForIndex(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(164, "SDL_GameControllerPathForIndex");
+    fn_t fn = (fn_t)(tg_sdl2_host(161, "SDL_GameControllerPathForIndex"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -6500,7 +11156,7 @@ static uint64_t tgt_SDL_GameControllerRumble(rl_ctx *c, uint8_t *mem)
     unsigned short a2 = (unsigned short)(tg_arg32(k, 8) & 0xffffu);
     unsigned int a3 = (unsigned int)tg_arg32(k, 12);
     typedef int (*fn_t)(void *, unsigned short, unsigned short, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(165, "SDL_GameControllerRumble");
+    fn_t fn = (fn_t)(tg_sdl2_host(162, "SDL_GameControllerRumble"));
     int r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6516,7 +11172,7 @@ static uint64_t tgt_SDL_GameControllerRumbleTriggers(rl_ctx *c, uint8_t *mem)
     unsigned short a2 = (unsigned short)(tg_arg32(k, 8) & 0xffffu);
     unsigned int a3 = (unsigned int)tg_arg32(k, 12);
     typedef int (*fn_t)(void *, unsigned short, unsigned short, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(166, "SDL_GameControllerRumbleTriggers");
+    fn_t fn = (fn_t)(tg_sdl2_host(163, "SDL_GameControllerRumbleTriggers"));
     int r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6532,7 +11188,7 @@ static uint64_t tgt_SDL_GameControllerSendEffect(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(167, "SDL_GameControllerSendEffect");
+    fn_t fn = (fn_t)(tg_sdl2_host(164, "SDL_GameControllerSendEffect"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6548,7 +11204,7 @@ static uint64_t tgt_SDL_GameControllerSetLED(rl_ctx *c, uint8_t *mem)
     unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
     unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
     typedef int (*fn_t)(void *, unsigned char, unsigned char, unsigned char);
-    fn_t fn = (fn_t)tg_sdl2_host(168, "SDL_GameControllerSetLED");
+    fn_t fn = (fn_t)(tg_sdl2_host(165, "SDL_GameControllerSetLED"));
     int r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6562,7 +11218,7 @@ static uint64_t tgt_SDL_GameControllerSetPlayerIndex(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_GameControllerSetPlayerIndex");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(169, "SDL_GameControllerSetPlayerIndex");
+    fn_t fn = (fn_t)(tg_sdl2_host(166, "SDL_GameControllerSetPlayerIndex"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -6576,7 +11232,7 @@ static uint64_t tgt_SDL_GameControllerSetSensorEnabled(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(void *, int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(170, "SDL_GameControllerSetSensorEnabled");
+    fn_t fn = (fn_t)(tg_sdl2_host(167, "SDL_GameControllerSetSensorEnabled"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6588,7 +11244,7 @@ static uint64_t tgt_SDL_GameControllerTypeForIndex(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(171, "SDL_GameControllerTypeForIndex");
+    fn_t fn = (fn_t)(tg_sdl2_host(168, "SDL_GameControllerTypeForIndex"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6599,7 +11255,7 @@ static uint64_t tgt_SDL_GameControllerUpdate(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(172, "SDL_GameControllerUpdate");
+    fn_t fn = (fn_t)(tg_sdl2_host(169, "SDL_GameControllerUpdate"));
     fn();
     return tg_end(k, 0);
 }
@@ -6618,7 +11274,7 @@ static uint64_t tgt_SDL_GetAssertionHandler(rl_ctx *c, uint8_t *mem)
         }
     }
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(173, "SDL_GetAssertionHandler");
+    fn_t fn = (fn_t)(tg_sdl2_host(170, "SDL_GetAssertionHandler"));
     void * r = fn(a0);
     for (uint32_t j = 0; a0 && j < n0; j++) {
         {
@@ -6627,9 +11283,18 @@ static uint64_t tgt_SDL_GetAssertionHandler(rl_ctx *c, uint8_t *mem)
             tg_st(k->mem + g0 + 4 * j, 4, tg_unptr(k, p, "SDL_GetAssertionHandler"));
         }
     }
-    if (r && (void *)r != (void *)a0)
-        tg_fail("SDL_GetAssertionHandler", "a result that is none of its record arguments");
-    tg_i386_set_eax(k->c, (void *)r == (void *)a0 ? g0 : 0);
+    tg_i386_set_eax(k->c, tgcb5_unbind(r));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgt_SDL_GetAssertionReport(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    typedef void * (*fn_t)(void);
+    fn_t fn = (fn_t)(tg_sdl2_host(171, "SDL_GetAssertionReport"));
+    void * r = fn();
+    tg_i386_set_eax(k->c, tgm_SDL_AssertData_out(k, r));
     return tg_end(k, 0);
 }
 
@@ -6640,7 +11305,7 @@ static uint64_t tgt_SDL_GetAudioDeviceName(rl_ctx *c, uint8_t *mem)
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void * (*fn_t)(int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(174, "SDL_GetAudioDeviceName");
+    fn_t fn = (fn_t)(tg_sdl2_host(172, "SDL_GetAudioDeviceName"));
     void * r = fn(a0, a1);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -6659,7 +11324,7 @@ static uint64_t tgt_SDL_GetAudioDeviceSpec(rl_ctx *c, uint8_t *mem)
         tgi_SDL_AudioSpec(k, a2 + 32 * j, g2 + 24 * j, NULL);
     }
     typedef int (*fn_t)(int, int, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(175, "SDL_GetAudioDeviceSpec");
+    fn_t fn = (fn_t)(tg_sdl2_host(173, "SDL_GetAudioDeviceSpec"));
     int r = fn(a0, a1, a2);
     for (uint32_t j = 0; a2 && j < n2; j++) {
         tgo_SDL_AudioSpec(k, g2 + 24 * j, a2 + 32 * j);
@@ -6674,7 +11339,7 @@ static uint64_t tgt_SDL_GetAudioDeviceStatus(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef int (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(176, "SDL_GetAudioDeviceStatus");
+    fn_t fn = (fn_t)(tg_sdl2_host(174, "SDL_GetAudioDeviceStatus"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6686,7 +11351,7 @@ static uint64_t tgt_SDL_GetAudioDriver(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(177, "SDL_GetAudioDriver");
+    fn_t fn = (fn_t)(tg_sdl2_host(175, "SDL_GetAudioDriver"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -6697,7 +11362,7 @@ static uint64_t tgt_SDL_GetAudioStatus(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(178, "SDL_GetAudioStatus");
+    fn_t fn = (fn_t)(tg_sdl2_host(176, "SDL_GetAudioStatus"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6708,7 +11373,7 @@ static uint64_t tgt_SDL_GetBasePath(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void * (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(179, "SDL_GetBasePath");
+    fn_t fn = (fn_t)(tg_sdl2_host(177, "SDL_GetBasePath"));
     void * r = fn();
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -6719,7 +11384,7 @@ static uint64_t tgt_SDL_GetCPUCacheLineSize(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(180, "SDL_GetCPUCacheLineSize");
+    fn_t fn = (fn_t)(tg_sdl2_host(178, "SDL_GetCPUCacheLineSize"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6730,7 +11395,7 @@ static uint64_t tgt_SDL_GetCPUCount(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(181, "SDL_GetCPUCount");
+    fn_t fn = (fn_t)(tg_sdl2_host(179, "SDL_GetCPUCount"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6745,7 +11410,7 @@ static uint64_t tgt_SDL_GetClipRect(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(182, "SDL_GetClipRect");
+    fn_t fn = (fn_t)(tg_sdl2_host(180, "SDL_GetClipRect"));
     fn(a0, a1);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -6757,7 +11422,7 @@ static uint64_t tgt_SDL_GetClipboardText(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void * (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(183, "SDL_GetClipboardText");
+    fn_t fn = (fn_t)(tg_sdl2_host(181, "SDL_GetClipboardText"));
     void * r = fn();
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -6781,7 +11446,7 @@ static uint64_t tgt_SDL_GetClosestDisplayMode(rl_ctx *c, uint8_t *mem)
         tgi_SDL_DisplayMode(k, a2 + 24 * j, g2 + 20 * j, NULL);
     }
     typedef void * (*fn_t)(int, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(184, "SDL_GetClosestDisplayMode");
+    fn_t fn = (fn_t)(tg_sdl2_host(182, "SDL_GetClosestDisplayMode"));
     void * r = fn(a0, a1, a2);
     for (uint32_t j = 0; a2 && j < n2; j++) {
         tgo_SDL_DisplayMode(k, g2 + 20 * j, a2 + 24 * j);
@@ -6801,7 +11466,7 @@ static uint64_t tgt_SDL_GetColorKey(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(185, "SDL_GetColorKey");
+    fn_t fn = (fn_t)(tg_sdl2_host(183, "SDL_GetColorKey"));
     int r = fn(a0, a1);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -6814,7 +11479,7 @@ static uint64_t tgt_SDL_GetCurrentAudioDriver(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void * (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(186, "SDL_GetCurrentAudioDriver");
+    fn_t fn = (fn_t)(tg_sdl2_host(184, "SDL_GetCurrentAudioDriver"));
     void * r = fn();
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -6832,7 +11497,7 @@ static uint64_t tgt_SDL_GetCurrentDisplayMode(rl_ctx *c, uint8_t *mem)
         tgi_SDL_DisplayMode(k, a1 + 24 * j, g1 + 20 * j, NULL);
     }
     typedef int (*fn_t)(int, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(187, "SDL_GetCurrentDisplayMode");
+    fn_t fn = (fn_t)(tg_sdl2_host(185, "SDL_GetCurrentDisplayMode"));
     int r = fn(a0, a1);
     for (uint32_t j = 0; a1 && j < n1; j++) {
         tgo_SDL_DisplayMode(k, g1 + 20 * j, a1 + 24 * j);
@@ -6846,7 +11511,7 @@ static uint64_t tgt_SDL_GetCurrentVideoDriver(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void * (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(188, "SDL_GetCurrentVideoDriver");
+    fn_t fn = (fn_t)(tg_sdl2_host(186, "SDL_GetCurrentVideoDriver"));
     void * r = fn();
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -6857,9 +11522,20 @@ static uint64_t tgt_SDL_GetCursor(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void * (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(189, "SDL_GetCursor");
+    fn_t fn = (fn_t)(tg_sdl2_host(187, "SDL_GetCursor"));
     void * r = fn();
     tg_i386_set_eax(k->c, tg_handle(r));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgt_SDL_GetDefaultAssertionHandler(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    typedef void * (*fn_t)(void);
+    fn_t fn = (fn_t)(tg_sdl2_host(188, "SDL_GetDefaultAssertionHandler"));
+    void * r = fn();
+    tg_i386_set_eax(k->c, tgcb5_unbind(r));
     return tg_end(k, 0);
 }
 
@@ -6884,7 +11560,7 @@ static uint64_t tgt_SDL_GetDefaultAudioInfo(rl_ctx *c, uint8_t *mem)
     }
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(190, "SDL_GetDefaultAudioInfo");
+    fn_t fn = (fn_t)(tg_sdl2_host(189, "SDL_GetDefaultAudioInfo"));
     int r = fn(a0, a1, a2);
     for (uint32_t j = 0; a0 && j < n0; j++) {
         {
@@ -6905,7 +11581,7 @@ static uint64_t tgt_SDL_GetDefaultCursor(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void * (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(191, "SDL_GetDefaultCursor");
+    fn_t fn = (fn_t)(tg_sdl2_host(190, "SDL_GetDefaultCursor"));
     void * r = fn();
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -6923,7 +11599,7 @@ static uint64_t tgt_SDL_GetDesktopDisplayMode(rl_ctx *c, uint8_t *mem)
         tgi_SDL_DisplayMode(k, a1 + 24 * j, g1 + 20 * j, NULL);
     }
     typedef int (*fn_t)(int, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(192, "SDL_GetDesktopDisplayMode");
+    fn_t fn = (fn_t)(tg_sdl2_host(191, "SDL_GetDesktopDisplayMode"));
     int r = fn(a0, a1);
     for (uint32_t j = 0; a1 && j < n1; j++) {
         tgo_SDL_DisplayMode(k, g1 + 20 * j, a1 + 24 * j);
@@ -6940,7 +11616,7 @@ static uint64_t tgt_SDL_GetDisplayBounds(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(int, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(193, "SDL_GetDisplayBounds");
+    fn_t fn = (fn_t)(tg_sdl2_host(192, "SDL_GetDisplayBounds"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6958,7 +11634,7 @@ static uint64_t tgt_SDL_GetDisplayDPI(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef int (*fn_t)(int, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(194, "SDL_GetDisplayDPI");
+    fn_t fn = (fn_t)(tg_sdl2_host(193, "SDL_GetDisplayDPI"));
     int r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -6977,7 +11653,7 @@ static uint64_t tgt_SDL_GetDisplayMode(rl_ctx *c, uint8_t *mem)
         tgi_SDL_DisplayMode(k, a2 + 24 * j, g2 + 20 * j, NULL);
     }
     typedef int (*fn_t)(int, int, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(195, "SDL_GetDisplayMode");
+    fn_t fn = (fn_t)(tg_sdl2_host(194, "SDL_GetDisplayMode"));
     int r = fn(a0, a1, a2);
     for (uint32_t j = 0; a2 && j < n2; j++) {
         tgo_SDL_DisplayMode(k, g2 + 20 * j, a2 + 24 * j);
@@ -6992,7 +11668,7 @@ static uint64_t tgt_SDL_GetDisplayName(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(196, "SDL_GetDisplayName");
+    fn_t fn = (fn_t)(tg_sdl2_host(195, "SDL_GetDisplayName"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -7004,7 +11680,7 @@ static uint64_t tgt_SDL_GetDisplayOrientation(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(197, "SDL_GetDisplayOrientation");
+    fn_t fn = (fn_t)(tg_sdl2_host(196, "SDL_GetDisplayOrientation"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7018,7 +11694,7 @@ static uint64_t tgt_SDL_GetDisplayUsableBounds(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(int, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(198, "SDL_GetDisplayUsableBounds");
+    fn_t fn = (fn_t)(tg_sdl2_host(197, "SDL_GetDisplayUsableBounds"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7029,7 +11705,7 @@ static uint64_t tgt_SDL_GetError(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void * (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(199, "SDL_GetError");
+    fn_t fn = (fn_t)(tg_sdl2_host(198, "SDL_GetError"));
     void * r = fn();
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -7043,7 +11719,7 @@ static uint64_t tgt_SDL_GetErrorMsg(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_ptr(k, g0);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void * (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(200, "SDL_GetErrorMsg");
+    fn_t fn = (fn_t)(tg_sdl2_host(199, "SDL_GetErrorMsg"));
     void * r = fn(a0, a1);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -7072,7 +11748,7 @@ static uint64_t tgt_SDL_GetEventFilter(rl_ctx *c, uint8_t *mem)
         }
     }
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(201, "SDL_GetEventFilter");
+    fn_t fn = (fn_t)(tg_sdl2_host(200, "SDL_GetEventFilter"));
     int r = fn(a0, a1);
     for (uint32_t j = 0; a0 && j < n0; j++) {
         {
@@ -7101,7 +11777,7 @@ static uint64_t tgt_SDL_GetGlobalMouseState(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef unsigned int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(202, "SDL_GetGlobalMouseState");
+    fn_t fn = (fn_t)(tg_sdl2_host(201, "SDL_GetGlobalMouseState"));
     unsigned int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -7112,7 +11788,7 @@ static uint64_t tgt_SDL_GetGrabbedWindow(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void * (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(203, "SDL_GetGrabbedWindow");
+    fn_t fn = (fn_t)(tg_sdl2_host(202, "SDL_GetGrabbedWindow"));
     void * r = fn();
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -7125,7 +11801,7 @@ static uint64_t tgt_SDL_GetHint(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(204, "SDL_GetHint");
+    fn_t fn = (fn_t)(tg_sdl2_host(203, "SDL_GetHint"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -7139,7 +11815,7 @@ static uint64_t tgt_SDL_GetHintBoolean(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_ptr(k, g0);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(205, "SDL_GetHintBoolean");
+    fn_t fn = (fn_t)(tg_sdl2_host(204, "SDL_GetHintBoolean"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7160,7 +11836,7 @@ static uint64_t tgt_SDL_GetJoystickGUIDInfo(rl_ctx *c, uint8_t *mem)
     uint32_t g4 = tg_arg32(k, 28);
     void *a4 = tg_ptr(k, g4);
     typedef void (*fn_t)(tgv69, void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(206, "SDL_GetJoystickGUIDInfo");
+    fn_t fn = (fn_t)(tg_sdl2_host(205, "SDL_GetJoystickGUIDInfo"));
     fn(a0, a1, a2, a3, a4);
     return tg_end(k, 0);
 }
@@ -7172,7 +11848,7 @@ static uint64_t tgt_SDL_GetKeyFromName(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(207, "SDL_GetKeyFromName");
+    fn_t fn = (fn_t)(tg_sdl2_host(206, "SDL_GetKeyFromName"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7184,7 +11860,7 @@ static uint64_t tgt_SDL_GetKeyFromScancode(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(208, "SDL_GetKeyFromScancode");
+    fn_t fn = (fn_t)(tg_sdl2_host(207, "SDL_GetKeyFromScancode"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7196,7 +11872,7 @@ static uint64_t tgt_SDL_GetKeyName(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(209, "SDL_GetKeyName");
+    fn_t fn = (fn_t)(tg_sdl2_host(208, "SDL_GetKeyName"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -7207,7 +11883,7 @@ static uint64_t tgt_SDL_GetKeyboardFocus(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void * (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(210, "SDL_GetKeyboardFocus");
+    fn_t fn = (fn_t)(tg_sdl2_host(209, "SDL_GetKeyboardFocus"));
     void * r = fn();
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -7220,7 +11896,7 @@ static uint64_t tgt_SDL_GetKeyboardState(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(211, "SDL_GetKeyboardState");
+    fn_t fn = (fn_t)(tg_sdl2_host(210, "SDL_GetKeyboardState"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -7267,7 +11943,7 @@ static uint64_t tgt_SDL_GetMemoryFunctions(rl_ctx *c, uint8_t *mem)
         }
     }
     typedef void (*fn_t)(void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(212, "SDL_GetMemoryFunctions");
+    fn_t fn = (fn_t)(tg_sdl2_host(211, "SDL_GetMemoryFunctions"));
     fn(a0, a1, a2, a3);
     for (uint32_t j = 0; a0 && j < n0; j++) {
         {
@@ -7305,7 +11981,7 @@ static uint64_t tgt_SDL_GetModState(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(213, "SDL_GetModState");
+    fn_t fn = (fn_t)(tg_sdl2_host(212, "SDL_GetModState"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7316,7 +11992,7 @@ static uint64_t tgt_SDL_GetMouseFocus(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void * (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(214, "SDL_GetMouseFocus");
+    fn_t fn = (fn_t)(tg_sdl2_host(213, "SDL_GetMouseFocus"));
     void * r = fn();
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -7331,7 +12007,7 @@ static uint64_t tgt_SDL_GetMouseState(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef unsigned int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(215, "SDL_GetMouseState");
+    fn_t fn = (fn_t)(tg_sdl2_host(214, "SDL_GetMouseState"));
     unsigned int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -7342,7 +12018,7 @@ static uint64_t tgt_SDL_GetNumAllocations(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(216, "SDL_GetNumAllocations");
+    fn_t fn = (fn_t)(tg_sdl2_host(215, "SDL_GetNumAllocations"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7354,7 +12030,7 @@ static uint64_t tgt_SDL_GetNumAudioDevices(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(217, "SDL_GetNumAudioDevices");
+    fn_t fn = (fn_t)(tg_sdl2_host(216, "SDL_GetNumAudioDevices"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7365,7 +12041,7 @@ static uint64_t tgt_SDL_GetNumAudioDrivers(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(218, "SDL_GetNumAudioDrivers");
+    fn_t fn = (fn_t)(tg_sdl2_host(217, "SDL_GetNumAudioDrivers"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7377,7 +12053,7 @@ static uint64_t tgt_SDL_GetNumDisplayModes(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(219, "SDL_GetNumDisplayModes");
+    fn_t fn = (fn_t)(tg_sdl2_host(218, "SDL_GetNumDisplayModes"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7388,7 +12064,7 @@ static uint64_t tgt_SDL_GetNumRenderDrivers(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(220, "SDL_GetNumRenderDrivers");
+    fn_t fn = (fn_t)(tg_sdl2_host(219, "SDL_GetNumRenderDrivers"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7399,7 +12075,7 @@ static uint64_t tgt_SDL_GetNumTouchDevices(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(221, "SDL_GetNumTouchDevices");
+    fn_t fn = (fn_t)(tg_sdl2_host(220, "SDL_GetNumTouchDevices"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7411,7 +12087,7 @@ static uint64_t tgt_SDL_GetNumTouchFingers(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     long a0 = (long)tg_arg64(k, 0);
     typedef int (*fn_t)(long);
-    fn_t fn = (fn_t)tg_sdl2_host(222, "SDL_GetNumTouchFingers");
+    fn_t fn = (fn_t)(tg_sdl2_host(221, "SDL_GetNumTouchFingers"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7422,7 +12098,7 @@ static uint64_t tgt_SDL_GetNumVideoDisplays(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(223, "SDL_GetNumVideoDisplays");
+    fn_t fn = (fn_t)(tg_sdl2_host(222, "SDL_GetNumVideoDisplays"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7433,7 +12109,7 @@ static uint64_t tgt_SDL_GetNumVideoDrivers(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(224, "SDL_GetNumVideoDrivers");
+    fn_t fn = (fn_t)(tg_sdl2_host(223, "SDL_GetNumVideoDrivers"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7480,7 +12156,7 @@ static uint64_t tgt_SDL_GetOriginalMemoryFunctions(rl_ctx *c, uint8_t *mem)
         }
     }
     typedef void (*fn_t)(void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(225, "SDL_GetOriginalMemoryFunctions");
+    fn_t fn = (fn_t)(tg_sdl2_host(224, "SDL_GetOriginalMemoryFunctions"));
     fn(a0, a1, a2, a3);
     for (uint32_t j = 0; a0 && j < n0; j++) {
         {
@@ -7518,7 +12194,7 @@ static uint64_t tgt_SDL_GetPerformanceCounter(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef unsigned long (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(226, "SDL_GetPerformanceCounter");
+    fn_t fn = (fn_t)(tg_sdl2_host(225, "SDL_GetPerformanceCounter"));
     unsigned long r = fn();
     tg_i386_set_eax(k->c, (uint32_t)(uint64_t)r);
     tg_i386_set_edx(k->c, (uint32_t)((uint64_t)r >> 32));
@@ -7530,7 +12206,7 @@ static uint64_t tgt_SDL_GetPerformanceFrequency(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef unsigned long (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(227, "SDL_GetPerformanceFrequency");
+    fn_t fn = (fn_t)(tg_sdl2_host(226, "SDL_GetPerformanceFrequency"));
     unsigned long r = fn();
     tg_i386_set_eax(k->c, (uint32_t)(uint64_t)r);
     tg_i386_set_edx(k->c, (uint32_t)((uint64_t)r >> 32));
@@ -7543,7 +12219,7 @@ static uint64_t tgt_SDL_GetPixelFormatName(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void * (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(228, "SDL_GetPixelFormatName");
+    fn_t fn = (fn_t)(tg_sdl2_host(227, "SDL_GetPixelFormatName"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -7554,7 +12230,7 @@ static uint64_t tgt_SDL_GetPlatform(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void * (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(229, "SDL_GetPlatform");
+    fn_t fn = (fn_t)(tg_sdl2_host(228, "SDL_GetPlatform"));
     void * r = fn();
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -7567,7 +12243,7 @@ static uint64_t tgt_SDL_GetPointDisplayIndex(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(230, "SDL_GetPointDisplayIndex");
+    fn_t fn = (fn_t)(tg_sdl2_host(229, "SDL_GetPointDisplayIndex"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7582,7 +12258,7 @@ static uint64_t tgt_SDL_GetPowerInfo(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(231, "SDL_GetPowerInfo");
+    fn_t fn = (fn_t)(tg_sdl2_host(230, "SDL_GetPowerInfo"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7597,10 +12273,16 @@ static uint64_t tgt_SDL_GetPrefPath(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void * (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(232, "SDL_GetPrefPath");
+    fn_t fn = (fn_t)(tg_sdl2_host(231, "SDL_GetPrefPath"));
     void * r = fn(a0, a1);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
+}
+
+uint64_t tgh_SDL_GetPreferredLocales(rl_ctx *c, uint8_t *mem);
+static uint64_t tgt_SDL_GetPreferredLocales(rl_ctx *c, uint8_t *mem)
+{
+    return tgh_SDL_GetPreferredLocales(c, mem);
 }
 
 static uint64_t tgt_SDL_GetPrimarySelectionText(rl_ctx *c, uint8_t *mem)
@@ -7608,7 +12290,7 @@ static uint64_t tgt_SDL_GetPrimarySelectionText(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void * (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(233, "SDL_GetPrimarySelectionText");
+    fn_t fn = (fn_t)(tg_sdl2_host(233, "SDL_GetPrimarySelectionText"));
     void * r = fn();
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -7620,7 +12302,7 @@ static uint64_t tgt_SDL_GetQueuedAudioSize(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef unsigned int (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(234, "SDL_GetQueuedAudioSize");
+    fn_t fn = (fn_t)(tg_sdl2_host(234, "SDL_GetQueuedAudioSize"));
     unsigned int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -7640,7 +12322,7 @@ static uint64_t tgt_SDL_GetRGB(rl_ctx *c, uint8_t *mem)
     uint32_t g4 = tg_arg32(k, 16);
     void *a4 = tg_ptr(k, g4);
     typedef void (*fn_t)(unsigned int, void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(235, "SDL_GetRGB");
+    fn_t fn = (fn_t)(tg_sdl2_host(235, "SDL_GetRGB"));
     fn(a0, a1, a2, a3, a4);
     if (a1)
         tgm_SDL_PixelFormat_out(k, a1);
@@ -7663,7 +12345,7 @@ static uint64_t tgt_SDL_GetRGBA(rl_ctx *c, uint8_t *mem)
     uint32_t g5 = tg_arg32(k, 20);
     void *a5 = tg_ptr(k, g5);
     typedef void (*fn_t)(unsigned int, void *, void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(236, "SDL_GetRGBA");
+    fn_t fn = (fn_t)(tg_sdl2_host(236, "SDL_GetRGBA"));
     fn(a0, a1, a2, a3, a4, a5);
     if (a1)
         tgm_SDL_PixelFormat_out(k, a1);
@@ -7677,7 +12359,7 @@ static uint64_t tgt_SDL_GetRectDisplayIndex(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(237, "SDL_GetRectDisplayIndex");
+    fn_t fn = (fn_t)(tg_sdl2_host(237, "SDL_GetRectDisplayIndex"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7688,7 +12370,7 @@ static uint64_t tgt_SDL_GetRelativeMouseMode(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(238, "SDL_GetRelativeMouseMode");
+    fn_t fn = (fn_t)(tg_sdl2_host(238, "SDL_GetRelativeMouseMode"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7703,7 +12385,7 @@ static uint64_t tgt_SDL_GetRelativeMouseState(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef unsigned int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(239, "SDL_GetRelativeMouseState");
+    fn_t fn = (fn_t)(tg_sdl2_host(239, "SDL_GetRelativeMouseState"));
     unsigned int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -7718,7 +12400,7 @@ static uint64_t tgt_SDL_GetRenderDrawBlendMode(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(240, "SDL_GetRenderDrawBlendMode");
+    fn_t fn = (fn_t)(tg_sdl2_host(240, "SDL_GetRenderDrawBlendMode"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7739,7 +12421,7 @@ static uint64_t tgt_SDL_GetRenderDrawColor(rl_ctx *c, uint8_t *mem)
     uint32_t g4 = tg_arg32(k, 16);
     void *a4 = tg_ptr(k, g4);
     typedef int (*fn_t)(void *, void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(241, "SDL_GetRenderDrawColor");
+    fn_t fn = (fn_t)(tg_sdl2_host(241, "SDL_GetRenderDrawColor"));
     int r = fn(a0, a1, a2, a3, a4);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7757,7 +12439,7 @@ static uint64_t tgt_SDL_GetRenderDriverInfo(rl_ctx *c, uint8_t *mem)
         tgi_SDL_RendererInfo(k, a1 + 88 * j, g1 + 84 * j, NULL);
     }
     typedef int (*fn_t)(int, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(242, "SDL_GetRenderDriverInfo");
+    fn_t fn = (fn_t)(tg_sdl2_host(242, "SDL_GetRenderDriverInfo"));
     int r = fn(a0, a1);
     for (uint32_t j = 0; a1 && j < n1; j++) {
         tgo_SDL_RendererInfo(k, g1 + 84 * j, a1 + 88 * j);
@@ -7773,7 +12455,7 @@ static uint64_t tgt_SDL_GetRenderTarget(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GetRenderTarget");
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(243, "SDL_GetRenderTarget");
+    fn_t fn = (fn_t)(tg_sdl2_host(243, "SDL_GetRenderTarget"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -7786,7 +12468,7 @@ static uint64_t tgt_SDL_GetRenderer(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GetRenderer");
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(244, "SDL_GetRenderer");
+    fn_t fn = (fn_t)(tg_sdl2_host(244, "SDL_GetRenderer"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -7805,7 +12487,7 @@ static uint64_t tgt_SDL_GetRendererInfo(rl_ctx *c, uint8_t *mem)
         tgi_SDL_RendererInfo(k, a1 + 88 * j, g1 + 84 * j, NULL);
     }
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(245, "SDL_GetRendererInfo");
+    fn_t fn = (fn_t)(tg_sdl2_host(245, "SDL_GetRendererInfo"));
     int r = fn(a0, a1);
     for (uint32_t j = 0; a1 && j < n1; j++) {
         tgo_SDL_RendererInfo(k, g1 + 84 * j, a1 + 88 * j);
@@ -7825,7 +12507,7 @@ static uint64_t tgt_SDL_GetRendererOutputSize(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef int (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(246, "SDL_GetRendererOutputSize");
+    fn_t fn = (fn_t)(tg_sdl2_host(246, "SDL_GetRendererOutputSize"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7836,7 +12518,7 @@ static uint64_t tgt_SDL_GetRevision(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void * (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(247, "SDL_GetRevision");
+    fn_t fn = (fn_t)(tg_sdl2_host(247, "SDL_GetRevision"));
     void * r = fn();
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -7847,7 +12529,7 @@ static uint64_t tgt_SDL_GetRevisionNumber(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(248, "SDL_GetRevisionNumber");
+    fn_t fn = (fn_t)(tg_sdl2_host(248, "SDL_GetRevisionNumber"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7859,7 +12541,7 @@ static uint64_t tgt_SDL_GetScancodeFromKey(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(249, "SDL_GetScancodeFromKey");
+    fn_t fn = (fn_t)(tg_sdl2_host(249, "SDL_GetScancodeFromKey"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7872,7 +12554,7 @@ static uint64_t tgt_SDL_GetScancodeFromName(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(250, "SDL_GetScancodeFromName");
+    fn_t fn = (fn_t)(tg_sdl2_host(250, "SDL_GetScancodeFromName"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7884,7 +12566,7 @@ static uint64_t tgt_SDL_GetScancodeName(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(251, "SDL_GetScancodeName");
+    fn_t fn = (fn_t)(tg_sdl2_host(251, "SDL_GetScancodeName"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -7899,7 +12581,7 @@ static uint64_t tgt_SDL_GetShapedWindowMode(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(252, "SDL_GetShapedWindowMode");
+    fn_t fn = (fn_t)(tg_sdl2_host(252, "SDL_GetShapedWindowMode"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7914,7 +12596,7 @@ static uint64_t tgt_SDL_GetSurfaceAlphaMod(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(253, "SDL_GetSurfaceAlphaMod");
+    fn_t fn = (fn_t)(tg_sdl2_host(253, "SDL_GetSurfaceAlphaMod"));
     int r = fn(a0, a1);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -7931,7 +12613,7 @@ static uint64_t tgt_SDL_GetSurfaceBlendMode(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(254, "SDL_GetSurfaceBlendMode");
+    fn_t fn = (fn_t)(tg_sdl2_host(254, "SDL_GetSurfaceBlendMode"));
     int r = fn(a0, a1);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -7952,7 +12634,7 @@ static uint64_t tgt_SDL_GetSurfaceColorMod(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef int (*fn_t)(void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(255, "SDL_GetSurfaceColorMod");
+    fn_t fn = (fn_t)(tg_sdl2_host(255, "SDL_GetSurfaceColorMod"));
     int r = fn(a0, a1, a2, a3);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -7965,7 +12647,7 @@ static uint64_t tgt_SDL_GetSystemRAM(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(256, "SDL_GetSystemRAM");
+    fn_t fn = (fn_t)(tg_sdl2_host(256, "SDL_GetSystemRAM"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7980,7 +12662,7 @@ static uint64_t tgt_SDL_GetTextureAlphaMod(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(257, "SDL_GetTextureAlphaMod");
+    fn_t fn = (fn_t)(tg_sdl2_host(257, "SDL_GetTextureAlphaMod"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -7995,7 +12677,7 @@ static uint64_t tgt_SDL_GetTextureBlendMode(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(258, "SDL_GetTextureBlendMode");
+    fn_t fn = (fn_t)(tg_sdl2_host(258, "SDL_GetTextureBlendMode"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8014,7 +12696,7 @@ static uint64_t tgt_SDL_GetTextureColorMod(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef int (*fn_t)(void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(259, "SDL_GetTextureColorMod");
+    fn_t fn = (fn_t)(tg_sdl2_host(259, "SDL_GetTextureColorMod"));
     int r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8029,7 +12711,7 @@ static uint64_t tgt_SDL_GetTextureScaleMode(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(260, "SDL_GetTextureScaleMode");
+    fn_t fn = (fn_t)(tg_sdl2_host(260, "SDL_GetTextureScaleMode"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8042,7 +12724,7 @@ static uint64_t tgt_SDL_GetTextureUserData(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GetTextureUserData");
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(261, "SDL_GetTextureUserData");
+    fn_t fn = (fn_t)(tg_sdl2_host(261, "SDL_GetTextureUserData"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_GetTextureUserData"));
     return tg_end(k, 0);
@@ -8055,7 +12737,7 @@ static uint64_t tgt_SDL_GetThreadID(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GetThreadID");
     typedef unsigned long (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(262, "SDL_GetThreadID");
+    fn_t fn = (fn_t)(tg_sdl2_host(262, "SDL_GetThreadID"));
     unsigned long r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -8068,7 +12750,7 @@ static uint64_t tgt_SDL_GetThreadName(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GetThreadName");
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(263, "SDL_GetThreadName");
+    fn_t fn = (fn_t)(tg_sdl2_host(263, "SDL_GetThreadName"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -8079,7 +12761,7 @@ static uint64_t tgt_SDL_GetTicks(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef unsigned int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(264, "SDL_GetTicks");
+    fn_t fn = (fn_t)(tg_sdl2_host(264, "SDL_GetTicks"));
     unsigned int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -8090,7 +12772,7 @@ static uint64_t tgt_SDL_GetTicks64(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef unsigned long (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(265, "SDL_GetTicks64");
+    fn_t fn = (fn_t)(tg_sdl2_host(265, "SDL_GetTicks64"));
     unsigned long r = fn();
     tg_i386_set_eax(k->c, (uint32_t)(uint64_t)r);
     tg_i386_set_edx(k->c, (uint32_t)((uint64_t)r >> 32));
@@ -8103,7 +12785,7 @@ static uint64_t tgt_SDL_GetTouchDevice(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef long (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(266, "SDL_GetTouchDevice");
+    fn_t fn = (fn_t)(tg_sdl2_host(266, "SDL_GetTouchDevice"));
     long r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)(uint64_t)r);
     tg_i386_set_edx(k->c, (uint32_t)((uint64_t)r >> 32));
@@ -8116,9 +12798,22 @@ static uint64_t tgt_SDL_GetTouchDeviceType(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     long a0 = (long)tg_arg64(k, 0);
     typedef int (*fn_t)(long);
-    fn_t fn = (fn_t)tg_sdl2_host(267, "SDL_GetTouchDeviceType");
+    fn_t fn = (fn_t)(tg_sdl2_host(267, "SDL_GetTouchDeviceType"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgt_SDL_GetTouchFinger(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    long a0 = (long)tg_arg64(k, 0);
+    int a1 = (int)tg_sext(tg_arg32(k, 8), 4);
+    typedef void * (*fn_t)(long, int);
+    fn_t fn = (fn_t)(tg_sdl2_host(268, "SDL_GetTouchFinger"));
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tgm_SDL_Finger_out(k, r));
     return tg_end(k, 0);
 }
 
@@ -8128,7 +12823,7 @@ static uint64_t tgt_SDL_GetTouchName(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(268, "SDL_GetTouchName");
+    fn_t fn = (fn_t)(tg_sdl2_host(269, "SDL_GetTouchName"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -8141,7 +12836,7 @@ static uint64_t tgt_SDL_GetVersion(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(269, "SDL_GetVersion");
+    fn_t fn = (fn_t)(tg_sdl2_host(270, "SDL_GetVersion"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -8152,7 +12847,7 @@ static uint64_t tgt_SDL_GetVideoDriver(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(270, "SDL_GetVideoDriver");
+    fn_t fn = (fn_t)(tg_sdl2_host(271, "SDL_GetVideoDriver"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -8173,7 +12868,7 @@ static uint64_t tgt_SDL_GetWindowBordersSize(rl_ctx *c, uint8_t *mem)
     uint32_t g4 = tg_arg32(k, 16);
     void *a4 = tg_ptr(k, g4);
     typedef int (*fn_t)(void *, void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(271, "SDL_GetWindowBordersSize");
+    fn_t fn = (fn_t)(tg_sdl2_host(272, "SDL_GetWindowBordersSize"));
     int r = fn(a0, a1, a2, a3, a4);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8186,7 +12881,7 @@ static uint64_t tgt_SDL_GetWindowBrightness(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GetWindowBrightness");
     typedef float (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(272, "SDL_GetWindowBrightness");
+    fn_t fn = (fn_t)(tg_sdl2_host(273, "SDL_GetWindowBrightness"));
     float r = fn(a0);
     uint8_t x[10];
     tg_f64_to_x87((double)r, x);
@@ -8203,7 +12898,7 @@ static uint64_t tgt_SDL_GetWindowData(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void * (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(273, "SDL_GetWindowData");
+    fn_t fn = (fn_t)(tg_sdl2_host(274, "SDL_GetWindowData"));
     void * r = fn(a0, a1);
     tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_GetWindowData"));
     return tg_end(k, 0);
@@ -8216,7 +12911,7 @@ static uint64_t tgt_SDL_GetWindowDisplayIndex(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GetWindowDisplayIndex");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(274, "SDL_GetWindowDisplayIndex");
+    fn_t fn = (fn_t)(tg_sdl2_host(275, "SDL_GetWindowDisplayIndex"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8235,7 +12930,7 @@ static uint64_t tgt_SDL_GetWindowDisplayMode(rl_ctx *c, uint8_t *mem)
         tgi_SDL_DisplayMode(k, a1 + 24 * j, g1 + 20 * j, NULL);
     }
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(275, "SDL_GetWindowDisplayMode");
+    fn_t fn = (fn_t)(tg_sdl2_host(276, "SDL_GetWindowDisplayMode"));
     int r = fn(a0, a1);
     for (uint32_t j = 0; a1 && j < n1; j++) {
         tgo_SDL_DisplayMode(k, g1 + 20 * j, a1 + 24 * j);
@@ -8251,7 +12946,7 @@ static uint64_t tgt_SDL_GetWindowFlags(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GetWindowFlags");
     typedef unsigned int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(276, "SDL_GetWindowFlags");
+    fn_t fn = (fn_t)(tg_sdl2_host(277, "SDL_GetWindowFlags"));
     unsigned int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -8263,7 +12958,7 @@ static uint64_t tgt_SDL_GetWindowFromID(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void * (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(277, "SDL_GetWindowFromID");
+    fn_t fn = (fn_t)(tg_sdl2_host(278, "SDL_GetWindowFromID"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -8282,7 +12977,7 @@ static uint64_t tgt_SDL_GetWindowGammaRamp(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef int (*fn_t)(void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(278, "SDL_GetWindowGammaRamp");
+    fn_t fn = (fn_t)(tg_sdl2_host(279, "SDL_GetWindowGammaRamp"));
     int r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8295,7 +12990,7 @@ static uint64_t tgt_SDL_GetWindowGrab(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GetWindowGrab");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(279, "SDL_GetWindowGrab");
+    fn_t fn = (fn_t)(tg_sdl2_host(280, "SDL_GetWindowGrab"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8314,7 +13009,7 @@ static uint64_t tgt_SDL_GetWindowICCProfile(rl_ctx *c, uint8_t *mem)
         tg_st(a1 + 8 * j, 8, tg_ld(k->mem + g1 + 4 * j, 4));
     }
     typedef void * (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(280, "SDL_GetWindowICCProfile");
+    fn_t fn = (fn_t)(tg_sdl2_host(281, "SDL_GetWindowICCProfile"));
     void * r = fn(a0, a1);
     for (uint32_t j = 0; a1 && j < n1; j++) {
         tg_st(k->mem + g1 + 4 * j, 4, tg_ld(a1 + 8 * j, 8));
@@ -8330,7 +13025,7 @@ static uint64_t tgt_SDL_GetWindowID(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GetWindowID");
     typedef unsigned int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(281, "SDL_GetWindowID");
+    fn_t fn = (fn_t)(tg_sdl2_host(282, "SDL_GetWindowID"));
     unsigned int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -8343,7 +13038,7 @@ static uint64_t tgt_SDL_GetWindowKeyboardGrab(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GetWindowKeyboardGrab");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(282, "SDL_GetWindowKeyboardGrab");
+    fn_t fn = (fn_t)(tg_sdl2_host(283, "SDL_GetWindowKeyboardGrab"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8360,7 +13055,7 @@ static uint64_t tgt_SDL_GetWindowMaximumSize(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(283, "SDL_GetWindowMaximumSize");
+    fn_t fn = (fn_t)(tg_sdl2_host(284, "SDL_GetWindowMaximumSize"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -8376,7 +13071,7 @@ static uint64_t tgt_SDL_GetWindowMinimumSize(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(284, "SDL_GetWindowMinimumSize");
+    fn_t fn = (fn_t)(tg_sdl2_host(285, "SDL_GetWindowMinimumSize"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -8388,7 +13083,7 @@ static uint64_t tgt_SDL_GetWindowMouseGrab(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GetWindowMouseGrab");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(285, "SDL_GetWindowMouseGrab");
+    fn_t fn = (fn_t)(tg_sdl2_host(286, "SDL_GetWindowMouseGrab"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8401,7 +13096,7 @@ static uint64_t tgt_SDL_GetWindowMouseRect(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GetWindowMouseRect");
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(286, "SDL_GetWindowMouseRect");
+    fn_t fn = (fn_t)(tg_sdl2_host(287, "SDL_GetWindowMouseRect"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_GetWindowMouseRect"));
     return tg_end(k, 0);
@@ -8416,7 +13111,7 @@ static uint64_t tgt_SDL_GetWindowOpacity(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(287, "SDL_GetWindowOpacity");
+    fn_t fn = (fn_t)(tg_sdl2_host(288, "SDL_GetWindowOpacity"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8429,7 +13124,7 @@ static uint64_t tgt_SDL_GetWindowPixelFormat(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GetWindowPixelFormat");
     typedef unsigned int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(288, "SDL_GetWindowPixelFormat");
+    fn_t fn = (fn_t)(tg_sdl2_host(289, "SDL_GetWindowPixelFormat"));
     unsigned int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -8446,7 +13141,7 @@ static uint64_t tgt_SDL_GetWindowPosition(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(289, "SDL_GetWindowPosition");
+    fn_t fn = (fn_t)(tg_sdl2_host(290, "SDL_GetWindowPosition"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -8462,7 +13157,7 @@ static uint64_t tgt_SDL_GetWindowSize(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(290, "SDL_GetWindowSize");
+    fn_t fn = (fn_t)(tg_sdl2_host(291, "SDL_GetWindowSize"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -8478,7 +13173,7 @@ static uint64_t tgt_SDL_GetWindowSizeInPixels(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(291, "SDL_GetWindowSizeInPixels");
+    fn_t fn = (fn_t)(tg_sdl2_host(292, "SDL_GetWindowSizeInPixels"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -8490,7 +13185,7 @@ static uint64_t tgt_SDL_GetWindowSurface(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GetWindowSurface");
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(292, "SDL_GetWindowSurface");
+    fn_t fn = (fn_t)(tg_sdl2_host(293, "SDL_GetWindowSurface"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tgm_SDL_Surface_out(k, r));
     return tg_end(k, 0);
@@ -8503,7 +13198,7 @@ static uint64_t tgt_SDL_GetWindowTitle(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_GetWindowTitle");
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(293, "SDL_GetWindowTitle");
+    fn_t fn = (fn_t)(tg_sdl2_host(294, "SDL_GetWindowTitle"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -8514,7 +13209,7 @@ static uint64_t tgt_SDL_GetYUVConversionMode(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(294, "SDL_GetYUVConversionMode");
+    fn_t fn = (fn_t)(tg_sdl2_host(295, "SDL_GetYUVConversionMode"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8527,7 +13222,7 @@ static uint64_t tgt_SDL_GetYUVConversionModeForResolution(rl_ctx *c, uint8_t *me
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(295, "SDL_GetYUVConversionModeForResolution");
+    fn_t fn = (fn_t)(tg_sdl2_host(296, "SDL_GetYUVConversionModeForResolution"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8540,7 +13235,7 @@ static uint64_t tgt_SDL_HapticClose(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_HapticClose");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(296, "SDL_HapticClose");
+    fn_t fn = (fn_t)(tg_sdl2_host(297, "SDL_HapticClose"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -8553,7 +13248,7 @@ static uint64_t tgt_SDL_HapticDestroyEffect(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_HapticDestroyEffect");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(297, "SDL_HapticDestroyEffect");
+    fn_t fn = (fn_t)(tg_sdl2_host(298, "SDL_HapticDestroyEffect"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -8571,7 +13266,7 @@ static uint64_t tgt_SDL_HapticEffectSupported(rl_ctx *c, uint8_t *mem)
         tgi_SDL_HapticEffect(k, a1 + 72 * j, g1 + 68 * j, NULL);
     }
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(298, "SDL_HapticEffectSupported");
+    fn_t fn = (fn_t)(tg_sdl2_host(299, "SDL_HapticEffectSupported"));
     int r = fn(a0, a1);
     for (uint32_t j = 0; a1 && j < n1; j++) {
         tgo_SDL_HapticEffect(k, g1 + 68 * j, a1 + 72 * j);
@@ -8588,7 +13283,7 @@ static uint64_t tgt_SDL_HapticGetEffectStatus(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_HapticGetEffectStatus");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(299, "SDL_HapticGetEffectStatus");
+    fn_t fn = (fn_t)(tg_sdl2_host(300, "SDL_HapticGetEffectStatus"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8601,7 +13296,7 @@ static uint64_t tgt_SDL_HapticIndex(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_HapticIndex");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(300, "SDL_HapticIndex");
+    fn_t fn = (fn_t)(tg_sdl2_host(301, "SDL_HapticIndex"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8613,7 +13308,7 @@ static uint64_t tgt_SDL_HapticName(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(301, "SDL_HapticName");
+    fn_t fn = (fn_t)(tg_sdl2_host(302, "SDL_HapticName"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -8632,7 +13327,7 @@ static uint64_t tgt_SDL_HapticNewEffect(rl_ctx *c, uint8_t *mem)
         tgi_SDL_HapticEffect(k, a1 + 72 * j, g1 + 68 * j, NULL);
     }
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(302, "SDL_HapticNewEffect");
+    fn_t fn = (fn_t)(tg_sdl2_host(303, "SDL_HapticNewEffect"));
     int r = fn(a0, a1);
     for (uint32_t j = 0; a1 && j < n1; j++) {
         tgo_SDL_HapticEffect(k, g1 + 68 * j, a1 + 72 * j);
@@ -8648,7 +13343,7 @@ static uint64_t tgt_SDL_HapticNumAxes(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_HapticNumAxes");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(303, "SDL_HapticNumAxes");
+    fn_t fn = (fn_t)(tg_sdl2_host(304, "SDL_HapticNumAxes"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8661,7 +13356,7 @@ static uint64_t tgt_SDL_HapticNumEffects(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_HapticNumEffects");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(304, "SDL_HapticNumEffects");
+    fn_t fn = (fn_t)(tg_sdl2_host(305, "SDL_HapticNumEffects"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8674,7 +13369,7 @@ static uint64_t tgt_SDL_HapticNumEffectsPlaying(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_HapticNumEffectsPlaying");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(305, "SDL_HapticNumEffectsPlaying");
+    fn_t fn = (fn_t)(tg_sdl2_host(306, "SDL_HapticNumEffectsPlaying"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8686,7 +13381,7 @@ static uint64_t tgt_SDL_HapticOpen(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(306, "SDL_HapticOpen");
+    fn_t fn = (fn_t)(tg_sdl2_host(307, "SDL_HapticOpen"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -8699,7 +13394,7 @@ static uint64_t tgt_SDL_HapticOpenFromJoystick(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_HapticOpenFromJoystick");
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(307, "SDL_HapticOpenFromJoystick");
+    fn_t fn = (fn_t)(tg_sdl2_host(308, "SDL_HapticOpenFromJoystick"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -8710,7 +13405,7 @@ static uint64_t tgt_SDL_HapticOpenFromMouse(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void * (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(308, "SDL_HapticOpenFromMouse");
+    fn_t fn = (fn_t)(tg_sdl2_host(309, "SDL_HapticOpenFromMouse"));
     void * r = fn();
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -8722,7 +13417,7 @@ static uint64_t tgt_SDL_HapticOpened(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(309, "SDL_HapticOpened");
+    fn_t fn = (fn_t)(tg_sdl2_host(310, "SDL_HapticOpened"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8735,7 +13430,7 @@ static uint64_t tgt_SDL_HapticPause(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_HapticPause");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(310, "SDL_HapticPause");
+    fn_t fn = (fn_t)(tg_sdl2_host(311, "SDL_HapticPause"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8748,7 +13443,7 @@ static uint64_t tgt_SDL_HapticQuery(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_HapticQuery");
     typedef unsigned int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(311, "SDL_HapticQuery");
+    fn_t fn = (fn_t)(tg_sdl2_host(312, "SDL_HapticQuery"));
     unsigned int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -8761,7 +13456,7 @@ static uint64_t tgt_SDL_HapticRumbleInit(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_HapticRumbleInit");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(312, "SDL_HapticRumbleInit");
+    fn_t fn = (fn_t)(tg_sdl2_host(313, "SDL_HapticRumbleInit"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8778,7 +13473,7 @@ static uint64_t tgt_SDL_HapticRumblePlay(rl_ctx *c, uint8_t *mem)
     memcpy(&a1, &b1, 4);
     unsigned int a2 = (unsigned int)tg_arg32(k, 8);
     typedef int (*fn_t)(void *, float, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(313, "SDL_HapticRumblePlay");
+    fn_t fn = (fn_t)(tg_sdl2_host(314, "SDL_HapticRumblePlay"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8791,7 +13486,7 @@ static uint64_t tgt_SDL_HapticRumbleStop(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_HapticRumbleStop");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(314, "SDL_HapticRumbleStop");
+    fn_t fn = (fn_t)(tg_sdl2_host(315, "SDL_HapticRumbleStop"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8804,7 +13499,7 @@ static uint64_t tgt_SDL_HapticRumbleSupported(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_HapticRumbleSupported");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(315, "SDL_HapticRumbleSupported");
+    fn_t fn = (fn_t)(tg_sdl2_host(316, "SDL_HapticRumbleSupported"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8819,7 +13514,7 @@ static uint64_t tgt_SDL_HapticRunEffect(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     unsigned int a2 = (unsigned int)tg_arg32(k, 8);
     typedef int (*fn_t)(void *, int, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(316, "SDL_HapticRunEffect");
+    fn_t fn = (fn_t)(tg_sdl2_host(317, "SDL_HapticRunEffect"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8833,7 +13528,7 @@ static uint64_t tgt_SDL_HapticSetAutocenter(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_HapticSetAutocenter");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(317, "SDL_HapticSetAutocenter");
+    fn_t fn = (fn_t)(tg_sdl2_host(318, "SDL_HapticSetAutocenter"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8847,7 +13542,7 @@ static uint64_t tgt_SDL_HapticSetGain(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_HapticSetGain");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(318, "SDL_HapticSetGain");
+    fn_t fn = (fn_t)(tg_sdl2_host(319, "SDL_HapticSetGain"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8860,7 +13555,7 @@ static uint64_t tgt_SDL_HapticStopAll(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_HapticStopAll");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(319, "SDL_HapticStopAll");
+    fn_t fn = (fn_t)(tg_sdl2_host(320, "SDL_HapticStopAll"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8874,7 +13569,7 @@ static uint64_t tgt_SDL_HapticStopEffect(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_HapticStopEffect");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(320, "SDL_HapticStopEffect");
+    fn_t fn = (fn_t)(tg_sdl2_host(321, "SDL_HapticStopEffect"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8887,7 +13582,7 @@ static uint64_t tgt_SDL_HapticUnpause(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_HapticUnpause");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(321, "SDL_HapticUnpause");
+    fn_t fn = (fn_t)(tg_sdl2_host(322, "SDL_HapticUnpause"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8907,7 +13602,7 @@ static uint64_t tgt_SDL_HapticUpdateEffect(rl_ctx *c, uint8_t *mem)
         tgi_SDL_HapticEffect(k, a2 + 72 * j, g2 + 68 * j, NULL);
     }
     typedef int (*fn_t)(void *, int, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(322, "SDL_HapticUpdateEffect");
+    fn_t fn = (fn_t)(tg_sdl2_host(323, "SDL_HapticUpdateEffect"));
     int r = fn(a0, a1, a2);
     for (uint32_t j = 0; a2 && j < n2; j++) {
         tgo_SDL_HapticEffect(k, g2 + 68 * j, a2 + 72 * j);
@@ -8921,7 +13616,7 @@ static uint64_t tgt_SDL_Has3DNow(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(323, "SDL_Has3DNow");
+    fn_t fn = (fn_t)(tg_sdl2_host(324, "SDL_Has3DNow"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8932,7 +13627,7 @@ static uint64_t tgt_SDL_HasARMSIMD(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(324, "SDL_HasARMSIMD");
+    fn_t fn = (fn_t)(tg_sdl2_host(325, "SDL_HasARMSIMD"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8943,7 +13638,7 @@ static uint64_t tgt_SDL_HasAVX(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(325, "SDL_HasAVX");
+    fn_t fn = (fn_t)(tg_sdl2_host(326, "SDL_HasAVX"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8954,7 +13649,7 @@ static uint64_t tgt_SDL_HasAVX2(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(326, "SDL_HasAVX2");
+    fn_t fn = (fn_t)(tg_sdl2_host(327, "SDL_HasAVX2"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8965,7 +13660,7 @@ static uint64_t tgt_SDL_HasAVX512F(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(327, "SDL_HasAVX512F");
+    fn_t fn = (fn_t)(tg_sdl2_host(328, "SDL_HasAVX512F"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8976,7 +13671,7 @@ static uint64_t tgt_SDL_HasAltiVec(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(328, "SDL_HasAltiVec");
+    fn_t fn = (fn_t)(tg_sdl2_host(329, "SDL_HasAltiVec"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -8987,7 +13682,7 @@ static uint64_t tgt_SDL_HasClipboardText(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(329, "SDL_HasClipboardText");
+    fn_t fn = (fn_t)(tg_sdl2_host(330, "SDL_HasClipboardText"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9000,7 +13695,7 @@ static uint64_t tgt_SDL_HasColorKey(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tgm_SDL_Surface_in(k, g0);
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(330, "SDL_HasColorKey");
+    fn_t fn = (fn_t)(tg_sdl2_host(331, "SDL_HasColorKey"));
     int r = fn(a0);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -9014,7 +13709,7 @@ static uint64_t tgt_SDL_HasEvent(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef int (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(331, "SDL_HasEvent");
+    fn_t fn = (fn_t)(tg_sdl2_host(332, "SDL_HasEvent"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9027,7 +13722,7 @@ static uint64_t tgt_SDL_HasEvents(rl_ctx *c, uint8_t *mem)
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     typedef int (*fn_t)(unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(332, "SDL_HasEvents");
+    fn_t fn = (fn_t)(tg_sdl2_host(333, "SDL_HasEvents"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9042,7 +13737,7 @@ static uint64_t tgt_SDL_HasIntersection(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(333, "SDL_HasIntersection");
+    fn_t fn = (fn_t)(tg_sdl2_host(334, "SDL_HasIntersection"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9057,7 +13752,7 @@ static uint64_t tgt_SDL_HasIntersectionF(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(334, "SDL_HasIntersectionF");
+    fn_t fn = (fn_t)(tg_sdl2_host(335, "SDL_HasIntersectionF"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9068,7 +13763,7 @@ static uint64_t tgt_SDL_HasLASX(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(335, "SDL_HasLASX");
+    fn_t fn = (fn_t)(tg_sdl2_host(336, "SDL_HasLASX"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9079,7 +13774,7 @@ static uint64_t tgt_SDL_HasLSX(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(336, "SDL_HasLSX");
+    fn_t fn = (fn_t)(tg_sdl2_host(337, "SDL_HasLSX"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9090,7 +13785,7 @@ static uint64_t tgt_SDL_HasMMX(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(337, "SDL_HasMMX");
+    fn_t fn = (fn_t)(tg_sdl2_host(338, "SDL_HasMMX"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9101,7 +13796,7 @@ static uint64_t tgt_SDL_HasNEON(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(338, "SDL_HasNEON");
+    fn_t fn = (fn_t)(tg_sdl2_host(339, "SDL_HasNEON"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9112,7 +13807,7 @@ static uint64_t tgt_SDL_HasPrimarySelectionText(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(339, "SDL_HasPrimarySelectionText");
+    fn_t fn = (fn_t)(tg_sdl2_host(340, "SDL_HasPrimarySelectionText"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9123,7 +13818,7 @@ static uint64_t tgt_SDL_HasRDTSC(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(340, "SDL_HasRDTSC");
+    fn_t fn = (fn_t)(tg_sdl2_host(341, "SDL_HasRDTSC"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9134,7 +13829,7 @@ static uint64_t tgt_SDL_HasSSE(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(341, "SDL_HasSSE");
+    fn_t fn = (fn_t)(tg_sdl2_host(342, "SDL_HasSSE"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9145,7 +13840,7 @@ static uint64_t tgt_SDL_HasSSE2(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(342, "SDL_HasSSE2");
+    fn_t fn = (fn_t)(tg_sdl2_host(343, "SDL_HasSSE2"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9156,7 +13851,7 @@ static uint64_t tgt_SDL_HasSSE3(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(343, "SDL_HasSSE3");
+    fn_t fn = (fn_t)(tg_sdl2_host(344, "SDL_HasSSE3"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9167,7 +13862,7 @@ static uint64_t tgt_SDL_HasSSE41(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(344, "SDL_HasSSE41");
+    fn_t fn = (fn_t)(tg_sdl2_host(345, "SDL_HasSSE41"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9178,7 +13873,7 @@ static uint64_t tgt_SDL_HasSSE42(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(345, "SDL_HasSSE42");
+    fn_t fn = (fn_t)(tg_sdl2_host(346, "SDL_HasSSE42"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9189,7 +13884,7 @@ static uint64_t tgt_SDL_HasScreenKeyboardSupport(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(346, "SDL_HasScreenKeyboardSupport");
+    fn_t fn = (fn_t)(tg_sdl2_host(347, "SDL_HasScreenKeyboardSupport"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9202,7 +13897,7 @@ static uint64_t tgt_SDL_HasSurfaceRLE(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tgm_SDL_Surface_in(k, g0);
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(347, "SDL_HasSurfaceRLE");
+    fn_t fn = (fn_t)(tg_sdl2_host(348, "SDL_HasSurfaceRLE"));
     int r = fn(a0);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -9217,7 +13912,7 @@ static uint64_t tgt_SDL_HasWindowSurface(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_HasWindowSurface");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(348, "SDL_HasWindowSurface");
+    fn_t fn = (fn_t)(tg_sdl2_host(349, "SDL_HasWindowSurface"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9230,7 +13925,7 @@ static uint64_t tgt_SDL_HideWindow(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_HideWindow");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(349, "SDL_HideWindow");
+    fn_t fn = (fn_t)(tg_sdl2_host(350, "SDL_HideWindow"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -9241,7 +13936,7 @@ static uint64_t tgt_SDL_Init(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef int (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(350, "SDL_Init");
+    fn_t fn = (fn_t)(tg_sdl2_host(351, "SDL_Init"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9253,7 +13948,7 @@ static uint64_t tgt_SDL_InitSubSystem(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef int (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(351, "SDL_InitSubSystem");
+    fn_t fn = (fn_t)(tg_sdl2_host(352, "SDL_InitSubSystem"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9270,7 +13965,7 @@ static uint64_t tgt_SDL_IntersectFRect(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef int (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(352, "SDL_IntersectFRect");
+    fn_t fn = (fn_t)(tg_sdl2_host(353, "SDL_IntersectFRect"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9291,7 +13986,7 @@ static uint64_t tgt_SDL_IntersectFRectAndLine(rl_ctx *c, uint8_t *mem)
     uint32_t g4 = tg_arg32(k, 16);
     void *a4 = tg_ptr(k, g4);
     typedef int (*fn_t)(void *, void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(353, "SDL_IntersectFRectAndLine");
+    fn_t fn = (fn_t)(tg_sdl2_host(354, "SDL_IntersectFRectAndLine"));
     int r = fn(a0, a1, a2, a3, a4);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9308,7 +14003,7 @@ static uint64_t tgt_SDL_IntersectRect(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef int (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(354, "SDL_IntersectRect");
+    fn_t fn = (fn_t)(tg_sdl2_host(355, "SDL_IntersectRect"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9329,7 +14024,7 @@ static uint64_t tgt_SDL_IntersectRectAndLine(rl_ctx *c, uint8_t *mem)
     uint32_t g4 = tg_arg32(k, 16);
     void *a4 = tg_ptr(k, g4);
     typedef int (*fn_t)(void *, void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(355, "SDL_IntersectRectAndLine");
+    fn_t fn = (fn_t)(tg_sdl2_host(356, "SDL_IntersectRectAndLine"));
     int r = fn(a0, a1, a2, a3, a4);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9341,7 +14036,7 @@ static uint64_t tgt_SDL_IsGameController(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(356, "SDL_IsGameController");
+    fn_t fn = (fn_t)(tg_sdl2_host(357, "SDL_IsGameController"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9354,7 +14049,7 @@ static uint64_t tgt_SDL_IsScreenKeyboardShown(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_IsScreenKeyboardShown");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(357, "SDL_IsScreenKeyboardShown");
+    fn_t fn = (fn_t)(tg_sdl2_host(358, "SDL_IsScreenKeyboardShown"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9365,7 +14060,7 @@ static uint64_t tgt_SDL_IsScreenSaverEnabled(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(358, "SDL_IsScreenSaverEnabled");
+    fn_t fn = (fn_t)(tg_sdl2_host(359, "SDL_IsScreenSaverEnabled"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9378,7 +14073,7 @@ static uint64_t tgt_SDL_IsShapedWindow(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_IsShapedWindow");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(359, "SDL_IsShapedWindow");
+    fn_t fn = (fn_t)(tg_sdl2_host(360, "SDL_IsShapedWindow"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9389,7 +14084,7 @@ static uint64_t tgt_SDL_IsTablet(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(360, "SDL_IsTablet");
+    fn_t fn = (fn_t)(tg_sdl2_host(361, "SDL_IsTablet"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9400,7 +14095,7 @@ static uint64_t tgt_SDL_IsTextInputActive(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(361, "SDL_IsTextInputActive");
+    fn_t fn = (fn_t)(tg_sdl2_host(362, "SDL_IsTextInputActive"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9411,7 +14106,7 @@ static uint64_t tgt_SDL_IsTextInputShown(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(362, "SDL_IsTextInputShown");
+    fn_t fn = (fn_t)(tg_sdl2_host(363, "SDL_IsTextInputShown"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9426,7 +14121,7 @@ static uint64_t tgt_SDL_JoystickAttachVirtual(rl_ctx *c, uint8_t *mem)
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     typedef int (*fn_t)(int, int, int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(363, "SDL_JoystickAttachVirtual");
+    fn_t fn = (fn_t)(tg_sdl2_host(364, "SDL_JoystickAttachVirtual"));
     int r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9443,7 +14138,7 @@ static uint64_t tgt_SDL_JoystickAttachVirtualEx(rl_ctx *c, uint8_t *mem)
         tgi_SDL_VirtualJoystickDesc(k, a0 + 88 * j, g0 + 56 * j, NULL);
     }
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(364, "SDL_JoystickAttachVirtualEx");
+    fn_t fn = (fn_t)(tg_sdl2_host(365, "SDL_JoystickAttachVirtualEx"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9456,7 +14151,7 @@ static uint64_t tgt_SDL_JoystickClose(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_JoystickClose");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(365, "SDL_JoystickClose");
+    fn_t fn = (fn_t)(tg_sdl2_host(366, "SDL_JoystickClose"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -9468,7 +14163,7 @@ static uint64_t tgt_SDL_JoystickCurrentPowerLevel(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_JoystickCurrentPowerLevel");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(366, "SDL_JoystickCurrentPowerLevel");
+    fn_t fn = (fn_t)(tg_sdl2_host(367, "SDL_JoystickCurrentPowerLevel"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9480,7 +14175,7 @@ static uint64_t tgt_SDL_JoystickDetachVirtual(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(367, "SDL_JoystickDetachVirtual");
+    fn_t fn = (fn_t)(tg_sdl2_host(368, "SDL_JoystickDetachVirtual"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9492,7 +14187,7 @@ static uint64_t tgt_SDL_JoystickEventState(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(368, "SDL_JoystickEventState");
+    fn_t fn = (fn_t)(tg_sdl2_host(369, "SDL_JoystickEventState"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9504,7 +14199,7 @@ static uint64_t tgt_SDL_JoystickFromInstanceID(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(369, "SDL_JoystickFromInstanceID");
+    fn_t fn = (fn_t)(tg_sdl2_host(370, "SDL_JoystickFromInstanceID"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -9516,7 +14211,7 @@ static uint64_t tgt_SDL_JoystickFromPlayerIndex(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(370, "SDL_JoystickFromPlayerIndex");
+    fn_t fn = (fn_t)(tg_sdl2_host(371, "SDL_JoystickFromPlayerIndex"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -9529,7 +14224,7 @@ static uint64_t tgt_SDL_JoystickGetAttached(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_JoystickGetAttached");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(371, "SDL_JoystickGetAttached");
+    fn_t fn = (fn_t)(tg_sdl2_host(372, "SDL_JoystickGetAttached"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9543,7 +14238,7 @@ static uint64_t tgt_SDL_JoystickGetAxis(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_JoystickGetAxis");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef short (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(372, "SDL_JoystickGetAxis");
+    fn_t fn = (fn_t)(tg_sdl2_host(373, "SDL_JoystickGetAxis"));
     short r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 2));
     return tg_end(k, 0);
@@ -9559,7 +14254,7 @@ static uint64_t tgt_SDL_JoystickGetAxisInitialState(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef int (*fn_t)(void *, int, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(373, "SDL_JoystickGetAxisInitialState");
+    fn_t fn = (fn_t)(tg_sdl2_host(374, "SDL_JoystickGetAxisInitialState"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9577,7 +14272,7 @@ static uint64_t tgt_SDL_JoystickGetBall(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef int (*fn_t)(void *, int, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(374, "SDL_JoystickGetBall");
+    fn_t fn = (fn_t)(tg_sdl2_host(375, "SDL_JoystickGetBall"));
     int r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9591,7 +14286,7 @@ static uint64_t tgt_SDL_JoystickGetButton(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_JoystickGetButton");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef unsigned char (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(375, "SDL_JoystickGetButton");
+    fn_t fn = (fn_t)(tg_sdl2_host(376, "SDL_JoystickGetButton"));
     unsigned char r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffu));
     return tg_end(k, 0);
@@ -9603,7 +14298,7 @@ static uint64_t tgt_SDL_JoystickGetDeviceGUID(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef tgv69 (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(376, "SDL_JoystickGetDeviceGUID");
+    fn_t fn = (fn_t)(tg_sdl2_host(377, "SDL_JoystickGetDeviceGUID"));
     tgv69 r = fn(a0);
     uint32_t ret = tg_arg32(k, 0);
     tg_put(k, ret, &r, 16);
@@ -9617,7 +14312,7 @@ static uint64_t tgt_SDL_JoystickGetDeviceInstanceID(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(377, "SDL_JoystickGetDeviceInstanceID");
+    fn_t fn = (fn_t)(tg_sdl2_host(378, "SDL_JoystickGetDeviceInstanceID"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9629,7 +14324,7 @@ static uint64_t tgt_SDL_JoystickGetDevicePlayerIndex(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(378, "SDL_JoystickGetDevicePlayerIndex");
+    fn_t fn = (fn_t)(tg_sdl2_host(379, "SDL_JoystickGetDevicePlayerIndex"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9641,7 +14336,7 @@ static uint64_t tgt_SDL_JoystickGetDeviceProduct(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef unsigned short (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(379, "SDL_JoystickGetDeviceProduct");
+    fn_t fn = (fn_t)(tg_sdl2_host(380, "SDL_JoystickGetDeviceProduct"));
     unsigned short r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffu));
     return tg_end(k, 0);
@@ -9653,7 +14348,7 @@ static uint64_t tgt_SDL_JoystickGetDeviceProductVersion(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef unsigned short (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(380, "SDL_JoystickGetDeviceProductVersion");
+    fn_t fn = (fn_t)(tg_sdl2_host(381, "SDL_JoystickGetDeviceProductVersion"));
     unsigned short r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffu));
     return tg_end(k, 0);
@@ -9665,7 +14360,7 @@ static uint64_t tgt_SDL_JoystickGetDeviceType(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(381, "SDL_JoystickGetDeviceType");
+    fn_t fn = (fn_t)(tg_sdl2_host(382, "SDL_JoystickGetDeviceType"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9677,7 +14372,7 @@ static uint64_t tgt_SDL_JoystickGetDeviceVendor(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef unsigned short (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(382, "SDL_JoystickGetDeviceVendor");
+    fn_t fn = (fn_t)(tg_sdl2_host(383, "SDL_JoystickGetDeviceVendor"));
     unsigned short r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffu));
     return tg_end(k, 0);
@@ -9690,7 +14385,7 @@ static uint64_t tgt_SDL_JoystickGetFirmwareVersion(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_JoystickGetFirmwareVersion");
     typedef unsigned short (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(383, "SDL_JoystickGetFirmwareVersion");
+    fn_t fn = (fn_t)(tg_sdl2_host(384, "SDL_JoystickGetFirmwareVersion"));
     unsigned short r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffu));
     return tg_end(k, 0);
@@ -9703,7 +14398,7 @@ static uint64_t tgt_SDL_JoystickGetGUID(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 4);
     void *a0 = tg_unhandle(g0, "SDL_JoystickGetGUID");
     typedef tgv69 (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(384, "SDL_JoystickGetGUID");
+    fn_t fn = (fn_t)(tg_sdl2_host(385, "SDL_JoystickGetGUID"));
     tgv69 r = fn(a0);
     uint32_t ret = tg_arg32(k, 0);
     tg_put(k, ret, &r, 16);
@@ -9718,7 +14413,7 @@ static uint64_t tgt_SDL_JoystickGetGUIDFromString(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 4);
     void *a0 = tg_ptr(k, g0);
     typedef tgv69 (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(385, "SDL_JoystickGetGUIDFromString");
+    fn_t fn = (fn_t)(tg_sdl2_host(386, "SDL_JoystickGetGUIDFromString"));
     tgv69 r = fn(a0);
     uint32_t ret = tg_arg32(k, 0);
     tg_put(k, ret, &r, 16);
@@ -9736,7 +14431,7 @@ static uint64_t tgt_SDL_JoystickGetGUIDString(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     int a2 = (int)tg_sext(tg_arg32(k, 20), 4);
     typedef void (*fn_t)(tgv69, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(386, "SDL_JoystickGetGUIDString");
+    fn_t fn = (fn_t)(tg_sdl2_host(387, "SDL_JoystickGetGUIDString"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -9749,7 +14444,7 @@ static uint64_t tgt_SDL_JoystickGetHat(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_JoystickGetHat");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef unsigned char (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(387, "SDL_JoystickGetHat");
+    fn_t fn = (fn_t)(tg_sdl2_host(388, "SDL_JoystickGetHat"));
     unsigned char r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffu));
     return tg_end(k, 0);
@@ -9762,7 +14457,7 @@ static uint64_t tgt_SDL_JoystickGetPlayerIndex(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_JoystickGetPlayerIndex");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(388, "SDL_JoystickGetPlayerIndex");
+    fn_t fn = (fn_t)(tg_sdl2_host(389, "SDL_JoystickGetPlayerIndex"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9775,7 +14470,7 @@ static uint64_t tgt_SDL_JoystickGetProduct(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_JoystickGetProduct");
     typedef unsigned short (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(389, "SDL_JoystickGetProduct");
+    fn_t fn = (fn_t)(tg_sdl2_host(390, "SDL_JoystickGetProduct"));
     unsigned short r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffu));
     return tg_end(k, 0);
@@ -9788,7 +14483,7 @@ static uint64_t tgt_SDL_JoystickGetProductVersion(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_JoystickGetProductVersion");
     typedef unsigned short (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(390, "SDL_JoystickGetProductVersion");
+    fn_t fn = (fn_t)(tg_sdl2_host(391, "SDL_JoystickGetProductVersion"));
     unsigned short r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffu));
     return tg_end(k, 0);
@@ -9801,7 +14496,7 @@ static uint64_t tgt_SDL_JoystickGetSerial(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_JoystickGetSerial");
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(391, "SDL_JoystickGetSerial");
+    fn_t fn = (fn_t)(tg_sdl2_host(392, "SDL_JoystickGetSerial"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -9814,7 +14509,7 @@ static uint64_t tgt_SDL_JoystickGetType(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_JoystickGetType");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(392, "SDL_JoystickGetType");
+    fn_t fn = (fn_t)(tg_sdl2_host(393, "SDL_JoystickGetType"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9827,7 +14522,7 @@ static uint64_t tgt_SDL_JoystickGetVendor(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_JoystickGetVendor");
     typedef unsigned short (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(393, "SDL_JoystickGetVendor");
+    fn_t fn = (fn_t)(tg_sdl2_host(394, "SDL_JoystickGetVendor"));
     unsigned short r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffu));
     return tg_end(k, 0);
@@ -9840,7 +14535,7 @@ static uint64_t tgt_SDL_JoystickHasLED(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_JoystickHasLED");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(394, "SDL_JoystickHasLED");
+    fn_t fn = (fn_t)(tg_sdl2_host(395, "SDL_JoystickHasLED"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9853,7 +14548,7 @@ static uint64_t tgt_SDL_JoystickHasRumble(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_JoystickHasRumble");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(395, "SDL_JoystickHasRumble");
+    fn_t fn = (fn_t)(tg_sdl2_host(396, "SDL_JoystickHasRumble"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9866,7 +14561,7 @@ static uint64_t tgt_SDL_JoystickHasRumbleTriggers(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_JoystickHasRumbleTriggers");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(396, "SDL_JoystickHasRumbleTriggers");
+    fn_t fn = (fn_t)(tg_sdl2_host(397, "SDL_JoystickHasRumbleTriggers"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9879,7 +14574,7 @@ static uint64_t tgt_SDL_JoystickInstanceID(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_JoystickInstanceID");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(397, "SDL_JoystickInstanceID");
+    fn_t fn = (fn_t)(tg_sdl2_host(398, "SDL_JoystickInstanceID"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9892,7 +14587,7 @@ static uint64_t tgt_SDL_JoystickIsHaptic(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_JoystickIsHaptic");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(398, "SDL_JoystickIsHaptic");
+    fn_t fn = (fn_t)(tg_sdl2_host(399, "SDL_JoystickIsHaptic"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9904,7 +14599,7 @@ static uint64_t tgt_SDL_JoystickIsVirtual(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(399, "SDL_JoystickIsVirtual");
+    fn_t fn = (fn_t)(tg_sdl2_host(400, "SDL_JoystickIsVirtual"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9917,7 +14612,7 @@ static uint64_t tgt_SDL_JoystickName(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_JoystickName");
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(400, "SDL_JoystickName");
+    fn_t fn = (fn_t)(tg_sdl2_host(401, "SDL_JoystickName"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -9929,7 +14624,7 @@ static uint64_t tgt_SDL_JoystickNameForIndex(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(401, "SDL_JoystickNameForIndex");
+    fn_t fn = (fn_t)(tg_sdl2_host(402, "SDL_JoystickNameForIndex"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -9942,7 +14637,7 @@ static uint64_t tgt_SDL_JoystickNumAxes(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_JoystickNumAxes");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(402, "SDL_JoystickNumAxes");
+    fn_t fn = (fn_t)(tg_sdl2_host(403, "SDL_JoystickNumAxes"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9955,7 +14650,7 @@ static uint64_t tgt_SDL_JoystickNumBalls(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_JoystickNumBalls");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(403, "SDL_JoystickNumBalls");
+    fn_t fn = (fn_t)(tg_sdl2_host(404, "SDL_JoystickNumBalls"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9968,7 +14663,7 @@ static uint64_t tgt_SDL_JoystickNumButtons(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_JoystickNumButtons");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(404, "SDL_JoystickNumButtons");
+    fn_t fn = (fn_t)(tg_sdl2_host(405, "SDL_JoystickNumButtons"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9981,7 +14676,7 @@ static uint64_t tgt_SDL_JoystickNumHats(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_JoystickNumHats");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(405, "SDL_JoystickNumHats");
+    fn_t fn = (fn_t)(tg_sdl2_host(406, "SDL_JoystickNumHats"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -9993,7 +14688,7 @@ static uint64_t tgt_SDL_JoystickOpen(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(406, "SDL_JoystickOpen");
+    fn_t fn = (fn_t)(tg_sdl2_host(407, "SDL_JoystickOpen"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -10006,7 +14701,7 @@ static uint64_t tgt_SDL_JoystickPath(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_JoystickPath");
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(407, "SDL_JoystickPath");
+    fn_t fn = (fn_t)(tg_sdl2_host(408, "SDL_JoystickPath"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -10018,7 +14713,7 @@ static uint64_t tgt_SDL_JoystickPathForIndex(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(408, "SDL_JoystickPathForIndex");
+    fn_t fn = (fn_t)(tg_sdl2_host(409, "SDL_JoystickPathForIndex"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -10034,7 +14729,7 @@ static uint64_t tgt_SDL_JoystickRumble(rl_ctx *c, uint8_t *mem)
     unsigned short a2 = (unsigned short)(tg_arg32(k, 8) & 0xffffu);
     unsigned int a3 = (unsigned int)tg_arg32(k, 12);
     typedef int (*fn_t)(void *, unsigned short, unsigned short, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(409, "SDL_JoystickRumble");
+    fn_t fn = (fn_t)(tg_sdl2_host(410, "SDL_JoystickRumble"));
     int r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -10050,7 +14745,7 @@ static uint64_t tgt_SDL_JoystickRumbleTriggers(rl_ctx *c, uint8_t *mem)
     unsigned short a2 = (unsigned short)(tg_arg32(k, 8) & 0xffffu);
     unsigned int a3 = (unsigned int)tg_arg32(k, 12);
     typedef int (*fn_t)(void *, unsigned short, unsigned short, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(410, "SDL_JoystickRumbleTriggers");
+    fn_t fn = (fn_t)(tg_sdl2_host(411, "SDL_JoystickRumbleTriggers"));
     int r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -10066,7 +14761,7 @@ static uint64_t tgt_SDL_JoystickSendEffect(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(411, "SDL_JoystickSendEffect");
+    fn_t fn = (fn_t)(tg_sdl2_host(412, "SDL_JoystickSendEffect"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -10082,7 +14777,7 @@ static uint64_t tgt_SDL_JoystickSetLED(rl_ctx *c, uint8_t *mem)
     unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
     unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
     typedef int (*fn_t)(void *, unsigned char, unsigned char, unsigned char);
-    fn_t fn = (fn_t)tg_sdl2_host(412, "SDL_JoystickSetLED");
+    fn_t fn = (fn_t)(tg_sdl2_host(413, "SDL_JoystickSetLED"));
     int r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -10096,7 +14791,7 @@ static uint64_t tgt_SDL_JoystickSetPlayerIndex(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_JoystickSetPlayerIndex");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(413, "SDL_JoystickSetPlayerIndex");
+    fn_t fn = (fn_t)(tg_sdl2_host(414, "SDL_JoystickSetPlayerIndex"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -10110,7 +14805,7 @@ static uint64_t tgt_SDL_JoystickSetVirtualAxis(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     short a2 = (short)tg_sext(tg_arg32(k, 8), 2);
     typedef int (*fn_t)(void *, int, short);
-    fn_t fn = (fn_t)tg_sdl2_host(414, "SDL_JoystickSetVirtualAxis");
+    fn_t fn = (fn_t)(tg_sdl2_host(415, "SDL_JoystickSetVirtualAxis"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -10125,7 +14820,7 @@ static uint64_t tgt_SDL_JoystickSetVirtualButton(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
     typedef int (*fn_t)(void *, int, unsigned char);
-    fn_t fn = (fn_t)tg_sdl2_host(415, "SDL_JoystickSetVirtualButton");
+    fn_t fn = (fn_t)(tg_sdl2_host(416, "SDL_JoystickSetVirtualButton"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -10140,7 +14835,7 @@ static uint64_t tgt_SDL_JoystickSetVirtualHat(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
     typedef int (*fn_t)(void *, int, unsigned char);
-    fn_t fn = (fn_t)tg_sdl2_host(416, "SDL_JoystickSetVirtualHat");
+    fn_t fn = (fn_t)(tg_sdl2_host(417, "SDL_JoystickSetVirtualHat"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -10151,7 +14846,7 @@ static uint64_t tgt_SDL_JoystickUpdate(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(417, "SDL_JoystickUpdate");
+    fn_t fn = (fn_t)(tg_sdl2_host(418, "SDL_JoystickUpdate"));
     fn();
     return tg_end(k, 0);
 }
@@ -10163,7 +14858,7 @@ static uint64_t tgt_SDL_LinuxSetThreadPriority(rl_ctx *c, uint8_t *mem)
     long a0 = (long)tg_arg64(k, 0);
     int a1 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(long, int);
-    fn_t fn = (fn_t)tg_sdl2_host(418, "SDL_LinuxSetThreadPriority");
+    fn_t fn = (fn_t)(tg_sdl2_host(419, "SDL_LinuxSetThreadPriority"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -10177,7 +14872,7 @@ static uint64_t tgt_SDL_LinuxSetThreadPriorityAndPolicy(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 8), 4);
     int a2 = (int)tg_sext(tg_arg32(k, 12), 4);
     typedef int (*fn_t)(long, int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(419, "SDL_LinuxSetThreadPriorityAndPolicy");
+    fn_t fn = (fn_t)(tg_sdl2_host(420, "SDL_LinuxSetThreadPriorityAndPolicy"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -10191,7 +14886,7 @@ static uint64_t tgt_SDL_LoadBMP_RW(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_LoadBMP_RW");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void * (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(420, "SDL_LoadBMP_RW");
+    fn_t fn = (fn_t)(tg_sdl2_host(421, "SDL_LoadBMP_RW"));
     void * r = fn(a0, a1);
     tg_i386_set_eax(k->c, tgm_SDL_Surface_out(k, r));
     return tg_end(k, 0);
@@ -10205,7 +14900,7 @@ static uint64_t tgt_SDL_LoadDollarTemplates(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 8);
     void *a1 = tg_unhandle(g1, "SDL_LoadDollarTemplates");
     typedef int (*fn_t)(long, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(421, "SDL_LoadDollarTemplates");
+    fn_t fn = (fn_t)(tg_sdl2_host(422, "SDL_LoadDollarTemplates"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -10224,7 +14919,7 @@ static uint64_t tgt_SDL_LoadFile(rl_ctx *c, uint8_t *mem)
         tg_st(a1 + 8 * j, 8, tg_ld(k->mem + g1 + 4 * j, 4));
     }
     typedef void * (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(422, "SDL_LoadFile");
+    fn_t fn = (fn_t)(tg_sdl2_host(423, "SDL_LoadFile"));
     void * r = fn(a0, a1);
     for (uint32_t j = 0; a1 && j < n1; j++) {
         tg_st(k->mem + g1 + 4 * j, 4, tg_ld(a1 + 8 * j, 8));
@@ -10247,7 +14942,7 @@ static uint64_t tgt_SDL_LoadFile_RW(rl_ctx *c, uint8_t *mem)
     }
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void * (*fn_t)(void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(423, "SDL_LoadFile_RW");
+    fn_t fn = (fn_t)(tg_sdl2_host(424, "SDL_LoadFile_RW"));
     void * r = fn(a0, a1, a2);
     for (uint32_t j = 0; a1 && j < n1; j++) {
         tg_st(k->mem + g1 + 4 * j, 4, tg_ld(a1 + 8 * j, 8));
@@ -10265,7 +14960,7 @@ static uint64_t tgt_SDL_LoadFunction(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void * (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(424, "SDL_LoadFunction");
+    fn_t fn = (fn_t)(tg_sdl2_host(425, "SDL_LoadFunction"));
     void * r = fn(a0, a1);
     tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_LoadFunction"));
     return tg_end(k, 0);
@@ -10278,7 +14973,7 @@ static uint64_t tgt_SDL_LoadObject(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(425, "SDL_LoadObject");
+    fn_t fn = (fn_t)(tg_sdl2_host(426, "SDL_LoadObject"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_LoadObject"));
     return tg_end(k, 0);
@@ -10309,7 +15004,7 @@ static uint64_t tgt_SDL_LoadWAV_RW(rl_ctx *c, uint8_t *mem)
     uint32_t g4 = tg_arg32(k, 16);
     void *a4 = tg_ptr(k, g4);
     typedef void * (*fn_t)(void *, int, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(426, "SDL_LoadWAV_RW");
+    fn_t fn = (fn_t)(tg_sdl2_host(427, "SDL_LoadWAV_RW"));
     void * r = fn(a0, a1, a2, a3, a4);
     for (uint32_t j = 0; a2 && j < n2; j++) {
         tgo_SDL_AudioSpec(k, g2 + 24 * j, a2 + 32 * j);
@@ -10332,7 +15027,7 @@ static uint64_t tgt_SDL_LockAudio(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(427, "SDL_LockAudio");
+    fn_t fn = (fn_t)(tg_sdl2_host(428, "SDL_LockAudio"));
     fn();
     return tg_end(k, 0);
 }
@@ -10343,7 +15038,7 @@ static uint64_t tgt_SDL_LockAudioDevice(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(428, "SDL_LockAudioDevice");
+    fn_t fn = (fn_t)(tg_sdl2_host(429, "SDL_LockAudioDevice"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -10353,7 +15048,7 @@ static uint64_t tgt_SDL_LockJoysticks(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(429, "SDL_LockJoysticks");
+    fn_t fn = (fn_t)(tg_sdl2_host(430, "SDL_LockJoysticks"));
     fn();
     return tg_end(k, 0);
 }
@@ -10365,7 +15060,7 @@ static uint64_t tgt_SDL_LockMutex(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_LockMutex");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(430, "SDL_LockMutex");
+    fn_t fn = (fn_t)(tg_sdl2_host(431, "SDL_LockMutex"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -10376,7 +15071,7 @@ static uint64_t tgt_SDL_LockSensors(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(431, "SDL_LockSensors");
+    fn_t fn = (fn_t)(tg_sdl2_host(432, "SDL_LockSensors"));
     fn();
     return tg_end(k, 0);
 }
@@ -10388,7 +15083,7 @@ static uint64_t tgt_SDL_LockSurface(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tgm_SDL_Surface_in(k, g0);
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(432, "SDL_LockSurface");
+    fn_t fn = (fn_t)(tg_sdl2_host(433, "SDL_LockSurface"));
     int r = fn(a0);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -10416,7 +15111,7 @@ static uint64_t tgt_SDL_LockTexture(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef int (*fn_t)(void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(433, "SDL_LockTexture");
+    fn_t fn = (fn_t)(tg_sdl2_host(434, "SDL_LockTexture"));
     int r = fn(a0, a1, a2, a3);
     for (uint32_t j = 0; a2 && j < n2; j++) {
         {
@@ -10447,7 +15142,7 @@ static uint64_t tgt_SDL_LockTextureToSurface(rl_ctx *c, uint8_t *mem)
         }
     }
     typedef int (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(434, "SDL_LockTextureToSurface");
+    fn_t fn = (fn_t)(tg_sdl2_host(435, "SDL_LockTextureToSurface"));
     int r = fn(a0, a1, a2);
     for (uint32_t j = 0; a2 && j < n2; j++) {
         {
@@ -10458,6 +15153,30 @@ static uint64_t tgt_SDL_LockTextureToSurface(rl_ctx *c, uint8_t *mem)
     }
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
+}
+
+uint64_t tgh_SDL_Log(rl_ctx *c, uint8_t *mem);
+static uint64_t tgt_SDL_Log(rl_ctx *c, uint8_t *mem)
+{
+    return tgh_SDL_Log(c, mem);
+}
+
+uint64_t tgh_SDL_LogCritical(rl_ctx *c, uint8_t *mem);
+static uint64_t tgt_SDL_LogCritical(rl_ctx *c, uint8_t *mem)
+{
+    return tgh_SDL_LogCritical(c, mem);
+}
+
+uint64_t tgh_SDL_LogDebug(rl_ctx *c, uint8_t *mem);
+static uint64_t tgt_SDL_LogDebug(rl_ctx *c, uint8_t *mem)
+{
+    return tgh_SDL_LogDebug(c, mem);
+}
+
+uint64_t tgh_SDL_LogError(rl_ctx *c, uint8_t *mem);
+static uint64_t tgt_SDL_LogError(rl_ctx *c, uint8_t *mem)
+{
+    return tgh_SDL_LogError(c, mem);
 }
 
 static uint64_t tgt_SDL_LogGetOutputFunction(rl_ctx *c, uint8_t *mem)
@@ -10483,7 +15202,7 @@ static uint64_t tgt_SDL_LogGetOutputFunction(rl_ctx *c, uint8_t *mem)
         }
     }
     typedef void (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(435, "SDL_LogGetOutputFunction");
+    fn_t fn = (fn_t)(tg_sdl2_host(440, "SDL_LogGetOutputFunction"));
     fn(a0, a1);
     for (uint32_t j = 0; a0 && j < n0; j++) {
         {
@@ -10508,26 +15227,28 @@ static uint64_t tgt_SDL_LogGetPriority(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(436, "SDL_LogGetPriority");
+    fn_t fn = (fn_t)(tg_sdl2_host(441, "SDL_LogGetPriority"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
 }
 
+uint64_t tgh_SDL_LogInfo(rl_ctx *c, uint8_t *mem);
+static uint64_t tgt_SDL_LogInfo(rl_ctx *c, uint8_t *mem)
+{
+    return tgh_SDL_LogInfo(c, mem);
+}
+
+uint64_t tgh_SDL_LogMessage(rl_ctx *c, uint8_t *mem);
+static uint64_t tgt_SDL_LogMessage(rl_ctx *c, uint8_t *mem)
+{
+    return tgh_SDL_LogMessage(c, mem);
+}
+
+uint64_t tgh_SDL_LogMessageV(rl_ctx *c, uint8_t *mem);
 static uint64_t tgt_SDL_LogMessageV(rl_ctx *c, uint8_t *mem)
 {
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
-    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
-    uint32_t g2 = tg_arg32(k, 8);
-    void *a2 = tg_ptr(k, g2);
-    uint32_t g3 = tg_arg32(k, 12);
-    void *a3 = tg_ptr(k, g3);
-    typedef void (*fn_t)(int, int, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(437, "SDL_LogMessageV");
-    fn(a0, a1, a2, a3);
-    return tg_end(k, 0);
+    return tgh_SDL_LogMessageV(c, mem);
 }
 
 static uint64_t tgt_SDL_LogResetPriorities(rl_ctx *c, uint8_t *mem)
@@ -10535,7 +15256,7 @@ static uint64_t tgt_SDL_LogResetPriorities(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(438, "SDL_LogResetPriorities");
+    fn_t fn = (fn_t)(tg_sdl2_host(445, "SDL_LogResetPriorities"));
     fn();
     return tg_end(k, 0);
 }
@@ -10546,7 +15267,7 @@ static uint64_t tgt_SDL_LogSetAllPriority(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(439, "SDL_LogSetAllPriority");
+    fn_t fn = (fn_t)(tg_sdl2_host(446, "SDL_LogSetAllPriority"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -10560,7 +15281,7 @@ static uint64_t tgt_SDL_LogSetOutputFunction(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(440, "SDL_LogSetOutputFunction");
+    fn_t fn = (fn_t)(tg_sdl2_host(447, "SDL_LogSetOutputFunction"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -10572,9 +15293,21 @@ static uint64_t tgt_SDL_LogSetPriority(rl_ctx *c, uint8_t *mem)
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void (*fn_t)(int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(441, "SDL_LogSetPriority");
+    fn_t fn = (fn_t)(tg_sdl2_host(448, "SDL_LogSetPriority"));
     fn(a0, a1);
     return tg_end(k, 0);
+}
+
+uint64_t tgh_SDL_LogVerbose(rl_ctx *c, uint8_t *mem);
+static uint64_t tgt_SDL_LogVerbose(rl_ctx *c, uint8_t *mem)
+{
+    return tgh_SDL_LogVerbose(c, mem);
+}
+
+uint64_t tgh_SDL_LogWarn(rl_ctx *c, uint8_t *mem);
+static uint64_t tgt_SDL_LogWarn(rl_ctx *c, uint8_t *mem)
+{
+    return tgh_SDL_LogWarn(c, mem);
 }
 
 static uint64_t tgt_SDL_LowerBlit(rl_ctx *c, uint8_t *mem)
@@ -10590,7 +15323,7 @@ static uint64_t tgt_SDL_LowerBlit(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef int (*fn_t)(void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(442, "SDL_LowerBlit");
+    fn_t fn = (fn_t)(tg_sdl2_host(451, "SDL_LowerBlit"));
     int r = fn(a0, a1, a2, a3);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -10613,7 +15346,7 @@ static uint64_t tgt_SDL_LowerBlitScaled(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef int (*fn_t)(void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(443, "SDL_LowerBlitScaled");
+    fn_t fn = (fn_t)(tg_sdl2_host(452, "SDL_LowerBlitScaled"));
     int r = fn(a0, a1, a2, a3);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -10633,7 +15366,7 @@ static uint64_t tgt_SDL_MapRGB(rl_ctx *c, uint8_t *mem)
     unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
     unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
     typedef unsigned int (*fn_t)(void *, unsigned char, unsigned char, unsigned char);
-    fn_t fn = (fn_t)tg_sdl2_host(444, "SDL_MapRGB");
+    fn_t fn = (fn_t)(tg_sdl2_host(453, "SDL_MapRGB"));
     unsigned int r = fn(a0, a1, a2, a3);
     if (a0)
         tgm_SDL_PixelFormat_out(k, a0);
@@ -10652,7 +15385,7 @@ static uint64_t tgt_SDL_MapRGBA(rl_ctx *c, uint8_t *mem)
     unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
     unsigned char a4 = (unsigned char)(tg_arg32(k, 16) & 0xffu);
     typedef unsigned int (*fn_t)(void *, unsigned char, unsigned char, unsigned char, unsigned char);
-    fn_t fn = (fn_t)tg_sdl2_host(445, "SDL_MapRGBA");
+    fn_t fn = (fn_t)(tg_sdl2_host(454, "SDL_MapRGBA"));
     unsigned int r = fn(a0, a1, a2, a3, a4);
     if (a0)
         tgm_SDL_PixelFormat_out(k, a0);
@@ -10670,7 +15403,7 @@ static uint64_t tgt_SDL_MasksToPixelFormatEnum(rl_ctx *c, uint8_t *mem)
     unsigned int a3 = (unsigned int)tg_arg32(k, 12);
     unsigned int a4 = (unsigned int)tg_arg32(k, 16);
     typedef unsigned int (*fn_t)(int, unsigned int, unsigned int, unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(446, "SDL_MasksToPixelFormatEnum");
+    fn_t fn = (fn_t)(tg_sdl2_host(455, "SDL_MasksToPixelFormatEnum"));
     unsigned int r = fn(a0, a1, a2, a3, a4);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -10683,7 +15416,7 @@ static uint64_t tgt_SDL_MaximizeWindow(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_MaximizeWindow");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(447, "SDL_MaximizeWindow");
+    fn_t fn = (fn_t)(tg_sdl2_host(456, "SDL_MaximizeWindow"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -10693,7 +15426,7 @@ static uint64_t tgt_SDL_MemoryBarrierAcquireFunction(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(448, "SDL_MemoryBarrierAcquireFunction");
+    fn_t fn = (fn_t)(tg_sdl2_host(457, "SDL_MemoryBarrierAcquireFunction"));
     fn();
     return tg_end(k, 0);
 }
@@ -10703,7 +15436,7 @@ static uint64_t tgt_SDL_MemoryBarrierReleaseFunction(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(449, "SDL_MemoryBarrierReleaseFunction");
+    fn_t fn = (fn_t)(tg_sdl2_host(458, "SDL_MemoryBarrierReleaseFunction"));
     fn();
     return tg_end(k, 0);
 }
@@ -10715,7 +15448,7 @@ static uint64_t tgt_SDL_Metal_CreateView(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_Metal_CreateView");
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(450, "SDL_Metal_CreateView");
+    fn_t fn = (fn_t)(tg_sdl2_host(459, "SDL_Metal_CreateView"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_Metal_CreateView"));
     return tg_end(k, 0);
@@ -10728,7 +15461,7 @@ static uint64_t tgt_SDL_Metal_DestroyView(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(451, "SDL_Metal_DestroyView");
+    fn_t fn = (fn_t)(tg_sdl2_host(460, "SDL_Metal_DestroyView"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -10744,7 +15477,7 @@ static uint64_t tgt_SDL_Metal_GetDrawableSize(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(452, "SDL_Metal_GetDrawableSize");
+    fn_t fn = (fn_t)(tg_sdl2_host(461, "SDL_Metal_GetDrawableSize"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -10756,7 +15489,7 @@ static uint64_t tgt_SDL_Metal_GetLayer(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(453, "SDL_Metal_GetLayer");
+    fn_t fn = (fn_t)(tg_sdl2_host(462, "SDL_Metal_GetLayer"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_Metal_GetLayer"));
     return tg_end(k, 0);
@@ -10769,7 +15502,7 @@ static uint64_t tgt_SDL_MinimizeWindow(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_MinimizeWindow");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(454, "SDL_MinimizeWindow");
+    fn_t fn = (fn_t)(tg_sdl2_host(463, "SDL_MinimizeWindow"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -10785,7 +15518,7 @@ static uint64_t tgt_SDL_MixAudio(rl_ctx *c, uint8_t *mem)
     unsigned int a2 = (unsigned int)tg_arg32(k, 8);
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     typedef void (*fn_t)(void *, void *, unsigned int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(455, "SDL_MixAudio");
+    fn_t fn = (fn_t)(tg_sdl2_host(464, "SDL_MixAudio"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -10802,7 +15535,7 @@ static uint64_t tgt_SDL_MixAudioFormat(rl_ctx *c, uint8_t *mem)
     unsigned int a3 = (unsigned int)tg_arg32(k, 12);
     int a4 = (int)tg_sext(tg_arg32(k, 16), 4);
     typedef void (*fn_t)(void *, void *, unsigned short, unsigned int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(456, "SDL_MixAudioFormat");
+    fn_t fn = (fn_t)(tg_sdl2_host(465, "SDL_MixAudioFormat"));
     fn(a0, a1, a2, a3, a4);
     return tg_end(k, 0);
 }
@@ -10812,7 +15545,7 @@ static uint64_t tgt_SDL_MouseIsHaptic(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(457, "SDL_MouseIsHaptic");
+    fn_t fn = (fn_t)(tg_sdl2_host(466, "SDL_MouseIsHaptic"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -10829,7 +15562,7 @@ static uint64_t tgt_SDL_NewAudioStream(rl_ctx *c, uint8_t *mem)
     unsigned char a4 = (unsigned char)(tg_arg32(k, 16) & 0xffu);
     int a5 = (int)tg_sext(tg_arg32(k, 20), 4);
     typedef void * (*fn_t)(unsigned short, unsigned char, int, unsigned short, unsigned char, int);
-    fn_t fn = (fn_t)tg_sdl2_host(458, "SDL_NewAudioStream");
+    fn_t fn = (fn_t)(tg_sdl2_host(467, "SDL_NewAudioStream"));
     void * r = fn(a0, a1, a2, a3, a4, a5);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -10840,7 +15573,7 @@ static uint64_t tgt_SDL_NumHaptics(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(459, "SDL_NumHaptics");
+    fn_t fn = (fn_t)(tg_sdl2_host(468, "SDL_NumHaptics"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -10851,7 +15584,7 @@ static uint64_t tgt_SDL_NumJoysticks(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(460, "SDL_NumJoysticks");
+    fn_t fn = (fn_t)(tg_sdl2_host(469, "SDL_NumJoysticks"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -10862,7 +15595,7 @@ static uint64_t tgt_SDL_NumSensors(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(461, "SDL_NumSensors");
+    fn_t fn = (fn_t)(tg_sdl2_host(470, "SDL_NumSensors"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -10873,7 +15606,7 @@ static uint64_t tgt_SDL_OnApplicationDidBecomeActive(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(462, "SDL_OnApplicationDidBecomeActive");
+    fn_t fn = (fn_t)(tg_sdl2_host(471, "SDL_OnApplicationDidBecomeActive"));
     fn();
     return tg_end(k, 0);
 }
@@ -10883,7 +15616,7 @@ static uint64_t tgt_SDL_OnApplicationDidEnterBackground(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(463, "SDL_OnApplicationDidEnterBackground");
+    fn_t fn = (fn_t)(tg_sdl2_host(472, "SDL_OnApplicationDidEnterBackground"));
     fn();
     return tg_end(k, 0);
 }
@@ -10893,7 +15626,7 @@ static uint64_t tgt_SDL_OnApplicationDidReceiveMemoryWarning(rl_ctx *c, uint8_t 
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(464, "SDL_OnApplicationDidReceiveMemoryWarning");
+    fn_t fn = (fn_t)(tg_sdl2_host(473, "SDL_OnApplicationDidReceiveMemoryWarning"));
     fn();
     return tg_end(k, 0);
 }
@@ -10903,7 +15636,7 @@ static uint64_t tgt_SDL_OnApplicationWillEnterForeground(rl_ctx *c, uint8_t *mem
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(465, "SDL_OnApplicationWillEnterForeground");
+    fn_t fn = (fn_t)(tg_sdl2_host(474, "SDL_OnApplicationWillEnterForeground"));
     fn();
     return tg_end(k, 0);
 }
@@ -10913,7 +15646,7 @@ static uint64_t tgt_SDL_OnApplicationWillResignActive(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(466, "SDL_OnApplicationWillResignActive");
+    fn_t fn = (fn_t)(tg_sdl2_host(475, "SDL_OnApplicationWillResignActive"));
     fn();
     return tg_end(k, 0);
 }
@@ -10923,7 +15656,7 @@ static uint64_t tgt_SDL_OnApplicationWillTerminate(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(467, "SDL_OnApplicationWillTerminate");
+    fn_t fn = (fn_t)(tg_sdl2_host(476, "SDL_OnApplicationWillTerminate"));
     fn();
     return tg_end(k, 0);
 }
@@ -10945,7 +15678,7 @@ static uint64_t tgt_SDL_OpenAudio(rl_ctx *c, uint8_t *mem)
         tgi_SDL_AudioSpec(k, a1 + 32 * j, g1 + 24 * j, NULL);
     }
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(468, "SDL_OpenAudio");
+    fn_t fn = (fn_t)(tg_sdl2_host(477, "SDL_OpenAudio"));
     int r = fn(a0, a1);
     for (uint32_t j = 0; a0 && j < n0; j++) {
         tgo_SDL_AudioSpec(k, g0 + 24 * j, a0 + 32 * j);
@@ -10978,7 +15711,7 @@ static uint64_t tgt_SDL_OpenAudioDevice(rl_ctx *c, uint8_t *mem)
     }
     int a4 = (int)tg_sext(tg_arg32(k, 16), 4);
     typedef unsigned int (*fn_t)(void *, int, void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(469, "SDL_OpenAudioDevice");
+    fn_t fn = (fn_t)(tg_sdl2_host(478, "SDL_OpenAudioDevice"));
     unsigned int r = fn(a0, a1, a2, a3, a4);
     for (uint32_t j = 0; a3 && j < n3; j++) {
         tgo_SDL_AudioSpec(k, g3 + 24 * j, a3 + 32 * j);
@@ -10994,7 +15727,7 @@ static uint64_t tgt_SDL_OpenURL(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(470, "SDL_OpenURL");
+    fn_t fn = (fn_t)(tg_sdl2_host(479, "SDL_OpenURL"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11006,7 +15739,7 @@ static uint64_t tgt_SDL_PauseAudio(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(471, "SDL_PauseAudio");
+    fn_t fn = (fn_t)(tg_sdl2_host(480, "SDL_PauseAudio"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -11018,7 +15751,7 @@ static uint64_t tgt_SDL_PauseAudioDevice(rl_ctx *c, uint8_t *mem)
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void (*fn_t)(unsigned int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(472, "SDL_PauseAudioDevice");
+    fn_t fn = (fn_t)(tg_sdl2_host(481, "SDL_PauseAudioDevice"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -11038,7 +15771,7 @@ static uint64_t tgt_SDL_PeepEvents(rl_ctx *c, uint8_t *mem)
     unsigned int a3 = (unsigned int)tg_arg32(k, 12);
     unsigned int a4 = (unsigned int)tg_arg32(k, 16);
     typedef int (*fn_t)(void *, int, int, unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(473, "SDL_PeepEvents");
+    fn_t fn = (fn_t)(tg_sdl2_host(482, "SDL_PeepEvents"));
     int r = fn(a0, a1, a2, a3, a4);
     for (uint32_t j = 0; a0 && j < n0; j++) {
         tgo_SDL_Event(k, g0 + 56 * j, a0 + 56 * j);
@@ -11063,38 +15796,8 @@ static uint64_t tgt_SDL_PixelFormatEnumToMasks(rl_ctx *c, uint8_t *mem)
     uint32_t g5 = tg_arg32(k, 20);
     void *a5 = tg_ptr(k, g5);
     typedef int (*fn_t)(unsigned int, void *, void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(474, "SDL_PixelFormatEnumToMasks");
+    fn_t fn = (fn_t)(tg_sdl2_host(483, "SDL_PixelFormatEnumToMasks"));
     int r = fn(a0, a1, a2, a3, a4, a5);
-    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_PointInFRect(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t g0 = tg_arg32(k, 0);
-    void *a0 = tg_ptr(k, g0);
-    uint32_t g1 = tg_arg32(k, 4);
-    void *a1 = tg_ptr(k, g1);
-    typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(475, "SDL_PointInFRect");
-    int r = fn(a0, a1);
-    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_PointInRect(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t g0 = tg_arg32(k, 0);
-    void *a0 = tg_ptr(k, g0);
-    uint32_t g1 = tg_arg32(k, 4);
-    void *a1 = tg_ptr(k, g1);
-    typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(476, "SDL_PointInRect");
-    int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
 }
@@ -11107,7 +15810,7 @@ static uint64_t tgt_SDL_PollEvent(rl_ctx *c, uint8_t *mem)
     uint32_t n0 = 1;
     uint8_t *a0 = g0 ? tg_alloc(k, (size_t)n0 * 56) : NULL;
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(477, "SDL_PollEvent");
+    fn_t fn = (fn_t)(tg_sdl2_host(484, "SDL_PollEvent"));
     int r = fn(a0);
     for (uint32_t j = 0; a0 && j < n0; j++) {
         tgo_SDL_Event(k, g0 + 56 * j, a0 + 56 * j);
@@ -11131,7 +15834,7 @@ static uint64_t tgt_SDL_PremultiplyAlpha(rl_ctx *c, uint8_t *mem)
     void *a6 = tg_ptr(k, g6);
     int a7 = (int)tg_sext(tg_arg32(k, 28), 4);
     typedef int (*fn_t)(int, int, unsigned int, void *, int, unsigned int, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(478, "SDL_PremultiplyAlpha");
+    fn_t fn = (fn_t)(tg_sdl2_host(485, "SDL_PremultiplyAlpha"));
     int r = fn(a0, a1, a2, a3, a4, a5, a6, a7);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11142,7 +15845,7 @@ static uint64_t tgt_SDL_PumpEvents(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(479, "SDL_PumpEvents");
+    fn_t fn = (fn_t)(tg_sdl2_host(486, "SDL_PumpEvents"));
     fn();
     return tg_end(k, 0);
 }
@@ -11158,7 +15861,7 @@ static uint64_t tgt_SDL_PushEvent(rl_ctx *c, uint8_t *mem)
         tgi_SDL_Event(k, a0 + 56 * j, g0 + 56 * j, NULL);
     }
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(480, "SDL_PushEvent");
+    fn_t fn = (fn_t)(tg_sdl2_host(487, "SDL_PushEvent"));
     int r = fn(a0);
     for (uint32_t j = 0; a0 && j < n0; j++) {
         tgo_SDL_Event(k, g0 + 56 * j, a0 + 56 * j);
@@ -11182,7 +15885,7 @@ static uint64_t tgt_SDL_QueryTexture(rl_ctx *c, uint8_t *mem)
     uint32_t g4 = tg_arg32(k, 16);
     void *a4 = tg_ptr(k, g4);
     typedef int (*fn_t)(void *, void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(481, "SDL_QueryTexture");
+    fn_t fn = (fn_t)(tg_sdl2_host(488, "SDL_QueryTexture"));
     int r = fn(a0, a1, a2, a3, a4);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11197,7 +15900,7 @@ static uint64_t tgt_SDL_QueueAudio(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned int a2 = (unsigned int)tg_arg32(k, 8);
     typedef int (*fn_t)(unsigned int, void *, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(482, "SDL_QueueAudio");
+    fn_t fn = (fn_t)(tg_sdl2_host(489, "SDL_QueueAudio"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11208,7 +15911,7 @@ static uint64_t tgt_SDL_Quit(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(483, "SDL_Quit");
+    fn_t fn = (fn_t)(tg_sdl2_host(490, "SDL_Quit"));
     fn();
     return tg_end(k, 0);
 }
@@ -11219,7 +15922,7 @@ static uint64_t tgt_SDL_QuitSubSystem(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(484, "SDL_QuitSubSystem");
+    fn_t fn = (fn_t)(tg_sdl2_host(491, "SDL_QuitSubSystem"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -11232,10 +15935,16 @@ static uint64_t tgt_SDL_RWFromConstMem(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_ptr(k, g0);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void * (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(485, "SDL_RWFromConstMem");
+    fn_t fn = (fn_t)(tg_sdl2_host(492, "SDL_RWFromConstMem"));
     void * r = fn(a0, a1);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
+}
+
+uint64_t tgh_SDL_RWFromFP(rl_ctx *c, uint8_t *mem);
+static uint64_t tgt_SDL_RWFromFP(rl_ctx *c, uint8_t *mem)
+{
+    return tgh_SDL_RWFromFP(c, mem);
 }
 
 static uint64_t tgt_SDL_RWFromFile(rl_ctx *c, uint8_t *mem)
@@ -11247,7 +15956,7 @@ static uint64_t tgt_SDL_RWFromFile(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void * (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(486, "SDL_RWFromFile");
+    fn_t fn = (fn_t)(tg_sdl2_host(494, "SDL_RWFromFile"));
     void * r = fn(a0, a1);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -11261,7 +15970,7 @@ static uint64_t tgt_SDL_RWFromMem(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_ptr(k, g0);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void * (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(487, "SDL_RWFromMem");
+    fn_t fn = (fn_t)(tg_sdl2_host(495, "SDL_RWFromMem"));
     void * r = fn(a0, a1);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -11274,7 +15983,7 @@ static uint64_t tgt_SDL_RWclose(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_RWclose");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(488, "SDL_RWclose");
+    fn_t fn = (fn_t)(tg_sdl2_host(496, "SDL_RWclose"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11291,7 +16000,7 @@ static uint64_t tgt_SDL_RWread(rl_ctx *c, uint8_t *mem)
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     unsigned long a3 = (unsigned long)tg_arg32(k, 12);
     typedef unsigned long (*fn_t)(void *, void *, unsigned long, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(489, "SDL_RWread");
+    fn_t fn = (fn_t)(tg_sdl2_host(497, "SDL_RWread"));
     unsigned long r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -11306,7 +16015,7 @@ static uint64_t tgt_SDL_RWseek(rl_ctx *c, uint8_t *mem)
     long a1 = (long)tg_arg64(k, 4);
     int a2 = (int)tg_sext(tg_arg32(k, 12), 4);
     typedef long (*fn_t)(void *, long, int);
-    fn_t fn = (fn_t)tg_sdl2_host(490, "SDL_RWseek");
+    fn_t fn = (fn_t)(tg_sdl2_host(498, "SDL_RWseek"));
     long r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)(uint64_t)r);
     tg_i386_set_edx(k->c, (uint32_t)((uint64_t)r >> 32));
@@ -11320,7 +16029,7 @@ static uint64_t tgt_SDL_RWsize(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_RWsize");
     typedef long (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(491, "SDL_RWsize");
+    fn_t fn = (fn_t)(tg_sdl2_host(499, "SDL_RWsize"));
     long r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)(uint64_t)r);
     tg_i386_set_edx(k->c, (uint32_t)((uint64_t)r >> 32));
@@ -11334,7 +16043,7 @@ static uint64_t tgt_SDL_RWtell(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_RWtell");
     typedef long (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(492, "SDL_RWtell");
+    fn_t fn = (fn_t)(tg_sdl2_host(500, "SDL_RWtell"));
     long r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)(uint64_t)r);
     tg_i386_set_edx(k->c, (uint32_t)((uint64_t)r >> 32));
@@ -11352,7 +16061,7 @@ static uint64_t tgt_SDL_RWwrite(rl_ctx *c, uint8_t *mem)
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     unsigned long a3 = (unsigned long)tg_arg32(k, 12);
     typedef unsigned long (*fn_t)(void *, void *, unsigned long, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(493, "SDL_RWwrite");
+    fn_t fn = (fn_t)(tg_sdl2_host(501, "SDL_RWwrite"));
     unsigned long r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -11365,7 +16074,7 @@ static uint64_t tgt_SDL_RaiseWindow(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_RaiseWindow");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(494, "SDL_RaiseWindow");
+    fn_t fn = (fn_t)(tg_sdl2_host(502, "SDL_RaiseWindow"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -11377,7 +16086,7 @@ static uint64_t tgt_SDL_ReadBE16(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_ReadBE16");
     typedef unsigned short (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(495, "SDL_ReadBE16");
+    fn_t fn = (fn_t)(tg_sdl2_host(503, "SDL_ReadBE16"));
     unsigned short r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffu));
     return tg_end(k, 0);
@@ -11390,7 +16099,7 @@ static uint64_t tgt_SDL_ReadBE32(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_ReadBE32");
     typedef unsigned int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(496, "SDL_ReadBE32");
+    fn_t fn = (fn_t)(tg_sdl2_host(504, "SDL_ReadBE32"));
     unsigned int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -11403,7 +16112,7 @@ static uint64_t tgt_SDL_ReadBE64(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_ReadBE64");
     typedef unsigned long (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(497, "SDL_ReadBE64");
+    fn_t fn = (fn_t)(tg_sdl2_host(505, "SDL_ReadBE64"));
     unsigned long r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)(uint64_t)r);
     tg_i386_set_edx(k->c, (uint32_t)((uint64_t)r >> 32));
@@ -11417,7 +16126,7 @@ static uint64_t tgt_SDL_ReadLE16(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_ReadLE16");
     typedef unsigned short (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(498, "SDL_ReadLE16");
+    fn_t fn = (fn_t)(tg_sdl2_host(506, "SDL_ReadLE16"));
     unsigned short r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffu));
     return tg_end(k, 0);
@@ -11430,7 +16139,7 @@ static uint64_t tgt_SDL_ReadLE32(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_ReadLE32");
     typedef unsigned int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(499, "SDL_ReadLE32");
+    fn_t fn = (fn_t)(tg_sdl2_host(507, "SDL_ReadLE32"));
     unsigned int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -11443,7 +16152,7 @@ static uint64_t tgt_SDL_ReadLE64(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_ReadLE64");
     typedef unsigned long (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(500, "SDL_ReadLE64");
+    fn_t fn = (fn_t)(tg_sdl2_host(508, "SDL_ReadLE64"));
     unsigned long r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)(uint64_t)r);
     tg_i386_set_edx(k->c, (uint32_t)((uint64_t)r >> 32));
@@ -11457,7 +16166,7 @@ static uint64_t tgt_SDL_ReadU8(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_ReadU8");
     typedef unsigned char (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(501, "SDL_ReadU8");
+    fn_t fn = (fn_t)(tg_sdl2_host(509, "SDL_ReadU8"));
     unsigned char r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffu));
     return tg_end(k, 0);
@@ -11469,36 +16178,8 @@ static uint64_t tgt_SDL_RecordGesture(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     long a0 = (long)tg_arg64(k, 0);
     typedef int (*fn_t)(long);
-    fn_t fn = (fn_t)tg_sdl2_host(502, "SDL_RecordGesture");
+    fn_t fn = (fn_t)(tg_sdl2_host(510, "SDL_RecordGesture"));
     int r = fn(a0);
-    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_RectEmpty(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t g0 = tg_arg32(k, 0);
-    void *a0 = tg_ptr(k, g0);
-    typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(503, "SDL_RectEmpty");
-    int r = fn(a0);
-    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_RectEquals(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t g0 = tg_arg32(k, 0);
-    void *a0 = tg_ptr(k, g0);
-    uint32_t g1 = tg_arg32(k, 4);
-    void *a1 = tg_ptr(k, g1);
-    typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(504, "SDL_RectEquals");
-    int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
 }
@@ -11509,7 +16190,7 @@ static uint64_t tgt_SDL_RegisterEvents(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef unsigned int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(505, "SDL_RegisterEvents");
+    fn_t fn = (fn_t)(tg_sdl2_host(511, "SDL_RegisterEvents"));
     unsigned int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -11521,7 +16202,7 @@ static uint64_t tgt_SDL_RemoveTimer(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(506, "SDL_RemoveTimer");
+    fn_t fn = (fn_t)(tg_sdl2_host(512, "SDL_RemoveTimer"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11534,7 +16215,7 @@ static uint64_t tgt_SDL_RenderClear(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_RenderClear");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(507, "SDL_RenderClear");
+    fn_t fn = (fn_t)(tg_sdl2_host(513, "SDL_RenderClear"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11553,7 +16234,7 @@ static uint64_t tgt_SDL_RenderCopy(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef int (*fn_t)(void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(508, "SDL_RenderCopy");
+    fn_t fn = (fn_t)(tg_sdl2_host(514, "SDL_RenderCopy"));
     int r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11578,7 +16259,7 @@ static uint64_t tgt_SDL_RenderCopyEx(rl_ctx *c, uint8_t *mem)
     void *a5 = tg_ptr(k, g5);
     int a6 = (int)tg_sext(tg_arg32(k, 28), 4);
     typedef int (*fn_t)(void *, void *, void *, void *, double, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(509, "SDL_RenderCopyEx");
+    fn_t fn = (fn_t)(tg_sdl2_host(515, "SDL_RenderCopyEx"));
     int r = fn(a0, a1, a2, a3, a4, a5, a6);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11603,7 +16284,7 @@ static uint64_t tgt_SDL_RenderCopyExF(rl_ctx *c, uint8_t *mem)
     void *a5 = tg_ptr(k, g5);
     int a6 = (int)tg_sext(tg_arg32(k, 28), 4);
     typedef int (*fn_t)(void *, void *, void *, void *, double, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(510, "SDL_RenderCopyExF");
+    fn_t fn = (fn_t)(tg_sdl2_host(516, "SDL_RenderCopyExF"));
     int r = fn(a0, a1, a2, a3, a4, a5, a6);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11622,7 +16303,7 @@ static uint64_t tgt_SDL_RenderCopyF(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef int (*fn_t)(void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(511, "SDL_RenderCopyF");
+    fn_t fn = (fn_t)(tg_sdl2_host(517, "SDL_RenderCopyF"));
     int r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11639,7 +16320,7 @@ static uint64_t tgt_SDL_RenderDrawLine(rl_ctx *c, uint8_t *mem)
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     int a4 = (int)tg_sext(tg_arg32(k, 16), 4);
     typedef int (*fn_t)(void *, int, int, int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(512, "SDL_RenderDrawLine");
+    fn_t fn = (fn_t)(tg_sdl2_host(518, "SDL_RenderDrawLine"));
     int r = fn(a0, a1, a2, a3, a4);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11664,7 +16345,7 @@ static uint64_t tgt_SDL_RenderDrawLineF(rl_ctx *c, uint8_t *mem)
     float a4;
     memcpy(&a4, &b4, 4);
     typedef int (*fn_t)(void *, float, float, float, float);
-    fn_t fn = (fn_t)tg_sdl2_host(513, "SDL_RenderDrawLineF");
+    fn_t fn = (fn_t)(tg_sdl2_host(519, "SDL_RenderDrawLineF"));
     int r = fn(a0, a1, a2, a3, a4);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11680,7 +16361,7 @@ static uint64_t tgt_SDL_RenderDrawLines(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(514, "SDL_RenderDrawLines");
+    fn_t fn = (fn_t)(tg_sdl2_host(520, "SDL_RenderDrawLines"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11696,7 +16377,7 @@ static uint64_t tgt_SDL_RenderDrawLinesF(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(515, "SDL_RenderDrawLinesF");
+    fn_t fn = (fn_t)(tg_sdl2_host(521, "SDL_RenderDrawLinesF"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11711,7 +16392,7 @@ static uint64_t tgt_SDL_RenderDrawPoint(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(void *, int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(516, "SDL_RenderDrawPoint");
+    fn_t fn = (fn_t)(tg_sdl2_host(522, "SDL_RenderDrawPoint"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11730,7 +16411,7 @@ static uint64_t tgt_SDL_RenderDrawPointF(rl_ctx *c, uint8_t *mem)
     float a2;
     memcpy(&a2, &b2, 4);
     typedef int (*fn_t)(void *, float, float);
-    fn_t fn = (fn_t)tg_sdl2_host(517, "SDL_RenderDrawPointF");
+    fn_t fn = (fn_t)(tg_sdl2_host(523, "SDL_RenderDrawPointF"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11746,7 +16427,7 @@ static uint64_t tgt_SDL_RenderDrawPoints(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(518, "SDL_RenderDrawPoints");
+    fn_t fn = (fn_t)(tg_sdl2_host(524, "SDL_RenderDrawPoints"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11762,7 +16443,7 @@ static uint64_t tgt_SDL_RenderDrawPointsF(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(519, "SDL_RenderDrawPointsF");
+    fn_t fn = (fn_t)(tg_sdl2_host(525, "SDL_RenderDrawPointsF"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11777,7 +16458,7 @@ static uint64_t tgt_SDL_RenderDrawRect(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(520, "SDL_RenderDrawRect");
+    fn_t fn = (fn_t)(tg_sdl2_host(526, "SDL_RenderDrawRect"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11792,7 +16473,7 @@ static uint64_t tgt_SDL_RenderDrawRectF(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(521, "SDL_RenderDrawRectF");
+    fn_t fn = (fn_t)(tg_sdl2_host(527, "SDL_RenderDrawRectF"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11808,7 +16489,7 @@ static uint64_t tgt_SDL_RenderDrawRects(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(522, "SDL_RenderDrawRects");
+    fn_t fn = (fn_t)(tg_sdl2_host(528, "SDL_RenderDrawRects"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11824,7 +16505,7 @@ static uint64_t tgt_SDL_RenderDrawRectsF(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(523, "SDL_RenderDrawRectsF");
+    fn_t fn = (fn_t)(tg_sdl2_host(529, "SDL_RenderDrawRectsF"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11839,7 +16520,7 @@ static uint64_t tgt_SDL_RenderFillRect(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(524, "SDL_RenderFillRect");
+    fn_t fn = (fn_t)(tg_sdl2_host(530, "SDL_RenderFillRect"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11854,7 +16535,7 @@ static uint64_t tgt_SDL_RenderFillRectF(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(525, "SDL_RenderFillRectF");
+    fn_t fn = (fn_t)(tg_sdl2_host(531, "SDL_RenderFillRectF"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11870,7 +16551,7 @@ static uint64_t tgt_SDL_RenderFillRects(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(526, "SDL_RenderFillRects");
+    fn_t fn = (fn_t)(tg_sdl2_host(532, "SDL_RenderFillRects"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11886,7 +16567,7 @@ static uint64_t tgt_SDL_RenderFillRectsF(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(527, "SDL_RenderFillRectsF");
+    fn_t fn = (fn_t)(tg_sdl2_host(533, "SDL_RenderFillRectsF"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11899,7 +16580,7 @@ static uint64_t tgt_SDL_RenderFlush(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_RenderFlush");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(528, "SDL_RenderFlush");
+    fn_t fn = (fn_t)(tg_sdl2_host(534, "SDL_RenderFlush"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11920,7 +16601,7 @@ static uint64_t tgt_SDL_RenderGeometry(rl_ctx *c, uint8_t *mem)
     void *a4 = tg_ptr(k, g4);
     int a5 = (int)tg_sext(tg_arg32(k, 20), 4);
     typedef int (*fn_t)(void *, void *, void *, int, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(529, "SDL_RenderGeometry");
+    fn_t fn = (fn_t)(tg_sdl2_host(535, "SDL_RenderGeometry"));
     int r = fn(a0, a1, a2, a3, a4, a5);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11949,7 +16630,7 @@ static uint64_t tgt_SDL_RenderGeometryRaw(rl_ctx *c, uint8_t *mem)
     int a10 = (int)tg_sext(tg_arg32(k, 40), 4);
     int a11 = (int)tg_sext(tg_arg32(k, 44), 4);
     typedef int (*fn_t)(void *, void *, void *, int, void *, int, void *, int, int, void *, int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(530, "SDL_RenderGeometryRaw");
+    fn_t fn = (fn_t)(tg_sdl2_host(536, "SDL_RenderGeometryRaw"));
     int r = fn(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11964,7 +16645,7 @@ static uint64_t tgt_SDL_RenderGetClipRect(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(531, "SDL_RenderGetClipRect");
+    fn_t fn = (fn_t)(tg_sdl2_host(537, "SDL_RenderGetClipRect"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -11976,7 +16657,7 @@ static uint64_t tgt_SDL_RenderGetIntegerScale(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_RenderGetIntegerScale");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(532, "SDL_RenderGetIntegerScale");
+    fn_t fn = (fn_t)(tg_sdl2_host(538, "SDL_RenderGetIntegerScale"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -11993,7 +16674,7 @@ static uint64_t tgt_SDL_RenderGetLogicalSize(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(533, "SDL_RenderGetLogicalSize");
+    fn_t fn = (fn_t)(tg_sdl2_host(539, "SDL_RenderGetLogicalSize"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -12005,7 +16686,7 @@ static uint64_t tgt_SDL_RenderGetMetalCommandEncoder(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_RenderGetMetalCommandEncoder");
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(534, "SDL_RenderGetMetalCommandEncoder");
+    fn_t fn = (fn_t)(tg_sdl2_host(540, "SDL_RenderGetMetalCommandEncoder"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_RenderGetMetalCommandEncoder"));
     return tg_end(k, 0);
@@ -12018,7 +16699,7 @@ static uint64_t tgt_SDL_RenderGetMetalLayer(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_RenderGetMetalLayer");
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(535, "SDL_RenderGetMetalLayer");
+    fn_t fn = (fn_t)(tg_sdl2_host(541, "SDL_RenderGetMetalLayer"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_RenderGetMetalLayer"));
     return tg_end(k, 0);
@@ -12035,7 +16716,7 @@ static uint64_t tgt_SDL_RenderGetScale(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(536, "SDL_RenderGetScale");
+    fn_t fn = (fn_t)(tg_sdl2_host(542, "SDL_RenderGetScale"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -12049,7 +16730,7 @@ static uint64_t tgt_SDL_RenderGetViewport(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(537, "SDL_RenderGetViewport");
+    fn_t fn = (fn_t)(tg_sdl2_host(543, "SDL_RenderGetViewport"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -12061,7 +16742,7 @@ static uint64_t tgt_SDL_RenderGetWindow(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_RenderGetWindow");
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(538, "SDL_RenderGetWindow");
+    fn_t fn = (fn_t)(tg_sdl2_host(544, "SDL_RenderGetWindow"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -12074,7 +16755,7 @@ static uint64_t tgt_SDL_RenderIsClipEnabled(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_RenderIsClipEnabled");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(539, "SDL_RenderIsClipEnabled");
+    fn_t fn = (fn_t)(tg_sdl2_host(545, "SDL_RenderIsClipEnabled"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12097,7 +16778,7 @@ static uint64_t tgt_SDL_RenderLogicalToWindow(rl_ctx *c, uint8_t *mem)
     uint32_t g4 = tg_arg32(k, 16);
     void *a4 = tg_ptr(k, g4);
     typedef void (*fn_t)(void *, float, float, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(540, "SDL_RenderLogicalToWindow");
+    fn_t fn = (fn_t)(tg_sdl2_host(546, "SDL_RenderLogicalToWindow"));
     fn(a0, a1, a2, a3, a4);
     return tg_end(k, 0);
 }
@@ -12109,7 +16790,7 @@ static uint64_t tgt_SDL_RenderPresent(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_RenderPresent");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(541, "SDL_RenderPresent");
+    fn_t fn = (fn_t)(tg_sdl2_host(547, "SDL_RenderPresent"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -12127,7 +16808,7 @@ static uint64_t tgt_SDL_RenderReadPixels(rl_ctx *c, uint8_t *mem)
     void *a3 = tg_ptr(k, g3);
     int a4 = (int)tg_sext(tg_arg32(k, 16), 4);
     typedef int (*fn_t)(void *, void *, unsigned int, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(542, "SDL_RenderReadPixels");
+    fn_t fn = (fn_t)(tg_sdl2_host(548, "SDL_RenderReadPixels"));
     int r = fn(a0, a1, a2, a3, a4);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12142,7 +16823,7 @@ static uint64_t tgt_SDL_RenderSetClipRect(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(543, "SDL_RenderSetClipRect");
+    fn_t fn = (fn_t)(tg_sdl2_host(549, "SDL_RenderSetClipRect"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12156,7 +16837,7 @@ static uint64_t tgt_SDL_RenderSetIntegerScale(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_RenderSetIntegerScale");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(544, "SDL_RenderSetIntegerScale");
+    fn_t fn = (fn_t)(tg_sdl2_host(550, "SDL_RenderSetIntegerScale"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12171,7 +16852,7 @@ static uint64_t tgt_SDL_RenderSetLogicalSize(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(void *, int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(545, "SDL_RenderSetLogicalSize");
+    fn_t fn = (fn_t)(tg_sdl2_host(551, "SDL_RenderSetLogicalSize"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12190,7 +16871,7 @@ static uint64_t tgt_SDL_RenderSetScale(rl_ctx *c, uint8_t *mem)
     float a2;
     memcpy(&a2, &b2, 4);
     typedef int (*fn_t)(void *, float, float);
-    fn_t fn = (fn_t)tg_sdl2_host(546, "SDL_RenderSetScale");
+    fn_t fn = (fn_t)(tg_sdl2_host(552, "SDL_RenderSetScale"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12204,7 +16885,7 @@ static uint64_t tgt_SDL_RenderSetVSync(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_RenderSetVSync");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(547, "SDL_RenderSetVSync");
+    fn_t fn = (fn_t)(tg_sdl2_host(553, "SDL_RenderSetVSync"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12219,7 +16900,7 @@ static uint64_t tgt_SDL_RenderSetViewport(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(548, "SDL_RenderSetViewport");
+    fn_t fn = (fn_t)(tg_sdl2_host(554, "SDL_RenderSetViewport"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12232,7 +16913,7 @@ static uint64_t tgt_SDL_RenderTargetSupported(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_RenderTargetSupported");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(549, "SDL_RenderTargetSupported");
+    fn_t fn = (fn_t)(tg_sdl2_host(555, "SDL_RenderTargetSupported"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12251,7 +16932,7 @@ static uint64_t tgt_SDL_RenderWindowToLogical(rl_ctx *c, uint8_t *mem)
     uint32_t g4 = tg_arg32(k, 16);
     void *a4 = tg_ptr(k, g4);
     typedef void (*fn_t)(void *, int, int, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(550, "SDL_RenderWindowToLogical");
+    fn_t fn = (fn_t)(tg_sdl2_host(556, "SDL_RenderWindowToLogical"));
     fn(a0, a1, a2, a3, a4);
     return tg_end(k, 0);
 }
@@ -12261,22 +16942,17 @@ static uint64_t tgt_SDL_ReportAssertion(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     uint32_t g0 = tg_arg32(k, 0);
-    uint32_t n0 = 1;
-    uint8_t *a0 = g0 ? tg_alloc(k, (size_t)n0 * 48) : NULL;
-    for (uint32_t j = 0; a0 && j < n0; j++) {
-        tgi_SDL_AssertData(k, a0 + 48 * j, g0 + 28 * j, NULL);
-    }
+    void *a0 = tgm_SDL_AssertData_in(k, g0);
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     typedef int (*fn_t)(void *, void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(551, "SDL_ReportAssertion");
+    fn_t fn = (fn_t)(tg_sdl2_host(557, "SDL_ReportAssertion"));
     int r = fn(a0, a1, a2, a3);
-    for (uint32_t j = 0; a0 && j < n0; j++) {
-        tgo_SDL_AssertData(k, g0 + 28 * j, a0 + 48 * j);
-    }
+    if (a0)
+        tgm_SDL_AssertData_out(k, a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
 }
@@ -12286,7 +16962,7 @@ static uint64_t tgt_SDL_ResetAssertionReport(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(552, "SDL_ResetAssertionReport");
+    fn_t fn = (fn_t)(tg_sdl2_host(558, "SDL_ResetAssertionReport"));
     fn();
     return tg_end(k, 0);
 }
@@ -12298,7 +16974,7 @@ static uint64_t tgt_SDL_ResetHint(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(553, "SDL_ResetHint");
+    fn_t fn = (fn_t)(tg_sdl2_host(559, "SDL_ResetHint"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12309,7 +16985,7 @@ static uint64_t tgt_SDL_ResetHints(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(554, "SDL_ResetHints");
+    fn_t fn = (fn_t)(tg_sdl2_host(560, "SDL_ResetHints"));
     fn();
     return tg_end(k, 0);
 }
@@ -12319,7 +16995,7 @@ static uint64_t tgt_SDL_ResetKeyboard(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(555, "SDL_ResetKeyboard");
+    fn_t fn = (fn_t)(tg_sdl2_host(561, "SDL_ResetKeyboard"));
     fn();
     return tg_end(k, 0);
 }
@@ -12331,7 +17007,7 @@ static uint64_t tgt_SDL_RestoreWindow(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_RestoreWindow");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(556, "SDL_RestoreWindow");
+    fn_t fn = (fn_t)(tg_sdl2_host(562, "SDL_RestoreWindow"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -12342,7 +17018,7 @@ static uint64_t tgt_SDL_SIMDAlloc(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned long a0 = (unsigned long)tg_arg32(k, 0);
     typedef void * (*fn_t)(unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(557, "SDL_SIMDAlloc");
+    fn_t fn = (fn_t)(tg_sdl2_host(563, "SDL_SIMDAlloc"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_SIMDAlloc"));
     return tg_end(k, 0);
@@ -12355,7 +17031,7 @@ static uint64_t tgt_SDL_SIMDFree(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(558, "SDL_SIMDFree");
+    fn_t fn = (fn_t)(tg_sdl2_host(564, "SDL_SIMDFree"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -12365,7 +17041,7 @@ static uint64_t tgt_SDL_SIMDGetAlignment(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef unsigned long (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(559, "SDL_SIMDGetAlignment");
+    fn_t fn = (fn_t)(tg_sdl2_host(565, "SDL_SIMDGetAlignment"));
     unsigned long r = fn();
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -12379,7 +17055,7 @@ static uint64_t tgt_SDL_SIMDRealloc(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_ptr(k, g0);
     unsigned long a1 = (unsigned long)tg_arg32(k, 4);
     typedef void * (*fn_t)(void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(560, "SDL_SIMDRealloc");
+    fn_t fn = (fn_t)(tg_sdl2_host(566, "SDL_SIMDRealloc"));
     void * r = fn(a0, a1);
     tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_SIMDRealloc"));
     return tg_end(k, 0);
@@ -12392,7 +17068,7 @@ static uint64_t tgt_SDL_SaveAllDollarTemplates(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_SaveAllDollarTemplates");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(561, "SDL_SaveAllDollarTemplates");
+    fn_t fn = (fn_t)(tg_sdl2_host(567, "SDL_SaveAllDollarTemplates"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12408,7 +17084,7 @@ static uint64_t tgt_SDL_SaveBMP_RW(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_unhandle(g1, "SDL_SaveBMP_RW");
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(562, "SDL_SaveBMP_RW");
+    fn_t fn = (fn_t)(tg_sdl2_host(568, "SDL_SaveBMP_RW"));
     int r = fn(a0, a1, a2);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -12424,7 +17100,7 @@ static uint64_t tgt_SDL_SaveDollarTemplate(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 8);
     void *a1 = tg_unhandle(g1, "SDL_SaveDollarTemplate");
     typedef int (*fn_t)(long, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(563, "SDL_SaveDollarTemplate");
+    fn_t fn = (fn_t)(tg_sdl2_host(569, "SDL_SaveDollarTemplate"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12437,7 +17113,7 @@ static uint64_t tgt_SDL_SemPost(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_SemPost");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(564, "SDL_SemPost");
+    fn_t fn = (fn_t)(tg_sdl2_host(570, "SDL_SemPost"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12450,7 +17126,7 @@ static uint64_t tgt_SDL_SemTryWait(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_SemTryWait");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(565, "SDL_SemTryWait");
+    fn_t fn = (fn_t)(tg_sdl2_host(571, "SDL_SemTryWait"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12463,7 +17139,7 @@ static uint64_t tgt_SDL_SemValue(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_SemValue");
     typedef unsigned int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(566, "SDL_SemValue");
+    fn_t fn = (fn_t)(tg_sdl2_host(572, "SDL_SemValue"));
     unsigned int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -12476,7 +17152,7 @@ static uint64_t tgt_SDL_SemWait(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_SemWait");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(567, "SDL_SemWait");
+    fn_t fn = (fn_t)(tg_sdl2_host(573, "SDL_SemWait"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12490,7 +17166,7 @@ static uint64_t tgt_SDL_SemWaitTimeout(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_SemWaitTimeout");
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     typedef int (*fn_t)(void *, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(568, "SDL_SemWaitTimeout");
+    fn_t fn = (fn_t)(tg_sdl2_host(574, "SDL_SemWaitTimeout"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12503,7 +17179,7 @@ static uint64_t tgt_SDL_SensorClose(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_SensorClose");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(569, "SDL_SensorClose");
+    fn_t fn = (fn_t)(tg_sdl2_host(575, "SDL_SensorClose"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -12514,7 +17190,7 @@ static uint64_t tgt_SDL_SensorFromInstanceID(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(570, "SDL_SensorFromInstanceID");
+    fn_t fn = (fn_t)(tg_sdl2_host(576, "SDL_SensorFromInstanceID"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -12530,7 +17206,7 @@ static uint64_t tgt_SDL_SensorGetData(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(571, "SDL_SensorGetData");
+    fn_t fn = (fn_t)(tg_sdl2_host(577, "SDL_SensorGetData"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12548,7 +17224,7 @@ static uint64_t tgt_SDL_SensorGetDataWithTimestamp(rl_ctx *c, uint8_t *mem)
     void *a2 = tg_ptr(k, g2);
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     typedef int (*fn_t)(void *, void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(572, "SDL_SensorGetDataWithTimestamp");
+    fn_t fn = (fn_t)(tg_sdl2_host(578, "SDL_SensorGetDataWithTimestamp"));
     int r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12560,7 +17236,7 @@ static uint64_t tgt_SDL_SensorGetDeviceInstanceID(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(573, "SDL_SensorGetDeviceInstanceID");
+    fn_t fn = (fn_t)(tg_sdl2_host(579, "SDL_SensorGetDeviceInstanceID"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12572,7 +17248,7 @@ static uint64_t tgt_SDL_SensorGetDeviceName(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(574, "SDL_SensorGetDeviceName");
+    fn_t fn = (fn_t)(tg_sdl2_host(580, "SDL_SensorGetDeviceName"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -12584,7 +17260,7 @@ static uint64_t tgt_SDL_SensorGetDeviceNonPortableType(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(575, "SDL_SensorGetDeviceNonPortableType");
+    fn_t fn = (fn_t)(tg_sdl2_host(581, "SDL_SensorGetDeviceNonPortableType"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12596,7 +17272,7 @@ static uint64_t tgt_SDL_SensorGetDeviceType(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(576, "SDL_SensorGetDeviceType");
+    fn_t fn = (fn_t)(tg_sdl2_host(582, "SDL_SensorGetDeviceType"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12609,7 +17285,7 @@ static uint64_t tgt_SDL_SensorGetInstanceID(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_SensorGetInstanceID");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(577, "SDL_SensorGetInstanceID");
+    fn_t fn = (fn_t)(tg_sdl2_host(583, "SDL_SensorGetInstanceID"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12622,7 +17298,7 @@ static uint64_t tgt_SDL_SensorGetName(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_SensorGetName");
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(578, "SDL_SensorGetName");
+    fn_t fn = (fn_t)(tg_sdl2_host(584, "SDL_SensorGetName"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -12635,7 +17311,7 @@ static uint64_t tgt_SDL_SensorGetNonPortableType(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_SensorGetNonPortableType");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(579, "SDL_SensorGetNonPortableType");
+    fn_t fn = (fn_t)(tg_sdl2_host(585, "SDL_SensorGetNonPortableType"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12648,7 +17324,7 @@ static uint64_t tgt_SDL_SensorGetType(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_SensorGetType");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(580, "SDL_SensorGetType");
+    fn_t fn = (fn_t)(tg_sdl2_host(586, "SDL_SensorGetType"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12660,7 +17336,7 @@ static uint64_t tgt_SDL_SensorOpen(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(581, "SDL_SensorOpen");
+    fn_t fn = (fn_t)(tg_sdl2_host(587, "SDL_SensorOpen"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -12671,7 +17347,7 @@ static uint64_t tgt_SDL_SensorUpdate(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(582, "SDL_SensorUpdate");
+    fn_t fn = (fn_t)(tg_sdl2_host(588, "SDL_SensorUpdate"));
     fn();
     return tg_end(k, 0);
 }
@@ -12685,7 +17361,7 @@ static uint64_t tgt_SDL_SetAssertionHandler(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(583, "SDL_SetAssertionHandler");
+    fn_t fn = (fn_t)(tg_sdl2_host(589, "SDL_SetAssertionHandler"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -12699,7 +17375,7 @@ static uint64_t tgt_SDL_SetClipRect(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(584, "SDL_SetClipRect");
+    fn_t fn = (fn_t)(tg_sdl2_host(590, "SDL_SetClipRect"));
     int r = fn(a0, a1);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -12714,7 +17390,7 @@ static uint64_t tgt_SDL_SetClipboardText(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(585, "SDL_SetClipboardText");
+    fn_t fn = (fn_t)(tg_sdl2_host(591, "SDL_SetClipboardText"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12729,7 +17405,7 @@ static uint64_t tgt_SDL_SetColorKey(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     unsigned int a2 = (unsigned int)tg_arg32(k, 8);
     typedef int (*fn_t)(void *, int, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(586, "SDL_SetColorKey");
+    fn_t fn = (fn_t)(tg_sdl2_host(592, "SDL_SetColorKey"));
     int r = fn(a0, a1, a2);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -12744,9 +17420,15 @@ static uint64_t tgt_SDL_SetCursor(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_SetCursor");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(587, "SDL_SetCursor");
+    fn_t fn = (fn_t)(tg_sdl2_host(593, "SDL_SetCursor"));
     fn(a0);
     return tg_end(k, 0);
+}
+
+uint64_t tgh_SDL_SetError(rl_ctx *c, uint8_t *mem);
+static uint64_t tgt_SDL_SetError(rl_ctx *c, uint8_t *mem)
+{
+    return tgh_SDL_SetError(c, mem);
 }
 
 static uint64_t tgt_SDL_SetEventFilter(rl_ctx *c, uint8_t *mem)
@@ -12758,7 +17440,7 @@ static uint64_t tgt_SDL_SetEventFilter(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(588, "SDL_SetEventFilter");
+    fn_t fn = (fn_t)(tg_sdl2_host(595, "SDL_SetEventFilter"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -12772,7 +17454,7 @@ static uint64_t tgt_SDL_SetHint(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(589, "SDL_SetHint");
+    fn_t fn = (fn_t)(tg_sdl2_host(596, "SDL_SetHint"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12788,7 +17470,7 @@ static uint64_t tgt_SDL_SetHintWithPriority(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(590, "SDL_SetHintWithPriority");
+    fn_t fn = (fn_t)(tg_sdl2_host(597, "SDL_SetHintWithPriority"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12799,7 +17481,7 @@ static uint64_t tgt_SDL_SetMainReady(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(591, "SDL_SetMainReady");
+    fn_t fn = (fn_t)(tg_sdl2_host(598, "SDL_SetMainReady"));
     fn();
     return tg_end(k, 0);
 }
@@ -12817,7 +17499,7 @@ static uint64_t tgt_SDL_SetMemoryFunctions(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tgcb10_bind(g3);
     typedef int (*fn_t)(void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(592, "SDL_SetMemoryFunctions");
+    fn_t fn = (fn_t)(tg_sdl2_host(599, "SDL_SetMemoryFunctions"));
     int r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12829,7 +17511,7 @@ static uint64_t tgt_SDL_SetModState(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(593, "SDL_SetModState");
+    fn_t fn = (fn_t)(tg_sdl2_host(600, "SDL_SetModState"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -12845,7 +17527,7 @@ static uint64_t tgt_SDL_SetPaletteColors(rl_ctx *c, uint8_t *mem)
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     typedef int (*fn_t)(void *, void *, int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(594, "SDL_SetPaletteColors");
+    fn_t fn = (fn_t)(tg_sdl2_host(601, "SDL_SetPaletteColors"));
     int r = fn(a0, a1, a2, a3);
     if (a0)
         tgm_SDL_Palette_out(k, a0);
@@ -12862,7 +17544,7 @@ static uint64_t tgt_SDL_SetPixelFormatPalette(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tgm_SDL_Palette_in(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(595, "SDL_SetPixelFormatPalette");
+    fn_t fn = (fn_t)(tg_sdl2_host(602, "SDL_SetPixelFormatPalette"));
     int r = fn(a0, a1);
     if (a0)
         tgm_SDL_PixelFormat_out(k, a0);
@@ -12879,7 +17561,7 @@ static uint64_t tgt_SDL_SetPrimarySelectionText(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(596, "SDL_SetPrimarySelectionText");
+    fn_t fn = (fn_t)(tg_sdl2_host(603, "SDL_SetPrimarySelectionText"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12891,7 +17573,7 @@ static uint64_t tgt_SDL_SetRelativeMouseMode(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(597, "SDL_SetRelativeMouseMode");
+    fn_t fn = (fn_t)(tg_sdl2_host(604, "SDL_SetRelativeMouseMode"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12905,7 +17587,7 @@ static uint64_t tgt_SDL_SetRenderDrawBlendMode(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_SetRenderDrawBlendMode");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(598, "SDL_SetRenderDrawBlendMode");
+    fn_t fn = (fn_t)(tg_sdl2_host(605, "SDL_SetRenderDrawBlendMode"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12922,7 +17604,7 @@ static uint64_t tgt_SDL_SetRenderDrawColor(rl_ctx *c, uint8_t *mem)
     unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
     unsigned char a4 = (unsigned char)(tg_arg32(k, 16) & 0xffu);
     typedef int (*fn_t)(void *, unsigned char, unsigned char, unsigned char, unsigned char);
-    fn_t fn = (fn_t)tg_sdl2_host(599, "SDL_SetRenderDrawColor");
+    fn_t fn = (fn_t)(tg_sdl2_host(606, "SDL_SetRenderDrawColor"));
     int r = fn(a0, a1, a2, a3, a4);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12937,7 +17619,7 @@ static uint64_t tgt_SDL_SetRenderTarget(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_unhandle(g1, "SDL_SetRenderTarget");
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(600, "SDL_SetRenderTarget");
+    fn_t fn = (fn_t)(tg_sdl2_host(607, "SDL_SetRenderTarget"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -12951,7 +17633,7 @@ static uint64_t tgt_SDL_SetSurfaceAlphaMod(rl_ctx *c, uint8_t *mem)
     void *a0 = tgm_SDL_Surface_in(k, g0);
     unsigned char a1 = (unsigned char)(tg_arg32(k, 4) & 0xffu);
     typedef int (*fn_t)(void *, unsigned char);
-    fn_t fn = (fn_t)tg_sdl2_host(601, "SDL_SetSurfaceAlphaMod");
+    fn_t fn = (fn_t)(tg_sdl2_host(608, "SDL_SetSurfaceAlphaMod"));
     int r = fn(a0, a1);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -12967,7 +17649,7 @@ static uint64_t tgt_SDL_SetSurfaceBlendMode(rl_ctx *c, uint8_t *mem)
     void *a0 = tgm_SDL_Surface_in(k, g0);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(602, "SDL_SetSurfaceBlendMode");
+    fn_t fn = (fn_t)(tg_sdl2_host(609, "SDL_SetSurfaceBlendMode"));
     int r = fn(a0, a1);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -12985,7 +17667,7 @@ static uint64_t tgt_SDL_SetSurfaceColorMod(rl_ctx *c, uint8_t *mem)
     unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
     unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
     typedef int (*fn_t)(void *, unsigned char, unsigned char, unsigned char);
-    fn_t fn = (fn_t)tg_sdl2_host(603, "SDL_SetSurfaceColorMod");
+    fn_t fn = (fn_t)(tg_sdl2_host(610, "SDL_SetSurfaceColorMod"));
     int r = fn(a0, a1, a2, a3);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -13002,7 +17684,7 @@ static uint64_t tgt_SDL_SetSurfacePalette(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tgm_SDL_Palette_in(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(604, "SDL_SetSurfacePalette");
+    fn_t fn = (fn_t)(tg_sdl2_host(611, "SDL_SetSurfacePalette"));
     int r = fn(a0, a1);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -13020,7 +17702,7 @@ static uint64_t tgt_SDL_SetSurfaceRLE(rl_ctx *c, uint8_t *mem)
     void *a0 = tgm_SDL_Surface_in(k, g0);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(605, "SDL_SetSurfaceRLE");
+    fn_t fn = (fn_t)(tg_sdl2_host(612, "SDL_SetSurfaceRLE"));
     int r = fn(a0, a1);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -13035,7 +17717,7 @@ static uint64_t tgt_SDL_SetTextInputRect(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(606, "SDL_SetTextInputRect");
+    fn_t fn = (fn_t)(tg_sdl2_host(613, "SDL_SetTextInputRect"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -13048,7 +17730,7 @@ static uint64_t tgt_SDL_SetTextureAlphaMod(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_SetTextureAlphaMod");
     unsigned char a1 = (unsigned char)(tg_arg32(k, 4) & 0xffu);
     typedef int (*fn_t)(void *, unsigned char);
-    fn_t fn = (fn_t)tg_sdl2_host(607, "SDL_SetTextureAlphaMod");
+    fn_t fn = (fn_t)(tg_sdl2_host(614, "SDL_SetTextureAlphaMod"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13062,7 +17744,7 @@ static uint64_t tgt_SDL_SetTextureBlendMode(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_SetTextureBlendMode");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(608, "SDL_SetTextureBlendMode");
+    fn_t fn = (fn_t)(tg_sdl2_host(615, "SDL_SetTextureBlendMode"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13078,7 +17760,7 @@ static uint64_t tgt_SDL_SetTextureColorMod(rl_ctx *c, uint8_t *mem)
     unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
     unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
     typedef int (*fn_t)(void *, unsigned char, unsigned char, unsigned char);
-    fn_t fn = (fn_t)tg_sdl2_host(609, "SDL_SetTextureColorMod");
+    fn_t fn = (fn_t)(tg_sdl2_host(616, "SDL_SetTextureColorMod"));
     int r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13092,7 +17774,7 @@ static uint64_t tgt_SDL_SetTextureScaleMode(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_SetTextureScaleMode");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(610, "SDL_SetTextureScaleMode");
+    fn_t fn = (fn_t)(tg_sdl2_host(617, "SDL_SetTextureScaleMode"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13107,7 +17789,7 @@ static uint64_t tgt_SDL_SetTextureUserData(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(611, "SDL_SetTextureUserData");
+    fn_t fn = (fn_t)(tg_sdl2_host(618, "SDL_SetTextureUserData"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13119,7 +17801,7 @@ static uint64_t tgt_SDL_SetThreadPriority(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(612, "SDL_SetThreadPriority");
+    fn_t fn = (fn_t)(tg_sdl2_host(619, "SDL_SetThreadPriority"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13133,7 +17815,7 @@ static uint64_t tgt_SDL_SetWindowAlwaysOnTop(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_SetWindowAlwaysOnTop");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(613, "SDL_SetWindowAlwaysOnTop");
+    fn_t fn = (fn_t)(tg_sdl2_host(620, "SDL_SetWindowAlwaysOnTop"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -13146,7 +17828,7 @@ static uint64_t tgt_SDL_SetWindowBordered(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_SetWindowBordered");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(614, "SDL_SetWindowBordered");
+    fn_t fn = (fn_t)(tg_sdl2_host(621, "SDL_SetWindowBordered"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -13161,7 +17843,7 @@ static uint64_t tgt_SDL_SetWindowBrightness(rl_ctx *c, uint8_t *mem)
     float a1;
     memcpy(&a1, &b1, 4);
     typedef int (*fn_t)(void *, float);
-    fn_t fn = (fn_t)tg_sdl2_host(615, "SDL_SetWindowBrightness");
+    fn_t fn = (fn_t)(tg_sdl2_host(622, "SDL_SetWindowBrightness"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13178,7 +17860,7 @@ static uint64_t tgt_SDL_SetWindowData(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void * (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(616, "SDL_SetWindowData");
+    fn_t fn = (fn_t)(tg_sdl2_host(623, "SDL_SetWindowData"));
     void * r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_SetWindowData"));
     return tg_end(k, 0);
@@ -13197,7 +17879,7 @@ static uint64_t tgt_SDL_SetWindowDisplayMode(rl_ctx *c, uint8_t *mem)
         tgi_SDL_DisplayMode(k, a1 + 24 * j, g1 + 20 * j, NULL);
     }
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(617, "SDL_SetWindowDisplayMode");
+    fn_t fn = (fn_t)(tg_sdl2_host(624, "SDL_SetWindowDisplayMode"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13211,7 +17893,7 @@ static uint64_t tgt_SDL_SetWindowFullscreen(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_SetWindowFullscreen");
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     typedef int (*fn_t)(void *, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(618, "SDL_SetWindowFullscreen");
+    fn_t fn = (fn_t)(tg_sdl2_host(625, "SDL_SetWindowFullscreen"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13230,7 +17912,7 @@ static uint64_t tgt_SDL_SetWindowGammaRamp(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef int (*fn_t)(void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(619, "SDL_SetWindowGammaRamp");
+    fn_t fn = (fn_t)(tg_sdl2_host(626, "SDL_SetWindowGammaRamp"));
     int r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13244,7 +17926,7 @@ static uint64_t tgt_SDL_SetWindowGrab(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_SetWindowGrab");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(620, "SDL_SetWindowGrab");
+    fn_t fn = (fn_t)(tg_sdl2_host(627, "SDL_SetWindowGrab"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -13260,7 +17942,7 @@ static uint64_t tgt_SDL_SetWindowHitTest(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef int (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(621, "SDL_SetWindowHitTest");
+    fn_t fn = (fn_t)(tg_sdl2_host(628, "SDL_SetWindowHitTest"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13275,7 +17957,7 @@ static uint64_t tgt_SDL_SetWindowIcon(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tgm_SDL_Surface_in(k, g1);
     typedef void (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(622, "SDL_SetWindowIcon");
+    fn_t fn = (fn_t)(tg_sdl2_host(629, "SDL_SetWindowIcon"));
     fn(a0, a1);
     if (a1)
         tgm_SDL_Surface_out(k, a1);
@@ -13289,7 +17971,7 @@ static uint64_t tgt_SDL_SetWindowInputFocus(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_SetWindowInputFocus");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(623, "SDL_SetWindowInputFocus");
+    fn_t fn = (fn_t)(tg_sdl2_host(630, "SDL_SetWindowInputFocus"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13303,7 +17985,7 @@ static uint64_t tgt_SDL_SetWindowKeyboardGrab(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_SetWindowKeyboardGrab");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(624, "SDL_SetWindowKeyboardGrab");
+    fn_t fn = (fn_t)(tg_sdl2_host(631, "SDL_SetWindowKeyboardGrab"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -13317,7 +17999,7 @@ static uint64_t tgt_SDL_SetWindowMaximumSize(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void (*fn_t)(void *, int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(625, "SDL_SetWindowMaximumSize");
+    fn_t fn = (fn_t)(tg_sdl2_host(632, "SDL_SetWindowMaximumSize"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -13331,7 +18013,7 @@ static uint64_t tgt_SDL_SetWindowMinimumSize(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void (*fn_t)(void *, int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(626, "SDL_SetWindowMinimumSize");
+    fn_t fn = (fn_t)(tg_sdl2_host(633, "SDL_SetWindowMinimumSize"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -13345,7 +18027,7 @@ static uint64_t tgt_SDL_SetWindowModalFor(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_unhandle(g1, "SDL_SetWindowModalFor");
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(627, "SDL_SetWindowModalFor");
+    fn_t fn = (fn_t)(tg_sdl2_host(634, "SDL_SetWindowModalFor"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13359,7 +18041,7 @@ static uint64_t tgt_SDL_SetWindowMouseGrab(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_SetWindowMouseGrab");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(628, "SDL_SetWindowMouseGrab");
+    fn_t fn = (fn_t)(tg_sdl2_host(635, "SDL_SetWindowMouseGrab"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -13373,7 +18055,7 @@ static uint64_t tgt_SDL_SetWindowMouseRect(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(629, "SDL_SetWindowMouseRect");
+    fn_t fn = (fn_t)(tg_sdl2_host(636, "SDL_SetWindowMouseRect"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13389,7 +18071,7 @@ static uint64_t tgt_SDL_SetWindowOpacity(rl_ctx *c, uint8_t *mem)
     float a1;
     memcpy(&a1, &b1, 4);
     typedef int (*fn_t)(void *, float);
-    fn_t fn = (fn_t)tg_sdl2_host(630, "SDL_SetWindowOpacity");
+    fn_t fn = (fn_t)(tg_sdl2_host(637, "SDL_SetWindowOpacity"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13404,7 +18086,7 @@ static uint64_t tgt_SDL_SetWindowPosition(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void (*fn_t)(void *, int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(631, "SDL_SetWindowPosition");
+    fn_t fn = (fn_t)(tg_sdl2_host(638, "SDL_SetWindowPosition"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -13417,7 +18099,7 @@ static uint64_t tgt_SDL_SetWindowResizable(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_SetWindowResizable");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(632, "SDL_SetWindowResizable");
+    fn_t fn = (fn_t)(tg_sdl2_host(639, "SDL_SetWindowResizable"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -13433,7 +18115,7 @@ static uint64_t tgt_SDL_SetWindowShape(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef int (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(633, "SDL_SetWindowShape");
+    fn_t fn = (fn_t)(tg_sdl2_host(640, "SDL_SetWindowShape"));
     int r = fn(a0, a1, a2);
     if (a1)
         tgm_SDL_Surface_out(k, a1);
@@ -13450,7 +18132,7 @@ static uint64_t tgt_SDL_SetWindowSize(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void (*fn_t)(void *, int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(634, "SDL_SetWindowSize");
+    fn_t fn = (fn_t)(tg_sdl2_host(641, "SDL_SetWindowSize"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -13464,7 +18146,7 @@ static uint64_t tgt_SDL_SetWindowTitle(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(635, "SDL_SetWindowTitle");
+    fn_t fn = (fn_t)(tg_sdl2_host(642, "SDL_SetWindowTitle"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -13475,7 +18157,7 @@ static uint64_t tgt_SDL_SetYUVConversionMode(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(636, "SDL_SetYUVConversionMode");
+    fn_t fn = (fn_t)(tg_sdl2_host(643, "SDL_SetYUVConversionMode"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -13486,7 +18168,7 @@ static uint64_t tgt_SDL_ShowCursor(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(637, "SDL_ShowCursor");
+    fn_t fn = (fn_t)(tg_sdl2_host(644, "SDL_ShowCursor"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13505,7 +18187,7 @@ static uint64_t tgt_SDL_ShowMessageBox(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(638, "SDL_ShowMessageBox");
+    fn_t fn = (fn_t)(tg_sdl2_host(645, "SDL_ShowMessageBox"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13523,7 +18205,7 @@ static uint64_t tgt_SDL_ShowSimpleMessageBox(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_unhandle(g3, "SDL_ShowSimpleMessageBox");
     typedef int (*fn_t)(unsigned int, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(639, "SDL_ShowSimpleMessageBox");
+    fn_t fn = (fn_t)(tg_sdl2_host(646, "SDL_ShowSimpleMessageBox"));
     int r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13536,7 +18218,7 @@ static uint64_t tgt_SDL_ShowWindow(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_ShowWindow");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(640, "SDL_ShowWindow");
+    fn_t fn = (fn_t)(tg_sdl2_host(647, "SDL_ShowWindow"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -13554,7 +18236,7 @@ static uint64_t tgt_SDL_SoftStretch(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef int (*fn_t)(void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(641, "SDL_SoftStretch");
+    fn_t fn = (fn_t)(tg_sdl2_host(648, "SDL_SoftStretch"));
     int r = fn(a0, a1, a2, a3);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -13577,7 +18259,7 @@ static uint64_t tgt_SDL_SoftStretchLinear(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef int (*fn_t)(void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(642, "SDL_SoftStretchLinear");
+    fn_t fn = (fn_t)(tg_sdl2_host(649, "SDL_SoftStretchLinear"));
     int r = fn(a0, a1, a2, a3);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -13592,7 +18274,7 @@ static uint64_t tgt_SDL_StartTextInput(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(643, "SDL_StartTextInput");
+    fn_t fn = (fn_t)(tg_sdl2_host(650, "SDL_StartTextInput"));
     fn();
     return tg_end(k, 0);
 }
@@ -13602,24 +18284,8 @@ static uint64_t tgt_SDL_StopTextInput(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(644, "SDL_StopTextInput");
+    fn_t fn = (fn_t)(tg_sdl2_host(651, "SDL_StopTextInput"));
     fn();
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_SwapFloat(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t b0 = tg_arg32(k, 0);
-    float a0;
-    memcpy(&a0, &b0, 4);
-    typedef float (*fn_t)(float);
-    fn_t fn = (fn_t)tg_sdl2_host(645, "SDL_SwapFloat");
-    float r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
     return tg_end(k, 0);
 }
 
@@ -13628,7 +18294,7 @@ static uint64_t tgt_SDL_TLSCleanup(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(646, "SDL_TLSCleanup");
+    fn_t fn = (fn_t)(tg_sdl2_host(652, "SDL_TLSCleanup"));
     fn();
     return tg_end(k, 0);
 }
@@ -13638,7 +18304,7 @@ static uint64_t tgt_SDL_TLSCreate(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef unsigned int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(647, "SDL_TLSCreate");
+    fn_t fn = (fn_t)(tg_sdl2_host(653, "SDL_TLSCreate"));
     unsigned int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -13650,7 +18316,7 @@ static uint64_t tgt_SDL_TLSGet(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void * (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(648, "SDL_TLSGet");
+    fn_t fn = (fn_t)(tg_sdl2_host(654, "SDL_TLSGet"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_TLSGet"));
     return tg_end(k, 0);
@@ -13666,7 +18332,7 @@ static uint64_t tgt_SDL_TLSSet(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tgcb10_bind(g2);
     typedef int (*fn_t)(unsigned int, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(649, "SDL_TLSSet");
+    fn_t fn = (fn_t)(tg_sdl2_host(655, "SDL_TLSSet"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13677,7 +18343,7 @@ static uint64_t tgt_SDL_ThreadID(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef unsigned long (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(650, "SDL_ThreadID");
+    fn_t fn = (fn_t)(tg_sdl2_host(656, "SDL_ThreadID"));
     unsigned long r = fn();
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -13690,7 +18356,7 @@ static uint64_t tgt_SDL_TryLockMutex(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_TryLockMutex");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(651, "SDL_TryLockMutex");
+    fn_t fn = (fn_t)(tg_sdl2_host(657, "SDL_TryLockMutex"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13707,7 +18373,7 @@ static uint64_t tgt_SDL_UnionFRect(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(652, "SDL_UnionFRect");
+    fn_t fn = (fn_t)(tg_sdl2_host(658, "SDL_UnionFRect"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -13723,7 +18389,7 @@ static uint64_t tgt_SDL_UnionRect(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(653, "SDL_UnionRect");
+    fn_t fn = (fn_t)(tg_sdl2_host(659, "SDL_UnionRect"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -13735,7 +18401,7 @@ static uint64_t tgt_SDL_UnloadObject(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(654, "SDL_UnloadObject");
+    fn_t fn = (fn_t)(tg_sdl2_host(660, "SDL_UnloadObject"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -13745,7 +18411,7 @@ static uint64_t tgt_SDL_UnlockAudio(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(655, "SDL_UnlockAudio");
+    fn_t fn = (fn_t)(tg_sdl2_host(661, "SDL_UnlockAudio"));
     fn();
     return tg_end(k, 0);
 }
@@ -13756,7 +18422,7 @@ static uint64_t tgt_SDL_UnlockAudioDevice(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(656, "SDL_UnlockAudioDevice");
+    fn_t fn = (fn_t)(tg_sdl2_host(662, "SDL_UnlockAudioDevice"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -13766,7 +18432,7 @@ static uint64_t tgt_SDL_UnlockJoysticks(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(657, "SDL_UnlockJoysticks");
+    fn_t fn = (fn_t)(tg_sdl2_host(663, "SDL_UnlockJoysticks"));
     fn();
     return tg_end(k, 0);
 }
@@ -13778,7 +18444,7 @@ static uint64_t tgt_SDL_UnlockMutex(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_UnlockMutex");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(658, "SDL_UnlockMutex");
+    fn_t fn = (fn_t)(tg_sdl2_host(664, "SDL_UnlockMutex"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13789,7 +18455,7 @@ static uint64_t tgt_SDL_UnlockSensors(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(659, "SDL_UnlockSensors");
+    fn_t fn = (fn_t)(tg_sdl2_host(665, "SDL_UnlockSensors"));
     fn();
     return tg_end(k, 0);
 }
@@ -13801,7 +18467,7 @@ static uint64_t tgt_SDL_UnlockSurface(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tgm_SDL_Surface_in(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(660, "SDL_UnlockSurface");
+    fn_t fn = (fn_t)(tg_sdl2_host(666, "SDL_UnlockSurface"));
     fn(a0);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -13815,7 +18481,7 @@ static uint64_t tgt_SDL_UnlockTexture(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_UnlockTexture");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(661, "SDL_UnlockTexture");
+    fn_t fn = (fn_t)(tg_sdl2_host(667, "SDL_UnlockTexture"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -13835,7 +18501,7 @@ static uint64_t tgt_SDL_UpdateNVTexture(rl_ctx *c, uint8_t *mem)
     void *a4 = tg_ptr(k, g4);
     int a5 = (int)tg_sext(tg_arg32(k, 20), 4);
     typedef int (*fn_t)(void *, void *, void *, int, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(662, "SDL_UpdateNVTexture");
+    fn_t fn = (fn_t)(tg_sdl2_host(668, "SDL_UpdateNVTexture"));
     int r = fn(a0, a1, a2, a3, a4, a5);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13853,7 +18519,7 @@ static uint64_t tgt_SDL_UpdateTexture(rl_ctx *c, uint8_t *mem)
     void *a2 = tg_ptr(k, g2);
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     typedef int (*fn_t)(void *, void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(663, "SDL_UpdateTexture");
+    fn_t fn = (fn_t)(tg_sdl2_host(669, "SDL_UpdateTexture"));
     int r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13866,7 +18532,7 @@ static uint64_t tgt_SDL_UpdateWindowSurface(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_UpdateWindowSurface");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(664, "SDL_UpdateWindowSurface");
+    fn_t fn = (fn_t)(tg_sdl2_host(670, "SDL_UpdateWindowSurface"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13882,7 +18548,7 @@ static uint64_t tgt_SDL_UpdateWindowSurfaceRects(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(665, "SDL_UpdateWindowSurfaceRects");
+    fn_t fn = (fn_t)(tg_sdl2_host(671, "SDL_UpdateWindowSurfaceRects"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13906,7 +18572,7 @@ static uint64_t tgt_SDL_UpdateYUVTexture(rl_ctx *c, uint8_t *mem)
     void *a6 = tg_ptr(k, g6);
     int a7 = (int)tg_sext(tg_arg32(k, 28), 4);
     typedef int (*fn_t)(void *, void *, void *, int, void *, int, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(666, "SDL_UpdateYUVTexture");
+    fn_t fn = (fn_t)(tg_sdl2_host(672, "SDL_UpdateYUVTexture"));
     int r = fn(a0, a1, a2, a3, a4, a5, a6, a7);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13925,7 +18591,7 @@ static uint64_t tgt_SDL_UpperBlit(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef int (*fn_t)(void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(667, "SDL_UpperBlit");
+    fn_t fn = (fn_t)(tg_sdl2_host(673, "SDL_UpperBlit"));
     int r = fn(a0, a1, a2, a3);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -13948,7 +18614,7 @@ static uint64_t tgt_SDL_UpperBlitScaled(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef int (*fn_t)(void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(668, "SDL_UpperBlitScaled");
+    fn_t fn = (fn_t)(tg_sdl2_host(674, "SDL_UpperBlitScaled"));
     int r = fn(a0, a1, a2, a3);
     if (a0)
         tgm_SDL_Surface_out(k, a0);
@@ -13965,7 +18631,7 @@ static uint64_t tgt_SDL_VideoInit(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(669, "SDL_VideoInit");
+    fn_t fn = (fn_t)(tg_sdl2_host(675, "SDL_VideoInit"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -13976,7 +18642,7 @@ static uint64_t tgt_SDL_VideoQuit(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(670, "SDL_VideoQuit");
+    fn_t fn = (fn_t)(tg_sdl2_host(676, "SDL_VideoQuit"));
     fn();
     return tg_end(k, 0);
 }
@@ -13989,7 +18655,7 @@ static uint64_t tgt_SDL_WaitEvent(rl_ctx *c, uint8_t *mem)
     uint32_t n0 = 1;
     uint8_t *a0 = g0 ? tg_alloc(k, (size_t)n0 * 56) : NULL;
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(671, "SDL_WaitEvent");
+    fn_t fn = (fn_t)(tg_sdl2_host(677, "SDL_WaitEvent"));
     int r = fn(a0);
     for (uint32_t j = 0; a0 && j < n0; j++) {
         tgo_SDL_Event(k, g0 + 56 * j, a0 + 56 * j);
@@ -14007,7 +18673,7 @@ static uint64_t tgt_SDL_WaitEventTimeout(rl_ctx *c, uint8_t *mem)
     uint8_t *a0 = g0 ? tg_alloc(k, (size_t)n0 * 56) : NULL;
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(672, "SDL_WaitEventTimeout");
+    fn_t fn = (fn_t)(tg_sdl2_host(678, "SDL_WaitEventTimeout"));
     int r = fn(a0, a1);
     for (uint32_t j = 0; a0 && j < n0; j++) {
         tgo_SDL_Event(k, g0 + 56 * j, a0 + 56 * j);
@@ -14025,7 +18691,7 @@ static uint64_t tgt_SDL_WaitThread(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(673, "SDL_WaitThread");
+    fn_t fn = (fn_t)(tg_sdl2_host(679, "SDL_WaitThread"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -14037,7 +18703,7 @@ static uint64_t tgt_SDL_WarpMouseGlobal(rl_ctx *c, uint8_t *mem)
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(674, "SDL_WarpMouseGlobal");
+    fn_t fn = (fn_t)(tg_sdl2_host(680, "SDL_WarpMouseGlobal"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -14052,7 +18718,7 @@ static uint64_t tgt_SDL_WarpMouseInWindow(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void (*fn_t)(void *, int, int);
-    fn_t fn = (fn_t)tg_sdl2_host(675, "SDL_WarpMouseInWindow");
+    fn_t fn = (fn_t)(tg_sdl2_host(681, "SDL_WarpMouseInWindow"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -14063,7 +18729,7 @@ static uint64_t tgt_SDL_WasInit(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef unsigned int (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(676, "SDL_WasInit");
+    fn_t fn = (fn_t)(tg_sdl2_host(682, "SDL_WasInit"));
     unsigned int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -14077,7 +18743,7 @@ static uint64_t tgt_SDL_WriteBE16(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_WriteBE16");
     unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
     typedef unsigned long (*fn_t)(void *, unsigned short);
-    fn_t fn = (fn_t)tg_sdl2_host(677, "SDL_WriteBE16");
+    fn_t fn = (fn_t)(tg_sdl2_host(683, "SDL_WriteBE16"));
     unsigned long r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -14091,7 +18757,7 @@ static uint64_t tgt_SDL_WriteBE32(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_WriteBE32");
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     typedef unsigned long (*fn_t)(void *, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(678, "SDL_WriteBE32");
+    fn_t fn = (fn_t)(tg_sdl2_host(684, "SDL_WriteBE32"));
     unsigned long r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -14105,7 +18771,7 @@ static uint64_t tgt_SDL_WriteBE64(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_WriteBE64");
     unsigned long a1 = (unsigned long)tg_arg64(k, 4);
     typedef unsigned long (*fn_t)(void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(679, "SDL_WriteBE64");
+    fn_t fn = (fn_t)(tg_sdl2_host(685, "SDL_WriteBE64"));
     unsigned long r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -14119,7 +18785,7 @@ static uint64_t tgt_SDL_WriteLE16(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_WriteLE16");
     unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
     typedef unsigned long (*fn_t)(void *, unsigned short);
-    fn_t fn = (fn_t)tg_sdl2_host(680, "SDL_WriteLE16");
+    fn_t fn = (fn_t)(tg_sdl2_host(686, "SDL_WriteLE16"));
     unsigned long r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -14133,7 +18799,7 @@ static uint64_t tgt_SDL_WriteLE32(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_WriteLE32");
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     typedef unsigned long (*fn_t)(void *, unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(681, "SDL_WriteLE32");
+    fn_t fn = (fn_t)(tg_sdl2_host(687, "SDL_WriteLE32"));
     unsigned long r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -14147,7 +18813,7 @@ static uint64_t tgt_SDL_WriteLE64(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_WriteLE64");
     unsigned long a1 = (unsigned long)tg_arg64(k, 4);
     typedef unsigned long (*fn_t)(void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(682, "SDL_WriteLE64");
+    fn_t fn = (fn_t)(tg_sdl2_host(688, "SDL_WriteLE64"));
     unsigned long r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -14161,7 +18827,7 @@ static uint64_t tgt_SDL_WriteU8(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_WriteU8");
     unsigned char a1 = (unsigned char)(tg_arg32(k, 4) & 0xffu);
     typedef unsigned long (*fn_t)(void *, unsigned char);
-    fn_t fn = (fn_t)tg_sdl2_host(683, "SDL_WriteU8");
+    fn_t fn = (fn_t)(tg_sdl2_host(689, "SDL_WriteU8"));
     unsigned long r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -14173,159 +18839,16 @@ static uint64_t tgt_SDL_abs(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(684, "SDL_abs");
+    fn_t fn = (fn_t)(tg_sdl2_host(690, "SDL_abs"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
 }
 
-static uint64_t tgt_SDL_acos(rl_ctx *c, uint8_t *mem)
+uint64_t tgh_SDL_asprintf(rl_ctx *c, uint8_t *mem);
+static uint64_t tgt_SDL_asprintf(rl_ctx *c, uint8_t *mem)
 {
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint64_t b0 = tg_arg64(k, 0);
-    double a0;
-    memcpy(&a0, &b0, 8);
-    typedef double (*fn_t)(double);
-    fn_t fn = (fn_t)tg_sdl2_host(685, "SDL_acos");
-    double r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_acosf(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t b0 = tg_arg32(k, 0);
-    float a0;
-    memcpy(&a0, &b0, 4);
-    typedef float (*fn_t)(float);
-    fn_t fn = (fn_t)tg_sdl2_host(686, "SDL_acosf");
-    float r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_asin(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint64_t b0 = tg_arg64(k, 0);
-    double a0;
-    memcpy(&a0, &b0, 8);
-    typedef double (*fn_t)(double);
-    fn_t fn = (fn_t)tg_sdl2_host(687, "SDL_asin");
-    double r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_asinf(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t b0 = tg_arg32(k, 0);
-    float a0;
-    memcpy(&a0, &b0, 4);
-    typedef float (*fn_t)(float);
-    fn_t fn = (fn_t)tg_sdl2_host(688, "SDL_asinf");
-    float r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_atan(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint64_t b0 = tg_arg64(k, 0);
-    double a0;
-    memcpy(&a0, &b0, 8);
-    typedef double (*fn_t)(double);
-    fn_t fn = (fn_t)tg_sdl2_host(689, "SDL_atan");
-    double r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_atan2(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint64_t b0 = tg_arg64(k, 0);
-    double a0;
-    memcpy(&a0, &b0, 8);
-    uint64_t b1 = tg_arg64(k, 8);
-    double a1;
-    memcpy(&a1, &b1, 8);
-    typedef double (*fn_t)(double, double);
-    fn_t fn = (fn_t)tg_sdl2_host(690, "SDL_atan2");
-    double r = fn(a0, a1);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_atan2f(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t b0 = tg_arg32(k, 0);
-    float a0;
-    memcpy(&a0, &b0, 4);
-    uint32_t b1 = tg_arg32(k, 4);
-    float a1;
-    memcpy(&a1, &b1, 4);
-    typedef float (*fn_t)(float, float);
-    fn_t fn = (fn_t)tg_sdl2_host(691, "SDL_atan2f");
-    float r = fn(a0, a1);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_atanf(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t b0 = tg_arg32(k, 0);
-    float a0;
-    memcpy(&a0, &b0, 4);
-    typedef float (*fn_t)(float);
-    fn_t fn = (fn_t)tg_sdl2_host(692, "SDL_atanf");
-    float r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_atof(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t g0 = tg_arg32(k, 0);
-    void *a0 = tg_ptr(k, g0);
-    typedef double (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(693, "SDL_atof");
-    double r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
+    return tgh_SDL_asprintf(c, mem);
 }
 
 static uint64_t tgt_SDL_atoi(rl_ctx *c, uint8_t *mem)
@@ -14335,7 +18858,7 @@ static uint64_t tgt_SDL_atoi(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(694, "SDL_atoi");
+    fn_t fn = (fn_t)(tg_sdl2_host(692, "SDL_atoi"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -14354,7 +18877,7 @@ static uint64_t tgt_SDL_bsearch(rl_ctx *c, uint8_t *mem)
     uint32_t g4 = tg_arg32(k, 16);
     void *a4 = tgcb17_bind(g4);
     typedef void * (*fn_t)(void *, void *, unsigned long, unsigned long, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(695, "SDL_bsearch");
+    fn_t fn = (fn_t)(tg_sdl2_host(693, "SDL_bsearch"));
     void * r = fn(a0, a1, a2, a3, a4);
     tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_bsearch"));
     return tg_end(k, 0);
@@ -14367,111 +18890,9 @@ static uint64_t tgt_SDL_calloc(rl_ctx *c, uint8_t *mem)
     unsigned long a0 = (unsigned long)tg_arg32(k, 0);
     unsigned long a1 = (unsigned long)tg_arg32(k, 4);
     typedef void * (*fn_t)(unsigned long, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(696, "SDL_calloc");
+    fn_t fn = (fn_t)(tg_sdl2_host(694, "SDL_calloc"));
     void * r = fn(a0, a1);
     tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_calloc"));
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_ceil(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint64_t b0 = tg_arg64(k, 0);
-    double a0;
-    memcpy(&a0, &b0, 8);
-    typedef double (*fn_t)(double);
-    fn_t fn = (fn_t)tg_sdl2_host(697, "SDL_ceil");
-    double r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_ceilf(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t b0 = tg_arg32(k, 0);
-    float a0;
-    memcpy(&a0, &b0, 4);
-    typedef float (*fn_t)(float);
-    fn_t fn = (fn_t)tg_sdl2_host(698, "SDL_ceilf");
-    float r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_copysign(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint64_t b0 = tg_arg64(k, 0);
-    double a0;
-    memcpy(&a0, &b0, 8);
-    uint64_t b1 = tg_arg64(k, 8);
-    double a1;
-    memcpy(&a1, &b1, 8);
-    typedef double (*fn_t)(double, double);
-    fn_t fn = (fn_t)tg_sdl2_host(699, "SDL_copysign");
-    double r = fn(a0, a1);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_copysignf(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t b0 = tg_arg32(k, 0);
-    float a0;
-    memcpy(&a0, &b0, 4);
-    uint32_t b1 = tg_arg32(k, 4);
-    float a1;
-    memcpy(&a1, &b1, 4);
-    typedef float (*fn_t)(float, float);
-    fn_t fn = (fn_t)tg_sdl2_host(700, "SDL_copysignf");
-    float r = fn(a0, a1);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_cos(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint64_t b0 = tg_arg64(k, 0);
-    double a0;
-    memcpy(&a0, &b0, 8);
-    typedef double (*fn_t)(double);
-    fn_t fn = (fn_t)tg_sdl2_host(701, "SDL_cos");
-    double r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_cosf(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t b0 = tg_arg32(k, 0);
-    float a0;
-    memcpy(&a0, &b0, 4);
-    typedef float (*fn_t)(float);
-    fn_t fn = (fn_t)tg_sdl2_host(702, "SDL_cosf");
-    float r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
     return tg_end(k, 0);
 }
 
@@ -14484,7 +18905,7 @@ static uint64_t tgt_SDL_crc16(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     typedef unsigned short (*fn_t)(unsigned short, void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(703, "SDL_crc16");
+    fn_t fn = (fn_t)(tg_sdl2_host(695, "SDL_crc16"));
     unsigned short r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffu));
     return tg_end(k, 0);
@@ -14499,143 +18920,9 @@ static uint64_t tgt_SDL_crc32(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     typedef unsigned int (*fn_t)(unsigned int, void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(704, "SDL_crc32");
+    fn_t fn = (fn_t)(tg_sdl2_host(696, "SDL_crc32"));
     unsigned int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_exp(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint64_t b0 = tg_arg64(k, 0);
-    double a0;
-    memcpy(&a0, &b0, 8);
-    typedef double (*fn_t)(double);
-    fn_t fn = (fn_t)tg_sdl2_host(705, "SDL_exp");
-    double r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_expf(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t b0 = tg_arg32(k, 0);
-    float a0;
-    memcpy(&a0, &b0, 4);
-    typedef float (*fn_t)(float);
-    fn_t fn = (fn_t)tg_sdl2_host(706, "SDL_expf");
-    float r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_fabs(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint64_t b0 = tg_arg64(k, 0);
-    double a0;
-    memcpy(&a0, &b0, 8);
-    typedef double (*fn_t)(double);
-    fn_t fn = (fn_t)tg_sdl2_host(707, "SDL_fabs");
-    double r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_fabsf(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t b0 = tg_arg32(k, 0);
-    float a0;
-    memcpy(&a0, &b0, 4);
-    typedef float (*fn_t)(float);
-    fn_t fn = (fn_t)tg_sdl2_host(708, "SDL_fabsf");
-    float r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_floor(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint64_t b0 = tg_arg64(k, 0);
-    double a0;
-    memcpy(&a0, &b0, 8);
-    typedef double (*fn_t)(double);
-    fn_t fn = (fn_t)tg_sdl2_host(709, "SDL_floor");
-    double r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_floorf(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t b0 = tg_arg32(k, 0);
-    float a0;
-    memcpy(&a0, &b0, 4);
-    typedef float (*fn_t)(float);
-    fn_t fn = (fn_t)tg_sdl2_host(710, "SDL_floorf");
-    float r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_fmod(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint64_t b0 = tg_arg64(k, 0);
-    double a0;
-    memcpy(&a0, &b0, 8);
-    uint64_t b1 = tg_arg64(k, 8);
-    double a1;
-    memcpy(&a1, &b1, 8);
-    typedef double (*fn_t)(double, double);
-    fn_t fn = (fn_t)tg_sdl2_host(711, "SDL_fmod");
-    double r = fn(a0, a1);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_fmodf(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t b0 = tg_arg32(k, 0);
-    float a0;
-    memcpy(&a0, &b0, 4);
-    uint32_t b1 = tg_arg32(k, 4);
-    float a1;
-    memcpy(&a1, &b1, 4);
-    typedef float (*fn_t)(float, float);
-    fn_t fn = (fn_t)tg_sdl2_host(712, "SDL_fmodf");
-    float r = fn(a0, a1);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
     return tg_end(k, 0);
 }
 
@@ -14646,7 +18933,7 @@ static uint64_t tgt_SDL_free(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(713, "SDL_free");
+    fn_t fn = (fn_t)(tg_sdl2_host(697, "SDL_free"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -14658,7 +18945,7 @@ static uint64_t tgt_SDL_getenv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(714, "SDL_getenv");
+    fn_t fn = (fn_t)(tg_sdl2_host(698, "SDL_getenv"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -14670,7 +18957,7 @@ static uint64_t tgt_SDL_hid_ble_scan(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(715, "SDL_hid_ble_scan");
+    fn_t fn = (fn_t)(tg_sdl2_host(699, "SDL_hid_ble_scan"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -14682,7 +18969,7 @@ static uint64_t tgt_SDL_hid_close(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_hid_close");
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(716, "SDL_hid_close");
+    fn_t fn = (fn_t)(tg_sdl2_host(700, "SDL_hid_close"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -14692,9 +18979,22 @@ static uint64_t tgt_SDL_hid_device_change_count(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef unsigned int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(717, "SDL_hid_device_change_count");
+    fn_t fn = (fn_t)(tg_sdl2_host(701, "SDL_hid_device_change_count"));
     unsigned int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgt_SDL_hid_enumerate(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    unsigned short a0 = (unsigned short)(tg_arg32(k, 0) & 0xffffu);
+    unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
+    typedef void * (*fn_t)(unsigned short, unsigned short);
+    fn_t fn = (fn_t)(tg_sdl2_host(702, "SDL_hid_enumerate"));
+    void * r = fn(a0, a1);
+    tg_i386_set_eax(k->c, tgm_SDL_hid_device_info_out(k, r));
     return tg_end(k, 0);
 }
 
@@ -14703,7 +19003,7 @@ static uint64_t tgt_SDL_hid_exit(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(718, "SDL_hid_exit");
+    fn_t fn = (fn_t)(tg_sdl2_host(703, "SDL_hid_exit"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -14714,17 +19014,12 @@ static uint64_t tgt_SDL_hid_free_enumeration(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     uint32_t g0 = tg_arg32(k, 0);
-    uint32_t n0 = 1;
-    uint8_t *a0 = g0 ? tg_alloc(k, (size_t)n0 * 80) : NULL;
-    for (uint32_t j = 0; a0 && j < n0; j++) {
-        tgi_SDL_hid_device_info(k, a0 + 80 * j, g0 + 48 * j, NULL);
-    }
+    void *a0 = tgm_SDL_hid_device_info_in(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(719, "SDL_hid_free_enumeration");
+    fn_t fn = (fn_t)(tg_sdl2_host(704, "SDL_hid_free_enumeration"));
     fn(a0);
-    for (uint32_t j = 0; a0 && j < n0; j++) {
-        tgo_SDL_hid_device_info(k, g0 + 48 * j, a0 + 80 * j);
-    }
+    if (g0)
+        tg_mirror_drop(5, g0);
     return tg_end(k, 0);
 }
 
@@ -14738,7 +19033,7 @@ static uint64_t tgt_SDL_hid_get_feature_report(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     typedef int (*fn_t)(void *, void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(720, "SDL_hid_get_feature_report");
+    fn_t fn = (fn_t)(tg_sdl2_host(705, "SDL_hid_get_feature_report"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -14755,7 +19050,7 @@ static uint64_t tgt_SDL_hid_get_indexed_string(rl_ctx *c, uint8_t *mem)
     void *a2 = tg_ptr(k, g2);
     unsigned long a3 = (unsigned long)tg_arg32(k, 12);
     typedef int (*fn_t)(void *, int, void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(721, "SDL_hid_get_indexed_string");
+    fn_t fn = (fn_t)(tg_sdl2_host(706, "SDL_hid_get_indexed_string"));
     int r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -14771,7 +19066,7 @@ static uint64_t tgt_SDL_hid_get_manufacturer_string(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     typedef int (*fn_t)(void *, void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(722, "SDL_hid_get_manufacturer_string");
+    fn_t fn = (fn_t)(tg_sdl2_host(707, "SDL_hid_get_manufacturer_string"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -14787,7 +19082,7 @@ static uint64_t tgt_SDL_hid_get_product_string(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     typedef int (*fn_t)(void *, void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(723, "SDL_hid_get_product_string");
+    fn_t fn = (fn_t)(tg_sdl2_host(708, "SDL_hid_get_product_string"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -14803,7 +19098,7 @@ static uint64_t tgt_SDL_hid_get_serial_number_string(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     typedef int (*fn_t)(void *, void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(724, "SDL_hid_get_serial_number_string");
+    fn_t fn = (fn_t)(tg_sdl2_host(709, "SDL_hid_get_serial_number_string"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -14814,7 +19109,7 @@ static uint64_t tgt_SDL_hid_init(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(725, "SDL_hid_init");
+    fn_t fn = (fn_t)(tg_sdl2_host(710, "SDL_hid_init"));
     int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -14829,7 +19124,7 @@ static uint64_t tgt_SDL_hid_open(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void * (*fn_t)(unsigned short, unsigned short, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(726, "SDL_hid_open");
+    fn_t fn = (fn_t)(tg_sdl2_host(711, "SDL_hid_open"));
     void * r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -14843,7 +19138,7 @@ static uint64_t tgt_SDL_hid_open_path(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_ptr(k, g0);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void * (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(727, "SDL_hid_open_path");
+    fn_t fn = (fn_t)(tg_sdl2_host(712, "SDL_hid_open_path"));
     void * r = fn(a0, a1);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -14859,7 +19154,7 @@ static uint64_t tgt_SDL_hid_read(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     typedef int (*fn_t)(void *, void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(728, "SDL_hid_read");
+    fn_t fn = (fn_t)(tg_sdl2_host(713, "SDL_hid_read"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -14876,7 +19171,7 @@ static uint64_t tgt_SDL_hid_read_timeout(rl_ctx *c, uint8_t *mem)
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     typedef int (*fn_t)(void *, void *, unsigned long, int);
-    fn_t fn = (fn_t)tg_sdl2_host(729, "SDL_hid_read_timeout");
+    fn_t fn = (fn_t)(tg_sdl2_host(714, "SDL_hid_read_timeout"));
     int r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -14892,7 +19187,7 @@ static uint64_t tgt_SDL_hid_send_feature_report(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     typedef int (*fn_t)(void *, void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(730, "SDL_hid_send_feature_report");
+    fn_t fn = (fn_t)(tg_sdl2_host(715, "SDL_hid_send_feature_report"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -14906,7 +19201,7 @@ static uint64_t tgt_SDL_hid_set_nonblocking(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_unhandle(g0, "SDL_hid_set_nonblocking");
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(731, "SDL_hid_set_nonblocking");
+    fn_t fn = (fn_t)(tg_sdl2_host(716, "SDL_hid_set_nonblocking"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -14922,7 +19217,7 @@ static uint64_t tgt_SDL_hid_write(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     typedef int (*fn_t)(void *, void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(732, "SDL_hid_write");
+    fn_t fn = (fn_t)(tg_sdl2_host(717, "SDL_hid_write"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -14965,7 +19260,7 @@ static uint64_t tgt_SDL_iconv(rl_ctx *c, uint8_t *mem)
         tg_st(a4 + 8 * j, 8, tg_ld(k->mem + g4 + 4 * j, 4));
     }
     typedef unsigned long (*fn_t)(void *, void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(733, "SDL_iconv");
+    fn_t fn = (fn_t)(tg_sdl2_host(718, "SDL_iconv"));
     unsigned long r = fn(a0, a1, a2, a3, a4);
     for (uint32_t j = 0; a1 && j < n1; j++) {
         {
@@ -14998,7 +19293,7 @@ static uint64_t tgt_SDL_iconv_close(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_unhandle(g0, "SDL_iconv_close");
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(734, "SDL_iconv_close");
+    fn_t fn = (fn_t)(tg_sdl2_host(719, "SDL_iconv_close"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -15013,7 +19308,7 @@ static uint64_t tgt_SDL_iconv_open(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void * (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(735, "SDL_iconv_open");
+    fn_t fn = (fn_t)(tg_sdl2_host(720, "SDL_iconv_open"));
     void * r = fn(a0, a1);
     tg_i386_set_eax(k->c, tg_handle(r));
     return tg_end(k, 0);
@@ -15031,7 +19326,7 @@ static uint64_t tgt_SDL_iconv_string(rl_ctx *c, uint8_t *mem)
     void *a2 = tg_ptr(k, g2);
     unsigned long a3 = (unsigned long)tg_arg32(k, 12);
     typedef void * (*fn_t)(void *, void *, void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(736, "SDL_iconv_string");
+    fn_t fn = (fn_t)(tg_sdl2_host(721, "SDL_iconv_string"));
     void * r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -15043,7 +19338,7 @@ static uint64_t tgt_SDL_isalnum(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(737, "SDL_isalnum");
+    fn_t fn = (fn_t)(tg_sdl2_host(722, "SDL_isalnum"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -15055,7 +19350,7 @@ static uint64_t tgt_SDL_isalpha(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(738, "SDL_isalpha");
+    fn_t fn = (fn_t)(tg_sdl2_host(723, "SDL_isalpha"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -15067,7 +19362,7 @@ static uint64_t tgt_SDL_isblank(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(739, "SDL_isblank");
+    fn_t fn = (fn_t)(tg_sdl2_host(724, "SDL_isblank"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -15079,7 +19374,7 @@ static uint64_t tgt_SDL_iscntrl(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(740, "SDL_iscntrl");
+    fn_t fn = (fn_t)(tg_sdl2_host(725, "SDL_iscntrl"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -15091,7 +19386,7 @@ static uint64_t tgt_SDL_isdigit(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(741, "SDL_isdigit");
+    fn_t fn = (fn_t)(tg_sdl2_host(726, "SDL_isdigit"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -15103,7 +19398,7 @@ static uint64_t tgt_SDL_isgraph(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(742, "SDL_isgraph");
+    fn_t fn = (fn_t)(tg_sdl2_host(727, "SDL_isgraph"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -15115,7 +19410,7 @@ static uint64_t tgt_SDL_islower(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(743, "SDL_islower");
+    fn_t fn = (fn_t)(tg_sdl2_host(728, "SDL_islower"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -15127,7 +19422,7 @@ static uint64_t tgt_SDL_isprint(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(744, "SDL_isprint");
+    fn_t fn = (fn_t)(tg_sdl2_host(729, "SDL_isprint"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -15139,7 +19434,7 @@ static uint64_t tgt_SDL_ispunct(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(745, "SDL_ispunct");
+    fn_t fn = (fn_t)(tg_sdl2_host(730, "SDL_ispunct"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -15151,7 +19446,7 @@ static uint64_t tgt_SDL_isspace(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(746, "SDL_isspace");
+    fn_t fn = (fn_t)(tg_sdl2_host(731, "SDL_isspace"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -15163,7 +19458,7 @@ static uint64_t tgt_SDL_isupper(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(747, "SDL_isupper");
+    fn_t fn = (fn_t)(tg_sdl2_host(732, "SDL_isupper"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -15175,7 +19470,7 @@ static uint64_t tgt_SDL_isxdigit(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(748, "SDL_isxdigit");
+    fn_t fn = (fn_t)(tg_sdl2_host(733, "SDL_isxdigit"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -15190,7 +19485,7 @@ static uint64_t tgt_SDL_itoa(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void * (*fn_t)(int, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(749, "SDL_itoa");
+    fn_t fn = (fn_t)(tg_sdl2_host(734, "SDL_itoa"));
     void * r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -15205,73 +19500,9 @@ static uint64_t tgt_SDL_lltoa(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     int a2 = (int)tg_sext(tg_arg32(k, 12), 4);
     typedef void * (*fn_t)(long, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(750, "SDL_lltoa");
+    fn_t fn = (fn_t)(tg_sdl2_host(735, "SDL_lltoa"));
     void * r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_log(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint64_t b0 = tg_arg64(k, 0);
-    double a0;
-    memcpy(&a0, &b0, 8);
-    typedef double (*fn_t)(double);
-    fn_t fn = (fn_t)tg_sdl2_host(751, "SDL_log");
-    double r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_log10(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint64_t b0 = tg_arg64(k, 0);
-    double a0;
-    memcpy(&a0, &b0, 8);
-    typedef double (*fn_t)(double);
-    fn_t fn = (fn_t)tg_sdl2_host(752, "SDL_log10");
-    double r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_log10f(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t b0 = tg_arg32(k, 0);
-    float a0;
-    memcpy(&a0, &b0, 4);
-    typedef float (*fn_t)(float);
-    fn_t fn = (fn_t)tg_sdl2_host(753, "SDL_log10f");
-    float r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_logf(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t b0 = tg_arg32(k, 0);
-    float a0;
-    memcpy(&a0, &b0, 4);
-    typedef float (*fn_t)(float);
-    fn_t fn = (fn_t)tg_sdl2_host(754, "SDL_logf");
-    float r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
     return tg_end(k, 0);
 }
 
@@ -15283,7 +19514,7 @@ static uint64_t tgt_SDL_lround(rl_ctx *c, uint8_t *mem)
     double a0;
     memcpy(&a0, &b0, 8);
     typedef long (*fn_t)(double);
-    fn_t fn = (fn_t)tg_sdl2_host(755, "SDL_lround");
+    fn_t fn = (fn_t)(tg_sdl2_host(736, "SDL_lround"));
     long r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -15297,7 +19528,7 @@ static uint64_t tgt_SDL_lroundf(rl_ctx *c, uint8_t *mem)
     float a0;
     memcpy(&a0, &b0, 4);
     typedef long (*fn_t)(float);
-    fn_t fn = (fn_t)tg_sdl2_host(756, "SDL_lroundf");
+    fn_t fn = (fn_t)(tg_sdl2_host(737, "SDL_lroundf"));
     long r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -15312,7 +19543,7 @@ static uint64_t tgt_SDL_ltoa(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void * (*fn_t)(long, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(757, "SDL_ltoa");
+    fn_t fn = (fn_t)(tg_sdl2_host(738, "SDL_ltoa"));
     void * r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -15333,7 +19564,7 @@ static uint64_t tgt_SDL_main(rl_ctx *c, uint8_t *mem)
         }
     }
     typedef int (*fn_t)(int, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(758, "SDL_main");
+    fn_t fn = (fn_t)(tg_sdl2_host(739, "SDL_main"));
     int r = fn(a0, a1);
     for (uint32_t j = 0; a1 && j < n1; j++) {
         {
@@ -15352,7 +19583,7 @@ static uint64_t tgt_SDL_malloc(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned long a0 = (unsigned long)tg_arg32(k, 0);
     typedef void * (*fn_t)(unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(759, "SDL_malloc");
+    fn_t fn = (fn_t)(tg_sdl2_host(740, "SDL_malloc"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_malloc"));
     return tg_end(k, 0);
@@ -15368,7 +19599,7 @@ static uint64_t tgt_SDL_memcmp(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     typedef int (*fn_t)(void *, void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(760, "SDL_memcmp");
+    fn_t fn = (fn_t)(tg_sdl2_host(741, "SDL_memcmp"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -15384,25 +19615,9 @@ static uint64_t tgt_SDL_memcpy(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     typedef void * (*fn_t)(void *, void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(761, "SDL_memcpy");
+    fn_t fn = (fn_t)(tg_sdl2_host(742, "SDL_memcpy"));
     void * r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_memcpy"));
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_memcpy4(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t g0 = tg_arg32(k, 0);
-    void *a0 = tg_ptr(k, g0);
-    uint32_t g1 = tg_arg32(k, 4);
-    void *a1 = tg_ptr(k, g1);
-    unsigned long a2 = (unsigned long)tg_arg32(k, 8);
-    typedef void * (*fn_t)(void *, void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(762, "SDL_memcpy4");
-    void * r = fn(a0, a1, a2);
-    tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_memcpy4"));
     return tg_end(k, 0);
 }
 
@@ -15416,7 +19631,7 @@ static uint64_t tgt_SDL_memmove(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     typedef void * (*fn_t)(void *, void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(763, "SDL_memmove");
+    fn_t fn = (fn_t)(tg_sdl2_host(743, "SDL_memmove"));
     void * r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_memmove"));
     return tg_end(k, 0);
@@ -15431,61 +19646,9 @@ static uint64_t tgt_SDL_memset(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     typedef void * (*fn_t)(void *, int, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(764, "SDL_memset");
+    fn_t fn = (fn_t)(tg_sdl2_host(744, "SDL_memset"));
     void * r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_memset"));
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_memset4(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t g0 = tg_arg32(k, 0);
-    void *a0 = tg_ptr(k, g0);
-    unsigned int a1 = (unsigned int)tg_arg32(k, 4);
-    unsigned long a2 = (unsigned long)tg_arg32(k, 8);
-    typedef void (*fn_t)(void *, unsigned int, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(765, "SDL_memset4");
-    fn(a0, a1, a2);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_pow(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint64_t b0 = tg_arg64(k, 0);
-    double a0;
-    memcpy(&a0, &b0, 8);
-    uint64_t b1 = tg_arg64(k, 8);
-    double a1;
-    memcpy(&a1, &b1, 8);
-    typedef double (*fn_t)(double, double);
-    fn_t fn = (fn_t)tg_sdl2_host(766, "SDL_pow");
-    double r = fn(a0, a1);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_powf(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t b0 = tg_arg32(k, 0);
-    float a0;
-    memcpy(&a0, &b0, 4);
-    uint32_t b1 = tg_arg32(k, 4);
-    float a1;
-    memcpy(&a1, &b1, 4);
-    typedef float (*fn_t)(float, float);
-    fn_t fn = (fn_t)tg_sdl2_host(767, "SDL_powf");
-    float r = fn(a0, a1);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
     return tg_end(k, 0);
 }
 
@@ -15500,7 +19663,7 @@ static uint64_t tgt_SDL_qsort(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tgcb17_bind(g3);
     typedef void (*fn_t)(void *, unsigned long, unsigned long, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(768, "SDL_qsort");
+    fn_t fn = (fn_t)(tg_sdl2_host(745, "SDL_qsort"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -15513,75 +19676,9 @@ static uint64_t tgt_SDL_realloc(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_ptr(k, g0);
     unsigned long a1 = (unsigned long)tg_arg32(k, 4);
     typedef void * (*fn_t)(void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(769, "SDL_realloc");
+    fn_t fn = (fn_t)(tg_sdl2_host(746, "SDL_realloc"));
     void * r = fn(a0, a1);
     tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_realloc"));
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_round(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint64_t b0 = tg_arg64(k, 0);
-    double a0;
-    memcpy(&a0, &b0, 8);
-    typedef double (*fn_t)(double);
-    fn_t fn = (fn_t)tg_sdl2_host(770, "SDL_round");
-    double r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_roundf(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t b0 = tg_arg32(k, 0);
-    float a0;
-    memcpy(&a0, &b0, 4);
-    typedef float (*fn_t)(float);
-    fn_t fn = (fn_t)tg_sdl2_host(771, "SDL_roundf");
-    float r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_scalbn(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint64_t b0 = tg_arg64(k, 0);
-    double a0;
-    memcpy(&a0, &b0, 8);
-    int a1 = (int)tg_sext(tg_arg32(k, 8), 4);
-    typedef double (*fn_t)(double, int);
-    fn_t fn = (fn_t)tg_sdl2_host(772, "SDL_scalbn");
-    double r = fn(a0, a1);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_scalbnf(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t b0 = tg_arg32(k, 0);
-    float a0;
-    memcpy(&a0, &b0, 4);
-    int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
-    typedef float (*fn_t)(float, int);
-    fn_t fn = (fn_t)tg_sdl2_host(773, "SDL_scalbnf");
-    float r = fn(a0, a1);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
     return tg_end(k, 0);
 }
 
@@ -15595,117 +19692,9 @@ static uint64_t tgt_SDL_setenv(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(774, "SDL_setenv");
+    fn_t fn = (fn_t)(tg_sdl2_host(747, "SDL_setenv"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_sin(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint64_t b0 = tg_arg64(k, 0);
-    double a0;
-    memcpy(&a0, &b0, 8);
-    typedef double (*fn_t)(double);
-    fn_t fn = (fn_t)tg_sdl2_host(775, "SDL_sin");
-    double r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_sinf(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t b0 = tg_arg32(k, 0);
-    float a0;
-    memcpy(&a0, &b0, 4);
-    typedef float (*fn_t)(float);
-    fn_t fn = (fn_t)tg_sdl2_host(776, "SDL_sinf");
-    float r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_size_add_overflow(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
-    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
-    uint32_t g2 = tg_arg32(k, 8);
-    uint32_t n2 = 1;
-    uint8_t *a2 = g2 ? tg_alloc(k, (size_t)n2 * 8) : NULL;
-    for (uint32_t j = 0; a2 && j < n2; j++) {
-        tg_st(a2 + 8 * j, 8, tg_ld(k->mem + g2 + 4 * j, 4));
-    }
-    typedef int (*fn_t)(unsigned long, unsigned long, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(777, "SDL_size_add_overflow");
-    int r = fn(a0, a1, a2);
-    for (uint32_t j = 0; a2 && j < n2; j++) {
-        tg_st(k->mem + g2 + 4 * j, 4, tg_ld(a2 + 8 * j, 8));
-    }
-    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_size_mul_overflow(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
-    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
-    uint32_t g2 = tg_arg32(k, 8);
-    uint32_t n2 = 1;
-    uint8_t *a2 = g2 ? tg_alloc(k, (size_t)n2 * 8) : NULL;
-    for (uint32_t j = 0; a2 && j < n2; j++) {
-        tg_st(a2 + 8 * j, 8, tg_ld(k->mem + g2 + 4 * j, 4));
-    }
-    typedef int (*fn_t)(unsigned long, unsigned long, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(778, "SDL_size_mul_overflow");
-    int r = fn(a0, a1, a2);
-    for (uint32_t j = 0; a2 && j < n2; j++) {
-        tg_st(k->mem + g2 + 4 * j, 4, tg_ld(a2 + 8 * j, 8));
-    }
-    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_sqrt(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint64_t b0 = tg_arg64(k, 0);
-    double a0;
-    memcpy(&a0, &b0, 8);
-    typedef double (*fn_t)(double);
-    fn_t fn = (fn_t)tg_sdl2_host(779, "SDL_sqrt");
-    double r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_sqrtf(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t b0 = tg_arg32(k, 0);
-    float a0;
-    memcpy(&a0, &b0, 4);
-    typedef float (*fn_t)(float);
-    fn_t fn = (fn_t)tg_sdl2_host(780, "SDL_sqrtf");
-    float r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
     return tg_end(k, 0);
 }
 
@@ -15718,7 +19707,7 @@ static uint64_t tgt_SDL_strcasecmp(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(781, "SDL_strcasecmp");
+    fn_t fn = (fn_t)(tg_sdl2_host(748, "SDL_strcasecmp"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -15733,7 +19722,7 @@ static uint64_t tgt_SDL_strcasestr(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void * (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(782, "SDL_strcasestr");
+    fn_t fn = (fn_t)(tg_sdl2_host(749, "SDL_strcasestr"));
     void * r = fn(a0, a1);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -15747,7 +19736,7 @@ static uint64_t tgt_SDL_strchr(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_ptr(k, g0);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void * (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(783, "SDL_strchr");
+    fn_t fn = (fn_t)(tg_sdl2_host(750, "SDL_strchr"));
     void * r = fn(a0, a1);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -15762,7 +19751,7 @@ static uint64_t tgt_SDL_strcmp(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(784, "SDL_strcmp");
+    fn_t fn = (fn_t)(tg_sdl2_host(751, "SDL_strcmp"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -15775,7 +19764,7 @@ static uint64_t tgt_SDL_strdup(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(785, "SDL_strdup");
+    fn_t fn = (fn_t)(tg_sdl2_host(752, "SDL_strdup"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -15791,7 +19780,7 @@ static uint64_t tgt_SDL_strlcat(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     typedef unsigned long (*fn_t)(void *, void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(786, "SDL_strlcat");
+    fn_t fn = (fn_t)(tg_sdl2_host(753, "SDL_strlcat"));
     unsigned long r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -15807,7 +19796,7 @@ static uint64_t tgt_SDL_strlcpy(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     typedef unsigned long (*fn_t)(void *, void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(787, "SDL_strlcpy");
+    fn_t fn = (fn_t)(tg_sdl2_host(754, "SDL_strlcpy"));
     unsigned long r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -15820,7 +19809,7 @@ static uint64_t tgt_SDL_strlen(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef unsigned long (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(788, "SDL_strlen");
+    fn_t fn = (fn_t)(tg_sdl2_host(755, "SDL_strlen"));
     unsigned long r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -15833,7 +19822,7 @@ static uint64_t tgt_SDL_strlwr(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(789, "SDL_strlwr");
+    fn_t fn = (fn_t)(tg_sdl2_host(756, "SDL_strlwr"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -15849,7 +19838,7 @@ static uint64_t tgt_SDL_strncasecmp(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     typedef int (*fn_t)(void *, void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(790, "SDL_strncasecmp");
+    fn_t fn = (fn_t)(tg_sdl2_host(757, "SDL_strncasecmp"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -15865,7 +19854,7 @@ static uint64_t tgt_SDL_strncmp(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     typedef int (*fn_t)(void *, void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(791, "SDL_strncmp");
+    fn_t fn = (fn_t)(tg_sdl2_host(758, "SDL_strncmp"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -15879,7 +19868,7 @@ static uint64_t tgt_SDL_strrchr(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_ptr(k, g0);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void * (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(792, "SDL_strrchr");
+    fn_t fn = (fn_t)(tg_sdl2_host(759, "SDL_strrchr"));
     void * r = fn(a0, a1);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -15892,7 +19881,7 @@ static uint64_t tgt_SDL_strrev(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(793, "SDL_strrev");
+    fn_t fn = (fn_t)(tg_sdl2_host(760, "SDL_strrev"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -15907,40 +19896,9 @@ static uint64_t tgt_SDL_strstr(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void * (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(794, "SDL_strstr");
+    fn_t fn = (fn_t)(tg_sdl2_host(761, "SDL_strstr"));
     void * r = fn(a0, a1);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_strtod(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t g0 = tg_arg32(k, 0);
-    void *a0 = tg_ptr(k, g0);
-    uint32_t g1 = tg_arg32(k, 4);
-    uint32_t n1 = 1;
-    uint8_t *a1 = g1 ? tg_alloc(k, (size_t)n1 * 8) : NULL;
-    for (uint32_t j = 0; a1 && j < n1; j++) {
-        {
-            void *p = tg_ptr(k, (uint32_t)tg_ld(k->mem + g1 + 4 * j, 4));
-            memcpy(a1 + 8 * j, &p, 8);
-        }
-    }
-    typedef double (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(795, "SDL_strtod");
-    double r = fn(a0, a1);
-    for (uint32_t j = 0; a1 && j < n1; j++) {
-        {
-            void *p;
-            memcpy(&p, a1 + 8 * j, 8);
-            tg_st(k->mem + g1 + 4 * j, 4, tg_str_out(k, p));
-        }
-    }
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
     return tg_end(k, 0);
 }
 
@@ -15962,7 +19920,7 @@ static uint64_t tgt_SDL_strtokr(rl_ctx *c, uint8_t *mem)
         }
     }
     typedef void * (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(796, "SDL_strtokr");
+    fn_t fn = (fn_t)(tg_sdl2_host(762, "SDL_strtokr"));
     void * r = fn(a0, a1, a2);
     for (uint32_t j = 0; a2 && j < n2; j++) {
         {
@@ -15992,7 +19950,7 @@ static uint64_t tgt_SDL_strtol(rl_ctx *c, uint8_t *mem)
     }
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef long (*fn_t)(void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(797, "SDL_strtol");
+    fn_t fn = (fn_t)(tg_sdl2_host(763, "SDL_strtol"));
     long r = fn(a0, a1, a2);
     for (uint32_t j = 0; a1 && j < n1; j++) {
         {
@@ -16022,7 +19980,7 @@ static uint64_t tgt_SDL_strtoll(rl_ctx *c, uint8_t *mem)
     }
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef long (*fn_t)(void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(798, "SDL_strtoll");
+    fn_t fn = (fn_t)(tg_sdl2_host(764, "SDL_strtoll"));
     long r = fn(a0, a1, a2);
     for (uint32_t j = 0; a1 && j < n1; j++) {
         {
@@ -16053,7 +20011,7 @@ static uint64_t tgt_SDL_strtoul(rl_ctx *c, uint8_t *mem)
     }
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef unsigned long (*fn_t)(void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(799, "SDL_strtoul");
+    fn_t fn = (fn_t)(tg_sdl2_host(765, "SDL_strtoul"));
     unsigned long r = fn(a0, a1, a2);
     for (uint32_t j = 0; a1 && j < n1; j++) {
         {
@@ -16083,7 +20041,7 @@ static uint64_t tgt_SDL_strtoull(rl_ctx *c, uint8_t *mem)
     }
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef unsigned long (*fn_t)(void *, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(800, "SDL_strtoull");
+    fn_t fn = (fn_t)(tg_sdl2_host(766, "SDL_strtoull"));
     unsigned long r = fn(a0, a1, a2);
     for (uint32_t j = 0; a1 && j < n1; j++) {
         {
@@ -16104,41 +20062,9 @@ static uint64_t tgt_SDL_strupr(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(801, "SDL_strupr");
+    fn_t fn = (fn_t)(tg_sdl2_host(767, "SDL_strupr"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_tan(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint64_t b0 = tg_arg64(k, 0);
-    double a0;
-    memcpy(&a0, &b0, 8);
-    typedef double (*fn_t)(double);
-    fn_t fn = (fn_t)tg_sdl2_host(802, "SDL_tan");
-    double r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_tanf(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t b0 = tg_arg32(k, 0);
-    float a0;
-    memcpy(&a0, &b0, 4);
-    typedef float (*fn_t)(float);
-    fn_t fn = (fn_t)tg_sdl2_host(803, "SDL_tanf");
-    float r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
     return tg_end(k, 0);
 }
 
@@ -16148,7 +20074,7 @@ static uint64_t tgt_SDL_tolower(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(804, "SDL_tolower");
+    fn_t fn = (fn_t)(tg_sdl2_host(768, "SDL_tolower"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -16160,41 +20086,9 @@ static uint64_t tgt_SDL_toupper(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_sdl2_host(805, "SDL_toupper");
+    fn_t fn = (fn_t)(tg_sdl2_host(769, "SDL_toupper"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_trunc(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint64_t b0 = tg_arg64(k, 0);
-    double a0;
-    memcpy(&a0, &b0, 8);
-    typedef double (*fn_t)(double);
-    fn_t fn = (fn_t)tg_sdl2_host(806, "SDL_trunc");
-    double r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_truncf(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t b0 = tg_arg32(k, 0);
-    float a0;
-    memcpy(&a0, &b0, 4);
-    typedef float (*fn_t)(float);
-    fn_t fn = (fn_t)tg_sdl2_host(807, "SDL_truncf");
-    float r = fn(a0);
-    uint8_t x[10];
-    tg_f64_to_x87((double)r, x);
-    tg_i386_push_x87(k->c, x);
     return tg_end(k, 0);
 }
 
@@ -16207,7 +20101,7 @@ static uint64_t tgt_SDL_uitoa(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void * (*fn_t)(unsigned int, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(808, "SDL_uitoa");
+    fn_t fn = (fn_t)(tg_sdl2_host(770, "SDL_uitoa"));
     void * r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -16222,7 +20116,7 @@ static uint64_t tgt_SDL_ulltoa(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     int a2 = (int)tg_sext(tg_arg32(k, 12), 4);
     typedef void * (*fn_t)(unsigned long, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(809, "SDL_ulltoa");
+    fn_t fn = (fn_t)(tg_sdl2_host(771, "SDL_ulltoa"));
     void * r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -16237,7 +20131,7 @@ static uint64_t tgt_SDL_ultoa(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void * (*fn_t)(unsigned long, void *, int);
-    fn_t fn = (fn_t)tg_sdl2_host(810, "SDL_ultoa");
+    fn_t fn = (fn_t)(tg_sdl2_host(772, "SDL_ultoa"));
     void * r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -16253,7 +20147,7 @@ static uint64_t tgt_SDL_utf8strlcpy(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     typedef unsigned long (*fn_t)(void *, void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(811, "SDL_utf8strlcpy");
+    fn_t fn = (fn_t)(tg_sdl2_host(773, "SDL_utf8strlcpy"));
     unsigned long r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -16266,7 +20160,7 @@ static uint64_t tgt_SDL_utf8strlen(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef unsigned long (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(812, "SDL_utf8strlen");
+    fn_t fn = (fn_t)(tg_sdl2_host(774, "SDL_utf8strlen"));
     unsigned long r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -16280,76 +20174,16 @@ static uint64_t tgt_SDL_utf8strnlen(rl_ctx *c, uint8_t *mem)
     void *a0 = tg_ptr(k, g0);
     unsigned long a1 = (unsigned long)tg_arg32(k, 4);
     typedef unsigned long (*fn_t)(void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(813, "SDL_utf8strnlen");
+    fn_t fn = (fn_t)(tg_sdl2_host(775, "SDL_utf8strnlen"));
     unsigned long r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
 }
 
+uint64_t tgh_SDL_vasprintf(rl_ctx *c, uint8_t *mem);
 static uint64_t tgt_SDL_vasprintf(rl_ctx *c, uint8_t *mem)
 {
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t g0 = tg_arg32(k, 0);
-    uint32_t n0 = 1;
-    uint8_t *a0 = g0 ? tg_alloc(k, (size_t)n0 * 8) : NULL;
-    for (uint32_t j = 0; a0 && j < n0; j++) {
-        {
-            void *p = tg_ptr(k, (uint32_t)tg_ld(k->mem + g0 + 4 * j, 4));
-            memcpy(a0 + 8 * j, &p, 8);
-        }
-    }
-    uint32_t g1 = tg_arg32(k, 4);
-    void *a1 = tg_ptr(k, g1);
-    uint32_t g2 = tg_arg32(k, 8);
-    void *a2 = tg_ptr(k, g2);
-    typedef int (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(814, "SDL_vasprintf");
-    int r = fn(a0, a1, a2);
-    for (uint32_t j = 0; a0 && j < n0; j++) {
-        {
-            void *p;
-            memcpy(&p, a0 + 8 * j, 8);
-            tg_st(k->mem + g0 + 4 * j, 4, tg_str_out(k, p));
-        }
-    }
-    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_vsnprintf(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t g0 = tg_arg32(k, 0);
-    void *a0 = tg_ptr(k, g0);
-    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
-    uint32_t g2 = tg_arg32(k, 8);
-    void *a2 = tg_ptr(k, g2);
-    uint32_t g3 = tg_arg32(k, 12);
-    void *a3 = tg_ptr(k, g3);
-    typedef int (*fn_t)(void *, unsigned long, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(815, "SDL_vsnprintf");
-    int r = fn(a0, a1, a2, a3);
-    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_SDL_vsscanf(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    uint32_t g0 = tg_arg32(k, 0);
-    void *a0 = tg_ptr(k, g0);
-    uint32_t g1 = tg_arg32(k, 4);
-    void *a1 = tg_ptr(k, g1);
-    uint32_t g2 = tg_arg32(k, 8);
-    void *a2 = tg_ptr(k, g2);
-    typedef int (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(816, "SDL_vsscanf");
-    int r = fn(a0, a1, a2);
-    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
-    return tg_end(k, 0);
+    return tgh_SDL_vasprintf(c, mem);
 }
 
 static uint64_t tgt_SDL_wcscasecmp(rl_ctx *c, uint8_t *mem)
@@ -16361,7 +20195,7 @@ static uint64_t tgt_SDL_wcscasecmp(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(817, "SDL_wcscasecmp");
+    fn_t fn = (fn_t)(tg_sdl2_host(777, "SDL_wcscasecmp"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -16376,7 +20210,7 @@ static uint64_t tgt_SDL_wcscmp(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(818, "SDL_wcscmp");
+    fn_t fn = (fn_t)(tg_sdl2_host(778, "SDL_wcscmp"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -16389,9 +20223,9 @@ static uint64_t tgt_SDL_wcsdup(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void * (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(819, "SDL_wcsdup");
+    fn_t fn = (fn_t)(tg_sdl2_host(779, "SDL_wcsdup"));
     void * r = fn(a0);
-    tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_wcsdup"));
+    tg_i386_set_eax(k->c, tg_wstr_out(k, r));
     return tg_end(k, 0);
 }
 
@@ -16405,7 +20239,7 @@ static uint64_t tgt_SDL_wcslcat(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     typedef unsigned long (*fn_t)(void *, void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(820, "SDL_wcslcat");
+    fn_t fn = (fn_t)(tg_sdl2_host(780, "SDL_wcslcat"));
     unsigned long r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -16421,7 +20255,7 @@ static uint64_t tgt_SDL_wcslcpy(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     typedef unsigned long (*fn_t)(void *, void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(821, "SDL_wcslcpy");
+    fn_t fn = (fn_t)(tg_sdl2_host(781, "SDL_wcslcpy"));
     unsigned long r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -16434,7 +20268,7 @@ static uint64_t tgt_SDL_wcslen(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef unsigned long (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_sdl2_host(822, "SDL_wcslen");
+    fn_t fn = (fn_t)(tg_sdl2_host(782, "SDL_wcslen"));
     unsigned long r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -16450,7 +20284,7 @@ static uint64_t tgt_SDL_wcsncasecmp(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     typedef int (*fn_t)(void *, void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(823, "SDL_wcsncasecmp");
+    fn_t fn = (fn_t)(tg_sdl2_host(783, "SDL_wcsncasecmp"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -16466,7 +20300,7 @@ static uint64_t tgt_SDL_wcsncmp(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     typedef int (*fn_t)(void *, void *, unsigned long);
-    fn_t fn = (fn_t)tg_sdl2_host(824, "SDL_wcsncmp");
+    fn_t fn = (fn_t)(tg_sdl2_host(784, "SDL_wcsncmp"));
     int r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -16481,53 +20315,9 @@ static uint64_t tgt_SDL_wcsstr(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void * (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(825, "SDL_wcsstr");
+    fn_t fn = (fn_t)(tg_sdl2_host(785, "SDL_wcsstr"));
     void * r = fn(a0, a1);
-    tg_i386_set_eax(k->c, tg_unptr(k, r, "SDL_wcsstr"));
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt__SDL_size_add_overflow_builtin(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
-    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
-    uint32_t g2 = tg_arg32(k, 8);
-    uint32_t n2 = 1;
-    uint8_t *a2 = g2 ? tg_alloc(k, (size_t)n2 * 8) : NULL;
-    for (uint32_t j = 0; a2 && j < n2; j++) {
-        tg_st(a2 + 8 * j, 8, tg_ld(k->mem + g2 + 4 * j, 4));
-    }
-    typedef int (*fn_t)(unsigned long, unsigned long, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(826, "_SDL_size_add_overflow_builtin");
-    int r = fn(a0, a1, a2);
-    for (uint32_t j = 0; a2 && j < n2; j++) {
-        tg_st(k->mem + g2 + 4 * j, 4, tg_ld(a2 + 8 * j, 8));
-    }
-    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt__SDL_size_mul_overflow_builtin(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    unsigned long a0 = (unsigned long)tg_arg32(k, 0);
-    unsigned long a1 = (unsigned long)tg_arg32(k, 4);
-    uint32_t g2 = tg_arg32(k, 8);
-    uint32_t n2 = 1;
-    uint8_t *a2 = g2 ? tg_alloc(k, (size_t)n2 * 8) : NULL;
-    for (uint32_t j = 0; a2 && j < n2; j++) {
-        tg_st(a2 + 8 * j, 8, tg_ld(k->mem + g2 + 4 * j, 4));
-    }
-    typedef int (*fn_t)(unsigned long, unsigned long, void *);
-    fn_t fn = (fn_t)tg_sdl2_host(827, "_SDL_size_mul_overflow_builtin");
-    int r = fn(a0, a1, a2);
-    for (uint32_t j = 0; a2 && j < n2; j++) {
-        tg_st(k->mem + g2 + 4 * j, 4, tg_ld(a2 + 8 * j, 8));
-    }
-    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
+    tg_i386_set_eax(k->c, tg_wstr_out(k, r));
     return tg_end(k, 0);
 }
 
@@ -16536,7 +20326,7 @@ static uint64_t tgt___builtin_add_overflow(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef _Bool (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(828, "__builtin_add_overflow");
+    fn_t fn = (fn_t)(tg_sdl2_host(786, "__builtin_add_overflow"));
     _Bool r = fn();
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffu));
     return tg_end(k, 0);
@@ -16548,7 +20338,7 @@ static uint64_t tgt___builtin_bswap32(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef unsigned int (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_sdl2_host(829, "__builtin_bswap32");
+    fn_t fn = (fn_t)(tg_sdl2_host(787, "__builtin_bswap32"));
     unsigned int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -16559,7 +20349,7 @@ static uint64_t tgt___builtin_mul_overflow(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef _Bool (*fn_t)(void);
-    fn_t fn = (fn_t)tg_sdl2_host(830, "__builtin_mul_overflow");
+    fn_t fn = (fn_t)(tg_sdl2_host(788, "__builtin_mul_overflow"));
     _Bool r = fn();
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffu));
     return tg_end(k, 0);
@@ -16646,9 +20436,6 @@ static const tg_fn tg_sdl2_table[] = {
     {"SDL_EnclosePoints", tgt_SDL_EnclosePoints},
     {"SDL_Error", tgt_SDL_Error},
     {"SDL_EventState", tgt_SDL_EventState},
-    {"SDL_FRectEmpty", tgt_SDL_FRectEmpty},
-    {"SDL_FRectEquals", tgt_SDL_FRectEquals},
-    {"SDL_FRectEqualsEpsilon", tgt_SDL_FRectEqualsEpsilon},
     {"SDL_FillRect", tgt_SDL_FillRect},
     {"SDL_FillRects", tgt_SDL_FillRects},
     {"SDL_FilterEvents", tgt_SDL_FilterEvents},
@@ -16740,6 +20527,7 @@ static const tg_fn tg_sdl2_table[] = {
     {"SDL_GameControllerTypeForIndex", tgt_SDL_GameControllerTypeForIndex},
     {"SDL_GameControllerUpdate", tgt_SDL_GameControllerUpdate},
     {"SDL_GetAssertionHandler", tgt_SDL_GetAssertionHandler},
+    {"SDL_GetAssertionReport", tgt_SDL_GetAssertionReport},
     {"SDL_GetAudioDeviceName", tgt_SDL_GetAudioDeviceName},
     {"SDL_GetAudioDeviceSpec", tgt_SDL_GetAudioDeviceSpec},
     {"SDL_GetAudioDeviceStatus", tgt_SDL_GetAudioDeviceStatus},
@@ -16756,6 +20544,7 @@ static const tg_fn tg_sdl2_table[] = {
     {"SDL_GetCurrentDisplayMode", tgt_SDL_GetCurrentDisplayMode},
     {"SDL_GetCurrentVideoDriver", tgt_SDL_GetCurrentVideoDriver},
     {"SDL_GetCursor", tgt_SDL_GetCursor},
+    {"SDL_GetDefaultAssertionHandler", tgt_SDL_GetDefaultAssertionHandler},
     {"SDL_GetDefaultAudioInfo", tgt_SDL_GetDefaultAudioInfo},
     {"SDL_GetDefaultCursor", tgt_SDL_GetDefaultCursor},
     {"SDL_GetDesktopDisplayMode", tgt_SDL_GetDesktopDisplayMode},
@@ -16799,6 +20588,7 @@ static const tg_fn tg_sdl2_table[] = {
     {"SDL_GetPointDisplayIndex", tgt_SDL_GetPointDisplayIndex},
     {"SDL_GetPowerInfo", tgt_SDL_GetPowerInfo},
     {"SDL_GetPrefPath", tgt_SDL_GetPrefPath},
+    {"SDL_GetPreferredLocales", tgt_SDL_GetPreferredLocales},
     {"SDL_GetPrimarySelectionText", tgt_SDL_GetPrimarySelectionText},
     {"SDL_GetQueuedAudioSize", tgt_SDL_GetQueuedAudioSize},
     {"SDL_GetRGB", tgt_SDL_GetRGB},
@@ -16834,6 +20624,7 @@ static const tg_fn tg_sdl2_table[] = {
     {"SDL_GetTicks64", tgt_SDL_GetTicks64},
     {"SDL_GetTouchDevice", tgt_SDL_GetTouchDevice},
     {"SDL_GetTouchDeviceType", tgt_SDL_GetTouchDeviceType},
+    {"SDL_GetTouchFinger", tgt_SDL_GetTouchFinger},
     {"SDL_GetTouchName", tgt_SDL_GetTouchName},
     {"SDL_GetVersion", tgt_SDL_GetVersion},
     {"SDL_GetVideoDriver", tgt_SDL_GetVideoDriver},
@@ -17001,13 +20792,21 @@ static const tg_fn tg_sdl2_table[] = {
     {"SDL_LockSurface", tgt_SDL_LockSurface},
     {"SDL_LockTexture", tgt_SDL_LockTexture},
     {"SDL_LockTextureToSurface", tgt_SDL_LockTextureToSurface},
+    {"SDL_Log", tgt_SDL_Log},
+    {"SDL_LogCritical", tgt_SDL_LogCritical},
+    {"SDL_LogDebug", tgt_SDL_LogDebug},
+    {"SDL_LogError", tgt_SDL_LogError},
     {"SDL_LogGetOutputFunction", tgt_SDL_LogGetOutputFunction},
     {"SDL_LogGetPriority", tgt_SDL_LogGetPriority},
+    {"SDL_LogInfo", tgt_SDL_LogInfo},
+    {"SDL_LogMessage", tgt_SDL_LogMessage},
     {"SDL_LogMessageV", tgt_SDL_LogMessageV},
     {"SDL_LogResetPriorities", tgt_SDL_LogResetPriorities},
     {"SDL_LogSetAllPriority", tgt_SDL_LogSetAllPriority},
     {"SDL_LogSetOutputFunction", tgt_SDL_LogSetOutputFunction},
     {"SDL_LogSetPriority", tgt_SDL_LogSetPriority},
+    {"SDL_LogVerbose", tgt_SDL_LogVerbose},
+    {"SDL_LogWarn", tgt_SDL_LogWarn},
     {"SDL_LowerBlit", tgt_SDL_LowerBlit},
     {"SDL_LowerBlitScaled", tgt_SDL_LowerBlitScaled},
     {"SDL_MapRGB", tgt_SDL_MapRGB},
@@ -17041,8 +20840,6 @@ static const tg_fn tg_sdl2_table[] = {
     {"SDL_PauseAudioDevice", tgt_SDL_PauseAudioDevice},
     {"SDL_PeepEvents", tgt_SDL_PeepEvents},
     {"SDL_PixelFormatEnumToMasks", tgt_SDL_PixelFormatEnumToMasks},
-    {"SDL_PointInFRect", tgt_SDL_PointInFRect},
-    {"SDL_PointInRect", tgt_SDL_PointInRect},
     {"SDL_PollEvent", tgt_SDL_PollEvent},
     {"SDL_PremultiplyAlpha", tgt_SDL_PremultiplyAlpha},
     {"SDL_PumpEvents", tgt_SDL_PumpEvents},
@@ -17052,6 +20849,7 @@ static const tg_fn tg_sdl2_table[] = {
     {"SDL_Quit", tgt_SDL_Quit},
     {"SDL_QuitSubSystem", tgt_SDL_QuitSubSystem},
     {"SDL_RWFromConstMem", tgt_SDL_RWFromConstMem},
+    {"SDL_RWFromFP", tgt_SDL_RWFromFP},
     {"SDL_RWFromFile", tgt_SDL_RWFromFile},
     {"SDL_RWFromMem", tgt_SDL_RWFromMem},
     {"SDL_RWclose", tgt_SDL_RWclose},
@@ -17069,8 +20867,6 @@ static const tg_fn tg_sdl2_table[] = {
     {"SDL_ReadLE64", tgt_SDL_ReadLE64},
     {"SDL_ReadU8", tgt_SDL_ReadU8},
     {"SDL_RecordGesture", tgt_SDL_RecordGesture},
-    {"SDL_RectEmpty", tgt_SDL_RectEmpty},
-    {"SDL_RectEquals", tgt_SDL_RectEquals},
     {"SDL_RegisterEvents", tgt_SDL_RegisterEvents},
     {"SDL_RemoveTimer", tgt_SDL_RemoveTimer},
     {"SDL_RenderClear", tgt_SDL_RenderClear},
@@ -17154,6 +20950,7 @@ static const tg_fn tg_sdl2_table[] = {
     {"SDL_SetClipboardText", tgt_SDL_SetClipboardText},
     {"SDL_SetColorKey", tgt_SDL_SetColorKey},
     {"SDL_SetCursor", tgt_SDL_SetCursor},
+    {"SDL_SetError", tgt_SDL_SetError},
     {"SDL_SetEventFilter", tgt_SDL_SetEventFilter},
     {"SDL_SetHint", tgt_SDL_SetHint},
     {"SDL_SetHintWithPriority", tgt_SDL_SetHintWithPriority},
@@ -17211,7 +21008,6 @@ static const tg_fn tg_sdl2_table[] = {
     {"SDL_SoftStretchLinear", tgt_SDL_SoftStretchLinear},
     {"SDL_StartTextInput", tgt_SDL_StartTextInput},
     {"SDL_StopTextInput", tgt_SDL_StopTextInput},
-    {"SDL_SwapFloat", tgt_SDL_SwapFloat},
     {"SDL_TLSCleanup", tgt_SDL_TLSCleanup},
     {"SDL_TLSCreate", tgt_SDL_TLSCreate},
     {"SDL_TLSGet", tgt_SDL_TLSGet},
@@ -17251,39 +21047,18 @@ static const tg_fn tg_sdl2_table[] = {
     {"SDL_WriteLE64", tgt_SDL_WriteLE64},
     {"SDL_WriteU8", tgt_SDL_WriteU8},
     {"SDL_abs", tgt_SDL_abs},
-    {"SDL_acos", tgt_SDL_acos},
-    {"SDL_acosf", tgt_SDL_acosf},
-    {"SDL_asin", tgt_SDL_asin},
-    {"SDL_asinf", tgt_SDL_asinf},
-    {"SDL_atan", tgt_SDL_atan},
-    {"SDL_atan2", tgt_SDL_atan2},
-    {"SDL_atan2f", tgt_SDL_atan2f},
-    {"SDL_atanf", tgt_SDL_atanf},
-    {"SDL_atof", tgt_SDL_atof},
+    {"SDL_asprintf", tgt_SDL_asprintf},
     {"SDL_atoi", tgt_SDL_atoi},
     {"SDL_bsearch", tgt_SDL_bsearch},
     {"SDL_calloc", tgt_SDL_calloc},
-    {"SDL_ceil", tgt_SDL_ceil},
-    {"SDL_ceilf", tgt_SDL_ceilf},
-    {"SDL_copysign", tgt_SDL_copysign},
-    {"SDL_copysignf", tgt_SDL_copysignf},
-    {"SDL_cos", tgt_SDL_cos},
-    {"SDL_cosf", tgt_SDL_cosf},
     {"SDL_crc16", tgt_SDL_crc16},
     {"SDL_crc32", tgt_SDL_crc32},
-    {"SDL_exp", tgt_SDL_exp},
-    {"SDL_expf", tgt_SDL_expf},
-    {"SDL_fabs", tgt_SDL_fabs},
-    {"SDL_fabsf", tgt_SDL_fabsf},
-    {"SDL_floor", tgt_SDL_floor},
-    {"SDL_floorf", tgt_SDL_floorf},
-    {"SDL_fmod", tgt_SDL_fmod},
-    {"SDL_fmodf", tgt_SDL_fmodf},
     {"SDL_free", tgt_SDL_free},
     {"SDL_getenv", tgt_SDL_getenv},
     {"SDL_hid_ble_scan", tgt_SDL_hid_ble_scan},
     {"SDL_hid_close", tgt_SDL_hid_close},
     {"SDL_hid_device_change_count", tgt_SDL_hid_device_change_count},
+    {"SDL_hid_enumerate", tgt_SDL_hid_enumerate},
     {"SDL_hid_exit", tgt_SDL_hid_exit},
     {"SDL_hid_free_enumeration", tgt_SDL_hid_free_enumeration},
     {"SDL_hid_get_feature_report", tgt_SDL_hid_get_feature_report},
@@ -17317,10 +21092,6 @@ static const tg_fn tg_sdl2_table[] = {
     {"SDL_isxdigit", tgt_SDL_isxdigit},
     {"SDL_itoa", tgt_SDL_itoa},
     {"SDL_lltoa", tgt_SDL_lltoa},
-    {"SDL_log", tgt_SDL_log},
-    {"SDL_log10", tgt_SDL_log10},
-    {"SDL_log10f", tgt_SDL_log10f},
-    {"SDL_logf", tgt_SDL_logf},
     {"SDL_lround", tgt_SDL_lround},
     {"SDL_lroundf", tgt_SDL_lroundf},
     {"SDL_ltoa", tgt_SDL_ltoa},
@@ -17328,25 +21099,11 @@ static const tg_fn tg_sdl2_table[] = {
     {"SDL_malloc", tgt_SDL_malloc},
     {"SDL_memcmp", tgt_SDL_memcmp},
     {"SDL_memcpy", tgt_SDL_memcpy},
-    {"SDL_memcpy4", tgt_SDL_memcpy4},
     {"SDL_memmove", tgt_SDL_memmove},
     {"SDL_memset", tgt_SDL_memset},
-    {"SDL_memset4", tgt_SDL_memset4},
-    {"SDL_pow", tgt_SDL_pow},
-    {"SDL_powf", tgt_SDL_powf},
     {"SDL_qsort", tgt_SDL_qsort},
     {"SDL_realloc", tgt_SDL_realloc},
-    {"SDL_round", tgt_SDL_round},
-    {"SDL_roundf", tgt_SDL_roundf},
-    {"SDL_scalbn", tgt_SDL_scalbn},
-    {"SDL_scalbnf", tgt_SDL_scalbnf},
     {"SDL_setenv", tgt_SDL_setenv},
-    {"SDL_sin", tgt_SDL_sin},
-    {"SDL_sinf", tgt_SDL_sinf},
-    {"SDL_size_add_overflow", tgt_SDL_size_add_overflow},
-    {"SDL_size_mul_overflow", tgt_SDL_size_mul_overflow},
-    {"SDL_sqrt", tgt_SDL_sqrt},
-    {"SDL_sqrtf", tgt_SDL_sqrtf},
     {"SDL_strcasecmp", tgt_SDL_strcasecmp},
     {"SDL_strcasestr", tgt_SDL_strcasestr},
     {"SDL_strchr", tgt_SDL_strchr},
@@ -17361,19 +21118,14 @@ static const tg_fn tg_sdl2_table[] = {
     {"SDL_strrchr", tgt_SDL_strrchr},
     {"SDL_strrev", tgt_SDL_strrev},
     {"SDL_strstr", tgt_SDL_strstr},
-    {"SDL_strtod", tgt_SDL_strtod},
     {"SDL_strtokr", tgt_SDL_strtokr},
     {"SDL_strtol", tgt_SDL_strtol},
     {"SDL_strtoll", tgt_SDL_strtoll},
     {"SDL_strtoul", tgt_SDL_strtoul},
     {"SDL_strtoull", tgt_SDL_strtoull},
     {"SDL_strupr", tgt_SDL_strupr},
-    {"SDL_tan", tgt_SDL_tan},
-    {"SDL_tanf", tgt_SDL_tanf},
     {"SDL_tolower", tgt_SDL_tolower},
     {"SDL_toupper", tgt_SDL_toupper},
-    {"SDL_trunc", tgt_SDL_trunc},
-    {"SDL_truncf", tgt_SDL_truncf},
     {"SDL_uitoa", tgt_SDL_uitoa},
     {"SDL_ulltoa", tgt_SDL_ulltoa},
     {"SDL_ultoa", tgt_SDL_ultoa},
@@ -17381,8 +21133,6 @@ static const tg_fn tg_sdl2_table[] = {
     {"SDL_utf8strlen", tgt_SDL_utf8strlen},
     {"SDL_utf8strnlen", tgt_SDL_utf8strnlen},
     {"SDL_vasprintf", tgt_SDL_vasprintf},
-    {"SDL_vsnprintf", tgt_SDL_vsnprintf},
-    {"SDL_vsscanf", tgt_SDL_vsscanf},
     {"SDL_wcscasecmp", tgt_SDL_wcscasecmp},
     {"SDL_wcscmp", tgt_SDL_wcscmp},
     {"SDL_wcsdup", tgt_SDL_wcsdup},
@@ -17392,11 +21142,11 @@ static const tg_fn tg_sdl2_table[] = {
     {"SDL_wcsncasecmp", tgt_SDL_wcsncasecmp},
     {"SDL_wcsncmp", tgt_SDL_wcsncmp},
     {"SDL_wcsstr", tgt_SDL_wcsstr},
-    {"_SDL_size_add_overflow_builtin", tgt__SDL_size_add_overflow_builtin},
-    {"_SDL_size_mul_overflow_builtin", tgt__SDL_size_mul_overflow_builtin},
     {"__builtin_add_overflow", tgt___builtin_add_overflow},
     {"__builtin_bswap32", tgt___builtin_bswap32},
     {"__builtin_mul_overflow", tgt___builtin_mul_overflow},
 };
 
-const tg_lib tg_lib_sdl2 = {"libSDL2-2.0.so.0", 831, tg_sdl2_table};
+static const char *const tg_sdl2_lifted[] = {"SDL_acos", "SDL_acosf", "SDL_asin", "SDL_asinf", "SDL_atan", "SDL_atan2", "SDL_atan2f", "SDL_atanf", "SDL_atof", "SDL_ceil", "SDL_ceilf", "SDL_copysign", "SDL_copysignf", "SDL_cos", "SDL_cosf", "SDL_exp", "SDL_expf", "SDL_fabs", "SDL_fabsf", "SDL_floor", "SDL_floorf", "SDL_fmod", "SDL_fmodf", "SDL_log", "SDL_log10", "SDL_log10f", "SDL_logf", "SDL_pow", "SDL_powf", "SDL_round", "SDL_roundf", "SDL_scalbn", "SDL_scalbnf", "SDL_sin", "SDL_sinf", "SDL_snprintf", "SDL_sqrt", "SDL_sqrtf", "SDL_sscanf", "SDL_strtod", "SDL_tan", "SDL_tanf", "SDL_trunc", "SDL_truncf", "SDL_vsnprintf", "SDL_vsscanf"};
+
+const tg_lib tg_lib_sdl2 = {"libSDL2-2.0.so.0", 789, tg_sdl2_table, 46, tg_sdl2_lifted};

@@ -98,23 +98,26 @@ jobs:
           key: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}
           restore-keys: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Install i386 zlib and Mesa and the wrapped libraries' headers for the thunk generator
+      - name: Install i386 zlib, Mesa and SDL2 and the wrapped libraries' headers for the thunk generator
         run: |
           sudo dpkg --add-architecture i386
           scripts/ci/apt-install.sh lib32z1 libsdl2-dev libasound2-dev libx11-dev mesa-common-dev \
-            libegl-dev libegl1 libgl1 libegl-mesa0 libgl1-mesa-dri libegl1:i386 libgl1:i386 libegl-mesa0:i386 libgl1-mesa-dri:i386
+            libegl-dev libegl1 libgl1 libegl-mesa0 libgl1-mesa-dri libegl1:i386 libgl1:i386 libegl-mesa0:i386 libgl1-mesa-dri:i386 \\
+            libsdl2-2.0-0 libsdl2-2.0-0:i386
           echo "RELIFT_REQUIRE_NATIVE=1" >> "$GITHUB_ENV"
 
       - name: Install the pinned zig for the thunk generator's clang
         run: scripts/ci/install-zig.sh
 
-      - name: Fetch the pinned zlib headers and gl.xml for the thunk generator
+      - name: Fetch the pinned zlib and SDL2 headers and gl.xml for the thunk generator
         run: |
           . scripts/ci/lib.sh
           scripts/ci/thunkgen-headers.sh guests/linux/thunkgen/libs/z.toml "$CI_WORK/thunkgen-zlib"
           scripts/ci/thunkgen-headers.sh guests/linux/thunkgen/libs/gl.toml "$CI_WORK/thunkgen-gl"
           echo "RELIFT_THUNKGEN_ZLIB=$CI_WORK/thunkgen-zlib" >> "$GITHUB_ENV"
+          scripts/ci/thunkgen-headers.sh guests/linux/thunkgen/libs/sdl2.toml "$CI_WORK/thunkgen-sdl2"
           echo "RELIFT_THUNKGEN_GL=$CI_WORK/thunkgen-gl" >> "$GITHUB_ENV"
+          echo "RELIFT_THUNKGEN_SDL2=$CI_WORK/thunkgen-sdl2" >> "$GITHUB_ENV"
 
       - name: tests of every crate but relift and the GB devices, SPIR-V validation
         run: scripts/ci/tests-workspace.sh

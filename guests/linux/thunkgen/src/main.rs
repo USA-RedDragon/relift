@@ -31,6 +31,9 @@ struct Cli {
     /// Compare with the files in the output directory instead of writing; exit 1 on any difference.
     #[arg(long)]
     check: bool,
+    /// Print the hash of the headers under the include directory (the value for `tree_sha256`) and exit.
+    #[arg(long)]
+    tree_sha256: bool,
 }
 
 fn run(cli: Cli) -> Result<bool, Box<dyn std::error::Error>> {
@@ -42,6 +45,10 @@ fn run(cli: Cli) -> Result<bool, Box<dyn std::error::Error>> {
         include: cli.include,
         work: cli.work,
     };
+    if cli.tree_sha256 {
+        println!("{}", relift_linux_thunkgen::tree_sha256(&cfg, &env)?);
+        return Ok(true);
+    }
     let files = generate(&cfg, &env)?;
     let dir = cli.out.join(&cfg.library.name);
     let mut same = true;

@@ -4,12 +4,14 @@
  * the host through the generated thunks (sdl2_harness.c), with SDL's dummy
  * video and audio drivers. Both print the same report.
  *
+ * Every call happens in its own statement before the printf that reports
+ * it: argument evaluation order differs between the two compilers.
+ *
  * The includer defines gaddr, galloc, gp, sdl(name, slots, n) (a call with
  * 32-bit cdecl slots giving eax), sdl64 (giving edx:eax), sdlf (giving
- * st(0) as a double; a float result is compared after rounding to float,
- * as the guest stores it, since i386 code may leave it in st(0) with x87
- * precision where the host's SSE code rounds) and guest_watch_fn (the guest address of a function
- * that calls guest_watch).
+ * st(0) as a double), guest_watch_fn (the guest address of a function
+ * that calls guest_watch), guest_fopen (the guest C library's fopen) and
+ * gfp_text (reads back a file it wrote).
  */
 #include <stdio.h>
 #include <string.h>
@@ -35,6 +37,7 @@ enum {
     UEV_data1 = 16,
     UEV_data2 = 20,
     EVENT_SIZE = 56,
+    HID_next = 44,
     SDL_INIT_VIDEO = 0x20,
     SDL_INIT_EVENTS = 0x4000,
     SDL_WINDOW_HIDDEN = 0x8,
@@ -127,9 +130,8 @@ static void scenario(void)
     printf("driver %s platform %s\n", cs(SDL("SDL_GetCurrentVideoDriver")), cs(SDL("SDL_GetPlatform")));
     printf("performance frequency %llu\n", (unsigned long long)sdl64("SDL_GetPerformanceFrequency", NULL, 0));
     const uint32_t two[] = {0, 0x40000000};
-    double sq = sdlf("SDL_sqrt", two, 2);
-    float sqf = (float)sdlf("SDL_sqrtf", (const uint32_t[]){fbits(2.0f)}, 1);
-    printf("sqrt(2) %.17g sqrtf(2) as float %.9g\n", sq, (double)sqf);
+    (void)two;
+    printf("window brightness without a window %.9g\n", sdlf("SDL_GetWindowBrightness", (const uint32_t[]){0}, 1));
     SDL("SDL_ClearError");
     printf("error [%s]\n", cs(SDL("SDL_GetError")));
     printf("load %x\n", SDL("SDL_LoadObject", gstr("relift-no-such-library.so")));
@@ -203,6 +205,11 @@ static void scenario(void)
     SDL("SDL_GetWindowSize", win, w, h);
     printf("window %d %ux%u title %s\n", win != 0, rd(w, 4), rd(h, 4), cs(SDL("SDL_GetWindowTitle", win)));
     SDL("SDL_SetWindowTitle", win, gstr("renamed"));
+    gaddr op = galloc(4);
+    int setop = (int)SDL("SDL_SetWindowOpacity", win, fbits(0.25f));
+    int getop = (int)SDL("SDL_GetWindowOpacity", win, op);
+    printf("opacity set %d get %d value %08x brightness %.9g\n", setop, getop, rd(op, 4),
+           sdlf("SDL_GetWindowBrightness", (const uint32_t[]){win}, 1));
     printf("title %s\n", cs(SDL("SDL_GetWindowTitle", win)));
     SDL("SDL_DestroyWindow", win);
 
@@ -213,6 +220,57 @@ static void scenario(void)
     gaddr buf = galloc(8);
     printf("read %u: %.4s\n", SDL("SDL_RWread", rw, buf, 1, 4), (const char *)gp(buf));
     printf("close %d\n", (int)SDL("SDL_RWclose", rw));
+
+    gaddr fmt1 = gstr("int %d %5d|%-5d|%+d %x %#o %lu %lld %hhd %hd %c %s %.3s %10.4f %e %g %.0f %% %p %zu end");
+    const uint32_t fargs[] = {
+        fmt1, (uint32_t)-42, 7, 7, 3, 0xbeef, 8, 4000000000u, 1, 2, 0x1ff, 0x12345, 'Z', gstr("str"),
+        gstr("truncated"), 0x54442d18, 0x400921fb, 0, 0x3ff00000, 0xeb1c432d, 0x3f1a36e2, 0, 0x3ff80000,
+        0x1234, 17,
+    };
+    printf("SetError %d\n", (int)sdl("SDL_SetError", fargs, sizeof fargs / 4));
+    printf("formatted [%s]\n", cs(SDL("SDL_GetError")));
+    gaddr strp = galloc(4);
+    printf("asprintf %d\n", (int)SDL("SDL_asprintf", strp, gstr("<%s:%08X:%-3c>"), gstr("abc"), 0xcafe, 'q'));
+    printf("asprintf text [%s]\n", cs(rd(strp, 4)));
+    SDL("SDL_free", rd(strp, 4));
+    gaddr vl = gdata((const uint32_t[]){gstr("from a va_list"), 99}, 8);
+    printf("vasprintf %d\n", (int)SDL("SDL_vasprintf", strp, gstr("%s %d"), vl));
+    printf("vasprintf text [%s]\n", cs(rd(strp, 4)));
+    SDL("SDL_Log", gstr("log %d %s"), 5, gstr("five"));
+    SDL("SDL_LogWarn", 1, gstr("warn %u"), 6);
+    SDL("SDL_LogMessage", 0, 5, gstr("message %x"), 0xabc);
+    SDL("SDL_LogMessageV", 0, 6, gstr("message v %s %d"), vl);
+
+    gaddr locales = SDL("SDL_GetPreferredLocales");
+    for (gaddr l = locales; l && rd(l, 4); l += 8)
+        printf("locale %s %s\n", cs(rd(l, 4)), cs(rd(l + 4, 4)));
+    SDL("SDL_free", locales);
+    printf("touch finger %x\n", SDL("SDL_GetTouchFinger", 0, 0, 0));
+    gaddr hid = SDL("SDL_hid_enumerate", 0, 0);
+    int hids = 0;
+    for (gaddr d = hid; d; d = rd(d + HID_next, 4))
+        hids++;
+    printf("hid devices %d\n", hids);
+    SDL("SDL_hid_free_enumeration", hid);
+    gaddr dflt = SDL("SDL_GetDefaultAssertionHandler");
+    SDL("SDL_SetAssertionHandler", dflt, 0x77);
+    gaddr ud = galloc(4);
+    int same = SDL("SDL_GetAssertionHandler", ud) == dflt;
+    printf("assertion handler round trip %d userdata %x\n", same, rd(ud, 4));
+    printf("GL proc without a context %x\n", SDL("SDL_GL_GetProcAddress", gstr("glClear")));
+
+    gaddr fp = guest_fopen(gstr(gfp_path()), gstr("w+b"));
+    gaddr rwf = SDL("SDL_RWFromFP", fp, 1);
+    printf("RWFromFP %d\n", rwf != 0);
+    printf("write %u\n", SDL("SDL_RWwrite", rwf, gstr("through the guest stdio"), 1, 23));
+    printf("size %u\n", (uint32_t)sdl64("SDL_RWsize", (const uint32_t[]){rwf}, 1));
+    printf("seek %u\n", (uint32_t)sdl64("SDL_RWseek", (const uint32_t[]){rwf, 8, 0, 0}, 4));
+    gaddr rb = galloc(16);
+    printf("read %u: %.7s\n", SDL("SDL_RWread", rwf, rb, 1, 7), (const char *)gp(rb));
+    int bad = (int)(int64_t)sdl64("SDL_RWseek", (const uint32_t[]){rwf, 0, 0, 9}, 4);
+    printf("bad whence %d error [%s]\n", bad, cs(SDL("SDL_GetError")));
+    printf("close %d\n", (int)SDL("SDL_RWclose", rwf));
+    printf("file %s\n", gfp_text());
 
     SDL("SDL_FreeSurface", s);
     SDL("SDL_Quit");

@@ -53,6 +53,7 @@ libz.so.1: 54 wrapped
   uncompress_z
   zError
   zlibVersion
+lifted from the guest library: 0
 left out: 34
   deflateSetHeader: skipped by the annotations
   gzbuffer: skipped by the annotations

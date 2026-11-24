@@ -24,6 +24,8 @@ pub struct Output {
     pub thunks: String,
     /// The functions wrapped, in table order.
     pub wrapped: Vec<String>,
+    /// The functions the guest library's own lifted code provides.
+    pub lifted: Vec<String>,
     /// Functions left out and why (skipped by the annotations or not
     /// convertible), for the report.
     pub left_out: Vec<(String, String)>,
@@ -34,6 +36,8 @@ pub struct Output {
 enum PtrClass {
     /// To data used in place in the guest window; `string` for `char`.
     Window { string: bool },
+    /// To a `wchar_t` string (4-byte characters on both sides).
+    WideString,
     /// To an incomplete record: an opaque handle.
     Handle,
     /// To a function: a callback, by signature index, or why its
@@ -70,6 +74,15 @@ enum Class {
     No(String),
 }
 
+/// True for `wchar_t` (through `const`).
+fn is_wchar(t: &Ty) -> bool {
+    match t {
+        Ty::Const(i) => is_wchar(i),
+        Ty::Named(n) => n == "wchar_t",
+        _ => false,
+    }
+}
+
 /// Trampolines per callback signature: how many distinct guest functions
 /// of one signature the host can hold at once.
 const CB_POOL: usize = 16;
@@ -94,6 +107,8 @@ struct Gen<'a> {
     sigs: Vec<(FnTy, FnTy)>,
     /// The trampoline pools of the signatures.
     cb_code: String,
+    /// Prototypes of the signatures' bind and unbind functions.
+    cb_protos: String,
     /// Records whose class is being computed (a pointer cycle reaches them again).
     visiting: std::collections::BTreeSet<usize>,
     lib: String,
@@ -398,8 +413,13 @@ impl<'a> Gen<'a> {
         }
         writeln!(
             o,
-            "\nstatic void *const tgcb{sig}_tramp[TG_CB_POOL] = {{{}}};\n\nstatic inline void *tgcb{sig}_bind(uint32_t g)\n{{\n    return tg_cb_bind(tgcb{sig}_fn, tgcb{sig}_tramp, TG_CB_POOL, g, \"callback signature {sig}\");\n}}\n\nstatic inline uint32_t tgcb{sig}_unbind(const void *h)\n{{\n    uint32_t g = tg_cb_guest(tgcb{sig}_fn, tgcb{sig}_tramp, TG_CB_POOL, h);\n    return g ? g : tg_handle(h);\n}}\n",
+            "\nstatic void *const tgcb{sig}_tramp[TG_CB_POOL] = {{{}}};\n",
             tr.join(", ")
+        )
+        .ok();
+        writeln!(
+            self.cb_protos,
+            "static void *tgcb{sig}_bind(uint32_t g);\nstatic uint32_t tgcb{sig}_unbind(const void *h);"
         )
         .ok();
         self.sigs.push((g.clone(), h.clone()));
@@ -417,6 +437,7 @@ impl<'a> Gen<'a> {
             };
         }
         match (&gs, &hs) {
+            _ if is_wchar(gp) => PtrClass::WideString,
             (Ty::Prim(Prim::Void), _) => PtrClass::Window { string: false },
             (Ty::Prim(Prim::Char | Prim::SChar | Prim::UChar), _) => {
                 PtrClass::Window { string: true }
@@ -516,7 +537,7 @@ impl<'a> Gen<'a> {
             Class::Ptr(p) => {
                 let gv = format!("(uint32_t)tg_ld(k->mem + {g}, 4)");
                 let hv = match p {
-                    PtrClass::Window { .. } => format!("tg_ptr(k, {gv})"),
+                    PtrClass::Window { .. } | PtrClass::WideString => format!("tg_ptr(k, {gv})"),
                     PtrClass::Handle => format!("tg_unhandle_field({gv})"),
                     PtrClass::Mirror(gi) => format!("tgm_{}_host({gv})", self.rname(*gi)),
                     PtrClass::Func(Ok(sig)) => format!("tgcb{sig}_bind({gv})"),
@@ -597,6 +618,7 @@ impl<'a> Gen<'a> {
                 .ok();
                 let gv = match p {
                     PtrClass::Window { string: true } => "tg_str_out(k, p)".to_string(),
+                    PtrClass::WideString => "tg_wstr_out(k, p)".to_string(),
                     PtrClass::Window { string: false } => format!("tg_unptr(k, p, \"{fun}\")"),
                     PtrClass::Handle | PtrClass::Func(Err(_)) => "tg_handle(p)".to_string(),
                     PtrClass::Func(Ok(sig)) => format!("tgcb{sig}_unbind(p)"),
@@ -844,13 +866,31 @@ impl<'a> Gen<'a> {
             .func(name)
             .cloned()
             .ok_or_else(|| Error("no host declaration".into()))?;
+        let fc = self.cfg.funcs.get(name).cloned().unwrap_or_default();
+        let target = format!("tg_{}_host({idx}, \"{name}\")", self.lib);
+        self.emit_call(name, &format!("tgt_{name}"), (&gf, &hf), &fc, &target, o)
+    }
+
+    /// A thunk named `cname` for a call through the host function pointer
+    /// `target` (a C expression) of the guest and host declarations `f`;
+    /// `name` labels messages.
+    fn emit_call(
+        &mut self,
+        name: &str,
+        cname: &str,
+        f: (&crate::model::Func, &crate::model::Func),
+        fc: &crate::config::FnCfg,
+        target: &str,
+        o: &mut String,
+    ) -> Result<(), Error> {
+        let (gf, hf) = (f.0.clone(), f.1.clone());
+        let fc = fc.clone();
         if gf.ty.variadic {
             return Err(Error("variadic".into()));
         }
         if gf.ty.params.len() != hf.ty.params.len() {
             return Err(Error("parameter counts differ between targets".into()));
         }
-        let fc = self.cfg.funcs.get(name).cloned().unwrap_or_default();
         let mut pre = String::new();
         let mut post = String::new();
         let mut args = Vec::new();
@@ -926,7 +966,7 @@ impl<'a> Gen<'a> {
                     writeln!(pre, "    uint32_t g{i} = {gv};").ok();
                     let pc = self.ptr_class(gp, hp);
                     match pc {
-                        PtrClass::Window { .. } => {
+                        PtrClass::Window { .. } | PtrClass::WideString => {
                             writeln!(pre, "    void *{a} = tg_ptr(k, g{i});").ok();
                         }
                         PtrClass::Handle => {
@@ -1096,10 +1136,12 @@ impl<'a> Gen<'a> {
             (Ty::Ptr(gp), Ty::Ptr(hp)) => {
                 let v = match self.ptr_class(gp, hp) {
                     PtrClass::Window { string: true } => "tg_str_out(k, r)".to_string(),
+                    PtrClass::WideString => "tg_wstr_out(k, r)".to_string(),
                     PtrClass::Window { string: false } => format!("tg_unptr(k, r, \"{name}\")"),
                     PtrClass::Handle => "tg_handle(r)".to_string(),
                     PtrClass::Mirror(gi) => format!("tgm_{}_out(k, r)", self.rname(gi)),
-                    _ if !deep_params.is_empty() => {
+                    PtrClass::Func(Ok(sig)) => format!("tgcb{sig}_unbind(r)"),
+                    PtrClass::Deep if !deep_params.is_empty() => {
                         let mut v = String::new();
                         for d in &deep_params {
                             v.push_str(&format!("(void *)r == (void *)a{d} ? g{d} : "));
@@ -1156,14 +1198,17 @@ impl<'a> Gen<'a> {
             }
             _ => return Err(Error(format!("result {gr:?} is not supported"))),
         }
-        let lib = &self.lib;
-        writeln!(o, "static uint64_t tgt_{name}(rl_ctx *c, uint8_t *mem)\n{{").ok();
+        writeln!(o, "static uint64_t {cname}(rl_ctx *c, uint8_t *mem)\n{{").ok();
         writeln!(o, "    tg_call kk, *k = &kk;\n    tg_begin(k, c, mem);").ok();
         o.push_str(&pre);
         writeln!(
             o,
-            "    typedef {ret_c} (*fn_t)({});\n    fn_t fn = (fn_t)tg_{lib}_host({idx}, \"{name}\");",
-            if protos.is_empty() { "void".to_string() } else { protos.join(", ") }
+            "    typedef {ret_c} (*fn_t)({});\n    fn_t fn = (fn_t)({target});",
+            if protos.is_empty() {
+                "void".to_string()
+            } else {
+                protos.join(", ")
+            }
         )
         .ok();
         let call = format!("fn({})", args.join(", "));
@@ -1197,6 +1242,7 @@ pub fn emit(g: &Api, h: &Api, cfg: &Config) -> Result<Output, Error> {
         memo: BTreeMap::new(),
         sigs: Vec::new(),
         cb_code: String::new(),
+        cb_protos: String::new(),
         value_types: BTreeMap::new(),
         value_order: Vec::new(),
         visiting: std::collections::BTreeSet::new(),
@@ -1207,11 +1253,27 @@ pub fn emit(g: &Api, h: &Api, cfg: &Config) -> Result<Output, Error> {
     names.dedup();
     let mut left_out = Vec::new();
     let mut wrapped = Vec::new();
+    let mut lifted = Vec::new();
     let mut thunks = String::new();
     for n in &names {
         if cfg.skipped(n) {
             left_out.push((n.clone(), "skipped by the annotations".to_string()));
             continue;
+        }
+        if cfg.lifted(n) {
+            lifted.push(n.clone());
+            continue;
+        }
+        if let Some(f) = g.func(n)
+            && matches!(f.ty.ret.strip(g), Ty::Prim(p) if p.is_float())
+            && !cfg
+                .funcs
+                .get(n)
+                .is_some_and(|c| c.float_exact.is_some() || c.hand)
+        {
+            return Err(Error(format!(
+                "{n} returns a floating value: mark it lifted, or float_exact with the reason it is exact"
+            )));
         }
         let mut t = String::new();
         if cfg.funcs.get(n).is_some_and(|f| f.hand) {
@@ -1239,8 +1301,20 @@ pub fn emit(g: &Api, h: &Api, cfg: &Config) -> Result<Output, Error> {
             }
         }
     }
+    let unhandled: Vec<String> = left_out
+        .iter()
+        .filter(|(n, _)| !cfg.skipped(n))
+        .map(|(n, why)| format!("  {n}: {why}"))
+        .collect();
+    if !unhandled.is_empty() {
+        return Err(Error(format!(
+            "{} functions have no thunk; annotate them (hand, lifted, skip with a reason):\n{}",
+            unhandled.len(),
+            unhandled.join("\n")
+        )));
+    }
     for f in cfg.funcs.keys() {
-        if !wrapped.contains(f) {
+        if !wrapped.contains(f) && !cfg.lifted(f) {
             let why = left_out
                 .iter()
                 .find(|(n, _)| n == f)
@@ -1248,6 +1322,64 @@ pub fn emit(g: &Api, h: &Api, cfg: &Config) -> Result<Output, Error> {
             return Err(Error(format!(
                 "annotated function {f} is not wrapped: {why}"
             )));
+        }
+    }
+    let mut rev = String::new();
+    let mut done_sigs = 0;
+    while done_sigs < gn.sigs.len() {
+        let sig = done_sigs;
+        done_sigs += 1;
+        let (g_ty, h_ty) = gn.sigs[sig].clone();
+        let names: Vec<String> = (0..g_ty.params.len()).map(|i| format!("p{i}")).collect();
+        let gfun = crate::model::Func {
+            name: format!("callback{sig}"),
+            params: names.clone(),
+            ty: g_ty,
+            file: String::new(),
+        };
+        let hfun = crate::model::Func {
+            name: gfun.name.clone(),
+            params: names,
+            ty: h_ty,
+            file: String::new(),
+        };
+        let mut pool = String::new();
+        let mut ok = true;
+        for i in 0..CB_POOL {
+            let saved = (gn.records.clone(), gn.order.clone(), gn.memo.clone());
+            if gn
+                .emit_call(
+                    &format!("host function of callback signature {sig}"),
+                    &format!("tgrv{sig}_{i}"),
+                    (&gfun, &hfun),
+                    &crate::config::FnCfg::default(),
+                    &format!("tgrv{sig}_fn[{i}]"),
+                    &mut pool,
+                )
+                .is_err()
+            {
+                (gn.records, gn.order, gn.memo) = saved;
+                ok = false;
+                break;
+            }
+        }
+        let tramp = format!(
+            "    void *h = tg_cb_bind_host(g, tgrv{sig}_fn, tgrv{sig}_at, TG_CB_POOL);\n    if (h)\n        return h;\n"
+        );
+        if ok {
+            let fns: Vec<String> = (0..CB_POOL).map(|i| format!("tgrv{sig}_{i}")).collect();
+            writeln!(
+                rev,
+                "/** @brief Host functions of callback signature {sig} the guest holds, and their guest addresses. */\nstatic void *tgrv{sig}_fn[TG_CB_POOL];\nstatic uint32_t tgrv{sig}_at[TG_CB_POOL];\n{pool}static const rl_fn tgrv{sig}_thunk[TG_CB_POOL] = {{{}}};\n\nstatic inline void *tgcb{sig}_bind(uint32_t g)\n{{\n{tramp}    return tg_cb_bind(tgcb{sig}_fn, tgcb{sig}_tramp, TG_CB_POOL, g, \"callback signature {sig}\");\n}}\n\nstatic inline uint32_t tgcb{sig}_unbind(const void *h)\n{{\n    uint32_t g = tg_cb_guest(tgcb{sig}_fn, tgcb{sig}_tramp, TG_CB_POOL, h);\n    return g ? g : tg_cb_guest_host(h, tgrv{sig}_fn, tgrv{sig}_at, tgrv{sig}_thunk, TG_CB_POOL, \"callback signature {sig}\");\n}}\n",
+                fns.join(", ")
+            )
+            .ok();
+        } else {
+            writeln!(
+                rev,
+                "static inline void *tgcb{sig}_bind(uint32_t g)\n{{\n    return tg_cb_bind(tgcb{sig}_fn, tgcb{sig}_tramp, TG_CB_POOL, g, \"callback signature {sig}\");\n}}\n\nstatic inline uint32_t tgcb{sig}_unbind(const void *h)\n{{\n    uint32_t g = tg_cb_guest(tgcb{sig}_fn, tgcb{sig}_tramp, TG_CB_POOL, h);\n    if (!g && h)\n        tg_fail(\"callback signature {sig}\", \"a host function the guest cannot call (its signature does not convert)\");\n    return g;\n}}\n"
+            )
+            .ok();
         }
     }
     let mut conv = String::new();
@@ -1343,10 +1475,12 @@ pub fn emit(g: &Api, h: &Api, cfg: &Config) -> Result<Output, Error> {
         o.push('\n');
     }
     o.push_str(&protos);
+    o.push_str(&gn.cb_protos);
     o.push('\n');
     o.push_str(&gn.cb_code);
     o.push('\n');
     o.push_str(&conv);
+    o.push_str(&rev);
     o.push_str(&thunks);
     writeln!(o, "static const tg_fn tg_{lib}_table[] = {{").ok();
     for n in &wrapped {
@@ -1354,14 +1488,21 @@ pub fn emit(g: &Api, h: &Api, cfg: &Config) -> Result<Output, Error> {
     }
     writeln!(
         o,
-        "}};\n\nconst tg_lib tg_lib_{lib} = {{\"{}\", {}, tg_{lib}_table}};",
+        "}};\n\nstatic const char *const tg_{lib}_lifted[] = {{{}}};\n\nconst tg_lib tg_lib_{lib} = {{\"{}\", {}, tg_{lib}_table, {}, tg_{lib}_lifted}};",
+        if lifted.is_empty() {
+            "NULL".to_string()
+        } else {
+            lifted.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(", ")
+        },
         cfg.library.soname,
-        wrapped.len()
+        wrapped.len(),
+        lifted.len()
     )
     .ok();
     Ok(Output {
         thunks: o,
         wrapped,
+        lifted,
         left_out,
     })
 }

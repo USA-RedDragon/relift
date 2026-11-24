@@ -87,6 +87,14 @@ typedef struct tg_lib {
     uint32_t count;
     /** @brief The functions, sorted by name. */
     const tg_fn *fns;
+    /** @brief Number of lifted functions. */
+    uint32_t lifted_count;
+    /**
+     * @brief Functions of the soname that are not thunks: the loader binds
+     * them to the guest's own i386 copy of the library, lifted (floating
+     * results whose x87 precision the host cannot reproduce, pure code).
+     */
+    const char *const *lifted;
 } tg_lib;
 
 /** @brief Starts a call. */
@@ -102,6 +110,22 @@ tg_call *tg_current(const char *fn);
  * host function the guest got back) is that host function.
  */
 void *tg_cb_bind(uint32_t *fns, void *const *tramps, unsigned n, uint32_t g, const char *sig);
+/**
+ * @brief The host function behind guest address g when g is the guest
+ * address of one of a reverse pool's thunks (a host function the guest got
+ * and passes back), else NULL.
+ */
+void *tg_cb_bind_host(uint32_t g, void *const *fns, const uint32_t *at, unsigned n);
+/**
+ * @brief A guest address the guest can call for host function h of one
+ * signature: a thunk of the signature's reverse pool, bound to h (the same h
+ * keeps its address). 0 for NULL.
+ */
+uint32_t tg_cb_guest_host(const void *h, void **fns, uint32_t *at, const rl_fn *thunks, unsigned n, const char *sig);
+/** @brief A guest address whose call runs thunk fn (the guest layer registers it with its dispatch). */
+uint32_t tg_guest_slot(rl_fn fn);
+/** @brief The guest address of symbol name of the guest's library soname: the thunk slot for a wrapped library, the lifted code otherwise; 0 when there is none (the guest layer gives it). */
+uint32_t tg_guest_symbol(const char *soname, const char *name);
 /** @brief The guest function behind trampoline h of a pool, or 0 when h is not one of them. */
 uint32_t tg_cb_guest(const uint32_t *fns, void *const *tramps, unsigned n, const void *h);
 /** @brief n zeroed bytes, 16-aligned, that live until the call ends. */
@@ -182,6 +206,8 @@ uint32_t tg_unptr(tg_call *k, const void *h, const char *fn);
  * reads the same through the guest copy.
  */
 uint32_t tg_str_out(tg_call *k, const char *h);
+/** @brief A host wchar_t string as a guest pointer, the way tg_str_out does it. */
+uint32_t tg_wstr_out(tg_call *k, const void *h);
 /** @brief n bytes of host data as a guest pointer, the way tg_str_out copies strings. */
 uint32_t tg_copy_out(tg_call *k, const void *h, size_t n);
 /** @brief A token for an opaque host pointer (the same pointer, the same token; an address in guest memory reserved for tokens); NULL is 0. */
@@ -224,6 +250,17 @@ void *tg_heap_calloc(size_t n, size_t size);
 void *tg_heap_realloc(void *p, size_t n);
 /** @brief free for tg_heap_malloc. */
 void tg_heap_free(void *p);
+
+/** @brief A formatter of one printf conversion (the host library's own, such as SDL_snprintf). */
+typedef int tg_fmt1(char *buf, size_t n, const char *fmt, ...);
+/**
+ * @brief Formats the guest's printf-style format fmt with i386 varargs at
+ * guest address ap (the stack slots after the format, or a va_list),
+ * running one host conversion at a time through one; gives a malloc'd host
+ * string and its length. Exact for every conversion i386 code can pass:
+ * widths, precisions, lengths read at i386 sizes, %n written to the guest.
+ */
+char *tg_vformat(tg_call *k, const char *fmt, uint32_t ap, tg_fmt1 *one, size_t *len);
 
 /**
  * @brief The host function name in library soname, or, when the library

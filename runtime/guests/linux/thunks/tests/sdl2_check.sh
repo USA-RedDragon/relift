@@ -20,10 +20,11 @@ mkdir -p "$out"
     "$here/sdl2_harness.c" "$here/../tg.c" "$here/../sdl2_hand.c" "$here/../gen/sdl2/tg_sdl2.c" -ldl -lpthread
 
 run() {
-    env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy LD_LIBRARY_PATH="$lib32" "$@"
+    env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy LANG=de_DE.UTF-8 LANGUAGE=de_DE:fr_CA \
+        THUNKGEN_FILE="$out/sdl2_stream.bin" "$@"
 }
-run "$out/sdl2_native" > "$out/sdl2_native.txt"
-env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$out/sdl2_harness" > "$out/sdl2_thunks.txt"
+run env LD_LIBRARY_PATH="$lib32" "$out/sdl2_native" > "$out/sdl2_native.txt" 2>&1
+run "$out/sdl2_harness" > "$out/sdl2_thunks.txt" 2>&1
 if cmp -s "$out/sdl2_native.txt" "$out/sdl2_thunks.txt"; then
     echo "sdl2: thunks match native i386 ($(wc -l < "$out/sdl2_native.txt") lines)"
 else

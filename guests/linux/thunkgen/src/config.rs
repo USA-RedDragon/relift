@@ -48,6 +48,15 @@ pub struct Library {
     /// other headers unless this is empty.
     #[serde(default)]
     pub sha256: BTreeMap<String, String>,
+    /// The hash of every file under the `own` header paths
+    /// ([`crate::tree_sha256`]), for libraries with many headers.
+    #[serde(default)]
+    pub tree_sha256: String,
+    /// An archive holding the headers (fetched by
+    /// `scripts/ci/thunkgen-headers.sh`), its sha256, and the directory in
+    /// it that is the include directory.
+    #[serde(default)]
+    pub archive: Option<Archive>,
     /// Where the pinned headers are fetched from: each file of `sha256` is
     /// this prefix followed by its path.
     #[serde(default)]
@@ -56,6 +65,12 @@ pub struct Library {
     /// pinned file (such as `gl.xml`) under the include directory.
     #[serde(default)]
     pub registry: Option<Registry>,
+    /// Functions the guest's own copy of the library provides: the loader
+    /// binds them to the lifted i386 code instead of a thunk, names or
+    /// `prefix*` patterns. For results the host computes differently (x87
+    /// precision of float results) and pure code that needs no host.
+    #[serde(default)]
+    pub lifted: Vec<String>,
     /// A hand-written C function (`void f(void)`) run once before the
     /// library's functions are bound, such as one that installs guest-memory
     /// allocators.
@@ -65,6 +80,18 @@ pub struct Library {
     /// library does not export them (`glXGetProcAddressARB`).
     #[serde(default)]
     pub proc_address: String,
+}
+
+/// A pinned archive of headers.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Archive {
+    /// Its URL.
+    pub url: String,
+    /// Its sha256.
+    pub sha256: String,
+    /// The include directory inside it.
+    pub include: String,
 }
 
 /// An API registry and what to take from it.
@@ -156,6 +183,11 @@ pub struct FnCfg {
     /// The function frees the shadow its parameter of this name points to.
     #[serde(default)]
     pub ends: Option<String>,
+    /// Why a floating result is exact through a thunk (it returns a stored
+    /// value, which i386 code loads from memory with no excess precision).
+    /// Every wrapped function with a floating result needs this or `lifted`.
+    #[serde(default)]
+    pub float_exact: Option<String>,
     /// The thunk is written by hand in the runtime as `tgh_<name>`.
     #[serde(default)]
     pub hand: bool,
@@ -169,6 +201,17 @@ impl Config {
     /// Parses an annotation file.
     pub fn parse(text: &str) -> Result<Config, Error> {
         toml::from_str(text).map_err(|e| Error(format!("annotations: {e}")))
+    }
+
+    /// True when `name` matches a lifted entry.
+    pub fn lifted(&self, name: &str) -> bool {
+        self.library
+            .lifted
+            .iter()
+            .any(|s| match s.strip_suffix('*') {
+                Some(p) => name.starts_with(p),
+                None => s == name,
+            })
     }
 
     /// True when `name` matches a skip entry.

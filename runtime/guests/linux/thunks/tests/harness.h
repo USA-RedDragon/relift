@@ -72,8 +72,67 @@ static inline uint32_t harness_arg(rl_ctx *c, uint8_t *m, unsigned i)
     return v;
 }
 
+/** @brief Guest address of the first thunk slot (tg_guest_slot); each takes 16 bytes. */
+#define THUNK_SLOTS 0x8000u
+
+static rl_fn slot_fns[512];
+static unsigned slot_n;
+
+uint32_t tg_guest_slot(rl_fn fn)
+{
+    for (unsigned i = 0; i < slot_n; i++)
+        if (slot_fns[i] == fn)
+            return THUNK_SLOTS + 16 * i;
+    if (slot_n == sizeof slot_fns / sizeof slot_fns[0]) {
+        fprintf(stderr, "harness: too many thunk slots\n");
+        exit(2);
+    }
+    slot_fns[slot_n] = fn;
+    return THUNK_SLOTS + 16 * slot_n++;
+}
+
+/** @brief The wrapped libraries tg_guest_symbol finds, and stand-ins for the guest's C library. */
+static const tg_lib *harness_libs[8];
+static unsigned harness_nlibs;
+static struct {
+    const char *name;
+    uint32_t at;
+} harness_libc[32];
+static unsigned harness_nlibc;
+
+uint32_t tg_guest_symbol(const char *soname, const char *name)
+{
+    for (unsigned l = 0; l < harness_nlibs; l++)
+        if (strcmp(harness_libs[l]->soname, soname) == 0)
+            for (uint32_t i = 0; i < harness_libs[l]->count; i++)
+                if (strcmp(harness_libs[l]->fns[i].name, name) == 0)
+                    return tg_guest_slot(harness_libs[l]->fns[i].thunk);
+    if (strcmp(soname, "libc.so.6") == 0)
+        for (unsigned i = 0; i < harness_nlibc; i++)
+            if (strcmp(harness_libc[i].name, name) == 0)
+                return harness_libc[i].at;
+    return 0;
+}
+
 uint32_t tg_i386_call_guest(rl_ctx *c, uint8_t *m, uint32_t fn, const uint32_t *slots, unsigned n, uint32_t *edx)
 {
+    if (fn >= THUNK_SLOTS && fn < THUNK_SLOTS + 16 * slot_n && (fn - THUNK_SLOTS) % 16 == 0) {
+        uint32_t saved = c->esp;
+        c->esp = ((c->esp - 4 * n) & ~15u) - 4;
+        uint32_t ret = RET_SENTINEL;
+        memcpy(m + c->esp, &ret, 4);
+        if (n)
+            memcpy(m + c->esp + 4, slots, 4 * n);
+        uint64_t back = slot_fns[(fn - THUNK_SLOTS) / 16](c, m);
+        if (back != RET_SENTINEL) {
+            fprintf(stderr, "harness: a thunk slot returned to %llx\n", (unsigned long long)back);
+            exit(2);
+        }
+        c->esp = saved;
+        if (edx)
+            *edx = c->edx;
+        return c->eax;
+    }
     unsigned i = (fn - GUEST_CODE) / 16;
     if (fn < GUEST_CODE || (fn - GUEST_CODE) % 16 || i >= guest_nfns) {
         fprintf(stderr, "harness: call to unknown guest function %x\n", fn);

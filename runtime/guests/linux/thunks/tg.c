@@ -92,6 +92,38 @@ uint32_t tg_cb_guest(const uint32_t *fns, void *const *tramps, unsigned n, const
     return 0;
 }
 
+void *tg_cb_bind_host(uint32_t g, void *const *fns, const uint32_t *at, unsigned n)
+{
+    for (unsigned i = 0; g && i < n; i++)
+        if (at[i] == g)
+            return fns[i];
+    return NULL;
+}
+
+uint32_t tg_cb_guest_host(const void *h, void **fns, uint32_t *at, const rl_fn *thunks, unsigned n, const char *sig)
+{
+    if (!h)
+        return 0;
+    pthread_mutex_lock(&tg_lock);
+    unsigned free_slot = n;
+    for (unsigned i = 0; i < n; i++) {
+        if (fns[i] == h) {
+            pthread_mutex_unlock(&tg_lock);
+            return at[i];
+        }
+        if (!fns[i] && free_slot == n)
+            free_slot = i;
+    }
+    if (free_slot == n)
+        tg_fail(sig, "too many host functions of one signature held by the guest");
+    if (!at[free_slot])
+        at[free_slot] = tg_guest_slot(thunks[free_slot]);
+    fns[free_slot] = (void *)h;
+    uint32_t g = at[free_slot];
+    pthread_mutex_unlock(&tg_lock);
+    return g;
+}
+
 _Noreturn void tg_fail(const char *fn, const char *what)
 {
     fprintf(stderr, "relift: thunk %s: %s\n", fn, what);
@@ -179,6 +211,19 @@ typedef struct tg_copy {
 
 static tg_copy *tg_copies;
 static size_t tg_ncopy, tg_capcopy;
+
+uint32_t tg_wstr_out(tg_call *k, const void *h)
+{
+    if (!h)
+        return 0;
+    size_t n = 0;
+    uint32_t ch;
+    do {
+        memcpy(&ch, (const uint8_t *)h + 4 * n, 4);
+        n++;
+    } while (ch);
+    return tg_copy_out(k, h, 4 * n);
+}
 
 uint32_t tg_copy_out(tg_call *k, const void *h, size_t n)
 {
@@ -549,4 +594,204 @@ void *tg_heap_realloc(void *p, size_t n)
         tg_heap_free(p);
     }
     return q;
+}
+
+/** @brief A growing host string for tg_vformat. */
+typedef struct tg_buf {
+    char *p;
+    size_t n, cap;
+} tg_buf;
+
+static void tg_buf_add(tg_buf *b, const char *s, size_t n)
+{
+    if (b->n + n + 1 > b->cap) {
+        size_t cap = b->cap ? b->cap : 64;
+        while (cap < b->n + n + 1)
+            cap *= 2;
+        char *p = realloc(b->p, cap);
+        if (!p)
+            tg_fail("tg_vformat", "out of memory");
+        b->p = p;
+        b->cap = cap;
+    }
+    memcpy(b->p + b->n, s, n);
+    b->n += n;
+    b->p[b->n] = 0;
+}
+
+/** @brief Reads an i386 vararg of n bytes at *ap and moves past it (slots are 4-byte aligned). */
+static uint64_t tg_va(tg_call *k, uint32_t *ap, unsigned n)
+{
+    uint64_t v = 0;
+    memcpy(&v, k->mem + *ap, n > 8 ? 8 : n);
+    *ap += (n + 3) & ~3u;
+    return v;
+}
+
+char *tg_vformat(tg_call *k, const char *fmt, uint32_t ap, tg_fmt1 *one, size_t *len)
+{
+    tg_buf b = {0};
+    tg_buf_add(&b, "", 0);
+    char piece[512];
+    const char *f = fmt;
+    while (*f) {
+        if (*f != '%') {
+            const char *e = strchr(f, '%');
+            size_t n = e ? (size_t)(e - f) : strlen(f);
+            tg_buf_add(&b, f, n);
+            f += n;
+            continue;
+        }
+        const char *start = f++;
+        char spec[64];
+        size_t sn = 0;
+        spec[sn++] = '%';
+        while (*f && strchr("-+ #0'", *f) && sn < 40)
+            spec[sn++] = *f++;
+        if (*f == '*') {
+            sn += (size_t)snprintf(spec + sn, sizeof spec - sn, "%d", (int)(int32_t)tg_va(k, &ap, 4));
+            f++;
+        } else {
+            while (*f >= '0' && *f <= '9' && sn < 50)
+                spec[sn++] = *f++;
+        }
+        if (*f == '.') {
+            spec[sn++] = *f++;
+            if (*f == '*') {
+                sn += (size_t)snprintf(spec + sn, sizeof spec - sn, "%d", (int)(int32_t)tg_va(k, &ap, 4));
+                f++;
+            } else {
+                while (*f >= '0' && *f <= '9' && sn < 58)
+                    spec[sn++] = *f++;
+            }
+        }
+        int lng = 0;
+        if (*f == 'h') {
+            lng = -1;
+            f++;
+            if (*f == 'h') {
+                lng = -2;
+                f++;
+            }
+        } else if (*f == 'l') {
+            lng = 1;
+            f++;
+            if (*f == 'l') {
+                lng = 2;
+                f++;
+            }
+        } else if (*f == 'L' || *f == 'q' || *f == 'j') {
+            lng = *f == 'L' ? 3 : 2;
+            f++;
+        } else if (*f == 'z' || *f == 't') {
+            lng = 1;
+            f++;
+        }
+        char conv = *f ? *f++ : 0;
+        int n = 0;
+        switch (conv) {
+        case '%':
+            tg_buf_add(&b, "%", 1);
+            continue;
+        case 'd':
+        case 'i': {
+            int64_t v = lng == 2 ? (int64_t)tg_va(k, &ap, 8) : (int64_t)(int32_t)tg_va(k, &ap, 4);
+            if (lng == -1)
+                v = (int16_t)v;
+            if (lng == -2)
+                v = (int8_t)v;
+            spec[sn++] = 'l';
+            spec[sn++] = 'l';
+            spec[sn++] = conv;
+            spec[sn] = 0;
+            n = one(piece, sizeof piece, spec, (long long)v);
+            break;
+        }
+        case 'u':
+        case 'o':
+        case 'x':
+        case 'X': {
+            uint64_t v = lng == 2 ? tg_va(k, &ap, 8) : (uint64_t)(uint32_t)tg_va(k, &ap, 4);
+            if (lng == -1)
+                v = (uint16_t)v;
+            if (lng == -2)
+                v = (uint8_t)v;
+            spec[sn++] = 'l';
+            spec[sn++] = 'l';
+            spec[sn++] = conv;
+            spec[sn] = 0;
+            n = one(piece, sizeof piece, spec, (unsigned long long)v);
+            break;
+        }
+        case 'c':
+            spec[sn++] = 'c';
+            spec[sn] = 0;
+            n = one(piece, sizeof piece, spec, (int)(int32_t)tg_va(k, &ap, 4));
+            break;
+        case 'p':
+            spec[sn++] = 'p';
+            spec[sn] = 0;
+            n = one(piece, sizeof piece, spec, (void *)(uintptr_t)(uint32_t)tg_va(k, &ap, 4));
+            break;
+        case 's': {
+            if (lng >= 1)
+                tg_fail("tg_vformat", "a wide string conversion");
+            uint32_t g = (uint32_t)tg_va(k, &ap, 4);
+            spec[sn++] = 's';
+            spec[sn] = 0;
+            const char *str = g ? (const char *)k->mem + g : NULL;
+            int need = one(NULL, 0, spec, str);
+            if (need < 0)
+                tg_fail("tg_vformat", "the host formatter failed");
+            char *big = malloc((size_t)need + 1);
+            if (!big)
+                tg_fail("tg_vformat", "out of memory");
+            one(big, (size_t)need + 1, spec, str);
+            tg_buf_add(&b, big, (size_t)need);
+            free(big);
+            continue;
+        }
+        case 'e':
+        case 'E':
+        case 'f':
+        case 'F':
+        case 'g':
+        case 'G':
+        case 'a':
+        case 'A':
+            if (lng == 3) {
+                long double v = 0;
+                memcpy(&v, k->mem + ap, 10);
+                ap += 12;
+                spec[sn++] = 'L';
+                spec[sn++] = conv;
+                spec[sn] = 0;
+                n = one(piece, sizeof piece, spec, v);
+            } else {
+                uint64_t bits = tg_va(k, &ap, 8);
+                double v;
+                memcpy(&v, &bits, 8);
+                spec[sn++] = conv;
+                spec[sn] = 0;
+                n = one(piece, sizeof piece, spec, v);
+            }
+            break;
+        case 'n': {
+            uint32_t g = (uint32_t)tg_va(k, &ap, 4);
+            uint64_t v = b.n;
+            tg_st(k->mem + g, lng == 2 ? 8 : lng == -1 ? 2 : lng == -2 ? 1 : 4, v);
+            continue;
+        }
+        default:
+            tg_buf_add(&b, start, (size_t)(f - start));
+            continue;
+        }
+        if (n < 0)
+            tg_fail("tg_vformat", "the host formatter failed");
+        if ((size_t)n >= sizeof piece)
+            tg_fail("tg_vformat", "a conversion wider than 511 characters");
+        tg_buf_add(&b, piece, (size_t)n);
+    }
+    *len = b.n;
+    return b.p;
 }

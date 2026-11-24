@@ -595,7 +595,7 @@ static uint64_t tgt_glAccum(rl_ctx *c, uint8_t *mem)
     float a1;
     memcpy(&a1, &b1, 4);
     typedef void (*fn_t)(unsigned int, float);
-    fn_t fn = (fn_t)tg_gl_host(0, "glAccum");
+    fn_t fn = (fn_t)(tg_gl_host(0, "glAccum"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -606,7 +606,7 @@ static uint64_t tgt_glActiveTexture(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(1, "glActiveTexture");
+    fn_t fn = (fn_t)(tg_gl_host(1, "glActiveTexture"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -620,7 +620,7 @@ static uint64_t tgt_glAlphaFunc(rl_ctx *c, uint8_t *mem)
     float a1;
     memcpy(&a1, &b1, 4);
     typedef void (*fn_t)(unsigned int, float);
-    fn_t fn = (fn_t)tg_gl_host(2, "glAlphaFunc");
+    fn_t fn = (fn_t)(tg_gl_host(2, "glAlphaFunc"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -635,7 +635,7 @@ static uint64_t tgt_glAreTexturesResident(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef unsigned char (*fn_t)(int, void *, void *);
-    fn_t fn = (fn_t)tg_gl_host(3, "glAreTexturesResident");
+    fn_t fn = (fn_t)(tg_gl_host(3, "glAreTexturesResident"));
     unsigned char r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffu));
     return tg_end(k, 0);
@@ -647,7 +647,7 @@ static uint64_t tgt_glArrayElement(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void (*fn_t)(int);
-    fn_t fn = (fn_t)tg_gl_host(4, "glArrayElement");
+    fn_t fn = (fn_t)(tg_gl_host(4, "glArrayElement"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -659,7 +659,7 @@ static uint64_t tgt_glAttachShader(rl_ctx *c, uint8_t *mem)
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     typedef void (*fn_t)(unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(5, "glAttachShader");
+    fn_t fn = (fn_t)(tg_gl_host(5, "glAttachShader"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -670,7 +670,7 @@ static uint64_t tgt_glBegin(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(6, "glBegin");
+    fn_t fn = (fn_t)(tg_gl_host(6, "glBegin"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -682,7 +682,7 @@ static uint64_t tgt_glBeginQuery(rl_ctx *c, uint8_t *mem)
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     typedef void (*fn_t)(unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(7, "glBeginQuery");
+    fn_t fn = (fn_t)(tg_gl_host(7, "glBeginQuery"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -696,7 +696,7 @@ static uint64_t tgt_glBindAttribLocation(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(8, "glBindAttribLocation");
+    fn_t fn = (fn_t)(tg_gl_host(8, "glBindAttribLocation"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -708,7 +708,7 @@ static uint64_t tgt_glBindBuffer(rl_ctx *c, uint8_t *mem)
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     typedef void (*fn_t)(unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(9, "glBindBuffer");
+    fn_t fn = (fn_t)(tg_gl_host(9, "glBindBuffer"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -720,7 +720,7 @@ static uint64_t tgt_glBindTexture(rl_ctx *c, uint8_t *mem)
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     typedef void (*fn_t)(unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(10, "glBindTexture");
+    fn_t fn = (fn_t)(tg_gl_host(10, "glBindTexture"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -746,7 +746,7 @@ static uint64_t tgt_glBitmap(rl_ctx *c, uint8_t *mem)
     uint32_t g6 = tg_arg32(k, 24);
     void *a6 = tg_ptr(k, g6);
     typedef void (*fn_t)(int, int, float, float, float, float, void *);
-    fn_t fn = (fn_t)tg_gl_host(11, "glBitmap");
+    fn_t fn = (fn_t)(tg_gl_host(11, "glBitmap"));
     fn(a0, a1, a2, a3, a4, a5, a6);
     return tg_end(k, 0);
 }
@@ -768,7 +768,7 @@ static uint64_t tgt_glBlendColor(rl_ctx *c, uint8_t *mem)
     float a3;
     memcpy(&a3, &b3, 4);
     typedef void (*fn_t)(float, float, float, float);
-    fn_t fn = (fn_t)tg_gl_host(12, "glBlendColor");
+    fn_t fn = (fn_t)(tg_gl_host(12, "glBlendColor"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -779,7 +779,7 @@ static uint64_t tgt_glBlendEquation(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(13, "glBlendEquation");
+    fn_t fn = (fn_t)(tg_gl_host(13, "glBlendEquation"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -791,7 +791,7 @@ static uint64_t tgt_glBlendEquationSeparate(rl_ctx *c, uint8_t *mem)
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     typedef void (*fn_t)(unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(14, "glBlendEquationSeparate");
+    fn_t fn = (fn_t)(tg_gl_host(14, "glBlendEquationSeparate"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -803,7 +803,7 @@ static uint64_t tgt_glBlendFunc(rl_ctx *c, uint8_t *mem)
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     typedef void (*fn_t)(unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(15, "glBlendFunc");
+    fn_t fn = (fn_t)(tg_gl_host(15, "glBlendFunc"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -817,7 +817,7 @@ static uint64_t tgt_glBlendFuncSeparate(rl_ctx *c, uint8_t *mem)
     unsigned int a2 = (unsigned int)tg_arg32(k, 8);
     unsigned int a3 = (unsigned int)tg_arg32(k, 12);
     typedef void (*fn_t)(unsigned int, unsigned int, unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(16, "glBlendFuncSeparate");
+    fn_t fn = (fn_t)(tg_gl_host(16, "glBlendFuncSeparate"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -832,7 +832,7 @@ static uint64_t tgt_glBufferData(rl_ctx *c, uint8_t *mem)
     void *a2 = tg_ptr(k, g2);
     unsigned int a3 = (unsigned int)tg_arg32(k, 12);
     typedef void (*fn_t)(unsigned int, long, void *, unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(17, "glBufferData");
+    fn_t fn = (fn_t)(tg_gl_host(17, "glBufferData"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -847,7 +847,7 @@ static uint64_t tgt_glBufferSubData(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef void (*fn_t)(unsigned int, long, long, void *);
-    fn_t fn = (fn_t)tg_gl_host(18, "glBufferSubData");
+    fn_t fn = (fn_t)(tg_gl_host(18, "glBufferSubData"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -858,7 +858,7 @@ static uint64_t tgt_glCallList(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(19, "glCallList");
+    fn_t fn = (fn_t)(tg_gl_host(19, "glCallList"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -872,7 +872,7 @@ static uint64_t tgt_glCallLists(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(20, "glCallLists");
+    fn_t fn = (fn_t)(tg_gl_host(20, "glCallLists"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -883,7 +883,7 @@ static uint64_t tgt_glClear(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(21, "glClear");
+    fn_t fn = (fn_t)(tg_gl_host(21, "glClear"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -905,7 +905,7 @@ static uint64_t tgt_glClearAccum(rl_ctx *c, uint8_t *mem)
     float a3;
     memcpy(&a3, &b3, 4);
     typedef void (*fn_t)(float, float, float, float);
-    fn_t fn = (fn_t)tg_gl_host(22, "glClearAccum");
+    fn_t fn = (fn_t)(tg_gl_host(22, "glClearAccum"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -927,7 +927,7 @@ static uint64_t tgt_glClearColor(rl_ctx *c, uint8_t *mem)
     float a3;
     memcpy(&a3, &b3, 4);
     typedef void (*fn_t)(float, float, float, float);
-    fn_t fn = (fn_t)tg_gl_host(23, "glClearColor");
+    fn_t fn = (fn_t)(tg_gl_host(23, "glClearColor"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -940,7 +940,7 @@ static uint64_t tgt_glClearDepth(rl_ctx *c, uint8_t *mem)
     double a0;
     memcpy(&a0, &b0, 8);
     typedef void (*fn_t)(double);
-    fn_t fn = (fn_t)tg_gl_host(24, "glClearDepth");
+    fn_t fn = (fn_t)(tg_gl_host(24, "glClearDepth"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -953,7 +953,7 @@ static uint64_t tgt_glClearIndex(rl_ctx *c, uint8_t *mem)
     float a0;
     memcpy(&a0, &b0, 4);
     typedef void (*fn_t)(float);
-    fn_t fn = (fn_t)tg_gl_host(25, "glClearIndex");
+    fn_t fn = (fn_t)(tg_gl_host(25, "glClearIndex"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -964,7 +964,7 @@ static uint64_t tgt_glClearStencil(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void (*fn_t)(int);
-    fn_t fn = (fn_t)tg_gl_host(26, "glClearStencil");
+    fn_t fn = (fn_t)(tg_gl_host(26, "glClearStencil"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -975,7 +975,7 @@ static uint64_t tgt_glClientActiveTexture(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(27, "glClientActiveTexture");
+    fn_t fn = (fn_t)(tg_gl_host(27, "glClientActiveTexture"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -988,7 +988,7 @@ static uint64_t tgt_glClipPlane(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(28, "glClipPlane");
+    fn_t fn = (fn_t)(tg_gl_host(28, "glClipPlane"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -1001,7 +1001,7 @@ static uint64_t tgt_glColor3b(rl_ctx *c, uint8_t *mem)
     signed char a1 = (signed char)tg_sext(tg_arg32(k, 4), 1);
     signed char a2 = (signed char)tg_sext(tg_arg32(k, 8), 1);
     typedef void (*fn_t)(signed char, signed char, signed char);
-    fn_t fn = (fn_t)tg_gl_host(29, "glColor3b");
+    fn_t fn = (fn_t)(tg_gl_host(29, "glColor3b"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -1013,7 +1013,7 @@ static uint64_t tgt_glColor3bv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(30, "glColor3bv");
+    fn_t fn = (fn_t)(tg_gl_host(30, "glColor3bv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1032,7 +1032,7 @@ static uint64_t tgt_glColor3d(rl_ctx *c, uint8_t *mem)
     double a2;
     memcpy(&a2, &b2, 8);
     typedef void (*fn_t)(double, double, double);
-    fn_t fn = (fn_t)tg_gl_host(31, "glColor3d");
+    fn_t fn = (fn_t)(tg_gl_host(31, "glColor3d"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -1044,7 +1044,7 @@ static uint64_t tgt_glColor3dv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(32, "glColor3dv");
+    fn_t fn = (fn_t)(tg_gl_host(32, "glColor3dv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1063,7 +1063,7 @@ static uint64_t tgt_glColor3f(rl_ctx *c, uint8_t *mem)
     float a2;
     memcpy(&a2, &b2, 4);
     typedef void (*fn_t)(float, float, float);
-    fn_t fn = (fn_t)tg_gl_host(33, "glColor3f");
+    fn_t fn = (fn_t)(tg_gl_host(33, "glColor3f"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -1075,7 +1075,7 @@ static uint64_t tgt_glColor3fv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(34, "glColor3fv");
+    fn_t fn = (fn_t)(tg_gl_host(34, "glColor3fv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1088,7 +1088,7 @@ static uint64_t tgt_glColor3i(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void (*fn_t)(int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(35, "glColor3i");
+    fn_t fn = (fn_t)(tg_gl_host(35, "glColor3i"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -1100,7 +1100,7 @@ static uint64_t tgt_glColor3iv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(36, "glColor3iv");
+    fn_t fn = (fn_t)(tg_gl_host(36, "glColor3iv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1113,7 +1113,7 @@ static uint64_t tgt_glColor3s(rl_ctx *c, uint8_t *mem)
     short a1 = (short)tg_sext(tg_arg32(k, 4), 2);
     short a2 = (short)tg_sext(tg_arg32(k, 8), 2);
     typedef void (*fn_t)(short, short, short);
-    fn_t fn = (fn_t)tg_gl_host(37, "glColor3s");
+    fn_t fn = (fn_t)(tg_gl_host(37, "glColor3s"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -1125,7 +1125,7 @@ static uint64_t tgt_glColor3sv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(38, "glColor3sv");
+    fn_t fn = (fn_t)(tg_gl_host(38, "glColor3sv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1138,7 +1138,7 @@ static uint64_t tgt_glColor3ub(rl_ctx *c, uint8_t *mem)
     unsigned char a1 = (unsigned char)(tg_arg32(k, 4) & 0xffu);
     unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
     typedef void (*fn_t)(unsigned char, unsigned char, unsigned char);
-    fn_t fn = (fn_t)tg_gl_host(39, "glColor3ub");
+    fn_t fn = (fn_t)(tg_gl_host(39, "glColor3ub"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -1150,7 +1150,7 @@ static uint64_t tgt_glColor3ubv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(40, "glColor3ubv");
+    fn_t fn = (fn_t)(tg_gl_host(40, "glColor3ubv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1163,7 +1163,7 @@ static uint64_t tgt_glColor3ui(rl_ctx *c, uint8_t *mem)
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     unsigned int a2 = (unsigned int)tg_arg32(k, 8);
     typedef void (*fn_t)(unsigned int, unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(41, "glColor3ui");
+    fn_t fn = (fn_t)(tg_gl_host(41, "glColor3ui"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -1175,7 +1175,7 @@ static uint64_t tgt_glColor3uiv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(42, "glColor3uiv");
+    fn_t fn = (fn_t)(tg_gl_host(42, "glColor3uiv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1188,7 +1188,7 @@ static uint64_t tgt_glColor3us(rl_ctx *c, uint8_t *mem)
     unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
     unsigned short a2 = (unsigned short)(tg_arg32(k, 8) & 0xffffu);
     typedef void (*fn_t)(unsigned short, unsigned short, unsigned short);
-    fn_t fn = (fn_t)tg_gl_host(43, "glColor3us");
+    fn_t fn = (fn_t)(tg_gl_host(43, "glColor3us"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -1200,7 +1200,7 @@ static uint64_t tgt_glColor3usv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(44, "glColor3usv");
+    fn_t fn = (fn_t)(tg_gl_host(44, "glColor3usv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1214,7 +1214,7 @@ static uint64_t tgt_glColor4b(rl_ctx *c, uint8_t *mem)
     signed char a2 = (signed char)tg_sext(tg_arg32(k, 8), 1);
     signed char a3 = (signed char)tg_sext(tg_arg32(k, 12), 1);
     typedef void (*fn_t)(signed char, signed char, signed char, signed char);
-    fn_t fn = (fn_t)tg_gl_host(45, "glColor4b");
+    fn_t fn = (fn_t)(tg_gl_host(45, "glColor4b"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -1226,7 +1226,7 @@ static uint64_t tgt_glColor4bv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(46, "glColor4bv");
+    fn_t fn = (fn_t)(tg_gl_host(46, "glColor4bv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1248,7 +1248,7 @@ static uint64_t tgt_glColor4d(rl_ctx *c, uint8_t *mem)
     double a3;
     memcpy(&a3, &b3, 8);
     typedef void (*fn_t)(double, double, double, double);
-    fn_t fn = (fn_t)tg_gl_host(47, "glColor4d");
+    fn_t fn = (fn_t)(tg_gl_host(47, "glColor4d"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -1260,7 +1260,7 @@ static uint64_t tgt_glColor4dv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(48, "glColor4dv");
+    fn_t fn = (fn_t)(tg_gl_host(48, "glColor4dv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1282,7 +1282,7 @@ static uint64_t tgt_glColor4f(rl_ctx *c, uint8_t *mem)
     float a3;
     memcpy(&a3, &b3, 4);
     typedef void (*fn_t)(float, float, float, float);
-    fn_t fn = (fn_t)tg_gl_host(49, "glColor4f");
+    fn_t fn = (fn_t)(tg_gl_host(49, "glColor4f"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -1294,7 +1294,7 @@ static uint64_t tgt_glColor4fv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(50, "glColor4fv");
+    fn_t fn = (fn_t)(tg_gl_host(50, "glColor4fv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1308,7 +1308,7 @@ static uint64_t tgt_glColor4i(rl_ctx *c, uint8_t *mem)
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     typedef void (*fn_t)(int, int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(51, "glColor4i");
+    fn_t fn = (fn_t)(tg_gl_host(51, "glColor4i"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -1320,7 +1320,7 @@ static uint64_t tgt_glColor4iv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(52, "glColor4iv");
+    fn_t fn = (fn_t)(tg_gl_host(52, "glColor4iv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1334,7 +1334,7 @@ static uint64_t tgt_glColor4s(rl_ctx *c, uint8_t *mem)
     short a2 = (short)tg_sext(tg_arg32(k, 8), 2);
     short a3 = (short)tg_sext(tg_arg32(k, 12), 2);
     typedef void (*fn_t)(short, short, short, short);
-    fn_t fn = (fn_t)tg_gl_host(53, "glColor4s");
+    fn_t fn = (fn_t)(tg_gl_host(53, "glColor4s"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -1346,7 +1346,7 @@ static uint64_t tgt_glColor4sv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(54, "glColor4sv");
+    fn_t fn = (fn_t)(tg_gl_host(54, "glColor4sv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1360,7 +1360,7 @@ static uint64_t tgt_glColor4ub(rl_ctx *c, uint8_t *mem)
     unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
     unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
     typedef void (*fn_t)(unsigned char, unsigned char, unsigned char, unsigned char);
-    fn_t fn = (fn_t)tg_gl_host(55, "glColor4ub");
+    fn_t fn = (fn_t)(tg_gl_host(55, "glColor4ub"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -1372,7 +1372,7 @@ static uint64_t tgt_glColor4ubv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(56, "glColor4ubv");
+    fn_t fn = (fn_t)(tg_gl_host(56, "glColor4ubv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1386,7 +1386,7 @@ static uint64_t tgt_glColor4ui(rl_ctx *c, uint8_t *mem)
     unsigned int a2 = (unsigned int)tg_arg32(k, 8);
     unsigned int a3 = (unsigned int)tg_arg32(k, 12);
     typedef void (*fn_t)(unsigned int, unsigned int, unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(57, "glColor4ui");
+    fn_t fn = (fn_t)(tg_gl_host(57, "glColor4ui"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -1398,7 +1398,7 @@ static uint64_t tgt_glColor4uiv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(58, "glColor4uiv");
+    fn_t fn = (fn_t)(tg_gl_host(58, "glColor4uiv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1412,7 +1412,7 @@ static uint64_t tgt_glColor4us(rl_ctx *c, uint8_t *mem)
     unsigned short a2 = (unsigned short)(tg_arg32(k, 8) & 0xffffu);
     unsigned short a3 = (unsigned short)(tg_arg32(k, 12) & 0xffffu);
     typedef void (*fn_t)(unsigned short, unsigned short, unsigned short, unsigned short);
-    fn_t fn = (fn_t)tg_gl_host(59, "glColor4us");
+    fn_t fn = (fn_t)(tg_gl_host(59, "glColor4us"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -1424,7 +1424,7 @@ static uint64_t tgt_glColor4usv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(60, "glColor4usv");
+    fn_t fn = (fn_t)(tg_gl_host(60, "glColor4usv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1438,7 +1438,7 @@ static uint64_t tgt_glColorMask(rl_ctx *c, uint8_t *mem)
     unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
     unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
     typedef void (*fn_t)(unsigned char, unsigned char, unsigned char, unsigned char);
-    fn_t fn = (fn_t)tg_gl_host(61, "glColorMask");
+    fn_t fn = (fn_t)(tg_gl_host(61, "glColorMask"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -1450,7 +1450,7 @@ static uint64_t tgt_glColorMaterial(rl_ctx *c, uint8_t *mem)
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     typedef void (*fn_t)(unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(62, "glColorMaterial");
+    fn_t fn = (fn_t)(tg_gl_host(62, "glColorMaterial"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -1465,7 +1465,7 @@ static uint64_t tgt_glColorPointer(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef void (*fn_t)(int, unsigned int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(63, "glColorPointer");
+    fn_t fn = (fn_t)(tg_gl_host(63, "glColorPointer"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -1476,7 +1476,7 @@ static uint64_t tgt_glCompileShader(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(64, "glCompileShader");
+    fn_t fn = (fn_t)(tg_gl_host(64, "glCompileShader"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1494,7 +1494,7 @@ static uint64_t tgt_glCompressedTexImage1D(rl_ctx *c, uint8_t *mem)
     uint32_t g6 = tg_arg32(k, 24);
     void *a6 = tg_ptr(k, g6);
     typedef void (*fn_t)(unsigned int, int, unsigned int, int, int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(65, "glCompressedTexImage1D");
+    fn_t fn = (fn_t)(tg_gl_host(65, "glCompressedTexImage1D"));
     fn(a0, a1, a2, a3, a4, a5, a6);
     return tg_end(k, 0);
 }
@@ -1513,7 +1513,7 @@ static uint64_t tgt_glCompressedTexImage2D(rl_ctx *c, uint8_t *mem)
     uint32_t g7 = tg_arg32(k, 28);
     void *a7 = tg_ptr(k, g7);
     typedef void (*fn_t)(unsigned int, int, unsigned int, int, int, int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(66, "glCompressedTexImage2D");
+    fn_t fn = (fn_t)(tg_gl_host(66, "glCompressedTexImage2D"));
     fn(a0, a1, a2, a3, a4, a5, a6, a7);
     return tg_end(k, 0);
 }
@@ -1533,7 +1533,7 @@ static uint64_t tgt_glCompressedTexImage3D(rl_ctx *c, uint8_t *mem)
     uint32_t g8 = tg_arg32(k, 32);
     void *a8 = tg_ptr(k, g8);
     typedef void (*fn_t)(unsigned int, int, unsigned int, int, int, int, int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(67, "glCompressedTexImage3D");
+    fn_t fn = (fn_t)(tg_gl_host(67, "glCompressedTexImage3D"));
     fn(a0, a1, a2, a3, a4, a5, a6, a7, a8);
     return tg_end(k, 0);
 }
@@ -1551,7 +1551,7 @@ static uint64_t tgt_glCompressedTexSubImage1D(rl_ctx *c, uint8_t *mem)
     uint32_t g6 = tg_arg32(k, 24);
     void *a6 = tg_ptr(k, g6);
     typedef void (*fn_t)(unsigned int, int, int, int, unsigned int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(68, "glCompressedTexSubImage1D");
+    fn_t fn = (fn_t)(tg_gl_host(68, "glCompressedTexSubImage1D"));
     fn(a0, a1, a2, a3, a4, a5, a6);
     return tg_end(k, 0);
 }
@@ -1571,7 +1571,7 @@ static uint64_t tgt_glCompressedTexSubImage2D(rl_ctx *c, uint8_t *mem)
     uint32_t g8 = tg_arg32(k, 32);
     void *a8 = tg_ptr(k, g8);
     typedef void (*fn_t)(unsigned int, int, int, int, int, int, unsigned int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(69, "glCompressedTexSubImage2D");
+    fn_t fn = (fn_t)(tg_gl_host(69, "glCompressedTexSubImage2D"));
     fn(a0, a1, a2, a3, a4, a5, a6, a7, a8);
     return tg_end(k, 0);
 }
@@ -1593,7 +1593,7 @@ static uint64_t tgt_glCompressedTexSubImage3D(rl_ctx *c, uint8_t *mem)
     uint32_t g10 = tg_arg32(k, 40);
     void *a10 = tg_ptr(k, g10);
     typedef void (*fn_t)(unsigned int, int, int, int, int, int, int, int, unsigned int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(70, "glCompressedTexSubImage3D");
+    fn_t fn = (fn_t)(tg_gl_host(70, "glCompressedTexSubImage3D"));
     fn(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10);
     return tg_end(k, 0);
 }
@@ -1608,7 +1608,7 @@ static uint64_t tgt_glCopyPixels(rl_ctx *c, uint8_t *mem)
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     unsigned int a4 = (unsigned int)tg_arg32(k, 16);
     typedef void (*fn_t)(int, int, int, int, unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(71, "glCopyPixels");
+    fn_t fn = (fn_t)(tg_gl_host(71, "glCopyPixels"));
     fn(a0, a1, a2, a3, a4);
     return tg_end(k, 0);
 }
@@ -1625,7 +1625,7 @@ static uint64_t tgt_glCopyTexImage1D(rl_ctx *c, uint8_t *mem)
     int a5 = (int)tg_sext(tg_arg32(k, 20), 4);
     int a6 = (int)tg_sext(tg_arg32(k, 24), 4);
     typedef void (*fn_t)(unsigned int, int, unsigned int, int, int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(72, "glCopyTexImage1D");
+    fn_t fn = (fn_t)(tg_gl_host(72, "glCopyTexImage1D"));
     fn(a0, a1, a2, a3, a4, a5, a6);
     return tg_end(k, 0);
 }
@@ -1643,7 +1643,7 @@ static uint64_t tgt_glCopyTexImage2D(rl_ctx *c, uint8_t *mem)
     int a6 = (int)tg_sext(tg_arg32(k, 24), 4);
     int a7 = (int)tg_sext(tg_arg32(k, 28), 4);
     typedef void (*fn_t)(unsigned int, int, unsigned int, int, int, int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(73, "glCopyTexImage2D");
+    fn_t fn = (fn_t)(tg_gl_host(73, "glCopyTexImage2D"));
     fn(a0, a1, a2, a3, a4, a5, a6, a7);
     return tg_end(k, 0);
 }
@@ -1659,7 +1659,7 @@ static uint64_t tgt_glCopyTexSubImage1D(rl_ctx *c, uint8_t *mem)
     int a4 = (int)tg_sext(tg_arg32(k, 16), 4);
     int a5 = (int)tg_sext(tg_arg32(k, 20), 4);
     typedef void (*fn_t)(unsigned int, int, int, int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(74, "glCopyTexSubImage1D");
+    fn_t fn = (fn_t)(tg_gl_host(74, "glCopyTexSubImage1D"));
     fn(a0, a1, a2, a3, a4, a5);
     return tg_end(k, 0);
 }
@@ -1677,7 +1677,7 @@ static uint64_t tgt_glCopyTexSubImage2D(rl_ctx *c, uint8_t *mem)
     int a6 = (int)tg_sext(tg_arg32(k, 24), 4);
     int a7 = (int)tg_sext(tg_arg32(k, 28), 4);
     typedef void (*fn_t)(unsigned int, int, int, int, int, int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(75, "glCopyTexSubImage2D");
+    fn_t fn = (fn_t)(tg_gl_host(75, "glCopyTexSubImage2D"));
     fn(a0, a1, a2, a3, a4, a5, a6, a7);
     return tg_end(k, 0);
 }
@@ -1696,7 +1696,7 @@ static uint64_t tgt_glCopyTexSubImage3D(rl_ctx *c, uint8_t *mem)
     int a7 = (int)tg_sext(tg_arg32(k, 28), 4);
     int a8 = (int)tg_sext(tg_arg32(k, 32), 4);
     typedef void (*fn_t)(unsigned int, int, int, int, int, int, int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(76, "glCopyTexSubImage3D");
+    fn_t fn = (fn_t)(tg_gl_host(76, "glCopyTexSubImage3D"));
     fn(a0, a1, a2, a3, a4, a5, a6, a7, a8);
     return tg_end(k, 0);
 }
@@ -1706,7 +1706,7 @@ static uint64_t tgt_glCreateProgram(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef unsigned int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_gl_host(77, "glCreateProgram");
+    fn_t fn = (fn_t)(tg_gl_host(77, "glCreateProgram"));
     unsigned int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -1718,7 +1718,7 @@ static uint64_t tgt_glCreateShader(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef unsigned int (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(78, "glCreateShader");
+    fn_t fn = (fn_t)(tg_gl_host(78, "glCreateShader"));
     unsigned int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -1730,7 +1730,7 @@ static uint64_t tgt_glCullFace(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(79, "glCullFace");
+    fn_t fn = (fn_t)(tg_gl_host(79, "glCullFace"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1743,7 +1743,7 @@ static uint64_t tgt_glDeleteBuffers(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(int, void *);
-    fn_t fn = (fn_t)tg_gl_host(80, "glDeleteBuffers");
+    fn_t fn = (fn_t)(tg_gl_host(80, "glDeleteBuffers"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -1755,7 +1755,7 @@ static uint64_t tgt_glDeleteLists(rl_ctx *c, uint8_t *mem)
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void (*fn_t)(unsigned int, int);
-    fn_t fn = (fn_t)tg_gl_host(81, "glDeleteLists");
+    fn_t fn = (fn_t)(tg_gl_host(81, "glDeleteLists"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -1766,7 +1766,7 @@ static uint64_t tgt_glDeleteProgram(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(82, "glDeleteProgram");
+    fn_t fn = (fn_t)(tg_gl_host(82, "glDeleteProgram"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1779,7 +1779,7 @@ static uint64_t tgt_glDeleteQueries(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(int, void *);
-    fn_t fn = (fn_t)tg_gl_host(83, "glDeleteQueries");
+    fn_t fn = (fn_t)(tg_gl_host(83, "glDeleteQueries"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -1790,7 +1790,7 @@ static uint64_t tgt_glDeleteShader(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(84, "glDeleteShader");
+    fn_t fn = (fn_t)(tg_gl_host(84, "glDeleteShader"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1803,7 +1803,7 @@ static uint64_t tgt_glDeleteTextures(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(int, void *);
-    fn_t fn = (fn_t)tg_gl_host(85, "glDeleteTextures");
+    fn_t fn = (fn_t)(tg_gl_host(85, "glDeleteTextures"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -1814,7 +1814,7 @@ static uint64_t tgt_glDepthFunc(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(86, "glDepthFunc");
+    fn_t fn = (fn_t)(tg_gl_host(86, "glDepthFunc"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1825,7 +1825,7 @@ static uint64_t tgt_glDepthMask(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned char a0 = (unsigned char)(tg_arg32(k, 0) & 0xffu);
     typedef void (*fn_t)(unsigned char);
-    fn_t fn = (fn_t)tg_gl_host(87, "glDepthMask");
+    fn_t fn = (fn_t)(tg_gl_host(87, "glDepthMask"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1841,7 +1841,7 @@ static uint64_t tgt_glDepthRange(rl_ctx *c, uint8_t *mem)
     double a1;
     memcpy(&a1, &b1, 8);
     typedef void (*fn_t)(double, double);
-    fn_t fn = (fn_t)tg_gl_host(88, "glDepthRange");
+    fn_t fn = (fn_t)(tg_gl_host(88, "glDepthRange"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -1853,7 +1853,7 @@ static uint64_t tgt_glDetachShader(rl_ctx *c, uint8_t *mem)
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     typedef void (*fn_t)(unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(89, "glDetachShader");
+    fn_t fn = (fn_t)(tg_gl_host(89, "glDetachShader"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -1864,7 +1864,7 @@ static uint64_t tgt_glDisable(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(90, "glDisable");
+    fn_t fn = (fn_t)(tg_gl_host(90, "glDisable"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1875,7 +1875,7 @@ static uint64_t tgt_glDisableClientState(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(91, "glDisableClientState");
+    fn_t fn = (fn_t)(tg_gl_host(91, "glDisableClientState"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1886,7 +1886,7 @@ static uint64_t tgt_glDisableVertexAttribArray(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(92, "glDisableVertexAttribArray");
+    fn_t fn = (fn_t)(tg_gl_host(92, "glDisableVertexAttribArray"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1899,7 +1899,7 @@ static uint64_t tgt_glDrawArrays(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void (*fn_t)(unsigned int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(93, "glDrawArrays");
+    fn_t fn = (fn_t)(tg_gl_host(93, "glDrawArrays"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -1910,7 +1910,7 @@ static uint64_t tgt_glDrawBuffer(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(94, "glDrawBuffer");
+    fn_t fn = (fn_t)(tg_gl_host(94, "glDrawBuffer"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1923,7 +1923,7 @@ static uint64_t tgt_glDrawBuffers(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(int, void *);
-    fn_t fn = (fn_t)tg_gl_host(95, "glDrawBuffers");
+    fn_t fn = (fn_t)(tg_gl_host(95, "glDrawBuffers"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -1938,7 +1938,7 @@ static uint64_t tgt_glDrawElements(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef void (*fn_t)(unsigned int, int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(96, "glDrawElements");
+    fn_t fn = (fn_t)(tg_gl_host(96, "glDrawElements"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -1954,7 +1954,7 @@ static uint64_t tgt_glDrawPixels(rl_ctx *c, uint8_t *mem)
     uint32_t g4 = tg_arg32(k, 16);
     void *a4 = tg_ptr(k, g4);
     typedef void (*fn_t)(int, int, unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(97, "glDrawPixels");
+    fn_t fn = (fn_t)(tg_gl_host(97, "glDrawPixels"));
     fn(a0, a1, a2, a3, a4);
     return tg_end(k, 0);
 }
@@ -1971,7 +1971,7 @@ static uint64_t tgt_glDrawRangeElements(rl_ctx *c, uint8_t *mem)
     uint32_t g5 = tg_arg32(k, 20);
     void *a5 = tg_ptr(k, g5);
     typedef void (*fn_t)(unsigned int, unsigned int, unsigned int, int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(98, "glDrawRangeElements");
+    fn_t fn = (fn_t)(tg_gl_host(98, "glDrawRangeElements"));
     fn(a0, a1, a2, a3, a4, a5);
     return tg_end(k, 0);
 }
@@ -1982,7 +1982,7 @@ static uint64_t tgt_glEdgeFlag(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned char a0 = (unsigned char)(tg_arg32(k, 0) & 0xffu);
     typedef void (*fn_t)(unsigned char);
-    fn_t fn = (fn_t)tg_gl_host(99, "glEdgeFlag");
+    fn_t fn = (fn_t)(tg_gl_host(99, "glEdgeFlag"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -1995,7 +1995,7 @@ static uint64_t tgt_glEdgeFlagPointer(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(int, void *);
-    fn_t fn = (fn_t)tg_gl_host(100, "glEdgeFlagPointer");
+    fn_t fn = (fn_t)(tg_gl_host(100, "glEdgeFlagPointer"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -2007,7 +2007,7 @@ static uint64_t tgt_glEdgeFlagv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(101, "glEdgeFlagv");
+    fn_t fn = (fn_t)(tg_gl_host(101, "glEdgeFlagv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -2018,7 +2018,7 @@ static uint64_t tgt_glEnable(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(102, "glEnable");
+    fn_t fn = (fn_t)(tg_gl_host(102, "glEnable"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -2029,7 +2029,7 @@ static uint64_t tgt_glEnableClientState(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(103, "glEnableClientState");
+    fn_t fn = (fn_t)(tg_gl_host(103, "glEnableClientState"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -2040,7 +2040,7 @@ static uint64_t tgt_glEnableVertexAttribArray(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(104, "glEnableVertexAttribArray");
+    fn_t fn = (fn_t)(tg_gl_host(104, "glEnableVertexAttribArray"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -2050,7 +2050,7 @@ static uint64_t tgt_glEnd(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_gl_host(105, "glEnd");
+    fn_t fn = (fn_t)(tg_gl_host(105, "glEnd"));
     fn();
     return tg_end(k, 0);
 }
@@ -2060,7 +2060,7 @@ static uint64_t tgt_glEndList(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_gl_host(106, "glEndList");
+    fn_t fn = (fn_t)(tg_gl_host(106, "glEndList"));
     fn();
     return tg_end(k, 0);
 }
@@ -2071,7 +2071,7 @@ static uint64_t tgt_glEndQuery(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(107, "glEndQuery");
+    fn_t fn = (fn_t)(tg_gl_host(107, "glEndQuery"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -2084,7 +2084,7 @@ static uint64_t tgt_glEvalCoord1d(rl_ctx *c, uint8_t *mem)
     double a0;
     memcpy(&a0, &b0, 8);
     typedef void (*fn_t)(double);
-    fn_t fn = (fn_t)tg_gl_host(108, "glEvalCoord1d");
+    fn_t fn = (fn_t)(tg_gl_host(108, "glEvalCoord1d"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -2096,7 +2096,7 @@ static uint64_t tgt_glEvalCoord1dv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(109, "glEvalCoord1dv");
+    fn_t fn = (fn_t)(tg_gl_host(109, "glEvalCoord1dv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -2109,7 +2109,7 @@ static uint64_t tgt_glEvalCoord1f(rl_ctx *c, uint8_t *mem)
     float a0;
     memcpy(&a0, &b0, 4);
     typedef void (*fn_t)(float);
-    fn_t fn = (fn_t)tg_gl_host(110, "glEvalCoord1f");
+    fn_t fn = (fn_t)(tg_gl_host(110, "glEvalCoord1f"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -2121,7 +2121,7 @@ static uint64_t tgt_glEvalCoord1fv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(111, "glEvalCoord1fv");
+    fn_t fn = (fn_t)(tg_gl_host(111, "glEvalCoord1fv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -2137,7 +2137,7 @@ static uint64_t tgt_glEvalCoord2d(rl_ctx *c, uint8_t *mem)
     double a1;
     memcpy(&a1, &b1, 8);
     typedef void (*fn_t)(double, double);
-    fn_t fn = (fn_t)tg_gl_host(112, "glEvalCoord2d");
+    fn_t fn = (fn_t)(tg_gl_host(112, "glEvalCoord2d"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -2149,7 +2149,7 @@ static uint64_t tgt_glEvalCoord2dv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(113, "glEvalCoord2dv");
+    fn_t fn = (fn_t)(tg_gl_host(113, "glEvalCoord2dv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -2165,7 +2165,7 @@ static uint64_t tgt_glEvalCoord2f(rl_ctx *c, uint8_t *mem)
     float a1;
     memcpy(&a1, &b1, 4);
     typedef void (*fn_t)(float, float);
-    fn_t fn = (fn_t)tg_gl_host(114, "glEvalCoord2f");
+    fn_t fn = (fn_t)(tg_gl_host(114, "glEvalCoord2f"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -2177,7 +2177,7 @@ static uint64_t tgt_glEvalCoord2fv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(115, "glEvalCoord2fv");
+    fn_t fn = (fn_t)(tg_gl_host(115, "glEvalCoord2fv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -2190,7 +2190,7 @@ static uint64_t tgt_glEvalMesh1(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void (*fn_t)(unsigned int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(116, "glEvalMesh1");
+    fn_t fn = (fn_t)(tg_gl_host(116, "glEvalMesh1"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -2205,7 +2205,7 @@ static uint64_t tgt_glEvalMesh2(rl_ctx *c, uint8_t *mem)
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     int a4 = (int)tg_sext(tg_arg32(k, 16), 4);
     typedef void (*fn_t)(unsigned int, int, int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(117, "glEvalMesh2");
+    fn_t fn = (fn_t)(tg_gl_host(117, "glEvalMesh2"));
     fn(a0, a1, a2, a3, a4);
     return tg_end(k, 0);
 }
@@ -2216,7 +2216,7 @@ static uint64_t tgt_glEvalPoint1(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void (*fn_t)(int);
-    fn_t fn = (fn_t)tg_gl_host(118, "glEvalPoint1");
+    fn_t fn = (fn_t)(tg_gl_host(118, "glEvalPoint1"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -2228,7 +2228,7 @@ static uint64_t tgt_glEvalPoint2(rl_ctx *c, uint8_t *mem)
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void (*fn_t)(int, int);
-    fn_t fn = (fn_t)tg_gl_host(119, "glEvalPoint2");
+    fn_t fn = (fn_t)(tg_gl_host(119, "glEvalPoint2"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -2242,7 +2242,7 @@ static uint64_t tgt_glFeedbackBuffer(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(120, "glFeedbackBuffer");
+    fn_t fn = (fn_t)(tg_gl_host(120, "glFeedbackBuffer"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -2252,7 +2252,7 @@ static uint64_t tgt_glFinish(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_gl_host(121, "glFinish");
+    fn_t fn = (fn_t)(tg_gl_host(121, "glFinish"));
     fn();
     return tg_end(k, 0);
 }
@@ -2262,7 +2262,7 @@ static uint64_t tgt_glFlush(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_gl_host(122, "glFlush");
+    fn_t fn = (fn_t)(tg_gl_host(122, "glFlush"));
     fn();
     return tg_end(k, 0);
 }
@@ -2276,7 +2276,7 @@ static uint64_t tgt_glFogCoordPointer(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(123, "glFogCoordPointer");
+    fn_t fn = (fn_t)(tg_gl_host(123, "glFogCoordPointer"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -2289,7 +2289,7 @@ static uint64_t tgt_glFogCoordd(rl_ctx *c, uint8_t *mem)
     double a0;
     memcpy(&a0, &b0, 8);
     typedef void (*fn_t)(double);
-    fn_t fn = (fn_t)tg_gl_host(124, "glFogCoordd");
+    fn_t fn = (fn_t)(tg_gl_host(124, "glFogCoordd"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -2301,7 +2301,7 @@ static uint64_t tgt_glFogCoorddv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(125, "glFogCoorddv");
+    fn_t fn = (fn_t)(tg_gl_host(125, "glFogCoorddv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -2314,7 +2314,7 @@ static uint64_t tgt_glFogCoordf(rl_ctx *c, uint8_t *mem)
     float a0;
     memcpy(&a0, &b0, 4);
     typedef void (*fn_t)(float);
-    fn_t fn = (fn_t)tg_gl_host(126, "glFogCoordf");
+    fn_t fn = (fn_t)(tg_gl_host(126, "glFogCoordf"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -2326,7 +2326,7 @@ static uint64_t tgt_glFogCoordfv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(127, "glFogCoordfv");
+    fn_t fn = (fn_t)(tg_gl_host(127, "glFogCoordfv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -2340,7 +2340,7 @@ static uint64_t tgt_glFogf(rl_ctx *c, uint8_t *mem)
     float a1;
     memcpy(&a1, &b1, 4);
     typedef void (*fn_t)(unsigned int, float);
-    fn_t fn = (fn_t)tg_gl_host(128, "glFogf");
+    fn_t fn = (fn_t)(tg_gl_host(128, "glFogf"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -2353,7 +2353,7 @@ static uint64_t tgt_glFogfv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(129, "glFogfv");
+    fn_t fn = (fn_t)(tg_gl_host(129, "glFogfv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -2365,7 +2365,7 @@ static uint64_t tgt_glFogi(rl_ctx *c, uint8_t *mem)
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void (*fn_t)(unsigned int, int);
-    fn_t fn = (fn_t)tg_gl_host(130, "glFogi");
+    fn_t fn = (fn_t)(tg_gl_host(130, "glFogi"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -2378,7 +2378,7 @@ static uint64_t tgt_glFogiv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(131, "glFogiv");
+    fn_t fn = (fn_t)(tg_gl_host(131, "glFogiv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -2389,7 +2389,7 @@ static uint64_t tgt_glFrontFace(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(132, "glFrontFace");
+    fn_t fn = (fn_t)(tg_gl_host(132, "glFrontFace"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -2417,7 +2417,7 @@ static uint64_t tgt_glFrustum(rl_ctx *c, uint8_t *mem)
     double a5;
     memcpy(&a5, &b5, 8);
     typedef void (*fn_t)(double, double, double, double, double, double);
-    fn_t fn = (fn_t)tg_gl_host(133, "glFrustum");
+    fn_t fn = (fn_t)(tg_gl_host(133, "glFrustum"));
     fn(a0, a1, a2, a3, a4, a5);
     return tg_end(k, 0);
 }
@@ -2430,7 +2430,7 @@ static uint64_t tgt_glGenBuffers(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(int, void *);
-    fn_t fn = (fn_t)tg_gl_host(134, "glGenBuffers");
+    fn_t fn = (fn_t)(tg_gl_host(134, "glGenBuffers"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -2441,7 +2441,7 @@ static uint64_t tgt_glGenLists(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef unsigned int (*fn_t)(int);
-    fn_t fn = (fn_t)tg_gl_host(135, "glGenLists");
+    fn_t fn = (fn_t)(tg_gl_host(135, "glGenLists"));
     unsigned int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -2455,7 +2455,7 @@ static uint64_t tgt_glGenQueries(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(int, void *);
-    fn_t fn = (fn_t)tg_gl_host(136, "glGenQueries");
+    fn_t fn = (fn_t)(tg_gl_host(136, "glGenQueries"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -2468,7 +2468,7 @@ static uint64_t tgt_glGenTextures(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(int, void *);
-    fn_t fn = (fn_t)tg_gl_host(137, "glGenTextures");
+    fn_t fn = (fn_t)(tg_gl_host(137, "glGenTextures"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -2489,7 +2489,7 @@ static uint64_t tgt_glGetActiveAttrib(rl_ctx *c, uint8_t *mem)
     uint32_t g6 = tg_arg32(k, 24);
     void *a6 = tg_ptr(k, g6);
     typedef void (*fn_t)(unsigned int, unsigned int, int, void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_gl_host(138, "glGetActiveAttrib");
+    fn_t fn = (fn_t)(tg_gl_host(138, "glGetActiveAttrib"));
     fn(a0, a1, a2, a3, a4, a5, a6);
     return tg_end(k, 0);
 }
@@ -2510,7 +2510,7 @@ static uint64_t tgt_glGetActiveUniform(rl_ctx *c, uint8_t *mem)
     uint32_t g6 = tg_arg32(k, 24);
     void *a6 = tg_ptr(k, g6);
     typedef void (*fn_t)(unsigned int, unsigned int, int, void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_gl_host(139, "glGetActiveUniform");
+    fn_t fn = (fn_t)(tg_gl_host(139, "glGetActiveUniform"));
     fn(a0, a1, a2, a3, a4, a5, a6);
     return tg_end(k, 0);
 }
@@ -2526,7 +2526,7 @@ static uint64_t tgt_glGetAttachedShaders(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef void (*fn_t)(unsigned int, int, void *, void *);
-    fn_t fn = (fn_t)tg_gl_host(140, "glGetAttachedShaders");
+    fn_t fn = (fn_t)(tg_gl_host(140, "glGetAttachedShaders"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -2539,7 +2539,7 @@ static uint64_t tgt_glGetAttribLocation(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(141, "glGetAttribLocation");
+    fn_t fn = (fn_t)(tg_gl_host(141, "glGetAttribLocation"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -2553,7 +2553,7 @@ static uint64_t tgt_glGetBooleanv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(142, "glGetBooleanv");
+    fn_t fn = (fn_t)(tg_gl_host(142, "glGetBooleanv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -2567,7 +2567,7 @@ static uint64_t tgt_glGetBufferParameteriv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(143, "glGetBufferParameteriv");
+    fn_t fn = (fn_t)(tg_gl_host(143, "glGetBufferParameteriv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -2588,7 +2588,7 @@ static uint64_t tgt_glGetBufferSubData(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef void (*fn_t)(unsigned int, long, long, void *);
-    fn_t fn = (fn_t)tg_gl_host(145, "glGetBufferSubData");
+    fn_t fn = (fn_t)(tg_gl_host(145, "glGetBufferSubData"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -2601,7 +2601,7 @@ static uint64_t tgt_glGetClipPlane(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(146, "glGetClipPlane");
+    fn_t fn = (fn_t)(tg_gl_host(146, "glGetClipPlane"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -2615,7 +2615,7 @@ static uint64_t tgt_glGetCompressedTexImage(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(147, "glGetCompressedTexImage");
+    fn_t fn = (fn_t)(tg_gl_host(147, "glGetCompressedTexImage"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -2628,7 +2628,7 @@ static uint64_t tgt_glGetDoublev(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(148, "glGetDoublev");
+    fn_t fn = (fn_t)(tg_gl_host(148, "glGetDoublev"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -2638,7 +2638,7 @@ static uint64_t tgt_glGetError(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef unsigned int (*fn_t)(void);
-    fn_t fn = (fn_t)tg_gl_host(149, "glGetError");
+    fn_t fn = (fn_t)(tg_gl_host(149, "glGetError"));
     unsigned int r = fn();
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -2652,7 +2652,7 @@ static uint64_t tgt_glGetFloatv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(150, "glGetFloatv");
+    fn_t fn = (fn_t)(tg_gl_host(150, "glGetFloatv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -2665,7 +2665,7 @@ static uint64_t tgt_glGetIntegerv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(151, "glGetIntegerv");
+    fn_t fn = (fn_t)(tg_gl_host(151, "glGetIntegerv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -2679,7 +2679,7 @@ static uint64_t tgt_glGetLightfv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(152, "glGetLightfv");
+    fn_t fn = (fn_t)(tg_gl_host(152, "glGetLightfv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -2693,7 +2693,7 @@ static uint64_t tgt_glGetLightiv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(153, "glGetLightiv");
+    fn_t fn = (fn_t)(tg_gl_host(153, "glGetLightiv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -2707,7 +2707,7 @@ static uint64_t tgt_glGetMapdv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(154, "glGetMapdv");
+    fn_t fn = (fn_t)(tg_gl_host(154, "glGetMapdv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -2721,7 +2721,7 @@ static uint64_t tgt_glGetMapfv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(155, "glGetMapfv");
+    fn_t fn = (fn_t)(tg_gl_host(155, "glGetMapfv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -2735,7 +2735,7 @@ static uint64_t tgt_glGetMapiv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(156, "glGetMapiv");
+    fn_t fn = (fn_t)(tg_gl_host(156, "glGetMapiv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -2749,7 +2749,7 @@ static uint64_t tgt_glGetMaterialfv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(157, "glGetMaterialfv");
+    fn_t fn = (fn_t)(tg_gl_host(157, "glGetMaterialfv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -2763,7 +2763,7 @@ static uint64_t tgt_glGetMaterialiv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(158, "glGetMaterialiv");
+    fn_t fn = (fn_t)(tg_gl_host(158, "glGetMaterialiv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -2776,7 +2776,7 @@ static uint64_t tgt_glGetPixelMapfv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(159, "glGetPixelMapfv");
+    fn_t fn = (fn_t)(tg_gl_host(159, "glGetPixelMapfv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -2789,7 +2789,7 @@ static uint64_t tgt_glGetPixelMapuiv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(160, "glGetPixelMapuiv");
+    fn_t fn = (fn_t)(tg_gl_host(160, "glGetPixelMapuiv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -2802,7 +2802,7 @@ static uint64_t tgt_glGetPixelMapusv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(161, "glGetPixelMapusv");
+    fn_t fn = (fn_t)(tg_gl_host(161, "glGetPixelMapusv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -2822,7 +2822,7 @@ static uint64_t tgt_glGetPointerv(rl_ctx *c, uint8_t *mem)
         }
     }
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(162, "glGetPointerv");
+    fn_t fn = (fn_t)(tg_gl_host(162, "glGetPointerv"));
     fn(a0, a1);
     for (uint32_t j = 0; a1 && j < n1; j++) {
         {
@@ -2841,7 +2841,7 @@ static uint64_t tgt_glGetPolygonStipple(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(163, "glGetPolygonStipple");
+    fn_t fn = (fn_t)(tg_gl_host(163, "glGetPolygonStipple"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -2857,7 +2857,7 @@ static uint64_t tgt_glGetProgramInfoLog(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef void (*fn_t)(unsigned int, int, void *, void *);
-    fn_t fn = (fn_t)tg_gl_host(164, "glGetProgramInfoLog");
+    fn_t fn = (fn_t)(tg_gl_host(164, "glGetProgramInfoLog"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -2871,7 +2871,7 @@ static uint64_t tgt_glGetProgramiv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(165, "glGetProgramiv");
+    fn_t fn = (fn_t)(tg_gl_host(165, "glGetProgramiv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -2885,7 +2885,7 @@ static uint64_t tgt_glGetQueryObjectiv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(166, "glGetQueryObjectiv");
+    fn_t fn = (fn_t)(tg_gl_host(166, "glGetQueryObjectiv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -2899,7 +2899,7 @@ static uint64_t tgt_glGetQueryObjectuiv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(167, "glGetQueryObjectuiv");
+    fn_t fn = (fn_t)(tg_gl_host(167, "glGetQueryObjectuiv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -2913,7 +2913,7 @@ static uint64_t tgt_glGetQueryiv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(168, "glGetQueryiv");
+    fn_t fn = (fn_t)(tg_gl_host(168, "glGetQueryiv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -2929,7 +2929,7 @@ static uint64_t tgt_glGetShaderInfoLog(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef void (*fn_t)(unsigned int, int, void *, void *);
-    fn_t fn = (fn_t)tg_gl_host(169, "glGetShaderInfoLog");
+    fn_t fn = (fn_t)(tg_gl_host(169, "glGetShaderInfoLog"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -2945,7 +2945,7 @@ static uint64_t tgt_glGetShaderSource(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef void (*fn_t)(unsigned int, int, void *, void *);
-    fn_t fn = (fn_t)tg_gl_host(170, "glGetShaderSource");
+    fn_t fn = (fn_t)(tg_gl_host(170, "glGetShaderSource"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -2959,7 +2959,7 @@ static uint64_t tgt_glGetShaderiv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(171, "glGetShaderiv");
+    fn_t fn = (fn_t)(tg_gl_host(171, "glGetShaderiv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -2970,7 +2970,7 @@ static uint64_t tgt_glGetString(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void * (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(172, "glGetString");
+    fn_t fn = (fn_t)(tg_gl_host(172, "glGetString"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -2985,7 +2985,7 @@ static uint64_t tgt_glGetTexEnvfv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(173, "glGetTexEnvfv");
+    fn_t fn = (fn_t)(tg_gl_host(173, "glGetTexEnvfv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -2999,7 +2999,7 @@ static uint64_t tgt_glGetTexEnviv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(174, "glGetTexEnviv");
+    fn_t fn = (fn_t)(tg_gl_host(174, "glGetTexEnviv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -3013,7 +3013,7 @@ static uint64_t tgt_glGetTexGendv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(175, "glGetTexGendv");
+    fn_t fn = (fn_t)(tg_gl_host(175, "glGetTexGendv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -3027,7 +3027,7 @@ static uint64_t tgt_glGetTexGenfv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(176, "glGetTexGenfv");
+    fn_t fn = (fn_t)(tg_gl_host(176, "glGetTexGenfv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -3041,7 +3041,7 @@ static uint64_t tgt_glGetTexGeniv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(177, "glGetTexGeniv");
+    fn_t fn = (fn_t)(tg_gl_host(177, "glGetTexGeniv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -3057,7 +3057,7 @@ static uint64_t tgt_glGetTexImage(rl_ctx *c, uint8_t *mem)
     uint32_t g4 = tg_arg32(k, 16);
     void *a4 = tg_ptr(k, g4);
     typedef void (*fn_t)(unsigned int, int, unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(178, "glGetTexImage");
+    fn_t fn = (fn_t)(tg_gl_host(178, "glGetTexImage"));
     fn(a0, a1, a2, a3, a4);
     return tg_end(k, 0);
 }
@@ -3072,7 +3072,7 @@ static uint64_t tgt_glGetTexLevelParameterfv(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef void (*fn_t)(unsigned int, int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(179, "glGetTexLevelParameterfv");
+    fn_t fn = (fn_t)(tg_gl_host(179, "glGetTexLevelParameterfv"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -3087,7 +3087,7 @@ static uint64_t tgt_glGetTexLevelParameteriv(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef void (*fn_t)(unsigned int, int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(180, "glGetTexLevelParameteriv");
+    fn_t fn = (fn_t)(tg_gl_host(180, "glGetTexLevelParameteriv"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -3101,7 +3101,7 @@ static uint64_t tgt_glGetTexParameterfv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(181, "glGetTexParameterfv");
+    fn_t fn = (fn_t)(tg_gl_host(181, "glGetTexParameterfv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -3115,7 +3115,7 @@ static uint64_t tgt_glGetTexParameteriv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(182, "glGetTexParameteriv");
+    fn_t fn = (fn_t)(tg_gl_host(182, "glGetTexParameteriv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -3128,7 +3128,7 @@ static uint64_t tgt_glGetUniformLocation(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(183, "glGetUniformLocation");
+    fn_t fn = (fn_t)(tg_gl_host(183, "glGetUniformLocation"));
     int r = fn(a0, a1);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -3143,7 +3143,7 @@ static uint64_t tgt_glGetUniformfv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(184, "glGetUniformfv");
+    fn_t fn = (fn_t)(tg_gl_host(184, "glGetUniformfv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -3157,7 +3157,7 @@ static uint64_t tgt_glGetUniformiv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(185, "glGetUniformiv");
+    fn_t fn = (fn_t)(tg_gl_host(185, "glGetUniformiv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -3178,7 +3178,7 @@ static uint64_t tgt_glGetVertexAttribPointerv(rl_ctx *c, uint8_t *mem)
         }
     }
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(186, "glGetVertexAttribPointerv");
+    fn_t fn = (fn_t)(tg_gl_host(186, "glGetVertexAttribPointerv"));
     fn(a0, a1, a2);
     for (uint32_t j = 0; a2 && j < n2; j++) {
         {
@@ -3199,7 +3199,7 @@ static uint64_t tgt_glGetVertexAttribdv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(187, "glGetVertexAttribdv");
+    fn_t fn = (fn_t)(tg_gl_host(187, "glGetVertexAttribdv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -3213,7 +3213,7 @@ static uint64_t tgt_glGetVertexAttribfv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(188, "glGetVertexAttribfv");
+    fn_t fn = (fn_t)(tg_gl_host(188, "glGetVertexAttribfv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -3227,7 +3227,7 @@ static uint64_t tgt_glGetVertexAttribiv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(189, "glGetVertexAttribiv");
+    fn_t fn = (fn_t)(tg_gl_host(189, "glGetVertexAttribiv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -3239,7 +3239,7 @@ static uint64_t tgt_glHint(rl_ctx *c, uint8_t *mem)
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     typedef void (*fn_t)(unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(190, "glHint");
+    fn_t fn = (fn_t)(tg_gl_host(190, "glHint"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -3250,7 +3250,7 @@ static uint64_t tgt_glIndexMask(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(191, "glIndexMask");
+    fn_t fn = (fn_t)(tg_gl_host(191, "glIndexMask"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -3264,7 +3264,7 @@ static uint64_t tgt_glIndexPointer(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(192, "glIndexPointer");
+    fn_t fn = (fn_t)(tg_gl_host(192, "glIndexPointer"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -3277,7 +3277,7 @@ static uint64_t tgt_glIndexd(rl_ctx *c, uint8_t *mem)
     double a0;
     memcpy(&a0, &b0, 8);
     typedef void (*fn_t)(double);
-    fn_t fn = (fn_t)tg_gl_host(193, "glIndexd");
+    fn_t fn = (fn_t)(tg_gl_host(193, "glIndexd"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -3289,7 +3289,7 @@ static uint64_t tgt_glIndexdv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(194, "glIndexdv");
+    fn_t fn = (fn_t)(tg_gl_host(194, "glIndexdv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -3302,7 +3302,7 @@ static uint64_t tgt_glIndexf(rl_ctx *c, uint8_t *mem)
     float a0;
     memcpy(&a0, &b0, 4);
     typedef void (*fn_t)(float);
-    fn_t fn = (fn_t)tg_gl_host(195, "glIndexf");
+    fn_t fn = (fn_t)(tg_gl_host(195, "glIndexf"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -3314,7 +3314,7 @@ static uint64_t tgt_glIndexfv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(196, "glIndexfv");
+    fn_t fn = (fn_t)(tg_gl_host(196, "glIndexfv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -3325,7 +3325,7 @@ static uint64_t tgt_glIndexi(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void (*fn_t)(int);
-    fn_t fn = (fn_t)tg_gl_host(197, "glIndexi");
+    fn_t fn = (fn_t)(tg_gl_host(197, "glIndexi"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -3337,7 +3337,7 @@ static uint64_t tgt_glIndexiv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(198, "glIndexiv");
+    fn_t fn = (fn_t)(tg_gl_host(198, "glIndexiv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -3348,7 +3348,7 @@ static uint64_t tgt_glIndexs(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     short a0 = (short)tg_sext(tg_arg32(k, 0), 2);
     typedef void (*fn_t)(short);
-    fn_t fn = (fn_t)tg_gl_host(199, "glIndexs");
+    fn_t fn = (fn_t)(tg_gl_host(199, "glIndexs"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -3360,7 +3360,7 @@ static uint64_t tgt_glIndexsv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(200, "glIndexsv");
+    fn_t fn = (fn_t)(tg_gl_host(200, "glIndexsv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -3371,7 +3371,7 @@ static uint64_t tgt_glIndexub(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned char a0 = (unsigned char)(tg_arg32(k, 0) & 0xffu);
     typedef void (*fn_t)(unsigned char);
-    fn_t fn = (fn_t)tg_gl_host(201, "glIndexub");
+    fn_t fn = (fn_t)(tg_gl_host(201, "glIndexub"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -3383,7 +3383,7 @@ static uint64_t tgt_glIndexubv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(202, "glIndexubv");
+    fn_t fn = (fn_t)(tg_gl_host(202, "glIndexubv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -3393,7 +3393,7 @@ static uint64_t tgt_glInitNames(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_gl_host(203, "glInitNames");
+    fn_t fn = (fn_t)(tg_gl_host(203, "glInitNames"));
     fn();
     return tg_end(k, 0);
 }
@@ -3407,7 +3407,7 @@ static uint64_t tgt_glInterleavedArrays(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(204, "glInterleavedArrays");
+    fn_t fn = (fn_t)(tg_gl_host(204, "glInterleavedArrays"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -3418,7 +3418,7 @@ static uint64_t tgt_glIsBuffer(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef unsigned char (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(205, "glIsBuffer");
+    fn_t fn = (fn_t)(tg_gl_host(205, "glIsBuffer"));
     unsigned char r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffu));
     return tg_end(k, 0);
@@ -3430,7 +3430,7 @@ static uint64_t tgt_glIsEnabled(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef unsigned char (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(206, "glIsEnabled");
+    fn_t fn = (fn_t)(tg_gl_host(206, "glIsEnabled"));
     unsigned char r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffu));
     return tg_end(k, 0);
@@ -3442,7 +3442,7 @@ static uint64_t tgt_glIsList(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef unsigned char (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(207, "glIsList");
+    fn_t fn = (fn_t)(tg_gl_host(207, "glIsList"));
     unsigned char r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffu));
     return tg_end(k, 0);
@@ -3454,7 +3454,7 @@ static uint64_t tgt_glIsProgram(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef unsigned char (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(208, "glIsProgram");
+    fn_t fn = (fn_t)(tg_gl_host(208, "glIsProgram"));
     unsigned char r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffu));
     return tg_end(k, 0);
@@ -3466,7 +3466,7 @@ static uint64_t tgt_glIsQuery(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef unsigned char (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(209, "glIsQuery");
+    fn_t fn = (fn_t)(tg_gl_host(209, "glIsQuery"));
     unsigned char r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffu));
     return tg_end(k, 0);
@@ -3478,7 +3478,7 @@ static uint64_t tgt_glIsShader(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef unsigned char (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(210, "glIsShader");
+    fn_t fn = (fn_t)(tg_gl_host(210, "glIsShader"));
     unsigned char r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffu));
     return tg_end(k, 0);
@@ -3490,7 +3490,7 @@ static uint64_t tgt_glIsTexture(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef unsigned char (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(211, "glIsTexture");
+    fn_t fn = (fn_t)(tg_gl_host(211, "glIsTexture"));
     unsigned char r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffu));
     return tg_end(k, 0);
@@ -3505,7 +3505,7 @@ static uint64_t tgt_glLightModelf(rl_ctx *c, uint8_t *mem)
     float a1;
     memcpy(&a1, &b1, 4);
     typedef void (*fn_t)(unsigned int, float);
-    fn_t fn = (fn_t)tg_gl_host(212, "glLightModelf");
+    fn_t fn = (fn_t)(tg_gl_host(212, "glLightModelf"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -3518,7 +3518,7 @@ static uint64_t tgt_glLightModelfv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(213, "glLightModelfv");
+    fn_t fn = (fn_t)(tg_gl_host(213, "glLightModelfv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -3530,7 +3530,7 @@ static uint64_t tgt_glLightModeli(rl_ctx *c, uint8_t *mem)
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void (*fn_t)(unsigned int, int);
-    fn_t fn = (fn_t)tg_gl_host(214, "glLightModeli");
+    fn_t fn = (fn_t)(tg_gl_host(214, "glLightModeli"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -3543,7 +3543,7 @@ static uint64_t tgt_glLightModeliv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(215, "glLightModeliv");
+    fn_t fn = (fn_t)(tg_gl_host(215, "glLightModeliv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -3558,7 +3558,7 @@ static uint64_t tgt_glLightf(rl_ctx *c, uint8_t *mem)
     float a2;
     memcpy(&a2, &b2, 4);
     typedef void (*fn_t)(unsigned int, unsigned int, float);
-    fn_t fn = (fn_t)tg_gl_host(216, "glLightf");
+    fn_t fn = (fn_t)(tg_gl_host(216, "glLightf"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -3572,7 +3572,7 @@ static uint64_t tgt_glLightfv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(217, "glLightfv");
+    fn_t fn = (fn_t)(tg_gl_host(217, "glLightfv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -3585,7 +3585,7 @@ static uint64_t tgt_glLighti(rl_ctx *c, uint8_t *mem)
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void (*fn_t)(unsigned int, unsigned int, int);
-    fn_t fn = (fn_t)tg_gl_host(218, "glLighti");
+    fn_t fn = (fn_t)(tg_gl_host(218, "glLighti"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -3599,7 +3599,7 @@ static uint64_t tgt_glLightiv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(219, "glLightiv");
+    fn_t fn = (fn_t)(tg_gl_host(219, "glLightiv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -3611,7 +3611,7 @@ static uint64_t tgt_glLineStipple(rl_ctx *c, uint8_t *mem)
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
     typedef void (*fn_t)(int, unsigned short);
-    fn_t fn = (fn_t)tg_gl_host(220, "glLineStipple");
+    fn_t fn = (fn_t)(tg_gl_host(220, "glLineStipple"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -3624,7 +3624,7 @@ static uint64_t tgt_glLineWidth(rl_ctx *c, uint8_t *mem)
     float a0;
     memcpy(&a0, &b0, 4);
     typedef void (*fn_t)(float);
-    fn_t fn = (fn_t)tg_gl_host(221, "glLineWidth");
+    fn_t fn = (fn_t)(tg_gl_host(221, "glLineWidth"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -3635,7 +3635,7 @@ static uint64_t tgt_glLinkProgram(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(222, "glLinkProgram");
+    fn_t fn = (fn_t)(tg_gl_host(222, "glLinkProgram"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -3646,7 +3646,7 @@ static uint64_t tgt_glListBase(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(223, "glListBase");
+    fn_t fn = (fn_t)(tg_gl_host(223, "glListBase"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -3656,7 +3656,7 @@ static uint64_t tgt_glLoadIdentity(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_gl_host(224, "glLoadIdentity");
+    fn_t fn = (fn_t)(tg_gl_host(224, "glLoadIdentity"));
     fn();
     return tg_end(k, 0);
 }
@@ -3668,7 +3668,7 @@ static uint64_t tgt_glLoadMatrixd(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(225, "glLoadMatrixd");
+    fn_t fn = (fn_t)(tg_gl_host(225, "glLoadMatrixd"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -3680,7 +3680,7 @@ static uint64_t tgt_glLoadMatrixf(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(226, "glLoadMatrixf");
+    fn_t fn = (fn_t)(tg_gl_host(226, "glLoadMatrixf"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -3691,7 +3691,7 @@ static uint64_t tgt_glLoadName(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(227, "glLoadName");
+    fn_t fn = (fn_t)(tg_gl_host(227, "glLoadName"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -3703,7 +3703,7 @@ static uint64_t tgt_glLoadTransposeMatrixd(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(228, "glLoadTransposeMatrixd");
+    fn_t fn = (fn_t)(tg_gl_host(228, "glLoadTransposeMatrixd"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -3715,7 +3715,7 @@ static uint64_t tgt_glLoadTransposeMatrixf(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(229, "glLoadTransposeMatrixf");
+    fn_t fn = (fn_t)(tg_gl_host(229, "glLoadTransposeMatrixf"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -3726,7 +3726,7 @@ static uint64_t tgt_glLogicOp(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(230, "glLogicOp");
+    fn_t fn = (fn_t)(tg_gl_host(230, "glLogicOp"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -3747,7 +3747,7 @@ static uint64_t tgt_glMap1d(rl_ctx *c, uint8_t *mem)
     uint32_t g5 = tg_arg32(k, 28);
     void *a5 = tg_ptr(k, g5);
     typedef void (*fn_t)(unsigned int, double, double, int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(231, "glMap1d");
+    fn_t fn = (fn_t)(tg_gl_host(231, "glMap1d"));
     fn(a0, a1, a2, a3, a4, a5);
     return tg_end(k, 0);
 }
@@ -3768,7 +3768,7 @@ static uint64_t tgt_glMap1f(rl_ctx *c, uint8_t *mem)
     uint32_t g5 = tg_arg32(k, 20);
     void *a5 = tg_ptr(k, g5);
     typedef void (*fn_t)(unsigned int, float, float, int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(232, "glMap1f");
+    fn_t fn = (fn_t)(tg_gl_host(232, "glMap1f"));
     fn(a0, a1, a2, a3, a4, a5);
     return tg_end(k, 0);
 }
@@ -3797,7 +3797,7 @@ static uint64_t tgt_glMap2d(rl_ctx *c, uint8_t *mem)
     uint32_t g9 = tg_arg32(k, 52);
     void *a9 = tg_ptr(k, g9);
     typedef void (*fn_t)(unsigned int, double, double, int, int, double, double, int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(233, "glMap2d");
+    fn_t fn = (fn_t)(tg_gl_host(233, "glMap2d"));
     fn(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9);
     return tg_end(k, 0);
 }
@@ -3826,7 +3826,7 @@ static uint64_t tgt_glMap2f(rl_ctx *c, uint8_t *mem)
     uint32_t g9 = tg_arg32(k, 36);
     void *a9 = tg_ptr(k, g9);
     typedef void (*fn_t)(unsigned int, float, float, int, int, float, float, int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(234, "glMap2f");
+    fn_t fn = (fn_t)(tg_gl_host(234, "glMap2f"));
     fn(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9);
     return tg_end(k, 0);
 }
@@ -3849,7 +3849,7 @@ static uint64_t tgt_glMapGrid1d(rl_ctx *c, uint8_t *mem)
     double a2;
     memcpy(&a2, &b2, 8);
     typedef void (*fn_t)(int, double, double);
-    fn_t fn = (fn_t)tg_gl_host(236, "glMapGrid1d");
+    fn_t fn = (fn_t)(tg_gl_host(236, "glMapGrid1d"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -3866,7 +3866,7 @@ static uint64_t tgt_glMapGrid1f(rl_ctx *c, uint8_t *mem)
     float a2;
     memcpy(&a2, &b2, 4);
     typedef void (*fn_t)(int, float, float);
-    fn_t fn = (fn_t)tg_gl_host(237, "glMapGrid1f");
+    fn_t fn = (fn_t)(tg_gl_host(237, "glMapGrid1f"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -3890,7 +3890,7 @@ static uint64_t tgt_glMapGrid2d(rl_ctx *c, uint8_t *mem)
     double a5;
     memcpy(&a5, &b5, 8);
     typedef void (*fn_t)(int, double, double, int, double, double);
-    fn_t fn = (fn_t)tg_gl_host(238, "glMapGrid2d");
+    fn_t fn = (fn_t)(tg_gl_host(238, "glMapGrid2d"));
     fn(a0, a1, a2, a3, a4, a5);
     return tg_end(k, 0);
 }
@@ -3914,7 +3914,7 @@ static uint64_t tgt_glMapGrid2f(rl_ctx *c, uint8_t *mem)
     float a5;
     memcpy(&a5, &b5, 4);
     typedef void (*fn_t)(int, float, float, int, float, float);
-    fn_t fn = (fn_t)tg_gl_host(239, "glMapGrid2f");
+    fn_t fn = (fn_t)(tg_gl_host(239, "glMapGrid2f"));
     fn(a0, a1, a2, a3, a4, a5);
     return tg_end(k, 0);
 }
@@ -3929,7 +3929,7 @@ static uint64_t tgt_glMaterialf(rl_ctx *c, uint8_t *mem)
     float a2;
     memcpy(&a2, &b2, 4);
     typedef void (*fn_t)(unsigned int, unsigned int, float);
-    fn_t fn = (fn_t)tg_gl_host(240, "glMaterialf");
+    fn_t fn = (fn_t)(tg_gl_host(240, "glMaterialf"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -3943,7 +3943,7 @@ static uint64_t tgt_glMaterialfv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(241, "glMaterialfv");
+    fn_t fn = (fn_t)(tg_gl_host(241, "glMaterialfv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -3956,7 +3956,7 @@ static uint64_t tgt_glMateriali(rl_ctx *c, uint8_t *mem)
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void (*fn_t)(unsigned int, unsigned int, int);
-    fn_t fn = (fn_t)tg_gl_host(242, "glMateriali");
+    fn_t fn = (fn_t)(tg_gl_host(242, "glMateriali"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -3970,7 +3970,7 @@ static uint64_t tgt_glMaterialiv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(243, "glMaterialiv");
+    fn_t fn = (fn_t)(tg_gl_host(243, "glMaterialiv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -3981,7 +3981,7 @@ static uint64_t tgt_glMatrixMode(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(244, "glMatrixMode");
+    fn_t fn = (fn_t)(tg_gl_host(244, "glMatrixMode"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -3993,7 +3993,7 @@ static uint64_t tgt_glMultMatrixd(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(245, "glMultMatrixd");
+    fn_t fn = (fn_t)(tg_gl_host(245, "glMultMatrixd"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -4005,7 +4005,7 @@ static uint64_t tgt_glMultMatrixf(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(246, "glMultMatrixf");
+    fn_t fn = (fn_t)(tg_gl_host(246, "glMultMatrixf"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -4017,7 +4017,7 @@ static uint64_t tgt_glMultTransposeMatrixd(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(247, "glMultTransposeMatrixd");
+    fn_t fn = (fn_t)(tg_gl_host(247, "glMultTransposeMatrixd"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -4029,7 +4029,7 @@ static uint64_t tgt_glMultTransposeMatrixf(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(248, "glMultTransposeMatrixf");
+    fn_t fn = (fn_t)(tg_gl_host(248, "glMultTransposeMatrixf"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -4045,7 +4045,7 @@ static uint64_t tgt_glMultiDrawArrays(rl_ctx *c, uint8_t *mem)
     void *a2 = tg_ptr(k, g2);
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     typedef void (*fn_t)(unsigned int, void *, void *, int);
-    fn_t fn = (fn_t)tg_gl_host(249, "glMultiDrawArrays");
+    fn_t fn = (fn_t)(tg_gl_host(249, "glMultiDrawArrays"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -4069,7 +4069,7 @@ static uint64_t tgt_glMultiDrawElements(rl_ctx *c, uint8_t *mem)
     }
     int a4 = (int)tg_sext(tg_arg32(k, 16), 4);
     typedef void (*fn_t)(unsigned int, void *, unsigned int, void *, int);
-    fn_t fn = (fn_t)tg_gl_host(250, "glMultiDrawElements");
+    fn_t fn = (fn_t)(tg_gl_host(250, "glMultiDrawElements"));
     fn(a0, a1, a2, a3, a4);
     return tg_end(k, 0);
 }
@@ -4083,7 +4083,7 @@ static uint64_t tgt_glMultiTexCoord1d(rl_ctx *c, uint8_t *mem)
     double a1;
     memcpy(&a1, &b1, 8);
     typedef void (*fn_t)(unsigned int, double);
-    fn_t fn = (fn_t)tg_gl_host(251, "glMultiTexCoord1d");
+    fn_t fn = (fn_t)(tg_gl_host(251, "glMultiTexCoord1d"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4096,7 +4096,7 @@ static uint64_t tgt_glMultiTexCoord1dv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(252, "glMultiTexCoord1dv");
+    fn_t fn = (fn_t)(tg_gl_host(252, "glMultiTexCoord1dv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4110,7 +4110,7 @@ static uint64_t tgt_glMultiTexCoord1f(rl_ctx *c, uint8_t *mem)
     float a1;
     memcpy(&a1, &b1, 4);
     typedef void (*fn_t)(unsigned int, float);
-    fn_t fn = (fn_t)tg_gl_host(253, "glMultiTexCoord1f");
+    fn_t fn = (fn_t)(tg_gl_host(253, "glMultiTexCoord1f"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4123,7 +4123,7 @@ static uint64_t tgt_glMultiTexCoord1fv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(254, "glMultiTexCoord1fv");
+    fn_t fn = (fn_t)(tg_gl_host(254, "glMultiTexCoord1fv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4135,7 +4135,7 @@ static uint64_t tgt_glMultiTexCoord1i(rl_ctx *c, uint8_t *mem)
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void (*fn_t)(unsigned int, int);
-    fn_t fn = (fn_t)tg_gl_host(255, "glMultiTexCoord1i");
+    fn_t fn = (fn_t)(tg_gl_host(255, "glMultiTexCoord1i"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4148,7 +4148,7 @@ static uint64_t tgt_glMultiTexCoord1iv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(256, "glMultiTexCoord1iv");
+    fn_t fn = (fn_t)(tg_gl_host(256, "glMultiTexCoord1iv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4160,7 +4160,7 @@ static uint64_t tgt_glMultiTexCoord1s(rl_ctx *c, uint8_t *mem)
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     short a1 = (short)tg_sext(tg_arg32(k, 4), 2);
     typedef void (*fn_t)(unsigned int, short);
-    fn_t fn = (fn_t)tg_gl_host(257, "glMultiTexCoord1s");
+    fn_t fn = (fn_t)(tg_gl_host(257, "glMultiTexCoord1s"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4173,7 +4173,7 @@ static uint64_t tgt_glMultiTexCoord1sv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(258, "glMultiTexCoord1sv");
+    fn_t fn = (fn_t)(tg_gl_host(258, "glMultiTexCoord1sv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4190,7 +4190,7 @@ static uint64_t tgt_glMultiTexCoord2d(rl_ctx *c, uint8_t *mem)
     double a2;
     memcpy(&a2, &b2, 8);
     typedef void (*fn_t)(unsigned int, double, double);
-    fn_t fn = (fn_t)tg_gl_host(259, "glMultiTexCoord2d");
+    fn_t fn = (fn_t)(tg_gl_host(259, "glMultiTexCoord2d"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -4203,7 +4203,7 @@ static uint64_t tgt_glMultiTexCoord2dv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(260, "glMultiTexCoord2dv");
+    fn_t fn = (fn_t)(tg_gl_host(260, "glMultiTexCoord2dv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4220,7 +4220,7 @@ static uint64_t tgt_glMultiTexCoord2f(rl_ctx *c, uint8_t *mem)
     float a2;
     memcpy(&a2, &b2, 4);
     typedef void (*fn_t)(unsigned int, float, float);
-    fn_t fn = (fn_t)tg_gl_host(261, "glMultiTexCoord2f");
+    fn_t fn = (fn_t)(tg_gl_host(261, "glMultiTexCoord2f"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -4233,7 +4233,7 @@ static uint64_t tgt_glMultiTexCoord2fv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(262, "glMultiTexCoord2fv");
+    fn_t fn = (fn_t)(tg_gl_host(262, "glMultiTexCoord2fv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4246,7 +4246,7 @@ static uint64_t tgt_glMultiTexCoord2i(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void (*fn_t)(unsigned int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(263, "glMultiTexCoord2i");
+    fn_t fn = (fn_t)(tg_gl_host(263, "glMultiTexCoord2i"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -4259,7 +4259,7 @@ static uint64_t tgt_glMultiTexCoord2iv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(264, "glMultiTexCoord2iv");
+    fn_t fn = (fn_t)(tg_gl_host(264, "glMultiTexCoord2iv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4272,7 +4272,7 @@ static uint64_t tgt_glMultiTexCoord2s(rl_ctx *c, uint8_t *mem)
     short a1 = (short)tg_sext(tg_arg32(k, 4), 2);
     short a2 = (short)tg_sext(tg_arg32(k, 8), 2);
     typedef void (*fn_t)(unsigned int, short, short);
-    fn_t fn = (fn_t)tg_gl_host(265, "glMultiTexCoord2s");
+    fn_t fn = (fn_t)(tg_gl_host(265, "glMultiTexCoord2s"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -4285,7 +4285,7 @@ static uint64_t tgt_glMultiTexCoord2sv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(266, "glMultiTexCoord2sv");
+    fn_t fn = (fn_t)(tg_gl_host(266, "glMultiTexCoord2sv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4305,7 +4305,7 @@ static uint64_t tgt_glMultiTexCoord3d(rl_ctx *c, uint8_t *mem)
     double a3;
     memcpy(&a3, &b3, 8);
     typedef void (*fn_t)(unsigned int, double, double, double);
-    fn_t fn = (fn_t)tg_gl_host(267, "glMultiTexCoord3d");
+    fn_t fn = (fn_t)(tg_gl_host(267, "glMultiTexCoord3d"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -4318,7 +4318,7 @@ static uint64_t tgt_glMultiTexCoord3dv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(268, "glMultiTexCoord3dv");
+    fn_t fn = (fn_t)(tg_gl_host(268, "glMultiTexCoord3dv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4338,7 +4338,7 @@ static uint64_t tgt_glMultiTexCoord3f(rl_ctx *c, uint8_t *mem)
     float a3;
     memcpy(&a3, &b3, 4);
     typedef void (*fn_t)(unsigned int, float, float, float);
-    fn_t fn = (fn_t)tg_gl_host(269, "glMultiTexCoord3f");
+    fn_t fn = (fn_t)(tg_gl_host(269, "glMultiTexCoord3f"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -4351,7 +4351,7 @@ static uint64_t tgt_glMultiTexCoord3fv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(270, "glMultiTexCoord3fv");
+    fn_t fn = (fn_t)(tg_gl_host(270, "glMultiTexCoord3fv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4365,7 +4365,7 @@ static uint64_t tgt_glMultiTexCoord3i(rl_ctx *c, uint8_t *mem)
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     typedef void (*fn_t)(unsigned int, int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(271, "glMultiTexCoord3i");
+    fn_t fn = (fn_t)(tg_gl_host(271, "glMultiTexCoord3i"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -4378,7 +4378,7 @@ static uint64_t tgt_glMultiTexCoord3iv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(272, "glMultiTexCoord3iv");
+    fn_t fn = (fn_t)(tg_gl_host(272, "glMultiTexCoord3iv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4392,7 +4392,7 @@ static uint64_t tgt_glMultiTexCoord3s(rl_ctx *c, uint8_t *mem)
     short a2 = (short)tg_sext(tg_arg32(k, 8), 2);
     short a3 = (short)tg_sext(tg_arg32(k, 12), 2);
     typedef void (*fn_t)(unsigned int, short, short, short);
-    fn_t fn = (fn_t)tg_gl_host(273, "glMultiTexCoord3s");
+    fn_t fn = (fn_t)(tg_gl_host(273, "glMultiTexCoord3s"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -4405,7 +4405,7 @@ static uint64_t tgt_glMultiTexCoord3sv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(274, "glMultiTexCoord3sv");
+    fn_t fn = (fn_t)(tg_gl_host(274, "glMultiTexCoord3sv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4428,7 +4428,7 @@ static uint64_t tgt_glMultiTexCoord4d(rl_ctx *c, uint8_t *mem)
     double a4;
     memcpy(&a4, &b4, 8);
     typedef void (*fn_t)(unsigned int, double, double, double, double);
-    fn_t fn = (fn_t)tg_gl_host(275, "glMultiTexCoord4d");
+    fn_t fn = (fn_t)(tg_gl_host(275, "glMultiTexCoord4d"));
     fn(a0, a1, a2, a3, a4);
     return tg_end(k, 0);
 }
@@ -4441,7 +4441,7 @@ static uint64_t tgt_glMultiTexCoord4dv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(276, "glMultiTexCoord4dv");
+    fn_t fn = (fn_t)(tg_gl_host(276, "glMultiTexCoord4dv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4464,7 +4464,7 @@ static uint64_t tgt_glMultiTexCoord4f(rl_ctx *c, uint8_t *mem)
     float a4;
     memcpy(&a4, &b4, 4);
     typedef void (*fn_t)(unsigned int, float, float, float, float);
-    fn_t fn = (fn_t)tg_gl_host(277, "glMultiTexCoord4f");
+    fn_t fn = (fn_t)(tg_gl_host(277, "glMultiTexCoord4f"));
     fn(a0, a1, a2, a3, a4);
     return tg_end(k, 0);
 }
@@ -4477,7 +4477,7 @@ static uint64_t tgt_glMultiTexCoord4fv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(278, "glMultiTexCoord4fv");
+    fn_t fn = (fn_t)(tg_gl_host(278, "glMultiTexCoord4fv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4492,7 +4492,7 @@ static uint64_t tgt_glMultiTexCoord4i(rl_ctx *c, uint8_t *mem)
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     int a4 = (int)tg_sext(tg_arg32(k, 16), 4);
     typedef void (*fn_t)(unsigned int, int, int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(279, "glMultiTexCoord4i");
+    fn_t fn = (fn_t)(tg_gl_host(279, "glMultiTexCoord4i"));
     fn(a0, a1, a2, a3, a4);
     return tg_end(k, 0);
 }
@@ -4505,7 +4505,7 @@ static uint64_t tgt_glMultiTexCoord4iv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(280, "glMultiTexCoord4iv");
+    fn_t fn = (fn_t)(tg_gl_host(280, "glMultiTexCoord4iv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4520,7 +4520,7 @@ static uint64_t tgt_glMultiTexCoord4s(rl_ctx *c, uint8_t *mem)
     short a3 = (short)tg_sext(tg_arg32(k, 12), 2);
     short a4 = (short)tg_sext(tg_arg32(k, 16), 2);
     typedef void (*fn_t)(unsigned int, short, short, short, short);
-    fn_t fn = (fn_t)tg_gl_host(281, "glMultiTexCoord4s");
+    fn_t fn = (fn_t)(tg_gl_host(281, "glMultiTexCoord4s"));
     fn(a0, a1, a2, a3, a4);
     return tg_end(k, 0);
 }
@@ -4533,7 +4533,7 @@ static uint64_t tgt_glMultiTexCoord4sv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(282, "glMultiTexCoord4sv");
+    fn_t fn = (fn_t)(tg_gl_host(282, "glMultiTexCoord4sv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4545,7 +4545,7 @@ static uint64_t tgt_glNewList(rl_ctx *c, uint8_t *mem)
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     typedef void (*fn_t)(unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(283, "glNewList");
+    fn_t fn = (fn_t)(tg_gl_host(283, "glNewList"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4558,7 +4558,7 @@ static uint64_t tgt_glNormal3b(rl_ctx *c, uint8_t *mem)
     signed char a1 = (signed char)tg_sext(tg_arg32(k, 4), 1);
     signed char a2 = (signed char)tg_sext(tg_arg32(k, 8), 1);
     typedef void (*fn_t)(signed char, signed char, signed char);
-    fn_t fn = (fn_t)tg_gl_host(284, "glNormal3b");
+    fn_t fn = (fn_t)(tg_gl_host(284, "glNormal3b"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -4570,7 +4570,7 @@ static uint64_t tgt_glNormal3bv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(285, "glNormal3bv");
+    fn_t fn = (fn_t)(tg_gl_host(285, "glNormal3bv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -4589,7 +4589,7 @@ static uint64_t tgt_glNormal3d(rl_ctx *c, uint8_t *mem)
     double a2;
     memcpy(&a2, &b2, 8);
     typedef void (*fn_t)(double, double, double);
-    fn_t fn = (fn_t)tg_gl_host(286, "glNormal3d");
+    fn_t fn = (fn_t)(tg_gl_host(286, "glNormal3d"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -4601,7 +4601,7 @@ static uint64_t tgt_glNormal3dv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(287, "glNormal3dv");
+    fn_t fn = (fn_t)(tg_gl_host(287, "glNormal3dv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -4620,7 +4620,7 @@ static uint64_t tgt_glNormal3f(rl_ctx *c, uint8_t *mem)
     float a2;
     memcpy(&a2, &b2, 4);
     typedef void (*fn_t)(float, float, float);
-    fn_t fn = (fn_t)tg_gl_host(288, "glNormal3f");
+    fn_t fn = (fn_t)(tg_gl_host(288, "glNormal3f"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -4632,7 +4632,7 @@ static uint64_t tgt_glNormal3fv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(289, "glNormal3fv");
+    fn_t fn = (fn_t)(tg_gl_host(289, "glNormal3fv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -4645,7 +4645,7 @@ static uint64_t tgt_glNormal3i(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void (*fn_t)(int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(290, "glNormal3i");
+    fn_t fn = (fn_t)(tg_gl_host(290, "glNormal3i"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -4657,7 +4657,7 @@ static uint64_t tgt_glNormal3iv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(291, "glNormal3iv");
+    fn_t fn = (fn_t)(tg_gl_host(291, "glNormal3iv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -4670,7 +4670,7 @@ static uint64_t tgt_glNormal3s(rl_ctx *c, uint8_t *mem)
     short a1 = (short)tg_sext(tg_arg32(k, 4), 2);
     short a2 = (short)tg_sext(tg_arg32(k, 8), 2);
     typedef void (*fn_t)(short, short, short);
-    fn_t fn = (fn_t)tg_gl_host(292, "glNormal3s");
+    fn_t fn = (fn_t)(tg_gl_host(292, "glNormal3s"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -4682,7 +4682,7 @@ static uint64_t tgt_glNormal3sv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(293, "glNormal3sv");
+    fn_t fn = (fn_t)(tg_gl_host(293, "glNormal3sv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -4696,7 +4696,7 @@ static uint64_t tgt_glNormalPointer(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(294, "glNormalPointer");
+    fn_t fn = (fn_t)(tg_gl_host(294, "glNormalPointer"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -4724,7 +4724,7 @@ static uint64_t tgt_glOrtho(rl_ctx *c, uint8_t *mem)
     double a5;
     memcpy(&a5, &b5, 8);
     typedef void (*fn_t)(double, double, double, double, double, double);
-    fn_t fn = (fn_t)tg_gl_host(295, "glOrtho");
+    fn_t fn = (fn_t)(tg_gl_host(295, "glOrtho"));
     fn(a0, a1, a2, a3, a4, a5);
     return tg_end(k, 0);
 }
@@ -4737,7 +4737,7 @@ static uint64_t tgt_glPassThrough(rl_ctx *c, uint8_t *mem)
     float a0;
     memcpy(&a0, &b0, 4);
     typedef void (*fn_t)(float);
-    fn_t fn = (fn_t)tg_gl_host(296, "glPassThrough");
+    fn_t fn = (fn_t)(tg_gl_host(296, "glPassThrough"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -4751,7 +4751,7 @@ static uint64_t tgt_glPixelMapfv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(297, "glPixelMapfv");
+    fn_t fn = (fn_t)(tg_gl_host(297, "glPixelMapfv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -4765,7 +4765,7 @@ static uint64_t tgt_glPixelMapuiv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(298, "glPixelMapuiv");
+    fn_t fn = (fn_t)(tg_gl_host(298, "glPixelMapuiv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -4779,7 +4779,7 @@ static uint64_t tgt_glPixelMapusv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(299, "glPixelMapusv");
+    fn_t fn = (fn_t)(tg_gl_host(299, "glPixelMapusv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -4793,7 +4793,7 @@ static uint64_t tgt_glPixelStoref(rl_ctx *c, uint8_t *mem)
     float a1;
     memcpy(&a1, &b1, 4);
     typedef void (*fn_t)(unsigned int, float);
-    fn_t fn = (fn_t)tg_gl_host(300, "glPixelStoref");
+    fn_t fn = (fn_t)(tg_gl_host(300, "glPixelStoref"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4805,7 +4805,7 @@ static uint64_t tgt_glPixelStorei(rl_ctx *c, uint8_t *mem)
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void (*fn_t)(unsigned int, int);
-    fn_t fn = (fn_t)tg_gl_host(301, "glPixelStorei");
+    fn_t fn = (fn_t)(tg_gl_host(301, "glPixelStorei"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4819,7 +4819,7 @@ static uint64_t tgt_glPixelTransferf(rl_ctx *c, uint8_t *mem)
     float a1;
     memcpy(&a1, &b1, 4);
     typedef void (*fn_t)(unsigned int, float);
-    fn_t fn = (fn_t)tg_gl_host(302, "glPixelTransferf");
+    fn_t fn = (fn_t)(tg_gl_host(302, "glPixelTransferf"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4831,7 +4831,7 @@ static uint64_t tgt_glPixelTransferi(rl_ctx *c, uint8_t *mem)
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void (*fn_t)(unsigned int, int);
-    fn_t fn = (fn_t)tg_gl_host(303, "glPixelTransferi");
+    fn_t fn = (fn_t)(tg_gl_host(303, "glPixelTransferi"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4847,7 +4847,7 @@ static uint64_t tgt_glPixelZoom(rl_ctx *c, uint8_t *mem)
     float a1;
     memcpy(&a1, &b1, 4);
     typedef void (*fn_t)(float, float);
-    fn_t fn = (fn_t)tg_gl_host(304, "glPixelZoom");
+    fn_t fn = (fn_t)(tg_gl_host(304, "glPixelZoom"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4861,7 +4861,7 @@ static uint64_t tgt_glPointParameterf(rl_ctx *c, uint8_t *mem)
     float a1;
     memcpy(&a1, &b1, 4);
     typedef void (*fn_t)(unsigned int, float);
-    fn_t fn = (fn_t)tg_gl_host(305, "glPointParameterf");
+    fn_t fn = (fn_t)(tg_gl_host(305, "glPointParameterf"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4874,7 +4874,7 @@ static uint64_t tgt_glPointParameterfv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(306, "glPointParameterfv");
+    fn_t fn = (fn_t)(tg_gl_host(306, "glPointParameterfv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4886,7 +4886,7 @@ static uint64_t tgt_glPointParameteri(rl_ctx *c, uint8_t *mem)
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void (*fn_t)(unsigned int, int);
-    fn_t fn = (fn_t)tg_gl_host(307, "glPointParameteri");
+    fn_t fn = (fn_t)(tg_gl_host(307, "glPointParameteri"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4899,7 +4899,7 @@ static uint64_t tgt_glPointParameteriv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(308, "glPointParameteriv");
+    fn_t fn = (fn_t)(tg_gl_host(308, "glPointParameteriv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4912,7 +4912,7 @@ static uint64_t tgt_glPointSize(rl_ctx *c, uint8_t *mem)
     float a0;
     memcpy(&a0, &b0, 4);
     typedef void (*fn_t)(float);
-    fn_t fn = (fn_t)tg_gl_host(309, "glPointSize");
+    fn_t fn = (fn_t)(tg_gl_host(309, "glPointSize"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -4924,7 +4924,7 @@ static uint64_t tgt_glPolygonMode(rl_ctx *c, uint8_t *mem)
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     typedef void (*fn_t)(unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(310, "glPolygonMode");
+    fn_t fn = (fn_t)(tg_gl_host(310, "glPolygonMode"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4940,7 +4940,7 @@ static uint64_t tgt_glPolygonOffset(rl_ctx *c, uint8_t *mem)
     float a1;
     memcpy(&a1, &b1, 4);
     typedef void (*fn_t)(float, float);
-    fn_t fn = (fn_t)tg_gl_host(311, "glPolygonOffset");
+    fn_t fn = (fn_t)(tg_gl_host(311, "glPolygonOffset"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -4952,7 +4952,7 @@ static uint64_t tgt_glPolygonStipple(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(312, "glPolygonStipple");
+    fn_t fn = (fn_t)(tg_gl_host(312, "glPolygonStipple"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -4962,7 +4962,7 @@ static uint64_t tgt_glPopAttrib(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_gl_host(313, "glPopAttrib");
+    fn_t fn = (fn_t)(tg_gl_host(313, "glPopAttrib"));
     fn();
     return tg_end(k, 0);
 }
@@ -4972,7 +4972,7 @@ static uint64_t tgt_glPopClientAttrib(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_gl_host(314, "glPopClientAttrib");
+    fn_t fn = (fn_t)(tg_gl_host(314, "glPopClientAttrib"));
     fn();
     return tg_end(k, 0);
 }
@@ -4982,7 +4982,7 @@ static uint64_t tgt_glPopMatrix(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_gl_host(315, "glPopMatrix");
+    fn_t fn = (fn_t)(tg_gl_host(315, "glPopMatrix"));
     fn();
     return tg_end(k, 0);
 }
@@ -4992,7 +4992,7 @@ static uint64_t tgt_glPopName(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_gl_host(316, "glPopName");
+    fn_t fn = (fn_t)(tg_gl_host(316, "glPopName"));
     fn();
     return tg_end(k, 0);
 }
@@ -5007,7 +5007,7 @@ static uint64_t tgt_glPrioritizeTextures(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(int, void *, void *);
-    fn_t fn = (fn_t)tg_gl_host(317, "glPrioritizeTextures");
+    fn_t fn = (fn_t)(tg_gl_host(317, "glPrioritizeTextures"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -5018,7 +5018,7 @@ static uint64_t tgt_glPushAttrib(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(318, "glPushAttrib");
+    fn_t fn = (fn_t)(tg_gl_host(318, "glPushAttrib"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5029,7 +5029,7 @@ static uint64_t tgt_glPushClientAttrib(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(319, "glPushClientAttrib");
+    fn_t fn = (fn_t)(tg_gl_host(319, "glPushClientAttrib"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5039,7 +5039,7 @@ static uint64_t tgt_glPushMatrix(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void (*fn_t)(void);
-    fn_t fn = (fn_t)tg_gl_host(320, "glPushMatrix");
+    fn_t fn = (fn_t)(tg_gl_host(320, "glPushMatrix"));
     fn();
     return tg_end(k, 0);
 }
@@ -5050,7 +5050,7 @@ static uint64_t tgt_glPushName(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(321, "glPushName");
+    fn_t fn = (fn_t)(tg_gl_host(321, "glPushName"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5066,7 +5066,7 @@ static uint64_t tgt_glRasterPos2d(rl_ctx *c, uint8_t *mem)
     double a1;
     memcpy(&a1, &b1, 8);
     typedef void (*fn_t)(double, double);
-    fn_t fn = (fn_t)tg_gl_host(322, "glRasterPos2d");
+    fn_t fn = (fn_t)(tg_gl_host(322, "glRasterPos2d"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -5078,7 +5078,7 @@ static uint64_t tgt_glRasterPos2dv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(323, "glRasterPos2dv");
+    fn_t fn = (fn_t)(tg_gl_host(323, "glRasterPos2dv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5094,7 +5094,7 @@ static uint64_t tgt_glRasterPos2f(rl_ctx *c, uint8_t *mem)
     float a1;
     memcpy(&a1, &b1, 4);
     typedef void (*fn_t)(float, float);
-    fn_t fn = (fn_t)tg_gl_host(324, "glRasterPos2f");
+    fn_t fn = (fn_t)(tg_gl_host(324, "glRasterPos2f"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -5106,7 +5106,7 @@ static uint64_t tgt_glRasterPos2fv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(325, "glRasterPos2fv");
+    fn_t fn = (fn_t)(tg_gl_host(325, "glRasterPos2fv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5118,7 +5118,7 @@ static uint64_t tgt_glRasterPos2i(rl_ctx *c, uint8_t *mem)
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void (*fn_t)(int, int);
-    fn_t fn = (fn_t)tg_gl_host(326, "glRasterPos2i");
+    fn_t fn = (fn_t)(tg_gl_host(326, "glRasterPos2i"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -5130,7 +5130,7 @@ static uint64_t tgt_glRasterPos2iv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(327, "glRasterPos2iv");
+    fn_t fn = (fn_t)(tg_gl_host(327, "glRasterPos2iv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5142,7 +5142,7 @@ static uint64_t tgt_glRasterPos2s(rl_ctx *c, uint8_t *mem)
     short a0 = (short)tg_sext(tg_arg32(k, 0), 2);
     short a1 = (short)tg_sext(tg_arg32(k, 4), 2);
     typedef void (*fn_t)(short, short);
-    fn_t fn = (fn_t)tg_gl_host(328, "glRasterPos2s");
+    fn_t fn = (fn_t)(tg_gl_host(328, "glRasterPos2s"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -5154,7 +5154,7 @@ static uint64_t tgt_glRasterPos2sv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(329, "glRasterPos2sv");
+    fn_t fn = (fn_t)(tg_gl_host(329, "glRasterPos2sv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5173,7 +5173,7 @@ static uint64_t tgt_glRasterPos3d(rl_ctx *c, uint8_t *mem)
     double a2;
     memcpy(&a2, &b2, 8);
     typedef void (*fn_t)(double, double, double);
-    fn_t fn = (fn_t)tg_gl_host(330, "glRasterPos3d");
+    fn_t fn = (fn_t)(tg_gl_host(330, "glRasterPos3d"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -5185,7 +5185,7 @@ static uint64_t tgt_glRasterPos3dv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(331, "glRasterPos3dv");
+    fn_t fn = (fn_t)(tg_gl_host(331, "glRasterPos3dv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5204,7 +5204,7 @@ static uint64_t tgt_glRasterPos3f(rl_ctx *c, uint8_t *mem)
     float a2;
     memcpy(&a2, &b2, 4);
     typedef void (*fn_t)(float, float, float);
-    fn_t fn = (fn_t)tg_gl_host(332, "glRasterPos3f");
+    fn_t fn = (fn_t)(tg_gl_host(332, "glRasterPos3f"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -5216,7 +5216,7 @@ static uint64_t tgt_glRasterPos3fv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(333, "glRasterPos3fv");
+    fn_t fn = (fn_t)(tg_gl_host(333, "glRasterPos3fv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5229,7 +5229,7 @@ static uint64_t tgt_glRasterPos3i(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void (*fn_t)(int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(334, "glRasterPos3i");
+    fn_t fn = (fn_t)(tg_gl_host(334, "glRasterPos3i"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -5241,7 +5241,7 @@ static uint64_t tgt_glRasterPos3iv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(335, "glRasterPos3iv");
+    fn_t fn = (fn_t)(tg_gl_host(335, "glRasterPos3iv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5254,7 +5254,7 @@ static uint64_t tgt_glRasterPos3s(rl_ctx *c, uint8_t *mem)
     short a1 = (short)tg_sext(tg_arg32(k, 4), 2);
     short a2 = (short)tg_sext(tg_arg32(k, 8), 2);
     typedef void (*fn_t)(short, short, short);
-    fn_t fn = (fn_t)tg_gl_host(336, "glRasterPos3s");
+    fn_t fn = (fn_t)(tg_gl_host(336, "glRasterPos3s"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -5266,7 +5266,7 @@ static uint64_t tgt_glRasterPos3sv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(337, "glRasterPos3sv");
+    fn_t fn = (fn_t)(tg_gl_host(337, "glRasterPos3sv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5288,7 +5288,7 @@ static uint64_t tgt_glRasterPos4d(rl_ctx *c, uint8_t *mem)
     double a3;
     memcpy(&a3, &b3, 8);
     typedef void (*fn_t)(double, double, double, double);
-    fn_t fn = (fn_t)tg_gl_host(338, "glRasterPos4d");
+    fn_t fn = (fn_t)(tg_gl_host(338, "glRasterPos4d"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -5300,7 +5300,7 @@ static uint64_t tgt_glRasterPos4dv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(339, "glRasterPos4dv");
+    fn_t fn = (fn_t)(tg_gl_host(339, "glRasterPos4dv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5322,7 +5322,7 @@ static uint64_t tgt_glRasterPos4f(rl_ctx *c, uint8_t *mem)
     float a3;
     memcpy(&a3, &b3, 4);
     typedef void (*fn_t)(float, float, float, float);
-    fn_t fn = (fn_t)tg_gl_host(340, "glRasterPos4f");
+    fn_t fn = (fn_t)(tg_gl_host(340, "glRasterPos4f"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -5334,7 +5334,7 @@ static uint64_t tgt_glRasterPos4fv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(341, "glRasterPos4fv");
+    fn_t fn = (fn_t)(tg_gl_host(341, "glRasterPos4fv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5348,7 +5348,7 @@ static uint64_t tgt_glRasterPos4i(rl_ctx *c, uint8_t *mem)
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     typedef void (*fn_t)(int, int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(342, "glRasterPos4i");
+    fn_t fn = (fn_t)(tg_gl_host(342, "glRasterPos4i"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -5360,7 +5360,7 @@ static uint64_t tgt_glRasterPos4iv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(343, "glRasterPos4iv");
+    fn_t fn = (fn_t)(tg_gl_host(343, "glRasterPos4iv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5374,7 +5374,7 @@ static uint64_t tgt_glRasterPos4s(rl_ctx *c, uint8_t *mem)
     short a2 = (short)tg_sext(tg_arg32(k, 8), 2);
     short a3 = (short)tg_sext(tg_arg32(k, 12), 2);
     typedef void (*fn_t)(short, short, short, short);
-    fn_t fn = (fn_t)tg_gl_host(344, "glRasterPos4s");
+    fn_t fn = (fn_t)(tg_gl_host(344, "glRasterPos4s"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -5386,7 +5386,7 @@ static uint64_t tgt_glRasterPos4sv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(345, "glRasterPos4sv");
+    fn_t fn = (fn_t)(tg_gl_host(345, "glRasterPos4sv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5397,7 +5397,7 @@ static uint64_t tgt_glReadBuffer(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(346, "glReadBuffer");
+    fn_t fn = (fn_t)(tg_gl_host(346, "glReadBuffer"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5415,7 +5415,7 @@ static uint64_t tgt_glReadPixels(rl_ctx *c, uint8_t *mem)
     uint32_t g6 = tg_arg32(k, 24);
     void *a6 = tg_ptr(k, g6);
     typedef void (*fn_t)(int, int, int, int, unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(347, "glReadPixels");
+    fn_t fn = (fn_t)(tg_gl_host(347, "glReadPixels"));
     fn(a0, a1, a2, a3, a4, a5, a6);
     return tg_end(k, 0);
 }
@@ -5437,7 +5437,7 @@ static uint64_t tgt_glRectd(rl_ctx *c, uint8_t *mem)
     double a3;
     memcpy(&a3, &b3, 8);
     typedef void (*fn_t)(double, double, double, double);
-    fn_t fn = (fn_t)tg_gl_host(348, "glRectd");
+    fn_t fn = (fn_t)(tg_gl_host(348, "glRectd"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -5451,7 +5451,7 @@ static uint64_t tgt_glRectdv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_gl_host(349, "glRectdv");
+    fn_t fn = (fn_t)(tg_gl_host(349, "glRectdv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -5473,7 +5473,7 @@ static uint64_t tgt_glRectf(rl_ctx *c, uint8_t *mem)
     float a3;
     memcpy(&a3, &b3, 4);
     typedef void (*fn_t)(float, float, float, float);
-    fn_t fn = (fn_t)tg_gl_host(350, "glRectf");
+    fn_t fn = (fn_t)(tg_gl_host(350, "glRectf"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -5487,7 +5487,7 @@ static uint64_t tgt_glRectfv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_gl_host(351, "glRectfv");
+    fn_t fn = (fn_t)(tg_gl_host(351, "glRectfv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -5501,7 +5501,7 @@ static uint64_t tgt_glRecti(rl_ctx *c, uint8_t *mem)
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     typedef void (*fn_t)(int, int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(352, "glRecti");
+    fn_t fn = (fn_t)(tg_gl_host(352, "glRecti"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -5515,7 +5515,7 @@ static uint64_t tgt_glRectiv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_gl_host(353, "glRectiv");
+    fn_t fn = (fn_t)(tg_gl_host(353, "glRectiv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -5529,7 +5529,7 @@ static uint64_t tgt_glRects(rl_ctx *c, uint8_t *mem)
     short a2 = (short)tg_sext(tg_arg32(k, 8), 2);
     short a3 = (short)tg_sext(tg_arg32(k, 12), 2);
     typedef void (*fn_t)(short, short, short, short);
-    fn_t fn = (fn_t)tg_gl_host(354, "glRects");
+    fn_t fn = (fn_t)(tg_gl_host(354, "glRects"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -5543,7 +5543,7 @@ static uint64_t tgt_glRectsv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_gl_host(355, "glRectsv");
+    fn_t fn = (fn_t)(tg_gl_host(355, "glRectsv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -5554,7 +5554,7 @@ static uint64_t tgt_glRenderMode(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef int (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(356, "glRenderMode");
+    fn_t fn = (fn_t)(tg_gl_host(356, "glRenderMode"));
     int r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, 4));
     return tg_end(k, 0);
@@ -5577,7 +5577,7 @@ static uint64_t tgt_glRotated(rl_ctx *c, uint8_t *mem)
     double a3;
     memcpy(&a3, &b3, 8);
     typedef void (*fn_t)(double, double, double, double);
-    fn_t fn = (fn_t)tg_gl_host(357, "glRotated");
+    fn_t fn = (fn_t)(tg_gl_host(357, "glRotated"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -5599,7 +5599,7 @@ static uint64_t tgt_glRotatef(rl_ctx *c, uint8_t *mem)
     float a3;
     memcpy(&a3, &b3, 4);
     typedef void (*fn_t)(float, float, float, float);
-    fn_t fn = (fn_t)tg_gl_host(358, "glRotatef");
+    fn_t fn = (fn_t)(tg_gl_host(358, "glRotatef"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -5613,7 +5613,7 @@ static uint64_t tgt_glSampleCoverage(rl_ctx *c, uint8_t *mem)
     memcpy(&a0, &b0, 4);
     unsigned char a1 = (unsigned char)(tg_arg32(k, 4) & 0xffu);
     typedef void (*fn_t)(float, unsigned char);
-    fn_t fn = (fn_t)tg_gl_host(359, "glSampleCoverage");
+    fn_t fn = (fn_t)(tg_gl_host(359, "glSampleCoverage"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -5632,7 +5632,7 @@ static uint64_t tgt_glScaled(rl_ctx *c, uint8_t *mem)
     double a2;
     memcpy(&a2, &b2, 8);
     typedef void (*fn_t)(double, double, double);
-    fn_t fn = (fn_t)tg_gl_host(360, "glScaled");
+    fn_t fn = (fn_t)(tg_gl_host(360, "glScaled"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -5651,7 +5651,7 @@ static uint64_t tgt_glScalef(rl_ctx *c, uint8_t *mem)
     float a2;
     memcpy(&a2, &b2, 4);
     typedef void (*fn_t)(float, float, float);
-    fn_t fn = (fn_t)tg_gl_host(361, "glScalef");
+    fn_t fn = (fn_t)(tg_gl_host(361, "glScalef"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -5665,7 +5665,7 @@ static uint64_t tgt_glScissor(rl_ctx *c, uint8_t *mem)
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     typedef void (*fn_t)(int, int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(362, "glScissor");
+    fn_t fn = (fn_t)(tg_gl_host(362, "glScissor"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -5678,7 +5678,7 @@ static uint64_t tgt_glSecondaryColor3b(rl_ctx *c, uint8_t *mem)
     signed char a1 = (signed char)tg_sext(tg_arg32(k, 4), 1);
     signed char a2 = (signed char)tg_sext(tg_arg32(k, 8), 1);
     typedef void (*fn_t)(signed char, signed char, signed char);
-    fn_t fn = (fn_t)tg_gl_host(363, "glSecondaryColor3b");
+    fn_t fn = (fn_t)(tg_gl_host(363, "glSecondaryColor3b"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -5690,7 +5690,7 @@ static uint64_t tgt_glSecondaryColor3bv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(364, "glSecondaryColor3bv");
+    fn_t fn = (fn_t)(tg_gl_host(364, "glSecondaryColor3bv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5709,7 +5709,7 @@ static uint64_t tgt_glSecondaryColor3d(rl_ctx *c, uint8_t *mem)
     double a2;
     memcpy(&a2, &b2, 8);
     typedef void (*fn_t)(double, double, double);
-    fn_t fn = (fn_t)tg_gl_host(365, "glSecondaryColor3d");
+    fn_t fn = (fn_t)(tg_gl_host(365, "glSecondaryColor3d"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -5721,7 +5721,7 @@ static uint64_t tgt_glSecondaryColor3dv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(366, "glSecondaryColor3dv");
+    fn_t fn = (fn_t)(tg_gl_host(366, "glSecondaryColor3dv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5740,7 +5740,7 @@ static uint64_t tgt_glSecondaryColor3f(rl_ctx *c, uint8_t *mem)
     float a2;
     memcpy(&a2, &b2, 4);
     typedef void (*fn_t)(float, float, float);
-    fn_t fn = (fn_t)tg_gl_host(367, "glSecondaryColor3f");
+    fn_t fn = (fn_t)(tg_gl_host(367, "glSecondaryColor3f"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -5752,7 +5752,7 @@ static uint64_t tgt_glSecondaryColor3fv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(368, "glSecondaryColor3fv");
+    fn_t fn = (fn_t)(tg_gl_host(368, "glSecondaryColor3fv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5765,7 +5765,7 @@ static uint64_t tgt_glSecondaryColor3i(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void (*fn_t)(int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(369, "glSecondaryColor3i");
+    fn_t fn = (fn_t)(tg_gl_host(369, "glSecondaryColor3i"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -5777,7 +5777,7 @@ static uint64_t tgt_glSecondaryColor3iv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(370, "glSecondaryColor3iv");
+    fn_t fn = (fn_t)(tg_gl_host(370, "glSecondaryColor3iv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5790,7 +5790,7 @@ static uint64_t tgt_glSecondaryColor3s(rl_ctx *c, uint8_t *mem)
     short a1 = (short)tg_sext(tg_arg32(k, 4), 2);
     short a2 = (short)tg_sext(tg_arg32(k, 8), 2);
     typedef void (*fn_t)(short, short, short);
-    fn_t fn = (fn_t)tg_gl_host(371, "glSecondaryColor3s");
+    fn_t fn = (fn_t)(tg_gl_host(371, "glSecondaryColor3s"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -5802,7 +5802,7 @@ static uint64_t tgt_glSecondaryColor3sv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(372, "glSecondaryColor3sv");
+    fn_t fn = (fn_t)(tg_gl_host(372, "glSecondaryColor3sv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5815,7 +5815,7 @@ static uint64_t tgt_glSecondaryColor3ub(rl_ctx *c, uint8_t *mem)
     unsigned char a1 = (unsigned char)(tg_arg32(k, 4) & 0xffu);
     unsigned char a2 = (unsigned char)(tg_arg32(k, 8) & 0xffu);
     typedef void (*fn_t)(unsigned char, unsigned char, unsigned char);
-    fn_t fn = (fn_t)tg_gl_host(373, "glSecondaryColor3ub");
+    fn_t fn = (fn_t)(tg_gl_host(373, "glSecondaryColor3ub"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -5827,7 +5827,7 @@ static uint64_t tgt_glSecondaryColor3ubv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(374, "glSecondaryColor3ubv");
+    fn_t fn = (fn_t)(tg_gl_host(374, "glSecondaryColor3ubv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5840,7 +5840,7 @@ static uint64_t tgt_glSecondaryColor3ui(rl_ctx *c, uint8_t *mem)
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     unsigned int a2 = (unsigned int)tg_arg32(k, 8);
     typedef void (*fn_t)(unsigned int, unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(375, "glSecondaryColor3ui");
+    fn_t fn = (fn_t)(tg_gl_host(375, "glSecondaryColor3ui"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -5852,7 +5852,7 @@ static uint64_t tgt_glSecondaryColor3uiv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(376, "glSecondaryColor3uiv");
+    fn_t fn = (fn_t)(tg_gl_host(376, "glSecondaryColor3uiv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5865,7 +5865,7 @@ static uint64_t tgt_glSecondaryColor3us(rl_ctx *c, uint8_t *mem)
     unsigned short a1 = (unsigned short)(tg_arg32(k, 4) & 0xffffu);
     unsigned short a2 = (unsigned short)(tg_arg32(k, 8) & 0xffffu);
     typedef void (*fn_t)(unsigned short, unsigned short, unsigned short);
-    fn_t fn = (fn_t)tg_gl_host(377, "glSecondaryColor3us");
+    fn_t fn = (fn_t)(tg_gl_host(377, "glSecondaryColor3us"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -5877,7 +5877,7 @@ static uint64_t tgt_glSecondaryColor3usv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(378, "glSecondaryColor3usv");
+    fn_t fn = (fn_t)(tg_gl_host(378, "glSecondaryColor3usv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5892,7 +5892,7 @@ static uint64_t tgt_glSecondaryColorPointer(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef void (*fn_t)(int, unsigned int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(379, "glSecondaryColorPointer");
+    fn_t fn = (fn_t)(tg_gl_host(379, "glSecondaryColorPointer"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -5905,7 +5905,7 @@ static uint64_t tgt_glSelectBuffer(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(int, void *);
-    fn_t fn = (fn_t)tg_gl_host(380, "glSelectBuffer");
+    fn_t fn = (fn_t)(tg_gl_host(380, "glSelectBuffer"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -5916,7 +5916,7 @@ static uint64_t tgt_glShadeModel(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(381, "glShadeModel");
+    fn_t fn = (fn_t)(tg_gl_host(381, "glShadeModel"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5939,7 +5939,7 @@ static uint64_t tgt_glShaderSource(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef void (*fn_t)(unsigned int, int, void *, void *);
-    fn_t fn = (fn_t)tg_gl_host(382, "glShaderSource");
+    fn_t fn = (fn_t)(tg_gl_host(382, "glShaderSource"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -5952,7 +5952,7 @@ static uint64_t tgt_glStencilFunc(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     unsigned int a2 = (unsigned int)tg_arg32(k, 8);
     typedef void (*fn_t)(unsigned int, int, unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(383, "glStencilFunc");
+    fn_t fn = (fn_t)(tg_gl_host(383, "glStencilFunc"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -5966,7 +5966,7 @@ static uint64_t tgt_glStencilFuncSeparate(rl_ctx *c, uint8_t *mem)
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     unsigned int a3 = (unsigned int)tg_arg32(k, 12);
     typedef void (*fn_t)(unsigned int, unsigned int, int, unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(384, "glStencilFuncSeparate");
+    fn_t fn = (fn_t)(tg_gl_host(384, "glStencilFuncSeparate"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -5977,7 +5977,7 @@ static uint64_t tgt_glStencilMask(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(385, "glStencilMask");
+    fn_t fn = (fn_t)(tg_gl_host(385, "glStencilMask"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -5989,7 +5989,7 @@ static uint64_t tgt_glStencilMaskSeparate(rl_ctx *c, uint8_t *mem)
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     typedef void (*fn_t)(unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(386, "glStencilMaskSeparate");
+    fn_t fn = (fn_t)(tg_gl_host(386, "glStencilMaskSeparate"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -6002,7 +6002,7 @@ static uint64_t tgt_glStencilOp(rl_ctx *c, uint8_t *mem)
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     unsigned int a2 = (unsigned int)tg_arg32(k, 8);
     typedef void (*fn_t)(unsigned int, unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(387, "glStencilOp");
+    fn_t fn = (fn_t)(tg_gl_host(387, "glStencilOp"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6016,7 +6016,7 @@ static uint64_t tgt_glStencilOpSeparate(rl_ctx *c, uint8_t *mem)
     unsigned int a2 = (unsigned int)tg_arg32(k, 8);
     unsigned int a3 = (unsigned int)tg_arg32(k, 12);
     typedef void (*fn_t)(unsigned int, unsigned int, unsigned int, unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(388, "glStencilOpSeparate");
+    fn_t fn = (fn_t)(tg_gl_host(388, "glStencilOpSeparate"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -6029,7 +6029,7 @@ static uint64_t tgt_glTexCoord1d(rl_ctx *c, uint8_t *mem)
     double a0;
     memcpy(&a0, &b0, 8);
     typedef void (*fn_t)(double);
-    fn_t fn = (fn_t)tg_gl_host(389, "glTexCoord1d");
+    fn_t fn = (fn_t)(tg_gl_host(389, "glTexCoord1d"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -6041,7 +6041,7 @@ static uint64_t tgt_glTexCoord1dv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(390, "glTexCoord1dv");
+    fn_t fn = (fn_t)(tg_gl_host(390, "glTexCoord1dv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -6054,7 +6054,7 @@ static uint64_t tgt_glTexCoord1f(rl_ctx *c, uint8_t *mem)
     float a0;
     memcpy(&a0, &b0, 4);
     typedef void (*fn_t)(float);
-    fn_t fn = (fn_t)tg_gl_host(391, "glTexCoord1f");
+    fn_t fn = (fn_t)(tg_gl_host(391, "glTexCoord1f"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -6066,7 +6066,7 @@ static uint64_t tgt_glTexCoord1fv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(392, "glTexCoord1fv");
+    fn_t fn = (fn_t)(tg_gl_host(392, "glTexCoord1fv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -6077,7 +6077,7 @@ static uint64_t tgt_glTexCoord1i(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void (*fn_t)(int);
-    fn_t fn = (fn_t)tg_gl_host(393, "glTexCoord1i");
+    fn_t fn = (fn_t)(tg_gl_host(393, "glTexCoord1i"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -6089,7 +6089,7 @@ static uint64_t tgt_glTexCoord1iv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(394, "glTexCoord1iv");
+    fn_t fn = (fn_t)(tg_gl_host(394, "glTexCoord1iv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -6100,7 +6100,7 @@ static uint64_t tgt_glTexCoord1s(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     short a0 = (short)tg_sext(tg_arg32(k, 0), 2);
     typedef void (*fn_t)(short);
-    fn_t fn = (fn_t)tg_gl_host(395, "glTexCoord1s");
+    fn_t fn = (fn_t)(tg_gl_host(395, "glTexCoord1s"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -6112,7 +6112,7 @@ static uint64_t tgt_glTexCoord1sv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(396, "glTexCoord1sv");
+    fn_t fn = (fn_t)(tg_gl_host(396, "glTexCoord1sv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -6128,7 +6128,7 @@ static uint64_t tgt_glTexCoord2d(rl_ctx *c, uint8_t *mem)
     double a1;
     memcpy(&a1, &b1, 8);
     typedef void (*fn_t)(double, double);
-    fn_t fn = (fn_t)tg_gl_host(397, "glTexCoord2d");
+    fn_t fn = (fn_t)(tg_gl_host(397, "glTexCoord2d"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -6140,7 +6140,7 @@ static uint64_t tgt_glTexCoord2dv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(398, "glTexCoord2dv");
+    fn_t fn = (fn_t)(tg_gl_host(398, "glTexCoord2dv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -6156,7 +6156,7 @@ static uint64_t tgt_glTexCoord2f(rl_ctx *c, uint8_t *mem)
     float a1;
     memcpy(&a1, &b1, 4);
     typedef void (*fn_t)(float, float);
-    fn_t fn = (fn_t)tg_gl_host(399, "glTexCoord2f");
+    fn_t fn = (fn_t)(tg_gl_host(399, "glTexCoord2f"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -6168,7 +6168,7 @@ static uint64_t tgt_glTexCoord2fv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(400, "glTexCoord2fv");
+    fn_t fn = (fn_t)(tg_gl_host(400, "glTexCoord2fv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -6180,7 +6180,7 @@ static uint64_t tgt_glTexCoord2i(rl_ctx *c, uint8_t *mem)
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void (*fn_t)(int, int);
-    fn_t fn = (fn_t)tg_gl_host(401, "glTexCoord2i");
+    fn_t fn = (fn_t)(tg_gl_host(401, "glTexCoord2i"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -6192,7 +6192,7 @@ static uint64_t tgt_glTexCoord2iv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(402, "glTexCoord2iv");
+    fn_t fn = (fn_t)(tg_gl_host(402, "glTexCoord2iv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -6204,7 +6204,7 @@ static uint64_t tgt_glTexCoord2s(rl_ctx *c, uint8_t *mem)
     short a0 = (short)tg_sext(tg_arg32(k, 0), 2);
     short a1 = (short)tg_sext(tg_arg32(k, 4), 2);
     typedef void (*fn_t)(short, short);
-    fn_t fn = (fn_t)tg_gl_host(403, "glTexCoord2s");
+    fn_t fn = (fn_t)(tg_gl_host(403, "glTexCoord2s"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -6216,7 +6216,7 @@ static uint64_t tgt_glTexCoord2sv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(404, "glTexCoord2sv");
+    fn_t fn = (fn_t)(tg_gl_host(404, "glTexCoord2sv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -6235,7 +6235,7 @@ static uint64_t tgt_glTexCoord3d(rl_ctx *c, uint8_t *mem)
     double a2;
     memcpy(&a2, &b2, 8);
     typedef void (*fn_t)(double, double, double);
-    fn_t fn = (fn_t)tg_gl_host(405, "glTexCoord3d");
+    fn_t fn = (fn_t)(tg_gl_host(405, "glTexCoord3d"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6247,7 +6247,7 @@ static uint64_t tgt_glTexCoord3dv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(406, "glTexCoord3dv");
+    fn_t fn = (fn_t)(tg_gl_host(406, "glTexCoord3dv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -6266,7 +6266,7 @@ static uint64_t tgt_glTexCoord3f(rl_ctx *c, uint8_t *mem)
     float a2;
     memcpy(&a2, &b2, 4);
     typedef void (*fn_t)(float, float, float);
-    fn_t fn = (fn_t)tg_gl_host(407, "glTexCoord3f");
+    fn_t fn = (fn_t)(tg_gl_host(407, "glTexCoord3f"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6278,7 +6278,7 @@ static uint64_t tgt_glTexCoord3fv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(408, "glTexCoord3fv");
+    fn_t fn = (fn_t)(tg_gl_host(408, "glTexCoord3fv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -6291,7 +6291,7 @@ static uint64_t tgt_glTexCoord3i(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void (*fn_t)(int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(409, "glTexCoord3i");
+    fn_t fn = (fn_t)(tg_gl_host(409, "glTexCoord3i"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6303,7 +6303,7 @@ static uint64_t tgt_glTexCoord3iv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(410, "glTexCoord3iv");
+    fn_t fn = (fn_t)(tg_gl_host(410, "glTexCoord3iv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -6316,7 +6316,7 @@ static uint64_t tgt_glTexCoord3s(rl_ctx *c, uint8_t *mem)
     short a1 = (short)tg_sext(tg_arg32(k, 4), 2);
     short a2 = (short)tg_sext(tg_arg32(k, 8), 2);
     typedef void (*fn_t)(short, short, short);
-    fn_t fn = (fn_t)tg_gl_host(411, "glTexCoord3s");
+    fn_t fn = (fn_t)(tg_gl_host(411, "glTexCoord3s"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6328,7 +6328,7 @@ static uint64_t tgt_glTexCoord3sv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(412, "glTexCoord3sv");
+    fn_t fn = (fn_t)(tg_gl_host(412, "glTexCoord3sv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -6350,7 +6350,7 @@ static uint64_t tgt_glTexCoord4d(rl_ctx *c, uint8_t *mem)
     double a3;
     memcpy(&a3, &b3, 8);
     typedef void (*fn_t)(double, double, double, double);
-    fn_t fn = (fn_t)tg_gl_host(413, "glTexCoord4d");
+    fn_t fn = (fn_t)(tg_gl_host(413, "glTexCoord4d"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -6362,7 +6362,7 @@ static uint64_t tgt_glTexCoord4dv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(414, "glTexCoord4dv");
+    fn_t fn = (fn_t)(tg_gl_host(414, "glTexCoord4dv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -6384,7 +6384,7 @@ static uint64_t tgt_glTexCoord4f(rl_ctx *c, uint8_t *mem)
     float a3;
     memcpy(&a3, &b3, 4);
     typedef void (*fn_t)(float, float, float, float);
-    fn_t fn = (fn_t)tg_gl_host(415, "glTexCoord4f");
+    fn_t fn = (fn_t)(tg_gl_host(415, "glTexCoord4f"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -6396,7 +6396,7 @@ static uint64_t tgt_glTexCoord4fv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(416, "glTexCoord4fv");
+    fn_t fn = (fn_t)(tg_gl_host(416, "glTexCoord4fv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -6410,7 +6410,7 @@ static uint64_t tgt_glTexCoord4i(rl_ctx *c, uint8_t *mem)
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     typedef void (*fn_t)(int, int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(417, "glTexCoord4i");
+    fn_t fn = (fn_t)(tg_gl_host(417, "glTexCoord4i"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -6422,7 +6422,7 @@ static uint64_t tgt_glTexCoord4iv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(418, "glTexCoord4iv");
+    fn_t fn = (fn_t)(tg_gl_host(418, "glTexCoord4iv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -6436,7 +6436,7 @@ static uint64_t tgt_glTexCoord4s(rl_ctx *c, uint8_t *mem)
     short a2 = (short)tg_sext(tg_arg32(k, 8), 2);
     short a3 = (short)tg_sext(tg_arg32(k, 12), 2);
     typedef void (*fn_t)(short, short, short, short);
-    fn_t fn = (fn_t)tg_gl_host(419, "glTexCoord4s");
+    fn_t fn = (fn_t)(tg_gl_host(419, "glTexCoord4s"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -6448,7 +6448,7 @@ static uint64_t tgt_glTexCoord4sv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(420, "glTexCoord4sv");
+    fn_t fn = (fn_t)(tg_gl_host(420, "glTexCoord4sv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -6463,7 +6463,7 @@ static uint64_t tgt_glTexCoordPointer(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef void (*fn_t)(int, unsigned int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(421, "glTexCoordPointer");
+    fn_t fn = (fn_t)(tg_gl_host(421, "glTexCoordPointer"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -6478,7 +6478,7 @@ static uint64_t tgt_glTexEnvf(rl_ctx *c, uint8_t *mem)
     float a2;
     memcpy(&a2, &b2, 4);
     typedef void (*fn_t)(unsigned int, unsigned int, float);
-    fn_t fn = (fn_t)tg_gl_host(422, "glTexEnvf");
+    fn_t fn = (fn_t)(tg_gl_host(422, "glTexEnvf"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6492,7 +6492,7 @@ static uint64_t tgt_glTexEnvfv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(423, "glTexEnvfv");
+    fn_t fn = (fn_t)(tg_gl_host(423, "glTexEnvfv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6505,7 +6505,7 @@ static uint64_t tgt_glTexEnvi(rl_ctx *c, uint8_t *mem)
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void (*fn_t)(unsigned int, unsigned int, int);
-    fn_t fn = (fn_t)tg_gl_host(424, "glTexEnvi");
+    fn_t fn = (fn_t)(tg_gl_host(424, "glTexEnvi"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6519,7 +6519,7 @@ static uint64_t tgt_glTexEnviv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(425, "glTexEnviv");
+    fn_t fn = (fn_t)(tg_gl_host(425, "glTexEnviv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6534,7 +6534,7 @@ static uint64_t tgt_glTexGend(rl_ctx *c, uint8_t *mem)
     double a2;
     memcpy(&a2, &b2, 8);
     typedef void (*fn_t)(unsigned int, unsigned int, double);
-    fn_t fn = (fn_t)tg_gl_host(426, "glTexGend");
+    fn_t fn = (fn_t)(tg_gl_host(426, "glTexGend"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6548,7 +6548,7 @@ static uint64_t tgt_glTexGendv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(427, "glTexGendv");
+    fn_t fn = (fn_t)(tg_gl_host(427, "glTexGendv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6563,7 +6563,7 @@ static uint64_t tgt_glTexGenf(rl_ctx *c, uint8_t *mem)
     float a2;
     memcpy(&a2, &b2, 4);
     typedef void (*fn_t)(unsigned int, unsigned int, float);
-    fn_t fn = (fn_t)tg_gl_host(428, "glTexGenf");
+    fn_t fn = (fn_t)(tg_gl_host(428, "glTexGenf"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6577,7 +6577,7 @@ static uint64_t tgt_glTexGenfv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(429, "glTexGenfv");
+    fn_t fn = (fn_t)(tg_gl_host(429, "glTexGenfv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6590,7 +6590,7 @@ static uint64_t tgt_glTexGeni(rl_ctx *c, uint8_t *mem)
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void (*fn_t)(unsigned int, unsigned int, int);
-    fn_t fn = (fn_t)tg_gl_host(430, "glTexGeni");
+    fn_t fn = (fn_t)(tg_gl_host(430, "glTexGeni"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6604,7 +6604,7 @@ static uint64_t tgt_glTexGeniv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(431, "glTexGeniv");
+    fn_t fn = (fn_t)(tg_gl_host(431, "glTexGeniv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6623,7 +6623,7 @@ static uint64_t tgt_glTexImage1D(rl_ctx *c, uint8_t *mem)
     uint32_t g7 = tg_arg32(k, 28);
     void *a7 = tg_ptr(k, g7);
     typedef void (*fn_t)(unsigned int, int, int, int, int, unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(432, "glTexImage1D");
+    fn_t fn = (fn_t)(tg_gl_host(432, "glTexImage1D"));
     fn(a0, a1, a2, a3, a4, a5, a6, a7);
     return tg_end(k, 0);
 }
@@ -6643,7 +6643,7 @@ static uint64_t tgt_glTexImage2D(rl_ctx *c, uint8_t *mem)
     uint32_t g8 = tg_arg32(k, 32);
     void *a8 = tg_ptr(k, g8);
     typedef void (*fn_t)(unsigned int, int, int, int, int, int, unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(433, "glTexImage2D");
+    fn_t fn = (fn_t)(tg_gl_host(433, "glTexImage2D"));
     fn(a0, a1, a2, a3, a4, a5, a6, a7, a8);
     return tg_end(k, 0);
 }
@@ -6664,7 +6664,7 @@ static uint64_t tgt_glTexImage3D(rl_ctx *c, uint8_t *mem)
     uint32_t g9 = tg_arg32(k, 36);
     void *a9 = tg_ptr(k, g9);
     typedef void (*fn_t)(unsigned int, int, int, int, int, int, int, unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(434, "glTexImage3D");
+    fn_t fn = (fn_t)(tg_gl_host(434, "glTexImage3D"));
     fn(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9);
     return tg_end(k, 0);
 }
@@ -6679,7 +6679,7 @@ static uint64_t tgt_glTexParameterf(rl_ctx *c, uint8_t *mem)
     float a2;
     memcpy(&a2, &b2, 4);
     typedef void (*fn_t)(unsigned int, unsigned int, float);
-    fn_t fn = (fn_t)tg_gl_host(435, "glTexParameterf");
+    fn_t fn = (fn_t)(tg_gl_host(435, "glTexParameterf"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6693,7 +6693,7 @@ static uint64_t tgt_glTexParameterfv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(436, "glTexParameterfv");
+    fn_t fn = (fn_t)(tg_gl_host(436, "glTexParameterfv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6706,7 +6706,7 @@ static uint64_t tgt_glTexParameteri(rl_ctx *c, uint8_t *mem)
     unsigned int a1 = (unsigned int)tg_arg32(k, 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void (*fn_t)(unsigned int, unsigned int, int);
-    fn_t fn = (fn_t)tg_gl_host(437, "glTexParameteri");
+    fn_t fn = (fn_t)(tg_gl_host(437, "glTexParameteri"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6720,7 +6720,7 @@ static uint64_t tgt_glTexParameteriv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(438, "glTexParameteriv");
+    fn_t fn = (fn_t)(tg_gl_host(438, "glTexParameteriv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6738,7 +6738,7 @@ static uint64_t tgt_glTexSubImage1D(rl_ctx *c, uint8_t *mem)
     uint32_t g6 = tg_arg32(k, 24);
     void *a6 = tg_ptr(k, g6);
     typedef void (*fn_t)(unsigned int, int, int, int, unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(439, "glTexSubImage1D");
+    fn_t fn = (fn_t)(tg_gl_host(439, "glTexSubImage1D"));
     fn(a0, a1, a2, a3, a4, a5, a6);
     return tg_end(k, 0);
 }
@@ -6758,7 +6758,7 @@ static uint64_t tgt_glTexSubImage2D(rl_ctx *c, uint8_t *mem)
     uint32_t g8 = tg_arg32(k, 32);
     void *a8 = tg_ptr(k, g8);
     typedef void (*fn_t)(unsigned int, int, int, int, int, int, unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(440, "glTexSubImage2D");
+    fn_t fn = (fn_t)(tg_gl_host(440, "glTexSubImage2D"));
     fn(a0, a1, a2, a3, a4, a5, a6, a7, a8);
     return tg_end(k, 0);
 }
@@ -6780,7 +6780,7 @@ static uint64_t tgt_glTexSubImage3D(rl_ctx *c, uint8_t *mem)
     uint32_t g10 = tg_arg32(k, 40);
     void *a10 = tg_ptr(k, g10);
     typedef void (*fn_t)(unsigned int, int, int, int, int, int, int, int, unsigned int, unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(441, "glTexSubImage3D");
+    fn_t fn = (fn_t)(tg_gl_host(441, "glTexSubImage3D"));
     fn(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10);
     return tg_end(k, 0);
 }
@@ -6799,7 +6799,7 @@ static uint64_t tgt_glTranslated(rl_ctx *c, uint8_t *mem)
     double a2;
     memcpy(&a2, &b2, 8);
     typedef void (*fn_t)(double, double, double);
-    fn_t fn = (fn_t)tg_gl_host(442, "glTranslated");
+    fn_t fn = (fn_t)(tg_gl_host(442, "glTranslated"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6818,7 +6818,7 @@ static uint64_t tgt_glTranslatef(rl_ctx *c, uint8_t *mem)
     float a2;
     memcpy(&a2, &b2, 4);
     typedef void (*fn_t)(float, float, float);
-    fn_t fn = (fn_t)tg_gl_host(443, "glTranslatef");
+    fn_t fn = (fn_t)(tg_gl_host(443, "glTranslatef"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6832,7 +6832,7 @@ static uint64_t tgt_glUniform1f(rl_ctx *c, uint8_t *mem)
     float a1;
     memcpy(&a1, &b1, 4);
     typedef void (*fn_t)(int, float);
-    fn_t fn = (fn_t)tg_gl_host(444, "glUniform1f");
+    fn_t fn = (fn_t)(tg_gl_host(444, "glUniform1f"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -6846,7 +6846,7 @@ static uint64_t tgt_glUniform1fv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(445, "glUniform1fv");
+    fn_t fn = (fn_t)(tg_gl_host(445, "glUniform1fv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6858,7 +6858,7 @@ static uint64_t tgt_glUniform1i(rl_ctx *c, uint8_t *mem)
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void (*fn_t)(int, int);
-    fn_t fn = (fn_t)tg_gl_host(446, "glUniform1i");
+    fn_t fn = (fn_t)(tg_gl_host(446, "glUniform1i"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -6872,7 +6872,7 @@ static uint64_t tgt_glUniform1iv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(447, "glUniform1iv");
+    fn_t fn = (fn_t)(tg_gl_host(447, "glUniform1iv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6889,7 +6889,7 @@ static uint64_t tgt_glUniform2f(rl_ctx *c, uint8_t *mem)
     float a2;
     memcpy(&a2, &b2, 4);
     typedef void (*fn_t)(int, float, float);
-    fn_t fn = (fn_t)tg_gl_host(448, "glUniform2f");
+    fn_t fn = (fn_t)(tg_gl_host(448, "glUniform2f"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6903,7 +6903,7 @@ static uint64_t tgt_glUniform2fv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(449, "glUniform2fv");
+    fn_t fn = (fn_t)(tg_gl_host(449, "glUniform2fv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6916,7 +6916,7 @@ static uint64_t tgt_glUniform2i(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void (*fn_t)(int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(450, "glUniform2i");
+    fn_t fn = (fn_t)(tg_gl_host(450, "glUniform2i"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6930,7 +6930,7 @@ static uint64_t tgt_glUniform2iv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(451, "glUniform2iv");
+    fn_t fn = (fn_t)(tg_gl_host(451, "glUniform2iv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6950,7 +6950,7 @@ static uint64_t tgt_glUniform3f(rl_ctx *c, uint8_t *mem)
     float a3;
     memcpy(&a3, &b3, 4);
     typedef void (*fn_t)(int, float, float, float);
-    fn_t fn = (fn_t)tg_gl_host(452, "glUniform3f");
+    fn_t fn = (fn_t)(tg_gl_host(452, "glUniform3f"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -6964,7 +6964,7 @@ static uint64_t tgt_glUniform3fv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(453, "glUniform3fv");
+    fn_t fn = (fn_t)(tg_gl_host(453, "glUniform3fv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -6978,7 +6978,7 @@ static uint64_t tgt_glUniform3i(rl_ctx *c, uint8_t *mem)
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     typedef void (*fn_t)(int, int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(454, "glUniform3i");
+    fn_t fn = (fn_t)(tg_gl_host(454, "glUniform3i"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -6992,7 +6992,7 @@ static uint64_t tgt_glUniform3iv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(455, "glUniform3iv");
+    fn_t fn = (fn_t)(tg_gl_host(455, "glUniform3iv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -7015,7 +7015,7 @@ static uint64_t tgt_glUniform4f(rl_ctx *c, uint8_t *mem)
     float a4;
     memcpy(&a4, &b4, 4);
     typedef void (*fn_t)(int, float, float, float, float);
-    fn_t fn = (fn_t)tg_gl_host(456, "glUniform4f");
+    fn_t fn = (fn_t)(tg_gl_host(456, "glUniform4f"));
     fn(a0, a1, a2, a3, a4);
     return tg_end(k, 0);
 }
@@ -7029,7 +7029,7 @@ static uint64_t tgt_glUniform4fv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(457, "glUniform4fv");
+    fn_t fn = (fn_t)(tg_gl_host(457, "glUniform4fv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -7044,7 +7044,7 @@ static uint64_t tgt_glUniform4i(rl_ctx *c, uint8_t *mem)
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     int a4 = (int)tg_sext(tg_arg32(k, 16), 4);
     typedef void (*fn_t)(int, int, int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(458, "glUniform4i");
+    fn_t fn = (fn_t)(tg_gl_host(458, "glUniform4i"));
     fn(a0, a1, a2, a3, a4);
     return tg_end(k, 0);
 }
@@ -7058,7 +7058,7 @@ static uint64_t tgt_glUniform4iv(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef void (*fn_t)(int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(459, "glUniform4iv");
+    fn_t fn = (fn_t)(tg_gl_host(459, "glUniform4iv"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -7073,7 +7073,7 @@ static uint64_t tgt_glUniformMatrix2fv(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef void (*fn_t)(int, int, unsigned char, void *);
-    fn_t fn = (fn_t)tg_gl_host(460, "glUniformMatrix2fv");
+    fn_t fn = (fn_t)(tg_gl_host(460, "glUniformMatrix2fv"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -7088,7 +7088,7 @@ static uint64_t tgt_glUniformMatrix2x3fv(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef void (*fn_t)(int, int, unsigned char, void *);
-    fn_t fn = (fn_t)tg_gl_host(461, "glUniformMatrix2x3fv");
+    fn_t fn = (fn_t)(tg_gl_host(461, "glUniformMatrix2x3fv"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -7103,7 +7103,7 @@ static uint64_t tgt_glUniformMatrix2x4fv(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef void (*fn_t)(int, int, unsigned char, void *);
-    fn_t fn = (fn_t)tg_gl_host(462, "glUniformMatrix2x4fv");
+    fn_t fn = (fn_t)(tg_gl_host(462, "glUniformMatrix2x4fv"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -7118,7 +7118,7 @@ static uint64_t tgt_glUniformMatrix3fv(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef void (*fn_t)(int, int, unsigned char, void *);
-    fn_t fn = (fn_t)tg_gl_host(463, "glUniformMatrix3fv");
+    fn_t fn = (fn_t)(tg_gl_host(463, "glUniformMatrix3fv"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -7133,7 +7133,7 @@ static uint64_t tgt_glUniformMatrix3x2fv(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef void (*fn_t)(int, int, unsigned char, void *);
-    fn_t fn = (fn_t)tg_gl_host(464, "glUniformMatrix3x2fv");
+    fn_t fn = (fn_t)(tg_gl_host(464, "glUniformMatrix3x2fv"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -7148,7 +7148,7 @@ static uint64_t tgt_glUniformMatrix3x4fv(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef void (*fn_t)(int, int, unsigned char, void *);
-    fn_t fn = (fn_t)tg_gl_host(465, "glUniformMatrix3x4fv");
+    fn_t fn = (fn_t)(tg_gl_host(465, "glUniformMatrix3x4fv"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -7163,7 +7163,7 @@ static uint64_t tgt_glUniformMatrix4fv(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef void (*fn_t)(int, int, unsigned char, void *);
-    fn_t fn = (fn_t)tg_gl_host(466, "glUniformMatrix4fv");
+    fn_t fn = (fn_t)(tg_gl_host(466, "glUniformMatrix4fv"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -7178,7 +7178,7 @@ static uint64_t tgt_glUniformMatrix4x2fv(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef void (*fn_t)(int, int, unsigned char, void *);
-    fn_t fn = (fn_t)tg_gl_host(467, "glUniformMatrix4x2fv");
+    fn_t fn = (fn_t)(tg_gl_host(467, "glUniformMatrix4x2fv"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -7193,7 +7193,7 @@ static uint64_t tgt_glUniformMatrix4x3fv(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef void (*fn_t)(int, int, unsigned char, void *);
-    fn_t fn = (fn_t)tg_gl_host(468, "glUniformMatrix4x3fv");
+    fn_t fn = (fn_t)(tg_gl_host(468, "glUniformMatrix4x3fv"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -7210,7 +7210,7 @@ static uint64_t tgt_glUseProgram(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(470, "glUseProgram");
+    fn_t fn = (fn_t)(tg_gl_host(470, "glUseProgram"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -7221,7 +7221,7 @@ static uint64_t tgt_glValidateProgram(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     typedef void (*fn_t)(unsigned int);
-    fn_t fn = (fn_t)tg_gl_host(471, "glValidateProgram");
+    fn_t fn = (fn_t)(tg_gl_host(471, "glValidateProgram"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -7237,7 +7237,7 @@ static uint64_t tgt_glVertex2d(rl_ctx *c, uint8_t *mem)
     double a1;
     memcpy(&a1, &b1, 8);
     typedef void (*fn_t)(double, double);
-    fn_t fn = (fn_t)tg_gl_host(472, "glVertex2d");
+    fn_t fn = (fn_t)(tg_gl_host(472, "glVertex2d"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -7249,7 +7249,7 @@ static uint64_t tgt_glVertex2dv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(473, "glVertex2dv");
+    fn_t fn = (fn_t)(tg_gl_host(473, "glVertex2dv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -7265,7 +7265,7 @@ static uint64_t tgt_glVertex2f(rl_ctx *c, uint8_t *mem)
     float a1;
     memcpy(&a1, &b1, 4);
     typedef void (*fn_t)(float, float);
-    fn_t fn = (fn_t)tg_gl_host(474, "glVertex2f");
+    fn_t fn = (fn_t)(tg_gl_host(474, "glVertex2f"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -7277,7 +7277,7 @@ static uint64_t tgt_glVertex2fv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(475, "glVertex2fv");
+    fn_t fn = (fn_t)(tg_gl_host(475, "glVertex2fv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -7289,7 +7289,7 @@ static uint64_t tgt_glVertex2i(rl_ctx *c, uint8_t *mem)
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void (*fn_t)(int, int);
-    fn_t fn = (fn_t)tg_gl_host(476, "glVertex2i");
+    fn_t fn = (fn_t)(tg_gl_host(476, "glVertex2i"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -7301,7 +7301,7 @@ static uint64_t tgt_glVertex2iv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(477, "glVertex2iv");
+    fn_t fn = (fn_t)(tg_gl_host(477, "glVertex2iv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -7313,7 +7313,7 @@ static uint64_t tgt_glVertex2s(rl_ctx *c, uint8_t *mem)
     short a0 = (short)tg_sext(tg_arg32(k, 0), 2);
     short a1 = (short)tg_sext(tg_arg32(k, 4), 2);
     typedef void (*fn_t)(short, short);
-    fn_t fn = (fn_t)tg_gl_host(478, "glVertex2s");
+    fn_t fn = (fn_t)(tg_gl_host(478, "glVertex2s"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -7325,7 +7325,7 @@ static uint64_t tgt_glVertex2sv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(479, "glVertex2sv");
+    fn_t fn = (fn_t)(tg_gl_host(479, "glVertex2sv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -7344,7 +7344,7 @@ static uint64_t tgt_glVertex3d(rl_ctx *c, uint8_t *mem)
     double a2;
     memcpy(&a2, &b2, 8);
     typedef void (*fn_t)(double, double, double);
-    fn_t fn = (fn_t)tg_gl_host(480, "glVertex3d");
+    fn_t fn = (fn_t)(tg_gl_host(480, "glVertex3d"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -7356,7 +7356,7 @@ static uint64_t tgt_glVertex3dv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(481, "glVertex3dv");
+    fn_t fn = (fn_t)(tg_gl_host(481, "glVertex3dv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -7375,7 +7375,7 @@ static uint64_t tgt_glVertex3f(rl_ctx *c, uint8_t *mem)
     float a2;
     memcpy(&a2, &b2, 4);
     typedef void (*fn_t)(float, float, float);
-    fn_t fn = (fn_t)tg_gl_host(482, "glVertex3f");
+    fn_t fn = (fn_t)(tg_gl_host(482, "glVertex3f"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -7387,7 +7387,7 @@ static uint64_t tgt_glVertex3fv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(483, "glVertex3fv");
+    fn_t fn = (fn_t)(tg_gl_host(483, "glVertex3fv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -7400,7 +7400,7 @@ static uint64_t tgt_glVertex3i(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void (*fn_t)(int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(484, "glVertex3i");
+    fn_t fn = (fn_t)(tg_gl_host(484, "glVertex3i"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -7412,7 +7412,7 @@ static uint64_t tgt_glVertex3iv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(485, "glVertex3iv");
+    fn_t fn = (fn_t)(tg_gl_host(485, "glVertex3iv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -7425,7 +7425,7 @@ static uint64_t tgt_glVertex3s(rl_ctx *c, uint8_t *mem)
     short a1 = (short)tg_sext(tg_arg32(k, 4), 2);
     short a2 = (short)tg_sext(tg_arg32(k, 8), 2);
     typedef void (*fn_t)(short, short, short);
-    fn_t fn = (fn_t)tg_gl_host(486, "glVertex3s");
+    fn_t fn = (fn_t)(tg_gl_host(486, "glVertex3s"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -7437,7 +7437,7 @@ static uint64_t tgt_glVertex3sv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(487, "glVertex3sv");
+    fn_t fn = (fn_t)(tg_gl_host(487, "glVertex3sv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -7459,7 +7459,7 @@ static uint64_t tgt_glVertex4d(rl_ctx *c, uint8_t *mem)
     double a3;
     memcpy(&a3, &b3, 8);
     typedef void (*fn_t)(double, double, double, double);
-    fn_t fn = (fn_t)tg_gl_host(488, "glVertex4d");
+    fn_t fn = (fn_t)(tg_gl_host(488, "glVertex4d"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -7471,7 +7471,7 @@ static uint64_t tgt_glVertex4dv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(489, "glVertex4dv");
+    fn_t fn = (fn_t)(tg_gl_host(489, "glVertex4dv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -7493,7 +7493,7 @@ static uint64_t tgt_glVertex4f(rl_ctx *c, uint8_t *mem)
     float a3;
     memcpy(&a3, &b3, 4);
     typedef void (*fn_t)(float, float, float, float);
-    fn_t fn = (fn_t)tg_gl_host(490, "glVertex4f");
+    fn_t fn = (fn_t)(tg_gl_host(490, "glVertex4f"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -7505,7 +7505,7 @@ static uint64_t tgt_glVertex4fv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(491, "glVertex4fv");
+    fn_t fn = (fn_t)(tg_gl_host(491, "glVertex4fv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -7519,7 +7519,7 @@ static uint64_t tgt_glVertex4i(rl_ctx *c, uint8_t *mem)
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     typedef void (*fn_t)(int, int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(492, "glVertex4i");
+    fn_t fn = (fn_t)(tg_gl_host(492, "glVertex4i"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -7531,7 +7531,7 @@ static uint64_t tgt_glVertex4iv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(493, "glVertex4iv");
+    fn_t fn = (fn_t)(tg_gl_host(493, "glVertex4iv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -7545,7 +7545,7 @@ static uint64_t tgt_glVertex4s(rl_ctx *c, uint8_t *mem)
     short a2 = (short)tg_sext(tg_arg32(k, 8), 2);
     short a3 = (short)tg_sext(tg_arg32(k, 12), 2);
     typedef void (*fn_t)(short, short, short, short);
-    fn_t fn = (fn_t)tg_gl_host(494, "glVertex4s");
+    fn_t fn = (fn_t)(tg_gl_host(494, "glVertex4s"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -7557,7 +7557,7 @@ static uint64_t tgt_glVertex4sv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(495, "glVertex4sv");
+    fn_t fn = (fn_t)(tg_gl_host(495, "glVertex4sv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -7571,7 +7571,7 @@ static uint64_t tgt_glVertexAttrib1d(rl_ctx *c, uint8_t *mem)
     double a1;
     memcpy(&a1, &b1, 8);
     typedef void (*fn_t)(unsigned int, double);
-    fn_t fn = (fn_t)tg_gl_host(496, "glVertexAttrib1d");
+    fn_t fn = (fn_t)(tg_gl_host(496, "glVertexAttrib1d"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -7584,7 +7584,7 @@ static uint64_t tgt_glVertexAttrib1dv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(497, "glVertexAttrib1dv");
+    fn_t fn = (fn_t)(tg_gl_host(497, "glVertexAttrib1dv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -7598,7 +7598,7 @@ static uint64_t tgt_glVertexAttrib1f(rl_ctx *c, uint8_t *mem)
     float a1;
     memcpy(&a1, &b1, 4);
     typedef void (*fn_t)(unsigned int, float);
-    fn_t fn = (fn_t)tg_gl_host(498, "glVertexAttrib1f");
+    fn_t fn = (fn_t)(tg_gl_host(498, "glVertexAttrib1f"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -7611,7 +7611,7 @@ static uint64_t tgt_glVertexAttrib1fv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(499, "glVertexAttrib1fv");
+    fn_t fn = (fn_t)(tg_gl_host(499, "glVertexAttrib1fv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -7623,7 +7623,7 @@ static uint64_t tgt_glVertexAttrib1s(rl_ctx *c, uint8_t *mem)
     unsigned int a0 = (unsigned int)tg_arg32(k, 0);
     short a1 = (short)tg_sext(tg_arg32(k, 4), 2);
     typedef void (*fn_t)(unsigned int, short);
-    fn_t fn = (fn_t)tg_gl_host(500, "glVertexAttrib1s");
+    fn_t fn = (fn_t)(tg_gl_host(500, "glVertexAttrib1s"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -7636,7 +7636,7 @@ static uint64_t tgt_glVertexAttrib1sv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(501, "glVertexAttrib1sv");
+    fn_t fn = (fn_t)(tg_gl_host(501, "glVertexAttrib1sv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -7653,7 +7653,7 @@ static uint64_t tgt_glVertexAttrib2d(rl_ctx *c, uint8_t *mem)
     double a2;
     memcpy(&a2, &b2, 8);
     typedef void (*fn_t)(unsigned int, double, double);
-    fn_t fn = (fn_t)tg_gl_host(502, "glVertexAttrib2d");
+    fn_t fn = (fn_t)(tg_gl_host(502, "glVertexAttrib2d"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -7666,7 +7666,7 @@ static uint64_t tgt_glVertexAttrib2dv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(503, "glVertexAttrib2dv");
+    fn_t fn = (fn_t)(tg_gl_host(503, "glVertexAttrib2dv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -7683,7 +7683,7 @@ static uint64_t tgt_glVertexAttrib2f(rl_ctx *c, uint8_t *mem)
     float a2;
     memcpy(&a2, &b2, 4);
     typedef void (*fn_t)(unsigned int, float, float);
-    fn_t fn = (fn_t)tg_gl_host(504, "glVertexAttrib2f");
+    fn_t fn = (fn_t)(tg_gl_host(504, "glVertexAttrib2f"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -7696,7 +7696,7 @@ static uint64_t tgt_glVertexAttrib2fv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(505, "glVertexAttrib2fv");
+    fn_t fn = (fn_t)(tg_gl_host(505, "glVertexAttrib2fv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -7709,7 +7709,7 @@ static uint64_t tgt_glVertexAttrib2s(rl_ctx *c, uint8_t *mem)
     short a1 = (short)tg_sext(tg_arg32(k, 4), 2);
     short a2 = (short)tg_sext(tg_arg32(k, 8), 2);
     typedef void (*fn_t)(unsigned int, short, short);
-    fn_t fn = (fn_t)tg_gl_host(506, "glVertexAttrib2s");
+    fn_t fn = (fn_t)(tg_gl_host(506, "glVertexAttrib2s"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -7722,7 +7722,7 @@ static uint64_t tgt_glVertexAttrib2sv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(507, "glVertexAttrib2sv");
+    fn_t fn = (fn_t)(tg_gl_host(507, "glVertexAttrib2sv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -7742,7 +7742,7 @@ static uint64_t tgt_glVertexAttrib3d(rl_ctx *c, uint8_t *mem)
     double a3;
     memcpy(&a3, &b3, 8);
     typedef void (*fn_t)(unsigned int, double, double, double);
-    fn_t fn = (fn_t)tg_gl_host(508, "glVertexAttrib3d");
+    fn_t fn = (fn_t)(tg_gl_host(508, "glVertexAttrib3d"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -7755,7 +7755,7 @@ static uint64_t tgt_glVertexAttrib3dv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(509, "glVertexAttrib3dv");
+    fn_t fn = (fn_t)(tg_gl_host(509, "glVertexAttrib3dv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -7775,7 +7775,7 @@ static uint64_t tgt_glVertexAttrib3f(rl_ctx *c, uint8_t *mem)
     float a3;
     memcpy(&a3, &b3, 4);
     typedef void (*fn_t)(unsigned int, float, float, float);
-    fn_t fn = (fn_t)tg_gl_host(510, "glVertexAttrib3f");
+    fn_t fn = (fn_t)(tg_gl_host(510, "glVertexAttrib3f"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -7788,7 +7788,7 @@ static uint64_t tgt_glVertexAttrib3fv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(511, "glVertexAttrib3fv");
+    fn_t fn = (fn_t)(tg_gl_host(511, "glVertexAttrib3fv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -7802,7 +7802,7 @@ static uint64_t tgt_glVertexAttrib3s(rl_ctx *c, uint8_t *mem)
     short a2 = (short)tg_sext(tg_arg32(k, 8), 2);
     short a3 = (short)tg_sext(tg_arg32(k, 12), 2);
     typedef void (*fn_t)(unsigned int, short, short, short);
-    fn_t fn = (fn_t)tg_gl_host(512, "glVertexAttrib3s");
+    fn_t fn = (fn_t)(tg_gl_host(512, "glVertexAttrib3s"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -7815,7 +7815,7 @@ static uint64_t tgt_glVertexAttrib3sv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(513, "glVertexAttrib3sv");
+    fn_t fn = (fn_t)(tg_gl_host(513, "glVertexAttrib3sv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -7828,7 +7828,7 @@ static uint64_t tgt_glVertexAttrib4Nbv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(514, "glVertexAttrib4Nbv");
+    fn_t fn = (fn_t)(tg_gl_host(514, "glVertexAttrib4Nbv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -7841,7 +7841,7 @@ static uint64_t tgt_glVertexAttrib4Niv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(515, "glVertexAttrib4Niv");
+    fn_t fn = (fn_t)(tg_gl_host(515, "glVertexAttrib4Niv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -7854,7 +7854,7 @@ static uint64_t tgt_glVertexAttrib4Nsv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(516, "glVertexAttrib4Nsv");
+    fn_t fn = (fn_t)(tg_gl_host(516, "glVertexAttrib4Nsv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -7869,7 +7869,7 @@ static uint64_t tgt_glVertexAttrib4Nub(rl_ctx *c, uint8_t *mem)
     unsigned char a3 = (unsigned char)(tg_arg32(k, 12) & 0xffu);
     unsigned char a4 = (unsigned char)(tg_arg32(k, 16) & 0xffu);
     typedef void (*fn_t)(unsigned int, unsigned char, unsigned char, unsigned char, unsigned char);
-    fn_t fn = (fn_t)tg_gl_host(517, "glVertexAttrib4Nub");
+    fn_t fn = (fn_t)(tg_gl_host(517, "glVertexAttrib4Nub"));
     fn(a0, a1, a2, a3, a4);
     return tg_end(k, 0);
 }
@@ -7882,7 +7882,7 @@ static uint64_t tgt_glVertexAttrib4Nubv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(518, "glVertexAttrib4Nubv");
+    fn_t fn = (fn_t)(tg_gl_host(518, "glVertexAttrib4Nubv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -7895,7 +7895,7 @@ static uint64_t tgt_glVertexAttrib4Nuiv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(519, "glVertexAttrib4Nuiv");
+    fn_t fn = (fn_t)(tg_gl_host(519, "glVertexAttrib4Nuiv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -7908,7 +7908,7 @@ static uint64_t tgt_glVertexAttrib4Nusv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(520, "glVertexAttrib4Nusv");
+    fn_t fn = (fn_t)(tg_gl_host(520, "glVertexAttrib4Nusv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -7921,7 +7921,7 @@ static uint64_t tgt_glVertexAttrib4bv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(521, "glVertexAttrib4bv");
+    fn_t fn = (fn_t)(tg_gl_host(521, "glVertexAttrib4bv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -7944,7 +7944,7 @@ static uint64_t tgt_glVertexAttrib4d(rl_ctx *c, uint8_t *mem)
     double a4;
     memcpy(&a4, &b4, 8);
     typedef void (*fn_t)(unsigned int, double, double, double, double);
-    fn_t fn = (fn_t)tg_gl_host(522, "glVertexAttrib4d");
+    fn_t fn = (fn_t)(tg_gl_host(522, "glVertexAttrib4d"));
     fn(a0, a1, a2, a3, a4);
     return tg_end(k, 0);
 }
@@ -7957,7 +7957,7 @@ static uint64_t tgt_glVertexAttrib4dv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(523, "glVertexAttrib4dv");
+    fn_t fn = (fn_t)(tg_gl_host(523, "glVertexAttrib4dv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -7980,7 +7980,7 @@ static uint64_t tgt_glVertexAttrib4f(rl_ctx *c, uint8_t *mem)
     float a4;
     memcpy(&a4, &b4, 4);
     typedef void (*fn_t)(unsigned int, float, float, float, float);
-    fn_t fn = (fn_t)tg_gl_host(524, "glVertexAttrib4f");
+    fn_t fn = (fn_t)(tg_gl_host(524, "glVertexAttrib4f"));
     fn(a0, a1, a2, a3, a4);
     return tg_end(k, 0);
 }
@@ -7993,7 +7993,7 @@ static uint64_t tgt_glVertexAttrib4fv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(525, "glVertexAttrib4fv");
+    fn_t fn = (fn_t)(tg_gl_host(525, "glVertexAttrib4fv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -8006,7 +8006,7 @@ static uint64_t tgt_glVertexAttrib4iv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(526, "glVertexAttrib4iv");
+    fn_t fn = (fn_t)(tg_gl_host(526, "glVertexAttrib4iv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -8021,7 +8021,7 @@ static uint64_t tgt_glVertexAttrib4s(rl_ctx *c, uint8_t *mem)
     short a3 = (short)tg_sext(tg_arg32(k, 12), 2);
     short a4 = (short)tg_sext(tg_arg32(k, 16), 2);
     typedef void (*fn_t)(unsigned int, short, short, short, short);
-    fn_t fn = (fn_t)tg_gl_host(527, "glVertexAttrib4s");
+    fn_t fn = (fn_t)(tg_gl_host(527, "glVertexAttrib4s"));
     fn(a0, a1, a2, a3, a4);
     return tg_end(k, 0);
 }
@@ -8034,7 +8034,7 @@ static uint64_t tgt_glVertexAttrib4sv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(528, "glVertexAttrib4sv");
+    fn_t fn = (fn_t)(tg_gl_host(528, "glVertexAttrib4sv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -8047,7 +8047,7 @@ static uint64_t tgt_glVertexAttrib4ubv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(529, "glVertexAttrib4ubv");
+    fn_t fn = (fn_t)(tg_gl_host(529, "glVertexAttrib4ubv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -8060,7 +8060,7 @@ static uint64_t tgt_glVertexAttrib4uiv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(530, "glVertexAttrib4uiv");
+    fn_t fn = (fn_t)(tg_gl_host(530, "glVertexAttrib4uiv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -8073,7 +8073,7 @@ static uint64_t tgt_glVertexAttrib4usv(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef void (*fn_t)(unsigned int, void *);
-    fn_t fn = (fn_t)tg_gl_host(531, "glVertexAttrib4usv");
+    fn_t fn = (fn_t)(tg_gl_host(531, "glVertexAttrib4usv"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -8090,7 +8090,7 @@ static uint64_t tgt_glVertexAttribPointer(rl_ctx *c, uint8_t *mem)
     uint32_t g5 = tg_arg32(k, 20);
     void *a5 = tg_ptr(k, g5);
     typedef void (*fn_t)(unsigned int, int, unsigned int, unsigned char, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(532, "glVertexAttribPointer");
+    fn_t fn = (fn_t)(tg_gl_host(532, "glVertexAttribPointer"));
     fn(a0, a1, a2, a3, a4, a5);
     return tg_end(k, 0);
 }
@@ -8105,7 +8105,7 @@ static uint64_t tgt_glVertexPointer(rl_ctx *c, uint8_t *mem)
     uint32_t g3 = tg_arg32(k, 12);
     void *a3 = tg_ptr(k, g3);
     typedef void (*fn_t)(int, unsigned int, int, void *);
-    fn_t fn = (fn_t)tg_gl_host(533, "glVertexPointer");
+    fn_t fn = (fn_t)(tg_gl_host(533, "glVertexPointer"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -8119,7 +8119,7 @@ static uint64_t tgt_glViewport(rl_ctx *c, uint8_t *mem)
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     typedef void (*fn_t)(int, int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(534, "glViewport");
+    fn_t fn = (fn_t)(tg_gl_host(534, "glViewport"));
     fn(a0, a1, a2, a3);
     return tg_end(k, 0);
 }
@@ -8135,7 +8135,7 @@ static uint64_t tgt_glWindowPos2d(rl_ctx *c, uint8_t *mem)
     double a1;
     memcpy(&a1, &b1, 8);
     typedef void (*fn_t)(double, double);
-    fn_t fn = (fn_t)tg_gl_host(535, "glWindowPos2d");
+    fn_t fn = (fn_t)(tg_gl_host(535, "glWindowPos2d"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -8147,7 +8147,7 @@ static uint64_t tgt_glWindowPos2dv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(536, "glWindowPos2dv");
+    fn_t fn = (fn_t)(tg_gl_host(536, "glWindowPos2dv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -8163,7 +8163,7 @@ static uint64_t tgt_glWindowPos2f(rl_ctx *c, uint8_t *mem)
     float a1;
     memcpy(&a1, &b1, 4);
     typedef void (*fn_t)(float, float);
-    fn_t fn = (fn_t)tg_gl_host(537, "glWindowPos2f");
+    fn_t fn = (fn_t)(tg_gl_host(537, "glWindowPos2f"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -8175,7 +8175,7 @@ static uint64_t tgt_glWindowPos2fv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(538, "glWindowPos2fv");
+    fn_t fn = (fn_t)(tg_gl_host(538, "glWindowPos2fv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -8187,7 +8187,7 @@ static uint64_t tgt_glWindowPos2i(rl_ctx *c, uint8_t *mem)
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef void (*fn_t)(int, int);
-    fn_t fn = (fn_t)tg_gl_host(539, "glWindowPos2i");
+    fn_t fn = (fn_t)(tg_gl_host(539, "glWindowPos2i"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -8199,7 +8199,7 @@ static uint64_t tgt_glWindowPos2iv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(540, "glWindowPos2iv");
+    fn_t fn = (fn_t)(tg_gl_host(540, "glWindowPos2iv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -8211,7 +8211,7 @@ static uint64_t tgt_glWindowPos2s(rl_ctx *c, uint8_t *mem)
     short a0 = (short)tg_sext(tg_arg32(k, 0), 2);
     short a1 = (short)tg_sext(tg_arg32(k, 4), 2);
     typedef void (*fn_t)(short, short);
-    fn_t fn = (fn_t)tg_gl_host(541, "glWindowPos2s");
+    fn_t fn = (fn_t)(tg_gl_host(541, "glWindowPos2s"));
     fn(a0, a1);
     return tg_end(k, 0);
 }
@@ -8223,7 +8223,7 @@ static uint64_t tgt_glWindowPos2sv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(542, "glWindowPos2sv");
+    fn_t fn = (fn_t)(tg_gl_host(542, "glWindowPos2sv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -8242,7 +8242,7 @@ static uint64_t tgt_glWindowPos3d(rl_ctx *c, uint8_t *mem)
     double a2;
     memcpy(&a2, &b2, 8);
     typedef void (*fn_t)(double, double, double);
-    fn_t fn = (fn_t)tg_gl_host(543, "glWindowPos3d");
+    fn_t fn = (fn_t)(tg_gl_host(543, "glWindowPos3d"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -8254,7 +8254,7 @@ static uint64_t tgt_glWindowPos3dv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(544, "glWindowPos3dv");
+    fn_t fn = (fn_t)(tg_gl_host(544, "glWindowPos3dv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -8273,7 +8273,7 @@ static uint64_t tgt_glWindowPos3f(rl_ctx *c, uint8_t *mem)
     float a2;
     memcpy(&a2, &b2, 4);
     typedef void (*fn_t)(float, float, float);
-    fn_t fn = (fn_t)tg_gl_host(545, "glWindowPos3f");
+    fn_t fn = (fn_t)(tg_gl_host(545, "glWindowPos3f"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -8285,7 +8285,7 @@ static uint64_t tgt_glWindowPos3fv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(546, "glWindowPos3fv");
+    fn_t fn = (fn_t)(tg_gl_host(546, "glWindowPos3fv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -8298,7 +8298,7 @@ static uint64_t tgt_glWindowPos3i(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef void (*fn_t)(int, int, int);
-    fn_t fn = (fn_t)tg_gl_host(547, "glWindowPos3i");
+    fn_t fn = (fn_t)(tg_gl_host(547, "glWindowPos3i"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -8310,7 +8310,7 @@ static uint64_t tgt_glWindowPos3iv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(548, "glWindowPos3iv");
+    fn_t fn = (fn_t)(tg_gl_host(548, "glWindowPos3iv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -8323,7 +8323,7 @@ static uint64_t tgt_glWindowPos3s(rl_ctx *c, uint8_t *mem)
     short a1 = (short)tg_sext(tg_arg32(k, 4), 2);
     short a2 = (short)tg_sext(tg_arg32(k, 8), 2);
     typedef void (*fn_t)(short, short, short);
-    fn_t fn = (fn_t)tg_gl_host(549, "glWindowPos3s");
+    fn_t fn = (fn_t)(tg_gl_host(549, "glWindowPos3s"));
     fn(a0, a1, a2);
     return tg_end(k, 0);
 }
@@ -8335,7 +8335,7 @@ static uint64_t tgt_glWindowPos3sv(rl_ctx *c, uint8_t *mem)
     uint32_t g0 = tg_arg32(k, 0);
     void *a0 = tg_ptr(k, g0);
     typedef void (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_gl_host(550, "glWindowPos3sv");
+    fn_t fn = (fn_t)(tg_gl_host(550, "glWindowPos3sv"));
     fn(a0);
     return tg_end(k, 0);
 }
@@ -8894,4 +8894,6 @@ static const tg_fn tg_gl_table[] = {
     {"glWindowPos3sv", tgt_glWindowPos3sv},
 };
 
-const tg_lib tg_lib_gl = {"libGL.so.1", 551, tg_gl_table};
+static const char *const tg_gl_lifted[] = {NULL};
+
+const tg_lib tg_lib_gl = {"libGL.so.1", 551, tg_gl_table, 0, tg_gl_lifted};

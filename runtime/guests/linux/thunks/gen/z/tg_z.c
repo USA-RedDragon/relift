@@ -89,6 +89,10 @@ static inline void *tg_unhandle_field(uint32_t t)
 
 static inline void tgi_z_stream_s(tg_call *k, uint8_t *h, uint32_t g, const uint8_t *last);
 static inline void tgo_z_stream_s(tg_call *k, uint32_t g, const uint8_t *h);
+static void *tgcb0_bind(uint32_t g);
+static uint32_t tgcb0_unbind(const void *h);
+static void *tgcb1_bind(uint32_t g);
+static uint32_t tgcb1_unbind(const void *h);
 
 /** @brief The guest functions behind the trampolines of callback signature 0. */
 static uint32_t tgcb0_fn[TG_CB_POOL];
@@ -173,17 +177,6 @@ static void * tgcb0_15(void * p0, unsigned int p1, unsigned int p2)
 
 static void *const tgcb0_tramp[TG_CB_POOL] = {(void *)tgcb0_0, (void *)tgcb0_1, (void *)tgcb0_2, (void *)tgcb0_3, (void *)tgcb0_4, (void *)tgcb0_5, (void *)tgcb0_6, (void *)tgcb0_7, (void *)tgcb0_8, (void *)tgcb0_9, (void *)tgcb0_10, (void *)tgcb0_11, (void *)tgcb0_12, (void *)tgcb0_13, (void *)tgcb0_14, (void *)tgcb0_15};
 
-static inline void *tgcb0_bind(uint32_t g)
-{
-    return tg_cb_bind(tgcb0_fn, tgcb0_tramp, TG_CB_POOL, g, "callback signature 0");
-}
-
-static inline uint32_t tgcb0_unbind(const void *h)
-{
-    uint32_t g = tg_cb_guest(tgcb0_fn, tgcb0_tramp, TG_CB_POOL, h);
-    return g ? g : tg_handle(h);
-}
-
 /** @brief The guest functions behind the trampolines of callback signature 1. */
 static uint32_t tgcb1_fn[TG_CB_POOL];
 
@@ -264,17 +257,6 @@ static void tgcb1_15(void * p0, void * p1)
 }
 
 static void *const tgcb1_tramp[TG_CB_POOL] = {(void *)tgcb1_0, (void *)tgcb1_1, (void *)tgcb1_2, (void *)tgcb1_3, (void *)tgcb1_4, (void *)tgcb1_5, (void *)tgcb1_6, (void *)tgcb1_7, (void *)tgcb1_8, (void *)tgcb1_9, (void *)tgcb1_10, (void *)tgcb1_11, (void *)tgcb1_12, (void *)tgcb1_13, (void *)tgcb1_14, (void *)tgcb1_15};
-
-static inline void *tgcb1_bind(uint32_t g)
-{
-    return tg_cb_bind(tgcb1_fn, tgcb1_tramp, TG_CB_POOL, g, "callback signature 1");
-}
-
-static inline uint32_t tgcb1_unbind(const void *h)
-{
-    uint32_t g = tg_cb_guest(tgcb1_fn, tgcb1_tramp, TG_CB_POOL, h);
-    return g ? g : tg_handle(h);
-}
 
 
 /** @brief Converters of struct z_stream_s: guest 56 bytes, host 112 bytes. */
@@ -392,6 +374,508 @@ static inline void tgo_z_stream_s(tg_call *k, uint32_t g, const uint8_t *h)
     tg_st(k->mem + g + 52, 4, tg_ld(h + 104, 8));
 }
 
+/** @brief Host functions of callback signature 0 the guest holds, and their guest addresses. */
+static void *tgrv0_fn[TG_CB_POOL];
+static uint32_t tgrv0_at[TG_CB_POOL];
+static uint64_t tgrv0_0(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned int a1 = (unsigned int)tg_arg32(k, 4);
+    unsigned int a2 = (unsigned int)tg_arg32(k, 8);
+    typedef void * (*fn_t)(void *, unsigned int, unsigned int);
+    fn_t fn = (fn_t)(tgrv0_fn[0]);
+    void * r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 0"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_1(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned int a1 = (unsigned int)tg_arg32(k, 4);
+    unsigned int a2 = (unsigned int)tg_arg32(k, 8);
+    typedef void * (*fn_t)(void *, unsigned int, unsigned int);
+    fn_t fn = (fn_t)(tgrv0_fn[1]);
+    void * r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 0"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_2(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned int a1 = (unsigned int)tg_arg32(k, 4);
+    unsigned int a2 = (unsigned int)tg_arg32(k, 8);
+    typedef void * (*fn_t)(void *, unsigned int, unsigned int);
+    fn_t fn = (fn_t)(tgrv0_fn[2]);
+    void * r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 0"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_3(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned int a1 = (unsigned int)tg_arg32(k, 4);
+    unsigned int a2 = (unsigned int)tg_arg32(k, 8);
+    typedef void * (*fn_t)(void *, unsigned int, unsigned int);
+    fn_t fn = (fn_t)(tgrv0_fn[3]);
+    void * r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 0"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_4(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned int a1 = (unsigned int)tg_arg32(k, 4);
+    unsigned int a2 = (unsigned int)tg_arg32(k, 8);
+    typedef void * (*fn_t)(void *, unsigned int, unsigned int);
+    fn_t fn = (fn_t)(tgrv0_fn[4]);
+    void * r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 0"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_5(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned int a1 = (unsigned int)tg_arg32(k, 4);
+    unsigned int a2 = (unsigned int)tg_arg32(k, 8);
+    typedef void * (*fn_t)(void *, unsigned int, unsigned int);
+    fn_t fn = (fn_t)(tgrv0_fn[5]);
+    void * r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 0"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_6(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned int a1 = (unsigned int)tg_arg32(k, 4);
+    unsigned int a2 = (unsigned int)tg_arg32(k, 8);
+    typedef void * (*fn_t)(void *, unsigned int, unsigned int);
+    fn_t fn = (fn_t)(tgrv0_fn[6]);
+    void * r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 0"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_7(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned int a1 = (unsigned int)tg_arg32(k, 4);
+    unsigned int a2 = (unsigned int)tg_arg32(k, 8);
+    typedef void * (*fn_t)(void *, unsigned int, unsigned int);
+    fn_t fn = (fn_t)(tgrv0_fn[7]);
+    void * r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 0"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_8(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned int a1 = (unsigned int)tg_arg32(k, 4);
+    unsigned int a2 = (unsigned int)tg_arg32(k, 8);
+    typedef void * (*fn_t)(void *, unsigned int, unsigned int);
+    fn_t fn = (fn_t)(tgrv0_fn[8]);
+    void * r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 0"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_9(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned int a1 = (unsigned int)tg_arg32(k, 4);
+    unsigned int a2 = (unsigned int)tg_arg32(k, 8);
+    typedef void * (*fn_t)(void *, unsigned int, unsigned int);
+    fn_t fn = (fn_t)(tgrv0_fn[9]);
+    void * r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 0"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_10(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned int a1 = (unsigned int)tg_arg32(k, 4);
+    unsigned int a2 = (unsigned int)tg_arg32(k, 8);
+    typedef void * (*fn_t)(void *, unsigned int, unsigned int);
+    fn_t fn = (fn_t)(tgrv0_fn[10]);
+    void * r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 0"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_11(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned int a1 = (unsigned int)tg_arg32(k, 4);
+    unsigned int a2 = (unsigned int)tg_arg32(k, 8);
+    typedef void * (*fn_t)(void *, unsigned int, unsigned int);
+    fn_t fn = (fn_t)(tgrv0_fn[11]);
+    void * r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 0"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_12(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned int a1 = (unsigned int)tg_arg32(k, 4);
+    unsigned int a2 = (unsigned int)tg_arg32(k, 8);
+    typedef void * (*fn_t)(void *, unsigned int, unsigned int);
+    fn_t fn = (fn_t)(tgrv0_fn[12]);
+    void * r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 0"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_13(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned int a1 = (unsigned int)tg_arg32(k, 4);
+    unsigned int a2 = (unsigned int)tg_arg32(k, 8);
+    typedef void * (*fn_t)(void *, unsigned int, unsigned int);
+    fn_t fn = (fn_t)(tgrv0_fn[13]);
+    void * r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 0"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_14(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned int a1 = (unsigned int)tg_arg32(k, 4);
+    unsigned int a2 = (unsigned int)tg_arg32(k, 8);
+    typedef void * (*fn_t)(void *, unsigned int, unsigned int);
+    fn_t fn = (fn_t)(tgrv0_fn[14]);
+    void * r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 0"));
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv0_15(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    unsigned int a1 = (unsigned int)tg_arg32(k, 4);
+    unsigned int a2 = (unsigned int)tg_arg32(k, 8);
+    typedef void * (*fn_t)(void *, unsigned int, unsigned int);
+    fn_t fn = (fn_t)(tgrv0_fn[15]);
+    void * r = fn(a0, a1, a2);
+    tg_i386_set_eax(k->c, tg_unptr(k, r, "host function of callback signature 0"));
+    return tg_end(k, 0);
+}
+
+static const rl_fn tgrv0_thunk[TG_CB_POOL] = {tgrv0_0, tgrv0_1, tgrv0_2, tgrv0_3, tgrv0_4, tgrv0_5, tgrv0_6, tgrv0_7, tgrv0_8, tgrv0_9, tgrv0_10, tgrv0_11, tgrv0_12, tgrv0_13, tgrv0_14, tgrv0_15};
+
+static inline void *tgcb0_bind(uint32_t g)
+{
+    void *h = tg_cb_bind_host(g, tgrv0_fn, tgrv0_at, TG_CB_POOL);
+    if (h)
+        return h;
+    return tg_cb_bind(tgcb0_fn, tgcb0_tramp, TG_CB_POOL, g, "callback signature 0");
+}
+
+static inline uint32_t tgcb0_unbind(const void *h)
+{
+    uint32_t g = tg_cb_guest(tgcb0_fn, tgcb0_tramp, TG_CB_POOL, h);
+    return g ? g : tg_cb_guest_host(h, tgrv0_fn, tgrv0_at, tgrv0_thunk, TG_CB_POOL, "callback signature 0");
+}
+
+/** @brief Host functions of callback signature 1 the guest holds, and their guest addresses. */
+static void *tgrv1_fn[TG_CB_POOL];
+static uint32_t tgrv1_at[TG_CB_POOL];
+static uint64_t tgrv1_0(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef void (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[0]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_1(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef void (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[1]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_2(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef void (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[2]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_3(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef void (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[3]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_4(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef void (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[4]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_5(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef void (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[5]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_6(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef void (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[6]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_7(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef void (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[7]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_8(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef void (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[8]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_9(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef void (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[9]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_10(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef void (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[10]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_11(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef void (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[11]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_12(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef void (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[12]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_13(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef void (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[13]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_14(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef void (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[14]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static uint64_t tgrv1_15(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t g0 = tg_arg32(k, 0);
+    void *a0 = tg_ptr(k, g0);
+    uint32_t g1 = tg_arg32(k, 4);
+    void *a1 = tg_ptr(k, g1);
+    typedef void (*fn_t)(void *, void *);
+    fn_t fn = (fn_t)(tgrv1_fn[15]);
+    fn(a0, a1);
+    return tg_end(k, 0);
+}
+
+static const rl_fn tgrv1_thunk[TG_CB_POOL] = {tgrv1_0, tgrv1_1, tgrv1_2, tgrv1_3, tgrv1_4, tgrv1_5, tgrv1_6, tgrv1_7, tgrv1_8, tgrv1_9, tgrv1_10, tgrv1_11, tgrv1_12, tgrv1_13, tgrv1_14, tgrv1_15};
+
+static inline void *tgcb1_bind(uint32_t g)
+{
+    void *h = tg_cb_bind_host(g, tgrv1_fn, tgrv1_at, TG_CB_POOL);
+    if (h)
+        return h;
+    return tg_cb_bind(tgcb1_fn, tgcb1_tramp, TG_CB_POOL, g, "callback signature 1");
+}
+
+static inline uint32_t tgcb1_unbind(const void *h)
+{
+    uint32_t g = tg_cb_guest(tgcb1_fn, tgcb1_tramp, TG_CB_POOL, h);
+    return g ? g : tg_cb_guest_host(h, tgrv1_fn, tgrv1_at, tgrv1_thunk, TG_CB_POOL, "callback signature 1");
+}
+
 static uint64_t tgt_adler32(rl_ctx *c, uint8_t *mem)
 {
     tg_call kk, *k = &kk;
@@ -401,7 +885,7 @@ static uint64_t tgt_adler32(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned int a2 = (unsigned int)tg_arg32(k, 8);
     typedef unsigned long (*fn_t)(unsigned long, void *, unsigned int);
-    fn_t fn = (fn_t)tg_z_host(0, "adler32");
+    fn_t fn = (fn_t)(tg_z_host(0, "adler32"));
     unsigned long r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -415,7 +899,7 @@ static uint64_t tgt_adler32_combine(rl_ctx *c, uint8_t *mem)
     unsigned long a1 = (unsigned long)tg_arg32(k, 4);
     long a2 = (long)tg_sext(tg_arg32(k, 8), 4);
     typedef unsigned long (*fn_t)(unsigned long, unsigned long, long);
-    fn_t fn = (fn_t)tg_z_host(1, "adler32_combine");
+    fn_t fn = (fn_t)(tg_z_host(1, "adler32_combine"));
     unsigned long r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -430,7 +914,7 @@ static uint64_t tgt_adler32_z(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     typedef unsigned long (*fn_t)(unsigned long, void *, unsigned long);
-    fn_t fn = (fn_t)tg_z_host(2, "adler32_z");
+    fn_t fn = (fn_t)(tg_z_host(2, "adler32_z"));
     unsigned long r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -452,7 +936,7 @@ static uint64_t tgt_compress(rl_ctx *c, uint8_t *mem)
     void *a2 = tg_ptr(k, g2);
     unsigned long a3 = (unsigned long)tg_arg32(k, 12);
     typedef int (*fn_t)(void *, void *, void *, unsigned long);
-    fn_t fn = (fn_t)tg_z_host(3, "compress");
+    fn_t fn = (fn_t)(tg_z_host(3, "compress"));
     int r = fn(a0, a1, a2, a3);
     for (uint32_t j = 0; a1 && j < n1; j++) {
         tg_st(k->mem + g1 + 4 * j, 4, tg_ld(a1 + 8 * j, 8));
@@ -478,7 +962,7 @@ static uint64_t tgt_compress2(rl_ctx *c, uint8_t *mem)
     unsigned long a3 = (unsigned long)tg_arg32(k, 12);
     int a4 = (int)tg_sext(tg_arg32(k, 16), 4);
     typedef int (*fn_t)(void *, void *, void *, unsigned long, int);
-    fn_t fn = (fn_t)tg_z_host(4, "compress2");
+    fn_t fn = (fn_t)(tg_z_host(4, "compress2"));
     int r = fn(a0, a1, a2, a3, a4);
     for (uint32_t j = 0; a1 && j < n1; j++) {
         tg_st(k->mem + g1 + 4 * j, 4, tg_ld(a1 + 8 * j, 8));
@@ -504,7 +988,7 @@ static uint64_t tgt_compress2_z(rl_ctx *c, uint8_t *mem)
     unsigned long a3 = (unsigned long)tg_arg32(k, 12);
     int a4 = (int)tg_sext(tg_arg32(k, 16), 4);
     typedef int (*fn_t)(void *, void *, void *, unsigned long, int);
-    fn_t fn = (fn_t)tg_z_host(5, "compress2_z");
+    fn_t fn = (fn_t)(tg_z_host(5, "compress2_z"));
     int r = fn(a0, a1, a2, a3, a4);
     for (uint32_t j = 0; a1 && j < n1; j++) {
         tg_st(k->mem + g1 + 4 * j, 4, tg_ld(a1 + 8 * j, 8));
@@ -519,7 +1003,7 @@ static uint64_t tgt_compressBound(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned long a0 = (unsigned long)tg_arg32(k, 0);
     typedef unsigned long (*fn_t)(unsigned long);
-    fn_t fn = (fn_t)tg_z_host(6, "compressBound");
+    fn_t fn = (fn_t)(tg_z_host(6, "compressBound"));
     unsigned long r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -531,7 +1015,7 @@ static uint64_t tgt_compressBound_z(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     unsigned long a0 = (unsigned long)tg_arg32(k, 0);
     typedef unsigned long (*fn_t)(unsigned long);
-    fn_t fn = (fn_t)tg_z_host(7, "compressBound_z");
+    fn_t fn = (fn_t)(tg_z_host(7, "compressBound_z"));
     unsigned long r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -553,7 +1037,7 @@ static uint64_t tgt_compress_z(rl_ctx *c, uint8_t *mem)
     void *a2 = tg_ptr(k, g2);
     unsigned long a3 = (unsigned long)tg_arg32(k, 12);
     typedef int (*fn_t)(void *, void *, void *, unsigned long);
-    fn_t fn = (fn_t)tg_z_host(8, "compress_z");
+    fn_t fn = (fn_t)(tg_z_host(8, "compress_z"));
     int r = fn(a0, a1, a2, a3);
     for (uint32_t j = 0; a1 && j < n1; j++) {
         tg_st(k->mem + g1 + 4 * j, 4, tg_ld(a1 + 8 * j, 8));
@@ -571,7 +1055,7 @@ static uint64_t tgt_crc32(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned int a2 = (unsigned int)tg_arg32(k, 8);
     typedef unsigned long (*fn_t)(unsigned long, void *, unsigned int);
-    fn_t fn = (fn_t)tg_z_host(9, "crc32");
+    fn_t fn = (fn_t)(tg_z_host(9, "crc32"));
     unsigned long r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -585,7 +1069,7 @@ static uint64_t tgt_crc32_combine(rl_ctx *c, uint8_t *mem)
     unsigned long a1 = (unsigned long)tg_arg32(k, 4);
     long a2 = (long)tg_sext(tg_arg32(k, 8), 4);
     typedef unsigned long (*fn_t)(unsigned long, unsigned long, long);
-    fn_t fn = (fn_t)tg_z_host(10, "crc32_combine");
+    fn_t fn = (fn_t)(tg_z_host(10, "crc32_combine"));
     unsigned long r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -597,7 +1081,7 @@ static uint64_t tgt_crc32_combine_gen(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     long a0 = (long)tg_sext(tg_arg32(k, 0), 4);
     typedef unsigned long (*fn_t)(long);
-    fn_t fn = (fn_t)tg_z_host(11, "crc32_combine_gen");
+    fn_t fn = (fn_t)(tg_z_host(11, "crc32_combine_gen"));
     unsigned long r = fn(a0);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -611,7 +1095,7 @@ static uint64_t tgt_crc32_combine_op(rl_ctx *c, uint8_t *mem)
     unsigned long a1 = (unsigned long)tg_arg32(k, 4);
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     typedef unsigned long (*fn_t)(unsigned long, unsigned long, unsigned long);
-    fn_t fn = (fn_t)tg_z_host(12, "crc32_combine_op");
+    fn_t fn = (fn_t)(tg_z_host(12, "crc32_combine_op"));
     unsigned long r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -626,7 +1110,7 @@ static uint64_t tgt_crc32_z(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned long a2 = (unsigned long)tg_arg32(k, 8);
     typedef unsigned long (*fn_t)(unsigned long, void *, unsigned long);
-    fn_t fn = (fn_t)tg_z_host(13, "crc32_z");
+    fn_t fn = (fn_t)(tg_z_host(13, "crc32_z"));
     unsigned long r = fn(a0, a1, a2);
     tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0xffffffffu));
     return tg_end(k, 0);
@@ -645,7 +1129,7 @@ static uint64_t tgt_deflate(rl_ctx *c, uint8_t *mem)
     }
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_z_host(14, "deflate");
+    fn_t fn = (fn_t)(tg_z_host(14, "deflate"));
     int r = fn(a0, a1);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -668,7 +1152,7 @@ static uint64_t tgt_deflateBound(rl_ctx *c, uint8_t *mem)
     }
     unsigned long a1 = (unsigned long)tg_arg32(k, 4);
     typedef unsigned long (*fn_t)(void *, unsigned long);
-    fn_t fn = (fn_t)tg_z_host(15, "deflateBound");
+    fn_t fn = (fn_t)(tg_z_host(15, "deflateBound"));
     unsigned long r = fn(a0, a1);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -691,7 +1175,7 @@ static uint64_t tgt_deflateBound_z(rl_ctx *c, uint8_t *mem)
     }
     unsigned long a1 = (unsigned long)tg_arg32(k, 4);
     typedef unsigned long (*fn_t)(void *, unsigned long);
-    fn_t fn = (fn_t)tg_z_host(16, "deflateBound_z");
+    fn_t fn = (fn_t)(tg_z_host(16, "deflateBound_z"));
     unsigned long r = fn(a0, a1);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -720,7 +1204,7 @@ static uint64_t tgt_deflateCopy(rl_ctx *c, uint8_t *mem)
         tgi_z_stream_s(k, a1, g1, fresh ? NULL : l1);
     }
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_z_host(17, "deflateCopy");
+    fn_t fn = (fn_t)(tg_z_host(17, "deflateCopy"));
     int r = fn(a0, a1);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -746,7 +1230,7 @@ static uint64_t tgt_deflateEnd(rl_ctx *c, uint8_t *mem)
         tgi_z_stream_s(k, a0, g0, fresh ? NULL : l0);
     }
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_z_host(18, "deflateEnd");
+    fn_t fn = (fn_t)(tg_z_host(18, "deflateEnd"));
     int r = fn(a0);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -773,7 +1257,7 @@ static uint64_t tgt_deflateGetDictionary(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef int (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_z_host(19, "deflateGetDictionary");
+    fn_t fn = (fn_t)(tg_z_host(19, "deflateGetDictionary"));
     int r = fn(a0, a1, a2);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -803,7 +1287,7 @@ static uint64_t tgt_deflateInit2_(rl_ctx *c, uint8_t *mem)
     void *a6 = tg_ptr(k, g6);
     int a7 = (int)112;
     typedef int (*fn_t)(void *, int, int, int, int, int, void *, int);
-    fn_t fn = (fn_t)tg_z_host(20, "deflateInit2_");
+    fn_t fn = (fn_t)(tg_z_host(20, "deflateInit2_"));
     int r = fn(a0, a1, a2, a3, a4, a5, a6, a7);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -829,7 +1313,7 @@ static uint64_t tgt_deflateInit_(rl_ctx *c, uint8_t *mem)
     void *a2 = tg_ptr(k, g2);
     int a3 = (int)112;
     typedef int (*fn_t)(void *, int, void *, int);
-    fn_t fn = (fn_t)tg_z_host(21, "deflateInit_");
+    fn_t fn = (fn_t)(tg_z_host(21, "deflateInit_"));
     int r = fn(a0, a1, a2, a3);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -853,7 +1337,7 @@ static uint64_t tgt_deflateParams(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(void *, int, int);
-    fn_t fn = (fn_t)tg_z_host(22, "deflateParams");
+    fn_t fn = (fn_t)(tg_z_host(22, "deflateParams"));
     int r = fn(a0, a1, a2);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -879,7 +1363,7 @@ static uint64_t tgt_deflatePending(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef int (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_z_host(23, "deflatePending");
+    fn_t fn = (fn_t)(tg_z_host(23, "deflatePending"));
     int r = fn(a0, a1, a2);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -903,7 +1387,7 @@ static uint64_t tgt_deflatePrime(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(void *, int, int);
-    fn_t fn = (fn_t)tg_z_host(24, "deflatePrime");
+    fn_t fn = (fn_t)(tg_z_host(24, "deflatePrime"));
     int r = fn(a0, a1, a2);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -925,7 +1409,7 @@ static uint64_t tgt_deflateReset(rl_ctx *c, uint8_t *mem)
         tgi_z_stream_s(k, a0, g0, fresh ? NULL : l0);
     }
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_z_host(25, "deflateReset");
+    fn_t fn = (fn_t)(tg_z_host(25, "deflateReset"));
     int r = fn(a0);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -947,7 +1431,7 @@ static uint64_t tgt_deflateResetKeep(rl_ctx *c, uint8_t *mem)
         tgi_z_stream_s(k, a0, g0, fresh ? NULL : l0);
     }
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_z_host(26, "deflateResetKeep");
+    fn_t fn = (fn_t)(tg_z_host(26, "deflateResetKeep"));
     int r = fn(a0);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -972,7 +1456,7 @@ static uint64_t tgt_deflateSetDictionary(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned int a2 = (unsigned int)tg_arg32(k, 8);
     typedef int (*fn_t)(void *, void *, unsigned int);
-    fn_t fn = (fn_t)tg_z_host(27, "deflateSetDictionary");
+    fn_t fn = (fn_t)(tg_z_host(27, "deflateSetDictionary"));
     int r = fn(a0, a1, a2);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -998,7 +1482,7 @@ static uint64_t tgt_deflateTune(rl_ctx *c, uint8_t *mem)
     int a3 = (int)tg_sext(tg_arg32(k, 12), 4);
     int a4 = (int)tg_sext(tg_arg32(k, 16), 4);
     typedef int (*fn_t)(void *, int, int, int, int);
-    fn_t fn = (fn_t)tg_z_host(28, "deflateTune");
+    fn_t fn = (fn_t)(tg_z_host(28, "deflateTune"));
     int r = fn(a0, a1, a2, a3, a4);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -1022,7 +1506,7 @@ static uint64_t tgt_deflateUsed(rl_ctx *c, uint8_t *mem)
     uint32_t g1 = tg_arg32(k, 4);
     void *a1 = tg_ptr(k, g1);
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_z_host(29, "deflateUsed");
+    fn_t fn = (fn_t)(tg_z_host(29, "deflateUsed"));
     int r = fn(a0, a1);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -1037,7 +1521,7 @@ static uint64_t tgt_get_crc_table(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void * (*fn_t)(void);
-    fn_t fn = (fn_t)tg_z_host(30, "get_crc_table");
+    fn_t fn = (fn_t)(tg_z_host(30, "get_crc_table"));
     void * r = fn();
     tg_i386_set_eax(k->c, tg_copy_out(k, r, 1024));
     return tg_end(k, 0);
@@ -1056,7 +1540,7 @@ static uint64_t tgt_inflate(rl_ctx *c, uint8_t *mem)
     }
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_z_host(31, "inflate");
+    fn_t fn = (fn_t)(tg_z_host(31, "inflate"));
     int r = fn(a0, a1);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -1078,7 +1562,7 @@ static uint64_t tgt_inflateCodesUsed(rl_ctx *c, uint8_t *mem)
         tgi_z_stream_s(k, a0, g0, fresh ? NULL : l0);
     }
     typedef unsigned long (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_z_host(32, "inflateCodesUsed");
+    fn_t fn = (fn_t)(tg_z_host(32, "inflateCodesUsed"));
     unsigned long r = fn(a0);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -1107,7 +1591,7 @@ static uint64_t tgt_inflateCopy(rl_ctx *c, uint8_t *mem)
         tgi_z_stream_s(k, a1, g1, fresh ? NULL : l1);
     }
     typedef int (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_z_host(33, "inflateCopy");
+    fn_t fn = (fn_t)(tg_z_host(33, "inflateCopy"));
     int r = fn(a0, a1);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -1133,7 +1617,7 @@ static uint64_t tgt_inflateEnd(rl_ctx *c, uint8_t *mem)
         tgi_z_stream_s(k, a0, g0, fresh ? NULL : l0);
     }
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_z_host(34, "inflateEnd");
+    fn_t fn = (fn_t)(tg_z_host(34, "inflateEnd"));
     int r = fn(a0);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -1160,7 +1644,7 @@ static uint64_t tgt_inflateGetDictionary(rl_ctx *c, uint8_t *mem)
     uint32_t g2 = tg_arg32(k, 8);
     void *a2 = tg_ptr(k, g2);
     typedef int (*fn_t)(void *, void *, void *);
-    fn_t fn = (fn_t)tg_z_host(35, "inflateGetDictionary");
+    fn_t fn = (fn_t)(tg_z_host(35, "inflateGetDictionary"));
     int r = fn(a0, a1, a2);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -1186,7 +1670,7 @@ static uint64_t tgt_inflateInit2_(rl_ctx *c, uint8_t *mem)
     void *a2 = tg_ptr(k, g2);
     int a3 = (int)112;
     typedef int (*fn_t)(void *, int, void *, int);
-    fn_t fn = (fn_t)tg_z_host(36, "inflateInit2_");
+    fn_t fn = (fn_t)(tg_z_host(36, "inflateInit2_"));
     int r = fn(a0, a1, a2, a3);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -1211,7 +1695,7 @@ static uint64_t tgt_inflateInit_(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     int a2 = (int)112;
     typedef int (*fn_t)(void *, void *, int);
-    fn_t fn = (fn_t)tg_z_host(37, "inflateInit_");
+    fn_t fn = (fn_t)(tg_z_host(37, "inflateInit_"));
     int r = fn(a0, a1, a2);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -1233,7 +1717,7 @@ static uint64_t tgt_inflateMark(rl_ctx *c, uint8_t *mem)
         tgi_z_stream_s(k, a0, g0, fresh ? NULL : l0);
     }
     typedef long (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_z_host(38, "inflateMark");
+    fn_t fn = (fn_t)(tg_z_host(38, "inflateMark"));
     long r = fn(a0);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -1257,7 +1741,7 @@ static uint64_t tgt_inflatePrime(rl_ctx *c, uint8_t *mem)
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     int a2 = (int)tg_sext(tg_arg32(k, 8), 4);
     typedef int (*fn_t)(void *, int, int);
-    fn_t fn = (fn_t)tg_z_host(39, "inflatePrime");
+    fn_t fn = (fn_t)(tg_z_host(39, "inflatePrime"));
     int r = fn(a0, a1, a2);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -1279,7 +1763,7 @@ static uint64_t tgt_inflateReset(rl_ctx *c, uint8_t *mem)
         tgi_z_stream_s(k, a0, g0, fresh ? NULL : l0);
     }
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_z_host(40, "inflateReset");
+    fn_t fn = (fn_t)(tg_z_host(40, "inflateReset"));
     int r = fn(a0);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -1302,7 +1786,7 @@ static uint64_t tgt_inflateReset2(rl_ctx *c, uint8_t *mem)
     }
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_z_host(41, "inflateReset2");
+    fn_t fn = (fn_t)(tg_z_host(41, "inflateReset2"));
     int r = fn(a0, a1);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -1324,7 +1808,7 @@ static uint64_t tgt_inflateResetKeep(rl_ctx *c, uint8_t *mem)
         tgi_z_stream_s(k, a0, g0, fresh ? NULL : l0);
     }
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_z_host(42, "inflateResetKeep");
+    fn_t fn = (fn_t)(tg_z_host(42, "inflateResetKeep"));
     int r = fn(a0);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -1349,7 +1833,7 @@ static uint64_t tgt_inflateSetDictionary(rl_ctx *c, uint8_t *mem)
     void *a1 = tg_ptr(k, g1);
     unsigned int a2 = (unsigned int)tg_arg32(k, 8);
     typedef int (*fn_t)(void *, void *, unsigned int);
-    fn_t fn = (fn_t)tg_z_host(43, "inflateSetDictionary");
+    fn_t fn = (fn_t)(tg_z_host(43, "inflateSetDictionary"));
     int r = fn(a0, a1, a2);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -1371,7 +1855,7 @@ static uint64_t tgt_inflateSync(rl_ctx *c, uint8_t *mem)
         tgi_z_stream_s(k, a0, g0, fresh ? NULL : l0);
     }
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_z_host(44, "inflateSync");
+    fn_t fn = (fn_t)(tg_z_host(44, "inflateSync"));
     int r = fn(a0);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -1393,7 +1877,7 @@ static uint64_t tgt_inflateSyncPoint(rl_ctx *c, uint8_t *mem)
         tgi_z_stream_s(k, a0, g0, fresh ? NULL : l0);
     }
     typedef int (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_z_host(45, "inflateSyncPoint");
+    fn_t fn = (fn_t)(tg_z_host(45, "inflateSyncPoint"));
     int r = fn(a0);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -1416,7 +1900,7 @@ static uint64_t tgt_inflateUndermine(rl_ctx *c, uint8_t *mem)
     }
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_z_host(46, "inflateUndermine");
+    fn_t fn = (fn_t)(tg_z_host(46, "inflateUndermine"));
     int r = fn(a0, a1);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -1439,7 +1923,7 @@ static uint64_t tgt_inflateValidate(rl_ctx *c, uint8_t *mem)
     }
     int a1 = (int)tg_sext(tg_arg32(k, 4), 4);
     typedef int (*fn_t)(void *, int);
-    fn_t fn = (fn_t)tg_z_host(47, "inflateValidate");
+    fn_t fn = (fn_t)(tg_z_host(47, "inflateValidate"));
     int r = fn(a0, a1);
     if (g0) {
         tgo_z_stream_s(k, g0, a0);
@@ -1465,7 +1949,7 @@ static uint64_t tgt_uncompress(rl_ctx *c, uint8_t *mem)
     void *a2 = tg_ptr(k, g2);
     unsigned long a3 = (unsigned long)tg_arg32(k, 12);
     typedef int (*fn_t)(void *, void *, void *, unsigned long);
-    fn_t fn = (fn_t)tg_z_host(48, "uncompress");
+    fn_t fn = (fn_t)(tg_z_host(48, "uncompress"));
     int r = fn(a0, a1, a2, a3);
     for (uint32_t j = 0; a1 && j < n1; j++) {
         tg_st(k->mem + g1 + 4 * j, 4, tg_ld(a1 + 8 * j, 8));
@@ -1495,7 +1979,7 @@ static uint64_t tgt_uncompress2(rl_ctx *c, uint8_t *mem)
         tg_st(a3 + 8 * j, 8, tg_ld(k->mem + g3 + 4 * j, 4));
     }
     typedef int (*fn_t)(void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_z_host(49, "uncompress2");
+    fn_t fn = (fn_t)(tg_z_host(49, "uncompress2"));
     int r = fn(a0, a1, a2, a3);
     for (uint32_t j = 0; a1 && j < n1; j++) {
         tg_st(k->mem + g1 + 4 * j, 4, tg_ld(a1 + 8 * j, 8));
@@ -1528,7 +2012,7 @@ static uint64_t tgt_uncompress2_z(rl_ctx *c, uint8_t *mem)
         tg_st(a3 + 8 * j, 8, tg_ld(k->mem + g3 + 4 * j, 4));
     }
     typedef int (*fn_t)(void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_z_host(50, "uncompress2_z");
+    fn_t fn = (fn_t)(tg_z_host(50, "uncompress2_z"));
     int r = fn(a0, a1, a2, a3);
     for (uint32_t j = 0; a1 && j < n1; j++) {
         tg_st(k->mem + g1 + 4 * j, 4, tg_ld(a1 + 8 * j, 8));
@@ -1556,7 +2040,7 @@ static uint64_t tgt_uncompress_z(rl_ctx *c, uint8_t *mem)
     void *a2 = tg_ptr(k, g2);
     unsigned long a3 = (unsigned long)tg_arg32(k, 12);
     typedef int (*fn_t)(void *, void *, void *, unsigned long);
-    fn_t fn = (fn_t)tg_z_host(51, "uncompress_z");
+    fn_t fn = (fn_t)(tg_z_host(51, "uncompress_z"));
     int r = fn(a0, a1, a2, a3);
     for (uint32_t j = 0; a1 && j < n1; j++) {
         tg_st(k->mem + g1 + 4 * j, 4, tg_ld(a1 + 8 * j, 8));
@@ -1571,7 +2055,7 @@ static uint64_t tgt_zError(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     int a0 = (int)tg_sext(tg_arg32(k, 0), 4);
     typedef void * (*fn_t)(int);
-    fn_t fn = (fn_t)tg_z_host(52, "zError");
+    fn_t fn = (fn_t)(tg_z_host(52, "zError"));
     void * r = fn(a0);
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -1582,7 +2066,7 @@ static uint64_t tgt_zlibVersion(rl_ctx *c, uint8_t *mem)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     typedef void * (*fn_t)(void);
-    fn_t fn = (fn_t)tg_z_host(53, "zlibVersion");
+    fn_t fn = (fn_t)(tg_z_host(53, "zlibVersion"));
     void * r = fn();
     tg_i386_set_eax(k->c, tg_str_out(k, r));
     return tg_end(k, 0);
@@ -1645,4 +2129,6 @@ static const tg_fn tg_z_table[] = {
     {"zlibVersion", tgt_zlibVersion},
 };
 
-const tg_lib tg_lib_z = {"libz.so.1", 54, tg_z_table};
+static const char *const tg_z_lifted[] = {NULL};
+
+const tg_lib tg_lib_z = {"libz.so.1", 54, tg_z_table, 0, tg_z_lifted};
