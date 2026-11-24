@@ -50,6 +50,9 @@ const LAYERS: [&str; 3] = ["core", "cpus/arm64", "guests/linux"];
 /// The runtime directories an i386 program compiles.
 const LAYERS_I386: [&str; 3] = ["core", "cpus/x86", "guests/linux"];
 
+/// The runtime directories an x86-64 program compiles.
+const LAYERS_X64: [&str; 3] = ["core", "cpus/x64", "guests/linux"];
+
 /// The optimization of lifted code in a dev build (`relift run`); a release
 /// build uses [`crate::build::RELEASE_LIFTED_OPT`].
 const LIFTED_OPT: &str = "-O0";
@@ -68,7 +71,12 @@ const LINUX_LAYERS: Layers = Layers {
     cache: "linux-runtime",
     cx16: true,
     share_lifted: true,
-    skip: &["guests/linux/arch_i386.c", "guests/linux/vdso_i386.c"],
+    skip: &[
+        "guests/linux/arch_i386.c",
+        "guests/linux/vdso_i386.c",
+        "guests/linux/arch_x64.c",
+        "guests/linux/vdso_x64.c",
+    ],
     ..Layers::BASE
 };
 
@@ -86,7 +94,33 @@ const LINUX_LAYERS_I386: Layers = Layers {
     cache: "linux-runtime-i386",
     cx16: false,
     share_lifted: true,
-    skip: &["guests/linux/arch_arm64.c"],
+    skip: &[
+        "guests/linux/arch_arm64.c",
+        "guests/linux/arch_x64.c",
+        "guests/linux/vdso_x64.c",
+    ],
+    ..Layers::BASE
+};
+
+const LINUX_LAYERS_X64: Layers = Layers {
+    dirs: &LAYERS_X64,
+    lifted_inc: &["core/include", "cpus/x64/include", "guests/linux"],
+    rt_inc: &[
+        "core/include",
+        "core",
+        "cpus/x64/include",
+        "cpus/x64",
+        "guests/linux",
+    ],
+    lifted_opt: LIFTED_OPT,
+    cache: "linux-runtime-x64",
+    cx16: false,
+    share_lifted: true,
+    skip: &[
+        "guests/linux/arch_arm64.c",
+        "guests/linux/arch_i386.c",
+        "guests/linux/vdso_i386.c",
+    ],
     ..Layers::BASE
 };
 
@@ -95,6 +129,7 @@ fn layers_of(arch: relift_linux::cpu::Arch) -> &'static Layers {
     match arch {
         relift_linux::cpu::Arch::Aarch64 => &LINUX_LAYERS,
         relift_linux::cpu::Arch::I386 => &LINUX_LAYERS_I386,
+        relift_linux::cpu::Arch::X64 => &LINUX_LAYERS_X64,
     }
 }
 
@@ -121,7 +156,9 @@ pub fn is_executable(path: &Path) -> bool {
     }
     std::fs::read(path).is_ok_and(|b| {
         elf::is_elf(&b)
-            && elf::parse(&b).is_ok_and(|o| matches!(o.machine, Machine::Aarch64 | Machine::X86))
+            && elf::parse(&b).is_ok_and(|o| {
+                matches!(o.machine, Machine::Aarch64 | Machine::X86 | Machine::X86_64)
+            })
     })
 }
 
@@ -776,6 +813,9 @@ pub fn build(
                 relift_linux::cpu::Arch::I386 => {
                     emit_cold(&lift::frontend_i386(), &placed[i], i, lifted, &cdir, ui)?
                 }
+                relift_linux::cpu::Arch::X64 => {
+                    return Err("the x86-64 frontend has not landed".into());
+                }
             };
             files.extend(made.files);
             units.push(made.unit);
@@ -880,6 +920,29 @@ mod layer_tests {
         assert_ne!(
             layers_of(relift_linux::cpu::Arch::Aarch64).cache,
             LINUX_LAYERS_I386.cache
+        );
+    }
+
+    #[test]
+    fn the_x86_64_build_compiles_the_x64_layer_and_skips_the_other_architectures_files() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
+        assert!(root.join("cpus/x64/x64.c").is_file());
+        assert!(LINUX_LAYERS_X64.dirs.contains(&"cpus/x64"));
+        for s in LINUX_LAYERS_X64.skip {
+            assert!(root.join(s).is_file(), "{s}");
+        }
+        assert!(
+            !LINUX_LAYERS_X64
+                .skip
+                .iter()
+                .any(|s| s.ends_with("arch_x64.c"))
+        );
+        for other in [&LINUX_LAYERS, &LINUX_LAYERS_I386] {
+            assert!(other.skip.iter().any(|s| s.ends_with("arch_x64.c")));
+        }
+        assert_eq!(
+            layers_of(relift_linux::cpu::Arch::X64).cache,
+            LINUX_LAYERS_X64.cache
         );
     }
 

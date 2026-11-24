@@ -48,6 +48,8 @@ pub enum Machine {
     Aarch64,
     /// 32-bit x86 (i386).
     X86,
+    /// 64-bit x86 (x86-64, AMD64).
+    X86_64,
     /// Another machine, by its format's code.
     Other(u32),
 }
@@ -482,7 +484,11 @@ impl Object {
     pub fn data_pointers(&self) -> Vec<u64> {
         let mut out = Vec::new();
         let w = self.word_size.bytes();
-        let step = if self.machine == Machine::X86 { 1 } else { 4 };
+        let step = if matches!(self.machine, Machine::X86 | Machine::X86_64) {
+            1
+        } else {
+            4
+        };
         for s in self.segments.iter().filter(|s| !s.perm.exec) {
             let mut a = s.addr.next_multiple_of(w);
             while let Some(end) = a.checked_add(w)

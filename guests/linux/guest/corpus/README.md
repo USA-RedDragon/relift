@@ -60,3 +60,16 @@ record.sh <out-dir>` runs each build natively, since this PC's kernel runs
 32-bit programs, and writes `expected.i386.stdout` and `expected.i386.exit`;
 `check.sh` with the same `TARGET` compares against those. The aarch64
 expected files are never touched.
+
+## x86-64
+
+`TARGET=x86_64-linux-musl sh build.sh <out-dir>` builds the same programs for
+x86-64 (`zig cc -target x86_64-linux-musl -static`; Go with `GOARCH=amd64`),
+skipping those with an `aarch64_only` or `i386_only` file and adding those
+with an `x86_64_only` file (`x86_64_syscall`, `x86_64_signals`: the `syscall`
+instruction with six arguments and its clobbers, arch_prctl and the FS and GS
+bases, and the rt signal frame with the FP state). `sh record_x64.sh
+<out-dir>` runs each build natively, since this PC is an x86-64 machine, and
+writes `expected.x86_64.stdout` and `expected.x86_64.exit`; `check.sh` with
+the same `TARGET` compares against those. The other architectures' expected
+files are never touched.

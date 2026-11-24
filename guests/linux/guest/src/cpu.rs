@@ -83,6 +83,8 @@ pub enum Arch {
     Aarch64,
     /// 32-bit x86, the kernel's `i386` ABI (`int 0x80`, `sysenter`).
     I386,
+    /// 64-bit x86, the kernel's `x86_64` ABI (`syscall`).
+    X64,
 }
 
 impl Arch {
@@ -91,6 +93,7 @@ impl Arch {
         match machine {
             relift_objfile::Machine::Aarch64 => Some(Arch::Aarch64),
             relift_objfile::Machine::X86 => Some(Arch::I386),
+            relift_objfile::Machine::X86_64 => Some(Arch::X64),
             _ => None,
         }
     }
@@ -100,6 +103,7 @@ impl Arch {
         match self {
             Arch::Aarch64 => relift_objfile::Machine::Aarch64,
             Arch::I386 => relift_objfile::Machine::X86,
+            Arch::X64 => relift_objfile::Machine::X86_64,
         }
     }
 
@@ -108,6 +112,7 @@ impl Arch {
         match self {
             Arch::Aarch64 => "aarch64",
             Arch::I386 => "i386",
+            Arch::X64 => "x86_64",
         }
     }
 
@@ -117,6 +122,7 @@ impl Arch {
         match self {
             Arch::Aarch64 => 0x4000_0000,
             Arch::I386 => 0x5655_5000,
+            Arch::X64 => 0x4000_0000,
         }
     }
 
@@ -126,6 +132,7 @@ impl Arch {
         match self {
             Arch::Aarch64 => 1 << 36,
             Arch::I386 => 0xc000_0000,
+            Arch::X64 => 1 << 36,
         }
     }
 
@@ -135,6 +142,7 @@ impl Arch {
         match self {
             Arch::Aarch64 => cpu.hwcap(),
             Arch::I386 => I386_CPUID_EDX,
+            Arch::X64 => X64_CPUID_EDX,
         }
     }
 }
@@ -160,6 +168,11 @@ pub const I386_CPUID_EDX: u64 = (1 << 0)
     | (1 << 24)
     | (1 << 25)
     | (1 << 26);
+
+/// `CPUID.1:EDX` of the x86-64 CPU, which is what `AT_HWCAP` carries there:
+/// the same feature bits as the i386 CPU (x86-64 requires FPU, TSC, MSR,
+/// PAE, CX8, CMOV, FXSR, SSE and SSE2).
+pub const X64_CPUID_EDX: u64 = I386_CPUID_EDX;
 
 /// `AT_HWCAP` bits and the features (all of them) each one needs.
 const HWCAP: &[(u32, &[&str])] = &[
@@ -272,7 +285,7 @@ mod tests {
     #[test]
     fn an_architecture_maps_to_its_machine_and_back() {
         use relift_objfile::Machine;
-        for a in [Arch::Aarch64, Arch::I386] {
+        for a in [Arch::Aarch64, Arch::I386, Arch::X64] {
             assert_eq!(Arch::of(a.machine()), Some(a));
         }
         assert_eq!(Arch::of(Machine::Other(8)), None);
