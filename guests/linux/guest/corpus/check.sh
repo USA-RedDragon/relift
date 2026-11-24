@@ -14,7 +14,8 @@
 # imports with SYSROOT, the arm64 root file system or toolchain sysroot that
 # holds its libraries (default: the sysroot of AARCH64_GCC,
 # aarch64-linux-gnu-gcc), plus the program's `etc` directory when it has
-# one. Exit status 1 when any differs.
+# one. TARGET=x86-linux-musl checks the i386 builds against expected.i386.*
+# (record_i386.sh). Exit status 1 when any differs.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 out=${1:?usage: check.sh OUT_DIR WORK_DIR [NAME[.VARIANT]...]}
@@ -27,6 +28,10 @@ if [ $# -eq 0 ]; then
     list=$(ls "$out" | grep -E '\.(static|pie|gnu|dyn)$')
 else
     list=$*
+fi
+sfx=
+if [ "${TARGET:-}" != "" ] && [ "${TARGET#x86-linux}" != "$TARGET" ]; then
+    sfx=.i386
 fi
 modes=${RELIFT_CHECK_MODES:-auto trampoline cold}
 failed=0
@@ -79,10 +84,10 @@ for b in $list; do
     mkdir -p "$tmp"
     (cd "$tmp" && env TMPDIR="$tmp" $envs "$exe" "$@" >"$proj/stdout" 2>"$proj/stderr")
     code=$?
-    if cmp -s "$proj/stdout" "$dir/expected.stdout" && [ "$code" = "$(cat "$dir/expected.exit")" ]; then
+    if cmp -s "$proj/stdout" "$dir/expected$sfx.stdout" && [ "$code" = "$(cat "$dir/expected$sfx.exit")" ]; then
         echo "ok   $tag"
     else
-        echo "FAIL $tag: exit $code, expected $(cat "$dir/expected.exit"); diff $proj/stdout $dir/expected.stdout"
+        echo "FAIL $tag: exit $code, expected $(cat "$dir/expected$sfx.exit"); diff $proj/stdout $dir/expected$sfx.stdout"
         failed=1
     fi
 done

@@ -48,6 +48,8 @@ static const rl_guest_desc linux_guest = {
     .tick_hz = 1000000000,
 };
 
+static uint16_t tls_selector(unsigned n);
+
 static uint64_t vdso(void) { return lx.prog ? lx.prog->vdso_base : 0; }
 
 static rl_x86_regs get_regs(const rl_ctx *c)
@@ -64,6 +66,39 @@ int lx_arch_vm_init(rl_vm *vm) { return rl_vm_init_size(vm, 1ull << 32, 0); }
 void lx_arch_install_hooks(void) { rl_x86_set_safepoint_hook(lx_safepoint); }
 
 bool lx_arch_trampoline(void) { return rl_x86_trampoline(); }
+
+int rl_x86_load_seg(rl_ctx *c, unsigned seg, uint16_t sel)
+{
+    rl_x86_regs r = get_regs(c);
+    uint32_t base = 0;
+    bool tls = false;
+    for (unsigned n = 0; n < I386_TLS_COUNT; n++)
+        if (sel == tls_selector(n)) {
+            tls = (r.tls_used & (1u << n)) != 0;
+            base = tls ? r.tls_base[n] : 0;
+            if (!tls)
+                return -1;
+        }
+    bool flat = sel == 0 || sel == 0x23 || sel == 0x2b;
+    if (!tls && !flat)
+        return -1;
+    switch (seg) {
+    case 0: r.es = sel; break;
+    case 2: r.ss = sel; break;
+    case 3: r.ds = sel; break;
+    case 4:
+        r.fs = sel;
+        r.fs_base = base;
+        break;
+    case 5:
+        r.gs = sel;
+        r.gs_base = base;
+        break;
+    default: return -1;
+    }
+    rl_x86_regs_set(c, &r);
+    return 0;
+}
 
 int lx_arch_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry) { return rl_x86_call_guest(c, mem, (uint32_t)entry); }
 
@@ -323,6 +358,7 @@ uint64_t lx_arch_frame_restore(rl_ctx *c, uint8_t *mem, uint64_t frame, uint64_t
     uint32_t eip = rd32(sc + I386_SC_EIP);
     r.eflags = (r.eflags & ~I386_EFLAGS_USER) | (rd32(sc + I386_SC_EFLAGS) & I386_EFLAGS_USER);
     r.gs_base = base_for_gs(&r, r.gs);
+    r.fs_base = base_for_gs(&r, r.fs);
     uint32_t fp = rd32(sc + I386_SC_FPSTATE);
     if (fp) {
         uint8_t fx[512];

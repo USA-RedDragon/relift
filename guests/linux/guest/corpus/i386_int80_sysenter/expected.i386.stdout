@@ -1,0 +1,13 @@
+AT_SYSINFO present 1
+int80 write
+int80 write returned 12
+getpid same 1
+bad fd -9
+unknown call -38
+sysenter write
+sysenter write returned 15
+sysenter getpid same 1
+sysenter bad fd -9
+sysenter gettimeofday 0
+sysenter six-arg mmap2 ok 1
+sysenter munmap 0

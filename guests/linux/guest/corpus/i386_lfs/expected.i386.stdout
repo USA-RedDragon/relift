@@ -1,0 +1,14 @@
+open ok 1
+ftruncate 0
+size 5368709120 is_reg 1
+lseek 4294967306
+write 6
+tell 4294967312
+pread 6
+data past4g
+pwrite 4
+end 5368709120
+seek back 5368709116
+tail tail
+seek negative -1
+stat size 5368709120 blocks small 1

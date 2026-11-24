@@ -3,6 +3,9 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 out=${1:?usage: record.sh OUT_DIR [NAME...]}
 shift
+if [ "${TARGET:-}" != "" ] && [ "${TARGET#x86-linux}" != "$TARGET" ]; then
+    exec sh "$here/record_i386.sh" "$out" "$@"
+fi
 lock=${RELIFT_ADB_LOCK:-${XDG_RUNTIME_DIR:-$out}/relift-adb.lock}
 remote=/data/local/tmp/relift-elf
 sysroot=${SYSROOT:-$("${AARCH64_GCC:-aarch64-linux-gnu-gcc}" -print-sysroot 2>/dev/null || true)}
