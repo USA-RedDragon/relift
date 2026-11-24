@@ -1235,7 +1235,7 @@ static float row_height(const row *r, float w, float k)
     int tl = wrap(r->title, 40, w - rr - lx, k, l, LINES_MAX);
     if (tl < 1)
         tl = 1;
-    int sl = wrap(r->sub, 30, w - 44 - lx, k, l, LINES_MAX) + wrap(r->sub2, 30, w - 44 - lx, k, l, LINES_MAX);
+    int sl = wrap(r->sub, 30, w - (r->kind == K_BOOL ? 170 : 44) - lx, k, l, LINES_MAX) + wrap(r->sub2, 30, w - (r->kind == K_BOOL ? 170 : 44) - lx, k, l, LINES_MAX);
     float cy = 56 + (float)(tl - 1) * 46;
     for (int i = 0; i < sl; i++)
         cy += i == 0 ? 48 : 40;
@@ -1578,7 +1578,7 @@ static void draw_row(const dc *d, const row *r, int index, bool focus)
     const char *subs[2] = { r->sub, r->sub2 };
     bool first = true;
     for (int s = 0; s < 2; s++) {
-        int sl = wrap(subs[s], 30, x + w - 44 - lx, k, l, LINES_MAX);
+        int sl = wrap(subs[s], 30, x + w - (r->kind == K_BOOL ? 170 : 44) - lx, k, l, LINES_MAX);
         for (int i = 0; i < sl; i++) {
             cy += first ? 48 : 40;
             first = false;
