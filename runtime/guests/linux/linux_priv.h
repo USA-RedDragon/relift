@@ -273,6 +273,18 @@ bool lx_thunk_lib_wrapped(const char *soname);
 /** @brief Applies READ_IMPLIES_EXEC to a protection: PROT_READ also grants PROT_EXEC when the program's personality says so. */
 uint32_t lx_prot_implied(uint32_t prot);
 
+/**
+ * @brief A page-aligned range of n bytes (rounded up to pages) of guest
+ * memory that a host mapping may be placed into: the host address is
+ * rl_mem_base() + the result, and a host mmap(MAP_FIXED) of the same size
+ * there (Vulkan's VK_EXT_map_memory_placed) becomes what the guest sees at
+ * that address. 0 when out of space. The range is reserved in the guest's
+ * mmap area, so the guest's own mmap never hands it out.
+ */
+uint32_t tg_guest_range(size_t n);
+/** @brief Returns a range from tg_guest_range (placed mappings first unmapped or not: the pages go back to zeroed guest memory). */
+void tg_guest_range_free(uint32_t g, size_t n);
+
 int64_t lx_sys_brk(rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 int64_t lx_sys_mmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 int64_t lx_sys_munmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6]);

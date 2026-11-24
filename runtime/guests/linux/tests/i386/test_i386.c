@@ -17,6 +17,8 @@
 #include "vdso_i386.h"
 
 #include <stdlib.h>
+#include <sys/mman.h>
+#include <unistd.h>
 #include <string.h>
 
 enum { IMG = 0x08048000, VDSO = 0x0804c000, THUNKS = 0x0804d000 };
@@ -97,7 +99,7 @@ static rl_x86_regs *mock_regs(rl_ctx *c)
 }
 
 /** @brief Writes the shadow registers the test changed back to c. */
-static void sync(rl_ctx *c) { rl_x86_regs_set(c, &shadow); }
+static void regs_put(rl_ctx *c) { rl_x86_regs_set(c, &shadow); }
 
 static uint8_t *at(uint64_t a) { return rl_mem_base() + a; }
 
@@ -128,7 +130,7 @@ static int64_t call(rl_ctx *c, bool sysenter, uint32_t nr, uint32_t a0, uint32_t
     r->esi = a3;
     r->edi = a4;
     r->ebp = a5;
-    sync(c);
+    regs_put(c);
     int rc = sysenter ? rl_sysenter(c, rl_mem_base()) : rl_int80(c, rl_mem_base());
     return rc == RL_PENDING ? INT64_MIN : result(c);
 }
@@ -209,7 +211,7 @@ TEST(int_0x80_and_sysenter_give_the_same_results)
     uint32_t sp = mock_regs(c)->esp;
     wr32(sp - 64, 0x1234);
     mock_regs(c)->ebp = (uint32_t)(sp - 64);
-    sync(c);
+    regs_put(c);
     put_str(0x08049000, "x");
     int64_t r = call(c, true, I386_mmap2, 0, L_PAGE, L_PROT_READ | L_PROT_WRITE, L_MAP_PRIVATE | L_MAP_ANONYMOUS, 0xffffffffu, 0);
     CHECK(r > 0 && r < (int64_t)(1ull << 32));
@@ -317,7 +319,7 @@ TEST(clone_registers_give_the_child_zero_its_stack_and_its_own_tls_entry)
     cur->esp = 0xbfff0000u;
     cur->eip = IMG + 0x200;
     cur->eax = 77;
-    sync(c);
+    regs_put(c);
     uint32_t desc[4] = { 0xffffffffu, 0x0805f000, 0xfffff, 0x51 };
     memcpy(at(0x08049000), desc, 16);
     struct rl_thread *rt = rl_thread_alloc();
@@ -402,7 +404,7 @@ static uint64_t rt_handler(rl_ctx *c, uint8_t *mem)
     wr32(seen_uc + I386_UC_MCONTEXT + I386_SC_EAX, 0x4242);
     wr32(seen_uc + I386_UC_MCONTEXT + I386_SC_EIP, rd32(seen_uc + I386_UC_MCONTEXT + I386_SC_EIP));
     r->eax = I386_rt_sigreturn;
-    sync(c);
+    regs_put(c);
     rl_int80(c, mem);
     return RL_PENDING;
 }
@@ -418,7 +420,7 @@ TEST(an_rt_signal_frame_has_the_kernel_layout_and_sigreturn_restores_the_registe
     rl_x86_regs *r = mock_regs(c);
     r->gs = 0x63;
     r->eip = IMG + 0x150;
-    sync(c);
+    regs_put(c);
     uint32_t sp0 = r->esp;
     sys(c, I386_tgkill, (uint32_t)lx.pid, (uint32_t)lx_cur()->tid, L_SIGUSR1, 0, 0, 0);
     CHECK_EQ(seen_sig, L_SIGUSR1);
@@ -442,7 +444,7 @@ static uint64_t old_handler(rl_ctx *c, uint8_t *mem)
     seen_ret = rd32(r->esp);
     seen_sig = rd32(r->esp + 4);
     r->eax = I386_sigreturn;
-    sync(c);
+    regs_put(c);
     rl_int80(c, mem);
     return RL_PENDING;
 }
@@ -456,7 +458,7 @@ TEST(a_plain_handler_gets_the_old_frame_and_the_vdso_sigreturn)
     CHECK_EQ(sys(c, I386_rt_sigaction, L_SIGUSR2, 0x08049000, 0, 8, 0, 0), 0);
     CHECK_EQ(rl_dispatch_set(IMG + 0x200, old_handler), 0);
     mock_regs(c)->eax = 99;
-    sync(c);
+    regs_put(c);
     seen_sig = 0;
     CHECK_EQ(sys(c, I386_tgkill, (uint32_t)lx.pid, (uint32_t)lx_cur()->tid, L_SIGUSR2, 0, 0, 0), 0);
     CHECK_EQ(seen_sig, L_SIGUSR2);
@@ -601,7 +603,7 @@ TEST(a_call_to_a_wrapped_zlib_slot_runs_the_host_library_on_guest_memory)
     wr32(sp + 8, 0x08049000);
     wr32(sp + 12, 10);
     mock_regs(c)->esp = sp;
-    sync(c);
+    regs_put(c);
     uint64_t back = fn(c, rl_mem_base());
     CHECK_EQ(back, 0x0badc0de);
     CHECK_EQ(mock_regs(c)->esp, sp + 4);
@@ -652,7 +654,7 @@ TEST(a_split_library_binds_wrapped_names_to_slots_and_lifted_names_to_the_guests
     uint32_t sp = mock_regs(c)->esp - 32;
     wr32(sp, 0x0badc0de);
     mock_regs(c)->esp = sp;
-    sync(c);
+    regs_put(c);
     CHECK(rl_dispatch_find(wrapped) != NULL);
     CHECK_EQ(rl_dispatch_find(wrapped)(c, rl_mem_base()), 0x0badc0de);
     CHECK_EQ(thunk_calls, 1000);
@@ -690,4 +692,37 @@ TEST(a_program_with_a_preload_gets_ld_preload_in_its_environment)
         if (strcmp((char *)at(rd32(env)), "LD_PRELOAD=/lib/relift-thunks-d.so") == 0)
             found = true;
     CHECK(found);
+}
+
+TEST(a_guest_range_takes_a_host_mapping_placed_into_it_and_returns_to_zeroed_guest_memory)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint32_t g = tg_guest_range(3 * L_PAGE + 1);
+    CHECK(g != 0);
+    CHECK_EQ(g % L_PAGE, 0);
+    CHECK(lx_ok(g, 4 * L_PAGE, RL_VM_W));
+    CHECK(g + 4ull * L_PAGE <= lx.stack_lo);
+    int64_t other = sys(c, I386_mmap2, 0, L_PAGE, L_PROT_READ | L_PROT_WRITE, L_MAP_PRIVATE | L_MAP_ANONYMOUS, 0xffffffffu, 0);
+    CHECK(other > 0 && ((uint64_t)other + L_PAGE <= g || (uint64_t)other >= g + 4ull * L_PAGE));
+    int fd = memfd_create("placed", 0);
+    CHECK(fd >= 0);
+    CHECK_EQ(ftruncate(fd, 4 * L_PAGE), 0);
+    uint8_t *shared = mmap(NULL, 4 * L_PAGE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    CHECK(shared != MAP_FAILED);
+    memcpy(shared, "from the driver", 16);
+    void *placed = mmap(at(g), 4 * L_PAGE, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0);
+    CHECK(placed == (void *)at(g));
+    CHECK(memcmp(at(g), "from the driver", 16) == 0);
+    memcpy(at(g) + L_PAGE, "guest wrote", 12);
+    CHECK(memcmp(shared + L_PAGE, "guest wrote", 12) == 0);
+    tg_guest_range_free(g, 3 * L_PAGE + 1);
+    CHECK(!lx_ok(g, 1, RL_VM_R));
+    uint32_t again = tg_guest_range(L_PAGE);
+    CHECK(again != 0);
+    for (int i = 0; i < 16; i++)
+        CHECK_EQ(at(again)[i], 0);
+    tg_guest_range_free(again, L_PAGE);
+    munmap(shared, 4 * L_PAGE);
+    close(fd);
 }
