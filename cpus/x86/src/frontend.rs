@@ -114,6 +114,10 @@ impl Frontend for X86 {
         "NULL"
     }
 
+    fn preempt_resume_fn(&self) -> &'static str {
+        "rl_x86_preempt_resume"
+    }
+
     fn preempt_clock(&self) -> Option<&'static str> {
         Some("c->time")
     }
