@@ -1190,8 +1190,14 @@ static const rl_menu_host g_menu_host = {
 /** @brief When Minus and Plus (Back and Start) went down together on a pad, 0 when they are not both held. */
 static uint64_t g_combo_ns;
 
+/** @brief Whether the pause sheet's hotkeys (F1, the pad's Guide button, F2, F11, the Minus+Plus hold) take input from the
+ * program: only a game offers them (`game` in relift.toml, rl_app_is_game). An application keeps all its input. */
+static bool hotkeys_on(void) { return rl_app_is_game() != 0; }
+
 static void menu_toggle(void)
 {
+    if (!hotkeys_on() && rl_menu_state() == RL_MENU_CLOSED)
+        return;
     if (rl_warmup_active() && rl_warmup_blocking())
         return;
     if (rl_menu_state() == RL_MENU_CLOSED)
@@ -1212,6 +1218,8 @@ static bool menu_event(const SDL_Event *e)
     switch (e->type) {
     case SDL_EVENT_KEY_DOWN: {
         SDL_Keycode k = e->key.key;
+        if (!hotkeys_on() && !open)
+            return false;
         if (k == SDLK_F1 && !e->key.repeat) {
             menu_toggle();
             return true;
@@ -1263,10 +1271,10 @@ static bool menu_event(const SDL_Event *e)
         return true;
     }
     case SDL_EVENT_KEY_UP:
-        return open || e->key.key == SDLK_F1 || e->key.key == SDLK_F11;
+        return open || (hotkeys_on() && (e->key.key == SDLK_F1 || e->key.key == SDLK_F11));
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
         int b = e->gbutton.button;
-        if (b == SDL_GAMEPAD_BUTTON_GUIDE) {
+        if (b == SDL_GAMEPAD_BUTTON_GUIDE && (hotkeys_on() || open)) {
             menu_toggle();
             return true;
         }
@@ -1449,7 +1457,7 @@ static void menu_combo(void)
         g_combo_ns = now;
     else if (g_combo_ns != 1 && now - g_combo_ns >= 1000000000ull) {
         g_combo_ns = 1;
-        if (rl_menu_state() == RL_MENU_CLOSED)
+        if (rl_menu_state() == RL_MENU_CLOSED && hotkeys_on())
             rl_menu_open(RL_MENU_PAUSE, false);
     }
 }
