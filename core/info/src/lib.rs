@@ -383,6 +383,9 @@ pub struct SettingUi {
     /// One short line in player words under the label; empty for none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub help: String,
+    /// The guests whose games show it (such as `switch`); empty for every guest.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guests: Vec<String>,
 }
 
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {

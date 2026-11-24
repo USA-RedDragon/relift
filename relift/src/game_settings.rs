@@ -103,6 +103,11 @@ pub fn runtime_ui(key: &str) -> SettingUi {
         hosts: v(hosts),
         scope,
         help: help.into(),
+        guests: Vec::new(),
+    };
+    let switch = |mut u: SettingUi| {
+        u.guests = vec!["switch".into()];
+        u
     };
     match key {
         "video.frame_limit" => ui(
@@ -177,7 +182,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
         "menu.script" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "present.capture" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "video" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
-        "language" => ui(
+        "language" => switch(ui(
             Audience::Player,
             "Console",
             30,
@@ -186,7 +191,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             "The language of the game's name in the window title",
             &[],
             &[],
-        ),
+        )),
         "video.present_mode" => ui(
             Audience::Player,
             "Graphics",
@@ -231,7 +236,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
             &[],
         ),
-        "gpu.math" => ui(
+        "gpu.math" => switch(ui(
             Audience::Player,
             "Graphics",
             40,
@@ -243,7 +248,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "The same picture as the console",
                 "Faster on most GPUs. The picture may differ slightly from the console's",
             ],
-        ),
+        )),
         "picture.upscaler" => ui(
             Audience::Player,
             "Picture",
@@ -1718,6 +1723,7 @@ fn ui_fields(t: &toml::Table, kind: &SettingKind, what: &str) -> Result<SettingU
         hosts,
         scope: Scope::Game,
         help: text(t, "help", what)?,
+        guests: Vec::new(),
     })
 }
 

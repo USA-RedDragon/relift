@@ -136,6 +136,11 @@ RL_RUNTIME_API bool rl_menu_toggle_console_mode(void);
 
 /** @brief Tests: the current view's title and its rows' titles (at most max, 128 bytes each); returns the count. */
 RL_RUNTIME_API uint32_t rl_menu_test_rows(char *title, size_t title_size, char (*rows)[128], uint32_t max);
+/**
+ * @brief Tests: the Next start pill of the row titled title on the view now: 0 muted (no change waiting), 1 amber (a
+ * change waits for the next start), -1 none.
+ */
+RL_RUNTIME_API int rl_menu_test_next_start(const char *title);
 /** @brief Tests: the focused row's index in the content (-1 when the page list has the focus). */
 RL_RUNTIME_API int rl_menu_test_focus(void);
 /** @brief Tests: forgets everything. */

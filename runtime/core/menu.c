@@ -61,7 +61,7 @@ enum kind {
     K_HERO
 };
 
-enum pillkind { P_NEXT, P_ALL, P_USE, P_DEFAULT };
+enum pillkind { P_NEXT, P_ALL, P_USE, P_DEFAULT, P_PENDING };
 
 typedef struct row {
     int kind;
@@ -164,9 +164,26 @@ static void after(void)
 
 /* ---- the registry, read for the screen */
 
+/** @brief Whether the guest of this run is one of list's comma separated ids (an unknown guest matches none). */
+static bool guest_in(const char *list)
+{
+    const char *me = rl_report_info_value("guest");
+    if (!me)
+        return false;
+    size_t n = strlen(me);
+    for (const char *id = list, *e; *id; id = *e ? e + 1 : e) {
+        e = strchr(id, ',');
+        if (!e)
+            e = id + strlen(id);
+        if ((size_t)(e - id) == n && !strncmp(id, me, n))
+            return true;
+    }
+    return false;
+}
+
 static bool shown_here(const rl_setting_def *d)
 {
-    return d && (!d->hosts || (d->hosts & g.host_bit));
+    return d && (!d->hosts || (d->hosts & g.host_bit)) && (!d->guests || !*d->guests || guest_in(d->guests));
 }
 
 /** @brief The pages of the sidebar in the mockups' order; others the schema names come before Advanced. */
@@ -177,28 +194,36 @@ static const char *parent_of(const char *page)
     return page && !strcmp(page, "On-screen controller") ? "Controls" : NULL;
 }
 
+static int page_rows(const char *page, struct row *rows, int max);
+
+/** @brief A page's line in the list of pages: the labels of its first rows, from what this game shows there. */
 static const char *sub_of(const char *page)
 {
+    static char out[160];
     static const struct {
         const char *p, *s;
-    } t[] = {
-        { "Graphics", "Sync, shader math, console mode" },
-        { "Picture", "Upscaler, anti-aliasing, scaling" },
-        { "Screens", "Layout, displays, scaling" },
-        { "Sound", "Volume, output" },
-        { "Controls", "Keys and controllers" },
-        { "Network", "Local wireless play" },
-        { "Storage", "Saves and game data" },
-        { "Advanced", "For troubleshooting" },
-        { "Console", "Language" },
-        { "About", "Version, licenses" },
-    };
-    if (!strcmp(page, "Graphics") && !rl_settings_def("system.console_mode"))
-        return "Sync, shader math, frame limit";
-    for (size_t i = 0; i < sizeof t / sizeof t[0]; i++)
-        if (!strcmp(t[i].p, page))
-            return t[i].s;
-    return g.host_bit == RL_HOST_ANDROID && !strcmp(page, "Game data") ? "Import, check, delete" : "";
+    } fixed[] = { { "Controls", "Keys and controllers" }, { "About", "Version, licenses" },
+                  { "Advanced", "For troubleshooting" } };
+    for (size_t i = 0; i < sizeof fixed / sizeof fixed[0]; i++)
+        if (!strcmp(fixed[i].p, page))
+            return fixed[i].s;
+    static struct row rows[64];
+    int n = page_rows(page, rows, 64), k = 0;
+    out[0] = 0;
+    for (int i = 0; i < n && k < 3; i++) {
+        if (!rows[i].title[0])
+            continue;
+        char low[128];
+        snprintf(low, sizeof low, "%s", rows[i].title);
+        if (k && low[0] >= 'A' && low[0] <= 'Z' && !(low[1] >= 'A' && low[1] <= 'Z'))
+            low[0] = (char)(low[0] - 'A' + 'a');
+        size_t len = strlen(out);
+        if (len + strlen(low) + 2 >= 46)
+            break;
+        snprintf(out + len, sizeof out - len, "%s%s", k ? ", " : "", low);
+        k++;
+    }
+    return out;
 }
 
 /** @brief The page a setting shows on (NULL for none): the Advanced page for advanced ones. */
@@ -274,6 +299,42 @@ static int choice_index(const rl_setting_def *d, const char *v)
         if (!strcmp(d->choices[i], v))
             return (int)i;
     return -1;
+}
+
+/** @brief The value each next-start setting had when the menu first looked (the value the running game started with,
+ * since only the menu changes settings while a game runs). */
+#define STARTS_MAX 96
+static struct {
+    const rl_setting_def *d;
+    char v[128];
+} g_starts[STARTS_MAX];
+static int g_nstarts;
+
+/** @brief Whether d (a next-start setting) now differs from what the game started with. */
+static bool pending_change(const rl_setting_def *d)
+{
+    char now[128];
+    rl_setting_text(d->key, RL_SOURCE_ENV, now, sizeof now);
+    for (int i = 0; i < g_nstarts; i++)
+        if (g_starts[i].d == d)
+            return strcmp(g_starts[i].v, now) != 0;
+    if (g_nstarts < STARTS_MAX) {
+        g_starts[g_nstarts].d = d;
+        snprintf(g_starts[g_nstarts].v, sizeof g_starts[0].v, "%s", now);
+        g_nstarts++;
+    }
+    return false;
+}
+
+/** @brief Notes the start value of every next-start setting (before the menu changes any). */
+static void note_starts(void)
+{
+    size_t n = rl_settings_count();
+    for (size_t i = 0; i < n; i++) {
+        const rl_setting_def *d = rl_settings_def_at(i);
+        if (d && d->apply == RL_APPLY_START)
+            pending_change(d);
+    }
 }
 
 static bool all_layer(void)
@@ -364,7 +425,7 @@ static void setting_row(row *r, const rl_setting_def *d)
     if (d->scope == RL_SCOPE_DEVICE && all_layer())
         add_pill(r, P_ALL);
     if (d->apply == RL_APPLY_START && !g.launcher)
-        add_pill(r, P_NEXT);
+        add_pill(r, pending_change(d) ? P_PENDING : P_NEXT);
 }
 
 typedef struct entry {
@@ -1298,10 +1359,11 @@ static void add_hit(const dc *d, float x, float y, float w, float h, int kind, i
 
 static float pill(const dc *d, float x, float y, int kind)
 {
-    static const char *const words[] = { "Next start", "All games", "In use now", "Default" };
+    static const char *const words[] = { "Next start", "All games", "In use now", "Default", "Next start" };
     const pal *c = d->c;
-    uint32_t bg = kind == P_NEXT ? c->amber : kind == P_USE ? c->green : c->acc;
-    uint32_t fg = kind == P_NEXT ? c->onamber : kind == P_USE ? c->ongreen : c->onacc;
+    /* Next start: muted until the setting has a change waiting for the next start, then amber */
+    uint32_t bg = kind == P_NEXT ? c->card2 : kind == P_PENDING ? c->amber : kind == P_USE ? c->green : c->acc;
+    uint32_t fg = kind == P_NEXT ? c->sub : kind == P_PENDING ? c->onamber : kind == P_USE ? c->ongreen : c->onacc;
     float w = tw(words[kind], 26, true, d->k) + 36;
     rect(d, x, y, w, 48, 24, bg, 1, 0, 0);
     text(d, x + w / 2, y + 24, words[kind], 26, fg, AC, true);
@@ -1461,11 +1523,14 @@ static void draw_row(const dc *d, const row *r, int index, bool focus)
     }
     case K_HERO: {
         rect(d, x, y, w, 240, 28, c->card, 1, 0, 0);
-        icon(d, x + 40, y + 40, 160);
-        text(d, x + 240, y + 80, g.name, 44, c->text, AL, true);
+        float hx = g.icon ? x + 240 : x + 44;
+        if (g.icon)
+            icon(d, x + 40, y + 40, 160);
+        text(d, hx, y + 80, g.name, 44, c->text, AL, true);
         if (*g.line)
-            text(d, x + 240, y + 140, g.line, 30, c->sub, AL, false);
-        text(d, x + 240, y + 186, "Name and icon from the game's own data", 28, c->sub, AL, false);
+            text(d, hx, y + 140, g.line, 30, c->sub, AL, false);
+        text(d, hx, y + 186, g.icon ? "Name and icon from the game's own data" : "Name from the game's own data", 28,
+             c->sub, AL, false);
         return;
     }
     case K_SLIDER: {
@@ -1583,8 +1648,16 @@ static void draw_pause(float k, float uw, float uh)
 {
     pitem it[6];
     int n = pause_items(it);
-    float w = 1000, h = 230 + (float)n * 140 + 40;
-    float need = h + 220;
+    /* the hint lines inside the sheet, under its buttons: one line, or two where they do not fit across */
+    static const char *const h1[] = { "F1", "or Home button opens this" };
+    static const char *const h2[] = { "Minus + Plus", "held 1 second, on pads with no Home button" };
+    float w = 1000;
+    float l1 = tw(h1[0], 28, true, k) + 28 + 12 + tw(h1[1], 28, false, k);
+    float l2 = tw(h2[0], 28, true, k) + 28 + 12 + tw(h2[1], 28, false, k);
+    bool one = l1 + 40 + l2 <= w - 100;
+    float hint_h = g.keyboard ? (one ? 70 : 120) : 0;
+    float h = 230 + (float)n * 140 + 40 + hint_h;
+    float need = h + 80;
     if (need * k > (float)g.h) {
         k = (float)g.h / need;
         uw = (float)g.w / k;
@@ -1605,12 +1678,14 @@ static void draw_pause(float k, float uw, float uh)
         add_hit(&d, x + 80, yy - 55, w - 160, 110, H_PAUSE, i);
     }
     if (g.keyboard) {
-        static const char *const h1[] = { "F1", "or Home button opens this", "Minus + Plus",
-                                          "held 1 second, on pads with no Home button" };
-        float tot = 0;
-        for (int i = 0; i < 4; i += 2)
-            tot += tw(h1[i], 28, true, k) + 28 + 12 + tw(h1[i + 1], 28, false, k) + 40;
-        hints(&d, uw / 2 - tot / 2, y + h + 70, h1, 4);
+        float hy = y + 230 + (float)n * 140 - 30;
+        if (one) {
+            hints(&d, uw / 2 - (l1 + 40 + l2) / 2, hy, h1, 2);
+            hints(&d, uw / 2 - (l1 + 40 + l2) / 2 + l1 + 40, hy, h2, 2);
+        } else {
+            hints(&d, uw / 2 - l1 / 2, hy, h1, 2);
+            hints(&d, uw / 2 - l2 / 2, hy + 50, h2, 2);
+        }
     }
 }
 
@@ -1628,7 +1703,7 @@ static void draw_two_pane(float k, float uw, float uh, row *rows, int n, const c
     bool any_next = false;
     for (int i = 0; i < n; i++)
         for (int p = 0; p < rows[i].npills; p++)
-            any_next |= rows[i].pills[p] == P_NEXT;
+            any_next |= rows[i].pills[p] == P_NEXT || rows[i].pills[p] == P_PENDING;
     const char *msg = g.launcher ? "Changes apply when the game starts."
                       : any_next ? "Next start: applies the next time you start the game. Everything else changes right away."
                                  : "Changes apply right away.";
@@ -1666,9 +1741,11 @@ static void draw_two_pane(float k, float uw, float uh, row *rows, int n, const c
             fill_px((int32_t)((sw + 2) * k), (int32_t)((foot - 120 + (float)i * 10) * k), (int32_t)g.w,
                     (int32_t)((foot - 110 + (float)i * 10) * k), c->bg, (float)(i + 1) / 13.0f);
     /* top bar: the game's icon and name from its own data, and the way back */
-    icon(&d, 40, 30, 90);
-    text(&d, 160, 58, g.name, 42, c->text, AL, true);
-    text(&d, 160, 104, "Settings", 30, c->sub, AL, false);
+    float nx = g.icon ? 160 : 40;
+    if (g.icon)
+        icon(&d, 40, 30, 90);
+    text(&d, nx, 58, g.name, 42, c->text, AL, true);
+    text(&d, nx, 104, "Settings", 30, c->sub, AL, false);
     const char *back = g.launcher ? "Start game" : "Back to game";
     float bw = tw(back, 34, true, k) + 80;
     button(&d, uw - 40 - bw, 35, bw, 80, back, true, false, 34);
@@ -1922,6 +1999,7 @@ void rl_menu_view(uint32_t width, uint32_t height, float scale)
 void rl_menu_open(int what, bool launcher)
 {
     pthread_mutex_lock(&g.lock);
+    note_starts();
     if (!*g.name)
         snprintf(g.name, sizeof g.name, "This game");
     g.state = what == RL_MENU_PAUSE ? RL_MENU_PAUSE : RL_MENU_SETTINGS;
@@ -2374,6 +2452,22 @@ uint32_t rl_menu_test_rows(char *title, size_t title_size, char (*out)[128], uin
     return k;
 }
 
+int rl_menu_test_next_start(const char *title)
+{
+    pthread_mutex_lock(&g.lock);
+    static row rows[ROWS_MAX];
+    char t[192];
+    bool two;
+    int n = g.state == RL_MENU_SETTINGS ? view_rows(rows, t, sizeof t, &two) : 0, r = -1;
+    for (int i = 0; i < n; i++)
+        if (!strcmp(rows[i].title, title))
+            for (int p = 0; p < rows[i].npills; p++)
+                if (rows[i].pills[p] == P_NEXT || rows[i].pills[p] == P_PENDING)
+                    r = rows[i].pills[p] == P_PENDING;
+    pthread_mutex_unlock(&g.lock);
+    return r;
+}
+
 int rl_menu_test_focus(void)
 {
     pthread_mutex_lock(&g.lock);
@@ -2414,5 +2508,6 @@ void rl_menu_reset(void)
     g.ntodo = 0;
     g.nhits = 0;
     g.dirty = false;
+    g_nstarts = 0;
     pthread_mutex_unlock(&g.lock);
 }

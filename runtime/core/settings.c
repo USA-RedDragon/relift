@@ -257,6 +257,7 @@ static const rl_setting_def g_runtime_defs[] = {
         .order = 30,
         .hosts = RL_HOST_DESKTOP,
         .help = "The language of the game's name in the window title",
+        .guests = "switch",
     },
     {
         .key = "video.present_mode",
@@ -349,6 +350,7 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
         .help = "How the game's shaders do their arithmetic on this GPU",
         .choice_labels = g_ui_gpu_math_labels,
         .choice_help = g_ui_gpu_math_help,
+        .guests = "switch",
     },
     {
         .key = "gpu.clock_floor",
@@ -2335,6 +2337,20 @@ size_t rl_settings_schema_json(char *buf, size_t size)
         }
         if (d->scope == RL_SCOPE_DEVICE)
             puts_(&k, ",\"scope\":\"device\"");
+        if (d->guests && *d->guests) {
+            puts_(&k, ",\"guests\":[");
+            for (const char *g = d->guests, *e; *g; g = *e ? e + 1 : e) {
+                e = strchr(g, ',');
+                if (!e)
+                    e = g + strlen(g);
+                if (g != d->guests)
+                    puts_(&k, ",");
+                puts_(&k, "\"");
+                put(&k, g, (size_t)(e - g));
+                puts_(&k, "\"");
+            }
+            puts_(&k, "]");
+        }
         if (d->help && *d->help)
             put_field(&k, "help", d->help);
         if (d->env)
