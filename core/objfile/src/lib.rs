@@ -395,6 +395,10 @@ pub struct Object {
     pub bias: u64,
     /// Whether the file asks for an executable stack.
     pub exec_stack: bool,
+    /// Whether the `PT_GNU_STACK` header asks for an executable stack:
+    /// `None` when the file has no such header (a kernel then gives i386
+    /// programs `READ_IMPLIES_EXEC`).
+    pub gnu_stack: Option<bool>,
 }
 
 /// The loaded bytes of an object in one block, from its lowest address.

@@ -81,3 +81,8 @@ fn an_i386_shared_object_gives_every_dynamic_relocation_kind_it_holds() {
     assert_eq!(tv.kind, SymbolKind::Tls);
     assert_eq!(o.exports().count(), 5);
 }
+
+#[test]
+fn the_gnu_stack_header_of_a_zig_i386_file_is_read() {
+    assert_eq!(load("tiny32").gnu_stack, Some(false));
+}
