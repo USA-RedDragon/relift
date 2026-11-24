@@ -16,7 +16,7 @@ use std::fmt::Write;
 use crate::Error;
 use crate::abi::{I386, Layouts, X86_64};
 use crate::config::Config;
-use crate::model::{Api, Prim, Ty};
+use crate::model::{Api, FnTy, Prim, Ty};
 
 /// The output of one library.
 pub struct Output {
@@ -36,8 +36,9 @@ enum PtrClass {
     Window { string: bool },
     /// To an incomplete record: an opaque handle.
     Handle,
-    /// To a function: a callback.
-    Func,
+    /// To a function: a callback, by signature index, or why its
+    /// signature cannot be converted.
+    Func(Result<usize, String>),
     /// To data whose layout differs: converted only as a parameter.
     Deep,
 }
@@ -66,6 +67,10 @@ enum Class {
     No(String),
 }
 
+/// Trampolines per callback signature: how many distinct guest functions
+/// of one signature the host can hold at once.
+const CB_POOL: usize = 16;
+
 struct Gen<'a> {
     g: &'a Api,
     h: &'a Api,
@@ -78,6 +83,10 @@ struct Gen<'a> {
     order: Vec<usize>,
     /// Record classes already computed, by guest record index.
     memo: BTreeMap<usize, Class>,
+    /// Callback signatures (guest, host), by index.
+    sigs: Vec<(FnTy, FnTy)>,
+    /// The trampoline pools of the signatures.
+    cb_code: String,
     /// Records whose class is being computed (a pointer cycle reaches them again).
     visiting: std::collections::BTreeSet<usize>,
     lib: String,
@@ -217,6 +226,122 @@ impl<'a> Gen<'a> {
         Class::Record(gi)
     }
 
+    /// Registers a callback signature and writes its trampoline pool, or says
+    /// why the signature cannot be converted.
+    fn callback_sig(&mut self, g: &FnTy, h: &FnTy) -> Result<usize, String> {
+        if let Some(i) = self.sigs.iter().position(|(a, b)| a == g && b == h) {
+            return Ok(i);
+        }
+        if g.variadic || g.params.len() != h.params.len() {
+            return Err("a variadic or mismatched signature".into());
+        }
+        let sig = self.sigs.len();
+        let mut params = Vec::new();
+        let mut body = String::new();
+        let mut names = Vec::new();
+        for (i, (gt, ht)) in g.params.iter().zip(&h.params).enumerate() {
+            let hc = self.host_c(ht).map_err(|e| e.0)?;
+            params.push(format!("{hc} p{i}"));
+            names.push(format!("p{i}"));
+            let (gs, hs) = (gt.strip(self.g).clone(), ht.strip(self.h).clone());
+            match (&gs, &hs) {
+                (Ty::Ptr(gp), Ty::Ptr(hp)) => {
+                    let v = match self.ptr_class(gp, hp) {
+                        PtrClass::Window { .. } => format!("tg_unptr(k, p{i}, \"callback\")"),
+                        PtrClass::Handle => format!("tg_handle(p{i})"),
+                        _ => {
+                            return Err(format!(
+                                "parameter {i} points to data that needs conversion"
+                            ));
+                        }
+                    };
+                    writeln!(body, "    s[n++] = {v};").ok();
+                }
+                (Ty::Prim(Prim::Float), _) => {
+                    writeln!(body, "    memcpy(&s[n++], &p{i}, 4);").ok();
+                }
+                (Ty::Prim(Prim::Double), _) => {
+                    writeln!(body, "    memcpy(&s[n], &p{i}, 8);\n    n += 2;").ok();
+                }
+                (Ty::Prim(p), _) if p.is_float() => return Err("a long double parameter".into()),
+                (Ty::Prim(_) | Ty::Enum(_), _) => {
+                    let size = self.gl.of(gt).map_err(|e| e.0)?.size;
+                    if size == 8 {
+                        writeln!(body, "    s[n++] = (uint32_t)(uint64_t)p{i};\n    s[n++] = (uint32_t)((uint64_t)p{i} >> 32);").ok();
+                    } else {
+                        writeln!(body, "    s[n++] = (uint32_t)p{i};").ok();
+                    }
+                }
+                _ => return Err(format!("parameter {i} cannot be converted")),
+            }
+        }
+        let (gr, hr) = (g.ret.strip(self.g).clone(), h.ret.strip(self.h).clone());
+        let ret_c = match &hr {
+            Ty::Prim(Prim::Void) => "void".to_string(),
+            _ => self.host_c(&h.ret).map_err(|e| e.0)?,
+        };
+        let fin = match (&gr, &hr) {
+            (Ty::Prim(Prim::Void), _) => String::new(),
+            (Ty::Ptr(gp), Ty::Ptr(hp)) => match self.ptr_class(gp, hp) {
+                PtrClass::Window { .. } => "    return tg_ptr(k, r);\n".to_string(),
+                PtrClass::Handle => "    return tg_unhandle(r, \"callback\");\n".to_string(),
+                _ => return Err("a result that needs conversion".into()),
+            },
+            (Ty::Prim(p), _) if p.is_float() => return Err("a floating result".into()),
+            (Ty::Prim(_) | Ty::Enum(_), _) => {
+                let gp = match &gr {
+                    Ty::Enum(e) => self.g.enums[*e].repr,
+                    Ty::Prim(p) => *p,
+                    _ => Prim::Int,
+                };
+                let size = self.gl.prim(gp).map_err(|e| e.0)?.size;
+                if size == 8 {
+                    format!("    return ({ret_c})((uint64_t)hi << 32 | r);\n")
+                } else if gp.is_signed() {
+                    format!("    return ({ret_c})(int64_t)tg_sext(r, {size});\n")
+                } else {
+                    format!("    return ({ret_c})r;\n")
+                }
+            }
+            _ => return Err("a result that cannot be converted".into()),
+        };
+        let pl = if params.is_empty() {
+            "void".to_string()
+        } else {
+            params.join(", ")
+        };
+        let o = &mut self.cb_code;
+        writeln!(o, "/** @brief The guest functions behind the trampolines of callback signature {sig}. */\nstatic uint32_t tgcb{sig}_fn[TG_CB_POOL];\n").ok();
+        writeln!(
+            o,
+            "static {ret_c} tgcb{sig}_run(unsigned i{}{})\n{{\n    tg_call *k = tg_current(\"callback\");\n    uint32_t s[{}], n = 0, hi = 0;\n    (void)hi;\n{body}    uint32_t r = tg_i386_call_guest(k->c, k->mem, tgcb{sig}_fn[i], s, n, &hi);\n    (void)r;\n{fin}}}\n",
+            if params.is_empty() { "" } else { ", " },
+            params.join(", "),
+            (2 * g.params.len()).max(1)
+        )
+        .ok();
+        let mut tr = Vec::new();
+        for i in 0..CB_POOL {
+            writeln!(
+                o,
+                "static {ret_c} tgcb{sig}_{i}({pl})\n{{\n    {}tgcb{sig}_run({i}{}{});\n}}",
+                if ret_c == "void" { "" } else { "return " },
+                if names.is_empty() { "" } else { ", " },
+                names.join(", ")
+            )
+            .ok();
+            tr.push(format!("(void *)tgcb{sig}_{i}"));
+        }
+        writeln!(
+            o,
+            "\nstatic void *const tgcb{sig}_tramp[TG_CB_POOL] = {{{}}};\n\nstatic void *tgcb{sig}_bind(uint32_t g)\n{{\n    return tg_cb_bind(tgcb{sig}_fn, tgcb{sig}_tramp, TG_CB_POOL, g, \"callback signature {sig}\");\n}}\n\nstatic uint32_t tgcb{sig}_unbind(const void *h)\n{{\n    uint32_t g = tg_cb_guest(tgcb{sig}_fn, tgcb{sig}_tramp, TG_CB_POOL, h);\n    return g ? g : tg_handle(h);\n}}\n",
+            tr.join(", ")
+        )
+        .ok();
+        self.sigs.push((g.clone(), h.clone()));
+        Ok(sig)
+    }
+
     fn ptr_class(&mut self, gp: &Ty, hp: &Ty) -> PtrClass {
         let (gs, hs) = (gp.strip(self.g).clone(), hp.strip(self.h).clone());
         match (&gs, &hs) {
@@ -224,7 +349,7 @@ impl<'a> Gen<'a> {
             (Ty::Prim(Prim::Char | Prim::SChar | Prim::UChar), _) => {
                 PtrClass::Window { string: true }
             }
-            (Ty::Func(_), _) => PtrClass::Func,
+            (Ty::Func(gf), Ty::Func(hf)) => PtrClass::Func(self.callback_sig(gf, hf)),
             (Ty::Record(gi), Ty::Record(_)) if !self.g.records[*gi].complete => PtrClass::Handle,
             _ => match self.class(gp, hp) {
                 Class::Same(_) => PtrClass::Window { string: false },
@@ -272,7 +397,15 @@ impl<'a> Gen<'a> {
                 let hv = match p {
                     PtrClass::Window { .. } => format!("tg_ptr(k, {gv})"),
                     PtrClass::Handle => format!("tg_unhandle_field({gv})"),
-                    PtrClass::Func => format!("tg_func_field({gv}, \"{fun}\")"),
+                    PtrClass::Func(Ok(sig)) => format!("tgcb{sig}_bind({gv})"),
+                    PtrClass::Func(Err(e)) => {
+                        writeln!(
+                            o,
+                            "{ind}if ({gv})\n{ind}    tg_fail(\"{fun}\", \"a callback: {e}\");"
+                        )
+                        .ok();
+                        "NULL".to_string()
+                    }
                     PtrClass::Deep => {
                         let what = "a pointer in a record to data that needs conversion";
                         writeln!(
@@ -343,7 +476,8 @@ impl<'a> Gen<'a> {
                 let gv = match p {
                     PtrClass::Window { string: true } => "tg_str_out(k, p)".to_string(),
                     PtrClass::Window { string: false } => format!("tg_unptr(k, p, \"{fun}\")"),
-                    PtrClass::Handle | PtrClass::Func => "tg_handle(p)".to_string(),
+                    PtrClass::Handle | PtrClass::Func(Err(_)) => "tg_handle(p)".to_string(),
+                    PtrClass::Func(Ok(sig)) => format!("tgcb{sig}_unbind(p)"),
                     PtrClass::Deep => {
                         writeln!(
                             o,
@@ -553,12 +687,11 @@ impl<'a> Gen<'a> {
                         PtrClass::Handle => {
                             writeln!(pre, "    void *{a} = tg_unhandle(g{i}, \"{name}\");").ok();
                         }
-                        PtrClass::Func => {
-                            writeln!(
-                                pre,
-                                "    if (g{i})\n        tg_fail(\"{name}\", \"guest callbacks are not supported yet\");\n    void *{a} = NULL;"
-                            )
-                            .ok();
+                        PtrClass::Func(Ok(sig)) => {
+                            writeln!(pre, "    void *{a} = tgcb{sig}_bind(g{i});").ok();
+                        }
+                        PtrClass::Func(Err(e)) => {
+                            return Err(Error(format!("callback parameter {pn}: {e}")));
                         }
                         PtrClass::Deep => {
                             let konst = gp.is_const(self.g);
@@ -778,6 +911,8 @@ pub fn emit(g: &Api, h: &Api, cfg: &Config) -> Result<Output, Error> {
         records: BTreeMap::new(),
         order: Vec::new(),
         memo: BTreeMap::new(),
+        sigs: Vec::new(),
+        cb_code: String::new(),
         visiting: std::collections::BTreeSet::new(),
         lib: ident(&cfg.library.name),
     };
@@ -887,9 +1022,10 @@ pub fn emit(g: &Api, h: &Api, cfg: &Config) -> Result<Output, Error> {
     .ok();
     writeln!(
         o,
-        "/** @brief A function pointer in a record field: a host function the guest got back as a token, or NULL. */\nstatic inline void *tg_func_field(uint32_t t, const char *fn)\n{{\n    if (t && !tg_is_handle(t))\n        tg_fail(fn, \"a guest callback in a record (not supported yet)\");\n    return t ? tg_unhandle(t, fn) : NULL;\n}}\n"
+        "/** @brief Trampolines per callback signature. */\n#define TG_CB_POOL {CB_POOL}\n"
     )
     .ok();
+    o.push_str(&gn.cb_code);
     o.push_str(&protos);
     o.push('\n');
     o.push_str(&conv);

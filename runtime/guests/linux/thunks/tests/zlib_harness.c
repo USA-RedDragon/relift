@@ -27,6 +27,9 @@ extern const tg_lib tg_lib_z;
 #define ZS_msg 24
 #define ZS_data_type 44
 #define ZS_adler 48
+#define ZS_zalloc 32
+#define ZS_zfree 36
+#define ZS_opaque 40
 
 static uint32_t zc_zlibVersion(void) { return harness_call(&tg_lib_z, "zlibVersion", NULL, 0); }
 static uint32_t zc_zError(uint32_t e) { return CALL("zError", e); }
@@ -49,6 +52,32 @@ static uint32_t zc_inflateInit_(gaddr s, gaddr v, uint32_t sz) { return CALL("in
 static uint32_t zc_inflateInit2_(gaddr s, uint32_t w, gaddr v, uint32_t sz) { return CALL("inflateInit2_", s, w, v, sz); }
 static uint32_t zc_inflate(gaddr s, uint32_t f) { return CALL("inflate", s, f); }
 static uint32_t zc_inflateEnd(gaddr s) { return CALL("inflateEnd", s); }
+
+static uint32_t guest_zalloc(uint32_t opaque, uint32_t items, uint32_t size);
+static void guest_zfree(uint32_t opaque, uint32_t p);
+
+static uint32_t stand_in_alloc(rl_ctx *c, uint8_t *m)
+{
+    return guest_zalloc(harness_arg(c, m, 0), harness_arg(c, m, 1), harness_arg(c, m, 2));
+}
+
+static uint32_t stand_in_free(rl_ctx *c, uint8_t *m)
+{
+    guest_zfree(harness_arg(c, m, 0), harness_arg(c, m, 1));
+    return 0;
+}
+
+static uint32_t guest_alloc_fn(void)
+{
+    static uint32_t a;
+    return a ? a : (a = harness_guest(stand_in_alloc));
+}
+
+static uint32_t guest_free_fn(void)
+{
+    static uint32_t a;
+    return a ? a : (a = harness_guest(stand_in_free));
+}
 
 #include "zlib_scenario.h"
 

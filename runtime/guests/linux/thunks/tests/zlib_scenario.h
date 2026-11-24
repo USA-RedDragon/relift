@@ -7,7 +7,9 @@
  *
  * The includer defines gaddr (a guest address), galloc, gp (guest address
  * to host pointer), the z_stream offsets ZS_* and the zc_* calls, each
- * taking and returning 32-bit guest values the way i386 code passes them.
+ * taking and returning 32-bit guest values the way i386 code passes them,
+ * and guest_alloc_fn and guest_free_fn: guest addresses of functions that
+ * call guest_zalloc and guest_zfree (the stream's allocator callbacks).
  */
 #include <stdio.h>
 #include <string.h>
@@ -43,6 +45,31 @@ static gaddr gstr(const char *s)
 static const char *cstr(uint32_t a)
 {
     return a ? (const char *)gp(a) : "(null)";
+}
+
+/**
+ * @brief Counts of the allocator callbacks. The byte total is not reported:
+ * zlib's internal state holds pointers, so the host's 64-bit zlib asks for
+ * more than the i386 one, which is the host library's behavior, not the
+ * thunks'.
+ */
+static uint32_t zalloc_calls, zalloc_bytes, zfree_calls, zbad_opaque;
+static const uint32_t ZOPAQUE = 0x5eed;
+
+/** @brief The guest's allocator for zlib: counts and allocates in guest memory. */
+static uint32_t guest_zalloc(uint32_t opaque, uint32_t items, uint32_t size)
+{
+    zalloc_calls++;
+    zalloc_bytes += items * size;
+    zbad_opaque += opaque != ZOPAQUE;
+    return galloc((size_t)items * size);
+}
+
+/** @brief The guest's free for zlib: counts. */
+static void guest_zfree(uint32_t opaque, uint32_t p)
+{
+    zfree_calls++;
+    zbad_opaque += opaque != ZOPAQUE || p == 0;
 }
 
 /** @brief Deflates src in small pieces through strm; returns the output size. */
@@ -134,6 +161,19 @@ static void scenario(void)
     r = (int)zc_inflate(bs, 0);
     printf("inflate bad r=%d msg=%s total_in=%u\n", r, cstr(r32(bs + ZS_msg)), r32(bs + ZS_total_in));
     zc_inflateEnd(bs);
+
+    gaddr cs = galloc(ZS_SIZE);
+    w32(cs + ZS_zalloc, guest_alloc_fn());
+    w32(cs + ZS_zfree, guest_free_fn());
+    w32(cs + ZS_opaque, ZOPAQUE);
+    r = (int)zc_deflateInit_(cs, 9, ver, ZS_SIZE);
+    printf("deflateInit_ with guest allocator r=%d calls=%u bytes>0 %d\n", r, zalloc_calls, zalloc_bytes > 0);
+    printf("  zalloc field kept %d\n", r32(cs + ZS_zalloc) == guest_alloc_fn());
+    gaddr co = galloc(bound + 64);
+    uint32_t colen = pump(cs, src, n, co, bound + 64, 1);
+    printf("  sum=%08x\n", sum(co, colen));
+    r = (int)zc_deflateEnd(cs);
+    printf("deflateEnd r=%d zalloc=%u zfree=%u bad=%u\n", r, zalloc_calls, zfree_calls, zbad_opaque);
 
     gaddr sa = galloc(ZS_SIZE), sb = galloc(ZS_SIZE);
     zc_deflateInit_(sa, 1, ver, ZS_SIZE);

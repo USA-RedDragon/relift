@@ -10,9 +10,12 @@
 #include <stdlib.h>
 
 static pthread_mutex_t tg_lock = PTHREAD_MUTEX_INITIALIZER;
+static _Thread_local tg_call *tg_cur;
 
 void tg_begin(tg_call *k, rl_ctx *c, uint8_t *mem)
 {
+    k->prev = tg_cur;
+    tg_cur = k;
     k->c = c;
     k->mem = mem;
     k->esp = tg_i386_esp(c);
@@ -25,6 +28,7 @@ uint64_t tg_end(tg_call *k, uint32_t pop)
     for (unsigned i = 0; i < k->nspill; i++)
         free(k->spill[i]);
     k->nspill = 0;
+    tg_cur = k->prev;
     return tg_i386_return(k->c, k->mem, pop);
 }
 
@@ -46,6 +50,44 @@ void *tg_alloc(tg_call *k, size_t n)
         tg_fail("tg_alloc", "out of memory");
     k->spill[k->nspill++] = p;
     return p;
+}
+
+tg_call *tg_current(const char *fn)
+{
+    if (!tg_cur)
+        tg_fail(fn, "a callback on a thread that is not in a guest call");
+    return tg_cur;
+}
+
+void *tg_cb_bind(uint32_t *fns, void *const *tramps, unsigned n, uint32_t g, const char *sig)
+{
+    if (!g)
+        return NULL;
+    if (tg_is_handle(g))
+        return tg_unhandle(g, sig);
+    pthread_mutex_lock(&tg_lock);
+    unsigned free_slot = n;
+    for (unsigned i = 0; i < n; i++) {
+        if (fns[i] == g) {
+            pthread_mutex_unlock(&tg_lock);
+            return tramps[i];
+        }
+        if (!fns[i] && free_slot == n)
+            free_slot = i;
+    }
+    if (free_slot == n)
+        tg_fail(sig, "too many guest callbacks of one signature");
+    fns[free_slot] = g;
+    pthread_mutex_unlock(&tg_lock);
+    return tramps[free_slot];
+}
+
+uint32_t tg_cb_guest(const uint32_t *fns, void *const *tramps, unsigned n, const void *h)
+{
+    for (unsigned i = 0; i < n; i++)
+        if (tramps[i] == h)
+            return fns[i];
+    return 0;
 }
 
 _Noreturn void tg_fail(const char *fn, const char *what)

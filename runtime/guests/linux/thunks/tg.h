@@ -34,6 +34,13 @@ void tg_i386_push_x87(rl_ctx *c, const uint8_t v[10]);
  * lifted function would return.
  */
 uint64_t tg_i386_return(rl_ctx *c, uint8_t *mem, uint32_t pop);
+/**
+ * @brief Calls the guest function at guest address fn with n 4-byte cdecl
+ * argument slots, on the guest stack below the current esp, and runs it
+ * until it returns; gives eax, and edx in *edx when edx is not NULL. esp is
+ * the same afterwards.
+ */
+uint32_t tg_i386_call_guest(rl_ctx *c, uint8_t *mem, uint32_t fn, const uint32_t *slots, unsigned n, uint32_t *edx);
 /** @brief Allocates n zeroed bytes of guest memory, 16-aligned; 0 when out of memory. */
 uint32_t tg_guest_alloc(size_t n);
 /** @brief Frees what tg_guest_alloc gave (n is the size asked for). */
@@ -56,6 +63,8 @@ typedef struct tg_call {
     void *spill[16];
     /** @brief Number of spill blocks. */
     unsigned nspill;
+    /** @brief The call this one runs inside of on the same thread (a thunk called from a callback). */
+    struct tg_call *prev;
     /** @brief Converted values for this call. */
     _Alignas(16) uint8_t arena[TG_ARENA];
 } tg_call;
@@ -82,6 +91,17 @@ typedef struct tg_lib {
 void tg_begin(tg_call *k, rl_ctx *c, uint8_t *mem);
 /** @brief Ends a call: frees its spill and returns through the CPU layer, popping pop bytes after the return address. */
 uint64_t tg_end(tg_call *k, uint32_t pop);
+/** @brief The innermost thunk call running on this thread; stops the program when there is none (fn names the callback). */
+tg_call *tg_current(const char *fn);
+/**
+ * @brief The host function for guest function g from a pool of n
+ * trampolines of one signature (fns holds each one's guest function): the
+ * same g always gets the same trampoline. NULL for 0; a handle token (a
+ * host function the guest got back) is that host function.
+ */
+void *tg_cb_bind(uint32_t *fns, void *const *tramps, unsigned n, uint32_t g, const char *sig);
+/** @brief The guest function behind trampoline h of a pool, or 0 when h is not one of them. */
+uint32_t tg_cb_guest(const uint32_t *fns, void *const *tramps, unsigned n, const void *h);
 /** @brief n zeroed bytes, 16-aligned, that live until the call ends. */
 void *tg_alloc(tg_call *k, size_t n);
 /** @brief Stops the program: a conversion the thunk cannot make exactly. */

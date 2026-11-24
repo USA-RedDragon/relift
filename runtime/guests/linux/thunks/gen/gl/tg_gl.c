@@ -581,13 +581,8 @@ static inline void *tg_unhandle_field(uint32_t t)
     return t ? tg_unhandle(t, "record field") : NULL;
 }
 
-/** @brief A function pointer in a record field: a host function the guest got back as a token, or NULL. */
-static inline void *tg_func_field(uint32_t t, const char *fn)
-{
-    if (t && !tg_is_handle(t))
-        tg_fail(fn, "a guest callback in a record (not supported yet)");
-    return t ? tg_unhandle(t, fn) : NULL;
-}
+/** @brief Trampolines per callback signature. */
+#define TG_CB_POOL 16
 
 
 static uint64_t tgt_glAccum(rl_ctx *c, uint8_t *mem)
