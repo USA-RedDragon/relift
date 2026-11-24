@@ -1,0 +1,388 @@
+//! Wrapped host libraries: i386 programs that link a library relift wraps
+//! (zlib, OpenGL: the generated thunks in `runtime/guests/linux/thunks`)
+//! call the host's library instead of a lifted copy.
+//!
+//! The wrapped library's place in the program is a small generated shared
+//! object, a stub: it exports every wrapped function as eight bytes of code
+//! that jump to the function's thunk slot in the program's slot window
+//! (`mov eax, slot; jmp eax`, an indirect jump the dispatch table resolves
+//! to the host thunk). The program interpreter loads the stub like any
+//! library, so `DT_NEEDED`, symbol binding, `dlopen` and `dlsym` work
+//! unchanged.
+
+use std::path::Path;
+
+use crate::program::PAGE;
+
+/// The bytes of one thunk slot in the runtime's window
+/// (`runtime/guests/linux/thunks.c`).
+pub const SLOT_BYTES: u64 = 16;
+
+/// A library the thunk generator wrapped.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Wrapped {
+    /// The generator's name for the library (`z`): the directory under
+    /// `thunks/gen` and the suffix of the C table `tg_lib_<name>`.
+    pub name: String,
+    /// The soname the programs link.
+    pub soname: String,
+    /// The wrapped functions in table order (sorted by name).
+    pub functions: Vec<String>,
+}
+
+/// The wrapped libraries under the runtime root `runtime`: one per
+/// `thunks/gen/<name>/tg_<name>.txt` manifest (its first line names the
+/// soname, the rest the functions), sorted by soname.
+///
+/// # Errors
+///
+/// A manifest cannot be read or has no soname line.
+pub fn manifests(runtime: &Path) -> Result<Vec<Wrapped>, String> {
+    let gen_dir = runtime.join("guests/linux/thunks/gen");
+    let Ok(dirs) = std::fs::read_dir(&gen_dir) else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for d in dirs.flatten() {
+        let name = d.file_name().to_string_lossy().into_owned();
+        let file = d.path().join(format!("tg_{name}.txt"));
+        if !file.is_file() {
+            continue;
+        }
+        let text =
+            std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        out.push(parse_manifest(&name, &text).map_err(|e| format!("{}: {e}", file.display()))?);
+    }
+    out.sort_by(|a, b| a.soname.cmp(&b.soname));
+    Ok(out)
+}
+
+/// One manifest: the first line is `<soname>: <count> wrapped`, then one
+/// function name per indented line.
+///
+/// # Errors
+///
+/// No soname line, or a count that disagrees with the list.
+pub fn parse_manifest(name: &str, text: &str) -> Result<Wrapped, String> {
+    let mut lines = text.lines();
+    let head = lines.next().ok_or("empty manifest")?;
+    let (soname, rest) = head
+        .split_once(": ")
+        .ok_or("the first line is not `<soname>: <n> wrapped`")?;
+    let count: usize = rest
+        .split_whitespace()
+        .next()
+        .and_then(|n| n.parse().ok())
+        .ok_or("the first line has no count")?;
+    let functions: Vec<String> = lines
+        .take_while(|l| l.starts_with("  "))
+        .map(|l| l.trim().to_string())
+        .collect();
+    if functions.len() != count {
+        return Err(format!(
+            "{count} functions announced, {} listed",
+            functions.len()
+        ));
+    }
+    Ok(Wrapped {
+        name: name.into(),
+        soname: soname.into(),
+        functions,
+    })
+}
+
+/// The libraries of `wrapped` that `needed` names, in `wrapped` order (the
+/// order that numbers the slots).
+pub fn wanted<'a>(wrapped: &'a [Wrapped], needed: &[String]) -> Vec<&'a Wrapped> {
+    wrapped
+        .iter()
+        .filter(|w| needed.iter().any(|n| *n == w.soname))
+        .collect()
+}
+
+/// The guest address of slot `index` in a window at `base`.
+pub fn slot_address(base: u64, index: usize) -> u64 {
+    base + SLOT_BYTES * index as u64
+}
+
+/// The guest paths a stub answers to: where a loader on a typical i386 root
+/// file system looks for `soname`.
+pub fn stub_paths(soname: &str) -> Vec<String> {
+    [
+        "/lib",
+        "/usr/lib",
+        "/lib/i386-linux-gnu",
+        "/usr/lib/i386-linux-gnu",
+        "/lib32",
+        "/usr/lib32",
+    ]
+    .iter()
+    .map(|d| format!("{d}/{soname}"))
+    .collect()
+}
+
+fn elf_hash(name: &str) -> u32 {
+    let mut h: u32 = 0;
+    for b in name.bytes() {
+        h = (h << 4).wrapping_add(u32::from(b));
+        let g = h & 0xf000_0000;
+        if g != 0 {
+            h ^= g >> 24;
+        }
+        h &= !g;
+    }
+    h
+}
+
+fn put16(v: &mut [u8], at: usize, x: u16) {
+    v[at..at + 2].copy_from_slice(&x.to_le_bytes());
+}
+
+fn put32(v: &mut [u8], at: usize, x: u32) {
+    v[at..at + 4].copy_from_slice(&x.to_le_bytes());
+}
+
+/// The stub shared object of `lib`, whose function `i` jumps to the slot at
+/// `slots[i]`: an ELF32 file of two segments, text (read and execute: the
+/// headers, the symbol table with its SysV hash, and the code) and data
+/// (read and write: `.dynamic`, which the loader updates), without section
+/// headers.
+pub fn stub_so(lib: &Wrapped, slots: &[u32]) -> Vec<u8> {
+    assert_eq!(lib.functions.len(), slots.len());
+    let n = lib.functions.len();
+    let mut strtab = vec![0u8];
+    let soname_off = strtab.len();
+    strtab.extend_from_slice(lib.soname.as_bytes());
+    strtab.push(0);
+    let mut name_off = Vec::with_capacity(n);
+    for f in &lib.functions {
+        name_off.push(strtab.len());
+        strtab.extend_from_slice(f.as_bytes());
+        strtab.push(0);
+    }
+    let nsyms = n + 1;
+    let nbucket = (nsyms / 2).max(1);
+    let hash_off = 52 + 3 * 32;
+    let hash_len = 4 * (2 + nbucket + nsyms);
+    let sym_off = (hash_off + hash_len + 3) & !3;
+    let str_off = sym_off + 16 * nsyms;
+    let code_off = (str_off + strtab.len() + 15) & !15;
+    let text_end = code_off + 8 * n;
+    let data_off = (text_end + PAGE as usize - 1) & !(PAGE as usize - 1);
+    let dyn_len = 8 * 7;
+    let total = data_off + dyn_len;
+    let mut f = vec![0u8; total];
+    f[..4].copy_from_slice(b"\x7fELF");
+    f[4] = 1;
+    f[5] = 1;
+    f[6] = 1;
+    put16(&mut f, 16, 3);
+    put16(&mut f, 18, 3);
+    put32(&mut f, 20, 1);
+    put32(&mut f, 28, 52);
+    put16(&mut f, 40, 52);
+    put16(&mut f, 42, 32);
+    put16(&mut f, 44, 3);
+    put16(&mut f, 46, 40);
+    let phdr =
+        |f: &mut Vec<u8>, i: usize, kind: u32, off: usize, size: usize, flags: u32, align: u32| {
+            let at = 52 + 32 * i;
+            put32(f, at, kind);
+            put32(f, at + 4, off as u32);
+            put32(f, at + 8, off as u32);
+            put32(f, at + 12, off as u32);
+            put32(f, at + 16, size as u32);
+            put32(f, at + 20, size as u32);
+            put32(f, at + 24, flags);
+            put32(f, at + 28, align);
+        };
+    phdr(&mut f, 0, 1, 0, text_end, 5, PAGE as u32);
+    phdr(&mut f, 1, 1, data_off, dyn_len, 6, PAGE as u32);
+    phdr(&mut f, 2, 2, data_off, dyn_len, 6, 4);
+    let sym_end = sym_off + 16 * nsyms;
+    assert!(hash_off + hash_len <= sym_off && sym_end <= str_off);
+    put32(&mut f, hash_off, nbucket as u32);
+    put32(&mut f, hash_off + 4, nsyms as u32);
+    let mut buckets = vec![0u32; nbucket];
+    let mut chains = vec![0u32; nsyms];
+    for (i, name) in lib.functions.iter().enumerate() {
+        let sym = (i + 1) as u32;
+        let b = elf_hash(name) as usize % nbucket;
+        chains[sym as usize] = buckets[b];
+        buckets[b] = sym;
+    }
+    for (i, b) in buckets.iter().enumerate() {
+        put32(&mut f, hash_off + 8 + 4 * i, *b);
+    }
+    for (i, c) in chains.iter().enumerate() {
+        put32(&mut f, hash_off + 8 + 4 * nbucket + 4 * i, *c);
+    }
+    for i in 0..n {
+        let at = sym_off + 16 * (i + 1);
+        put32(&mut f, at, name_off[i] as u32);
+        put32(&mut f, at + 4, (code_off + 8 * i) as u32);
+        put32(&mut f, at + 8, 8);
+        f[at + 12] = 0x12;
+        put16(&mut f, at + 14, 1);
+    }
+    f[str_off..str_off + strtab.len()].copy_from_slice(&strtab);
+    for (i, slot) in slots.iter().enumerate() {
+        let at = code_off + 8 * i;
+        f[at] = 0xb8;
+        put32(&mut f, at + 1, *slot);
+        f[at + 5] = 0xff;
+        f[at + 6] = 0xe0;
+        f[at + 7] = 0x90;
+    }
+    let dynamic = [
+        (4u32, hash_off as u32),
+        (5, str_off as u32),
+        (6, sym_off as u32),
+        (10, strtab.len() as u32),
+        (11, 16),
+        (14, soname_off as u32),
+        (0, 0),
+    ];
+    for (i, (tag, val)) in dynamic.iter().enumerate() {
+        put32(&mut f, data_off + 8 * i, *tag);
+        put32(&mut f, data_off + 8 * i + 4, *val);
+    }
+    f
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use relift_objfile::{Machine, elf};
+
+    fn zlib() -> Wrapped {
+        Wrapped {
+            name: "z".into(),
+            soname: "libz.so.1".into(),
+            functions: ["adler32", "compress", "crc32", "inflate"]
+                .map(String::from)
+                .into(),
+        }
+    }
+
+    fn runtime() -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../runtime")
+    }
+
+    #[test]
+    fn a_manifest_names_the_soname_and_the_functions_and_checks_the_count() {
+        let w = parse_manifest(
+            "z",
+            "libz.so.1: 2 wrapped\n  adler32\n  crc32\nleft out: 1\n  gzdopen: skipped\n",
+        )
+        .expect("parses");
+        assert_eq!(w.soname, "libz.so.1");
+        assert_eq!(w.functions, ["adler32", "crc32"]);
+        assert!(parse_manifest("z", "libz.so.1: 3 wrapped\n  adler32\n").is_err());
+        assert!(parse_manifest("z", "nonsense\n").is_err());
+    }
+
+    #[test]
+    fn the_generated_manifests_list_the_functions_in_the_order_of_the_c_tables() {
+        let libs = manifests(&runtime()).expect("reads");
+        assert!(libs.iter().any(|l| l.soname == "libz.so.1"));
+        assert!(libs.windows(2).all(|w| w[0].soname < w[1].soname));
+        for l in &libs {
+            let c = std::fs::read_to_string(
+                runtime().join(format!("guests/linux/thunks/gen/{0}/tg_{0}.c", l.name)),
+            )
+            .expect("table source");
+            let table: Vec<String> = c
+                .lines()
+                .filter_map(|x| x.trim().strip_prefix("{\""))
+                .filter_map(|x| x.split_once('"').map(|(n, _)| n.to_string()))
+                .collect();
+            assert_eq!(table, l.functions, "{}", l.soname);
+            let mut sorted = l.functions.clone();
+            sorted.sort();
+            assert_eq!(sorted, l.functions, "{} is sorted by byte", l.soname);
+            assert!(c.contains(&format!(
+                "const tg_lib tg_lib_{} = {{\"{}\", {}, ",
+                l.name,
+                l.soname,
+                l.functions.len()
+            )));
+        }
+    }
+
+    #[test]
+    fn only_the_wrapped_libraries_a_program_needs_are_wanted_in_table_order() {
+        let all = [
+            zlib(),
+            Wrapped {
+                name: "gl".into(),
+                soname: "libGL.so.1".into(),
+                functions: Vec::new(),
+            },
+        ];
+        let need = ["libz.so.1".to_string(), "libc.so.6".to_string()];
+        let w = wanted(&all, &need);
+        assert_eq!(w.len(), 1);
+        assert_eq!(w[0].soname, "libz.so.1");
+        assert_eq!(slot_address(0x1000, 3), 0x1030);
+    }
+
+    #[test]
+    fn the_stub_is_an_i386_shared_object_exporting_every_function_with_its_jump() {
+        let lib = zlib();
+        let slots = [0x2000u32, 0x2010, 0x2020, 0x2030];
+        let bytes = stub_so(&lib, &slots);
+        let o = elf::parse(&bytes).expect("parses");
+        assert_eq!(o.machine, Machine::X86);
+        assert_eq!(
+            o.dynamic.as_ref().and_then(|d| d.soname.clone()).as_deref(),
+            Some("libz.so.1")
+        );
+        let exports: Vec<_> = o.exports().collect();
+        assert_eq!(exports.len(), 4);
+        for (i, name) in lib.functions.iter().enumerate() {
+            let s = exports.iter().find(|e| &e.name == name).expect("exported");
+            assert_eq!(s.size, 8);
+            let at = s.value as usize;
+            assert_eq!(bytes[at], 0xb8);
+            assert_eq!(
+                u32::from_le_bytes(bytes[at + 1..at + 5].try_into().unwrap()),
+                slots[i]
+            );
+            assert_eq!(&bytes[at + 5..at + 7], &[0xff, 0xe0]);
+        }
+        assert!(o.segments.iter().any(|s| s.perm.exec && !s.perm.write));
+        assert!(!o.segments.iter().any(|s| s.perm.exec && s.perm.write));
+    }
+
+    #[test]
+    fn the_stub_hash_table_finds_every_symbol_the_way_a_loader_walks_it() {
+        let lib = zlib();
+        let bytes = stub_so(&lib, &[0; 4]);
+        let rd = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+        let dynamic = bytes.len() - 56;
+        let find = |tag: usize| {
+            (0..7)
+                .map(|i| (rd(dynamic + 8 * i), rd(dynamic + 8 * i + 4)))
+                .find(|(t, _)| *t == tag)
+                .map(|(_, v)| v)
+                .expect("tag")
+        };
+        let (hash, sym, strs) = (find(4), find(6), find(5));
+        let nbucket = rd(hash);
+        for name in &lib.functions {
+            let mut i = rd(hash + 8 + 4 * (elf_hash(name) as usize % nbucket));
+            let mut found = false;
+            while i != 0 {
+                let at = rd(sym + 16 * i);
+                let end = bytes[strs + at..].iter().position(|b| *b == 0).unwrap();
+                if &bytes[strs + at..strs + at + end] == name.as_bytes() {
+                    found = true;
+                    break;
+                }
+                i = rd(hash + 8 + 4 * nbucket + 4 * i);
+            }
+            assert!(found, "{name}");
+        }
+    }
+}
