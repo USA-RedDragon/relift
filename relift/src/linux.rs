@@ -581,14 +581,6 @@ pub fn build(
     ));
     let mut program = program::place(p.inputs, p.data).map_err(|e| format!("{}: {e}", p.title))?;
     program.root = p.root.clone();
-    if program.arch != relift_linux::cpu::Arch::Aarch64 {
-        return Err(format!(
-            "{}: an {} program is placed and described, but the x86 frontend that lifts its code is not part of this build",
-            p.title,
-            program.arch.name()
-        )
-        .into());
-    }
     let placed = &program.modules;
     // The image id names the lifted code, so it covers the CPU it was lifted for.
     let mut all = format!("{:?}", p.cpu).into_bytes();
@@ -608,11 +600,12 @@ pub fn build(
     }
     let results = lift::lift_program(
         placed,
-        p.cpu,
+        (program.arch, p.cpu),
         id,
         settings.emit.trampoline,
         settings.emit.cold,
-    );
+    )
+    .map_err(|e| format!("{}: {e}", p.title))?;
     let mut files = Vec::new();
     let mut units = Vec::new();
     let mut maps = Vec::new();
