@@ -192,13 +192,33 @@ fn put32(v: &mut [u8], at: usize, x: u32) {
 /// headers.
 pub fn stub_so(lib: &Wrapped, slots: &[u32]) -> Vec<u8> {
     assert_eq!(lib.functions.len(), slots.len());
-    let n = lib.functions.len();
+    let mut code = Vec::with_capacity(8 * slots.len());
+    for slot in slots {
+        code.extend_from_slice(&[0xb8]);
+        code.extend_from_slice(&slot.to_le_bytes());
+        code.extend_from_slice(&[0xff, 0xe0, 0x90]);
+    }
+    let syms: Vec<(&str, usize, usize)> = lib
+        .functions
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (f.as_str(), 8 * i, 8))
+        .collect();
+    shared_object(&lib.stub_soname(), &syms, &code)
+}
+
+/// The i386 shared object `soname` whose text holds `code` and exports the
+/// functions `syms` (name, offset in `code`, size): two segments (text
+/// read and execute, `.dynamic` read and write), a SysV hash table and no
+/// section headers.
+pub fn shared_object(soname: &str, syms: &[(&str, usize, usize)], code: &[u8]) -> Vec<u8> {
+    let n = syms.len();
     let mut strtab = vec![0u8];
     let soname_off = strtab.len();
-    strtab.extend_from_slice(lib.stub_soname().as_bytes());
+    strtab.extend_from_slice(soname.as_bytes());
     strtab.push(0);
     let mut name_off = Vec::with_capacity(n);
-    for f in &lib.functions {
+    for (f, _, _) in syms {
         name_off.push(strtab.len());
         strtab.extend_from_slice(f.as_bytes());
         strtab.push(0);
@@ -210,7 +230,7 @@ pub fn stub_so(lib: &Wrapped, slots: &[u32]) -> Vec<u8> {
     let sym_off = (hash_off + hash_len + 3) & !3;
     let str_off = sym_off + 16 * nsyms;
     let code_off = (str_off + strtab.len() + 15) & !15;
-    let text_end = code_off + 8 * n;
+    let text_end = code_off + code.len();
     let data_off = (text_end + PAGE as usize - 1) & !(PAGE as usize - 1);
     let dyn_len = 8 * 7;
     let total = data_off + dyn_len;
@@ -248,7 +268,7 @@ pub fn stub_so(lib: &Wrapped, slots: &[u32]) -> Vec<u8> {
     put32(&mut f, hash_off + 4, nsyms as u32);
     let mut buckets = vec![0u32; nbucket];
     let mut chains = vec![0u32; nsyms];
-    for (i, name) in lib.functions.iter().enumerate() {
+    for (i, (name, _, _)) in syms.iter().enumerate() {
         let sym = (i + 1) as u32;
         let b = elf_hash(name) as usize % nbucket;
         chains[sym as usize] = buckets[b];
@@ -263,20 +283,13 @@ pub fn stub_so(lib: &Wrapped, slots: &[u32]) -> Vec<u8> {
     for (i, off) in name_off.iter().enumerate() {
         let at = sym_off + 16 * (i + 1);
         put32(&mut f, at, *off as u32);
-        put32(&mut f, at + 4, (code_off + 8 * i) as u32);
-        put32(&mut f, at + 8, 8);
+        put32(&mut f, at + 4, (code_off + syms[i].1) as u32);
+        put32(&mut f, at + 8, syms[i].2 as u32);
         f[at + 12] = 0x12;
         put16(&mut f, at + 14, 1);
     }
     f[str_off..str_off + strtab.len()].copy_from_slice(&strtab);
-    for (i, slot) in slots.iter().enumerate() {
-        let at = code_off + 8 * i;
-        f[at] = 0xb8;
-        put32(&mut f, at + 1, *slot);
-        f[at + 5] = 0xff;
-        f[at + 6] = 0xe0;
-        f[at + 7] = 0x90;
-    }
+    f[code_off..code_off + code.len()].copy_from_slice(code);
     let dynamic = [
         (4u32, hash_off as u32),
         (5, str_off as u32),
@@ -291,6 +304,34 @@ pub fn stub_so(lib: &Wrapped, slots: &[u32]) -> Vec<u8> {
         put32(&mut f, data_off + 8 * i + 4, *val);
     }
     f
+}
+
+/// The code of the i386 vDSO page (`runtime/guests/linux/vdso_i386.c` holds
+/// the same bytes for the run-time mapping; a test compares them).
+pub const VDSO_CODE: [u8; 0x40] = [
+    0x51, 0x52, 0x55, 0x89, 0xe5, 0x0f, 0x34, 0x5d, 0x5a, 0x59, 0xc3, 0x90, 0x90, 0x90, 0x90, 0x90,
+    0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
+    0x58, 0xb8, 0x77, 0x00, 0x00, 0x00, 0xcd, 0x80, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
+    0xb8, 0xad, 0x00, 0x00, 0x00, 0xcd, 0x80, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
+];
+
+/// The soname of the vDSO module.
+pub const VDSO_SONAME: &str = "linux-gate.so.1";
+
+/// The vDSO as a shared object: the page the build lifts as a unit, with
+/// `__kernel_vsyscall`, the return the sysenter path comes back through,
+/// and the two signal return trampolines as its functions.
+pub fn vdso_so() -> Vec<u8> {
+    shared_object(
+        VDSO_SONAME,
+        &[
+            ("__kernel_vsyscall", 0x00, 7),
+            ("__kernel_sysenter_return", 0x07, 4),
+            ("__kernel_sigreturn", 0x20, 8),
+            ("__kernel_rt_sigreturn", 0x30, 8),
+        ],
+        &VDSO_CODE,
+    )
 }
 
 #[cfg(test)]
@@ -461,5 +502,22 @@ mod tests {
             }
             assert!(found, "{name}");
         }
+    }
+
+    #[test]
+    fn the_vdso_bytes_equal_the_runtimes() {
+        let c = std::fs::read_to_string(runtime().join("guests/linux/vdso_i386.c")).unwrap();
+        let body = &c[c.find("code[LX_I386_VDSO_BYTES] = {").unwrap()..];
+        let body = &body[..body.find("};").unwrap()];
+        let mut bytes = Vec::new();
+        for line in body.lines().skip(1) {
+            let line = line.split("/*").next().unwrap_or("");
+            for t in line.split(',') {
+                if let Some(h) = t.trim().strip_prefix("0x") {
+                    bytes.push(u8::from_str_radix(h, 16).unwrap());
+                }
+            }
+        }
+        assert_eq!(bytes, VDSO_CODE);
     }
 }

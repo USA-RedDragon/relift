@@ -53,6 +53,9 @@ pub enum Role {
     Interpreter,
     /// A library the interpreter maps from the file system.
     Library,
+    /// The vDSO (i386): the kernel maps it into every process; the build
+    /// makes it from [`crate::thunks::vdso_so`] and lifts it with the rest.
+    Vdso,
 }
 
 /// A file of the program placed at its load address.
@@ -170,7 +173,7 @@ pub fn place_with(
     let mut cursor = 0;
     let count = inputs.len();
     let mut arch = None;
-    let mut windows = None;
+    let mut windows: Option<u64> = None;
     let mut queue: std::collections::VecDeque<Input> = inputs.into();
     while let Some(input) = queue.pop_front() {
         let name = input.name.clone();
@@ -235,10 +238,15 @@ pub fn place_with(
         }
         cursor = high + LIBRARY_ALIGN;
         if out.is_empty() && arch == Arch::I386 {
-            let vdso = round_up(cursor.max(PAGE), PAGE);
-            let thunk = vdso + PAGE;
+            let thunk = round_up(cursor.max(PAGE), PAGE);
             cursor = thunk + THUNK_SLOTS * thunks::SLOT_BYTES + LIBRARY_ALIGN;
-            windows = Some((vdso, thunk));
+            windows = Some(thunk);
+            queue.push_front(Input {
+                name: thunks::VDSO_SONAME.into(),
+                role: Role::Vdso,
+                paths: Vec::new(),
+                bytes: thunks::vdso_so(),
+            });
             let mut index = 0;
             for lib in wrapped {
                 let slots: Vec<u32> = (0..lib.functions.len())
@@ -301,8 +309,12 @@ pub fn place_with(
     if arch != Arch::I386 && !wrapped.is_empty() {
         return Err("wrapped libraries are for i386 programs".into());
     }
-    let vdso_base = windows.map(|w| w.0);
-    let thunk_base = windows.map(|w| w.1);
+    let thunk_base = windows;
+    let vdso_base = out
+        .iter()
+        .find(|m| m.role == Role::Vdso)
+        .and_then(|m| m.object.exports().find(|e| e.name == "__kernel_vsyscall"))
+        .map(|e| e.value);
     let read_implies_exec = arch == Arch::I386
         && out
             .first()
@@ -496,6 +508,7 @@ fn role_c(r: Role) -> &'static str {
         Role::Main => "RL_LINUX_MAIN",
         Role::Interpreter => "RL_LINUX_INTERPRETER",
         Role::Library => "RL_LINUX_LIBRARY",
+        Role::Vdso => "RL_LINUX_VDSO",
     }
 }
 
@@ -768,22 +781,44 @@ mod tests {
     }
 
     #[test]
-    fn a_static_i386_executable_places_where_it_is_linked_with_a_vdso_page_after_it() {
+    fn a_static_i386_executable_places_a_thunk_window_and_the_vdso_module_after_it() {
         let p = place(vec![input("tiny", Role::Main, TINY32)], Vec::new()).expect("places");
         assert_eq!(p.arch, Arch::I386);
         let o = &p.modules[0].object;
-        let vdso = p.vdso_base.expect("an i386 program has a vDSO page");
-        assert_eq!(vdso % PAGE, 0);
-        assert!(vdso >= o.high().expect("loads"));
         let thunk = p.thunk_base.expect("an i386 program has a thunk window");
-        assert_eq!(thunk, vdso + PAGE);
+        assert_eq!(thunk % PAGE, 0);
+        assert!(thunk >= o.high().expect("loads"));
         assert!(thunk + THUNK_SLOTS * 16 <= Arch::I386.address_limit());
+        let vdso = &p.modules[1];
+        assert_eq!(vdso.role, Role::Vdso);
+        assert_eq!(vdso.name, "linux-gate.so.1");
+        assert!(vdso.object.low().expect("loads") >= thunk + THUNK_SLOTS * 16);
+        let entry = p.vdso_base.expect("an i386 program has a vDSO");
+        let at = (entry - vdso.image.base) as usize;
+        assert_eq!(&vdso.image.bytes[at..at + 0x40], &thunks::VDSO_CODE);
+        for e in [
+            "__kernel_sysenter_return",
+            "__kernel_sigreturn",
+            "__kernel_rt_sigreturn",
+        ] {
+            let sym = vdso.object.exports().find(|x| x.name == e).expect(e);
+            assert!(sym.value > entry && sym.value < entry + 0x40, "{e}");
+        }
+        assert_eq!(
+            vdso.object
+                .exports()
+                .find(|x| x.name == "__kernel_sigreturn")
+                .unwrap()
+                .value,
+            entry + 0x20
+        );
     }
 
     #[test]
     fn the_program_description_names_the_vdso_page_and_the_i386_hwcap() {
         let p = place(vec![input("tiny", Role::Main, TINY32)], Vec::new()).expect("places");
         let c = program_c(&p, "/tiny", (&[], &[]), [0; 32], true);
+        assert!(c.contains("RL_LINUX_VDSO"));
         assert!(c.contains(&format!(
             ".vdso_base = UINT64_C({:#x})",
             p.vdso_base.unwrap_or(0)
@@ -816,8 +851,8 @@ mod tests {
             &[zlib()],
         )
         .expect("places");
-        assert_eq!(p.modules.len(), 2);
-        let (exe, stub) = (&p.modules[0], &p.modules[1]);
+        assert_eq!(p.modules.len(), 3);
+        let (exe, stub) = (&p.modules[0], &p.modules[2]);
         let thunk = p.thunk_base.expect("window");
         assert!(stub.object.low().expect("loads") >= thunk + THUNK_SLOTS * 16);
         assert!(stub.object.low().expect("loads") > exe.object.high().expect("loads"));
@@ -892,8 +927,11 @@ mod tests {
     fn a_split_library_keeps_its_own_copy_and_gets_a_preloaded_stub_of_the_wrapped_names() {
         let p = split_program();
         let names: Vec<_> = p.modules.iter().map(|m| m.name.as_str()).collect();
-        assert_eq!(names, ["tiny", "dso32.so", "relift-thunks-d.so"]);
-        let stub = &p.modules[2];
+        assert_eq!(
+            names,
+            ["tiny", "linux-gate.so.1", "dso32.so", "relift-thunks-d.so"]
+        );
+        let stub = &p.modules[3];
         let exported: Vec<_> = stub.object.exports().map(|e| e.name.clone()).collect();
         assert_eq!(exported, ["wrapped_fn"]);
         assert_eq!(
@@ -905,7 +943,7 @@ mod tests {
             Some("relift-thunks-d.so")
         );
         assert_eq!(p.preload, ["/lib/relift-thunks-d.so"]);
-        let api = p.modules[1]
+        let api = p.modules[2]
             .object
             .exports()
             .find(|e| e.name == "api")
