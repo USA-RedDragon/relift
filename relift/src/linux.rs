@@ -47,6 +47,9 @@ const MODULES_DIR: &str = "modules";
 /// The runtime directories the program compiles, below the runtime root.
 const LAYERS: [&str; 3] = ["core", "cpus/arm64", "guests/linux"];
 
+/// The runtime directories an i386 program compiles.
+const LAYERS_I386: [&str; 3] = ["core", "cpus/x86", "guests/linux"];
+
 /// The optimization of lifted code in a dev build (`relift run`); a release
 /// build uses [`crate::build::RELEASE_LIFTED_OPT`].
 const LIFTED_OPT: &str = "-O0";
@@ -68,6 +71,31 @@ const LINUX_LAYERS: Layers = Layers {
     skip: &["guests/linux/arch_i386.c", "guests/linux/vdso_i386.c"],
     ..Layers::BASE
 };
+
+const LINUX_LAYERS_I386: Layers = Layers {
+    dirs: &LAYERS_I386,
+    lifted_inc: &["core/include", "cpus/x86/include", "guests/linux"],
+    rt_inc: &[
+        "core/include",
+        "core",
+        "cpus/x86/include",
+        "cpus/x86",
+        "guests/linux",
+    ],
+    lifted_opt: LIFTED_OPT,
+    cache: "linux-runtime-i386",
+    cx16: false,
+    share_lifted: true,
+    skip: &["guests/linux/arch_arm64.c"],
+};
+
+/// The runtime layers of a program's architecture.
+fn layers_of(arch: relift_linux::cpu::Arch) -> &'static Layers {
+    match arch {
+        relift_linux::cpu::Arch::Aarch64 => &LINUX_LAYERS,
+        relift_linux::cpu::Arch::I386 => &LINUX_LAYERS_I386,
+    }
+}
 
 /// The largest file read to check whether it is an executable.
 const MAX_IMAGE: u64 = 1 << 30;
@@ -789,7 +817,7 @@ pub fn build(
         &out,
         &cdir,
         (&files, &prog),
-        &LINUX_LAYERS,
+        layers_of(program.arch),
         (release, cross.as_ref()),
         ui,
     )?;
@@ -820,6 +848,21 @@ pub fn run(settings: &Settings, args: &[String], ui: &mut Ui) -> Result<i32, Box
 #[cfg(test)]
 mod layer_tests {
     use super::*;
+
+    #[test]
+    fn the_i386_build_compiles_the_x86_layer_and_skips_the_arm64_files() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
+        assert!(root.join("cpus/x86/x86.c").is_file());
+        assert!(LINUX_LAYERS_I386.dirs.contains(&"cpus/x86"));
+        assert!(!LINUX_LAYERS_I386.dirs.contains(&"cpus/arm64"));
+        for s in LINUX_LAYERS_I386.skip {
+            assert!(root.join(s).is_file(), "{s}");
+        }
+        assert!(std::ptr::eq(
+            layers_of(relift_linux::cpu::Arch::I386),
+            &LINUX_LAYERS_I386
+        ));
+    }
 
     #[test]
     fn the_aarch64_build_skips_the_i386_files_and_they_exist() {

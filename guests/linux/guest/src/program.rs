@@ -513,7 +513,7 @@ pub fn program_c(
     if trampoline {
         t.push_str(match program.arch {
             Arch::Aarch64 => "#include \"arm64.h\"\n",
-            Arch::I386 => "#include \"x86ctx.h\"\n",
+            Arch::I386 => "#include \"x86.h\"\n",
         });
     }
     if !program.wrapped.is_empty() {
@@ -790,7 +790,7 @@ mod tests {
         )));
         assert!(c.contains(&format!(".hwcap = UINT64_C({:#x})", Arch::I386.hwcap())));
         assert!(c.contains("rl_x86_set_trampoline(1)"));
-        assert!(c.contains("#include \"x86ctx.h\""));
+        assert!(c.contains("#include \"x86.h\""));
     }
 
     #[test]
