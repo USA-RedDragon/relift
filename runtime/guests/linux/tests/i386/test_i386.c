@@ -543,3 +543,26 @@ TEST(a_wrapped_library_set_that_overflows_the_window_stops_the_start)
     rl_ctx *c = NULL;
     CHECK(lx_start(&prog, 3, g_args, &c) != 0);
 }
+
+TEST(the_thunk_heap_hands_out_zeroed_aligned_blocks_and_reuses_freed_ones)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint32_t a = tg_guest_alloc(24), b = tg_guest_alloc(24);
+    CHECK(a && b && a != b);
+    CHECK_EQ(a % 16, 0);
+    CHECK_EQ(b % 16, 0);
+    CHECK(lx_ok(a, 24, RL_VM_W));
+    memset(at(a), 0x77, 32);
+    tg_guest_free(a, 24);
+    uint32_t again = tg_guest_alloc(30);
+    CHECK_EQ(again, a);
+    for (int i = 0; i < 32; i++)
+        CHECK_EQ(at(again)[i], 0);
+    uint32_t big = tg_guest_alloc(3 * L_PAGE + 1);
+    CHECK(big && big % L_PAGE == 0);
+    CHECK(lx_ok(big, 3 * L_PAGE, RL_VM_W));
+    tg_guest_free(big, 3 * L_PAGE + 1);
+    CHECK(!lx_ok(big, 1, RL_VM_R));
+    CHECK(tg_mem_base() == rl_mem_base());
+}
