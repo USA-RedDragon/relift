@@ -844,3 +844,15 @@ TEST(vkdev_instance_is_made_for_vulkan_1_1_where_the_loader_has_it)
     }
     CHECK(d->instance_api >= RLVK_API_VERSION_1_1);
 }
+
+TEST(present_frame_limit_waits_only_when_a_frame_comes_early)
+{
+    CHECK_EQ(rl_present_limit_wait_ns(0, 5000000000ull, 60), 0u);
+    CHECK_EQ(rl_present_limit_wait_ns(1000000000ull, 1001000000ull, 0), 0u);
+    /* 30 fps: a frame 10 ms after the last waits until 32.67 ms (33.3 ms less 2% slack) */
+    uint64_t w = rl_present_limit_wait_ns(1000000000ull, 1010000000ull, 30);
+    CHECK(w > 22000000ull && w < 23000000ull);
+    /* a game paced at 60 Hz never waits on a 60 fps limit */
+    CHECK_EQ(rl_present_limit_wait_ns(1000000000ull, 1016666667ull, 60), 0u);
+    CHECK_EQ(rl_present_limit_wait_ns(1000000000ull, 1100000000ull, 120), 0u);
+}

@@ -105,6 +105,76 @@ pub fn runtime_ui(key: &str) -> SettingUi {
         help: help.into(),
     };
     match key {
+        "video.frame_limit" => ui(
+            Audience::Player,
+            "Graphics",
+            15,
+            &[],
+            Scope::Game,
+            "Never draw more pictures per second than this",
+            &["No limit", "30 fps", "60 fps", "120 fps"],
+            &[],
+        ),
+        "video.window_size" => ui(
+            Audience::Player,
+            "Graphics",
+            35,
+            &["desktop"],
+            Scope::Game,
+            "The size the window opens at",
+            &[
+                "Automatic",
+                "1280 \u{d7} 720",
+                "1600 \u{d7} 900",
+                "1920 \u{d7} 1080",
+                "2560 \u{d7} 1440",
+            ],
+            &[],
+        ),
+        "audio.volume" => ui(
+            Audience::Player,
+            "Sound",
+            10,
+            &[],
+            Scope::Game,
+            "This game's volume",
+            &[],
+            &[],
+        ),
+        "audio.output" => ui(
+            Audience::Player,
+            "Sound",
+            20,
+            &[],
+            Scope::Game,
+            "Where the sound plays",
+            &[],
+            &[],
+        ),
+        "audio.mute_background" => ui(
+            Audience::Player,
+            "Sound",
+            30,
+            &["desktop"],
+            Scope::Game,
+            "When another window is in front",
+            &[],
+            &[],
+        ),
+        "system.console_mode" => ui(
+            Audience::Player,
+            "Graphics",
+            45,
+            &[],
+            Scope::Game,
+            "Lighter on the GPU in handheld mode, sharper on a TV",
+            &["Handheld mode", "TV mode (docked)"],
+            &[
+                "Lighter on the GPU. The picture the game draws for the console's own screen",
+                "Sharper picture. Needs a stronger GPU",
+            ],
+        ),
+        "present.capture" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "video" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "language" => ui(
             Audience::Player,
@@ -557,9 +627,8 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
             &[],
         ),
-        "gpu.profile" | "gpu.profile_memory" | "present.capture" | "present.flash"
-        | "debug.gdb" | "debug.trace_fn" | "debug.gdb_wait" | "debug.snapshot"
-        | "debug.check_marks" | "debug.hang_after" => {
+        "gpu.profile" | "gpu.profile_memory" | "present.flash" | "debug.gdb" | "debug.trace_fn"
+        | "debug.gdb_wait" | "debug.snapshot" | "debug.check_marks" | "debug.hang_after" => {
             ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[])
         }
         "user.name" => ui(
@@ -571,19 +640,6 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             "The name the game shows for you, also to other players",
             &[],
             &[],
-        ),
-        "system.console_mode" => ui(
-            Audience::Player,
-            "Graphics",
-            45,
-            &[],
-            Scope::Game,
-            "Lighter on the GPU in handheld mode, sharper on a TV",
-            &["Handheld mode", "TV mode (docked)"],
-            &[
-                "Lighter on the GPU. The picture the game draws for the console's own screen",
-                "Sharper picture. Needs a stronger GPU",
-            ],
         ),
         "input.mouse.mode" => ui(
             Audience::Player,
@@ -670,7 +726,52 @@ pub fn runtime_settings() -> Vec<Setting> {
         kind,
         ui: runtime_ui(key),
     };
-    vec![
+    let mut v = vec![
+        s(
+            "video.frame_limit",
+            "Frame limit",
+            "The most pictures a second the game hands the window: off, 30, 60 or 120. The game waits for its turn when it would hand more, so a fast guest does not run ahead of the limit",
+            Value::String("60".into()),
+            SettingKind::Enum {
+                choices: ["off", "30", "60", "120"].map(String::from).into(),
+            },
+        ),
+        s(
+            "video.window_size",
+            "Window size",
+            "The size the game's window opens at on a desktop, in screen points; auto is the size the game asks for. A window the player resizes keeps its new size until the next start",
+            Value::String("auto".into()),
+            SettingKind::Enum {
+                choices: ["auto", "1280x720", "1600x900", "1920x1080", "2560x1440"]
+                    .map(String::from)
+                    .into(),
+            },
+        ),
+        s(
+            "audio.volume",
+            "Volume",
+            "This game's volume in percent, applied to its sound before the host's own volume",
+            Value::from(100),
+            SettingKind::Int {
+                min: 0,
+                max: 100,
+                step: 1,
+            },
+        ),
+        s(
+            "audio.output",
+            "Output",
+            "The name of the sound device the game plays on; empty is the system's default device, which follows the system when it changes",
+            Value::String(String::new()),
+            SettingKind::String,
+        ),
+        s(
+            "audio.mute_background",
+            "Mute in the background",
+            "Silences the game while another window has the focus",
+            Value::Bool(true),
+            SettingKind::Bool,
+        ),
         s(
             "video",
             "Window backend",
@@ -1114,7 +1215,22 @@ pub fn runtime_settings() -> Vec<Setting> {
                 choices: ["handheld", "docked"].map(String::from).into(),
             },
         ),
-    ]
+    ];
+    for d in &mut v {
+        if matches!(
+            d.key.as_str(),
+            "video.present_mode"
+                | "video.fullscreen"
+                | "system.console_mode"
+                | "video.frame_limit"
+                | "audio.volume"
+                | "audio.output"
+                | "audio.mute_background"
+        ) {
+            d.apply = Apply::Live;
+        }
+    }
+    v
 }
 
 /// The setting of the Game Boy layer (`runtime/guests/gb/exact/settings.c`), which
@@ -2439,8 +2555,8 @@ default = "gamepad:south,key:z"
         let listed: Vec<String> = runtime_settings().into_iter().map(|s| s.key).collect();
         assert_eq!(declared, listed);
         assert!(runtime_settings().iter().all(|s| key_ok(&s.key)));
-        assert_eq!(switch_section(Vec::new()).runtime.len(), 57);
-        assert_eq!(section(Vec::new()).runtime.len(), 56);
+        assert_eq!(switch_section(Vec::new()).runtime.len(), 64);
+        assert_eq!(section(Vec::new()).runtime.len(), 63);
     }
 
     #[test]

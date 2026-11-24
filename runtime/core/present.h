@@ -37,6 +37,11 @@ enum {
  * when offered, else FIFO, which every surface has. avail holds the n modes the surface offers.
  */
 int32_t rl_present_mode_choose(uint32_t choice, int32_t base, const int32_t *avail, uint32_t n);
+/**
+ * @brief How long a frame handed over at now_ns waits for the frame limit (frames a second, 0 for none) after the
+ * last one at last_ns (0 for none); a 2% slack keeps a game paced at the limit from ever waiting.
+ */
+uint64_t rl_present_limit_wait_ns(uint64_t last_ns, uint64_t now_ns, uint32_t limit);
 
 /** @brief A VkPresentModeKHR's name for logs. */
 const char *rl_present_mode_name(int32_t mode);

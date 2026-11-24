@@ -48,7 +48,18 @@ struct rl_audio_backend {
     void (*pause)(rl_audio_out *o, bool paused);
     /** @brief Frames queued in the host, the lead (rl_audio_lead_visible) included; NULL when it equals queued. Statistics only. */
     uint32_t (*held)(rl_audio_out *o);
+    /** @brief Writes the names of the host's output devices (at most max, 128 bytes each); returns the count. NULL: none. */
+    uint32_t (*outputs)(char (*names)[128], uint32_t max);
 };
+
+/** @brief The host's output device names for the audio.output setting (rl_audio_backend.outputs); 0 when unknown. */
+RL_RUNTIME_API uint32_t rl_audio_outputs(char (*names)[128], uint32_t max);
+/** @brief Tells the audio whether the game's window has the focus (audio.mute_background). */
+RL_RUNTIME_API void rl_audio_set_focus(bool focused);
+/** @brief The gain written frames get now, 0 to 1: audio.volume, and 0 while muted in the background. */
+RL_RUNTIME_API float rl_audio_gain(void);
+/** @brief Scales n samples by gain (0 to 1) into out, rounding to nearest; out may be in. */
+RL_RUNTIME_API void rl_audio_scale(const int16_t *in, int16_t *out, uint32_t n, float gain);
 
 /** @brief The null backend: plays nothing and drains at the stream's rate. */
 RL_RUNTIME_API const rl_audio_backend *rl_audio_null_backend(void);

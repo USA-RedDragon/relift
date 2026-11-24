@@ -127,6 +127,10 @@ struct rl_present {
     uint32_t work_w, work_h, work_sw, work_sh;
     bool work_fit, have_frame, create_failed, stale;
     uint64_t gen_seen;
+    /** @brief The video.present_mode change count the swapchain was made for. */
+    uint32_t mode_seen;
+    /** @brief When the last frame was handed over (the frame limit's clock). */
+    uint64_t limit_last_ns;
 
     rlvk_handle surface, swapchain;
     rlvk_handle images[MAX_IMAGES], done[MAX_IMAGES];
@@ -1300,6 +1304,43 @@ static void pc_write(rl_present *p, uint64_t n)
            p->drew.over ? "on" : "off");
 }
 
+/** @brief Counts video.present_mode changes, so presenters make their swapchain again with the new mode. */
+static uint32_t g_mode_changes;
+
+static void setting_changed(void *user, const char *key)
+{
+    (void)user;
+    if (!strcmp(key, "video.present_mode"))
+        __atomic_add_fetch(&g_mode_changes, 1, __ATOMIC_RELEASE);
+}
+
+static void watch_once(void) { rl_settings_watch(setting_changed, NULL); }
+
+uint64_t rl_present_limit_wait_ns(uint64_t last_ns, uint64_t now_ns, uint32_t limit)
+{
+    if (!limit || !last_ns)
+        return 0;
+    uint64_t period = 1000000000ull / limit;
+    /* A little slack so a game paced by its own 60 Hz clock never waits on a 60 fps limit. */
+    period -= period / 50;
+    return now_ns - last_ns < period ? period - (now_ns - last_ns) : 0;
+}
+
+/** @brief Waits out the frame limit (video.frame_limit) on the game's thread before it hands a frame over. */
+static void frame_limit(rl_present *p)
+{
+    static const uint32_t limits[] = { 0, 30, 60, 120 };
+    uint32_t c = rl_setting_enum("video.frame_limit");
+    uint32_t limit = c < 4 ? limits[c] : 0;
+    uint64_t now = rl_clock_ns();
+    uint64_t wait = rl_present_limit_wait_ns(p->limit_last_ns, now, limit);
+    if (wait) {
+        rl_sleep_ns(wait);
+        now += wait;
+    }
+    p->limit_last_ns = now;
+}
+
 static bool draw(rl_present *p, bool capture, bool frame)
 {
     const rlvk_dev *d = p->d;
@@ -1312,6 +1353,12 @@ static bool draw(rl_present *p, bool capture, bool frame)
     if (gen != p->gen_seen)
         p->stale = true;
     p->gen_seen = gen;
+    uint32_t modes = __atomic_load_n(&g_mode_changes, __ATOMIC_ACQUIRE);
+    if (modes != p->mode_seen && p->swapchain) {
+        p->stale = true;
+        rl_log(RL_LOG_INFO, "present", "vertical sync changed: making the swapchain again");
+    }
+    p->mode_seen = modes;
     if ((p->stale || !p->swapchain) && !make_swapchain(p)) {
         p->create_failed = p->surface != 0;
         return false;
@@ -1637,6 +1684,9 @@ rl_present *rl_present_open(rl_window *w)
     pthread_mutex_init(&p->lock, NULL);
     pthread_cond_init(&p->cond, NULL);
     p->gen_seen = ~(uint64_t)0;
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, watch_once);
+    p->mode_seen = __atomic_load_n(&g_mode_changes, __ATOMIC_ACQUIRE);
     if (!start_objects(p) || pthread_create(&p->thread, NULL, thread_main, p) != 0) {
         rl_present_close(p);
         return NULL;
@@ -1710,6 +1760,7 @@ void rl_present_frame(rl_present *p, const uint8_t *rgb, uint32_t width, uint32_
     }
     if (!p || !rgb || !width || !height)
         return;
+    frame_limit(p);
     size_t bytes = (size_t)width * height * 3;
     pthread_mutex_lock(&p->lock);
     if (bytes > p->next_cap) {
@@ -1795,6 +1846,7 @@ void rl_present_slot_end(rl_present *p, const rl_present_slot *s, uint32_t shown
 void rl_present_slot_end_after(rl_present *p, const rl_present_slot *s, uint32_t shown_w, uint32_t shown_h,
                                uint64_t semaphore, uint64_t value, bool host_signaled)
 {
+    frame_limit(p);
     pthread_mutex_lock(&p->lock);
     slot *sl = &p->slots[s->index];
     sl->wait_sem = (rlvk_handle)(uintptr_t)semaphore;

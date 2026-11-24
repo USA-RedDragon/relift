@@ -94,7 +94,22 @@ void rl_am_set_focus(bool in_focus)
     pthread_mutex_unlock(&am_mu);
 }
 
+static void am_switch(bool docked);
+
 void rl_am_set_operation_mode(bool docked)
+{
+    am_switch(docked);
+}
+
+/** @brief The system.console_mode setting changed (the settings screen, F2): dock or undock now. */
+static void console_mode_changed(void *user, const char *key)
+{
+    (void)user;
+    if (!strcmp(key, "system.console_mode"))
+        am_switch(rl_setting_enum("system.console_mode") == 1);
+}
+
+static void am_switch(bool docked)
 {
     pthread_mutex_lock(&am_mu);
     ensure_events();
@@ -437,6 +452,7 @@ void rl_srv_install_am(void)
     am_qcount = 0;
     am_focus = RL_AM_FOCUS_IN;
     am_docked = rl_setting_enum("system.console_mode") == 1;
+    rl_settings_watch(console_mode_changed, NULL);
     rl_log(RL_LOG_INFO, "am", "console mode at start: %s", am_docked ? "docked" : "handheld");
     am_language = RL_AM_LANGUAGE_CODE_EN_US;
     am_user_high = 1;

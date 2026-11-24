@@ -19,6 +19,7 @@
 #include <relift/input.h>
 #include <relift/mouse.h>
 #include <relift/post.h>
+#include <relift/audio.h>
 #include <relift/settings.h>
 #include <relift/textentry.h>
 #include <relift/touchpad.h>
@@ -565,6 +566,36 @@ static void prefer_x11_under_renderdoc(void)
 #endif
 }
 
+#ifndef RL_MOBILE
+/** @brief Applies video.fullscreen to the game's window (loop thread). */
+static void apply_fullscreen(void *arg)
+{
+    (void)arg;
+    SDL_LockMutex(g_lock);
+    sdl_win *w = g_wins;
+    while (w && w->next)
+        w = w->next;
+    SDL_Window *sw = w ? w->w : NULL;
+    SDL_UnlockMutex(g_lock);
+    if (!sw)
+        return;
+    bool want = rl_setting_bool("video.fullscreen");
+    bool now = (SDL_GetWindowFlags(sw) & SDL_WINDOW_FULLSCREEN) != 0;
+    if (want != now && !SDL_SetWindowFullscreen(sw, want))
+        rl_log(RL_LOG_WARN, "window", "SDL could not change fullscreen: %s", SDL_GetError());
+    else if (want != now)
+        rl_log(RL_LOG_INFO, "window", "fullscreen %s", want ? "on" : "off");
+}
+
+/** @brief Settings the window follows while it runs. */
+static void window_setting(void *user, const char *key)
+{
+    (void)user;
+    if (!strcmp(key, "video.fullscreen"))
+        SDL_RunOnMainThread(apply_fullscreen, NULL, false);
+}
+#endif
+
 static int sdl_init(void)
 {
     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
@@ -579,6 +610,9 @@ static int sdl_init(void)
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
 #endif
     rl_touchpad_set_host(&g_touch_host);
+#ifndef RL_MOBILE
+    rl_settings_watch(window_setting, NULL);
+#endif
     rl_text_entry_set_host(&g_te_host);
     rl_warmup_set_host(&g_wu_host);
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
@@ -687,11 +721,13 @@ static void window_event(const SDL_Event *e)
         rl_window_emit(&w->head, RL_WINDOW_CLOSE);
         break;
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
+        rl_audio_set_focus(true);
         rl_window_emit(&w->head, RL_WINDOW_FOCUS_GAINED);
         break;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         if (g_grab == w)
             mouse_release();
+        rl_audio_set_focus(false);
         rl_window_emit(&w->head, RL_WINDOW_FOCUS_LOST);
         break;
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
@@ -1119,7 +1155,16 @@ static void do_open(void *p)
 #if defined(__APPLE__) && TARGET_OS_IPHONE
     flags |= SDL_WINDOW_HIGH_PIXEL_DENSITY;
 #endif
-    SDL_Window *sw = SDL_CreateWindow(title, (int)r->width, (int)r->height, flags);
+    int ww = (int)r->width, wh = (int)r->height;
+#ifndef RL_MOBILE
+    static const int sizes[][2] = { { 0, 0 }, { 1280, 720 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 } };
+    uint32_t ws = rl_setting_enum("video.window_size");
+    if (!g_wins && ws > 0 && ws < 5) {
+        ww = sizes[ws][0];
+        wh = sizes[ws][1];
+    }
+#endif
+    SDL_Window *sw = SDL_CreateWindow(title, ww, wh, flags);
     if (!sw) {
         rl_log(RL_LOG_ERROR, "window", "SDL could not open a window: %s", SDL_GetError());
         return;
