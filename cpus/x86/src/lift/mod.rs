@@ -190,7 +190,7 @@ pub fn lift_bytes(bytes: &[u8], pc: u32) -> Result<Lifted, LiftError> {
         },
     );
     Ok(Lifted {
-        block,
+        block: relift_ir::opt::dce_unused_loads(&block),
         len: fin.len,
     })
 }
