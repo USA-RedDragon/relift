@@ -92,18 +92,20 @@ pub(crate) fn code_map(
         ..Census::default()
     };
     let mut open = Vec::new();
-    let mut k = 0;
-    while k < words {
+    let mut inside = lo;
+    for k in 0..words {
         let pc = lo + g * k;
-        let mut step = 1;
         let class = if hot.contains(&pc) {
             c.hot += 1;
-            step = sweep_step(fe, module, pc, g);
+            inside = inside.max(pc + sweep_step(fe, module, pc, g));
             1u8
         } else if covered.get(pc) {
             c.cold += 1;
-            step = sweep_step(fe, module, pc, g);
+            inside = inside.max(pc + sweep_step(fe, module, pc, g));
             2u8
+        } else if pc < inside {
+            c.zero += 1;
+            0u8
         } else {
             match spare(fe, module, pc) {
                 Spare::Zero => c.zero += 1,
@@ -111,16 +113,13 @@ pub(crate) fn code_map(
                 Spare::Undecodable => c.undecodable += 1,
                 Spare::Code { len, .. } => {
                     open.push(pc);
-                    if g == 1 {
-                        step = len.max(1);
-                    }
+                    inside = pc + if g == 1 { len.max(1) } else { g };
                 }
             }
             0u8
         };
         let i = usize::try_from(k).unwrap_or(0);
         bits[i / 4] |= class << (2 * (i % 4));
-        k += if g == 1 { step } else { 1 };
     }
     if let Some(first) = open.first() {
         return Err(format!(
