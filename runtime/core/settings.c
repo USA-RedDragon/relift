@@ -102,7 +102,7 @@ static const char *const g_ui_picture_upscaler_labels[] = {
     "AMD FSR 1",
     "AMD FSR 2",
     "AMD FSR 3",
-    "relift TAA",
+    "relift's own",
     "NVIDIA DLSS",
 };
 static const char *const g_ui_picture_upscaler_help[] = {
@@ -119,11 +119,11 @@ static const char *const g_ui_picture_upscaler_help[] = {
     "Sharper over time, for any GPU",
     "NVIDIA graphics cards only",
 };
-static const char *const g_ui_picture_aa_labels[] = { "Off", "FXAA", "SMAA" };
+static const char *const g_ui_picture_aa_labels[] = { "Off", "Light", "Strong" };
 static const char *const g_ui_picture_aa_help[] = {
     "The console's picture",
-    "Light and quick",
-    "Cleaner edges. Costs more",
+    "Quick, softens edges a little",
+    "Smooths edges more, costs more GPU",
 };
 static const char *const g_ui_picture_aa_quality_labels[] = { "Low", "Medium", "High", "Ultra" };
 static const char *const g_ui_picture_filter_labels[] = {
@@ -336,7 +336,7 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .nchoices = 4,
         .page = "Picture",
         .order = 60,
-        .help = "Higher finds more edges with SMAA and costs more",
+        .help = "Higher smooths edges more, costs more GPU",
         .choice_labels = g_ui_picture_aa_quality_labels,
     },
     {
@@ -413,7 +413,7 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .step_float = 0.05,
         .page = "Picture",
         .order = 40,
-        .help = "How much relift TAA sharpens the picture",
+        .help = "How sharp the edge smoothing leaves the picture",
     },
     /* docgen:region debug-settings */
     {
