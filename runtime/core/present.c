@@ -678,6 +678,10 @@ static bool ov_ready(rl_present *p, uint32_t w, uint32_t h, int32_t format)
     if (p->ov_failed)
         return false;
     rlvk_size fbytes = (rlvk_size)w * h * 4, obytes = (rlvk_size)p->ov_w * p->ov_h * 4;
+    /* the last frame's commands may still use the image and buffers that change now */
+    if ((p->frame.image && (p->frame.w != w || p->frame.h != h || p->frame.format != format)) ||
+        (p->fr_buf.buffer && p->fr_buf.size < fbytes) || (p->ov_buf.buffer && p->ov_buf.size < obytes))
+        idle(p);
     bool ok = ov_pipeline(p) && image_make(p, &p->frame, w, h, format);
     if (ok && p->fr_buf.size < fbytes) {
         rl_vkdev_buf_free(d, &p->fr_buf);
@@ -688,6 +692,7 @@ static bool ov_ready(rl_present *p, uint32_t w, uint32_t h, int32_t format)
                                false, false);
     }
     if (ok && p->ov_buf.size < obytes) {
+        p->ov_bound_ov = 0;
         rl_vkdev_buf_free(d, &p->ov_buf);
         p->ov_bound_fr = 0;
         ok = rl_vkdev_buf_make(d, &p->ov_buf, obytes, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, false);
