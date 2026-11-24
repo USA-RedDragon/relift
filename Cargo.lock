@@ -1493,6 +1493,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-linux-thunkgen"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "relift-cache",
+ "relift-proc",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "toml",
+]
+
+[[package]]
 name = "relift-manifest"
 version = "0.1.0"
 dependencies = [
