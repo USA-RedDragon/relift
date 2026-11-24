@@ -5,6 +5,7 @@
  * signal state and process exit, all through rl_svc as a guest's `svc #0`
  * reaches it.
  */
+#include "arm64.h"
 #include "hostio.h"
 #include "linux_priv.h"
 #include "runner.h"

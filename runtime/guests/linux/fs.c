@@ -1747,28 +1747,15 @@ static int64_t sys_getdents64(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return (int64_t)at;
 }
 
-static int64_t sys_ppoll(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+/** @brief poll over the n pollfd entries at fds, with a timeout in nanoseconds (negative: none). */
+static int64_t poll_run(uint64_t fds_addr, uint64_t n, int64_t timeout)
 {
-    (void)c;
-    (void)mem;
-    uint64_t n = a[1];
-    if (n > LX_MAX_FDS)
-        return -L_EINVAL;
-    int64_t timeout = -1;
-    if (a[2]) {
-        l_timespec ts;
-        if (!lx_get_timespec(a[2], &ts))
-            return -L_EFAULT;
-        if (ts.sec < 0 || ts.nsec < 0 || ts.nsec >= 1000000000)
-            return -L_EINVAL;
-        timeout = ts.sec * 1000000000ll + ts.nsec;
-    }
     struct {
         int32_t fd;
         int16_t events;
         int16_t revents;
     } p[LX_MAX_FDS];
-    if (!lx_get(p, a[0], n * 8))
+    if (!lx_get(p, fds_addr, n * 8))
         return -L_EFAULT;
     int64_t end = timeout < 0 ? 0 : (int64_t)rl_clock_ns() + timeout;
     int64_t ready = 0;
@@ -1805,9 +1792,38 @@ static int64_t sys_ppoll(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         if (w == -L_EINTR)
             return -L_ERESTARTNOHAND;
     }
-    if (!lx_put(a[0], p, n * 8))
+    if (!lx_put(fds_addr, p, n * 8))
         return -L_EFAULT;
     return ready;
+}
+
+static int64_t sys_ppoll(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    if (a[1] > LX_MAX_FDS)
+        return -L_EINVAL;
+    int64_t timeout = -1;
+    if (a[2]) {
+        l_timespec ts;
+        if (!lx_get_timespec(a[2], &ts))
+            return -L_EFAULT;
+        if (ts.sec < 0 || ts.nsec < 0 || ts.nsec >= 1000000000)
+            return -L_EINVAL;
+        timeout = ts.sec * 1000000000ll + ts.nsec;
+    }
+    return poll_run(a[0], a[1], timeout);
+}
+
+/** @brief poll(2): the timeout is milliseconds, negative for none. */
+static int64_t sys_poll(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    if (a[1] > LX_MAX_FDS)
+        return -L_EINVAL;
+    int32_t ms = (int32_t)a[2];
+    return poll_run(a[0], a[1], ms < 0 ? -1 : (int64_t)ms * 1000000);
 }
 
 lx_sys_fn *lx_fs_call(uint32_t nr)
@@ -1851,6 +1867,7 @@ lx_sys_fn *lx_fs_call(uint32_t nr)
     case NR_umask: return sys_umask;
     case NR_getdents64: return sys_getdents64;
     case NR_ppoll: return sys_ppoll;
+    case NR_poll_ms: return sys_poll;
     default: return NULL;
     }
 }

@@ -5,6 +5,7 @@
  * rest of what a libc asks the kernel at start-up.
  */
 #include "hostio.h"
+#include "arch.h"
 #include "compat.h"
 #include "linux_priv.h"
 
@@ -333,7 +334,7 @@ static int64_t sys_uname(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     hio_nodename(u.nodename, sizeof u.nodename);
     strcpy(u.release, "6.1.0-relift");
     strcpy(u.version, "#1 SMP relift");
-    strcpy(u.machine, "aarch64");
+    strcpy(u.machine, lx_arch_platform);
     strcpy(u.domainname, "(none)");
     return lx_put(a[0], &u, sizeof u) ? 0 : -L_EFAULT;
 }

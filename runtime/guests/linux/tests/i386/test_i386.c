@@ -1,0 +1,464 @@
+/**
+ * @file test_i386.c
+ * @brief The Linux layer as an i386 guest reaches it: `int 0x80` and
+ * `sysenter` with i386 numbers and 32-bit layouts, the initial stack and
+ * auxiliary vector, the vDSO page, memory below 4 GiB, set_thread_area,
+ * 64-bit file offsets and the 32-bit signal frames, over the mock x86 CPU
+ * (mock_x86.h), with no lifted code.
+ */
+#include "abi_i386.h"
+#include "arch.h"
+#include "compat.h"
+#include "hostio.h"
+#include "linux_priv.h"
+#include "mock_x86.h"
+#include "runner.h"
+#include "vdso_i386.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+enum { IMG = 0x08048000, VDSO = 0x0804c000 };
+
+static const rl_linux_segment segments[] = {
+    { IMG, L_PAGE, 0, L_PAGE, RL_LINUX_RX },
+    { IMG + L_PAGE, 2 * L_PAGE, L_PAGE, L_PAGE, RL_LINUX_RW },
+};
+static uint8_t image[2 * L_PAGE];
+static const uint8_t image_id[32] = { 0 };
+static const uint8_t conf_bytes[] = "alias a b\n";
+static const char *const conf_paths[] = { "/lib/gconv/conf" };
+static const rl_linux_module modules[] = {
+    {
+        .name = "prog",
+        .role = RL_LINUX_MAIN,
+        .file = image,
+        .file_size = sizeof image,
+        .segments = segments,
+        .segment_count = 2,
+        .base = IMG,
+        .span = 3 * L_PAGE,
+        .entry = IMG + 0x100,
+        .phdr = IMG + 0x34,
+        .phent = 32,
+        .phnum = 3,
+    },
+    { .name = "data", .role = RL_LINUX_DATA, .paths = conf_paths, .path_count = 1, .file = conf_bytes, .file_size = sizeof conf_bytes - 1 },
+};
+static rl_linux_program prog = {
+    .name = "prog",
+    .exec_path = "/bin/prog",
+    .modules = modules,
+    .module_count = 2,
+    .code_lo = IMG,
+    .code_hi = VDSO + L_PAGE,
+    .stack_size = 0x800000,
+    .hwcap = 0x178bfbff,
+    .image_id = image_id,
+    .vdso_base = VDSO,
+};
+
+static char *g_args[] = { "prog", "one", "two words" };
+
+static rl_ctx *boot(void)
+{
+    memset(image, 0, sizeof image);
+    mock_set_guest(NULL);
+    rl_ctx *c = NULL;
+    if (lx_start(&prog, 3, g_args, &c) != 0)
+        return NULL;
+    return c;
+}
+
+static uint8_t *at(uint64_t a) { return rl_mem_base() + a; }
+
+static uint32_t rd32(uint64_t a)
+{
+    uint32_t v;
+    memcpy(&v, at(a), 4);
+    return v;
+}
+
+static void wr32(uint64_t a, uint32_t v) { memcpy(at(a), &v, 4); }
+
+static void put_str(uint64_t a, const char *s) { memcpy(at(a), s, strlen(s) + 1); }
+
+static int64_t result(rl_ctx *c)
+{
+    uint32_t e = mock_regs(c)->eax;
+    return e >= 0xfffff000u ? (int64_t)(int32_t)e : (int64_t)e;
+}
+
+static int64_t call(rl_ctx *c, bool sysenter, uint32_t nr, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4, uint32_t a5)
+{
+    rl_x86_regs *r = mock_regs(c);
+    r->eax = nr;
+    r->ebx = a0;
+    r->ecx = a1;
+    r->edx = a2;
+    r->esi = a3;
+    r->edi = a4;
+    r->ebp = a5;
+    int rc = sysenter ? rl_sysenter(c, rl_mem_base()) : rl_int80(c, rl_mem_base());
+    return rc == RL_PENDING ? INT64_MIN : result(c);
+}
+
+static int64_t sys(rl_ctx *c, uint32_t nr, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4, uint32_t a5)
+{
+    return call(c, false, nr, a0, a1, a2, a3, a4, a5);
+}
+
+TEST(the_initial_stack_has_32_bit_words_and_the_i386_auxiliary_vector)
+{
+    setenv("RELIFT_LX_TEST", "value", 1);
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint32_t sp = mock_regs(c)->esp;
+    CHECK_EQ(sp % 16, 0);
+    CHECK_EQ(rd32(sp), 3);
+    CHECK(strcmp((char *)at(rd32(sp + 4)), "prog") == 0);
+    CHECK(strcmp((char *)at(rd32(sp + 8)), "one") == 0);
+    CHECK(strcmp((char *)at(rd32(sp + 12)), "two words") == 0);
+    CHECK_EQ(rd32(sp + 16), 0);
+    uint32_t env = sp + 20;
+    bool found = false;
+    while (rd32(env)) {
+        if (strcmp((char *)at(rd32(env)), "RELIFT_LX_TEST=value") == 0)
+            found = true;
+        env += 4;
+    }
+    CHECK(found);
+    uint32_t aux = env + 4;
+    uint32_t pagesz = 0, entry = 0, phdr = 0, phent = 0, hwcap = 0, sysinfo = 0, platform = 0;
+    for (; rd32(aux); aux += 8) {
+        uint32_t v = rd32(aux + 4);
+        switch (rd32(aux)) {
+        case L_AT_PAGESZ: pagesz = v; break;
+        case L_AT_ENTRY: entry = v; break;
+        case L_AT_PHDR: phdr = v; break;
+        case L_AT_PHENT: phent = v; break;
+        case L_AT_HWCAP: hwcap = v; break;
+        case 32: sysinfo = v; break;
+        case L_AT_PLATFORM: platform = v; break;
+        default: break;
+        }
+    }
+    CHECK_EQ(rd32(aux + 4), 0);
+    CHECK_EQ(pagesz, 4096);
+    CHECK_EQ(entry, IMG + 0x100);
+    CHECK_EQ(phdr, IMG + 0x34);
+    CHECK_EQ(phent, 32);
+    CHECK_EQ(hwcap, 0x178bfbff);
+    CHECK_EQ(sysinfo, VDSO);
+    CHECK(strcmp((char *)at(platform), "i686") == 0);
+    CHECK_EQ(mock_regs(c)->eflags, 0x202);
+}
+
+TEST(the_guest_space_is_4_gib_and_the_vdso_page_holds_the_entry_code)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    CHECK_EQ(lx.vm.size, 1ull << 32);
+    CHECK(lx.stack_hi <= (1ull << 32));
+    CHECK(lx_ok(VDSO, L_PAGE, RL_VM_R | RL_VM_X));
+    CHECK(!lx_ok(VDSO, 1, RL_VM_W));
+    CHECK_EQ(at(VDSO)[LX_I386_VDSO_VSYSCALL], 0x51);
+    CHECK_EQ(at(VDSO)[LX_I386_VDSO_SYSENTER_RETURN], 0x5d);
+    CHECK_EQ(at(VDSO)[LX_I386_VDSO_SIGRETURN + 2], 119);
+    CHECK_EQ(at(VDSO)[LX_I386_VDSO_RT_SIGRETURN + 1], 173);
+}
+
+TEST(int_0x80_and_sysenter_give_the_same_results)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    CHECK_EQ(sys(c, I386_getpid, 0, 0, 0, 0, 0, 0), lx.pid);
+    CHECK_EQ(call(c, true, I386_getpid, 0, 0, 0, 0, 0, 0), lx.pid);
+    CHECK_EQ(mock_regs(c)->eip, VDSO + LX_I386_VDSO_SYSENTER_RETURN);
+    CHECK_EQ(sys(c, 9999, 0, 0, 0, 0, 0, 0), -L_ENOSYS);
+    uint32_t sp = mock_regs(c)->esp;
+    wr32(sp - 64, 0x1234);
+    mock_regs(c)->ebp = (uint32_t)(sp - 64);
+    put_str(0x08049000, "x");
+    int64_t r = call(c, true, I386_mmap2, 0, L_PAGE, L_PROT_READ | L_PROT_WRITE, L_MAP_PRIVATE | L_MAP_ANONYMOUS, 0xffffffffu, 0);
+    CHECK(r > 0 && r < (int64_t)(1ull << 32));
+    CHECK_EQ(sys(c, I386_munmap, (uint32_t)r, L_PAGE, 0, 0, 0, 0), 0);
+}
+
+TEST(mmap2_counts_the_offset_in_pages_and_maps_below_4_gib)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    put_str(0x08049000, "/lib/gconv/conf");
+    int64_t fd = sys(c, I386_open, 0x08049000, I386_O_LARGEFILE, 0, 0, 0, 0);
+    CHECK(fd >= 3);
+    int64_t m = sys(c, I386_mmap2, 0, L_PAGE, L_PROT_READ, L_MAP_PRIVATE, (uint32_t)fd, 0);
+    CHECK(m > 0 && m < (int64_t)(1ull << 32));
+    CHECK(memcmp(at((uint64_t)m), "alias a b\n", 10) == 0);
+    int64_t anon = sys(c, I386_mmap2, 0, 3 * L_PAGE, L_PROT_READ | L_PROT_WRITE, L_MAP_PRIVATE | L_MAP_ANONYMOUS, 0xffffffffu, 0);
+    CHECK(anon > 0 && anon + 3 * (int64_t)L_PAGE <= (int64_t)lx.stack_lo);
+    int64_t again = sys(c, I386_mmap2, 0, 3 * L_PAGE, L_PROT_READ | L_PROT_WRITE, L_MAP_PRIVATE | L_MAP_ANONYMOUS, 0xffffffffu, 0);
+    CHECK(again > 0 && again != anon);
+}
+
+TEST(stat64_has_the_i386_layout_and_llseek_returns_a_64_bit_offset)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    put_str(0x08049000, "/lib/gconv/conf");
+    int64_t fd = sys(c, I386_open, 0x08049000, 0, 0, 0, 0, 0);
+    CHECK(fd >= 3);
+    CHECK_EQ(sys(c, I386_fstat64, (uint32_t)fd, 0x08049100, 0, 0, 0, 0), 0);
+    uint64_t size;
+    memcpy(&size, at(0x08049100 + 44), 8);
+    CHECK_EQ(size, 10);
+    CHECK_EQ(rd32(0x08049100 + 16) & L_S_IFMT, L_S_IFREG);
+    CHECK_EQ(sys(c, I386_stat64, 0x08049000, 0x08049200, 0, 0, 0, 0), 0);
+    memcpy(&size, at(0x08049200 + 44), 8);
+    CHECK_EQ(size, 10);
+    CHECK_EQ(sys(c, I386_llseek, (uint32_t)fd, 0, 6, 0x08049300, L_SEEK_SET, 0), 0);
+    uint64_t off;
+    memcpy(&off, at(0x08049300), 8);
+    CHECK_EQ(off, 6);
+    CHECK_EQ(sys(c, I386_read, (uint32_t)fd, 0x08049400, 64, 0, 0, 0), 4);
+    CHECK_EQ(sys(c, I386_pread64, (uint32_t)fd, 0x08049400, 64, 2, 0, 0), 8);
+    CHECK(memcmp(at(0x08049400), "ias a b\n", 8) == 0);
+    CHECK_EQ(sys(c, I386_pread64, (uint32_t)fd, 0x08049400, 64, 0, 1, 0), 0);
+}
+
+TEST(the_time_calls_take_the_32_bit_structure_unless_they_are_time64)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    memset(at(0x08049000), 0xee, 32);
+    CHECK_EQ(sys(c, I386_clock_gettime, L_CLOCK_REALTIME, 0x08049000, 0, 0, 0, 0), 0);
+    CHECK(rd32(0x08049000) > 1700000000u);
+    CHECK_EQ(rd32(0x08049008), 0xeeeeeeeeu);
+    CHECK_EQ(sys(c, I386_clock_gettime64, L_CLOCK_REALTIME, 0x08049100, 0, 0, 0, 0), 0);
+    int64_t sec;
+    memcpy(&sec, at(0x08049100), 8);
+    CHECK(sec > 1700000000);
+    wr32(0x08049200, 0);
+    wr32(0x08049204, 1000000);
+    CHECK_EQ(sys(c, I386_nanosleep, 0x08049200, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, I386_gettimeofday, 0x08049300, 0, 0, 0, 0, 0), 0);
+    CHECK(rd32(0x08049300) > 1700000000u);
+}
+
+TEST(set_thread_area_picks_an_entry_and_the_selector_resolves_to_its_base)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint32_t desc[4] = { 0xffffffffu, 0x0804a123, 0xfffff, 0x51 };
+    memcpy(at(0x08049000), desc, 16);
+    CHECK_EQ(sys(c, I386_set_thread_area, 0x08049000, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(rd32(0x08049000), 6);
+    CHECK_EQ(mock_regs(c)->tls_base[0], 0x0804a123);
+    CHECK(mock_regs(c)->tls_used & 1);
+    memcpy(at(0x08049100), desc, 16);
+    CHECK_EQ(sys(c, I386_set_thread_area, 0x08049100, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(rd32(0x08049100), 7);
+    wr32(0x08049200, 6);
+    CHECK_EQ(sys(c, I386_get_thread_area, 0x08049200, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(rd32(0x08049204), 0x0804a123);
+    wr32(0x08049300, 2);
+    CHECK_EQ(sys(c, I386_set_thread_area, 0x08049300, 0, 0, 0, 0, 0), -L_EINVAL);
+}
+
+TEST(clone_registers_give_the_child_zero_its_stack_and_its_own_tls_entry)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    mock_regs(c)->esp = 0xbfff0000u;
+    mock_regs(c)->eip = IMG + 0x200;
+    mock_regs(c)->eax = 77;
+    uint32_t desc[4] = { 0xffffffffu, 0x0805f000, 0xfffff, 0x51 };
+    memcpy(at(0x08049000), desc, 16);
+    struct rl_thread *rt = rl_thread_alloc();
+    CHECK(rt != NULL);
+    uint64_t a[6] = { L_CLONE_THREAD_SET | L_CLONE_SETTLS, 0xbfe00000u, 0, 0x08049000, 0, 0 };
+    CHECK_EQ(lx_arch_clone_regs(rt->ctx, c, a[0], a), 0);
+    rl_x86_regs *n = mock_regs(rt->ctx);
+    CHECK_EQ(n->eax, 0);
+    CHECK_EQ(n->esp, 0xbfe00000u);
+    CHECK_EQ(n->eip, IMG + 0x200);
+    CHECK_EQ(n->tls_base[0], 0x0805f000);
+    CHECK_EQ(rd32(0x08049000), 6);
+    rl_thread_free(rt);
+}
+
+TEST(open_flags_and_fcntl_use_the_x86_values)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    put_str(0x08049000, "/dev/null");
+    int64_t fd = sys(c, I386_open, 0x08049000, I386_O_LARGEFILE | L_O_NONBLOCK | 1, 0, 0, 0, 0);
+    CHECK(fd >= 3);
+    int64_t fl = sys(c, I386_fcntl64, (uint32_t)fd, L_F_GETFL, 0, 0, 0, 0);
+    CHECK(fl >= 0 && (fl & L_O_NONBLOCK) && (fl & 3) == 1);
+    CHECK_EQ(sys(c, I386_fcntl64, (uint32_t)fd, L_F_SETFL, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, I386_fcntl64, (uint32_t)fd, L_F_GETFL, 0, 0, 0, 0) & L_O_NONBLOCK, 0);
+    CHECK_EQ(sys(c, I386_close, (uint32_t)fd, 0, 0, 0, 0, 0), 0);
+    put_str(0x08049000, "/lib/gconv/conf");
+    CHECK(sys(c, I386_open, 0x08049000, I386_O_LARGEFILE | I386_O_NOFOLLOW, 0, 0, 0, 0) >= 3);
+}
+
+TEST(getrlimit_has_32_bit_words_and_prlimit64_has_64_bit_words)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    memset(at(0x08049000), 0, 32);
+    CHECK_EQ(sys(c, I386_ugetrlimit, L_RLIMIT_CPU, 0x08049000, 0, 0, 0, 0), 0);
+    CHECK_EQ(rd32(0x08049000), 0xffffffffu);
+    CHECK_EQ(rd32(0x08049004), 0xffffffffu);
+    CHECK_EQ(rd32(0x08049008), 0);
+    CHECK_EQ(sys(c, I386_prlimit64, 0, L_RLIMIT_CPU, 0, 0x08049100, 0, 0), 0);
+    uint64_t v;
+    memcpy(&v, at(0x08049100), 8);
+    CHECK_EQ(v, ~0ull);
+}
+
+TEST(sigaction_and_sigaltstack_use_the_32_bit_structures)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint32_t act[5] = { 0x08048200, L_SA_SIGINFO | L_SA_RESTORER, 0x08048300, 0x2, 0 };
+    memcpy(at(0x08049000), act, 20);
+    CHECK_EQ(sys(c, I386_rt_sigaction, L_SIGUSR1, 0x08049000, 0x08049100, 8, 0, 0), 0);
+    CHECK_EQ(sys(c, I386_rt_sigaction, L_SIGUSR1, 0, 0x08049200, 8, 0, 0), 0);
+    CHECK(memcmp(at(0x08049200), act, 12) == 0);
+    CHECK_EQ(rd32(0x08049200 + 12), 2);
+    CHECK_EQ(sys(c, I386_rt_sigaction, L_SIGUSR1, 0, 0x08049200, 4, 0, 0), -L_EINVAL);
+    wr32(0x08049300, 0x08050000);
+    wr32(0x08049304, 0);
+    wr32(0x08049308, 0x4000);
+    CHECK_EQ(sys(c, I386_sigaltstack, 0x08049300, 0x08049400, 0, 0, 0, 0), 0);
+    CHECK_EQ(rd32(0x08049404), L_SS_DISABLE);
+    CHECK_EQ(sys(c, I386_sigaltstack, 0, 0x08049400, 0, 0, 0, 0), 0);
+    CHECK_EQ(rd32(0x08049400), 0x08050000);
+    CHECK_EQ(rd32(0x08049408), 0x4000);
+}
+
+static uint32_t seen_sig, seen_info, seen_uc, seen_ret, seen_eip, seen_eax, seen_esp, seen_gs, seen_fpstate;
+
+static void rt_handler(rl_ctx *c, uint8_t *mem, uint32_t entry)
+{
+    (void)mem;
+    rl_x86_regs *r = mock_regs(c);
+    seen_ret = rd32(r->esp);
+    seen_sig = rd32(r->esp + 4);
+    seen_info = rd32(r->esp + 8);
+    seen_uc = rd32(r->esp + 12);
+    seen_eip = rd32(seen_uc + I386_UC_MCONTEXT + I386_SC_EIP);
+    seen_eax = rd32(seen_uc + I386_UC_MCONTEXT + I386_SC_EAX);
+    seen_esp = rd32(seen_uc + I386_UC_MCONTEXT + I386_SC_ESP);
+    seen_gs = rd32(seen_uc + I386_UC_MCONTEXT + I386_SC_GS);
+    seen_fpstate = rd32(seen_uc + I386_UC_MCONTEXT + I386_SC_FPSTATE);
+    CHECK_EQ(entry, 0x08048200);
+    wr32(seen_uc + I386_UC_MCONTEXT + I386_SC_EAX, 0x4242);
+    wr32(seen_uc + I386_UC_MCONTEXT + I386_SC_EIP, rd32(seen_uc + I386_UC_MCONTEXT + I386_SC_EIP));
+    r->eax = I386_rt_sigreturn;
+    rl_int80(c, rl_mem_base());
+}
+
+TEST(an_rt_signal_frame_has_the_kernel_layout_and_sigreturn_restores_the_registers)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint32_t act[5] = { 0x08048200, L_SA_SIGINFO | L_SA_RESTORER, 0x08048300, 0, 0 };
+    memcpy(at(0x08049000), act, 20);
+    CHECK_EQ(sys(c, I386_rt_sigaction, L_SIGUSR1, 0x08049000, 0, 8, 0, 0), 0);
+    mock_set_guest(rt_handler);
+    rl_x86_regs *r = mock_regs(c);
+    r->gs = 0x33;
+    r->eip = IMG + 0x150;
+    uint32_t sp0 = r->esp;
+    sys(c, I386_tgkill, (uint32_t)lx.pid, (uint32_t)lx_cur()->tid, L_SIGUSR1, 0, 0, 0);
+    CHECK_EQ(seen_sig, L_SIGUSR1);
+    CHECK_EQ(seen_ret, 0x08048300);
+    CHECK_EQ(seen_info, seen_uc - L_SIGINFO_BYTES);
+    CHECK_EQ(seen_eax, 0);
+    CHECK_EQ(seen_eip, IMG + 0x150);
+    CHECK_EQ(seen_esp, sp0);
+    CHECK_EQ(seen_gs, 0x33);
+    CHECK(seen_fpstate > seen_uc);
+    CHECK_EQ((seen_info - 16 + 4) % 16, 0);
+    CHECK_EQ(r->eax, 0x4242);
+    CHECK_EQ(r->esp, sp0);
+    CHECK_EQ(r->eip, IMG + 0x150);
+    CHECK_EQ(r->ebx, (uint32_t)lx.pid);
+}
+
+static void old_handler(rl_ctx *c, uint8_t *mem, uint32_t entry)
+{
+    (void)mem;
+    (void)entry;
+    rl_x86_regs *r = mock_regs(c);
+    seen_ret = rd32(r->esp);
+    seen_sig = rd32(r->esp + 4);
+    r->eax = I386_sigreturn;
+    rl_int80(c, rl_mem_base());
+}
+
+TEST(a_plain_handler_gets_the_old_frame_and_the_vdso_sigreturn)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint32_t act[5] = { 0x08048200, 0, 0, 0, 0 };
+    memcpy(at(0x08049000), act, 20);
+    CHECK_EQ(sys(c, I386_rt_sigaction, L_SIGUSR2, 0x08049000, 0, 8, 0, 0), 0);
+    mock_set_guest(old_handler);
+    mock_regs(c)->eax = 99;
+    seen_sig = 0;
+    CHECK_EQ(sys(c, I386_tgkill, (uint32_t)lx.pid, (uint32_t)lx_cur()->tid, L_SIGUSR2, 0, 0, 0), 0);
+    CHECK_EQ(seen_sig, L_SIGUSR2);
+    CHECK_EQ(seen_ret, VDSO + LX_I386_VDSO_SIGRETURN);
+}
+
+TEST(uname_reports_i686_and_sysinfo_fits_32_bits)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    CHECK_EQ(sys(c, I386_uname, 0x08049000, 0, 0, 0, 0, 0), 0);
+    CHECK(strcmp((char *)at(0x08049000 + 65 * 4), "i686") == 0);
+    memset(at(0x08049100), 0xaa, 80);
+    CHECK_EQ(sys(c, I386_sysinfo, 0x08049100, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(rd32(0x08049100 + 52), 1);
+    CHECK_EQ(at(0x08049100)[64], 0xaa);
+}
+
+TEST(readv_reads_8_byte_iovecs_and_epoll_events_are_packed)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    CHECK_EQ(sys(c, I386_pipe, 0x08049000, 0, 0, 0, 0, 0), 0);
+    int64_t fd = rd32(0x08049000);
+    int64_t wfd = rd32(0x08049004);
+    put_str(0x08049050, "alias a b\n");
+    CHECK_EQ(sys(c, I386_write, (uint32_t)wfd, 0x08049050, 10, 0, 0, 0), 10);
+    wr32(0x08049100, 0x08049200);
+    wr32(0x08049104, 5);
+    wr32(0x08049108, 0x08049300);
+    wr32(0x0804910c, 5);
+    CHECK_EQ(sys(c, I386_readv, (uint32_t)fd, 0x08049100, 2, 0, 0, 0), 10);
+    CHECK(memcmp(at(0x08049200), "alias", 5) == 0);
+    CHECK(memcmp(at(0x08049300), " a b\n", 5) == 0);
+    int64_t ev = sys(c, I386_eventfd2, 0, 0, 0, 0, 0, 0);
+    int64_t ep = sys(c, I386_epoll_create1, 0, 0, 0, 0, 0, 0);
+    CHECK(ev >= 3 && ep >= 3);
+    uint8_t e[12] = { 0 };
+    uint32_t in = 1;
+    uint64_t data = 0x1122334455667788ull;
+    memcpy(e, &in, 4);
+    memcpy(e + 4, &data, 8);
+    memcpy(at(0x08049400), e, 12);
+    CHECK_EQ(sys(c, I386_epoll_ctl, (uint32_t)ep, 1, (uint32_t)ev, 0x08049400, 0, 0), 0);
+    uint64_t one = 1;
+    memcpy(at(0x08049500), &one, 8);
+    CHECK_EQ(sys(c, I386_write, (uint32_t)ev, 0x08049500, 8, 0, 0, 0), 8);
+    memset(at(0x08049600), 0, 32);
+    CHECK_EQ(sys(c, I386_epoll_wait, (uint32_t)ep, 0x08049600, 4, 100, 0, 0), 1);
+    CHECK_EQ(rd32(0x08049600), 1);
+    CHECK(memcmp(at(0x08049604), &data, 8) == 0);
+    CHECK_EQ(rd32(0x0804960c), 0);
+}

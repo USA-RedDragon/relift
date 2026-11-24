@@ -1,14 +1,14 @@
 /**
  * @file linux.h
  * @brief The Linux guest: what the generated program.c hands the runtime
- * and the entry point it calls. A program is an aarch64 Linux executable, with
+ * and the entry point it calls. A program is a Linux executable (aarch64, or i386 in the i386 build), with
  * its program interpreter and libraries when it is dynamically linked; the
  * runtime is the kernel it runs on.
  */
 #ifndef RL_LINUX_H
 #define RL_LINUX_H
 
-#include <relift/arm64/abi.h>
+#include <relift/abi_core.h>
 #include <stdint.h>
 
 /** @brief What the pages of a segment are for, as the ELF program header says. */
@@ -123,6 +123,8 @@ typedef struct rl_linux_program {
      * opens below it, except /proc, /dev, /sys, /tmp and /run.
      */
     const char *root;
+    /** @brief i386 only: the guest address of the vDSO page (vdso_i386.h), page aligned and inside the range the units cover; 0 for a program without one. */
+    uint64_t vdso_base;
 } rl_linux_program;
 
 /**

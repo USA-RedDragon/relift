@@ -257,10 +257,10 @@ static void thread_body(struct rl_thread *rt)
     lx_thread *t = rt->guest;
     rl_ctx *c = rt->ctx;
     int rc = lx_arch_call_guest(c, rl_mem_base(), t->start);
-    if (rc == RL_PENDING && c->pend.kind == RL_PEND_EXIT_PROCESS)
-        lx_exit_process(c->pend.code);
-    if (rc == RL_PENDING && c->pend.kind == RL_PEND_UNWIND) {
-        rl_log(RL_LOG_ERROR, "thread", "guest unwind to pc 0x%llx left the thread", (unsigned long long)c->pend.pc);
+    if (rc == RL_PENDING && rl_common(c)->pend.kind == RL_PEND_EXIT_PROCESS)
+        lx_exit_process(rl_common(c)->pend.code);
+    if (rc == RL_PENDING && rl_common(c)->pend.kind == RL_PEND_UNWIND) {
+        rl_log(RL_LOG_ERROR, "thread", "guest unwind to pc 0x%llx left the thread", (unsigned long long)rl_common(c)->pend.pc);
         rl_process_exit(RL_EXIT_SOFTWARE);
     }
     lx_thread_end(t);

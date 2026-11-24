@@ -1,0 +1,762 @@
+/**
+ * @file arch_i386.c
+ * @brief The Linux layer on i386: `int 0x80` and `sysenter` entry (number in
+ * eax, arguments in ebx, ecx, edx, esi, edi, ebp), the i386 system call
+ * numbers mapped to the layer's ids with the 32-bit layouts compat.h packs,
+ * set_thread_area and the %gs base, the 32-bit signal frames (sigframe and
+ * rt_sigframe), a 32-bit initial stack, and a 4 GiB guest address space.
+ * Registers are reached only through x86ctx.h.
+ */
+#include "abi_i386.h"
+#include "arch.h"
+#include "compat.h"
+#include "vdso_i386.h"
+#include "x86ctx.h"
+
+#include <string.h>
+
+const char lx_arch_name[] = "i386";
+const unsigned lx_arch_word = 4;
+const char lx_arch_platform[] = "i686";
+
+enum {
+    L_AT_SYSINFO = 32,
+    FRAME_RT = 0,
+    FRAME_OLD = 1,
+    RT_INFO = 16,
+    RT_UC = RT_INFO + L_SIGINFO_BYTES,
+    RT_RETCODE = RT_UC + I386_UCONTEXT_BYTES,
+    FRAME_FP = 272,
+    FRAME_TOTAL = FRAME_FP + I386_FPSTATE_BYTES,
+    OLD_SC = 8,
+    OLD_EXTRAMASK = OLD_SC + I386_SIGCONTEXT_BYTES,
+    OLD_RETCODE = OLD_EXTRAMASK + 4,
+    MAX_NEST = 64
+};
+
+_Static_assert(RT_RETCODE + 8 <= FRAME_FP, "the rt frame fits before the fpstate");
+_Static_assert(OLD_RETCODE + 8 <= FRAME_FP, "the old frame fits before the fpstate");
+
+static _Thread_local bool via_sysenter;
+static _Thread_local uint8_t frame_kind[MAX_NEST];
+static _Thread_local unsigned frame_depth;
+
+static const rl_guest_desc linux_guest = {
+    .name = "linux",
+    .page_size = L_PAGE,
+    .address_bits = 32,
+    .tick_hz = 1000000000,
+};
+
+static uint64_t vdso(void) { return lx.prog ? lx.prog->vdso_base : 0; }
+
+static rl_x86_regs get_regs(const rl_ctx *c)
+{
+    rl_x86_regs r;
+    rl_x86_regs_get(c, &r);
+    return r;
+}
+
+int lx_arch_core_init(void) { return rl_core_init(&linux_guest, rl_x86_cpu()); }
+
+int lx_arch_vm_init(rl_vm *vm) { return rl_vm_init_size(vm, 1ull << 32, 0); }
+
+void lx_arch_install_hooks(void) { rl_x86_set_safepoint_hook(lx_safepoint); }
+
+bool lx_arch_trampoline(void) { return rl_x86_trampoline(); }
+
+int lx_arch_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry) { return rl_x86_call_guest(c, mem, (uint32_t)entry); }
+
+void lx_arch_sys_args(const rl_ctx *c, uint32_t *nr, uint64_t a[6])
+{
+    rl_x86_regs r = get_regs(c);
+    *nr = r.eax;
+    a[0] = r.ebx;
+    a[1] = r.ecx;
+    a[2] = r.edx;
+    a[3] = r.esi;
+    a[4] = r.edi;
+    a[5] = r.ebp;
+    if (via_sysenter) {
+        uint32_t sixth = 0;
+        if (!lx_get(&sixth, r.ebp, 4))
+            sixth = 0;
+        a[5] = sixth;
+    }
+}
+
+void lx_arch_sys_result(rl_ctx *c, int64_t v)
+{
+    rl_x86_regs r = get_regs(c);
+    r.eax = (uint32_t)v;
+    if (via_sysenter)
+        r.eip = (uint32_t)(vdso() + LX_I386_VDSO_SYSENTER_RETURN);
+    rl_x86_regs_set(c, &r);
+}
+
+void lx_arch_sys_restart(rl_ctx *c, uint32_t nr, const uint64_t a[6])
+{
+    rl_x86_regs r = get_regs(c);
+    r.eax = nr;
+    r.ebx = (uint32_t)a[0];
+    if (via_sysenter)
+        r.eip = (uint32_t)(vdso() + LX_I386_VDSO_SYSENTER_RETURN);
+    rl_x86_regs_set(c, &r);
+}
+
+void lx_arch_sys_begin(rl_ctx *c) { (void)c; }
+
+bool lx_arch_traces_path(uint32_t nr) { return nr == I386_open || nr == I386_openat || nr == I386_access || nr == I386_stat64; }
+
+uint64_t lx_arch_trap_bias(void) { return 0; }
+
+int rl_int80(rl_ctx *c, uint8_t *mem)
+{
+    via_sysenter = false;
+    return lx_syscall_entry(c, mem);
+}
+
+int rl_sysenter(rl_ctx *c, uint8_t *mem)
+{
+    via_sysenter = true;
+    int rc = lx_syscall_entry(c, mem);
+    via_sysenter = false;
+    return rc;
+}
+
+uint64_t lx_arch_sp(const rl_ctx *c) { return get_regs(c).esp; }
+
+void lx_arch_set_sp(rl_ctx *c, uint64_t sp)
+{
+    rl_x86_regs r = get_regs(c);
+    r.esp = (uint32_t)sp;
+    rl_x86_regs_set(c, &r);
+}
+
+uint64_t lx_arch_pc(const rl_ctx *c) { return get_regs(c).eip; }
+
+void lx_arch_set_pc(rl_ctx *c, uint64_t pc)
+{
+    rl_x86_regs r = get_regs(c);
+    r.eip = (uint32_t)pc;
+    rl_x86_regs_set(c, &r);
+}
+
+uint64_t lx_arch_after_trap(const rl_ctx *c)
+{
+    if (via_sysenter)
+        return vdso() + LX_I386_VDSO_SYSENTER_RETURN;
+    return get_regs(c).eip;
+}
+
+size_t lx_arch_aux_extra(const rl_linux_program *p, uint64_t (*out)[2])
+{
+    size_t n = 0;
+    out[n][0] = L_AT_HWCAP;
+    out[n++][1] = p->hwcap;
+    out[n][0] = L_AT_HWCAP2;
+    out[n++][1] = 0;
+    if (p->vdso_base) {
+        out[n][0] = L_AT_SYSINFO;
+        out[n++][1] = p->vdso_base + LX_I386_VDSO_VSYSCALL;
+    }
+    return n;
+}
+
+int lx_arch_map_extra(void)
+{
+    uint64_t base = vdso();
+    if (!base)
+        return 0;
+    if (lx_map(base, L_PAGE, L_PROT_READ | L_PROT_WRITE) != 0)
+        return -1;
+    rl_vm_kernel_write(&lx.vm, base, lx_i386_vdso_code(), LX_I386_VDSO_BYTES);
+    return rl_vm_set(&lx.vm, base, L_PAGE, RL_VM_RX, 1, RL_VM_KEEP);
+}
+
+uint64_t lx_arch_space_top(const rl_vm *vm) { return vm->size; }
+
+uint64_t lx_arch_frame_bytes(void) { return FRAME_TOTAL; }
+
+uint64_t lx_arch_frame_place(uint64_t sp)
+{
+    uint64_t x = sp - FRAME_TOTAL;
+    return ((x + 4) & ~15ull) - 4;
+}
+
+static uint32_t rd32(const uint8_t *p)
+{
+    uint32_t v;
+    memcpy(&v, p, 4);
+    return v;
+}
+
+static void wr32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }
+
+/** @brief The user selector of TLS descriptor n. */
+static uint16_t tls_selector(unsigned n) { return (uint16_t)(((I386_TLS_MIN + n) << 3) | 3); }
+
+/** @brief The base %gs addresses with after the selector sel is loaded: the TLS descriptor it names, else 0. */
+static uint32_t base_for_gs(const rl_x86_regs *r, uint16_t sel)
+{
+    for (unsigned n = 0; n < I386_TLS_COUNT; n++)
+        if (sel == tls_selector(n) && (r->tls_used & (1u << n)))
+            return r->tls_base[n];
+    return 0;
+}
+
+/** @brief Fills a struct _fpstate_32 (the fsave-format head, then the FXSAVE image) from the FXSAVE image fx. */
+static void pack_fpstate(uint8_t *o, const uint8_t fx[512])
+{
+    memset(o, 0, I386_FPSTATE_BYTES);
+    uint16_t fcw, fsw;
+    memcpy(&fcw, fx, 2);
+    memcpy(&fsw, fx + 2, 2);
+    wr32(o + 0, fcw);
+    wr32(o + 4, fsw);
+    wr32(o + 8, 0xffffffffu);
+    wr32(o + 12, rd32(fx + 8));
+    wr32(o + 16, rd32(fx + 12));
+    wr32(o + 20, rd32(fx + 16));
+    wr32(o + 24, rd32(fx + 20));
+    for (int i = 0; i < 8; i++)
+        memcpy(o + 28 + 10 * i, fx + 32 + 16 * i, 10);
+    uint16_t status = fsw, magic = 0;
+    memcpy(o + 108, &status, 2);
+    memcpy(o + I386_FPSTATE_MAGIC_OFFSET, &magic, 2);
+    memcpy(o + 112, fx, 512);
+}
+
+int lx_arch_frame_build(rl_ctx *c, uint8_t *mem, uint64_t frame, int sig, const lx_pending_sig *p, const lx_sigaction *act, uint64_t resume)
+{
+    bool rt = (act->flags & L_SA_SIGINFO) != 0;
+    uint64_t ret;
+    if (act->flags & L_SA_RESTORER) {
+        ret = act->restorer;
+    } else if (vdso()) {
+        ret = vdso() + (rt ? LX_I386_VDSO_RT_SIGRETURN : LX_I386_VDSO_SIGRETURN);
+    } else {
+        return -1;
+    }
+    rl_x86_regs r = get_regs(c);
+    uint8_t fx[512];
+    rl_x86_fx_get(c, fx);
+    uint8_t *f = mem + frame;
+    memset(f, 0, FRAME_TOTAL);
+    uint64_t fp = frame + FRAME_FP;
+    pack_fpstate(f + FRAME_FP, fx);
+    uint64_t sc_off = rt ? RT_UC + I386_UC_MCONTEXT : OLD_SC;
+    uint8_t *sc = f + sc_off;
+    wr32(sc + I386_SC_GS, r.gs);
+    wr32(sc + I386_SC_FS, r.fs);
+    wr32(sc + I386_SC_ES, r.es);
+    wr32(sc + I386_SC_DS, r.ds);
+    wr32(sc + I386_SC_EDI, r.edi);
+    wr32(sc + I386_SC_ESI, r.esi);
+    wr32(sc + I386_SC_EBP, r.ebp);
+    wr32(sc + I386_SC_ESP, r.esp);
+    wr32(sc + I386_SC_EBX, r.ebx);
+    wr32(sc + I386_SC_EDX, r.edx);
+    wr32(sc + I386_SC_ECX, r.ecx);
+    wr32(sc + I386_SC_EAX, r.eax);
+    wr32(sc + I386_SC_EIP, (uint32_t)resume);
+    wr32(sc + I386_SC_CS, r.cs);
+    wr32(sc + I386_SC_EFLAGS, r.eflags);
+    wr32(sc + I386_SC_ESP_AT_SIGNAL, r.esp);
+    wr32(sc + I386_SC_SS, r.ss);
+    wr32(sc + I386_SC_FPSTATE, (uint32_t)fp);
+    wr32(sc + I386_SC_OLDMASK, (uint32_t)lx_cur()->blocked);
+    wr32(f + 0, (uint32_t)ret);
+    wr32(f + 4, (uint32_t)sig);
+    if (rt) {
+        wr32(f + 8, (uint32_t)(frame + RT_INFO));
+        wr32(f + 12, (uint32_t)(frame + RT_UC));
+        uint8_t *info = f + RT_INFO;
+        int32_t si[3] = { sig, 0, p->code };
+        memcpy(info, si, 12);
+        wr32(info + 12, (uint32_t)p->pid);
+        wr32(info + 16, p->uid);
+        uint8_t *uc = f + RT_UC;
+        int32_t ss_flags = lx_cur()->on_altstack ? L_SS_ONSTACK : (lx_cur()->altstack_size ? 0 : L_SS_DISABLE);
+        wr32(uc + I386_UC_STACK, (uint32_t)lx_cur()->altstack_sp);
+        wr32(uc + I386_UC_STACK + 4, (uint32_t)ss_flags);
+        wr32(uc + I386_UC_STACK + 8, (uint32_t)lx_cur()->altstack_size);
+        memcpy(uc + I386_UC_SIGMASK, &lx_cur()->blocked, 8);
+        static const uint8_t code[8] = { 0xb8, 0xad, 0, 0, 0, 0xcd, 0x80, 0 };
+        memcpy(f + RT_RETCODE, code, 8);
+    } else {
+        wr32(f + OLD_EXTRAMASK, (uint32_t)(lx_cur()->blocked >> 32));
+        static const uint8_t code[8] = { 0x58, 0xb8, 0x77, 0, 0, 0, 0xcd, 0x80 };
+        memcpy(f + OLD_RETCODE, code, 8);
+    }
+    if (frame_depth < MAX_NEST)
+        frame_kind[frame_depth] = rt ? FRAME_RT : FRAME_OLD;
+    frame_depth++;
+    r.esp = (uint32_t)frame;
+    r.eax = (uint32_t)sig;
+    r.edx = rt ? (uint32_t)(frame + RT_INFO) : 0;
+    r.ecx = rt ? (uint32_t)(frame + RT_UC) : 0;
+    r.eflags &= ~(0x100u | 0x400u | 0x40000u);
+    rl_x86_regs_set(c, &r);
+    return 0;
+}
+
+uint64_t lx_arch_frame_restore(rl_ctx *c, uint8_t *mem, uint64_t frame, uint64_t *mask)
+{
+    unsigned depth = frame_depth ? --frame_depth : 0;
+    bool rt = depth < MAX_NEST && frame_kind[depth] == FRAME_RT;
+    const uint8_t *f = mem + frame;
+    const uint8_t *sc = f + (rt ? RT_UC + I386_UC_MCONTEXT : OLD_SC);
+    rl_x86_regs r = get_regs(c);
+    r.gs = (uint16_t)rd32(sc + I386_SC_GS);
+    r.fs = (uint16_t)rd32(sc + I386_SC_FS);
+    r.es = (uint16_t)rd32(sc + I386_SC_ES);
+    r.ds = (uint16_t)rd32(sc + I386_SC_DS);
+    r.edi = rd32(sc + I386_SC_EDI);
+    r.esi = rd32(sc + I386_SC_ESI);
+    r.ebp = rd32(sc + I386_SC_EBP);
+    r.esp = rd32(sc + I386_SC_ESP);
+    r.ebx = rd32(sc + I386_SC_EBX);
+    r.edx = rd32(sc + I386_SC_EDX);
+    r.ecx = rd32(sc + I386_SC_ECX);
+    r.eax = rd32(sc + I386_SC_EAX);
+    uint32_t eip = rd32(sc + I386_SC_EIP);
+    r.eflags = (r.eflags & ~I386_EFLAGS_USER) | (rd32(sc + I386_SC_EFLAGS) & I386_EFLAGS_USER);
+    r.gs_base = base_for_gs(&r, r.gs);
+    uint32_t fp = rd32(sc + I386_SC_FPSTATE);
+    if (fp) {
+        uint8_t fx[512];
+        if (lx_get(fx, (uint64_t)fp + 112, 512))
+            rl_x86_fx_set(c, fx);
+    }
+    r.eip = eip;
+    rl_x86_regs_set(c, &r);
+    if (rt) {
+        memcpy(mask, f + RT_UC + I386_UC_SIGMASK, 8);
+    } else {
+        *mask = (uint64_t)rd32(sc + I386_SC_OLDMASK) | ((uint64_t)rd32(f + OLD_EXTRAMASK) << 32);
+    }
+    return eip;
+}
+
+void lx_arch_redirect(rl_ctx *c, uint64_t resume_from) { lx_arch_set_pc(c, resume_from); }
+
+/** @brief struct user_desc: entry_number, base_addr, limit, flags. */
+typedef struct user_desc {
+    int32_t entry;
+    uint32_t base;
+    uint32_t limit;
+    uint32_t flags;
+} user_desc;
+
+/** @brief Installs the descriptor at addr in r; writes the entry number back when the guest asked for any (-1). 0 or -errno. */
+static int64_t install_tls(rl_x86_regs *r, uint64_t addr)
+{
+    user_desc d;
+    if (!lx_get(&d, addr, sizeof d))
+        return -L_EFAULT;
+    int n;
+    if (d.entry == -1) {
+        for (n = 0; n < I386_TLS_COUNT && (r->tls_used & (1u << n)); n++)
+            ;
+        if (n == I386_TLS_COUNT)
+            return -L_ESRCH;
+    } else {
+        if (d.entry < I386_TLS_MIN || d.entry >= I386_TLS_MIN + I386_TLS_COUNT)
+            return -L_EINVAL;
+        n = d.entry - I386_TLS_MIN;
+    }
+    r->tls_base[n] = d.base;
+    r->tls_used |= (uint8_t)(1u << n);
+    if (d.entry == -1) {
+        int32_t e = I386_TLS_MIN + n;
+        if (!lx_put(addr, &e, 4))
+            return -L_EFAULT;
+    }
+    if (r->gs == tls_selector((unsigned)n))
+        r->gs_base = d.base;
+    return 0;
+}
+
+static int64_t sys_set_thread_area(rl_ctx *c, uint64_t addr)
+{
+    rl_x86_regs r = get_regs(c);
+    int64_t rc = install_tls(&r, addr);
+    if (rc == 0)
+        rl_x86_regs_set(c, &r);
+    return rc;
+}
+
+static int64_t sys_get_thread_area(rl_ctx *c, uint64_t addr)
+{
+    user_desc d;
+    if (!lx_get(&d, addr, sizeof d))
+        return -L_EFAULT;
+    if (d.entry < I386_TLS_MIN || d.entry >= I386_TLS_MIN + I386_TLS_COUNT)
+        return -L_EINVAL;
+    rl_x86_regs r = get_regs(c);
+    unsigned n = (unsigned)(d.entry - I386_TLS_MIN);
+    memset(&d.base, 0, 12);
+    d.base = r.tls_base[n];
+    d.limit = 0xfffff;
+    d.flags = (r.tls_used & (1u << n)) ? 0x51u : 0;
+    return lx_put(addr, &d, sizeof d) ? 0 : -L_EFAULT;
+}
+
+int lx_arch_clone_regs(rl_ctx *n, const rl_ctx *c, uint64_t flags, const uint64_t a[6])
+{
+    rl_x86_regs r = get_regs(c);
+    if (flags & L_CLONE_SETTLS) {
+        int64_t rc = install_tls(&r, a[3]);
+        if (rc < 0)
+            return (int)rc;
+    }
+    uint8_t fx[512];
+    rl_x86_fx_get(c, fx);
+    rl_x86_fx_set(n, fx);
+    r.eax = 0;
+    if (a[1])
+        r.esp = (uint32_t)a[1];
+    r.eip = (uint32_t)lx_arch_after_trap(c);
+    rl_x86_regs_set(n, &r);
+    return 0;
+}
+
+unsigned lx_arch_clone_ctid_arg(void) { return 4; }
+
+void lx_arch_start_regs(rl_ctx *c, uint64_t sp, uint64_t entry)
+{
+    rl_x86_regs r;
+    memset(&r, 0, sizeof r);
+    r.esp = (uint32_t)sp;
+    r.eip = (uint32_t)entry;
+    r.eflags = 0x202;
+    r.cs = 0x23;
+    r.ss = r.ds = r.es = 0x2b;
+    rl_x86_regs_set(c, &r);
+}
+
+static uint32_t open_flags(uint32_t f)
+{
+    uint32_t o = f & ~(uint32_t)(I386_O_DIRECT | I386_O_LARGEFILE | I386_O_DIRECTORY | I386_O_NOFOLLOW);
+    if (f & I386_O_DIRECT)
+        o |= L_O_DIRECT;
+    if (f & I386_O_LARGEFILE)
+        o |= L_O_LARGEFILE;
+    if (f & I386_O_DIRECTORY)
+        o |= L_O_DIRECTORY;
+    if (f & I386_O_NOFOLLOW)
+        o |= L_O_NOFOLLOW;
+    return o;
+}
+
+static uint32_t open_flags_back(uint32_t f)
+{
+    uint32_t o = f & ~(uint32_t)(L_O_DIRECT | L_O_LARGEFILE | L_O_DIRECTORY | L_O_NOFOLLOW);
+    if (f & L_O_DIRECT)
+        o |= I386_O_DIRECT;
+    if (f & L_O_LARGEFILE)
+        o |= I386_O_LARGEFILE;
+    if (f & L_O_DIRECTORY)
+        o |= I386_O_DIRECTORY;
+    if (f & L_O_NOFOLLOW)
+        o |= I386_O_NOFOLLOW;
+    return o;
+}
+
+static uint64_t sx(uint64_t v) { return (uint64_t)(int64_t)(int32_t)v; }
+
+int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
+{
+    uint64_t b[6];
+    memcpy(b, a, sizeof b);
+    uint32_t id = NR_unmapped | nr;
+    const uint64_t cwd = (uint64_t)(int64_t)L_AT_FDCWD;
+    switch (nr) {
+    case I386_exit: id = NR_exit; break;
+    case I386_exit_group: id = NR_exit_group; break;
+    case I386_read: id = NR_read; break;
+    case I386_write: id = NR_write; break;
+    case I386_close: id = NR_close; break;
+    case I386_open:
+        id = NR_openat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = open_flags((uint32_t)a[1]);
+        b[3] = a[2];
+        break;
+    case I386_openat:
+        id = NR_openat;
+        b[0] = sx(a[0]);
+        b[2] = open_flags((uint32_t)a[2]);
+        break;
+    case I386_lseek:
+        id = NR_lseek;
+        b[1] = sx(a[1]);
+        break;
+    case I386_llseek: {
+        b[1] = (a[1] << 32) | (a[2] & 0xffffffffu);
+        b[2] = a[4];
+        int64_t r = lx_dispatch(c, mem, NR_lseek, b);
+        if (r < 0)
+            return r;
+        return lx_put(a[3], &r, 8) ? 0 : -L_EFAULT;
+    }
+    case I386_pread64:
+    case I386_pwrite64:
+        id = nr == I386_pread64 ? NR_pread64 : NR_pwrite64;
+        b[3] = (a[4] << 32) | (a[3] & 0xffffffffu);
+        break;
+    case I386_ftruncate64:
+        id = NR_ftruncate;
+        b[1] = (a[2] << 32) | (a[1] & 0xffffffffu);
+        break;
+    case I386_readv: id = NR_readv; break;
+    case I386_writev: id = NR_writev; break;
+    case I386_stat64:
+    case I386_lstat64:
+        id = NR_newfstatat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = a[1];
+        b[3] = nr == I386_lstat64 ? L_AT_SYMLINK_NOFOLLOW : 0;
+        break;
+    case I386_fstat64: id = NR_fstat; break;
+    case I386_fstatat64:
+        id = NR_newfstatat;
+        b[0] = sx(a[0]);
+        break;
+    case I386_statx:
+        id = NR_statx;
+        b[0] = sx(a[0]);
+        break;
+    case I386_access:
+        id = NR_faccessat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = a[1];
+        b[3] = 0;
+        break;
+    case I386_faccessat:
+        id = NR_faccessat;
+        b[0] = sx(a[0]);
+        b[3] = 0;
+        break;
+    case I386_mkdir:
+        id = NR_mkdirat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = a[1];
+        break;
+    case I386_mkdirat:
+        id = NR_mkdirat;
+        b[0] = sx(a[0]);
+        break;
+    case I386_unlink:
+    case I386_rmdir:
+        id = NR_unlinkat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = nr == I386_rmdir ? L_AT_REMOVEDIR : 0;
+        break;
+    case I386_unlinkat:
+        id = NR_unlinkat;
+        b[0] = sx(a[0]);
+        break;
+    case I386_rename:
+        id = NR_renameat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = cwd;
+        b[3] = a[1];
+        break;
+    case I386_renameat:
+        id = NR_renameat;
+        b[0] = sx(a[0]);
+        b[2] = sx(a[2]);
+        break;
+    case I386_readlink:
+        id = NR_readlinkat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = a[1];
+        b[3] = a[2];
+        break;
+    case I386_readlinkat:
+        id = NR_readlinkat;
+        b[0] = sx(a[0]);
+        break;
+    case I386_chmod:
+        id = NR_fchmodat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = a[1];
+        b[3] = 0;
+        break;
+    case I386_fchmodat:
+        id = NR_fchmodat;
+        b[0] = sx(a[0]);
+        b[3] = 0;
+        break;
+    case I386_chdir: id = NR_chdir; break;
+    case I386_getcwd: id = NR_getcwd; break;
+    case I386_dup: id = NR_dup; break;
+    case I386_dup2:
+        if (a[0] == a[1])
+            return lx_dispatch(c, mem, NR_fcntl, (uint64_t[6]){ a[0], L_F_GETFD, 0, 0, 0, 0 }) < 0 ? -L_EBADF : (int64_t)a[1];
+        id = NR_dup3;
+        b[2] = 0;
+        break;
+    case I386_dup3: id = NR_dup3; break;
+    case I386_pipe:
+        id = NR_pipe2;
+        b[1] = 0;
+        break;
+    case I386_pipe2: id = NR_pipe2; break;
+    case I386_ioctl: id = NR_ioctl; break;
+    case I386_umask: id = NR_umask; break;
+    case I386_fsync: id = NR_fsync; break;
+    case I386_fdatasync: id = NR_fdatasync; break;
+    case I386_getdents64: id = NR_getdents64; break;
+    case I386_fcntl64: {
+        id = NR_fcntl;
+        if (a[1] == L_F_SETFL)
+            b[2] = open_flags((uint32_t)a[2]);
+        int64_t r = lx_dispatch(c, mem, id, b);
+        return a[1] == L_F_GETFL && r >= 0 ? (int64_t)open_flags_back((uint32_t)r) : r;
+    }
+    case I386_poll: id = NR_poll_ms; break;
+    case I386_ppoll:
+        lx_ts32 = true;
+        id = NR_ppoll;
+        break;
+    case I386_ppoll_time64: id = NR_ppoll; break;
+    case I386_brk: id = NR_brk; break;
+    case I386_munmap: id = NR_munmap; break;
+    case I386_mprotect: id = NR_mprotect; break;
+    case I386_mremap: id = NR_mremap; break;
+    case I386_madvise: id = NR_madvise; break;
+    case I386_mmap2:
+        id = NR_mmap;
+        b[5] = a[5] << 12;
+        break;
+    case I386_old_mmap: {
+        uint32_t w[6];
+        if (!lx_get(w, a[0], sizeof w))
+            return -L_EFAULT;
+        for (int i = 0; i < 6; i++)
+            b[i] = w[i];
+        id = NR_mmap;
+        break;
+    }
+    case I386_clone: id = NR_clone; break;
+    case I386_clone3: id = NR_clone3; break;
+    case I386_rseq: id = NR_rseq; break;
+    case I386_sigreturn:
+    case I386_rt_sigreturn: id = NR_rt_sigreturn; break;
+    case I386_rt_sigaction: id = NR_rt_sigaction; break;
+    case I386_rt_sigprocmask: id = NR_rt_sigprocmask; break;
+    case I386_rt_sigpending: id = NR_rt_sigpending; break;
+    case I386_rt_sigsuspend: id = NR_rt_sigsuspend; break;
+    case I386_rt_sigtimedwait:
+        lx_ts32 = true;
+        id = NR_rt_sigtimedwait;
+        break;
+    case I386_rt_sigtimedwait_time64: id = NR_rt_sigtimedwait; break;
+    case I386_sigaltstack: id = NR_sigaltstack; break;
+    case I386_kill: id = NR_kill; break;
+    case I386_tkill: id = NR_tkill; break;
+    case I386_tgkill: id = NR_tgkill; break;
+    case I386_getpid: id = NR_getpid; break;
+    case I386_getppid: id = NR_getppid; break;
+    case I386_gettid: id = NR_gettid; break;
+    case I386_getuid:
+    case I386_getuid32: id = NR_getuid; break;
+    case I386_geteuid:
+    case I386_geteuid32: id = NR_geteuid; break;
+    case I386_getgid:
+    case I386_getgid32: id = NR_getgid; break;
+    case I386_getegid:
+    case I386_getegid32: id = NR_getegid; break;
+    case I386_uname: id = NR_uname; break;
+    case I386_sysinfo: id = NR_sysinfo; break;
+    case I386_times: id = NR_times; break;
+    case I386_getrusage: id = NR_getrusage; break;
+    case I386_wait4: id = NR_wait4; break;
+    case I386_getrandom: id = NR_getrandom; break;
+    case I386_prctl: id = NR_prctl; break;
+    case I386_sched_yield: id = NR_sched_yield; break;
+    case I386_sched_getaffinity: id = NR_sched_getaffinity; break;
+    case I386_set_tid_address: id = NR_set_tid_address; break;
+    case I386_set_robust_list: id = NR_set_robust_list; break;
+    case I386_get_robust_list: id = NR_get_robust_list; break;
+    case I386_getrlimit:
+    case I386_ugetrlimit:
+        lx_rlim32 = true;
+        id = NR_getrlimit;
+        break;
+    case I386_setrlimit:
+        lx_rlim32 = true;
+        id = NR_setrlimit;
+        break;
+    case I386_prlimit64: id = NR_prlimit64; break;
+    case I386_gettimeofday: id = NR_gettimeofday; break;
+    case I386_clock_gettime:
+        lx_ts32 = true;
+        id = NR_clock_gettime;
+        break;
+    case I386_clock_gettime64: id = NR_clock_gettime; break;
+    case I386_clock_getres:
+        lx_ts32 = true;
+        id = NR_clock_getres;
+        break;
+    case I386_clock_getres_time64: id = NR_clock_getres; break;
+    case I386_nanosleep:
+        lx_ts32 = true;
+        id = NR_nanosleep;
+        break;
+    case I386_clock_nanosleep:
+        lx_ts32 = true;
+        id = NR_clock_nanosleep;
+        break;
+    case I386_clock_nanosleep_time64: id = NR_clock_nanosleep; break;
+    case I386_futex:
+        lx_ts32 = true;
+        id = NR_futex;
+        break;
+    case I386_futex_time64: id = NR_futex; break;
+    case I386_utimensat:
+        lx_ts32 = true;
+        id = NR_utimensat;
+        b[0] = sx(a[0]);
+        break;
+    case I386_utimensat_time64:
+        id = NR_utimensat;
+        b[0] = sx(a[0]);
+        break;
+    case I386_epoll_create1: id = NR_epoll_create1; break;
+    case I386_epoll_ctl: id = NR_epoll_ctl; break;
+    case I386_epoll_wait:
+        id = NR_epoll_pwait;
+        b[4] = 0;
+        b[5] = 0;
+        break;
+    case I386_epoll_pwait: id = NR_epoll_pwait; break;
+    case I386_eventfd2: id = NR_eventfd2; break;
+    case I386_timerfd_create: id = NR_timerfd_create; break;
+    case I386_timerfd_settime:
+        lx_ts32 = true;
+        id = NR_timerfd_settime;
+        break;
+    case I386_timerfd_settime64: id = NR_timerfd_settime; break;
+    case I386_timerfd_gettime:
+        lx_ts32 = true;
+        id = NR_timerfd_gettime;
+        break;
+    case I386_timerfd_gettime64: id = NR_timerfd_gettime; break;
+    case I386_set_thread_area: return sys_set_thread_area(c, a[0]);
+    case I386_get_thread_area: return sys_get_thread_area(c, a[0]);
+    default: break;
+    }
+    return lx_dispatch(c, mem, id, b);
+}
