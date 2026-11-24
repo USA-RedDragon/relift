@@ -1190,6 +1190,20 @@ static bool capture_is_the_clear_color(const char *dir, int format)
     return ok;
 }
 
+TEST(vk_present_shows_the_surface_sized_corner_of_a_larger_image)
+{
+    uint32_t c[2];
+    vkf_present_crop(1920, 1080, 1280, 720, c);
+    CHECK(c[0] == 1280 && c[1] == 720);
+    vkf_present_crop(1920, 1080, 1920, 1080, c);
+    CHECK(c[0] == 1920 && c[1] == 1080);
+    /* a surface larger than the image, or no size: the whole image */
+    vkf_present_crop(1280, 720, 1920, 1080, c);
+    CHECK(c[0] == 1280 && c[1] == 720);
+    vkf_present_crop(1280, 720, 0, 0, c);
+    CHECK(c[0] == 1280 && c[1] == 720);
+}
+
 static int32_t create_instance_with_layer(const char *layer)
 {
     const char *layers[] = { layer };
