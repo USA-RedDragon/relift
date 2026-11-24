@@ -4,6 +4,7 @@
 //! code interpreter: [`X86`] for 32-bit code, [`X64`] for 64-bit mode.
 
 pub mod decode;
+pub mod features;
 mod frontend;
 mod frontend64;
 pub mod lift;
