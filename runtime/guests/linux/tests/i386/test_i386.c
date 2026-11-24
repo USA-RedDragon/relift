@@ -52,7 +52,7 @@ static rl_linux_program prog = {
     .modules = modules,
     .module_count = 2,
     .code_lo = IMG,
-    .code_hi = THUNKS + L_PAGE,
+    .code_hi = THUNKS + 2 * L_PAGE,
     .stack_size = 0x800000,
     .hwcap = 0x178bfbff,
     .image_id = image_id,
@@ -565,4 +565,31 @@ TEST(the_thunk_heap_hands_out_zeroed_aligned_blocks_and_reuses_freed_ones)
     tg_guest_free(big, 3 * L_PAGE + 1);
     CHECK(!lx_ok(big, 1, RL_VM_R));
     CHECK(tg_mem_base() == rl_mem_base());
+}
+
+extern const tg_lib tg_lib_z;
+
+TEST(a_call_to_a_wrapped_zlib_slot_runs_the_host_library_on_guest_memory)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    prog.thunk_libs = (const void *const[]){ &tg_lib_z };
+    prog.thunk_lib_count = 1;
+    prog.thunk_slots = 64;
+    CHECK_EQ(lx_thunks_init(), 0);
+    uint64_t crc = lx_thunk_lookup("libz.so.1", "crc32");
+    CHECK(crc != 0);
+    rl_fn fn = rl_dispatch_find(crc);
+    CHECK(fn != NULL);
+    memcpy(at(0x08049000), "hello zlib", 10);
+    uint32_t sp = mock_regs(c)->esp - 64;
+    wr32(sp, 0x0badc0de);
+    wr32(sp + 4, 0);
+    wr32(sp + 8, 0x08049000);
+    wr32(sp + 12, 10);
+    mock_regs(c)->esp = sp;
+    uint64_t back = fn(c, rl_mem_base());
+    CHECK_EQ(back, 0x0badc0de);
+    CHECK_EQ(mock_regs(c)->esp, sp + 4);
+    CHECK_EQ(mock_regs(c)->eax, 0x96b34bd1u);
 }
