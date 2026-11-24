@@ -47,6 +47,14 @@ pub const EIP: &str = "x86.eip";
 /// with a pending fault.
 pub const LOAD_SEG: &str = "x86.load_seg";
 
+/// The intrinsic of a string instruction: `x86.str(spec, esi, edi, ecx)`
+/// runs every iteration the repeat prefix asks for (the model's `exec_rep`
+/// loops on a run-time count, which one block cannot) and gives how many it
+/// ran. The runtime writes the flags of a compare and EAX of LODS itself;
+/// the block does the pointer and count arithmetic. `spec` is
+/// `kind | rep << 4 | size << 8` (see [`string`]).
+pub const STR: &str = "x86.str";
+
 /// Why an instruction was not lifted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LiftError {
@@ -123,6 +131,9 @@ pub fn lift_bytes(bytes: &[u8], pc: u32) -> Result<Lifted, LiftError> {
     if map == Map::M0f && h.opcode() == 0x34 && h.prefixes == 0 {
         return Ok(trap(pc, 2, pc.wrapping_add(2), TRAP_SYSENTER));
     }
+    if map == Map::Base && matches!(h.opcode(), 0xA4..=0xA7 | 0xAA..=0xAF) {
+        return string(&h, pc);
+    }
     let template =
         generated::template(map as u8, h.opcode()).ok_or(LiftError::NoTemplate(map, h.opcode()))?;
     let mut b = Builder::new(regs::regs(), Width::W32, u64::from(pc));
@@ -158,6 +169,72 @@ pub fn lift_bytes(bytes: &[u8], pc: u32) -> Result<Lifted, LiftError> {
         block,
         len: fin.len,
     })
+}
+
+/// The string instructions MOVS, CMPS, STOS, LODS and SCAS, with an
+/// optional F3 (REP, REPE) or F2 (REPNE; the model repeats the others by the
+/// count alone) prefix, as one block over the [`STR`] intrinsic. Segment
+/// overrides and the address-size prefix are not lifted.
+fn string(h: &crate::decode::Head, pc: u32) -> Result<Lifted, LiftError> {
+    use crate::decode::word;
+    use relift_ir::BinOp;
+    if h.word & word::ADSIZE != 0 || h.seg().is_some() || h.word & word::LOCK != 0 {
+        return Err(LiftError::Inexpressible(
+            "a string instruction with a segment, address-size or lock prefix",
+        ));
+    }
+    let op = h.opcode();
+    let size: u32 = if op & 1 == 0 {
+        1
+    } else if h.word & word::OPSIZE != 0 {
+        2
+    } else {
+        4
+    };
+    let kind: u32 = match op {
+        0xA4 | 0xA5 => 0,
+        0xAA | 0xAB => 1,
+        0xAC | 0xAD => 2,
+        0xA6 | 0xA7 => 3,
+        _ => 4,
+    };
+    let rep: u32 = if h.word & word::REPNE != 0 {
+        2
+    } else {
+        u32::from(h.word & word::REP != 0)
+    };
+    let len = h.after_opcode as u32;
+    let after = pc.wrapping_add(len);
+    let mut b = Builder::new(regs::regs(), Width::W32, u64::from(pc));
+    let (esi, edi, ecx) = (b.get(regs::ESI), b.get(regs::EDI), b.get(regs::ECX));
+    let spec = b.konst(Width::W32, u128::from(kind | rep << 4 | size << 8));
+    let n = b.intrinsic(STR, &[spec, esi, edi, ecx], Some(Width::W32));
+    let df = b.get(regs::DF);
+    let sz = b.konst(Width::W32, u128::from(size));
+    let bytes = b.bin(BinOp::Mul, n, sz);
+    let zero = b.konst(Width::W32, 0);
+    let back = b.sub(zero, bytes);
+    let delta = b.select(df, back, bytes);
+    if matches!(kind, 0 | 2 | 3) {
+        let v = b.add(esi, delta);
+        b.set(regs::ESI, v);
+    }
+    if matches!(kind, 0 | 1 | 3 | 4) {
+        let v = b.add(edi, delta);
+        b.set(regs::EDI, v);
+    }
+    if rep != 0 {
+        let v = b.sub(ecx, n);
+        b.set(regs::ECX, v);
+    }
+    let block = b.finish(
+        len,
+        Exit {
+            next: Next::Const(u64::from(after)),
+            flow: Flow::Jump,
+        },
+    );
+    Ok(Lifted { block, len })
 }
 
 /// The block of an instruction the model raises #UD for: a trap with EIP
