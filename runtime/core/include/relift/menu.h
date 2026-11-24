@@ -139,6 +139,15 @@ RL_RUNTIME_API bool rl_menu_show_page(const char *title);
 /** @brief Toggles the setting of the console mode switch (F2): false when the game has no console mode. */
 RL_RUNTIME_API bool rl_menu_toggle_console_mode(void);
 
+/**
+ * @brief A guest that draws its own window picture (the Switch layer's swapchain) registers how to read it back:
+ * write the window's picture as the user sees it to path, waiting up to timeout_ms; true when written.
+ */
+typedef bool (*rl_menu_window_shot_fn)(const char *path, uint32_t timeout_ms);
+RL_RUNTIME_API void rl_menu_set_window_shot(rl_menu_window_shot_fn fn);
+/** @brief Reads the window back through the registered function; false when none is registered or it failed. */
+RL_RUNTIME_API bool rl_menu_window_shot(const char *path, uint32_t timeout_ms);
+
 /** @brief Tests: the current view's title and its rows' titles (at most max, 128 bytes each); returns the count. */
 RL_RUNTIME_API uint32_t rl_menu_test_rows(char *title, size_t title_size, char (*rows)[128], uint32_t max);
 /**

@@ -176,6 +176,14 @@ RL_RUNTIME_API bool rl_vk_swapchain_host(uint64_t guest_swapchain, uint32_t *wid
 RL_RUNTIME_API uint32_t rl_vk_swapchain_repaints(uint64_t guest_swapchain);
 /** @brief Sets the capture spec as RELIFT_VK_CAPTURE would (<dir>[:N]); NULL or "" turns capture off. Restarts the frame count. */
 RL_RUNTIME_API void rl_vk_capture(const char *spec);
+/**
+ * @brief Asks for the window's picture as the user sees it (the Switch layer's host swapchain image, the pause sheet,
+ * settings screen and on-screen controller drawn on it) as a PNG at path: the next present or paused repaint writes it.
+ * NULL cancels. For menu.script's shot= on a game with its own swapchain.
+ */
+RL_RUNTIME_API void rl_vk_window_shot(const char *path);
+/** @brief True while a rl_vk_window_shot request has not been written yet. */
+RL_RUNTIME_API bool rl_vk_window_shot_pending(void);
 /** @brief The map mode the device behind a guest VkDevice handle uses, or -1. */
 RL_RUNTIME_API int rl_vk_device_map_mode(uint64_t guest_device);
 /** @brief 1 when a guest device runs on the core's host device (vk_share.c), 0 when on its own, -1 for no device. */

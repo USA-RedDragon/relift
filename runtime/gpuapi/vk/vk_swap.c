@@ -38,6 +38,7 @@
  * Guest swapchain handles are ids from this file (0x57 in the top byte).
  */
 #include "vkf.h"
+#include "png.h"
 #include "vi.h"
 #include "vk_overlay.h"
 #include "present.h"
@@ -47,6 +48,7 @@
 #include <relift/menu.h>
 #include <relift/touchpad.h>
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -76,6 +78,9 @@ typedef struct vkf_swap {
     VkInstance inst;
     const vkf_fns *gfns;
     VkFormat format;
+    /** @brief The host images' format, and whether they can be read back (window_shot). */
+    VkFormat host_format;
+    bool host_src;
     VkColorSpaceKHR color_space;
     VkExtent2D extent;
     VkPresentModeKHR mode;
@@ -462,7 +467,7 @@ static VkResult offscreen_create(vkf_swap *s)
         .arrayLayers = 1,
         .samples = VK_SAMPLE_COUNT_1_BIT,
         .tiling = VK_IMAGE_TILING_OPTIMAL,
-        .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+        .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
     };
@@ -488,6 +493,8 @@ static VkResult offscreen_create(vkf_swap *s)
         }
     }
     s->host_extent = (VkExtent2D){ host[0], host[1] };
+    s->host_format = s->format;
+    s->host_src = true;
     s->gen = gen;
     s->stale = false;
     s->creations++;
@@ -600,7 +607,7 @@ static VkResult host_create(vkf_swap *s)
     VkCompositeAlphaFlagBitsKHR alpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     if (!(caps.supportedCompositeAlpha & alpha))
         alpha = (VkCompositeAlphaFlagBitsKHR)(caps.supportedCompositeAlpha & -caps.supportedCompositeAlpha);
-    VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     if (caps.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
         usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     VkSwapchainCreateInfoKHR ci = {
@@ -664,6 +671,8 @@ static VkResult host_create(vkf_swap *s)
     s->host_n = n;
     s->host_extent = e;
     s->host_hint = caps.currentTransform;
+    s->host_format = fmt.format;
+    s->host_src = (usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
     if (rl_touchpad_wanted() && (usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)) {
         uint32_t vw = 0, vh = 0;
         rl_touchpad_view_size(&vw, &vh);
@@ -1489,9 +1498,166 @@ static VkResult present_slot(vkf_swap *s, VkQueue q, const VkSemaphore *waits, u
     return VK_SUCCESS;
 }
 
+/** @brief The path of the window screenshot waiting for the next present (rl_vk_window_shot); empty for none. */
+static char g_shot_path[1024];
+/** @brief Whether the last shot was written. */
+static bool g_shot_ok;
+/** @brief A present is writing the shot now (pending stays true until it is done). */
+static bool g_shot_taken;
+static pthread_mutex_t g_shot_lock = PTHREAD_MUTEX_INITIALIZER;
+
+void rl_vk_window_shot(const char *path)
+{
+    pthread_mutex_lock(&g_shot_lock);
+    snprintf(g_shot_path, sizeof g_shot_path, "%s", path ? path : "");
+    pthread_mutex_unlock(&g_shot_lock);
+}
+
+bool rl_vk_window_shot_pending(void)
+{
+    pthread_mutex_lock(&g_shot_lock);
+    bool p = g_shot_path[0] != 0;
+    pthread_mutex_unlock(&g_shot_lock);
+    return p;
+}
+
+/** @brief rl_menu_window_shot's reader: asks for the shot and waits until a present has written it. */
+static bool window_shot_sync(const char *path, uint32_t timeout_ms)
+{
+    rl_vk_window_shot(path);
+    for (uint32_t waited = 0; rl_vk_window_shot_pending(); waited += 5) {
+        if (waited >= timeout_ms) {
+            rl_vk_window_shot(NULL);
+            return false;
+        }
+        struct timespec ts = { 0, 5000000 };
+        nanosleep(&ts, NULL);
+    }
+    pthread_mutex_lock(&g_shot_lock);
+    bool ok = g_shot_ok;
+    pthread_mutex_unlock(&g_shot_lock);
+    return ok;
+}
+
+/**
+ * @brief Writes the host image hi, as the window shows it (the overlay and the settings screen drawn on it), to the
+ * file rl_vk_window_shot named, when one waits. Call with the lock held, after the submit that recorded the frame
+ * and before the present: a second submit waits for the image's ready semaphore and signals it again, so the present
+ * still finds it, and the copy runs after everything drawn on the image. The thread waits for the copy (a shot is
+ * rare and is taken with the game paused or idle).
+ */
+static void window_shot(vkf_swap *s, VkQueue q, uint32_t hi)
+{
+    if (!s->host_src || (!s->offscreen && !s->ready[hi]))
+        return;
+    pthread_mutex_lock(&g_shot_lock);
+    char path[sizeof g_shot_path];
+    memcpy(path, g_shot_path, sizeof path);
+    bool take = path[0] && !g_shot_taken;
+    g_shot_taken |= take;
+    pthread_mutex_unlock(&g_shot_lock);
+    if (!take)
+        return;
+    bool bgra = s->host_format == VK_FORMAT_B8G8R8A8_UNORM || s->host_format == VK_FORMAT_B8G8R8A8_SRGB;
+    bool rgba = s->host_format == VK_FORMAT_R8G8B8A8_UNORM || s->host_format == VK_FORMAT_R8G8B8A8_SRGB ||
+                s->host_format == VK_FORMAT_A8B8G8R8_UNORM_PACK32 || s->host_format == VK_FORMAT_A8B8G8R8_SRGB_PACK32;
+    uint32_t w = s->host_extent.width, h = s->host_extent.height;
+    const vkf_dev *d = s->dobj->dev;
+    VkBuffer buf = NULL;
+    VkDeviceMemory mem = NULL;
+    VkCommandBuffer cb = NULL;
+    VkFence fence = NULL;
+    void *ptr = NULL;
+    bool ok = false;
+    if ((!bgra && !rgba) || !s->pool || !w || !h)
+        goto done;
+    VkBufferCreateInfo bi = {
+        .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        .size = (VkDeviceSize)w * h * 4,
+        .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+    };
+    if (DFN(s, vkCreateBuffer)(s->dev, &bi, NULL, &buf) < 0)
+        goto done;
+    VkMemoryRequirements req;
+    DFN(s, vkGetBufferMemoryRequirements)(s->dev, buf, &req);
+    const uint32_t want = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    uint32_t type = UINT32_MAX;
+    for (uint32_t t = 0; t < d->type_count && type == UINT32_MAX; t++)
+        if ((req.memoryTypeBits & (1u << t)) && (d->type_flags[t] & want) == want)
+            type = t;
+    VkMemoryAllocateInfo ai = {
+        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+        .allocationSize = req.size,
+        .memoryTypeIndex = type,
+    };
+    VkCommandBufferAllocateInfo ci = {
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+        .commandPool = s->pool,
+        .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+        .commandBufferCount = 1,
+    };
+    VkFenceCreateInfo fci = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
+    if (type == UINT32_MAX || DFN(s, vkAllocateMemory)(s->dev, &ai, NULL, &mem) < 0 ||
+        DFN(s, vkBindBufferMemory)(s->dev, buf, mem, 0) < 0 || DFN(s, vkAllocateCommandBuffers)(s->dev, &ci, &cb) < 0 ||
+        DFN(s, vkCreateFence)(s->dev, &fci, NULL, &fence) < 0 || DFN(s, vkMapMemory)(s->dev, mem, 0, VK_WHOLE_SIZE, 0, &ptr) < 0)
+        goto done;
+    VkCommandBufferBeginInfo bgn = {
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
+    };
+    VkImage img = s->host_img[hi];
+    DFN(s, vkBeginCommandBuffer)(cb, &bgn);
+    barrier(s, cb, img, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+            VK_PIPELINE_STAGE_TRANSFER_BIT);
+    VkBufferImageCopy region = {
+        .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+        .imageExtent = { w, h, 1 },
+    };
+    DFN(s, vkCmdCopyImageToBuffer)(cb, img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buf, 1, &region);
+    barrier(s, cb, img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+            VK_ACCESS_TRANSFER_READ_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
+    DFN(s, vkEndCommandBuffer)(cb);
+    VkPipelineStageFlags stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+    VkSubmitInfo si = {
+        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+        .waitSemaphoreCount = s->offscreen ? 0 : 1,
+        .pWaitSemaphores = &s->ready[hi],
+        .pWaitDstStageMask = &stage,
+        .commandBufferCount = 1,
+        .pCommandBuffers = &cb,
+        .signalSemaphoreCount = s->offscreen ? 0 : 1,
+        .pSignalSemaphores = &s->ready[hi],
+    };
+    if (DFN(s, vkQueueSubmit)(q, 1, &si, fence) < 0)
+        goto done;
+    DFN(s, vkWaitForFences)(s->dev, 1, &fence, VK_TRUE, UINT64_MAX);
+    ok = rl_png_write_rgb(path, w, h, ptr, (size_t)w * 4, bgra);
+done:
+    pthread_mutex_lock(&g_shot_lock);
+    g_shot_ok = ok;
+    g_shot_path[0] = 0;
+    g_shot_taken = false;
+    pthread_mutex_unlock(&g_shot_lock);
+    rl_log(ok ? RL_LOG_INFO : RL_LOG_WARN, "vk", "window shot %s (%ux%u): %s", path, w, h, ok ? "written" : "failed");
+    if (fence)
+        DFN(s, vkDestroyFence)(s->dev, fence, NULL);
+    if (cb)
+        DFN(s, vkFreeCommandBuffers)(s->dev, s->pool, 1, &cb);
+    if (mem)
+        DFN(s, vkFreeMemory)(s->dev, mem, NULL);
+    if (buf)
+        DFN(s, vkDestroyBuffer)(s->dev, buf, NULL);
+}
+
 static VkResult swap_present(vkf_swap *s, const vkf_dev *d, VkQueue q, const VkSemaphore *waits, uint32_t nwaits,
                              uint32_t i)
 {
+    static bool shot_registered;
+    if (!shot_registered) {
+        shot_registered = true;
+        rl_menu_set_window_shot(window_shot_sync);
+    }
     pthread_mutex_lock(&s->lock);
     VkResult r = VK_SUCCESS;
     if (i >= s->n || !s->held[i]) {
@@ -1564,6 +1730,7 @@ static VkResult swap_present(vkf_swap *s, const vkf_dev *d, VkQueue q, const VkS
         .pSwapchains = &s->host,
         .pImageIndices = &hi,
     };
+    window_shot(s, q, hi);
     int64_t t_x = rl_trace_now();
     r = s->offscreen ? VK_SUCCESS : DFN(s, vkQueuePresentKHR)(q, &pi);
     if (!s->offscreen && r >= 0)
@@ -1640,6 +1807,7 @@ static void repaint(vkf_swap *s, VkQueue q, uint32_t i)
         };
         if (DFN(s, vkQueueSubmit)(q, 1, &si, s->done[i]) >= 0) {
             s->busy[i] = true;
+            window_shot(s, q, hi);
             VkPresentInfoKHR pi = {
                 .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
                 .waitSemaphoreCount = 1,

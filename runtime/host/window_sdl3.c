@@ -1432,11 +1432,15 @@ static void menu_script(void)
             uint32_t pw = 0, ph = 0;
             uint8_t *img = pr ? rl_present_snapshot(pr, 2000, &pw, &ph) : NULL;
             int32_t md[4];
-            const uint8_t *mp = !img ? rl_menu_pixels(&pw, &ph, md) : NULL;
+            bool own = !img && rl_menu_window_shot(a + 5, 3000);
+            const uint8_t *mp = !img && !own ? rl_menu_pixels(&pw, &ph, md) : NULL;
             if (img && rl_png_write_rgb(a + 5, pw, ph, img, (size_t)pw * 4, false))
                 rl_log(RL_LOG_INFO, "menu", "screenshot %s (%ux%u)", a + 5, pw, ph);
+            else if (own)
+                /* a guest with its own swapchain (the Switch's): read back from the image the window shows */
+                rl_log(RL_LOG_INFO, "menu", "screenshot %s (the guest's own window image)", a + 5);
             else if (mp && rl_png_write_rgb(a + 5, pw, ph, mp, (size_t)pw * 4, false))
-                /* a guest with its own swapchain (the Switch's): the screen's own pixels, as its overlay shows them */
+                /* no read-back for this window: the screen's own pixels, as its overlay shows them */
                 rl_log(RL_LOG_INFO, "menu", "screenshot %s (%ux%u, the settings screen's pixels)", a + 5, pw, ph);
             else
                 rl_log(RL_LOG_WARN, "menu", "screenshot %s not taken", a + 5);
