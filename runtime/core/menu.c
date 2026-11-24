@@ -2469,6 +2469,16 @@ int rl_menu_test_next_start(const char *title)
     return r;
 }
 
+static rl_menu_window_shot_fn g_window_shot;
+
+void rl_menu_set_window_shot(rl_menu_window_shot_fn fn) { __atomic_store_n(&g_window_shot, fn, __ATOMIC_RELEASE); }
+
+bool rl_menu_window_shot(const char *path, uint32_t timeout_ms)
+{
+    rl_menu_window_shot_fn fn = __atomic_load_n(&g_window_shot, __ATOMIC_ACQUIRE);
+    return fn && fn(path, timeout_ms);
+}
+
 int rl_menu_test_values_at_right(void)
 {
     pthread_mutex_lock(&g.lock);

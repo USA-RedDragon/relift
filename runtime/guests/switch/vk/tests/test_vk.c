@@ -1143,24 +1143,15 @@ static int64_t mono_ns(void)
 }
 
 /** @brief Whether the one PNG in dir is 64x64 with every pixel the clear color (0, 0.5, 1); removes it and dir. */
-static bool capture_is_the_clear_color(const char *dir, int format)
+/** @brief True when the PNG at path (removed after) is 64 x 64 of the clear color the tests draw. */
+static bool png_is_the_clear_color(const char *path, int format)
 {
-    DIR *dp = opendir(dir);
-    if (!dp)
-        return false;
-    char path[1024] = { 0 };
-    struct dirent *e;
-    while ((e = readdir(dp)))
-        if (!strncmp(e->d_name, "frame-000000-", 13))
-            snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
-    closedir(dp);
-    FILE *f = path[0] ? fopen(path, "rb") : NULL;
+    FILE *f = fopen(path, "rb");
     static uint8_t png[64 * 1024];
     size_t n = f ? fread(png, 1, sizeof png, f) : 0;
     if (f)
         fclose(f);
     remove(path);
-    rmdir(dir);
     bool srgb = format == VK_FORMAT_B8G8R8A8_SRGB || format == VK_FORMAT_R8G8B8A8_SRGB;
     uint8_t g = srgb ? 188 : 128;
     if (n < 8 + 25 + 8 + 2 + 5 || memcmp(png, "\x89PNG\r\n\x1a\n", 8) || memcmp(png + 12, "IHDR", 4))
@@ -1181,6 +1172,22 @@ static bool capture_is_the_clear_color(const char *dir, int format)
         }
     }
     return true;
+}
+
+static bool capture_is_the_clear_color(const char *dir, int format)
+{
+    DIR *dp = opendir(dir);
+    if (!dp)
+        return false;
+    char path[1024] = { 0 };
+    struct dirent *e;
+    while ((e = readdir(dp)))
+        if (!strncmp(e->d_name, "frame-000000-", 13))
+            snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+    closedir(dp);
+    bool ok = path[0] && png_is_the_clear_color(path, format);
+    rmdir(dir);
+    return ok;
 }
 
 static int32_t create_instance_with_layer(const char *layer)
@@ -2231,11 +2238,18 @@ TEST(vk_vi_surface_works_offscreen_without_headless_surface)
     const char *tmp = getenv("TMPDIR");
     snprintf(cap, sizeof cap, "%s/relift-vk-capture-nh-%d", tmp && *tmp ? tmp : "/tmp", (int)getpid());
     uint64_t frames = vi_guest_frames();
+    char shot[600];
+    snprintf(shot, sizeof shot, "%s-window.png", cap);
     rl_vk_capture(cap);
+    rl_vk_window_shot(shot);
+    CHECK(rl_vk_window_shot_pending());
     CHECK_EQ(VKR(G("vkQueuePresentKHR", queue, gput(&pi, sizeof pi))), VK_SUCCESS);
     rl_vk_capture(NULL);
     CHECK_EQ(vi_guest_frames(), frames + 1);
     CHECK(capture_is_the_clear_color(cap, VK_FORMAT_R8G8B8A8_UNORM));
+    /* the window's own image (the host image the overlay draws on) is read back and written once */
+    CHECK(!rl_vk_window_shot_pending());
+    CHECK(png_is_the_clear_color(shot, VK_FORMAT_R8G8B8A8_UNORM));
     uint32_t hw = 0, hh = 0, made = 0;
     CHECK(rl_vk_swapchain_host(sw, &hw, &hh, &made));
     CHECK_EQ(hw, 64);
