@@ -1833,6 +1833,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-rtcode"
+version = "0.1.0"
+dependencies = [
+ "relift-guest",
+ "relift-ir",
+]
+
+[[package]]
 name = "relift-sail"
 version = "0.1.0"
 
