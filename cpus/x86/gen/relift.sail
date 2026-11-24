@@ -312,10 +312,12 @@ $relift patch x87_finish_cc 221 => if mem then reg >= 4 else reg == 0, ==> 221 =
 val relift_x87_masked : unit -> unit
 val relift_x87_c1 : unit -> bit
 
+// A second stack fault in one instruction (FLD of an empty ST(i) into a
+// full stack) keeps the first one's C1 on the Zen 4: underflow.
 function x87_stack_fault(c1) = {
   x87_sw[0] = 0b1;
   x87_sw[6] = 0b1;
-  x87_sw[9] = c1;
+  if ~(x87_stack_faulted) then x87_sw[9] = c1;
   x87_stack_faulted = true;
   relift_x87_masked()
 }
@@ -325,6 +327,17 @@ $relift patch x87_finish_cc if ~(x87_stack_faulted | keeps_c1) then x87_sw[9] = 
 // FCMOVcc checks both ST(0) and ST(i) for a stack underflow whether the
 // condition holds or not: the Zen 4's choices of what the manuals leave
 // open (kat-fp x87).
+// The condition reaches x87_fcmov as a bit or a boolean, whichever the
+// evaluator holds a flag expression as; relift_bit gives it as a bit.
+val relift_bit : bit -> bit
+$relift patch dispatch_x87_da x87_fcmov(sti, CF), ==> x87_fcmov(sti, relift_bit(CF)),
+$relift patch dispatch_x87_da x87_fcmov(sti, ZF), ==> x87_fcmov(sti, relift_bit(ZF)),
+$relift patch dispatch_x87_da x87_fcmov(sti, CF | ZF), ==> x87_fcmov(sti, relift_bit(CF | ZF)),
+$relift patch dispatch_x87_da x87_fcmov(sti, PF), ==> x87_fcmov(sti, relift_bit(PF)),
+$relift patch dispatch_x87_db x87_fcmov(sti, ~(CF)), ==> x87_fcmov(sti, relift_bit(~(CF))),
+$relift patch dispatch_x87_db x87_fcmov(sti, ~(ZF)), ==> x87_fcmov(sti, relift_bit(~(ZF))),
+$relift patch dispatch_x87_db x87_fcmov(sti, ~(CF) & ~(ZF)), ==> x87_fcmov(sti, relift_bit(~(CF) & ~(ZF))),
+$relift patch dispatch_x87_db x87_fcmov(sti, ~(PF)), ==> x87_fcmov(sti, relift_bit(~(PF))),
 val x87_fcmov : (int, bit) -> unit
 function x87_fcmov(sti, cond) = {
   let c : bit = cond;
@@ -332,10 +345,6 @@ function x87_fcmov(sti, cond) = {
   let v : fp80 = x87_operand(sti);
   if c == bitone | x87_stack_faulted then x87_write_result(0, v)
 }
-$relift patch dispatch_x87_da x87_fcmov(sti, CF | ZF) ==> x87_fcmov(sti, CF | ZF | 0b0)
-$relift patch dispatch_x87_da x87_fcmov(sti, CF), ==> x87_fcmov(sti, CF | 0b0),
-$relift patch dispatch_x87_da x87_fcmov(sti, ZF), ==> x87_fcmov(sti, ZF | 0b0),
-$relift patch dispatch_x87_da x87_fcmov(sti, PF), ==> x87_fcmov(sti, PF | 0b0),
 
 // FUCOM, FUCOMP, FUCOMPP, FUCOMI and FUCOMIP signal an invalid operation
 // only for a signaling NaN; FCOM and the others (the model's one compare,
@@ -456,3 +465,7 @@ function x87_trig_source(pushes) = {
 // FUCOMI, FCOMI, FUCOMIP and FCOMIP leave C1 alone on the Zen 4.
 $relift patch x87_finish_cc 219 => ~(mem) & reg <= 4, ==> 219 => ~(mem) & reg <= 6,
 $relift patch x87_finish_cc 223 => ~(mem) & reg <= 4, ==> 223 => ~(mem) & reg <= 6,
+
+// FPREM and FPREM1 refuse (their partial remainders and quotient bits are
+// not measured yet); the model's helper writes condition codes undefined.
+function x87_partial_remainder(nearest) = relift_unsupported()
