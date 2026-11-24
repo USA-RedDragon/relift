@@ -18,6 +18,9 @@
 //! - CTRL: `RIP` and `insn_start` are the instruction's address,
 //!   `decode_pos` (read only after the last fetch) the next instruction's;
 //!   `next_rip` set to `Some(target)` is a branch.
+//! - BRANCHLESS: `or_reduce`, written for the model's proofs as shifts
+//!   of a 512-bit value, is a compare with zero, and `blend(a, b, sel)`,
+//!   masks built from `sel`, is a select.
 //! - FAULT: `throw Fault(vector, code)`: #UD refuses to lift (`Undefined`);
 //!   any other vector is a trap to the runtime, under the condition it is
 //!   raised.
@@ -25,7 +28,10 @@
 use std::rc::Rc;
 
 use relift_cpu_x86::decode::{Map, word};
+use relift_cpu_x86::profile;
+use relift_sail::ast::Expr;
 use relift_sail::eval::{Cpu, E, Gen, Guard, R, fail};
+use relift_sail::ops::Cmp;
 use relift_sail::stage::Stage;
 use relift_sail::value::{K, V};
 
@@ -50,6 +56,9 @@ enum Pos {
 #[derive(Default)]
 pub struct X86 {
     pos: Pos,
+    /// The invocation the last `undefined` was evaluated in and its
+    /// ordinal there.
+    undef: Option<(u64, u32)>,
 }
 
 /// The one-bit registers of the model and their slots in `regs.rs`.
@@ -81,8 +90,17 @@ const NOOPS: &[&str] = &[
 ];
 
 impl Cpu for X86 {
-    fn cut(_g: &mut Gen<'_, X86>, _name: &str, _a: &[V], _hint: Option<u32>) -> R<Option<V>> {
-        Ok(None)
+    fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V], _hint: Option<u32>) -> R<Option<V>> {
+        if name != "blend" || a.len() != 3 {
+            return Ok(None);
+        }
+        let w = a[0].width().or(a[1].width());
+        let fix = |v: &V| match (v, w) {
+            (V::Undef(None), Some(w)) => V::Undef(Some(w)),
+            _ => v.clone(),
+        };
+        let sel = g.truth(&a[2])?;
+        Ok(Some(g.select(&sel, &fix(&a[1]), &fix(&a[0]))?))
     }
 
     fn cut_resolved(g: &mut Gen<'_, X86>, name: &str, a: &[V], _hint: Option<u32>) -> R<Option<V>> {
@@ -100,21 +118,112 @@ impl Cpu for X86 {
     }
 
     fn init_reg(g: &mut Gen<'_, X86>, name: &str) -> Option<R<V>> {
+        if let Some(on) = profile::feature(name) {
+            g.used_cut.insert("CONFIG");
+            return Some(Ok(V::Bool(on)));
+        }
         Some(Ok(match name {
-            "cur_mode" => match g.m.enums.get("ProcessorMode") {
-                Some(list) => match list.iter().position(|n| n == "ProtectedMode") {
-                    Some(i) => V::Enum("ProcessorMode".into(), i),
-                    None => return Some(fail("no ProtectedMode")),
-                },
-                None => return Some(fail("no ProcessorMode")),
-            },
+            "cur_mode" => return Some(enum_value(g, "ProcessorMode", "CompatibilityMode")),
+            "vendor" => return Some(enum_value(g, "Vendor", "Vendor_AMD")),
             "cur_cpl" => V::Int(3),
+            "CR0" => V::Bits(64, u128::from(profile::CR0)),
+            "CR4" => V::Bits(64, u128::from(profile::CR4)),
+            "XCR0" | "XCR0_SUPPORTED" => V::Bits(64, u128::from(profile::XCR0)),
+            "EFER" => V::Bits(64, u128::from(profile::EFER)),
+            "SegReg" => {
+                g.used_cut.insert("STATE");
+                let mut v = Vec::new();
+                for i in 0..6 {
+                    v.push(g.dy(K::Bits(16), format!("st.get(b, regs::seg({i}))")));
+                }
+                V::tuple(v)
+            }
+            "GPR" => {
+                g.used_cut.insert("STATE");
+                let mut v = Vec::new();
+                for i in 0..16 {
+                    v.push(if i < 8 {
+                        g.dy(K::Bits(64), format!("st.gpr(b, {i}, 64, false)"))
+                    } else {
+                        V::Bits(64, 0)
+                    });
+                }
+                V::tuple(v)
+            }
             "system_mode" | "rip_rel_pending" | "in_vmx_non_root" | "in_vmx_root" | "in_smm" => {
                 V::Bool(false)
             }
             "RIP" | "insn_start" => V::S(K::Bits(64), "pc".into(), 0),
             _ => return None,
         }))
+    }
+
+    fn undefined(g: &mut Gen<'_, X86>, width: Option<u32>) -> Option<R<V>> {
+        if g.guard.dead {
+            return None;
+        }
+        let (site, seq) = g
+            .calls
+            .last()
+            .map_or(("?".to_string(), 0), |(n, s)| (n.to_string(), *s));
+        let k = match g.cpu.undef {
+            Some((s, k)) if s == seq => k + 1,
+            _ => 0,
+        };
+        g.cpu.undef = Some((seq, k));
+        let site = format!("{site}#{k}");
+        if let Some((_, rule)) = profile::UNDEFINED.iter().find(|(s, _)| *s == site) {
+            g.used_cut.insert("UNDEF");
+            return Some(
+                relift_sail::parse::parse_expr(rule)
+                    .map_err(relift_sail::eval::err)
+                    .and_then(|e| g.eval(&e, width)),
+            );
+        }
+        Some(match width {
+            Some(w) => {
+                g.used_cut.insert("UNDEF");
+                g.effect(format!("st.unmeasured({site:?})?;"));
+                Ok(g.dy(K::Bits(w), format!("st.undefined(b, {w})")))
+            }
+            None => fail(format!("undefined of unknown width in {site}")),
+        })
+    }
+
+    fn assign_index(g: &mut Gen<'_, X86>, base: &Expr, i: &Expr, v: &V) -> Option<R<()>> {
+        let Expr::Id(r) = base else {
+            return None;
+        };
+        let w = match r.as_str() {
+            "SegReg" => 16,
+            "GPR" => 64,
+            _ => return None,
+        };
+        let r = r.clone();
+        Some((|| {
+            let i = g.eval(i, None)?;
+            let ix = reg_index(g, &i)?;
+            let v = g.bitify(v)?;
+            let x = g.dx(&v)?;
+            let gd = g.gd();
+            g.used_cut.insert("STATE");
+            if r == "SegReg" {
+                g.effect(format!("st.set(b, regs::seg({ix}), {x}, {gd});"));
+            } else {
+                g.effect(format!("st.set_gpr(b, {ix}, {x}, false, {gd});"));
+            }
+            let mut all = match g.reg(&r)? {
+                V::Tuple(t) => (*t).clone(),
+                _ => return fail("register vector"),
+            };
+            if let V::Int(k) = i {
+                all[k as usize] = V::D(K::Bits(w), x);
+            } else {
+                return fail(format!("{r} at a lift-time index"));
+            }
+            g.set_reg(&r, V::tuple(all));
+            Ok(())
+        })())
     }
 
     fn read_reg(g: &mut Gen<'_, X86>, name: &str) -> Option<R<V>> {
@@ -146,8 +255,19 @@ impl Cpu for X86 {
 
 impl Stage for X86 {
     const MAX_SPLIT: u32 = 12;
-    const PURE_READS: &'static [&'static str] =
-        &["st.byte(", "st.imm(", "st.next_pc(", "st.seg_or("];
+    const PURE_READS: &'static [&'static str] = &["st.next_pc(", "st.ea_seg("];
+}
+
+fn enum_value(g: &Gen<'_, X86>, ty: &str, member: &str) -> R<V> {
+    let list =
+        g.m.enums
+            .get(ty)
+            .ok_or_else(|| relift_sail::eval::err(format!("no enum {ty}")))?;
+    let i = list
+        .iter()
+        .position(|n| n == member)
+        .ok_or_else(|| relift_sail::eval::err(format!("no {member}")))?;
+    Ok(V::Enum(ty.into(), i))
 }
 
 /// The slot and width of a register with one.
@@ -191,7 +311,7 @@ fn fault(g: &mut Gen<'_, X86>, arg: &V) -> R<()> {
         return Ok(());
     }
     let gd = g.gd();
-    g.effect(format!("st.fault(b, {vec}, {gd});"));
+    g.effect(format!("st.fault(b, {vec}u8, {gd});"));
     g.guard = Guard {
         dead: true,
         s: None,
@@ -250,6 +370,9 @@ fn byte_at(g: &mut Gen<'_, X86>, p: u32) -> V {
     let map = MAP.with(std::cell::Cell::get);
     let esc = map.escape();
     let n = esc.len() as u32;
+    if p <= n + 1 {
+        g.line(format!("st.used({p});"));
+    }
     if p < n {
         return V::Bits(8, u128::from(esc[p as usize]));
     }
@@ -358,6 +481,13 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
     }
     let v = match name {
         "get_cs_db" => V::Bits(1, 1),
+        "or_reduce" => {
+            let w = a[0]
+                .width()
+                .ok_or_else(|| relift_sail::eval::err("or_reduce of no bits"))?;
+            let nz = g.cmp(Cmp::Ne, &a[0], &V::Bits(w, 0))?;
+            g.bitify(&nz)?
+        }
         "stack_addr_size" => V::Int(32),
         "scan_prefixes" => {
             g.used_cut.insert("DECODE");
@@ -391,6 +521,13 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
             let d = g.sx(&a[1])?;
             let deps = a[1].deps() | (word::SEG & !g.known);
             g.st(K::Int, format!("rt::seg_or(w, ({d}) as i128)"), deps)
+        }
+        "__software_interrupt" => {
+            g.used_cut.insert("CTRL");
+            let n = g.sx(&a[0])?;
+            let gd = g.gd();
+            g.effect(format!("st.int(b, ({n}) as u8, {gd});"));
+            V::Unit
         }
         "get_seg_base" => {
             g.used_cut.insert("CONFIG");

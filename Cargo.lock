@@ -1282,6 +1282,7 @@ name = "relift-cpu-x86-gen"
 version = "0.1.0"
 dependencies = [
  "relift-cpu-x86",
+ "relift-ir",
  "relift-sail",
 ]
 

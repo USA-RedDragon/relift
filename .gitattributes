@@ -18,3 +18,6 @@ gpus/nv/src/translate/mufu/tables.rs linguist-generated=true
 gpus/sm53/src/form.rs linguist-generated=true
 gpus/sm53/src/field.rs linguist-generated=true
 runtime/core/post_data.h linguist-generated=true
+cpus/x86/src/lift/generated/*.rs linguist-generated=true
+cpus/x86/tests/kat/*.txt linguist-generated=true
+cpus/x86/gen/missing.txt linguist-generated=true

@@ -5,6 +5,12 @@
 // scan_prefixes and fetch their values from that word and the instruction
 // bytes.
 
+// The profile's CPU (cpus/x86/src/profile.rs) sets OF by RCL and RCR
+// whenever the masked count is not 0, also when the count modulo the
+// operand size plus one is 0 and nothing rotates; the model keeps OF then,
+// one choice of the value the manuals leave undefined.
+$relift patch exec_rc* OF = blend(old_OF, OF, c_nz); ==> OF = blend(old_OF, OF, is_nonzero(to_bits(6, masked)));
+
 val __X86Decode : bits(32) -> unit
 
 scattered function __X86Decode
