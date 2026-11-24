@@ -23,8 +23,9 @@ const FLAGS: u32 = 0xCD5;
 const FLOORS: &[(&str, usize)] = &[
     ("alu", 2848),
     ("shift", 1176),
-    ("muldiv", 0),
-    ("bit", 88),
+    ("muldiv", 384),
+    ("div", 864),
+    ("bit", 520),
     ("mov", 1512),
 ];
 

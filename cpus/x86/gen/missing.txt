@@ -1,4 +1,4 @@
-# Opcodes without a template: 737 of 1010 generate.
+# Opcodes without a template: 744 of 1010 generate.
 Op07: signature mismatch zero_extend [Bits]
 Op17: unconfigured register LDTR_limit
 Op1F: signature mismatch zero_extend [Bits]
@@ -7,7 +7,6 @@ Op6C: signature mismatch zeros []
 Op6D: signature mismatch zeros []
 Op6E: signature mismatch zeros []
 Op6F: signature mismatch zeros []
-Op8C: vector index
 Op8E: unconfigured register LDTR_limit
 Op9A: unconfigured register LDTR_limit
 Op9B: no definition for __wait
@@ -124,16 +123,10 @@ Op0f7F: unconfigured register x87_ST
 Op0fA1: signature mismatch zero_extend [Bits]
 Op0fA2: unconfigured register xsave_comp_size
 Op0fA9: signature mismatch zero_extend [Bits]
-Op0fAB: not a concrete int: D(Int, "v34")
 Op0fAE: unconfigured register x87_sw
 Op0fB2: no overload of read_mem for [Struct("MemRef")]
-Op0fB3: not a concrete int: D(Int, "v34")
 Op0fB4: no overload of read_mem for [Struct("MemRef")]
 Op0fB5: no overload of read_mem for [Struct("MemRef")]
-Op0fBA: not a concrete int: S(Int, "s33", 0)
-Op0fBB: not a concrete int: D(Int, "v34")
-Op0fBC: vector index
-Op0fBD: signature mismatch zero_extend [Bits]
 Op0fC2: no definition for __stmxcsr
 Op0fC4: unconfigured register x87_ST
 Op0fC5: unconfigured register x87_ST
@@ -232,7 +225,7 @@ Op0f383E: no definition for __stmxcsr
 Op0f383F: no definition for __stmxcsr
 Op0f3840: no definition for __stmxcsr
 Op0f3841: no definition for __stmxcsr
-Op0f3882: compare D(Bool, "v55") with Bits(1, 1)
+Op0f3882: no definition for __tlb_flush
 Op0f38C8: no definition for __stmxcsr
 Op0f38C9: no definition for __stmxcsr
 Op0f38CA: no definition for __stmxcsr

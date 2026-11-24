@@ -8,6 +8,11 @@
 //! table, so the instructions a program finds in CPUID are the ones the
 //! templates lift.
 //!
+//! The reference CPU is that machine's AMD Zen 4. Undefined flags differ
+//! between Intel and AMD (and between generations), so [`UNDEFINED`] is
+//! this CPU's, and every known-answer file names the CPU its vectors came
+//! from in its first line.
+//!
 //! RDRAND, RDSEED and RDPID are not offered yet: they need run-time
 //! intrinsics.
 
@@ -52,27 +57,30 @@ pub fn feature(name: &str) -> Option<bool> {
 }
 
 /// The values the profile's CPU gives where the model leaves a result
-/// undefined: the site, `function#n` for the `n`th `undefined` (from 0)
-/// one invocation of the model function evaluates, and a Sail expression
-/// over that function's locals and registers at that point, which the
-/// generator puts in its place. A site not listed refuses to lift
+/// undefined: the site and a Sail expression over the model function's
+/// locals and registers at that point, which the generator puts in its
+/// place. The site is `function:REG` for `REG = undefined`, else
+/// `function#n` for the `n`th `undefined` (from 0) one invocation of the
+/// function evaluates; `Op0fAF/` and the like in front restrict a rule to
+/// one template, and win over a rule without; `@rep` or `@norep` after
+/// it restrict it to the template's form with or without an F3 prefix. A site not listed refuses to lift
 /// (`LiftError::Unmeasured`), so no undefined value is ever assumed.
 /// Every rule is checked by the native vectors of `tests/kat`.
 pub const UNDEFINED: &[(&str, &str)] = &[
     // AF after AND, OR, XOR and TEST is 0.
-    ("update_flags_logic#0", "bitzero"),
+    ("update_flags_logic:AF", "bitzero"),
     // Shifts by a count other than 0: AF is 1; OF follows the one-bit
     // formula of the last step (for SHR that is 0 past a count of 1); CF
     // past the operand size is the last bit shifted out of the operand
     // zero-extended, which is the model's own CF before the blend.
-    ("exec_shl#0", "bitone"),
-    ("exec_shl#1", "OF"),
-    ("exec_shl#2", "CF"),
-    ("exec_shr#0", "bitone"),
-    ("exec_shr#1", "bitzero"),
-    ("exec_shr#2", "CF"),
-    ("exec_sar#0", "bitone"),
-    ("exec_sar#1", "bitzero"),
+    ("exec_shl:AF", "bitone"),
+    ("exec_shl#0", "OF"),
+    ("exec_shl#1", "CF"),
+    ("exec_shr:AF", "bitone"),
+    ("exec_shr#0", "bitzero"),
+    ("exec_shr#1", "CF"),
+    ("exec_sar:AF", "bitone"),
+    ("exec_sar#0", "bitzero"),
     // Rotates by more than one: OF follows the one-bit formula of ROL,
     // ROR and RCL (the result's top bit XOR CF, or its top two bits),
     // and for RCR the result's top two bits, as for ROR, not the
@@ -84,6 +92,94 @@ pub const UNDEFINED: &[(&str, &str)] = &[
         "exec_rcr#0",
         "rotr(a @ CF, masked % (length(a) + 1))[length(a)] ^ rotr(a @ CF, masked % (length(a) + 1))[length(a) - 1]",
     ),
+    // MUL and IMUL keep SF, ZF, AF and PF.
+    ("exec_mul:SF", "SF"),
+    ("exec_mul:ZF", "ZF"),
+    ("exec_mul:AF", "AF"),
+    ("exec_mul:PF", "PF"),
+    ("exec_imul_1:SF", "SF"),
+    ("exec_imul_1:ZF", "ZF"),
+    ("exec_imul_1:AF", "AF"),
+    ("exec_imul_1:PF", "PF"),
+    ("Op69/decode_execute:SF", "SF"),
+    ("Op69/decode_execute:ZF", "ZF"),
+    ("Op69/decode_execute:AF", "AF"),
+    ("Op69/decode_execute:PF", "PF"),
+    ("Op6B/decode_execute:SF", "SF"),
+    ("Op6B/decode_execute:ZF", "ZF"),
+    ("Op6B/decode_execute:AF", "AF"),
+    ("Op6B/decode_execute:PF", "PF"),
+    ("Op0fAF/dispatch_2byte_gpr:SF", "SF"),
+    ("Op0fAF/dispatch_2byte_gpr:ZF", "ZF"),
+    ("Op0fAF/dispatch_2byte_gpr:AF", "AF"),
+    ("Op0fAF/dispatch_2byte_gpr:PF", "PF"),
+    // DIV and IDIV keep CF and OF and set SF 0, ZF 0, AF 1 and PF 0.
+    ("exec_div:CF", "CF"),
+    ("exec_div:OF", "OF"),
+    ("exec_div:SF", "bitzero"),
+    ("exec_div:ZF", "bitzero"),
+    ("exec_div:AF", "bitone"),
+    ("exec_div:PF", "bitzero"),
+    ("exec_idiv:CF", "CF"),
+    ("exec_idiv:OF", "OF"),
+    ("exec_idiv:SF", "bitzero"),
+    ("exec_idiv:ZF", "bitzero"),
+    ("exec_idiv:AF", "bitone"),
+    ("exec_idiv:PF", "bitzero"),
+    // BT, BTS, BTR and BTC keep OF, SF, AF and PF.
+    ("Op0fA3/dispatch_2byte_gpr:OF", "OF"),
+    ("Op0fA3/dispatch_2byte_gpr:SF", "SF"),
+    ("Op0fA3/dispatch_2byte_gpr:AF", "AF"),
+    ("Op0fA3/dispatch_2byte_gpr:PF", "PF"),
+    ("Op0fAB/dispatch_2byte_gpr:OF", "OF"),
+    ("Op0fAB/dispatch_2byte_gpr:SF", "SF"),
+    ("Op0fAB/dispatch_2byte_gpr:AF", "AF"),
+    ("Op0fAB/dispatch_2byte_gpr:PF", "PF"),
+    ("Op0fB3/dispatch_2byte_gpr:OF", "OF"),
+    ("Op0fB3/dispatch_2byte_gpr:SF", "SF"),
+    ("Op0fB3/dispatch_2byte_gpr:AF", "AF"),
+    ("Op0fB3/dispatch_2byte_gpr:PF", "PF"),
+    ("Op0fBB/dispatch_2byte_gpr:OF", "OF"),
+    ("Op0fBB/dispatch_2byte_gpr:SF", "SF"),
+    ("Op0fBB/dispatch_2byte_gpr:AF", "AF"),
+    ("Op0fBB/dispatch_2byte_gpr:PF", "PF"),
+    ("Op0fBA/dispatch_2byte_gpr:OF", "OF"),
+    ("Op0fBA/dispatch_2byte_gpr:SF", "SF"),
+    ("Op0fBA/dispatch_2byte_gpr:AF", "AF"),
+    ("Op0fBA/dispatch_2byte_gpr:PF", "PF"),
+    // BSF and BSR clear CF, OF, SF and AF and set PF from the index
+    // they write, or to 1 for a zero source; TZCNT and LZCNT keep OF and
+    // clear SF, AF and PF. The high half of a 64-bit register after a
+    // 32-bit BSF or BSR is outside 32-bit code.
+    ("Op0fBC/dispatch_2byte_gpr:CF", "bitzero"),
+    (
+        "Op0fBC/dispatch_2byte_gpr:OF",
+        "if pfx.has_rep then OF else bitzero",
+    ),
+    ("Op0fBC/dispatch_2byte_gpr:SF", "bitzero"),
+    ("Op0fBC/dispatch_2byte_gpr:AF", "bitzero"),
+    (
+        "Op0fBC/dispatch_2byte_gpr:PF@norep",
+        "if zf == bitone then bitone else compute_PF(result[7..0])",
+    ),
+    ("Op0fBC/dispatch_2byte_gpr:PF@rep", "bitzero"),
+    ("Op0fBC/dispatch_2byte_gpr#0", "0x00000000"),
+    ("Op0fBD/dispatch_2byte_gpr:CF", "bitzero"),
+    (
+        "Op0fBD/dispatch_2byte_gpr:OF",
+        "if pfx.has_rep then OF else bitzero",
+    ),
+    ("Op0fBD/dispatch_2byte_gpr:SF", "bitzero"),
+    ("Op0fBD/dispatch_2byte_gpr:AF", "bitzero"),
+    (
+        "Op0fBD/dispatch_2byte_gpr:PF@norep",
+        "if zf == bitone then bitone else compute_PF(result[7..0])",
+    ),
+    ("Op0fBD/dispatch_2byte_gpr:PF@rep", "bitzero"),
+    ("Op0fBD/dispatch_2byte_gpr#0", "0x00000000"),
+    // SHLD and SHRD by a count other than 0 set AF.
+    ("exec_shld:AF", "bitone"),
+    ("exec_shrd:AF", "bitone"),
 ];
 
 /// CR0 as Linux sets it for user code: PE, MP, ET, NE, WP, AM and PG; EM

@@ -153,6 +153,15 @@ pub fn forms(class: &str) -> Option<Vec<Form>> {
             rm(&[], &[0x6B], 3, 1, &mut f);
             rm(&[0x66], &[0x0F, 0xAF], 2, 0, &mut f);
         }
+        "div" => {
+            for reg in 6..8u8 {
+                for _ in 0..6 {
+                    rm(&[], &[0xF7], reg, 0, &mut f);
+                    rm(&[], &[0xF6], reg, 0, &mut f);
+                    rm(&[0x66], &[0xF7], reg, 0, &mut f);
+                }
+            }
+        }
         "bit" => {
             for op in [0xA3u8, 0xAB, 0xB3, 0xBB, 0xBC, 0xBD] {
                 rm(&[], &[0x0F, op], 2, 0, &mut f);
@@ -210,7 +219,7 @@ pub fn forms(class: &str) -> Option<Vec<Form>> {
 }
 
 /// The classes.
-pub const CLASSES: &[&str] = &["alu", "shift", "muldiv", "bit", "mov"];
+pub const CLASSES: &[&str] = &["alu", "shift", "muldiv", "div", "bit", "mov"];
 
 /// Runs class `class` through `runner` and gives the vector file.
 ///
@@ -247,6 +256,17 @@ pub fn run(
             regs[4] = ESP;
             if class == "bit" {
                 regs[2] &= 0x7F;
+            }
+            if class == "div" {
+                // A dividend whose quotient fits: EDX (AH, DX) holds the
+                // sign or zero extension of a small value.
+                regs[0] = rng.u32() >> (rng.u32() % 32);
+                regs[2] = if rng.u32() & 1 == 0 { 0 } else { u32::MAX };
+                regs[1] |= 1;
+                regs[6] |= 1;
+                if regs[2] == u32::MAX {
+                    regs[0] |= 0x8000_0000;
+                }
             }
             let flags = (rng.u32() & FLAGS_IN) | 0x202;
             let mut mem = [0u8; MEM];
@@ -288,8 +308,17 @@ pub fn run(
             out.status
         ));
     }
+    let cpu = std::fs::read_to_string("/proc/cpuinfo")
+        .ok()
+        .and_then(|t| {
+            t.lines()
+                .find(|l| l.starts_with("model name"))
+                .and_then(|l| l.split_once(':'))
+                .map(|(_, v)| v.trim().to_string())
+        })
+        .unwrap_or_else(|| "an unknown CPU".into());
     let mut text = format!(
-        "# {class}: {} vectors from the native CPU (relift-cpu-x86-gen kat)\n",
+        "# {class}: {} vectors from {cpu} (relift-cpu-x86-gen kat)\n",
         recs.len()
     );
     for (i, (code, regs, flags, mem)) in recs.iter().enumerate() {

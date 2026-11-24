@@ -1925,7 +1925,7 @@ pub(super) fn Op06(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
     let s25: bool = s10 == (32i128);
     let s26: bool = s24 && s25;
     if s26 {
-        st.unmeasured("push_segreg#0")?;
+        st.unmeasured("Op06/push_segreg#0")?;
     }
     let v27 = st.undefined(b, 16);
     let v28 = b.concat(v27, v11);
@@ -3362,7 +3362,7 @@ pub(super) fn Op0E(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
     let s25: bool = s10 == (32i128);
     let s26: bool = s24 && s25;
     if s26 {
-        st.unmeasured("push_segreg#0")?;
+        st.unmeasured("Op0E/push_segreg#0")?;
     }
     let v27 = st.undefined(b, 16);
     let v28 = b.concat(v27, v12);
@@ -5531,7 +5531,7 @@ pub(super) fn Op16(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
     let s25: bool = s10 == (32i128);
     let s26: bool = s24 && s25;
     if s26 {
-        st.unmeasured("push_segreg#0")?;
+        st.unmeasured("Op16/push_segreg#0")?;
     }
     let v27 = st.undefined(b, 16);
     let v28 = b.concat(v27, v13);
@@ -7700,7 +7700,7 @@ pub(super) fn Op1E(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
     let s25: bool = s10 == (32i128);
     let s26: bool = s24 && s25;
     if s26 {
-        st.unmeasured("push_segreg#0")?;
+        st.unmeasured("Op1E/push_segreg#0")?;
     }
     let v27 = st.undefined(b, 16);
     let v28 = b.concat(v27, v14);
@@ -9164,7 +9164,7 @@ pub(super) fn Op27(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
     let v48 = b.bin(BinOp::Xor, v46, v47);
     let v49 = b.not(v48);
     st.set(b, regs::PF, v49, None);
-    st.unmeasured("decode_execute#0")?;
+    st.unmeasured("Op27/decode_execute:OF")?;
     let v50 = st.undefined(b, 1);
     st.set(b, regs::OF, v50, None);
     Ok(())
@@ -11095,7 +11095,7 @@ pub(super) fn Op2F(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
     let v56 = b.bin(BinOp::Xor, v54, v55);
     let v57 = b.not(v56);
     st.set(b, regs::PF, v57, None);
-    st.unmeasured("decode_execute#0")?;
+    st.unmeasured("Op2F/decode_execute:OF")?;
     let v58 = st.undefined(b, 1);
     st.set(b, regs::OF, v58, None);
     Ok(())
@@ -12503,16 +12503,16 @@ pub(super) fn Op37(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
     let v24 = b.konst(Width::new(8), 0xf);
     let v25 = b.bin(BinOp::And, v23, v24);
     st.set_gpr(b, 0, v25, false, None);
-    st.unmeasured("decode_execute#0")?;
+    st.unmeasured("Op37/decode_execute:OF")?;
     let v26 = st.undefined(b, 1);
     st.set(b, regs::OF, v26, None);
-    st.unmeasured("decode_execute#1")?;
+    st.unmeasured("Op37/decode_execute:SF")?;
     let v27 = st.undefined(b, 1);
     st.set(b, regs::SF, v27, None);
-    st.unmeasured("decode_execute#2")?;
+    st.unmeasured("Op37/decode_execute:ZF")?;
     let v28 = st.undefined(b, 1);
     st.set(b, regs::ZF, v28, None);
-    st.unmeasured("decode_execute#3")?;
+    st.unmeasured("Op37/decode_execute:PF")?;
     let v29 = st.undefined(b, 1);
     st.set(b, regs::PF, v29, None);
     Ok(())
@@ -14382,16 +14382,16 @@ pub(super) fn Op3F(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
     let v24 = b.konst(Width::new(8), 0xf);
     let v25 = b.bin(BinOp::And, v23, v24);
     st.set_gpr(b, 0, v25, false, None);
-    st.unmeasured("decode_execute#0")?;
+    st.unmeasured("Op3F/decode_execute:OF")?;
     let v26 = st.undefined(b, 1);
     st.set(b, regs::OF, v26, None);
-    st.unmeasured("decode_execute#1")?;
+    st.unmeasured("Op3F/decode_execute:SF")?;
     let v27 = st.undefined(b, 1);
     st.set(b, regs::SF, v27, None);
-    st.unmeasured("decode_execute#2")?;
+    st.unmeasured("Op3F/decode_execute:ZF")?;
     let v28 = st.undefined(b, 1);
     st.set(b, regs::ZF, v28, None);
-    st.unmeasured("decode_execute#3")?;
+    st.unmeasured("Op3F/decode_execute:PF")?;
     let v29 = st.undefined(b, 1);
     st.set(b, regs::PF, v29, None);
     Ok(())
@@ -29078,17 +29078,13 @@ pub(super) fn Op69(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v39, None);
             let v40 = st.get(b, regs::CF);
             st.set(b, regs::OF, v40, None);
-            st.unmeasured("decode_execute#0")?;
-            let v41 = st.undefined(b, 1);
+            let v41 = st.get(b, regs::SF);
             st.set(b, regs::SF, v41, None);
-            st.unmeasured("decode_execute#1")?;
-            let v42 = st.undefined(b, 1);
+            let v42 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v42, None);
-            st.unmeasured("decode_execute#2")?;
-            let v43 = st.undefined(b, 1);
+            let v43 = st.get(b, regs::AF);
             st.set(b, regs::AF, v43, None);
-            st.unmeasured("decode_execute#3")?;
-            let v44 = st.undefined(b, 1);
+            let v44 = st.get(b, regs::PF);
             st.set(b, regs::PF, v44, None);
             let v45 = b.extract(v32, 0, Width::new(32));
             st.set_gpr(b, (s11) as u32, v45, true, None);
@@ -29135,17 +29131,13 @@ pub(super) fn Op69(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v39, None);
             let v40 = st.get(b, regs::CF);
             st.set(b, regs::OF, v40, None);
-            st.unmeasured("decode_execute#0")?;
-            let v41 = st.undefined(b, 1);
+            let v41 = st.get(b, regs::SF);
             st.set(b, regs::SF, v41, None);
-            st.unmeasured("decode_execute#1")?;
-            let v42 = st.undefined(b, 1);
+            let v42 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v42, None);
-            st.unmeasured("decode_execute#2")?;
-            let v43 = st.undefined(b, 1);
+            let v43 = st.get(b, regs::AF);
             st.set(b, regs::AF, v43, None);
-            st.unmeasured("decode_execute#3")?;
-            let v44 = st.undefined(b, 1);
+            let v44 = st.get(b, regs::PF);
             st.set(b, regs::PF, v44, None);
             let v45 = b.extract(v32, 0, Width::new(32));
             st.set_gpr(b, (s11) as u32, v45, true, None);
@@ -29192,17 +29184,13 @@ pub(super) fn Op69(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v39, None);
             let v40 = st.get(b, regs::CF);
             st.set(b, regs::OF, v40, None);
-            st.unmeasured("decode_execute#0")?;
-            let v41 = st.undefined(b, 1);
+            let v41 = st.get(b, regs::SF);
             st.set(b, regs::SF, v41, None);
-            st.unmeasured("decode_execute#1")?;
-            let v42 = st.undefined(b, 1);
+            let v42 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v42, None);
-            st.unmeasured("decode_execute#2")?;
-            let v43 = st.undefined(b, 1);
+            let v43 = st.get(b, regs::AF);
             st.set(b, regs::AF, v43, None);
-            st.unmeasured("decode_execute#3")?;
-            let v44 = st.undefined(b, 1);
+            let v44 = st.get(b, regs::PF);
             st.set(b, regs::PF, v44, None);
             let v45 = b.extract(v32, 0, Width::new(32));
             st.set_gpr(b, (s11) as u32, v45, true, None);
@@ -29245,17 +29233,13 @@ pub(super) fn Op69(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v35, None);
             let v36 = st.get(b, regs::CF);
             st.set(b, regs::OF, v36, None);
-            st.unmeasured("decode_execute#0")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = st.get(b, regs::SF);
             st.set(b, regs::SF, v37, None);
-            st.unmeasured("decode_execute#1")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v38, None);
-            st.unmeasured("decode_execute#2")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = st.get(b, regs::AF);
             st.set(b, regs::AF, v39, None);
-            st.unmeasured("decode_execute#3")?;
-            let v40 = st.undefined(b, 1);
+            let v40 = st.get(b, regs::PF);
             st.set(b, regs::PF, v40, None);
             let v41 = b.extract(v28, 0, Width::new(32));
             st.set_gpr(b, (s11) as u32, v41, true, None);
@@ -29298,17 +29282,13 @@ pub(super) fn Op69(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v35, None);
             let v36 = st.get(b, regs::CF);
             st.set(b, regs::OF, v36, None);
-            st.unmeasured("decode_execute#0")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = st.get(b, regs::SF);
             st.set(b, regs::SF, v37, None);
-            st.unmeasured("decode_execute#1")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v38, None);
-            st.unmeasured("decode_execute#2")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = st.get(b, regs::AF);
             st.set(b, regs::AF, v39, None);
-            st.unmeasured("decode_execute#3")?;
-            let v40 = st.undefined(b, 1);
+            let v40 = st.get(b, regs::PF);
             st.set(b, regs::PF, v40, None);
             let v41 = b.extract(v28, 0, Width::new(16));
             st.set_gpr(b, (s11) as u32, v41, true, None);
@@ -29351,17 +29331,13 @@ pub(super) fn Op69(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v35, None);
             let v36 = st.get(b, regs::CF);
             st.set(b, regs::OF, v36, None);
-            st.unmeasured("decode_execute#0")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = st.get(b, regs::SF);
             st.set(b, regs::SF, v37, None);
-            st.unmeasured("decode_execute#1")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v38, None);
-            st.unmeasured("decode_execute#2")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = st.get(b, regs::AF);
             st.set(b, regs::AF, v39, None);
-            st.unmeasured("decode_execute#3")?;
-            let v40 = st.undefined(b, 1);
+            let v40 = st.get(b, regs::PF);
             st.set(b, regs::PF, v40, None);
             let v41 = b.extract(v28, 0, Width::new(16));
             st.set_gpr(b, (s11) as u32, v41, true, None);
@@ -29404,17 +29380,13 @@ pub(super) fn Op69(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v35, None);
             let v36 = st.get(b, regs::CF);
             st.set(b, regs::OF, v36, None);
-            st.unmeasured("decode_execute#0")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = st.get(b, regs::SF);
             st.set(b, regs::SF, v37, None);
-            st.unmeasured("decode_execute#1")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v38, None);
-            st.unmeasured("decode_execute#2")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = st.get(b, regs::AF);
             st.set(b, regs::AF, v39, None);
-            st.unmeasured("decode_execute#3")?;
-            let v40 = st.undefined(b, 1);
+            let v40 = st.get(b, regs::PF);
             st.set(b, regs::PF, v40, None);
             let v41 = b.extract(v28, 0, Width::new(16));
             st.set_gpr(b, (s11) as u32, v41, true, None);
@@ -29453,17 +29425,13 @@ pub(super) fn Op69(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v31, None);
             let v32 = st.get(b, regs::CF);
             st.set(b, regs::OF, v32, None);
-            st.unmeasured("decode_execute#0")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::SF);
             st.set(b, regs::SF, v33, None);
-            st.unmeasured("decode_execute#1")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v34, None);
-            st.unmeasured("decode_execute#2")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::AF);
             st.set(b, regs::AF, v35, None);
-            st.unmeasured("decode_execute#3")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = st.get(b, regs::PF);
             st.set(b, regs::PF, v36, None);
             let v37 = b.extract(v24, 0, Width::new(16));
             st.set_gpr(b, (s11) as u32, v37, true, None);
@@ -29572,17 +29540,13 @@ pub(super) fn Op6B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v33, None);
             let v34 = st.get(b, regs::CF);
             st.set(b, regs::OF, v34, None);
-            st.unmeasured("decode_execute#0")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::SF);
             st.set(b, regs::SF, v35, None);
-            st.unmeasured("decode_execute#1")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v36, None);
-            st.unmeasured("decode_execute#2")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = st.get(b, regs::AF);
             st.set(b, regs::AF, v37, None);
-            st.unmeasured("decode_execute#3")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = st.get(b, regs::PF);
             st.set(b, regs::PF, v38, None);
             let v39 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, (s11) as u32, v39, true, None);
@@ -29623,17 +29587,13 @@ pub(super) fn Op6B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v33, None);
             let v34 = st.get(b, regs::CF);
             st.set(b, regs::OF, v34, None);
-            st.unmeasured("decode_execute#0")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::SF);
             st.set(b, regs::SF, v35, None);
-            st.unmeasured("decode_execute#1")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v36, None);
-            st.unmeasured("decode_execute#2")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = st.get(b, regs::AF);
             st.set(b, regs::AF, v37, None);
-            st.unmeasured("decode_execute#3")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = st.get(b, regs::PF);
             st.set(b, regs::PF, v38, None);
             let v39 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, (s11) as u32, v39, true, None);
@@ -29674,17 +29634,13 @@ pub(super) fn Op6B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v33, None);
             let v34 = st.get(b, regs::CF);
             st.set(b, regs::OF, v34, None);
-            st.unmeasured("decode_execute#0")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::SF);
             st.set(b, regs::SF, v35, None);
-            st.unmeasured("decode_execute#1")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v36, None);
-            st.unmeasured("decode_execute#2")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = st.get(b, regs::AF);
             st.set(b, regs::AF, v37, None);
-            st.unmeasured("decode_execute#3")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = st.get(b, regs::PF);
             st.set(b, regs::PF, v38, None);
             let v39 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, (s11) as u32, v39, true, None);
@@ -29721,17 +29677,13 @@ pub(super) fn Op6B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v29, None);
             let v30 = st.get(b, regs::CF);
             st.set(b, regs::OF, v30, None);
-            st.unmeasured("decode_execute#0")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::SF);
             st.set(b, regs::SF, v31, None);
-            st.unmeasured("decode_execute#1")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v32, None);
-            st.unmeasured("decode_execute#2")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::AF);
             st.set(b, regs::AF, v33, None);
-            st.unmeasured("decode_execute#3")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::PF);
             st.set(b, regs::PF, v34, None);
             let v35 = b.extract(v22, 0, Width::new(32));
             st.set_gpr(b, (s11) as u32, v35, true, None);
@@ -29772,17 +29724,13 @@ pub(super) fn Op6B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v33, None);
             let v34 = st.get(b, regs::CF);
             st.set(b, regs::OF, v34, None);
-            st.unmeasured("decode_execute#0")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::SF);
             st.set(b, regs::SF, v35, None);
-            st.unmeasured("decode_execute#1")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v36, None);
-            st.unmeasured("decode_execute#2")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = st.get(b, regs::AF);
             st.set(b, regs::AF, v37, None);
-            st.unmeasured("decode_execute#3")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = st.get(b, regs::PF);
             st.set(b, regs::PF, v38, None);
             let v39 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, (s11) as u32, v39, true, None);
@@ -29823,17 +29771,13 @@ pub(super) fn Op6B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v33, None);
             let v34 = st.get(b, regs::CF);
             st.set(b, regs::OF, v34, None);
-            st.unmeasured("decode_execute#0")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::SF);
             st.set(b, regs::SF, v35, None);
-            st.unmeasured("decode_execute#1")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v36, None);
-            st.unmeasured("decode_execute#2")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = st.get(b, regs::AF);
             st.set(b, regs::AF, v37, None);
-            st.unmeasured("decode_execute#3")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = st.get(b, regs::PF);
             st.set(b, regs::PF, v38, None);
             let v39 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, (s11) as u32, v39, true, None);
@@ -29874,17 +29818,13 @@ pub(super) fn Op6B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v33, None);
             let v34 = st.get(b, regs::CF);
             st.set(b, regs::OF, v34, None);
-            st.unmeasured("decode_execute#0")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::SF);
             st.set(b, regs::SF, v35, None);
-            st.unmeasured("decode_execute#1")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v36, None);
-            st.unmeasured("decode_execute#2")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = st.get(b, regs::AF);
             st.set(b, regs::AF, v37, None);
-            st.unmeasured("decode_execute#3")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = st.get(b, regs::PF);
             st.set(b, regs::PF, v38, None);
             let v39 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, (s11) as u32, v39, true, None);
@@ -29921,17 +29861,13 @@ pub(super) fn Op6B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v29, None);
             let v30 = st.get(b, regs::CF);
             st.set(b, regs::OF, v30, None);
-            st.unmeasured("decode_execute#0")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::SF);
             st.set(b, regs::SF, v31, None);
-            st.unmeasured("decode_execute#1")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v32, None);
-            st.unmeasured("decode_execute#2")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::AF);
             st.set(b, regs::AF, v33, None);
-            st.unmeasured("decode_execute#3")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::PF);
             st.set(b, regs::PF, v34, None);
             let v35 = b.extract(v22, 0, Width::new(16));
             st.set_gpr(b, (s11) as u32, v35, true, None);
@@ -46179,6 +46115,6884 @@ pub(super) fn Op8B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let s13: i128 = s12 as i128;
             let v14 = st.gpr(b, (s13) as u32, 16, true);
             st.set_gpr(b, (s11) as u32, v14, true, None);
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `Op8C`.
+///
+/// Split on the word bits `0x0001ff00`.
+///
+/// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
+pub(super) fn Op8C(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Op8C;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x0001ff00 {
+        0x00000000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00000100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00000200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00000300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00000400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00000500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00000600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00000700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00000800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00000900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00000a00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00000b00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00000c00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00000d00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00000e00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00000f00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00001000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00001100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00001200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00001300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00001400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00001500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00001600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00001700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00001800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00001900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00001a00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00001b00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00001c00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00001d00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00001e00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00001f00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00002000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00002100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00002200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00002300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00002400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00002500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00002600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00002700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00002800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00002900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00002a00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00002b00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00002c00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00002d00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00002e00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00002f00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00003000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00003100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00003200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00003300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00003400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00003500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00003600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00003700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00003800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00003900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00003a00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00003b00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00003c00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00003d00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00003e00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00003f00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00004000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00004100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00004200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00004300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00004400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00004500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00004600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00004700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00004800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00004900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00004a00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00004b00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00004c00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00004d00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00004e00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00004f00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00005000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00005100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00005200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00005300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00005400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00005500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00005600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00005700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00005800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00005900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00005a00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00005b00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00005c00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00005d00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00005e00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00005f00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00006000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00006100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00006200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00006300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00006400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00006500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00006600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00006700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00006800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00006900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00006a00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00006b00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00006c00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00006d00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00006e00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00006f00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00007000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00007100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00007200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00007300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00007400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00007500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00007600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00007700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00007800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00007900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00007a00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00007b00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00007c00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00007d00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00007e00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00007f00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00008000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00008100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00008200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00008300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00008400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00008500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00008600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00008700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00008800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00008900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00008a00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00008b00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00008c00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00008d00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00008e00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00008f00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00009000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00009100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00009200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00009300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00009400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00009500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00009600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00009700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00009800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00009900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00009a00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00009b00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00009c00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00009d00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00009e00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00009f00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x0000a000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x0000a100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x0000a200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x0000a300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x0000a400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x0000a500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x0000a600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x0000a700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x0000a800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x0000a900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x0000aa00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x0000ab00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x0000ac00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x0000ad00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x0000ae00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x0000af00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x0000b000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000b100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000b200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000b300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000b400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000b500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000b600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000b700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000b800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000b900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000ba00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000bb00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000bc00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000bd00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000be00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000bf00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000c000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v8 = st.get(b, regs::seg(0));
+            let v14 = b.zext(v8, Width::new(32));
+            st.set_gpr(b, 0, v14, true, None);
+            Ok(())
+        }
+        0x0000c100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v8 = st.get(b, regs::seg(0));
+            let v14 = b.zext(v8, Width::new(32));
+            st.set_gpr(b, 1, v14, true, None);
+            Ok(())
+        }
+        0x0000c200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v8 = st.get(b, regs::seg(0));
+            let v14 = b.zext(v8, Width::new(32));
+            st.set_gpr(b, 2, v14, true, None);
+            Ok(())
+        }
+        0x0000c300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v8 = st.get(b, regs::seg(0));
+            let v14 = b.zext(v8, Width::new(32));
+            st.set_gpr(b, 3, v14, true, None);
+            Ok(())
+        }
+        0x0000c400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v8 = st.get(b, regs::seg(0));
+            let v14 = b.zext(v8, Width::new(32));
+            st.set_gpr(b, 4, v14, true, None);
+            Ok(())
+        }
+        0x0000c500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v8 = st.get(b, regs::seg(0));
+            let v14 = b.zext(v8, Width::new(32));
+            st.set_gpr(b, 5, v14, true, None);
+            Ok(())
+        }
+        0x0000c600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v8 = st.get(b, regs::seg(0));
+            let v14 = b.zext(v8, Width::new(32));
+            st.set_gpr(b, 6, v14, true, None);
+            Ok(())
+        }
+        0x0000c700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v8 = st.get(b, regs::seg(0));
+            let v14 = b.zext(v8, Width::new(32));
+            st.set_gpr(b, 7, v14, true, None);
+            Ok(())
+        }
+        0x0000c800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.get(b, regs::seg(1));
+            let v14 = b.zext(v9, Width::new(32));
+            st.set_gpr(b, 0, v14, true, None);
+            Ok(())
+        }
+        0x0000c900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.get(b, regs::seg(1));
+            let v14 = b.zext(v9, Width::new(32));
+            st.set_gpr(b, 1, v14, true, None);
+            Ok(())
+        }
+        0x0000ca00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.get(b, regs::seg(1));
+            let v14 = b.zext(v9, Width::new(32));
+            st.set_gpr(b, 2, v14, true, None);
+            Ok(())
+        }
+        0x0000cb00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.get(b, regs::seg(1));
+            let v14 = b.zext(v9, Width::new(32));
+            st.set_gpr(b, 3, v14, true, None);
+            Ok(())
+        }
+        0x0000cc00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.get(b, regs::seg(1));
+            let v14 = b.zext(v9, Width::new(32));
+            st.set_gpr(b, 4, v14, true, None);
+            Ok(())
+        }
+        0x0000cd00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.get(b, regs::seg(1));
+            let v14 = b.zext(v9, Width::new(32));
+            st.set_gpr(b, 5, v14, true, None);
+            Ok(())
+        }
+        0x0000ce00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.get(b, regs::seg(1));
+            let v14 = b.zext(v9, Width::new(32));
+            st.set_gpr(b, 6, v14, true, None);
+            Ok(())
+        }
+        0x0000cf00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.get(b, regs::seg(1));
+            let v14 = b.zext(v9, Width::new(32));
+            st.set_gpr(b, 7, v14, true, None);
+            Ok(())
+        }
+        0x0000d000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v10 = st.get(b, regs::seg(2));
+            let v14 = b.zext(v10, Width::new(32));
+            st.set_gpr(b, 0, v14, true, None);
+            Ok(())
+        }
+        0x0000d100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v10 = st.get(b, regs::seg(2));
+            let v14 = b.zext(v10, Width::new(32));
+            st.set_gpr(b, 1, v14, true, None);
+            Ok(())
+        }
+        0x0000d200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v10 = st.get(b, regs::seg(2));
+            let v14 = b.zext(v10, Width::new(32));
+            st.set_gpr(b, 2, v14, true, None);
+            Ok(())
+        }
+        0x0000d300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v10 = st.get(b, regs::seg(2));
+            let v14 = b.zext(v10, Width::new(32));
+            st.set_gpr(b, 3, v14, true, None);
+            Ok(())
+        }
+        0x0000d400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v10 = st.get(b, regs::seg(2));
+            let v14 = b.zext(v10, Width::new(32));
+            st.set_gpr(b, 4, v14, true, None);
+            Ok(())
+        }
+        0x0000d500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v10 = st.get(b, regs::seg(2));
+            let v14 = b.zext(v10, Width::new(32));
+            st.set_gpr(b, 5, v14, true, None);
+            Ok(())
+        }
+        0x0000d600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v10 = st.get(b, regs::seg(2));
+            let v14 = b.zext(v10, Width::new(32));
+            st.set_gpr(b, 6, v14, true, None);
+            Ok(())
+        }
+        0x0000d700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v10 = st.get(b, regs::seg(2));
+            let v14 = b.zext(v10, Width::new(32));
+            st.set_gpr(b, 7, v14, true, None);
+            Ok(())
+        }
+        0x0000d800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v11 = st.get(b, regs::seg(3));
+            let v14 = b.zext(v11, Width::new(32));
+            st.set_gpr(b, 0, v14, true, None);
+            Ok(())
+        }
+        0x0000d900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v11 = st.get(b, regs::seg(3));
+            let v14 = b.zext(v11, Width::new(32));
+            st.set_gpr(b, 1, v14, true, None);
+            Ok(())
+        }
+        0x0000da00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v11 = st.get(b, regs::seg(3));
+            let v14 = b.zext(v11, Width::new(32));
+            st.set_gpr(b, 2, v14, true, None);
+            Ok(())
+        }
+        0x0000db00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v11 = st.get(b, regs::seg(3));
+            let v14 = b.zext(v11, Width::new(32));
+            st.set_gpr(b, 3, v14, true, None);
+            Ok(())
+        }
+        0x0000dc00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v11 = st.get(b, regs::seg(3));
+            let v14 = b.zext(v11, Width::new(32));
+            st.set_gpr(b, 4, v14, true, None);
+            Ok(())
+        }
+        0x0000dd00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v11 = st.get(b, regs::seg(3));
+            let v14 = b.zext(v11, Width::new(32));
+            st.set_gpr(b, 5, v14, true, None);
+            Ok(())
+        }
+        0x0000de00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v11 = st.get(b, regs::seg(3));
+            let v14 = b.zext(v11, Width::new(32));
+            st.set_gpr(b, 6, v14, true, None);
+            Ok(())
+        }
+        0x0000df00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v11 = st.get(b, regs::seg(3));
+            let v14 = b.zext(v11, Width::new(32));
+            st.set_gpr(b, 7, v14, true, None);
+            Ok(())
+        }
+        0x0000e000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v12 = st.get(b, regs::seg(4));
+            let v14 = b.zext(v12, Width::new(32));
+            st.set_gpr(b, 0, v14, true, None);
+            Ok(())
+        }
+        0x0000e100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v12 = st.get(b, regs::seg(4));
+            let v14 = b.zext(v12, Width::new(32));
+            st.set_gpr(b, 1, v14, true, None);
+            Ok(())
+        }
+        0x0000e200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v12 = st.get(b, regs::seg(4));
+            let v14 = b.zext(v12, Width::new(32));
+            st.set_gpr(b, 2, v14, true, None);
+            Ok(())
+        }
+        0x0000e300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v12 = st.get(b, regs::seg(4));
+            let v14 = b.zext(v12, Width::new(32));
+            st.set_gpr(b, 3, v14, true, None);
+            Ok(())
+        }
+        0x0000e400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v12 = st.get(b, regs::seg(4));
+            let v14 = b.zext(v12, Width::new(32));
+            st.set_gpr(b, 4, v14, true, None);
+            Ok(())
+        }
+        0x0000e500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v12 = st.get(b, regs::seg(4));
+            let v14 = b.zext(v12, Width::new(32));
+            st.set_gpr(b, 5, v14, true, None);
+            Ok(())
+        }
+        0x0000e600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v12 = st.get(b, regs::seg(4));
+            let v14 = b.zext(v12, Width::new(32));
+            st.set_gpr(b, 6, v14, true, None);
+            Ok(())
+        }
+        0x0000e700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v12 = st.get(b, regs::seg(4));
+            let v14 = b.zext(v12, Width::new(32));
+            st.set_gpr(b, 7, v14, true, None);
+            Ok(())
+        }
+        0x0000e800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v13 = st.get(b, regs::seg(5));
+            let v14 = b.zext(v13, Width::new(32));
+            st.set_gpr(b, 0, v14, true, None);
+            Ok(())
+        }
+        0x0000e900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v13 = st.get(b, regs::seg(5));
+            let v14 = b.zext(v13, Width::new(32));
+            st.set_gpr(b, 1, v14, true, None);
+            Ok(())
+        }
+        0x0000ea00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v13 = st.get(b, regs::seg(5));
+            let v14 = b.zext(v13, Width::new(32));
+            st.set_gpr(b, 2, v14, true, None);
+            Ok(())
+        }
+        0x0000eb00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v13 = st.get(b, regs::seg(5));
+            let v14 = b.zext(v13, Width::new(32));
+            st.set_gpr(b, 3, v14, true, None);
+            Ok(())
+        }
+        0x0000ec00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v13 = st.get(b, regs::seg(5));
+            let v14 = b.zext(v13, Width::new(32));
+            st.set_gpr(b, 4, v14, true, None);
+            Ok(())
+        }
+        0x0000ed00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v13 = st.get(b, regs::seg(5));
+            let v14 = b.zext(v13, Width::new(32));
+            st.set_gpr(b, 5, v14, true, None);
+            Ok(())
+        }
+        0x0000ee00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v13 = st.get(b, regs::seg(5));
+            let v14 = b.zext(v13, Width::new(32));
+            st.set_gpr(b, 6, v14, true, None);
+            Ok(())
+        }
+        0x0000ef00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v13 = st.get(b, regs::seg(5));
+            let v14 = b.zext(v13, Width::new(32));
+            st.set_gpr(b, 7, v14, true, None);
+            Ok(())
+        }
+        0x0000f000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000f100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000f200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000f300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000f400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000f500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000f600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000f700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000f800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000f900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000fa00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000fb00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000fc00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000fd00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000fe00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000ff00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00010100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00010200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00010300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00010400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00010500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00010600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00010700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00010800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00010900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00010a00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00010b00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00010c00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00010d00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00010e00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00010f00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00011000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00011100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00011200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00011300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00011400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00011500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00011600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00011700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00011800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00011900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00011a00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00011b00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00011c00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00011d00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00011e00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00011f00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00012000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00012100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00012200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00012300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00012400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00012500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00012600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00012700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00012800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00012900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00012a00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00012b00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00012c00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00012d00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00012e00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00012f00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00013000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00013100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00013200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00013300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00013400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00013500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00013600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00013700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00013800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00013900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00013a00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00013b00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00013c00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00013d00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00013e00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00013f00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00014000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00014100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00014200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00014300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00014400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00014500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00014600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00014700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00014800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00014900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00014a00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00014b00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00014c00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00014d00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00014e00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00014f00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00015000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00015100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00015200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00015300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00015400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00015500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00015600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00015700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00015800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00015900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00015a00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00015b00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00015c00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00015d00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00015e00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00015f00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00016000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00016100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00016200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00016300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00016400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00016500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00016600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00016700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x00016800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00016900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00016a00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00016b00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00016c00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00016d00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00016e00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00016f00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x00017000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00017100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00017200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00017300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00017400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00017500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00017600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00017700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00017800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00017900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00017a00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00017b00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00017c00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00017d00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00017e00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00017f00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00018000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00018100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00018200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00018300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00018400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00018500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00018600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00018700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v10 = st.get(b, regs::seg(0));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v10, None);
+            Ok(())
+        }
+        0x00018800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00018900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00018a00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00018b00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00018c00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00018d00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00018e00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00018f00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v11 = st.get(b, regs::seg(1));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v11, None);
+            Ok(())
+        }
+        0x00019000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00019100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00019200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00019300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00019400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00019500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00019600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00019700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v12 = st.get(b, regs::seg(2));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v12, None);
+            Ok(())
+        }
+        0x00019800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00019900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00019a00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00019b00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00019c00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00019d00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00019e00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x00019f00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v13 = st.get(b, regs::seg(3));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v13, None);
+            Ok(())
+        }
+        0x0001a000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x0001a100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x0001a200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x0001a300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x0001a400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x0001a500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x0001a600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x0001a700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v14 = st.get(b, regs::seg(4));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v14, None);
+            Ok(())
+        }
+        0x0001a800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x0001a900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x0001aa00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x0001ab00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x0001ac00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x0001ad00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x0001ae00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x0001af00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s8: i128 = st.ea_seg();
+            let v9 = st.ea(b);
+            let v15 = st.get(b, regs::seg(5));
+            let v16 = st.seg_base(b, (s8) as u32);
+            let v17 = b.bin(BinOp::Add, v9, v16);
+            let v18 = b.extract(v17, 0, Width::new(32));
+            let v19 = b.zext(v18, Width::new(64));
+            st.store(b, v19, v15, None);
+            Ok(())
+        }
+        0x0001b000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001b100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001b200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001b300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001b400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001b500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001b600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001b700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001b800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001b900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001ba00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001bb00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001bc00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001bd00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001be00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001bf00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.ea(b);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001c000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v8 = st.get(b, regs::seg(0));
+            st.set_gpr(b, 0, v8, true, None);
+            Ok(())
+        }
+        0x0001c100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v8 = st.get(b, regs::seg(0));
+            st.set_gpr(b, 1, v8, true, None);
+            Ok(())
+        }
+        0x0001c200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v8 = st.get(b, regs::seg(0));
+            st.set_gpr(b, 2, v8, true, None);
+            Ok(())
+        }
+        0x0001c300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v8 = st.get(b, regs::seg(0));
+            st.set_gpr(b, 3, v8, true, None);
+            Ok(())
+        }
+        0x0001c400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v8 = st.get(b, regs::seg(0));
+            st.set_gpr(b, 4, v8, true, None);
+            Ok(())
+        }
+        0x0001c500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v8 = st.get(b, regs::seg(0));
+            st.set_gpr(b, 5, v8, true, None);
+            Ok(())
+        }
+        0x0001c600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v8 = st.get(b, regs::seg(0));
+            st.set_gpr(b, 6, v8, true, None);
+            Ok(())
+        }
+        0x0001c700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v8 = st.get(b, regs::seg(0));
+            st.set_gpr(b, 7, v8, true, None);
+            Ok(())
+        }
+        0x0001c800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.get(b, regs::seg(1));
+            st.set_gpr(b, 0, v9, true, None);
+            Ok(())
+        }
+        0x0001c900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.get(b, regs::seg(1));
+            st.set_gpr(b, 1, v9, true, None);
+            Ok(())
+        }
+        0x0001ca00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.get(b, regs::seg(1));
+            st.set_gpr(b, 2, v9, true, None);
+            Ok(())
+        }
+        0x0001cb00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.get(b, regs::seg(1));
+            st.set_gpr(b, 3, v9, true, None);
+            Ok(())
+        }
+        0x0001cc00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.get(b, regs::seg(1));
+            st.set_gpr(b, 4, v9, true, None);
+            Ok(())
+        }
+        0x0001cd00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.get(b, regs::seg(1));
+            st.set_gpr(b, 5, v9, true, None);
+            Ok(())
+        }
+        0x0001ce00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.get(b, regs::seg(1));
+            st.set_gpr(b, 6, v9, true, None);
+            Ok(())
+        }
+        0x0001cf00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v9 = st.get(b, regs::seg(1));
+            st.set_gpr(b, 7, v9, true, None);
+            Ok(())
+        }
+        0x0001d000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v10 = st.get(b, regs::seg(2));
+            st.set_gpr(b, 0, v10, true, None);
+            Ok(())
+        }
+        0x0001d100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v10 = st.get(b, regs::seg(2));
+            st.set_gpr(b, 1, v10, true, None);
+            Ok(())
+        }
+        0x0001d200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v10 = st.get(b, regs::seg(2));
+            st.set_gpr(b, 2, v10, true, None);
+            Ok(())
+        }
+        0x0001d300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v10 = st.get(b, regs::seg(2));
+            st.set_gpr(b, 3, v10, true, None);
+            Ok(())
+        }
+        0x0001d400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v10 = st.get(b, regs::seg(2));
+            st.set_gpr(b, 4, v10, true, None);
+            Ok(())
+        }
+        0x0001d500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v10 = st.get(b, regs::seg(2));
+            st.set_gpr(b, 5, v10, true, None);
+            Ok(())
+        }
+        0x0001d600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v10 = st.get(b, regs::seg(2));
+            st.set_gpr(b, 6, v10, true, None);
+            Ok(())
+        }
+        0x0001d700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v10 = st.get(b, regs::seg(2));
+            st.set_gpr(b, 7, v10, true, None);
+            Ok(())
+        }
+        0x0001d800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v11 = st.get(b, regs::seg(3));
+            st.set_gpr(b, 0, v11, true, None);
+            Ok(())
+        }
+        0x0001d900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v11 = st.get(b, regs::seg(3));
+            st.set_gpr(b, 1, v11, true, None);
+            Ok(())
+        }
+        0x0001da00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v11 = st.get(b, regs::seg(3));
+            st.set_gpr(b, 2, v11, true, None);
+            Ok(())
+        }
+        0x0001db00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v11 = st.get(b, regs::seg(3));
+            st.set_gpr(b, 3, v11, true, None);
+            Ok(())
+        }
+        0x0001dc00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v11 = st.get(b, regs::seg(3));
+            st.set_gpr(b, 4, v11, true, None);
+            Ok(())
+        }
+        0x0001dd00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v11 = st.get(b, regs::seg(3));
+            st.set_gpr(b, 5, v11, true, None);
+            Ok(())
+        }
+        0x0001de00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v11 = st.get(b, regs::seg(3));
+            st.set_gpr(b, 6, v11, true, None);
+            Ok(())
+        }
+        0x0001df00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v11 = st.get(b, regs::seg(3));
+            st.set_gpr(b, 7, v11, true, None);
+            Ok(())
+        }
+        0x0001e000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v12 = st.get(b, regs::seg(4));
+            st.set_gpr(b, 0, v12, true, None);
+            Ok(())
+        }
+        0x0001e100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v12 = st.get(b, regs::seg(4));
+            st.set_gpr(b, 1, v12, true, None);
+            Ok(())
+        }
+        0x0001e200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v12 = st.get(b, regs::seg(4));
+            st.set_gpr(b, 2, v12, true, None);
+            Ok(())
+        }
+        0x0001e300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v12 = st.get(b, regs::seg(4));
+            st.set_gpr(b, 3, v12, true, None);
+            Ok(())
+        }
+        0x0001e400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v12 = st.get(b, regs::seg(4));
+            st.set_gpr(b, 4, v12, true, None);
+            Ok(())
+        }
+        0x0001e500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v12 = st.get(b, regs::seg(4));
+            st.set_gpr(b, 5, v12, true, None);
+            Ok(())
+        }
+        0x0001e600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v12 = st.get(b, regs::seg(4));
+            st.set_gpr(b, 6, v12, true, None);
+            Ok(())
+        }
+        0x0001e700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v12 = st.get(b, regs::seg(4));
+            st.set_gpr(b, 7, v12, true, None);
+            Ok(())
+        }
+        0x0001e800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v13 = st.get(b, regs::seg(5));
+            st.set_gpr(b, 0, v13, true, None);
+            Ok(())
+        }
+        0x0001e900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v13 = st.get(b, regs::seg(5));
+            st.set_gpr(b, 1, v13, true, None);
+            Ok(())
+        }
+        0x0001ea00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v13 = st.get(b, regs::seg(5));
+            st.set_gpr(b, 2, v13, true, None);
+            Ok(())
+        }
+        0x0001eb00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v13 = st.get(b, regs::seg(5));
+            st.set_gpr(b, 3, v13, true, None);
+            Ok(())
+        }
+        0x0001ec00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v13 = st.get(b, regs::seg(5));
+            st.set_gpr(b, 4, v13, true, None);
+            Ok(())
+        }
+        0x0001ed00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v13 = st.get(b, regs::seg(5));
+            st.set_gpr(b, 5, v13, true, None);
+            Ok(())
+        }
+        0x0001ee00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v13 = st.get(b, regs::seg(5));
+            st.set_gpr(b, 6, v13, true, None);
+            Ok(())
+        }
+        0x0001ef00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let v13 = st.get(b, regs::seg(5));
+            st.set_gpr(b, 7, v13, true, None);
+            Ok(())
+        }
+        0x0001f000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001f100 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001f200 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001f300 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001f400 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001f500 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001f600 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001f700 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001f800 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001f900 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001fa00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001fb00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001fc00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001fd00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001fe00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001ff00 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            return Err(LiftError::Undefined(ENC));
             Ok(())
         }
         _ => unreachable!(),
@@ -73309,13 +80123,13 @@ pub(super) fn OpD4(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
     let v38 = b.bin(BinOp::Xor, v36, v37);
     let v39 = b.not(v38);
     st.set(b, regs::PF, v39, None);
-    st.unmeasured("decode_execute#0")?;
+    st.unmeasured("OpD4/decode_execute:OF")?;
     let v40 = st.undefined(b, 1);
     st.set(b, regs::OF, v40, None);
-    st.unmeasured("decode_execute#1")?;
+    st.unmeasured("OpD4/decode_execute:AF")?;
     let v41 = st.undefined(b, 1);
     st.set(b, regs::AF, v41, None);
-    st.unmeasured("decode_execute#2")?;
+    st.unmeasured("OpD4/decode_execute:CF")?;
     let v42 = st.undefined(b, 1);
     st.set(b, regs::CF, v42, None);
     Ok(())
@@ -73368,13 +80182,13 @@ pub(super) fn OpD5(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
     let v38 = b.bin(BinOp::Xor, v36, v37);
     let v39 = b.not(v38);
     st.set(b, regs::PF, v39, None);
-    st.unmeasured("decode_execute#0")?;
+    st.unmeasured("OpD5/decode_execute:OF")?;
     let v40 = st.undefined(b, 1);
     st.set(b, regs::OF, v40, None);
-    st.unmeasured("decode_execute#1")?;
+    st.unmeasured("OpD5/decode_execute:AF")?;
     let v41 = st.undefined(b, 1);
     st.set(b, regs::AF, v41, None);
-    st.unmeasured("decode_execute#2")?;
+    st.unmeasured("OpD5/decode_execute:CF")?;
     let v42 = st.undefined(b, 1);
     st.set(b, regs::CF, v42, None);
     Ok(())
@@ -75369,17 +82183,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v24, None);
             let v25 = st.get(b, regs::CF);
             st.set(b, regs::OF, v25, None);
-            st.unmeasured("exec_mul#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::SF);
             st.set(b, regs::SF, v26, None);
-            st.unmeasured("exec_mul#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v27, None);
-            st.unmeasured("exec_mul#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::AF);
             st.set(b, regs::AF, v28, None);
-            st.unmeasured("exec_mul#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::PF);
             st.set(b, regs::PF, v29, None);
             Ok(())
         }
@@ -75408,17 +82218,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v24, None);
             let v25 = st.get(b, regs::CF);
             st.set(b, regs::OF, v25, None);
-            st.unmeasured("exec_mul#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::SF);
             st.set(b, regs::SF, v26, None);
-            st.unmeasured("exec_mul#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v27, None);
-            st.unmeasured("exec_mul#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::AF);
             st.set(b, regs::AF, v28, None);
-            st.unmeasured("exec_mul#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::PF);
             st.set(b, regs::PF, v29, None);
             Ok(())
         }
@@ -75447,17 +82253,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v24, None);
             let v25 = st.get(b, regs::CF);
             st.set(b, regs::OF, v25, None);
-            st.unmeasured("exec_mul#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::SF);
             st.set(b, regs::SF, v26, None);
-            st.unmeasured("exec_mul#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v27, None);
-            st.unmeasured("exec_mul#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::AF);
             st.set(b, regs::AF, v28, None);
-            st.unmeasured("exec_mul#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::PF);
             st.set(b, regs::PF, v29, None);
             Ok(())
         }
@@ -75486,17 +82288,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v24, None);
             let v25 = st.get(b, regs::CF);
             st.set(b, regs::OF, v25, None);
-            st.unmeasured("exec_mul#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::SF);
             st.set(b, regs::SF, v26, None);
-            st.unmeasured("exec_mul#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v27, None);
-            st.unmeasured("exec_mul#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::AF);
             st.set(b, regs::AF, v28, None);
-            st.unmeasured("exec_mul#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::PF);
             st.set(b, regs::PF, v29, None);
             Ok(())
         }
@@ -75525,17 +82323,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v24, None);
             let v25 = st.get(b, regs::CF);
             st.set(b, regs::OF, v25, None);
-            st.unmeasured("exec_mul#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::SF);
             st.set(b, regs::SF, v26, None);
-            st.unmeasured("exec_mul#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v27, None);
-            st.unmeasured("exec_mul#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::AF);
             st.set(b, regs::AF, v28, None);
-            st.unmeasured("exec_mul#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::PF);
             st.set(b, regs::PF, v29, None);
             Ok(())
         }
@@ -75564,17 +82358,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v24, None);
             let v25 = st.get(b, regs::CF);
             st.set(b, regs::OF, v25, None);
-            st.unmeasured("exec_mul#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::SF);
             st.set(b, regs::SF, v26, None);
-            st.unmeasured("exec_mul#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v27, None);
-            st.unmeasured("exec_mul#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::AF);
             st.set(b, regs::AF, v28, None);
-            st.unmeasured("exec_mul#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::PF);
             st.set(b, regs::PF, v29, None);
             Ok(())
         }
@@ -75603,17 +82393,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v24, None);
             let v25 = st.get(b, regs::CF);
             st.set(b, regs::OF, v25, None);
-            st.unmeasured("exec_mul#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::SF);
             st.set(b, regs::SF, v26, None);
-            st.unmeasured("exec_mul#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v27, None);
-            st.unmeasured("exec_mul#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::AF);
             st.set(b, regs::AF, v28, None);
-            st.unmeasured("exec_mul#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::PF);
             st.set(b, regs::PF, v29, None);
             Ok(())
         }
@@ -75642,17 +82428,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v24, None);
             let v25 = st.get(b, regs::CF);
             st.set(b, regs::OF, v25, None);
-            st.unmeasured("exec_mul#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::SF);
             st.set(b, regs::SF, v26, None);
-            st.unmeasured("exec_mul#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v27, None);
-            st.unmeasured("exec_mul#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::AF);
             st.set(b, regs::AF, v28, None);
-            st.unmeasured("exec_mul#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::PF);
             st.set(b, regs::PF, v29, None);
             Ok(())
         }
@@ -75684,17 +82466,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v27, None);
             let v28 = st.get(b, regs::CF);
             st.set(b, regs::OF, v28, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::SF);
             st.set(b, regs::SF, v29, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v30, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::AF);
             st.set(b, regs::AF, v31, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::PF);
             st.set(b, regs::PF, v32, None);
             Ok(())
         }
@@ -75726,17 +82504,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v27, None);
             let v28 = st.get(b, regs::CF);
             st.set(b, regs::OF, v28, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::SF);
             st.set(b, regs::SF, v29, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v30, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::AF);
             st.set(b, regs::AF, v31, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::PF);
             st.set(b, regs::PF, v32, None);
             Ok(())
         }
@@ -75768,17 +82542,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v27, None);
             let v28 = st.get(b, regs::CF);
             st.set(b, regs::OF, v28, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::SF);
             st.set(b, regs::SF, v29, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v30, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::AF);
             st.set(b, regs::AF, v31, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::PF);
             st.set(b, regs::PF, v32, None);
             Ok(())
         }
@@ -75810,17 +82580,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v27, None);
             let v28 = st.get(b, regs::CF);
             st.set(b, regs::OF, v28, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::SF);
             st.set(b, regs::SF, v29, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v30, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::AF);
             st.set(b, regs::AF, v31, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::PF);
             st.set(b, regs::PF, v32, None);
             Ok(())
         }
@@ -75852,17 +82618,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v27, None);
             let v28 = st.get(b, regs::CF);
             st.set(b, regs::OF, v28, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::SF);
             st.set(b, regs::SF, v29, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v30, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::AF);
             st.set(b, regs::AF, v31, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::PF);
             st.set(b, regs::PF, v32, None);
             Ok(())
         }
@@ -75894,17 +82656,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v27, None);
             let v28 = st.get(b, regs::CF);
             st.set(b, regs::OF, v28, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::SF);
             st.set(b, regs::SF, v29, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v30, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::AF);
             st.set(b, regs::AF, v31, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::PF);
             st.set(b, regs::PF, v32, None);
             Ok(())
         }
@@ -75936,17 +82694,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v27, None);
             let v28 = st.get(b, regs::CF);
             st.set(b, regs::OF, v28, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::SF);
             st.set(b, regs::SF, v29, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v30, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::AF);
             st.set(b, regs::AF, v31, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::PF);
             st.set(b, regs::PF, v32, None);
             Ok(())
         }
@@ -75978,17 +82732,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v27, None);
             let v28 = st.get(b, regs::CF);
             st.set(b, regs::OF, v28, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::SF);
             st.set(b, regs::SF, v29, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v30, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::AF);
             st.set(b, regs::AF, v31, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::PF);
             st.set(b, regs::PF, v32, None);
             Ok(())
         }
@@ -76021,23 +82771,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v30 = b.extract(v25, 0, Width::new(8));
             let v31 = b.concat(v30, v29);
             st.set_gpr(b, 0, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -76070,23 +82814,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v30 = b.extract(v25, 0, Width::new(8));
             let v31 = b.concat(v30, v29);
             st.set_gpr(b, 0, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -76119,23 +82857,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v30 = b.extract(v25, 0, Width::new(8));
             let v31 = b.concat(v30, v29);
             st.set_gpr(b, 0, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -76168,23 +82900,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v30 = b.extract(v25, 0, Width::new(8));
             let v31 = b.concat(v30, v29);
             st.set_gpr(b, 0, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -76217,23 +82943,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v30 = b.extract(v25, 0, Width::new(8));
             let v31 = b.concat(v30, v29);
             st.set_gpr(b, 0, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -76266,23 +82986,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v30 = b.extract(v25, 0, Width::new(8));
             let v31 = b.concat(v30, v29);
             st.set_gpr(b, 0, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -76315,23 +83029,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v30 = b.extract(v25, 0, Width::new(8));
             let v31 = b.concat(v30, v29);
             st.set_gpr(b, 0, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -76364,23 +83072,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v30 = b.extract(v25, 0, Width::new(8));
             let v31 = b.concat(v30, v29);
             st.set_gpr(b, 0, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -76415,23 +83117,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v32 = b.extract(v24, 0, Width::new(8));
             let v33 = b.concat(v32, v31);
             st.set_gpr(b, 0, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -76466,23 +83162,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v32 = b.extract(v24, 0, Width::new(8));
             let v33 = b.concat(v32, v31);
             st.set_gpr(b, 0, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -76517,23 +83207,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v32 = b.extract(v24, 0, Width::new(8));
             let v33 = b.concat(v32, v31);
             st.set_gpr(b, 0, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -76568,23 +83252,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v32 = b.extract(v24, 0, Width::new(8));
             let v33 = b.concat(v32, v31);
             st.set_gpr(b, 0, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -76619,23 +83297,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v32 = b.extract(v24, 0, Width::new(8));
             let v33 = b.concat(v32, v31);
             st.set_gpr(b, 0, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -76670,23 +83342,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v32 = b.extract(v24, 0, Width::new(8));
             let v33 = b.concat(v32, v31);
             st.set_gpr(b, 0, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -76721,23 +83387,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v32 = b.extract(v24, 0, Width::new(8));
             let v33 = b.concat(v32, v31);
             st.set_gpr(b, 0, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -76772,23 +83432,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v32 = b.extract(v24, 0, Width::new(8));
             let v33 = b.concat(v32, v31);
             st.set_gpr(b, 0, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -78129,17 +84783,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v24, None);
             let v25 = st.get(b, regs::CF);
             st.set(b, regs::OF, v25, None);
-            st.unmeasured("exec_mul#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::SF);
             st.set(b, regs::SF, v26, None);
-            st.unmeasured("exec_mul#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v27, None);
-            st.unmeasured("exec_mul#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::AF);
             st.set(b, regs::AF, v28, None);
-            st.unmeasured("exec_mul#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::PF);
             st.set(b, regs::PF, v29, None);
             Ok(())
         }
@@ -78168,17 +84818,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v24, None);
             let v25 = st.get(b, regs::CF);
             st.set(b, regs::OF, v25, None);
-            st.unmeasured("exec_mul#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::SF);
             st.set(b, regs::SF, v26, None);
-            st.unmeasured("exec_mul#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v27, None);
-            st.unmeasured("exec_mul#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::AF);
             st.set(b, regs::AF, v28, None);
-            st.unmeasured("exec_mul#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::PF);
             st.set(b, regs::PF, v29, None);
             Ok(())
         }
@@ -78207,17 +84853,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v24, None);
             let v25 = st.get(b, regs::CF);
             st.set(b, regs::OF, v25, None);
-            st.unmeasured("exec_mul#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::SF);
             st.set(b, regs::SF, v26, None);
-            st.unmeasured("exec_mul#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v27, None);
-            st.unmeasured("exec_mul#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::AF);
             st.set(b, regs::AF, v28, None);
-            st.unmeasured("exec_mul#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::PF);
             st.set(b, regs::PF, v29, None);
             Ok(())
         }
@@ -78246,17 +84888,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v24, None);
             let v25 = st.get(b, regs::CF);
             st.set(b, regs::OF, v25, None);
-            st.unmeasured("exec_mul#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::SF);
             st.set(b, regs::SF, v26, None);
-            st.unmeasured("exec_mul#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v27, None);
-            st.unmeasured("exec_mul#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::AF);
             st.set(b, regs::AF, v28, None);
-            st.unmeasured("exec_mul#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::PF);
             st.set(b, regs::PF, v29, None);
             Ok(())
         }
@@ -78285,17 +84923,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v24, None);
             let v25 = st.get(b, regs::CF);
             st.set(b, regs::OF, v25, None);
-            st.unmeasured("exec_mul#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::SF);
             st.set(b, regs::SF, v26, None);
-            st.unmeasured("exec_mul#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v27, None);
-            st.unmeasured("exec_mul#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::AF);
             st.set(b, regs::AF, v28, None);
-            st.unmeasured("exec_mul#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::PF);
             st.set(b, regs::PF, v29, None);
             Ok(())
         }
@@ -78324,17 +84958,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v24, None);
             let v25 = st.get(b, regs::CF);
             st.set(b, regs::OF, v25, None);
-            st.unmeasured("exec_mul#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::SF);
             st.set(b, regs::SF, v26, None);
-            st.unmeasured("exec_mul#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v27, None);
-            st.unmeasured("exec_mul#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::AF);
             st.set(b, regs::AF, v28, None);
-            st.unmeasured("exec_mul#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::PF);
             st.set(b, regs::PF, v29, None);
             Ok(())
         }
@@ -78363,17 +84993,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v24, None);
             let v25 = st.get(b, regs::CF);
             st.set(b, regs::OF, v25, None);
-            st.unmeasured("exec_mul#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::SF);
             st.set(b, regs::SF, v26, None);
-            st.unmeasured("exec_mul#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v27, None);
-            st.unmeasured("exec_mul#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::AF);
             st.set(b, regs::AF, v28, None);
-            st.unmeasured("exec_mul#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::PF);
             st.set(b, regs::PF, v29, None);
             Ok(())
         }
@@ -78402,17 +85028,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v24, None);
             let v25 = st.get(b, regs::CF);
             st.set(b, regs::OF, v25, None);
-            st.unmeasured("exec_mul#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::SF);
             st.set(b, regs::SF, v26, None);
-            st.unmeasured("exec_mul#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v27, None);
-            st.unmeasured("exec_mul#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::AF);
             st.set(b, regs::AF, v28, None);
-            st.unmeasured("exec_mul#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::PF);
             st.set(b, regs::PF, v29, None);
             Ok(())
         }
@@ -78444,17 +85066,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v27, None);
             let v28 = st.get(b, regs::CF);
             st.set(b, regs::OF, v28, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::SF);
             st.set(b, regs::SF, v29, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v30, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::AF);
             st.set(b, regs::AF, v31, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::PF);
             st.set(b, regs::PF, v32, None);
             Ok(())
         }
@@ -78486,17 +85104,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v27, None);
             let v28 = st.get(b, regs::CF);
             st.set(b, regs::OF, v28, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::SF);
             st.set(b, regs::SF, v29, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v30, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::AF);
             st.set(b, regs::AF, v31, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::PF);
             st.set(b, regs::PF, v32, None);
             Ok(())
         }
@@ -78528,17 +85142,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v27, None);
             let v28 = st.get(b, regs::CF);
             st.set(b, regs::OF, v28, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::SF);
             st.set(b, regs::SF, v29, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v30, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::AF);
             st.set(b, regs::AF, v31, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::PF);
             st.set(b, regs::PF, v32, None);
             Ok(())
         }
@@ -78570,17 +85180,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v27, None);
             let v28 = st.get(b, regs::CF);
             st.set(b, regs::OF, v28, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::SF);
             st.set(b, regs::SF, v29, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v30, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::AF);
             st.set(b, regs::AF, v31, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::PF);
             st.set(b, regs::PF, v32, None);
             Ok(())
         }
@@ -78612,17 +85218,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v27, None);
             let v28 = st.get(b, regs::CF);
             st.set(b, regs::OF, v28, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::SF);
             st.set(b, regs::SF, v29, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v30, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::AF);
             st.set(b, regs::AF, v31, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::PF);
             st.set(b, regs::PF, v32, None);
             Ok(())
         }
@@ -78654,17 +85256,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v27, None);
             let v28 = st.get(b, regs::CF);
             st.set(b, regs::OF, v28, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::SF);
             st.set(b, regs::SF, v29, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v30, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::AF);
             st.set(b, regs::AF, v31, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::PF);
             st.set(b, regs::PF, v32, None);
             Ok(())
         }
@@ -78696,17 +85294,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v27, None);
             let v28 = st.get(b, regs::CF);
             st.set(b, regs::OF, v28, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::SF);
             st.set(b, regs::SF, v29, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v30, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::AF);
             st.set(b, regs::AF, v31, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::PF);
             st.set(b, regs::PF, v32, None);
             Ok(())
         }
@@ -78738,17 +85332,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v27, None);
             let v28 = st.get(b, regs::CF);
             st.set(b, regs::OF, v28, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::SF);
             st.set(b, regs::SF, v29, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v30, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::AF);
             st.set(b, regs::AF, v31, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::PF);
             st.set(b, regs::PF, v32, None);
             Ok(())
         }
@@ -78781,23 +85371,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v30 = b.extract(v25, 0, Width::new(8));
             let v31 = b.concat(v30, v29);
             st.set_gpr(b, 0, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -78830,23 +85414,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v30 = b.extract(v25, 0, Width::new(8));
             let v31 = b.concat(v30, v29);
             st.set_gpr(b, 0, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -78879,23 +85457,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v30 = b.extract(v25, 0, Width::new(8));
             let v31 = b.concat(v30, v29);
             st.set_gpr(b, 0, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -78928,23 +85500,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v30 = b.extract(v25, 0, Width::new(8));
             let v31 = b.concat(v30, v29);
             st.set_gpr(b, 0, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -78977,23 +85543,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v30 = b.extract(v25, 0, Width::new(8));
             let v31 = b.concat(v30, v29);
             st.set_gpr(b, 0, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -79026,23 +85586,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v30 = b.extract(v25, 0, Width::new(8));
             let v31 = b.concat(v30, v29);
             st.set_gpr(b, 0, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -79075,23 +85629,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v30 = b.extract(v25, 0, Width::new(8));
             let v31 = b.concat(v30, v29);
             st.set_gpr(b, 0, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -79124,23 +85672,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v30 = b.extract(v25, 0, Width::new(8));
             let v31 = b.concat(v30, v29);
             st.set_gpr(b, 0, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -79175,23 +85717,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v32 = b.extract(v24, 0, Width::new(8));
             let v33 = b.concat(v32, v31);
             st.set_gpr(b, 0, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -79226,23 +85762,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v32 = b.extract(v24, 0, Width::new(8));
             let v33 = b.concat(v32, v31);
             st.set_gpr(b, 0, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -79277,23 +85807,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v32 = b.extract(v24, 0, Width::new(8));
             let v33 = b.concat(v32, v31);
             st.set_gpr(b, 0, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -79328,23 +85852,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v32 = b.extract(v24, 0, Width::new(8));
             let v33 = b.concat(v32, v31);
             st.set_gpr(b, 0, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -79379,23 +85897,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v32 = b.extract(v24, 0, Width::new(8));
             let v33 = b.concat(v32, v31);
             st.set_gpr(b, 0, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -79430,23 +85942,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v32 = b.extract(v24, 0, Width::new(8));
             let v33 = b.concat(v32, v31);
             st.set_gpr(b, 0, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -79481,23 +85987,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v32 = b.extract(v24, 0, Width::new(8));
             let v33 = b.concat(v32, v31);
             st.set_gpr(b, 0, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -79532,23 +86032,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v32 = b.extract(v24, 0, Width::new(8));
             let v33 = b.concat(v32, v31);
             st.set_gpr(b, 0, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -80889,17 +87383,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v24, None);
             let v25 = st.get(b, regs::CF);
             st.set(b, regs::OF, v25, None);
-            st.unmeasured("exec_mul#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::SF);
             st.set(b, regs::SF, v26, None);
-            st.unmeasured("exec_mul#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v27, None);
-            st.unmeasured("exec_mul#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::AF);
             st.set(b, regs::AF, v28, None);
-            st.unmeasured("exec_mul#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::PF);
             st.set(b, regs::PF, v29, None);
             Ok(())
         }
@@ -80928,17 +87418,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v24, None);
             let v25 = st.get(b, regs::CF);
             st.set(b, regs::OF, v25, None);
-            st.unmeasured("exec_mul#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::SF);
             st.set(b, regs::SF, v26, None);
-            st.unmeasured("exec_mul#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v27, None);
-            st.unmeasured("exec_mul#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::AF);
             st.set(b, regs::AF, v28, None);
-            st.unmeasured("exec_mul#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::PF);
             st.set(b, regs::PF, v29, None);
             Ok(())
         }
@@ -80967,17 +87453,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v24, None);
             let v25 = st.get(b, regs::CF);
             st.set(b, regs::OF, v25, None);
-            st.unmeasured("exec_mul#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::SF);
             st.set(b, regs::SF, v26, None);
-            st.unmeasured("exec_mul#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v27, None);
-            st.unmeasured("exec_mul#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::AF);
             st.set(b, regs::AF, v28, None);
-            st.unmeasured("exec_mul#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::PF);
             st.set(b, regs::PF, v29, None);
             Ok(())
         }
@@ -81006,17 +87488,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v24, None);
             let v25 = st.get(b, regs::CF);
             st.set(b, regs::OF, v25, None);
-            st.unmeasured("exec_mul#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::SF);
             st.set(b, regs::SF, v26, None);
-            st.unmeasured("exec_mul#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v27, None);
-            st.unmeasured("exec_mul#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::AF);
             st.set(b, regs::AF, v28, None);
-            st.unmeasured("exec_mul#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::PF);
             st.set(b, regs::PF, v29, None);
             Ok(())
         }
@@ -81045,17 +87523,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v24, None);
             let v25 = st.get(b, regs::CF);
             st.set(b, regs::OF, v25, None);
-            st.unmeasured("exec_mul#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::SF);
             st.set(b, regs::SF, v26, None);
-            st.unmeasured("exec_mul#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v27, None);
-            st.unmeasured("exec_mul#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::AF);
             st.set(b, regs::AF, v28, None);
-            st.unmeasured("exec_mul#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::PF);
             st.set(b, regs::PF, v29, None);
             Ok(())
         }
@@ -81084,17 +87558,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v24, None);
             let v25 = st.get(b, regs::CF);
             st.set(b, regs::OF, v25, None);
-            st.unmeasured("exec_mul#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::SF);
             st.set(b, regs::SF, v26, None);
-            st.unmeasured("exec_mul#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v27, None);
-            st.unmeasured("exec_mul#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::AF);
             st.set(b, regs::AF, v28, None);
-            st.unmeasured("exec_mul#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::PF);
             st.set(b, regs::PF, v29, None);
             Ok(())
         }
@@ -81123,17 +87593,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v24, None);
             let v25 = st.get(b, regs::CF);
             st.set(b, regs::OF, v25, None);
-            st.unmeasured("exec_mul#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::SF);
             st.set(b, regs::SF, v26, None);
-            st.unmeasured("exec_mul#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v27, None);
-            st.unmeasured("exec_mul#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::AF);
             st.set(b, regs::AF, v28, None);
-            st.unmeasured("exec_mul#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::PF);
             st.set(b, regs::PF, v29, None);
             Ok(())
         }
@@ -81162,17 +87628,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v24, None);
             let v25 = st.get(b, regs::CF);
             st.set(b, regs::OF, v25, None);
-            st.unmeasured("exec_mul#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::SF);
             st.set(b, regs::SF, v26, None);
-            st.unmeasured("exec_mul#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v27, None);
-            st.unmeasured("exec_mul#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::AF);
             st.set(b, regs::AF, v28, None);
-            st.unmeasured("exec_mul#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::PF);
             st.set(b, regs::PF, v29, None);
             Ok(())
         }
@@ -81204,17 +87666,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v27, None);
             let v28 = st.get(b, regs::CF);
             st.set(b, regs::OF, v28, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::SF);
             st.set(b, regs::SF, v29, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v30, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::AF);
             st.set(b, regs::AF, v31, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::PF);
             st.set(b, regs::PF, v32, None);
             Ok(())
         }
@@ -81246,17 +87704,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v27, None);
             let v28 = st.get(b, regs::CF);
             st.set(b, regs::OF, v28, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::SF);
             st.set(b, regs::SF, v29, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v30, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::AF);
             st.set(b, regs::AF, v31, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::PF);
             st.set(b, regs::PF, v32, None);
             Ok(())
         }
@@ -81288,17 +87742,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v27, None);
             let v28 = st.get(b, regs::CF);
             st.set(b, regs::OF, v28, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::SF);
             st.set(b, regs::SF, v29, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v30, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::AF);
             st.set(b, regs::AF, v31, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::PF);
             st.set(b, regs::PF, v32, None);
             Ok(())
         }
@@ -81330,17 +87780,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v27, None);
             let v28 = st.get(b, regs::CF);
             st.set(b, regs::OF, v28, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::SF);
             st.set(b, regs::SF, v29, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v30, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::AF);
             st.set(b, regs::AF, v31, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::PF);
             st.set(b, regs::PF, v32, None);
             Ok(())
         }
@@ -81372,17 +87818,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v27, None);
             let v28 = st.get(b, regs::CF);
             st.set(b, regs::OF, v28, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::SF);
             st.set(b, regs::SF, v29, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v30, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::AF);
             st.set(b, regs::AF, v31, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::PF);
             st.set(b, regs::PF, v32, None);
             Ok(())
         }
@@ -81414,17 +87856,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v27, None);
             let v28 = st.get(b, regs::CF);
             st.set(b, regs::OF, v28, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::SF);
             st.set(b, regs::SF, v29, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v30, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::AF);
             st.set(b, regs::AF, v31, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::PF);
             st.set(b, regs::PF, v32, None);
             Ok(())
         }
@@ -81456,17 +87894,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v27, None);
             let v28 = st.get(b, regs::CF);
             st.set(b, regs::OF, v28, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::SF);
             st.set(b, regs::SF, v29, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v30, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::AF);
             st.set(b, regs::AF, v31, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::PF);
             st.set(b, regs::PF, v32, None);
             Ok(())
         }
@@ -81498,17 +87932,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v27, None);
             let v28 = st.get(b, regs::CF);
             st.set(b, regs::OF, v28, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::SF);
             st.set(b, regs::SF, v29, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v30, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::AF);
             st.set(b, regs::AF, v31, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::PF);
             st.set(b, regs::PF, v32, None);
             Ok(())
         }
@@ -81541,23 +87971,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v30 = b.extract(v25, 0, Width::new(8));
             let v31 = b.concat(v30, v29);
             st.set_gpr(b, 0, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -81590,23 +88014,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v30 = b.extract(v25, 0, Width::new(8));
             let v31 = b.concat(v30, v29);
             st.set_gpr(b, 0, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -81639,23 +88057,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v30 = b.extract(v25, 0, Width::new(8));
             let v31 = b.concat(v30, v29);
             st.set_gpr(b, 0, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -81688,23 +88100,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v30 = b.extract(v25, 0, Width::new(8));
             let v31 = b.concat(v30, v29);
             st.set_gpr(b, 0, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -81737,23 +88143,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v30 = b.extract(v25, 0, Width::new(8));
             let v31 = b.concat(v30, v29);
             st.set_gpr(b, 0, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -81786,23 +88186,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v30 = b.extract(v25, 0, Width::new(8));
             let v31 = b.concat(v30, v29);
             st.set_gpr(b, 0, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -81835,23 +88229,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v30 = b.extract(v25, 0, Width::new(8));
             let v31 = b.concat(v30, v29);
             st.set_gpr(b, 0, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -81884,23 +88272,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v30 = b.extract(v25, 0, Width::new(8));
             let v31 = b.concat(v30, v29);
             st.set_gpr(b, 0, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -81935,23 +88317,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v32 = b.extract(v24, 0, Width::new(8));
             let v33 = b.concat(v32, v31);
             st.set_gpr(b, 0, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -81986,23 +88362,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v32 = b.extract(v24, 0, Width::new(8));
             let v33 = b.concat(v32, v31);
             st.set_gpr(b, 0, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -82037,23 +88407,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v32 = b.extract(v24, 0, Width::new(8));
             let v33 = b.concat(v32, v31);
             st.set_gpr(b, 0, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -82088,23 +88452,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v32 = b.extract(v24, 0, Width::new(8));
             let v33 = b.concat(v32, v31);
             st.set_gpr(b, 0, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -82139,23 +88497,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v32 = b.extract(v24, 0, Width::new(8));
             let v33 = b.concat(v32, v31);
             st.set_gpr(b, 0, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -82190,23 +88542,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v32 = b.extract(v24, 0, Width::new(8));
             let v33 = b.concat(v32, v31);
             st.set_gpr(b, 0, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -82241,23 +88587,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v32 = b.extract(v24, 0, Width::new(8));
             let v33 = b.concat(v32, v31);
             st.set_gpr(b, 0, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -82292,23 +88632,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v32 = b.extract(v24, 0, Width::new(8));
             let v33 = b.concat(v32, v31);
             st.set_gpr(b, 0, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -83502,17 +89836,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v18, None);
             let v19 = st.get(b, regs::CF);
             st.set(b, regs::OF, v19, None);
-            st.unmeasured("exec_mul#0")?;
-            let v20 = st.undefined(b, 1);
+            let v20 = st.get(b, regs::SF);
             st.set(b, regs::SF, v20, None);
-            st.unmeasured("exec_mul#1")?;
-            let v21 = st.undefined(b, 1);
+            let v21 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v21, None);
-            st.unmeasured("exec_mul#2")?;
-            let v22 = st.undefined(b, 1);
+            let v22 = st.get(b, regs::AF);
             st.set(b, regs::AF, v22, None);
-            st.unmeasured("exec_mul#3")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::PF);
             st.set(b, regs::PF, v23, None);
             Ok(())
         }
@@ -83538,17 +89868,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v18, None);
             let v19 = st.get(b, regs::CF);
             st.set(b, regs::OF, v19, None);
-            st.unmeasured("exec_mul#0")?;
-            let v20 = st.undefined(b, 1);
+            let v20 = st.get(b, regs::SF);
             st.set(b, regs::SF, v20, None);
-            st.unmeasured("exec_mul#1")?;
-            let v21 = st.undefined(b, 1);
+            let v21 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v21, None);
-            st.unmeasured("exec_mul#2")?;
-            let v22 = st.undefined(b, 1);
+            let v22 = st.get(b, regs::AF);
             st.set(b, regs::AF, v22, None);
-            st.unmeasured("exec_mul#3")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::PF);
             st.set(b, regs::PF, v23, None);
             Ok(())
         }
@@ -83574,17 +89900,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v18, None);
             let v19 = st.get(b, regs::CF);
             st.set(b, regs::OF, v19, None);
-            st.unmeasured("exec_mul#0")?;
-            let v20 = st.undefined(b, 1);
+            let v20 = st.get(b, regs::SF);
             st.set(b, regs::SF, v20, None);
-            st.unmeasured("exec_mul#1")?;
-            let v21 = st.undefined(b, 1);
+            let v21 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v21, None);
-            st.unmeasured("exec_mul#2")?;
-            let v22 = st.undefined(b, 1);
+            let v22 = st.get(b, regs::AF);
             st.set(b, regs::AF, v22, None);
-            st.unmeasured("exec_mul#3")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::PF);
             st.set(b, regs::PF, v23, None);
             Ok(())
         }
@@ -83610,17 +89932,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v18, None);
             let v19 = st.get(b, regs::CF);
             st.set(b, regs::OF, v19, None);
-            st.unmeasured("exec_mul#0")?;
-            let v20 = st.undefined(b, 1);
+            let v20 = st.get(b, regs::SF);
             st.set(b, regs::SF, v20, None);
-            st.unmeasured("exec_mul#1")?;
-            let v21 = st.undefined(b, 1);
+            let v21 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v21, None);
-            st.unmeasured("exec_mul#2")?;
-            let v22 = st.undefined(b, 1);
+            let v22 = st.get(b, regs::AF);
             st.set(b, regs::AF, v22, None);
-            st.unmeasured("exec_mul#3")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::PF);
             st.set(b, regs::PF, v23, None);
             Ok(())
         }
@@ -83646,17 +89964,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v18, None);
             let v19 = st.get(b, regs::CF);
             st.set(b, regs::OF, v19, None);
-            st.unmeasured("exec_mul#0")?;
-            let v20 = st.undefined(b, 1);
+            let v20 = st.get(b, regs::SF);
             st.set(b, regs::SF, v20, None);
-            st.unmeasured("exec_mul#1")?;
-            let v21 = st.undefined(b, 1);
+            let v21 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v21, None);
-            st.unmeasured("exec_mul#2")?;
-            let v22 = st.undefined(b, 1);
+            let v22 = st.get(b, regs::AF);
             st.set(b, regs::AF, v22, None);
-            st.unmeasured("exec_mul#3")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::PF);
             st.set(b, regs::PF, v23, None);
             Ok(())
         }
@@ -83682,17 +89996,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v18, None);
             let v19 = st.get(b, regs::CF);
             st.set(b, regs::OF, v19, None);
-            st.unmeasured("exec_mul#0")?;
-            let v20 = st.undefined(b, 1);
+            let v20 = st.get(b, regs::SF);
             st.set(b, regs::SF, v20, None);
-            st.unmeasured("exec_mul#1")?;
-            let v21 = st.undefined(b, 1);
+            let v21 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v21, None);
-            st.unmeasured("exec_mul#2")?;
-            let v22 = st.undefined(b, 1);
+            let v22 = st.get(b, regs::AF);
             st.set(b, regs::AF, v22, None);
-            st.unmeasured("exec_mul#3")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::PF);
             st.set(b, regs::PF, v23, None);
             Ok(())
         }
@@ -83718,17 +90028,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v18, None);
             let v19 = st.get(b, regs::CF);
             st.set(b, regs::OF, v19, None);
-            st.unmeasured("exec_mul#0")?;
-            let v20 = st.undefined(b, 1);
+            let v20 = st.get(b, regs::SF);
             st.set(b, regs::SF, v20, None);
-            st.unmeasured("exec_mul#1")?;
-            let v21 = st.undefined(b, 1);
+            let v21 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v21, None);
-            st.unmeasured("exec_mul#2")?;
-            let v22 = st.undefined(b, 1);
+            let v22 = st.get(b, regs::AF);
             st.set(b, regs::AF, v22, None);
-            st.unmeasured("exec_mul#3")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::PF);
             st.set(b, regs::PF, v23, None);
             Ok(())
         }
@@ -83754,17 +90060,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v18, None);
             let v19 = st.get(b, regs::CF);
             st.set(b, regs::OF, v19, None);
-            st.unmeasured("exec_mul#0")?;
-            let v20 = st.undefined(b, 1);
+            let v20 = st.get(b, regs::SF);
             st.set(b, regs::SF, v20, None);
-            st.unmeasured("exec_mul#1")?;
-            let v21 = st.undefined(b, 1);
+            let v21 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v21, None);
-            st.unmeasured("exec_mul#2")?;
-            let v22 = st.undefined(b, 1);
+            let v22 = st.get(b, regs::AF);
             st.set(b, regs::AF, v22, None);
-            st.unmeasured("exec_mul#3")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::PF);
             st.set(b, regs::PF, v23, None);
             Ok(())
         }
@@ -83793,17 +90095,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v21, None);
             let v22 = st.get(b, regs::CF);
             st.set(b, regs::OF, v22, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::SF);
             st.set(b, regs::SF, v23, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v24, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v25 = st.undefined(b, 1);
+            let v25 = st.get(b, regs::AF);
             st.set(b, regs::AF, v25, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::PF);
             st.set(b, regs::PF, v26, None);
             Ok(())
         }
@@ -83832,17 +90130,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v21, None);
             let v22 = st.get(b, regs::CF);
             st.set(b, regs::OF, v22, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::SF);
             st.set(b, regs::SF, v23, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v24, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v25 = st.undefined(b, 1);
+            let v25 = st.get(b, regs::AF);
             st.set(b, regs::AF, v25, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::PF);
             st.set(b, regs::PF, v26, None);
             Ok(())
         }
@@ -83871,17 +90165,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v21, None);
             let v22 = st.get(b, regs::CF);
             st.set(b, regs::OF, v22, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::SF);
             st.set(b, regs::SF, v23, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v24, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v25 = st.undefined(b, 1);
+            let v25 = st.get(b, regs::AF);
             st.set(b, regs::AF, v25, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::PF);
             st.set(b, regs::PF, v26, None);
             Ok(())
         }
@@ -83910,17 +90200,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v21, None);
             let v22 = st.get(b, regs::CF);
             st.set(b, regs::OF, v22, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::SF);
             st.set(b, regs::SF, v23, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v24, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v25 = st.undefined(b, 1);
+            let v25 = st.get(b, regs::AF);
             st.set(b, regs::AF, v25, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::PF);
             st.set(b, regs::PF, v26, None);
             Ok(())
         }
@@ -83949,17 +90235,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v21, None);
             let v22 = st.get(b, regs::CF);
             st.set(b, regs::OF, v22, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::SF);
             st.set(b, regs::SF, v23, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v24, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v25 = st.undefined(b, 1);
+            let v25 = st.get(b, regs::AF);
             st.set(b, regs::AF, v25, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::PF);
             st.set(b, regs::PF, v26, None);
             Ok(())
         }
@@ -83988,17 +90270,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v21, None);
             let v22 = st.get(b, regs::CF);
             st.set(b, regs::OF, v22, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::SF);
             st.set(b, regs::SF, v23, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v24, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v25 = st.undefined(b, 1);
+            let v25 = st.get(b, regs::AF);
             st.set(b, regs::AF, v25, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::PF);
             st.set(b, regs::PF, v26, None);
             Ok(())
         }
@@ -84027,17 +90305,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v21, None);
             let v22 = st.get(b, regs::CF);
             st.set(b, regs::OF, v22, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::SF);
             st.set(b, regs::SF, v23, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v24, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v25 = st.undefined(b, 1);
+            let v25 = st.get(b, regs::AF);
             st.set(b, regs::AF, v25, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::PF);
             st.set(b, regs::PF, v26, None);
             Ok(())
         }
@@ -84066,17 +90340,13 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v21, None);
             let v22 = st.get(b, regs::CF);
             st.set(b, regs::OF, v22, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::SF);
             st.set(b, regs::SF, v23, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v24, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v25 = st.undefined(b, 1);
+            let v25 = st.get(b, regs::AF);
             st.set(b, regs::AF, v25, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::PF);
             st.set(b, regs::PF, v26, None);
             Ok(())
         }
@@ -84106,23 +90376,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v24 = b.extract(v19, 0, Width::new(8));
             let v25 = b.concat(v24, v23);
             st.set_gpr(b, 0, v25, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::CF);
             st.set(b, regs::CF, v26, None);
-            st.unmeasured("exec_div#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::OF);
             st.set(b, regs::OF, v27, None);
-            st.unmeasured("exec_div#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v28, None);
-            st.unmeasured("exec_div#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v29, None);
-            st.unmeasured("exec_div#4")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v30, None);
-            st.unmeasured("exec_div#5")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v31, None);
             Ok(())
         }
@@ -84152,23 +90416,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v24 = b.extract(v19, 0, Width::new(8));
             let v25 = b.concat(v24, v23);
             st.set_gpr(b, 0, v25, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::CF);
             st.set(b, regs::CF, v26, None);
-            st.unmeasured("exec_div#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::OF);
             st.set(b, regs::OF, v27, None);
-            st.unmeasured("exec_div#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v28, None);
-            st.unmeasured("exec_div#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v29, None);
-            st.unmeasured("exec_div#4")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v30, None);
-            st.unmeasured("exec_div#5")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v31, None);
             Ok(())
         }
@@ -84198,23 +90456,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v24 = b.extract(v19, 0, Width::new(8));
             let v25 = b.concat(v24, v23);
             st.set_gpr(b, 0, v25, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::CF);
             st.set(b, regs::CF, v26, None);
-            st.unmeasured("exec_div#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::OF);
             st.set(b, regs::OF, v27, None);
-            st.unmeasured("exec_div#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v28, None);
-            st.unmeasured("exec_div#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v29, None);
-            st.unmeasured("exec_div#4")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v30, None);
-            st.unmeasured("exec_div#5")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v31, None);
             Ok(())
         }
@@ -84244,23 +90496,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v24 = b.extract(v19, 0, Width::new(8));
             let v25 = b.concat(v24, v23);
             st.set_gpr(b, 0, v25, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::CF);
             st.set(b, regs::CF, v26, None);
-            st.unmeasured("exec_div#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::OF);
             st.set(b, regs::OF, v27, None);
-            st.unmeasured("exec_div#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v28, None);
-            st.unmeasured("exec_div#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v29, None);
-            st.unmeasured("exec_div#4")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v30, None);
-            st.unmeasured("exec_div#5")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v31, None);
             Ok(())
         }
@@ -84290,23 +90536,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v24 = b.extract(v19, 0, Width::new(8));
             let v25 = b.concat(v24, v23);
             st.set_gpr(b, 0, v25, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::CF);
             st.set(b, regs::CF, v26, None);
-            st.unmeasured("exec_div#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::OF);
             st.set(b, regs::OF, v27, None);
-            st.unmeasured("exec_div#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v28, None);
-            st.unmeasured("exec_div#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v29, None);
-            st.unmeasured("exec_div#4")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v30, None);
-            st.unmeasured("exec_div#5")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v31, None);
             Ok(())
         }
@@ -84336,23 +90576,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v24 = b.extract(v19, 0, Width::new(8));
             let v25 = b.concat(v24, v23);
             st.set_gpr(b, 0, v25, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::CF);
             st.set(b, regs::CF, v26, None);
-            st.unmeasured("exec_div#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::OF);
             st.set(b, regs::OF, v27, None);
-            st.unmeasured("exec_div#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v28, None);
-            st.unmeasured("exec_div#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v29, None);
-            st.unmeasured("exec_div#4")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v30, None);
-            st.unmeasured("exec_div#5")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v31, None);
             Ok(())
         }
@@ -84382,23 +90616,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v24 = b.extract(v19, 0, Width::new(8));
             let v25 = b.concat(v24, v23);
             st.set_gpr(b, 0, v25, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::CF);
             st.set(b, regs::CF, v26, None);
-            st.unmeasured("exec_div#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::OF);
             st.set(b, regs::OF, v27, None);
-            st.unmeasured("exec_div#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v28, None);
-            st.unmeasured("exec_div#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v29, None);
-            st.unmeasured("exec_div#4")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v30, None);
-            st.unmeasured("exec_div#5")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v31, None);
             Ok(())
         }
@@ -84428,23 +90656,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v24 = b.extract(v19, 0, Width::new(8));
             let v25 = b.concat(v24, v23);
             st.set_gpr(b, 0, v25, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::CF);
             st.set(b, regs::CF, v26, None);
-            st.unmeasured("exec_div#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::OF);
             st.set(b, regs::OF, v27, None);
-            st.unmeasured("exec_div#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v28, None);
-            st.unmeasured("exec_div#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v29, None);
-            st.unmeasured("exec_div#4")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v30, None);
-            st.unmeasured("exec_div#5")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v31, None);
             Ok(())
         }
@@ -84476,23 +90698,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v26 = b.extract(v18, 0, Width::new(8));
             let v27 = b.concat(v26, v25);
             st.set_gpr(b, 0, v27, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::CF);
             st.set(b, regs::CF, v28, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::OF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -84524,23 +90740,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v26 = b.extract(v18, 0, Width::new(8));
             let v27 = b.concat(v26, v25);
             st.set_gpr(b, 0, v27, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::CF);
             st.set(b, regs::CF, v28, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::OF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -84572,23 +90782,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v26 = b.extract(v18, 0, Width::new(8));
             let v27 = b.concat(v26, v25);
             st.set_gpr(b, 0, v27, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::CF);
             st.set(b, regs::CF, v28, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::OF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -84620,23 +90824,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v26 = b.extract(v18, 0, Width::new(8));
             let v27 = b.concat(v26, v25);
             st.set_gpr(b, 0, v27, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::CF);
             st.set(b, regs::CF, v28, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::OF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -84668,23 +90866,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v26 = b.extract(v18, 0, Width::new(8));
             let v27 = b.concat(v26, v25);
             st.set_gpr(b, 0, v27, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::CF);
             st.set(b, regs::CF, v28, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::OF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -84716,23 +90908,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v26 = b.extract(v18, 0, Width::new(8));
             let v27 = b.concat(v26, v25);
             st.set_gpr(b, 0, v27, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::CF);
             st.set(b, regs::CF, v28, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::OF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -84764,23 +90950,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v26 = b.extract(v18, 0, Width::new(8));
             let v27 = b.concat(v26, v25);
             st.set_gpr(b, 0, v27, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::CF);
             st.set(b, regs::CF, v28, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::OF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -84812,23 +90992,17 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v26 = b.extract(v18, 0, Width::new(8));
             let v27 = b.concat(v26, v25);
             st.set_gpr(b, 0, v27, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::CF);
             st.set(b, regs::CF, v28, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::OF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -86330,17 +92504,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -86372,17 +92542,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -86414,17 +92580,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -86456,17 +92618,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -86498,17 +92656,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -86540,17 +92694,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -86582,17 +92732,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -86624,17 +92770,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -86669,17 +92811,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -86714,17 +92852,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -86759,17 +92893,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -86804,17 +92934,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -86849,17 +92975,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -86894,17 +93016,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -86939,17 +93057,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -86984,17 +93098,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -87029,23 +93139,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -87080,23 +93184,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -87131,23 +93229,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -87182,23 +93274,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -87233,23 +93319,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -87284,23 +93364,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -87335,23 +93409,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -87386,23 +93454,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -87439,23 +93501,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(32));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -87492,23 +93548,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(32));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -87545,23 +93595,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(32));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -87598,23 +93642,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(32));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -87651,23 +93689,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(32));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -87704,23 +93736,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(32));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -87757,23 +93783,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(32));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -87810,23 +93830,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(32));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -89314,17 +95328,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -89356,17 +95366,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -89398,17 +95404,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -89440,17 +95442,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -89482,17 +95480,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -89524,17 +95518,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -89566,17 +95556,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -89608,17 +95594,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -89653,17 +95635,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -89698,17 +95676,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -89743,17 +95717,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -89788,17 +95758,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -89833,17 +95799,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -89878,17 +95840,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -89923,17 +95881,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -89968,17 +95922,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -90013,23 +95963,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -90064,23 +96008,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -90115,23 +96053,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -90166,23 +96098,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -90217,23 +96143,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -90268,23 +96188,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -90319,23 +96233,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -90370,23 +96278,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -90423,23 +96325,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(32));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -90476,23 +96372,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(32));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -90529,23 +96419,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(32));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -90582,23 +96466,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(32));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -90635,23 +96513,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(32));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -90688,23 +96560,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(32));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -90741,23 +96607,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(32));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -90794,23 +96654,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(32));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -92298,17 +98152,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -92340,17 +98190,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -92382,17 +98228,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -92424,17 +98266,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -92466,17 +98304,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -92508,17 +98342,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -92550,17 +98380,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -92592,17 +98418,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -92637,17 +98459,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -92682,17 +98500,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -92727,17 +98541,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -92772,17 +98582,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -92817,17 +98623,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -92862,17 +98664,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -92907,17 +98705,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -92952,17 +98746,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -92997,23 +98787,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -93048,23 +98832,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -93099,23 +98877,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -93150,23 +98922,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -93201,23 +98967,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -93252,23 +99012,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -93303,23 +99057,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -93354,23 +99102,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(32));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -93407,23 +99149,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(32));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -93460,23 +99196,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(32));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -93513,23 +99243,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(32));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -93566,23 +99290,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(32));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -93619,23 +99337,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(32));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -93672,23 +99384,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(32));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -93725,23 +99431,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(32));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -93778,23 +99478,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(32));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -95135,17 +100829,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v19, None);
             let v20 = st.get(b, regs::CF);
             st.set(b, regs::OF, v20, None);
-            st.unmeasured("exec_mul#0")?;
-            let v21 = st.undefined(b, 1);
+            let v21 = st.get(b, regs::SF);
             st.set(b, regs::SF, v21, None);
-            st.unmeasured("exec_mul#1")?;
-            let v22 = st.undefined(b, 1);
+            let v22 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v22, None);
-            st.unmeasured("exec_mul#2")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::AF);
             st.set(b, regs::AF, v23, None);
-            st.unmeasured("exec_mul#3")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::PF);
             st.set(b, regs::PF, v24, None);
             Ok(())
         }
@@ -95174,17 +100864,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v19, None);
             let v20 = st.get(b, regs::CF);
             st.set(b, regs::OF, v20, None);
-            st.unmeasured("exec_mul#0")?;
-            let v21 = st.undefined(b, 1);
+            let v21 = st.get(b, regs::SF);
             st.set(b, regs::SF, v21, None);
-            st.unmeasured("exec_mul#1")?;
-            let v22 = st.undefined(b, 1);
+            let v22 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v22, None);
-            st.unmeasured("exec_mul#2")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::AF);
             st.set(b, regs::AF, v23, None);
-            st.unmeasured("exec_mul#3")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::PF);
             st.set(b, regs::PF, v24, None);
             Ok(())
         }
@@ -95213,17 +100899,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v19, None);
             let v20 = st.get(b, regs::CF);
             st.set(b, regs::OF, v20, None);
-            st.unmeasured("exec_mul#0")?;
-            let v21 = st.undefined(b, 1);
+            let v21 = st.get(b, regs::SF);
             st.set(b, regs::SF, v21, None);
-            st.unmeasured("exec_mul#1")?;
-            let v22 = st.undefined(b, 1);
+            let v22 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v22, None);
-            st.unmeasured("exec_mul#2")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::AF);
             st.set(b, regs::AF, v23, None);
-            st.unmeasured("exec_mul#3")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::PF);
             st.set(b, regs::PF, v24, None);
             Ok(())
         }
@@ -95252,17 +100934,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v19, None);
             let v20 = st.get(b, regs::CF);
             st.set(b, regs::OF, v20, None);
-            st.unmeasured("exec_mul#0")?;
-            let v21 = st.undefined(b, 1);
+            let v21 = st.get(b, regs::SF);
             st.set(b, regs::SF, v21, None);
-            st.unmeasured("exec_mul#1")?;
-            let v22 = st.undefined(b, 1);
+            let v22 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v22, None);
-            st.unmeasured("exec_mul#2")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::AF);
             st.set(b, regs::AF, v23, None);
-            st.unmeasured("exec_mul#3")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::PF);
             st.set(b, regs::PF, v24, None);
             Ok(())
         }
@@ -95291,17 +100969,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v19, None);
             let v20 = st.get(b, regs::CF);
             st.set(b, regs::OF, v20, None);
-            st.unmeasured("exec_mul#0")?;
-            let v21 = st.undefined(b, 1);
+            let v21 = st.get(b, regs::SF);
             st.set(b, regs::SF, v21, None);
-            st.unmeasured("exec_mul#1")?;
-            let v22 = st.undefined(b, 1);
+            let v22 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v22, None);
-            st.unmeasured("exec_mul#2")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::AF);
             st.set(b, regs::AF, v23, None);
-            st.unmeasured("exec_mul#3")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::PF);
             st.set(b, regs::PF, v24, None);
             Ok(())
         }
@@ -95330,17 +101004,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v19, None);
             let v20 = st.get(b, regs::CF);
             st.set(b, regs::OF, v20, None);
-            st.unmeasured("exec_mul#0")?;
-            let v21 = st.undefined(b, 1);
+            let v21 = st.get(b, regs::SF);
             st.set(b, regs::SF, v21, None);
-            st.unmeasured("exec_mul#1")?;
-            let v22 = st.undefined(b, 1);
+            let v22 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v22, None);
-            st.unmeasured("exec_mul#2")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::AF);
             st.set(b, regs::AF, v23, None);
-            st.unmeasured("exec_mul#3")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::PF);
             st.set(b, regs::PF, v24, None);
             Ok(())
         }
@@ -95369,17 +101039,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v19, None);
             let v20 = st.get(b, regs::CF);
             st.set(b, regs::OF, v20, None);
-            st.unmeasured("exec_mul#0")?;
-            let v21 = st.undefined(b, 1);
+            let v21 = st.get(b, regs::SF);
             st.set(b, regs::SF, v21, None);
-            st.unmeasured("exec_mul#1")?;
-            let v22 = st.undefined(b, 1);
+            let v22 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v22, None);
-            st.unmeasured("exec_mul#2")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::AF);
             st.set(b, regs::AF, v23, None);
-            st.unmeasured("exec_mul#3")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::PF);
             st.set(b, regs::PF, v24, None);
             Ok(())
         }
@@ -95408,17 +101074,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v19, None);
             let v20 = st.get(b, regs::CF);
             st.set(b, regs::OF, v20, None);
-            st.unmeasured("exec_mul#0")?;
-            let v21 = st.undefined(b, 1);
+            let v21 = st.get(b, regs::SF);
             st.set(b, regs::SF, v21, None);
-            st.unmeasured("exec_mul#1")?;
-            let v22 = st.undefined(b, 1);
+            let v22 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v22, None);
-            st.unmeasured("exec_mul#2")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::AF);
             st.set(b, regs::AF, v23, None);
-            st.unmeasured("exec_mul#3")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::PF);
             st.set(b, regs::PF, v24, None);
             Ok(())
         }
@@ -95450,17 +101112,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v22, None);
             let v23 = st.get(b, regs::CF);
             st.set(b, regs::OF, v23, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::SF);
             st.set(b, regs::SF, v24, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v25 = st.undefined(b, 1);
+            let v25 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v25, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::AF);
             st.set(b, regs::AF, v26, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::PF);
             st.set(b, regs::PF, v27, None);
             Ok(())
         }
@@ -95492,17 +101150,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v22, None);
             let v23 = st.get(b, regs::CF);
             st.set(b, regs::OF, v23, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::SF);
             st.set(b, regs::SF, v24, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v25 = st.undefined(b, 1);
+            let v25 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v25, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::AF);
             st.set(b, regs::AF, v26, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::PF);
             st.set(b, regs::PF, v27, None);
             Ok(())
         }
@@ -95534,17 +101188,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v22, None);
             let v23 = st.get(b, regs::CF);
             st.set(b, regs::OF, v23, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::SF);
             st.set(b, regs::SF, v24, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v25 = st.undefined(b, 1);
+            let v25 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v25, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::AF);
             st.set(b, regs::AF, v26, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::PF);
             st.set(b, regs::PF, v27, None);
             Ok(())
         }
@@ -95576,17 +101226,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v22, None);
             let v23 = st.get(b, regs::CF);
             st.set(b, regs::OF, v23, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::SF);
             st.set(b, regs::SF, v24, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v25 = st.undefined(b, 1);
+            let v25 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v25, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::AF);
             st.set(b, regs::AF, v26, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::PF);
             st.set(b, regs::PF, v27, None);
             Ok(())
         }
@@ -95618,17 +101264,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v22, None);
             let v23 = st.get(b, regs::CF);
             st.set(b, regs::OF, v23, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::SF);
             st.set(b, regs::SF, v24, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v25 = st.undefined(b, 1);
+            let v25 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v25, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::AF);
             st.set(b, regs::AF, v26, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::PF);
             st.set(b, regs::PF, v27, None);
             Ok(())
         }
@@ -95660,17 +101302,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v22, None);
             let v23 = st.get(b, regs::CF);
             st.set(b, regs::OF, v23, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::SF);
             st.set(b, regs::SF, v24, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v25 = st.undefined(b, 1);
+            let v25 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v25, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::AF);
             st.set(b, regs::AF, v26, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::PF);
             st.set(b, regs::PF, v27, None);
             Ok(())
         }
@@ -95702,17 +101340,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v22, None);
             let v23 = st.get(b, regs::CF);
             st.set(b, regs::OF, v23, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::SF);
             st.set(b, regs::SF, v24, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v25 = st.undefined(b, 1);
+            let v25 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v25, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::AF);
             st.set(b, regs::AF, v26, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::PF);
             st.set(b, regs::PF, v27, None);
             Ok(())
         }
@@ -95744,17 +101378,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v22, None);
             let v23 = st.get(b, regs::CF);
             st.set(b, regs::OF, v23, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::SF);
             st.set(b, regs::SF, v24, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v25 = st.undefined(b, 1);
+            let v25 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v25, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::AF);
             st.set(b, regs::AF, v26, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::PF);
             st.set(b, regs::PF, v27, None);
             Ok(())
         }
@@ -95786,23 +101416,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v25 = b.extract(v20, 0, Width::new(32));
             st.set_gpr(b, 0, v24, false, None);
             st.set_gpr(b, 2, v25, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::CF);
             st.set(b, regs::CF, v26, None);
-            st.unmeasured("exec_div#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::OF);
             st.set(b, regs::OF, v27, None);
-            st.unmeasured("exec_div#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v28, None);
-            st.unmeasured("exec_div#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v29, None);
-            st.unmeasured("exec_div#4")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v30, None);
-            st.unmeasured("exec_div#5")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v31, None);
             Ok(())
         }
@@ -95834,23 +101458,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v25 = b.extract(v20, 0, Width::new(32));
             st.set_gpr(b, 0, v24, false, None);
             st.set_gpr(b, 2, v25, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::CF);
             st.set(b, regs::CF, v26, None);
-            st.unmeasured("exec_div#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::OF);
             st.set(b, regs::OF, v27, None);
-            st.unmeasured("exec_div#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v28, None);
-            st.unmeasured("exec_div#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v29, None);
-            st.unmeasured("exec_div#4")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v30, None);
-            st.unmeasured("exec_div#5")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v31, None);
             Ok(())
         }
@@ -95882,23 +101500,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v25 = b.extract(v20, 0, Width::new(32));
             st.set_gpr(b, 0, v24, false, None);
             st.set_gpr(b, 2, v25, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::CF);
             st.set(b, regs::CF, v26, None);
-            st.unmeasured("exec_div#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::OF);
             st.set(b, regs::OF, v27, None);
-            st.unmeasured("exec_div#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v28, None);
-            st.unmeasured("exec_div#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v29, None);
-            st.unmeasured("exec_div#4")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v30, None);
-            st.unmeasured("exec_div#5")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v31, None);
             Ok(())
         }
@@ -95930,23 +101542,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v25 = b.extract(v20, 0, Width::new(32));
             st.set_gpr(b, 0, v24, false, None);
             st.set_gpr(b, 2, v25, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::CF);
             st.set(b, regs::CF, v26, None);
-            st.unmeasured("exec_div#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::OF);
             st.set(b, regs::OF, v27, None);
-            st.unmeasured("exec_div#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v28, None);
-            st.unmeasured("exec_div#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v29, None);
-            st.unmeasured("exec_div#4")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v30, None);
-            st.unmeasured("exec_div#5")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v31, None);
             Ok(())
         }
@@ -95978,23 +101584,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v25 = b.extract(v20, 0, Width::new(32));
             st.set_gpr(b, 0, v24, false, None);
             st.set_gpr(b, 2, v25, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::CF);
             st.set(b, regs::CF, v26, None);
-            st.unmeasured("exec_div#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::OF);
             st.set(b, regs::OF, v27, None);
-            st.unmeasured("exec_div#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v28, None);
-            st.unmeasured("exec_div#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v29, None);
-            st.unmeasured("exec_div#4")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v30, None);
-            st.unmeasured("exec_div#5")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v31, None);
             Ok(())
         }
@@ -96026,23 +101626,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v25 = b.extract(v20, 0, Width::new(32));
             st.set_gpr(b, 0, v24, false, None);
             st.set_gpr(b, 2, v25, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::CF);
             st.set(b, regs::CF, v26, None);
-            st.unmeasured("exec_div#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::OF);
             st.set(b, regs::OF, v27, None);
-            st.unmeasured("exec_div#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v28, None);
-            st.unmeasured("exec_div#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v29, None);
-            st.unmeasured("exec_div#4")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v30, None);
-            st.unmeasured("exec_div#5")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v31, None);
             Ok(())
         }
@@ -96074,23 +101668,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v25 = b.extract(v20, 0, Width::new(32));
             st.set_gpr(b, 0, v24, false, None);
             st.set_gpr(b, 2, v25, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::CF);
             st.set(b, regs::CF, v26, None);
-            st.unmeasured("exec_div#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::OF);
             st.set(b, regs::OF, v27, None);
-            st.unmeasured("exec_div#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v28, None);
-            st.unmeasured("exec_div#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v29, None);
-            st.unmeasured("exec_div#4")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v30, None);
-            st.unmeasured("exec_div#5")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v31, None);
             Ok(())
         }
@@ -96122,23 +101710,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v25 = b.extract(v20, 0, Width::new(32));
             st.set_gpr(b, 0, v24, false, None);
             st.set_gpr(b, 2, v25, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::CF);
             st.set(b, regs::CF, v26, None);
-            st.unmeasured("exec_div#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::OF);
             st.set(b, regs::OF, v27, None);
-            st.unmeasured("exec_div#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v28, None);
-            st.unmeasured("exec_div#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v29, None);
-            st.unmeasured("exec_div#4")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v30, None);
-            st.unmeasured("exec_div#5")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v31, None);
             Ok(())
         }
@@ -96172,23 +101754,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v27 = b.extract(v19, 0, Width::new(32));
             st.set_gpr(b, 0, v26, false, None);
             st.set_gpr(b, 2, v27, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::CF);
             st.set(b, regs::CF, v28, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::OF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -96222,23 +101798,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v27 = b.extract(v19, 0, Width::new(32));
             st.set_gpr(b, 0, v26, false, None);
             st.set_gpr(b, 2, v27, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::CF);
             st.set(b, regs::CF, v28, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::OF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -96272,23 +101842,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v27 = b.extract(v19, 0, Width::new(32));
             st.set_gpr(b, 0, v26, false, None);
             st.set_gpr(b, 2, v27, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::CF);
             st.set(b, regs::CF, v28, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::OF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -96322,23 +101886,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v27 = b.extract(v19, 0, Width::new(32));
             st.set_gpr(b, 0, v26, false, None);
             st.set_gpr(b, 2, v27, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::CF);
             st.set(b, regs::CF, v28, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::OF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -96372,23 +101930,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v27 = b.extract(v19, 0, Width::new(32));
             st.set_gpr(b, 0, v26, false, None);
             st.set_gpr(b, 2, v27, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::CF);
             st.set(b, regs::CF, v28, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::OF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -96422,23 +101974,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v27 = b.extract(v19, 0, Width::new(32));
             st.set_gpr(b, 0, v26, false, None);
             st.set_gpr(b, 2, v27, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::CF);
             st.set(b, regs::CF, v28, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::OF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -96472,23 +102018,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v27 = b.extract(v19, 0, Width::new(32));
             st.set_gpr(b, 0, v26, false, None);
             st.set_gpr(b, 2, v27, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::CF);
             st.set(b, regs::CF, v28, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::OF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -96522,23 +102062,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v27 = b.extract(v19, 0, Width::new(32));
             st.set_gpr(b, 0, v26, false, None);
             st.set_gpr(b, 2, v27, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::CF);
             st.set(b, regs::CF, v28, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::OF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -97962,17 +103496,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -98004,17 +103534,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -98046,17 +103572,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -98088,17 +103610,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -98130,17 +103648,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -98172,17 +103686,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -98214,17 +103724,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -98256,17 +103762,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -98301,17 +103803,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -98346,17 +103844,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -98391,17 +103885,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -98436,17 +103926,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -98481,17 +103967,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -98526,17 +104008,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -98571,17 +104049,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -98616,17 +104090,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -98661,23 +104131,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -98712,23 +104176,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -98763,23 +104221,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -98814,23 +104266,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -98865,23 +104311,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -98916,23 +104356,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -98967,23 +104401,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -99018,23 +104446,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -99071,23 +104493,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(16));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -99124,23 +104540,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(16));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -99177,23 +104587,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(16));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -99230,23 +104634,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(16));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -99283,23 +104681,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(16));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -99336,23 +104728,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(16));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -99389,23 +104775,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(16));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -99442,23 +104822,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(16));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -100882,17 +106256,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -100924,17 +106294,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -100966,17 +106332,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -101008,17 +106370,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -101050,17 +106408,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -101092,17 +106446,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -101134,17 +106484,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -101176,17 +106522,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -101221,17 +106563,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -101266,17 +106604,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -101311,17 +106645,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -101356,17 +106686,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -101401,17 +106727,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -101446,17 +106768,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -101491,17 +106809,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -101536,17 +106850,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -101581,23 +106891,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -101632,23 +106936,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -101683,23 +106981,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -101734,23 +107026,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -101785,23 +107071,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -101836,23 +107116,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -101887,23 +107161,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -101938,23 +107206,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -101991,23 +107253,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(16));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -102044,23 +107300,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(16));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -102097,23 +107347,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(16));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -102150,23 +107394,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(16));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -102203,23 +107441,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(16));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -102256,23 +107488,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(16));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -102309,23 +107535,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(16));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -102362,23 +107582,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(16));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -103802,17 +109016,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -103844,17 +109054,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -103886,17 +109092,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -103928,17 +109130,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -103970,17 +109168,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -104012,17 +109206,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -104054,17 +109244,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -104096,17 +109282,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v25, None);
             let v26 = st.get(b, regs::CF);
             st.set(b, regs::OF, v26, None);
-            st.unmeasured("exec_mul#0")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::SF);
             st.set(b, regs::SF, v27, None);
-            st.unmeasured("exec_mul#1")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v28, None);
-            st.unmeasured("exec_mul#2")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::AF);
             st.set(b, regs::AF, v29, None);
-            st.unmeasured("exec_mul#3")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::PF);
             st.set(b, regs::PF, v30, None);
             Ok(())
         }
@@ -104141,17 +109323,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -104186,17 +109364,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -104231,17 +109405,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -104276,17 +109446,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -104321,17 +109487,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -104366,17 +109528,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -104411,17 +109569,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -104456,17 +109610,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v28, None);
             let v29 = st.get(b, regs::CF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = st.get(b, regs::SF);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::AF);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::PF);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -104501,23 +109651,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -104552,23 +109696,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -104603,23 +109741,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -104654,23 +109786,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -104705,23 +109831,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -104756,23 +109876,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -104807,23 +109921,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -104858,23 +109966,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v31 = b.extract(v26, 0, Width::new(16));
             st.set_gpr(b, 0, v30, false, None);
             st.set_gpr(b, 2, v31, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = st.get(b, regs::CF);
             st.set(b, regs::CF, v32, None);
-            st.unmeasured("exec_div#1")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = st.get(b, regs::OF);
             st.set(b, regs::OF, v33, None);
-            st.unmeasured("exec_div#2")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v34, None);
-            st.unmeasured("exec_div#3")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v35, None);
-            st.unmeasured("exec_div#4")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v36, None);
-            st.unmeasured("exec_div#5")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v37, None);
             Ok(())
         }
@@ -104911,23 +110013,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(16));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -104964,23 +110060,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(16));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -105017,23 +110107,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(16));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -105070,23 +110154,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(16));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -105123,23 +110201,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(16));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -105176,23 +110248,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(16));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -105229,23 +110295,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(16));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -105282,23 +110342,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v33 = b.extract(v25, 0, Width::new(16));
             st.set_gpr(b, 0, v32, false, None);
             st.set_gpr(b, 2, v33, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v34 = st.undefined(b, 1);
+            let v34 = st.get(b, regs::CF);
             st.set(b, regs::CF, v34, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v35 = st.undefined(b, 1);
+            let v35 = st.get(b, regs::OF);
             st.set(b, regs::OF, v35, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v36 = st.undefined(b, 1);
+            let v36 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v36, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v37 = st.undefined(b, 1);
+            let v37 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v37, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v38 = st.undefined(b, 1);
+            let v38 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v38, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v39 = st.undefined(b, 1);
+            let v39 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v39, None);
             Ok(())
         }
@@ -106575,17 +111629,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v19, None);
             let v20 = st.get(b, regs::CF);
             st.set(b, regs::OF, v20, None);
-            st.unmeasured("exec_mul#0")?;
-            let v21 = st.undefined(b, 1);
+            let v21 = st.get(b, regs::SF);
             st.set(b, regs::SF, v21, None);
-            st.unmeasured("exec_mul#1")?;
-            let v22 = st.undefined(b, 1);
+            let v22 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v22, None);
-            st.unmeasured("exec_mul#2")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::AF);
             st.set(b, regs::AF, v23, None);
-            st.unmeasured("exec_mul#3")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::PF);
             st.set(b, regs::PF, v24, None);
             Ok(())
         }
@@ -106614,17 +111664,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v19, None);
             let v20 = st.get(b, regs::CF);
             st.set(b, regs::OF, v20, None);
-            st.unmeasured("exec_mul#0")?;
-            let v21 = st.undefined(b, 1);
+            let v21 = st.get(b, regs::SF);
             st.set(b, regs::SF, v21, None);
-            st.unmeasured("exec_mul#1")?;
-            let v22 = st.undefined(b, 1);
+            let v22 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v22, None);
-            st.unmeasured("exec_mul#2")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::AF);
             st.set(b, regs::AF, v23, None);
-            st.unmeasured("exec_mul#3")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::PF);
             st.set(b, regs::PF, v24, None);
             Ok(())
         }
@@ -106653,17 +111699,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v19, None);
             let v20 = st.get(b, regs::CF);
             st.set(b, regs::OF, v20, None);
-            st.unmeasured("exec_mul#0")?;
-            let v21 = st.undefined(b, 1);
+            let v21 = st.get(b, regs::SF);
             st.set(b, regs::SF, v21, None);
-            st.unmeasured("exec_mul#1")?;
-            let v22 = st.undefined(b, 1);
+            let v22 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v22, None);
-            st.unmeasured("exec_mul#2")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::AF);
             st.set(b, regs::AF, v23, None);
-            st.unmeasured("exec_mul#3")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::PF);
             st.set(b, regs::PF, v24, None);
             Ok(())
         }
@@ -106692,17 +111734,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v19, None);
             let v20 = st.get(b, regs::CF);
             st.set(b, regs::OF, v20, None);
-            st.unmeasured("exec_mul#0")?;
-            let v21 = st.undefined(b, 1);
+            let v21 = st.get(b, regs::SF);
             st.set(b, regs::SF, v21, None);
-            st.unmeasured("exec_mul#1")?;
-            let v22 = st.undefined(b, 1);
+            let v22 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v22, None);
-            st.unmeasured("exec_mul#2")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::AF);
             st.set(b, regs::AF, v23, None);
-            st.unmeasured("exec_mul#3")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::PF);
             st.set(b, regs::PF, v24, None);
             Ok(())
         }
@@ -106731,17 +111769,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v19, None);
             let v20 = st.get(b, regs::CF);
             st.set(b, regs::OF, v20, None);
-            st.unmeasured("exec_mul#0")?;
-            let v21 = st.undefined(b, 1);
+            let v21 = st.get(b, regs::SF);
             st.set(b, regs::SF, v21, None);
-            st.unmeasured("exec_mul#1")?;
-            let v22 = st.undefined(b, 1);
+            let v22 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v22, None);
-            st.unmeasured("exec_mul#2")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::AF);
             st.set(b, regs::AF, v23, None);
-            st.unmeasured("exec_mul#3")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::PF);
             st.set(b, regs::PF, v24, None);
             Ok(())
         }
@@ -106770,17 +111804,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v19, None);
             let v20 = st.get(b, regs::CF);
             st.set(b, regs::OF, v20, None);
-            st.unmeasured("exec_mul#0")?;
-            let v21 = st.undefined(b, 1);
+            let v21 = st.get(b, regs::SF);
             st.set(b, regs::SF, v21, None);
-            st.unmeasured("exec_mul#1")?;
-            let v22 = st.undefined(b, 1);
+            let v22 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v22, None);
-            st.unmeasured("exec_mul#2")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::AF);
             st.set(b, regs::AF, v23, None);
-            st.unmeasured("exec_mul#3")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::PF);
             st.set(b, regs::PF, v24, None);
             Ok(())
         }
@@ -106809,17 +111839,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v19, None);
             let v20 = st.get(b, regs::CF);
             st.set(b, regs::OF, v20, None);
-            st.unmeasured("exec_mul#0")?;
-            let v21 = st.undefined(b, 1);
+            let v21 = st.get(b, regs::SF);
             st.set(b, regs::SF, v21, None);
-            st.unmeasured("exec_mul#1")?;
-            let v22 = st.undefined(b, 1);
+            let v22 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v22, None);
-            st.unmeasured("exec_mul#2")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::AF);
             st.set(b, regs::AF, v23, None);
-            st.unmeasured("exec_mul#3")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::PF);
             st.set(b, regs::PF, v24, None);
             Ok(())
         }
@@ -106848,17 +111874,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v19, None);
             let v20 = st.get(b, regs::CF);
             st.set(b, regs::OF, v20, None);
-            st.unmeasured("exec_mul#0")?;
-            let v21 = st.undefined(b, 1);
+            let v21 = st.get(b, regs::SF);
             st.set(b, regs::SF, v21, None);
-            st.unmeasured("exec_mul#1")?;
-            let v22 = st.undefined(b, 1);
+            let v22 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v22, None);
-            st.unmeasured("exec_mul#2")?;
-            let v23 = st.undefined(b, 1);
+            let v23 = st.get(b, regs::AF);
             st.set(b, regs::AF, v23, None);
-            st.unmeasured("exec_mul#3")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::PF);
             st.set(b, regs::PF, v24, None);
             Ok(())
         }
@@ -106890,17 +111912,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v22, None);
             let v23 = st.get(b, regs::CF);
             st.set(b, regs::OF, v23, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::SF);
             st.set(b, regs::SF, v24, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v25 = st.undefined(b, 1);
+            let v25 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v25, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::AF);
             st.set(b, regs::AF, v26, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::PF);
             st.set(b, regs::PF, v27, None);
             Ok(())
         }
@@ -106932,17 +111950,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v22, None);
             let v23 = st.get(b, regs::CF);
             st.set(b, regs::OF, v23, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::SF);
             st.set(b, regs::SF, v24, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v25 = st.undefined(b, 1);
+            let v25 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v25, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::AF);
             st.set(b, regs::AF, v26, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::PF);
             st.set(b, regs::PF, v27, None);
             Ok(())
         }
@@ -106974,17 +111988,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v22, None);
             let v23 = st.get(b, regs::CF);
             st.set(b, regs::OF, v23, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::SF);
             st.set(b, regs::SF, v24, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v25 = st.undefined(b, 1);
+            let v25 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v25, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::AF);
             st.set(b, regs::AF, v26, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::PF);
             st.set(b, regs::PF, v27, None);
             Ok(())
         }
@@ -107016,17 +112026,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v22, None);
             let v23 = st.get(b, regs::CF);
             st.set(b, regs::OF, v23, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::SF);
             st.set(b, regs::SF, v24, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v25 = st.undefined(b, 1);
+            let v25 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v25, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::AF);
             st.set(b, regs::AF, v26, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::PF);
             st.set(b, regs::PF, v27, None);
             Ok(())
         }
@@ -107058,17 +112064,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v22, None);
             let v23 = st.get(b, regs::CF);
             st.set(b, regs::OF, v23, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::SF);
             st.set(b, regs::SF, v24, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v25 = st.undefined(b, 1);
+            let v25 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v25, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::AF);
             st.set(b, regs::AF, v26, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::PF);
             st.set(b, regs::PF, v27, None);
             Ok(())
         }
@@ -107100,17 +112102,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v22, None);
             let v23 = st.get(b, regs::CF);
             st.set(b, regs::OF, v23, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::SF);
             st.set(b, regs::SF, v24, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v25 = st.undefined(b, 1);
+            let v25 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v25, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::AF);
             st.set(b, regs::AF, v26, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::PF);
             st.set(b, regs::PF, v27, None);
             Ok(())
         }
@@ -107142,17 +112140,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v22, None);
             let v23 = st.get(b, regs::CF);
             st.set(b, regs::OF, v23, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::SF);
             st.set(b, regs::SF, v24, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v25 = st.undefined(b, 1);
+            let v25 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v25, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::AF);
             st.set(b, regs::AF, v26, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::PF);
             st.set(b, regs::PF, v27, None);
             Ok(())
         }
@@ -107184,17 +112178,13 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             st.set(b, regs::CF, v22, None);
             let v23 = st.get(b, regs::CF);
             st.set(b, regs::OF, v23, None);
-            st.unmeasured("exec_imul_1#0")?;
-            let v24 = st.undefined(b, 1);
+            let v24 = st.get(b, regs::SF);
             st.set(b, regs::SF, v24, None);
-            st.unmeasured("exec_imul_1#1")?;
-            let v25 = st.undefined(b, 1);
+            let v25 = st.get(b, regs::ZF);
             st.set(b, regs::ZF, v25, None);
-            st.unmeasured("exec_imul_1#2")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::AF);
             st.set(b, regs::AF, v26, None);
-            st.unmeasured("exec_imul_1#3")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::PF);
             st.set(b, regs::PF, v27, None);
             Ok(())
         }
@@ -107226,23 +112216,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v25 = b.extract(v20, 0, Width::new(16));
             st.set_gpr(b, 0, v24, false, None);
             st.set_gpr(b, 2, v25, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::CF);
             st.set(b, regs::CF, v26, None);
-            st.unmeasured("exec_div#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::OF);
             st.set(b, regs::OF, v27, None);
-            st.unmeasured("exec_div#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v28, None);
-            st.unmeasured("exec_div#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v29, None);
-            st.unmeasured("exec_div#4")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v30, None);
-            st.unmeasured("exec_div#5")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v31, None);
             Ok(())
         }
@@ -107274,23 +112258,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v25 = b.extract(v20, 0, Width::new(16));
             st.set_gpr(b, 0, v24, false, None);
             st.set_gpr(b, 2, v25, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::CF);
             st.set(b, regs::CF, v26, None);
-            st.unmeasured("exec_div#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::OF);
             st.set(b, regs::OF, v27, None);
-            st.unmeasured("exec_div#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v28, None);
-            st.unmeasured("exec_div#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v29, None);
-            st.unmeasured("exec_div#4")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v30, None);
-            st.unmeasured("exec_div#5")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v31, None);
             Ok(())
         }
@@ -107322,23 +112300,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v25 = b.extract(v20, 0, Width::new(16));
             st.set_gpr(b, 0, v24, false, None);
             st.set_gpr(b, 2, v25, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::CF);
             st.set(b, regs::CF, v26, None);
-            st.unmeasured("exec_div#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::OF);
             st.set(b, regs::OF, v27, None);
-            st.unmeasured("exec_div#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v28, None);
-            st.unmeasured("exec_div#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v29, None);
-            st.unmeasured("exec_div#4")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v30, None);
-            st.unmeasured("exec_div#5")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v31, None);
             Ok(())
         }
@@ -107370,23 +112342,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v25 = b.extract(v20, 0, Width::new(16));
             st.set_gpr(b, 0, v24, false, None);
             st.set_gpr(b, 2, v25, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::CF);
             st.set(b, regs::CF, v26, None);
-            st.unmeasured("exec_div#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::OF);
             st.set(b, regs::OF, v27, None);
-            st.unmeasured("exec_div#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v28, None);
-            st.unmeasured("exec_div#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v29, None);
-            st.unmeasured("exec_div#4")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v30, None);
-            st.unmeasured("exec_div#5")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v31, None);
             Ok(())
         }
@@ -107418,23 +112384,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v25 = b.extract(v20, 0, Width::new(16));
             st.set_gpr(b, 0, v24, false, None);
             st.set_gpr(b, 2, v25, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::CF);
             st.set(b, regs::CF, v26, None);
-            st.unmeasured("exec_div#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::OF);
             st.set(b, regs::OF, v27, None);
-            st.unmeasured("exec_div#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v28, None);
-            st.unmeasured("exec_div#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v29, None);
-            st.unmeasured("exec_div#4")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v30, None);
-            st.unmeasured("exec_div#5")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v31, None);
             Ok(())
         }
@@ -107466,23 +112426,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v25 = b.extract(v20, 0, Width::new(16));
             st.set_gpr(b, 0, v24, false, None);
             st.set_gpr(b, 2, v25, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::CF);
             st.set(b, regs::CF, v26, None);
-            st.unmeasured("exec_div#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::OF);
             st.set(b, regs::OF, v27, None);
-            st.unmeasured("exec_div#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v28, None);
-            st.unmeasured("exec_div#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v29, None);
-            st.unmeasured("exec_div#4")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v30, None);
-            st.unmeasured("exec_div#5")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v31, None);
             Ok(())
         }
@@ -107514,23 +112468,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v25 = b.extract(v20, 0, Width::new(16));
             st.set_gpr(b, 0, v24, false, None);
             st.set_gpr(b, 2, v25, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::CF);
             st.set(b, regs::CF, v26, None);
-            st.unmeasured("exec_div#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::OF);
             st.set(b, regs::OF, v27, None);
-            st.unmeasured("exec_div#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v28, None);
-            st.unmeasured("exec_div#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v29, None);
-            st.unmeasured("exec_div#4")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v30, None);
-            st.unmeasured("exec_div#5")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v31, None);
             Ok(())
         }
@@ -107562,23 +112510,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v25 = b.extract(v20, 0, Width::new(16));
             st.set_gpr(b, 0, v24, false, None);
             st.set_gpr(b, 2, v25, false, None);
-            st.unmeasured("exec_div#0")?;
-            let v26 = st.undefined(b, 1);
+            let v26 = st.get(b, regs::CF);
             st.set(b, regs::CF, v26, None);
-            st.unmeasured("exec_div#1")?;
-            let v27 = st.undefined(b, 1);
+            let v27 = st.get(b, regs::OF);
             st.set(b, regs::OF, v27, None);
-            st.unmeasured("exec_div#2")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v28, None);
-            st.unmeasured("exec_div#3")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v29, None);
-            st.unmeasured("exec_div#4")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v30, None);
-            st.unmeasured("exec_div#5")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v31, None);
             Ok(())
         }
@@ -107612,23 +112554,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v27 = b.extract(v19, 0, Width::new(16));
             st.set_gpr(b, 0, v26, false, None);
             st.set_gpr(b, 2, v27, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::CF);
             st.set(b, regs::CF, v28, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::OF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -107662,23 +112598,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v27 = b.extract(v19, 0, Width::new(16));
             st.set_gpr(b, 0, v26, false, None);
             st.set_gpr(b, 2, v27, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::CF);
             st.set(b, regs::CF, v28, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::OF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -107712,23 +112642,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v27 = b.extract(v19, 0, Width::new(16));
             st.set_gpr(b, 0, v26, false, None);
             st.set_gpr(b, 2, v27, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::CF);
             st.set(b, regs::CF, v28, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::OF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -107762,23 +112686,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v27 = b.extract(v19, 0, Width::new(16));
             st.set_gpr(b, 0, v26, false, None);
             st.set_gpr(b, 2, v27, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::CF);
             st.set(b, regs::CF, v28, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::OF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -107812,23 +112730,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v27 = b.extract(v19, 0, Width::new(16));
             st.set_gpr(b, 0, v26, false, None);
             st.set_gpr(b, 2, v27, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::CF);
             st.set(b, regs::CF, v28, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::OF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -107862,23 +112774,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v27 = b.extract(v19, 0, Width::new(16));
             st.set_gpr(b, 0, v26, false, None);
             st.set_gpr(b, 2, v27, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::CF);
             st.set(b, regs::CF, v28, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::OF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -107912,23 +112818,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v27 = b.extract(v19, 0, Width::new(16));
             st.set_gpr(b, 0, v26, false, None);
             st.set_gpr(b, 2, v27, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::CF);
             st.set(b, regs::CF, v28, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::OF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }
@@ -107962,23 +112862,17 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             let v27 = b.extract(v19, 0, Width::new(16));
             st.set_gpr(b, 0, v26, false, None);
             st.set_gpr(b, 2, v27, false, None);
-            st.unmeasured("exec_idiv#0")?;
-            let v28 = st.undefined(b, 1);
+            let v28 = st.get(b, regs::CF);
             st.set(b, regs::CF, v28, None);
-            st.unmeasured("exec_idiv#1")?;
-            let v29 = st.undefined(b, 1);
+            let v29 = st.get(b, regs::OF);
             st.set(b, regs::OF, v29, None);
-            st.unmeasured("exec_idiv#2")?;
-            let v30 = st.undefined(b, 1);
+            let v30 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::SF, v30, None);
-            st.unmeasured("exec_idiv#3")?;
-            let v31 = st.undefined(b, 1);
+            let v31 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::ZF, v31, None);
-            st.unmeasured("exec_idiv#4")?;
-            let v32 = st.undefined(b, 1);
+            let v32 = b.konst(Width::new(1), 0x1);
             st.set(b, regs::AF, v32, None);
-            st.unmeasured("exec_idiv#5")?;
-            let v33 = st.undefined(b, 1);
+            let v33 = b.konst(Width::new(1), 0x0);
             st.set(b, regs::PF, v33, None);
             Ok(())
         }

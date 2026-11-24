@@ -134,6 +134,7 @@ fn load(lib: &str, dir: &str) -> Result<Model, String> {
 
 fn one(m: &Model, o: &Op) -> Result<stage::Template, String> {
     MAP.with(|c| c.set(o.map));
+    cut::OPNAME.with(|n| *n.borrow_mut() = o.name());
     stage::template::<X86>(m, o)
 }
 
