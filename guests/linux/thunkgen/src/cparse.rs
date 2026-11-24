@@ -557,6 +557,16 @@ pub fn parse(json: &str, own: &[String]) -> Result<Api, Error> {
                 }
                 b.api.typedefs.insert(name, t);
             }
+            "VarDecl" if n.storage.as_deref() == Some("extern") => {
+                let file = files.get(&(n as *const Node)).cloned().unwrap_or_default();
+                let name = n.name.clone().unwrap_or_default();
+                if own.iter().any(|o| file.starts_with(o.as_str()))
+                    && !b.api.vars.iter().any(|(v, _)| *v == name)
+                {
+                    let ty = b.spelled(n.qual());
+                    b.api.vars.push((name, ty));
+                }
+            }
             "FunctionDecl" => {
                 let file = files.get(&(n as *const Node)).cloned().unwrap_or_default();
                 if !own.iter().any(|o| file.starts_with(o.as_str())) {

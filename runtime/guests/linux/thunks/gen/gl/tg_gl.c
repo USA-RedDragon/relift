@@ -561,10 +561,13 @@ static const char *const tg_gl_names[551] = {
 static void *tg_gl_fns[551];
 static pthread_once_t tg_gl_once = PTHREAD_ONCE_INIT;
 
+static void tg_gl_bind_data(void);
+
 static void tg_gl_bind(void)
 {
     for (uint32_t i = 0; i < 551; i++)
         tg_gl_fns[i] = tg_dlsym("libGL.so.1", tg_gl_names[i], "glXGetProcAddressARB");
+    tg_gl_bind_data();
 }
 
 static void *tg_gl_host(uint32_t i, const char *name)
@@ -8340,6 +8343,23 @@ static uint64_t tgt_glWindowPos3sv(rl_ctx *c, uint8_t *mem)
     return tg_end(k, 0);
 }
 
+static tg_data tg_gl_data[] = {{NULL, 0, 0}};
+static const uint8_t *tg_gl_dataptr[1];
+
+/** @brief Copies the exported variables to their guest copies. */
+static void tg_gl_sync(void)
+{
+    tg_call kk = {0}, *k = &kk;
+    k->mem = tg_mem_base();
+    (void)k;
+}
+
+static void tg_gl_bind_data(void)
+{
+    (void)tg_gl_sync;
+    (void)tg_gl_dataptr;
+}
+
 static const tg_fn tg_gl_table[] = {
     {"glAccum", tgt_glAccum},
     {"glActiveTexture", tgt_glActiveTexture},
@@ -8896,4 +8916,9 @@ static const tg_fn tg_gl_table[] = {
 
 static const char *const tg_gl_lifted[] = {NULL};
 
-const tg_lib tg_lib_gl = {"libGL.so.1", 551, tg_gl_table, 0, tg_gl_lifted};
+static void tg_gl_load(void)
+{
+    pthread_once(&tg_gl_once, tg_gl_bind);
+}
+
+const tg_lib tg_lib_gl = {"libGL.so.1", 551, tg_gl_table, 0, tg_gl_lifted, 0, tg_gl_data, tg_gl_load};

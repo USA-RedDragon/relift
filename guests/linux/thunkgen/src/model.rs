@@ -255,6 +255,9 @@ pub struct Api {
     pub typedefs: BTreeMap<String, Ty>,
     /// The functions declared in the library's own headers, in order.
     pub funcs: Vec<Func>,
+    /// The variables the library's own headers declare `extern`, in order:
+    /// name and type.
+    pub vars: Vec<(String, Ty)>,
 }
 
 impl Api {
