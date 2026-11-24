@@ -171,6 +171,13 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-rtcode",
+        why: "code written at run time: decodes through a CPU frontend into the IR and runs it with the reference interpreter; knows no CPU and no guest",
+        normal: &["relift-guest", "relift-ir"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-emit",
         why: "IR to C per host target; knows no CPU and no guest",
         normal: &["relift-guest", "relift-host", "relift-ir", "relift-proc"],
