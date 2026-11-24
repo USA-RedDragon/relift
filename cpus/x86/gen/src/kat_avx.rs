@@ -97,6 +97,13 @@ impl Rng {
     }
 }
 
+impl Form {
+    /// The bytes and the number of immediate bytes drawn after them.
+    pub fn parts(&self) -> (&[u8], usize) {
+        (&self.bytes, self.imm)
+    }
+}
+
 /// One instruction form: its bytes and `imm` immediate bytes drawn after.
 pub struct Form {
     bytes: Vec<u8>,
