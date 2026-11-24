@@ -208,14 +208,14 @@ public class MainActivity extends SDLActivity implements Runnable, OnBackInvoked
         Drivers d = drivers != null ? drivers : new Drivers(this);
         installGpuDriver(d, getIntent().getStringExtra("relift_gpu_driver_install"));
         ArrayList<String> args = new ArrayList<>();
+        // The player's choice is the setting video.gpu_driver in the runtime's settings file, which the runtime
+        // reads itself; the test hook relift_gpu_driver overrides it for one run.
         String driver = getIntent().getStringExtra("relift_gpu_driver");
-        if (driver == null || driver.trim().isEmpty()) {
-            driver = d.choice();
-        } else {
+        if (driver != null && !driver.trim().isEmpty()) {
             d.setChoice(driver.trim());
+            args.add("--relift-set");
+            args.add("video.gpu_driver=" + driver.trim());
         }
-        args.add("--relift-set");
-        args.add("video.gpu_driver=" + driver.trim());
         Maths maths = new Maths(this);
         String math = getIntent().getStringExtra("relift_gpu_math");
         if (math != null && !math.trim().isEmpty()) {

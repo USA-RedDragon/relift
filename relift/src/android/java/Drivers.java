@@ -95,13 +95,24 @@ final class Drivers {
     final Context ctx;
     final File root;
     final SharedPreferences prefs;
+    final SettingsFile settings;
     final List<Catalog.Entry> catalog;
+
+    /** The setting that holds the choice (runtime/core/settings.c): "system" or a package's folder name. */
+    static final String KEY = "video.gpu_driver";
 
     Drivers(Context ctx) {
         this.ctx = ctx;
         this.root = new File(ctx.getFilesDir(), "gpu_drivers");
         this.prefs = ctx.getSharedPreferences("gpu_drivers", Context.MODE_PRIVATE);
+        this.settings = SettingsFile.in(ctx.getFilesDir());
         this.catalog = Catalog.load(ctx);
+        try {
+            settings.adopt(KEY, prefs.getString("choice", null), SYSTEM);
+            prefs.edit().remove("choice").commit();
+        } catch (java.io.IOException e) {
+            Log.w(TAG, "the GPU driver choice could not be moved into " + settings.file + ": " + e);
+        }
     }
 
     /** A package that is a file of the list shows the list's name, version and author. */
@@ -172,13 +183,19 @@ final class Drivers {
         return p;
     }
 
-    /** This game's choice: SYSTEM or the folder name of an added package. */
+    /** This game's choice (the setting video.gpu_driver): SYSTEM or the folder name of an added package. */
     String choice() {
-        return prefs.getString("choice", SYSTEM);
+        String c = settings.string(KEY);
+        return c == null || c.isEmpty() ? SYSTEM : c;
     }
 
+    /** Sets the choice; SYSTEM (or null) puts the setting back to its default. */
     void setChoice(String dir) {
-        prefs.edit().putString("choice", dir == null ? SYSTEM : dir).commit();
+        try {
+            settings.putString(KEY, dir == null || SYSTEM.equals(dir) ? null : dir);
+        } catch (java.io.IOException e) {
+            Log.w(TAG, "the GPU driver choice could not be saved in " + settings.file + ": " + e);
+        }
     }
 
     /** The name a choice shows: the phone's own driver or the package's name. */

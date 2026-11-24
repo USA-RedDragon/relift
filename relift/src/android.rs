@@ -47,7 +47,7 @@ const ACTIVITY: &str = "dev.relift.app.MainActivity";
 
 /// The Java sources of the app, compiled into `classes.dex` with SDL3's
 /// own classes.
-const JAVA: [(&str, &str); 14] = [
+const JAVA: [(&str, &str); 15] = [
     (
         "MainActivity",
         include_str!("android/java/MainActivity.java"),
@@ -70,6 +70,10 @@ const JAVA: [(&str, &str); 14] = [
     (
         "DataActivity",
         include_str!("android/java/DataActivity.java"),
+    ),
+    (
+        "SettingsFile",
+        include_str!("android/java/SettingsFile.java"),
     ),
 ];
 
@@ -1143,6 +1147,19 @@ mod tests {
         );
         assert_eq!(target("android-x64").unwrap().abi, "x86_64");
         assert!(target("host").is_none());
+    }
+
+    #[test]
+    fn the_gpu_driver_choice_is_the_runtime_setting_in_its_settings_file() {
+        let find = |c: &str| JAVA.iter().find(|j| j.0 == c).unwrap().1;
+        let drivers = find("Drivers");
+        assert!(drivers.contains("static final String KEY = \"video.gpu_driver\";"));
+        assert!(drivers.contains("settings.string(KEY)"));
+        assert!(!drivers.contains("putString(\"choice\""));
+        let main = find("MainActivity");
+        let args = main.split("getArguments()").nth(1).unwrap();
+        assert!(!args.contains("d.choice()"));
+        assert!(find("SettingsFile").contains("\".local/share/relift/settings.json\""));
     }
 
     #[test]
