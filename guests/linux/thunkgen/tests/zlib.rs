@@ -8,7 +8,15 @@
 use std::path::{Path, PathBuf};
 
 use relift_linux_thunkgen::config::Config;
-use relift_linux_thunkgen::{Env, generate};
+use relift_linux_thunkgen::{Env, check_pins, generate};
+
+/// True when zig runs.
+fn have_zig(zig: &Path) -> bool {
+    relift_proc::command(zig)
+        .arg("version")
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
@@ -24,6 +32,14 @@ fn committed_sources_are_fresh() {
         include: std::env::var("RELIFT_THUNKGEN_INCLUDE").unwrap_or_else(|_| "/usr/include".into()),
         work: Path::new(env!("CARGO_TARGET_TMPDIR")).join("thunkgen-z"),
     };
+    if !have_zig(&env.zig) {
+        eprintln!("skipped: no zig");
+        return;
+    }
+    if let Err(e) = check_pins(&cfg, &env) {
+        eprintln!("skipped: {e}");
+        return;
+    }
     for f in generate(&cfg, &env).unwrap() {
         let path = root.join("runtime/guests/linux/thunks/gen/z").join(&f.name);
         let old = std::fs::read_to_string(&path).unwrap_or_default();
@@ -42,9 +58,15 @@ fn thunks_match_native_i386() {
         eprintln!("skipped: no i386 libz.so.1 under {lib32}");
         return;
     }
+    let zig = std::env::var_os("RELIFT_ZIG").map_or_else(|| PathBuf::from("zig"), PathBuf::from);
+    if !have_zig(&zig) {
+        eprintln!("skipped: no zig");
+        return;
+    }
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("thunkgen-zlib-check");
     let st = relift_proc::command(root().join("runtime/guests/linux/thunks/tests/zlib_check.sh"))
         .arg(&out)
+        .env("ZIG", &zig)
         .status()
         .unwrap();
     assert!(st.success(), "the thunks differ from native i386 zlib");

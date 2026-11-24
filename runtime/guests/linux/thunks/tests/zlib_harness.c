@@ -108,7 +108,7 @@ static uint32_t call(const char *name, const uint32_t *args, unsigned n)
         call(name, a_ + 1, sizeof a_ / 4 - 1);                                                     \
     })
 
-/* The i386 z_stream layout, written out independently of the generator. */
+/** @brief The i386 z_stream layout, written out independently of the generator. */
 #define ZS_SIZE 56u
 #define ZS_next_in 0
 #define ZS_avail_in 4
