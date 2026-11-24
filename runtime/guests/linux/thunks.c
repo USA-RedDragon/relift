@@ -21,9 +21,28 @@ static void heap_reset(void);
 
 static const tg_lib *lib_at(uint32_t i) { return ((const tg_lib *const *)lx.prog->thunk_libs)[i]; }
 
+/** @brief The slots handed out so far: the wrapped functions', then the ones tg_guest_slot gave. */
+static uint32_t slots_used;
+static rl_fn dynamic_fn[256];
+static uint32_t dynamic_at[256];
+static unsigned dynamic_n;
+static pthread_mutex_t slot_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/** @brief The guest address of symbol name of library soname in the program's symbol table, or 0. */
+static uint64_t sym_lookup(const char *soname, const char *name)
+{
+    const rl_linux_program *p = lx.prog;
+    for (uint32_t i = 0; i < p->sym_count; i++)
+        if (strcmp(p->syms[i].soname, soname) == 0 && strcmp(p->syms[i].name, name) == 0)
+            return p->syms[i].addr;
+    return 0;
+}
+
 int lx_thunks_init(void)
 {
     heap_reset();
+    slots_used = 0;
+    dynamic_n = 0;
     const rl_linux_program *p = lx.prog;
     uint32_t n = 0;
     for (uint32_t i = 0; i < p->thunk_lib_count; i++)
@@ -39,7 +58,46 @@ int lx_thunks_init(void)
             if (rl_dispatch_set(p->thunk_base + (uint64_t)SLOT_BYTES * n++, l->fns[j].thunk) != 0)
                 return -1;
     }
+    slots_used = n;
+    for (uint32_t i = 0; i < p->thunk_lib_count; i++) {
+        const tg_lib *l = lib_at(i);
+        for (uint32_t d = 0; d < l->data_count; d++) {
+            uint64_t at = sym_lookup(l->soname, l->data[d].name);
+            if (!at)
+                return -1;
+            l->data[d].at = (uint32_t)at;
+        }
+        if (l->bind)
+            l->bind();
+    }
     return 0;
+}
+
+uint32_t tg_guest_slot(rl_fn fn)
+{
+    const rl_linux_program *p = lx.prog;
+    uint32_t at = 0;
+    pthread_mutex_lock(&slot_lock);
+    for (unsigned i = 0; i < dynamic_n; i++)
+        if (dynamic_fn[i] == fn)
+            at = dynamic_at[i];
+    if (!at && dynamic_n < 256 && slots_used < p->thunk_slots) {
+        uint64_t a = p->thunk_base + (uint64_t)SLOT_BYTES * slots_used;
+        if (rl_dispatch_set(a, fn) == 0) {
+            slots_used++;
+            dynamic_fn[dynamic_n] = fn;
+            dynamic_at[dynamic_n++] = (uint32_t)a;
+            at = (uint32_t)a;
+        }
+    }
+    pthread_mutex_unlock(&slot_lock);
+    return at;
+}
+
+uint32_t tg_guest_symbol(const char *soname, const char *name)
+{
+    uint64_t a = lx_thunk_lookup(soname, name);
+    return (uint32_t)(a ? a : sym_lookup(soname, name));
 }
 
 static int by_name(const void *key, const void *elem) { return strcmp(key, ((const tg_fn *)elem)->name); }

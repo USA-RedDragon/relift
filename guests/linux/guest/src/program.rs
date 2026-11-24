@@ -22,6 +22,17 @@ pub const PIE_BASE: u64 = 0x4000_0000;
 /// segments far apart is refused instead of held in one block.
 pub const IMAGE_LIMIT: u64 = 1 << 30;
 
+/// A symbol of a split library that stays lifted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiftedSym {
+    /// The library's soname.
+    pub soname: String,
+    /// The symbol.
+    pub name: String,
+    /// Its guest address in the guest's copy of the library.
+    pub addr: u64,
+}
+
 /// The slots of the thunk window of an i386 program: one 16-byte slot per
 /// wrapped library function.
 pub const THUNK_SLOTS: u64 = 8192;
@@ -87,6 +98,13 @@ pub struct Program {
     /// The wrapped libraries in slot order: their tables are linked into
     /// the program, and each has a stub among the modules.
     pub wrapped: Vec<Wrapped>,
+    /// The names of split libraries that stay lifted, with the guest
+    /// address of each in the guest's own copy: what `tg_guest_symbol`
+    /// answers for them.
+    pub lifted: Vec<LiftedSym>,
+    /// The stub files the guest's loader preloads (`LD_PRELOAD`), ahead of
+    /// the real copies of the split libraries they override.
+    pub preload: Vec<String>,
     /// The kernel's `READ_IMPLIES_EXEC` personality (i386 only): the
     /// executable asks for an executable stack.
     pub read_implies_exec: bool,
@@ -227,10 +245,11 @@ pub fn place_with(
                     .map(|i| u32::try_from(thunks::slot_address(thunk, index + i)).unwrap_or(0))
                     .collect();
                 index += lib.functions.len();
+                let stub = lib.stub_soname();
                 queue.push_back(Input {
-                    name: lib.soname.clone(),
+                    name: stub.clone(),
                     role: Role::Library,
-                    paths: thunks::stub_paths(&lib.soname),
+                    paths: thunks::stub_paths(&stub),
                     bytes: thunks::stub_so(lib, &slots),
                 });
             }
@@ -254,6 +273,31 @@ pub fn place_with(
         });
     }
     let arch = arch.ok_or("no program to place")?;
+    let mut lifted = Vec::new();
+    let mut preload = Vec::new();
+    for lib in wrapped.iter().filter(|l| l.split()) {
+        let real = out.iter().find(|m| m.name == lib.soname).ok_or_else(|| {
+            format!(
+                "{}: the guest's own copy is not among the files",
+                lib.soname
+            )
+        })?;
+        for name in &lib.lifted {
+            let sym = real
+                .object
+                .exports()
+                .find(|e| &e.name == name)
+                .ok_or_else(|| {
+                    format!("{}: the guest's copy does not export {name}", lib.soname)
+                })?;
+            lifted.push(LiftedSym {
+                soname: lib.soname.clone(),
+                name: name.clone(),
+                addr: sym.value,
+            });
+        }
+        preload.push(thunks::stub_paths(&lib.stub_soname()).remove(0));
+    }
     if arch != Arch::I386 && !wrapped.is_empty() {
         return Err("wrapped libraries are for i386 programs".into());
     }
@@ -268,6 +312,8 @@ pub fn place_with(
         vdso_base,
         thunk_base,
         wrapped: wrapped.to_vec(),
+        lifted,
+        preload,
         read_implies_exec,
         modules: out,
         data,
@@ -481,6 +527,19 @@ pub fn program_c(
         }
         t.push_str(" };\n");
     }
+    if !program.lifted.is_empty() {
+        t.push_str("static const rl_linux_sym lifted_syms[] = {\n");
+        for s in &program.lifted {
+            let _ = writeln!(
+                t,
+                "    {{ {}, {}, UINT64_C({:#x}) }},",
+                c_string(&s.soname),
+                c_string(&s.name),
+                s.addr
+            );
+        }
+        t.push_str("};\n");
+    }
     for u in units {
         let _ = writeln!(t, "extern const rl_unit {u};");
     }
@@ -594,7 +653,7 @@ pub fn program_c(
     };
     let _ = write!(
         t,
-        "}};\nstatic const uint8_t image_id[32] = {{ {} }};\nconst rl_linux_program rl_program = {{\n    .name = {},\n    .exec_path = {},\n    .modules = modules,\n    .module_count = {}u,\n    .code_lo = UINT64_C({:#x}),\n    .code_hi = UINT64_C({:#x}),\n    .stack_size = UINT64_C({:#x}),\n    .hwcap = UINT64_C({:#x}),\n    .hwcap2 = UINT64_C({:#x}),\n    .units = static_units,\n    .unit_count = {}u,\n    .image_id = image_id,\n    .code_maps = code_maps,\n    .code_map_count = {}u,\n    .root = {},\n    .vdso_base = UINT64_C({:#x}),\n    .thunk_base = UINT64_C({:#x}),\n    .thunk_slots = {}u,\n{}    .read_implies_exec = {},\n}};\nRL_TEXT_BOUNDS_DEFINE()\nint main(int argc, char **argv)\n{{\n{}    return rl_linux_main(&rl_program, argc, argv);\n}}\n",
+        "}};\nstatic const uint8_t image_id[32] = {{ {} }};\nconst rl_linux_program rl_program = {{\n    .name = {},\n    .exec_path = {},\n    .modules = modules,\n    .module_count = {}u,\n    .code_lo = UINT64_C({:#x}),\n    .code_hi = UINT64_C({:#x}),\n    .stack_size = UINT64_C({:#x}),\n    .hwcap = UINT64_C({:#x}),\n    .hwcap2 = UINT64_C({:#x}),\n    .units = static_units,\n    .unit_count = {}u,\n    .image_id = image_id,\n    .code_maps = code_maps,\n    .code_map_count = {}u,\n    .root = {},\n    .vdso_base = UINT64_C({:#x}),\n    .thunk_base = UINT64_C({:#x}),\n    .thunk_slots = {}u,\n{}{}    .read_implies_exec = {},\n}};\nRL_TEXT_BOUNDS_DEFINE()\nint main(int argc, char **argv)\n{{\n{}    return rl_linux_main(&rl_program, argc, argv);\n}}\n",
         id.join(", "),
         c_string(modules.first().map_or("program", |m| m.name.as_str())),
         c_string(exec_path),
@@ -617,6 +676,18 @@ pub fn program_c(
         vdso,
         thunk,
         if thunk == 0 { 0 } else { THUNK_SLOTS },
+        if program.lifted.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "    .syms = lifted_syms,\n    .sym_count = {}u,\n",
+                program.lifted.len()
+            )
+        } + &if program.preload.is_empty() {
+            String::new()
+        } else {
+            format!("    .preload = {},\n", c_string(&program.preload.join(" ")))
+        },
         if program.wrapped.is_empty() {
             String::new()
         } else {
@@ -733,6 +804,7 @@ mod tests {
             name: "z".into(),
             soname: "libz.so.1".into(),
             functions: ["adler32", "crc32"].map(String::from).into(),
+            lifted: Vec::new(),
         }
     }
 
@@ -787,9 +859,90 @@ mod tests {
             name: "big".into(),
             soname: "libbig.so.1".into(),
             functions: (0..=THUNK_SLOTS).map(|i| format!("f{i}")).collect(),
+            lifted: Vec::new(),
         };
         let e = place_with(vec![input("tiny", Role::Main, TINY32)], Vec::new(), &[big])
             .expect_err("too many");
         assert!(e.contains("slots"), "{e}");
+    }
+
+    fn split() -> Wrapped {
+        Wrapped {
+            name: "d".into(),
+            soname: "dso32.so".into(),
+            functions: vec!["wrapped_fn".into()],
+            lifted: vec!["api".into()],
+        }
+    }
+
+    fn split_program() -> Program {
+        let dso = include_bytes!("../../../../core/objfile/tests/fixtures/elf32/dso32.so");
+        place_with(
+            vec![
+                input("tiny", Role::Main, TINY32),
+                input("dso32.so", Role::Library, dso),
+            ],
+            Vec::new(),
+            &[split()],
+        )
+        .expect("places")
+    }
+
+    #[test]
+    fn a_split_library_keeps_its_own_copy_and_gets_a_preloaded_stub_of_the_wrapped_names() {
+        let p = split_program();
+        let names: Vec<_> = p.modules.iter().map(|m| m.name.as_str()).collect();
+        assert_eq!(names, ["tiny", "dso32.so", "relift-thunks-d.so"]);
+        let stub = &p.modules[2];
+        let exported: Vec<_> = stub.object.exports().map(|e| e.name.clone()).collect();
+        assert_eq!(exported, ["wrapped_fn"]);
+        assert_eq!(
+            stub.object
+                .dynamic
+                .as_ref()
+                .and_then(|d| d.soname.clone())
+                .as_deref(),
+            Some("relift-thunks-d.so")
+        );
+        assert_eq!(p.preload, ["/lib/relift-thunks-d.so"]);
+        let api = p.modules[1]
+            .object
+            .exports()
+            .find(|e| e.name == "api")
+            .expect("exported");
+        assert_eq!(p.lifted.len(), 1);
+        assert_eq!(p.lifted[0].name, "api");
+        assert_eq!(p.lifted[0].addr, api.value);
+    }
+
+    #[test]
+    fn a_split_library_whose_copy_lacks_a_lifted_name_is_refused() {
+        let dso = include_bytes!("../../../../core/objfile/tests/fixtures/elf32/dso32.so");
+        let mut w = split();
+        w.lifted = vec!["nonexistent".into()];
+        let e = place_with(
+            vec![
+                input("tiny", Role::Main, TINY32),
+                input("dso32.so", Role::Library, dso),
+            ],
+            Vec::new(),
+            &[w],
+        )
+        .expect_err("refused");
+        assert!(e.contains("nonexistent"), "{e}");
+    }
+
+    #[test]
+    fn the_program_description_lists_the_lifted_symbols_and_the_preload() {
+        let p = split_program();
+        let c = program_c(&p, "/tiny", (&[], &[]), [0; 32], false);
+        assert!(c.contains("static const rl_linux_sym lifted_syms[]"));
+        assert!(c.contains(&format!(
+            "\"dso32.so\", \"api\", UINT64_C({:#x})",
+            p.lifted[0].addr
+        )));
+        assert!(c.contains(".syms = lifted_syms"));
+        assert!(c.contains(".sym_count = 1u"));
+        assert!(c.contains(".preload = \"/lib/relift-thunks-d.so\""));
     }
 }

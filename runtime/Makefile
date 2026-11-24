@@ -429,6 +429,8 @@ $(LINUX_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(LINUX_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(LINUX_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 
+$(BUILD)/obj-i386/guests/linux/thunks/%.o: CFLAGS += -U_GNU_SOURCE
+
 $(LINUX_I386_OBJS) $(LINUX_I386_TEST_OBJS): $(BUILD)/obj-i386/%.o: %.c $(wildcard guests/linux/*.h) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(LINUX_I386_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
