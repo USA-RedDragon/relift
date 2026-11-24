@@ -4,6 +4,8 @@
  * host's descriptors and the system calls that use it.
  */
 #include "hostio.h"
+#include "alsa.h"
+#include "arch.h"
 #include "compat.h"
 #include "linux_priv.h"
 
@@ -1187,6 +1189,8 @@ static int64_t sys_ioctl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     int h = lx_host_fd((int)a[0]);
     if (h < 0)
         return -L_EBADF;
+    if (lx_arch_word == 4 && lx_alsa_request((uint32_t)a[1]))
+        return lx_alsa_ioctl(h, mem, (uint32_t)a[1], a[2]);
     switch ((uint32_t)a[1]) {
     case L_TIOCGWINSZ: {
         uint16_t ws[4];

@@ -536,6 +536,14 @@ int64_t hio_winsize(int fd, uint16_t ws[4])
     return 0;
 }
 
+int64_t hio_ioctl(int fd, unsigned long req, void *buf)
+{
+    (void)fd;
+    (void)req;
+    (void)buf;
+    return -L_ENOTTY;
+}
+
 int64_t hio_nread(int fd, int32_t *n)
 {
     HANDLE h = handle_of(fd);

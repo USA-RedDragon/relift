@@ -80,6 +80,8 @@ bool hio_isatty(int fd);
 int64_t hio_winsize(int fd, uint16_t ws[4]);
 /** @brief The bytes ready to read on the descriptor, FIONREAD. */
 int64_t hio_nread(int fd, int32_t *n);
+/** @brief ioctl(2) with a request number and buffer in the host's own layout; the result or -errno (-ENOTTY where the host has none). */
+int64_t hio_ioctl(int fd, unsigned long req, void *buf);
 /** @brief Sets or clears O_NONBLOCK on the descriptor. */
 int64_t hio_set_nonblock(int fd, bool on);
 /** @brief The status flags (O_APPEND, O_NONBLOCK) of the descriptor in Linux values. */

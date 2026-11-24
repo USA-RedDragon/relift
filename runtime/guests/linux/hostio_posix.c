@@ -312,6 +312,12 @@ int64_t hio_nread(int fd, int32_t *n)
     return 0;
 }
 
+int64_t hio_ioctl(int fd, unsigned long req, void *buf)
+{
+    int r = ioctl(fd, req, buf);
+    return r < 0 ? fail() : r;
+}
+
 int64_t hio_set_nonblock(int fd, bool on)
 {
     int f = fcntl(fd, F_GETFL);
