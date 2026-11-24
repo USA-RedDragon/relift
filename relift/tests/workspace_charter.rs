@@ -70,6 +70,7 @@ const NONE: &[&str] = &[];
 const STANDALONE: &[&str] = &[
     "relift-cpu-arm32",
     "relift-cpu-mips",
+    "relift-cpu-x86",
     "relift-cpu-z80",
     "relift-cpu-rsp",
     "relift-emit-wasm",
@@ -315,6 +316,13 @@ const CHARTERS: &[Charter] = &[
         ],
         dev: NONE,
         build: &["sha2"],
+    },
+    Charter {
+        member: "relift-cpu-x86",
+        why: "the IA-32 decoder, lifter and frontend over the templates generated from the MIT Sail x86 model; the i386 Linux guest wires it in",
+        normal: &["relift-guest", "relift-ir"],
+        dev: NONE,
+        build: NONE,
     },
     Charter {
         member: "relift-cpu-z80",
@@ -702,6 +710,19 @@ const CHARTERS: &[Charter] = &[
         member: "relift-cpu-sm83-gen",
         why: "the SM83 template generator over the opcode table and the Sail frontend, run by hand; nothing links it",
         normal: &["relift-cpu-sm83", "relift-sail"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-cpu-x86-gen",
+        why: "the IA-32 template generator and known-answer recorder over the Sail x86 model and the Sail frontend, run by hand; nothing links it",
+        normal: &[
+            "relift-cache",
+            "relift-cpu-x86",
+            "relift-ir",
+            "relift-proc",
+            "relift-sail",
+        ],
         dev: NONE,
         build: NONE,
     },

@@ -10,7 +10,7 @@
 
 use std::fmt::Write as _;
 use std::io::Write as _;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// The data page the instructions address.
 pub const MEM_BASE: u32 = 0x1000_0000;
@@ -286,7 +286,7 @@ pub fn run(
             recs.push((code, regs, flags, mem));
         }
     }
-    let mut child = Command::new(runner)
+    let mut child = relift_proc::command(runner)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

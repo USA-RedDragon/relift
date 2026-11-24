@@ -54,7 +54,7 @@ fn signal(code: u32) -> u32 {
     match code.checked_sub(FAULT_BASE) {
         Some(0) => 8,
         Some(6) => 4,
-        Some(13 | 12 | 14) => 11,
+        Some(12..=14) => 11,
         _ => 0xFFFF,
     }
 }
