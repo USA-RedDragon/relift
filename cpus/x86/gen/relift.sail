@@ -410,9 +410,6 @@ function __f80_atan2(y, x) = relift_unsupported_f80(x)
 function __f80_2xm1(x) = relift_unsupported_f80(x)
 function __f80_yl2x(y, x) = relift_unsupported_f80(x)
 function __f80_yl2xp1(y, x) = relift_unsupported_f80(x)
-function __f80_scale(x, y) = relift_unsupported_f80(x)
-function __f80_extract_exponent(x) = relift_unsupported_f80(x)
-function __f80_extract_significand(x) = relift_unsupported_f80(x)
 function __f80_from_bcd(x) = relift_unsupported_f80(x)
 function __f80_to_bcd(x) = relift_unsupported_f80(x)
 
@@ -523,3 +520,7 @@ $relift patch dispatch_x87_de let _ = x87_pop();\n          x87_write_result(sti
 // under its lift-time conditions.
 val relift_mf : bool -> unit
 $relift patch dispatch_x87 check_cr0_x87();\n  // A fault leaves ==> check_cr0_x87();\n  if ~(x87_control(opcode, modrm)) then relift_mf(x87_sw[7] == bitone);\n  // A fault leaves
+
+// FXTRACT with a stack overflow writes the indefinites without looking at
+// ST(0): no denormal flag from it (Zen 4, kat-fp x87-trans).
+$relift patch dispatch_x87_d9 x87_write_result(0, __f80_extract_exponent(val80)); ==> x87_write_result(0, if x87_stack_faulted then x87_indefinite else __f80_extract_exponent(val80));

@@ -517,7 +517,7 @@ pub fn forms(class: &str) -> Option<Vec<Form>> {
             }
         }
         "x87-trans" => {
-            for m in [0xF5u8, 0xF8] {
+            for m in [0xF5u8, 0xF8, 0xFD, 0xF4] {
                 f.push(Form {
                     bytes: vec![0xD9, m],
                     imm: 0,

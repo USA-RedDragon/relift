@@ -690,3 +690,89 @@ static rl_u128 x87_prem(rl_u128 ra, rl_u128 rb, bool nearest)
 
 rl_u128 rl_x86_f80_prem(rl_u128 a, rl_u128 b, rl_u128 ctl) { (void)ctl; return x87_prem(a, b, false); }
 rl_u128 rl_x86_f80_prem1(rl_u128 a, rl_u128 b, rl_u128 ctl) { (void)ctl; return x87_prem(a, b, true); }
+
+/** @brief FSCALE: a times 2 to the power of b truncated toward zero, rounded by RC at full precision. */
+rl_u128 rl_x86_f80_scale(rl_u128 ra, rl_u128 rb, rl_u128 ctl)
+{
+    extFloat80_t a = f80_of(ra), b = f80_of(rb);
+    if (f80_unsupported(a) || f80_unsupported(b))
+        return X87_INDEFINITE | (rl_u128)FL_IE << 96;
+    if (f80_nan(a) || f80_nan(b))
+        return f80_nan2(a, b);
+    unsigned de = (f80_denormal(a) || f80_denormal(b)) ? FL_DE : 0u;
+    bool ainf = (a.signExp & 0x7FFF) == 0x7FFF, binf = (b.signExp & 0x7FFF) == 0x7FFF;
+    bool azero = (a.signExp & 0x7FFF) == 0 && a.signif == 0;
+    bool bneg = (b.signExp >> 15) != 0;
+    if (binf) {
+        if ((azero && !bneg) || (ainf && bneg))
+            return X87_INDEFINITE | (rl_u128)FL_IE << 96;
+        if (azero || ainf)
+            return ra | (rl_u128)de << 96;
+        rl_u128 s = (rl_u128)(a.signExp & 0x8000) << 64;
+        return (bneg ? s : s | (rl_u128)0x7FFF << 64 | (rl_u128)1 << 63) | (rl_u128)de << 96;
+    }
+    if (azero || ainf)
+        return ra | (rl_u128)de << 96;
+    softfloat_exceptionFlags = 0;
+    softfloat_roundingMode = rounding((uint16_t)ctl >> 10);
+    softfloat_detectTininess = softfloat_tininess_afterRounding;
+    int64_t n = (b.signExp & 0x7FFF) >= 0x3FFF + 60 ? (bneg ? -0x10000 : 0x10000)
+                                                     : extF80_to_i64(sf(b), softfloat_round_minMag, false);
+    if (n > 0x10000)
+        n = 0x10000;
+    if (n < -0x10000)
+        n = -0x10000;
+    softfloat_exceptionFlags = 0;
+    uint64_t m;
+    int32_t e;
+    f80_unpack(sf(a), &m, &e);
+    extFloat80_t z = softfloat_normRoundPackToExtF80((a.signExp >> 15) != 0, (int_fast32_t)(e + n + 0x3FFF), m, 0, 80);
+    unsigned fl = x86_flags(softfloat_exceptionFlags);
+    rl_u128 c1 = 0;
+    if (fl & FL_PE) {
+        uint_fast8_t keep = softfloat_roundingMode;
+        softfloat_roundingMode = softfloat_round_minMag;
+        extFloat80_t t = softfloat_normRoundPackToExtF80((a.signExp >> 15) != 0, (int_fast32_t)(e + n + 0x3FFF), m, 0, 80);
+        softfloat_roundingMode = keep;
+        if (f80_mag_gt(z, t))
+            c1 = C1_BIT;
+    }
+    return f80_bits(z) | (rl_u128)(fl | de) << 96 | c1;
+}
+
+/** @brief FXTRACT's exponent: the unbiased exponent of a as a value; for 0 minus infinity and ZE. */
+rl_u128 rl_x86_f80_extract_exponent(rl_u128 ra, rl_u128 ctl)
+{
+    (void)ctl;
+    extFloat80_t a = f80_of(ra);
+    if (f80_unsupported(a))
+        return X87_INDEFINITE | (rl_u128)FL_IE << 96;
+    if (f80_nan(a))
+        return f80_nan2(a, a);
+    if ((a.signExp & 0x7FFF) == 0x7FFF)
+        return (rl_u128)0x7FFF << 64 | (rl_u128)1 << 63;
+    if ((a.signExp & 0x7FFF) == 0 && a.signif == 0)
+        return (rl_u128)0xFFFF << 64 | (rl_u128)1 << 63 | (rl_u128)FL_ZE << 96;
+    uint64_t m;
+    int32_t e;
+    f80_unpack(sf(a), &m, &e);
+    extFloat80_t z = i32_to_extF80(e);
+    return f80_bits(z) | (rl_u128)(f80_denormal(a) ? FL_DE : 0u) << 96;
+}
+
+/** @brief FXTRACT's significand: a with exponent 0 (biased 3FFFH), its sign kept. */
+rl_u128 rl_x86_f80_extract_significand(rl_u128 ra, rl_u128 ctl)
+{
+    (void)ctl;
+    extFloat80_t a = f80_of(ra);
+    if (f80_unsupported(a))
+        return X87_INDEFINITE | (rl_u128)FL_IE << 96;
+    if (f80_nan(a))
+        return f80_nan2(a, a);
+    if ((a.signExp & 0x7FFF) == 0x7FFF || ((a.signExp & 0x7FFF) == 0 && a.signif == 0))
+        return ra;
+    uint64_t m;
+    int32_t e;
+    f80_unpack(sf(a), &m, &e);
+    return (rl_u128)((a.signExp & 0x8000) | 0x3FFF) << 64 | m | (rl_u128)(f80_denormal(a) ? FL_DE : 0u) << 96;
+}

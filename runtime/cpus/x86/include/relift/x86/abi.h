@@ -392,6 +392,9 @@ rl_u128 rl_x86_f80_to_int32_trunc(rl_u128, rl_u128);
 rl_u128 rl_x86_f80_to_int64_trunc(rl_u128, rl_u128);
 rl_u128 rl_x86_f80_prem(rl_u128, rl_u128, rl_u128);
 rl_u128 rl_x86_f80_prem1(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_scale(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_extract_exponent(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_extract_significand(rl_u128, rl_u128);
 /** @} */
 
 /**
