@@ -208,6 +208,24 @@ impl<'a> St<'a> {
         self.at(off)
     }
 
+    /// The byte at offset `k` from the opcode byte (a VEX template's
+    /// bytes, whose prefix is two or three bytes long).
+    pub fn op_byte(&mut self, k: u32) -> u128 {
+        let off = self.op_at + k as usize;
+        self.at(off)
+    }
+
+    /// Records that the template used the byte at offset `k` from the
+    /// opcode byte.
+    pub fn used_op(&mut self, k: u32) {
+        let _ = self.op_byte(k);
+    }
+
+    /// VEX.vvvv as the model holds it (`Head::vvvv`).
+    pub fn vvvv(&self) -> i128 {
+        i128::from(self.head.vvvv)
+    }
+
     fn modrm_at(&self) -> usize {
         self.op_at + 1
     }

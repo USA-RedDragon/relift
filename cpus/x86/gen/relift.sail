@@ -17,6 +17,12 @@ $relift patch exec_rc* OF = blend(old_OF, OF, c_nz); ==> OF = blend(old_OF, OF, 
 $relift patch dispatch_2byte_gpr let old : qword = GPR[reg.gpr_idx]; ==> let old : qword = read_gpr_ref(64, reg);
 $relift patch dispatch_2byte_gpr GPR[reg.gpr_idx] = blend(GPR[reg.gpr_idx], kept, zf) ==> write_gpr_ref(64, reg, blend(read_gpr_ref(64, reg), kept, zf))
 
+// Whether VEX.vvvv names a register is a bit of the template word
+// (cpus/x86/src/decode.rs VEX_V); vvvv itself is a lift-time value no
+// template splits on.
+val relift_vex_v : unit -> bool
+$relift patch vex_form_valid (if pfx.vex_vvvv != 0 then 2 else 0) ==> (if relift_vex_v() then 2 else 0)
+
 val __X86Decode : bits(32) -> unit
 
 scattered function __X86Decode

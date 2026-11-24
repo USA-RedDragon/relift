@@ -11,6 +11,14 @@
 //! only as the last prefix before the opcode (a legacy prefix after it
 //! clears it), the CS, DS, ES and SS overrides are null prefixes, and the
 //! address-size prefix selects 32-bit addressing.
+//!
+//! A VEX prefix (C4 or C5; outside 64-bit mode only when the next byte's
+//! top two bits are set, else it is LES or LDS) gives the map (VEX.mmmmm,
+//! or 0F for C5), the mandatory prefix (VEX.pp, packed as 66, F3 or F2),
+//! VEX.L, VEX.W and whether VEX.vvvv names a register into the word, and in
+//! 64-bit mode VEX.R, X and B as the REX bits, as the model's `decode_vex2`
+//! and `decode_vex3` read them; vvvv itself is [`Head::vvvv`], a lift-time
+//! value no template splits on.
 
 /// The processor mode the code runs in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -69,6 +77,8 @@ pub mod word {
     pub const MODRM: u64 = 0xFF << 8;
     /// The shift of [`MODRM`].
     pub const MODRM_SHIFT: u32 = 8;
+    /// The ModR/M.reg field, bits 13:11.
+    pub const MODRM_REG: u64 = 7 << 11;
     /// The operand-size prefix 66.
     pub const OPSIZE: u64 = 1 << 16;
     /// The address-size prefix 67.
@@ -98,6 +108,16 @@ pub mod word {
     pub const SEG: u64 = 7 << 21;
     /// The shift of [`SEG`].
     pub const SEG_SHIFT: u32 = 21;
+    /// A VEX prefix: the map field is VEX's (0F, 0F 38 or 0F 3A) and the
+    /// prefix bits are VEX.pp.
+    pub const VEX: u64 = 1 << 24;
+    /// VEX.L, 256-bit vectors.
+    pub const VEX_L: u64 = 1 << 25;
+    /// VEX.W.
+    pub const VEX_W: u64 = 1 << 26;
+    /// VEX.vvvv is not 1111b: it names a register (the model's
+    /// `pfx.vex_vvvv != 0`).
+    pub const VEX_V: u64 = 1 << 27;
     /// The opcode map, bits 31:30.
     pub const MAP: u64 = 3 << 30;
     /// The shift of [`MAP`].
@@ -128,12 +148,29 @@ pub struct Head {
     pub after_opcode: usize,
     /// The mode it was decoded in.
     pub mode: Mode,
+    /// VEX.vvvv as the model's `vex_vvvv` holds it (inverted: 0 is
+    /// 1111b); 0 without a VEX prefix.
+    pub vvvv: u8,
+    /// The model raises #UD before any template runs: a VEX prefix after
+    /// a LOCK, 66, F2, F3 or REX prefix (`vex_after_legacy_prefix`), or a
+    /// VEX map other than 0F, 0F 38 and 0F 3A (`vex_check_form`).
+    pub vex_ud: bool,
 }
 
 impl Head {
     /// The opcode map.
     pub fn map(&self) -> Map {
         Map::from_index(((self.word & word::MAP) >> word::MAP_SHIFT) as u32)
+    }
+
+    /// Whether the instruction has a VEX prefix.
+    pub fn vex(&self) -> bool {
+        self.word & word::VEX != 0
+    }
+
+    /// The template table's map number: the map, plus 4 with VEX.
+    pub fn table(&self) -> u8 {
+        self.map() as u8 | if self.vex() { 4 } else { 0 }
     }
 
     /// The opcode.
@@ -238,6 +275,9 @@ pub fn head_in(bytes: &[u8], mode: Mode) -> Result<Head, DecodeError> {
     }
     let prefixes = i;
     let at = |k: usize| bytes.get(k).copied().ok_or(DecodeError::Truncated);
+    if matches!(at(i)?, 0xC4 | 0xC5) && (long || at(i + 1)? >> 6 == 3) {
+        return vex(bytes, w, prefixes, mode);
+    }
     let map = if at(i)? != 0x0F {
         Map::Base
     } else {
@@ -258,6 +298,75 @@ pub fn head_in(bytes: &[u8], mode: Mode) -> Result<Head, DecodeError> {
         prefixes,
         after_opcode: op_at + 1,
         mode,
+        vvvv: 0,
+        vex_ud: false,
+    })
+}
+
+/// The head of a VEX instruction whose C4 or C5 byte is at `at`, after
+/// legacy prefixes `legacy` (their word bits), in `mode`.
+fn vex(bytes: &[u8], legacy: u64, at: usize, mode: Mode) -> Result<Head, DecodeError> {
+    let long = mode == Mode::Long;
+    let get = |k: usize| bytes.get(k).copied().ok_or(DecodeError::Truncated);
+    let c4 = get(at)? == 0xC4;
+    let b1 = get(at + 1)?;
+    let (map, payload, op_at) = if c4 {
+        (b1 & 0x1F, get(at + 2)?, at + 3)
+    } else {
+        (1, b1, at + 2)
+    };
+    if op_at >= MAX_LEN {
+        return Err(DecodeError::TooLong);
+    }
+    let opcode = get(op_at)?;
+    let next = bytes.get(op_at + 1).copied().unwrap_or(0);
+    let vvvv = 15 - ((payload >> 3) & 15);
+    let pp = match payload & 3 {
+        1 => word::OPSIZE,
+        2 => word::REP,
+        3 => word::REPNE,
+        _ => 0,
+    };
+    let mut w = (legacy & (word::SEG | word::ADSIZE))
+        | word::VEX
+        | pp
+        | u64::from(opcode)
+        | (u64::from(next) << word::MODRM_SHIFT);
+    if (1..=3).contains(&map) {
+        w |= u64::from(map) << word::MAP_SHIFT;
+    }
+    if payload & 4 != 0 {
+        w |= word::VEX_L;
+    }
+    if c4 && payload & 0x80 != 0 {
+        w |= word::VEX_W;
+        if long {
+            w |= word::REX_W;
+        }
+    }
+    if vvvv != 0 {
+        w |= word::VEX_V;
+    }
+    if long {
+        w |= word::REX;
+        if b1 & 0x80 == 0 {
+            w |= word::REX_R;
+        }
+        if c4 && b1 & 0x40 == 0 {
+            w |= word::REX_X;
+        }
+        if c4 && b1 & 0x20 == 0 {
+            w |= word::REX_B;
+        }
+    }
+    let bad = word::LOCK | word::OPSIZE | word::REP | word::REPNE | word::REX;
+    Ok(Head {
+        word: w,
+        prefixes: at,
+        after_opcode: op_at + 1,
+        mode,
+        vvvv,
+        vex_ud: legacy & bad != 0 || !(1..=3).contains(&map),
     })
 }
 
@@ -315,6 +424,36 @@ mod tests {
         assert_eq!(modrm_tail(0xC0, 0, false), 0);
         assert_eq!(modrm_tail(0x06, 0, true), 2);
         assert_eq!(modrm_tail(0x40, 0, true), 1);
+    }
+
+    #[test]
+    fn vex_prefixes_pack_into_the_word() {
+        let h = head(&[0xC4, 0xE2, 0x75, 0x98, 0xC2]).expect("decodes");
+        assert!(h.vex() && !h.vex_ud);
+        assert_eq!((h.map(), h.opcode(), h.modrm()), (Map::M0f38, 0x98, 0xC2));
+        assert_eq!(h.vvvv, 1);
+        assert_eq!(h.after_opcode, 4);
+        assert_ne!(h.word & word::VEX_L, 0);
+        assert_ne!(h.word & word::OPSIZE, 0);
+        assert_eq!(h.word & word::VEX_W, 0);
+        let h = head(&[0xC5, 0xF8, 0x77]).expect("decodes");
+        assert_eq!((h.map(), h.vvvv, h.after_opcode), (Map::M0f, 0, 3));
+        assert_eq!(h.word & word::VEX_V, 0);
+        assert!(head(&[0x66, 0xC5, 0xF8, 0x77]).expect("decodes").vex_ud);
+        assert!(!head(&[0xC5, 0x06]).expect("decodes").vex());
+        let h = head_in(&[0xC4, 0x41, 0xF5, 0xFE, 0xC2], Mode::Long).expect("decodes");
+        assert!(h.vex() && h.rex(word::REX_R) && h.rex(word::REX_X) && !h.rex(word::REX_B));
+        assert!(h.rex(word::REX_W) && h.rex(word::VEX_W));
+        assert!(
+            head_in(&[0xC5, 0x06, 0x00], Mode::Long)
+                .expect("decodes")
+                .vex()
+        );
+        assert!(
+            head_in(&[0x48, 0xC5, 0xF8, 0x77], Mode::Long)
+                .expect("decodes")
+                .vex_ud
+        );
     }
 
     #[test]

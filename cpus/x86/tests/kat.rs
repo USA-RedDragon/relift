@@ -40,6 +40,7 @@ const FLOORS: &[(&str, usize)] = &[
     ("bit", 520),
     ("mov", 1512),
     ("lock", 536),
+    ("bmi", 624),
 ];
 
 const FLAG_SLOTS: [(u32, relift_ir::Reg); 7] = [

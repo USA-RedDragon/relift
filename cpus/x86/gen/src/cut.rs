@@ -48,6 +48,8 @@ thread_local! {
     pub static MAP: std::cell::Cell<Map> = const { std::cell::Cell::new(Map::Base) };
     /// The mode of the templates being generated.
     pub static MODE: std::cell::Cell<Mode> = const { std::cell::Cell::new(Mode::Protected) };
+    /// Whether the template being generated is a VEX one.
+    pub static VEX: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The name of the template being generated.
     pub static OPNAME: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
 }
@@ -384,6 +386,9 @@ impl Cpu for X86 {
             return Some(branch(g, v));
         }
         let (slot, w, sw) = slot(name)?;
+        if g.guard.dead {
+            return Some(Ok(()));
+        }
         g.used_cut.insert("STATE");
         Some((|| {
             let mut v = g.bitify(v)?;
@@ -489,6 +494,22 @@ fn fault(g: &mut Gen<'_, X86>, arg: &V) -> R<()> {
     Ok(())
 }
 
+/// Whether the template being generated is a VEX one.
+fn vex() -> bool {
+    VEX.with(std::cell::Cell::get)
+}
+
+/// The position of the opcode byte: after the escape bytes, or in a VEX
+/// template after C5 and its payload (`decode_vex2`, which stands for
+/// both VEX forms: the word holds what either gives).
+fn op_pos() -> u32 {
+    if vex() {
+        2
+    } else {
+        MAP.with(std::cell::Cell::get).escape().len() as u32
+    }
+}
+
 /// A static boolean from word bits `m`.
 fn flag(g: &mut Gen<'_, X86>, m: u64) -> V {
     if g.known & m == m {
@@ -497,8 +518,13 @@ fn flag(g: &mut Gen<'_, X86>, m: u64) -> V {
     g.st(K::Bool, format!("(w & {m:#x}) != 0"), m & !g.known)
 }
 
-/// The model's `Prefixes` for the template word.
-fn prefixes(g: &mut Gen<'_, X86>) -> R<V> {
+/// The model's `Prefixes` for the template word: the legacy ones
+/// (`scan_prefixes`), or with `from_vex` those of the VEX prefix
+/// (`decode_vex2`, `decode_vex3`), whose mandatory prefix is VEX.pp. A
+/// VEX instruction after a LOCK, 66, F2 or F3 prefix never reaches a
+/// template (`Head::vex_ud`), so its legacy ones have none.
+fn prefixes(g: &mut Gen<'_, X86>, from_vex: bool) -> R<V> {
+    let legacy_vex = vex() && !from_vex;
     let fields =
         g.m.structs
             .get("Prefixes")
@@ -507,10 +533,23 @@ fn prefixes(g: &mut Gen<'_, X86>) -> R<V> {
     let mut out = Vec::new();
     for (n, _) in fields.iter() {
         let v = match n.as_str() {
+            "has_lock" | "has_repne" | "has_rep" | "has_opsize" if legacy_vex => V::Bool(false),
+            "has_lock" if from_vex => V::Bool(false),
             "has_lock" => flag(g, word::LOCK),
             "has_repne" => flag(g, word::REPNE),
             "has_rep" => flag(g, word::REP),
             "has_opsize" => flag(g, word::OPSIZE),
+            "vex_present" | "has_rex" if from_vex => V::Bool(true),
+            "vex_l" if from_vex => flag(g, word::VEX_L),
+            "vex_w" | "rex_w" if from_vex => flag(g, word::VEX_W),
+            "vex_vvvv" if from_vex => {
+                if g.known & word::VEX_V != 0 && g.value & word::VEX_V == 0 {
+                    V::Int(0)
+                } else {
+                    g.used_cut.insert("DECODE");
+                    g.st(K::Int, "st.vvvv()".into(), 0)
+                }
+            }
             "has_adsize" => {
                 if g.known & word::ADSIZE != 0 {
                     V::Bits(1, u128::from(g.value & word::ADSIZE != 0))
@@ -541,6 +580,21 @@ fn prefixes(g: &mut Gen<'_, X86>) -> R<V> {
 
 /// The byte at offset `p` from the first byte after the prefixes.
 fn byte_at(g: &mut Gen<'_, X86>, p: u32) -> V {
+    if vex() {
+        return match p {
+            0 => V::Bits(8, 0xC5),
+            1 => V::Bits(8, 0xFF),
+            2 => {
+                g.line("st.used_op(0);".into());
+                g.word_bits(0, 8)
+            }
+            3 => {
+                g.line("st.used_op(1);".into());
+                g.word_bits(word::MODRM_SHIFT, 8)
+            }
+            _ => g.st(K::Bits(8), format!("st.op_byte({})", p - 2), 0),
+        };
+    }
     let map = MAP.with(std::cell::Cell::get);
     let esc = map.escape();
     let n = esc.len() as u32;
@@ -592,8 +646,7 @@ fn fetch(g: &mut Gen<'_, X86>, n: u32) -> R<V> {
 /// `modrm_rm`: the ModR/M operand, a register or a memory reference whose
 /// address `St::ea` computes.
 fn modrm_rm(g: &mut Gen<'_, X86>) -> R<V> {
-    let map = MAP.with(std::cell::Cell::get);
-    let at = map.escape().len() as u32 + 2;
+    let at = op_pos() + 2;
     if g.cpu.pos != Pos::At(at) {
         return fail(format!("modrm_rm at {:?}", g.cpu.pos));
     }
@@ -612,7 +665,10 @@ fn modrm_rm(g: &mut Gen<'_, X86>) -> R<V> {
         let idx = g.int_of(&rm, false)?;
         let r = V::Struct(
             "GPRRef".into(),
-            Rc::new(vec![("gpr_idx".into(), idx), ("has_rex".into(), rex)]),
+            Rc::new(vec![
+                ("gpr_idx".into(), idx),
+                ("has_rex".into(), if vex() { V::Bool(true) } else { rex }),
+            ]),
         );
         return Ok(V::Union("RM_reg".into(), Box::new(r)));
     }
@@ -791,9 +847,11 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
         "stack_addr_size" => V::Int(if long() { 64 } else { 32 }),
         "scan_prefixes" => {
             g.used_cut.insert("DECODE");
-            let p = prefixes(g)?;
+            let p = prefixes(g, false)?;
             let map = MAP.with(std::cell::Cell::get);
-            let op = if map == Map::Base {
+            let op = if vex() {
+                V::Bits(8, 0xC5)
+            } else if map == Map::Base {
                 g.word_bits(0, 8)
             } else {
                 V::Bits(8, 0x0F)
@@ -806,10 +864,39 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
             let n = g.cint(&a[0])?;
             fetch(g, n as u32)?
         }
+        "decode_vex2" | "decode_vex3" => {
+            g.used_cut.insert("DECODE");
+            let p = prefixes(g, true)?;
+            let map = MAP.with(std::cell::Cell::get) as i128;
+            V::tuple(vec![p, V::Int(map)])
+        }
+        "relift_known" => {
+            if g.known & word::MODRM_REG != word::MODRM_REG {
+                return Err(E::Split(word::MODRM_REG & !g.known));
+            }
+            V::Int(((g.value & word::MODRM_REG) >> (word::MODRM_SHIFT + 3)) as i128)
+        }
+        "relift_vex_v" => {
+            g.used_cut.insert("DECODE");
+            flag(g, word::VEX_V)
+        }
+        "vex_peek_modrm" => {
+            g.used_cut.insert("DECODE");
+            if g.cpu.pos != Pos::At(3) {
+                return fail(format!("vex_peek_modrm at {:?}", g.cpu.pos));
+            }
+            g.word_bits(word::MODRM_SHIFT, 8)
+        }
+        "peek_sib" if vex() => {
+            g.used_cut.insert("DECODE");
+            if g.cpu.pos != Pos::At(3) {
+                return fail(format!("peek_sib at {:?}", g.cpu.pos));
+            }
+            g.st(K::Bits(8), "st.op_byte(2)".into(), 0)
+        }
         "peek_modrm" => {
             g.used_cut.insert("DECODE");
-            let map = MAP.with(std::cell::Cell::get);
-            let at = map.escape().len() as u32 + 1;
+            let at = op_pos() + 1;
             if g.cpu.pos != Pos::At(at) {
                 return fail(format!("peek_modrm at {:?}", g.cpu.pos));
             }

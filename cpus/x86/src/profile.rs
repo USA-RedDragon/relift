@@ -177,6 +177,29 @@ pub const UNDEFINED: &[(&str, &str)] = &[
     ),
     ("Op0fBD/dispatch_2byte_gpr:PF@rep", "bitzero"),
     ("Op0fBD/dispatch_2byte_gpr#0", "0x00000000"),
+    // ANDN, BLSR, BLSMSK, BLSI and BZHI clear AF and set PF from the
+    // result's low byte; BEXTR sets AF, clears SF and sets PF so.
+    ("OpV0f38F2/dispatch_vex_0f38_arith:AF", "bitzero"),
+    (
+        "OpV0f38F2/dispatch_vex_0f38_arith:PF",
+        "compute_PF(result[7..0])",
+    ),
+    ("OpV0f38F3/dispatch_vex_0f38_arith:AF", "bitzero"),
+    (
+        "OpV0f38F3/dispatch_vex_0f38_arith:PF",
+        "compute_PF(result[7..0])",
+    ),
+    ("OpV0f38F5/dispatch_vex_0f38_arith:AF", "bitzero"),
+    (
+        "OpV0f38F5/dispatch_vex_0f38_arith:PF",
+        "compute_PF(result[7..0])",
+    ),
+    ("OpV0f38F7/dispatch_vex_0f38_arith:SF", "bitzero"),
+    ("OpV0f38F7/dispatch_vex_0f38_arith:AF", "bitone"),
+    (
+        "OpV0f38F7/dispatch_vex_0f38_arith:PF",
+        "compute_PF(result[7..0])",
+    ),
     // SHLD and SHRD by a count other than 0 set AF.
     // and OF by a count past 1 follows the one-bit formula of the last step
     // (the top bit before it against the top bit after it, measured on this
