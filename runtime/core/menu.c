@@ -374,14 +374,8 @@ static void setting_row(row *r, const rl_setting_def *d)
         r->kind = K_ENUM;
         int i = choice_index(d, v);
         const char *word = i >= 0 ? choice_word(d, (uint32_t)i) : v;
-        if (strpbrk(word, "0123456789") && strlen(word) < 24) {
-            /* a number (60 fps, 1600 x 900) reads at the row's end, as the approved mockups show it */
-            sentence(r->value, sizeof r->value, word);
-            sentence(r->sub, sizeof r->sub, d->help);
-        } else {
-            sentence(r->sub, sizeof r->sub, word);
-            sentence(r->sub2, sizeof r->sub2, d->help);
-        }
+        sentence(r->sub, sizeof r->sub, word);
+        sentence(r->sub2, sizeof r->sub2, d->help);
         break;
     }
     case RL_SETTING_BOOL:
@@ -2473,6 +2467,19 @@ int rl_menu_test_next_start(const char *title)
                     r = rows[i].pills[p] == PL_PENDING;
     pthread_mutex_unlock(&g.lock);
     return r;
+}
+
+int rl_menu_test_values_at_right(void)
+{
+    pthread_mutex_lock(&g.lock);
+    static row rows[ROWS_MAX];
+    char t[192];
+    bool two;
+    int n = g.state == RL_MENU_SETTINGS ? view_rows(rows, t, sizeof t, &two) : 0, at_right = 0;
+    for (int i = 0; i < n; i++)
+        at_right += rows[i].kind != K_SLIDER && rows[i].value[0];
+    pthread_mutex_unlock(&g.lock);
+    return at_right;
 }
 
 int rl_menu_test_focus(void)

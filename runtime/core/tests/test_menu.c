@@ -456,3 +456,22 @@ TEST(menu_next_start_pill_is_muted_until_a_change_waits_and_again_when_it_is_und
     CHECK_EQ(rl_menu_test_next_start("Shader math"), 1);
     cleanup();
 }
+
+TEST(menu_no_row_places_its_value_at_the_right)
+{
+    fresh(true, "values");
+    rl_menu_view(1920, 1080, 0);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    char first[192];
+    look();
+    snprintf(first, sizeof first, "%s", g_title);
+    uint32_t pages = 0;
+    do {
+        CHECK_EQ(rl_menu_test_values_at_right(), 0);
+        rl_menu_nav(RL_MENU_NEXT);
+        look();
+        pages++;
+    } while (strcmp(g_title, first) && pages < 16);
+    CHECK(pages > 3);
+    cleanup();
+}
