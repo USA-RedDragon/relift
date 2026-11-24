@@ -589,6 +589,8 @@ typedef struct rl_fault {
      * frame pointer saved. 0 when unknown or not wanted.
      */
     uintptr_t host_ret, host_fp_ret;
+    /** @brief The host's context of the fault (a ucontext_t, or a CONTEXT on Windows), for rl_crash_walk_context; NULL when unknown. */
+    void *host_ctx;
 } rl_fault;
 
 /** @brief Whether faults fill rl_fault.host_ret and host_fp_ret (a debug check's reports); off by default. */
@@ -731,6 +733,14 @@ RL_RUNTIME_API void rl_cw_will_write(uint64_t addr, uint64_t size);
  * (vm.c does). Lock-free. True when a page was watched.
  */
 RL_RUNTIME_API bool rl_cw_written(uint64_t addr, uint64_t size);
+/**
+ * @brief Ends, for good, the lifted code of the pages of the lifted function whose guest entry is fn: every
+ * function on them runs through the engine (dispatch slots dropped, the entry guard sends direct calls there). Normal
+ * context. Returns 0, or -1 when no function map names it.
+ */
+RL_RUNTIME_API int rl_code_interpret(uint64_t fn);
+/** @brief Appends to a crash report why the program stopped on a lifted function that wrote its own code, if it did. */
+RL_RUNTIME_API void rl_cw_crash_note(char *buf, size_t n);
 /** @brief The fault hook rl_cw_init adds: a write to a watched page that the guest may write. */
 RL_RUNTIME_API bool rl_cw_fault(const rl_fault *f);
 /** @brief True when a watched code page lies in [addr, addr+size) of vm: its host pages get no write access. */
@@ -798,6 +808,14 @@ RL_RUNTIME_API int rl_rtcode_call(rl_ctx *c, uint8_t *mem, uint64_t target, uint
 RL_RUNTIME_API int rl_rtcode_due(rl_ctx *c);
 /** @brief Run-time code: the safe point before pc. RL_OK or RL_PENDING. */
 RL_RUNTIME_API int rl_rtcode_poll(rl_ctx *c, uint8_t *mem, uint64_t pc);
+/**
+ * @brief Sets the guest entries of the lifted functions that run through the engine from the start (a dev run found
+ * them writing their own code; the build lists them): the guest layer applies them with rl_rtcode_apply_interpret once
+ * the code watch and the function maps are set up.
+ */
+RL_RUNTIME_API void rl_rtcode_set_interpret(const uint64_t *entries, uint32_t count);
+/** @brief Ends the lifted code of every function rl_rtcode_set_interpret named (rl_code_interpret). */
+RL_RUNTIME_API void rl_rtcode_apply_interpret(void);
 /** @brief Runs of the engine so far. */
 RL_RUNTIME_API uint64_t rl_rtcode_entries(void);
 /** @brief The engine's guest read: 0, or -1 with *at the faulting address. */

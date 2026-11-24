@@ -14,6 +14,23 @@
 static rl_rtcode_run_fn *g_engine;
 static rl_rtcode_counts_fn *g_counts;
 static uint64_t g_runs;
+static uint64_t g_runs_lifted;
+static const uint64_t *g_interpret;
+static uint32_t g_interpret_count;
+
+void rl_rtcode_set_interpret(const uint64_t *entries, uint32_t count)
+{
+    g_interpret = entries;
+    g_interpret_count = count;
+}
+
+void rl_rtcode_apply_interpret(void)
+{
+    for (uint32_t i = 0; i < g_interpret_count; i++)
+        if (rl_code_interpret(g_interpret[i]) != 0)
+            rl_log(RL_LOG_WARN, "rtcode", "no lifted function at 0x%llx to run as code written at run time",
+                   (unsigned long long)g_interpret[i]);
+}
 
 void rl_rtcode_set_engine(rl_rtcode_run_fn *run, rl_rtcode_counts_fn *counts)
 {
@@ -28,9 +45,12 @@ void rl_rtcode_report(void)
         g_counts(n);
     rl_cw_stats w = rl_cw_stats_get();
     rl_log(RL_LOG_INFO, "rtcode",
-           "code written at run time: %llu instructions interpreted in %llu runs, %llu traces (%llu stale); %llu write "
+           "code written at run time: %llu instructions interpreted in %llu runs (%llu of them on pages of lifted code written over "
+           "or named by the build), %llu traces (%llu stale); %llu write "
            "faults, %llu page invalidations, %u pages of lifted code written, %llu given back",
-           (unsigned long long)n[1], (unsigned long long)n[2], (unsigned long long)n[0], (unsigned long long)n[3],
+           (unsigned long long)n[1], (unsigned long long)n[2],
+           (unsigned long long)__atomic_load_n(&g_runs_lifted, __ATOMIC_RELAXED), (unsigned long long)n[0],
+           (unsigned long long)n[3],
            (unsigned long long)w.faults, (unsigned long long)w.invalidations,
            __atomic_load_n(&rl_code_rewritten, __ATOMIC_RELAXED), (unsigned long long)w.restores);
 }
@@ -121,6 +141,8 @@ int rl_rtcode_miss(rl_ctx *c, uint8_t *mem, uint64_t pc, uint64_t *at)
     if (p.kind == RL_CW_FILE && rl_cw_try_restore(pc))
         return 2;
     __atomic_add_fetch(&g_runs, 1, __ATOMIC_RELAXED);
+    if (p.kind == RL_CW_FILE)
+        __atomic_add_fetch(&g_runs_lifted, 1, __ATOMIC_RELAXED);
     int rc = run(c, mem, pc, at) == 0 ? 0 : 1;
     if (rl_cfg()->trace_os)
         rl_log(RL_LOG_INFO, "rtcode", "ran 0x%llx: %s 0x%llx", (unsigned long long)pc, rc ? "pending" : "at",

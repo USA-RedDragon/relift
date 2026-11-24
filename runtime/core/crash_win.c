@@ -185,4 +185,12 @@ void rl_crash_os_write(const char *s, size_t n)
     }
 }
 
+int rl_crash_walk_context(void *ctx, uintptr_t *frames, int max)
+{
+    (void)ctx;
+    (void)frames;
+    (void)max;
+    return 0;
+}
+
 #endif

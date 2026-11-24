@@ -93,8 +93,32 @@ for b in $list; do
     tmp=$proj/tmp
     rm -rf "$tmp"
     mkdir -p "$tmp"
-    (cd "$tmp" && env TMPDIR="$tmp" $envs "$exe" "$@" >"$proj/stdout" 2>"$proj/stderr")
+    rm -f "$proj/self-written.log"
+    (cd "$tmp" && env TMPDIR="$tmp" RELIFT_SELF_WRITE_LOG="$proj/self-written.log" $envs "$exe" "$@" >"$proj/stdout" 2>"$proj/stderr")
     code=$?
+    if [ -s "$proj/self-written.log" ]; then
+        # A lifted function wrote its own code: the run stopped there and
+        # recorded it, as a dev run does; the next build runs it as code
+        # written at run time, and that run is the one compared.
+        if [ ! -f "$dir/self_write" ]; then
+            echo "FAIL $tag: a lifted function wrote its own code ($(cat "$proj/self-written.log" | tr '\n' ' '))"
+            failed=1
+            continue
+        fi
+        if ! (cd "$proj" && RELIFT_EMIT_TRAMPOLINE=$forced RELIFT_EMIT_COLD=$cold "$relift" build ${RELIFT_BUILD_FLAGS:-} >build2.log 2>&1); then
+            echo "FAIL $tag: rebuild (see $proj/build2.log)"
+            failed=1
+            continue
+        fi
+        rm -rf "$tmp"
+        mkdir -p "$tmp"
+        (cd "$tmp" && env TMPDIR="$tmp" $envs "$exe" "$@" >"$proj/stdout" 2>"$proj/stderr")
+        code=$?
+    elif [ -f "$dir/self_write" ]; then
+        echo "FAIL $tag: the program has a self_write file but no lifted function wrote its own code"
+        failed=1
+        continue
+    fi
     want=$dir/expected$sfx.stdout
     [ "$sfx" = .x86_64 ] && [ "${b##*.}" = dyn ] && [ -f "$dir/expected.x86_64.dyn.stdout" ] && want=$dir/expected.x86_64.dyn.stdout
     if cmp -s "$proj/stdout" "$want" && [ "$code" = "$(cat "$dir/expected$sfx.exit")" ]; then
