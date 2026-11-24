@@ -369,25 +369,27 @@ static uint32_t str_ld(const uint8_t *mem, uint32_t a, unsigned size)
     return v;
 }
 
-/** @brief Sets the flags of `x - y` at size bytes, as CMP does. */
-static void str_cmp_flags(rl_ctx *c, uint32_t x, uint32_t y, unsigned size)
+/** @brief The EFLAGS bits CF, PF, AF, ZF, SF and OF of `x - y` at size bytes, as CMP gives them. */
+static uint32_t str_cmp_flags(uint32_t x, uint32_t y, unsigned size)
 {
     unsigned bits = 8 * size;
     uint32_t m = bits == 32 ? 0xffffffffu : (1u << bits) - 1u;
     uint32_t r = (x - y) & m;
     uint32_t sign = 1u << (bits - 1);
-    c->cf = (x & m) < (y & m);
-    c->zf = r == 0;
-    c->sf = (r & sign) != 0;
-    c->of = (((x ^ y) & (x ^ r)) & sign) != 0;
-    c->af = ((x ^ y ^ r) & 0x10u) != 0;
-    c->pf = (__builtin_popcount(r & 0xffu) & 1) == 0;
+    uint32_t fl = 0;
+    fl |= (uint32_t)((x & m) < (y & m));
+    fl |= (uint32_t)((__builtin_popcount(r & 0xffu) & 1) == 0) << 2;
+    fl |= (uint32_t)(((x ^ y ^ r) & 0x10u) != 0) << 4;
+    fl |= (uint32_t)(r == 0) << 6;
+    fl |= (uint32_t)((r & sign) != 0) << 7;
+    fl |= (uint32_t)((((x ^ y) & (x ^ r)) & sign) != 0) << 11;
+    return fl;
 }
 
-uint32_t rl_x86_str(rl_ctx *c, uint8_t *mem, uint32_t spec, uint32_t esi, uint32_t edi, uint32_t ecx)
+uint32_t rl_x86_str(uint8_t *mem, uint32_t spec, uint32_t esi, uint32_t edi, uint32_t ecx, uint32_t eax, uint32_t df)
 {
     unsigned kind = spec & 15u, rep = (spec >> 4) & 15u, size = (spec >> 8) & 15u;
-    uint32_t step = c->df ? (uint32_t)-(int32_t)size : size;
+    uint32_t step = df ? (uint32_t)-(int32_t)size : size;
     uint32_t count = rep ? ecx : 1;
     uint32_t done = 0;
     while (done < count) {
@@ -401,38 +403,52 @@ uint32_t rl_x86_str(rl_ctx *c, uint8_t *mem, uint32_t spec, uint32_t esi, uint32
             break;
         }
         case 1:
-            memcpy(mem + edi, &c->r[0], size);
+            memcpy(mem + edi, &eax, size);
             edi += step;
             break;
-        case 2: {
-            uint32_t v = str_ld(mem, esi, size);
-            if (size == 4)
-                c->r[0] = v;
-            else if (size == 2)
-                c->r[0] = (c->r[0] & 0xffff0000u) | v;
-            else
-                c->r[0] = (c->r[0] & 0xffffff00u) | v;
+        case 2:
+            (void)str_ld(mem, esi, size);
             esi += step;
             break;
-        }
         case 3: {
-            uint32_t x = str_ld(mem, esi, size), y = str_ld(mem, edi, size);
-            str_cmp_flags(c, x, y, size);
+            uint32_t fl = str_cmp_flags(str_ld(mem, esi, size), str_ld(mem, edi, size), size);
             esi += step;
             edi += step;
+            if (rep == 1 && !(fl & 0x40u))
+                return done;
+            if (rep == 2 && (fl & 0x40u))
+                return done;
             break;
         }
         default: {
-            uint32_t y = str_ld(mem, edi, size);
-            str_cmp_flags(c, c->r[0], y, size);
+            uint32_t m = size == 4 ? 0xffffffffu : (1u << (8 * size)) - 1u;
+            uint32_t fl = str_cmp_flags(eax & m, str_ld(mem, edi, size), size);
             edi += step;
+            if (rep == 1 && !(fl & 0x40u))
+                return done;
+            if (rep == 2 && (fl & 0x40u))
+                return done;
             break;
         }
         }
-        if (kind >= 3 && rep == 1 && !c->zf)
-            break;
-        if (kind >= 3 && rep == 2 && c->zf)
-            break;
     }
     return done;
+}
+
+uint32_t rl_x86_strv(uint8_t *mem, uint32_t spec, uint32_t esi, uint32_t edi, uint32_t n, uint32_t eax, uint32_t df)
+{
+    unsigned kind = spec & 15u, size = (spec >> 8) & 15u;
+    if (n == 0)
+        return kind == 2 ? eax : 0;
+    uint32_t step = df ? (uint32_t)-(int32_t)size : size;
+    uint32_t back = (n - 1) * step;
+    if (kind == 2) {
+        uint32_t v = str_ld(mem, esi + back, size);
+        uint32_t m = size == 4 ? 0xffffffffu : (1u << (8 * size)) - 1u;
+        return (eax & ~m) | v;
+    }
+    if (kind == 3)
+        return str_cmp_flags(str_ld(mem, esi + back, size), str_ld(mem, edi + back, size), size);
+    uint32_t m = size == 4 ? 0xffffffffu : (1u << (8 * size)) - 1u;
+    return str_cmp_flags(eax & m, str_ld(mem, edi + back, size), size);
 }

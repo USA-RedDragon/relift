@@ -288,13 +288,21 @@ RL_RUNTIME_API uint32_t rl_x86_load_seg(rl_ctx *c, unsigned seg, uint16_t sel);
 
 /**
  * @brief The string instruction spec (kind | rep << 4 | size << 8, with kind
- * 0 MOVS, 1 STOS, 2 LODS, 3 CMPS, 4 SCAS and rep 0 none, 1 F3, 2 F2) with the
- * pointers and the count of the lifted block, the intrinsic x86.str: runs all
- * the iterations, byte by byte in the order the CPU does (overlapping copies
- * included), stops a REPE or REPNE compare as the CPU does, sets the flags
- * of the last compare and EAX of LODS, and returns how many iterations ran
- * (the block moves ESI, EDI and ECX by it).
+ * 0 MOVS, 1 STOS, 2 LODS, 3 CMPS, 4 SCAS and rep 0 none, 1 F3, 2 F2) run on
+ * the registers the lifted block holds (esi, edi, ecx, eax and the
+ * direction flag as 0 or 1), the intrinsic x86.str: all the iterations, byte
+ * by byte in the order the CPU does (overlapping copies included), a REPE or
+ * REPNE compare stopping as the CPU does. Returns how many iterations ran.
+ * The context is not touched.
  */
-RL_RUNTIME_API uint32_t rl_x86_str(rl_ctx *c, uint8_t *mem, uint32_t spec, uint32_t esi, uint32_t edi, uint32_t ecx);
+RL_RUNTIME_API uint32_t rl_x86_str(uint8_t *mem, uint32_t spec, uint32_t esi, uint32_t edi, uint32_t ecx, uint32_t eax, uint32_t df);
+
+/**
+ * @brief x86.strv after rl_x86_str ran n iterations from the same registers:
+ * EAX as LODS leaves it (the last element merged into eax at its size), or
+ * the EFLAGS bits CF, PF, AF, ZF, SF and OF of the last compare of CMPS or
+ * SCAS (0 when n is 0, which the block does not use).
+ */
+RL_RUNTIME_API uint32_t rl_x86_strv(uint8_t *mem, uint32_t spec, uint32_t esi, uint32_t edi, uint32_t n, uint32_t eax, uint32_t df);
 
 #endif

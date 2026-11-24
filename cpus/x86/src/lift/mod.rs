@@ -47,13 +47,20 @@ pub const EIP: &str = "x86.eip";
 /// with a pending fault.
 pub const LOAD_SEG: &str = "x86.load_seg";
 
-/// The intrinsic of a string instruction: `x86.str(spec, esi, edi, ecx)`
-/// runs every iteration the repeat prefix asks for (the model's `exec_rep`
-/// loops on a run-time count, which one block cannot) and gives how many it
-/// ran. The runtime writes the flags of a compare and EAX of LODS itself;
-/// the block does the pointer and count arithmetic. `spec` is
+/// The intrinsic of a string instruction: `x86.str(spec, esi, edi, ecx, eax,
+/// df)` runs every iteration the repeat prefix asks for (the model's
+/// `exec_rep` loops on a run-time count, which one block cannot) and gives
+/// how many it ran. Lifted code keeps registers in C locals between
+/// instructions, so every register the runtime needs is an argument and
+/// every result comes back as a value: [`STRV`] gives the last loaded value
+/// (LODS) or the flags of the last compare. `spec` is
 /// `kind | rep << 4 | size << 8` (see [`string`]).
 pub const STR: &str = "x86.str";
+
+/// `x86.strv(spec, esi, edi, n, eax, df)`: after [`STR`] ran `n`
+/// iterations from the same registers, EAX as LODS leaves it, or the
+/// compare's EFLAGS bits CF, PF, AF, ZF, SF and OF in their positions.
+pub const STRV: &str = "x86.strv";
 
 /// Why an instruction was not lifted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -215,9 +222,11 @@ fn string(h: &crate::decode::Head, pc: u32) -> Result<Lifted, LiftError> {
     let after = pc.wrapping_add(len);
     let mut b = Builder::new(regs::regs(), Width::W32, u64::from(pc));
     let (esi, edi, ecx) = (b.get(regs::ESI), b.get(regs::EDI), b.get(regs::ECX));
+    let eax = b.get(regs::EAX);
     let spec = b.konst(Width::W32, u128::from(kind | rep << 4 | size << 8));
-    let n = b.intrinsic(STR, &[spec, esi, edi, ecx], Some(Width::W32));
     let df = b.get(regs::DF);
+    let df32 = b.zext(df, Width::W32);
+    let n = b.intrinsic(STR, &[spec, esi, edi, ecx, eax, df32], Some(Width::W32));
     let sz = b.konst(Width::W32, u128::from(size));
     let bytes = b.bin(BinOp::Mul, n, sz);
     let zero = b.konst(Width::W32, 0);
@@ -234,6 +243,27 @@ fn string(h: &crate::decode::Head, pc: u32) -> Result<Lifted, LiftError> {
     if rep != 0 {
         let v = b.sub(ecx, n);
         b.set(regs::ECX, v);
+    }
+    if kind == 2 {
+        let v = b.intrinsic(STRV, &[spec, esi, edi, n, eax, df32], Some(Width::W32));
+        b.set(regs::EAX, v);
+    }
+    if kind >= 3 {
+        let fl = b.intrinsic(STRV, &[spec, esi, edi, n, eax, df32], Some(Width::W32));
+        let ran = b.cmp(relift_ir::CmpOp::Ne, n, zero);
+        for (bit, reg) in [
+            (0, regs::CF),
+            (2, regs::PF),
+            (4, regs::AF),
+            (6, regs::ZF),
+            (7, regs::SF),
+            (11, regs::OF),
+        ] {
+            let new = b.extract(fl, bit, Width::W1);
+            let old = b.get(reg);
+            let v = b.select(ran, new, old);
+            b.set(reg, v);
+        }
     }
     let block = b.finish(
         len,
