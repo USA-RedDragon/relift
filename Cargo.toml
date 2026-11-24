@@ -53,6 +53,7 @@ relift-input = { path = "core/input" }
 relift-ir = { path = "core/ir" }
 relift-manifest = { path = "core/manifest" }
 relift-linux = { path = "guests/linux/guest" }
+relift-linux-thunkgen = { path = "guests/linux/thunkgen" }
 relift-n64 = { path = "guests/n64/guest" }
 relift-n64-analyze = { path = "guests/n64/analyze" }
 relift-n64-formats = { path = "guests/n64/formats" }
