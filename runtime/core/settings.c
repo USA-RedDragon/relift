@@ -70,6 +70,76 @@ static const char *const g_upscaler_choices[] = {
     "auto", "game", "off", "nearest", "bilinear", "sharp_bilinear", "lanczos", "fsr1", "fsr2", "fsr3", "taa", "dlss",
 };
 
+static const char *const g_ui_video_present_mode_labels[] = {
+    "Automatic",
+    "On",
+    "Adaptive",
+    "On, lowest delay",
+    "Fast, no tearing",
+    "Off",
+};
+static const char *const g_ui_video_present_mode_help[] = {
+    "On, or the fastest way without tearing on a second screen",
+    "Wait for the screen to refresh, no tearing",
+    "A late picture shows at once. May tear without variable refresh",
+    "Wait for the refresh, but skip pictures a newer one has passed",
+    "The newest picture at each refresh, where the screen has it",
+    "Show every picture at once. May tear",
+};
+static const char *const g_ui_gpu_math_labels[] = { "Exact", "Fast" };
+static const char *const g_ui_gpu_math_help[] = {
+    "The same picture as the console",
+    "Faster on most GPUs. The picture may differ slightly from the console's",
+};
+static const char *const g_ui_picture_upscaler_labels[] = {
+    "Automatic",
+    "The game's own",
+    "Off",
+    "Sharp pixels",
+    "Smooth",
+    "Sharp, even pixels",
+    "Lanczos",
+    "AMD FSR 1",
+    "AMD FSR 2",
+    "AMD FSR 3",
+    "relift TAA",
+    "NVIDIA DLSS",
+};
+static const char *const g_ui_picture_upscaler_help[] = {
+    "The game's own where this device can run it, else the best one for this GPU",
+    "What the console does",
+    "The picture at the size the game draws it",
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    "Quick, for any GPU",
+    "Sharper over time. Needs a stronger GPU",
+    "Sharper over time. Needs a stronger GPU",
+    "Sharper over time, for any GPU",
+    "NVIDIA graphics cards only",
+};
+static const char *const g_ui_picture_aa_labels[] = { "Off", "FXAA", "SMAA" };
+static const char *const g_ui_picture_aa_help[] = {
+    "The console's picture",
+    "Light and quick",
+    "Cleaner edges. Costs more",
+};
+static const char *const g_ui_picture_aa_quality_labels[] = { "Low", "Medium", "High", "Ultra" };
+static const char *const g_ui_picture_filter_labels[] = {
+    "Automatic",
+    "Whole steps",
+    "Fill, sharp",
+    "Fill, smooth edges",
+};
+static const char *const g_ui_picture_filter_help[] = {
+    "Whole steps where they fit, else smooth edges",
+    "Every pixel the same size, with borders",
+    "Fills the window. Some pixels wider than others",
+    "Fills the window. Every pixel the same size, edges blended",
+};
+static const char *const g_ui_text_entry_panel_labels[] = { "Automatic", "Always", "Never" };
+
 static const rl_setting_def g_runtime_defs[] = {
     {
         .key = "video",
@@ -80,19 +150,24 @@ static const rl_setting_def g_runtime_defs[] = {
         .env = "RELIFT_VIDEO",
         .choices = g_video_choices,
         .nchoices = 4,
+        .audience = RL_AUDIENCE_DEBUG,
     },
     {
         .key = "language",
         .type = RL_SETTING_STRING,
-        .label = "Title language",
+        .label = "Game name language",
         .description = "The language of the game's window title: a language name such as AmericanEnglish or French, "
                        "or a locale such as ja or fr_CA. Empty follows the host's language",
         .env = "RELIFT_LANGUAGE",
+        .page = "Console",
+        .order = 30,
+        .hosts = RL_HOST_DESKTOP,
+        .help = "The language of the game's name in the window title",
     },
     {
         .key = "video.present_mode",
         .type = RL_SETTING_ENUM,
-        .label = "Present mode",
+        .label = "Vertical sync",
         .description = "How the host shows a finished frame. auto: fifo for the game's own window, mailbox where the "
                        "surface has it for windows on other displays. fifo: at the display's next refresh. relaxed: "
                        "at once when the frame is late (a variable refresh display shows it as it arrives; a fixed "
@@ -102,6 +177,11 @@ static const rl_setting_def g_runtime_defs[] = {
         .env = "RELIFT_PRESENT_MODE",
         .choices = g_present_choices,
         .nchoices = 6,
+        .page = "Graphics",
+        .order = 10,
+        .help = "How a finished picture reaches the screen",
+        .choice_labels = g_ui_video_present_mode_labels,
+        .choice_help = g_ui_video_present_mode_help,
     },
     {
         .key = "video.frame_cap",
@@ -114,6 +194,8 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
         .def_int = 60,
         .min_int = 20,
         .max_int = 480,
+        .audience = RL_AUDIENCE_ADVANCED,
+        .help = "Raise it only with a mod made for a faster rate",
     },
     {
         .key = "video.present_trace",
@@ -123,6 +205,7 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
                        "frame over, when it was queued to the display and when the display showed it (nanoseconds of "
                        "the host clock), where the device can wait for presents. Empty: off",
         .env = "RELIFT_PRESENT_TRACE",
+        .audience = RL_AUDIENCE_DEBUG,
     },
     {
         .key = "video.fullscreen",
@@ -133,6 +216,10 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
                        "ready there. Off: a normal window",
         .env = "RELIFT_FULLSCREEN",
         .def_int = 0,
+        .page = "Graphics",
+        .order = 30,
+        .hosts = RL_HOST_DESKTOP,
+        .help = "Variable refresh (VRR) works only in fullscreen",
     },
     {
         .key = "video.gpu_driver",
@@ -142,11 +229,15 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
                        "(a meta.json and its library under the app's gpu_drivers folder) loads that driver instead",
         .env = "RELIFT_GPU_DRIVER",
         .def_str = "system",
+        .page = "Graphics",
+        .order = 20,
+        .hosts = RL_HOST_ANDROID,
+        .help = "The phone's own driver, or one you added",
     },
     {
         .key = "gpu.math",
         .type = RL_SETTING_ENUM,
-        .label = "GPU float math",
+        .label = "Shader math",
         .description = "exact gives the console GPU's float results bit for "
                        "bit; native uses this GPU's own "
                        "multiply-add, special functions and denormal handling, "
@@ -157,17 +248,26 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
         .env = "RELIFT_GPU_MATH",
         .choices = g_gpu_math_choices,
         .nchoices = 2,
+        .page = "Graphics",
+        .order = 40,
+        .help = "How the game's shaders do their arithmetic on this GPU",
+        .choice_labels = g_ui_gpu_math_labels,
+        .choice_help = g_ui_gpu_math_help,
     },
     {
         .key = "gpu.clock_floor",
         .type = RL_SETTING_BOOL,
-        .label = "Keep GPU clock up",
+        .label = "Minimum GPU speed",
         .description = "Android: keeps the GPU clock up while a frame's work runs, so the GPU does not clock down "
                        "between frames and stretch the next one: steadier frame times, more battery. Through "
                        "VK_QCOM_queue_perf_hint on Qualcomm's driver, else an ADPF performance hint session told each "
                        "frame's work time against 60 frames a second. Other hosts: no effect",
         .env = "RELIFT_GPU_CLOCK_FLOOR",
         .def_int = 1,
+        .page = "Graphics",
+        .order = 47,
+        .hosts = RL_HOST_ANDROID,
+        .help = "Keeps the GPU from slowing down mid-game",
     },
     {
         .key = "video.render_resolution",
@@ -181,6 +281,9 @@ picture the game makes itself; no image is scaled by relift",
         .def_int = 0,
         .min_int = 0,
         .max_int = 4320,
+        .page = "Graphics",
+        .order = 46,
+        .help = "How sharp the game draws its picture",
     },
     {
         .key = "gpu.profile",
@@ -192,6 +295,7 @@ picture the game makes itself; no image is scaled by relift",
                        "waits for the work before it, so the game runs slower while it is on. Off: no timestamps",
         .env = "RELIFT_GPU_PROFILE",
         .def_int = 0,
+        .audience = RL_AUDIENCE_DEBUG,
     },
     {
         .key = "gpu.profile_memory",
@@ -203,6 +307,7 @@ device-local, placed), the GPU time split by it, the transfers and full-readback
 and writes against the CPU pages written. Needs gpu.profile; off: no accounting",
         .env = "RELIFT_GPU_PROFILE_MEMORY",
         .def_int = 0,
+        .audience = RL_AUDIENCE_DEBUG,
     },
     {
         .key = "picture.aa",
@@ -213,6 +318,11 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
                        "but off changes the picture from the console's",
         .choices = g_aa_choices,
         .nchoices = 3,
+        .page = "Picture",
+        .order = 50,
+        .help = "Smooths jagged edges",
+        .choice_labels = g_ui_picture_aa_labels,
+        .choice_help = g_ui_picture_aa_help,
     },
     {
         .key = "picture.aa_quality",
@@ -224,11 +334,15 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .def_int = 2,
         .choices = g_aa_quality_choices,
         .nchoices = 4,
+        .page = "Picture",
+        .order = 60,
+        .help = "Higher finds more edges with SMAA and costs more",
+        .choice_labels = g_ui_picture_aa_quality_labels,
     },
     {
         .key = "picture.filter",
         .type = RL_SETTING_ENUM,
-        .label = "Scaling filter",
+        .label = "Scaling",
         .apply = RL_APPLY_LIVE,
         .description = "How windows scale and sample the picture. default: the window's own scaling (whole "
                        "multiples, or filling the window where a setting such as video.nds_integer_scale asks), "
@@ -239,6 +353,11 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .env = "RELIFT_PICTURE_FILTER",
         .choices = g_filter_choices,
         .nchoices = 4,
+        .page = "Picture",
+        .order = 70,
+        .help = "How the picture fills the window",
+        .choice_labels = g_ui_picture_filter_labels,
+        .choice_help = g_ui_picture_filter_help,
     },
     {
         .key = "picture.upscaler",
@@ -259,11 +378,16 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .env = "RELIFT_UPSCALER",
         .choices = g_upscaler_choices,
         .nchoices = 12,
+        .page = "Picture",
+        .order = 20,
+        .help = "Makes the game's picture bigger and sharper",
+        .choice_labels = g_ui_picture_upscaler_labels,
+        .choice_help = g_ui_picture_upscaler_help,
     },
     {
         .key = "picture.upscale_scale",
         .type = RL_SETTING_INT,
-        .label = "Window upscale factor",
+        .label = "Upscale size",
         .apply = RL_APPLY_LIVE,
         .description = "For guests that do not upscale inside their frame: with picture.upscaler set to one of "
                        "relift's upscalers, the window's picture is upscaled to this many times its size ahead of "
@@ -271,11 +395,14 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .def_int = 2,
         .min_int = 1,
         .max_int = 8,
+        .page = "Picture",
+        .order = 30,
+        .help = "How many times bigger the upscaler makes the picture",
     },
     {
         .key = "picture.taa_sharpness",
         .type = RL_SETTING_FLOAT,
-        .label = "TAA sharpening",
+        .label = "Sharpening",
         .apply = RL_APPLY_LIVE,
         .description = "How strongly AMD's RCAS sharpens the picture the taa upscaler writes, from 0 (no sharpening "
                        "pass) to 1 (its strongest). Anything but 0 changes the picture further from the console's",
@@ -284,6 +411,9 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .min_float = 0.0,
         .max_float = 1.0,
         .step_float = 0.05,
+        .page = "Picture",
+        .order = 40,
+        .help = "How much relift TAA sharpens the picture",
     },
     /* docgen:region debug-settings */
     {
@@ -295,6 +425,7 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
                        "window. file: capture the next present each time a file named capture-next appears in "
                        "the capture folder (the program removes it). Only Vulkan work is captured. Empty: off",
         .env = "RELIFT_RENDERDOC_CAPTURE",
+        .audience = RL_AUDIENCE_DEBUG,
     },
     {
         .key = "renderdoc.capture_dir",
@@ -303,6 +434,7 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .description = "Where RenderDoc writes the captures renderdoc.capture asks for. Empty: the captures folder of "
                        "the user data folder",
         .env = "RELIFT_RENDERDOC_DIR",
+        .audience = RL_AUDIENCE_DEBUG,
     },
     {
         .key = "present.capture",
@@ -315,6 +447,7 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
                        "(default 1), only draws of the frames from <from> to before <to> when given, with a log line "
                        "each saying what the presenter drew. Each capture waits for the GPU. Empty: off",
         .env = "RELIFT_PRESENT_CAPTURE",
+        .audience = RL_AUDIENCE_DEBUG,
     },
     {
         .key = "present.flash",
@@ -325,6 +458,7 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
                        "<folder>/flash-<frame>/present-<n>.png with flash.json (threshold in luminance steps, default "
                        "10). Each new frame waits for the GPU. Empty: off",
         .env = "RELIFT_PRESENT_FLASH",
+        .audience = RL_AUDIENCE_DEBUG,
     },
     {
         .key = "debug.gdb",
@@ -336,6 +470,7 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .def_int = 0,
         .min_int = 0,
         .max_int = 65535,
+        .audience = RL_AUDIENCE_DEBUG,
     },
     {
         .key = "debug.trace_fn",
@@ -347,6 +482,7 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
                        "of the offset, so a stripped game's functions are named by address, as fn_008[0-3]* or "
                        "tenpex+0x824e*. Empty: off",
         .env = "RELIFT_TRACE_FN",
+        .audience = RL_AUDIENCE_DEBUG,
     },
     {
         .key = "debug.gdb_wait",
@@ -355,6 +491,7 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .description = "With debug.gdb set, the game starts only once a debugger attached and continued",
         .env = "RELIFT_DEBUG_GDB_WAIT",
         .def_int = 0,
+        .audience = RL_AUDIENCE_DEBUG,
     },
     {
         .key = "debug.snapshot",
@@ -368,6 +505,7 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .def_int = 3,
         .min_int = 0,
         .max_int = 600,
+        .audience = RL_AUDIENCE_DEBUG,
     },
     {
         .key = "debug.check_marks",
@@ -379,6 +517,7 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
                        "such a page after each collection faults",
         .env = "RELIFT_DEBUG_CHECK_MARKS",
         .def_int = 0,
+        .audience = RL_AUDIENCE_DEBUG,
     },
     /* docgen:end */
     {
@@ -388,6 +527,7 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .description = "When set, the answer to every text the game asks for (a name, for one), given without showing "
                        "the text entry panel. Empty: a run with a window and no input script shows the panel",
         .env = "RELIFT_TEXT_ENTRY_TEXT",
+        .audience = RL_AUDIENCE_DEBUG,
     },
     {
         .key = "text_entry.default",
@@ -396,6 +536,7 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .description = "The answer when the game asks for text, no panel can be shown (no window, or an input script "
                        "drives the run) and the game offers no text of its own",
         .def_str = "Player",
+        .audience = RL_AUDIENCE_DEBUG,
     },
     {
         .key = "text_entry.panel",
@@ -407,21 +548,34 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .env = "RELIFT_TEXT_ENTRY_PANEL",
         .choices = g_panel_choices,
         .nchoices = 3,
-    },    {
+        .audience = RL_AUDIENCE_ADVANCED,
+        .help = "When the panel for typing text shows",
+        .choice_labels = g_ui_text_entry_panel_labels,
+    },
+    {
         .key = "save.dir",
         .type = RL_SETTING_STRING,
         .label = "Save folder",
         .description = "Where the game's save data is kept. Empty: <user folder>/save when the program names an app, "
                        "else next to the ROM for a cartridge and ./save for other programs",
         .env = "RELIFT_SAVE",
+        .page = "Storage",
+        .order = 10,
+        .hosts = RL_HOST_DESKTOP,
+        .help = "Where this game keeps its saves",
     },
     {
         .key = "vk.device",
         .type = RL_SETTING_STRING,
-        .label = "Graphics device",
+        .label = "Graphics card",
         .description = "A part of the name of the host graphics device the game uses. Empty: the first device that "
                        "can present",
         .env = "RELIFT_VK_DEVICE",
+        .page = "Graphics",
+        .order = 50,
+        .hosts = RL_HOST_DESKTOP,
+        .scope = RL_SCOPE_DEVICE,
+        .help = "The GPU the games draw with, when there is more than one",
     },
     {
         .key = "stats.every",
@@ -433,6 +587,7 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .def_int = 0,
         .min_int = 0,
         .max_int = 1000000,
+        .audience = RL_AUDIENCE_DEBUG,
     },
     {
         .key = "stats.trace",
@@ -441,6 +596,7 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .description = "A file to write the frame trace to: vsyncs, presents and the points each guest layer traces, "
                        "for finding why a vsync went without a new frame. Empty: off",
         .env = "RELIFT_FRAME_TRACE",
+        .audience = RL_AUDIENCE_DEBUG,
     },
 };
 
@@ -515,6 +671,13 @@ static bool def_ok(const rl_setting_def *d, const char **why)
     default:
         return *why = "unknown type", false;
     }
+    if ((unsigned)d->audience > RL_AUDIENCE_DEBUG || (unsigned)d->scope > RL_SCOPE_DEVICE ||
+        (d->hosts & ~(uint32_t)(RL_HOST_DESKTOP | RL_HOST_ANDROID | RL_HOST_IOS)))
+        return *why = "unknown audience, scope or host bits", false;
+    if (d->type == RL_SETTING_ENUM && d->choice_labels)
+        for (uint32_t c = 0; c < d->nchoices; c++)
+            if (!d->choice_labels[c] || !*d->choice_labels[c])
+                return *why = "choice_labels needs words for every choice", false;
     return true;
 }
 
@@ -1729,6 +1892,18 @@ static void put_field(sink *k, const char *name, const char *val)
     put_json_str(k, val ? val : "");
 }
 
+/** @brief Writes `,"name":[...]` with the n strings of list, NULL entries as "". */
+static void put_list(sink *k, const char *name, const char *const *list, uint32_t n)
+{
+    put_fmt(k, ",\"%s\":[", name);
+    for (uint32_t i = 0; i < n; i++) {
+        if (i)
+            puts_(k, ",");
+        put_json_str(k, list[i] ? list[i] : "");
+    }
+    puts_(k, "]");
+}
+
 size_t rl_settings_schema_json(char *buf, size_t size)
 {
     static const char *const types[] = { "bool", "int", "float", "enum", "string", "key_binding" };
@@ -1775,6 +1950,31 @@ size_t rl_settings_schema_json(char *buf, size_t size)
             put_field(&k, "default", d->def_str);
             break;
         }
+        if (d->type == RL_SETTING_ENUM && d->choice_labels)
+            put_list(&k, "choice_labels", d->choice_labels, d->nchoices);
+        if (d->type == RL_SETTING_ENUM && d->choice_help)
+            put_list(&k, "choice_help", d->choice_help, d->nchoices);
+        if (d->audience != RL_AUDIENCE_PLAYER)
+            put_fmt(&k, ",\"audience\":\"%s\"", d->audience == RL_AUDIENCE_ADVANCED ? "advanced" : "debug");
+        if (d->page && *d->page)
+            put_field(&k, "page", d->page);
+        if (d->order)
+            put_fmt(&k, ",\"order\":%d", (int)d->order);
+        if (d->hosts) {
+            static const char *const hosts[] = { "desktop", "android", "ios" };
+            puts_(&k, ",\"hosts\":[");
+            for (uint32_t b = 0, n = 0; b < 3; b++)
+                if (d->hosts & (1u << b)) {
+                    puts_(&k, n++ ? ",\"" : "\"");
+                    puts_(&k, hosts[b]);
+                    puts_(&k, "\"");
+                }
+            puts_(&k, "]");
+        }
+        if (d->scope == RL_SCOPE_DEVICE)
+            puts_(&k, ",\"scope\":\"device\"");
+        if (d->help && *d->help)
+            put_field(&k, "help", d->help);
         if (d->env)
             put_field(&k, "env", d->env);
         puts_(&k, "}");

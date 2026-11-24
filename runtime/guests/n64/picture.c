@@ -18,7 +18,12 @@ static const char *const g_modes[] = {"console", "custom"};
 static const char *const g_upscales[] = {"1x", "2x", "4x", "8x", "auto"};
 static const char *const g_deinterlace[] = {"bob", "weave"};
 
-#define BOOL_DEF(k, l, d, v) {.key = "n64.picture." k, .type = RL_SETTING_BOOL, .label = l, .description = d, .def_int = v}
+#define BOOL_DEF(k, l, d, v) {.key = "n64.picture." k, .type = RL_SETTING_BOOL, .label = l, .description = d, .def_int = v, \
+                              .audience = RL_AUDIENCE_ADVANCED}
+
+static const char *const g_ui_n64_picture_mode_labels[] = { "Console", "Custom" };
+static const char *const g_ui_n64_picture_upscale_labels[] = { "Console (1x)", "2x", "4x", "8x", "Fit the screen" };
+static const char *const g_ui_n64_picture_deinterlace_labels[] = { "Bob", "Weave" };
 
 static const rl_setting_def g_console[] = {
     {
@@ -29,15 +34,23 @@ static const rl_setting_def g_console[] = {
                        "Custom: the picture the other picture settings describe, which changes the picture from the console's",
         .choices = g_modes,
         .nchoices = 2,
+        .page = "Picture",
+        .order = 10,
+        .help = "Console: the console's picture. Custom: the settings below",
+        .choice_labels = g_ui_n64_picture_mode_labels,
     },
     {
         .key = "n64.picture.upscale",
         .type = RL_SETTING_ENUM,
-        .label = "Internal resolution",
+        .label = "Render resolution",
         .description = "The RDP draws at this multiple of the console's resolution; auto picks the one whose picture "
                        "is nearest the screen's height. Above 1x it changes the picture from the console's",
         .choices = g_upscales,
         .nchoices = 5,
+        .page = "Picture",
+        .order = 20,
+        .help = "Draws the 3D at a multiple of the console's resolution",
+        .choice_labels = g_ui_n64_picture_upscale_labels,
     },
     {
         .key = "n64.picture.downscale_steps",
@@ -48,6 +61,7 @@ static const rl_setting_def g_console[] = {
         .min_int = 0,
         .max_int = 3,
         .step_int = 1,
+        .audience = RL_AUDIENCE_ADVANCED,
     },
     BOOL_DEF("super_sampled_readback", "Super-sampled read back",
              "The game reads back the upscaled framebuffer averaged to its own resolution, not one drawn at it. On, it "
@@ -95,6 +109,7 @@ static const rl_setting_def g_console[] = {
         .min_int = 0,
         .max_int = 64,
         .step_int = 1,
+        .audience = RL_AUDIENCE_ADVANCED,
     },
     {
         .key = "n64.picture.deinterlace",
@@ -104,6 +119,8 @@ static const rl_setting_def g_console[] = {
                        "picture from the console's",
         .choices = g_deinterlace,
         .nchoices = 2,
+        .audience = RL_AUDIENCE_ADVANCED,
+        .choice_labels = g_ui_n64_picture_deinterlace_labels,
     },
 };
 

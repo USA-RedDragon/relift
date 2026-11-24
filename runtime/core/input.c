@@ -84,6 +84,8 @@ static const char *const g_family_names[RL_FAMILY_COUNT] = {"keyboard",     "xbo
 
 static const char *const g_prompt_choices[] = {"auto",         "keyboard", "xbox",  "playstation4",
                                                "playstation5", "switch",   "steam"};
+static const char *const g_prompt_labels[] = {"Automatic",     "Keyboard",        "Xbox", "PlayStation 4",
+                                              "PlayStation 5", "Nintendo Switch", "Steam"};
 
 static const rl_setting_def g_input_defs[] = {
     { .key = "input.prompts",
@@ -93,7 +95,11 @@ static const rl_setting_def g_input_defs[] = {
                      "with none)",
       .apply = RL_APPLY_LIVE,
       .choices = g_prompt_choices,
-      .nchoices = 7 },
+      .nchoices = 7,
+      .page = "Controls",
+      .order = 100,
+      .help = "Which controller's buttons the game shows",
+      .choice_labels = g_prompt_labels },
 };
 
 void rl_input_declare(void) { rl_settings_declare(g_input_defs, sizeof g_input_defs / sizeof g_input_defs[0]); }

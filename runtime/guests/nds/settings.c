@@ -12,6 +12,23 @@ static const char *const g_layouts[] = {"auto",       "stacked",  "side_by_side"
                                         "large_bottom", "top_only", "bottom_only"};
 static const char *const g_displays[] = {"auto", "swapped", "top_both", "bottom_both", "single"};
 
+static const char *const g_ui_video_nds_layout_labels[] = {
+    "Automatic",
+    "Stacked",
+    "Side by side",
+    "Large top",
+    "Large bottom",
+    "Top only",
+    "Bottom only",
+};
+static const char *const g_ui_video_nds_displays_labels[] = {
+    "Automatic",
+    "Swapped",
+    "Top on both",
+    "Bottom on both",
+    "One display",
+};
+
 static const rl_setting_def g_defs[] = {
     {
         .key = "save.type",
@@ -20,6 +37,7 @@ static const rl_setting_def g_defs[] = {
         .description = "The cartridge's backup chip when no save file names it by its length: auto, eeprom512, eeprom8k, "
                        "eeprom64k, eeprom128k, fram8k, fram32k, flash256k, flash512k or flash1m",
         .env = "RELIFT_SAVE_TYPE",
+        .audience = RL_AUDIENCE_ADVANCED,
     },
     {
         .key = "video.nds_layout",
@@ -36,6 +54,10 @@ static const rl_setting_def g_defs[] = {
         .env = "RELIFT_NDS_LAYOUT",
         .choices = g_layouts,
         .nchoices = 7,
+        .page = "Screens",
+        .order = 10,
+        .help = "How the two screens share the window",
+        .choice_labels = g_ui_video_nds_layout_labels,
     },
     {
         .key = "video.nds_displays",
@@ -49,6 +71,10 @@ static const rl_setting_def g_defs[] = {
         .env = "RELIFT_NDS_DISPLAYS",
         .choices = g_displays,
         .nchoices = 5,
+        .page = "Screens",
+        .order = 20,
+        .help = "What each display shows when there are two",
+        .choice_labels = g_ui_video_nds_displays_labels,
     },
     {
         .key = "video.nds_integer_scale",
@@ -59,6 +85,9 @@ static const rl_setting_def g_defs[] = {
                        "its size. Off: they fill the window with their shape kept",
         .env = "RELIFT_NDS_INTEGER_SCALE",
         .def_int = 0,
+        .page = "Screens",
+        .order = 30,
+        .help = "Every pixel keeps its size",
     },
     {
         .key = "video.nds_lcd_response",
@@ -70,6 +99,9 @@ static const rl_setting_def g_defs[] = {
                        "changes for good is not touched. Off: every frame is shown as drawn",
         .env = "RELIFT_NDS_LCD_RESPONSE",
         .def_int = 1,
+        .page = "Screens",
+        .order = 40,
+        .help = "Steady flicker effects, the way the console's slow screen shows them",
     },
 };
 

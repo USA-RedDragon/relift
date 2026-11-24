@@ -20,15 +20,31 @@ static const char *const g_pac_choices[] = { "fast", "qarma5" };
 static const char *const g_net_modes[] = { "off", "lan" };
 static const char *const g_console_modes[] = { "handheld", "docked" };
 
+static const char *const g_ui_nvn_memory_labels[] = { "Automatic", "Shared", "Copied", "Placed" };
+static const char *const g_ui_kernel_layout_labels[] = { "Compact", "As on the console" };
+static const char *const g_ui_net_mode_labels[] = { "Off", "Over your network" };
+static const char *const g_ui_console_mode_labels[] = { "Handheld mode", "TV mode (docked)" };
+static const char *const g_ui_console_mode_help[] = {
+    "Lighter on the GPU. The picture the game draws for the console's own screen",
+    "Sharper picture. Needs a stronger GPU",
+};
+static const char *const g_ui_net_mode_help[] = {
+    "The game finds no one nearby",
+    "Other relift games and consoles with ldn_mitm on the same network can join",
+};
+
 static const rl_setting_def g_defs[] = {
     {
         .key = "vi.follow_display",
         .type = RL_SETTING_BOOL,
-        .label = "Follow the display's refresh",
+        .label = "Match the screen's refresh",
         .description = "Keep the game's 60 Hz vsync in step with the display, where the host reports when it shows a "
                        "frame, so no frame is shown twice or dropped when the display runs slightly off 60 Hz",
         .env = "RELIFT_VI_FOLLOW_DISPLAY",
         .def_int = 1,
+        .page = "Graphics",
+        .order = 60,
+        .help = "Keeps the game's 60 Hz in step with the screen, so no picture shows twice",
     },
     {
         .key = "nvn.memory",
@@ -44,6 +60,8 @@ static const rl_setting_def g_defs[] = {
         .env = "RELIFT_NVN_MEMORY",
         .choices = g_memory,
         .nchoices = 4,
+        .audience = RL_AUDIENCE_ADVANCED,
+        .choice_labels = g_ui_nvn_memory_labels,
     },
     {
         .key = "kernel.layout",
@@ -54,6 +72,8 @@ static const rl_setting_def g_defs[] = {
         .env = "RELIFT_KERNEL_LAYOUT",
         .choices = g_layout,
         .nchoices = 2,
+        .audience = RL_AUDIENCE_ADVANCED,
+        .choice_labels = g_ui_kernel_layout_labels,
     },
     {
         .key = "clock.fixed_step",
@@ -63,6 +83,7 @@ static const rl_setting_def g_defs[] = {
                        "so two runs with the same input script show the same frames. Slower; vi.follow_display is off",
         .env = "RELIFT_FIXED_STEP",
         .def_int = 0,
+        .audience = RL_AUDIENCE_DEBUG,
     },
     {
         .key = "net.mode",
@@ -75,6 +96,11 @@ static const rl_setting_def g_defs[] = {
         .env = "RELIFT_NET",
         .choices = g_net_modes,
         .nchoices = 2,
+        .page = "Network",
+        .order = 10,
+        .help = "Play with others nearby over your network",
+        .choice_labels = g_ui_net_mode_labels,
+        .choice_help = g_ui_net_mode_help,
     },
     {
         .key = "user.name",
@@ -83,14 +109,21 @@ static const rl_setting_def g_defs[] = {
         .description = "The name of the console's user, which the game shows for this player, also to other players "
                        "in local wireless play (up to 31 bytes). Empty: relift",
         .env = "RELIFT_USER_NAME",
+        .page = "Console",
+        .order = 20,
+        .help = "The name the game shows for you, also to other players",
     },
     {
         .key = "net.interface",
         .type = RL_SETTING_STRING,
-        .label = "Local play network interface",
+        .label = "Network for local play",
         .description = "The host network interface (a name or one of its IPv4 addresses) local wireless play uses. "
                        "Empty: the first interface that is up and has an IPv4 address that is not loopback",
         .env = "RELIFT_NET_IF",
+        .page = "Network",
+        .order = 20,
+        .hosts = RL_HOST_DESKTOP,
+        .help = "Empty picks the first network that works",
     },
     {
         .key = "cpu.pac",
@@ -101,6 +134,7 @@ static const rl_setting_def g_defs[] = {
         .env = "RELIFT_PAC",
         .choices = g_pac_choices,
         .nchoices = 2,
+        .audience = RL_AUDIENCE_DEBUG,
     },
     {
         .key = "cpu.pac_seed",
@@ -110,6 +144,7 @@ static const rl_setting_def g_defs[] = {
         .env = "RELIFT_PAC_SEED",
         .min_int = 0,
         .max_int = INT64_MAX,
+        .audience = RL_AUDIENCE_DEBUG,
     },
     {
         .key = "debug.hang_after",
@@ -122,6 +157,7 @@ static const rl_setting_def g_defs[] = {
         .def_int = 60,
         .min_int = 0,
         .max_int = 86400,
+        .audience = RL_AUDIENCE_DEBUG,
     },
     {
         .key = "system.console_mode",
@@ -135,6 +171,11 @@ static const rl_setting_def g_defs[] = {
         .env = "RELIFT_CONSOLE_MODE",
         .choices = g_console_modes,
         .nchoices = 2,
+        .page = "Graphics",
+        .order = 45,
+        .help = "Lighter on the GPU in handheld mode, sharper on a TV",
+        .choice_labels = g_ui_console_mode_labels,
+        .choice_help = g_ui_console_mode_help,
     },
 };
 

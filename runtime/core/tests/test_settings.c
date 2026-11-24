@@ -255,6 +255,39 @@ TEST(settings_schema_json)
     CHECK_EQ(rl_settings_schema_json(NULL, 0), n);
 }
 
+TEST(settings_schema_json_screen_fields)
+{
+    rl_settings_reset();
+    static const char *const choices[] = { "exact", "native" };
+    static const char *const labels[] = { "Exact", "Fast" };
+    static const char *const help[] = { "The console's picture", NULL };
+    static const rl_setting_def defs[] = {
+        { .key = "math", .type = RL_SETTING_ENUM, .choices = choices, .nchoices = 2, .page = "Graphics", .order = 40,
+          .hosts = RL_HOST_DESKTOP | RL_HOST_ANDROID, .scope = RL_SCOPE_DEVICE, .help = "Shader arithmetic",
+          .choice_labels = labels, .choice_help = help },
+        { .key = "trace", .type = RL_SETTING_STRING, .audience = RL_AUDIENCE_DEBUG },
+        { .key = "plain", .type = RL_SETTING_BOOL },
+    };
+    CHECK_EQ(rl_settings_declare(defs, 3), 3);
+    char buf[4096];
+    rl_settings_schema_json(buf, sizeof buf);
+    CHECK(strstr(buf, "\"choices\":[\"exact\",\"native\"],\"choice_labels\":[\"Exact\",\"Fast\"],"
+                      "\"choice_help\":[\"The console's picture\",\"\"],\"page\":\"Graphics\",\"order\":40,"
+                      "\"hosts\":[\"desktop\",\"android\"],\"scope\":\"device\",\"help\":\"Shader arithmetic\"}"));
+    CHECK(strstr(buf, "{\"key\":\"trace\",\"type\":\"string\",\"label\":\"\",\"description\":\"\",\"apply\":\"start\","
+                      "\"default\":\"\",\"audience\":\"debug\"}"));
+    CHECK(strstr(buf, "{\"key\":\"plain\",\"type\":\"bool\",\"label\":\"\",\"description\":\"\",\"apply\":\"start\","
+                      "\"default\":false}"));
+    static const char *const short_labels[] = { "Exact", "" };
+    static const rl_setting_def unlabeled = { .key = "u", .type = RL_SETTING_ENUM, .choices = choices, .nchoices = 2,
+                                              .choice_labels = short_labels };
+    CHECK_EQ(rl_settings_declare(&unlabeled, 1), -1);
+    static const rl_setting_def badhost = { .key = "h", .type = RL_SETTING_BOOL, .hosts = 1u << 7 };
+    CHECK_EQ(rl_settings_declare(&badhost, 1), -1);
+    static const rl_setting_def badaudience = { .key = "a", .type = RL_SETTING_BOOL, .audience = (rl_setting_audience)9 };
+    CHECK_EQ(rl_settings_declare(&badaudience, 1), -1);
+}
+
 TEST(settings_user_dir_per_host_system)
 {
     char out[256];

@@ -11,11 +11,14 @@ static const rl_setting_def g_defs[] = {
     {
         .key = "video.gb_color_correction",
         .type = RL_SETTING_BOOL,
-        .label = "Colour correction",
+        .label = "Color correction",
         .description = "Shows the colours as the LCD of the console does. Off: the plain expansion of the "
                        "5-bit channels the game writes",
         .env = "RELIFT_GB_COLOR_CORRECTION",
         .def_int = 1,
+        .page = "Picture",
+        .order = 10,
+        .help = "The colors as the console's screen shows them",
     },
 };
 
