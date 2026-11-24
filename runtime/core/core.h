@@ -696,6 +696,8 @@ typedef struct rl_cw_stats {
     uint64_t faults;
     /** @brief Page invalidations. */
     uint64_t invalidations;
+    /** @brief Pages of lifted code given back their lifted code because their bytes were the lifted ones again. */
+    uint64_t restores;
 } rl_cw_stats;
 
 /**
@@ -737,6 +739,16 @@ RL_RUNTIME_API bool rl_cw_host_masked(const rl_vm *vm, uint64_t addr, uint64_t s
 RL_RUNTIME_API bool rl_cw_any_watched(const rl_vm *vm);
 /** @brief The counters. */
 RL_RUNTIME_API rl_cw_stats rl_cw_stats_get(void);
+/** @brief Whether guest page [addr, addr+size) holds the bytes the build lifted there (the guest layer compares with its files). */
+typedef bool rl_cw_verify_fn(uint64_t addr, uint64_t size);
+/** @brief Sets the guest layer's compare for rl_cw_try_restore. */
+RL_RUNTIME_API void rl_cw_set_verify(rl_cw_verify_fn *verify);
+/**
+ * @brief A page of lifted code that was written: when its bytes are the lifted ones again (a write of the same
+ * bytes, a text relocation the build applied), watches it and gives it back its lifted code and dispatch slots.
+ * Normal context. Returns 1 when it did.
+ */
+RL_RUNTIME_API int rl_cw_try_restore(uint64_t addr);
 
 /**
  * @brief The run-time code engine's entry (relift-rtcode's rl_rtcode_run): runs the code at pc, written at run time,
@@ -768,7 +780,8 @@ RL_RUNTIME_API rl_rtcode_run_fn *rl_rtcode_engine(void);
 /**
  * @brief The dispatch miss at pc: when an engine is registered and pc is on a page of code written at run time (or of
  * lifted code written over), runs it there. Returns -1 when it is not such code (the miss is missed binary code), 0
- * with *at where execution goes on, or 1 with a pending record set.
+ * with *at where execution goes on, 1 with a pending record set, or 2 when the page's bytes were the lifted ones
+ * again and its lifted code is back (rl_cw_try_restore): dispatch pc again.
  */
 RL_RUNTIME_API int rl_rtcode_miss(rl_ctx *c, uint8_t *mem, uint64_t pc, uint64_t *at);
 /** @brief Runs of the engine so far. */
@@ -777,7 +790,11 @@ RL_RUNTIME_API uint64_t rl_rtcode_entries(void);
 RL_RUNTIME_API int rl_rtcode_mem_read(uint64_t addr, void *buf, size_t n, uint64_t *at);
 /** @brief The engine's guest write: 0, or -1 with *at the faulting address. A write to watched code ends its code (codewatch.c). */
 RL_RUNTIME_API int rl_rtcode_mem_write(uint64_t addr, const void *buf, size_t n, uint64_t *at);
-/** @brief The code page holding addr: enum rl_cw_kind in the low bits, RL_RTCODE_PRISTINE and RL_RTCODE_CHECKED; *gen its generation. */
+/**
+ * @brief The code page holding addr: enum rl_cw_kind in the low bits, RL_RTCODE_PRISTINE and RL_RTCODE_CHECKED; *gen
+ * its generation. An address inside a lifted function (no entry there) on a page still as lifted, whose function has
+ * another page written, ends that function's lifted code first (rl_code_rewrite): the engine runs it on.
+ */
 RL_RUNTIME_API uint32_t rl_rtcode_page(uint64_t addr, uint32_t *gen);
 /** @brief The guest page size. */
 RL_RUNTIME_API uint64_t rl_rtcode_page_size(void);

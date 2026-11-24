@@ -2,3 +2,5 @@ before: 2
 direct before: 3
 after: 42
 direct after: 43
+restored: 2
+direct restored: 3

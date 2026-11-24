@@ -372,6 +372,7 @@ uint64_t rl_arm64_ret_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc)
 
 uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem)
 {
+    rl_fn f;
     if (!canonical(c->pc)) {
         rl_fault_log_word_sites("the guest pc", c->pc);
         return rl_guest_fatal(c, "guest",
@@ -381,11 +382,13 @@ uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem)
     }
     uint64_t at;
     int rt = rl_rtcode_miss(c, mem, c->pc, &at);
-    if (rt >= 0)
+    if (rt == 2 && (f = rl_dispatch_find_ctx(c, c->pc)) != NULL)
+        RL_MUSTTAIL return f(c, mem);
+    if (rt == 0 || rt == 1)
         return rt ? RL_PENDING : at;
     rl_miss_info m = rl_core_miss_classify(c, c->pc, (uintptr_t)__builtin_return_address(0));
     rl_arm64_host_enter_ctx(c, "a dispatch miss");
-    rl_fn f = rl_core_miss_load(c, &m, c->fpcr);
+    f = rl_core_miss_load(c, &m, c->fpcr);
     if (!f) {
         int r = rl_core_miss_at(c, mem, &m);
         rl_arm64_host_leave_ctx(c);
@@ -407,14 +410,19 @@ uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem)
     }
     uint64_t at;
     int rt = rl_rtcode_miss(c, mem, c->pc, &at);
-    if (rt >= 0) {
+    rl_fn f;
+    if (rt == 2 && (f = rl_dispatch_find_ctx(c, c->pc)) != NULL) {
+        c->pend.pc = 0;
+        RL_MUSTTAIL return f(c, mem);
+    }
+    if (rt == 0 || rt == 1) {
         c->pend.pc = 0;
         return rt ? RL_PENDING : at;
     }
     rl_miss_info m = { c->pc, c->pend.pc, call ? RL_MISS_CALL : RL_MISS_JUMP, 0 };
     c->pend.pc = 0;
     rl_arm64_host_enter_ctx(c, "a dispatch jump miss");
-    rl_fn f = rl_core_miss_load(c, &m, c->fpcr);
+    f = rl_core_miss_load(c, &m, c->fpcr);
     if (!f) {
         int r = rl_core_miss_at(c, mem, &m);
         rl_arm64_host_leave_ctx(c);
@@ -628,7 +636,10 @@ uint64_t rl_rtcode_enter(rl_ctx *c, uint8_t *mem)
 {
     uint64_t at;
     int rt = rl_rtcode_miss(c, mem, c->pc, &at);
-    if (rt >= 0)
+    rl_fn f;
+    if (rt == 2 && (f = rl_dispatch_find_ctx(c, c->pc)) != NULL)
+        RL_MUSTTAIL return f(c, mem);
+    if (rt == 0 || rt == 1)
         return rt ? RL_PENDING : at;
     return rl_dispatch_miss(c, mem);
 }

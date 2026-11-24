@@ -7,6 +7,8 @@
  */
 #include "linux_priv.h"
 
+#include <string.h>
+
 /** @brief True when segment s is executable. */
 static bool seg_exec(const rl_linux_segment *s) { return s->perm == RL_LINUX_RX || s->perm == RL_LINUX_RWX; }
 
@@ -25,10 +27,49 @@ static bool lifted_here(const rl_linux_module *m, uint64_t a, uint64_t off)
     return false;
 }
 
+/**
+ * @brief The code watch's compare (rl_cw_set_verify): whether the executable bytes of the executable and the program
+ * interpreter on guest page [addr, addr+size) are the file's, which the build lifted.
+ */
+static bool lifted_bytes(uint64_t addr, uint64_t size)
+{
+    const rl_linux_program *p = lx.prog;
+    bool any = false;
+    for (uint32_t k = 0; p && k < p->module_count; k++) {
+        const rl_linux_module *m = &p->modules[k];
+        if (m->role != RL_LINUX_MAIN && m->role != RL_LINUX_INTERPRETER)
+            continue;
+        for (uint32_t i = 0; i < m->segment_count; i++) {
+            const rl_linux_segment *s = &m->segments[i];
+            if (!seg_exec(s))
+                continue;
+            uint64_t lo = s->addr > addr ? s->addr : addr;
+            uint64_t hi = s->addr + s->mem_size < addr + size ? s->addr + s->mem_size : addr + size;
+            if (lo >= hi)
+                continue;
+            if (!lx_ok(lo, hi - lo, RL_VM_R))
+                return false;
+            uint64_t off = lo - s->addr;
+            uint64_t in_file = off < s->file_size ? s->file_size - off : 0;
+            if (in_file > hi - lo)
+                in_file = hi - lo;
+            const uint8_t *g = rl_mem_base() + lo;
+            if (memcmp(g, m->file + s->image_offset + off, in_file) != 0)
+                return false;
+            for (uint64_t j = in_file; j < hi - lo; j++)
+                if (g[j])
+                    return false;
+            any |= lo < hi;
+        }
+    }
+    return any;
+}
+
 int lx_code_init(const rl_linux_program *p)
 {
     if (rl_cw_init(&lx.vm) != 0)
         return -1;
+    rl_cw_set_verify(lifted_bytes);
     for (uint32_t k = 0; k < p->module_count; k++) {
         const rl_linux_module *m = &p->modules[k];
         if (m->role != RL_LINUX_MAIN && m->role != RL_LINUX_INTERPRETER)
