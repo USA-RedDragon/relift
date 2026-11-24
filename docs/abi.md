@@ -1086,6 +1086,23 @@ the binary that discovery missed still takes the paths above. Design:
   the lifted code of its whole range and runs through the engine, so a
   direct call by name reaches rewritten code too. [decided, Jacob
   2026-11-24: on every function wherever code can be rewritten]
+- **Functions that write their own code.** A write that faults on a page
+  holding a lifted function with a live host frame (the storing one, or one
+  the host stack returns to) cannot be made exact: that frame would run the
+  bytes it was lifted from. The program stops with a crash report naming the
+  function, and appends its entry to `RELIFT_SELF_WRITE_LOG` (`relift run`
+  and the corpus check set it to `self-written.log` in the project). The
+  next build moves the log into `[interpret]` in relift.toml
+  (`relift/src/interpret.rs`) and the program ends those functions' lifted
+  code at start (`rl_code_interpret`), so they run through the engine; the
+  stats line counts runs on lifted pages apart. [verified: corpus
+  self_patch, every mode]
+- **Which builds have the guard.** Linux: every build, since any page can be
+  made writable. Horizon (Switch, Switch 2): none, since no call a game holds
+  makes a module's text writable (`guests/switch/guest/src/codemem.rs` cites
+  mesosphere's checks); a build whose modules hold the code memory calls or
+  name `jit:u` needs the engine for the pages those create. The build log
+  says which and why. [decided 2026-11-24]
 - **Restoring lifted code.** `rl_cw_set(..., RL_CW_FILE)` gives the pages back
   the dispatch slots they had when first registered (`rl_dispatch_keep`).
 
