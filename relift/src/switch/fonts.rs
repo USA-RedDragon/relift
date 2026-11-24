@@ -98,6 +98,22 @@ pub fn fallback_of(t: FontType) -> Option<(Source, Charset)> {
     }
 }
 
+/// The player's own relift cache (`$XDG_CACHE_HOME/relift`, else
+/// `~/.cache/relift`, `%LOCALAPPDATA%/relift/cache` on Windows), where a
+/// build with another cache folder (a test's) also finds a font source
+/// already fetched.
+fn shared_cache() -> Option<PathBuf> {
+    if let Some(x) = std::env::var_os("XDG_CACHE_HOME").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(x).join("relift"));
+    }
+    if let Some(l) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(l).join("relift").join("cache"));
+    }
+    std::env::var_os("HOME")
+        .filter(|v| !v.is_empty())
+        .map(|h| PathBuf::from(h).join(".cache").join("relift"))
+}
+
 /// Where `source` is kept in the cache.
 #[must_use]
 pub fn source_path(cache_root: &Path, source: &Source) -> PathBuf {
@@ -112,6 +128,14 @@ pub fn source_path(cache_root: &Path, source: &Source) -> PathBuf {
 /// else fetched, checked and moved into place in one rename.
 fn fetch(cache_root: &Path, source: &Source) -> Result<Vec<u8>, BoxError> {
     let dest = source_path(cache_root, source);
+    if !crate::appimage_runtime::matches(&dest, source.sha256)
+        && let Some(shared) = shared_cache().filter(|s| s != cache_root)
+    {
+        let theirs = source_path(&shared, source);
+        if crate::appimage_runtime::matches(&theirs, source.sha256) {
+            return Ok(std::fs::read(theirs)?);
+        }
+    }
     if !crate::appimage_runtime::matches(&dest, source.sha256) {
         let dir = dest.parent().ok_or("the font cache has no folder")?;
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -191,6 +215,49 @@ pub fn fallback(
     }
     relift_cache::write_if_changed(&stamp_file, stamp().as_bytes())?;
     Ok(made)
+}
+
+/// The font the runtime's own screens draw with (the settings screen, the
+/// pause sheet, the compile screen, the text entry panel), in every guest's
+/// build: the standard type's open fallback (Noto Sans CJK JP cut to JIS X
+/// 0213, which holds Latin with its accents, kana and kanji), made once into
+/// `<cache>/sdk/fonts/<tag>/ui/` and copied to `<dir>/fonts/0.ttf`, where the
+/// program finds it beside itself and a package takes it. Games show their
+/// names from their own data, which can be Japanese or accented, so every
+/// build carries it; without it the screens fall back to a stroke font that
+/// draws only ASCII.
+///
+/// # Errors
+///
+/// The source cannot be fetched or the font cannot be made or copied.
+pub fn menu_font(cache_root: &Path, dir: &Path) -> Result<PathBuf, BoxError> {
+    let ui = |root: &Path| {
+        root.join("sdk")
+            .join("fonts")
+            .join(relift_switch_fonts::NOTO_TAG)
+            .join("ui")
+    };
+    let fresh = |d: &Path| {
+        std::fs::read_to_string(d.join("fallback.stamp")).is_ok_and(|s| s == stamp())
+            && d.join(format!("{}.ttf", FontType::Standard.index()))
+                .is_file()
+    };
+    let made = match shared_cache().map(|s| ui(&s)) {
+        Some(d) if !fresh(&ui(cache_root)) && fresh(&d) => d,
+        _ => {
+            let d = ui(cache_root);
+            fallback(cache_root, &d, &[FontType::Standard])?;
+            d
+        }
+    };
+    let font = std::fs::read(made.join(format!("{}.ttf", FontType::Standard.index())))?;
+    let out = dir.join(DIR);
+    std::fs::create_dir_all(&out)?;
+    relift_cache::write_if_changed(
+        &out.join(format!("{}.ttf", FontType::Standard.index())),
+        &font,
+    )?;
+    Ok(out)
 }
 
 /// The fallback fonts of the build in `out` that a package carries: its

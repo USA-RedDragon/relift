@@ -1457,6 +1457,22 @@ fn uses_shared_fonts(nso: &Nso) -> bool {
         .is_some_and(|b| b.windows(5).any(|w| w == b"pl:u\0"))
 }
 
+/// Puts the runtime screens' font (crate::switch::fonts::menu_font) in `dir/fonts`,
+/// beside the program; every guest's build carries it.
+///
+/// # Errors
+///
+/// The font cannot be fetched or made: a build without it could not show a
+/// game's name from its own data.
+pub fn menu_font(settings: &Settings, dir: &Path) -> Result<PathBuf, BoxError> {
+    crate::switch::fonts::menu_font(&cache_root(settings)?, dir).map_err(|e| {
+        format!(
+            "the settings screen's font (Noto Sans CJK JP, fetched once into the cache by its pinned hash): {e}"
+        )
+        .into()
+    })
+}
+
 /// Makes the open fallback for each shared font the player has not imported
 /// (`relift import --system-data`), and says which fonts a run gets from where.
 /// A fallback that cannot be made is a warning: the run stops by name only if
@@ -1655,6 +1671,7 @@ fn lift_and_emit(
     if placed.iter().any(|m| uses_shared_fonts(&m.nso)) {
         fallback_fonts(settings, &import, out, ui)?;
     }
+    menu_font(settings, out)?;
     // The programs of the console's GPU, translated when a run has told the device.
     let jobs = relift_proc::workers::jobs().max(1);
     let arch = crate::switch::shaders::arch_of(console);
@@ -2451,6 +2468,10 @@ pub fn run_build(
             crate::guests::Package::Cross => built.cross.is_some(),
             crate::guests::Package::Never => false,
         };
+        let fonts = menu_font(
+            settings,
+            built.exe.parent().ok_or("the program has no folder")?,
+        )?;
         if !packaged {
             return Ok(());
         }
@@ -2460,6 +2481,7 @@ pub fn run_build(
             label: &built.title,
             exe: &built.exe,
             import: None,
+            fonts: Some(&fonts),
             android: match &built.cross {
                 Some(crate::cross::Build::Android(a)) => Some(a.as_ref()),
                 _ => None,
@@ -2482,6 +2504,7 @@ pub fn run_build(
         label: "",
         exe: &built.exe,
         import: Some(&import),
+        fonts: None,
         android: match &built.cross {
             Some(crate::cross::Build::Android(a)) => Some(a.as_ref()),
             _ => None,
@@ -2505,6 +2528,8 @@ struct PackageRequest<'a> {
     /// The import directory of a Switch game, whose `romfs/` and `dlc/` go
     /// with the program.
     import: Option<&'a Path>,
+    /// The fonts folder of a build with no import (crate::switch::fonts::menu_font).
+    fonts: Option<&'a Path>,
     /// The Android build, when the target is one.
     android: Option<&'a crate::android::AndroidBuild>,
     /// The iOS build, when the target is one.
@@ -2570,7 +2595,7 @@ fn package(settings: &Settings, req: &PackageRequest<'_>, ui: &mut Ui) -> Result
     };
     let fonts = match (req.import, project_out(settings)) {
         (Some(_), Ok((_, out))) => crate::switch::fonts::packaged(&out),
-        _ => None,
+        _ => req.fonts.map(Path::to_path_buf),
     };
     let data_manifest = match (req.import, req.ios.is_some() || req.android.is_some()) {
         (Some(import), true) => {
