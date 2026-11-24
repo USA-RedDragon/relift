@@ -193,6 +193,8 @@ static const char *sub_of(const char *page)
         { "Console", "Language" },
         { "About", "Version, licenses" },
     };
+    if (!strcmp(page, "Graphics") && !rl_settings_def("system.console_mode"))
+        return "Sync, shader math, frame limit";
     for (size_t i = 0; i < sizeof t / sizeof t[0]; i++)
         if (!strcmp(t[i].p, page))
             return t[i].s;
@@ -310,8 +312,15 @@ static void setting_row(row *r, const rl_setting_def *d)
     case RL_SETTING_ENUM: {
         r->kind = K_ENUM;
         int i = choice_index(d, v);
-        sentence(r->sub, sizeof r->sub, i >= 0 ? choice_word(d, (uint32_t)i) : v);
-        sentence(r->sub2, sizeof r->sub2, d->help);
+        const char *word = i >= 0 ? choice_word(d, (uint32_t)i) : v;
+        if (strpbrk(word, "0123456789") && strlen(word) < 24) {
+            /* a number (60 fps, 1600 x 900) reads at the row's end, as the approved mockups show it */
+            sentence(r->value, sizeof r->value, word);
+            sentence(r->sub, sizeof r->sub, d->help);
+        } else {
+            sentence(r->sub, sizeof r->sub, word);
+            sentence(r->sub2, sizeof r->sub2, d->help);
+        }
         break;
     }
     case RL_SETTING_BOOL:
@@ -330,6 +339,8 @@ static void setting_row(row *r, const rl_setting_def *d)
             snprintf(r->value, sizeof r->value, "%d%%", (int)x);
         else if (d->type == RL_SETTING_FLOAT && lo == 0 && hi == 1)
             snprintf(r->value, sizeof r->value, "%d%%", (int)lround(x * 100));
+        else if (d->type == RL_SETTING_INT && strlen(d->key) > 5 && !strcmp(d->key + strlen(d->key) - 5, "scale"))
+            snprintf(r->value, sizeof r->value, "%dx", (int)x);
         else if (d->type == RL_SETTING_INT && lo >= 50 && hi <= 200)
             snprintf(r->value, sizeof r->value, "%d%%", (int)x);
         else
@@ -2302,6 +2313,29 @@ bool rl_menu_hold(uint32_t ms)
     bool open = g.state != RL_MENU_CLOSED;
     pthread_mutex_unlock(&g.lock);
     return open;
+}
+
+bool rl_menu_show_page(const char *title)
+{
+    pthread_mutex_lock(&g.lock);
+    const char *names[PAGES_MAX];
+    int np = pages(names, PAGES_MAX), at = -1;
+    for (int i = 0; i < np; i++)
+        if (!strcmp(page_title(names[i]), title) || !strcmp(names[i], title))
+            at = i;
+    if (at >= 0) {
+        g.state = RL_MENU_SETTINGS;
+        g.page = at;
+        g.home = false;
+        g.sidebar = false;
+        g.focus = 0;
+        g.scroll = 0;
+        g.choice_key[0] = g.sub[0] = 0;
+        g.dialog = false;
+        wake();
+    }
+    after();
+    return at >= 0;
 }
 
 bool rl_menu_toggle_console_mode(void)

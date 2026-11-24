@@ -129,6 +129,8 @@ RL_RUNTIME_API const uint8_t *rl_menu_pixels(uint32_t *width, uint32_t *height, 
 /** @brief Waits up to ms while the menu shows and nothing changed; true while it shows (the game stays paused). */
 RL_RUNTIME_API bool rl_menu_hold(uint32_t ms);
 
+/** @brief Shows the settings page titled title (a script or test step); false when the game has no such page. */
+RL_RUNTIME_API bool rl_menu_show_page(const char *title);
 /** @brief Toggles the setting of the console mode switch (F2): false when the game has no console mode. */
 RL_RUNTIME_API bool rl_menu_toggle_console_mode(void);
 

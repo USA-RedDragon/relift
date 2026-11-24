@@ -731,7 +731,7 @@ pub fn runtime_settings() -> Vec<Setting> {
         s(
             "menu.script",
             "Settings screen script",
-            "Drives the window's settings screen by time, for tests and screenshots: comma separated <ms>:<step> after the window opens, steps open (the pause sheet), settings, f1, f2, f11, up, down, left, right, accept, back, next, prev, dark, light, quit and shot=<file.png> (what the window shows). Empty: off",
+            "Drives the window's settings screen by time, for tests and screenshots: comma separated <ms>:<step> after the window opens, steps open (the pause sheet), settings, f1, f2, f11, up, down, left, right, accept, back, next, prev, page=<title>, dark, light, quit and shot=<file.png> (what the window shows). Empty: off",
             Value::String(String::new()),
             SettingKind::String,
         ),
