@@ -102,6 +102,11 @@ void rl_wu_draw(rl_wu_canvas *c, const rl_wu_scene *s, rl_wu_hits *hits);
 void rl_wu_add_font(const uint8_t *data, size_t size);
 /** @brief Forgets the added fonts (tests). */
 void rl_wu_reset_fonts(void);
+/**
+ * @brief Text measured or drawn since the last call that the font in use cannot draw (a character the shipped fonts
+ * lack, or anything but printable ASCII for the stroke font), and the last such text; the count goes back to 0.
+ */
+uint32_t rl_wu_missing_glyphs(char *text, size_t size);
 /** @brief The width of s at size px with the screen's font. */
 float rl_wu_text_width(const char *s, float px, bool bold);
 /** @brief Draws s with its line box (lh high) starting at top, from x; returns its width. c NULL only measures. */

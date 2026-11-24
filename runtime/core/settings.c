@@ -150,8 +150,8 @@ static const char *const g_ui_text_entry_panel_labels[] = { "Automatic", "Always
 static const char *const g_frame_limit_choices[] = { "off", "30", "60", "120" };
 static const char *const g_frame_limit_labels[] = { "No limit", "30 fps", "60 fps", "120 fps" };
 static const char *const g_window_size_choices[] = { "auto", "1280x720", "1600x900", "1920x1080", "2560x1440" };
-static const char *const g_window_size_labels[] = { "Automatic", "1280 \u00d7 720", "1600 \u00d7 900", "1920 \u00d7 1080",
-                                                    "2560 \u00d7 1440" };
+static const char *const g_window_size_labels[] = { "Automatic", "1280 x 720", "1600 x 900", "1920 x 1080",
+                                                    "2560 x 1440" };
 
 static const rl_setting_def g_runtime_defs[] = {
     {

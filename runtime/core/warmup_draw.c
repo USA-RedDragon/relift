@@ -158,6 +158,15 @@ static void grow(rl_wu_canvas *c, int32_t x0, int32_t y0, int32_t x1, int32_t y1
 void rl_wu_clear(rl_wu_canvas *c) { rl_tp_clear(c); }
 
 /** @brief The width of n bytes of s at size px (font lock held for the font path). */
+static uint32_t g_missing;
+static char g_missing_text[128];
+
+static void missing(const char *s, size_t n)
+{
+    g_missing++;
+    snprintf(g_missing_text, sizeof g_missing_text, "%.*s", (int)(n < 100 ? n : 100), s);
+}
+
 static float width_n(const char *s, size_t n, float px, bool bold)
 {
     if (!n)
@@ -172,10 +181,17 @@ static float width_n(const char *s, size_t n, float px, bool bold)
             const rl_ttf *f = glyph_for(cp, &g);
             if (f)
                 w += t_mono ? px * MONO_ADVANCE : rl_ttf_advance(f, g, px) * (bold ? BOLD_ADVANCE : 1.0f);
+            else
+                missing(s, n);
         }
         pthread_mutex_unlock(&g_font_lock);
         return w;
     }
+    for (size_t i = 0; i < n && s[i]; i++)
+        if ((unsigned char)s[i] < 32 || (unsigned char)s[i] > 126) {
+            missing(s, n);
+            break;
+        }
     pthread_mutex_unlock(&g_font_lock);
     char tmp[512];
     size_t k = n < sizeof tmp - 1 ? n : sizeof tmp - 1;
@@ -919,4 +935,16 @@ float rl_wu_para(rl_wu_canvas *c, float x, float top, float width, float lh, flo
 {
     ui u = { .c = c, .r = 1, .t = &k_dark, .dry = c == NULL };
     return s && *s ? para1(&u, x, top, width, lh, px, s, bold, rgb) : 0;
+}
+
+uint32_t rl_wu_missing_glyphs(char *text, size_t size)
+{
+    pthread_mutex_lock(&g_font_lock);
+    uint32_t n = g_missing;
+    if (text && size)
+        snprintf(text, size, "%s", g_missing_text);
+    g_missing = 0;
+    g_missing_text[0] = 0;
+    pthread_mutex_unlock(&g_font_lock);
+    return n;
 }
