@@ -66,6 +66,10 @@ pub struct Closure {
     pub interpreter: Option<Library>,
     /// The libraries in the order the loader loads them.
     pub libraries: Vec<Library>,
+    /// The sonames the program needs that the runtime wraps (the
+    /// `wrapped` argument of [`closure_with`]): not searched for, not part
+    /// of the closure; a generated stub stands in for each.
+    pub wrapped: Vec<String>,
 }
 
 /// Resolves guest paths in a sysroot.
@@ -628,7 +632,7 @@ pub fn closure(
     origin: &str,
     sysroot: &Sysroot,
 ) -> Result<Closure, String> {
-    closure_with(exe, exe_bytes, origin, sysroot, &[])
+    closure_with(exe, exe_bytes, origin, sysroot, &[], &[])
 }
 
 /// The files the guest paths `patterns` name in the sysroot, for
@@ -698,7 +702,9 @@ pub fn expand_extra(sysroot: &Sysroot, patterns: &[String]) -> Result<Vec<String
 /// [`closure`], with the files `extra` (guest paths, as
 /// [`expand_extra`] gives them) added as libraries with their own
 /// closures: the files a program loads by a name it builds at run time
-/// (Python's extension modules), which no file spells.
+/// (Python's extension modules), which no file spells. The sonames in
+/// `wrapped` are not looked up: a needed library of one of them is listed
+/// in [`Closure::wrapped`] instead.
 ///
 /// # Errors
 ///
@@ -710,6 +716,7 @@ pub fn closure_with(
     origin: &str,
     sysroot: &Sysroot,
     extra: &[String],
+    wrapped: &[String],
 ) -> Result<Closure, String> {
     let mut w = Walk {
         out: Closure::default(),
@@ -771,6 +778,12 @@ pub fn closure_with(
                 .unwrap_or_default();
             for need in needed {
                 if w.names.contains(&need) {
+                    continue;
+                }
+                if wrapped.contains(&need) {
+                    if !w.out.wrapped.contains(&need) {
+                        w.out.wrapped.push(need);
+                    }
                     continue;
                 }
                 let tried = candidates(&w.nodes, i, &need, &conf);
@@ -963,7 +976,7 @@ mod tests {
         assert_eq!(one, ["/usr/lib/py/dyn/_ssl.so"]);
         assert!(expand_extra(&s, &["/usr/lib/py/dyn/README".into()]).is_err());
         assert!(expand_extra(&s, &["/usr/lib/none".into()]).is_err());
-        let c = closure_with(&o, &exe, "/", &s, &one).expect("closure");
+        let c = closure_with(&o, &exe, "/", &s, &one, &[]).expect("closure");
         assert_eq!(names(&c.libraries), ["libc.so.6", "_ssl.so", "libssl.so.3"]);
         let ssl = c
             .libraries
@@ -972,6 +985,27 @@ mod tests {
             .expect("_ssl");
         assert!(ssl.paths.contains(&"/usr/lib/py/dyn/_ssl.so".to_string()));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_wrapped_library_is_listed_not_searched_for() {
+        let exe = elf(&["libz.so.1", "libc.so.6"], None, Some("/lib/ld.so.1"));
+        let dir = root(
+            "wrapped",
+            &[
+                ("/lib/ld.so.1", elf(&[], None, None)),
+                ("/lib/libc.so.6", elf(&["ld.so.1"], None, None)),
+            ],
+        );
+        let sys = Sysroot::new(&dir).expect("sysroot");
+        let object = elf::parse(&exe).expect("parses");
+        let e = closure(&object, &exe, "/app", &sys).expect_err("libz is missing");
+        assert!(e.contains("libz.so.1"), "{e}");
+        let wrapped = ["libz.so.1".to_string()];
+        let c = closure_with(&object, &exe, "/app", &sys, &[], &wrapped).expect("closure");
+        assert_eq!(names(&c.libraries), ["libc.so.6"]);
+        assert_eq!(c.wrapped, ["libz.so.1"]);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -166,7 +166,7 @@ pub fn import(
         let root =
             Sysroot::new(dir)?.with_overlay(origin, path.parent().unwrap_or(Path::new(".")))?;
         let extra = sysroot::expand_extra(&root, extra)?;
-        sysroot::closure_with(&object, &bytes, origin, &root, &extra)
+        sysroot::closure_with(&object, &bytes, origin, &root, &extra, &[])
             .map_err(|e| format!("{}: {e}", path.display()))?
     } else {
         sysroot::Closure::default()
