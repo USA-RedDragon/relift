@@ -1325,6 +1325,12 @@ impl<'m, C: Cpu> Gen<'m, C> {
         {
             return Some(hi - lo + 1);
         }
+        if let Expr::Slice(_, hi, lo) = l
+            && let (Expr::Lit(Lit::Int(hi)), Expr::Lit(Lit::Int(lo))) = (hi.as_ref(), lo.as_ref())
+            && hi >= lo
+        {
+            return u32::try_from(hi - lo + 1).ok();
+        }
         None
     }
 

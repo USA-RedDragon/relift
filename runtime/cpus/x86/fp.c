@@ -954,10 +954,10 @@ static bool q_neg_p(float128_t x) { return x.v[1] >> 63; }
 static rl_u128 x87_inf(bool neg) { return (rl_u128)(neg ? 0xFFFF : 0x7FFF) << 64 | (rl_u128)1 << 63; }
 static rl_u128 x87_zero(bool neg) { return neg ? (rl_u128)0x8000 << 64 : 0; }
 
-/** @brief The x87 result of the exact-ish quad value r: rounded by the control word, flags and C1. */
+/** @brief The x87 result of the quad value r: rounded to 64 bits by RC (precision control does not apply to the transcendentals), flags and C1. */
 static rl_u128 x87_round_q(float128_t r, rl_u128 ctl, unsigned extra)
 {
-    x87_begin((uint16_t)ctl, true);
+    x87_begin((uint16_t)ctl, false);
     extFloat80_t z;
     if (f128_eq(r, q_int(0)) || (r.v[1] >> 48 & 0x7FFF) == 0x7FFF) {
         bool zero = f128_eq(r, q_int(0));
@@ -1021,12 +1021,17 @@ static rl_u128 x87_native(int op, rl_u128 ry, rl_u128 rx, rl_u128 ctl)
     case 2: {
         if (op == 1 && xneg && !xzero)
             return X87_INDEFINITE | (rl_u128)FL_IE << 96;
-        if (op == 2 && xneg && !f128_lt(q_int(-1), qx))
+        if (op == 2 && xneg && xinf)
+            return X87_INDEFINITE | (rl_u128)FL_IE << 96;
+        if (op == 2 && xneg && !f128_lt(q_int(-1), qx)) {
+            if (yinf || yzero)
+                return (yinf ? x87_inf(!yneg) : x87_zero(!yneg)) | (rl_u128)de << 96;
             return rx | (rl_u128)(FL_PE | de) << 96;
+        }
         if (op == 1 && xzero) {
             if (yzero)
                 return X87_INDEFINITE | (rl_u128)FL_IE << 96;
-            return x87_inf(!yneg) | (rl_u128)((yinf ? 0u : FL_ZE) | de) << 96;
+            return x87_inf(!yneg) | (rl_u128)((yinf ? 0u : FL_ZE) | (f80_denormal(x) ? FL_DE : 0u)) << 96;
         }
         if (op == 2 && xzero) {
             if (yinf)
