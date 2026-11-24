@@ -610,3 +610,99 @@ TEST(render_sizes_are_the_guests_list_and_empty_without_one)
     CHECK_EQ(sizes[1].lines, 720u);
     rl_render_sizes_register(NULL);
 }
+
+static int g_heard;
+static char g_heard_key[64];
+static void heard(void *user, const char *key)
+{
+    (void)user;
+    g_heard++;
+    snprintf(g_heard_key, sizeof g_heard_key, "%s", key);
+}
+
+TEST(settings_game_file_over_the_all_games_file)
+{
+    fresh();
+    static const rl_setting_def dev = { .key = "card", .type = RL_SETTING_STRING, .scope = RL_SCOPE_DEVICE };
+    CHECK_EQ(rl_settings_declare(&dev, 1), 1);
+    char home[512];
+    const char *tmp = getenv("TMPDIR");
+    snprintf(home, sizeof home, "%s/rl_layers_XXXXXX", tmp && *tmp ? tmp : "/tmp");
+    CHECK(mkdtemp(home) != NULL);
+    char *old = getenv("HOME") ? strdup(getenv("HOME")) : NULL;
+    char *oldx = getenv("XDG_DATA_HOME") ? strdup(getenv("XDG_DATA_HOME")) : NULL;
+    setenv("HOME", home, 1);
+    unsetenv("XDG_DATA_HOME");
+    rl_settings_set_app("rltest");
+    rl_settings_set_game("0100aaaa00000000");
+    char all[600], game[600];
+    CHECK(rl_settings_all_file(all, sizeof all));
+    CHECK(rl_settings_game_file(game, sizeof game));
+    CHECK(strstr(game, "/rltest/games/0100aaaa00000000/settings.json") != NULL);
+    CHECK(strstr(all, "/rltest/settings.json") != NULL);
+    CHECK_EQ(rl_settings_watch(heard, NULL), 0);
+    g_heard = 0;
+    /* the all-games default, then this game's own, which wins */
+    CHECK(rl_settings_save_all("scale", "7"));
+    CHECK_EQ(rl_setting_int("scale"), 7);
+    CHECK_EQ(rl_setting_source_of("scale"), RL_SOURCE_ALL_GAMES);
+    CHECK(rl_settings_save("scale", "5"));
+    CHECK_EQ(rl_setting_int("scale"), 5);
+    CHECK_EQ(rl_setting_source_of("scale"), RL_SOURCE_GAME);
+    char t[64];
+    CHECK(rl_setting_text("scale", RL_SOURCE_ALL_GAMES, t, sizeof t));
+    CHECK(!strcmp(t, "7"));
+    CHECK(rl_setting_text("scale", RL_SOURCE_ENV, t, sizeof t));
+    CHECK(!strcmp(t, "5"));
+    CHECK(rl_setting_text("mode", RL_SOURCE_ENV, t, sizeof t));
+    CHECK(!strcmp(t, "low"));
+    CHECK(g_heard == 2 && !strcmp(g_heard_key, "scale"));
+    /* a setting kept once per computer goes to the all-games file */
+    CHECK(rl_settings_save("card", "RTX"));
+    CHECK(strstr(slurp(all), "\"card\": \"RTX\"") != NULL);
+    CHECK(strstr(slurp(game), "card") == NULL);
+    /* Same as all games: the game's own value removed */
+    CHECK(rl_settings_save("scale", NULL));
+    CHECK_EQ(rl_setting_int("scale"), 7);
+    /* a new run reads both files in order */
+    CHECK(rl_settings_save("scale", "9"));
+    fresh();
+    CHECK_EQ(rl_settings_declare(&dev, 1), 1);
+    rl_settings_set_app("rltest");
+    rl_settings_set_game("0100aaaa00000000");
+    char *argv[] = { "x", NULL };
+    CHECK_EQ(rl_settings_args(1, argv), 3);
+    CHECK_EQ(rl_setting_int("scale"), 9);
+    CHECK(!strcmp(rl_setting_str("card"), "RTX"));
+    CHECK(rl_setting_text("scale", RL_SOURCE_ALL_GAMES, t, sizeof t) && !strcmp(t, "7"));
+    rl_settings_set_game("../x");
+    CHECK(rl_settings_game() == NULL);
+    unlink(game);
+    unlink(all);
+    char dir[600];
+    snprintf(dir, sizeof dir, "%s", game);
+    *strrchr(dir, '/') = 0;
+    remove_dirs_up_to(dir, home);
+    rmdir(home);
+    if (old)
+        setenv("HOME", old, 1);
+    if (oldx)
+        setenv("XDG_DATA_HOME", oldx, 1);
+    free(old);
+    free(oldx);
+}
+
+TEST(settings_registry_lists_its_declarations)
+{
+    fresh();
+    CHECK_EQ(rl_settings_count(), NDEFS);
+    CHECK(!strcmp(rl_settings_def_at(0)->key, "hud"));
+    CHECK(rl_settings_def_at(NDEFS) == NULL);
+    CHECK(rl_settings_def("gain")->type == RL_SETTING_FLOAT);
+    CHECK(rl_settings_def("nope") == NULL);
+    setenv("RL_TEST_NAME", "env", 1);
+    CHECK_EQ(rl_setting_source_of("name"), RL_SOURCE_ENV);
+    char t[32];
+    CHECK(rl_setting_text("name", RL_SOURCE_GAME, t, sizeof t) && !strcmp(t, "anon"));
+    unsetenv("RL_TEST_NAME");
+}

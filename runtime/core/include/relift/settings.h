@@ -336,4 +336,48 @@ RL_RUNTIME_API void rl_render_sizes_register(rl_render_sizes_fn fn);
 /** @brief The sizes the running game offers now; 0 when it has no list (see rl_render_sizes_fn). */
 RL_RUNTIME_API size_t rl_render_sizes(rl_render_size *out, size_t max);
 
+/**
+ * @brief Names the game for its own settings file. On desktops every game shares the app's per-user folder, so a run
+ * with a game id reads two files: <user dir>/settings.json (the all-games layer, also where settings kept once per
+ * computer live) and then <user dir>/games/<id>/settings.json (this game's own, which wins). On Android and iOS each
+ * game is its own app, so there is one file and no all-games layer. Call before rl_settings_args.
+ */
+RL_RUNTIME_API void rl_settings_set_game(const char *id);
+/** @brief The id from rl_settings_set_game, or NULL. */
+RL_RUNTIME_API const char *rl_settings_game(void);
+/** @brief The path of this game's own settings file (the app's file where there is no all-games layer). */
+RL_RUNTIME_API bool rl_settings_game_file(char *out, size_t size);
+/** @brief The path of the all-games file; false where there is no all-games layer. */
+RL_RUNTIME_API bool rl_settings_all_file(char *out, size_t size);
+/** @brief Saves key (NULL for its default) in the all-games layer; rl_settings_save where there is none. */
+RL_RUNTIME_API bool rl_settings_save_all(const char *key, const char *val);
+
+/** @brief Heard after a setting changes (set or saved), on the thread that changed it, with no lock held. */
+typedef void (*rl_settings_watcher)(void *user, const char *key);
+/** @brief Adds a watcher (at most 8); 0, or -1 when full. */
+RL_RUNTIME_API int rl_settings_watch(rl_settings_watcher fn, void *user);
+
+/** @brief The number of declared settings. */
+RL_RUNTIME_API size_t rl_settings_count(void);
+/** @brief The declaration of the index-th setting in declaration order, or NULL. */
+RL_RUNTIME_API const rl_setting_def *rl_settings_def_at(size_t index);
+/** @brief The declaration of key, or NULL. */
+RL_RUNTIME_API const rl_setting_def *rl_settings_def(const char *key);
+
+/** @brief Where a setting's value comes from. */
+typedef enum rl_setting_source {
+    RL_SOURCE_DEFAULT = 0,
+    RL_SOURCE_ALL_GAMES = 1,
+    RL_SOURCE_GAME = 2,
+    RL_SOURCE_ENV = 3
+} rl_setting_source;
+/** @brief Where key's value comes from now. */
+RL_RUNTIME_API rl_setting_source rl_setting_source_of(const char *key);
+/**
+ * @brief key's value as settings text (true, 42, 0.5, a choice name, a string), from the layers at or below layer
+ * (RL_SOURCE_ENV for the value in use, RL_SOURCE_ALL_GAMES for what "Same as all games" would give); false for an
+ * unknown key.
+ */
+RL_RUNTIME_API bool rl_setting_text(const char *key, rl_setting_source layer, char *out, size_t size);
+
 #endif

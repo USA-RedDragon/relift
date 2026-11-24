@@ -37,6 +37,8 @@ typedef struct value {
 typedef struct slot {
     const rl_setting_def *def;
     value val;
+    /** @brief The all-games layer's value (desktop), below val. */
+    value allval;
     value envval;
     char *env_text;
     bool env_warned;
@@ -48,6 +50,8 @@ typedef struct slot {
     value pending;
     /** @brief Whether pending holds a value to publish (an unset one returns the key to its default). */
     bool has_pending;
+    /** @brief The pending value goes into the all-games layer. */
+    bool pending_all;
 } slot;
 
 /** @brief Most game defaults a run can hold. */
@@ -610,6 +614,16 @@ static slot g_slots[RL_SETTINGS_MAX];
 static size_t g_nslots;
 static char *g_app;
 static char *g_file;
+/** @brief The game's id for its own settings file (rl_settings_set_game), or NULL. */
+static char *g_game;
+/** @brief While a file loads into the all-games layer: rl_settings_set writes allval. Lock not held; set only by
+ * rl_settings_args on its own thread before the run starts. */
+static bool g_into_all;
+/** @brief Who hears of changes (rl_settings_watch). */
+#define WATCHERS 8
+static rl_settings_watcher g_watch[WATCHERS];
+static void *g_watch_user[WATCHERS];
+static size_t g_nwatch;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void cell_sync(slot *s);
@@ -835,18 +849,20 @@ static bool parse_value(const rl_setting_def *d, const char *t, value *out, char
 
 /**
  * @brief Takes v as s's value (v.set false: back to the default), or holds it for the next frame boundary when s is
- * RL_APPLY_FRAME and frames run. Lock held.
+ * RL_APPLY_FRAME and frames run; into the all-games layer when all. Lock held.
  */
-static void take_value(slot *s, value v)
+static void take_value(slot *s, value v, bool all)
 {
     if (s->def->apply == RL_APPLY_FRAME && g_frames) {
         value_free(&s->pending);
         s->pending = v;
         s->has_pending = true;
+        s->pending_all = all;
         return;
     }
-    value_free(&s->val);
-    s->val = v;
+    value *into = all ? &s->allval : &s->val;
+    value_free(into);
+    *into = v;
     cell_sync(s);
 }
 
@@ -859,8 +875,9 @@ uint32_t rl_settings_frame(void)
         slot *s = &g_slots[i];
         if (!s->has_pending)
             continue;
-        value_free(&s->val);
-        s->val = s->pending;
+        value *into = s->pending_all ? &s->allval : &s->val;
+        value_free(into);
+        *into = s->pending;
         memset(&s->pending, 0, sizeof s->pending);
         s->has_pending = false;
         cell_sync(s);
@@ -868,6 +885,36 @@ uint32_t rl_settings_frame(void)
     }
     pthread_mutex_unlock(&g_lock);
     return n;
+}
+
+/** @brief Tells the watchers that key changed (lock not held). */
+static void notify(const char *key)
+{
+    pthread_mutex_lock(&g_lock);
+    size_t n = g_nwatch;
+    rl_settings_watcher w[WATCHERS];
+    void *u[WATCHERS];
+    memcpy(w, g_watch, sizeof w);
+    memcpy(u, g_watch_user, sizeof u);
+    pthread_mutex_unlock(&g_lock);
+    for (size_t i = 0; i < n; i++)
+        w[i](u[i], key);
+}
+
+int rl_settings_watch(rl_settings_watcher fn, void *user)
+{
+    pthread_mutex_lock(&g_lock);
+    int r = -1;
+    for (size_t i = 0; i < g_nwatch; i++)
+        if (g_watch[i] == fn && g_watch_user[i] == user)
+            r = 0;
+    if (r && g_nwatch < WATCHERS) {
+        g_watch[g_nwatch] = fn;
+        g_watch_user[g_nwatch++] = user;
+        r = 0;
+    }
+    pthread_mutex_unlock(&g_lock);
+    return r;
 }
 
 rl_setting_status rl_settings_set(const char *key, const char *val)
@@ -886,11 +933,12 @@ rl_setting_status rl_settings_set(const char *key, const char *val)
         rl_log(RL_LOG_WARN, "settings", "%s: %s; ignored", key, err);
         return RL_SETTING_INVALID;
     }
-    take_value(s, v);
+    take_value(s, v, g_into_all);
     const bool port_binding = s->def->type == RL_SETTING_BINDING && !strncmp(key, "bind.", 5);
     pthread_mutex_unlock(&g_lock);
     if (port_binding)
         rl_ports_apply_setting(key, val ? val : "");
+    notify(key);
     return RL_SETTING_OK;
 }
 
@@ -1411,8 +1459,52 @@ bool rl_settings_file(char *out, size_t size)
         ok = n > 0 && (size_t)n < size;
     }
     pthread_mutex_unlock(&g_lock);
-    return ok || rl_settings_user_file(out, size);
+    return ok || rl_settings_game_file(out, size);
 }
+
+/** @brief True on hosts with an all-games layer: desktops, where every game shares one user folder. */
+static bool has_all_layer(void)
+{
+#if defined(__ANDROID__) || (defined(__APPLE__) && defined(RL_IOS))
+    return false;
+#else
+    return true;
+#endif
+}
+
+bool rl_settings_game_file(char *out, size_t size)
+{
+    char dir[4096];
+    pthread_mutex_lock(&g_lock);
+    bool game = g_game && has_all_layer();
+    int n = 0;
+    if (game && g_app && rl_settings_user_dir(dir, sizeof dir, g_app))
+        n = snprintf(out, size, "%s/games/%s/settings.json", dir, g_game);
+    pthread_mutex_unlock(&g_lock);
+    if (game)
+        return n > 0 && (size_t)n < size;
+    return rl_settings_user_file(out, size);
+}
+
+bool rl_settings_all_file(char *out, size_t size)
+{
+    pthread_mutex_lock(&g_lock);
+    bool game = g_game && has_all_layer();
+    pthread_mutex_unlock(&g_lock);
+    return game && rl_settings_user_file(out, size);
+}
+
+void rl_settings_set_game(const char *id)
+{
+    pthread_mutex_lock(&g_lock);
+    free(g_game);
+    g_game = NULL;
+    if (id && *id && !strpbrk(id, "/\\") && strcmp(id, ".") && strcmp(id, ".."))
+        g_game = dup_str(id);
+    pthread_mutex_unlock(&g_lock);
+}
+
+const char *rl_settings_game(void) { return g_game; }
 
 /** @brief The JSON text of a parsed value of d. */
 static char *json_value(const rl_setting_def *d, const value *v)
@@ -1453,30 +1545,9 @@ static char *json_value(const rl_setting_def *d, const value *v)
     return o;
 }
 
-bool rl_settings_save(const char *key, const char *val)
+/** @brief Writes key's raw JSON value into the settings file at path (NULL raw removes it); false when it fails. */
+static bool write_entry(const char *path, const char *key, char *raw)
 {
-    char err[256];
-    value v;
-    memset(&v, 0, sizeof v);
-    pthread_mutex_lock(&g_lock);
-    slot *s = find(key);
-    if (!s || (val && !parse_value(s->def, val, &v, err, sizeof err))) {
-        pthread_mutex_unlock(&g_lock);
-        rl_log(RL_LOG_WARN, "settings", "%s: %s; not saved", key ? key : "(null)", s ? err : "unknown setting");
-        return false;
-    }
-    char *raw = val ? json_value(s->def, &v) : NULL;
-    take_value(s, v);
-    const bool port_binding = s->def->type == RL_SETTING_BINDING && !strncmp(key, "bind.", 5);
-    const char *def_str = s->def->def_str;
-    pthread_mutex_unlock(&g_lock);
-    if (port_binding)
-        rl_ports_apply_setting(key, val ? val : def_str ? def_str : "");
-    char path[4096];
-    if (!rl_settings_file(path, sizeof path)) {
-        free(raw);
-        return false;
-    }
     char *text = read_text(path);
     entry *e = NULL;
     size_t n = 0;
@@ -1491,6 +1562,10 @@ bool rl_settings_save(const char *key, const char *val)
     for (size_t i = 0; i < n; i++)
         if (!strcmp(e[i].key, key))
             at = i;
+    if (!raw && at == n) {
+        entries_free(e, n);
+        return true;
+    }
     if (raw && at == n) {
         entry *ne = realloc(e, (n + 1) * sizeof *e);
         if (!ne) {
@@ -1544,6 +1619,55 @@ bool rl_settings_save(const char *key, const char *val)
     return ok;
 }
 
+/** @brief Sets key in one layer (the all-games one when all) and writes it to that layer's file. */
+static bool save_in(const char *key, const char *val, bool all)
+{
+    char err[256];
+    value v;
+    memset(&v, 0, sizeof v);
+    pthread_mutex_lock(&g_lock);
+    slot *s = find(key);
+    if (!s || (val && !parse_value(s->def, val, &v, err, sizeof err))) {
+        pthread_mutex_unlock(&g_lock);
+        rl_log(RL_LOG_WARN, "settings", "%s: %s; not saved", key ? key : "(null)", s ? err : "unknown setting");
+        return false;
+    }
+    char *raw = val ? json_value(s->def, &v) : NULL;
+    take_value(s, v, all);
+    const bool port_binding = s->def->type == RL_SETTING_BINDING && !strncmp(key, "bind.", 5);
+    const char *def_str = s->def->def_str;
+    pthread_mutex_unlock(&g_lock);
+    if (port_binding) {
+        const char *now = rl_setting_binding(key);
+        rl_ports_apply_setting(key, now ? now : def_str ? def_str : "");
+    }
+    notify(key);
+    char path[4096];
+    if (!(all ? rl_settings_all_file(path, sizeof path) : rl_settings_file(path, sizeof path))) {
+        free(raw);
+        return false;
+    }
+    return write_entry(path, key, raw);
+}
+
+bool rl_settings_save(const char *key, const char *val)
+{
+    pthread_mutex_lock(&g_lock);
+    slot *s = find(key);
+    bool device = s && s->def->scope == RL_SCOPE_DEVICE && !g_file;
+    pthread_mutex_unlock(&g_lock);
+    char p[4096];
+    return save_in(key, val, device && rl_settings_all_file(p, sizeof p));
+}
+
+bool rl_settings_save_all(const char *key, const char *val)
+{
+    char p[4096];
+    if (!rl_settings_all_file(p, sizeof p))
+        return rl_settings_save(key, val);
+    return save_in(key, val, true);
+}
+
 /** @brief The value of `--name value` or `--name=value` at argv[*i]; NULL when the flag is another. */
 static const char *flag_value(int argc, char *const *argv, int *i, const char *name, bool *missing)
 {
@@ -1567,6 +1691,19 @@ int rl_settings_args(int argc, char *const *argv)
     int applied = 0, n;
     rl_settings_declare_runtime();
     bool file_flag = false;
+    if (!g_game && argc > 0 && argv[0] && *argv[0]) {
+        /* A guest that names no game id keeps its own settings by its program's name. */
+        const char *base = argv[0];
+        for (const char *c = argv[0]; *c; c++)
+            if (*c == '/' || *c == '\\')
+                base = c + 1;
+        char id[128];
+        snprintf(id, sizeof id, "%s", base);
+        char *dot = strrchr(id, '.');
+        if (dot && dot != id)
+            *dot = 0;
+        rl_settings_set_game(id);
+    }
     for (int i = 1; i < argc; i++) {
         bool missing = false;
         const char *v = flag_value(argc, argv, &i, "--relift-settings", &missing);
@@ -1583,7 +1720,17 @@ int rl_settings_args(int argc, char *const *argv)
             applied += n;
     }
     char user[4096];
-    if (!file_flag && rl_settings_user_file(user, sizeof user)) {
+    if (!file_flag && rl_settings_all_file(user, sizeof user)) {
+        FILE *f = fopen(user, "rb");
+        if (f) {
+            fclose(f);
+            g_into_all = true;
+            if ((n = rl_settings_load_file(user)) > 0)
+                applied += n;
+            g_into_all = false;
+        }
+    }
+    if (!file_flag && rl_settings_game_file(user, sizeof user)) {
         FILE *f = fopen(user, "rb");
         if (f) {
             fclose(f);
@@ -1641,6 +1788,7 @@ void rl_settings_reset(void)
     pthread_mutex_lock(&g_lock);
     for (size_t i = 0; i < g_nslots; i++) {
         value_free(&g_slots[i].val);
+        value_free(&g_slots[i].allval);
         value_free(&g_slots[i].envval);
         value_free(&g_slots[i].gdef);
         value_free(&g_slots[i].pending);
@@ -1661,6 +1809,9 @@ void rl_settings_reset(void)
     g_app = NULL;
     free(g_file);
     g_file = NULL;
+    free(g_game);
+    g_game = NULL;
+    g_nwatch = 0;
     pthread_mutex_unlock(&g_lock);
 }
 
@@ -1703,6 +1854,8 @@ static const value *effective(slot *s, value *dflt)
     }
     if (s->val.set)
         return &s->val;
+    if (s->allval.set)
+        return &s->allval;
     if (s->gdef.set)
         return &s->gdef;
     memset(dflt, 0, sizeof *dflt);
@@ -1734,6 +1887,89 @@ const uint64_t *rl_setting_cell(const char *key, rl_setting_type type)
         cell_sync(s);
     pthread_mutex_unlock(&g_lock);
     return s ? &s->cell : &none;
+}
+
+size_t rl_settings_count(void)
+{
+    pthread_mutex_lock(&g_lock);
+    size_t n = g_nslots;
+    pthread_mutex_unlock(&g_lock);
+    return n;
+}
+
+const rl_setting_def *rl_settings_def_at(size_t index)
+{
+    pthread_mutex_lock(&g_lock);
+    const rl_setting_def *d = index < g_nslots ? g_slots[index].def : NULL;
+    pthread_mutex_unlock(&g_lock);
+    return d;
+}
+
+const rl_setting_def *rl_settings_def(const char *key)
+{
+    pthread_mutex_lock(&g_lock);
+    slot *s = key ? find(key) : NULL;
+    const rl_setting_def *d = s ? s->def : NULL;
+    pthread_mutex_unlock(&g_lock);
+    return d;
+}
+
+rl_setting_source rl_setting_source_of(const char *key)
+{
+    pthread_mutex_lock(&g_lock);
+    slot *s = key ? find(key) : NULL;
+    rl_setting_source r = RL_SOURCE_DEFAULT;
+    if (s) {
+        value d;
+        const value *v = effective(s, &d);
+        r = v == &s->envval ? RL_SOURCE_ENV : v == &s->val ? RL_SOURCE_GAME : v == &s->allval ? RL_SOURCE_ALL_GAMES
+                                                                                                : RL_SOURCE_DEFAULT;
+    }
+    pthread_mutex_unlock(&g_lock);
+    return r;
+}
+
+bool rl_setting_text(const char *key, rl_setting_source layer, char *out, size_t size)
+{
+    pthread_mutex_lock(&g_lock);
+    slot *s = key ? find(key) : NULL;
+    if (!s) {
+        pthread_mutex_unlock(&g_lock);
+        return false;
+    }
+    value d;
+    const value *v = effective(s, &d);
+    if ((v == &s->envval && layer < RL_SOURCE_ENV) || (v == &s->val && layer < RL_SOURCE_GAME))
+        v = s->allval.set && layer >= RL_SOURCE_ALL_GAMES ? &s->allval : NULL;
+    if (v == &s->allval && layer < RL_SOURCE_ALL_GAMES)
+        v = NULL;
+    if (!v) {
+        memset(&d, 0, sizeof d);
+        d.i = s->def->def_int;
+        d.f = s->def->def_float;
+        d.s = (char *)(s->def->def_str ? s->def->def_str : "");
+        v = &d;
+    }
+    const rl_setting_def *def = s->def;
+    switch (def->type) {
+    case RL_SETTING_BOOL:
+        snprintf(out, size, "%s", v->i ? "true" : "false");
+        break;
+    case RL_SETTING_INT:
+        snprintf(out, size, "%lld", (long long)v->i);
+        break;
+    case RL_SETTING_FLOAT:
+        snprintf(out, size, "%g", v->f);
+        break;
+    case RL_SETTING_ENUM:
+        snprintf(out, size, "%s", v->i >= 0 && (uint64_t)v->i < def->nchoices ? def->choices[v->i] : "");
+        break;
+    default:
+        snprintf(out, size, "%s", v->s ? v->s : "");
+        break;
+    }
+    pthread_mutex_unlock(&g_lock);
+    return true;
 }
 
 bool rl_setting_bool(const char *key)
