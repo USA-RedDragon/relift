@@ -118,13 +118,25 @@ const NOOPS: &[&str] = &[
 ];
 
 impl Cpu for X86 {
-    fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V], _hint: Option<u32>) -> R<Option<V>> {
-        // The legacy SSE forms are 128 bits wide where the model leaves the
-        // vector length to an implicit argument.
+    fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V], hint: Option<u32>) -> R<Option<V>> {
+        // The model leaves the vector length to an implicit argument: the
+        // width the result is wanted at, else VEX.L for a VEX source, else
+        // the legacy SSE forms' 128.
         match (name, a.len()) {
-            ("read_simd", 1) => {
+            ("read_simd" | "decode_vex_src", 1) => {
+                let l = word::VEX_L;
+                let vl =
+                    match hint {
+                        Some(256) => 256,
+                        Some(_) => 128,
+                        None if name == "decode_vex_src" && g.known & l != 0 => {
+                            if g.value & l != 0 { 256 } else { 128 }
+                        }
+                        None if name == "decode_vex_src" => return Err(E::Split(l)),
+                        None => 128,
+                    };
                 return g
-                    .call("read_simd", vec![V::Int(128), a[0].clone()], Some(128))
+                    .call(name, vec![V::Int(vl), a[0].clone()], Some(vl as u32))
                     .map(Some);
             }
             ("relift_bit", 1) => return g.bitify(&a[0]).map(Some),
@@ -510,6 +522,19 @@ fn op_pos() -> u32 {
     }
 }
 
+/// The address `off` bytes after the IR address `at`.
+fn mem_offset(g: &mut Gen<'_, X86>, at: &str, off: u32) -> Rc<str> {
+    if off == 0 {
+        return at.into();
+    }
+    let k = g.dy(K::Bits(64), format!("b.konst(Width::new(64), {off})"));
+    let k = g.dx(&k).unwrap_or_else(|_| "0".into());
+    match g.dy(K::Bits(64), format!("b.bin(BinOp::Add, {at}, {k})")) {
+        V::D(_, n) => n,
+        _ => at.into(),
+    }
+}
+
 /// A static boolean from word bits `m`.
 fn flag(g: &mut Gen<'_, X86>, m: u64) -> V {
     if g.known & m == m {
@@ -870,12 +895,6 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
             let map = MAP.with(std::cell::Cell::get) as i128;
             V::tuple(vec![p, V::Int(map)])
         }
-        "relift_known" => {
-            if g.known & word::MODRM_REG != word::MODRM_REG {
-                return Err(E::Split(word::MODRM_REG & !g.known));
-            }
-            V::Int(((g.value & word::MODRM_REG) >> (word::MODRM_SHIFT + 3)) as i128)
-        }
         "relift_vex_v" => {
             g.used_cut.insert("DECODE");
             flag(g, word::VEX_V)
@@ -1051,7 +1070,22 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
             let n = g.cint(&a[0])? as u32;
             let at = g.dx(&a[1])?;
             let gd = g.gd();
-            if n > 128 {
+            if n <= 128 {
+                return Ok(Some(
+                    g.dy(K::Bits(n), format!("st.load(b, {at}, {n}, {gd})")),
+                ));
+            }
+            if n == 256 {
+                // A YMM operand: 128-bit loads, the value as parts low
+                // first, as `concat` and `extract` hold a wide value.
+                let mut parts = Vec::new();
+                for k in 0..n / 128 {
+                    let p = mem_offset(g, &at, 16 * k);
+                    parts.push(g.dy(K::Bits(128), format!("st.load(b, {p}, 128, {gd})")));
+                }
+                return Ok(Some(V::Wide(Rc::new(parts))));
+            }
+            {
                 // An x87 environment or state image: 128-bit parts and the
                 // rest, low first as a wide value holds them.
                 let mut parts = Vec::new();
@@ -1068,13 +1102,29 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
                 }
                 return Ok(Some(V::Wide(Rc::new(parts))));
             }
-            g.dy(K::Bits(n), format!("st.load(b, {at}, {n}, {gd})"))
         }
         "write_mem_linear" => {
             g.used_cut.insert("MEM");
             let at = g.dx(&a[1])?;
             let v = g.bitify(&a[2])?;
             let gd = g.gd();
+            if let V::Wide(ps) = &v
+                && v.width() == Some(256)
+            {
+                // A YMM operand: one store per part, parts low first.
+                let mut off = 0;
+                for p in ps.iter() {
+                    let w = p.width().unwrap_or(0);
+                    if !w.is_multiple_of(8) {
+                        return fail(format!("a store of a {w}-bit part"));
+                    }
+                    let x = g.dx(p)?;
+                    let at = mem_offset(g, &at, off);
+                    g.effect(format!("st.store(b, {at}, {x}, {gd});"));
+                    off += w / 8;
+                }
+                return Ok(Some(V::Unit));
+            }
             if let V::Wide(parts) = &v {
                 // Over 128 bits (an x87 environment or state image): the
                 // parts, low first as a wide value holds them, each at its

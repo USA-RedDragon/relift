@@ -23,6 +23,53 @@ $relift patch dispatch_2byte_gpr GPR[reg.gpr_idx] = blend(GPR[reg.gpr_idx], kept
 val relift_vex_v : unit -> bool
 $relift patch vex_form_valid (if pfx.vex_vvvv != 0 then 2 else 0) ==> (if relift_vex_v() then 2 else 0)
 
+// XINUSE, the init-optimization bitmap that XSAVEOPT, XSAVEC, XGETBV with
+// ECX = 1 and XSTATE_BV report, is 1 for every enabled component. This is
+// the one place relift's reference for x86 state is the manuals' allowed
+// behavior and not the Zen 4: "It is possible for XINUSE[i] to be 1 even
+// when state component i is in its initial configuration. On a processor
+// that does not support the init optimization, XINUSE[i] is always 1 for
+// every value of i" (SDM Vol.1 section 13.6); the APM leaves it
+// implementation-dependent (Vol.4 XSAVE). The Zen 4 tracks it in its
+// register renamer by instruction history (zero idioms, VEX.128 writes and
+// VZEROUPPER clear it; any legacy SSE write sets the AVX bit), which no
+// program can rely on across CPUs.
+function xinuse() = XCR0
+
+// A VEX write zeroes the register above its vector length: the whole
+// register is written, the value under zeros of a known width, so the
+// evaluator never assigns a slice of zeros() whose width it would infer.
+function write_simd(vl, idx, v) = match vl {
+  128 => ZMM[idx] = sail_zeros(384) @ v,
+  256 => ZMM[idx] = sail_zeros(256) @ v,
+  _ => ZMM[idx] = v
+}
+
+// VZEROALL and VZEROUPPER: the zeros are given their width.
+$relift patch dispatch_vex_0f_int ZMM[i] = zeros() ==> ZMM[i] = sail_zeros(384) @ sail_zeros(128)
+$relift patch dispatch_vex_0f_int ZMM[i][511..128] = zeros() ==> ZMM[i] = sail_zeros(384) @ ZMM[i][127..0]
+
+// VPINSRW and VPEXTRW: the word goes in and out with masks and shifts, as
+// its position is known only at lift time.
+$relift patch dispatch_vex_0f_int result[(16 * sel + 15) .. (16 * sel)] = x; ==> result = (result & ~(zero_extend(128, 0xFFFF) << (16 * sel))) | (zero_extend(128, x) << (16 * sel));
+$relift patch dispatch_vex_0f_int let result : word = src[(16 * sel + 15) .. (16 * sel)]; ==> let result : word = (src >> (16 * sel))[15..0];
+
+// VSHUFPS ymm: the high lane's elements are taken from the high 128 bits,
+// so no 256-bit value is shifted by an amount known only at lift time.
+$relift patch dispatch_vex_0f_fp velem(32, src1, s0) ==> velem(32, src1[127..0], s0)
+$relift patch dispatch_vex_0f_fp velem(32, src1, s1) ==> velem(32, src1[127..0], s1)
+$relift patch dispatch_vex_0f_fp velem(32, src2, s2) ==> velem(32, src2[127..0], s2)
+$relift patch dispatch_vex_0f_fp velem(32, src2, s3) ==> velem(32, src2[127..0], s3)
+$relift patch dispatch_vex_0f_fp velem(32, src1, s0 + 4) ==> velem(32, src1[255..128], s0)
+$relift patch dispatch_vex_0f_fp velem(32, src1, s1 + 4) ==> velem(32, src1[255..128], s1)
+$relift patch dispatch_vex_0f_fp velem(32, src2, s2 + 4) ==> velem(32, src2[255..128], s2)
+$relift patch dispatch_vex_0f_fp velem(32, src2, s3 + 4) ==> velem(32, src2[255..128], s3)
+
+// VBLENDVPS, VBLENDVPD and VPBLENDVB name the mask register in imm8[7:4],
+// whose top bit outside 64-bit mode is ignored (the SDM's /is4 operand:
+// "In 32-bit mode the MSB is ignored"; the Zen 4 agrees).
+$relift patch dispatch_vex_0f3a let mask_idx : simd_idx = unsigned(imm[7..4]); ==> let mask_idx : simd_idx = if cur_mode == LongMode then unsigned(imm[7..4]) else unsigned(imm[6..4]);
+
 val __X86Decode : bits(32) -> unit
 
 scattered function __X86Decode
