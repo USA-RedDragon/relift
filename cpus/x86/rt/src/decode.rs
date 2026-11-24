@@ -442,7 +442,7 @@ mod tests {
         assert!(head(&[0x66, 0xC5, 0xF8, 0x77]).expect("decodes").vex_ud);
         assert!(!head(&[0xC5, 0x06]).expect("decodes").vex());
         let h = head_in(&[0xC4, 0x41, 0xF5, 0xFE, 0xC2], Mode::Long).expect("decodes");
-        assert!(h.vex() && h.rex(word::REX_R) && h.rex(word::REX_X) && !h.rex(word::REX_B));
+        assert!(h.vex() && h.rex(word::REX_R) && !h.rex(word::REX_X) && h.rex(word::REX_B));
         assert!(h.rex(word::REX_W) && h.rex(word::VEX_W));
         assert!(
             head_in(&[0xC5, 0x06, 0x00], Mode::Long)
