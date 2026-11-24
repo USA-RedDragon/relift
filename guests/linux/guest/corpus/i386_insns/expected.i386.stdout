@@ -1,0 +1,8 @@
+ret imm16: 42
+pusha/popa: 123478
+xlat: 200 9
+lds: 12345678 ds same 1
+les: 12345678
+shld/shrd: d5b7dde2 3c6f56df b7dde246 468acf1b
+strings: the quick brown fox jumps over 0 30
+zzzzzzzzzzzzzzz 1
