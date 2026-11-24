@@ -858,10 +858,14 @@ mod layer_tests {
         for s in LINUX_LAYERS_I386.skip {
             assert!(root.join(s).is_file(), "{s}");
         }
-        assert!(std::ptr::eq(
-            layers_of(relift_linux::cpu::Arch::I386),
-            &LINUX_LAYERS_I386
-        ));
+        assert_eq!(
+            layers_of(relift_linux::cpu::Arch::I386).cache,
+            LINUX_LAYERS_I386.cache
+        );
+        assert_ne!(
+            layers_of(relift_linux::cpu::Arch::Aarch64).cache,
+            LINUX_LAYERS_I386.cache
+        );
     }
 
     #[test]
