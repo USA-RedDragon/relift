@@ -204,6 +204,9 @@ int lx_arch_map_extra(void)
     uint64_t base = vdso();
     if (!base)
         return 0;
+    for (uint32_t i = 0; i < lx.prog->module_count; i++)
+        if (lx.prog->modules[i].role == RL_LINUX_VDSO)
+            return 0;
     if (lx_map(base, L_PAGE, L_PROT_READ | L_PROT_WRITE) != 0)
         return -1;
     rl_vm_kernel_write(&lx.vm, base, lx_i386_vdso_code(), LX_I386_VDSO_BYTES);

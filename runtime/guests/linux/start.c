@@ -120,7 +120,8 @@ static int load_image(const rl_linux_program *p)
 {
     uint64_t hi = p->code_hi;
     for (uint32_t i = 0; i < p->module_count; i++)
-        if ((p->modules[i].role == RL_LINUX_MAIN || p->modules[i].role == RL_LINUX_INTERPRETER) && !load_module(&p->modules[i]))
+        if ((p->modules[i].role == RL_LINUX_MAIN || p->modules[i].role == RL_LINUX_INTERPRETER || p->modules[i].role == RL_LINUX_VDSO) &&
+            !load_module(&p->modules[i]))
             return 1;
     lx.lib_lo = 0;
     lx.lib_hi = 0;

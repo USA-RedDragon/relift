@@ -8,6 +8,8 @@ case $target in
 x86-linux-*) arch=i386; goarch=386 ;;
 *) arch=aarch64; goarch=arm64 ;;
 esac
+extra=
+[ "$arch" = i386 ] && extra="-mcpu=i686 -mno-sse -mno-sse2 -mno-mmx"
 for dir in "$here"/*/; do
     [ -n "${ONLY_DYNAMIC:-}" ] && break
     name=$(basename "$dir")
@@ -36,7 +38,7 @@ for dir in "$here"/*/; do
         pie) flags="-static -pie -fPIE" ;;
         *) echo "unknown variant $v" >&2; exit 1 ;;
         esac
-        $cc -target $target $flags -O2 -fno-sanitize=undefined -o "$out/$name.$v" "$src" -lm
+        $cc -target $target $flags $extra -O2 -fno-sanitize=undefined -o "$out/$name.$v" "$src" -lm
     done
 done
 

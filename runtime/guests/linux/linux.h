@@ -47,7 +47,9 @@ enum rl_linux_role {
     /** @brief A library the interpreter maps from the file system. */
     RL_LINUX_LIBRARY = 2,
     /** @brief A file the program reads that is not code (a plugin directory's configuration): it opens by path and has no segments. */
-    RL_LINUX_DATA = 3
+    RL_LINUX_DATA = 3,
+    /** @brief The vDSO (i386): mapped at start like the executable, lifted with the program. */
+    RL_LINUX_VDSO = 4
 };
 
 /**
