@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use relift_analyze::{Insn, discover};
 use relift_cpu_arm64::frontend::Arm64;
-use relift_emit::{Options, Output};
+use relift_emit::{File, Options};
 use relift_guest::{Frontend, LiftFailure, Root, RootKind};
 use relift_ir::{Flow, Next, Op};
 
@@ -28,8 +28,8 @@ pub struct Unlifted {
 /// Everything a program lifts to.
 #[derive(Clone, Debug)]
 pub struct Lifted {
-    /// The emitted files of the unit.
-    pub output: Output,
+    /// The names of the unit's files, in the order the sink took them.
+    pub files: Vec<String>,
     /// The functions in the unit.
     pub functions: usize,
     /// The instructions lifted, counted once per function that holds them.
@@ -295,38 +295,43 @@ struct Found {
 /// call in another a resume point. `force_trampoline` makes the program use
 /// trampoline mode whatever the analysis says; one module that needs it puts
 /// them all in it. `cold` adds the superset of each module for its cold copy.
+/// Each emitted file goes to `sink` with the index of its module as soon as
+/// it is complete, so no module's C is held.
 pub fn lift_program(
     placed: &[Placed],
     (arch, cpu): (Arch, cpu::GuestCpu),
     image_id: [u8; 32],
-    force_trampoline: bool,
-    cold: bool,
+    (force_trampoline, cold): (bool, bool),
+    sink: &Sink<'_>,
 ) -> Result<Vec<Lifted>, String> {
     match arch {
         Arch::Aarch64 => Ok(lift_with(
             &frontend(cpu),
             placed,
             image_id,
-            force_trampoline,
-            cold,
+            (force_trampoline, cold),
+            sink,
         )),
         Arch::I386 => Ok(lift_with(
             &relift_cpu_x86::X86,
             placed,
             image_id,
-            force_trampoline,
-            cold,
+            (force_trampoline, cold),
+            sink,
         )),
     }
 }
+
+/// Takes each emitted file with the index of its module.
+pub type Sink<'s> = dyn Fn(usize, File) + Sync + 's;
 
 /// [`lift_program`] for the frontend `fe` of the program's CPU.
 pub fn lift_with<T: Target>(
     fe: &T,
     placed: &[Placed],
     image_id: [u8; 32],
-    force_trampoline: bool,
-    cold: bool,
+    (force_trampoline, cold): (bool, bool),
+    sink: &Sink<'_>,
 ) -> Vec<Lifted> {
     let slots = program::bound_slots(placed);
     let mut found: Vec<Found> = relift_proc::workers::parallel(placed, |p| {
@@ -396,6 +401,7 @@ pub fn lift_with<T: Target>(
             (&found[i], &supersets[i]),
             image_id,
             &reason,
+            sink,
         )
     })
 }
@@ -417,6 +423,40 @@ fn escapes_of(
     relift_analyze::escape::return_escapes_linked(fe, &linked)
 }
 
+/// `f` as the emitter takes it, named `name`, whose instruction words
+/// `raw` reads.
+pub fn emit_function<'f>(
+    f: &'f relift_analyze::Function,
+    name: String,
+    granule: u64,
+    raw: &dyn Fn(u64) -> u64,
+) -> relift_emit::Function<'f> {
+    relift_emit::Function {
+        entry: f.entry,
+        name,
+        guest_name: f.name.clone(),
+        span: f.span(granule),
+        insts: f
+            .insts
+            .iter()
+            .map(|(&pc, i)| {
+                let e = match i {
+                    Insn::Lifted(b) => relift_emit::Insn::Lifted {
+                        block: b,
+                        raw: raw(pc),
+                    },
+                    Insn::Failed(e) => relift_emit::Insn::Failed(e),
+                };
+                (pc, e)
+            })
+            .collect(),
+        tables: f.tables.clone(),
+        pads: f.pads.clone(),
+        guesses: BTreeMap::new(),
+        entries: BTreeMap::new(),
+    }
+}
+
 fn emit_module(
     fe: &impl Target,
     p: &Placed,
@@ -424,6 +464,7 @@ fn emit_module(
     (found, superset): (&Found, &relift_analyze::total::Superset),
     image_id: [u8; 32],
     reason: &Option<String>,
+    sink: &Sink<'_>,
 ) -> Lifted {
     let module = &found.module;
     let analysis = &found.analysis;
@@ -432,50 +473,43 @@ fn emit_module(
     let raw = |pc: u64| fe.raw(module, pc);
     let mut unlifted = Vec::new();
     let mut instructions = 0;
-    let fns: Vec<relift_emit::Function<'_>> = analysis
-        .functions
-        .values()
-        .map(|f| {
-            let mut insts = BTreeMap::new();
-            for (&pc, i) in &f.insts {
-                match i {
-                    Insn::Lifted(b) => {
-                        instructions += 1;
-                        insts.insert(
-                            pc,
-                            relift_emit::Insn::Lifted {
-                                block: b,
-                                raw: raw(pc),
-                            },
-                        );
-                    }
-                    Insn::Failed(e) => {
-                        unlifted.push(Unlifted {
-                            at: pc,
-                            failure: e.clone(),
-                        });
-                        insts.insert(pc, relift_emit::Insn::Failed(e));
-                    }
-                }
+    let funcs: Vec<&relift_analyze::Function> = analysis.functions.values().collect();
+    for f in &funcs {
+        for (&pc, i) in &f.insts {
+            match i {
+                Insn::Lifted(_) => instructions += 1,
+                Insn::Failed(e) => unlifted.push(Unlifted {
+                    at: pc,
+                    failure: e.clone(),
+                }),
             }
-            relift_emit::Function {
-                entry: f.entry,
-                name: program::host_name(f.entry),
-                guest_name: f.name.clone(),
-                span: f.span(granule),
-                insts,
-                tables: f.tables.clone(),
-                pads: f.pads.clone(),
-                guesses: BTreeMap::new(),
-                entries: BTreeMap::new(),
-            }
+        }
+    }
+    let function = |f| emit_function(f, program::host_name(f.entry), granule, &raw);
+    let heads: Vec<relift_emit::Head> = funcs
+        .iter()
+        .map(|f| relift_emit::Head {
+            entry: f.entry,
+            name: program::host_name(f.entry),
+            guest_name: f.name.clone(),
+            span: f.span(granule),
+            pads: f.pads.clone(),
         })
         .collect();
+    let lend = |ks: &[usize], each: &mut dyn FnMut(usize, &relift_emit::Function<'_>)| {
+        for &k in ks {
+            let f: &relift_analyze::Function = funcs[k];
+            each(k, &function(f));
+        }
+    };
     unlifted.sort_by_key(|u| u.at);
     unlifted.dedup_by_key(|u| u.at);
-    let output = relift_emit::emit(
+    let mut files = Vec::new();
+    let mut inner = std::collections::BTreeSet::new();
+    relift_emit::emit_streamed(
         fe,
-        &fns,
+        &heads,
+        &lend,
         &[],
         &Options {
             unit_name: p.name.clone(),
@@ -486,16 +520,18 @@ fn emit_module(
             preempt_resume: true,
             ..Options::default()
         },
+        &mut |_, _| {},
+        &mut |f| {
+            if f.name == "unit.c" {
+                inner.extend(f.fns.iter().map(|(pc, _)| *pc));
+            }
+            files.push(f.name.clone());
+            sink(index, f);
+        },
     );
-    let inner = output
-        .files
-        .iter()
-        .filter(|f| f.name == "unit.c")
-        .flat_map(|f| f.fns.iter().map(|(pc, _)| *pc))
-        .collect();
     Lifted {
-        output,
-        functions: fns.len(),
+        files,
+        functions: funcs.len(),
         instructions,
         unlifted,
         trampoline,
@@ -514,7 +550,7 @@ mod tests {
     #[test]
     fn i386_lifts_through_the_generic_driver_too() {
         assert_eq!(
-            lift_program(&[], Arch::I386, [0; 32], false, false)
+            lift_program(&[], Arch::I386, [0; 32], (false, false), &|_, _| {})
                 .expect("i386 lifts")
                 .len(),
             0
@@ -524,7 +560,7 @@ mod tests {
     #[test]
     fn aarch64_lifts_through_the_generic_driver_and_reads_little_endian_words() {
         assert_eq!(
-            lift_program(&[], Arch::Aarch64, [0; 32], false, false)
+            lift_program(&[], Arch::Aarch64, [0; 32], (false, false), &|_, _| {})
                 .expect("aarch64 lifts")
                 .len(),
             0
