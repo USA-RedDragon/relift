@@ -12,13 +12,14 @@
 #include "compat.h"
 #include "hostio.h"
 #include "linux_priv.h"
+#include "vdso_x64.h"
 #include "runner.h"
 #include "x64.h"
 
 #include <stdlib.h>
 #include <string.h>
 
-enum { IMG = 0x400000 };
+enum { IMG = 0x400000, VDSO = 0x404000 };
 
 static const rl_linux_segment segments[] = {
     { IMG, L_PAGE, 0, L_PAGE, RL_LINUX_RX },
@@ -51,10 +52,11 @@ static rl_linux_program prog = {
     .modules = modules,
     .module_count = 2,
     .code_lo = IMG,
-    .code_hi = IMG + 3 * L_PAGE,
+    .code_hi = VDSO + 3 * L_PAGE,
     .stack_size = 0x800000,
     .hwcap = 0x178bfbff,
     .image_id = image_id,
+    .vdso_base = VDSO,
 };
 
 static char *g_args[] = { "prog", "one", "two words" };
@@ -153,7 +155,7 @@ TEST(the_initial_stack_has_8_byte_words_and_the_x86_64_auxiliary_vector)
     CHECK_EQ(entry, IMG + 0x100);
     CHECK_EQ(phdr, IMG + 0x40);
     CHECK_EQ(hwcap, 0x178bfbff);
-    CHECK_EQ(sysinfo, 0);
+    CHECK_EQ(sysinfo, VDSO);
     CHECK(minsig > X64_FRAME_BYTES + X64_XSAVE_AVX_BYTES);
     CHECK(strcmp((char *)at(platform), "x86_64") == 0);
     CHECK_EQ(regs(c)->rflags, 0x202);
@@ -389,4 +391,54 @@ TEST(uname_reports_x86_64_and_time_stores_eight_bytes)
     CHECK_EQ(rd64(0x401100), (uint64_t)t);
     CHECK_EQ(sys(c, X64_clock_gettime, L_CLOCK_REALTIME, 0x401200, 0, 0, 0, 0), 0);
     CHECK(rd64(0x401200) > 1700000000u);
+}
+
+/** @brief The address of the dynamic symbol name in the ELF image mapped at base, through its DT_HASH chain table; 0 when absent. */
+static uint64_t vdso_symbol(uint64_t base, const char *name)
+{
+    uint64_t phoff = rd64(base + 32);
+    uint32_t phnum = rd32(base + 56) & 0xffff;
+    uint64_t dyn = 0;
+    for (uint32_t i = 0; i < phnum; i++) {
+        uint64_t ph = base + phoff + 56ull * i;
+        if (rd32(ph) == 2)
+            dyn = base + rd64(ph + 16);
+    }
+    uint64_t symtab = 0, strtab = 0, hash = 0;
+    for (; dyn && rd64(dyn); dyn += 16) {
+        uint64_t v = base + rd64(dyn + 8);
+        switch (rd64(dyn)) {
+        case 6: symtab = v; break;
+        case 5: strtab = v; break;
+        case 4: hash = v; break;
+        default: break;
+        }
+    }
+    uint32_t nchain = rd32(hash + 4);
+    for (uint32_t i = 1; i < nchain; i++) {
+        uint64_t sym = symtab + 24ull * i;
+        if (strcmp((char *)at(strtab + rd32(sym)), name) == 0)
+            return base + rd64(sym + 8);
+    }
+    return 0;
+}
+
+TEST(the_vdso_is_an_elf_image_whose_clock_calls_enter_the_layer_with_syscall)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    CHECK(lx_ok(VDSO, LX_X64_VDSO_SPAN, RL_VM_R | RL_VM_X));
+    CHECK(!lx_ok(VDSO, 1, RL_VM_W));
+    CHECK(memcmp(at(VDSO), "\177ELF", 4) == 0);
+    static const struct {
+        const char *name;
+        uint8_t nr;
+    } calls[] = { { "__vdso_clock_gettime", 228 }, { "__vdso_gettimeofday", 96 }, { "__vdso_time", 201 }, { "__vdso_clock_getres", 229 } };
+    for (unsigned i = 0; i < sizeof calls / sizeof calls[0]; i++) {
+        uint64_t f = vdso_symbol(VDSO, calls[i].name);
+        CHECK(f != 0);
+        const uint8_t code[8] = { 0xb8, calls[i].nr, 0, 0, 0, 0x0f, 0x05, 0xc3 };
+        CHECK(f != 0 && memcmp(at(f), code, 8) == 0);
+    }
+    CHECK_EQ(vdso_symbol(VDSO, "__vdso_nothing"), 0);
 }

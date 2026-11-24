@@ -319,6 +319,7 @@ pub fn lift_program(
             (force_trampoline, cold),
             sink,
         )),
+        Arch::X64 => Err("the x86-64 frontend (cpus/x86 in 64-bit mode) has not landed".into()),
     }
 }
 

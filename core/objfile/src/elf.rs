@@ -61,6 +61,18 @@ const DF_BIND_NOW: u64 = 8;
 const DF_1_NOW: u64 = 1;
 
 const EM_386: u16 = 3;
+const EM_X86_64: u16 = 62;
+const R_X86_64_64: u32 = 1;
+const R_X86_64_PC32: u32 = 2;
+const R_X86_64_COPY: u32 = 5;
+const R_X86_64_GLOB_DAT: u32 = 6;
+const R_X86_64_JUMP_SLOT: u32 = 7;
+const R_X86_64_RELATIVE: u32 = 8;
+const R_X86_64_DTPMOD64: u32 = 16;
+const R_X86_64_DTPOFF64: u32 = 17;
+const R_X86_64_TPOFF64: u32 = 18;
+const R_X86_64_TLSDESC: u32 = 36;
+const R_X86_64_IRELATIVE: u32 = 37;
 const EM_AARCH64: u16 = 183;
 
 const R_AARCH64_COPY: u32 = 1024;
@@ -217,6 +229,7 @@ pub fn parse(file: &[u8]) -> Result<Object, Error> {
     let machine = match u16_at(file, 18) {
         Some(EM_AARCH64) => Machine::Aarch64,
         Some(EM_386) => Machine::X86,
+        Some(EM_X86_64) => Machine::X86_64,
         Some(m) => Machine::Other(u32::from(m)),
         None => return err("truncated ELF header"),
     };
@@ -748,6 +761,22 @@ fn reloc_kind(machine: Machine, r#type: u32) -> RelocKind {
             t => RelocKind::Other(t),
         };
     }
+    if machine == Machine::X86_64 {
+        return match r#type {
+            R_X86_64_64 => RelocKind::Absolute,
+            R_X86_64_PC32 => RelocKind::PcRelative,
+            R_X86_64_COPY => RelocKind::Copy,
+            R_X86_64_GLOB_DAT => RelocKind::GlobalData,
+            R_X86_64_JUMP_SLOT => RelocKind::JumpSlot,
+            R_X86_64_RELATIVE => RelocKind::Relative,
+            R_X86_64_DTPMOD64 => RelocKind::TlsModule,
+            R_X86_64_DTPOFF64 => RelocKind::TlsOffset,
+            R_X86_64_TPOFF64 => RelocKind::TlsThreadOffset,
+            R_X86_64_TLSDESC => RelocKind::TlsDescriptor,
+            R_X86_64_IRELATIVE => RelocKind::Indirect,
+            t => RelocKind::Other(t),
+        };
+    }
     match r#type {
         R_AARCH64_RELATIVE => RelocKind::Relative,
         R_AARCH64_ABS64 => RelocKind::Absolute,
@@ -1086,14 +1115,14 @@ mod tests {
         bad[16] = 1;
         assert!(parse(&bad).is_err());
         let other = Builder {
-            machine: 62,
+            machine: 8,
             entry: 0x1000,
             segments: vec![text(0x1000)],
             ..Builder::default()
         };
         assert_eq!(
             parse(&other.build()).expect("parses").machine,
-            Machine::Other(62)
+            Machine::Other(8)
         );
     }
 
@@ -1122,6 +1151,38 @@ mod tests {
             assert_eq!(reloc_kind(m, t), k, "type {t}");
         }
         assert_eq!(reloc_kind(Machine::Aarch64, 8), RelocKind::Other(8));
+    }
+
+    #[test]
+    fn every_x86_64_relocation_type_maps_to_a_kind() {
+        let table = [
+            (R_X86_64_64, RelocKind::Absolute),
+            (R_X86_64_PC32, RelocKind::PcRelative),
+            (R_X86_64_COPY, RelocKind::Copy),
+            (R_X86_64_GLOB_DAT, RelocKind::GlobalData),
+            (R_X86_64_JUMP_SLOT, RelocKind::JumpSlot),
+            (R_X86_64_RELATIVE, RelocKind::Relative),
+            (R_X86_64_DTPMOD64, RelocKind::TlsModule),
+            (R_X86_64_DTPOFF64, RelocKind::TlsOffset),
+            (R_X86_64_TPOFF64, RelocKind::TlsThreadOffset),
+            (R_X86_64_TLSDESC, RelocKind::TlsDescriptor),
+            (R_X86_64_IRELATIVE, RelocKind::Indirect),
+            (200, RelocKind::Other(200)),
+        ];
+        for (t, k) in table {
+            assert_eq!(reloc_kind(Machine::X86_64, t), k, "type {t}");
+        }
+    }
+
+    #[test]
+    fn an_x86_64_elf_header_names_the_machine() {
+        let b = Builder {
+            machine: 62,
+            entry: 0x1000,
+            segments: vec![text(0x1000)],
+            ..Builder::default()
+        };
+        assert_eq!(parse(&b.build()).expect("parses").machine, Machine::X86_64);
     }
 
     fn put32(v: &mut [u8], at: usize, vals: &[u32]) {

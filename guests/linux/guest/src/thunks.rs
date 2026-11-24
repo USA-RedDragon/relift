@@ -324,6 +324,16 @@ pub const VDSO_CODE: [u8; 0x40] = [
 /// The soname of the vDSO module.
 pub const VDSO_SONAME: &str = "linux-gate.so.1";
 
+/// The soname of the x86-64 vDSO module.
+pub const VDSO_X64_SONAME: &str = "linux-vdso.so.1";
+
+/// The x86-64 vDSO: an ELF shared object that exports the clock calls at
+/// version `LINUX_2.6` (`runtime/guests/linux/vdso_x64/vdso.S`; `vdso_x64.c`
+/// holds the same bytes for the run-time mapping, and a test compares them).
+pub fn vdso_so_x64() -> Vec<u8> {
+    include_bytes!("../../../../runtime/guests/linux/vdso_x64/vdso_x64.so").to_vec()
+}
+
 /// The vDSO as a shared object: the page the build lifts as a unit, with
 /// `__kernel_vsyscall`, the return the sysenter path comes back through,
 /// and the two signal return trampolines as its functions.
@@ -530,5 +540,21 @@ mod tests {
             }
         }
         assert_eq!(bytes, VDSO_CODE);
+    }
+
+    #[test]
+    fn the_x86_64_vdso_bytes_equal_the_runtimes() {
+        let c = std::fs::read_to_string(runtime().join("guests/linux/vdso_x64.c")).unwrap();
+        let body = &c[c.find("image[] = {").unwrap()..];
+        let body = &body[..body.find("};").unwrap()];
+        let mut bytes = Vec::new();
+        for line in body.lines().skip(1) {
+            for t in line.split(',') {
+                if let Some(h) = t.trim().strip_prefix("0x") {
+                    bytes.push(u8::from_str_radix(h, 16).unwrap());
+                }
+            }
+        }
+        assert_eq!(bytes, vdso_so_x64());
     }
 }

@@ -293,6 +293,7 @@ fn matches(pattern: &str, name: &str) -> bool {
 fn expand(entry: &str, origin: &str, machine: Machine) -> String {
     let (platform, lib) = match machine {
         Machine::X86 => ("i686", "lib"),
+        Machine::X86_64 => ("x86_64", "lib64"),
         _ => ("aarch64", "lib64"),
     };
     let mut s = entry.to_string();
@@ -307,6 +308,7 @@ fn expand(entry: &str, origin: &str, machine: Machine) -> String {
 fn machine_name(m: Machine) -> &'static str {
     match m {
         Machine::X86 => "i386",
+        Machine::X86_64 => "x86_64",
         _ => "aarch64",
     }
 }

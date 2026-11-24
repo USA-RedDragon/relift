@@ -15,7 +15,8 @@
 # holds its libraries (default: the sysroot of AARCH64_GCC,
 # aarch64-linux-gnu-gcc), plus the program's `etc` directory when it has
 # one. TARGET=x86-linux-musl checks the i386 builds against expected.i386.*
-# (record_i386.sh). Exit status 1 when any differs.
+# (record_i386.sh), TARGET=x86_64-linux-musl the x86-64 builds against
+# expected.x86_64.* (record_x64.sh). Exit status 1 when any differs.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 out=${1:?usage: check.sh OUT_DIR WORK_DIR [NAME[.VARIANT]...]}
@@ -32,6 +33,9 @@ fi
 sfx=
 if [ "${TARGET:-}" != "" ] && [ "${TARGET#x86-linux}" != "$TARGET" ]; then
     sfx=.i386
+fi
+if [ "${TARGET:-}" != "" ] && [ "${TARGET#x86_64-linux}" != "$TARGET" ]; then
+    sfx=.x86_64
 fi
 modes=${RELIFT_CHECK_MODES:-auto trampoline cold}
 failed=0

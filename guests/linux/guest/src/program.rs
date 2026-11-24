@@ -267,6 +267,14 @@ pub fn place_with(
                 ));
             }
         }
+        if out.is_empty() && arch == Arch::X64 {
+            queue.push_front(Input {
+                name: thunks::VDSO_X64_SONAME.into(),
+                role: Role::Vdso,
+                paths: Vec::new(),
+                bytes: thunks::vdso_so_x64(),
+            });
+        }
         let image = object
             .image(IMAGE_LIMIT)
             .map_err(|e| format!("{name}: {e}"))?;
@@ -310,11 +318,13 @@ pub fn place_with(
         return Err("wrapped libraries are for i386 programs".into());
     }
     let thunk_base = windows;
-    let vdso_base = out
-        .iter()
-        .find(|m| m.role == Role::Vdso)
-        .and_then(|m| m.object.exports().find(|e| e.name == "__kernel_vsyscall"))
-        .map(|e| e.value);
+    let vdso = out.iter().find(|m| m.role == Role::Vdso);
+    let vdso_base = match arch {
+        Arch::X64 => vdso.map(|m| m.image.base),
+        _ => vdso
+            .and_then(|m| m.object.exports().find(|e| e.name == "__kernel_vsyscall"))
+            .map(|e| e.value),
+    };
     let read_implies_exec = arch == Arch::I386
         && out
             .first()
@@ -528,6 +538,7 @@ pub fn program_c(
         t.push_str(match program.arch {
             Arch::Aarch64 => "#include \"arm64.h\"\n",
             Arch::I386 => "#include \"x86.h\"\n",
+            Arch::X64 => "#include \"x64.h\"\n",
         });
     }
     if !program.wrapped.is_empty() {
@@ -716,6 +727,7 @@ pub fn program_c(
             (false, _) => "",
             (true, Arch::Aarch64) => "    rl_arm64_set_trampoline(1);\n",
             (true, Arch::I386) => "    rl_x86_set_trampoline(1);\n",
+            (true, Arch::X64) => "    rl_x64_set_trampoline(1);\n",
         },
     );
     t
@@ -762,6 +774,7 @@ mod tests {
     use super::*;
 
     const TINY32: &[u8] = include_bytes!("../../../../core/objfile/tests/fixtures/elf32/tiny32");
+    const TINY64: &[u8] = include_bytes!("../../../../core/objfile/tests/fixtures/elf64x/tiny64");
     const DYN32: &[u8] = include_bytes!("../../../../core/objfile/tests/fixtures/elf32/dyn32");
 
     fn input(name: &str, role: Role, bytes: &[u8]) -> Input {
@@ -814,6 +827,37 @@ mod tests {
                 .value,
             entry + 0x20
         );
+    }
+
+    #[test]
+    fn a_static_x86_64_executable_places_the_vdso_elf_after_it_and_names_its_header() {
+        let p = place(vec![input("tiny", Role::Main, TINY64)], Vec::new()).expect("places");
+        assert_eq!(p.arch, Arch::X64);
+        assert!(p.thunk_base.is_none());
+        let vdso = &p.modules[1];
+        assert_eq!(vdso.role, Role::Vdso);
+        assert_eq!(vdso.name, "linux-vdso.so.1");
+        let base = p.vdso_base.expect("an x86-64 program has a vDSO");
+        assert_eq!(base, vdso.image.base);
+        assert_eq!(base % PAGE, 0);
+        assert!(base >= p.modules[0].object.high().expect("loads"));
+        assert_eq!(&vdso.image.bytes[..4], b"\x7fELF");
+        for name in ["__vdso_clock_gettime", "__vdso_time"] {
+            assert!(vdso.object.exports().any(|e| e.name == name), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_x86_64_program_description_includes_the_x64_layer_and_the_hwcap() {
+        let p = place(vec![input("tiny", Role::Main, TINY64)], Vec::new()).expect("places");
+        let c = program_c(&p, "/tiny", (&[], &[]), [0; 32], true);
+        assert!(c.contains("#include \"x64.h\""));
+        assert!(c.contains("rl_x64_set_trampoline(1)"));
+        assert!(c.contains(&format!(".hwcap = UINT64_C({:#x})", Arch::X64.hwcap())));
+        assert!(c.contains(&format!(
+            ".vdso_base = UINT64_C({:#x})",
+            p.vdso_base.unwrap()
+        )));
     }
 
     #[test]

@@ -1,0 +1,11 @@
+getpid matches 1
+raw write
+write returned 10
+mmap ok 1, rcx is the next instruction 1
+munmap 0
+bad syscall -38
+close of a bad fd -9
+set gs 0 gs:0 reads the word 1
+get gs 0 matches 1
+fs base is nonzero 1, fs:0 holds its own address 1
+bad arch_prctl -22

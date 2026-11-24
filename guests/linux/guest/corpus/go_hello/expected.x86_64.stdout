@@ -1,0 +1,3 @@
+hello from go
+os: linux arch: amd64
+args: 1

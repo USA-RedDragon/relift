@@ -10,6 +10,7 @@
 #include "abi_x64.h"
 #include "arch.h"
 #include "compat.h"
+#include "vdso_x64.h"
 #include "x64.h"
 
 #include <string.h>
@@ -146,7 +147,39 @@ size_t lx_arch_aux_extra(const rl_linux_program *p, uint64_t (*out)[2])
     return n;
 }
 
-int lx_arch_map_extra(void) { return 0; }
+/**
+ * @brief Maps the vDSO image at the program's vdso_base when the build did not
+ * lift it as a module: each PT_LOAD segment's file bytes at its address, the
+ * pages read and execute.
+ */
+int lx_arch_map_extra(void)
+{
+    uint64_t base = lx.prog ? lx.prog->vdso_base : 0;
+    if (!base)
+        return 0;
+    for (uint32_t i = 0; i < lx.prog->module_count; i++)
+        if (lx.prog->modules[i].role == RL_LINUX_VDSO)
+            return 0;
+    const uint8_t *img = lx_x64_vdso_image();
+    uint16_t phnum;
+    uint64_t phoff;
+    memcpy(&phoff, img + 32, 8);
+    memcpy(&phnum, img + 56, 2);
+    if (lx_map(base, LX_X64_VDSO_SPAN, L_PROT_READ | L_PROT_WRITE) != 0)
+        return -1;
+    for (uint16_t i = 0; i < phnum; i++) {
+        const uint8_t *ph = img + phoff + 56u * i;
+        uint32_t type;
+        uint64_t off, vaddr, filesz;
+        memcpy(&type, ph, 4);
+        memcpy(&off, ph + 8, 8);
+        memcpy(&vaddr, ph + 16, 8);
+        memcpy(&filesz, ph + 32, 8);
+        if (type == 1 && filesz)
+            rl_vm_kernel_write(&lx.vm, base + vaddr, img + off, filesz);
+    }
+    return rl_vm_set(&lx.vm, base, LX_X64_VDSO_SPAN, RL_VM_RX, 1, RL_VM_KEEP);
+}
 
 uint64_t lx_arch_space_top(const rl_vm *vm) { return vm->size; }
 
