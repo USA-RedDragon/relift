@@ -1,4 +1,4 @@
-libGL.so.1: 550 wrapped
+libGL.so.1: 551 wrapped
   glAccum
   glActiveTexture
   glAlphaFunc
@@ -234,6 +234,7 @@ libGL.so.1: 550 wrapped
   glMap1f
   glMap2d
   glMap2f
+  glMapBuffer
   glMapGrid1d
   glMapGrid1f
   glMapGrid2d
@@ -549,5 +550,4 @@ libGL.so.1: 550 wrapped
   glWindowPos3iv
   glWindowPos3s
   glWindowPos3sv
-left out: 1
-  glMapBuffer: skipped by the annotations
+left out: 0

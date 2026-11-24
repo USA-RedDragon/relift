@@ -2,10 +2,6 @@
 # guest's libGL.so.1 calls go to the host's libGL; functions libGL does not
 # export are looked up through glXGetProcAddressARB, as a program would.
 
-# Mapped buffers live in host memory outside the guest window: they need a
-# hand-written thunk with a guest-side copy (later).
-skip = ["glMapBuffer"]
-
 [library]
 name = "gl"
 soname = "libGL.so.1"
@@ -16,3 +12,13 @@ url = "https://raw.githubusercontent.com/KhronosGroup/OpenGL-Registry/6af574a140
 sha256 = { "gl.xml" = "b9ca2cfa5c676e901c20d34af3407f1687cde0f1336a5ff7a8974d04c7494ad3" }
 proc_address = "glXGetProcAddressARB"
 registry = { file = "gl.xml", api = "gl", features = ["GL_VERSION_1_0", "GL_VERSION_1_1", "GL_VERSION_1_2", "GL_VERSION_1_3", "GL_VERSION_1_4", "GL_VERSION_1_5", "GL_VERSION_2_0", "GL_VERSION_2_1"] }
+
+# Mapped buffers live in host memory outside the guest window: the hand
+# thunks (runtime/guests/linux/thunks/gl_hand.c) map a guest copy and write
+# it back on unmap.
+[fn.glMapBuffer]
+hand = true
+[fn.glUnmapBuffer]
+hand = true
+[fn.glGetBufferPointerv]
+hand = true

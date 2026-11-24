@@ -34,8 +34,10 @@ void tg_i386_push_x87(rl_ctx *c, const uint8_t v[10]);
  * lifted function would return.
  */
 uint64_t tg_i386_return(rl_ctx *c, uint8_t *mem, uint32_t pop);
-/** @brief Allocates n zeroed bytes of guest memory that live until the program ends; 0 when out of memory. */
+/** @brief Allocates n zeroed bytes of guest memory, 16-aligned; 0 when out of memory. */
 uint32_t tg_guest_alloc(size_t n);
+/** @brief Frees what tg_guest_alloc gave (n is the size asked for). */
+void tg_guest_free(uint32_t g, size_t n);
 
 /** @brief Host bytes a call converts into before the arena spills to the heap. */
 #define TG_ARENA 4096

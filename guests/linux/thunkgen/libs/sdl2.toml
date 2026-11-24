@@ -1,0 +1,10 @@
+# SDL2's core surface. The host's SDL2 (or sdl2-compat over SDL3) does the
+# windowing, input, audio and GL context work.
+
+[library]
+name = "sdl2"
+soname = "libSDL2-2.0.so.0"
+headers = ["SDL2/SDL.h"]
+own = ["SDL2/"]
+package = "sdl2-compat 2.32.74"
+defines = ["SDL_DISABLE_IMMINTRIN_H", "SDL_DISABLE_MMINTRIN_H", "SDL_DISABLE_XMMINTRIN_H", "SDL_DISABLE_EMMINTRIN_H", "SDL_DISABLE_PMMINTRIN_H"]
