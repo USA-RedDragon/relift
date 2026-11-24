@@ -41,6 +41,9 @@ enum PtrClass {
     Func(Result<usize, String>),
     /// To data whose layout differs: converted only as a parameter.
     Deep,
+    /// To a record the host makes and the guest uses through a mirror, by
+    /// guest record index.
+    Mirror(usize),
 }
 
 /// How a value is converted between the guest and host layouts.
@@ -83,6 +86,10 @@ struct Gen<'a> {
     order: Vec<usize>,
     /// Record classes already computed, by guest record index.
     memo: BTreeMap<usize, Class>,
+    /// C types of records passed by value, by name.
+    value_types: BTreeMap<String, String>,
+    /// Their names in definition order.
+    value_order: Vec<String>,
     /// Callback signatures (guest, host), by index.
     sigs: Vec<(FnTy, FnTy)>,
     /// The trampoline pools of the signatures.
@@ -205,6 +212,30 @@ impl<'a> Gen<'a> {
         );
         if gf.len() != hf.len() {
             return Class::No(format!("{} differs between targets", self.rname(gi)));
+        }
+        if let Some(t) = self.tagged(gi) {
+            let cases: Vec<String> = t.cases.values().cloned().collect();
+            let mut any = false;
+            for (a, b) in gf.iter().zip(&hf) {
+                match self.class(&a.ty, &b.ty) {
+                    Class::Same(_) => {}
+                    Class::No(e) => {
+                        return Class::No(format!("{}.{}: {e}", self.rname(gi), a.name));
+                    }
+                    _ if cases.contains(&a.name) => any = true,
+                    _ => {
+                        return Class::No(format!(
+                            "{}.{} differs between targets and no tag case selects it",
+                            self.rname(gi),
+                            a.name
+                        ));
+                    }
+                }
+            }
+            if !any && gl.layout == hl.layout {
+                return Class::Same(gl.layout.size);
+            }
+            return Class::Record(gi);
         }
         let mut same = gl.layout == hl.layout;
         for (i, (a, b)) in gf.iter().zip(&hf).enumerate() {
@@ -344,6 +375,14 @@ impl<'a> Gen<'a> {
 
     fn ptr_class(&mut self, gp: &Ty, hp: &Ty) -> PtrClass {
         let (gs, hs) = (gp.strip(self.g).clone(), hp.strip(self.h).clone());
+        if let Ty::Record(gi) = gs
+            && self.mirror_kind(gi).is_some()
+        {
+            return match self.force_record(gi) {
+                Ok(()) => PtrClass::Mirror(gi),
+                Err(_) => PtrClass::Deep,
+            };
+        }
         match (&gs, &hs) {
             (Ty::Prim(Prim::Void), _) => PtrClass::Window { string: false },
             (Ty::Prim(Prim::Char | Prim::SChar | Prim::UChar), _) => {
@@ -356,6 +395,42 @@ impl<'a> Gen<'a> {
                 _ => PtrClass::Deep,
             },
         }
+    }
+
+    fn mirror_kind(&self, gi: usize) -> Option<usize> {
+        let r = &self.g.records[gi];
+        self.cfg
+            .types
+            .mirror
+            .iter()
+            .position(|s| *s == r.tag || *s == r.typedef)
+    }
+
+    /// The tag of a tagged union record.
+    fn tagged(&self, gi: usize) -> Option<&'a crate::config::Tagged> {
+        let r = &self.g.records[gi];
+        if !r.union {
+            return None;
+        }
+        self.cfg
+            .types
+            .tagged
+            .iter()
+            .find(|(n, _)| **n == r.tag || **n == r.typedef)
+            .map(|(_, t)| t)
+    }
+
+    /// Makes sure record gi has converters, whatever its class.
+    fn force_record(&mut self, gi: usize) -> Result<(), Error> {
+        let hi = self.host_record(gi)?;
+        if let Class::No(e) = self.record_class(gi, hi) {
+            return Err(Error(e));
+        }
+        if let std::collections::btree_map::Entry::Vacant(e) = self.records.entry(gi) {
+            e.insert(hi);
+            self.order.push(gi);
+        }
+        Ok(())
     }
 
     fn shadow_kind(&self, gi: usize) -> Option<usize> {
@@ -397,6 +472,7 @@ impl<'a> Gen<'a> {
                 let hv = match p {
                     PtrClass::Window { .. } => format!("tg_ptr(k, {gv})"),
                     PtrClass::Handle => format!("tg_unhandle_field({gv})"),
+                    PtrClass::Mirror(gi) => format!("tgm_{}_host({gv})", self.rname(*gi)),
                     PtrClass::Func(Ok(sig)) => format!("tgcb{sig}_bind({gv})"),
                     PtrClass::Func(Err(e)) => {
                         writeln!(
@@ -478,6 +554,7 @@ impl<'a> Gen<'a> {
                     PtrClass::Window { string: false } => format!("tg_unptr(k, p, \"{fun}\")"),
                     PtrClass::Handle | PtrClass::Func(Err(_)) => "tg_handle(p)".to_string(),
                     PtrClass::Func(Ok(sig)) => format!("tgcb{sig}_unbind(p)"),
+                    PtrClass::Mirror(gi) => format!("tgm_{}_out(k, p)", self.rname(*gi)),
                     PtrClass::Deep => {
                         writeln!(
                             o,
@@ -522,6 +599,64 @@ impl<'a> Gen<'a> {
         let mut classes = Vec::new();
         for (a, b) in gf.iter().zip(&hf) {
             classes.push(self.class(&a.ty, &b.ty));
+        }
+        if let Some(t) = self.tagged(gi) {
+            let ti = gf
+                .iter()
+                .position(|f| f.name == t.field)
+                .ok_or_else(|| Error(format!("{fun} has no tag member {}", t.field)))?;
+            let (gt, ht) = (gl.fields[ti], hl.fields[ti]);
+            let tsz = gt.bits / 8;
+            let min = gl.layout.size.min(hl.layout.size);
+            let ranges = t.ranges()?;
+            for dir in [true, false] {
+                if dir {
+                    writeln!(
+                        o,
+                        "/** @brief Converters of the tagged union {fun}: guest {} bytes, host {} bytes. */\nstatic void tgi_{name}(tg_call *k, uint8_t *h, uint32_t g, const uint8_t *last)\n{{\n    (void)last;\n    memcpy(h, k->mem + g, {min});\n    uint64_t t = tg_ld(k->mem + g + {}, {tsz});",
+                        gl.layout.size,
+                        hl.layout.size,
+                        gt.byte()
+                    )
+                    .ok();
+                } else {
+                    writeln!(
+                        o,
+                        "static void tgo_{name}(tg_call *k, uint32_t g, const uint8_t *h)\n{{\n    memcpy(k->mem + g, h, {min});\n    uint64_t t = tg_ld(h + {}, {tsz});",
+                        ht.byte()
+                    )
+                    .ok();
+                }
+                for (lo, hi_v, m) in &ranges {
+                    let mi = gf
+                        .iter()
+                        .position(|f| f.name == *m)
+                        .ok_or_else(|| Error(format!("{fun} has no member {m}")))?;
+                    let (gm, hm) = (gl.fields[mi].byte(), hl.fields[mi].byte());
+                    writeln!(o, "    if (t >= {lo}u && t <= {hi_v}u) {{").ok();
+                    if dir {
+                        self.emit_in(
+                            &classes[mi],
+                            (&format!("g + {gm}"), &format!("h + {hm}"), "NULL"),
+                            &fun,
+                            o,
+                            "        ",
+                        );
+                    } else {
+                        self.emit_out(
+                            &classes[mi],
+                            &format!("g + {gm}"),
+                            &format!("h + {hm}"),
+                            &fun,
+                            o,
+                            "        ",
+                        );
+                    }
+                    writeln!(o, "    }}").ok();
+                }
+                writeln!(o, "}}\n").ok();
+            }
+            return Ok(());
         }
         writeln!(
             o,
@@ -605,6 +740,42 @@ impl<'a> Gen<'a> {
         Ok(())
     }
 
+    /// A C type spelling for a host type inside a by-value record type,
+    /// with the declarator suffix (array bounds) separate.
+    fn value_field(&mut self, t: &Ty) -> Result<(String, String), Error> {
+        Ok(match t.strip(self.h) {
+            Ty::Array(e, n) => {
+                let (b, suf) = self.value_field(e)?;
+                (b, format!("[{}]{suf}", n.unwrap_or(0)))
+            }
+            Ty::Record(i) => (self.value_type(*i)?, String::new()),
+            other => (self.host_c(&other.clone())?, String::new()),
+        })
+    }
+
+    /// The name of a C type with the host record's members, so the host
+    /// compiler passes it by value the way the library expects.
+    fn value_type(&mut self, hi: usize) -> Result<String, Error> {
+        let name = format!("tgv{hi}");
+        if self.value_types.contains_key(&name) {
+            return Ok(name);
+        }
+        self.value_types.insert(name.clone(), String::new());
+        let r = self.h.records[hi].clone();
+        let mut body = format!("typedef {} {{\n", if r.union { "union" } else { "struct" });
+        for (i, f) in r.fields.iter().enumerate() {
+            if f.bits.is_some() {
+                return Err(Error("a bitfield in a record passed by value".into()));
+            }
+            let (b, suf) = self.value_field(&f.ty)?;
+            body.push_str(&format!("    {b} f{i}{suf};\n"));
+        }
+        body.push_str(&format!("}} {name};\n"));
+        self.value_order.push(name.clone());
+        self.value_types.insert(name.clone(), body);
+        Ok(name)
+    }
+
     /// The host C type of a parameter or result in the call prototype.
     fn host_c(&self, t: &Ty) -> Result<String, Error> {
         Ok(match t.strip(self.h) {
@@ -638,20 +809,26 @@ impl<'a> Gen<'a> {
         let mut post = String::new();
         let mut args = Vec::new();
         let mut protos = Vec::new();
-        let mut slot = 0u64;
+        let sret = match (
+            gf.ty.ret.strip(self.g).clone(),
+            hf.ty.ret.strip(self.h).clone(),
+        ) {
+            (Ty::Record(gi), Ty::Record(hi)) => match self.record_class(gi, hi) {
+                Class::Same(size) => Some((hi, size)),
+                _ => return Err(Error("a record result whose layout differs".into())),
+            },
+            _ => None,
+        };
+        let mut slot = if sret.is_some() { 4u64 } else { 0 };
         let mut slots = Vec::new();
-        for (i, gt) in gf.ty.params.iter().enumerate() {
+        for gt in &gf.ty.params {
             let gs = gt.strip(self.g);
             let size = match gs {
                 Ty::Array(..) | Ty::Func(_) => 4,
                 _ => self.gl.of(gt)?.size,
             };
-            if matches!(gs, Ty::Record(_)) {
-                return Err(Error("a record passed by value".into()));
-            }
             slots.push(slot);
             slot += size.div_ceil(4) * 4;
-            let _ = i;
         }
         let pname = |i: usize| gf.params.get(i).cloned().unwrap_or_default();
         for (i, (gt, ht)) in gf.ty.params.iter().zip(&hf.ty.params).enumerate() {
@@ -675,6 +852,23 @@ impl<'a> Gen<'a> {
             }
             let gs = gt.strip(self.g).clone();
             let hs = ht.strip(self.h).clone();
+            if let (Ty::Record(gi), Ty::Record(hi)) = (&gs, &hs) {
+                let Class::Same(size) = self.record_class(*gi, *hi) else {
+                    return Err(Error(format!(
+                        "parameter {pn}: a record by value whose layout differs"
+                    )));
+                };
+                let vt = self.value_type(*hi)?;
+                protos.pop();
+                protos.push(vt.clone());
+                writeln!(
+                    pre,
+                    "    {vt} {a};\n    tg_get(k, &{a}, k->esp + 4 + {off}, {size});"
+                )
+                .ok();
+                args.push(a);
+                continue;
+            }
             match (&gs, &hs) {
                 (Ty::Ptr(gp), Ty::Ptr(hp)) => {
                     let gv = format!("tg_arg32(k, {off})");
@@ -689,6 +883,20 @@ impl<'a> Gen<'a> {
                         }
                         PtrClass::Func(Ok(sig)) => {
                             writeln!(pre, "    void *{a} = tgcb{sig}_bind(g{i});").ok();
+                        }
+                        PtrClass::Mirror(gi) => {
+                            let rn = self.rname(gi);
+                            writeln!(pre, "    void *{a} = tgm_{rn}_in(k, g{i});").ok();
+                            if fc.ends.as_deref() == Some(pn.as_str()) {
+                                let kind = self.mirror_kind(gi).unwrap_or(0);
+                                writeln!(
+                                    post,
+                                    "    if (g{i})\n        tg_mirror_drop({kind}, g{i});"
+                                )
+                                .ok();
+                            } else {
+                                writeln!(post, "    if ({a})\n        tgm_{rn}_out(k, {a});").ok();
+                            }
                         }
                         PtrClass::Func(Err(e)) => {
                             return Err(Error(format!("callback parameter {pn}: {e}")));
@@ -813,12 +1021,17 @@ impl<'a> Gen<'a> {
         }
         let gr = gf.ty.ret.strip(self.g).clone();
         let hr = hf.ty.ret.strip(self.h).clone();
-        let ret_c = match &hr {
-            Ty::Prim(Prim::Void) => "void".to_string(),
+        let ret_c = match (&hr, sret) {
+            (_, Some((hi, _))) => self.value_type(hi)?,
+            (Ty::Prim(Prim::Void), _) => "void".to_string(),
             _ => self.host_c(&hf.ty.ret)?,
         };
         let mut fin = String::new();
         match (&gr, &hr) {
+            _ if sret.is_some() => {
+                let size = sret.map_or(0, |(_, s)| s);
+                writeln!(fin, "    uint32_t ret = tg_arg32(k, 0);\n    tg_put(k, ret, &r, {size});\n    tg_i386_set_eax(k->c, ret);").ok();
+            }
             (Ty::Prim(Prim::Void), _) => {}
             (Ty::Ptr(gp), Ty::Ptr(hp)) if fc.ret_count.is_some() => {
                 let n = fc.ret_count.unwrap_or(0);
@@ -833,6 +1046,7 @@ impl<'a> Gen<'a> {
                     PtrClass::Window { string: true } => "tg_str_out(k, r)".to_string(),
                     PtrClass::Window { string: false } => format!("tg_unptr(k, r, \"{name}\")"),
                     PtrClass::Handle => "tg_handle(r)".to_string(),
+                    PtrClass::Mirror(gi) => format!("tgm_{}_out(k, r)", self.rname(gi)),
                     _ => return Err(Error("a pointer result that needs conversion".into())),
                 };
                 writeln!(fin, "    tg_i386_set_eax(k->c, {v});").ok();
@@ -895,7 +1109,12 @@ impl<'a> Gen<'a> {
         }
         o.push_str(&post);
         o.push_str(&fin);
-        writeln!(o, "    return tg_end(k, 0);\n}}\n").ok();
+        writeln!(
+            o,
+            "    return tg_end(k, {});\n}}\n",
+            if sret.is_some() { 4 } else { 0 }
+        )
+        .ok();
         Ok(())
     }
 }
@@ -913,6 +1132,8 @@ pub fn emit(g: &Api, h: &Api, cfg: &Config) -> Result<Output, Error> {
         memo: BTreeMap::new(),
         sigs: Vec::new(),
         cb_code: String::new(),
+        value_types: BTreeMap::new(),
+        value_order: Vec::new(),
         visiting: std::collections::BTreeSet::new(),
         lib: ident(&cfg.library.name),
     };
@@ -978,6 +1199,23 @@ pub fn emit(g: &Api, h: &Api, cfg: &Config) -> Result<Output, Error> {
         gn.emit_record(gi, &mut conv)?;
         done += 1;
     }
+    for gi in gn.order.clone() {
+        let Some(kind) = gn.mirror_kind(gi) else {
+            continue;
+        };
+        let rn = gn.rname(gi);
+        let gsize = gn.gl.record(gi)?.layout.size;
+        writeln!(
+            protos,
+            "static uint32_t tgm_{rn}_out(tg_call *k, const void *h);\nstatic void *tgm_{rn}_in(tg_call *k, uint32_t g);\nstatic void *tgm_{rn}_host(uint32_t g);"
+        )
+        .ok();
+        writeln!(
+            conv,
+            "/** @brief The guest mirror of a host {rn}, written when this call has not written it yet. */\nstatic uint32_t tgm_{rn}_out(tg_call *k, const void *h)\n{{\n    uint8_t *last;\n    int convert;\n    uint32_t g = tg_mirror(k, {kind}, h, {gsize}, &last, &convert);\n    if (convert) {{\n        tgo_{rn}(k, g, h);\n        memcpy(last, k->mem + g, {gsize});\n    }}\n    return g;\n}}\n\n/** @brief The host {rn} of a guest mirror, with the fields the guest changed written to it. */\nstatic void *tgm_{rn}_in(tg_call *k, uint32_t g)\n{{\n    uint8_t *last;\n    if (!g)\n        return NULL;\n    uint8_t *h = tg_mirror_host({kind}, g, &last, \"{rn}\");\n    tgi_{rn}(k, h, g, last);\n    memcpy(last, k->mem + g, {gsize});\n    return h;\n}}\n\n/** @brief The host {rn} of a guest mirror, unchanged. */\nstatic void *tgm_{rn}_host(uint32_t g)\n{{\n    uint8_t *last;\n    return g ? tg_mirror_host({kind}, g, &last, \"{rn}\") : NULL;\n}}\n"
+        )
+        .ok();
+    }
     let lib = &gn.lib;
     let mut o = String::new();
     writeln!(
@@ -999,7 +1237,17 @@ pub fn emit(g: &Api, h: &Api, cfg: &Config) -> Result<Output, Error> {
     writeln!(o, "}};\nstatic void *tg_{lib}_fns[{}];\nstatic pthread_once_t tg_{lib}_once = PTHREAD_ONCE_INIT;\n", wrapped.len().max(1)).ok();
     writeln!(
         o,
-        "static void tg_{lib}_bind(void)\n{{\n    for (uint32_t i = 0; i < {}; i++)\n        tg_{lib}_fns[i] = tg_dlsym(\"{}\", tg_{lib}_names[i], {});\n}}\n",
+        "{}static void tg_{lib}_bind(void)\n{{\n{}    for (uint32_t i = 0; i < {}; i++)\n        tg_{lib}_fns[i] = tg_dlsym(\"{}\", tg_{lib}_names[i], {});\n}}\n",
+        if cfg.library.init.is_empty() {
+            String::new()
+        } else {
+            format!("void {}(void);\n\n", cfg.library.init)
+        },
+        if cfg.library.init.is_empty() {
+            String::new()
+        } else {
+            format!("    {}();\n", cfg.library.init)
+        },
         wrapped.len(),
         cfg.library.soname,
         if cfg.library.proc_address.is_empty() {
@@ -1025,6 +1273,10 @@ pub fn emit(g: &Api, h: &Api, cfg: &Config) -> Result<Output, Error> {
         "/** @brief Trampolines per callback signature. */\n#define TG_CB_POOL {CB_POOL}\n"
     )
     .ok();
+    for n in &gn.value_order {
+        o.push_str(&gn.value_types[n]);
+        o.push('\n');
+    }
     o.push_str(&gn.cb_code);
     o.push_str(&protos);
     o.push('\n');

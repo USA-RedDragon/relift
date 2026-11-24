@@ -105,6 +105,11 @@ uint32_t tg_guest_alloc(size_t n)
     return a;
 }
 
+uint8_t *tg_mem_base(void)
+{
+    return mem;
+}
+
 void tg_guest_free(uint32_t g, size_t n)
 {
     memset(mem + g, 0xa5, n);

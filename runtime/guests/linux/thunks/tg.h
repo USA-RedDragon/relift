@@ -63,6 +63,8 @@ typedef struct tg_call {
     void *spill[16];
     /** @brief Number of spill blocks. */
     unsigned nspill;
+    /** @brief A number no other call has: mirrors converted in this call are not converted again. */
+    uint64_t epoch;
     /** @brief The call this one runs inside of on the same thread (a thunk called from a callback). */
     struct tg_call *prev;
     /** @brief Converted values for this call. */
@@ -175,11 +177,12 @@ static inline void *tg_ptr(tg_call *k, uint32_t g)
 uint32_t tg_unptr(tg_call *k, const void *h, const char *fn);
 /**
  * @brief A host string as a guest pointer: in the window, its guest
- * address; else a copy in guest memory, made once per host address (the
- * strings libraries return this way are static).
+ * address; else a guest copy kept per host address and copied again on
+ * every return, so a host buffer the library rewrites (an error message)
+ * reads the same through the guest copy.
  */
 uint32_t tg_str_out(tg_call *k, const char *h);
-/** @brief n bytes of host data as a guest pointer, the way tg_str_out copies strings (static host tables). */
+/** @brief n bytes of host data as a guest pointer, the way tg_str_out copies strings. */
 uint32_t tg_copy_out(tg_call *k, const void *h, size_t n);
 /** @brief A token for an opaque host pointer (the same pointer, the same token); NULL is 0. */
 uint32_t tg_handle(const void *h);
@@ -198,6 +201,29 @@ void tg_f64_to_x87(double d, uint8_t out[10]);
 uint8_t *tg_shadow(uint32_t kind, uint32_t g, size_t hsize, size_t gsize, uint8_t **last, int *fresh);
 /** @brief Forgets the shadow of the guest record at g. */
 void tg_shadow_drop(uint32_t kind, uint32_t g);
+
+/**
+ * @brief The guest mirror of the host record at h, of one kind: gsize
+ * guest bytes and the image of them as last written. *convert is 1 when
+ * the caller must write the mirror (it was just made or the call k has not
+ * written it yet); 0 for h NULL.
+ */
+uint32_t tg_mirror(tg_call *k, uint32_t kind, const void *h, size_t gsize, uint8_t **last, int *convert);
+/** @brief The host record of the mirror at guest address g, and its last image; stops the program when g is no mirror of that kind. */
+void *tg_mirror_host(uint32_t kind, uint32_t g, uint8_t **last, const char *fn);
+/** @brief Forgets the mirror at guest address g and frees it. */
+void tg_mirror_drop(uint32_t kind, uint32_t g);
+
+/** @brief The host address of guest memory (the guest layer gives it). */
+uint8_t *tg_mem_base(void);
+/** @brief malloc over guest memory, for host libraries whose allocations the guest reads (SDL_SetMemoryFunctions). */
+void *tg_heap_malloc(size_t n);
+/** @brief calloc over guest memory. */
+void *tg_heap_calloc(size_t n, size_t size);
+/** @brief realloc over guest memory. */
+void *tg_heap_realloc(void *p, size_t n);
+/** @brief free for tg_heap_malloc. */
+void tg_heap_free(void *p);
 
 /**
  * @brief The host function name in library soname, or, when the library

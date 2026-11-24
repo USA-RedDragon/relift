@@ -56,6 +56,11 @@ pub struct Library {
     /// pinned file (such as `gl.xml`) under the include directory.
     #[serde(default)]
     pub registry: Option<Registry>,
+    /// A hand-written C function (`void f(void)`) run once before the
+    /// library's functions are bound, such as one that installs guest-memory
+    /// allocators.
+    #[serde(default)]
+    pub init: String,
     /// A function that looks up the library's functions by name when the
     /// library does not export them (`glXGetProcAddressARB`).
     #[serde(default)]
@@ -82,6 +87,51 @@ pub struct Types {
     /// copy per guest address, synced in before and out after every call.
     #[serde(default)]
     pub shadow: Vec<String>,
+    /// Records the host library makes and the guest reads and writes in
+    /// place (`SDL_Surface`): a guest-layout mirror per host record, written
+    /// whenever the host record crosses to the guest and read back, field by
+    /// changed field, when the guest passes it in.
+    #[serde(default)]
+    pub mirror: Vec<String>,
+    /// Unions whose live member a tag field selects; members not named by a
+    /// case must have the same layout on both sides.
+    #[serde(default)]
+    pub tagged: BTreeMap<String, Tagged>,
+}
+
+/// A tagged union.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tagged {
+    /// The tag member (`type`).
+    pub field: String,
+    /// Tag values (`"0x201"`) or inclusive ranges (`"0x8000-0xffff"`) and
+    /// the member each selects.
+    pub cases: BTreeMap<String, String>,
+}
+
+impl Tagged {
+    /// The cases as inclusive ranges.
+    pub fn ranges(&self) -> Result<Vec<(u64, u64, String)>, Error> {
+        let num = |s: &str| {
+            let s = s.trim();
+            match s.strip_prefix("0x") {
+                Some(h) => u64::from_str_radix(h, 16),
+                None => s.parse(),
+            }
+            .map_err(|_| Error(format!("tag case `{s}` is not a number")))
+        };
+        self.cases
+            .iter()
+            .map(|(k, m)| {
+                let (lo, hi) = match k.split_once('-') {
+                    Some((a, b)) => (num(a)?, num(b)?),
+                    None => (num(k)?, num(k)?),
+                };
+                Ok((lo, hi, m.clone()))
+            })
+            .collect()
+    }
 }
 
 /// One function's annotations.
