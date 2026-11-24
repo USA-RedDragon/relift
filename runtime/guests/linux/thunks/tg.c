@@ -2,7 +2,9 @@
  * @file tg.c
  * @brief The support functions of the generated library thunks (tg.h).
  */
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include "tg.h"
 
 #include <dlfcn.h>
