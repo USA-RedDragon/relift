@@ -12,8 +12,10 @@
   hot-load path, built only with RL_HOTLOAD) and the N64 renderer's
   noload.h (which renames those calls in parallel-rdp to stubs that open
   nothing). Code under `#if defined(RL_DEBUG_STUB)` (the GDB server, which
-  places breakpoints by changing page protection) is not checked: a player
-  package builds with RL_NO_DEBUG_STUB, which leaves it out.
+  places breakpoints by changing page protection) and under
+  `#if defined(RL_NATIVE_EXEC)` (native execution, which maps guest code
+  executable; core.h) is not checked: a player package builds with
+  RL_NO_DEBUG_STUB and RL_NO_NATIVE_EXEC, which leave them out.
 - objects: no object file under DIR holds the hot-load connection
   (RELIFT_DEV_SOCKET), and only hostlib objects import dlopen, LoadLibrary or
   adrenotools_open_libvulkan.
@@ -55,7 +57,9 @@ HOTLOAD = b"RELIFT_DEV_SOCKET"
 INTERPRETER = (b"rlgbd_exec_native", b"rlgbd_step_native", b"3cpu7opcodes", b"16step_instruction")
 
 
-DEBUG_STUB_IF = re.compile(rb"^[ \t]*#[ \t]*if[ \t]+defined\([ \t]*RL_DEBUG_STUB[ \t]*\)[ \t]*$")
+# `#if defined(RL_DEBUG_STUB)` or `#if defined(RL_NATIVE_EXEC)`, alone or narrowed further with `&& ...` (a
+# conjunction only builds less).
+DEBUG_STUB_IF = re.compile(rb"^[ \t]*#[ \t]*if[ \t]+defined\([ \t]*RL_(?:DEBUG_STUB|NATIVE_EXEC)[ \t]*\)(?:[ \t]*&&[^|]*)?[ \t]*$")
 COND_IF = re.compile(rb"^[ \t]*#[ \t]*if(?:def|ndef)?\b")
 COND_END = re.compile(rb"^[ \t]*#[ \t]*endif\b")
 COND_ELSE = re.compile(rb"^[ \t]*#[ \t]*(?:else|elif)\b")

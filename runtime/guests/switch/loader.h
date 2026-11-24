@@ -73,6 +73,38 @@ typedef struct rl_switch_program {
 } rl_switch_program;
 
 /**
+ * @brief Native execution of one module on an arm64 host (relift/arm64/native.h): its patched text and the island
+ * the patch table branches to, built together at build time. Offsets are from the module base.
+ */
+typedef struct rl_switch_native_module {
+    /** @brief The module's text with every patch site turned into a branch to its stub; text_size bytes. */
+    const uint8_t *text;
+    /** @brief The island: stubs, then at slots_off the slot block (rl_arm64_native_slots) the loader fills. */
+    const uint8_t *island;
+    /** @brief Island offset from the module base: after the module's bss, aligned to 16 KiB. */
+    uint64_t island_off;
+    /** @brief Executable bytes at the island start, a multiple of 16 KiB; the rest is read-write. */
+    uint64_t island_code_size;
+    /** @brief Island bytes. */
+    uint64_t island_size;
+    /** @brief Offset of the slot block from the island start, at or after island_code_size. */
+    uint64_t slots_off;
+    /** @brief Offset of the exit stub from the island start. */
+    uint64_t exit_off;
+    /** @brief Trap sites with pc and ret as offsets from the module base. */
+    const struct rl_arm64_native_site *sites;
+    /** @brief Number of sites. */
+    uint32_t site_count;
+} rl_switch_native_module;
+
+/**
+ * @brief Makes rl_switch_main run the program natively: one entry per module of the program, and the host address
+ * every guest region moves up by (rl_hos_config.native_origin). Call before rl_switch_main. Returns -1 on a host
+ * that cannot run A64 code.
+ */
+RL_RUNTIME_API int rl_switch_set_native(const rl_switch_native_module *mods, uint32_t count, uint64_t origin);
+
+/**
  * @brief A runtime extension the loader consults while it loads a program,
  * such as the Vulkan forwarding layer. Every function may be NULL.
  */

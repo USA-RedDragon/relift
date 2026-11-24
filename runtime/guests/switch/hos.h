@@ -465,6 +465,11 @@ typedef struct rl_hos_config {
     int32_t main_core;
     /** @brief Main thread stack size. */
     uint64_t main_stack_size;
+    /**
+     * @brief Native execution: the host address every region of the compact layout moves up by, so guest addresses
+     * are host addresses (rl_vm_init_identity) and the game's code runs on the host CPU. 0 for lifted code.
+     */
+    uint64_t native_origin;
 } rl_hos_config;
 
 /** @brief Address space layout reported through svcGetInfo. */

@@ -380,7 +380,22 @@ typedef struct rl_vm {
     uint16_t *slot_of;
     /** @brief Compact slots, the guard included. */
     uint32_t slot_count;
+    /**
+     * @brief Guest code runs on the host CPU (rl_vm_init_identity): RL_VM_X pages get host execute permission, never
+     * together with write; base is 0, so a guest address is the host address.
+     */
+    bool native_exec;
 } rl_vm;
+
+#if !defined(RL_NO_NATIVE_EXEC) && !defined(RL_NATIVE_EXEC) && !defined(_WIN32) &&                                    \
+    !(defined(__APPLE__) && TARGET_OS_IPHONE) && !defined(__wasm__)
+/**
+ * @brief Native execution (rl_vm_init_identity) is built in: it maps guest code executable, so a player package
+ * (relift build sets RL_NO_NATIVE_EXEC with RL_NO_DEBUG_STUB) and iOS, Windows and wasm leave it out, and
+ * rl_vm_init_identity fails there.
+ */
+#define RL_NATIVE_EXEC 1
+#endif
 
 /** @brief Low guard below guest address 0 (docs/abi.md section 2). */
 #define RL_VM_GUARD_LO (1ull << 20)
@@ -400,6 +415,12 @@ RL_RUNTIME_API int rl_vm_init(rl_vm *vm, unsigned bits, uint64_t host_page);
  * address space near 64 GiB, guards included).
  */
 RL_RUNTIME_API int rl_vm_init_size(rl_vm *vm, uint64_t size, uint64_t host_page);
+/**
+ * @brief Native execution: reserves host [lo, size) at those very addresses, so guest address and host address are
+ * the same (base 0) and guest code can run on the host CPU. lo and size are host page multiples; below lo nothing is
+ * reserved and nothing may be mapped. Returns -1 when the range is taken.
+ */
+RL_RUNTIME_API int rl_vm_init_identity(rl_vm *vm, uint64_t lo, uint64_t size, uint64_t host_page);
 /** @brief Releases the reservation and the map. */
 RL_RUNTIME_API void rl_vm_destroy(rl_vm *vm);
 
