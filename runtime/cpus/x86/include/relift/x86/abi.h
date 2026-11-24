@@ -392,6 +392,13 @@ rl_u128 rl_x86_f80_to_int32_trunc(rl_u128, rl_u128);
 rl_u128 rl_x86_f80_to_int64_trunc(rl_u128, rl_u128);
 /** @} */
 
+/**
+ * @brief Register reg (0 EAX, 1 EBX, 2 ECX, 3 EDX) of CPUID leaf `leaf`, subleaf `sub`
+ * (the intrinsic x86.cpuid): one fixed baseline CPU on every host, a
+ * "GenuineIntel" family 6 part with FPU, TSC, CX8, CMOV, MMX, FXSR, SSE and SSE2.
+ */
+RL_RUNTIME_API uint32_t rl_x86_cpuid(uint32_t leaf, uint32_t sub, unsigned reg);
+
 /** @brief The time stamp counter, the intrinsic x86.rdtsc: nanoseconds of the host's monotonic clock. */
 RL_RUNTIME_API uint64_t rl_x86_rdtsc(void);
 

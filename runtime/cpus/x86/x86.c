@@ -459,3 +459,21 @@ uint32_t rl_x86_strv(uint8_t *mem, uint32_t spec, uint32_t esi, uint32_t edi, ui
 }
 
 uint64_t rl_x86_rdtsc(void) { return rl_clock_ns(); }
+
+uint32_t rl_x86_cpuid(uint32_t leaf, uint32_t sub, unsigned reg)
+{
+    (void)sub;
+    uint32_t r[4] = { 0, 0, 0, 0 };
+    if (leaf == 0) {
+        r[0] = 1;
+        r[1] = 0x756e6547; /* "Genu" */
+        r[3] = 0x49656e69; /* "ineI" */
+        r[2] = 0x6c65746e; /* "ntel" */
+    } else if (leaf == 1) {
+        r[0] = 0x00000633;
+        r[3] = (1u << 0) | (1u << 4) | (1u << 8) | (1u << 15) | (1u << 23) | (1u << 24) | (1u << 25) | (1u << 26);
+    } else if (leaf == 0x80000000u) {
+        r[0] = 0x80000000u;
+    }
+    return reg < 4 ? r[reg] : 0;
+}

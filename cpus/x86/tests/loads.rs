@@ -42,3 +42,16 @@ fn rdtsc_sets_eax_and_edx_from_the_counter_intrinsic() {
         .count();
     assert_eq!(intrinsics, 1);
 }
+
+#[test]
+fn cpuid_reads_four_registers_through_the_cpuid_intrinsic() {
+    let l = lift_bytes(&[0x0f, 0xa2], 0x1000).expect("lifts");
+    assert_eq!(l.len, 2);
+    let n = l
+        .block
+        .insts
+        .iter()
+        .filter(|i| matches!(&i.op, Op::Intrinsic(x) if x.name == "x86.cpuid"))
+        .count();
+    assert_eq!(n, 4);
+}
