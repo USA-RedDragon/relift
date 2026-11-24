@@ -1,0 +1,875 @@
+//! Emits a library's thunk source: one rl_fn per function that reads the
+//! i386 cdecl arguments, converts them to the host's x86-64 types, calls
+//! the host library and converts the results back, plus converters for the
+//! records whose layouts differ and the table the loader binds.
+//!
+//! Values convert by class. Data whose layout is the same on both sides is
+//! used in place (`mem + addr`); integers widen or narrow; pointers to such
+//! data stay in the guest window; pointers to incomplete records are opaque
+//! handles; records listed as shadows get a persistent host copy; anything
+//! else a pointer parameter points to is copied into the call's arena and
+//! back.
+
+use std::collections::BTreeMap;
+use std::fmt::Write;
+
+use crate::Error;
+use crate::abi::{I386, Layouts, X86_64};
+use crate::config::Config;
+use crate::model::{Api, Prim, Ty};
+
+/// The output of one library.
+pub struct Output {
+    /// `tg_<lib>.c`: converters, thunks and the table.
+    pub thunks: String,
+    /// The functions wrapped, in table order.
+    pub wrapped: Vec<String>,
+    /// Functions left out and why (skipped by the annotations or not
+    /// convertible), for the report.
+    pub left_out: Vec<(String, String)>,
+}
+
+/// How a pointer is translated.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum PtrClass {
+    /// To data used in place in the guest window; `string` for `char`.
+    Window { string: bool },
+    /// To an incomplete record: an opaque handle.
+    Handle,
+    /// To a function: a callback.
+    Func,
+    /// To data whose layout differs: converted only as a parameter.
+    Deep,
+}
+
+/// How a value is converted between the guest and host layouts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Class {
+    /// The same bytes on both sides.
+    Same(u64),
+    /// An integer of guest size g and host size h.
+    Int { g: u64, h: u64, signed: bool },
+    /// x87 extended precision, 12 bytes on i386 and 16 on x86-64.
+    LongDouble,
+    /// A pointer.
+    Ptr(PtrClass),
+    /// An array of n elements.
+    Array {
+        elem: Box<Class>,
+        n: u64,
+        gs: u64,
+        hs: u64,
+    },
+    /// A record whose layout differs, by guest record index.
+    Record(usize),
+    /// Not convertible.
+    No(String),
+}
+
+struct Gen<'a> {
+    g: &'a Api,
+    h: &'a Api,
+    gl: Layouts<'a>,
+    hl: Layouts<'a>,
+    cfg: &'a Config,
+    /// Guest record index to host record index, for records needing conversion.
+    records: BTreeMap<usize, usize>,
+    /// Records whose converters are emitted, in order.
+    order: Vec<usize>,
+    lib: String,
+}
+
+fn ident(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect()
+}
+
+impl<'a> Gen<'a> {
+    fn rname(&self, gi: usize) -> String {
+        let r = &self.g.records[gi];
+        let n = if r.tag.is_empty() { &r.typedef } else { &r.tag };
+        if n.is_empty() {
+            format!("anon{gi}")
+        } else {
+            ident(n)
+        }
+    }
+
+    fn host_record(&self, gi: usize) -> Result<usize, Error> {
+        let r = &self.g.records[gi];
+        let name = if r.tag.is_empty() { &r.typedef } else { &r.tag };
+        if name.is_empty() {
+            return Err(Error(format!("anonymous record {gi} has no host match")));
+        }
+        self.h
+            .record(name)
+            .ok_or_else(|| Error(format!("record {name} is missing on the host")))
+    }
+
+    /// The class of a guest type and its host counterpart.
+    fn class(&mut self, gt: &Ty, ht: &Ty) -> Class {
+        let (gt, ht) = (gt.strip(self.g).clone(), ht.strip(self.h).clone());
+        match (&gt, &ht) {
+            (Ty::Prim(gp), Ty::Prim(hp)) => {
+                if gp.is_float() || hp.is_float() {
+                    if gp != hp {
+                        return Class::No(format!("{} against {}", gp.c_name(), hp.c_name()));
+                    }
+                    if *gp == Prim::LongDouble {
+                        return Class::LongDouble;
+                    }
+                    return Class::Same(self.gl.prim(*gp).map_or(0, |l| l.size));
+                }
+                let (Ok(g), Ok(h)) = (self.gl.prim(*gp), self.hl.prim(*hp)) else {
+                    return Class::No(format!("{} has no size", gp.c_name()));
+                };
+                if g.size == h.size {
+                    Class::Same(g.size)
+                } else {
+                    Class::Int {
+                        g: g.size,
+                        h: h.size,
+                        signed: gp.is_signed(),
+                    }
+                }
+            }
+            (Ty::Enum(gi), Ty::Enum(hi)) => {
+                let (gp, hp) = (self.g.enums[*gi].repr, self.h.enums[*hi].repr);
+                self.class(&Ty::Prim(gp), &Ty::Prim(hp))
+            }
+            (Ty::Ptr(gp), Ty::Ptr(hp)) => Class::Ptr(self.ptr_class(gp, hp)),
+            (Ty::Array(ge, Some(n)), Ty::Array(he, Some(m))) if n == m => {
+                let elem = self.class(ge, he);
+                let (Ok(gs), Ok(hs)) = (self.gl.of(ge), self.hl.of(he)) else {
+                    return Class::No("array of unsized elements".into());
+                };
+                match elem {
+                    Class::Same(s) => Class::Same(s * n),
+                    Class::No(e) => Class::No(e),
+                    e => Class::Array {
+                        elem: Box::new(e),
+                        n: *n,
+                        gs: gs.size,
+                        hs: hs.size,
+                    },
+                }
+            }
+            (Ty::Record(gi), Ty::Record(hi)) => self.record_class(*gi, *hi),
+            _ => Class::No(format!("{gt:?} against {ht:?}")),
+        }
+    }
+
+    fn record_class(&mut self, gi: usize, hi: usize) -> Class {
+        if !self.g.records[gi].complete || !self.h.records[hi].complete {
+            return Class::No("an incomplete record by value".into());
+        }
+        let (Ok(gl), Ok(hl)) = (self.gl.record(gi), self.hl.record(hi)) else {
+            return Class::No("a record without a layout".into());
+        };
+        let (gf, hf) = (
+            self.g.records[gi].fields.clone(),
+            self.h.records[hi].fields.clone(),
+        );
+        if gf.len() != hf.len() {
+            return Class::No(format!("{} differs between targets", self.rname(gi)));
+        }
+        let mut same = gl.layout == hl.layout;
+        for (i, (a, b)) in gf.iter().zip(&hf).enumerate() {
+            if gl.fields[i] != hl.fields[i] || a.bits != b.bits {
+                same = false;
+            }
+            match self.class(&a.ty, &b.ty) {
+                Class::Same(_) => {}
+                Class::No(e) if a.bits.is_none() => {
+                    return Class::No(format!("{}.{}: {e}", self.rname(gi), a.name));
+                }
+                Class::No(_) => {}
+                _ => same = false,
+            }
+        }
+        if same {
+            return Class::Same(gl.layout.size);
+        }
+        if let std::collections::btree_map::Entry::Vacant(e) = self.records.entry(gi) {
+            e.insert(hi);
+            self.order.push(gi);
+        }
+        Class::Record(gi)
+    }
+
+    fn ptr_class(&mut self, gp: &Ty, hp: &Ty) -> PtrClass {
+        let (gs, hs) = (gp.strip(self.g).clone(), hp.strip(self.h).clone());
+        match (&gs, &hs) {
+            (Ty::Prim(Prim::Void), _) => PtrClass::Window { string: false },
+            (Ty::Prim(Prim::Char | Prim::SChar | Prim::UChar), _) => {
+                PtrClass::Window { string: true }
+            }
+            (Ty::Func(_), _) => PtrClass::Func,
+            (Ty::Record(gi), Ty::Record(_)) if !self.g.records[*gi].complete => PtrClass::Handle,
+            _ => match self.class(gp, hp) {
+                Class::Same(_) => PtrClass::Window { string: false },
+                _ => PtrClass::Deep,
+            },
+        }
+    }
+
+    fn shadow_kind(&self, gi: usize) -> Option<usize> {
+        let r = &self.g.records[gi];
+        self.cfg
+            .types
+            .shadow
+            .iter()
+            .position(|s| *s == r.tag || *s == r.typedef)
+    }
+
+    /// Statements converting the guest value at guest address `g` into
+    /// host memory at `h`; `last` is the guest image of a shadow (C
+    /// expression of type `const uint8_t *`, possibly NULL), `fun` the
+    /// function name for messages.
+    fn emit_in(&self, c: &Class, at: (&str, &str, &str), fun: &str, o: &mut String, ind: &str) {
+        let (g, h, last) = at;
+        match c {
+            Class::Same(n) => {
+                writeln!(o, "{ind}tg_get(k, {h}, {g}, {n});").ok();
+            }
+            Class::Int {
+                g: gs,
+                h: hs,
+                signed,
+            } => {
+                let v = if *signed {
+                    format!("tg_sext(tg_ld(k->mem + {g}, {gs}), {gs})")
+                } else {
+                    format!("tg_ld(k->mem + {g}, {gs})")
+                };
+                writeln!(o, "{ind}tg_st({h}, {hs}, {v});").ok();
+            }
+            Class::LongDouble => {
+                writeln!(o, "{ind}tg_get(k, {h}, {g}, 10);").ok();
+            }
+            Class::Ptr(p) => {
+                let gv = format!("(uint32_t)tg_ld(k->mem + {g}, 4)");
+                let hv = match p {
+                    PtrClass::Window { .. } => format!("tg_ptr(k, {gv})"),
+                    PtrClass::Handle => format!("tg_unhandle_field({gv})"),
+                    PtrClass::Func => format!("tg_func_field({gv}, \"{fun}\")"),
+                    PtrClass::Deep => {
+                        let what = "a pointer in a record to data that needs conversion";
+                        writeln!(
+                            o,
+                            "{ind}if ({gv})\n{ind}    tg_fail(\"{fun}\", \"{what}\");"
+                        )
+                        .ok();
+                        "NULL".to_string()
+                    }
+                };
+                writeln!(
+                    o,
+                    "{ind}{{\n{ind}    void *p = {hv};\n{ind}    memcpy({h}, &p, 8);\n{ind}}}"
+                )
+                .ok();
+            }
+            Class::Array { elem, n, gs, hs } => {
+                writeln!(o, "{ind}for (uint32_t i = 0; i < {n}; i++) {{").ok();
+                let last_i = if last == "NULL" {
+                    "NULL".to_string()
+                } else {
+                    format!("({last} ? {last} + {gs} * i : NULL)")
+                };
+                self.emit_in(
+                    elem,
+                    (
+                        &format!("{g} + {gs} * i"),
+                        &format!("{h} + {hs} * i"),
+                        &last_i,
+                    ),
+                    fun,
+                    o,
+                    &format!("{ind}    "),
+                );
+                writeln!(o, "{ind}}}").ok();
+            }
+            Class::Record(gi) => {
+                writeln!(o, "{ind}tgi_{}(k, {h}, {g}, {last});", self.rname(*gi)).ok();
+            }
+            Class::No(e) => {
+                writeln!(o, "{ind}tg_fail(\"{fun}\", \"{}\");", e.replace('"', "'")).ok();
+            }
+        }
+    }
+
+    /// Statements converting host memory at `h` back to the guest value at `g`.
+    fn emit_out(&self, c: &Class, g: &str, h: &str, fun: &str, o: &mut String, ind: &str) {
+        match c {
+            Class::Same(n) => {
+                writeln!(o, "{ind}tg_put(k, {g}, {h}, {n});").ok();
+            }
+            Class::Int { g: gs, h: hs, .. } => {
+                writeln!(o, "{ind}tg_st(k->mem + {g}, {gs}, tg_ld({h}, {hs}));").ok();
+            }
+            Class::LongDouble => {
+                writeln!(
+                    o,
+                    "{ind}tg_put(k, {g}, {h}, 10);\n{ind}memset(k->mem + {g} + 10, 0, 2);"
+                )
+                .ok();
+            }
+            Class::Ptr(p) => {
+                writeln!(
+                    o,
+                    "{ind}{{\n{ind}    void *p;\n{ind}    memcpy(&p, {h}, 8);"
+                )
+                .ok();
+                let gv = match p {
+                    PtrClass::Window { string: true } => "tg_str_out(k, p)".to_string(),
+                    PtrClass::Window { string: false } => format!("tg_unptr(k, p, \"{fun}\")"),
+                    PtrClass::Handle | PtrClass::Func => "tg_handle(p)".to_string(),
+                    PtrClass::Deep => {
+                        writeln!(
+                            o,
+                            "{ind}    if (p)\n{ind}        tg_fail(\"{fun}\", \"a host pointer in a record that needs conversion\");"
+                        )
+                        .ok();
+                        "0".to_string()
+                    }
+                };
+                writeln!(o, "{ind}    tg_st(k->mem + {g}, 4, {gv});\n{ind}}}").ok();
+            }
+            Class::Array { elem, n, gs, hs } => {
+                writeln!(o, "{ind}for (uint32_t i = 0; i < {n}; i++) {{").ok();
+                self.emit_out(
+                    elem,
+                    &format!("{g} + {gs} * i"),
+                    &format!("{h} + {hs} * i"),
+                    fun,
+                    o,
+                    &format!("{ind}    "),
+                );
+                writeln!(o, "{ind}}}").ok();
+            }
+            Class::Record(gi) => {
+                writeln!(o, "{ind}tgo_{}(k, {g}, {h});", self.rname(*gi)).ok();
+            }
+            Class::No(e) => {
+                writeln!(o, "{ind}tg_fail(\"{fun}\", \"{}\");", e.replace('"', "'")).ok();
+            }
+        }
+    }
+
+    /// The converter pair of one record.
+    fn emit_record(&mut self, gi: usize, o: &mut String) -> Result<(), Error> {
+        let hi = self.records[&gi];
+        let gl = self.gl.record(gi)?;
+        let hl = self.hl.record(hi)?;
+        let gf = self.g.records[gi].fields.clone();
+        let hf = self.h.records[hi].fields.clone();
+        let name = self.rname(gi);
+        let fun = self.g.records[gi].spelling();
+        let mut classes = Vec::new();
+        for (a, b) in gf.iter().zip(&hf) {
+            classes.push(self.class(&a.ty, &b.ty));
+        }
+        writeln!(
+            o,
+            "/* {fun}: guest {} bytes, host {} bytes. */",
+            gl.layout.size, hl.layout.size
+        )
+        .ok();
+        writeln!(
+            o,
+            "static void tgi_{name}(tg_call *k, uint8_t *h, uint32_t g, const uint8_t *last)\n{{"
+        )
+        .ok();
+        writeln!(o, "    (void)last;").ok();
+        for (i, f) in gf.iter().enumerate() {
+            let (gp, hp) = (gl.fields[i], hl.fields[i]);
+            if let Some(w) = f.bits {
+                if w == 0 {
+                    continue;
+                }
+                writeln!(
+                    o,
+                    "    tg_bits_put(h, {}, {w}, tg_bits_get(k->mem + g, {}, {w}));",
+                    hp.bit, gp.bit
+                )
+                .ok();
+                continue;
+            }
+            let gsz = gp.bits / 8;
+            let (goff, hoff) = (gp.byte(), hp.byte());
+            if gsz == 0 {
+                continue;
+            }
+            let mut body = String::new();
+            let last_f = format!("(last ? last + {goff} : NULL)");
+            self.emit_in(
+                &classes[i],
+                (&format!("g + {goff}"), &format!("h + {hoff}"), &last_f),
+                &fun,
+                &mut body,
+                "        ",
+            );
+            writeln!(
+                o,
+                "    /* {} */\n    if (!last || memcmp(k->mem + g + {goff}, last + {goff}, {gsz})) {{\n{body}    }}",
+                if f.name.is_empty() { "(anonymous)" } else { &f.name }
+            )
+            .ok();
+        }
+        writeln!(o, "}}\n").ok();
+        writeln!(
+            o,
+            "static void tgo_{name}(tg_call *k, uint32_t g, const uint8_t *h)\n{{"
+        )
+        .ok();
+        for (i, f) in gf.iter().enumerate() {
+            let (gp, hp) = (gl.fields[i], hl.fields[i]);
+            if let Some(w) = f.bits {
+                if w == 0 {
+                    continue;
+                }
+                writeln!(
+                    o,
+                    "    tg_bits_put(k->mem + g, {}, {w}, tg_bits_get(h, {}, {w}));",
+                    gp.bit, hp.bit
+                )
+                .ok();
+                continue;
+            }
+            if gp.bits == 0 {
+                continue;
+            }
+            self.emit_out(
+                &classes[i],
+                &format!("g + {}", gp.byte()),
+                &format!("h + {}", hp.byte()),
+                &fun,
+                o,
+                "    ",
+            );
+        }
+        writeln!(o, "}}\n").ok();
+        Ok(())
+    }
+
+    /// The host C type of a parameter or result in the call prototype.
+    fn host_c(&self, t: &Ty) -> Result<String, Error> {
+        Ok(match t.strip(self.h) {
+            Ty::Prim(p) => p.c_name().to_string(),
+            Ty::Enum(i) => self.h.enums[*i].repr.c_name().to_string(),
+            Ty::Ptr(_) | Ty::Array(..) | Ty::Func(_) => "void *".to_string(),
+            other => return Err(Error(format!("{other:?} cannot cross by value"))),
+        })
+    }
+
+    /// One thunk, or why it cannot be generated.
+    fn emit_thunk(&mut self, idx: usize, name: &str, o: &mut String) -> Result<(), Error> {
+        let gf = self
+            .g
+            .func(name)
+            .cloned()
+            .ok_or_else(|| Error("no guest declaration".into()))?;
+        let hf = self
+            .h
+            .func(name)
+            .cloned()
+            .ok_or_else(|| Error("no host declaration".into()))?;
+        if gf.ty.variadic {
+            return Err(Error("variadic".into()));
+        }
+        if gf.ty.params.len() != hf.ty.params.len() {
+            return Err(Error("parameter counts differ between targets".into()));
+        }
+        let fc = self.cfg.funcs.get(name).cloned().unwrap_or_default();
+        let mut pre = String::new();
+        let mut post = String::new();
+        let mut args = Vec::new();
+        let mut protos = Vec::new();
+        let mut slot = 0u64;
+        let mut slots = Vec::new();
+        for (i, gt) in gf.ty.params.iter().enumerate() {
+            let gs = gt.strip(self.g);
+            let size = match gs {
+                Ty::Array(..) | Ty::Func(_) => 4,
+                _ => self.gl.of(gt)?.size,
+            };
+            if matches!(gs, Ty::Record(_)) {
+                return Err(Error("a record passed by value".into()));
+            }
+            slots.push(slot);
+            slot += size.div_ceil(4) * 4;
+            let _ = i;
+        }
+        let pname = |i: usize| gf.params.get(i).cloned().unwrap_or_default();
+        for (i, (gt, ht)) in gf.ty.params.iter().zip(&hf.ty.params).enumerate() {
+            let off = slots[i];
+            let hc = self.host_c(ht)?;
+            protos.push(hc.clone());
+            let a = format!("a{i}");
+            let pn = pname(i);
+            if let Some(v) = fc.set.get(&pn) {
+                let rec = v
+                    .strip_prefix("sizeof:")
+                    .ok_or_else(|| Error(format!("set {pn}: unknown value {v}")))?;
+                let hi = self
+                    .h
+                    .record(rec)
+                    .ok_or_else(|| Error(format!("set {pn}: no host record {rec}")))?;
+                let size = self.hl.record(hi)?.layout.size;
+                writeln!(pre, "    {hc} {a} = ({hc}){size}; /* host sizeof({rec}) */").ok();
+                args.push(a);
+                continue;
+            }
+            let gs = gt.strip(self.g).clone();
+            let hs = ht.strip(self.h).clone();
+            match (&gs, &hs) {
+                (Ty::Ptr(gp), Ty::Ptr(hp)) => {
+                    let gv = format!("tg_arg32(k, {off})");
+                    writeln!(pre, "    uint32_t g{i} = {gv};").ok();
+                    let pc = self.ptr_class(gp, hp);
+                    match pc {
+                        PtrClass::Window { .. } => {
+                            writeln!(pre, "    void *{a} = tg_ptr(k, g{i});").ok();
+                        }
+                        PtrClass::Handle => {
+                            writeln!(pre, "    void *{a} = tg_unhandle(g{i}, \"{name}\");").ok();
+                        }
+                        PtrClass::Func => {
+                            writeln!(
+                                pre,
+                                "    if (g{i})\n        tg_fail(\"{name}\", \"guest callbacks are not supported yet\");\n    void *{a} = NULL;"
+                            )
+                            .ok();
+                        }
+                        PtrClass::Deep => {
+                            let konst = gp.is_const(self.g);
+                            let gps = gp.strip(self.g).clone();
+                            let shadow = match &gps {
+                                Ty::Record(ri) => self.shadow_kind(*ri).map(|k| (*ri, k)),
+                                _ => None,
+                            };
+                            if let Some((ri, kind)) = shadow {
+                                self.record_class(ri, self.host_record(ri)?);
+                                let rn = self.rname(ri);
+                                let gsz = self.gl.record(ri)?.layout.size;
+                                let hsz = self.hl.record(self.host_record(ri)?)?.layout.size;
+                                writeln!(
+                                    pre,
+                                    "    uint8_t *{a} = NULL, *l{i} = NULL;\n    if (g{i}) {{\n        int fresh;\n        {a} = tg_shadow({kind}, g{i}, {hsz}, {gsz}, &l{i}, &fresh);\n        tgi_{rn}(k, {a}, g{i}, fresh ? NULL : l{i});\n    }}"
+                                )
+                                .ok();
+                                writeln!(
+                                    post,
+                                    "    if (g{i}) {{\n        tgo_{rn}(k, g{i}, {a});\n        memcpy(l{i}, k->mem + g{i}, {gsz});"
+                                )
+                                .ok();
+                                if fc.ends.as_deref() == Some(pn.as_str()) {
+                                    writeln!(post, "        tg_shadow_drop({kind}, g{i});").ok();
+                                }
+                                writeln!(post, "    }}").ok();
+                            } else {
+                                let c = self.class(gp, hp);
+                                if let Class::No(e) = &c {
+                                    return Err(Error(format!("parameter {pn}: {e}")));
+                                }
+                                let (gsz, hsz) = (self.gl.of(gp)?.size, self.hl.of(hp)?.size);
+                                let n = match fc.len.get(&pn) {
+                                    None => "1".to_string(),
+                                    Some(l) if l.parse::<u64>().is_ok() => l.clone(),
+                                    Some(l) => {
+                                        let j = gf.params.iter().position(|p| p == l).ok_or_else(
+                                            || Error(format!("len {pn}: no parameter {l}")),
+                                        )?;
+                                        format!("tg_arg32(k, {})", slots[j])
+                                    }
+                                };
+                                writeln!(
+                                    pre,
+                                    "    uint32_t n{i} = {n};\n    uint8_t *{a} = g{i} ? tg_alloc(k, (size_t)n{i} * {hsz}) : NULL;"
+                                )
+                                .ok();
+                                if !fc.out.contains(&pn) {
+                                    writeln!(
+                                        pre,
+                                        "    for (uint32_t j = 0; {a} && j < n{i}; j++) {{"
+                                    )
+                                    .ok();
+                                    self.emit_in(
+                                        &c,
+                                        (
+                                            &format!("g{i} + {gsz} * j"),
+                                            &format!("{a} + {hsz} * j"),
+                                            "NULL",
+                                        ),
+                                        name,
+                                        &mut pre,
+                                        "        ",
+                                    );
+                                    writeln!(pre, "    }}").ok();
+                                }
+                                if !konst {
+                                    writeln!(
+                                        post,
+                                        "    for (uint32_t j = 0; {a} && j < n{i}; j++) {{"
+                                    )
+                                    .ok();
+                                    self.emit_out(
+                                        &c,
+                                        &format!("g{i} + {gsz} * j"),
+                                        &format!("{a} + {hsz} * j"),
+                                        name,
+                                        &mut post,
+                                        "        ",
+                                    );
+                                    writeln!(post, "    }}").ok();
+                                }
+                            }
+                        }
+                    }
+                }
+                (Ty::Prim(_) | Ty::Enum(_), _) => {
+                    let gp = match &gs {
+                        Ty::Enum(e) => self.g.enums[*e].repr,
+                        Ty::Prim(p) => *p,
+                        _ => Prim::Int,
+                    };
+                    let size = self.gl.prim(gp)?.size;
+                    let v = match gp {
+                        Prim::Float => {
+                            writeln!(pre, "    uint32_t b{i} = tg_arg32(k, {off});\n    float {a};\n    memcpy(&{a}, &b{i}, 4);").ok();
+                            args.push(a);
+                            continue;
+                        }
+                        Prim::Double => {
+                            writeln!(pre, "    uint64_t b{i} = tg_arg64(k, {off});\n    double {a};\n    memcpy(&{a}, &b{i}, 8);").ok();
+                            args.push(a);
+                            continue;
+                        }
+                        Prim::LongDouble => return Err(Error("long double parameter".into())),
+                        _ if size == 8 => format!("tg_arg64(k, {off})"),
+                        _ if gp.is_signed() => format!("tg_sext(tg_arg32(k, {off}), {size})"),
+                        _ if size < 4 => {
+                            format!("(tg_arg32(k, {off}) & 0x{:x}u)", (1u64 << (8 * size)) - 1)
+                        }
+                        _ => format!("tg_arg32(k, {off})"),
+                    };
+                    writeln!(pre, "    {hc} {a} = ({hc}){v};").ok();
+                }
+                _ => return Err(Error(format!("parameter {pn}: {gs:?} is not supported"))),
+            }
+            args.push(a);
+        }
+        let gr = gf.ty.ret.strip(self.g).clone();
+        let hr = hf.ty.ret.strip(self.h).clone();
+        let ret_c = match &hr {
+            Ty::Prim(Prim::Void) => "void".to_string(),
+            _ => self.host_c(&hf.ty.ret)?,
+        };
+        let mut fin = String::new();
+        match (&gr, &hr) {
+            (Ty::Prim(Prim::Void), _) => {}
+            (Ty::Ptr(gp), Ty::Ptr(hp)) if fc.ret_count.is_some() => {
+                let n = fc.ret_count.unwrap_or(0);
+                if !matches!(self.class(gp, hp), Class::Same(_)) {
+                    return Err(Error("ret_count on data that needs conversion".into()));
+                }
+                let size = self.gl.of(gp)?.size * n;
+                writeln!(fin, "    tg_i386_set_eax(k->c, tg_copy_out(k, r, {size}));").ok();
+            }
+            (Ty::Ptr(gp), Ty::Ptr(hp)) => {
+                let v = match self.ptr_class(gp, hp) {
+                    PtrClass::Window { string: true } => "tg_str_out(k, r)".to_string(),
+                    PtrClass::Window { string: false } => format!("tg_unptr(k, r, \"{name}\")"),
+                    PtrClass::Handle => "tg_handle(r)".to_string(),
+                    _ => return Err(Error("a pointer result that needs conversion".into())),
+                };
+                writeln!(fin, "    tg_i386_set_eax(k->c, {v});").ok();
+            }
+            (Ty::Prim(p), _) | (Ty::Enum(_), Ty::Prim(p)) if p.is_float() => {
+                writeln!(fin, "    uint8_t x[10];\n    tg_f64_to_x87((double)r, x);\n    tg_i386_push_x87(k->c, x);").ok();
+                if *p == Prim::LongDouble {
+                    return Err(Error("long double result".into()));
+                }
+            }
+            (Ty::Prim(_) | Ty::Enum(_), _) => {
+                let gp = match &gr {
+                    Ty::Enum(e) => self.g.enums[*e].repr,
+                    Ty::Prim(p) => *p,
+                    _ => Prim::Int,
+                };
+                let size = self.gl.prim(gp)?.size;
+                if size == 8 {
+                    writeln!(
+                        fin,
+                        "    tg_i386_set_eax(k->c, (uint32_t)(uint64_t)r);\n    tg_i386_set_edx(k->c, (uint32_t)((uint64_t)r >> 32));"
+                    )
+                    .ok();
+                } else if gp.is_signed() {
+                    writeln!(
+                        fin,
+                        "    tg_i386_set_eax(k->c, (uint32_t)tg_sext((uint64_t)r, {size}));"
+                    )
+                    .ok();
+                } else {
+                    writeln!(
+                        fin,
+                        "    tg_i386_set_eax(k->c, (uint32_t)((uint64_t)r & 0x{:x}u));",
+                        if size == 4 {
+                            0xffff_ffffu64
+                        } else {
+                            (1u64 << (8 * size)) - 1
+                        }
+                    )
+                    .ok();
+                }
+            }
+            _ => return Err(Error(format!("result {gr:?} is not supported"))),
+        }
+        let lib = &self.lib;
+        writeln!(o, "static uint64_t tgt_{name}(rl_ctx *c, uint8_t *mem)\n{{").ok();
+        writeln!(o, "    tg_call kk, *k = &kk;\n    tg_begin(k, c, mem);").ok();
+        o.push_str(&pre);
+        writeln!(
+            o,
+            "    typedef {ret_c} (*fn_t)({});\n    fn_t fn = (fn_t)tg_{lib}_host({idx}, \"{name}\");",
+            if protos.is_empty() { "void".to_string() } else { protos.join(", ") }
+        )
+        .ok();
+        let call = format!("fn({})", args.join(", "));
+        if ret_c == "void" {
+            writeln!(o, "    {call};").ok();
+        } else {
+            writeln!(o, "    {ret_c} r = {call};").ok();
+        }
+        o.push_str(&post);
+        o.push_str(&fin);
+        writeln!(o, "    return tg_end(k, 0);\n}}\n").ok();
+        Ok(())
+    }
+}
+
+/// Generates a library's thunk source from its guest and host interfaces.
+pub fn emit(g: &Api, h: &Api, cfg: &Config) -> Result<Output, Error> {
+    let mut gn = Gen {
+        g,
+        h,
+        gl: Layouts::new(I386, g),
+        hl: Layouts::new(X86_64, h),
+        cfg,
+        records: BTreeMap::new(),
+        order: Vec::new(),
+        lib: ident(&cfg.library.name),
+    };
+    let mut names: Vec<String> = g.funcs.iter().map(|f| f.name.clone()).collect();
+    names.sort();
+    names.dedup();
+    let mut left_out = Vec::new();
+    let mut wrapped = Vec::new();
+    let mut thunks = String::new();
+    for n in &names {
+        if cfg.skipped(n) {
+            left_out.push((n.clone(), "skipped by the annotations".to_string()));
+            continue;
+        }
+        let mut t = String::new();
+        let saved = (gn.records.clone(), gn.order.clone());
+        match gn.emit_thunk(wrapped.len(), n, &mut t) {
+            Ok(()) => {
+                wrapped.push(n.clone());
+                thunks.push_str(&t);
+            }
+            Err(e) => {
+                (gn.records, gn.order) = saved;
+                left_out.push((n.clone(), e.0));
+            }
+        }
+    }
+    for f in cfg.funcs.keys() {
+        if !wrapped.contains(f) {
+            let why = left_out
+                .iter()
+                .find(|(n, _)| n == f)
+                .map_or("not declared", |(_, w)| w.as_str());
+            return Err(Error(format!(
+                "annotated function {f} is not wrapped: {why}"
+            )));
+        }
+    }
+    let mut conv = String::new();
+    let mut done = 0;
+    let mut protos = String::new();
+    while done < gn.order.len() {
+        let gi = gn.order[done];
+        let rn = gn.rname(gi);
+        writeln!(
+            protos,
+            "static void tgi_{rn}(tg_call *k, uint8_t *h, uint32_t g, const uint8_t *last);\nstatic void tgo_{rn}(tg_call *k, uint32_t g, const uint8_t *h);"
+        )
+        .ok();
+        gn.emit_record(gi, &mut conv)?;
+        done += 1;
+    }
+    let lib = &gn.lib;
+    let mut o = String::new();
+    writeln!(
+        o,
+        "/* Generated by relift-thunkgen from the headers of {} ({}). Do not edit. */\n#include \"../../tg.h\"\n\n#include <pthread.h>\n",
+        cfg.library.soname,
+        if cfg.library.package.is_empty() { "unpinned" } else { &cfg.library.package }
+    )
+    .ok();
+    writeln!(
+        o,
+        "static const char *const tg_{lib}_names[{}] = {{",
+        wrapped.len().max(1)
+    )
+    .ok();
+    for n in &wrapped {
+        writeln!(o, "    \"{n}\",").ok();
+    }
+    writeln!(o, "}};\nstatic void *tg_{lib}_fns[{}];\nstatic pthread_once_t tg_{lib}_once = PTHREAD_ONCE_INIT;\n", wrapped.len().max(1)).ok();
+    writeln!(
+        o,
+        "static void tg_{lib}_bind(void)\n{{\n    for (uint32_t i = 0; i < {}; i++)\n        tg_{lib}_fns[i] = tg_dlsym(\"{}\", tg_{lib}_names[i]);\n}}\n",
+        wrapped.len(),
+        cfg.library.soname
+    )
+    .ok();
+    writeln!(
+        o,
+        "static void *tg_{lib}_host(uint32_t i, const char *name)\n{{\n    pthread_once(&tg_{lib}_once, tg_{lib}_bind);\n    if (!tg_{lib}_fns[i])\n        tg_fail(name, \"missing in the host library {}\");\n    return tg_{lib}_fns[i];\n}}\n",
+        cfg.library.soname
+    )
+    .ok();
+    writeln!(
+        o,
+        "/** @brief A handle in a record field: unknown tokens (fields the guest never set) are NULL. */\nstatic inline void *tg_unhandle_field(uint32_t t)\n{{\n    return t ? tg_unhandle(t, \"record field\") : NULL;\n}}\n"
+    )
+    .ok();
+    writeln!(
+        o,
+        "/** @brief A function pointer in a record field: a host function the guest got back as a token, or NULL. */\nstatic inline void *tg_func_field(uint32_t t, const char *fn)\n{{\n    if (t && !tg_is_handle(t))\n        tg_fail(fn, \"a guest callback in a record (not supported yet)\");\n    return t ? tg_unhandle(t, fn) : NULL;\n}}\n"
+    )
+    .ok();
+    o.push_str(&protos);
+    o.push('\n');
+    o.push_str(&conv);
+    o.push_str(&thunks);
+    writeln!(o, "static const tg_fn tg_{lib}_table[] = {{").ok();
+    for n in &wrapped {
+        writeln!(o, "    {{\"{n}\", tgt_{n}}},").ok();
+    }
+    writeln!(
+        o,
+        "}};\n\nconst tg_lib tg_lib_{lib} = {{\"{}\", {}, tg_{lib}_table}};",
+        cfg.library.soname,
+        wrapped.len()
+    )
+    .ok();
+    Ok(Output {
+        thunks: o,
+        wrapped,
+        left_out,
+    })
+}

@@ -1,0 +1,35 @@
+# zlib: the generator's first test library. zlib is pure computation, so a
+# real program lifts it; it is wrapped only to prove the thunks against the
+# native i386 library.
+
+# File functions take guest paths and FILE-like state: they belong to the
+# guest file system, not to a host call. Header setters keep a pointer the
+# host writes later.
+skip = ["gz*", "inflateGetHeader", "deflateSetHeader", "inflateBack*", "zlibCompileFlags"]
+
+[library]
+name = "z"
+soname = "libz.so.1"
+headers = ["zlib.h"]
+own = ["zlib.h", "zconf.h"]
+package = "zlib 1.3.2"
+
+[types]
+# zlib's internal state points back at the z_stream (deflateStateCheck), so
+# the host copy must keep one address for the stream's life.
+shadow = ["z_stream_s"]
+
+[fn.deflateInit_]
+set = { stream_size = "sizeof:z_stream_s" }
+[fn.deflateInit2_]
+set = { stream_size = "sizeof:z_stream_s" }
+[fn.inflateInit_]
+set = { stream_size = "sizeof:z_stream_s" }
+[fn.inflateInit2_]
+set = { stream_size = "sizeof:z_stream_s" }
+[fn.deflateEnd]
+ends = "strm"
+[fn.inflateEnd]
+ends = "strm"
+[fn.get_crc_table]
+ret_count = 256

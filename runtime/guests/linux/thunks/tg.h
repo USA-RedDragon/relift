@@ -1,0 +1,177 @@
+/**
+ * @file tg.h
+ * @brief Support for the generated library thunks (relift-thunkgen): the
+ * per-call state, guest memory access, pointer, string and handle
+ * translation, shadows of host-held records, and host library binding.
+ *
+ * A thunk is an rl_fn: it reads its i386 cdecl arguments from the guest
+ * stack, converts them to the host's x86-64 types, calls the host library,
+ * converts the results back and returns through the CPU layer. The guest
+ * register file belongs to the CPU layer, so thunks reach it only through
+ * the tg_i386_* functions declared here, which the CPU layer (or a test
+ * harness) defines.
+ */
+#ifndef RELIFT_TG_H
+#define RELIFT_TG_H
+
+#include <relift/abi_core.h>
+
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+/** @brief The guest stack pointer (esp). */
+uint32_t tg_i386_esp(rl_ctx *c);
+/** @brief Sets eax. */
+void tg_i386_set_eax(rl_ctx *c, uint32_t v);
+/** @brief Sets edx. */
+void tg_i386_set_edx(rl_ctx *c, uint32_t v);
+/** @brief Pushes an 80-bit x87 value (little-endian, 10 bytes) as the new st(0). */
+void tg_i386_push_x87(rl_ctx *c, const uint8_t v[10]);
+/**
+ * @brief Returns from the thunk the way `ret` (pop = 0) or `ret $pop`
+ * does: pops the return address and pop more bytes, and gives what the
+ * lifted function would return.
+ */
+uint64_t tg_i386_return(rl_ctx *c, uint8_t *mem, uint32_t pop);
+/** @brief Allocates n zeroed bytes of guest memory that live until the program ends; 0 when out of memory. */
+uint32_t tg_guest_alloc(size_t n);
+
+/** @brief Host bytes a call converts into before the arena spills to the heap. */
+#define TG_ARENA 4096
+
+/** @brief The state of one thunk call. */
+typedef struct tg_call {
+    /** @brief The guest context. */
+    rl_ctx *c;
+    /** @brief Guest memory base. */
+    uint8_t *mem;
+    /** @brief esp at entry (the return address). */
+    uint32_t esp;
+    /** @brief Bytes of the arena in use. */
+    size_t used;
+    /** @brief Heap blocks this call allocated beyond the arena. */
+    void *spill[16];
+    /** @brief Number of spill blocks. */
+    unsigned nspill;
+    /** @brief Converted values for this call. */
+    _Alignas(16) uint8_t arena[TG_ARENA];
+} tg_call;
+
+/** @brief A wrapped function: its name and its thunk. */
+typedef struct tg_fn {
+    /** @brief The symbol name. */
+    const char *name;
+    /** @brief The thunk. */
+    rl_fn thunk;
+} tg_fn;
+
+/** @brief A wrapped library: the soname the guest links and its functions. */
+typedef struct tg_lib {
+    /** @brief The soname. */
+    const char *soname;
+    /** @brief Number of functions. */
+    uint32_t count;
+    /** @brief The functions, sorted by name. */
+    const tg_fn *fns;
+} tg_lib;
+
+/** @brief Starts a call. */
+void tg_begin(tg_call *k, rl_ctx *c, uint8_t *mem);
+/** @brief Ends a call: frees its spill and returns through the CPU layer, popping pop bytes after the return address. */
+uint64_t tg_end(tg_call *k, uint32_t pop);
+/** @brief n zeroed bytes, 16-aligned, that live until the call ends. */
+void *tg_alloc(tg_call *k, size_t n);
+/** @brief Stops the program: a conversion the thunk cannot make exactly. */
+_Noreturn void tg_fail(const char *fn, const char *what);
+
+/** @brief Reads the 4-byte argument slot at byte offset off past the return address. */
+static inline uint32_t tg_arg32(tg_call *k, uint32_t off)
+{
+    uint32_t v;
+    memcpy(&v, k->mem + (uint32_t)(k->esp + 4 + off), 4);
+    return v;
+}
+
+/** @brief Reads an 8-byte argument from two slots. */
+static inline uint64_t tg_arg64(tg_call *k, uint32_t off)
+{
+    return (uint64_t)tg_arg32(k, off) | (uint64_t)tg_arg32(k, off + 4) << 32;
+}
+
+/** @brief Reads n bytes of guest memory. */
+static inline void tg_get(tg_call *k, void *dst, uint32_t g, size_t n)
+{
+    memcpy(dst, k->mem + g, n);
+}
+
+/** @brief Writes n bytes of guest memory. */
+static inline void tg_put(tg_call *k, uint32_t g, const void *src, size_t n)
+{
+    memcpy(k->mem + g, src, n);
+}
+
+/** @brief Reads a little-endian unsigned integer of n (1, 2, 4 or 8) bytes at host address p. */
+static inline uint64_t tg_ld(const uint8_t *p, unsigned n)
+{
+    uint64_t v = 0;
+    memcpy(&v, p, n);
+    return v;
+}
+
+/** @brief Writes the low n bytes of v at host address p. */
+static inline void tg_st(uint8_t *p, unsigned n, uint64_t v)
+{
+    memcpy(p, &v, n);
+}
+
+/** @brief Sign-extends the low n bytes of v. */
+static inline uint64_t tg_sext(uint64_t v, unsigned n)
+{
+    unsigned s = 64 - 8 * n;
+    return n >= 8 ? v : (uint64_t)((int64_t)(v << s) >> s);
+}
+
+/** @brief Reads w bits at bit offset b of p (w at most 64). */
+uint64_t tg_bits_get(const uint8_t *p, uint64_t b, unsigned w);
+/** @brief Writes the low w bits of v at bit offset b of p. */
+void tg_bits_put(uint8_t *p, uint64_t b, unsigned w, uint64_t v);
+
+/** @brief A guest pointer as a host pointer into the guest window; 0 is NULL. */
+static inline void *tg_ptr(tg_call *k, uint32_t g)
+{
+    return g ? k->mem + g : NULL;
+}
+
+/** @brief A host pointer into the guest window as a guest pointer; NULL is 0. A pointer outside the window stops the program. */
+uint32_t tg_unptr(tg_call *k, const void *h, const char *fn);
+/**
+ * @brief A host string as a guest pointer: in the window, its guest
+ * address; else a copy in guest memory, made once per host address (the
+ * strings libraries return this way are static).
+ */
+uint32_t tg_str_out(tg_call *k, const char *h);
+/** @brief n bytes of host data as a guest pointer, the way tg_str_out copies strings (static host tables). */
+uint32_t tg_copy_out(tg_call *k, const void *h, size_t n);
+/** @brief A token for an opaque host pointer (the same pointer, the same token); NULL is 0. */
+uint32_t tg_handle(const void *h);
+/** @brief True when t is a token tg_handle gave. */
+int tg_is_handle(uint32_t t);
+/** @brief The host pointer of a token; 0 is NULL, an unknown token stops the program. */
+void *tg_unhandle(uint32_t t, const char *fn);
+/** @brief Converts a double to the x87 80-bit format (exact). */
+void tg_f64_to_x87(double d, uint8_t out[10]);
+
+/**
+ * @brief The persistent host copy of the guest record at g, of one kind
+ * (a generated record index): hsize host bytes and a gsize-byte image of
+ * the guest record as last written out. *fresh is 1 when it was just made.
+ */
+uint8_t *tg_shadow(uint32_t kind, uint32_t g, size_t hsize, size_t gsize, uint8_t **last, int *fresh);
+/** @brief Forgets the shadow of the guest record at g. */
+void tg_shadow_drop(uint32_t kind, uint32_t g);
+
+/** @brief The host function name in library soname; NULL when either is missing. */
+void *tg_dlsym(const char *soname, const char *name);
+
+#endif
