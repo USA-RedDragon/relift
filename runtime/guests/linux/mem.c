@@ -22,13 +22,15 @@ bool lx_ok(uint64_t a, uint64_t n, uint32_t perm)
         return true;
     if (!in_space(a, n))
         return false;
-    uint64_t end = a + n;
+    uint64_t start = a, end = a + n;
     while (a < end) {
         rl_vm_block b = rl_vm_query(&lx.vm, a);
         if ((b.perm & perm) != perm)
             return false;
         a = b.addr + b.size;
     }
+    if (perm & RL_VM_W)
+        rl_cw_will_write(start, n);
     return true;
 }
 
@@ -310,6 +312,7 @@ int64_t lx_sys_mmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         if (prot != (L_PROT_READ | L_PROT_WRITE))
             rl_vm_set(&lx.vm, at, size, vm_perm(prot), TAG_MAPPED, RL_VM_KEEP);
     }
+    lx_code_mapped(at, size, prot, vm, off);
     return (int64_t)at;
 }
 
@@ -346,6 +349,7 @@ int64_t lx_sys_munmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EINVAL;
     if (rl_vm_set(&lx.vm, addr, size, RL_VM_NONE, TAG_FREE, RL_VM_DISCARD) != 0)
         return -L_ENOMEM;
+    lx_code_unmapped(addr, size);
     return 0;
 }
 
@@ -367,6 +371,7 @@ int64_t lx_sys_mprotect(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_ENOMEM;
     if (rl_vm_set(&lx.vm, addr, size, vm_perm(prot), TAG_MAPPED, RL_VM_KEEP) != 0)
         return -L_ENOMEM;
+    lx_code_protect(addr, size, prot);
     return 0;
 }
 
@@ -386,6 +391,7 @@ int64_t lx_sys_mremap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return (int64_t)old;
     if (nsz < osz) {
         rl_vm_set(&lx.vm, old + nsz, osz - nsz, RL_VM_NONE, TAG_FREE, RL_VM_DISCARD);
+        lx_code_unmapped(old + nsz, osz - nsz);
         return (int64_t)old;
     }
     rl_vm_block b = rl_vm_query(&lx.vm, old);
@@ -393,6 +399,7 @@ int64_t lx_sys_mremap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (range_free(old + osz, nsz - osz) && old + nsz <= lx.mmap_top) {
         if (rl_vm_set(&lx.vm, old + osz, nsz - osz, perm, TAG_MAPPED, RL_VM_FRESH) != 0)
             return -L_ENOMEM;
+        lx_code_protect(old + osz, nsz - osz, perm & RL_VM_X ? L_PROT_EXEC : 0);
         return (int64_t)old;
     }
     if (!(flags & L_MREMAP_MAYMOVE))
@@ -405,6 +412,8 @@ int64_t lx_sys_mremap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     rl_vm_kernel_copy(&lx.vm, at, old, osz);
     rl_vm_set(&lx.vm, at, nsz, perm, TAG_MAPPED, RL_VM_KEEP);
     rl_vm_set(&lx.vm, old, osz, RL_VM_NONE, TAG_FREE, RL_VM_DISCARD);
+    lx_code_unmapped(old, osz);
+    lx_code_protect(at, nsz, perm & RL_VM_X ? L_PROT_EXEC : 0);
     return (int64_t)at;
 }
 

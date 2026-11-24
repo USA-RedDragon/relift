@@ -285,6 +285,14 @@ uint32_t tg_guest_range(size_t n);
 /** @brief Returns a range from tg_guest_range (placed mappings first unmapped or not: the pages go back to zeroed guest memory). */
 void tg_guest_range_free(uint32_t g, size_t n);
 
+/** @brief Binds the code watch and registers the executable segments of the executable and the program interpreter as lifted code (code.c). Returns 0 or -1. */
+int lx_code_init(const rl_linux_program *p);
+/** @brief After a map of [at, at+size) with prot, its bytes from offset off of from (NULL for anonymous or a file that was not lifted): registers its code pages. */
+void lx_code_mapped(uint64_t at, uint64_t size, uint32_t prot, const rl_linux_module *from, uint64_t off);
+/** @brief After mprotect of [addr, addr+size) to prot: pages that become executable hold code written at run time unless they hold lifted code already. */
+void lx_code_protect(uint64_t addr, uint64_t size, uint32_t prot);
+/** @brief After munmap: the pages hold no code. */
+void lx_code_unmapped(uint64_t addr, uint64_t size);
 int64_t lx_sys_brk(rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 int64_t lx_sys_mmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 int64_t lx_sys_munmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
