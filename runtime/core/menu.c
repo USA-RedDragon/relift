@@ -218,7 +218,7 @@ static const char *sub_of(const char *page)
         if (k && low[0] >= 'A' && low[0] <= 'Z' && !(low[1] >= 'A' && low[1] <= 'Z'))
             low[0] = (char)(low[0] - 'A' + 'a');
         size_t len = strlen(out);
-        if (len + strlen(low) + 2 >= 46)
+        if (len + strlen(low) + 2 >= 34)
             break;
         snprintf(out + len, sizeof out - len, "%s%s", k ? ", " : "", low);
         k++;
