@@ -422,3 +422,34 @@ fn emit_module(
         module: module.clone(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_architecture_without_a_frontend_is_refused_by_name() {
+        let e = lift_program(&[], Arch::I386, [0; 32], false, false).expect_err("no frontend");
+        assert!(e.contains("i386"), "{e}");
+    }
+
+    #[test]
+    fn aarch64_lifts_through_the_generic_driver_and_reads_little_endian_words() {
+        assert_eq!(
+            lift_program(&[], Arch::Aarch64, [0; 32], false, false)
+                .expect("aarch64 lifts")
+                .len(),
+            0
+        );
+        let module = relift_guest::Module {
+            name: "m".into(),
+            base: 0x1000,
+            image: vec![0x1f, 0x20, 0x03, 0xd5],
+            sections: Vec::new(),
+            roots: Vec::new(),
+            pads: Vec::new(),
+        };
+        assert_eq!(frontend().raw(&module, 0x1000), 0xd503_201f);
+        assert_eq!(frontend().raw(&module, 0x2000), 0);
+    }
+}
