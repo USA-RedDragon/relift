@@ -350,6 +350,22 @@ pub enum Encoding {
     OpD5,
     /// `OpD6`.
     OpD6,
+    /// `OpD8`.
+    OpD8,
+    /// `OpD9`.
+    OpD9,
+    /// `OpDA`.
+    OpDA,
+    /// `OpDB`.
+    OpDB,
+    /// `OpDC`.
+    OpDC,
+    /// `OpDD`.
+    OpDD,
+    /// `OpDE`.
+    OpDE,
+    /// `OpDF`.
+    OpDF,
     /// `OpE0`.
     OpE0,
     /// `OpE1`.
@@ -412,6 +428,22 @@ pub enum Encoding {
     Op0f0E,
     /// `Op0f0F`.
     Op0f0F,
+    /// `Op0f10`.
+    Op0f10,
+    /// `Op0f11`.
+    Op0f11,
+    /// `Op0f12`.
+    Op0f12,
+    /// `Op0f13`.
+    Op0f13,
+    /// `Op0f14`.
+    Op0f14,
+    /// `Op0f15`.
+    Op0f15,
+    /// `Op0f16`.
+    Op0f16,
+    /// `Op0f17`.
+    Op0f17,
     /// `Op0f18`.
     Op0f18,
     /// `Op0f19`.
@@ -440,6 +472,22 @@ pub enum Encoding {
     Op0f26,
     /// `Op0f27`.
     Op0f27,
+    /// `Op0f28`.
+    Op0f28,
+    /// `Op0f29`.
+    Op0f29,
+    /// `Op0f2A`.
+    Op0f2A,
+    /// `Op0f2B`.
+    Op0f2B,
+    /// `Op0f2C`.
+    Op0f2C,
+    /// `Op0f2D`.
+    Op0f2D,
+    /// `Op0f2E`.
+    Op0f2E,
+    /// `Op0f2F`.
+    Op0f2F,
     /// `Op0f33`.
     Op0f33,
     /// `Op0f36`.
@@ -490,12 +538,98 @@ pub enum Encoding {
     Op0f4E,
     /// `Op0f4F`.
     Op0f4F,
+    /// `Op0f50`.
+    Op0f50,
+    /// `Op0f51`.
+    Op0f51,
+    /// `Op0f54`.
+    Op0f54,
+    /// `Op0f55`.
+    Op0f55,
+    /// `Op0f56`.
+    Op0f56,
+    /// `Op0f57`.
+    Op0f57,
+    /// `Op0f58`.
+    Op0f58,
+    /// `Op0f59`.
+    Op0f59,
+    /// `Op0f5A`.
+    Op0f5A,
+    /// `Op0f5B`.
+    Op0f5B,
+    /// `Op0f5C`.
+    Op0f5C,
+    /// `Op0f5D`.
+    Op0f5D,
+    /// `Op0f5E`.
+    Op0f5E,
+    /// `Op0f5F`.
+    Op0f5F,
+    /// `Op0f60`.
+    Op0f60,
+    /// `Op0f61`.
+    Op0f61,
+    /// `Op0f62`.
+    Op0f62,
+    /// `Op0f63`.
+    Op0f63,
+    /// `Op0f64`.
+    Op0f64,
+    /// `Op0f65`.
+    Op0f65,
+    /// `Op0f66`.
+    Op0f66,
+    /// `Op0f67`.
+    Op0f67,
+    /// `Op0f68`.
+    Op0f68,
+    /// `Op0f69`.
+    Op0f69,
+    /// `Op0f6A`.
+    Op0f6A,
+    /// `Op0f6B`.
+    Op0f6B,
+    /// `Op0f6C`.
+    Op0f6C,
+    /// `Op0f6D`.
+    Op0f6D,
+    /// `Op0f6E`.
+    Op0f6E,
+    /// `Op0f6F`.
+    Op0f6F,
+    /// `Op0f70`.
+    Op0f70,
+    /// `Op0f71`.
+    Op0f71,
+    /// `Op0f72`.
+    Op0f72,
+    /// `Op0f73`.
+    Op0f73,
+    /// `Op0f74`.
+    Op0f74,
+    /// `Op0f75`.
+    Op0f75,
+    /// `Op0f76`.
+    Op0f76,
     /// `Op0f77`.
     Op0f77,
+    /// `Op0f78`.
+    Op0f78,
+    /// `Op0f79`.
+    Op0f79,
     /// `Op0f7A`.
     Op0f7A,
     /// `Op0f7B`.
     Op0f7B,
+    /// `Op0f7C`.
+    Op0f7C,
+    /// `Op0f7D`.
+    Op0f7D,
+    /// `Op0f7E`.
+    Op0f7E,
+    /// `Op0f7F`.
+    Op0f7F,
     /// `Op0f80`.
     Op0f80,
     /// `Op0f81`.
@@ -586,6 +720,8 @@ pub enum Encoding {
     Op0fAC,
     /// `Op0fAD`.
     Op0fAD,
+    /// `Op0fAE`.
+    Op0fAE,
     /// `Op0fAF`.
     Op0fAF,
     /// `Op0fB0`.
@@ -618,8 +754,18 @@ pub enum Encoding {
     Op0fC0,
     /// `Op0fC1`.
     Op0fC1,
+    /// `Op0fC2`.
+    Op0fC2,
     /// `Op0fC3`.
     Op0fC3,
+    /// `Op0fC4`.
+    Op0fC4,
+    /// `Op0fC5`.
+    Op0fC5,
+    /// `Op0fC6`.
+    Op0fC6,
+    /// `Op0fC7`.
+    Op0fC7,
     /// `Op0fC8`.
     Op0fC8,
     /// `Op0fC9`.
@@ -636,8 +782,124 @@ pub enum Encoding {
     Op0fCE,
     /// `Op0fCF`.
     Op0fCF,
+    /// `Op0fD0`.
+    Op0fD0,
+    /// `Op0fD1`.
+    Op0fD1,
+    /// `Op0fD2`.
+    Op0fD2,
+    /// `Op0fD3`.
+    Op0fD3,
+    /// `Op0fD4`.
+    Op0fD4,
+    /// `Op0fD5`.
+    Op0fD5,
+    /// `Op0fD6`.
+    Op0fD6,
+    /// `Op0fD7`.
+    Op0fD7,
+    /// `Op0fD8`.
+    Op0fD8,
+    /// `Op0fD9`.
+    Op0fD9,
+    /// `Op0fDA`.
+    Op0fDA,
+    /// `Op0fDB`.
+    Op0fDB,
+    /// `Op0fDC`.
+    Op0fDC,
+    /// `Op0fDD`.
+    Op0fDD,
+    /// `Op0fDE`.
+    Op0fDE,
+    /// `Op0fDF`.
+    Op0fDF,
+    /// `Op0fE0`.
+    Op0fE0,
+    /// `Op0fE1`.
+    Op0fE1,
+    /// `Op0fE2`.
+    Op0fE2,
+    /// `Op0fE3`.
+    Op0fE3,
+    /// `Op0fE4`.
+    Op0fE4,
+    /// `Op0fE5`.
+    Op0fE5,
+    /// `Op0fE6`.
+    Op0fE6,
+    /// `Op0fE7`.
+    Op0fE7,
+    /// `Op0fE8`.
+    Op0fE8,
+    /// `Op0fE9`.
+    Op0fE9,
+    /// `Op0fEA`.
+    Op0fEA,
+    /// `Op0fEB`.
+    Op0fEB,
+    /// `Op0fEC`.
+    Op0fEC,
+    /// `Op0fED`.
+    Op0fED,
+    /// `Op0fEE`.
+    Op0fEE,
+    /// `Op0fEF`.
+    Op0fEF,
+    /// `Op0fF1`.
+    Op0fF1,
+    /// `Op0fF2`.
+    Op0fF2,
+    /// `Op0fF3`.
+    Op0fF3,
+    /// `Op0fF4`.
+    Op0fF4,
+    /// `Op0fF5`.
+    Op0fF5,
+    /// `Op0fF6`.
+    Op0fF6,
+    /// `Op0fF7`.
+    Op0fF7,
+    /// `Op0fF8`.
+    Op0fF8,
+    /// `Op0fF9`.
+    Op0fF9,
+    /// `Op0fFA`.
+    Op0fFA,
+    /// `Op0fFB`.
+    Op0fFB,
+    /// `Op0fFC`.
+    Op0fFC,
+    /// `Op0fFD`.
+    Op0fFD,
+    /// `Op0fFE`.
+    Op0fFE,
     /// `Op0fFF`.
     Op0fFF,
+    /// `Op0f3800`.
+    Op0f3800,
+    /// `Op0f3801`.
+    Op0f3801,
+    /// `Op0f3802`.
+    Op0f3802,
+    /// `Op0f3803`.
+    Op0f3803,
+    /// `Op0f3804`.
+    Op0f3804,
+    /// `Op0f3805`.
+    Op0f3805,
+    /// `Op0f3806`.
+    Op0f3806,
+    /// `Op0f3807`.
+    Op0f3807,
+    /// `Op0f3808`.
+    Op0f3808,
+    /// `Op0f3809`.
+    Op0f3809,
+    /// `Op0f380A`.
+    Op0f380A,
+    /// `Op0f380B`.
+    Op0f380B,
     /// `Op0f380C`.
     Op0f380C,
     /// `Op0f380D`.
@@ -646,14 +908,22 @@ pub enum Encoding {
     Op0f380E,
     /// `Op0f380F`.
     Op0f380F,
+    /// `Op0f3810`.
+    Op0f3810,
     /// `Op0f3811`.
     Op0f3811,
     /// `Op0f3812`.
     Op0f3812,
     /// `Op0f3813`.
     Op0f3813,
+    /// `Op0f3814`.
+    Op0f3814,
+    /// `Op0f3815`.
+    Op0f3815,
     /// `Op0f3816`.
     Op0f3816,
+    /// `Op0f3817`.
+    Op0f3817,
     /// `Op0f3818`.
     Op0f3818,
     /// `Op0f3819`.
@@ -662,12 +932,38 @@ pub enum Encoding {
     Op0f381A,
     /// `Op0f381B`.
     Op0f381B,
+    /// `Op0f381C`.
+    Op0f381C,
+    /// `Op0f381D`.
+    Op0f381D,
+    /// `Op0f381E`.
+    Op0f381E,
     /// `Op0f381F`.
     Op0f381F,
+    /// `Op0f3820`.
+    Op0f3820,
+    /// `Op0f3821`.
+    Op0f3821,
+    /// `Op0f3822`.
+    Op0f3822,
+    /// `Op0f3823`.
+    Op0f3823,
+    /// `Op0f3824`.
+    Op0f3824,
+    /// `Op0f3825`.
+    Op0f3825,
     /// `Op0f3826`.
     Op0f3826,
     /// `Op0f3827`.
     Op0f3827,
+    /// `Op0f3828`.
+    Op0f3828,
+    /// `Op0f3829`.
+    Op0f3829,
+    /// `Op0f382A`.
+    Op0f382A,
+    /// `Op0f382B`.
+    Op0f382B,
     /// `Op0f382C`.
     Op0f382C,
     /// `Op0f382D`.
@@ -676,8 +972,42 @@ pub enum Encoding {
     Op0f382E,
     /// `Op0f382F`.
     Op0f382F,
+    /// `Op0f3830`.
+    Op0f3830,
+    /// `Op0f3831`.
+    Op0f3831,
+    /// `Op0f3832`.
+    Op0f3832,
+    /// `Op0f3833`.
+    Op0f3833,
+    /// `Op0f3834`.
+    Op0f3834,
+    /// `Op0f3835`.
+    Op0f3835,
     /// `Op0f3836`.
     Op0f3836,
+    /// `Op0f3837`.
+    Op0f3837,
+    /// `Op0f3838`.
+    Op0f3838,
+    /// `Op0f3839`.
+    Op0f3839,
+    /// `Op0f383A`.
+    Op0f383A,
+    /// `Op0f383B`.
+    Op0f383B,
+    /// `Op0f383C`.
+    Op0f383C,
+    /// `Op0f383D`.
+    Op0f383D,
+    /// `Op0f383E`.
+    Op0f383E,
+    /// `Op0f383F`.
+    Op0f383F,
+    /// `Op0f3840`.
+    Op0f3840,
+    /// `Op0f3841`.
+    Op0f3841,
     /// `Op0f3842`.
     Op0f3842,
     /// `Op0f3843`.
@@ -944,8 +1274,22 @@ pub enum Encoding {
     Op0f38C6,
     /// `Op0f38C7`.
     Op0f38C7,
+    /// `Op0f38C8`.
+    Op0f38C8,
+    /// `Op0f38C9`.
+    Op0f38C9,
+    /// `Op0f38CA`.
+    Op0f38CA,
+    /// `Op0f38CB`.
+    Op0f38CB,
+    /// `Op0f38CC`.
+    Op0f38CC,
+    /// `Op0f38CD`.
+    Op0f38CD,
     /// `Op0f38CE`.
     Op0f38CE,
+    /// `Op0f38CF`.
+    Op0f38CF,
     /// `Op0f38D0`.
     Op0f38D0,
     /// `Op0f38D1`.
@@ -1048,6 +1392,22 @@ pub enum Encoding {
     Op0f3a06,
     /// `Op0f3a07`.
     Op0f3a07,
+    /// `Op0f3a08`.
+    Op0f3a08,
+    /// `Op0f3a09`.
+    Op0f3a09,
+    /// `Op0f3a0A`.
+    Op0f3a0A,
+    /// `Op0f3a0B`.
+    Op0f3a0B,
+    /// `Op0f3a0C`.
+    Op0f3a0C,
+    /// `Op0f3a0D`.
+    Op0f3a0D,
+    /// `Op0f3a0E`.
+    Op0f3a0E,
+    /// `Op0f3a0F`.
+    Op0f3a0F,
     /// `Op0f3a10`.
     Op0f3a10,
     /// `Op0f3a11`.
@@ -1056,6 +1416,8 @@ pub enum Encoding {
     Op0f3a12,
     /// `Op0f3a13`.
     Op0f3a13,
+    /// `Op0f3a16`.
+    Op0f3a16,
     /// `Op0f3a18`.
     Op0f3a18,
     /// `Op0f3a19`.
@@ -1130,6 +1492,10 @@ pub enum Encoding {
     Op0f3a3E,
     /// `Op0f3a3F`.
     Op0f3a3F,
+    /// `Op0f3a40`.
+    Op0f3a40,
+    /// `Op0f3a41`.
+    Op0f3a41,
     /// `Op0f3a43`.
     Op0f3a43,
     /// `Op0f3a45`.
@@ -1394,8 +1760,12 @@ pub enum Encoding {
     Op0f3aCA,
     /// `Op0f3aCB`.
     Op0f3aCB,
+    /// `Op0f3aCC`.
+    Op0f3aCC,
     /// `Op0f3aCD`.
     Op0f3aCD,
+    /// `Op0f3aCE`.
+    Op0f3aCE,
     /// `Op0f3aD0`.
     Op0f3aD0,
     /// `Op0f3aD1`.
@@ -1663,6 +2033,14 @@ pub(super) fn template(map: u8, code: u8) -> Option<super::GenFn> {
         (0, 0xd4) => base::OpD4,
         (0, 0xd5) => base::OpD5,
         (0, 0xd6) => base::OpD6,
+        (0, 0xd8) => base::OpD8,
+        (0, 0xd9) => base::OpD9,
+        (0, 0xda) => base::OpDA,
+        (0, 0xdb) => base::OpDB,
+        (0, 0xdc) => base::OpDC,
+        (0, 0xdd) => base::OpDD,
+        (0, 0xde) => base::OpDE,
+        (0, 0xdf) => base::OpDF,
         (0, 0xe0) => base::OpE0,
         (0, 0xe1) => base::OpE1,
         (0, 0xe2) => base::OpE2,
@@ -1694,6 +2072,14 @@ pub(super) fn template(map: u8, code: u8) -> Option<super::GenFn> {
         (1, 0x0d) => m0f::Op0f0D,
         (1, 0x0e) => m0f::Op0f0E,
         (1, 0x0f) => m0f::Op0f0F,
+        (1, 0x10) => m0f::Op0f10,
+        (1, 0x11) => m0f::Op0f11,
+        (1, 0x12) => m0f::Op0f12,
+        (1, 0x13) => m0f::Op0f13,
+        (1, 0x14) => m0f::Op0f14,
+        (1, 0x15) => m0f::Op0f15,
+        (1, 0x16) => m0f::Op0f16,
+        (1, 0x17) => m0f::Op0f17,
         (1, 0x18) => m0f::Op0f18,
         (1, 0x19) => m0f::Op0f19,
         (1, 0x1a) => m0f::Op0f1A,
@@ -1708,6 +2094,14 @@ pub(super) fn template(map: u8, code: u8) -> Option<super::GenFn> {
         (1, 0x25) => m0f::Op0f25,
         (1, 0x26) => m0f::Op0f26,
         (1, 0x27) => m0f::Op0f27,
+        (1, 0x28) => m0f::Op0f28,
+        (1, 0x29) => m0f::Op0f29,
+        (1, 0x2a) => m0f::Op0f2A,
+        (1, 0x2b) => m0f::Op0f2B,
+        (1, 0x2c) => m0f::Op0f2C,
+        (1, 0x2d) => m0f::Op0f2D,
+        (1, 0x2e) => m0f::Op0f2E,
+        (1, 0x2f) => m0f::Op0f2F,
         (1, 0x33) => m0f::Op0f33,
         (1, 0x36) => m0f::Op0f36,
         (1, 0x37) => m0f::Op0f37,
@@ -1733,9 +2127,52 @@ pub(super) fn template(map: u8, code: u8) -> Option<super::GenFn> {
         (1, 0x4d) => m0f::Op0f4D,
         (1, 0x4e) => m0f::Op0f4E,
         (1, 0x4f) => m0f::Op0f4F,
+        (1, 0x50) => m0f::Op0f50,
+        (1, 0x51) => m0f::Op0f51,
+        (1, 0x54) => m0f::Op0f54,
+        (1, 0x55) => m0f::Op0f55,
+        (1, 0x56) => m0f::Op0f56,
+        (1, 0x57) => m0f::Op0f57,
+        (1, 0x58) => m0f::Op0f58,
+        (1, 0x59) => m0f::Op0f59,
+        (1, 0x5a) => m0f::Op0f5A,
+        (1, 0x5b) => m0f::Op0f5B,
+        (1, 0x5c) => m0f::Op0f5C,
+        (1, 0x5d) => m0f::Op0f5D,
+        (1, 0x5e) => m0f::Op0f5E,
+        (1, 0x5f) => m0f::Op0f5F,
+        (1, 0x60) => m0f::Op0f60,
+        (1, 0x61) => m0f::Op0f61,
+        (1, 0x62) => m0f::Op0f62,
+        (1, 0x63) => m0f::Op0f63,
+        (1, 0x64) => m0f::Op0f64,
+        (1, 0x65) => m0f::Op0f65,
+        (1, 0x66) => m0f::Op0f66,
+        (1, 0x67) => m0f::Op0f67,
+        (1, 0x68) => m0f::Op0f68,
+        (1, 0x69) => m0f::Op0f69,
+        (1, 0x6a) => m0f::Op0f6A,
+        (1, 0x6b) => m0f::Op0f6B,
+        (1, 0x6c) => m0f::Op0f6C,
+        (1, 0x6d) => m0f::Op0f6D,
+        (1, 0x6e) => m0f::Op0f6E,
+        (1, 0x6f) => m0f::Op0f6F,
+        (1, 0x70) => m0f::Op0f70,
+        (1, 0x71) => m0f::Op0f71,
+        (1, 0x72) => m0f::Op0f72,
+        (1, 0x73) => m0f::Op0f73,
+        (1, 0x74) => m0f::Op0f74,
+        (1, 0x75) => m0f::Op0f75,
+        (1, 0x76) => m0f::Op0f76,
         (1, 0x77) => m0f::Op0f77,
+        (1, 0x78) => m0f::Op0f78,
+        (1, 0x79) => m0f::Op0f79,
         (1, 0x7a) => m0f::Op0f7A,
         (1, 0x7b) => m0f::Op0f7B,
+        (1, 0x7c) => m0f::Op0f7C,
+        (1, 0x7d) => m0f::Op0f7D,
+        (1, 0x7e) => m0f::Op0f7E,
+        (1, 0x7f) => m0f::Op0f7F,
         (1, 0x80) => m0f::Op0f80,
         (1, 0x81) => m0f::Op0f81,
         (1, 0x82) => m0f::Op0f82,
@@ -1781,6 +2218,7 @@ pub(super) fn template(map: u8, code: u8) -> Option<super::GenFn> {
         (1, 0xab) => m0f::Op0fAB,
         (1, 0xac) => m0f::Op0fAC,
         (1, 0xad) => m0f::Op0fAD,
+        (1, 0xae) => m0f::Op0fAE,
         (1, 0xaf) => m0f::Op0fAF,
         (1, 0xb0) => m0f::Op0fB0,
         (1, 0xb1) => m0f::Op0fB1,
@@ -1797,7 +2235,12 @@ pub(super) fn template(map: u8, code: u8) -> Option<super::GenFn> {
         (1, 0xbf) => m0f::Op0fBF,
         (1, 0xc0) => m0f::Op0fC0,
         (1, 0xc1) => m0f::Op0fC1,
+        (1, 0xc2) => m0f::Op0fC2,
         (1, 0xc3) => m0f::Op0fC3,
+        (1, 0xc4) => m0f::Op0fC4,
+        (1, 0xc5) => m0f::Op0fC5,
+        (1, 0xc6) => m0f::Op0fC6,
+        (1, 0xc7) => m0f::Op0fC7,
         (1, 0xc8) => m0f::Op0fC8,
         (1, 0xc9) => m0f::Op0fC9,
         (1, 0xca) => m0f::Op0fCA,
@@ -1806,27 +2249,119 @@ pub(super) fn template(map: u8, code: u8) -> Option<super::GenFn> {
         (1, 0xcd) => m0f::Op0fCD,
         (1, 0xce) => m0f::Op0fCE,
         (1, 0xcf) => m0f::Op0fCF,
+        (1, 0xd0) => m0f::Op0fD0,
+        (1, 0xd1) => m0f::Op0fD1,
+        (1, 0xd2) => m0f::Op0fD2,
+        (1, 0xd3) => m0f::Op0fD3,
+        (1, 0xd4) => m0f::Op0fD4,
+        (1, 0xd5) => m0f::Op0fD5,
+        (1, 0xd6) => m0f::Op0fD6,
+        (1, 0xd7) => m0f::Op0fD7,
+        (1, 0xd8) => m0f::Op0fD8,
+        (1, 0xd9) => m0f::Op0fD9,
+        (1, 0xda) => m0f::Op0fDA,
+        (1, 0xdb) => m0f::Op0fDB,
+        (1, 0xdc) => m0f::Op0fDC,
+        (1, 0xdd) => m0f::Op0fDD,
+        (1, 0xde) => m0f::Op0fDE,
+        (1, 0xdf) => m0f::Op0fDF,
+        (1, 0xe0) => m0f::Op0fE0,
+        (1, 0xe1) => m0f::Op0fE1,
+        (1, 0xe2) => m0f::Op0fE2,
+        (1, 0xe3) => m0f::Op0fE3,
+        (1, 0xe4) => m0f::Op0fE4,
+        (1, 0xe5) => m0f::Op0fE5,
+        (1, 0xe6) => m0f::Op0fE6,
+        (1, 0xe7) => m0f::Op0fE7,
+        (1, 0xe8) => m0f::Op0fE8,
+        (1, 0xe9) => m0f::Op0fE9,
+        (1, 0xea) => m0f::Op0fEA,
+        (1, 0xeb) => m0f::Op0fEB,
+        (1, 0xec) => m0f::Op0fEC,
+        (1, 0xed) => m0f::Op0fED,
+        (1, 0xee) => m0f::Op0fEE,
+        (1, 0xef) => m0f::Op0fEF,
+        (1, 0xf1) => m0f::Op0fF1,
+        (1, 0xf2) => m0f::Op0fF2,
+        (1, 0xf3) => m0f::Op0fF3,
+        (1, 0xf4) => m0f::Op0fF4,
+        (1, 0xf5) => m0f::Op0fF5,
+        (1, 0xf6) => m0f::Op0fF6,
+        (1, 0xf7) => m0f::Op0fF7,
+        (1, 0xf8) => m0f::Op0fF8,
+        (1, 0xf9) => m0f::Op0fF9,
+        (1, 0xfa) => m0f::Op0fFA,
+        (1, 0xfb) => m0f::Op0fFB,
+        (1, 0xfc) => m0f::Op0fFC,
+        (1, 0xfd) => m0f::Op0fFD,
+        (1, 0xfe) => m0f::Op0fFE,
         (1, 0xff) => m0f::Op0fFF,
+        (2, 0x00) => m0f38::Op0f3800,
+        (2, 0x01) => m0f38::Op0f3801,
+        (2, 0x02) => m0f38::Op0f3802,
+        (2, 0x03) => m0f38::Op0f3803,
+        (2, 0x04) => m0f38::Op0f3804,
+        (2, 0x05) => m0f38::Op0f3805,
+        (2, 0x06) => m0f38::Op0f3806,
+        (2, 0x07) => m0f38::Op0f3807,
+        (2, 0x08) => m0f38::Op0f3808,
+        (2, 0x09) => m0f38::Op0f3809,
+        (2, 0x0a) => m0f38::Op0f380A,
+        (2, 0x0b) => m0f38::Op0f380B,
         (2, 0x0c) => m0f38::Op0f380C,
         (2, 0x0d) => m0f38::Op0f380D,
         (2, 0x0e) => m0f38::Op0f380E,
         (2, 0x0f) => m0f38::Op0f380F,
+        (2, 0x10) => m0f38::Op0f3810,
         (2, 0x11) => m0f38::Op0f3811,
         (2, 0x12) => m0f38::Op0f3812,
         (2, 0x13) => m0f38::Op0f3813,
+        (2, 0x14) => m0f38::Op0f3814,
+        (2, 0x15) => m0f38::Op0f3815,
         (2, 0x16) => m0f38::Op0f3816,
+        (2, 0x17) => m0f38::Op0f3817,
         (2, 0x18) => m0f38::Op0f3818,
         (2, 0x19) => m0f38::Op0f3819,
         (2, 0x1a) => m0f38::Op0f381A,
         (2, 0x1b) => m0f38::Op0f381B,
+        (2, 0x1c) => m0f38::Op0f381C,
+        (2, 0x1d) => m0f38::Op0f381D,
+        (2, 0x1e) => m0f38::Op0f381E,
         (2, 0x1f) => m0f38::Op0f381F,
+        (2, 0x20) => m0f38::Op0f3820,
+        (2, 0x21) => m0f38::Op0f3821,
+        (2, 0x22) => m0f38::Op0f3822,
+        (2, 0x23) => m0f38::Op0f3823,
+        (2, 0x24) => m0f38::Op0f3824,
+        (2, 0x25) => m0f38::Op0f3825,
         (2, 0x26) => m0f38::Op0f3826,
         (2, 0x27) => m0f38::Op0f3827,
+        (2, 0x28) => m0f38::Op0f3828,
+        (2, 0x29) => m0f38::Op0f3829,
+        (2, 0x2a) => m0f38::Op0f382A,
+        (2, 0x2b) => m0f38::Op0f382B,
         (2, 0x2c) => m0f38::Op0f382C,
         (2, 0x2d) => m0f38::Op0f382D,
         (2, 0x2e) => m0f38::Op0f382E,
         (2, 0x2f) => m0f38::Op0f382F,
+        (2, 0x30) => m0f38::Op0f3830,
+        (2, 0x31) => m0f38::Op0f3831,
+        (2, 0x32) => m0f38::Op0f3832,
+        (2, 0x33) => m0f38::Op0f3833,
+        (2, 0x34) => m0f38::Op0f3834,
+        (2, 0x35) => m0f38::Op0f3835,
         (2, 0x36) => m0f38::Op0f3836,
+        (2, 0x37) => m0f38::Op0f3837,
+        (2, 0x38) => m0f38::Op0f3838,
+        (2, 0x39) => m0f38::Op0f3839,
+        (2, 0x3a) => m0f38::Op0f383A,
+        (2, 0x3b) => m0f38::Op0f383B,
+        (2, 0x3c) => m0f38::Op0f383C,
+        (2, 0x3d) => m0f38::Op0f383D,
+        (2, 0x3e) => m0f38::Op0f383E,
+        (2, 0x3f) => m0f38::Op0f383F,
+        (2, 0x40) => m0f38::Op0f3840,
+        (2, 0x41) => m0f38::Op0f3841,
         (2, 0x42) => m0f38::Op0f3842,
         (2, 0x43) => m0f38::Op0f3843,
         (2, 0x44) => m0f38::Op0f3844,
@@ -1960,7 +2495,14 @@ pub(super) fn template(map: u8, code: u8) -> Option<super::GenFn> {
         (2, 0xc5) => m0f38::Op0f38C5,
         (2, 0xc6) => m0f38::Op0f38C6,
         (2, 0xc7) => m0f38::Op0f38C7,
+        (2, 0xc8) => m0f38::Op0f38C8,
+        (2, 0xc9) => m0f38::Op0f38C9,
+        (2, 0xca) => m0f38::Op0f38CA,
+        (2, 0xcb) => m0f38::Op0f38CB,
+        (2, 0xcc) => m0f38::Op0f38CC,
+        (2, 0xcd) => m0f38::Op0f38CD,
         (2, 0xce) => m0f38::Op0f38CE,
+        (2, 0xcf) => m0f38::Op0f38CF,
         (2, 0xd0) => m0f38::Op0f38D0,
         (2, 0xd1) => m0f38::Op0f38D1,
         (2, 0xd2) => m0f38::Op0f38D2,
@@ -2012,10 +2554,19 @@ pub(super) fn template(map: u8, code: u8) -> Option<super::GenFn> {
         (3, 0x05) => m0f3a::Op0f3a05,
         (3, 0x06) => m0f3a::Op0f3a06,
         (3, 0x07) => m0f3a::Op0f3a07,
+        (3, 0x08) => m0f3a::Op0f3a08,
+        (3, 0x09) => m0f3a::Op0f3a09,
+        (3, 0x0a) => m0f3a::Op0f3a0A,
+        (3, 0x0b) => m0f3a::Op0f3a0B,
+        (3, 0x0c) => m0f3a::Op0f3a0C,
+        (3, 0x0d) => m0f3a::Op0f3a0D,
+        (3, 0x0e) => m0f3a::Op0f3a0E,
+        (3, 0x0f) => m0f3a::Op0f3a0F,
         (3, 0x10) => m0f3a::Op0f3a10,
         (3, 0x11) => m0f3a::Op0f3a11,
         (3, 0x12) => m0f3a::Op0f3a12,
         (3, 0x13) => m0f3a::Op0f3a13,
+        (3, 0x16) => m0f3a::Op0f3a16,
         (3, 0x18) => m0f3a::Op0f3a18,
         (3, 0x19) => m0f3a::Op0f3a19,
         (3, 0x1a) => m0f3a::Op0f3a1A,
@@ -2053,6 +2604,8 @@ pub(super) fn template(map: u8, code: u8) -> Option<super::GenFn> {
         (3, 0x3d) => m0f3a::Op0f3a3D,
         (3, 0x3e) => m0f3a::Op0f3a3E,
         (3, 0x3f) => m0f3a::Op0f3a3F,
+        (3, 0x40) => m0f3a::Op0f3a40,
+        (3, 0x41) => m0f3a::Op0f3a41,
         (3, 0x43) => m0f3a::Op0f3a43,
         (3, 0x45) => m0f3a::Op0f3a45,
         (3, 0x46) => m0f3a::Op0f3a46,
@@ -2185,7 +2738,9 @@ pub(super) fn template(map: u8, code: u8) -> Option<super::GenFn> {
         (3, 0xc9) => m0f3a::Op0f3aC9,
         (3, 0xca) => m0f3a::Op0f3aCA,
         (3, 0xcb) => m0f3a::Op0f3aCB,
+        (3, 0xcc) => m0f3a::Op0f3aCC,
         (3, 0xcd) => m0f3a::Op0f3aCD,
+        (3, 0xce) => m0f3a::Op0f3aCE,
         (3, 0xd0) => m0f3a::Op0f3aD0,
         (3, 0xd1) => m0f3a::Op0f3aD1,
         (3, 0xd2) => m0f3a::Op0f3aD2,

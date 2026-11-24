@@ -1,4 +1,4 @@
-# Opcodes without a template: 738 of 994 generate.
+# Opcodes without a template: 923 of 994 generate.
 Op6C: signature mismatch zeros []
 Op6D: signature mismatch zeros []
 Op6E: signature mismatch zeros []
@@ -22,14 +22,6 @@ OpCA: signature mismatch zero_extend [Bits]
 OpCB: signature mismatch zero_extend [Bits]
 OpCF: unconfigured register LDTR_limit
 OpD7: signature mismatch zero_extend [Bits]
-OpD8: unconfigured register x87_sw
-OpD9: unconfigured register x87_sw
-OpDA: unconfigured register x87_sw
-OpDB: unconfigured register x87_sw
-OpDC: unconfigured register x87_sw
-OpDD: unconfigured register x87_sw
-OpDE: unconfigured register x87_sw
-OpDF: unconfigured register x87_sw
 OpE4: signature mismatch zeros []
 OpE5: signature mismatch zeros []
 OpE6: signature mismatch zeros []
@@ -39,219 +31,42 @@ OpED: signature mismatch zeros []
 OpEE: signature mismatch zeros []
 OpEF: signature mismatch zeros []
 Op0f00: unconfigured register LDTR
-Op0f01: unconfigured register x87_cw
+Op0f01: signature mismatch zeros []
 Op0f02: unconfigured register LDTR_base
 Op0f03: unconfigured register LDTR_base
 Op0f05: no definition for __syscall
 Op0f07: no definition for __rdmsr
-Op0f10: unconfigured register ZMM
-Op0f11: unconfigured register ZMM
-Op0f12: no overload of v for [Struct("MemRef")]
-Op0f13: unconfigured register ZMM
-Op0f14: no definition for __stmxcsr
-Op0f15: no definition for __stmxcsr
-Op0f16: no overload of v for [Struct("MemRef")]
-Op0f17: unconfigured register ZMM
 Op0f20: unconfigured register CR2
 Op0f22: unconfigured register SegCache
-Op0f28: unconfigured register ZMM
-Op0f29: unconfigured register ZMM
-Op0f2A: no definition for __int64_to_f32
-Op0f2B: unconfigured register ZMM
-Op0f2C: no definition for __f32_to_int64_trunc
-Op0f2D: no definition for __f32_to_int64
-Op0f2E: unconfigured register ZMM
-Op0f2F: unconfigured register ZMM
 Op0f30: unconfigured register SegCache
 Op0f31: no definition for __rdtsc
 Op0f32: no definition for __rdmsr
 Op0f34: no definition for __rdmsr
 Op0f35: no definition for __rdmsr
-Op0f50: unconfigured register ZMM
-Op0f51: no definition for __stmxcsr
-Op0f52: no definition for __stmxcsr
-Op0f53: no definition for __stmxcsr
-Op0f54: no definition for __stmxcsr
-Op0f55: no definition for __stmxcsr
-Op0f56: no definition for __stmxcsr
-Op0f57: no definition for __stmxcsr
-Op0f58: no definition for __stmxcsr
-Op0f59: no definition for __stmxcsr
-Op0f5A: no definition for __stmxcsr
-Op0f5B: no definition for __stmxcsr
-Op0f5C: no definition for __stmxcsr
-Op0f5D: no definition for __stmxcsr
-Op0f5E: no definition for __stmxcsr
-Op0f5F: no definition for __stmxcsr
-Op0f60: unconfigured register x87_ST
-Op0f61: unconfigured register x87_ST
-Op0f62: unconfigured register x87_ST
-Op0f63: unconfigured register x87_ST
-Op0f64: unconfigured register x87_ST
-Op0f65: unconfigured register x87_ST
-Op0f66: unconfigured register x87_ST
-Op0f67: unconfigured register x87_ST
-Op0f68: unconfigured register x87_ST
-Op0f69: unconfigured register x87_ST
-Op0f6A: unconfigured register x87_ST
-Op0f6B: unconfigured register x87_ST
-Op0f6C: no definition for __stmxcsr
-Op0f6D: no definition for __stmxcsr
-Op0f6E: unconfigured register x87_ST
-Op0f6F: unconfigured register x87_ST
-Op0f70: unconfigured register x87_ST
-Op0f71: unconfigured register x87_ST
-Op0f72: unconfigured register x87_ST
-Op0f73: unconfigured register x87_ST
-Op0f74: unconfigured register x87_ST
-Op0f75: unconfigured register x87_ST
-Op0f76: unconfigured register x87_ST
-Op0f78: unconfigured register ZMM
-Op0f79: unconfigured register ZMM
-Op0f7C: no definition for __stmxcsr
-Op0f7D: no definition for __stmxcsr
-Op0f7E: unconfigured register x87_ST
-Op0f7F: unconfigured register x87_ST
+Op0f52: extract from Unit
+Op0f53: extract from Unit
 Op0fA2: unconfigured register xsave_comp_size
-Op0fAE: unconfigured register x87_sw
 Op0fB2: no overload of read_mem for [Struct("MemRef")]
 Op0fB4: no overload of read_mem for [Struct("MemRef")]
 Op0fB5: no overload of read_mem for [Struct("MemRef")]
-Op0fC2: no definition for __stmxcsr
-Op0fC4: unconfigured register x87_ST
-Op0fC5: unconfigured register x87_ST
-Op0fC6: no definition for __stmxcsr
-Op0fC7: unconfigured register x87_sw
-Op0fD0: no definition for __stmxcsr
-Op0fD1: unconfigured register x87_ST
-Op0fD2: unconfigured register x87_ST
-Op0fD3: unconfigured register x87_ST
-Op0fD4: unconfigured register x87_ST
-Op0fD5: unconfigured register x87_ST
-Op0fD6: unconfigured register ZMM
-Op0fD7: unconfigured register x87_ST
-Op0fD8: unconfigured register x87_ST
-Op0fD9: unconfigured register x87_ST
-Op0fDA: unconfigured register x87_ST
-Op0fDB: unconfigured register x87_ST
-Op0fDC: unconfigured register x87_ST
-Op0fDD: unconfigured register x87_ST
-Op0fDE: unconfigured register x87_ST
-Op0fDF: unconfigured register x87_ST
-Op0fE0: unconfigured register x87_ST
-Op0fE1: unconfigured register x87_ST
-Op0fE2: unconfigured register x87_ST
-Op0fE3: unconfigured register x87_ST
-Op0fE4: unconfigured register x87_ST
-Op0fE5: unconfigured register x87_ST
-Op0fE6: no definition for __int32_to_f64
-Op0fE7: unconfigured register x87_ST
-Op0fE8: unconfigured register x87_ST
-Op0fE9: unconfigured register x87_ST
-Op0fEA: unconfigured register x87_ST
-Op0fEB: unconfigured register x87_ST
-Op0fEC: unconfigured register x87_ST
-Op0fED: unconfigured register x87_ST
-Op0fEE: unconfigured register x87_ST
-Op0fEF: unconfigured register x87_ST
 Op0fF0: no overload of rm_mem for [Union]
-Op0fF1: unconfigured register x87_ST
-Op0fF2: unconfigured register x87_ST
-Op0fF3: unconfigured register x87_ST
-Op0fF4: unconfigured register x87_ST
-Op0fF5: unconfigured register x87_ST
-Op0fF6: unconfigured register x87_ST
-Op0fF7: unconfigured register x87_ST
-Op0fF8: unconfigured register x87_ST
-Op0fF9: unconfigured register x87_ST
-Op0fFA: unconfigured register x87_ST
-Op0fFB: unconfigured register x87_ST
-Op0fFC: unconfigured register x87_ST
-Op0fFD: unconfigured register x87_ST
-Op0fFE: unconfigured register x87_ST
-Op0f3800: unconfigured register x87_ST
-Op0f3801: unconfigured register x87_ST
-Op0f3802: unconfigured register x87_ST
-Op0f3803: unconfigured register x87_ST
-Op0f3804: unconfigured register x87_ST
-Op0f3805: unconfigured register x87_ST
-Op0f3806: unconfigured register x87_ST
-Op0f3807: unconfigured register x87_ST
-Op0f3808: unconfigured register x87_ST
-Op0f3809: unconfigured register x87_ST
-Op0f380A: unconfigured register x87_ST
-Op0f380B: unconfigured register x87_ST
-Op0f3810: no definition for __stmxcsr
-Op0f3814: no definition for __stmxcsr
-Op0f3815: no definition for __stmxcsr
-Op0f3817: no definition for __stmxcsr
-Op0f381C: unconfigured register x87_ST
-Op0f381D: unconfigured register x87_ST
-Op0f381E: unconfigured register x87_ST
-Op0f3820: signature mismatch packed_widen_unop [Enum("PackedWidenOp"), Int, Int, Bits]
-Op0f3821: signature mismatch packed_widen_unop [Enum("PackedWidenOp"), Int, Int, Bits]
-Op0f3822: signature mismatch packed_widen_unop [Enum("PackedWidenOp"), Int, Int, Bits]
-Op0f3823: signature mismatch packed_widen_unop [Enum("PackedWidenOp"), Int, Int, Bits]
-Op0f3824: signature mismatch packed_widen_unop [Enum("PackedWidenOp"), Int, Int, Bits]
-Op0f3825: signature mismatch packed_widen_unop [Enum("PackedWidenOp"), Int, Int, Bits]
-Op0f3828: no definition for __stmxcsr
-Op0f3829: no definition for __stmxcsr
-Op0f382A: unconfigured register ZMM
-Op0f382B: no definition for __stmxcsr
-Op0f3830: signature mismatch packed_widen_unop [Enum("PackedWidenOp"), Int, Int, Bits]
-Op0f3831: signature mismatch packed_widen_unop [Enum("PackedWidenOp"), Int, Int, Bits]
-Op0f3832: signature mismatch packed_widen_unop [Enum("PackedWidenOp"), Int, Int, Bits]
-Op0f3833: signature mismatch packed_widen_unop [Enum("PackedWidenOp"), Int, Int, Bits]
-Op0f3834: signature mismatch packed_widen_unop [Enum("PackedWidenOp"), Int, Int, Bits]
-Op0f3835: signature mismatch packed_widen_unop [Enum("PackedWidenOp"), Int, Int, Bits]
-Op0f3837: no definition for __stmxcsr
-Op0f3838: no definition for __stmxcsr
-Op0f3839: no definition for __stmxcsr
-Op0f383A: no definition for __stmxcsr
-Op0f383B: no definition for __stmxcsr
-Op0f383C: no definition for __stmxcsr
-Op0f383D: no definition for __stmxcsr
-Op0f383E: no definition for __stmxcsr
-Op0f383F: no definition for __stmxcsr
-Op0f3840: no definition for __stmxcsr
-Op0f3841: no definition for __stmxcsr
 Op0f3882: no definition for __tlb_flush
-Op0f38C8: no definition for __stmxcsr
-Op0f38C9: no definition for __stmxcsr
-Op0f38CA: no definition for __stmxcsr
-Op0f38CB: no definition for __stmxcsr
-Op0f38CC: no definition for __stmxcsr
-Op0f38CD: no definition for __stmxcsr
-Op0f38CF: no definition for __stmxcsr
-Op0f38DB: no definition for __stmxcsr
-Op0f38DC: no definition for __stmxcsr
-Op0f38DD: no definition for __stmxcsr
-Op0f38DE: no definition for __stmxcsr
-Op0f38DF: no definition for __stmxcsr
-Op0f3a08: no definition for __stmxcsr
-Op0f3a09: no definition for __stmxcsr
-Op0f3a0A: unconfigured register ZMM
-Op0f3a0B: unconfigured register ZMM
-Op0f3a0C: no definition for __stmxcsr
-Op0f3a0D: no definition for __stmxcsr
-Op0f3a0E: no definition for __stmxcsr
-Op0f3a0F: unconfigured register x87_ST
-Op0f3a14: unconfigured register ZMM
-Op0f3a15: unconfigured register ZMM
-Op0f3a16: unconfigured register ZMM
-Op0f3a17: unconfigured register ZMM
-Op0f3a20: unconfigured register ZMM
-Op0f3a21: unconfigured register ZMM
-Op0f3a22: unconfigured register ZMM
-Op0f3a40: no definition for __stmxcsr
-Op0f3a41: no definition for __stmxcsr
-Op0f3a42: no definition for __stmxcsr
-Op0f3a44: no definition for __stmxcsr
-Op0f3a60: unconfigured register ZMM
-Op0f3a61: unconfigured register ZMM
-Op0f3a62: unconfigured register ZMM
-Op0f3a63: unconfigured register ZMM
-Op0f3aCC: no definition for __stmxcsr
-Op0f3aCE: no definition for __stmxcsr
-Op0f3aCF: no definition for __stmxcsr
-Op0f3aDF: no definition for __stmxcsr
+Op0f38DB: AESIMC: the unrolled InvMixColumns overflows rustc's stack (a runtime intrinsic's work)
+Op0f38DC: AES rounds: the model's bit-by-bit S-box and MixColumns unroll to some 60,000 lines (a runtime intrinsic's work)
+Op0f38DD: AES rounds: the model's bit-by-bit S-box and MixColumns unroll to some 60,000 lines (a runtime intrinsic's work)
+Op0f38DE: AES rounds: the model's bit-by-bit S-box and MixColumns unroll to some 60,000 lines (a runtime intrinsic's work)
+Op0f38DF: AES rounds: the model's bit-by-bit S-box and MixColumns unroll to some 60,000 lines (a runtime intrinsic's work)
+Op0f3a14: wide shift by a non-concrete amount
+Op0f3a15: wide shift by a non-concrete amount
+Op0f3a17: wide shift by a non-concrete amount
+Op0f3a20: signature mismatch zero_extend [Bits]
+Op0f3a21: symbolic slice width
+Op0f3a22: signature mismatch zero_extend [Bits]
+Op0f3a42: symbolic slice width
+Op0f3a44: signature mismatch zero_extend [Bits]
+Op0f3a60: symbolic slice width
+Op0f3a61: symbolic slice width
+Op0f3a62: symbolic slice width
+Op0f3a63: symbolic slice width
+Op0f3aCF: GF2P8AFFINEINVQB: the field inverse unrolls past any useful template size
+Op0f3aDF: AES rounds: the model's bit-by-bit S-box and MixColumns unroll to some 60,000 lines (a runtime intrinsic's work)

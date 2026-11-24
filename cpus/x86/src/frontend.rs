@@ -95,6 +95,9 @@ impl Frontend for X86 {
             r if (regs::ST0.0..regs::FCW.0).contains(&r.0) => {
                 format!("c->st[{}]", base(regs::ST0))
             }
+            r if (regs::YMMH0.0..regs::YMMH0.0 + 8).contains(&r.0) => {
+                format!("c->ymmh[{}]", base(regs::YMMH0))
+            }
             regs::IF => "c->if_".into(),
             _ => format!("c->{}", regs::DECLS[reg.index()].name),
         })
@@ -113,6 +116,10 @@ impl Frontend for X86 {
                 format!(
                     "rl_x86_strv(mem, (uint32_t)({spec}), (uint32_t)({esi}), (uint32_t)({edi}), (uint32_t)({n}), (uint32_t)({eax}), (uint32_t)({df}))"
                 )
+            }
+            (n, a) if crate::lift::fp::by_name(n).is_some_and(|f| f.args + 1 == a.len()) => {
+                let a: Vec<String> = a.iter().map(|x| format!("(rl_u128)({x})")).collect();
+                format!("rl_x86_{}({})", &n[4..], a.join(", "))
             }
             _ => return None,
         })
@@ -192,6 +199,7 @@ mod tests {
         assert_eq!(f.home(regs::xmm(7)), Home::Field("c->xmm[7]".into()));
         assert_eq!(f.home(regs::MXCSR), Home::Field("c->mxcsr".into()));
         assert_eq!(f.home(regs::st(3)), Home::Field("c->st[3]".into()));
+        assert_eq!(f.home(regs::ymmh(5)), Home::Field("c->ymmh[5]".into()));
         assert_eq!(f.home(regs::FTW), Home::Field("c->ftw".into()));
         for i in 0..f.regs().len() {
             let Home::Field(h) = f.home(Reg(i as u16)) else {

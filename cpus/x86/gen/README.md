@@ -55,3 +55,13 @@ empty REX, and memory operands are RIP-relative, `[r12 + r9 * 2]` and
     relift-cpu-x86-gen kat64 "$DIR/lib" "$DIR/sail-x86/model" ./kat-runner64 cpus/x86/tests/kat64
 
 `cpus/x86/tests/kat64.rs` and `relift/tests/emit_x64.rs` check them.
+
+The MMX, SSE and x87 vectors are `tests/kat-fp/<class>.txt`, from
+`kat/runner-fp.c`, which also loads and stores the x87, MMX and SSE state
+(FXRSTOR, FXSAVE, FNSTENV); the line format is in `src/kat_fp.rs`.
+
+    zig cc -target x86-linux-musl -O2 -static -o kat-runner-fp cpus/x86/gen/kat/runner-fp.c
+    relift-cpu-x86-gen kat-fp "$DIR/lib" "$DIR/sail-x86/model" ./kat-runner-fp cpus/x86/tests/kat-fp
+
+`cpus/x86/tests/kat_fp.rs` runs them in the reference interpreter and
+`relift/tests/emit_x86_fp.rs` as emitted C.

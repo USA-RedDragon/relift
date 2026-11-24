@@ -8,6 +8,8 @@
 //! relift-cpu-x86-gen try SAIL_LIB MODEL_DIR OPCODE...
 //! relift-cpu-x86-gen gen SAIL_LIB MODEL_DIR
 //! relift-cpu-x86-gen gen64 SAIL_LIB MODEL_DIR
+//! relift-cpu-x86-gen gen-all SAIL_LIB MODEL_DIR OUT_DIR MISSING_TXT
+//! relift-cpu-x86-gen kat|kat-fp SAIL_LIB MODEL_DIR RUNNER OUT_DIR
 //! ```
 //!
 //! A command with the suffix `64` (`gen64`, `try64`, `missing64`,
@@ -22,6 +24,7 @@
 mod cut;
 mod kat;
 mod kat64;
+mod kat_fp;
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -139,10 +142,39 @@ fn load(lib: &str, dir: &str) -> Result<Model, String> {
     Ok(m)
 }
 
+/// Opcodes the generator does not try, and why.
+const SKIPPED: &[(Map, u8, &str)] = &[
+    (
+        Map::M0f3a,
+        0xCF,
+        "GF2P8AFFINEINVQB: the field inverse unrolls past any useful template size",
+    ),
+    (
+        Map::M0f38,
+        0xDB,
+        "AESIMC: the unrolled InvMixColumns overflows rustc's stack (a runtime intrinsic's work)",
+    ),
+    (Map::M0f38, 0xDC, AES),
+    (Map::M0f38, 0xDD, AES),
+    (Map::M0f38, 0xDE, AES),
+    (Map::M0f38, 0xDF, AES),
+    (Map::M0f3a, 0xDF, AES),
+];
+
+/// Why the AES rounds are skipped.
+const AES: &str = "AES rounds: the model's bit-by-bit S-box and MixColumns unroll to some 60,000 lines (a runtime intrinsic's work)";
+
 fn one(m: &Model, o: &Op) -> Result<stage::Template, String> {
+    if let Some((_, _, why)) = SKIPPED
+        .iter()
+        .find(|(mp, c, _)| *mp == o.map && *c == o.code)
+    {
+        return Err((*why).to_string());
+    }
     MAP.with(|c| c.set(o.map));
     cut::OPNAME.with(|n| *n.borrow_mut() = o.name());
-    stage::template::<X86>(m, o)
+    let t = stage::template::<X86>(m, o)?;
+    Ok(t)
 }
 
 /// The output files: the module with the dispatch, and one per map.
@@ -182,6 +214,24 @@ fn generate(m: &Model, class: &str) -> Result<String, String> {
         ok.len(),
         ok.len() + bad.len()
     );
+    Ok(render(&ok, class))
+}
+
+/// The `missing.txt` text of the failures.
+fn missing(ok: usize, bad: &[String]) -> String {
+    let mut out = format!(
+        "# Opcodes without a template: {ok} of {} generate.\n",
+        ok + bad.len()
+    );
+    for l in bad {
+        out.push_str(l);
+        out.push('\n');
+    }
+    out
+}
+
+/// Output file `class` of the generated templates `ok`.
+fn render(ok: &[(Op, String)], class: &str) -> String {
     let long = MODE.with(std::cell::Cell::get) == Mode::Long;
     let mut out = String::from(HEADER);
     if long {
@@ -193,14 +243,14 @@ fn generate(m: &Model, class: &str) -> Result<String, String> {
             let _ = writeln!(out, "mod {c};");
         }
         out.push_str("\n/// The templates.\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum Encoding {\n");
-        for (o, _) in &ok {
+        for (o, _) in ok {
             let _ = writeln!(out, "    /// `{}`.\n    {},", o.name(), o.name());
         }
         out.push_str(
             "}\n\n/// The template of `code` in map `map` (0 one-byte, 1 0F, 2 0F 38, 3 0F 3A).\n",
         );
         out.push_str("pub(super) fn template(map: u8, code: u8) -> Option<super::GenFn> {\n    Some(match (map, code) {\n");
-        for (o, _) in &ok {
+        for (o, _) in ok {
             let _ = writeln!(
                 out,
                 "        ({}, {:#04x}) => {}::{},",
@@ -211,15 +261,15 @@ fn generate(m: &Model, class: &str) -> Result<String, String> {
             );
         }
         out.push_str("        _ => return None,\n    })\n}\n");
-        return Ok(out);
+        return out;
     }
-    out.push_str("\nuse relift_ir::{BinOp, Builder, CmpOp, UnOp, Width};\n\nuse super::Encoding;\nuse crate::lift::rt::{self, LiftError, St, Target};\n");
+    out.push_str("\nuse relift_ir::{BinOp, Builder, CmpOp, Order, UnOp, Width};\n\nuse super::Encoding;\nuse crate::lift::rt::{self, LiftError, St, Target};\n");
     out.push_str(if long {
         "use crate::regs64 as regs;\n\n"
     } else {
         "use crate::regs;\n\n"
     });
-    for (o, code) in &ok {
+    for (o, code) in ok {
         if class_of(o.map) == class {
             let mut code = code.replace("st: &mut St)", "st: &mut St<'_>)");
             if long {
@@ -234,7 +284,7 @@ fn generate(m: &Model, class: &str) -> Result<String, String> {
             out.push('\n');
         }
     }
-    Ok(out)
+    out
 }
 
 fn main() -> ExitCode {
@@ -300,7 +350,7 @@ fn main() -> ExitCode {
                 }
             }
         }
-        "kat" => {
+        "kat" | "kat-fp" => {
             let (Some(runner), Some(dir)) = (args.get(4), args.get(5)) else {
                 return usage();
             };
@@ -315,6 +365,24 @@ fn main() -> ExitCode {
                     .filter(|l| !matches!(l.block.exit.flow, relift_ir::Flow::Trap(_)))
                     .map(|l| l.len as usize)
             };
+            if cmd == "kat-fp" {
+                for class in kat_fp::CLASSES {
+                    match kat_fp::run(runner, class, &len_of) {
+                        Ok(text) => {
+                            let p = Path::new(dir).join(format!("{class}.txt"));
+                            if let Err(e) = relift_cache::write_if_changed(&p, text.as_bytes()) {
+                                eprintln!("{}: {e}", p.display());
+                                return ExitCode::FAILURE;
+                            }
+                        }
+                        Err(e) => {
+                            eprintln!("{class}: {e}");
+                            return ExitCode::FAILURE;
+                        }
+                    }
+                }
+                return ExitCode::SUCCESS;
+            }
             let classes = if long { kat64::CLASSES } else { kat::CLASSES };
             for class in classes {
                 let text = if long {
@@ -340,13 +408,31 @@ fn main() -> ExitCode {
         }
         "missing" => {
             let (ok, bad) = all(&m);
-            println!(
-                "# Opcodes without a template: {} of {} generate.",
+            print!("{}", missing(ok.len(), &bad));
+            ExitCode::SUCCESS
+        }
+        "gen-all" => {
+            let (Some(out), Some(miss)) = (args.get(4), args.get(5)) else {
+                return usage();
+            };
+            let (ok, bad) = all(&m);
+            eprintln!(
+                "{} of {} templates generated",
                 ok.len(),
                 ok.len() + bad.len()
             );
-            for l in bad {
-                println!("{l}");
+            for class in CLASSES {
+                let p = Path::new(out).join(format!("{class}.rs"));
+                if let Err(e) = relift_cache::write_if_changed(&p, render(&ok, class).as_bytes()) {
+                    eprintln!("{}: {e}", p.display());
+                    return ExitCode::FAILURE;
+                }
+            }
+            if let Err(e) =
+                relift_cache::write_if_changed(Path::new(miss), missing(ok.len(), &bad).as_bytes())
+            {
+                eprintln!("{miss}: {e}");
+                return ExitCode::FAILURE;
             }
             ExitCode::SUCCESS
         }

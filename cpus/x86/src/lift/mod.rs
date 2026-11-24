@@ -11,6 +11,7 @@
 //! after the instruction. In 64-bit mode the address is RIP, 64 bits, and
 //! `SYSCALL` traps with [`TRAP_SYSCALL`].
 
+pub mod fp;
 mod generated;
 mod generated64;
 mod hand;
@@ -18,7 +19,7 @@ pub mod rt;
 
 use core::fmt;
 
-use relift_ir::{Block, Builder, Exit, Flow, Next, Reg, Width};
+use relift_ir::{Block, Builder, CmpOp, Exit, Flow, Next, Reg, Width};
 
 use crate::decode::{DecodeError, Map, Mode, head_in, word};
 use crate::{regs, regs64};
@@ -45,6 +46,13 @@ pub const TRAP_SYSENTER: u32 = 0x300;
 /// the return address and R11 RFLAGS before the guest layer sees it, as
 /// the instruction does.
 pub const TRAP_SYSCALL: u32 = 0x301;
+
+/// The guard code of an instruction with floating-point operations run while
+/// MXCSR (for SSE) or the x87 control word unmasks an exception: the block
+/// starts with this guard, as an exception raised in the middle would have
+/// to undo the effects before it; relift does not lift unmasked
+/// floating-point exceptions yet, and the runtime stops there.
+pub const TRAP_FP_UNMASKED: u32 = 0x302;
 
 /// The intrinsic every trap block calls first: `x86.eip(eip)` records the
 /// EIP the trap reports (at the instruction for a fault, after it for
@@ -203,15 +211,18 @@ pub fn lift_in(bytes: &[u8], pc: u64, mode: Mode) -> Result<Lifted, LiftError> {
         None => generated::template(map as u8, h.opcode())
             .ok_or(LiftError::NoTemplate(map, h.opcode()))?,
     };
-    let run = |len: Option<usize>| {
+    let run = |len: Option<usize>, units: u8| {
         let mut b = builder(mode, pc);
+        if units != 0 {
+            fp_guard(&mut b, mode, units);
+        }
         let mut st = match len {
             Some(n) => St::with_len(bytes, h, pc, n),
             None => St::new(bytes, h, pc),
         };
         template(h.word, &mut b, &mut st).map(|()| (b, st))
     };
-    let (mut b, mut st) = match run(None) {
+    let (mut b, mut st) = match run(None, 0) {
         Ok(x) => x,
         Err(LiftError::Undefined(_) | LiftError::Undefined64(_)) => {
             return Ok(trap_ud(mode, pc, h.after_opcode));
@@ -221,8 +232,12 @@ pub fn lift_in(bytes: &[u8], pc: u64, mode: Mode) -> Result<Lifted, LiftError> {
     if let Some(used) = st.rip_relative() {
         let len = st.finish_len();
         if len != used {
-            (b, st) = run(Some(len))?;
+            (b, st) = run(Some(len), 0)?;
         }
+    }
+    if st.fp_units != 0 {
+        let len = st.rip_relative().map(|_| st.finish_len());
+        (b, st) = run(len, st.fp_units)?;
     }
     let fin = st.finish(&mut b).map_err(LiftError::Inexpressible)?;
     let after = at(fin.len);
@@ -392,6 +407,28 @@ fn trap(mode: Mode, pc: u64, len: u32, eip_at: u64, code: u32) -> Lifted {
         },
     );
     Lifted { block, len }
+}
+
+/// The guard of [`TRAP_FP_UNMASKED`] for the units `units` uses (bit 0
+/// SSE, bit 1 x87).
+fn fp_guard(b: &mut Builder, mode: Mode, units: u8) {
+    let (mxcsr, fcw) = match mode {
+        Mode::Protected => (regs::MXCSR, regs::FCW),
+        Mode::Long => (crate::regs64::MXCSR, crate::regs64::FCW),
+    };
+    let mut cond = b.konst(Width::W1, 0);
+    for (bit, reg, mask) in [(1u8, mxcsr, 0x1F80u128), (2, fcw, 0x3F)] {
+        if units & bit == 0 {
+            continue;
+        }
+        let v = b.get(reg);
+        let w = b.width(v);
+        let m = b.konst(w, mask);
+        let masked = b.and(v, m);
+        let open = b.cmp(CmpOp::Ne, masked, m);
+        cond = b.or(cond, open);
+    }
+    b.guard(cond, TRAP_FP_UNMASKED);
 }
 
 /// Calls [`EIP`] with `at`, 32 bits in 32-bit code and 64 in 64-bit mode.
