@@ -1,0 +1,8 @@
+add5(10) = 15
+add7(10) = 17
+sum of sums 1..100 = 171700
+rewritten in place 1: 101
+rewritten in place 2: 201
+rewritten in place 3: 301
+tail(20, triple) = 60
+read(2) code add9(1) = 10

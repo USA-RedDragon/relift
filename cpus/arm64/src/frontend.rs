@@ -1,7 +1,7 @@
 //! The A64 [`Frontend`]: lifting through [`crate::lift`] and the A64 half of
 //! the lifted-code ABI (`runtime/cpus/arm64/include/relift/arm64/abi.h`).
 
-use relift_guest::{Frontend, Home, LiftFailure, ReturnLink, WasmIntrinsic};
+use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure, ReturnLink, WasmIntrinsic};
 use relift_ir::{Block, CryptoOp, FpOp, FpRound, Reg, RegFile, Width};
 
 use crate::cpu::Cpu;
@@ -14,6 +14,56 @@ const CTR_EL0: u128 = 0x8444_c004;
 const DCZID_EL0: u128 = 0x4;
 /// The `DC ZVA` block size, `RL_DC_ZVA_BYTES` in `abi.h`.
 const DC_ZVA_BYTES: u32 = 64;
+
+/// An [`IntrinsicSig`].
+const fn sig(name: &'static str, args: usize, result: bool) -> IntrinsicSig {
+    IntrinsicSig { name, args, result }
+}
+
+/// Every intrinsic an A64 block may call.
+static INTRINSICS: &[IntrinsicSig] = &[
+    sig(system::CNTPCT, 0, true),
+    sig(system::CNTFRQ, 0, true),
+    sig(system::CTR, 0, true),
+    sig(system::DCZID, 0, true),
+    sig(system::DC_ZVA, 1, false),
+    sig(system::CACHE_MAINT, 1, false),
+    sig(system::WFE, 0, false),
+    sig(system::SEV, 0, false),
+    sig(system::SVC_SITE, 1, false),
+    sig(system::MRS_FPSR, 1, true),
+    sig(system::MSR_FPSR, 0, false),
+    sig(system::FP_RAISE, 1, false),
+    sig(lift::sm4::SBOX, 1, true),
+    sig("arm64.aese", 2, true),
+    sig("arm64.aesd", 2, true),
+    sig("arm64.aesmc", 1, true),
+    sig("arm64.aesimc", 1, true),
+    sig("arm64.pmull64", 2, true),
+    sig("arm64.sha1c", 3, true),
+    sig("arm64.sha1p", 3, true),
+    sig("arm64.sha1m", 3, true),
+    sig("arm64.sha1h", 1, true),
+    sig("arm64.sha1su0", 3, true),
+    sig("arm64.sha1su1", 2, true),
+    sig("arm64.sha256h", 3, true),
+    sig("arm64.sha256h2", 3, true),
+    sig("arm64.sha256su0", 2, true),
+    sig("arm64.sha256su1", 3, true),
+    sig("arm64.sha512h", 3, true),
+    sig("arm64.sha512h2", 3, true),
+    sig("arm64.sha512su0", 2, true),
+    sig("arm64.sha512su1", 3, true),
+    sig("arm64.sm3partw1", 3, true),
+    sig("arm64.sm3partw2", 3, true),
+    sig("arm64.sm3ss1", 3, true),
+    sig("arm64.sm3tt1a", 4, true),
+    sig("arm64.sm3tt1b", 4, true),
+    sig("arm64.sm3tt2a", 4, true),
+    sig("arm64.sm3tt2b", 4, true),
+    sig("arm64.sm4e", 2, true),
+    sig("arm64.sm4ekey", 2, true),
+];
 
 /// The A64 frontend for the CPU `cpu` (the guest's CPU, which the guest
 /// picks per program).
@@ -276,6 +326,10 @@ impl Frontend for Arm64 {
         }
     }
 
+    fn intrinsic_list(&self) -> &'static [IntrinsicSig] {
+        INTRINSICS
+    }
+
     fn guard_slow(&self, code: u32, pc: u64, insn: u64) -> Option<String> {
         match code {
             sail::SLOW_FPCR | sail::SLOW_FPCR_FZ | sail::SLOW_FLAGS => {
@@ -403,6 +457,30 @@ mod tests {
             }
         };
         assert_eq!(19_200_000, define("RL_CNTFRQ"));
+        assert_eq!(
+            u128::from(crate::lift::system::TRAP_BRK),
+            define("RL_TRAP_BRK")
+        );
+        assert_eq!(u128::from(sail::SLOW_FPCR), define("RL_SLOW_FPCR"));
+        assert_eq!(u128::from(sail::SLOW_FLAGS), define("RL_SLOW_FLAGS"));
+        assert_eq!(u128::from(sail::SLOW_ALIGN), define("RL_SLOW_ALIGN"));
+        let f = ARM64;
+        assert!(
+            f.trap(crate::lift::system::TRAP_BRK | 7)
+                .starts_with("rl_brk(c, mem, 0x7u")
+        );
+        assert!(f.trap(0).starts_with("rl_svc(c, mem, 0x0u"));
+        for (code, call) in [
+            (sail::SLOW_FPCR, "rl_fp_slow("),
+            (sail::SLOW_FLAGS, "rl_fp_slow("),
+            (sail::SLOW_ALIGN, "rl_align_fault("),
+        ] {
+            assert!(
+                f.guard_slow(code, 4, 5)
+                    .is_some_and(|e| e.starts_with(call)),
+                "rl_rtcode_slow in arm64.c calls {call} for {code:#x}"
+            );
+        }
         assert_eq!(CTR_EL0, define("RL_CTR_EL0"));
         assert_eq!(DCZID_EL0, define("RL_DCZID_EL0"));
         assert_eq!(u128::from(DC_ZVA_BYTES), define("RL_DC_ZVA_BYTES"));
@@ -442,6 +520,28 @@ mod tests {
         assert!(!f.unreachable_insn(&past));
         let nop = f.lift(&0xd503_201fu32.to_le_bytes(), 0x1000);
         assert!(nop.is_ok());
+    }
+
+    #[test]
+    fn every_intrinsic_is_listed_once_with_c() {
+        let f = ARM64;
+        let listed: std::collections::BTreeSet<&str> =
+            f.intrinsic_list().iter().map(|s| s.name).collect();
+        assert_eq!(listed.len(), f.intrinsic_list().len());
+        for e in crate::decode::Encoding::all() {
+            if let Some(name) = lift::native::intrinsic_name(e) {
+                assert!(listed.contains(name), "{name} is not listed");
+            }
+        }
+        for s in f.intrinsic_list() {
+            let args: Vec<String> = (0..s.args).map(|i| format!("a{i}")).collect();
+            let c = f
+                .intrinsic(s.name, &args)
+                .unwrap_or_else(|| panic!("{} has no C", s.name));
+            for a in &args {
+                assert!(c.contains(a.as_str()), "{} does not use {a}: {c}", s.name);
+            }
+        }
     }
 
     #[test]

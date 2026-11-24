@@ -974,12 +974,27 @@ pub fn build(
     let info_c = cdir.join(crate::info::C_FILE);
     relift_cache::write_if_changed(&info_c, crate::info::c_file(&doc).as_bytes())?;
     prog.push(info_c);
+    let mut libs = Vec::new();
+    if program.arch == relift_linux::cpu::Arch::Aarch64 {
+        let fe = relift_cpu_arm64::frontend::Arm64 {
+            cpu: relift_linux::cpu::cpu(),
+        };
+        let glue = cdir.join("rtcode.c");
+        relift_cache::write_if_changed(&glue, relift_rtcode::glue::c_glue(&fe).as_bytes())?;
+        prog.push(glue);
+        let rt = crate::build::runtime_dir(settings);
+        libs.push(rtcode_library(
+            settings,
+            &rt,
+            cross.as_ref().map(cross::Build::triple),
+        )?);
+    }
     compile_layers(
         settings,
         &out,
         &cdir,
         (&files, &prog),
-        layers_of(program.arch),
+        (layers_of(program.arch), &libs),
         (release, cross.as_ref()),
         ui,
     )?;
@@ -993,6 +1008,63 @@ pub fn build(
     )));
     ui.summary(&Line::new().text(format!("  output: {}", exe.display())));
     Ok(Built { exe })
+}
+
+/// The run-time code engine with the A64 frontend (`guests/linux/rtcode`,
+/// docs/abi.md section 6.1), built with cargo into the cache the first time
+/// and whenever its sources change: any program may write code, and runs
+/// it through the engine.
+fn rtcode_library(
+    settings: &Settings,
+    rt: &Path,
+    triple: Option<&str>,
+) -> Result<PathBuf, BoxError> {
+    let manifest = rt
+        .join("..")
+        .join("guests")
+        .join("linux")
+        .join("rtcode")
+        .join("Cargo.toml");
+    if !manifest.is_file() {
+        return Err(format!(
+            "{}: the run-time code engine sources are missing",
+            manifest.display()
+        )
+        .into());
+    }
+    let base = crate::import::cache_root(settings)?;
+    let target = base.join(match triple {
+        Some(t) => format!("linux-rtcode-{t}"),
+        None => "linux-rtcode".to_string(),
+    });
+    let dir = triple.map_or(target.clone(), |t| target.join(t));
+    let lib = dir.join("release").join("librelift_linux_rtcode.a");
+    let mut cmd = relift_proc::command("cargo");
+    cmd.args([
+        "build",
+        "--release",
+        "--locked",
+        "--quiet",
+        "--manifest-path",
+    ])
+    .arg(&manifest)
+    .current_dir(manifest.parent().unwrap_or(rt))
+    .env("CARGO_TARGET_DIR", &target);
+    if let Some(t) = triple {
+        cmd.args(["--target", t]);
+    }
+    let out = cmd
+        .output()
+        .map_err(|e| format!("cargo (for the run-time code engine): {e}"))?;
+    if !out.status.success() || !lib.is_file() {
+        return Err(format!(
+            "building the run-time code engine failed ({})\n{}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr).trim_end()
+        )
+        .into());
+    }
+    Ok(lib)
 }
 
 /// `relift run`: builds, then runs the program with `args`. Returns the

@@ -9,6 +9,8 @@
 
 #include <stdatomic.h>
 #include <stddef.h>
+#include <relift/arm64/fp_slow.h>
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -377,6 +379,10 @@ uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem)
                               "pointer authentication of a return address gives such an address)",
                               (unsigned long long)c->pc, g_va_bits);
     }
+    uint64_t at;
+    int rt = rl_rtcode_miss(c, mem, c->pc, &at);
+    if (rt >= 0)
+        return rt ? RL_PENDING : at;
     rl_miss_info m = rl_core_miss_classify(c, c->pc, (uintptr_t)__builtin_return_address(0));
     rl_arm64_host_enter_ctx(c, "a dispatch miss");
     rl_fn f = rl_core_miss_load(c, &m, c->fpcr);
@@ -398,6 +404,12 @@ uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem)
     if (!canonical(c->pc)) {
         abort_report(c, c->pc, c->pend.pc, 2);
         return RL_PENDING;
+    }
+    uint64_t at;
+    int rt = rl_rtcode_miss(c, mem, c->pc, &at);
+    if (rt >= 0) {
+        c->pend.pc = 0;
+        return rt ? RL_PENDING : at;
     }
     rl_miss_info m = { c->pc, c->pend.pc, call ? RL_MISS_CALL : RL_MISS_JUMP, 0 };
     c->pend.pc = 0;
@@ -589,3 +601,42 @@ void rl_excl_stats_tick(void)
             (unsigned long long)rl_excl_stats[3], (unsigned long long)rl_excl_stats[4]);
 }
 #endif
+/**
+ * The A64 entries of the run-time code engine (runtime/core/rtcode.c, docs/abi.md section 6.1): the same slow-path
+ * calls Arm64::guard_slow gives lifted code. rl_rtcode_trap is the guest layer's, beside its rl_svc.
+ */
+
+int rl_rtcode_leaves(rl_ctx *c, uint64_t pc)
+{
+    return (c->entry_set && pc == c->entry_ra) || rl_dispatch_find_ctx(c, pc) != NULL;
+}
+
+int rl_rtcode_slow(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc, uint64_t insn)
+{
+    switch (code) {
+    case RL_SLOW_FPCR:
+    case RL_SLOW_FLAGS:
+        return rl_fp_slow(c, mem, pc, (uint32_t)insn);
+    case RL_SLOW_ALIGN:
+        return rl_align_fault(c, mem, pc, (uint32_t)insn);
+    default:
+        return rl_undefined(c, mem, pc, (uint32_t)insn);
+    }
+}
+
+int rl_rtcode_direct(void) { return !rl_arm64_trampoline_on; }
+
+int rl_rtcode_call(rl_ctx *c, uint8_t *mem, uint64_t target, uint64_t *back)
+{
+    *back = c->x[30];
+    return rl_call_guest(c, mem, target);
+}
+
+int rl_rtcode_due(rl_ctx *c) { return rl_time_spent(&c->time); }
+
+int rl_rtcode_poll(rl_ctx *c, uint8_t *mem, uint64_t pc)
+{
+    rl_preempt_clear(c);
+    c->pc = pc;
+    return g_safepoint && g_safepoint(c, mem) != RL_OK ? RL_PENDING : RL_OK;
+}

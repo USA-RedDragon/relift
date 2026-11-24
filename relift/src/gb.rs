@@ -661,7 +661,7 @@ fn compile(
         out,
         cdir,
         (lifted, prog),
-        &GB_LAYERS,
+        (&GB_LAYERS, &[]),
         (release, cross),
         ui,
     )

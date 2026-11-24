@@ -156,7 +156,7 @@ pub(crate) fn compile_layers(
     out: &Path,
     cdir: &Path,
     (lifted, prog): (&[PathBuf], &[PathBuf]),
-    layers: &Layers,
+    (layers, extra_libs): (&Layers, &[PathBuf]),
     (release, cross): (bool, Option<&cross::Build>),
     ui: &mut Ui,
 ) -> Result<(), BoxError> {
@@ -465,11 +465,12 @@ pub(crate) fn compile_layers(
     };
     let plan = Plan {
         cc: cc.clone(),
-        asm: None,
+        asm: extras.assembler(),
         compiles,
         output: exe,
         link_flags: link
             .into_iter()
+            .chain(extra_libs.iter().map(|l| l.display().to_string()))
             .chain(resources)
             .chain(libraries.iter().map(|l| l.display().to_string()))
             .chain(libs)

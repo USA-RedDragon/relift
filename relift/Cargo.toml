@@ -56,6 +56,7 @@ relift-n64-analyze = { workspace = true }
 relift-n64-formats = { workspace = true }
 relift-patch = { workspace = true }
 relift-proc = { workspace = true }
+relift-rtcode = { workspace = true }
 relift-progress = { workspace = true }
 relift-prompts = { workspace = true }
 relift-sms = { workspace = true }

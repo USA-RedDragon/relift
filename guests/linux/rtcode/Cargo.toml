@@ -1,0 +1,28 @@
+[package]
+name = "relift-linux-rtcode"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/USA-RedDragon/relift"
+publish = false
+description = "The run-time code engine (relift-rtcode) with the program's CPU frontend behind a C ABI: a static library a Linux build links when its program may write code"
+
+[workspace]
+
+[lib]
+name = "relift_linux_rtcode"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+relift-cpu-arm64 = { path = "../../../cpus/arm64" }
+relift-guest = { path = "../../../core/guest" }
+relift-ir = { path = "../../../core/ir" }
+relift-rtcode = { path = "../../../core/rtcode" }
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[profile.release]
+opt-level = 3
+codegen-units = 16
+panic = "abort"

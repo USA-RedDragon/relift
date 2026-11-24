@@ -211,3 +211,11 @@ int lx_arch_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry) { return rl_call
 #if defined(RL_DEBUG_STUB)
 const struct rl_gdb_cpu *lx_arch_gdb(void) { return rl_arm64_gdb(); }
 #endif
+int rl_rtcode_trap(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc, uint64_t next)
+{
+    (void)next;
+    c->pc = pc;
+    if (code & RL_TRAP_BRK)
+        return rl_brk(c, mem, code & ~(uint32_t)RL_TRAP_BRK);
+    return rl_svc(c, mem, code);
+}

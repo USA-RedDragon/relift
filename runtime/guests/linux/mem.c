@@ -78,13 +78,15 @@ static uint32_t vm_perm(uint32_t prot)
 }
 
 /**
- * @brief A request for executable memory in a build with direct returns:
- * the build only proves direct returns safe for code that is in the file,
- * so a program that makes executable memory stops with a report.
+ * @brief A request for executable memory in a build with direct returns and
+ * no run-time code engine: the build only proves direct returns safe for code
+ * that is in the file, so a program that makes executable memory stops with a
+ * report. With the engine, code written at run time calls lifted code as
+ * nested host calls (docs/abi.md section 6.1) and direct returns stay safe.
  */
 static int64_t exec_refused(rl_ctx *c, uint32_t prot)
 {
-    if (!(prot & L_PROT_EXEC) || lx_arch_trampoline())
+    if (!(prot & L_PROT_EXEC) || lx_arch_trampoline() || rl_rtcode_engine())
         return 0;
     rl_guest_fatal(c, "linux",
                    "the program maps executable memory (protection 0x%x), which a build with direct returns does not take: "
