@@ -216,12 +216,19 @@ static int64_t map_shared(uint64_t at, uint64_t size, int host, uint64_t off, ui
     return (int64_t)at;
 }
 
+uint32_t lx_prot_implied(uint32_t prot)
+{
+    if (lx.prog && lx.prog->read_implies_exec && (prot & L_PROT_READ))
+        prot |= L_PROT_EXEC;
+    return prot;
+}
+
 int64_t lx_sys_mmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
     (void)mem;
     uint64_t addr = a[0], len = a[1], flags = a[3], off = a[5];
-    uint32_t prot = (uint32_t)a[2];
+    uint32_t prot = lx_prot_implied((uint32_t)a[2]);
     int fd = (int)a[4];
     uint32_t type = (uint32_t)flags & L_MAP_TYPE;
     if (len == 0 || (off & (L_PAGE - 1)) != 0)
@@ -346,7 +353,7 @@ int64_t lx_sys_mprotect(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)mem;
     uint64_t addr = a[0], len = a[1];
-    uint32_t prot = (uint32_t)a[2];
+    uint32_t prot = lx_prot_implied((uint32_t)a[2]);
     if ((addr & (L_PAGE - 1)) != 0)
         return -L_EINVAL;
     if (prot & ~(uint32_t)(L_PROT_READ | L_PROT_WRITE | L_PROT_EXEC))

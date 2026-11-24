@@ -3,7 +3,7 @@
 //! library of its `DT_NEEDED` closure, searched in the order `ld.so` uses
 //! (the path entry of the needing file and of the files that needed it, the
 //! run path, the directories of `ld.so.conf`, the default directories), in
-//! a sysroot: an arm64 Linux root file system or a cross toolchain's
+//! a sysroot: an arm64 or i386 Linux root file system or a cross toolchain's
 //! sysroot. Paths are guest paths; the sysroot is the guest's `/`.
 
 use std::collections::BTreeSet;
@@ -13,11 +13,15 @@ use relift_objfile::{Machine, Object, elf};
 
 /// The directories searched last, as `ld.so` does without a cache, in the
 /// order of its built-in list.
-const DEFAULT_DIRS: [&str; 6] = [
+const DEFAULT_DIRS: [&str; 10] = [
     "/lib/aarch64-linux-gnu",
     "/usr/lib/aarch64-linux-gnu",
+    "/lib/i386-linux-gnu",
+    "/usr/lib/i386-linux-gnu",
     "/lib",
     "/usr/lib",
+    "/lib32",
+    "/usr/lib32",
     "/lib64",
     "/usr/lib64",
 ];
@@ -282,18 +286,25 @@ fn matches(pattern: &str, name: &str) -> bool {
 
 /// Expands `$ORIGIN`, `$PLATFORM` and `$LIB` (and the braced forms) in a
 /// search path entry.
-fn expand(entry: &str, origin: &str) -> String {
+fn expand(entry: &str, origin: &str, machine: Machine) -> String {
+    let (platform, lib) = match machine {
+        Machine::X86 => ("i686", "lib"),
+        _ => ("aarch64", "lib64"),
+    };
     let mut s = entry.to_string();
-    for (name, value) in [
-        ("ORIGIN", origin),
-        ("PLATFORM", "aarch64"),
-        ("LIB", "lib64"),
-    ] {
+    for (name, value) in [("ORIGIN", origin), ("PLATFORM", platform), ("LIB", lib)] {
         s = s
             .replace(&format!("${{{name}}}"), value)
             .replace(&format!("${name}"), value);
     }
     s
+}
+
+fn machine_name(m: Machine) -> &'static str {
+    match m {
+        Machine::X86 => "i386",
+        _ => "aarch64",
+    }
 }
 
 fn dir_of(path: &str) -> &str {
@@ -320,7 +331,7 @@ fn rpath_chain(nodes: &[Node], mut at: Option<usize>) -> Vec<String> {
             out.extend(
                 p.split(':')
                     .filter(|e| !e.is_empty())
-                    .map(|e| expand(e, &n.origin)),
+                    .map(|e| expand(e, &n.origin, n.object.machine)),
             );
         }
         at = n.parent;
@@ -337,15 +348,15 @@ fn run_path(node: &Node) -> Vec<String> {
         .map(|p| {
             p.split(':')
                 .filter(|e| !e.is_empty())
-                .map(|e| expand(e, &node.origin))
+                .map(|e| expand(e, &node.origin, node.object.machine))
                 .collect()
         })
         .unwrap_or_default()
 }
 
-fn is_aarch64(bytes: &[u8]) -> Option<Object> {
+fn is_of(bytes: &[u8], machine: Machine) -> Option<Object> {
     let o = elf::parse(bytes).ok()?;
-    (o.machine == Machine::Aarch64).then_some(o)
+    (o.machine == machine).then_some(o)
 }
 
 struct Found {
@@ -355,10 +366,10 @@ struct Found {
     object: Object,
 }
 
-fn find(sysroot: &Sysroot, candidates: &[String]) -> Option<Found> {
+fn find(sysroot: &Sysroot, candidates: &[String], machine: Machine) -> Option<Found> {
     candidates.iter().find_map(|c| {
         let (bytes, real) = sysroot.read(c)?;
-        let object = is_aarch64(&bytes)?;
+        let object = is_of(&bytes, machine)?;
         Some(Found {
             searched: c.clone(),
             real,
@@ -523,6 +534,7 @@ impl Walk {
     /// Adds every file under `dir` when it holds a shared object: the
     /// shared objects as libraries, the rest as data files.
     fn add_plugin_dir(&mut self, sysroot: &Sysroot, parent: usize, dir: &str) {
+        let machine = self.nodes[0].object.machine;
         let mut files = Vec::new();
         collect_files(sysroot, dir, 0, &mut files);
         let plugins: Vec<String> = files
@@ -531,7 +543,7 @@ impl Walk {
                 f.rsplit('/').next().is_some_and(|n| n.contains(".so"))
                     && sysroot
                         .read(f)
-                        .is_some_and(|(b, _)| is_aarch64(&b).is_some())
+                        .is_some_and(|(b, _)| is_of(&b, machine).is_some())
             })
             .cloned()
             .collect();
@@ -542,7 +554,7 @@ impl Walk {
             let Some((bytes, real)) = sysroot.read(&f) else {
                 continue;
             };
-            if let Some(object) = is_aarch64(&bytes) {
+            if let Some(object) = is_of(&bytes, machine) {
                 let name = file_name(&f);
                 if self.names.contains(&name) {
                     continue;
@@ -717,8 +729,11 @@ pub fn closure_with(
         let (bytes, real) = sysroot
             .read(interp)
             .ok_or_else(|| format!("the program interpreter {interp} is not in the sysroot"))?;
-        let object = is_aarch64(&bytes).ok_or_else(|| {
-            format!("the program interpreter {interp} is not an aarch64 ELF file")
+        let object = is_of(&bytes, exe.machine).ok_or_else(|| {
+            format!(
+                "the program interpreter {interp} is not an {} ELF file",
+                machine_name(exe.machine)
+            )
         })?;
         let name = object
             .dynamic
@@ -759,7 +774,7 @@ pub fn closure_with(
                     continue;
                 }
                 let tried = candidates(&w.nodes, i, &need, &conf);
-                let Some(found) = find(sysroot, &tried) else {
+                let Some(found) = find(sysroot, &tried, exe.machine) else {
                     return Err(format!(
                         "{need} (needed by {}) is not in the sysroot; searched {}",
                         w.nodes[i]
@@ -804,7 +819,7 @@ pub fn closure_with(
                 continue;
             }
             let tried = candidates(&w.nodes, at, &name, &conf);
-            if let Some(found) = find(sysroot, &tried) {
+            if let Some(found) = find(sysroot, &tried, exe.machine) {
                 w.add(at, &name, found);
             }
         }
@@ -816,7 +831,7 @@ pub fn closure_with(
                         continue;
                     }
                     let path = format!("{}/{n}", d.trim_end_matches('/'));
-                    if let Some(found) = find(sysroot, &[path]) {
+                    if let Some(found) = find(sysroot, &[path], exe.machine) {
                         w.add(at, &n, found);
                     }
                 }
@@ -1173,8 +1188,12 @@ mod tests {
 
     #[test]
     fn the_origin_and_platform_expand_in_a_path_entry() {
-        assert_eq!(expand("$ORIGIN/../lib", "/a/b"), "/a/b/../lib");
-        assert_eq!(expand("${PLATFORM}/x", "/"), "aarch64/x");
+        assert_eq!(
+            expand("$ORIGIN/../lib", "/a/b", Machine::Aarch64),
+            "/a/b/../lib"
+        );
+        assert_eq!(expand("${PLATFORM}/x", "/", Machine::Aarch64), "aarch64/x");
+        assert_eq!(expand("${PLATFORM}/$LIB", "/", Machine::X86), "i686/lib");
     }
 
     #[test]

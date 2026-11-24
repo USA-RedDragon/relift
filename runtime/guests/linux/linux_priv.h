@@ -263,6 +263,9 @@ uint64_t lx_guest_alloc(uint64_t size);
 /** @brief Unmaps what lx_guest_alloc returned. */
 void lx_guest_free(uint64_t addr, uint64_t size);
 
+/** @brief Applies READ_IMPLIES_EXEC to a protection: PROT_READ also grants PROT_EXEC when the program's personality says so. */
+uint32_t lx_prot_implied(uint32_t prot);
+
 int64_t lx_sys_brk(rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 int64_t lx_sys_mmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 int64_t lx_sys_munmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6]);

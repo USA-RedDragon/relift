@@ -77,18 +77,20 @@ const MAX_IMAGE: u64 = 1 << 30;
 #[must_use]
 pub fn reservation(machine: Machine) -> u64 {
     match machine {
+        Machine::X86 => 1 << 32,
         Machine::Aarch64 | Machine::Other(_) => 1 << 36,
     }
 }
 
-/// Whether `path` is an aarch64 ELF executable or shared object.
+/// Whether `path` is an aarch64 or i386 ELF executable or shared object.
 #[must_use]
 pub fn is_executable(path: &Path) -> bool {
     if !path.is_file() || std::fs::metadata(path).is_ok_and(|m| m.len() > MAX_IMAGE) {
         return false;
     }
     std::fs::read(path).is_ok_and(|b| {
-        elf::is_elf(&b) && elf::parse(&b).is_ok_and(|o| o.machine == Machine::Aarch64)
+        elf::is_elf(&b)
+            && elf::parse(&b).is_ok_and(|o| matches!(o.machine, Machine::Aarch64 | Machine::X86))
     })
 }
 
@@ -579,6 +581,14 @@ pub fn build(
     ));
     let mut program = program::place(p.inputs, p.data).map_err(|e| format!("{}: {e}", p.title))?;
     program.root = p.root.clone();
+    if program.arch != relift_linux::cpu::Arch::Aarch64 {
+        return Err(format!(
+            "{}: an {} program is placed and described, but the x86 frontend that lifts its code is not part of this build",
+            p.title,
+            program.arch.name()
+        )
+        .into());
+    }
     let placed = &program.modules;
     // The image id names the lifted code, so it covers the CPU it was lifted for.
     let mut all = format!("{:?}", p.cpu).into_bytes();

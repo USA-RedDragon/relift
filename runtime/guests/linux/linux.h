@@ -9,6 +9,7 @@
 #define RL_LINUX_H
 
 #include <relift/abi_core.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 /** @brief What the pages of a segment are for, as the ELF program header says. */
@@ -125,6 +126,12 @@ typedef struct rl_linux_program {
     const char *root;
     /** @brief i386 only: the guest address of the vDSO page (vdso_i386.h), page aligned and inside the range the units cover; 0 for a program without one. */
     uint64_t vdso_base;
+    /** @brief i386 only: the kernel's READ_IMPLIES_EXEC personality, set for an executable that asks for an executable stack: mmap and mprotect with PROT_READ then also grant PROT_EXEC. */
+    bool read_implies_exec;
+    /** @brief The wrapped host libraries (thunkgen's tg_lib tables), or NULL. */
+    const void *const *thunk_libs;
+    /** @brief Number of entries in thunk_libs. */
+    uint32_t thunk_lib_count;
 } rl_linux_program;
 
 /**

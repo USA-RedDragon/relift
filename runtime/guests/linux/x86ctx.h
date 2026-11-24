@@ -36,6 +36,8 @@ typedef struct rl_x86_regs {
     uint8_t tls_used;
 } rl_x86_regs;
 
+/** @brief Sets whether the build was emitted in trampoline mode (emit.trampoline); the program description calls it first thing in main. */
+RL_RUNTIME_API void rl_x86_set_trampoline(int on);
 /** @brief The CPU descriptor for rl_core_init. */
 RL_RUNTIME_API const rl_cpu_desc *rl_x86_cpu(void);
 /** @brief Copies the integer state out of a context. */
