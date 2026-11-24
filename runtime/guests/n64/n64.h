@@ -484,4 +484,10 @@ RL_RUNTIME_API void rl_n64_code_sp_written(rl_n64 *m, uint32_t offset, uint32_t 
 /** @brief The function in SP memory's own dispatch slot of kseg1 address pc (code the boot runs there), or NULL. */
 RL_RUNTIME_API rl_fn rl_n64_code_sp_slot(rl_n64 *m, uint64_t pc);
 
+/**
+ * @brief The game's id for its settings: the cartridge id and region (0x3C, 3 bytes) as n64-<ID>, from a big-endian
+ * (z64) or byte-swapped (v64) image; false when blank or in another order.
+ */
+bool rl_n64_game_id(const uint8_t *rom, size_t len, char *out, size_t size);
+
 #endif

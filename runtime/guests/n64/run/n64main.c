@@ -4,6 +4,7 @@
  * window or headless run, framebuffer hashes and PNG dumps.
  */
 #define _POSIX_C_SOURCE 200809L
+#include "n64.h"
 #include "n64main.h"
 #include "cpu.h"
 
@@ -457,6 +458,11 @@ int rl_n64_main(const rl_n64_program *p, int argc, char **argv)
     const char *save = NULL;
     bool no_save = false, headless = false, no_audio = false;
     rl_n64_declare_settings(p->picture);
+    {
+        char id[64];
+        if (rl_n64_game_id(p->rom, p->rom_len, id, sizeof id))
+            rl_settings_set_game(id);
+    }
     rl_settings_args(argc, argv);
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];

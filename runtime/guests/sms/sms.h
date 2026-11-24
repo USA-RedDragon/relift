@@ -215,4 +215,10 @@ void sms_picture(const sms *m, uint16_t *out);
 /** @brief The colour of a VDP colour value as 8-bit RGB. */
 void sms_rgb(const sms *m, uint16_t color, uint8_t rgb[3]);
 
+/**
+ * @brief The game's id for its settings: the product code of the header at 0x7FF0 ("TMR SEGA"), its BCD digits at
+ * 0x7FFC and 0x7FFD and the high digit in 0x7FFE, as sms-<code>; false without the header.
+ */
+bool rl_sms_game_id(const uint8_t *rom, size_t len, char *out, size_t size);
+
 #endif

@@ -5,6 +5,7 @@
  * file.
  */
 #define _POSIX_C_SOURCE 200809L
+#include "gba.h"
 #include "gbamain.h"
 #include "cpu.h"
 
@@ -335,6 +336,11 @@ int rl_gba_main(const rl_gba_program *p, int argc, char **argv)
     bool no_save = false, headless = false;
     rl_gba_declare_settings();
     rl_touchpad_declare(rl_gba_touchpad());
+    {
+        char id[64];
+        if (rl_gba_game_id(p->rom, p->rom_len, id, sizeof id))
+            rl_settings_set_game(id);
+    }
     rl_settings_args(argc, argv);
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];

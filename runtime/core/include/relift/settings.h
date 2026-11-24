@@ -343,6 +343,12 @@ RL_RUNTIME_API size_t rl_render_sizes(rl_render_size *out, size_t max);
  * game is its own app, so there is one file and no all-games layer. Call before rl_settings_args.
  */
 RL_RUNTIME_API void rl_settings_set_game(const char *id);
+/**
+ * @brief A game id from a cartridge header's id bytes: prefix, then the runs of letters and digits in code joined by
+ * '-' (other bytes split runs). False when code has no letter or digit (the header names no id).
+ */
+RL_RUNTIME_API bool rl_settings_make_game_id(char *out, size_t size, const char *prefix, const uint8_t *code,
+                                             size_t len);
 /** @brief The id from rl_settings_set_game, or NULL. */
 RL_RUNTIME_API const char *rl_settings_game(void);
 /** @brief The path of this game's own settings file (the app's file where there is no all-games layer). */

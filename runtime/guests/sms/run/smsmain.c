@@ -4,6 +4,7 @@
  * or headless run, the scripted input, frame hashes, PNG and raw frame
  * dumps.
  */
+#include "sms.h"
 #include "smsmain.h"
 
 #include "audio.h"
@@ -415,6 +416,11 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
     H.audio_hash = 0xcbf29ce484222325ull;
     bool headless = false;
     const char *log = NULL;
+    {
+        char id[64];
+        if (rl_sms_game_id(p->rom, p->rom_len, id, sizeof id))
+            rl_settings_set_game(id);
+    }
     rl_settings_args(argc, argv);
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
