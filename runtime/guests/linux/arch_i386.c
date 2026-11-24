@@ -85,37 +85,20 @@ void lx_arch_install_hooks(void)
 
 bool lx_arch_trampoline(void) { return rl_x86_trampoline(); }
 
-int rl_x86_load_seg(rl_ctx *c, unsigned seg, uint16_t sel)
+uint32_t rl_x86_load_seg(rl_ctx *c, unsigned seg, uint16_t sel)
 {
-    rl_x86_regs r = get_regs(c);
     uint32_t base = 0;
-    bool tls = false;
+    bool known = sel == 0 || sel == 0x23 || sel == 0x2b;
     for (unsigned n = 0; n < I386_TLS_COUNT; n++)
-        if (sel == tls_selector(n)) {
-            tls = (r.tls_used & (1u << n)) != 0;
-            base = tls ? r.tls_base[n] : 0;
-            if (!tls)
-                return -1;
+        if (sel == tls_selector(n) && (c->tls_used & (1u << n)) != 0) {
+            base = c->tls_base[n];
+            known = true;
         }
-    bool flat = sel == 0 || sel == 0x23 || sel == 0x2b;
-    if (!tls && !flat)
-        return -1;
-    switch (seg) {
-    case 0: r.es = sel; break;
-    case 2: r.ss = sel; break;
-    case 3: r.ds = sel; break;
-    case 4:
-        r.fs = sel;
-        r.fs_base = base;
-        break;
-    case 5:
-        r.gs = sel;
-        r.gs_base = base;
-        break;
-    default: return -1;
+    if (seg == 1 || !known) {
+        rl_guest_fatal(c, "segment", "a load of segment %u with selector 0x%x faults (general protection)", seg, sel);
+        return 0;
     }
-    rl_x86_regs_set(c, &r);
-    return 0;
+    return seg == 4 || seg == 5 ? base : 0;
 }
 
 int lx_arch_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry) { return rl_x86_call_guest(c, mem, (uint32_t)entry); }
