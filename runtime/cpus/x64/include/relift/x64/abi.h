@@ -1,0 +1,311 @@
+/**
+ * @file relift/x64/abi.h
+ * @brief Runtime ABI contract between relift-emitted C for x86-64 guest code
+ * (64-bit mode user code) and the relift C runtime: the register context,
+ * dispatch with the return check, and the entries lifted code calls.
+ *
+ * Every lifted translation unit for an x86-64 guest includes this header.
+ * The register slots follow relift-cpu-x86's 64-bit register file
+ * (cpus/x86/src/regs64.rs): the sixteen general-purpose registers, the
+ * status flags one byte each, the segment selectors with the FS and GS
+ * bases, XMM0 to XMM15 (with the upper halves of YMM0 to YMM15 beside them)
+ * and MXCSR, and the x87 state as for IA-32 (relift/x86/abi.h) with 64-bit
+ * instruction and data pointers. Any change to a type, layout, signature or
+ * constant here bumps RL_ABI_VERSION.
+ *
+ * Calls and returns (docs/abi.md section 5.4): x86-64 keeps return addresses
+ * on the guest stack. A lifted function returns the guest address its RET
+ * goes to; a call site goes on only when that is the call's return address
+ * and otherwise continues through rl_x64_ret_elsewhere. rl_call_guest runs
+ * the guest from an entry until it returns to the address on top of the
+ * stack when it was called.
+ *
+ * Guest addresses are host offsets into the guest window (mem + address),
+ * as for AArch64: the guest layer reserves the window for the address bits
+ * it gives rl_x64_set_address_bits.
+ */
+#ifndef RELIFT_X64_ABI_H
+#define RELIFT_X64_ABI_H
+
+#include <relift/abi_core.h>
+
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+/** @brief Trap code added to an exception vector (relift-cpu-x86 FAULT_BASE): RIP is at the instruction. */
+#define RL_X64_FAULT_BASE 0x100u
+/** @brief Trap code added to the vector of `INT n` (relift-cpu-x86 INT_BASE): RIP is after the instruction. */
+#define RL_X64_INT_BASE 0x200u
+/** @brief The trap code of `syscall` (relift-cpu-x86 TRAP_SYSCALL): RIP is after the instruction. */
+#define RL_X64_TRAP_SYSCALL 0x301u
+
+/** @brief MXCSR after reset and as Linux starts a process: all exceptions masked, round to nearest. */
+#define RL_X64_MXCSR_DEFAULT 0x1F80u
+/** @brief The x87 control word after FNINIT. */
+#define RL_X64_FCW_DEFAULT 0x037Fu
+
+/**
+ * @brief Guest thread context.
+ *
+ * r is RAX, RCX, RDX, RBX, RSP, RBP, RSI, RDI, R8 to R15. The flags are one
+ * byte each, 0 or 1 (iopl 0 to 3), in the order of relift-cpu-x86's flag
+ * slots. seg is ES, CS, SS, DS, FS, GS.
+ */
+struct rl_ctx {
+    /** @brief The general-purpose registers in encoding order. */
+    uint64_t r[16];
+    /** @brief Target guest address of the current indirect call or jump; read by rl_dispatch_miss. Also RIP at a trap. */
+    uint64_t pc;
+    /** @brief Carry flag. */
+    uint8_t cf;
+    /** @brief Parity flag. */
+    uint8_t pf;
+    /** @brief Auxiliary carry flag. */
+    uint8_t af;
+    /** @brief Zero flag. */
+    uint8_t zf;
+    /** @brief Sign flag. */
+    uint8_t sf;
+    /** @brief Overflow flag. */
+    uint8_t of;
+    /** @brief Direction flag. */
+    uint8_t df;
+    /** @brief Alignment-check flag. */
+    uint8_t ac;
+    /** @brief ID flag. */
+    uint8_t id;
+    /** @brief Trap flag. */
+    uint8_t tf;
+    /** @brief Resume flag. */
+    uint8_t rf;
+    /** @brief Nested-task flag. */
+    uint8_t nt;
+    /** @brief I/O privilege level. */
+    uint8_t iopl;
+    /** @brief Interrupt-enable flag (1 in user code). */
+    uint8_t if_;
+    /** @brief MMX instructions ran since the last x87 one. */
+    uint8_t mmx_last;
+    /** @brief Reserved, zero. */
+    uint8_t reserved0;
+    /** @brief The segment selectors. */
+    uint16_t seg[6];
+    /** @brief Reserved, zero. */
+    uint32_t reserved1;
+    /** @brief The base of FS. */
+    uint64_t fs_base;
+    /** @brief The base of GS. */
+    uint64_t gs_base;
+    /** @brief MXCSR. */
+    uint32_t mxcsr;
+    /** @brief The x87 control word. */
+    uint16_t fcw;
+    /** @brief The x87 status word. */
+    uint16_t fsw;
+    /** @brief The x87 tag word, two bits per physical register (11 empty). */
+    uint16_t ftw;
+    /** @brief The last x87 instruction's code segment. */
+    uint16_t fcs;
+    /** @brief Its data segment. */
+    uint16_t fds;
+    /** @brief Its opcode (11 bits). */
+    uint16_t fop;
+    /** @brief Its address. */
+    uint64_t fip;
+    /** @brief Its memory operand's offset. */
+    uint64_t fdp;
+    /** @brief Nonzero while a host entry (rl_call_guest) runs on this context; entry_ra is then its return address. */
+    uint64_t entry_set;
+    /** @brief The return address the innermost host entry (rl_call_guest) was given. */
+    uint64_t entry_ra;
+    /** @brief Reserved, zero. */
+    uint64_t reserved2;
+    /** @brief XMM0 to XMM15. */
+    rl_u128 xmm[16];
+    /** @brief The upper halves of YMM0 to YMM15 (bits 255 to 128). */
+    rl_u128 ymmh[16];
+    /** @brief The physical x87 registers, each an 80-bit value in the low bits. */
+    rl_u128 st[8];
+    /** @brief Pending record, valid while lifted frames return RL_PENDING. First field of the core's block (rl_ctx_common). */
+    rl_pending pend;
+    /** @brief Runtime thread object. */
+    struct rl_thread *thread;
+    /** @brief Dispatch table: one entry per byte from disp_lo; NULL means miss. */
+    rl_fn *disp_table;
+    /** @brief Lowest guest code address covered by disp_table. */
+    uint64_t disp_lo;
+    /** @brief Number of entries in disp_table. */
+    uint64_t disp_count;
+    /** @brief Preemption clock: its budget stays positive while the thread may run on. */
+    rl_time time;
+} __attribute__((aligned(16)));
+
+_Static_assert(offsetof(rl_ctx, r) == 0, "r");
+_Static_assert(offsetof(rl_ctx, pc) == 128, "pc");
+_Static_assert(offsetof(rl_ctx, cf) == 136, "cf");
+_Static_assert(offsetof(rl_ctx, seg) == 152, "seg");
+_Static_assert(offsetof(rl_ctx, fs_base) == 168, "fs_base");
+_Static_assert(offsetof(rl_ctx, gs_base) == 176, "gs_base");
+_Static_assert(offsetof(rl_ctx, mxcsr) == 184, "mxcsr");
+_Static_assert(offsetof(rl_ctx, fcw) == 188, "fcw");
+_Static_assert(offsetof(rl_ctx, fip) == 200, "fip");
+_Static_assert(offsetof(rl_ctx, entry_set) == 216, "entry_set");
+_Static_assert(offsetof(rl_ctx, xmm) == 240, "xmm");
+_Static_assert(offsetof(rl_ctx, ymmh) == 496, "ymmh");
+_Static_assert(offsetof(rl_ctx, st) == 752, "st");
+_Static_assert(offsetof(rl_ctx, pend) == 880, "pend");
+
+/** @brief Offset of the core's block (rl_ctx_common) in rl_ctx: pend to disp_count. */
+#define RL_X64_COMMON_OFFSET 880u
+/** @brief log2 of the dispatch granule: x86-64 instructions start at any byte. */
+#define RL_X64_CODE_SHIFT 0u
+
+_Static_assert(offsetof(rl_ctx, pend) == RL_X64_COMMON_OFFSET + offsetof(rl_ctx_common, pend), "common pend");
+_Static_assert(offsetof(rl_ctx, disp_count) == RL_X64_COMMON_OFFSET + offsetof(rl_ctx_common, disp_count), "common disp_count");
+_Static_assert(sizeof(rl_ctx_common) == offsetof(rl_ctx, time) - RL_X64_COMMON_OFFSET, "common block size");
+
+/** @brief Guest memory accessors over the host window: little-endian, any alignment. */
+static inline uint8_t rl_ld8(const uint8_t *mem, uint64_t a) { return mem[a]; }
+/** @brief A 16-bit load. */
+static inline uint16_t rl_ld16(const uint8_t *mem, uint64_t a) { uint16_t v; memcpy(&v, mem + a, 2); return v; }
+/** @brief A 32-bit load. */
+static inline uint32_t rl_ld32(const uint8_t *mem, uint64_t a) { uint32_t v; memcpy(&v, mem + a, 4); return v; }
+/** @brief A 64-bit load. */
+static inline uint64_t rl_ld64(const uint8_t *mem, uint64_t a) { uint64_t v; memcpy(&v, mem + a, 8); return v; }
+/** @brief A 128-bit load. */
+static inline rl_u128 rl_ld128(const uint8_t *mem, uint64_t a) { rl_u128 v; memcpy(&v, mem + a, 16); return v; }
+/** @brief An 8-bit store. */
+static inline void rl_st8(uint8_t *mem, uint64_t a, uint8_t v) { mem[a] = v; }
+/** @brief A 16-bit store. */
+static inline void rl_st16(uint8_t *mem, uint64_t a, uint16_t v) { memcpy(mem + a, &v, 2); }
+/** @brief A 32-bit store. */
+static inline void rl_st32(uint8_t *mem, uint64_t a, uint32_t v) { memcpy(mem + a, &v, 4); }
+/** @brief A 64-bit store. */
+static inline void rl_st64(uint8_t *mem, uint64_t a, uint64_t v) { memcpy(mem + a, &v, 8); }
+/** @brief A 128-bit store. */
+static inline void rl_st128(uint8_t *mem, uint64_t a, rl_u128 v) { memcpy(mem + a, &v, 16); }
+
+/** @brief Dispatch miss handler. Reads the target from c->pc. Has the lifted signature so a miss is a call in place. */
+RL_RUNTIME_API uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem);
+
+/** @brief Looks up the host function for guest address target; NULL on a miss. */
+static inline rl_fn rl_find(const rl_ctx *c, uint64_t target)
+{
+    uint64_t i = target - c->disp_lo;
+    if (RL_UNLIKELY(i >= c->disp_count))
+        return 0;
+#if defined(RL_HOTLOAD)
+    return __atomic_load_n(&c->disp_table[i], __ATOMIC_ACQUIRE);
+#else
+    return c->disp_table[i];
+#endif
+}
+
+/** @brief Looks up the host function for guest address target; returns rl_dispatch_miss on a miss. */
+static inline rl_fn rl_lookup(const rl_ctx *c, uint64_t target)
+{
+    rl_fn f = rl_find(c, target);
+    return RL_UNLIKELY(!f) ? rl_dispatch_miss : f;
+}
+
+/** @brief Indirect call: records the target for the miss handler and returns the function to call. */
+static inline rl_fn rl_indirect(rl_ctx *c, uint64_t target)
+{
+    c->pc = target;
+    return rl_lookup(c, target);
+}
+
+/** @brief The lookup of RL_JUMP: records the target and returns its function, or NULL on a miss. */
+static inline rl_fn rl_jump_find(rl_ctx *c, uint64_t target)
+{
+    c->pc = target;
+    return rl_find(c, target);
+}
+
+/**
+ * @brief The preemption check of trampoline mode with resume (docs/abi.md
+ * section 5.5): the registers are in the context and c->pc is the entry the
+ * check was about to go to. Runs the safe point hook (a signal handler may
+ * run and change where the guest goes), then dispatches there.
+ */
+RL_RUNTIME_API uint64_t rl_x64_preempt_resume(rl_ctx *c, uint8_t *mem);
+
+/**
+ * @brief The miss path of RL_JUMP: the target is in c->pc and the guest
+ * address of the transferring instruction in c->pend.pc.
+ */
+RL_RUNTIME_API uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem);
+
+/**
+ * @brief The slow path of a call site whose callee did not return the call's
+ * return address, with the context stored (docs/abi.md section 5.4): to is
+ * what the callee returned and pc the guest address of the call. RL_PENDING
+ * with a pending record passes up; anything else records {RL_PEND_REDIRECT,
+ * pc = to} so every host frame returns and rl_call_guest continues at to.
+ * Returns RL_PENDING.
+ */
+RL_RUNTIME_API __attribute__((cold)) uint64_t rl_x64_ret_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc);
+
+/**
+ * @brief Runs the guest from entry until it returns to the address on top of
+ * the guest stack when it was called (the caller pushed it): RL_OK, or
+ * RL_PENDING with the pending record set.
+ */
+RL_RUNTIME_API int rl_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry);
+
+/** @brief The trapping instruction's RIP (rl_x64_eip, the intrinsic before every trap): c->pc. */
+static inline void rl_x64_eip(rl_ctx *c, uint64_t rip) { c->pc = rip; }
+
+/**
+ * @brief A trap of lifted code with the context stored and RIP in c->pc (at
+ * the instruction for a fault, after it for INT n and SYSCALL): code is
+ * RL_X64_FAULT_BASE plus the vector, RL_X64_INT_BASE plus n, or
+ * RL_X64_TRAP_SYSCALL. For SYSCALL the CPU layer first gives RCX the
+ * return address and R11 RFLAGS, as the instruction does. The guest layer
+ * handles it through the hook it installs (rl_x64_set_trap_hook): RL_OK
+ * goes on at the instruction after the trap, RL_PENDING passes up (a
+ * redirect continues at the record's pc).
+ */
+RL_RUNTIME_API int rl_x64_trap(rl_ctx *c, uint8_t *mem, uint32_t code);
+
+/**
+ * @brief The slow path of a fault guard (relift-cpu-x86 raises a fault under
+ * a run-time condition as an IR guard with the trap code): the fault of the
+ * instruction at pc, with the context stored. Returns what rl_x64_trap does.
+ */
+RL_RUNTIME_API int rl_x64_guard_trap(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc);
+
+/** @brief The guest executes an instruction the lifter cannot lift: reports it and stops the guest. Returns RL_PENDING. */
+RL_RUNTIME_API __attribute__((cold)) int rl_undefined(rl_ctx *c, uint8_t *mem, uint64_t pc, uint64_t insn);
+
+/**
+ * @brief A segment register load (MOV, POP and the like) of segment seg (ES
+ * CS SS DS FS GS) with sel, the intrinsic x86.load_seg: the guest layer
+ * resolves the selector and gives the segment's new base (0 for a null
+ * selector and for ES, CS, SS and DS). In 64-bit mode Linux code sets the
+ * FS and GS bases through arch_prctl, not descriptors, so a selector load
+ * gives base 0.
+ */
+RL_RUNTIME_API uint64_t rl_x64_load_seg(rl_ctx *c, unsigned seg, uint16_t sel);
+
+/**
+ * @brief The string instruction spec (kind | rep << 4 | size << 8, with kind
+ * 0 MOVS, 1 STOS, 2 LODS, 3 CMPS, 4 SCAS, rep 0 none, 1 F3, 2 F2 and size
+ * 1, 2, 4 or 8) run on the registers the lifted block holds (rsi, rdi, rcx,
+ * rax and the direction flag as 0 or 1), the intrinsic x86.str: all the
+ * iterations in the order the CPU runs them, a REPE or REPNE compare
+ * stopping as the CPU does. Returns how many iterations ran. The context is
+ * not touched.
+ */
+RL_RUNTIME_API uint64_t rl_x64_str(uint8_t *mem, uint32_t spec, uint64_t rsi, uint64_t rdi, uint64_t rcx, uint64_t rax, uint64_t df);
+
+/**
+ * @brief x86.strv after rl_x64_str ran n iterations from the same registers:
+ * RAX as LODS leaves it (a 32-bit element zero-extends, narrower ones merge),
+ * or the RFLAGS bits CF, PF, AF, ZF, SF and OF of the last compare of CMPS or
+ * SCAS (0 when n is 0, which the block does not use).
+ */
+RL_RUNTIME_API uint64_t rl_x64_strv(uint8_t *mem, uint32_t spec, uint64_t rsi, uint64_t rdi, uint64_t n, uint64_t rax, uint64_t df);
+
+#endif
