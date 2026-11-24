@@ -266,6 +266,8 @@ pub enum Encoding {
     Op99,
     /// `Op9A`.
     Op9A,
+    /// `Op9B`.
+    Op9B,
     /// `Op9C`.
     Op9C,
     /// `Op9D`.
@@ -1991,6 +1993,7 @@ pub(super) fn template(map: u8, code: u8) -> Option<super::GenFn> {
         (0, 0x98) => base::Op98,
         (0, 0x99) => base::Op99,
         (0, 0x9a) => base::Op9A,
+        (0, 0x9b) => base::Op9B,
         (0, 0x9c) => base::Op9C,
         (0, 0x9d) => base::Op9D,
         (0, 0x9e) => base::Op9E,

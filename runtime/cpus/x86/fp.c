@@ -821,3 +821,103 @@ rl_u128 rl_x86_f80_to_bcd(rl_u128 ra, rl_u128 ctl)
     }
     return z | (rl_u128)fl << 96 | c1;
 }
+
+/*
+ * The x87 transcendentals FPATAN, FYL2X, FYL2XP1 and F2XM1. Their results
+ * are each CPU's own (neither manual defines them bit for bit, and Intel and
+ * AMD differ), so on an x86 host the host's x87 instruction computes them,
+ * under the guest's precision and rounding control with every exception
+ * masked (a block reaches them only with all masked, TRAP_FP_UNMASKED). The
+ * status word gives the flags and C1. Elsewhere they are computed in long
+ * double and rounded, which the native vectors record as mismatches.
+ */
+typedef struct {
+    uint64_t m;
+    uint16_t e;
+} __attribute__((packed)) x87_mem80;
+
+static x87_mem80 mem80(rl_u128 a)
+{
+    x87_mem80 r = {(uint64_t)a, (uint16_t)(a >> 64)};
+    return r;
+}
+
+static rl_u128 x87_status(rl_u128 bits, uint16_t sw)
+{
+    return bits | (rl_u128)(sw & 0x3Fu) << 96 | ((sw >> 9 & 1u) ? C1_BIT : 0);
+}
+
+#if defined(__x86_64__) || defined(__i386__)
+
+/** @brief Runs x87 operation `op` (0 FPATAN, 1 FYL2X, 2 FYL2XP1, 3 F2XM1) with ST(1) = y and ST(0) = x. */
+static rl_u128 x87_native(int op, rl_u128 y, rl_u128 x, rl_u128 ctl)
+{
+    x87_mem80 a = mem80(y), b = mem80(x), r;
+    uint16_t cw = (uint16_t)((uint16_t)ctl | 0x3Fu), saved, sw;
+    __asm__ volatile("fnstcw %0" : "=m"(saved));
+    __asm__ volatile("fnclex; fldcw %0" : : "m"(cw));
+    switch (op) {
+    case 0:
+        __asm__ volatile("fldt %2; fldt %3; fpatan; fnstsw %1; fstpt %0" : "=m"(r), "=m"(sw) : "m"(a), "m"(b));
+        break;
+    case 1:
+        __asm__ volatile("fldt %2; fldt %3; fyl2x; fnstsw %1; fstpt %0" : "=m"(r), "=m"(sw) : "m"(a), "m"(b));
+        break;
+    case 2:
+        __asm__ volatile("fldt %2; fldt %3; fyl2xp1; fnstsw %1; fstpt %0" : "=m"(r), "=m"(sw) : "m"(a), "m"(b));
+        break;
+    default:
+        __asm__ volatile("fldt %2; f2xm1; fnstsw %1; fstpt %0" : "=m"(r), "=m"(sw) : "m"(b));
+        break;
+    }
+    __asm__ volatile("fnclex; fldcw %0" : : "m"(saved));
+    return x87_status((rl_u128)r.e << 64 | r.m, sw);
+}
+
+#else
+
+#include <math.h>
+
+static long double ld_of(rl_u128 a)
+{
+    extFloat80_t x = sf(f80_of(a));
+    int e = (x.signExp & 0x7FFF);
+    long double v = ldexpl((long double)x.signif, (e ? e : 1) - 0x3FFF - 63);
+    if (e == 0x7FFF)
+        v = (x.signif << 1) ? NAN : INFINITY;
+    return (x.signExp >> 15) ? -v : v;
+}
+
+static rl_u128 bits_of(long double v)
+{
+    int e;
+    long double m = frexpl(fabsl(v), &e);
+    if (v == 0)
+        return signbit(v) ? (rl_u128)0x8000 << 64 : 0;
+    if (isinf(v))
+        return (rl_u128)(signbit(v) ? 0xFFFF : 0x7FFF) << 64 | (rl_u128)1 << 63;
+    if (isnan(v))
+        return X87_INDEFINITE;
+    uint64_t sig = (uint64_t)ldexpl(m, 64);
+    return (rl_u128)((signbit(v) ? 0x8000 : 0) | (uint16_t)(e - 1 + 0x3FFF)) << 64 | sig;
+}
+
+static rl_u128 x87_native(int op, rl_u128 y, rl_u128 x, rl_u128 ctl)
+{
+    (void)ctl;
+    long double a = ld_of(y), b = ld_of(x), r;
+    switch (op) {
+    case 0: r = atan2l(a, b); break;
+    case 1: r = a * log2l(b); break;
+    case 2: r = a * log2l(1.0L + b); break;
+    default: r = exp2l(b) - 1.0L; break;
+    }
+    return x87_status(bits_of(r), 0x20);
+}
+
+#endif
+
+rl_u128 rl_x86_f80_atan2(rl_u128 y, rl_u128 x, rl_u128 ctl) { return x87_native(0, y, x, ctl); }
+rl_u128 rl_x86_f80_yl2x(rl_u128 y, rl_u128 x, rl_u128 ctl) { return x87_native(1, y, x, ctl); }
+rl_u128 rl_x86_f80_yl2xp1(rl_u128 y, rl_u128 x, rl_u128 ctl) { return x87_native(2, y, x, ctl); }
+rl_u128 rl_x86_f80_2xm1(rl_u128 x, rl_u128 ctl) { return x87_native(3, 0, x, ctl); }

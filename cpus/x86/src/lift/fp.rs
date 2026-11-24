@@ -124,6 +124,10 @@ pub const FNS: &[FpFn] = &[
     x87("f80_prem1", "x86.f80_prem1", 2, 84),
     x87("f80_scale", "x86.f80_scale", 2, 80),
     x87("f80_from_bcd", "x86.f80_from_bcd", 1, 80),
+    x87("f80_atan2", "x86.f80_atan2", 2, 80),
+    x87("f80_yl2x", "x86.f80_yl2x", 2, 80),
+    x87("f80_yl2xp1", "x86.f80_yl2xp1", 2, 80),
+    x87("f80_2xm1", "x86.f80_2xm1", 1, 80),
     x87("f80_to_bcd", "x86.f80_to_bcd", 1, 80),
     x87("f80_extract_exponent", "x86.f80_extract_exponent", 1, 80),
     x87(

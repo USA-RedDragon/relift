@@ -1,9 +1,8 @@
-# Opcodes without a template: 923 of 994 generate.
+# Opcodes without a template: 924 of 994 generate.
 Op6C: signature mismatch zeros []
 Op6D: signature mismatch zeros []
 Op6E: signature mismatch zeros []
 Op6F: signature mismatch zeros []
-Op9B: no definition for __wait
 OpA4: not a concrete bool: D(Bool, "v16")
 OpA5: not a concrete bool: D(Bool, "v22")
 OpA6: not a concrete bool: D(Bool, "v15")
