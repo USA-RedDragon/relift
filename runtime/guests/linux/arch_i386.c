@@ -5,13 +5,13 @@
  * numbers mapped to the layer's ids with the 32-bit layouts compat.h packs,
  * set_thread_area and the %gs base, the 32-bit signal frames (sigframe and
  * rt_sigframe), a 32-bit initial stack, and a 4 GiB guest address space.
- * Registers are reached only through x86ctx.h.
+ * Registers are reached only through x86.h (the CPU layer).
  */
 #include "abi_i386.h"
 #include "arch.h"
 #include "compat.h"
 #include "vdso_i386.h"
-#include "x86ctx.h"
+#include "x86.h"
 
 #include <string.h>
 
@@ -63,7 +63,25 @@ int lx_arch_core_init(void) { return rl_core_init(&linux_guest, rl_x86_cpu()); }
 
 int lx_arch_vm_init(rl_vm *vm) { return rl_vm_init_size(vm, 1ull << 32, 0); }
 
-void lx_arch_install_hooks(void) { rl_x86_set_safepoint_hook(lx_safepoint); }
+/**
+ * @brief The trap hook of lifted code (rl_x86_trap): `int 0x80` and
+ * `sysenter` are system calls; any other trap is a fault the layer reports
+ * and stops on, as it does for faults on aarch64.
+ */
+static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
+{
+    if (code == RL_X86_TRAP_INT80)
+        return rl_int80(c, mem);
+    if (code == RL_X86_TRAP_SYSENTER)
+        return rl_sysenter(c, mem);
+    return rl_guest_fatal(c, "trap", "trap 0x%x at guest pc 0x%08x is not a system call", code, c->pc);
+}
+
+void lx_arch_install_hooks(void)
+{
+    rl_x86_set_safepoint_hook(lx_safepoint);
+    rl_x86_set_trap_hook(trap);
+}
 
 bool lx_arch_trampoline(void) { return rl_x86_trampoline(); }
 

@@ -4,14 +4,14 @@
  * `sysenter` with i386 numbers and 32-bit layouts, the initial stack and
  * auxiliary vector, the vDSO page, memory below 4 GiB, set_thread_area,
  * 64-bit file offsets and the 32-bit signal frames, over the mock x86 CPU
- * (mock_x86.h), with no lifted code.
+ * (runtime/cpus/x86), with handlers and thunks standing in for lifted code.
  */
 #include "abi_i386.h"
 #include "arch.h"
 #include "compat.h"
 #include "hostio.h"
 #include "linux_priv.h"
-#include "mock_x86.h"
+#include "x86.h"
 #include "runner.h"
 #include "thunks/tg.h"
 #include "vdso_i386.h"
@@ -75,8 +75,8 @@ static char *g_args[] = { "prog", "one", "two words" };
 
 static rl_ctx *boot(void)
 {
+    rl_x86_set_trampoline(1);
     memset(image, 0, sizeof image);
-    mock_set_guest(NULL);
     prog.thunk_base = THUNKS;
     prog.thunk_slots = 8;
     prog.thunk_libs = thunk_tables;
@@ -86,6 +86,18 @@ static rl_ctx *boot(void)
         return NULL;
     return c;
 }
+
+/** @brief The registers of the context the tests last looked at, copied out and in through the CPU layer. */
+static rl_x86_regs shadow;
+
+static rl_x86_regs *mock_regs(rl_ctx *c)
+{
+    rl_x86_regs_get(c, &shadow);
+    return &shadow;
+}
+
+/** @brief Writes the shadow registers the test changed back to c. */
+static void sync(rl_ctx *c) { rl_x86_regs_set(c, &shadow); }
 
 static uint8_t *at(uint64_t a) { return rl_mem_base() + a; }
 
@@ -116,6 +128,7 @@ static int64_t call(rl_ctx *c, bool sysenter, uint32_t nr, uint32_t a0, uint32_t
     r->esi = a3;
     r->edi = a4;
     r->ebp = a5;
+    sync(c);
     int rc = sysenter ? rl_sysenter(c, rl_mem_base()) : rl_int80(c, rl_mem_base());
     return rc == RL_PENDING ? INT64_MIN : result(c);
 }
@@ -196,6 +209,7 @@ TEST(int_0x80_and_sysenter_give_the_same_results)
     uint32_t sp = mock_regs(c)->esp;
     wr32(sp - 64, 0x1234);
     mock_regs(c)->ebp = (uint32_t)(sp - 64);
+    sync(c);
     put_str(0x08049000, "x");
     int64_t r = call(c, true, I386_mmap2, 0, L_PAGE, L_PROT_READ | L_PROT_WRITE, L_MAP_PRIVATE | L_MAP_ANONYMOUS, 0xffffffffu, 0);
     CHECK(r > 0 && r < (int64_t)(1ull << 32));
@@ -304,9 +318,11 @@ TEST(clone_registers_give_the_child_zero_its_stack_and_its_own_tls_entry)
 {
     rl_ctx *c = boot();
     CHECK(c != NULL);
-    mock_regs(c)->esp = 0xbfff0000u;
-    mock_regs(c)->eip = IMG + 0x200;
-    mock_regs(c)->eax = 77;
+    rl_x86_regs *cur = mock_regs(c);
+    cur->esp = 0xbfff0000u;
+    cur->eip = IMG + 0x200;
+    cur->eax = 77;
+    sync(c);
     uint32_t desc[4] = { 0xffffffffu, 0x0805f000, 0xfffff, 0x51 };
     memcpy(at(0x08049000), desc, 16);
     struct rl_thread *rt = rl_thread_alloc();
@@ -376,9 +392,8 @@ TEST(sigaction_and_sigaltstack_use_the_32_bit_structures)
 
 static uint32_t seen_sig, seen_info, seen_uc, seen_ret, seen_eip, seen_eax, seen_esp, seen_gs, seen_fpstate;
 
-static void rt_handler(rl_ctx *c, uint8_t *mem, uint32_t entry)
+static uint64_t rt_handler(rl_ctx *c, uint8_t *mem)
 {
-    (void)mem;
     rl_x86_regs *r = mock_regs(c);
     seen_ret = rd32(r->esp);
     seen_sig = rd32(r->esp + 4);
@@ -389,11 +404,12 @@ static void rt_handler(rl_ctx *c, uint8_t *mem, uint32_t entry)
     seen_esp = rd32(seen_uc + I386_UC_MCONTEXT + I386_SC_ESP);
     seen_gs = rd32(seen_uc + I386_UC_MCONTEXT + I386_SC_GS);
     seen_fpstate = rd32(seen_uc + I386_UC_MCONTEXT + I386_SC_FPSTATE);
-    CHECK_EQ(entry, 0x08048200);
     wr32(seen_uc + I386_UC_MCONTEXT + I386_SC_EAX, 0x4242);
     wr32(seen_uc + I386_UC_MCONTEXT + I386_SC_EIP, rd32(seen_uc + I386_UC_MCONTEXT + I386_SC_EIP));
     r->eax = I386_rt_sigreturn;
-    rl_int80(c, rl_mem_base());
+    sync(c);
+    rl_int80(c, mem);
+    return RL_PENDING;
 }
 
 TEST(an_rt_signal_frame_has_the_kernel_layout_and_sigreturn_restores_the_registers)
@@ -403,10 +419,11 @@ TEST(an_rt_signal_frame_has_the_kernel_layout_and_sigreturn_restores_the_registe
     uint32_t act[5] = { 0x08048200, L_SA_SIGINFO | L_SA_RESTORER, 0x08048300, 0, 0 };
     memcpy(at(0x08049000), act, 20);
     CHECK_EQ(sys(c, I386_rt_sigaction, L_SIGUSR1, 0x08049000, 0, 8, 0, 0), 0);
-    mock_set_guest(rt_handler);
+    CHECK_EQ(rl_dispatch_set(IMG + 0x200, rt_handler), 0);
     rl_x86_regs *r = mock_regs(c);
     r->gs = 0x63;
     r->eip = IMG + 0x150;
+    sync(c);
     uint32_t sp0 = r->esp;
     sys(c, I386_tgkill, (uint32_t)lx.pid, (uint32_t)lx_cur()->tid, L_SIGUSR1, 0, 0, 0);
     CHECK_EQ(seen_sig, L_SIGUSR1);
@@ -424,15 +441,15 @@ TEST(an_rt_signal_frame_has_the_kernel_layout_and_sigreturn_restores_the_registe
     CHECK_EQ(r->ebx, (uint32_t)lx.pid);
 }
 
-static void old_handler(rl_ctx *c, uint8_t *mem, uint32_t entry)
+static uint64_t old_handler(rl_ctx *c, uint8_t *mem)
 {
-    (void)mem;
-    (void)entry;
     rl_x86_regs *r = mock_regs(c);
     seen_ret = rd32(r->esp);
     seen_sig = rd32(r->esp + 4);
     r->eax = I386_sigreturn;
-    rl_int80(c, rl_mem_base());
+    sync(c);
+    rl_int80(c, mem);
+    return RL_PENDING;
 }
 
 TEST(a_plain_handler_gets_the_old_frame_and_the_vdso_sigreturn)
@@ -442,8 +459,9 @@ TEST(a_plain_handler_gets_the_old_frame_and_the_vdso_sigreturn)
     uint32_t act[5] = { 0x08048200, 0, 0, 0, 0 };
     memcpy(at(0x08049000), act, 20);
     CHECK_EQ(sys(c, I386_rt_sigaction, L_SIGUSR2, 0x08049000, 0, 8, 0, 0), 0);
-    mock_set_guest(old_handler);
+    CHECK_EQ(rl_dispatch_set(IMG + 0x200, old_handler), 0);
     mock_regs(c)->eax = 99;
+    sync(c);
     seen_sig = 0;
     CHECK_EQ(sys(c, I386_tgkill, (uint32_t)lx.pid, (uint32_t)lx_cur()->tid, L_SIGUSR2, 0, 0, 0), 0);
     CHECK_EQ(seen_sig, L_SIGUSR2);
@@ -588,6 +606,7 @@ TEST(a_call_to_a_wrapped_zlib_slot_runs_the_host_library_on_guest_memory)
     wr32(sp + 8, 0x08049000);
     wr32(sp + 12, 10);
     mock_regs(c)->esp = sp;
+    sync(c);
     uint64_t back = fn(c, rl_mem_base());
     CHECK_EQ(back, 0x0badc0de);
     CHECK_EQ(mock_regs(c)->esp, sp + 4);
@@ -638,6 +657,7 @@ TEST(a_split_library_binds_wrapped_names_to_slots_and_lifted_names_to_the_guests
     uint32_t sp = mock_regs(c)->esp - 32;
     wr32(sp, 0x0badc0de);
     mock_regs(c)->esp = sp;
+    sync(c);
     CHECK(rl_dispatch_find(wrapped) != NULL);
     CHECK_EQ(rl_dispatch_find(wrapped)(c, rl_mem_base()), 0x0badc0de);
     CHECK_EQ(thunk_calls, 1000);
