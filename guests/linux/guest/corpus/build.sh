@@ -81,3 +81,36 @@ if [ -n "$gcc" ] && [ "$arch" = aarch64 ]; then
         fi
     done
 fi
+
+if [ "$arch" = x86_64 ] && [ -z "${ONLY_STATIC:-}" ]; then
+    glibc=${GLIBC_VERSION:-2.31}
+    for dir in "$here"/*/; do
+        name=$(basename "$dir")
+        [ -f "$dir/main.go" ] && continue
+        [ -f "$dir/aarch64_only" ] && continue
+        [ -f "$dir/i386_only" ] && continue
+        [ -f "$dir/x86_64_no_dyn" ] && continue
+        if [ -f "$dir/main.cpp" ]; then
+            cc="zig c++"
+            src="$dir/main.cpp"
+            libsrc="$dir/lib.cpp"
+        else
+            cc="zig cc"
+            src="$dir/main.c"
+            libsrc="$dir/lib.c"
+        fi
+        t=x86_64-linux-gnu.$glibc
+        flags="-O2 -fno-sanitize=undefined -I$dir"
+        if [ -f "$libsrc" ]; then
+            $cc -target $t $flags -shared -fPIC -o "$out/lib$name.so" "$libsrc"
+            if [ -f "$dir/dlopen" ]; then
+                link="-ldl"
+            else
+                link="-L$out -l$name"
+            fi
+            $cc -target $t $flags -o "$out/$name.dyn" "$src" $link "-Wl,-rpath,\$ORIGIN" -lm
+        else
+            $cc -target $t $flags -o "$out/$name.dyn" "$src" -lm
+        fi
+    done
+fi

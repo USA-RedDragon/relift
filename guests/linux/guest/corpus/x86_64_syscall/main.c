@@ -34,6 +34,7 @@ int main(void)
     long pid = sc3(SYS_getpid, 0, 0, 0);
     printf("getpid matches %d\n", pid == getpid());
     const char msg[] = "raw write\n";
+    fflush(stdout);
     printf("write returned %ld\n", sc3(SYS_write, 1, (long)msg, sizeof msg - 1));
     fflush(stdout);
     void *m = (void *)sc6(SYS_mmap, 0, 8192, 3, 0x22, -1, 0, &rcx);
