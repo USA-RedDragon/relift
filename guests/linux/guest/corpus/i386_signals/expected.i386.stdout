@@ -1,0 +1,15 @@
+rt handler sig 10 code 0 from_self 1 uid_ok 1
+  sp inside frame 1 eip nonzero 1 blocked_inside 1
+  usr1 blocked now 1 usr2 blocked now 1
+after rt: hits 1
+plain handler sig 12
+after plain: hits 2
+outer 10 begins
+inner 12 runs after outer unblocks it? nested 1
+outer 10 ends
+alt handler sig 10 on_alt 1 ss_flags 1
+resethand handler
+after resethand: handler is default 1
+siglongjmp back
+pending usr1 1
+done

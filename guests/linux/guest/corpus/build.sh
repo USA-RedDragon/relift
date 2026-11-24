@@ -3,13 +3,21 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 out=${1:?usage: build.sh OUT_DIR}
 mkdir -p "$out"
-target=aarch64-linux-musl
+target=${TARGET:-aarch64-linux-musl}
+case $target in
+x86-linux-*) arch=i386; goarch=386 ;;
+*) arch=aarch64; goarch=arm64 ;;
+esac
 for dir in "$here"/*/; do
     [ -n "${ONLY_DYNAMIC:-}" ] && break
     name=$(basename "$dir")
+    case $arch in
+    aarch64) [ -f "$dir/i386_only" ] && continue ;;
+    i386) [ -f "$dir/aarch64_only" ] && continue ;;
+    esac
     if [ -f "$dir/main.go" ]; then
         command -v go >/dev/null || continue
-        (cd "$dir" && GOOS=linux GOARCH=arm64 CGO_ENABLED=0 GO111MODULE=off go build -trimpath -o "$out/$name.static" main.go)
+        (cd "$dir" && GOOS=linux GOARCH=$goarch CGO_ENABLED=0 GO111MODULE=off go build -trimpath -o "$out/$name.static" main.go)
         continue
     fi
     [ -f "$dir/dynamic_only" ] && continue
@@ -33,7 +41,7 @@ for dir in "$here"/*/; do
 done
 
 gcc=${AARCH64_GCC:-}
-if [ -n "$gcc" ]; then
+if [ -n "$gcc" ] && [ "$arch" = aarch64 ]; then
     gxx="${gcc%gcc}g++"
     for dir in "$here"/*/; do
         name=$(basename "$dir")

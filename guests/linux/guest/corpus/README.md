@@ -48,3 +48,15 @@ A `gconv` file marks a program that loads glibc's iconv plugins: the device
 runs it with `GCONV_PATH` pointing at the sysroot's `gconv` directory pushed
 beside it, and relift imports the plugin directory glibc spells with the
 program's libraries.
+
+## i386
+
+`TARGET=x86-linux-musl sh build.sh <out-dir>` builds the same programs for
+i386 (`zig cc -target x86-linux-musl -static`; Go with `GOARCH=386`), skipping
+those with an `aarch64_only` file (they use arm64 registers or assembly) and
+adding those with an `i386_only` file (`i386_tls`, `i386_signals`,
+`i386_threads`, `i386_int80_sysenter`, `i386_lfs`). `TARGET=x86-linux-musl sh
+record.sh <out-dir>` runs each build natively, since this PC's kernel runs
+32-bit programs, and writes `expected.i386.stdout` and `expected.i386.exit`;
+`check.sh` with the same `TARGET` compares against those. The aarch64
+expected files are never touched.

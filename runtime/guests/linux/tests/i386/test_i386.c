@@ -252,17 +252,35 @@ TEST(set_thread_area_picks_an_entry_and_the_selector_resolves_to_its_base)
     uint32_t desc[4] = { 0xffffffffu, 0x0804a123, 0xfffff, 0x51 };
     memcpy(at(0x08049000), desc, 16);
     CHECK_EQ(sys(c, I386_set_thread_area, 0x08049000, 0, 0, 0, 0, 0), 0);
-    CHECK_EQ(rd32(0x08049000), 6);
+    CHECK_EQ(rd32(0x08049000), 12);
     CHECK_EQ(mock_regs(c)->tls_base[0], 0x0804a123);
     CHECK(mock_regs(c)->tls_used & 1);
     memcpy(at(0x08049100), desc, 16);
     CHECK_EQ(sys(c, I386_set_thread_area, 0x08049100, 0, 0, 0, 0, 0), 0);
-    CHECK_EQ(rd32(0x08049100), 7);
-    wr32(0x08049200, 6);
+    CHECK_EQ(rd32(0x08049100), 13);
+    wr32(0x08049200, 12);
     CHECK_EQ(sys(c, I386_get_thread_area, 0x08049200, 0, 0, 0, 0, 0), 0);
     CHECK_EQ(rd32(0x08049204), 0x0804a123);
-    wr32(0x08049300, 2);
+    wr32(0x08049300, 6);
     CHECK_EQ(sys(c, I386_set_thread_area, 0x08049300, 0, 0, 0, 0, 0), -L_EINVAL);
+}
+
+TEST(loading_a_segment_register_resolves_the_tls_descriptor_base)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint32_t desc[4] = { 0xffffffffu, 0x0804a123, 0xfffff, 0x51 };
+    memcpy(at(0x08049000), desc, 16);
+    CHECK_EQ(sys(c, I386_set_thread_area, 0x08049000, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(rl_x86_load_seg(c, 5, 0x63), 0);
+    CHECK_EQ(mock_regs(c)->gs, 0x63);
+    CHECK_EQ(mock_regs(c)->gs_base, 0x0804a123);
+    CHECK_EQ(rl_x86_load_seg(c, 5, 0), 0);
+    CHECK_EQ(mock_regs(c)->gs_base, 0);
+    CHECK_EQ(rl_x86_load_seg(c, 5, 0x6b), -1);
+    CHECK_EQ(rl_x86_load_seg(c, 1, 0x23), -1);
+    CHECK_EQ(rl_x86_load_seg(c, 4, 0x63), 0);
+    CHECK_EQ(mock_regs(c)->fs_base, 0x0804a123);
 }
 
 TEST(clone_registers_give_the_child_zero_its_stack_and_its_own_tls_entry)
@@ -283,7 +301,7 @@ TEST(clone_registers_give_the_child_zero_its_stack_and_its_own_tls_entry)
     CHECK_EQ(n->esp, 0xbfe00000u);
     CHECK_EQ(n->eip, IMG + 0x200);
     CHECK_EQ(n->tls_base[0], 0x0805f000);
-    CHECK_EQ(rd32(0x08049000), 6);
+    CHECK_EQ(rd32(0x08049000), 12);
     rl_thread_free(rt);
 }
 
@@ -370,7 +388,7 @@ TEST(an_rt_signal_frame_has_the_kernel_layout_and_sigreturn_restores_the_registe
     CHECK_EQ(sys(c, I386_rt_sigaction, L_SIGUSR1, 0x08049000, 0, 8, 0, 0), 0);
     mock_set_guest(rt_handler);
     rl_x86_regs *r = mock_regs(c);
-    r->gs = 0x33;
+    r->gs = 0x63;
     r->eip = IMG + 0x150;
     uint32_t sp0 = r->esp;
     sys(c, I386_tgkill, (uint32_t)lx.pid, (uint32_t)lx_cur()->tid, L_SIGUSR1, 0, 0, 0);
@@ -380,7 +398,7 @@ TEST(an_rt_signal_frame_has_the_kernel_layout_and_sigreturn_restores_the_registe
     CHECK_EQ(seen_eax, 0);
     CHECK_EQ(seen_eip, IMG + 0x150);
     CHECK_EQ(seen_esp, sp0);
-    CHECK_EQ(seen_gs, 0x33);
+    CHECK_EQ(seen_gs, 0x63);
     CHECK(seen_fpstate > seen_uc);
     CHECK_EQ((seen_info - 16 + 4) % 16, 0);
     CHECK_EQ(r->eax, 0x4242);

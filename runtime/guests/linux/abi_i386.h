@@ -142,8 +142,13 @@ enum {
     I386_O_NOFOLLOW = 0400000
 };
 
-/** @brief GDT entries 6 to 8 are the TLS descriptors (GDT_ENTRY_TLS_MIN); a user selector is entry * 8 + 3. */
-enum { I386_TLS_MIN = 6, I386_TLS_COUNT = 3 };
+/**
+ * @brief GDT entries 12 to 14 are the TLS descriptors a 32-bit process sees on
+ * an x86-64 kernel (GDT_ENTRY_TLS_MIN there; a 32-bit kernel numbers them 6
+ * to 8), which is what the native runs the corpus is checked against give.
+ * A user selector is entry * 8 + 3.
+ */
+enum { I386_TLS_MIN = 12, I386_TLS_COUNT = 3 };
 
 /** @brief struct sigcontext of i386, 88 bytes (asm/sigcontext.h). */
 enum {

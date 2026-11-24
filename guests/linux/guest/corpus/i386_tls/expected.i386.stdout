@@ -1,0 +1,7 @@
+set_thread_area: 0 entry in range 1
+gs:0 11111111 gs:4 22222222 block[2] 33445566
+get_thread_area: 0 base matches 1
+worker 1 returned 110001
+worker 2 returned 210001
+worker 3 returned 310001
+main: counter 7 tag main total 630003
