@@ -12,6 +12,25 @@
 #include <stdio.h>
 #include <string.h>
 
+/** @brief The GL constants the scenario names. */
+enum {
+    GL_COMPILE_STATUS = 0x8B81,
+    GL_LINK_STATUS = 0x8B82,
+    GL_MAX_TEXTURE_SIZE = 0x0D33,
+    GL_MODELVIEW = 0x1700,
+    GL_MODELVIEW_MATRIX = 0x0BA6,
+    GL_PROJECTION = 0x1701,
+    GL_READ_WRITE = 0x88BA,
+    GL_RGBA = 0x1908,
+    GL_TEXTURE_COORD_ARRAY = 0x8078,
+    GL_TRIANGLES = 4,
+    GL_TRIANGLE_FAN = 6,
+    GL_UNSIGNED_BYTE = 0x1401,
+    GL_VERTEX_ARRAY = 0x8074,
+    GL_VERTEX_ARRAY_POINTER = 0x808E,
+    GL_WRITE_ONLY = 0x88B9,
+};
+
 #define GLC(name, ...)                                                                             \
     ({                                                                                             \
         const uint32_t s_[] = {0, __VA_ARGS__};                                                    \
@@ -75,7 +94,7 @@ enum {
 static void report_pixels(const char *what)
 {
     gaddr px = galloc(W * H * 4);
-    GLC("glReadPixels", 0, 0, W, H, 0x1908 /* GL_RGBA */, 0x1401 /* GL_UNSIGNED_BYTE */, px);
+    GLC("glReadPixels", 0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, px);
     printf("%s: pixels %08x corner %08x center %08x error %x\n", what, fnv(px, W * H * 4), rd32(px),
            rd32(px + ((H / 2) * W + W / 2) * 4), GL0("glGetError"));
 }
@@ -89,7 +108,7 @@ static gaddr shader(uint32_t kind, const char *src)
     GLC("glShaderSource", s, 1, strs, 0);
     GLC("glCompileShader", s);
     gaddr ok = galloc(4);
-    GLC("glGetShaderiv", s, 0x8B81 /* GL_COMPILE_STATUS */, ok);
+    GLC("glGetShaderiv", s, GL_COMPILE_STATUS, ok);
     printf("shader %u compiled %u\n", s, rd32(ok));
     return s;
 }
@@ -99,7 +118,7 @@ static void scenario(void)
     printf("GL_VERSION %s\n", (const char *)gp(GLC("glGetString", 0x1F02)));
     printf("GL_SHADING_LANGUAGE_VERSION %s\n", (const char *)gp(GLC("glGetString", 0x8B8C)));
     gaddr iv = galloc(16);
-    GLC("glGetIntegerv", 0x0D33 /* GL_MAX_TEXTURE_SIZE */, iv);
+    GLC("glGetIntegerv", GL_MAX_TEXTURE_SIZE, iv);
     printf("max texture size %u\n", rd32(iv));
     GLC("glViewport", 0, 0, W, H);
 
@@ -108,13 +127,13 @@ static void scenario(void)
     GLC("glClear", 0x4000 | 0x100);
     report_pixels("clear");
 
-    GLC("glMatrixMode", 0x1701 /* GL_PROJECTION */);
+    GLC("glMatrixMode", GL_PROJECTION);
     GL0("glLoadIdentity");
     GLC("glOrtho", dlo(-1), dhi(-1), dlo(1), dhi(1), dlo(-1), dhi(-1), dlo(1), dhi(1), dlo(-2), dhi(-2), dlo(2), dhi(2));
-    GLC("glMatrixMode", 0x1700 /* GL_MODELVIEW */);
+    GLC("glMatrixMode", GL_MODELVIEW);
     GL0("glLoadIdentity");
     GLC("glRotatef", fbits(30.0f), 0, 0, fbits(1.0f));
-    GLC("glBegin", 4 /* GL_TRIANGLES */);
+    GLC("glBegin", GL_TRIANGLES);
     GLC("glColor3f", fbits(1.0f), 0, 0);
     GLC("glVertex2f", fbits(-0.8f), fbits(-0.8f));
     GLC("glColor3f", 0, fbits(1.0f), 0);
@@ -124,7 +143,7 @@ static void scenario(void)
     GL0("glEnd");
     report_pixels("immediate triangle");
     gaddr mat = galloc(64);
-    GLC("glGetFloatv", 0x0BA6 /* GL_MODELVIEW_MATRIX */, mat);
+    GLC("glGetFloatv", GL_MODELVIEW_MATRIX, mat);
     printf("modelview %08x\n", fnv(mat, 64));
     gaddr dmat = galloc(128);
     GLC("glGetDoublev", 0x0BA6, dmat);
@@ -150,17 +169,17 @@ static void scenario(void)
     static const float quad[] = {-0.9f, -0.9f, 0, 0, 0.9f, -0.9f, 1, 0, 0.9f, 0.9f, 1, 1, -0.9f, 0.9f, 0, 1};
     gaddr q = gdata(quad, sizeof quad);
     GLC("glColor4f", fbits(1), fbits(1), fbits(1), fbits(1));
-    GLC("glEnableClientState", 0x8074 /* GL_VERTEX_ARRAY */);
-    GLC("glEnableClientState", 0x8078 /* GL_TEXTURE_COORD_ARRAY */);
+    GLC("glEnableClientState", GL_VERTEX_ARRAY);
+    GLC("glEnableClientState", GL_TEXTURE_COORD_ARRAY);
     GLC("glVertexPointer", 2, 0x1406, 16, q);
     GLC("glTexCoordPointer", 2, 0x1406, 16, q + 8);
-    GLC("glDrawArrays", 6 /* GL_TRIANGLE_FAN */, 0, 4);
+    GLC("glDrawArrays", GL_TRIANGLE_FAN, 0, 4);
     GLC("glDisableClientState", 0x8074);
     GLC("glDisableClientState", 0x8078);
     GLC("glDisable", 0x0DE1);
     report_pixels("textured client-array quad");
     gaddr ptr = galloc(4);
-    GLC("glGetPointerv", 0x808E /* GL_VERTEX_ARRAY_POINTER */, ptr);
+    GLC("glGetPointerv", GL_VERTEX_ARRAY_POINTER, ptr);
     printf("vertex array pointer is the guest's: %d\n", rd32(ptr) == q);
 
     uint32_t vs = shader(0x8B31, "#version 120\nattribute vec2 pos;\nvarying vec2 uv;\n"
@@ -177,7 +196,7 @@ static void scenario(void)
     GLC("glBindAttribLocation", prog, 3, gstr("pos"));
     GLC("glLinkProgram", prog);
     gaddr ok = galloc(4);
-    GLC("glGetProgramiv", prog, 0x8B82 /* GL_LINK_STATUS */, ok);
+    GLC("glGetProgramiv", prog, GL_LINK_STATUS, ok);
     printf("program %u linked %u\n", prog, rd32(ok));
     gaddr shs = galloc(16), cnt = galloc(4);
     GLC("glGetAttachedShaders", prog, 4, cnt, shs);
@@ -216,6 +235,33 @@ static void scenario(void)
     memcpy(gp(ilist) + 4, &i0, 4);
     GLC("glMultiDrawElements", 4, counts, 0x1405, ilist, 2);
     report_pixels("multi draw elements from client memory");
+    GLC("glBindBuffer", 0x8892, rd32(bufs));
+    gaddr map = GLC("glMapBuffer", 0x8892, GL_READ_WRITE);
+    printf("mapped %d first %08x error %x\n", map != 0, map ? rd32(map) : 0, GL0("glGetError"));
+    gaddr mp = galloc(4);
+    GLC("glGetBufferPointerv", 0x8892, 0x88BD, mp);
+    printf("map pointer is the mapping: %d\n", rd32(mp) == map);
+    float shrink = 0.5f;
+    for (int i = 0; i < 12; i++) {
+        float v;
+        memcpy(&v, gp(map) + 4 * i, 4);
+        v *= shrink;
+        memcpy(gp(map) + 4 * i, &v, 4);
+    }
+    printf("unmap %u\n", GLC("glUnmapBuffer", 0x8892));
+    GLC("glGetBufferPointerv", 0x8892, 0x88BD, mp);
+    printf("unmapped pointer %08x\n", rd32(mp));
+    GLC("glGetBufferSubData", 0x8892, 0, sizeof tri, sub);
+    printf("written through the mapping %08x\n", fnv(sub, sizeof tri));
+    gaddr wmap = GLC("glMapBuffer", 0x8892, GL_WRITE_ONLY);
+    static const float small[] = {-0.2f, -0.2f, 0.2f, -0.2f, -0.2f, 0.2f, 0.2f, 0.2f, -0.2f, 0.2f, 0.2f, -0.2f};
+    memcpy(gp(wmap), small, sizeof small);
+    GLC("glUnmapBuffer", 0x8892);
+    GLC("glVertexAttribPointer", 3, 2, 0x1406, 0, 0, 0);
+    GLC("glUniform4f", tint, fbits(1), fbits(1), fbits(0), fbits(1));
+    GLC("glDrawArrays", 4, 0, 6);
+    GLC("glBindBuffer", 0x8892, 0);
+    report_pixels("drawn from a write-only mapping");
     GLC("glShaderSource", vs, (uint32_t)-1, 0, 0);
     printf("negative count error %x\n", GL0("glGetError"));
     GL0("glFinish");

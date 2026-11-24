@@ -60,6 +60,11 @@ uint32_t tg_guest_alloc(size_t n)
     return a;
 }
 
+void tg_guest_free(uint32_t g, size_t n)
+{
+    memset(mem + g, 0xa5, n);
+}
+
 typedef uint32_t gaddr;
 
 static gaddr galloc(size_t n)

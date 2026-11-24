@@ -76,6 +76,10 @@ struct Gen<'a> {
     records: BTreeMap<usize, usize>,
     /// Records whose converters are emitted, in order.
     order: Vec<usize>,
+    /// Record classes already computed, by guest record index.
+    memo: BTreeMap<usize, Class>,
+    /// Records whose class is being computed (a pointer cycle reaches them again).
+    visiting: std::collections::BTreeSet<usize>,
     lib: String,
 }
 
@@ -161,6 +165,25 @@ impl<'a> Gen<'a> {
     }
 
     fn record_class(&mut self, gi: usize, hi: usize) -> Class {
+        if let Some(c) = self.memo.get(&gi) {
+            return c.clone();
+        }
+        if !self.visiting.insert(gi) {
+            return Class::Record(gi);
+        }
+        let c = self.record_class_new(gi, hi);
+        self.visiting.remove(&gi);
+        if let Class::Record(_) = c
+            && let std::collections::btree_map::Entry::Vacant(e) = self.records.entry(gi)
+        {
+            e.insert(hi);
+            self.order.push(gi);
+        }
+        self.memo.insert(gi, c.clone());
+        c
+    }
+
+    fn record_class_new(&mut self, gi: usize, hi: usize) -> Class {
         if !self.g.records[gi].complete || !self.h.records[hi].complete {
             return Class::No("an incomplete record by value".into());
         }
@@ -190,10 +213,6 @@ impl<'a> Gen<'a> {
         }
         if same {
             return Class::Same(gl.layout.size);
-        }
-        if let std::collections::btree_map::Entry::Vacant(e) = self.records.entry(gi) {
-            e.insert(hi);
-            self.order.push(gi);
         }
         Class::Record(gi)
     }
@@ -758,6 +777,8 @@ pub fn emit(g: &Api, h: &Api, cfg: &Config) -> Result<Output, Error> {
         cfg,
         records: BTreeMap::new(),
         order: Vec::new(),
+        memo: BTreeMap::new(),
+        visiting: std::collections::BTreeSet::new(),
         lib: ident(&cfg.library.name),
     };
     let mut names: Vec<String> = g.funcs.iter().map(|f| f.name.clone()).collect();
@@ -772,14 +793,27 @@ pub fn emit(g: &Api, h: &Api, cfg: &Config) -> Result<Output, Error> {
             continue;
         }
         let mut t = String::new();
-        let saved = (gn.records.clone(), gn.order.clone());
+        if cfg.funcs.get(n).is_some_and(|f| f.hand) {
+            if g.func(n).is_none() {
+                return Err(Error(format!("hand-written {n} is not declared")));
+            }
+            writeln!(
+                t,
+                "uint64_t tgh_{n}(rl_ctx *c, uint8_t *mem);\nstatic uint64_t tgt_{n}(rl_ctx *c, uint8_t *mem)\n{{\n    return tgh_{n}(c, mem);\n}}\n"
+            )
+            .ok();
+            wrapped.push(n.clone());
+            thunks.push_str(&t);
+            continue;
+        }
+        let saved = (gn.records.clone(), gn.order.clone(), gn.memo.clone());
         match gn.emit_thunk(wrapped.len(), n, &mut t) {
             Ok(()) => {
                 wrapped.push(n.clone());
                 thunks.push_str(&t);
             }
             Err(e) => {
-                (gn.records, gn.order) = saved;
+                (gn.records, gn.order, gn.memo) = saved;
                 left_out.push((n.clone(), e.0));
             }
         }

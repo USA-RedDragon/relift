@@ -102,6 +102,9 @@ pub struct FnCfg {
     /// The function frees the shadow its parameter of this name points to.
     #[serde(default)]
     pub ends: Option<String>,
+    /// The thunk is written by hand in the runtime as `tgh_<name>`.
+    #[serde(default)]
+    pub hand: bool,
     /// The result points to this many elements of static host data, copied
     /// once into guest memory.
     #[serde(default)]
