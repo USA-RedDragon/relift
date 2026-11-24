@@ -1570,134 +1570,72 @@ pub(super) fn LDRAA_64W_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Res
     let v29 = b.concat(v27, v28);
     st.require_va(ENC, 39, false)?;
     let v43 = b.extract(v25, 55, Width::new(1));
-    let v44 = b.concat(v43, v43);
-    let v45 = b.concat(v44, v43);
-    let v46 = b.concat(v45, v43);
-    let v47 = b.concat(v46, v43);
-    let v48 = b.concat(v47, v43);
-    let v49 = b.concat(v48, v43);
-    let v50 = b.concat(v49, v43);
-    let v51 = b.concat(v50, v43);
-    let v52 = b.concat(v51, v43);
-    let v53 = b.concat(v52, v43);
-    let v54 = b.concat(v53, v43);
-    let v55 = b.concat(v54, v43);
-    let v56 = b.concat(v55, v43);
-    let v57 = b.concat(v56, v43);
-    let v58 = b.concat(v57, v43);
-    let v59 = b.concat(v58, v43);
-    let v60 = b.concat(v59, v43);
-    let v61 = b.concat(v60, v43);
-    let v62 = b.concat(v61, v43);
-    let v63 = b.concat(v62, v43);
-    let v64 = b.concat(v63, v43);
-    let v65 = b.concat(v64, v43);
-    let v66 = b.concat(v65, v43);
-    let v67 = b.concat(v66, v43);
-    let v68 = b.concat(v67, v43);
-    let v69 = b.concat(v68, v43);
-    let v70 = b.concat(v69, v43);
-    let v71 = b.concat(v70, v43);
-    let v72 = b.concat(v71, v43);
-    let v73 = b.concat(v72, v43);
-    let v74 = b.concat(v73, v43);
-    let v75 = b.concat(v74, v43);
-    let v76 = b.concat(v75, v43);
-    let v77 = b.concat(v76, v43);
-    let v78 = b.concat(v77, v43);
-    let v79 = b.concat(v78, v43);
-    let v80 = b.concat(v79, v43);
-    let v81 = b.concat(v80, v43);
-    let v82 = b.concat(v81, v43);
-    let v83 = b.concat(v82, v43);
-    let v84 = b.concat(v83, v43);
-    let v85 = b.concat(v84, v43);
-    let v86 = b.concat(v85, v43);
-    let v87 = b.concat(v86, v43);
-    let v88 = b.concat(v87, v43);
-    let v89 = b.concat(v88, v43);
-    let v90 = b.concat(v89, v43);
-    let v91 = b.concat(v90, v43);
-    let v92 = b.concat(v91, v43);
-    let v93 = b.concat(v92, v43);
-    let v94 = b.concat(v93, v43);
-    let v95 = b.concat(v94, v43);
-    let v96 = b.concat(v95, v43);
-    let v97 = b.concat(v96, v43);
-    let v98 = b.concat(v97, v43);
-    let v99 = b.concat(v98, v43);
-    let v100 = b.concat(v99, v43);
-    let v101 = b.concat(v100, v43);
-    let v102 = b.concat(v101, v43);
-    let v103 = b.concat(v102, v43);
-    let v104 = b.concat(v103, v43);
-    let v105 = b.concat(v104, v43);
-    let v106 = b.concat(v105, v43);
-    let v107 = b.extract(v106, 0, Width::new(25));
-    let v108 = b.extract(v25, 0, Width::new(39));
-    let v109 = b.concat(v107, v108);
-    let v110 = b.extract(v29, 64, Width::new(64));
-    let v111 = b.extract(v29, 0, Width::new(64));
+    let v44 = b.sext(v43, Width::new(64));
+    let v45 = b.extract(v44, 0, Width::new(25));
+    let v46 = b.extract(v25, 0, Width::new(39));
+    let v47 = b.concat(v45, v46);
+    let v48 = b.extract(v29, 64, Width::new(64));
+    let v49 = b.extract(v29, 0, Width::new(64));
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    let v114 = b.pac(v109, v26, v110, v111);
-    let s117: bool = st.has(Feature::PAuth2);
-    let s118: bool = !s117;
-    let v120 = b.extract(v114, 39, Width::new(16));
-    let v121 = b.extract(v25, 39, Width::new(16));
-    let v122 = b.cmp(CmpOp::Eq, v120, v121);
-    let v123 = b.extract(v114, 56, Width::new(8));
-    let v124 = b.extract(v25, 56, Width::new(8));
-    let v125 = b.cmp(CmpOp::Eq, v123, v124);
-    let v126 = b.and(v122, v125);
-    let v128 = b.extract(v109, 63, Width::new(1));
-    let v129 = b.konst(Width::new(2), 0x1);
-    let v130 = b.concat(v128, v129);
-    let v131 = b.extract(v109, 0, Width::new(61));
-    let v132 = b.concat(v130, v131);
-    let v133 = b.select(v126, v109, v132);
-    let v136 = b.extract(v25, 39, Width::new(16));
-    let v137 = b.extract(v114, 39, Width::new(16));
-    let v138 = b.bin(BinOp::Xor, v136, v137);
-    let v139 = b.extract(v25, 55, Width::new(9));
-    let v140 = b.concat(v139, v138);
-    let v141 = b.extract(v25, 0, Width::new(39));
-    let v142 = b.concat(v140, v141);
-    let v143 = b.extract(v142, 56, Width::new(8));
-    let v144 = b.extract(v114, 56, Width::new(8));
-    let v145 = b.bin(BinOp::Xor, v143, v144);
-    let v146 = b.extract(v142, 0, Width::new(56));
-    let v147 = b.concat(v145, v146);
+    let v52 = b.pac(v47, v26, v48, v49);
+    let s55: bool = st.has(Feature::PAuth2);
+    let s56: bool = !s55;
+    let v58 = b.extract(v52, 39, Width::new(16));
+    let v59 = b.extract(v25, 39, Width::new(16));
+    let v60 = b.cmp(CmpOp::Eq, v58, v59);
+    let v61 = b.extract(v52, 56, Width::new(8));
+    let v62 = b.extract(v25, 56, Width::new(8));
+    let v63 = b.cmp(CmpOp::Eq, v61, v62);
+    let v64 = b.and(v60, v63);
+    let v66 = b.extract(v47, 63, Width::new(1));
+    let v67 = b.konst(Width::new(2), 0x1);
+    let v68 = b.concat(v66, v67);
+    let v69 = b.extract(v47, 0, Width::new(61));
+    let v70 = b.concat(v68, v69);
+    let v71 = b.select(v64, v47, v70);
+    let v74 = b.extract(v25, 39, Width::new(16));
+    let v75 = b.extract(v52, 39, Width::new(16));
+    let v76 = b.bin(BinOp::Xor, v74, v75);
+    let v77 = b.extract(v25, 55, Width::new(9));
+    let v78 = b.concat(v77, v76);
+    let v79 = b.extract(v25, 0, Width::new(39));
+    let v80 = b.concat(v78, v79);
+    let v81 = b.extract(v80, 56, Width::new(8));
+    let v82 = b.extract(v52, 56, Width::new(8));
+    let v83 = b.bin(BinOp::Xor, v81, v82);
+    let v84 = b.extract(v80, 0, Width::new(56));
+    let v85 = b.concat(v83, v84);
     if st.has(Feature::FPACCOMBINE) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::FPAC) {
         return Err(LiftError::Unsupported(ENC));
     }
-    let v148 = if s118 { v133 } else { v147 };
-    let v153 = b.konst(Width::new(64), s12);
-    let v154 = b.bin(BinOp::Add, v148, v153);
-    let v155 = if s18 {
-        b.load(v154, Width::new(64), Endian::Little, Order::Plain)
+    let v86 = if s56 { v71 } else { v85 };
+    let v91 = b.konst(Width::new(64), s12);
+    let v92 = b.bin(BinOp::Add, v86, v91);
+    let v93 = if s18 {
+        b.load(v92, Width::new(64), Endian::Little, Order::Plain)
     } else {
         b.konst(Width::new(64), 0)
     };
     if s18 {
-        st.x_set(b, s8 as u32, v155, None);
+        st.x_set(b, s8 as u32, v93, None);
     }
-    let s156: bool = s9 == (31i128);
-    let s157: bool = s18 && s156;
-    if s157 {
-        st.sp_set(b, v154, None);
+    let s94: bool = s9 == (31i128);
+    let s95: bool = s18 && s94;
+    if s95 {
+        st.sp_set(b, v92, None);
     }
-    let s158: bool = !s156;
-    let s159: bool = s18 && s158;
-    if s159 {
-        st.x_set(b, s9 as u32, v154, None);
+    let s96: bool = !s94;
+    let s97: bool = s18 && s96;
+    if s97 {
+        st.x_set(b, s9 as u32, v92, None);
     }
     Ok(())
 }
@@ -1734,124 +1672,62 @@ pub(super) fn LDRAA_64_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let v24 = b.concat(v22, v23);
     st.require_va(ENC, 39, false)?;
     let v38 = b.extract(v20, 55, Width::new(1));
-    let v39 = b.concat(v38, v38);
-    let v40 = b.concat(v39, v38);
-    let v41 = b.concat(v40, v38);
-    let v42 = b.concat(v41, v38);
-    let v43 = b.concat(v42, v38);
-    let v44 = b.concat(v43, v38);
-    let v45 = b.concat(v44, v38);
-    let v46 = b.concat(v45, v38);
-    let v47 = b.concat(v46, v38);
-    let v48 = b.concat(v47, v38);
-    let v49 = b.concat(v48, v38);
-    let v50 = b.concat(v49, v38);
-    let v51 = b.concat(v50, v38);
-    let v52 = b.concat(v51, v38);
-    let v53 = b.concat(v52, v38);
-    let v54 = b.concat(v53, v38);
-    let v55 = b.concat(v54, v38);
-    let v56 = b.concat(v55, v38);
-    let v57 = b.concat(v56, v38);
-    let v58 = b.concat(v57, v38);
-    let v59 = b.concat(v58, v38);
-    let v60 = b.concat(v59, v38);
-    let v61 = b.concat(v60, v38);
-    let v62 = b.concat(v61, v38);
-    let v63 = b.concat(v62, v38);
-    let v64 = b.concat(v63, v38);
-    let v65 = b.concat(v64, v38);
-    let v66 = b.concat(v65, v38);
-    let v67 = b.concat(v66, v38);
-    let v68 = b.concat(v67, v38);
-    let v69 = b.concat(v68, v38);
-    let v70 = b.concat(v69, v38);
-    let v71 = b.concat(v70, v38);
-    let v72 = b.concat(v71, v38);
-    let v73 = b.concat(v72, v38);
-    let v74 = b.concat(v73, v38);
-    let v75 = b.concat(v74, v38);
-    let v76 = b.concat(v75, v38);
-    let v77 = b.concat(v76, v38);
-    let v78 = b.concat(v77, v38);
-    let v79 = b.concat(v78, v38);
-    let v80 = b.concat(v79, v38);
-    let v81 = b.concat(v80, v38);
-    let v82 = b.concat(v81, v38);
-    let v83 = b.concat(v82, v38);
-    let v84 = b.concat(v83, v38);
-    let v85 = b.concat(v84, v38);
-    let v86 = b.concat(v85, v38);
-    let v87 = b.concat(v86, v38);
-    let v88 = b.concat(v87, v38);
-    let v89 = b.concat(v88, v38);
-    let v90 = b.concat(v89, v38);
-    let v91 = b.concat(v90, v38);
-    let v92 = b.concat(v91, v38);
-    let v93 = b.concat(v92, v38);
-    let v94 = b.concat(v93, v38);
-    let v95 = b.concat(v94, v38);
-    let v96 = b.concat(v95, v38);
-    let v97 = b.concat(v96, v38);
-    let v98 = b.concat(v97, v38);
-    let v99 = b.concat(v98, v38);
-    let v100 = b.concat(v99, v38);
-    let v101 = b.concat(v100, v38);
-    let v102 = b.extract(v101, 0, Width::new(25));
-    let v103 = b.extract(v20, 0, Width::new(39));
-    let v104 = b.concat(v102, v103);
-    let v105 = b.extract(v24, 64, Width::new(64));
-    let v106 = b.extract(v24, 0, Width::new(64));
+    let v39 = b.sext(v38, Width::new(64));
+    let v40 = b.extract(v39, 0, Width::new(25));
+    let v41 = b.extract(v20, 0, Width::new(39));
+    let v42 = b.concat(v40, v41);
+    let v43 = b.extract(v24, 64, Width::new(64));
+    let v44 = b.extract(v24, 0, Width::new(64));
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    let v109 = b.pac(v104, v21, v105, v106);
-    let s112: bool = st.has(Feature::PAuth2);
-    let s113: bool = !s112;
-    let v115 = b.extract(v109, 39, Width::new(16));
-    let v116 = b.extract(v20, 39, Width::new(16));
-    let v117 = b.cmp(CmpOp::Eq, v115, v116);
-    let v118 = b.extract(v109, 56, Width::new(8));
-    let v119 = b.extract(v20, 56, Width::new(8));
-    let v120 = b.cmp(CmpOp::Eq, v118, v119);
-    let v121 = b.and(v117, v120);
-    let v123 = b.extract(v104, 63, Width::new(1));
-    let v124 = b.konst(Width::new(2), 0x1);
-    let v125 = b.concat(v123, v124);
-    let v126 = b.extract(v104, 0, Width::new(61));
-    let v127 = b.concat(v125, v126);
-    let v128 = b.select(v121, v104, v127);
-    let v131 = b.extract(v20, 39, Width::new(16));
-    let v132 = b.extract(v109, 39, Width::new(16));
-    let v133 = b.bin(BinOp::Xor, v131, v132);
-    let v134 = b.extract(v20, 55, Width::new(9));
-    let v135 = b.concat(v134, v133);
-    let v136 = b.extract(v20, 0, Width::new(39));
-    let v137 = b.concat(v135, v136);
-    let v138 = b.extract(v137, 56, Width::new(8));
-    let v139 = b.extract(v109, 56, Width::new(8));
-    let v140 = b.bin(BinOp::Xor, v138, v139);
-    let v141 = b.extract(v137, 0, Width::new(56));
-    let v142 = b.concat(v140, v141);
+    let v47 = b.pac(v42, v21, v43, v44);
+    let s50: bool = st.has(Feature::PAuth2);
+    let s51: bool = !s50;
+    let v53 = b.extract(v47, 39, Width::new(16));
+    let v54 = b.extract(v20, 39, Width::new(16));
+    let v55 = b.cmp(CmpOp::Eq, v53, v54);
+    let v56 = b.extract(v47, 56, Width::new(8));
+    let v57 = b.extract(v20, 56, Width::new(8));
+    let v58 = b.cmp(CmpOp::Eq, v56, v57);
+    let v59 = b.and(v55, v58);
+    let v61 = b.extract(v42, 63, Width::new(1));
+    let v62 = b.konst(Width::new(2), 0x1);
+    let v63 = b.concat(v61, v62);
+    let v64 = b.extract(v42, 0, Width::new(61));
+    let v65 = b.concat(v63, v64);
+    let v66 = b.select(v59, v42, v65);
+    let v69 = b.extract(v20, 39, Width::new(16));
+    let v70 = b.extract(v47, 39, Width::new(16));
+    let v71 = b.bin(BinOp::Xor, v69, v70);
+    let v72 = b.extract(v20, 55, Width::new(9));
+    let v73 = b.concat(v72, v71);
+    let v74 = b.extract(v20, 0, Width::new(39));
+    let v75 = b.concat(v73, v74);
+    let v76 = b.extract(v75, 56, Width::new(8));
+    let v77 = b.extract(v47, 56, Width::new(8));
+    let v78 = b.bin(BinOp::Xor, v76, v77);
+    let v79 = b.extract(v75, 0, Width::new(56));
+    let v80 = b.concat(v78, v79);
     if st.has(Feature::FPACCOMBINE) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::FPAC) {
         return Err(LiftError::Unsupported(ENC));
     }
-    let v143 = if s113 { v128 } else { v142 };
-    let v148 = b.konst(Width::new(64), s12);
-    let v149 = b.bin(BinOp::Add, v143, v148);
-    let v150 = if s7 {
-        b.load(v149, Width::new(64), Endian::Little, Order::Plain)
+    let v81 = if s51 { v66 } else { v80 };
+    let v86 = b.konst(Width::new(64), s12);
+    let v87 = b.bin(BinOp::Add, v81, v86);
+    let v88 = if s7 {
+        b.load(v87, Width::new(64), Endian::Little, Order::Plain)
     } else {
         b.konst(Width::new(64), 0)
     };
     if s7 {
-        st.x_set(b, s8 as u32, v150, None);
+        st.x_set(b, s8 as u32, v88, None);
     }
     Ok(())
 }
@@ -1897,134 +1773,72 @@ pub(super) fn LDRAB_64W_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Res
     let v29 = b.concat(v27, v28);
     st.require_va(ENC, 39, false)?;
     let v43 = b.extract(v25, 55, Width::new(1));
-    let v44 = b.concat(v43, v43);
-    let v45 = b.concat(v44, v43);
-    let v46 = b.concat(v45, v43);
-    let v47 = b.concat(v46, v43);
-    let v48 = b.concat(v47, v43);
-    let v49 = b.concat(v48, v43);
-    let v50 = b.concat(v49, v43);
-    let v51 = b.concat(v50, v43);
-    let v52 = b.concat(v51, v43);
-    let v53 = b.concat(v52, v43);
-    let v54 = b.concat(v53, v43);
-    let v55 = b.concat(v54, v43);
-    let v56 = b.concat(v55, v43);
-    let v57 = b.concat(v56, v43);
-    let v58 = b.concat(v57, v43);
-    let v59 = b.concat(v58, v43);
-    let v60 = b.concat(v59, v43);
-    let v61 = b.concat(v60, v43);
-    let v62 = b.concat(v61, v43);
-    let v63 = b.concat(v62, v43);
-    let v64 = b.concat(v63, v43);
-    let v65 = b.concat(v64, v43);
-    let v66 = b.concat(v65, v43);
-    let v67 = b.concat(v66, v43);
-    let v68 = b.concat(v67, v43);
-    let v69 = b.concat(v68, v43);
-    let v70 = b.concat(v69, v43);
-    let v71 = b.concat(v70, v43);
-    let v72 = b.concat(v71, v43);
-    let v73 = b.concat(v72, v43);
-    let v74 = b.concat(v73, v43);
-    let v75 = b.concat(v74, v43);
-    let v76 = b.concat(v75, v43);
-    let v77 = b.concat(v76, v43);
-    let v78 = b.concat(v77, v43);
-    let v79 = b.concat(v78, v43);
-    let v80 = b.concat(v79, v43);
-    let v81 = b.concat(v80, v43);
-    let v82 = b.concat(v81, v43);
-    let v83 = b.concat(v82, v43);
-    let v84 = b.concat(v83, v43);
-    let v85 = b.concat(v84, v43);
-    let v86 = b.concat(v85, v43);
-    let v87 = b.concat(v86, v43);
-    let v88 = b.concat(v87, v43);
-    let v89 = b.concat(v88, v43);
-    let v90 = b.concat(v89, v43);
-    let v91 = b.concat(v90, v43);
-    let v92 = b.concat(v91, v43);
-    let v93 = b.concat(v92, v43);
-    let v94 = b.concat(v93, v43);
-    let v95 = b.concat(v94, v43);
-    let v96 = b.concat(v95, v43);
-    let v97 = b.concat(v96, v43);
-    let v98 = b.concat(v97, v43);
-    let v99 = b.concat(v98, v43);
-    let v100 = b.concat(v99, v43);
-    let v101 = b.concat(v100, v43);
-    let v102 = b.concat(v101, v43);
-    let v103 = b.concat(v102, v43);
-    let v104 = b.concat(v103, v43);
-    let v105 = b.concat(v104, v43);
-    let v106 = b.concat(v105, v43);
-    let v107 = b.extract(v106, 0, Width::new(25));
-    let v108 = b.extract(v25, 0, Width::new(39));
-    let v109 = b.concat(v107, v108);
-    let v110 = b.extract(v29, 64, Width::new(64));
-    let v111 = b.extract(v29, 0, Width::new(64));
+    let v44 = b.sext(v43, Width::new(64));
+    let v45 = b.extract(v44, 0, Width::new(25));
+    let v46 = b.extract(v25, 0, Width::new(39));
+    let v47 = b.concat(v45, v46);
+    let v48 = b.extract(v29, 64, Width::new(64));
+    let v49 = b.extract(v29, 0, Width::new(64));
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    let v114 = b.pac(v109, v26, v110, v111);
-    let s117: bool = st.has(Feature::PAuth2);
-    let s118: bool = !s117;
-    let v120 = b.extract(v114, 39, Width::new(16));
-    let v121 = b.extract(v25, 39, Width::new(16));
-    let v122 = b.cmp(CmpOp::Eq, v120, v121);
-    let v123 = b.extract(v114, 56, Width::new(8));
-    let v124 = b.extract(v25, 56, Width::new(8));
-    let v125 = b.cmp(CmpOp::Eq, v123, v124);
-    let v126 = b.and(v122, v125);
-    let v128 = b.extract(v109, 63, Width::new(1));
-    let v129 = b.konst(Width::new(2), 0x2);
-    let v130 = b.concat(v128, v129);
-    let v131 = b.extract(v109, 0, Width::new(61));
-    let v132 = b.concat(v130, v131);
-    let v133 = b.select(v126, v109, v132);
-    let v136 = b.extract(v25, 39, Width::new(16));
-    let v137 = b.extract(v114, 39, Width::new(16));
-    let v138 = b.bin(BinOp::Xor, v136, v137);
-    let v139 = b.extract(v25, 55, Width::new(9));
-    let v140 = b.concat(v139, v138);
-    let v141 = b.extract(v25, 0, Width::new(39));
-    let v142 = b.concat(v140, v141);
-    let v143 = b.extract(v142, 56, Width::new(8));
-    let v144 = b.extract(v114, 56, Width::new(8));
-    let v145 = b.bin(BinOp::Xor, v143, v144);
-    let v146 = b.extract(v142, 0, Width::new(56));
-    let v147 = b.concat(v145, v146);
+    let v52 = b.pac(v47, v26, v48, v49);
+    let s55: bool = st.has(Feature::PAuth2);
+    let s56: bool = !s55;
+    let v58 = b.extract(v52, 39, Width::new(16));
+    let v59 = b.extract(v25, 39, Width::new(16));
+    let v60 = b.cmp(CmpOp::Eq, v58, v59);
+    let v61 = b.extract(v52, 56, Width::new(8));
+    let v62 = b.extract(v25, 56, Width::new(8));
+    let v63 = b.cmp(CmpOp::Eq, v61, v62);
+    let v64 = b.and(v60, v63);
+    let v66 = b.extract(v47, 63, Width::new(1));
+    let v67 = b.konst(Width::new(2), 0x2);
+    let v68 = b.concat(v66, v67);
+    let v69 = b.extract(v47, 0, Width::new(61));
+    let v70 = b.concat(v68, v69);
+    let v71 = b.select(v64, v47, v70);
+    let v74 = b.extract(v25, 39, Width::new(16));
+    let v75 = b.extract(v52, 39, Width::new(16));
+    let v76 = b.bin(BinOp::Xor, v74, v75);
+    let v77 = b.extract(v25, 55, Width::new(9));
+    let v78 = b.concat(v77, v76);
+    let v79 = b.extract(v25, 0, Width::new(39));
+    let v80 = b.concat(v78, v79);
+    let v81 = b.extract(v80, 56, Width::new(8));
+    let v82 = b.extract(v52, 56, Width::new(8));
+    let v83 = b.bin(BinOp::Xor, v81, v82);
+    let v84 = b.extract(v80, 0, Width::new(56));
+    let v85 = b.concat(v83, v84);
     if st.has(Feature::FPACCOMBINE) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::FPAC) {
         return Err(LiftError::Unsupported(ENC));
     }
-    let v148 = if s118 { v133 } else { v147 };
-    let v153 = b.konst(Width::new(64), s12);
-    let v154 = b.bin(BinOp::Add, v148, v153);
-    let v155 = if s18 {
-        b.load(v154, Width::new(64), Endian::Little, Order::Plain)
+    let v86 = if s56 { v71 } else { v85 };
+    let v91 = b.konst(Width::new(64), s12);
+    let v92 = b.bin(BinOp::Add, v86, v91);
+    let v93 = if s18 {
+        b.load(v92, Width::new(64), Endian::Little, Order::Plain)
     } else {
         b.konst(Width::new(64), 0)
     };
     if s18 {
-        st.x_set(b, s8 as u32, v155, None);
+        st.x_set(b, s8 as u32, v93, None);
     }
-    let s156: bool = s9 == (31i128);
-    let s157: bool = s18 && s156;
-    if s157 {
-        st.sp_set(b, v154, None);
+    let s94: bool = s9 == (31i128);
+    let s95: bool = s18 && s94;
+    if s95 {
+        st.sp_set(b, v92, None);
     }
-    let s158: bool = !s156;
-    let s159: bool = s18 && s158;
-    if s159 {
-        st.x_set(b, s9 as u32, v154, None);
+    let s96: bool = !s94;
+    let s97: bool = s18 && s96;
+    if s97 {
+        st.x_set(b, s9 as u32, v92, None);
     }
     Ok(())
 }
@@ -2061,124 +1875,62 @@ pub(super) fn LDRAB_64_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let v24 = b.concat(v22, v23);
     st.require_va(ENC, 39, false)?;
     let v38 = b.extract(v20, 55, Width::new(1));
-    let v39 = b.concat(v38, v38);
-    let v40 = b.concat(v39, v38);
-    let v41 = b.concat(v40, v38);
-    let v42 = b.concat(v41, v38);
-    let v43 = b.concat(v42, v38);
-    let v44 = b.concat(v43, v38);
-    let v45 = b.concat(v44, v38);
-    let v46 = b.concat(v45, v38);
-    let v47 = b.concat(v46, v38);
-    let v48 = b.concat(v47, v38);
-    let v49 = b.concat(v48, v38);
-    let v50 = b.concat(v49, v38);
-    let v51 = b.concat(v50, v38);
-    let v52 = b.concat(v51, v38);
-    let v53 = b.concat(v52, v38);
-    let v54 = b.concat(v53, v38);
-    let v55 = b.concat(v54, v38);
-    let v56 = b.concat(v55, v38);
-    let v57 = b.concat(v56, v38);
-    let v58 = b.concat(v57, v38);
-    let v59 = b.concat(v58, v38);
-    let v60 = b.concat(v59, v38);
-    let v61 = b.concat(v60, v38);
-    let v62 = b.concat(v61, v38);
-    let v63 = b.concat(v62, v38);
-    let v64 = b.concat(v63, v38);
-    let v65 = b.concat(v64, v38);
-    let v66 = b.concat(v65, v38);
-    let v67 = b.concat(v66, v38);
-    let v68 = b.concat(v67, v38);
-    let v69 = b.concat(v68, v38);
-    let v70 = b.concat(v69, v38);
-    let v71 = b.concat(v70, v38);
-    let v72 = b.concat(v71, v38);
-    let v73 = b.concat(v72, v38);
-    let v74 = b.concat(v73, v38);
-    let v75 = b.concat(v74, v38);
-    let v76 = b.concat(v75, v38);
-    let v77 = b.concat(v76, v38);
-    let v78 = b.concat(v77, v38);
-    let v79 = b.concat(v78, v38);
-    let v80 = b.concat(v79, v38);
-    let v81 = b.concat(v80, v38);
-    let v82 = b.concat(v81, v38);
-    let v83 = b.concat(v82, v38);
-    let v84 = b.concat(v83, v38);
-    let v85 = b.concat(v84, v38);
-    let v86 = b.concat(v85, v38);
-    let v87 = b.concat(v86, v38);
-    let v88 = b.concat(v87, v38);
-    let v89 = b.concat(v88, v38);
-    let v90 = b.concat(v89, v38);
-    let v91 = b.concat(v90, v38);
-    let v92 = b.concat(v91, v38);
-    let v93 = b.concat(v92, v38);
-    let v94 = b.concat(v93, v38);
-    let v95 = b.concat(v94, v38);
-    let v96 = b.concat(v95, v38);
-    let v97 = b.concat(v96, v38);
-    let v98 = b.concat(v97, v38);
-    let v99 = b.concat(v98, v38);
-    let v100 = b.concat(v99, v38);
-    let v101 = b.concat(v100, v38);
-    let v102 = b.extract(v101, 0, Width::new(25));
-    let v103 = b.extract(v20, 0, Width::new(39));
-    let v104 = b.concat(v102, v103);
-    let v105 = b.extract(v24, 64, Width::new(64));
-    let v106 = b.extract(v24, 0, Width::new(64));
+    let v39 = b.sext(v38, Width::new(64));
+    let v40 = b.extract(v39, 0, Width::new(25));
+    let v41 = b.extract(v20, 0, Width::new(39));
+    let v42 = b.concat(v40, v41);
+    let v43 = b.extract(v24, 64, Width::new(64));
+    let v44 = b.extract(v24, 0, Width::new(64));
     if st.has(Feature::PACIMP) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::PACQARMA3) {
         return Err(LiftError::Unsupported(ENC));
     }
-    let v109 = b.pac(v104, v21, v105, v106);
-    let s112: bool = st.has(Feature::PAuth2);
-    let s113: bool = !s112;
-    let v115 = b.extract(v109, 39, Width::new(16));
-    let v116 = b.extract(v20, 39, Width::new(16));
-    let v117 = b.cmp(CmpOp::Eq, v115, v116);
-    let v118 = b.extract(v109, 56, Width::new(8));
-    let v119 = b.extract(v20, 56, Width::new(8));
-    let v120 = b.cmp(CmpOp::Eq, v118, v119);
-    let v121 = b.and(v117, v120);
-    let v123 = b.extract(v104, 63, Width::new(1));
-    let v124 = b.konst(Width::new(2), 0x2);
-    let v125 = b.concat(v123, v124);
-    let v126 = b.extract(v104, 0, Width::new(61));
-    let v127 = b.concat(v125, v126);
-    let v128 = b.select(v121, v104, v127);
-    let v131 = b.extract(v20, 39, Width::new(16));
-    let v132 = b.extract(v109, 39, Width::new(16));
-    let v133 = b.bin(BinOp::Xor, v131, v132);
-    let v134 = b.extract(v20, 55, Width::new(9));
-    let v135 = b.concat(v134, v133);
-    let v136 = b.extract(v20, 0, Width::new(39));
-    let v137 = b.concat(v135, v136);
-    let v138 = b.extract(v137, 56, Width::new(8));
-    let v139 = b.extract(v109, 56, Width::new(8));
-    let v140 = b.bin(BinOp::Xor, v138, v139);
-    let v141 = b.extract(v137, 0, Width::new(56));
-    let v142 = b.concat(v140, v141);
+    let v47 = b.pac(v42, v21, v43, v44);
+    let s50: bool = st.has(Feature::PAuth2);
+    let s51: bool = !s50;
+    let v53 = b.extract(v47, 39, Width::new(16));
+    let v54 = b.extract(v20, 39, Width::new(16));
+    let v55 = b.cmp(CmpOp::Eq, v53, v54);
+    let v56 = b.extract(v47, 56, Width::new(8));
+    let v57 = b.extract(v20, 56, Width::new(8));
+    let v58 = b.cmp(CmpOp::Eq, v56, v57);
+    let v59 = b.and(v55, v58);
+    let v61 = b.extract(v42, 63, Width::new(1));
+    let v62 = b.konst(Width::new(2), 0x2);
+    let v63 = b.concat(v61, v62);
+    let v64 = b.extract(v42, 0, Width::new(61));
+    let v65 = b.concat(v63, v64);
+    let v66 = b.select(v59, v42, v65);
+    let v69 = b.extract(v20, 39, Width::new(16));
+    let v70 = b.extract(v47, 39, Width::new(16));
+    let v71 = b.bin(BinOp::Xor, v69, v70);
+    let v72 = b.extract(v20, 55, Width::new(9));
+    let v73 = b.concat(v72, v71);
+    let v74 = b.extract(v20, 0, Width::new(39));
+    let v75 = b.concat(v73, v74);
+    let v76 = b.extract(v75, 56, Width::new(8));
+    let v77 = b.extract(v47, 56, Width::new(8));
+    let v78 = b.bin(BinOp::Xor, v76, v77);
+    let v79 = b.extract(v75, 0, Width::new(56));
+    let v80 = b.concat(v78, v79);
     if st.has(Feature::FPACCOMBINE) {
         return Err(LiftError::Unsupported(ENC));
     }
     if st.has(Feature::FPAC) {
         return Err(LiftError::Unsupported(ENC));
     }
-    let v143 = if s113 { v128 } else { v142 };
-    let v148 = b.konst(Width::new(64), s12);
-    let v149 = b.bin(BinOp::Add, v143, v148);
-    let v150 = if s7 {
-        b.load(v149, Width::new(64), Endian::Little, Order::Plain)
+    let v81 = if s51 { v66 } else { v80 };
+    let v86 = b.konst(Width::new(64), s12);
+    let v87 = b.bin(BinOp::Add, v81, v86);
+    let v88 = if s7 {
+        b.load(v87, Width::new(64), Endian::Little, Order::Plain)
     } else {
         b.konst(Width::new(64), 0)
     };
     if s7 {
-        st.x_set(b, s8 as u32, v150, None);
+        st.x_set(b, s8 as u32, v88, None);
     }
     Ok(())
 }

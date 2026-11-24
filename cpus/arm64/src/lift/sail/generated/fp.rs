@@ -12776,22 +12776,16 @@ pub(super) fn FMOV_D_floatimm(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s5: u128 = (s2 >> 6) & 0x1;
     let s6: u128 = !s5 & 0x1;
     let s7: u128 = (s2 >> 6) & 0x1;
-    let s8: u128 = (s7 << 1) | s7;
-    let s9: u128 = (s8 << 1) | s7;
-    let s10: u128 = (s9 << 1) | s7;
-    let s11: u128 = (s10 << 1) | s7;
-    let s12: u128 = (s11 << 1) | s7;
-    let s13: u128 = (s12 << 1) | s7;
-    let s14: u128 = (s13 << 1) | s7;
-    let s15: u128 = (s6 << 8) | s14;
-    let s16: u128 = (s2 >> 4) & 0x3;
-    let s17: u128 = (s15 << 2) | s16;
-    let s18: u128 = (s2 >> 0) & 0xf;
-    let s19: u128 = (s18 << 48) | 0x0u128;
-    let s20: u128 = (s4 << 11) | s17;
-    let s21: u128 = (s20 << 52) | s19;
-    let v22 = b.konst(Width::new(64), s21);
-    st.v_set(b, s3 as u32, v22, None);
+    let s8: u128 = rt::sext(s7, 1, 8);
+    let s9: u128 = (s6 << 8) | s8;
+    let s10: u128 = (s2 >> 4) & 0x3;
+    let s11: u128 = (s9 << 2) | s10;
+    let s12: u128 = (s2 >> 0) & 0xf;
+    let s13: u128 = (s12 << 48) | 0x0u128;
+    let s14: u128 = (s4 << 11) | s11;
+    let s15: u128 = (s14 << 52) | s13;
+    let v16 = b.konst(Width::new(64), s15);
+    st.v_set(b, s3 as u32, v16, None);
     Ok(())
 }
 
@@ -12887,7 +12881,7 @@ pub(super) fn FMOV_H_floatimm(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s7: u128 = (s2 >> 6) & 0x1;
     let s8: u128 = !s7 & 0x1;
     let s9: u128 = (s2 >> 6) & 0x1;
-    let s10: u128 = (s9 << 1) | s9;
+    let s10: u128 = rt::sext(s9, 1, 2);
     let s11: u128 = (s8 << 2) | s10;
     let s12: u128 = (s2 >> 4) & 0x3;
     let s13: u128 = (s11 << 2) | s12;
@@ -12950,19 +12944,16 @@ pub(super) fn FMOV_S_floatimm(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s5: u128 = (s2 >> 6) & 0x1;
     let s6: u128 = !s5 & 0x1;
     let s7: u128 = (s2 >> 6) & 0x1;
-    let s8: u128 = (s7 << 1) | s7;
-    let s9: u128 = (s8 << 1) | s7;
-    let s10: u128 = (s9 << 1) | s7;
-    let s11: u128 = (s10 << 1) | s7;
-    let s12: u128 = (s6 << 5) | s11;
-    let s13: u128 = (s2 >> 4) & 0x3;
-    let s14: u128 = (s12 << 2) | s13;
-    let s15: u128 = (s2 >> 0) & 0xf;
-    let s16: u128 = (s15 << 19) | 0x0u128;
-    let s17: u128 = (s4 << 8) | s14;
-    let s18: u128 = (s17 << 23) | s16;
-    let v19 = b.konst(Width::new(32), s18);
-    st.v_set(b, s3 as u32, v19, None);
+    let s8: u128 = rt::sext(s7, 1, 5);
+    let s9: u128 = (s6 << 5) | s8;
+    let s10: u128 = (s2 >> 4) & 0x3;
+    let s11: u128 = (s9 << 2) | s10;
+    let s12: u128 = (s2 >> 0) & 0xf;
+    let s13: u128 = (s12 << 19) | 0x0u128;
+    let s14: u128 = (s4 << 8) | s11;
+    let s15: u128 = (s14 << 23) | s13;
+    let v16 = b.konst(Width::new(32), s15);
+    st.v_set(b, s3 as u32, v16, None);
     Ok(())
 }
 
