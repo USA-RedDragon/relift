@@ -411,9 +411,15 @@ fn emitted_simd_and_fp_c_matches_the_native_cpu() {
         if !errs.is_empty() {
             e.1 += 1;
             let code: String = cases[v.case].1.iter().map(|x| format!("{x:02x}")).collect();
-            *kinds
-                .entry(format!("{} {code} [{}]", v.class, errs.join(",")))
-                .or_default() += 1;
+            let key = format!("{} {code} [{}]", v.class, errs.join(","));
+            if !kinds.contains_key(&key) {
+                eprintln!(
+                    "first of {key}: {}\n  got    {l}\n  native {}",
+                    v.line.trim(),
+                    v.want.join(" ")
+                );
+            }
+            *kinds.entry(key).or_default() += 1;
             bad.push(format!(
                 "{} {} [{}]: {l}\n  native {}",
                 cases[v.case]

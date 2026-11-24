@@ -122,6 +122,14 @@ pub const FNS: &[FpFn] = &[
     x87("f80_to_int64_trunc", "x86.f80_to_int64_trunc", 1, 64),
     x87("f80_prem", "x86.f80_prem", 2, 84),
     x87("f80_prem1", "x86.f80_prem1", 2, 84),
+    x87("f80_scale", "x86.f80_scale", 2, 80),
+    x87("f80_extract_exponent", "x86.f80_extract_exponent", 1, 80),
+    x87(
+        "f80_extract_significand",
+        "x86.f80_extract_significand",
+        1,
+        80,
+    ),
 ];
 
 /// The operation of the model's extern `ext` (without `__`).
