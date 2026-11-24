@@ -128,6 +128,7 @@ static struct {
     int dlg_focus, dlg_kind;
     /* the canvas */
     rl_tp_canvas cv;
+    uint8_t *old_px;
     bool dirty;
     hit hits[HITS_MAX];
     int nhits;
@@ -1667,7 +1668,8 @@ static void draw_two_pane(float k, float uw, float uh, row *rows, int n, const c
     /* the pages */
     const char *names[PAGES_MAX];
     int np = pages(names, PAGES_MAX);
-    float step = 190 + 128 * (float)np <= uh - 110 ? 128 : 96, y = 190;
+    float room = foot - 10 - 190;
+    float step = 128 * (float)np <= room ? 128 : 96 * (float)np <= room ? 96 : room / (float)np, y = 190;
     for (int i = 0; i < np; i++) {
         bool sel = i == g.page;
         float bh = step - 12;
@@ -1681,7 +1683,8 @@ static void draw_two_pane(float k, float uw, float uh, row *rows, int n, const c
             const char *s = sub_of(names[i]);
             text(&d, 70, y + 86, s, 28, c->sub, AL, false);
         } else {
-            text(&d, 70, y + bh / 2, t, 38, c->text, AL, sel);
+            float size = step >= 96 ? 38 : step * 0.42f;
+            text(&d, 70, y + bh / 2, t, size, c->text, AL, sel);
         }
         add_hit(&d, 24, y, sw - 48, bh, H_PAGE, i);
         y += step;
@@ -1699,7 +1702,20 @@ static void draw_two_pane(float k, float uw, float uh, row *rows, int n, const c
         text(&d, cx + 4, 290 + (float)i * 42, ml[i], 30, c->sub, AL, false);
     /* the hints */
     fill_px(0, (int32_t)(foot * k), (int32_t)g.w, (int32_t)((foot + 2) * k), c->line, 1);
+    float kbw = 0;
     if (g.keyboard) {
+        static const char *const kb0[] = { "updown", "Move", "Enter", "Choose", "Esc", "Back", "Tab", "Pages" };
+        static const char *const pad0[] = { "A", "Choose", "B", "Back", "L / R", "Pages" };
+        kbw = 40 + tw("Keyboard", 28, true, k) + 20 + 20 + tw("Controller", 28, true, k) + 20;
+        for (int i = 0; i < 8; i += 2)
+            kbw += (!strcmp(kb0[i], "updown") ? 56 : tw(kb0[i], 28, true, k) + 28) + 12 + tw(kb0[i + 1], 28, false, k) + 40;
+        for (int i = 0; i < 6; i += 2)
+            kbw += tw(pad0[i], 28, true, k) + 28 + 12 + tw(pad0[i + 1], 28, false, k) + 40;
+    }
+    if (g.keyboard && kbw > uw) {
+        static const char *const kb[] = { "updown", "Move", "Enter", "Choose", "Esc", "Back", "Tab", "Pages" };
+        hints(&d, 40, foot + 50, kb, 8);
+    } else if (g.keyboard) {
         text(&d, 40, foot + 50, "Keyboard", 28, c->sub, AL, true);
         static const char *const kb[] = { "updown", "Move", "Enter", "Choose", "Esc", "Back", "Tab",
                                           "Pages" };
@@ -2249,7 +2265,9 @@ const uint8_t *rl_menu_pixels(uint32_t *width, uint32_t *height, int32_t dirty[4
         return NULL;
     }
     if (g.cv.w != g.w || g.cv.h != g.h) {
-        free(g.cv.px);
+        /* the presenter may still copy from the last pixels it was given: they live until the next resize */
+        free(g.old_px);
+        g.old_px = g.cv.px;
         g.cv.px = calloc((size_t)g.w * g.h, 4);
         g.cv.w = g.cv.px ? g.w : 0;
         g.cv.h = g.cv.px ? g.h : 0;
@@ -2334,6 +2352,8 @@ void rl_menu_reset(void)
 {
     pthread_mutex_lock(&g.lock);
     free(g.cv.px);
+    free(g.old_px);
+    g.old_px = NULL;
     free(g.icon);
     memset(&g.cv, 0, sizeof g.cv);
     g.icon = NULL;
