@@ -134,6 +134,12 @@ typedef struct rl_setting_def {
     const char *const *choice_labels;
     /** @brief One short line for each choice of an enum (nchoices of them, NULL entries for none), or NULL. */
     const char *const *choice_help;
+    /**
+     * @brief The guests whose games show it on the settings screen, comma separated ids as rl_report_info("guest")
+     * names them ("switch"), or NULL for every guest: a setting only some guests act on (the shader math of the
+     * guests that translate GPU programs) shows only in their games.
+     */
+    const char *guests;
 } rl_setting_def;
 
 /** @brief The result of setting a key. */

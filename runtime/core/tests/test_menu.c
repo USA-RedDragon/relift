@@ -6,6 +6,7 @@
  */
 #include "runner.h"
 
+#include <relift/appinfo.h>
 #include <relift/menu.h>
 #include <relift/ports.h>
 #include <relift/settings.h>
@@ -52,6 +53,7 @@ static void fresh(bool switch_guest, const char *home_tag)
     rl_menu_reset();
     rl_settings_reset();
     rl_settings_declare_runtime();
+    rl_report_info("guest", switch_guest ? "switch" : "gba");
     if (switch_guest)
         CHECK_EQ(rl_settings_declare(&k_console, 1), 1);
     static const rl_control_decl ctl[] = { { "a", RL_CONTROL_BUTTON, "key:l,key:space,gamepad:east" },
@@ -116,10 +118,13 @@ TEST(menu_a_non_switch_game_lists_no_console_mode_row)
     look();
     CHECK(!strcmp(g_title, "Graphics"));
     CHECK(find("Console mode") < 0);
-    CHECK(find("Vertical sync") >= 0 && find("Shader math") >= 0 && find("Frame limit") >= 0);
+    /* shader math is for the guests that translate GPU programs */
+    CHECK(find("Vertical sync") >= 0 && find("Shader math") < 0 && find("Frame limit") >= 0);
+    for (int p = 0; p < 12; p++, rl_menu_nav(RL_MENU_NEXT))
+        CHECK(find("Game name language") < 0);
     fresh(true, "sw");
     rl_menu_open(RL_MENU_SETTINGS, false);
-    CHECK(find("Console mode") >= 0);
+    CHECK(find("Console mode") >= 0 && find("Shader math") >= 0);
     cleanup();
 }
 
@@ -430,5 +435,24 @@ TEST(menu_every_word_it_shows_is_drawable_by_the_font)
         CHECK_EQ(n, 0u);
         rl_wu_reset_fonts();
     }
+    cleanup();
+}
+
+TEST(menu_next_start_pill_is_muted_until_a_change_waits_and_again_when_it_is_undone)
+{
+    fresh(true, "pill");
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK_EQ(rl_menu_test_next_start("Shader math"), 0);
+    CHECK_EQ(rl_menu_test_next_start("Frame limit"), -1);
+    CHECK_EQ(rl_settings_save("gpu.math", "native"), true);
+    CHECK_EQ(rl_menu_test_next_start("Shader math"), 1);
+    CHECK_EQ(rl_menu_test_next_start("Window size"), 0);
+    CHECK_EQ(rl_settings_save("gpu.math", "exact"), true);
+    CHECK_EQ(rl_menu_test_next_start("Shader math"), 0);
+    /* closing and opening again keeps what the game started with */
+    rl_menu_close();
+    CHECK_EQ(rl_settings_save("gpu.math", "native"), true);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK_EQ(rl_menu_test_next_start("Shader math"), 1);
     cleanup();
 }
