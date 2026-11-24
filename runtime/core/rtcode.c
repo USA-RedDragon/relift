@@ -11,9 +11,28 @@
 #include <string.h>
 
 static rl_rtcode_run_fn *g_engine;
+static rl_rtcode_counts_fn *g_counts;
 static uint64_t g_runs;
 
-void rl_rtcode_set_engine(rl_rtcode_run_fn *run) { __atomic_store_n(&g_engine, run, __ATOMIC_RELEASE); }
+void rl_rtcode_set_engine(rl_rtcode_run_fn *run, rl_rtcode_counts_fn *counts)
+{
+    g_counts = counts;
+    __atomic_store_n(&g_engine, run, __ATOMIC_RELEASE);
+}
+
+void rl_rtcode_report(void)
+{
+    uint64_t n[4] = { 0, 0, 0, 0 };
+    if (g_counts)
+        g_counts(n);
+    rl_cw_stats w = rl_cw_stats_get();
+    rl_log(RL_LOG_INFO, "rtcode",
+           "code written at run time: %llu instructions interpreted in %llu runs, %llu traces (%llu stale); %llu write "
+           "faults, %llu page invalidations, %u pages of lifted code written",
+           (unsigned long long)n[1], (unsigned long long)n[2], (unsigned long long)n[0], (unsigned long long)n[3],
+           (unsigned long long)w.faults, (unsigned long long)w.invalidations,
+           __atomic_load_n(&rl_code_rewritten, __ATOMIC_RELAXED));
+}
 
 rl_rtcode_run_fn *rl_rtcode_engine(void) { return __atomic_load_n(&g_engine, __ATOMIC_ACQUIRE); }
 
