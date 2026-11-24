@@ -25,6 +25,9 @@ pub enum Spare {
     Code {
         /// Whether it may go on to the next word.
         falls: bool,
+        /// Its length in bytes: a sweep of a variable-length ISA goes on
+        /// after it, not at the next byte.
+        len: u64,
     },
 }
 
@@ -46,11 +49,18 @@ pub fn spare(fe: &dyn Frontend, module: &Module, pc: u64) -> Spare {
     if w == 0 || !in_code {
         return Spare::Zero;
     }
-    if w == 0xD503_201F || w & 0xFFE0_001F == 0xD420_0000 || w & 0xFFFF_0000 == 0 {
+    let pad = if fe.granule() == 1 {
+        let b = w.to_le_bytes();
+        b[0] == 0x90 || b[0] == 0xCC || (b[0] == 0 && b[1] == 0)
+    } else {
+        w == 0xD503_201F || w & 0xFFE0_001F == 0xD420_0000 || w & 0xFFFF_0000 == 0
+    };
+    if pad {
         return Spare::Pad;
     }
     match module.bytes_at(pc).map(|b| fe.lift(b, pc)) {
         Some(Ok(b)) => Spare::Code {
+            len: u64::from(b.len),
             falls: !matches!(
                 (b.exit.flow, b.exit.next),
                 (Flow::Return, _) | (Flow::Jump, Next::Dynamic(_))
@@ -58,6 +68,19 @@ pub fn spare(fe: &dyn Frontend, module: &Module, pc: u64) -> Spare {
         },
         _ => Spare::Undecodable,
     }
+}
+
+/// How far a sweep of the executable pages goes on after the covered
+/// instruction at `pc`: its length on a variable-length ISA (a byte inside
+/// it is no instruction start), the granule otherwise.
+pub fn sweep_step(fe: &dyn Frontend, module: &Module, pc: u64, granule: u64) -> u64 {
+    if granule != 1 {
+        return granule;
+    }
+    module
+        .bytes_at(pc)
+        .and_then(|b| fe.lift(b, pc).ok())
+        .map_or(1, |b| u64::from(b.len).max(1))
 }
 
 /// The executable pages of `module`: its code sections, each up to the
@@ -76,19 +99,23 @@ pub fn exec_range(module: &Module) -> Option<(u64, u64)> {
 /// One bit per word of `[lo, hi)`.
 pub struct Bits {
     lo: u64,
+    granule: u64,
     v: Vec<u64>,
 }
 
 impl Bits {
-    pub fn new(lo: u64, hi: u64) -> Bits {
+    /// Bits for `[lo, hi)` with one bit per `granule` bytes (4 for A64
+    /// words, 1 for a variable-length ISA).
+    pub fn new(lo: u64, hi: u64, granule: u64) -> Bits {
         Bits {
             lo,
-            v: vec![0; ((hi - lo) / 4).div_ceil(64) as usize],
+            granule,
+            v: vec![0; ((hi - lo) / granule).div_ceil(64) as usize],
         }
     }
 
     fn index(&self, pc: u64) -> Option<usize> {
-        let i = usize::try_from(pc.checked_sub(self.lo)? / 4).ok()?;
+        let i = usize::try_from(pc.checked_sub(self.lo)? / self.granule).ok()?;
         (i / 64 < self.v.len()).then_some(i)
     }
 
@@ -106,7 +133,7 @@ impl Bits {
     pub fn cover(&mut self, o: &Outline) {
         for &(first, n) in &o.runs {
             for k in 0..u64::from(n) {
-                self.set(first + 4 * k);
+                self.set(first + self.granule * k);
             }
         }
     }
@@ -133,7 +160,8 @@ pub fn superset(fe: &(dyn Frontend + Sync), module: &Module, hot: &Layout) -> Su
     let Some((lo, hi)) = exec_range(module) else {
         return out;
     };
-    let mut covered = Bits::new(lo, hi);
+    let g = fe.granule();
+    let mut covered = Bits::new(lo, hi, g);
     for o in hot.functions.values() {
         covered.cover(o);
     }
@@ -144,18 +172,22 @@ pub fn superset(fe: &(dyn Frontend + Sync), module: &Module, hot: &Layout) -> Su
         while pc < hi {
             if covered.get(pc) {
                 falls = false;
+                pc += sweep_step(fe, module, pc, g);
             } else {
                 match spare(fe, module, pc) {
-                    Spare::Code { falls: f } => {
+                    Spare::Code { falls: f, len } => {
                         if !falls || round == ROUNDS {
                             roots.push(pc);
                         }
                         falls = f;
+                        pc += if g == 1 { len.max(1) } else { g };
                     }
-                    _ => falls = false,
+                    _ => {
+                        falls = false;
+                        pc += g;
+                    }
                 }
             }
-            pc += 4;
         }
         if roots.is_empty() {
             break;

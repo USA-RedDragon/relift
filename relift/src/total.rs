@@ -11,7 +11,9 @@ use relift_guest::{Frontend, Module};
 /// The guest page the class map is cut into: `RL_CODE_PAGE_SLOTS` words.
 const PAGE_WORDS: u64 = 1024;
 
-pub(crate) use relift_analyze::total::{Bits, Spare, Superset, exec_range, spare, superset};
+pub(crate) use relift_analyze::total::{
+    Bits, Spare, Superset, exec_range, spare, superset, sweep_step,
+};
 
 /// How many words of a module's executable pages fall in each class.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -77,11 +79,12 @@ pub(crate) fn code_map(
             census: Census::default(),
         });
     };
-    let mut covered = Bits::new(lo, hi);
+    let g = fe.granule();
+    let mut covered = Bits::new(lo, hi, g);
     for o in cold {
         covered.cover(o);
     }
-    let words = (hi - lo) / 4;
+    let words = (hi - lo) / g;
     let pages = words.div_ceil(PAGE_WORDS);
     let mut bits = vec![0u8; usize::try_from(pages * PAGE_WORDS / 4).unwrap_or(0)];
     let mut c = Census {
@@ -89,25 +92,35 @@ pub(crate) fn code_map(
         ..Census::default()
     };
     let mut open = Vec::new();
-    for k in 0..words {
-        let pc = lo + 4 * k;
+    let mut k = 0;
+    while k < words {
+        let pc = lo + g * k;
+        let mut step = 1;
         let class = if hot.contains(&pc) {
             c.hot += 1;
+            step = sweep_step(fe, module, pc, g);
             1u8
         } else if covered.get(pc) {
             c.cold += 1;
+            step = sweep_step(fe, module, pc, g);
             2u8
         } else {
             match spare(fe, module, pc) {
                 Spare::Zero => c.zero += 1,
                 Spare::Pad => c.pad += 1,
                 Spare::Undecodable => c.undecodable += 1,
-                Spare::Code { .. } => open.push(pc),
+                Spare::Code { len, .. } => {
+                    open.push(pc);
+                    if g == 1 {
+                        step = len.max(1);
+                    }
+                }
             }
             0u8
         };
         let i = usize::try_from(k).unwrap_or(0);
         bits[i / 4] |= class << (2 * (i % 4));
+        k += if g == 1 { step } else { 1 };
     }
     if let Some(first) = open.first() {
         return Err(format!(
@@ -275,5 +288,51 @@ mod tests {
         assert!(c.contains("static const uint8_t patterns[256] = {"), "{c}");
         assert!(c.contains(" 0u, 0u, 0u,"), "{c}");
         assert!(c.contains("{ RL_CODE_MAP_VERSION, 3u, 1u, UINT64_C(0x80000000), pages, patterns, &h, &c, \"main\" };"), "{c}");
+    }
+
+    /// A variable-length ISA: instructions are covered at their starts, and
+    /// the bytes inside an instruction or after padding are not words that
+    /// need an entry.
+    #[test]
+    fn an_x86_module_is_total_when_every_instruction_start_has_an_entry() {
+        let fe = relift_cpu_x86::X86;
+        let mut code = vec![0xb8, 1, 0, 0, 0, 0xc3];
+        code.extend([0x90, 0x90, 0xcc, 0xcc]);
+        code.extend([0xb9, 0x78, 0x56, 0x34, 0x12, 0x89, 0xc8, 0xc3]);
+        code.extend([0x68, 0, 0, 0, 0, 0x5b, 0xc3]);
+        let m = Module {
+            name: "x".into(),
+            base: BASE,
+            sections: vec![Section {
+                addr: BASE,
+                size: code.len() as u64,
+                kind: SectionKind::Code,
+            }],
+            image: code,
+            roots: vec![Root {
+                addr: BASE,
+                kind: RootKind::Entry,
+                name: None,
+            }],
+            pads: Vec::new(),
+        };
+        let hot = relift_analyze::outline_with(&fe, &m, &mut |_| {});
+        assert_eq!(hot.functions.len(), 1);
+        let s = superset(&fe, &m, &hot);
+        let entries: Vec<u64> = s.layout.functions.keys().map(|e| e - BASE).collect();
+        assert_eq!(entries, vec![10, 18]);
+        let cold: Vec<&Outline> = hot
+            .functions
+            .values()
+            .chain(s.layout.functions.values())
+            .collect();
+        let map = code_map(&fe, &m, &BTreeSet::from([BASE]), &cold).expect("total");
+        assert_eq!(map.census.words, 4096);
+        assert_eq!(map.census.hot, 1);
+        assert_eq!(map.census.cold + map.census.hot, 8, "{:?}", map.census);
+        assert_eq!(map.bits[0] & 3, 1);
+        let only_hot: Vec<&Outline> = hot.functions.values().collect();
+        let e = code_map(&fe, &m, &BTreeSet::from([BASE]), &only_hot).expect_err("open");
+        assert!(e.contains("have no entry, the first at 0x8000000a"), "{e}");
     }
 }
