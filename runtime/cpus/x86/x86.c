@@ -22,6 +22,8 @@ bool rl_x86_trampoline(void) { return g_trampoline != 0; }
 
 void rl_x86_set_safepoint_hook(int (*hook)(rl_ctx *c, uint8_t *mem)) { g_safepoint = hook; }
 
+int rl_x86_safepoint(rl_ctx *c, uint8_t *mem) { return g_safepoint && g_safepoint(c, mem) != RL_OK ? RL_PENDING : RL_OK; }
+
 static void ctx_init(rl_ctx *c)
 {
     c->mxcsr = RL_X86_MXCSR_DEFAULT;
@@ -130,8 +132,15 @@ uint64_t rl_x86_pad_resume(rl_ctx *c, uint8_t *mem)
 
 uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem)
 {
+    uint64_t at;
+    int rt = rl_rtcode_miss(c, mem, c->pc, &at);
+    rl_fn f;
+    if (rt == 2 && (f = rl_dispatch_find_ctx(c, c->pc)) != NULL)
+        RL_MUSTTAIL return f(c, mem);
+    if (rt == 0 || rt == 1)
+        return rt ? RL_PENDING : at;
     rl_miss_info m = rl_core_miss_classify(c, c->pc, (uintptr_t)__builtin_return_address(0));
-    rl_fn f = rl_core_miss_load(c, &m, c->mxcsr);
+    f = rl_core_miss_load(c, &m, c->mxcsr);
     if (f)
         RL_MUSTTAIL return f(c, mem);
     return rl_core_miss_at(c, mem, &m);
@@ -143,9 +152,20 @@ uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem)
     c->pend.code = 0;
     if (c->entry_set && c->pc == c->entry_ra)
         return c->pc;
+    uint64_t at;
+    int rt = rl_rtcode_miss(c, mem, c->pc, &at);
+    rl_fn f;
+    if (rt == 2 && (f = rl_dispatch_find_ctx(c, c->pc)) != NULL) {
+        c->pend.pc = 0;
+        RL_MUSTTAIL return f(c, mem);
+    }
+    if (rt == 0 || rt == 1) {
+        c->pend.pc = 0;
+        return rt ? RL_PENDING : at;
+    }
     rl_miss_info m = { c->pc, c->pend.pc, call ? RL_MISS_CALL : RL_MISS_JUMP, 0 };
     c->pend.pc = 0;
-    rl_fn f = rl_core_miss_load(c, &m, c->mxcsr);
+    f = rl_core_miss_load(c, &m, c->mxcsr);
     if (f)
         RL_MUSTTAIL return f(c, mem);
     return rl_core_miss_at(c, mem, &m);

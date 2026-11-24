@@ -1,5 +1,6 @@
 //! Prints, per exefs directory given, whether its program can rewrite its
-//! code ([`relift_switch::codemem`]) and so gets the entry guard.
+//! text (the entry guard) and make new code (the engine),
+//! [`relift_switch::codemem`].
 
 use relift_switch::program::{module, place};
 use relift_switch_formats::nso::Nso;
@@ -26,9 +27,13 @@ fn main() {
         }
         let placed = place(mods);
         let modules: Vec<_> = placed.iter().map(module).collect();
-        match relift_switch::codemem::rewrites_code(&modules) {
-            Some(why) => println!("{dir}: {} modules, guard ({why})", modules.len()),
-            None => println!("{dir}: {} modules, no guard", modules.len()),
-        }
+        let guard = relift_switch::codemem::rewrites_text(&modules);
+        let engine = relift_switch::codemem::makes_code(&modules);
+        println!(
+            "{dir}: {} modules, guard {}, engine {}",
+            modules.len(),
+            guard.as_deref().unwrap_or("no"),
+            engine.as_deref().unwrap_or("no")
+        );
     }
 }

@@ -784,6 +784,21 @@ RL_RUNTIME_API rl_rtcode_run_fn *rl_rtcode_engine(void);
  * again and its lifted code is back (rl_cw_try_restore): dispatch pc again.
  */
 RL_RUNTIME_API int rl_rtcode_miss(rl_ctx *c, uint8_t *mem, uint64_t pc, uint64_t *at);
+/* The CPU layer's entries of the run-time code engine, one implementation per CPU layer (and rl_rtcode_trap per guest layer where traps are the guest's). */
+/** @brief Run-time code (docs/abi.md section 6.1): whether execution at pc leaves the engine (lifted code is there, or the host entry returns there). */
+RL_RUNTIME_API int rl_rtcode_leaves(rl_ctx *c, uint64_t pc);
+/** @brief Run-time code: the trap code of the instruction at pc, as lifted code calls it (rl_svc, rl_brk, rl_x86_trap). RL_OK or RL_PENDING. */
+RL_RUNTIME_API int rl_rtcode_trap(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc, uint64_t next);
+/** @brief Run-time code: the guard slow path code for the instruction insn at pc, as lifted code calls it. RL_OK or RL_PENDING. */
+RL_RUNTIME_API int rl_rtcode_slow(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc, uint64_t insn);
+/** @brief Run-time code: whether lifted code returns directly (not trampoline mode). */
+RL_RUNTIME_API int rl_rtcode_direct(void);
+/** @brief Run-time code, direct returns: calls the lifted code at target until it returns to the return address (x30, or the word at ESP), which *back gets. RL_OK or RL_PENDING. */
+RL_RUNTIME_API int rl_rtcode_call(rl_ctx *c, uint8_t *mem, uint64_t target, uint64_t *back);
+/** @brief Run-time code: whether the thread is due a safe point (its preemption budget ended). */
+RL_RUNTIME_API int rl_rtcode_due(rl_ctx *c);
+/** @brief Run-time code: the safe point before pc. RL_OK or RL_PENDING. */
+RL_RUNTIME_API int rl_rtcode_poll(rl_ctx *c, uint8_t *mem, uint64_t pc);
 /** @brief Runs of the engine so far. */
 RL_RUNTIME_API uint64_t rl_rtcode_entries(void);
 /** @brief The engine's guest read: 0, or -1 with *at the faulting address. */
