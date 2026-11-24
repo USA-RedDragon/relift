@@ -11,6 +11,7 @@
 #include "vk_overlay_spv.h"
 #include "spirvval.h"
 
+#include <relift/menu.h>
 #include <relift/touchpad.h>
 
 #include <stdlib.h>
@@ -46,6 +47,9 @@ struct vkf_overlay {
     VkImageView img_view;
     uint32_t iw, ih;
     bool ready;
+    /** @brief The last pixels came from the settings screen (menu.h), and their buffer. */
+    bool menu;
+    const uint8_t *last_px;
     staging slots[VKF_OVERLAY_SLOTS];
     bool failed;
 };
@@ -463,12 +467,23 @@ bool vkf_overlay_record(vkf_overlay *o, VkCommandBuffer cb, uint32_t host_index,
 {
     if (!o || host_index >= o->n)
         return false;
-    rl_touchpad_tick(rl_clock_ns());
     uint32_t w = 0, h = 0;
     int32_t dirty[4];
-    const uint8_t *px = rl_touchpad_pixels(&w, &h, dirty);
+    /* the shared pause sheet and settings screen while it shows (menu.h), else the on-screen controller */
+    const uint8_t *px = rl_menu_state() != RL_MENU_CLOSED ? rl_menu_pixels(&w, &h, dirty) : NULL;
+    bool menu = px != NULL;
+    if (!menu) {
+        rl_touchpad_tick(rl_clock_ns());
+        px = rl_touchpad_pixels(&w, &h, dirty);
+    }
     if (!px || !w || !h)
         return false;
+    if (menu != o->menu || px != o->last_px) {
+        /* another source, or new pixels after a resize: upload all of it */
+        o->ready = false;
+        o->menu = menu;
+        o->last_px = px;
+    }
     if ((w != o->iw || h != o->ih) && !make_image(o, w, h)) {
         drop_image(o);
         return false;
