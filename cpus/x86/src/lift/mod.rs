@@ -81,6 +81,11 @@ pub const STR: &str = "x86.str";
 /// compare's EFLAGS bits CF, PF, AF, ZF, SF and OF in their positions.
 pub const STRV: &str = "x86.strv";
 
+/// The intrinsic of `RDTSC`: `x86.rdtsc()` gives the 64-bit time stamp
+/// counter, which the runtime reads from the host's monotonic clock (a guest
+/// can only use it to measure time, never to know a fixed value).
+pub const RDTSC: &str = "x86.rdtsc";
+
 /// Why an instruction was not lifted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LiftError {
@@ -182,6 +187,22 @@ pub fn lift_in(bytes: &[u8], pc: u64, mode: Mode) -> Result<Lifted, LiftError> {
     let map = h.map();
     let long = mode == Mode::Long;
     let at = |n: u32| wrap(mode, pc.wrapping_add(u64::from(n)));
+    if map == Map::M0f && h.opcode() == 0x31 && h.prefixes == 0 && !long {
+        let mut b = builder(mode, pc);
+        let t = b.intrinsic(RDTSC, &[], Some(Width::W64));
+        let lo = b.trunc(t, Width::W32);
+        let hi = b.extract(t, 32, Width::W32);
+        b.set(regs::EAX, lo);
+        b.set(regs::EDX, hi);
+        let block = b.finish(
+            2,
+            Exit {
+                next: Next::Const(at(2)),
+                flow: Flow::Jump,
+            },
+        );
+        return Ok(Lifted { block, len: 2 });
+    }
     if map == Map::M0f && h.opcode() == 0x34 && h.prefixes == 0 && !long {
         return Ok(trap(mode, pc, 2, at(2), TRAP_SYSENTER));
     }
