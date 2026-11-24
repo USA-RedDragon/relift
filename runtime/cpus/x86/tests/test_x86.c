@@ -146,6 +146,28 @@ static rl_ctx *boot(void)
 /** @brief Pushes the host entry's return address, as a caller of rl_call_guest does. */
 static void enter(rl_ctx *c, uint32_t ra) { push32(c, t_guest(), ra); }
 
+#if defined(__x86_64__) || defined(__i386__)
+#include <cpuid.h>
+
+TEST(cpuid_gives_the_hosts_vendor_and_only_the_lifted_features)
+{
+    unsigned a, b, c, d;
+    __cpuid(0, a, b, c, d);
+    CHECK_EQ(rl_x86_cpuid(0, 0, 1, 0), b);
+    CHECK_EQ(rl_x86_cpuid(0, 0, 3, 0), d);
+    CHECK_EQ(rl_x86_cpuid(0, 0, 2, 0), c);
+    uint32_t lifted = (1u << 0) | (1u << 4) | (1u << 8) | (1u << 15) | (1u << 23) | (1u << 24) | (1u << 25);
+    uint32_t edx = rl_x86_cpuid(1, 0, 3, lifted);
+    __cpuid(1, a, b, c, d);
+    CHECK_EQ(edx, d & lifted);
+    CHECK_EQ(edx & ~lifted, 0);
+    CHECK_EQ(rl_x86_cpuid(1, 0, 2, lifted), 0);
+    CHECK_EQ(rl_x86_cpuid(1, 0, 0, lifted), a);
+    CHECK_EQ(rl_x86_cpuid(7, 0, 1, lifted), 0);
+    CHECK_EQ((rl_x86_cpuid(0x80000001u, 0, 3, lifted) & ~lifted), 0);
+}
+#endif
+
 TEST(x86_descriptor_matches_the_context)
 {
     const rl_cpu_desc *d = rl_x86_cpu();

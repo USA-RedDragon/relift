@@ -460,9 +460,20 @@ uint32_t rl_x86_strv(uint8_t *mem, uint32_t spec, uint32_t esi, uint32_t edi, ui
 
 uint64_t rl_x86_rdtsc(void) { return rl_clock_ns(); }
 
-uint32_t rl_x86_cpuid(uint32_t leaf, uint32_t sub, unsigned reg)
+#if defined(__x86_64__) || defined(__i386__)
+#include <cpuid.h>
+#define RL_X86_HOST 1
+#endif
+#include <stdlib.h>
+
+/** @brief Leaf 1 ECX features that lift: none (no SSE3 or later form is lifted). */
+#define CPUID1_ECX 0u
+/** @brief Extended leaf 0x80000001 EDX bits that duplicate the baseline of leaf 1 (FPU, TSC, CX8, CMOV, MMX, FXSR). */
+#define CPUID_EXT_EDX_KEEP ((1u << 0) | (1u << 4) | (1u << 8) | (1u << 15) | (1u << 23) | (1u << 24))
+
+/** @brief The fixed model CPU: a "GenuineIntel" family 6 part with only the lifted features. */
+static uint32_t model_cpuid(uint32_t leaf, unsigned reg, uint32_t edx1)
 {
-    (void)sub;
     uint32_t r[4] = { 0, 0, 0, 0 };
     if (leaf == 0) {
         r[0] = 1;
@@ -471,9 +482,56 @@ uint32_t rl_x86_cpuid(uint32_t leaf, uint32_t sub, unsigned reg)
         r[2] = 0x6c65746e; /* "ntel" */
     } else if (leaf == 1) {
         r[0] = 0x00000633;
-        r[3] = (1u << 0) | (1u << 4) | (1u << 8) | (1u << 15) | (1u << 23) | (1u << 24) | (1u << 25) | (1u << 26);
+        r[3] = edx1;
     } else if (leaf == 0x80000000u) {
         r[0] = 0x80000000u;
     }
-    return reg < 4 ? r[reg] : 0;
+    return r[reg];
+}
+
+uint32_t rl_x86_cpuid(uint32_t leaf, uint32_t sub, unsigned reg, uint32_t edx1)
+{
+    if (reg >= 4)
+        return 0;
+#ifdef RL_X86_HOST
+    static int pinned = -1;
+    if (pinned < 0) {
+        const char *e = getenv("RELIFT_CPUID");
+        pinned = e && strcmp(e, "model") == 0;
+    }
+    if (!pinned) {
+        uint32_t r[4];
+        uint32_t max = __get_cpuid_max(0, NULL), emax = __get_cpuid_max(0x80000000u, NULL);
+        if (leaf == 0) {
+            __cpuid(0, r[0], r[1], r[2], r[3]);
+            r[0] = r[0] < 4 ? r[0] : 4;
+            return r[reg];
+        }
+        if (leaf == 1 && max >= 1) {
+            __cpuid(1, r[0], r[1], r[2], r[3]);
+            r[1] &= 0x00ffffffu;
+            r[2] &= CPUID1_ECX;
+            r[3] &= edx1;
+            return r[reg];
+        }
+        if ((leaf == 2 || leaf == 3 || leaf == 4) && leaf <= max) {
+            __cpuid_count(leaf, sub, r[0], r[1], r[2], r[3]);
+            return r[reg];
+        }
+        if (leaf >= 0x80000000u && leaf <= 0x80000004u && leaf != 0x80000001u && leaf <= emax) {
+            __cpuid(leaf, r[0], r[1], r[2], r[3]);
+            if (leaf == 0x80000000u)
+                r[0] = 0x80000004u;
+            return r[reg];
+        }
+        if (leaf == 0x80000001u && leaf <= emax) {
+            __cpuid(leaf, r[0], r[1], r[2], r[3]);
+            r[2] = 0;
+            r[3] &= CPUID_EXT_EDX_KEEP & edx1;
+            return r[reg];
+        }
+        return 0;
+    }
+#endif
+    return model_cpuid(leaf, reg, edx1);
 }

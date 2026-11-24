@@ -118,7 +118,10 @@ impl Frontend for X86 {
             (EIP, [v]) => format!("rl_x86_eip(c, (uint32_t)({v}))"),
             (LOAD_SEG, [s, v]) => format!("rl_x86_load_seg(c, (unsigned)({s}), (uint16_t)({v}))"),
             (CPUID, [leaf, sub, reg]) => {
-                format!("rl_x86_cpuid((uint32_t)({leaf}), (uint32_t)({sub}), (unsigned)({reg}))")
+                format!(
+                    "rl_x86_cpuid((uint32_t)({leaf}), (uint32_t)({sub}), (unsigned)({reg}), {}u)",
+                    crate::features::edx()
+                )
             }
             (RDTSC, []) => "rl_x86_rdtsc()".to_string(),
             (STR, [spec, esi, edi, ecx, eax, df]) => {
