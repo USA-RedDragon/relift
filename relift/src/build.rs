@@ -151,6 +151,9 @@ struct Emitted {
     code_maps: Vec<String>,
     /// One line per module: the class of each word of its executable pages.
     total: String,
+    /// Why the program makes code at run time, so the build links the run-time
+    /// code engine (`relift_switch::codemem::makes_code`); `None` when it does not.
+    engine: Option<String>,
 }
 
 /// One line of the entry list: the module index, the address, and `S` for
@@ -232,26 +235,32 @@ pub(crate) fn build_dir_flag(out: &Path) -> String {
 /// the emitted C files and the unit symbols.
 /// Why the program's lifted functions need the entry guard (docs/abi.md
 /// section 6.1): the first call that can make its text writable
-/// ([`relift_switch::codemem::rewrites_text`]); `None` proves no text is
-/// ever rewritten, and the build emits no guard.
+/// ([`relift_switch::codemem::rewrites_text`]), which the build keeps only
+/// when the NPDM grants it; `None` proves no text is ever rewritten, and
+/// the build emits no guard.
 fn entry_guard_reason(modules: &[relift_guest::Module]) -> Option<String> {
     relift_switch::codemem::rewrites_text(modules)
 }
 
 /// The build log line of the entry guard decision, given what makes new
-/// code at run time (`makes`, [`relift_switch::codemem::makes_code`]).
-fn guard_line(why: Option<&str>, makes: Option<&str>) -> String {
+/// code at run time (`makes`, [`relift_switch::codemem::makes_code`], when
+/// the NPDM grants it: `grants`).
+fn guard_line(why: Option<&str>, makes: Option<&str>, grants: Option<&str>) -> String {
     let guard = match why {
         Some(w) => format!("entry guard: on every lifted function ({w})"),
-        None => "entry guard: none (Horizon keeps every module's text read and execute: no module calls svcSetProcessMemoryPermission)".into(),
+        None => "entry guard: none (Horizon keeps every module's text read and execute: no module calls svcSetProcessMemoryPermission, or the NPDM does not grant it)".into(),
     };
     match makes {
-        Some(m) => {
-            format!("{guard}; run-time code engine: needed for the code pages it creates ({m})")
-        }
-        None => {
-            format!("{guard}; run-time code engine: not needed (no code memory call and no jit:u)")
-        }
+        Some(m) => format!(
+            "{guard}; run-time code engine: linked for the code pages it creates ({m}; the NPDM grants {})",
+            grants.unwrap_or("it")
+        ),
+        None if grants.is_none() => format!(
+            "{guard}; run-time code engine: not needed (the NPDM grants no code memory call and no jit:u)"
+        ),
+        None => format!(
+            "{guard}; run-time code engine: not needed (no module calls code memory or names jit:u)"
+        ),
     }
 }
 
@@ -284,12 +293,15 @@ mod guard_tests {
         assert_eq!(entry_guard_reason(&both), None);
         let makes = relift_switch::codemem::makes_code(&both);
         assert_eq!(
-            guard_line(None, makes.as_deref()),
-            "entry guard: none (Horizon keeps every module's text read and execute: no module calls svcSetProcessMemoryPermission); run-time code engine: needed for the code pages it creates (main calls svcCreateCodeMemory at 0x80000000)"
+            guard_line(None, makes.as_deref(), Some("svc 0x4b CreateCodeMemory")),
+            "entry guard: none (Horizon keeps every module's text read and execute: no module calls svcSetProcessMemoryPermission, or the NPDM does not grant it); run-time code engine: linked for the code pages it creates (main calls svcCreateCodeMemory at 0x80000000; the NPDM grants svc 0x4b CreateCodeMemory)"
         );
-        assert!(guard_line(None, None).ends_with("not needed (no code memory call and no jit:u)"));
+        assert!(
+            guard_line(None, None, None)
+                .ends_with("(the NPDM grants no code memory call and no jit:u)")
+        );
         let why = entry_guard_reason(&[plain, loader]).expect("svcSetProcessMemoryPermission");
-        assert!(guard_line(Some(&why), None).starts_with(
+        assert!(guard_line(Some(&why), None, None).starts_with(
             "entry guard: on every lifted function (main calls svcSetProcessMemoryPermission at 0x80000000)"
         ));
     }
@@ -301,7 +313,7 @@ fn emit_modules(
     placed: &[Placed],
     cdir: &Path,
     ui: &mut Ui,
-    hints: &BTreeSet<Hint>,
+    (hints, grants, text_writes): (&BTreeSet<Hint>, Option<&str>, bool),
     stage: &mut Stage,
 ) -> Result<Emitted, BoxError> {
     let mut done = Emitted {
@@ -317,6 +329,7 @@ fn emit_modules(
         cold_units: Vec::new(),
         code_maps: Vec::new(),
         total: String::new(),
+        engine: None,
     };
     let mut census = crate::total::Census::default();
     let rows: Vec<usize> = placed.iter().map(|p| ui.row(&p.name)).collect();
@@ -430,9 +443,10 @@ fn emit_modules(
         });
     }
     let modules: Vec<relift_guest::Module> = analyses.iter().map(|(m, _, _)| m.clone()).collect();
-    let guard = entry_guard_reason(&modules);
-    let makes = relift_switch::codemem::makes_code(&modules);
-    ui.note(&Line::new().text(guard_line(guard.as_deref(), makes.as_deref())));
+    let guard = entry_guard_reason(&modules).filter(|_| text_writes);
+    let makes = relift_switch::codemem::makes_code(&modules).filter(|_| grants.is_some());
+    ui.note(&Line::new().text(guard_line(guard.as_deref(), makes.as_deref(), grants)));
+    done.engine = makes;
     let names: Vec<BTreeMap<u64, relift_emit::Override>> = placed
         .iter()
         .zip(&analyses)
@@ -1437,6 +1451,8 @@ struct EmitRecord {
     fpcr_const: bool,
     /// The C files of the cold copies, built for size rather than speed.
     cold: Vec<PathBuf>,
+    /// Whether the build links the run-time code engine.
+    engine: bool,
 }
 
 impl EmitRecord {
@@ -1466,6 +1482,9 @@ impl EmitRecord {
         for p in &self.cold {
             t.push_str(&format!("cold {}\n", p.display()));
         }
+        if self.engine {
+            t.push_str("engine 1\n");
+        }
         t
     }
 
@@ -1481,6 +1500,7 @@ impl EmitRecord {
             fp_flags: false,
             fpcr_const: false,
             cold: Vec::new(),
+            engine: false,
         };
         for line in t.lines() {
             let (k, v) = line.split_once(' ').ok_or("a bad emit record line")?;
@@ -1495,6 +1515,7 @@ impl EmitRecord {
                 "fp_flags" => r.fp_flags = v == "1",
                 "fpcr_const" => r.fpcr_const = v == "1",
                 "cold" => r.cold.push(v.into()),
+                "engine" => r.engine = v == "1",
                 _ => return Err(format!("unknown emit record key {k}").into()),
             }
         }
@@ -1699,7 +1720,20 @@ fn lift_and_emit(
         &game_settings,
         &crate::game_settings::switch_section(Vec::new()).runtime,
     )?;
-    let emitted = emit_modules(settings, target_cpu, &placed, &cdir, ui, &hints, &mut stage)?;
+    let grants = crate::closed::grants_code_memory(npdm.as_ref());
+    let emitted = emit_modules(
+        settings,
+        target_cpu,
+        &placed,
+        &cdir,
+        ui,
+        (
+            &hints,
+            grants.as_deref(),
+            crate::closed::grants_text_writes(npdm.as_ref()),
+        ),
+        &mut stage,
+    )?;
     let mut emitted = emitted;
     let cpu = Arm64 { cpu: target_cpu };
     let mods_c = stage.mods_c(cpu.abi_headers());
@@ -1861,6 +1895,12 @@ fn lift_and_emit(
         }
         prog.push(c);
     }
+    let engine = emitted.engine.is_some();
+    if engine {
+        let glue = cdir.join("rtcode.c");
+        relift_cache::write_if_changed(&glue, relift_rtcode::glue::c_glue(&cpu, &[]).as_bytes())?;
+        prog.push(glue);
+    }
     for f in program::program_files(
         &placed,
         program::Process {
@@ -1875,6 +1915,7 @@ fn lift_and_emit(
             fpcr_const,
             trampoline: settings.emit.trampoline,
             mxcsr_entry: settings.emit.fp_mxcsr_entry,
+            engine,
         },
         mods_c.as_ref().map(|_| crate::mods::bundled::SYMBOL),
         true,
@@ -1896,6 +1937,7 @@ fn lift_and_emit(
         fp_flags: fp_flags || fpsr.program_wide,
         fpcr_const,
         cold: emitted.cold_files,
+        engine,
     })
 }
 
@@ -2436,6 +2478,18 @@ pub(crate) fn build_project(
     } else {
         ["-lpthread", "-lm"].map(String::from).into()
     };
+    if emitted.engine {
+        libs.push(
+            crate::rtcode::library(
+                settings,
+                &runtime_dir(settings),
+                cross.as_ref().map(crate::cross::Build::triple),
+                "arm64",
+            )?
+            .display()
+            .to_string(),
+        );
+    }
     if COLD_FAR && cross.is_none() && !emitted.cold.is_empty() {
         let script = out.join("cold.ld");
         relift_cache::write_if_changed(&script, COLD_SCRIPT.as_bytes())?;

@@ -792,6 +792,9 @@ pub struct Fp {
     /// Lifted code was built with `RL_FP_MXCSR_ENTRY` (the guest's flush
     /// mode kept in MXCSR, abi.h `RL_FP_MXCSR`).
     pub mxcsr_entry: bool,
+    /// The build links the run-time code engine (docs/abi.md section 6.1),
+    /// whose generated glue defines `rl_rtcode_program`.
+    pub engine: bool,
 }
 
 /// What the runtime's loader is told about the process: the NPDM's
@@ -1058,6 +1061,9 @@ fn program_c(
         t.push_str("#include \"arm64.h\"\n");
     }
     t.push_str("#include <string.h>\nextern int relift_info_main(void);\n");
+    if fp.engine {
+        t.push_str("void rl_rtcode_program(void);\n");
+    }
     t.push_str(ENTRY);
     t.push_str(
         "{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return relift_info_main();\n",
@@ -1076,6 +1082,9 @@ fn program_c(
         t.push_str(&format!(
             "    rl_arm64_set_fp_mxcsr({MXCSR_ENTRY_VERSION});\n"
         ));
+    }
+    if fp.engine {
+        t.push_str("    rl_rtcode_program();\n");
     }
     t.push_str("    int status = rl_switch_main(&rl_program, argc, argv);\n#ifdef RL_APP_FLUSH\n    RL_APP_FLUSH();\n#endif\n    return status;\n}\n");
     t
@@ -1432,6 +1441,7 @@ mod tests {
                 fpcr_const: true,
                 trampoline: true,
                 mxcsr_entry: true,
+                engine: true,
             },
             None,
             true,
@@ -1439,6 +1449,8 @@ mod tests {
         let c = String::from_utf8_lossy(&files[2].bytes);
         assert!(c.contains("rl_arm64_set_trampoline(1);"), "{c}");
         assert!(c.contains("rl_arm64_set_fp_mxcsr(2);"), "{c}");
+        assert!(c.contains("void rl_rtcode_program(void);"), "{c}");
+        assert!(c.contains("    rl_rtcode_program();\n"), "{c}");
         assert!(c.contains("{ &rl_unit_main, &rl_cold_main, };"), "{c}");
         assert!(c.contains("rl_arm64_set_fpcr_const(1);"), "{c}");
         assert!(!c.contains("rl_arm64_set_fp_flags"), "{c}");

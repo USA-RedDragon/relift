@@ -1,21 +1,47 @@
 //! The closed-world check of a Switch build: whether the program's NPDM
-//! lets it make executable memory at run time that no build could lift
-//! ahead of time (code memory, process code mapping, `jit:u`, or `ldr:ro`
-//! with an NRO or NRR in its data).
+//! lets it make executable memory at run time that neither a build nor the
+//! run-time code engine takes (process code mapping, or `ldr:ro` with an
+//! NRO or NRR in its data). Code memory and `jit:u` are the engine's
+//! (docs/abi.md section 6.1).
 
 use std::path::Path;
 
 use relift_switch_formats::npdm::Npdm;
 
-/// The supervisor calls that make or map executable memory, with their
-/// names.
-const CODE_SVCS: [(u32, &str); 5] = [
-    (0x4B, "CreateCodeMemory"),
-    (0x4C, "ControlCodeMemory"),
+/// The supervisor calls that make or map executable memory that the
+/// run-time code engine does not take, with their names.
+const CODE_SVCS: [(u32, &str); 3] = [
     (0x73, "SetProcessMemoryPermission"),
     (0x77, "MapProcessCodeMemory"),
     (0x78, "UnmapProcessCodeMemory"),
 ];
+
+/// The code memory calls, whose code the run-time code engine runs
+/// (docs/abi.md section 6.1).
+const ENGINE_SVCS: [(u32, &str); 2] = [(0x4B, "CreateCodeMemory"), (0x4C, "ControlCodeMemory")];
+
+/// Whether `npdm` lets the program make its own text writable
+/// (`svcSetProcessMemoryPermission`), which the entry guard needs.
+pub(crate) fn grants_text_writes(npdm: Option<&Npdm>) -> bool {
+    npdm.is_some_and(|n| n.effective_svcs().contains(0x73))
+}
+
+/// What in `npdm` lets the program make code memory, whose code the build's
+/// run-time code engine runs: the code memory calls and the JIT service;
+/// `None` when it grants neither.
+pub(crate) fn grants_code_memory(npdm: Option<&Npdm>) -> Option<String> {
+    let npdm = npdm?;
+    let svcs = npdm.effective_svcs();
+    let mut what: Vec<String> = ENGINE_SVCS
+        .iter()
+        .filter(|(s, _)| svcs.contains(*s))
+        .map(|(s, n)| format!("svc {s:#04x} {n}"))
+        .collect();
+    if npdm.uses_service("jit:u").is_some() {
+        what.push("the JIT service jit:u".into());
+    }
+    (!what.is_empty()).then(|| what.join(", "))
+}
 
 /// The services that load code into the process from images it hands
 /// them.
@@ -24,8 +50,9 @@ const LOADER_SERVICES: [&str; 2] = ["ldr:ro", "ro:1"];
 /// How many offending files a failure names.
 const SHOWN: usize = 5;
 
-/// Checks that every executable byte of the program is in its modules:
-/// `npdm` grants no way to make code, or grants only `ldr:ro` (`ro:1`) and
+/// Checks that every executable byte of the program is in its modules or
+/// in code memory, which the run-time code engine runs: `npdm` grants no
+/// other way to make code, or grants only `ldr:ro` (`ro:1`) and
 /// no file of the data of `import` (its romfs and add-on content, in
 /// whatever form crate::gamedata finds them) is an NRO or NRR image for it
 /// to load. Gives a note for the build log when the program
@@ -53,13 +80,6 @@ pub(crate) fn check(npdm: Option<&Npdm>, import: &Path) -> Result<Option<String>
             "executable memory is not closed: the NPDM (ACI0 and ACID) allows {}, so the program \
              can make code at run time that no build can lift",
             open.join(", ")
-        ));
-    }
-    if let Some(s) = npdm.uses_service("jit:u") {
-        return Err(format!(
-            "executable memory is not closed: the NPDM grants the JIT service (entry {}), so \
-             the program can make code at run time that no build can lift",
-            s.name
         ));
     }
     let Some(ro) = LOADER_SERVICES
@@ -144,26 +164,37 @@ mod tests {
     }
 
     #[test]
-    fn code_memory_svcs_open_the_world() {
+    fn code_memory_and_jit_stay_closed_and_name_the_engine() {
         let n = npdm(&[], &[0x01, 0x4B, 0x4C]);
+        assert!(check(Some(&n), &none()).is_ok());
+        assert_eq!(
+            grants_code_memory(Some(&n)).as_deref(),
+            Some("svc 0x4b CreateCodeMemory, svc 0x4c ControlCodeMemory")
+        );
+        let j = npdm(&[("jit:u", false)], &[]);
+        assert!(check(Some(&j), &none()).is_ok());
+        assert_eq!(
+            grants_code_memory(Some(&j)).as_deref(),
+            Some("the JIT service jit:u")
+        );
+        assert_eq!(grants_code_memory(Some(&npdm(&[], &[0x01]))), None);
+    }
+
+    #[test]
+    fn process_code_svcs_open_the_world() {
+        let n = npdm(&[], &[0x01, 0x73, 0x77]);
         let e = check(Some(&n), &none()).expect_err("open");
         assert!(
-            e.contains("svc 0x4b CreateCodeMemory, svc 0x4c ControlCodeMemory"),
+            e.contains("svc 0x73 SetProcessMemoryPermission, svc 0x77 MapProcessCodeMemory"),
             "{e}"
         );
     }
 
     #[test]
     fn an_svc_only_the_aci0_allows_stays_closed() {
-        let b = build_with("g", 1, 0x1000, &[], Some((&[0x4B], &[])));
+        let b = build_with("g", 1, 0x1000, &[], Some((&[0x73], &[])));
         let n = Npdm::parse(&b).expect("parses");
         assert!(check(Some(&n), &none()).is_ok());
-    }
-
-    #[test]
-    fn jit_opens_the_world() {
-        let n = npdm(&[("jit:u", false)], &[]);
-        assert!(check(Some(&n), &none()).expect_err("open").contains("JIT"));
     }
 
     #[test]
