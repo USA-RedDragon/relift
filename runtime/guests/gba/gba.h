@@ -456,4 +456,7 @@ typedef enum rl_gba_region {
 /** @brief The backing store of a region and its length. */
 uint8_t *rl_gba_mem(rl_gba *g, rl_gba_region r, size_t *len);
 
+/** @brief The game's id for its settings: the game code (0xAC, 4 bytes) as gba-<CODE>; false when blank. */
+bool rl_gba_game_id(const uint8_t *rom, size_t len, char *out, size_t size);
+
 #endif

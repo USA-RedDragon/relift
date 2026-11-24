@@ -1514,6 +1514,33 @@ void rl_settings_set_game(const char *id)
 
 const char *rl_settings_game(void) { return g_game; }
 
+bool rl_settings_make_game_id(char *out, size_t size, const char *prefix, const uint8_t *code, size_t len)
+{
+    size_t n = 0, letters = 0;
+    if (!out || !size)
+        return false;
+    for (const char *c = prefix ? prefix : ""; *c && n + 1 < size; c++)
+        out[n++] = *c;
+    bool gap = n > 0;
+    for (size_t i = 0; i < len && code; i++) {
+        unsigned char c = code[i];
+        bool ok = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+        if (!ok) {
+            gap = n > 0;
+            continue;
+        }
+        if (gap && n + 1 < size && out[n - 1] != '-')
+            out[n++] = '-';
+        gap = false;
+        if (n + 1 < size) {
+            out[n++] = (char)c;
+            letters++;
+        }
+    }
+    out[n] = 0;
+    return letters > 0;
+}
+
 /** @brief The JSON text of a parsed value of d. */
 static char *json_value(const rl_setting_def *d, const value *v)
 {
@@ -1700,7 +1727,7 @@ int rl_settings_args(int argc, char *const *argv)
     rl_settings_declare_runtime();
     bool file_flag = false;
     if (!g_game && argc > 0 && argv[0] && *argv[0]) {
-        /* A guest that names no game id keeps its own settings by its program's name. */
+        /* A guest whose header names no game id keeps its own settings by its program's name. */
         const char *base = argv[0];
         for (const char *c = argv[0]; *c; c++)
             if (*c == '/' || *c == '\\')
@@ -1711,6 +1738,7 @@ int rl_settings_args(int argc, char *const *argv)
         if (dot && dot != id)
             *dot = 0;
         rl_settings_set_game(id);
+        rl_log(RL_LOG_INFO, "settings", "the game names no id: its settings are kept as %s", g_game ? g_game : "?");
     }
     for (int i = 1; i < argc; i++) {
         bool missing = false;

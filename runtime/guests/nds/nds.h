@@ -458,4 +458,7 @@ typedef struct rl_nds_costs {
 /** @brief The current cost table (the GBA slot rows follow each CPU's EXMEMCNT). */
 const rl_nds_costs *rl_nds_cost_table(const rl_nds *m);
 
+/** @brief The game's id for its settings: the game code (0x0C, 4 bytes) as nds-<CODE>; false when blank. */
+bool rl_nds_game_id(const uint8_t *rom, size_t len, char *out, size_t size);
+
 #endif

@@ -5,6 +5,7 @@
  * corpus case grading and the lockstep check.
  */
 #define _POSIX_C_SOURCE 200809L
+#include "gameid.h"
 #include "gbmain.h"
 #include "exact_int.h"
 #include "sm83.h"
@@ -630,6 +631,11 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
     rl_touchpad_declare(rl_gb_touchpad());
     bool color = p->rom_len > 0x143 && (p->rom[0x143] & 0x80);
     rl_ports_declare(color ? rl_gbc_ports : rl_gb_ports, color ? rl_gbc_ports_count : rl_gb_ports_count);
+    {
+        char id[64];
+        if (rl_gb_game_id(p->rom, p->rom_len, id, sizeof id))
+            rl_settings_set_game(id);
+    }
     rl_settings_args(argc, argv);
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];

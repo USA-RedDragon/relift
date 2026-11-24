@@ -6,6 +6,7 @@
  * once per frame) or the headless run, its report, frame hashes and PNG dumps
  * of both screens (the top one above the bottom one, 256 x 384).
  */
+#include "nds.h"
 #include "cpu.h"
 #include "play.h"
 
@@ -489,6 +490,11 @@ int rl_nds_main(const rl_nds_program *p, int argc, char **argv)
     uint64_t max_ticks = 0;
     rl_nds_declare_settings();
     rl_touchpad_declare(rl_nds_touchpad());
+    {
+        char id[64];
+        if (rl_nds_game_id(p->rom, p->rom_len, id, sizeof id))
+            rl_settings_set_game(id);
+    }
     rl_settings_args(argc, argv);
     if (options((int)p->arg_count, (char **)p->args, 0, &max_ticks) != 0 || options(argc, argv, 1, &max_ticks) != 0)
         return 2;
