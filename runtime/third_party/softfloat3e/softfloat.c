@@ -12211,7 +12211,7 @@ int_fast64_t f64_to_i64_r_minMag( float64_t a, bool exact )
         *--------------------------------------------------------------------*/
         sig |= UINT64_C( 0x0010000000000000 );
         absZ = sig>>shiftDist;
-        if ( exact && (absZ<<shiftDist != sig) ) {
+        if ( exact && (sig>>shiftDist<<shiftDist != sig) ) {
             softfloat_exceptionFlags |= softfloat_flag_inexact;
         }
     }
@@ -16943,7 +16943,7 @@ int_fast64_t f128_to_i64_r_minMag( float128_t a, bool exact )
         *--------------------------------------------------------------------*/
         sig64 |= UINT64_C( 0x0001000000000000 );
         absZ = sig64>>shiftDist;
-        if ( exact && (sig0 || (absZ<<shiftDist != sig64)) ) {
+        if ( exact && (sig0 || (sig64>>shiftDist<<shiftDist != sig64)) ) {
             softfloat_exceptionFlags |= softfloat_flag_inexact;
         }
     }

@@ -482,11 +482,9 @@ fn emitted_simd_and_fp_c_matches_the_native_cpu() {
 /// number of their native vectors it gets wrong: a change in a count fails
 /// the test.
 /// F2XM1, FYL2X, FPATAN and FYL2XP1, measured on the AMD Ryzen 9 7950X that
-/// recorded the vectors: most are the last bit, where the fallback rounds
-/// correctly and the CPU does not; FYL2XP1 with x <= -1 and an infinite or
-/// zero y is still unmeasured.
-const FALLBACK_MISMATCHES: &[(&str, usize)] =
-    &[("d9f0", 5), ("d9f1", 18), ("d9f3", 13), ("d9f9", 67)];
+/// recorded the vectors: each a last-bit or C1 difference where the CPU's
+/// own result is not correctly rounded.
+const FALLBACK_MISMATCHES: &[(&str, usize)] = &[("d9f0", 5), ("d9f1", 2), ("d9f3", 9), ("d9f9", 4)];
 
 /// Runs the vectors of [`FALLBACK_MISMATCHES`] through the harness built
 /// with the binary128 fallback and checks each form's count of vectors
@@ -523,7 +521,7 @@ fn fallback(exe: &Path, dir: &Path, cases: &[(u64, Vec<u8>, Block)], vectors: &[
         let same = num(w[11]) == num(&v.want[11]) && regs(w[17]) == regs(&v.want[17]);
         if !same {
             e.1 += 1;
-            if e.1 <= 4 {
+            if e.1 <= 100 {
                 eprintln!(
                     "fallback {}: fcw {} st {} | got fsw {} st0 {} | native fsw {} st0 {}",
                     hex(&cases[v.case].1),

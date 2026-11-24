@@ -35,7 +35,13 @@ objs=$(sed -n 's/^  \([A-Za-z0-9_]*\)\$(OBJ) \\$/\1/p; s/^  \([A-Za-z0-9_]*\)\$(
         f=$src/$o.c
         [ -f "$f" ] || f=$src/8086-SSE/$o.c
         [ -f "$f" ] || continue
-        sed -e '/#include "/d' -e '/#include <stdbool.h>/d' -e '/#include <stdint.h>/d' "$f"
+        # f64_to_i64_r_minMag and f128_to_i64_r_minMag test exactness by
+        # comparing the signed absZ (sig >> shiftDist, never negative) with
+        # the unsigned significand: the same test on the unsigned value
+        # keeps the runtime's -Wsign-compare clean.
+        sed -e '/#include "/d' -e '/#include <stdbool.h>/d' -e '/#include <stdint.h>/d' \
+            -e 's/(absZ<<shiftDist != sig)/(sig>>shiftDist<<shiftDist != sig)/' \
+            -e 's/(absZ<<shiftDist != sig64)/(sig64>>shiftDist<<shiftDist != sig64)/' "$f"
     done
 } > "$out/softfloat.c"
 cp "$1/COPYING.txt" "$out/COPYING.txt"

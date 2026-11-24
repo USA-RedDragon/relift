@@ -848,6 +848,8 @@ pub enum Encoding {
     Op0fEE,
     /// `Op0fEF`.
     Op0fEF,
+    /// `Op0fF0`.
+    Op0fF0,
     /// `Op0fF1`.
     Op0fF1,
     /// `Op0fF2`.
@@ -2284,6 +2286,7 @@ pub(super) fn template(map: u8, code: u8) -> Option<super::GenFn> {
         (1, 0xed) => m0f::Op0fED,
         (1, 0xee) => m0f::Op0fEE,
         (1, 0xef) => m0f::Op0fEF,
+        (1, 0xf0) => m0f::Op0fF0,
         (1, 0xf1) => m0f::Op0fF1,
         (1, 0xf2) => m0f::Op0fF2,
         (1, 0xf3) => m0f::Op0fF3,

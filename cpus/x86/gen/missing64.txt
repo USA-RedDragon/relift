@@ -1,4 +1,4 @@
-# Opcodes without a template: 924 of 994 generate.
+# Opcodes without a template: 925 of 994 generate.
 Op6C: signature mismatch zeros []
 Op6D: signature mismatch zeros []
 Op6E: signature mismatch zeros []
@@ -48,7 +48,6 @@ Op0fA2: unconfigured register xsave_comp_size
 Op0fB2: no overload of read_mem for [Struct("MemRef")]
 Op0fB4: no overload of read_mem for [Struct("MemRef")]
 Op0fB5: no overload of read_mem for [Struct("MemRef")]
-Op0fF0: no overload of rm_mem for [Union]
 Op0f3882: no definition for __tlb_flush
 Op0f38DB: AESIMC: the unrolled InvMixColumns overflows rustc's stack (a runtime intrinsic's work)
 Op0f38DC: AES rounds: the model's bit-by-bit S-box and MixColumns unroll to some 60,000 lines (a runtime intrinsic's work)
