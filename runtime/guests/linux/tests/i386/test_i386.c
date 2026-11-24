@@ -13,12 +13,13 @@
 #include "linux_priv.h"
 #include "mock_x86.h"
 #include "runner.h"
+#include "thunks/tg.h"
 #include "vdso_i386.h"
 
 #include <stdlib.h>
 #include <string.h>
 
-enum { IMG = 0x08048000, VDSO = 0x0804c000 };
+enum { IMG = 0x08048000, VDSO = 0x0804c000, THUNKS = 0x0804d000 };
 
 static const rl_linux_segment segments[] = {
     { IMG, L_PAGE, 0, L_PAGE, RL_LINUX_RX },
@@ -51,12 +52,24 @@ static rl_linux_program prog = {
     .modules = modules,
     .module_count = 2,
     .code_lo = IMG,
-    .code_hi = VDSO + L_PAGE,
+    .code_hi = THUNKS + L_PAGE,
     .stack_size = 0x800000,
     .hwcap = 0x178bfbff,
     .image_id = image_id,
     .vdso_base = VDSO,
 };
+
+static uint64_t thunk_calls;
+
+static uint64_t thunk_a(rl_ctx *c, uint8_t *mem) { (void)c; (void)mem; thunk_calls += 1; return 0; }
+static uint64_t thunk_b(rl_ctx *c, uint8_t *mem) { (void)c; (void)mem; thunk_calls += 10; return 0; }
+static uint64_t thunk_c(rl_ctx *c, uint8_t *mem) { (void)c; (void)mem; thunk_calls += 100; return 0; }
+
+static const tg_fn z_fns[] = { { "adler32", thunk_a }, { "crc32", thunk_b } };
+static const tg_fn gl_fns[] = { { "glBegin", thunk_c } };
+static const tg_lib z_lib = { "libz.so.1", 2, z_fns };
+static const tg_lib gl_lib = { "libGL.so.1", 1, gl_fns };
+static const void *const thunk_tables[] = { &z_lib, &gl_lib };
 
 static char *g_args[] = { "prog", "one", "two words" };
 
@@ -64,6 +77,10 @@ static rl_ctx *boot(void)
 {
     memset(image, 0, sizeof image);
     mock_set_guest(NULL);
+    prog.thunk_base = THUNKS;
+    prog.thunk_slots = 8;
+    prog.thunk_libs = thunk_tables;
+    prog.thunk_lib_count = 2;
     rl_ctx *c = NULL;
     if (lx_start(&prog, 3, g_args, &c) != 0)
         return NULL;
@@ -493,4 +510,36 @@ TEST(read_implies_exec_adds_prot_exec_for_a_program_that_asks_for_it)
     prog.read_implies_exec = false;
     CHECK(m > 0);
     CHECK(lx_ok((uint64_t)m, L_PAGE, RL_VM_X));
+}
+
+TEST(wrapped_library_functions_get_16_byte_dispatch_slots_in_library_order)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    CHECK(lx_thunk_lib_wrapped("libz.so.1"));
+    CHECK(!lx_thunk_lib_wrapped("libc.so.6"));
+    CHECK_EQ(lx_thunk_lookup("libz.so.1", "adler32"), THUNKS);
+    CHECK_EQ(lx_thunk_lookup("libz.so.1", "crc32"), THUNKS + 16);
+    CHECK_EQ(lx_thunk_lookup("libGL.so.1", "glBegin"), THUNKS + 32);
+    CHECK_EQ(lx_thunk_lookup("libz.so.1", "inflate"), 0);
+    CHECK_EQ(lx_thunk_lookup("libm.so.6", "sin"), 0);
+    CHECK(rl_dispatch_find(THUNKS) == thunk_a);
+    CHECK(rl_dispatch_find(THUNKS + 16) == thunk_b);
+    CHECK(rl_dispatch_find(THUNKS + 32) == thunk_c);
+    CHECK(rl_dispatch_find(THUNKS + 48) == NULL);
+    thunk_calls = 0;
+    rl_dispatch_find(THUNKS)(c, rl_mem_base());
+    rl_dispatch_find(THUNKS + 32)(c, rl_mem_base());
+    CHECK_EQ(thunk_calls, 101);
+}
+
+TEST(a_wrapped_library_set_that_overflows_the_window_stops_the_start)
+{
+    memset(image, 0, sizeof image);
+    prog.thunk_base = THUNKS;
+    prog.thunk_slots = 2;
+    prog.thunk_libs = thunk_tables;
+    prog.thunk_lib_count = 2;
+    rl_ctx *c = NULL;
+    CHECK(lx_start(&prog, 3, g_args, &c) != 0);
 }

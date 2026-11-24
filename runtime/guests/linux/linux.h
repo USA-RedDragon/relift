@@ -128,6 +128,10 @@ typedef struct rl_linux_program {
     uint64_t vdso_base;
     /** @brief i386 only: the kernel's READ_IMPLIES_EXEC personality, set for an executable that asks for an executable stack: mmap and mprotect with PROT_READ then also grant PROT_EXEC. */
     bool read_implies_exec;
+    /** @brief The guest address of the thunk slot window (16 bytes a slot, page aligned, inside the range the units cover), or 0 for none. */
+    uint64_t thunk_base;
+    /** @brief Number of slots in the window. */
+    uint32_t thunk_slots;
     /** @brief The wrapped host libraries (thunkgen's tg_lib tables), or NULL. */
     const void *const *thunk_libs;
     /** @brief Number of entries in thunk_libs. */

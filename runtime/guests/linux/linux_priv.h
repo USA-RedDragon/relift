@@ -263,6 +263,13 @@ uint64_t lx_guest_alloc(uint64_t size);
 /** @brief Unmaps what lx_guest_alloc returned. */
 void lx_guest_free(uint64_t addr, uint64_t size);
 
+/** @brief Registers every wrapped library function's slot in the dispatch table (thunks.c). 0, or -1 when the tables do not fit the window. */
+int lx_thunks_init(void);
+/** @brief The guest address of the slot of function name of the wrapped library soname, or 0 when the library or function is not wrapped. The loader binds a wrapped soname's imports, and dlsym answers, with these. */
+uint64_t lx_thunk_lookup(const char *soname, const char *name);
+/** @brief Whether the program wraps the library soname, so the loader skips lifting it. */
+bool lx_thunk_lib_wrapped(const char *soname);
+
 /** @brief Applies READ_IMPLIES_EXEC to a protection: PROT_READ also grants PROT_EXEC when the program's personality says so. */
 uint32_t lx_prot_implied(uint32_t prot);
 
