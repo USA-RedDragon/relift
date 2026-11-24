@@ -114,7 +114,9 @@ static void no_core(void)
     setrlimit(RLIMIT_CORE, &none);
 }
 
-void rl_crash_signal(int sig, void *siginfo, void *ucontext)
+void rl_crash_signal(int sig, void *siginfo, void *ucontext) { rl_crash_signal_kind(sig, siginfo, ucontext, NULL); }
+
+void rl_crash_signal_kind(int sig, void *siginfo, void *ucontext, const char *kind)
 {
     siginfo_t *si = siginfo;
     if (g_reporting) {
@@ -125,7 +127,7 @@ void rl_crash_signal(int sig, void *siginfo, void *ucontext)
     rl_crash_info ci;
     memset(&ci, 0, sizeof ci);
     host_regs r = regs_of(ucontext);
-    ci.kind = sig_name(sig);
+    ci.kind = kind ? kind : sig_name(sig);
     ci.has_addr = si && sig != SIGILL;
     ci.addr = si ? (uintptr_t)si->si_addr : 0;
     ci.pc = r.pc ? r.pc : ci.addr;

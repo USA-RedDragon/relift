@@ -116,6 +116,8 @@ RL_RUNTIME_API void rl_crash_install(void);
  * the process.
  */
 RL_RUNTIME_API void rl_crash_signal(int sig, void *siginfo, void *ucontext);
+/** @brief rl_crash_signal with the report's kind given (a stop the runtime chose, not a host signal's name). */
+RL_RUNTIME_API void rl_crash_signal_kind(int sig, void *siginfo, void *ucontext, const char *kind);
 
 /** @brief Writes "module+0xoff" or "symbol+0xoff [module]" for a host pc into buf; false when nothing is known. Host-OS part. */
 RL_RUNTIME_API bool rl_crash_os_symbolize(uintptr_t pc, char *buf, size_t n);

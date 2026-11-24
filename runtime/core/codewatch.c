@@ -349,6 +349,8 @@ static bool self_write(const rl_fault *f, uint64_t hs, uint64_t hp)
     return false;
 }
 
+bool rl_cw_self_written(void) { return __atomic_load_n(&g_self_fn, __ATOMIC_ACQUIRE) != 0; }
+
 void rl_cw_crash_note(char *buf, size_t n)
 {
     if (!n)

@@ -680,6 +680,12 @@ enum rl_dev_status {
  */
 #define RL_EXIT_SOFTWARE 70
 
+/**
+ * @brief Process exit status when a lifted function wrote its own code while it ran (docs/abi.md section 6.1): the
+ * stop report names it, a dev run has recorded it, and the next build runs it as code written at run time.
+ */
+#define RL_EXIT_SELF_WRITE 76
+
 /** @brief Header of every dev protocol frame; payload_len bytes follow. */
 typedef struct rl_dev_hdr {
     /** @brief RL_DEV_MAGIC. */

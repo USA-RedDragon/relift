@@ -739,6 +739,8 @@ RL_RUNTIME_API bool rl_cw_written(uint64_t addr, uint64_t size);
  * context. Returns 0, or -1 when no function map names it.
  */
 RL_RUNTIME_API int rl_code_interpret(uint64_t fn);
+/** @brief True once the fault hook stopped on a lifted function that wrote its own code (rl_cw_crash_note says which). */
+RL_RUNTIME_API bool rl_cw_self_written(void);
 /** @brief Appends to a crash report why the program stopped on a lifted function that wrote its own code, if it did. */
 RL_RUNTIME_API void rl_cw_crash_note(char *buf, size_t n);
 /** @brief The fault hook rl_cw_init adds: a write to a watched page that the guest may write. */
