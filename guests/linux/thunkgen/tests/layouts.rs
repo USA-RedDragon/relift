@@ -25,6 +25,14 @@ fn run(headers: &[&str], own: &[&str], defines: &[&str], min: usize) {
         return;
     }
     let zig = zig();
+    if !relift_proc::command(&zig)
+        .arg("version")
+        .output()
+        .is_ok_and(|o| o.status.success())
+    {
+        eprintln!("skipped {headers:?}: no zig");
+        return;
+    }
     let headers: Vec<String> = headers.iter().map(|s| s.to_string()).collect();
     let own: Vec<String> = own.iter().map(|o| format!("{inc}/{o}")).collect();
     let defines: Vec<String> = defines.iter().map(|s| s.to_string()).collect();

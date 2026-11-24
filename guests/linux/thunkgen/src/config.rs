@@ -43,6 +43,11 @@ pub struct Library {
     /// The package the headers come from, for the generated file's head.
     #[serde(default)]
     pub package: String,
+    /// sha256 of each header file the generated sources were made from,
+    /// keyed by its path under the include directory. Generation refuses
+    /// other headers unless this is empty.
+    #[serde(default)]
+    pub sha256: BTreeMap<String, String>,
 }
 
 /// Type classes that need judgment.
