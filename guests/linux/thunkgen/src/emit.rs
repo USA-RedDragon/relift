@@ -580,7 +580,7 @@ impl<'a> Gen<'a> {
                                         let j = gf.params.iter().position(|p| p == l).ok_or_else(
                                             || Error(format!("len {pn}: no parameter {l}")),
                                         )?;
-                                        format!("tg_arg32(k, {})", slots[j])
+                                        format!("tg_count(tg_arg32(k, {}))", slots[j])
                                     }
                                 };
                                 writeln!(
@@ -830,9 +830,14 @@ pub fn emit(g: &Api, h: &Api, cfg: &Config) -> Result<Output, Error> {
     writeln!(o, "}};\nstatic void *tg_{lib}_fns[{}];\nstatic pthread_once_t tg_{lib}_once = PTHREAD_ONCE_INIT;\n", wrapped.len().max(1)).ok();
     writeln!(
         o,
-        "static void tg_{lib}_bind(void)\n{{\n    for (uint32_t i = 0; i < {}; i++)\n        tg_{lib}_fns[i] = tg_dlsym(\"{}\", tg_{lib}_names[i]);\n}}\n",
+        "static void tg_{lib}_bind(void)\n{{\n    for (uint32_t i = 0; i < {}; i++)\n        tg_{lib}_fns[i] = tg_dlsym(\"{}\", tg_{lib}_names[i], {});\n}}\n",
         wrapped.len(),
-        cfg.library.soname
+        cfg.library.soname,
+        if cfg.library.proc_address.is_empty() {
+            "NULL".to_string()
+        } else {
+            format!("\"{}\"", cfg.library.proc_address)
+        }
     )
     .ok();
     writeln!(

@@ -16,6 +16,7 @@ pub mod config;
 pub mod cparse;
 pub mod ctype;
 pub mod emit;
+pub mod glxml;
 pub mod model;
 pub mod verify;
 
@@ -84,14 +85,36 @@ pub struct Env {
 /// compile for each target against the headers) and `tg_<lib>.txt` (what
 /// was wrapped and what was left out, and why).
 pub fn generate(cfg: &config::Config, env: &Env) -> Result<Vec<File>, Error> {
-    let lib = &cfg.library;
     check_pins(cfg, env)?;
-    let own: Vec<String> = lib
+    let mut cfg = cfg.clone();
+    let mut own: Vec<String> = cfg
+        .library
         .own
         .iter()
         .map(|o| format!("{}/{o}", env.include))
         .collect();
-    let dirs = [env.include.clone()];
+    let mut dirs = vec![env.include.clone()];
+    let mut headers = cfg.library.headers.clone();
+    if let Some(reg) = cfg.library.registry.clone() {
+        let path = std::path::Path::new(&env.include).join(&reg.file);
+        let xml = std::fs::read_to_string(&path)
+            .map_err(|e| Error(format!("{}: {e}", path.display())))?;
+        let gl = glxml::select(&xml, &reg.api, &reg.features)?;
+        let dir = env.work.join(format!("{}-registry", cfg.library.name));
+        let name = format!("tg_{}_registry.h", cfg.library.name);
+        std::fs::create_dir_all(&dir).map_err(|e| Error(format!("{}: {e}", dir.display())))?;
+        relift_cache::write_if_changed(&dir.join(&name), gl.header.as_bytes())
+            .map_err(|e| Error(format!("{}: {e}", dir.display())))?;
+        let d = dir.to_string_lossy().into_owned();
+        own = vec![format!("{d}/{name}")];
+        dirs.insert(0, d);
+        headers = vec![name];
+        for (f, p, l) in gl.lens {
+            cfg.funcs.entry(f).or_default().len.entry(p).or_insert(l);
+        }
+    }
+    let cfg = &cfg;
+    let lib = &cfg.library;
     let mut apis = Vec::new();
     let mut files = Vec::new();
     for a in [abi::I386, abi::X86_64] {
@@ -100,7 +123,7 @@ pub fn generate(cfg: &config::Config, env: &Env) -> Result<Vec<File>, Error> {
             target: a.triple,
             include_dirs: &dirs,
             defines: &lib.defines,
-            headers: &lib.headers,
+            headers: &headers,
             own: &own,
             work: &env.work,
         };
@@ -114,7 +137,7 @@ pub fn generate(cfg: &config::Config, env: &Env) -> Result<Vec<File>, Error> {
             let (n, v) = d.split_once('=').unwrap_or((d, "1"));
             text.push_str(&format!("#define {n} {v}\n"));
         }
-        for h in &lib.headers {
+        for h in &headers {
             text.push_str(&format!("#include <{h}>\n"));
         }
         text.push_str("#include <stddef.h>\n\n");
