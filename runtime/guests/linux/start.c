@@ -420,6 +420,8 @@ int lx_start(const rl_linux_program *p, int argc, char **argv, rl_ctx **out)
         return log_fail("a lifted unit was refused");
     if (p->code_map_count && rl_code_maps_register(p->code_maps, p->code_map_count, NULL) != 0)
         return log_fail("the code maps disagree with the lifted units");
+    if (lx_code_init(p) != 0)
+        return log_fail("cannot watch the program's code");
     describe_program(p);
     struct rl_thread *t = rl_thread_alloc();
     if (!t)
