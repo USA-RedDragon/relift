@@ -362,6 +362,43 @@ static uint32_t host_choices(const char *key, char (*v)[128], char (*l)[128], ui
     return g.host && g.host->choices ? g.host->choices(key, v, l, max) : 0;
 }
 
+/** @brief The key of the render resolution setting, whose choices are the running game's own sizes (rl_render_sizes). */
+#define RENDER_KEY "video.render_resolution"
+
+/**
+ * @brief The choices of a setting whose list the guest gives at run time: values and words (the console's size has the
+ * value "0"). Zero for any other setting, and for a game with no list.
+ */
+static uint32_t runtime_choices(const char *key, char (*v)[128], char (*l)[128], uint32_t max)
+{
+    if (strcmp(key, RENDER_KEY))
+        return 0;
+    rl_render_size sizes[CHOICES_MAX];
+    size_t n = rl_render_sizes(sizes, max < CHOICES_MAX ? max : CHOICES_MAX);
+    for (size_t i = 0; i < n; i++) {
+        snprintf(v[i], 128, "%u", sizes[i].console ? 0u : sizes[i].lines);
+        snprintf(l[i], 128, "%s", sizes[i].label ? sizes[i].label : "");
+    }
+    return (uint32_t)n;
+}
+
+/** @brief Which of n runtime choices the stored value v (lines) names: its own, else the largest size at or below it. */
+static int runtime_choice_index(const char (*cv)[128], uint32_t n, const char *v)
+{
+    long want = atol(v), best = -1;
+    int at = n ? 0 : -1;
+    for (uint32_t i = 0; i < n; i++) {
+        long lines = atol(cv[i]);
+        if (lines == want)
+            return (int)i;
+        if (lines && lines <= want && lines > best) {
+            best = lines;
+            at = (int)i;
+        }
+    }
+    return want ? at : 0;
+}
+
 /** @brief Fills r for the setting d on a page. */
 static void setting_row(row *r, const rl_setting_def *d)
 {
@@ -371,6 +408,18 @@ static void setting_row(row *r, const rl_setting_def *d)
     sentence(r->title, sizeof r->title, d->label && *d->label ? d->label : d->key);
     char v[256];
     rl_setting_text(d->key, RL_SOURCE_ENV, v, sizeof v);
+    char rv[CHOICES_MAX][128], rl[CHOICES_MAX][128];
+    uint32_t rn = runtime_choices(d->key, rv, rl, CHOICES_MAX);
+    if (rn) {
+        r->kind = K_STRCHOICE;
+        sentence(r->sub, sizeof r->sub, rl[runtime_choice_index((const char(*)[128])rv, rn, v)]);
+        sentence(r->sub2, sizeof r->sub2, d->help);
+        if (d->scope == RL_SCOPE_DEVICE && all_layer())
+            add_pill(r, PL_ALL);
+        if (d->apply == RL_APPLY_START && !g.launcher)
+            add_pill(r, pending_change(d) ? PL_PENDING : PL_NEXT);
+        return;
+    }
     switch (d->type) {
     case RL_SETTING_ENUM: {
         r->kind = K_ENUM;
@@ -452,7 +501,9 @@ static int page_rows(const char *page, row *rows, int max)
     for (size_t i = 0; i < count && n < ROWS_MAX; i++) {
         const rl_setting_def *d = rl_settings_def_at(i);
         const char *p = page_of(d);
-        if (p && !strcmp(p, page) && strncmp(d->key, "bind.", 5))
+        char sv[1][128], sl[1][128];
+        if (p && !strcmp(p, page) && strncmp(d->key, "bind.", 5) &&
+            (strcmp(d->key, RENDER_KEY) || runtime_choices(d->key, sv, sl, 1)))
             e[n++] = (entry){ d->order, d, NULL };
     }
     for (uint32_t i = 0; i < g.nextras && n < ROWS_MAX; i++)
@@ -703,7 +754,7 @@ static int choice_rows(const rl_setting_def *d, bool to_all, row *rows, int max,
             snprintf(cv[i], sizeof cv[i], "%s", d->choices[i]);
             snprintf(cl[i], sizeof cl[i], "%s", choice_word(d, i));
         }
-    } else {
+    } else if (!(n = runtime_choices(d->key, cv, cl, CHOICES_MAX))) {
         n = host_choices(d->key, cv, cl, CHOICES_MAX);
     }
     snprintf(title, tn, "%s", to_all ? "Default for all games" : d->label);
@@ -728,7 +779,7 @@ static int choice_rows(const rl_setting_def *d, bool to_all, row *rows, int max,
         snprintf(r->sub, sizeof r->sub, "%s, the default for all games", allword);
         r->selected = src != RL_SOURCE_GAME && src != RL_SOURCE_ENV;
     }
-    int def = d->type == RL_SETTING_ENUM ? (int)d->def_int : -1;
+    int def = d->type == RL_SETTING_ENUM ? (int)d->def_int : !strcmp(d->key, RENDER_KEY) ? 0 : -1;
     for (uint32_t i = 0; i < n && k < max; i++) {
         row *r = &rows[k++];
         memset(r, 0, sizeof *r);
@@ -739,7 +790,8 @@ static int choice_rows(const rl_setting_def *d, bool to_all, row *rows, int max,
         sentence(r->title, sizeof r->title, cl[i]);
         if (d->choice_help && d->type == RL_SETTING_ENUM && i < d->nchoices && d->choice_help[i])
             sentence(r->sub, sizeof r->sub, d->choice_help[i]);
-        bool mine = !strcmp(cv[i], picked);
+        bool runtime = !strcmp(d->key, RENDER_KEY);
+        bool mine = runtime ? (int)i == runtime_choice_index((const char(*)[128])cv, n, picked) : !strcmp(cv[i], picked);
         r->selected = mine && (to_all || !layer || src == RL_SOURCE_GAME || src == RL_SOURCE_ENV);
         if (!to_all && !strcmp(cv[i], v))
             add_pill(r, PL_USE);

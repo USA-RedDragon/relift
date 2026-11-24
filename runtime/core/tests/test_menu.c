@@ -491,3 +491,55 @@ TEST(menu_pause_hints_sit_on_one_line_below_the_sheet_when_the_window_is_wide)
     CHECK_EQ(rl_menu_test_pause_hint_lines(), 2);
     cleanup();
 }
+
+static size_t g_nsizes;
+static size_t fake_sizes(rl_render_size *out, size_t max)
+{
+    static const rl_render_size all[] = { { 1440, "1440 lines (console)", true }, { 1152, "1152 lines", false },
+                                          { 960, "960 lines", false } };
+    size_t n = g_nsizes < max ? g_nsizes : max;
+    for (size_t i = 0; i < n; i++)
+        out[i] = all[i];
+    return n;
+}
+
+TEST(menu_render_resolution_row_lists_the_games_own_sizes_and_hides_with_none)
+{
+    fresh(true, "sizes");
+    rl_render_sizes_register(fake_sizes);
+    rl_menu_view(1920, 1080, 0);
+    /* a game with no list has no row */
+    g_nsizes = 0;
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK(find("Render resolution") < 0);
+    /* a list gives the row, its choices the game's words, the console's size first and the default */
+    g_nsizes = 3;
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK(find("Render resolution") >= 0);
+    CHECK_EQ(rl_menu_test_values_at_right(), 0);
+    int at = find("Render resolution");
+    while (rl_menu_test_focus() != at)
+        rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    look();
+    CHECK(find("1440 lines (console)") >= 0 && find("1152 lines") >= 0 && find("960 lines") >= 0);
+    CHECK(find("1440 lines (console)") < find("1152 lines") && find("1152 lines") < find("960 lines"));
+    /* choosing the second saves its lines; the console's own size is 0 */
+    int second = find("1152 lines"), first = find("1440 lines (console)");
+    for (int i = 0; i < 10 && rl_menu_test_focus() != second; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK_EQ((long)rl_setting_int("video.render_resolution"), 1152);
+    /* the change waits for the next start and asks about a restart: leave that question */
+    rl_menu_nav(RL_MENU_BACK);
+    look();
+    for (int i = 0; i < 10 && rl_menu_test_focus() != first; i++)
+        rl_menu_nav(RL_MENU_UP);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK_EQ((long)rl_setting_int("video.render_resolution"), 0);
+    /* a stored size the list no longer has (another console mode) reads as the size at or below it */
+    CHECK(rl_settings_save("video.render_resolution", "1000"));
+    g_nsizes = 3;
+    cleanup();
+    rl_render_sizes_register(NULL);
+}
