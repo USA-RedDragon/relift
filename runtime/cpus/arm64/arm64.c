@@ -624,6 +624,15 @@ int rl_rtcode_slow(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc, uint64_t
     }
 }
 
+uint64_t rl_rtcode_enter(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t at;
+    int rt = rl_rtcode_miss(c, mem, c->pc, &at);
+    if (rt >= 0)
+        return rt ? RL_PENDING : at;
+    return rl_dispatch_miss(c, mem);
+}
+
 int rl_rtcode_direct(void) { return !rl_arm64_trampoline_on; }
 
 int rl_rtcode_call(rl_ctx *c, uint8_t *mem, uint64_t target, uint64_t *back)

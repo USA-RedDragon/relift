@@ -341,6 +341,26 @@ static inline void rl_dirty_lifted(uint8_t *mem, uint64_t a, unsigned n)
         }                                                                                               \
         RL_MUSTTAIL return rl_j_(c, mem);                                                               \
     } while (0)
+/** @brief Pages of lifted code written since the start (docs/abi.md section 6.1): while zero, no entry guard looks further. */
+RL_RUNTIME_API extern uint32_t rl_code_rewritten;
+/** @brief Whether every page of guest [lo, hi) still holds the bytes the build lifted. */
+RL_RUNTIME_API int rl_code_pristine(uint64_t lo, uint64_t hi);
+/** @brief Ends the lifted code of every page of guest [lo, hi): a function with one page written runs through the engine whole. */
+RL_RUNTIME_API void rl_code_rewrite(uint64_t lo, uint64_t hi);
+/** @brief The CPU layer's entry into the run-time code engine at c->pc, with the lifted signature. */
+RL_RUNTIME_API uint64_t rl_rtcode_enter(rl_ctx *c, uint8_t *mem);
+/**
+ * @brief The entry guard of a lifted function with guest bytes [lo, hi), entered at at (docs/abi.md section 6.1): once
+ * any page of lifted code was written, a function whose bytes are no longer the lifted ones runs through the engine.
+ */
+#define RL_ENTRY_GUARD(at, lo, hi)                                                                                       \
+    do {                                                                                                               \
+        if (RL_UNLIKELY(__atomic_load_n(&rl_code_rewritten, __ATOMIC_RELAXED)) && !rl_code_pristine((lo), (hi))) {    \
+            rl_code_rewrite((lo), (hi));                                                                               \
+            c->pc = (at);                                                                                                \
+            RL_MUSTTAIL return rl_rtcode_enter(c, mem);                                                                \
+        }                                                                                                              \
+    } while (0)
 /** @brief How many instructions ran in code emitted with counting (the cold copy); see rl_count_insn. */
 RL_RUNTIME_API extern uint64_t rl_counted_insns;
 /** @brief Counts one instruction run, for code emitted with Options::count_insns. */

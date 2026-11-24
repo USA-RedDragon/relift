@@ -79,6 +79,7 @@ pub(crate) fn salt(fe: &dyn Frontend, opts: &Options) -> Vec<u8> {
     if !opts.alternatives.is_empty() {
         put_str(&mut out, &format!("{:?}", opts.alternatives));
     }
+    out.push(u8::from(opts.entry_guard));
     match opts.enter_anywhere {
         None => out.push(0),
         Some(m) => {

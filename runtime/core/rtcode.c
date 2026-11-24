@@ -95,7 +95,11 @@ int rl_rtcode_miss(rl_ctx *c, uint8_t *mem, uint64_t pc, uint64_t *at)
     if (p.kind == RL_CW_NONE || (p.kind == RL_CW_FILE && p.pristine))
         return -1;
     __atomic_add_fetch(&g_runs, 1, __ATOMIC_RELAXED);
-    return run(c, mem, pc, at) == 0 ? 0 : 1;
+    int rc = run(c, mem, pc, at) == 0 ? 0 : 1;
+    if (rl_cfg()->trace_os)
+        rl_log(RL_LOG_INFO, "rtcode", "ran 0x%llx: %s 0x%llx", (unsigned long long)pc, rc ? "pending" : "at",
+               (unsigned long long)(rc ? 0 : *at));
+    return rc;
 }
 
 uint64_t rl_rtcode_entries(void) { return __atomic_load_n(&g_runs, __ATOMIC_RELAXED); }

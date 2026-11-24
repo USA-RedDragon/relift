@@ -738,6 +738,7 @@ fn emit_module(
             cold_unit: cold,
             shard_bytes: emit.shard_bytes(),
             window: emit.window(),
+            entry_guard: true,
             ..Options::default()
         },
         &mut |_, _| {},
