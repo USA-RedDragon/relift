@@ -17,7 +17,7 @@
 //! `AT_HWCAP2` and the ID registers an `MRS` reads, and an instruction the
 //! CPU lacks lifts as undefined ([`relift_linux::cpu`]).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use relift_linux::lift;
@@ -545,35 +545,24 @@ fn emit_cold<T: lift::Target>(
         .collect();
     all.sort_by_key(|o| o.entry);
     let raw = |pc: u64| fe.raw(module, pc);
-    let mut lifted_fns: Vec<relift_analyze::Function> = Vec::new();
-    relift_analyze::lift_each(fe, module, &all, &mut |_, f| lifted_fns.push(f.clone()));
-    let fns: Vec<relift_emit::Function<'_>> = lifted_fns
+    let lifted_fns = relift_analyze::lift_all(fe, module, &all);
+    let name = |f: &relift_analyze::Function| format!("{}_cold", program::host_name(f.entry));
+    let heads: Vec<relift_emit::Head> = lifted_fns
         .iter()
-        .map(|f| relift_emit::Function {
+        .map(|f| relift_emit::Head {
             entry: f.entry,
-            name: format!("{}_cold", program::host_name(f.entry)),
+            name: name(f),
             guest_name: f.name.clone(),
             span: f.span(granule),
-            insts: f
-                .insts
-                .iter()
-                .map(|(&pc, i)| {
-                    let e = match i {
-                        relift_analyze::Insn::Lifted(b) => relift_emit::Insn::Lifted {
-                            block: b,
-                            raw: raw(pc),
-                        },
-                        relift_analyze::Insn::Failed(e) => relift_emit::Insn::Failed(e),
-                    };
-                    (pc, e)
-                })
-                .collect(),
-            tables: f.tables.clone(),
             pads: f.pads.clone(),
-            guesses: BTreeMap::new(),
-            entries: BTreeMap::new(),
         })
         .collect();
+    let lend = |ks: &[usize], each: &mut dyn FnMut(usize, &relift_emit::Function<'_>)| {
+        for &k in ks {
+            let f = &lifted_fns[k];
+            each(k, &lift::emit_function(f, name(f), granule, &raw));
+        }
+    };
     let calls: Vec<relift_emit::Override> = lifted
         .analysis
         .functions
@@ -588,9 +577,14 @@ fn emit_cold<T: lift::Target>(
         })
         .collect();
     let unit = format!("{}_cold", lift::unit_symbol(index));
-    let output = relift_emit::emit(
+    let dir = cdir.join("cold").join(index.to_string());
+    std::fs::create_dir_all(&dir)?;
+    let mut files = Vec::new();
+    let mut wrote: std::io::Result<bool> = Ok(true);
+    relift_emit::emit_streamed(
         fe,
-        &fns,
+        &heads,
+        &lend,
         &[],
         &relift_emit::Options {
             unit_name: format!("{} (cold)", placed.name),
@@ -605,17 +599,19 @@ fn emit_cold<T: lift::Target>(
             count_insns: true,
             ..relift_emit::Options::default()
         },
+        &mut |_, _| {},
+        &mut |f| {
+            let path = dir.join(&f.name);
+            if wrote.is_ok() {
+                wrote = relift_cache::write_if_changed(&path, f.text.as_bytes());
+            }
+            if f.name.ends_with(".c") {
+                files.push(path);
+            }
+        },
     );
-    let dir = cdir.join("cold").join(index.to_string());
-    std::fs::create_dir_all(&dir)?;
-    let mut files = Vec::new();
-    for f in &output.files {
-        let path = dir.join(&f.name);
-        relift_cache::write_if_changed(&path, f.text.as_bytes())?;
-        if f.name.ends_with(".c") {
-            files.push(path);
-        }
-    }
+    wrote?;
+    drop(lifted_fns);
     relift_cache::write_if_changed(
         &dir.join(relift_emit::PRELUDE_NAME),
         relift_emit::PRELUDE.as_bytes(),
@@ -721,14 +717,32 @@ pub fn build(
     for &row in &rows {
         ui.begin(row, "lift");
     }
+    let failed: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    let write = |i: usize, f: relift_emit::File| {
+        let udir = cdir.join("unit").join(i.to_string());
+        let wrote = std::fs::create_dir_all(&udir)
+            .and_then(|()| relift_cache::write_if_changed(&udir.join(&f.name), f.text.as_bytes()));
+        if let Err(e) = wrote {
+            let mut first = failed
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            first.get_or_insert_with(|| format!("{}: {e}", udir.join(&f.name).display()));
+        }
+    };
     let results = lift::lift_program(
         placed,
         (program.arch, p.cpu),
         id,
-        settings.emit.trampoline,
-        settings.emit.cold,
+        (settings.emit.trampoline, settings.emit.cold),
+        &write,
     )
     .map_err(|e| format!("{}: {e}", p.title))?;
+    if let Some(e) = failed
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    {
+        return Err(e.into());
+    }
     let mut files = Vec::new();
     let mut units = Vec::new();
     let mut maps = Vec::new();
@@ -737,11 +751,9 @@ pub fn build(
     for (i, lifted) in results.iter().enumerate() {
         let udir = cdir.join("unit").join(i.to_string());
         std::fs::create_dir_all(&udir)?;
-        for f in &lifted.output.files {
-            let path = udir.join(&f.name);
-            relift_cache::write_if_changed(&path, f.text.as_bytes())?;
-            if f.name.ends_with(".c") {
-                files.push(path);
+        for name in &lifted.files {
+            if name.ends_with(".c") {
+                files.push(udir.join(name));
             }
         }
         relift_cache::write_if_changed(
