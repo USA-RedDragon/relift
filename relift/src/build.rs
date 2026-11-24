@@ -231,18 +231,27 @@ pub(crate) fn build_dir_flag(out: &Path) -> String {
 /// Lifts and emits `placed` into `cdir`, one directory per module; returns
 /// the emitted C files and the unit symbols.
 /// Why the program's lifted functions need the entry guard (docs/abi.md
-/// section 6.1): the first code memory call or JIT service name in any of
-/// `modules` ([`relift_switch::codemem`]); `None` proves no text is ever
-/// rewritten, and the build emits no guard.
+/// section 6.1): the first call that can make its text writable
+/// ([`relift_switch::codemem::rewrites_text`]); `None` proves no text is
+/// ever rewritten, and the build emits no guard.
 fn entry_guard_reason(modules: &[relift_guest::Module]) -> Option<String> {
-    relift_switch::codemem::rewrites_code(modules)
+    relift_switch::codemem::rewrites_text(modules)
 }
 
-/// The build log line of the entry guard decision.
-fn guard_line(why: Option<&str>) -> String {
-    match why {
+/// The build log line of the entry guard decision, given what makes new
+/// code at run time (`makes`, [`relift_switch::codemem::makes_code`]).
+fn guard_line(why: Option<&str>, makes: Option<&str>) -> String {
+    let guard = match why {
         Some(w) => format!("entry guard: on every lifted function ({w})"),
-        None => "entry guard: none (no module calls svcCreateCodeMemory, svcControlCodeMemory, svcMapProcessCodeMemory or svcUnmapProcessCodeMemory, or names jit:u, so no text is rewritten)".into(),
+        None => "entry guard: none (Horizon keeps every module's text read and execute: no module calls svcSetProcessMemoryPermission)".into(),
+    };
+    match makes {
+        Some(m) => {
+            format!("{guard}; run-time code engine: needed for the code pages it creates ({m})")
+        }
+        None => {
+            format!("{guard}; run-time code engine: not needed (no code memory call and no jit:u)")
+        }
     }
 }
 
@@ -267,17 +276,22 @@ mod guard_tests {
     }
 
     #[test]
-    fn the_guard_follows_the_code_memory_calls_and_the_log_says_why() {
+    fn code_memory_needs_the_engine_but_no_guard_and_the_log_says_why() {
         let plain = module(&[0xd400_0161, 0xd65f_03c0]);
         let jit = module(&[0xd400_0961, 0xd65f_03c0]);
-        assert_eq!(entry_guard_reason(std::slice::from_ref(&plain)), None);
-        assert!(guard_line(None).starts_with("entry guard: none ("));
-        let why = entry_guard_reason(&[plain, jit]).expect("svcCreateCodeMemory");
-        assert_eq!(why, "main calls svcCreateCodeMemory at 0x80000000");
+        let loader = module(&[0xd400_0e61]);
+        let both = [plain.clone(), jit];
+        assert_eq!(entry_guard_reason(&both), None);
+        let makes = relift_switch::codemem::makes_code(&both);
         assert_eq!(
-            guard_line(Some(&why)),
-            "entry guard: on every lifted function (main calls svcCreateCodeMemory at 0x80000000)"
+            guard_line(None, makes.as_deref()),
+            "entry guard: none (Horizon keeps every module's text read and execute: no module calls svcSetProcessMemoryPermission); run-time code engine: needed for the code pages it creates (main calls svcCreateCodeMemory at 0x80000000)"
         );
+        assert!(guard_line(None, None).ends_with("not needed (no code memory call and no jit:u)"));
+        let why = entry_guard_reason(&[plain, loader]).expect("svcSetProcessMemoryPermission");
+        assert!(guard_line(Some(&why), None).starts_with(
+            "entry guard: on every lifted function (main calls svcSetProcessMemoryPermission at 0x80000000)"
+        ));
     }
 }
 
@@ -417,7 +431,8 @@ fn emit_modules(
     }
     let modules: Vec<relift_guest::Module> = analyses.iter().map(|(m, _, _)| m.clone()).collect();
     let guard = entry_guard_reason(&modules);
-    ui.note(&Line::new().text(guard_line(guard.as_deref())));
+    let makes = relift_switch::codemem::makes_code(&modules);
+    ui.note(&Line::new().text(guard_line(guard.as_deref(), makes.as_deref())));
     let names: Vec<BTreeMap<u64, relift_emit::Override>> = placed
         .iter()
         .zip(&analyses)

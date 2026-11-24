@@ -52,6 +52,8 @@ RL_RUNTIME_API void rl_x86_set_trap_hook(rl_x86_trap_hook *hook);
 RL_RUNTIME_API void rl_x86_set_trampoline(int on);
 /** @brief Whether the build returns through dispatch (emit.trampoline). */
 RL_RUNTIME_API bool rl_x86_trampoline(void);
+/** @brief The guest layer's safe point (rl_x86_set_safepoint_hook) at c: RL_OK, or RL_PENDING when it set a pending record. */
+RL_RUNTIME_API int rl_x86_safepoint(rl_ctx *c, uint8_t *mem);
 /** @brief Installs the function the CPU layer calls at a preemption check to let the guest layer deliver signals. */
 RL_RUNTIME_API void rl_x86_set_safepoint_hook(int (*hook)(rl_ctx *c, uint8_t *mem));
 /** @brief EFLAGS as the flag bytes of c make it (bit 1 set, as the CPU reads it). */

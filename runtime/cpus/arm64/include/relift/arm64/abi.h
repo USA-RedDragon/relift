@@ -942,20 +942,6 @@ RL_RUNTIME_API int rl_brk(rl_ctx *c, uint8_t *mem, uint32_t imm);
 #define RL_SLOW_FLAGS 0x46505352u
 /** @brief Guard slow-path code of misaligned atomic, ordered or exclusive accesses (rl_align_fault). */
 #define RL_SLOW_ALIGN 0x414c4e47u
-/** @brief Run-time code (docs/abi.md section 6.1): whether execution at pc leaves the engine (lifted code is there, or the host entry returns there). */
-RL_RUNTIME_API int rl_rtcode_leaves(rl_ctx *c, uint64_t pc);
-/** @brief Run-time code: the trap code of the instruction at pc, as lifted code calls it (rl_svc or rl_brk). RL_OK or RL_PENDING. */
-RL_RUNTIME_API int rl_rtcode_trap(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc, uint64_t next);
-/** @brief Run-time code: the guard slow path code for the instruction insn at pc, as lifted code calls it. RL_OK or RL_PENDING. */
-RL_RUNTIME_API int rl_rtcode_slow(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc, uint64_t insn);
-/** @brief Run-time code: whether lifted code returns directly (not trampoline mode). */
-RL_RUNTIME_API int rl_rtcode_direct(void);
-/** @brief Run-time code, direct returns: calls the lifted code at target until it returns to x30, which *back gets. RL_OK or RL_PENDING. */
-RL_RUNTIME_API int rl_rtcode_call(rl_ctx *c, uint8_t *mem, uint64_t target, uint64_t *back);
-/** @brief Run-time code: whether the thread is due a safe point (its preemption budget ended). */
-RL_RUNTIME_API int rl_rtcode_due(rl_ctx *c);
-/** @brief Run-time code: the safe point before pc. RL_OK or RL_PENDING. */
-RL_RUNTIME_API int rl_rtcode_poll(rl_ctx *c, uint8_t *mem, uint64_t pc);
 /** @brief UDF, HLT, an instruction relift cannot lift, or MSR to a read-only register. Reports a guest crash; always returns RL_PENDING with RL_PEND_EXIT_PROCESS. */
 RL_RUNTIME_API __attribute__((cold)) int rl_undefined(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn);
 
