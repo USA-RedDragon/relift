@@ -230,6 +230,57 @@ pub(crate) fn build_dir_flag(out: &Path) -> String {
 
 /// Lifts and emits `placed` into `cdir`, one directory per module; returns
 /// the emitted C files and the unit symbols.
+/// Why the program's lifted functions need the entry guard (docs/abi.md
+/// section 6.1): the first code memory call or JIT service name in any of
+/// `modules` ([`relift_switch::codemem`]); `None` proves no text is ever
+/// rewritten, and the build emits no guard.
+fn entry_guard_reason(modules: &[relift_guest::Module]) -> Option<String> {
+    relift_switch::codemem::rewrites_code(modules)
+}
+
+/// The build log line of the entry guard decision.
+fn guard_line(why: Option<&str>) -> String {
+    match why {
+        Some(w) => format!("entry guard: on every lifted function ({w})"),
+        None => "entry guard: none (no module calls svcCreateCodeMemory, svcControlCodeMemory, svcMapProcessCodeMemory or svcUnmapProcessCodeMemory, or names jit:u, so no text is rewritten)".into(),
+    }
+}
+
+#[cfg(test)]
+mod guard_tests {
+    use super::*;
+
+    fn module(code: &[u32]) -> relift_guest::Module {
+        let image: Vec<u8> = code.iter().flat_map(|w| w.to_le_bytes()).collect();
+        relift_guest::Module {
+            name: "main".into(),
+            base: 0x8000_0000,
+            sections: vec![relift_guest::Section {
+                addr: 0x8000_0000,
+                size: image.len() as u64,
+                kind: relift_guest::SectionKind::Code,
+            }],
+            image,
+            roots: Vec::new(),
+            pads: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_guard_follows_the_code_memory_calls_and_the_log_says_why() {
+        let plain = module(&[0xd400_0161, 0xd65f_03c0]);
+        let jit = module(&[0xd400_0961, 0xd65f_03c0]);
+        assert_eq!(entry_guard_reason(std::slice::from_ref(&plain)), None);
+        assert!(guard_line(None).starts_with("entry guard: none ("));
+        let why = entry_guard_reason(&[plain, jit]).expect("svcCreateCodeMemory");
+        assert_eq!(why, "main calls svcCreateCodeMemory at 0x80000000");
+        assert_eq!(
+            guard_line(Some(&why)),
+            "entry guard: on every lifted function (main calls svcCreateCodeMemory at 0x80000000)"
+        );
+    }
+}
+
 fn emit_modules(
     settings: &Settings,
     cpu: Cpu,
@@ -364,6 +415,9 @@ fn emit_modules(
             None
         });
     }
+    let modules: Vec<relift_guest::Module> = analyses.iter().map(|(m, _, _)| m.clone()).collect();
+    let guard = entry_guard_reason(&modules);
+    ui.note(&Line::new().text(guard_line(guard.as_deref())));
     let names: Vec<BTreeMap<u64, relift_emit::Override>> = placed
         .iter()
         .zip(&analyses)
@@ -567,6 +621,7 @@ fn emit_modules(
                     guess_decl: GUESS_DECL.into(),
                     trampoline: settings.emit.trampoline,
                     write_marks: relift_switch::WRITE_MARKS,
+                    entry_guard: guard.is_some(),
                     ..relift_emit::Options::default()
                 },
                 &mut |d, total| {
@@ -661,6 +716,7 @@ fn emit_modules(
                 piece_bytes: kib(settings.emit.cold_piece_kib),
                 first: settings.emit.cold_first,
                 trampoline: settings.emit.trampoline,
+                entry_guard: guard.is_some(),
                 inner: &inner,
             };
             let made = emit_cold(&cold, stage, ui, row)?;
@@ -824,6 +880,8 @@ struct ColdModule<'a> {
     first: bool,
     /// Whether the cold copy is emitted in trampoline mode, as the hot code is.
     trampoline: bool,
+    /// Whether the cold copy has the entry guard, as the hot code has.
+    entry_guard: bool,
     /// The entries inside the hot functions that the hot unit lists.
     inner: &'a BTreeSet<u64>,
 }
@@ -944,6 +1002,7 @@ fn emit_cold(
                 piece_syms: false,
                 trampoline: m.trampoline,
                 write_marks: relift_switch::WRITE_MARKS,
+                entry_guard: m.entry_guard,
                 ..relift_emit::Options::default()
             },
             &mut |d, total| {
