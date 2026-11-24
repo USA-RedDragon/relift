@@ -86,6 +86,11 @@ pub const STRV: &str = "x86.strv";
 /// can only use it to measure time, never to know a fixed value).
 pub const RDTSC: &str = "x86.rdtsc";
 
+/// The intrinsic of `CPUID`: `x86.cpuid(leaf, subleaf, reg)` gives register
+/// `reg` (0 EAX, 1 EBX, 2 ECX, 3 EDX) of the answer the runtime reports for
+/// the leaf, the same on every host so a lifted program sees one CPU.
+pub const CPUID: &str = "x86.cpuid";
+
 /// Why an instruction was not lifted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LiftError {
@@ -194,6 +199,27 @@ pub fn lift_in(bytes: &[u8], pc: u64, mode: Mode) -> Result<Lifted, LiftError> {
         let hi = b.extract(t, 32, Width::W32);
         b.set(regs::EAX, lo);
         b.set(regs::EDX, hi);
+        let block = b.finish(
+            2,
+            Exit {
+                next: Next::Const(at(2)),
+                flow: Flow::Jump,
+            },
+        );
+        return Ok(Lifted { block, len: 2 });
+    }
+    if map == Map::M0f && h.opcode() == 0xa2 && h.prefixes == 0 && !long {
+        let mut b = builder(mode, pc);
+        let (leaf, sub) = (b.get(regs::EAX), b.get(regs::ECX));
+        let mut out = Vec::new();
+        for r in 0..4u64 {
+            let n = b.konst(Width::W32, u128::from(r));
+            out.push(b.intrinsic(CPUID, &[leaf, sub, n], Some(Width::W32)));
+        }
+        b.set(regs::EAX, out[0]);
+        b.set(regs::EBX, out[1]);
+        b.set(regs::ECX, out[2]);
+        b.set(regs::EDX, out[3]);
         let block = b.finish(
             2,
             Exit {

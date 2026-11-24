@@ -11,7 +11,7 @@
 use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure, ReturnLink};
 use relift_ir::{Block, FpOp, Reg, RegFile, Width};
 
-use crate::lift::{EIP, LOAD_SEG, RDTSC, STR, STRV, lift_bytes};
+use crate::lift::{CPUID, EIP, LOAD_SEG, RDTSC, STR, STRV, lift_bytes};
 use crate::regs;
 
 /// The intrinsics the lifted blocks call.
@@ -24,6 +24,11 @@ const INTRINSICS: &[IntrinsicSig] = &[
     IntrinsicSig {
         name: LOAD_SEG,
         args: 2,
+        result: true,
+    },
+    IntrinsicSig {
+        name: CPUID,
+        args: 3,
         result: true,
     },
     IntrinsicSig {
@@ -112,6 +117,9 @@ impl Frontend for X86 {
         Some(match (name, args) {
             (EIP, [v]) => format!("rl_x86_eip(c, (uint32_t)({v}))"),
             (LOAD_SEG, [s, v]) => format!("rl_x86_load_seg(c, (unsigned)({s}), (uint16_t)({v}))"),
+            (CPUID, [leaf, sub, reg]) => {
+                format!("rl_x86_cpuid((uint32_t)({leaf}), (uint32_t)({sub}), (unsigned)({reg}))")
+            }
             (RDTSC, []) => "rl_x86_rdtsc()".to_string(),
             (STR, [spec, esi, edi, ecx, eax, df]) => {
                 format!(
