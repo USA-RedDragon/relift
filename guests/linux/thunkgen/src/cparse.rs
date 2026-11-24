@@ -107,6 +107,8 @@ struct Node {
     bitfield: bool,
     #[serde(default)]
     variadic: bool,
+    #[serde(default, rename = "storageClass")]
+    storage: Option<String>,
     #[serde(default)]
     value: Option<serde_json::Value>,
     #[serde(default)]
@@ -561,7 +563,9 @@ pub fn parse(json: &str, own: &[String]) -> Result<Api, Error> {
                     continue;
                 }
                 let name = n.name.clone().unwrap_or_default();
-                if b.api.funcs.iter().any(|f| f.name == name) {
+                if b.api.funcs.iter().any(|f| f.name == name)
+                    || n.storage.as_deref() == Some("static")
+                {
                     continue;
                 }
                 b.anon = prev_anon.clone();

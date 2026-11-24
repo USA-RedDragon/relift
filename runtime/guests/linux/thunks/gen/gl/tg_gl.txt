@@ -550,4 +550,5 @@ libGL.so.1: 551 wrapped
   glWindowPos3iv
   glWindowPos3s
   glWindowPos3sv
+lifted from the guest library: 0
 left out: 0

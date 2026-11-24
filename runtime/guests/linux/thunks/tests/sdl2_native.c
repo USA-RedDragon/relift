@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 _Static_assert(sizeof(void *) == 4, "build this for i386");
 
@@ -37,21 +38,22 @@ static void *fn_of(const char *name)
     return f;
 }
 
+/** @brief A cdecl call with the scenario's slots, padded to 32: extra slots are harmless to a cdecl callee. */
 #define SLOTS(T, R)                                                                                \
     static R T(const char *name, const uint32_t *a, unsigned n)                                    \
     {                                                                                              \
-        void *f = fn_of(name);                                                                     \
-        switch (n) {                                                                               \
-        case 0: return ((R(*)(void))f)();                                                          \
-        case 1: return ((R(*)(s))f)(a[0]);                                                         \
-        case 2: return ((R(*)(s, s))f)(a[0], a[1]);                                                \
-        case 3: return ((R(*)(s, s, s))f)(a[0], a[1], a[2]);                                       \
-        case 4: return ((R(*)(s, s, s, s))f)(a[0], a[1], a[2], a[3]);                              \
-        case 5: return ((R(*)(s, s, s, s, s))f)(a[0], a[1], a[2], a[3], a[4]);                     \
-        case 6: return ((R(*)(s, s, s, s, s, s))f)(a[0], a[1], a[2], a[3], a[4], a[5]);            \
-        case 8: return ((R(*)(s, s, s, s, s, s, s, s))f)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]); \
-        default: fprintf(stderr, "%s: %u slots\n", name, n); exit(3);                              \
+        uint32_t x[32] = {0};                                                                      \
+        if (n > 32) {                                                                              \
+            fprintf(stderr, "%s: %u slots\n", name, n);                                           \
+            exit(3);                                                                               \
         }                                                                                          \
+        if (n)                                                                                     \
+            memcpy(x, a, 4 * n);                                                                   \
+        return ((R(*)(s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, \
+                      s, s, s))fn_of(name))(x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8], x[9], x[10], \
+                                             x[11], x[12], x[13], x[14], x[15], x[16], x[17], x[18], x[19],      \
+                                             x[20], x[21], x[22], x[23], x[24], x[25], x[26], x[27], x[28],      \
+                                             x[29], x[30], x[31]);                                               \
     }
 
 SLOTS(sdl, uint32_t)
@@ -73,6 +75,28 @@ static int native_watch(void *ud, void *ev)
 static uint32_t guest_watch_fn(void)
 {
     return (uint32_t)(uintptr_t)native_watch;
+}
+
+static uint32_t guest_fopen(uint32_t path, uint32_t mode)
+{
+    return (uint32_t)(uintptr_t)fopen((const char *)(uintptr_t)path, (const char *)(uintptr_t)mode);
+}
+
+static const char *gfp_path(void)
+{
+    const char *p = getenv("THUNKGEN_FILE");
+    return p ? p : "thunkgen-sdl2-file.bin";
+}
+
+static const char *gfp_text(void)
+{
+    static char t[64];
+    FILE *f = fopen(gfp_path(), "rb");
+    size_t n = f ? fread(t, 1, sizeof t - 1, f) : 0;
+    t[n] = 0;
+    if (f)
+        fclose(f);
+    return t;
 }
 
 #include "sdl2_scenario.h"

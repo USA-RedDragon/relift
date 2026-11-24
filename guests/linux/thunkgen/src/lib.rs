@@ -66,7 +66,56 @@ pub fn check_pins(cfg: &config::Config, env: &Env) -> Result<(), Error> {
             )));
         }
     }
+    if !cfg.library.tree_sha256.is_empty() {
+        let got = tree_sha256(cfg, env)?;
+        if got != cfg.library.tree_sha256 {
+            return Err(Error(format!(
+                "the headers under {} hash to {got}; the annotations pin {} ({})",
+                env.include, cfg.library.tree_sha256, cfg.library.package
+            )));
+        }
+    }
     Ok(())
+}
+
+/// The sha256 of every file under the library's own header paths: of the
+/// lines `<sha256 of the file>  <path under the include directory>`, sorted.
+///
+/// # Errors
+///
+/// A path cannot be read.
+pub fn tree_sha256(cfg: &config::Config, env: &Env) -> Result<String, Error> {
+    let root = std::path::Path::new(&env.include);
+    let mut lines = Vec::new();
+    let mut stack: Vec<std::path::PathBuf> = cfg.library.own.iter().map(|o| root.join(o)).collect();
+    while let Some(p) = stack.pop() {
+        if p.is_dir() {
+            let rd = std::fs::read_dir(&p).map_err(|e| Error(format!("{}: {e}", p.display())))?;
+            for e in rd {
+                stack.push(
+                    e.map_err(|e| Error(format!("{}: {e}", p.display())))?
+                        .path(),
+                );
+            }
+        } else {
+            let bytes = std::fs::read(&p).map_err(|e| Error(format!("{}: {e}", p.display())))?;
+            let rel = p
+                .strip_prefix(root)
+                .unwrap_or(&p)
+                .to_string_lossy()
+                .into_owned();
+            lines.push(format!("{}  {rel}\n", sha256_hex(&bytes)));
+        }
+    }
+    lines.sort();
+    Ok(sha256_hex(lines.concat().as_bytes()))
+}
+
+fn sha256_hex(b: &[u8]) -> String {
+    Sha256::digest(b)
+        .iter()
+        .map(|x| format!("{x:02x}"))
+        .collect()
 }
 
 /// Where to find the tools and headers.
@@ -151,6 +200,13 @@ pub fn generate(cfg: &config::Config, env: &Env) -> Result<Vec<File>, Error> {
     let out = emit::emit(&apis[0], &apis[1], cfg)?;
     let mut report = format!("{}: {} wrapped\n", lib.soname, out.wrapped.len());
     for n in &out.wrapped {
+        report.push_str(&format!("  {n}\n"));
+    }
+    report.push_str(&format!(
+        "lifted from the guest library: {}\n",
+        out.lifted.len()
+    ));
+    for n in &out.lifted {
         report.push_str(&format!("  {n}\n"));
     }
     report.push_str(&format!("left out: {}\n", out.left_out.len()));

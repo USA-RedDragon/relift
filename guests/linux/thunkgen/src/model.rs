@@ -117,12 +117,16 @@ pub enum Ty {
 }
 
 impl Ty {
-    /// The type with `const` and typedef names removed at the top.
+    /// The type with `const` and typedef names removed at the top. The C
+    /// library's `va_list` names stop at [`Ty::VaList`], whatever the
+    /// target spells them as (a `char *` on i386).
     pub fn strip<'a>(&'a self, api: &'a Api) -> &'a Ty {
+        static VA_LIST: Ty = Ty::VaList;
         let mut t = self;
         loop {
             t = match t {
                 Ty::Const(i) => i,
+                Ty::Named(n) if is_va_list(n) => return &VA_LIST,
                 Ty::Named(n) => match api.typedefs.get(n) {
                     Some(i) => i,
                     None => return t,
@@ -146,6 +150,14 @@ impl Ty {
             };
         }
     }
+}
+
+/// True for the names of the C library's variable argument list type.
+pub fn is_va_list(name: &str) -> bool {
+    matches!(
+        name,
+        "va_list" | "__gnuc_va_list" | "__builtin_va_list" | "__va_list"
+    )
 }
 
 /// A function type.
