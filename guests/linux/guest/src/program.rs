@@ -200,7 +200,10 @@ pub fn place(inputs: Vec<Input>, data: Vec<Data>) -> Result<Program, String> {
     }
     let arch = arch.ok_or("no program to place")?;
     let vdso_base = (arch == Arch::I386).then(|| round_up(cursor.max(PAGE), PAGE));
-    let read_implies_exec = arch == Arch::I386 && out.first().is_some_and(|m| m.object.exec_stack);
+    let read_implies_exec = arch == Arch::I386
+        && out
+            .first()
+            .is_some_and(|m| implies_exec(arch, m.object.gnu_stack));
     Ok(Program {
         arch,
         vdso_base,
@@ -209,6 +212,13 @@ pub fn place(inputs: Vec<Input>, data: Vec<Data>) -> Result<Program, String> {
         data,
         root: None,
     })
+}
+
+/// The kernel's `elf_read_implies_exec`: an i386 executable gets
+/// `READ_IMPLIES_EXEC` when its `PT_GNU_STACK` header asks for an executable
+/// stack or when it has no such header (an old toolchain's output).
+pub fn implies_exec(arch: Arch, gnu_stack: Option<bool>) -> bool {
+    arch == Arch::I386 && gnu_stack.unwrap_or(true)
 }
 
 /// The analysis view of `p`: its sections and the entries its symbols,
@@ -592,6 +602,15 @@ mod tests {
             paths: vec![format!("/{name}")],
             bytes: bytes.to_vec(),
         }
+    }
+
+    #[test]
+    fn read_implies_exec_follows_the_gnu_stack_header_on_i386_only() {
+        assert!(implies_exec(Arch::I386, None));
+        assert!(implies_exec(Arch::I386, Some(true)));
+        assert!(!implies_exec(Arch::I386, Some(false)));
+        assert!(!implies_exec(Arch::Aarch64, None));
+        assert!(!implies_exec(Arch::Aarch64, Some(true)));
     }
 
     #[test]
