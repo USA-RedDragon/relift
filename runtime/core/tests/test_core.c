@@ -1218,3 +1218,37 @@ TEST(codewatch_watch_races_writes_and_ends_consistent)
     CHECK(rounds > 0);
     rl_vm_destroy(&vm);
 }
+
+static bool g_same;
+static bool cw_same(uint64_t addr, uint64_t size)
+{
+    (void)addr;
+    (void)size;
+    return g_same;
+}
+
+TEST(codewatch_lifted_bytes_written_back_get_their_code_back)
+{
+    rl_vm vm;
+    uint64_t pg;
+    CHECK_EQ(cw_boot(&vm, &pg), 0);
+    rl_cw_set_verify(cw_same);
+    CHECK_EQ(rl_vm_set(&vm, pg, vm.host_page, RL_VM_RX | RL_VM_W, 0, RL_VM_KEEP), 0);
+    CHECK(!t_write(pg + 4, 0x77).faulted);
+    CHECK(rl_dispatch_find(pg) == NULL);
+    CHECK(!rl_code_pristine(pg, pg + 8));
+    g_same = false;
+    CHECK_EQ(rl_cw_try_restore(pg), 0);
+    CHECK(rl_cw_query(pg).watched);
+    CHECK_EQ(rl_cw_try_restore(pg), 0);
+    g_same = true;
+    CHECK_EQ(rl_cw_try_restore(pg), 0);
+    CHECK(!t_write(pg + 4, 0x00).faulted);
+    CHECK_EQ(rl_cw_try_restore(pg), 1);
+    CHECK(rl_cw_query(pg).pristine);
+    CHECK(rl_dispatch_find(pg) == fn_a);
+    CHECK(rl_code_pristine(pg, pg + 8));
+    CHECK_EQ(rl_vm_host_prot(&vm, pg), PROT_READ);
+    rl_cw_set_verify(NULL);
+    rl_vm_destroy(&vm);
+}

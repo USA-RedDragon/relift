@@ -345,8 +345,12 @@ static inline void rl_dirty_lifted(uint8_t *mem, uint64_t a, unsigned n)
 RL_RUNTIME_API extern uint32_t rl_code_rewritten;
 /** @brief Whether every page of guest [lo, hi) still holds the bytes the build lifted. */
 RL_RUNTIME_API int rl_code_pristine(uint64_t lo, uint64_t hi);
-/** @brief Ends the lifted code of every page of guest [lo, hi): a function with one page written runs through the engine whole. */
-RL_RUNTIME_API void rl_code_rewrite(uint64_t lo, uint64_t hi);
+/**
+ * @brief A lifted function with guest bytes [lo, hi) of which a page was written: gives back the lifted code of the
+ * pages whose bytes are the lifted ones again (rl_cw_try_restore); when one still differs, ends the lifted code of
+ * every page of the range, so the function runs through the engine whole, and returns 1; else 0.
+ */
+RL_RUNTIME_API int rl_code_rewrite(uint64_t lo, uint64_t hi);
 /** @brief The CPU layer's entry into the run-time code engine at c->pc, with the lifted signature. */
 RL_RUNTIME_API uint64_t rl_rtcode_enter(rl_ctx *c, uint8_t *mem);
 /**
@@ -355,8 +359,8 @@ RL_RUNTIME_API uint64_t rl_rtcode_enter(rl_ctx *c, uint8_t *mem);
  */
 #define RL_ENTRY_GUARD(at, lo, hi)                                                                                       \
     do {                                                                                                               \
-        if (RL_UNLIKELY(__atomic_load_n(&rl_code_rewritten, __ATOMIC_RELAXED)) && !rl_code_pristine((lo), (hi))) {    \
-            rl_code_rewrite((lo), (hi));                                                                               \
+        if (RL_UNLIKELY(__atomic_load_n(&rl_code_rewritten, __ATOMIC_RELAXED)) && !rl_code_pristine((lo), (hi)) &&    \
+            rl_code_rewrite((lo), (hi))) {                                                                             \
             c->pc = (at);                                                                                                \
             RL_MUSTTAIL return rl_rtcode_enter(c, mem);                                                                \
         }                                                                                                              \

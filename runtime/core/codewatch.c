@@ -33,11 +33,15 @@
 #define E_PRISTINE 4u
 /** @brief Entry flag: the host page has no write access because of this page. */
 #define E_WATCHED 8u
+/** @brief Entry flag: a FILE page whose lifted code ended because a function across it was written elsewhere. */
+#define E_SPILL 16u
 
 typedef struct cw_chunk {
     uint32_t gen[CHUNK_PAGES];
     uint8_t flags[CHUNK_PAGES];
     uint16_t faults[CHUNK_PAGES];
+    /** @brief One more than the generation at the last compare that found other bytes; 0 when none. */
+    uint32_t tried[CHUNK_PAGES];
 } cw_chunk;
 
 static rl_vm *g_vm;
@@ -48,6 +52,7 @@ static uint64_t g_page_shift;
 static uint64_t g_watched;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static rl_cw_stats g_stats;
+static rl_cw_verify_fn *g_verify;
 uint32_t rl_code_rewritten;
 
 static unsigned log2u(uint64_t v)
@@ -164,6 +169,7 @@ int rl_cw_set(uint64_t addr, uint64_t size, int kind)
             invalidate_page(ck, i, p);
         changed |= unwatch_page(ck, i);
         ck->faults[i] = 0;
+        ck->tried[i] = 0;
         uint8_t fl = 0;
         if (kind == RL_CW_FILE) {
             fl = E_FILE | E_PRISTINE;
@@ -329,6 +335,7 @@ rl_cw_stats rl_cw_stats_get(void)
     rl_cw_stats s;
     s.faults = __atomic_load_n(&g_stats.faults, __ATOMIC_RELAXED);
     s.invalidations = __atomic_load_n(&g_stats.invalidations, __ATOMIC_RELAXED);
+    s.restores = __atomic_load_n(&g_stats.restores, __ATOMIC_RELAXED);
     return s;
 }
 
@@ -343,12 +350,59 @@ int rl_code_pristine(uint64_t lo, uint64_t hi)
     return 1;
 }
 
-void rl_code_rewrite(uint64_t lo, uint64_t hi)
+int rl_code_rewrite(uint64_t lo, uint64_t hi)
 {
-    for (uint64_t a = lo & ~((1ull << g_page_shift) - 1); a < hi; a += 1ull << g_page_shift) {
+    uint64_t step = 1ull << g_page_shift, first = lo & ~(step - 1);
+    for (uint64_t a = first; a < hi; a += step)
+        rl_cw_try_restore(a);
+    if (rl_code_pristine(lo, hi))
+        return 0;
+    for (uint64_t a = first; a < hi; a += step) {
         uint32_t i;
         cw_chunk *ck = entry(a, &i);
-        if (ck && (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & E_PRISTINE))
+        if (ck && (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & E_PRISTINE)) {
+            __atomic_fetch_or(&ck->flags[i], (uint8_t)E_SPILL, __ATOMIC_ACQ_REL);
             invalidate_page(ck, i, a >> g_page_shift);
+        }
     }
+    return 1;
+}
+
+void rl_cw_set_verify(rl_cw_verify_fn *verify) { __atomic_store_n(&g_verify, verify, __ATOMIC_RELEASE); }
+
+int rl_cw_try_restore(uint64_t addr)
+{
+    rl_cw_verify_fn *verify = __atomic_load_n(&g_verify, __ATOMIC_ACQUIRE);
+    rl_vm *vm = __atomic_load_n(&g_vm, __ATOMIC_ACQUIRE);
+    if (!verify || !vm)
+        return 0;
+    uint64_t gp = vm->guest_page, page = addr & ~(gp - 1);
+    uint32_t i;
+    pthread_mutex_lock(&g_lock);
+    cw_chunk *ck = entry(page, &i);
+    uint8_t fl = ck ? __atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) : 0;
+    if (!(fl & E_FILE) || (fl & (E_PRISTINE | E_SPILL)) ||
+        __atomic_load_n(&ck->tried[i], __ATOMIC_ACQUIRE) == __atomic_load_n(&ck->gen[i], __ATOMIC_ACQUIRE) + 1) {
+        pthread_mutex_unlock(&g_lock);
+        return 0;
+    }
+    bool changed = watch_page(ck, i);
+    uint32_t gen = __atomic_load_n(&ck->gen[i], __ATOMIC_ACQUIRE);
+    pthread_mutex_unlock(&g_lock);
+    if (changed)
+        reprotect(page, gp);
+    if (!verify(page, gp)) {
+        __atomic_store_n(&ck->tried[i], gen + 1, __ATOMIC_RELEASE);
+        return 0;
+    }
+    pthread_mutex_lock(&g_lock);
+    fl = __atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE);
+    int ok = (fl & E_WATCHED) && __atomic_load_n(&ck->gen[i], __ATOMIC_ACQUIRE) == gen;
+    if (ok) {
+        __atomic_fetch_or(&ck->flags[i], (uint8_t)E_PRISTINE, __ATOMIC_ACQ_REL);
+        rl_dispatch_restore(page, gp);
+        __atomic_add_fetch(&g_stats.restores, 1, __ATOMIC_RELAXED);
+    }
+    pthread_mutex_unlock(&g_lock);
+    return ok;
 }

@@ -24,10 +24,18 @@ int main(void)
     if (mprotect(base, len, PROT_READ | PROT_WRITE | PROT_EXEC) != 0)
         return 1;
     uint32_t code[] = { 0x1100a400u, 0xd65f03c0u }; /* add w0, w0, #41; ret */
+    uint32_t old[2];
+    memcpy(old, (void *)at, sizeof old);
     memcpy((void *)at, code, sizeof code);
     __builtin___clear_cache((char *)at, (char *)at + sizeof code);
     mprotect(base, len, PROT_READ | PROT_EXEC);
     printf("after: %d\n", call(1));
     printf("direct after: %d\n", bump(two));
+    mprotect(base, len, PROT_READ | PROT_WRITE | PROT_EXEC);
+    memcpy((void *)at, old, sizeof old);
+    __builtin___clear_cache((char *)at, (char *)at + sizeof old);
+    mprotect(base, len, PROT_READ | PROT_EXEC);
+    printf("restored: %d\n", call(1));
+    printf("direct restored: %d\n", bump(two));
     return 0;
 }

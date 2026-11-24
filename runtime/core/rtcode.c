@@ -7,6 +7,7 @@
  * dispatch miss paths run code written at run time through it.
  */
 #include "core.h"
+#include "crash.h"
 
 #include <string.h>
 
@@ -28,10 +29,10 @@ void rl_rtcode_report(void)
     rl_cw_stats w = rl_cw_stats_get();
     rl_log(RL_LOG_INFO, "rtcode",
            "code written at run time: %llu instructions interpreted in %llu runs, %llu traces (%llu stale); %llu write "
-           "faults, %llu page invalidations, %u pages of lifted code written",
+           "faults, %llu page invalidations, %u pages of lifted code written, %llu given back",
            (unsigned long long)n[1], (unsigned long long)n[2], (unsigned long long)n[0], (unsigned long long)n[3],
            (unsigned long long)w.faults, (unsigned long long)w.invalidations,
-           __atomic_load_n(&rl_code_rewritten, __ATOMIC_RELAXED));
+           __atomic_load_n(&rl_code_rewritten, __ATOMIC_RELAXED), (unsigned long long)w.restores);
 }
 
 rl_rtcode_run_fn *rl_rtcode_engine(void) { return __atomic_load_n(&g_engine, __ATOMIC_ACQUIRE); }
@@ -74,6 +75,10 @@ int rl_rtcode_mem_write(uint64_t addr, const void *buf, size_t n, uint64_t *at)
 uint32_t rl_rtcode_page(uint64_t addr, uint32_t *gen)
 {
     rl_cw_page p = rl_cw_query(addr);
+    rl_fn_hit h;
+    if (p.kind == RL_CW_FILE && p.pristine && !rl_dispatch_find(addr) && rl_fn_find_guest(addr, &h) &&
+        rl_code_rewrite(h.fn->guest_addr, h.fn->guest_addr + h.fn->guest_size))
+        p = rl_cw_query(addr);
     *gen = p.gen;
     return (uint32_t)p.kind | (p.pristine ? RL_RTCODE_PRISTINE : 0u) | (rl_cw_checked(addr) ? RL_RTCODE_CHECKED : 0u);
 }
@@ -113,6 +118,8 @@ int rl_rtcode_miss(rl_ctx *c, uint8_t *mem, uint64_t pc, uint64_t *at)
     rl_cw_page p = rl_cw_query(pc);
     if (p.kind == RL_CW_NONE || (p.kind == RL_CW_FILE && p.pristine))
         return -1;
+    if (p.kind == RL_CW_FILE && rl_cw_try_restore(pc))
+        return 2;
     __atomic_add_fetch(&g_runs, 1, __ATOMIC_RELAXED);
     int rc = run(c, mem, pc, at) == 0 ? 0 : 1;
     if (rl_cfg()->trace_os)
