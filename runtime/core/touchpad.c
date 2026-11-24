@@ -16,6 +16,7 @@
 #endif
 #include <relift/input_names.h>
 #include <relift/settings.h>
+#include <relift/appinfo.h>
 #include <relift/touchpad.h>
 
 #include "core.h"
@@ -1456,7 +1457,9 @@ static void pad_down(finger *f)
     const rl_touchpad_item *it = &L->items[i];
     if (it->shape == RL_TOUCHPAD_MENU) {
         f->own = OWN_NONE;
-        open_ui(UI_PAUSE);
+        /* only a game offers the pause sheet; an application keeps its input (rl_app_is_game) */
+        if (rl_app_is_game())
+            open_ui(UI_PAUSE);
         return;
     }
     if (it->shape == RL_TOUCHPAD_HIDE) {
@@ -1621,7 +1624,8 @@ void rl_touchpad_back(void)
     g.now = tp_clock();
     switch (g.ui) {
     case UI_NONE:
-        open_ui(UI_PAUSE);
+        if (rl_app_is_game())
+            open_ui(UI_PAUSE);
         break;
     case UI_SETTINGS:
         settings_back();
@@ -2004,7 +2008,8 @@ static void draw_pad(bool edit)
     float op = opacity() * fade;
     for (uint32_t i = 0; i < L->nitems && i < MAX_ITEMS; i++)
         if (item_visible(&L->items[i]))
-            draw_item(&L->items[i], &p[i], (int)i, op, fade, edit);
+            if (edit || L->items[i].shape != RL_TOUCHPAD_MENU || rl_app_is_game())
+                draw_item(&L->items[i], &p[i], (int)i, op, fade, edit);
 }
 
 static void button(rect r, const char *text, float k, bool primary, bool down)

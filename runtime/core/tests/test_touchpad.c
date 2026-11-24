@@ -9,6 +9,8 @@
  */
 #include "runner.h"
 
+#include <relift/appinfo.h>
+
 #include <relift/ports.h>
 #include <relift/settings.h>
 #include <relift/touchpad.h>
@@ -74,6 +76,7 @@ static void up(void)
 {
     g_now = 1000000000ull;
     rl_touchpad_set_clock(g_now);
+    rl_app_set_game(1);
     rl_touchpad_reset();
     rl_settings_reset();
     rl_ports_reset();
@@ -357,4 +360,16 @@ TEST(touchpad_editor_saves_groups_and_detached_buttons)
     rl_touchpad_finger(5, RL_TOUCHPAD_DOWN, 1820, 540);
     CHECK(rd("a") == 0.0f);
     down();
+}
+
+TEST(touchpad_an_application_gets_no_pause_sheet)
+{
+    up();
+    rl_app_set_game(0);
+    rl_touchpad_back();
+    CHECK(!rl_touchpad_paused());
+    rl_app_set_game(1);
+    rl_touchpad_back();
+    CHECK(rl_touchpad_paused());
+    rl_touchpad_reset();
 }

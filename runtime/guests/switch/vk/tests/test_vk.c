@@ -18,6 +18,7 @@
 #include "vkf.h"
 #include "vk_overlay_spv.h"
 
+#include <relift/appinfo.h>
 #include <relift/settings.h>
 #include <relift/touchpad.h>
 
@@ -1725,6 +1726,7 @@ TEST(vk_a_paused_frame_repaints_through_suboptimal_presents)
             .pImageIndices = GP(gput(&idx, 4)),
         };
         g_suboptimal_presents = 0;
+        rl_app_set_game(1);
         rl_touchpad_back();
         CHECK(rl_touchpad_paused());
         pthread_t watchdog;
@@ -1732,6 +1734,7 @@ TEST(vk_a_paused_frame_repaints_through_suboptimal_presents)
         CHECK_EQ(VKR(G("vkQueuePresentKHR", queue, gput(&pi, sizeof pi))), VK_SUCCESS);
         pthread_join(watchdog, NULL);
         CHECK(!rl_touchpad_paused());
+        rl_app_set_game(0);
         CHECK(rl_vk_swapchain_repaints(sw) >= 3);
         CHECK(g_suboptimal_presents >= 4);
         CHECK(rl_vk_swapchain_host(sw, &hw, &hh, &made));
