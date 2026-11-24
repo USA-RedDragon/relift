@@ -245,6 +245,13 @@ pub trait Frontend {
         None
     }
 
+    /// The runtime function a preemption check with resume ends in (the
+    /// context stored, `c->pc` the entry to go on at): the CPU layer's
+    /// `rl_<cpu>_preempt_resume`.
+    fn preempt_resume_fn(&self) -> &'static str {
+        "rl_arm64_preempt_resume"
+    }
+
     /// How lifted returns check their target (docs/abi.md section 5.4):
     /// a lifted function returns the guest address its return goes to, and
     /// a call site goes on only when that is the call's return address;

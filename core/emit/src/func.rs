@@ -1293,9 +1293,10 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64) -> Result<String, (u64, String)>
         if cx.resume {
             let _ = write!(
                 s,
-                "    if (RL_UNLIKELY(rl_time_spent(&{clk}))) {{\n{}        c->pc = {};\n        RL_MUSTTAIL return rl_arm64_preempt_resume(c, mem);\n    }}\n",
+                "    if (RL_UNLIKELY(rl_time_spent(&{clk}))) {{\n{}        c->pc = {};\n        RL_MUSTTAIL return {}(c, mem);\n    }}\n",
                 Ctx::line(&out_store, "        "),
-                next_expr(b, &val)
+                next_expr(b, &val),
+                cx.fe.preempt_resume_fn()
             );
         } else {
             s.push_str(&time::preempt(clk));
