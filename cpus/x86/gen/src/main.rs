@@ -9,7 +9,7 @@
 //! relift-cpu-x86-gen gen SAIL_LIB MODEL_DIR
 //! relift-cpu-x86-gen gen64 SAIL_LIB MODEL_DIR
 //! relift-cpu-x86-gen gen-all SAIL_LIB MODEL_DIR REPO_ROOT MISSING_TXT
-//! relift-cpu-x86-gen kat|kat-fp SAIL_LIB MODEL_DIR RUNNER OUT_DIR
+//! relift-cpu-x86-gen kat|kat-fp|kat-avx SAIL_LIB MODEL_DIR RUNNER OUT_DIR
 //! relift-cpu-x86-gen split FILE...
 //! ```
 //!
@@ -27,6 +27,7 @@
 mod cut;
 mod kat;
 mod kat64;
+mod kat_avx;
 mod kat_fp;
 
 use std::fmt::Write as _;
@@ -831,7 +832,7 @@ fn main() -> ExitCode {
                 }
             }
         }
-        "kat" | "kat-fp" => {
+        "kat" | "kat-fp" | "kat-avx" => {
             let (Some(runner), Some(dir)) = (args.get(4), args.get(5)) else {
                 return usage();
             };
@@ -846,6 +847,24 @@ fn main() -> ExitCode {
                     .filter(|l| !matches!(l.block.exit.flow, relift_ir::Flow::Trap(_)))
                     .map(|l| l.len as usize)
             };
+            if cmd == "kat-avx" {
+                for class in kat_avx::CLASSES {
+                    match kat_avx::run(runner, class, &len_of) {
+                        Ok(text) => {
+                            let p = Path::new(dir).join(format!("{class}.txt"));
+                            if let Err(e) = relift_cache::write_if_changed(&p, text.as_bytes()) {
+                                eprintln!("{}: {e}", p.display());
+                                return ExitCode::FAILURE;
+                            }
+                        }
+                        Err(e) => {
+                            eprintln!("{class}: {e}");
+                            return ExitCode::FAILURE;
+                        }
+                    }
+                }
+                return ExitCode::SUCCESS;
+            }
             if cmd == "kat-fp" {
                 for class in kat_fp::CLASSES {
                     match kat_fp::run(runner, class, &len_of) {

@@ -1,11 +1,11 @@
 /*
  * The native side of the AVX and AVX2 known-answer tests: as
- * kat/runner-fp.c, with the x87, SSE and AVX state of each record (the
- * standard XSAVE format of components 0 to 2: the legacy region, the
- * header and the upper halves of YMM0 to YMM7 at 576) loaded by XRSTOR
- * before the instruction and stored by XSAVE after it. Built for i386
- * Linux (zig cc -target x86-linux-musl) and run by relift-cpu-x86-gen kat;
- * see cpus/x86/gen/README.md.
+ * kat/runner-fp.c, with the upper halves of YMM0 to YMM7 after the FXSAVE
+ * image in both records. The state goes in by XRSTOR (x87, SSE and AVX,
+ * the standard format with the halves at 576) and comes out by FXSAVE,
+ * XSAVE of the AVX component alone, and FNSTENV. Built for i386 Linux (zig
+ * cc -target x86-linux-musl) and run by relift-cpu-x86-gen kat-avx; see
+ * cpus/x86/gen/README.md.
  */
 #include <setjmp.h>
 #include <signal.h>
@@ -19,13 +19,15 @@
 #define MEM_SIZE 256u
 #define CODE_BASE 0x20000000u
 #define XS_SIZE 832u
+#define YMMH_AT 576u
 
 struct in {
 	uint8_t code[16];
 	uint32_t len;
 	uint32_t regs[8];
 	uint32_t eflags;
-	uint8_t xs[XS_SIZE];
+	uint8_t fx[512];
+	uint8_t ymmh[256];
 	uint8_t mem[MEM_SIZE];
 };
 
@@ -33,7 +35,9 @@ struct out {
 	uint32_t regs[8];
 	uint32_t eflags;
 	uint32_t sig;
-	uint8_t xs[XS_SIZE];
+	uint8_t fx[512];
+	uint8_t env[28];
+	uint8_t ymmh[256];
 	uint8_t mem[MEM_SIZE];
 };
 
@@ -43,6 +47,8 @@ uint32_t g_host_esp;
 uint32_t g_code = CODE_BASE;
 uint8_t g_xs_in[XS_SIZE] __attribute__((aligned(64)));
 uint8_t g_xs_out[XS_SIZE] __attribute__((aligned(64)));
+uint8_t g_fx_out[512] __attribute__((aligned(16)));
+uint8_t g_env[28];
 
 void enter(void);
 void trailer(void);
@@ -80,9 +86,11 @@ __asm__(
 	"  movl g_host_esp, %esp\n"
 	"  pushfl\n"
 	"  popl g_out+32\n"
-	"  movl $7, %eax\n"
+	"  fxsave g_fx_out\n"
+	"  movl $4, %eax\n"
 	"  xorl %edx, %edx\n"
 	"  xsave g_xs_out\n"
+	"  fnstenv g_env\n"
 	"  fninit\n"
 	"  vzeroall\n"
 	"  cld\n"
@@ -132,18 +140,26 @@ int main(void)
 		memcpy(mem, r.mem, MEM_SIZE);
 		memcpy(g_in, r.regs, 32);
 		g_in[8] = r.eflags;
-		memcpy(g_xs_in, r.xs, XS_SIZE);
+		memset(g_xs_in, 0, XS_SIZE);
+		memcpy(g_xs_in, r.fx, 512);
+		g_xs_in[512] = 7;
+		memcpy(g_xs_in + YMMH_AT, r.ymmh, 256);
+		memset(g_xs_out, 0, XS_SIZE);
 		g_sig = 0;
 		if (sigsetjmp(g_jmp, 1) == 0) {
 			enter();
 			memcpy(o.regs, g_out, 32);
 			o.eflags = g_out[8];
-			memcpy(o.xs, g_xs_out, XS_SIZE);
+			memcpy(o.fx, g_fx_out, 512);
+			memcpy(o.env, g_env, 28);
+			if (g_xs_out[512] & 4)
+				memcpy(o.ymmh, g_xs_out + YMMH_AT, 256);
 		} else {
 			__asm__ volatile("fninit\n\tvzeroall");
 			memcpy(o.regs, r.regs, 32);
 			o.eflags = r.eflags;
-			memcpy(o.xs, r.xs, XS_SIZE);
+			memcpy(o.fx, r.fx, 512);
+			memcpy(o.ymmh, r.ymmh, 256);
 		}
 		o.sig = (uint32_t)g_sig;
 		memcpy(o.mem, mem, MEM_SIZE);

@@ -1,8 +1,8 @@
 //! The one CPU every IA-32 template is generated for: an AMD Zen 4 (Ryzen
 //! 9 7950X, the oracle machine whose native runs check the lifted code)
-//! running 32-bit protected-mode user code under Linux, with the VEX and
-//! EVEX extensions (AVX, AVX2, AVX-512, FMA, F16C) not offered: XCR0 enables
-//! only x87 and SSE state. The generator's cut reads the model's feature
+//! running 32-bit protected-mode user code under Linux, with the VEX
+//! extensions (AVX, AVX2, FMA, F16C) and not the EVEX ones (AVX-512): XCR0
+//! enables x87, SSE and AVX state. The generator's cut reads the model's feature
 //! registers from [`FEATURES`] and its control registers from the
 //! constants here, and the runtime's CPUID answer is built from the same
 //! table, so the instructions a program finds in CPUID are the ones the
@@ -42,6 +42,8 @@ pub const FEATURES: &[(&str, bool)] = &[
     ("has_xsavec", true),
     ("has_xgetbv1", true),
     ("has_prefetchw", true),
+    ("has_fma", true),
+    ("has_f16c", true),
     ("has_fdp_excptn_only", false),
     ("has_fcs_fds_deprecation", false),
     ("has_rstr_fp_err_ptrs", true),
@@ -239,8 +241,8 @@ pub const UNDEFINED: &[(&str, &str)] = &[
 pub const CR0: u64 = 0x8005_0033;
 /// CR4: PSE, PAE, PGE, OSFXSR, OSXMMEXCPT, UMIP and OSXSAVE.
 pub const CR4: u64 = 0x0004_0EB0;
-/// XCR0: x87 and SSE state only.
-pub const XCR0: u64 = 0x3;
+/// XCR0: x87, SSE and AVX state.
+pub const XCR0: u64 = 0x7;
 
 /// MXCSR_MASK as FXSAVE stores it (measured on the Zen 4): bit 17, MM,
 /// the misaligned-SSE mask of `has_misalignsse`, is writable.
