@@ -273,8 +273,16 @@ void tg_shadow_drop(uint32_t kind, uint32_t g)
     pthread_mutex_unlock(&tg_lock);
 }
 
-void *tg_dlsym(const char *soname, const char *name)
+void *tg_dlsym(const char *soname, const char *name, const char *lookup)
 {
     void *lib = dlopen(soname, RTLD_NOW | RTLD_LOCAL);
-    return lib ? dlsym(lib, name) : NULL;
+    if (!lib)
+        return NULL;
+    void *f = dlsym(lib, name);
+    if (!f && lookup) {
+        void *(*get)(const unsigned char *) = (void *(*)(const unsigned char *))dlsym(lib, lookup);
+        if (get)
+            f = get((const unsigned char *)name);
+    }
+    return f;
 }

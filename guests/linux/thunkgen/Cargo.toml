@@ -14,6 +14,7 @@ band = "2"
 clap = { workspace = true }
 relift-cache = { workspace = true }
 relift-proc = { workspace = true }
+roxmltree = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

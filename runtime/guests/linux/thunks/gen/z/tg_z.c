@@ -67,7 +67,7 @@ static pthread_once_t tg_z_once = PTHREAD_ONCE_INIT;
 static void tg_z_bind(void)
 {
     for (uint32_t i = 0; i < 54; i++)
-        tg_z_fns[i] = tg_dlsym("libz.so.1", tg_z_names[i]);
+        tg_z_fns[i] = tg_dlsym("libz.so.1", tg_z_names[i], NULL);
 }
 
 static void *tg_z_host(uint32_t i, const char *name)

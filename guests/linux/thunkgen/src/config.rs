@@ -52,6 +52,26 @@ pub struct Library {
     /// this prefix followed by its path.
     #[serde(default)]
     pub url: String,
+    /// An API registry the interface comes from instead of headers: the
+    /// pinned file (such as `gl.xml`) under the include directory.
+    #[serde(default)]
+    pub registry: Option<Registry>,
+    /// A function that looks up the library's functions by name when the
+    /// library does not export them (`glXGetProcAddressARB`).
+    #[serde(default)]
+    pub proc_address: String,
+}
+
+/// An API registry and what to take from it.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Registry {
+    /// The registry's file name in the include directory.
+    pub file: String,
+    /// The API (`gl`).
+    pub api: String,
+    /// The features whose commands are wrapped (`GL_VERSION_1_0` ...).
+    pub features: Vec<String>,
 }
 
 /// Type classes that need judgment.

@@ -99,6 +99,12 @@ static inline uint64_t tg_arg64(tg_call *k, uint32_t off)
     return (uint64_t)tg_arg32(k, off) | (uint64_t)tg_arg32(k, off + 4) << 32;
 }
 
+/** @brief An element count from a guest argument: a negative signed count is 0 (the host call reports the error). */
+static inline uint32_t tg_count(uint32_t v)
+{
+    return (int32_t)v < 0 ? 0 : v;
+}
+
 /** @brief Reads n bytes of guest memory. */
 static inline void tg_get(tg_call *k, void *dst, uint32_t g, size_t n)
 {
@@ -171,7 +177,11 @@ uint8_t *tg_shadow(uint32_t kind, uint32_t g, size_t hsize, size_t gsize, uint8_
 /** @brief Forgets the shadow of the guest record at g. */
 void tg_shadow_drop(uint32_t kind, uint32_t g);
 
-/** @brief The host function name in library soname; NULL when either is missing. */
-void *tg_dlsym(const char *soname, const char *name);
+/**
+ * @brief The host function name in library soname, or, when the library
+ * does not export it, what the library's lookup function (such as
+ * glXGetProcAddressARB; NULL for none) gives; NULL when missing.
+ */
+void *tg_dlsym(const char *soname, const char *name, const char *lookup);
 
 #endif
