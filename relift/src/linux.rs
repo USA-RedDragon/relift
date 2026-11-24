@@ -974,14 +974,32 @@ pub fn build(
     let info_c = cdir.join(crate::info::C_FILE);
     relift_cache::write_if_changed(&info_c, crate::info::c_file(&doc).as_bytes())?;
     prog.push(info_c);
+    let spans: Vec<(String, u64, u64)> = placed
+        .iter()
+        .map(|m| (m.name.clone(), m.image.base, m.image.bytes.len() as u64))
+        .collect();
+    let interpret = crate::interpret::update(
+        Path::new("relift.toml"),
+        Path::new(crate::interpret::LOG),
+        &spans,
+    )?;
+    if !interpret.is_empty() {
+        ui.note(&Line::new().text(format!(
+            "interpreted: {} lifted functions that write their own code ([interpret] in relift.toml)",
+            interpret.len()
+        )));
+    }
     let glue = cdir.join("rtcode.c");
     let text = match program.arch {
-        relift_linux::cpu::Arch::Aarch64 => {
-            relift_rtcode::glue::c_glue(&relift_cpu_arm64::frontend::Arm64 {
+        relift_linux::cpu::Arch::Aarch64 => relift_rtcode::glue::c_glue(
+            &relift_cpu_arm64::frontend::Arm64 {
                 cpu: relift_linux::cpu::cpu(),
-            })
+            },
+            &interpret,
+        ),
+        relift_linux::cpu::Arch::I386 => {
+            relift_rtcode::glue::c_glue(&relift_cpu_x86::X86, &interpret)
         }
-        relift_linux::cpu::Arch::I386 => relift_rtcode::glue::c_glue(&relift_cpu_x86::X86),
     };
     relift_cache::write_if_changed(&glue, text.as_bytes())?;
     prog.push(glue);
@@ -1075,15 +1093,20 @@ fn rtcode_library(
     Ok(lib)
 }
 
-/// `relift run`: builds, then runs the program with `args`. Returns the
-/// program's exit code.
+/// `relift run`: builds, then runs the program with `args`, with the log of
+/// lifted functions that write their own code ([`crate::interpret`]) in the
+/// project directory. Returns the program's exit code.
 ///
 /// # Errors
 ///
 /// As [`build`], or the program cannot start.
 pub fn run(settings: &Settings, args: &[String], ui: &mut Ui) -> Result<i32, BoxError> {
     let built = build(settings, false, None, ui)?;
-    let status = relift_proc::command(&built.exe).args(args).status()?;
+    let log = std::env::current_dir()?.join(crate::interpret::LOG);
+    let status = relift_proc::command(&built.exe)
+        .args(args)
+        .env("RELIFT_SELF_WRITE_LOG", &log)
+        .status()?;
     Ok(status.code().unwrap_or(128))
 }
 

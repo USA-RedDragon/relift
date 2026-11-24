@@ -6,7 +6,10 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-__attribute__((noinline)) int bump(int x) { return x + 1; }
+/* On a page of its own: no lifted function that runs while it is patched
+ * shares its page, so the patch is exact without interpreting the patcher. */
+__attribute__((noinline, aligned(4096))) int bump(int x) { return x + 1; }
+__attribute__((noinline, aligned(4096))) int bump_end(int x) { return x; }
 
 /* Through a volatile pointer, so the compiler keeps the call. */
 static int (*volatile call)(int) = bump;
@@ -20,7 +23,7 @@ int main(void)
     long page = sysconf(_SC_PAGESIZE);
     uintptr_t at = (uintptr_t)bump;
     void *base = (void *)(at & ~(uintptr_t)(page - 1));
-    size_t len = (size_t)page * 2;
+    size_t len = (size_t)page;
     if (mprotect(base, len, PROT_READ | PROT_WRITE | PROT_EXEC) != 0)
         return 1;
     uint32_t code[] = { 0x1100a400u, 0xd65f03c0u }; /* add w0, w0, #41; ret */

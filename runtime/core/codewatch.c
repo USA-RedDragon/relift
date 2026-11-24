@@ -19,9 +19,15 @@
  * on code pages.
  */
 #include "core.h"
+#include "crash.h"
 
+#include <fcntl.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 
 #define CHUNK_PAGES 1024u
 
@@ -54,6 +60,10 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static rl_cw_stats g_stats;
 static rl_cw_verify_fn *g_verify;
 uint32_t rl_code_rewritten;
+/** @brief RELIFT_SELF_WRITE_LOG, open for appending, or -1. */
+static int g_self_log = -1;
+/** @brief The last lifted function found writing its own code: its guest entry, and the store's guest address. */
+static uint64_t g_self_fn, g_self_at;
 
 static unsigned log2u(uint64_t v)
 {
@@ -86,6 +96,11 @@ int rl_cw_init(rl_vm *vm)
         }
     }
     pthread_mutex_unlock(&g_lock);
+#if !defined(_WIN32)
+    const char *log = getenv("RELIFT_SELF_WRITE_LOG");
+    if (rc == 0 && log && *log && g_self_log < 0)
+        g_self_log = open(log, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+#endif
     if (rc == 0 && rl_fault_installed() && !rl_fault_add_hook(rl_cw_fault))
         rc = -1;
     return rc;
@@ -284,6 +299,68 @@ void rl_cw_will_write(uint64_t addr, uint64_t size)
 
 bool rl_cw_written(uint64_t addr, uint64_t size) { return written(addr, size, false); }
 
+/** @brief Appends "0x<v>\n" to the self-write log. Async-signal-safe. */
+static void log_hex(uint64_t v)
+{
+#if !defined(_WIN32)
+    char b[20];
+    int n = 0;
+    b[n++] = '0';
+    b[n++] = 'x';
+    int shift = 60;
+    while (shift > 0 && ((v >> shift) & 0xf) == 0)
+        shift -= 4;
+    for (; shift >= 0; shift -= 4)
+        b[n++] = "0123456789abcdef"[(v >> shift) & 0xf];
+    b[n++] = '\n';
+    if (g_self_log >= 0 && write(g_self_log, b, (size_t)n) < 0)
+        g_self_log = -1;
+#else
+    (void)v;
+#endif
+}
+
+/**
+ * @brief Whether the write that faulted lands in a lifted function with a live host frame: the one that stores, or one
+ * the host stack returns to (direct returns). That frame would go on running the bytes it was lifted from, so the
+ * write cannot be made exact here: the program stops with a report naming the function, and RELIFT_SELF_WRITE_LOG (a
+ * dev run's) gets its entry, which the next build runs through the engine. Async-signal-safe.
+ */
+static bool self_write(const rl_fault *f, uint64_t hs, uint64_t hp)
+{
+    uintptr_t frames[64];
+    int n = rl_crash_walk_context(f->host_ctx, frames, 64);
+    if (n == 0 && f->host_pc) {
+        frames[0] = f->host_pc;
+        n = 1;
+    }
+    for (int k = 0; k < n; k++) {
+        rl_fn_hit h;
+        if (!rl_fn_find_host(k ? frames[k] - 1 : frames[k], &h) || !h.exact)
+            continue;
+        uint64_t lo = h.fn->guest_addr, hi = lo + h.fn->guest_size;
+        if (hi > hs && lo < hs + hp) {
+            g_self_fn = h.fn->fn_addr;
+            g_self_at = f->guest_addr;
+            log_hex(g_self_fn);
+            return true;
+        }
+    }
+    return false;
+}
+
+void rl_cw_crash_note(char *buf, size_t n)
+{
+    if (!n)
+        return;
+    buf[0] = 0;
+    if (g_self_fn)
+        snprintf(buf, n,
+                 "; the lifted function at guest 0x%llx wrote its own code at 0x%llx while it ran: a dev run records it "
+                 "and the next build runs it as code written at run time",
+                 (unsigned long long)g_self_fn, (unsigned long long)g_self_at);
+}
+
 bool rl_cw_fault(const rl_fault *f)
 {
     rl_vm *vm = __atomic_load_n(&g_vm, __ATOMIC_ACQUIRE);
@@ -299,6 +376,8 @@ bool rl_cw_fault(const rl_fault *f)
             watched = true;
     }
     if (!watched || !rl_vm_guest_writes(vm, hs))
+        return false;
+    if (self_write(f, hs, hp))
         return false;
     written(hs, hp, true);
     __atomic_add_fetch(&g_stats.faults, 1, __ATOMIC_RELAXED);
@@ -405,4 +484,25 @@ int rl_cw_try_restore(uint64_t addr)
     }
     pthread_mutex_unlock(&g_lock);
     return ok;
+}
+
+int rl_code_interpret(uint64_t fn)
+{
+    rl_fn_hit h;
+    if (!rl_fn_find_guest(fn, &h))
+        return -1;
+    uint64_t lo = h.fn->guest_addr, hi = lo + h.fn->guest_size;
+    uint64_t step = 1ull << g_page_shift;
+    pthread_mutex_lock(&g_lock);
+    for (uint64_t a = lo & ~(step - 1); a < hi; a += step) {
+        uint32_t i;
+        cw_chunk *ck = entry(a, &i);
+        if (!ck || !(__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & E_FILE))
+            continue;
+        __atomic_fetch_or(&ck->flags[i], (uint8_t)E_SPILL, __ATOMIC_ACQ_REL);
+        if (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & E_PRISTINE)
+            invalidate_page(ck, i, a >> g_page_shift);
+    }
+    pthread_mutex_unlock(&g_lock);
+    return 0;
 }

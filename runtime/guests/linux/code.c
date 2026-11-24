@@ -83,6 +83,7 @@ int lx_code_init(const rl_linux_program *p)
                 return -1;
         }
     }
+    rl_rtcode_apply_interpret();
     return 0;
 }
 

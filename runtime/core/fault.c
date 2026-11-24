@@ -199,6 +199,7 @@ static void handler(int sig, siginfo_t *si, void *uc)
     f.host_pc = host_pc(uc);
     f.access = host_access(uc);
     host_rets(uc, &f);
+    f.host_ctx = uc;
     if (g_vm && a >= (uintptr_t)g_vm->map_start && a < (uintptr_t)g_vm->map_start + g_vm->map_len) {
         f.in_guest = true;
         f.guest_addr = (uint64_t)(a - (uintptr_t)g_vm->base);
@@ -248,6 +249,9 @@ static void crash_extra(char *buf, size_t n)
     int w = snprintf(buf, n, "guest thread at its last call boundary: ");
     if (w > 0 && (size_t)w < n)
         cpu->describe(t->ctx, buf + w, n - (size_t)w);
+    size_t used = strlen(buf);
+    if (used < n)
+        rl_cw_crash_note(buf + used, n - used);
 }
 
 uint32_t rl_fault_find_word(uint64_t value, uint64_t *out, uint32_t cap)
