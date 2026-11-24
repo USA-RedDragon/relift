@@ -21,6 +21,10 @@
 //! - BRANCHLESS: `or_reduce`, written for the model's proofs as shifts
 //!   of a 512-bit value, is a compare with zero, and `blend(a, b, sel)`,
 //!   masks built from `sel`, is a select.
+//! - SEG: `load_data_segment_register`, a segment register load (MOV,
+//!   POP, LDS and the like), is the guest layer's intrinsic
+//!   `x86.load_seg(seg, selector)`: the descriptor tables are the OS's, so
+//!   it sets the selector and, for FS and GS, the base, or faults.
 //! - FAULT: `throw Fault(vector, code)`: #UD refuses to lift (`Undefined`);
 //!   any other vector is a trap to the runtime, under the condition it is
 //!   raised.
@@ -557,6 +561,15 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
             let d = g.sx(&a[1])?;
             let deps = a[1].deps() | (word::SEG & !g.known);
             g.st(K::Int, format!("rt::seg_or(w, ({d}) as i128)"), deps)
+        }
+        "load_data_segment_register" => {
+            g.used_cut.insert("SEG");
+            let s = reg_index(g, &a[0])?;
+            let v = g.bitify(&a[1])?;
+            let x = g.dx(&v)?;
+            let gd = g.gd();
+            g.effect(format!("st.load_seg(b, {s}, {x}, {gd});"));
+            V::Unit
         }
         "__software_interrupt" => {
             g.used_cut.insert("CTRL");

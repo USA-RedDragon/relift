@@ -277,10 +277,13 @@ RL_RUNTIME_API int rl_x86_guard_trap(rl_ctx *c, uint8_t *mem, uint32_t code, uin
 RL_RUNTIME_API __attribute__((cold)) int rl_undefined(rl_ctx *c, uint8_t *mem, uint64_t pc, uint64_t insn);
 
 /**
- * @brief A segment register load (`mov %seg, sel`, `pop %seg`): the guest
- * layer sets the selector and, for FS and GS, the base it names. Returns 0,
- * or -1 when the load faults.
+ * @brief A segment register load (MOV, POP, LDS and the like) of segment seg
+ * (ES CS SS DS FS GS) with sel, the intrinsic x86.load_seg: the guest layer
+ * resolves the selector in its descriptor tables and gives the segment's new
+ * base (0 for a null selector and for ES, CS, SS and DS); lifted code writes
+ * the selector and the FS or GS base. A selector the guest layer refuses is
+ * its #GP: it records the fault and the run stops at the next check.
  */
-RL_RUNTIME_API int rl_x86_load_seg(rl_ctx *c, unsigned seg, uint16_t sel);
+RL_RUNTIME_API uint32_t rl_x86_load_seg(rl_ctx *c, unsigned seg, uint16_t sel);
 
 #endif

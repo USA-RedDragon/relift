@@ -11,15 +11,22 @@
 use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure, ReturnLink};
 use relift_ir::{Block, FpOp, Reg, RegFile, Width};
 
-use crate::lift::{EIP, lift_bytes};
+use crate::lift::{EIP, LOAD_SEG, lift_bytes};
 use crate::regs;
 
 /// The intrinsics the lifted blocks call.
-const INTRINSICS: &[IntrinsicSig] = &[IntrinsicSig {
-    name: EIP,
-    args: 1,
-    result: false,
-}];
+const INTRINSICS: &[IntrinsicSig] = &[
+    IntrinsicSig {
+        name: EIP,
+        args: 1,
+        result: false,
+    },
+    IntrinsicSig {
+        name: LOAD_SEG,
+        args: 2,
+        result: true,
+    },
+];
 
 /// The IA-32 frontend.
 #[derive(Clone, Copy, Debug, Default)]
@@ -86,6 +93,7 @@ impl Frontend for X86 {
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
         Some(match (name, args) {
             (EIP, [v]) => format!("rl_x86_eip(c, (uint32_t)({v}))"),
+            (LOAD_SEG, [s, v]) => format!("rl_x86_load_seg(c, (unsigned)({s}), (uint16_t)({v}))"),
             _ => return None,
         })
     }
@@ -195,6 +203,33 @@ mod tests {
         for s in f.intrinsic_list() {
             let args: Vec<String> = (0..s.args).map(|i| format!("a{i}")).collect();
             assert!(f.intrinsic(s.name, &args).is_some(), "{}", s.name);
+        }
+    }
+
+    #[test]
+    fn segment_loads_go_through_the_guest_layer() {
+        use relift_ir::interp::{Error, FlatMemory, Intrinsics, State, run};
+        struct Gdt;
+        impl Intrinsics for Gdt {
+            fn call(&mut self, name: &'static str, args: &[u128]) -> Result<u128, Error> {
+                assert_eq!(name, LOAD_SEG);
+                Ok(if args == [5, 0x63] { 0x7000 } else { 0 })
+            }
+        }
+        for (code, len) in [(&[0x8E, 0xE8][..], 2), (&[0x0F, 0xA9][..], 2)] {
+            let b = X86.lift(code, 0x1000).expect("lifts");
+            assert_eq!(b.len, len);
+            let mut st = State::new(regs::regs().len());
+            st.regs[regs::EAX.index()] = 0x63;
+            st.regs[regs::ESP.index()] = 0x100;
+            let mut mem = FlatMemory {
+                base: 0,
+                bytes: vec![0; 0x200],
+            };
+            mem.bytes[0x100] = 0x63;
+            run(&b, &mut st, &mut mem, &mut Gdt).expect("runs");
+            assert_eq!(st.regs[regs::seg(5).index()], 0x63);
+            assert_eq!(st.regs[regs::GS_BASE.index()], 0x7000);
         }
     }
 

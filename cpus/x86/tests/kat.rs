@@ -11,7 +11,19 @@
 use relift_cpu_x86::lift::{FAULT_BASE, lift_bytes};
 use relift_cpu_x86::regs;
 use relift_ir::Flow;
-use relift_ir::interp::{FlatMemory, NoIntrinsics, State, run};
+use relift_ir::interp::{Error, FlatMemory, Intrinsics, State, run};
+
+/// The intrinsics a trap block calls: only the EIP record.
+struct Traps;
+
+impl Intrinsics for Traps {
+    fn call(&mut self, name: &'static str, _args: &[u128]) -> Result<u128, Error> {
+        match name {
+            relift_cpu_x86::lift::EIP => Ok(0),
+            _ => Err(Error::UnknownIntrinsic(name)),
+        }
+    }
+}
 
 const MEM_BASE: u64 = 0x1000_0000;
 const CODE: u32 = 0x2000_0000;
@@ -93,7 +105,7 @@ fn check(line: &str) -> Option<Result<(), String>> {
         bytes,
     };
     let want_sig = word(o[9]);
-    let out = match run(&lifted.block, &mut st, &mut mem, &mut NoIntrinsics) {
+    let out = match run(&lifted.block, &mut st, &mut mem, &mut Traps) {
         Ok(out) => out,
         Err(e) => return Some(Err(format!("{}: {e}", i[0]))),
     };

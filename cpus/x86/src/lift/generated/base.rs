@@ -1961,6 +1961,47 @@ pub(super) fn Op06(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
     Ok(())
 }
 
+/// `Op07`.
+///
+/// Cut: CONFIG, DECODE, FAULT, MEM, SEG, STATE.
+pub(super) fn Op07(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Op07;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s2: bool = (w & 0x100000) != 0;
+    let s6: bool = (w & 0x10000) != 0;
+    if s2 {
+        return Err(LiftError::Undefined(ENC));
+    }
+    let s10: i128 = if s6 { (16i128) } else { (32i128) };
+    let s11: bool = s10 == (32i128);
+    let v12 = st.gpr(b, 4, 32, false);
+    let v13 = st.seg_base(b, 2);
+    let v14 = b.zext(v12, Width::new(64));
+    let v15 = b.bin(BinOp::Add, v13, v14);
+    let v16 = st.load(b, v15, 32, None);
+    let v17 = b.konst(Width::new(32), 0x4);
+    let v18 = b.bin(BinOp::Add, v12, v17);
+    if s11 {
+        st.set_gpr(b, 4, v18, false, None);
+    }
+    let v19 = b.extract(v16, 0, Width::new(16));
+    let s20: bool = !s11;
+    let v21 = st.gpr(b, 4, 32, false);
+    let v22 = st.seg_base(b, 2);
+    let v23 = b.zext(v21, Width::new(64));
+    let v24 = b.bin(BinOp::Add, v22, v23);
+    let v25 = st.load(b, v24, 16, None);
+    let v26 = b.konst(Width::new(32), 0x2);
+    let v27 = b.bin(BinOp::Add, v21, v26);
+    if s20 {
+        st.set_gpr(b, 4, v27, false, None);
+    }
+    let v28 = if s11 { v19 } else { v25 };
+    st.load_seg(b, 0, v28, None);
+    Ok(())
+}
+
 /// `Op08`.
 ///
 /// Split on the word bits `0x0000c000`.
@@ -5567,6 +5608,47 @@ pub(super) fn Op16(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
     Ok(())
 }
 
+/// `Op17`.
+///
+/// Cut: CONFIG, DECODE, FAULT, MEM, SEG, STATE.
+pub(super) fn Op17(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Op17;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s2: bool = (w & 0x100000) != 0;
+    let s6: bool = (w & 0x10000) != 0;
+    if s2 {
+        return Err(LiftError::Undefined(ENC));
+    }
+    let s10: i128 = if s6 { (16i128) } else { (32i128) };
+    let s11: bool = s10 == (32i128);
+    let v12 = st.gpr(b, 4, 32, false);
+    let v13 = st.seg_base(b, 2);
+    let v14 = b.zext(v12, Width::new(64));
+    let v15 = b.bin(BinOp::Add, v13, v14);
+    let v16 = st.load(b, v15, 32, None);
+    let v17 = b.konst(Width::new(32), 0x4);
+    let v18 = b.bin(BinOp::Add, v12, v17);
+    if s11 {
+        st.set_gpr(b, 4, v18, false, None);
+    }
+    let v19 = b.extract(v16, 0, Width::new(16));
+    let s20: bool = !s11;
+    let v21 = st.gpr(b, 4, 32, false);
+    let v22 = st.seg_base(b, 2);
+    let v23 = b.zext(v21, Width::new(64));
+    let v24 = b.bin(BinOp::Add, v22, v23);
+    let v25 = st.load(b, v24, 16, None);
+    let v26 = b.konst(Width::new(32), 0x2);
+    let v27 = b.bin(BinOp::Add, v21, v26);
+    if s20 {
+        st.set_gpr(b, 4, v27, false, None);
+    }
+    let v28 = if s11 { v19 } else { v25 };
+    st.load_seg(b, 2, v28, None);
+    Ok(())
+}
+
 /// `Op18`.
 ///
 /// Split on the word bits `0x0000c000`.
@@ -7733,6 +7815,47 @@ pub(super) fn Op1E(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
     if s38 {
         st.set_gpr(b, 4, v42, false, None);
     }
+    Ok(())
+}
+
+/// `Op1F`.
+///
+/// Cut: CONFIG, DECODE, FAULT, MEM, SEG, STATE.
+pub(super) fn Op1F(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Op1F;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s2: bool = (w & 0x100000) != 0;
+    let s6: bool = (w & 0x10000) != 0;
+    if s2 {
+        return Err(LiftError::Undefined(ENC));
+    }
+    let s10: i128 = if s6 { (16i128) } else { (32i128) };
+    let s11: bool = s10 == (32i128);
+    let v12 = st.gpr(b, 4, 32, false);
+    let v13 = st.seg_base(b, 2);
+    let v14 = b.zext(v12, Width::new(64));
+    let v15 = b.bin(BinOp::Add, v13, v14);
+    let v16 = st.load(b, v15, 32, None);
+    let v17 = b.konst(Width::new(32), 0x4);
+    let v18 = b.bin(BinOp::Add, v12, v17);
+    if s11 {
+        st.set_gpr(b, 4, v18, false, None);
+    }
+    let v19 = b.extract(v16, 0, Width::new(16));
+    let s20: bool = !s11;
+    let v21 = st.gpr(b, 4, 32, false);
+    let v22 = st.seg_base(b, 2);
+    let v23 = b.zext(v21, Width::new(64));
+    let v24 = b.bin(BinOp::Add, v22, v23);
+    let v25 = st.load(b, v24, 16, None);
+    let v26 = b.konst(Width::new(32), 0x2);
+    let v27 = b.bin(BinOp::Add, v21, v26);
+    if s20 {
+        st.set_gpr(b, 4, v27, false, None);
+    }
+    let v28 = if s11 { v19 } else { v25 };
+    st.load_seg(b, 3, v28, None);
     Ok(())
 }
 
@@ -53115,6 +53238,124 @@ pub(super) fn Op8D(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
             }
             st.used(1);
             return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `Op8E`.
+///
+/// Split on the word bits `0x0000c000`.
+///
+/// Cut: CONFIG, DECODE, FAULT, MEM, SEG, STATE.
+pub(super) fn Op8E(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Op8E;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x0000c000 {
+        0x00000000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s9: u128 = (w >> 8) & 0xff;
+            let s10: u128 = (s9 >> 3) & 0x7;
+            let s11: i128 = s10 as i128;
+            let s12: i128 = st.ea_seg();
+            let v13 = st.ea(b);
+            let s14: bool = s11 > (5i128);
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = s11 == (1i128);
+            if s16 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v18 = st.seg_base(b, (s12) as u32);
+            let v19 = b.bin(BinOp::Add, v13, v18);
+            let v20 = b.extract(v19, 0, Width::new(32));
+            let v21 = b.zext(v20, Width::new(64));
+            let v22 = st.load(b, v21, 16, None);
+            st.load_seg(b, (s11) as u32, v22, None);
+            Ok(())
+        }
+        0x00004000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s9: u128 = (w >> 8) & 0xff;
+            let s10: u128 = (s9 >> 3) & 0x7;
+            let s11: i128 = s10 as i128;
+            let s12: i128 = st.ea_seg();
+            let v13 = st.ea(b);
+            let s14: bool = s11 > (5i128);
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = s11 == (1i128);
+            if s16 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v18 = st.seg_base(b, (s12) as u32);
+            let v19 = b.bin(BinOp::Add, v13, v18);
+            let v20 = b.extract(v19, 0, Width::new(32));
+            let v21 = b.zext(v20, Width::new(64));
+            let v22 = st.load(b, v21, 16, None);
+            st.load_seg(b, (s11) as u32, v22, None);
+            Ok(())
+        }
+        0x00008000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s9: u128 = (w >> 8) & 0xff;
+            let s10: u128 = (s9 >> 3) & 0x7;
+            let s11: i128 = s10 as i128;
+            let s12: i128 = st.ea_seg();
+            let v13 = st.ea(b);
+            let s14: bool = s11 > (5i128);
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = s11 == (1i128);
+            if s16 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v18 = st.seg_base(b, (s12) as u32);
+            let v19 = b.bin(BinOp::Add, v13, v18);
+            let v20 = b.extract(v19, 0, Width::new(32));
+            let v21 = b.zext(v20, Width::new(64));
+            let v22 = st.load(b, v21, 16, None);
+            st.load_seg(b, (s11) as u32, v22, None);
+            Ok(())
+        }
+        0x0000c000 => {
+            let s2: bool = (w & 0x100000) != 0;
+            if s2 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            st.used(1);
+            let s9: u128 = (w >> 8) & 0xff;
+            let s10: u128 = (s9 >> 3) & 0x7;
+            let s11: i128 = s10 as i128;
+            let s12: u128 = (w >> 8) & 0x7;
+            let s13: i128 = s12 as i128;
+            let s14: bool = s11 > (5i128);
+            if s14 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s16: bool = s11 == (1i128);
+            if s16 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let v18 = st.gpr(b, (s13) as u32, 16, true);
+            st.load_seg(b, (s11) as u32, v18, None);
             Ok(())
         }
         _ => unreachable!(),

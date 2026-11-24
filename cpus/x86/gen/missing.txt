@@ -1,13 +1,9 @@
-# Opcodes without a template: 744 of 1010 generate.
-Op07: signature mismatch zero_extend [Bits]
-Op17: unconfigured register LDTR_limit
-Op1F: signature mismatch zero_extend [Bits]
+# Opcodes without a template: 750 of 1010 generate.
 Op60: no IR form of Wide([D(Bits(128), "v22"), D(Bits(32), "v15"), D(Bits(32), "v14"), D(Bits(32), "v13"), D(Bits(32), "v12")])
 Op6C: signature mismatch zeros []
 Op6D: signature mismatch zeros []
 Op6E: signature mismatch zeros []
 Op6F: signature mismatch zeros []
-Op8E: unconfigured register LDTR_limit
 Op9A: unconfigured register LDTR_limit
 Op9B: no definition for __wait
 OpA4: not a concrete bool: D(Bool, "v11")
@@ -120,9 +116,7 @@ Op0f7C: no definition for __stmxcsr
 Op0f7D: no definition for __stmxcsr
 Op0f7E: unconfigured register x87_ST
 Op0f7F: unconfigured register x87_ST
-Op0fA1: signature mismatch zero_extend [Bits]
 Op0fA2: unconfigured register xsave_comp_size
-Op0fA9: signature mismatch zero_extend [Bits]
 Op0fAE: unconfigured register x87_sw
 Op0fB2: no overload of read_mem for [Struct("MemRef")]
 Op0fB4: no overload of read_mem for [Struct("MemRef")]
