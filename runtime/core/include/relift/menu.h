@@ -79,6 +79,11 @@ typedef struct rl_menu_host {
      * player words, at most max (128 bytes each). Returns the count; 0 shows the setting as plain text.
      */
     uint32_t (*choices)(const char *key, char (*values)[128], char (*labels)[128], uint32_t max);
+    /**
+     * @brief Whether the host shows key's choices on pages of its own (Android's GPU driver pages): the row then
+     * opens them through action(key), and shows the words choices gives for the value now.
+     */
+    bool (*opens)(const char *key);
 } rl_menu_host;
 
 /** @brief Sets the host (the pointer must outlive the run). */

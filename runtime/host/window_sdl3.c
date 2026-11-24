@@ -128,10 +128,14 @@ static void leave(void)
     SDL_PushEvent(&e);
 }
 
+#ifdef __ANDROID__
+static void android_menu_settings(void);
+#endif
+
 static const rl_touchpad_host g_touch_host = {
 #ifdef __ANDROID__
     .haptic = rl_android_haptic,
-    .settings = rl_android_settings,
+    .settings = android_menu_settings,
 #endif
     .leave = leave,
 };
@@ -614,6 +618,23 @@ static int sdl_init(void)
 #endif
     rl_touchpad_set_host(&g_touch_host);
     rl_menu_set_host(&g_menu_host);
+#ifdef __ANDROID__
+    {
+        static char data_line[256];
+        static rl_menu_extra extras[2] = {
+            { .page = "Storage", .order = 20, .id = "game_data", .title = "Game data" },
+            { .page = "On-screen controller", .order = 50, .id = "touch_pad", .title = "Edit layout",
+              .sub = "Move and resize the buttons" },
+        };
+        /* the game data row, when the game has data to import (the Java side says how it stands) */
+        rl_android_call_str("reliftDataLine", data_line, sizeof data_line);
+        extras[0].sub = data_line;
+        if (*data_line)
+            rl_menu_set_extras(extras, 2);
+        else
+            rl_menu_set_extras(extras + 1, 1);
+    }
+#endif
 #ifdef RL_MOBILE
     rl_menu_set_host_kind(
 #ifdef __ANDROID__
@@ -1032,6 +1053,18 @@ static const char *pad_name(int rl)
 
 static void menu_action(const char *id)
 {
+#ifdef __ANDROID__
+    if (!strcmp(id, "video.gpu_driver") || !strcmp(id, "game_data")) {
+        rl_menu_close();
+        rl_android_call("reliftOpenPage", id);
+        return;
+    }
+#endif
+    if (!strcmp(id, "touch_pad")) {
+        rl_menu_close();
+        rl_touchpad_host_settings_done(RL_TOUCHPAD_HOST_CONTROLLER);
+        return;
+    }
     if (!strcmp(id, "copy_details")) {
         char t[1024];
         const char *game = rl_settings_game();
@@ -1052,6 +1085,21 @@ static void menu_action(const char *id)
 
 static uint32_t menu_choices(const char *key, char (*values)[128], char (*labels)[128], uint32_t max)
 {
+#ifdef __ANDROID__
+    if (!strcmp(key, "video.gpu_driver") && max >= 2) {
+        /* the row's words: the Java side knows the packages' names */
+        char line[512] = "";
+        rl_android_call_str("reliftDriverLine", line, sizeof line);
+        char *tab = strchr(line, '\t');
+        if (tab)
+            *tab++ = 0;
+        SDL_strlcpy(values[0], rl_setting_str(key), 128);
+        SDL_strlcpy(labels[0], *line ? line : "Phone's own driver", 128);
+        SDL_strlcpy(values[1], "", 128);
+        SDL_strlcpy(labels[1], tab ? tab : "", 128);
+        return 2;
+    }
+#endif
     if (!strcmp(key, "audio.output")) {
         if (max < 2)
             return 0;
@@ -1067,11 +1115,76 @@ static uint32_t menu_choices(const char *key, char (*values)[128], char (*labels
 
 static void menu_wake(void) { sdl_wake(); }
 
+#if !defined(RL_MOBILE) && !defined(_WIN32)
+#include <unistd.h>
+/** @brief Starts the program again with its arguments, the settings screen's own flag left out (a next-start setting
+ * changed): the new run reads the saved settings. */
+static void menu_restart(void)
+{
+    int argc = 0;
+    char *const *argv = NULL;
+    rl_settings_argv(&argc, &argv);
+    if (!argc || !argv)
+        return;
+    char **next = calloc((size_t)argc + 1, sizeof *next);
+    if (!next)
+        return;
+    int n = 0;
+    for (int i = 0; i < argc; i++) {
+        if (!strcmp(argv[i], "--relift-set") && i + 1 < argc && !strncmp(argv[i + 1], "menu.", 5)) {
+            i++;
+            continue;
+        }
+        next[n++] = argv[i];
+    }
+    unsetenv("RELIFT_MENU_LAUNCH");
+    unsetenv("RELIFT_MENU_SCRIPT");
+    rl_log(RL_LOG_INFO, "menu", "starting the game again for a next-start setting");
+    fflush(NULL);
+    execv("/proc/self/exe", next);
+    execvp(argv[0], next);
+    rl_log(RL_LOG_WARN, "menu", "could not start the game again; restart it to use the new setting");
+    free(next);
+}
+#endif
+
+#ifdef __ANDROID__
+/** @brief Android: the runtime's settings screen over the paused game, opened from the on-screen controller's pause
+ * sheet; the Java pages remain for what needs the system (the GPU driver packages, the game data import). */
+static void android_menu_settings(void) { rl_menu_open(RL_MENU_SETTINGS, false); }
+
+static void android_menu_closed(int next)
+{
+    if (rl_touchpad_paused())
+        rl_touchpad_host_settings_done(next == RL_MENU_NEXT_PAUSE ? RL_TOUCHPAD_HOST_PAUSE : RL_TOUCHPAD_HOST_RESUME);
+}
+
+static void android_restart(void) { rl_android_call("reliftRestart", NULL); }
+
+static bool android_opens(const char *key) { return !strcmp(key, "video.gpu_driver"); }
+#endif
+
+static void menu_closed(int next)
+{
+#ifdef __ANDROID__
+    android_menu_closed(next);
+#else
+    (void)next;
+#endif
+}
+
 static const rl_menu_host g_menu_host = {
     .wake = menu_wake,
     .leave = leave,
     .action = menu_action,
     .choices = menu_choices,
+    .closed = menu_closed,
+#ifdef __ANDROID__
+    .restart = android_restart,
+    .opens = android_opens,
+#elif !defined(_WIN32)
+    .restart = menu_restart,
+#endif
 };
 
 /** @brief When Minus and Plus (Back and Start) went down together on a pad, 0 when they are not both held. */
@@ -1407,6 +1520,11 @@ static void sdl_run(bool (*done)(void *user), void *user)
         if (got || rl_mouse_captured())
             publish();
         menu_combo();
+        static bool launched;
+        if (!launched && g_wins && rl_setting_bool("menu.launch")) {
+            launched = true;
+            rl_menu_open(RL_MENU_SETTINGS, true);
+        }
         menu_script();
         wu_draw();
         wu_shots();

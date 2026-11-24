@@ -224,6 +224,11 @@ public class MainActivity extends SDLActivity implements Runnable, OnBackInvoked
         launchedMath = maths.choice();
         args.add("--relift-set");
         args.add("gpu.math=" + launchedMath);
+        // The Game settings shortcut (SettingsActivity) starts the game with its settings screen open first.
+        if (getIntent().getBooleanExtra("relift_menu", false)) {
+            args.add("--relift-set");
+            args.add("menu.launch=true");
+        }
         String a = getIntent().getStringExtra("relift_args");
         if (a != null && !a.trim().isEmpty()) {
             args.addAll(Arrays.asList(a.trim().split("\\s+")));
@@ -257,9 +262,38 @@ public class MainActivity extends SDLActivity implements Runnable, OnBackInvoked
         }
     }
 
-    /** Called by the runtime (any thread) when the player taps Settings on the pause sheet. */
-    public void reliftOpenSettings() {
-        runOnUiThread(() -> ui.open(Ui.Page.SETTINGS));
+    /**
+     * Called by the runtime's settings screen (any thread) for a page that needs the system: "video.gpu_driver"
+     * (the GPU driver packages) or "game_data" (the game data import).
+     */
+    public void reliftOpenPage(String id) {
+        runOnUiThread(() -> ui.open("game_data".equals(id) ? Ui.Page.DATA : Ui.Page.DRIVER));
+    }
+
+    /** The GPU driver row's words for the runtime's settings screen: the choice and what it is, tab separated. */
+    public String reliftDriverLine() {
+        final String[] out = { "" };
+        final CountDownLatch done = new CountDownLatch(1);
+        runOnUiThread(() -> {
+            out[0] = ui.driverLine();
+            done.countDown();
+        });
+        try {
+            done.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return out[0];
+    }
+
+    /** The Game data row's line for the runtime's settings screen, or "" when the game has no data to import. */
+    public String reliftDataLine() {
+        return ui.data.has() ? ui.data.line() : "";
+    }
+
+    /** Called by the runtime's settings screen to start the game again for a next-start setting. */
+    public void reliftRestart() {
+        Restarter.restart(this);
     }
 
     /**

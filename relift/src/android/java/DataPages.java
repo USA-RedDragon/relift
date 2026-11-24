@@ -140,6 +140,11 @@ final class DataPages {
 
     /** The Game data row of Settings and of the launcher's settings. */
     View row() {
+        return ui.row("Game data", Ui.list(line()), Ui.Kind.NAV, false, null, () -> ui.push(Ui.Page.DATA));
+    }
+
+    /** The Game data row's line on the runtime's settings screen: how the game data stands. */
+    String line() {
         GameData.Status s = status(ui.act);
         String sub;
         if (s == null) {
@@ -151,7 +156,7 @@ final class DataPages {
         } else {
             sub = "Some game data is missing";
         }
-        return ui.row("Game data", Ui.list(sub), Ui.Kind.NAV, false, null, () -> ui.push(Ui.Page.DATA));
+        return sub;
     }
 
     static boolean deleted(GameData.Status s) {

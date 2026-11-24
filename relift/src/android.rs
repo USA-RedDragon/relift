@@ -1221,7 +1221,8 @@ mod tests {
         let maths = JAVA.iter().find(|j| j.0 == "Maths").unwrap().1;
         assert!(maths.contains("static final String EXACT = \"exact\";"));
         assert!(maths.contains("static final String NATIVE = \"native\";"));
-        assert!(maths.contains("prefs.getString(\"gpu.math\", EXACT)"));
+        assert!(maths.contains("static final String KEY = \"gpu.math\";"));
+        assert!(maths.contains("settings.string(KEY)"));
         let ui = JAVA.iter().find(|j| j.0 == "Ui").unwrap().1;
         assert!(ui.contains("\"Takes effect next start\""));
         assert!(!ui.contains("Same as all games"));

@@ -366,6 +366,9 @@ RL_RUNTIME_API bool rl_settings_save_all(const char *key, const char *val);
 /** @brief Tests: 1 acts as a desktop (an all-games layer), 0 as Android or iOS (none), -1 as built. */
 RL_RUNTIME_API void rl_settings_test_all_layer(int on);
 
+/** @brief The program's arguments as rl_settings_args got them (for starting the program again), or 0 and NULL. */
+RL_RUNTIME_API void rl_settings_argv(int *argc, char *const **argv);
+
 /** @brief Heard after a setting changes (set or saved), on the thread that changed it, with no lock held. */
 typedef void (*rl_settings_watcher)(void *user, const char *key);
 /** @brief Adds a watcher (at most 8); 0, or -1 when full. */

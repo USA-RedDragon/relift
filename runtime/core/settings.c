@@ -155,6 +155,16 @@ static const char *const g_window_size_labels[] = { "Automatic", "1280 x 720", "
 
 static const rl_setting_def g_runtime_defs[] = {
     {
+        .key = "menu.launch",
+        .type = RL_SETTING_BOOL,
+        .label = "Open the settings screen first",
+        .description = "Opens the settings screen as the window opens, before the game shows anything, with Start game "
+                       "to go on: the game icon's Settings entry on a desktop and the Game settings shortcut on "
+                       "Android start the program with it. A next-start setting changed there starts the program again",
+        .env = "RELIFT_MENU_LAUNCH",
+        .audience = RL_AUDIENCE_DEBUG,
+    },
+    {
         .key = "menu.script",
         .type = RL_SETTING_STRING,
         .label = "Settings screen script",
@@ -1813,8 +1823,19 @@ static const char *flag_value(int argc, char *const *argv, int *i, const char *n
     return argv[++*i];
 }
 
+static int g_argc;
+static char *const *g_argv;
+
+void rl_settings_argv(int *argc, char *const **argv)
+{
+    *argc = g_argc;
+    *argv = g_argv;
+}
+
 int rl_settings_args(int argc, char *const *argv)
 {
+    g_argc = argc;
+    g_argv = argv;
     int applied = 0, n;
     rl_settings_declare_runtime();
     bool file_flag = false;
