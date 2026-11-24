@@ -3,6 +3,12 @@
 //! faults and exit. The hand-written side of the cut line
 //! (`cpus/x86/gen/src/cut.rs`); it holds no instruction semantics.
 //!
+//! The same `St` serves both modes ([`Mode`]): in 64-bit mode the registers
+//! are those of [`crate::regs64`], addresses are 64 bits, and a
+//! RIP-relative operand is the address of the next instruction plus its
+//! displacement (the lifter gives the instruction length when it is only
+//! known after the immediate, see [`St::with_len`]).
+//!
 //! Register writes are kept in `St` and emitted when the template ends, so
 //! the model's reads see its own writes and a fault raised under a
 //! run-time condition (an IR guard) still comes before every effect.
@@ -15,8 +21,8 @@
 
 use relift_ir::{BinOp, Builder, CmpOp, Endian, Next, Op, Order, Reg, Value, Width};
 
-use crate::decode::{Head, Map, modrm_tail, word};
-use crate::regs;
+use crate::decode::{Head, Map, Mode, modrm_tail, word};
+use crate::{regs, regs64};
 
 pub use super::LiftError;
 pub use super::generated::Encoding;
@@ -24,8 +30,10 @@ pub use super::generated::Encoding;
 /// Where a branch goes.
 #[derive(Clone, Copy, Debug)]
 pub enum Target {
-    /// A known address.
+    /// A known address of 32-bit code.
     Const(u32),
+    /// A known address of 64-bit code.
+    Const64(u64),
     /// A computed address.
     Dynamic(Value),
 }
@@ -50,7 +58,14 @@ pub struct St<'a> {
     op_at: usize,
     /// One past the last byte the template used.
     end: usize,
-    pc: u32,
+    pc: u64,
+    mode: Mode,
+    /// The instruction length a RIP-relative operand counts from, when the
+    /// lifter knows it.
+    len: Option<usize>,
+    /// The instruction length the template's RIP-relative address counted
+    /// from.
+    rip_rel: Option<usize>,
     cur: Vec<Option<Value>>,
     written: Vec<Reg>,
     next: Option<(Target, Option<Value>)>,
@@ -87,7 +102,7 @@ pub struct Finished {
 impl<'a> St<'a> {
     /// The state for the instruction `bytes` at `pc`, whose prefixes and
     /// opcode `head` has read.
-    pub fn new(bytes: &'a [u8], head: Head, pc: u32) -> St<'a> {
+    pub fn new(bytes: &'a [u8], head: Head, pc: u64) -> St<'a> {
         let op_at = head.after_opcode - 1;
         let xchg_mem = head.map() == Map::Base
             && matches!(head.opcode(), 0x86 | 0x87)
@@ -103,6 +118,9 @@ impl<'a> St<'a> {
             op_at,
             end: head.after_opcode,
             pc,
+            mode: head.mode,
+            len: None,
+            rip_rel: None,
             cur: Vec::new(),
             written: Vec::new(),
             next: None,
@@ -110,6 +128,50 @@ impl<'a> St<'a> {
             effects: false,
             bad: None,
             lock,
+        }
+    }
+
+    /// The state as [`St::new`], for an instruction of `len` bytes, the
+    /// length a RIP-relative operand counts from.
+    pub fn with_len(bytes: &'a [u8], head: Head, pc: u64, len: usize) -> St<'a> {
+        let mut st = St::new(bytes, head, pc);
+        st.len = Some(len);
+        st
+    }
+
+    /// Whether the template computed a RIP-relative address, and the
+    /// instruction length it counted from.
+    pub fn rip_relative(&self) -> Option<usize> {
+        self.rip_rel
+    }
+
+    /// The instruction length as far as the template has read the bytes.
+    pub fn finish_len(&self) -> usize {
+        self.end
+    }
+
+    /// The register of general-purpose register `n` in this mode.
+    fn gpr_reg(&self, n: u32) -> Reg {
+        match self.mode {
+            Mode::Protected => regs::gpr(n & 7),
+            Mode::Long => regs64::gpr(n & 15),
+        }
+    }
+
+    /// The address width.
+    fn aw(&self) -> Width {
+        match self.mode {
+            Mode::Protected => Width::W32,
+            Mode::Long => Width::W64,
+        }
+    }
+
+    /// `pc + n` in the address width.
+    fn pc_plus(&self, n: u64) -> u64 {
+        let v = self.pc.wrapping_add(n);
+        match self.mode {
+            Mode::Protected => v & 0xFFFF_FFFF,
+            Mode::Long => v,
         }
     }
 
@@ -159,7 +221,7 @@ impl<'a> St<'a> {
     /// The address of the next instruction, as far as the template has
     /// read the bytes.
     pub fn next_pc(&self) -> u128 {
-        u128::from(self.pc.wrapping_add(self.end as u32))
+        u128::from(self.pc_plus(self.end as u64))
     }
 
     /// The segment of the ModR/M memory operand: the override, or SS for a
@@ -170,6 +232,15 @@ impl<'a> St<'a> {
         }
         let m = self.head.modrm();
         let (md, rm) = (m >> 6, m & 7);
+        if self.mode == Mode::Long {
+            let base = if rm == 4 {
+                self.bytes.get(self.modrm_at() + 1).copied().unwrap_or(0) & 7
+            } else {
+                rm
+            };
+            let ss = !self.head.rex(word::REX_B) && (base == 4 || (base == 5 && md != 0));
+            return if ss { 2 } else { 3 };
+        }
         let ss = if self.head.addr16() {
             matches!(rm, 2 | 3) || (rm == 6 && md != 0)
         } else if rm == 4 {
@@ -201,12 +272,88 @@ impl<'a> St<'a> {
         let (md, rm) = (m >> 6, m & 7);
         let at = self.modrm_at();
         let _ = self.at(at);
+        if self.mode == Mode::Long {
+            return self.ea64(b, md, rm, at + 1);
+        }
         let v = if self.head.addr16() {
             self.ea16(b, md, rm, at + 1)
         } else {
             self.ea32(b, md, rm, at + 1)
         };
         b.zext(v, Width::W64)
+    }
+
+    /// The 64-bit mode effective address: REX.B and REX.X extend the base
+    /// and index, `mod 00 r/m 101` is RIP-relative, and with the
+    /// address-size prefix the sum is truncated to 32 bits.
+    fn ea64(&mut self, b: &mut Builder, md: u8, rm: u8, at: usize) -> Value {
+        let a32 = self.head.addr_bits() == 32;
+        let rb = u32::from(self.head.rex(word::REX_B)) << 3;
+        let rx = u32::from(self.head.rex(word::REX_X)) << 3;
+        let mut p = at;
+        let mut disp_len = match md {
+            1 => 1,
+            2 => 4,
+            _ => 0,
+        };
+        if rm == 5 && md == 0 {
+            let d = self.disp(p, 4);
+            let len = self.len.unwrap_or(p + 4);
+            self.rip_rel = Some(len);
+            let len = len as u64;
+            let ea = self.pc_plus(len).wrapping_add(d as i32 as i64 as u64);
+            let ea = if a32 { ea & 0xFFFF_FFFF } else { ea };
+            return b.konst(Width::W64, u128::from(ea));
+        }
+        let mut base: Option<Value> = None;
+        let mut index: Option<(Value, u8)> = None;
+        if rm == 4 {
+            let sib = self.at(p) as u8;
+            p += 1;
+            let (scale, idx, bs) = (sib >> 6, (sib >> 3) & 7, sib & 7);
+            let ix = u32::from(idx) | rx;
+            if ix != 4 {
+                let r = self.get(b, regs64::gpr(ix));
+                index = Some((r, scale));
+            }
+            if bs == 5 && md == 0 {
+                disp_len = 4;
+            } else {
+                base = Some(self.get(b, regs64::gpr(u32::from(bs) | rb)));
+            }
+        } else {
+            base = Some(self.get(b, regs64::gpr(u32::from(rm) | rb)));
+        }
+        let d = self.disp(p, disp_len) as i32 as i64 as u64;
+        let w = Width::W64;
+        let index = index.map(|(r, scale)| {
+            if scale == 0 {
+                r
+            } else {
+                let s = b.konst(w, u128::from(scale));
+                b.bin(BinOp::Shl, r, s)
+            }
+        });
+        let mut acc = match (base, index) {
+            (Some(x), Some(y)) => Some(b.bin(BinOp::Add, x, y)),
+            (Some(x), None) | (None, Some(x)) => Some(x),
+            (None, None) => None,
+        };
+        if disp_len != 0 || acc.is_none() {
+            let k = b.konst(w, u128::from(d));
+            acc = Some(match acc {
+                Some(a) if d != 0 => b.bin(BinOp::Add, a, k),
+                Some(a) => a,
+                None => k,
+            });
+        }
+        let v = acc.unwrap_or_else(|| b.konst(w, 0));
+        if a32 {
+            let t = b.trunc(v, Width::W32);
+            b.zext(t, Width::W64)
+        } else {
+            v
+        }
     }
 
     fn ea32(&mut self, b: &mut Builder, md: u8, rm: u8, at: usize) -> Value {
@@ -328,31 +475,36 @@ impl<'a> St<'a> {
     /// access to 4 to 7 is AH, CH, DH or BH.
     pub fn gpr(&mut self, b: &mut Builder, i: u32, os: u32, hi: bool) -> Value {
         if os == 8 && hi && (4..8).contains(&i) {
-            let r = self.get(b, regs::gpr(i - 4));
+            let r = self.gpr_reg(i - 4);
+            let r = self.get(b, r);
             return b.extract(r, 8, Width::W8);
         }
-        let r = self.get(b, regs::gpr(i & 7));
+        let r = self.gpr_reg(i);
+        let r = self.get(b, r);
+        let full = b.width(r).bits();
         match os {
-            32 => r,
-            64 => b.zext(r, Width::W64),
+            n if n == full => r,
+            n if n > full => b.zext(r, Width::new(n)),
             n => b.trunc(r, Width::new(n)),
         }
     }
 
     /// Writes general-purpose register `i` with `v`: 8 and 16 bits merge
-    /// into the register (with `hi`, 8 bits to 4 to 7 are AH to BH), 32
-    /// bits replace it, 64 bits keep the low half.
+    /// into the register (with `hi`, 8 bits to 4 to 7 are AH to BH). In
+    /// 32-bit code 32 bits replace it and 64 bits keep the low half; in
+    /// 64-bit mode 32 bits are zero-extended and 64 bits replace it.
     pub fn set_gpr(&mut self, b: &mut Builder, i: u32, v: Value, hi: bool, g: Option<Value>) {
         let w = b.width(v).bits();
         let (n, lo) = if w == 8 && hi && (4..8).contains(&i) {
             (i - 4, 8)
         } else {
-            (i & 7, 0)
+            (i, 0)
         };
-        let r = regs::gpr(n);
-        let new = match w {
-            32 => v,
-            64 => b.trunc(v, Width::W32),
+        let r = self.gpr_reg(n);
+        let new = match (self.mode, w) {
+            (Mode::Protected, 32) | (Mode::Long, 64) => v,
+            (Mode::Protected, 64) => b.trunc(v, Width::W32),
+            (Mode::Long, 32) => b.zext(v, Width::W64),
             _ => {
                 let old = self.get(b, r);
                 insert(b, old, v, lo)
@@ -363,19 +515,23 @@ impl<'a> St<'a> {
 
     /// The base of segment `s` (the model's numbering): FS and GS have one.
     pub fn seg_base(&mut self, b: &mut Builder, s: u32) -> Value {
-        let base = match s {
-            4 => self.get(b, regs::FS_BASE),
-            5 => self.get(b, regs::GS_BASE),
+        let long = self.mode == Mode::Long;
+        let base = match (s, long) {
+            (4, false) => self.get(b, regs::FS_BASE),
+            (5, false) => self.get(b, regs::GS_BASE),
+            (4, true) => return self.get(b, regs64::FS_BASE),
+            (5, true) => return self.get(b, regs64::GS_BASE),
             _ => return b.konst(Width::W64, 0),
         };
         b.zext(base, Width::W64)
     }
 
-    fn addr(b: &mut Builder, a: Value) -> Value {
-        if b.width(a) == Width::W32 {
-            a
-        } else {
-            b.trunc(a, Width::W32)
+    fn addr(&self, b: &mut Builder, a: Value) -> Value {
+        let aw = self.aw();
+        match b.width(a) {
+            w if w == aw => a,
+            w if w.bits() < aw.bits() => b.zext(a, aw),
+            _ => b.trunc(a, aw),
         }
     }
 
@@ -384,7 +540,7 @@ impl<'a> St<'a> {
         if g.is_some() {
             self.bad = Some("a load under a run-time condition");
         }
-        let a = Self::addr(b, a);
+        let a = self.addr(b, a);
         match self.lock {
             Lock::Loaded { addr, old: v } | Lock::Swapped { addr, new: v, .. }
                 if same(b, addr, a) && b.width(v).bits() == n =>
@@ -409,7 +565,7 @@ impl<'a> St<'a> {
         if g.is_some() {
             self.bad = Some("a store under a run-time condition");
         }
-        let a = Self::addr(b, a);
+        let a = self.addr(b, a);
         self.effects = true;
         match self.lock {
             Lock::No => b.store(a, v, Endian::Little, Order::Plain),
@@ -440,8 +596,18 @@ impl<'a> St<'a> {
         let s = b.konst(Width::W32, u128::from(seg));
         let sel32 = b.zext(sel, Width::W32);
         self.effects = true;
-        let base = b.intrinsic(super::LOAD_SEG, &[s, sel32], Some(Width::W32));
         let sel16 = b.trunc(sel32, Width::W16);
+        if self.mode == Mode::Long {
+            let base = b.intrinsic(super::LOAD_SEG, &[s, sel32], Some(Width::W64));
+            self.set(b, regs64::seg(seg), sel16, None);
+            match seg {
+                4 => self.set(b, regs64::FS_BASE, base, None),
+                5 => self.set(b, regs64::GS_BASE, base, None),
+                _ => {}
+            }
+            return;
+        }
+        let base = b.intrinsic(super::LOAD_SEG, &[s, sel32], Some(Width::W32));
         self.set(b, regs::seg(seg), sel16, None);
         match seg {
             4 => self.set(b, regs::FS_BASE, base, None),
@@ -507,7 +673,12 @@ impl<'a> St<'a> {
         if let Some(e) = self.bad {
             return Err(e);
         }
-        let after = self.pc.wrapping_add(self.end as u32);
+        let after = self.pc_plus(self.end as u64);
+        if let Some(n) = self.len
+            && n != self.end
+        {
+            return Err("an instruction whose length changed between passes");
+        }
         let ok = match self.lock {
             Lock::Swapped { ok, .. } => Some(ok),
             Lock::Loaded { .. } if !matches!(self.end_kind, End::Normal) => None,
@@ -533,28 +704,33 @@ impl<'a> St<'a> {
             return Ok(Finished {
                 next: Next::Select {
                     cond: ok,
-                    taken: u64::from(after),
-                    not_taken: u64::from(self.pc),
+                    taken: after,
+                    not_taken: self.pc,
                 },
                 end: self.end_kind,
                 len: self.end as u32,
             });
         }
+        let konst = |t: Target| match t {
+            Target::Const(c) => Some(u64::from(c)),
+            Target::Const64(c) => Some(c),
+            Target::Dynamic(_) => None,
+        };
         let next = match (self.end_kind, self.next) {
-            (End::Fault(_), _) => Next::Const(u64::from(self.pc)),
-            (_, None) => Next::Const(u64::from(after)),
-            (_, Some((Target::Const(c), None))) => Next::Const(u64::from(c)),
-            (_, Some((Target::Dynamic(v), None))) => Next::Dynamic(Self::addr(b, v)),
-            (_, Some((Target::Const(c), Some(g)))) => Next::Select {
-                cond: g,
-                taken: u64::from(c),
-                not_taken: u64::from(after),
-            },
+            (End::Fault(_), _) => Next::Const(self.pc),
+            (_, None) => Next::Const(after),
+            (_, Some((Target::Dynamic(v), None))) => Next::Dynamic(self.addr(b, v)),
             (_, Some((Target::Dynamic(v), Some(g)))) => {
-                let v = Self::addr(b, v);
-                let n = b.konst(Width::W32, u128::from(after));
+                let v = self.addr(b, v);
+                let n = b.konst(self.aw(), u128::from(after));
                 Next::Dynamic(b.select(g, v, n))
             }
+            (_, Some((t, None))) => Next::Const(konst(t).unwrap_or(after)),
+            (_, Some((t, Some(g)))) => Next::Select {
+                cond: g,
+                taken: konst(t).unwrap_or(after),
+                not_taken: after,
+            },
         };
         Ok(Finished {
             next,

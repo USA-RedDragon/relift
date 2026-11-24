@@ -7,7 +7,11 @@
 //! relift-cpu-x86-gen parse SAIL_LIB MODEL_DIR
 //! relift-cpu-x86-gen try SAIL_LIB MODEL_DIR OPCODE...
 //! relift-cpu-x86-gen gen SAIL_LIB MODEL_DIR
+//! relift-cpu-x86-gen gen64 SAIL_LIB MODEL_DIR
 //! ```
+//!
+//! A command with the suffix `64` (`gen64`, `try64`, `missing64`,
+//! `survey64`) works on the 64-bit mode templates (`lift/generated64`).
 //!
 //! `SAIL_LIB` is the `lib` directory of the Sail compiler sources, as
 //! `cpus/arm64/gen/fetch-sail.sh` downloads it; `MODEL_DIR` is the model's
@@ -17,16 +21,17 @@
 
 mod cut;
 mod kat;
+mod kat64;
 
 use std::fmt::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
 
-use relift_cpu_x86::decode::{Map, word};
+use relift_cpu_x86::decode::{Map, Mode, word};
 use relift_sail::model::Model;
 use relift_sail::stage::{self, Form};
 
-use cut::{MAP, X86};
+use cut::{MAP, MODE, X86};
 
 /// The overlay with relift's decode entry.
 const OVERLAY: &str = include_str!("../relift.sail");
@@ -45,10 +50,12 @@ struct Op {
 
 impl Op {
     fn all() -> Vec<Op> {
+        let long = MODE.with(std::cell::Cell::get) == Mode::Long;
         let mut out = Vec::new();
         for map in [Map::Base, Map::M0f, Map::M0f38, Map::M0f3a] {
             for code in 0..=255u8 {
                 let skip = match map {
+                    Map::Base if long && (0x40..=0x4F).contains(&code) => true,
                     Map::Base => code == 0x0F || PREFIX_BYTES.contains(&code),
                     Map::M0f => code == 0x38 || code == 0x3A,
                     _ => false,
@@ -175,7 +182,11 @@ fn generate(m: &Model, class: &str) -> Result<String, String> {
         ok.len(),
         ok.len() + bad.len()
     );
+    let long = MODE.with(std::cell::Cell::get) == Mode::Long;
     let mut out = String::from(HEADER);
+    if long {
+        out.push_str("//!\n//! The 64-bit mode templates.\n");
+    }
     if class == "mod" {
         out.push_str("\n#![allow(non_snake_case, unused, clippy::all)]\n\n");
         for c in &CLASSES[1..] {
@@ -202,10 +213,24 @@ fn generate(m: &Model, class: &str) -> Result<String, String> {
         out.push_str("        _ => return None,\n    })\n}\n");
         return Ok(out);
     }
-    out.push_str("\nuse relift_ir::{BinOp, Builder, CmpOp, UnOp, Width};\n\nuse super::Encoding;\nuse crate::lift::rt::{self, LiftError, St, Target};\nuse crate::regs;\n\n");
+    out.push_str("\nuse relift_ir::{BinOp, Builder, CmpOp, UnOp, Width};\n\nuse super::Encoding;\nuse crate::lift::rt::{self, LiftError, St, Target};\n");
+    out.push_str(if long {
+        "use crate::regs64 as regs;\n\n"
+    } else {
+        "use crate::regs;\n\n"
+    });
     for (o, code) in &ok {
         if class_of(o.map) == class {
-            out.push_str(&code.replace("st: &mut St)", "st: &mut St<'_>)"));
+            let mut code = code.replace("st: &mut St)", "st: &mut St<'_>)");
+            if long {
+                code = code
+                    .replace("LiftError::Undefined(ENC)", "LiftError::Undefined64(ENC)")
+                    .replace(
+                        "LiftError::Unsupported(ENC)",
+                        "LiftError::Unsupported64(ENC)",
+                    );
+            }
+            out.push_str(&code);
             out.push('\n');
         }
     }
@@ -223,6 +248,13 @@ fn main() -> ExitCode {
     if args.len() < 4 {
         return usage();
     }
+    let cmd = match args[1].strip_suffix("64") {
+        Some(c) => {
+            MODE.with(|m| m.set(Mode::Long));
+            c.to_string()
+        }
+        None => args[1].clone(),
+    };
     let m = match load(&args[2], &args[3]) {
         Ok(m) => m,
         Err(e) => {
@@ -230,7 +262,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match args[1].as_str() {
+    match cmd.as_str() {
         "parse" => {
             let (ok, bad) = m.parse_all();
             for (n, e) in &bad {
@@ -272,14 +304,25 @@ fn main() -> ExitCode {
             let (Some(runner), Some(dir)) = (args.get(4), args.get(5)) else {
                 return usage();
             };
+            let long = MODE.with(std::cell::Cell::get) == Mode::Long;
             let len_of = |code: &[u8]| {
-                relift_cpu_x86::lift::lift_bytes(code, 0x1000)
-                    .ok()
+                let l = if long {
+                    relift_cpu_x86::lift::lift_bytes64(code, kat64::CODE)
+                } else {
+                    relift_cpu_x86::lift::lift_bytes(code, 0x1000)
+                };
+                l.ok()
                     .filter(|l| !matches!(l.block.exit.flow, relift_ir::Flow::Trap(_)))
                     .map(|l| l.len as usize)
             };
-            for class in kat::CLASSES {
-                match kat::run(runner, class, &len_of) {
+            let classes = if long { kat64::CLASSES } else { kat::CLASSES };
+            for class in classes {
+                let text = if long {
+                    kat64::run(runner, class, &len_of)
+                } else {
+                    kat::run(runner, class, &len_of)
+                };
+                match text {
                     Ok(text) => {
                         let p = Path::new(dir).join(format!("{class}.txt"));
                         if let Err(e) = relift_cache::write_if_changed(&p, text.as_bytes()) {
