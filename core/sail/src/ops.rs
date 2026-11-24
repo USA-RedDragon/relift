@@ -324,6 +324,19 @@ impl<C: Cpu> Gen<'_, C> {
     /// A comparison of two integers, bit vectors, booleans or enums.
     pub fn cmp(&mut self, op: Cmp, a: &V, b: &V) -> R<V> {
         let (a, b) = (self.defd(a), self.defd(b));
+        // A `bit` the evaluator holds as a boolean, against a `bit`.
+        let (a, b) = match (a.kind(), b.width()) {
+            (crate::value::Kind::Bool, Some(1)) if b.kind() != crate::value::Kind::Bool => {
+                (self.bitify(&a)?, b)
+            }
+            _ => match (b.kind(), a.width()) {
+                (crate::value::Kind::Bool, Some(1)) if a.kind() != crate::value::Kind::Bool => {
+                    let b = self.bitify(&b)?;
+                    (a, b)
+                }
+                _ => (a, b),
+            },
+        };
         let c = |o: std::cmp::Ordering| match op {
             Cmp::Eq => o.is_eq(),
             Cmp::Ne => o.is_ne(),

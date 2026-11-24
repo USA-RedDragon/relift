@@ -38,6 +38,8 @@ use relift_sail::value::{K, V};
 thread_local! {
     /// The opcode map of the template being generated.
     pub static MAP: std::cell::Cell<Map> = const { std::cell::Cell::new(Map::Base) };
+    /// The name of the template being generated.
+    pub static OPNAME: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
 }
 
 /// Where the next fetched byte is.
@@ -166,13 +168,42 @@ impl Cpu for X86 {
             .calls
             .last()
             .map_or(("?".to_string(), 0), |(n, s)| (n.to_string(), *s));
-        let k = match g.cpu.undef {
-            Some((s, k)) if s == seq => k + 1,
-            _ => 0,
+        let site = match g.undef_target.clone() {
+            Some(t) => format!("{site}:{t}"),
+            None => {
+                let k = match g.cpu.undef {
+                    Some((s, k)) if s == seq => k + 1,
+                    _ => 0,
+                };
+                g.cpu.undef = Some((seq, k));
+                format!("{site}#{k}")
+            }
         };
-        g.cpu.undef = Some((seq, k));
-        let site = format!("{site}#{k}");
-        if let Some((_, rule)) = profile::UNDEFINED.iter().find(|(s, _)| *s == site) {
+        let op = OPNAME.with(|o| o.borrow().clone());
+        let full = format!("{op}/{site}");
+        let has = |k: &str| profile::UNDEFINED.iter().any(|(s, _)| *s == k);
+        let rep_dep = [&full, &site]
+            .iter()
+            .any(|k| has(&format!("{k}@rep")) || has(&format!("{k}@norep")));
+        if rep_dep && g.known & word::REP == 0 {
+            return Some(Err(E::Split(word::REP)));
+        }
+        let state = if g.value & word::REP != 0 {
+            "@rep"
+        } else {
+            "@norep"
+        };
+        let keys = [
+            format!("{full}{state}"),
+            format!("{site}{state}"),
+            full.clone(),
+            site.clone(),
+        ];
+        let rule = keys
+            .iter()
+            .find_map(|k| profile::UNDEFINED.iter().find(|(s, _)| s == k));
+        let site = full;
+        if let Some((_, rule)) = rule {
             g.used_cut.insert("UNDEF");
             return Some(
                 relift_sail::parse::parse_expr(rule)
@@ -202,6 +233,11 @@ impl Cpu for X86 {
         let r = r.clone();
         Some((|| {
             let i = g.eval(i, None)?;
+            if let V::S(_, _, d) = &i
+                && *d != 0
+            {
+                return Err(E::Split(*d));
+            }
             let ix = reg_index(g, &i)?;
             let v = g.bitify(v)?;
             let x = g.dx(&v)?;
@@ -563,6 +599,7 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
             let x = g.dx(&v)?;
             let gd = g.gd();
             g.effect(format!("st.set_gpr(b, {i}, {x}, false, {gd});"));
+            g.forget_reg("GPR");
             V::Unit
         }
         "read_gpr_ref" => {
@@ -578,6 +615,7 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
             let x = g.dx(&v)?;
             let gd = g.gd();
             g.effect(format!("st.set_gpr(b, {i}, {x}, {hi}, {gd});"));
+            g.forget_reg("GPR");
             V::Unit
         }
         _ => return Ok(None),

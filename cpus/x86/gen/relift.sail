@@ -11,6 +11,12 @@
 // one choice of the value the manuals leave undefined.
 $relift patch exec_rc* OF = blend(old_OF, OF, c_nz); ==> OF = blend(old_OF, OF, is_nonzero(to_bits(6, masked)));
 
+// BSF and BSR write the whole 64-bit register by its index, which would
+// split their templates on the register fields; through the GPRRef the
+// cut reads and writes the register the template's word names.
+$relift patch dispatch_2byte_gpr let old : qword = GPR[reg.gpr_idx]; ==> let old : qword = read_gpr_ref(64, reg);
+$relift patch dispatch_2byte_gpr GPR[reg.gpr_idx] = blend(GPR[reg.gpr_idx], kept, zf) ==> write_gpr_ref(64, reg, blend(read_gpr_ref(64, reg), kept, zf))
+
 val __X86Decode : bits(32) -> unit
 
 scattered function __X86Decode

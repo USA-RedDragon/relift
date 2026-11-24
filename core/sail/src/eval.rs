@@ -210,6 +210,9 @@ pub struct Gen<'m, C: Cpu> {
     /// sequence number of its invocation in this run.
     pub calls: Vec<(Rc<str>, u64)>,
     invocations: u64,
+    /// The name an assignment of a bare `undefined` writes, while its
+    /// right-hand side is evaluated.
+    pub undef_target: Option<String>,
 }
 
 impl<'m, C: Cpu> Gen<'m, C> {
@@ -233,6 +236,7 @@ impl<'m, C: Cpu> Gen<'m, C> {
             refine: None,
             calls: Vec::new(),
             invocations: 0,
+            undef_target: None,
         }
     }
 
@@ -544,6 +548,12 @@ impl<'m, C: Cpu> Gen<'m, C> {
     /// emitting nothing.
     pub fn set_reg(&mut self, name: &str, v: V) {
         self.regs.insert(name.to_string(), v);
+    }
+
+    /// Forgets the value of register `name`, so the next read takes its
+    /// initial value again (from [`Cpu::init_reg`]).
+    pub fn forget_reg(&mut self, name: &str) {
+        self.regs.remove(name);
     }
 
     fn eval_text(&mut self, t: &str) -> R<V> {
@@ -944,6 +954,7 @@ impl<'m, C: Cpu> Gen<'m, C> {
                         V::Int(k) if (0..xs.len() as i128).contains(&k) => {
                             Ok(xs[k as usize].clone())
                         }
+                        V::S(_, _, d) if d != 0 => Err(E::Split(d)),
                         _ => fail("vector index"),
                     };
                 }
@@ -1182,7 +1193,13 @@ impl<'m, C: Cpu> Gen<'m, C> {
             }
             Stmt::Assign(lhs, e) => {
                 let hint = self.lexp_hint(lhs);
-                let v = self.eval(e, hint)?;
+                self.undef_target = match (lhs, e) {
+                    (Expr::Id(n), Expr::Undefined) => Some(n.clone()),
+                    _ => None,
+                };
+                let v = self.eval(e, hint);
+                self.undef_target = None;
+                let v = v?;
                 self.assign(lhs, v)?;
                 Ok(V::Unit)
             }
@@ -1422,6 +1439,24 @@ impl<'m, C: Cpu> Gen<'m, C> {
                     let mut xs = xs.to_vec();
                     xs[k as usize] = v;
                     return self.assign(b, V::tuple(xs));
+                }
+                if !iv.is_concrete()
+                    && iv.deps() == 0
+                    && let Some(bw) = base.width()
+                    && bw <= 128
+                {
+                    // A bit at a run-time index: clear it and OR the new
+                    // bit in, shifted there.
+                    let one = V::Bits(bw, 1);
+                    let at = self.shift(&one, &iv, "shl")?;
+                    let keep = self.bits_not(&at)?;
+                    let base = self.defd(&base);
+                    let cleared = self.bits_op(BOp::And, &base, &keep)?;
+                    let bit = self.bitify(&v)?;
+                    let bit = self.extend(&bit, bw, false)?;
+                    let bit = self.shift(&bit, &iv, "shl")?;
+                    let nb = self.bits_op(BOp::Or, &cleared, &bit)?;
+                    return self.assign(b, nb);
                 }
                 let i = self.cint(&iv)? as u32;
                 let nb = self.set_slice(&base, i, i, &v)?;
@@ -1678,7 +1713,22 @@ impl<'m, C: Cpu> Gen<'m, C> {
     fn binop(&mut self, op: &str, a: &Expr, b: &Expr, hint: Option<u32>) -> R<V> {
         match op {
             "&" | "|" => {
-                let x = self.eval(a, hint)?;
+                let save = self.out.len();
+                let x = match self.eval(a, hint) {
+                    // `zero_extend(x) | 0x1`: the left operand's width is
+                    // the right one's.
+                    Err(E::Fail(_))
+                        if hint.is_none()
+                            && matches!(a, Expr::Call(f, _) if f == "zero_extend" || f == "sign_extend") =>
+                    {
+                        self.out.truncate(save);
+                        let y = self.eval(b, None)?;
+                        let x = self.eval(a, y.width())?;
+                        let o = if op == "&" { BOp::And } else { BOp::Or };
+                        return self.bits_op(o, &x, &y);
+                    }
+                    r => r?,
+                };
                 if x.kind() == Kind::Bits && x.width() != Some(1) || matches!(x, V::Bits(..)) {
                     let y = self.eval(b, x.width())?;
                     if y.kind() == Kind::Bits || x.width() != Some(1) {

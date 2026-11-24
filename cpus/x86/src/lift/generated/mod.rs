@@ -258,6 +258,8 @@ pub enum Encoding {
     Op8A,
     /// `Op8B`.
     Op8B,
+    /// `Op8C`.
+    Op8C,
     /// `Op8D`.
     Op8D,
     /// `Op8F`.
@@ -588,6 +590,8 @@ pub enum Encoding {
     Op0fA8,
     /// `Op0fAA`.
     Op0fAA,
+    /// `Op0fAB`.
+    Op0fAB,
     /// `Op0fAC`.
     Op0fAC,
     /// `Op0fAD`.
@@ -598,6 +602,8 @@ pub enum Encoding {
     Op0fB0,
     /// `Op0fB1`.
     Op0fB1,
+    /// `Op0fB3`.
+    Op0fB3,
     /// `Op0fB6`.
     Op0fB6,
     /// `Op0fB7`.
@@ -606,6 +612,14 @@ pub enum Encoding {
     Op0fB8,
     /// `Op0fB9`.
     Op0fB9,
+    /// `Op0fBA`.
+    Op0fBA,
+    /// `Op0fBB`.
+    Op0fBB,
+    /// `Op0fBC`.
+    Op0fBC,
+    /// `Op0fBD`.
+    Op0fBD,
     /// `Op0fBE`.
     Op0fBE,
     /// `Op0fBF`.
@@ -1614,6 +1628,7 @@ pub(super) fn template(map: u8, code: u8) -> Option<super::GenFn> {
         (0, 0x89) => base::Op89,
         (0, 0x8a) => base::Op8A,
         (0, 0x8b) => base::Op8B,
+        (0, 0x8c) => base::Op8C,
         (0, 0x8d) => base::Op8D,
         (0, 0x8f) => base::Op8F,
         (0, 0x90) => base::Op90,
@@ -1779,15 +1794,21 @@ pub(super) fn template(map: u8, code: u8) -> Option<super::GenFn> {
         (1, 0xa7) => m0f::Op0fA7,
         (1, 0xa8) => m0f::Op0fA8,
         (1, 0xaa) => m0f::Op0fAA,
+        (1, 0xab) => m0f::Op0fAB,
         (1, 0xac) => m0f::Op0fAC,
         (1, 0xad) => m0f::Op0fAD,
         (1, 0xaf) => m0f::Op0fAF,
         (1, 0xb0) => m0f::Op0fB0,
         (1, 0xb1) => m0f::Op0fB1,
+        (1, 0xb3) => m0f::Op0fB3,
         (1, 0xb6) => m0f::Op0fB6,
         (1, 0xb7) => m0f::Op0fB7,
         (1, 0xb8) => m0f::Op0fB8,
         (1, 0xb9) => m0f::Op0fB9,
+        (1, 0xba) => m0f::Op0fBA,
+        (1, 0xbb) => m0f::Op0fBB,
+        (1, 0xbc) => m0f::Op0fBC,
+        (1, 0xbd) => m0f::Op0fBD,
         (1, 0xbe) => m0f::Op0fBE,
         (1, 0xbf) => m0f::Op0fBF,
         (1, 0xc0) => m0f::Op0fC0,
