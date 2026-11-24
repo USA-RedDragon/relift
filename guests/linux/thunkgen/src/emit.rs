@@ -1391,9 +1391,8 @@ pub fn emit(g: &Api, h: &Api, cfg: &Config) -> Result<Output, Error> {
                 }
                 (
                     0,
-                    format!(
-                        "        size_t n = tg_symbol_size(hp);\n        memcpy(k->mem + d->at, hp, n);\n"
-                    ),
+                    "        size_t n = tg_symbol_size(hp);\n        memcpy(k->mem + d->at, hp, n);\n"
+                        .to_string(),
                 )
             }
             _ => {
