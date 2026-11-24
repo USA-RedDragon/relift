@@ -22041,12 +22041,13 @@ pub(super) fn Op0fB1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), 
             let v55 = b.not(v54);
             st.set(b, regs::PF, v55, None);
             let v56 = st.get(b, regs::ZF);
-            let v57 = b.select(v56, v16, v14);
-            st.set_gpr(b, (s12) as u32, v57, true, None);
-            let v58 = st.get(b, regs::ZF);
-            let v59 = b.konst(Width::new(1), 0x0);
-            let v60 = b.cmp(CmpOp::Eq, v58, v59);
-            st.set_gpr(b, 0, v14, false, Some(v60));
+            let v57 = b.konst(Width::new(1), 0x1);
+            let v58 = b.cmp(CmpOp::Eq, v56, v57);
+            st.set_gpr(b, (s12) as u32, v16, true, Some(v58));
+            let v60 = st.get(b, regs::ZF);
+            let v61 = b.konst(Width::new(1), 0x0);
+            let v62 = b.cmp(CmpOp::Eq, v60, v61);
+            st.set_gpr(b, 0, v14, false, Some(v62));
             Ok(())
         }
         0x00010000 => {
@@ -22333,12 +22334,13 @@ pub(super) fn Op0fB1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), 
             let v55 = b.not(v54);
             st.set(b, regs::PF, v55, None);
             let v56 = st.get(b, regs::ZF);
-            let v57 = b.select(v56, v16, v14);
-            st.set_gpr(b, (s12) as u32, v57, true, None);
-            let v58 = st.get(b, regs::ZF);
-            let v59 = b.konst(Width::new(1), 0x0);
-            let v60 = b.cmp(CmpOp::Eq, v58, v59);
-            st.set_gpr(b, 0, v14, false, Some(v60));
+            let v57 = b.konst(Width::new(1), 0x1);
+            let v58 = b.cmp(CmpOp::Eq, v56, v57);
+            st.set_gpr(b, (s12) as u32, v16, true, Some(v58));
+            let v60 = st.get(b, regs::ZF);
+            let v61 = b.konst(Width::new(1), 0x0);
+            let v62 = b.cmp(CmpOp::Eq, v60, v61);
+            st.set_gpr(b, 0, v14, false, Some(v62));
             Ok(())
         }
         _ => unreachable!(),

@@ -616,6 +616,14 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
             g.forget_reg("GPR");
             V::Unit
         }
+        "relift_udiv" => {
+            let (x, y) = (g.dx(&a[0])?, g.dx(&a[1])?);
+            g.dy(K::Int, format!("b.bin(BinOp::UDiv, {x}, {y})"))
+        }
+        "relift_uge" => {
+            let (x, y) = (g.dx(&a[0])?, g.dx(&a[1])?);
+            g.dy(K::Bool, format!("b.cmp(CmpOp::Ule, {y}, {x})"))
+        }
         "read_gpr_ref" => {
             g.used_cut.insert("STATE");
             let os = g.cint(&a[0])? as u32;

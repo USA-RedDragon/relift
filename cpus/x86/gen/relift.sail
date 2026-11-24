@@ -48,3 +48,20 @@ overload operator != = {neq_anything}
 $relift patch dispatch_group5 let (far_offset, far_selector) = read_far_pointer(far_pointer_offset_size(os), m); ==> raise_UD(); let far_offset : bits(32) = zeros(32); let far_selector : bits(16) = zeros(16);
 $relift patch dispatch_group5 exec_far_call(far_selector, far_offset, os) ==> ()
 $relift patch dispatch_group5 exec_far_jmp(far_selector, far_offset, os) ==> ()
+
+// DIV with a 64-bit operand divides a 128-bit unsigned dividend, which the
+// templates' 128-bit integers hold only as unsigned values: the quotient
+// and the overflow check are unsigned (relift_udiv, relift_uge), which is
+// the same for the narrower forms, whose dividends are below 2^64.
+$relift patch exec_div let quotient = dividend / divisor; ==> let quotient = relift_udiv(dividend, divisor);
+$relift patch exec_div if quotient >= pow2(os) then raise_DE(); ==> if relift_uge(quotient, pow2(os)) then raise_DE();
+
+val relift_udiv : (int, int) -> int
+val relift_uge : (int, int) -> bool
+
+// The profile's CPU leaves a register destination of CMPXCHG alone when the
+// comparison fails, also with a 32-bit operand in 64-bit mode, where the
+// model writes it back and so zero-extends it (measured: 0F B1 D1 with RCX
+// all ones and EAX unequal keeps RCX's high half). A memory destination is
+// still written back, as both manuals have it.
+$relift patch dispatch_2byte_gpr v(os, dest) = blend(dest_val, src, ZF); ==> match dest { RM_reg(_) => if ZF == 0b1 then v(os, dest) = src, RM_mem(_) => v(os, dest) = blend(dest_val, src, ZF) };
