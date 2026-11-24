@@ -18,6 +18,11 @@ use crate::program::PAGE;
 /// (`runtime/guests/linux/thunks.c`).
 pub const SLOT_BYTES: u64 = 16;
 
+/// The generated libraries that are forwarded to the host: only the GPU
+/// APIs (OpenGL with GLX, EGL, Vulkan). Every other library, zlib and SDL
+/// included, is the guest's own, lifted.
+pub const FORWARDED: [&str; 4] = ["gl", "egl", "vk", "vulkan"];
+
 /// A library the thunk generator wrapped.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Wrapped {
@@ -74,6 +79,7 @@ pub fn manifests(runtime: &Path) -> Result<Vec<Wrapped>, String> {
             std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         out.push(parse_manifest(&name, &text).map_err(|e| format!("{}: {e}", file.display()))?);
     }
+    out.retain(|w| FORWARDED.contains(&w.name.as_str()));
     out.sort_by(|a, b| a.soname.cmp(&b.soname));
     Ok(out)
 }
@@ -370,7 +376,8 @@ mod tests {
     #[test]
     fn the_generated_manifests_list_the_functions_in_the_order_of_the_c_tables() {
         let libs = manifests(&runtime()).expect("reads");
-        assert!(libs.iter().any(|l| l.soname == "libz.so.1"));
+        assert!(libs.iter().all(|l| FORWARDED.contains(&l.name.as_str())));
+        assert!(!libs.iter().any(|l| l.soname == "libz.so.1"));
         assert!(libs.windows(2).all(|w| w[0].soname < w[1].soname));
         for l in &libs {
             let c = std::fs::read_to_string(
@@ -416,8 +423,12 @@ mod tests {
 
     #[test]
     fn the_generated_sdl2_manifest_is_split_and_its_lifted_names_match_the_c_table() {
-        let libs = manifests(&runtime()).expect("reads");
-        let sdl = libs.iter().find(|l| l.name == "sdl2").expect("sdl2");
+        let sdl = parse_manifest(
+            "sdl2",
+            &std::fs::read_to_string(runtime().join("guests/linux/thunks/gen/sdl2/tg_sdl2.txt"))
+                .unwrap(),
+        )
+        .unwrap();
         assert!(sdl.split());
         let c = std::fs::read_to_string(runtime().join("guests/linux/thunks/gen/sdl2/tg_sdl2.c"))
             .unwrap();
