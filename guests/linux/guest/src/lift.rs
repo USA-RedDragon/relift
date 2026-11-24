@@ -426,6 +426,13 @@ fn mode_reason(
     })
 }
 
+/// Whether `RELIFT_MEASURE_NO_ENTRY_GUARD=1` leaves the entry guard out: a
+/// measurement hook for the guard's cost only, never a setting (the guard
+/// is what keeps a rewritten function exact, docs/abi.md section 6.1).
+fn guard_measured_off() -> bool {
+    std::env::var_os("RELIFT_MEASURE_NO_ENTRY_GUARD").is_some_and(|v| v == "1")
+}
+
 /// The frontend of the program's CPU `cpu`.
 pub fn frontend(cpu: cpu::GuestCpu) -> Arm64 {
     Arm64 { cpu: cpu.cpu() }
@@ -738,7 +745,7 @@ fn emit_module(
             cold_unit: cold,
             shard_bytes: emit.shard_bytes(),
             window: emit.window(),
-            entry_guard: true,
+            entry_guard: !guard_measured_off(),
             ..Options::default()
         },
         &mut |_, _| {},
