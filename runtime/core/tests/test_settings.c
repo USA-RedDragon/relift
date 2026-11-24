@@ -633,6 +633,7 @@ TEST(settings_game_file_over_the_all_games_file)
     char *oldx = getenv("XDG_DATA_HOME") ? strdup(getenv("XDG_DATA_HOME")) : NULL;
     setenv("HOME", home, 1);
     unsetenv("XDG_DATA_HOME");
+    rl_settings_test_all_layer(1);
     rl_settings_set_app("rltest");
     rl_settings_set_game("0100aaaa00000000");
     char all[600], game[600];
@@ -677,6 +678,7 @@ TEST(settings_game_file_over_the_all_games_file)
     CHECK(rl_setting_text("scale", RL_SOURCE_ALL_GAMES, t, sizeof t) && !strcmp(t, "7"));
     rl_settings_set_game("../x");
     CHECK(rl_settings_game() == NULL);
+    rl_settings_test_all_layer(-1);
     unlink(game);
     unlink(all);
     char dir[600];
@@ -705,4 +707,49 @@ TEST(settings_registry_lists_its_declarations)
     char t[32];
     CHECK(rl_setting_text("name", RL_SOURCE_GAME, t, sizeof t) && !strcmp(t, "anon"));
     unsetenv("RL_TEST_NAME");
+}
+
+TEST(settings_android_has_no_all_games_layer)
+{
+    fresh();
+    rl_settings_test_all_layer(0);
+    char home[512];
+    const char *tmp = getenv("TMPDIR");
+    snprintf(home, sizeof home, "%s/rl_mobile_XXXXXX", tmp && *tmp ? tmp : "/tmp");
+    CHECK(mkdtemp(home) != NULL);
+    char *old = getenv("HOME") ? strdup(getenv("HOME")) : NULL;
+    char *oldx = getenv("XDG_DATA_HOME") ? strdup(getenv("XDG_DATA_HOME")) : NULL;
+    setenv("HOME", home, 1);
+    unsetenv("XDG_DATA_HOME");
+    rl_settings_set_app("relift");
+    rl_settings_set_game("0100aaaa00000000");
+    char all[600], game[600], user[600];
+    CHECK(!rl_settings_all_file(all, sizeof all));
+    CHECK(rl_settings_game_file(game, sizeof game));
+    CHECK(rl_settings_user_file(user, sizeof user));
+    CHECK(!strcmp(game, user));
+    /* an all-games save is the app's own (per game) save, and only one file is read */
+    CHECK(rl_settings_save_all("scale", "7"));
+    CHECK_EQ(rl_setting_source_of("scale"), RL_SOURCE_GAME);
+    char *argv[] = { "x", NULL };
+    fresh();
+    rl_settings_set_app("relift");
+    CHECK_EQ(rl_settings_args(1, argv), 1);
+    CHECK_EQ(rl_setting_source_of("scale"), RL_SOURCE_GAME);
+    char gdir[700];
+    snprintf(gdir, sizeof gdir, "%s/.local/share/relift/games", home);
+    CHECK(access(gdir, F_OK) != 0);
+    unlink(user);
+    char dir[600];
+    snprintf(dir, sizeof dir, "%s", user);
+    *strrchr(dir, '/') = 0;
+    remove_dirs_up_to(dir, home);
+    rmdir(home);
+    rl_settings_test_all_layer(-1);
+    if (old)
+        setenv("HOME", old, 1);
+    if (oldx)
+        setenv("XDG_DATA_HOME", oldx, 1);
+    free(old);
+    free(oldx);
 }

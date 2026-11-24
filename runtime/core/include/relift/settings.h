@@ -351,6 +351,8 @@ RL_RUNTIME_API bool rl_settings_game_file(char *out, size_t size);
 RL_RUNTIME_API bool rl_settings_all_file(char *out, size_t size);
 /** @brief Saves key (NULL for its default) in the all-games layer; rl_settings_save where there is none. */
 RL_RUNTIME_API bool rl_settings_save_all(const char *key, const char *val);
+/** @brief Tests: 1 acts as a desktop (an all-games layer), 0 as Android or iOS (none), -1 as built. */
+RL_RUNTIME_API void rl_settings_test_all_layer(int on);
 
 /** @brief Heard after a setting changes (set or saved), on the thread that changed it, with no lock held. */
 typedef void (*rl_settings_watcher)(void *user, const char *key);

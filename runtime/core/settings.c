@@ -12,6 +12,9 @@
 
 #include "core.h"
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
 #include <errno.h>
 #include <math.h>
 #if defined(_WIN32)
@@ -1463,14 +1466,19 @@ bool rl_settings_file(char *out, size_t size)
 }
 
 /** @brief True on hosts with an all-games layer: desktops, where every game shares one user folder. */
+static int g_layer_test = -1;
 static bool has_all_layer(void)
 {
-#if defined(__ANDROID__) || (defined(__APPLE__) && defined(RL_IOS))
+    if (g_layer_test >= 0)
+        return g_layer_test != 0;
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
     return false;
 #else
     return true;
 #endif
 }
+
+void rl_settings_test_all_layer(int on) { g_layer_test = on; }
 
 bool rl_settings_game_file(char *out, size_t size)
 {
