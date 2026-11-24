@@ -11,20 +11,40 @@ use std::ffi::{CString, c_char, c_void};
 use std::sync::OnceLock;
 use std::sync::atomic::Ordering;
 
-use relift_cpu_arm64::cpu::{Cpu, Va};
-use relift_cpu_arm64::decode::Features;
-use relift_cpu_arm64::frontend::Arm64;
 use relift_guest::Frontend;
 use relift_ir::interp::{self, Fault, GuestMemory, Intrinsics};
 use relift_rtcode::glue::MAX_ARGS;
 use relift_rtcode::{Engine, Exit, FrontendDecoder, Host, Kind, Page, Step, Stop};
 
+/// The CPU frontend the program was lifted with.
+#[cfg(feature = "arm64")]
+type Cpu = relift_cpu_arm64::frontend::Arm64;
+/// The CPU frontend the program was lifted with.
+#[cfg(feature = "x86")]
+type Cpu = relift_cpu_x86::X86;
+
+/// The longest instruction of the CPU in bytes.
+#[cfg(feature = "arm64")]
+const MAX_LEN: usize = 4;
+/// The longest instruction of the CPU in bytes.
+#[cfg(feature = "x86")]
+const MAX_LEN: usize = 15;
+
 /// The CPU the program was lifted for: the Linux guest's
 /// (`relift_linux::cpu`), a Cortex-A57 with 39 address bits.
-fn frontend() -> Arm64 {
-    Arm64 {
-        cpu: Cpu::new(Features::CORTEX_A57, Va::BITS39),
+#[cfg(feature = "arm64")]
+fn frontend() -> Cpu {
+    use relift_cpu_arm64::cpu::{Cpu as A64, Va};
+    use relift_cpu_arm64::decode::Features;
+    relift_cpu_arm64::frontend::Arm64 {
+        cpu: A64::new(Features::CORTEX_A57, Va::BITS39),
     }
+}
+
+/// The CPU the program was lifted for: IA-32.
+#[cfg(feature = "x86")]
+fn frontend() -> Cpu {
+    relift_cpu_x86::X86
 }
 
 /// `RL_OK` of `abi_core.h`: the host entry went on normally.
@@ -73,7 +93,7 @@ fn engine() -> &'static Engine {
     E.get_or_init(|| {
         Engine::new(Box::new(FrontendDecoder {
             frontend: frontend(),
-            max_len: 4,
+            max_len: MAX_LEN,
         }))
     })
 }
