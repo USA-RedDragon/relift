@@ -757,8 +757,12 @@ enum rl_rtcode_stop_kind {
     /** @brief The instruction needs what the engine has not (an intrinsic without C). */
     RL_RTCODE_UNSUPPORTED = 2
 };
+/** @brief The engine's counters (relift-rtcode's rl_rtcode_counts): traces decoded, instructions run, runs, stale traces. */
+typedef void rl_rtcode_counts_fn(uint64_t *out);
 /** @brief Registers the engine; the program's generated code calls it before the guest starts in builds that link one. */
-RL_RUNTIME_API void rl_rtcode_set_engine(rl_rtcode_run_fn *run);
+RL_RUNTIME_API void rl_rtcode_set_engine(rl_rtcode_run_fn *run, rl_rtcode_counts_fn *counts);
+/** @brief Logs the engine's and the code watch's counters (RELIFT_STATS=1 runs print it at exit). */
+RL_RUNTIME_API void rl_rtcode_report(void);
 /** @brief The registered engine, or NULL. */
 RL_RUNTIME_API rl_rtcode_run_fn *rl_rtcode_engine(void);
 /**

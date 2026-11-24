@@ -466,9 +466,12 @@ int lx_start(const rl_linux_program *p, int argc, char **argv, rl_ctx **out)
 void lx_report_cold(void)
 {
     const char *e = getenv("RELIFT_STATS");
-    if (e && e[0] == '1')
+    if (e && e[0] == '1') {
         rl_log(RL_LOG_INFO, "cold", "%llu instructions ran in the cold copy",
                (unsigned long long)__atomic_load_n(&rl_counted_insns, __ATOMIC_RELAXED));
+        if (rl_rtcode_engine())
+            rl_rtcode_report();
+    }
 }
 
 #if defined(RL_DEBUG_STUB)
