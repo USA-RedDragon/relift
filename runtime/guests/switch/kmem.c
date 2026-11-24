@@ -238,6 +238,8 @@ int hos_mem_init(void)
     rl_arm64_set_va_bits(hos.lay.bits);
     rl_set_mem_base(hos.vm.base);
     rl_fault_install(&hos.vm);
+    if (rl_cw_init(&hos.vm) != 0)
+        return -1;
     return 0;
 }
 
@@ -929,5 +931,118 @@ rl_result hos_create_transfer_memory(uint32_t *out, uint64_t addr, uint64_t size
         rc = hos_handle_add(&t->obj, out);
     hos_unlock();
     hos_kobj_unref(&t->obj);
+    return rc;
+}
+
+/** @brief A code memory object (svcCreateCodeMemory). */
+typedef struct hos_codemem {
+    /** @brief Base. */
+    hos_kobj obj;
+    /** @brief The bytes, shared by both views. */
+    hos_shmem *mem;
+    /** @brief The source heap range. */
+    uint64_t src, size;
+    /** @brief The source's memory state, given back when the object goes. */
+    uint32_t src_state;
+    /** @brief The owner's and the slave's view, 0 when unmapped. */
+    uint64_t owner, slave;
+} hos_codemem;
+
+static void codemem_destroy(hos_kobj *o)
+{
+    hos_codemem *m = (hos_codemem *)o;
+    hos_lock();
+    if (m->owner)
+        rl_vm_set(&hos.vm, m->owner, m->size, RL_VM_NONE, 0, RL_VM_DISCARD);
+    if (m->slave) {
+        rl_cw_set(m->slave, m->size, RL_CW_NONE);
+        rl_vm_set(&hos.vm, m->slave, m->size, RL_VM_NONE, 0, RL_VM_DISCARD);
+    }
+    rl_vm_set(&hos.vm, m->src, m->size, RL_VM_RW, tag_of(m->src_state, 0), RL_VM_KEEP);
+    rl_vm_kernel_write(&hos.vm, m->src, rl_hos_shmem_ptr(m->mem), m->size);
+    hos_unlock();
+    hos_kobj_unref(&m->mem->obj);
+    free(m);
+}
+
+rl_result hos_create_code_memory(uint32_t *out, uint64_t addr, uint64_t size)
+{
+    if (!aligned(addr))
+        return KR_INVALID_ADDRESS;
+    if (!aligned(size) || size == 0)
+        return KR_INVALID_SIZE;
+    if (addr + size <= addr)
+        return KR_INVALID_MEM_STATE;
+    rl_vm_block b;
+    hos_lock();
+    if (!check(addr, size, MS_CODE_MEMORY_ALLOWED, MS_CODE_MEMORY_ALLOWED, 0xFFFFFFFFu, HOS_PERM_RW, 0xFF, 0, &b)) {
+        hos_unlock();
+        return KR_INVALID_MEM_STATE;
+    }
+    hos_codemem *m = calloc(1, sizeof *m);
+    hos_shmem *mem = m ? rl_hos_shmem_create(size, HOS_PERM_RW) : NULL;
+    if (!mem) {
+        free(m);
+        hos_unlock();
+        return KR_OUT_OF_MEMORY;
+    }
+    hos_kobj_init(&m->obj, KOBJ_CODE_MEMORY, codemem_destroy);
+    m->mem = mem;
+    m->src = addr;
+    m->size = size;
+    m->src_state = state_of(&b);
+    rl_vm_kernel_read(&hos.vm, rl_hos_shmem_ptr(mem), addr, size);
+    rl_result rc = KR_SUCCESS;
+    if (rl_vm_set(&hos.vm, addr, size, RL_VM_NONE, tag_of(m->src_state, MA_BORROWED), RL_VM_KEEP))
+        rc = KR_OUT_OF_MEMORY;
+    hos_unlock();
+    if (rc == KR_SUCCESS)
+        rc = hos_handle_add(&m->obj, out);
+    hos_kobj_unref(&m->obj);
+    return rc;
+}
+
+rl_result hos_control_code_memory(uint32_t h, uint32_t op, uint64_t addr, uint64_t size, uint32_t perm)
+{
+    if (!aligned(addr))
+        return KR_INVALID_ADDRESS;
+    if (!aligned(size) || size == 0)
+        return KR_INVALID_SIZE;
+    if (op > 3)
+        return KR_INVALID_ENUM_VALUE;
+    if ((op == 0 && perm != HOS_PERM_RW) || (op == 1 && perm != (HOS_PERM_R | HOS_PERM_X)))
+        return KR_INVALID_PERMISSION;
+    rl_result rc = KR_SUCCESS;
+    hos_lock();
+    hos_codemem *m = (hos_codemem *)hos_handle_get(h, KOBJ_CODE_MEMORY);
+    uint64_t *view = m ? (op == 0 || op == 2 ? &m->owner : &m->slave) : NULL;
+    if (!m)
+        rc = KR_INVALID_HANDLE;
+    else if (size != m->size)
+        rc = KR_INVALID_SIZE;
+    else if (op <= 1) {
+        if (*view || !inside(addr, size, hos.lay.aslr_start, hos.lay.aslr_end) || !is_free(addr, size))
+            rc = KR_INVALID_MEM_STATE;
+        else if ((rc = shmem_map(m->mem, addr, size, perm)) == KR_SUCCESS) {
+            rl_vm_set(&hos.vm, addr, size, hos_vm_perm(perm), tag_of(op ? MS_CODE_OUT : MS_GENERATED_CODE, 0),
+                      RL_VM_KEEP);
+            *view = addr;
+            if (op == 1) {
+                rl_cw_set(addr, size, RL_CW_RUN);
+                rl_cw_set_checked(addr, size);
+            }
+        }
+    } else if (*view != addr) {
+        rc = KR_INVALID_MEM_STATE;
+    } else {
+        if (op == 3)
+            rl_cw_set(addr, size, RL_CW_NONE);
+        *view = 0;
+        if (rl_vm_set(&hos.vm, addr, size, RL_VM_NONE, 0, RL_VM_DISCARD))
+            rc = KR_OUT_OF_MEMORY;
+    }
+    hos_unlock();
+    if (m)
+        hos_kobj_unref(&m->obj);
     return rc;
 }

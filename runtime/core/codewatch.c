@@ -508,3 +508,15 @@ int rl_code_interpret(uint64_t fn)
     pthread_mutex_unlock(&g_lock);
     return 0;
 }
+
+void rl_cw_set_checked(uint64_t addr, uint64_t size)
+{
+    pthread_mutex_lock(&g_lock);
+    for (uint64_t a = addr & ~((1ull << g_page_shift) - 1); a < addr + size; a += 1ull << g_page_shift) {
+        uint32_t i;
+        cw_chunk *ck = entry(a, &i);
+        if (ck)
+            __atomic_store_n(&ck->faults[i], (uint16_t)RL_CW_CHECKED_FAULTS, __ATOMIC_RELEASE);
+    }
+    pthread_mutex_unlock(&g_lock);
+}

@@ -721,6 +721,12 @@ RL_RUNTIME_API rl_cw_page rl_cw_query(uint64_t addr);
  * Returns 0, or -1 when the page holds no code.
  */
 RL_RUNTIME_API int rl_cw_watch(uint64_t addr);
+/**
+ * @brief Puts the code pages of [addr, addr+size) in checked mode from the start: code taken from them compares its
+ * bytes at each run and the pages are never watched. For code a write elsewhere can change unseen (a second view of
+ * the same memory). Normal context.
+ */
+RL_RUNTIME_API void rl_cw_set_checked(uint64_t addr, uint64_t size);
 /** @brief True when the page holding addr faulted too often to be watched: code taken from it must check its bytes. */
 RL_RUNTIME_API bool rl_cw_checked(uint64_t addr);
 /**
