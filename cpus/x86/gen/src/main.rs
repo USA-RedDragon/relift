@@ -28,6 +28,7 @@ mod cut;
 mod kat;
 mod kat64;
 mod kat_avx;
+mod kat_avx64;
 mod kat_fp;
 
 use std::fmt::Write as _;
@@ -868,7 +869,12 @@ fn main() -> ExitCode {
             };
             if cmd == "kat-avx" {
                 for class in kat_avx::CLASSES {
-                    match kat_avx::run(runner, class, &len_of) {
+                    let text = if long {
+                        kat_avx64::run(runner, class, &len_of)
+                    } else {
+                        kat_avx::run(runner, class, &len_of)
+                    };
+                    match text {
                         Ok(text) => {
                             let p = Path::new(dir).join(format!("{class}.txt"));
                             if let Err(e) = relift_cache::write_if_changed(&p, text.as_bytes()) {

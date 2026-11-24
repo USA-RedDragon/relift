@@ -547,7 +547,8 @@ fn flag(g: &mut Gen<'_, X86>, m: u64) -> V {
 /// (`scan_prefixes`), or with `from_vex` those of the VEX prefix
 /// (`decode_vex2`, `decode_vex3`), whose mandatory prefix is VEX.pp. A
 /// VEX instruction after a LOCK, 66, F2 or F3 prefix never reaches a
-/// template (`Head::vex_ud`), so its legacy ones have none.
+/// template (`Head::vex_ud`), so its legacy ones have none, nor a REX
+/// prefix (in 64-bit mode the REX bits of the word are VEX's).
 fn prefixes(g: &mut Gen<'_, X86>, from_vex: bool) -> R<V> {
     let legacy_vex = vex() && !from_vex;
     let fields =
@@ -559,6 +560,8 @@ fn prefixes(g: &mut Gen<'_, X86>, from_vex: bool) -> R<V> {
     for (n, _) in fields.iter() {
         let v = match n.as_str() {
             "has_lock" | "has_repne" | "has_rep" | "has_opsize" if legacy_vex => V::Bool(false),
+            "has_rex" | "rex_w" if legacy_vex => V::Bool(false),
+            "rex_r" | "rex_x" | "rex_b" if legacy_vex => V::Bits(1, 0),
             "has_lock" if from_vex => V::Bool(false),
             "has_lock" => flag(g, word::LOCK),
             "has_repne" => flag(g, word::REPNE),
