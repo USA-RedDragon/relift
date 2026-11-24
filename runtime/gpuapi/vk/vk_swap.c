@@ -673,10 +673,11 @@ static VkResult host_create(vkf_swap *s)
     s->host_hint = caps.currentTransform;
     s->host_format = fmt.format;
     s->host_src = (usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
-    if (rl_touchpad_wanted() && (usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)) {
+    /* the overlay carries the on-screen controller and the pause sheet and settings screen, which every window can open */
+    if (usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) {
         uint32_t vw = 0, vh = 0;
         rl_touchpad_view_size(&vw, &vh);
-        if (!vw || !vh)
+        if ((!vw || !vh) && rl_touchpad_wanted())
             rl_touchpad_view(e.width, e.height, 0, NULL);
         s->ov = vkf_overlay_new(s->dev, s->fns, s->dobj->dev, fmt.format, e, s->host_img, n);
     }
