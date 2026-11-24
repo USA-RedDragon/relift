@@ -406,10 +406,6 @@ val relift_unsupported_f80 : fp80 -> fp80
 function __f80_sin(x) = relift_unsupported_f80(x)
 function __f80_cos(x) = relift_unsupported_f80(x)
 function __f80_tan(x) = relift_unsupported_f80(x)
-function __f80_atan2(y, x) = relift_unsupported_f80(x)
-function __f80_2xm1(x) = relift_unsupported_f80(x)
-function __f80_yl2x(y, x) = relift_unsupported_f80(x)
-function __f80_yl2xp1(y, x) = relift_unsupported_f80(x)
 
 // The tag word as FSTENV and FSAVE store it, with the widths written out.
 function x87_tag_word() = {
@@ -522,3 +518,8 @@ $relift patch dispatch_x87 check_cr0_x87();\n  // A fault leaves ==> check_cr0_x
 // FXTRACT with a stack overflow writes the indefinites without looking at
 // ST(0): no denormal flag from it (Zen 4, kat-fp x87-trans).
 $relift patch dispatch_x87_d9 x87_write_result(0, __f80_extract_exponent(val80)); ==> x87_write_result(0, if x87_stack_faulted then x87_indefinite else __f80_extract_exponent(val80));
+
+// FWAIT raises #MF when an unmasked exception is pending (FSW.ES), as the
+// next waiting x87 instruction would, and otherwise does nothing; the
+// model's __wait is that check.
+$relift patch decode_execute __wait(); ==> relift_mf(x87_sw[7] == bitone);

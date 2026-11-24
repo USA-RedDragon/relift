@@ -469,6 +469,10 @@ pub fn forms(class: &str) -> Option<Vec<Form>> {
             }
         }
         "x87-ldst" => {
+            f.push(Form {
+                bytes: vec![0x9B],
+                imm: 0,
+            });
             for m in [0xC0u8, 0xC1, 0xC7, 0xC8, 0xC9, 0xCB, 0xD0, 0xF6, 0xF7] {
                 f.push(Form {
                     bytes: vec![0xD9, m],
@@ -521,7 +525,7 @@ pub fn forms(class: &str) -> Option<Vec<Form>> {
             }
         }
         "x87-trans" => {
-            for m in [0xF5u8, 0xF8, 0xFD, 0xF4] {
+            for m in [0xF5u8, 0xF8, 0xFD, 0xF4, 0xF0, 0xF1, 0xF3, 0xF9] {
                 f.push(Form {
                     bytes: vec![0xD9, m],
                     imm: 0,
@@ -824,7 +828,11 @@ pub fn run(
                     1 => {
                         let mut v = 0u128;
                         for k in 0..18 {
-                            let d = if rng.next().is_multiple_of(16) { rng.u32() % 16 } else { rng.u32() % 10 };
+                            let d = if rng.next().is_multiple_of(16) {
+                                rng.u32() % 16
+                            } else {
+                                rng.u32() % 10
+                            };
                             v |= u128::from(d) << (4 * k);
                         }
                         if rng.next().is_multiple_of(3) {

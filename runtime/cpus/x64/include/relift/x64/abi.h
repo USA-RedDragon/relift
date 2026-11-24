@@ -328,7 +328,7 @@ RL_RUNTIME_API uint64_t rl_x64_str(uint8_t *mem, uint32_t spec, uint64_t rsi, ui
  */
 RL_RUNTIME_API uint64_t rl_x64_strv(uint8_t *mem, uint32_t spec, uint64_t rsi, uint64_t rdi, uint64_t n, uint64_t rax, uint64_t df);
 
-/** @name Floating-point operations (runtime/cpus/x86/fp.c, relift-cpu-x86 lift/fp.rs), shared with IA-32 code: the operands and the control register, each zero-extended; the result in the low bits, the exception flags at bit 96. */
+/** @name Floating-point operations (runtime/cpus/x86/fp.c, relift-cpu-x86 lift/fp.rs): the operands and the control register, each zero-extended; the result in the low bits, the exception flags at bit 96. */
 /** @{ */
 rl_u128 rl_x86_f32_add(rl_u128, rl_u128, rl_u128);
 rl_u128 rl_x86_f32_sub(rl_u128, rl_u128, rl_u128);
@@ -364,6 +364,40 @@ rl_u128 rl_x86_f32_to_f64(rl_u128, rl_u128);
 rl_u128 rl_x86_f64_to_f32(rl_u128, rl_u128);
 rl_u128 rl_x86_f32_round(rl_u128, rl_u128, rl_u128);
 rl_u128 rl_x86_f64_round(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_add(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_sub(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_mul(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_div(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_sqrt(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_round(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_compare(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_ucompare(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_from_f32(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_from_f64(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_from_f32_with(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_from_f64_with(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_from_int16(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_from_int32(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_from_int64(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_to_f32(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_to_f64(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_to_int16(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_to_int32(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_to_int64(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_to_int16_trunc(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_to_int32_trunc(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_to_int64_trunc(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_prem(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_prem1(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_scale(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_from_bcd(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_atan2(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_yl2x(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_yl2xp1(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_2xm1(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_to_bcd(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_extract_exponent(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_extract_significand(rl_u128, rl_u128);
 /** @} */
 
 #endif

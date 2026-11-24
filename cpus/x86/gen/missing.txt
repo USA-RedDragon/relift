@@ -1,10 +1,9 @@
-# Opcodes without a template: 936 of 1010 generate.
+# Opcodes without a template: 937 of 1010 generate.
 Op6C: signature mismatch zeros []
 Op6D: signature mismatch zeros []
 Op6E: signature mismatch zeros []
 Op6F: signature mismatch zeros []
 Op9A: unconfigured register LDTR_limit
-Op9B: no definition for __wait
 OpA4: not a concrete bool: D(Bool, "v11")
 OpA5: not a concrete bool: D(Bool, "v13")
 OpA6: not a concrete bool: D(Bool, "v10")
