@@ -5,6 +5,8 @@
  */
 #include <relift/audio.h>
 
+#include <relift/settings.h>
+
 #include "core.h"
 
 #include <pthread.h>
@@ -114,6 +116,9 @@ const rl_audio_backend *rl_audio_backend_current(void)
 typedef struct tap_out {
     rl_audio_out head;
     rl_audio_out *in;
+    /** @brief Frames scaled by the gain (audio.volume, audio.mute_background) before the host gets them. */
+    int16_t *scaled;
+    size_t scaled_cap;
     uint32_t rate, channels, index;
     FILE *wav;
     uint64_t frames, dropped, underruns, writes, wav_frames, opened_ns, resumed_ns, active_ns, last_report_ns;
@@ -414,12 +419,52 @@ static void tap_close(rl_audio_out *o)
         fclose(t->wav);
     }
     t->in->b->close(t->in);
+    free(t->scaled);
     free(t);
+}
+
+static bool g_unfocused;
+
+void rl_audio_set_focus(bool focused) { __atomic_store_n(&g_unfocused, !focused, __ATOMIC_RELAXED); }
+
+float rl_audio_gain(void)
+{
+    if (__atomic_load_n(&g_unfocused, __ATOMIC_RELAXED) && rl_setting_bool("audio.mute_background"))
+        return 0.0f;
+    int64_t v = rl_settings_def("audio.volume") ? rl_setting_int("audio.volume") : 100;
+    return v <= 0 ? 0.0f : v >= 100 ? 1.0f : (float)v / 100.0f;
+}
+
+void rl_audio_scale(const int16_t *in, int16_t *out, uint32_t n, float gain)
+{
+    for (uint32_t i = 0; i < n; i++) {
+        float v = (float)in[i] * gain;
+        out[i] = (int16_t)(v >= 0 ? v + 0.5f : v - 0.5f);
+    }
+}
+
+uint32_t rl_audio_outputs(char (*names)[128], uint32_t max)
+{
+    const rl_audio_backend *b = rl_audio_backend_current();
+    return b && b->outputs ? b->outputs(names, max) : 0;
 }
 
 static void tap_write(rl_audio_out *o, const int16_t *pcm, uint32_t frames)
 {
     tap_out *t = (tap_out *)o;
+    float gain = rl_audio_gain();
+    if (gain < 1.0f) {
+        size_t n = (size_t)frames * t->channels;
+        if (n > t->scaled_cap) {
+            int16_t *g = realloc(t->scaled, n * sizeof *g);
+            if (!g)
+                return;
+            t->scaled = g;
+            t->scaled_cap = n;
+        }
+        rl_audio_scale(pcm, t->scaled, (uint32_t)n, gain);
+        pcm = t->scaled;
+    }
     uint64_t now = rl_clock_ns();
     uint32_t q = t->in->b->held ? t->in->b->held(t->in) : t->in->b->queued(t->in);
     if (!t->paused) {

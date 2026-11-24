@@ -157,7 +157,12 @@ fn the_game_boy_schema_in_c_equals_the_lists_in_rust() {
     rust.retain(|s| {
         matches!(
             s.key.as_str(),
-            "video"
+            "video.frame_limit"
+                | "video.window_size"
+                | "audio.volume"
+                | "audio.output"
+                | "audio.mute_background"
+                | "video"
                 | "language"
                 | "video.present_mode"
                 | "video.present_trace"

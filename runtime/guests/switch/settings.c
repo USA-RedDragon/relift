@@ -19,15 +19,15 @@ static const char *const g_memory[] = { "auto", "import", "mirror", "placed" };
 static const char *const g_pac_choices[] = { "fast", "qarma5" };
 static const char *const g_net_modes[] = { "off", "lan" };
 static const char *const g_console_modes[] = { "handheld", "docked" };
+static const char *const g_console_mode_labels[] = { "Handheld mode", "TV mode (docked)" };
+static const char *const g_console_mode_help[] = {
+    "Lighter on the GPU. The picture the game draws for the console's own screen",
+    "Sharper picture. Needs a stronger GPU",
+};
 
 static const char *const g_ui_nvn_memory_labels[] = { "Automatic", "Shared", "Copied", "Placed" };
 static const char *const g_ui_kernel_layout_labels[] = { "Compact", "As on the console" };
 static const char *const g_ui_net_mode_labels[] = { "Off", "Over your network" };
-static const char *const g_ui_console_mode_labels[] = { "Handheld mode", "TV mode (docked)" };
-static const char *const g_ui_console_mode_help[] = {
-    "Lighter on the GPU. The picture the game draws for the console's own screen",
-    "Sharper picture. Needs a stronger GPU",
-};
 static const char *const g_ui_net_mode_help[] = {
     "The game finds no one nearby",
     "Other relift games and consoles with ldn_mitm on the same network can join",
@@ -169,13 +169,14 @@ static const rl_setting_def g_defs[] = {
                        "same default on every host. A run can switch while the game runs (rl_am_set_operation_mode, or "
                        "the input script controls console.docked and console.handheld)",
         .env = "RELIFT_CONSOLE_MODE",
+        .apply = RL_APPLY_LIVE,
         .choices = g_console_modes,
         .nchoices = 2,
         .page = "Graphics",
         .order = 45,
         .help = "Lighter on the GPU in handheld mode, sharper on a TV",
-        .choice_labels = g_ui_console_mode_labels,
-        .choice_help = g_ui_console_mode_help,
+        .choice_labels = g_console_mode_labels,
+        .choice_help = g_console_mode_help,
     },
 };
 

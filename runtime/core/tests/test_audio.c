@@ -4,6 +4,7 @@
  * stub decoder returns silence of the packet's length, and packet parsing.
  */
 #include "runner.h"
+#include <relift/settings.h>
 
 #include <relift/audio.h>
 
@@ -287,4 +288,25 @@ TEST(audio_drift_stays_within_its_bound)
     CHECK(r.underruns > 0);
     r = run_drift(-16000, 2048, 120);
     CHECK_EQ(r.ratio, 1.0 + RL_AUDIO_DRIFT_BOUND);
+}
+
+TEST(audio_volume_and_background_mute_scale_what_the_host_gets)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_audio_set_focus(true);
+    CHECK(rl_audio_gain() == 1.0f);
+    CHECK_EQ(rl_settings_set("audio.volume", "50"), RL_SETTING_OK);
+    CHECK(rl_audio_gain() == 0.5f);
+    rl_audio_set_focus(false);
+    CHECK(rl_audio_gain() == 0.0f);
+    CHECK_EQ(rl_settings_set("audio.mute_background", "false"), RL_SETTING_OK);
+    CHECK(rl_audio_gain() == 0.5f);
+    rl_audio_set_focus(true);
+    int16_t in[4] = { 1000, -1000, 32767, -32768 }, out[4];
+    rl_audio_scale(in, out, 4, 0.5f);
+    CHECK(out[0] == 500 && out[1] == -500 && out[2] == 16384 && out[3] == -16384);
+    rl_audio_scale(in, out, 4, 0.0f);
+    CHECK(out[0] == 0 && out[3] == 0);
+    rl_settings_reset();
 }

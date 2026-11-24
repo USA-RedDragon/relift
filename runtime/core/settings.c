@@ -147,7 +147,83 @@ static const char *const g_ui_picture_filter_help[] = {
 };
 static const char *const g_ui_text_entry_panel_labels[] = { "Automatic", "Always", "Never" };
 
+static const char *const g_frame_limit_choices[] = { "off", "30", "60", "120" };
+static const char *const g_frame_limit_labels[] = { "No limit", "30 fps", "60 fps", "120 fps" };
+static const char *const g_window_size_choices[] = { "auto", "1280x720", "1600x900", "1920x1080", "2560x1440" };
+static const char *const g_window_size_labels[] = { "Automatic", "1280 \u00d7 720", "1600 \u00d7 900", "1920 \u00d7 1080",
+                                                    "2560 \u00d7 1440" };
+
 static const rl_setting_def g_runtime_defs[] = {
+    {
+        .key = "video.frame_limit",
+        .type = RL_SETTING_ENUM,
+        .label = "Frame limit",
+        .description = "The most pictures a second the game hands the window: off, 30, 60 or 120. The game waits for "
+                       "its turn when it would hand more, so a fast guest does not run ahead of the limit",
+        .env = "RELIFT_FRAME_LIMIT",
+        .apply = RL_APPLY_LIVE,
+        .def_int = 2,
+        .choices = g_frame_limit_choices,
+        .nchoices = 4,
+        .page = "Graphics",
+        .order = 15,
+        .help = "Never draw more pictures per second than this",
+        .choice_labels = g_frame_limit_labels,
+    },
+    {
+        .key = "video.window_size",
+        .type = RL_SETTING_ENUM,
+        .label = "Window size",
+        .description = "The size the game's window opens at on a desktop, in screen points; auto is the size the game "
+                       "asks for. A window the player resizes keeps its new size until the next start",
+        .env = "RELIFT_WINDOW_SIZE",
+        .choices = g_window_size_choices,
+        .nchoices = 5,
+        .page = "Graphics",
+        .order = 35,
+        .hosts = RL_HOST_DESKTOP,
+        .help = "The size the window opens at",
+        .choice_labels = g_window_size_labels,
+    },
+    {
+        .key = "audio.volume",
+        .type = RL_SETTING_INT,
+        .label = "Volume",
+        .description = "This game's volume in percent, applied to its sound before the host's own volume",
+        .env = "RELIFT_VOLUME",
+        .apply = RL_APPLY_LIVE,
+        .def_int = 100,
+        .min_int = 0,
+        .max_int = 100,
+        .step_int = 1,
+        .page = "Sound",
+        .order = 10,
+        .help = "This game's volume",
+    },
+    {
+        .key = "audio.output",
+        .type = RL_SETTING_STRING,
+        .label = "Output",
+        .description = "The name of the sound device the game plays on; empty is the system's default device, which "
+                       "follows the system when it changes",
+        .env = "RELIFT_AUDIO_OUTPUT",
+        .apply = RL_APPLY_LIVE,
+        .page = "Sound",
+        .order = 20,
+        .help = "Where the sound plays",
+    },
+    {
+        .key = "audio.mute_background",
+        .type = RL_SETTING_BOOL,
+        .label = "Mute in the background",
+        .description = "Silences the game while another window has the focus",
+        .apply = RL_APPLY_LIVE,
+        .def_int = 1,
+        .page = "Sound",
+        .order = 30,
+        .hosts = RL_HOST_DESKTOP,
+        .help = "When another window is in front",
+    },
     {
         .key = "video",
         .type = RL_SETTING_ENUM,
@@ -182,6 +258,7 @@ static const rl_setting_def g_runtime_defs[] = {
                        "the newest frame at each refresh. immediate: at once, may tear. A mode the surface lacks "
                        "falls back to auto",
         .env = "RELIFT_PRESENT_MODE",
+        .apply = RL_APPLY_LIVE,
         .choices = g_present_choices,
         .nchoices = 6,
         .page = "Graphics",
@@ -222,6 +299,7 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
                        "to fullscreen windows, so frames that miss the display's refresh show as soon as they are "
                        "ready there. Off: a normal window",
         .env = "RELIFT_FULLSCREEN",
+        .apply = RL_APPLY_LIVE,
         .def_int = 0,
         .page = "Graphics",
         .order = 30,
