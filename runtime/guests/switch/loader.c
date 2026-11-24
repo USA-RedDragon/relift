@@ -617,6 +617,11 @@ int rl_switch_main(const rl_switch_program *p, int argc, char **argv)
 #endif
     rl_switch_declare_settings();
     rl_switch_declare_ports();
+    if (p && p->program_id) {
+        char id[24];
+        snprintf(id, sizeof id, "%016llx", (unsigned long long)p->program_id);
+        rl_settings_set_game(id);
+    }
     rl_settings_args(argc, argv);
     rl_switch_declare_touchpad_port();
     rl_switch_apply_pac_settings();
