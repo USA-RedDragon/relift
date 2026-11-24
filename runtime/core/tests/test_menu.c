@@ -1,0 +1,327 @@
+/**
+ * @file test_menu.c
+ * @brief The shared pause sheet and settings screen (menu.h): rows come from the schema, hosts and audiences hide
+ * rows, keyboard and controller navigation, choices save, the all-games default, rebinding, the restart message, a
+ * game with no console mode, and drawing at the desktop, small window, Thor and phone sizes.
+ */
+#include "runner.h"
+
+#include <relift/menu.h>
+#include <relift/ports.h>
+#include <relift/settings.h>
+
+#include "png.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static char g_rows[64][128];
+static char g_title[192];
+static uint32_t g_n;
+
+static void look(void) { g_n = rl_menu_test_rows(g_title, sizeof g_title, g_rows, 64); }
+
+static int find(const char *t)
+{
+    look();
+    for (uint32_t i = 0; i < g_n; i++)
+        if (!strcmp(g_rows[i], t))
+            return (int)i;
+    return -1;
+}
+
+static int g_closed = -1, g_restarts;
+static char g_action[64];
+static void closed(int next) { g_closed = next; }
+static void restart(void) { g_restarts++; }
+static void action(const char *id) { snprintf(g_action, sizeof g_action, "%s", id); }
+static const rl_menu_host k_host = { .closed = closed, .restart = restart, .action = action };
+
+static const char *const g_console_modes[] = { "handheld", "docked" };
+static const char *const g_console_labels[] = { "Handheld mode", "TV mode (docked)" };
+static const rl_setting_def k_console = { .key = "system.console_mode", .type = RL_SETTING_ENUM, .label = "Console mode",
+                                          .apply = RL_APPLY_LIVE, .choices = g_console_modes, .nchoices = 2,
+                                          .page = "Graphics", .order = 45, .choice_labels = g_console_labels };
+
+/** @brief A fresh registry and menu in a scratch home; switch_guest also declares the Switch-only console mode. */
+static void fresh(bool switch_guest, const char *home_tag)
+{
+    rl_menu_reset();
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    if (switch_guest)
+        CHECK_EQ(rl_settings_declare(&k_console, 1), 1);
+    static const rl_control_decl ctl[] = { { "a", RL_CONTROL_BUTTON, "key:l,key:space,gamepad:east" },
+                                           { "b", RL_CONTROL_BUTTON, "key:k,gamepad:south" } };
+    static const rl_port_decl port = { "p1", "pad", 2, ctl };
+    rl_ports_reset();
+    rl_ports_declare(&port, 1);
+    char home[512];
+    const char *tmp = getenv("TMPDIR");
+    snprintf(home, sizeof home, "%s/rl_menu_%s_%d", tmp && *tmp ? tmp : "/tmp", home_tag, (int)getpid());
+    setenv("HOME", home, 1);
+    unsetenv("XDG_DATA_HOME");
+    rl_settings_test_all_layer(1);
+    rl_settings_set_app("rlmenutest");
+    rl_settings_set_game("gba-TEST");
+    rl_menu_set_host(&k_host);
+    rl_menu_set_game("Pocket Hero Adventure", "Nintendo Switch \u00b7 version 1.2.0", NULL, 0, 0);
+    rl_menu_view(1920, 1080, 0);
+    g_closed = -1;
+    g_restarts = 0;
+    g_action[0] = 0;
+}
+
+static void cleanup(void)
+{
+    char f[600];
+    if (rl_settings_game_file(f, sizeof f))
+        unlink(f);
+    if (rl_settings_all_file(f, sizeof f))
+        unlink(f);
+    rl_settings_test_all_layer(-1);
+    rl_menu_reset();
+    rl_settings_reset();
+}
+
+TEST(menu_pause_sheet_and_its_console_mode_switch_only_for_a_game_with_one)
+{
+    fresh(false, "pause");
+    rl_menu_open(RL_MENU_PAUSE, false);
+    look();
+    CHECK(!strcmp(g_title, "Paused"));
+    CHECK(find("Resume") == 0 && find("Settings") == 1 && find("Fullscreen") >= 0 && find("Leave game") >= 0);
+    CHECK(find("Switch to TV mode") < 0);
+    CHECK(!rl_menu_toggle_console_mode());
+    fresh(true, "pause2");
+    rl_menu_open(RL_MENU_PAUSE, false);
+    CHECK(find("Switch to TV mode") == 2);
+    rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK_EQ(rl_setting_enum("system.console_mode"), 1u);
+    CHECK_EQ(rl_menu_state(), RL_MENU_CLOSED);
+    CHECK(rl_menu_toggle_console_mode());
+    CHECK_EQ(rl_setting_enum("system.console_mode"), 0u);
+    cleanup();
+}
+
+TEST(menu_a_non_switch_game_lists_no_console_mode_row)
+{
+    fresh(false, "gba");
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    look();
+    CHECK(!strcmp(g_title, "Graphics"));
+    CHECK(find("Console mode") < 0);
+    CHECK(find("Vertical sync") >= 0 && find("Shader math") >= 0 && find("Frame limit") >= 0);
+    fresh(true, "sw");
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK(find("Console mode") >= 0);
+    cleanup();
+}
+
+TEST(menu_rows_follow_hosts_and_audiences_from_the_schema)
+{
+    fresh(false, "hosts");
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK(find("Fullscreen") >= 0 && find("Window size") >= 0 && find("Graphics card") < 0);
+    CHECK(find("GPU driver") < 0);
+    rl_menu_set_host_kind(RL_HOST_ANDROID, false);
+    CHECK(find("Fullscreen") < 0 && find("GPU driver") >= 0);
+    /* debug settings never show, advanced ones only on the Advanced page */
+    rl_menu_set_host_kind(RL_HOST_DESKTOP, true);
+    for (int p = 0; p < 12; p++) {
+        CHECK(find("Present trace") < 0 && find("RenderDoc capture") < 0 && find("Frame stats") < 0);
+        if (!strcmp(g_title, "Advanced"))
+            CHECK(find("Text entry panel") >= 0);
+        else
+            CHECK(find("Text entry panel") < 0);
+        rl_menu_nav(RL_MENU_NEXT);
+    }
+    cleanup();
+}
+
+TEST(menu_keyboard_and_controller_navigation_reach_every_page_and_choice)
+{
+    fresh(true, "nav");
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    look();
+    CHECK(!strcmp(g_title, "Graphics"));
+    /* Tab or R: the next page; Shift+Tab or L back */
+    rl_menu_nav(RL_MENU_NEXT);
+    look();
+    CHECK(!strcmp(g_title, "Picture"));
+    rl_menu_nav(RL_MENU_PREV);
+    look();
+    CHECK(!strcmp(g_title, "Graphics"));
+    /* down to Shader math, Enter opens its choices, down and Enter picks Fast */
+    int at = find("Shader math");
+    CHECK(at >= 0);
+    for (int i = 0; i < 20 && rl_menu_test_focus() != at; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    CHECK_EQ(rl_menu_test_focus(), at);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    look();
+    CHECK(!strcmp(g_title, "Shader math"));
+    int fast = find("Fast");
+    CHECK(find("Same as all games") >= 0 && fast >= 0);
+    for (int i = 0; i < 10 && rl_menu_test_focus() != fast; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK_EQ(rl_setting_enum("gpu.math"), 1u);
+    CHECK_EQ(rl_setting_source_of("gpu.math"), RL_SOURCE_GAME);
+    /* a setting that applies at the next start asks for a restart */
+    look();
+    CHECK(rl_menu_test_rows(g_title, sizeof g_title, g_rows, 64) > 0);
+    rl_menu_nav(RL_MENU_RIGHT);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK_EQ(g_restarts, 1);
+    /* Same as all games puts the game's own value away */
+    int same = find("Same as all games");
+    for (int i = 0; i < 10 && rl_menu_test_focus() != same; i++)
+        rl_menu_nav(RL_MENU_UP);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    rl_menu_nav(RL_MENU_BACK);
+    CHECK_EQ(rl_setting_source_of("gpu.math"), RL_SOURCE_DEFAULT);
+    /* the all-games default */
+    int def = find("Default for all games");
+    for (int i = 0; i < 10 && rl_menu_test_focus() != def; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    look();
+    CHECK(!strcmp(g_title, "Default for all games"));
+    fast = find("Fast");
+    for (int i = 0; i < 10 && rl_menu_test_focus() != fast; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    rl_menu_nav(RL_MENU_BACK);
+    CHECK_EQ(rl_setting_source_of("gpu.math"), RL_SOURCE_ALL_GAMES);
+    CHECK_EQ(rl_setting_enum("gpu.math"), 1u);
+    /* Esc or B: back to the choice, the page, the pages, then out */
+    rl_menu_nav(RL_MENU_BACK);
+    rl_menu_nav(RL_MENU_BACK);
+    rl_menu_nav(RL_MENU_BACK);
+    look();
+    CHECK(!strcmp(g_title, "Graphics"));
+    CHECK_EQ(rl_menu_test_focus(), -1);
+    rl_menu_nav(RL_MENU_DOWN);
+    look();
+    CHECK(!strcmp(g_title, "Picture"));
+    rl_menu_nav(RL_MENU_RIGHT);
+    CHECK(rl_menu_test_focus() >= 0);
+    rl_menu_nav(RL_MENU_BACK);
+    rl_menu_nav(RL_MENU_BACK);
+    CHECK_EQ(rl_menu_state(), RL_MENU_CLOSED);
+    CHECK_EQ(g_closed, RL_MENU_NEXT_RESUME);
+    cleanup();
+}
+
+TEST(menu_live_switches_sliders_and_rebinding)
+{
+    fresh(false, "live");
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    int fs = find("Fullscreen");
+    for (int i = 0; i < 20 && rl_menu_test_focus() != fs; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK(rl_setting_bool("video.fullscreen"));
+    CHECK_EQ(g_restarts, 0);
+    /* Sound: the volume slider moves with left and right */
+    while (strcmp(g_title, "Sound"))
+        rl_menu_nav(RL_MENU_NEXT), look();
+    int vol = find("Volume");
+    for (int i = 0; i < 10 && rl_menu_test_focus() != vol; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_nav(RL_MENU_LEFT);
+    rl_menu_nav(RL_MENU_LEFT);
+    CHECK_EQ(rl_setting_int("audio.volume"), 90);
+    /* Controls: a button asks for an input and adds it */
+    while (strcmp(g_title, "Controls"))
+        rl_menu_nav(RL_MENU_NEXT), look();
+    int a = find("A");
+    CHECK(a >= 0);
+    for (int i = 0; i < 10 && rl_menu_test_focus() != a; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK(rl_menu_capturing());
+    rl_menu_capture("key:f");
+    CHECK(!rl_menu_capturing());
+    CHECK(strstr(rl_setting_binding("bind.p1.a"), "key:f") != NULL);
+    CHECK(strstr(rl_setting_binding("bind.p1.a"), "key:l") != NULL);
+    cleanup();
+}
+
+TEST(menu_before_the_game_starts_has_no_next_start_and_starts_it)
+{
+    fresh(false, "launch");
+    rl_menu_open(RL_MENU_SETTINGS, true);
+    CHECK(rl_menu_launcher());
+    int at = find("Shader math");
+    for (int i = 0; i < 20 && rl_menu_test_focus() != at; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK_EQ(g_restarts, 0);
+    rl_menu_nav(RL_MENU_BACK);
+    rl_menu_nav(RL_MENU_BACK);
+    rl_menu_nav(RL_MENU_BACK);
+    CHECK_EQ(rl_menu_state(), RL_MENU_CLOSED);
+    CHECK_EQ(g_restarts, 1);
+    cleanup();
+}
+
+/** @brief With RELIFT_MENU_SHOTS=<dir>, writes what the menu shows now as <dir>/<name>.png (review). */
+static void shot(const char *name)
+{
+    const char *dir = getenv("RELIFT_MENU_SHOTS");
+    if (!dir || !*dir)
+        return;
+    uint32_t pw, ph;
+    int32_t d[4];
+    const uint8_t *px = rl_menu_pixels(&pw, &ph, d);
+    char path[600];
+    snprintf(path, sizeof path, "%s/%s.png", dir, name);
+    if (px)
+        rl_png_write_rgb(path, pw, ph, px, (size_t)pw * 4, false);
+}
+
+static bool drawn(uint32_t w, uint32_t h, float scale, int state, bool dark)
+{
+    rl_menu_view(w, h, scale);
+    rl_menu_set_dark(dark);
+    rl_menu_open(state, false);
+    uint32_t pw, ph;
+    int32_t d[4];
+    const uint8_t *px = rl_menu_pixels(&pw, &ph, d);
+    char name[96];
+    snprintf(name, sizeof name, "%s-%ux%u-%s", state == RL_MENU_PAUSE ? "pause" : "settings", w, h, dark ? "dark" : "light");
+    shot(name);
+    if (!px || pw != w || ph != h || d[2] != (int32_t)w)
+        return false;
+    /* opaque background on the settings screen, something drawn on the sheet */
+    size_t opaque = 0, n = (size_t)w * h;
+    for (size_t i = 0; i < n; i++)
+        opaque += px[i * 4 + 3] == 255;
+    return state == RL_MENU_SETTINGS ? opaque == n : opaque > 0;
+}
+
+TEST(menu_draws_at_every_size_in_both_themes)
+{
+    fresh(true, "draw");
+    CHECK(drawn(1920, 1080, 0, RL_MENU_SETTINGS, true));
+    CHECK(drawn(1920, 1080, 0, RL_MENU_SETTINGS, false));
+    CHECK(drawn(960, 540, 0, RL_MENU_SETTINGS, true));
+    CHECK(drawn(1920, 1080, 1.0f, RL_MENU_SETTINGS, true));
+    CHECK(drawn(1080, 2400, 1.0f, RL_MENU_SETTINGS, false));
+    CHECK(drawn(1920, 1080, 0, RL_MENU_PAUSE, true));
+    /* a phone shows the list of pages first */
+    rl_menu_view(1080, 2400, 1.0f);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    look();
+    CHECK(!strcmp(g_title, "Settings") && find("Graphics") >= 0 && find("About") >= 0);
+    cleanup();
+}

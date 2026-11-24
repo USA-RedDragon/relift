@@ -903,3 +903,20 @@ void rl_wu_draw(rl_wu_canvas *c, const rl_wu_scene *s, rl_wu_hits *hits)
     else
         draw_corner(&u, s, hits);
 }
+
+/* ---- text for the other screens drawn on this canvas (the settings screen) */
+
+float rl_wu_text_width(const char *s, float px, bool bold) { return s ? width_of(s, px, bold) : 0; }
+
+float rl_wu_text(rl_wu_canvas *c, float x, float top, float lh, const char *s, float px, bool bold, uint32_t rgb)
+{
+    ui u = { .c = c, .r = 1, .t = &k_dark, .dry = c == NULL };
+    return s ? text_line(&u, x, top, lh, s, px, bold, rgb) : 0;
+}
+
+float rl_wu_para(rl_wu_canvas *c, float x, float top, float width, float lh, float px, const char *s, bool bold,
+                 uint32_t rgb)
+{
+    ui u = { .c = c, .r = 1, .t = &k_dark, .dry = c == NULL };
+    return s && *s ? para1(&u, x, top, width, lh, px, s, bold, rgb) : 0;
+}

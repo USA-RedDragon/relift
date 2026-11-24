@@ -43,6 +43,8 @@ RL_RUNTIME_API int rl_app_is_game(void);
  * file gives the relift version, the game, the code mods built in and the build digest). Copies both.
  */
 RL_RUNTIME_API void rl_report_info(const char *key, const char *value);
+/** @brief The value rl_report_info last gave key, or NULL. */
+RL_RUNTIME_API const char *rl_report_info_value(const char *key);
 
 /**
  * @brief The title for the first of the locale tags (such as "ja", "en_GB.UTF-8", "zh-Hant-TW", or a language key
