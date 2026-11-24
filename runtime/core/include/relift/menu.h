@@ -157,6 +157,8 @@ RL_RUNTIME_API uint32_t rl_menu_test_rows(char *title, size_t title_size, char (
 RL_RUNTIME_API int rl_menu_test_next_start(const char *title);
 /** @brief Tests: the focused row's index in the content (-1 when the page list has the focus). */
 RL_RUNTIME_API int rl_menu_test_focus(void);
+/** @brief Tests: the hint lines the open pause sheet draws under its card (1 or 2; 0 with no keyboard; -1 when it is not open). */
+RL_RUNTIME_API int rl_menu_test_pause_hint_lines(void);
 /** @brief Tests: how many rows of the open page (sliders aside) would draw a value at the right edge; always 0. */
 RL_RUNTIME_API int rl_menu_test_values_at_right(void);
 /** @brief Tests: forgets everything. */

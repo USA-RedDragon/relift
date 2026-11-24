@@ -101,7 +101,8 @@ TEST(menu_pause_sheet_and_its_console_mode_switch_only_for_a_game_with_one)
     fresh(true, "pause2");
     rl_menu_open(RL_MENU_PAUSE, false);
     CHECK(find("Switch to TV mode") == 2);
-    rl_menu_nav(RL_MENU_DOWN);
+    /* it opens on Settings; one step down is the console mode */
+    CHECK_EQ(rl_menu_test_focus(), 1);
     rl_menu_nav(RL_MENU_DOWN);
     rl_menu_nav(RL_MENU_ACCEPT);
     CHECK_EQ(rl_setting_enum("system.console_mode"), 1u);
@@ -473,5 +474,20 @@ TEST(menu_no_row_places_its_value_at_the_right)
         pages++;
     } while (strcmp(g_title, first) && pages < 16);
     CHECK(pages > 3);
+    cleanup();
+}
+
+TEST(menu_pause_hints_sit_on_one_line_below_the_sheet_when_the_window_is_wide)
+{
+    fresh(false, "hints");
+    rl_menu_view(1920, 1080, 0);
+    rl_menu_open(RL_MENU_PAUSE, false);
+    CHECK_EQ(rl_menu_test_focus(), 1);
+    CHECK_EQ(rl_menu_test_pause_hint_lines(), 1);
+    rl_menu_view(1280, 720, 0);
+    CHECK_EQ(rl_menu_test_pause_hint_lines(), 1);
+    /* a narrow window wraps them to two lines */
+    rl_menu_view(600, 1200, 1.0f);
+    CHECK_EQ(rl_menu_test_pause_hint_lines(), 2);
     cleanup();
 }
