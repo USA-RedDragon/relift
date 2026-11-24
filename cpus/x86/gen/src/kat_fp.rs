@@ -30,7 +30,11 @@ const RUNNER_MEM: usize = 1024;
 /// The bytes of the data page given and compared for class `class`: an
 /// FXSAVE image at [`OPERAND`] for `sse-state`.
 pub fn mem_len(class: &str) -> usize {
-    if class == "sse-state" { 576 } else { 64 }
+    match class {
+        "sse-state" => 576,
+        "x87-ldst" => 128,
+        _ => 64,
+    }
 }
 /// ESP on entry.
 const ESP: u32 = MEM_BASE + 0xF0;
@@ -503,13 +507,13 @@ pub fn forms(class: &str) -> Option<Vec<Form>> {
                 bytes: vec![0xDF, 0xE0],
                 imm: 0,
             });
-            for reg in [0u8, 2, 3, 5, 7] {
+            for reg in [0u8, 2, 3, 4, 5, 6, 7] {
                 mm(&[], &[0xD9], reg, 0, &mut f);
             }
             for reg in [0u8, 1, 2, 3, 5, 7] {
                 mm(&[], &[0xDB], reg, 0, &mut f);
             }
-            for reg in [0u8, 1, 2, 3, 7] {
+            for reg in [0u8, 1, 2, 3, 4, 6, 7] {
                 mm(&[], &[0xDD], reg, 0, &mut f);
             }
             for reg in [0u8, 1, 2, 3, 5, 7] {
@@ -523,6 +527,8 @@ pub fn forms(class: &str) -> Option<Vec<Form>> {
                     imm: 0,
                 });
             }
+            mm(&[], &[0xDF], 4, 0, &mut f);
+            mm(&[], &[0xDF], 6, 0, &mut f);
         }
         "x87-cmp" => {
             for (op, regs) in [
@@ -678,6 +684,7 @@ fn x87_mem(code: &[u8]) -> i32 {
         (0xDB, 5 | 7) => 80,
         (0xDA | 0xDB, _) => -32,
         (0xDF, 5 | 7) => -64,
+        (0xDF, 4) => 1,
         (0xDE | 0xDF, _) => -16,
         _ => 0,
     }
@@ -814,6 +821,22 @@ pub fn run(
                     -16 => u128::from(rng.value() as u16),
                     -32 => u128::from(rng.value()),
                     -64 => u128::from(rng.value()) | u128::from(rng.value()) << 32,
+                    1 => {
+                        let mut v = 0u128;
+                        for k in 0..18 {
+                            let d = if rng.next().is_multiple_of(16) { rng.u32() % 16 } else { rng.u32() % 10 };
+                            v |= u128::from(d) << (4 * k);
+                        }
+                        if rng.next().is_multiple_of(3) {
+                            v &= (1u128 << (4 * (rng.u32() % 18))) - 1;
+                        }
+                        let sign = match rng.next() % 4 {
+                            0 => u128::from(rng.u32() as u8),
+                            1 => 0x80,
+                            _ => 0,
+                        };
+                        v | sign << 72
+                    }
                     _ => rng.vec(),
                 };
                 mem[o..o + 16].copy_from_slice(&v.to_le_bytes());

@@ -966,7 +966,7 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
             let gd = g.gd();
             if n > 128 {
                 // An x87 environment or state image: 128-bit parts and the
-                // rest, high first as a wide value holds them.
+                // rest, low first as a wide value holds them.
                 let mut parts = Vec::new();
                 let mut off = 0u32;
                 while off < n {
@@ -979,7 +979,6 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
                     parts.push(g.dy(K::Bits(w), format!("st.load(b, a{o}, {w}, {gd})")));
                     off += w;
                 }
-                parts.reverse();
                 return Ok(Some(V::Wide(Rc::new(parts))));
             }
             g.dy(K::Bits(n), format!("st.load(b, {at}, {n}, {gd})"))
@@ -991,9 +990,10 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
             let gd = g.gd();
             if let V::Wide(parts) = &v {
                 // Over 128 bits (an x87 environment or state image): the
-                // parts, low first, each at its byte offset.
+                // parts, low first as a wide value holds them, each at its
+                // byte offset.
                 let mut off = 0u32;
-                for p in parts.iter().rev() {
+                for p in parts.iter() {
                     let w = p
                         .width()
                         .ok_or_else(|| relift_sail::eval::err("wide part"))?;
