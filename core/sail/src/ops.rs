@@ -825,12 +825,18 @@ impl<C: Cpu> Gen<'_, C> {
         Ok(self.dy(K::Bits(w), format!("b.bin(BinOp::{op}, {x}, {s})")))
     }
 
-    /// `a` repeated `n` times.
+    /// `a` repeated `n` times; one bit repeated is its sign extension.
     pub fn replicate(&mut self, a: &V, n: u32) -> R<V> {
         let a = self.bitify(a)?;
         let w = a.width().ok_or_else(|| crate::eval::err("replicate"))?;
         if n == 0 {
             return fail("replicate zero times");
+        }
+        if w == 1 && n > 1 {
+            if n > 128 {
+                return fail("replicate above 128 bits");
+            }
+            return self.extend(&a, n, true);
         }
         let mut out = a.clone();
         for _ in 1..n {
