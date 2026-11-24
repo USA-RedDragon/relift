@@ -64,6 +64,7 @@ const LINUX_LAYERS: Layers = Layers {
     cache: "linux-runtime",
     cx16: true,
     share_lifted: true,
+    skip: &["guests/linux/arch_i386.c", "guests/linux/vdso_i386.c"],
     ..Layers::BASE
 };
 
@@ -711,4 +712,24 @@ pub fn run(settings: &Settings, args: &[String], ui: &mut Ui) -> Result<i32, Box
     let built = build(settings, false, None, ui)?;
     let status = relift_proc::command(&built.exe).args(args).status()?;
     Ok(status.code().unwrap_or(128))
+}
+
+#[cfg(test)]
+mod layer_tests {
+    use super::*;
+
+    #[test]
+    fn the_aarch64_build_skips_the_i386_files_and_they_exist() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
+        for s in LINUX_LAYERS.skip {
+            assert!(root.join(s).is_file(), "{s}");
+        }
+        assert!(LINUX_LAYERS.skip.iter().any(|s| s.ends_with("arch_i386.c")));
+        assert!(
+            !LINUX_LAYERS
+                .skip
+                .iter()
+                .any(|s| s.ends_with("arch_arm64.c"))
+        );
+    }
 }
