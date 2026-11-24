@@ -286,4 +286,15 @@ RL_RUNTIME_API __attribute__((cold)) int rl_undefined(rl_ctx *c, uint8_t *mem, u
  */
 RL_RUNTIME_API uint32_t rl_x86_load_seg(rl_ctx *c, unsigned seg, uint16_t sel);
 
+/**
+ * @brief The string instruction spec (kind | rep << 4 | size << 8, with kind
+ * 0 MOVS, 1 STOS, 2 LODS, 3 CMPS, 4 SCAS and rep 0 none, 1 F3, 2 F2) with the
+ * pointers and the count of the lifted block, the intrinsic x86.str: runs all
+ * the iterations, byte by byte in the order the CPU does (overlapping copies
+ * included), stops a REPE or REPNE compare as the CPU does, sets the flags
+ * of the last compare and EAX of LODS, and returns how many iterations ran
+ * (the block moves ESI, EDI and ECX by it).
+ */
+RL_RUNTIME_API uint32_t rl_x86_str(rl_ctx *c, uint8_t *mem, uint32_t spec, uint32_t esi, uint32_t edi, uint32_t ecx);
+
 #endif

@@ -360,3 +360,79 @@ int rl_x86_guard_trap(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc)
     c->pc = (uint32_t)pc;
     return rl_x86_trap(c, mem, code);
 }
+
+/** @brief Reads size (1, 2 or 4) bytes of guest memory at a, little-endian. */
+static uint32_t str_ld(const uint8_t *mem, uint32_t a, unsigned size)
+{
+    uint32_t v = 0;
+    memcpy(&v, mem + a, size);
+    return v;
+}
+
+/** @brief Sets the flags of `x - y` at size bytes, as CMP does. */
+static void str_cmp_flags(rl_ctx *c, uint32_t x, uint32_t y, unsigned size)
+{
+    unsigned bits = 8 * size;
+    uint32_t m = bits == 32 ? 0xffffffffu : (1u << bits) - 1u;
+    uint32_t r = (x - y) & m;
+    uint32_t sign = 1u << (bits - 1);
+    c->cf = (x & m) < (y & m);
+    c->zf = r == 0;
+    c->sf = (r & sign) != 0;
+    c->of = (((x ^ y) & (x ^ r)) & sign) != 0;
+    c->af = ((x ^ y ^ r) & 0x10u) != 0;
+    c->pf = (__builtin_popcount(r & 0xffu) & 1) == 0;
+}
+
+uint32_t rl_x86_str(rl_ctx *c, uint8_t *mem, uint32_t spec, uint32_t esi, uint32_t edi, uint32_t ecx)
+{
+    unsigned kind = spec & 15u, rep = (spec >> 4) & 15u, size = (spec >> 8) & 15u;
+    uint32_t step = c->df ? (uint32_t)-(int32_t)size : size;
+    uint32_t count = rep ? ecx : 1;
+    uint32_t done = 0;
+    while (done < count) {
+        done++;
+        switch (kind) {
+        case 0: {
+            uint32_t v = str_ld(mem, esi, size);
+            memcpy(mem + edi, &v, size);
+            esi += step;
+            edi += step;
+            break;
+        }
+        case 1:
+            memcpy(mem + edi, &c->r[0], size);
+            edi += step;
+            break;
+        case 2: {
+            uint32_t v = str_ld(mem, esi, size);
+            if (size == 4)
+                c->r[0] = v;
+            else if (size == 2)
+                c->r[0] = (c->r[0] & 0xffff0000u) | v;
+            else
+                c->r[0] = (c->r[0] & 0xffffff00u) | v;
+            esi += step;
+            break;
+        }
+        case 3: {
+            uint32_t x = str_ld(mem, esi, size), y = str_ld(mem, edi, size);
+            str_cmp_flags(c, x, y, size);
+            esi += step;
+            edi += step;
+            break;
+        }
+        default: {
+            uint32_t y = str_ld(mem, edi, size);
+            str_cmp_flags(c, c->r[0], y, size);
+            edi += step;
+            break;
+        }
+        }
+        if (kind >= 3 && rep == 1 && !c->zf)
+            break;
+        if (kind >= 3 && rep == 2 && c->zf)
+            break;
+    }
+    return done;
+}
