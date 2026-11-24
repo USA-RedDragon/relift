@@ -1067,7 +1067,7 @@ the binary that discovery missed still takes the paths above. Design:
   compares its bytes at each entry. Host protection of a code page is only
   ever set from the policy (`rl_vm_host_reapply`), so a watch racing the
   hook ends as the flags say. [verified: core_tests codewatch_*]
-- **The engine** (`core/rtcode`, linked as `guests/linux/rtcode`). A miss on
+- **The engine** (`core/rtcode`, linked as `cpus/rtcode`). A miss on
   run-time code (`rl_rtcode_miss`, from the CPU layer's miss entries) runs
   the code through the IR interpreter: traces of instructions lifted at run
   time by the build's own frontend, cached per start address and checked

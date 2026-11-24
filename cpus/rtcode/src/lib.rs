@@ -1,5 +1,5 @@
-//! The run-time code engine of a Linux program (docs/abi.md section 6.1)
-//! behind a C ABI: `relift-rtcode` over the program's CPU frontend, with
+//! The run-time code engine of a program (docs/abi.md section 6.1), for any
+//! guest, behind a C ABI: `relift-rtcode` over the program's CPU frontend, with
 //! the runtime's C entries as its [`Host`]. The runtime calls
 //! [`rl_rtcode_run`] from its dispatch miss path once the program's
 //! generated code registered it (`rl_rtcode_set_engine`); the build
@@ -30,8 +30,8 @@ const MAX_LEN: usize = 4;
 #[cfg(feature = "x86")]
 const MAX_LEN: usize = 15;
 
-/// The CPU the program was lifted for: the Linux guest's
-/// (`relift_linux::cpu`), a Cortex-A57 with 39 address bits.
+/// The CPU the program was lifted for: a Cortex-A57 with 39 address bits,
+/// the Linux guest's (`relift_linux::cpu`) and the Switch's.
 #[cfg(feature = "arm64")]
 fn frontend() -> Cpu {
     use relift_cpu_arm64::cpu::{Cpu as A64, Va};
