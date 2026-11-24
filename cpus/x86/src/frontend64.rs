@@ -104,6 +104,9 @@ impl Frontend for X64 {
             r if (regs::ST0.0..regs::FCW.0).contains(&r.0) => {
                 format!("c->st[{}]", base(regs::ST0))
             }
+            r if (regs::YMMH0.0..regs::YMMH0.0 + 16).contains(&r.0) => {
+                format!("c->ymmh[{}]", base(regs::YMMH0))
+            }
             regs::IF => "c->if_".into(),
             _ => format!("c->{}", regs::DECLS[reg.index()].name),
         })
@@ -119,6 +122,10 @@ impl Frontend for X64 {
             (STRV, [spec, rsi, rdi, n, rax, df]) => format!(
                 "rl_x64_strv(mem, (uint32_t)({spec}), (uint64_t)({rsi}), (uint64_t)({rdi}), (uint64_t)({n}), (uint64_t)({rax}), (uint64_t)({df}))"
             ),
+            (n, a) if crate::lift::fp::by_name(n).is_some_and(|f| f.args + 1 == a.len()) => {
+                let a: Vec<String> = a.iter().map(|x| format!("(rl_u128)({x})")).collect();
+                format!("rl_x86_{}({})", &n[4..], a.join(", "))
+            }
             _ => return None,
         })
     }

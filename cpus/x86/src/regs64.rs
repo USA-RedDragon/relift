@@ -16,7 +16,7 @@ const fn d(name: &'static str, width: Width) -> RegDecl {
 const W80: Width = Width::new(80);
 
 /// The slots: name and width.
-pub static DECLS: [RegDecl; 72] = [
+pub static DECLS: [RegDecl; 88] = [
     d("rax", Width::W64),
     d("rcx", Width::W64),
     d("rdx", Width::W64),
@@ -89,6 +89,22 @@ pub static DECLS: [RegDecl; 72] = [
     d("nt", Width::W1),
     d("iopl", Width::new(2)),
     d("if", Width::W1),
+    d("ymmh0", Width::W128),
+    d("ymmh1", Width::W128),
+    d("ymmh2", Width::W128),
+    d("ymmh3", Width::W128),
+    d("ymmh4", Width::W128),
+    d("ymmh5", Width::W128),
+    d("ymmh6", Width::W128),
+    d("ymmh7", Width::W128),
+    d("ymmh8", Width::W128),
+    d("ymmh9", Width::W128),
+    d("ymmh10", Width::W128),
+    d("ymmh11", Width::W128),
+    d("ymmh12", Width::W128),
+    d("ymmh13", Width::W128),
+    d("ymmh14", Width::W128),
+    d("ymmh15", Width::W128),
 ];
 
 /// The first general-purpose register, RAX; register `n` of the encoding
@@ -209,6 +225,14 @@ pub fn xmm(n: u32) -> Reg {
     Reg(XMM0.0 + n as u16)
 }
 
+/// Bits 255 to 128 of YMM0; those of YMM `n` are `Reg(YMMH0.0 + n)`.
+pub const YMMH0: Reg = Reg(72);
+
+/// Bits 255 to 128 of YMM `n` (0 to 15).
+pub fn ymmh(n: u32) -> Reg {
+    Reg(YMMH0.0 + n as u16)
+}
+
 /// Physical x87 register `n` (0 to 7).
 pub fn st(n: u32) -> Reg {
     Reg(ST0.0 + n as u16)
@@ -237,6 +261,8 @@ mod tests {
             (FDS, "fds"),
             (MMX_LAST, "mmx_last"),
             (IF, "if"),
+            (YMMH0, "ymmh0"),
+            (ymmh(15), "ymmh15"),
         ];
         for (r, n) in names {
             assert_eq!(DECLS[r.index()].name, n);

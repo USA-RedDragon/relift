@@ -39,6 +39,8 @@
 #define RL_X64_INT_BASE 0x200u
 /** @brief The trap code of `syscall` (relift-cpu-x86 TRAP_SYSCALL): RIP is after the instruction. */
 #define RL_X64_TRAP_SYSCALL 0x301u
+/** @brief The guard code of a floating-point instruction run with an exception unmasked (relift-cpu-x86 TRAP_FP_UNMASKED), which relift does not lift yet. */
+#define RL_X64_TRAP_FP_UNMASKED 0x302u
 
 /** @brief MXCSR after reset and as Linux starts a process: all exceptions masked, round to nearest. */
 #define RL_X64_MXCSR_DEFAULT 0x1F80u
@@ -325,5 +327,43 @@ RL_RUNTIME_API uint64_t rl_x64_str(uint8_t *mem, uint32_t spec, uint64_t rsi, ui
  * SCAS (0 when n is 0, which the block does not use).
  */
 RL_RUNTIME_API uint64_t rl_x64_strv(uint8_t *mem, uint32_t spec, uint64_t rsi, uint64_t rdi, uint64_t n, uint64_t rax, uint64_t df);
+
+/** @name Floating-point operations (runtime/cpus/x86/fp.c, relift-cpu-x86 lift/fp.rs), shared with IA-32 code: the operands and the control register, each zero-extended; the result in the low bits, the exception flags at bit 96. */
+/** @{ */
+rl_u128 rl_x86_f32_add(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f32_sub(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f32_mul(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f32_div(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f32_sqrt(rl_u128, rl_u128);
+rl_u128 rl_x86_f32_min(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f32_max(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f64_add(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f64_sub(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f64_mul(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f64_div(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f64_sqrt(rl_u128, rl_u128);
+rl_u128 rl_x86_f64_min(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f64_max(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f32_compare(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f64_compare(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f32_compare_s(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f64_compare_s(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_int32_to_f32(rl_u128, rl_u128);
+rl_u128 rl_x86_int32_to_f64(rl_u128, rl_u128);
+rl_u128 rl_x86_int64_to_f32(rl_u128, rl_u128);
+rl_u128 rl_x86_int64_to_f64(rl_u128, rl_u128);
+rl_u128 rl_x86_f32_to_int32(rl_u128, rl_u128);
+rl_u128 rl_x86_f32_to_int64(rl_u128, rl_u128);
+rl_u128 rl_x86_f64_to_int32(rl_u128, rl_u128);
+rl_u128 rl_x86_f64_to_int64(rl_u128, rl_u128);
+rl_u128 rl_x86_f32_to_int32_trunc(rl_u128, rl_u128);
+rl_u128 rl_x86_f32_to_int64_trunc(rl_u128, rl_u128);
+rl_u128 rl_x86_f64_to_int32_trunc(rl_u128, rl_u128);
+rl_u128 rl_x86_f64_to_int64_trunc(rl_u128, rl_u128);
+rl_u128 rl_x86_f32_to_f64(rl_u128, rl_u128);
+rl_u128 rl_x86_f64_to_f32(rl_u128, rl_u128);
+rl_u128 rl_x86_f32_round(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f64_round(rl_u128, rl_u128, rl_u128);
+/** @} */
 
 #endif

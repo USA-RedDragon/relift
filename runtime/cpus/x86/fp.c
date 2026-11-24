@@ -1,0 +1,577 @@
+/**
+ * @file fp.c
+ * @brief The floating-point operations of lifted IA-32 code (relift-cpu-x86
+ * cpus/x86/src/lift/fp.rs): the Sail model's FP externs, computed on Berkeley
+ * SoftFloat 3e (third_party/softfloat3e, BSD-3-Clause) with its 8086-SSE
+ * specialization and the x86 rules SoftFloat does not have: MXCSR rounding,
+ * DAZ and FTZ, the denormal-operand flag, MINSS and MAXSS, and the integer
+ * indefinite.
+ *
+ * Every function takes its operands and last the control register, each
+ * zero-extended to 128 bits, and gives the result in the low bits and the
+ * exception flags (IE DE ZE OE UE PE, MXCSR order) at bit 96. The checks are
+ * the native known answers of cpus/x86/tests/kat-fp run as emitted C
+ * (relift/tests/emit_x86_fp.rs).
+ */
+#include <relift/x86/abi.h>
+
+#include "../../third_party/softfloat3e/softfloat.c"
+
+#define FL_IE 0x01u
+#define FL_DE 0x02u
+#define FL_ZE 0x04u
+#define FL_OE 0x08u
+#define FL_UE 0x10u
+#define FL_PE 0x20u
+
+#define MX_DAZ 0x0040u
+#define MX_UM 0x0800u
+#define MX_FTZ 0x8000u
+
+/** @brief The x86 flags of SoftFloat's exception flags. */
+static unsigned x86_flags(uint_fast8_t f)
+{
+    return ((f & softfloat_flag_invalid) ? FL_IE : 0u) | ((f & softfloat_flag_infinite) ? FL_ZE : 0u) |
+           ((f & softfloat_flag_overflow) ? FL_OE : 0u) | ((f & softfloat_flag_underflow) ? FL_UE : 0u) |
+           ((f & softfloat_flag_inexact) ? FL_PE : 0u);
+}
+
+/** @brief SoftFloat's rounding mode of an x86 RC field. */
+static uint_fast8_t rounding(unsigned rc)
+{
+    static const uint_fast8_t m[4] = {softfloat_round_near_even, softfloat_round_min, softfloat_round_max,
+                                      softfloat_round_minMag};
+    return m[rc & 3u];
+}
+
+/** @brief Starts an SSE operation under MXCSR mx. */
+static void sse_begin(uint32_t mx)
+{
+    softfloat_roundingMode = rounding(mx >> 13);
+    softfloat_detectTininess = softfloat_tininess_afterRounding;
+    softfloat_exceptionFlags = 0;
+}
+
+static rl_u128 pack(uint64_t v, unsigned flags) { return (rl_u128)v | (rl_u128)flags << 96; }
+
+static bool is_den32(uint32_t a) { return (a & 0x7F800000u) == 0 && (a & 0x007FFFFFu) != 0; }
+static bool is_den64(uint64_t a)
+{
+    return (a & UINT64_C(0x7FF0000000000000)) == 0 && (a & UINT64_C(0x000FFFFFFFFFFFFF)) != 0;
+}
+static bool is_nan32(uint32_t a) { return (a & 0x7F800000u) == 0x7F800000u && (a & 0x007FFFFFu) != 0; }
+static bool is_nan64(uint64_t a)
+{
+    return (a & UINT64_C(0x7FF0000000000000)) == UINT64_C(0x7FF0000000000000) &&
+           (a & UINT64_C(0x000FFFFFFFFFFFFF)) != 0;
+}
+static bool is_snan32(uint32_t a) { return is_nan32(a) && !(a & 0x00400000u); }
+static bool is_snan64(uint64_t a) { return is_nan64(a) && !(a & UINT64_C(0x0008000000000000)); }
+
+/**
+ * @brief An SSE single-precision operand: zero with its sign under DAZ when
+ * denormal, else itself, noting a denormal operand in *de.
+ */
+static uint32_t in32(uint32_t a, uint32_t mx, bool *de)
+{
+    if (!is_den32(a))
+        return a;
+    if (mx & MX_DAZ)
+        return a & 0x80000000u;
+    *de = true;
+    return a;
+}
+
+static uint64_t in64(uint64_t a, uint32_t mx, bool *de)
+{
+    if (!is_den64(a))
+        return a;
+    if (mx & MX_DAZ)
+        return a & UINT64_C(0x8000000000000000);
+    *de = true;
+    return a;
+}
+
+/** @brief A single-precision result under FTZ, and its flags. */
+static rl_u128 out32(uint32_t r, uint32_t mx, bool de)
+{
+    unsigned fl = x86_flags(softfloat_exceptionFlags);
+    if ((mx & MX_FTZ) && (mx & MX_UM) && (is_den32(r) || (fl & FL_UE))) {
+        r &= 0x80000000u;
+        fl |= FL_UE | FL_PE;
+    }
+    if (de && !(fl & FL_IE))
+        fl |= FL_DE;
+    return pack(r, fl);
+}
+
+static rl_u128 out64(uint64_t r, uint32_t mx, bool de)
+{
+    unsigned fl = x86_flags(softfloat_exceptionFlags);
+    if ((mx & MX_FTZ) && (mx & MX_UM) && (is_den64(r) || (fl & FL_UE))) {
+        r &= UINT64_C(0x8000000000000000);
+        fl |= FL_UE | FL_PE;
+    }
+    if (de && !(fl & FL_IE))
+        fl |= FL_DE;
+    return pack(r, fl);
+}
+
+#define BIN32(name, op)                                                                                              \
+    rl_u128 rl_x86_##name(rl_u128 a, rl_u128 b, rl_u128 ctl)                                                         \
+    {                                                                                                                \
+        uint32_t mx = (uint32_t)ctl;                                                                                 \
+        bool de = false;                                                                                             \
+        float32_t x = {in32((uint32_t)a, mx, &de)}, y = {in32((uint32_t)b, mx, &de)};                                \
+        sse_begin(mx);                                                                                               \
+        float32_t r = op(x, y);                                                                                      \
+        if (is_nan32(x.v) || is_nan32(y.v))                                                                          \
+            de = false;                                                                                              \
+        return out32(r.v, mx, de);                                                                                   \
+    }
+
+#define BIN64(name, op)                                                                                              \
+    rl_u128 rl_x86_##name(rl_u128 a, rl_u128 b, rl_u128 ctl)                                                         \
+    {                                                                                                                \
+        uint32_t mx = (uint32_t)ctl;                                                                                 \
+        bool de = false;                                                                                             \
+        float64_t x = {in64((uint64_t)a, mx, &de)}, y = {in64((uint64_t)b, mx, &de)};                                \
+        sse_begin(mx);                                                                                               \
+        float64_t r = op(x, y);                                                                                      \
+        if (is_nan64(x.v) || is_nan64(y.v))                                                                          \
+            de = false;                                                                                              \
+        return out64(r.v, mx, de);                                                                                   \
+    }
+
+BIN32(f32_add, f32_add)
+BIN32(f32_sub, f32_sub)
+BIN32(f32_mul, f32_mul)
+BIN32(f32_div, f32_div)
+BIN64(f64_add, f64_add)
+BIN64(f64_sub, f64_sub)
+BIN64(f64_mul, f64_mul)
+BIN64(f64_div, f64_div)
+
+rl_u128 rl_x86_f32_sqrt(rl_u128 a, rl_u128 ctl)
+{
+    uint32_t mx = (uint32_t)ctl;
+    bool de = false;
+    float32_t x = {in32((uint32_t)a, mx, &de)};
+    sse_begin(mx);
+    float32_t r = f32_sqrt(x);
+    return out32(r.v, mx, de && !is_nan32(x.v));
+}
+
+rl_u128 rl_x86_f64_sqrt(rl_u128 a, rl_u128 ctl)
+{
+    uint32_t mx = (uint32_t)ctl;
+    bool de = false;
+    float64_t x = {in64((uint64_t)a, mx, &de)};
+    sse_begin(mx);
+    float64_t r = f64_sqrt(x);
+    return out64(r.v, mx, de && !is_nan64(x.v));
+}
+
+/**
+ * @brief MINSS and MAXSS: the first operand when it is less (greater), else
+ * the second, so a NaN in either or two zeros give the second; any NaN is
+ * invalid (a signaling compare).
+ */
+static rl_u128 minmax32(rl_u128 a, rl_u128 b, rl_u128 ctl, bool max)
+{
+    uint32_t mx = (uint32_t)ctl;
+    bool de = false;
+    float32_t x = {in32((uint32_t)a, mx, &de)}, y = {in32((uint32_t)b, mx, &de)};
+    sse_begin(mx);
+    bool first = max ? f32_lt(y, x) : f32_lt(x, y);
+    unsigned fl = x86_flags(softfloat_exceptionFlags);
+    if (de && !(fl & FL_IE))
+        fl |= FL_DE;
+    return pack(first ? x.v : y.v, fl);
+}
+
+static rl_u128 minmax64(rl_u128 a, rl_u128 b, rl_u128 ctl, bool max)
+{
+    uint32_t mx = (uint32_t)ctl;
+    bool de = false;
+    float64_t x = {in64((uint64_t)a, mx, &de)}, y = {in64((uint64_t)b, mx, &de)};
+    sse_begin(mx);
+    bool first = max ? f64_lt(y, x) : f64_lt(x, y);
+    unsigned fl = x86_flags(softfloat_exceptionFlags);
+    if (de && !(fl & FL_IE))
+        fl |= FL_DE;
+    return pack(first ? x.v : y.v, fl);
+}
+
+rl_u128 rl_x86_f32_min(rl_u128 a, rl_u128 b, rl_u128 ctl) { return minmax32(a, b, ctl, false); }
+rl_u128 rl_x86_f32_max(rl_u128 a, rl_u128 b, rl_u128 ctl) { return minmax32(a, b, ctl, true); }
+rl_u128 rl_x86_f64_min(rl_u128 a, rl_u128 b, rl_u128 ctl) { return minmax64(a, b, ctl, false); }
+rl_u128 rl_x86_f64_max(rl_u128 a, rl_u128 b, rl_u128 ctl) { return minmax64(a, b, ctl, true); }
+
+/** @brief The model's FPCompareResult: FP_GT, FP_LT, FP_EQ, FP_UNORDERED. */
+enum { CMP_GT, CMP_LT, CMP_EQ, CMP_UN };
+
+static rl_u128 cmp32(rl_u128 a, rl_u128 b, rl_u128 ctl, bool signals)
+{
+    uint32_t mx = (uint32_t)ctl;
+    bool de = false;
+    float32_t x = {in32((uint32_t)a, mx, &de)}, y = {in32((uint32_t)b, mx, &de)};
+    if (is_nan32(x.v) || is_nan32(y.v)) {
+        bool ie = signals || is_snan32(x.v) || is_snan32(y.v);
+        return pack(CMP_UN, ie ? FL_IE : 0u);
+    }
+    sse_begin(mx);
+    unsigned r = f32_eq(x, y) ? CMP_EQ : f32_lt_quiet(x, y) ? CMP_LT : CMP_GT;
+    return pack(r, de ? FL_DE : 0u);
+}
+
+static rl_u128 cmp64(rl_u128 a, rl_u128 b, rl_u128 ctl, bool signals)
+{
+    uint32_t mx = (uint32_t)ctl;
+    bool de = false;
+    float64_t x = {in64((uint64_t)a, mx, &de)}, y = {in64((uint64_t)b, mx, &de)};
+    if (is_nan64(x.v) || is_nan64(y.v)) {
+        bool ie = signals || is_snan64(x.v) || is_snan64(y.v);
+        return pack(CMP_UN, ie ? FL_IE : 0u);
+    }
+    sse_begin(mx);
+    unsigned r = f64_eq(x, y) ? CMP_EQ : f64_lt_quiet(x, y) ? CMP_LT : CMP_GT;
+    return pack(r, de ? FL_DE : 0u);
+}
+
+rl_u128 rl_x86_f32_compare(rl_u128 a, rl_u128 b, rl_u128 ctl) { return cmp32(a, b, ctl, false); }
+rl_u128 rl_x86_f64_compare(rl_u128 a, rl_u128 b, rl_u128 ctl) { return cmp64(a, b, ctl, false); }
+rl_u128 rl_x86_f32_compare_s(rl_u128 a, rl_u128 b, rl_u128 ctl) { return cmp32(a, b, ctl, true); }
+rl_u128 rl_x86_f64_compare_s(rl_u128 a, rl_u128 b, rl_u128 ctl) { return cmp64(a, b, ctl, true); }
+
+rl_u128 rl_x86_int32_to_f32(rl_u128 a, rl_u128 ctl)
+{
+    sse_begin((uint32_t)ctl);
+    float32_t r = i32_to_f32((int32_t)(uint32_t)a);
+    return pack(r.v, x86_flags(softfloat_exceptionFlags));
+}
+
+rl_u128 rl_x86_int32_to_f64(rl_u128 a, rl_u128 ctl)
+{
+    sse_begin((uint32_t)ctl);
+    float64_t r = i32_to_f64((int32_t)(uint32_t)a);
+    return pack(r.v, x86_flags(softfloat_exceptionFlags));
+}
+
+rl_u128 rl_x86_int64_to_f32(rl_u128 a, rl_u128 ctl)
+{
+    sse_begin((uint32_t)ctl);
+    float32_t r = i64_to_f32((int64_t)(uint64_t)a);
+    return pack(r.v, x86_flags(softfloat_exceptionFlags));
+}
+
+rl_u128 rl_x86_int64_to_f64(rl_u128 a, rl_u128 ctl)
+{
+    sse_begin((uint32_t)ctl);
+    float64_t r = i64_to_f64((int64_t)(uint64_t)a);
+    return pack(r.v, x86_flags(softfloat_exceptionFlags));
+}
+
+#define TOINT(name, ft, in, conv, ity, mask)                                                                         \
+    rl_u128 rl_x86_##name(rl_u128 a, rl_u128 ctl)                                                                    \
+    {                                                                                                                \
+        uint32_t mx = (uint32_t)ctl;                                                                                 \
+        bool de = false;                                                                                             \
+        ft x = {in(a, mx, &de)};                                                                                     \
+        sse_begin(mx);                                                                                               \
+        ity r = conv;                                                                                                \
+        return pack((uint64_t)r & (mask), x86_flags(softfloat_exceptionFlags));                                     \
+    }
+
+#define IN32(a, mx, de) in32((uint32_t)(a), mx, de)
+#define IN64(a, mx, de) in64((uint64_t)(a), mx, de)
+
+TOINT(f32_to_int32, float32_t, IN32, f32_to_i32(x, softfloat_roundingMode, true), int_fast32_t, 0xFFFFFFFFu)
+TOINT(f32_to_int64, float32_t, IN32, f32_to_i64(x, softfloat_roundingMode, true), int_fast64_t, ~UINT64_C(0))
+TOINT(f64_to_int32, float64_t, IN64, f64_to_i32(x, softfloat_roundingMode, true), int_fast32_t, 0xFFFFFFFFu)
+TOINT(f64_to_int64, float64_t, IN64, f64_to_i64(x, softfloat_roundingMode, true), int_fast64_t, ~UINT64_C(0))
+TOINT(f32_to_int32_trunc, float32_t, IN32, f32_to_i32_r_minMag(x, true), int_fast32_t, 0xFFFFFFFFu)
+TOINT(f32_to_int64_trunc, float32_t, IN32, f32_to_i64_r_minMag(x, true), int_fast64_t, ~UINT64_C(0))
+TOINT(f64_to_int32_trunc, float64_t, IN64, f64_to_i32_r_minMag(x, true), int_fast32_t, 0xFFFFFFFFu)
+TOINT(f64_to_int64_trunc, float64_t, IN64, f64_to_i64_r_minMag(x, true), int_fast64_t, ~UINT64_C(0))
+
+rl_u128 rl_x86_f32_to_f64(rl_u128 a, rl_u128 ctl)
+{
+    uint32_t mx = (uint32_t)ctl;
+    bool de = false;
+    float32_t x = {in32((uint32_t)a, mx, &de)};
+    sse_begin(mx);
+    float64_t r = f32_to_f64(x);
+    unsigned fl = x86_flags(softfloat_exceptionFlags);
+    if (de && !is_nan32(x.v))
+        fl |= FL_DE;
+    return pack(r.v, fl);
+}
+
+rl_u128 rl_x86_f64_to_f32(rl_u128 a, rl_u128 ctl)
+{
+    uint32_t mx = (uint32_t)ctl;
+    bool de = false;
+    float64_t x = {in64((uint64_t)a, mx, &de)};
+    sse_begin(mx);
+    float32_t r = f64_to_f32(x);
+    return out32(r.v, mx, de && !is_nan64(x.v));
+}
+
+/**
+ * @brief ROUNDSS and ROUNDSD: imm bits 1:0 the rounding, bit 2 MXCSR.RC
+ * instead, bit 3 no precision flag.
+ */
+rl_u128 rl_x86_f32_round(rl_u128 a, rl_u128 imm, rl_u128 ctl)
+{
+    uint32_t mx = (uint32_t)ctl;
+    unsigned i = (unsigned)imm;
+    bool de = false;
+    float32_t x = {in32((uint32_t)a, mx, &de)};
+    sse_begin(mx);
+    uint_fast8_t m = (i & 4u) ? rounding(mx >> 13) : rounding(i);
+    float32_t r = f32_roundToInt(x, m, !(i & 8u));
+    return pack(r.v, x86_flags(softfloat_exceptionFlags));
+}
+
+rl_u128 rl_x86_f64_round(rl_u128 a, rl_u128 imm, rl_u128 ctl)
+{
+    uint32_t mx = (uint32_t)ctl;
+    unsigned i = (unsigned)imm;
+    bool de = false;
+    float64_t x = {in64((uint64_t)a, mx, &de)};
+    sse_begin(mx);
+    uint_fast8_t m = (i & 4u) ? rounding(mx >> 13) : rounding(i);
+    float64_t r = f64_roundToInt(x, m, !(i & 8u));
+    return pack(r.v, x86_flags(softfloat_exceptionFlags));
+}
+
+/* x87: the operands and results are 80-bit values in the low bits (bits 63
+ * to 0 the significand with its explicit integer bit, 78 to 64 the
+ * exponent, 79 the sign); the control word gives the rounding (RC) and, for
+ * the arithmetic, the precision (PC). C1 (bit 102 of the result) is set
+ * when the result was rounded up in magnitude. */
+
+#define C1_BIT ((rl_u128)1 << 102)
+#define X87_INDEFINITE ((rl_u128)0xFFFFu << 64 | (rl_u128)UINT64_C(0xC000000000000000))
+
+static extFloat80_t f80_of(rl_u128 a)
+{
+    extFloat80_t x;
+    x.signif = (uint64_t)a;
+    x.signExp = (uint16_t)(a >> 64);
+    return x;
+}
+
+static rl_u128 f80_bits(extFloat80_t x) { return (rl_u128)x.signExp << 64 | x.signif; }
+
+/** @brief An unsupported encoding: an exponent other than 0 without the integer bit. */
+static bool f80_unsupported(extFloat80_t x) { return (x.signExp & 0x7FFF) != 0 && !(x.signif >> 63); }
+static bool f80_denormal(extFloat80_t x) { return (x.signExp & 0x7FFF) == 0 && x.signif != 0; }
+static bool f80_nan(extFloat80_t x) { return (x.signExp & 0x7FFF) == 0x7FFF && (x.signif << 1) != 0 && (x.signif >> 63); }
+static bool f80_snan(extFloat80_t x) { return f80_nan(x) && !(x.signif >> 62 & 1); }
+
+static void x87_begin(uint16_t cw, bool precision)
+{
+    static const uint_fast8_t pc[4] = {32, 80, 64, 80};
+    softfloat_roundingMode = rounding(cw >> 10);
+    extF80_roundingPrecision = precision ? pc[cw >> 8 & 3] : 80;
+    softfloat_detectTininess = softfloat_tininess_afterRounding;
+    softfloat_exceptionFlags = 0;
+}
+
+/** @brief Whether |a| > |b| for two finite or infinite 80-bit values. */
+static bool f80_mag_gt(extFloat80_t a, extFloat80_t b)
+{
+    uint16_t ea = a.signExp & 0x7FFF, eb = b.signExp & 0x7FFF;
+    return ea != eb ? ea > eb : a.signif > b.signif;
+}
+
+typedef extFloat80_t (*f80_bin)(extFloat80_t, extFloat80_t);
+
+/** @brief An x87 arithmetic operation on a and b (b ignored for a unary one); DE as the Zen 4 gives it: not with an invalid operation, a division by zero or a NaN operand. */
+static rl_u128 x87_arith(rl_u128 a, rl_u128 b, rl_u128 ctl, f80_bin op2, extFloat80_t (*op1)(extFloat80_t))
+{
+    uint16_t cw = (uint16_t)ctl;
+    extFloat80_t x = f80_of(a), y = f80_of(b);
+    if (f80_unsupported(x) || (op2 && f80_unsupported(y)))
+        return X87_INDEFINITE | (rl_u128)FL_IE << 96;
+    bool de = (f80_denormal(x) || (op2 && f80_denormal(y))) && !f80_nan(x) && !(op2 && f80_nan(y));
+    x87_begin(cw, true);
+    extFloat80_t r = op2 ? op2(x, y) : op1(x);
+    unsigned fl = x86_flags(softfloat_exceptionFlags);
+    rl_u128 c1 = 0;
+    if (fl & FL_PE) {
+        softfloat_roundingMode = softfloat_round_minMag;
+        extFloat80_t t = op2 ? op2(x, y) : op1(x);
+        if (f80_mag_gt(r, t))
+            c1 = C1_BIT;
+    }
+    if (de && !(fl & (FL_IE | FL_ZE)))
+        fl |= FL_DE;
+    return f80_bits(r) | (rl_u128)fl << 96 | c1;
+}
+
+rl_u128 rl_x86_f80_add(rl_u128 a, rl_u128 b, rl_u128 ctl) { return x87_arith(a, b, ctl, extF80_add, NULL); }
+rl_u128 rl_x86_f80_sub(rl_u128 a, rl_u128 b, rl_u128 ctl) { return x87_arith(a, b, ctl, extF80_sub, NULL); }
+rl_u128 rl_x86_f80_mul(rl_u128 a, rl_u128 b, rl_u128 ctl) { return x87_arith(a, b, ctl, extF80_mul, NULL); }
+rl_u128 rl_x86_f80_div(rl_u128 a, rl_u128 b, rl_u128 ctl) { return x87_arith(a, b, ctl, extF80_div, NULL); }
+rl_u128 rl_x86_f80_sqrt(rl_u128 a, rl_u128 ctl) { return x87_arith(a, 0, ctl, NULL, extF80_sqrt); }
+
+static extFloat80_t round_int(extFloat80_t x) { return extF80_roundToInt(x, softfloat_roundingMode, true); }
+
+/** @brief FRNDINT: to an integer by RC, without precision control. */
+rl_u128 rl_x86_f80_round(rl_u128 a, rl_u128 ctl)
+{
+    uint16_t cw = (uint16_t)ctl;
+    extFloat80_t x = f80_of(a);
+    if (f80_unsupported(x))
+        return X87_INDEFINITE | (rl_u128)FL_IE << 96;
+    x87_begin(cw, false);
+    extFloat80_t r = round_int(x);
+    unsigned fl = x86_flags(softfloat_exceptionFlags);
+    rl_u128 c1 = 0;
+    if (fl & FL_PE) {
+        softfloat_roundingMode = softfloat_round_minMag;
+        if (f80_mag_gt(r, round_int(x)))
+            c1 = C1_BIT;
+    }
+    if (f80_denormal(x) && !(fl & FL_IE))
+        fl |= FL_DE;
+    return f80_bits(r) | (rl_u128)fl << 96 | c1;
+}
+
+static rl_u128 x87_cmp(rl_u128 a, rl_u128 b, bool signals)
+{
+    extFloat80_t x = f80_of(a), y = f80_of(b);
+    if (f80_unsupported(x) || f80_unsupported(y))
+        return CMP_UN | (rl_u128)FL_IE << 96;
+    if (f80_nan(x) || f80_nan(y)) {
+        bool ie = signals || f80_snan(x) || f80_snan(y);
+        return CMP_UN | (rl_u128)(ie ? FL_IE : 0u) << 96;
+    }
+    softfloat_exceptionFlags = 0;
+    unsigned r = extF80_eq(x, y) ? CMP_EQ : extF80_lt_quiet(x, y) ? CMP_LT : CMP_GT;
+    unsigned fl = (f80_denormal(x) || f80_denormal(y)) ? FL_DE : 0u;
+    return r | (rl_u128)fl << 96;
+}
+
+rl_u128 rl_x86_f80_compare(rl_u128 a, rl_u128 b, rl_u128 ctl) { (void)ctl; return x87_cmp(a, b, true); }
+rl_u128 rl_x86_f80_ucompare(rl_u128 a, rl_u128 b, rl_u128 ctl) { (void)ctl; return x87_cmp(a, b, false); }
+
+/** @brief FLD m32 and m64: exact; a signaling NaN is invalid and quieted, a denormal sets DE. */
+rl_u128 rl_x86_f80_from_f32(rl_u128 a, rl_u128 ctl)
+{
+    (void)ctl;
+    float32_t x = {(uint32_t)a};
+    x87_begin(0x37F, false);
+    extFloat80_t r = f32_to_extF80(x);
+    unsigned fl = x86_flags(softfloat_exceptionFlags);
+    if (is_den32(x.v))
+        fl |= FL_DE;
+    return f80_bits(r) | (rl_u128)fl << 96;
+}
+
+rl_u128 rl_x86_f80_from_f64(rl_u128 a, rl_u128 ctl)
+{
+    (void)ctl;
+    float64_t x = {(uint64_t)a};
+    x87_begin(0x37F, false);
+    extFloat80_t r = f64_to_extF80(x);
+    unsigned fl = x86_flags(softfloat_exceptionFlags);
+    if (is_den64(x.v))
+        fl |= FL_DE;
+    return f80_bits(r) | (rl_u128)fl << 96;
+}
+
+rl_u128 rl_x86_f80_from_int16(rl_u128 a, rl_u128 ctl) { (void)ctl; return f80_bits(i32_to_extF80((int16_t)(uint16_t)a)); }
+rl_u128 rl_x86_f80_from_int32(rl_u128 a, rl_u128 ctl) { (void)ctl; return f80_bits(i32_to_extF80((int32_t)(uint32_t)a)); }
+rl_u128 rl_x86_f80_from_int64(rl_u128 a, rl_u128 ctl) { (void)ctl; return f80_bits(i64_to_extF80((int64_t)(uint64_t)a)); }
+
+/** @brief FST m32 and m64: rounded by RC; C1 when rounded up; a denormal source sets no DE (Zen 4). */
+rl_u128 rl_x86_f80_to_f32(rl_u128 a, rl_u128 ctl)
+{
+    extFloat80_t x = f80_of(a);
+    if (f80_unsupported(x))
+        return 0xFFC00000u | (rl_u128)FL_IE << 96;
+    x87_begin((uint16_t)ctl, false);
+    float32_t r = extF80_to_f32(x);
+    unsigned fl = x86_flags(softfloat_exceptionFlags);
+    rl_u128 c1 = 0;
+    if (fl & FL_PE) {
+        softfloat_roundingMode = softfloat_round_minMag;
+        if ((r.v & 0x7FFFFFFFu) > (extF80_to_f32(x).v & 0x7FFFFFFFu))
+            c1 = C1_BIT;
+    }
+    return (rl_u128)r.v | (rl_u128)fl << 96 | c1;
+}
+
+rl_u128 rl_x86_f80_to_f64(rl_u128 a, rl_u128 ctl)
+{
+    extFloat80_t x = f80_of(a);
+    if (f80_unsupported(x))
+        return (rl_u128)UINT64_C(0xFFF8000000000000) | (rl_u128)FL_IE << 96;
+    x87_begin((uint16_t)ctl, false);
+    float64_t r = extF80_to_f64(x);
+    unsigned fl = x86_flags(softfloat_exceptionFlags);
+    rl_u128 c1 = 0;
+    if (fl & FL_PE) {
+        softfloat_roundingMode = softfloat_round_minMag;
+        if ((r.v & ~(UINT64_C(1) << 63)) > (extF80_to_f64(x).v & ~(UINT64_C(1) << 63)))
+            c1 = C1_BIT;
+    }
+    return (rl_u128)r.v | (rl_u128)fl << 96 | c1;
+}
+
+/** @brief FIST and FISTTP of `bits` bits: rounded by RC (truncated when trunc), the integer indefinite when out of range; a denormal source sets no DE (measured on the Zen 4). */
+static rl_u128 x87_to_int(rl_u128 a, rl_u128 ctl, unsigned bits, bool trunc)
+{
+    extFloat80_t x = f80_of(a);
+    uint64_t indef = UINT64_C(1) << (bits - 1);
+    uint64_t mask = bits == 64 ? ~UINT64_C(0) : (UINT64_C(1) << bits) - 1;
+    if (f80_unsupported(x))
+        return (rl_u128)indef | (rl_u128)FL_IE << 96;
+    x87_begin((uint16_t)ctl, false);
+    uint_fast8_t mode = trunc ? softfloat_round_minMag : softfloat_roundingMode;
+    int64_t r = extF80_to_i64(x, mode, true);
+    unsigned fl = x86_flags(softfloat_exceptionFlags);
+    if (!(fl & FL_IE) && bits < 64 && (r < -(int64_t)indef || r > (int64_t)indef - 1)) {
+        r = (int64_t)indef;
+        fl = FL_IE;
+    }
+    if (fl & FL_IE)
+        return (rl_u128)indef | (rl_u128)FL_IE << 96;
+    rl_u128 c1 = 0;
+    if (fl & FL_PE) {
+        int64_t t = extF80_to_i64(x, softfloat_round_minMag, false);
+        if ((r < 0 ? -r : r) > (t < 0 ? -t : t))
+            c1 = C1_BIT;
+    }
+    return (rl_u128)((uint64_t)r & mask) | (rl_u128)fl << 96 | c1;
+}
+
+rl_u128 rl_x86_f80_to_int16(rl_u128 a, rl_u128 ctl) { return x87_to_int(a, ctl, 16, false); }
+rl_u128 rl_x86_f80_to_int32(rl_u128 a, rl_u128 ctl) { return x87_to_int(a, ctl, 32, false); }
+rl_u128 rl_x86_f80_to_int64(rl_u128 a, rl_u128 ctl) { return x87_to_int(a, ctl, 64, false); }
+rl_u128 rl_x86_f80_to_int16_trunc(rl_u128 a, rl_u128 ctl) { return x87_to_int(a, ctl, 16, true); }
+rl_u128 rl_x86_f80_to_int32_trunc(rl_u128 a, rl_u128 ctl) { return x87_to_int(a, ctl, 32, true); }
+rl_u128 rl_x86_f80_to_int64_trunc(rl_u128 a, rl_u128 ctl) { return x87_to_int(a, ctl, 64, true); }
+
+/** @brief FLD and the arithmetic of a memory operand a with the other operand o: DE only when o is no NaN. */
+rl_u128 rl_x86_f80_from_f32_with(rl_u128 a, rl_u128 o, rl_u128 ctl)
+{
+    rl_u128 r = rl_x86_f80_from_f32(a, ctl);
+    extFloat80_t x = f80_of(o);
+    if (f80_nan(x) || f80_unsupported(x))
+        r &= ~((rl_u128)FL_DE << 96);
+    return r;
+}
+
+rl_u128 rl_x86_f80_from_f64_with(rl_u128 a, rl_u128 o, rl_u128 ctl)
+{
+    rl_u128 r = rl_x86_f80_from_f64(a, ctl);
+    extFloat80_t x = f80_of(o);
+    if (f80_nan(x) || f80_unsupported(x))
+        r &= ~((rl_u128)FL_DE << 96);
+    return r;
+}

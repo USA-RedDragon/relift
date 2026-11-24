@@ -9,7 +9,8 @@
 //! of FS and GS are slots of their own (`fs_base`, `gs_base`); the other
 //! segments are flat with base 0. The x87 stack is the model's: eight
 //! physical 80-bit registers, the TOP field in the status word and the tag
-//! word, two bits per physical register.
+//! word, two bits per physical register. Bits 255 to 128 of each YMM
+//! register are a slot of their own (`ymmh`), after the others.
 
 use relift_ir::{Reg, RegDecl, RegFile, Width};
 
@@ -20,7 +21,7 @@ const fn d(name: &'static str, width: Width) -> RegDecl {
 const W80: Width = Width::new(80);
 
 /// The slots: name and width.
-pub static DECLS: [RegDecl; 56] = [
+pub static DECLS: [RegDecl; 64] = [
     d("eax", Width::W32),
     d("ecx", Width::W32),
     d("edx", Width::W32),
@@ -77,6 +78,14 @@ pub static DECLS: [RegDecl; 56] = [
     d("nt", Width::W1),
     d("iopl", Width::new(2)),
     d("if", Width::W1),
+    d("ymmh0", Width::W128),
+    d("ymmh1", Width::W128),
+    d("ymmh2", Width::W128),
+    d("ymmh3", Width::W128),
+    d("ymmh4", Width::W128),
+    d("ymmh5", Width::W128),
+    d("ymmh6", Width::W128),
+    d("ymmh7", Width::W128),
 ];
 
 /// The first general-purpose register, EAX; register `n` of the encoding
@@ -156,6 +165,9 @@ pub const IOPL: Reg = Reg(54);
 /// Interrupt-enable flag.
 pub const IF: Reg = Reg(55);
 
+/// Bits 255 to 128 of YMM0; those of YMM `n` are `Reg(YMMH0.0 + n)`.
+pub const YMMH0: Reg = Reg(56);
+
 /// The register file.
 pub fn regs() -> RegFile {
     RegFile::new("x86", &DECLS)
@@ -174,6 +186,11 @@ pub fn seg(n: u32) -> Reg {
 /// XMM register `n` (0 to 7).
 pub fn xmm(n: u32) -> Reg {
     Reg(XMM0.0 + n as u16)
+}
+
+/// Bits 255 to 128 of YMM `n` (0 to 7).
+pub fn ymmh(n: u32) -> Reg {
+    Reg(YMMH0.0 + n as u16)
 }
 
 /// Physical x87 register `n` (0 to 7).

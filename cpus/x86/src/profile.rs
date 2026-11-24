@@ -218,6 +218,10 @@ pub const CR0: u64 = 0x8005_0033;
 pub const CR4: u64 = 0x0004_0EB0;
 /// XCR0: x87 and SSE state only.
 pub const XCR0: u64 = 0x3;
+
+/// MXCSR_MASK as FXSAVE stores it (measured on the Zen 4): bit 17, MM,
+/// the misaligned-SSE mask of `has_misalignsse`, is writable.
+pub const MXCSR_MASK: u32 = 0x0002_FFFF;
 /// EFER: SCE, LME, LMA and NXE of the 64-bit kernel; the program runs in
 /// compatibility mode, which the model's 32-bit rules match for user code.
 pub const EFER: u64 = 0xD01;

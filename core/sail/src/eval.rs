@@ -128,6 +128,12 @@ pub trait Cpu: Default + Sized {
         false
     }
 
+    /// Reads `base[index]` itself (a vector register at an index known
+    /// only at lift time); `None` for the generic rule.
+    fn read_index(_g: &mut Gen<'_, Self>, _base: &Expr, _index: &Expr) -> Option<R<V>> {
+        None
+    }
+
     /// Handles an assignment to `base[index]` itself; `None` for the
     /// generic rule.
     fn assign_index(_g: &mut Gen<'_, Self>, _base: &Expr, _index: &Expr, _v: &V) -> Option<R<()>> {
@@ -938,6 +944,9 @@ impl<'m, C: Cpu> Gen<'m, C> {
                 self.field(&base, f)
             }
             Expr::Index(base, i) => {
+                if let Some(r) = C::read_index(self, base, i) {
+                    return r;
+                }
                 let bv = self.eval(base, None)?;
                 if let V::Bf(ty, bits) = &bv
                     && let Expr::Id(f) = i.as_ref()

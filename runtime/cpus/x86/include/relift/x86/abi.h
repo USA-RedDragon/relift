@@ -11,7 +11,8 @@
  * segment selectors with the FS and GS bases, XMM0 to XMM7 with MXCSR, and the
  * x87 state as the Sail model keeps it (eight physical 80-bit registers, each
  * in the low 80 bits of a 16-byte slot, the status word with TOP in bits 13
- * to 11, the full tag word with two bits per physical register). Any change to
+ * to 11, the full tag word with two bits per physical register), and bits 255
+ * to 128 of YMM0 to YMM7 at the end. Any change to
  * a type, layout, signature or constant here bumps RL_ABI_VERSION.
  *
  * Calls and returns (docs/abi.md section 5.4): IA-32 keeps return addresses
@@ -38,6 +39,8 @@
 #define RL_X86_TRAP_INT80 (RL_X86_INT_BASE + 0x80u)
 /** @brief The trap code of `sysenter`. */
 #define RL_X86_TRAP_SYSENTER 0x300u
+/** @brief The guard code of a floating-point instruction run with an exception unmasked (relift-cpu-x86 TRAP_FP_UNMASKED), which relift does not lift yet. */
+#define RL_X86_TRAP_FP_UNMASKED 0x302u
 
 /** @brief MXCSR after reset and as Linux starts a process: all exceptions masked, round to nearest. */
 #define RL_X86_MXCSR_DEFAULT 0x1F80u
@@ -138,6 +141,10 @@ struct rl_ctx {
     uint32_t tls_base[3];
     /** @brief Bit n set when TLS descriptor n is in use. */
     uint32_t tls_used;
+    /** @brief Reserved, zero. */
+    uint32_t reserved2[2];
+    /** @brief Bits 255 to 128 of YMM0 to YMM7, contiguous as the XSAVE YMM_Hi128 component keeps them. */
+    rl_u128 ymmh[8];
 } __attribute__((aligned(16)));
 
 _Static_assert(offsetof(rl_ctx, r) == 0, "r");
@@ -154,6 +161,7 @@ _Static_assert(offsetof(rl_ctx, xmm) == 112, "xmm");
 _Static_assert(offsetof(rl_ctx, st) == 240, "st");
 _Static_assert(offsetof(rl_ctx, pend) == 368, "pend");
 _Static_assert(offsetof(rl_ctx, time) == 424, "time");
+_Static_assert(offsetof(rl_ctx, ymmh) % 16 == 0, "ymmh");
 
 /** @brief Offset of the core's block (rl_ctx_common) in rl_ctx: pend to disp_count. */
 #define RL_X86_COMMON_OFFSET 368u
@@ -322,5 +330,66 @@ RL_RUNTIME_API uint32_t rl_x86_str(uint8_t *mem, uint32_t spec, uint32_t esi, ui
  * SCAS (0 when n is 0, which the block does not use).
  */
 RL_RUNTIME_API uint32_t rl_x86_strv(uint8_t *mem, uint32_t spec, uint32_t esi, uint32_t edi, uint32_t n, uint32_t eax, uint32_t df);
+
+/** @name Floating-point operations (runtime/cpus/x86/fp.c, relift-cpu-x86 lift/fp.rs): the operands and the control register, each zero-extended; the result in the low bits, the exception flags at bit 96. */
+/** @{ */
+rl_u128 rl_x86_f32_add(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f32_sub(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f32_mul(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f32_div(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f32_sqrt(rl_u128, rl_u128);
+rl_u128 rl_x86_f32_min(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f32_max(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f64_add(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f64_sub(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f64_mul(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f64_div(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f64_sqrt(rl_u128, rl_u128);
+rl_u128 rl_x86_f64_min(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f64_max(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f32_compare(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f64_compare(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f32_compare_s(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f64_compare_s(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_int32_to_f32(rl_u128, rl_u128);
+rl_u128 rl_x86_int32_to_f64(rl_u128, rl_u128);
+rl_u128 rl_x86_int64_to_f32(rl_u128, rl_u128);
+rl_u128 rl_x86_int64_to_f64(rl_u128, rl_u128);
+rl_u128 rl_x86_f32_to_int32(rl_u128, rl_u128);
+rl_u128 rl_x86_f32_to_int64(rl_u128, rl_u128);
+rl_u128 rl_x86_f64_to_int32(rl_u128, rl_u128);
+rl_u128 rl_x86_f64_to_int64(rl_u128, rl_u128);
+rl_u128 rl_x86_f32_to_int32_trunc(rl_u128, rl_u128);
+rl_u128 rl_x86_f32_to_int64_trunc(rl_u128, rl_u128);
+rl_u128 rl_x86_f64_to_int32_trunc(rl_u128, rl_u128);
+rl_u128 rl_x86_f64_to_int64_trunc(rl_u128, rl_u128);
+rl_u128 rl_x86_f32_to_f64(rl_u128, rl_u128);
+rl_u128 rl_x86_f64_to_f32(rl_u128, rl_u128);
+rl_u128 rl_x86_f32_round(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f64_round(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_add(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_sub(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_mul(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_div(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_sqrt(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_round(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_compare(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_ucompare(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_from_f32(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_from_f64(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_from_f32_with(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_from_f64_with(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_from_int16(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_from_int32(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_from_int64(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_to_f32(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_to_f64(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_to_int16(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_to_int32(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_to_int64(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_to_int16_trunc(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_to_int32_trunc(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_to_int64_trunc(rl_u128, rl_u128);
+/** @} */
 
 #endif

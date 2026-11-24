@@ -85,6 +85,7 @@ impl<C: Cpu> Gen<'_, C> {
             V::D(_, n) => return Ok(n.clone()),
             V::Bool(b) => (1, u128::from(*b).to_string()),
             V::Int(i) => (128, format!("{}u128", *i as u128)),
+            V::Enum(_, i) => (128, format!("{i}u128")),
             V::Bits(w, x) => (*w, format!("{x:#x}")),
             V::Undef(Some(w)) => (*w, "0".into()),
             V::S(K::Bool, e, _) => (1, format!("u128::from({e})")),

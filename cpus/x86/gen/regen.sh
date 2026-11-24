@@ -14,23 +14,8 @@ for set in generated generated64; do
         : > "$out/$class.rs"
     done
 done
-cargo build --locked -q -p relift-cpu-x86-gen
-gen="$target/debug/relift-cpu-x86-gen"
-for set in generated generated64; do
-    out=cpus/x86/src/lift/$set
-    sfx=
-    [ "$set" = generated64 ] && sfx=64
-    "$gen" "gen$sfx" "$1" "$2" mod > "$out/mod.rs.new"
-    for class in $classes; do
-        "$gen" "gen$sfx" "$1" "$2" "$class" > "$out/$class.rs.new"
-    done
-    "$gen" "missing$sfx" "$1" "$2" > "cpus/x86/gen/missing$sfx.txt"
-done
-for set in generated generated64; do
-    out=cpus/x86/src/lift/$set
-    mv "$out/mod.rs.new" "$out/mod.rs"
-    for class in $classes; do
-        mv "$out/$class.rs.new" "$out/$class.rs"
-    done
-done
+cargo build --locked -q --release -p relift-cpu-x86-gen
+gen="$target/release/relift-cpu-x86-gen"
+"$gen" gen-all "$1" "$2" cpus/x86/src/lift/generated cpus/x86/gen/missing.txt
+"$gen" gen-all64 "$1" "$2" cpus/x86/src/lift/generated64 cpus/x86/gen/missing64.txt
 cargo fmt -p relift-cpu-x86

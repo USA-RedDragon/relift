@@ -72,6 +72,10 @@ pub struct St<'a> {
     end_kind: End,
     effects: bool,
     bad: Option<&'static str>,
+    /// The floating-point units the template used: bit 0 SSE, bit 1 x87.
+    pub fp_units: u8,
+    /// C1 of the last x87 operation: its result was rounded up.
+    x87_c1: Option<Value>,
     lock: Lock,
 }
 
@@ -128,6 +132,8 @@ impl<'a> St<'a> {
             effects: false,
             bad: None,
             lock,
+            fp_units: 0,
+            x87_c1: None,
         }
     }
 
@@ -541,6 +547,25 @@ impl<'a> St<'a> {
             self.bad = Some("a load under a run-time condition");
         }
         let a = self.addr(b, a);
+        if !matches!(n, 8 | 16 | 32 | 64 | 128) {
+            if !matches!(self.lock, Lock::No) {
+                self.bad = Some("a locked access of an odd width");
+            }
+            let mut acc: Option<Value> = None;
+            let mut done = 0;
+            for w in pieces(n) {
+                let aw = b.width(a);
+                let off = b.konst(aw, u128::from(done / 8));
+                let at = b.add(a, off);
+                let v = b.load(at, Width::new(w), Endian::Little, Order::Plain);
+                acc = Some(match acc {
+                    None => v,
+                    Some(lo) => b.concat(v, lo),
+                });
+                done += w;
+            }
+            return acc.unwrap_or_else(|| b.konst(Width::new(n), 0));
+        }
         match self.lock {
             Lock::Loaded { addr, old: v } | Lock::Swapped { addr, new: v, .. }
                 if same(b, addr, a) && b.width(v).bits() == n =>
@@ -567,6 +592,21 @@ impl<'a> St<'a> {
         }
         let a = self.addr(b, a);
         self.effects = true;
+        let n = b.width(v).bits();
+        if !matches!(n, 8 | 16 | 32 | 64 | 128) {
+            if !matches!(self.lock, Lock::No) {
+                self.bad = Some("a locked access of an odd width");
+            }
+            let mut done = 0;
+            for w in pieces(n) {
+                let off = b.konst(Width::W32, u128::from(done / 8));
+                let at = b.add(a, off);
+                let part = b.extract(v, done, Width::new(w));
+                b.store(at, part, Endian::Little, Order::Plain);
+                done += w;
+            }
+            return;
+        }
         match self.lock {
             Lock::No => b.store(a, v, Endian::Little, Order::Plain),
             Lock::Loaded { addr, old } => {
@@ -582,6 +622,78 @@ impl<'a> St<'a> {
                 self.bad = Some("a locked store without one load before it");
             }
         }
+    }
+
+    /// C1 after the instruction's x87 operations: whether the last result
+    /// was rounded up, 0 when it had none.
+    pub fn x87_c1(&mut self, b: &mut Builder) -> Value {
+        match self.x87_c1 {
+            Some(v) => v,
+            None => b.konst(Width::W1, 0),
+        }
+    }
+
+    /// A memory fence of `order` (MFENCE, LFENCE, SFENCE).
+    pub fn fence(&mut self, b: &mut Builder, order: Order) {
+        self.effects = true;
+        b.fence(order);
+    }
+
+    /// Runs floating-point operation `f` ([`super::fp`]) on `args`: the
+    /// intrinsic, with the control register after the operands; its flags
+    /// go to MXCSR (SSE) or the x87 status word. Gives the result,
+    /// `f.width` bits. Under `g` the flags are kept when `g` is 0. The
+    /// block then starts with the guard of [`super::TRAP_FP_UNMASKED`].
+    pub fn fp(
+        &mut self,
+        b: &mut Builder,
+        f: &super::fp::FpFn,
+        args: &[Value],
+        g: Option<Value>,
+    ) -> Value {
+        use super::fp::{C1_AT, FLAGS_AT, Unit};
+        let long = self.mode == Mode::Long;
+        let (mxcsr, fcw, fsw) = if long {
+            (regs64::MXCSR, regs64::FCW, regs64::FSW)
+        } else {
+            (regs::MXCSR, regs::FCW, regs::FSW)
+        };
+        let ctl_reg = match f.unit {
+            Unit::Sse => mxcsr,
+            Unit::X87 => fcw,
+        };
+        self.fp_units |= match f.unit {
+            Unit::Sse => 1,
+            Unit::X87 => 2,
+        };
+        let ctl = self.get(b, ctl_reg);
+        let mut a: Vec<Value> = args.iter().map(|v| b.zext(*v, Width::W128)).collect();
+        a.push(b.zext(ctl, Width::W128));
+        let raw = b.intrinsic(f.name, &a, Some(Width::W128));
+        let flags = b.extract(raw, FLAGS_AT, Width::new(6));
+        match f.unit {
+            Unit::Sse => {
+                let f32w = b.zext(flags, Width::W32);
+                let new = b.or(ctl, f32w);
+                self.set(b, mxcsr, new, g);
+            }
+            Unit::X87 => {
+                let sw = self.get(b, fsw);
+                let f16 = b.zext(flags, Width::W16);
+                let new = b.or(sw, f16);
+                self.set(b, fsw, new, g);
+                let c1 = b.extract(raw, C1_AT, Width::W1);
+                self.x87_c1 = Some(match (g, self.x87_c1) {
+                    (Some(g), Some(old)) => b.select(g, c1, old),
+                    (Some(g), None) => {
+                        let zero = b.konst(Width::W1, 0);
+                        b.select(g, c1, zero)
+                    }
+                    (None, _) => c1,
+                });
+            }
+        }
+        b.extract(raw, 0, Width::new(f.width))
     }
 
     /// Loads segment register `seg` (the model's numbering) with `sel`
@@ -770,6 +882,23 @@ fn same(b: &Builder, x: Value, y: Value) -> bool {
             .iter()
             .zip(oy.operands())
             .all(|(p, q)| same(b, *p, q))
+}
+
+/// The access widths, low first, an `n`-bit access (a multiple of 8, the
+/// 80 bits of an x87 register) is made of, as the C the emitter writes has
+/// only 8, 16, 32, 64 and 128 bits.
+fn pieces(n: u32) -> Vec<u32> {
+    let mut out = Vec::new();
+    let mut left = n;
+    while left > 0 {
+        let w = [128, 64, 32, 16, 8]
+            .into_iter()
+            .find(|w| *w <= left)
+            .unwrap_or(8);
+        out.push(w);
+        left = left.saturating_sub(w);
+    }
+    out
 }
 
 /// `old` with `v` written at bit `lo`.

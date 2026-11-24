@@ -35,6 +35,7 @@
 use std::rc::Rc;
 
 use relift_cpu_x86::decode::{Map, Mode, word};
+use relift_cpu_x86::lift::fp;
 use relift_cpu_x86::profile;
 use relift_sail::ast::Expr;
 use relift_sail::eval::{Cpu, E, Gen, Guard, R, fail};
@@ -89,8 +90,22 @@ const FLAGS: &[(&str, &str)] = &[
     ("IF_flag", "IF"),
 ];
 
-/// The other registers with a slot: model name, slot and width.
-const REGS: &[(&str, &str, u32)] = &[("IOPL", "IOPL", 2)];
+/// The other registers with a slot: model name, slot, the model's width
+/// and the slot's (the x87 pointers are 64 bits in the model, 32 in a
+/// 32-bit context and 64 in 64-bit mode; a model `bool` is width 0, a
+/// one-bit slot).
+const REGS: &[(&str, &str, u32, u32)] = &[
+    ("IOPL", "IOPL", 2, 2),
+    ("x87_cw", "FCW", 16, 16),
+    ("x87_sw", "FSW", 16, 16),
+    ("x87_tw", "FTW", 16, 16),
+    ("x87_fip", "FIP", 64, 32),
+    ("x87_fcs", "FCS", 16, 16),
+    ("x87_fop", "FOP", 11, 11),
+    ("x87_fdp", "FDP", 64, 32),
+    ("x87_fds", "FDS", 16, 16),
+    ("x87_mmx_last", "MMX_LAST", 0, 1),
+];
 
 /// Functions with no effect in this configuration.
 const NOOPS: &[&str] = &[
@@ -102,6 +117,21 @@ const NOOPS: &[&str] = &[
 
 impl Cpu for X86 {
     fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V], _hint: Option<u32>) -> R<Option<V>> {
+        // The legacy SSE forms are 128 bits wide where the model leaves the
+        // vector length to an implicit argument.
+        match (name, a.len()) {
+            ("read_simd", 1) => {
+                return g
+                    .call("read_simd", vec![V::Int(128), a[0].clone()], Some(128))
+                    .map(Some);
+            }
+            ("packed_widen_unop", 4) => {
+                let mut v = vec![V::Int(128)];
+                v.extend(a.iter().cloned());
+                return g.call("packed_widen_unop", v, Some(128)).map(Some);
+            }
+            _ => {}
+        }
         if name != "blend" || a.len() != 3 {
             return Ok(None);
         }
@@ -163,6 +193,38 @@ impl Cpu for X86 {
                 }
                 V::tuple(v)
             }
+            "ZMM" => {
+                g.used_cut.insert("STATE");
+                let mut v = Vec::new();
+                let n = if long() { 16 } else { 8 };
+                for i in 0..32 {
+                    v.push(if i < n {
+                        let x = g.dy(K::Bits(128), format!("st.get(b, regs::xmm({i}))"));
+                        let h = g.dy(K::Bits(128), format!("st.get(b, regs::ymmh({i}))"));
+                        match g
+                            .concat(&h, &x)
+                            .and_then(|h| g.concat(&V::Bits(128, 0), &h))
+                            .and_then(|h| g.concat(&V::Bits(128, 0), &h))
+                        {
+                            Ok(z) => z,
+                            Err(e) => return Some(Err(e)),
+                        }
+                    } else {
+                        V::Wide(Rc::new(vec![V::Bits(128, 0); 4]))
+                    });
+                }
+                V::tuple(v)
+            }
+            "x87_ST" => {
+                g.used_cut.insert("STATE");
+                let mut v = Vec::new();
+                for i in 0..8 {
+                    v.push(g.dy(K::Bits(80), format!("st.get(b, regs::st({i}))")));
+                }
+                V::tuple(v)
+            }
+            "MXCSR_MASK" => V::Bits(32, u128::from(profile::MXCSR_MASK)),
+            "x87_stack_faulted" => V::Bool(false),
             "system_mode" | "rip_rel_pending" | "in_vmx_non_root" | "in_vmx_root" | "in_smm" => {
                 V::Bool(false)
             }
@@ -232,6 +294,24 @@ impl Cpu for X86 {
         })
     }
 
+    fn read_index(g: &mut Gen<'_, X86>, base: &Expr, i: &Expr) -> Option<R<V>> {
+        let Expr::Id(r) = base else {
+            return None;
+        };
+        if r != "ZMM" && r != "x87_ST" && r != "SegReg" {
+            return None;
+        }
+        let r = r.clone();
+        Some((|| {
+            let iv = g.eval(i, None)?;
+            match &iv {
+                V::S(..) if r == "SegReg" => get_vec(g, &r, &iv),
+                V::S(..) => get_vec_at(g, &r, &iv),
+                _ => get_vec(g, &r, &iv),
+            }
+        })())
+    }
+
     fn assign_index(g: &mut Gen<'_, X86>, base: &Expr, i: &Expr, v: &V) -> Option<R<()>> {
         let Expr::Id(r) = base else {
             return None;
@@ -239,6 +319,20 @@ impl Cpu for X86 {
         let w = match r.as_str() {
             "SegReg" => 16,
             "GPR" => 64,
+            "ZMM" | "x87_ST" => {
+                let r = r.clone();
+                return Some((|| {
+                    let iv = g.eval(i, None)?;
+                    match &iv {
+                        V::S(..) => set_vec_at(g, &r, &iv, v),
+                        V::D(..) => set_vec(g, &r, &iv, v),
+                        _ => {
+                            let k = g.cint(&iv)?;
+                            set_vec(g, &r, &V::Int(k), v)
+                        }
+                    }
+                })());
+            }
             _ => return None,
         };
         let r = r.clone();
@@ -278,9 +372,9 @@ impl Cpu for X86 {
             g.used_cut.insert("CTRL");
             return Some(Ok(g.st(K::Bits(64), "st.next_pc()".into(), 0)));
         }
-        let (slot, w) = slot(name)?;
+        let (slot, w, sw) = slot(name)?;
         g.used_cut.insert("STATE");
-        Some(Ok(g.dy(K::Bits(w), format!("st.get(b, regs::{slot})"))))
+        Some(from_slot(g, format!("st.get(b, regs::{slot})"), w, sw))
     }
 
     fn assign_reg(g: &mut Gen<'_, X86>, name: &str, v: &V) -> Option<R<()>> {
@@ -288,10 +382,13 @@ impl Cpu for X86 {
             g.used_cut.insert("CTRL");
             return Some(branch(g, v));
         }
-        let (slot, _) = slot(name)?;
+        let (slot, w, sw) = slot(name)?;
         g.used_cut.insert("STATE");
         Some((|| {
-            let v = g.bitify(v)?;
+            let mut v = g.bitify(v)?;
+            if w > sw {
+                v = g.extract(&v, &V::Int(0), sw)?;
+            }
             let x = g.dx(&v)?;
             let gd = g.gd();
             g.effect(format!("st.set(b, regs::{slot}, {x}, {gd});"));
@@ -323,14 +420,30 @@ fn enum_value(g: &Gen<'_, X86>, ty: &str, member: &str) -> R<V> {
     Ok(V::Enum(ty.into(), i))
 }
 
-/// The slot and width of a register with one.
-fn slot(name: &str) -> Option<(&'static str, u32)> {
+/// The slot, the model's width (0 for a `bool`) and the slot's width of a
+/// register with one.
+fn slot(name: &str) -> Option<(&'static str, u32, u32)> {
     if let Some((_, s)) = FLAGS.iter().find(|(n, _)| *n == name) {
-        return Some((s, 1));
+        return Some((s, 1, 1));
     }
     REGS.iter()
-        .find(|(n, _, _)| *n == name)
-        .map(|(_, s, w)| (*s, *w))
+        .find(|(n, _, _, _)| *n == name)
+        .map(|(_, s, w, sw)| (*s, *w, if long() && *w == 64 { 64 } else { *sw }))
+}
+
+/// The model's value of a slot register read as `e`, a `sw`-bit IR value.
+fn from_slot(g: &mut Gen<'_, X86>, e: String, w: u32, sw: u32) -> R<V> {
+    if w == 0 {
+        let one = g.dy(K::Bits(1), e);
+        return g.cmp(Cmp::Eq, &one, &V::Bits(1, 1));
+    }
+    if w > sw {
+        return Ok(g.dy(
+            K::Bits(w),
+            format!("{{ let x = {e}; b.zext(x, Width::new({w})) }}"),
+        ));
+    }
+    Ok(g.dy(K::Bits(w), e))
 }
 
 fn branch(g: &mut Gen<'_, X86>, v: &V) -> R<()> {
@@ -513,6 +626,122 @@ fn modrm_rm(g: &mut Gen<'_, X86>) -> R<V> {
     Ok(V::Union("RM_mem".into(), Box::new(m)))
 }
 
+/// The slot of element `k` of vector register `r` (`ZMM` or `x87_ST`).
+fn vec_slot(r: &str, k: usize) -> Option<String> {
+    match r {
+        "ZMM" if k < if long() { 16 } else { 8 } => Some(format!("regs::xmm({k})")),
+        "x87_ST" => Some(format!("regs::st({k})")),
+        _ => None,
+    }
+}
+
+/// Element `i` of vector register `r`; a run-time `i` selects among the
+/// elements.
+fn get_vec(g: &mut Gen<'_, X86>, r: &str, i: &V) -> R<V> {
+    let all = match g.reg(r)? {
+        V::Tuple(t) => (*t).clone(),
+        _ => return fail("register vector"),
+    };
+    if let V::S(_, _, d) = i
+        && *d != 0
+    {
+        return Err(E::Split(*d));
+    }
+    if let Ok(k) = g.cint(i) {
+        return all
+            .get(k as usize)
+            .cloned()
+            .ok_or_else(|| relift_sail::eval::err("vector index"));
+    }
+    let mut acc = all[all.len() - 1].clone();
+    for k in (0..all.len() - 1).rev() {
+        let c = g.cmp(Cmp::Eq, i, &V::Int(k as i128))?;
+        acc = g.select(&c, &all[k], &acc)?;
+    }
+    Ok(acc)
+}
+
+/// Element `i` of vector register `r` at an index known at lift time.
+fn get_vec_at(g: &mut Gen<'_, X86>, r: &str, i: &V) -> R<V> {
+    let ix = reg_index(g, i)?;
+    g.used_cut.insert("STATE");
+    if r == "x87_ST" {
+        return Ok(g.dy(K::Bits(80), format!("st.get(b, regs::st({ix}))")));
+    }
+    let x = g.dy(K::Bits(128), format!("st.get(b, regs::xmm({ix}))"));
+    let h = g.dy(K::Bits(128), format!("st.get(b, regs::ymmh({ix}))"));
+    let v = g.concat(&h, &x)?;
+    let v = g.concat(&V::Bits(128, 0), &v)?;
+    g.concat(&V::Bits(128, 0), &v)
+}
+
+/// Writes element `i` of vector register `r`, an index known at lift time.
+fn set_vec_at(g: &mut Gen<'_, X86>, r: &str, i: &V, v: &V) -> R<()> {
+    let ix = reg_index(g, i)?;
+    g.used_cut.insert("STATE");
+    let all_bits = g.bitify(v)?;
+    let gd = g.gd();
+    if r == "x87_ST" {
+        let low = g.extract(&all_bits, &V::Int(0), 80)?;
+        let x = g.dx(&low)?;
+        g.effect(format!("st.set(b, regs::st({ix}), {x}, {gd});"));
+    } else {
+        let low = g.extract(&all_bits, &V::Int(0), 128)?;
+        let x = g.dx(&low)?;
+        let hi = g.extract(&all_bits, &V::Int(128), 128)?;
+        let hx = g.dx(&hi)?;
+        g.effect(format!("st.set(b, regs::xmm({ix}), {x}, {gd});"));
+        g.effect(format!("st.set(b, regs::ymmh({ix}), {hx}, {gd});"));
+    }
+    g.forget_reg(r);
+    Ok(())
+}
+
+/// Writes element `i` of vector register `r` with `v`; a run-time `i`
+/// writes every element with a select.
+fn set_vec(g: &mut Gen<'_, X86>, r: &str, i: &V, v: &V) -> R<()> {
+    let mut all = match g.reg(r)? {
+        V::Tuple(t) => (*t).clone(),
+        _ => return fail("register vector"),
+    };
+    let fixed = g.cint(i).ok();
+    g.used_cut.insert("STATE");
+    for (k, old) in all.iter_mut().enumerate() {
+        let new = match fixed {
+            Some(f) if f as usize == k => v.clone(),
+            Some(_) => continue,
+            None => {
+                let c = g.cmp(Cmp::Eq, i, &V::Int(k as i128))?;
+                g.select(&c, v, old)?
+            }
+        };
+        if let Some(slot) = vec_slot(r, k) {
+            let w = if r == "ZMM" { 128 } else { 80 };
+            let all_bits = g.bitify(&new)?;
+            let low = g.extract(&all_bits, &V::Int(0), w)?;
+            let x = g.dx(&low)?;
+            let gd = g.gd();
+            g.effect(format!("st.set(b, {slot}, {x}, {gd});"));
+            let full = if r == "ZMM" {
+                let hi = g.extract(&all_bits, &V::Int(128), 128)?;
+                let hx = g.dx(&hi)?;
+                g.effect(format!("st.set(b, regs::ymmh({k}), {hx}, {gd});"));
+                let x = V::D(K::Bits(128), x);
+                let h = g.concat(&V::D(K::Bits(128), hx), &x)?;
+                let h = g.concat(&V::Bits(128, 0), &h)?;
+                g.concat(&V::Bits(128, 0), &h)?
+            } else {
+                V::D(K::Bits(80), x)
+            };
+            *old = full;
+        } else {
+            *old = new;
+        }
+    }
+    g.set_reg(r, V::tuple(all));
+    Ok(())
+}
+
 fn reg_index(g: &Gen<'_, X86>, v: &V) -> R<String> {
     match v {
         V::Int(i) => Ok(format!("{i}")),
@@ -601,6 +830,103 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
             g.effect(format!("st.load_seg(b, {s}, {x}, {gd});"));
             V::Unit
         }
+        "__stmxcsr" => {
+            g.used_cut.insert("STATE");
+            g.dy(K::Bits(32), "st.get(b, regs::MXCSR)".into())
+        }
+        "__ldmxcsr" => {
+            g.used_cut.insert("STATE");
+            let v = g.bitify(&a[0])?;
+            let x = g.dx(&v)?;
+            let gd = g.gd();
+            g.effect(format!("st.set(b, regs::MXCSR, {x}, {gd});"));
+            V::Unit
+        }
+        n if n.starts_with("__") && fp::by_ext(&n[2..]).is_some() => {
+            let f = fp::by_ext(&n[2..]).ok_or_else(|| relift_sail::eval::err("fp"))?;
+            let idx = fp::FNS.iter().position(|x| x.name == f.name).unwrap_or(0);
+            if a.len() != f.args {
+                return fail(format!("{n}: {} operands", a.len()));
+            }
+            let mut xs = Vec::new();
+            for v in a {
+                let v = g.bitify(v)?;
+                xs.push(g.dx(&v)?.to_string());
+            }
+            g.used_cut.insert("STATE");
+            let gd = g.gd();
+            let call = format!(
+                "st.fp(b, &crate::lift::fp::FNS[{idx}], &[{}], {gd})",
+                xs.join(", ")
+            );
+            let w = f.width;
+            let e = match &g.guard.s {
+                Some((s, _)) => {
+                    format!("if {s} {{ {call} }} else {{ b.konst(Width::new({w}), 0) }}")
+                }
+                None => call,
+            };
+            if f.width == 2 {
+                let raw = g.dy(K::Bits(2), e);
+                let wide = g.extend(&raw, 128, false)?;
+                let x = g.dx(&wide)?;
+                V::D(K::Enum("FPCompareResult"), x)
+            } else {
+                g.dy(K::Bits(w), e)
+            }
+        }
+        "relift_x87_masked" => {
+            g.used_cut.insert("STATE");
+            g.effect("st.fp_units |= 2;".into());
+            V::Unit
+        }
+        "relift_x87_c1" => {
+            g.used_cut.insert("STATE");
+            g.dy(K::Bits(1), "st.x87_c1(b)".into())
+        }
+        "relift_unsupported_f80" => {
+            // Refused whatever the run-time condition: the form is not
+            // lifted. Under a lift-time condition the path goes on, dead, so
+            // its values keep their types.
+            if g.guard.s.is_some() {
+                g.effect("return Err(LiftError::Unsupported(ENC));".into());
+            } else {
+                g.guard.d = None;
+                g.throw("Unsupported")?;
+            }
+            a[0].clone()
+        }
+        "relift_unmeasured_approx" => {
+            g.throw("Unsupported")?;
+            V::Unit
+        }
+        "relift_unsupported" => {
+            // Refused whatever the run-time condition: the form is not
+            // lifted. Under a lift-time condition the path goes on, dead, so
+            // its values keep their types.
+            if g.guard.s.is_some() {
+                g.effect("return Err(LiftError::Unsupported(ENC));".into());
+            } else {
+                g.guard.d = None;
+                g.throw("Unsupported")?;
+            }
+            V::Unit
+        }
+        "relift_fence" => {
+            g.used_cut.insert("MEM");
+            let order = match g.cint(&a[0])? {
+                1 => "Acquire",
+                2 => "Release",
+                _ => "SeqCst",
+            };
+            g.effect(format!("st.fence(b, Order::{order});"));
+            V::Unit
+        }
+        "relift_st_get" => get_vec(g, "x87_ST", &a[0])?,
+        "relift_st_set" => {
+            set_vec(g, "x87_ST", &a[0], &a[1])?;
+            V::Unit
+        }
         "__software_interrupt" => {
             g.used_cut.insert("CTRL");
             let n = g.sx(&a[0])?;
@@ -618,14 +944,51 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
             let n = g.cint(&a[0])? as u32;
             let at = g.dx(&a[1])?;
             let gd = g.gd();
+            if n > 128 {
+                // An x87 environment or state image: 128-bit parts and the
+                // rest, high first as a wide value holds them.
+                let mut parts = Vec::new();
+                let mut off = 0u32;
+                while off < n {
+                    let w = (n - off).min(128);
+                    let o = g.fresh();
+                    g.line(format!(
+                        "let a{o} = {{ let k = b.konst(Width::new(64), {}u128); b.add({at}, k) }};",
+                        off / 8
+                    ));
+                    parts.push(g.dy(K::Bits(w), format!("st.load(b, a{o}, {w}, {gd})")));
+                    off += w;
+                }
+                parts.reverse();
+                return Ok(Some(V::Wide(Rc::new(parts))));
+            }
             g.dy(K::Bits(n), format!("st.load(b, {at}, {n}, {gd})"))
         }
         "write_mem_linear" => {
             g.used_cut.insert("MEM");
             let at = g.dx(&a[1])?;
             let v = g.bitify(&a[2])?;
-            let x = g.dx(&v)?;
             let gd = g.gd();
+            if let V::Wide(parts) = &v {
+                // Over 128 bits (an x87 environment or state image): the
+                // parts, low first, each at its byte offset.
+                let mut off = 0u32;
+                for p in parts.iter().rev() {
+                    let w = p
+                        .width()
+                        .ok_or_else(|| relift_sail::eval::err("wide part"))?;
+                    let x = g.dx(p)?;
+                    let o = g.fresh();
+                    g.line(format!(
+                        "let a{o} = {{ let k = b.konst(Width::new(64), {}u128); b.add({at}, k) }};",
+                        off / 8
+                    ));
+                    g.effect(format!("st.store(b, a{o}, {x}, {gd});"));
+                    off += w;
+                }
+                return Ok(Some(V::Unit));
+            }
+            let x = g.dx(&v)?;
             g.effect(format!("st.store(b, {at}, {x}, {gd});"));
             V::Unit
         }

@@ -143,6 +143,11 @@ uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem)
 
 int rl_x86_trap(rl_ctx *c, uint8_t *mem, uint32_t code)
 {
+    if (code == RL_X86_TRAP_FP_UNMASKED)
+        return rl_guest_fatal(c, "trap",
+                              "floating-point exceptions unmasked (MXCSR 0x%08x, FCW 0x%04x) at guest pc 0x%08x: "
+                              "relift does not lift unmasked floating-point exceptions yet",
+                              c->mxcsr, c->fcw, c->pc);
     if (g_trap)
         return g_trap(c, mem, code);
     if (code >= RL_X86_INT_BASE && code < RL_X86_INT_BASE + 0x100u)

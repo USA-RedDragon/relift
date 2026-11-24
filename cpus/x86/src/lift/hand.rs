@@ -21,7 +21,6 @@ use relift_ir::{BinOp, Builder, Width};
 use super::LiftError;
 use super::rt::{St, Target};
 use crate::decode::word;
-use crate::regs;
 
 type Hand = fn(u64, &mut Builder, &mut St<'_>) -> Result<(), LiftError>;
 
