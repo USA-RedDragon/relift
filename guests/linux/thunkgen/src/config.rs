@@ -93,6 +93,10 @@ pub struct Types {
     /// changed field, when the guest passes it in.
     #[serde(default)]
     pub mirror: Vec<String>,
+    /// Complete records the guest only passes back to the library (it calls
+    /// functions on them, never reads them): handles.
+    #[serde(default)]
+    pub opaque: Vec<String>,
     /// Unions whose live member a tag field selects; members not named by a
     /// case must have the same layout on both sides.
     #[serde(default)]

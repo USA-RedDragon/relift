@@ -87,6 +87,9 @@ static inline void *tg_unhandle_field(uint32_t t)
 /** @brief Trampolines per callback signature. */
 #define TG_CB_POOL 16
 
+static inline void tgi_z_stream_s(tg_call *k, uint8_t *h, uint32_t g, const uint8_t *last);
+static inline void tgo_z_stream_s(tg_call *k, uint32_t g, const uint8_t *h);
+
 /** @brief The guest functions behind the trampolines of callback signature 0. */
 static uint32_t tgcb0_fn[TG_CB_POOL];
 
@@ -170,12 +173,12 @@ static void * tgcb0_15(void * p0, unsigned int p1, unsigned int p2)
 
 static void *const tgcb0_tramp[TG_CB_POOL] = {(void *)tgcb0_0, (void *)tgcb0_1, (void *)tgcb0_2, (void *)tgcb0_3, (void *)tgcb0_4, (void *)tgcb0_5, (void *)tgcb0_6, (void *)tgcb0_7, (void *)tgcb0_8, (void *)tgcb0_9, (void *)tgcb0_10, (void *)tgcb0_11, (void *)tgcb0_12, (void *)tgcb0_13, (void *)tgcb0_14, (void *)tgcb0_15};
 
-static void *tgcb0_bind(uint32_t g)
+static inline void *tgcb0_bind(uint32_t g)
 {
     return tg_cb_bind(tgcb0_fn, tgcb0_tramp, TG_CB_POOL, g, "callback signature 0");
 }
 
-static uint32_t tgcb0_unbind(const void *h)
+static inline uint32_t tgcb0_unbind(const void *h)
 {
     uint32_t g = tg_cb_guest(tgcb0_fn, tgcb0_tramp, TG_CB_POOL, h);
     return g ? g : tg_handle(h);
@@ -262,22 +265,20 @@ static void tgcb1_15(void * p0, void * p1)
 
 static void *const tgcb1_tramp[TG_CB_POOL] = {(void *)tgcb1_0, (void *)tgcb1_1, (void *)tgcb1_2, (void *)tgcb1_3, (void *)tgcb1_4, (void *)tgcb1_5, (void *)tgcb1_6, (void *)tgcb1_7, (void *)tgcb1_8, (void *)tgcb1_9, (void *)tgcb1_10, (void *)tgcb1_11, (void *)tgcb1_12, (void *)tgcb1_13, (void *)tgcb1_14, (void *)tgcb1_15};
 
-static void *tgcb1_bind(uint32_t g)
+static inline void *tgcb1_bind(uint32_t g)
 {
     return tg_cb_bind(tgcb1_fn, tgcb1_tramp, TG_CB_POOL, g, "callback signature 1");
 }
 
-static uint32_t tgcb1_unbind(const void *h)
+static inline uint32_t tgcb1_unbind(const void *h)
 {
     uint32_t g = tg_cb_guest(tgcb1_fn, tgcb1_tramp, TG_CB_POOL, h);
     return g ? g : tg_handle(h);
 }
 
-static void tgi_z_stream_s(tg_call *k, uint8_t *h, uint32_t g, const uint8_t *last);
-static void tgo_z_stream_s(tg_call *k, uint32_t g, const uint8_t *h);
 
 /** @brief Converters of struct z_stream_s: guest 56 bytes, host 112 bytes. */
-static void tgi_z_stream_s(tg_call *k, uint8_t *h, uint32_t g, const uint8_t *last)
+static inline void tgi_z_stream_s(tg_call *k, uint8_t *h, uint32_t g, const uint8_t *last)
 {
     (void)last;
     if (!last || memcmp(k->mem + g + 0, last + 0, 4)) {
@@ -345,7 +346,7 @@ static void tgi_z_stream_s(tg_call *k, uint8_t *h, uint32_t g, const uint8_t *la
     }
 }
 
-static void tgo_z_stream_s(tg_call *k, uint32_t g, const uint8_t *h)
+static inline void tgo_z_stream_s(tg_call *k, uint32_t g, const uint8_t *h)
 {
     {
         void *p;
