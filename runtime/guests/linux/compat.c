@@ -12,6 +12,32 @@ _Thread_local bool lx_rlim32;
 
 static bool narrow(void) { return lx_arch_word == 4; }
 
+/** @brief Whether the guest is x86-64, whose struct stat and packed epoll_event differ from the generic 64-bit forms. */
+static bool x64(void) { return strcmp(lx_arch_name, "x86_64") == 0; }
+
+/** @brief struct stat of x86-64 (asm/stat.h), 144 bytes. */
+static void pack_stat_x64(uint8_t *o, const l_stat *st)
+{
+    memset(o, 0, 144);
+    uint64_t nlink = st->st_nlink, blksize = (uint64_t)(int64_t)st->st_blksize;
+    memcpy(o + 0, &st->st_dev, 8);
+    memcpy(o + 8, &st->st_ino, 8);
+    memcpy(o + 16, &nlink, 8);
+    memcpy(o + 24, &st->st_mode, 4);
+    memcpy(o + 28, &st->st_uid, 4);
+    memcpy(o + 32, &st->st_gid, 4);
+    memcpy(o + 40, &st->st_rdev, 8);
+    memcpy(o + 48, &st->st_size, 8);
+    memcpy(o + 56, &blksize, 8);
+    memcpy(o + 64, &st->st_blocks, 8);
+    memcpy(o + 72, &st->st_atime_sec, 8);
+    memcpy(o + 80, &st->st_atime_ns, 8);
+    memcpy(o + 88, &st->st_mtime_sec, 8);
+    memcpy(o + 96, &st->st_mtime_ns, 8);
+    memcpy(o + 104, &st->st_ctime_sec, 8);
+    memcpy(o + 112, &st->st_ctime_ns, 8);
+}
+
 uint32_t lx_timespec_bytes(void) { return narrow() && lx_ts32 ? 8 : 16; }
 
 bool lx_get_timespec(uint64_t addr, l_timespec *ts)
@@ -225,6 +251,11 @@ static void pack_stat64(uint8_t *o, const l_stat *st)
 
 bool lx_put_stat(uint64_t addr, const l_stat *st)
 {
+    if (x64()) {
+        uint8_t o[144];
+        pack_stat_x64(o, st);
+        return lx_put(addr, o, sizeof o);
+    }
     if (!narrow())
         return lx_put(addr, st, sizeof *st);
     uint8_t o[96];
@@ -266,7 +297,7 @@ bool lx_put_sysinfo(uint64_t addr, uint64_t uptime, uint64_t ram, uint16_t procs
     return lx_put(addr, b, sizeof b);
 }
 
-uint32_t lx_epoll_event_bytes(void) { return narrow() ? 12 : 16; }
+uint32_t lx_epoll_event_bytes(void) { return narrow() || x64() ? 12 : 16; }
 
 bool lx_get_epoll_event(uint64_t addr, uint32_t *events, uint64_t *data)
 {
@@ -274,7 +305,7 @@ bool lx_get_epoll_event(uint64_t addr, uint32_t *events, uint64_t *data)
     if (!lx_get(b, addr, lx_epoll_event_bytes()))
         return false;
     memcpy(events, b, 4);
-    memcpy(data, b + (narrow() ? 4 : 8), 8);
+    memcpy(data, b + (narrow() || x64() ? 4 : 8), 8);
     return true;
 }
 
@@ -282,7 +313,7 @@ bool lx_put_epoll_event(uint64_t addr, uint64_t i, uint32_t events, uint64_t dat
 {
     uint8_t b[16] = { 0 };
     memcpy(b, &events, 4);
-    memcpy(b + (narrow() ? 4 : 8), &data, 8);
+    memcpy(b + (narrow() || x64() ? 4 : 8), &data, 8);
     return lx_put(addr + i * lx_epoll_event_bytes(), b, lx_epoll_event_bytes());
 }
 

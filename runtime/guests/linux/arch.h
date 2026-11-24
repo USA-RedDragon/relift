@@ -141,6 +141,8 @@ int64_t lx_dispatch(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6]);
 
 /** @brief `int 0x80` (i386 only): the system call with the registers in c and eip after the instruction; the trap hook of the CPU layer calls it. */
 int rl_int80(rl_ctx *c, uint8_t *mem);
+/** @brief `syscall` (x86-64 only): the system call with the registers in c and rip after the instruction; the trap hook of the CPU layer calls it. */
+int rl_syscall(rl_ctx *c, uint8_t *mem);
 /** @brief `sysenter` (i386 only): as rl_int80, with the sixth argument read from the user stack at ebp and the return at the vDSO's return label. */
 int rl_sysenter(rl_ctx *c, uint8_t *mem);
 
