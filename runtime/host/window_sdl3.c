@@ -18,6 +18,8 @@
 #include <relift/appinfo.h>
 #include <relift/input.h>
 #include <relift/mouse.h>
+#include <relift/input_names.h>
+#include <relift/menu.h>
 #include <relift/post.h>
 #include <relift/audio.h>
 #include <relift/settings.h>
@@ -135,6 +137,7 @@ static const rl_touchpad_host g_touch_host = {
 };
 
 static void on_loop(SDL_MainThreadCallback fn, void *arg);
+static const rl_menu_host g_menu_host;
 
 static void sdl_wake(void);
 
@@ -610,6 +613,19 @@ static int sdl_init(void)
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
 #endif
     rl_touchpad_set_host(&g_touch_host);
+    rl_menu_set_host(&g_menu_host);
+#ifdef RL_MOBILE
+    rl_menu_set_host_kind(
+#ifdef __ANDROID__
+        RL_HOST_ANDROID,
+#else
+        RL_HOST_IOS,
+#endif
+        false);
+#else
+    rl_menu_set_host_kind(RL_HOST_DESKTOP, true);
+#endif
+    rl_menu_set_dark(SDL_GetSystemTheme() != SDL_SYSTEM_THEME_LIGHT);
 #ifndef RL_MOBILE
     rl_settings_watch(window_setting, NULL);
 #endif
@@ -685,6 +701,12 @@ static void pixel_size(sdl_win *w)
         in[3] = (int32_t)((float)(wh - safe.y - safe.h) * density);
     }
     rl_touchpad_view((uint32_t)(pw > 0 ? pw : 0), (uint32_t)(ph > 0 ? ph : 0), scale, in);
+    if (!w->head.extra)
+#ifdef RL_MOBILE
+        rl_menu_view((uint32_t)(pw > 0 ? pw : 0), (uint32_t)(ph > 0 ? ph : 0), scale / 2.625f < 0.5f ? 0.5f : scale / 2.625f);
+#else
+        rl_menu_view((uint32_t)(pw > 0 ? pw : 0), (uint32_t)(ph > 0 ? ph : 0), 0);
+#endif
     const SDL_DisplayMode *mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(w->w));
     float md = mode && mode->pixel_density > 0 ? mode->pixel_density : 1;
     __atomic_store_n(&w->screen_w, mode && mode->w > 0 ? (uint32_t)((float)mode->w * md) : 0, __ATOMIC_RELAXED);
@@ -945,7 +967,7 @@ static void publish(void)
     g_motion_x = g_motion_y = 0;
     rl_mouse_look((int64_t)rl_clock_ns(), &s.pointer.look_x, &s.pointer.look_y);
     s.touch_count = rl_touchpad_game_touches(s.touches, RL_INPUT_TOUCHES);
-    if (rl_text_entry_active()) {
+    if (rl_text_entry_active() || rl_menu_state() != RL_MENU_CLOSED) {
         rl_input_snapshot quiet;
         memset(&quiet, 0, sizeof quiet);
         for (int i = 0; i < RL_INPUT_PADS; i++)
@@ -984,9 +1006,349 @@ static void count_host(const SDL_Event *e)
     }
 }
 
+/* ---- the shared pause sheet and settings screen (menu.h) */
+
+/** @brief The scancode's binding name (input_names.h), or NULL. */
+static const char *key_name(unsigned sc)
+{
+#define X(kind, name, code)                                                                                            \
+    if (!strcmp(#kind, "KEY") && (unsigned)(code) == sc)                                                              \
+        return name;
+    RL_INPUT_NAMES(X)
+#undef X
+    return NULL;
+}
+
+/** @brief The gamepad button's binding name (input_names.h), or NULL. */
+static const char *pad_name(int rl)
+{
+#define X(kind, name, code)                                                                                            \
+    if (!strcmp(#kind, "GAMEPAD") && (code) == rl)                                                                    \
+        return name;
+    RL_INPUT_NAMES(X)
+#undef X
+    return NULL;
+}
+
+static void menu_action(const char *id)
+{
+    if (!strcmp(id, "copy_details")) {
+        char t[1024];
+        const char *game = rl_settings_game();
+        snprintf(t, sizeof t, "game %s, guest %s, relift %s, %s %s", game ? game : "?",
+                 rl_report_info_value("guest") ? rl_report_info_value("guest") : "?",
+                 rl_report_info_value("relift") ? rl_report_info_value("relift") : "?", SDL_GetPlatform(),
+                 SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "");
+        SDL_SetClipboardText(t);
+    } else if (!strcmp(id, "open_save")) {
+        const char *dir = rl_setting_str("save.dir");
+        char url[4200];
+        if (dir && *dir) {
+            snprintf(url, sizeof url, "file://%s", dir);
+            SDL_OpenURL(url);
+        }
+    }
+}
+
+static uint32_t menu_choices(const char *key, char (*values)[128], char (*labels)[128], uint32_t max)
+{
+    if (!strcmp(key, "audio.output")) {
+        if (max < 2)
+            return 0;
+        SDL_strlcpy(values[0], "", 128);
+        SDL_strlcpy(labels[0], "System default", 128);
+        uint32_t n = rl_audio_outputs(values + 1, max - 1);
+        for (uint32_t i = 0; i < n; i++)
+            SDL_strlcpy(labels[i + 1], values[i + 1], 128);
+        return n + 1;
+    }
+    return 0;
+}
+
+static void menu_wake(void) { sdl_wake(); }
+
+static const rl_menu_host g_menu_host = {
+    .wake = menu_wake,
+    .leave = leave,
+    .action = menu_action,
+    .choices = menu_choices,
+};
+
+/** @brief When Minus and Plus (Back and Start) went down together on a pad, 0 when they are not both held. */
+static uint64_t g_combo_ns;
+
+static void menu_toggle(void)
+{
+    if (rl_warmup_active() && rl_warmup_blocking())
+        return;
+    if (rl_menu_state() == RL_MENU_CLOSED)
+        rl_menu_open(RL_MENU_PAUSE, false);
+    else if (!rl_menu_launcher())
+        rl_menu_close();
+}
+
+static void toggle_fullscreen(void)
+{
+    rl_settings_save("video.fullscreen", rl_setting_bool("video.fullscreen") ? "false" : "true");
+}
+
+/** @brief The keys every guest gets (F1, F2, F11) and the menu's own input; true when the event was the menu's. */
+static bool menu_event(const SDL_Event *e)
+{
+    bool open = rl_menu_state() != RL_MENU_CLOSED;
+    switch (e->type) {
+    case SDL_EVENT_KEY_DOWN: {
+        SDL_Keycode k = e->key.key;
+        if (k == SDLK_F1 && !e->key.repeat) {
+            menu_toggle();
+            return true;
+        }
+        if (k == SDLK_F2 && !e->key.repeat && !open) {
+            if (rl_menu_toggle_console_mode() && rl_touchpad_current())
+                rl_touchpad_notice(rl_setting_enum("system.console_mode") == 1 ? "TV mode (docked). F2 switches back"
+                                                                              : "Handheld mode. F2 switches back");
+            return rl_settings_def("system.console_mode") != NULL;
+        }
+        if (k == SDLK_F11 && !e->key.repeat) {
+            toggle_fullscreen();
+            return true;
+        }
+        if (!open)
+            return false;
+        if (rl_menu_capturing()) {
+            if (k == SDLK_ESCAPE)
+                rl_menu_nav(RL_MENU_BACK);
+            else if (k == SDLK_DELETE)
+                rl_menu_nav(RL_MENU_CLEAR);
+            else if (!e->key.repeat) {
+                const char *n = key_name((unsigned)e->key.scancode);
+                if (n) {
+                    char t[64];
+                    snprintf(t, sizeof t, "key:%s", n);
+                    rl_menu_capture(t);
+                }
+            }
+            return true;
+        }
+        bool shift = (e->key.mod & SDL_KMOD_SHIFT) != 0;
+        switch (k) {
+        case SDLK_UP: rl_menu_nav(RL_MENU_UP); break;
+        case SDLK_DOWN: rl_menu_nav(RL_MENU_DOWN); break;
+        case SDLK_LEFT: rl_menu_nav(RL_MENU_LEFT); break;
+        case SDLK_RIGHT: rl_menu_nav(RL_MENU_RIGHT); break;
+        case SDLK_RETURN:
+        case SDLK_KP_ENTER:
+        case SDLK_SPACE: rl_menu_nav(RL_MENU_ACCEPT); break;
+        case SDLK_ESCAPE:
+        case SDLK_BACKSPACE:
+        case SDLK_AC_BACK: rl_menu_nav(RL_MENU_BACK); break;
+        case SDLK_TAB: rl_menu_nav(shift ? RL_MENU_PREV : RL_MENU_NEXT); break;
+        case SDLK_PAGEDOWN: rl_menu_nav(RL_MENU_NEXT); break;
+        case SDLK_PAGEUP: rl_menu_nav(RL_MENU_PREV); break;
+        default: break;
+        }
+        return true;
+    }
+    case SDL_EVENT_KEY_UP:
+        return open || e->key.key == SDLK_F1 || e->key.key == SDLK_F11;
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
+        int b = e->gbutton.button;
+        if (b == SDL_GAMEPAD_BUTTON_GUIDE) {
+            menu_toggle();
+            return true;
+        }
+        if (!open)
+            return false;
+        if (rl_menu_capturing()) {
+            if (b == SDL_GAMEPAD_BUTTON_EAST) {
+                rl_menu_nav(RL_MENU_BACK);
+            } else {
+                for (size_t i = 0; i < sizeof g_buttons / sizeof g_buttons[0]; i++)
+                    if ((int)g_buttons[i].sdl == b && pad_name(g_buttons[i].rl)) {
+                        char t[64];
+                        snprintf(t, sizeof t, "gamepad:%s", pad_name(g_buttons[i].rl));
+                        rl_menu_capture(t);
+                    }
+            }
+            return true;
+        }
+        switch (b) {
+        case SDL_GAMEPAD_BUTTON_DPAD_UP: rl_menu_nav(RL_MENU_UP); break;
+        case SDL_GAMEPAD_BUTTON_DPAD_DOWN: rl_menu_nav(RL_MENU_DOWN); break;
+        case SDL_GAMEPAD_BUTTON_DPAD_LEFT: rl_menu_nav(RL_MENU_LEFT); break;
+        case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: rl_menu_nav(RL_MENU_RIGHT); break;
+        case SDL_GAMEPAD_BUTTON_SOUTH: rl_menu_nav(RL_MENU_ACCEPT); break;
+        case SDL_GAMEPAD_BUTTON_EAST:
+        case SDL_GAMEPAD_BUTTON_START: rl_menu_nav(RL_MENU_BACK); break;
+        case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: rl_menu_nav(RL_MENU_PREV); break;
+        case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: rl_menu_nav(RL_MENU_NEXT); break;
+        default: break;
+        }
+        return true;
+    }
+    case SDL_EVENT_GAMEPAD_BUTTON_UP:
+        return open;
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
+        if (!open)
+            return false;
+        static int last[2];
+        int which = e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY ? 0 : e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX ? 1 : -1;
+        if (which >= 0) {
+            int v = e->gaxis.value > 20000 ? 1 : e->gaxis.value < -20000 ? -1 : 0;
+            if (v && v != last[which])
+                rl_menu_nav(which == 0 ? (v > 0 ? RL_MENU_DOWN : RL_MENU_UP) : (v > 0 ? RL_MENU_RIGHT : RL_MENU_LEFT));
+            last[which] = v;
+        }
+        return true;
+    }
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+    case SDL_EVENT_MOUSE_MOTION: {
+        if (!open)
+            return false;
+        if (e->type != SDL_EVENT_MOUSE_MOTION && e->button.which == SDL_TOUCH_MOUSEID)
+            return true;
+        if (e->type == SDL_EVENT_MOUSE_MOTION && !(e->motion.state & SDL_BUTTON_LMASK))
+            return true;
+        sdl_win *w = find(e->type == SDL_EVENT_MOUSE_MOTION ? e->motion.windowID : e->button.windowID);
+        float d = w ? SDL_GetWindowPixelDensity(w->w) : 1;
+        float x = (e->type == SDL_EVENT_MOUSE_MOTION ? e->motion.x : e->button.x) * d;
+        float y = (e->type == SDL_EVENT_MOUSE_MOTION ? e->motion.y : e->button.y) * d;
+        if (e->type == SDL_EVENT_MOUSE_MOTION)
+            rl_menu_pointer(1, x, y);
+        else if (e->button.button == SDL_BUTTON_LEFT)
+            rl_menu_pointer(e->type == SDL_EVENT_MOUSE_BUTTON_DOWN ? 0 : 2, x, y);
+        return true;
+    }
+    case SDL_EVENT_MOUSE_WHEEL:
+        if (open)
+            rl_menu_wheel(-e->wheel.y);
+        return open;
+    case SDL_EVENT_FINGER_DOWN:
+    case SDL_EVENT_FINGER_MOTION:
+    case SDL_EVENT_FINGER_UP:
+    case SDL_EVENT_FINGER_CANCELED: {
+        if (!open)
+            return false;
+        sdl_win *w = find(e->tfinger.windowID);
+        if (!w)
+            w = g_wins;
+        if (w)
+            rl_menu_pointer(e->type == SDL_EVENT_FINGER_DOWN ? 0 : e->type == SDL_EVENT_FINGER_MOTION ? 1
+                            : e->type == SDL_EVENT_FINGER_UP ? 2 : 3,
+                            e->tfinger.x * (float)__atomic_load_n(&w->width, __ATOMIC_RELAXED),
+                            e->tfinger.y * (float)__atomic_load_n(&w->height, __ATOMIC_RELAXED));
+        return true;
+    }
+    default:
+        return false;
+    }
+}
+
+#include "png.h"
+
+/** @brief menu.script's next step and the time the window opened. */
+static size_t g_script_at;
+static uint64_t g_script_t0;
+
+/** @brief Runs the steps of menu.script whose time has come (loop thread). */
+static void menu_script(void)
+{
+    const char *s = rl_setting_str("menu.script");
+    if (!s || !*s || !g_wins)
+        return;
+    uint64_t now = rl_clock_ns();
+    if (!g_script_t0)
+        g_script_t0 = now;
+    size_t len = strlen(s);
+    while (g_script_at < len) {
+        const char *p = s + g_script_at;
+        const char *e = strchr(p, ',');
+        size_t n = e ? (size_t)(e - p) : strlen(p);
+        char step[600];
+        snprintf(step, sizeof step, "%.*s", (int)(n < sizeof step ? n : sizeof step - 1), p);
+        char *colon = strchr(step, ':');
+        unsigned long ms = strtoul(step, NULL, 10);
+        if (!colon || now - g_script_t0 < (uint64_t)ms * 1000000ull)
+            return;
+        g_script_at += n + (e ? 1 : 0);
+        const char *a = colon + 1;
+        static const struct {
+            const char *name;
+            int nav;
+        } navs[] = { { "up", RL_MENU_UP },         { "down", RL_MENU_DOWN },     { "left", RL_MENU_LEFT },
+                     { "right", RL_MENU_RIGHT },   { "accept", RL_MENU_ACCEPT }, { "back", RL_MENU_BACK },
+                     { "next", RL_MENU_NEXT },     { "prev", RL_MENU_PREV } };
+        bool done = false;
+        for (size_t i = 0; i < sizeof navs / sizeof navs[0]; i++)
+            if (!strcmp(a, navs[i].name)) {
+                rl_menu_nav(navs[i].nav);
+                done = true;
+            }
+        if (done)
+            continue;
+        if (!strcmp(a, "open") || !strcmp(a, "f1"))
+            menu_toggle();
+        else if (!strcmp(a, "settings"))
+            rl_menu_open(RL_MENU_SETTINGS, false);
+        else if (!strcmp(a, "f2"))
+            rl_menu_toggle_console_mode();
+        else if (!strcmp(a, "f11"))
+            toggle_fullscreen();
+        else if (!strcmp(a, "dark") || !strcmp(a, "light"))
+            rl_menu_set_dark(!strcmp(a, "dark"));
+        else if (!strcmp(a, "quit"))
+            leave();
+        else if (!strncmp(a, "shot=", 5)) {
+            sdl_win *w = g_wins;
+            while (w && w->next)
+                w = w->next;
+            rl_present *pr = w ? w->pres : NULL;
+            uint32_t pw = 0, ph = 0;
+            uint8_t *img = pr ? rl_present_snapshot(pr, 2000, &pw, &ph) : NULL;
+            if (img && rl_png_write_rgb(a + 5, pw, ph, img, (size_t)pw * 4, false))
+                rl_log(RL_LOG_INFO, "menu", "screenshot %s (%ux%u)", a + 5, pw, ph);
+            else
+                rl_log(RL_LOG_WARN, "menu", "screenshot %s not taken", a + 5);
+            free(img);
+        } else {
+            rl_log(RL_LOG_WARN, "menu", "menu.script: unknown step %s", a);
+        }
+    }
+}
+
+/** @brief Opens the pause sheet when a pad holds Minus and Plus (Back and Start) for a second. */
+static void menu_combo(void)
+{
+    bool both = false;
+    for (int i = 0; i < RL_INPUT_PADS; i++)
+        if (g_pads[i] && SDL_GetGamepadButton(g_pads[i], SDL_GAMEPAD_BUTTON_BACK) &&
+            SDL_GetGamepadButton(g_pads[i], SDL_GAMEPAD_BUTTON_START))
+            both = true;
+    uint64_t now = rl_clock_ns();
+    if (!both) {
+        g_combo_ns = 0;
+        return;
+    }
+    if (!g_combo_ns)
+        g_combo_ns = now;
+    else if (g_combo_ns != 1 && now - g_combo_ns >= 1000000000ull) {
+        g_combo_ns = 1;
+        if (rl_menu_state() == RL_MENU_CLOSED)
+            rl_menu_open(RL_MENU_PAUSE, false);
+    }
+}
+
 static void handle(const SDL_Event *e)
 {
     count_host(e);
+    if (e->type == SDL_EVENT_SYSTEM_THEME_CHANGED)
+        rl_menu_set_dark(SDL_GetSystemTheme() != SDL_SYSTEM_THEME_LIGHT);
+    if (!rl_text_entry_active() && menu_event(e)) {
+        if (e->type == SDL_EVENT_KEY_DOWN || e->type == SDL_EVENT_KEY_UP)
+            key_event(&(SDL_Event){ .key = { .type = SDL_EVENT_KEY_UP, .scancode = e->key.scancode } });
+        return;
+    }
     if (e->type == SDL_EVENT_SYSTEM_THEME_CHANGED)
         rl_warmup_set_dark(SDL_GetSystemTheme() != SDL_SYSTEM_THEME_LIGHT);
     if (wu_event(e))
@@ -1042,6 +1404,8 @@ static void sdl_run(bool (*done)(void *user), void *user)
         }
         if (got || rl_mouse_captured())
             publish();
+        menu_combo();
+        menu_script();
         wu_draw();
         wu_shots();
         if (rl_text_entry_active() && (g_te.dirty || rl_clock_ns() - __atomic_load_n(&g_te.drawn_ns, __ATOMIC_RELAXED) >=
@@ -1091,12 +1455,27 @@ static const char *app_title(char tags[TAG_MAX][TAG_LEN])
     return rl_app_title(list, n);
 }
 
+/** @brief The line under the game's name on the settings screen: its console, from the run's guest. */
+static const char *menu_line(void)
+{
+    static const struct {
+        const char *id, *name;
+    } t[] = { { "switch", "Nintendo Switch" }, { "gb", "Game Boy" },     { "gba", "Game Boy Advance" },
+              { "nds", "Nintendo DS" },        { "n64", "Nintendo 64" }, { "sms", "Master System" } };
+    const char *g = rl_report_info_value("guest");
+    for (size_t i = 0; g && i < sizeof t / sizeof t[0]; i++)
+        if (!strcmp(g, t[i].id))
+            return t[i].name;
+    return "";
+}
+
 /** @brief Gives the compile screen the game's name and icon (RGBA8 decoded from the program's PNG). */
 static void warmup_game(const char *name, SDL_Surface *icon)
 {
     SDL_Surface *rgba = icon ? SDL_ConvertSurface(icon, SDL_PIXELFORMAT_RGBA32) : NULL;
     if (!rgba || !SDL_LockSurface(rgba)) {
         rl_warmup_set_game(name, NULL, 0, 0);
+        rl_menu_set_game(name, menu_line(), NULL, 0, 0);
         SDL_DestroySurface(rgba);
         return;
     }
@@ -1105,6 +1484,7 @@ static void warmup_game(const char *name, SDL_Surface *icon)
     for (int y = 0; tight && y < rgba->h; y++)
         memcpy(tight + row * (size_t)y, (const uint8_t *)rgba->pixels + (size_t)y * (size_t)rgba->pitch, row);
     rl_warmup_set_game(name, tight, (uint32_t)rgba->w, (uint32_t)rgba->h);
+    rl_menu_set_game(name, menu_line(), tight, (uint32_t)rgba->w, (uint32_t)rgba->h);
     free(tight);
     SDL_UnlockSurface(rgba);
     SDL_DestroySurface(rgba);
@@ -1482,6 +1862,11 @@ static const uint8_t *wu_over_pad(uint64_t now_ns, const uint8_t *card, uint32_t
 static const uint8_t *pad_pixels(void *user, uint64_t now_ns, uint32_t *width, uint32_t *height, int32_t dirty[4])
 {
     sdl_win *w = user;
+    if (w && !w->head.extra && rl_menu_state() != RL_MENU_CLOSED) {
+        const uint8_t *m = rl_menu_pixels(width, height, dirty);
+        if (m)
+            return m;
+    }
     if (w && !w->head.extra && rl_warmup_active() && !rl_warmup_blocking()) {
         rl_warmup_view(__atomic_load_n(&w->width, __ATOMIC_RELAXED), __atomic_load_n(&w->height, __ATOMIC_RELAXED));
         uint32_t cw = 0, ch = 0;
