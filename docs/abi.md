@@ -1067,6 +1067,25 @@ the binary that discovery missed still takes the paths above. Design:
   compares its bytes at each entry. Host protection of a code page is only
   ever set from the policy (`rl_vm_host_reapply`), so a watch racing the
   hook ends as the flags say. [verified: core_tests codewatch_*]
+- **The engine** (`core/rtcode`, linked as `guests/linux/rtcode`). A miss on
+  run-time code (`rl_rtcode_miss`, from the CPU layer's miss entries) runs
+  the code through the IR interpreter: traces of instructions lifted at run
+  time by the build's own frontend, cached per start address and checked
+  against the generation of every page they came from. Registers and
+  intrinsics go through C the build generates from `Frontend::home` and
+  `Frontend::intrinsic` (`relift_rtcode::glue`), so interpreted code reads
+  the context and calls intrinsics exactly as lifted code does; guards take
+  the lifted code's slow paths and traps its trap entries. In trampoline
+  mode the engine returns the address execution goes on at to the entry
+  loop; with direct returns a call into lifted code is a nested host call
+  and a return to lifted code goes back to the host frame that waits for it.
+  [verified: corpus jit_rewrite and text_patch, every mode]
+- **The entry guard** (`RL_ENTRY_GUARD`, `Options::entry_guard`). Every lifted
+  C function of a Linux build first checks `rl_code_rewritten`; once a page
+  of lifted code was written, a function whose range is not pristine ends
+  the lifted code of its whole range and runs through the engine, so a
+  direct call by name reaches rewritten code too. [decided, Jacob
+  2026-11-24: on every function wherever code can be rewritten]
 - **Restoring lifted code.** `rl_cw_set(..., RL_CW_FILE)` gives the pages back
   the dispatch slots they had when first registered (`rl_dispatch_keep`).
 
