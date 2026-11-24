@@ -192,12 +192,31 @@ const SKIPPED: &[(Map, u8, &str)] = &[
     (Map::M0f3a, 0xDF, AES),
 ];
 
+/// VEX opcodes the generator does not try, and why: the 256-bit GFNI
+/// forms unroll to some 18,000 and 28,000 `let`s, whose nested scopes
+/// overflow LLVM's debug-info recursion (a runtime intrinsic's work, like
+/// the AES rounds).
+const VEX_SKIPPED: &[(Map, u8, &str)] = &[
+    (
+        Map::M0f38,
+        0xCF,
+        "VGF2P8MULB: the field multiply unrolls past LLVM's scope depth (a runtime intrinsic's work)",
+    ),
+    (
+        Map::M0f3a,
+        0xCE,
+        "VGF2P8AFFINEQB: the affine transform unrolls past LLVM's scope depth (a runtime intrinsic's work)",
+    ),
+];
+
 /// Why the AES rounds are skipped.
 const AES: &str = "AES rounds: the model's bit-by-bit S-box and MixColumns unroll to some 60,000 lines (a runtime intrinsic's work)";
 
 fn one(m: &Model, o: &Op) -> Result<stage::Template, String> {
+    let vex_skip = if o.vex { VEX_SKIPPED } else { &[] };
     if let Some((_, _, why)) = SKIPPED
         .iter()
+        .chain(vex_skip.iter())
         .find(|(mp, c, _)| *mp == o.map && *c == o.code)
     {
         return Err((*why).to_string());
