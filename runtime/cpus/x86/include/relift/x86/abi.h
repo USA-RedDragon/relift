@@ -390,6 +390,8 @@ rl_u128 rl_x86_f80_to_int64(rl_u128, rl_u128);
 rl_u128 rl_x86_f80_to_int16_trunc(rl_u128, rl_u128);
 rl_u128 rl_x86_f80_to_int32_trunc(rl_u128, rl_u128);
 rl_u128 rl_x86_f80_to_int64_trunc(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_prem(rl_u128, rl_u128, rl_u128);
+rl_u128 rl_x86_f80_prem1(rl_u128, rl_u128, rl_u128);
 /** @} */
 
 /**

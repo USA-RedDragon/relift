@@ -42,6 +42,8 @@ const CODE_BASE: u32 = 0x2000_0000;
 const PER_FORM: usize = 8;
 /// Vectors per floating-point form.
 const PER_FP_FORM: usize = 24;
+/// Vectors per x87 remainder or transcendental form.
+const PER_TRANS_FORM: usize = 1500;
 
 /// A small deterministic generator (xorshift64*).
 struct Rng(u64);
@@ -250,6 +252,7 @@ pub const CLASSES: &[&str] = &[
     "x87-arith",
     "x87-ldst",
     "x87-cmp",
+    "x87-trans",
 ];
 
 /// The forms of class `class`.
@@ -513,6 +516,14 @@ pub fn forms(class: &str) -> Option<Vec<Form>> {
                 mm(&[], &[0xDF], reg, 0, &mut f);
             }
         }
+        "x87-trans" => {
+            for m in [0xF5u8, 0xF8] {
+                f.push(Form {
+                    bytes: vec![0xD9, m],
+                    imm: 0,
+                });
+            }
+        }
         "x87-cmp" => {
             for (op, regs) in [
                 (0xD8u8, [2u8, 3]),
@@ -759,7 +770,9 @@ pub fn run(
     let mut recs = Vec::new();
     let mut input = Vec::new();
     for fm in &forms {
-        let per = if class == "sse-fp" {
+        let per = if class == "x87-trans" {
+            PER_TRANS_FORM
+        } else if class == "sse-fp" || class.starts_with("x87") {
             PER_FP_FORM
         } else {
             PER_FORM
