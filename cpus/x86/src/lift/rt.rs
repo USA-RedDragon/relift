@@ -617,9 +617,9 @@ fn insert(b: &mut Builder, old: Value, v: Value, lo: u32) -> Value {
 
 /// The segment override of the template word, or `default`.
 pub fn seg_or(w: u128, default: i128) -> i128 {
-    match (w as u32 & crate::decode::word::SEG) >> crate::decode::word::SEG_SHIFT {
+    match (w as u64 & crate::decode::word::SEG) >> crate::decode::word::SEG_SHIFT {
         0 => default,
-        n => i128::from(n - 1),
+        n => n as i128 - 1,
     }
 }
 

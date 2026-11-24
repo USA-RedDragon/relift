@@ -32,7 +32,7 @@ pub fn set_trace(on: bool) {
 #[derive(Clone, Debug)]
 pub enum E {
     /// These instruction bits must be concrete.
-    Split(u32),
+    Split(u64),
     /// The semantics use something the generator does not handle.
     Fail(String),
     /// An unconditional exception; the payload is the `LiftError` variant.
@@ -63,7 +63,7 @@ pub struct Guard {
     /// The path never runs.
     pub dead: bool,
     /// A static condition, as a Rust `bool` expression.
-    pub s: Option<(Rc<str>, u32)>,
+    pub s: Option<(Rc<str>, u64)>,
     /// A dynamic condition, as a one-bit IR value.
     pub d: Option<Rc<str>>,
 }
@@ -197,9 +197,9 @@ pub struct Gen<'m, C: Cpu> {
     depth: usize,
     steps: usize,
     /// Instruction bits known while generating.
-    pub known: u32,
+    pub known: u64,
     /// Their values.
-    pub value: u32,
+    pub value: u64,
     /// The cut functions this run used.
     pub used_cut: BTreeSet<&'static str>,
     /// The per-CPU run state.
@@ -217,7 +217,7 @@ pub struct Gen<'m, C: Cpu> {
 
 impl<'m, C: Cpu> Gen<'m, C> {
     /// An evaluator with `known` bits of the word fixed to `value`.
-    pub fn new(m: &'m Model, known: u32, value: u32) -> Gen<'m, C> {
+    pub fn new(m: &'m Model, known: u64, value: u64) -> Gen<'m, C> {
         Gen {
             m,
             out: Vec::new(),
@@ -263,7 +263,7 @@ impl<'m, C: Cpu> Gen<'m, C> {
 
     /// The word's bits `lo .. lo + w`: concrete where known, else static.
     pub fn word_bits(&mut self, lo: u32, w: u32) -> V {
-        let m = (mask(w) as u32) << lo;
+        let m = (mask(w) as u64) << lo;
         if self.known & m == m {
             return V::Bits(w, u128::from((self.value & m) >> lo));
         }
@@ -2144,7 +2144,7 @@ impl<C: Cpu> Gen<'_, C> {
         let word = V::S(
             K::Bits(word_bits),
             "w".into(),
-            !self.known & mask(word_bits) as u32,
+            !self.known & mask(word_bits) as u64,
         );
         let mut args = C::decode_args(word);
         let argv = match args.len() {

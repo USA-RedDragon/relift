@@ -52,7 +52,7 @@ fn ty_of(k: K) -> &'static str {
 
 impl<C: Cpu> Gen<'_, C> {
     /// Emits `let sN: T = expr;` and gives the static value.
-    pub fn st(&mut self, k: K, expr: String, deps: u32) -> V {
+    pub fn st(&mut self, k: K, expr: String, deps: u64) -> V {
         let name = format!("s{}", self.fresh());
         self.line(format!("let {name}: {} = {expr};", ty_of(k)));
         V::S(k, name.into(), deps)

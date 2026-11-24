@@ -295,6 +295,7 @@ impl Cpu for X86 {
 
 impl Stage for X86 {
     const MAX_SPLIT: u32 = 12;
+    const WORD_TYPE: &'static str = "u64";
     const PURE_READS: &'static [&'static str] = &["st.next_pc(", "st.ea_seg("];
 }
 
@@ -361,7 +362,7 @@ fn fault(g: &mut Gen<'_, X86>, arg: &V) -> R<()> {
 }
 
 /// A static boolean from word bits `m`.
-fn flag(g: &mut Gen<'_, X86>, m: u32) -> V {
+fn flag(g: &mut Gen<'_, X86>, m: u64) -> V {
     if g.known & m == m {
         return V::Bool(g.value & m != 0);
     }

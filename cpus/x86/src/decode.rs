@@ -44,32 +44,33 @@ impl Map {
     }
 }
 
-/// The bits of the template word.
+/// The bits of the template word (64 bits; bits 63:32 are free for
+/// prefix state the 32-bit layout has no room for).
 pub mod word {
     /// The opcode byte, bits 7:0.
-    pub const OPCODE: u32 = 0xFF;
+    pub const OPCODE: u64 = 0xFF;
     /// The byte after the opcode (the ModR/M byte when there is one),
     /// bits 15:8.
-    pub const MODRM: u32 = 0xFF << 8;
+    pub const MODRM: u64 = 0xFF << 8;
     /// The shift of [`MODRM`].
     pub const MODRM_SHIFT: u32 = 8;
     /// The operand-size prefix 66.
-    pub const OPSIZE: u32 = 1 << 16;
+    pub const OPSIZE: u64 = 1 << 16;
     /// The address-size prefix 67.
-    pub const ADSIZE: u32 = 1 << 17;
+    pub const ADSIZE: u64 = 1 << 17;
     /// REP (F3).
-    pub const REP: u32 = 1 << 18;
+    pub const REP: u64 = 1 << 18;
     /// REPNE (F2).
-    pub const REPNE: u32 = 1 << 19;
+    pub const REPNE: u64 = 1 << 19;
     /// LOCK (F0).
-    pub const LOCK: u32 = 1 << 20;
+    pub const LOCK: u64 = 1 << 20;
     /// The segment override, bits 23:21: 0 none, else 1 plus the model's
     /// segment number (ES CS SS DS FS GS).
-    pub const SEG: u32 = 7 << 21;
+    pub const SEG: u64 = 7 << 21;
     /// The shift of [`SEG`].
     pub const SEG_SHIFT: u32 = 21;
     /// The opcode map, bits 31:30.
-    pub const MAP: u32 = 3 << 30;
+    pub const MAP: u64 = 3 << 30;
     /// The shift of [`MAP`].
     pub const MAP_SHIFT: u32 = 30;
 }
@@ -91,7 +92,7 @@ pub enum DecodeError {
 pub struct Head {
     /// The template word (the ModR/M field holds the byte after the opcode,
     /// or 0 past the end of the bytes).
-    pub word: u32,
+    pub word: u64,
     /// The number of prefix bytes.
     pub prefixes: usize,
     /// The offset of the byte after the opcode.
@@ -101,7 +102,7 @@ pub struct Head {
 impl Head {
     /// The opcode map.
     pub fn map(&self) -> Map {
-        Map::from_index(self.word >> word::MAP_SHIFT)
+        Map::from_index(((self.word & word::MAP) >> word::MAP_SHIFT) as u32)
     }
 
     /// The opcode.
@@ -123,7 +124,7 @@ impl Head {
     pub fn seg(&self) -> Option<u32> {
         match (self.word & word::SEG) >> word::SEG_SHIFT {
             0 => None,
-            n => Some(n - 1),
+            n => Some(n as u32 - 1),
         }
     }
 }
@@ -134,7 +135,7 @@ impl Head {
 ///
 /// The bytes end first, or there are more than 14 prefix bytes.
 pub fn head(bytes: &[u8]) -> Result<Head, DecodeError> {
-    let mut w = 0u32;
+    let mut w = 0u64;
     let mut i = 0;
     loop {
         let b = *bytes.get(i).ok_or(DecodeError::Truncated)?;
@@ -176,9 +177,9 @@ pub fn head(bytes: &[u8]) -> Result<Head, DecodeError> {
     let op_at = i + map.escape().len();
     let opcode = at(op_at)?;
     let next = bytes.get(op_at + 1).copied().unwrap_or(0);
-    w |= u32::from(opcode)
-        | (u32::from(next) << word::MODRM_SHIFT)
-        | ((map as u32) << word::MAP_SHIFT);
+    w |= u64::from(opcode)
+        | (u64::from(next) << word::MODRM_SHIFT)
+        | ((map as u64) << word::MAP_SHIFT);
     Ok(Head {
         word: w,
         prefixes,

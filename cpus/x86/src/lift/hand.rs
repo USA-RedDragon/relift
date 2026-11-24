@@ -23,7 +23,7 @@ use super::rt::{St, Target};
 use crate::decode::word;
 use crate::regs;
 
-type Hand = fn(u32, &mut Builder, &mut St<'_>) -> Result<(), LiftError>;
+type Hand = fn(u64, &mut Builder, &mut St<'_>) -> Result<(), LiftError>;
 
 /// The hand template of the one-byte opcode `op`, when there is one.
 pub fn template(op: u8) -> Option<Hand> {
@@ -37,7 +37,7 @@ pub fn template(op: u8) -> Option<Hand> {
     })
 }
 
-fn plain(w: u32) -> Result<(), LiftError> {
+fn plain(w: u64) -> Result<(), LiftError> {
     if w & (word::OPSIZE | word::ADSIZE | word::SEG | word::LOCK) != 0 {
         return Err(LiftError::Inexpressible(
             "a prefix on RET imm16, PUSHA, POPA, XLAT, LES or LDS",
@@ -51,7 +51,7 @@ fn add(b: &mut Builder, v: relift_ir::Value, n: u32) -> relift_ir::Value {
     b.bin(BinOp::Add, v, k)
 }
 
-fn ret_imm(w: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+fn ret_imm(w: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     plain(w)?;
     let imm = st.byte(1) | st.byte(2) << 8;
     let esp = st.gpr(b, 4, 32, false);
@@ -62,7 +62,7 @@ fn ret_imm(w: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     Ok(())
 }
 
-fn pusha(w: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+fn pusha(w: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     plain(w)?;
     let esp = st.gpr(b, 4, 32, false);
     for (i, reg) in [0u32, 1, 2, 3, 4, 5, 6, 7].into_iter().enumerate() {
@@ -75,7 +75,7 @@ fn pusha(w: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     Ok(())
 }
 
-fn popa(w: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+fn popa(w: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     plain(w)?;
     let esp = st.gpr(b, 4, 32, false);
     for (i, reg) in [7u32, 6, 5, 4, 3, 2, 1, 0].into_iter().enumerate() {
@@ -91,7 +91,7 @@ fn popa(w: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     Ok(())
 }
 
-fn xlat(w: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+fn xlat(w: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     plain(w)?;
     let ebx = st.gpr(b, 3, 32, false);
     let al = st.gpr(b, 0, 8, false);
@@ -105,7 +105,7 @@ fn xlat(w: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
 /// LES (C4) and LDS (C5): a 32-bit offset into the register and a 16-bit
 /// selector into ES or DS, loaded through the guest layer. The register form
 /// is a VEX prefix in 64-bit mode and #UD here.
-fn far_pointer(w: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+fn far_pointer(w: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     plain(w)?;
     let modrm = (w >> 8) & 0xff;
     if modrm >> 6 == 3 {
@@ -113,7 +113,7 @@ fn far_pointer(w: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
         return Ok(());
     }
     let seg: u32 = if w & 0xff == 0xC4 { 0 } else { 3 };
-    let reg = (modrm >> 3) & 7;
+    let reg = ((modrm >> 3) & 7) as u32;
     let ea = st.ea(b);
     let base = st.seg_base(b, st.ea_seg() as u32);
     let lin = b.bin(BinOp::Add, ea, base);

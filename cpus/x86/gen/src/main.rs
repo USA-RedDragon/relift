@@ -90,19 +90,19 @@ impl Form for Op {
         format!("{m}{:02X}", self.code)
     }
 
-    fn mask(&self) -> u32 {
+    fn mask(&self) -> u64 {
         word::MAP | word::OPCODE
     }
 
-    fn value(&self) -> u32 {
-        ((self.map as u32) << word::MAP_SHIFT) | u32::from(self.code)
+    fn value(&self) -> u64 {
+        ((self.map as u64) << word::MAP_SHIFT) | u64::from(self.code)
     }
 
     fn group(&self) -> Option<&'static str> {
         Some("__X86Decode")
     }
 
-    fn reachable(&self, _known: u32, _value: u32) -> bool {
+    fn reachable(&self, _known: u64, _value: u64) -> bool {
         true
     }
 }
