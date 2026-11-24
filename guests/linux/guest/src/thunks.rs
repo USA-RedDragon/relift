@@ -28,6 +28,27 @@ pub struct Wrapped {
     pub soname: String,
     /// The wrapped functions in table order (sorted by name).
     pub functions: Vec<String>,
+    /// The names the guest's own copy of the library keeps: lifted, not
+    /// wrapped. A library with any is split: its real file stays in the
+    /// program, a stub preloaded before it overrides the wrapped names.
+    pub lifted: Vec<String>,
+}
+
+impl Wrapped {
+    /// Whether the guest's own copy of the library is part of the program.
+    pub fn split(&self) -> bool {
+        !self.lifted.is_empty()
+    }
+
+    /// The soname of the stub: the library's own when it is all wrapped,
+    /// else a name of its own so both can be loaded.
+    pub fn stub_soname(&self) -> String {
+        if self.split() {
+            format!("relift-thunks-{}.so", self.name)
+        } else {
+            self.soname.clone()
+        }
+    }
 }
 
 /// The wrapped libraries under the runtime root `runtime`: one per
@@ -58,7 +79,8 @@ pub fn manifests(runtime: &Path) -> Result<Vec<Wrapped>, String> {
 }
 
 /// One manifest: the first line is `<soname>: <count> wrapped`, then one
-/// function name per indented line.
+/// function name per indented line, then optionally `lifted from the guest
+/// library: <n>` and its names; the `left out:` section is not read.
 ///
 /// # Errors
 ///
@@ -74,10 +96,27 @@ pub fn parse_manifest(name: &str, text: &str) -> Result<Wrapped, String> {
         .next()
         .and_then(|n| n.parse().ok())
         .ok_or("the first line has no count")?;
-    let functions: Vec<String> = lines
-        .take_while(|l| l.starts_with("  "))
-        .map(|l| l.trim().to_string())
-        .collect();
+    let mut lines = lines.peekable();
+    let section = |lines: &mut std::iter::Peekable<std::str::Lines<'_>>| -> Vec<String> {
+        let mut v = Vec::new();
+        while let Some(l) = lines.next_if(|l| l.starts_with("  ")) {
+            v.push(l.trim().to_string());
+        }
+        v
+    };
+    let functions = section(&mut lines);
+    let mut lifted = Vec::new();
+    if let Some(head) = lines.next_if(|l| l.starts_with("lifted from the guest library: ")) {
+        let n: usize = head
+            .rsplit(' ')
+            .next()
+            .and_then(|n| n.parse().ok())
+            .ok_or("the lifted line has no count")?;
+        lifted = section(&mut lines);
+        if lifted.len() != n {
+            return Err(format!("{n} lifted announced, {} listed", lifted.len()));
+        }
+    }
     if functions.len() != count {
         return Err(format!(
             "{count} functions announced, {} listed",
@@ -88,6 +127,7 @@ pub fn parse_manifest(name: &str, text: &str) -> Result<Wrapped, String> {
         name: name.into(),
         soname: soname.into(),
         functions,
+        lifted,
     })
 }
 
@@ -108,6 +148,9 @@ pub fn slot_address(base: u64, index: usize) -> u64 {
 /// The guest paths a stub answers to: where a loader on a typical i386 root
 /// file system looks for `soname`.
 pub fn stub_paths(soname: &str) -> Vec<String> {
+    if soname.starts_with("relift-thunks-") {
+        return vec![format!("/lib/{soname}")];
+    }
     [
         "/lib",
         "/usr/lib",
@@ -152,7 +195,7 @@ pub fn stub_so(lib: &Wrapped, slots: &[u32]) -> Vec<u8> {
     let n = lib.functions.len();
     let mut strtab = vec![0u8];
     let soname_off = strtab.len();
-    strtab.extend_from_slice(lib.soname.as_bytes());
+    strtab.extend_from_slice(lib.stub_soname().as_bytes());
     strtab.push(0);
     let mut name_off = Vec::with_capacity(n);
     for f in &lib.functions {
@@ -262,6 +305,7 @@ mod tests {
             functions: ["adler32", "compress", "crc32", "inflate"]
                 .map(String::from)
                 .into(),
+            lifted: Vec::new(),
         }
     }
 
@@ -311,6 +355,38 @@ mod tests {
     }
 
     #[test]
+    fn a_manifest_with_a_lifted_section_reads_the_lifted_names_and_checks_their_count() {
+        let t =
+            "libx.so.1: 1 wrapped\n  a\nlifted from the guest library: 2\n  b\n  c\nleft out: 0\n";
+        let w = parse_manifest("x", t).expect("parses");
+        assert_eq!(w.functions, ["a"]);
+        assert_eq!(w.lifted, ["b", "c"]);
+        assert!(w.split());
+        assert_eq!(w.stub_soname(), "relift-thunks-x.so");
+        assert!(parse_manifest("x", &t.replace(": 2", ": 3")).is_err());
+        let all = parse_manifest(
+            "z",
+            "libz.so.1: 1 wrapped\n  a\nlifted from the guest library: 0\n",
+        )
+        .unwrap();
+        assert!(!all.split());
+        assert_eq!(all.stub_soname(), "libz.so.1");
+    }
+
+    #[test]
+    fn the_generated_sdl2_manifest_is_split_and_its_lifted_names_match_the_c_table() {
+        let libs = manifests(&runtime()).expect("reads");
+        let sdl = libs.iter().find(|l| l.name == "sdl2").expect("sdl2");
+        assert!(sdl.split());
+        let c = std::fs::read_to_string(runtime().join("guests/linux/thunks/gen/sdl2/tg_sdl2.c"))
+            .unwrap();
+        for n in &sdl.lifted {
+            assert!(c.contains(&format!("\"{n}\"")), "{n}");
+        }
+        assert!(c.contains(&format!("{}, tg_sdl2_lifted", sdl.lifted.len())));
+    }
+
+    #[test]
     fn only_the_wrapped_libraries_a_program_needs_are_wanted_in_table_order() {
         let all = [
             zlib(),
@@ -318,6 +394,7 @@ mod tests {
                 name: "gl".into(),
                 soname: "libGL.so.1".into(),
                 functions: Vec::new(),
+                lifted: Vec::new(),
             },
         ];
         let need = ["libz.so.1".to_string(), "libc.so.6".to_string()];

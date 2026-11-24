@@ -87,6 +87,16 @@ typedef struct rl_linux_module {
     uint32_t phnum;
 } rl_linux_module;
 
+/** @brief A symbol of a library the guest loads: its guest address. */
+typedef struct rl_linux_sym {
+    /** @brief The library's soname. */
+    const char *soname;
+    /** @brief The symbol. */
+    const char *name;
+    /** @brief Its guest address. */
+    uint64_t addr;
+} rl_linux_sym;
+
 /** @brief A program as the build describes it. */
 typedef struct rl_linux_program {
     /** @brief The program's name, for reports. */
@@ -132,6 +142,12 @@ typedef struct rl_linux_program {
     uint64_t thunk_base;
     /** @brief Number of slots in the window. */
     uint32_t thunk_slots;
+    /** @brief Symbols of the guest's own copies of split libraries (a wrapped library that keeps some names lifted): what tg_guest_symbol answers, and where exported variables of a wrapped library live. */
+    const rl_linux_sym *syms;
+    /** @brief Number of entries in syms. */
+    uint32_t sym_count;
+    /** @brief The thunk stub files the guest's loader preloads, a space separated LD_PRELOAD value, or NULL. */
+    const char *preload;
     /** @brief The wrapped host libraries (thunkgen's tg_lib tables), or NULL. */
     const void *const *thunk_libs;
     /** @brief Number of entries in thunk_libs. */

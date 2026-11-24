@@ -191,7 +191,7 @@ pub fn import(
         paths: l.paths.clone(),
         bytes: l.bytes.clone(),
     }));
-    let wrapped = wrapped_libs(settings, &closure.wrapped)?;
+    let wrapped = wrapped_libs(settings, &with_split(settings, &closure)?)?;
     program::place_with(inputs, Vec::new(), &wrapped)
         .map_err(|e| format!("{}: {e}", path.display()))?;
     let out = crate::import::import_dir(settings, Path::new("."))?;
@@ -205,8 +205,9 @@ pub fn import(
     if dynamic && let Some(r) = &root {
         manifest.push_str(&format!("sysroot = {}\n", quote(r)));
     }
-    if !closure.wrapped.is_empty() {
-        let sonames: Vec<String> = closure.wrapped.iter().map(|w| quote(w)).collect();
+    let all_wrapped = with_split(settings, &closure)?;
+    if !all_wrapped.is_empty() {
+        let sonames: Vec<String> = all_wrapped.iter().map(|w| quote(w)).collect();
         manifest.push_str(&format!("wrapped = [{}]\n", sonames.join(", ")));
     }
     let files = closure
@@ -405,9 +406,25 @@ fn wrapped_sonames(
     Ok(
         relift_linux::thunks::manifests(&crate::build::runtime_dir(settings))?
             .into_iter()
+            .filter(|w| !w.split())
             .map(|w| w.soname)
             .collect(),
     )
+}
+
+/// The sonames of the wrapped libraries a closure uses: the ones it left out
+/// and the split ones whose own copy it holds.
+fn with_split(settings: &Settings, closure: &sysroot::Closure) -> Result<Vec<String>, BoxError> {
+    let mut v = closure.wrapped.clone();
+    if closure.libraries.is_empty() {
+        return Ok(v);
+    }
+    for w in relift_linux::thunks::manifests(&crate::build::runtime_dir(settings))? {
+        if w.split() && closure.libraries.iter().any(|l| l.name == w.soname) {
+            v.push(w.soname);
+        }
+    }
+    Ok(v)
 }
 
 /// The wrapped libraries named `sonames`, in slot order (sorted by soname).
@@ -443,8 +460,10 @@ fn thunk_sources(rt: &Path, wrapped: &[relift_linux::thunks::Wrapped]) -> Vec<Pa
     }
     let dir = rt.join("guests/linux/thunks");
     let mut out = vec![dir.join("tg.c")];
-    if wrapped.iter().any(|w| w.name == "gl") {
-        out.push(dir.join("gl_hand.c"));
+    for hand in ["gl", "sdl2"] {
+        if wrapped.iter().any(|w| w.name == hand) {
+            out.push(dir.join(format!("{hand}_hand.c")));
+        }
     }
     out.extend(
         wrapped
@@ -828,6 +847,7 @@ mod thunk_tests {
             name: name.into(),
             soname: format!("lib{name}.so.1"),
             functions: Vec::new(),
+            lifted: Vec::new(),
         }
     }
 
@@ -849,6 +869,9 @@ mod thunk_tests {
         );
         let both = thunk_sources(&rt, &[lib("gl"), lib("z")]);
         assert!(both.iter().any(|p| p.ends_with("gl_hand.c")));
+        let sdl = thunk_sources(&rt, &[lib("sdl2")]);
+        assert!(sdl.iter().any(|p| p.ends_with("sdl2_hand.c")));
+        assert!(sdl.iter().all(|p| p.is_file()));
         for f in z.iter().chain(&both) {
             assert!(f.is_file(), "{}", f.display());
         }

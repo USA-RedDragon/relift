@@ -175,12 +175,26 @@ static int build_stack(rl_ctx *c, const rl_linux_program *p, int argc, char **ar
     int envn = 0;
     while (host_environ && host_environ[envn])
         envn++;
-    uint64_t *envp = calloc((size_t)envn + 1, 8);
+    char preload[512];
+    if (p->preload)
+        snprintf(preload, sizeof preload, "LD_PRELOAD=%s", p->preload);
+    uint64_t *envp = calloc((size_t)envn + 2, 8);
     uint64_t *argp = calloc((size_t)argc + 1, 8);
     if (!envp || !argp)
         return log_fail("out of memory");
-    for (int i = envn - 1; i >= 0; i--)
-        envp[i] = push_str(&sp, host_environ[i]);
+    int total = envn;
+    envn = 0;
+    for (int i = 0; i < total; i++)
+        if (!p->preload || strncmp(host_environ[i], "LD_PRELOAD=", 11) != 0)
+            envn++;
+    if (p->preload)
+        envn++;
+    int k = envn - 1;
+    for (int i = total - 1; i >= 0; i--)
+        if (!p->preload || strncmp(host_environ[i], "LD_PRELOAD=", 11) != 0)
+            envp[k--] = push_str(&sp, host_environ[i]);
+    if (p->preload)
+        envp[k--] = push_str(&sp, preload);
     for (int i = argc - 1; i >= 0; i--)
         argp[i] = push_str(&sp, i == 0 && lx.root && strchr(argv[0], '/') ? p->exec_path : argv[i]);
     uint64_t platform = push_str(&sp, lx_arch_platform);

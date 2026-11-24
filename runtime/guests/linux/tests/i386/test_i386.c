@@ -67,8 +67,8 @@ static uint64_t thunk_c(rl_ctx *c, uint8_t *mem) { (void)c; (void)mem; thunk_cal
 
 static const tg_fn z_fns[] = { { "adler32", thunk_a }, { "crc32", thunk_b } };
 static const tg_fn gl_fns[] = { { "glBegin", thunk_c } };
-static const tg_lib z_lib = { "libz.so.1", 2, z_fns };
-static const tg_lib gl_lib = { "libGL.so.1", 1, gl_fns };
+static const tg_lib z_lib = { "libz.so.1", 2, z_fns, 0, NULL, 0, NULL, NULL };
+static const tg_lib gl_lib = { "libGL.so.1", 1, gl_fns, 0, NULL, 0, NULL, NULL };
 static const void *const thunk_tables[] = { &z_lib, &gl_lib };
 
 static char *g_args[] = { "prog", "one", "two words" };
@@ -592,4 +592,87 @@ TEST(a_call_to_a_wrapped_zlib_slot_runs_the_host_library_on_guest_memory)
     CHECK_EQ(back, 0x0badc0de);
     CHECK_EQ(mock_regs(c)->esp, sp + 4);
     CHECK_EQ(mock_regs(c)->eax, 0x96b34bd1u);
+}
+
+static uint32_t data_seen_at;
+static int bind_calls;
+
+static void split_bind(void) { bind_calls++; }
+
+static uint64_t wrapped_one(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    thunk_calls += 1000;
+    return tg_i386_return(c, mem, 0);
+}
+
+static const tg_fn split_fns[] = { { "wrapped_one", wrapped_one } };
+static const char *const split_lifted[] = { "lifted_one" };
+static tg_data split_data[] = { { "shared_var", 4, 0 } };
+static const tg_lib split_lib = { "libsplit.so.1", 1, split_fns, 1, split_lifted, 1, split_data, split_bind };
+static const rl_linux_sym split_syms[] = {
+    { "libsplit.so.1", "lifted_one", 0x08050400 },
+    { "libsplit.so.1", "shared_var", 0x08051000 },
+};
+
+TEST(a_split_library_binds_wrapped_names_to_slots_and_lifted_names_to_the_guests_copy)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    prog.thunk_libs = (const void *const[]){ &split_lib };
+    prog.thunk_lib_count = 1;
+    prog.syms = split_syms;
+    prog.sym_count = 2;
+    prog.thunk_slots = 8;
+    bind_calls = 0;
+    CHECK_EQ(lx_thunks_init(), 0);
+    CHECK_EQ(bind_calls, 1);
+    data_seen_at = split_data[0].at;
+    CHECK_EQ(data_seen_at, 0x08051000);
+    uint32_t wrapped = tg_guest_symbol("libsplit.so.1", "wrapped_one");
+    CHECK_EQ(wrapped, THUNKS);
+    CHECK_EQ(tg_guest_symbol("libsplit.so.1", "lifted_one"), 0x08050400);
+    CHECK_EQ(tg_guest_symbol("libsplit.so.1", "missing"), 0);
+    CHECK_EQ(tg_guest_symbol("libother.so", "wrapped_one"), 0);
+    thunk_calls = 0;
+    uint32_t sp = mock_regs(c)->esp - 32;
+    wr32(sp, 0x0badc0de);
+    mock_regs(c)->esp = sp;
+    CHECK(rl_dispatch_find(wrapped) != NULL);
+    CHECK_EQ(rl_dispatch_find(wrapped)(c, rl_mem_base()), 0x0badc0de);
+    CHECK_EQ(thunk_calls, 1000);
+    CHECK(rl_dispatch_find(0x08050400) == NULL);
+    uint32_t a = tg_guest_slot(thunk_a), b = tg_guest_slot(thunk_b);
+    CHECK_EQ(a, THUNKS + 16);
+    CHECK_EQ(b, THUNKS + 32);
+    CHECK_EQ(tg_guest_slot(thunk_a), a);
+    CHECK(rl_dispatch_find(a) == thunk_a);
+    CHECK(rl_dispatch_find(b) == thunk_b);
+}
+
+TEST(a_library_data_symbol_the_guest_lacks_stops_the_start)
+{
+    memset(image, 0, sizeof image);
+    prog.thunk_libs = (const void *const[]){ &split_lib };
+    prog.thunk_lib_count = 1;
+    prog.syms = split_syms;
+    prog.sym_count = 1;
+    prog.thunk_slots = 8;
+    rl_ctx *c = NULL;
+    CHECK(lx_start(&prog, 3, g_args, &c) != 0);
+}
+
+TEST(a_program_with_a_preload_gets_ld_preload_in_its_environment)
+{
+    prog.preload = "/lib/relift-thunks-d.so";
+    rl_ctx *c = boot();
+    prog.preload = NULL;
+    CHECK(c != NULL);
+    uint32_t sp = mock_regs(c)->esp;
+    uint32_t env = sp + 4 * (1 + 3 + 1);
+    bool found = false;
+    for (; rd32(env); env += 4)
+        if (strcmp((char *)at(rd32(env)), "LD_PRELOAD=/lib/relift-thunks-d.so") == 0)
+            found = true;
+    CHECK(found);
 }
