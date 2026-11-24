@@ -9,6 +9,7 @@
 //! after the instruction.
 
 mod generated;
+mod hand;
 pub mod rt;
 
 use core::fmt;
@@ -149,8 +150,16 @@ pub fn lift_bytes(bytes: &[u8], pc: u32) -> Result<Lifted, LiftError> {
     if map == Map::Base && matches!(h.opcode(), 0xA4..=0xA7 | 0xAA..=0xAF) {
         return string(&h, pc);
     }
-    let template =
-        generated::template(map as u8, h.opcode()).ok_or(LiftError::NoTemplate(map, h.opcode()))?;
+    let hand = if map == Map::Base {
+        hand::template(h.opcode())
+    } else {
+        None
+    };
+    let template = match hand {
+        Some(t) => t,
+        None => generated::template(map as u8, h.opcode())
+            .ok_or(LiftError::NoTemplate(map, h.opcode()))?,
+    };
     let mut b = Builder::new(regs::regs(), Width::W32, u64::from(pc));
     let mut st = St::new(bytes, h, pc);
     match template(h.word, &mut b, &mut st) {
