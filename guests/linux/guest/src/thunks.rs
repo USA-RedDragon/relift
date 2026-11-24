@@ -96,7 +96,7 @@ pub fn parse_manifest(name: &str, text: &str) -> Result<Wrapped, String> {
 pub fn wanted<'a>(wrapped: &'a [Wrapped], needed: &[String]) -> Vec<&'a Wrapped> {
     wrapped
         .iter()
-        .filter(|w| needed.iter().any(|n| *n == w.soname))
+        .filter(|w| needed.contains(&w.soname))
         .collect()
 }
 
@@ -217,9 +217,9 @@ pub fn stub_so(lib: &Wrapped, slots: &[u32]) -> Vec<u8> {
     for (i, c) in chains.iter().enumerate() {
         put32(&mut f, hash_off + 8 + 4 * nbucket + 4 * i, *c);
     }
-    for i in 0..n {
+    for (i, off) in name_off.iter().enumerate() {
         let at = sym_off + 16 * (i + 1);
-        put32(&mut f, at, name_off[i] as u32);
+        put32(&mut f, at, *off as u32);
         put32(&mut f, at + 4, (code_off + 8 * i) as u32);
         put32(&mut f, at + 8, 8);
         f[at + 12] = 0x12;

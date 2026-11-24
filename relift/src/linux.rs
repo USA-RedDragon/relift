@@ -24,6 +24,7 @@ use relift_linux::lift;
 use relift_linux::program::{self, Input, Role};
 use relift_linux::sysroot::{self, Sysroot};
 use relift_objfile::{Machine, elf};
+
 use relift_progress::{Line, Paint, duration, noun};
 
 use crate::cross;
@@ -166,7 +167,8 @@ pub fn import(
         let root =
             Sysroot::new(dir)?.with_overlay(origin, path.parent().unwrap_or(Path::new(".")))?;
         let extra = sysroot::expand_extra(&root, extra)?;
-        sysroot::closure_with(&object, &bytes, origin, &root, &extra, &[])
+        let wrapped = wrapped_sonames(settings, &object)?;
+        sysroot::closure_with(&object, &bytes, origin, &root, &extra, &wrapped)
             .map_err(|e| format!("{}: {e}", path.display()))?
     } else {
         sysroot::Closure::default()
@@ -189,7 +191,9 @@ pub fn import(
         paths: l.paths.clone(),
         bytes: l.bytes.clone(),
     }));
-    program::place(inputs, Vec::new()).map_err(|e| format!("{}: {e}", path.display()))?;
+    let wrapped = wrapped_libs(settings, &closure.wrapped)?;
+    program::place_with(inputs, Vec::new(), &wrapped)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
     let out = crate::import::import_dir(settings, Path::new("."))?;
     std::fs::create_dir_all(&out)?;
     relift_cache::write_if_changed(&out.join(PROGRAM_FILE), &bytes)?;
@@ -200,6 +204,10 @@ pub fn import(
     let mut manifest = format!("exec_path = {}\n", quote(&exec));
     if dynamic && let Some(r) = &root {
         manifest.push_str(&format!("sysroot = {}\n", quote(r)));
+    }
+    if !closure.wrapped.is_empty() {
+        let sonames: Vec<String> = closure.wrapped.iter().map(|w| quote(w)).collect();
+        manifest.push_str(&format!("wrapped = [{}]\n", sonames.join(", ")));
     }
     let files = closure
         .interpreter
@@ -277,6 +285,7 @@ pub fn import(
 }
 
 struct Project {
+    wrapped: Vec<String>,
     inputs: Vec<Input>,
     data: Vec<program::Data>,
     exec_path: String,
@@ -308,6 +317,7 @@ fn project() -> Result<Project, BoxError> {
         bytes,
     }];
     let mut data = Vec::new();
+    let mut wrapped = Vec::new();
     let mut exec_path = s("program").unwrap_or_else(|| "/program".into());
     let mut root = None;
     let list = dir.join(MODULES_FILE);
@@ -320,6 +330,12 @@ fn project() -> Result<Project, BoxError> {
             exec_path = p.into();
         }
         root = t.get("sysroot").and_then(|v| v.as_str()).map(String::from);
+        if let Some(w) = t.get("wrapped").and_then(|v| v.as_array()) {
+            wrapped = w
+                .iter()
+                .filter_map(|p| p.as_str().map(String::from))
+                .collect();
+        }
         for m in t
             .get("module")
             .and_then(|v| v.as_array())
@@ -367,6 +383,7 @@ fn project() -> Result<Project, BoxError> {
         }
     }
     Ok(Project {
+        wrapped,
         inputs,
         data,
         exec_path,
@@ -374,6 +391,67 @@ fn project() -> Result<Project, BoxError> {
         root,
         cpu,
     })
+}
+
+/// The sonames of the libraries the runtime wraps, for an i386 program
+/// (none for any other).
+fn wrapped_sonames(
+    settings: &Settings,
+    object: &relift_objfile::Object,
+) -> Result<Vec<String>, BoxError> {
+    if object.machine != Machine::X86 {
+        return Ok(Vec::new());
+    }
+    Ok(
+        relift_linux::thunks::manifests(&crate::build::runtime_dir(settings))?
+            .into_iter()
+            .map(|w| w.soname)
+            .collect(),
+    )
+}
+
+/// The wrapped libraries named `sonames`, in slot order (sorted by soname).
+fn wrapped_libs(
+    settings: &Settings,
+    sonames: &[String],
+) -> Result<Vec<relift_linux::thunks::Wrapped>, BoxError> {
+    if sonames.is_empty() {
+        return Ok(Vec::new());
+    }
+    let all = relift_linux::thunks::manifests(&crate::build::runtime_dir(settings))?;
+    let wanted: Vec<_> = relift_linux::thunks::wanted(&all, sonames)
+        .into_iter()
+        .cloned()
+        .collect();
+    if wanted.len() != sonames.len() {
+        return Err(format!(
+            "the runtime wraps no library for {}; run relift import again",
+            sonames.join(", ")
+        )
+        .into());
+    }
+    Ok(wanted)
+}
+
+/// The C files the wrapped libraries `wrapped` need, in the runtime tree:
+/// the support code, the OpenGL hand-written part when GL is wrapped, and
+/// each library's generated thunks. They link with `-ldl -lpthread`, which
+/// every Linux build already does.
+fn thunk_sources(rt: &Path, wrapped: &[relift_linux::thunks::Wrapped]) -> Vec<PathBuf> {
+    if wrapped.is_empty() {
+        return Vec::new();
+    }
+    let dir = rt.join("guests/linux/thunks");
+    let mut out = vec![dir.join("tg.c")];
+    if wrapped.iter().any(|w| w.name == "gl") {
+        out.push(dir.join("gl_hand.c"));
+    }
+    out.extend(
+        wrapped
+            .iter()
+            .map(|w| dir.join(format!("gen/{0}/tg_{0}.c", w.name))),
+    );
+    out
 }
 
 /// What [`emit_cold`] made.
@@ -580,7 +658,9 @@ pub fn build(
             |c| c.name().to_string()
         )
     ));
-    let mut program = program::place(p.inputs, p.data).map_err(|e| format!("{}: {e}", p.title))?;
+    let wrapped = wrapped_libs(settings, &p.wrapped)?;
+    let mut program =
+        program::place_with(p.inputs, p.data, &wrapped).map_err(|e| format!("{}: {e}", p.title))?;
     program.root = p.root.clone();
     let placed = &program.modules;
     // The image id names the lifted code, so it covers the CPU it was lifted for.
@@ -675,6 +755,10 @@ pub fn build(
             prog.push(path);
         }
     }
+    prog.extend(thunk_sources(
+        &crate::build::runtime_dir(settings),
+        &program.wrapped,
+    ));
     let mut doc = crate::info::linux_document(&p.title);
     crate::kind::stamp(&mut doc)?;
     crate::cpu::stamp(&mut doc, settings, cross.is_none())?;
@@ -731,5 +815,42 @@ mod layer_tests {
                 .iter()
                 .any(|s| s.ends_with("arch_arm64.c"))
         );
+    }
+}
+
+#[cfg(test)]
+mod thunk_tests {
+    use super::*;
+    use relift_linux::thunks::Wrapped;
+
+    fn lib(name: &str) -> Wrapped {
+        Wrapped {
+            name: name.into(),
+            soname: format!("lib{name}.so.1"),
+            functions: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_thunk_sources_are_the_support_code_and_each_wrapped_librarys_table() {
+        let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
+        assert!(thunk_sources(&rt, &[]).is_empty());
+        let z = thunk_sources(&rt, &[lib("z")]);
+        let names: Vec<_> = z
+            .iter()
+            .map(|p| p.strip_prefix(&rt).unwrap().display().to_string())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "guests/linux/thunks/tg.c",
+                "guests/linux/thunks/gen/z/tg_z.c"
+            ]
+        );
+        let both = thunk_sources(&rt, &[lib("gl"), lib("z")]);
+        assert!(both.iter().any(|p| p.ends_with("gl_hand.c")));
+        for f in z.iter().chain(&both) {
+            assert!(f.is_file(), "{}", f.display());
+        }
     }
 }

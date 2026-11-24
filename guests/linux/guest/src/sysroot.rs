@@ -531,6 +531,9 @@ struct Walk {
     files: Vec<Vec<u8>>,
     seen_real: BTreeSet<String>,
     names: BTreeSet<String>,
+    /// The sonames the runtime wraps: no file of such a library (nor its
+    /// versioned names) joins the closure.
+    wrapped: Vec<String>,
     queue: std::collections::VecDeque<usize>,
 }
 
@@ -560,7 +563,9 @@ impl Walk {
             };
             if let Some(object) = is_of(&bytes, machine) {
                 let name = file_name(&f);
-                if self.names.contains(&name) {
+                if self.names.contains(&name)
+                    || self.wrapped.iter().any(|w| name.starts_with(w.as_str()))
+                {
                     continue;
                 }
                 self.add(
@@ -730,6 +735,7 @@ pub fn closure_with(
         files: vec![exe_bytes.to_vec()],
         seen_real: BTreeSet::new(),
         names: BTreeSet::new(),
+        wrapped: wrapped.to_vec(),
         queue: std::collections::VecDeque::from([0usize]),
     };
     if let Some(interp) = &exe.interpreter {
@@ -828,7 +834,7 @@ pub fn closure_with(
         let at = scanned;
         scanned += 1;
         for name in spelled_libraries(file) {
-            if w.names.contains(&name) {
+            if w.names.contains(&name) || wrapped.contains(&name) {
                 continue;
             }
             let tried = candidates(&w.nodes, at, &name, &conf);
@@ -955,6 +961,13 @@ mod tests {
         libs.iter().map(|l| l.name.as_str()).collect()
     }
 
+    /// A libc that spells `libz.so.1` the way a `dlopen` argument does.
+    fn spelling_libz() -> Vec<u8> {
+        let mut b = elf(&["ld.so.1"], None, None);
+        b.extend_from_slice(b"\0libz.so.1\0");
+        b
+    }
+
     #[test]
     fn extra_files_come_with_their_own_needed_libraries() {
         let exe = elf(&["libc.so.6"], None, None);
@@ -994,17 +1007,19 @@ mod tests {
             "wrapped",
             &[
                 ("/lib/ld.so.1", elf(&[], None, None)),
-                ("/lib/libc.so.6", elf(&["ld.so.1"], None, None)),
+                ("/lib/libc.so.6", spelling_libz()),
+                ("/lib/libz.so.1", elf(&[], None, None)),
             ],
         );
         let sys = Sysroot::new(&dir).expect("sysroot");
         let object = elf::parse(&exe).expect("parses");
-        let e = closure(&object, &exe, "/app", &sys).expect_err("libz is missing");
-        assert!(e.contains("libz.so.1"), "{e}");
+        let plain = closure(&object, &exe, "/app", &sys).expect("closure");
+        assert!(names(&plain.libraries).contains(&"libz.so.1"));
         let wrapped = ["libz.so.1".to_string()];
         let c = closure_with(&object, &exe, "/app", &sys, &[], &wrapped).expect("closure");
         assert_eq!(names(&c.libraries), ["libc.so.6"]);
         assert_eq!(c.wrapped, ["libz.so.1"]);
+        assert!(!names(&c.libraries).iter().any(|n| n.starts_with("libz")));
         let _ = std::fs::remove_dir_all(dir);
     }
 
