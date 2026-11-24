@@ -462,10 +462,53 @@ function x87_trig_source(pushes) = {
   None()
 }
 
-// FUCOMI, FCOMI, FUCOMIP and FCOMIP leave C1 alone on the Zen 4.
+// FUCOMI, FCOMI, FUCOMIP and FCOMIP leave C1 alone on the Zen 4; FFREEP,
+// like FFREE, clears it.
 $relift patch x87_finish_cc 219 => ~(mem) & reg <= 4, ==> 219 => ~(mem) & reg <= 6,
-$relift patch x87_finish_cc 223 => ~(mem) & reg <= 4, ==> 223 => ~(mem) & reg <= 6,
+$relift patch x87_finish_cc 223 => ~(mem) & reg <= 4, ==> 223 => ~(mem) & reg >= 1 & reg <= 6,
 
 // FPREM and FPREM1 refuse (their partial remainders and quotient bits are
 // not measured yet); the model's helper writes condition codes undefined.
 function x87_partial_remainder(nearest) = relift_unsupported()
+
+// The dispatch goes by the encoded opcode, which the template fixes, with
+// each alias (FCOM and FCOMP in DC and DE, FXCH in DD and DF, FSTP in DF)
+// sent to its operation within its own opcode's arm: dispatching on the
+// normalized opcode, a lift-time value, put all eight dispatchers into
+// every x87 template (some 48,000 lines, past what rustc's debug
+// information takes in one function).
+$relift patch dispatch_x87 match op {\n      216 => ==> match unsigned(encoded_opcode) {\n      216 =>
+$relift patch dispatch_x87 220 => dispatch_x87_dc(modrm, operand, pfx), ==> 220 => if encoded_modrm[7..4] == 0b1101 then dispatch_x87_d8(modrm, operand, pfx) else dispatch_x87_dc(modrm, operand, pfx),
+$relift patch dispatch_x87 221 => dispatch_x87_dd(modrm, operand, pfx), ==> 221 => if encoded_modrm[7..3] == 0b11001 then x87_fxch_alias(modrm) else dispatch_x87_dd(modrm, operand, pfx),
+$relift patch dispatch_x87 222 => dispatch_x87_de(modrm, operand, pfx), ==> 222 => if encoded_modrm[7..3] == 0b11010 then dispatch_x87_d8(modrm, operand, pfx) else dispatch_x87_de(modrm, operand, pfx),
+$relift patch dispatch_x87 223 => dispatch_x87_df(modrm, operand, pfx), ==> 223 => if encoded_modrm[7..3] == 0b11001 then x87_fxch_alias(modrm) else if encoded_modrm[7..4] == 0b1101 then x87_fstp_alias(modrm) else dispatch_x87_df(modrm, operand, pfx),
+
+val x87_fxch_alias : byte -> unit
+function x87_fxch_alias(modrm) = {
+  let sti : int = unsigned(modrm[2..0]);
+  let v0 : fp80 = x87_operand(0);
+  let vi : fp80 = x87_operand(sti);
+  x87_write_st(0, vi);
+  x87_write_st(sti, v0)
+}
+
+val x87_fstp_alias : byte -> unit
+function x87_fstp_alias(modrm) = {
+  let sti : int = unsigned(modrm[2..0]);
+  x87_write_st(sti, x87_operand(0));
+  let _ = x87_pop()
+}
+
+// FADDP, FMULP, FSUBP, FSUBRP, FDIVP and FDIVRP write ST(i) and then pop,
+// as the manuals' Operation has it: with ST(0) as the destination the
+// popped register is left empty (Zen 4, kat-fp x87). The model pops first
+// and writes ST(i - 1), the same register for i > 0 but valid for i = 0.
+$relift patch dispatch_x87_de let _ = x87_pop();\n          x87_write_result(sti - 1, result) ==> x87_write_result(sti, result);\n          let _ = x87_pop()
+
+// A waiting x87 instruction (every one but the control instructions)
+// raises #MF first when an unmasked exception is pending (FSW.ES), with no
+// other effect (SDM Vol.1 §8.6; the Zen 4 gives SIGFPE, kat-fp x87).
+// relift_mf is that fault as a guard, so the rest of the template stays
+// under its lift-time conditions.
+val relift_mf : bool -> unit
+$relift patch dispatch_x87 check_cr0_x87();\n  // A fault leaves ==> check_cr0_x87();\n  if ~(x87_control(opcode, modrm)) then relift_mf(x87_sw[7] == bitone);\n  // A fault leaves

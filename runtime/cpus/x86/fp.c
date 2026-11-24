@@ -363,6 +363,14 @@ static extFloat80_t f80_of(rl_u128 a)
     return x;
 }
 
+/** @brief x as the x87 computes with it: a pseudo-denormal (exponent 0, integer bit set) has exponent 1. */
+static extFloat80_t sf(extFloat80_t x)
+{
+    if ((x.signExp & 0x7FFF) == 0 && (x.signif >> 63))
+        x.signExp |= 1;
+    return x;
+}
+
 static rl_u128 f80_bits(extFloat80_t x) { return (rl_u128)x.signExp << 64 | x.signif; }
 
 /** @brief An unsupported encoding: an exponent other than 0 without the integer bit. */
@@ -398,12 +406,12 @@ static rl_u128 x87_arith(rl_u128 a, rl_u128 b, rl_u128 ctl, f80_bin op2, extFloa
         return X87_INDEFINITE | (rl_u128)FL_IE << 96;
     bool de = (f80_denormal(x) || (op2 && f80_denormal(y))) && !f80_nan(x) && !(op2 && f80_nan(y));
     x87_begin(cw, true);
-    extFloat80_t r = op2 ? op2(x, y) : op1(x);
+    extFloat80_t r = op2 ? op2(sf(x), sf(y)) : op1(sf(x));
     unsigned fl = x86_flags(softfloat_exceptionFlags);
     rl_u128 c1 = 0;
     if (fl & FL_PE) {
         softfloat_roundingMode = softfloat_round_minMag;
-        extFloat80_t t = op2 ? op2(x, y) : op1(x);
+        extFloat80_t t = op2 ? op2(sf(x), sf(y)) : op1(sf(x));
         if (f80_mag_gt(r, t))
             c1 = C1_BIT;
     }
@@ -428,12 +436,12 @@ rl_u128 rl_x86_f80_round(rl_u128 a, rl_u128 ctl)
     if (f80_unsupported(x))
         return X87_INDEFINITE | (rl_u128)FL_IE << 96;
     x87_begin(cw, false);
-    extFloat80_t r = round_int(x);
+    extFloat80_t r = round_int(sf(x));
     unsigned fl = x86_flags(softfloat_exceptionFlags);
     rl_u128 c1 = 0;
     if (fl & FL_PE) {
         softfloat_roundingMode = softfloat_round_minMag;
-        if (f80_mag_gt(r, round_int(x)))
+        if (f80_mag_gt(r, round_int(sf(x))))
             c1 = C1_BIT;
     }
     if (f80_denormal(x) && !(fl & FL_IE))
@@ -451,7 +459,7 @@ static rl_u128 x87_cmp(rl_u128 a, rl_u128 b, bool signals)
         return CMP_UN | (rl_u128)(ie ? FL_IE : 0u) << 96;
     }
     softfloat_exceptionFlags = 0;
-    unsigned r = extF80_eq(x, y) ? CMP_EQ : extF80_lt_quiet(x, y) ? CMP_LT : CMP_GT;
+    unsigned r = extF80_eq(sf(x), sf(y)) ? CMP_EQ : extF80_lt_quiet(sf(x), sf(y)) ? CMP_LT : CMP_GT;
     unsigned fl = (f80_denormal(x) || f80_denormal(y)) ? FL_DE : 0u;
     return r | (rl_u128)fl << 96;
 }
@@ -495,12 +503,12 @@ rl_u128 rl_x86_f80_to_f32(rl_u128 a, rl_u128 ctl)
     if (f80_unsupported(x))
         return 0xFFC00000u | (rl_u128)FL_IE << 96;
     x87_begin((uint16_t)ctl, false);
-    float32_t r = extF80_to_f32(x);
+    float32_t r = extF80_to_f32(sf(x));
     unsigned fl = x86_flags(softfloat_exceptionFlags);
     rl_u128 c1 = 0;
     if (fl & FL_PE) {
         softfloat_roundingMode = softfloat_round_minMag;
-        if ((r.v & 0x7FFFFFFFu) > (extF80_to_f32(x).v & 0x7FFFFFFFu))
+        if ((r.v & 0x7FFFFFFFu) > (extF80_to_f32(sf(x)).v & 0x7FFFFFFFu))
             c1 = C1_BIT;
     }
     return (rl_u128)r.v | (rl_u128)fl << 96 | c1;
@@ -512,12 +520,12 @@ rl_u128 rl_x86_f80_to_f64(rl_u128 a, rl_u128 ctl)
     if (f80_unsupported(x))
         return (rl_u128)UINT64_C(0xFFF8000000000000) | (rl_u128)FL_IE << 96;
     x87_begin((uint16_t)ctl, false);
-    float64_t r = extF80_to_f64(x);
+    float64_t r = extF80_to_f64(sf(x));
     unsigned fl = x86_flags(softfloat_exceptionFlags);
     rl_u128 c1 = 0;
     if (fl & FL_PE) {
         softfloat_roundingMode = softfloat_round_minMag;
-        if ((r.v & ~(UINT64_C(1) << 63)) > (extF80_to_f64(x).v & ~(UINT64_C(1) << 63)))
+        if ((r.v & ~(UINT64_C(1) << 63)) > (extF80_to_f64(sf(x)).v & ~(UINT64_C(1) << 63)))
             c1 = C1_BIT;
     }
     return (rl_u128)r.v | (rl_u128)fl << 96 | c1;
@@ -533,7 +541,7 @@ static rl_u128 x87_to_int(rl_u128 a, rl_u128 ctl, unsigned bits, bool trunc)
         return (rl_u128)indef | (rl_u128)FL_IE << 96;
     x87_begin((uint16_t)ctl, false);
     uint_fast8_t mode = trunc ? softfloat_round_minMag : softfloat_roundingMode;
-    int64_t r = extF80_to_i64(x, mode, true);
+    int64_t r = extF80_to_i64(sf(x), mode, true);
     unsigned fl = x86_flags(softfloat_exceptionFlags);
     if (!(fl & FL_IE) && bits < 64 && (r < -(int64_t)indef || r > (int64_t)indef - 1)) {
         r = (int64_t)indef;
@@ -543,7 +551,7 @@ static rl_u128 x87_to_int(rl_u128 a, rl_u128 ctl, unsigned bits, bool trunc)
         return (rl_u128)indef | (rl_u128)FL_IE << 96;
     rl_u128 c1 = 0;
     if (fl & FL_PE) {
-        int64_t t = extF80_to_i64(x, softfloat_round_minMag, false);
+        int64_t t = extF80_to_i64(sf(x), softfloat_round_minMag, false);
         if ((r < 0 ? -r : r) > (t < 0 ? -t : t))
             c1 = C1_BIT;
     }

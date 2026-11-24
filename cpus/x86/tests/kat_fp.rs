@@ -42,8 +42,8 @@ const FLOORS: &[(&str, usize)] = &[
     ("sse-state", 48),
     ("sse-fp", 0),
     ("cmpxchg", 48),
-    ("x87-arith", 68),
-    ("x87-ldst", 110),
+    ("x87-arith", 92),
+    ("x87-ldst", 330),
     ("x87-cmp", 8),
 ];
 
@@ -116,6 +116,10 @@ fn check(line: &str, x87: bool) -> Option<Result<(), String>> {
         }
     }
     st.regs[regs::FCW.index()] = num(i[10]);
+    // FXRSTOR loads the status word with ES and B recomputed from the
+    // flags the control word unmasks.
+    let pending = fsw & !num(i[10]) & 0x3F != 0;
+    let fsw = if pending { fsw | 0x8080 } else { fsw & !0x8080 };
     st.regs[regs::FSW.index()] = fsw;
     st.regs[regs::FTW.index()] = tw;
     st.regs[regs::MXCSR.index()] = num(i[13]);
