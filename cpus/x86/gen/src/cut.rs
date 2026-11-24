@@ -125,6 +125,7 @@ impl Cpu for X86 {
                     .call("read_simd", vec![V::Int(128), a[0].clone()], Some(128))
                     .map(Some);
             }
+            ("relift_bit", 1) => return g.bitify(&a[0]).map(Some),
             ("packed_widen_unop", 4) => {
                 let mut v = vec![V::Int(128)];
                 v.extend(a.iter().cloned());
@@ -875,7 +876,25 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
                 g.dy(K::Bits(w), e)
             }
         }
-        "relift_bit" => g.bitify(&a[0])?,
+        "relift_mf" => {
+            g.used_cut.insert("CTRL");
+            let c = g.bitify(&a[0])?;
+            let x = g.dx(&c)?;
+            let x = match g.gd() {
+                d if d == "None" => x.to_string(),
+                d => {
+                    let d = d
+                        .trim_start_matches("Some(")
+                        .trim_end_matches(')')
+                        .to_string();
+                    let o = g.fresh();
+                    g.line(format!("let v{o} = b.and({x}, {d});"));
+                    format!("v{o}")
+                }
+            };
+            g.effect(format!("st.fault(b, 16u8, Some({x}));"));
+            V::Unit
+        }
         "relift_x87_masked" => {
             g.used_cut.insert("STATE");
             g.effect("st.fp_units |= 2;".into());

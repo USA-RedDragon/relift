@@ -104,7 +104,7 @@ int main(void)
         c->cf = fl & 1; c->pf = fl >> 2 & 1; c->af = fl >> 4 & 1; c->zf = fl >> 6 & 1;
         c->sf = fl >> 7 & 1; c->df = fl >> 10 & 1; c->of = fl >> 11 & 1; c->if_ = 1;
         c->fcw = (uint16_t)fcw;
-        c->fsw = (uint16_t)fsw;
+        c->fsw = (uint16_t)((fsw & ~fcw & 0x3Fu) ? (fsw | 0x8080u) : (fsw & ~0x8080u));
         c->mxcsr = mx;
         c->ftw = 0;
         for (int p = 0; p < 8; p++)
