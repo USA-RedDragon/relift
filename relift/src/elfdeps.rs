@@ -1,4 +1,4 @@
-//! What a 64-bit little-endian ELF file asks of the system it runs on: the
+//! What a 32-bit or 64-bit little-endian ELF file asks of the system it runs on: the
 //! shared libraries it needs, where it looks for them, and the newest glibc
 //! symbol version it binds. The AppImage step bundles the libraries and
 //! reports the glibc a machine must have.
@@ -17,7 +17,7 @@ pub struct Deps {
 /// Why a file is not read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
-    /// Not a 64-bit little-endian ELF file.
+    /// Not a 32-bit or 64-bit little-endian ELF file.
     NotElf,
     /// A table points outside the file.
     Malformed(&'static str),
@@ -26,7 +26,7 @@ pub enum Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Error::NotElf => f.write_str("not a 64-bit little-endian ELF file"),
+            Error::NotElf => f.write_str("not a 32-bit or 64-bit little-endian ELF file"),
             Error::Malformed(w) => write!(f, "a malformed ELF file: {w}"),
         }
     }
@@ -57,6 +57,15 @@ fn u32_at(b: &[u8], at: usize) -> Option<u32> {
 
 fn u64_at(b: &[u8], at: usize) -> Option<u64> {
     arr(b, at).map(u64::from_le_bytes)
+}
+
+/// The word at `at`: 8 bytes in a 64-bit file, 4 in a 32-bit one.
+fn word_at(b: &[u8], at: usize, wide: bool) -> Option<u64> {
+    if wide {
+        u64_at(b, at)
+    } else {
+        u32_at(b, at).map(u64::from)
+    }
 }
 
 fn cstr(b: &[u8], at: usize) -> Option<&str> {
@@ -94,27 +103,34 @@ fn glibc_version(name: &str) -> Option<(u32, u32)> {
 /// points outside the file. A static file has no dynamic section and gives
 /// an empty [`Deps`].
 pub fn read(b: &[u8]) -> Result<Deps, Error> {
-    if !b.starts_with(b"\x7fELF") || b.get(4) != Some(&2) || b.get(5) != Some(&1) {
-        return Err(Error::NotElf);
-    }
+    let wide = match (b.get(4), b.get(5)) {
+        _ if !b.starts_with(b"\x7fELF") => return Err(Error::NotElf),
+        (Some(1), Some(1)) => false,
+        (Some(2), Some(1)) => true,
+        _ => return Err(Error::NotElf),
+    };
+    let word = if wide { 8 } else { 4 };
     let bad = |w| Error::Malformed(w);
-    let phoff =
-        usize::try_from(u64_at(b, 0x20).ok_or(bad("header"))?).map_err(|_| bad("header"))?;
-    let phentsize = usize::from(u16_at(b, 0x36).ok_or(bad("header"))?);
-    let phnum = usize::from(u16_at(b, 0x38).ok_or(bad("header"))?);
+    let phoff = usize::try_from(word_at(b, 0x18 + word, wide).ok_or(bad("header"))?)
+        .map_err(|_| bad("header"))?;
+    let sizes = 0x18 + 3 * word + 6;
+    let phentsize = usize::from(u16_at(b, sizes).ok_or(bad("header"))?);
+    let phnum = usize::from(u16_at(b, sizes + 2).ok_or(bad("header"))?);
     let mut loads = Vec::new();
     let mut dynamic = None;
     for i in 0..phnum {
         let h = phoff + i * phentsize;
         let kind = u32_at(b, h).ok_or(bad("program header"))?;
-        let field = |o| u64_at(b, h + o).ok_or(bad("program header"));
+        let field = |o64: usize, o32: usize| {
+            word_at(b, h + if wide { o64 } else { o32 }, wide).ok_or(bad("program header"))
+        };
         match kind {
             PT_LOAD => loads.push(Load {
-                offset: field(0x08)?,
-                vaddr: field(0x10)?,
-                filesz: field(0x20)?,
+                offset: field(0x08, 0x04)?,
+                vaddr: field(0x10, 0x08)?,
+                filesz: field(0x20, 0x10)?,
             }),
-            PT_DYNAMIC => dynamic = Some((field(0x08)?, field(0x20)?)),
+            PT_DYNAMIC => dynamic = Some((field(0x08, 0x04)?, field(0x20, 0x10)?)),
             _ => {}
         }
     }
@@ -126,9 +142,9 @@ pub fn read(b: &[u8]) -> Result<Deps, Error> {
     let (mut strtab, mut verneed, mut verneednum) = (0, 0, 0);
     let (mut needed, mut run, mut rpath) = (Vec::new(), None, None);
     let mut at = dyn_off;
-    while at + 16 <= dyn_end {
-        let tag = u64_at(b, at).ok_or(bad("dynamic"))?;
-        let val = u64_at(b, at + 8).ok_or(bad("dynamic"))?;
+    while at + 2 * word <= dyn_end {
+        let tag = word_at(b, at, wide).ok_or(bad("dynamic"))?;
+        let val = word_at(b, at + word, wide).ok_or(bad("dynamic"))?;
         match tag {
             0 => break,
             DT_NEEDED => needed.push(val),
@@ -139,7 +155,7 @@ pub fn read(b: &[u8]) -> Result<Deps, Error> {
             DT_VERNEEDNUM => verneednum = val,
             _ => {}
         }
-        at += 16;
+        at += 2 * word;
     }
     let str_off = file_offset(&loads, strtab).ok_or(bad("string table"))?;
     let name = |o: u64| {
@@ -227,5 +243,33 @@ mod tests {
         let d = read(&exe()).unwrap();
         assert!(d.needed.iter().any(|n| n.starts_with("libc.so")), "{d:?}");
         assert!(d.glibc.is_some_and(|(m, _)| m == 2), "{d:?}");
+    }
+
+    const DYN32: &[u8] = include_bytes!("../../core/objfile/tests/fixtures/elf32/dyn32");
+    const DSO32: &[u8] = include_bytes!("../../core/objfile/tests/fixtures/elf32/dso32.so");
+    const TINY32: &[u8] = include_bytes!("../../core/objfile/tests/fixtures/elf32/tiny32");
+
+    #[test]
+    fn a_32_bit_executable_gives_needs_and_the_newest_glibc() {
+        let d = read(DYN32).unwrap();
+        assert_eq!(d.needed, ["libc.so.6", "ld-linux.so.2"]);
+        assert_eq!(d.glibc, Some((2, 3)));
+        assert!(d.search.is_empty());
+    }
+
+    #[test]
+    fn a_32_bit_library_gives_its_run_path() {
+        let d = read(DSO32).unwrap();
+        assert_eq!(d.needed, ["libc.so.6", "ld-linux.so.2"]);
+        assert_eq!(d.search, ["/opt/x", "/opt/y"]);
+        assert_eq!(d.glibc, Some((2, 3)));
+    }
+
+    #[test]
+    fn a_static_32_bit_file_has_no_dependencies_and_a_cut_one_is_not_a_panic() {
+        assert_eq!(read(TINY32).unwrap(), Deps::default());
+        for n in [8, 0x20, 0x34, 0x60, 0x100, 0x300] {
+            let _ = read(&DSO32[..n]);
+        }
     }
 }
