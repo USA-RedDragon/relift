@@ -282,7 +282,7 @@ fn main() -> ExitCode {
                 match kat::run(runner, class, &len_of) {
                     Ok(text) => {
                         let p = Path::new(dir).join(format!("{class}.txt"));
-                        if let Err(e) = std::fs::write(&p, text) {
+                        if let Err(e) = relift_cache::write_if_changed(&p, text.as_bytes()) {
                             eprintln!("{}: {e}", p.display());
                             return ExitCode::FAILURE;
                         }

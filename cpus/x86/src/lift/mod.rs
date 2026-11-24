@@ -26,6 +26,20 @@ pub const FAULT_BASE: u32 = 0x100;
 /// `INT_BASE + 0x80`.
 pub const INT_BASE: u32 = 0x200;
 
+/// The trap code of `int 0x80`.
+pub const TRAP_INT80: u32 = INT_BASE + 0x80;
+
+/// The trap code of `SYSENTER`, with EIP after the instruction: the
+/// guest layer's system call entry (relift recompiles user code, so the
+/// model's switch to the kernel through the SYSENTER MSRs is the guest
+/// layer's, not the CPU's).
+pub const TRAP_SYSENTER: u32 = 0x300;
+
+/// The intrinsic every trap block calls first: `x86.eip(eip)` records the
+/// EIP the trap reports (at the instruction for a fault, after it for
+/// `INT n` and `SYSENTER`) in the context.
+pub const EIP: &str = "x86.eip";
+
 /// Why an instruction was not lifted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LiftError {
@@ -99,6 +113,9 @@ fn flow_of(map: Map, opcode: u8, modrm: u8, after: u64) -> Flow {
 pub fn lift_bytes(bytes: &[u8], pc: u32) -> Result<Lifted, LiftError> {
     let h = head(bytes)?;
     let map = h.map();
+    if map == Map::M0f && h.opcode() == 0x34 && h.prefixes == 0 {
+        return Ok(trap(pc, 2, pc.wrapping_add(2), TRAP_SYSENTER));
+    }
     let template =
         generated::template(map as u8, h.opcode()).ok_or(LiftError::NoTemplate(map, h.opcode()))?;
     let mut b = Builder::new(regs::regs(), Width::W32, u64::from(pc));
@@ -110,6 +127,11 @@ pub fn lift_bytes(bytes: &[u8], pc: u32) -> Result<Lifted, LiftError> {
     }
     let fin = st.finish(&mut b).map_err(LiftError::Inexpressible)?;
     let after = u64::from(pc.wrapping_add(fin.len));
+    match fin.end {
+        End::Fault(_) => eip(&mut b, pc),
+        End::Int(_) => eip(&mut b, pc.wrapping_add(fin.len)),
+        End::Normal => {}
+    }
     let flow = match fin.end {
         End::Fault(v) => Flow::Trap(FAULT_BASE + u32::from(v)),
         End::Int(n) => Flow::Trap(INT_BASE + u32::from(n)),
@@ -134,14 +156,26 @@ pub fn lift_bytes(bytes: &[u8], pc: u32) -> Result<Lifted, LiftError> {
 /// The block of an instruction the model raises #UD for: a trap with EIP
 /// at the instruction. Its length covers the prefixes and opcode.
 fn trap_ud(_bytes: &[u8], pc: u32, len: usize) -> Lifted {
-    let b = Builder::new(regs::regs(), Width::W32, u64::from(pc));
-    let len = len as u32;
+    trap(pc, len as u32, pc, FAULT_BASE + 6)
+}
+
+/// A block of `len` bytes that only traps with `code`, EIP `eip`, and goes
+/// on at `eip`.
+fn trap(pc: u32, len: u32, eip_at: u32, code: u32) -> Lifted {
+    let mut b = Builder::new(regs::regs(), Width::W32, u64::from(pc));
+    eip(&mut b, eip_at);
     let block = b.finish(
         len,
         Exit {
-            next: Next::Const(u64::from(pc)),
-            flow: Flow::Trap(FAULT_BASE + 6),
+            next: Next::Const(u64::from(eip_at)),
+            flow: Flow::Trap(code),
         },
     );
     Lifted { block, len }
+}
+
+/// Calls [`EIP`] with `at`.
+fn eip(b: &mut Builder, at: u32) {
+    let k = b.konst(Width::W32, u128::from(at));
+    b.intrinsic(EIP, &[k], None);
 }
