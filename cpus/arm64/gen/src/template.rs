@@ -32,18 +32,19 @@ impl Form for Arm64Form {
     fn name(&self) -> String {
         self.0.name().to_string()
     }
-    fn mask(&self) -> u32 {
-        self.0.mask()
+    fn mask(&self) -> u64 {
+        u64::from(self.0.mask())
     }
-    fn value(&self) -> u32 {
-        self.0.value()
+    fn value(&self) -> u64 {
+        u64::from(self.0.value())
     }
     fn group(&self) -> Option<&'static str> {
         group_of(self.0.value())
     }
     /// Whether some word with the `known` bits `value` decodes to the
     /// encoding.
-    fn reachable(&self, known: u32, value: u32) -> bool {
+    fn reachable(&self, known: u64, value: u64) -> bool {
+        let (known, value) = (known as u32, value as u32);
         let mut x: u32 = 0x9e37_79b9 ^ value;
         for _ in 0..512 {
             x ^= x << 13;

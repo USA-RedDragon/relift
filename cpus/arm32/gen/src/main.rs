@@ -97,11 +97,11 @@ impl Form for Enc {
     fn name(&self) -> String {
         self.name.clone()
     }
-    fn mask(&self) -> u32 {
-        self.mask
+    fn mask(&self) -> u64 {
+        u64::from(self.mask)
     }
-    fn value(&self) -> u32 {
-        self.value
+    fn value(&self) -> u64 {
+        u64::from(self.value)
     }
     fn word_bits(&self) -> u32 {
         if self.thumb { 16 } else { 32 }
@@ -109,7 +109,8 @@ impl Form for Enc {
     fn group(&self) -> Option<&'static str> {
         Some(self.group)
     }
-    fn reachable(&self, known: u32, value: u32) -> bool {
+    fn reachable(&self, known: u64, value: u64) -> bool {
+        let (known, value) = (known as u32, value as u32);
         let mut x: u32 = 0x9e37_79b9 ^ value;
         let all = if self.thumb { 0xffff } else { u32::MAX };
         for _ in 0..512 {
@@ -123,7 +124,7 @@ impl Form for Enc {
         }
         false
     }
-    fn takes_clause(&self, mask: u32, _value: u32) -> bool {
+    fn takes_clause(&self, mask: u64, _value: u64) -> bool {
         // ARMv5 words with condition 1111 outside the unconditional group
         // go only to clauses that fix the condition field.
         self.thumb || self.group == UNCONDITIONAL || self.value >> 28 != 0xf || mask >> 28 == 0xf
@@ -191,8 +192,8 @@ fn load(lib: &str, src: &str, overlay: &str) -> Result<(Model, Vec<Enc>), String
             let allowed = name.as_ref().is_some_and(|n| allow.contains(n));
             cls.push(Clause {
                 name: name.clone(),
-                mask: p.mask,
-                value: p.value,
+                mask: p.mask as u32,
+                value: p.value as u32,
             });
             if let (true, Some(n)) = (allowed, name) {
                 let mut n = n;
@@ -202,13 +203,14 @@ fn load(lib: &str, src: &str, overlay: &str) -> Result<(Model, Vec<Enc>), String
                 // The A32 condition field is not part of the encoding.
                 // The A32 condition is tested at lift time (`st.cond_guard`),
                 // so the templates are generated for AL.
+                let (pm, pv) = (p.mask as u32, p.value as u32);
                 let (mask, value) = if thumb {
-                    (p.mask, p.value)
-                } else if group == UNCONDITIONAL || (p.mask >> 28 == 0xf && p.value >> 28 == 0xf) {
+                    (pm, pv)
+                } else if group == UNCONDITIONAL || (pm >> 28 == 0xf && pv >> 28 == 0xf) {
                     // ARMv5 words with the condition field 1111.
-                    (p.mask | 0xf000_0000, p.value | 0xf000_0000)
+                    (pm | 0xf000_0000, pv | 0xf000_0000)
                 } else {
-                    (p.mask | 0xf000_0000, (p.value & 0x0fff_ffff) | 0xe000_0000)
+                    (pm | 0xf000_0000, (pv & 0x0fff_ffff) | 0xe000_0000)
                 };
                 encs.push(Enc {
                     name: n,

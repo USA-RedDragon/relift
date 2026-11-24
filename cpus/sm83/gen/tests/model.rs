@@ -226,7 +226,7 @@ fn clause_patterns_give_their_fixed_bits() {
                 let takes = matches(&clauses[p.index].params, 8, u128::from(op), &mut env);
                 assert_eq!(
                     takes,
-                    u32::from(op) & p.mask == p.value,
+                    u64::from(op) & p.mask == p.value,
                     "{group} clause {} on {op:#04x}",
                     p.index
                 );

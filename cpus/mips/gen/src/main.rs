@@ -55,18 +55,18 @@ impl Form for Enc {
     fn name(&self) -> String {
         self.name.clone()
     }
-    fn mask(&self) -> u32 {
-        self.mask
+    fn mask(&self) -> u64 {
+        u64::from(self.mask)
     }
-    fn value(&self) -> u32 {
-        self.value
+    fn value(&self) -> u64 {
+        u64::from(self.value)
     }
     fn group(&self) -> Option<&'static str> {
         Some(GROUP)
     }
     /// Every word with the encoding's fixed bits decodes to it: `load`
     /// checks that no two clauses share a word.
-    fn reachable(&self, _known: u32, _value: u32) -> bool {
+    fn reachable(&self, _known: u64, _value: u64) -> bool {
         true
     }
 }
@@ -173,7 +173,7 @@ fn load(lib: &str, src: &str, overlay: &str) -> Result<(Model, Vec<Enc>), String
         *k += 1;
         if let Some(o) = encs
             .iter()
-            .find(|o| (o.value ^ p.value) & o.mask & p.mask == 0)
+            .find(|o| (u64::from(o.value) ^ p.value) & u64::from(o.mask) & p.mask == 0)
         {
             return Err(format!("{mnemonic} and {} share words", o.mnemonic));
         }
@@ -181,8 +181,8 @@ fn load(lib: &str, src: &str, overlay: &str) -> Result<(Model, Vec<Enc>), String
             name: rust_name(mnemonic),
             mnemonic,
             class,
-            mask: p.mask,
-            value: p.value,
+            mask: p.mask as u32,
+            value: p.value as u32,
         });
     }
     for (ctor, ns, _) in profile.mnemonics {

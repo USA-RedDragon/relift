@@ -105,7 +105,7 @@ impl From<DecodeError> for LiftError {
 }
 
 /// A generated template: emits the instruction's operations.
-type GenFn = fn(u32, &mut Builder, &mut St<'_>) -> Result<(), LiftError>;
+type GenFn = fn(u64, &mut Builder, &mut St<'_>) -> Result<(), LiftError>;
 
 /// One lifted instruction.
 #[derive(Clone, Debug)]

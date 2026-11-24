@@ -230,12 +230,12 @@ pub fn run(m: &Model, word: u32, input: &State) -> Result<Outcome, String> {
         let Some(c) = pats
             .iter()
             .skip(from)
-            .position(|c| word & c.mask == c.value)
+            .position(|c| u64::from(word) & c.mask == c.value)
             .map(|i| i + from)
         else {
             return Err("no decode clause takes the word".into());
         };
-        let mut g: Gen<'_, Concrete> = Gen::new(m, u32::MAX, word);
+        let mut g: Gen<'_, Concrete> = Gen::new(m, u64::from(u32::MAX), u64::from(word));
         g.cpu.input = input.clone();
         match g.run_decode(&cls[pats[c].index], 32) {
             Ok(()) => return finish(&mut g, input).map(|s| Outcome::Done(Box::new(s))),

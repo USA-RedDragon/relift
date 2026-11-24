@@ -13,7 +13,7 @@ use crate::regs;
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op00(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op00(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op00;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -287,7 +287,7 @@ pub(super) fn Op00(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op01(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op01(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op01;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -829,7 +829,7 @@ pub(super) fn Op01(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op02(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op02(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op02;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1115,7 +1115,7 @@ pub(super) fn Op02(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op03(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op03(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op03;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1679,7 +1679,7 @@ pub(super) fn Op03(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op04`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op04(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op04(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op04;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1749,7 +1749,7 @@ pub(super) fn Op04(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op05(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op05(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op05;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1897,7 +1897,7 @@ pub(super) fn Op05(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op06`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn Op06(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op06(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op06;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -1964,7 +1964,7 @@ pub(super) fn Op06(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op07`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, SEG, STATE.
-pub(super) fn Op07(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op07(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op07;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2007,7 +2007,7 @@ pub(super) fn Op07(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn Op08(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op08(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op08;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2205,7 +2205,7 @@ pub(super) fn Op08(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn Op09(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op09(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op09;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2595,7 +2595,7 @@ pub(super) fn Op09(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn Op0A(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op0A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op0A;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2805,7 +2805,7 @@ pub(super) fn Op0A(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn Op0B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op0B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op0B;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -3217,7 +3217,7 @@ pub(super) fn Op0B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op0C`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE, UNDEF.
-pub(super) fn Op0C(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op0C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op0C;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -3267,7 +3267,7 @@ pub(super) fn Op0C(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE, UNDEF.
-pub(super) fn Op0D(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op0D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op0D;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -3375,7 +3375,7 @@ pub(super) fn Op0D(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op0E`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn Op0E(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op0E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op0E;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -3444,7 +3444,7 @@ pub(super) fn Op0E(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op10(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op10(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op10;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -3750,7 +3750,7 @@ pub(super) fn Op10(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op11(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op11(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op11;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4356,7 +4356,7 @@ pub(super) fn Op11(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op12(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op12(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op12;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4674,7 +4674,7 @@ pub(super) fn Op12(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op13(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op13(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op13;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5302,7 +5302,7 @@ pub(super) fn Op13(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op14`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op14(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op14(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op14;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5380,7 +5380,7 @@ pub(super) fn Op14(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op15(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op15(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op15;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5544,7 +5544,7 @@ pub(super) fn Op15(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op16`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn Op16(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op16(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op16;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5611,7 +5611,7 @@ pub(super) fn Op16(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op17`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, SEG, STATE.
-pub(super) fn Op17(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op17(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op17;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5654,7 +5654,7 @@ pub(super) fn Op17(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op18(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op18(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op18;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -5960,7 +5960,7 @@ pub(super) fn Op18(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op19(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op19(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op19;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -6566,7 +6566,7 @@ pub(super) fn Op19(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op1A(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op1A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op1A;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -6884,7 +6884,7 @@ pub(super) fn Op1A(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op1B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op1B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op1B;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7512,7 +7512,7 @@ pub(super) fn Op1B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op1C`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op1C(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op1C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op1C;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7590,7 +7590,7 @@ pub(super) fn Op1C(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op1D(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op1D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op1D;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7754,7 +7754,7 @@ pub(super) fn Op1D(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op1E`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn Op1E(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op1E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op1E;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7821,7 +7821,7 @@ pub(super) fn Op1E(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op1F`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, SEG, STATE.
-pub(super) fn Op1F(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op1F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op1F;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -7864,7 +7864,7 @@ pub(super) fn Op1F(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn Op20(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op20(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op20;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -8062,7 +8062,7 @@ pub(super) fn Op20(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn Op21(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op21(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op21;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -8452,7 +8452,7 @@ pub(super) fn Op21(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn Op22(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op22(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op22;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -8662,7 +8662,7 @@ pub(super) fn Op22(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn Op23(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op23(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op23;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -9074,7 +9074,7 @@ pub(super) fn Op23(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op24`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE, UNDEF.
-pub(super) fn Op24(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op24(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op24;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -9124,7 +9124,7 @@ pub(super) fn Op24(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE, UNDEF.
-pub(super) fn Op25(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op25(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op25;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -9232,7 +9232,7 @@ pub(super) fn Op25(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op27`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE, UNDEF.
-pub(super) fn Op27(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op27(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op27;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -9298,7 +9298,7 @@ pub(super) fn Op27(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op28(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op28(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op28;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -9568,7 +9568,7 @@ pub(super) fn Op28(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op29(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op29(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op29;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -10102,7 +10102,7 @@ pub(super) fn Op29(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op2A(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op2A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op2A;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -10384,7 +10384,7 @@ pub(super) fn Op2A(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op2B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op2B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op2B;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -10940,7 +10940,7 @@ pub(super) fn Op2B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op2C`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op2C(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op2C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op2C;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -11009,7 +11009,7 @@ pub(super) fn Op2C(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op2D(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op2D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op2D;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -11155,7 +11155,7 @@ pub(super) fn Op2D(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op2F`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE, UNDEF.
-pub(super) fn Op2F(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op2F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op2F;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -11229,7 +11229,7 @@ pub(super) fn Op2F(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn Op30(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op30(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op30;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -11427,7 +11427,7 @@ pub(super) fn Op30(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn Op31(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op31(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op31;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -11817,7 +11817,7 @@ pub(super) fn Op31(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn Op32(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op32(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op32;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12027,7 +12027,7 @@ pub(super) fn Op32(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn Op33(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op33(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op33;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12439,7 +12439,7 @@ pub(super) fn Op33(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op34`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE, UNDEF.
-pub(super) fn Op34(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op34(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op34;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12489,7 +12489,7 @@ pub(super) fn Op34(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE, UNDEF.
-pub(super) fn Op35(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op35(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op35;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12597,7 +12597,7 @@ pub(super) fn Op35(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op37`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE, UNDEF.
-pub(super) fn Op37(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op37(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op37;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12646,7 +12646,7 @@ pub(super) fn Op37(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op38(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op38(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op38;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -12912,7 +12912,7 @@ pub(super) fn Op38(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op39(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op39(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op39;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13438,7 +13438,7 @@ pub(super) fn Op39(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op3A(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op3A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op3A;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -13716,7 +13716,7 @@ pub(super) fn Op3A(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op3B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op3B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op3B;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14264,7 +14264,7 @@ pub(super) fn Op3B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op3C`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op3C(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op3C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op3C;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14332,7 +14332,7 @@ pub(super) fn Op3C(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op3D(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op3D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op3D;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14476,7 +14476,7 @@ pub(super) fn Op3D(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op3F`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE, UNDEF.
-pub(super) fn Op3F(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op3F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op3F;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14525,7 +14525,7 @@ pub(super) fn Op3F(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op40(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op40(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op40;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14637,7 +14637,7 @@ pub(super) fn Op40(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op41(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op41(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op41;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14749,7 +14749,7 @@ pub(super) fn Op41(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op42(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op42(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op42;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14861,7 +14861,7 @@ pub(super) fn Op42(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op43(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op43(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op43;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -14973,7 +14973,7 @@ pub(super) fn Op43(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op44(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op44(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op44;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -15085,7 +15085,7 @@ pub(super) fn Op44(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op45(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op45(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op45;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -15197,7 +15197,7 @@ pub(super) fn Op45(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op46(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op46(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op46;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -15309,7 +15309,7 @@ pub(super) fn Op46(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op47(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op47(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op47;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -15421,7 +15421,7 @@ pub(super) fn Op47(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op48(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op48(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op48;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -15531,7 +15531,7 @@ pub(super) fn Op48(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op49(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op49(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op49;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -15641,7 +15641,7 @@ pub(super) fn Op49(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op4A(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op4A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op4A;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -15751,7 +15751,7 @@ pub(super) fn Op4A(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op4B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op4B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op4B;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -15861,7 +15861,7 @@ pub(super) fn Op4B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op4C(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op4C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op4C;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -15971,7 +15971,7 @@ pub(super) fn Op4C(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op4D(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op4D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op4D;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -16081,7 +16081,7 @@ pub(super) fn Op4D(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op4E(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op4E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op4E;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -16191,7 +16191,7 @@ pub(super) fn Op4E(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op4F(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op4F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op4F;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -16299,7 +16299,7 @@ pub(super) fn Op4F(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op50`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op50(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op50(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op50;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -16362,7 +16362,7 @@ pub(super) fn Op50(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op51`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op51(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op51(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op51;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -16425,7 +16425,7 @@ pub(super) fn Op51(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op52`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op52(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op52(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op52;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -16488,7 +16488,7 @@ pub(super) fn Op52(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op53`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op53(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op53(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op53;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -16551,7 +16551,7 @@ pub(super) fn Op53(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op54`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op54(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op54(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op54;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -16614,7 +16614,7 @@ pub(super) fn Op54(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op55`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op55(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op55(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op55;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -16677,7 +16677,7 @@ pub(super) fn Op55(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op56`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op56(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op56(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op56;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -16740,7 +16740,7 @@ pub(super) fn Op56(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op57`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op57(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op57(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op57;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -16803,7 +16803,7 @@ pub(super) fn Op57(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op58`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op58(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op58(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op58;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -16866,7 +16866,7 @@ pub(super) fn Op58(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op59`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op59(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op59(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op59;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -16929,7 +16929,7 @@ pub(super) fn Op59(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op5A`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op5A(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op5A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op5A;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -16992,7 +16992,7 @@ pub(super) fn Op5A(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op5B`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op5B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op5B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op5B;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -17055,7 +17055,7 @@ pub(super) fn Op5B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op5C`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op5C(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op5C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op5C;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -17118,7 +17118,7 @@ pub(super) fn Op5C(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op5D`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op5D(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op5D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op5D;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -17181,7 +17181,7 @@ pub(super) fn Op5D(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op5E`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op5E(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op5E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op5E;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -17244,7 +17244,7 @@ pub(super) fn Op5E(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op5F`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op5F(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op5F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op5F;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -17307,7 +17307,7 @@ pub(super) fn Op5F(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op61`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op61(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op61(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op61;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -17529,7 +17529,7 @@ pub(super) fn Op61(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001ff00`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op62(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op62(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op62;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -28935,7 +28935,7 @@ pub(super) fn Op62(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op63(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op63(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op63;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -29093,7 +29093,7 @@ pub(super) fn Op63(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op68(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op68(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op68;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -29155,7 +29155,7 @@ pub(super) fn Op68(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn Op69(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op69(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op69;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -29569,7 +29569,7 @@ pub(super) fn Op69(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op6A(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op6A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op6A;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -29623,7 +29623,7 @@ pub(super) fn Op6A(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn Op6B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op6B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op6B;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -30005,7 +30005,7 @@ pub(super) fn Op6B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT, STATE.
-pub(super) fn Op70(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op70(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op70;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -30149,7 +30149,7 @@ pub(super) fn Op70(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT, STATE.
-pub(super) fn Op71(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op71(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op71;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -30293,7 +30293,7 @@ pub(super) fn Op71(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT, STATE.
-pub(super) fn Op72(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op72(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op72;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -30437,7 +30437,7 @@ pub(super) fn Op72(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT, STATE.
-pub(super) fn Op73(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op73(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op73;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -30581,7 +30581,7 @@ pub(super) fn Op73(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT, STATE.
-pub(super) fn Op74(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op74(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op74;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -30725,7 +30725,7 @@ pub(super) fn Op74(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT, STATE.
-pub(super) fn Op75(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op75(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op75;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -30869,7 +30869,7 @@ pub(super) fn Op75(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT, STATE.
-pub(super) fn Op76(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op76(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op76;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -31013,7 +31013,7 @@ pub(super) fn Op76(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT, STATE.
-pub(super) fn Op77(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op77(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op77;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -31157,7 +31157,7 @@ pub(super) fn Op77(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT, STATE.
-pub(super) fn Op78(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op78(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op78;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -31301,7 +31301,7 @@ pub(super) fn Op78(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT, STATE.
-pub(super) fn Op79(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op79(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op79;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -31445,7 +31445,7 @@ pub(super) fn Op79(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT, STATE.
-pub(super) fn Op7A(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op7A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op7A;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -31589,7 +31589,7 @@ pub(super) fn Op7A(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT, STATE.
-pub(super) fn Op7B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op7B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op7B;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -31733,7 +31733,7 @@ pub(super) fn Op7B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT, STATE.
-pub(super) fn Op7C(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op7C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op7C;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -31877,7 +31877,7 @@ pub(super) fn Op7C(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT, STATE.
-pub(super) fn Op7D(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op7D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op7D;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -32021,7 +32021,7 @@ pub(super) fn Op7D(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT, STATE.
-pub(super) fn Op7E(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op7E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op7E;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -32165,7 +32165,7 @@ pub(super) fn Op7E(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT, STATE.
-pub(super) fn Op7F(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op7F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op7F;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -32309,7 +32309,7 @@ pub(super) fn Op7F(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn Op80(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op80(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op80;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -34377,7 +34377,7 @@ pub(super) fn Op80(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn Op81(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op81(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op81;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -38611,7 +38611,7 @@ pub(super) fn Op81(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn Op82(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op82(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op82;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -40679,7 +40679,7 @@ pub(super) fn Op82(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn Op83(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op83(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op83;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -44881,7 +44881,7 @@ pub(super) fn Op83(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn Op84(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op84(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op84;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -45075,7 +45075,7 @@ pub(super) fn Op84(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn Op85(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op85(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op85;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -45457,7 +45457,7 @@ pub(super) fn Op85(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op86(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op86(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op86;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -45555,7 +45555,7 @@ pub(super) fn Op86(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op87(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op87(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op87;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -45737,7 +45737,7 @@ pub(super) fn Op87(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op88(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op88(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op88;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -45827,7 +45827,7 @@ pub(super) fn Op88(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op89(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op89(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op89;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -45993,7 +45993,7 @@ pub(super) fn Op89(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op8A(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op8A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op8A;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -46083,7 +46083,7 @@ pub(super) fn Op8A(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op8B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op8B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op8B;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -46249,7 +46249,7 @@ pub(super) fn Op8B(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001ff00`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op8C(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op8C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op8C;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -53127,7 +53127,7 @@ pub(super) fn Op8C(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op8D(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op8D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op8D;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -53249,7 +53249,7 @@ pub(super) fn Op8D(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, SEG, STATE.
-pub(super) fn Op8E(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op8E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op8E;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -53367,7 +53367,7 @@ pub(super) fn Op8E(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op8F(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op8F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op8F;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -53811,7 +53811,7 @@ pub(super) fn Op8F(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op90`.
 ///
 /// Cut: CONFIG, DECODE, FAULT.
-pub(super) fn Op90(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op90(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op90;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -53827,7 +53827,7 @@ pub(super) fn Op90(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op91(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op91(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op91;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -53863,7 +53863,7 @@ pub(super) fn Op91(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op92(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op92(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op92;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -53899,7 +53899,7 @@ pub(super) fn Op92(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op93(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op93(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op93;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -53935,7 +53935,7 @@ pub(super) fn Op93(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op94(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op94(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op94;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -53971,7 +53971,7 @@ pub(super) fn Op94(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op95(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op95(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op95;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -54007,7 +54007,7 @@ pub(super) fn Op95(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op96(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op96(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op96;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -54043,7 +54043,7 @@ pub(super) fn Op96(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op97(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op97(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op97;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -54079,7 +54079,7 @@ pub(super) fn Op97(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op98(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op98(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op98;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -54113,7 +54113,7 @@ pub(super) fn Op98(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op99(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op99(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op99;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -54149,7 +54149,7 @@ pub(super) fn Op99(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op9C(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op9C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op9C;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -54375,7 +54375,7 @@ pub(super) fn Op9C(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn Op9D(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op9D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op9D;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -54517,7 +54517,7 @@ pub(super) fn Op9D(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op9E`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op9E(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op9E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op9E;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -54550,7 +54550,7 @@ pub(super) fn Op9E(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `Op9F`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn Op9F(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn Op9F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op9F;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -54594,7 +54594,7 @@ pub(super) fn Op9F(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00020000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn OpA0(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpA0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpA0;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -54650,7 +54650,7 @@ pub(super) fn OpA0(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00030000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn OpA1(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpA1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpA1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -54748,7 +54748,7 @@ pub(super) fn OpA1(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00020000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn OpA2(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpA2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpA2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -54804,7 +54804,7 @@ pub(super) fn OpA2(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00030000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn OpA3(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpA3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpA3;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -54900,7 +54900,7 @@ pub(super) fn OpA3(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `OpA8`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE, UNDEF.
-pub(super) fn OpA8(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpA8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpA8;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -54948,7 +54948,7 @@ pub(super) fn OpA8(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE, UNDEF.
-pub(super) fn OpA9(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpA9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpA9;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -55044,7 +55044,7 @@ pub(super) fn OpA9(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `OpB0`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn OpB0(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpB0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpB0;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -55062,7 +55062,7 @@ pub(super) fn OpB0(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `OpB1`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn OpB1(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpB1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpB1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -55080,7 +55080,7 @@ pub(super) fn OpB1(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `OpB2`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn OpB2(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpB2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpB2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -55098,7 +55098,7 @@ pub(super) fn OpB2(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `OpB3`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn OpB3(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpB3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpB3;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -55116,7 +55116,7 @@ pub(super) fn OpB3(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `OpB4`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn OpB4(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpB4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpB4;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -55134,7 +55134,7 @@ pub(super) fn OpB4(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `OpB5`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn OpB5(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpB5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpB5;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -55152,7 +55152,7 @@ pub(super) fn OpB5(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `OpB6`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn OpB6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpB6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpB6;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -55170,7 +55170,7 @@ pub(super) fn OpB6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `OpB7`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn OpB7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpB7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpB7;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -55190,7 +55190,7 @@ pub(super) fn OpB7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn OpB8(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpB8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpB8;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -55234,7 +55234,7 @@ pub(super) fn OpB8(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn OpB9(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpB9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpB9;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -55278,7 +55278,7 @@ pub(super) fn OpB9(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn OpBA(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpBA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpBA;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -55322,7 +55322,7 @@ pub(super) fn OpBA(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn OpBB(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpBB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpBB;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -55366,7 +55366,7 @@ pub(super) fn OpBB(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn OpBC(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpBC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpBC;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -55410,7 +55410,7 @@ pub(super) fn OpBC(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn OpBD(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpBD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpBD;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -55454,7 +55454,7 @@ pub(super) fn OpBD(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn OpBE(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpBE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpBE;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -55498,7 +55498,7 @@ pub(super) fn OpBE(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn OpBF(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpBF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpBF;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -55542,7 +55542,7 @@ pub(super) fn OpBF(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn OpC0(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpC0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpC0;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -58708,7 +58708,7 @@ pub(super) fn OpC0(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn OpC1(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpC1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpC1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -65058,7 +65058,7 @@ pub(super) fn OpC1(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT, MEM, STATE.
-pub(super) fn OpC3(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpC3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpC3;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -65106,7 +65106,7 @@ pub(super) fn OpC3(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn OpC6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpC6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpC6;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -65212,7 +65212,7 @@ pub(super) fn OpC6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn OpC7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpC7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpC7;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -65442,7 +65442,7 @@ pub(super) fn OpC7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn OpC9(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpC9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpC9;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -65490,7 +65490,7 @@ pub(super) fn OpC9(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `OpCC`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT.
-pub(super) fn OpCC(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpCC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpCC;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -65505,7 +65505,7 @@ pub(super) fn OpCC(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `OpCD`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT.
-pub(super) fn OpCD(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpCD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpCD;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -65524,7 +65524,7 @@ pub(super) fn OpCD(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn OpD0(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpD0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpD0;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -67426,7 +67426,7 @@ pub(super) fn OpD0(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn OpD1(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpD1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpD1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -71248,7 +71248,7 @@ pub(super) fn OpD1(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn OpD2(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpD2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpD2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -74266,7 +74266,7 @@ pub(super) fn OpD2(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn OpD3(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpD3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpD3;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -80318,7 +80318,7 @@ pub(super) fn OpD3(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `OpD4`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE, UNDEF.
-pub(super) fn OpD4(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpD4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpD4;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -80379,7 +80379,7 @@ pub(super) fn OpD4(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `OpD5`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE, UNDEF.
-pub(super) fn OpD5(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpD5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpD5;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -80438,7 +80438,7 @@ pub(super) fn OpD5(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `OpD6`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn OpD6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpD6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpD6;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -80457,7 +80457,7 @@ pub(super) fn OpD6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00030000`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT, STATE.
-pub(super) fn OpE0(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpE0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpE0;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -80575,7 +80575,7 @@ pub(super) fn OpE0(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00030000`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT, STATE.
-pub(super) fn OpE1(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpE1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpE1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -80693,7 +80693,7 @@ pub(super) fn OpE1(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00030000`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT, STATE.
-pub(super) fn OpE2(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpE2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpE2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -80791,7 +80791,7 @@ pub(super) fn OpE2(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00030000`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT, STATE.
-pub(super) fn OpE3(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpE3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpE3;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -80873,7 +80873,7 @@ pub(super) fn OpE3(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT, MEM, STATE.
-pub(super) fn OpE8(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpE8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpE8;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -80943,7 +80943,7 @@ pub(super) fn OpE8(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT.
-pub(super) fn OpE9(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpE9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpE9;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -80993,7 +80993,7 @@ pub(super) fn OpE9(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x00010000`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT.
-pub(super) fn OpEB(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpEB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpEB;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -81033,7 +81033,7 @@ pub(super) fn OpEB(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `OpF1`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT.
-pub(super) fn OpF1(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpF1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpF1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -81048,7 +81048,7 @@ pub(super) fn OpF1(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `OpF4`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT.
-pub(super) fn OpF4(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpF4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpF4;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -81063,7 +81063,7 @@ pub(super) fn OpF4(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `OpF5`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn OpF5(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpF5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpF5;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -81082,7 +81082,7 @@ pub(super) fn OpF5(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000ff00`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpF6(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpF6;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -91256,7 +91256,7 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001ff00`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE, UNDEF.
-pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpF7(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpF7;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -113124,7 +113124,7 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `OpF8`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn OpF8(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpF8(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpF8;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -113140,7 +113140,7 @@ pub(super) fn OpF8(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `OpF9`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn OpF9(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpF9(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpF9;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -113156,7 +113156,7 @@ pub(super) fn OpF9(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `OpFA`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn OpFA(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpFA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpFA;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -113178,7 +113178,7 @@ pub(super) fn OpFA(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `OpFB`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn OpFB(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpFB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpFB;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -113200,7 +113200,7 @@ pub(super) fn OpFB(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `OpFC`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn OpFC(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpFC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpFC;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -113216,7 +113216,7 @@ pub(super) fn OpFC(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// `OpFD`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
-pub(super) fn OpFD(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpFD(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpFD;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -113234,7 +113234,7 @@ pub(super) fn OpFD(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0000c000`.
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
-pub(super) fn OpFE(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpFE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpFE;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -113815,7 +113815,7 @@ pub(super) fn OpFE(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), Li
 /// Split on the word bits `0x0001c000`.
 ///
 /// Cut: CONFIG, CTRL, DECODE, FAULT, MEM, STATE.
-pub(super) fn OpFF(word: u32, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
+pub(super) fn OpFF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpFF;
     let w = u128::from(word);
     let pc = u128::from(b.pc());

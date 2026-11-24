@@ -136,7 +136,7 @@ impl Form for Op {
         format!("{}{:02X}", name(self.group), self.code)
     }
 
-    fn mask(&self) -> u32 {
+    fn mask(&self) -> u64 {
         if self.group == Group::Accept {
             0x3
         } else {
@@ -144,8 +144,8 @@ impl Form for Op {
         }
     }
 
-    fn value(&self) -> u32 {
-        u32::from(self.code)
+    fn value(&self) -> u64 {
+        u64::from(self.code)
     }
 
     fn word_bits(&self) -> u32 {
@@ -156,7 +156,7 @@ impl Form for Op {
         Some(decoder(self.group))
     }
 
-    fn reachable(&self, _known: u32, _value: u32) -> bool {
+    fn reachable(&self, _known: u64, _value: u64) -> bool {
         true
     }
 }
