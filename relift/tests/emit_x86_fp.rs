@@ -339,8 +339,32 @@ fn emitted_simd_and_fp_c_matches_the_native_cpu() {
         compile(src, &format!("rt{k}"));
     }
     let exe = dir.join("harness");
-    let mut a = objs;
+    let mut a = objs.clone();
     a.extend(["-o".into(), exe.display().to_string()]);
+    clang(&cc, &a);
+    // The same harness with the x87 transcendentals on their binary128
+    // fallback (RL_X87_SOFT), as on a host without an x87.
+    let soft_obj = dir.join("rt-soft.o");
+    let mut sa = flags.clone();
+    sa.extend([
+        "-DRL_X87_SOFT".into(),
+        "-c".into(),
+        rt.join("cpus/x86/fp.c").display().to_string(),
+        "-o".into(),
+        soft_obj.display().to_string(),
+    ]);
+    clang(&cc, &sa);
+    let soft_exe = dir.join("harness-soft");
+    let mut a: Vec<String> = objs
+        .iter()
+        .filter(|o| !o.ends_with("rt0.o"))
+        .cloned()
+        .collect();
+    a.extend([
+        soft_obj.display().to_string(),
+        "-o".into(),
+        soft_exe.display().to_string(),
+    ]);
     clang(&cc, &a);
     let input: String = vectors.iter().map(|v| v.line.as_str()).collect();
     let in_path = dir.join("in.txt");
@@ -450,5 +474,80 @@ fn emitted_simd_and_fp_c_matches_the_native_cpu() {
         bad.is_empty(),
         "{}",
         bad.iter().take(20).cloned().collect::<Vec<_>>().join("\n")
+    );
+    fallback(&soft_exe, &dir, &cases, &vectors);
+}
+
+/// The x87 transcendentals whose fallback (no host x87) is checked, and the
+/// number of their native vectors it gets wrong: a change in a count fails
+/// the test.
+/// F2XM1, FYL2X, FPATAN and FYL2XP1, measured on the AMD Ryzen 9 7950X that
+/// recorded the vectors: most are the last bit, where the fallback rounds
+/// correctly and the CPU does not; FYL2XP1 with x <= -1 and an infinite or
+/// zero y is still unmeasured.
+const FALLBACK_MISMATCHES: &[(&str, usize)] =
+    &[("d9f0", 5), ("d9f1", 18), ("d9f3", 13), ("d9f9", 67)];
+
+/// Runs the vectors of [`FALLBACK_MISMATCHES`] through the harness built
+/// with the binary128 fallback and checks each form's count of vectors
+/// whose result, flags or C1 differ from the native CPU's.
+fn fallback(exe: &Path, dir: &Path, cases: &[(u64, Vec<u8>, Block)], vectors: &[Vector]) {
+    let hex = |c: &[u8]| c.iter().map(|x| format!("{x:02x}")).collect::<String>();
+    let picked: Vec<&Vector> = vectors
+        .iter()
+        .filter(|v| {
+            let code = hex(&cases[v.case].1);
+            FALLBACK_MISMATCHES.iter().any(|(c, _)| *c == code)
+        })
+        .collect();
+    let input: String = picked.iter().map(|v| v.line.as_str()).collect();
+    let in_path = dir.join("in-soft.txt");
+    relift_cache::write_if_changed(&in_path, input.as_bytes()).expect("write input");
+    let run = relift_proc::command("sh")
+        .arg("-c")
+        .arg(format!("{} < {}", exe.display(), in_path.display()))
+        .output()
+        .expect("the fallback harness runs");
+    let got = String::from_utf8(run.stdout).expect("text");
+    let mut counts: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    for (v, l) in picked.iter().zip(got.lines()) {
+        let code = hex(&cases[v.case].1);
+        let e = counts.entry(code).or_default();
+        if l == "unmasked" {
+            continue;
+        }
+        e.0 += 1;
+        let w: Vec<&str> = l.split(' ').collect();
+        let num = |t: &str| u128::from_str_radix(t, 16).unwrap_or(u128::MAX);
+        let regs = |t: &str| t.split(',').map(num).collect::<Vec<_>>();
+        let same = num(w[11]) == num(&v.want[11]) && regs(w[17]) == regs(&v.want[17]);
+        if !same {
+            e.1 += 1;
+            if e.1 <= 4 {
+                eprintln!(
+                    "fallback {}: fcw {} st {} | got fsw {} st0 {} | native fsw {} st0 {}",
+                    hex(&cases[v.case].1),
+                    v.line.split(' ').nth(9).unwrap_or(""),
+                    v.line.split(' ').nth(14).unwrap_or(""),
+                    w[11],
+                    w[17].split(',').next().unwrap_or(""),
+                    v.want[11],
+                    v.want[17].split(',').next().unwrap_or("")
+                );
+            }
+        }
+    }
+    let mut wrong = Vec::new();
+    for (code, want) in FALLBACK_MISMATCHES {
+        let (n, d) = counts.get(*code).copied().unwrap_or_default();
+        eprintln!("fallback {code}: {d} of {n} differ from the native CPU");
+        if d != *want {
+            wrong.push(format!("{code}: {d} differ, recorded {want}"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "fallback counts changed: {}",
+        wrong.join(", ")
     );
 }
