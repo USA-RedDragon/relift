@@ -354,12 +354,12 @@ static int finish(rl_ctx *c, int rc)
 {
     if (rc != RL_PENDING)
         return 0;
-    switch (c->pend.kind) {
+    switch (rl_common(c)->pend.kind) {
     case RL_PEND_EXIT_PROCESS:
-        return (int)c->pend.code;
+        return (int)rl_common(c)->pend.code;
     case RL_PEND_UNWIND:
-        rl_log(RL_LOG_ERROR, "thread", "guest unwind to pc 0x%llx sp 0x%llx left the thread entry", (unsigned long long)c->pend.pc,
-               (unsigned long long)c->pend.sp);
+        rl_log(RL_LOG_ERROR, "thread", "guest unwind to pc 0x%llx sp 0x%llx left the thread entry", (unsigned long long)rl_common(c)->pend.pc,
+               (unsigned long long)rl_common(c)->pend.sp);
         return RL_EXIT_SOFTWARE;
     default:
         return 0;
@@ -483,7 +483,7 @@ int rl_linux_main(const rl_linux_program *p, int argc, char **argv)
 #endif
     int rc = lx_arch_call_guest(c, rl_mem_base(), start->entry);
     int status = finish(c, rc);
-    if (rc == RL_PENDING && c->pend.kind == RL_PEND_EXIT_THREAD) {
+    if (rc == RL_PENDING && rl_common(c)->pend.kind == RL_PEND_EXIT_THREAD) {
         lx_thread_end(lx_cur());
         lx_wait_others();
         status = (int)lx.exit_status;

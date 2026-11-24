@@ -161,7 +161,11 @@ enum rl_linux_nr {
     NR_wait4 = 260,
     NR_clone3 = 435,
     NR_close_range = 436,
-    NR_fchmodat2 = 452
+    NR_fchmodat2 = 452,
+    /** @brief poll(2) with a millisecond timeout: aarch64 has only ppoll, i386 has both. */
+    NR_poll_ms = 1000,
+    /** @brief A call the architecture has no neutral id for: the or-ed number is reported as unimplemented. */
+    NR_unmapped = 0x10000
 };
 
 /** @brief Linux errno values (asm-generic/errno-base.h and errno.h). */
