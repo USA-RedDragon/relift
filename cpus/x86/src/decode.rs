@@ -5,9 +5,24 @@
 //! (`lift::generated`), so the whole length comes from the Sail model and
 //! these rules.
 //!
-//! The prefix rules are the model's `scan_prefixes` outside 64-bit mode:
-//! F2 and F3 cancel each other, the last segment override wins, and an
-//! instruction is at most 15 bytes.
+//! The prefix rules are the model's `scan_prefixes`: F2 and F3 cancel each
+//! other, the last segment override wins, and an instruction is at most 15
+//! bytes. In 64-bit mode ([`Mode::Long`]) a REX prefix (40 to 4F) counts
+//! only as the last prefix before the opcode (a legacy prefix after it
+//! clears it), the CS, DS, ES and SS overrides are null prefixes, and the
+//! address-size prefix selects 32-bit addressing.
+
+/// The processor mode the code runs in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Mode {
+    /// 32-bit protected-mode user code (compatibility mode under a 64-bit
+    /// kernel): CS.D = 1, flat segments but FS and GS.
+    #[default]
+    Protected,
+    /// 64-bit mode: CS.L = 1, REX prefixes, 16 general-purpose registers,
+    /// RIP-relative addressing.
+    Long,
+}
 
 /// The opcode map.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -64,6 +79,20 @@ pub mod word {
     pub const REPNE: u64 = 1 << 19;
     /// LOCK (F0).
     pub const LOCK: u64 = 1 << 20;
+    /// A REX prefix (64-bit mode only), bit 32; its low four bits W R X B
+    /// are bits 36:33.
+    pub const REX: u64 = 1 << 32;
+    /// REX.B, the high bit of the ModR/M r/m field, the SIB base or the
+    /// opcode's register.
+    pub const REX_B: u64 = 1 << 33;
+    /// REX.X, the high bit of the SIB index.
+    pub const REX_X: u64 = 1 << 34;
+    /// REX.R, the high bit of the ModR/M reg field.
+    pub const REX_R: u64 = 1 << 35;
+    /// REX.W, a 64-bit operand size.
+    pub const REX_W: u64 = 1 << 36;
+    /// Every REX bit.
+    pub const REX_ALL: u64 = 0x1F << 32;
     /// The segment override, bits 23:21: 0 none, else 1 plus the model's
     /// segment number (ES CS SS DS FS GS).
     pub const SEG: u64 = 7 << 21;
@@ -97,6 +126,8 @@ pub struct Head {
     pub prefixes: usize,
     /// The offset of the byte after the opcode.
     pub after_opcode: usize,
+    /// The mode it was decoded in.
+    pub mode: Mode,
 }
 
 impl Head {
@@ -115,9 +146,24 @@ impl Head {
         ((self.word & word::MODRM) >> word::MODRM_SHIFT) as u8
     }
 
-    /// Whether the address size is 16 bits (a 67 prefix).
+    /// Whether the address size is 16 bits (a 67 prefix outside 64-bit
+    /// mode).
     pub fn addr16(&self) -> bool {
-        self.word & word::ADSIZE != 0
+        self.mode == Mode::Protected && self.word & word::ADSIZE != 0
+    }
+
+    /// The address size in bits: 16, 32 or 64.
+    pub fn addr_bits(&self) -> u32 {
+        match (self.mode, self.word & word::ADSIZE != 0) {
+            (Mode::Protected, false) | (Mode::Long, true) => 32,
+            (Mode::Protected, true) => 16,
+            (Mode::Long, false) => 64,
+        }
+    }
+
+    /// Whether the word has `bit` (one of the REX bits) set.
+    pub fn rex(&self, bit: u64) -> bool {
+        self.word & bit != 0
     }
 
     /// The segment override, as the model numbers segments.
@@ -129,17 +175,44 @@ impl Head {
     }
 }
 
-/// Reads the prefixes, escape bytes and opcode at the start of `bytes`.
+/// Reads the prefixes, escape bytes and opcode of 32-bit code at the start
+/// of `bytes`.
 ///
 /// # Errors
 ///
 /// The bytes end first, or there are more than 14 prefix bytes.
 pub fn head(bytes: &[u8]) -> Result<Head, DecodeError> {
+    head_in(bytes, Mode::Protected)
+}
+
+/// Reads the prefixes, escape bytes and opcode at the start of `bytes` in
+/// `mode`.
+///
+/// # Errors
+///
+/// The bytes end first, or there are more than 14 prefix bytes.
+pub fn head_in(bytes: &[u8], mode: Mode) -> Result<Head, DecodeError> {
+    let long = mode == Mode::Long;
     let mut w = 0u64;
     let mut i = 0;
     loop {
         let b = *bytes.get(i).ok_or(DecodeError::Truncated)?;
+        if long && (0x40..=0x4F).contains(&b) {
+            w = (w & !word::REX_ALL) | word::REX | (u64::from(b & 0xF) << 33);
+            i += 1;
+            if i >= MAX_LEN {
+                return Err(DecodeError::TooLong);
+            }
+            continue;
+        }
+        if matches!(
+            b,
+            0xF0 | 0xF2 | 0xF3 | 0x26 | 0x2E | 0x36 | 0x3E | 0x64 | 0x65 | 0x66 | 0x67
+        ) {
+            w &= !word::REX_ALL;
+        }
         match b {
+            0x26 | 0x2E | 0x36 | 0x3E if long => {}
             0xF0 => w |= word::LOCK,
             0xF2 => w = (w & !word::REP) | word::REPNE,
             0xF3 => w = (w & !word::REPNE) | word::REP,
@@ -184,6 +257,7 @@ pub fn head(bytes: &[u8]) -> Result<Head, DecodeError> {
         word: w,
         prefixes,
         after_opcode: op_at + 1,
+        mode,
     })
 }
 
@@ -241,6 +315,30 @@ mod tests {
         assert_eq!(modrm_tail(0xC0, 0, false), 0);
         assert_eq!(modrm_tail(0x06, 0, true), 2);
         assert_eq!(modrm_tail(0x40, 0, true), 1);
+    }
+
+    #[test]
+    fn rex_is_a_prefix_only_last_and_in_64_bit_mode() {
+        let h = head_in(&[0x48, 0x01, 0xC8], Mode::Long).expect("decodes");
+        assert_eq!(h.opcode(), 0x01);
+        assert_eq!(h.prefixes, 1);
+        assert!(h.rex(word::REX) && h.rex(word::REX_W) && !h.rex(word::REX_B));
+        let h = head_in(&[0x41, 0x66, 0x01, 0xC8], Mode::Long).expect("decodes");
+        assert_eq!(h.word & word::REX_ALL, 0);
+        assert_ne!(h.word & word::OPSIZE, 0);
+        let h = head_in(&[0x66, 0x45, 0x01, 0xC8], Mode::Long).expect("decodes");
+        assert_eq!(
+            h.word & word::REX_ALL,
+            word::REX | word::REX_R | word::REX_B
+        );
+        let h = head_in(&[0x2E, 0x64, 0x3E, 0x8B, 0x00], Mode::Long).expect("decodes");
+        assert_eq!(h.seg(), Some(4));
+        let h = head(&[0x48, 0x01, 0xC8]).expect("decodes");
+        assert_eq!(h.opcode(), 0x48);
+        assert_eq!(h.prefixes, 0);
+        let h = head_in(&[0x67, 0x8B, 0x00], Mode::Long).expect("decodes");
+        assert!(!h.addr16());
+        assert_eq!(h.addr_bits(), 32);
     }
 
     #[test]

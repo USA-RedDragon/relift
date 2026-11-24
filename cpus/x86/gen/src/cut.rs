@@ -4,7 +4,10 @@
 //!
 //! - CONFIG: protected mode, CS.D = 1, SS.B = 1, CPL 3, no system mode;
 //!   flat segments, so limit checks never fail and only FS and GS have a
-//!   base (`St::seg_base`).
+//!   base (`St::seg_base`). With [`MODE`] `Mode::Long` the templates are
+//!   those of 64-bit mode (`cur_mode` LongMode, CS.L = 1, CS.D = 0): the
+//!   REX fields come from the template word, there are sixteen
+//!   general-purpose registers and the stack is 64 bits wide.
 //! - DECODE: `scan_prefixes`, `fetch`, `peek_modrm`, `modrm_rm` and
 //!   `resolve_seg`. The prefixes, opcode and the byte after it come from
 //!   the template word; the escape bytes are the map's; other bytes are the
@@ -31,7 +34,7 @@
 
 use std::rc::Rc;
 
-use relift_cpu_x86::decode::{Map, word};
+use relift_cpu_x86::decode::{Map, Mode, word};
 use relift_cpu_x86::profile;
 use relift_sail::ast::Expr;
 use relift_sail::eval::{Cpu, E, Gen, Guard, R, fail};
@@ -42,6 +45,8 @@ use relift_sail::value::{K, V};
 thread_local! {
     /// The opcode map of the template being generated.
     pub static MAP: std::cell::Cell<Map> = const { std::cell::Cell::new(Map::Base) };
+    /// The mode of the templates being generated.
+    pub static MODE: std::cell::Cell<Mode> = const { std::cell::Cell::new(Mode::Protected) };
     /// The name of the template being generated.
     pub static OPNAME: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
 }
@@ -129,6 +134,7 @@ impl Cpu for X86 {
             return Some(Ok(V::Bool(on)));
         }
         Some(Ok(match name {
+            "cur_mode" if long() => return Some(enum_value(g, "ProcessorMode", "LongMode")),
             "cur_mode" => return Some(enum_value(g, "ProcessorMode", "CompatibilityMode")),
             "vendor" => return Some(enum_value(g, "Vendor", "Vendor_AMD")),
             "cur_cpl" => V::Int(3),
@@ -147,8 +153,9 @@ impl Cpu for X86 {
             "GPR" => {
                 g.used_cut.insert("STATE");
                 let mut v = Vec::new();
+                let n = if long() { 16 } else { 8 };
                 for i in 0..16 {
-                    v.push(if i < 8 {
+                    v.push(if i < n {
                         g.dy(K::Bits(64), format!("st.gpr(b, {i}, 64, false)"))
                     } else {
                         V::Bits(64, 0)
@@ -299,6 +306,11 @@ impl Stage for X86 {
     const PURE_READS: &'static [&'static str] = &["st.next_pc(", "st.ea_seg("];
 }
 
+/// Whether the templates are 64-bit mode's.
+fn long() -> bool {
+    MODE.with(std::cell::Cell::get) == Mode::Long
+}
+
 fn enum_value(g: &Gen<'_, X86>, ty: &str, member: &str) -> R<V> {
     let list =
         g.m.enums
@@ -327,6 +339,8 @@ fn branch(g: &mut Gen<'_, X86>, v: &V) -> R<()> {
             let gd = g.gd();
             let target = if t.is_dyn() {
                 format!("Target::Dynamic({})", g.dx(t)?)
+            } else if long() {
+                format!("Target::Const64(({}) as u64)", g.sx(t)?)
             } else {
                 format!("Target::Const(({}) as u32)", g.sx(t)?)
             };
@@ -394,6 +408,11 @@ fn prefixes(g: &mut Gen<'_, X86>) -> R<V> {
                 let s = g.st(K::Int, "rt::seg_or(w, 3)".into(), word::SEG & !g.known);
                 V::Union("Some".into(), Box::new(s))
             }
+            "has_rex" if long() => flag(g, word::REX),
+            "rex_w" if long() => flag(g, word::REX_W),
+            "rex_r" if long() => g.word_bits(word::REX_R.trailing_zeros(), 1),
+            "rex_x" if long() => g.word_bits(word::REX_X.trailing_zeros(), 1),
+            "rex_b" if long() => g.word_bits(word::REX_B.trailing_zeros(), 1),
             "rex_w" | "has_rex" | "vex_present" | "vex_l" | "vex_w" | "evex_present" | "evex_b" => {
                 V::Bool(false)
             }
@@ -469,14 +488,17 @@ fn modrm_rm(g: &mut Gen<'_, X86>) -> R<V> {
         return Err(E::Split(md & !g.known));
     }
     if g.value & md == md {
-        let rm = g.word_bits(word::MODRM_SHIFT, 3);
+        let mut rm = g.word_bits(word::MODRM_SHIFT, 3);
+        let mut rex = V::Bool(false);
+        if long() {
+            let b = g.word_bits(word::REX_B.trailing_zeros(), 1);
+            rm = g.concat(&b, &rm)?;
+            rex = flag(g, word::REX);
+        }
         let idx = g.int_of(&rm, false)?;
         let r = V::Struct(
             "GPRRef".into(),
-            Rc::new(vec![
-                ("gpr_idx".into(), idx),
-                ("has_rex".into(), V::Bool(false)),
-            ]),
+            Rc::new(vec![("gpr_idx".into(), idx), ("has_rex".into(), rex)]),
         );
         return Ok(V::Union("RM_reg".into(), Box::new(r)));
     }
@@ -504,15 +526,21 @@ fn reg_index(g: &Gen<'_, X86>, v: &V) -> R<String> {
     }
 }
 
-/// The index and legacy-high-byte flag of a `GPRRef`.
-fn gpr_ref(g: &Gen<'_, X86>, r: &V) -> R<(String, bool)> {
+/// The index and legacy-high-byte flag (a Rust `bool` expression) of a
+/// `GPRRef`.
+fn gpr_ref(g: &Gen<'_, X86>, r: &V) -> R<(String, String)> {
     let V::Struct(_, f) = r else {
         return fail("GPRRef");
     };
     let get = |n: &str| f.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
     let idx = get("gpr_idx").ok_or_else(|| relift_sail::eval::err("gpr_idx"))?;
-    let rex = get("has_rex") == Some(V::Bool(true));
-    Ok((reg_index(g, &idx)?, !rex))
+    let hi = match get("has_rex") {
+        Some(V::Bool(rex)) => (!rex).to_string(),
+        Some(V::S(K::Bool, e, _)) => format!("!({e})"),
+        None => "true".to_string(),
+        Some(v) => return fail(format!("GPRRef has_rex {v:?}")),
+    };
+    Ok((reg_index(g, &idx)?, hi))
 }
 
 fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
@@ -521,6 +549,7 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
         return Ok(Some(V::Unit));
     }
     let v = match name {
+        "get_cs_db" if long() => V::Bits(1, 0),
         "get_cs_db" => V::Bits(1, 1),
         "or_reduce" => {
             let w = a[0]
@@ -529,7 +558,7 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
             let nz = g.cmp(Cmp::Ne, &a[0], &V::Bits(w, 0))?;
             g.bitify(&nz)?
         }
-        "stack_addr_size" => V::Int(32),
+        "stack_addr_size" => V::Int(if long() { 64 } else { 32 }),
         "scan_prefixes" => {
             g.used_cut.insert("DECODE");
             let p = prefixes(g)?;

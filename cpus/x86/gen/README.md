@@ -17,6 +17,13 @@ faults and the undefined values. The CPU profile, the features, control
 registers and the measured values of every undefined result, is
 `cpus/x86/src/profile.rs`, shared with the runtime's CPUID.
 
+`src/lift/generated64/` holds the same maps for 64-bit mode (`cur_mode`
+LongMode, CS.L = 1): the REX bits come from the template word (bits 36:32),
+there are sixteen registers (`cpus/x86/src/regs64.rs`) and a stack of
+64-bit slots; `missing64.txt` lists its gaps. `regen.sh` writes both sets;
+the `gen64`, `try64`, `missing64`, `survey64` and `kat64` commands work on
+the 64-bit set.
+
 Regenerate from the repository root:
 
     cpus/arm64/gen/fetch-sail.sh "$DIR"
@@ -37,3 +44,14 @@ instruction per record natively.
 
 `cpus/x86/tests/kat.rs` lifts each vector's instruction and runs it in the
 reference interpreter against them.
+
+The 64-bit mode vectors, `tests/kat64/<class>.txt`, come from
+`kat/runner64.c`, an x86-64 Linux program, over sixteen 64-bit registers;
+each form is taken with no REX prefix, REX.W, REX.W R B, REX.R B and an
+empty REX, and memory operands are RIP-relative, `[r12 + r9 * 2]` and
+`[disp32]`:
+
+    zig cc -target x86_64-linux-musl -O2 -static -o kat-runner64 cpus/x86/gen/kat/runner64.c
+    relift-cpu-x86-gen kat64 "$DIR/lib" "$DIR/sail-x86/model" ./kat-runner64 cpus/x86/tests/kat64
+
+`cpus/x86/tests/kat64.rs` and `relift/tests/emit_x64.rs` check them.
