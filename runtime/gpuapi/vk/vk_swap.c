@@ -44,6 +44,7 @@
 
 #include <relift/settings.h>
 
+#include <relift/menu.h>
 #include <relift/touchpad.h>
 
 #include <stdlib.h>
@@ -1691,7 +1692,7 @@ uint64_t vkh_vkQueuePresentKHR(rl_ctx *restrict c, uint8_t *mem)
         if (r < 0 && all >= 0)
             all = r;
         if (s && r >= 0 && j == 0)
-            while (rl_touchpad_hold(16))
+            while (rl_touchpad_hold(16) || rl_menu_hold(16))
                 repaint(s, q, vkf_g32(&k, gidx));
     }
     vkf_queue_unlock(&k);

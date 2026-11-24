@@ -155,6 +155,17 @@ static const char *const g_window_size_labels[] = { "Automatic", "1280 x 720", "
 
 static const rl_setting_def g_runtime_defs[] = {
     {
+        .key = "menu.script",
+        .type = RL_SETTING_STRING,
+        .label = "Settings screen script",
+        .description = "Drives the window's settings screen by time, for tests and screenshots: comma separated "
+                       "<ms>:<step> after the window opens, steps open (the pause sheet), settings, f1, f2, f11, up, "
+                       "down, left, right, accept, back, next, prev, dark, light, quit and shot=<file.png> (what "
+                       "the window shows). Empty: off",
+        .env = "RELIFT_MENU_SCRIPT",
+        .audience = RL_AUDIENCE_DEBUG,
+    },
+    {
         .key = "video.frame_limit",
         .type = RL_SETTING_ENUM,
         .label = "Frame limit",

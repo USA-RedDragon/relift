@@ -174,6 +174,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "Sharper picture. Needs a stronger GPU",
             ],
         ),
+        "menu.script" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "present.capture" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "video" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "language" => ui(
@@ -727,6 +728,13 @@ pub fn runtime_settings() -> Vec<Setting> {
         ui: runtime_ui(key),
     };
     let mut v = vec![
+        s(
+            "menu.script",
+            "Settings screen script",
+            "Drives the window's settings screen by time, for tests and screenshots: comma separated <ms>:<step> after the window opens, steps open (the pause sheet), settings, f1, f2, f11, up, down, left, right, accept, back, next, prev, dark, light, quit and shot=<file.png> (what the window shows). Empty: off",
+            Value::String(String::new()),
+            SettingKind::String,
+        ),
         s(
             "video.frame_limit",
             "Frame limit",
@@ -2555,8 +2563,8 @@ default = "gamepad:south,key:z"
         let listed: Vec<String> = runtime_settings().into_iter().map(|s| s.key).collect();
         assert_eq!(declared, listed);
         assert!(runtime_settings().iter().all(|s| key_ok(&s.key)));
-        assert_eq!(switch_section(Vec::new()).runtime.len(), 64);
-        assert_eq!(section(Vec::new()).runtime.len(), 63);
+        assert_eq!(switch_section(Vec::new()).runtime.len(), 65);
+        assert_eq!(section(Vec::new()).runtime.len(), 64);
     }
 
     #[test]

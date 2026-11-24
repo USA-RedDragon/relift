@@ -5,6 +5,7 @@
 #include <relift/post.h>
 #include <relift/settings.h>
 #include <relift/touchpad.h>
+#include <relift/menu.h>
 #include <relift/window.h>
 
 #include "capture.h"
@@ -55,7 +56,7 @@ bool rl_window_present_rgb_shown(rl_window *w, const uint8_t *rgb, uint32_t widt
         if (!rl_window_presenter(w))
             rgb = rl_post_apply(rgb, width, height, &width, &height);
         w->b->present_rgb(w, rgb, width, height, shown_width, shown_height);
-        while (!w->extra && rl_touchpad_hold(16))
+        while (!w->extra && (rl_touchpad_hold(16) || rl_menu_hold(16)))
             w->b->present_rgb(w, rgb, width, height, shown_width, shown_height);
     }
     rl_capture_present_end();
