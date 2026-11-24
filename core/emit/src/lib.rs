@@ -229,6 +229,13 @@ pub struct Options {
     /// The alternative instructions of functions, by function entry
     /// ([`Alternatives`]). Hooks of an alternative are keyed by its key.
     pub alternatives: BTreeMap<u64, Alternatives>,
+    /// The entry guard (docs/abi.md section 6.1): every C function a
+    /// transfer enters first checks, once any page of lifted code was
+    /// written, that its guest function's bytes are still the lifted ones,
+    /// and runs the guest function through the run-time code engine when
+    /// they are not. For guests whose programs may write any page, their
+    /// code included.
+    pub entry_guard: bool,
 }
 
 /// The first key of an alternative instruction: an instruction lifted
@@ -437,6 +444,7 @@ impl Default for Options {
             cold_unit: false,
             hooks: BTreeMap::new(),
             alternatives: BTreeMap::new(),
+            entry_guard: false,
         }
     }
 }

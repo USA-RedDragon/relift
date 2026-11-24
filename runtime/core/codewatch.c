@@ -48,6 +48,7 @@ static uint64_t g_page_shift;
 static uint64_t g_watched;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static rl_cw_stats g_stats;
+uint32_t rl_code_rewritten;
 
 static unsigned log2u(uint64_t v)
 {
@@ -115,8 +116,10 @@ static void invalidate_page(cw_chunk *ck, uint32_t i, uint64_t p)
     uint8_t fl = __atomic_fetch_and(&ck->flags[i], (uint8_t)~E_PRISTINE, __ATOMIC_ACQ_REL);
     __atomic_add_fetch(&ck->gen[i], 1, __ATOMIC_ACQ_REL);
     __atomic_add_fetch(&g_stats.invalidations, 1, __ATOMIC_RELAXED);
-    if (fl & E_PRISTINE)
+    if (fl & E_PRISTINE) {
+        __atomic_add_fetch(&rl_code_rewritten, 1, __ATOMIC_RELEASE);
         rl_dispatch_drop(p << g_page_shift, 1ull << g_page_shift);
+    }
 }
 
 /** @brief Clears the watched flag of page p; true when it was set. */
@@ -327,4 +330,25 @@ rl_cw_stats rl_cw_stats_get(void)
     s.faults = __atomic_load_n(&g_stats.faults, __ATOMIC_RELAXED);
     s.invalidations = __atomic_load_n(&g_stats.invalidations, __ATOMIC_RELAXED);
     return s;
+}
+
+int rl_code_pristine(uint64_t lo, uint64_t hi)
+{
+    for (uint64_t a = lo & ~((1ull << g_page_shift) - 1); a < hi; a += 1ull << g_page_shift) {
+        uint32_t i;
+        cw_chunk *ck = entry(a, &i);
+        if (ck && (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & (E_FILE | E_PRISTINE)) == E_FILE)
+            return 0;
+    }
+    return 1;
+}
+
+void rl_code_rewrite(uint64_t lo, uint64_t hi)
+{
+    for (uint64_t a = lo & ~((1ull << g_page_shift) - 1); a < hi; a += 1ull << g_page_shift) {
+        uint32_t i;
+        cw_chunk *ck = entry(a, &i);
+        if (ck && (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & E_PRISTINE))
+            invalidate_page(ck, i, a >> g_page_shift);
+    }
 }

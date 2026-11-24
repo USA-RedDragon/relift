@@ -793,6 +793,7 @@ pub(crate) fn emit_function(
         extras: &extras,
         hooks: &opts.hooks,
         alts,
+        guard: opts.entry_guard.then(|| guard_range(f, &blocks)),
     };
     let whole = emit_piece(&env, &all, None);
     let more: Vec<(u64, &String)> = f
@@ -843,8 +844,11 @@ pub(crate) fn emit_function(
     let mut pieces = vec![Piece {
         name: f.name.clone(),
         text: format!(
-            "\nRL_TEXT RL_LIFTED({})\n{{\n    c->pc = UINT64_C({:#x});\n    RL_MUSTTAIL return {}(c, mem);\n}}\n",
-            f.name, f.entry, split.names[split.piece_of[&f.entry]]
+            "\nRL_TEXT RL_LIFTED({})\n{{\n    c->pc = UINT64_C({:#x});\n{}    RL_MUSTTAIL return {}(c, mem);\n}}\n",
+            f.name,
+            f.entry,
+            entry_guard(env.guard, "c->pc"),
+            split.names[split.piece_of[&f.entry]]
         ),
         first_pc: None,
     }];
@@ -871,7 +875,8 @@ pub(crate) fn emit_function(
         pieces.push(Piece {
             name: (*name).clone(),
             text: format!(
-                "\nRL_TEXT RL_LIFTED({name})\n{{\n    c->pc = UINT64_C({pc:#x});\n    RL_MUSTTAIL return {}(c, mem);\n}}\n",
+                "\nRL_TEXT RL_LIFTED({name})\n{{\n    c->pc = UINT64_C({pc:#x});\n{}    RL_MUSTTAIL return {}(c, mem);\n}}\n",
+                entry_guard(env.guard, "c->pc"),
                 split.names[split.piece_of[pc]]
             ),
             first_pc: None,
@@ -896,6 +901,26 @@ pub(crate) fn emit_function(
         flags,
         inner,
     }
+}
+
+/// The guest bytes of `f`: from its lowest instruction to the end of its
+/// highest.
+fn guard_range(f: &Function<'_>, blocks: &BTreeMap<u64, Block>) -> (u64, u64) {
+    let lo = f.insts.keys().next().copied().unwrap_or(f.entry);
+    let hi = blocks
+        .iter()
+        .map(|(pc, b)| pc + u64::from(b.len.max(1)))
+        .max()
+        .unwrap_or(lo + 1);
+    (lo, hi)
+}
+
+/// The entry guard statement of a function with guest bytes `range`,
+/// entered at the C expression `pc`; empty without one.
+fn entry_guard(range: Option<(u64, u64)>, pc: &str) -> String {
+    range.map_or_else(String::new, |(lo, hi)| {
+        format!("    RL_ENTRY_GUARD({pc}, UINT64_C({lo:#x}), UINT64_C({hi:#x}));\n")
+    })
 }
 
 /// What every piece of a function is emitted from.
@@ -925,6 +950,8 @@ pub(crate) struct Env<'a> {
     /// The function's alternatives: it is one piece that takes the
     /// switches at its start.
     pub(crate) alts: Option<&'a Expanded>,
+    /// The guest bytes of the function, for the entry guard, when it has one.
+    guard: Option<(u64, u64)>,
 }
 
 /// One emitted C function over the instructions `pcs` of `f`.
@@ -1032,6 +1059,14 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
     }
     let mut t = String::new();
     let _ = writeln!(t, "\nRL_TEXT RL_LIFTED({name})\n{{");
+    if split.is_none() {
+        let pc = if env.trampoline {
+            "c->pc".to_string()
+        } else {
+            format!("UINT64_C({:#x})", f.entry)
+        };
+        t.push_str(&entry_guard(env.guard, &pc));
+    }
     for &r in &used {
         let ty = if in_context {
             cty(regs.width(r))

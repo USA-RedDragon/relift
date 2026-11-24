@@ -179,8 +179,10 @@ pub trait Host {
     fn stop(&mut self, pc: u64, why: &Stop);
     /// Whether the program's lifted code returns directly (its host stack
     /// mirrors the guest's): a call from run-time code into lifted code is
-    /// then a nested host call, and a transfer into lifted code that is not
-    /// a return is a tail call the engine makes as one.
+    /// then a nested host call, a transfer into lifted code that is not a
+    /// return is a tail call the engine makes as one, and a return to a page
+    /// of lifted code (even one written over) leaves, for the host frame
+    /// that waits for it.
     fn direct(&self) -> bool;
     /// Calls the lifted code at `target` from the engine and runs until it
     /// returns to the return address the context holds: that address, or
@@ -453,7 +455,9 @@ impl Engine {
                 pc = back;
                 continue;
             }
-            if host.leaves_at(pc) || !host.page(pc).runs_here() {
+            let page = host.page(pc);
+            let back_to_lifted = via == Via::Return && page.kind == Kind::File && host.direct();
+            if back_to_lifted || host.leaves_at(pc) || !page.runs_here() {
                 host.store(&st.regs);
                 return Exit::At(pc);
             }

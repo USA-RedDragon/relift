@@ -503,6 +503,7 @@ fn shards_declare_their_foreign_callees() {
             cold_unit: false,
             hooks: BTreeMap::new(),
             alternatives: BTreeMap::new(),
+            entry_guard: false,
         },
     );
     assert_eq!(out.files.len(), 4);
@@ -1028,6 +1029,7 @@ fn emit_with_reports_the_functions_done_after_each_shard() {
         cold_unit: false,
         hooks: BTreeMap::new(),
         alternatives: BTreeMap::new(),
+        entry_guard: false,
     };
     let mut seen = Vec::new();
     let out = emit_with(&Toy, &fns, &[], &opts, &mut |d, t| seen.push((d, t)));
@@ -2073,6 +2075,7 @@ fn a_guessed_computed_jump_goes_to_its_guess_by_name_under_the_condition() {
         trampoline: false,
         preempt_resume: false,
         count_insns: false,
+        entry_guard: false,
         ..Options::default()
     };
     let s = shard(&emit(&PREEMPT, &fns, &[], &opts)).to_string();
