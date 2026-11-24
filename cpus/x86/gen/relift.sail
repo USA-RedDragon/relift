@@ -413,8 +413,6 @@ function __f80_yl2xp1(y, x) = relift_unsupported_f80(x)
 function __f80_scale(x, y) = relift_unsupported_f80(x)
 function __f80_extract_exponent(x) = relift_unsupported_f80(x)
 function __f80_extract_significand(x) = relift_unsupported_f80(x)
-function __f80_prem(x, y) = 0x0 @ relift_unsupported_f80(x)
-function __f80_prem1(x, y) = 0x0 @ relift_unsupported_f80(x)
 function __f80_from_bcd(x) = relift_unsupported_f80(x)
 function __f80_to_bcd(x) = relift_unsupported_f80(x)
 
@@ -467,9 +465,22 @@ function x87_trig_source(pushes) = {
 $relift patch x87_finish_cc 219 => ~(mem) & reg <= 4, ==> 219 => ~(mem) & reg <= 6,
 $relift patch x87_finish_cc 223 => ~(mem) & reg <= 4, ==> 223 => ~(mem) & reg >= 1 & reg <= 6,
 
-// FPREM and FPREM1 refuse (their partial remainders and quotient bits are
-// not measured yet); the model's helper writes condition codes undefined.
-function x87_partial_remainder(nearest) = relift_unsupported()
+// FPREM and FPREM1: after a partial remainder (C2 set) the Zen 4 clears
+// C0, C1 and C3, where the model leaves them undefined (3,000 native
+// cases).
+function x87_partial_remainder(nearest) = {
+  x87_sw[10] = 0b0;
+  let st0 = x87_operand(0);
+  let st1 = x87_operand(1);
+  let r : bits(84) = if nearest then __f80_prem1(st0, st1) else __f80_prem(st0, st1);
+  x87_write_result(0, r[79..0]);
+  x87_sw[10] = r[83];
+  x87_sw[9] = r[80];
+  if ~(r[78..64] == ones() & r[62..0] != zeros()) then {
+    x87_sw[8] = r[82];
+    x87_sw[14] = r[81]
+  }
+}
 
 // The dispatch goes by the encoded opcode, which the template fixes, with
 // each alias (FCOM and FCOMP in DC and DE, FXCH in DD and DF, FSTP in DF)

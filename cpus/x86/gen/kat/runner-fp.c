@@ -117,7 +117,12 @@ int main(void)
 		return 2;
 	static struct in r;
 	while (fread(&r, sizeof r, 1, stdin) == 1) {
-		static struct out o;
+		static struct out o, prev;
+		/* A context switch between the instruction and FNSTENV can clear
+		 * the x87 pointers (the kernel's XRSTOR restores them as 0 while
+		 * FSW.ES is 0 on AMD), so a record runs until two runs in a row
+		 * agree. */
+		for (int tries = 0; tries < 8; tries++) {
 		memset(&o, 0, sizeof o);
 		memset(code, 0xCC, 64);
 		memcpy(code, r.code, r.len);
@@ -145,6 +150,10 @@ int main(void)
 		}
 		o.sig = (uint32_t)g_sig;
 		memcpy(o.mem, mem, MEM_SIZE);
+		if (tries > 0 && memcmp(&o, &prev, sizeof o) == 0)
+			break;
+		prev = o;
+		}
 		fwrite(&o, sizeof o, 1, stdout);
 	}
 	return 0;

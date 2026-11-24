@@ -583,3 +583,110 @@ rl_u128 rl_x86_f80_from_f64_with(rl_u128 a, rl_u128 o, rl_u128 ctl)
         r &= ~((rl_u128)FL_DE << 96);
     return r;
 }
+
+/** @brief The NaN result of an operation on a and b, one of which is a NaN; IE for a signaling one. */
+static rl_u128 f80_nan2(extFloat80_t x, extFloat80_t y)
+{
+    softfloat_exceptionFlags = 0;
+    struct uint128 r = softfloat_propagateNaNExtF80UI(x.signExp, x.signif, y.signExp, y.signif);
+    return (rl_u128)r.v64 << 64 | r.v0 | (rl_u128)x86_flags(softfloat_exceptionFlags) << 96;
+}
+
+/** @brief A finite nonzero value as a significand with the integer bit set and an unbiased exponent. */
+static void f80_unpack(extFloat80_t x, uint64_t *m, int32_t *e)
+{
+    int32_t ex = x.signExp & 0x7FFF;
+    uint64_t sg = x.signif;
+    if (ex == 0)
+        ex = 1;
+    while (!(sg >> 63)) {
+        sg <<= 1;
+        ex--;
+    }
+    *m = sg;
+    *e = ex - 0x3FFF;
+}
+
+/**
+ * @brief FPREM (nearest false) and FPREM1 of a by b: the remainder in bits
+ * 79 to 0, Q0, Q1 and Q2 of the quotient in bits 80 to 82, and C2 (a partial
+ * remainder) in bit 83. An exponent difference of 64 or more is reduced to
+ * 32 to 63 per step (32 times the integer part of (D - 32) / 32 is taken
+ * off), with a truncated quotient for both instructions and Q 0, as the
+ * Zen 4 does (3,000 native cases); the remainder itself is exact.
+ */
+static rl_u128 x87_prem(rl_u128 ra, rl_u128 rb, bool nearest)
+{
+    extFloat80_t a = f80_of(ra), b = f80_of(rb);
+    if (f80_unsupported(a) || f80_unsupported(b))
+        return X87_INDEFINITE | (rl_u128)FL_IE << 96;
+    if (f80_nan(a) || f80_nan(b))
+        return f80_nan2(a, b);
+    unsigned de = (f80_denormal(a) || f80_denormal(b)) ? FL_DE : 0u;
+    bool ainf = (a.signExp & 0x7FFF) == 0x7FFF, binf = (b.signExp & 0x7FFF) == 0x7FFF;
+    bool azero = (a.signExp & 0x7FFF) == 0 && a.signif == 0, bzero = (b.signExp & 0x7FFF) == 0 && b.signif == 0;
+    if (ainf || bzero)
+        return X87_INDEFINITE | (rl_u128)FL_IE << 96;
+    if (azero)
+        return ra | (rl_u128)de << 96;
+    if (binf)
+        return f80_bits(sf(a)) | (rl_u128)de << 96;
+    a = sf(a);
+    b = sf(b);
+    uint64_t ma, mb;
+    int32_t ea, eb;
+    f80_unpack(a, &ma, &ea);
+    f80_unpack(b, &mb, &eb);
+    int32_t d = ea - eb;
+    int32_t k = d < 64 ? 0 : 32 * ((d - 32) / 32);
+    bool partial = k != 0;
+    int32_t d2 = d - k;
+    bool neg = (a.signExp >> 15) != 0;
+    rl_u128 r;
+    uint64_t q = 0;
+    int32_t ebase = eb + k;
+    if (d2 < 0) {
+        r = ma;
+        if (nearest && d2 == -1 && (r > mb || (r == mb && false))) {
+            r = ((rl_u128)mb << 1) - r;
+            neg = !neg;
+            q = 1;
+        }
+        ebase = ea;
+        if (q)
+            ebase = ea;
+    } else {
+        r = ma % mb;
+        q = ma / mb;
+        for (int32_t i = 0; i < d2; i++) {
+            r <<= 1;
+            q <<= 1;
+            if (r >= mb) {
+                r -= mb;
+                q |= 1;
+            }
+        }
+        if (nearest && !partial && (r << 1 > mb || (r << 1 == mb && (q & 1)))) {
+            r = mb - r;
+            neg = !neg;
+            q++;
+        }
+    }
+    if (r == 0) {
+        rl_u128 z = (rl_u128)(a.signExp & 0x8000) << 64;
+        return z | (rl_u128)(q & 1) << 80 | (rl_u128)(q >> 1 & 1) << 81 | (rl_u128)(q >> 2 & 1) << 82 |
+               (rl_u128)(partial ? 1 : 0) << 83 | (rl_u128)de << 96;
+    }
+    softfloat_exceptionFlags = 0;
+    softfloat_roundingMode = softfloat_round_near_even;
+    softfloat_detectTininess = softfloat_tininess_afterRounding;
+    extFloat80_t z = softfloat_normRoundPackToExtF80(neg, ebase + 0x3FFF, (uint64_t)r, 0, 80);
+    unsigned fl = x86_flags(softfloat_exceptionFlags) | de;
+    if (partial)
+        q = 0;
+    return f80_bits(z) | (rl_u128)(q & 1) << 80 | (rl_u128)(q >> 1 & 1) << 81 | (rl_u128)(q >> 2 & 1) << 82 |
+           (rl_u128)(partial ? 1 : 0) << 83 | (rl_u128)fl << 96;
+}
+
+rl_u128 rl_x86_f80_prem(rl_u128 a, rl_u128 b, rl_u128 ctl) { (void)ctl; return x87_prem(a, b, false); }
+rl_u128 rl_x86_f80_prem1(rl_u128 a, rl_u128 b, rl_u128 ctl) { (void)ctl; return x87_prem(a, b, true); }
