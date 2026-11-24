@@ -1799,6 +1799,13 @@ static void remember_focus(row *rows, int n)
 
 static void render(void)
 {
+    static bool warned;
+    if (!warned && !rl_wu_has_font()) {
+        warned = true;
+        rl_log(RL_LOG_WARN, "menu",
+               "no shipped font (fonts/0.ttf beside the program): the settings screen draws ASCII only, and game "
+               "names in other scripts show as '?'");
+    }
     rl_tp_canvas *cv = &g.cv;
     g.nhits = 0;
     float uw, uh, k = unit(&uw, &uh);

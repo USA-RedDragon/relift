@@ -60,6 +60,12 @@ jobs:
             .
             guests/gb/devices
 
+      - name: Restore the settings screen's font source
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/relift/sdk/fonts
+          key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
+
       - name: Install the Rust std for the target
         run: rustup target add ${{ matrix.rust }}
 
@@ -137,6 +143,12 @@ jobs:
           workspaces: |
             .
             guests/gb/devices
+
+      - name: Restore the settings screen's font source
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/relift/sdk/fonts
+          key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
 
       - name: Cross-build the runtime and a program of the guest, check the release
         run: scripts/ci/gbcross.sh "${{ matrix.target }}" --guest "${{ matrix.guest }}"

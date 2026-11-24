@@ -414,8 +414,16 @@ TEST(menu_every_word_it_shows_is_drawable_by_the_font)
             fclose(f);
         }
         CHECK(loaded > 0);
+        CHECK(rl_wu_has_font());
         rl_menu_set_host_kind(RL_HOST_DESKTOP, true);
         rl_menu_set_game("Pocket Hero Adventure", "Nintendo Switch \u00b7 version 1.2.0", NULL, 0, 0);
+        n = draw_everything(1920, 1080, 0, bad, sizeof bad);
+        if (n)
+            fprintf(stderr, "    not drawable: \"%s\"\n", bad);
+        CHECK_EQ(n, 0u);
+        /* a game's name from its own data: Japanese and accented */
+        rl_menu_set_game("\u30c6\u30b9\u30c8 \u30b2\u30fc\u30e0 \u6f22\u5b57 / \u00c9dition No\u00ebl \u00e0\u00e7\u00fc",
+                         "Nintendo Switch \u00b7 version 1.0.0", NULL, 0, 0);
         n = draw_everything(1920, 1080, 0, bad, sizeof bad);
         if (n)
             fprintf(stderr, "    not drawable: \"%s\"\n", bad);
