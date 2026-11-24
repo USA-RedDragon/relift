@@ -1,0 +1,31 @@
+//! A lifted instruction loads only what it uses: the templates load at every
+//! operand size and the lifter keeps the one the instruction has.
+
+use relift_cpu_x86::lift::lift_bytes;
+use relift_ir::Op;
+
+fn loads(code: &[u8]) -> Vec<u32> {
+    let b = lift_bytes(code, 0x1000).expect("lifts").block;
+    b.insts
+        .iter()
+        .filter_map(|i| match i.op {
+            Op::Load { .. } => i.width.map(|w| w.bits()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn pop_loads_once_at_its_operand_size() {
+    assert_eq!(loads(&[0x58]), [32]);
+    assert_eq!(loads(&[0x66, 0x58]), [16]);
+    assert_eq!(loads(&[0x5d]), [32]);
+}
+
+#[test]
+fn a_load_that_feeds_the_result_stays() {
+    assert_eq!(loads(&[0x8b, 0x00]), [32]);
+    assert_eq!(loads(&[0x3b, 0x00]), [32]);
+    assert_eq!(loads(&[0x8f, 0x00]), [32]);
+    assert!(loads(&[0x89, 0xd8]).is_empty());
+}

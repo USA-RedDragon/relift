@@ -1,7 +1,20 @@
-//! Instructions the Sail model's templates do not cover and that no flag or
-//! undefined value is involved in: RET with an immediate, PUSHA and POPA,
-//! XLAT, and LES and LDS. Each is a template of the same shape as the
-//! generated ones, so [`super::lift_bytes`] finishes it the same way.
+//! Instructions the Sail model's templates cannot express, written by hand
+//! with the same shape as the generated ones, so [`super::lift_bytes`]
+//! finishes them the same way. Each is checked against the native CPU by the
+//! corpus program `i386_insns` (`guests/linux/guest/corpus`), lifted and run
+//! beside the native run; none sets a flag or reaches an undefined value.
+//!
+//! - RET imm16 (`C2`): the model's `zero_extend` of the immediate has no
+//!   signature the generator reads.
+//! - PUSHA and POPA (`60`, `61`): the model pushes all eight registers as
+//!   one 128-bit wide value, which has no IR form.
+//! - XLAT (`D7`): the same `zero_extend` signature as RET imm16.
+//! - LES and LDS (`C4`, `C5`, memory forms): the template splits on known
+//!   bits at the far pointer's operand size; the selector load is the guest
+//!   layer's (`x86.load_seg`).
+//!
+//! Far calls and jumps (`FF /3`, `FF /5`) are generated, with the far branch
+//! raising #UD in `gen/relift.sail`.
 
 use relift_ir::{BinOp, Builder, Width};
 
