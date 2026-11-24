@@ -209,6 +209,10 @@ static void handler(int sig, siginfo_t *si, void *uc)
         return;
     if (f.in_guest && run_hooks(&f))
         return;
+    if (f.in_guest && rl_cw_self_written()) {
+        rl_crash_signal_kind(sig, si, uc, "self-written code");
+        _exit(RL_EXIT_SELF_WRITE);
+    }
     if (t_catch) {
         rl_fault_catch *c = t_catch;
         t_catch = NULL;

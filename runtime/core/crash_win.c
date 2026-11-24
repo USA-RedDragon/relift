@@ -144,6 +144,12 @@ uintptr_t rl_crash_os_module_offset(const void *pc, const char **sym, uintptr_t 
     return (uintptr_t)pc - (uintptr_t)m;
 }
 
+void rl_crash_signal_kind(int sig, void *siginfo, void *ucontext, const char *kind)
+{
+    (void)kind;
+    rl_crash_signal(sig, siginfo, ucontext);
+}
+
 bool rl_crash_os_symbolize(uintptr_t pc, char *buf, size_t n)
 {
     HMODULE m = NULL;

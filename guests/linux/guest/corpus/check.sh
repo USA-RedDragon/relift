@@ -100,6 +100,11 @@ for b in $list; do
         # A lifted function wrote its own code: the run stopped there and
         # recorded it, as a dev run does; the next build runs it as code
         # written at run time, and that run is the one compared.
+        if [ "$code" != 76 ] || ! grep -q "self-written code" "$proj/stderr"; then
+            echo "FAIL $tag: the stop on self-written code exited $code without its report (expected 76)"
+            failed=1
+            continue
+        fi
         if [ ! -f "$dir/self_write" ]; then
             echo "FAIL $tag: a lifted function wrote its own code ($(cat "$proj/self-written.log" | tr '\n' ' '))"
             failed=1
