@@ -307,6 +307,8 @@ static int32_t g_ov_place[4] = { 10, 20, 100, 50 };
 static uint32_t g_ov_ver, g_ov_seen;
 /** @brief The overlay draws nothing: no pixels, though it reports the view's size (an idle on-screen controller). */
 static bool g_ov_empty;
+/** @brief The overlay's own size when it lags the window's (0: the window's). */
+static uint32_t g_ov_w, g_ov_h;
 
 static bool ov_place(void *user, int32_t rect[4])
 {
@@ -319,8 +321,8 @@ static const uint8_t *ov_pixels(void *user, uint64_t now_ns, uint32_t *width, ui
 {
     (void)user;
     (void)now_ns;
-    *width = g_w;
-    *height = g_h;
+    *width = g_ov_w ? g_ov_w : g_w;
+    *height = g_ov_h ? g_ov_h : g_h;
     uint32_t v = __atomic_load_n(&g_ov_ver, __ATOMIC_ACQUIRE);
     bool changed = v != g_ov_seen;
     g_ov_seen = v;
@@ -426,7 +428,36 @@ static void overlay_checks(rl_present *p, int *failures)
     }
     __atomic_store_n(&g_w, old_w, __ATOMIC_RELAXED);
     __atomic_add_fetch(&g_win.generation, 1, __ATOMIC_RELEASE);
+    /* the window grows while the overlay still has its old size (a settings screen over a window going fullscreen),
+       then the overlay follows: the presenter keeps showing frames */
+    g_ov_w = g_w;
+    g_ov_h = g_h;
+    uint32_t ow = g_w, oh = g_h;
+    __atomic_store_n(&g_w, 640, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_h, 400, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&g_win.generation, 1, __ATOMIC_RELEASE);
+    for (int i = 0; i < 3; i++) {
+        uint8_t *big = capture(p, &w, &h);
+        EXPECT(big && w == 640 && h == 400);
+        free(big);
+    }
+    uint8_t *grown = calloc((size_t)640 * 400, 4);
+    uint8_t *old = g_ov;
+    g_ov = grown;
+    g_ov_w = g_ov_h = 0;
+    __atomic_add_fetch(&g_ov_ver, 1, __ATOMIC_RELEASE);
+    for (int i = 0; i < 3; i++) {
+        uint8_t *big = capture(p, &w, &h);
+        EXPECT(big && w == 640 && h == 400);
+        free(big);
+    }
     rl_present_set_overlay(p, NULL);
+    __atomic_store_n(&g_w, ow, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_h, oh, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&g_win.generation, 1, __ATOMIC_RELEASE);
+    /* the slot checks after this start from a guest frame shown, as before */
+    free(capture_slot(p, g_frame, 4, 2, &sw, &sh));
+    free(old);
     free(g_ov);
     g_ov = NULL;
 }
