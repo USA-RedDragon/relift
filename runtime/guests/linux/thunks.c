@@ -193,6 +193,19 @@ void tg_guest_free(uint32_t g, size_t n)
     pthread_mutex_unlock(&heap_lock);
 }
 
+uint32_t tg_guest_range(size_t n)
+{
+    if (n == 0 || n > 0x7fffffffu)
+        return 0;
+    return (uint32_t)lx_guest_alloc(n);
+}
+
+void tg_guest_range_free(uint32_t g, size_t n)
+{
+    if (g)
+        lx_guest_free(g, n);
+}
+
 uint8_t *tg_mem_base(void) { return rl_mem_base(); }
 
 /** @brief Forgets every block: a new guest address space starts with an empty heap. */
