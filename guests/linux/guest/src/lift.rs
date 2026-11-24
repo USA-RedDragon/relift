@@ -8,7 +8,7 @@ use relift_emit::{Options, Output};
 use relift_guest::{Frontend, LiftFailure, Root, RootKind};
 use relift_ir::{Flow, Next, Op};
 
-use crate::cpu;
+use crate::cpu::{self, Arch};
 use crate::program::{self, Placed};
 
 /// The C symbol of the unit of module `index`.
@@ -123,13 +123,51 @@ pub fn maps_executable(a: &relift_analyze::Analysis) -> Option<u64> {
     })
 }
 
+/// What the Linux guest needs from a CPU's frontend beyond lifting: where
+/// system calls start threads and map executable memory (found by reading
+/// the lifted code before the trap), and how the emitter reads a raw
+/// instruction word. A new CPU plugs in by implementing this for its
+/// frontend and adding its [`Arch`] to [`lift_program`].
+pub trait Target: Frontend + Sync {
+    /// The addresses a thread `clone` creates starts at: the instruction
+    /// after each trap whose system call number is the constant `clone`. Such
+    /// an address is in the middle of the function that made the call, so
+    /// it needs a function of its own (a continuation).
+    fn clone_continuations(&self, a: &relift_analyze::Analysis) -> BTreeSet<u64>;
+
+    /// The address of a trap that maps or protects memory with a constant
+    /// protection that includes `PROT_EXEC`: the program writes the code it
+    /// runs.
+    fn maps_executable(&self, a: &relift_analyze::Analysis) -> Option<u64>;
+
+    /// The raw instruction word the emitter records for the instruction at
+    /// `pc` (0 when unreadable).
+    fn raw(&self, module: &relift_guest::Module, pc: u64) -> u64;
+}
+
+impl Target for Arm64 {
+    fn clone_continuations(&self, a: &relift_analyze::Analysis) -> BTreeSet<u64> {
+        clone_continuations(a)
+    }
+
+    fn maps_executable(&self, a: &relift_analyze::Analysis) -> Option<u64> {
+        maps_executable(a)
+    }
+
+    fn raw(&self, module: &relift_guest::Module, pc: u64) -> u64 {
+        module.bytes_at(pc).and_then(|b| b.get(..4)).map_or(0, |w| {
+            u64::from(u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
+        })
+    }
+}
+
 /// Why the program needs trampoline mode (`docs/abi.md` section 5.5), or
 /// `None` when direct returns are proven safe: the build forces it, a
 /// segment is writable and executable, a system call maps executable memory,
 /// or (in any function, the cold copy's superset included) a write of the stack pointer is not relative to the function's entry
 /// value ([`relift_analyze::stack`]).
 fn mode_reason(
-    fe: &Arm64,
+    fe: &impl Target,
     p: &Placed,
     a: &relift_analyze::Analysis,
     force: bool,
@@ -144,7 +182,7 @@ fn mode_reason(
     {
         return Some("a segment is writable and executable".into());
     }
-    if let Some(at) = maps_executable(a) {
+    if let Some(at) = fe.maps_executable(a) {
         return Some(format!("the system call at {at:#x} maps executable memory"));
     }
     let w = relift_analyze::stack::stack_writes(fe, a);
@@ -181,26 +219,45 @@ struct Found {
 /// them all in it. `cold` adds the superset of each module for its cold copy.
 pub fn lift_program(
     placed: &[Placed],
-    cpu: cpu::GuestCpu,
+    (arch, cpu): (Arch, cpu::GuestCpu),
+    image_id: [u8; 32],
+    force_trampoline: bool,
+    cold: bool,
+) -> Result<Vec<Lifted>, String> {
+    match arch {
+        Arch::Aarch64 => Ok(lift_with(
+            &frontend(cpu),
+            placed,
+            image_id,
+            force_trampoline,
+            cold,
+        )),
+        Arch::I386 => Err(format!("no {} frontend is part of this build", arch.name())),
+    }
+}
+
+/// [`lift_program`] for the frontend `fe` of the program's CPU.
+pub fn lift_with<T: Target>(
+    fe: &T,
+    placed: &[Placed],
     image_id: [u8; 32],
     force_trampoline: bool,
     cold: bool,
 ) -> Vec<Lifted> {
-    let fe = frontend(cpu);
     let slots = program::bound_slots(placed);
     let mut found: Vec<Found> = relift_proc::workers::parallel(placed, |p| {
         let module = program::module(p);
-        let analysis = discover(&fe, &module);
+        let analysis = discover(fe, &module);
         Found { module, analysis }
     });
-    let mut escapes = escapes_of(&fe, &found, &slots);
+    let mut escapes = escapes_of(fe, &found, &slots);
     for _ in 0..2 {
         let wanted: Vec<BTreeSet<u64>> = escapes
             .iter()
             .zip(&found)
             .map(|(e, f)| {
                 let mut c = e.continuations.clone();
-                c.extend(clone_continuations(&f.analysis));
+                c.extend(fe.clone_continuations(&f.analysis));
                 c
             })
             .collect();
@@ -217,12 +274,12 @@ pub fn lift_program(
                 kind: RootKind::Pointer,
                 name: None,
             }));
-            f.analysis = discover(&fe, &f.module);
+            f.analysis = discover(fe, &f.module);
         }
         if !changed {
             break;
         }
-        escapes = escapes_of(&fe, &found, &slots);
+        escapes = escapes_of(fe, &found, &slots);
     }
     for (f, e) in found.iter_mut().zip(&escapes) {
         relift_analyze::escape::apply(&mut f.analysis, e);
@@ -233,7 +290,7 @@ pub fn lift_program(
             let f = &found[i];
             if cold {
                 let hot = relift_analyze::Layout::of(&f.analysis, fe.granule());
-                relift_analyze::total::superset(&fe, &f.module, &hot)
+                relift_analyze::total::superset(fe, &f.module, &hot)
             } else {
                 relift_analyze::total::Superset::default()
             }
@@ -243,13 +300,13 @@ pub fn lift_program(
         let mut every = f.analysis.clone();
         every
             .functions
-            .extend(supersets[i].layout.lift(&fe, &f.module).functions);
-        mode_reason(&fe, &placed[i], &every, force_trampoline)
+            .extend(supersets[i].layout.lift(fe, &f.module).functions);
+        mode_reason(fe, &placed[i], &every, force_trampoline)
     });
     let reason = reasons.into_iter().flatten().next();
     relift_proc::workers::parallel(&indexed, |&i| {
         emit_module(
-            &fe,
+            fe,
             &placed[i],
             i,
             (&found[i], &supersets[i]),
@@ -260,7 +317,7 @@ pub fn lift_program(
 }
 
 fn escapes_of(
-    fe: &Arm64,
+    fe: &impl Target,
     found: &[Found],
     slots: &[BTreeMap<u64, u64>],
 ) -> Vec<relift_analyze::escape::Escapes> {
@@ -277,7 +334,7 @@ fn escapes_of(
 }
 
 fn emit_module(
-    fe: &Arm64,
+    fe: &impl Target,
     p: &Placed,
     index: usize,
     (found, superset): (&Found, &relift_analyze::total::Superset),
@@ -288,11 +345,7 @@ fn emit_module(
     let analysis = &found.analysis;
     let trampoline = reason.is_some();
     let granule = fe.granule();
-    let raw = |pc: u64| {
-        module.bytes_at(pc).and_then(|b| b.get(..4)).map_or(0, |w| {
-            u64::from(u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
-        })
-    };
+    let raw = |pc: u64| fe.raw(module, pc);
     let mut unlifted = Vec::new();
     let mut instructions = 0;
     let fns: Vec<relift_emit::Function<'_>> = analysis
