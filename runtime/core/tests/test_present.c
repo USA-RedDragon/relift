@@ -479,10 +479,18 @@ static int body(void *arg)
     EXPECT(st.swapchains == 3);
     EXPECT(st.presented >= 3);
 
+    rl_settings_set("video.frame_limit", "off");
     for (int i = 0; i < 200; i++)
         rl_present_frame(p, g_frame, 4, 2, 4, 2, true, g_w, g_h, NULL);
     rl_present_stats_get(p, &st);
     EXPECT(st.replaced > 0);
+    /* the frame limit holds frames handed over early: 6 at 30 fps take at least 5 periods */
+    rl_settings_set("video.frame_limit", "30");
+    uint64_t t0 = rl_clock_ns();
+    for (int i = 0; i < 6; i++)
+        rl_present_frame(p, g_frame, 4, 2, 4, 2, true, g_w, g_h, NULL);
+    EXPECT(rl_clock_ns() - t0 > 160000000ull);
+    rl_settings_set("video.frame_limit", "off");
 
     rl_settings_set("picture.filter", "integer");
     uint32_t sw = 0, sh = 0;
