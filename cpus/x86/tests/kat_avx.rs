@@ -29,7 +29,7 @@ const CODE: u32 = 0x2000_0000;
 const FLAGS: u32 = 0xCD5;
 
 /// Each class's lifted-vector count at the last change.
-const FLOORS: &[(&str, usize)] = &[("avx-int", 4422), ("avx-move", 1746)];
+const FLOORS: &[(&str, usize)] = &[("avx-int", 4566), ("avx-move", 1782)];
 
 const FLAG_SLOTS: [(u32, relift_ir::Reg); 7] = [
     (0, regs::CF),
