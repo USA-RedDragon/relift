@@ -2065,8 +2065,8 @@ static uint64_t independent_address(uint32_t bx, uint32_t by, uint32_t k, uint32
 
 TEST(nvn_a_three_layer_bc7_array_of_the_rock_size_lands_where_the_console_puts_it)
 {
-    static const uint32_t heights[] = { 4, 16 };
-    for (uint32_t hi = 0; hi < 2; hi++) {
+    static const uint32_t heights[] = { 1, 2, 4, 16 };
+    for (uint32_t hi = 0; hi < 4; hi++) {
         nvn_tex_desc d = { .target = 4, .format = 77, .width = 3056, .height = 868, .depth = 3, .levels = 1 };
         CHECK(nvn_tex_layout_block(&d, heights[hi]));
         uint32_t wb = 764, hb = 217;
