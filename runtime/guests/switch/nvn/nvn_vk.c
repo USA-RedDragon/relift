@@ -5444,6 +5444,18 @@ bool nvn_vk_bytes_changed(vimg *v, const uint8_t *bytes)
  * hash, not a fill. A render target whose sync is pending (vimg.sync_pending)
  * takes the newer images' bytes first, as every read of an image does.
  */
+bool nvn_vk_refresh_quiet(const vimg *v)
+{
+    if (v->sync_pending || v->d.target == NVN_TARGET_BUFFER)
+        return false;
+    if (v->written || v->hash_frame == g.presents + 1)
+        return true;
+    uint64_t hp = hos.vm.host_page ? hos.vm.host_page : 4096, end = v->storage + v->d.size;
+    bool covers = v->watch.on && v->watch.addr <= v->storage / hp * hp &&
+                  v->watch.addr + v->watch.size >= (end + hp - 1) / hp * hp;
+    return covers && !nvn_watch_changed(&v->watch);
+}
+
 bool nvn_vk_refresh(replay *r, vimg *v)
 {
     if (v->sync_pending && !sync_alias(r, v))

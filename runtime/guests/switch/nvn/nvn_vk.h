@@ -1203,6 +1203,9 @@ vimg *nvn_vk_image(replay *r, uint64_t tex);
  * layout takes them when a draw binds it. False with the game stopped when one cannot be.
  */
 bool nvn_vk_sync_aliases(replay *r, uint64_t since);
+/** @brief Whether nvn_vk_refresh of v would neither read guest bytes nor refill it now (no sync pending, written by the
+ * GPU, checked this frame, or a whole-storage watch with no write since). */
+bool nvn_vk_refresh_quiet(const vimg *v);
 /**
  * @brief Whether bytes, v's storage, hash other than they did when v was last filled from them; keeps the new hash, so
  * the next call compares with these bytes.

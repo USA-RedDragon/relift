@@ -84,6 +84,8 @@ static struct {
     /** @brief A host-cached copy of dims' words (RELIFT_NVN_DIMS_SHADOW): dims is mapped device memory, uncached on
      * devices that share memory with the CPU, so a draw reads the copy. */
     uint32_t *dims_host;
+    /** @brief nvn_texset_gen at the last sweep of the registered textures (RELIFT_NVN_SWEEP_QUIET). */
+    uint64_t sweep_gen;
     /** @brief The image each texture id's elements hold, the guest texture and view bytes registered then, and the views made for a texture view. */
     vimg **tex_img;
     uint64_t *tex_guest;
@@ -1315,6 +1317,17 @@ static int refresh_synced(replay *r, uint32_t id)
 }
 
 /** @brief nvn_texset_sync_registered's work, see there. */
+/** @brief RELIFT_NVN_SWEEP_QUIET=1: see sync_registered_body. */
+static bool sweep_quiet_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *v = getenv("RELIFT_NVN_SWEEP_QUIET");
+        on = v && *v && strcmp(v, "0");
+    }
+    return on;
+}
+
 static int sync_registered_body(replay *r)
 {
     if (!make_whole())
@@ -1383,8 +1396,16 @@ static int sync_registered_body(replay *r)
     if (full)
         t.nloose = 0;
     uint32_t n_ids = full ? t.nsynced : t.nloose;
+    /* RELIFT_NVN_SWEEP_QUIET=1: with no registration, object, image or slot change since the last sweep (the texture
+     * set generation), a texture still in its slot whose refresh would do nothing is passed over without the
+     * registration, pool and descriptor lookups. */
+    uint64_t gen = __atomic_load_n(&nvn_texset_gen, __ATOMIC_RELAXED);
+    bool quiet_ok = sweep_quiet_on() && gen == t.sweep_gen;
+    t.sweep_gen = gen;
     for (uint32_t i = 0; i < n_ids; i++) {
         uint32_t id = full ? t.synced[i] : t.loose[i];
+        if (quiet_ok && t.tex_img[id] && t.tex_guest[id] && nvn_vk_refresh_quiet(t.tex_img[id]))
+            continue;
         int rc = refresh_synced(r, id);
         if (rc != RL_OK)
             return rc;
