@@ -1695,6 +1695,10 @@ uint64_t nvnh_nvnSyncWait(rl_ctx *c, uint8_t *mem)
                         : timeout == UINT64_MAX ? (later ? "nvnSyncWait no timeout, later batches queued"
                                                          : "nvnSyncWait no timeout")
                                                 : (later ? "nvnSyncWait timed, later batches queued" : "nvnSyncWait timed");
+        if (nvn_vk_worker_lock_narrow() && nvn_vk_sync_retire(s->seq)) {
+            c->x[0] = SYNC_CONDITION_SATISFIED;
+            return nvn_ret(c);
+        }
         nvn_lock();
         nvn_vk_settle_through(s->seq);
         nvn_unlock();
