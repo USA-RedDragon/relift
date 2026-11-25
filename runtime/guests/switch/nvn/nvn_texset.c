@@ -81,6 +81,9 @@ static struct {
     VkDescriptorPool pool;
     VkDescriptorSet set;
     staging dims;
+    /** @brief A host-cached copy of dims' words (RELIFT_NVN_DIMS_SHADOW): dims is mapped device memory, uncached on
+     * devices that share memory with the CPU, so a draw reads the copy. */
+    uint32_t *dims_host;
     /** @brief The image each texture id's elements hold, the guest texture and view bytes registered then, and the views made for a texture view. */
     vimg **tex_img;
     uint64_t *tex_guest;
@@ -232,6 +235,17 @@ void nvn_texset_release(uint32_t slot)
         VK(vkDestroyImageView)(g.dev, t.dead_views[slot][i], NULL);
     t.ndead_views[slot] = 0;
 }
+/** @brief RELIFT_NVN_DIMS_SHADOW=1: draws read texture slot words from a host-cached copy, not the mapped buffer. */
+static bool dims_shadow_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *v = getenv("RELIFT_NVN_DIMS_SHADOW");
+        on = v && *v && strcmp(v, "0");
+    }
+    return on;
+}
+
 
 void nvn_texset_layout_only(void) { g_layout_only = true; }
 
@@ -319,6 +333,8 @@ static bool make(void)
     if (!nvn_vk_staging_new(&t.dims, 4ull * t.ntex))
         return false;
     memset(t.dims.map, 0, 4ull * t.ntex);
+    free(t.dims_host);
+    t.dims_host = dims_shadow_on() ? calloc(t.ntex ? t.ntex : 1, 4) : NULL;
     VkDescriptorBufferInfo bi = { t.dims.buf, 0, VK_WHOLE_SIZE };
     VkWriteDescriptorSet w = { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
                                .dstSet = t.set,
@@ -614,6 +630,8 @@ static void set_word(uint32_t sl, uint32_t dim, uint32_t kind)
 {
     uint32_t w = dim | kind << 8;
     memcpy(t.dims.map + 4ull * sl, &w, 4);
+    if (t.dims_host)
+        t.dims_host[sl] = w;
 }
 
 static void null_rest(uint32_t slot, bool image, uint32_t kind, uint64_t fit)
@@ -1062,7 +1080,10 @@ static int bind_texture_slot(replay *r, uint32_t handle, uint32_t *kind, uint32_
         slot_busy(sl);
         nvn_vk_dispatch_image(v, t.tex_level[sl], image, t.tex_layer[sl], t.tex_layers[sl], image);
         *kind = t.tex_kind[sl];
-        memcpy(dim, t.dims.map + 4ull * sl, 4);
+        if (t.dims_host)
+            *dim = t.dims_host[sl];
+        else
+            memcpy(dim, t.dims.map + 4ull * sl, 4);
         *dim &= 0xffu;
         return !with_sampler || (image && !nvn_sampler_registered(sid, (uint8_t[128]){ 0 })) ? RL_OK : bind_sampler(r, sid);
     }
