@@ -1719,7 +1719,8 @@ enum { SYNC_ALREADY_SIGNALED = 0, SYNC_CONDITION_SATISFIED = 1, SYNC_TIMEOUT_EXP
 uint64_t nvnh_nvnSyncWait(rl_ctx *c, uint8_t *mem)
 {
     nvn_evlog("SyncWait", c->x[0]);
-    if (nvn_sync_has_queued(c->x[0])) {
+    /* A sync a set released by a posted event pump signals is the worker's too, until the pump ran. */
+    if (nvn_sync_has_queued(c->x[0]) || (nvn_event_pumps_pending() && !nvn_sync_is_signaled(c->x[0]))) {
         /* A poll of a fence the replay worker has not reached is a poll of work the GPU has not finished: not
          * signaled, as on the console; a wait with a time goes through the worker. */
         if (c->x[1] == 0) {
