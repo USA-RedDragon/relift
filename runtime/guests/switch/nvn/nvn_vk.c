@@ -2653,7 +2653,36 @@ static uint64_t seq_signal[SEQ_RING];
 /** @brief What the batch being recorded may write (nvn_vk_mark_write, nvn_vk_mark_write_range). */
 static write_set g_writes;
 
-void nvn_vk_mark_write(void) { g_writes.all = true; }
+/** @brief The call sites that made a batch one that may write anywhere (its first such mark), by count. */
+static struct {
+    const char *file[16];
+    int line[16];
+    uint64_t n[16];
+} mark_sites;
+
+void nvn_vk_mark_write_at(const char *file, int line)
+{
+    if (!g_writes.all) {
+        uint32_t i = 0;
+        while (i < 16 && mark_sites.file[i] && (mark_sites.file[i] != file || mark_sites.line[i] != line))
+            i++;
+        if (i < 16) {
+            mark_sites.file[i] = file;
+            mark_sites.line[i] = line;
+            mark_sites.n[i]++;
+        }
+    }
+    g_writes.all = true;
+}
+
+void nvn_vk_mark_sites_report(double frames)
+{
+    for (uint32_t i = 0; i < 16 && mark_sites.file[i]; i++)
+        if (mark_sites.n[i])
+            rl_log(RL_LOG_INFO, "nvn", "write-anywhere batches per present: %.1f marked at %s:%d", (double)mark_sites.n[i] / frames,
+                   mark_sites.file[i], mark_sites.line[i]);
+    memset(mark_sites.n, 0, sizeof mark_sites.n);
+}
 
 /** @brief The first range of the set (sorted by address, none touching another) that ends at or after lo, or n. */
 static uint32_t first_ending_from(const write_set *w, uint64_t lo)
@@ -4657,6 +4686,7 @@ void nvn_vk_alias_report(double frames)
     nvn_vk_op_times_report(frames);
     nvn_draw_cond_report(frames);
     nvn_draw_store_report(frames);
+    nvn_vk_mark_sites_report(frames);
     static uint64_t c1d_was, c1c_was;
     uint64_t c1d, c1c;
     nvn_draw_c1_counts(&c1d, &c1c);
