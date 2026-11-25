@@ -297,14 +297,14 @@ static int read_storage(rl_ctx *c, uint8_t *mem, uint64_t builder, nvn_tex_desc 
         return rc;
     uint64_t size = got[0], align = got[1];
     if (getenv("RELIFT_NVN_LAYOUT_LOG")) {
-        /* the driver's own packaged-texture layout word of this builder, next to relift's block height, to learn how the
-         * driver picks the block height (the sizes of block heights 1, 2 and 4 are equal for many shapes) */
-        uint64_t fn = 0, word = 0;
-        if (nvn_driver_lookup(c, mem, "nvnTextureBuilderGetPackagedTextureLayout", &fn) == RL_OK && fn &&
-            nvn_guest_call(c, mem, fn, &builder, 1, &word) == RL_OK)
-            rl_log(RL_LOG_INFO, "nvn", "layout: target %u format %u %ux%ux%u levels %u flags 0x%x: driver size 0x%llx, relift block_h %u size 0x%llx, packaged layout 0x%016llx",
-                   d->target, d->format, d->width, d->height, d->depth, d->levels, d->flags, (unsigned long long)size, d->block_h,
-                   (unsigned long long)d->size, (unsigned long long)word);
+        /* the builder's own bytes (read only, nothing is called), next to relift's block height: the driver keeps a packaged
+         * layout's 8 bytes in the builder, and the bytes differ between textures with and without one */
+        char hex[0x80 * 2 + 1];
+        for (uint32_t i = 0; i < 0x80; i++)
+            snprintf(hex + 2 * i, 3, "%02x", mem[builder + i]);
+        rl_log(RL_LOG_INFO, "nvn", "layout: target %u format %u %ux%ux%u levels %u flags 0x%x: driver size 0x%llx, relift block_h %u size 0x%llx, builder %s",
+               d->target, d->format, d->width, d->height, d->depth, d->levels, d->flags, (unsigned long long)size, d->block_h,
+               (unsigned long long)d->size, hex);
     }
     for (uint32_t b = d->block_h / 2; d->size != size && b; b /= 2) {
         nvn_tex_desc t = *d;
