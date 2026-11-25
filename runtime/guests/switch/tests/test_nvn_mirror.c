@@ -526,6 +526,64 @@ TEST(nvn_a_lock_free_sync_wait_returns_when_the_device_finishes_while_the_replay
     nvn_unlock();
 }
 
+/** @brief A stand-in for the worker's present: takes the lock, records and submits one batch (a fill of out), holds the lock for ms more, releases. */
+typedef struct present_holder {
+    staging *out;
+    uint32_t ms;
+    volatile uint64_t seq;
+    volatile bool submitted, released;
+} present_holder;
+
+static void *present_main(void *arg)
+{
+    present_holder *h = arg;
+    nvn_lock();
+    replay r;
+    memset(&r, 0, sizeof r);
+    nvn_vk_begin(&r);
+    VK(vkCmdFillBuffer)(g.cb, h->out->buf, 0, 4096, 0xc0ffee11u);
+    nvn_vk_barrier(g.cb);
+    uint64_t seq = nvn_vk_submitted() + 1;
+    nvn_vk_submit(&r);
+    h->seq = seq;
+    h->submitted = true;
+    for (uint32_t i = 0; i < h->ms; i++) {
+        struct timespec ts = { 0, 1000000 };
+        nanosleep(&ts, NULL);
+    }
+    h->released = true;
+    nvn_unlock();
+    return NULL;
+}
+
+/** @brief A present on the worker holds the lock after submitting its batch: a game thread's SyncWait on that batch, and on an unsubmitted one, behave: the first waits for the release and sees the batch's output, the second is refused (the caller settles under the lock). */
+TEST(nvn_a_sync_wait_during_a_present_that_holds_the_lock_waits_for_it_and_sees_its_batch)
+{
+    t_boot(NULL);
+    if (!have_device() || !g.timeline_ok)
+        return;
+    staging out;
+    nvn_lock();
+    nvn_vk_settle();
+    CHECK(nvn_vk_readback_new(&out, 4096));
+    memset(out.map, 0, 4096);
+    nvn_unlock();
+    present_holder h = { &out, 100, 0, false, false };
+    pthread_t th;
+    pthread_create(&th, NULL, present_main, &h);
+    while (!h.submitted)
+        sched_yield();
+    CHECK(!nvn_vk_sync_retire(nvn_vk_submitted() + 3));
+    CHECK(nvn_vk_sync_retire(h.seq));
+    CHECK(h.released);
+    CHECK(nvn_vk_finished() >= h.seq);
+    CHECK_EQ(((uint32_t *)out.map)[1023], 0xc0ffee11u);
+    pthread_join(th, NULL);
+    nvn_lock();
+    nvn_vk_staging_free(&out);
+    nvn_unlock();
+}
+
 TEST(nvn_a_lock_free_sync_wait_returns_during_a_long_replay_with_its_readback_applied)
 {
     CHECK_EQ(sync_retire_check(300, true), 0);

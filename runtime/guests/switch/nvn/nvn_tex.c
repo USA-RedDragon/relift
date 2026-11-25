@@ -9,6 +9,7 @@
  * more than half, never taller than level 0's.
  */
 #include "nvn_priv.h"
+#include "nvn_async.h"
 #include "nvn_vk.h"
 
 #include <pthread.h>
@@ -422,6 +423,10 @@ static int driver_texture_init(rl_ctx *c, uint8_t *mem, uint64_t tex, uint64_t b
 uint64_t nvnh_nvnTextureInitialize(rl_ctx *c, uint8_t *mem)
 {
     uint64_t tex = c->x[0], builder = c->x[1];
+    /* A texture at an address no texture was made at is invisible to queued replay; a re-made one replaces what
+     * recorded commands name, so it waits for the worker. */
+    if (!nvn_async_narrow_drains() || nvn_obj_get(tex, NVN_TEXTURE))
+        nvn_async_drain();
     bool ok = true;
     int rc = nvn_generation() == 1 ? RL_OK : driver_texture_init(c, mem, tex, builder, &ok);
     if (rc != RL_OK)

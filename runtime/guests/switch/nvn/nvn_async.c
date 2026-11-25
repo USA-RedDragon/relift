@@ -132,3 +132,13 @@ rl_ctx *nvn_async_snapshot(const rl_ctx *c)
         snap->sp = g_stack_top;
     return snap;
 }
+
+bool nvn_async_narrow_drains(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_DRAIN");
+        on = e && !strcmp(e, "narrow");
+    }
+    return on != 0;
+}

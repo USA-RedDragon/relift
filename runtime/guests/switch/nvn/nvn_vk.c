@@ -8080,12 +8080,69 @@ static void stutter_note(void)
              pacew = atomic_load_explicit(&g_pace_ns, memory_order_relaxed);
     npres++;
     if (last && (double)(t - last) / 1e6 > limit)
-        rl_log(RL_LOG_INFO, "nvn", "stutter: present %llu after %.1f ms: replay %.1f, device wait %.1f, gpu busy %.1f, late pipelines %llu (%.1f ms), drain %.1f, lock %.1f, pace %.1f",
-               (unsigned long long)npres, (double)(t - last) / 1e6, (double)(run - p_run) / 1e6, (double)(wait - p_wait) / 1e6,
+        rl_log(RL_LOG_INFO, "nvn", "stutter: present %llu from %lld to %lld ns after %.1f ms: replay %.1f, device wait %.1f, gpu busy %.1f, late pipelines %llu (%.1f ms), drain %.1f, lock %.1f, pace %.1f",
+               (unsigned long long)npres, (long long)last, (long long)t, (double)(t - last) / 1e6, (double)(run - p_run) / 1e6, (double)(wait - p_wait) / 1e6,
                (double)(gpu - p_gpu) / 1e6, (unsigned long long)(late - p_late_n), (double)(late_ns - p_late_ns) / 1e6,
                (double)(drain - p_drain) / 1e6, (double)(lock - p_lock) / 1e6, (double)(pacew - p_pace) / 1e6);
     last = t;
     p_run = run, p_wait = wait, p_gpu = gpu, p_late_n = late, p_late_ns = late_ns, p_drain = drain, p_lock = lock, p_pace = pacew;
+}
+
+/** @brief A capture in flight: the copy of the presented image in its own staging buffer, written as a PNG by the capture thread once the device finished the copy. */
+typedef struct cap_job {
+    staging st;
+    uint64_t value;
+} cap_job;
+
+static void cap_ready(void *arg) { (void)reaped_at(((cap_job *)arg)->value); }
+
+static void cap_done(void *arg)
+{
+    cap_job *j = arg;
+    nvn_vk_staging_free(&j->st);
+    free(j);
+}
+
+/**
+ * @brief RELIFT_VK_CAPTURE without a stall: the presented image is copied into a staging buffer of its own in a batch
+ * submitted at once (no flush, no wait), and the capture thread waits for that batch's timeline value (no lock),
+ * reads the pixels and writes the PNG. Only for images the copy can take as they are (RGBA8) on a device with a
+ * timeline; false (the caller captures the old way, waiting for the device) otherwise. Under the lock.
+ */
+static bool capture_async(replay *r, vimg *v, const uint32_t rect[4], uint32_t w, uint64_t frame)
+{
+    if (!g.timeline_ok || v->aspect != VK_IMAGE_ASPECT_COLOR_BIT ||
+        !(v->format == VK_FORMAT_R8G8B8A8_UNORM || v->format == VK_FORMAT_R8G8B8A8_SRGB))
+        return false;
+    cap_job *j = calloc(1, sizeof *j);
+    if (!j)
+        return false;
+    uint64_t bytes = (uint64_t)v->d.width * v->d.height * 4;
+    if (!nvn_vk_readback_new(&j->st, bytes) || !nvn_vk_begin(r)) {
+        free(j);
+        return false;
+    }
+    VkBufferImageCopy bic = { .imageSubresource = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .layerCount = 1 },
+                              .imageExtent = { v->d.width, v->d.height, 1 } };
+    VK(vkCmdCopyImageToBuffer)(g.cb, v->image, VK_IMAGE_LAYOUT_GENERAL, j->st.buf, 1, &bic);
+    nvn_vk_barrier(g.cb);
+    if (!nvn_vk_submit(r)) {
+        nvn_vk_staging_free(&j->st);
+        free(j);
+        return false;
+    }
+    j->value = g.timeline_value;
+    vkf_capture_job job = { .frame = frame,
+                            .guest_ns = (uint64_t)now_ns(),
+                            .w = rect[2],
+                            .h = rect[3],
+                            .stride = (size_t)w * 4,
+                            .px = j->st.map + ((size_t)rect[1] * w + rect[0]) * 4,
+                            .ready = cap_ready,
+                            .done = cap_done,
+                            .arg = j };
+    vkf_capture_queue(&job);
+    return true;
 }
 
 int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const int32_t crop[4], uint32_t interval)
@@ -8141,6 +8198,8 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
             nvn_diff_presented(&r, n);
         }
     }
+    if (shown && capture && pres && capture_async(&r, v, rect, w, frame))
+        capture = false;
     bool pixels = capture || (cropped && win && !pres && b->present_rgb);
     if (shown && pixels)
         px = present_readback(&r, v);

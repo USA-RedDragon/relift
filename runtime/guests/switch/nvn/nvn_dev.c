@@ -302,6 +302,24 @@ static bool kept_take(uint64_t memory, uint64_t size, nvn_import *out)
     return found;
 }
 
+bool nvn_pool_range_fresh(uint64_t memory, uint64_t size)
+{
+    bool fresh = true;
+    pthread_rwlock_rdlock(&g_pools.lock);
+    for (uint32_t i = 0; i < g_pools.n && fresh; i++) {
+        const struct pool_span *p = &g_pools.v[i];
+        if (p->memory < memory + size && memory < p->memory + p->size)
+            fresh = false;
+    }
+    pthread_rwlock_unlock(&g_pools.lock);
+    pthread_mutex_lock(&g_kept_lock);
+    for (uint32_t i = 0; i < g_kept_n && fresh; i++)
+        if (g_kept[i].memory < memory + size && memory < g_kept[i].memory + g_kept[i].size)
+            fresh = false;
+    pthread_mutex_unlock(&g_kept_lock);
+    return fresh;
+}
+
 uint32_t nvn_pools_kept(void)
 {
     pthread_mutex_lock(&g_kept_lock);
@@ -1242,6 +1260,10 @@ uint64_t nvnh_nvnMemoryPoolInitialize(rl_ctx *c, uint8_t *mem)
             return (uint64_t)rl_guest_fatal(c, "nvn", "nvnMemoryPoolInitialize from native handle 0x%x, which names no native image bound to memory",
                                             native);
     }
+    /* Queued replay can see a pool only through commands recorded before it; a pool over bytes no pool or kept import
+     * has covered, at an address with no pool object, is invisible to them, so only the other cases wait for the worker. */
+    if (!nvn_async_narrow_drains() || nvn_obj_get(pool, NVN_POOL) || !nvn_pool_range_fresh(memory, size))
+        nvn_async_drain();
     bool ok = nvn_pool_make(pool, memory, size, (uint32_t)flags);
     if (ok && (rc = pool_fields(c, mem, pool, builder)) != RL_OK)
         return (uint64_t)rc;
