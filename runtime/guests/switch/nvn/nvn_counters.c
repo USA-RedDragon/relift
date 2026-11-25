@@ -400,6 +400,49 @@ bool nvn_counters_report_due(uint64_t guest, uint64_t size)
     return due;
 }
 
+int nvn_counters_known(uint64_t guest, uint64_t *value)
+{
+    int out = 0;
+    *value = 0;
+    pthread_mutex_lock(&rq.mu);
+    /* The slots in stream order: the batches in flight by timeline value, then the one recorded into. */
+    uint32_t order[NVN_SLOTS], n = 0;
+    for (uint32_t s = 0; s < NVN_SLOTS; s++)
+        if (s != rec && rps[s].queued && !rps[s].done) {
+            uint32_t k = n++;
+            while (k && rps[order[k - 1]].value > rps[s].value) {
+                order[k] = order[k - 1];
+                k--;
+            }
+            order[k] = s;
+        }
+    order[n++] = rec;
+    for (uint32_t o = 0; o < n; o++) {
+        uint32_t s = order[o];
+        for (uint32_t i = 0; i < rps[s].n; i++) {
+            const event *e = &rps[s].ev[i];
+            if (!e->report || e->addr >= guest + 8 || guest >= e->addr + 16)
+                continue;
+            if (e->addr != guest) {
+                /* A report over part of the word, or whose time word is this one: not a value known now. */
+                out = -1;
+                continue;
+            }
+            bool fixed = e->type == 0 || e->type == NVN_COUNTER_TIMESTAMP_TOP || e->type >= NVN_COUNTERS || !e->valid;
+            if (!fixed)
+                for (uint32_t j = i; j-- > 0;)
+                    if (!rps[s].ev[j].report && rps[s].ev[j].st == e->st && rps[s].ev[j].type == e->type) {
+                        /* Reset in the same batch with no draw's queries since: the completion writes 0. */
+                        fixed = rps[s].ev[j].slot == e->slot;
+                        break;
+                    }
+            out = fixed ? 1 : -1;
+        }
+    }
+    pthread_mutex_unlock(&rq.mu);
+    return out;
+}
+
 int nvn_counters_pending_report(uint64_t guest, uint32_t *type, int32_t *slots)
 {
     int found = 0;
@@ -626,7 +669,10 @@ int nvn_counters_cond_check(uint8_t *mem, uint64_t addr)
     memset(&st, 0, sizeof st);
     nvn_gfx_init(&st);
     replay r = { .mem = mem, .st = &st };
-    /* A report recorded in the open batch writes 0 over 0xaa..: the check before it ran must wait for it. */
+    /* A report recorded in the open batch writes 0 over 0xaa..: the check before it ran sees that 0. A timestamp
+     * report's value is 0 whatever the device does, so it is taken with no wait (the batch stays open, the memory
+     * keeps its old bytes until the completion); with RELIFT_NVN_COND_KNOWN=0 the check waits for the report. */
+    bool known = nvn_draw_cond_known_on();
     memset(mem + addr, 0xaa, 32);
     rl_st64(mem, addr + 16, 0);
     nvn_vk_begin(&r);
@@ -635,8 +681,13 @@ int nvn_counters_cond_check(uint8_t *mem, uint64_t addr)
     st.render_mode = NVN_RENDER_IF_EQUAL;
     st.render_addr = addr;
     bool run = false;
-    if (!rc && (nvn_draw_render_enabled(&r, &run) != RL_OK || !run || rl_ld64(mem, addr) != 0))
+    if (!rc && (nvn_draw_render_enabled(&r, &run) != RL_OK || !run ||
+                (known ? !nvn_vk_recording() || rl_ld64(mem, addr) == 0 : rl_ld64(mem, addr) != 0)))
         rc = 2;
+    if (!rc && known && !nvn_vk_flush(&r))
+        rc = 9;
+    if (!rc && rl_ld64(mem, addr) != 0)
+        rc = 10;
     /* Nothing recorded writes the second pair: the check reads memory as it is and leaves the batch open. */
     rl_st64(mem, addr + 64, 5);
     rl_st64(mem, addr + 80, 6);
@@ -649,12 +700,24 @@ int nvn_counters_cond_check(uint8_t *mem, uint64_t addr)
     st.render_mode = NVN_RENDER_IF_EQUAL;
     if (!rc && (nvn_draw_render_enabled(&r, &run) != RL_OK || run || !nvn_vk_recording()))
         rc = 5;
-    /* A report due into the pair's second value waits too. */
+    /* A report due into the pair's second value: known (no wait) or waited for. */
     if (!rc && nvn_counters_report(&r, 0, addr + 80) != RL_OK)
         rc = 6;
     rl_st64(mem, addr + 64, 0);
-    if (!rc && (nvn_draw_render_enabled(&r, &run) != RL_OK || !run || nvn_vk_recording()))
+    if (!rc && (nvn_draw_render_enabled(&r, &run) != RL_OK || !run || nvn_vk_recording() != known))
         rc = 7;
+    /* A samples-passed report after draws (a value only the device knows) is waited for either way. */
+    if (!rc && g.query_ok && nvn_vk_begin(&r) && nvn_counters_reset(&r, 1) == RL_OK) {
+        uint32_t q = nvn_counters_begin(&st, false, false);
+        if (q == UINT32_MAX || nvn_counters_report(&r, 1, addr + 128) != RL_OK)
+            rc = 11;
+        rl_st64(mem, addr + 144, 0);
+        st.render_addr = addr + 128;
+        if (!rc && (nvn_draw_render_enabled(&r, &run) != RL_OK || nvn_vk_recording()))
+            rc = 12;
+        if (!rc && run != (rl_ld64(mem, addr + 128) == 0))
+            rc = 13;
+    }
     if (!nvn_vk_settle() && !rc)
         rc = 8;
     nvn_unlock();

@@ -507,8 +507,17 @@ void nvn_vk_op_times_report(double frames);
  * *slots the query slots between it and the reset of its counter before it in the same batch (-1: no such reset).
  */
 int nvn_counters_pending_report(uint64_t guest, uint32_t *type, int32_t *slots);
+/**
+ * @brief The value word at guest as the reports not yet written by their completions leave it: 1 with *value when the
+ * last of them in stream order writes a value known now (a timestamp counter's 0, an invalid counter's 0, or a counter
+ * reset in the same batch with no draw counted since), -1 when one writes a value only the device knows (or covers the
+ * word in part), 0 when none writes it.
+ */
+int nvn_counters_known(uint64_t guest, uint64_t *value);
 /** @brief Logs why conditional render waited per present (nvn_draw_render_enabled), then starts over. */
 void nvn_draw_cond_report(double frames);
+/** @brief Whether conditional render takes the values of pending reports known now without waiting (RELIFT_NVN_COND_KNOWN, default on). */
+bool nvn_draw_cond_known_on(void);
 /** @brief Depth images whose texels moved on the GPU through their color twin since the start, uploads and write-backs. */
 void nvn_untile_depth_moves(uint64_t *uploads, uint64_t *write_backs);
 /** @brief How many packed-upload slabs were made, and how many uploads were cut from slabs, since start. */
