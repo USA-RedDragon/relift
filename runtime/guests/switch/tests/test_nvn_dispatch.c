@@ -9,6 +9,7 @@
 #include "nvn/nvn_vk.h"
 #include "tc.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -180,6 +181,15 @@ TEST(nvn_indirect_dispatch_runs_the_groups_an_earlier_dispatch_wrote)
     VK(vkDestroyPipeline)(g.dev, pipe, NULL);
     VK(vkDestroyPipelineLayout)(g.dev, pl, NULL);
     VK(vkDestroyShaderModule)(g.dev, sm, NULL);
+}
+
+/** Replay ms per 1000 commands drops the device waits, never goes below zero, and is 0 with no commands. */
+TEST(nvn_replay_per_1000_commands_drops_the_waits_and_clamps)
+{
+    CHECK(fabs(nvn_vk_replay_per_1000(30000000, 10000000, 2000) - 10.0) < 1e-9);
+    CHECK_EQ(nvn_vk_replay_per_1000(1230000, 29650000, 466), 0.0);
+    CHECK_EQ(nvn_vk_replay_per_1000(5000000, 0, 0), 0.0);
+    CHECK(fabs(nvn_vk_replay_per_1000(4000000, 0, 1000) - 4.0) < 1e-9);
 }
 
 /**

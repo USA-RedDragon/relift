@@ -2876,6 +2876,17 @@ static bool batch_log_on(void)
     return on;
 }
 
+/** @brief Time this thread spent blocked in fence waits (wait_slot), for the replay figures. */
+static __thread uint64_t thr_wait_ns;
+
+double nvn_vk_replay_per_1000(uint64_t replay_ns, uint64_t wait_ns, uint64_t cmds)
+{
+    if (!cmds)
+        return 0.0;
+    uint64_t work = wait_ns < replay_ns ? replay_ns - wait_ns : 0;
+    return (double)work / 1e6 * 1000.0 / (double)cmds;
+}
+
 /** @brief Waits for slot s's batch and frees what it held; true when there was none. */
 static bool wait_slot(uint32_t s)
 {
@@ -2889,6 +2900,7 @@ static bool wait_slot(uint32_t s)
     if (pending[s].host)
         tl_retired(pending[s].signal);
     int64_t w1 = now_ns();
+    thr_wait_ns += (uint64_t)(w1 - w0);
     if (w1 - w0 > 50000)
         nvn_gpuprof_waited(w0, w1);
     nvn_counters_settle(s);
@@ -7024,7 +7036,7 @@ int nvn_vk_run(rl_ctx *c, uint8_t *mem, uint64_t queue, const nvn_cmdset *s)
     nvn_sched_run *done = NULL;
     bind_runs(c, mem);
     int64_t t0 = now_ns();
-    uint64_t w0 = tm.wait_ns;
+    uint64_t w0 = thr_wait_ns;
     struct timespec c0, c1;
     thread_faults u0, u1;
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &c0);
@@ -7034,7 +7046,7 @@ int nvn_vk_run(rl_ctx *c, uint8_t *mem, uint64_t queue, const nvn_cmdset *s)
         rc = nvn_vk_fatal(c, "the host device failed a submit");
     tm.run_ns += (uint64_t)(now_ns() - t0);
     tm.replay_ns += (uint64_t)(now_ns() - t0);
-    tm.replay_wait_ns += tm.wait_ns - w0;
+    tm.replay_wait_ns += thr_wait_ns - w0;
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &c1);
     thread_rusage(&u1);
     tm.run_cpu_ns += (uint64_t)((c1.tv_sec - c0.tv_sec) * 1000000000ll + (c1.tv_nsec - c0.tv_nsec));
@@ -7085,10 +7097,10 @@ int nvn_vk_queue_sync(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t sync, bo
     nvn_sched_run *done = NULL;
     bind_runs(c, mem);
     int64_t t0 = now_ns();
-    uint64_t w0 = tm.wait_ns;
+    uint64_t w0 = thr_wait_ns;
     int rc = nvn_sched_pump(&sched, &sched_ops, &done);
     tm.replay_ns += (uint64_t)(now_ns() - t0);
-    tm.replay_wait_ns += tm.wait_ns - w0;
+    tm.replay_wait_ns += thr_wait_ns - w0;
     nvn_unlock();
     if (rc == RL_OK)
         finish_runs(done);
@@ -7103,10 +7115,10 @@ void nvn_vk_pump(rl_ctx *c, uint8_t *mem)
     nvn_sched_run *done = NULL;
     bind_runs(c, mem);
     int64_t t0 = now_ns();
-    uint64_t w0 = tm.wait_ns;
+    uint64_t w0 = thr_wait_ns;
     int rc = sched.head ? nvn_sched_pump(&sched, &sched_ops, &done) : RL_OK;
     tm.replay_ns += (uint64_t)(now_ns() - t0);
-    tm.replay_wait_ns += tm.wait_ns - w0;
+    tm.replay_wait_ns += thr_wait_ns - w0;
     nvn_unlock();
     if (rc == RL_OK)
         finish_runs(done);
@@ -7956,12 +7968,12 @@ static void present_rate(uint64_t total)
            (double)tm.runs / frames, (double)tm.flushes / frames, (double)tm.submit_ns / 1e6 / frames,
            (double)tm.wait_ns / 1e6 / frames, (double)tm.gpu_ns / 1e6 / frames, (double)(pm - pm0) / frames, (double)(pn - pn0) / 1e6 / frames,
            (double)(pl - pl0) / frames, (double)(pln - pln0) / 1e6 / frames);
-    double rcmds = (double)tm.cmds / frames, rwork = (double)(tm.replay_ns - tm.replay_wait_ns) / 1e6 / frames;
+    double rcmds = (double)tm.cmds / frames;
     rl_log(RL_LOG_INFO, "nvn",
            "per present: replay %.2f ms (%.2f ms of it waiting for the device), %.0f commands, %.2f ms per 1000 commands "
            "without the waits",
            (double)tm.replay_ns / 1e6 / frames, (double)tm.replay_wait_ns / 1e6 / frames, rcmds,
-           rcmds > 0 ? rwork * 1000.0 / rcmds : 0.0);
+           nvn_vk_replay_per_1000(tm.replay_ns, tm.replay_wait_ns, tm.cmds));
     rl_log(RL_LOG_INFO, "nvn", "per present: replay thread cpu %.2f ms, %.1f minor and %.1f major page faults in replay",
            (double)tm.run_cpu_ns / 1e6 / frames, (double)tm.run_minflt / frames, (double)tm.run_majflt / frames);
     rl_log(RL_LOG_INFO, "nvn",
