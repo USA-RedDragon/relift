@@ -6772,6 +6772,17 @@ void nvn_vk_retire_poll(void)
     pthread_mutex_unlock(&retire_mu);
 }
 
+/**
+ * @brief A replay parked for a present (nvn_vk_replay_yield): the replay keeps its place, the lock is the present's, and
+ * any other taker waits on park_cv until the replay goes on. present_want counts presents waiting to take the lock.
+ */
+static struct {
+    pthread_cond_t cv;
+    bool parked, active;
+    uint32_t want;
+    uint64_t yields;
+} park = { .cv = PTHREAD_COND_INITIALIZER };
+
 bool nvn_vk_sync_retire(uint64_t seq)
 {
     if (seq <= nvn_vk_finished())
@@ -6790,7 +6801,10 @@ bool nvn_vk_sync_retire(uint64_t seq)
         uint64_t w = __atomic_load_n(&g_want_retire, __ATOMIC_RELAXED);
         while (w < seq && !__atomic_compare_exchange_n(&g_want_retire, &w, seq, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
             ;
-        if (pthread_mutex_trylock(&g.lock) == 0) {
+        bool got = pthread_mutex_trylock(&g.lock) == 0;
+        if (got && park.parked) {
+            pthread_mutex_unlock(&g.lock);
+        } else if (got) {
             __atomic_store_n(&g_holder, "nvn_vk_sync_retire", __ATOMIC_RELAXED);
             __atomic_store_n(&g_holder_worker, nvn_async_on_worker(), __ATOMIC_RELAXED);
             lock_since = now_ns();
@@ -6812,6 +6826,77 @@ bool nvn_vk_sync_retire(uint64_t seq)
     }
 }
 
+
+/** @brief RELIFT_NVN_PRESENT_YIELD=0: a present takes the lock like any caller (waits for the whole replay and settles). */
+static bool present_yield_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_PRESENT_YIELD");
+        on = !(e && *e == '0');
+    }
+    return on;
+}
+
+/** @brief With g.lock just taken by a caller that is not a present: waits while a replay is parked for one. */
+static void wait_unparked(void)
+{
+    while (park.parked)
+        pthread_cond_wait(&park.cv, &g.lock);
+}
+
+void nvn_vk_replay_yield(void)
+{
+    if (!__atomic_load_n(&park.want, __ATOMIC_ACQUIRE) || park.parked)
+        return;
+    /* Between two commands: what the replay recorded is in the open batch, and a present appends after it (closing an
+     * open pass as an upload does), so the frame it shows has every command recorded before it. */
+    park.parked = true;
+    park.yields++;
+    while (__atomic_load_n(&park.want, __ATOMIC_ACQUIRE) || park.active)
+        pthread_cond_wait(&park.cv, &g.lock);
+    park.parked = false;
+    pthread_cond_broadcast(&park.cv);
+}
+
+uint64_t nvn_vk_present_yields(void) { return park.yields; }
+
+void nvn_present_lock(void)
+{
+    if (!present_yield_on()) {
+        nvn_lock_at("nvn_present");
+        return;
+    }
+    __atomic_fetch_add(&park.want, 1, __ATOMIC_ACQ_REL);
+    if (pthread_mutex_trylock(&g.lock) != 0) {
+        nvn_core_leave();
+        int64_t t0 = now_ns();
+        pthread_mutex_lock(&g.lock);
+        nvn_gpuprof_span(SPAN_LOCK, t0, now_ns());
+        atomic_fetch_add_explicit(&g_lock_ns, (uint64_t)(now_ns() - t0), memory_order_relaxed);
+    }
+    /* Another present may hold it parked-for: wait for that one, never for the replay. */
+    while (park.active)
+        pthread_cond_wait(&park.cv, &g.lock);
+    __atomic_fetch_sub(&park.want, 1, __ATOMIC_ACQ_REL);
+    park.active = true;
+    __atomic_store_n(&g_holder, "nvn_present", __ATOMIC_RELAXED);
+    __atomic_store_n(&g_holder_worker, false, __ATOMIC_RELAXED);
+    lock_since = now_ns();
+    /* No settle of the writers: a present reads no guest memory on the CPU (a capture's readback waits for itself). */
+}
+
+void nvn_present_unlock(void)
+{
+    if (!present_yield_on()) {
+        nvn_unlock();
+        return;
+    }
+    park.active = false;
+    pthread_cond_broadcast(&park.cv);
+    nvn_unlock();
+}
+
 void nvn_lock_at(const char *where)
 {
     if (pthread_mutex_trylock(&g.lock) != 0) {
@@ -6823,6 +6908,10 @@ void nvn_lock_at(const char *where)
         nvn_gpuprof_span(SPAN_LOCK, t0, now_ns());
         atomic_fetch_add_explicit(&g_lock_ns, (uint64_t)(now_ns() - t0), memory_order_relaxed);
         lock_wait_note(where, holder, holder_worker, now_ns() - t0);
+    }
+    if (park.parked) {
+        nvn_core_leave();
+        wait_unparked();
     }
     __atomic_store_n(&g_holder, where, __ATOMIC_RELAXED);
     __atomic_store_n(&g_holder_worker, nvn_async_on_worker(), __ATOMIC_RELAXED);
@@ -6938,6 +7027,7 @@ static int sched_exec(void *user, const nvn_cmd *e, const nvn_cmdset *s)
 
 static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
 {
+    nvn_vk_replay_yield();
     replay *r = &((vk_run *)user)->r;
     r->s = s;
     tm.cmds++;
@@ -8230,7 +8320,7 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
         return RL_PENDING;
     nvn_pace_settle_now();
     stutter_note();
-    nvn_lock();
+    nvn_present_lock();
     nvn_gfx none = { 0 };
     replay r = { .c = c, .mem = mem, .st = &none };
     vimg *v = image_of(&r, texture);
@@ -8302,7 +8392,7 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
         }
         rgb = pres_buf.rgb;
     }
-    nvn_unlock();
+    nvn_present_unlock();
     if (!v)
         return RL_PENDING;
     if (!shown)

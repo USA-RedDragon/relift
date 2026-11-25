@@ -1272,6 +1272,19 @@ static const uint32_t UNWRITTEN_VARYING[4] = { 0x00000000u, 0x00000000u, 0x00000
  * wait for a core that a lock waiter holds).
  */
 void nvn_lock_at(const char *where);
+/**
+ * @brief The lock for a present: while another thread replays, the replay parks at its next command boundary
+ * (nvn_vk_replay_yield) and the present runs then, appending its copy after what the replay recorded, instead of
+ * waiting for the whole replay; it settles no writers. Every other taker waits while a replay is parked.
+ * RELIFT_NVN_PRESENT_YIELD=0 makes it nvn_lock.
+ */
+void nvn_present_lock(void);
+/** @brief Releases nvn_present_lock's lock and lets a parked replay go on. */
+void nvn_present_unlock(void);
+/** @brief At a command boundary of a replay, with the lock held: parks while a present waits for the lock. */
+void nvn_vk_replay_yield(void);
+/** @brief How many times a replay parked for a present since the start. */
+uint64_t nvn_vk_present_yields(void);
 /** @brief Takes the layer's lock; the calling function's name is kept for RELIFT_NVN_LOCK_LOG. */
 #define nvn_lock() nvn_lock_at(__func__)
 /** @brief Releases the layer's lock and, when the thread left its core since nvn_lock, takes its core back. */

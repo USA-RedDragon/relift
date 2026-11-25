@@ -10,6 +10,9 @@
 #include "tc.h"
 
 #include <math.h>
+#include <pthread.h>
+#include <sched.h>
+#include <time.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -181,6 +184,85 @@ TEST(nvn_indirect_dispatch_runs_the_groups_an_earlier_dispatch_wrote)
     VK(vkDestroyPipeline)(g.dev, pipe, NULL);
     VK(vkDestroyPipelineLayout)(g.dev, pl, NULL);
     VK(vkDestroyShaderModule)(g.dev, sm, NULL);
+}
+
+static struct {
+    _Atomic int in, presented, saw;
+    _Atomic int64_t p_at, r_unlock_at, g_at;
+} pk;
+
+static int64_t mono_ns(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000000ll + ts.tv_nsec;
+}
+
+/** @brief A replay: holds the lock and passes command boundaries until a present ran (or 3 s), then 50 ms more. */
+static void *pk_replay(void *arg)
+{
+    (void)arg;
+    nvn_lock();
+    pk.in = 1;
+    int64_t end = mono_ns() + 3000000000ll;
+    while (!pk.presented && mono_ns() < end) {
+        nvn_vk_replay_yield();
+        sched_yield();
+    }
+    pk.saw = pk.presented;
+    int64_t until = mono_ns() + 50000000ll;
+    while (mono_ns() < until)
+        nvn_vk_replay_yield();
+    pk.r_unlock_at = mono_ns();
+    nvn_unlock();
+    return NULL;
+}
+
+static void *pk_general(void *arg)
+{
+    (void)arg;
+    nvn_lock();
+    pk.g_at = mono_ns();
+    nvn_unlock();
+    return NULL;
+}
+
+static void *pk_present(void *arg)
+{
+    (void)arg;
+    nvn_present_lock();
+    pk.p_at = mono_ns();
+    pk.presented = 1;
+    struct timespec d = { 0, 20000000 };
+    nanosleep(&d, NULL);
+    nvn_present_unlock();
+    return NULL;
+}
+
+/**
+ * A present does not wait for a replay that holds the NVN lock: the replay parks at a command boundary, the present
+ * runs, the replay goes on. A third thread that asked for the lock during the replay (not a present) gets it only
+ * after the replay released it, never while the replay is parked.
+ */
+TEST(nvn_a_present_runs_at_a_replay_command_boundary_and_no_one_else_does)
+{
+    memset(&pk, 0, sizeof pk);
+    uint64_t y0 = nvn_vk_present_yields();
+    pthread_t r, gt, p;
+    CHECK_EQ(pthread_create(&r, NULL, pk_replay, NULL), 0);
+    while (!pk.in)
+        sched_yield();
+    CHECK_EQ(pthread_create(&gt, NULL, pk_general, NULL), 0);
+    struct timespec d = { 0, 20000000 };
+    nanosleep(&d, NULL);
+    CHECK_EQ(pthread_create(&p, NULL, pk_present, NULL), 0);
+    pthread_join(p, NULL);
+    pthread_join(r, NULL);
+    pthread_join(gt, NULL);
+    CHECK_EQ(pk.saw, 1);
+    CHECK(pk.p_at < pk.r_unlock_at);
+    CHECK(pk.g_at >= pk.r_unlock_at);
+    CHECK(nvn_vk_present_yields() > y0);
 }
 
 /** Replay ms per 1000 commands drops the device waits, never goes below zero, and is 0 with no commands. */
