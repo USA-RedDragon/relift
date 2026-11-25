@@ -1701,8 +1701,29 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
  * vals). Handles at offsets img_lo to img_hi are image handles: they are
  * bound as storage images and replaced in the bank by their slots.
  */
+static int bind_textures_from(replay *r, const module *m, uint32_t bank_no, const uint8_t *src, uint8_t *bank, uint32_t len,
+                              uint32_t *n, VkSpecializationMapEntry *map, uint32_t *vals, uint32_t img_lo, uint32_t img_hi);
+
+/** @brief RELIFT_NVN_BANK2_COPY=written: bank 2's host copy is remade only after a write to bank 2 or a program change. */
+static bool bank2_copy_written(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *v = getenv("RELIFT_NVN_BANK2_COPY");
+        on = v && !strcmp(v, "written");
+    }
+    return on;
+}
+
 static int bind_textures(replay *r, const module *m, uint32_t bank_no, uint8_t *bank, uint32_t len, uint32_t *n,
                          VkSpecializationMapEntry *map, uint32_t *vals, uint32_t img_lo, uint32_t img_hi)
+{
+    return bind_textures_from(r, m, bank_no, bank, bank, len, n, map, vals, img_lo, img_hi);
+}
+
+/** @brief bind_textures reading each handle from src and writing its slot into bank (the same bytes, or a copy of them). */
+static int bind_textures_from(replay *r, const module *m, uint32_t bank_no, const uint8_t *src, uint8_t *bank, uint32_t len,
+                              uint32_t *n, VkSpecializationMapEntry *map, uint32_t *vals, uint32_t img_lo, uint32_t img_hi)
 {
     for (uint32_t i = 0; i < m->nrecs; i++) {
         const nvn_iface_rec *h = &m->recs[i];
@@ -1714,7 +1735,7 @@ static int bind_textures(replay *r, const module *m, uint32_t bank_no, uint8_t *
             return nvn_vk_stop(r, "program %s reads a texture handle at c[%u][0x%x], past the %u bytes bound", m->key,
                                h->bank, h->offset, len);
         uint32_t handle, kind, dim;
-        memcpy(&handle, bank + h->offset, 4);
+        memcpy(&handle, src + h->offset, 4);
         bool image = h->offset >= img_lo && h->offset < img_hi;
         uint32_t slot;
         int rc = image ? nvn_texset_image(r, handle, &slot, &kind, &dim) : nvn_texset_bind(r, handle, &kind, &dim, &slot);
@@ -2307,9 +2328,17 @@ static int prepare_stage(replay *r, pipe_key *k, module **mods, uint32_t s, uint
     }
     if (ph.on > 0)
         ph_mark(PH_TEX_SYNC);
-    memcpy(st->bank2_host[s], st->bank2[s], NVN_BANK2_BYTES);
-    int trc = bind_textures(r, mods[s], 2, st->bank2_host[s], NVN_BANK2_BYTES, &k->nspec[s], k->spec_map[s], k->spec[s],
-                            NVN_BANK2_IMAGES, NVN_BANK2_IMAGES + 8u * NVN_IMAGE_SLOTS);
+    /* RELIFT_NVN_BANK2_COPY=written: the host copy of bank 2 is made again only after a write to bank 2 or when the
+     * stage's program changed. Handles are read from bank 2 itself, so the words the same program rewrote with slots
+     * last time are rewritten the same way, and every other word still holds the guest's bytes. */
+    bool copy = !bank2_copy_written() || st->bank2_dirty & 1u << s || st->bank2_for[s] != mods[s]->id;
+    if (copy) {
+        memcpy(st->bank2_host[s], st->bank2[s], NVN_BANK2_BYTES);
+        st->bank2_dirty &= ~(1u << s);
+        st->bank2_for[s] = mods[s]->id;
+    }
+    int trc = bind_textures_from(r, mods[s], 2, st->bank2[s], st->bank2_host[s], NVN_BANK2_BYTES, &k->nspec[s],
+                                 k->spec_map[s], k->spec[s], NVN_BANK2_IMAGES, NVN_BANK2_IMAGES + 8u * NVN_IMAGE_SLOTS);
     if (trc != RL_OK)
         return trc;
     if (ph.on > 0)
@@ -4057,6 +4086,7 @@ static int bind_separate(replay *r, const nvn_cmd *e)
                            sampler ? "sampler" : "texture");
     uint32_t at = (sampler ? NVN_BANK2_SEPARATE_SAMPLERS : NVN_BANK2_SEPARATE_TEXTURES) + 8u * slot;
     memcpy(r->st->bank2[s] + at, &h, 4);
+    r->st->bank2_dirty |= 1u << s;
     r->st->separate_bound[s][sampler][slot / 32] |= 1u << (slot % 32);
     return RL_OK;
 }
@@ -4171,7 +4201,7 @@ int nvn_separate_handles(replay *r, uint32_t s)
         uint8_t *word = st->bank2_host[s] + NVN_BANK2_SEPARATE_TEXTURES + 8u * i;
         if (st->separate_bound[s][0][i / 32] & 1u << (i % 32)) {
             uint32_t handle, slot;
-            memcpy(&handle, word, 4);
+            memcpy(&handle, st->bank2[s] + NVN_BANK2_SEPARATE_TEXTURES + 8u * i, 4);
             int rc = nvn_texset_separate_texture(r, handle, &slot);
             if (rc != RL_OK)
                 return rc;
@@ -4180,7 +4210,7 @@ int nvn_separate_handles(replay *r, uint32_t s)
         }
         if (st->separate_bound[s][1][i / 32] & 1u << (i % 32)) {
             uint32_t handle;
-            memcpy(&handle, st->bank2_host[s] + NVN_BANK2_SEPARATE_SAMPLERS + 8u * i, 4);
+            memcpy(&handle, st->bank2[s] + NVN_BANK2_SEPARATE_SAMPLERS + 8u * i, 4);
             int rc = nvn_texset_sampler(r, handle >> 20);
             if (rc != RL_OK)
                 return rc;
@@ -4342,6 +4372,7 @@ int nvn_draw_cmd(replay *r, const nvn_cmd *e)
         if (s >= NVN_STAGES || NVN_BANK2_TEXTURES + 8u * slot + 4 > NVN_BANK2_BYTES)
             return nvn_vk_stop(r, "texture of stage %u slot %u", s, slot);
         memcpy(st->bank2[s] + NVN_BANK2_TEXTURES + 8u * slot, &h, 4);
+        st->bank2_dirty |= 1u << s;
         return RL_OK;
     }
     case NVN_CMD_BIND_STORAGE_BUFFER: {
@@ -4370,6 +4401,7 @@ int nvn_draw_cmd(replay *r, const nvn_cmd *e)
         } else {
             uint32_t h = (uint32_t)e->x[3];
             memcpy(st->bank2[s] + NVN_BANK2_IMAGES + 8u * slot, &h, 4);
+            st->bank2_dirty |= 1u << s;
         }
         return RL_OK;
     }

@@ -6930,6 +6930,7 @@ void nvn_gfx_init(nvn_gfx *st)
 {
     st->line_width = 1.0f;
     st->sample_mask = 0xffffu;
+    st->bank2_dirty = ~0u;
     st->point_size = 1.0f;
     for (uint32_t k = 0; k < 16; k++)
         st->viewport_swizzle[k] = NVN_VIEWPORT_SWIZZLE_IDENTITY;
