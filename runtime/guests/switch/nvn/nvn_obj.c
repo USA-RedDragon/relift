@@ -151,9 +151,23 @@ nvn_obj *nvn_obj_publish(nvn_obj *o)
 /** @brief [DEBUG-lookup] calls per lookup kind (nvn_priv.h NVN_LK_*), for the kind line. */
 uint64_t nvn_lookups[8];
 
+/** @brief [DEBUG-lookup] callers of nvn_obj_get (k 0) and nvn_obj_acquire (k 1), by return address. */
+struct nvn_lookup_site nvn_lookup_sites[2][32];
+
+void nvn_lookup_note(uint32_t k, void *at)
+{
+    for (uint32_t i = 0; i < 32; i++)
+        if (nvn_lookup_sites[k][i].at == at || !nvn_lookup_sites[k][i].at) {
+            nvn_lookup_sites[k][i].at = at;
+            nvn_lookup_sites[k][i].n++;
+            return;
+        }
+}
+
 nvn_obj *nvn_obj_get(uint64_t addr, uint32_t kind)
 {
     nvn_lookups[0]++;
+    nvn_lookup_note(0, __builtin_return_address(0));
     nvn_obj *found = NULL;
     pthread_mutex_lock(&objs.lock);
     if (objs.cap) {
@@ -190,6 +204,7 @@ uint64_t nvn_obj_pools_removed(void) { return __atomic_load_n(&objs.pools_remove
 nvn_obj *nvn_obj_acquire(uint64_t addr, uint32_t kind)
 {
     nvn_lookups[1]++;
+    nvn_lookup_note(1, __builtin_return_address(0));
     nvn_obj *found = NULL;
     pthread_mutex_lock(&objs.lock);
     if (objs.cap) {
