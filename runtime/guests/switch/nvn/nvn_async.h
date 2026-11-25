@@ -18,6 +18,8 @@ bool nvn_async_post(nvn_async_fn run, void *arg);
 void nvn_async_drain(void);
 /** @brief Total time guest threads waited in nvn_async_drain, ns. */
 uint64_t nvn_async_drain_ns(void);
+/** @brief RELIFT_NVN_DRAIN=narrow (default off): nvnMemoryPoolInitialize and nvnTextureInitialize drain the worker only when the new object could be seen by queued replay. */
+bool nvn_async_narrow_drains(void);
 /** @brief Whether the calling thread is the worker. */
 bool nvn_async_on_worker(void);
 /** @brief Items posted and not finished. */

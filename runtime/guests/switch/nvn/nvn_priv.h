@@ -967,6 +967,8 @@ uint64_t nvn_pool_spans_held(nvn_span *out, uint32_t cap, uint32_t *n);
 extern void (*nvn_pools_between_hook)(void);
 /** @brief The generation of the imported pools' span list: it changes with every pool added or removed. */
 uint64_t nvn_pool_generation(void);
+/** @brief Whether no pool and no kept import overlaps guest [memory, memory + size). */
+bool nvn_pool_range_fresh(uint64_t memory, uint64_t size);
 
 /**
  * @brief The imported buffer (*buf) and offset (*off) of the pool that holds the guest byte at guest, the bytes of
