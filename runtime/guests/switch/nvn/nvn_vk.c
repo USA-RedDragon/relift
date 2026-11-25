@@ -1821,7 +1821,9 @@ static struct {
     pthread_mutex_t lock;
     uint64_t lo[PLACED_MAX], hi[PLACED_MAX], gpu[PLACED_MAX];
     uint32_t n;
-} placed = { PTHREAD_MUTEX_INITIALIZER, { 0 }, { 0 }, { 0 }, 0 };
+    /** @brief Counts changes to the list, for placed_by_lo. */
+    uint64_t gen;
+} placed = { PTHREAD_MUTEX_INITIALIZER, { 0 }, { 0 }, { 0 }, 0, 0 };
 
 static void placed_add(uint64_t guest, uint64_t size, uint64_t gpu)
 {
@@ -1830,6 +1832,7 @@ static void placed_add(uint64_t guest, uint64_t size, uint64_t gpu)
         placed.gpu[placed.n] = gpu;
         placed.lo[placed.n] = guest;
         placed.hi[placed.n++] = guest + size;
+        placed.gen++;
     } else {
         rl_log(RL_LOG_ERROR, "nvn", "more than %u placed pools: GPU writes to 0x%llx are not seen by texture watches",
                PLACED_MAX, (unsigned long long)guest);
@@ -1845,6 +1848,7 @@ static void placed_remove(uint64_t guest)
             placed.lo[i] = placed.lo[--placed.n];
             placed.hi[i] = placed.hi[placed.n];
             placed.gpu[i] = placed.gpu[placed.n];
+            placed.gen++;
             break;
         }
     pthread_mutex_unlock(&placed.lock);
@@ -1858,10 +1862,74 @@ static void placed_remove(uint64_t guest)
 /** @brief [DEBUG-placed] calls, pools visited, ranges stamped, bytes stamped. */
 static uint64_t placed_stat[4];
 
+/** @brief RELIFT_NVN_PLACED_SORTED=1: placed_written finds the placements a range touches by binary search. */
+static bool placed_sorted_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_PLACED_SORTED");
+        on = e && *e && strcmp(e, "0");
+    }
+    return on;
+}
+
+/** @brief The placements' indexes sorted by guest start, for placed.n entries as of placed.gen; placed.lock held. */
+static struct {
+    uint32_t at[PLACED_MAX];
+    uint32_t n;
+    uint64_t gen, longest;
+    /** @brief No two placements share a byte: their ends rise with their starts, so a walk down stops at the first
+     * one that ends at or below the range. */
+    bool apart;
+} placed_by_lo;
+
+static int placed_lo_cmp(const void *a, const void *b)
+{
+    uint64_t x = placed.lo[*(const uint32_t *)a], y = placed.lo[*(const uint32_t *)b];
+    return x < y ? -1 : x > y;
+}
+
 static void placed_written(uint64_t lo, uint64_t hi)
 {
     pthread_mutex_lock(&placed.lock);
     placed_stat[0]++;
+    if (placed_sorted_on()) {
+        if (placed_by_lo.gen != placed.gen + 1) {
+            placed_by_lo.n = placed.n;
+            placed_by_lo.longest = 0;
+            for (uint32_t i = 0; i < placed.n; i++) {
+                placed_by_lo.at[i] = i;
+                if (placed.hi[i] - placed.lo[i] > placed_by_lo.longest)
+                    placed_by_lo.longest = placed.hi[i] - placed.lo[i];
+            }
+            qsort(placed_by_lo.at, placed_by_lo.n, sizeof placed_by_lo.at[0], placed_lo_cmp);
+            placed_by_lo.apart = true;
+            for (uint32_t k = 1; k < placed_by_lo.n; k++)
+                if (placed.lo[placed_by_lo.at[k]] < placed.hi[placed_by_lo.at[k - 1]])
+                    placed_by_lo.apart = false;
+            placed_by_lo.gen = placed.gen + 1;
+        }
+        /* placements starting below hi; of those, only ones starting within longest of lo can reach past lo */
+        uint32_t a = 0, b = placed_by_lo.n;
+        while (a < b) {
+            uint32_t m = a + (b - a) / 2;
+            if (placed.lo[placed_by_lo.at[m]] < hi)
+                a = m + 1;
+            else
+                b = m;
+        }
+        for (uint32_t k = a; k-- > 0;) {
+            uint32_t i = placed_by_lo.at[k];
+            if (placed_by_lo.apart ? placed.hi[i] <= lo : placed.lo[i] + placed_by_lo.longest <= lo)
+                break;
+            placed_stat[1]++;
+            uint64_t x = lo < placed.lo[i] ? placed.lo[i] : lo, y = hi > placed.hi[i] ? placed.hi[i] : hi;
+            if (x < y)
+                placed_stat[2]++, placed_stat[3] += y - x, nvn_watch_touch(x, y - x);
+        }
+        pthread_mutex_unlock(&placed.lock);
+        return;
+    }
     placed_stat[1] += placed.n;
     for (uint32_t i = 0; i < placed.n; i++) {
         uint64_t a = lo < placed.lo[i] ? placed.lo[i] : lo, b = hi > placed.hi[i] ? placed.hi[i] : hi;
