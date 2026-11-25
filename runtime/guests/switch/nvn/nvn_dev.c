@@ -362,11 +362,8 @@ static __thread uint32_t gg_next;
 static bool gg_cache_on(void)
 {
     static int on = -1;
-    if (on < 0) {
-        const char *v = getenv("RELIFT_NVN_GPU_GUEST_CACHE");
-        on = v && *v && strcmp(v, "0");
-    }
-    return on;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_GPU_GUEST_CACHE", &on, &is_ab);
 }
 
 uint64_t nvn_gpu_guest(uint64_t gpu)
