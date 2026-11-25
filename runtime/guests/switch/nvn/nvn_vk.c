@@ -6743,6 +6743,9 @@ static void repeat_note(const nvn_sched_item *items, uint32_t n, uint64_t presen
     }
 }
 
+/** @brief Bank uploads for RELIFT_NVN_KIND_STATS: found in the arena already, uploaded, bytes uploaded; all uploads and their bytes. */
+static uint64_t up_stat[5];
+
 /** @brief Logs replay time per present by command kind and the ops that took the most. */
 static void kind_report(double frames, double replay_ms)
 {
@@ -6775,6 +6778,12 @@ static void kind_report(double frames, double replay_ms)
            (double)ks.llc / 1e3 / frames);
     ks.l1d = ks.llc = 0;
     nvn_draw_phase_report(frames);
+    rl_log(RL_LOG_INFO, "nvn",
+           "uploads per present: banks %.0f found in the arena, %.0f uploaded (%.0f KiB); all arena uploads %.0f taking %.0f KiB "
+           "of arena; %.1f flushes",
+           (double)up_stat[0] / frames, (double)up_stat[1] / frames, (double)up_stat[2] / 1024 / frames,
+           (double)up_stat[3] / frames, (double)up_stat[4] / 1024 / frames, (double)tm.flushes / frames);
+    memset(up_stat, 0, sizeof up_stat);
     uint64_t ws[4];
     nvn_texset_words_stats(ws);
     rl_log(RL_LOG_INFO, "nvn", "handle sources per present: %.1f read (%.1f indexed), %.1f words read, %.1f of them registered ids",
@@ -6935,6 +6944,8 @@ static void arena_zero(uint64_t p0, uint64_t p1)
 bool nvn_vk_upload_bytes(replay *r, const void *src, uint64_t n, uint64_t pad, uint64_t align, uint64_t *off)
 {
     uint64_t total = n > pad ? n : pad;
+    up_stat[3]++;
+    up_stat[4] += total;
     uint64_t at = (g.arena_used + align - 1) / align * align;
     if (at + total > g.arena.size) {
         if (!nvn_vk_flush(r))
@@ -6968,8 +6979,11 @@ bool nvn_vk_upload_bank(replay *r, const void *src, uint64_t n, uint64_t pad, ui
     struct bank_entry *e = &az.banks[h % BANK_CACHE];
     if (e->flushes == g.flushes && e->hash == h && e->n == n && memcmp(az.shadow + e->off, src, n) == 0) {
         *off = e->off;
+        up_stat[0]++;
         return true;
     }
+    up_stat[1]++;
+    up_stat[2] += n;
     if (!nvn_vk_upload_bytes(r, src, n, pad, align, off))
         return false;
     memcpy(az.shadow + *off, src, n);

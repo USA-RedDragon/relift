@@ -1444,7 +1444,7 @@ static bool ph_on(void)
 {
     if (__builtin_expect(ph.on < 0, 0)) {
         const char *v = getenv("RELIFT_NVN_DRAW_PHASES");
-        ph.on = v && *v && strcmp(v, "0");
+        ph.on = !v || !*v || !strcmp(v, "0") ? 0 : !strcmp(v, "2") ? 2 : 1;
     }
     return ph.on;
 }
@@ -1861,7 +1861,7 @@ static int bind_handle_sources(replay *r, const module *m, uint32_t s, const uin
         }
         if (h->spec && handle_merge_on() && indexed_covered(m, i))
             continue;
-        if (ph.on > 0) {
+        if (ph.on > 1) {
             uint64_t hh = 0x9e37;
             for (uint32_t o = h->offset; o + 4 <= size; o += 4) {
                 uint32_t w;
@@ -2679,7 +2679,10 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     }
     if (ph.on > 0) {
         ph_mark(PH_RECORD);
-        ph_inputs(st, &k, p, dd.sets);
+        if (ph.on > 1)
+            ph_inputs(st, &k, p, dd.sets);
+        else
+            ph.draws++;
     }
     return RL_OK;
 }
