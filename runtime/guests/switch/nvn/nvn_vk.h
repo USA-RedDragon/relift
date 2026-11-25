@@ -1430,6 +1430,11 @@ int nvn_vk_cmd(replay *r, const nvn_cmd *e);
  * in the relation it names. The counters are read after the host device finished what was recorded. RL_OK or a pending
  * stop.
  */
+/**
+ * @brief Notes what a mesh pass whose programs store to guest memory (stores) may write: the task, mesh and fragment
+ * stages' storage slot ranges (a program storing through global addresses marked the batch when it was looked up).
+ */
+void nvn_draw_mesh_mark_writes(const nvn_gfx *st, bool stores);
 int nvn_draw_render_enabled(replay *r, bool *run);
 /**
  * @brief The descriptor of driver bank c[1] (a program's compiler constants k): the pool's own buffer when the bytes lie

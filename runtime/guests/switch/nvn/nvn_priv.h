@@ -523,6 +523,8 @@ int nvn_counters_many_check(uint8_t *mem, uint64_t addr);
 void nvn_draw_cond_report(double frames);
 /** @brief Logs the programs that store through global addresses, by binds per present, then starts over. */
 void nvn_draw_store_report(double frames);
+/** @brief Mesh passes whose guest stores were bounded by their storage slots, not made write-anywhere, since the start. */
+uint64_t nvn_draw_mesh_ranged(void);
 /** @brief Whether conditional render takes the values of pending reports known now without waiting (RELIFT_NVN_COND_KNOWN, default on). */
 bool nvn_draw_cond_known_on(void);
 /** @brief Depth images whose texels moved on the GPU through their color twin since the start, uploads and write-backs. */
