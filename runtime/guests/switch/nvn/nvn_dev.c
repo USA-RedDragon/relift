@@ -444,7 +444,11 @@ static __thread struct {
     uint32_t n, cap;
     uint64_t *memory;
     uint32_t *at;
+    /** @brief The spans longer than IDX_BIG, in list order, searched apart so the sorted index's reach stays short. */
+    uint32_t *big, nbig;
 } idx;
+
+#define IDX_BIG (16ull << 20)
 
 /** @brief Sorts idx by guest address (an insertion sort over the mostly sorted spans, ties by list position). */
 static bool index_spans(void)
@@ -457,17 +461,25 @@ static bool index_spans(void)
         if (m)
             idx.memory = m;
         uint32_t *t = m ? realloc(idx.at, sizeof *t * cap) : NULL;
-        if (!t)
+        if (t)
+            idx.at = t;
+        uint32_t *b = t ? realloc(idx.big, sizeof *b * cap) : NULL;
+        if (!b)
             return false;
-        idx.at = t;
+        idx.big = b;
         idx.cap = cap;
     }
     idx.n = 0;
+    idx.nbig = 0;
     idx.longest = 0;
     for (uint32_t i = 0; i < g_pools.n; i++) {
         const struct pool_span *p = &g_pools.v[i];
         if (!p->buf)
             continue;
+        if (p->size > IDX_BIG) {
+            idx.big[idx.nbig++] = i;
+            continue;
+        }
         uint32_t k = idx.n++;
         while (k && idx.memory[k - 1] > p->memory) {
             idx.memory[k] = idx.memory[k - 1];
@@ -511,6 +523,11 @@ static const struct pool_span *guest_span(uint64_t guest, uint64_t size, bool wh
         const struct pool_span *p = &g_pools.v[idx.at[k]];
         if (idx.at[k] < best && (whole ? guest - p->memory + size <= p->size : guest - p->memory < p->size))
             best = idx.at[k];
+    }
+    for (uint32_t k = 0; k < idx.nbig && idx.big[k] < best; k++) {
+        const struct pool_span *p = &g_pools.v[idx.big[k]];
+        if (guest >= p->memory && (whole ? guest - p->memory + size <= p->size : guest - p->memory < p->size))
+            best = idx.big[k];
     }
     return best == UINT32_MAX ? NULL : &g_pools.v[best];
 }
@@ -1716,7 +1733,7 @@ enum { SYNC_ALREADY_SIGNALED = 0, SYNC_CONDITION_SATISFIED = 1, SYNC_TIMEOUT_EXP
  * device is still running is waited for (the batch in flight is the only one, so the wait is short and the timeout
  * does not cut it).
  */
-/** @brief nvnSyncWait answers since the last report: [poll or timed][signaled before, timeout, satisfied, failed]. */
+/** @brief nvnSyncWait answers since the last report: [poll or timed][the answer: already signaled, satisfied, timed out, failed]. */
 static _Atomic uint64_t sync_answers[2][4];
 
 void nvn_sync_wait_report(double frames)
@@ -1727,8 +1744,8 @@ void nvn_sync_wait_report(double frames)
             a[t][k] = atomic_exchange(&sync_answers[t][k], 0);
     rl_log(RL_LOG_INFO, "nvn",
            "nvnSyncWait per present: polls %.1f already signaled, %.1f not yet; timed waits %.1f already signaled, %.1f "
-           "timed out, %.1f satisfied",
-           (double)a[0][0] / frames, (double)a[0][1] / frames, (double)a[1][0] / frames, (double)a[1][1] / frames,
+           "satisfied, %.1f timed out",
+           (double)a[0][0] / frames, (double)a[0][2] / frames, (double)a[1][0] / frames, (double)a[1][1] / frames,
            (double)a[1][2] / frames);
 }
 
