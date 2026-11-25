@@ -884,6 +884,8 @@ typedef struct nvn_import {
      * the guest's own pages (nvn_vk_place), not guest pages imported.
      */
     bool placed;
+    /** @brief An import whose range is in the placements' list for watch stamps (RELIFT_NVN_IMPORT_STAMPS). */
+    bool stamped;
     uint64_t place_guest, place_size;
 } nvn_import;
 /**

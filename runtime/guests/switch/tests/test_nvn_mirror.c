@@ -1566,6 +1566,54 @@ TEST(nvn_placed_pool_gpu_writes_reach_the_write_watches_over_them)
     rl_settings_set("nvn.memory", "auto");
 }
 
+/**
+ * An imported pool (host memory the device reads and writes in place): a GPU write into a watched texture's storage
+ * must reach the watch, as it does for a placed pool, or the texture keeps its old bytes.
+ */
+TEST(nvn_imported_pool_gpu_writes_reach_the_write_watches_over_them)
+{
+    setenv("RELIFT_NVN_IMPORT_STAMPS", "1", 1);
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "import"), RL_SETTING_OK);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up) {
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x40000 + 0xffff) / 0x10000 * 0x10000;
+    uint64_t size = 0x40000, pool = heap + 0x100;
+    uint8_t *m = t_mem();
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    void *buf = NULL;
+    uint64_t off = 0;
+    if (!nvn_guest_buffer(at + 0x20000, 8 * hp, &buf, &off)) {
+        printf("  skipped: the host device did not import the pool\n");
+        CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool, 0, 0, 0), RET);
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    nvn_watch w, other;
+    CHECK(nvn_watch_start(&w, at + 0x20000, 8 * hp));
+    CHECK(nvn_watch_start(&other, at + 0x30000, 4 * hp));
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    CHECK(nvn_vk_begin(&r));
+    VK(vkCmdFillBuffer)(g.cb, (VkBuffer)buf, off, 8 * hp, 0x5a5a5a5au);
+    nvn_vk_barrier(g.cb);
+    nvn_vk_mark_write_range(at + 0x20000, 8 * hp);
+    CHECK(nvn_vk_flush(&r));
+    CHECK_EQ(rl_ld32(m, at + 0x20000 + 4 * hp), 0x5a5a5a5au);
+    CHECK(nvn_watch_changed(&w));
+    CHECK(!nvn_watch_changed(&other));
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool, 0, 0, 0), RET);
+    rl_settings_set("nvn.memory", "auto");
+}
+
 TEST(nvn_pool_log_line_names_the_layout_and_backend_of_a_pool)
 {
     rl_ctx *c = t_boot(NULL);

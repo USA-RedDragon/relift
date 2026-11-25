@@ -1695,6 +1695,19 @@ bool nvn_vk_can_import(void)
     return g.ok && g.host_import;
 }
 
+/**
+ * @brief RELIFT_NVN_IMPORT_STAMPS=1: an imported pool's range joins the placements' list, so GPU writes into it stamp
+ * the write watches over it (a texture's storage written by a buffer store is then refilled, not left stale).
+ */
+static bool import_stamps_on(void)
+{
+    const char *e = getenv("RELIFT_NVN_IMPORT_STAMPS");
+    return e && *e && strcmp(e, "0");
+}
+
+static void placed_add(uint64_t guest, uint64_t size, uint64_t gpu);
+static void placed_remove(uint64_t guest);
+
 bool nvn_vk_import(uint64_t guest, uint64_t size, const nvn_import *again, nvn_import *out)
 {
     memset(out, 0, sizeof *out);
@@ -1782,6 +1795,13 @@ bool nvn_vk_import(uint64_t guest, uint64_t size, const nvn_import *again, nvn_i
     if (take_back && again->gpu != out->gpu)
         rl_log(RL_LOG_INFO, "nvn", "import of 0x%llx did not get its old address 0x%llx back, got 0x%llx",
                (unsigned long long)guest, (unsigned long long)again->gpu, (unsigned long long)out->gpu);
+    if (out->gpu && import_stamps_on()) {
+        /* The device writes these pages in place, as it does a placement's: finished batches stamp the watches. */
+        placed_add(guest, size, out->gpu);
+        out->stamped = true;
+        out->place_guest = guest;
+        out->place_size = size;
+    }
     return out->gpu != 0;
 }
 
@@ -2064,6 +2084,8 @@ void nvn_vk_unimport_keep(nvn_import *im, bool keep)
         nvn_vk_wait_idle();
     if (im->placed)
         unplace(im, keep);
+    else if (im->stamped)
+        placed_remove(im->place_guest);
     if (im->buf)
         VK(vkDestroyBuffer)(g.dev, (VkBuffer)im->buf, NULL);
     if (im->memory)
