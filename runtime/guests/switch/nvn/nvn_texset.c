@@ -86,6 +86,11 @@ static struct {
     uint64_t *tex_guest;
     /** @brief For each slot, the nvn_vk_flush_epoch when a draw last bound it; and when a program last read handles from memory. */
     uint64_t *tex_epoch, bindless_epoch;
+    /**
+     * @brief Each texture slot's sampled-image bindings that hold a live descriptor, bit kind * DIMS + dim: every other
+     * binding of the slot holds the null descriptor, so null_rest writes only these (RELIFT_NVN_NULL_ALL=1 writes all).
+     */
+    uint32_t *tex_live;
     /** @brief Slots bound since the last nvn_texset_uses_recorded (their epoch reads as busy until then), and whether a program that reads handles from memory ran since. */
     uint32_t *bound, nbound;
     bool bindless_busy;
@@ -325,6 +330,7 @@ static bool make(void)
     t.tex_img = calloc(t.ntex, sizeof *t.tex_img);
     t.tex_guest = calloc(t.ntex, sizeof *t.tex_guest);
     t.tex_epoch = calloc(t.ntex, sizeof *t.tex_epoch);
+    t.tex_live = calloc(t.ntex, sizeof *t.tex_live);
     t.rewritten = calloc(t.ntex, 1);
     t.bound = calloc(t.ntex, sizeof *t.bound);
     t.tex_kind = calloc(t.ntex, sizeof *t.tex_kind);
@@ -614,6 +620,16 @@ static void null_rest(uint32_t slot, bool image, uint32_t kind, uint64_t fit)
     if (!g.null_descriptor)
         return;
     uint32_t count = image ? IMAGE_KINDS * IMAGE_DIMS : KINDS * DIMS;
+    /* The sampled bindings left live (kind's bits of fit) are the ones bind_texture just wrote; of the rest, only those
+     * that still hold a live descriptor need the null one (the set starts all null, fill_samplers). */
+    uint32_t live = 0, keep = image ? 0 : (fit & ((1u << DIMS) - 1)) << (kind * DIMS);
+    static int all = -1;
+    if (all < 0)
+        all = getenv("RELIFT_NVN_NULL_ALL") != NULL;
+    if (!image && t.tex_live) {
+        live = all ? ~0u : t.tex_live[slot];
+        t.tex_live[slot] = keep;
+    }
     VkDescriptorImageInfo ii = { NULL, NULL, VK_IMAGE_LAYOUT_GENERAL };
     VkWriteDescriptorSet w[IMAGE_KINDS * IMAGE_DIMS];
     uint32_t n = 0;
@@ -622,6 +638,8 @@ static void null_rest(uint32_t slot, bool image, uint32_t kind, uint64_t fit)
         if ((image ? fit >> i & 1u : k == kind && fit >> d & 1u) != 0)
             continue;
         if (image && !(t.img_used >> i & 1))
+            continue;
+        if (!image && t.tex_live && !(live >> i & 1))
             continue;
         w[n++] = (VkWriteDescriptorSet){ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
                                          .dstSet = t.set,
