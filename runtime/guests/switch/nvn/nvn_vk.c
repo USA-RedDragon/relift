@@ -2321,10 +2321,32 @@ static void cs_close(void)
     nvn_gpuprof_mark_kinds();
 }
 
+/** @brief RELIFT_NVN_CS_BARRIER=narrow (default off): a dispatch that follows a dispatch waits with a compute-to-compute shader barrier instead of the all-commands one. */
+static bool cs_narrow_barrier(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_CS_BARRIER");
+        on = e && !strcmp(e, "narrow");
+    }
+    return on != 0;
+}
+
 bool nvn_vk_begin_dispatch(replay *r)
 {
     if (g_recording && open_cs.open && r->st->compute_overlap && cs_independent())
         return true;
+    if (g_recording && open_cs.open && !open_pass.open && cs_narrow_barrier()) {
+        /* Dispatch after dispatch: only shader reads and writes need ordering, not every stage and access. */
+        VkMemoryBarrier b = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+                              .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
+                              .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT };
+        VK(vkCmdPipelineBarrier)(g.cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &b,
+                                 0, NULL, 0, NULL);
+        open_cs.done.n = 0;
+        open_cs.done.full = false;
+        return true;
+    }
     return nvn_vk_begin(r);
 }
 
@@ -6632,13 +6654,32 @@ void nvn_core_return(void)
 
 /** @brief RELIFT_NVN_LOCK_LOG=1: who waits for the NVN lock (the calling function and whether it is the replay worker), summed and logged every 2000 waits. */
 static struct {
-    const char *where[24];
-    bool worker[24];
-    uint64_t n[24], ns[24];
+    const char *where[48], *holder[48];
+    bool worker[48], holder_worker[48];
+    uint64_t n[48], ns[48];
     uint64_t total;
 } lock_wait;
 
-static void lock_wait_note(const char *where, int64_t ns)
+/** @brief Who holds the NVN lock now (the function that took it, whether on the replay worker), and what each site held it for. */
+static const char *g_holder;
+static bool g_holder_worker;
+static struct {
+    const char *where[24];
+    bool worker[24];
+    uint64_t n[24], ns[24], max[24];
+} lock_hold;
+
+static bool lock_log_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_LOCK_LOG");
+        on = e && *e == '1';
+    }
+    return on != 0;
+}
+
+static void lock_wait_note(const char *where, const char *holder, bool holder_worker, int64_t ns)
 {
     static int on = -1;
     if (on < 0) {
@@ -6650,32 +6691,49 @@ static void lock_wait_note(const char *where, int64_t ns)
     bool w = nvn_async_on_worker();
     uint32_t i = 0;
     /* Called with the lock held by this thread afterwards, so the table needs no lock of its own. */
-    while (i < 24 && lock_wait.where[i] && (lock_wait.where[i] != where || lock_wait.worker[i] != w))
+    while (i < 48 && lock_wait.where[i] &&
+           (lock_wait.where[i] != where || lock_wait.worker[i] != w || lock_wait.holder[i] != holder ||
+            lock_wait.holder_worker[i] != holder_worker))
         i++;
-    if (i < 24) {
+    if (i < 48) {
         lock_wait.where[i] = where;
         lock_wait.worker[i] = w;
+        lock_wait.holder[i] = holder;
+        lock_wait.holder_worker[i] = holder_worker;
         lock_wait.n[i]++;
         lock_wait.ns[i] += (uint64_t)ns;
     }
-    if (++lock_wait.total % 2000 == 0) {
-        for (uint32_t k = 0; k < 24 && lock_wait.where[k]; k++)
-            rl_log(RL_LOG_INFO, "nvn", "lock waits: %s%s %llu waits, %.2f ms", lock_wait.where[k],
-                   lock_wait.worker[k] ? " (worker)" : "", (unsigned long long)lock_wait.n[k],
+    if (++lock_wait.total % 1500 == 0) {
+        for (uint32_t k = 0; k < 48 && lock_wait.where[k]; k++)
+            rl_log(RL_LOG_INFO, "nvn", "lock waits: %s%s waited for %s%s: %llu waits, %.2f ms", lock_wait.where[k],
+                   lock_wait.worker[k] ? " (worker)" : "", lock_wait.holder[k] ? lock_wait.holder[k] : "?",
+                   lock_wait.holder_worker[k] ? " (worker)" : "", (unsigned long long)lock_wait.n[k],
                    (double)lock_wait.ns[k] / 1e6);
+        for (uint32_t k = 0; k < 24 && lock_hold.where[k]; k++)
+            rl_log(RL_LOG_INFO, "nvn", "lock held: %s%s %llu times, %.2f ms in all, longest %.2f ms", lock_hold.where[k],
+                   lock_hold.worker[k] ? " (worker)" : "", (unsigned long long)lock_hold.n[k], (double)lock_hold.ns[k] / 1e6,
+                   (double)lock_hold.max[k] / 1e6);
         memset(&lock_wait, 0, sizeof lock_wait);
+        memset(&lock_hold, 0, sizeof lock_hold);
     }
 }
+
+static _Atomic uint64_t g_lock_ns;
 
 void nvn_lock_at(const char *where)
 {
     if (pthread_mutex_trylock(&g.lock) != 0) {
+        const char *holder = __atomic_load_n(&g_holder, __ATOMIC_RELAXED);
+        bool holder_worker = __atomic_load_n(&g_holder_worker, __ATOMIC_RELAXED);
         nvn_core_leave();
         int64_t t0 = now_ns();
         pthread_mutex_lock(&g.lock);
         nvn_gpuprof_span(SPAN_LOCK, t0, now_ns());
-        lock_wait_note(where, now_ns() - t0);
+        atomic_fetch_add_explicit(&g_lock_ns, (uint64_t)(now_ns() - t0), memory_order_relaxed);
+        lock_wait_note(where, holder, holder_worker, now_ns() - t0);
     }
+    __atomic_store_n(&g_holder, where, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_holder_worker, nvn_async_on_worker(), __ATOMIC_RELAXED);
     lock_since = now_ns();
     nvn_watch_internal(true);
     nvn_wait_site = "nvn_lock: a batch in flight may write guest memory anywhere";
@@ -6687,6 +6745,21 @@ void nvn_unlock(void)
     int64_t held = now_ns() - lock_since;
     bool kept = !core_left;
     nvn_watch_internal(false);
+    if (lock_log_on()) {
+        const char *h = g_holder;
+        bool hw = g_holder_worker;
+        uint32_t i = 0;
+        while (i < 24 && lock_hold.where[i] && (lock_hold.where[i] != h || lock_hold.worker[i] != hw))
+            i++;
+        if (i < 24) {
+            lock_hold.where[i] = h;
+            lock_hold.worker[i] = hw;
+            lock_hold.n[i]++;
+            lock_hold.ns[i] += (uint64_t)held;
+            if ((uint64_t)held > lock_hold.max[i])
+                lock_hold.max[i] = (uint64_t)held;
+        }
+    }
     pthread_mutex_unlock(&g.lock);
     nvn_core_return();
     if (kept && held > HOLD_WARN_NS)
@@ -7426,6 +7499,8 @@ static bool pace_wait_at_present(void)
     return on != 0;
 }
 
+static _Atomic uint64_t g_pace_ns;
+
 void nvn_pace_acquire(uint32_t textures)
 {
     if (pace_mode() != 1 || !pace.n)
@@ -7448,6 +7523,7 @@ void nvn_pace_acquire(uint32_t textures)
     int64_t at = pace_shown(pace.n - 1 - keep);
     sleep_until(at);
     nvn_core_return();
+    atomic_fetch_add_explicit(&g_pace_ns, (uint64_t)(now_ns() - t0), memory_order_relaxed);
     nvn_gpuprof_span(SPAN_PACE, t0, now_ns());
 }
 
@@ -7468,6 +7544,7 @@ void nvn_pace_settle_now(void)
     int64_t at = pace_shown(pace.deferred_k);
     sleep_until(at);
     nvn_core_return();
+    atomic_fetch_add_explicit(&g_pace_ns, (uint64_t)(now_ns() - t0), memory_order_relaxed);
     nvn_gpuprof_span(SPAN_PACE, t0, now_ns());
 }
 
@@ -7896,6 +7973,38 @@ void nvn_vk_report_now(uint64_t total)
     rate_forced = false;
 }
 
+/**
+ * @brief RELIFT_NVN_STUTTER_LOG=<ms> (default off; 1 means 50): a present that came more than that many ms after the
+ * one before logs where the time went since then: replay, device waits, device busy time, pipelines made late,
+ * drains of the replay worker, NVN lock waits and the pacing wait. Called once per present.
+ */
+static void stutter_note(void)
+{
+    static double limit = -1;
+    if (limit < 0) {
+        const char *e = getenv("RELIFT_NVN_STUTTER_LOG");
+        limit = e && *e && strcmp(e, "0") ? (atof(e) > 1 ? atof(e) : 50) : 0;
+    }
+    if (limit <= 0)
+        return;
+    static int64_t last;
+    static uint64_t p_run, p_wait, p_gpu, p_late_n, p_late_ns, p_drain, p_lock, p_pace, npres;
+    int64_t t = now_ns();
+    uint64_t made, made_ns, late, late_ns;
+    nvn_pipe_stats(&made, &made_ns, &late, &late_ns);
+    uint64_t run = tm.run_ns, wait = tm.wait_ns, gpu = tm.gpu_ns, drain = nvn_async_drain_ns(),
+             lock = atomic_load_explicit(&g_lock_ns, memory_order_relaxed),
+             pacew = atomic_load_explicit(&g_pace_ns, memory_order_relaxed);
+    npres++;
+    if (last && (double)(t - last) / 1e6 > limit)
+        rl_log(RL_LOG_INFO, "nvn", "stutter: present %llu after %.1f ms: replay %.1f, device wait %.1f, gpu busy %.1f, late pipelines %llu (%.1f ms), drain %.1f, lock %.1f, pace %.1f",
+               (unsigned long long)npres, (double)(t - last) / 1e6, (double)(run - p_run) / 1e6, (double)(wait - p_wait) / 1e6,
+               (double)(gpu - p_gpu) / 1e6, (unsigned long long)(late - p_late_n), (double)(late_ns - p_late_ns) / 1e6,
+               (double)(drain - p_drain) / 1e6, (double)(lock - p_lock) / 1e6, (double)(pacew - p_pace) / 1e6);
+    last = t;
+    p_run = run, p_wait = wait, p_gpu = gpu, p_late_n = late, p_late_ns = late_ns, p_drain = drain, p_lock = lock, p_pace = pacew;
+}
+
 int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const int32_t crop[4], uint32_t interval)
 {
     (void)queue;
@@ -7903,6 +8012,7 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
     if (!up(c))
         return RL_PENDING;
     nvn_pace_settle_now();
+    stutter_note();
     nvn_lock();
     nvn_gfx none = { 0 };
     replay r = { .c = c, .mem = mem, .st = &none };

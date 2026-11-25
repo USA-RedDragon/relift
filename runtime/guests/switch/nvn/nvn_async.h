@@ -16,6 +16,8 @@ bool nvn_async_enabled(void);
 bool nvn_async_post(nvn_async_fn run, void *arg);
 /** @brief Waits until every posted item has finished; at once from the worker itself or when none is pending. */
 void nvn_async_drain(void);
+/** @brief Total time guest threads waited in nvn_async_drain, ns. */
+uint64_t nvn_async_drain_ns(void);
 /** @brief Whether the calling thread is the worker. */
 bool nvn_async_on_worker(void);
 /** @brief Items posted and not finished. */

@@ -94,14 +94,23 @@ bool nvn_async_post(nvn_async_fn run, void *arg)
     return true;
 }
 
+static _Atomic uint64_t drain_ns;
+
+uint64_t nvn_async_drain_ns(void) { return atomic_load_explicit(&drain_ns, memory_order_relaxed); }
+
 void nvn_async_drain(void)
 {
     if (t_worker || !atomic_load_explicit(&A.pending, memory_order_acquire))
         return;
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
     pthread_mutex_lock(&A.mu);
     while (A.head || A.busy)
         pthread_cond_wait(&A.idle, &A.mu);
     pthread_mutex_unlock(&A.mu);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    atomic_fetch_add_explicit(&drain_ns, (uint64_t)((t1.tv_sec - t0.tv_sec) * 1000000000ll + (t1.tv_nsec - t0.tv_nsec)),
+                              memory_order_relaxed);
 }
 
 bool nvn_async_on_worker(void) { return t_worker; }
