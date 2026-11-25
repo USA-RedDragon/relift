@@ -6,6 +6,26 @@
 
 typedef __int128 rl_e_s128;
 
+#if defined(RL_GDB_BREAKS)
+/* Dev builds: a breakpoint at a guest pc stops here, with the registers stored; no budget or clock is touched. */
+#define RL_E_BP(next, store, reload)                                                                                   \
+    do {                                                                                                               \
+        if (RL_UNLIKELY(__atomic_load_n(&rl_gdb_bp_armed, __ATOMIC_RELAXED))) {                                        \
+            store                                                                                                      \
+            rl_gdb_bp_at(c, (next), 0);                                                                                \
+            reload                                                                                                     \
+        }                                                                                                              \
+    } while (0)
+#define RL_E_BP_ENTRY()                                                                                                \
+    do {                                                                                                               \
+        if (RL_UNLIKELY(__atomic_load_n(&rl_gdb_bp_armed, __ATOMIC_RELAXED)))                                          \
+            rl_gdb_bp_at(c, c->pc, 1);                                                                                 \
+    } while (0)
+#else
+#define RL_E_BP(next, store, reload) ((void)0)
+#define RL_E_BP_ENTRY() ((void)0)
+#endif
+
 #define RL_E_SYNC(store, call, reload)                                                                                 \
     do {                                                                                                               \
         if (RL_UNLIKELY(budget <= 0)) {                                                                                \

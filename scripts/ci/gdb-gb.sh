@@ -88,6 +88,11 @@ done
 sleep 0.5
 "$gdb_bin" -batch -nx -iex "set debuginfod enabled off" -ex "set architecture gbz80" \
   -ex "target remote 127.0.0.1:$port" -ex 'p/x $de' -ex 'p/x $bc' -ex detach >"$work/gdb2.log" 2>&1 || true
+# A third attach sets a breakpoint at a guest pc inside the loop (inc c), runs to it twice, and removes it.
+sleep 0.3
+"$gdb_bin" -batch -nx -iex "set debuginfod enabled off" -ex "set architecture gbz80" \
+  -ex "target remote 127.0.0.1:$port" -ex 'break *0x15d' -ex continue -ex 'p/x $pc' -ex 'p/x $bc' -ex continue -ex 'p/x $pc' \
+  -ex 'p/x $bc' -ex 'delete' -ex detach >"$work/gdb3.log" 2>&1 || true
 rc=0
 wait $pid || rc=$?
 
@@ -110,6 +115,11 @@ expect "$work/gdb2.log" '^\$2 = 0x77[0-9a-f][0-9a-f]$'
 # ROM, mapper and I/O writes are refused.
 expect "$work/gdb.log" 'Cannot access memory at address 0x4000'
 expect "$work/gdb.log" 'Cannot access memory at address 0xff40'
+expect "$work/gdb3.log" 'Breakpoint 1, 0x0*15d'
+expect "$work/gdb3.log" '^\$1 = 0x15d$'
+expect "$work/gdb3.log" '^\$3 = 0x15d$'
+# The second stop is the next pass of the loop: c, the low byte of bc, has gone up by one.
+c1=$(sed -n 's/^\$2 = 0x77\(..\)$/\1/p;s/^\$2 = 0x\(..\)$/\1/p' "$work/gdb3.log" | head -1)
 grep -q '= 0x15[9a-f]' "$work/gdb.log" || { echo "gdb-gb: pc is not in the loop"; fail=1; }
 [ $rc -eq 0 ] || { echo "gdb-gb: the stopped run failed ($rc)"; fail=1; }
 # The same frame and the same machine state at the end, stopped or not.
@@ -122,5 +132,5 @@ gotc=$(grep -o 'steps [0-9]*' "$work/run.out" "$work/run.err" | tail -1 | sed 's
 [ -n "$refc" ] && [ "$refc" = "$gotc" ] || { echo "gdb-gb: steps differ: '$refc' and '$gotc'"; fail=1; }
 grep -q 'interpreter rom 0 entries 0 instructions, ram 0 entries 0 instructions' "$work/run.err" "$work/run.out" ||
   { echo "gdb-gb: the run interpreted instructions"; fail=1; }
-[ $fail -eq 0 ] || { cat "$work/gdb.log" "$work/gdb2.log" "$work/run.err"; exit 1; }
+[ $fail -eq 0 ] || { cat "$work/gdb.log" "$work/gdb2.log" "$work/gdb3.log" "$work/run.err"; exit 1; }
 echo "gdb-gb: ok ($ref, $refc instructions)"

@@ -308,7 +308,7 @@ pub(crate) fn sync(fe: &dyn Frontend, b: &Block, next: &str, store: &str, reload
     let call = fe
         .sync_call(b, next)
         .unwrap_or_else(|| format!("rl_sync(c, mem, {next})"));
-    format!("    RL_E_SYNC({store}, {call}, {reload});\n")
+    format!("    RL_E_BP({next}, {store}, {reload});\n    RL_E_SYNC({store}, {call}, {reload});\n")
 }
 
 #[cfg(test)]

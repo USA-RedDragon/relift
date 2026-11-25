@@ -204,6 +204,23 @@ static inline int rl_time_spent(rl_time *t) { return __atomic_load_n(&t->budget,
  */
 RL_RUNTIME_API RL_COLD_CALL void rl_preempt(rl_ctx *c);
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+#if !defined(RL_NO_DEBUG_STUB) && !defined(_WIN32) && !(defined(__APPLE__) && TARGET_OS_IPHONE) && !defined(__wasm__)
+/** @brief Defined where the GDB server is built in: lifted code of a cartridge guest checks breakpoints at guest pcs. */
+#define RL_GDB_BREAKS 1
+/** @brief Nonzero while the debugger has a breakpoint at a guest pc; read by the checks in lifted code. */
+extern RL_RUNTIME_API int rl_gdb_bp_armed;
+/**
+ * @brief The breakpoint check of lifted code, called only while rl_gdb_bp_armed: when the debugger set a breakpoint at
+ * guest pc, parks the thread with its registers exact and pc as the stop's pc. entry is 1 where dispatch entered a
+ * lifted function at pc and 0 where a block exits to pc; an entry right after the exit that stopped at the same pc
+ * does not stop again.
+ */
+RL_RUNTIME_API RL_COLD_CALL void rl_gdb_bp_at(rl_ctx *c, uint64_t pc, int entry);
+#endif
+
 /** @brief The interrupt hook's answer when no interrupt is taken. */
 #define RL_NO_IRQ UINT64_MAX
 /**

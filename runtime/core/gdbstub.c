@@ -85,6 +85,12 @@ typedef struct trace_point {
     const rl_fn_map *map;
 } trace_point;
 
+/** @brief A breakpoint at a guest pc, for a guest whose lifted code checks them (rl_gdb_guest.pc_breaks). */
+typedef struct pc_break {
+    uint64_t pc;
+    bool on;
+} pc_break;
+
 /** @brief A write watchpoint over guest bytes [addr, addr + len): their host pages are kept read-only. */
 typedef struct watchpoint {
     uint64_t addr, len;
@@ -116,6 +122,7 @@ static struct {
     trace_point *tp;
     uint32_t ntp;
     bool started;
+    pc_break pcb[MAX_BREAKS];
     watchpoint wp[MAX_WATCHES];
     /** @brief A stop a guest thread made (HIT_*), its context and the watched address it wrote; read by the server. */
     int hit;
@@ -175,6 +182,27 @@ static void park(rl_ctx *c, bool exact, int hit, bool has_pc, uint64_t pc, uint6
     if (p)
         *p = G.park[--G.nparked];
     pthread_mutex_unlock(&G.lock);
+}
+
+int rl_gdb_bp_armed;
+
+/** @brief The pc a block exit stopped at, 0 for none: the function entry that follows it at the same pc does not stop again. */
+static _Thread_local uint64_t t_bp_last;
+
+void rl_gdb_bp_at(rl_ctx *c, uint64_t pc, int entry)
+{
+    bool hit = false;
+    pthread_mutex_lock(&G.lock);
+    for (int i = 0; i < MAX_BREAKS && !hit; i++)
+        hit = G.pcb[i].on && G.pcb[i].pc == pc;
+    pthread_mutex_unlock(&G.lock);
+    if (entry && t_bp_last == pc) {
+        t_bp_last = 0;
+        return;
+    }
+    t_bp_last = hit && !entry ? pc : 0;
+    if (hit)
+        park(c, true, HIT_BREAK, true, pc, 0);
 }
 
 void rl_gdb_park(rl_ctx *c, bool exact) { park(c, exact, HIT_NONE, false, 0, 0); }
@@ -639,9 +667,30 @@ static void hook_watch_hit(uint64_t addr)
 static const rl_gdbtrap_hooks g_hooks = { hook_break_at, hook_break_hit, hook_break_orig, hook_break_rearm,
                                           hook_watch_fault, hook_watch_close, hook_watch_hit };
 
-/** @brief Z0/Z1 at guest address a: the entry of a lifted function. 0 or an error number. */
+/** @brief Z0/Z1 at guest address a: a guest pc (rl_gdb_guest.pc_breaks) or the entry of a lifted function. 0 or an error number. */
 static int break_set(uint64_t a, bool on)
 {
+    if (G.guest->pc_breaks) {
+        int free_pc = -1;
+        pthread_mutex_lock(&G.lock);
+        for (int i = 0; i < MAX_BREAKS; i++) {
+            if (G.pcb[i].on && G.pcb[i].pc == a) {
+                G.pcb[i].on = on;
+                free_pc = -2;
+                break;
+            }
+            if (!G.pcb[i].on && free_pc == -1)
+                free_pc = i;
+        }
+        if (on && free_pc >= 0)
+            G.pcb[free_pc] = (pc_break){ a, true };
+        int armed = 0;
+        for (int i = 0; i < MAX_BREAKS; i++)
+            armed |= G.pcb[i].on;
+        __atomic_store_n(&rl_gdb_bp_armed, armed, __ATOMIC_RELEASE);
+        pthread_mutex_unlock(&G.lock);
+        return on && free_pc == -1 ? 28 : 0;
+    }
     int free_slot = -1;
     for (int i = 0; i < MAX_BREAKS; i++) {
         if (G.bp[i].on && G.bp[i].guest == a) {
