@@ -4087,6 +4087,8 @@ static bool overlaps(const vimg *u, const vimg *v)
  */
 static bool write_back_body(replay *r, vimg *u);
 
+/** @brief Every image written back to guest bytes by who asked: an alias sync, or another caller (a multisample twin, a buffer read). */
+static uint64_t wb_by_alias, wb_total, wb_msaa, wb_buffer;
 /** @brief The last write-backs, for nvn_vk_wb_current: number n at n % WB_LOG, with the range and stamp it wrote. */
 #define WB_LOG 256u
 static struct {
@@ -4164,6 +4166,9 @@ static bool write_back(replay *r, vimg *u)
     if (nvn_vk_wb_current(u) || cpu_superseded(u))
         return true;
     int64_t t0 = now_ns();
+    wb_total++;
+    if (nvn_vk_sample_bits(&u->d) != VK_SAMPLE_COUNT_1_BIT)
+        wb_msaa++;
     if (g_recording && !open_pass.open)
         nvn_gpuprof_mark_kinds();
     bool ok = write_back_body(r, u);
@@ -4318,6 +4323,7 @@ int nvn_vk_reading_buffer(replay *r, uint64_t guest, uint64_t size)
         }
         nvn_watch_touch(u->storage, u->d.size);
         nvn_vk_wb_note(u);
+        wb_buffer++;
         ppc.wbs++;
     }
     ppc.wb_ns += (uint64_t)(now_ns() - t0);
@@ -4405,6 +4411,7 @@ static uint32_t n_alias_pairs;
 
 static void alias_pair_count(const vimg *src, const vimg *v)
 {
+    wb_by_alias++;
     struct alias_pair *p = NULL;
     for (uint32_t i = 0; i < n_alias_pairs && !p; i++)
         if (alias_pairs[i].sfmt == src->d.format && alias_pairs[i].sw == src->d.width && alias_pairs[i].sh == src->d.height &&
@@ -4429,6 +4436,9 @@ static struct {
 
 void nvn_vk_alias_report(double frames)
 {
+    rl_log(RL_LOG_INFO, "nvn", "write-backs per present: %.1f through write_back (%.1f asked by an alias sync, %.1f multisample), %.1f for a buffer read",
+           (double)wb_total / frames, (double)wb_by_alias / frames, (double)wb_msaa / frames, (double)wb_buffer / frames);
+    wb_total = wb_by_alias = wb_msaa = wb_buffer = 0;
     for (uint32_t k = 0; k < 6; k++) {
         uint32_t b = 24;
         for (uint32_t i = 0; i < n_alias_pairs; i++)
