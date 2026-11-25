@@ -1635,8 +1635,10 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
                 continue;
             int rc;
             if (b == 1) {
+                nvn_bank_kind = 1;
                 rc = nvn_draw_c1_bank(r, &r->st->consts[s], &bi[n]);
             } else if (b == 2) {
+                nvn_bank_kind = 2;
                 rc = bank_of(r, r->st->bank2_host[s], NVN_BANK2_BYTES, &bi[n]);
             } else if (b == 0) {
                 uint8_t c0[NVN_GFX_C0_BYTES];
@@ -1645,6 +1647,7 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
                     memcpy(c0 + MESH_FIRST_TASK_OFFSET, &first_task, 4);
                 for (uint32_t k = 0; k < NVN_STORAGE_SLOTS && s != NVN_STAGE_COMPUTE; k++)
                     nvn_mirror_written(r->st->gstorage[s][k].addr, r->st->gstorage[s][k].size);
+                nvn_bank_kind = 0;
                 rc = bank_of(r, c0, sizeof c0, &bi[n]);
             } else {
                 rc = nvn_vk_stop(r, "program %s reads driver constant bank c[%u], which the layer does not fill yet",
@@ -1665,6 +1668,7 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
             if (!(mods[s]->user & (1u << b)))
                 continue;
             if (b == PUSH_BINDING) {
+                nvn_bank_kind = 4;
                 int trc = bank_of(r, r->st->gfx_push[0], NVN_PUSH_BYTES, &bi[n]);
                 if (trc != RL_OK)
                     return trc;
@@ -1685,6 +1689,7 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
                                       "uniform buffer limit leaves each mesh pass",
                                    mods[s]->key, s, b + 3, d.mesh_ubos);
             uint64_t addr = r->st->ubo[s][b].addr, size = r->st->ubo[s][b].size;
+            nvn_bank_kind = 3;
             int rc = nvn_ubo_bind(r, s, b, addr, size, &bi[n]);
             if (rc != RL_OK)
                 return rc;
