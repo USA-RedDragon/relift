@@ -314,6 +314,8 @@ typedef struct nvn_vkdev {
     uint32_t max_compute_shared;
     /** @brief VkPhysicalDeviceLimits::minStorageBufferOffsetAlignment. */
     uint64_t storage_align;
+    /** @brief VkPhysicalDeviceLimits::minUniformBufferOffsetAlignment. */
+    uint64_t uniform_align;
     /** @brief vkCmdDrawMeshTasksEXT (loaded with the device when the extension is on). */
     void (*draw_mesh_tasks)(VkCommandBuffer, uint32_t, uint32_t, uint32_t);
     /** @brief VK_EXT_transform_feedback's transformFeedback is on, with its commands (nvn_xfb.c). */
@@ -1429,6 +1431,14 @@ int nvn_vk_cmd(replay *r, const nvn_cmd *e);
  * stop.
  */
 int nvn_draw_render_enabled(replay *r, bool *run);
+/**
+ * @brief The descriptor of driver bank c[1] (a program's compiler constants k): the pool's own buffer when the bytes lie
+ * in imported guest memory at an offset the device binds, read by the GPU in stream order with no wait; else a copy
+ * of the bytes made after every batch that may write them finished. RELIFT_NVN_C1_DIRECT=0 always copies.
+ */
+int nvn_draw_c1_bank(replay *r, const nvn_consts *k, VkDescriptorBufferInfo *bi);
+/** @brief Driver bank c[1] binds since the start: from the pool's own buffer, and copied. */
+void nvn_draw_c1_counts(uint64_t *direct, uint64_t *copied);
 /** @brief NVNdrawPrimitive values a draw takes: triangles, triangle strip, triangle fan and patches. */
 enum { NVN_DRAW_TRIANGLES = 4, NVN_DRAW_TRIANGLE_STRIP = 5, NVN_DRAW_TRIANGLE_FAN = 6, NVN_DRAW_PATCHES = 14 };
 /**
