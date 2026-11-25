@@ -604,6 +604,12 @@ bool nvn_shader_key(const uint8_t *mem, uint64_t code, char key[65], uint64_t *l
  */
 extern uint64_t nvn_texset_gen;
 void nvn_texset_touch(void);
+/**
+ * @brief Moves with what decides a texture id's validity (registrations, objects made or freed, host images freed),
+ * and moves nvn_texset_gen too (RELIFT_NVN_ID_VALID).
+ */
+extern uint64_t nvn_valid_gen;
+void nvn_valid_touch(void);
 /** @brief RELIFT_NVN_STAGE_MEMO: draws reuse a stage's program key and module while its bytes are unchanged. */
 bool nvn_stage_memo_on(void);
 /** @brief Records the program at code in the shader folder unless the table has it; its key goes to key. False when it has no end. */
