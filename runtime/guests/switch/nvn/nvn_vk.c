@@ -6561,7 +6561,7 @@ static struct {
  * @brief Instructions retired by the calling thread so far (a per-thread hardware counter, opened on first use), 0
  * where the host has none. Load on other cores does not move it, unlike wall or CPU time.
  */
-static uint64_t thread_instructions(void)
+uint64_t nvn_vk_thread_insns(void)
 {
 #if defined(__linux__) && !defined(__ANDROID__)
     static _Thread_local int fd = -2;
@@ -6742,6 +6742,7 @@ static void kind_report(double frames, double replay_ms)
                         (double)ns[k] / 1e6 / frames, (double)wt[k] / 1e6 / frames);
     rl_log(RL_LOG_INFO, "nvn", "instructions per present: %.2f M in replay, %.0f per command", (double)ks.insns / 1e6 / frames,
            tn ? (double)ks.insns / (double)tn : 0.0);
+    nvn_draw_phase_report(frames);
     uint64_t ws[4];
     nvn_texset_words_stats(ws);
     rl_log(RL_LOG_INFO, "nvn", "handle sources per present: %.1f read (%.1f indexed), %.1f words read, %.1f of them registered ids",
@@ -6970,11 +6971,58 @@ static void getter_count(const char *name)
     }
 }
 
+/**
+ * @brief RELIFT_NVN_GETTER_MEMO=1: a state getter's answer kept by its inputs. The driver's getter reads only the copy
+ * of the state object's bytes the layer puts on the stack and its arguments, so the same name, bytes and arguments
+ * give the same results: one compare instead of a guest call.
+ */
+typedef struct getter_memo {
+    const char *name;
+    uint32_t n, nargs, out_n;
+    uint64_t args[8], ret;
+    uint8_t blob[256];
+    uint32_t out[4];
+    __typeof__(((replay *)0)->fret) fret;
+} getter_memo;
+
+static bool getter_memo_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *v = getenv("RELIFT_NVN_GETTER_MEMO");
+        on = v && *v && strcmp(v, "0");
+    }
+    return on;
+}
+
+#define GETTER_MEMO_SLOTS 512u
+
 int nvn_vk_getter(replay *r, const char *name, const void *blob, size_t n, const uint64_t *args, unsigned nargs,
                   unsigned out_n, uint32_t *out, uint64_t *ret)
 {
     rl_ctx *c = r->c;
     getter_count(name);
+    static _Thread_local getter_memo *memo;
+    getter_memo *gm = NULL;
+    if (getter_memo_on() && n <= 256 && nargs <= 8 && out_n <= 4 &&
+        (memo || (memo = calloc(GETTER_MEMO_SLOTS, sizeof *memo)))) {
+        uint64_t h = (uint64_t)(uintptr_t)name * 0x9E3779B97F4A7C15ull;
+        const uint8_t *bb = blob;
+        for (size_t i = 0; i < n; i++)
+            h = (h ^ bb[i]) * 0x100000001b3ull;
+        for (unsigned i = 0; i < nargs; i++)
+            h = (h ^ args[i]) * 0x100000001b3ull;
+        gm = &memo[(h >> 32) & (GETTER_MEMO_SLOTS - 1)];
+        if (gm->name == name && gm->n == n && gm->nargs == nargs && gm->out_n == out_n && !memcmp(gm->blob, blob, n) &&
+            (!nargs || !memcmp(gm->args, args, nargs * sizeof *args))) {
+            if (out_n)
+                memcpy(out, gm->out, out_n == 1 ? 16u : 4u * out_n);
+            if (ret)
+                *ret = gm->ret;
+            memcpy(&r->fret, &gm->fret, sizeof r->fret);
+            return RL_OK;
+        }
+    }
     uint64_t sp = c->sp, base = (sp - 512) & ~15ull;
     uint64_t b = base, o = base + 256;
     if (n > 256 || out_n > 4)
@@ -6994,6 +7042,19 @@ int nvn_vk_getter(replay *r, const char *name, const void *blob, size_t n, const
         memcpy(out, r->mem + o, out_n == 1 ? 16u : 4u * out_n);
     if (rc == RL_OK)
         memcpy(&r->fret, &c->v[0], sizeof r->fret);
+    if (rc == RL_OK && gm) {
+        gm->name = name;
+        gm->n = (uint32_t)n;
+        gm->nargs = nargs;
+        gm->out_n = out_n;
+        memcpy(gm->blob, blob, n);
+        if (nargs)
+            memcpy(gm->args, args, nargs * sizeof *args);
+        if (out_n)
+            memcpy(gm->out, out, out_n == 1 ? 16u : 4u * out_n);
+        gm->ret = ret ? *ret : 0;
+        memcpy(&gm->fret, &r->fret, sizeof r->fret);
+    }
     return rc;
 }
 
@@ -7565,12 +7626,12 @@ int nvn_vk_run(rl_ctx *c, uint8_t *mem, uint64_t queue, const nvn_cmdset *s)
     thread_faults u0, u1;
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &c0);
     thread_rusage(&u0);
-    uint64_t i0 = kind_on() ? thread_instructions() : 0;
+    uint64_t i0 = kind_on() ? nvn_vk_thread_insns() : 0;
     int rc = nvn_sched_pump(&sched, &sched_ops, &done);
     if (rc == RL_OK && !nvn_vk_submit(&u->r))
         rc = nvn_vk_fatal(c, "the host device failed a submit");
     if (kind_on())
-        ks.insns += thread_instructions() - i0;
+        ks.insns += nvn_vk_thread_insns() - i0;
     tm.run_ns += (uint64_t)(now_ns() - t0);
     tm.replay_ns += (uint64_t)(now_ns() - t0);
     tm.replay_wait_ns += thr_wait_ns - w0;

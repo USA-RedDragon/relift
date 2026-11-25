@@ -1411,6 +1411,121 @@ static int constant_sets(replay *r, const VkDescriptorSetLayout *layouts_in, VkW
     return RL_OK;
 }
 
+/** @brief Phases of a draw for RELIFT_NVN_DRAW_PHASES. */
+enum { PH_MODULE, PH_TEX_SYNC, PH_TEX_BANK2, PH_TEX_SEPARATE, PH_TEX_USER, PH_TEXTURES, PH_LINK, PH_FIXED, PH_VERTEX_KEY, PH_PIPELINE, PH_MIRROR, PH_STREAMS, PH_BANKS, PH_STAGE, PH_RENDER, PH_RECORD, PH_N };
+static const char *const ph_names[PH_N] = { "programs", "registered sync", "bank 2 textures", "separate", "user textures", "handle sources+spec", "link", "fixed state", "vertex key",
+                                             "pipeline", "mirror sync", "vertex streams", "bank uploads", "descriptor sets", "writes+rendering", "vk record" };
+
+/** @brief Draw phase counts (RELIFT_NVN_DRAW_PHASES): instructions per phase, and draws whose inputs equal the previous draw's. */
+static struct {
+    int on;
+    uint64_t draws, insns[PH_N];
+    /** @brief Draws with the same programs, bank 2, constant bank bindings, vertex buffers, pipeline key, pipeline, sets. */
+    uint64_t same_code, same_bank2, same_ubo, same_vb, same_key, same_pipe, same_sets, same_all_in;
+    uint64_t code[5];
+    uint8_t bank2[5][NVN_BANK2_BYTES];
+    struct {
+        uint64_t addr, size;
+    } ubo[5][NVN_UBO_SLOTS], vb[NVN_VERTEX_BUFFERS];
+    pipe_key key;
+    VkPipeline pipe;
+    VkDescriptorSet sets[3];
+    uint64_t t;
+    /** @brief Handle-source reads, and those whose words equal the last read of the same program record. */
+    uint64_t hs_reads, hs_same, hs_last[1024];
+    /** @brief Per stage and constant bank slot: draws whose binding equals the previous draw's. */
+    uint64_t ubo_same[5][NVN_UBO_SLOTS], ubo_used[5][NVN_UBO_SLOTS];
+} ph = { .on = -1 };
+
+static bool ph_on(void)
+{
+    if (__builtin_expect(ph.on < 0, 0)) {
+        const char *v = getenv("RELIFT_NVN_DRAW_PHASES");
+        ph.on = v && *v && strcmp(v, "0");
+    }
+    return ph.on;
+}
+
+static void ph_mark(uint32_t p)
+{
+    uint64_t now = nvn_vk_thread_insns();
+    ph.insns[p] += now - ph.t;
+    ph.t = now;
+}
+
+/** @brief Compares a draw's inputs with the previous draw's and keeps them. */
+static void ph_inputs(const nvn_gfx *st, const pipe_key *k, VkPipeline p, const VkDescriptorSet *sets)
+{
+    ph.draws++;
+    bool code = !memcmp(ph.code, st->code, sizeof ph.code);
+    bool b2 = !memcmp(ph.bank2, st->bank2, sizeof ph.bank2);
+    bool ubo = true, vb = true;
+    for (uint32_t s = 0; s < 5; s++)
+        for (uint32_t i = 0; i < NVN_UBO_SLOTS; i++) {
+            bool same = ph.ubo[s][i].addr == st->ubo[s][i].addr && ph.ubo[s][i].size == st->ubo[s][i].size;
+            ubo &= same;
+            ph.ubo_used[s][i] += st->ubo[s][i].addr != 0;
+            ph.ubo_same[s][i] += same && st->ubo[s][i].addr;
+            ph.ubo[s][i].addr = st->ubo[s][i].addr;
+            ph.ubo[s][i].size = st->ubo[s][i].size;
+        }
+    for (uint32_t i = 0; i < NVN_VERTEX_BUFFERS; i++) {
+        vb &= ph.vb[i].addr == st->vb[i].addr && ph.vb[i].size == st->vb[i].size;
+        ph.vb[i].addr = st->vb[i].addr;
+        ph.vb[i].size = st->vb[i].size;
+    }
+    bool key = !memcmp(&ph.key, k, sizeof *k), pipe = ph.pipe == p, ss = !memcmp(ph.sets, sets, sizeof ph.sets);
+    ph.same_code += code;
+    ph.same_bank2 += b2;
+    ph.same_ubo += ubo;
+    ph.same_vb += vb;
+    ph.same_key += key;
+    ph.same_pipe += pipe;
+    ph.same_sets += ss;
+    ph.same_all_in += code && b2 && ubo && vb;
+    memcpy(ph.code, st->code, sizeof ph.code);
+    memcpy(ph.bank2, st->bank2, sizeof ph.bank2);
+    ph.key = *k;
+    ph.pipe = p;
+    memcpy(ph.sets, sets, sizeof ph.sets);
+}
+
+void nvn_draw_phase_report(double frames)
+{
+    if (!ph_on() || !ph.draws)
+        return;
+    char line[700];
+    int n = 0;
+    uint64_t total = 0;
+    for (uint32_t p = 0; p < PH_N; p++)
+        total += ph.insns[p];
+    for (uint32_t p = 0; p < PH_N; p++)
+        n += snprintf(line + n, sizeof line - (size_t)n, " %s %.0f;", ph_names[p], (double)ph.insns[p] / (double)ph.draws);
+    rl_log(RL_LOG_INFO, "nvn", "draw phases: %.1f draws per present, %.0f instructions per draw:%s", (double)ph.draws / frames,
+           (double)total / (double)ph.draws, line);
+    double dn = (double)ph.draws / 100.0;
+    rl_log(RL_LOG_INFO, "nvn",
+           "draw inputs equal to the previous draw's (%% of draws): programs %.1f, bank 2 %.1f, constant bank bindings %.1f, "
+           "vertex buffers %.1f, all four %.1f; outputs: pipeline key %.1f, pipeline %.1f, descriptor sets %.1f",
+           ph.same_code / dn, ph.same_bank2 / dn, ph.same_ubo / dn, ph.same_vb / dn, ph.same_all_in / dn, ph.same_key / dn,
+           ph.same_pipe / dn, ph.same_sets / dn);
+    char ul[600];
+    int un = 0;
+    for (uint32_t s = 0; s < 5; s++)
+        for (uint32_t i = 0; i < NVN_UBO_SLOTS; i++)
+            if (ph.ubo_used[s][i] && un < (int)sizeof ul - 40)
+                un += snprintf(ul + un, sizeof ul - (size_t)un, " s%u c[%u] %.0f%% bound, %.0f%% same;", s, i + 3,
+                               ph.ubo_used[s][i] / dn, 100.0 * (double)ph.ubo_same[s][i] / (double)ph.ubo_used[s][i]);
+    rl_log(RL_LOG_INFO, "nvn", "draw constant banks:%s handle sources %.1f per draw, %.1f%% equal to the last read", ul,
+           (double)ph.hs_reads / (double)ph.draws, ph.hs_reads ? 100.0 * (double)ph.hs_same / (double)ph.hs_reads : 0.0);
+    memset(ph.ubo_same, 0, sizeof ph.ubo_same);
+    memset(ph.ubo_used, 0, sizeof ph.ubo_used);
+    ph.hs_reads = ph.hs_same = 0;
+    ph.draws = ph.same_code = ph.same_bank2 = ph.same_ubo = ph.same_vb = ph.same_key = ph.same_pipe = ph.same_sets =
+        ph.same_all_in = 0;
+    memset(ph.insns, 0, sizeof ph.insns);
+}
+
 /**
  * @brief Writes the constant banks the bound modules read into descriptor sets,
  * the ones an earlier draw of the batch made with the same writes or new ones, as
@@ -1538,6 +1653,8 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
     }
     if (g.flushes != flushes)
         return RL_OK;
+    if (ph.on > 0)
+        ph_mark(PH_BANKS);
     return constant_sets(r, layouts_in, wr, which, n, sets);
 }
 
@@ -1645,6 +1762,33 @@ static int bind_user_textures(replay *r, const module *m, uint32_t s, uint32_t *
  * words of the banks they are loaded from, read as the guest left them, not as the layer rewrote bound handles in its
  * copies. bank0 (compute's driver table, size0 bytes) stands in for c[0]; draws have none.
  */
+/**
+ * @brief RELIFT_NVN_HANDLE_MERGE=1: an indexed handle source binds every handle from its offset to the end of its bank,
+ * so one of the same bank at a lower offset already binds all of it: such a source is skipped.
+ */
+static bool handle_merge_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *v = getenv("RELIFT_NVN_HANDLE_MERGE");
+        on = v && *v && strcmp(v, "0");
+    }
+    return on;
+}
+
+/** @brief Whether record i of m (an indexed handle source) lies inside another indexed source of its bank (handle_merge_on). */
+static bool indexed_covered(const module *m, uint32_t i)
+{
+    const nvn_iface_rec *h = &m->recs[i];
+    for (uint32_t j = 0; j < m->nrecs; j++) {
+        const nvn_iface_rec *o = &m->recs[j];
+        if (j != i && o->kind == NVN_IFACE_HANDLE_SOURCE && o->spec && o->bank == h->bank &&
+            (o->offset < h->offset || (o->offset == h->offset && j < i)))
+            return true;
+    }
+    return false;
+}
+
 static int bind_handle_sources(replay *r, const module *m, uint32_t s, const uint8_t *bank0, uint32_t size0)
 {
     nvn_gfx *st = r->st;
@@ -1670,6 +1814,23 @@ static int bind_handle_sources(replay *r, const module *m, uint32_t s, const uin
             size = ubo > UBO_BYTES ? UBO_BYTES : (uint32_t)ubo;
         } else {
             return nvn_vk_stop(r, "program %s loads a texture handle from c[%u][0x%x]", m->key, h->bank, h->offset);
+        }
+        if (h->spec && handle_merge_on() && indexed_covered(m, i))
+            continue;
+        if (ph.on > 0) {
+            uint64_t hh = 0x9e37;
+            for (uint32_t o = h->offset; o + 4 <= size; o += 4) {
+                uint32_t w;
+                memcpy(&w, bytes + o, 4);
+                hh = (hh ^ w) * 0x100000001b3ull;
+                if (!h->spec)
+                    break;
+            }
+            uint32_t at = (uint32_t)((uintptr_t)m >> 4) * 31u + i;
+            at &= 1023u;
+            ph.hs_reads++;
+            ph.hs_same += ph.hs_last[at] == hh;
+            ph.hs_last[at] = hh;
         }
         int rc = nvn_texset_bind_words(r, bytes, size, h->offset, h->spec != 0);
         if (rc != RL_OK)
@@ -1786,6 +1947,8 @@ VkBuffer nvn_draw_pool_span(uint64_t addr, uint64_t n, uint64_t align, VkDeviceS
 /** @brief Puts a draw's vertices, indices and constant banks into the batch being recorded (an nvn_vk_stage step). */
 static int stage_draw(replay *r, void *arg)
 {
+    if (ph.on > 0)
+        ph_mark(PH_MIRROR);
     draw_data *dd = arg;
     const pipe_key *kp = dd->k;
     const nvn_gfx *st = r->st;
@@ -1907,6 +2070,8 @@ static int stage_draw(replay *r, void *arg)
                 return nvn_vk_stop(r, "the upload arena is full");
         }
     }
+    if (ph.on > 0)
+        ph_mark(PH_STREAMS);
     return write_constants(r, dd->mods, 0, d.set_layout, dd->sets);
 }
 
@@ -2075,6 +2240,8 @@ static int prepare_stage(replay *r, pipe_key *k, module **mods, uint32_t s, uint
         return RL_OK;
     if (!(mods[s] = s == 2 ? geometry_of(r, st->code[s], mode) : module_of(r, st->code[s], (int)s)))
         return RL_PENDING;
+    if (ph.on > 0)
+        ph_mark(PH_MODULE);
     if (mods[s]->user >> USER_BINDINGS)
         return nvn_vk_stop(r, "program %s reads constant bank c[%d], past the %u user banks the layer binds", mods[s]->key,
                            3 + __builtin_ctz(mods[s]->user >> USER_BINDINGS) + (int)USER_BINDINGS, USER_BINDINGS);
@@ -2085,23 +2252,33 @@ static int prepare_stage(replay *r, pipe_key *k, module **mods, uint32_t s, uint
         if (src != RL_OK)
             return src;
     }
+    if (ph.on > 0)
+        ph_mark(PH_TEX_SYNC);
     memcpy(st->bank2_host[s], st->bank2[s], NVN_BANK2_BYTES);
     int trc = bind_textures(r, mods[s], 2, st->bank2_host[s], NVN_BANK2_BYTES, &k->nspec[s], k->spec_map[s], k->spec[s],
                             NVN_BANK2_IMAGES, NVN_BANK2_IMAGES + 8u * NVN_IMAGE_SLOTS);
     if (trc != RL_OK)
         return trc;
+    if (ph.on > 0)
+        ph_mark(PH_TEX_BANK2);
     if (mods[s]->driver & 1u << 2)
         trc = nvn_separate_handles(r, s);
     if (trc != RL_OK)
         return trc;
+    if (ph.on > 0)
+        ph_mark(PH_TEX_SEPARATE);
     trc = bind_user_textures(r, mods[s], s, &k->nspec[s], k->spec_map[s], k->spec[s]);
     if (trc != RL_OK)
         return trc;
+    if (ph.on > 0)
+        ph_mark(PH_TEX_USER);
     trc = bind_handle_sources(r, mods[s], s, NULL, 0);
     if (trc != RL_OK)
         return trc;
     nvn_spec_sort(&k->nspec[s], k->spec_map[s], k->spec[s]);
     k->mods[s] = mods[s]->id;
+    if (ph.on > 0)
+        ph_mark(PH_TEXTURES);
     return RL_OK;
 }
 
@@ -2198,6 +2375,66 @@ static void trace_report(const replay *r, const char *key, uint32_t stage, uint3
 /** @brief Bytes of the GPU trace buffer: a region for each stage (vertex 0 to mesh 7), programs of up to 16383 instructions. */
 #define TRACE_BUF_BYTES (4u * NVN_STAGES * TRACE_STAGE_WORDS)
 
+/**
+ * @brief RELIFT_NVN_STATE_MEMO=1: the pipeline key fixed_state, a2c_spec and vertex_state make, and the vertex scale
+ * masks, kept by everything they read: the key as the programs left it, the vertex and fragment modules, and the draw
+ * state those three read (render targets, the state objects' bytes, vertex attribute and stream state, the fixed
+ * function scalars and the shading rate state, compared whole). The device's capabilities and origin and depth modes
+ * are fixed for a run. A draw whose inputs equal a kept entry takes its key without the getter calls.
+ */
+typedef struct state_memo {
+    bool valid;
+    const module *vs, *fs;
+    uint32_t ncolor;
+    rt color[MAX_RT], depth;
+    uint8_t mid[offsetof(nvn_gfx, counter_acc) - offsetof(nvn_gfx, nattribs)];
+    uint8_t tail[offsetof(nvn_gfx, xfb) - offsetof(nvn_gfx, depth_clamp)];
+    pipe_key before, after;
+    uint32_t scaled_unsigned, scaled_signed;
+} state_memo;
+
+static bool state_memo_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *v = getenv("RELIFT_NVN_STATE_MEMO");
+        on = v && *v && strcmp(v, "0");
+    }
+    return on;
+}
+
+#define STATE_MEMO_WAYS 8u
+
+/** @brief The memo entry for these inputs (valid when they matched one), or a slot to fill; NULL when the memo is off. */
+static state_memo *state_memo_find(const nvn_gfx *st, const pipe_key *k, module *const *mods)
+{
+    if (!state_memo_on())
+        return NULL;
+    static _Thread_local state_memo *ways;
+    static _Thread_local uint32_t next;
+    if (!ways && !(ways = calloc(STATE_MEMO_WAYS, sizeof *ways)))
+        return NULL;
+    for (uint32_t i = 0; i < STATE_MEMO_WAYS; i++) {
+        state_memo *m = &ways[i];
+        if (m->valid && m->vs == mods[0] && m->fs == mods[1] && m->ncolor == st->ncolor &&
+            !memcmp(m->color, st->color, sizeof m->color) && !memcmp(&m->depth, &st->depth, sizeof m->depth) &&
+            !memcmp(m->mid, &st->nattribs, sizeof m->mid) && !memcmp(m->tail, &st->depth_clamp, sizeof m->tail) &&
+            !memcmp(&m->before, k, sizeof *k))
+            return m;
+    }
+    state_memo *m = &ways[next++ % STATE_MEMO_WAYS];
+    m->valid = false;
+    m->vs = mods[0];
+    m->fs = mods[1];
+    m->ncolor = st->ncolor;
+    memcpy(m->color, st->color, sizeof m->color);
+    m->depth = st->depth;
+    memcpy(m->mid, &st->nattribs, sizeof m->mid);
+    memcpy(m->tail, &st->depth_clamp, sizeof m->tail);
+    m->before = *k;
+    return m;
+}
+
 /** @brief A draw: mode, then indexed (index type, index address, base vertex) or not (first vertex), and count. */
 static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t iaddr, int32_t base, uint32_t first,
                 uint32_t count)
@@ -2212,6 +2449,8 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     if (!nvn_geometry_mode_draws(st->geometry_mode, false))
         return nvn_vk_stop(r, "a vertex draw in geometry processing mode %u, which runs the mesh pipeline",
                            st->geometry_mode);
+    if (ph_on())
+        ph.t = nvn_vk_thread_insns();
     memset(st->ubo_patched, 0, sizeof st->ubo_patched);
     if (!layouts())
         return nvn_vk_stop(r, "cannot make the pipeline layout");
@@ -2262,13 +2501,34 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
         .alpha_ref = st->alpha_ref,
         .written_pages = nvn_mirror_written_pages_address(),
     };
-    rc = fixed_state(r, &k);
-    if (rc == RL_OK)
-        rc = a2c_spec(r, mods[1], &k);
-    if (rc == RL_OK)
-        rc = vertex_state(r, mods[0], &k, &fp);
-    if (rc != RL_OK)
-        return rc;
+    if (ph.on > 0)
+        ph_mark(PH_LINK);
+    state_memo *sm = state_memo_find(st, &k, mods);
+    if (sm && sm->valid) {
+        k = sm->after;
+        fp.scaled_unsigned = sm->scaled_unsigned;
+        fp.scaled_signed = sm->scaled_signed;
+        if (ph.on > 0)
+            ph_mark(PH_FIXED);
+    } else {
+        rc = fixed_state(r, &k);
+        if (ph.on > 0)
+            ph_mark(PH_FIXED);
+        if (rc == RL_OK)
+            rc = a2c_spec(r, mods[1], &k);
+        if (rc == RL_OK)
+            rc = vertex_state(r, mods[0], &k, &fp);
+        if (rc != RL_OK)
+            return rc;
+        if (sm) {
+            sm->after = k;
+            sm->scaled_unsigned = fp.scaled_unsigned;
+            sm->scaled_signed = fp.scaled_signed;
+            sm->valid = true;
+        }
+    }
+    if (ph.on > 0)
+        ph_mark(PH_VERTEX_KEY);
     k.capture_stats = g.pipe_exec && nvn_pipe_stats_wants(mods[1] ? mods[1]->key : NULL);
     VkPipeline p = nvn_pipe_graphics(&k);
     if (k.capture_stats)
@@ -2301,8 +2561,12 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
         memset(d.tbuf.map, 0, 4u * trace_words);
     draw_data dd = { .k = &k, .mods = mods, .indexed = indexed, .itype = itype, .first = first, .count = count,
                      .base = base, .iaddr = iaddr };
+    if (ph.on > 0)
+        ph_mark(PH_PIPELINE);
     if ((rc = nvn_vk_stage(r, stage_draw, &dd, "a draw")) != RL_OK)
         return rc;
+    if (ph.on > 0)
+        ph_mark(PH_STAGE);
     if ((rc = mark_stage_writes(r, st, mods, 0, 4)) != RL_OK)
         return rc;
     nvn_xfb_draw xd;
@@ -2316,6 +2580,8 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
         return nvn_vk_stop(r, "draw without render targets (%u color, first %p, depth %p)", st->ncolor,
                            st->ncolor ? (void *)st->color[0].v : NULL, (void *)st->depth.v);
     uint32_t counted = nvn_counters_begin(st, mods[2] != NULL, mods[3] != NULL || mods[4] != NULL);
+    if (ph.on > 0)
+        ph_mark(PH_RENDER);
     nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, p);
     nvn_pipe_set_dynamic(g.cb, &k);
     if (k.shading_rate)
@@ -2363,6 +2629,10 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
         for (uint32_t s = 0; s < 5; s++)
             tc.keys[s] = mods[s] ? mods[s]->key : NULL;
         nvn_trace_end(r, &tc);
+    }
+    if (ph.on > 0) {
+        ph_mark(PH_RECORD);
+        ph_inputs(st, &k, p, dd.sets);
     }
     return RL_OK;
 }
