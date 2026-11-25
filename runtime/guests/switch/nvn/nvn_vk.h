@@ -941,7 +941,11 @@ void nvn_vk_hold_next_submit(VkSemaphore sem, uint64_t value);
  * guest buffer, a uniform update or a texture write-back into a pool): until it finished, replay waits for it before
  * reading guest memory (nvn_lock).
  */
-void nvn_vk_mark_write(void);
+void nvn_vk_mark_write_at(const char *file, int line);
+/** @brief Marks the batch being recorded as one that may write any guest memory, noting the call site. */
+#define nvn_vk_mark_write() nvn_vk_mark_write_at(__FILE__, __LINE__)
+/** @brief Logs, per present, the call sites that made a batch one that may write anywhere, then starts over. */
+void nvn_vk_mark_sites_report(double frames);
 /** @brief For nvn_vk_ring_check: records a timestamp report (type 0) as the batch's last command, into a scratch address. */
 int nvn_counters_stamp_check(replay *r);
 /** @brief Marks guest bytes [guest, guest + size) as ones the batch being recorded may write (a storage buffer a storing program has bound, a uniform update into a pool). */
