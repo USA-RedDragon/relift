@@ -93,6 +93,12 @@ void nvn_watch_objects(void);
 uint64_t nvn_watch_rearm_calls(void);
 /** @brief The whole host pages inside [addr, addr + size), and how many of them nvn_watch_cpu_after counts as written. */
 void nvn_watch_cpu_pages(uint64_t addr, uint64_t size, uint64_t since, uint64_t *pages, uint64_t *written);
+/**
+ * @brief The ranges written since *cursor (CPU faults, releases, GPU writes), up to max into out; moves *cursor on.
+ * UINT32_MAX when some were lost (the log wrapped, more than max, or the guest map changed since *map_gen): the
+ * reader must then treat every watch as possibly written. Start with *cursor and *map_gen 0.
+ */
+uint32_t nvn_watch_log_read(uint64_t *cursor, uint64_t *map_gen, uint64_t (*out)[2], uint32_t max);
 /** @brief Number of faults the hook turned into stamps, and watches started, for the layer's stats. */
 void nvn_watch_stats(uint64_t *faults, uint64_t *starts);
 /** @brief Running counts: protection calls of the write tracking by the layer's threads, by guest threads, and faults. */
