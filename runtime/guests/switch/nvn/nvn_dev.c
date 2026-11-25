@@ -435,59 +435,84 @@ bool nvn_gpu_mapped(uint64_t gpu, uint64_t size)
  * @brief The span of the last guest buffer lookup on this thread and the spans' generation then: lookups come in runs
  * on one pool, so the span is checked first and the list is scanned only on a miss. g_pools.lock held for reading.
  */
-static __thread uint32_t last_span;
-static __thread uint64_t last_span_gen;
-/** @brief For the generation in apart_gen (plus one): whether no two spans with a buffer share a guest byte. */
-static __thread uint64_t apart_gen;
-static __thread bool apart;
+/**
+ * @brief This thread's index of the spans with a buffer, sorted by guest address, for the generation in idx_gen (plus
+ * one), and the longest of them: a lookup searches it instead of scanning every span. g_pools.lock held for reading.
+ */
+static __thread struct {
+    uint64_t gen, longest;
+    uint32_t n, cap;
+    uint64_t *memory;
+    uint32_t *at;
+} idx;
 
-static int by_memory(const void *a, const void *b)
+/** @brief Sorts idx by guest address (an insertion sort over the mostly sorted spans, ties by list position). */
+static bool index_spans(void)
 {
-    uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
-    return x < y ? -1 : x > y;
+    if (idx.gen == g_pools.gen + 1)
+        return true;
+    if (idx.cap < g_pools.n) {
+        uint32_t cap = g_pools.n + 64;
+        uint64_t *m = realloc(idx.memory, sizeof *m * cap);
+        if (m)
+            idx.memory = m;
+        uint32_t *t = m ? realloc(idx.at, sizeof *t * cap) : NULL;
+        if (!t)
+            return false;
+        idx.at = t;
+        idx.cap = cap;
+    }
+    idx.n = 0;
+    idx.longest = 0;
+    for (uint32_t i = 0; i < g_pools.n; i++) {
+        const struct pool_span *p = &g_pools.v[i];
+        if (!p->buf)
+            continue;
+        uint32_t k = idx.n++;
+        while (k && idx.memory[k - 1] > p->memory) {
+            idx.memory[k] = idx.memory[k - 1];
+            idx.at[k] = idx.at[k - 1];
+            k--;
+        }
+        idx.memory[k] = p->memory;
+        idx.at[k] = i;
+        if (p->size > idx.longest)
+            idx.longest = p->size;
+    }
+    idx.gen = g_pools.gen + 1;
+    return true;
 }
 
 /**
- * @brief Whether the spans with a buffer cover no guest byte twice, so any span holding an address is the first one
- * the list gives (the one a scan returns). Worked out once per generation and thread. g_pools.lock held for reading.
+ * @brief The span with a buffer that holds guest (all size bytes of it when whole), the first in list order when
+ * spans overlap, as a scan of the list finds it: the candidates start at or below guest and within the longest span
+ * of it, found by a binary search.
  */
-static bool spans_apart(void)
-{
-    if (apart_gen == g_pools.gen + 1)
-        return apart;
-    uint64_t(*r)[2] = malloc(sizeof *r * (g_pools.n ? g_pools.n : 1));
-    uint32_t n = 0;
-    for (uint32_t i = 0; r && i < g_pools.n; i++)
-        if (g_pools.v[i].buf) {
-            r[n][0] = g_pools.v[i].memory;
-            r[n++][1] = g_pools.v[i].memory + g_pools.v[i].size;
-        }
-    if (r)
-        qsort(r, n, sizeof *r, by_memory);
-    apart = r != NULL;
-    for (uint32_t i = 1; apart && i < n; i++)
-        apart = r[i][0] >= r[i - 1][1];
-    free(r);
-    apart_gen = g_pools.gen + 1;
-    return apart;
-}
-
 static const struct pool_span *guest_span(uint64_t guest, uint64_t size, bool whole)
 {
-    if (last_span_gen == g_pools.gen + 1 && last_span < g_pools.n && spans_apart()) {
-        const struct pool_span *p = &g_pools.v[last_span];
-        if (p->buf && guest >= p->memory && (whole ? guest - p->memory + size <= p->size : guest - p->memory < p->size))
-            return p;
-    }
-    for (uint32_t i = 0; i < g_pools.n; i++) {
-        const struct pool_span *p = &g_pools.v[i];
-        if (p->buf && guest >= p->memory && (whole ? guest - p->memory + size <= p->size : guest - p->memory < p->size)) {
-            last_span = i;
-            last_span_gen = g_pools.gen + 1;
-            return p;
+    if (!index_spans()) {
+        for (uint32_t i = 0; i < g_pools.n; i++) {
+            const struct pool_span *p = &g_pools.v[i];
+            if (p->buf && guest >= p->memory && (whole ? guest - p->memory + size <= p->size : guest - p->memory < p->size))
+                return p;
         }
+        return NULL;
     }
-    return NULL;
+    uint32_t a = 0, b = idx.n;
+    while (a < b) {
+        uint32_t m = a + (b - a) / 2;
+        if (idx.memory[m] <= guest)
+            a = m + 1;
+        else
+            b = m;
+    }
+    uint32_t best = UINT32_MAX;
+    for (uint32_t k = a; k-- > 0 && guest - idx.memory[k] < idx.longest;) {
+        const struct pool_span *p = &g_pools.v[idx.at[k]];
+        if (idx.at[k] < best && (whole ? guest - p->memory + size <= p->size : guest - p->memory < p->size))
+            best = idx.at[k];
+    }
+    return best == UINT32_MAX ? NULL : &g_pools.v[best];
 }
 
 bool nvn_guest_buffer(uint64_t guest, uint64_t size, void **buf, uint64_t *off)
