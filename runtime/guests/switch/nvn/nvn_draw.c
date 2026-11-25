@@ -3274,6 +3274,7 @@ typedef struct dispatch_data {
  */
 static bool compute_base_span(const uint8_t *c0, uint32_t off, void **buf, uint64_t *boff, uint64_t *start, uint64_t *n)
 {
+    nvn_lookups[5]++;
     uint64_t gpu = rl_ld64(c0, off), o, before, rest;
     if (!gpu || !nvn_guest_buffer_rest(nvn_gpu_guest(gpu), buf, &o, &before, &rest))
         return false;
@@ -3702,6 +3703,7 @@ static void diff_begin(replay *r, const module *m, const uint32_t groups[3], VkB
 
 static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer ibuf, VkDeviceSize ioff)
 {
+    nvn_lookups[6]++;
     nvn_gfx *st = r->st;
     memset(st->ubo_patched, 0, sizeof st->ubo_patched);
     count_command();
