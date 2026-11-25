@@ -369,6 +369,8 @@ bool nvn_copy_pitch_of(uint32_t format, const nvn_region *rg, uint32_t row_strid
 bool nvn_tex_layout(nvn_tex_desc *d);
 /** @brief nvn_tex_layout with blocks block_h GOBs tall at level 0 (0: the driver's usual choice); 3D textures keep theirs. */
 bool nvn_tex_layout_block(nvn_tex_desc *d, uint32_t block_h);
+/** @brief nvn_tex_layout with the block height of a packaged texture's layout byte 0 (log2 block height in its low nibble). */
+bool nvn_tex_layout_packaged(nvn_tex_desc *d, uint8_t byte0);
 /**
  * @brief Whether a texture of d can be rendered to at level and layer: a
  * layer of an array or cube texture, or a depth slice of that level of a 3D

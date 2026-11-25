@@ -161,6 +161,19 @@ static void sample_grid(uint32_t samples, uint32_t *sx, uint32_t *sy)
 
 bool nvn_tex_layout(nvn_tex_desc *d) { return nvn_tex_layout_block(d, 0); }
 
+bool nvn_tex_layout_packaged(nvn_tex_desc *d, uint8_t byte0)
+{
+    /* byte 0 of an NVNpackagedTextureLayout: the low nibble is log2 of the block height in GOBs, the high nibble log2 of the
+     * block depth (3D). The hardware's largest block is 32 GOBs. The game's pre-tiled bytes follow exactly this block, which
+     * a storage size cannot tell: block heights of 1, 2 and 4 give one size for many shapes. */
+    uint32_t lh = byte0 & 15u;
+    if (lh > 5)
+        lh = 5;
+    if (!nvn_tex_layout_block(d, 1u << lh))
+        return false;
+    return true;
+}
+
 bool nvn_tex_layout_block(nvn_tex_desc *d, uint32_t block_h)
 {
     uint32_t bpb, bw, bh;

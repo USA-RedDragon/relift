@@ -2109,6 +2109,30 @@ TEST(nvn_a_three_layer_bc7_array_of_the_rock_size_lands_where_the_console_puts_i
     }
 }
 
+TEST(nvn_a_packaged_layout_byte_sets_the_block_height_the_size_cannot_tell)
+{
+    /* 217 block rows are 28 GOB rows: block heights 1, 2 and 4 all make 2,738,176 bytes a layer, 8 and 16 more */
+    uint64_t sizes[6];
+    for (uint32_t lh = 0; lh <= 5; lh++) {
+        nvn_tex_desc d = { .target = 4, .format = 77, .width = 3056, .height = 868, .depth = 3, .levels = 1 };
+        CHECK(nvn_tex_layout_packaged(&d, (uint8_t)lh));
+        CHECK_EQ(d.block_h, 1u << lh);
+        sizes[lh] = d.layer_stride;
+    }
+    CHECK_EQ(sizes[0], 2738176u);
+    CHECK_EQ(sizes[1], sizes[0]);
+    CHECK_EQ(sizes[2], sizes[0]);
+    CHECK(sizes[3] > sizes[0]);
+    /* the high nibble is the block depth: it does not change a 2D array's height, and a block over 32 GOBs is held to 32 */
+    nvn_tex_desc d = { .target = 4, .format = 77, .width = 3056, .height = 868, .depth = 3, .levels = 1 };
+    CHECK(nvn_tex_layout_packaged(&d, 0x2f));
+    CHECK_EQ(d.block_h, 32u);
+    /* the automatic choice (no packaged layout) is the tallest block with the driver's size: here 4, not the 1 the game used */
+    nvn_tex_desc a = { .target = 4, .format = 77, .width = 3056, .height = 868, .depth = 3, .levels = 1 };
+    CHECK(nvn_tex_layout_block(&a, 4));
+    CHECK_EQ(a.size, sizes[0] * 3);
+}
+
 TEST(nvn_gpu_texel_moves_match_the_cpu_layout_both_ways)
 {
     nvn_probes p;
