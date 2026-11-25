@@ -405,9 +405,12 @@ TEST(nvn_mirror_names_the_guest_ranges_its_readback_writes)
 
 /** @brief A thread standing in for the replay worker: holds the NVN lock for ms, retiring what a lock-free SyncWait waits for at each step when polling. */
 typedef struct lock_holder {
+    /** @brief The longest hold; with stop it is only a guard against a hang. */
     uint32_t ms;
     bool poll;
     volatile bool holding, released;
+    /** @brief Set by the test to end the hold early. */
+    volatile bool stop;
 } lock_holder;
 
 static void *hold_lock_main(void *arg)
@@ -415,7 +418,7 @@ static void *hold_lock_main(void *arg)
     lock_holder *h = arg;
     nvn_lock();
     h->holding = true;
-    for (uint32_t i = 0; i < h->ms; i++) {
+    for (uint32_t i = 0; i < h->ms && !h->stop; i++) {
         struct timespec ts = { 0, 1000000 };
         nanosleep(&ts, NULL);
         if (h->poll)
@@ -467,7 +470,7 @@ static int sync_retire_check(uint32_t hold_ms, bool poll)
     nvn_unlock();
     if (rc)
         return rc;
-    lock_holder h = { hold_ms, poll, false, false };
+    lock_holder h = { hold_ms, poll, false, false, false };
     pthread_t th;
     pthread_create(&th, NULL, hold_lock_main, &h);
     while (!h.holding)
@@ -510,14 +513,20 @@ TEST(nvn_a_lock_free_sync_wait_returns_when_the_device_finishes_while_the_replay
     uint64_t seq = nvn_vk_submitted() + 1;
     CHECK(nvn_vk_submit(&r));
     nvn_unlock();
-    lock_holder h = { 600, true, false, false };
+    /* The holder keeps the lock until the test has checked the wait returned (60 s only guards a hang), so a slow or
+     * shared GPU cannot make the hold end first. */
+    lock_holder h = { 60000, true, false, false, false };
     pthread_t th;
     pthread_create(&th, NULL, hold_lock_main, &h);
     while (!h.holding)
         sched_yield();
-    CHECK(nvn_vk_sync_retire(seq));
-    CHECK(nvn_vk_finished() >= seq);
-    CHECK(!h.released);
+    bool retired = nvn_vk_sync_retire(seq);
+    uint64_t finished = nvn_vk_finished();
+    bool released = h.released;
+    h.stop = true;
+    CHECK(retired);
+    CHECK(finished >= seq);
+    CHECK(!released);
     CHECK_EQ(((uint32_t *)out.map)[1023], 0x5a5a5a5au);
     pthread_join(th, NULL);
     nvn_lock();
