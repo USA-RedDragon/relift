@@ -2574,6 +2574,7 @@ static void fault_report(void)
     VkDeviceFaultVendorInfoEXT *v = calloc(n.vendorInfoCount + 1, sizeof *v);
     if (!a || !v) {
         free(a);
+        nvn_texset_touch();
         free(v);
         nvn_vk_lost_note(NULL, NULL, NULL, NULL, 0);
         return;
@@ -2611,6 +2612,7 @@ static void fault_report(void)
         nvn_vk_lost_note("the host gives no fault information", NULL, NULL, NULL, 0);
     }
     free(a);
+    nvn_texset_touch();
     free(v);
 }
 
@@ -3885,6 +3887,7 @@ static void image_free(vimg *v)
         VK(vkDestroyImage)(g.dev, v->image, NULL);
     if (v->memory)
         VK(vkFreeMemory)(g.dev, v->memory, NULL);
+    nvn_texset_touch();
     free(v);
 }
 
@@ -5164,6 +5167,7 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
     bool depth = aspect != VK_IMAGE_ASPECT_COLOR_BIT;
     VkFormatFeatureFlags ff = fp.optimalTilingFeatures;
     if (!(ff & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) {
+        nvn_texset_touch();
         free(v);
         nvn_vk_fatal(r->c, "texture 0x%llx: the host device cannot sample format %u (Vulkan %d)",
                        (unsigned long long)tex, d->format, (int)f);
@@ -6553,8 +6557,8 @@ static struct {
     uint64_t n[NVN_CMD_COUNT], ns[NVN_CMD_COUNT], wait[NVN_CMD_COUNT];
     /** @brief fence_wait_total when the current command began. */
     uint64_t cur_wait;
-    /** @brief Instructions the replay thread retired in nvn_vk_run's pumps and submits. */
-    uint64_t insns;
+    /** @brief Instructions the replay thread retired in nvn_vk_run's pumps and submits, and its L1D and LLC misses. */
+    uint64_t insns, l1d, llc;
 } ks = { .on = -1 };
 
 /**
@@ -6578,6 +6582,31 @@ uint64_t nvn_vk_thread_insns(void)
     return v;
 #else
     return 0;
+#endif
+}
+
+/**
+ * @brief The calling thread's L1 data cache read misses and last-level cache misses so far (out[0], out[1]), from
+ * per-thread hardware counters opened on first use; zeros where the host has none.
+ */
+void nvn_vk_thread_misses(uint64_t out[2])
+{
+    out[0] = out[1] = 0;
+#if defined(__linux__) && !defined(__ANDROID__)
+    static _Thread_local int fd[2] = { -2, -2 };
+    if (fd[0] == -2) {
+        struct perf_event_attr a = { .type = PERF_TYPE_HW_CACHE, .size = sizeof a,
+                                     .config = PERF_COUNT_HW_CACHE_L1D | PERF_COUNT_HW_CACHE_OP_READ << 8 |
+                                               PERF_COUNT_HW_CACHE_RESULT_MISS << 16,
+                                     .exclude_kernel = 1, .exclude_hv = 1 };
+        fd[0] = (int)syscall(SYS_perf_event_open, &a, 0, -1, -1, 0);
+        struct perf_event_attr b = { .type = PERF_TYPE_HARDWARE, .size = sizeof b, .config = PERF_COUNT_HW_CACHE_MISSES,
+                                     .exclude_kernel = 1, .exclude_hv = 1 };
+        fd[1] = (int)syscall(SYS_perf_event_open, &b, 0, -1, -1, 0);
+    }
+    for (int i = 0; i < 2; i++)
+        if (fd[i] >= 0 && read(fd[i], &out[i], sizeof out[i]) != (ssize_t)sizeof out[i])
+            out[i] = 0;
 #endif
 }
 
@@ -6740,8 +6769,11 @@ static void kind_report(double frames, double replay_ms)
         len += snprintf(line + len, sizeof line - (size_t)len, " %s %.0f x %.2f us (%.2f ms, wait %.2f)", kind_names[k],
                         (double)n[k] / frames, n[k] ? (double)(ns[k] - wt[k]) / 1e3 / (double)n[k] : 0.0,
                         (double)ns[k] / 1e6 / frames, (double)wt[k] / 1e6 / frames);
-    rl_log(RL_LOG_INFO, "nvn", "instructions per present: %.2f M in replay, %.0f per command", (double)ks.insns / 1e6 / frames,
-           tn ? (double)ks.insns / (double)tn : 0.0);
+    rl_log(RL_LOG_INFO, "nvn",
+           "instructions per present: %.2f M in replay, %.0f per command; L1D read misses %.0f K, LLC misses %.1f K per present",
+           (double)ks.insns / 1e6 / frames, tn ? (double)ks.insns / (double)tn : 0.0, (double)ks.l1d / 1e3 / frames,
+           (double)ks.llc / 1e3 / frames);
+    ks.l1d = ks.llc = 0;
     nvn_draw_phase_report(frames);
     uint64_t ws[4];
     nvn_texset_words_stats(ws);
@@ -7627,11 +7659,19 @@ int nvn_vk_run(rl_ctx *c, uint8_t *mem, uint64_t queue, const nvn_cmdset *s)
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &c0);
     thread_rusage(&u0);
     uint64_t i0 = kind_on() ? nvn_vk_thread_insns() : 0;
+    uint64_t m0[2] = { 0, 0 };
+    if (kind_on())
+        nvn_vk_thread_misses(m0);
     int rc = nvn_sched_pump(&sched, &sched_ops, &done);
     if (rc == RL_OK && !nvn_vk_submit(&u->r))
         rc = nvn_vk_fatal(c, "the host device failed a submit");
-    if (kind_on())
+    if (kind_on()) {
         ks.insns += nvn_vk_thread_insns() - i0;
+        uint64_t m1[2];
+        nvn_vk_thread_misses(m1);
+        ks.l1d += m1[0] - m0[0];
+        ks.llc += m1[1] - m0[1];
+    }
     tm.run_ns += (uint64_t)(now_ns() - t0);
     tm.replay_ns += (uint64_t)(now_ns() - t0);
     tm.replay_wait_ns += thr_wait_ns - w0;

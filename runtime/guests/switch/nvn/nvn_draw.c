@@ -1419,7 +1419,7 @@ static const char *const ph_names[PH_N] = { "programs", "registered sync", "bank
 /** @brief Draw phase counts (RELIFT_NVN_DRAW_PHASES): instructions per phase, and draws whose inputs equal the previous draw's. */
 static struct {
     int on;
-    uint64_t draws, insns[PH_N];
+    uint64_t draws, insns[PH_N], l1d[PH_N], llc[PH_N], m[2];
     /** @brief Draws with the same programs, bank 2, constant bank bindings, vertex buffers, pipeline key, pipeline, sets. */
     uint64_t same_code, same_bank2, same_ubo, same_vb, same_key, same_pipe, same_sets, same_all_in;
     uint64_t code[5];
@@ -1448,9 +1448,14 @@ static bool ph_on(void)
 
 static void ph_mark(uint32_t p)
 {
-    uint64_t now = nvn_vk_thread_insns();
+    uint64_t now = nvn_vk_thread_insns(), m[2];
+    nvn_vk_thread_misses(m);
     ph.insns[p] += now - ph.t;
+    ph.l1d[p] += m[0] - ph.m[0];
+    ph.llc[p] += m[1] - ph.m[1];
     ph.t = now;
+    ph.m[0] = m[0];
+    ph.m[1] = m[1];
 }
 
 /** @brief Compares a draw's inputs with the previous draw's and keeps them. */
@@ -1494,15 +1499,32 @@ void nvn_draw_phase_report(double frames)
 {
     if (!ph_on() || !ph.draws)
         return;
-    char line[700];
+    static bool sized;
+    if (!sized) {
+        sized = true;
+        rl_log(RL_LOG_INFO, "nvn", "draw state sizes: nvn_gfx %zu bytes, pipe_key %zu, module %zu",
+               sizeof(nvn_gfx), sizeof(pipe_key), sizeof(module));
+    }
+    char line[1400];
     int n = 0;
     uint64_t total = 0;
     for (uint32_t p = 0; p < PH_N; p++)
         total += ph.insns[p];
     for (uint32_t p = 0; p < PH_N; p++)
-        n += snprintf(line + n, sizeof line - (size_t)n, " %s %.0f;", ph_names[p], (double)ph.insns[p] / (double)ph.draws);
-    rl_log(RL_LOG_INFO, "nvn", "draw phases: %.1f draws per present, %.0f instructions per draw:%s", (double)ph.draws / frames,
-           (double)total / (double)ph.draws, line);
+        n += snprintf(line + n, sizeof line - (size_t)n, " %s %.0f/%.0f/%.1f;", ph_names[p], (double)ph.insns[p] / (double)ph.draws,
+                      (double)ph.l1d[p] / (double)ph.draws, (double)ph.llc[p] / (double)ph.draws);
+    uint64_t tl1 = 0, tll = 0;
+    for (uint32_t p = 0; p < PH_N; p++) {
+        tl1 += ph.l1d[p];
+        tll += ph.llc[p];
+    }
+    rl_log(RL_LOG_INFO, "nvn",
+           "draw phases: %.1f draws per present, per draw %.0f instructions, %.0f L1D read misses, %.1f LLC misses; "
+           "phase instructions/L1D/LLC:%s",
+           (double)ph.draws / frames, (double)total / (double)ph.draws, (double)tl1 / (double)ph.draws,
+           (double)tll / (double)ph.draws, line);
+    memset(ph.l1d, 0, sizeof ph.l1d);
+    memset(ph.llc, 0, sizeof ph.llc);
     double dn = (double)ph.draws / 100.0;
     rl_log(RL_LOG_INFO, "nvn",
            "draw inputs equal to the previous draw's (%% of draws): programs %.1f, bank 2 %.1f, constant bank bindings %.1f, "
@@ -1832,7 +1854,8 @@ static int bind_handle_sources(replay *r, const module *m, uint32_t s, const uin
             ph.hs_same += ph.hs_last[at] == hh;
             ph.hs_last[at] = hh;
         }
-        int rc = nvn_texset_bind_words(r, bytes, size, h->offset, h->spec != 0);
+        uint64_t key = ((uint64_t)(uintptr_t)m << 8) ^ ((uint64_t)i << 40) ^ ((uint64_t)s << 56) ^ h->bank;
+        int rc = nvn_texset_bind_words_keyed(r, key | 1, bytes, size, h->offset, h->spec != 0);
         if (rc != RL_OK)
             return rc;
     }
@@ -2449,8 +2472,10 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     if (!nvn_geometry_mode_draws(st->geometry_mode, false))
         return nvn_vk_stop(r, "a vertex draw in geometry processing mode %u, which runs the mesh pipeline",
                            st->geometry_mode);
-    if (ph_on())
+    if (ph_on()) {
         ph.t = nvn_vk_thread_insns();
+        nvn_vk_thread_misses(ph.m);
+    }
     memset(st->ubo_patched, 0, sizeof st->ubo_patched);
     if (!layouts())
         return nvn_vk_stop(r, "cannot make the pipeline layout");

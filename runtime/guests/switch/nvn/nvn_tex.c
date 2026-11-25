@@ -905,6 +905,7 @@ static uint64_t register_texture(rl_ctx *c, uint8_t *mem, bool image)
         return (uint64_t)rl_guest_fatal(c, "nvn", "out of memory registering texture %u", id);
     }
     reg.tex[id] = c->x[2];
+    nvn_texset_touch();
     reg.view[id][16] = c->x[3] != 0;
     if (c->x[3])
         memcpy(reg.view[id], mem + c->x[3], 16);
@@ -977,6 +978,7 @@ uint64_t nvnh_nvnSamplerPoolRegisterSampler(rl_ctx *c, uint8_t *mem)
         reg.nsampler = cap;
     }
     reg.sampler[id] = c->x[2];
+    nvn_texset_touch();
     note_pending(1, id);
     pthread_mutex_unlock(&reg_lock);
     return nvn_ret(c);

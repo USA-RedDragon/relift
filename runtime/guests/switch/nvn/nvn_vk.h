@@ -1309,10 +1309,15 @@ uint64_t nvn_vk_uploads(void);
  * a handle the program can sample and is left alone.
  */
 int nvn_texset_bind_words(replay *r, const uint8_t *bytes, uint32_t size, uint32_t offset, bool indexed);
+/** @brief nvn_texset_bind_words that keeps what it bound by key (the caller's handle source) for RELIFT_NVN_WORDS_MEMO. */
+int nvn_texset_bind_words_keyed(replay *r, uint64_t key, const uint8_t *bytes, uint32_t size, uint32_t offset,
+                                bool indexed);
 /** @brief Handle-source counts since the last call (calls, indexed calls, words read, registered ids among them), for RELIFT_NVN_KIND_STATS; resets them. */
 void nvn_texset_words_stats(uint64_t out[4]);
 /** @brief Instructions the calling thread retired so far (a per-thread hardware counter), 0 where the host has none. */
 uint64_t nvn_vk_thread_insns(void);
+/** @brief The calling thread's L1 data read misses and last-level cache misses so far (zeros where there are no counters). */
+void nvn_vk_thread_misses(uint64_t out[2]);
 /** @brief RELIFT_NVN_DRAW_PHASES=1: logs per present the instructions of each phase of a draw and how often its inputs changed. */
 void nvn_draw_phase_report(double frames);
 /** @brief Whether the view nv of image v names a format the host can give the image (no format change, or one of the same block footprint). */
