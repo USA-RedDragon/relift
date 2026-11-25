@@ -95,6 +95,36 @@ static void memrep_anywhere(const nvn_module *m)
  */
 #define FIXED_STAGES                                                                                                   \
     (VK_SHADER_STAGE_ALL_GRAPHICS | (g.draw_mesh_tasks ? VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT : 0))
+/** @brief RELIFT_NVN_MESH_WRITE_ALL=1: a mesh pass with any guest store may write anywhere (the path before). */
+static bool mesh_write_all(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_MESH_WRITE_ALL");
+        on = e && *e == '1';
+    }
+    return on;
+}
+
+/** @brief Mesh passes whose guest stores were bounded by their storage slots, since the start. */
+static uint64_t mesh_ranged;
+
+uint64_t nvn_draw_mesh_ranged(void) { return mesh_ranged; }
+
+void nvn_draw_mesh_mark_writes(const nvn_gfx *st, bool stores)
+{
+    if (stores && mesh_write_all()) {
+        nvn_vk_mark_write();
+    } else if (stores) {
+        static const uint32_t stages[3] = { NVN_STAGE_TASK, NVN_STAGE_MESH, 1 };
+        for (uint32_t k = 0; k < 3; k++)
+            for (uint32_t i = 0; i < NVN_STORAGE_SLOTS; i++)
+                if (st->gstorage[stages[k]][i].size)
+                    nvn_vk_mark_write_range(nvn_gpu_guest(st->gstorage[stages[k]][i].addr), st->gstorage[stages[k]][i].size);
+        mesh_ranged++;
+    }
+}
+
 /** @brief Programs that store through global addresses, by how often they made a batch one that may write anywhere. */
 static struct {
     const nvn_module *m[16];
@@ -2452,9 +2482,13 @@ static int draw_mesh_compute(replay *r, module *const *mods, pipe_key *k, const 
     module *scan_m = module_helper(r, "scan", mesh, NVN_STAGE_MESH), *vert = module_helper(r, "vertex", mesh, 0);
     if (!scan_m || !vert)
         return RL_PENDING;
-    if (mesh->stores_guest || (task && task->stores_guest) || scan_m->stores_guest || vert->stores_guest ||
-        (mods[1] && mods[1]->stores_guest))
-        nvn_vk_mark_write();
+    /* What the pass may write: a program storing through global addresses made its batch one that may write anywhere
+     * when it was looked up (program_of, module_helper); every other guest store goes through a storage buffer slot of
+     * the task, mesh or fragment stage (the helpers bind the mesh stage's), so the slots' ranges bound it.
+     * RELIFT_NVN_MESH_WRITE_ALL=1 marks the batch as writing anywhere for any store (the path before). */
+    bool mesh_stores = mesh->stores_guest || (task && task->stores_guest) || scan_m->stores_guest || vert->stores_guest ||
+                  (mods[1] && mods[1]->stores_guest);
+    nvn_draw_mesh_mark_writes(st, mesh_stores);
     if (vert->other_sets || scan_m->other_sets)
         return nvn_vk_stop(r, "a helper of mesh program %s uses a set the layer does not bind", mesh->key);
     for (uint32_t s = NVN_STAGE_TASK; s <= NVN_STAGE_MESH; s++)

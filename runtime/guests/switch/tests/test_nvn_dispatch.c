@@ -265,6 +265,48 @@ TEST(nvn_a_present_runs_at_a_replay_command_boundary_and_no_one_else_does)
     CHECK(nvn_vk_present_yields() > y0);
 }
 
+/**
+ * A mesh pass whose programs store only through storage slots makes its batch write those slots' ranges, not any
+ * guest memory: a read beside them leaves the batch open, a read inside one submits and waits for it.
+ */
+TEST(nvn_a_mesh_pass_storing_through_slots_writes_only_their_ranges)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, size = 4 * hp, pool = heap + 0x100;
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    if (gpu == at) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        printf("  skipped: no host Vulkan device imports the pool\n");
+        return;
+    }
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = t_mem();
+    nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    st.gstorage[NVN_STAGE_MESH][2].addr = gpu + 0x1000;
+    st.gstorage[NVN_STAGE_MESH][2].size = 0x100;
+    st.gstorage[1][0].addr = gpu + 0x3000;
+    st.gstorage[1][0].size = 0x40;
+    CHECK(nvn_vk_begin(&r));
+    uint64_t m0 = nvn_draw_mesh_ranged();
+    nvn_draw_mesh_mark_writes(&st, true);
+    CHECK_EQ(nvn_draw_mesh_ranged(), m0 + 1);
+    CHECK(!nvn_vk_unsettled(nvn_gpu_guest(gpu + 0x2000), 0x100));
+    CHECK(nvn_vk_unsettled(nvn_gpu_guest(gpu + 0x1080), 4));
+    CHECK(nvn_vk_unsettled(nvn_gpu_guest(gpu + 0x3020), 4));
+    CHECK(nvn_vk_reading_guest(nvn_gpu_guest(gpu + 0x2000), 0x100));
+    CHECK(nvn_vk_recording());
+    CHECK(nvn_vk_reading_guest(nvn_gpu_guest(gpu + 0x1080), 4));
+    CHECK(!nvn_vk_recording());
+    c->x[0] = pool;
+    nvnh_nvnMemoryPoolFinalize(c, t_mem());
+}
+
 /** Replay ms per 1000 commands drops the device waits, never goes below zero, and is 0 with no commands. */
 TEST(nvn_replay_per_1000_commands_drops_the_waits_and_clamps)
 {
