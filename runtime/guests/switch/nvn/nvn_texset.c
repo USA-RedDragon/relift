@@ -1018,6 +1018,7 @@ static int bind_unwritten(replay *r, uint32_t id, uint32_t sid, uint32_t *kind, 
  */
 static bool pool_live(uint32_t id, uint64_t tex)
 {
+    nvn_lookups[4]++;
     nvn_tex_desc d;
     if (!nvn_texture_desc(tex, &d))
         return false;

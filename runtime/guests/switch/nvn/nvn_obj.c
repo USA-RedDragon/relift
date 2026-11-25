@@ -148,8 +148,12 @@ nvn_obj *nvn_obj_publish(nvn_obj *o)
     return o;
 }
 
+/** @brief [DEBUG-lookup] calls per lookup kind (nvn_priv.h NVN_LK_*), for the kind line. */
+uint64_t nvn_lookups[8];
+
 nvn_obj *nvn_obj_get(uint64_t addr, uint32_t kind)
 {
+    nvn_lookups[0]++;
     nvn_obj *found = NULL;
     pthread_mutex_lock(&objs.lock);
     if (objs.cap) {
@@ -185,6 +189,7 @@ uint64_t nvn_obj_pools_removed(void) { return __atomic_load_n(&objs.pools_remove
 
 nvn_obj *nvn_obj_acquire(uint64_t addr, uint32_t kind)
 {
+    nvn_lookups[1]++;
     nvn_obj *found = NULL;
     pthread_mutex_lock(&objs.lock);
     if (objs.cap) {

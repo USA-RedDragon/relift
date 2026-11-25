@@ -350,6 +350,7 @@ static void pools_remove(uint64_t gpu, uint64_t size, void *buf)
 
 uint64_t nvn_gpu_guest(uint64_t gpu)
 {
+    nvn_lookups[2]++;
     uint64_t out = gpu;
     pthread_rwlock_rdlock(&g_pools.lock);
     uint32_t lo = 0, hi = g_pools.n;

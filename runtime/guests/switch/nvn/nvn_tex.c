@@ -925,6 +925,7 @@ static uint64_t register_texture(rl_ctx *c, uint8_t *mem, bool image)
 
 uint64_t nvn_tex_registered(uint32_t id, uint8_t view[16], bool *has_view, bool *image)
 {
+    nvn_lookups[3]++;
     pthread_mutex_lock(&reg_lock);
     uint64_t t = id < reg.ntex ? reg.tex[id] : 0;
     if (t) {

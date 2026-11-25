@@ -1543,6 +1543,8 @@ nvn_obj *nvn_obj_new(uint64_t addr, uint32_t kind, size_t size);
 nvn_obj *nvn_obj_publish(nvn_obj *o);
 /** @brief The object for the NVN object at addr, of kind (0: any kind), or NULL. */
 nvn_obj *nvn_obj_get(uint64_t addr, uint32_t kind);
+/** @brief [DEBUG-lookup] calls: obj_get, obj_acquire, gpu_guest, tex_registered, pool_live, compute_base_span, dispatches. */
+extern uint64_t nvn_lookups[8];
 /** @brief The serial of the object of kind at addr (see nvn_obj.serial), or 0 when there is none. */
 uint64_t nvn_obj_serial(uint64_t addr, uint32_t kind);
 /** @brief How many memory pools were removed so far (finalized, or replaced by an object made at their address). */

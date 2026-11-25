@@ -6956,6 +6956,12 @@ static void kind_report(double frames, double replay_ms)
     rl_log(RL_LOG_INFO, "nvn", "[DEBUG-placed] per present: %.1f stamp calls, %.0f pools visited, %.1f ranges stamped, %.0f KiB stamped",
            placed_stat[0] / frames, placed_stat[1] / frames, placed_stat[2] / frames, placed_stat[3] / 1024.0 / frames);
     memset(placed_stat, 0, sizeof placed_stat);
+    rl_log(RL_LOG_INFO, "nvn",
+           "[DEBUG-lookup] per present: obj_get %.0f, obj_acquire %.0f, gpu_guest %.0f, tex_registered %.0f, pool_live %.0f, "
+           "compute_base_span %.0f, dispatches %.0f",
+           nvn_lookups[0] / frames, nvn_lookups[1] / frames, nvn_lookups[2] / frames, nvn_lookups[3] / frames,
+           nvn_lookups[4] / frames, nvn_lookups[5] / frames, nvn_lookups[6] / frames);
+    memset(nvn_lookups, 0, sizeof nvn_lookups);
     rl_log(RL_LOG_INFO, "nvn", "[DEBUG-hash] bank KiB hashed per present: c0 %.0f, c1 %.0f, bank2 %.0f, user %.0f, push %.0f, other %.0f",
            bank_hash[0] / 1024.0 / frames, bank_hash[1] / 1024.0 / frames, bank_hash[2] / 1024.0 / frames,
            bank_hash[3] / 1024.0 / frames, bank_hash[4] / 1024.0 / frames, bank_hash[5] / 1024.0 / frames);
