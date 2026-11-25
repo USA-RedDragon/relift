@@ -368,12 +368,15 @@ void nvn_gate_enter(void)
     struct timespec until = { 0, 0 };
     bool timed = false;
     for (;;) {
+        /* The process's size is read before the free memory: what running compiles take between the two reads then
+         * lowers the free memory and is still counted as owed. Read the other way round, it was counted as taken
+         * (not owed) and as free at once, and one compile too many got in (the gate test failed 1 run in ~130). */
+        uint64_t rss = G.src.rss ? G.src.rss() : 0;
         uint64_t avail = G.src.avail ? G.src.avail() : 0;
         uint32_t may;
         if (!avail) {
             may = G.running < G.wanted;
         } else {
-            uint64_t rss = G.src.rss ? G.src.rss() : 0;
             uint64_t in_use = G.running && rss > G.idle_rss ? rss - G.idle_rss : 0;
             may = nvn_warm_gate_fit(avail, G.reserve, G.est, in_use, G.running, G.wanted);
         }
