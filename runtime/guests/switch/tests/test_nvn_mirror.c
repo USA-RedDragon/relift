@@ -14,6 +14,8 @@
 #include <relift/settings.h>
 
 #include <limits.h>
+#include <pthread.h>
+#include <time.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -399,6 +401,144 @@ TEST(nvn_mirror_names_the_guest_ranges_its_readback_writes)
     CHECK_EQ(g_noted.n, 0u);
     CHECK(nvn_vk_flush(&r));
     rl_settings_set("nvn.memory", "auto");
+}
+
+/** @brief A thread standing in for the replay worker: holds the NVN lock for ms, retiring what a lock-free SyncWait waits for at each step when polling. */
+typedef struct lock_holder {
+    uint32_t ms;
+    bool poll;
+    volatile bool holding, released;
+} lock_holder;
+
+static void *hold_lock_main(void *arg)
+{
+    lock_holder *h = arg;
+    nvn_lock();
+    h->holding = true;
+    for (uint32_t i = 0; i < h->ms; i++) {
+        struct timespec ts = { 0, 1000000 };
+        nanosleep(&ts, NULL);
+        if (h->poll)
+            nvn_vk_retire_poll();
+    }
+    h->released = true;
+    nvn_unlock();
+    return NULL;
+}
+
+/**
+ * @brief Submits a batch (its submit records the readback, and waits for it as a batch that copies mirrors back does) whose readback brings the mirror's bytes over stale guest bytes, starts a lock holder, and
+ * lets nvn_vk_sync_retire wait for the batch. Returns 0 when it returned with the readback applied (the guest bytes
+ * are the mirror's again) and with the holder still holding (poll) or already done (no poll); a step number when not.
+ */
+static int sync_retire_check(uint32_t hold_ms, bool poll)
+{
+    rl_ctx *c = t_boot(NULL);
+    if (rl_settings_set("nvn.memory", "mirror") != RL_SETTING_OK)
+        return 9;
+    if (!have_device() || !g.timeline_ok) {
+        rl_settings_set("nvn.memory", "auto");
+        return 0;
+    }
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp;
+    uint64_t size = 16 * hp, pool = heap + 0x100;
+    int rc = 0;
+    if (!nvn_pool_make(pool, at, size, 0))
+        return 1;
+    uint64_t gpu = nvn_pool_gpu(pool);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = t_mem();
+    nvn_lock();
+    uint8_t *bytes = t_mem() + at + 8 * hp;
+    if (!nvn_mirror_sync(&r, false) || !nvn_vk_begin(&r))
+        rc = 2;
+    if (!rc) {
+        /* The mirror holds zeros; the guest's copy goes stale, and only the readback brings the zeros back. */
+        memset(bytes, 0xAA, 0x100);
+        nvn_mirror_written(gpu + 8 * hp, 0x100);
+    }
+    uint64_t seq = nvn_vk_submitted() + 1;
+    if (!rc && !nvn_vk_submit(&r))
+        rc = 4;
+    nvn_unlock();
+    if (rc)
+        return rc;
+    lock_holder h = { hold_ms, poll, false, false };
+    pthread_t th;
+    pthread_create(&th, NULL, hold_lock_main, &h);
+    while (!h.holding)
+        sched_yield();
+    if (!nvn_vk_sync_retire(seq))
+        rc = 5;
+    else if (nvn_vk_finished() < seq)
+        rc = 6;
+    else if (bytes[0] != 0 || bytes[0xff] != 0)
+        rc = 7;
+    else if (poll && h.released)
+        rc = 8;
+    pthread_join(th, NULL);
+    nvn_lock();
+    nvn_vk_settle();
+    nvn_unlock();
+    rl_settings_set("nvn.memory", "auto");
+    return rc;
+}
+
+/** @brief A long device batch (64 fills of 64 MiB) submitted, the lock held by a polling stand-in replay: nvn_vk_sync_retire returns when the device finishes and the batch is retired, while the holder still holds. */
+TEST(nvn_a_lock_free_sync_wait_returns_when_the_device_finishes_while_the_replay_still_holds_the_lock)
+{
+    t_boot(NULL);
+    if (!have_device() || !g.timeline_ok)
+        return;
+    staging big, out;
+    nvn_lock();
+    nvn_vk_settle();
+    CHECK(nvn_vk_staging_new(&big, 64ull << 20) && nvn_vk_readback_new(&out, 4096));
+    replay r;
+    memset(&r, 0, sizeof r);
+    CHECK(nvn_vk_begin(&r));
+    for (uint32_t i = 0; i < 64; i++) {
+        VK(vkCmdFillBuffer)(g.cb, big.buf, 0, big.size, i);
+        nvn_vk_barrier(g.cb);
+    }
+    VK(vkCmdFillBuffer)(g.cb, out.buf, 0, 4096, 0x5a5a5a5au);
+    nvn_vk_barrier(g.cb);
+    uint64_t seq = nvn_vk_submitted() + 1;
+    CHECK(nvn_vk_submit(&r));
+    nvn_unlock();
+    lock_holder h = { 600, true, false, false };
+    pthread_t th;
+    pthread_create(&th, NULL, hold_lock_main, &h);
+    while (!h.holding)
+        sched_yield();
+    CHECK(nvn_vk_sync_retire(seq));
+    CHECK(nvn_vk_finished() >= seq);
+    CHECK(!h.released);
+    CHECK_EQ(((uint32_t *)out.map)[1023], 0x5a5a5a5au);
+    pthread_join(th, NULL);
+    nvn_lock();
+    nvn_vk_staging_free(&big);
+    nvn_vk_staging_free(&out);
+    nvn_unlock();
+}
+
+TEST(nvn_a_lock_free_sync_wait_returns_during_a_long_replay_with_its_readback_applied)
+{
+    CHECK_EQ(sync_retire_check(300, true), 0);
+}
+
+TEST(nvn_a_lock_free_sync_wait_behind_a_holder_that_does_not_retire_waits_for_it_and_sees_the_readback)
+{
+    CHECK_EQ(sync_retire_check(120, false), 0);
+}
+
+TEST(nvn_a_lock_free_sync_wait_with_an_idle_replay_retires_its_own_batch)
+{
+    CHECK_EQ(sync_retire_check(0, false), 0);
 }
 
 TEST(nvn_vk_calls_are_counted_by_command_while_the_counting_is_on)

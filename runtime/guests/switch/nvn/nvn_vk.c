@@ -2590,6 +2590,10 @@ static struct {
     bool host;
 } pending[NVN_SLOTS];
 static uint64_t g_submitted, g_finished;
+
+/** @brief The timeline value each recent batch signals, by sequence number (0 when it has none): what a lock-free SyncWait waits for. */
+#define SEQ_RING 1024u
+static uint64_t seq_signal[SEQ_RING];
 /** @brief What the batch being recorded may write (nvn_vk_mark_write, nvn_vk_mark_write_range). */
 static write_set g_writes;
 
@@ -2848,6 +2852,7 @@ static bool submit_recorded(replay *r)
     g_writes = (write_set){ .cap = spare.cap, .lo = spare.lo, .hi = spare.hi };
     g.uniform_pending = false;
     pending[s].seq = __atomic_add_fetch(&g_submitted, 1, __ATOMIC_ACQ_REL);
+    __atomic_store_n(&seq_signal[pending[s].seq % SEQ_RING], pending[s].signal, __ATOMIC_RELEASE);
     g.arena_used = 0;
     g.flushes++;
     nvn_gpuprof_batch_site();
@@ -6720,6 +6725,80 @@ static void lock_wait_note(const char *where, const char *holder, bool holder_wo
 
 static _Atomic uint64_t g_lock_ns;
 
+/** @brief RELIFT_NVN_WORKER_LOCK=narrow (default off): nvnSyncWait waits on its batch's timeline value without the NVN lock, and the replay retires finished batches at command boundaries. */
+bool nvn_vk_worker_lock_narrow(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_WORKER_LOCK");
+        on = e && !strcmp(e, "narrow");
+    }
+    return on != 0;
+}
+
+/** @brief The highest sequence number a lock-free SyncWait wants retired, and the condition the worker wakes it with. */
+static uint64_t g_want_retire;
+static pthread_mutex_t retire_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t retire_cv = PTHREAD_COND_INITIALIZER;
+
+static uint64_t reap_reached_now(void);
+static int64_t reaped_at(uint64_t v);
+
+void nvn_vk_retire_poll(void)
+{
+    uint64_t want = __atomic_load_n(&g_want_retire, __ATOMIC_ACQUIRE);
+    if (!want || want <= nvn_vk_finished())
+        return;
+    uint64_t sig = __atomic_load_n(&seq_signal[want % SEQ_RING], __ATOMIC_ACQUIRE);
+    if (sig && reap_reached_now() < sig)
+        return;
+    /* The batch is done on the device: waiting for its fence does not block. Called with the lock held. */
+    wait_through(want);
+    pthread_mutex_lock(&retire_mu);
+    pthread_cond_broadcast(&retire_cv);
+    pthread_mutex_unlock(&retire_mu);
+}
+
+bool nvn_vk_sync_retire(uint64_t seq)
+{
+    if (seq <= nvn_vk_finished())
+        return true;
+    uint64_t sub = nvn_vk_submitted();
+    if (seq > sub || sub - seq >= SEQ_RING - 8 || !g.timeline_ok)
+        return false;
+    uint64_t sig = __atomic_load_n(&seq_signal[seq % SEQ_RING], __ATOMIC_ACQUIRE);
+    if (!sig)
+        return false;
+    /* The device finishing is waited for with no lock; then the batch is retired (its guest-memory effects applied) by whichever thread holds the lock first: this one when the replay is idle, else the replay at its next command boundary. */
+    reaped_at(sig);
+    for (;;) {
+        if (seq <= nvn_vk_finished())
+            return true;
+        uint64_t w = __atomic_load_n(&g_want_retire, __ATOMIC_RELAXED);
+        while (w < seq && !__atomic_compare_exchange_n(&g_want_retire, &w, seq, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
+            ;
+        if (pthread_mutex_trylock(&g.lock) == 0) {
+            __atomic_store_n(&g_holder, "nvn_vk_sync_retire", __ATOMIC_RELAXED);
+            __atomic_store_n(&g_holder_worker, nvn_async_on_worker(), __ATOMIC_RELAXED);
+            lock_since = now_ns();
+            wait_through(seq);
+            nvn_unlock();
+            return true;
+        }
+        pthread_mutex_lock(&retire_mu);
+        struct timespec ts;
+        clock_gettime(CLOCK_REALTIME, &ts);
+        ts.tv_nsec += 100000;
+        if (ts.tv_nsec >= 1000000000) {
+            ts.tv_sec++;
+            ts.tv_nsec -= 1000000000;
+        }
+        if (seq > nvn_vk_finished())
+            pthread_cond_timedwait(&retire_cv, &retire_mu, &ts);
+        pthread_mutex_unlock(&retire_mu);
+    }
+}
+
 void nvn_lock_at(const char *where)
 {
     if (pthread_mutex_trylock(&g.lock) != 0) {
@@ -6801,6 +6880,8 @@ static int sched_exec(void *user, const nvn_cmd *e, const nvn_cmdset *s)
     int rc = run_cmd(r, e);
     if (nvn_trace_active)
         nvn_trace_command(r, e, true);
+    if (g_want_retire)
+        nvn_vk_retire_poll();
     if (rc == RL_OK && g_recording && nvn_vk_chunk_due(now_ns() - g_batch_t0, open_pass.open, open_cs.open, chunk_ns()) &&
         !nvn_vk_submit(r))
         rc = nvn_vk_stop(r, "the host device failed a chunk submit after %s", nvn_cmd_name(e->op));
@@ -7391,6 +7472,8 @@ static void *reap_main(void *arg)
     }
     return NULL;
 }
+
+static uint64_t reap_reached_now(void) { return __atomic_load_n(&reap.reached, __ATOMIC_ACQUIRE); }
 
 /** @brief The host time the guest timeline reached value v (waits for it); 0 without a timeline. */
 static int64_t reaped_at(uint64_t v)

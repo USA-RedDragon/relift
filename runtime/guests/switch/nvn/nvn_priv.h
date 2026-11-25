@@ -189,6 +189,20 @@ int nvn_vk_timeline_check(void);
 bool nvn_vk_settle(void);
 /** @brief Waits for the batches in flight up to the one with sequence number seq; later batches keep running. Needs the lock. */
 bool nvn_vk_settle_through(uint64_t seq);
+/** @brief RELIFT_NVN_SYNC_THROUGH=1 (default off): nvnSyncWait waits only through its own batch, not for every batch in flight. */
+bool nvn_vk_sync_through(void);
+/** @brief RELIFT_NVN_WORKER_LOCK=narrow (default off): see nvn_vk_sync_retire. */
+bool nvn_vk_worker_lock_narrow(void);
+/**
+ * @brief Waits, without the NVN lock, until the device finished the batch with sequence number seq and the batch was
+ * retired (its pool mirror readbacks and write-backs applied to guest memory), so the caller may read what it wrote.
+ * The retirement is done by this thread when the lock is free, else by the replay at its next command boundary
+ * (nvn_vk_retire_poll). False when the batch cannot be waited for this way (not submitted yet, no timeline): the
+ * caller then settles under the lock.
+ */
+bool nvn_vk_sync_retire(uint64_t seq);
+/** @brief With the lock held: retires the batches a lock-free SyncWait waits for when the device finished them. */
+void nvn_vk_retire_poll(void);
 /** @brief Waits for the batches in flight when any may write guest memory (what nvn_lock does); false on a failure. */
 bool nvn_vk_settle_writers(void);
 /**
