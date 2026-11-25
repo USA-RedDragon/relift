@@ -482,6 +482,8 @@ bool nvn_vk_denorm_stress(uint32_t rows, uint32_t seed, nvn_denorm_class *out);
  * failing case's number (from 1, 100 for the fallback) otherwise, -1 with no device.
  */
 int nvn_untile_check(uint32_t seed);
+/** @brief Depth images whose texels moved on the GPU through their color twin since the start, uploads and write-backs. */
+void nvn_untile_depth_moves(uint64_t *uploads, uint64_t *write_backs);
 /** @brief How many packed-upload slabs were made, and how many uploads were cut from slabs, since start. */
 void nvn_untile_arena_stats(uint64_t *made, uint64_t *cut);
 

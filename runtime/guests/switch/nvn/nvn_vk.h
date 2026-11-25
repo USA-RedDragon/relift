@@ -203,6 +203,8 @@ typedef struct vimg {
     bool synced;
     /** @brief For a multisample image: what its sample moves keep (nvn_msaa.c), made at its first move. */
     struct nvn_msaa_img *msaa;
+    /** @brief For a depth image: the color twin its GPU moves go through (nvn_untile.c), made at its first move. */
+    struct nvn_depth_twin *dtwin;
 } vimg;
 
 /** @brief A render target: one level and layer of an image. */
@@ -953,6 +955,8 @@ bool nvn_vk_pending_write(uint64_t guest, uint64_t size);
 bool nvn_untile_can(const vimg *v);
 /** @brief Why nvn_untile_move cannot move v's bytes on the GPU, in a few words; NULL when it can. */
 const char *nvn_untile_refusal(const vimg *v);
+/** @brief Frees what v's depth moves keep (vimg.dtwin); the batches that used it must have run. */
+void nvn_untile_depth_free(vimg *v);
 /**
  * @brief Records the move of every level and layer of v between its guest storage and its host image on the GPU:
  * into the image (an upload) or, with tile, into the storage (a write-back), the storage read or written when the

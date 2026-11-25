@@ -197,6 +197,7 @@ static uint64_t guest_address(uint64_t guest, uint64_t size)
 }
 
 static bool movable(const vimg *v);
+static bool packable(const vimg *v);
 
 bool nvn_untile_can(const vimg *v)
 {
@@ -229,6 +230,11 @@ const char *nvn_untile_refusal(const vimg *v)
 {
     const nvn_tex_desc *d = &v->d;
     uint32_t bpb, bw, bh;
+    if (v->aspect != VK_IMAGE_ASPECT_COLOR_BIT)
+        return v->format != VK_FORMAT_D32_SFLOAT && v->format != VK_FORMAT_D16_UNORM ? "a depth format with stencil"
+               : getenv("RELIFT_NVN_DEPTH_GPU_MOVES") && *getenv("RELIFT_NVN_DEPTH_GPU_MOVES") == '0'
+                   ? "RELIFT_NVN_DEPTH_GPU_MOVES=0"
+                   : "the depth twin refused (3D, layout or storage outside an imported pool)";
     if (!v->storage_ok)
         return "no storage view";
     if (v->decoded)
@@ -331,10 +337,195 @@ static bool move_at(replay *r, vimg *v, uint64_t addr, bool tile)
     return true;
 }
 
+/**
+ * @brief What a depth image's GPU moves go through: a depth image cannot be a storage image, so its texels are copied
+ * raw (vkCmdCopyImageToBuffer and back, which keep D16 and D32F bits unchanged) through a device buffer to or from a
+ * color twin of the same size, levels and layers in the unsigned integer format of its texel size, and the twin moves
+ * to or from the guest storage like any color image (move_at). No CPU pass, no wait for the device.
+ */
+typedef struct nvn_depth_twin {
+    vimg tw;
+    VkBuffer buf;
+    VkDeviceMemory mem;
+    /** @brief One region per level, all layers, packed in the buffer; aspectMask set at each copy. */
+    VkBufferImageCopy at[NVN_TEX_MAX_LEVELS];
+    uint32_t n;
+} nvn_depth_twin;
+
+static uint64_t depth_uploads, depth_write_backs;
+
+void nvn_untile_depth_moves(uint64_t *uploads, uint64_t *write_backs)
+{
+    *uploads = depth_uploads;
+    *write_backs = depth_write_backs;
+}
+
+/** @brief RELIFT_NVN_DEPTH_GPU_MOVES=0 keeps depth images' moves on the CPU (the path before the twin), to compare. */
+static bool depth_moves_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_DEPTH_GPU_MOVES");
+        on = !(e && *e == '0');
+    }
+    return on;
+}
+
+void nvn_untile_depth_free(vimg *v)
+{
+    nvn_depth_twin *t = v->dtwin;
+    if (!t)
+        return;
+    if (t->buf)
+        VK(vkDestroyBuffer)(g.dev, t->buf, NULL);
+    if (t->mem)
+        VK(vkFreeMemory)(g.dev, t->mem, NULL);
+    if (t->tw.image)
+        VK(vkDestroyImage)(g.dev, t->tw.image, NULL);
+    if (t->tw.memory)
+        VK(vkFreeMemory)(g.dev, t->tw.memory, NULL);
+    free(t);
+    v->dtwin = NULL;
+}
+
+/** @brief Allocates device-local memory for req and returns it, or NULL. */
+static VkDeviceMemory device_memory(VkMemoryRequirements req)
+{
+    int32_t mt = nvn_vk_mem_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    VkMemoryAllocateInfo mai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+                                 .allocationSize = req.size,
+                                 .memoryTypeIndex = (uint32_t)mt };
+    VkDeviceMemory m = NULL;
+    return mt >= 0 && VK(vkAllocateMemory)(g.dev, &mai, NULL, &m) == VK_SUCCESS ? m : NULL;
+}
+
+/** @brief v's depth twin, made at its first move; NULL when v is not a D16 or D32F image the twin can move. */
+static nvn_depth_twin *depth_twin(replay *r, vimg *v)
+{
+    if (v->dtwin)
+        return v->dtwin;
+    if (!depth_moves_on() || v->aspect != VK_IMAGE_ASPECT_DEPTH_BIT || v->d.samples > 1 ||
+        (v->format != VK_FORMAT_D32_SFLOAT && v->format != VK_FORMAT_D16_UNORM) || v->d.target == NVN_TARGET_3D ||
+        v->d.target == NVN_TARGET_BUFFER)
+        return NULL;
+    nvn_depth_twin *t = calloc(1, sizeof *t);
+    if (!t)
+        return NULL;
+    uint32_t bpb = v->format == VK_FORMAT_D32_SFLOAT ? 4 : 2;
+    t->tw = (vimg){ .storage = v->storage,
+                    .d = v->d,
+                    .pool_serial = v->pool_serial,
+                    .format = bpb == 4 ? VK_FORMAT_R32_UINT : VK_FORMAT_R16_UINT,
+                    .aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+                    .storage_ok = true };
+    uint32_t tb, tw, th;
+    if (!movable(&t->tw) || !nvn_tex_format(v->d.format, &tb, &tw, &th) || tb != bpb) {
+        free(t);
+        return NULL;
+    }
+    VkImageSubresourceRange rr = nvn_vk_image_range(v);
+    VkImageCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+                             .imageType = VK_IMAGE_TYPE_2D,
+                             .format = t->tw.format,
+                             .extent = { v->d.width, v->d.height ? v->d.height : 1, 1 },
+                             .mipLevels = rr.levelCount,
+                             .arrayLayers = rr.layerCount,
+                             .samples = VK_SAMPLE_COUNT_1_BIT,
+                             .tiling = VK_IMAGE_TILING_OPTIMAL,
+                             .usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                                      VK_IMAGE_USAGE_STORAGE_BIT,
+                             .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED };
+    t->tw.usage = ci.usage;
+    uint64_t at = 0;
+    t->n = rr.levelCount < NVN_TEX_MAX_LEVELS ? rr.levelCount : NVN_TEX_MAX_LEVELS;
+    for (uint32_t l = 0; l < t->n; l++) {
+        uint32_t w = v->d.width >> l ? v->d.width >> l : 1, h = ci.extent.height >> l ? ci.extent.height >> l : 1;
+        t->at[l] = (VkBufferImageCopy){ .bufferOffset = at,
+                                        .imageSubresource = { .mipLevel = l, .layerCount = rr.layerCount },
+                                        .imageExtent = { w, h, 1 } };
+        at += (uint64_t)w * h * bpb * rr.layerCount;
+    }
+    VkBufferCreateInfo bi = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+                              .size = at,
+                              .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+    VkMemoryRequirements req;
+    bool ok = VK(vkCreateImage)(g.dev, &ci, NULL, &t->tw.image) == VK_SUCCESS;
+    if (ok) {
+        VK(vkGetImageMemoryRequirements)(g.dev, t->tw.image, &req);
+        ok = (t->tw.memory = device_memory(req)) && VK(vkBindImageMemory)(g.dev, t->tw.image, t->tw.memory, 0) == VK_SUCCESS;
+    }
+    if (ok && (ok = VK(vkCreateBuffer)(g.dev, &bi, NULL, &t->buf) == VK_SUCCESS)) {
+        VK(vkGetBufferMemoryRequirements)(g.dev, t->buf, &req);
+        ok = (t->mem = device_memory(req)) && VK(vkBindBufferMemory)(g.dev, t->buf, t->mem, 0) == VK_SUCCESS;
+    }
+    v->dtwin = t;
+    if (!ok || !nvn_vk_begin(r)) {
+        nvn_untile_depth_free(v);
+        return NULL;
+    }
+    VkImageMemoryBarrier ib = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+                                .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
+                                .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+                                .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+                                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                .image = t->tw.image,
+                                .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, rr.levelCount, 0, rr.layerCount } };
+    VK(vkCmdPipelineBarrier)(g.cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, NULL, 0,
+                             NULL, 1, &ib);
+    return t;
+}
+
+/** @brief Records the raw copy of every level and layer between v and its twin t, through t's buffer. */
+static void depth_copy(vimg *v, nvn_depth_twin *t, bool to_twin)
+{
+    VkBufferImageCopy d[NVN_TEX_MAX_LEVELS], c[NVN_TEX_MAX_LEVELS];
+    for (uint32_t i = 0; i < t->n; i++) {
+        d[i] = c[i] = t->at[i];
+        d[i].imageSubresource.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+        c[i].imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    }
+    nvn_vk_barrier(g.cb);
+    if (to_twin)
+        VK(vkCmdCopyImageToBuffer)(g.cb, v->image, VK_IMAGE_LAYOUT_GENERAL, t->buf, t->n, d);
+    else
+        VK(vkCmdCopyImageToBuffer)(g.cb, t->tw.image, VK_IMAGE_LAYOUT_GENERAL, t->buf, t->n, c);
+    nvn_vk_barrier(g.cb);
+    if (to_twin)
+        VK(vkCmdCopyBufferToImage)(g.cb, t->buf, t->tw.image, VK_IMAGE_LAYOUT_GENERAL, t->n, c);
+    else
+        VK(vkCmdCopyBufferToImage)(g.cb, t->buf, v->image, VK_IMAGE_LAYOUT_GENERAL, t->n, d);
+    nvn_vk_barrier(g.cb);
+}
+
+/** @brief nvn_untile_move for a depth image, through its color twin; false (nothing recorded) when it cannot. */
+static bool depth_move(replay *r, vimg *v, uint64_t addr, bool tile)
+{
+    nvn_depth_twin *t = addr && addr % 4 == 0 ? depth_twin(r, v) : NULL;
+    if (!t || !nvn_vk_begin(r))
+        return false;
+    if (tile) {
+        depth_copy(v, t, true);
+        if (!move_at(r, &t->tw, addr, true))
+            return false;
+        depth_write_backs++;
+        return true;
+    }
+    if (!move_at(r, &t->tw, addr, false))
+        return false;
+    nvn_vk_begin(r);
+    depth_copy(v, t, false);
+    depth_uploads++;
+    return true;
+}
+
 bool nvn_untile_move(replay *r, vimg *v, bool tile)
 {
     if (tile)
         nvn_vk_mark_write_range(v->storage, v->d.size);
+    /* A depth upload the packed path takes (4-byte texels) costs one copy there, two through the twin. */
+    if (v->aspect == VK_IMAGE_ASPECT_DEPTH_BIT)
+        return (tile || !packable(v)) && depth_move(r, v, guest_address(v->storage, v->d.size), tile);
     return movable(v) && move_at(r, v, guest_address(v->storage, v->d.size), tile);
 }
 
@@ -854,6 +1045,111 @@ static bool check_packed_case(nvn_tex_desc d, uint32_t seed)
     return ok;
 }
 
+/**
+ * @brief One depth case of nvn_untile_check: random guest bytes (D32F values in [0, 1), any D16 bits) go into a depth
+ * image through its color twin and out again into a zeroed buffer, in one batch. The image's texels, copied out by the
+ * device, must equal what nvn_tex_copy reads from the storage, and the written-back storage must equal what the CPU
+ * write-back leaves in a zeroed storage, padding included.
+ */
+static bool check_depth_case(nvn_tex_desc d, uint32_t seed)
+{
+    if (!nvn_tex_layout(&d))
+        return false;
+    uint32_t bpb, bw, bh;
+    nvn_tex_format(d.format, &bpb, &bw, &bh);
+    uint32_t levels = d.levels ? d.levels : 1, layers = d.depth ? d.depth : 1;
+    uint64_t texels = 0;
+    for (uint32_t l = 0; l < levels; l++)
+        texels += (uint64_t)(d.width >> l ? d.width >> l : 1) * (d.height >> l ? d.height >> l : 1) * layers;
+    dev_buf in, out, lin;
+    vimg v;
+    memset(&v, 0, sizeof v);
+    v.d = d;
+    v.storage = 0x1000;
+    v.format = nvn_vk_format(d.format, &v.aspect);
+    VkImageCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+                             .imageType = VK_IMAGE_TYPE_2D,
+                             .format = v.format,
+                             .extent = { d.width, d.height, 1 },
+                             .mipLevels = levels,
+                             .arrayLayers = layers,
+                             .samples = VK_SAMPLE_COUNT_1_BIT,
+                             .tiling = VK_IMAGE_TILING_OPTIMAL,
+                             .usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                                      VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+                             .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED };
+    bool ok = dev_buf_new(&in, d.size) && dev_buf_new(&out, d.size) && dev_buf_new(&lin, texels * bpb) &&
+              VK(vkCreateImage)(g.dev, &ci, NULL, &v.image) == VK_SUCCESS;
+    if (ok) {
+        VkMemoryRequirements req;
+        VK(vkGetImageMemoryRequirements)(g.dev, v.image, &req);
+        ok = (v.memory = device_memory(req)) && VK(vkBindImageMemory)(g.dev, v.image, v.memory, 0) == VK_SUCCESS;
+    }
+    uint8_t *want = ok ? malloc(texels * bpb) : NULL, *cpu = ok ? calloc(1, d.size) : NULL;
+    ok = ok && want && cpu;
+    if (ok) {
+        uint32_t x = seed * 2654435761u + 1;
+        for (uint64_t i = 0; i < d.size; i++) {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            in.map[i] = (uint8_t)x;
+        }
+        if (bpb == 4)
+            for (uint64_t i = 0; i + 4 <= d.size; i += 4) {
+                float f = (float)(rl_ld32(in.map, i) >> 8) / 16777216.0f;
+                memcpy(in.map + i, &f, 4);
+            }
+        memset(out.map, 0, d.size);
+    }
+    VkBufferImageCopy bic[NVN_TEX_MAX_LEVELS];
+    uint64_t at = 0;
+    for (uint32_t l = 0; ok && l < levels; l++) {
+        uint32_t w = d.width >> l ? d.width >> l : 1, h = d.height >> l ? d.height >> l : 1;
+        bic[l] = (VkBufferImageCopy){ .bufferOffset = at,
+                                      .imageSubresource = { VK_IMAGE_ASPECT_DEPTH_BIT, l, 0, layers },
+                                      .imageExtent = { w, h, 1 } };
+        nvn_region rg = { 0, 0, 0, (int32_t)w, (int32_t)h, 1 };
+        for (uint32_t k = 0; ok && k < layers; k++)
+            ok = nvn_tex_copy(&d, in.map, l, k, &rg, want + at + (uint64_t)w * h * bpb * k, false) &&
+                 nvn_tex_copy(&d, cpu, l, k, &rg, want + at + (uint64_t)w * h * bpb * k, true);
+        at += (uint64_t)w * h * bpb * layers;
+    }
+    replay r = { 0 };
+    if (ok) {
+        nvn_vk_begin(&r);
+        VkImageMemoryBarrier ib = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+                                    .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
+                                    .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+                                    .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+                                    .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                    .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                    .image = v.image,
+                                    .subresourceRange = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, levels, 0, layers } };
+        VK(vkCmdPipelineBarrier)(g.cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, NULL, 0,
+                                 NULL, 1, &ib);
+        ok = depth_move(&r, &v, in.addr, false);
+        if (ok) {
+            VK(vkCmdCopyImageToBuffer)(g.cb, v.image, VK_IMAGE_LAYOUT_GENERAL, lin.buf, levels, bic);
+            nvn_vk_barrier(g.cb);
+            ok = depth_move(&r, &v, out.addr, true);
+        }
+        ok = nvn_vk_flush(&r) && ok;
+    }
+    ok = ok && memcmp(lin.map, want, texels * bpb) == 0 && memcmp(cpu, out.map, d.size) == 0;
+    free(want);
+    free(cpu);
+    nvn_untile_depth_free(&v);
+    if (v.image)
+        VK(vkDestroyImage)(g.dev, v.image, NULL);
+    if (v.memory)
+        VK(vkFreeMemory)(g.dev, v.memory, NULL);
+    dev_buf_free(&in);
+    dev_buf_free(&out);
+    dev_buf_free(&lin);
+    return ok;
+}
+
 int nvn_untile_check(uint32_t seed)
 {
     if (!nvn_vk_ready() || !ready())
@@ -894,6 +1190,17 @@ int nvn_untile_check(uint32_t seed)
     for (uint32_t i = 0; i < sizeof packed / sizeof packed[0]; i++)
         if (!check_packed_case(packed[i], seed + 50 + i))
             return 50 + (int)i;
+    /* depth images through their color twin: the depth chain and the shadow map the game's frames alias */
+    static const nvn_tex_desc depths[] = {
+        { .target = 1, .format = 52, .width = 213, .height = 120, .levels = 1 },
+        { .target = 1, .format = 52, .width = 854, .height = 480, .levels = 1 },
+        { .target = 1, .format = 50, .width = 1000, .height = 1000, .levels = 1 },
+        { .target = 1, .format = 50, .width = 301, .height = 77, .levels = 4 },
+        { .target = 4, .format = 52, .width = 64, .height = 32, .depth = 3, .levels = 2 },
+    };
+    for (uint32_t i = 0; i < sizeof depths / sizeof depths[0]; i++)
+        if (!check_depth_case(depths[i], seed + 80 + i))
+            return 80 + (int)i;
     vimg outside = { .storage = 0x1000, .d = cases[0], .aspect = VK_IMAGE_ASPECT_COLOR_BIT, .storage_ok = true };
     nvn_tex_layout(&outside.d);
     return nvn_untile_can(&outside) ? 100 : 0;
