@@ -225,6 +225,33 @@ static bool movable(const vimg *v)
     return ready();
 }
 
+const char *nvn_untile_refusal(const vimg *v)
+{
+    const nvn_tex_desc *d = &v->d;
+    uint32_t bpb, bw, bh;
+    if (!v->storage_ok)
+        return "no storage view";
+    if (v->decoded)
+        return "decoded on the host";
+    if (v->aspect != VK_IMAGE_ASPECT_COLOR_BIT)
+        return "depth or stencil";
+    if (d->samples > 1)
+        return "multisample";
+    if (d->target == NVN_TARGET_BUFFER)
+        return "buffer texture";
+    if (!nvn_tex_format(d->format, &bpb, &bw, &bh))
+        return "unknown format";
+    if (bw != 1 || bh != 1)
+        return "block compressed";
+    if (bpb != 1 && bpb != 2 && bpb != 4 && bpb != 8 && bpb != 16)
+        return "texel size";
+    if (movable(v)) {
+        uint64_t a = guest_address(v->storage, v->d.size);
+        return !a ? "storage outside an imported pool or mirrored" : a % 4 ? "storage not word aligned" : NULL;
+    }
+    return "layout alignment or 3D small texels";
+}
+
 /** @brief nvn_untile_move with the storage's first byte at device address addr. */
 static bool move_at(replay *r, vimg *v, uint64_t addr, bool tile)
 {

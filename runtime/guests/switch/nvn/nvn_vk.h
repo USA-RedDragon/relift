@@ -951,6 +951,8 @@ bool nvn_vk_reading_guest(uint64_t guest, uint64_t size);
 bool nvn_vk_pending_write(uint64_t guest, uint64_t size);
 /** @brief Whether nvn_untile_move can move v's bytes on the GPU (nvn_untile.c). */
 bool nvn_untile_can(const vimg *v);
+/** @brief Why nvn_untile_move cannot move v's bytes on the GPU, in a few words; NULL when it can. */
+const char *nvn_untile_refusal(const vimg *v);
 /**
  * @brief Records the move of every level and layer of v between its guest storage and its host image on the GPU:
  * into the image (an upload) or, with tile, into the storage (a write-back), the storage read or written when the
