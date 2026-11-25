@@ -3892,6 +3892,7 @@ static uint64_t uploads_total;
 uint64_t nvn_vk_uploads(void) { return __atomic_load_n(&uploads_total, __ATOMIC_RELAXED); }
 
 static void image_watch(const vimg *v, const char *how, const vimg *from);
+static void cpu_move_count(const vimg *v, bool wb, bool waited);
 
 static bool upload(replay *r, vimg *v)
 {
@@ -3969,6 +3970,7 @@ static bool upload_body(replay *r, vimg *v)
         return false;
     if (gpu_moves() && (nvn_untile_move(r, v, false) || nvn_untile_upload_packed(r, v)))
         return true;
+    cpu_move_count(v, false, !mirrored && nvn_vk_unsettled(v->storage, d->size));
     if (!mirrored && !nvn_vk_reading_guest(v->storage, d->size))
         return false;
     if (d->target == NVN_TARGET_BUFFER) {
@@ -4159,6 +4161,43 @@ static uint64_t gap_syncs;
 static vimg *sync_alias(replay *r, vimg *v);
 static bool cpu_superseded(vimg *u);
 
+/** @brief Whether the write-back or upload being made is for an alias sync (sync_from), for the CPU move table. */
+static bool moving_for_alias;
+
+/**
+ * @brief The moves of texels between guest bytes and host images made on the CPU, by direction, asker, the reason the
+ * GPU move refused, format and size; waited: the CPU waited for the device first. Reported with the alias pairs.
+ */
+#define CPU_MOVES 32u
+static struct cpu_move {
+    const char *why;
+    bool wb, alias;
+    uint32_t fmt, w, h;
+    uint64_t n, waited;
+} cpu_moves[CPU_MOVES];
+
+static void cpu_move_count(const vimg *v, bool wb, bool waited)
+{
+    const char *why = gpu_moves() ? nvn_untile_refusal(v) : "RELIFT_NVN_CPU_MOVES";
+    if (!why)
+        why = "the GPU move failed";
+    struct cpu_move *p = NULL, *free_slot = NULL;
+    for (uint32_t i = 0; i < CPU_MOVES && !p; i++) {
+        struct cpu_move *m = &cpu_moves[i];
+        if (m->n && m->why == why && m->wb == wb && m->alias == moving_for_alias && m->fmt == v->d.format &&
+            m->w == v->d.width && m->h == v->d.height)
+            p = m;
+        else if (!m->n && !free_slot)
+            free_slot = m;
+    }
+    if (!p && free_slot)
+        *(p = free_slot) = (struct cpu_move){ why, wb, moving_for_alias, v->d.format, v->d.width, v->d.height, 0, 0 };
+    if (p) {
+        p->n++;
+        p->waited += waited;
+    }
+}
+
 static bool write_back(replay *r, vimg *u)
 {
     if (u->sync_pending && !sync_alias(r, u))
@@ -4234,6 +4273,7 @@ static bool write_back_body(replay *r, vimg *u)
         uint32_t w = d->width >> l ? d->width >> l : 1, h = d->height >> l ? d->height >> l : 1;
         total += (uint64_t)((w + bw - 1) / bw) * ((h + bh - 1) / bh) * bpb * rr.layerCount * depth_of(d, l);
     }
+    cpu_move_count(u, true, true);
     staging s;
     if (!nvn_vk_readback_new(&s, total))
         return false;
@@ -4413,6 +4453,10 @@ static void alias_pair_count(const vimg *src, const vimg *v)
 {
     wb_by_alias++;
     struct alias_pair *p = NULL;
+    /* A pair left with no count by the last report gives its place to a new one, so the table keeps up. */
+    for (uint32_t i = 0; n_alias_pairs == 24 && i < n_alias_pairs; i++)
+        if (!alias_pairs[i].n)
+            alias_pairs[i] = alias_pairs[--n_alias_pairs];
     for (uint32_t i = 0; i < n_alias_pairs && !p; i++)
         if (alias_pairs[i].sfmt == src->d.format && alias_pairs[i].sw == src->d.width && alias_pairs[i].sh == src->d.height &&
             alias_pairs[i].vfmt == v->d.format && alias_pairs[i].vw == v->d.width && alias_pairs[i].vh == v->d.height)
@@ -4466,6 +4510,21 @@ void nvn_vk_alias_report(double frames)
                "wrote (a CPU write there since the draw would be lost)",
                (double)gap_syncs / frames, IDLE_PRESENTS);
     gap_syncs = 0;
+    for (uint32_t k = 0; k < 8; k++) {
+        struct cpu_move *b = NULL;
+        for (uint32_t i = 0; i < CPU_MOVES; i++)
+            if (cpu_moves[i].n && (!b || cpu_moves[i].n > b->n))
+                b = &cpu_moves[i];
+        if (!b)
+            break;
+        rl_log(RL_LOG_INFO, "nvn", "texels moved on the CPU %6.1f per present (%.1f waited for the device): %s for %s, format %u %ux%u, the GPU move refused: %s",
+               (double)b->n / frames, (double)b->waited / frames, b->wb ? "write-back" : "upload",
+               b->alias ? "an alias sync" : "another reader", b->fmt, b->w, b->h, b->why);
+        b->n = 0;
+        b->waited = 0;
+    }
+    for (uint32_t i = 0; i < CPU_MOVES; i++)
+        cpu_moves[i].n = cpu_moves[i].waited = 0;
 }
 
 /**
@@ -4583,13 +4642,19 @@ static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
                 nvn_flash_wrote(v, 0, 0);
                 nvn_flash_thumbs(r, "alias");
             }
-        } else if ((alias_pair_count(src, v), !write_back(r, src)) || !upload(r, v)) {
-            nvn_vk_stop(r,
-                        "texture storage 0x%llx (format %u, %ux%u) was written as format %u, %ux%u, which cannot be "
-                        "read back into the guest's layout",
-                        (unsigned long long)v->storage, v->d.format, v->d.width, v->d.height, src->d.format,
-                        src->d.width, src->d.height);
-            return NULL;
+        } else {
+            alias_pair_count(src, v);
+            moving_for_alias = true;
+            bool moved = write_back(r, src) && upload(r, v);
+            moving_for_alias = false;
+            if (!moved) {
+                nvn_vk_stop(r,
+                            "texture storage 0x%llx (format %u, %ux%u) was written as format %u, %ux%u, which cannot "
+                            "be read back into the guest's layout",
+                            (unsigned long long)v->storage, v->d.format, v->d.width, v->d.height, src->d.format,
+                            src->d.width, src->d.height);
+                return NULL;
+            }
         }
         since = src->written;
         if (!deferred)
