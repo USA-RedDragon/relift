@@ -4691,6 +4691,26 @@ void nvn_vk_alias_report(double frames)
     nvn_watch_why(why);
     rl_log(RL_LOG_INFO, "nvn", "texture watches answered changed per present: %.1f not on, %.1f mappings changed, %.1f a page written",
            (double)why[0] / frames, (double)why[1] / frames, (double)why[2] / frames);
+    {
+        /* The guest map changes since the last report, from the vm's changes ring (the newest 4 named). */
+        static uint64_t gen_was;
+        rl_vm *vm = &hos.vm;
+        uint64_t now = __atomic_load_n(&vm->map_gen, __ATOMIC_ACQUIRE);
+        if (gen_was && now != gen_was) {
+            char buf[400];
+            int w = 0;
+            for (uint64_t gn = now; gn > gen_was && gn + 4 > now && w < (int)sizeof buf - 60; gn--) {
+                const rl_vm_change *ch = &vm->changes[gn % RL_VM_CHANGES];
+                if (ch->gen == gn)
+                    w += snprintf(buf + w, sizeof buf - (size_t)w, " 0x%llx+0x%llx", (unsigned long long)ch->addr,
+                                  (unsigned long long)ch->size);
+            }
+            buf[w] = 0;
+            rl_log(RL_LOG_INFO, "nvn", "guest map changes per present: %.1f; newest:%s", (double)(now - gen_was) / frames,
+                   w ? buf : " (not in the ring)");
+        }
+        gen_was = now;
+    }
     static uint64_t c1d_was, c1c_was;
     uint64_t c1d, c1c;
     nvn_draw_c1_counts(&c1d, &c1c);
