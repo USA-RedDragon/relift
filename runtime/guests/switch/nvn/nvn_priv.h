@@ -187,6 +187,8 @@ int nvn_vk_done_word_check(void);
 int nvn_vk_timeline_check(void);
 /** @brief Waits for every batch nvn_vk_submit left running, oldest first; false on a device failure. */
 bool nvn_vk_settle(void);
+/** @brief Waits for the batches in flight up to the one with sequence number seq; later batches keep running. Needs the lock. */
+bool nvn_vk_settle_through(uint64_t seq);
 /** @brief Waits for the batches in flight when any may write guest memory (what nvn_lock does); false on a failure. */
 bool nvn_vk_settle_writers(void);
 /**
@@ -1249,7 +1251,9 @@ static const uint32_t UNWRITTEN_VARYING[4] = { 0x00000000u, 0x00000000u, 0x00000
  * for a core with no lock held, which is why the thread stays off its core while it holds the lock: it cannot
  * wait for a core that a lock waiter holds).
  */
-void nvn_lock(void);
+void nvn_lock_at(const char *where);
+/** @brief Takes the layer's lock; the calling function's name is kept for RELIFT_NVN_LOCK_LOG. */
+#define nvn_lock() nvn_lock_at(__func__)
 /** @brief Releases the layer's lock and, when the thread left its core since nvn_lock, takes its core back. */
 void nvn_unlock(void);
 /** @brief Leaves the thread's core before a host wait (nvn_unlock returns it); a no-op when it already left. */
