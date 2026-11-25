@@ -193,14 +193,14 @@ static void async_pump_run(void *arg)
 /**
  * @brief With the replay worker on, the replay a signal lets go runs on the worker, behind the items before it, as the
  * console's GPU goes on by itself; false when it could not be posted (the caller pumps on its own thread).
- * RELIFT_NVN_ASYNC_EVENTS=0 keeps the pump on the signalling thread.
+ * Off by default (one scene ran 5x slower with it, cause not yet named); RELIFT_NVN_ASYNC_EVENTS=1 turns it on.
  */
 static bool pump_posted(rl_ctx *c, uint8_t *mem)
 {
     static int on = -1;
     if (on < 0) {
         const char *e = getenv("RELIFT_NVN_ASYNC_EVENTS");
-        on = !(e && *e == '0');
+        on = e && *e == '1';
     }
     if (!on || !nvn_async_enabled())
         return false;
