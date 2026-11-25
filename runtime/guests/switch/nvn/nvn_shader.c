@@ -766,11 +766,8 @@ static bool key_grow(void)
 bool nvn_stage_memo_on(void)
 {
     static int on = -1;
-    if (on < 0) {
-        const char *v = getenv("RELIFT_NVN_STAGE_MEMO");
-        on = v && *v && strcmp(v, "0");
-    }
-    return on;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_STAGE_MEMO", &on, &is_ab);
 }
 
 bool nvn_shader_key(const uint8_t *mem, uint64_t code, char key[65], uint64_t *len)

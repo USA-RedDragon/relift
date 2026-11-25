@@ -1196,11 +1196,8 @@ static uint32_t pack_key(const nvn_pipe_key *k, uint8_t *out)
 static int packed_key_mode(void)
 {
     static int mode = -1;
-    if (mode < 0) {
-        const char *v = getenv("RELIFT_NVN_PACKED_KEY");
-        mode = !v || !*v || !strcmp(v, "0") ? 0 : !strcmp(v, "check") ? 2 : 1;
-    }
-    return mode;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_PACKED_KEY", &mode, &is_ab);
 }
 
 /** @brief For RELIFT_NVN_PACKED_KEY=check: the whole key each memo entry was made from. */

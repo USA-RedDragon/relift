@@ -126,6 +126,115 @@ static long tline_tid(void)
     return id;
 }
 
+/**
+ * @brief RELIFT_NVN_AB=<setting>:<N>: an A/B of one replay setting inside one run. The setting (a name nvn_flag reads,
+ * with or without RELIFT_NVN_) is off for N presents, then on for N, and so on, flipped at the present on the thread
+ * that replays, so each present's commands run with one arm. Per present the replay time, its thread's CPU time and
+ * the commands are summed by arm; the rate line logs the arms, and RELIFT_NVN_AB_CSV=<path> gets one row per present.
+ */
+static struct {
+    char name[64];
+    uint32_t every;
+    int on;
+    volatile int arm;
+    uint64_t run_ns, cpu_ns, cmds;
+    uint64_t last_run, last_cpu, last_cmds;
+    uint64_t sum_run[2], sum_cpu[2], sum_cmds[2], n[2];
+    FILE *csv;
+} ab = { .on = -1 };
+
+static void ab_init(void)
+{
+    static char seen[128];
+    const char *v = getenv("RELIFT_NVN_AB");
+    if (ab.on >= 0 && !strncmp(seen, v ? v : "", sizeof seen))
+        return;
+    snprintf(seen, sizeof seen, "%s", v ? v : "");
+    ab.on = 0;
+    ab.arm = 0;
+    const char *colon = v ? strchr(v, ':') : NULL;
+    if (!v || !colon || colon == v)
+        return;
+    size_t len = (size_t)(colon - v);
+    if (strncmp(v, "RELIFT_NVN_", 11) && len + 11 < sizeof ab.name) {
+        memcpy(ab.name, "RELIFT_NVN_", 11);
+        memcpy(ab.name + 11, v, len);
+        ab.name[11 + len] = 0;
+    } else if (len < sizeof ab.name) {
+        memcpy(ab.name, v, len);
+        ab.name[len] = 0;
+    } else {
+        return;
+    }
+    ab.every = (uint32_t)atoi(colon + 1);
+    if (!ab.every)
+        ab.every = 1;
+    const char *path = getenv("RELIFT_NVN_AB_CSV");
+    if (!ab.csv && path && *path && (ab.csv = fopen(path, "w")))
+        fprintf(ab.csv, "present,arm,replay_us,cpu_us,commands\n");
+    ab.on = 1;
+    rl_log(RL_LOG_INFO, "nvn", "A/B of %s: off and on in turn every %u presents", ab.name, ab.every);
+}
+
+int nvn_flag(const char *name, int *cache, int8_t *is_ab)
+{
+    if (__builtin_expect(*cache < 0, 0)) {
+        const char *v = getenv(name);
+        *cache = !v || !*v || !strcmp(v, "0") ? 0 : !strcmp(v, "check") ? 2 : 1;
+    }
+    if (__builtin_expect(*is_ab < 0, 0)) {
+        ab_init();
+        *is_ab = ab.on > 0 && !strcmp(ab.name, name);
+    }
+    return *is_ab ? __atomic_load_n(&ab.arm, __ATOMIC_RELAXED) : *cache;
+}
+
+/** @brief Ends present n's sample for the arm it ran with, and flips the arm every ab.every presents. */
+void nvn_ab_present(uint64_t n)
+{
+    ab_init();
+    if (ab.on <= 0)
+        return;
+    int a = ab.arm;
+    uint64_t run = ab.run_ns - ab.last_run, cpu = ab.cpu_ns - ab.last_cpu, cmds = ab.cmds - ab.last_cmds;
+    ab.last_run = ab.run_ns;
+    ab.last_cpu = ab.cpu_ns;
+    ab.last_cmds = ab.cmds;
+    ab.sum_run[a] += run;
+    ab.sum_cpu[a] += cpu;
+    ab.sum_cmds[a] += cmds;
+    ab.n[a]++;
+    if (ab.csv)
+        fprintf(ab.csv, "%llu,%d,%.1f,%.1f,%llu\n", (unsigned long long)n, a, run / 1e3, cpu / 1e3, (unsigned long long)cmds);
+    if (n % ab.every == 0)
+        __atomic_store_n(&ab.arm, !a, __ATOMIC_RELAXED);
+}
+
+/** @brief Logs the arms' means since the last line. */
+static void ab_report(void)
+{
+    if (ab.on <= 0 || !(ab.n[0] + ab.n[1]))
+        return;
+    double m[2][3];
+    for (int a = 0; a < 2; a++) {
+        double k = ab.n[a] ? (double)ab.n[a] : 1;
+        m[a][0] = ab.sum_run[a] / 1e6 / k;
+        m[a][1] = ab.sum_cpu[a] / 1e6 / k;
+        m[a][2] = ab.sum_cmds[a] ? (double)ab.sum_run[a] / 1e3 / (double)ab.sum_cmds[a] : 0;
+    }
+    rl_log(RL_LOG_INFO, "nvn",
+           "A/B %s per present: off %.2f ms replay, %.2f ms cpu, %.3f us/command (%llu presents); on %.2f ms, %.2f ms, "
+           "%.3f us/command (%llu presents)",
+           ab.name, m[0][0], m[0][1], m[0][2], (unsigned long long)ab.n[0], m[1][0], m[1][1], m[1][2],
+           (unsigned long long)ab.n[1]);
+    if (ab.csv)
+        fflush(ab.csv);
+    memset(ab.sum_run, 0, sizeof ab.sum_run);
+    memset(ab.sum_cpu, 0, sizeof ab.sum_cpu);
+    memset(ab.sum_cmds, 0, sizeof ab.sum_cmds);
+    memset(ab.n, 0, sizeof ab.n);
+}
+
 
 /** @brief Where the guest thread's time went, summed between two rate lines (nanoseconds and counts). */
 static struct {
@@ -1866,11 +1975,8 @@ static uint64_t placed_stat[4];
 static bool placed_sorted_on(void)
 {
     static int on = -1;
-    if (on < 0) {
-        const char *e = getenv("RELIFT_NVN_PLACED_SORTED");
-        on = e && *e && strcmp(e, "0");
-    }
-    return on;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_PLACED_SORTED", &on, &is_ab);
 }
 
 /** @brief The placements' indexes sorted by guest start, for placed.n entries as of placed.gen; placed.lock held. */
@@ -4634,11 +4740,8 @@ static int written_lo_cmp(const void *a, const void *b)
 static bool written_index_on(void)
 {
     static int on = -1;
-    if (on < 0) {
-        const char *e = getenv("RELIFT_NVN_WRITTEN_INDEX");
-        on = e && *e && strcmp(e, "0");
-    }
-    return on;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_WRITTEN_INDEX", &on, &is_ab);
 }
 
 /** @brief Makes gpu_written.by_lo for the list as it is; false when memory runs out. */
@@ -5557,11 +5660,8 @@ void nvn_vk_image_drop(vimg *v) { image_free(v); }
 static bool gpu_refill_on(void)
 {
     static int on = -1;
-    if (on < 0) {
-        const char *e = getenv("RELIFT_NVN_GPU_REFILL");
-        on = e && *e && strcmp(e, "0");
-    }
-    return on;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_GPU_REFILL", &on, &is_ab);
 }
 
 bool nvn_vk_bytes_changed(vimg *v, const uint8_t *bytes)
@@ -7157,6 +7257,7 @@ static void kind_report(double frames, double replay_ms)
 /** @brief Runs one command (run_one) and counts how it ran for RELIFT_NVN_STATS. */
 static int run_cmd(replay *r, const nvn_cmd *e)
 {
+    ab.cmds++;
     if (__builtin_expect(nvn_vk_count_on != 0, 0))
         __atomic_fetch_add(&nvn_vk_count_cmds, 1, __ATOMIC_RELAXED);
     bool timed = kind_on() && !ks.depth++ && e->op < NVN_CMD_COUNT;
@@ -7381,11 +7482,8 @@ typedef struct getter_memo {
 static bool getter_memo_on(void)
 {
     static int on = -1;
-    if (on < 0) {
-        const char *v = getenv("RELIFT_NVN_GETTER_MEMO");
-        on = v && *v && strcmp(v, "0");
-    }
-    return on;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_GETTER_MEMO", &on, &is_ab);
 }
 
 #define GETTER_MEMO_SLOTS 512u
@@ -8038,9 +8136,11 @@ int nvn_vk_run(rl_ctx *c, uint8_t *mem, uint64_t queue, const nvn_cmdset *s)
     tm.replay_wait_ns += thr_wait_ns - w0;
     if (tline_on())
         tline_put("R %lld %lld %ld\n", (long long)t0, (long long)now_ns(), tline_tid());
+    ab.run_ns += (uint64_t)(now_ns() - t0);
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &c1);
     thread_rusage(&u1);
     tm.run_cpu_ns += (uint64_t)((c1.tv_sec - c0.tv_sec) * 1000000000ll + (c1.tv_nsec - c0.tv_nsec));
+    ab.cpu_ns += (uint64_t)((c1.tv_sec - c0.tv_sec) * 1000000000ll + (c1.tv_nsec - c0.tv_nsec));
     tm.run_minflt += (uint64_t)(u1.minor - u0.minor);
     tm.run_majflt += (uint64_t)(u1.major - u0.major);
     nvn_gpuprof_span(SPAN_REPLAY, t0, now_ns());
@@ -8981,6 +9081,7 @@ static void present_rate(uint64_t total)
     pln0 = pln;
     if (kind_on())
         kind_report(frames, (double)tm.run_ns / 1e6 / frames);
+    ab_report();
     memset(&tm, 0, sizeof tm);
     nvn_gpuprof_report(frames);
     uint64_t faults, starts;
@@ -9263,6 +9364,7 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
         rl_log(RL_LOG_INFO, "nvn", "present %llu: texture 0x%llx, %ux%u", (unsigned long long)n, (unsigned long long)texture,
                rect[2], rect[3]);
     nvn_frame_presented();
+    nvn_ab_present(n + 1);
     present_rate(n + 1);
     nvn_snapshot_step(n + 1);
     if (rgb) {

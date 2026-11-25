@@ -1326,11 +1326,9 @@ typedef struct c0_last {
 
 static c0_last *c0_last_of(uint32_t s)
 {
-    static int on = -1;
-    if (on < 0) {
-        const char *v = getenv("RELIFT_NVN_C0_LAST");
-        on = v && *v && strcmp(v, "0");
-    }
+    static int c0_on = -1;
+    static int8_t is_ab = -1;
+    int on = nvn_flag("RELIFT_NVN_C0_LAST", &c0_on, &is_ab);
     static _Thread_local c0_last last[NVN_STAGES];
     return on && s < NVN_STAGES && s != NVN_STAGE_COMPUTE ? &last[s] : NULL;
 }
@@ -1887,11 +1885,8 @@ static int bind_textures_from(replay *r, const module *m, uint32_t bank_no, cons
 static bool bank2_copy_written(void)
 {
     static int on = -1;
-    if (on < 0) {
-        const char *v = getenv("RELIFT_NVN_BANK2_COPY");
-        on = v && !strcmp(v, "written");
-    }
-    return on;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_BANK2_COPY", &on, &is_ab);
 }
 
 static int bind_textures(replay *r, const module *m, uint32_t bank_no, uint8_t *bank, uint32_t len, uint32_t *n,
@@ -1964,11 +1959,8 @@ static const void *user_bank(replay *r, uint32_t s, uint32_t b, uint64_t addr)
 static bool ubo_tail_skip(void)
 {
     static int on = -1;
-    if (on < 0) {
-        const char *v = getenv("RELIFT_NVN_UBO_TAIL");
-        on = v && !strcmp(v, "skip");
-    }
-    return on;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_UBO_TAIL", &on, &is_ab);
 }
 
 static int bind_user_textures(replay *r, const module *m, uint32_t s, uint32_t *n, VkSpecializationMapEntry *map,
@@ -2021,11 +2013,8 @@ static int bind_user_textures(replay *r, const module *m, uint32_t s, uint32_t *
 static bool handle_merge_on(void)
 {
     static int on = -1;
-    if (on < 0) {
-        const char *v = getenv("RELIFT_NVN_HANDLE_MERGE");
-        on = v && *v && strcmp(v, "0");
-    }
-    return on;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_HANDLE_MERGE", &on, &is_ab);
 }
 
 /** @brief Whether record i of m (an indexed handle source) lies inside another indexed source of its bank (handle_merge_on). */
@@ -2681,11 +2670,8 @@ typedef struct state_memo {
 static bool state_memo_on(void)
 {
     static int on = -1;
-    if (on < 0) {
-        const char *v = getenv("RELIFT_NVN_STATE_MEMO");
-        on = v && *v && strcmp(v, "0");
-    }
-    return on;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_STATE_MEMO", &on, &is_ab);
 }
 
 #define STATE_MEMO_WAYS 8u

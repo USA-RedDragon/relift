@@ -403,6 +403,21 @@ TEST(nvn_watch_tells_gpu_writes_from_cpu_writes)
     CHECK(nvn_watch_cpu_changed(&w2));
 }
 
+/** RELIFT_NVN_AB flips only the setting it names, every N presents, starting off; other settings keep their values. */
+TEST(nvn_ab_flips_one_setting_every_n_presents)
+{
+    setenv("RELIFT_NVN_AB", "AB_TEST_FLAG:2", 1);
+    setenv("RELIFT_NVN_AB_OTHER_FLAG", "1", 1);
+    int c = -1, o = -1;
+    int8_t a = -1, b = -1;
+    int want[] = { 0, 0, 1, 1, 0, 0, 1 };
+    for (uint32_t i = 0; i < sizeof want / sizeof want[0]; i++) {
+        CHECK_EQ(nvn_flag("RELIFT_NVN_AB_TEST_FLAG", &c, &a), want[i]);
+        CHECK_EQ(nvn_flag("RELIFT_NVN_AB_OTHER_FLAG", &o, &b), 1);
+        nvn_ab_present(i + 1);
+    }
+}
+
 TEST(nvn_device_queries_and_syncs)
 {
     rl_ctx *c = t_boot(NULL);

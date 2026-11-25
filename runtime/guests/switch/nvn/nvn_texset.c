@@ -250,11 +250,8 @@ void nvn_texset_release(uint32_t slot)
 static bool dims_shadow_on(void)
 {
     static int on = -1;
-    if (on < 0) {
-        const char *v = getenv("RELIFT_NVN_DIMS_SHADOW");
-        on = v && *v && strcmp(v, "0");
-    }
-    return on;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_DIMS_SHADOW", &on, &is_ab);
 }
 
 
@@ -1021,11 +1018,8 @@ static uint32_t nids_ok;
 static bool id_valid_on(void)
 {
     static int on = -1;
-    if (on < 0) {
-        const char *v = getenv("RELIFT_NVN_ID_VALID");
-        on = v && *v && strcmp(v, "0");
-    }
-    return on;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_ID_VALID", &on, &is_ab);
 }
 
 /** @brief The generations an id's checks are valid for, read before the checks: 0 when the cache is off. */
@@ -1413,22 +1407,16 @@ static int refresh_synced(replay *r, uint32_t id)
 static bool sweep_quiet_on(void)
 {
     static int on = -1;
-    if (on < 0) {
-        const char *v = getenv("RELIFT_NVN_SWEEP_QUIET");
-        on = v && *v && strcmp(v, "0");
-    }
-    return on;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_SWEEP_QUIET", &on, &is_ab);
 }
 
 /** @brief RELIFT_NVN_SWEEP_LOG=1 (with SWEEP_QUIET): the sweep visits only the textures the watch write log names. */
 static bool sweep_log_on(void)
 {
     static int on = -1;
-    if (on < 0) {
-        const char *v = getenv("RELIFT_NVN_SWEEP_LOG");
-        on = v && *v && strcmp(v, "0");
-    }
-    return on;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_SWEEP_LOG", &on, &is_ab);
 }
 
 static int sweep_ent_cmp(const void *a, const void *b)
@@ -1686,11 +1674,8 @@ typedef struct words_memo {
 static bool words_memo_on(void)
 {
     static int on = -1;
-    if (on < 0) {
-        const char *v = getenv("RELIFT_NVN_WORDS_MEMO");
-        on = v && *v && strcmp(v, "0");
-    }
-    return on;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_WORDS_MEMO", &on, &is_ab);
 }
 
 static int bind_words(replay *r, const uint8_t *bytes, uint32_t size, uint32_t offset, bool indexed, words_memo *wm);

@@ -607,6 +607,13 @@ bool nvn_shader_key(const uint8_t *mem, uint64_t code, char key[65], uint64_t *l
 extern uint64_t nvn_texset_gen;
 void nvn_texset_touch(void);
 /**
+ * @brief A replay setting's value: name from the environment (0 off, "check" 2, anything else 1), read once into
+ * *cache; or, when RELIFT_NVN_AB names it, the A/B arm of the present being replayed. *is_ab starts at -1.
+ */
+int nvn_flag(const char *name, int *cache, int8_t *is_ab);
+/** @brief Ends present n's A/B sample and flips the arm every N presents (RELIFT_NVN_AB). */
+void nvn_ab_present(uint64_t n);
+/**
  * @brief Moves with what decides a texture id's validity (registrations, objects made or freed, host images freed),
  * and moves nvn_texset_gen too (RELIFT_NVN_ID_VALID).
  */
