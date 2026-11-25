@@ -183,6 +183,56 @@ TEST(nvn_indirect_dispatch_runs_the_groups_an_earlier_dispatch_wrote)
 }
 
 /**
+ * Guest buffer and GPU span lookups over many pools, in an order that alternates between them (so the per-thread span
+ * of the last lookup misses and hits), match each pool's own address and offset, and find nothing past a pool's end.
+ */
+TEST(nvn_pool_lookups_find_each_pool_at_its_offset)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x800000);
+    uint64_t hp = hos.vm.host_page;
+    enum { POOLS = 24 };
+    uint64_t pool[POOLS], mem[POOLS], gpu[POOLS], size = 4 * hp;
+    void *buf[POOLS];
+    uint64_t base[POOLS];
+    for (uint32_t i = 0; i < POOLS; i++) {
+        pool[i] = heap + 0x100 * (i + 1);
+        mem[i] = (heap + 0x20000 + hp - 1) / hp * hp + (uint64_t)i * 2 * size;
+        CHECK(nvn_pool_make(pool[i], mem[i], size, 0));
+        gpu[i] = nvn_pool_gpu(pool[i]);
+        if (gpu[i] == mem[i]) {
+            CHECK(!getenv("RELIFT_VK_REQUIRE"));
+            printf("  skipped: no host Vulkan device imports the pool\n");
+            return;
+        }
+        CHECK(nvn_guest_buffer(mem[i], 16, &buf[i], &base[i]));
+    }
+    for (uint32_t round = 0; round < 3; round++)
+        for (uint32_t j = 0; j < POOLS; j++) {
+            uint32_t i = (j * 7 + round) % POOLS;
+            void *b;
+            uint64_t off, before, rest;
+            uint64_t at = (j * 0x340) % (size - 64);
+            CHECK(nvn_guest_buffer(mem[i] + at, 64, &b, &off));
+            CHECK(b == buf[i]);
+            CHECK_EQ(off, base[i] + at);
+            CHECK(!nvn_guest_buffer(mem[i] + size - 8, 16, &b, &off));
+            CHECK(nvn_guest_buffer_rest(mem[i] + at, &b, &off, &before, &rest));
+            CHECK(b == buf[i]);
+            CHECK_EQ(before, at);
+            CHECK_EQ(rest, size - at);
+            CHECK(!nvn_guest_buffer_rest(mem[i] + size, &b, &off, &before, &rest));
+            CHECK(nvn_gpu_mapped(gpu[i] + at, 64));
+            CHECK(nvn_gpu_mapped(gpu[i], size));
+            CHECK(!nvn_gpu_mapped(gpu[i] + size - 8, 16));
+        }
+    for (uint32_t i = 0; i < POOLS; i++) {
+        c->x[0] = pool[i];
+        nvnh_nvnMemoryPoolFinalize(c, t_mem());
+    }
+}
+
+/**
  * Driver bank c[1] in imported guest memory binds from the pool's own buffer with no wait: a GPU write earlier in the
  * batch being recorded is not submitted for it, and a GPU read through the descriptor's range finds the bytes that
  * write left. Unaligned bytes take the copy, which waits for the write first and finds it too.

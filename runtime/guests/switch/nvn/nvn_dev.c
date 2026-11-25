@@ -397,45 +397,105 @@ bool nvn_gpu_mapped(uint64_t gpu, uint64_t size)
 {
     bool ok = false;
     pthread_rwlock_rdlock(&g_pools.lock);
-    for (uint32_t i = 0; i < g_pools.n && !ok; i++)
-        ok = gpu >= g_pools.v[i].gpu && gpu - g_pools.v[i].gpu < g_pools.v[i].size &&
-             size <= g_pools.v[i].size - (gpu - g_pools.v[i].gpu);
+    /* The spans are sorted by GPU address and none is longer than max: only those starting in (gpu - max, gpu] can
+     * hold gpu, found from the last one starting at or below it. */
+    uint32_t a = 0, b = g_pools.n;
+    while (a < b) {
+        uint32_t m = a + (b - a) / 2;
+        if (g_pools.v[m].gpu <= gpu)
+            a = m + 1;
+        else
+            b = m;
+    }
+    for (uint32_t i = a; i-- > 0 && !ok && gpu - g_pools.v[i].gpu < g_pools.max;)
+        ok = gpu - g_pools.v[i].gpu < g_pools.v[i].size && size <= g_pools.v[i].size - (gpu - g_pools.v[i].gpu);
     pthread_rwlock_unlock(&g_pools.lock);
     return ok;
 }
 
-bool nvn_guest_buffer(uint64_t guest, uint64_t size, void **buf, uint64_t *off)
+/**
+ * @brief The span of the last guest buffer lookup on this thread and the spans' generation then: lookups come in runs
+ * on one pool, so the span is checked first and the list is scanned only on a miss. g_pools.lock held for reading.
+ */
+static __thread uint32_t last_span;
+static __thread uint64_t last_span_gen;
+/** @brief For the generation in apart_gen (plus one): whether no two spans with a buffer share a guest byte. */
+static __thread uint64_t apart_gen;
+static __thread bool apart;
+
+static int by_memory(const void *a, const void *b)
 {
-    bool found = false;
-    pthread_rwlock_rdlock(&g_pools.lock);
-    for (uint32_t i = 0; i < g_pools.n && !found; i++) {
+    uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
+    return x < y ? -1 : x > y;
+}
+
+/**
+ * @brief Whether the spans with a buffer cover no guest byte twice, so any span holding an address is the first one
+ * the list gives (the one a scan returns). Worked out once per generation and thread. g_pools.lock held for reading.
+ */
+static bool spans_apart(void)
+{
+    if (apart_gen == g_pools.gen + 1)
+        return apart;
+    uint64_t(*r)[2] = malloc(sizeof *r * (g_pools.n ? g_pools.n : 1));
+    uint32_t n = 0;
+    for (uint32_t i = 0; r && i < g_pools.n; i++)
+        if (g_pools.v[i].buf) {
+            r[n][0] = g_pools.v[i].memory;
+            r[n++][1] = g_pools.v[i].memory + g_pools.v[i].size;
+        }
+    if (r)
+        qsort(r, n, sizeof *r, by_memory);
+    apart = r != NULL;
+    for (uint32_t i = 1; apart && i < n; i++)
+        apart = r[i][0] >= r[i - 1][1];
+    free(r);
+    apart_gen = g_pools.gen + 1;
+    return apart;
+}
+
+static const struct pool_span *guest_span(uint64_t guest, uint64_t size, bool whole)
+{
+    if (last_span_gen == g_pools.gen + 1 && last_span < g_pools.n && spans_apart()) {
+        const struct pool_span *p = &g_pools.v[last_span];
+        if (p->buf && guest >= p->memory && (whole ? guest - p->memory + size <= p->size : guest - p->memory < p->size))
+            return p;
+    }
+    for (uint32_t i = 0; i < g_pools.n; i++) {
         const struct pool_span *p = &g_pools.v[i];
-        if (p->buf && guest >= p->memory && guest - p->memory + size <= p->size) {
-            *buf = p->buf;
-            *off = guest - p->base;
-            found = true;
+        if (p->buf && guest >= p->memory && (whole ? guest - p->memory + size <= p->size : guest - p->memory < p->size)) {
+            last_span = i;
+            last_span_gen = g_pools.gen + 1;
+            return p;
         }
     }
+    return NULL;
+}
+
+bool nvn_guest_buffer(uint64_t guest, uint64_t size, void **buf, uint64_t *off)
+{
+    pthread_rwlock_rdlock(&g_pools.lock);
+    const struct pool_span *p = guest_span(guest, size, true);
+    if (p) {
+        *buf = p->buf;
+        *off = guest - p->base;
+    }
     pthread_rwlock_unlock(&g_pools.lock);
-    return found;
+    return p != NULL;
 }
 
 bool nvn_guest_buffer_rest(uint64_t guest, void **buf, uint64_t *off, uint64_t *before, uint64_t *rest)
 {
-    bool found = false;
     pthread_rwlock_rdlock(&g_pools.lock);
-    for (uint32_t i = 0; i < g_pools.n && !found; i++) {
-        const struct pool_span *p = &g_pools.v[i];
-        if (p->buf && guest >= p->memory && guest - p->memory < p->size) {
-            *buf = p->buf;
-            *off = guest - p->base;
-            *before = guest - p->memory;
-            *rest = p->size - (guest - p->memory);
-            found = true;
-        }
+    const struct pool_span *p = guest_span(guest, 0, false);
+    if (p) {
+        *buf = p->buf;
+        *off = guest - p->base;
+        *before = guest - p->memory;
+        *rest = p->size - (guest - p->memory);
     }
     pthread_rwlock_unlock(&g_pools.lock);
-    return found;
+    return p != NULL;
 }
 
 /** @brief The GPU address of a pool's first byte. */
