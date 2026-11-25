@@ -86,6 +86,15 @@ static struct {
     uint32_t *dims_host;
     /** @brief nvn_texset_gen at the last sweep of the registered textures (RELIFT_NVN_SWEEP_QUIET). */
     uint64_t sweep_gen;
+    /** @brief RELIFT_NVN_SWEEP_LOG: the watch write log's cursor and map generation, and the synced textures by
+     * storage (lo, hi, id) for the generation and count they were made for, with the ones always visited. */
+    uint64_t log_cursor, log_map_gen;
+    struct sweep_ent {
+        uint64_t lo, hi;
+        uint32_t id;
+    } *by_storage;
+    uint32_t nby, capby, *always, nalways, capalways, index_count;
+    uint64_t index_gen;
     /** @brief The image each texture id's elements hold, the guest texture and view bytes registered then, and the views made for a texture view. */
     vimg **tex_img;
     uint64_t *tex_guest;
@@ -1328,6 +1337,99 @@ static bool sweep_quiet_on(void)
     return on;
 }
 
+/** @brief RELIFT_NVN_SWEEP_LOG=1 (with SWEEP_QUIET): the sweep visits only the textures the watch write log names. */
+static bool sweep_log_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *v = getenv("RELIFT_NVN_SWEEP_LOG");
+        on = v && *v && strcmp(v, "0");
+    }
+    return on;
+}
+
+static int sweep_ent_cmp(const void *a, const void *b)
+{
+    const struct sweep_ent *x = a, *y = b;
+    return x->lo < y->lo ? -1 : x->lo > y->lo;
+}
+
+/**
+ * @brief Sorts the synced textures whose whole storage a watch covers by storage address; the others (no covering
+ * watch, buffers, GPU-written images whose refresh syncs aliases) go to the always-visited list. False on no memory.
+ */
+static bool sweep_index(void)
+{
+    uint64_t gen = __atomic_load_n(&nvn_texset_gen, __ATOMIC_RELAXED);
+    if (t.index_gen == gen + 1 && t.index_count == t.nsynced)
+        return true;
+    if (t.capby < t.nsynced) {
+        void *p = realloc(t.by_storage, t.nsynced * sizeof *t.by_storage);
+        void *q = p ? realloc(t.always, t.nsynced * sizeof *t.always) : NULL;
+        if (p)
+            t.by_storage = p;
+        if (q)
+            t.always = q;
+        if (!p || !q)
+            return false;
+        t.capby = t.nsynced;
+    }
+    t.nby = t.nalways = 0;
+    for (uint32_t i = 0; i < t.nsynced; i++) {
+        uint32_t id = t.synced[i];
+        vimg *v = t.tex_img[id];
+        if (v && t.tex_guest[id] && !v->written && nvn_vk_refresh_quiet(v) && v->watch.on)
+            t.by_storage[t.nby++] = (struct sweep_ent){ v->watch.addr, v->watch.addr + v->watch.size, id };
+        else
+            t.always[t.nalways++] = id;
+    }
+    qsort(t.by_storage, t.nby, sizeof *t.by_storage, sweep_ent_cmp);
+    t.index_gen = gen + 1;
+    t.index_count = t.nsynced;
+    return true;
+}
+
+/**
+ * @brief The sweep by the write log: the always-visited textures and those whose watched range a logged write
+ * touched. 1 when the log lost writes (the caller sweeps everything); else what refresh_synced returned.
+ */
+static int sweep_by_log(replay *r)
+{
+    enum { MAX_LOG = 2048 };
+    static uint64_t ranges[MAX_LOG][2];
+    uint32_t n = nvn_watch_log_read(&t.log_cursor, &t.log_map_gen, ranges, MAX_LOG);
+    if (n == UINT32_MAX || !sweep_index())
+        return 1;
+    for (uint32_t i = 0; i < t.nalways; i++) {
+        int rc = refresh_synced(r, t.always[i]);
+        if (rc != RL_OK)
+            return rc;
+    }
+    uint64_t longest = 0;
+    for (uint32_t i = 0; i < t.nby; i++)
+        if (t.by_storage[i].hi - t.by_storage[i].lo > longest)
+            longest = t.by_storage[i].hi - t.by_storage[i].lo;
+    for (uint32_t k = 0; k < n; k++) {
+        uint64_t lo = ranges[k][0], hi = ranges[k][1];
+        /* entries starting below hi; those starting at or after lo - longest can reach lo */
+        uint32_t a = 0, b = t.nby;
+        while (a < b) {
+            uint32_t m = a + (b - a) / 2;
+            if (t.by_storage[m].lo < hi)
+                a = m + 1;
+            else
+                b = m;
+        }
+        for (uint32_t j = a; j-- > 0 && t.by_storage[j].lo + longest > lo;)
+            if (t.by_storage[j].hi > lo) {
+                int rc = refresh_synced(r, t.by_storage[j].id);
+                if (rc != RL_OK)
+                    return rc;
+            }
+    }
+    return RL_OK;
+}
+
 static int sync_registered_body(replay *r)
 {
     if (!make_whole())
@@ -1402,6 +1504,20 @@ static int sync_registered_body(replay *r)
     uint64_t gen = __atomic_load_n(&nvn_texset_gen, __ATOMIC_RELAXED);
     bool quiet_ok = sweep_quiet_on() && gen == t.sweep_gen;
     t.sweep_gen = gen;
+    if (full && quiet_ok && sweep_log_on()) {
+        int lrc = sweep_by_log(r);
+        if (lrc != 1) {
+            if (lrc != RL_OK)
+                return lrc;
+            if (!nvn_vk_sync_aliases(r, t.seen_written))
+                return RL_PENDING;
+            t.seen_written = g.write_stamp;
+            return RL_OK;
+        }
+    } else if (sweep_log_on()) {
+        uint64_t (*sink)[2] = NULL;
+        (void)nvn_watch_log_read(&t.log_cursor, &t.log_map_gen, sink, 0);
+    }
     for (uint32_t i = 0; i < n_ids; i++) {
         uint32_t id = full ? t.synced[i] : t.loose[i];
         if (quiet_ok && t.tex_img[id] && t.tex_guest[id] && nvn_vk_refresh_quiet(t.tex_img[id]))

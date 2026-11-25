@@ -109,6 +109,54 @@ static bool device_write(uintptr_t pc)
  * group that was watched is stamped as written and made writable again, so a writer that fills a buffer front to back
  * faults once per group and not once per page.
  */
+/**
+ * @brief The write log: every range a stamp covered (a CPU fault's page group, a release, a GPU write nvn_watch_touch
+ * records), in a ring a reader follows with its own cursor (nvn_watch_log_read), so it can visit just the watches
+ * those ranges hit. Writers take an entry with one atomic add; the fault hook can write it.
+ */
+#define LOG_SIZE 4096u
+static struct {
+    uint64_t lo[LOG_SIZE], hi[LOG_SIZE];
+    /** @brief Entry i's position plus one once its range is stored: a reader that finds another value lost it. */
+    uint64_t seq[LOG_SIZE];
+    uint64_t head;
+} wlog;
+
+static void log_range(uint64_t lo, uint64_t hi)
+{
+    uint64_t at = __atomic_fetch_add(&wlog.head, 1, __ATOMIC_ACQ_REL);
+    __atomic_store_n(&wlog.lo[at % LOG_SIZE], lo, __ATOMIC_RELAXED);
+    __atomic_store_n(&wlog.hi[at % LOG_SIZE], hi, __ATOMIC_RELAXED);
+    __atomic_store_n(&wlog.seq[at % LOG_SIZE], at + 1, __ATOMIC_RELEASE);
+}
+
+uint32_t nvn_watch_log_read(uint64_t *cursor, uint64_t *map_gen, uint64_t (*out)[2], uint32_t max)
+{
+    uint64_t head = __atomic_load_n(&wlog.head, __ATOMIC_ACQUIRE);
+    uint64_t mg = __atomic_load_n(&hos.vm.map_gen, __ATOMIC_ACQUIRE);
+    bool lost = *map_gen != mg || head - *cursor > LOG_SIZE / 2 || head - *cursor > max;
+    *map_gen = mg;
+    if (lost) {
+        *cursor = head;
+        return UINT32_MAX;
+    }
+    uint32_t n = 0;
+    for (; *cursor < head; (*cursor)++, n++) {
+        uint32_t k = (uint32_t)(*cursor % LOG_SIZE);
+        if (__atomic_load_n(&wlog.seq[k], __ATOMIC_ACQUIRE) != *cursor + 1) {
+            *cursor = head;
+            return UINT32_MAX;
+        }
+        out[n][0] = __atomic_load_n(&wlog.lo[k], __ATOMIC_RELAXED);
+        out[n][1] = __atomic_load_n(&wlog.hi[k], __ATOMIC_RELAXED);
+        if (__atomic_load_n(&wlog.seq[k], __ATOMIC_ACQUIRE) != *cursor + 1) {
+            *cursor = head;
+            return UINT32_MAX;
+        }
+    }
+    return n;
+}
+
 static bool fault_hook(const rl_fault *f)
 {
     rl_vm *vm = &hos.vm;
@@ -160,6 +208,7 @@ static bool fault_hook(const rl_fault *f)
         open[k - lo] = true;
     }
     __atomic_add_fetch(&g_faults, 1, __ATOMIC_RELAXED);
+    log_range(((uint64_t)c * CHUNK_PAGES + lo) * hp, ((uint64_t)c * CHUNK_PAGES + hi) * hp);
     bool ok = true;
     for (uint32_t k = lo; k < hi;) {
         if (!open[k - lo]) {
@@ -252,6 +301,7 @@ void nvn_watch_release(uint64_t addr, uint64_t size)
     rl_vm *vm = &hos.vm;
     uint64_t hp = vm->host_page, first = addr / hp, end = (addr + size + hp - 1) / hp;
     uint64_t stamp = __atomic_add_fetch(&g_stamp, 1, __ATOMIC_ACQ_REL);
+    log_range(first * hp, end * hp);
     uint64_t run = 0, n = 0;
     for (uint64_t p = first; p < end && p / CHUNK_PAGES < g_nchunks; p++) {
         chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
@@ -358,6 +408,7 @@ void nvn_watch_touch(uint64_t addr, uint64_t size)
     if (end > g_nchunks * CHUNK_PAGES)
         end = g_nchunks * CHUNK_PAGES;
     uint64_t stamp = __atomic_add_fetch(&g_stamp, 1, __ATOMIC_ACQ_REL);
+    log_range(first * hp, end * hp);
     for (uint64_t p = first; p < end; p++) {
         chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
         if (ck && __atomic_load_n(&ck->flags[p % CHUNK_PAGES], __ATOMIC_ACQUIRE) & F_EVER)
