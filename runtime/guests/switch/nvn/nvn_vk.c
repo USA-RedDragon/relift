@@ -3970,6 +3970,10 @@ VkImageSubresourceRange nvn_vk_barrier_range(const vimg *v)
 /** @brief [DEBUG-hash] bytes hashed: by edge_hash, by nvn_vk_bytes_changed, by bank uploads; refreshes with no watch. */
 static uint64_t hash_stat[6];
 
+/** @brief [DEBUG-hash] the bank kind of the next upload: c0, c1, bank 2, user bank, push bank, other. */
+uint32_t nvn_bank_kind = 5;
+static uint64_t bank_hash[6];
+
 static uint64_t bytes_hash(const uint8_t *p, uint64_t n)
 {
     uint64_t h = 0x9e3779b97f4a7c15ull ^ n, w;
@@ -6944,6 +6948,10 @@ static void kind_report(double frames, double replay_ms)
            (double)hash_stat[3] / frames, (double)hash_stat[4] / frames, (double)hash_stat[0] / 1024 / frames,
            (double)hash_stat[1] / 1024 / frames, (double)hash_stat[5] / frames, (double)hash_stat[2] / 1024 / frames);
     memset(hash_stat, 0, sizeof hash_stat);
+    rl_log(RL_LOG_INFO, "nvn", "[DEBUG-hash] bank KiB hashed per present: c0 %.0f, c1 %.0f, bank2 %.0f, user %.0f, push %.0f, other %.0f",
+           bank_hash[0] / 1024.0 / frames, bank_hash[1] / 1024.0 / frames, bank_hash[2] / 1024.0 / frames,
+           bank_hash[3] / 1024.0 / frames, bank_hash[4] / 1024.0 / frames, bank_hash[5] / 1024.0 / frames);
+    memset(bank_hash, 0, sizeof bank_hash);
     {
         extern uint64_t nvn_span_stat[3];
         rl_log(RL_LOG_INFO, "nvn", "[DEBUG-span] per present: %.0f guest span lookups, %.0f last-span hits, %.0f searches",
@@ -7156,6 +7164,8 @@ bool nvn_vk_upload_bank(replay *r, const void *src, uint64_t n, uint64_t pad, ui
         return nvn_vk_upload_bytes(r, src, n, pad, align, off);
     uint64_t h = bytes_hash(src, n) ^ n * 0x9e3779b97f4a7c15ull;
     hash_stat[2] += n;
+    bank_hash[nvn_bank_kind < 5 ? nvn_bank_kind : 5] += n;
+    nvn_bank_kind = 5;
     struct bank_entry *e = &az.banks[h % BANK_CACHE];
     if (e->flushes == g.flushes && e->hash == h && e->n == n && memcmp(az.shadow + e->off, src, n) == 0) {
         *off = e->off;
