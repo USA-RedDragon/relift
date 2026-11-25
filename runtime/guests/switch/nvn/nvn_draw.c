@@ -1411,6 +1411,9 @@ static int constant_sets(replay *r, const VkDescriptorSetLayout *layouts_in, VkW
     return RL_OK;
 }
 
+/** @brief Bytes bind_user_textures copied from user banks, for the draw phase line. */
+static uint64_t ubo_copy_bytes, ubo_copies;
+
 /** @brief Phases of a draw for RELIFT_NVN_DRAW_PHASES. */
 enum { PH_MODULE, PH_TEX_SYNC, PH_TEX_BANK2, PH_TEX_SEPARATE, PH_TEX_USER, PH_TEXTURES, PH_LINK, PH_FIXED, PH_VERTEX_KEY, PH_PIPELINE, PH_MIRROR, PH_STREAMS, PH_BANKS, PH_STAGE, PH_RENDER, PH_RECORD, PH_N };
 static const char *const ph_names[PH_N] = { "programs", "registered sync", "bank 2 textures", "separate", "user textures", "handle sources+spec", "link", "fixed state", "vertex key",
@@ -1525,6 +1528,9 @@ void nvn_draw_phase_report(double frames)
            (double)tll / (double)ph.draws, line);
     memset(ph.l1d, 0, sizeof ph.l1d);
     memset(ph.llc, 0, sizeof ph.llc);
+    rl_log(RL_LOG_INFO, "nvn", "user bank copies for texture handles: %.2f per draw, %.0f bytes each",
+           (double)ubo_copies / (double)ph.draws, ubo_copies ? (double)ubo_copy_bytes / (double)ubo_copies : 0.0);
+    ubo_copies = ubo_copy_bytes = 0;
     double dn = (double)ph.draws / 100.0;
     rl_log(RL_LOG_INFO, "nvn",
            "draw inputs equal to the previous draw's (%% of draws): programs %.1f, bank 2 %.1f, constant bank bindings %.1f, "
@@ -1746,6 +1752,17 @@ static const void *user_bank(replay *r, uint32_t s, uint32_t b, uint64_t addr)
  * @brief Gives the texture handles module m reads from user banks (c[3] and up: handles the game keeps in its own
  * uniform buffers) their slots in the texture set, in a host copy of each bank.
  */
+/** @brief RELIFT_NVN_UBO_TAIL=skip: bind_user_textures does not clear its bank copies past the bound size. */
+static bool ubo_tail_skip(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *v = getenv("RELIFT_NVN_UBO_TAIL");
+        on = v && !strcmp(v, "skip");
+    }
+    return on;
+}
+
 static int bind_user_textures(replay *r, const module *m, uint32_t s, uint32_t *n, VkSpecializationMapEntry *map,
                               uint32_t *vals)
 {
@@ -1770,7 +1787,12 @@ static int bind_user_textures(replay *r, const module *m, uint32_t s, uint32_t *
         if (!nvn_vk_reading_guest(nvn_gpu_guest(addr), size))
             return nvn_vk_stop(r, "the host device failed a submit");
         memcpy(st->ubo_host[s][b], r->mem + nvn_gpu_guest(addr), size);
-        memset(st->ubo_host[s][b] + size, 0, UBO_BYTES - size);
+        /* Nothing reads the copy past size (bank_of uploads size bytes and the arena pads the rest with zeros):
+         * RELIFT_NVN_UBO_TAIL=skip leaves the tail as it is instead of clearing up to 64 KiB per draw. */
+        if (!ubo_tail_skip())
+            memset(st->ubo_host[s][b] + size, 0, UBO_BYTES - size);
+        ubo_copy_bytes += size;
+        ubo_copies++;
         int rc = bind_textures(r, m, h->bank, st->ubo_host[s][b], (uint32_t)size, n, map, vals, 0, 0);
         if (rc != RL_OK)
             return rc;
