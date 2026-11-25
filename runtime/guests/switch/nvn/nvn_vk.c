@@ -3706,6 +3706,7 @@ static void image_free(vimg *v)
     for (uint32_t i = 0; i < v->nsub; i++)
         VK(vkDestroyImageView)(g.dev, v->sub[i].view, NULL);
     nvn_msaa_free(v);
+    nvn_untile_depth_free(v);
     free(v->sub);
     free(v->aliases);
     if (v->view)
