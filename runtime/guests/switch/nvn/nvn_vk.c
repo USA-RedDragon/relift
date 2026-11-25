@@ -1854,13 +1854,18 @@ static void placed_remove(uint64_t guest)
  * texture over those bytes takes them at its next use, as with a mirror, whose readback writes the guest pages from
  * the CPU.
  */
+/** @brief [DEBUG-placed] calls, pools visited, ranges stamped, bytes stamped. */
+static uint64_t placed_stat[4];
+
 static void placed_written(uint64_t lo, uint64_t hi)
 {
     pthread_mutex_lock(&placed.lock);
+    placed_stat[0]++;
+    placed_stat[1] += placed.n;
     for (uint32_t i = 0; i < placed.n; i++) {
         uint64_t a = lo < placed.lo[i] ? placed.lo[i] : lo, b = hi > placed.hi[i] ? placed.hi[i] : hi;
         if (a < b)
-            nvn_watch_touch(a, b - a);
+            placed_stat[2]++, placed_stat[3] += b - a, nvn_watch_touch(a, b - a);
     }
     pthread_mutex_unlock(&placed.lock);
 }
@@ -6948,6 +6953,9 @@ static void kind_report(double frames, double replay_ms)
            (double)hash_stat[3] / frames, (double)hash_stat[4] / frames, (double)hash_stat[0] / 1024 / frames,
            (double)hash_stat[1] / 1024 / frames, (double)hash_stat[5] / frames, (double)hash_stat[2] / 1024 / frames);
     memset(hash_stat, 0, sizeof hash_stat);
+    rl_log(RL_LOG_INFO, "nvn", "[DEBUG-placed] per present: %.1f stamp calls, %.0f pools visited, %.1f ranges stamped, %.0f KiB stamped",
+           placed_stat[0] / frames, placed_stat[1] / frames, placed_stat[2] / frames, placed_stat[3] / 1024.0 / frames);
+    memset(placed_stat, 0, sizeof placed_stat);
     rl_log(RL_LOG_INFO, "nvn", "[DEBUG-hash] bank KiB hashed per present: c0 %.0f, c1 %.0f, bank2 %.0f, user %.0f, push %.0f, other %.0f",
            bank_hash[0] / 1024.0 / frames, bank_hash[1] / 1024.0 / frames, bank_hash[2] / 1024.0 / frames,
            bank_hash[3] / 1024.0 / frames, bank_hash[4] / 1024.0 / frames, bank_hash[5] / 1024.0 / frames);
