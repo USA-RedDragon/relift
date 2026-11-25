@@ -1623,6 +1623,64 @@ TEST(nvn_imported_pool_gpu_writes_reach_the_write_watches_over_them)
     rl_settings_set("nvn.memory", "auto");
 }
 
+/**
+ * Several imported pools stamped by finished batches, found by binary search (RELIFT_NVN_PLACED_SORTED): a GPU write
+ * into one pool reaches the watches over that pool only.
+ */
+TEST(nvn_gpu_writes_stamp_only_the_pool_they_wrote_among_many)
+{
+    setenv("RELIFT_NVN_IMPORT_STAMPS", "1", 1);
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "import"), RL_SETTING_OK);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up) {
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    enum { POOLS = 6 };
+    uint64_t heap = t_heap(c, 0x800000);
+    uint64_t hp = hos.vm.host_page, size = 0x40000;
+    uint64_t base = (heap + 0x40000 + 0xffff) / 0x10000 * 0x10000;
+    uint8_t *m = t_mem();
+    uint64_t pool[POOLS], at[POOLS];
+    nvn_watch w[POOLS];
+    /* made in an order other than their addresses, so the sorted list differs from the list */
+    static const uint32_t order[POOLS] = { 3, 0, 5, 1, 4, 2 };
+    for (uint32_t k = 0; k < POOLS; k++) {
+        uint32_t i = order[k];
+        at[i] = base + (uint64_t)i * size;
+        pool[i] = heap + 0x100 * (i + 1);
+        CHECK(nvn_pool_make(pool[i], at[i], size, 0));
+    }
+    void *buf = NULL;
+    uint64_t off = 0;
+    if (!nvn_guest_buffer(at[4] + 0x8000, 4 * hp, &buf, &off)) {
+        printf("  skipped: the host device did not import the pools\n");
+        for (uint32_t i = 0; i < POOLS; i++)
+            CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool[i], 0, 0, 0), RET);
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    for (uint32_t i = 0; i < POOLS; i++)
+        CHECK(nvn_watch_start(&w[i], at[i] + 0x8000, 4 * hp));
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    CHECK(nvn_vk_begin(&r));
+    VK(vkCmdFillBuffer)(g.cb, (VkBuffer)buf, off, 4 * hp, 0x3c3c3c3cu);
+    nvn_vk_barrier(g.cb);
+    nvn_vk_mark_write_range(at[4] + 0x8000, 4 * hp);
+    CHECK(nvn_vk_flush(&r));
+    CHECK_EQ(rl_ld32(m, at[4] + 0x8000 + hp), 0x3c3c3c3cu);
+    for (uint32_t i = 0; i < POOLS; i++)
+        CHECK_EQ(nvn_watch_changed(&w[i]), i == 4);
+    for (uint32_t i = 0; i < POOLS; i++)
+        CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool[i], 0, 0, 0), RET);
+    rl_settings_set("nvn.memory", "auto");
+}
+
 TEST(nvn_pool_log_line_names_the_layout_and_backend_of_a_pool)
 {
     rl_ctx *c = t_boot(NULL);
