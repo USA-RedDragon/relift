@@ -262,7 +262,18 @@ static bool deferrable(replay *r)
 {
     if (rq.failed || g.timestamp_period_ns <= 0)
         return false;
-    if (rps[rec].n == EVENTS && !nvn_vk_flush(r))
+    /* A full event list goes with its batch, as a full query pool does (nvn_counters_prepare): the submit moves
+     * recording to the next slot's list, and completions run in timeline order, so no wait is needed.
+     * RELIFT_NVN_EVENTS_FLUSH=1 waits for the batch instead (the path before). */
+    static int flush_full = -1;
+    if (flush_full < 0) {
+        const char *e = getenv("RELIFT_NVN_EVENTS_FLUSH");
+        flush_full = e && *e == '1';
+    }
+    if (rps[rec].n == EVENTS && !(flush_full || hos_fixed() ? nvn_vk_flush(r) : nvn_vk_submit(r)))
+        return false;
+    /* The batch begins before the slot's list is read: a submit above moved recording to another slot. */
+    if (!nvn_vk_begin(r))
         return false;
     if (!rps[rec].pool) {
         VkQueryPoolCreateInfo qi = { .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
@@ -657,6 +668,36 @@ int nvn_counters_async_check(uint8_t *mem, uint64_t addr)
     }
     VK(vkDestroySemaphore)(g.dev, gate, NULL);
     nvn_vk_staging_free(&big);
+    nvn_unlock();
+    return rc;
+}
+
+int nvn_counters_many_check(uint8_t *mem, uint64_t addr)
+{
+    nvn_lock();
+    int rc = 0;
+    nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    nvn_gfx_init(&st);
+    replay r = { .mem = mem, .st = &st };
+    const uint32_t n = 3 * EVENTS + 7;
+    memset(mem + addr, 0xaa, 16ull * n);
+    uint64_t s0 = nvn_vk_submitted();
+    for (uint32_t i = 0; i < n && !rc; i++)
+        if (nvn_counters_report(&r, NVN_COUNTER_TIMESTAMP_TOP, addr + 16ull * i) != RL_OK)
+            rc = 1;
+    /* The full lists went with their batches: at least three submits, and the replay still records the last list. */
+    if (!rc && (nvn_vk_submitted() < s0 + 3 || !nvn_vk_recording()))
+        rc = 2;
+    if (!rc && !nvn_vk_flush(&r))
+        rc = 3;
+    uint64_t last = 0;
+    for (uint32_t i = 0; i < n && !rc; i++) {
+        uint64_t v = rl_ld64(mem, addr + 16ull * i), t = rl_ld64(mem, addr + 16ull * i + 8);
+        if (v != 0 || t == 0xaaaaaaaaaaaaaaaaull || t < last)
+            rc = 4;
+        last = t;
+    }
     nvn_unlock();
     return rc;
 }
