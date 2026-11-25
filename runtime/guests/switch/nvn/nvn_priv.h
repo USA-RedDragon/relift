@@ -1305,6 +1305,10 @@ static const uint32_t UNWRITTEN_VARYING[4] = { 0x00000000u, 0x00000000u, 0x00000
  * wait for a core that a lock waiter holds).
  */
 void nvn_lock_at(const char *where);
+/** @brief Replays released by nvnEventSignal and posted to the replay worker that it has not run yet. */
+uint32_t nvn_event_pumps_pending(void);
+/** @brief Posts run(arg) to the replay worker as a replay released by an event signal (counted while pending). */
+bool nvn_event_post(void (*run)(void *), void *arg);
 /**
  * @brief The lock for a present: while another thread replays, the replay parks at its next command boundary
  * (nvn_vk_replay_yield) and the present runs then, appending its copy after what the replay recorded, instead of

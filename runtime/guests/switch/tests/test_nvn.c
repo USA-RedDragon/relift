@@ -417,6 +417,38 @@ TEST(nvn_a_fence_behind_no_recorded_work_is_met_by_the_batches_already_submitted
     CHECK(c->x[0] != 0);
 }
 
+static _Atomic uint64_t pump_sync;
+
+/** @brief A replay an event let go, on the worker: it runs a while, then signals the fence its set holds. */
+static void pump_signals(void *arg)
+{
+    (void)arg;
+    struct timespec d = { 0, 30 * 1000 * 1000 };
+    nanosleep(&d, NULL);
+    nvn_sync_signal(atomic_load(&pump_sync));
+}
+
+/**
+ * While a replay an event signal released is on the replay worker, a fence it signals is the worker's: a poll answers
+ * not signaled (the GPU has not run it), a wait with a time waits for the worker and answers signaled.
+ */
+TEST(nvn_a_sync_wait_waits_for_a_posted_event_pump)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000);
+    uint64_t sync = heap + 0x300;
+    CHECK_EQ(call(c, nvnh_nvnSyncInitialize, sync, heap, 0, 0), RET);
+    atomic_store(&pump_sync, sync);
+    CHECK(nvn_event_post(pump_signals, NULL));
+    CHECK_EQ(nvn_event_pumps_pending(), 1u);
+    CHECK_EQ(call(c, nvnh_nvnSyncWait, sync, 0, 0, 0), RET);
+    CHECK_EQ(c->x[0], 2);
+    CHECK_EQ(call(c, nvnh_nvnSyncWait, sync, 1000000000ull, 0, 0), RET);
+    CHECK(c->x[0] == 0 || c->x[0] == 1);
+    CHECK_EQ(nvn_event_pumps_pending(), 0u);
+    CHECK_EQ(call(c, nvnh_nvnSyncFinalize, sync, 0, 0, 0), RET);
+}
+
 TEST(nvn_device_modes_read_back_what_was_set)
 {
     rl_ctx *c = t_boot(NULL);

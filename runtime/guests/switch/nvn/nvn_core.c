@@ -94,7 +94,7 @@ static const nvn_async_entry async_table[] = {
     AD(nvnDlssNetworkBuilderGetTextureIDs), AD(nvnDlssNetworkBuilderSetTextureIDs), AD(nvnDlssNetworkFinalize),
     AD(nvnDlssNetworkInitialize), AD(nvnDlssNetworkResize),
     AD(nvnEventFinalize), AF(nvnEventGetMemoryOffset), AF(nvnEventGetMemoryPool), AD(nvnEventGetValue),
-    AD(nvnEventInitialize), AD(nvnEventSignal),
+    AD(nvnEventInitialize), AQ(nvnEventSignal),
     AD(nvnMemoryPoolBuilderSetNativeHandleNVX), AD(nvnMemoryPoolFinalize), AD(nvnMemoryPoolFlushMappedRange),
     AF(nvnMemoryPoolGetBufferAddress), AF(nvnMemoryPoolGetFlags), AF(nvnMemoryPoolGetSize), AF(nvnMemoryPoolInitialize),
     AD(nvnMemoryPoolInvalidateMappedRange), AF(nvnMemoryPoolMap), AD(nvnMemoryPoolMapVirtual),

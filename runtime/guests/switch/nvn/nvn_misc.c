@@ -3,6 +3,7 @@
  * @brief NVN procs with little state: descriptor handles, timestamps,
  * events, and the queries of queues, pools and windows.
  */
+#include <stdatomic.h>
 #include "nvn_priv.h"
 #include "nvn_async.h"
 
@@ -144,6 +145,77 @@ uint64_t nvnh_nvnEventGetValue(rl_ctx *c, uint8_t *mem)
 enum { EVENT_WRITE = 0, EVENT_ADD = 1 };
 
 /** @brief nvnEventSignal(NVNevent *, NVNeventSignalMode, uint32_t value). */
+typedef struct async_pump {
+    rl_ctx *c;
+    uint8_t *mem;
+} async_pump;
+
+/** @brief Pumps posted by nvnEventSignal that the worker has not run yet (nvn_event_pumps_pending). */
+static _Atomic uint32_t pumps_pending;
+
+uint32_t nvn_event_pumps_pending(void) { return atomic_load(&pumps_pending); }
+
+typedef struct pump_item {
+    nvn_async_fn run;
+    void *arg;
+} pump_item;
+
+static void pump_item_run(void *arg)
+{
+    pump_item *p = arg;
+    p->run(p->arg);
+    atomic_fetch_sub(&pumps_pending, 1);
+    free(p);
+}
+
+bool nvn_event_post(nvn_async_fn run, void *arg)
+{
+    pump_item *p = malloc(sizeof *p);
+    if (!p)
+        return false;
+    *p = (pump_item){ run, arg };
+    atomic_fetch_add(&pumps_pending, 1);
+    if (nvn_async_post(pump_item_run, p))
+        return true;
+    atomic_fetch_sub(&pumps_pending, 1);
+    free(p);
+    return false;
+}
+
+static void async_pump_run(void *arg)
+{
+    async_pump *a = arg;
+    nvn_vk_pump(a->c, a->mem);
+    free(a->c);
+    free(a);
+}
+
+/**
+ * @brief With the replay worker on, the replay a signal lets go runs on the worker, behind the items before it, as the
+ * console's GPU goes on by itself; false when it could not be posted (the caller pumps on its own thread).
+ * RELIFT_NVN_ASYNC_EVENTS=0 keeps the pump on the signalling thread.
+ */
+static bool pump_posted(rl_ctx *c, uint8_t *mem)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_ASYNC_EVENTS");
+        on = !(e && *e == '0');
+    }
+    if (!on || !nvn_async_enabled())
+        return false;
+    async_pump *a = malloc(sizeof *a);
+    if (!a)
+        return false;
+    a->c = nvn_async_snapshot(c);
+    a->mem = mem;
+    if (a->c && nvn_event_post(async_pump_run, a))
+        return true;
+    free(a->c);
+    free(a);
+    return false;
+}
+
 uint64_t nvnh_nvnEventSignal(rl_ctx *c, uint8_t *mem)
 {
     nvn_event *e = event_of(c);
@@ -154,7 +226,11 @@ uint64_t nvnh_nvnEventSignal(rl_ctx *c, uint8_t *mem)
         __atomic_add_fetch(p, (uint32_t)c->x[2], __ATOMIC_RELEASE);
     else
         __atomic_store_n(p, (uint32_t)c->x[2], __ATOMIC_RELEASE);
-    nvn_vk_pump(c, mem);
+    /* The word is written now, as the console's CPU writes it; only the replay it releases moves to the worker. */
+    if (!pump_posted(c, mem)) {
+        nvn_async_drain();
+        nvn_vk_pump(c, mem);
+    }
     return nvn_ret(c);
 }
 
