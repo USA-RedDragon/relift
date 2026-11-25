@@ -400,6 +400,33 @@ bool nvn_counters_report_due(uint64_t guest, uint64_t size)
     return due;
 }
 
+int nvn_counters_pending_report(uint64_t guest, uint32_t *type, int32_t *slots)
+{
+    int found = 0;
+    *type = 0;
+    *slots = -1;
+    pthread_mutex_lock(&rq.mu);
+    for (uint32_t s = 0; s < NVN_SLOTS; s++) {
+        if (s != rec && (!rps[s].queued || rps[s].done))
+            continue;
+        for (uint32_t i = 0; i < rps[s].n; i++) {
+            const event *e = &rps[s].ev[i];
+            if (!e->report || e->addr != guest)
+                continue;
+            found = 1;
+            *type = e->type;
+            *slots = -1;
+            for (uint32_t j = i; j-- > 0;)
+                if (!rps[s].ev[j].report && rps[s].ev[j].st == e->st && rps[s].ev[j].type == e->type) {
+                    *slots = (int32_t)(e->slot - rps[s].ev[j].slot);
+                    break;
+                }
+        }
+    }
+    pthread_mutex_unlock(&rq.mu);
+    return found;
+}
+
 void nvn_counters_slot(uint32_t slot) { rec = slot; }
 
 int nvn_counters_report(replay *r, uint32_t type, uint64_t addr)

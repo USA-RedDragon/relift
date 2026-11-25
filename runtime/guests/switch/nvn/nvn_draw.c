@@ -1844,6 +1844,47 @@ static int stage_draw(replay *r, void *arg)
  * in flight can still write the 32 bytes (no report due there and no write range of the device's work covers them):
  * guest memory then already holds what the GPU will read.
  */
+/** @brief Why conditional render waited: which of its two words a pending report writes, how many draws it counts. */
+static struct {
+    uint64_t n, storage, both, first, second, none, zero_draws, typed[4];
+} cw;
+
+static void cond_wait_note(uint64_t at, bool due)
+{
+    cw.n++;
+    if (!due) {
+        cw.storage++;
+        return;
+    }
+    uint32_t t0, t1;
+    int32_t s0, s1;
+    int a = nvn_counters_pending_report(at, &t0, &s0), b = nvn_counters_pending_report(at + 16, &t1, &s1);
+    if (a && b)
+        cw.both++;
+    else if (a)
+        cw.first++;
+    else if (b)
+        cw.second++;
+    else
+        cw.none++;
+    if ((!a || s0 == 0) && (!b || s1 == 0) && (a || b))
+        cw.zero_draws++;
+    cw.typed[a ? (t0 < 3 ? t0 : 3) : 0]++;
+}
+
+void nvn_draw_cond_report(double frames)
+{
+    if (!cw.n || frames <= 0)
+        return;
+    rl_log(RL_LOG_INFO, "nvn",
+           "conditional render waits per present: %.1f; %.1f a storage write, report on both words %.1f, first only %.1f, "
+           "second only %.1f, neither (claimed completion) %.1f; %.1f with no draw counted since a reset in the batch; "
+           "first word's type 0/1/2/other %.1f/%.1f/%.1f/%.1f",
+           cw.n / frames, cw.storage / frames, cw.both / frames, cw.first / frames, cw.second / frames, cw.none / frames,
+           cw.zero_draws / frames, cw.typed[0] / frames, cw.typed[1] / frames, cw.typed[2] / frames, cw.typed[3] / frames);
+    memset(&cw, 0, sizeof cw);
+}
+
 int nvn_draw_render_enabled(replay *r, bool *run)
 {
     nvn_gfx *st = r->st;
@@ -1855,7 +1896,10 @@ int nvn_draw_render_enabled(replay *r, bool *run)
         return RL_OK;
     }
     uint64_t at = nvn_gpu_guest(st->render_addr);
-    if ((nvn_counters_report_due(at, 32) || nvn_vk_unsettled(at, 32)) && !nvn_vk_flush(r))
+    bool due = nvn_counters_report_due(at, 32), unsettled = !due && nvn_vk_unsettled(at, 32);
+    if (due || unsettled)
+        cond_wait_note(at, due);
+    if ((due || unsettled) && !nvn_vk_flush(r))
         return nvn_vk_stop(r, "the host device failed a submit");
     const uint8_t *p = r->mem + at;
     bool equal = rl_ld64(p, 0) == rl_ld64(p, 16);
