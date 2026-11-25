@@ -3,7 +3,10 @@
 // storage (read and written through the buffer device address of the pool
 // it lies in) and the host image, on the GPU: without TILE the image's texels
 // come from the storage (an upload), with TILE they go to it (a write-back).
-// WORDS is the texel size in 32-bit words (1, 2 or 4); the image is bound
+// WORDS is the texel size in 32-bit words (1, 2 or 4), or, for texels of 1 or
+// 2 bytes, TEXB is the texel size in bytes and one invocation moves the whole
+// word of 4 / TEXB neighbouring texels (the last may be partly outside the
+// row: a write-back leaves the bytes beyond the row as they were); the image is bound
 // through an unsigned integer view of that size, so every byte moves
 // unchanged. The storage is block-linear (gbh GOBs high, gbd deep, the
 // Turing GOB layout, or the Maxwell one with maxwell set) or pitch-linear
@@ -11,6 +14,9 @@
 // the texels (or compressed blocks) go from the storage into a packed buffer
 // at device address dst instead, rows of width texels, for a buffer copy
 // into an image a shader cannot store to (depth, compressed formats).
+#ifndef TEXB
+#define TEXB 0
+#endif
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
@@ -27,7 +33,11 @@ layout(push_constant) uniform Params {
     uvec2 dst;
 } p;
 
-#if WORDS == 1
+#if TEXB == 1
+#define FMT r8ui
+#elif TEXB == 2
+#define FMT r16ui
+#elif WORDS == 1
 #define FMT r32ui
 #define VEC uvec4(v.x, 0u, 0u, 0u)
 #elif WORDS == 2
@@ -38,7 +48,7 @@ layout(push_constant) uniform Params {
 #define VEC v
 #endif
 
-#ifdef LINEAR
+#if defined(LINEAR)
 #elif defined(VOLUME)
 #ifdef TILE
 layout(binding = 0, FMT) uniform readonly uimage3D img;
@@ -65,9 +75,17 @@ uint gob(uint bx, uint y)
 void main()
 {
     uint x = gl_GlobalInvocationID.x, y = gl_GlobalInvocationID.y, z = gl_GlobalInvocationID.z;
+#if TEXB > 0
+    // x numbers words of the row; its first texel is x * (4 / TEXB)
+    uint x0 = x * (4u / TEXB);
+    if (x0 >= p.width || y >= p.height || z >= p.depth)
+        return;
+    uint bx = x * 4u;
+#else
     if (x >= p.width || y >= p.height || z >= p.depth)
         return;
     uint bx = x * (4u * WORDS);
+#endif
     uint off;
     if (p.gbh == 0u) {
         off = (z * p.height + y) * p.pitch + bx;
@@ -79,7 +97,25 @@ void main()
     }
     Words s = Words(p.base);
     uint i = off / 4u;
-#ifdef LINEAR
+#if TEXB > 0
+    uint per = 4u / TEXB, mask = TEXB == 1 ? 0xffu : 0xffffu;
+    uint word = s.w[i];
+    for (uint k = 0u; k < per; k++) {
+        uint xx = x0 + k;
+        if (xx >= p.width)
+            break;
+        uint sh = k * 8u * TEXB;
+#ifdef TILE
+        uint t = imageLoad(img, ivec2(xx, y)).x;
+        word = (word & ~(mask << sh)) | ((t & mask) << sh);
+#else
+        imageStore(img, ivec2(xx, y), uvec4((word >> sh) & mask, 0u, 0u, 0u));
+#endif
+    }
+#ifdef TILE
+    s.w[i] = word;
+#endif
+#elif defined(LINEAR)
     Words o = Words(p.dst);
     uint j = ((z * p.height + y) * p.width + x) * WORDS;
     o.w[j] = s.w[i];
