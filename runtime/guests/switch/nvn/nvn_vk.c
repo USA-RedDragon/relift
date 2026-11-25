@@ -3006,13 +3006,35 @@ bool(nvn_vk_settle_writers)(void) { return settle_writers(); }
  * reads guest memory at all; batches that write known ranges are waited for by the reads that touch them
  * (nvn_vk_reading_guest).
  */
-static bool settle_writers(void)
+/**
+ * @brief RELIFT_NVN_WAIT_ALL=1: a read of guest memory a batch in flight writes waits for every batch in flight, not
+ * only through the newest writer (the path before).
+ */
+static bool wait_all_on(void)
 {
-    for (uint32_t s = 0; s < NVN_SLOTS; s++)
-        if (pending[s].on && pending[s].w.all)
-            return wait_submitted();
-    return true;
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_WAIT_ALL");
+        on = e && *e == '1';
+    }
+    return on;
 }
+
+/** @brief Waits through the newest batch in flight that may write [lo, hi) (all: any batch that may write anywhere). */
+static bool wait_writers(uint64_t lo, uint64_t hi, bool all)
+{
+    uint64_t seq = 0;
+    for (uint32_t s = 0; s < NVN_SLOTS; s++)
+        if (pending[s].on && (all ? pending[s].w.all : writes_into(&pending[s].w, lo, hi)) && pending[s].seq > seq)
+            seq = pending[s].seq;
+    if (!seq)
+        return true;
+    /* Batches finish in the order they were submitted on the device's timeline, but each slot is waited for on its
+     * own fence: waiting through the writer waits for it and every older batch, and for no later one. */
+    return wait_all_on() ? wait_submitted() : wait_through(seq);
+}
+
+static bool settle_writers(void) { return wait_writers(0, 0, true); }
 
 bool nvn_vk_unsettled(uint64_t guest, uint64_t size)
 {
@@ -3033,10 +3055,7 @@ bool(nvn_vk_reading_guest)(uint64_t guest, uint64_t size)
      * with the rest. The flush reads nothing of its replay argument here. */
     if (g_recording && writes_into(&g_writes, guest, guest + (size ? size : 1)))
         return (nvn_vk_flush)(NULL);
-    for (uint32_t s = 0; s < NVN_SLOTS; s++)
-        if (pending[s].on && writes_into(&pending[s].w, guest, guest + (size ? size : 1)))
-            return wait_submitted();
-    return true;
+    return wait_writers(guest, guest + (size ? size : 1), false);
 }
 
 uint64_t nvn_vk_submitted(void) { return __atomic_load_n(&g_submitted, __ATOMIC_ACQUIRE); }
@@ -3677,6 +3696,26 @@ int nvn_vk_ring_check(void)
                 VK(vkGetFenceStatus)(g.dev, m) != VK_SUCCESS))
         rc = 18;
     if (m)
+        held_end(&h);
+    nvn_vk_settle();
+    held_free();
+    /* A writer of a range, then a later batch held on the GPU that writes nothing: a read of the range waits through
+     * the writer only, so it returns while the later batch is still held (unless RELIFT_NVN_WAIT_ALL=1). */
+    if (!rc) {
+        nvn_vk_begin(&r);
+        VK(vkCmdFillBuffer)(g.cb, out.buf, 0, 4096, 0x22222222u);
+        nvn_vk_barrier(g.cb);
+        nvn_vk_mark_write_range(0x30000000ull, 0x1000);
+        if (!nvn_vk_submit(&r))
+            rc = 19;
+    }
+    VkFence k = rc ? NULL : held_batch(&r, 0, &h);
+    if (!rc && wait_all_on())
+        held_release_in(20);
+    if (!rc && (!k || !nvn_vk_reading_guest(0x30000800ull, 0x10) || held_out() != wait_all_on() ||
+                (VK(vkGetFenceStatus)(g.dev, k) == VK_NOT_READY) == wait_all_on() || ((uint32_t *)out.map)[0] != 0x22222222u))
+        rc = 20;
+    if (k)
         held_end(&h);
     nvn_vk_settle();
     held_free();
@@ -7012,6 +7051,16 @@ void nvn_vk_op_times_report(double frames)
 
 static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s);
 
+static bool split_any_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_SPLIT_ANY");
+        on = !(e && *e == '0');
+    }
+    return on;
+}
+
 static int sched_exec(void *user, const nvn_cmd *e, const nvn_cmdset *s)
 {
     if (!op_times_on())
@@ -7046,7 +7095,14 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
     }
     if (gpu_trace)
         nvn_trace_ring_note(r, e);
+    bool any_before = g_recording && g_writes.all;
     int rc = run_cmd(r, e);
+    /* A command that made the batch one that may write anywhere ends it: reads of guest memory then wait through this
+     * batch only, which the device usually finished by then, not through the work recorded after it.
+     * RELIFT_NVN_SPLIT_ANY=0 keeps recording into it. */
+    if (rc == RL_OK && !any_before && g_recording && g_writes.all && !g_writes.overflow && split_any_on() &&
+        !nvn_vk_submit(r))
+        rc = nvn_vk_stop(r, "the host device failed a submit after %s", nvn_cmd_name(e->op));
     if (nvn_trace_active)
         nvn_trace_command(r, e, true);
     if (g_want_retire)
