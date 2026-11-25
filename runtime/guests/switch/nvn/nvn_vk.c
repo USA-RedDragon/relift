@@ -942,6 +942,7 @@ static void bring_up(void)
         g.max_stage_uniform = dp.limits.maxPerStageDescriptorUniformBuffers;
         g.max_compute_shared = dp.limits.maxComputeSharedMemorySize;
         g.storage_align = dp.limits.minStorageBufferOffsetAlignment ? dp.limits.minStorageBufferOffsetAlignment : 16;
+        g.uniform_align = dp.limits.minUniformBufferOffsetAlignment ? dp.limits.minUniformBufferOffsetAlignment : 256;
         g.max_index_value = dp.limits.maxDrawIndexedIndexValue;
     }
     VkCommandPoolCreateInfo pci = { .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
@@ -4481,6 +4482,13 @@ static struct {
 
 void nvn_vk_alias_report(double frames)
 {
+    static uint64_t c1d_was, c1c_was;
+    uint64_t c1d, c1c;
+    nvn_draw_c1_counts(&c1d, &c1c);
+    rl_log(RL_LOG_INFO, "nvn", "driver bank c[1] per present: %.1f bound from the pool, %.1f copied", (double)(c1d - c1d_was) / frames,
+           (double)(c1c - c1c_was) / frames);
+    c1d_was = c1d;
+    c1c_was = c1c;
     rl_log(RL_LOG_INFO, "nvn", "write-backs per present: %.1f through write_back (%.1f asked by an alias sync, %.1f multisample), %.1f for a buffer read",
            (double)wb_total / frames, (double)wb_by_alias / frames, (double)wb_msaa / frames, (double)wb_buffer / frames);
     wb_total = wb_by_alias = wb_msaa = wb_buffer = 0;

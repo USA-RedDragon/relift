@@ -183,6 +183,68 @@ TEST(nvn_indirect_dispatch_runs_the_groups_an_earlier_dispatch_wrote)
 }
 
 /**
+ * Driver bank c[1] in imported guest memory binds from the pool's own buffer with no wait: a GPU write earlier in the
+ * batch being recorded is not submitted for it, and a GPU read through the descriptor's range finds the bytes that
+ * write left. Unaligned bytes take the copy, which waits for the write first and finds it too.
+ */
+TEST(nvn_driver_bank_1_binds_the_pool_buffer_and_reads_in_stream_order)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, size = 4 * hp, pool = heap + 0x100;
+    uint8_t *m = t_mem();
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    if (gpu == at) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        printf("  skipped: no host Vulkan device imports the pool\n");
+        return;
+    }
+    void *buf = NULL;
+    uint64_t off = 0;
+    CHECK(nvn_guest_buffer(nvn_gpu_guest(gpu), 16, &buf, &off));
+    memset(m + at, 0, 0x1000);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    CHECK(nvn_vk_begin(&r));
+    VK(vkCmdFillBuffer)(g.cb, (VkBuffer)buf, off + 0x400, 0x100, 0x5a5a1234u);
+    nvn_vk_mark_write_range(nvn_gpu_guest(gpu + 0x400), 0x100);
+    nvn_vk_barrier(g.cb);
+    uint64_t before = nvn_vk_submitted(), direct0, copied0, direct1, copied1;
+    nvn_draw_c1_counts(&direct0, &copied0);
+    nvn_consts k = { nvn_gpu_guest(gpu + 0x400), 0x40 };
+    VkDescriptorBufferInfo bi;
+    CHECK_EQ(nvn_draw_c1_bank(&r, &k, &bi), RL_OK);
+    nvn_draw_c1_counts(&direct1, &copied1);
+    CHECK_EQ(direct1, direct0 + 1);
+    CHECK_EQ(nvn_vk_submitted(), before);
+    CHECK(bi.buffer == (VkBuffer)buf);
+    CHECK_EQ(bi.offset, off + 0x400);
+    CHECK_EQ(bi.range, 0x40);
+    VkBufferCopy bc = { bi.offset, off + 0x800, bi.range };
+    VK(vkCmdCopyBuffer)(g.cb, bi.buffer, (VkBuffer)buf, 1, &bc);
+    nvn_vk_barrier(g.cb);
+    CHECK(nvn_vk_flush(&r));
+    CHECK_EQ(rl_ld32(m, at + 0x800), 0x5a5a1234u);
+    CHECK_EQ(rl_ld32(m, at + 0x83c), 0x5a5a1234u);
+    /* an offset the device cannot bind: the copy, after the write it reads finished */
+    CHECK(nvn_vk_begin(&r));
+    VK(vkCmdFillBuffer)(g.cb, (VkBuffer)buf, off + 0x400, 0x100, 0x0badf00du);
+    nvn_vk_mark_write_range(nvn_gpu_guest(gpu + 0x400), 0x100);
+    k.addr = nvn_gpu_guest(gpu + 0x404);
+    k.size = 0x10;
+    CHECK_EQ(nvn_draw_c1_bank(&r, &k, &bi), RL_OK);
+    nvn_draw_c1_counts(&direct1, &copied1);
+    CHECK_EQ(copied1, copied0 + 1);
+    CHECK(bi.buffer != (VkBuffer)buf);
+    CHECK_EQ(rl_ld32(m, at + 0x404), 0x0badf00du);
+    CHECK(nvn_vk_flush(&r));
+}
+
+/**
  * @brief Compute program (glslang, SPIR-V 1.5), 64 invocations, its shared array as long as specialization constant 3
  * says: invocation i writes i * 7 + 1 to the array's word length - 64 + i, then after a barrier copies the word of
  * invocation (i + 1) % 64 to out[i]; invocation 0 writes the length to out[64].

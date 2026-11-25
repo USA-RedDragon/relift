@@ -1180,6 +1180,48 @@ static int bank_of(replay *r, const void *src, uint64_t n, VkDescriptorBufferInf
 
 static const void *user_bank(replay *r, uint32_t s, uint32_t b, uint64_t addr);
 
+/** @brief Driver bank c[1] binds: from the pool's own buffer, or from a copy of the bytes (bank_of), since the start. */
+static uint64_t c1_direct, c1_copied;
+
+void nvn_draw_c1_counts(uint64_t *direct, uint64_t *copied)
+{
+    *direct = c1_direct;
+    *copied = c1_copied;
+}
+
+/** @brief RELIFT_NVN_C1_DIRECT=0 copies driver bank c[1] on the CPU after its writers finished (the path before). */
+static bool c1_direct_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_C1_DIRECT");
+        on = !(e && *e == '0');
+    }
+    return on;
+}
+
+/**
+ * @brief The descriptor of driver bank c[1] of a stage (the program's compiler constants, k): the pool's own buffer
+ * when the bytes lie in imported guest memory at an offset the device can bind, so the GPU reads them in stream order
+ * after whatever the batch wrote before, as the console's GPU does, and the CPU waits for nothing; else the bytes are
+ * read now, after every batch that may write them finished, and copied (bank_of).
+ */
+int nvn_draw_c1_bank(replay *r, const nvn_consts *k, VkDescriptorBufferInfo *bi)
+{
+    void *pool;
+    uint64_t off;
+    if (k->addr && k->size && c1_direct_on() && nvn_guest_buffer(k->addr, k->size, &pool, &off) &&
+        off % g.uniform_align == 0) {
+        *bi = (VkDescriptorBufferInfo){ (VkBuffer)pool, off, k->size > UBO_BYTES ? UBO_BYTES : k->size };
+        c1_direct++;
+        return RL_OK;
+    }
+    c1_copied++;
+    if (k->addr && !nvn_vk_reading_guest(k->addr, k->size))
+        return nvn_vk_stop(r, "the host device failed a submit");
+    return bank_of(r, k->addr ? r->mem + k->addr : NULL, k->addr ? k->size : 0, bi);
+}
+
 /**
  * @brief The uniform buffer descriptor for user bank b of stage s at GPU address addr (size bytes): the pool's own
  * buffer when the bytes lie in imported guest memory, so the draw reads them when it executes, after the GPU
@@ -1357,10 +1399,7 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
                 continue;
             int rc;
             if (b == 1) {
-                const nvn_consts *k = &r->st->consts[s];
-                rc = k->addr && !nvn_vk_reading_guest(k->addr, k->size)
-                         ? nvn_vk_stop(r, "the host device failed a submit")
-                         : bank_of(r, k->addr ? r->mem + k->addr : NULL, k->addr ? k->size : 0, &bi[n]);
+                rc = nvn_draw_c1_bank(r, &r->st->consts[s], &bi[n]);
             } else if (b == 2) {
                 rc = bank_of(r, r->st->bank2_host[s], NVN_BANK2_BYTES, &bi[n]);
             } else if (b == 0) {
@@ -2739,9 +2778,7 @@ static int stage_dispatch(replay *r, void *arg)
             dd->c0_at = bi[nw];
         }
         else if (b == 1)
-            rc = k->addr && !nvn_vk_reading_guest(k->addr, k->size)
-                     ? nvn_vk_stop(r, "the host device failed a submit")
-                     : bank_of(r, k->addr ? r->mem + k->addr : NULL, k->addr ? k->size : 0, &bi[nw]);
+            rc = nvn_draw_c1_bank(r, k, &bi[nw]);
         else
             rc = nvn_vk_stop(r, "compute program %s reads driver constant bank c[%u]", m->key, b);
         if (rc != RL_OK)
