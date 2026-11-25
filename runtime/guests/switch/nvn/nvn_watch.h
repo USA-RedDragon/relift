@@ -135,4 +135,7 @@ void nvn_wwatch_add(uint64_t addr, uint64_t len);
 /** @brief How many writes met the watched range since it was set. */
 uint32_t nvn_wwatch_hits(void);
 
+/** @brief Why texture watches answered changed since the last call: not on, mappings changed, a page written. */
+void nvn_watch_why(uint64_t out[3]);
+
 #endif

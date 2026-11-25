@@ -7,6 +7,7 @@
  * and takes no lock. A page's flag says it is read-only because of a watch; a fault on a flagged page, or on a page
  * of a chunk that was once watched and the guest map still makes writable, is a write to watched memory.
  */
+#include <stdatomic.h>
 #include "nvn_watch.h"
 
 #include "hos.h"
@@ -274,13 +275,27 @@ uint64_t nvn_watch_stamp(void)
 
 bool nvn_watch_changed(const nvn_watch *w) { return nvn_watch_changed_in(w, w->addr, w->size); }
 
+/** @brief Why watches answered changed, since the last report: not on, the mappings changed, a page written. */
+static _Atomic uint64_t why_off, why_map, why_page;
+
+void nvn_watch_why(uint64_t out[3])
+{
+    out[0] = atomic_exchange(&why_off, 0);
+    out[1] = atomic_exchange(&why_map, 0);
+    out[2] = atomic_exchange(&why_page, 0);
+}
+
 bool nvn_watch_changed_in(const nvn_watch *w, uint64_t addr, uint64_t size)
 {
-    if (!w->on)
+    if (!w->on) {
+        atomic_fetch_add_explicit(&why_off, 1, memory_order_relaxed);
         return true;
+    }
     rl_vm *vm = &hos.vm;
-    if (__atomic_load_n(&vm->map_gen, __ATOMIC_ACQUIRE) != w->map_gen)
+    if (__atomic_load_n(&vm->map_gen, __ATOMIC_ACQUIRE) != w->map_gen) {
+        atomic_fetch_add_explicit(&why_map, 1, memory_order_relaxed);
         return true;
+    }
     if (__atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE) == w->stamp)
         return false;
     uint64_t lo = addr > w->addr ? addr : w->addr, hi = addr + size < w->addr + w->size ? addr + size : w->addr + w->size;
@@ -289,8 +304,10 @@ bool nvn_watch_changed_in(const nvn_watch *w, uint64_t addr, uint64_t size)
     uint64_t hp = vm->host_page, first = lo / hp, end = (hi + hp - 1) / hp;
     for (uint64_t p = first; p < end; p++) {
         chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
-        if (!ck || __atomic_load_n(&ck->stamp[p % CHUNK_PAGES], __ATOMIC_ACQUIRE) > w->stamp)
+        if (!ck || __atomic_load_n(&ck->stamp[p % CHUNK_PAGES], __ATOMIC_ACQUIRE) > w->stamp) {
+            atomic_fetch_add_explicit(&why_page, 1, memory_order_relaxed);
             return true;
+        }
     }
     return false;
 }
