@@ -41,8 +41,6 @@ static uint64_t call(rl_ctx *c, rl_fn_t *fn, uint64_t x0, uint64_t x1, uint64_t 
 static uint64_t gate_avail;
 static _Atomic uint64_t gate_cur, gate_peak;
 static _Atomic uint32_t gate_in_flight, gate_over;
-/** @brief When not 0, a fake compile holds its memory until this many are in flight (2 s at most), not 15 ms. */
-static _Atomic uint32_t gate_hold_for;
 
 static uint64_t fake_avail(void)
 {
@@ -68,15 +66,8 @@ static void *gate_compile(void *arg)
     uint64_t pk = atomic_load(&gate_peak);
     while (cur > pk && !atomic_compare_exchange_weak(&gate_peak, &pk, cur)) {
     }
-    struct timespec ts = { 0, 15 * 1000 * 1000 }, nap = { 0, 200 * 1000 };
-    uint32_t hold = atomic_load(&gate_hold_for);
-    if (!hold) {
-        nanosleep(&ts, NULL);
-    } else {
-        /* Overlap that does not hang on a loaded host's scheduling: wait for the others the gate lets in. */
-        for (int i = 0; i < 10000 && atomic_load(&gate_over) < hold; i++)
-            nanosleep(&nap, NULL);
-    }
+    struct timespec ts = { 0, 15 * 1000 * 1000 };
+    nanosleep(&ts, NULL);
     atomic_fetch_sub(&gate_cur, size);
     atomic_fetch_sub(&gate_in_flight, 1);
     nvn_gate_leave();
@@ -120,11 +111,8 @@ TEST(nvn_warm_gate_keeps_compiles_in_flight_within_the_memory)
     atomic_store(&gate_peak, 0);
     atomic_store(&gate_over, 0);
     nvn_gate_init(&src, 8, 1 * G);
-    /* The first compile ran alone and measured 3 GiB; then (10 - 1) / 3 compiles at once, no more. Each holds until
-     * two are in flight, so the overlap the gate allows is seen however the host schedules the threads. */
-    atomic_store(&gate_hold_for, 2);
+    /* The first compile ran alone and measured 3 GiB; then (10 - 1) / 3 compiles at once, no more. */
     gate_run(&small, 12);
-    atomic_store(&gate_hold_for, 0);
     CHECK(nvn_gate_footprint() >= small);
     CHECK(atomic_load(&gate_over) <= 3u);
     CHECK(nvn_gate_high_water() >= 2u);
