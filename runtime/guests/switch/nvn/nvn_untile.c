@@ -56,8 +56,8 @@ static struct {
     VkDescriptorSetLayout dsl;
     VkPipelineLayout pl;
     VkDescriptorPool pool;
-    VkPipeline pipe[3][2][3];
-    bool pipe_failed[3][2][3];
+    VkPipeline pipe[3][2][5];
+    bool pipe_failed[3][2][5];
     /** @brief What each slot's batch holds until it finished (nvn_untile_release); cur is the recording slot. */
     VkDescriptorSet dead_sets[NVN_SLOTS][DEAD_MAX];
     VkImageView dead_views[NVN_SLOTS][DEAD_MAX];
@@ -108,6 +108,10 @@ static VkPipeline pipeline(uint32_t tile, uint32_t volume, uint32_t words_log2)
     VkPipeline *p = &U.pipe[tile][volume][words_log2];
     if (*p || U.pipe_failed[tile][volume][words_log2])
         return *p;
+    if (!nvn_untile_spv[tile][volume][words_log2].code) {
+        U.pipe_failed[tile][volume][words_log2] = true;
+        return 0;
+    }
     VkShaderModuleCreateInfo smi = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
                                      .codeSize = nvn_untile_spv[tile][volume][words_log2].size,
                                      .pCode = nvn_untile_spv[tile][volume][words_log2].code };
@@ -200,18 +204,24 @@ bool nvn_untile_can(const vimg *v)
     return movable(v) && (a = guest_address(v->storage, v->d.size)) != 0 && a % 4 == 0;
 }
 
-/** @brief The format checks of nvn_untile_can, without the storage's: v's texels can move as 4, 8 or 16-byte words. */
+/** @brief The format checks of nvn_untile_can, without the storage's: v's texels can move as words: of 4, 8 or 16 bytes, or 1 or 2 bytes a texel (not 3D). */
 static bool movable(const vimg *v)
 {
     const nvn_tex_desc *d = &v->d;
     uint32_t bpb, bw, bh;
     if (!v->storage_ok || v->decoded || v->aspect != VK_IMAGE_ASPECT_COLOR_BIT || d->samples > 1 ||
         d->target == NVN_TARGET_BUFFER || !nvn_tex_format(d->format, &bpb, &bw, &bh) || bw != 1 || bh != 1 ||
-        (bpb != 4 && bpb != 8 && bpb != 16) || d->size > UINT32_MAX || d->layer_stride % 4)
+        (bpb != 1 && bpb != 2 && bpb != 4 && bpb != 8 && bpb != 16) || (bpb < 4 && d->target == NVN_TARGET_3D) ||
+        d->size > UINT32_MAX || d->layer_stride % 4)
         return false;
-    for (uint32_t l = 0; l < (d->levels ? d->levels : 1) && l < NVN_TEX_MAX_LEVELS; l++)
+    for (uint32_t l = 0; l < (d->levels ? d->levels : 1) && l < NVN_TEX_MAX_LEVELS; l++) {
         if (d->level_offset[l] % 4)
             return false;
+        /* a word of 1 or 2-byte texels is moved whole: pitch-linear rows must start on word boundaries */
+        uint32_t w = d->width >> l ? d->width >> l : 1;
+        if (bpb < 4 && !d->block_h && (d->stride ? d->stride : w * bpb) % 4)
+            return false;
+    }
     return ready();
 }
 
@@ -221,8 +231,10 @@ static bool move_at(replay *r, vimg *v, uint64_t addr, bool tile)
     const nvn_tex_desc *d = &v->d;
     uint32_t bpb, bw, bh;
     nvn_tex_format(d->format, &bpb, &bw, &bh);
-    uint32_t wl = bpb == 4 ? 0 : bpb == 8 ? 1 : 2;
-    static const VkFormat view_format[3] = { VK_FORMAT_R32_UINT, VK_FORMAT_R32G32_UINT, VK_FORMAT_R32G32B32A32_UINT };
+    /* 0 to 2: 4, 8 and 16-byte texels a word or more each; 3 and 4: 1 and 2-byte texels, a word of them to an invocation */
+    uint32_t wl = bpb == 4 ? 0 : bpb == 8 ? 1 : bpb == 16 ? 2 : bpb == 1 ? 3 : 4;
+    static const VkFormat view_format[5] = { VK_FORMAT_R32_UINT, VK_FORMAT_R32G32_UINT, VK_FORMAT_R32G32B32A32_UINT,
+                                             VK_FORMAT_R8_UINT, VK_FORMAT_R16_UINT };
     bool volume = d->target == NVN_TARGET_3D;
     VkPipeline pipe = pipeline(tile, volume, wl);
     if (!pipe || !addr || addr % 4)
@@ -283,7 +295,8 @@ static bool move_at(replay *r, vimg *v, uint64_t addr, bool tile)
                           { 0, 0 } };
             nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_COMPUTE, U.pl, 0, 1, &set);
             nvn_cmd_push(U.pl, VK_SHADER_STAGE_COMPUTE_BIT, sizeof pc, &pc);
-            VK(vkCmdDispatch)(g.cb, (w + 7) / 8, (h + 7) / 8, dl);
+            uint32_t gx = wl >= 3 ? (w * bpb + 3) / 4 : w;
+            VK(vkCmdDispatch)(g.cb, (gx + 7) / 8, (h + 7) / 8, dl);
         }
     }
     nvn_vk_barrier(g.cb);
@@ -826,6 +839,17 @@ int nvn_untile_check(uint32_t seed)
         { .target = NVN_TARGET_3D, .format = 41, .width = 33, .height = 17, .depth = 9, .levels = 3 },
         { .target = 4, .format = 46, .width = 37, .height = 21, .depth = 3, .levels = 2 },
         { .target = 1, .format = 37, .width = 300, .height = 50, .levels = 1, .flags = 1u << 4 },
+        /* 1 and 2-byte texels, moved a word at a time: the sizes of the render targets that share memory in the game's frames */
+        { .target = 1, .format = 1, .width = 656, .height = 113, .levels = 1 },
+        { .target = 1, .format = 1, .width = 306, .height = 104, .levels = 1 },
+        { .target = 1, .format = 1, .width = 262, .height = 104, .levels = 1 },
+        { .target = 1, .format = 1, .width = 154, .height = 98, .levels = 1 },
+        { .target = 1, .format = 1, .width = 1920, .height = 1080, .levels = 1 },
+        { .target = 1, .format = 1, .width = 301, .height = 77, .levels = 4 },
+        { .target = 1, .format = 1, .width = 300, .height = 50, .levels = 1, .flags = 1u << 4 },
+        { .target = 4, .format = 1, .width = 37, .height = 21, .depth = 3, .levels = 2 },
+        { .target = 1, .format = 5, .width = 301, .height = 77, .levels = 4 },
+        { .target = 1, .format = 5, .width = 150, .height = 50, .levels = 1, .flags = 1u << 4 },
     };
     for (uint32_t i = 0; i < sizeof cases / sizeof cases[0]; i++)
         if (!check_case(cases[i], seed + i))
