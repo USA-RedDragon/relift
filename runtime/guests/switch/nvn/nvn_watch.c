@@ -43,6 +43,9 @@ static int count_prot(void)
 
 typedef struct chunk {
     uint64_t stamp[CHUNK_PAGES];
+    /** @brief The stamp of the last write to the page through the CPU (a fault, a release), not counting
+     * nvn_watch_touch's GPU writes. */
+    uint64_t cstamp[CHUNK_PAGES];
     uint8_t flags[CHUNK_PAGES];
     /** @brief Per page, the stamp of the last write by the guest CPU that faulted on it (nvn_watch_cpu_after), 0 for none. */
     uint64_t cpu[CHUNK_PAGES];
@@ -147,6 +150,7 @@ static bool fault_hook(const rl_fault *f)
         if (!(fk & F_ON) || (k != i && (fk & F_EXACT)))
             continue;
         __atomic_store_n(&ck->stamp[k], stamp, __ATOMIC_RELEASE);
+        __atomic_store_n(&ck->cstamp[k], stamp, __ATOMIC_RELEASE);
         if (__atomic_load_n(&ck->flags[k], __ATOMIC_ACQUIRE) & F_MIRROR) {
             __atomic_or_fetch(&ck->flags[k], F_DIRTY, __ATOMIC_RELEASE);
             __atomic_store_n(&ck->dirty, 1, __ATOMIC_RELEASE);
@@ -259,6 +263,7 @@ void nvn_watch_release(uint64_t addr, uint64_t size)
             continue;
         }
         __atomic_store_n(&ck->stamp[i], stamp, __ATOMIC_RELEASE);
+        __atomic_store_n(&ck->cstamp[i], stamp, __ATOMIC_RELEASE);
         __atomic_and_fetch(&ck->flags[i], (uint8_t)~F_ON, __ATOMIC_RELEASE);
         if (!n)
             run = p;
@@ -321,6 +326,24 @@ bool nvn_watch_changed_in(const nvn_watch *w, uint64_t addr, uint64_t size)
             atomic_fetch_add_explicit(&why_page, 1, memory_order_relaxed);
             return true;
         }
+    }
+    return false;
+}
+
+bool nvn_watch_cpu_changed(const nvn_watch *w)
+{
+    if (!w->on)
+        return true;
+    rl_vm *vm = &hos.vm;
+    if (__atomic_load_n(&vm->map_gen, __ATOMIC_ACQUIRE) != w->map_gen)
+        return true;
+    if (__atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE) == w->stamp)
+        return false;
+    uint64_t hp = vm->host_page, first = w->addr / hp, end = (w->addr + w->size + hp - 1) / hp;
+    for (uint64_t p = first; p < end; p++) {
+        chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
+        if (!ck || __atomic_load_n(&ck->cstamp[p % CHUNK_PAGES], __ATOMIC_ACQUIRE) > w->stamp)
+            return true;
     }
     return false;
 }

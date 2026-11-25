@@ -177,6 +177,8 @@ typedef struct vimg {
     uint64_t alias_epoch;
     /** @brief The hash of its storage when last filled, and the frame (presents + 1) it was last checked in. */
     uint64_t hash, hash_frame;
+    /** @brief Set when the image was refilled without hashing its bytes (RELIFT_NVN_GPU_REFILL): hash is stale. */
+    bool hash_unknown;
     /** @brief Write tracking of the storage's whole pages, and the hash of the bytes beside them (nvn_watch.h). */
     nvn_watch watch;
     uint64_t edge_hash;
