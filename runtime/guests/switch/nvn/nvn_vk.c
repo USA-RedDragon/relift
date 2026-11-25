@@ -47,6 +47,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
+#if defined(__linux__) && !defined(__ANDROID__)
+#include <linux/perf_event.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 #ifndef _WIN32
 #include <sys/resource.h>
 #endif
@@ -132,6 +137,9 @@ static struct {
      * more ranges than could be kept, or a device that cannot update unused descriptors. */
     uint64_t all_store, all_ranges, all_device;
 } tm;
+
+/** @brief Nanoseconds blocked in device fence waits (wait_slot) since start, for RELIFT_NVN_KIND_STATS. */
+static uint64_t fence_wait_total;
 
 /** @brief Per-present costs for the frame trace's T, X and Y lines (stats.trace): uploads from guest bytes and write-backs to them. */
 static struct {
@@ -2961,6 +2969,7 @@ static bool wait_slot(uint32_t s)
                   tline_tid(), nvn_wait_site ? nvn_wait_site : "-");
     if (w1 - w0 > 50000)
         nvn_gpuprof_waited(w0, w1);
+    fence_wait_total += (uint64_t)(w1 - w0);
     nvn_counters_settle(s);
     tm.wait_ns += (uint64_t)(now_ns() - pending[s].t1);
     tm.flushes++;
@@ -6534,15 +6543,252 @@ static int run_one(replay *r, const nvn_cmd *e)
 
 int nvn_vk_cmd(replay *r, const nvn_cmd *e) { return run_cmd(r, e); }
 
+/**
+ * @brief RELIFT_NVN_KIND_STATS=1: per-op replay time (wall, and the part spent blocked on a device fence) and counts,
+ * summed between two rate lines and logged per present by command kind (kind_report).
+ */
+static struct {
+    int on;
+    uint32_t depth;
+    uint64_t n[NVN_CMD_COUNT], ns[NVN_CMD_COUNT], wait[NVN_CMD_COUNT];
+    /** @brief fence_wait_total when the current command began. */
+    uint64_t cur_wait;
+    /** @brief Instructions the replay thread retired in nvn_vk_run's pumps and submits. */
+    uint64_t insns;
+} ks = { .on = -1 };
+
+/**
+ * @brief Instructions retired by the calling thread so far (a per-thread hardware counter, opened on first use), 0
+ * where the host has none. Load on other cores does not move it, unlike wall or CPU time.
+ */
+static uint64_t thread_instructions(void)
+{
+#if defined(__linux__) && !defined(__ANDROID__)
+    static _Thread_local int fd = -2;
+    if (fd == -2) {
+        struct perf_event_attr a = { .type = PERF_TYPE_HARDWARE, .size = sizeof a, .config = PERF_COUNT_HW_INSTRUCTIONS,
+                                     .exclude_kernel = 1, .exclude_hv = 1 };
+        fd = (int)syscall(SYS_perf_event_open, &a, 0, -1, -1, 0);
+        rl_log(RL_LOG_INFO, "nvn", "replay thread %ld counts its instructions%s", (long)syscall(SYS_gettid),
+               fd >= 0 ? "" : ": no counter on this host");
+    }
+    uint64_t v = 0;
+    if (fd >= 0 && read(fd, &v, sizeof v) != (ssize_t)sizeof v)
+        v = 0;
+    return v;
+#else
+    return 0;
+#endif
+}
+
+static bool kind_on(void)
+{
+    if (__builtin_expect(ks.on < 0, 0)) {
+        const char *v = getenv("RELIFT_NVN_KIND_STATS");
+        ks.on = v && *v && strcmp(v, "0");
+    }
+    return ks.on;
+}
+
+/** @brief Command kinds of the per-present kind line. */
+enum { KIND_DRAW, KIND_BIND, KIND_STATE, KIND_COPY, KIND_BARRIER, KIND_QUERY, KIND_N };
+static const char *const kind_names[KIND_N] = { "draw", "bind", "state", "copy", "barrier", "query" };
+
+/** @brief The kind of op, from its proc name: draws and dispatches, binds, copies/clears/uploads, sync and barriers, counters, the rest state. */
+static uint32_t kind_of(uint32_t op)
+{
+    const char *nm = nvn_cmd_name(op);
+    if (!nm)
+        return KIND_STATE;
+    if (!strncmp(nm, "nvnCommandBuffer", 16))
+        nm += 16;
+    if (strstr(nm, "Draw") || strstr(nm, "Dispatch") || strstr(nm, "Dlss") || op == NVN_CMD_CUDA_LAUNCH)
+        return KIND_DRAW;
+    if (!strncmp(nm, "Bind", 4))
+        return KIND_BIND;
+    if (strstr(nm, "Copy") || strstr(nm, "Clear") || strstr(nm, "Update") || strstr(nm, "Downsample"))
+        return KIND_COPY;
+    if (strstr(nm, "Barrier") || strstr(nm, "Sync") || strstr(nm, "Event"))
+        return KIND_BARRIER;
+    if (strstr(nm, "Counter"))
+        return KIND_QUERY;
+    return KIND_STATE;
+}
+
+/**
+ * @brief RELIFT_NVN_KIND_STATS: what a replay of the same commands could save. Each command set a submit runs (called
+ * sets included) is hashed by its commands' fields and its copied bytes; a set whose hash a set of an earlier present
+ * had is a repeat, counted with its commands. The same set object submitted again is counted apart.
+ */
+static struct {
+    struct {
+        uint64_t h, present;
+        const void *obj;
+    } *slot;
+    uint32_t cap, n;
+    uint64_t sets, sets_rep, sets_obj, cmds, cmds_rep, sets_rep1, cmds_rep1;
+} rs;
+
+static uint64_t mix64(uint64_t h, uint64_t v)
+{
+    h ^= v + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2);
+    return h * 0xff51afd7ed558ccdull;
+}
+
+static uint64_t set_hash(const nvn_cmdset *s)
+{
+    uint64_t h = 0x12345;
+    for (uint32_t i = 0; i < s->n; i++) {
+        const nvn_cmd *e = &s->cmds[i];
+        h = mix64(h, e->op);
+        for (uint32_t k = 0; k < 8; k++)
+            h = mix64(mix64(h, e->x[k]), e->d[k]);
+    }
+    for (uint32_t i = 0; i + 8 <= s->nbytes; i += 8) {
+        uint64_t v;
+        memcpy(&v, s->bytes + i, 8);
+        h = mix64(h, v);
+    }
+    return mix64(h, s->n) | 1;
+}
+
+/** @brief RELIFT_NVN_REPEAT_STATS=1 (with RELIFT_NVN_KIND_STATS): the repeat count, which hashes every set it runs. */
+static bool repeat_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *v = getenv("RELIFT_NVN_REPEAT_STATS");
+        on = v && *v && strcmp(v, "0");
+    }
+    return on;
+}
+
+/** @brief Counts the sets of one flattened submit as repeats or not (rs). */
+static void repeat_note(const nvn_sched_item *items, uint32_t n, uint64_t present)
+{
+    if (rs.n * 2 >= rs.cap) {
+        uint32_t cap = rs.cap ? rs.cap * 2 : 4096;
+        void *p = calloc(cap, sizeof *rs.slot);
+        if (!p)
+            return;
+        __typeof__(rs.slot) ns = p;
+        for (uint32_t i = 0; i < rs.cap; i++)
+            if (rs.slot[i].h) {
+                uint32_t j = (uint32_t)rs.slot[i].h & (cap - 1);
+                while (ns[j].h)
+                    j = (j + 1) & (cap - 1);
+                ns[j] = rs.slot[i];
+            }
+        free(rs.slot);
+        rs.slot = ns;
+        rs.cap = cap;
+    }
+    for (uint32_t i = 0; i < n; i++) {
+        if (i && items[i].s == items[i - 1].s)
+            continue;
+        const nvn_cmdset *s = items[i].s;
+        uint32_t cmds = 0;
+        for (uint32_t k = i; k < n && items[k].s == s; k++)
+            cmds++;
+        uint64_t h = set_hash(s);
+        uint32_t j = (uint32_t)h & (rs.cap - 1);
+        while (rs.slot[j].h && rs.slot[j].h != h)
+            j = (j + 1) & (rs.cap - 1);
+        rs.sets++;
+        rs.cmds += cmds;
+        if (rs.slot[j].h && rs.slot[j].present < present) {
+            rs.sets_rep++;
+            rs.cmds_rep += cmds;
+            if (rs.slot[j].present + 1 == present) {
+                rs.sets_rep1++;
+                rs.cmds_rep1 += cmds;
+            }
+            if (rs.slot[j].obj == s)
+                rs.sets_obj++;
+        }
+        if (!rs.slot[j].h)
+            rs.n++;
+        rs.slot[j].h = h;
+        rs.slot[j].present = present;
+        rs.slot[j].obj = s;
+    }
+}
+
+/** @brief Logs replay time per present by command kind and the ops that took the most. */
+static void kind_report(double frames, double replay_ms)
+{
+    if (repeat_on())
+        rl_log(RL_LOG_INFO, "nvn",
+           "repeats per present: %.1f sets (%.0f commands) replayed, %.1f of them (%.0f commands) equal to a set of an "
+           "earlier present, %.1f (%.0f commands) to one of the present before, %.1f the same set object",
+           (double)rs.sets / frames, (double)rs.cmds / frames, (double)rs.sets_rep / frames, (double)rs.cmds_rep / frames,
+           (double)rs.sets_rep1 / frames, (double)rs.cmds_rep1 / frames, (double)rs.sets_obj / frames);
+    rs.sets = rs.sets_rep = rs.sets_obj = rs.cmds = rs.cmds_rep = rs.sets_rep1 = rs.cmds_rep1 = 0;
+    uint64_t n[KIND_N] = { 0 }, ns[KIND_N] = { 0 }, wt[KIND_N] = { 0 }, tn = 0, tns = 0, twt = 0;
+    for (uint32_t op = 0; op < NVN_CMD_COUNT; op++) {
+        uint32_t k = kind_of(op);
+        n[k] += ks.n[op];
+        ns[k] += ks.ns[op];
+        wt[k] += ks.wait[op];
+        tn += ks.n[op];
+        tns += ks.ns[op];
+        twt += ks.wait[op];
+    }
+    char line[600];
+    int len = 0;
+    for (uint32_t k = 0; k < KIND_N; k++)
+        len += snprintf(line + len, sizeof line - (size_t)len, " %s %.0f x %.2f us (%.2f ms, wait %.2f)", kind_names[k],
+                        (double)n[k] / frames, n[k] ? (double)(ns[k] - wt[k]) / 1e3 / (double)n[k] : 0.0,
+                        (double)ns[k] / 1e6 / frames, (double)wt[k] / 1e6 / frames);
+    rl_log(RL_LOG_INFO, "nvn", "instructions per present: %.2f M in replay, %.0f per command", (double)ks.insns / 1e6 / frames,
+           tn ? (double)ks.insns / (double)tn : 0.0);
+    uint64_t ws[4];
+    nvn_texset_words_stats(ws);
+    rl_log(RL_LOG_INFO, "nvn", "handle sources per present: %.1f read (%.1f indexed), %.1f words read, %.1f of them registered ids",
+           (double)ws[0] / frames, (double)ws[1] / frames, (double)ws[2] / frames, (double)ws[3] / frames);
+    ks.insns = 0;
+    rl_log(RL_LOG_INFO, "nvn",
+           "kinds per present: replay %.2f ms, %.0f commands %.2f ms (%.2f us each without device waits, waits %.2f ms), "
+           "outside commands %.2f ms;%s",
+           replay_ms, (double)tn / frames, (double)tns / 1e6 / frames, tn ? (double)(tns - twt) / 1e3 / (double)tn : 0.0,
+           (double)twt / 1e6 / frames, replay_ms - (double)tns / 1e6 / frames, line);
+    for (int shown = 0; shown < 12; shown++) {
+        uint32_t best = 0;
+        for (uint32_t op = 1; op < NVN_CMD_COUNT; op++)
+            if (ks.ns[op] - ks.wait[op] > ks.ns[best] - ks.wait[best])
+                best = op;
+        if (!ks.n[best])
+            break;
+        rl_log(RL_LOG_INFO, "nvn", "kind op %-40s %7.1f per present %6.2f us each %6.2f ms (wait %.2f)", nvn_cmd_name(best),
+               (double)ks.n[best] / frames, (double)(ks.ns[best] - ks.wait[best]) / 1e3 / (double)ks.n[best],
+               (double)ks.ns[best] / 1e6 / frames, (double)ks.wait[best] / 1e6 / frames);
+        ks.n[best] = ks.ns[best] = ks.wait[best] = 0;
+    }
+    memset(ks.n, 0, sizeof ks.n);
+    memset(ks.ns, 0, sizeof ks.ns);
+    memset(ks.wait, 0, sizeof ks.wait);
+}
+
 /** @brief Runs one command (run_one) and counts how it ran for RELIFT_NVN_STATS. */
 static int run_cmd(replay *r, const nvn_cmd *e)
 {
     if (__builtin_expect(nvn_vk_count_on != 0, 0))
         __atomic_fetch_add(&nvn_vk_count_cmds, 1, __ATOMIC_RELAXED);
+    bool timed = kind_on() && !ks.depth++ && e->op < NVN_CMD_COUNT;
+    int64_t t0 = timed ? now_ns() : 0;
+    if (timed)
+        ks.cur_wait = fence_wait_total;
     nvn_stats_begin();
     unhandled = false;
     int rc = run_one(r, e);
     nvn_stats_end(e->op, rc, unhandled);
+    if (ks.on > 0)
+        ks.depth--;
+    if (timed) {
+        ks.n[e->op]++;
+        ks.ns[e->op] += (uint64_t)(now_ns() - t0);
+        ks.wait[e->op] += fence_wait_total - ks.cur_wait;
+    }
     return rc;
 }
 
@@ -7170,8 +7416,8 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
         nvn_trace_command(r, e, true);
     if (g_want_retire)
         nvn_vk_retire_poll();
-    if (rc == RL_OK && g_recording && nvn_vk_chunk_due(now_ns() - g_batch_t0, open_pass.open, open_cs.open, chunk_ns()) &&
-        !nvn_vk_submit(r))
+    if (rc == RL_OK && g_recording && chunk_ns() > 0 && !open_pass.open && !open_cs.open &&
+        nvn_vk_chunk_due(now_ns() - g_batch_t0, false, false, chunk_ns()) && !nvn_vk_submit(r))
         rc = nvn_vk_stop(r, "the host device failed a chunk submit after %s", nvn_cmd_name(e->op));
     if (rc == RL_OK && sync_each_command() && !nvn_vk_flush(r)) {
         rl_log(RL_LOG_ERROR, "nvn", "the host device failed after %s; last %s", nvn_cmd_name(e->op), nvn_draw_last());
@@ -7295,6 +7541,8 @@ int nvn_vk_run(rl_ctx *c, uint8_t *mem, uint64_t queue, const nvn_cmdset *s)
     for (uint32_t i = 0; i < n; i++)
         if (items[i].e->op == NVN_CMD_FENCE_SYNC)
             nvn_sync_fenced(items[i].e->x[1]);
+    if (kind_on() && repeat_on())
+        repeat_note(items, n, g.presents);
     vk_run *u = calloc(1, sizeof *u);
     nvn_gfx *st = state_of(queue);
     if (!u || !st || !nvn_sched_add(&sched, queue, items, n, u)) {
@@ -7317,9 +7565,12 @@ int nvn_vk_run(rl_ctx *c, uint8_t *mem, uint64_t queue, const nvn_cmdset *s)
     thread_faults u0, u1;
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &c0);
     thread_rusage(&u0);
+    uint64_t i0 = kind_on() ? thread_instructions() : 0;
     int rc = nvn_sched_pump(&sched, &sched_ops, &done);
     if (rc == RL_OK && !nvn_vk_submit(&u->r))
         rc = nvn_vk_fatal(c, "the host device failed a submit");
+    if (kind_on())
+        ks.insns += thread_instructions() - i0;
     tm.run_ns += (uint64_t)(now_ns() - t0);
     tm.replay_ns += (uint64_t)(now_ns() - t0);
     tm.replay_wait_ns += thr_wait_ns - w0;
@@ -8266,6 +8517,8 @@ static void present_rate(uint64_t total)
     pn0 = pn;
     pl0 = pl;
     pln0 = pln;
+    if (kind_on())
+        kind_report(frames, (double)tm.run_ns / 1e6 / frames);
     memset(&tm, 0, sizeof tm);
     nvn_gpuprof_report(frames);
     uint64_t faults, starts;
