@@ -1569,9 +1569,58 @@ static void ph_inputs(const nvn_gfx *st, const pipe_key *k, VkPipeline p, const 
     memcpy(ph.sets, sets, sizeof ph.sets);
 }
 
+/** @brief Phases of a dispatch for RELIFT_NVN_DRAW_PHASES: instructions, L1D and LLC misses, and dispatches. */
+enum { CPH_TABLE, CPH_BUFFERS, CPH_TEXTURES, CPH_PIPELINE, CPH_STAGE, CPH_WRITES, CPH_RECORD, CPH_N };
+static const char *const cph_names[CPH_N] = { "table", "buffers", "textures", "pipeline", "stage (sets, bases, uploads)",
+                                               "writes", "record" };
+static struct {
+    uint64_t n, insns[CPH_N], l1d[CPH_N], llc[CPH_N], t, m[2];
+    int64_t ns[CPH_N], t_ns;
+} cph;
+
+static void cph_start(void)
+{
+    if (ph_on()) {
+        cph.t = nvn_vk_thread_insns();
+        nvn_vk_thread_misses(cph.m);
+    }
+}
+
+static void cph_mark(uint32_t p)
+{
+    if (!ph_on())
+        return;
+    uint64_t now = nvn_vk_thread_insns(), m[2];
+    nvn_vk_thread_misses(m);
+    cph.insns[p] += now - cph.t;
+    cph.l1d[p] += m[0] - cph.m[0];
+    cph.llc[p] += m[1] - cph.m[1];
+    cph.t = now;
+    cph.m[0] = m[0];
+    cph.m[1] = m[1];
+}
+
+/** @brief Logs the dispatch phases since the last line. */
+static void cph_report(void)
+{
+    if (!cph.n)
+        return;
+    char line[600];
+    int n = 0;
+    for (uint32_t p = 0; p < CPH_N; p++)
+        n += snprintf(line + n, sizeof line - (size_t)n, " %s %.0f/%.0f/%.1f;", cph_names[p], (double)cph.insns[p] / (double)cph.n,
+                      (double)cph.l1d[p] / (double)cph.n, (double)cph.llc[p] / (double)cph.n);
+    rl_log(RL_LOG_INFO, "nvn", "dispatch phases (%llu dispatches) instructions/L1D/LLC per dispatch:%s", (unsigned long long)cph.n,
+           line);
+    memset(&cph, 0, sizeof cph);
+}
+
 void nvn_draw_phase_report(double frames)
 {
-    if (!ph_on() || !ph.draws)
+    if (!ph_on())
+        return;
+    cph_report();
+    if (!ph.draws)
         return;
     static bool sized;
     if (!sized) {
@@ -3704,6 +3753,7 @@ static void diff_begin(replay *r, const module *m, const uint32_t groups[3], VkB
 static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer ibuf, VkDeviceSize ioff)
 {
     nvn_lookups[6]++;
+    cph_start();
     nvn_gfx *st = r->st;
     memset(st->ubo_patched, 0, sizeof st->ubo_patched);
     count_command();
@@ -3763,6 +3813,7 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
     if (!nvn_compute_shared_words(r->mem, ctl, g.max_compute_shared, &vals[3]))
         return nvn_vk_stop(r, "compute program %s declares %u bytes of shared memory, more than the device's %u", m->key,
                            rl_ld32(r->mem, ctl + NVN_CONTROL_SHARED_BYTES), g.max_compute_shared);
+    cph_mark(CPH_TABLE);
     nvn_vk_dispatch_reset();
     for (uint32_t i = 0; i < m->nrecs; i++)
         if (nvn_dispatch_unbounded(m->recs[i].kind))
@@ -3799,6 +3850,7 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
     }
     if (rc != RL_OK)
         return rc;
+    cph_mark(CPH_BUFFERS);
     rc = m->register_handles ? nvn_texset_sync_registered(r) : RL_OK;
     if (rc != RL_OK)
         return rc;
@@ -3808,14 +3860,17 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
         return rc;
     if ((rc = bind_user_textures(r, m, NVN_STAGE_COMPUTE, &n, map, vals)) != RL_OK)
         return rc;
+    cph_mark(CPH_TEXTURES);
     nvn_spec_sort(&n, map, vals);
     VkPipeline p = nvn_pipe_compute(m->id, n, map, vals);
     if (!p)
         return nvn_vk_stop(r, "the host driver cannot make a compute pipeline for %s: %s", m->key, nvn_pipe_why());
     nvn_pipe_record_compute(m->key, n, map, vals);
     dispatch_data dd = { .m = m, .c0 = c0, .c0_at = { 0 } };
+    cph_mark(CPH_PIPELINE);
     if ((rc = nvn_vk_stage(r, stage_dispatch, &dd, "a dispatch")) != RL_OK)
         return rc;
+    cph_mark(CPH_STAGE);
     for (uint32_t i = 0; i < nssbo; i++) {
         nvn_mirror_written(st->storage[i].addr, st->storage[i].size);
         if (m->stores_guest)
@@ -3843,6 +3898,7 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
         nvn_vk_begin(r);
     else
         nvn_vk_begin_dispatch(r);
+    cph_mark(CPH_WRITES);
     nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, p);
     nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_COMPUTE, d.clayout, 0, 3, dd.sets);
     bind_pools(VK_PIPELINE_BIND_POINT_COMPUTE, d.clayout, d.cset_layout[4]);
@@ -3885,6 +3941,8 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
         tc.keys[NVN_STAGE_COMPUTE] = m->key;
         nvn_trace_end(r, &tc);
     }
+    cph_mark(CPH_RECORD);
+    cph.n++;
     return RL_OK;
 }
 

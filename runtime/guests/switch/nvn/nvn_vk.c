@@ -3977,6 +3977,10 @@ static struct {
         uint64_t lo, hi;
     } *range;
     uint32_t n, cap;
+    /** @brief Counts changes to the list, and RELIFT_NVN_WRITTEN_INDEX's list positions sorted by range start for
+     * the count it was made at (one more than gen), with the longest range. */
+    uint64_t gen, by_lo_gen, longest;
+    uint32_t *by_lo, by_lo_cap;
 } gpu_written;
 
 static void unlist_written(vimg *v);
@@ -4620,11 +4624,68 @@ static bool write_back_body(replay *r, vimg *u)
     return ok;
 }
 
+static int written_lo_cmp(const void *a, const void *b)
+{
+    uint64_t x = gpu_written.range[*(const uint32_t *)a].lo, y = gpu_written.range[*(const uint32_t *)b].lo;
+    return x < y ? -1 : x > y;
+}
+
+/** @brief RELIFT_NVN_WRITTEN_INDEX=1: nvn_vk_unsaved_over finds the images over a range by binary search. */
+static bool written_index_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_WRITTEN_INDEX");
+        on = e && *e && strcmp(e, "0");
+    }
+    return on;
+}
+
+/** @brief Makes gpu_written.by_lo for the list as it is; false when memory runs out. */
+static bool written_index(void)
+{
+    if (gpu_written.by_lo_gen == gpu_written.gen + 1)
+        return true;
+    if (gpu_written.by_lo_cap < gpu_written.n) {
+        uint32_t *p = realloc(gpu_written.by_lo, gpu_written.cap * sizeof *p);
+        if (!p)
+            return false;
+        gpu_written.by_lo = p;
+        gpu_written.by_lo_cap = gpu_written.cap;
+    }
+    gpu_written.longest = 0;
+    for (uint32_t i = 0; i < gpu_written.n; i++) {
+        gpu_written.by_lo[i] = i;
+        if (gpu_written.range[i].hi - gpu_written.range[i].lo > gpu_written.longest)
+            gpu_written.longest = gpu_written.range[i].hi - gpu_written.range[i].lo;
+    }
+    qsort(gpu_written.by_lo, gpu_written.n, sizeof *gpu_written.by_lo, written_lo_cmp);
+    gpu_written.by_lo_gen = gpu_written.gen + 1;
+    return true;
+}
+
 uint32_t nvn_vk_unsaved_over(uint64_t guest, uint64_t size, vimg **out, uint32_t max)
 {
     uint32_t n = 0;
     const uint64_t end = guest + size;
-    for (uint32_t i = 0; i < gpu_written.n; i++) {
+    /* The images are taken in any order: out is ordered by written, which no two share. */
+    bool indexed = written_index_on() && written_index();
+    uint32_t at = gpu_written.n;
+    if (indexed) {
+        uint32_t a = 0, b = gpu_written.n;
+        while (a < b) {
+            uint32_t m = a + (b - a) / 2;
+            if (gpu_written.range[gpu_written.by_lo[m]].lo < end)
+                a = m + 1;
+            else
+                b = m;
+        }
+        at = a;
+    }
+    for (uint32_t step = 0; indexed ? at-- > 0 : step < gpu_written.n; step++) {
+        uint32_t i = indexed ? gpu_written.by_lo[at] : step;
+        if (indexed && gpu_written.range[i].lo + gpu_written.longest <= guest)
+            break;
         if (gpu_written.range[i].lo >= end || guest >= gpu_written.range[i].hi)
             continue;
         vimg *u = gpu_written.v[i];
@@ -5022,6 +5083,7 @@ static void unlist_written(vimg *v)
     gpu_written.range[i - 1] = gpu_written.range[gpu_written.n];
     last->written_at = i;
     v->written_at = 0;
+    gpu_written.gen++;
 }
 
 void nvn_vk_written(vimg *v)
@@ -5081,6 +5143,7 @@ void nvn_vk_written(vimg *v)
     gpu_written.range[gpu_written.n].hi = v->storage + v->d.size;
     gpu_written.v[gpu_written.n++] = v;
     v->written_at = gpu_written.n;
+    gpu_written.gen++;
 }
 
 static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool target);
