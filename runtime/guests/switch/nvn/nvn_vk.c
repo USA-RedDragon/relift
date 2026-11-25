@@ -6482,10 +6482,16 @@ static _Thread_local bool unhandled;
 
 static int run_one(replay *r, const nvn_cmd *e)
 {
-    if (nvn_gpuprof_on()) {
+    if (nvn_gpuprof_on() && e->op < NVN_CMD_COUNT) {
+        /* Whether the op's name marks a GPU profile label, worked out once per op (1 no, 2 yes). */
+        static uint8_t labelled[NVN_CMD_COUNT];
         const char *nm = nvn_cmd_name(e->op);
-        if (nm && (strstr(nm, "Copy") || strstr(nm, "Clear") || strstr(nm, "Blit") || strstr(nm, "Resolve") ||
-                   strstr(nm, "Downsample")))
+        if (!labelled[e->op])
+            labelled[e->op] = nm && (strstr(nm, "Copy") || strstr(nm, "Clear") || strstr(nm, "Blit") ||
+                                     strstr(nm, "Resolve") || strstr(nm, "Downsample"))
+                                  ? 2
+                                  : 1;
+        if (labelled[e->op] == 2)
             nvn_gpuprof_note(strncmp(nm, "nvnCommandBuffer", 16) ? nm : nm + 16);
     }
     switch (e->op) {
@@ -6654,7 +6660,20 @@ enum { KIND_DRAW, KIND_BIND, KIND_STATE, KIND_COPY, KIND_BARRIER, KIND_QUERY, KI
 static const char *const kind_names[KIND_N] = { "draw", "bind", "state", "copy", "barrier", "query" };
 
 /** @brief The kind of op, from its proc name: draws and dispatches, binds, copies/clears/uploads, sync and barriers, counters, the rest state. */
+static uint32_t kind_of_name(uint32_t op);
+
 static uint32_t kind_of(uint32_t op)
+{
+    /* The kind of each op, worked out once (stored plus one). */
+    static uint8_t memo[NVN_CMD_COUNT];
+    if (op >= NVN_CMD_COUNT)
+        return kind_of_name(op);
+    if (!memo[op])
+        memo[op] = (uint8_t)(kind_of_name(op) + 1);
+    return memo[op] - 1u;
+}
+
+static uint32_t kind_of_name(uint32_t op)
 {
     const char *nm = nvn_cmd_name(op);
     if (!nm)
