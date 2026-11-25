@@ -1260,6 +1260,62 @@ static int bank_of(replay *r, const void *src, uint64_t n, VkDescriptorBufferInf
     return RL_OK;
 }
 
+/**
+ * @brief RELIFT_NVN_C0_LAST=1: each graphics stage's c[0] upload in the batch being recorded, kept by what
+ * nvn_graphics_table makes it from (the stage's storage slots, the base instance, the first task). A draw whose
+ * inputs are the same binds that upload again instead of building 4 KiB, hashing it and comparing it with the arena.
+ */
+typedef struct c0_last {
+    uint64_t flushes;
+    VkDescriptorBufferInfo bi;
+    struct {
+        uint64_t addr, size;
+    } slots[NVN_STORAGE_SLOTS];
+    uint32_t inst_base, first_task;
+} c0_last;
+
+static c0_last *c0_last_of(uint32_t s)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *v = getenv("RELIFT_NVN_C0_LAST");
+        on = v && *v && strcmp(v, "0");
+    }
+    static _Thread_local c0_last last[NVN_STAGES];
+    return on && s < NVN_STAGES && s != NVN_STAGE_COMPUTE ? &last[s] : NULL;
+}
+
+/**
+ * @brief Bytes of c[0] of stage s that nvn_graphics_table and the first task can make nonzero: with RELIFT_NVN_C0_LAST
+ * only these are uploaded (the upload pads the bank with zeros as before), so the hash and copy read 1.5 KiB, not 4.
+ */
+static uint32_t c0_used(uint32_t s)
+{
+    static const uint32_t first[NVN_STAGES] = { 0x11, 0x51, 0x41, 0x21, 0x31, 0, 0x67, 0x77 };
+    uint32_t n = s < NVN_STAGES && first[s] ? 16 * (first[s] + NVN_STORAGE_SLOTS) : 0;
+    if (s == 0 && n < NVN_C0_BASE_INSTANCE + 4)
+        n = NVN_C0_BASE_INSTANCE + 4;
+    if (s >= NVN_STAGE_TASK && n < MESH_FIRST_TASK_OFFSET + 4)
+        n = MESH_FIRST_TASK_OFFSET + 4;
+    n = (n + 15) & ~15u;
+    return n > NVN_GFX_C0_BYTES ? NVN_GFX_C0_BYTES : n;
+}
+
+static bool c0_inputs_equal(const c0_last *cl, const nvn_gfx *st, uint32_t s, uint32_t first_task)
+{
+    return (s != 0 || cl->inst_base == st->inst_base) && (s < NVN_STAGE_TASK || cl->first_task == first_task) &&
+           !memcmp(cl->slots, st->gstorage[s], sizeof cl->slots);
+}
+
+static void c0_keep(c0_last *cl, const nvn_gfx *st, uint32_t s, uint32_t first_task, const VkDescriptorBufferInfo *bi)
+{
+    cl->flushes = g.flushes;
+    cl->bi = *bi;
+    memcpy(cl->slots, st->gstorage[s], sizeof cl->slots);
+    cl->inst_base = st->inst_base;
+    cl->first_task = first_task;
+}
+
 static const void *user_bank(replay *r, uint32_t s, uint32_t b, uint64_t addr);
 
 /** @brief Driver bank c[1] binds: from the pool's own buffer, or from a copy of the bytes (bank_of), since the start. */
@@ -1641,14 +1697,22 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
                 nvn_bank_kind = 2;
                 rc = bank_of(r, r->st->bank2_host[s], NVN_BANK2_BYTES, &bi[n]);
             } else if (b == 0) {
-                uint8_t c0[NVN_GFX_C0_BYTES];
-                nvn_graphics_table(r->st, s, c0);
-                if (s >= NVN_STAGE_TASK)
-                    memcpy(c0 + MESH_FIRST_TASK_OFFSET, &first_task, 4);
                 for (uint32_t k = 0; k < NVN_STORAGE_SLOTS && s != NVN_STAGE_COMPUTE; k++)
                     nvn_mirror_written(r->st->gstorage[s][k].addr, r->st->gstorage[s][k].size);
-                nvn_bank_kind = 0;
-                rc = bank_of(r, c0, sizeof c0, &bi[n]);
+                c0_last *cl = c0_last_of(s);
+                if (cl && cl->flushes == g.flushes && c0_inputs_equal(cl, r->st, s, first_task)) {
+                    bi[n] = cl->bi;
+                    rc = RL_OK;
+                } else {
+                    uint8_t c0[NVN_GFX_C0_BYTES];
+                    nvn_graphics_table(r->st, s, c0);
+                    if (s >= NVN_STAGE_TASK)
+                        memcpy(c0 + MESH_FIRST_TASK_OFFSET, &first_task, 4);
+                    nvn_bank_kind = 0;
+                    rc = bank_of(r, c0, cl ? c0_used(s) : sizeof c0, &bi[n]);
+                    if (rc == RL_OK && cl)
+                        c0_keep(cl, r->st, s, first_task, &bi[n]);
+                }
             } else {
                 rc = nvn_vk_stop(r, "program %s reads driver constant bank c[%u], which the layer does not fill yet",
                                  mods[s]->key, b);
