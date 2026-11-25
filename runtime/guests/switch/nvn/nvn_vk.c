@@ -75,6 +75,52 @@ static void write_caps(void);
 
 static int64_t now_ns(void);
 
+/**
+ * @brief RELIFT_NVN_TIMELINE=path: one line per event on the host's monotonic clock (ns), for a per-present timeline:
+ * S seq begin submit (a batch's recording start and its submit), W seq start end tid site (a wait for batch seq),
+ * G seq start end (when the device ran it, from its timestamps through a calibrated clock pair), P n t tid (a present),
+ * R start end tid (a replay call).
+ */
+static struct {
+    int on;
+    FILE *f;
+    pthread_mutex_t mu;
+    uint64_t cal_gpu, cal_ns;
+    bool cal;
+} tline = { .on = -1, .mu = PTHREAD_MUTEX_INITIALIZER };
+
+static bool tline_on(void)
+{
+    if (tline.on < 0) {
+        const char *p = getenv("RELIFT_NVN_TIMELINE");
+        tline.f = p && *p ? fopen(p, "w") : NULL;
+        tline.on = tline.f != NULL;
+    }
+    return tline.on;
+}
+
+static void tline_put(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void tline_put(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    pthread_mutex_lock(&tline.mu);
+    vfprintf(tline.f, fmt, ap);
+    pthread_mutex_unlock(&tline.mu);
+    va_end(ap);
+}
+
+/** @brief A small number for the calling thread, given at its first timeline line. */
+static long tline_tid(void)
+{
+    static _Atomic long next;
+    static __thread long id;
+    if (!id)
+        id = atomic_fetch_add(&next, 1) + 1;
+    return id;
+}
+
+
 /** @brief Where the guest thread's time went, summed between two rate lines (nanoseconds and counts). */
 static struct {
     uint64_t run_ns, wait_ns, submit_ns, flushes, runs, upload_ns, uploads, gpu_ns;
@@ -2853,6 +2899,9 @@ static bool submit_recorded(replay *r)
     g.uniform_pending = false;
     pending[s].seq = __atomic_add_fetch(&g_submitted, 1, __ATOMIC_ACQ_REL);
     __atomic_store_n(&seq_signal[pending[s].seq % SEQ_RING], pending[s].signal, __ATOMIC_RELEASE);
+    if (tline_on())
+        tline_put("S %llu %lld %lld\n", (unsigned long long)pending[s].seq, (long long)g_batch_t0,
+                  (long long)pending[s].t1);
     g.arena_used = 0;
     g.flushes++;
     nvn_gpuprof_batch_site();
@@ -2874,6 +2923,12 @@ static bool batch_log_on(void)
         on = e && *e == '1';
     }
     return on;
+}
+
+/** @brief Device timestamp ticks to the host's monotonic ns, through a calibrated pair renewed at each present. */
+static int64_t tline_host(uint64_t ticks)
+{
+    return (int64_t)tline.cal_ns + (int64_t)(((double)ticks - (double)tline.cal_gpu) * gpu_ts.period_ns);
 }
 
 /** @brief Time this thread spent blocked in fence waits (wait_slot), for the replay figures. */
@@ -2901,6 +2956,9 @@ static bool wait_slot(uint32_t s)
         tl_retired(pending[s].signal);
     int64_t w1 = now_ns();
     thr_wait_ns += (uint64_t)(w1 - w0);
+    if (tline_on())
+        tline_put("W %llu %lld %lld %ld %s\n", (unsigned long long)pending[s].seq, (long long)w0, (long long)w1,
+                  tline_tid(), nvn_wait_site ? nvn_wait_site : "-");
     if (w1 - w0 > 50000)
         nvn_gpuprof_waited(w0, w1);
     nvn_counters_settle(s);
@@ -2911,7 +2969,12 @@ static bool wait_slot(uint32_t s)
     if (ok && gpu_ts.pool &&
         VK(vkGetQueryPoolResults)(g.dev, gpu_ts.pool, 2 * s, 2, sizeof ts, ts, sizeof ts[0], VK_QUERY_RESULT_64_BIT) ==
             VK_SUCCESS)
+    {
         tm.gpu_ns += (uint64_t)((double)(ts[1] - ts[0]) * gpu_ts.period_ns);
+        if (tline_on() && tline.cal)
+            tline_put("G %llu %lld %lld\n", (unsigned long long)pending[s].seq, (long long)tline_host(ts[0]),
+                      (long long)tline_host(ts[1]));
+    }
     if (ok && gpu_ts.pool && batch_log_on()) {
         /* One line per batch: when it was handed to the driver (host clock), and when the device ran it (device
          * clock, microseconds; only differences within one present mean anything). */
@@ -7260,6 +7323,8 @@ int nvn_vk_run(rl_ctx *c, uint8_t *mem, uint64_t queue, const nvn_cmdset *s)
     tm.run_ns += (uint64_t)(now_ns() - t0);
     tm.replay_ns += (uint64_t)(now_ns() - t0);
     tm.replay_wait_ns += thr_wait_ns - w0;
+    if (tline_on())
+        tline_put("R %lld %lld %ld\n", (long long)t0, (long long)now_ns(), tline_tid());
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &c1);
     thread_rusage(&u1);
     tm.run_cpu_ns += (uint64_t)((c1.tv_sec - c0.tv_sec) * 1000000000ll + (c1.tv_nsec - c0.tv_nsec));
@@ -7314,6 +7379,8 @@ int nvn_vk_queue_sync(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t sync, bo
     int rc = nvn_sched_pump(&sched, &sched_ops, &done);
     tm.replay_ns += (uint64_t)(now_ns() - t0);
     tm.replay_wait_ns += thr_wait_ns - w0;
+    if (tline_on())
+        tline_put("R %lld %lld %ld\n", (long long)t0, (long long)now_ns(), tline_tid());
     nvn_unlock();
     if (rc == RL_OK)
         finish_runs(done);
@@ -7332,6 +7399,8 @@ void nvn_vk_pump(rl_ctx *c, uint8_t *mem)
     int rc = sched.head ? nvn_sched_pump(&sched, &sched_ops, &done) : RL_OK;
     tm.replay_ns += (uint64_t)(now_ns() - t0);
     tm.replay_wait_ns += thr_wait_ns - w0;
+    if (tline_on())
+        tline_put("R %lld %lld %ld\n", (long long)t0, (long long)now_ns(), tline_tid());
     nvn_unlock();
     if (rc == RL_OK)
         finish_runs(done);
@@ -8386,6 +8455,13 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
     uint32_t format = v ? v->d.format : 0;
     uint64_t n = g.presents++;
     nvn_vk_arm_idle();
+    if (tline_on()) {
+        tline.cal = nvn_vk_calibrate(&tline.cal_gpu, &tline.cal_ns);
+        tline_put("P %llu %lld %ld\n", (unsigned long long)n, (long long)pres_t0, tline_tid());
+        pthread_mutex_lock(&tline.mu);
+        fflush(tline.f);
+        pthread_mutex_unlock(&tline.mu);
+    }
     nvn_trace_present(NULL);
     uint32_t rect[4] = { 0, 0, w, h };
     bool cropped = v && nvn_crop_rect(crop, w, h, rect);
