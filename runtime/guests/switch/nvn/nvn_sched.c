@@ -146,7 +146,7 @@ static int advance(nvn_sched_run *r, const nvn_sched_ops *ops, bool *blocked, bo
             uint32_t *w = e->x[1] ? ops->word(r->user, e->x[1]) : NULL;
             if (!w)
                 return ops->exec(r->user, e, r->items[r->pos].s);
-            if (!ops->flush(r->user))
+            if (!(ops->settled && ops->settled(r->user, e->x[1])) && !ops->flush(r->user))
                 return ops->exec(r->user, e, r->items[r->pos].s);
             if (e->op == NVN_CMD_WAIT_EVENT) {
                 uint32_t cur = __atomic_load_n(w, __ATOMIC_ACQUIRE);

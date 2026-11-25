@@ -26,15 +26,24 @@ static int fake_exec(void *user, const nvn_cmd *e, const nvn_cmdset *s)
     return RL_OK;
 }
 
+static uint32_t g_flushes;
+
 static bool fake_flush(void *user)
 {
     (void)user;
+    g_flushes++;
     return true;
+}
+
+static bool fake_settled(void *user, uint64_t addr)
+{
+    (void)user;
+    return addr != 3; /* the event word at index 2 is written by device work */
 }
 
 static uint32_t *fake_word(void *user, uint64_t addr) { return &((fake *)user)->words[addr - 1]; }
 
-static const nvn_sched_ops ops = { fake_exec, fake_flush, fake_word, NULL, NULL, NULL };
+static const nvn_sched_ops ops = { fake_exec, fake_flush, fake_word, NULL, NULL, NULL, NULL };
 
 typedef struct step {
     uint32_t op;
@@ -320,7 +329,7 @@ static void fake_note(void *user, const nvn_cmd *e, uint32_t pos, uint32_t value
  */
 TEST(nvn_sched_notes_each_item_in_replay_order)
 {
-    static const nvn_sched_ops noting = { fake_exec, fake_flush, fake_word, fake_note, NULL, NULL };
+    static const nvn_sched_ops noting = { fake_exec, fake_flush, fake_word, fake_note, NULL, NULL, NULL };
     memset(&g_noted, 0, sizeof g_noted);
     fake f = { 0 };
     nvn_sched sc = { 0 };
@@ -391,13 +400,43 @@ static void fake_finished(void *user)
 }
 
 /**
+ * @brief The flush before an event item is skipped when the event word is written by no device work (the settled
+ * hook), and taken when it is: here the word at index 2 (address 3) is device-written.
+ */
+TEST(nvn_sched_an_event_item_flushes_only_when_device_work_writes_its_word)
+{
+    static const nvn_sched_ops settled = { fake_exec, fake_flush, fake_word, NULL, NULL, NULL, fake_settled };
+    fake f = { 0 };
+    nvn_sched sc = { 0 };
+    nvn_sched_run *done = NULL;
+    step a[] = { { NVN_CMD_SIGNAL_EVENT, 0, NVN_EVENT_SIGNAL_WRITE, 5 }, { NVN_CMD_WAIT_EVENT, 0, NVN_EVENT_WAIT_EQUAL, 5 } };
+    nvn_cmdset *sa = make_set(a, 2);
+    submit(&sc, 1, sa, &f);
+    g_flushes = 0;
+    CHECK_EQ(nvn_sched_pump(&sc, &settled, &done), RL_OK);
+    CHECK_EQ(g_flushes, 0u);
+    step b[] = { { NVN_CMD_SIGNAL_EVENT, 2, NVN_EVENT_SIGNAL_WRITE, 7 } };
+    nvn_cmdset *sb = make_set(b, 1);
+    submit(&sc, 1, sb, &f);
+    CHECK_EQ(nvn_sched_pump(&sc, &settled, &done), RL_OK);
+    CHECK_EQ(g_flushes, 1u);
+    /* without the hook every event item flushes, as before */
+    step c[] = { { NVN_CMD_SIGNAL_EVENT, 0, NVN_EVENT_SIGNAL_WRITE, 9 } };
+    nvn_cmdset *sc2 = make_set(c, 1);
+    submit(&sc, 1, sc2, &f);
+    g_flushes = 0;
+    CHECK_EQ(nvn_sched_pump(&sc, &ops, &done), RL_OK);
+    CHECK_EQ(g_flushes, 1u);
+}
+
+/**
  * @brief A queue that waits on a sync another queue fences behind an event wait (nvnCommandBufferWaitSync, as a
  * queue's nvnQueueWaitSync is replayed) holds its later work until that queue's run has finished, even though it was
  * submitted while that run was still waiting; the console would run it only after the fence.
  */
 TEST(nvn_sched_a_wait_sync_holds_its_queue_until_the_other_queue_fenced)
 {
-    static const nvn_sched_ops syncing = { fake_exec_fence, fake_flush, fake_word, NULL, fake_signaled, fake_finished };
+    static const nvn_sched_ops syncing = { fake_exec_fence, fake_flush, fake_word, NULL, fake_signaled, fake_finished, NULL };
     memset(g_signaled, 0, sizeof g_signaled);
     memset(g_fenced, 0, sizeof g_fenced);
     fake f = { 0 };

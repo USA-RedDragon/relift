@@ -69,6 +69,11 @@ typedef struct nvn_sched_ops {
     bool (*signaled)(void *user, uint64_t sync);
     /** @brief Optional: run user finished its last item; its fence syncs are signaled here, before later waits are checked. */
     void (*finished)(void *user);
+    /**
+     * @brief Optional: whether no device work, finished or not, writes the event word at addr, so the flush before an
+     * event item has nothing to wait for and is skipped. Without it every event item flushes.
+     */
+    bool (*settled)(void *user, uint64_t addr);
 } nvn_sched_ops;
 
 /**

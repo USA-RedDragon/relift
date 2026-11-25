@@ -2533,7 +2533,9 @@ static int draw_mesh_indirect(replay *r, uint64_t indirect, uint64_t count_addr,
     int rc = nvn_draw_render_enabled(r, &run);
     if (rc != RL_OK || !run)
         return rc;
-    if (!nvn_vk_flush(r))
+    /* The records and the count are read now: the device work that wrote them must have finished, nothing else need. */
+    if (!nvn_vk_reading_guest(nvn_gpu_guest(indirect), (uint64_t)max * stride) ||
+        (count_addr && !nvn_vk_reading_guest(nvn_gpu_guest(count_addr), 4)))
         return nvn_vk_stop(r, "the host device failed a submit");
     uint32_t n = max;
     if (count_addr && !nvn_gpu_mapped(count_addr, 4)) {
