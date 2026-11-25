@@ -231,8 +231,23 @@ static module *module_of(replay *r, uint64_t code, int stage)
             return NULL;
         }
     }
+    /** @brief The module each stage took last, reused while the program key is the same (RELIFT_NVN_STAGE_MEMO). */
+    static _Thread_local struct {
+        char key[65];
+        module *m;
+    } last[NVN_STAGES + 1];
+    uint32_t ls = stage < 0 ? NVN_STAGES : (uint32_t)stage < NVN_STAGES ? (uint32_t)stage : NVN_STAGES;
+    if (nvn_stage_memo_on() && last[ls].m && !memcmp(last[ls].key, key, 65)) {
+        if (last[ls].m->global_store)
+            nvn_vk_mark_write();
+        return last[ls].m;
+    }
     char why[800];
     module *m = nvn_module_get(key, stage, why, sizeof why);
+    if (m) {
+        memcpy(last[ls].key, key, 65);
+        last[ls].m = m;
+    }
     if (!m) {
         nvn_shader_note(r->mem, code, key);
         nvn_vk_stop(r,

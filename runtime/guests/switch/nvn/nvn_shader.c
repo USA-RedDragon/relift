@@ -759,9 +759,34 @@ static bool key_grow(void)
     return true;
 }
 
+/**
+ * @brief RELIFT_NVN_STAGE_MEMO=1: a program whose kept copy still equals the bytes at its address takes its key and
+ * length from the copy without the end scan: equal bytes hold the same first self-branch, so the same end.
+ */
+bool nvn_stage_memo_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *v = getenv("RELIFT_NVN_STAGE_MEMO");
+        on = v && *v && strcmp(v, "0");
+    }
+    return on;
+}
+
 bool nvn_shader_key(const uint8_t *mem, uint64_t code, char key[65], uint64_t *len)
 {
     uint64_t start;
+    if (nvn_stage_memo_on() && code && nvn_generation() != 1) {
+        pthread_mutex_lock(&g_keys.mu);
+        key_entry *e = key_find(code);
+        if (e && e->code && e->start == code && e->len && memcmp(e->bytes, mem + code, e->len) == 0) {
+            memcpy(key, e->key, 65);
+            *len = e->len;
+            pthread_mutex_unlock(&g_keys.mu);
+            return true;
+        }
+        pthread_mutex_unlock(&g_keys.mu);
+    }
     if (!program_span(mem, code, &start, len))
         return false;
     uint8_t *owned;

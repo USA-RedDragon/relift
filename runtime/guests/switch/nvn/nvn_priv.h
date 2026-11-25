@@ -598,6 +598,8 @@ const char *nvn_xlate_table_dir(void);
 uint64_t nvn_shader_extent(const uint8_t *mem, uint64_t code);
 /** @brief The key (SHA-256 hex) of the program at code and its length; false when it has no end. */
 bool nvn_shader_key(const uint8_t *mem, uint64_t code, char key[65], uint64_t *len);
+/** @brief RELIFT_NVN_STAGE_MEMO: draws reuse a stage's program key and module while its bytes are unchanged. */
+bool nvn_stage_memo_on(void);
 /** @brief Records the program at code in the shader folder unless the table has it; its key goes to key. False when it has no end. */
 bool nvn_shader_note(const uint8_t *mem, uint64_t code, char key[65]);
 /** @brief Notes where the constant bank 1 of the NVN1 program whose code is at code sits, for the key of one with a BRX. */
