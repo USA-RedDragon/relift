@@ -134,19 +134,27 @@ static struct {
 
 static void store_note(const nvn_module *m, uint32_t stage)
 {
-    for (uint32_t i = 0; i < 16; i++)
-        if (stores.m[i] == m || !stores.m[i]) {
-            stores.m[i] = m;
-            stores.stage[i] = stage;
+    uint32_t free_at = 16;
+    for (uint32_t i = 0; i < 16; i++) {
+        if (stores.m[i] == m) {
             stores.n[i]++;
             return;
         }
+        /* A program not seen since the last report gives its place, so the table keeps up past 16 programs. */
+        if (free_at == 16 && (!stores.m[i] || !stores.n[i]))
+            free_at = i;
+    }
+    if (free_at < 16) {
+        stores.m[free_at] = m;
+        stores.stage[free_at] = stage;
+        stores.n[free_at] = 1;
+    }
 }
 
 void nvn_draw_store_report(double frames)
 {
-    for (uint32_t i = 0; i < 16 && stores.m[i]; i++)
-        if (stores.n[i])
+    for (uint32_t i = 0; i < 16; i++)
+        if (stores.m[i] && stores.n[i])
             rl_log(RL_LOG_INFO, "nvn", "global stores: program %s (stage %u%s) %.1f binds per present",
                    stores.m[i]->key, stores.stage[i], stores.m[i]->marks_pages ? ", marks pages" : "",
                    (double)stores.n[i] / frames);
