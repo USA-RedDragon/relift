@@ -528,6 +528,10 @@ typedef struct nvn_gfx {
     uint8_t bank2[NVN_STAGES][NVN_BANK2_BYTES];
     /** @brief bank2 as the bound programs read it: each texture handle names the layer's slot, not the texture id (nvn_texset_bind). */
     uint8_t bank2_host[NVN_STAGES][NVN_BANK2_BYTES];
+    /** @brief Stages whose bank 2 was written since bank2_host was copied from it, and the program each copy was made for
+     * (RELIFT_NVN_BANK2_COPY=written). */
+    uint32_t bank2_dirty;
+    nvn_shader_id bank2_for[NVN_STAGES];
     /** @brief The separate texture (0) and separate sampler (1) slots of each stage something was bound to, a bit each. */
     uint32_t separate_bound[NVN_STAGES][2][NVN_SEPARATE_SLOTS / 32];
     /** @brief Host copies of user banks whose texture handles carry slots (bind_user_textures), and which are in use by this draw. */
