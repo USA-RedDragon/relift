@@ -275,6 +275,17 @@ uint64_t nvn_watch_stamp(void)
 
 bool nvn_watch_changed(const nvn_watch *w) { return nvn_watch_changed_in(w, w->addr, w->size); }
 
+/** @brief RELIFT_NVN_WATCH_MAP_ANY=1: any map change anywhere makes every watch changed (the path before). */
+static bool map_any(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_WATCH_MAP_ANY");
+        on = e && *e == '1';
+    }
+    return on;
+}
+
 /** @brief Why watches answered changed, since the last report: not on, the mappings changed, a page written. */
 static _Atomic uint64_t why_off, why_map, why_page;
 
@@ -292,7 +303,9 @@ bool nvn_watch_changed_in(const nvn_watch *w, uint64_t addr, uint64_t size)
         return true;
     }
     rl_vm *vm = &hos.vm;
-    if (__atomic_load_n(&vm->map_gen, __ATOMIC_ACQUIRE) != w->map_gen) {
+    /* A map change counts only over the watch's own pages (the vm's changes ring; one too old to tell counts too). */
+    if (__atomic_load_n(&vm->map_gen, __ATOMIC_ACQUIRE) != w->map_gen &&
+        (map_any() || rl_vm_changed_since(vm, w->map_gen, w->addr, w->size))) {
         atomic_fetch_add_explicit(&why_map, 1, memory_order_relaxed);
         return true;
     }
