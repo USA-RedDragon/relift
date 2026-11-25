@@ -116,6 +116,12 @@ typedef struct rl_gdb_guest {
      * of them parks, since no other can run until it resumes.
      */
     bool one_runs;
+    /**
+     * @brief Breakpoints (Z0, Z1) are at guest pcs: the lifted code checks them at each instruction boundary and at
+     * each function entry (RL_E_BP in the emitted code), and the stop is at the instruction about to run. False:
+     * breakpoints are at lifted function entries, trapped on the host.
+     */
+    bool pc_breaks;
 } rl_gdb_guest;
 
 #if defined(RL_DEBUG_STUB)

@@ -823,6 +823,9 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
         .copied()
         .filter(|e| own.contains(e) && !entries.contains(e))
         .collect();
+    if cx.clock.is_some() {
+        t.push_str("    RL_E_BP_ENTRY();\n");
+    }
     match split {
         None if more.is_empty() => {
             let _ = writeln!(t, "    goto {};", label(f.entry));

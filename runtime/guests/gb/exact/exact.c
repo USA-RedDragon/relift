@@ -1181,7 +1181,7 @@ static bool gdb_write(uint64_t tid, uint64_t a, const uint8_t *src, size_t n)
 }
 
 static const rl_gdb_guest g_gdb_guest = {
-    .threads = gdb_threads, .mem_read = gdb_read, .mem_write = gdb_write, .clocked = true
+    .threads = gdb_threads, .mem_read = gdb_read, .mem_write = gdb_write, .clocked = true, .pc_breaks = true
 };
 #endif
 
