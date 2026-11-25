@@ -5389,13 +5389,25 @@ bool nvn_vk_store_plain(replay *r, vimg *v)
 
 void nvn_vk_image_drop(vimg *v) { image_free(v); }
 
+/** @brief RELIFT_NVN_GPU_REFILL=1: see nvn_vk_refresh. */
+static bool gpu_refill_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_GPU_REFILL");
+        on = e && *e && strcmp(e, "0");
+    }
+    return on;
+}
+
 bool nvn_vk_bytes_changed(vimg *v, const uint8_t *bytes)
 {
     uint64_t h = bytes_hash(bytes, v->d.size);
     hash_stat[1] += v->d.size;
     hash_stat[5]++;
-    bool changed = h != v->hash;
+    bool changed = h != v->hash || v->hash_unknown;
     v->hash = h;
+    v->hash_unknown = false;
     return changed;
 }
 
@@ -5430,6 +5442,14 @@ bool nvn_vk_refresh(replay *r, vimg *v)
                   v->watch.addr + v->watch.size >= (end + hp - 1) / hp * hp;
     if (v->watch.on && !nvn_watch_changed(&v->watch) && (covers || edge_hash(r, v) == v->edge_hash))
         return true;
+    /* RELIFT_NVN_GPU_REFILL=1: storage that only GPU batches wrote since the watch began (placed pools stamp their
+     * watches when a batch that wrote them finishes) is refilled by a move on the GPU without hashing its bytes on
+     * the CPU; the kept hash is unknown after it, so the next CPU change refills too. */
+    if (gpu_refill_on() && covers && gpu_moves() && !nvn_watch_cpu_changed(&v->watch) && nvn_untile_can(v)) {
+        watch_storage(v);
+        v->hash_unknown = true;
+        return upload(r, v);
+    }
     bool inner = !v->watch.on || (hi > lo && nvn_watch_changed_in(&v->watch, lo, hi - lo));
     watch_storage(v);
     uint64_t e = edge_hash(r, v);

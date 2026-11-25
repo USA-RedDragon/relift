@@ -47,6 +47,11 @@ void nvn_watch_release(uint64_t addr, uint64_t size);
 uint64_t nvn_watch_stamp(void);
 /** @brief True when a watched page was written since the watch began, or the guest map changed. */
 bool nvn_watch_changed(const nvn_watch *w);
+/**
+ * @brief True when the CPU wrote a watched page since the watch began (a fault or a release), or the guest map
+ * changed; writes nvn_watch_touch recorded for the GPU do not count.
+ */
+bool nvn_watch_cpu_changed(const nvn_watch *w);
 /** @brief nvn_watch_changed for the watched pages that [addr, addr + size) touches only. */
 bool nvn_watch_changed_in(const nvn_watch *w, uint64_t addr, uint64_t size);
 /**

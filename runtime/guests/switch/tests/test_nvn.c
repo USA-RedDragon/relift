@@ -379,6 +379,30 @@ TEST(nvn_an_exact_watch_sees_a_cpu_write_after_a_fault_elsewhere_in_its_group)
     CHECK(!nvn_watch_cpu_after(at + 4 * hp, 4 * hp, since));
 }
 
+/** A GPU write nvn_watch_touch records changes a watch but not its CPU view; a CPU write after it changes both. */
+TEST(nvn_watch_tells_gpu_writes_from_cpu_writes)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp;
+    uint64_t size = 8 * hp;
+    nvn_watch w;
+    CHECK(nvn_watch_start(&w, at, size));
+    CHECK(!nvn_watch_changed(&w));
+    CHECK(!nvn_watch_cpu_changed(&w));
+    nvn_watch_touch(at + 3 * hp, 16);
+    CHECK(nvn_watch_changed(&w));
+    CHECK(!nvn_watch_cpu_changed(&w));
+    CHECK(!t_write(at + 5 * hp + 2, 4).faulted);
+    CHECK(nvn_watch_changed(&w));
+    CHECK(nvn_watch_cpu_changed(&w));
+    nvn_watch w2;
+    CHECK(nvn_watch_start(&w2, at, size));
+    nvn_watch_release(at + hp, hp);
+    CHECK(nvn_watch_cpu_changed(&w2));
+}
+
 TEST(nvn_device_queries_and_syncs)
 {
     rl_ctx *c = t_boot(NULL);
