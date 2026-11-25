@@ -2190,8 +2190,11 @@ void nvn_vk_staging_free(staging *s)
         VK(vkDestroyBuffer)(g.dev, s->buf, NULL);
 }
 
+static void bar_note(void *at);
+
 void nvn_vk_barrier(VkCommandBuffer cb)
 {
+    bar_note(__builtin_return_address(0));
     VkMemoryBarrier b = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
                           .srcAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
                           .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT };
@@ -3942,6 +3945,9 @@ VkImageSubresourceRange nvn_vk_barrier_range(const vimg *v)
 }
 
 /** @brief A fast hash of n bytes (whole 8-byte words, then the tail). */
+/** @brief [DEBUG-hash] bytes hashed: by edge_hash, by nvn_vk_bytes_changed, by bank uploads; refreshes with no watch. */
+static uint64_t hash_stat[6];
+
 static uint64_t bytes_hash(const uint8_t *p, uint64_t n)
 {
     uint64_t h = 0x9e3779b97f4a7c15ull ^ n, w;
@@ -3965,8 +3971,12 @@ static uint64_t edge_hash(replay *r, const vimg *v)
     const uint8_t *p = r->mem + v->storage;
     uint64_t hp = hos.vm.host_page ? hos.vm.host_page : 4096, end = v->storage + v->d.size;
     uint64_t lo = (v->storage + hp - 1) / hp * hp, hi = end / hp * hp;
-    if (!v->watch.on || hi <= lo)
+    if (!v->watch.on || hi <= lo) {
+        hash_stat[0] += v->d.size;
+        hash_stat[4]++;
         return bytes_hash(p, v->d.size);
+    }
+    hash_stat[0] += (lo - v->storage) + (end - hi);
     return bytes_hash(p, lo - v->storage) * 31 + bytes_hash(p + (hi - v->storage), end - hi);
 }
 
@@ -5382,6 +5392,8 @@ void nvn_vk_image_drop(vimg *v) { image_free(v); }
 bool nvn_vk_bytes_changed(vimg *v, const uint8_t *bytes)
 {
     uint64_t h = bytes_hash(bytes, v->d.size);
+    hash_stat[1] += v->d.size;
+    hash_stat[5]++;
     bool changed = h != v->hash;
     v->hash = h;
     return changed;
@@ -5411,6 +5423,7 @@ bool nvn_vk_refresh(replay *r, vimg *v)
     if (v->d.target == NVN_TARGET_BUFFER)
         return upload(r, v);
     v->hash_frame = g.presents + 1;
+    hash_stat[3]++;
     uint64_t hp = hos.vm.host_page ? hos.vm.host_page : 4096, end = v->storage + v->d.size;
     uint64_t lo = (v->storage + hp - 1) / hp * hp, hi = end / hp * hp;
     bool covers = v->watch.on && v->watch.addr <= v->storage / hp * hp &&
@@ -6820,6 +6833,25 @@ static void repeat_note(const nvn_sched_item *items, uint32_t n, uint64_t presen
 /** @brief Bank uploads for RELIFT_NVN_KIND_STATS: found in the arena already, uploaded, bytes uploaded; all uploads and their bytes. */
 static uint64_t up_stat[5];
 
+/** @brief [DEBUG-bar] barrier calls by caller (RELIFT_NVN_KIND_STATS). */
+static struct {
+    void *at[64];
+    uint64_t n[64], open[64];
+} bar_sites;
+
+static void bar_note(void *at)
+{
+    if (!kind_on())
+        return;
+    for (uint32_t i = 0; i < 64; i++)
+        if (bar_sites.at[i] == at || !bar_sites.at[i]) {
+            bar_sites.at[i] = at;
+            bar_sites.n[i]++;
+            bar_sites.open[i] += open_pass.open;
+            return;
+        }
+}
+
 /** @brief Logs replay time per present by command kind and the ops that took the most. */
 static void kind_report(double frames, double replay_ms)
 {
@@ -6852,6 +6884,24 @@ static void kind_report(double frames, double replay_ms)
            (double)ks.llc / 1e3 / frames);
     ks.l1d = ks.llc = 0;
     nvn_draw_phase_report(frames);
+    rl_log(RL_LOG_INFO, "nvn",
+           "[DEBUG-hash] per present: %.1f texture checks, %.1f with no watch; edge hash %.0f KiB, full hash %.0f KiB in %.1f, "
+           "banks %.0f KiB",
+           (double)hash_stat[3] / frames, (double)hash_stat[4] / frames, (double)hash_stat[0] / 1024 / frames,
+           (double)hash_stat[1] / 1024 / frames, (double)hash_stat[5] / frames, (double)hash_stat[2] / 1024 / frames);
+    memset(hash_stat, 0, sizeof hash_stat);
+    {
+        extern uint64_t nvn_span_stat[3];
+        rl_log(RL_LOG_INFO, "nvn", "[DEBUG-span] per present: %.0f guest span lookups, %.0f last-span hits, %.0f searches",
+               (double)nvn_span_stat[0] / frames, (double)nvn_span_stat[1] / frames, (double)nvn_span_stat[2] / frames);
+        memset(nvn_span_stat, 0, sizeof nvn_span_stat);
+    }
+    for (uint32_t i = 0; i < 64 && bar_sites.at[i]; i++) {
+        if (bar_sites.n[i])
+            rl_log(RL_LOG_INFO, "nvn", "[DEBUG-bar] barrier from %p: %.1f per present, %.1f inside a pass", bar_sites.at[i],
+                   (double)bar_sites.n[i] / frames, (double)bar_sites.open[i] / frames);
+        bar_sites.n[i] = bar_sites.open[i] = 0;
+    }
     rl_log(RL_LOG_INFO, "nvn",
            "uploads per present: banks %.0f found in the arena, %.0f uploaded (%.0f KiB); all arena uploads %.0f taking %.0f KiB "
            "of arena; %.1f flushes",
@@ -7051,6 +7101,7 @@ bool nvn_vk_upload_bank(replay *r, const void *src, uint64_t n, uint64_t pad, ui
     if (!arena_tracking() || n > pad)
         return nvn_vk_upload_bytes(r, src, n, pad, align, off);
     uint64_t h = bytes_hash(src, n) ^ n * 0x9e3779b97f4a7c15ull;
+    hash_stat[2] += n;
     struct bank_entry *e = &az.banks[h % BANK_CACHE];
     if (e->flushes == g.flushes && e->hash == h && e->n == n && memcmp(az.shadow + e->off, src, n) == 0) {
         *off = e->off;

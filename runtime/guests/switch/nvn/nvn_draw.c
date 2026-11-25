@@ -1366,6 +1366,9 @@ typedef struct set_entry {
 
 static set_entry set_cache[SET_CACHE];
 
+/** @brief Constant set lookups, writes to set 0 and set 1, and new set pairs made, for the draw phase line. */
+static uint64_t set_stat[4];
+
 /**
  * @brief The sets for the n buffer writes wr (write i is for set which[i]): the ones an earlier draw of this batch made
  * with the same writes, else new ones.
@@ -1389,12 +1392,16 @@ static int constant_sets(replay *r, const VkDescriptorSetLayout *layouts_in, VkW
             h = (h ^ k[w]) * 0x100000001b3ull;
     }
     set_entry *e = &set_cache[(h ^ h >> 29) % SET_CACHE];
+    set_stat[0]++;
+    for (uint32_t i = 0; i < n; i++)
+        set_stat[1 + which[i]]++;
     if (e->flushes == g.flushes && e->n == n && e->layout[0] == layouts_in[0] && e->layout[1] == layouts_in[1] &&
         !memcmp(e->key, key, (size_t)n * KEY_WORDS * sizeof key[0])) {
         sets[0] = e->set[0];
         sets[1] = e->set[1];
         return RL_OK;
     }
+    set_stat[3]++;
     VkDescriptorSetAllocateInfo ai = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
                                        .descriptorPool = d.pool,
                                        .descriptorSetCount = 2,
@@ -1539,6 +1546,10 @@ void nvn_draw_phase_report(double frames)
     rl_log(RL_LOG_INFO, "nvn", "user bank copies for texture handles: %.2f per draw, %.0f bytes each",
            (double)ubo_copies / (double)ph.draws, ubo_copies ? (double)ubo_copy_bytes / (double)ubo_copies : 0.0);
     ubo_copies = ubo_copy_bytes = 0;
+    rl_log(RL_LOG_INFO, "nvn", "constant sets: %.2f lookups per draw, %.1f writes to the user set and %.1f to the driver set each, %.2f new pairs per draw",
+           (double)set_stat[0] / (double)ph.draws, set_stat[0] ? (double)set_stat[1] / (double)set_stat[0] : 0.0,
+           set_stat[0] ? (double)set_stat[2] / (double)set_stat[0] : 0.0, (double)set_stat[3] / (double)ph.draws);
+    memset(set_stat, 0, sizeof set_stat);
     double dn = (double)ph.draws / 100.0;
     rl_log(RL_LOG_INFO, "nvn",
            "draw inputs equal to the previous draw's (%% of draws): programs %.1f, bank 2 %.1f, constant bank bindings %.1f, "

@@ -500,8 +500,13 @@ static bool index_spans(void)
  * spans overlap, as a scan of the list finds it: the candidates start at or below guest and within the longest span
  * of it, found by a binary search.
  */
+/** @brief Guest span lookups, last-span hits (none: the index has no cache), and index searches. */
+uint64_t nvn_span_stat[3];
+
 static const struct pool_span *guest_span(uint64_t guest, uint64_t size, bool whole)
 {
+    nvn_span_stat[0]++;
+    nvn_span_stat[2]++;
     if (!index_spans()) {
         for (uint32_t i = 0; i < g_pools.n; i++) {
             const struct pool_span *p = &g_pools.v[i];
