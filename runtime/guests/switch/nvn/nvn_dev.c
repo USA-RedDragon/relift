@@ -1696,7 +1696,7 @@ uint64_t nvnh_nvnSyncWait(rl_ctx *c, uint8_t *mem)
                                                          : "nvnSyncWait no timeout")
                                                 : (later ? "nvnSyncWait timed, later batches queued" : "nvnSyncWait timed");
         nvn_lock();
-        (nvn_vk_settle)();
+        nvn_vk_settle_through(s->seq);
         nvn_unlock();
         rc = SYNC_CONDITION_SATISFIED;
     }

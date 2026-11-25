@@ -2940,6 +2940,23 @@ static bool wait_submitted(void)
 
 bool(nvn_vk_settle)(void) { return wait_submitted(); }
 
+/** @brief Waits for the batches in flight up to and including the one with sequence number seq, oldest first; later batches keep running. */
+static bool wait_through(uint64_t seq)
+{
+    bool ok = true;
+    for (;;) {
+        int oldest = -1;
+        for (uint32_t s = 0; s < NVN_SLOTS; s++)
+            if (pending[s].on && pending[s].seq <= seq && (oldest < 0 || pending[s].seq < pending[oldest].seq))
+                oldest = (int)s;
+        if (oldest < 0)
+            return ok;
+        ok = wait_slot((uint32_t)oldest) && ok;
+    }
+}
+
+bool(nvn_vk_settle_through)(uint64_t seq) { return wait_through(seq); }
+
 static bool settle_writers(void);
 
 bool(nvn_vk_settle_writers)(void) { return settle_writers(); }
@@ -6613,13 +6630,51 @@ void nvn_core_return(void)
         nvn_gpuprof_span(SPAN_CORE, t0, now_ns());
 }
 
-void nvn_lock(void)
+/** @brief RELIFT_NVN_LOCK_LOG=1: who waits for the NVN lock (the calling function and whether it is the replay worker), summed and logged every 2000 waits. */
+static struct {
+    const char *where[24];
+    bool worker[24];
+    uint64_t n[24], ns[24];
+    uint64_t total;
+} lock_wait;
+
+static void lock_wait_note(const char *where, int64_t ns)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_LOCK_LOG");
+        on = e && *e == '1';
+    }
+    if (!on)
+        return;
+    bool w = nvn_async_on_worker();
+    uint32_t i = 0;
+    /* Called with the lock held by this thread afterwards, so the table needs no lock of its own. */
+    while (i < 24 && lock_wait.where[i] && (lock_wait.where[i] != where || lock_wait.worker[i] != w))
+        i++;
+    if (i < 24) {
+        lock_wait.where[i] = where;
+        lock_wait.worker[i] = w;
+        lock_wait.n[i]++;
+        lock_wait.ns[i] += (uint64_t)ns;
+    }
+    if (++lock_wait.total % 2000 == 0) {
+        for (uint32_t k = 0; k < 24 && lock_wait.where[k]; k++)
+            rl_log(RL_LOG_INFO, "nvn", "lock waits: %s%s %llu waits, %.2f ms", lock_wait.where[k],
+                   lock_wait.worker[k] ? " (worker)" : "", (unsigned long long)lock_wait.n[k],
+                   (double)lock_wait.ns[k] / 1e6);
+        memset(&lock_wait, 0, sizeof lock_wait);
+    }
+}
+
+void nvn_lock_at(const char *where)
 {
     if (pthread_mutex_trylock(&g.lock) != 0) {
         nvn_core_leave();
         int64_t t0 = now_ns();
         pthread_mutex_lock(&g.lock);
         nvn_gpuprof_span(SPAN_LOCK, t0, now_ns());
+        lock_wait_note(where, now_ns() - t0);
     }
     lock_since = now_ns();
     nvn_watch_internal(true);
