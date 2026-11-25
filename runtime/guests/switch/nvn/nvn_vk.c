@@ -47,6 +47,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
+#include <dlfcn.h>
 #if defined(__linux__) && !defined(__ANDROID__)
 #include <linux/perf_event.h>
 #include <sys/syscall.h>
@@ -6962,6 +6963,16 @@ static void kind_report(double frames, double replay_ms)
            nvn_lookups[0] / frames, nvn_lookups[1] / frames, nvn_lookups[2] / frames, nvn_lookups[3] / frames,
            nvn_lookups[4] / frames, nvn_lookups[5] / frames, nvn_lookups[6] / frames);
     memset(nvn_lookups, 0, sizeof nvn_lookups);
+    for (uint32_t k = 0; k < 2; k++)
+        for (uint32_t i = 0; i < 32 && nvn_lookup_sites[k][i].at; i++) {
+            if (nvn_lookup_sites[k][i].n > frames * 50) {
+                Dl_info di;
+                uintptr_t off = dladdr(nvn_lookup_sites[k][i].at, &di) ? (uintptr_t)nvn_lookup_sites[k][i].at - (uintptr_t)di.dli_fbase : 0;
+                rl_log(RL_LOG_INFO, "nvn", "[DEBUG-lookup] %s from +0x%lx: %.0f per present", k ? "obj_acquire" : "obj_get",
+                       (unsigned long)off, nvn_lookup_sites[k][i].n / frames);
+            }
+            nvn_lookup_sites[k][i].n = 0;
+        }
     rl_log(RL_LOG_INFO, "nvn", "[DEBUG-hash] bank KiB hashed per present: c0 %.0f, c1 %.0f, bank2 %.0f, user %.0f, push %.0f, other %.0f",
            bank_hash[0] / 1024.0 / frames, bank_hash[1] / 1024.0 / frames, bank_hash[2] / 1024.0 / frames,
            bank_hash[3] / 1024.0 / frames, bank_hash[4] / 1024.0 / frames, bank_hash[5] / 1024.0 / frames);

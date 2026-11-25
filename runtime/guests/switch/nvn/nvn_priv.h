@@ -1545,6 +1545,13 @@ nvn_obj *nvn_obj_publish(nvn_obj *o);
 nvn_obj *nvn_obj_get(uint64_t addr, uint32_t kind);
 /** @brief [DEBUG-lookup] calls: obj_get, obj_acquire, gpu_guest, tex_registered, pool_live, compute_base_span, dispatches. */
 extern uint64_t nvn_lookups[8];
+/** @brief [DEBUG-lookup] a caller and its count. */
+struct nvn_lookup_site {
+    void *at;
+    uint64_t n;
+};
+extern struct nvn_lookup_site nvn_lookup_sites[2][32];
+void nvn_lookup_note(uint32_t k, void *at);
 /** @brief The serial of the object of kind at addr (see nvn_obj.serial), or 0 when there is none. */
 uint64_t nvn_obj_serial(uint64_t addr, uint32_t kind);
 /** @brief How many memory pools were removed so far (finalized, or replaced by an object made at their address). */
