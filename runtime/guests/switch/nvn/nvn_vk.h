@@ -1309,6 +1309,8 @@ uint64_t nvn_vk_uploads(void);
  * a handle the program can sample and is left alone.
  */
 int nvn_texset_bind_words(replay *r, const uint8_t *bytes, uint32_t size, uint32_t offset, bool indexed);
+/** @brief Handle-source counts since the last call (calls, indexed calls, words read, registered ids among them), for RELIFT_NVN_KIND_STATS; resets them. */
+void nvn_texset_words_stats(uint64_t out[4]);
 /** @brief Whether the view nv of image v names a format the host can give the image (no format change, or one of the same block footprint). */
 bool nvn_texset_view_fits(const vimg *v, const nvn_view *nv);
 /** @brief How many texture ids sit in a slot of their own number (0 before the set is made). */

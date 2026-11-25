@@ -1391,10 +1391,24 @@ int nvn_texset_sync_registered(replay *r)
     return rc;
 }
 
+/** @brief Handle-source counts for RELIFT_NVN_KIND_STATS (nvn_texset_words_stats). */
+static uint64_t words_calls, words_indexed, words_read, words_bound;
+
+void nvn_texset_words_stats(uint64_t out[4])
+{
+    out[0] = words_calls;
+    out[1] = words_indexed;
+    out[2] = words_read;
+    out[3] = words_bound;
+    words_calls = words_indexed = words_read = words_bound = 0;
+}
+
 int nvn_texset_bind_words(replay *r, const uint8_t *bytes, uint32_t size, uint32_t offset, bool indexed)
 {
     if (!make_whole())
         return nvn_vk_stop(r, "cannot make the texture set");
+    words_calls++;
+    words_indexed += indexed;
     for (uint32_t o = offset; o <= size && size - o >= 4; o += 4) {
         uint32_t handle;
         memcpy(&handle, bytes + o, 4);
@@ -1402,6 +1416,8 @@ int nvn_texset_bind_words(replay *r, const uint8_t *bytes, uint32_t size, uint32
         uint8_t view[17];
         bool has_view, image;
         uint64_t tex = id < t.slots.pinned ? nvn_tex_registered(id, view, &has_view, &image) : 0;
+        words_read++;
+        words_bound += tex != 0;
         if (tex) {
             int rc = RL_OK;
             bool ok = pool_live(id, tex);
