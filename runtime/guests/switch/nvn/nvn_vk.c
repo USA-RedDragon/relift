@@ -6634,7 +6634,23 @@ static void sched_finished(void *user)
         nvn_sync_signal_at(r->syncs[i], nvn_vk_submitted() + 1);
 }
 
-static const nvn_sched_ops sched_ops = { sched_exec, sched_flush, sched_word, sched_note, sched_signaled, sched_finished };
+/**
+ * @brief Whether the event word at addr is settled: the device work that writes it is waited for (and nothing else), so
+ * the flush before an event wait or signal is skipped. RELIFT_NVN_EVENT_FLUSH=1 keeps the flush before every event, for an A/B.
+ */
+static bool sched_settled(void *user, uint64_t addr)
+{
+    (void)user;
+    static int always = -1;
+    if (always < 0) {
+        const char *e = getenv("RELIFT_NVN_EVENT_FLUSH");
+        always = e && *e == '1';
+    }
+    /* waits for the device work that writes the word, and for nothing else */
+    return !always && nvn_vk_reading_guest(addr, 4);
+}
+
+static const nvn_sched_ops sched_ops = { sched_exec, sched_flush, sched_word, sched_note, sched_signaled, sched_finished, sched_settled };
 
 /** @brief Signals the fence syncs of the finished runs, frees them, and returns the first stop a pump found. */
 static void finish_runs(nvn_sched_run *done)
