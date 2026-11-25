@@ -4687,6 +4687,7 @@ void nvn_vk_alias_report(double frames)
     nvn_draw_cond_report(frames);
     nvn_draw_store_report(frames);
     nvn_vk_mark_sites_report(frames);
+    nvn_sync_wait_report(frames);
     uint64_t why[3];
     nvn_watch_why(why);
     rl_log(RL_LOG_INFO, "nvn", "texture watches answered changed per present: %.1f not on, %.1f mappings changed, %.1f a page written",
