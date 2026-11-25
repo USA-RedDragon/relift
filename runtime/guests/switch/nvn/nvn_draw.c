@@ -1846,8 +1846,21 @@ static int stage_draw(replay *r, void *arg)
  */
 /** @brief Why conditional render waited: which of its two words a pending report writes, how many draws it counts. */
 static struct {
-    uint64_t n, storage, both, first, second, none, zero_draws, typed[4];
+    uint64_t n, storage, both, first, second, none, zero_draws, typed[4], known;
 } cw;
+
+bool nvn_draw_cond_known_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_COND_KNOWN");
+        on = !(e && *e == '0');
+    }
+    return on;
+}
+
+/** @brief RELIFT_NVN_COND_KNOWN=0: conditional render waits for every pending report it reads (the path before). */
+static bool cond_known_on(void) { return nvn_draw_cond_known_on(); }
 
 static void cond_wait_note(uint64_t at, bool due)
 {
@@ -1874,13 +1887,13 @@ static void cond_wait_note(uint64_t at, bool due)
 
 void nvn_draw_cond_report(double frames)
 {
-    if (!cw.n || frames <= 0)
+    if ((!cw.n && !cw.known) || frames <= 0)
         return;
     rl_log(RL_LOG_INFO, "nvn",
-           "conditional render waits per present: %.1f; %.1f a storage write, report on both words %.1f, first only %.1f, "
+           "conditional render: %.1f per present read pending reports of known value with no wait; waits per present: %.1f; %.1f a storage write, report on both words %.1f, first only %.1f, "
            "second only %.1f, neither (claimed completion) %.1f; %.1f with no draw counted since a reset in the batch; "
            "first word's type 0/1/2/other %.1f/%.1f/%.1f/%.1f",
-           cw.n / frames, cw.storage / frames, cw.both / frames, cw.first / frames, cw.second / frames, cw.none / frames,
+           cw.known / frames, cw.n / frames, cw.storage / frames, cw.both / frames, cw.first / frames, cw.second / frames, cw.none / frames,
            cw.zero_draws / frames, cw.typed[0] / frames, cw.typed[1] / frames, cw.typed[2] / frames, cw.typed[3] / frames);
     memset(&cw, 0, sizeof cw);
 }
@@ -1897,14 +1910,34 @@ int nvn_draw_render_enabled(replay *r, bool *run)
     }
     uint64_t at = nvn_gpu_guest(st->render_addr);
     bool due = nvn_counters_report_due(at, 32), unsettled = !due && nvn_vk_unsettled(at, 32);
-    if (due || unsettled)
-        cond_wait_note(at, due);
-    if ((due || unsettled) && !nvn_vk_flush(r))
-        return nvn_vk_stop(r, "the host device failed a submit");
     const uint8_t *p = r->mem + at;
-    bool equal = rl_ld64(p, 0) == rl_ld64(p, 16);
+    uint64_t v[2] = { 0, 0 };
+    bool known = false;
+    if (due && cond_known_on()) {
+        /* Each compared value is either written by a pending report whose value is known now, or by nothing pending
+         * (guest memory as it is): then the condition is the GPU's without waiting for it. */
+        known = true;
+        for (uint32_t w = 0; w < 2 && known; w++) {
+            int k = nvn_counters_known(at + 16 * w, &v[w]);
+            if (k < 0 || (k == 0 && nvn_vk_unsettled(at + 16 * w, 8)))
+                known = false;
+            else if (k == 0)
+                v[w] = rl_ld64(p, 16 * w);
+        }
+        if (known)
+            cw.known++;
+    }
+    if ((due || unsettled) && !known)
+        cond_wait_note(at, due);
+    if ((due || unsettled) && !known && !nvn_vk_flush(r))
+        return nvn_vk_stop(r, "the host device failed a submit");
+    if (!known) {
+        v[0] = rl_ld64(p, 0);
+        v[1] = rl_ld64(p, 16);
+    }
+    bool equal = v[0] == v[1];
     *run = equal == (st->render_mode == NVN_RENDER_IF_EQUAL);
-    uint64_t seen[3] = { st->render_addr, rl_ld64(p, 0), rl_ld64(p, 16) };
+    uint64_t seen[3] = { st->render_addr, v[0], v[1] };
     nvn_trace_order("render", "conditional render", r->queue, r->submit, r->pos, seen, 3, *run, true);
     return RL_OK;
 }
