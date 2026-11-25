@@ -7246,6 +7246,17 @@ static bool pace_lazy_acquire(void)
     return on != 0;
 }
 
+/** @brief RELIFT_NVN_PACE_WAIT=present: a window acquire's wait is taken at the next present instead of the next submit, so the frame's command sets replay while the earlier present waits for its vsync (the picture is copied at the present, so replay does not need the image free). */
+static bool pace_wait_at_present(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_PACE_WAIT");
+        on = e && !strcmp(e, "present");
+    }
+    return on != 0;
+}
+
 void nvn_pace_acquire(uint32_t textures)
 {
     if (pace_mode() != 1 || !pace.n)
@@ -7255,7 +7266,7 @@ void nvn_pace_acquire(uint32_t textures)
     uint64_t keep = textures > 2 ? textures - 2 : 0;
     if (keep >= pace.n)
         return;
-    if (pace_lazy_acquire()) {
+    if (pace_lazy_acquire() || pace_wait_at_present()) {
         /* The console's acquire hands the game a texture and a sync it waits on with the queue (the game does exactly
          * that, QueueWaitSync right after), so the game goes on recording its frame; the wait for the texture is taken
          * where the frame's work first reaches the replay (nvn_pace_settle). */
@@ -7272,6 +7283,13 @@ void nvn_pace_acquire(uint32_t textures)
 }
 
 void nvn_pace_settle(void)
+{
+    if (!pace.deferred || pace_wait_at_present())
+        return;
+    nvn_pace_settle_now();
+}
+
+void nvn_pace_settle_now(void)
 {
     if (!pace.deferred)
         return;
@@ -7709,7 +7727,7 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
     int64_t pres_t0 = now_ns();
     if (!up(c))
         return RL_PENDING;
-    nvn_pace_settle();
+    nvn_pace_settle_now();
     nvn_lock();
     nvn_gfx none = { 0 };
     replay r = { .c = c, .mem = mem, .st = &none };

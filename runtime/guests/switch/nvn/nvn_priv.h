@@ -1476,6 +1476,8 @@ int64_t nvn_vsync_after(int64_t t);
 void nvn_pace_acquire(uint32_t textures);
 /** @brief Takes the wait a lazy window acquire (RELIFT_NVN_ACQUIRE_LAZY=1) put off, if there is one. */
 void nvn_pace_settle(void);
+/** @brief Takes the put-off wait at once, as the present does even with RELIFT_NVN_PACE_WAIT=present. */
+void nvn_pace_settle_now(void);
 /**
  * @brief Checks the window queue pacing, with the present's GPU work held by a host-set event (no timing): a present
  * returns without waiting for its GPU work, a texture of three is handed out with that present queued, and one of two
