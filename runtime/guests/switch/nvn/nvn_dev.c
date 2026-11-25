@@ -348,10 +348,38 @@ static void pools_remove(uint64_t gpu, uint64_t size, void *buf)
     pthread_rwlock_unlock(&g_pools.lock);
 }
 
+/**
+ * @brief RELIFT_NVN_GPU_GUEST_CACHE=1: the spans this thread's last GPU-to-guest lookups found, with the spans'
+ * generation then. A span changes only with the generation (it moves after each change is made), so a hit is the
+ * answer the locked search gives, as of a moment before any change still in progress.
+ */
+#define GG_CACHE 4u
+static __thread struct {
+    uint64_t gpu, size, memory, gen;
+} gg_cache[GG_CACHE];
+static __thread uint32_t gg_next;
+
+static bool gg_cache_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *v = getenv("RELIFT_NVN_GPU_GUEST_CACHE");
+        on = v && *v && strcmp(v, "0");
+    }
+    return on;
+}
+
 uint64_t nvn_gpu_guest(uint64_t gpu)
 {
     nvn_lookups[2]++;
     uint64_t out = gpu;
+    uint64_t gen = 0;
+    if (gg_cache_on()) {
+        gen = __atomic_load_n(&g_pools.gen, __ATOMIC_ACQUIRE) + 1;
+        for (uint32_t k = 0; k < GG_CACHE; k++)
+            if (gg_cache[k].gen == gen && gpu - gg_cache[k].gpu < gg_cache[k].size)
+                return gg_cache[k].memory + (gpu - gg_cache[k].gpu);
+    }
     pthread_rwlock_rdlock(&g_pools.lock);
     uint32_t lo = 0, hi = g_pools.n;
     while (lo < hi) {
@@ -364,6 +392,13 @@ uint64_t nvn_gpu_guest(uint64_t gpu)
     for (uint32_t i = lo; i-- > 0 && gpu - g_pools.v[i].gpu < g_pools.max;)
         if (gpu - g_pools.v[i].gpu < g_pools.v[i].size) {
             out = g_pools.v[i].memory + (gpu - g_pools.v[i].gpu);
+            if (gen && g_pools.gen + 1 == gen) {
+                uint32_t k = gg_next++ % GG_CACHE;
+                gg_cache[k].gpu = g_pools.v[i].gpu;
+                gg_cache[k].size = g_pools.v[i].size;
+                gg_cache[k].memory = g_pools.v[i].memory;
+                gg_cache[k].gen = gen;
+            }
             break;
         }
     pthread_rwlock_unlock(&g_pools.lock);
