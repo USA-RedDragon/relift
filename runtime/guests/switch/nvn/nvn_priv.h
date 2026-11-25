@@ -1307,6 +1307,8 @@ static const uint32_t UNWRITTEN_VARYING[4] = { 0x00000000u, 0x00000000u, 0x00000
 void nvn_lock_at(const char *where);
 /** @brief Replays released by nvnEventSignal and posted to the replay worker that it has not run yet. */
 uint32_t nvn_event_pumps_pending(void);
+/** @brief Logs nvnSyncWait's answers per present (polls and timed waits), then starts over. */
+void nvn_sync_wait_report(double frames);
 /** @brief Posts run(arg) to the replay worker as a replay released by an event signal (counted while pending). */
 bool nvn_event_post(void (*run)(void *), void *arg);
 /**

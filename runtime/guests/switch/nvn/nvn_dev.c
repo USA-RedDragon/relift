@@ -1716,7 +1716,34 @@ enum { SYNC_ALREADY_SIGNALED = 0, SYNC_CONDITION_SATISFIED = 1, SYNC_TIMEOUT_EXP
  * device is still running is waited for (the batch in flight is the only one, so the wait is short and the timeout
  * does not cut it).
  */
+/** @brief nvnSyncWait answers since the last report: [poll or timed][signaled before, timeout, satisfied, failed]. */
+static _Atomic uint64_t sync_answers[2][4];
+
+void nvn_sync_wait_report(double frames)
+{
+    uint64_t a[2][4];
+    for (int t = 0; t < 2; t++)
+        for (int k = 0; k < 4; k++)
+            a[t][k] = atomic_exchange(&sync_answers[t][k], 0);
+    rl_log(RL_LOG_INFO, "nvn",
+           "nvnSyncWait per present: polls %.1f already signaled, %.1f not yet; timed waits %.1f already signaled, %.1f "
+           "timed out, %.1f satisfied",
+           (double)a[0][0] / frames, (double)a[0][1] / frames, (double)a[1][0] / frames, (double)a[1][1] / frames,
+           (double)a[1][2] / frames);
+}
+
+static uint64_t sync_wait_body(rl_ctx *c, uint8_t *mem);
+
 uint64_t nvnh_nvnSyncWait(rl_ctx *c, uint8_t *mem)
+{
+    bool poll = c->x[1] == 0;
+    uint64_t rc = sync_wait_body(c, mem);
+    uint64_t k = c->x[0] < 4 ? c->x[0] : 3;
+    atomic_fetch_add_explicit(&sync_answers[poll ? 0 : 1][k], 1, memory_order_relaxed);
+    return rc;
+}
+
+static uint64_t sync_wait_body(rl_ctx *c, uint8_t *mem)
 {
     nvn_evlog("SyncWait", c->x[0]);
     /* A sync a set released by a posted event pump signals is the worker's too, until the pump ran. */
