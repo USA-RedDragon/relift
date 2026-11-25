@@ -4540,6 +4540,7 @@ static struct {
 
 void nvn_vk_alias_report(double frames)
 {
+    nvn_vk_op_times_report(frames);
     static uint64_t c1d_was, c1c_was;
     uint64_t c1d, c1c;
     nvn_draw_c1_counts(&c1d, &c1c);
@@ -6871,7 +6872,71 @@ static const rl_ctx *g_exec_ctx;
 
 const rl_ctx *nvn_vk_exec_ctx(void) { return g_exec_ctx; }
 
+/**
+ * @brief RELIFT_NVN_OP_TIMES=1: replay time of each command op, without the device waits inside it, and its count,
+ * logged per present with the GPU profile (the replay split by kind of command).
+ */
+static struct {
+    int on;
+    uint64_t n[NVN_CMD_COUNT + 1], ns[NVN_CMD_COUNT + 1], wait[NVN_CMD_COUNT + 1];
+} opt = { .on = -1 };
+
+static bool op_times_on(void)
+{
+    if (opt.on < 0) {
+        const char *e = getenv("RELIFT_NVN_OP_TIMES");
+        opt.on = e && *e == '1';
+    }
+    return opt.on;
+}
+
+void nvn_vk_op_times_report(double frames)
+{
+    if (!op_times_on() || frames <= 0)
+        return;
+    double all = 0, allw = 0, alln = 0;
+    for (uint32_t i = 0; i <= NVN_CMD_COUNT; i++) {
+        all += (double)opt.ns[i];
+        allw += (double)opt.wait[i];
+        alln += (double)opt.n[i];
+    }
+    rl_log(RL_LOG_INFO, "nvn", "op times per present: %.0f commands, %.2f ms without the waits, %.2f ms waiting", alln / frames,
+           all / 1e6 / frames, allw / 1e6 / frames);
+    for (uint32_t k = 0; k < 24; k++) {
+        uint32_t b = UINT32_MAX;
+        for (uint32_t i = 0; i <= NVN_CMD_COUNT; i++)
+            if (opt.n[i] && (b == UINT32_MAX || opt.ns[i] > opt.ns[b]))
+                b = i;
+        if (b == UINT32_MAX)
+            break;
+        rl_log(RL_LOG_INFO, "nvn", "op times per present: %-34s %7.1f x %6.2f us = %6.2f ms, %.2f ms waiting",
+               b == NVN_CMD_COUNT ? "(driver procs)" : nvn_cmd_name(b), (double)opt.n[b] / frames,
+               (double)opt.ns[b] / 1e3 / (double)opt.n[b], (double)opt.ns[b] / 1e6 / frames, (double)opt.wait[b] / 1e6 / frames);
+        opt.n[b] = 0;
+    }
+    memset(opt.n, 0, sizeof opt.n);
+    memset(opt.ns, 0, sizeof opt.ns);
+    memset(opt.wait, 0, sizeof opt.wait);
+}
+
+static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s);
+
 static int sched_exec(void *user, const nvn_cmd *e, const nvn_cmdset *s)
+{
+    if (!op_times_on())
+        return sched_exec_body(user, e, s);
+    int64_t t0 = now_ns();
+    uint64_t w0 = thr_wait_ns;
+    int rc = sched_exec_body(user, e, s);
+    uint64_t w = thr_wait_ns - w0, d = (uint64_t)(now_ns() - t0);
+    uint32_t k = e->op < NVN_CMD_COUNT ? e->op : NVN_CMD_COUNT;
+    opt.n[k]++;
+    opt.ns[k] += d > w ? d - w : 0;
+    opt.wait[k] += w;
+    return rc;
+}
+
+static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
 {
     replay *r = &((vk_run *)user)->r;
     r->s = s;
