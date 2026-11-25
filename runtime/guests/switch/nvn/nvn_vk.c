@@ -2673,7 +2673,7 @@ static void fault_report(void)
     VkDeviceFaultVendorInfoEXT *v = calloc(n.vendorInfoCount + 1, sizeof *v);
     if (!a || !v) {
         free(a);
-        nvn_texset_touch();
+        nvn_valid_touch();
         free(v);
         nvn_vk_lost_note(NULL, NULL, NULL, NULL, 0);
         return;
@@ -2711,7 +2711,7 @@ static void fault_report(void)
         nvn_vk_lost_note("the host gives no fault information", NULL, NULL, NULL, 0);
     }
     free(a);
-    nvn_texset_touch();
+    nvn_valid_touch();
     free(v);
 }
 
@@ -4019,7 +4019,7 @@ static void image_free(vimg *v)
         VK(vkDestroyImage)(g.dev, v->image, NULL);
     if (v->memory)
         VK(vkFreeMemory)(g.dev, v->memory, NULL);
-    nvn_texset_touch();
+    nvn_valid_touch();
     free(v);
 }
 
@@ -5395,7 +5395,7 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
     bool depth = aspect != VK_IMAGE_ASPECT_COLOR_BIT;
     VkFormatFeatureFlags ff = fp.optimalTilingFeatures;
     if (!(ff & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) {
-        nvn_texset_touch();
+        nvn_valid_touch();
         free(v);
         nvn_vk_fatal(r->c, "texture 0x%llx: the host device cannot sample format %u (Vulkan %d)",
                        (unsigned long long)tex, d->format, (int)f);

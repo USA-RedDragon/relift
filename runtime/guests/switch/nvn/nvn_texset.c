@@ -1004,6 +1004,79 @@ static int bind_unwritten(replay *r, uint32_t id, uint32_t sid, uint32_t *kind, 
 }
 
 /**
+ * @brief RELIFT_NVN_ID_VALID=1: what a texture id's checks found (its registration, that its storage is live, and for
+ * a handle source that it can be resident), kept with the generations they were made at: nvn_valid_gen (registrations,
+ * objects made or freed, host images freed) and the pools' generation. While both stand, a bind takes them without
+ * the registration lock, the object and pool lookups and the view read.
+ */
+typedef struct id_ok {
+    uint64_t gen, tex;
+    uint8_t view[17];
+    bool image, resident;
+} id_ok;
+
+static id_ok *ids_ok;
+static uint32_t nids_ok;
+
+static bool id_valid_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *v = getenv("RELIFT_NVN_ID_VALID");
+        on = v && *v && strcmp(v, "0");
+    }
+    return on;
+}
+
+/** @brief The generations an id's checks are valid for, read before the checks: 0 when the cache is off. */
+static uint64_t id_gens(void)
+{
+    if (!id_valid_on())
+        return 0;
+    return __atomic_load_n(&nvn_valid_gen, __ATOMIC_ACQUIRE) * 0x9E3779B97F4A7C15ull ^ nvn_pool_generation();
+}
+
+static bool id_cached(uint32_t id, uint64_t vg, uint64_t *tex, uint8_t view[17], bool *has_view, bool *image,
+                      bool need_resident)
+{
+    if (!vg || id >= nids_ok)
+        return false;
+    const id_ok *e = &ids_ok[id];
+    if (e->gen != vg || !e->tex || (need_resident && !e->resident))
+        return false;
+    *tex = e->tex;
+    memcpy(view, e->view, 16);
+    view[16] = e->view[16];
+    *has_view = e->view[16] != 0;
+    *image = e->image;
+    return true;
+}
+
+static void id_note(uint32_t id, uint64_t vg, uint64_t tex, const uint8_t view[17], bool has_view, bool image,
+                    bool resident)
+{
+    if (!vg)
+        return;
+    if (id >= nids_ok) {
+        uint32_t n = t.ntex > id ? t.ntex : id + 1;
+        id_ok *p = realloc(ids_ok, n * sizeof *p);
+        if (!p)
+            return;
+        memset(p + nids_ok, 0, (n - nids_ok) * sizeof *p);
+        ids_ok = p;
+        nids_ok = n;
+    }
+    id_ok *e = &ids_ok[id];
+    bool same = e->gen == vg && e->tex == tex;
+    e->gen = vg;
+    e->tex = tex;
+    memcpy(e->view, view, 16);
+    e->view[16] = has_view;
+    e->image = image;
+    e->resident = resident || (same && e->resident);
+}
+
+/**
  * @brief nvn_texset_bind; with_sampler false leaves the handle's sampler id alone (a separate texture handle names none),
  * and as_image takes the texture for an image whether it was registered as one or not (a game may bind the descriptor
  * it registered as a texture to an image slot: both are the same texture pool entry).
@@ -1056,15 +1129,21 @@ static int bind_texture_slot(replay *r, uint32_t handle, uint32_t *kind, uint32_
     uint32_t id = handle & 0xfffffu, sid = handle >> 20;
     uint8_t view[17] = { 0 };
     bool has_view = false, image = false;
-    uint64_t tex = nvn_tex_registered(id, view, &has_view, &image);
-    if (tex) {
-        bool live = false;
-        int rc = storage_live(r, id, tex, &live);
-        if (rc != RL_OK)
-            return rc;
-        if (!live) {
-            (void)pool_live(id, tex);
-            tex = 0;
+    uint64_t vg = id_gens();
+    uint64_t tex = 0;
+    if (!id_cached(id, vg, &tex, view, &has_view, &image, false)) {
+        tex = nvn_tex_registered(id, view, &has_view, &image);
+        if (tex) {
+            bool live = false;
+            int rc = storage_live(r, id, tex, &live);
+            if (rc != RL_OK)
+                return rc;
+            if (!live) {
+                (void)pool_live(id, tex);
+                tex = 0;
+            } else {
+                id_note(id, vg, tex, view, has_view, image, false);
+            }
         }
     }
     if (!tex && !as_image)
@@ -1305,11 +1384,14 @@ static int refresh_synced(replay *r, uint32_t id)
 {
     uint8_t view[17];
     bool has_view, image;
-    uint64_t tex = nvn_tex_registered(id, view, &has_view, &image);
-    if (!tex)
-        return RL_OK;
-    if (!pool_live(id, tex))
-        return stale_slot(r, id);
+    uint64_t vg = id_gens(), tex = 0;
+    if (!id_cached(id, vg, &tex, view, &has_view, &image, false)) {
+        tex = nvn_tex_registered(id, view, &has_view, &image);
+        if (!tex)
+            return RL_OK;
+        if (!pool_live(id, tex))
+            return stale_slot(r, id);
+    }
     if (t.tex_img[id] && t.tex_guest[id] == tex) {
         if (!nvn_vk_refresh(r, t.tex_img[id]))
             return nvn_vk_stop(r, "cannot refill texture id %u from its storage", id);
@@ -1573,6 +1655,14 @@ uint64_t nvn_texset_gen = 1;
 
 void nvn_texset_touch(void) { __atomic_add_fetch(&nvn_texset_gen, 1, __ATOMIC_RELAXED); }
 
+uint64_t nvn_valid_gen = 1;
+
+void nvn_valid_touch(void)
+{
+    __atomic_add_fetch(&nvn_valid_gen, 1, __ATOMIC_RELAXED);
+    nvn_texset_touch();
+}
+
 /**
  * @brief RELIFT_NVN_WORDS_MEMO=1: what a handle source bound last, by its caller's key. Valid while the words read are
  * the same and nvn_texset_gen is: that counter moves with every texture or sampler registration, every object made or
@@ -1668,16 +1758,24 @@ static int bind_words(replay *r, const uint8_t *bytes, uint32_t size, uint32_t o
         uint32_t id = handle & 0xfffffu;
         uint8_t view[17];
         bool has_view, image;
-        uint64_t tex = id < t.slots.pinned ? nvn_tex_registered(id, view, &has_view, &image) : 0;
+        uint64_t vg = id_gens(), tex = 0;
+        bool cached = id < t.slots.pinned && id_cached(id, vg, &tex, view, &has_view, &image, true);
+        if (!cached)
+            tex = id < t.slots.pinned ? nvn_tex_registered(id, view, &has_view, &image) : 0;
         words_read++;
         words_bound += tex != 0;
         if (tex) {
             int rc = RL_OK;
-            bool ok = pool_live(id, tex);
-            if (!ok)
-                rc = stale_slot(r, id);
-            else
-                rc = resident_ok(r, id, tex, view, has_view, &ok);
+            bool ok = true;
+            if (!cached) {
+                ok = pool_live(id, tex);
+                if (!ok)
+                    rc = stale_slot(r, id);
+                else
+                    rc = resident_ok(r, id, tex, view, has_view, &ok);
+                if (rc == RL_OK && ok)
+                    id_note(id, vg, tex, view, has_view, image, true);
+            }
             uint32_t kind, dim, slot;
             if (rc == RL_OK && ok)
                 rc = bind_texture(r, handle, &kind, &dim, &slot, true, false);
