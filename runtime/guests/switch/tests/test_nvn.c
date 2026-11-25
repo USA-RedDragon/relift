@@ -1942,6 +1942,18 @@ TEST(nvn_a_conditional_render_waits_only_for_a_report_or_write_still_due_at_its_
     CHECK_EQ(nvn_counters_cond_check(t_mem(), heap + 0x2000), 0);
 }
 
+TEST(nvn_reports_past_a_full_event_list_go_with_a_submit_and_land_in_order)
+{
+    nvn_probes p;
+    if (!nvn_vk_probes(&p)) {
+        fprintf(stderr, "nvn_reports_past_a_full_event_list_go_with_a_submit_and_land_in_order: no host Vulkan device, skipped\n");
+        return;
+    }
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000);
+    CHECK_EQ(nvn_counters_many_check(t_mem(), heap + 0x4000), 0);
+}
+
 TEST(nvn_timestamp_reports_land_once_the_gpu_ran_them_without_a_wait)
 {
     nvn_probes p;

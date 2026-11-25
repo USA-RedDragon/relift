@@ -514,6 +514,11 @@ int nvn_counters_pending_report(uint64_t guest, uint32_t *type, int32_t *slots);
  * word in part), 0 when none writes it.
  */
 int nvn_counters_known(uint64_t guest, uint64_t *value);
+/**
+ * @brief Checks that more reports than one batch's event list holds go out with submits, not waits, and that every
+ * report lands with value 0 and times in stream order. 0 when they do.
+ */
+int nvn_counters_many_check(uint8_t *mem, uint64_t addr);
 /** @brief Logs why conditional render waited per present (nvn_draw_render_enabled), then starts over. */
 void nvn_draw_cond_report(double frames);
 /** @brief Whether conditional render takes the values of pending reports known now without waiting (RELIFT_NVN_COND_KNOWN, default on). */
