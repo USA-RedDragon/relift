@@ -502,6 +502,13 @@ int nvn_untile_check(uint32_t seed);
 double nvn_vk_replay_per_1000(uint64_t replay_ns, uint64_t wait_ns, uint64_t cmds);
 /** @brief With RELIFT_NVN_OP_TIMES=1: logs each command op's count and replay time per present, then starts over. */
 void nvn_vk_op_times_report(double frames);
+/**
+ * @brief Whether a report not yet written by its completion writes its value at guest; *type is its counter type and
+ * *slots the query slots between it and the reset of its counter before it in the same batch (-1: no such reset).
+ */
+int nvn_counters_pending_report(uint64_t guest, uint32_t *type, int32_t *slots);
+/** @brief Logs why conditional render waited per present (nvn_draw_render_enabled), then starts over. */
+void nvn_draw_cond_report(double frames);
 /** @brief Depth images whose texels moved on the GPU through their color twin since the start, uploads and write-backs. */
 void nvn_untile_depth_moves(uint64_t *uploads, uint64_t *write_backs);
 /** @brief How many packed-upload slabs were made, and how many uploads were cut from slabs, since start. */
