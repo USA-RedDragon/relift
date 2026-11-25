@@ -1154,25 +1154,99 @@ void nvn_pipe_stats_log(VkPipeline p, const char *vs, const char *fs)
  */
 #define GFX_MEMO 16u
 static _Thread_local struct {
-    nvn_pipe_key k;
     VkPipeline p;
     uint64_t gen;
+    uint32_t len;
+    /** @brief The key packed (pack_key): only its first len bytes are read. */
+    uint8_t pk[sizeof(nvn_pipe_key)];
 } t_gfx_memo[GFX_MEMO];
 
 static VkPipeline graphics_made(const nvn_pipe_key *k);
+
+/**
+ * @brief k without what its counts leave unused, into out; returns the length. A key is made from zeros (the draw
+ * clears it first) and its arrays are filled only up to their counts, so two keys are equal exactly when their packed
+ * forms are, and comparing the packed form reads a few cache lines instead of the whole key's 105.
+ */
+static uint32_t pack_key(const nvn_pipe_key *k, uint8_t *out)
+{
+    uint32_t n = 0;
+#define PUT(src, bytes)                                                                                                \
+    do {                                                                                                               \
+        memcpy(out + n, (src), (bytes));                                                                               \
+        n += (uint32_t)(bytes);                                                                                        \
+    } while (0)
+    PUT(k, offsetof(nvn_pipe_key, attr));
+    PUT(k->attr, (k->nattr < NVN_VERTEX_ATTRIBS ? k->nattr : NVN_VERTEX_ATTRIBS) * sizeof k->attr[0]);
+    uint32_t nb = k->nbind < NVN_VERTEX_BUFFERS + NVN_VERTEX_ATTRIBS ? k->nbind : NVN_VERTEX_BUFFERS + NVN_VERTEX_ATTRIBS;
+    PUT(k->bind, nb * sizeof k->bind[0]);
+    PUT(&k->nint, sizeof k->nint);
+    PUT(k->ints, (k->nint < NVN_VERTEX_ATTRIBS ? k->nint : NVN_VERTEX_ATTRIBS) * sizeof k->ints[0]);
+    PUT(&k->ncolor, offsetof(nvn_pipe_key, spec_map) - offsetof(nvn_pipe_key, ncolor));
+    for (uint32_t s = 0; s < NVN_STAGES; s++) {
+        uint32_t c = k->nspec[s] < NVN_MAX_SPECS ? k->nspec[s] : NVN_MAX_SPECS;
+        PUT(k->spec_map[s], c * sizeof k->spec_map[s][0]);
+        PUT(k->spec[s], c * sizeof k->spec[s][0]);
+    }
+#undef PUT
+    return n;
+}
+
+/** @brief RELIFT_NVN_PACKED_KEY=1: the pipeline memo compares packed keys (pack_key); =check also compares whole keys and logs a difference. */
+static int packed_key_mode(void)
+{
+    static int mode = -1;
+    if (mode < 0) {
+        const char *v = getenv("RELIFT_NVN_PACKED_KEY");
+        mode = !v || !*v || !strcmp(v, "0") ? 0 : !strcmp(v, "check") ? 2 : 1;
+    }
+    return mode;
+}
+
+/** @brief For RELIFT_NVN_PACKED_KEY=check: the whole key each memo entry was made from. */
+static _Thread_local nvn_pipe_key *t_gfx_full;
 
 VkPipeline nvn_pipe_graphics(const nvn_pipe_key *k)
 {
     uint64_t gen = atomic_load_explicit(&g_gen, memory_order_acquire);
     uintptr_t m = (uintptr_t)k->mods[0] * 31u + (uintptr_t)k->mods[1];
     uint32_t i = (uint32_t)((m >> 4) ^ (m >> 9)) % GFX_MEMO;
-    if (t_gfx_memo[i].p && t_gfx_memo[i].gen == gen && !memcmp(&t_gfx_memo[i].k, k, sizeof *k))
+    int mode = packed_key_mode();
+    if (!mode) {
+        static _Thread_local struct {
+            nvn_pipe_key k;
+            VkPipeline p;
+            uint64_t gen;
+        } *whole;
+        if (!whole && !(whole = calloc(GFX_MEMO, sizeof *whole)))
+            return graphics_made(k);
+        if (whole[i].p && whole[i].gen == gen && !memcmp(&whole[i].k, k, sizeof *k))
+            return whole[i].p;
+        VkPipeline p = graphics_made(k);
+        if (p && !k->capture_stats && atomic_load_explicit(&g_gen, memory_order_acquire) == gen) {
+            whole[i].k = *k;
+            whole[i].p = p;
+            whole[i].gen = gen;
+        }
+        return p;
+    }
+    uint8_t pk[sizeof(nvn_pipe_key)];
+    uint32_t len = pack_key(k, pk);
+    if (mode == 2 && !t_gfx_full)
+        t_gfx_full = calloc(GFX_MEMO, sizeof *t_gfx_full);
+    if (t_gfx_memo[i].p && t_gfx_memo[i].gen == gen && t_gfx_memo[i].len == len && !memcmp(t_gfx_memo[i].pk, pk, len)) {
+        if (mode == 2 && t_gfx_full && memcmp(&t_gfx_full[i], k, sizeof *k))
+            rl_log(RL_LOG_WARN, "nvn", "packed pipeline key equal but whole key differs (memo %u)", i);
         return t_gfx_memo[i].p;
+    }
     VkPipeline p = graphics_made(k);
     if (p && !k->capture_stats && atomic_load_explicit(&g_gen, memory_order_acquire) == gen) {
-        t_gfx_memo[i].k = *k;
+        memcpy(t_gfx_memo[i].pk, pk, len);
+        t_gfx_memo[i].len = len;
         t_gfx_memo[i].p = p;
         t_gfx_memo[i].gen = gen;
+        if (mode == 2 && t_gfx_full)
+            t_gfx_full[i] = *k;
     }
     return p;
 }

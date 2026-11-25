@@ -535,6 +535,7 @@ static int bind_sampler(replay *r, uint32_t id)
     const uint8_t *bytes = none ? zero : found;
     if (t.samplers[id] && !memcmp(t.sampler_bytes[id], bytes, 128) && (!none || t.samplers[id] == t.fallback))
         return RL_OK;
+    nvn_texset_touch();
     VkSampler s;
     int rc = RL_OK;
     if (none) {
@@ -877,6 +878,7 @@ static int slot_for(replay *r, uint32_t id, bool image, uint32_t *slot)
         return nvn_vk_stop(r, "the host device failed a submit");
     t.tex_img[*slot] = NULL;
     t.tex_guest[*slot] = 0;
+    nvn_texset_touch();
     t.img_done[*slot] = false;
     return RL_OK;
 }
@@ -904,6 +906,7 @@ void nvn_texset_image_gone(const vimg *v)
         }
         t.tex_img[sl] = NULL;
         t.tex_guest[sl] = 0;
+        nvn_texset_touch();
         t.img_done[sl] = false;
     }
 }
@@ -916,6 +919,7 @@ void nvn_texset_texture_gone(uint64_t tex)
     for (uint32_t ts = 0; ts < t.ntex; ts++)
         if (t.tex_guest[ts] == tex) {
             t.tex_guest[ts] = 0;
+            nvn_texset_touch();
             t.img_done[ts] = false;
             if (t.ring_owner[ts]) {
                 t.dyn_of[t.ring_owner[ts] - 1] = 0;
@@ -941,6 +945,7 @@ static int null_slot(replay *r, uint32_t sl, uint32_t *kind, uint32_t *dim)
     null_rest(sl, false, 0, 0);
     t.tex_img[sl] = NULL;
     t.tex_guest[sl] = 0;
+    nvn_texset_touch();
     t.img_done[sl] = false;
     t.tex_kind[sl] = 0;
     memset(t.tex_view[sl], 0, sizeof t.tex_view[sl]);
@@ -1092,6 +1097,7 @@ static int bind_texture_slot(replay *r, uint32_t handle, uint32_t *kind, uint32_
         t.ring_owner[sl] = id + 1;
         t.tex_img[sl] = NULL;
         t.tex_guest[sl] = 0;
+        nvn_texset_touch();
         t.img_done[sl] = false;
         was_used = 0;
     }
@@ -1146,6 +1152,7 @@ static int bind_texture_slot(replay *r, uint32_t handle, uint32_t *kind, uint32_
     t.tex_layer[sl] = has_view && nv.has_layers ? (uint32_t)nv.min_layer : 0;
     t.tex_layers[sl] = has_view && nv.has_layers ? (uint32_t)nv.num_layers : 0;
     t.tex_img[sl] = v;
+    nvn_texset_touch();
     t.tex_kind[sl] = *kind;
     t.tex_guest[sl] = tex;
     memcpy(t.tex_view[sl], view, sizeof view);
@@ -1403,7 +1410,94 @@ void nvn_texset_words_stats(uint64_t out[4])
     words_calls = words_indexed = words_read = words_bound = 0;
 }
 
+uint64_t nvn_texset_gen = 1;
+
+void nvn_texset_touch(void) { __atomic_add_fetch(&nvn_texset_gen, 1, __ATOMIC_RELAXED); }
+
+/**
+ * @brief RELIFT_NVN_WORDS_MEMO=1: what a handle source bound last, by its caller's key. Valid while the words read are
+ * the same and nvn_texset_gen is: that counter moves with every texture or sampler registration, every object made or
+ * freed (textures, samplers, pools), every host image freed, and every texture set slot or sampler written, which is
+ * everything the binds read besides the words. A hit redoes only what each draw owes per texture: the read mark,
+ * the refresh from guest storage, the slot's use by this batch, and the image's barrier use.
+ */
+#define WORDS_MEMO_SLOTS 256u
+#define WORDS_MEMO_WORDS 64u
+typedef struct words_memo {
+    uint64_t key, gen;
+    uint32_t offset, size, nwords, nbound;
+    bool indexed;
+    uint32_t words[WORDS_MEMO_WORDS];
+    struct {
+        vimg *v;
+        uint32_t sl;
+    } bound[WORDS_MEMO_WORDS];
+} words_memo;
+
+static bool words_memo_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *v = getenv("RELIFT_NVN_WORDS_MEMO");
+        on = v && *v && strcmp(v, "0");
+    }
+    return on;
+}
+
+static int bind_words(replay *r, const uint8_t *bytes, uint32_t size, uint32_t offset, bool indexed, words_memo *wm);
+
+int nvn_texset_bind_words_keyed(replay *r, uint64_t key, const uint8_t *bytes, uint32_t size, uint32_t offset,
+                                bool indexed)
+{
+    static _Thread_local words_memo *memo;
+    if (!words_memo_on() || t.syncing || !(memo || (memo = calloc(WORDS_MEMO_SLOTS, sizeof *memo))))
+        return bind_words(r, bytes, size, offset, indexed, NULL);
+    uint32_t nw = offset <= size ? (size - offset) / 4 : 0;
+    if (!indexed && nw)
+        nw = 1;
+    if (nw > WORDS_MEMO_WORDS)
+        return bind_words(r, bytes, size, offset, indexed, NULL);
+    words_memo *wm = &memo[(key * 0x9E3779B97F4A7C15ull) >> 56];
+    uint64_t gen = __atomic_load_n(&nvn_texset_gen, __ATOMIC_RELAXED);
+    if (wm->key == key && wm->gen == gen && wm->offset == offset && wm->size == size && wm->indexed == indexed &&
+        wm->nwords == nw && !memcmp(wm->words, bytes + offset, 4u * nw)) {
+        words_calls++;
+        words_indexed += indexed;
+        for (uint32_t i = 0; i < wm->nbound; i++) {
+            vimg *v = wm->bound[i].v;
+            uint32_t sl = wm->bound[i].sl;
+            nvn_vk_reading(v);
+            if (!nvn_vk_refresh(r, v))
+                return nvn_vk_stop(r, "cannot refill a texture from its storage");
+            slot_busy(sl);
+            nvn_vk_dispatch_image(v, t.tex_level[sl], false, t.tex_layer[sl], t.tex_layers[sl], false);
+        }
+        if (__atomic_load_n(&nvn_texset_gen, __ATOMIC_RELAXED) == gen)
+            return RL_OK;
+        wm->key = 0;
+        return RL_OK;
+    }
+    wm->key = 0;
+    wm->nbound = 0;
+    int rc = bind_words(r, bytes, size, offset, indexed, wm);
+    if (rc == RL_OK && wm->nbound != UINT32_MAX && __atomic_load_n(&nvn_texset_gen, __ATOMIC_RELAXED) == gen) {
+        wm->key = key;
+        wm->gen = gen;
+        wm->offset = offset;
+        wm->size = size;
+        wm->indexed = indexed;
+        wm->nwords = nw;
+        memcpy(wm->words, bytes + offset, 4u * nw);
+    }
+    return rc;
+}
+
 int nvn_texset_bind_words(replay *r, const uint8_t *bytes, uint32_t size, uint32_t offset, bool indexed)
+{
+    return bind_words(r, bytes, size, offset, indexed, NULL);
+}
+
+static int bind_words(replay *r, const uint8_t *bytes, uint32_t size, uint32_t offset, bool indexed, words_memo *wm)
 {
     if (!make_whole())
         return nvn_vk_stop(r, "cannot make the texture set");
@@ -1430,6 +1524,14 @@ int nvn_texset_bind_words(replay *r, const uint8_t *bytes, uint32_t size, uint32
                 rc = bind_texture(r, handle, &kind, &dim, &slot, true, false);
             if (rc != RL_OK)
                 return rc;
+            if (wm && wm->nbound != UINT32_MAX) {
+                if (ok && !image && slot != UINT32_MAX && wm->nbound < WORDS_MEMO_WORDS && t.tex_img[slot]) {
+                    wm->bound[wm->nbound].v = t.tex_img[slot];
+                    wm->bound[wm->nbound++].sl = slot;
+                } else {
+                    wm->nbound = UINT32_MAX;
+                }
+            }
         }
         if (!indexed)
             break;

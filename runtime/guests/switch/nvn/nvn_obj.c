@@ -112,6 +112,7 @@ nvn_obj *nvn_obj_publish(nvn_obj *o)
     uint64_t addr = o->addr;
     pthread_mutex_lock(&objs.lock);
     o->serial = ++objs.serials;
+    nvn_texset_touch();
     if ((objs.filled + 1) * 2 > objs.cap)
         grow_locked();
     if (!objs.cap) {
@@ -224,6 +225,7 @@ void nvn_obj_free(nvn_obj *o)
     for (uint32_t k = hash(o->addr) & (objs.cap - 1); objs.slots[k]; k = (k + 1) & (objs.cap - 1))
         if (objs.slots[k] == o) {
             objs.slots[k] = NVN_TOMB;
+            nvn_texset_touch();
             objs.used--;
             note_gone_locked(o, 0);
             unlinked = true;
