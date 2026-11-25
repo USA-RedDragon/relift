@@ -95,6 +95,34 @@ static void memrep_anywhere(const nvn_module *m)
  */
 #define FIXED_STAGES                                                                                                   \
     (VK_SHADER_STAGE_ALL_GRAPHICS | (g.draw_mesh_tasks ? VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT : 0))
+/** @brief Programs that store through global addresses, by how often they made a batch one that may write anywhere. */
+static struct {
+    const nvn_module *m[16];
+    uint32_t stage[16];
+    uint64_t n[16];
+} stores;
+
+static void store_note(const nvn_module *m, uint32_t stage)
+{
+    for (uint32_t i = 0; i < 16; i++)
+        if (stores.m[i] == m || !stores.m[i]) {
+            stores.m[i] = m;
+            stores.stage[i] = stage;
+            stores.n[i]++;
+            return;
+        }
+}
+
+void nvn_draw_store_report(double frames)
+{
+    for (uint32_t i = 0; i < 16 && stores.m[i]; i++)
+        if (stores.n[i])
+            rl_log(RL_LOG_INFO, "nvn", "global stores: program %s (stage %u%s) %.1f binds per present",
+                   stores.m[i]->key, stores.stage[i], stores.m[i]->marks_pages ? ", marks pages" : "",
+                   (double)stores.n[i] / frames);
+    memset(stores.n, 0, sizeof stores.n);
+}
+
 /**
  * @brief The fixed-state push constant block (the translator's: point size, then alpha reference, then the address of
  * the written-page bitmap, PUSH_WRITTEN_PAGES); compute programs read only the address.
@@ -183,6 +211,7 @@ static module *module_of(replay *r, uint64_t code, int stage)
                     key, (unsigned long long)code, why, nvn_shader_dir(), nvn_shader_dir());
     } else if (m->global_store) {
         nvn_vk_mark_write();
+        store_note(m, stage);
     }
     return m;
 }

@@ -4542,6 +4542,7 @@ void nvn_vk_alias_report(double frames)
 {
     nvn_vk_op_times_report(frames);
     nvn_draw_cond_report(frames);
+    nvn_draw_store_report(frames);
     static uint64_t c1d_was, c1c_was;
     uint64_t c1d, c1c;
     nvn_draw_c1_counts(&c1d, &c1c);

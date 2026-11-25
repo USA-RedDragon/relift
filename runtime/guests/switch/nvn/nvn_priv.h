@@ -521,6 +521,8 @@ int nvn_counters_known(uint64_t guest, uint64_t *value);
 int nvn_counters_many_check(uint8_t *mem, uint64_t addr);
 /** @brief Logs why conditional render waited per present (nvn_draw_render_enabled), then starts over. */
 void nvn_draw_cond_report(double frames);
+/** @brief Logs the programs that store through global addresses, by binds per present, then starts over. */
+void nvn_draw_store_report(double frames);
 /** @brief Whether conditional render takes the values of pending reports known now without waiting (RELIFT_NVN_COND_KNOWN, default on). */
 bool nvn_draw_cond_known_on(void);
 /** @brief Depth images whose texels moved on the GPU through their color twin since the start, uploads and write-backs. */
