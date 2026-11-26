@@ -82,6 +82,41 @@ fn fadd_is_native_where_the_host_matches_the_guest() {
     );
 }
 
+/// `RED.E.ADD.F32.FTZ.RN.STRONG.GPU [UR4], R3` as a game's compute program
+/// encodes it (a warp's sum added to a global word).
+fn red_fadd() -> Program {
+    let mut b = Vec::new();
+    b.extend(0x002f_e800_0c10_e704_0000_0003_ff00_798e_u128.to_le_bytes());
+    exit_and_halt(&mut b);
+    relift_gpu_sm86::program::parse(&b)
+}
+
+const ATOMIC_F_ADD: u32 = 6035;
+
+#[test]
+fn float_atomic_add_is_native_where_the_device_rounds_as_the_guest() {
+    let p = red_fadd();
+    assert!(
+        p.code[0]
+            .as_ref()
+            .is_ok_and(|i| i.to_string().starts_with("RED.E.ADD.F32.FTZ.RN"))
+    );
+    let nv = Options {
+        host: HostProfile::nvidia(),
+        ..Options::default()
+    };
+    let s = translate_with(&p, &nv).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(count(&s.spirv, ATOMIC_F_ADD), 1);
+    assert_eq!(count(&s.spirv, ATOMIC_COMPARE_EXCHANGE), 0);
+    let radv = Options {
+        host: HostProfile::radv(),
+        ..Options::default()
+    };
+    let s = translate_with(&p, &radv).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(count(&s.spirv, ATOMIC_F_ADD), 0);
+    assert_eq!(count(&s.spirv, ATOMIC_COMPARE_EXCHANGE), 1);
+}
+
 #[test]
 fn preserving_hosts_ask_for_denormals_and_flush_ftz_inputs() {
     let radv = Options {

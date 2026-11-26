@@ -21,6 +21,10 @@ use crate::{Inst, Operand};
 
 const SCOPE_DEVICE: u32 = 1;
 const SCOPE_WORKGROUP: u32 = 2;
+/// `OpAtomicFAddEXT` and its capability `AtomicFloat32AddEXT`
+/// (SPV_EXT_shader_atomic_float_add).
+const ATOMIC_F_ADD: u16 = 6035;
+const CAP_ATOMIC_FLOAT32_ADD: u32 = 6033;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Aop {
@@ -200,6 +204,9 @@ fn atoms_popc_inc(c: &mut Ctx, i: &Inst) -> Res<()> {
 /// otherwise the old and new values are (low, high) word pairs under the
 /// address's lock (see [`Ctx::locked_rmw64`]).
 fn global_rmw(c: &mut Ctx, addr: u32, s: &Spec, x: u8, y: Option<u8>) -> Res<Vec<u32>> {
+    if s.ty == Ty::F32 && s.op == Aop::Add && c.host.float32_atomic_add_ftz {
+        return Ok(vec![global_fadd(c, addr, x)]);
+    }
     if !s.ty.wide() {
         let u = c.u32t();
         let xv = c.load_reg(x);
@@ -228,6 +235,24 @@ fn global_rmw(c: &mut Ctx, addr: u32, s: &Spec, x: u8, y: Option<u8>) -> Res<Vec
     let old = rmw(c, ptr, scope, s, t, xw, yw);
     let (lo, hi) = c.addr_words(old);
     Ok(vec![lo, hi])
+}
+
+/// `ATOM.ADD.F32.FTZ.RN` and `RED.ADD.F32.FTZ.RN` on a device whose float
+/// atomic add is that same operation (`float32_atomic_add_ftz`): one
+/// `OpAtomicFAddEXT` on the word as a float. Gives the old value's bits.
+fn global_fadd(c: &mut Ctx, addr: u32, x: u8) -> u32 {
+    c.cap(CAP_ATOMIC_FLOAT32_ADD);
+    c.exts.insert("SPV_EXT_shader_atomic_float_add");
+    let f = c.f32t();
+    let u = c.u32t();
+    let xv = c.load_reg(x);
+    let xf = c.m.emit(op::BITCAST, f, &[xv]);
+    let scope = c.m.c_u32(SCOPE_DEVICE);
+    let sem = c.m.c_u32(0);
+    let old = c.global_op(addr, f, true, &mut |c, ptr| {
+        vec![c.m.emit(ATOMIC_F_ADD, f, &[ptr, scope, sem, xf])]
+    });
+    c.m.emit(op::BITCAST, u, &[old[0]])
 }
 
 fn write_old(c: &mut Ctx, d: u8, old: &[u32]) -> Res<()> {
