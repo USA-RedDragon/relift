@@ -4381,6 +4381,8 @@ static uint64_t uploads_total;
 static const char *move_path = "other";
 /** @brief Whether the write-back or upload being made is for an alias sync (sync_from), for the CPU move table. */
 static bool moving_for_alias;
+/** @brief Alias syncs that skipped a dead source (target_dead), since the last report. */
+static uint64_t dead_skips;
 
 uint64_t nvn_vk_uploads(void) { return __atomic_load_n(&uploads_total, __ATOMIC_RELAXED); }
 
@@ -5115,8 +5117,10 @@ void nvn_vk_alias_report(double frames)
            (double)(c1c - c1c_was) / frames);
     c1d_was = c1d;
     c1c_was = c1c;
-    rl_log(RL_LOG_INFO, "nvn", "write-backs per present: %.1f through write_back (%.1f asked by an alias sync, %.1f multisample), %.1f for a buffer read",
-           (double)wb_total / frames, (double)wb_by_alias / frames, (double)wb_msaa / frames, (double)wb_buffer / frames);
+    rl_log(RL_LOG_INFO, "nvn", "write-backs per present: %.1f through write_back (%.1f asked by an alias sync, %.1f multisample), %.1f for a buffer read; %.1f dead alias sources skipped",
+           (double)wb_total / frames, (double)wb_by_alias / frames, (double)wb_msaa / frames, (double)wb_buffer / frames,
+           (double)dead_skips / frames);
+    dead_skips = 0;
     wb_total = wb_by_alias = wb_msaa = wb_buffer = 0;
     for (uint32_t k = 0; k < 6; k++) {
         uint32_t b = 24;
@@ -5232,6 +5236,68 @@ static bool cpu_superseded(vimg *u)
     return true;
 }
 
+/** @brief RELIFT_NVN_DEAD_TARGETS: whether a sync skips dead targets (target_dead); -1 until read. */
+static int dead_on = -1;
+static int8_t dead_ab = -1;
+
+void nvn_vk_dead_targets_force(int on) { dead_on = on; }
+
+static int span_lo_cmp(const void *a, const void *b)
+{
+    uint64_t x = ((const uint64_t *)a)[0], y = ((const uint64_t *)b)[0];
+    return x < y ? -1 : x > y;
+}
+
+/**
+ * @brief Whether u holds nothing any more (RELIFT_NVN_DEAD_TARGETS; Longshot's rule for a frame's transient render
+ * targets, made in a scratch heap whose addresses shift every frame): another image the GPU drew after u's bytes
+ * starts where u starts, or images drawn after them from other starts, not inside u, cover an eighth of it or more
+ * between them. Its texels are gone from that memory on the console too, so it is never a source of an alias sync:
+ * writing it back would put stale texels over the newer targets' bytes.
+ */
+static bool target_dead(replay *r, vimg *u)
+{
+    static bool told;
+    if (!nvn_flag("RELIFT_NVN_DEAD_TARGETS", &dead_on, &dead_ab))
+        return false;
+    if (!told) {
+        told = true;
+        rl_log(RL_LOG_INFO, "nvn", "dead targets: a render target drawn over since its bytes is never an alias sync source");
+    }
+    if (u->alias_epoch != g.image_epoch && !list_aliases(r, u))
+        return false;
+    uint64_t lo = u->storage, hi = u->storage + u->d.size;
+    bool single = (u->d.levels ? u->d.levels : 1) == 1 && u->d.depth <= 1 && u->d.target == 1;
+    uint64_t span[64][2];
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < u->naliases; i++) {
+        const vimg *w = u->aliases[i];
+        if (w->drawn <= u->written)
+            continue;
+        if (w->storage == u->storage)
+            return true;
+        uint64_t wlo = w->storage, whi = w->storage + w->d.size;
+        if (!single || (wlo >= lo && whi <= hi) || n == 64)
+            continue;
+        span[n][0] = wlo > lo ? wlo : lo;
+        span[n][1] = whi < hi ? whi : hi;
+        n++;
+    }
+    qsort(span, n, sizeof span[0], span_lo_cmp);
+    uint64_t covered = 0, run_lo = 0, run_hi = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        if (span[i][0] <= run_hi) {
+            run_hi = span[i][1] > run_hi ? span[i][1] : run_hi;
+        } else {
+            covered += run_hi - run_lo;
+            run_lo = span[i][0];
+            run_hi = span[i][1];
+        }
+    }
+    covered += run_hi - run_lo;
+    return covered * 8 >= hi - lo;
+}
+
 static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
 {
     if (v->alias_epoch != g.image_epoch && !list_aliases(r, v))
@@ -5246,6 +5312,16 @@ static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
         }
         if (!src)
             return v;
+        if (target_dead(r, src)) {
+            if (nvn_flash_on())
+                nvn_trace_note("sync_step", "\"to\":\"0x%llx\",\"to_format\":%u,\"from\":\"0x%llx\",\"from_format\":%u,"
+                               "\"from_w\":%u,\"from_h\":%u,\"from_written\":%llu,\"path\":\"dead\"",
+                               (unsigned long long)v->storage, v->d.format, (unsigned long long)src->storage,
+                               src->d.format, src->d.width, src->d.height, (unsigned long long)src->written);
+            dead_skips++;
+            since = src->written;
+            continue;
+        }
         /* the idle rule's gap: a sync from a target drawn within IDLE_PRESENTS presents into a texture the GPU never
          * wrote, with no watch on the target; a CPU refill there would go unseen, so it is counted and logged */
         if (!src->alias_armed && !v->written && src->drawn_present + IDLE_PRESENTS >= g.presents) {
@@ -5323,7 +5399,7 @@ static void unlist_written(vimg *v)
 
 void nvn_vk_written(vimg *v)
 {
-    v->written = ++g.write_stamp;
+    v->written = v->drawn = ++g.write_stamp;
     v->drawn_present = g.presents;
     /* a target armed while idle (nvn_vk_arm_idle) is live again: its watch goes until it is idle once more, so a
      * target drawn every frame makes no protection calls */

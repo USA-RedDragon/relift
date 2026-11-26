@@ -840,6 +840,69 @@ TEST(nvn_a_render_target_with_its_sync_pending_takes_older_writes_when_it_is_rea
     CHECK(nvn_vk_flush(&r));
 }
 
+/**
+ * @brief One arm of the dead target test: an 8x8 target d over pool bytes 0xab, its image cleared to zero, then a 4x4
+ * target drawn over it from the same start, then a 4x2 texture over the same start read. Returns 1 when the bytes
+ * under d are still 0xab afterwards (d was never written back), 0 when they changed, -1 when the setup failed.
+ */
+static int dead_target_arm(replay *r, uint8_t *mem, uint64_t offset, uint64_t tex0)
+{
+    const uint64_t pool = 0x100;
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 8, .height = 8, .depth = 1, .levels = 1, .pool = pool,
+                       .offset = offset };
+    nvn_tex_desc e = d, f = d;
+    e.width = 4;
+    e.height = 4;
+    f.width = 4;
+    f.height = 2;
+    if (!nvn_tex_layout(&d) || !nvn_tex_layout(&e) || !nvn_tex_layout(&f))
+        return -1;
+    memset(mem + offset, 0xab, d.size);
+    if (!nvn_texture_record(tex0, &d, NULL) || !nvn_texture_record(tex0 + 0x100, &e, NULL) ||
+        !nvn_texture_record(tex0 + 0x200, &f, NULL))
+        return -1;
+    vimg *vd = nvn_vk_image(r, tex0), *ve = nvn_vk_image(r, tex0 + 0x100), *vf = nvn_vk_image(r, tex0 + 0x200);
+    if (!vd || !ve || !vf || vd == ve || ve == vf)
+        return -1;
+    static const uint8_t zero[16];
+    if (nvn_vk_clear_image(r, vd, 0, 0, 1, (VkRect2D){ { 0, 0 }, { 8, 8 } }, zero, "test") != RL_OK)
+        return -1;
+    nvn_vk_written(ve);
+    if (nvn_vk_image(r, tex0 + 0x200) != vf || !nvn_vk_flush(r))
+        return -1;
+    for (uint64_t i = 0; i < d.size; i++)
+        if (mem[offset + i] != 0xab)
+            return 0;
+    return 1;
+}
+
+TEST(nvn_a_target_drawn_over_from_its_start_is_never_written_back_by_an_alias_sync)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    if (!hos.vm.host_page) {
+        hos.vm.host_page = 4096;
+        hos.vm.size = 0x10000;
+    }
+    static rl_ctx c;
+    static uint8_t mem[0x10000];
+    nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    static replay r;
+    memset(&r, 0, sizeof r);
+    r.c = &c;
+    r.mem = mem;
+    r.st = &st;
+    CHECK(nvn_pool_make(0x100, 0, 0x10000, 0x2a1));
+    /* Without the rule the dead 8x8 target's cleared texels reach the bytes the read takes (the bloom flash). */
+    nvn_vk_dead_targets_force(0);
+    CHECK_EQ(dead_target_arm(&r, mem, 0x2000, 0x1000), 0);
+    nvn_vk_dead_targets_force(1);
+    CHECK_EQ(dead_target_arm(&r, mem, 0x9000, 0x2000), 1);
+    nvn_vk_dead_targets_force(0);
+}
+
 TEST(nvn_a_texture_finds_its_host_image_among_many_by_storage_and_shape)
 {
     nvn_probes probes;
