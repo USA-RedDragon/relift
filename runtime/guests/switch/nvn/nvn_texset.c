@@ -549,10 +549,38 @@ bool nvn_texset_sampler_info(uint32_t id, nvn_sampler_info *out)
     return true;
 }
 
+/**
+ * @brief RELIFT_NVN_SAMPLER_VALID=1: a sampler id whose host sampler was checked against its registration at the
+ * current valid generation (nvn_valid_gen and the pools': it moves on every registration and object change) is bound
+ * again without the registration lock, the object lookup and the 128-byte compare.
+ */
+static uint64_t sampler_gen[SAMPLERS];
+
+static bool sampler_valid_on(void)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_SAMPLER_VALID", &on, &is_ab);
+}
+
+static int bind_sampler_checked(replay *r, uint32_t id);
+
 static int bind_sampler(replay *r, uint32_t id)
 {
     if (id >= SAMPLERS)
         return nvn_vk_stop(r, "sampler id %u is past the layer's %u", id, SAMPLERS);
+    if (!sampler_valid_on())
+        return bind_sampler_checked(r, id);
+    uint64_t vg = __atomic_load_n(&nvn_valid_gen, __ATOMIC_ACQUIRE) * 0x9E3779B97F4A7C15ull ^ nvn_pool_generation();
+    if (t.samplers[id] && sampler_gen[id] == vg)
+        return RL_OK;
+    int rc = bind_sampler_checked(r, id);
+    sampler_gen[id] = rc == RL_OK && t.samplers[id] ? vg : 0;
+    return rc;
+}
+
+static int bind_sampler_checked(replay *r, uint32_t id)
+{
     uint8_t found[128];
     static const uint8_t zero[128];
     bool none = !nvn_sampler_registered(id, found);
