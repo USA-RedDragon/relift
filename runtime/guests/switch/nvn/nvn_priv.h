@@ -253,6 +253,8 @@ bool nvn_vk_calibrated(void);
  * RL_PENDING.
  */
 int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const int32_t crop[4], uint32_t interval);
+/** @brief RELIFT_NVN_PRESENT_LOG=1: notes window present n of texture idx, the last acquired index (nvn_vk.c). */
+void nvn_vk_present_note(uint64_t n, uint32_t idx, int32_t acquired, uint64_t texture);
 /**
  * @brief The part of a width x height texture that crop (x, y, width,
  * height) shows, into out (x, y, width, height): the whole texture when
