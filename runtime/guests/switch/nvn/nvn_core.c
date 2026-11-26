@@ -34,10 +34,13 @@ typedef struct nvn_impl {
 #define NVN_DRAIN_WRAP(name) \
     static uint64_t drained_##name(rl_ctx *c, uint8_t *mem) \
     { \
+        static int slot_##name = -1; \
+        nvn_drain_count(#name, &slot_##name, 0, false); \
         if (nvn_async_pending()) { \
             static bool first_##name = true; \
             int64_t t0 = rl_clock_ns(); \
             nvn_async_drain(); \
+            nvn_drain_count(#name, &slot_##name, rl_clock_ns() - t0, true); \
             if (nvn_set_log_on() && rl_clock_ns() - t0 > 500000) \
                 rl_log(RL_LOG_INFO, "nvn", "drain by %s waited %.3f ms", #name, (double)(rl_clock_ns() - t0) / 1e6); \
             if (first_##name) { \
@@ -590,7 +593,7 @@ static int hook_start(void *user, uint64_t *code_free)
         nvn.sorted[i] = &impls[i];
     qsort(nvn.sorted, N_IMPLS, sizeof nvn.sorted[0], by_name);
     bool count = nvn_stats_on();
-    bool async = nvn_async_enabled();
+    bool async = nvn_async_enabled() || nvn_drain_stats_on();
     for (uint32_t i = 0; i < RL_NVN_SLOTS; i++) {
         slot_fns[i] = i < N_IMPLS ? (async && !async_whitelisted(nvn.sorted[i]->name) ? nvn.sorted[i]->drained : nvn.sorted[i]->fn)
                                   : misses[i];

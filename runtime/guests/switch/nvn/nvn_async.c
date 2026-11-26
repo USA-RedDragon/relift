@@ -10,6 +10,7 @@
 
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -131,6 +132,80 @@ rl_ctx *nvn_async_snapshot(const rl_ctx *c)
     if (g_stack_top)
         snap->sp = g_stack_top;
     return snap;
+}
+
+bool nvn_drain_stats_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_DRAIN_STATS");
+        on = e && *e && strcmp(e, "0") != 0;
+    }
+    return on != 0;
+}
+
+/** @brief The draining procs counted for RELIFT_NVN_DRAIN_STATS, each given a slot at its first call. */
+static struct {
+    pthread_mutex_t mu;
+    struct {
+        const char *name;
+        _Atomic uint64_t calls, drains, ns;
+    } p[256];
+    uint32_t n;
+} D = { .mu = PTHREAD_MUTEX_INITIALIZER };
+
+void nvn_drain_count(const char *name, int *slot, int64_t waited, bool drained)
+{
+    if (!nvn_drain_stats_on())
+        return;
+    int s = __atomic_load_n(slot, __ATOMIC_ACQUIRE);
+    if (s < 0) {
+        pthread_mutex_lock(&D.mu);
+        s = *slot;
+        if (s < 0 && D.n < sizeof D.p / sizeof D.p[0]) {
+            s = (int)D.n;
+            D.p[s].name = name;
+            __atomic_store_n(&D.n, D.n + 1, __ATOMIC_RELEASE);
+            __atomic_store_n(slot, s, __ATOMIC_RELEASE);
+        }
+        pthread_mutex_unlock(&D.mu);
+        if (s < 0)
+            return;
+    }
+    if (drained) {
+        atomic_fetch_add_explicit(&D.p[s].drains, 1, memory_order_relaxed);
+        atomic_fetch_add_explicit(&D.p[s].ns, (uint64_t)(waited > 0 ? waited : 0), memory_order_relaxed);
+    } else
+        atomic_fetch_add_explicit(&D.p[s].calls, 1, memory_order_relaxed);
+}
+
+void nvn_drain_stats_report(double frames)
+{
+    if (!nvn_drain_stats_on() || frames <= 0)
+        return;
+    uint32_t n = __atomic_load_n(&D.n, __ATOMIC_ACQUIRE);
+    uint64_t calls[256], drains[256], ns[256];
+    for (uint32_t i = 0; i < n; i++) {
+        calls[i] = atomic_exchange_explicit(&D.p[i].calls, 0, memory_order_relaxed);
+        drains[i] = atomic_exchange_explicit(&D.p[i].drains, 0, memory_order_relaxed);
+        ns[i] = atomic_exchange_explicit(&D.p[i].ns, 0, memory_order_relaxed);
+    }
+    char line[1200];
+    int len = 0;
+    line[0] = 0;
+    for (int k = 0; k < 12 && len < (int)sizeof line - 120; k++) {
+        uint32_t best = UINT32_MAX;
+        for (uint32_t i = 0; i < n; i++)
+            if (calls[i] && (best == UINT32_MAX || calls[i] > calls[best]))
+                best = i;
+        if (best == UINT32_MAX)
+            break;
+        len += snprintf(line + len, sizeof line - (size_t)len, "%s%s %.1f (%.1f drained, %.2f ms)", k ? ", " : "",
+                        D.p[best].name + (strncmp(D.p[best].name, "nvn", 3) ? 0 : 3), (double)calls[best] / frames,
+                        (double)drains[best] / frames, (double)ns[best] / 1e6 / frames);
+        calls[best] = 0;
+    }
+    rl_log(RL_LOG_INFO, "nvn", "draining procs per present: %s", *line ? line : "none");
 }
 
 bool nvn_async_narrow_drains(void)
