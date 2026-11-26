@@ -136,6 +136,15 @@ static nvn_async_class async_class_of(const char *name)
 {
     if (!strncmp(name, "nvnCommandBuffer", 16))
         return NVN_ASYNC_FREE;
+    /* RELIFT_NVN_EVENT_GET_FREE=1: nvnEventGetValue reads the event's word as it stands, without waiting for the
+     * worker. The worker writes the word when it replays the signal, after the work before it is done on the device,
+     * so the game sees the device's progress as on the console, and a game polling for it polls instead of waiting
+     * for every queued submit. */
+    if (!strcmp(name, "nvnEventGetValue")) {
+        const char *e = getenv("RELIFT_NVN_EVENT_GET_FREE");
+        if (e && *e && strcmp(e, "0"))
+            return NVN_ASYNC_FREE;
+    }
     for (size_t i = 0; i < sizeof async_table / sizeof async_table[0]; i++)
         if (!strcmp(async_table[i].name, name))
             return async_table[i].cls;
