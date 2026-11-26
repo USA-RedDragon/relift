@@ -172,6 +172,26 @@ static struct {
     nvn_sampler_info *sampler_info;
 } t;
 
+/** @brief RELIFT_NVN_TEXSET_PINNED_GEN; -1 until read. */
+static int pinned_gen_on = -1;
+static int8_t pinned_gen_ab = -1;
+
+void nvn_texset_pinned_gen_force(int on) { pinned_gen_on = on; }
+
+/**
+ * @brief Notes a write of slot sl for the texture set generation (nvn_texset_gen, which RELIFT_NVN_SWEEP_QUIET reads).
+ * With RELIFT_NVN_TEXSET_PINNED_GEN=1 (lanes/replay/design-texsync.md, piece 1) a write of a dynamic ring slot does not
+ * move it: the sweep reads only the pinned slots (an id's own slot), which a ring write never changes, so a game that
+ * binds per draw (every draw takes a ring slot) no longer keeps every sweep from being quiet.
+ */
+static void slot_touch(uint32_t sl)
+{
+    if (t.ring_n && sl >= t.ring_lo && sl < t.ring_lo + t.ring_n &&
+        nvn_flag("RELIFT_NVN_TEXSET_PINNED_GEN", &pinned_gen_on, &pinned_gen_ab))
+        return;
+    nvn_texset_touch();
+}
+
 /**
  * @brief Gives every sampler id the sampler of a pool entry that was never written: nearest, repeating, base level
  * only (inferred: the all-zero descriptor), and every element of every sampled image and storage image array a null
@@ -932,7 +952,7 @@ static int slot_for(replay *r, uint32_t id, bool image, uint32_t *slot)
         return nvn_vk_stop(r, "the host device failed a submit");
     t.tex_img[*slot] = NULL;
     t.tex_guest[*slot] = 0;
-    nvn_texset_touch();
+    slot_touch(*slot);
     t.img_done[*slot] = false;
     return RL_OK;
 }
@@ -960,7 +980,7 @@ void nvn_texset_image_gone(const vimg *v)
         }
         t.tex_img[sl] = NULL;
         t.tex_guest[sl] = 0;
-        nvn_texset_touch();
+        slot_touch(sl);
         t.img_done[sl] = false;
     }
 }
@@ -973,7 +993,7 @@ void nvn_texset_texture_gone(uint64_t tex)
     for (uint32_t ts = 0; ts < t.ntex; ts++)
         if (t.tex_guest[ts] == tex) {
             t.tex_guest[ts] = 0;
-            nvn_texset_touch();
+            slot_touch(ts);
             t.img_done[ts] = false;
             if (t.ring_owner[ts]) {
                 t.dyn_of[t.ring_owner[ts] - 1] = 0;
@@ -999,7 +1019,7 @@ static int null_slot(replay *r, uint32_t sl, uint32_t *kind, uint32_t *dim)
     null_rest(sl, false, 0, 0);
     t.tex_img[sl] = NULL;
     t.tex_guest[sl] = 0;
-    nvn_texset_touch();
+    slot_touch(sl);
     t.img_done[sl] = false;
     t.tex_kind[sl] = 0;
     memset(t.tex_view[sl], 0, sizeof t.tex_view[sl]);
@@ -1231,7 +1251,7 @@ static int bind_texture_slot(replay *r, uint32_t handle, uint32_t *kind, uint32_
         t.ring_owner[sl] = id + 1;
         t.tex_img[sl] = NULL;
         t.tex_guest[sl] = 0;
-        nvn_texset_touch();
+        slot_touch(sl);
         t.img_done[sl] = false;
         was_used = 0;
     }
@@ -1286,7 +1306,7 @@ static int bind_texture_slot(replay *r, uint32_t handle, uint32_t *kind, uint32_
     t.tex_layer[sl] = has_view && nv.has_layers ? (uint32_t)nv.min_layer : 0;
     t.tex_layers[sl] = has_view && nv.has_layers ? (uint32_t)nv.num_layers : 0;
     t.tex_img[sl] = v;
-    nvn_texset_touch();
+    slot_touch(sl);
     t.tex_kind[sl] = *kind;
     t.tex_guest[sl] = tex;
     memcpy(t.tex_view[sl], view, sizeof view);
