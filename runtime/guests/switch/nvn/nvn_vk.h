@@ -159,6 +159,11 @@ typedef struct vimg {
     uint64_t drawn_present;
     /** @brief wb_open opened its pages for a CPU copy; write_back arms them again after it. */
     bool wb_opened;
+    /**
+     * @brief The stamp of its last write by the GPU itself (nvn_vk_written), which a sync from an alias does not move:
+     * what tells whether it drew over another image since that one's bytes (target_dead).
+     */
+    uint64_t drawn;
     /** @brief The write stamp its bytes were last written back to its storage at (0 for never), and that write-back's number. */
     uint64_t wb_written, wb_seq;
     /**
@@ -869,6 +874,8 @@ uint64_t nvn_trace_cmds(void);
  * such as "\"storage\":\"0x10\"". Nothing when neither is on.
  */
 void nvn_trace_note(const char *kind, const char *fmt, ...) RL_PRINTF(2, 3);
+/** @brief Sets RELIFT_NVN_DEAD_TARGETS as if read from the environment (1 on, 0 off), for tests. */
+void nvn_vk_dead_targets_force(int on);
 /** @brief Writes the ring's lines of the present drawn under frame number frame to path; false when the ring no longer has them. */
 bool nvn_trace_ring_write(uint64_t frame, const char *path);
 /** @brief The levels and layers of an image's host image (nvn_vk.c). */
