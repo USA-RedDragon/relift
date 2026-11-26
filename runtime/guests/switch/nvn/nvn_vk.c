@@ -141,6 +141,9 @@ static struct {
     uint64_t run_ns, cpu_ns, cmds;
     uint64_t last_run, last_cpu, last_cmds;
     uint64_t sum_run[2], sum_cpu[2], sum_cmds[2], n[2];
+    /** @brief The last present's host time and the frame times (present to present) summed by arm. */
+    int64_t last_present;
+    uint64_t sum_frame[2];
     FILE *csv;
 } ab = { .on = -1 };
 
@@ -166,7 +169,7 @@ static void ab_init(void)
         ab.every = 1;
     const char *path = getenv("RELIFT_NVN_AB_CSV");
     if (!ab.csv && path && *path && (ab.csv = fopen(path, "w")))
-        fprintf(ab.csv, "present,arm,replay_us,cpu_us,commands\n");
+        fprintf(ab.csv, "present,arm,replay_us,cpu_us,commands,frame_us\n");
     ab.on = 1;
     rl_log(RL_LOG_INFO, "nvn", "A/B of %s: off and on in turn every %u presents", ab.name, ab.every);
 }
@@ -214,8 +217,13 @@ void nvn_ab_present(uint64_t n)
     ab.sum_cpu[a] += cpu;
     ab.sum_cmds[a] += cmds;
     ab.n[a]++;
+    int64_t now = now_ns();
+    uint64_t frame = ab.last_present ? (uint64_t)(now - ab.last_present) : 0;
+    ab.last_present = now;
+    ab.sum_frame[a] += frame;
     if (ab.csv)
-        fprintf(ab.csv, "%llu,%d,%.1f,%.1f,%llu\n", (unsigned long long)n, a, run / 1e3, cpu / 1e3, (unsigned long long)cmds);
+        fprintf(ab.csv, "%llu,%d,%.1f,%.1f,%llu,%.1f\n", (unsigned long long)n, a, run / 1e3, cpu / 1e3,
+                (unsigned long long)cmds, frame / 1e3);
     if (n % ab.every == 0)
         __atomic_store_n(&ab.arm, !a, __ATOMIC_RELAXED);
 }
@@ -225,23 +233,25 @@ static void ab_report(void)
 {
     if (ab.on <= 0 || !(ab.n[0] + ab.n[1]))
         return;
-    double m[2][3];
+    double m[2][4];
     for (int a = 0; a < 2; a++) {
         double k = ab.n[a] ? (double)ab.n[a] : 1;
+        m[a][3] = ab.sum_frame[a] / 1e6 / k;
         m[a][0] = ab.sum_run[a] / 1e6 / k;
         m[a][1] = ab.sum_cpu[a] / 1e6 / k;
         m[a][2] = ab.sum_cmds[a] ? (double)ab.sum_run[a] / 1e3 / (double)ab.sum_cmds[a] : 0;
     }
     rl_log(RL_LOG_INFO, "nvn",
-           "A/B %s per present: off %.2f ms replay, %.2f ms cpu, %.3f us/command (%llu presents); on %.2f ms, %.2f ms, "
-           "%.3f us/command (%llu presents)",
-           ab.name, m[0][0], m[0][1], m[0][2], (unsigned long long)ab.n[0], m[1][0], m[1][1], m[1][2],
-           (unsigned long long)ab.n[1]);
+           "A/B %s per present: off %.2f ms replay, %.2f ms cpu, %.3f us/command, frame %.2f ms (%llu presents); on "
+           "%.2f ms, %.2f ms, %.3f us/command, frame %.2f ms (%llu presents)",
+           ab.name, m[0][0], m[0][1], m[0][2], m[0][3], (unsigned long long)ab.n[0], m[1][0], m[1][1], m[1][2],
+           m[1][3], (unsigned long long)ab.n[1]);
     if (ab.csv)
         fflush(ab.csv);
     memset(ab.sum_run, 0, sizeof ab.sum_run);
     memset(ab.sum_cpu, 0, sizeof ab.sum_cpu);
     memset(ab.sum_cmds, 0, sizeof ab.sum_cmds);
+    memset(ab.sum_frame, 0, sizeof ab.sum_frame);
     memset(ab.n, 0, sizeof ab.n);
 }
 
