@@ -430,6 +430,10 @@ void nvn_flash_presented(replay *r, uint64_t frame)
     if (!fl.on || !fl.sig_recorded)
         return;
     fl.sig_recorded = false;
+    /* The signature's copy into sig_buf is in the batch being recorded: it is run and waited for here, so the
+     * signature read is this present's picture and not the one before (which numbered every trigger one late). */
+    if (!nvn_vk_flush(r))
+        return;
     uint8_t sig[RL_JUMP_SIG];
     rl_jump_sig_rgba(fl.sig_buf.map, RL_JUMP_SIG_W, RL_JUMP_SIG_H, (size_t)RL_JUMP_SIG_W * 4, false, sig);
     {
