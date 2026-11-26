@@ -105,6 +105,13 @@ nvn_obj *nvn_obj_new(uint64_t addr, uint32_t kind, size_t size)
     return o;
 }
 
+/**
+ * @brief Whether an object of kind decides a texture or sampler's validity (nvn_valid_gen): pools, textures and
+ * samplers. Command buffers, syncs and the other objects a game makes every frame do not, so making them does not
+ * invalidate the texture checks kept by that generation.
+ */
+static bool touches_validity(uint32_t kind) { return kind == NVN_POOL || kind == NVN_TEXTURE || kind == NVN_SAMPLER; }
+
 nvn_obj *nvn_obj_publish(nvn_obj *o)
 {
     if (!o)
@@ -112,7 +119,6 @@ nvn_obj *nvn_obj_publish(nvn_obj *o)
     uint64_t addr = o->addr;
     pthread_mutex_lock(&objs.lock);
     o->serial = ++objs.serials;
-    nvn_valid_touch();
     if ((objs.filled + 1) * 2 > objs.cap)
         grow_locked();
     if (!objs.cap) {
@@ -131,6 +137,8 @@ nvn_obj *nvn_obj_publish(nvn_obj *o)
             break;
         }
     }
+    if (touches_validity(o->kind) || (old && touches_validity(old->kind)))
+        nvn_valid_touch();
     if (old) {
         objs.slots[k] = o;
         note_gone_locked(old, 1);
@@ -245,7 +253,8 @@ void nvn_obj_free(nvn_obj *o)
     for (uint32_t k = hash(o->addr) & (objs.cap - 1); objs.slots[k]; k = (k + 1) & (objs.cap - 1))
         if (objs.slots[k] == o) {
             objs.slots[k] = NVN_TOMB;
-            nvn_valid_touch();
+            if (touches_validity(o->kind))
+                nvn_valid_touch();
             objs.used--;
             note_gone_locked(o, 0);
             unlinked = true;
