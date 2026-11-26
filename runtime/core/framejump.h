@@ -55,6 +55,13 @@ RL_RUNTIME_API uint8_t rl_jump_luma(uint8_t r, uint8_t g, uint8_t b);
 
 /** @brief The mean absolute difference of two signatures, in sixteenths of a luminance step. */
 RL_RUNTIME_API uint32_t rl_jump_dist(const uint8_t a[RL_JUMP_SIG], const uint8_t b[RL_JUMP_SIG]);
+/**
+ * @brief Whether present n (sig) shows present n - 2's picture (two) again after present n - 1 (one): n matches n - 2
+ * within a quarter of its distance from n - 1, and n - 1 moved at least two luminance steps from both (still
+ * pictures match everything). An older frame shown between newer ones.
+ */
+RL_RUNTIME_API bool rl_jump_back(const uint8_t two[RL_JUMP_SIG], const uint8_t one[RL_JUMP_SIG],
+                                 const uint8_t sig[RL_JUMP_SIG]);
 
 /**
  * @brief Adds present number present's signature. True when the present before it is an outlier (see the file

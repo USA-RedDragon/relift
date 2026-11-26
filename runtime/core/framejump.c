@@ -24,6 +24,12 @@ void rl_jump_sig_rgba(const uint8_t *px, uint32_t w, uint32_t h, size_t stride, 
     }
 }
 
+bool rl_jump_back(const uint8_t two[RL_JUMP_SIG], const uint8_t one[RL_JUMP_SIG], const uint8_t sig[RL_JUMP_SIG])
+{
+    uint32_t d_old = rl_jump_dist(sig, two), d_prev = rl_jump_dist(sig, one), d_moved = rl_jump_dist(one, two);
+    return d_prev >= 32 && d_moved >= 32 && d_old * 4 <= d_prev;
+}
+
 uint32_t rl_jump_dist(const uint8_t a[RL_JUMP_SIG], const uint8_t b[RL_JUMP_SIG])
 {
     uint64_t sum = 0;
