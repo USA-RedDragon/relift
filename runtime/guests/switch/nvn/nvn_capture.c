@@ -1,0 +1,237 @@
+/**
+ * @file nvn_capture.c
+ * @brief Captures at submit (RELIFT_NVN_CAPTURE): at each take (a queue submit, a CPU event signal) the guest pages
+ * written since the last take are copied into a capture, so a replay that runs after the guest went on can read
+ * memory as it was at its own take (notes/capture-design.md; Longshot's submit-time capture, design only).
+ *
+ * A replay of take k reads page P (nvn_capture_read):
+ * 1. live, when no capture after k holds P and the tracker does not have P dirty (not written since k);
+ * 2. else from the newest capture at or before k that holds P: its bytes are P's bytes at take k, because no capture
+ *    between it and k holds P;
+ * 3. else (written since k, its bytes at k in no capture kept) live, counted as late: the loss is measured.
+ * Captures are kept in a ring of NVN_CAPTURE_KEEP; a take reuses the oldest one's buffer (kept blocks: a fresh block
+ * costs a page fault per page).
+ */
+#include "nvn_capture.h"
+#include "nvn_priv.h"
+#include "nvn_watch.h"
+
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+/** @brief One run of captured bytes: guest [addr, addr + size) at offset off of the capture's data. */
+typedef struct cap_run {
+    uint64_t addr, size, off;
+} cap_run;
+
+/** @brief One take's capture: its number, its runs in address order and their bytes. */
+typedef struct cap {
+    uint64_t take;
+    cap_run *runs;
+    uint32_t nruns, cap_runs;
+    uint8_t *data;
+    uint64_t used, cap_data;
+} cap;
+
+static struct {
+    pthread_mutex_t mu;
+    cap ring[NVN_CAPTURE_KEEP];
+    /** @brief The number of the last take (0: none yet). */
+    uint64_t last;
+    uint64_t late, bytes, takes, ns;
+    int on;
+} C = { .mu = PTHREAD_MUTEX_INITIALIZER, .on = -1 };
+
+bool nvn_capture_on(void)
+{
+    if (C.on < 0) {
+        const char *e = getenv("RELIFT_NVN_CAPTURE");
+        C.on = e && *e == '1';
+    }
+    return C.on;
+}
+
+void nvn_capture_force(int on) { C.on = on; }
+
+static cap *slot_of(uint64_t take) { return &C.ring[take % NVN_CAPTURE_KEEP]; }
+
+/** @brief The capture of take, or NULL when it is not kept. */
+static cap *held(uint64_t take)
+{
+    if (!take || take > C.last)
+        return NULL;
+    cap *c = slot_of(take);
+    return c->take == take ? c : NULL;
+}
+
+uint64_t nvn_capture_begin(void)
+{
+    pthread_mutex_lock(&C.mu);
+    uint64_t take = ++C.last;
+    cap *c = slot_of(take);
+    c->take = take;
+    c->nruns = 0;
+    c->used = 0;
+    pthread_mutex_unlock(&C.mu);
+    return take;
+}
+
+bool nvn_capture_add(uint64_t take, const uint8_t *mem, uint64_t addr, uint64_t size)
+{
+    pthread_mutex_lock(&C.mu);
+    cap *c = held(take);
+    bool ok = c != NULL;
+    if (ok && c->nruns == c->cap_runs) {
+        uint32_t n = c->cap_runs ? c->cap_runs * 2 : 256;
+        cap_run *nr = realloc(c->runs, sizeof *nr * n);
+        ok = nr != NULL;
+        if (ok) {
+            c->runs = nr;
+            c->cap_runs = n;
+        }
+    }
+    if (ok && c->used + size > c->cap_data) {
+        uint64_t n = c->cap_data ? c->cap_data : (uint64_t)4 << 20;
+        while (n < c->used + size)
+            n *= 2;
+        uint8_t *nd = realloc(c->data, n);
+        ok = nd != NULL;
+        if (ok) {
+            c->data = nd;
+            c->cap_data = n;
+        }
+    }
+    if (ok) {
+        /* Runs arrive in address order from the tracker; one out of order is put in place. */
+        uint32_t at = c->nruns;
+        while (at && c->runs[at - 1].addr > addr)
+            at--;
+        memmove(&c->runs[at + 1], &c->runs[at], sizeof c->runs[0] * (c->nruns - at));
+        c->runs[at] = (cap_run){ addr, size, c->used };
+        c->nruns++;
+        memcpy(c->data + c->used, mem + addr, size);
+        c->used += size;
+        C.bytes += size;
+    }
+    pthread_mutex_unlock(&C.mu);
+    return ok;
+}
+
+/** @brief The run of c holding guest byte a, or NULL. */
+static const cap_run *run_at(const cap *c, uint64_t a)
+{
+    uint32_t lo = 0, hi = c->nruns;
+    while (lo < hi) {
+        uint32_t mid = (lo + hi) / 2;
+        if (c->runs[mid].addr + c->runs[mid].size <= a)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return lo < c->nruns && c->runs[lo].addr <= a ? &c->runs[lo] : NULL;
+}
+
+/** @brief The tracker's take on page a: dirty (written since the last collect). Tests replace it. */
+static bool (*written_now)(uint64_t a) = nvn_track_page_dirty;
+
+void nvn_capture_written_hook(bool (*fn)(uint64_t a)) { written_now = fn ? fn : nvn_track_page_dirty; }
+
+void nvn_capture_read(uint64_t take, const uint8_t *mem, uint64_t guest, void *dst, uint64_t n)
+{
+    uint8_t *out = dst;
+    uint64_t page = hos.vm.host_page ? hos.vm.host_page : 4096;
+    pthread_mutex_lock(&C.mu);
+    while (n) {
+        uint64_t end = (guest / page + 1) * page, k = end - guest < n ? end - guest : n;
+        bool newer = written_now(guest);
+        for (uint64_t t = take + 1; !newer && t <= C.last; t++) {
+            const cap *c = held(t);
+            newer = c && run_at(c, guest);
+        }
+        const uint8_t *src = mem + guest;
+        if (newer) {
+            const cap_run *hit = NULL;
+            const cap *from = NULL;
+            for (uint64_t t = take; t && t + NVN_CAPTURE_KEEP > C.last && !hit; t--) {
+                const cap *c = held(t);
+                if (c && (hit = run_at(c, guest)))
+                    from = c;
+            }
+            if (hit)
+                src = from->data + hit->off + (guest - hit->addr);
+            else
+                C.late++;
+        }
+        memcpy(out, src, k);
+        out += k;
+        guest += k;
+        n -= k;
+    }
+    pthread_mutex_unlock(&C.mu);
+}
+
+uint64_t nvn_capture_last(void)
+{
+    pthread_mutex_lock(&C.mu);
+    uint64_t t = C.last;
+    pthread_mutex_unlock(&C.mu);
+    return t;
+}
+
+/** @brief What a take's tracker callback copies from and into. */
+typedef struct take_ctx {
+    const uint8_t *mem;
+    uint64_t take;
+} take_ctx;
+
+static void take_run(void *user, uint64_t addr, uint64_t size, bool fresh)
+{
+    (void)fresh;
+    const take_ctx *t = user;
+    nvn_capture_add(t->take, t->mem, addr, size);
+}
+
+uint64_t nvn_capture_take(const uint8_t *mem)
+{
+    if (!nvn_capture_on())
+        return 0;
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    take_ctx t = { mem, nvn_capture_begin() };
+    nvn_track_collect(take_run, &t);
+    uint64_t take = t.take;
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    pthread_mutex_lock(&C.mu);
+    C.takes++;
+    C.ns += (uint64_t)((t1.tv_sec - t0.tv_sec) * 1000000000ll + (t1.tv_nsec - t0.tv_nsec));
+    pthread_mutex_unlock(&C.mu);
+    return take;
+}
+
+void nvn_capture_stats(uint64_t *late, uint64_t *bytes, uint64_t *takes, uint64_t *ns)
+{
+    pthread_mutex_lock(&C.mu);
+    *late = C.late;
+    *bytes = C.bytes;
+    *takes = C.takes;
+    *ns = C.ns;
+    pthread_mutex_unlock(&C.mu);
+}
+
+void nvn_capture_report(double frames)
+{
+    if (!nvn_capture_on() || frames <= 0)
+        return;
+    static uint64_t late0, bytes0, takes0, ns0;
+    uint64_t late, bytes, takes, ns;
+    nvn_capture_stats(&late, &bytes, &takes, &ns);
+    rl_log(RL_LOG_INFO, "nvn", "captures per present: %.1f takes, %.1f KiB copied, %.2f ms taking, %.1f late page reads",
+           (double)(takes - takes0) / frames, (double)(bytes - bytes0) / 1024 / frames, (double)(ns - ns0) / 1e6 / frames,
+           (double)(late - late0) / frames);
+    late0 = late;
+    bytes0 = bytes;
+    takes0 = takes;
+    ns0 = ns;
+}

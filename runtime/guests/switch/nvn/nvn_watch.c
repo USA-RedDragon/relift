@@ -622,6 +622,18 @@ void nvn_track_dirty_all(uint64_t addr, uint64_t size)
 
 uint64_t nvn_track_epoch(void) { return __atomic_load_n(&g_epoch, __ATOMIC_ACQUIRE); }
 
+bool nvn_track_page_dirty(uint64_t addr)
+{
+    if (!g_ready || !hos.vm.host_page)
+        return false;
+    uint64_t p = addr / hos.vm.host_page;
+    if (p / CHUNK_PAGES >= g_nchunks)
+        return false;
+    chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
+    uint8_t fl = ck ? __atomic_load_n(&ck->flags[p % CHUNK_PAGES], __ATOMIC_ACQUIRE) : 0;
+    return (fl & F_MIRROR) && (fl & F_DIRTY);
+}
+
 /**
  * @brief Arms the pages [first, last) of chunk ck (global page numbers from base) that the policy lets the guest write,
  * so the next write to them faults and dirties them again. Runs of pages the guest cannot write are left unarmed: only a

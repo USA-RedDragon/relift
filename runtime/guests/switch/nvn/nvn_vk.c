@@ -21,6 +21,7 @@
 #include "nvn_astc.h"
 #include "nvn_async.h"
 #include "nvn_vk.h"
+#include "nvn_capture.h"
 #include "nvn_sched.h"
 #include "hostlib.h"
 #include "nvn_watch.h"
@@ -9480,6 +9481,7 @@ static void present_rate(uint64_t total)
                (double)(up - up0) / 1024 / frames, (double)(syncs - syncs0) / frames, (double)(read - read0) / 1024 / frames,
                (double)(marked - marked0) / frames, (double)(down - down0) / 1024 / frames);
     nvn_capture_stats_report(frames);
+    nvn_capture_report(frames);
     nvn_drain_stats_report(frames);
     up0 = up;
     down0 = down;
