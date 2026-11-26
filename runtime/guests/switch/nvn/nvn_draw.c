@@ -2436,8 +2436,6 @@ static int cond_gpu_mode(void)
     return nvn_flag("RELIFT_NVN_COND_GPU", &on, &is_ab);
 }
 
-bool nvn_draw_cond_gpu_on(void) { return cond_gpu_mode() != 0; }
-
 void nvn_cond_begin(const nvn_gfx *st)
 {
     if (!st->cond_buf)
