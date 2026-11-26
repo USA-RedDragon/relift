@@ -318,6 +318,13 @@ typedef struct nvn_vkdev {
     uint64_t storage_align;
     /** @brief VkPhysicalDeviceLimits::minUniformBufferOffsetAlignment. */
     uint64_t uniform_align;
+    /**
+     * @brief VK_EXT_conditional_rendering's conditionalRendering is on with buffer device addresses, and its
+     * commands: a conditional render enable whose counters only the device knows is decided on the device.
+     */
+    bool cond_render;
+    void (*begin_cond)(VkCommandBuffer, const void *);
+    void (*end_cond)(VkCommandBuffer);
     /** @brief vkCmdDrawMeshTasksEXT (loaded with the device when the extension is on). */
     void (*draw_mesh_tasks)(VkCommandBuffer, uint32_t, uint32_t, uint32_t);
     /** @brief VK_EXT_transform_feedback's transformFeedback is on, with its commands (nvn_xfb.c). */
@@ -572,6 +579,12 @@ typedef struct nvn_gfx {
     /** @brief Render enable: NVN_RENDER_ALWAYS, NVN_RENDER_NEVER, or a conditional mode and its counter address. */
     uint32_t render_mode;
     uint64_t render_addr;
+    /**
+     * @brief The predicate word gating the next draw or clear when the device decides the condition (cond_buf not
+     * NULL; nvn_cond_begin and nvn_cond_end put the command inside conditional rendering on it).
+     */
+    VkBuffer cond_buf;
+    uint64_t cond_off;
     /** @brief The swizzle of each viewport (x, y, z, w selectors packed 4 bits each, as the driver writes them). */
     uint32_t viewport_swizzle[16];
     /** @brief The provoking vertex is the last (NVN_PROVOKING_VERTEX_MODE_LAST); false until the game sets it. */
@@ -1462,6 +1475,32 @@ int nvn_vk_cmd(replay *r, const nvn_cmd *e);
  */
 void nvn_draw_mesh_mark_writes(const nvn_gfx *st, bool stores);
 int nvn_draw_render_enabled(replay *r, bool *run);
+/**
+ * @brief Like nvn_draw_render_enabled, but a condition whose first counter is a samples-passed report pending in the
+ * batch being recorded (its reset and its query slots in the same batch, of the same queue) and whose second is known
+ * may be decided on the device: *run is then true and r->st->cond_buf names the predicate that gates the command
+ * (nvn_cond_begin, nvn_cond_end). RELIFT_NVN_COND_GPU=0 waits instead; =check decides on both and counts mismatches.
+ */
+int nvn_draw_render_enabled_gpu(replay *r, bool *run);
+/** @brief Opens conditional rendering on st's predicate around the next command, when the device decides it. */
+void nvn_cond_begin(const nvn_gfx *st);
+/** @brief Closes what nvn_cond_begin opened. */
+void nvn_cond_end(const nvn_gfx *st);
+/**
+ * @brief The device predicate of a conditional render whose first counter is the samples-passed report at guest
+ * address at, pending in the batch being recorded, against the second counter's known value other: records the copy
+ * of its occlusion query results and the predicate's computation (runs when equal == (sum == other)), and returns the
+ * predicate word's buffer and offset; false when the report is not of that form or the device cannot.
+ */
+bool nvn_counters_cond_gpu(uint64_t at, uint64_t other, bool equal, VkBuffer *buf, uint64_t *off);
+/** @brief The predicate word at off as the device last wrote it (host-visible ring), for the check mode. */
+uint32_t nvn_counters_cond_word(uint64_t off);
+/**
+ * @brief Test seam: computes the device predicate of n 64-bit values against other in a batch of its own, waits for
+ * it and gives the predicate word in *pred. 0 when it ran, else the step that failed.
+ */
+int nvn_counters_cond_gpu_check(replay *r, const uint64_t *values, uint32_t n, uint64_t other, bool equal,
+                                uint32_t *pred);
 /**
  * @brief The descriptor of driver bank c[1] (a program's compiler constants k): the pool's own buffer when the bytes lie
  * in imported guest memory at an offset the device binds, read by the GPU in stream order with no wait; else a copy

@@ -2030,6 +2030,24 @@ TEST(nvn_a_conditional_render_waits_only_for_a_report_or_write_still_due_at_its_
     CHECK_EQ(nvn_counters_cond_check(t_mem(), heap + 0x2000), 0);
 }
 
+TEST(nvn_a_conditional_render_on_the_device_decides_as_the_waiting_path)
+{
+    nvn_probes p;
+    if (!nvn_vk_probes(&p)) {
+        fprintf(stderr, "nvn_a_conditional_render_on_the_device_decides_as_the_waiting_path: no host Vulkan device, skipped\n");
+        return;
+    }
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000);
+    CHECK(heap != 0);
+    int rc = nvn_counters_cond_gpu_exact_check(t_mem(), heap + 0x3000);
+    if (rc < 0) {
+        fprintf(stderr, "nvn_a_conditional_render_on_the_device_decides_as_the_waiting_path: no conditional rendering or counter queries, skipped\n");
+        return;
+    }
+    CHECK_EQ(rc, 0);
+}
+
 TEST(nvn_reports_past_a_full_event_list_go_with_a_submit_and_land_in_order)
 {
     nvn_probes p;

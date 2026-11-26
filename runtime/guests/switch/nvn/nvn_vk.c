@@ -822,12 +822,13 @@ static const char *const device_exts[] = { "VK_EXT_depth_clip_control",         
                                            "VK_EXT_transform_feedback",
                                            "VK_NV_shading_rate_image",
                                            "VK_KHR_pipeline_executable_properties",
-                                           "VK_KHR_performance_query" };
+                                           "VK_KHR_performance_query",
+                                           "VK_EXT_conditional_rendering" };
 #define DEVICE_EXTS (sizeof device_exts / sizeof device_exts[0])
 
 /** @brief The feature chain the device is made with; it lives until the core's vkCreateDevice returns. */
 static struct {
-    ext_features clip_control, clock, afloat, i64, recon, fma, coop, rob2, provoking, gpl, mesh, fault, xfb, placed, sri, pexec, pq;
+    ext_features clip_control, clock, afloat, i64, recon, fma, coop, rob2, provoking, gpl, mesh, fault, xfb, placed, sri, pexec, pq, cond;
     VkPhysicalDeviceVulkan13Features f13;
     VkPhysicalDeviceVulkan12Features f12;
     VkPhysicalDeviceVulkan11Features f11;
@@ -894,10 +895,12 @@ static bool device_hook(void *user, rl_vkdev_build *b)
     ext_features *const feats[DEVICE_EXTS] = { &feat.clip_control, &feat.clock, &feat.afloat, &feat.i64,
                                                &feat.recon,        &feat.fma,   &feat.coop,   &feat.rob2,
                                                &feat.provoking,    NULL,        &feat.gpl,          &feat.mesh,
-                                               &feat.fault,        &feat.xfb,          &feat.sri,          &feat.pexec,        &feat.pq };
+                                               &feat.fault,        &feat.xfb,          &feat.sri,          &feat.pexec,        &feat.pq,
+                                               &feat.cond };
     feat.xfb = (ext_features){ .sType = (VkStructureType)1000028000 };
     feat.pexec = (ext_features){ .sType = (VkStructureType)1000269000 };
     feat.pq = (ext_features){ .sType = (VkStructureType)1000116000 };
+    feat.cond = (ext_features){ .sType = (VkStructureType)1000081001 };
     uint32_t next = 0;
     VK(vkEnumerateDeviceExtensionProperties)(g.phys, NULL, &next, NULL);
     VkExtensionProperties *exts = calloc(next + 1, sizeof *exts);
@@ -906,7 +909,8 @@ static bool device_hook(void *user, rl_vkdev_build *b)
     feat.f13 = (VkPhysicalDeviceVulkan13Features){ .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
     VkPhysicalDeviceVulkan13Features *f13 = &feat.f13;
     rob2_on = false;
-    bool provoking_on = false, gpl_on = false, mesh_on = false, fault_on = false, xfb_on = false, sri_on = false;
+    bool provoking_on = false, gpl_on = false, mesh_on = false, fault_on = false, xfb_on = false, sri_on = false,
+         cond_on = false;
     for (uint32_t k = 0; k < DEVICE_EXTS; k++)
         for (uint32_t i = 0; exts && i < next; i++)
             if (!strcmp(exts[i].extensionName, device_exts[k]) &&
@@ -924,6 +928,7 @@ static bool device_hook(void *user, rl_vkdev_build *b)
                 fault_on |= feats[k] == &feat.fault;
                 xfb_on |= feats[k] == &feat.xfb;
                 sri_on |= feats[k] == &feat.sri;
+                cond_on |= feats[k] == &feat.cond;
                 break;
             }
     const char *const *up = NULL;
@@ -1011,6 +1016,9 @@ static bool device_hook(void *user, rl_vkdev_build *b)
     feat.placed.b[1] = VK_FALSE;
     g.transform_feedback = xfb_on && feat.xfb.b[0];
     g.shading_rate_image = sri_on && feat.sri.b[0];
+    /* conditionalRendering; inheritedConditionalRendering is not needed (no secondary command buffers). */
+    g.cond_render = cond_on && feat.cond.b[0] && feat.f12.bufferDeviceAddress;
+    feat.cond.b[1] = VK_FALSE;
     g.pipe_exec = nvn_pipe_stats_on() && feat.pexec.b[0];
     g.perf_query = getenv("RELIFT_GPU_COUNTERS") && feat.pq.b[0];
     feat.pq.b[1] = VK_FALSE;
@@ -1074,6 +1082,12 @@ static void bring_up(void)
         memcpy(&g.bind_shading_rate_image, &bind, sizeof bind);
         memcpy(&g.set_shading_rate_palette, &pal, sizeof pal);
         g.shading_rate_image = g.bind_shading_rate_image && g.set_shading_rate_palette && shading_texel_16();
+    }
+    if (g.cond_render) {
+        void *begin = gdpa(g.dev, "vkCmdBeginConditionalRenderingEXT"), *end = gdpa(g.dev, "vkCmdEndConditionalRenderingEXT");
+        memcpy(&g.begin_cond, &begin, sizeof begin);
+        memcpy(&g.end_cond, &end, sizeof end);
+        g.cond_render = g.begin_cond && g.end_cond;
     }
     if (g.mesh_shader) {
         void *draw = gdpa(g.dev, "vkCmdDrawMeshTasksEXT");
@@ -6080,7 +6094,7 @@ static int clear_color_to(replay *r, uint32_t idx, const uint8_t *val);
  */
 static int clear_enabled(replay *r, bool *run)
 {
-    return nvn_draw_render_enabled(r, run);
+    return nvn_draw_render_enabled_gpu(r, run);
 }
 
 /**
@@ -6109,7 +6123,8 @@ static int clear_color(replay *r, const nvn_cmd *e)
 
 static int clear_color_to(replay *r, uint32_t idx, const uint8_t *val)
 {
-    if (r->st->color[idx].v->sync_pending && nvn_vk_clears_all(r, &r->st->color[idx]))
+    /* A clear the device may skip (a device-decided condition) leaves what the target held. */
+    if (r->st->color[idx].v->sync_pending && !r->st->cond_buf && nvn_vk_clears_all(r, &r->st->color[idx]))
         r->st->color[idx].v->sync_pending = false;
     VkRect2D area, part = clear_part(r);
     if (!begin_rendering(r, &area, false, part.extent.width ? &part : NULL))
@@ -6122,8 +6137,11 @@ static int clear_color_to(replay *r, uint32_t idx, const uint8_t *val)
                (double)ca.clearValue.color.float32[1], (double)ca.clearValue.color.float32[2],
                (double)ca.clearValue.color.float32[3]);
     VkClearRect cr = { .rect = clip(r, area), .layerCount = 1 };
-    if (cr.rect.extent.width && cr.rect.extent.height)
+    if (cr.rect.extent.width && cr.rect.extent.height) {
+        nvn_cond_begin(r->st);
         VK(vkCmdClearAttachments)(g.cb, 1, &ca, 1, &cr);
+        nvn_cond_end(r->st);
+    }
     return RL_OK;
 }
 
@@ -6185,14 +6203,18 @@ static int clear_depth_stencil(replay *r, const nvn_cmd *e)
         aspect |= VK_IMAGE_ASPECT_STENCIL_BIT;
     if (!aspect)
         return RL_OK;
-    if (r->st->depth.v->sync_pending && aspect == r->st->depth.v->aspect && nvn_vk_clears_all(r, &r->st->depth))
+    if (r->st->depth.v->sync_pending && aspect == r->st->depth.v->aspect && !r->st->cond_buf &&
+        nvn_vk_clears_all(r, &r->st->depth))
         r->st->depth.v->sync_pending = false;
     VkRect2D area, part = clear_part(r);
     begin_rendering(r, &area, false, part.extent.width ? &part : NULL);
     VkClearAttachment ca = { .aspectMask = aspect, .clearValue.depthStencil = { depth, stencil & 0xff } };
     VkClearRect cr = { .rect = clip(r, area), .layerCount = 1 };
-    if (cr.rect.extent.width && cr.rect.extent.height)
+    if (cr.rect.extent.width && cr.rect.extent.height) {
+        nvn_cond_begin(r->st);
         VK(vkCmdClearAttachments)(g.cb, 1, &ca, 1, &cr);
+        nvn_cond_end(r->st);
+    }
     return RL_OK;
 }
 

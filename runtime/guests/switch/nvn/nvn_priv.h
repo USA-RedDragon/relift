@@ -238,6 +238,12 @@ int nvn_counters_order_check(uint8_t *mem, uint64_t addr);
  * report into the pair's second value is waited for. 0 when all hold.
  */
 int nvn_counters_cond_check(uint8_t *mem, uint64_t addr);
+/**
+ * @brief Checks the device-decided conditional render at guest addr (32 bytes): the predicate of 64-bit sums against
+ * a 64-bit counter, carries included, and a samples-passed report's condition decided with no wait, as the waiting
+ * path decides it. 0 when all hold, -1 when the host device has no conditional rendering or counter queries.
+ */
+int nvn_counters_cond_gpu_exact_check(uint8_t *mem, uint64_t addr);
 /** @brief Whether the host device gives calibrated timestamps (nvn_vk_calibrate). */
 bool nvn_vk_calibrated(void);
 /**

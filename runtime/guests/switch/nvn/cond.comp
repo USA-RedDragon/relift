@@ -1,0 +1,25 @@
+#version 460
+// The predicate of a GPU conditional render (nvn_counters.c): sums n 64-bit occlusion query results that follow the
+// predicate word (each 8 bytes, from byte 8 of the entry), compares the sum with the other counter's 64-bit value,
+// and writes 1 to the predicate word when the draws run, 0 when they are skipped. All 64-bit math is in 32-bit halves
+// with carry, so a count of 2^32 or more compares exactly on devices without shaderInt64.
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+layout(local_size_x = 1) in;
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer Words { uint w[]; };
+layout(push_constant) uniform Params {
+    uvec2 entry;
+    uint other_lo, other_hi, n, equal_runs;
+} p;
+void main()
+{
+    Words b = Words(p.entry);
+    uint lo = 0u, hi = 0u;
+    for (uint i = 0u; i < p.n; i++) {
+        uint c;
+        lo = uaddCarry(lo, b.w[2u + 2u * i], c);
+        hi += b.w[3u + 2u * i] + c;
+    }
+    bool equal = lo == p.other_lo && hi == p.other_hi;
+    b.w[0] = equal == (p.equal_runs != 0u) ? 1u : 0u;
+}
