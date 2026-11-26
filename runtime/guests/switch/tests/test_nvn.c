@@ -418,6 +418,22 @@ TEST(nvn_ab_flips_one_setting_every_n_presents)
     }
 }
 
+/** RELIFT_NVN_AB=<a>+<b>:N flips both settings together, each named with or without RELIFT_NVN_. */
+TEST(nvn_ab_flips_settings_joined_by_plus_together)
+{
+    setenv("RELIFT_NVN_AB", "AB_JOIN_ONE+RELIFT_NVN_AB_JOIN_TWO:1", 1);
+    setenv("RELIFT_NVN_AB_JOIN_THREE", "1", 1);
+    int c1 = -1, c2 = -1, c3 = -1;
+    int8_t a1 = -1, a2 = -1, a3 = -1;
+    int want[] = { 0, 1, 0, 1 };
+    for (uint32_t i = 0; i < sizeof want / sizeof want[0]; i++) {
+        CHECK_EQ(nvn_flag("RELIFT_NVN_AB_JOIN_ONE", &c1, &a1), want[i]);
+        CHECK_EQ(nvn_flag("RELIFT_NVN_AB_JOIN_TWO", &c2, &a2), want[i]);
+        CHECK_EQ(nvn_flag("RELIFT_NVN_AB_JOIN_THREE", &c3, &a3), 1);
+        nvn_ab_present(i + 1);
+    }
+}
+
 TEST(nvn_device_queries_and_syncs)
 {
     rl_ctx *c = t_boot(NULL);
