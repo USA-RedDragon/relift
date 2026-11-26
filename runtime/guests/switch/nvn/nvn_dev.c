@@ -79,7 +79,134 @@ typedef struct nvn_pool {
     bool mirrored;
     /** @brief A virtual pool whose addresses lie inside its physical pool's mirror: im holds the address and the shared buffer, and owns nothing. */
     bool alias;
+    /** @brief Its pages are tracked for RELIFT_NVN_CAPTURE_STATS. */
+    bool cap_tracked;
 } nvn_pool;
+
+/**
+ * @brief RELIFT_NVN_CAPTURE_STATS=1: what a capture at each submit would copy. Every pool used in place has its pages
+ * tracked (nvn_track_add, the mirrors' write tracking), and at each queue submit and CPU event signal the pages written
+ * since the last one are taken and counted, as a capture taken there would copy them. The per-present line gives the
+ * bytes, the runs, the takes, the time the takes cost and the pools that wrote the most. A diagnostic: tracking every
+ * pool adds a write fault per 64 KiB group written per take.
+ */
+static struct {
+    int on;
+    pthread_mutex_t mu;
+    struct {
+        uint64_t lo, hi, bytes;
+    } pool[4096];
+    uint32_t npool;
+    uint64_t bytes, runs, takes, ns, fresh, max_take;
+} capst = { .on = -1, .mu = PTHREAD_MUTEX_INITIALIZER };
+
+bool nvn_capture_stats_on(void)
+{
+    if (capst.on < 0) {
+        const char *e = getenv("RELIFT_NVN_CAPTURE_STATS");
+        capst.on = e && *e && strcmp(e, "0") != 0;
+    }
+    return capst.on;
+}
+
+static void capst_track(nvn_pool *p)
+{
+    if (!nvn_capture_stats_on() || p->mirrored || p->alias || !p->size)
+        return;
+    pthread_mutex_lock(&capst.mu);
+    p->cap_tracked = nvn_track_add(p->memory, p->size);
+    if (p->cap_tracked && capst.npool < sizeof capst.pool / sizeof capst.pool[0])
+        capst.pool[capst.npool++] = (__typeof__(capst.pool[0])){ p->memory, p->memory + p->size, 0 };
+    pthread_mutex_unlock(&capst.mu);
+}
+
+static void capst_untrack(nvn_pool *p)
+{
+    if (!p || !p->cap_tracked)
+        return;
+    pthread_mutex_lock(&capst.mu);
+    nvn_track_remove(p->memory, p->size);
+    for (uint32_t i = 0; i < capst.npool; i++)
+        if (capst.pool[i].lo == p->memory) {
+            capst.pool[i] = capst.pool[--capst.npool];
+            break;
+        }
+    p->cap_tracked = false;
+    pthread_mutex_unlock(&capst.mu);
+}
+
+static uint64_t capst_take_bytes;
+
+static void capst_run(void *user, uint64_t addr, uint64_t size, bool fresh)
+{
+    (void)user;
+    if (fresh) {
+        capst.fresh += size;
+        return;
+    }
+    capst_take_bytes += size;
+    capst.runs++;
+    for (uint32_t i = 0; i < capst.npool; i++)
+        if (addr < capst.pool[i].hi && addr + size > capst.pool[i].lo) {
+            capst.pool[i].bytes += size;
+            break;
+        }
+}
+
+void nvn_capture_stats_take(void)
+{
+    if (!nvn_capture_stats_on() || nvn_mirror_any())
+        return;
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    pthread_mutex_lock(&capst.mu);
+    capst_take_bytes = 0;
+    nvn_track_collect(capst_run, NULL);
+    capst.bytes += capst_take_bytes;
+    if (capst_take_bytes > capst.max_take)
+        capst.max_take = capst_take_bytes;
+    capst.takes++;
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    capst.ns += (uint64_t)((t1.tv_sec - t0.tv_sec) * 1000000000ll + (t1.tv_nsec - t0.tv_nsec));
+    pthread_mutex_unlock(&capst.mu);
+}
+
+void nvn_capture_stats_report(double frames)
+{
+    if (!nvn_capture_stats_on() || frames <= 0)
+        return;
+    pthread_mutex_lock(&capst.mu);
+    uint64_t faults, starts;
+    static uint64_t faults0;
+    nvn_watch_stats(&faults, &starts);
+    char top[400];
+    int len = 0;
+    top[0] = 0;
+    for (int k = 0; k < 4; k++) {
+        uint32_t best = UINT32_MAX;
+        for (uint32_t i = 0; i < capst.npool; i++)
+            if (capst.pool[i].bytes && (best == UINT32_MAX || capst.pool[i].bytes > capst.pool[best].bytes))
+                best = i;
+        if (best == UINT32_MAX)
+            break;
+        len += snprintf(top + len, sizeof top - (size_t)len, "%s0x%llx (%.1f MiB pool) %.1f KiB", k ? ", " : "",
+                        (unsigned long long)capst.pool[best].lo,
+                        (double)(capst.pool[best].hi - capst.pool[best].lo) / 1048576.0,
+                        (double)capst.pool[best].bytes / 1024 / frames);
+        capst.pool[best].bytes = 0;
+    }
+    for (uint32_t i = 0; i < capst.npool; i++)
+        capst.pool[i].bytes = 0;
+    rl_log(RL_LOG_INFO, "nvn",
+           "capture per present: %.1f KiB in %.1f runs over %.1f takes (largest take %.1f KiB), %.2f ms taking, %.1f "
+           "write faults; %u pools tracked; fresh %.1f KiB; most written: %s",
+           (double)capst.bytes / 1024 / frames, (double)capst.runs / frames, (double)capst.takes / frames,
+           (double)capst.max_take / 1024, (double)capst.ns / 1e6 / frames, (double)(faults - faults0) / frames,
+           capst.npool, (double)capst.fresh / 1024 / frames, top);
+    faults0 = faults;
+    capst.bytes = capst.runs = capst.takes = capst.ns = capst.fresh = capst.max_take = 0;
+    pthread_mutex_unlock(&capst.mu);
+}
 
 /**
  * @brief Pools by GPU address, for nvn_gpu_guest and nvn_gpu_mapped: imported and mirrored pools at their device
@@ -976,6 +1103,7 @@ uint64_t nvnh_nvnQueueSubmitCommands(rl_ctx *c, uint8_t *mem)
     if (!q)
         return (uint64_t)rl_guest_fatal(c, "nvn", "nvnQueueSubmitCommands on 0x%llx, not a queue",
                                         (unsigned long long)c->x[0]);
+    nvn_capture_stats_take();
     for (int32_t i = 0; i < n; i++) {
         int rc = nvn_cmd_submit(c, mem, q->o.addr, rl_ld64(mem, handles + 8u * (uint64_t)i));
         if (rc != RL_OK)
@@ -1188,6 +1316,7 @@ bool nvn_pool_make(uint64_t pool, uint64_t memory, uint64_t size, uint32_t flags
             pools_add(p->im.gpu, size, memory, p->im.buf, memory, pool_where(p));
             if (!p->mirrored && rl_gpumem_on())
                 (void)nvn_track_add(memory, size);
+            capst_track(p);
         } else if (!virt) {
             rl_log(RL_LOG_WARN, "nvn", "memory pool 0x%llx (0x%llx bytes at 0x%llx) is not imported into the host device; "
                    "its GPU address is its guest address",
@@ -1366,6 +1495,7 @@ uint64_t nvnh_nvnMemoryPoolFinalize(rl_ctx *c, uint8_t *mem)
     pool_log("final", c->x[0], p);
     if (p && !p->im.gpu && !(p->flags & NVN_POOL_VIRTUAL))
         pools_remove(p->memory, p->size, NULL);
+    capst_untrack(p);
     if (p && p->im.gpu) {
         /* A kept import's span stays in the table: the device may still run commands the game recorded while the
          * pool lived, and the memory is still there. */

@@ -227,6 +227,7 @@ uint64_t nvnh_nvnEventSignal(rl_ctx *c, uint8_t *mem)
     else
         __atomic_store_n(p, (uint32_t)c->x[2], __ATOMIC_RELEASE);
     /* The word is written now, as the console's CPU writes it; only the replay it releases moves to the worker. */
+    nvn_capture_stats_take();
     if (!pump_posted(c, mem)) {
         nvn_async_drain();
         nvn_vk_pump(c, mem);
