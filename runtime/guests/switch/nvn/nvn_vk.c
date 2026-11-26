@@ -7275,7 +7275,7 @@ static void kind_report(double frames, double replay_ms)
         rl_log(RL_LOG_INFO, "nvn",
                "[DEBUG-gen] per present: valid generation moved by texture registrations %.1f, sampler registrations %.1f, "
                "objects made %.1f (replacing a texture %.1f, another kind %.1f), objects freed %.1f, host images freed %.1f; "
-               "pool span generation moved %.1f; registrations that changed nothing %.1f",
+               "pool span generation moved %.1f; registrations and texture inits that changed nothing %.1f",
                nvn_valid_causes[0] / frames, nvn_valid_causes[1] / frames, nvn_valid_causes[2] / frames,
                nvn_valid_causes[6] / frames, nvn_valid_causes[7] / frames, nvn_valid_causes[3] / frames,
                nvn_valid_causes[4] / frames, (double)(pg - pg0) / frames, nvn_valid_causes[5] / frames);

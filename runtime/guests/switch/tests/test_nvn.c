@@ -1653,6 +1653,15 @@ TEST(nvn_valid_key_moves_only_on_what_can_make_a_kept_check_false)
     CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool, 0, 0, 0), RET);
     CHECK(nvn_pool_make(pool, storage2, 0x40000, 0x24));
     CHECK(nvn_valid_key() != k0);
+    /* the texture initialized again exactly as it is: unchanged */
+    uint64_t k2 = nvn_valid_key();
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    CHECK_EQ(nvn_valid_key(), k2);
+    nvn_tex_desc d2 = d;
+    d2.width = 16;
+    CHECK(nvn_texture_record(tex, &d2, NULL));
+    CHECK(nvn_valid_key() != k2);
+    CHECK(nvn_texture_record(tex, &d, NULL));
     /* a texture id registered again with the same texture object and view: unchanged; with another view: moved */
     uint64_t texpool = heap + 0x1800, view = heap + 0x1900;
     memset(t_mem() + view, 0, 16);

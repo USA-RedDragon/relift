@@ -549,6 +549,20 @@ bool nvn_texture_desc(uint64_t tex, nvn_tex_desc *out)
 
 bool nvn_texture_record(uint64_t tex, const nvn_tex_desc *d, const uint8_t *builder)
 {
+    /* a texture initialized again exactly as it is keeps its object, so nothing kept over it is checked again
+     * (RELIFT_NVN_GEN_CUTS); a finalized one is made again */
+    if (nvn_gen_cuts_on()) {
+        nvn_texture *old = (nvn_texture *)nvn_obj_acquire(tex, NVN_TEXTURE);
+        if (old) {
+            bool same = !old->finalized && !memcmp(&old->d, d, sizeof *d) && old->has_builder == (builder != NULL) &&
+                        (!builder || !memcmp(old->builder, builder, sizeof old->builder));
+            nvn_obj_release(&old->o);
+            if (same) {
+                nvn_valid_causes[5]++;
+                return true;
+            }
+        }
+    }
     nvn_texture *t = (nvn_texture *)nvn_obj_new(tex, NVN_TEXTURE, sizeof *t);
     if (t) {
         t->d = *d;
