@@ -963,6 +963,8 @@ bool nvn_mirror_make(uint64_t guest, uint64_t size, nvn_import *out);
 bool nvn_pool_find(uint64_t gpu, uint64_t *memory, uint64_t *size, uint32_t *where);
 /** @brief nvn_pool_find for a guest address: the span whose guest bytes hold it. */
 bool nvn_pool_find_guest(uint64_t guest, uint64_t *memory, uint64_t *size, uint32_t *where);
+/** @brief Whether any pool is mirrored (nvn_mirror.c). */
+bool nvn_mirror_any(void);
 /** @brief Frees a mirror made by nvn_mirror_make (waits for the device). */
 void nvn_mirror_free(nvn_import *im);
 /** @brief Whether the buffer is a mirror's: its bytes are the guest's only once nvn_mirror_sync recorded the copies. */
@@ -1482,6 +1484,15 @@ bool nvn_pool_make(uint64_t pool, uint64_t memory, uint64_t size, uint32_t flags
  * compares with diff. GPU addresses are the line's last field, since they differ between backends by nature.
  */
 bool nvn_pool_log_on(void);
+/** @brief RELIFT_NVN_CAPTURE_STATS=1: count what a capture at each submit and signal would copy (nvn_dev.c). */
+bool nvn_capture_stats_on(void);
+/**
+ * @brief Takes the pool pages written since the last take, for RELIFT_NVN_CAPTURE_STATS; nothing when it is off or when
+ * a pool is mirrored (the mirrors' sync takes the same written pages).
+ */
+void nvn_capture_stats_take(void);
+/** @brief Logs the capture counts per present over frames presents and clears them. */
+void nvn_capture_stats_report(double frames);
 /**
  * @brief Writes the pool log's line for the live pool at pool ("pool <what> 0x<pool>: memory, size, flags, backend,
  * gpu-align and gpu"); -1 when pool is no pool.

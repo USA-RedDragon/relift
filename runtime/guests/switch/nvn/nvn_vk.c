@@ -9237,6 +9237,7 @@ static void present_rate(uint64_t total)
                "per present: mirror uploads %.1f KiB in %.2f syncs, read back %.1f KiB (%.1f pages marked), changed %.1f KiB",
                (double)(up - up0) / 1024 / frames, (double)(syncs - syncs0) / frames, (double)(read - read0) / 1024 / frames,
                (double)(marked - marked0) / frames, (double)(down - down0) / 1024 / frames);
+    nvn_capture_stats_report(frames);
     up0 = up;
     down0 = down;
     syncs0 = syncs;
