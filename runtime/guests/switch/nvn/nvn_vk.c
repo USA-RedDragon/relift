@@ -2134,7 +2134,14 @@ bool nvn_vk_place(uint64_t guest, uint64_t size, nvn_import *out)
     VK(vkGetBufferMemoryRequirements)(g.dev, buf, &req);
     /* The game's CPU reads pool memory as its own: cached and coherent where the device has it. */
     const VkMemoryPropertyFlags vis = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-    int32_t t = nvn_vk_mem_type(req.memoryTypeBits, vis | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+    /* RELIFT_NVN_PLACE_VRAM=1, a measurement: device-local memory the host can map (resizable BAR), so the GPU reads
+     * pools from VRAM and the game's CPU reads them uncached over the bus */
+    const char *vram = getenv("RELIFT_NVN_PLACE_VRAM");
+    int32_t t = vram && *vram && strcmp(vram, "0")
+                    ? nvn_vk_mem_type(req.memoryTypeBits, vis | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)
+                    : -1;
+    if (t < 0)
+        t = nvn_vk_mem_type(req.memoryTypeBits, vis | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
     if (t < 0)
         t = nvn_vk_mem_type(req.memoryTypeBits, vis);
     /* A placement maps the whole allocation, so it must be exactly the range. */
@@ -7226,6 +7233,13 @@ static void repeat_note(const nvn_sched_item *items, uint32_t n, uint64_t presen
 /** @brief Bank uploads for RELIFT_NVN_KIND_STATS: found in the arena already, uploaded, bytes uploaded; all uploads and their bytes. */
 static uint64_t up_stat[5];
 
+/** @brief [DEBUG-up] arena upload bytes by caller (RELIFT_NVN_KIND_STATS). */
+static struct {
+    void *at[64];
+    uint64_t n[64], bytes[64];
+} up_sites;
+
+
 /** @brief [DEBUG-bar] barrier calls by caller (RELIFT_NVN_KIND_STATS). */
 static struct {
     void *at[64];
@@ -7324,6 +7338,13 @@ static void kind_report(double frames, double replay_ms)
         rl_log(RL_LOG_INFO, "nvn", "[DEBUG-span] per present: %.0f guest span lookups, %.0f last-span hits, %.0f searches",
                (double)nvn_span_stat[0] / frames, (double)nvn_span_stat[1] / frames, (double)nvn_span_stat[2] / frames);
         memset(nvn_span_stat, 0, sizeof nvn_span_stat);
+    }
+    for (uint32_t i = 0; i < 64 && up_sites.at[i]; i++) {
+        if (up_sites.n[i])
+            rl_log(RL_LOG_INFO, "nvn", "[DEBUG-up] arena upload from %p (nvn_vk_barrier%+lld): %.1f per present, %.0f KiB",
+                   up_sites.at[i], (long long)((const char *)up_sites.at[i] - (const char *)(uintptr_t)nvn_vk_barrier),
+                   (double)up_sites.n[i] / frames, (double)up_sites.bytes[i] / 1024 / frames);
+        up_sites.n[i] = up_sites.bytes[i] = 0;
     }
     for (uint32_t i = 0; i < 64 && bar_sites.at[i]; i++) {
         if (bar_sites.n[i])
@@ -7502,6 +7523,16 @@ bool nvn_vk_upload_bytes(replay *r, const void *src, uint64_t n, uint64_t pad, u
     uint64_t total = n > pad ? n : pad;
     up_stat[3]++;
     up_stat[4] += total;
+    if (kind_on()) {
+        void *at = __builtin_return_address(0);
+        for (uint32_t i = 0; i < 64; i++)
+            if (up_sites.at[i] == at || !up_sites.at[i]) {
+                up_sites.at[i] = at;
+                up_sites.n[i]++;
+                up_sites.bytes[i] += total;
+                break;
+            }
+    }
     uint64_t at = (g.arena_used + align - 1) / align * align;
     if (at + total > g.arena.size) {
         if (!nvn_vk_flush(r))

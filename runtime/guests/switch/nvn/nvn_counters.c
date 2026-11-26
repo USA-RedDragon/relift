@@ -332,11 +332,25 @@ static bool deferrable(replay *r)
     return nvn_vk_begin(r);
 }
 
+/**
+ * @brief RELIFT_NVN_COUNTER_NO_BARRIER=1: a counter reset or report records only its timestamp, not the full barrier
+ * before it. The counts are the same (queries end where they ended; the completion adds them in stream order); the
+ * timestamp at the bottom of the pipe still comes after the work before it. Saves a GPU drain per counter event
+ * (Ocarina's house: 640 a present).
+ */
+static bool counter_no_barrier(void)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_COUNTER_NO_BARRIER", &on, &is_ab);
+}
+
 /** @brief Records event e at this place in the stream, with a timestamp query of its index. */
 static void add_event(event e)
 {
     nvn_counters_close_query();
-    nvn_vk_barrier(g.cb);
+    if (!counter_no_barrier())
+        nvn_vk_barrier(g.cb);
     VK(vkCmdWriteTimestamp)(g.cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, rps[rec].pool, rps[rec].n);
     e.slot = qs[rec].pending;
     rps[rec].ev[rps[rec].n++] = e;
