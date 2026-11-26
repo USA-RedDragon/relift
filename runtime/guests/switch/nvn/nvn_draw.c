@@ -111,11 +111,11 @@ static void reach_note(const uint8_t *c0, const nvn_gfx *st)
         uint64_t a = rl_ld64(c0, off);
         if (!a || !nvn_gpu_mapped(a, 1))
             continue;
-        uint64_t g = nvn_gpu_guest(a);
-        if (g < rch.lo)
-            rch.lo = g;
-        if (g > rch.hi)
-            rch.hi = g;
+        uint64_t at = nvn_gpu_guest(a);
+        if (at < rch.lo)
+            rch.lo = at;
+        if (at > rch.hi)
+            rch.hi = at;
     }
 }
 
