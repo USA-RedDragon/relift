@@ -117,6 +117,8 @@ void nvn_track_remove(uint64_t addr, uint64_t size);
 void nvn_track_dirty_all(uint64_t addr, uint64_t size);
 /** @brief A number that changes whenever a tracked page was dirtied: equal to an earlier value, nothing is dirty. */
 uint64_t nvn_track_epoch(void);
+/** @brief Whether the tracked page holding addr is dirty: written since the collector last took it. */
+bool nvn_track_page_dirty(uint64_t addr);
 /**
  * @brief Calls run for each run of dirty tracked pages (guest address and size on host page boundaries; fresh when
  * none of its pages was ever collected), after clearing their dirty marks and arming them, so a write after the call

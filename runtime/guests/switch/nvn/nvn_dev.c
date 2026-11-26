@@ -13,6 +13,7 @@
  */
 #include "nvn_priv.h"
 #include "nvn_async.h"
+#include "nvn_capture.h"
 #include <stdatomic.h>
 #include "nvn_watch.h"
 #include "gpumem.h"
@@ -111,7 +112,7 @@ bool nvn_capture_stats_on(void)
 
 static void capst_track(nvn_pool *p)
 {
-    if (!nvn_capture_stats_on() || p->mirrored || p->alias || !p->size)
+    if (!(nvn_capture_stats_on() || nvn_capture_on()) || p->mirrored || p->alias || !p->size)
         return;
     pthread_mutex_lock(&capst.mu);
     p->cap_tracked = nvn_track_add(p->memory, p->size);
@@ -153,8 +154,12 @@ static void capst_run(void *user, uint64_t addr, uint64_t size, bool fresh)
         }
 }
 
-void nvn_capture_stats_take(void)
+void nvn_capture_stats_take(const uint8_t *mem)
 {
+    if (nvn_capture_on() && !nvn_mirror_any()) {
+        nvn_capture_take(mem);
+        return;
+    }
     if (!nvn_capture_stats_on() || nvn_mirror_any())
         return;
     struct timespec t0, t1;
@@ -1103,7 +1108,7 @@ uint64_t nvnh_nvnQueueSubmitCommands(rl_ctx *c, uint8_t *mem)
     if (!q)
         return (uint64_t)rl_guest_fatal(c, "nvn", "nvnQueueSubmitCommands on 0x%llx, not a queue",
                                         (unsigned long long)c->x[0]);
-    nvn_capture_stats_take();
+    nvn_capture_stats_take(mem);
     for (int32_t i = 0; i < n; i++) {
         int rc = nvn_cmd_submit(c, mem, q->o.addr, rl_ld64(mem, handles + 8u * (uint64_t)i));
         if (rc != RL_OK)

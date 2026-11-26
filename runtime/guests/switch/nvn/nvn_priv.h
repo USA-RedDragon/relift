@@ -1492,7 +1492,7 @@ bool nvn_capture_stats_on(void);
  * @brief Takes the pool pages written since the last take, for RELIFT_NVN_CAPTURE_STATS; nothing when it is off or when
  * a pool is mirrored (the mirrors' sync takes the same written pages).
  */
-void nvn_capture_stats_take(void);
+void nvn_capture_stats_take(const uint8_t *mem);
 /** @brief Logs the capture counts per present over frames presents and clears them. */
 void nvn_capture_stats_report(double frames);
 /**
