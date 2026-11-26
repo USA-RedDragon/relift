@@ -1041,7 +1041,8 @@ static bool extra_stages(const nvn_pipe_key *k) { return k->mods[2] || k->mods[3
 bool nvn_pipe_stats_on(void)
 {
     const char *e = getenv("RELIFT_PIPE_STATS");
-    return e && *e && *e != '0';
+    /* off is only "0": a list of program keys may begin with a key that starts with 0 */
+    return e && *e && strcmp(e, "0") != 0;
 }
 
 bool nvn_pipe_stats_wants(const char *fs_key)
