@@ -1031,6 +1031,18 @@ uint64_t nvn_pool_spans_held(nvn_span *out, uint32_t cap, uint32_t *n);
 extern void (*nvn_pools_between_hook)(void);
 /** @brief The generation of the imported pools' span list: it changes with every pool added or removed. */
 uint64_t nvn_pool_generation(void);
+/** @brief Counts the pool spans taken away (a subset of nvn_pool_generation's changes). */
+uint64_t nvn_pool_cuts(void);
+/**
+ * @brief The key the kept texture, image and sampler checks are valid for. With RELIFT_NVN_GEN_CUTS=1 it moves only on
+ * what can make a kept positive result false (a registration, a texture, sampler or pool object replaced or freed, a
+ * pool span taken away), not on a pool made.
+ */
+uint64_t nvn_valid_key(void);
+/** @brief Whether RELIFT_NVN_GEN_CUTS is on. */
+bool nvn_gen_cuts_on(void);
+/** @brief Forces RELIFT_NVN_GEN_CUTS on (1) or off (0) over the setting and any A/B, or gives it back (-1), for tests. */
+void nvn_gen_cuts_set(int on);
 /** @brief Whether no pool and no kept import overlaps guest [memory, memory + size). */
 bool nvn_pool_range_fresh(uint64_t memory, uint64_t size);
 

@@ -1626,6 +1626,48 @@ TEST(nvn_a_texture_outlives_its_finalized_pool_object)
     CHECK_EQ(nvn_tex_storage(&d), 0);
 }
 
+/**
+ * @brief With RELIFT_NVN_GEN_CUTS the key kept texture checks are valid for stays when a pool is made where none was
+ * (it only adds storage), and moves when a pool is freed and another made at the same object address over different
+ * storage before the next present, so the textures over the old pool are checked again; a texture id registered
+ * again with the same object and view leaves it, and with another view moves it.
+ */
+TEST(nvn_valid_key_moves_only_on_what_can_make_a_kept_check_false)
+{
+    nvn_gen_cuts_set(1);
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t pool = heap, other = heap + 0x100, tex = heap + 0x800;
+    uint64_t storage = heap + 0x100000, storage2 = heap + 0x200000, storage3 = heap + 0x300000;
+    CHECK(nvn_pool_make(pool, storage, 0x40000, 0x24));
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 8, .height = 8, .depth = 1, .levels = 1, .flags = 1u << 4,
+                       .stride = 32, .swizzle = { 2, 3, 4, 5 }, .pool = pool, .offset = 0x1000 };
+    CHECK(nvn_tex_layout(&d));
+    d.storage = storage + 0x1000;
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    uint64_t k0 = nvn_valid_key();
+    /* a pool made where none was: nothing kept can turn false */
+    CHECK(nvn_pool_make(other, storage3, 0x40000, 0x24));
+    CHECK_EQ(nvn_valid_key(), k0);
+    /* the texture's pool freed and a new pool made at the same address over other storage, in one present */
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool, 0, 0, 0), RET);
+    CHECK(nvn_pool_make(pool, storage2, 0x40000, 0x24));
+    CHECK(nvn_valid_key() != k0);
+    /* a texture id registered again with the same texture object and view: unchanged; with another view: moved */
+    uint64_t texpool = heap + 0x1800, view = heap + 0x1900;
+    memset(t_mem() + view, 0, 16);
+    CHECK_EQ(call(c, nvnh_nvnTexturePoolRegisterTexture, texpool, 7, tex, view), RET);
+    uint64_t k1 = nvn_valid_key();
+    CHECK_EQ(call(c, nvnh_nvnTexturePoolRegisterTexture, texpool, 7, tex, view), RET);
+    CHECK_EQ(nvn_valid_key(), k1);
+    t_mem()[view] = 1;
+    CHECK_EQ(call(c, nvnh_nvnTexturePoolRegisterTexture, texpool, 7, tex, view), RET);
+    CHECK(nvn_valid_key() != k1);
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, other, 0, 0, 0), RET);
+    nvn_gen_cuts_set(-1);
+}
+
 TEST(nvn_pool_mappings_take_a_textures_page_kind)
 {
     rl_ctx *c = t_boot(NULL);

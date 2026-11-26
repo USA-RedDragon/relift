@@ -103,7 +103,9 @@ static struct {
     uint64_t max;
     /** @brief Counts the changes to the spans, for the pool table (nvn_pools.c). */
     uint64_t gen;
-} g_pools = { PTHREAD_RWLOCK_INITIALIZER, NULL, 0, 0, 0, 0 };
+    /** @brief Counts the spans taken away: a span added only makes more addresses resolve. */
+    uint64_t cuts;
+} g_pools = { PTHREAD_RWLOCK_INITIALIZER, NULL, 0, 0, 0, 0, 0 };
 
 uint64_t nvn_pool_spans(nvn_span *out, uint32_t cap, uint32_t *n)
 {
@@ -158,6 +160,8 @@ bool nvn_pool_find_guest(uint64_t guest, uint64_t *memory, uint64_t *size, uint3
 }
 
 uint64_t nvn_pool_generation(void) { return __atomic_load_n(&g_pools.gen, __ATOMIC_ACQUIRE); }
+
+uint64_t nvn_pool_cuts(void) { return __atomic_load_n(&g_pools.cuts, __ATOMIC_ACQUIRE); }
 
 void nvn_pools_hold(void) { pthread_rwlock_rdlock(&g_pools.lock); }
 
@@ -343,6 +347,7 @@ static void pools_remove(uint64_t gpu, uint64_t size, void *buf)
             memmove(&g_pools.v[i], &g_pools.v[i + 1], (g_pools.n - i - 1) * sizeof *g_pools.v);
             g_pools.n--;
             __atomic_add_fetch(&g_pools.gen, 1, __ATOMIC_RELEASE);
+            __atomic_add_fetch(&g_pools.cuts, 1, __ATOMIC_RELEASE);
             break;
         }
     pthread_rwlock_unlock(&g_pools.lock);
