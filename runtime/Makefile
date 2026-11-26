@@ -485,6 +485,8 @@ $(GBX_OBJS): $(BUILD)/obj/%.o: %.c $(GBX_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(GBX_INC) $(CFLAGS) -c $< -o $@
 
+# The alpha-to-coverage test reads measured tables from the source tree, wherever the tests run from.
+$(call obj,guests/switch/vk/tests/test_nvn_a2c.c): CFLAGS += -DA2C_TABLE_DIR='"$(CURDIR)/tools/a2c_gl"'
 $(VK_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(VK_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(VK_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
