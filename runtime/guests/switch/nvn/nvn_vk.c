@@ -5659,7 +5659,38 @@ fail:
     return NULL;
 }
 
-vimg *nvn_vk_image(replay *r, uint64_t tex) { return image_of(r, tex); }
+/**
+ * @brief RELIFT_NVN_IMAGE_MEMO=1: the host image a texture object found last, kept with the image list's epoch and the
+ * valid generation (registrations, objects made or freed, the pools). While both stand the same texture has the same
+ * descriptor, storage and image, so a bind skips the descriptor copy, the storage lookup and the image search; the
+ * image is still brought up to date with what the GPU wrote over it (sync_alias), as every read of an image is.
+ */
+#define IMAGE_MEMO 1024u
+static struct {
+    uint64_t tex, epoch, gen;
+    vimg *v;
+} image_memo[IMAGE_MEMO];
+
+vimg *nvn_vk_image(replay *r, uint64_t tex)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    if (!nvn_flag("RELIFT_NVN_IMAGE_MEMO", &on, &is_ab))
+        return image_of(r, tex);
+    nvn_vk_retire_images();
+    uint64_t gen = __atomic_load_n(&nvn_valid_gen, __ATOMIC_ACQUIRE) * 0x9E3779B97F4A7C15ull ^ nvn_pool_generation();
+    uint32_t k = (uint32_t)((tex >> 4) * 0x9E3779B97F4A7C15ull >> 54);
+    if (image_memo[k].tex == tex && image_memo[k].epoch == g.image_epoch && image_memo[k].gen == gen)
+        return sync_alias(r, image_memo[k].v);
+    vimg *v = image_of(r, tex);
+    if (v) {
+        image_memo[k].tex = tex;
+        image_memo[k].epoch = g.image_epoch;
+        image_memo[k].gen = gen;
+        image_memo[k].v = v;
+    }
+    return v;
+}
 
 bool nvn_vk_fill_plain(replay *r, vimg *v) { return nvn_vk_sample_bits(&v->d) == VK_SAMPLE_COUNT_1_BIT && upload_body(r, v); }
 
