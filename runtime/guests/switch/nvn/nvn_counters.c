@@ -102,6 +102,8 @@ static struct rslot {
 /** @brief What the slots share: the reports thread, its lock, and guest memory. */
 static struct {
     bool failed, started;
+    /** @brief Test seam: the reports thread leaves queued completions alone (a wait still completes them). */
+    bool hold;
     pthread_mutex_t mu;
     pthread_cond_t cv;
     pthread_t thread;
@@ -264,7 +266,7 @@ static void *reports_main(void *arg)
     pthread_mutex_lock(&rq.mu);
     for (;;) {
         int s = -1;
-        for (uint32_t i = 0; i < NVN_SLOTS; i++)
+        for (uint32_t i = 0; i < NVN_SLOTS && !rq.hold; i++)
             if (rps[i].queued && !rps[i].claimed && rps[i].n && rps[i].value &&
                 (s < 0 || rps[i].value < rps[s].value))
                 s = (int)i;
@@ -336,6 +338,9 @@ static void add_event(event e)
     VK(vkCmdWriteTimestamp)(g.cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, rps[rec].pool, rps[rec].n);
     e.slot = qs[rec].pending;
     rps[rec].ev[rps[rec].n++] = e;
+    /* A later report over the address of the last device predicate's counter: that predicate no longer holds. */
+    if (e.report && cdev.last.valid && e.addr < cdev.last.at + 8 && cdev.last.at < e.addr + 16)
+        cdev.last.valid = false;
 }
 
 /** @brief Submits what the queue recorded and waits for it: the completion adds the finished draws' queries. */
@@ -845,6 +850,19 @@ bool nvn_counters_cond_gpu(uint64_t at, uint64_t other, bool equal, VkBuffer *bu
     uint32_t from = 0, to = 0;
     bool ok = i >= 0 && !overlap && s->ev[i].type == 1 && s->ev[i].valid;
     nvn_counters_cond_why = i < 0 ? 2 : overlap ? 3 : 4;
+    /* The report went with a batch still in flight, whose predicate was made while it was recorded: no later report
+     * covers the address (add_event would have dropped it), and its entry is reused only after that batch's
+     * completion, so the predicate still holds. */
+    bool held = i < 0 && !overlap && cdev.last.valid && cdev.last.slot != rec && cdev.last.at == at &&
+                cdev.last.other == other && cdev.last.equal == equal && rps[cdev.last.slot].queued &&
+                !rps[cdev.last.slot].done && !rps[cdev.last.slot].claimed;
+    if (held) {
+        pthread_mutex_unlock(&rq.mu);
+        nvn_counters_cond_why = 0;
+        *buf = cdev.buf;
+        *off = (uint64_t)cdev.last.entry * COND_BYTES;
+        return true;
+    }
     if (ok) {
         nvn_counters_cond_why = 5;
         const event *e = &s->ev[i];
@@ -978,6 +996,36 @@ int nvn_counters_cond_gpu_exact_check(uint8_t *mem, uint64_t addr)
         if (nvn_counters_cond_word(off) != want)
             rc = 5 + (int)mode;
     }
+    /* A predicate made while batch N was recorded holds for a draw in batch N+1 while N is on the device (no wait);
+     * a newer report over the same address, in a batch that went too, drops it (the draw waits). */
+    pthread_mutex_lock(&rq.mu);
+    rq.hold = true;
+    pthread_mutex_unlock(&rq.mu);
+    bool run = false;
+    uint64_t at = addr + 32;
+    rl_st64(mem, at + 16, 0);
+    st.render_mode = NVN_RENDER_IF_EQUAL;
+    st.render_addr = at;
+    if (!rc && (!nvn_vk_begin(&r) || nvn_counters_reset(&r, 1) != RL_OK ||
+                nvn_counters_begin(&st, false, false) == UINT32_MAX || nvn_counters_report(&r, 1, at) != RL_OK))
+        rc = 20;
+    if (!rc && (nvn_draw_render_enabled_gpu(&r, &run) != RL_OK || !run || !st.cond_buf))
+        rc = 21;
+    uint64_t off = st.cond_off;
+    if (!rc && (!nvn_vk_submit(&r) || !nvn_vk_begin(&r)))
+        rc = 22;
+    if (!rc && (nvn_draw_render_enabled_gpu(&r, &run) != RL_OK || !run || !st.cond_buf || st.cond_off != off ||
+                !nvn_counters_report_due(at, 16)))
+        rc = 23;
+    if (!rc && (nvn_counters_reset(&r, 1) != RL_OK || nvn_counters_begin(&st, false, false) == UINT32_MAX ||
+                nvn_counters_report(&r, 1, at) != RL_OK || !nvn_vk_submit(&r) || !nvn_vk_begin(&r)))
+        rc = 24;
+    if (!rc && (nvn_draw_render_enabled_gpu(&r, &run) != RL_OK || st.cond_buf || nvn_counters_report_due(at, 16)))
+        rc = 25;
+    pthread_mutex_lock(&rq.mu);
+    rq.hold = false;
+    pthread_cond_broadcast(&rq.cv);
+    pthread_mutex_unlock(&rq.mu);
     st.cond_buf = NULL;
     if (!nvn_vk_settle() && !rc)
         rc = 9;
