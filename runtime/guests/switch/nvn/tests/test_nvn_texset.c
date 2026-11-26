@@ -903,6 +903,77 @@ TEST(nvn_a_target_drawn_over_from_its_start_is_never_written_back_by_an_alias_sy
     nvn_vk_dead_targets_force(0);
 }
 
+/**
+ * @brief One arm of the single-fill test: an 8x8 texture v over bytes of a pattern, a 4x4 target a then a 2x2 target b
+ * over its start cleared to two colors, then v read (it takes both through the guest bytes) and written back over
+ * its storage. Puts v's bytes after that in out and returns the uploads the read made; -1 when the setup failed.
+ */
+static int one_fill_arm(replay *r, uint8_t *mem, uint64_t offset, uint64_t tex0, uint8_t *out, uint64_t *size)
+{
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 8, .height = 8, .depth = 1, .levels = 1, .pool = 0x100,
+                       .offset = offset };
+    nvn_tex_desc a = d, b = d;
+    a.width = a.height = 4;
+    b.width = b.height = 2;
+    if (!nvn_tex_layout(&d) || !nvn_tex_layout(&a) || !nvn_tex_layout(&b))
+        return -1;
+    for (uint64_t i = 0; i < d.size; i++)
+        mem[offset + i] = (uint8_t)(i * 7 + 3);
+    if (!nvn_texture_record(tex0, &d, NULL) || !nvn_texture_record(tex0 + 0x100, &a, NULL) ||
+        !nvn_texture_record(tex0 + 0x200, &b, NULL))
+        return -1;
+    vimg *vv = nvn_vk_image(r, tex0), *va = nvn_vk_image(r, tex0 + 0x100), *vb = nvn_vk_image(r, tex0 + 0x200);
+    if (!vv || !va || !vb)
+        return -1;
+    static const uint8_t ca[16] = { 0x10, 0x20, 0x30, 0x40 }, cb[16] = { 0xc0, 0xb0, 0xa0, 0x90 };
+    if (nvn_vk_clear_image(r, va, 0, 0, 1, (VkRect2D){ { 0, 0 }, { 4, 4 } }, ca, "test") != RL_OK ||
+        nvn_vk_clear_image(r, vb, 0, 0, 1, (VkRect2D){ { 0, 0 }, { 2, 2 } }, cb, "test") != RL_OK)
+        return -1;
+    uint64_t up0 = nvn_vk_uploads();
+    if (nvn_vk_image(r, tex0) != vv)
+        return -1;
+    int ups = (int)(nvn_vk_uploads() - up0);
+    nvn_vk_written(vv);
+    if (nvn_vk_reading_buffer(r, vv->storage, d.size) != RL_OK || !nvn_vk_flush(r))
+        return -1;
+    memcpy(out, mem + offset, d.size);
+    *size = d.size;
+    return ups;
+}
+
+TEST(nvn_an_alias_sync_through_guest_bytes_fills_once_with_the_same_texels)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    if (!hos.vm.host_page) {
+        hos.vm.host_page = 4096;
+        hos.vm.size = 0x10000;
+    }
+    static rl_ctx c;
+    static uint8_t mem[0x10000];
+    nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    static replay r;
+    memset(&r, 0, sizeof r);
+    r.c = &c;
+    r.mem = mem;
+    r.st = &st;
+    CHECK(nvn_pool_make(0x100, 0, 0x10000, 0x2a1));
+    nvn_vk_dead_targets_force(0);
+    static uint8_t off_bytes[4096], on_bytes[4096];
+    uint64_t off_size = 0, on_size = 0;
+    nvn_vk_alias_one_upload_force(0);
+    CHECK_EQ(one_fill_arm(&r, mem, 0x3000, 0x3000, off_bytes, &off_size), 2);
+    nvn_vk_alias_one_upload_force(1);
+    CHECK_EQ(one_fill_arm(&r, mem, 0xa000, 0x4000, on_bytes, &on_size), 1);
+    nvn_vk_alias_one_upload_force(0);
+    CHECK_EQ(on_size, off_size);
+    CHECK(off_size && !memcmp(off_bytes, on_bytes, off_size));
+    /* both clears reached v: a's color past b's texels, b's at the start */
+    CHECK(memchr(on_bytes, 0x10, off_size) && memchr(on_bytes, 0xc0, off_size));
+}
+
 TEST(nvn_a_texture_finds_its_host_image_among_many_by_storage_and_shape)
 {
     nvn_probes probes;

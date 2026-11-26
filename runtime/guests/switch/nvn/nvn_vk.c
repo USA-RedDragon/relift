@@ -5298,10 +5298,40 @@ static bool target_dead(replay *r, vimg *u)
     return covered * 8 >= hi - lo;
 }
 
+/** @brief RELIFT_NVN_ALIAS_ONE_UPLOAD; -1 until read. */
+static int one_upload_on = -1;
+static int8_t one_upload_ab = -1;
+
+void nvn_vk_alias_one_upload_force(int on) { one_upload_on = on; }
+
+/**
+ * @brief RELIFT_NVN_ALIAS_ONE_UPLOAD=1: a sync that takes several images through the guest bytes writes each back
+ * in turn and fills v from the bytes once, after the last (or before an image copy step), instead of after each:
+ * every fill takes v's whole storage, so only the last one's texels were kept anyway.
+ */
+static bool one_upload(void) { return nvn_flag("RELIFT_NVN_ALIAS_ONE_UPLOAD", &one_upload_on, &one_upload_ab); }
+
+/** @brief Fills v from its guest bytes for an alias sync whose fill was put off; false with the game stopped. */
+static bool alias_fill(replay *r, vimg *v, const vimg *src)
+{
+    moving_for_alias = true;
+    bool ok = upload(r, v);
+    moving_for_alias = false;
+    if (!ok)
+        nvn_vk_stop(r,
+                    "texture storage 0x%llx (format %u, %ux%u) was written as format %u, %ux%u, which cannot "
+                    "be read back into the guest's layout",
+                    (unsigned long long)v->storage, v->d.format, v->d.width, v->d.height, src->d.format,
+                    src->d.width, src->d.height);
+    return ok;
+}
+
 static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
 {
     if (v->alias_epoch != g.image_epoch && !list_aliases(r, v))
         return NULL;
+    const vimg *unfilled = NULL;
+    bool once = one_upload();
     for (;;) {
         vimg *src = NULL;
         for (uint32_t i = 0; i < v->naliases; i++) {
@@ -5310,8 +5340,11 @@ static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
                 !cpu_superseded(u))
                 src = u;
         }
-        if (!src)
+        if (!src) {
+            if (unfilled && !alias_fill(r, v, unfilled))
+                return NULL;
             return v;
+        }
         if (target_dead(r, src)) {
             if (nvn_flash_on())
                 nvn_trace_note("sync_step", "\"to\":\"0x%llx\",\"to_format\":%u,\"from\":\"0x%llx\",\"from_format\":%u,"
@@ -5334,8 +5367,14 @@ static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
                        (unsigned long long)v->storage, v->d.format, v->d.width, v->d.height,
                        (unsigned long long)(g.presents - src->drawn_present), src->d.format, src->d.width, src->d.height);
         }
-        if (src->sync_pending && !sync_alias(r, src))
-            return NULL;
+        if (src->sync_pending) {
+            /* src's own sync may take v's bytes: v is filled first, as each step used to leave it. */
+            if (unfilled && !alias_fill(r, v, unfilled))
+                return NULL;
+            unfilled = NULL;
+            if (!sync_alias(r, src))
+                return NULL;
+        }
         if (nvn_flash_on())
             nvn_trace_note("sync_step",
                            "\"to\":\"0x%llx\",\"to_format\":%u,\"to_w\":%u,\"to_h\":%u,\"to_written\":%llu,\"since\":%llu,"
@@ -5349,6 +5388,9 @@ static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
         image_watch(v, src->storage == v->storage && same_rows(&src->d, &v->d) && copy_keeps_bytes(src, v) ? "alias copy" : "alias via guest bytes",
                     src);
         if (src->storage == v->storage && same_rows(&src->d, &v->d) && copy_keeps_bytes(src, v)) {
+            if (unfilled && !alias_fill(r, v, unfilled))
+                return NULL;
+            unfilled = NULL;
             uint32_t h = src->d.height < v->d.height ? src->d.height : v->d.height;
             nvn_vk_begin(r);
             nvn_vk_barrier(g.cb);
@@ -5366,8 +5408,10 @@ static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
         } else {
             alias_pair_count(src, v);
             moving_for_alias = true;
-            bool moved = write_back(r, src) && upload(r, v);
+            bool moved = write_back(r, src) && (once || upload(r, v));
             moving_for_alias = false;
+            if (moved && once)
+                unfilled = src;
             if (!moved) {
                 nvn_vk_stop(r,
                             "texture storage 0x%llx (format %u, %ux%u) was written as format %u, %ux%u, which cannot "

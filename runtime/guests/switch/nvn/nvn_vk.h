@@ -876,6 +876,8 @@ uint64_t nvn_trace_cmds(void);
 void nvn_trace_note(const char *kind, const char *fmt, ...) RL_PRINTF(2, 3);
 /** @brief Sets RELIFT_NVN_DEAD_TARGETS as if read from the environment (1 on, 0 off), for tests. */
 void nvn_vk_dead_targets_force(int on);
+/** @brief Sets RELIFT_NVN_ALIAS_ONE_UPLOAD as if read from the environment (1 on, 0 off), for tests. */
+void nvn_vk_alias_one_upload_force(int on);
 /** @brief Writes the ring's lines of the present drawn under frame number frame to path; false when the ring no longer has them. */
 bool nvn_trace_ring_write(uint64_t frame, const char *path);
 /** @brief The levels and layers of an image's host image (nvn_vk.c). */
