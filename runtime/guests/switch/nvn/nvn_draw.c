@@ -95,6 +95,55 @@ static void memrep_anywhere(const nvn_module *m)
  */
 #define FIXED_STAGES                                                                                                   \
     (VK_SHADER_STAGE_ALL_GRAPHICS | (g.draw_mesh_tasks ? VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT : 0))
+/**
+ * @brief Whether the global stores of the programs that make batches write anywhere can reach program code: the guest
+ * range [lowest base, highest base + 4 GiB) of the 64-bit words of their c[0] tables (a base plus a 32-bit offset,
+ * the form their stores take) against the code read while such a batch is pending. Logged per present.
+ */
+static struct {
+    uint64_t lo, hi, code_lo, code_hi, code_reads, reach;
+} rch = { UINT64_MAX, 0, UINT64_MAX, 0, 0, 0 };
+
+static void reach_note(const uint8_t *c0, const nvn_gfx *st)
+{
+    (void)st;
+    for (uint32_t off = 0x20; off + 8 <= 0xb0; off += 8) {
+        uint64_t a = rl_ld64(c0, off);
+        if (!a || !nvn_gpu_mapped(a, 1))
+            continue;
+        uint64_t g = nvn_gpu_guest(a);
+        if (g < rch.lo)
+            rch.lo = g;
+        if (g > rch.hi)
+            rch.hi = g;
+    }
+}
+
+static void reach_code(uint64_t code, uint64_t len)
+{
+    rch.code_reads++;
+    if (code < rch.code_lo)
+        rch.code_lo = code;
+    if (code + len > rch.code_hi)
+        rch.code_hi = code + len;
+    if (rch.lo != UINT64_MAX && code + len > rch.lo && code < rch.hi + (4ull << 30))
+        rch.reach++;
+}
+
+void nvn_draw_reach_report(double frames)
+{
+    if (!rch.code_reads)
+        return;
+    rl_log(RL_LOG_INFO, "nvn",
+           "program code reads behind a write-anywhere batch: %.1f per present, code 0x%llx..0x%llx; storing bases "
+           "0x%llx..0x%llx (+4 GiB reach); %.1f per present within reach",
+           (double)rch.code_reads / frames, (unsigned long long)rch.code_lo, (unsigned long long)rch.code_hi,
+           (unsigned long long)rch.lo, (unsigned long long)rch.hi, (double)rch.reach / frames);
+    rch.code_reads = rch.reach = 0;
+    rch.code_lo = UINT64_MAX;
+    rch.code_hi = 0;
+}
+
 /** @brief RELIFT_NVN_MESH_WRITE_ALL=1: a mesh pass with any guest store may write anywhere (the path before). */
 static bool mesh_write_all(void)
 {
@@ -234,6 +283,7 @@ static module *module_of(replay *r, uint64_t code, int stage)
         return NULL;
     }
     if (nvn_vk_pending_write(code, len)) {
+        reach_code(code, len);
         if (!nvn_vk_reading_guest(code, len) || !nvn_shader_key(r->mem, code, key, &len)) {
             nvn_vk_stop(r, "the program at 0x%llx has no end", (unsigned long long)code);
             return NULL;
@@ -3795,6 +3845,8 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
                            "compute program %s has a driver table of %u, %u, %u and %u entries ending at 0x%x, with "
                            "constants pushed in slots 0x%x",
                            m->key, nubo, nssbo, ntex, nimg, end, st->push_used[NVN_STAGE_COMPUTE]);
+    if (m->global_store)
+        reach_note(c0, st);
     for (uint32_t i = 0; i < nssbo; i++)
         if ((uint32_t)st->storage[i].size && !nvn_gpu_mapped(st->storage[i].addr, (uint32_t)st->storage[i].size)) {
             char where[512];
