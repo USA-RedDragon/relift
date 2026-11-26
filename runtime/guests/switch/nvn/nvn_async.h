@@ -20,6 +20,16 @@ void nvn_async_drain(void);
 uint64_t nvn_async_drain_ns(void);
 /** @brief RELIFT_NVN_DRAIN=narrow (default off): nvnMemoryPoolInitialize and nvnTextureInitialize drain the worker only when the new object could be seen by queued replay. */
 bool nvn_async_narrow_drains(void);
+/**
+ * @brief RELIFT_NVN_DRAIN_STATS=1: every proc that drains the worker is counted, with or without the worker: its calls,
+ * the calls that found work pending and the time they waited. The census of what a render thread with no drains must
+ * turn into jobs or answer on the game's thread.
+ */
+bool nvn_drain_stats_on(void);
+/** @brief Counts one call of the draining proc name (slot: its registry index, -1 at first), or one drain of waited ns. */
+void nvn_drain_count(const char *name, int *slot, int64_t waited, bool drained);
+/** @brief Logs the draining procs by calls per present over frames presents and clears the counts. */
+void nvn_drain_stats_report(double frames);
 /** @brief Whether the calling thread is the worker. */
 bool nvn_async_on_worker(void);
 /** @brief Items posted and not finished. */
