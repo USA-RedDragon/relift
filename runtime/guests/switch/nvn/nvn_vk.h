@@ -1493,6 +1493,12 @@ void nvn_cond_end(const nvn_gfx *st);
  * predicate word's buffer and offset; false when the report is not of that form or the device cannot.
  */
 bool nvn_counters_cond_gpu(uint64_t at, uint64_t other, bool equal, VkBuffer *buf, uint64_t *off);
+/**
+ * @brief Why the last nvn_counters_cond_gpu declined: 1 no device support, 2 no report at the address in the batch
+ * being recorded, 3 another report overlaps it, 4 not a valid samples-passed report, 5 its reset not in the batch or
+ * its query slots of other queues (or too many), 6 the ring is full; 0 when it decided.
+ */
+extern int nvn_counters_cond_why;
 /** @brief The predicate word at off as the device last wrote it (host-visible ring), for the check mode. */
 uint32_t nvn_counters_cond_word(uint64_t off);
 /**

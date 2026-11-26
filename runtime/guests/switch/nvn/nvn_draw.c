@@ -2336,6 +2336,9 @@ static struct {
 /** @brief Device-decided conditions per present, and check mode's comparisons with the waiting path. */
 static struct {
     uint64_t gpu, checked, mismatched;
+    /** @brief Waits left: by the caller that cannot gate on the device, the other word not known, and by
+     * nvn_counters_cond_why. */
+    uint64_t cpu_caller, other_unknown, why[8];
 } cgs;
 
 bool nvn_draw_cond_known_on(void)
@@ -2392,11 +2395,17 @@ static void cond_wait_note(const uint8_t *mem, uint64_t at, bool due)
 
 void nvn_draw_cond_report(double frames)
 {
-    if (frames > 0 && cgs.gpu) {
+    if (frames > 0 && (cgs.gpu || cgs.cpu_caller || cgs.other_unknown)) {
         rl_log(RL_LOG_INFO, "nvn",
-               "conditional render on the device: %.1f per present; checked %llu, %llu mismatched the waiting path",
-               cgs.gpu / frames, (unsigned long long)cgs.checked, (unsigned long long)cgs.mismatched);
-        cgs.gpu = 0;
+               "conditional render on the device: %.1f per present; checked %llu, %llu mismatched the waiting path; "
+               "left waiting per present: caller cannot gate %.1f, other word unknown %.1f, declined: no support "
+               "%.1f, report not in the batch recorded %.1f, overlap %.1f, not samples passed %.1f, reset or slots "
+               "%.1f, ring full %.1f",
+               cgs.gpu / frames, (unsigned long long)cgs.checked, (unsigned long long)cgs.mismatched,
+               cgs.cpu_caller / frames, cgs.other_unknown / frames, cgs.why[1] / frames, cgs.why[2] / frames,
+               cgs.why[3] / frames, cgs.why[4] / frames, cgs.why[5] / frames, cgs.why[6] / frames);
+        cgs.gpu = cgs.cpu_caller = cgs.other_unknown = 0;
+        memset(cgs.why, 0, sizeof cgs.why);
     }
     if ((!cw.n && !cw.known) || frames <= 0)
         return;
@@ -2484,6 +2493,8 @@ static int render_enabled(replay *r, bool *run, bool gpu)
             cw.known++;
     }
     int mode = due && !known && gpu ? cond_gpu_mode() : 0;
+    if (due && !known && !gpu)
+        cgs.cpu_caller++;
     if (mode) {
         /* The second counter known (a pending report of known value, or memory nothing pending writes) and the first
          * a samples-passed report pending in this batch: the device decides, in stream order, with no wait. */
@@ -2494,7 +2505,12 @@ static int render_enabled(replay *r, bool *run, bool gpu)
             other = rl_ld64(p, 16);
         VkBuffer pb = NULL;
         uint64_t po = 0;
-        if (ok && nvn_counters_cond_gpu(at, other, st->render_mode == NVN_RENDER_IF_EQUAL, &pb, &po)) {
+        bool dec = ok && nvn_counters_cond_gpu(at, other, st->render_mode == NVN_RENDER_IF_EQUAL, &pb, &po);
+        if (!ok)
+            cgs.other_unknown++;
+        else if (!dec)
+            cgs.why[nvn_counters_cond_why & 7]++;
+        if (dec) {
             cgs.gpu++;
             if (mode != 2) {
                 st->cond_buf = pb;
@@ -3092,7 +3108,9 @@ static int draw_mesh_native(replay *r, module *const *mods, pipe_key *k, uint32_
         nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, NVN_TRACE_SET, 1, &d.tset);
     nvn_cmd_push(d.layout, FIXED_STAGES, sizeof fp, &fp);
     dynamic_state(r, area);
+    nvn_cond_begin(st);
     g.draw_mesh_tasks(g.cb, count, 1, 1);
+    nvn_cond_end(st);
     nvn_counters_end(counted);
     nvn_vk_end_rendering();
     if (traced) {
@@ -3281,7 +3299,7 @@ static int draw_mesh(replay *r, uint32_t first, uint32_t count)
 {
     nvn_gfx *st = r->st;
     bool run;
-    int rc = nvn_draw_render_enabled(r, &run);
+    int rc = nvn_draw_render_enabled_gpu(r, &run);
     if (rc != RL_OK || !run || !count)
         return rc;
     if (!nvn_geometry_mode_draws(st->geometry_mode, true))
@@ -3337,6 +3355,9 @@ static int draw_mesh(replay *r, uint32_t first, uint32_t count)
                                mods[1]->key);
         rc = draw_mesh_native(r, mods, &k, first, count);
     } else {
+        /* The compute back end runs passes before its draw; only the native draw is gated on the device. */
+        if (st->cond_buf && ((rc = nvn_draw_render_enabled(r, &run)) != RL_OK || !run))
+            return rc;
         rc = draw_mesh_compute(r, mods, &k, &mi, task ? &ti : NULL, first, count);
     }
     if (rc == RL_OK)
@@ -3359,7 +3380,7 @@ static int draw_mesh(replay *r, uint32_t first, uint32_t count)
 static int draw_mesh_indirect(replay *r, uint64_t indirect, uint64_t count_addr, uint32_t max, uint32_t stride)
 {
     bool run;
-    int rc = nvn_draw_render_enabled(r, &run);
+    int rc = nvn_draw_render_enabled_gpu(r, &run);
     if (rc != RL_OK || !run)
         return rc;
     /* The records and the count are read now: the device work that wrote them must have finished, nothing else need. */
