@@ -4377,6 +4377,11 @@ static bool gpu_moves(void)
 /** @brief Image uploads from guest bytes since the start (nvn_vk_uploads). */
 static uint64_t uploads_total;
 
+/** @brief The path the last write-back or upload took (gpu, cpu or other), for the RELIFT_NVN_FLASH trace. */
+static const char *move_path = "other";
+/** @brief Whether the write-back or upload being made is for an alias sync (sync_from), for the CPU move table. */
+static bool moving_for_alias;
+
 uint64_t nvn_vk_uploads(void) { return __atomic_load_n(&uploads_total, __ATOMIC_RELAXED); }
 
 static void image_watch(const vimg *v, const char *how, const vimg *from);
@@ -4435,6 +4440,7 @@ static bool upload(replay *r, vimg *v)
     int64_t t0 = now_ns();
     if (g_recording && !open_pass.open)
         nvn_gpuprof_mark_kinds();
+    move_path = "other";
     bool ok = upload_body(r, v);
     if (ok && g_recording && !open_pass.open)
         nvn_gpuprof_mark("upload");
@@ -4443,9 +4449,10 @@ static bool upload(replay *r, vimg *v)
     ppc.upload_bytes += v->d.size;
     rl_gpumem_count(RL_GPUMEM_UPLOAD_BYTES, v->d.size);
     if (ok && nvn_flash_on()) {
-        nvn_trace_note("upload", "\"storage\":\"0x%llx\",\"format\":%u,\"width\":%u,\"height\":%u,\"size\":%llu,\"hash\":\"%016llx\"",
+        nvn_trace_note("upload", "\"storage\":\"0x%llx\",\"format\":%u,\"width\":%u,\"height\":%u,\"size\":%llu,\"hash\":\"%016llx\",\"path\":\"%s\",\"alias\":%d,\"written\":%llu",
                        (unsigned long long)v->storage, v->d.format, v->d.width, v->d.height,
-                       (unsigned long long)v->d.size, (unsigned long long)bytes_hash(r->mem + v->storage, v->d.size));
+                       (unsigned long long)v->d.size, (unsigned long long)bytes_hash(r->mem + v->storage, v->d.size),
+                       move_path, (int)moving_for_alias, (unsigned long long)v->written);
         nvn_flash_wrote(v, 0, 0);
         nvn_flash_thumbs(r, "upload");
     }
@@ -4502,8 +4509,10 @@ static bool upload_body(replay *r, vimg *v)
     uint32_t bpb, bw, bh;
     if (!nvn_tex_format(d->format, &bpb, &bw, &bh))
         return false;
+    move_path = "gpu";
     if (gpu_moves() && (nvn_untile_move(r, v, false) || nvn_untile_upload_packed(r, v)))
         return true;
+    move_path = "cpu";
     cpu_move_count(v, false, !mirrored && nvn_vk_unsettled(v->storage, d->size));
     if (!mirrored && !nvn_vk_reading_guest(v->storage, d->size))
         return false;
@@ -4695,9 +4704,6 @@ static uint64_t gap_syncs;
 static vimg *sync_alias(replay *r, vimg *v);
 static bool cpu_superseded(vimg *u);
 
-/** @brief Whether the write-back or upload being made is for an alias sync (sync_from), for the CPU move table. */
-static bool moving_for_alias;
-
 /**
  * @brief The moves of texels between guest bytes and host images made on the CPU, by direction, asker, the reason the
  * GPU move refused, format and size; waited: the CPU waited for the device first. Reported with the alias pairs.
@@ -4744,6 +4750,7 @@ static bool write_back(replay *r, vimg *u)
         wb_msaa++;
     if (g_recording && !open_pass.open)
         nvn_gpuprof_mark_kinds();
+    move_path = "other";
     bool ok = write_back_body(r, u);
     /* a CPU copy opened an armed image's pages (wb_open): armed again, so a later CPU write is seen */
     if (u->wb_opened) {
@@ -4755,8 +4762,9 @@ static bool write_back(replay *r, vimg *u)
     if (ok)
         nvn_vk_wb_note(u);
     if (nvn_flash_on())
-        nvn_trace_note("write_back", "\"storage\":\"0x%llx\",\"format\":%u,\"width\":%u,\"height\":%u,\"ok\":%d",
-                       (unsigned long long)u->storage, u->d.format, u->d.width, u->d.height, (int)ok);
+        nvn_trace_note("write_back", "\"storage\":\"0x%llx\",\"format\":%u,\"width\":%u,\"height\":%u,\"ok\":%d,\"path\":\"%s\",\"alias\":%d,\"written\":%llu,\"size\":%llu",
+                       (unsigned long long)u->storage, u->d.format, u->d.width, u->d.height, (int)ok, move_path,
+                       (int)moving_for_alias, (unsigned long long)u->written, (unsigned long long)u->d.size);
     ppc.wb_ns += (uint64_t)(now_ns() - t0);
     ppc.wbs++;
     return ok;
@@ -4788,6 +4796,7 @@ static bool write_back_body(replay *r, vimg *u)
         return nvn_msaa_write_back(r, u);
     }
     if (gpu_moves() && nvn_untile_move(r, u, true)) {
+        move_path = "gpu";
         /* The move's write range is noted (nvn_untile_move), so a CPU read of the bytes waits for it
          * (nvn_vk_reading_guest) and GPU work recorded later runs after it; only a mirrored pool, whose bytes reach
          * guest memory by a readback at the wait, is waited for now. */
@@ -4808,6 +4817,7 @@ static bool write_back_body(replay *r, vimg *u)
         total += (uint64_t)((w + bw - 1) / bw) * ((h + bh - 1) / bh) * bpb * rr.layerCount * depth_of(d, l);
     }
     cpu_move_count(u, true, true);
+    move_path = "cpu";
     staging s;
     if (!nvn_vk_readback_new(&s, total))
         return false;
@@ -5250,6 +5260,16 @@ static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
         }
         if (src->sync_pending && !sync_alias(r, src))
             return NULL;
+        if (nvn_flash_on())
+            nvn_trace_note("sync_step",
+                           "\"to\":\"0x%llx\",\"to_format\":%u,\"to_w\":%u,\"to_h\":%u,\"to_written\":%llu,\"since\":%llu,"
+                           "\"deferred\":%d,\"from\":\"0x%llx\",\"from_format\":%u,\"from_w\":%u,\"from_h\":%u,"
+                           "\"from_written\":%llu,\"from_wb_current\":%d,\"path\":\"%s\"",
+                           (unsigned long long)v->storage, v->d.format, v->d.width, v->d.height,
+                           (unsigned long long)v->written, (unsigned long long)since, (int)deferred,
+                           (unsigned long long)src->storage, src->d.format, src->d.width, src->d.height,
+                           (unsigned long long)src->written, (int)nvn_vk_wb_current(src),
+                           src->storage == v->storage && same_rows(&src->d, &v->d) && copy_keeps_bytes(src, v) ? "copy" : "guest");
         image_watch(v, src->storage == v->storage && same_rows(&src->d, &v->d) && copy_keeps_bytes(src, v) ? "alias copy" : "alias via guest bytes",
                     src);
         if (src->storage == v->storage && same_rows(&src->d, &v->d) && copy_keeps_bytes(src, v)) {
