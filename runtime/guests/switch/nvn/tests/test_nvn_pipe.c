@@ -171,6 +171,25 @@ static void make_key(nvn_pipe_key *k, VkShaderModule vs, VkShaderModule fs, VkFo
     k->depth_func = VK_COMPARE_OP_ALWAYS;
 }
 
+TEST(nvn_pipe_stats_take_a_key_list_that_starts_with_zero)
+{
+    const char *was = getenv("RELIFT_PIPE_STATS");
+    char keep[256];
+    snprintf(keep, sizeof keep, "%s", was ? was : "");
+    setenv("RELIFT_PIPE_STATS", "0a397aa0,b144ae36", 1);
+    CHECK(nvn_pipe_stats_on());
+    CHECK(nvn_pipe_stats_wants("0a397aa07de8d966"));
+    CHECK(nvn_pipe_stats_wants("b144ae36efc31d31"));
+    CHECK(!nvn_pipe_stats_wants("bbd1af764dc28160"));
+    setenv("RELIFT_PIPE_STATS", "0", 1);
+    CHECK(!nvn_pipe_stats_on());
+    CHECK(!nvn_pipe_stats_wants("0a397aa07de8d966"));
+    if (was)
+        setenv("RELIFT_PIPE_STATS", keep, 1);
+    else
+        unsetenv("RELIFT_PIPE_STATS");
+}
+
 TEST(nvn_spec_sort_orders_by_id_and_repacks_the_data)
 {
     VkSpecializationMapEntry map[4] = { { 9, 0, 4 }, { 2, 4, 4 }, { 9, 8, 4 }, { 5, 12, 4 } };
