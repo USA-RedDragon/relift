@@ -107,6 +107,13 @@ pub struct HostProfile {
     pub int64_atomics_image: bool,
     /// `shaderBufferFloat32AtomicAdd`.
     pub float32_atomic_add: bool,
+    /// The device's float atomic add on storage buffers rounds to nearest
+    /// even and flushes subnormal inputs and results to a zero of the same
+    /// sign, as SM86's `RED.ADD.F32.FTZ.RN` does (NVIDIA's proprietary
+    /// driver: its float atomics are that instruction). The translation then
+    /// uses `OpAtomicFAddEXT` for it instead of a compare-exchange loop, which
+    /// serializes on a contended word.
+    pub float32_atomic_add_ftz: bool,
     /// Denormal behavior without an execution mode.
     pub denorm: Denorm,
     /// A device that flushes as SM86 `.FTZ` does except for what a probe
@@ -246,6 +253,7 @@ impl HostProfile {
             int64_atomics_shared: true,
             int64_atomics_image: true,
             float32_atomic_add: true,
+            float32_atomic_add_ftz: true,
             denorm: Denorm::Flush,
             flush_fix: None,
             denorm_preserve_mode: false,
@@ -301,6 +309,7 @@ impl HostProfile {
             coop_hmma: false,
             max_workgroup_size: [1024, 1024, 1024],
             subgroup_sizes: (32, 64),
+            float32_atomic_add_ftz: false,
             ..HostProfile::nvidia()
         }
     }
@@ -332,6 +341,7 @@ impl HostProfile {
             coop_hmma: false,
             max_workgroup_size: [1024, 1024, 1024],
             subgroup_sizes: (32, 64),
+            float32_atomic_add_ftz: false,
             ..HostProfile::nvidia()
         }
     }
@@ -366,6 +376,7 @@ impl HostProfile {
             coop_hmma: false,
             max_workgroup_size: [1024, 1024, 1024],
             subgroup_sizes: (8, 32),
+            float32_atomic_add_ftz: false,
             ..HostProfile::nvidia()
         }
     }
@@ -399,6 +410,7 @@ impl HostProfile {
             max_workgroup_size: [1024, 1024, 1024],
             subgroup_sizes: (4, 32),
             compute_subgroup: None,
+            float32_atomic_add_ftz: false,
             ..HostProfile::nvidia()
         }
     }
@@ -421,6 +433,7 @@ impl HostProfile {
             int64_atomics_shared: false,
             int64_atomics_image: false,
             float32_atomic_add: false,
+            float32_atomic_add_ftz: false,
             denorm: Denorm::Unknown,
             flush_fix: Some(FIX_ROUND_AFTER),
             denorm_flush_mode: true,
@@ -460,6 +473,7 @@ impl HostProfile {
             int64_atomics_shared: false,
             int64_atomics_image: false,
             float32_atomic_add: false,
+            float32_atomic_add_ftz: false,
             denorm: Denorm::Unknown,
             flush_fix: None,
             denorm_preserve_mode: true,
@@ -497,6 +511,7 @@ impl HostProfile {
             mesh_shader: None,
             warp_mesh: Warp::Absent,
             float32_atomic_add: false,
+            float32_atomic_add_ftz: false,
             denorm: Denorm::Unknown,
             flush_fix: None,
             denorm_preserve_mode: true,
@@ -554,6 +569,7 @@ impl HostProfile {
             max_workgroup_size: [1024, 1024, 1024],
             subgroup_sizes: (8, 8),
             compute_subgroup: None,
+            float32_atomic_add_ftz: false,
             ..HostProfile::nvidia()
         }
     }
@@ -601,6 +617,7 @@ impl HostProfile {
             int64_atomics_shared: false,
             int64_atomics_image: false,
             float32_atomic_add: false,
+            float32_atomic_add_ftz: false,
             denorm: Denorm::Unknown,
             flush_fix: None,
             denorm_preserve_mode: false,
@@ -697,6 +714,9 @@ impl HostProfile {
                 ),
             float32_atomic_add: caps
                 .extension_on("VK_EXT_shader_atomic_float", "shaderBufferFloat32AtomicAdd"),
+            float32_atomic_add_ftz: caps
+                .extension_on("VK_EXT_shader_atomic_float", "shaderBufferFloat32AtomicAdd")
+                && caps.get("driverID") == DRIVER_NVIDIA_PROPRIETARY,
             denorm: match caps.get("denormDefault32") {
                 1 => Denorm::Flush,
                 2 => Denorm::Preserve,
