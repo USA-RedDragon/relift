@@ -433,8 +433,18 @@ void nvn_flash_presented(replay *r, uint64_t frame)
     uint8_t sig[RL_JUMP_SIG];
     rl_jump_sig_rgba(fl.sig_buf.map, RL_JUMP_SIG_W, RL_JUMP_SIG_H, (size_t)RL_JUMP_SIG_W * 4, false, sig);
     uint64_t bad;
-    if (!rl_jump_push(&fl.jump, frame, sig, &bad))
+    if (!rl_jump_push(&fl.jump, frame, sig, &bad)) {
+        /* A present far from both neighbours that the neighbours' own distance kept from counting, logged so a missed
+         * flash shows (the camera moving fast makes the neighbours differ). */
+        static uint32_t near;
+        uint32_t t = fl.jump.threshold ? fl.jump.threshold : RL_JUMP_DEFAULT_THRESHOLD;
+        uint32_t lo = fl.jump.d_next < fl.jump.d_prev ? fl.jump.d_next : fl.jump.d_prev;
+        if (lo >= t && near++ < 200)
+            rl_log(RL_LOG_INFO, "nvn", "flash near miss: present %llu is %.1f and %.1f steps from its neighbours, which are %.1f apart",
+                   (unsigned long long)fl.jump.present[0], (double)fl.jump.d_prev / 16.0, (double)fl.jump.d_next / 16.0,
+                   (double)fl.jump.d_skip / 16.0);
         return;
+    }
     rl_trigger_fire(bad, "flash", "differs from both neighbours by %.1f and %.1f luminance steps",
                     (double)fl.jump.d_prev / 16.0, (double)fl.jump.d_next / 16.0);
     if (fl.saved < FLASH_MAX) {
