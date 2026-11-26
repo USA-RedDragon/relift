@@ -625,6 +625,10 @@ void nvn_ab_present(uint64_t n);
  */
 extern uint64_t nvn_valid_gen;
 void nvn_valid_touch(void);
+/** @brief nvn_valid_touch counted by cause for the kind line: 0 texture registered, 1 sampler registered, 2 object made,
+ * 3 object freed, 4 host image freed. */
+void nvn_valid_touch_by(uint32_t cause);
+extern uint64_t nvn_valid_causes[8];
 /** @brief RELIFT_NVN_STAGE_MEMO: draws reuse a stage's program key and module while its bytes are unchanged. */
 bool nvn_stage_memo_on(void);
 /** @brief Records the program at code in the shader folder unless the table has it; its key goes to key. False when it has no end. */

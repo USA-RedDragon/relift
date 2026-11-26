@@ -2814,7 +2814,7 @@ static void fault_report(void)
     VkDeviceFaultVendorInfoEXT *v = calloc(n.vendorInfoCount + 1, sizeof *v);
     if (!a || !v) {
         free(a);
-        nvn_valid_touch();
+        nvn_valid_touch_by(4);
         free(v);
         nvn_vk_lost_note(NULL, NULL, NULL, NULL, 0);
         return;
@@ -2852,7 +2852,7 @@ static void fault_report(void)
         nvn_vk_lost_note("the host gives no fault information", NULL, NULL, NULL, 0);
     }
     free(a);
-    nvn_valid_touch();
+    nvn_valid_touch_by(4);
     free(v);
 }
 
@@ -4160,7 +4160,7 @@ static void image_free(vimg *v)
         VK(vkDestroyImage)(g.dev, v->image, NULL);
     if (v->memory)
         VK(vkFreeMemory)(g.dev, v->memory, NULL);
-    nvn_valid_touch();
+    nvn_valid_touch_by(4);
     free(v);
 }
 
@@ -5534,7 +5534,7 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
     bool depth = aspect != VK_IMAGE_ASPECT_COLOR_BIT;
     VkFormatFeatureFlags ff = fp.optimalTilingFeatures;
     if (!(ff & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) {
-        nvn_valid_touch();
+        nvn_valid_touch_by(4);
         free(v);
         nvn_vk_fatal(r->c, "texture 0x%llx: the host device cannot sample format %u (Vulkan %d)",
                        (unsigned long long)tex, d->format, (int)f);
@@ -7269,6 +7269,17 @@ static void kind_report(double frames, double replay_ms)
            nvn_lookups[0] / frames, nvn_lookups[1] / frames, nvn_lookups[2] / frames, nvn_lookups[3] / frames,
            nvn_lookups[4] / frames, nvn_lookups[5] / frames, nvn_lookups[6] / frames);
     memset(nvn_lookups, 0, sizeof nvn_lookups);
+    {
+        static uint64_t pg0;
+        uint64_t pg = nvn_pool_generation();
+        rl_log(RL_LOG_INFO, "nvn",
+               "[DEBUG-gen] per present: valid generation moved by texture registrations %.1f, sampler registrations %.1f, "
+               "objects made %.1f, objects freed %.1f, host images freed %.1f; pool span generation moved %.1f",
+               nvn_valid_causes[0] / frames, nvn_valid_causes[1] / frames, nvn_valid_causes[2] / frames,
+               nvn_valid_causes[3] / frames, nvn_valid_causes[4] / frames, (double)(pg - pg0) / frames);
+        pg0 = pg;
+        memset(nvn_valid_causes, 0, sizeof nvn_valid_causes);
+    }
     for (uint32_t k = 0; k < 2; k++)
         for (uint32_t i = 0; i < 32 && nvn_lookup_sites[k][i].at; i++) {
             if (nvn_lookup_sites[k][i].n > frames * 50) {

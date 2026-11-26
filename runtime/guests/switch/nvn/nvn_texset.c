@@ -1672,6 +1672,13 @@ uint64_t nvn_texset_gen = 1;
 void nvn_texset_touch(void) { __atomic_add_fetch(&nvn_texset_gen, 1, __ATOMIC_RELAXED); }
 
 uint64_t nvn_valid_gen = 1;
+uint64_t nvn_valid_causes[8];
+
+void nvn_valid_touch_by(uint32_t cause)
+{
+    nvn_valid_causes[cause & 7]++;
+    nvn_valid_touch();
+}
 
 void nvn_valid_touch(void)
 {
