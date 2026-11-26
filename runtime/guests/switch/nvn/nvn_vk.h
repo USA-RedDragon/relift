@@ -1479,7 +1479,8 @@ int nvn_draw_render_enabled(replay *r, bool *run);
  * @brief Like nvn_draw_render_enabled, but a condition whose first counter is a samples-passed report pending in the
  * batch being recorded (its reset and its query slots in the same batch, of the same queue) and whose second is known
  * may be decided on the device: *run is then true and r->st->cond_buf names the predicate that gates the command
- * (nvn_cond_begin, nvn_cond_end). RELIFT_NVN_COND_GPU=0 waits instead; =check decides on both and counts mismatches.
+ * (nvn_cond_begin, nvn_cond_end) with RELIFT_NVN_COND_GPU=1 (off by default: it waits); =check decides on both and
+ * counts mismatches.
  */
 int nvn_draw_render_enabled_gpu(replay *r, bool *run);
 /** @brief Opens conditional rendering on st's predicate around the next command, when the device decides it. */
