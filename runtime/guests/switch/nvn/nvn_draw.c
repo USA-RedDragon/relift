@@ -2333,6 +2333,11 @@ static struct {
     uint64_t other_zero, other_val, other_unknown, slots1, slots8, slots_more;
 } cw;
 
+/** @brief Device-decided conditions per present, and check mode's comparisons with the waiting path. */
+static struct {
+    uint64_t gpu, checked, mismatched;
+} cgs;
+
 bool nvn_draw_cond_known_on(void)
 {
     static int on = -1;
@@ -2387,6 +2392,12 @@ static void cond_wait_note(const uint8_t *mem, uint64_t at, bool due)
 
 void nvn_draw_cond_report(double frames)
 {
+    if (frames > 0 && cgs.gpu) {
+        rl_log(RL_LOG_INFO, "nvn",
+               "conditional render on the device: %.1f per present; checked %llu, %llu mismatched the waiting path",
+               cgs.gpu / frames, (unsigned long long)cgs.checked, (unsigned long long)cgs.mismatched);
+        cgs.gpu = 0;
+    }
     if ((!cw.n && !cw.known) || frames <= 0)
         return;
     rl_log(RL_LOG_INFO, "nvn",
@@ -2403,10 +2414,50 @@ void nvn_draw_cond_report(double frames)
     memset(&cw, 0, sizeof cw);
 }
 
-int nvn_draw_render_enabled(replay *r, bool *run)
+/** @brief RELIFT_NVN_COND_GPU: 1 (default) decides a samples-passed condition on the device, 0 waits, check both. */
+static int cond_gpu_mode(void)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_COND_GPU");
+        if (!e || !*e)
+            on = 1;
+    }
+    return nvn_flag("RELIFT_NVN_COND_GPU", &on, &is_ab);
+}
+
+void nvn_cond_begin(const nvn_gfx *st)
+{
+    if (!st->cond_buf)
+        return;
+    struct {
+        VkStructureType sType;
+        const void *pNext;
+        VkBuffer buffer;
+        VkDeviceSize offset;
+        uint32_t flags;
+    } bi = { (VkStructureType)1000081002, NULL, st->cond_buf, st->cond_off, 0 };
+    g.begin_cond(g.cb, &bi);
+}
+
+void nvn_cond_end(const nvn_gfx *st)
+{
+    if (st->cond_buf)
+        g.end_cond(g.cb);
+}
+
+static int render_enabled(replay *r, bool *run, bool gpu);
+
+int nvn_draw_render_enabled(replay *r, bool *run) { return render_enabled(r, run, false); }
+
+int nvn_draw_render_enabled_gpu(replay *r, bool *run) { return render_enabled(r, run, true); }
+
+static int render_enabled(replay *r, bool *run, bool gpu)
 {
     nvn_gfx *st = r->st;
     *run = true;
+    st->cond_buf = NULL;
     if (st->render_mode == NVN_RENDER_ALWAYS)
         return RL_OK;
     if (st->render_mode == NVN_RENDER_NEVER) {
@@ -2431,6 +2482,42 @@ int nvn_draw_render_enabled(replay *r, bool *run)
         }
         if (known)
             cw.known++;
+    }
+    int mode = due && !known && gpu ? cond_gpu_mode() : 0;
+    if (mode) {
+        /* The second counter known (a pending report of known value, or memory nothing pending writes) and the first
+         * a samples-passed report pending in this batch: the device decides, in stream order, with no wait. */
+        uint64_t other = 0;
+        int k = nvn_counters_known(at + 16, &other);
+        bool ok = k > 0 || (k == 0 && !nvn_counters_report_due(at + 16, 8) && !nvn_vk_unsettled(at + 16, 8));
+        if (k == 0)
+            other = rl_ld64(p, 16);
+        VkBuffer pb = NULL;
+        uint64_t po = 0;
+        if (ok && nvn_counters_cond_gpu(at, other, st->render_mode == NVN_RENDER_IF_EQUAL, &pb, &po)) {
+            cgs.gpu++;
+            if (mode != 2) {
+                st->cond_buf = pb;
+                st->cond_off = po;
+                uint64_t seen[3] = { st->render_addr, UINT64_MAX, other };
+                nvn_trace_order("render", "conditional render on the device", r->queue, r->submit, r->pos, seen, 3,
+                                true, true);
+                return RL_OK;
+            }
+            if (!nvn_vk_flush(r))
+                return nvn_vk_stop(r, "the host device failed a submit");
+            bool cpu = (rl_ld64(p, 0) == rl_ld64(p, 16)) == (st->render_mode == NVN_RENDER_IF_EQUAL);
+            uint32_t w = nvn_counters_cond_word(po);
+            cgs.checked++;
+            if ((w == 1) != cpu || w > 1) {
+                if (cgs.mismatched++ < 10)
+                    rl_log(RL_LOG_WARN, "nvn",
+                           "conditional render check: the device's predicate %u, the waiting path's %d (counters "
+                           "0x%llx and 0x%llx at 0x%llx)",
+                           w, cpu, (unsigned long long)rl_ld64(p, 0), (unsigned long long)rl_ld64(p, 16),
+                           (unsigned long long)at);
+            }
+        }
     }
     if ((due || unsettled) && !known)
         cond_wait_note(r->mem, at, due);
@@ -2712,7 +2799,7 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
 {
     nvn_gfx *st = r->st;
     bool run;
-    int cond = nvn_draw_render_enabled(r, &run);
+    int cond = nvn_draw_render_enabled_gpu(r, &run);
     if (cond != RL_OK || !run)
         return cond;
     if (__builtin_expect(nvn_vk_count_on != 0, 0))
@@ -2878,12 +2965,14 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
         nvn_label_draw(g.cb, "draw", keys);
     }
     nvn_xfb_draw_begin(g.cb, &xd);
-    if (indexed) {
+    if (indexed)
         nvn_cmd_bind_index(dd.ibuf, dd.ioff, dd.ivk);
+    nvn_cond_begin(st);
+    if (indexed)
         VK(vkCmdDrawIndexed)(g.cb, count, st->inst_count, 0, base, st->inst_base);
-    } else {
+    else
         VK(vkCmdDraw)(g.cb, count, st->inst_count, first, st->inst_base);
-    }
+    nvn_cond_end(st);
     nvn_vk_pass_drew(mods[0] ? mods[0]->key : NULL, mods[1] ? mods[1]->key : NULL, count);
     nvn_texset_uses_recorded();
     nvn_xfb_draw_end(g.cb, &xd);

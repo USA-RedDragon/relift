@@ -29,6 +29,7 @@
  * reports are written. In fixed-step mode a report still waits for the device and takes the guest clock then, so
  * runs repeat exactly.
  */
+#include "nvn_cond_spv.h"
 #include "nvn_vk.h"
 
 #include <pthread.h>
@@ -106,6 +107,34 @@ static struct {
     pthread_t thread;
     uint8_t *mem;
 } rq = { .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
+
+/**
+ * @brief The device side of conditional render (VK_EXT_conditional_rendering): a host-visible ring of entries per
+ * batch slot, each a 32-bit predicate word, padding, then up to COND_SLOTS 64-bit occlusion query results, and the
+ * compute pipeline of cond.comp that sums the results and writes the predicate.
+ */
+#define COND_ENTRIES 64u
+#define COND_SLOTS 120u
+#define COND_BYTES 1024u
+static struct {
+    bool tried, ok;
+    VkBuffer buf;
+    VkDeviceMemory mem;
+    uint8_t *map;
+    VkDeviceAddress addr;
+    VkShaderModule mod;
+    VkPipelineLayout layout;
+    VkPipeline pipe;
+    /** @brief Entries used by each slot's batch; a batch's completion frees its slot's entries. */
+    uint32_t used[NVN_SLOTS];
+    /** @brief The last predicate made, reused while nothing it depends on changed. */
+    struct {
+        bool valid;
+        uint32_t slot, events, entry;
+        uint64_t at, other, value;
+        bool equal;
+    } last;
+} cdev;
 
 /** @brief Adds the query results of slots [from, to) to their queues' counters. */
 static void accumulate(uint32_t sl, const uint64_t *occ, const uint64_t (*stats)[STATS], uint32_t from, uint32_t to)
@@ -199,6 +228,9 @@ static void complete(uint32_t s)
         VK(vkResetQueryPool)(g.dev, rps[s].pool, 0, n + 1);
     qs[s].pending = 0;
     rps[s].n = 0;
+    cdev.used[s] = 0;
+    if (cdev.last.slot == s)
+        cdev.last.valid = false;
 }
 
 /**
@@ -698,6 +730,250 @@ int nvn_counters_many_check(uint8_t *mem, uint64_t addr)
             rc = 4;
         last = t;
     }
+    nvn_unlock();
+    return rc;
+}
+
+
+/** @brief Makes the ring and the pipeline the first time; false when the device cannot. */
+static bool cond_ready(void)
+{
+    if (cdev.tried)
+        return cdev.ok;
+    cdev.tried = true;
+    if (!g.cond_render)
+        return false;
+    VkBufferCreateInfo bci = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+                               .size = (VkDeviceSize)COND_BYTES * COND_ENTRIES * NVN_SLOTS,
+                               .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                                        VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | (VkBufferUsageFlags)0x200 };
+    if (VK(vkCreateBuffer)(g.dev, &bci, NULL, &cdev.buf) != VK_SUCCESS)
+        return false;
+    VkMemoryRequirements req;
+    VK(vkGetBufferMemoryRequirements)(g.dev, cdev.buf, &req);
+    const VkMemoryPropertyFlags host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    int32_t t = nvn_vk_mem_type(req.memoryTypeBits, host | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (t < 0)
+        t = nvn_vk_mem_type(req.memoryTypeBits, host);
+    VkMemoryAllocateFlagsInfo fl = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO,
+                                     .flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT };
+    VkMemoryAllocateInfo mai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+                                 .pNext = &fl,
+                                 .allocationSize = req.size,
+                                 .memoryTypeIndex = (uint32_t)t };
+    void *map = NULL;
+    if (t < 0 || VK(vkAllocateMemory)(g.dev, &mai, NULL, &cdev.mem) != VK_SUCCESS)
+        return false;
+    if (VK(vkBindBufferMemory)(g.dev, cdev.buf, cdev.mem, 0) != VK_SUCCESS ||
+        VK(vkMapMemory)(g.dev, cdev.mem, 0, VK_WHOLE_SIZE, 0, &map) != VK_SUCCESS)
+        return false;
+    cdev.map = map;
+    VkBufferDeviceAddressInfo ai = { .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = cdev.buf };
+    cdev.addr = VK(vkGetBufferDeviceAddress)(g.dev, &ai);
+    VkShaderModuleCreateInfo mi = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+                                    .codeSize = sizeof nvn_cond_spv,
+                                    .pCode = nvn_cond_spv };
+    VkPushConstantRange pr = { VK_SHADER_STAGE_COMPUTE_BIT, 0, 24 };
+    VkPipelineLayoutCreateInfo pli = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+                                       .pushConstantRangeCount = 1,
+                                       .pPushConstantRanges = &pr };
+    if (VK(vkCreateShaderModule)(g.dev, &mi, NULL, &cdev.mod) != VK_SUCCESS ||
+        VK(vkCreatePipelineLayout)(g.dev, &pli, NULL, &cdev.layout) != VK_SUCCESS)
+        return false;
+    VkComputePipelineCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+                                       .stage = { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                                  .stage = VK_SHADER_STAGE_COMPUTE_BIT,
+                                                  .module = cdev.mod,
+                                                  .pName = "main" },
+                                       .layout = cdev.layout };
+    if (VK(vkCreateComputePipelines)(g.dev, NULL, 1, &ci, NULL, &cdev.pipe) != VK_SUCCESS)
+        return false;
+    cdev.ok = true;
+    return true;
+}
+
+/** @brief Records the predicate of entry e: the n results already in it (from byte 8) against other. */
+static void cond_compute(uint32_t e, uint32_t n, uint64_t other, bool equal)
+{
+    VkMemoryBarrier mb = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+                           .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT,
+                           .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT };
+    VK(vkCmdPipelineBarrier)(g.cb, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+    uint64_t at = cdev.addr + (uint64_t)e * COND_BYTES;
+    uint32_t pc[6] = { (uint32_t)at, (uint32_t)(at >> 32), (uint32_t)other, (uint32_t)(other >> 32), n, equal };
+    nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, cdev.pipe);
+    nvn_cmd_push(cdev.layout, VK_SHADER_STAGE_COMPUTE_BIT, sizeof pc, pc);
+    VK(vkCmdDispatch)(g.cb, 1, 1, 1);
+    /* The predicate is read by conditional rendering (stage 0x40000, access 0x100000). */
+    VkMemoryBarrier rb = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+                           .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
+                           .dstAccessMask = (VkAccessFlags)0x100000 | VK_ACCESS_SHADER_READ_BIT };
+    VK(vkCmdPipelineBarrier)(g.cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                             (VkPipelineStageFlags)0x40000 | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &rb, 0, NULL,
+                             0, NULL);
+}
+
+/** @brief A free entry of the slot recorded into, or UINT32_MAX. */
+static uint32_t cond_entry(void)
+{
+    if (cdev.used[rec] == COND_ENTRIES)
+        return UINT32_MAX;
+    return rec * COND_ENTRIES + cdev.used[rec]++;
+}
+
+bool nvn_counters_cond_gpu(uint64_t at, uint64_t other, bool equal, VkBuffer *buf, uint64_t *off)
+{
+    if (hos_fixed() || !cond_ready())
+        return false;
+    pthread_mutex_lock(&rq.mu);
+    const struct rslot *s = &rps[rec];
+    int i = -1;
+    bool overlap = false;
+    for (uint32_t k = 0; k < s->n; k++) {
+        const event *e = &s->ev[k];
+        if (!e->report)
+            continue;
+        if (e->addr == at)
+            i = (int)k, overlap = false;
+        else if (e->addr < at + 8 && at < e->addr + 16)
+            overlap = true;
+    }
+    uint32_t from = 0, to = 0;
+    bool ok = i >= 0 && !overlap && s->ev[i].type == 1 && s->ev[i].valid;
+    if (ok) {
+        const event *e = &s->ev[i];
+        ok = false;
+        for (int j = i; j-- > 0;)
+            if (!s->ev[j].report && s->ev[j].st == e->st && s->ev[j].type == e->type) {
+                from = s->ev[j].slot;
+                to = e->slot;
+                ok = true;
+                break;
+            }
+        for (uint32_t q = from; ok && q < to; q++)
+            ok = qs[rec].owner[q] == e->st;
+        ok = ok && to > from && to - from <= COND_SLOTS;
+    }
+    uint32_t events = s->n;
+    pthread_mutex_unlock(&rq.mu);
+    if (!ok)
+        return false;
+    if (cdev.last.valid && cdev.last.slot == rec && cdev.last.events == events && cdev.last.at == at && cdev.last.other == other &&
+        cdev.last.equal == equal) {
+        *buf = cdev.buf;
+        *off = (uint64_t)cdev.last.entry * COND_BYTES;
+        return true;
+    }
+    uint32_t e = cond_entry();
+    if (e == UINT32_MAX)
+        return false;
+    nvn_vk_end_rendering();
+    VK(vkCmdCopyQueryPoolResults)(g.cb, qs[rec].occ, from, to - from, cdev.buf, (VkDeviceSize)e * COND_BYTES + 8, 8,
+                                  VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+    cond_compute(e, to - from, other, equal);
+    cdev.last.valid = true;
+    cdev.last.slot = rec;
+    cdev.last.events = events;
+    cdev.last.at = at;
+    cdev.last.other = other;
+    cdev.last.equal = equal;
+    cdev.last.entry = e;
+    *buf = cdev.buf;
+    *off = (uint64_t)e * COND_BYTES;
+    return true;
+}
+
+uint32_t nvn_counters_cond_word(uint64_t off) { return cdev.map ? rl_ld32(cdev.map, off) : UINT32_MAX; }
+
+int nvn_counters_cond_gpu_check(replay *r, const uint64_t *values, uint32_t n, uint64_t other, bool equal,
+                                uint32_t *pred)
+{
+    if (!cond_ready())
+        return 1;
+    if (n > COND_SLOTS || !nvn_vk_begin(r))
+        return 2;
+    uint32_t e = cond_entry();
+    if (e == UINT32_MAX)
+        return 3;
+    nvn_vk_end_rendering();
+    VK(vkCmdFillBuffer)(g.cb, cdev.buf, (VkDeviceSize)e * COND_BYTES, 4, 0xdeadbeefu);
+    if (n)
+        VK(vkCmdUpdateBuffer)(g.cb, cdev.buf, (VkDeviceSize)e * COND_BYTES + 8, 8ull * n, values);
+    cond_compute(e, n, other, equal);
+    cdev.last.valid = false;
+    if (!nvn_vk_flush(r))
+        return 4;
+    *pred = rl_ld32(cdev.map, (uint64_t)e * COND_BYTES);
+    return 0;
+}
+
+int nvn_counters_cond_gpu_exact_check(uint8_t *mem, uint64_t addr)
+{
+    if (!g.cond_render || !g.query_ok)
+        return -1;
+    nvn_lock();
+    int rc = 0;
+    nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    nvn_gfx_init(&st);
+    replay r = { .mem = mem, .st = &st };
+    /* The predicate is the console's comparison of two 64-bit counters: a sum that carries into the high half is
+     * neither 0 nor its low half. */
+    static const struct {
+        uint64_t v[2];
+        uint32_t n;
+        uint64_t other;
+        bool equal;
+        uint32_t want;
+    } cases[] = {
+        { { 0, 0 }, 0, 0, true, 1 },
+        { { 5, 0 }, 1, 5, true, 1 },
+        { { 5, 0 }, 1, 5, false, 0 },
+        { { 5, 0 }, 1, 0, true, 0 },
+        { { 0xffffffffu, 1 }, 2, 0, true, 0 },
+        { { 0xffffffffu, 1 }, 2, 1ull << 32, true, 1 },
+        { { 1ull << 32, 0 }, 1, 0, false, 1 },
+        { { 1ull << 32, 0 }, 1, 0, true, 0 },
+        { { 3, 4 }, 2, 7, false, 0 },
+    };
+    for (uint32_t i = 0; i < sizeof cases / sizeof cases[0] && !rc; i++) {
+        uint32_t pred = 0;
+        int k = nvn_counters_cond_gpu_check(&r, cases[i].v, cases[i].n, cases[i].other, cases[i].equal, &pred);
+        if (k || pred != cases[i].want)
+            rc = 10 + (int)i;
+    }
+    /* Through the conditional render: a samples-passed report after a counted span with no samples, against 0. The
+     * device decides with the batch left open, and its predicate is the waiting path's decision both ways. */
+    for (uint32_t mode = NVN_RENDER_IF_EQUAL; mode <= NVN_RENDER_IF_NOT_EQUAL && !rc; mode++) {
+        if (!nvn_vk_begin(&r) || nvn_counters_reset(&r, 1) != RL_OK) {
+            rc = 1;
+            break;
+        }
+        if (nvn_counters_begin(&st, false, false) == UINT32_MAX || nvn_counters_report(&r, 1, addr) != RL_OK) {
+            rc = 2;
+            break;
+        }
+        rl_st64(mem, addr + 16, 0);
+        st.render_mode = mode;
+        st.render_addr = addr;
+        bool run = false;
+        if (nvn_draw_render_enabled_gpu(&r, &run) != RL_OK || !run || !st.cond_buf || !nvn_vk_recording()) {
+            rc = 3;
+            break;
+        }
+        uint64_t off = st.cond_off;
+        if (!nvn_vk_flush(&r)) {
+            rc = 4;
+            break;
+        }
+        uint32_t want = (rl_ld64(mem, addr) == 0) == (mode == NVN_RENDER_IF_EQUAL);
+        if (nvn_counters_cond_word(off) != want)
+            rc = 5 + (int)mode;
+    }
+    st.cond_buf = NULL;
+    if (!nvn_vk_settle() && !rc)
+        rc = 9;
     nvn_unlock();
     return rc;
 }
