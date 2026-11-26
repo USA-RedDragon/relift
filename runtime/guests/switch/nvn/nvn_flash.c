@@ -432,6 +432,33 @@ void nvn_flash_presented(replay *r, uint64_t frame)
     fl.sig_recorded = false;
     uint8_t sig[RL_JUMP_SIG];
     rl_jump_sig_rgba(fl.sig_buf.map, RL_JUMP_SIG_W, RL_JUMP_SIG_H, (size_t)RL_JUMP_SIG_W * 4, false, sig);
+    {
+        /* A burst of strong green or magenta (both color differences low, or both high) over 2% of the points more
+         * than the present before: logged and saved even when it lasts several presents, which the neighbour rule
+         * of the jump detector cannot catch. RELIFT_NVN_FLASH_BURST_FROM=<present>: none before that present (a title's
+         * own colors). */
+        static uint32_t was_green, was_magenta, bursts;
+        static long long from = -1;
+        if (from < 0) {
+            const char *e = getenv("RELIFT_NVN_FLASH_BURST_FROM");
+            from = e ? atoll(e) : 0;
+        }
+        uint32_t green = 0, magenta = 0;
+        for (uint32_t i = 0; i < RL_JUMP_SIG_POINTS; i++) {
+            uint8_t cb = sig[RL_JUMP_SIG_POINTS + i], cr = sig[2 * RL_JUMP_SIG_POINTS + i];
+            green += cb < 100 && cr < 100;
+            magenta += cb > 156 && cr > 156;
+        }
+        uint32_t step = RL_JUMP_SIG_POINTS / 50;
+        if ((long long)frame >= from && (green >= was_green + step || magenta >= was_magenta + step) && bursts++ < 64) {
+            rl_log(RL_LOG_WARN, "nvn", "flash color burst: present %llu has %u green and %u magenta points of %u (was %u and %u)",
+                   (unsigned long long)frame, green, magenta, RL_JUMP_SIG_POINTS, was_green, was_magenta);
+            if (bursts <= 8)
+                save_flash(r, frame);
+        }
+        was_green = green;
+        was_magenta = magenta;
+    }
     uint64_t bad;
     if (!rl_jump_push(&fl.jump, frame, sig, &bad)) {
         /* A present far from both neighbours that the neighbours' own distance kept from counting, logged so a missed
