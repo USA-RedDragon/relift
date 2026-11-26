@@ -89,6 +89,27 @@ uint64_t rl_flashwatch_push(rl_flashwatch *f, uint64_t frame, const uint8_t *px,
         return 0;
     uint8_t sig[RL_JUMP_SIG];
     rl_jump_sig_rgba(px, w, h, stride, bgra, sig);
+    {
+        /* A frame shown again after a newer one (rl_jump_back), logged; the one watcher a process has keeps them */
+        static uint8_t back[2][RL_JUMP_SIG];
+        static uint64_t back_frame[2], backs;
+        static uint32_t nback;
+        if (nback == 2) {
+            uint32_t d_old = rl_jump_dist(sig, back[0]), d_prev = rl_jump_dist(sig, back[1]);
+            if (rl_jump_back(back[0], back[1], sig) && backs++ < 64)
+                rl_log(RL_LOG_WARN, "present",
+                       "present.flash: frame %llu shows frame %llu's picture again after frame %llu (%.1f steps from "
+                       "%llu, %.1f from %llu; %llu such frames so far)",
+                       (unsigned long long)frame, (unsigned long long)back_frame[0], (unsigned long long)back_frame[1],
+                       d_old / 16.0, (unsigned long long)back_frame[0], d_prev / 16.0,
+                       (unsigned long long)back_frame[1], (unsigned long long)backs);
+        }
+        memcpy(back[0], back[1], RL_JUMP_SIG);
+        back_frame[0] = back_frame[1];
+        memcpy(back[1], sig, RL_JUMP_SIG);
+        back_frame[1] = frame;
+        nback = nback < 2 ? nback + 1 : 2;
+    }
     uint64_t bad = 0;
     bool flash = rl_jump_push(&f->jump, frame, sig, &bad) && f->held == 2 && f->frame[1] == bad;
     if (flash && f->saved < RL_FLASH_MAX) {

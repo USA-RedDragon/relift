@@ -79,6 +79,17 @@ TEST(frame_jump_signature_samples_the_center_of_each_cell)
     free(px);
 }
 
+TEST(frame_jump_back_finds_an_older_picture_between_newer_ones)
+{
+    uint8_t a[RL_JUMP_SIG], b[RL_JUMP_SIG], c[RL_JUMP_SIG];
+    memset(a, 100, sizeof a);
+    memset(b, 130, sizeof b);
+    memset(c, 160, sizeof c);
+    CHECK(rl_jump_back(a, b, a));
+    CHECK(!rl_jump_back(a, b, c));
+    CHECK(!rl_jump_back(a, a, a));
+}
+
 TEST(frame_jump_finds_one_flashed_frame_in_a_fade)
 {
     uint8_t *px = pic();
