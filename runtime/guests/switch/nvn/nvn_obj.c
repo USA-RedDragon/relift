@@ -137,8 +137,13 @@ nvn_obj *nvn_obj_publish(nvn_obj *o)
             break;
         }
     }
-    if (touches_validity(o->kind) || (old && touches_validity(old->kind)))
+    /* a pool made where none was can make no kept check false: it only adds storage (RELIFT_NVN_GEN_CUTS) */
+    bool adds_only = !old && o->kind == NVN_POOL && nvn_gen_cuts_on();
+    if (!adds_only && (touches_validity(o->kind) || (old && touches_validity(old->kind)))) {
+        if (old)
+            nvn_valid_causes[o->kind == NVN_TEXTURE ? 6 : 7]++;
         nvn_valid_touch_by(2);
+    }
     if (old) {
         objs.slots[k] = o;
         note_gone_locked(old, 1);

@@ -571,7 +571,7 @@ static int bind_sampler(replay *r, uint32_t id)
         return nvn_vk_stop(r, "sampler id %u is past the layer's %u", id, SAMPLERS);
     if (!sampler_valid_on())
         return bind_sampler_checked(r, id);
-    uint64_t vg = __atomic_load_n(&nvn_valid_gen, __ATOMIC_ACQUIRE) * 0x9E3779B97F4A7C15ull ^ nvn_pool_generation();
+    uint64_t vg = nvn_valid_key();
     if (t.samplers[id] && sampler_gen[id] == vg)
         return RL_OK;
     int rc = bind_sampler_checked(r, id);
@@ -1055,7 +1055,7 @@ static uint64_t id_gens(void)
 {
     if (!id_valid_on())
         return 0;
-    return __atomic_load_n(&nvn_valid_gen, __ATOMIC_ACQUIRE) * 0x9E3779B97F4A7C15ull ^ nvn_pool_generation();
+    return nvn_valid_key();
 }
 
 static bool id_cached(uint32_t id, uint64_t vg, uint64_t *tex, uint8_t view[17], bool *has_view, bool *image,
@@ -1673,6 +1673,25 @@ void nvn_texset_touch(void) { __atomic_add_fetch(&nvn_texset_gen, 1, __ATOMIC_RE
 
 uint64_t nvn_valid_gen = 1;
 uint64_t nvn_valid_causes[8];
+
+static int gen_cuts = -1, gen_cuts_forced = -1;
+
+bool nvn_gen_cuts_on(void)
+{
+    static int8_t is_ab = -1;
+    if (gen_cuts_forced >= 0)
+        return gen_cuts_forced;
+    return nvn_flag("RELIFT_NVN_GEN_CUTS", &gen_cuts, &is_ab);
+}
+
+void nvn_gen_cuts_set(int on) { gen_cuts_forced = on; }
+
+uint64_t nvn_valid_key(void)
+{
+    uint64_t v = __atomic_load_n(&nvn_valid_gen, __ATOMIC_ACQUIRE) * 0x9E3779B97F4A7C15ull;
+    /* the two arms' keys differ, so a check kept under one arm is not taken under the other */
+    return nvn_gen_cuts_on() ? v ^ (nvn_pool_cuts() * 0xC2B2AE3D27D4EB4Full + 1) : v ^ nvn_pool_generation();
+}
 
 void nvn_valid_touch_by(uint32_t cause)
 {

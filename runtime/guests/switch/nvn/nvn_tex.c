@@ -904,11 +904,18 @@ static uint64_t register_texture(rl_ctx *c, uint8_t *mem, bool image)
         pthread_mutex_unlock(&reg_lock);
         return (uint64_t)rl_guest_fatal(c, "nvn", "out of memory registering texture %u", id);
     }
-    reg.tex[id] = c->x[2];
-    nvn_valid_touch_by(0);
-    reg.view[id][16] = c->x[3] != 0;
+    uint8_t view[17] = { 0 };
+    view[16] = c->x[3] != 0;
     if (c->x[3])
-        memcpy(reg.view[id], mem + c->x[3], 16);
+        memcpy(view, mem + c->x[3], 16);
+    /* the same texture object, view and kind registered again changes nothing a kept check read (RELIFT_NVN_GEN_CUTS) */
+    bool same = reg.tex[id] == c->x[2] && reg.image[id] == image && !memcmp(reg.view[id], view, sizeof view);
+    if (same)
+        nvn_valid_causes[5]++;
+    if (!same || !nvn_gen_cuts_on())
+        nvn_valid_touch_by(0);
+    reg.tex[id] = c->x[2];
+    memcpy(reg.view[id], view, sizeof view);
     reg.image[id] = image;
     note_pending(0, id);
     pthread_mutex_unlock(&reg_lock);
