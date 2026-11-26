@@ -4382,8 +4382,54 @@ uint64_t nvn_vk_uploads(void) { return __atomic_load_n(&uploads_total, __ATOMIC_
 static void image_watch(const vimg *v, const char *how, const vimg *from);
 static void cpu_move_count(const vimg *v, bool wb, bool waited);
 
+static bool kind_on(void);
+
+/** @brief [DEBUG-upimg] image uploads by target, format and size (RELIFT_NVN_KIND_STATS). */
+static struct {
+    uint32_t target, format, w, h;
+    uint64_t n, bytes;
+    void *at;
+} upimg[64];
+
+static void upimg_note(const vimg *v, void *at)
+{
+    if (!kind_on())
+        return;
+    for (uint32_t i = 0; i < 64; i++)
+        if (!upimg[i].n || (upimg[i].target == v->d.target && upimg[i].format == v->d.format &&
+                            upimg[i].w == v->d.width && upimg[i].h == v->d.height && upimg[i].at == at)) {
+            upimg[i].target = v->d.target;
+            upimg[i].format = v->d.format;
+            upimg[i].w = v->d.width;
+            upimg[i].h = v->d.height;
+            upimg[i].at = at;
+            upimg[i].n++;
+            upimg[i].bytes += v->d.size;
+            return;
+        }
+}
+
+static void nvn_vk_upimg_report(double frames)
+{
+    for (int k = 0; k < 10; k++) {
+        int b = -1;
+        for (int i = 0; i < 64; i++)
+            if (upimg[i].n && (b < 0 || upimg[i].bytes > upimg[b].bytes))
+                b = i;
+        if (b < 0)
+            break;
+        rl_log(RL_LOG_INFO, "nvn",
+               "[DEBUG-upimg] %.1f uploads per present, %.0f KiB: target %u format %u %ux%u, from nvn_vk_barrier%+lld",
+               (double)upimg[b].n / frames, (double)upimg[b].bytes / 1024 / frames, upimg[b].target, upimg[b].format,
+               upimg[b].w, upimg[b].h, (long long)((const char *)upimg[b].at - (const char *)(uintptr_t)nvn_vk_barrier));
+        upimg[b].n = 0;
+    }
+    memset(upimg, 0, sizeof upimg);
+}
+
 static bool upload(replay *r, vimg *v)
 {
+    upimg_note(v, __builtin_return_address(0));
     image_watch(v, "upload from guest bytes", NULL);
     __atomic_fetch_add(&uploads_total, 1, __ATOMIC_RELAXED);
     int64_t t0 = now_ns();
@@ -7339,6 +7385,7 @@ static void kind_report(double frames, double replay_ms)
                (double)nvn_span_stat[0] / frames, (double)nvn_span_stat[1] / frames, (double)nvn_span_stat[2] / frames);
         memset(nvn_span_stat, 0, sizeof nvn_span_stat);
     }
+    nvn_vk_upimg_report(frames);
     for (uint32_t i = 0; i < 64 && up_sites.at[i]; i++) {
         if (up_sites.n[i])
             rl_log(RL_LOG_INFO, "nvn", "[DEBUG-up] arena upload from %p (nvn_vk_barrier%+lld): %.1f per present, %.0f KiB",
