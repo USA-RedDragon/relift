@@ -711,6 +711,43 @@ TEST(nvn_counter_queries_stay_open_across_draws_of_one_queue_and_close_at_a_repo
     CHECK(nvn_vk_flush(&r));
 }
 
+TEST(nvn_counter_statistics_queries_run_only_while_a_statistics_counter_is_reset)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up || !g.query_ok)
+        return;
+    static nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    st.counting = true;
+    st.counter_valid = 1u << NVN_COUNTER_SAMPLES_PASSED;
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = t_mem();
+    r.st = &st;
+    nvn_counters_stats_when_used_force(1);
+    CHECK(nvn_vk_begin(&r));
+    memset(nvn_vk_calls, 0, sizeof nvn_vk_calls);
+    nvn_vk_count_on = 1;
+    /* Samples passed only: the occlusion query alone. */
+    nvn_counters_begin(&st, false, false);
+    CHECK_EQ(nvn_vk_calls[VKG_vkCmdBeginQuery], 1u);
+    /* A statistics counter reset (input vertices): the pair closes and the next draw has both queries. */
+    CHECK_EQ(nvn_counters_reset(&r, 2), RL_OK);
+    CHECK_EQ(nvn_vk_calls[VKG_vkCmdEndQuery], 1u);
+    nvn_counters_begin(&st, false, false);
+    CHECK_EQ(nvn_vk_calls[VKG_vkCmdBeginQuery], 3u);
+    nvn_counters_close_query();
+    CHECK_EQ(nvn_vk_calls[VKG_vkCmdEndQuery], 3u);
+    nvn_vk_count_on = 0;
+    /* The completion reads a batch with slots of both kinds (a WAIT on the slot with no statistics query would not
+     * return). */
+    CHECK(nvn_vk_flush(&r));
+    nvn_counters_stats_when_used_force(0);
+}
+
 TEST(nvn_mirror_reads_back_only_the_pages_a_program_marks)
 {
     rl_ctx *c = t_boot(NULL);
