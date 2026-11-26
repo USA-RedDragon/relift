@@ -2056,6 +2056,7 @@ TEST(nvn_a_conditional_render_on_the_device_decides_as_the_waiting_path)
     rl_ctx *c = t_boot(NULL);
     uint64_t heap = t_heap(c, 0x200000);
     CHECK(heap != 0);
+    setenv("RELIFT_NVN_COND_GPU", "1", 1);
     int rc = nvn_counters_cond_gpu_exact_check(t_mem(), heap + 0x3000);
     if (rc < 0) {
         fprintf(stderr, "nvn_a_conditional_render_on_the_device_decides_as_the_waiting_path: no conditional rendering or counter queries, skipped\n");

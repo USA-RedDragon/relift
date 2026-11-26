@@ -2423,16 +2423,14 @@ void nvn_draw_cond_report(double frames)
     memset(&cw, 0, sizeof cw);
 }
 
-/** @brief RELIFT_NVN_COND_GPU: 1 (default) decides a samples-passed condition on the device, 0 waits, check both. */
+/**
+ * @brief RELIFT_NVN_COND_GPU: 1 decides a samples-passed condition on the device, 0 (default) waits, check both. Off
+ * by default: on the 3090 it removed the wait but not the time (the next wait takes it) and cost frame time (cgg1).
+ */
 static int cond_gpu_mode(void)
 {
     static int on = -1;
     static int8_t is_ab = -1;
-    if (on < 0) {
-        const char *e = getenv("RELIFT_NVN_COND_GPU");
-        if (!e || !*e)
-            on = 1;
-    }
     return nvn_flag("RELIFT_NVN_COND_GPU", &on, &is_ab);
 }
 
