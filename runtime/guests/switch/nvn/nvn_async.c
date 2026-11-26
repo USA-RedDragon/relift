@@ -6,6 +6,7 @@
  * worker to be idle.
  */
 #include "nvn_async.h"
+#include "nvn_capture.h"
 #include "nvn_priv.h"
 
 #include <pthread.h>
@@ -17,6 +18,8 @@
 typedef struct item {
     nvn_async_fn run;
     void *arg;
+    /** @brief The last capture when it was posted: what it reads guest memory as (nvn_capture_view). */
+    uint64_t take;
     struct item *next;
 } item;
 
@@ -55,7 +58,9 @@ static void *worker_main(void *arg)
             A.tail = NULL;
         A.busy = true;
         pthread_mutex_unlock(&A.mu);
+        nvn_capture_replay_begin(it->take);
         it->run(it->arg);
+        nvn_capture_replay_begin(0);
         free(it);
         pthread_mutex_lock(&A.mu);
         A.busy = false;
@@ -73,6 +78,7 @@ bool nvn_async_post(nvn_async_fn run, void *arg)
         return false;
     it->run = run;
     it->arg = arg;
+    it->take = nvn_capture_last();
     pthread_mutex_lock(&A.mu);
     if (!A.started) {
         pthread_t th;

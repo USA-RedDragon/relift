@@ -66,21 +66,28 @@ static cap *held(uint64_t take)
     return c->take == take ? c : NULL;
 }
 
-uint64_t nvn_capture_begin(void)
+/** @brief nvn_capture_begin with C.mu held. */
+static uint64_t begin_locked(void)
 {
-    pthread_mutex_lock(&C.mu);
     uint64_t take = ++C.last;
     cap *c = slot_of(take);
     c->take = take;
     c->nruns = 0;
     c->used = 0;
+    return take;
+}
+
+uint64_t nvn_capture_begin(void)
+{
+    pthread_mutex_lock(&C.mu);
+    uint64_t take = begin_locked();
     pthread_mutex_unlock(&C.mu);
     return take;
 }
 
-bool nvn_capture_add(uint64_t take, const uint8_t *mem, uint64_t addr, uint64_t size)
+/** @brief nvn_capture_add with C.mu held. */
+static bool add_locked(uint64_t take, const uint8_t *mem, uint64_t addr, uint64_t size)
 {
-    pthread_mutex_lock(&C.mu);
     cap *c = held(take);
     bool ok = c != NULL;
     if (ok && c->nruns == c->cap_runs) {
@@ -115,6 +122,13 @@ bool nvn_capture_add(uint64_t take, const uint8_t *mem, uint64_t addr, uint64_t 
         c->used += size;
         C.bytes += size;
     }
+    return ok;
+}
+
+bool nvn_capture_add(uint64_t take, const uint8_t *mem, uint64_t addr, uint64_t size)
+{
+    pthread_mutex_lock(&C.mu);
+    bool ok = add_locked(take, mem, addr, size);
     pthread_mutex_unlock(&C.mu);
     return ok;
 }
@@ -172,6 +186,75 @@ void nvn_capture_read(uint64_t take, const uint8_t *mem, uint64_t guest, void *d
     pthread_mutex_unlock(&C.mu);
 }
 
+/** @brief The take the replay on this thread reads as (0: live), and its scratch: blocks that stay put until reset. */
+static _Thread_local uint64_t t_take;
+typedef struct scratch_block {
+    struct scratch_block *next;
+    uint64_t used, size;
+    uint8_t bytes[];
+} scratch_block;
+static _Thread_local scratch_block *t_blocks, *t_cur;
+
+void nvn_capture_replay_begin(uint64_t take)
+{
+    t_take = nvn_capture_on() ? take : 0;
+    t_cur = t_blocks;
+    for (scratch_block *b = t_blocks; b; b = b->next)
+        b->used = 0;
+}
+
+uint64_t nvn_capture_replay_take(void) { return t_take; }
+
+/** @brief n bytes of this thread's scratch, valid until the next nvn_capture_replay_begin; NULL without memory. */
+static uint8_t *scratch(uint64_t n)
+{
+    n = (n + 15) & ~(uint64_t)15;
+    while (t_cur && t_cur->used + n > t_cur->size)
+        t_cur = t_cur->next;
+    if (!t_cur) {
+        uint64_t size = n > ((uint64_t)8 << 20) ? n : (uint64_t)8 << 20;
+        scratch_block *b = malloc(sizeof *b + size);
+        if (!b)
+            return NULL;
+        b->used = 0;
+        b->size = size;
+        b->next = NULL;
+        scratch_block **tail = &t_blocks;
+        while (*tail)
+            tail = &(*tail)->next;
+        *tail = b;
+        t_cur = b;
+    }
+    uint8_t *p = t_cur->bytes + t_cur->used;
+    t_cur->used += n;
+    return p;
+}
+
+const uint8_t *nvn_capture_view(const uint8_t *mem, uint64_t guest, uint64_t n)
+{
+    uint64_t take = t_take;
+    if (!take || !n)
+        return mem + guest;
+    uint64_t page = hos.vm.host_page ? hos.vm.host_page : 4096;
+    bool newer = false;
+    pthread_mutex_lock(&C.mu);
+    for (uint64_t a = guest / page * page; a < guest + n && !newer; a += page) {
+        newer = written_now(a);
+        for (uint64_t t = take + 1; !newer && t <= C.last; t++) {
+            const cap *c = held(t);
+            newer = c && run_at(c, a);
+        }
+    }
+    pthread_mutex_unlock(&C.mu);
+    if (!newer)
+        return mem + guest;
+    uint8_t *out = scratch(n);
+    if (!out)
+        return mem + guest;
+    nvn_capture_read(take, mem, guest, out, n);
+    return out;
+}
+
 uint64_t nvn_capture_last(void)
 {
     pthread_mutex_lock(&C.mu);
@@ -190,7 +273,7 @@ static void take_run(void *user, uint64_t addr, uint64_t size, bool fresh)
 {
     (void)fresh;
     const take_ctx *t = user;
-    nvn_capture_add(t->take, t->mem, addr, size);
+    add_locked(t->take, t->mem, addr, size);
 }
 
 uint64_t nvn_capture_take(const uint8_t *mem)
@@ -199,11 +282,13 @@ uint64_t nvn_capture_take(const uint8_t *mem)
         return 0;
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
-    take_ctx t = { mem, nvn_capture_begin() };
+    /* The lock is held over the whole take: the tracker clears a page's dirty mark before the run holding it is
+     * copied, and a reader between the two would take the page for unwritten and read it live. */
+    pthread_mutex_lock(&C.mu);
+    take_ctx t = { mem, begin_locked() };
     nvn_track_collect(take_run, &t);
     uint64_t take = t.take;
     clock_gettime(CLOCK_MONOTONIC, &t1);
-    pthread_mutex_lock(&C.mu);
     C.takes++;
     C.ns += (uint64_t)((t1.tv_sec - t0.tv_sec) * 1000000000ll + (t1.tv_nsec - t0.tv_nsec));
     pthread_mutex_unlock(&C.mu);

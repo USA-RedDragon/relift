@@ -31,6 +31,16 @@ uint64_t nvn_capture_last(void);
  * a page whose bytes at take no capture kept is read live and counted late.
  */
 void nvn_capture_read(uint64_t take, const uint8_t *mem, uint64_t guest, void *dst, uint64_t n);
+/** @brief Sets the take the replay on this thread reads as (0: live) and frees its scratch for reuse. */
+void nvn_capture_replay_begin(uint64_t take);
+/** @brief The take the replay on this thread reads as (0: live). */
+uint64_t nvn_capture_replay_take(void);
+/**
+ * @brief The n guest bytes at guest as the replay on this thread must read them: mem + guest when it reads live or
+ * no page of the range was written since its take, else a copy as at its take in the thread's scratch (valid until
+ * the next nvn_capture_replay_begin).
+ */
+const uint8_t *nvn_capture_view(const uint8_t *mem, uint64_t guest, uint64_t n);
 /** @brief Replaces the tracker's "written since the last take" query (NULL restores it), for tests. */
 void nvn_capture_written_hook(bool (*fn)(uint64_t a));
 /** @brief Late page reads, bytes copied, takes and nanoseconds spent taking, since the start. */

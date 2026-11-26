@@ -67,6 +67,40 @@ TEST(nvn_a_replay_reads_its_take_and_not_later_writes)
     nvn_capture_written_hook(NULL);
 }
 
+TEST(nvn_a_replay_view_is_live_until_the_guest_writes_after_its_take)
+{
+    if (!hos.vm.host_page)
+        hos.vm.host_page = 4096;
+    const uint64_t pg = hos.vm.host_page;
+    static uint8_t mem[16 * 65536];
+    if (pg * 4 > sizeof mem)
+        return;
+    nvn_capture_force(1);
+    nvn_capture_written_hook(test_dirty);
+    dirty_lo = dirty_hi = 0;
+    memset(mem, 0x66, pg);
+    uint64_t t = nvn_capture_begin();
+    CHECK(nvn_capture_add(t, mem, 0, pg));
+    /* A replay reading live: the pointer into guest memory itself. */
+    nvn_capture_replay_begin(0);
+    CHECK(nvn_capture_view(mem, 16, 8) == mem + 16);
+    /* A replay of take t with nothing written since: live too. */
+    nvn_capture_replay_begin(t);
+    CHECK(nvn_capture_view(mem, 16, 8) == mem + 16);
+    /* The guest writes the page after the take: the replay's view holds the take's bytes, not the new ones. */
+    memset(mem, 0x77, pg);
+    dirty_lo = 0;
+    dirty_hi = pg;
+    const uint8_t *v = nvn_capture_view(mem, 16, 8);
+    CHECK(v != mem + 16);
+    CHECK_EQ(v[0], 0x66);
+    CHECK_EQ(v[7], 0x66);
+    nvn_capture_replay_begin(0);
+    CHECK(nvn_capture_view(mem, 16, 8) == mem + 16);
+    nvn_capture_written_hook(NULL);
+    nvn_capture_force(0);
+}
+
 TEST(nvn_a_capture_past_the_kept_ring_is_gone)
 {
     if (!hos.vm.host_page)
