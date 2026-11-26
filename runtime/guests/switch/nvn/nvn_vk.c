@@ -127,13 +127,14 @@ static long tline_tid(void)
 }
 
 /**
- * @brief RELIFT_NVN_AB=<setting>:<N>: an A/B of one replay setting inside one run. The setting (a name nvn_flag reads,
- * with or without RELIFT_NVN_) is off for N presents, then on for N, and so on, flipped at the present on the thread
+ * @brief RELIFT_NVN_AB=<setting>[+<setting>...]:<N>: an A/B of replay settings inside one run. The settings (names
+ * nvn_flag reads, with or without RELIFT_NVN_, joined by +, flipped together as one arm) are off for N presents, then
+ * on for N, and so on, flipped at the present on the thread
  * that replays, so each present's commands run with one arm. Per present the replay time, its thread's CPU time and
  * the commands are summed by arm; the rate line logs the arms, and RELIFT_NVN_AB_CSV=<path> gets one row per present.
  */
 static struct {
-    char name[64];
+    char name[128];
     uint32_t every;
     int on;
     volatile int arm;
@@ -156,16 +157,10 @@ static void ab_init(void)
     if (!v || !colon || colon == v)
         return;
     size_t len = (size_t)(colon - v);
-    if (strncmp(v, "RELIFT_NVN_", 11) && len + 11 < sizeof ab.name) {
-        memcpy(ab.name, "RELIFT_NVN_", 11);
-        memcpy(ab.name + 11, v, len);
-        ab.name[11 + len] = 0;
-    } else if (len < sizeof ab.name) {
-        memcpy(ab.name, v, len);
-        ab.name[len] = 0;
-    } else {
+    if (len >= sizeof ab.name)
         return;
-    }
+    memcpy(ab.name, v, len);
+    ab.name[len] = 0;
     ab.every = (uint32_t)atoi(colon + 1);
     if (!ab.every)
         ab.every = 1;
@@ -176,6 +171,21 @@ static void ab_init(void)
     rl_log(RL_LOG_INFO, "nvn", "A/B of %s: off and on in turn every %u presents", ab.name, ab.every);
 }
 
+/** @brief Whether setting name is one of the A/B's settings (each with or without RELIFT_NVN_). */
+static bool ab_names(const char *name)
+{
+    const char *bare = strncmp(name, "RELIFT_NVN_", 11) ? name : name + 11;
+    for (const char *t = ab.name; *t;) {
+        size_t n = strcspn(t, "+");
+        const char *u = strncmp(t, "RELIFT_NVN_", 11) || n < 11 ? t : t + 11;
+        size_t m = n - (size_t)(u - t);
+        if (strlen(bare) == m && !strncmp(bare, u, m))
+            return true;
+        t += n + (t[n] == '+');
+    }
+    return false;
+}
+
 int nvn_flag(const char *name, int *cache, int8_t *is_ab)
 {
     if (__builtin_expect(*cache < 0, 0)) {
@@ -184,7 +194,7 @@ int nvn_flag(const char *name, int *cache, int8_t *is_ab)
     }
     if (__builtin_expect(*is_ab < 0, 0)) {
         ab_init();
-        *is_ab = ab.on > 0 && !strcmp(ab.name, name);
+        *is_ab = ab.on > 0 && ab_names(name);
     }
     return *is_ab ? __atomic_load_n(&ab.arm, __ATOMIC_RELAXED) : *cache;
 }
