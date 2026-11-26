@@ -2339,6 +2339,9 @@ static int stage_draw(replay *r, void *arg)
 /** @brief Why conditional render waited: which of its two words a pending report writes, how many draws it counts. */
 static struct {
     uint64_t n, storage, both, first, second, none, zero_draws, typed[4], known;
+    /** @brief Of the waits on a pending report on the first word only: the second word's value known 0, known other,
+     * not known; and the first report's query slots since its reset: 1, 2-8, more or no reset in the batch. */
+    uint64_t other_zero, other_val, other_unknown, slots1, slots8, slots_more;
 } cw;
 
 bool nvn_draw_cond_known_on(void)
@@ -2354,7 +2357,7 @@ bool nvn_draw_cond_known_on(void)
 /** @brief RELIFT_NVN_COND_KNOWN=0: conditional render waits for every pending report it reads (the path before). */
 static bool cond_known_on(void) { return nvn_draw_cond_known_on(); }
 
-static void cond_wait_note(uint64_t at, bool due)
+static void cond_wait_note(const uint8_t *mem, uint64_t at, bool due)
 {
     cw.n++;
     if (!due) {
@@ -2374,6 +2377,22 @@ static void cond_wait_note(uint64_t at, bool due)
         cw.none++;
     if ((!a || s0 == 0) && (!b || s1 == 0) && (a || b))
         cw.zero_draws++;
+    if (a && !b) {
+        uint64_t v1 = 0;
+        int k = nvn_counters_known(at + 16, &v1);
+        if (k == 0) {
+            if (nvn_vk_unsettled(at + 16, 8))
+                k = -1;
+            else
+                v1 = rl_ld64(mem, at + 16);
+        }
+        cw.other_unknown += k < 0;
+        cw.other_zero += k >= 0 && v1 == 0;
+        cw.other_val += k >= 0 && v1 != 0;
+        cw.slots1 += s0 == 1;
+        cw.slots8 += s0 > 1 && s0 <= 8;
+        cw.slots_more += s0 > 8 || s0 < 0;
+    }
     cw.typed[a ? (t0 < 3 ? t0 : 3) : 0]++;
 }
 
@@ -2387,6 +2406,11 @@ void nvn_draw_cond_report(double frames)
            "first word's type 0/1/2/other %.1f/%.1f/%.1f/%.1f",
            cw.known / frames, cw.n / frames, cw.storage / frames, cw.both / frames, cw.first / frames, cw.second / frames, cw.none / frames,
            cw.zero_draws / frames, cw.typed[0] / frames, cw.typed[1] / frames, cw.typed[2] / frames, cw.typed[3] / frames);
+    rl_log(RL_LOG_INFO, "nvn",
+           "conditional render waits on the first word's report: other word known 0 %.1f, known other %.1f, unknown "
+           "%.1f; report's query slots since reset 1: %.1f, 2-8: %.1f, more or no reset: %.1f",
+           cw.other_zero / frames, cw.other_val / frames, cw.other_unknown / frames, cw.slots1 / frames,
+           cw.slots8 / frames, cw.slots_more / frames);
     memset(&cw, 0, sizeof cw);
 }
 
@@ -2420,7 +2444,7 @@ int nvn_draw_render_enabled(replay *r, bool *run)
             cw.known++;
     }
     if ((due || unsettled) && !known)
-        cond_wait_note(at, due);
+        cond_wait_note(r->mem, at, due);
     if ((due || unsettled) && !known && !nvn_vk_flush(r))
         return nvn_vk_stop(r, "the host device failed a submit");
     if (!known) {
