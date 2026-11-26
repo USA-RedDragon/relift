@@ -1482,6 +1482,8 @@ int nvn_draw_render_enabled(replay *r, bool *run);
  * (nvn_cond_begin, nvn_cond_end). RELIFT_NVN_COND_GPU=0 waits instead; =check decides on both and counts mismatches.
  */
 int nvn_draw_render_enabled_gpu(replay *r, bool *run);
+/** @brief Whether RELIFT_NVN_COND_GPU (or its A/B arm) lets the device decide conditions now. */
+bool nvn_draw_cond_gpu_on(void);
 /** @brief Opens conditional rendering on st's predicate around the next command, when the device decides it. */
 void nvn_cond_begin(const nvn_gfx *st);
 /** @brief Closes what nvn_cond_begin opened. */
