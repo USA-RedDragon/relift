@@ -140,6 +140,14 @@ static nvn_async_class async_class_of(const char *name)
      * worker. The worker writes the word when it replays the signal, after the work before it is done on the device,
      * so the game sees the device's progress as on the console, and a game polling for it polls instead of waiting
      * for every queued submit. */
+    /* RELIFT_NVN_FLUSH_FREE=1: the flushes of CPU writes (no-ops here: pools are the game's memory) run without
+     * waiting for the worker. Only safe where the game never writes, between a submit and the device's use, the bytes
+     * that submit reads; a test until a capture at the flush keeps that exact. */
+    if (!strcmp(name, "nvnMemoryPoolFlushMappedRange") || !strcmp(name, "nvnBufferFlushMappedRange")) {
+        const char *e = getenv("RELIFT_NVN_FLUSH_FREE");
+        if (e && *e && strcmp(e, "0"))
+            return NVN_ASYNC_FREE;
+    }
     if (!strcmp(name, "nvnEventGetValue")) {
         const char *e = getenv("RELIFT_NVN_EVENT_GET_FREE");
         if (e && *e && strcmp(e, "0"))

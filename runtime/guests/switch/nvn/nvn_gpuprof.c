@@ -409,6 +409,51 @@ bool nvn_gpuprof_total(const char *lab, double *ns, uint64_t *count)
     return false;
 }
 
+/**
+ * @brief RELIFT_GPU_PROFILE_DUMP=<file>: while <file>.on exists, every batch read writes its intervals to <file>, to
+ * place GPU counters sampled by another tool on the profile's labels. Lines: "C <CLOCK_MONOTONIC ns> <CLOCK_MONOTONIC_RAW
+ * ns>" once, then per batch "B <handed host ns> <GPU start ns> <GPU end ns>" and per interval "I <GPU start ns> <GPU
+ * end ns> <label>" (GPU clock in ns; the host clock is CLOCK_MONOTONIC).
+ */
+static void dump_batch(const uint64_t *ts, uint32_t n, uint32_t s)
+{
+    static int on = -1;
+    static FILE *f;
+    static char gate[1100];
+    if (on < 0) {
+        const char *p = getenv("RELIFT_GPU_PROFILE_DUMP");
+        on = p && *p;
+        if (on) {
+            snprintf(gate, sizeof gate, "%s.on", p);
+            f = fopen(p, "w");
+            on = f != NULL;
+            if (f) {
+                struct timespec a, b;
+                clock_gettime(CLOCK_MONOTONIC, &a);
+#ifdef CLOCK_MONOTONIC_RAW
+                clock_gettime(CLOCK_MONOTONIC_RAW, &b);
+#else
+                b = a;
+#endif
+                fprintf(f, "C %lld %lld\n", (long long)a.tv_sec * 1000000000ll + a.tv_nsec,
+                        (long long)b.tv_sec * 1000000000ll + b.tv_nsec);
+            }
+        }
+    }
+    if (!on)
+        return;
+    FILE *gf = fopen(gate, "r");
+    if (!gf)
+        return;
+    fclose(gf);
+    fprintf(f, "B %lld %lld %lld\n", (long long)__atomic_load_n(&gp.handed_ns[s], __ATOMIC_ACQUIRE),
+            (long long)((double)ts[0] * gp.period_ns), (long long)((double)ts[n - 1] * gp.period_ns));
+    for (uint32_t i = 0; i + 1 < n; i++)
+        fprintf(f, "I %lld %lld %s\n", (long long)((double)ts[i] * gp.period_ns),
+                (long long)((double)ts[i + 1] * gp.period_ns), gp.lab[s][i]);
+    fflush(f);
+}
+
 void nvn_gpuprof_done(uint32_t s)
 {
     nvn_gpucount_done(s);
@@ -425,6 +470,7 @@ void nvn_gpuprof_done(uint32_t s)
         rl_log(RL_LOG_WARN, "nvn", "gpu.profile: the batch's timestamps could not be read (VkResult %d)", (int)vr);
         return;
     }
+    dump_batch(ts, n, s);
     for (uint32_t i = 0; i + 1 < n; i++) {
         add(gp.lab[s][i], (double)(ts[i + 1] - ts[i]) * gp.period_ns);
         rl_gpumem_time(gp.lab[s][i], gp.memrec[s][i], (double)(ts[i + 1] - ts[i]) * gp.period_ns);

@@ -274,6 +274,48 @@ static struct {
     bool ready;
 } d;
 
+/**
+ * @brief RELIFT_NVN_CODE_NO_WAIT=1: program code read while a batch that may write guest memory anywhere is in flight
+ * is taken as it stands, without waiting for that batch (no game writes program code from a shader). Each such read
+ * is checked once the batches that could write it are done: the code is read again and a different key is logged
+ * as an error, so a game that does is seen, not missed.
+ */
+static bool code_no_wait(void)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_CODE_NO_WAIT", &on, &is_ab);
+}
+
+/** @brief The code reads RELIFT_NVN_CODE_NO_WAIT took behind a pending write, to check once it is done. */
+#define CODE_CHECKS 64u
+static _Thread_local struct {
+    uint64_t code, len;
+    char key[65];
+} code_checks[CODE_CHECKS];
+static _Thread_local uint32_t ncode_checks;
+static uint64_t code_checks_bad;
+
+static void code_check_done(const replay *r)
+{
+    for (uint32_t i = 0; i < ncode_checks;) {
+        if (nvn_vk_pending_write(code_checks[i].code, code_checks[i].len)) {
+            i++;
+            continue;
+        }
+        char key[65];
+        uint64_t len;
+        if (!nvn_shader_key(r->mem, code_checks[i].code, key, &len) || memcmp(key, code_checks[i].key, 65)) {
+            if (code_checks_bad++ < 8)
+                rl_log(RL_LOG_ERROR, "nvn",
+                       "RELIFT_NVN_CODE_NO_WAIT: program code at 0x%llx changed under a batch that writes anywhere "
+                       "(was %s): the setting is wrong for this game",
+                       (unsigned long long)code_checks[i].code, code_checks[i].key);
+        }
+        code_checks[i] = code_checks[--ncode_checks];
+    }
+}
+
 static module *module_of(replay *r, uint64_t code, int stage)
 {
     char key[65];
@@ -282,7 +324,20 @@ static module *module_of(replay *r, uint64_t code, int stage)
         nvn_vk_stop(r, "the program at 0x%llx has no end", (unsigned long long)code);
         return NULL;
     }
-    if (nvn_vk_pending_write(code, len)) {
+    if (ncode_checks)
+        code_check_done(r);
+    uint32_t seen = 0;
+    while (seen < ncode_checks && code_checks[seen].code != code)
+        seen++;
+    if (code_no_wait() && (seen < ncode_checks || ncode_checks < CODE_CHECKS) && nvn_vk_pending_write(code, len)) {
+        reach_code(code, len);
+        if (seen == ncode_checks) {
+            code_checks[ncode_checks].code = code;
+            code_checks[ncode_checks].len = len;
+            memcpy(code_checks[ncode_checks].key, key, 65);
+            ncode_checks++;
+        }
+    } else if (nvn_vk_pending_write(code, len)) {
         reach_code(code, len);
         if (!nvn_vk_reading_guest(code, len) || !nvn_shader_key(r->mem, code, key, &len)) {
             nvn_vk_stop(r, "the program at 0x%llx has no end", (unsigned long long)code);
@@ -4036,6 +4091,23 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
     if (!p)
         return nvn_vk_stop(r, "the host driver cannot make a compute pipeline for %s: %s", m->key, nvn_pipe_why());
     nvn_pipe_record_compute(m->key, n, map, vals);
+    if (nvn_pipe_stats_wants(m->key)) {
+        /* RELIFT_PIPE_STATS: the driver's statistics and the dispatch's shape, once per pipeline */
+        nvn_pipe_stats_log(p, "cs", m->key);
+        static _Thread_local const void *said[256];
+        static _Thread_local uint32_t nsaid;
+        bool seen = false;
+        for (uint32_t i = 0; i < nsaid && !seen; i++)
+            seen = said[i] == (const void *)p;
+        if (!seen && nsaid < 256) {
+            said[nsaid++] = p;
+            rl_log(RL_LOG_INFO, "nvn",
+                   "pipestat cs %s: groups %u x %u x %u%s, spec %u=%u %u=%u %u=%u, shared %u bytes, %u storage buffers",
+                   m->key, x, y, z, ibuf ? " (indirect)" : "", n > 0 ? map[0].constantID : 0, n > 0 ? vals[0] : 0,
+                   n > 1 ? map[1].constantID : 0, n > 1 ? vals[1] : 0, n > 2 ? map[2].constantID : 0, n > 2 ? vals[2] : 0,
+                   rl_ld32(r->mem, ctl + NVN_CONTROL_SHARED_BYTES), nssbo);
+        }
+    }
     dispatch_data dd = { .m = m, .c0 = c0, .c0_at = { 0 } };
     cph_mark(CPH_PIPELINE);
     if ((rc = nvn_vk_stage(r, stage_dispatch, &dd, "a dispatch")) != RL_OK)
@@ -4173,6 +4245,22 @@ int nvn_cuda_dispatch(replay *r, const char *key, const uint8_t *params, uint32_
     if (!p)
         return nvn_vk_stop(r, "the host driver cannot make a compute pipeline for CUDA kernel %s", m->key);
     nvn_pipe_record_compute(m->key, n, map, vals);
+    if (nvn_pipe_stats_wants(m->key)) {
+        /* RELIFT_PIPE_STATS: the driver's statistics and the launch's shape, once per pipeline */
+        nvn_pipe_stats_log(p, "cuda", m->key);
+        static _Thread_local const void *said[256];
+        static _Thread_local uint32_t nsaid;
+        bool seen = false;
+        for (uint32_t i = 0; i < nsaid && !seen; i++)
+            seen = said[i] == (const void *)p;
+        if (!seen && nsaid < 256) {
+            said[nsaid++] = p;
+            rl_log(RL_LOG_INFO, "nvn",
+                   "pipestat cuda %s: grid %u x %u x %u, block %u x %u x %u, dynamic shared %u bytes, shared words %u, "
+                   "%u parameter bytes",
+                   m->key, grid[0], grid[1], grid[2], block[0], block[1], block[2], dynamic_shared, vals[3], nparams);
+        }
+    }
     dispatch_data dd = { .m = m, .c0 = c0, .c0_at = { 0 } };
     if ((rc = nvn_vk_stage(r, stage_dispatch, &dd, "a CUDA launch")) != RL_OK)
         return rc;

@@ -3364,11 +3364,34 @@ static bool wait_all_on(void)
 }
 
 /** @brief Waits through the newest batch in flight that may write [lo, hi) (all: any batch that may write anywhere). */
+/**
+ * @brief RELIFT_NVN_WA_LOOSE=1, a measurement only (wrong where a program that writes anywhere wrote the range): a
+ * CPU read of guest memory waits only for the batches whose noted ranges hold it, not for every batch that may write
+ * anywhere. It says how much of the frame those waits hold, as an upper bound for range-exact waits.
+ */
+static bool wa_loose(void)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_WA_LOOSE", &on, &is_ab);
+}
+
+/** @brief writes_into, or with RELIFT_NVN_WA_LOOSE only the set's noted ranges. */
+static bool writes_into_read(const write_set *w, uint64_t lo, uint64_t hi)
+{
+    if (!w->all || !wa_loose() || w->overflow)
+        return writes_into(w, lo, hi);
+    uint32_t i = first_ending_from(w, lo);
+    while (i < w->n && w->hi[i] == lo)
+        i++;
+    return i < w->n && w->lo[i] < hi;
+}
+
 static bool wait_writers(uint64_t lo, uint64_t hi, bool all)
 {
     uint64_t seq = 0;
     for (uint32_t s = 0; s < NVN_SLOTS; s++)
-        if (pending[s].on && (all ? pending[s].w.all : writes_into(&pending[s].w, lo, hi)) && pending[s].seq > seq)
+        if (pending[s].on && (all ? pending[s].w.all : writes_into_read(&pending[s].w, lo, hi)) && pending[s].seq > seq)
             seq = pending[s].seq;
     if (!seq)
         return true;
@@ -3387,7 +3410,7 @@ bool nvn_vk_unsettled(uint64_t guest, uint64_t size)
 bool nvn_vk_pending_write(uint64_t guest, uint64_t size)
 {
     for (uint32_t s = 0; s < NVN_SLOTS; s++)
-        if (pending[s].on && writes_into(&pending[s].w, guest, guest + (size ? size : 1)))
+        if (pending[s].on && writes_into_read(&pending[s].w, guest, guest + (size ? size : 1)))
             return true;
     return false;
 }
@@ -7304,7 +7327,8 @@ static void kind_report(double frames, double replay_ms)
     }
     for (uint32_t i = 0; i < 64 && bar_sites.at[i]; i++) {
         if (bar_sites.n[i])
-            rl_log(RL_LOG_INFO, "nvn", "[DEBUG-bar] barrier from %p: %.1f per present, %.1f inside a pass", bar_sites.at[i],
+            rl_log(RL_LOG_INFO, "nvn", "[DEBUG-bar] barrier from %p (nvn_vk_barrier%+lld): %.1f per present, %.1f inside a pass",
+                   bar_sites.at[i], (long long)((const char *)bar_sites.at[i] - (const char *)(uintptr_t)nvn_vk_barrier),
                    (double)bar_sites.n[i] / frames, (double)bar_sites.open[i] / frames);
         bar_sites.n[i] = bar_sites.open[i] = 0;
     }

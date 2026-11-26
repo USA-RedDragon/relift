@@ -364,11 +364,42 @@ void nvn_counters_report_counts(uint64_t out[NVN_COUNTERS])
         out[i] = __atomic_load_n(&reports_by_type[i], __ATOMIC_RELAXED);
 }
 
+/**
+ * @brief RELIFT_NVN_OCC_CPU=1: samples-passed counters as Longshot keeps them (its RX_VK_OCC_FIXED): no occlusion
+ * queries, no barrier or timestamp per reset and report; a report writes RELIFT_NVN_OCC_VALUE (default 4096,
+ * everything visible) and the guest clock at the place the replay reaches it, in stream order, so a conditional
+ * render reads it with no wait. Longshot measured the per-draw count flickering Ocarina's sun visibility (30-52 frames
+ * per 2,700 in Kokiri) and the fixed value removing most of it. The other counter types stay exact.
+ */
+static bool occ_cpu(void)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_OCC_CPU", &on, &is_ab);
+}
+
+static uint64_t occ_value(void)
+{
+    static int64_t v = -1;
+    if (v < 0) {
+        const char *e = getenv("RELIFT_NVN_OCC_VALUE");
+        v = e && *e ? strtoll(e, NULL, 0) : 4096;
+        if (v < 0)
+            v = 0;
+    }
+    return (uint64_t)v;
+}
+
 int nvn_counters_reset(replay *r, uint32_t type)
 {
     if (type == 0 || type >= NVN_COUNTERS)
         return RL_OK;
     nvn_gfx *st = r->st;
+    if (type == NVN_COUNTER_SAMPLES_PASSED && occ_cpu()) {
+        st->counter_valid |= 1u << type;
+        st->counter_inexact &= ~(1u << type);
+        return RL_OK;
+    }
     if (!g.query_ok)
         return nvn_vk_stop(r, "nvnCommandBufferResetCounter of counter type %u: the host device has no occlusion and "
                               "pipeline statistics queries",
@@ -552,6 +583,11 @@ int nvn_counters_report(replay *r, uint32_t type, uint64_t addr)
                                type);
     }
     uint64_t at = nvn_gpu_guest(addr);
+    if (type == NVN_COUNTER_SAMPLES_PASSED && occ_cpu()) {
+        rl_st64(r->mem, at, occ_value());
+        rl_st64(r->mem, at + 8, nvn_gpu_ticks(rl_guest_clock_ns()));
+        return RL_OK;
+    }
     if (at % 8 == 0 && (!counted || pools()) && deferrable(r)) {
         add_event((event){ .st = st, .addr = at, .type = type, .report = true, .valid = (st->counter_valid >> type & 1u) != 0 });
         if (hos_fixed() && !nvn_vk_flush(r))
@@ -603,6 +639,8 @@ void nvn_counters_close_query(void)
 
 uint32_t nvn_counters_begin(nvn_gfx *st, bool has_geometry, bool has_tessellation)
 {
+    if (st->counting && occ_cpu() && st->counter_valid == 1u << NVN_COUNTER_SAMPLES_PASSED)
+        return UINT32_MAX;
     if (!st->counting) {
         st->drew_uncounted = true;
         return UINT32_MAX;
