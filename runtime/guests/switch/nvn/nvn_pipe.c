@@ -1331,8 +1331,12 @@ static VkPipeline compute_in(table *t, VkPipelineLayout layout, nvn_shader_id m,
                                                   .pName = "main",
                                                   .pSpecializationInfo = &si },
                                        .layout = layout };
-    bool probe = P.warmed && P.cache_ctl;
+    /* RELIFT_PIPE_STATS: the driver's statistics of compute pipelines too (logged at their first dispatch) */
+    bool cstats = g.pipe_exec;
+    bool probe = P.warmed && P.cache_ctl && !cstats;
     uint64_t t0 = rl_clock_ns();
+    if (cstats)
+        ci.flags |= PIPELINE_CAPTURE_STATISTICS;
     if (probe)
         ci.flags |= VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT;
     else
@@ -1723,6 +1727,22 @@ static bool make_identity(void)
     return true;
 }
 
+/**
+ * @brief Whether a cache or keys file made for identity h may be read now. RELIFT_PIPELINE_CACHE_ANY_TABLE=1 reads one
+ * made for another shader table of the same device and driver: the driver's cache is keyed by the SPIR-V it was given,
+ * so only programs whose translation changed compile again, and the recorded pipelines name guest programs, not
+ * their translations. Without it a table change discards the cache (a warm-up of every program).
+ */
+static bool identity_matches(const uint8_t *h)
+{
+    static int any = -1;
+    if (any < 0) {
+        const char *e = getenv("RELIFT_PIPELINE_CACHE_ANY_TABLE");
+        any = e && *e && strcmp(e, "0") != 0;
+    }
+    return !memcmp(h, P.identity, any ? 48u : sizeof P.identity);
+}
+
 static void keys_load(void);
 
 static void cache_load(void **data, size_t *len)
@@ -1737,7 +1757,7 @@ static void cache_load(void **data, size_t *len)
         return;
     uint8_t head[CACHE_HEAD];
     bool ok = fread(head, 1, CACHE_HEAD, f) == CACHE_HEAD && !memcmp(head, CACHE_MAGIC, 8) &&
-              !memcmp(head + 8 + 64, P.identity, sizeof P.identity);
+              identity_matches(head + 8 + 64);
     uint64_t n = 0;
     for (int i = 0; ok && i < 8; i++)
         n |= (uint64_t)head[8 + 64 + sizeof P.identity + i] << (8 * i);
@@ -1823,7 +1843,7 @@ static void keys_load(void)
     uint8_t head[KEYS_HEAD];
     uint32_t count = 0, size = 0;
     bool ok = fread(head, 1, sizeof head, f) == sizeof head && !memcmp(head, KEYS_MAGIC, 8) &&
-              !memcmp(head + 8, P.identity, sizeof P.identity);
+              identity_matches(head + 8);
     if (ok) {
         size = (uint32_t)head[8 + CACHE_IDENTITY] | (uint32_t)head[9 + CACHE_IDENTITY] << 8 |
                (uint32_t)head[10 + CACHE_IDENTITY] << 16 | (uint32_t)head[11 + CACHE_IDENTITY] << 24;
