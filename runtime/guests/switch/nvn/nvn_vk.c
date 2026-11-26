@@ -4857,6 +4857,7 @@ void nvn_vk_alias_report(double frames)
     nvn_vk_op_times_report(frames);
     nvn_draw_cond_report(frames);
     nvn_draw_store_report(frames);
+    nvn_draw_reach_report(frames);
     nvn_vk_mark_sites_report(frames);
     nvn_sync_wait_report(frames);
     uint64_t why[3];
