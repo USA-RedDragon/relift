@@ -3,8 +3,10 @@
  * @brief The frame jump detector: finds a single presented frame that differs sharply from the frames on both sides of
  * it while those two agree (a one-frame flash of wrong bytes between correct frames).
  *
- * Each present gives a signature: the luminance of RL_JUMP_SIG_W by RL_JUMP_SIG_H points sampled at the centers of a
- * grid over the picture (rl_jump_sig_rgba, or a GPU nearest-filter blit to that size). Present n is an outlier once
+ * Each present gives a signature: the luminance and the two color differences (Rec. 601 Y, Cb, Cr) of RL_JUMP_SIG_W
+ * by RL_JUMP_SIG_H points sampled at the centers of a grid over the picture (rl_jump_sig_rgba, or a GPU nearest-filter
+ * blit to that size). Two pictures differ at a point by the largest of the three differences there, so a flash that
+ * changes the colors and keeps the brightness (green garbage in place of magenta) counts as much as a bright one. Present n is an outlier once
  * present n + 1 is in: its mean absolute difference from both n - 1 and n + 1 is at least the threshold, and n - 1
  * and n + 1 differ by at most half the smaller of those two. A fade or a cut moves the picture once and does not
  * come back, so it is not an outlier.
@@ -22,8 +24,10 @@
 #define RL_JUMP_SIG_W 64u
 /** @brief Signature rows. */
 #define RL_JUMP_SIG_H 36u
-/** @brief Bytes of a signature: one luminance byte per point, row by row. */
-#define RL_JUMP_SIG (RL_JUMP_SIG_W * RL_JUMP_SIG_H)
+/** @brief Points of a signature. */
+#define RL_JUMP_SIG_POINTS (RL_JUMP_SIG_W * RL_JUMP_SIG_H)
+/** @brief Bytes of a signature: the luminance of every point row by row, then Cb of every point, then Cr. */
+#define RL_JUMP_SIG (3u * RL_JUMP_SIG_POINTS)
 /**
  * @brief The default threshold, in luminance steps (0 to 255) of mean absolute difference, times 16. Measured on a
  * movie's fade-in: neighbouring frames differ by at most 7 steps, flashed frames by 15.2 to 39.6.
@@ -44,8 +48,8 @@ typedef struct rl_jump {
 
 /**
  * @brief The signature of a w by h picture of 4-byte pixels (RGBA, or BGRA when bgra) with rows stride bytes apart:
- * Rec. 601 luminance at the pixel nearest each grid cell's center, as a nearest-filter blit to RL_JUMP_SIG_W by
- * RL_JUMP_SIG_H samples.
+ * Rec. 601 luminance, Cb and Cr at the pixel nearest each grid cell's center, as a nearest-filter blit to
+ * RL_JUMP_SIG_W by RL_JUMP_SIG_H samples.
  */
 RL_RUNTIME_API void rl_jump_sig_rgba(const uint8_t *px, uint32_t w, uint32_t h, size_t stride, bool bgra,
                                      uint8_t sig[RL_JUMP_SIG]);
@@ -53,7 +57,13 @@ RL_RUNTIME_API void rl_jump_sig_rgba(const uint8_t *px, uint32_t w, uint32_t h, 
 /** @brief The luminance (0 to 255) of an RGB triple, Rec. 601 weights, rounded. */
 RL_RUNTIME_API uint8_t rl_jump_luma(uint8_t r, uint8_t g, uint8_t b);
 
-/** @brief The mean absolute difference of two signatures, in sixteenths of a luminance step. */
+/** @brief The Rec. 601 color differences (Cb, Cr; 128 for gray) of an RGB triple, rounded. */
+RL_RUNTIME_API void rl_jump_chroma(uint8_t r, uint8_t g, uint8_t b, uint8_t *cb, uint8_t *cr);
+
+/**
+ * @brief The mean over the points of two signatures of the largest absolute difference of luminance, Cb and Cr at
+ * the point, in sixteenths of a step.
+ */
 RL_RUNTIME_API uint32_t rl_jump_dist(const uint8_t a[RL_JUMP_SIG], const uint8_t b[RL_JUMP_SIG]);
 /**
  * @brief Whether present n (sig) shows present n - 2's picture (two) again after present n - 1 (one): n matches n - 2

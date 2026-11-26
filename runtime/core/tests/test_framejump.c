@@ -71,6 +71,13 @@ TEST(frame_jump_signature_samples_the_center_of_each_cell)
     CHECK_EQ(rl_jump_luma(255, 0, 0), 76);
     CHECK_EQ(rl_jump_luma(0, 255, 0), 150);
     CHECK_EQ(rl_jump_luma(0, 0, 255), 29);
+    uint8_t cb, cr;
+    rl_jump_chroma(128, 128, 128, &cb, &cr);
+    CHECK_EQ(cb, 128);
+    CHECK_EQ(cr, 128);
+    rl_jump_chroma(255, 0, 255, &cb, &cr);
+    CHECK_EQ(cb, 212);
+    CHECK_EQ(cr, 235);
     uint8_t a[RL_JUMP_SIG], b[RL_JUMP_SIG];
     memset(a, 10, sizeof a);
     memset(b, 13, sizeof b);
@@ -108,6 +115,39 @@ TEST(frame_jump_finds_one_flashed_frame_in_a_fade)
     }
     CHECK_EQ(hits, 1);
     CHECK_EQ(at, 17);
+    free(px);
+}
+
+/** @brief The whole picture one color. */
+static void fill(uint8_t *px, uint8_t r, uint8_t g, uint8_t b)
+{
+    for (uint32_t i = 0; i < W * H; i++) {
+        px[4 * i] = r;
+        px[4 * i + 1] = g;
+        px[4 * i + 2] = b;
+        px[4 * i + 3] = 255;
+    }
+}
+
+TEST(frame_jump_finds_a_flash_that_changes_color_and_keeps_brightness)
+{
+    /* Magenta (200, 40, 200) and green (40, 152, 40) have one luminance, 106: only the colors tell them apart. */
+    uint8_t *px = pic();
+    CHECK_EQ(rl_jump_luma(200, 40, 200), rl_jump_luma(40, 152, 40));
+    rl_jump j = { 0 };
+    uint64_t out = 0, hits = 0, at = 0;
+    for (uint64_t n = 0; n < 10; n++) {
+        if (n == 5)
+            fill(px, 40, 152, 40);
+        else
+            fill(px, 200, 40, 200);
+        if (push(&j, n, px, &out)) {
+            hits++;
+            at = out;
+        }
+    }
+    CHECK_EQ(hits, 1);
+    CHECK_EQ(at, 5);
     free(px);
 }
 

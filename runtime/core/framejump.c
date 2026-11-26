@@ -11,6 +11,14 @@ uint8_t rl_jump_luma(uint8_t r, uint8_t g, uint8_t b)
     return (uint8_t)((299u * r + 587u * g + 114u * b + 500u) / 1000u);
 }
 
+void rl_jump_chroma(uint8_t r, uint8_t g, uint8_t b, uint8_t *cb, uint8_t *cr)
+{
+    /* Rec. 601: Cb = 128 - 0.168736 R - 0.331264 G + 0.5 B, Cr = 128 + 0.5 R - 0.418688 G - 0.081312 B. */
+    int32_t u = 128000000 - 168736 * r - 331264 * g + 500000 * b, v = 128000000 + 500000 * r - 418688 * g - 81312 * b;
+    *cb = (uint8_t)((u + 500000) / 1000000);
+    *cr = (uint8_t)((v + 500000) / 1000000);
+}
+
 void rl_jump_sig_rgba(const uint8_t *px, uint32_t w, uint32_t h, size_t stride, bool bgra, uint8_t sig[RL_JUMP_SIG])
 {
     for (uint32_t y = 0; y < RL_JUMP_SIG_H; y++) {
@@ -19,7 +27,10 @@ void rl_jump_sig_rgba(const uint8_t *px, uint32_t w, uint32_t h, size_t stride, 
         for (uint32_t x = 0; x < RL_JUMP_SIG_W; x++) {
             uint32_t sx = (uint32_t)(((uint64_t)(2 * x + 1) * w) / (2 * RL_JUMP_SIG_W));
             const uint8_t *p = row + (size_t)(sx < w ? sx : w - 1) * 4;
-            sig[y * RL_JUMP_SIG_W + x] = bgra ? rl_jump_luma(p[2], p[1], p[0]) : rl_jump_luma(p[0], p[1], p[2]);
+            uint8_t R = bgra ? p[2] : p[0], G = p[1], B = bgra ? p[0] : p[2];
+            uint32_t i = y * RL_JUMP_SIG_W + x;
+            sig[i] = rl_jump_luma(R, G, B);
+            rl_jump_chroma(R, G, B, &sig[RL_JUMP_SIG_POINTS + i], &sig[2 * RL_JUMP_SIG_POINTS + i]);
         }
     }
 }
@@ -33,9 +44,16 @@ bool rl_jump_back(const uint8_t two[RL_JUMP_SIG], const uint8_t one[RL_JUMP_SIG]
 uint32_t rl_jump_dist(const uint8_t a[RL_JUMP_SIG], const uint8_t b[RL_JUMP_SIG])
 {
     uint64_t sum = 0;
-    for (uint32_t i = 0; i < RL_JUMP_SIG; i++)
-        sum += a[i] > b[i] ? (uint32_t)(a[i] - b[i]) : (uint32_t)(b[i] - a[i]);
-    return (uint32_t)(sum * 16u / RL_JUMP_SIG);
+    for (uint32_t i = 0; i < RL_JUMP_SIG_POINTS; i++) {
+        uint32_t most = 0;
+        for (uint32_t k = 0; k < 3; k++) {
+            uint8_t x = a[k * RL_JUMP_SIG_POINTS + i], y = b[k * RL_JUMP_SIG_POINTS + i];
+            uint32_t d = x > y ? (uint32_t)(x - y) : (uint32_t)(y - x);
+            most = d > most ? d : most;
+        }
+        sum += most;
+    }
+    return (uint32_t)(sum * 16u / RL_JUMP_SIG_POINTS);
 }
 
 bool rl_jump_push(rl_jump *j, uint64_t present, const uint8_t sig[RL_JUMP_SIG], uint64_t *outlier)
