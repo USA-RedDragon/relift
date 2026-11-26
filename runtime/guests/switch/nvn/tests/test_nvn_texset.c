@@ -646,6 +646,71 @@ TEST(nvn_texset_an_image_bound_first_time_on_an_unused_slot_does_not_wait)
     CHECK(nvn_vk_flush(&r));
 }
 
+/**
+ * @brief One arm of the pinned generation test: id 33 registered and bound, then registered as another texture and
+ * bound again while the first batch is unfinished (a ring slot). Returns whether that second bind moved the texture
+ * set generation; -1 when the setup failed or the host has no ring.
+ */
+static int ring_bind_moves_gen(replay *r, rl_ctx *c, uint8_t *mem, uint64_t texa, uint64_t texb)
+{
+    uint32_t s1, s2, kind, dim;
+    c->x[1] = 33;
+    c->x[3] = 0;
+    c->x[2] = texa;
+    nvnh_nvnTexturePoolRegisterTexture(c, mem);
+    if (nvn_texset_bind(r, 33u, &kind, &dim, &s1) != RL_OK)
+        return -1;
+    nvn_texset_uses_recorded();
+    c->x[2] = texb;
+    nvnh_nvnTexturePoolRegisterTexture(c, mem);
+    uint64_t gen = __atomic_load_n(&nvn_texset_gen, __ATOMIC_RELAXED);
+    if (nvn_texset_bind(r, 33u, &kind, &dim, &s2) != RL_OK || s2 == s1)
+        return -1;
+    nvn_texset_uses_recorded();
+    int moved = __atomic_load_n(&nvn_texset_gen, __ATOMIC_RELAXED) != gen;
+    return nvn_vk_flush(r) ? moved : -1;
+}
+
+TEST(nvn_texset_a_ring_slot_bind_leaves_the_pinned_generation_quiet)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    CHECK(nvn_texset_layout());
+    if (!hos.vm.host_page) {
+        hos.vm.host_page = 4096;
+        hos.vm.size = 0x10000;
+    }
+    static rl_ctx c;
+    static uint8_t mem[0x10000];
+    nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    static replay r;
+    memset(&r, 0, sizeof r);
+    r.c = &c;
+    r.mem = mem;
+    r.st = &st;
+    if (!g.unused_while_pending) {
+        printf("  skipped: the host device cannot rewrite descriptors while batches are pending\n");
+        return;
+    }
+    const uint64_t pool = 0x100;
+    CHECK(nvn_pool_make(pool, 0, 0x10000, 0x2a1));
+    nvn_tex_desc da = { .target = 1, .format = 37, .width = 4, .height = 4, .depth = 1, .levels = 1, .flags = 1u << 4,
+                        .stride = 32, .pool = pool, .offset = 0x4000 };
+    nvn_tex_desc db = da;
+    db.offset = 0x6000;
+    CHECK(nvn_tex_layout(&da));
+    CHECK(nvn_tex_layout(&db));
+    CHECK(nvn_texture_record(0x280, &da, NULL));
+    CHECK(nvn_texture_record(0x380, &db, NULL));
+    nvn_texset_pinned_gen_force(0);
+    CHECK_EQ(ring_bind_moves_gen(&r, &c, mem, 0x280, 0x380), 1);
+    nvn_texset_pinned_gen_force(1);
+    CHECK_EQ(ring_bind_moves_gen(&r, &c, mem, 0x280, 0x380), 0);
+    nvn_texset_pinned_gen_force(0);
+}
+
 TEST(nvn_texset_a_bank_handle_rebound_while_an_earlier_batch_uses_it_gets_a_new_slot_and_leaves_the_old_one)
 {
     nvn_probes probes;
