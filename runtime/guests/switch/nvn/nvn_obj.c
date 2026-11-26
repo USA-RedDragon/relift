@@ -138,7 +138,7 @@ nvn_obj *nvn_obj_publish(nvn_obj *o)
         }
     }
     if (touches_validity(o->kind) || (old && touches_validity(old->kind)))
-        nvn_valid_touch();
+        nvn_valid_touch_by(2);
     if (old) {
         objs.slots[k] = o;
         note_gone_locked(old, 1);
@@ -254,7 +254,7 @@ void nvn_obj_free(nvn_obj *o)
         if (objs.slots[k] == o) {
             objs.slots[k] = NVN_TOMB;
             if (touches_validity(o->kind))
-                nvn_valid_touch();
+                nvn_valid_touch_by(3);
             objs.used--;
             note_gone_locked(o, 0);
             unlinked = true;
