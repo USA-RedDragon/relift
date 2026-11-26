@@ -45,7 +45,25 @@ static struct qslot {
     uint32_t dirty;
     nvn_gfx *owner[BATCH];
     uint8_t tess[BATCH], geom[BATCH];
+    /** @brief Whether the slot's draws ran inside a pipeline statistics query too (stats_needed). */
+    uint8_t has_stats[BATCH];
 } qs[NVN_SLOTS];
+
+/** @brief The counter types the pipeline statistics query feeds: all but the timestamps and samples passed. */
+#define STATS_TYPES (~((1u << 0) | (1u << NVN_COUNTER_SAMPLES_PASSED) | (1u << NVN_COUNTER_TIMESTAMP_TOP)))
+
+/**
+ * @brief RELIFT_NVN_STATS_WHEN_USED=1: a draw runs inside a pipeline statistics query only while its queue has a
+ * counter the statistics feed (one reset since the queue began); with only samples passed (Ocarina: 320 resets and
+ * reports a present, all of type 1) the occlusion query alone runs. Exact: a statistics counter starts at its reset,
+ * which closes the open query pair, so every draw after it is counted.
+ */
+static int stats_on = -1;
+static int8_t stats_ab = -1;
+
+static bool stats_when_used(void) { return nvn_flag("RELIFT_NVN_STATS_WHEN_USED", &stats_on, &stats_ab); }
+
+void nvn_counters_stats_when_used_force(int on) { stats_on = on; }
 /** @brief The slot the counters record into (nvn_counters_slot). */
 static uint32_t rec;
 
@@ -214,9 +232,21 @@ static void complete(uint32_t s)
     bool ok = true;
     if (np)
         ok = VK(vkGetQueryPoolResults)(g.dev, qs[s].occ, 0, np, sizeof occ[0] * np, occ, sizeof occ[0],
-                                       VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT) == VK_SUCCESS &&
-             VK(vkGetQueryPoolResults)(g.dev, qs[s].stats, 0, np, sizeof stats[0] * np, stats, sizeof stats[0],
                                        VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT) == VK_SUCCESS;
+    /* The statistics in runs of slots that had the query (a slot without one never becomes available: WAIT on it
+     * would not return), zeros for the others. */
+    for (uint32_t a = 0; ok && a < np;) {
+        uint32_t b = a;
+        while (b < np && qs[s].has_stats[b] == qs[s].has_stats[a])
+            b++;
+        if (qs[s].has_stats[a])
+            ok = VK(vkGetQueryPoolResults)(g.dev, qs[s].stats, a, b - a, sizeof stats[0] * (b - a), stats[a],
+                                           sizeof stats[0], VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT) ==
+                 VK_SUCCESS;
+        else
+            memset(stats[a], 0, sizeof stats[0] * (b - a));
+        a = b;
+    }
     bool stamped = n && !hos_fixed();
     if (ok && stamped)
         ok = VK(vkGetQueryPoolResults)(g.dev, rps[s].pool, 0, n + 1, sizeof ts[0] * (n + 1), ts, sizeof ts[0],
@@ -647,7 +677,8 @@ void nvn_counters_close_query(void)
     if (!oq.open)
         return;
     oq.open = false;
-    VK(vkCmdEndQuery)(g.cb, qs[rec].stats, oq.slot);
+    if (qs[rec].has_stats[oq.slot])
+        VK(vkCmdEndQuery)(g.cb, qs[rec].stats, oq.slot);
     VK(vkCmdEndQuery)(g.cb, qs[rec].occ, oq.slot);
 }
 
@@ -670,8 +701,10 @@ uint32_t nvn_counters_begin(nvn_gfx *st, bool has_geometry, bool has_tessellatio
     qs[rec].owner[slot] = st;
     qs[rec].geom[slot] = has_geometry;
     qs[rec].tess[slot] = has_tessellation;
+    qs[rec].has_stats[slot] = !stats_when_used() || (st->counter_valid & STATS_TYPES) != 0;
     VK(vkCmdBeginQuery)(g.cb, qs[rec].occ, slot, g.occlusion_precise ? VK_QUERY_CONTROL_PRECISE_BIT : 0);
-    VK(vkCmdBeginQuery)(g.cb, qs[rec].stats, slot, 0);
+    if (qs[rec].has_stats[slot])
+        VK(vkCmdBeginQuery)(g.cb, qs[rec].stats, slot, 0);
     oq.open = true;
     oq.geom = has_geometry;
     oq.tess = has_tessellation;

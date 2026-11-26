@@ -1617,6 +1617,8 @@ uint32_t nvn_counters_begin(nvn_gfx *st, bool has_geometry, bool has_tessellatio
 void nvn_counters_end(uint32_t slot);
 /** @brief Ends the open query pair: before a report or reset is recorded, and where the rendering ends. */
 void nvn_counters_close_query(void);
+/** @brief Sets RELIFT_NVN_STATS_WHEN_USED as if read from the environment (1 on, 0 off), for tests. */
+void nvn_counters_stats_when_used_force(int on);
 
 /**
  * @brief Reads v's level 0 back as RGBA8 pixels (rows of 4 * width bytes), for looking at it: RGBA8 images as they
