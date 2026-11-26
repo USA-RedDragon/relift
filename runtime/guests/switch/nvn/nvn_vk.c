@@ -9446,6 +9446,49 @@ static bool capture_async(replay *r, vimg *v, const uint32_t rect[4], uint32_t w
     return true;
 }
 
+/**
+ * @brief RELIFT_NVN_PRESENT_LOG=1: per window present, the texture index presented, the index the last acquire gave,
+ * and whether the texture's host image was written since that texture was last presented. A texture presented with
+ * no write since its last present shows an older frame. Logs the first 64 odd presents and a count every 600.
+ */
+void nvn_vk_present_note(uint64_t n, uint32_t idx, int32_t acquired, uint64_t texture)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_PRESENT_LOG");
+        on = e && *e && strcmp(e, "0") != 0;
+    }
+    if (!on)
+        return;
+    static uint64_t last_written[16], odd, stale, mismatch;
+    /* the newest GPU write to any host image over the texture's storage, and how many images share it (read only) */
+    uint64_t wr = 0;
+    uint32_t over = 0;
+    nvn_tex_desc d;
+    nvn_lock();
+    uint64_t storage = nvn_texture_desc(texture, &d) ? nvn_tex_storage(&d) : 0;
+    for (uint32_t i = 0; storage && i < g.nimages; i++)
+        if (g.images[i]->storage == storage) {
+            over++;
+            if (g.images[i]->written > wr)
+                wr = g.images[i]->written;
+        }
+    nvn_unlock();
+    bool was_stale = idx < 16 && last_written[idx] && wr == last_written[idx];
+    bool off = acquired >= 0 && (uint32_t)acquired != idx;
+    if (idx < 16)
+        last_written[idx] = wr;
+    stale += was_stale;
+    mismatch += off;
+    if ((was_stale || off) && odd++ < 64)
+        rl_log(RL_LOG_WARN, "nvn", "present log: window present %llu shows texture %u (last acquired %d), written %llu over %u images%s%s",
+               (unsigned long long)n, idx, acquired, (unsigned long long)wr, over, was_stale ? ", NOT written since its last present" : "",
+               off ? ", not the texture last acquired" : "");
+    if (n % 600 == 0)
+        rl_log(RL_LOG_INFO, "nvn", "present log: %llu presents, %llu of a texture not written since its last present, %llu not the last acquired",
+               (unsigned long long)n, (unsigned long long)stale, (unsigned long long)mismatch);
+}
+
 int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const int32_t crop[4], uint32_t interval)
 {
     (void)queue;

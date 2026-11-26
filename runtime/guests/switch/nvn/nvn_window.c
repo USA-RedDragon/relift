@@ -18,6 +18,8 @@ typedef struct nvn_window {
     uint32_t n, active, next, interval;
     int32_t crop[4];
     uint64_t presents;
+    /** @brief RELIFT_NVN_PRESENT_LOG: the index the last acquire gave. */
+    int32_t acquired;
     /** @brief The builder's native window (nvnWindowBuilderSetNativeWindow). */
     uint64_t native;
 } nvn_window;
@@ -57,6 +59,7 @@ uint64_t nvnh_nvnWindowInitialize(rl_ctx *c, uint8_t *mem)
         w->active = active && active <= n ? (uint32_t)active : (uint32_t)n;
         w->interval = (uint32_t)interval;
         w->native = native;
+        w->acquired = -1;
     }
     w = (nvn_window *)nvn_obj_publish((nvn_obj *)w);
     if (rl_cfg()->trace_os)
@@ -111,6 +114,7 @@ uint64_t nvnh_nvnWindowAcquireTexture(rl_ctx *c, uint8_t *mem)
     nvn_evlog("AcquireTexture returned", c->x[1]);
     nvn_sync_signal(c->x[1]);
     rl_st32(mem, c->x[2], w->next);
+    w->acquired = (int32_t)w->next;
     w->next = (w->next + 1) % w->active;
     c->x[0] = ACQUIRE_SUCCESS;
     return nvn_ret(c);
@@ -129,6 +133,7 @@ uint64_t nvnh_nvnQueueAcquireTexture(rl_ctx *c, uint8_t *mem)
         return RL_PENDING;
     acquire_wait(w->active);
     rl_st32(mem, c->x[2], w->next);
+    w->acquired = (int32_t)w->next;
     w->next = (w->next + 1) % w->active;
     c->x[0] = ACQUIRE_SUCCESS;
     return nvn_ret(c);
@@ -306,6 +311,7 @@ uint64_t nvnh_nvnQueuePresentTexture(rl_ctx *c, uint8_t *mem)
     if (idx >= w->n)
         return (uint64_t)rl_guest_fatal(c, "nvn", "nvnQueuePresentTexture of texture %u of %u", idx, w->n);
     nvn_evlog("PresentTexture", c->x[2]);
+    nvn_vk_present_note(w->presents, idx, w->acquired, w->textures[idx]);
     int rc = present_posted(c, mem, c->x[0], w->textures[idx], w) ? RL_OK : (nvn_async_drain(), nvn_present(c, mem, c->x[0], w->textures[idx], w->crop, w->interval));
     if (rc != RL_OK)
         return (uint64_t)rc;
