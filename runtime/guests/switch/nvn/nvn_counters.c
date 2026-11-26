@@ -41,6 +41,8 @@
 static struct qslot {
     VkQueryPool occ, stats;
     uint32_t pending;
+    /** @brief Queries the completion read, which the slot's next batch resets first. */
+    uint32_t dirty;
     nvn_gfx *owner[BATCH];
     uint8_t tess[BATCH], geom[BATCH];
 } qs[NVN_SLOTS];
@@ -132,20 +134,11 @@ static struct {
     /** @brief The last predicate made, reused while nothing it depends on changed. */
     struct {
         bool valid;
-        uint32_t slot, events, entry;
+        /** @brief The slot it was recorded in and the slot of the report it reads. */
+        uint32_t slot, src, events, entry;
         uint64_t at, other, value;
         bool equal;
     } last;
-    /**
-     * @brief The last samples-passed report staged at its place in the stream: its query results copied into ring
-     * entry entry of batch slot slot, so a condition on it in a later batch (while that one is on the device) is
-     * decided from the copy, the query pool being reset by the host after the batch's completion.
-     */
-    struct {
-        bool valid;
-        uint64_t at;
-        uint32_t slot, entry, n;
-    } stg;
 } cdev;
 
 /** @brief Adds the query results of slots [from, to) to their queues' counters. */
@@ -232,10 +225,9 @@ static void complete(uint32_t s)
         rl_log(RL_LOG_ERROR, "nvn", "the host device could not read its counter queries; %u reports are not written", n);
     else
         walk(s, occ, stats, stamped ? ts : NULL, np, n, seen);
-    if (np) {
-        VK(vkResetQueryPool)(g.dev, qs[s].occ, 0, np);
-        VK(vkResetQueryPool)(g.dev, qs[s].stats, 0, np);
-    }
+    /* The draw query pools are reset by the slot's next batch on the device (nvn_counters_batch_begin), not here: a
+     * later batch still on the device may copy them for a conditional render. */
+    qs[s].dirty = np;
     if (stamped)
         VK(vkResetQueryPool)(g.dev, rps[s].pool, 0, n + 1);
     qs[s].pending = 0;
@@ -243,8 +235,6 @@ static void complete(uint32_t s)
     cdev.used[s] = 0;
     if (cdev.last.slot == s)
         cdev.last.valid = false;
-    if (cdev.stg.slot == s)
-        cdev.stg.valid = false;
 }
 
 /**
@@ -353,8 +343,6 @@ static void add_event(event e)
     /* A later report over the address of the last device predicate's counter: that predicate no longer holds. */
     if (e.report && cdev.last.valid && e.addr < cdev.last.at + 8 && cdev.last.at < e.addr + 16)
         cdev.last.valid = false;
-    if (e.report && cdev.stg.valid && e.addr < cdev.stg.at + 8 && cdev.stg.at < e.addr + 16)
-        cdev.stg.valid = false;
 }
 
 /** @brief Submits what the queue recorded and waits for it: the completion adds the finished draws' queries. */
@@ -534,7 +522,14 @@ int nvn_counters_pending_report(uint64_t guest, uint32_t *type, int32_t *slots)
 
 void nvn_counters_slot(uint32_t slot) { rec = slot; }
 
-static void stage(uint64_t at);
+void nvn_counters_batch_begin(VkCommandBuffer cb)
+{
+    if (!qs[rec].dirty)
+        return;
+    VK(vkCmdResetQueryPool)(cb, qs[rec].occ, 0, qs[rec].dirty);
+    VK(vkCmdResetQueryPool)(cb, qs[rec].stats, 0, qs[rec].dirty);
+    qs[rec].dirty = 0;
+}
 
 int nvn_counters_report(replay *r, uint32_t type, uint64_t addr)
 {
@@ -559,8 +554,6 @@ int nvn_counters_report(replay *r, uint32_t type, uint64_t addr)
     uint64_t at = nvn_gpu_guest(addr);
     if (at % 8 == 0 && (!counted || pools()) && deferrable(r)) {
         add_event((event){ .st = st, .addr = at, .type = type, .report = true, .valid = (st->counter_valid >> type & 1u) != 0 });
-        if (type == 1 && nvn_draw_cond_gpu_on())
-            stage(at);
         if (hos_fixed() && !nvn_vk_flush(r))
             return nvn_vk_stop(r, "the host device failed a submit");
         return RL_OK;
@@ -851,12 +844,12 @@ static uint32_t cond_entry(void)
 int nvn_counters_cond_why;
 
 /**
- * @brief The query slots [*from, *to) that report ev[i] of the batch recorded sums: from its queue's reset of the same
- * type in the batch, all of that queue, at most COND_SLOTS. rq.mu held.
+ * @brief The query slots [*from, *to) that report ev[i] of batch slot sl sums: from its queue's reset of the same
+ * type in that batch, all of that queue, at most COND_SLOTS. rq.mu held.
  */
-static bool report_slots(int i, uint32_t *from, uint32_t *to)
+static bool report_slots(uint32_t sl, int i, uint32_t *from, uint32_t *to)
 {
-    const struct rslot *s = &rps[rec];
+    const struct rslot *s = &rps[sl];
     const event *e = &s->ev[i];
     if (e->type != 1 || !e->valid)
         return false;
@@ -865,33 +858,28 @@ static bool report_slots(int i, uint32_t *from, uint32_t *to)
             *from = s->ev[j].slot;
             *to = e->slot;
             for (uint32_t q = *from; q < *to; q++)
-                if (qs[rec].owner[q] != e->st)
+                if (qs[sl].owner[q] != e->st)
                     return false;
             return *to > *from && *to - *from <= COND_SLOTS;
         }
     return false;
 }
 
-/** @brief Stages the samples-passed report just added at guest address at (cdev.stg), when the device can. */
-static void stage(uint64_t at)
+/**
+ * @brief The last report over guest address at in batch slot sl: 1 with *i its index when it is at at exactly, -1
+ * when one overlaps it otherwise, 0 when there is none. rq.mu held.
+ */
+static int report_at(uint32_t sl, uint64_t at, int *i)
 {
-    if (hos_fixed() || !cond_ready())
-        return;
-    uint32_t from = 0, to = 0;
-    pthread_mutex_lock(&rq.mu);
-    bool ok = rps[rec].n && report_slots((int)rps[rec].n - 1, &from, &to);
-    pthread_mutex_unlock(&rq.mu);
-    uint32_t e = ok ? cond_entry() : UINT32_MAX;
-    if (e == UINT32_MAX)
-        return;
-    nvn_vk_end_rendering();
-    VK(vkCmdCopyQueryPoolResults)(g.cb, qs[rec].occ, from, to - from, cdev.buf, (VkDeviceSize)e * COND_BYTES + 8, 8,
-                                  VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
-    cdev.stg.valid = true;
-    cdev.stg.at = at;
-    cdev.stg.slot = rec;
-    cdev.stg.entry = e;
-    cdev.stg.n = to - from;
+    const struct rslot *s = &rps[sl];
+    for (uint32_t k = s->n; k-- > 0;) {
+        const event *e = &s->ev[k];
+        if (!e->report || !(e->addr < at + 8 && at < e->addr + 16))
+            continue;
+        *i = (int)k;
+        return e->addr == at ? 1 : -1;
+    }
+    return 0;
 }
 
 bool nvn_counters_cond_gpu(uint64_t at, uint64_t other, bool equal, VkBuffer *buf, uint64_t *off)
@@ -900,74 +888,40 @@ bool nvn_counters_cond_gpu(uint64_t at, uint64_t other, bool equal, VkBuffer *bu
     if (hos_fixed() || !cond_ready())
         return false;
     pthread_mutex_lock(&rq.mu);
-    const struct rslot *s = &rps[rec];
-    int i = -1;
-    bool overlap = false;
-    for (uint32_t k = 0; k < s->n; k++) {
-        const event *e = &s->ev[k];
-        if (!e->report)
-            continue;
-        if (e->addr == at)
-            i = (int)k, overlap = false;
-        else if (e->addr < at + 8 && at < e->addr + 16)
-            overlap = true;
+    /* The newest report over the address: in the batch recorded, else in the newest batch still in flight whose
+     * completion has not begun (its pools are reset only in the slot's next batch, after this one on the queue). */
+    int i = -1, found = report_at(rec, at, &i);
+    uint32_t sl = rec;
+    if (!found) {
+        nvn_counters_cond_why = 2;
+        uint64_t newest = 0;
+        for (uint32_t o = 0; o < NVN_SLOTS; o++)
+            if (o != rec && rps[o].queued && !rps[o].done && rps[o].n && rps[o].value > newest) {
+                int k = -1, f = report_at(o, at, &k);
+                if (f) {
+                    newest = rps[o].value;
+                    found = rps[o].claimed ? 0 : f;
+                    sl = o;
+                    i = k;
+                }
+            }
     }
     uint32_t from = 0, to = 0;
-    bool ok = i >= 0 && !overlap && s->ev[i].type == 1 && s->ev[i].valid;
-    nvn_counters_cond_why = i < 0 ? 2 : overlap ? 3 : 4;
-    /* The report went with a batch still in flight, whose predicate was made while it was recorded: no later report
-     * covers the address (add_event would have dropped it), and its entry is reused only after that batch's
-     * completion, so the predicate still holds. */
-    bool held = i < 0 && !overlap && cdev.last.valid && cdev.last.slot != rec && cdev.last.at == at &&
-                cdev.last.other == other && cdev.last.equal == equal && rps[cdev.last.slot].queued &&
-                !rps[cdev.last.slot].done && !rps[cdev.last.slot].claimed;
-    if (held) {
-        pthread_mutex_unlock(&rq.mu);
-        nvn_counters_cond_why = 0;
-        *buf = cdev.buf;
-        *off = (uint64_t)cdev.last.entry * COND_BYTES;
-        return true;
-    }
-    /* The report went with a batch still in flight with its results staged: the predicate is computed from the copy
-     * in this batch, which runs after that one. */
-    bool staged = i < 0 && !overlap && cdev.stg.valid && cdev.stg.at == at && cdev.stg.slot != rec &&
-                  rps[cdev.stg.slot].queued && !rps[cdev.stg.slot].done;
-    if (staged) {
-        pthread_mutex_unlock(&rq.mu);
-        uint32_t e = cdev.stg.entry;
-        nvn_vk_end_rendering();
-        cond_compute(e, cdev.stg.n, other, equal);
-        cdev.last = (__typeof__(cdev.last)){ .valid = true, .slot = cdev.stg.slot, .events = UINT32_MAX, .at = at,
-                                         .other = other, .equal = equal, .entry = e };
-        nvn_counters_cond_why = 0;
-        *buf = cdev.buf;
-        *off = (uint64_t)e * COND_BYTES;
-        return true;
-    }
-    if (ok) {
-        nvn_counters_cond_why = 5;
-        const event *e = &s->ev[i];
-        ok = false;
-        for (int j = i; j-- > 0;)
-            if (!s->ev[j].report && s->ev[j].st == e->st && s->ev[j].type == e->type) {
-                from = s->ev[j].slot;
-                to = e->slot;
-                ok = true;
-                break;
-            }
-        for (uint32_t q = from; ok && q < to; q++)
-            ok = qs[rec].owner[q] == e->st;
-        ok = ok && to > from && to - from <= COND_SLOTS;
-    }
-    uint32_t events = s->n;
+    bool ok = found == 1;
+    if (found < 0)
+        nvn_counters_cond_why = 3;
+    else if (ok && !(ok = report_slots(sl, i, &from, &to)))
+        nvn_counters_cond_why = rps[sl].ev[i].type == 1 && rps[sl].ev[i].valid ? 5 : 4;
+    uint32_t events = rps[sl].n;
     pthread_mutex_unlock(&rq.mu);
     if (!ok)
         return false;
     nvn_counters_cond_why = 6;
-    if (cdev.last.valid && cdev.last.slot == rec && cdev.last.events == events && cdev.last.at == at && cdev.last.other == other &&
-        cdev.last.equal == equal) {
+    if (cdev.last.valid && cdev.last.slot == rec && cdev.last.src == sl && cdev.last.events == events &&
+        cdev.last.at == at && cdev.last.other == other && cdev.last.equal == equal) {
         *buf = cdev.buf;
         *off = (uint64_t)cdev.last.entry * COND_BYTES;
+        nvn_counters_cond_why = 0;
         return true;
     }
     uint32_t e = cond_entry();
@@ -975,11 +929,12 @@ bool nvn_counters_cond_gpu(uint64_t at, uint64_t other, bool equal, VkBuffer *bu
         return false;
     nvn_counters_cond_why = 0;
     nvn_vk_end_rendering();
-    VK(vkCmdCopyQueryPoolResults)(g.cb, qs[rec].occ, from, to - from, cdev.buf, (VkDeviceSize)e * COND_BYTES + 8, 8,
+    VK(vkCmdCopyQueryPoolResults)(g.cb, qs[sl].occ, from, to - from, cdev.buf, (VkDeviceSize)e * COND_BYTES + 8, 8,
                                   VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
     cond_compute(e, to - from, other, equal);
     cdev.last.valid = true;
     cdev.last.slot = rec;
+    cdev.last.src = sl;
     cdev.last.events = events;
     cdev.last.at = at;
     cdev.last.other = other;
@@ -1077,8 +1032,8 @@ int nvn_counters_cond_gpu_exact_check(uint8_t *mem, uint64_t addr)
         if (nvn_counters_cond_word(off) != want)
             rc = 5 + (int)mode;
     }
-    /* A predicate made while batch N was recorded holds for a draw in batch N+1 while N is on the device (no wait);
-     * a newer report over the same address, in a batch that went too, drops it (the draw waits). */
+    /* A report of batch N decides a draw in batch N+1 while N is on the device (no wait), from N's own query pool;
+     * a newer report over the same address, in a batch that went too, is the one read. */
     pthread_mutex_lock(&rq.mu);
     rq.hold = true;
     pthread_mutex_unlock(&rq.mu);
@@ -1095,7 +1050,7 @@ int nvn_counters_cond_gpu_exact_check(uint8_t *mem, uint64_t addr)
     uint64_t off = st.cond_off;
     if (!rc && (!nvn_vk_submit(&r) || !nvn_vk_begin(&r)))
         rc = 22;
-    if (!rc && (nvn_draw_render_enabled_gpu(&r, &run) != RL_OK || !run || !st.cond_buf || st.cond_off != off ||
+    if (!rc && (nvn_draw_render_enabled_gpu(&r, &run) != RL_OK || !run || !st.cond_buf ||
                 !nvn_counters_report_due(at, 16)))
         rc = 23;
     if (!rc && (nvn_counters_reset(&r, 1) != RL_OK || nvn_counters_begin(&st, false, false) == UINT32_MAX ||

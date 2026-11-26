@@ -1482,25 +1482,26 @@ int nvn_draw_render_enabled(replay *r, bool *run);
  * (nvn_cond_begin, nvn_cond_end). RELIFT_NVN_COND_GPU=0 waits instead; =check decides on both and counts mismatches.
  */
 int nvn_draw_render_enabled_gpu(replay *r, bool *run);
-/** @brief Whether RELIFT_NVN_COND_GPU (or its A/B arm) lets the device decide conditions now. */
-bool nvn_draw_cond_gpu_on(void);
 /** @brief Opens conditional rendering on st's predicate around the next command, when the device decides it. */
 void nvn_cond_begin(const nvn_gfx *st);
 /** @brief Closes what nvn_cond_begin opened. */
 void nvn_cond_end(const nvn_gfx *st);
 /**
  * @brief The device predicate of a conditional render whose first counter is the samples-passed report at guest
- * address at, pending in the batch being recorded, against the second counter's known value other: records the copy
+ * address at, pending in the batch being recorded or in one in flight whose completion has not begun, against the second counter's known value other: records the copy
  * of its occlusion query results and the predicate's computation (runs when equal == (sum == other)), and returns the
  * predicate word's buffer and offset; false when the report is not of that form or the device cannot.
  */
 bool nvn_counters_cond_gpu(uint64_t at, uint64_t other, bool equal, VkBuffer *buf, uint64_t *off);
 /**
  * @brief Why the last nvn_counters_cond_gpu declined: 1 no device support, 2 no report at the address in the batch
- * being recorded, 3 another report overlaps it, 4 not a valid samples-passed report, 5 its reset not in the batch or
+ * being recorded or one in flight (or its completion has begun), 3 another report overlaps it, 4 not a valid samples-passed report, 5 its reset not in the batch or
  * its query slots of other queues (or too many), 6 the ring is full; 0 when it decided.
  */
 extern int nvn_counters_cond_why;
+/** @brief At the start of a batch's command buffer cb: resets the draw queries of the slot's previous batch. */
+void nvn_counters_batch_begin(VkCommandBuffer cb);
+
 /** @brief The predicate word at off as the device last wrote it (host-visible ring), for the check mode. */
 uint32_t nvn_counters_cond_word(uint64_t off);
 /**
