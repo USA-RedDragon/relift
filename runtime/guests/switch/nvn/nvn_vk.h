@@ -93,6 +93,8 @@ extern uint64_t nvn_vk_calls[VKG_COUNT], nvn_vk_count_cmds, nvn_vk_count_draws;
 #define NVN_COUNTERS 15u
 /** @brief NVNcounterType of a timestamp taken at the top of the pipe. */
 #define NVN_COUNTER_TIMESTAMP_TOP 16u
+/** @brief NVNcounterType of the samples passed (occlusion). */
+#define NVN_COUNTER_SAMPLES_PASSED 1u
 /** @brief The compute stage's NVNshaderStage, and its storage buffer slots. */
 /** @brief The vertex stage, stage 0. */
 #define NVN_STAGE_VERTEX 0u
