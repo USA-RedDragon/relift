@@ -1540,7 +1540,8 @@ uint64_t nvnh_nvnMemoryPoolMap(rl_ctx *c, uint8_t *mem)
 /** @brief nvnMemoryPoolFlushMappedRange(const NVNmemoryPool *, ptrdiff_t, size_t). */
 uint64_t nvnh_nvnMemoryPoolFlushMappedRange(rl_ctx *c, uint8_t *mem)
 {
-    (void)mem;
+    if (nvn_capture_on())
+        nvn_capture_take(mem);
     return nvn_ret(c);
 }
 
@@ -1828,7 +1829,8 @@ uint64_t nvnh_nvnBufferGetMemoryOffset(rl_ctx *c, uint8_t *mem)
 /** @brief nvnBufferFlushMappedRange(const NVNbuffer *, ptrdiff_t, size_t). */
 uint64_t nvnh_nvnBufferFlushMappedRange(rl_ctx *c, uint8_t *mem)
 {
-    (void)mem;
+    if (nvn_capture_on())
+        nvn_capture_take(mem);
     return nvn_ret(c);
 }
 
