@@ -822,8 +822,11 @@ static uint32_t cond_entry(void)
     return rec * COND_ENTRIES + cdev.used[rec]++;
 }
 
+int nvn_counters_cond_why;
+
 bool nvn_counters_cond_gpu(uint64_t at, uint64_t other, bool equal, VkBuffer *buf, uint64_t *off)
 {
+    nvn_counters_cond_why = 1;
     if (hos_fixed() || !cond_ready())
         return false;
     pthread_mutex_lock(&rq.mu);
@@ -841,7 +844,9 @@ bool nvn_counters_cond_gpu(uint64_t at, uint64_t other, bool equal, VkBuffer *bu
     }
     uint32_t from = 0, to = 0;
     bool ok = i >= 0 && !overlap && s->ev[i].type == 1 && s->ev[i].valid;
+    nvn_counters_cond_why = i < 0 ? 2 : overlap ? 3 : 4;
     if (ok) {
+        nvn_counters_cond_why = 5;
         const event *e = &s->ev[i];
         ok = false;
         for (int j = i; j-- > 0;)
@@ -859,6 +864,7 @@ bool nvn_counters_cond_gpu(uint64_t at, uint64_t other, bool equal, VkBuffer *bu
     pthread_mutex_unlock(&rq.mu);
     if (!ok)
         return false;
+    nvn_counters_cond_why = 6;
     if (cdev.last.valid && cdev.last.slot == rec && cdev.last.events == events && cdev.last.at == at && cdev.last.other == other &&
         cdev.last.equal == equal) {
         *buf = cdev.buf;
@@ -868,6 +874,7 @@ bool nvn_counters_cond_gpu(uint64_t at, uint64_t other, bool equal, VkBuffer *bu
     uint32_t e = cond_entry();
     if (e == UINT32_MAX)
         return false;
+    nvn_counters_cond_why = 0;
     nvn_vk_end_rendering();
     VK(vkCmdCopyQueryPoolResults)(g.cb, qs[rec].occ, from, to - from, cdev.buf, (VkDeviceSize)e * COND_BYTES + 8, 8,
                                   VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
