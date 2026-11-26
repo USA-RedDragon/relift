@@ -548,9 +548,16 @@ typedef struct table {
     uint32_t thresholds[4][64], nthresholds[4];
 } table;
 
-/** @brief Reads the table at path (relative to runtime/, where the tests run); false when it is missing. */
-static bool load_table(const char *path, table *t)
+#ifndef A2C_TABLE_DIR
+/** @brief The measured tables' folder: the Makefile names it in the source tree; else relative to runtime/. */
+#define A2C_TABLE_DIR "tools/a2c_gl"
+#endif
+
+/** @brief Reads the table named name in A2C_TABLE_DIR; false when it is missing. */
+static bool load_table(const char *name, table *t)
 {
+    char path[1024];
+    snprintf(path, sizeof path, "%s/%s", A2C_TABLE_DIR, name);
     FILE *f = fopen(path, "r");
     if (!f)
         return false;
@@ -589,8 +596,8 @@ TEST(nvn_translated_alpha_to_coverage_gives_the_3090s_masks)
     if (!nvn_vk_probes(&probes))
         return;
     static table tables[2];
-    CHECK(load_table("tools/a2c_gl/rtx3090-dither-on.tsv", &tables[0]));
-    CHECK(load_table("tools/a2c_gl/rtx3090-dither-off.tsv", &tables[1]));
+    CHECK(load_table("rtx3090-dither-on.tsv", &tables[0]));
+    CHECK(load_table("rtx3090-dither-off.tsv", &tables[1]));
     VkImageFormatProperties ifp;
     CHECK_EQ(VK(vkGetPhysicalDeviceImageFormatProperties)(g.phys, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_TYPE_2D,
                                                           VK_IMAGE_TILING_OPTIMAL,
