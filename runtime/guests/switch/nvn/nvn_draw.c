@@ -1749,6 +1749,7 @@ void nvn_draw_phase_report(double frames)
            "phase instructions/L1D/LLC:%s",
            (double)ph.draws / frames, (double)total / (double)ph.draws, (double)tl1 / (double)ph.draws,
            (double)tll / (double)ph.draws, line);
+    nvn_texset_phase_report((double)ph.draws);
     memset(ph.l1d, 0, sizeof ph.l1d);
     memset(ph.llc, 0, sizeof ph.llc);
     rl_log(RL_LOG_INFO, "nvn", "user bank copies for texture handles: %.2f per draw, %.0f bytes each",

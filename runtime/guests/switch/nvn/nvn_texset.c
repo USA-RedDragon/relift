@@ -184,8 +184,109 @@ void nvn_texset_pinned_gen_force(int on) { pinned_gen_on = on; }
  * move it: the sweep reads only the pinned slots (an id's own slot), which a ring write never changes, so a game that
  * binds per draw (every draw takes a ring slot) no longer keeps every sweep from being quiet.
  */
+/**
+ * @brief RELIFT_NVN_SWEEP_DIRTY (1 on, "check" 2): per-id dirtying of the registered sweep. An id is visited only when
+ * something that decides its slot may have changed since its last visit: its registration (the pending list), a write
+ * of its own slot, its texture object replaced (nvn_texset_note_replaced), anything that can change every id (sampler
+ * registrations, objects freed, host images freed, pool spans: all marked), or its bytes (the image's write watch,
+ * nvn_vk_refresh_quiet). Every other id keeps its last result. Check mode visits the skipped ids too and logs each one
+ * whose visit changed its slot, image or uploads.
+ */
+static struct {
+    uint8_t *dirty;
+    uint64_t all_gen;
+    uint64_t seen_all, seen_pool;
+    pthread_mutex_t mu;
+    uint64_t replaced[256];
+    uint32_t nreplaced;
+    bool overflow;
+    uint64_t visited, skipped, diffs;
+    /** @brief Sweeps that marked every id, replaced objects marked, and visits of ids clean but for their refresh. */
+    uint64_t all_marks, rep_marks, not_quiet;
+    /** @brief Check mode: ids a guest thread registered after a sync took the pending ids, until a sync takes them,
+     * and how many binds read one of them before that (a real miss) or were overflowed. */
+    uint32_t late[256], nlate;
+    uint64_t late_seen, late_binds, late_over;
+} sd = { .mu = PTHREAD_MUTEX_INITIALIZER };
+
+/** @brief Check mode: a bind of id outside the registered sync while id is late is a miss of the dirty marks. */
+static void sweep_late_bind(uint32_t id)
+{
+    for (uint32_t i = 0; i < sd.nlate; i++)
+        if (sd.late[i] == id) {
+            sd.late_binds++;
+            sd.diffs++;
+            rl_log(RL_LOG_WARN, "nvn",
+                   "sweep check: id %u was bound by a draw after its late registration and before a sync took it",
+                   id);
+            return;
+        }
+}
+
+/** @brief Check mode: a sync took id from the pending list: it is no longer late. */
+static void sweep_late_taken(uint32_t id)
+{
+    for (uint32_t i = 0; i < sd.nlate; i++)
+        if (sd.late[i] == id) {
+            sd.late[i] = sd.late[--sd.nlate];
+            return;
+        }
+}
+
+static int sweep_dirty_cache = -1;
+static int8_t sweep_dirty_ab = -1;
+
+static int sweep_dirty(void) { return nvn_flag("RELIFT_NVN_SWEEP_DIRTY", &sweep_dirty_cache, &sweep_dirty_ab); }
+
+void nvn_texset_sweep_dirty_force(int on) { sweep_dirty_cache = on; }
+
+void nvn_texset_note_replaced(uint64_t addr)
+{
+    pthread_mutex_lock(&sd.mu);
+    if (sd.nreplaced < 256)
+        sd.replaced[sd.nreplaced++] = addr;
+    else
+        sd.overflow = true;
+    pthread_mutex_unlock(&sd.mu);
+}
+
+void nvn_texset_sweep_counts(uint64_t *visited, uint64_t *skipped, uint64_t *diffs)
+{
+    *visited = sd.visited;
+    *skipped = sd.skipped;
+    *diffs = sd.diffs;
+}
+
+/** @brief Marks the ids the events since the last sweep may have changed (see sd). */
+static void sweep_mark(void)
+{
+    uint64_t all = __atomic_load_n(&sd.all_gen, __ATOMIC_ACQUIRE), pg = nvn_pool_generation();
+    pthread_mutex_lock(&sd.mu);
+    uint64_t rep[256];
+    uint32_t n = sd.nreplaced;
+    bool over = sd.overflow;
+    memcpy(rep, sd.replaced, sizeof rep[0] * n);
+    sd.nreplaced = 0;
+    sd.overflow = false;
+    pthread_mutex_unlock(&sd.mu);
+    if (over || all != sd.seen_all || pg != sd.seen_pool) {
+        memset(sd.dirty, 1, t.ntex);
+        sd.all_marks++;
+        sd.seen_all = all;
+        sd.seen_pool = pg;
+        return;
+    }
+    sd.rep_marks += n;
+    for (uint32_t k = 0; k < n; k++)
+        for (uint32_t i = 0; i < t.nsynced; i++)
+            if (t.tex_guest[t.synced[i]] == rep[k])
+                sd.dirty[t.synced[i]] = 1;
+}
+
 static void slot_touch(uint32_t sl)
 {
+    if (sd.dirty && sl < t.ntex)
+        sd.dirty[sl] = 1;
     if (t.ring_n && sl >= t.ring_lo && sl < t.ring_lo + t.ring_n &&
         nvn_flag("RELIFT_NVN_TEXSET_PINNED_GEN", &pinned_gen_on, &pinned_gen_ab))
         return;
@@ -393,6 +494,7 @@ static bool make(void)
     t.ring_owner = calloc(t.ntex, sizeof *t.ring_owner);
     bool slots_ok = nvn_slots_init(&t.slots, t.ntex - t.ring_n, 1u << 20, pinned) && t.slot_seq && t.dyn_of && t.ring_owner;
     t.is_synced = calloc(t.ntex, sizeof *t.is_synced);
+    sd.dirty = calloc(t.ntex, 1);
     t.img_done = calloc(t.ntex, sizeof *t.img_done);
     t.img_surface = calloc(t.ntex, sizeof *t.img_surface);
     t.samplers = calloc(SAMPLERS, sizeof *t.samplers);
@@ -1169,6 +1271,8 @@ static int bind_texture_slot(replay *r, uint32_t handle, uint32_t *kind, uint32_
     if (!make_whole())
         return nvn_vk_stop(r, "cannot make the texture set");
     uint32_t id = handle & 0xfffffu, sid = handle >> 20;
+    if (__builtin_expect(sd.nlate != 0, 0) && !t.syncing)
+        sweep_late_bind(id);
     uint8_t view[17] = { 0 };
     bool has_view = false, image = false;
     uint64_t vg = id_gens();
@@ -1549,8 +1653,52 @@ static int sweep_by_log(replay *r)
     return RL_OK;
 }
 
+/** @brief RELIFT_NVN_DRAW_PHASES: instructions in the registered sync's parts (pending, sweep, alias syncs) and sweeps. */
+static struct {
+    int on;
+    uint64_t ins[3], sweeps, ids, t;
+} rsp = { .on = -1 };
+
+static void rsp_mark(uint32_t p)
+{
+    if (rsp.on <= 0)
+        return;
+    uint64_t now = nvn_vk_thread_insns();
+    rsp.ins[p] += now - rsp.t;
+    rsp.t = now;
+}
+
+void nvn_texset_phase_report(double draws)
+{
+    if (rsp.on <= 0 || draws <= 0)
+        return;
+    static uint64_t v0, s0, a0, m0, r0;
+    double ns = rsp.sweeps ? (double)rsp.sweeps : 1.0;
+    rl_log(RL_LOG_INFO, "nvn",
+           "registered sync parts per draw: pending %.0f, sweep %.0f, alias syncs %.0f instructions; %.1f sweeps of %.0f "
+           "ids each; per sweep: %.0f visited, %.0f skipped as clean, %.2f marked all, %.0f replaced objects, %.0f with no "
+           "quiet refresh",
+           (double)rsp.ins[0] / draws, (double)rsp.ins[1] / draws, (double)rsp.ins[2] / draws, (double)rsp.sweeps,
+           rsp.sweeps ? (double)rsp.ids / (double)rsp.sweeps : 0.0, (double)(sd.visited - v0) / ns,
+           (double)(sd.skipped - s0) / ns, (double)(sd.all_marks - a0) / ns, (double)(sd.rep_marks - m0) / ns,
+           (double)(sd.not_quiet - r0) / ns);
+    v0 = sd.visited;
+    s0 = sd.skipped;
+    a0 = sd.all_marks;
+    m0 = sd.rep_marks;
+    r0 = sd.not_quiet;
+    memset(rsp.ins, 0, sizeof rsp.ins);
+    rsp.sweeps = rsp.ids = 0;
+}
+
 static int sync_registered_body(replay *r)
 {
+    if (__builtin_expect(rsp.on < 0, 0)) {
+        const char *v = getenv("RELIFT_NVN_DRAW_PHASES");
+        rsp.on = v && *v && strcmp(v, "0") != 0;
+    }
+    if (rsp.on > 0)
+        rsp.t = nvn_vk_thread_insns();
     if (!make_whole())
         return nvn_vk_stop(r, "cannot make the texture set");
     uint32_t ids[256], n;
@@ -1565,6 +1713,10 @@ static int sync_registered_body(replay *r)
     t.sync_frame = g.presents + 1;
     while ((n = nvn_tex_pending(false, ids, 256)) != 0)
         for (uint32_t i = 0; i < n; i++) {
+            if (sd.dirty && ids[i] < t.ntex)
+                sd.dirty[ids[i]] = 1;
+            if (sd.nlate)
+                sweep_late_taken(ids[i]);
             uint8_t view[17];
             bool has_view, image;
             uint64_t tex = nvn_tex_registered(ids[i], view, &has_view, &image);
@@ -1608,8 +1760,10 @@ static int sync_registered_body(replay *r)
             if (t.tex_img[slot])
                 t.tex_img[slot]->synced = true;
         }
+    rsp_mark(0);
     if (!refresh)
         return RL_OK;
+    rsp.sweeps++;
     uint64_t stamp = nvn_watch_stamp();
     bool full = stamp != t.seen_stamp || t.nsynced != t.seen_count;
     t.seen_stamp = stamp;
@@ -1637,10 +1791,58 @@ static int sync_registered_body(replay *r)
         uint64_t (*sink)[2] = NULL;
         (void)nvn_watch_log_read(&t.log_cursor, &t.log_map_gen, sink, 0);
     }
+    int dmode = sd.dirty ? sweep_dirty() : 0;
+    if (dmode) {
+        sweep_mark();
+        full = true;
+        n_ids = t.nsynced;
+    }
+    uint64_t diffs0 = sd.diffs;
     for (uint32_t i = 0; i < n_ids; i++) {
         uint32_t id = full ? t.synced[i] : t.loose[i];
         if (quiet_ok && t.tex_img[id] && t.tex_guest[id] && nvn_vk_refresh_quiet(t.tex_img[id]))
             continue;
+        if (dmode) {
+            bool marked = sd.dirty[id] != 0;
+            bool clean = !marked && t.tex_img[id] && t.tex_guest[id] && nvn_vk_refresh_quiet(t.tex_img[id]);
+            sd.not_quiet += !marked && !clean;
+            if (clean && dmode == 1) {
+                sd.skipped++;
+                continue;
+            }
+            vimg *img0 = t.tex_img[id];
+            uint64_t g0 = t.tex_guest[id], up0 = nvn_vk_uploads();
+            sd.dirty[id] = 0;
+            int rc = refresh_synced(r, id);
+            if (rc != RL_OK)
+                return rc;
+            sd.dirty[id] = 0;
+            sd.visited++;
+            if (clean) {
+                sd.skipped++;
+                /* a registration made by a guest thread after this sync took the pending ids is taken by the next
+                 * sync, before any later draw: not a miss of the dirty marks */
+                bool late = t.tex_guest[id] != g0 && nvn_tex_is_pending(id);
+                if (late) {
+                    sd.late_seen++;
+                    if (sd.nlate < 256)
+                        sd.late[sd.nlate++] = id;
+                    else
+                        sd.late_over++;
+                }
+                if (!late && (t.tex_img[id] != img0 || t.tex_guest[id] != g0 || nvn_vk_uploads() != up0)) {
+                    sd.diffs++;
+                    if (sd.diffs <= 50)
+                        rl_log(RL_LOG_WARN, "nvn",
+                               "sweep check: id %u skipped as clean, but its visit changed it (texture 0x%llx -> 0x%llx, "
+                               "image %s, %llu uploads) at present %llu",
+                               id, (unsigned long long)g0, (unsigned long long)t.tex_guest[id],
+                               t.tex_img[id] != img0 ? "changed" : "same",
+                               (unsigned long long)(nvn_vk_uploads() - up0), (unsigned long long)g.presents);
+                }
+            }
+            continue;
+        }
         int rc = refresh_synced(r, id);
         if (rc != RL_OK)
             return rc;
@@ -1657,9 +1859,20 @@ static int sync_registered_body(replay *r)
             t.loose[t.nloose++] = id;
         }
     }
+    rsp.ids += n_ids;
+    rsp_mark(1);
+    if (dmode == 2 && sd.late_seen && !(g.presents % 300))
+        rl_log(RL_LOG_INFO, "nvn",
+               "sweep check: %llu late registrations seen so far, %llu bound by a draw before a sync took them, %llu "
+               "not followed (list full)",
+               (unsigned long long)sd.late_seen, (unsigned long long)sd.late_binds, (unsigned long long)sd.late_over);
+    if (dmode == 2 && sd.diffs != diffs0)
+        rl_log(RL_LOG_WARN, "nvn", "sweep check: %llu skipped ids differed at present %llu",
+               (unsigned long long)(sd.diffs - diffs0), (unsigned long long)g.presents);
     if (!nvn_vk_sync_aliases(r, t.seen_written))
         return RL_PENDING;
     t.seen_written = g.write_stamp;
+    rsp_mark(2);
     return RL_OK;
 }
 
@@ -1715,6 +1928,9 @@ uint64_t nvn_valid_key(void)
 
 void nvn_valid_touch_by(uint32_t cause)
 {
+    /* registrations (0) are marked through the pending list, replaced objects (2) by nvn_texset_note_replaced */
+    if (cause != 0 && cause != 2)
+        __atomic_add_fetch(&sd.all_gen, 1, __ATOMIC_RELEASE);
     nvn_valid_causes[cause & 7]++;
     nvn_valid_touch();
 }
