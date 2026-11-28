@@ -11,6 +11,7 @@
 #include "nvn_watch.h"
 
 #include "hos.h"
+#include "nvn_priv.h"
 
 #include <inttypes.h>
 #if defined(__linux__) || defined(__ANDROID__)
@@ -341,6 +342,13 @@ static bool map_any(void)
     return on;
 }
 
+static int map_settle_on = -1;
+static int8_t map_settle_ab = -1;
+
+static int map_settle(void) { return nvn_flag("RELIFT_NVN_WATCH_MAP_SETTLE", &map_settle_on, &map_settle_ab); }
+
+void nvn_watch_map_settle_force(int on) { map_settle_on = on; }
+
 /** @brief Why watches answered changed, since the last report: not on, the mappings changed, a page written. */
 static _Atomic uint64_t why_off, why_map, why_page;
 
@@ -359,10 +367,17 @@ bool nvn_watch_changed_in(const nvn_watch *w, uint64_t addr, uint64_t size)
     }
     rl_vm *vm = &hos.vm;
     /* A map change counts only over the watch's own pages (the vm's changes ring; one too old to tell counts too). */
-    if (__atomic_load_n(&vm->map_gen, __ATOMIC_ACQUIRE) != w->map_gen &&
-        (map_any() || rl_vm_changed_since(vm, w->map_gen, w->addr, w->size))) {
-        atomic_fetch_add_explicit(&why_map, 1, memory_order_relaxed);
-        return true;
+    uint64_t wg = __atomic_load_n(&w->map_gen, __ATOMIC_ACQUIRE);
+    if (__atomic_load_n(&vm->map_gen, __ATOMIC_ACQUIRE) != wg) {
+        uint64_t at = wg;
+        if (map_any() || rl_vm_changed_since_at(vm, wg, w->addr, w->size, &at)) {
+            atomic_fetch_add_explicit(&why_map, 1, memory_order_relaxed);
+            return true;
+        }
+        /* RELIFT_NVN_WATCH_MAP_SETTLE=1: no map change up to at touched the watch's pages, so the next check starts
+         * there instead of walking the same changes again (a later change has a later map_gen and is still seen) */
+        if (map_settle())
+            __atomic_store_n(&((nvn_watch *)w)->map_gen, at, __ATOMIC_RELEASE);
     }
     if (__atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE) == w->stamp)
         return false;

@@ -20,7 +20,7 @@ typedef struct nvn_watch {
     bool exact;
     /** @brief The guest range of the whole pages watched. */
     uint64_t addr, size;
-    /** @brief The write stamp and guest map generation when the watch began. */
+    /** @brief The write stamp when the watch began, and the guest map generation through which its pages are known unmapped by no change (when it began, moved on by RELIFT_NVN_WATCH_MAP_SETTLE). */
     uint64_t stamp, map_gen;
 } nvn_watch;
 
@@ -150,5 +150,8 @@ uint32_t nvn_wwatch_hits(void);
 
 /** @brief Why texture watches answered changed since the last call: not on, mappings changed, a page written. */
 void nvn_watch_why(uint64_t out[3]);
+
+/** @brief Sets RELIFT_NVN_WATCH_MAP_SETTLE as if read from the environment (-1: read it again), for tests. */
+void nvn_watch_map_settle_force(int on);
 
 #endif
