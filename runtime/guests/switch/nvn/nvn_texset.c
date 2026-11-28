@@ -1243,7 +1243,7 @@ static void id_note(uint32_t id, uint64_t vg, uint64_t tex, const uint8_t view[1
  * zeros); storage_live for one a program binds.
  */
 /** @brief Check mode of RELIFT_NVN_REG_SNAPSHOT: binds whose snapshot differs from the live texture object. */
-static uint64_t snap_binds, snap_differ;
+static uint64_t snap_binds, snap_differ, snap_differ_draw;
 
 /**
  * @brief The description texture id samples: as registered with RELIFT_NVN_REG_SNAPSHOT (when known then), else the
@@ -1335,11 +1335,13 @@ static int bind_texture_slot(replay *r, uint32_t handle, uint32_t *kind, uint32_
         nvn_tex_desc live;
         snap_binds++;
         if (!nvn_texture_desc(tex, &live) || memcmp(&live, &snap, sizeof snap)) {
+            snap_differ_draw += !t.syncing;
             if (snap_differ++ < 20)
                 rl_log(RL_LOG_INFO, "nvn",
-                       "registration snapshot: id %u (texture 0x%llx) is bound while the object no longer describes "
+                       "registration snapshot: id %u (texture 0x%llx) is bound (by %s) while the object no longer describes "
                        "what was registered (storage 0x%llx format %u %ux%u, now 0x%llx format %u %ux%u)",
-                       id, (unsigned long long)tex, (unsigned long long)snap.storage, snap.format, snap.width,
+                       id, (unsigned long long)tex, t.syncing ? "the registered sync" : "a draw",
+                       (unsigned long long)snap.storage, snap.format, snap.width,
                        snap.height, (unsigned long long)live.storage, live.format, live.width, live.height);
         }
     }
@@ -1725,8 +1727,9 @@ void nvn_texset_phase_report(double draws)
     br0 = sd.by_reg;
     bp0 = sd.by_rep;
     if (nvn_tex_snapshot_on() == 2)
-        rl_log(RL_LOG_INFO, "nvn", "registration snapshot check: %llu binds by snapshot, %llu of them differ from the live object",
-               (unsigned long long)snap_binds, (unsigned long long)snap_differ);
+        rl_log(RL_LOG_INFO, "nvn", "registration snapshot check: %llu binds by snapshot, %llu of them differ from the live object (%llu "
+               "of those by a draw, not the registered sync)",
+               (unsigned long long)snap_binds, (unsigned long long)snap_differ, (unsigned long long)snap_differ_draw);
     v0 = sd.visited;
     s0 = sd.skipped;
     a0 = sd.all_marks;
