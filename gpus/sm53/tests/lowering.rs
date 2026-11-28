@@ -576,6 +576,39 @@ fn compare_and_conversion_forms_lower_by_their_fields() {
             "stop: LOP with a predicate result other than not-zero",
         ),
         (
+            maxwell(
+                Op::Imnmx,
+                Src::Imm,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("Imm20", 2),
+                    ("SrcPred", 7),
+                    ("Signed", 0),
+                ],
+            ),
+            "IMNMX.U32 R1, R2, 0x2, PT",
+        ),
+        (
+            maxwell(
+                Op::Imnmx,
+                Src::Reg,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("SrcB", 3),
+                    ("Signed", 1),
+                    ("SrcPred", 1),
+                    ("SrcPredInv", 1),
+                ],
+            ),
+            "IMNMX R1, R2, R3, !P1",
+        ),
+        (
+            maxwell(Op::Imnmx, Src::Reg, &[("Dest", 1), ("XMode", 1)]),
+            "stop: IMNMX with an extended mode or the condition code",
+        ),
+        (
             maxwell(Op::S2r, Src::None, &[("Dest", 3), ("SReg", 30)]),
             "MOV R3, 0x3f800000",
         ),

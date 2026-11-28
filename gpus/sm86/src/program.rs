@@ -35,5 +35,6 @@ pub fn parse(b: &[u8]) -> Program {
             .enumerate()
             .map(|(i, w)| decode(w, 16 * i as u64).map_err(|e| e.to_string()))
             .collect(),
+        brx: Default::default(),
     }
 }

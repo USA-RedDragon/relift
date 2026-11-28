@@ -152,6 +152,7 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         (Op::Fset, _) => fset(i, f),
         (Op::Iset, _) => return Some(iset(i, f).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         (Op::Sel, _) => sel(i),
+        (Op::Imnmx, _) => imnmx(i),
         (Op::Isetp, _) => isetp(i),
         (Op::Ldc, _) => ldc(i),
         (Op::Shl, _) => shl(i),
@@ -1545,6 +1546,21 @@ fn iset(i: &Inst, flow_info: Option<&Flow>) -> Res {
         p.mods.push(relift_gpu_nv::translate::pseudo::CC_ZERO);
         p.ops.push(pred(u64::from(nz), false));
     }
+    Ok(p)
+}
+
+/// `IMNMX`: SM86 `IMNMX` (`.U32` when the signed bit is clear) of the same sources: the minimum where the
+/// (possibly inverted) predicate holds, else the maximum. The extended modes and the condition code stop.
+fn imnmx(i: &Inst) -> Res {
+    if f(i, "XMode") != 0 || f(i, "WriteCC") != 0 {
+        return Err("IMNMX with an extended mode or the condition code");
+    }
+    let unsigned = if f(i, "Signed") != 0 { "" } else { "U32" };
+    let mut p = with(inst(i, "IMNMX"), &[unsigned]);
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(reg(f(i, "SrcA")));
+    p.ops.push(int_b(i)?);
+    p.ops.push(src_pred(i));
     Ok(p)
 }
 

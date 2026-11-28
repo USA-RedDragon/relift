@@ -69,9 +69,8 @@ pub struct Flow {
     /// `FSET` that wrote the code gave a result that is not zero): the second highest of P0 to P6 the program does
     /// not name, `None` when fewer than two are free.
     pub nz: Option<u8>,
-    /// The indices of the `BRX`es control reaches, and for each the instruction indices it can jump to: the one
-    /// after it, then the head of each stretch of code nothing else reaches that follows the nearest `BRX` before
-    /// it (see [`flow`]).
+    /// The indices of the `BRX`es control reaches, and for each the instruction indices it can jump to (see
+    /// [`brx_cases`]).
     pub brx: BTreeMap<usize, Vec<usize>>,
 }
 
@@ -168,39 +167,97 @@ fn neu_after_set(insts: &[Option<Inst>], k: usize) -> bool {
         .is_some_and(|i| matches!(i.op(), Op::Iset | Op::Fset))
 }
 
-/// Whether control never goes on to the next instruction after `i`.
-fn ends_path(i: &Inst) -> bool {
-    let (p, inv) = i.guard().unwrap_or((7, false));
-    if p != 7 || inv {
-        return false;
-    }
-    let cc_t = i.get("Ccc").is_none_or(|c| c == CC_T);
-    match i.op() {
-        Op::Bra | Op::Exit | Op::Sync | Op::Brk | Op::Cont => cc_t,
-        Op::Brx => true,
-        _ => false,
-    }
-}
+/// The bytes of a program's constant bank 1 the key of a program with a `BRX` covers: its first [`BANK_WINDOW`]
+/// bytes. The scan and the runtime both take them, so a program whose bank differs has another key.
+pub const BANK_WINDOW: usize = 0x100;
 
-/// The next case of a `BRX`: the first instruction no path reaches that follows one that ends its path, given to
-/// the nearest reached `BRX` before it, as the translator's own `BRX` pass takes them (code that nothing else
-/// reaches belongs to the jump before it). Nothing from the first branch to itself on, the filler at the end of a program, is a case.
-fn next_brx_case(insts: &[Option<Inst>], f: &Flow) -> Option<(usize, usize)> {
-    let spins = |m: usize| {
-        insts[m]
-            .as_ref()
-            .is_some_and(|i| i.op() == Op::Bra && branch_target(i.at, i.word) == Some(m))
+/// The cases of the `BRX` at instruction `k`: where it can jump, from the words of the bank window.
+///
+/// The jump goes to the register plus the address after the `BRX` plus its offset. The register comes from the
+/// bank. When the four instructions before it are the table form (`MOV`/`IADD32I` aside: `IMNMX.U32 R, R, bound`,
+/// `SHL R, R, 2`, `LDC R, c[1][R + offset]`) the cases are the bound + 1 words at `offset` and any of them that is
+/// not an instruction of the code stops. Otherwise (the register was loaded earlier) every word of the window that
+/// is a nonzero valid target is a case, which holds every address the bank can give and no address it cannot.
+///
+/// # Errors
+///
+/// The reason the cases are not known.
+pub fn brx_cases(
+    insts: &[Option<Inst>],
+    k: usize,
+    bank: &[u8],
+) -> Result<Vec<usize>, &'static str> {
+    let Some(i) = insts[k].as_ref() else {
+        return Err("no Maxwell form matches a reachable word");
     };
-    let end = (0..insts.len()).find(|&m| spins(m)).unwrap_or(insts.len());
-    (1..end).find_map(|m| {
-        let (Some(prev), Some(_)) = (insts[m - 1].as_ref(), insts[m].as_ref()) else {
-            return None;
-        };
-        if f.reached[m] || !ends_path(prev) {
+    let imm = ((i.get("Imm24").unwrap_or(0) << 40) as i64) >> 40;
+    let base = offset(k) as i64 + 8 + imm;
+    let word = |w: usize| -> Option<u32> {
+        bank.get(4 * w..4 * w + 4)
+            .map(|b| u32::from_le_bytes(b.try_into().expect("four")))
+    };
+    let target = |w: u32| -> Option<usize> {
+        let a = i64::from(w) + base;
+        if a < 0 || a % 8 != 0 {
             return None;
         }
-        f.brx.range(..m).next_back().map(|(k, _)| (*k, m))
-    })
+        let a = if a % BUNDLE as i64 == 0 { a + 8 } else { a } as u64;
+        let t = index(a);
+        (t < insts.len() && insts[t].is_some()).then_some(t)
+    };
+    let table = (|| {
+        let get = |d: usize| k.checked_sub(d).and_then(|j| insts[j].as_ref());
+        let (ld, shl, mn) = (get(1)?, get(2)?, get(3)?);
+        let reg = i.get("SrcA")?;
+        let ok = ld.op() == Op::Ldc
+            && ld.get("Dest") == Some(reg)
+            && ld.get("CbufSlot") == Some(1)
+            && ld.get("AddressMode") == Some(0)
+            && shl.op() == Op::Shl
+            && shl.get("Dest") == ld.get("SrcA")
+            && shl.get("SrcA") == shl.get("Dest")
+            && shl.get("Imm20") == Some(2)
+            && mn.op() == Op::Imnmx
+            && mn.get("Dest") == shl.get("SrcA")
+            && mn.get("SrcA") == mn.get("Dest")
+            && mn.get("Signed") == Some(0)
+            && mn.get("SrcPred") == Some(7)
+            && mn.get("SrcPredInv") == Some(0);
+        ok.then(|| {
+            (
+                ld.get("CbufOffset").unwrap_or(0) as usize,
+                mn.get("Imm20").unwrap_or(0) as usize,
+            )
+        })
+    })();
+    let mut cases = Vec::new();
+    match table {
+        Some((off, bound)) => {
+            if off % 4 != 0 || off / 4 + bound + 1 > BANK_WINDOW / 4 {
+                return Err("BRX table outside the constant bank window");
+            }
+            for e in 0..=bound {
+                let w = word(off / 4 + e).ok_or("BRX table outside the constant bank window")?;
+                cases.push(
+                    target(w).ok_or("BRX table entry that is not an instruction of the code")?,
+                );
+            }
+        }
+        None => {
+            for w in 0..BANK_WINDOW / 4 {
+                // A zero word is no address: a bank is mostly zeros and floats, which a jump never reads.
+                if let Some(t) = word(w).filter(|v| *v != 0).and_then(target) {
+                    cases.push(t);
+                }
+            }
+            if cases.is_empty() {
+                return Err("BRX with no target in the constant bank window");
+            }
+        }
+    }
+    cases.sort_unstable();
+    cases.dedup();
+    Ok(cases)
 }
 
 fn stop(i: &Inst, reason: &'static str) -> Stop {
@@ -218,6 +275,16 @@ fn stop(i: &Inst, reason: &'static str) -> Stop {
 ///
 /// The first construct the pass does not resolve, with its reason.
 pub fn flow(code: &[u8]) -> Result<Flow, Stop> {
+    flow_with(code, None)
+}
+
+/// The pass over `code` as [`flow`], with the program's constant bank 1 window (see [`BANK_WINDOW`]) when it is
+/// known: a `BRX` goes exactly to the cases the bank gives it, and stops without it.
+///
+/// # Errors
+///
+/// As [`flow`], and a `BRX` whose cases the bank does not give.
+pub fn flow_with(code: &[u8], bank: Option<&[u8]>) -> Result<Flow, Stop> {
     let insts: Vec<Option<Inst>> = slots(code).map(|s| Inst::decode(s.word, s.at)).collect();
     let n = insts.len();
     let mut f = Flow {
@@ -227,7 +294,6 @@ pub fn flow(code: &[u8]) -> Result<Flow, Stop> {
     let mut kil_ends = Vec::new();
     let mut seen: HashSet<(usize, Vec<(usize, Kind)>)> = HashSet::new();
     let mut work: Vec<(usize, Vec<(usize, Kind)>)> = vec![(0, Vec::new())];
-    let mut brx_stack: BTreeMap<usize, Vec<(usize, Kind)>> = BTreeMap::new();
     let past = |k: usize| Stop {
         at: offset(k),
         op: Op::Nop,
@@ -359,8 +425,15 @@ pub fn flow(code: &[u8]) -> Result<Flow, Stop> {
                             "indirect jump that is guarded, on a condition code test, .CA or .LMT",
                         ));
                     }
-                    f.brx.entry(k).or_insert_with(|| vec![k + 1]);
-                    brx_stack.entry(k).or_insert_with(|| stack.clone());
+                    let Some(bank) = bank else {
+                        return Err(stop(
+                            i,
+                            "indirect jump that needs the program's constant bank 1 (not in the program's bytes)",
+                        ));
+                    };
+                    let cases = brx_cases(&insts, k, bank).map_err(|why| stop(i, why))?;
+                    f.brx.insert(k, cases.clone());
+                    next = cases.into_iter().map(|t| (t, stack.clone())).collect();
                 }
                 Op::Jmp | Op::Jmx => {
                     return Err(stop(
@@ -380,11 +453,7 @@ pub fn flow(code: &[u8]) -> Result<Flow, Stop> {
                 work.push((t, s));
             }
         }
-        let Some((brx, head)) = next_brx_case(&insts, &f) else {
-            break;
-        };
-        f.brx.entry(brx).or_default().push(head);
-        work.push((head, brx_stack[&brx].clone()));
+        break;
     }
     for k in kil_ends {
         if !f.reached.get(k + 1).copied().unwrap_or(false) {
