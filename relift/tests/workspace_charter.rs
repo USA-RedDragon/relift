@@ -288,10 +288,11 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-gpu-table",
-        why: "a Switch 2 game's shader table: translates its SM86 programs for one device description into the files the runtime reads, with the translator stamp; shared by relift and the on-device translator",
+        why: "a Switch game's shader table: translates its SM86 (Switch 2) or SM53 (Switch 1) programs for one device description into the files the runtime reads, with the translator stamp; shared by relift and the on-device translator",
         normal: &[
             "relift-cache",
             "relift-gpu-nv",
+            "relift-gpu-sm53",
             "relift-gpu-sm86",
             "relift-proc",
             "serde_json",

@@ -1593,49 +1593,49 @@ fn lift_and_emit(
     if placed.iter().any(|m| uses_shared_fonts(&m.nso)) {
         fallback_fonts(settings, &import, out, ui)?;
     }
-    if console == relift_switch::cpu::Console::Switch2 {
-        let jobs = relift_proc::workers::jobs().max(1);
-        let found = crate::switch::shaders::discover(&import, out)?;
+    // The programs of the console's GPU, translated when a run has told the device.
+    let jobs = relift_proc::workers::jobs().max(1);
+    let arch = crate::switch::shaders::arch_of(console);
+    let found = crate::switch::shaders::discover(&import, out, arch)?;
+    ui.note(&Line::new().text(format!(
+        "shaders: {} programs found in the import{}",
+        found.programs,
+        if found.errors.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "; not read: {}",
+                found
+                    .errors
+                    .iter()
+                    .map(|(k, n)| format!("{n} {k}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        }
+    )));
+    let built = crate::switch::shaders::build(
+        out,
+        jobs as usize,
+        &crate::switch::shaders::host_modes(&settings.shader_math, false),
+    )?;
+    crate::switch::shaders::write_pack(out)?;
+    if built.programs > 0 {
+        let refused: Vec<String> = built
+            .refused
+            .iter()
+            .map(|(k, n)| format!("{n} {k}"))
+            .collect();
         ui.note(&Line::new().text(format!(
-            "shaders: {} programs found in the import{}",
-            found.programs,
-            if found.errors.is_empty() {
+            "shaders: {} of {} translated{}",
+            built.translated,
+            built.programs,
+            if refused.is_empty() {
                 String::new()
             } else {
-                format!(
-                    "; not read: {}",
-                    found
-                        .errors
-                        .iter()
-                        .map(|(k, n)| format!("{n} {k}"))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                )
+                format!("; refused: {}", refused.join(", "))
             }
         )));
-        let built = crate::switch::shaders::build(
-            out,
-            jobs as usize,
-            &crate::switch::shaders::host_modes(&settings.shader_math, false),
-        )?;
-        crate::switch::shaders::write_pack(out)?;
-        if built.programs > 0 {
-            let refused: Vec<String> = built
-                .refused
-                .iter()
-                .map(|(k, n)| format!("{n} {k}"))
-                .collect();
-            ui.note(&Line::new().text(format!(
-                "shaders: {} of {} translated{}",
-                built.translated,
-                built.programs,
-                if refused.is_empty() {
-                    String::new()
-                } else {
-                    format!("; refused: {}", refused.join(", "))
-                }
-            )));
-        }
     }
     if let Some((c, d)) = crate::switch::nvndriver::write(&placed, cpu, &cdir)? {
         if let Err(e) = &d.layout {

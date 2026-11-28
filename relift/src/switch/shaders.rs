@@ -34,7 +34,7 @@ use relift_gpu_table::{
     BOTH, DEVICE_FILE, Programs, TraceSel, table_file, translate_math, translate_traced,
 };
 pub use relift_gpu_table::{STAMP, STAMP_FILE, stamp, stamp_of, stamp_of_mode};
-use relift_switch_shaders::{ImportSource, Options as ScanOptions, scan};
+use relift_switch_shaders::{Arch as ScanArch, ImportSource, Options as ScanOptions, scan};
 
 use crate::import::BoxError;
 
@@ -51,6 +51,26 @@ pub const TABLES_ENV: &str = "RELIFT_NVN_TABLES";
 /// The environment variable that names the folder the runtime records the
 /// programs the tables lack and the device capabilities in.
 pub const SHADERS_ENV: &str = "RELIFT_NVN_SHADERS";
+
+/// The GPU a console's programs are written for.
+pub use relift_gpu_table::Arch;
+
+/// The GPU of `console`: SM53 (Maxwell) in the Switch, SM86 (Ampere) in the
+/// Switch 2.
+#[must_use]
+pub fn arch_of(console: relift_switch::cpu::Console) -> Arch {
+    match console {
+        relift_switch::cpu::Console::Switch => Arch::Sm53,
+        relift_switch::cpu::Console::Switch2 => Arch::Sm86,
+    }
+}
+
+/// The GPU the programs of the build in `out` are for, from the scan that
+/// found them.
+#[must_use]
+pub fn arch_in(out: &Path) -> Arch {
+    Programs::dir(&out.join(DIR)).map_or(Arch::Sm86, |p| p.arch())
+}
 
 /// What a build's shader table holds.
 pub use relift_gpu_table::Built;
@@ -106,8 +126,18 @@ pub struct Discovered {
 /// # Errors
 ///
 /// The import or the folder cannot be read or written.
-pub fn discover(import: &Path, out: &Path) -> Result<Discovered, BoxError> {
+pub fn discover(import: &Path, out: &Path, arch: Arch) -> Result<Discovered, BoxError> {
     let dir = out.join(DIR);
+    let arch_file = dir.join(relift_gpu_table::ARCH_FILE);
+    match arch {
+        Arch::Sm86 => {
+            let _ = std::fs::remove_file(&arch_file);
+        }
+        Arch::Sm53 => {
+            std::fs::create_dir_all(&dir)?;
+            relift_cache::write_if_changed(&arch_file, arch.name().as_bytes())?;
+        }
+    }
     let programs = dir.join("programs");
     std::fs::create_dir_all(&programs)?;
     let source = ImportSource::new(import)?;
@@ -115,6 +145,10 @@ pub fn discover(import: &Path, out: &Path) -> Result<Discovered, BoxError> {
         &source,
         &programs,
         &ScanOptions {
+            arch: match arch {
+                Arch::Sm86 => ScanArch::Sm86,
+                Arch::Sm53 => ScanArch::Sm53,
+            },
             cache: Some(dir.join(SCAN_CACHE)),
             ..ScanOptions::default()
         },
@@ -305,7 +339,7 @@ pub fn run(
     let jobs = relift_proc::workers::jobs().max(1);
     let start = std::time::Instant::now();
     if let Some(import) = import {
-        let found = discover(import, out)?;
+        let found = discover(import, out, arch_in(out))?;
         ui.note(&relift_progress::Line::new().text(format!(
             "{} programs discovered in {:.1} s",
             found.programs,
@@ -839,7 +873,7 @@ mod tests {
         let img = relift_switch_formats::romfs::build(&[("any/file.dat", &data)]);
         std::fs::create_dir_all(&import).unwrap();
         relift_cache::write_if_changed(&import.join("romfs.img"), &img).unwrap();
-        let found = discover(&import, &out).unwrap();
+        let found = discover(&import, &out, Arch::Sm86).unwrap();
         assert_eq!(found.programs, 1);
         let key = relift_switch_formats::sha256(&program);
         let bin = out
@@ -848,6 +882,37 @@ mod tests {
             .join(format!("{}.bin", hex(&key)));
         assert_eq!(std::fs::read(bin).unwrap(), program);
         assert_eq!(program_keys(&out.join(DIR)).unwrap(), [key]);
+        std::fs::remove_dir_all(&out).unwrap();
+    }
+
+    #[test]
+    fn a_switch_scan_finds_maxwell_programs_and_a_pack_names_their_gpu() {
+        let out = scratch("discover53");
+        let import = out.join("import");
+        let mut carved = (2u32 | 3 << 5 | 5 << 10).to_le_bytes().to_vec();
+        carved.resize(0x50, 0);
+        carved.extend(0u64.to_le_bytes());
+        for _ in 0..3 {
+            carved.extend(0xe300_0000_0007_000fu64.to_le_bytes());
+        }
+        let mut file = vec![0x80u8; 64];
+        file.extend(0x1234_5678u32.to_le_bytes());
+        file.resize(64 + 0x30, 0);
+        file.extend(&carved);
+        file.extend([0x80u8; 64]);
+        let img = relift_switch_formats::romfs::build(&[("any/file.dat", &file)]);
+        std::fs::create_dir_all(&import).unwrap();
+        relift_cache::write_if_changed(&import.join("romfs.img"), &img).unwrap();
+        let none = discover(&import, &out, Arch::Sm86).unwrap();
+        assert_eq!(none.programs, 0, "SM86 carving finds no Maxwell program");
+        assert_eq!(arch_in(&out), Arch::Sm86);
+        let found = discover(&import, &out, Arch::Sm53).unwrap();
+        assert_eq!(found.programs, 1);
+        assert_eq!(arch_in(&out), Arch::Sm53);
+        let pack = write_pack(&out).unwrap().unwrap();
+        let pack = Programs::pack(std::fs::read(pack).unwrap()).unwrap();
+        assert_eq!(pack.arch(), Arch::Sm53);
+        assert_eq!(pack.keys(), [relift_switch_formats::sha256(&carved)]);
         std::fs::remove_dir_all(&out).unwrap();
     }
 
