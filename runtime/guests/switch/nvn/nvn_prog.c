@@ -330,8 +330,16 @@ bool nvn_v1_program(const uint8_t *mem, uint64_t code, uint64_t *start, uint64_t
 {
     uint32_t magic;
     memcpy(&magic, mem + code, 4);
-    if (magic != V1_CODE_MAGIC)
-        return false;
+    if (magic != V1_CODE_MAGIC) {
+        /* A program the game builds or unpacks itself (a compute program) has no code header and no SPH: its
+         * code starts at the address it names, and what the walk reaches is the program. */
+        uint64_t n = v1_code_extent(mem + code, V1_MAX_CODE);
+        if (!n)
+            return false;
+        *start = code;
+        *len = n;
+        return true;
+    }
     uint64_t at = code + V1_CODE_HEADER;
     uint64_t sph = nvn_v1_sph(mem + at, NULL) ? V1_SPH : 0;
     uint64_t n = v1_code_extent(mem + at + sph, V1_MAX_CODE);

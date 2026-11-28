@@ -138,7 +138,29 @@ TEST(nvn1_programs_are_their_sph_and_reachable_code)
     rl_st32(m, p + 0x30, 1 | 4 << 5 | 5 << 10);
     CHECK(!nvn_v1_sph(m + start, NULL));
     CHECK(nvn_v1_program(m, p, &start, &len));
+    /* Without the header the code starts at p: its first instruction branches before the code, so it is no program. */
     rl_st32(m, p, 0);
+    rl_st64(m, p + 8, maxwell(0xe24, -0x100));
+    CHECK(!nvn_v1_program(m, p, &start, &len));
+}
+
+TEST(nvn1_a_program_without_a_code_header_is_the_code_its_walk_reaches)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t p = t_heap(c, 0x200000);
+    uint8_t *m = t_mem();
+    memset(m + p, 0, 0x1000);
+    /* One bundle (a scheduling word, then three instructions: MOV, EXIT, the BRA to itself), no header, no SPH. */
+    rl_st64(m, p, 0x001fc000e22007f0ull);
+    rl_st64(m, p + 8, 0x4c9807800ac70002ull);
+    rl_st64(m, p + 16, maxwell(0xe30, 0));
+    rl_st64(m, p + 24, maxwell(0xe24, -8));
+    uint64_t start = 0, len = 0;
+    CHECK(nvn_v1_program(m, p, &start, &len));
+    CHECK_EQ(start, p);
+    CHECK_EQ(len, 32);
+    /* Code that branches out of itself is still no program. */
+    rl_st64(m, p + 8, maxwell(0xe24, -0x100));
     CHECK(!nvn_v1_program(m, p, &start, &len));
 }
 
