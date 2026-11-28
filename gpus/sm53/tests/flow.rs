@@ -58,15 +58,21 @@ fn word(k: usize, x: &I) -> u64 {
         let Some(f) = e.form.field(name) else {
             continue;
         };
-        let &[(shift, mask)] = f.parts else {
-            panic!("{name} has several parts");
-        };
-        let v = if f.kind == Kind::Bool && v != 0 {
-            mask
-        } else {
-            v & mask
-        };
-        w = (w & !(mask << shift)) | (v << shift);
+        // A value split over several parts fills them from the lowest shift, each with as many bits as its mask.
+        let mut parts = f.parts.to_vec();
+        parts.sort_by_key(|p| p.0);
+        let mut rest = v;
+        for (shift, mask) in parts {
+            let bits = mask.count_ones();
+            let part = if f.kind == Kind::Bool && v != 0 {
+                mask
+            } else {
+                let x = rest & ((1u64 << bits) - 1);
+                rest >>= bits;
+                x & mask
+            };
+            w = (w & !(mask << shift)) | (part << shift);
+        }
     }
     w
 }
@@ -329,27 +335,110 @@ fn a_float_program_translates_whole() {
     translates(&p);
 }
 
+/// A constant bank window of zeros with `words` at byte offset 0x80.
+fn bank(words: &[u32]) -> Vec<u8> {
+    let mut b = vec![0u8; relift_gpu_sm53::lower::flow::BANK_WINDOW];
+    for (k, w) in words.iter().enumerate() {
+        b[0x80 + 4 * k..0x84 + 4 * k].copy_from_slice(&w.to_le_bytes());
+    }
+    b
+}
+
+/// The table form of a `BRX` on R0: clamp to 2, scale by 4, load c[1][R0 + 0x80], jump (base 0: the words are
+/// absolute Maxwell addresses). Cases: instruction 6, the bundle start of instruction 6 is also its entry
+/// (64), instruction 7 and instruction 9.
+fn table_brx() -> Program {
+    let imm = |op: Op, f: &[(&'static str, u64)]| I {
+        src: Src::Imm,
+        ..i(op, f)
+    };
+    fragment(&[
+        // The push reaches the last instruction, so that the program's extent walk (which stops at a BRX) holds it.
+        to(Op::Ssy, 9, &[]),
+        mov(0, 1),
+        imm(
+            Op::Imnmx,
+            &[("Dest", 0), ("SrcA", 0), ("Imm20", 2), ("SrcPred", 7)],
+        ),
+        imm(Op::Shl, &[("Dest", 0), ("SrcA", 0), ("Imm20", 2)]),
+        i(
+            Op::Ldc,
+            &[
+                ("Dest", 0),
+                ("SrcA", 0),
+                ("CbufSlot", 1),
+                ("CbufOffset", 0x80),
+                ("LsSize", 4),
+            ],
+        ),
+        i(
+            Op::Brx,
+            &[("SrcA", 0), T, ("Imm24", (-64i64 as u64) & 0xff_ffff)],
+        ),
+        mov(1, 5),
+        i(Op::Exit, &[T]),
+        mov(1, 7),
+        i(Op::Exit, &[T]),
+    ])
+}
+
 #[test]
-fn a_brx_jumps_to_the_code_nothing_else_reaches_and_translates() {
-    // BRX on R0 with three cases: the instruction after it and two stretches only it can reach. The SSY names the
-    // last stretch so that the program's extent walk (which stops at a BRX) includes the code after the jump.
+fn a_brx_goes_exactly_to_the_entries_of_its_table_and_translates() {
+    let p = table_brx();
+    // Entries: 64 (the start of the bundle of instructions 6 to 8: it runs 6), 80 (instruction 7) and 104 (9).
+    let b = bank(&[64, 80, 104]);
+    let f = relift_gpu_sm53::lower::flow::flow_with(&p.code, Some(&b)).expect("resolves");
+    assert_eq!(f.brx.get(&5), Some(&vec![6, 7, 9]));
+    let l = relift_gpu_sm53::lower::program_with_bank(&p, Some(&b)).expect("lowers");
+    assert_eq!(l.code[5].as_ref().unwrap().to_string(), "BRX.MAXWELL R0");
+    assert_eq!(l.brx.get(&5), Some(&vec![6, 7, 9]));
+    relift_gpu_nv::translate::translate(&l).expect("translates");
+}
+
+#[test]
+fn a_brx_stops_loudly_without_its_bank_or_with_an_entry_that_is_no_instruction() {
+    let p = table_brx();
+    assert_eq!(
+        reasons(&p),
+        ["indirect jump that needs the program's constant bank 1 (not in the program's bytes)"]
+    );
+    // An entry past the code, one that is not 8-aligned, and a table past the window.
+    for words in [[64, 80, 0x9999], [64, 80, 91]] {
+        let e = relift_gpu_sm53::lower::flow::flow_with(&p.code, Some(&bank(&words))).unwrap_err();
+        assert_eq!(
+            e.reason,
+            "BRX table entry that is not an instruction of the code"
+        );
+    }
+}
+
+#[test]
+fn a_brx_whose_register_was_loaded_earlier_takes_every_target_of_the_window() {
     let p = fragment(&[
-        mov(0, 0),
         to(Op::Ssy, 7, &[]),
-        i(Op::Brx, &[("SrcA", 0), T]),
+        mov(0, 56),
+        i(Op::Brx, &[("SrcA", 0), T, ("Imm24", 0)]),
         mov(1, 5),
         i(Op::Exit, &[T]),
         mov(1, 6),
         i(Op::Exit, &[T]),
-        mov(1, 7),
         i(Op::Exit, &[T]),
     ]);
-    let f = flow(&p.code).expect("resolves");
-    assert_eq!(f.brx.get(&2), Some(&vec![3, 5, 7]));
-    assert!(f.reached[5] && f.reached[7]);
-    let t = lowered(&p);
-    assert_eq!(t[2], "BRX.MAXWELL R0");
-    translates(&p);
+    // base = offset(2) + 8 = 32: words 8 and 24 reach instructions 3 and 5; 1 and the float are no target.
+    let b = bank(&[8, 24, 1, 0x3f80_0000]);
+    let f = relift_gpu_sm53::lower::flow::flow_with(&p.code, Some(&b)).expect("resolves");
+    assert_eq!(f.brx[&2], vec![3, 5]);
+}
+
+#[test]
+fn a_carved_program_carries_its_bank_in_its_key_bytes() {
+    use relift_gpu_sm53::lower::{BANK_TAG, split_bank, with_bank};
+    let code = vec![1u8, 2, 3];
+    let w = bank(&[1, 2]);
+    let all = with_bank(&code, &w);
+    assert_eq!(&all[all.len() - 8..], BANK_TAG);
+    assert_eq!(split_bank(&all), (&code[..], Some(&w[..])));
+    assert_eq!(split_bank(&code), (&code[..], None));
 }
 
 #[test]

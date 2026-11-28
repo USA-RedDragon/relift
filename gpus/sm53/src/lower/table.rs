@@ -138,8 +138,8 @@ pub fn row(op: Op, src: Src) -> Row {
             to: "BRA",
             evidence: "Ryujinx's Bra branches to the same instruction under the guard; the \
                        target keeps its instruction (word k is Maxwell instruction k); a \
-                       condition code test other than NEU and .CA, .LMT, .U stop. NEU (not equal \
-                       or unordered) branches where the last ISET or FSET that wrote the code gave \
+                       condition code test other than NEU and .CA, .LMT, .U stop. The NEU case is \
+                       INFERRED, NOT EXACT: it branches where the last ISET or FSET that wrote the code gave \
                        a result that is not zero (the zero flag, negated; the census programs use \
                        no other test, always after such a write, which the control-flow pass \
                        checks); the lowering keeps that flag in a free predicate, as the carry. No \
@@ -277,6 +277,14 @@ pub fn row(op: Op, src: Src) -> Row {
                        pseudo-instruction of the translator that does what FSET does for the integer \
                        compare (FSET's own SM86 known answers). .CC writes the zero flag as a predicate \
                        of the result not being zero (see BRA); .X and an invalid boolean operation stop",
+        },
+        (Op::Imnmx, _) => Row::Exact {
+            to: "IMNMX",
+            evidence: "Ryujinx's Imnmx takes the minimum of the sources (signed when bit 48 is set) where \
+                       the possibly inverted source predicate holds and the maximum elsewhere, as the \
+                       SM86 translator's IMNMX (its predicate picks the minimum, mods .U32). The \
+                       extended modes (XMode) and the condition code stop. Operands equal envydis on \
+                       every census word",
         },
         (Op::Sel, _) => Row::Exact {
             to: "SEL",
@@ -444,13 +452,15 @@ pub fn row(op: Op, src: Src) -> Row {
         (Op::Brx, _) => Row::Exact {
             to: "BRX",
             evidence: "Ryujinx's Brx jumps to the address after the instruction plus the offset plus the \
-                       register, which the table of constant bank 1 fills; the SM86 translator's BRX is \
-                       the same jump (a register plus an offset from the next instruction), with the \
-                       cases at Maxwell's addresses (BRX.MAXWELL), taken as for an SM86 BRX: the \
-                       instruction after it and each stretch of code that nothing else reaches, given \
-                       to the nearest BRX before it, with an address outside them ending the invocation. \
-                       A guard, a condition code test, .CA and .LMT stop. The case set is inferred from \
-                       the code, not from the table (see gpus/sm53/README.md)",
+                       register, which comes from the table of constant bank 1; the SM86 translator's BRX \
+                       is the same jump with the cases at Maxwell's addresses (BRX.MAXWELL; a jump to a \
+                       bundle's start runs its first instruction). The cases are exact: the words of the \
+                       bank window the program's key covers (the table of the clamp, scale, load form, \
+                       else every nonzero window word that is a code address), so a bank that differs \
+                       is another program, and a table entry that is no instruction, a table past the \
+                       window, a guard, a condition code test, .CA, .LMT and a program without its bank \
+                       stop. The bank window is the first 0x100 bytes of the bank, after the code at \
+                       the next 0x100 (the scan's layout rule, which the key checks at run time)",
         },
         (Op::Jmx | Op::Jmp, _) => Row::Stop {
             reason: "indirect jump: its targets are in the program's constant bank 1, which the \

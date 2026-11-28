@@ -348,6 +348,8 @@ pub(crate) struct Code {
     pub asserts: HashSet<usize>,
     /// BRA.DIV and BRA.CONV folded to their fast paths.
     pub fast_paths: usize,
+    /// The exact cases of the `BRX`es the front end gave them for ([`Program::brx`]).
+    pub brx: std::collections::BTreeMap<usize, Vec<usize>>,
 }
 
 pub(crate) struct Ctx {
@@ -1137,6 +1139,7 @@ fn decode_all(p: &Program, o: &Options) -> Res<Code> {
         insts,
         asserts: HashSet::new(),
         fast_paths,
+        brx: p.brx.clone(),
     };
     for (k, name) in calls::extern_calls(&code, &o.externs) {
         if name != "__assertfail" {
@@ -1294,6 +1297,7 @@ impl Ctx {
                 insts: Vec::new(),
                 asserts: HashSet::new(),
                 fast_paths: 0,
+                brx: Default::default(),
             }),
         )
     }

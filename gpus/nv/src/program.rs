@@ -123,6 +123,10 @@ pub struct Program {
     /// could not decode one (an instruction of another GPU is lowered to
     /// these, or to a pseudo-instruction, see `translate::pseudo`).
     pub code: Vec<Result<Inst, String>>,
+    /// Per `BRX`, the instruction indices it can jump to when the front end knows them exactly (from the
+    /// constant bank the jump reads): the translator then uses these cases and no others. A `BRX` with no entry
+    /// takes the cases the translator infers from the code (see `translate::cfg`).
+    pub brx: std::collections::BTreeMap<usize, Vec<usize>>,
 }
 
 impl Program {

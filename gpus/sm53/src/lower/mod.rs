@@ -18,6 +18,7 @@ pub mod flow;
 pub mod table;
 
 pub use build::Lowered;
+pub use flow::BANK_WINDOW;
 
 use crate::bundle::slots;
 use crate::form::{Op, Src};
@@ -82,7 +83,17 @@ fn sph86(p: &Program) -> Result<Option<Sph86>, &'static str> {
 /// Every form that stops, once per form and reason at its first use, or
 /// the first construct the control-flow pass does not resolve.
 pub fn program(p: &Program) -> Result<Program86, Vec<Stop>> {
-    let mut f = flow::flow(&p.code).map_err(|s| vec![s])?;
+    program_with_bank(p, None)
+}
+
+/// [`program`] with the window of the program's constant bank 1 (see [`flow::BANK_WINDOW`]), which a program with
+/// a `BRX` needs.
+///
+/// # Errors
+///
+/// As [`program`].
+pub fn program_with_bank(p: &Program, bank: Option<&[u8]>) -> Result<Program86, Vec<Stop>> {
+    let mut f = flow::flow_with(&p.code, bank).map_err(|s| vec![s])?;
     let free = flow::free_predicates(&p.code);
     f.cc = free.first().copied();
     f.nz = free.get(1).copied();
@@ -135,7 +146,36 @@ pub fn program(p: &Program) -> Result<Program86, Vec<Stop>> {
     Ok(Program86 {
         sph,
         code: code.into_iter().map(Ok).collect(),
+        brx: f.brx.clone(),
     })
+}
+
+/// The end of a carved program that carries its constant bank window: the window, its length (u32) and this tag.
+pub const BANK_TAG: &[u8; 8] = b"RLBANK01";
+
+/// `code` (a carved program) with the constant bank `window` (see [`flow::BANK_WINDOW`]) appended as
+/// [`split_bank`] reads it. The program's key, the hash of these bytes, then names the bank too.
+#[must_use]
+pub fn with_bank(code: &[u8], window: &[u8]) -> Vec<u8> {
+    let mut v = code.to_vec();
+    v.extend_from_slice(window);
+    v.extend_from_slice(&(window.len() as u32).to_le_bytes());
+    v.extend_from_slice(BANK_TAG);
+    v
+}
+
+/// A carved program and the bank window [`with_bank`] appended to it, if it did.
+#[must_use]
+pub fn split_bank(b: &[u8]) -> (&[u8], Option<&[u8]>) {
+    let n = b.len();
+    if n < 12 || &b[n - 8..] != BANK_TAG {
+        return (b, None);
+    }
+    let len = u32::from_le_bytes(b[n - 12..n - 8].try_into().expect("four")) as usize;
+    match n.checked_sub(12 + len) {
+        Some(at) => (&b[..at], Some(&b[at..n - 12])),
+        None => (b, None),
+    }
 }
 
 /// The translator's input for a carved program: its SPH (graphics) and its
@@ -145,9 +185,11 @@ pub fn program(p: &Program) -> Result<Program86, Vec<Stop>> {
 /// with that reason, so a table run lists it as refused and goes on.
 #[must_use]
 pub fn carved_program(b: &[u8]) -> Program86 {
+    let (b, bank) = split_bank(b);
     let refused = |why: String| Program86 {
         sph: None,
         code: vec![Err(why)],
+        brx: Default::default(),
     };
     let mut whole = CODE_MAGIC.to_le_bytes().to_vec();
     whole.resize(CODE_HEADER_LEN, 0);
@@ -156,7 +198,7 @@ pub fn carved_program(b: &[u8]) -> Program86 {
         Ok(p) => p,
         Err(e) => return refused(format!("maxwell program: {e}")),
     };
-    match program(&parsed) {
+    match program_with_bank(&parsed, bank) {
         Ok(p) => p,
         Err(stops) => refused(
             stops

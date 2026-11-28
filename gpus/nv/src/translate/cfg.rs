@@ -319,7 +319,10 @@ fn brx_targets(code: &Code, end: usize) -> HashMap<usize, Vec<usize>> {
     let brxs: Vec<usize> = (0..end)
         .filter(|k| matches!(code.insts[*k].mnemonic, "BRX" | "BRXU"))
         .collect();
-    let mut cases: HashMap<usize, Vec<usize>> = brxs.iter().map(|k| (*k, vec![k + 1])).collect();
+    let mut cases: HashMap<usize, Vec<usize>> = brxs
+        .iter()
+        .map(|k| (*k, code.brx.get(k).cloned().unwrap_or_else(|| vec![k + 1])))
+        .collect();
     let mut seen = vec![false; end];
     let mut work = vec![0usize];
     loop {
@@ -345,6 +348,11 @@ fn brx_targets(code: &Code, end: usize) -> HashMap<usize, Vec<usize>> {
         let Some((k, m)) = head else {
             return cases;
         };
+        if code.brx.contains_key(&k) {
+            // The jump's cases are exact: the code after it that nothing reaches is dead, not a case.
+            seen[m] = true;
+            continue;
+        }
         if let Some(cs) = cases.get_mut(&k) {
             cs.push(m);
         }
@@ -570,14 +578,16 @@ pub(crate) fn build(code: &Code) -> Res<Vec<Block>> {
                 let mut cases = Vec::new();
                 for &t in &brx[&(stop - 1)] {
                     let b = ids.get(to(&stack, t), &mut blocks);
-                    cases.push((
-                        if maxwell {
-                            super::pseudo::maxwell_address(t) as u32
-                        } else {
-                            16 * t as u32
-                        },
-                        b,
-                    ));
+                    let addr = if maxwell {
+                        super::pseudo::maxwell_address(t) as u32
+                    } else {
+                        16 * t as u32
+                    };
+                    cases.push((addr, b));
+                    if maxwell && t % 3 == 0 {
+                        // A jump to a bundle's start (its scheduling word) runs the bundle's first instruction.
+                        cases.push((addr - 8, b));
+                    }
                 }
                 term = Some(Term::Switch(sel, base, cases));
                 target = None;
