@@ -885,6 +885,49 @@ TEST(nvn_a_command_set_ends_when_a_later_recording_writes_over_its_bytes)
     CHECK(nvn_cmdset_of(h4) != NULL);
 }
 
+TEST(nvn_a_recording_ends_a_long_set_whose_last_page_it_writes_among_many_sets)
+{
+    rl_ctx *c = t_boot(NULL);
+    nvn_cmdset_index_force(1);
+    uint64_t heap = t_heap(c, 0x200000);
+    uint64_t cb = heap + 0x400, other = heap + 0x500;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, cb, heap, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, other, heap, 0, 0), RET);
+    /* many one-command sets elsewhere in the pool, so the lookup cannot be a scan that happens to be short */
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, other, heap, 0x40000, 0x8000), RET);
+    uint64_t many[300];
+    for (int i = 0; i < 300; i++)
+        many[i] = record_one(c, other, (uint64_t)i);
+    /* a long set from 0x10000 over three pages (600 commands of 16 bytes) */
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, cb, heap, 0x10000, 0x4000), RET);
+    call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0);
+    for (int i = 0; i < 600; i++)
+        call(c, nvnh_nvnCommandBufferSetStencilRef, cb, 1, 0x80, 0);
+    call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0);
+    uint64_t lng = c->x[0];
+    CHECK(nvn_cmdset_of(lng) != NULL);
+    /* a recording into its last page only (0x12000, two pages after the page it starts on) ends it */
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, cb, heap, 0x12000, 0x1000), RET);
+    uint64_t h = record_one(c, cb, 9);
+    CHECK(nvn_cmdset_of(lng) == NULL);
+    CHECK(nvn_cmdset_of(h) != NULL);
+    /* a recording just past its end ends nothing */
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, cb, heap, 0x12600, 0x1000), RET);
+    uint64_t h2 = record_one(c, cb, 10);
+    CHECK(nvn_cmdset_of(h) != NULL && nvn_cmdset_of(h2) != NULL);
+    for (int i = 0; i < 300; i++)
+        CHECK(nvn_cmdset_of(many[i]) != NULL);
+    /* the many sets end one by one as their bytes are written again */
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, other, heap, 0x40000, 0x8000), RET);
+    for (int i = 0; i < 300; i++) {
+        record_one(c, other, 7);
+        CHECK(nvn_cmdset_of(many[i]) == NULL);
+        if (i + 1 < 300)
+            CHECK(nvn_cmdset_of(many[i + 1]) != NULL);
+    }
+    nvn_cmdset_index_force(-1);
+}
+
 TEST(nvn_empty_recordings_share_one_set)
 {
     rl_ctx *c = t_boot(NULL);

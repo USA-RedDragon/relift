@@ -1395,6 +1395,9 @@ typedef struct nvn_cmd {
 } nvn_cmd;
 
 /** @brief The commands of one NVNcommandHandle. */
+/** @brief Sets RELIFT_NVN_SET_INDEX as if read from the environment (-1: read it again), for tests. */
+void nvn_cmdset_index_force(int on);
+
 typedef struct nvn_cmdset {
     /**
      * @brief The holders: the handle table, and every submitted run still replaying it (nvn_cmdset_acquire). The set
@@ -1410,6 +1413,8 @@ typedef struct nvn_cmdset {
     uint64_t span;
     /** @brief Where this set sits in the list of the sets alive. */
     uint32_t livepos;
+    /** @brief The next set in its bucket of the command memory index (nvn_cmd.c sets.index), and the link to it. */
+    struct nvn_cmdset *inext, **iprev;
     uint32_t n;
     /** @brief Guest bytes the commands pointed at, copied when they were recorded. */
     uint32_t nbytes;
