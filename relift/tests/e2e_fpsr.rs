@@ -148,6 +148,42 @@ fn through_a_pointer() -> Vec<u8> {
     code.iter().flat_map(|w| w.to_le_bytes()).collect()
 }
 
+/// Clears FPSR, calls D, which divides by zero, then R, which raises
+/// inexact by a read-modify-write of FPSR, reads FPSR and prints when DZC
+/// is set, and exits.
+fn raise_between() -> Vec<u8> {
+    let code = [
+        // 0x00: the entry.
+        0xd51b_443f, // msr fpsr, xzr
+        bl(0x04, 0x40),
+        bl(0x08, 0x50),
+        MRS_X2_FPSR,
+        tbz(2, 1, 0x20 - 0x10),
+        adr(0, 0x1000 - 0x14),
+        movz(1, MSG.len() as u32),
+        svc(0x27),
+        svc(0x07),
+        0x1400_0000,
+        NOP,
+        NOP,
+        NOP,
+        NOP,
+        NOP,
+        NOP,
+        // 0x40: D.
+        FMOV_S1_ONE,
+        FMOV_S2_WZR,
+        FDIV_S0_S1_S2,
+        RET,
+        // 0x50: R.
+        0xd53b_4428, // mrs x8, fpsr
+        0xb27c_0108, // orr x8, x8, #0x10
+        0xd51b_4428, // msr fpsr, x8
+        RET,
+    ];
+    code.iter().flat_map(|w| w.to_le_bytes()).collect()
+}
+
 /// Builds and runs the program; gives stdout, stderr and program.c.
 fn build_and_run(name: &str, read: bool) -> (String, String, String) {
     let text = program(read);
@@ -336,4 +372,27 @@ fn flags_raised_through_a_function_pointer_reach_the_read() {
         "{stderr}"
     );
     assert_eq!(stdout, "divide by zero seen\n", "{stderr}");
+}
+
+#[test]
+fn a_raise_by_read_modify_write_keeps_the_flags_before_it() {
+    if relift_build::find_tool("clang").is_none() {
+        eprintln!("skipped: no clang on PATH");
+        return;
+    }
+    let (stdout, stderr, _) = build_and_run_text("e2e-fpsr-raise", raise_between(), MSG.to_vec());
+    // R's read is not a read of its own, and its write does not end the
+    // region of the entry's read: D, before it, produces flags.
+    assert!(
+        stderr.contains("1 live reads, every region is bounded"),
+        "{stderr}"
+    );
+    assert_eq!(stdout, "divide by zero seen\n", "{stderr}");
+    let parts = std::fs::read_to_string(
+        Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join("e2e-fpsr-raise/cache/projects/fpsr/build/host/c/0_main/relift_parts.h"),
+    )
+    .expect("the parts header is readable");
+    assert!(parts.contains("fn_00000040"), "{parts}");
+    assert!(parts.contains("fn_00000050"), "{parts}");
 }
