@@ -365,6 +365,7 @@ TEST(nvn_device_queries_and_syncs)
 
 /** @brief From nvn_vk.h, which cannot be included with vi.h (its global g shadows vi.h's parameters). */
 void nvn_vk_assume_recording(bool on);
+uint64_t nvn_vk_finished(void);
 
 TEST(nvn_a_fence_behind_no_recorded_work_is_met_by_the_batches_already_submitted)
 {
@@ -381,6 +382,15 @@ TEST(nvn_a_fence_behind_no_recorded_work_is_met_by_the_batches_already_submitted
     nvn_sync_signal_at(sync, nvn_vk_fence_seq());
     CHECK_EQ(call(c, nvnh_nvnSyncWait, sync, 0, 0, 0), RET);
     CHECK_EQ(c->x[0], 0);
+    /* A fence made while a batch is recorded waits for that batch: it is not met by what finished before it. */
+    nvn_vk_assume_recording(true);
+    uint64_t seq = nvn_vk_fence_seq();
+    nvn_vk_assume_recording(false);
+    CHECK(seq > nvn_vk_finished());
+    nvn_sync_signal_at(sync, seq);
+    CHECK(!nvn_sync_is_signaled(sync) || seq > nvn_vk_finished());
+    CHECK_EQ(call(c, nvnh_nvnSyncWait, sync, 0, 0, 0), RET);
+    CHECK(c->x[0] != 0);
 }
 
 TEST(nvn_device_modes_read_back_what_was_set)
