@@ -24,6 +24,13 @@ bool nvn_capture_add(uint64_t take, const uint8_t *mem, uint64_t addr, uint64_t 
  * its number, 0 when captures are off.
  */
 uint64_t nvn_capture_take(const uint8_t *mem);
+/**
+ * @brief A FlushMappedRange's take: a take as nvn_capture_take, unless RELIFT_NVN_CAPTURE_AT_FLUSH=0 (then 0, and the
+ * flush is only counted): a replay reads at its submit's take, which already holds every write before the submit.
+ */
+uint64_t nvn_capture_take_flush(const uint8_t *mem);
+/** @brief Sets RELIFT_NVN_CAPTURE_AT_FLUSH as if read from the environment, for tests. */
+void nvn_capture_at_flush_force(int on);
 /** @brief The number of the last take (0: none). */
 uint64_t nvn_capture_last(void);
 /**
