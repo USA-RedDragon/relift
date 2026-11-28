@@ -8912,6 +8912,31 @@ static void *reap_main(void *arg)
 
 static uint64_t reap_reached_now(void) { return __atomic_load_n(&reap.reached, __ATOMIC_ACQUIRE); }
 
+/** @brief Starts the reaper on the way to value v without waiting, so it stamps v when the GPU gets there. */
+static void reap_ask(uint64_t v)
+{
+    if (!v || !g.timeline_ok)
+        return;
+    pthread_mutex_lock(&reap.mu);
+    if (!reap.started) {
+        pthread_t th;
+        reap.started = pthread_create(&th, NULL, reap_main, NULL) == 0;
+        if (reap.started)
+            pthread_detach(th);
+    }
+    if (v > reap.want) {
+        reap.want = v;
+        pthread_cond_broadcast(&reap.cv);
+    }
+    pthread_mutex_unlock(&reap.mu);
+}
+
+static int reap_early_on = -1;
+static int8_t reap_early_ab = -1;
+
+/** @brief RELIFT_NVN_PACE_REAP_EARLY=1: see pace_present. */
+static int pace_reap_early(void) { return nvn_flag("RELIFT_NVN_PACE_REAP_EARLY", &reap_early_on, &reap_early_ab); }
+
 /** @brief The host time the guest timeline reached value v (waits for it); 0 without a timeline. */
 static int64_t reaped_at(uint64_t v)
 {
@@ -8995,6 +9020,11 @@ static void pace_present(uint32_t interval)
     pace.interval[i] = interval;
     pace.value[i] = g.timeline_ok ? g.timeline_value : 0;
     pace.n++;
+    /* RELIFT_NVN_PACE_REAP_EARLY=1: the reaper is asked for the present's value now. Otherwise it only starts toward a
+     * value when an acquire asks for it, a frame or more after the GPU reached it, and stamps it with the time it
+     * caught up: the texture then looks freed just now and the acquire sleeps to the next vsync for nothing. */
+    if (pace_reap_early())
+        reap_ask(pace.value[i]);
 }
 
 /** @brief RELIFT_NVN_ACQUIRE_LAZY=1: the window acquire does not block the game's thread; the wait is taken at the first submit or present after it. */
@@ -9113,6 +9143,41 @@ int nvn_pace_check(void)
     memset(&pace, 0, sizeof pace);
     pace.mode = saved;
     return rc;
+}
+
+int64_t nvn_pace_reap_check(int early)
+{
+    pthread_once(&g.once, bring_up);
+    if (!g.ok || !g.timeline_ok)
+        return INT64_MIN;
+    int saved = pace.mode, saved_on = reap_early_on;
+    memset(&pace, 0, sizeof pace);
+    pace.mode = 1;
+    reap_early_on = early;
+    held_run h = { 0 };
+    nvn_lock();
+    replay r = { 0 };
+    VkFence f = held_batch(&r, 0, &h);
+    nvn_unlock();
+    int64_t out = INT64_MIN;
+    if (f) {
+        pace_present(1);
+        held_end(&h);
+        VK(vkWaitForFences)(g.dev, 1, &f, VK_TRUE, UINT64_MAX);
+        /* An acquire comes a while after the GPU finished the present (a frame later in a slow game). */
+        struct timespec d = { 0, 30000000l };
+        nanosleep(&d, NULL);
+        int64_t ask = now_ns();
+        out = reaped_at(pace.value[0]) - ask;
+        nvn_lock();
+        nvn_vk_settle();
+        held_free();
+        nvn_unlock();
+    }
+    memset(&pace, 0, sizeof pace);
+    pace.mode = saved;
+    reap_early_on = saved_on;
+    return out;
 }
 
 static int64_t g_last_present_ns;

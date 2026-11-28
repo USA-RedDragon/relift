@@ -1639,6 +1639,17 @@ TEST(nvn_imported_pool_gpu_writes_reach_the_write_watches_over_them)
         printf("  skipped: the host device did not import the pool\n");
         CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool, 0, 0, 0), RET);
         rl_settings_set("nvn.memory", "auto");
+TEST(nvn_a_present_is_stamped_done_when_the_gpu_finished_it_not_when_an_acquire_asks)
+{
+    int64_t off = nvn_pace_reap_check(0), on = nvn_pace_reap_check(1);
+    if (off == INT64_MIN)
+        return;
+    /* Off: the reaper starts toward the value only at the ask and stamps the ask's time. On: it was waiting since the
+     * present and stamped the finish, 30 ms before the ask (the margin only has to cover the reaper's wake-up). */
+    CHECK(off >= 0);
+    CHECK(on < -20000000ll);
+}
+
         return;
     }
     nvn_watch w, other;

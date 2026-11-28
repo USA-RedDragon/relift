@@ -1630,6 +1630,12 @@ void nvn_trace(char kind, uint64_t a, uint64_t b, uint64_t c);
 /** @brief Whether the frame trace (stats.trace) is on. */
 bool nvn_trace_on(void);
 /**
+ * @brief Presents a batch the GPU then finishes, and 30 ms later asks when it finished, with RELIFT_NVN_PACE_REAP_EARLY
+ * as early says: the stamp minus the time of the ask in ns (negative when the stamp is the GPU's finish, not the ask);
+ * INT64_MIN without a device timeline.
+ */
+int64_t nvn_pace_reap_check(int early);
+/**
  * @brief Removes o from the table (a lookup no longer finds it) and drops the table's reference; the object is freed
  * when the last reference is gone. NULL does nothing.
  */
