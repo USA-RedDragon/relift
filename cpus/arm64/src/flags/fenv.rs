@@ -41,9 +41,14 @@
 //!   of them, reach nothing but restores and plain copies (straight moves
 //!   through registers and stores to its own frame); a call given a pointer
 //!   into an object holding such bytes must be a restore of a copy that
-//!   still holds the latest save, a call whose indirect result is that
-//!   object (assumption 3), or a call of this module's code proven not to
-//!   read those bytes and not to pass the pointer on ([`arg_use`]);
+//!   still holds the latest save, a call whose indirect result (`x8`) is
+//!   that object (assumption 3; such a call returns nothing in `x0` and
+//!   `x1`, AAPCS64), or a call of this module's code proven not to read
+//!   those bytes and not to pass the pointer on ([`arg_use`]);
+//! - a value computed from a pointer, or a join of it with another value,
+//!   points anywhere in the same object (assumption 1); a pointer held only
+//!   in a callee-saved register across a call is no argument of the call
+//!   (assumption 2);
 //! - a restore counts only when every path to it saved since entry and
 //!   copied after the latest save.
 //!
@@ -419,6 +424,27 @@ impl Run<'_, '_> {
         }
     }
 
+    /// A value computed from (or joined of) `a` and `b`: a pointer combined
+    /// with a value that is no pointer, or with one into the same object,
+    /// may point anywhere in that object (object bounds); pointers into
+    /// different objects are lost.
+    fn mix(&mut self, a: V, b: V) -> V {
+        let same = |x: (Base, i64), y: (Base, i64)| match (x.0, y.0) {
+            (Base::Frame, Base::Frame) => self.object(x.1) == self.object(y.1),
+            (p, q) => p == q,
+        };
+        match (a.ptr(), b.ptr()) {
+            (Some(x), Some(y)) if same(x, y) => V::Any(x.0, x.1),
+            (Some(x), None) | (None, Some(x)) => V::Any(x.0, x.1),
+            (None, None) => V::Top,
+            (Some(_), Some(_)) => {
+                self.lose(a);
+                self.lose(b);
+                V::Top
+            }
+        }
+    }
+
     /// The object holding frame offset `k`.
     fn object(&self, k: i64) -> (i64, i64) {
         let lo = self
@@ -534,7 +560,9 @@ impl Run<'_, '_> {
         let uses = target.and_then(|t| self.cx.and_then(|c| (c.uses)(t)));
         let mut out: Option<i64> = None;
         let mut several = false;
-        for r in 0..=8 {
+        // Not x8: a function with an indirect result there returns nothing
+        // in x0 and x1 (AAPCS64).
+        for r in 0..8 {
             if let Some((Base::Frame, k)) = st.regs[r].ptr()
                 && uses.as_ref().is_none_or(|u| u.returns(r))
             {
@@ -546,7 +574,7 @@ impl Run<'_, '_> {
         }
         match out {
             Some(_) if several => {
-                for r in 0..=8 {
+                for r in 0..8 {
                     if matches!(st.regs[r].ptr(), Some((Base::Frame, _))) {
                         self.lose(st.regs[r]);
                     }
@@ -703,9 +731,12 @@ impl Run<'_, '_> {
                             _ => sx[j].or(sy[j]).map(|_| (MIXED, false)),
                         };
                     }
-                    use relift_ir::BinOp::{Add, Sub};
+                    use relift_ir::BinOp::{AShr, Add, LShr, Or, RotR, Shl, Sub, Xor};
                     match (op, a, c) {
                         (_, V::K(p), V::K(q)) => V::K(eval_bin(*op, p, q, w)),
+                        // A move: orr xd, xzr, xm (of xm shifted by 0).
+                        (Or | Xor, V::K(0), v)
+                        | (Or | Xor | Sub | Shl | LShr | AShr | RotR, v, V::K(0)) => v,
                         (Add, V::P(bs, o), V::K(k)) | (Add, V::K(k), V::P(bs, o)) => {
                             V::P(bs, o.wrapping_add(k as u64 as i64))
                         }
@@ -718,11 +749,7 @@ impl Run<'_, '_> {
                             V::Any(bs, o)
                         }
                         (Sub, V::P(p, _), V::P(q, _)) if p == q => V::Top,
-                        _ => {
-                            self.lose(a);
-                            self.lose(c);
-                            V::Top
-                        }
+                        _ => self.mix(a, c),
                     }
                 }
                 Op::Un(op, x) => {
@@ -734,10 +761,7 @@ impl Run<'_, '_> {
                     }
                     match opv(*x) {
                         V::K(p) => V::K(eval_un(*op, p, w)),
-                        v => {
-                            self.lose(v);
-                            V::Top
-                        }
+                        v => self.mix(v, V::Top),
                     }
                 }
                 Op::Cmp(_, x, y) => {
@@ -757,13 +781,7 @@ impl Run<'_, '_> {
                         }
                     }
                     let (a, d) = (opv(*x), opv(*y));
-                    if a == d {
-                        a
-                    } else {
-                        self.lose(a);
-                        self.lose(d);
-                        V::Top
-                    }
+                    if a == d { a } else { self.mix(a, d) }
                 }
                 Op::Ext(kind, x) => {
                     let s = opt(*x);
@@ -798,10 +816,7 @@ impl Run<'_, '_> {
                     match opv(*x) {
                         V::K(p) => V::K((p >> lo) & w.mask()),
                         v @ (V::P(..) | V::Any(..)) if *lo == 0 && w.bits() >= 64 => v,
-                        v => {
-                            self.lose(v);
-                            V::Top
-                        }
+                        v => self.mix(v, V::Top),
                     }
                 }
                 Op::Concat(h, l) => {
@@ -819,9 +834,7 @@ impl Run<'_, '_> {
                     } else if sh.iter().chain(&sl).any(Option::is_some) {
                         t = [Some((MIXED, false)); 16];
                     }
-                    self.lose(opv(*h));
-                    self.lose(opv(*l));
-                    V::Top
+                    self.mix(opv(*h), opv(*l))
                 }
                 Op::Load { addr, .. }
                 | Op::LoadExclusive { addr, .. }
@@ -1009,10 +1022,16 @@ impl Run<'_, '_> {
         for r in 0..NREGS {
             if into.regs[r] != from.regs[r] {
                 let (a, b) = (into.regs[r], from.regs[r]);
-                self.lose(a);
-                self.lose(b);
-                if a != V::Top {
-                    into.regs[r] = V::Top;
+                // Top stays Top, which keeps the join monotone: a pointer
+                // joined into it is lost.
+                let j = if a == V::Top {
+                    self.lose(b);
+                    V::Top
+                } else {
+                    self.mix(a, b)
+                };
+                if j != a {
+                    into.regs[r] = j;
                     changed = true;
                 }
             }
@@ -1448,6 +1467,55 @@ mod tests {
                 restores: vec![0x1024, 0x103c],
             }]
         );
+    }
+
+    #[test]
+    fn a_copy_given_as_an_indirect_result_keeps_the_window() {
+        // The copy's address in x8 for code the analysis cannot see
+        // (assumption 3: it writes the result before it reads it), and the
+        // slot's address moved through x19 (orr x19, xzr, x0) to the
+        // restore.
+        let mut g = prologue();
+        g.extend([
+            0xf940_0be8,
+            add_sp(0, 32),
+            0xf900_13e8,
+            0x1207_7908,
+            0xb900_23e8,
+            bl(0x1024, RESTORE),
+            add_sp(8, 32),
+            0xd63f_0120, // blr x9
+            add_sp(0, 16),
+            0xaa00_03f3, // mov x19, x0
+            0xaa13_03e0, // mov x0, x19
+            bl(0x103c, RESTORE),
+            0xa8c3_7bfd,
+            RET,
+        ]);
+        assert_eq!(
+            windows_of(g, &[]),
+            vec![Window {
+                save: 0x100c,
+                restores: vec![0x1024, 0x103c],
+            }]
+        );
+    }
+
+    #[test]
+    fn a_copy_given_as_an_argument_to_unknown_code_is_no_window() {
+        let mut g = prologue();
+        g.extend([
+            0xf940_0be8,
+            add_sp(0, 32),
+            0xf900_13e8,
+            0x1207_7908,
+            0xb900_23e8,
+            bl(0x1024, RESTORE),
+            add_sp(0, 32),
+            0xd63f_0120, // blr x9
+        ]);
+        g.extend(restore_at(0x1030));
+        assert!(windows_of(g, &[]).is_empty());
     }
 
     #[test]
