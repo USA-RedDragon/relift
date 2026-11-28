@@ -2570,6 +2570,23 @@ fn package(settings: &Settings, req: &PackageRequest<'_>, ui: &mut Ui) -> Result
     Ok(())
 }
 
+/// The environment variable of the runtime's `debug.trace_fn` setting.
+const TRACE_FN_ENV: &str = "RELIFT_TRACE_FN";
+
+/// The value of `debug.trace_fn` for the `--trace` globs of `relift run`:
+/// the globs, comma separated (a `--trace` may itself hold commas), or none
+/// when no glob was given.
+#[must_use]
+pub fn trace_globs(trace: &[String]) -> Option<String> {
+    let globs: Vec<&str> = trace
+        .iter()
+        .flat_map(|g| g.split(','))
+        .map(str::trim)
+        .filter(|g| !g.is_empty())
+        .collect();
+    (!globs.is_empty()).then(|| globs.join(","))
+}
+
 /// `relift run`: a dev build, then the program in the working directory,
 /// with the SD card in `sdmc/` there and the import's `romfs/` and `dlc/`
 /// as its data storage and add-on content, and the dev server
@@ -2583,6 +2600,7 @@ pub fn run_run(
     settings: &Settings,
     target: Option<&str>,
     trace_os: bool,
+    trace: &[String],
     args: &[String],
     ui: &mut Ui,
 ) -> Result<i32, BoxError> {
@@ -2627,6 +2645,9 @@ pub fn run_run(
     crate::switch::shaders::set_env(&mut cmd, &built.out);
     if trace_os {
         cmd.env("RELIFT_TRACE_OS", "1");
+    }
+    if let Some(globs) = trace_globs(trace) {
+        cmd.env(TRACE_FN_ENV, globs);
     }
     let stop = std::sync::atomic::AtomicBool::new(false);
     let quiet = ui.verbosity() == Verbosity::Quiet;
@@ -2687,6 +2708,23 @@ fn game_ports(game_toml: &Path) -> Result<relift_input::PortSet, BoxError> {
 
 fn game_ports_c(game_toml: &Path) -> Result<String, BoxError> {
     Ok(relift_input::extras_c_file(&game_ports(game_toml)?))
+}
+
+#[cfg(test)]
+mod trace_tests {
+    use super::trace_globs;
+
+    #[test]
+    fn trace_globs_join_every_glob_and_split_commas() {
+        assert_eq!(trace_globs(&[]), None);
+        assert_eq!(trace_globs(&[" ".into(), ",".into()]), None);
+        let g = |v: &[&str]| trace_globs(&v.iter().map(|s| (*s).to_string()).collect::<Vec<_>>());
+        assert_eq!(g(&["fn_00824*"]).as_deref(), Some("fn_00824*"));
+        assert_eq!(
+            g(&["fn_00824*,fn_0083*", "tenpex+0x1000"]).as_deref(),
+            Some("fn_00824*,fn_0083*,tenpex+0x1000")
+        );
+    }
 }
 
 #[cfg(test)]

@@ -25,6 +25,10 @@ $ RELIFT_DEBUG_GDB=2345 RELIFT_DEBUG_GDB_WAIT=1 relift run
 
 A built program takes the same settings as `--relift-set debug.gdb=2345`. The server binds the loopback address only. On a phone, reach it with `adb forward tcp:2345 tcp:2345`.
 
+## Trace function entries without a debugger
+
+`debug.trace_fn` (`RELIFT_TRACE_FN=<globs>`, or `relift run --trace <glob>`) needs no port: it plants a logging breakpoint on every lifted function a glob names and logs each entry as `trace <module>+0x<offset> <name> (x0, x1, x2)`. A glob is tried against the host symbol, the guest name, `module+0x<offset>` and `fn_<8 hex digits>` of the offset, so a stripped game is traced by address: `relift run --trace 'fn_008[0-3]*'`. It works in the same builds and on the same hosts as the breakpoints below (Linux on x86-64 and 64-bit Arm); anywhere else the log says so at start and nothing is traced.
+
 ## Attach gdb
 
 The server speaks A64 registers, so gdb must know the aarch64 target. A distribution's plain `gdb` often does not (`gdb-multiarch` does); check with `gdb -batch -nx -ex 'set architecture aarch64'`. Then, from the relift checkout so the helper script resolves:

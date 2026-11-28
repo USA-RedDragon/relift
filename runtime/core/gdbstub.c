@@ -76,6 +76,15 @@ typedef struct breakpoint {
     bool on;
 } breakpoint;
 
+/** @brief A logging breakpoint (debug.trace_fn): the entry of a lifted function, logged and never stopped at. */
+typedef struct trace_point {
+    uint8_t *host;
+    uint32_t orig;
+    uint64_t guest;
+    const rl_fn_info *fn;
+    const rl_fn_map *map;
+} trace_point;
+
 /** @brief A write watchpoint over guest bytes [addr, addr + len): their host pages are kept read-only. */
 typedef struct watchpoint {
     uint64_t addr, len;
@@ -103,6 +112,10 @@ static struct {
     rl_gdb_thread th[MAX_THREADS];
     uint32_t nth;
     breakpoint bp[MAX_BREAKS];
+    /** @brief The logging breakpoints, sorted by host address; their slots are MAX_BREAKS + index + 1. */
+    trace_point *tp;
+    uint32_t ntp;
+    bool started;
     watchpoint wp[MAX_WATCHES];
     /** @brief A stop a guest thread made (HIT_*), its context and the watched address it wrote; read by the server. */
     int hit;
@@ -541,23 +554,56 @@ static bool g_traps;
 
 static int hook_break_at(const uint8_t *host)
 {
+    uint32_t lo = 0, hi = G.ntp;
+    while (lo < hi) {
+        uint32_t mid = lo + (hi - lo) / 2;
+        if (G.tp[mid].host < host)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    if (lo < G.ntp && G.tp[lo].host == host)
+        return MAX_BREAKS + (int)lo + 1;
     for (int i = 0; i < MAX_BREAKS; i++)
         if (G.bp[i].on && G.bp[i].host == host)
             return i + 1;
     return 0;
 }
 
+static const rl_gdb_cpu *cpu_for(const rl_ctx *c);
+
 static bool hook_break_hit(int slot, rl_ctx *c)
 {
+    if (slot > MAX_BREAKS) {
+        const trace_point *t = &G.tp[slot - MAX_BREAKS - 1];
+        uint8_t r[3][8] = { { 0 } };
+        for (uint32_t i = 0; i < 3; i++)
+            cpu_for(c)->reg_read(c, i, r[i]);
+        uint64_t a[3];
+        for (uint32_t i = 0; i < 3; i++)
+            memcpy(&a[i], r[i], 8);
+        rl_log(RL_LOG_INFO, "trace", "%s+0x%llx %s (%llx, %llx, %llx)", t->map->module ? t->map->module : "?",
+               (unsigned long long)(t->fn->fn_addr - t->map->module_base),
+               t->fn->guest_name ? t->fn->guest_name : t->fn->host_sym ? t->fn->host_sym : "?", (unsigned long long)a[0],
+               (unsigned long long)a[1], (unsigned long long)a[2]);
+        return true;
+    }
     breakpoint *b = &G.bp[slot - 1];
     park(c, true, HIT_BREAK, true, b->guest, 0);
     return b->on;
 }
 
-static uint32_t hook_break_orig(int slot) { return G.bp[slot - 1].orig; }
+static uint32_t hook_break_orig(int slot)
+{
+    return slot > MAX_BREAKS ? G.tp[slot - MAX_BREAKS - 1].orig : G.bp[slot - 1].orig;
+}
 
 static void hook_break_rearm(int slot)
 {
+    if (slot > MAX_BREAKS) {
+        rl_gdbtrap_arm(G.tp[slot - MAX_BREAKS - 1].host);
+        return;
+    }
     if (G.bp[slot - 1].on)
         rl_gdbtrap_arm(G.bp[slot - 1].host);
 }
@@ -1054,14 +1100,77 @@ static void *server(void *arg)
     }
 }
 
+/** @brief Collects the functions debug.trace_fn names (rl_fn_maps_each). */
+typedef struct trace_pick {
+    const char *pats;
+    uint32_t n, cap;
+    trace_point *v;
+} trace_pick;
+
+static void trace_pick_fn(const rl_fn_map *m, const rl_fn_info *f, void *arg)
+{
+    trace_pick *p = arg;
+    if (!f->fn || f->guest_addr != f->fn_addr || !f->guest_size || !rl_fn_matches(m, f, p->pats))
+        return;
+    if (p->n == p->cap) {
+        uint32_t cap = p->cap ? p->cap * 2 : 256;
+        trace_point *v = realloc(p->v, cap * sizeof *v);
+        if (!v)
+            return;
+        p->v = v;
+        p->cap = cap;
+    }
+    p->v[p->n++] = (trace_point){ (uint8_t *)(uintptr_t)f->fn, 0, f->fn_addr, f, m };
+}
+
+static int trace_cmp(const void *a, const void *b)
+{
+    const uint8_t *x = ((const trace_point *)a)->host, *y = ((const trace_point *)b)->host;
+    return x < y ? -1 : x > y;
+}
+
+/** @brief Plants a logging breakpoint on every function the debug.trace_fn globs name. */
+static void trace_start(const char *pats)
+{
+    trace_pick p = { pats, 0, 0, NULL };
+    rl_fn_maps_each(trace_pick_fn, &p);
+    if (!p.n) {
+        rl_log(RL_LOG_WARN, "trace", "debug.trace_fn %s: no lifted function matches", pats);
+        free(p.v);
+        return;
+    }
+    qsort(p.v, p.n, sizeof *p.v, trace_cmp);
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < p.n; i++)
+        if (!n || p.v[n - 1].host != p.v[i].host)
+            p.v[n++] = p.v[i];
+    for (uint32_t i = 0; i < n; i++)
+        p.v[i].orig = rl_gdbtrap_arm(p.v[i].host);
+    G.tp = p.v;
+    G.ntp = n;
+    rl_log(RL_LOG_INFO, "trace", "tracing the entry of %u functions (debug.trace_fn %s)", n, pats);
+}
+
 bool rl_gdb_start(const rl_gdb_cpu *cpu, const rl_gdb_guest *guest)
 {
     int64_t port = rl_setting_int("debug.gdb");
-    if (port <= 0 || !cpu || !guest || !guest->threads || !(guest->vm || (guest->mem_read && guest->mem_write)) ||
-        G.listen_fd >= 0)
+    const char *tr = rl_setting_str("debug.trace_fn");
+    bool trace = tr && *tr;
+    if ((port <= 0 && !trace) || !cpu || !guest || !guest->threads ||
+        !(guest->vm || (guest->mem_read && guest->mem_write)) || G.started)
         return false;
+    G.started = true;
     G.cpu = cpu;
     G.guest = guest;
+    if (port <= 0) {
+        g_traps = rl_gdbtrap_install(&g_hooks);
+        if (g_traps)
+            trace_start(tr);
+        else
+            rl_log(RL_LOG_ERROR, "trace",
+                   "debug.trace_fn: function traps work only on Linux (x86-64 or 64-bit Arm); nothing is traced");
+        return g_traps;
+    }
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0)
         return false;
@@ -1076,6 +1185,8 @@ bool rl_gdb_start(const rl_gdb_cpu *cpu, const rl_gdb_guest *guest)
     }
     G.listen_fd = fd;
     g_traps = rl_gdbtrap_install(&g_hooks);
+    if (g_traps && trace)
+        trace_start(tr);
     pthread_t th;
     if (pthread_create(&th, NULL, server, NULL) != 0) {
         close(fd);
@@ -1096,6 +1207,24 @@ bool rl_gdb_start(const rl_gdb_cpu *cpu, const rl_gdb_guest *guest)
         pthread_mutex_unlock(&G.lock);
     }
     return true;
+}
+
+#else
+
+#include <relift/settings.h>
+
+#include "core.h"
+
+bool rl_gdb_start(const rl_gdb_cpu *cpu, const rl_gdb_guest *guest)
+{
+    (void)cpu;
+    (void)guest;
+    const char *tr = rl_setting_str("debug.trace_fn");
+    if (rl_setting_int("debug.gdb") > 0 || (tr && *tr))
+        rl_log(RL_LOG_WARN, "gdb",
+               "debug.gdb and debug.trace_fn need a development build on Linux (x86-64 or 64-bit Arm); this program "
+               "has no debug stub, so nothing listens and no function is traced");
+    return false;
 }
 
 #endif

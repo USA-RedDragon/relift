@@ -75,6 +75,17 @@ source declares them.
     .max_int = 65535,
 },
 {
+    .key = "debug.trace_fn",
+    .type = RL_SETTING_STRING,
+    .label = "Trace function calls (debugging)",
+    .description = "Debugging, in a development build: comma separated globs of the lifted functions whose entry is "
+                   "logged (`trace` lines with the function and the first three argument registers). A "
+                   "glob is tried against the host symbol, the guest name, module+0x<offset> and fn_<8 hex digits> "
+                   "of the offset, so a stripped game's functions are named by address, as fn_008[0-3]* or "
+                   "tenpex+0x824e*. Empty: off",
+    .env = "RELIFT_TRACE_FN",
+},
+{
     .key = "debug.gdb_wait",
     .type = RL_SETTING_BOOL,
     .label = "Wait for the debugger",
@@ -113,6 +124,7 @@ source declares them.
 | `RELIFT_PRESENT_FLASH=<folder>[:<threshold>]` | Debugging: the `present.flash` setting, for every guest. Reads back every new frame the window shows, signs it for the frame jump detector (`core/framejump.h`) and, when one frame differs sharply from the frames on both sides while those two agree, writes the three as `<folder>/flash-<frame>/present-<n>.png` with `flash.json` (the differences; threshold in luminance steps, default 10; at most 8 per run). Each new frame waits for the GPU. The NVN layer's `RELIFT_NVN_FLASH` adds per-image thumbnails for Switch games. Code: `core/flashwatch.c` |
 | `RELIFT_RENDERDOC_DIR=<folder>` | The `renderdoc.capture_dir` setting: where the captures are written, as `<folder>/<app>_capture.rdc`. Empty (default): the `captures` folder of the user data folder (`~/.local/share/<app>/captures` on Linux) |
 | `RELIFT_DEBUG_GDB=<port>` | The `debug.gdb` setting: a GDB remote-protocol server on `127.0.0.1:<port>`. gdb or lldb attach with `target remote :<port>` and see the guest's threads (`info threads`, with each thread's state and the lifted function at its pc), its registers (A64: x0-x30, sp, pc, cpsr, v0-v31, fpsr, fpcr, tpidr, tpidrro) and its memory by guest address. Attaching or interrupting stops every guest thread at its next safe point (a system call, a runtime entry or a preemption check); `continue` runs it on, `detach` leaves it running. `monitor sym <address>` names the lifted function at a guest address. In the program everywhere but Windows and iOS, except player packages (an AppImage, a signed .app, an iOS app, an APK signed with the project's key), which relift builds with `RL_NO_DEBUG_STUB`; on a phone reach it with `adb forward tcp:<port> tcp:<port>`. 0 (default): off. See "Debugging guest code with gdb" below |
+| `RELIFT_TRACE_FN=<globs>` | The `debug.trace_fn` setting, in a development build (`relift run --trace <glob>` sets it): the entry of every lifted function matching one of the comma separated globs is logged as a `trace` line with the function and its first three argument registers. A glob is tried against the host symbol, the guest name, `module+0x<offset>` and `fn_<8 hex digits>` of the offset, so a stripped game is traced by address (`fn_008[0-3]*`, `tenpex+0x824e*`) |
 | `RELIFT_DEBUG_GDB_WAIT=1` | The `debug.gdb_wait` setting: with `debug.gdb`, the game starts only once a debugger attached and continued |
 | `RELIFT_DEBUG_SNAPSHOT=<n>` | The `debug.snapshot` setting: the number of presents a diagnostic snapshot covers after its trigger (default 3). 0: no trigger works. Built in wherever the GDB server is (dev, lane and debug-key builds, never player packages). See "Diagnostic snapshot" below |
 | `RELIFT_VK_CAPTURE=<dir>[:N]` | Debug: write every Nth presented guest swapchain image (default every one) as `<dir>/frame-<number>-<guest ms>ms.png`. Each capture waits for the GPU, so it slows the game; off when unset |

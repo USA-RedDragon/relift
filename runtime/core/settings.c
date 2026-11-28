@@ -296,6 +296,17 @@ picture the game makes itself; no image is scaled by relift",
         .max_int = 65535,
     },
     {
+        .key = "debug.trace_fn",
+        .type = RL_SETTING_STRING,
+        .label = "Trace function calls (debugging)",
+        .description = "Debugging, in a development build: comma separated globs of the lifted functions whose entry is "
+                       "logged (`trace` lines with the function and the first three argument registers). A "
+                       "glob is tried against the host symbol, the guest name, module+0x<offset> and fn_<8 hex digits> "
+                       "of the offset, so a stripped game's functions are named by address, as fn_008[0-3]* or "
+                       "tenpex+0x824e*. Empty: off",
+        .env = "RELIFT_TRACE_FN",
+    },
+    {
         .key = "debug.gdb_wait",
         .type = RL_SETTING_BOOL,
         .label = "Wait for the debugger",

@@ -178,6 +178,7 @@ fn the_game_boy_schema_in_c_equals_the_lists_in_rust() {
                 | "present.capture"
                 | "present.flash"
                 | "debug.gdb"
+                | "debug.trace_fn"
                 | "debug.gdb_wait"
                 | "debug.snapshot"
                 | "text_entry.text"
