@@ -1336,11 +1336,14 @@ static int bind_texture_slot(replay *r, uint32_t handle, uint32_t *kind, uint32_
         snap_binds++;
         if (!nvn_texture_desc(tex, &live) || memcmp(&live, &snap, sizeof snap)) {
             snap_differ_draw += !t.syncing;
-            if (snap_differ++ < 20)
+            snap_differ++;
+            static uint32_t logged_sync, logged_draw;
+            if (t.syncing ? logged_sync++ < 10 : logged_draw++ < 40)
                 rl_log(RL_LOG_INFO, "nvn",
-                       "registration snapshot: id %u (texture 0x%llx) is bound (by %s) while the object no longer describes "
+                       "registration snapshot: present %llu, id %u (texture 0x%llx) is bound (by %s) while the object no longer describes "
                        "what was registered (storage 0x%llx format %u %ux%u, now 0x%llx format %u %ux%u)",
-                       id, (unsigned long long)tex, t.syncing ? "the registered sync" : "a draw",
+                       (unsigned long long)g.presents, id, (unsigned long long)tex,
+                       t.syncing ? "the registered sync" : "a draw",
                        (unsigned long long)snap.storage, snap.format, snap.width,
                        snap.height, (unsigned long long)live.storage, live.format, live.width, live.height);
         }

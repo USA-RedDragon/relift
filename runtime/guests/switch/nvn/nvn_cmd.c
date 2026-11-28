@@ -62,7 +62,88 @@ static struct {
     /** @brief Who wrote over each ended set, by slot: the recording's buffer and first byte; for naming a handle called after. */
     struct { uint64_t buffer, start; } *tomb;
     uint64_t live, bytes, made, overwritten;
+    /**
+     * @brief The sets alive with command memory, by the page of their first byte (pool and start >> 12, hashed), so a
+     * recording looks only at the pages it covers and those a set as long as the longest one alive could start on.
+     */
+    nvn_cmdset **index;
+    uint32_t nindex, nindexed;
+    /** @brief The most bytes any set ever covered (only grows: a bound on how far back an overlapping set starts). */
+    uint64_t longest;
+    bool index_failed;
 } sets = { .lock = PTHREAD_MUTEX_INITIALIZER };
+
+#define INDEX_PAGE 12u
+
+/**
+ * @brief RELIFT_NVN_SET_INDEX=1: a recording finds the sets it writes over through the index; otherwise by scanning
+ * every set alive (tens of thousands in a 3D scene, under the lock every EndRecording takes).
+ */
+static int set_index_cache = -1;
+static int8_t set_index_ab = -1;
+
+static int set_index_on(void) { return nvn_flag("RELIFT_NVN_SET_INDEX", &set_index_cache, &set_index_ab); }
+
+void nvn_cmdset_index_force(int on) { set_index_cache = on; }
+
+static uint32_t index_bucket(uint64_t pool, uint64_t page)
+{
+    uint64_t h = (pool * 0x9E3779B97F4A7C15ull) ^ (page * 0xC2B2AE3D27D4EB4Full);
+    return (uint32_t)(h ^ (h >> 29)) & (sets.nindex - 1);
+}
+
+static void index_link(nvn_cmdset *s)
+{
+    nvn_cmdset **head = &sets.index[index_bucket(s->pool, s->start >> INDEX_PAGE)];
+    s->inext = *head;
+    if (*head)
+        (*head)->iprev = &s->inext;
+    s->iprev = head;
+    *head = s;
+}
+
+static void index_unlink(nvn_cmdset *s)
+{
+    if (!s->iprev)
+        return;
+    *s->iprev = s->inext;
+    if (s->inext)
+        s->inext->iprev = s->iprev;
+    s->inext = NULL;
+    s->iprev = NULL;
+    sets.nindexed--;
+}
+
+/** @brief Adds s to the index (sets.lock held), growing it to twice the sets indexed; false when out of memory. */
+static bool index_add(nvn_cmdset *s)
+{
+    s->inext = NULL;
+    s->iprev = NULL;
+    if (!s->pool || !s->n)
+        return true;
+    if (sets.nindexed + 1 > sets.nindex / 2) {
+        uint32_t n = sets.nindex ? sets.nindex * 2 : 4096;
+        nvn_cmdset **v = calloc(n, sizeof *v);
+        if (!v)
+            return false;
+        nvn_cmdset **old = sets.index;
+        uint32_t nold = sets.nindex;
+        sets.index = v;
+        sets.nindex = n;
+        for (uint32_t b = 0; b < nold; b++)
+            for (nvn_cmdset *o = old[b], *next; o; o = next) {
+                next = o->inext;
+                index_link(o);
+            }
+        free(old);
+    }
+    index_link(s);
+    sets.nindexed++;
+    uint64_t len = (uint64_t)s->n * 16u;
+    if (len > sets.longest)
+        sets.longest = len;
+    return true;
+}
 
 /**
  * @brief The set of a recording that made no commands: one shared set for all of them. It holds no bytes, so no recording
@@ -96,6 +177,7 @@ static nvn_cmdset *unlist_locked(uint32_t idx)
     }
     if (s) {
         sets.sets[idx] = NULL;
+        index_unlink(s);
         sets.liv[s->livepos] = sets.liv[--sets.nliv];
         sets.liv[s->livepos]->livepos = s->livepos;
         sets.live--;
@@ -116,6 +198,26 @@ static uint32_t overwrite_locked(const nvn_cmdset *s, nvn_cmdset ***gone)
     *gone = NULL;
     if (!s->pool || !s->span)
         return 0;
+    if (sets.index && set_index_on()) {
+        /* an overlapping set starts at most sets.longest bytes before s, so only those pages' buckets can hold one */
+        uint64_t lo = s->start > sets.longest ? s->start - sets.longest : 0;
+        for (uint64_t pg = lo >> INDEX_PAGE; pg <= (end - 1) >> INDEX_PAGE; pg++)
+            for (nvn_cmdset *o = sets.index[index_bucket(s->pool, pg)], *next; o; o = next) {
+                next = o->inext;
+                if (o == s || o->pool != s->pool || o->start >> INDEX_PAGE != pg || o->start >= end ||
+                    o->start + (uint64_t)o->n * NVN_CMD_BYTES <= s->start)
+                    continue;
+                nvn_cmdset **g = realloc(*gone, (ngone + 1) * sizeof **gone);
+                if (!g)
+                    return ngone;
+                *gone = g;
+                sets.tomb[o->slot].buffer = s->buffer;
+                sets.tomb[o->slot].start = s->start;
+                (*gone)[ngone++] = unlist_locked(o->slot);
+                sets.overwritten++;
+            }
+        return ngone;
+    }
     for (uint32_t i = 0; i < sets.nliv;) {
         nvn_cmdset *o = sets.liv[i];
         if (o != s && o->pool == s->pool && o->start < end && o->start + o->span > s->start) {
@@ -662,6 +764,17 @@ uint64_t nvnh_nvnCommandBufferEndRecording(rl_ctx *c, uint8_t *mem)
         s->slot = idx;
         s->livepos = sets.nliv;
         sets.liv[sets.nliv++] = s;
+        /* an index that cannot grow is dropped for good: the scan of every live set gives the same answer */
+        if (!sets.index_failed && !index_add(s)) {
+            for (uint32_t i = 0; i < sets.nliv; i++) {
+                sets.liv[i]->inext = NULL;
+                sets.liv[i]->iprev = NULL;
+            }
+            free(sets.index);
+            sets.index = NULL;
+            sets.nindex = sets.nindexed = 0;
+            sets.index_failed = true;
+        }
         ngone = overwrite_locked(s, &gone);
         sets.live++;
         sets.bytes += set_bytes(s);
