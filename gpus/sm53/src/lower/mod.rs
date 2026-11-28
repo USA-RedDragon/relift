@@ -83,7 +83,9 @@ fn sph86(p: &Program) -> Result<Option<Sph86>, &'static str> {
 /// the first construct the control-flow pass does not resolve.
 pub fn program(p: &Program) -> Result<Program86, Vec<Stop>> {
     let mut f = flow::flow(&p.code).map_err(|s| vec![s])?;
-    f.cc = flow::free_predicate(&p.code);
+    let free = flow::free_predicates(&p.code);
+    f.cc = free.first().copied();
+    f.nz = free.get(1).copied();
     let sph = sph86(p).map_err(|reason| {
         vec![Stop {
             at: 0,

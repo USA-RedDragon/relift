@@ -133,7 +133,7 @@ fn src_b(i: &Inst, neg: bool, abs: bool) -> Result<Operand, &'static str> {
 pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
     let r = match (i.op(), i.enc.src) {
         (Op::Nop | Op::Depbar, _) => Ok(inst(i, "NOP")),
-        (Op::Bra, _) => bra(i),
+        (Op::Bra, _) => bra(i, f),
         (Op::Brx, _) => brx(i, f),
         (Op::Exit, _) => exit(i),
         (Op::Kil, _) => kil(i),
@@ -149,7 +149,8 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         (Op::Mov, Src::Reg) => mov_r(i),
         (Op::Fmnmx, _) => fmnmx(i),
         (Op::Fsetp, _) => fsetp(i),
-        (Op::Fset, _) => fset(i),
+        (Op::Fset, _) => fset(i, f),
+        (Op::Iset, _) => return Some(iset(i, f).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         (Op::Sel, _) => sel(i),
         (Op::Isetp, _) => isetp(i),
         (Op::Ldc, _) => ldc(i),
@@ -480,11 +481,22 @@ fn stg(i: &Inst) -> Res {
 }
 
 /// `BRA` with the condition code test T: SM86 `BRA` to the same
-/// instruction under the same guard.
-fn bra(i: &Inst) -> Res {
-    if f(i, "Ccc") != 15 {
+/// instruction under the same guard. With the test `NEU` after an `ISET` or `FSET` that wrote the code (the flow
+/// pass checks that), the branch also needs the zero flag's predicate (see [`Flow::nz`]).
+fn bra(i: &Inst, flow_info: Option<&Flow>) -> Res {
+    let neu = f(i, "Ccc") == flow::CC_NEU;
+    if f(i, "Ccc") != 15 && !neu {
         return Err("branch on a condition code test");
     }
+    let nz = match (neu, flow_info.and_then(|w| w.nz)) {
+        (false, _) => None,
+        (true, Some(p)) => Some(p),
+        (true, None) => {
+            return Err(
+                "condition code zero flag in a program with fewer than two free predicates",
+            );
+        }
+    };
     if f(i, "Ca") != 0 || f(i, "Lmt") != 0 || f(i, "U") != 0 {
         return Err("BRA with .CA, .LMT or .U");
     }
@@ -492,6 +504,9 @@ fn bra(i: &Inst) -> Res {
         return Err("branch target outside the code");
     };
     let mut p = inst(i, "BRA");
+    if let Some(nz) = nz {
+        p.ops.push(pred(u64::from(nz), false));
+    }
     p.ops.push(target(t));
     Ok(p)
 }
@@ -1470,10 +1485,8 @@ fn txq(i: &Inst, bindless: bool) -> Res {
 
 /// `FSET`: SM86 `FSET` with the same comparison, `.FTZ`, boolean operation,
 /// operand modifiers and `.BF` (the result is 1.0 rather than all ones).
-fn fset(i: &Inst) -> Res {
-    if f(i, "WriteCC") != 0 {
-        return Err("FSET that writes the condition code");
-    }
+fn fset(i: &Inst, flow_info: Option<&Flow>) -> Res {
+    let nz = cc_zero(i, flow_info)?;
     let Some(bop) = BOOL.get(f(i, "Bop") as usize) else {
         return Err("FSET with an invalid boolean operation");
     };
@@ -1489,6 +1502,49 @@ fn fset(i: &Inst) -> Res {
         .push(reg_m(f(i, "SrcA"), f(i, "NegA") != 0, f(i, "AbsA") != 0));
     p.ops.push(b);
     p.ops.push(src_pred(i));
+    if let Some(nz) = nz {
+        p.mods.push(relift_gpu_nv::translate::pseudo::CC_ZERO);
+        p.ops.push(pred(u64::from(nz), false));
+    }
+    Ok(p)
+}
+
+/// The predicate an `FSET` or `ISET` sets to its result's non-zero when it writes the condition code, none when it
+/// does not: the zero flag's (see [`Flow::nz`]); a program with no spare predicate stops.
+fn cc_zero(i: &Inst, flow_info: Option<&Flow>) -> Result<Option<u8>, &'static str> {
+    if f(i, "WriteCC") == 0 {
+        return Ok(None);
+    }
+    match flow_info.and_then(|w| w.nz) {
+        Some(p) => Ok(Some(p)),
+        None => Err("condition code zero flag in a program with fewer than two free predicates"),
+    }
+}
+
+/// `ISET`: the pseudo-instruction `ISET` (see `relift_gpu_nv::translate`): the result is all ones, or 1.0 with
+/// `.BF`, where the comparison combined with the source predicate holds. The extended compare stops.
+fn iset(i: &Inst, flow_info: Option<&Flow>) -> Res {
+    if f(i, "X") != 0 {
+        return Err("ISET.X");
+    }
+    let Some(bop) = BOOL.get(f(i, "Bop") as usize) else {
+        return Err("ISET with an invalid boolean operation");
+    };
+    let nz = cc_zero(i, flow_info)?;
+    let unsigned = if f(i, "Signed") != 0 { "" } else { "U32" };
+    let bf = if f(i, "BVal") != 0 { "BF" } else { "" };
+    let mut p = with(
+        inst(i, "ISET"),
+        &[bf, ICMP[f(i, "IComp") as usize & 7], unsigned, bop],
+    );
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(reg(f(i, "SrcA")));
+    p.ops.push(int_b(i)?);
+    p.ops.push(src_pred(i));
+    if let Some(nz) = nz {
+        p.mods.push(relift_gpu_nv::translate::pseudo::CC_ZERO);
+        p.ops.push(pred(u64::from(nz), false));
+    }
     Ok(p)
 }
 
