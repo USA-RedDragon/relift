@@ -2030,3 +2030,47 @@ TEST(nvn_a_registered_id_samples_the_texture_as_registered_until_it_is_registere
     nvn_tex_snapshot_force(-1);
     nvn_texset_sweep_dirty_force(-1);
 }
+
+TEST(nvn_a_finalized_mirrored_pool_keeps_its_device_range_and_takes_gpu_writes_through_it)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up) {
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    nvn_mirror_keep_force(1);
+    uint64_t heap = t_heap(c, 0x800000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, at_b = at + 0x100000;
+    uint64_t size = 16 * hp, pool_a = heap + 0x100, pool_b = heap + 0x200;
+    uint8_t *m = t_mem();
+    uint32_t n = 256;
+    for (uint32_t i = 0; i < n; i++)
+        rl_st32(m, at + 4ull * i, 100 + i);
+    CHECK(nvn_pool_make(pool_a, at, size, 0));
+    uint64_t gpu_a = nvn_pool_gpu(pool_a);
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool_a, 0, 0, 0), RET);
+    /* a new pool must not get the finalized pool's device range */
+    for (uint32_t i = 0; i < 4 * n; i++)
+        rl_st32(m, at_b + 4ull * i, 0xb0b0b0b0u);
+    CHECK(nvn_pool_make(pool_b, at_b, size, 0));
+    uint64_t gpu_b = nvn_pool_gpu(pool_b);
+    CHECK(gpu_b + size <= gpu_a || gpu_a + size <= gpu_b);
+    /* the game's GPU work still writes through the finalized pool's address: its guest pages take the write */
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    CHECK(run_copy(&r, gpu_a, gpu_a + 8 * hp, n));
+    CHECK_EQ(rl_ld32(m, at + 8 * hp), 101u);
+    CHECK_EQ(rl_ld32(m, at + 8 * hp + 4ull * (n - 1)), 100 + n);
+    /* and the new pool is untouched */
+    for (uint32_t i = 0; i < 4 * n; i += 31)
+        CHECK_EQ(rl_ld32(m, at_b + 4ull * i), 0xb0b0b0b0u);
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool_b, 0, 0, 0), RET);
+    nvn_mirror_keep_force(-1);
+    rl_settings_set("nvn.memory", "auto");
+}

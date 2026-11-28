@@ -981,6 +981,8 @@ bool nvn_pool_find_guest(uint64_t guest, uint64_t *memory, uint64_t *size, uint3
 bool nvn_mirror_any(void);
 /** @brief Frees a mirror made by nvn_mirror_make (waits for the device). */
 void nvn_mirror_free(nvn_import *im);
+/** @brief Sets RELIFT_NVN_MIRROR_KEEP as if read from the environment (-1: read it again), for tests. */
+void nvn_mirror_keep_force(int on);
 /** @brief Whether the buffer is a mirror's: its bytes are the guest's only once nvn_mirror_sync recorded the copies. */
 bool nvn_mirror_buffer(const void *buf);
 /** @brief Whether the host device can import guest pages (VK_EXT_external_memory_host). */

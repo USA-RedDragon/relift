@@ -354,6 +354,8 @@ static void pools_add(uint64_t gpu, uint64_t size, uint64_t memory, void *buf, u
 static struct kept_import {
     uint64_t memory, size;
     nvn_import im;
+    /** @brief A mirror (RELIFT_NVN_MIRROR_KEEP), not an import: it stays a mirror, kept in step, while kept. */
+    bool mirror;
 } *g_kept;
 static uint32_t g_kept_n, g_kept_cap;
 static pthread_mutex_t g_kept_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -368,6 +370,7 @@ static void kept_release(uint64_t memory, uint64_t size, bool keep_exact, bool k
 {
     nvn_import gone[16];
     uint64_t gone_size[16];
+    bool gone_mirror[16];
     uint32_t n = 0;
     do {
         n = 0;
@@ -377,6 +380,7 @@ static void kept_release(uint64_t memory, uint64_t size, bool keep_exact, bool k
             bool overlap = k->memory < memory + size && memory < k->memory + k->size;
             if (overlap && !(keep_exact && k->memory == memory && k->size == size)) {
                 gone_size[n] = k->size;
+                gone_mirror[n] = k->mirror;
                 gone[n++] = k->im;
                 *k = g_kept[--g_kept_n];
             } else {
@@ -386,7 +390,10 @@ static void kept_release(uint64_t memory, uint64_t size, bool keep_exact, bool k
         pthread_mutex_unlock(&g_kept_lock);
         for (uint32_t i = 0; i < n; i++) {
             pools_remove(gone[i].gpu, gone_size[i], gone[i].buf);
-            nvn_vk_unimport_keep(&gone[i], keep_bytes);
+            if (gone_mirror[i])
+                nvn_mirror_free(&gone[i]);
+            else
+                nvn_vk_unimport_keep(&gone[i], keep_bytes);
         }
     } while (n == 16);
 }
@@ -394,7 +401,7 @@ static void kept_release(uint64_t memory, uint64_t size, bool keep_exact, bool k
 /** @brief The guest discards pages: kept imports over them would hold the old pages, so they go. */
 static void kept_discard(uint64_t addr, uint64_t size) { kept_release(addr, size, false, false); }
 
-static void kept_put(uint64_t memory, uint64_t size, const nvn_import *im)
+static void kept_put(uint64_t memory, uint64_t size, const nvn_import *im, bool mirror)
 {
     /* A finalize returns after the device is done with the pool, as it did when the import was freed: the game may
      * write the pages at once. */
@@ -407,25 +414,31 @@ static void kept_put(uint64_t memory, uint64_t size, const nvn_import *im)
             pthread_mutex_unlock(&g_kept_lock);
             pools_remove(im->gpu, size, im->buf);
             nvn_import gone = *im;
-            nvn_vk_unimport(&gone);
+            if (mirror)
+                nvn_mirror_free(&gone);
+            else
+                nvn_vk_unimport(&gone);
             return;
         }
         g_kept = v;
         g_kept_cap = cap;
     }
-    g_kept[g_kept_n++] = (struct kept_import){ memory, size, *im };
+    g_kept[g_kept_n++] = (struct kept_import){ memory, size, *im, mirror };
     __atomic_store_n(&hos.vm.discard_hook, kept_discard, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&g_kept_lock);
 }
 
-/** @brief Takes the kept import of exactly guest [memory, memory + size) into out; frees kept ones that overlap otherwise. */
-static bool kept_take(uint64_t memory, uint64_t size, nvn_import *out)
+/**
+ * @brief Takes the kept import (a kept mirror with mirror set) of exactly guest [memory, memory + size) into out; frees
+ * kept ones that overlap otherwise.
+ */
+static bool kept_take_kind(uint64_t memory, uint64_t size, nvn_import *out, bool mirror)
 {
     kept_release(memory, size, true, true);
     bool found = false;
     pthread_mutex_lock(&g_kept_lock);
     for (uint32_t i = 0; i < g_kept_n && !found; i++)
-        if (g_kept[i].memory == memory && g_kept[i].size == size) {
+        if (g_kept[i].memory == memory && g_kept[i].size == size && g_kept[i].mirror == mirror) {
             *out = g_kept[i].im;
             g_kept[i] = g_kept[--g_kept_n];
             found = true;
@@ -437,6 +450,22 @@ static bool kept_take(uint64_t memory, uint64_t size, nvn_import *out)
     }
     return found;
 }
+
+static bool kept_take(uint64_t memory, uint64_t size, nvn_import *out) { return kept_take_kind(memory, size, out, false); }
+
+static int mirror_keep_on = -1;
+static int8_t mirror_keep_ab = -1;
+
+/**
+ * @brief RELIFT_NVN_MIRROR_KEEP=1: a finalized pool's mirror is kept as an import is (kept_put). On Switch 2 a pool's
+ * GPU address is its CPU address and its pages stay mapped after a finalize, so the game's GPU work may still write
+ * through it; freed, the mirror's device range went to a new pool and such a write lost the device (mr4, mr5). Kept,
+ * its buffer and so its device range stay reserved until a pool over another range overlaps it or the guest
+ * discards its pages, and a pool made again over exactly its range takes it back.
+ */
+static int mirror_keep(void) { return nvn_flag("RELIFT_NVN_MIRROR_KEEP", &mirror_keep_on, &mirror_keep_ab); }
+
+void nvn_mirror_keep_force(int on) { mirror_keep_on = on; }
 
 bool nvn_pool_range_fresh(uint64_t memory, uint64_t size)
 {
@@ -1239,6 +1268,10 @@ static bool pool_back(nvn_pool *p, uint64_t memory, uint64_t size)
         rl_log(RL_LOG_INFO, "nvn", "memory pool over 0x%llx (0x%llx bytes) cannot be placed; it is mirrored",
                (unsigned long long)memory, (unsigned long long)size);
     }
+    if (mode != MEMORY_IMPORT && mirror_keep() && kept_take_kind(memory, size, &p->im, true)) {
+        p->mirrored = true;
+        return true;
+    }
     if (mode != MEMORY_IMPORT && nvn_mirror_make(memory, size, &p->im)) {
         static bool said;
         if (!said) {
@@ -1507,6 +1540,9 @@ uint64_t nvnh_nvnMemoryPoolFinalize(rl_ctx *c, uint8_t *mem)
         if (p->alias) {
             pools_remove(p->im.gpu, p->size, p->im.buf);
             memset(&p->im, 0, sizeof p->im);
+        } else if (p->mirrored && mirror_keep()) {
+            kept_put(p->memory, p->size, &p->im, true);
+            memset(&p->im, 0, sizeof p->im);
         } else if (p->mirrored) {
             pools_remove(p->im.gpu, p->size, p->im.buf);
             nvn_mirror_free(&p->im);
@@ -1518,7 +1554,7 @@ uint64_t nvnh_nvnMemoryPoolFinalize(rl_ctx *c, uint8_t *mem)
             pools_remove(p->im.gpu, p->size, p->im.buf);
             nvn_vk_unimport_keep(&p->im, true);
         } else {
-            kept_put(p->memory, p->size, &p->im);
+            kept_put(p->memory, p->size, &p->im, false);
             memset(&p->im, 0, sizeof p->im);
         }
     }
