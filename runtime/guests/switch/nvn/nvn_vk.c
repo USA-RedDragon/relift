@@ -2973,6 +2973,14 @@ bool(nvn_vk_reading_guest)(uint64_t guest, uint64_t size)
 
 uint64_t nvn_vk_submitted(void) { return __atomic_load_n(&g_submitted, __ATOMIC_ACQUIRE); }
 
+uint64_t nvn_vk_fence_seq(void)
+{
+    /* A fence is met when the work before it finished. That work is in the batch being recorded, which will be the
+     * next one submitted, or, with nothing recorded, in the batches already submitted: a fence behind no recorded
+     * work waits for a batch that never comes, and a poll of it would say "not yet" for ever. */
+    return nvn_vk_submitted() + (g_recording ? 1 : 0);
+}
+
 uint64_t nvn_vk_finished(void) { return __atomic_load_n(&g_finished, __ATOMIC_ACQUIRE); }
 
 static bool flush_once(replay *r);
@@ -6521,7 +6529,7 @@ int nvn_vk_queue_sync(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t sync, bo
     bool behind = wait ? !nvn_sync_is_signaled(sync) : nvn_sched_queue_busy(&sched, queue);
     if (!behind) {
         if (!wait)
-            nvn_sync_signal_at(sync, nvn_vk_submitted() + 1);
+            nvn_sync_signal_at(sync, nvn_vk_fence_seq());
         nvn_unlock();
         return RL_OK;
     }
