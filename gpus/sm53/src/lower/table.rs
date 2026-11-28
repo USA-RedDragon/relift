@@ -145,7 +145,12 @@ pub fn row(op: Op, src: Src) -> Row {
             to: "EXIT",
             evidence: "Ryujinx's Exit returns under the guard and the SM86 translator's EXIT \
                        writes the fragment outputs of the SPH and returns (Ryujinx does the \
-                       same at its return); a condition code test and .KEEPREFCOUNT stop",
+                       same at its return); .KEEPREFCOUNT stops. The test FCSM_TR (28) lowers to NOP: \
+                       Ryujinx emits no exit for a test other than T, and every vertex program \
+                       of a retail census game opens with an unguarded EXIT.FCSM_TR before its \
+                       real code, which can only be a position-only pre-pass the console's \
+                       GPU runs, not the draw. No known answer has run it on hardware; every \
+                       other test stops",
         },
         (Op::Kil, _) => Row::Exact {
             to: "KILL",

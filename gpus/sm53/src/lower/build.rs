@@ -486,8 +486,12 @@ fn bra(i: &Inst) -> Res {
     Ok(p)
 }
 
-/// `EXIT` with the condition code test T: SM86 `EXIT`.
+/// `EXIT` with the condition code test T: SM86 `EXIT`; with `FCSM_TR`, a
+/// `NOP`, as the draw never takes it.
 fn exit(i: &Inst) -> Res {
+    if f(i, "Ccc") == flow::CC_FCSM_TR {
+        return Ok(inst(i, "NOP"));
+    }
     if f(i, "Ccc") != 15 {
         return Err("EXIT on a condition code test");
     }

@@ -426,6 +426,11 @@ fn compare_and_conversion_forms_lower_by_their_fields() {
             ),
             "stop: FMNMX that writes the condition code",
         ),
+        (maxwell(Op::Exit, Src::None, &[("Ccc", 28)]), "NOP"),
+        (
+            maxwell(Op::Exit, Src::None, &[("Ccc", 13)]),
+            "stop: EXIT on a condition code test",
+        ),
         (
             maxwell(
                 Op::Fsetp,

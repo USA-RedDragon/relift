@@ -33,6 +33,11 @@ const BARRIERS: usize = 16;
 /// The condition code test that always holds.
 const CC_T: u64 = 15;
 
+/// The condition code test `FCSM_TR` of an `EXIT`: true only in the
+/// position-only pass the console's GPU may run a vertex program in before
+/// the draw, never in the draw itself (see the `EXIT` row of the table).
+pub const CC_FCSM_TR: u64 = 28;
+
 /// The kind of a stack entry: which pop consumes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Kind {
@@ -234,6 +239,7 @@ pub fn flow(code: &[u8]) -> Result<Flow, Stop> {
                 }
                 next.push((t, stack.clone()));
             }
+            Op::Exit if i.get("Ccc") == Some(CC_FCSM_TR) => {}
             Op::Exit => {
                 if !cc_t {
                     return Err(stop(i, "EXIT on a condition code test"));
