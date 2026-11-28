@@ -41,8 +41,39 @@ pub const KERNELS: &str = "kernels.json";
 /// transform feedback section), in a build's shader folder.
 pub const XFB: &str = "xfb.json";
 
+/// The file that names the GPU the programs are for, in a build's shader
+/// folder (see [`Arch`]); a folder without it holds SM86 programs.
+pub const ARCH_FILE: &str = "arch.txt";
+
 /// The sections a build's folder holds as files: section name, file name.
-pub const SECTIONS: [(&str, &str); 3] = [("meshes", MESHES), ("kernels", KERNELS), ("xfb", XFB)];
+pub const SECTIONS: [(&str, &str); 4] = [
+    ("meshes", MESHES),
+    ("kernels", KERNELS),
+    ("xfb", XFB),
+    ("arch", ARCH_FILE),
+];
+
+/// The GPU a game's programs are written for, which decides how they are
+/// read before translation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Arch {
+    /// SM86 (Ampere, Switch 2).
+    #[default]
+    Sm86,
+    /// SM53 (Maxwell, Switch 1): lowered onto the translator's forms first.
+    Sm53,
+}
+
+impl Arch {
+    /// The name the folder's [`ARCH_FILE`] and a pack's `arch` section hold.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Arch::Sm86 => "sm86",
+            Arch::Sm53 => "sm53",
+        }
+    }
+}
 
 const MAGIC: &[u8; 8] = b"RLSPP003";
 const MAGIC_2: &[u8; 8] = b"RLSPP002";
@@ -205,6 +236,17 @@ impl Programs {
     #[must_use]
     pub fn section(&self, name: &str) -> &[u8] {
         self.sections.get(name).map_or(&[], Vec::as_slice)
+    }
+
+    /// The GPU the programs are for: SM53 when the `arch` section says so,
+    /// else SM86.
+    #[must_use]
+    pub fn arch(&self) -> Arch {
+        if self.section("arch").trim_ascii() == Arch::Sm53.name().as_bytes() {
+            Arch::Sm53
+        } else {
+            Arch::Sm86
+        }
     }
 
     /// The scan's pipelines JSON (`meshes.json`), empty when there is none.

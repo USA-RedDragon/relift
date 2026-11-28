@@ -37,7 +37,7 @@ use relift_gpu_nv::translate::{
     XfbGlslcBuffer, XfbLayout, image_binding,
 };
 
-pub use pack::{KERNELS, MESHES, PACK, Programs, SECTIONS, XFB};
+pub use pack::{ARCH_FILE, Arch, KERNELS, MESHES, PACK, Programs, SECTIONS, XFB};
 
 /// An error with its message.
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -467,6 +467,8 @@ pub struct Translator {
     shared: HashMap<[u8; 32], KernelInfo>,
     math: Math,
     trace: Option<TraceSel>,
+    /// The GPU the programs are for.
+    arch: Arch,
 }
 
 impl Translator {
@@ -500,6 +502,7 @@ impl Translator {
             shared,
             math,
             trace: None,
+            arch: programs.arch(),
         })
     }
 
@@ -565,11 +568,11 @@ impl Translator {
         if let Some(i) = gs_input {
             options.pipeline.gs_input = i;
         }
-        let mut t = translate_set(
-            &self.host,
-            &[Input { key, code, options }],
-            relift_gpu_sm86::program::parse,
-        );
+        let parse = match self.arch {
+            Arch::Sm86 => relift_gpu_sm86::program::parse,
+            Arch::Sm53 => relift_gpu_sm53::lower::carved_program,
+        };
+        let mut t = translate_set(&self.host, &[Input { key, code, options }], parse);
         if let Some(why) = t.failed.remove(&key) {
             return Err(why);
         }
@@ -583,7 +586,8 @@ impl Translator {
         let Some(code) = programs.code(&key)? else {
             return Ok(Item::Skipped);
         };
-        let geometry = code.len() >= 4
+        let geometry = self.arch == Arch::Sm86
+            && code.len() >= 4
             && (u32::from_le_bytes([code[0], code[1], code[2], code[3]]) >> 10) & 0xf == 4;
         let mut variants = Vec::new();
         if geometry {
@@ -1183,6 +1187,44 @@ pub(crate) mod tests {
             "a stopped run writes no table"
         );
         assert!(!d.join("c").join(SPOOL).exists(), "nor leaves its spool");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A carved Maxwell fragment program (SPH, then one bundle of three `EXIT`s).
+    fn maxwell_exit() -> Vec<u8> {
+        let mut b = (2u32 | 3 << 5 | 5 << 10).to_le_bytes().to_vec();
+        b.resize(0x50, 0);
+        b.extend(0u64.to_le_bytes());
+        for _ in 0..3 {
+            b.extend(0xe300_0000_0007_000fu64.to_le_bytes());
+        }
+        b
+    }
+
+    #[test]
+    fn a_maxwell_folder_translates_through_the_lowering_and_its_pack_keeps_the_arch() {
+        let d = scratch("maxwell");
+        let src = d.join("src");
+        std::fs::create_dir_all(src.join("programs")).unwrap();
+        let code = maxwell_exit();
+        relift_cache::write_if_changed(
+            &src.join("programs")
+                .join(format!("{}.bin", hex(&sha256(&code)))),
+            &code,
+        )
+        .unwrap();
+        let all = |_: usize, _: usize| true;
+        let plain = Programs::dir(&src).unwrap();
+        assert_eq!(plain.arch(), Arch::Sm86);
+        let none = translate(&plain, Some(CAPS.as_bytes()), &d.join("none"), 1, &all).unwrap();
+        assert_eq!(none.translated, 0, "read as SM86 the bytes are no program");
+        relift_cache::write_if_changed(&src.join(ARCH_FILE), Arch::Sm53.name().as_bytes()).unwrap();
+        let dir = Programs::dir(&src).unwrap();
+        assert_eq!(dir.arch(), Arch::Sm53);
+        let pack = Programs::pack(dir.to_pack(3).unwrap()).unwrap();
+        assert_eq!(pack.arch(), Arch::Sm53);
+        let built = translate(&pack, Some(CAPS.as_bytes()), &d.join("a"), 1, &all).unwrap();
+        assert_eq!((built.programs, built.translated), (1, 1));
         std::fs::remove_dir_all(&d).unwrap();
     }
 }
