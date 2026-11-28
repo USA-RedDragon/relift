@@ -551,6 +551,8 @@ uint64_t nvn_shader_extent(const uint8_t *mem, uint64_t code);
 bool nvn_shader_key(const uint8_t *mem, uint64_t code, char key[65], uint64_t *len);
 /** @brief Records the program at code in the shader folder unless the table has it; its key goes to key. False when it has no end. */
 bool nvn_shader_note(const uint8_t *mem, uint64_t code, char key[65]);
+/** @brief Notes where the constant bank 1 of the NVN1 program whose code is at code sits, for the key of one with a BRX. */
+void nvn_shader_bank_note(uint64_t code, uint64_t bank);
 /**
  * @brief For an NVN1 program at guest address code (nvn_prog.c): where its
  * bytes after the code header start and how many there are (the SPH if it

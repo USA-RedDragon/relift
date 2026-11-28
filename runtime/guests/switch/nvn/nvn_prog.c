@@ -88,6 +88,8 @@ static uint64_t set_stages(rl_ctx *c, uint8_t *mem, nvn_program *p, uint64_t pro
             p->consts[i] = nvn_v1_consts(mem, code, p->control[i]);
         else if (p->control[i] && rl_ld32(mem, ctl + 0x3c))
             p->consts[i] = (nvn_consts){ code + rl_ld32(mem, ctl + 0x40), rl_ld32(mem, ctl + 0x3c) };
+        if (nvn_generation() == 1 && p->consts[i].addr && p->consts[i].size >= 0x100)
+            nvn_shader_bank_note(code, p->consts[i].addr);
         if (!nvn_shader_note(mem, code, key))
             return (uint64_t)rl_guest_fatal(c, "nvn", "nvnProgramSetShaders(0x%llx): stage %u at 0x%llx has no end",
                                             (unsigned long long)c->x[0], i, (unsigned long long)p->stages[i].data);
