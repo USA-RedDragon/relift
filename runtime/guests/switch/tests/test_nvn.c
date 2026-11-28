@@ -363,6 +363,26 @@ TEST(nvn_device_queries_and_syncs)
     CHECK_EQ(c->x[0], 3);
 }
 
+/** @brief From nvn_vk.h, which cannot be included with vi.h (its global g shadows vi.h's parameters). */
+void nvn_vk_assume_recording(bool on);
+
+TEST(nvn_a_fence_behind_no_recorded_work_is_met_by_the_batches_already_submitted)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000);
+    uint64_t sync = heap + 0x200;
+    CHECK_EQ(call(c, nvnh_nvnSyncInitialize, sync, heap, 0, 0), RET);
+    nvn_vk_assume_recording(false);
+    CHECK_EQ(nvn_vk_fence_seq(), nvn_vk_submitted());
+    nvn_vk_assume_recording(true);
+    CHECK_EQ(nvn_vk_fence_seq(), nvn_vk_submitted() + 1);
+    nvn_vk_assume_recording(false);
+    /* The poll a game makes with no timeout: a fence made with nothing recorded is already signaled. */
+    nvn_sync_signal_at(sync, nvn_vk_fence_seq());
+    CHECK_EQ(call(c, nvnh_nvnSyncWait, sync, 0, 0, 0), RET);
+    CHECK_EQ(c->x[0], 0);
+}
+
 TEST(nvn_device_modes_read_back_what_was_set)
 {
     rl_ctx *c = t_boot(NULL);
