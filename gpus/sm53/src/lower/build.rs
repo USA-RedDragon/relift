@@ -1677,19 +1677,31 @@ fn lop_lut(op: u64, neg_a: bool, neg_b: bool) -> u64 {
 /// table of the operation with the sources' inversions. A predicate result,
 /// the extended form and the condition code stop.
 fn lop(i: &Inst) -> Res {
-    let (op, na, nb) = if i.enc.src == Src::Imm32 {
-        (f(i, "LogicOp"), f(i, "NegA") != 0, f(i, "NegB") != 0)
+    let (op, na, nb) = (
+        i.get("Lop").or_else(|| i.get("LogicOp")).unwrap_or(0),
+        f(i, "NegA") != 0,
+        f(i, "NegB") != 0,
+    );
+    // PredicateOp: 0 none, 1 true, 2 zero, 3 not zero, written to DestPred (PT: not written). The not-zero form is
+    // LOP3's own predicate output; the others stop.
+    let po = if i.enc.src == Src::Imm32 {
+        0
     } else {
-        let op = i.get("Lop").or_else(|| i.get("LogicOp")).unwrap_or(0);
-        if f(i, "PredicateOp") != 0 {
-            return Err("LOP with a predicate result");
-        }
-        (op, f(i, "NegA") != 0, f(i, "NegB") != 0)
+        f(i, "PredicateOp")
+    };
+    let dest_pred = f(i, "DestPred");
+    let pd = match (po, dest_pred) {
+        (0, _) | (_, 7) => None,
+        (3, d) => Some(d),
+        _ => return Err("LOP with a predicate result other than not-zero"),
     };
     if f(i, "X") != 0 || f(i, "WriteCC") != 0 {
         return Err("LOP with .X or the condition code");
     }
     let mut p = with(inst(i, "LOP3"), &["LUT"]);
+    if let Some(d) = pd {
+        p.ops.push(pred(d, false));
+    }
     p.ops.push(reg(f(i, "Dest")));
     p.ops.push(reg(f(i, "SrcA")));
     p.ops.push(int_b(i)?);

@@ -546,6 +546,36 @@ fn compare_and_conversion_forms_lower_by_their_fields() {
             "LOP3.LUT R1, R2, R3, RZ, 0x30, !PT",
         ),
         (
+            maxwell(
+                Op::Lop,
+                Src::Reg,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("SrcB", 3),
+                    ("Lop", 0),
+                    ("PredicateOp", 3),
+                    ("DestPred", 1),
+                ],
+            ),
+            "LOP3.LUT P1, R1, R2, R3, RZ, 0xc0, !PT",
+        ),
+        (
+            maxwell(
+                Op::Lop,
+                Src::Reg,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("SrcB", 3),
+                    ("Lop", 0),
+                    ("PredicateOp", 2),
+                    ("DestPred", 1),
+                ],
+            ),
+            "stop: LOP with a predicate result other than not-zero",
+        ),
+        (
             maxwell(Op::S2r, Src::None, &[("Dest", 3), ("SReg", 30)]),
             "MOV R3, 0x3f800000",
         ),
