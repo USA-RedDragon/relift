@@ -254,6 +254,63 @@ pub fn row(op: Op, src: Src) -> Row {
                        which FSETP never writes). An invalid boolean operation and constant \
                        offsets from 0x8000 stop. Operands equal envydis on every census word",
         },
+        (Op::Fset, _) => Row::Exact {
+            to: "FSET",
+            evidence: "Ryujinx's Fset compares the operands after .NEG and .ABS with the same \
+                       sixteen tests, combines the result with the source predicate by AND, \
+                       OR or XOR and writes all ones, or 1.0 with .BF, where it holds, as the \
+                       SM86 translator's FSET does (bit 55 is .FTZ). The condition code, an \
+                       invalid boolean operation and constant offsets from 0x8000 stop. \
+                       Operands equal envydis on every census word",
+        },
+        (Op::Sel, _) => Row::Exact {
+            to: "SEL",
+            evidence: "Ryujinx's Sel picks the first source where the (possibly inverted) \
+                       predicate holds and the second elsewhere, as the SM86 translator's \
+                       SEL; the second source is a register, an immediate or a constant. \
+                       Operands equal envydis on every census word",
+        },
+        (Op::Isetp, _) => Row::Exact {
+            to: "ISETP",
+            evidence: "Ryujinx's Isetp compares the operands (signed when bit 48 is set, \
+                       unsigned otherwise) with the same eight tests, combines the result \
+                       and its negation with the source predicate by AND, OR or XOR and \
+                       writes both destinations, as the SM86 translator's ISETP. The \
+                       extended compare (.X, a carry from the condition code) and an invalid \
+                       boolean operation stop. Operands equal envydis on every census word",
+        },
+        (Op::Ldc, _) => Row::Exact {
+            to: "LDC",
+            evidence: "Ryujinx's Ldc reads c[bank][Ra + offset] of the given size (the \
+                       register is the index, RZ for none) and the SM86 translator's LDC \
+                       reads the same bank, signed 16-bit offset and index; the plain \
+                       address mode only (the indexed and segmented modes stop). Operands \
+                       equal envydis on every census word",
+        },
+        (Op::Shl, _) => Row::Exact {
+            to: "SHF",
+            evidence: "SHL is SHF.L.U32 with RZ in the high word: both take a count of 32 or \
+                       more to zero without .W and the count modulo 32 with it (.W is bit 39); \
+                       Ryujinx's Shl masks the count to five bits under .M and gives zero from \
+                       32 up otherwise. .X and the condition code stop. Operands equal envydis \
+                       on every census word",
+        },
+        (Op::Shr, _) => Row::Exact {
+            to: "SHF",
+            evidence: "SHR is SHF.R.U32.HI (S32 when signed) with RZ in the low word: the high \
+                       word of the 64-bit shift is the 32-bit shift, which clamps the count at \
+                       32 (zero or the sign) without .W and wraps it with it, as Ryujinx's Shr. \
+                       .X, .BREV and the condition code stop. Operands equal envydis on every \
+                       census word",
+        },
+        (Op::Lop, _) => Row::Exact {
+            to: "LOP3",
+            evidence: "LOP and LOP32I are LOP3.LUT over the two sources and RZ with the \
+                       lookup table of AND, OR, XOR or pass-B after each source's inversion \
+                       (a = 0xf0, b = 0xcc), which Ryujinx's Lop evaluates the same way. A \
+                       predicate result, .X and the condition code stop. Operands equal \
+                       envydis on every census word",
+        },
         (Op::I2f, _) => Row::Split {
             to: "I2F",
             pseudo: "I2F.IABS, I2F.INEG",

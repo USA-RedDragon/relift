@@ -102,9 +102,9 @@ handling in `relift_gpu_nv::translate::pseudo`.
 | FMUL I | exact | FMUL | Ryujinx's Fmul multiplies the same operands (its .NEG negates the product) and scales by D2 to M8; the rounding mode, .FTZ, .SAT and scale become the same SM86 modifiers, whose behavior the sm86 known answers pin (fmul: every mode with and without FTZ, SAT, the scales, negation). FMUL32I has no mode bits but .FTZ and .SAT. .FMZ, the condition code and constant offsets from 0x8000 stop. Operands equal envydis on every census word; whole game programs without MUFU draw the same bits as ShaderTools' on lavapipe |
 | FMUL C | exact | FMUL | Ryujinx's Fmul multiplies the same operands (its .NEG negates the product) and scales by D2 to M8; the rounding mode, .FTZ, .SAT and scale become the same SM86 modifiers, whose behavior the sm86 known answers pin (fmul: every mode with and without FTZ, SAT, the scales, negation). FMUL32I has no mode bits but .FTZ and .SAT. .FMZ, the condition code and constant offsets from 0x8000 stop. Operands equal envydis on every census word; whole game programs without MUFU draw the same bits as ShaderTools' on lavapipe |
 | FMUL 32I | exact | FMUL | Ryujinx's Fmul multiplies the same operands (its .NEG negates the product) and scales by D2 to M8; the rounding mode, .FTZ, .SAT and scale become the same SM86 modifiers, whose behavior the sm86 known answers pin (fmul: every mode with and without FTZ, SAT, the scales, negation). FMUL32I has no mode bits but .FTZ and .SAT. .FMZ, the condition code and constant offsets from 0x8000 stop. Operands equal envydis on every census word; whole game programs without MUFU draw the same bits as ShaderTools' on lavapipe |
-| FSET R | stop | | no semantic check yet |
-| FSET I | stop | | no semantic check yet |
-| FSET C | stop | | no semantic check yet |
+| FSET R | exact | FSET | Ryujinx's Fset compares the operands after .NEG and .ABS with the same sixteen tests, combines the result with the source predicate by AND, OR or XOR and writes all ones, or 1.0 with .BF, where it holds, as the SM86 translator's FSET does (bit 55 is .FTZ). The condition code, an invalid boolean operation and constant offsets from 0x8000 stop. Operands equal envydis on every census word |
+| FSET I | exact | FSET | Ryujinx's Fset compares the operands after .NEG and .ABS with the same sixteen tests, combines the result with the source predicate by AND, OR or XOR and writes all ones, or 1.0 with .BF, where it holds, as the SM86 translator's FSET does (bit 55 is .FTZ). The condition code, an invalid boolean operation and constant offsets from 0x8000 stop. Operands equal envydis on every census word |
+| FSET C | exact | FSET | Ryujinx's Fset compares the operands after .NEG and .ABS with the same sixteen tests, combines the result with the source predicate by AND, OR or XOR and writes all ones, or 1.0 with .BF, where it holds, as the SM86 translator's FSET does (bit 55 is .FTZ). The condition code, an invalid boolean operation and constant offsets from 0x8000 stop. Operands equal envydis on every census word |
 | FSETP R | exact | FSETP | Ryujinx's Fsetp compares the operands after .NEG and .ABS with the same sixteen tests (ordered and unordered), combines the result and its negation with the source predicate by AND, OR or XOR and writes both destinations, as the SM86 translator's FSETP does; bit 47 is .FTZ (envydis; Ryujinx's form also calls it the condition code bit, which FSETP never writes). An invalid boolean operation and constant offsets from 0x8000 stop. Operands equal envydis on every census word |
 | FSETP I | exact | FSETP | Ryujinx's Fsetp compares the operands after .NEG and .ABS with the same sixteen tests (ordered and unordered), combines the result and its negation with the source predicate by AND, OR or XOR and writes both destinations, as the SM86 translator's FSETP does; bit 47 is .FTZ (envydis; Ryujinx's form also calls it the condition code bit, which FSETP never writes). An invalid boolean operation and constant offsets from 0x8000 stop. Operands equal envydis on every census word |
 | FSETP C | exact | FSETP | Ryujinx's Fsetp compares the operands after .NEG and .ABS with the same sixteen tests (ordered and unordered), combines the result and its negation with the source predicate by AND, OR or XOR and writes both destinations, as the SM86 translator's FSETP does; bit 47 is .FTZ (envydis; Ryujinx's form also calls it the condition code bit, which FSETP never writes). An invalid boolean operation and constant offsets from 0x8000 stop. Operands equal envydis on every census word |
@@ -175,15 +175,15 @@ handling in `relift_gpu_nv::translate::pseudo`.
 | ISET R | stop | | no semantic check yet |
 | ISET I | stop | | no semantic check yet |
 | ISET C | stop | | no semantic check yet |
-| ISETP R | stop | | no semantic check yet |
-| ISETP I | stop | | no semantic check yet |
-| ISETP C | stop | | no semantic check yet |
+| ISETP R | exact | ISETP | Ryujinx's Isetp compares the operands (signed when bit 48 is set, unsigned otherwise) with the same eight tests, combines the result and its negation with the source predicate by AND, OR or XOR and writes both destinations, as the SM86 translator's ISETP. The extended compare (.X, a carry from the condition code) and an invalid boolean operation stop. Operands equal envydis on every census word |
+| ISETP I | exact | ISETP | Ryujinx's Isetp compares the operands (signed when bit 48 is set, unsigned otherwise) with the same eight tests, combines the result and its negation with the source predicate by AND, OR or XOR and writes both destinations, as the SM86 translator's ISETP. The extended compare (.X, a carry from the condition code) and an invalid boolean operation stop. Operands equal envydis on every census word |
+| ISETP C | exact | ISETP | Ryujinx's Isetp compares the operands (signed when bit 48 is set, unsigned otherwise) with the same eight tests, combines the result and its negation with the source predicate by AND, OR or XOR and writes both destinations, as the SM86 translator's ISETP. The extended compare (.X, a carry from the condition code) and an invalid boolean operation stop. Operands equal envydis on every census word |
 | JCAL | stop | | subroutine call or return: the SM86 translator inlines CALL.REL through a return address register Maxwell does not have |
 | JMP | stop | | indirect jump: its targets are in the program's constant bank 1, which the scan does not carry |
 | JMX | stop | | indirect jump: its targets are in the program's constant bank 1, which the scan does not carry |
 | KIL | exact | KILL | the same kill-thread instruction (envydis's kil, nvdisasm's KILL); the SM86 translator demotes, as for every KILL, and Ryujinx terminates (OpKill), which differs only in the quad's derivatives after the kill, undefined under OpKill. An unguarded KIL ends its path: the control-flow pass ends the invocation after it where nothing else reaches. A condition code test stops (tests/flow.rs) |
 | LD | stop | | no semantic check yet |
-| LDC | stop | | no semantic check yet |
+| LDC | exact | LDC | Ryujinx's Ldc reads c[bank][Ra + offset] of the given size (the register is the index, RZ for none) and the SM86 translator's LDC reads the same bank, signed 16-bit offset and index; the plain address mode only (the indexed and segmented modes stop). Operands equal envydis on every census word |
 | LDG | exact | LDG | Ryujinx's EmitLdg loads the words of the size (U8, S8, U16, S16, 32, 64, 128 bits) at the 64-bit address of the register pair (.E) plus Imm24 sign-extended and does not read the cache operation; SM86 LDG.E of the same size at [Ra.64+imm] is a weak load of the same bytes. A 32-bit address, an RZ base, UB128 and .CV stop |
 | LDL | stop | | no semantic check yet |
 | LDS | stop | | no semantic check yet |
@@ -194,13 +194,13 @@ handling in `relift_gpu_nv::translate::pseudo`.
 | LEA_HI C | exact | LEA | Ryujinx's EmitLea gives (SrcA << ImmU5) + the second source and EmitLeaHi the high word of (SrcC:SrcA) << ImmU5 plus it; SM86 LEA and LEA.HI of the same operands compute the same. Ryujinx leaves .CC, .X and the predicate destination unmodeled, so those stop, as does .NEG of A |
 | LEPC | stop | | no semantic check yet |
 | LONGJMP | stop | | no semantic check yet |
-| LOP R | stop | | no semantic check yet |
-| LOP I | stop | | no semantic check yet |
-| LOP C | stop | | no semantic check yet |
+| LOP R | exact | LOP3 | LOP and LOP32I are LOP3.LUT over the two sources and RZ with the lookup table of AND, OR, XOR or pass-B after each source's inversion (a = 0xf0, b = 0xcc), which Ryujinx's Lop evaluates the same way. A predicate result, .X and the condition code stop. Operands equal envydis on every census word |
+| LOP I | exact | LOP3 | LOP and LOP32I are LOP3.LUT over the two sources and RZ with the lookup table of AND, OR, XOR or pass-B after each source's inversion (a = 0xf0, b = 0xcc), which Ryujinx's Lop evaluates the same way. A predicate result, .X and the condition code stop. Operands equal envydis on every census word |
+| LOP C | exact | LOP3 | LOP and LOP32I are LOP3.LUT over the two sources and RZ with the lookup table of AND, OR, XOR or pass-B after each source's inversion (a = 0xf0, b = 0xcc), which Ryujinx's Lop evaluates the same way. A predicate result, .X and the condition code stop. Operands equal envydis on every census word |
 | LOP3 R | stop | | no semantic check yet |
 | LOP3 I | stop | | no semantic check yet |
 | LOP3 C | stop | | no semantic check yet |
-| LOP 32I | stop | | no semantic check yet |
+| LOP 32I | exact | LOP3 | LOP and LOP32I are LOP3.LUT over the two sources and RZ with the lookup table of AND, OR, XOR or pass-B after each source's inversion (a = 0xf0, b = 0xcc), which Ryujinx's Lop evaluates the same way. A predicate result, .X and the condition code stop. Operands equal envydis on every census word |
 | MEMBAR | stop | | no semantic check yet |
 | MOV R | exact | MOV | Ryujinx's MovR copies SrcA (bits 20 to 27) to Dest and the SM86 translator's MOV copies its register; lane mask 0xf only (every census word), other masks stop; operands equal envydis on every census word |
 | MOV I | stop | | no semantic check yet |
@@ -242,9 +242,9 @@ handling in `relift_gpu_nv::translate::pseudo`.
 | RTT | stop | | no semantic check yet |
 | S2R | stop | | no semantic check yet |
 | SAM | stop | | no semantic check yet |
-| SEL R | stop | | no semantic check yet |
-| SEL I | stop | | no semantic check yet |
-| SEL C | stop | | no semantic check yet |
+| SEL R | exact | SEL | Ryujinx's Sel picks the first source where the (possibly inverted) predicate holds and the second elsewhere, as the SM86 translator's SEL; the second source is a register, an immediate or a constant. Operands equal envydis on every census word |
+| SEL I | exact | SEL | Ryujinx's Sel picks the first source where the (possibly inverted) predicate holds and the second elsewhere, as the SM86 translator's SEL; the second source is a register, an immediate or a constant. Operands equal envydis on every census word |
+| SEL C | exact | SEL | Ryujinx's Sel picks the first source where the (possibly inverted) predicate holds and the second elsewhere, as the SM86 translator's SEL; the second source is a register, an immediate or a constant. Operands equal envydis on every census word |
 | SETCRSPTR | stop | | no semantic check yet |
 | SETLMEMBASE | stop | | no semantic check yet |
 | SHF_L R | stop | | no semantic check yet |
@@ -252,12 +252,12 @@ handling in `relift_gpu_nv::translate::pseudo`.
 | SHF_L I | stop | | no semantic check yet |
 | SHF_R I | stop | | no semantic check yet |
 | SHFL | stop | | no semantic check yet |
-| SHL R | stop | | no semantic check yet |
-| SHL I | stop | | no semantic check yet |
-| SHL C | stop | | no semantic check yet |
-| SHR R | stop | | no semantic check yet |
-| SHR I | stop | | no semantic check yet |
-| SHR C | stop | | no semantic check yet |
+| SHL R | exact | SHF | SHL is SHF.L.U32 with RZ in the high word: both take a count of 32 or more to zero without .W and the count modulo 32 with it (.W is bit 39); Ryujinx's Shl masks the count to five bits under .M and gives zero from 32 up otherwise. .X and the condition code stop. Operands equal envydis on every census word |
+| SHL I | exact | SHF | SHL is SHF.L.U32 with RZ in the high word: both take a count of 32 or more to zero without .W and the count modulo 32 with it (.W is bit 39); Ryujinx's Shl masks the count to five bits under .M and gives zero from 32 up otherwise. .X and the condition code stop. Operands equal envydis on every census word |
+| SHL C | exact | SHF | SHL is SHF.L.U32 with RZ in the high word: both take a count of 32 or more to zero without .W and the count modulo 32 with it (.W is bit 39); Ryujinx's Shl masks the count to five bits under .M and gives zero from 32 up otherwise. .X and the condition code stop. Operands equal envydis on every census word |
+| SHR R | exact | SHF | SHR is SHF.R.U32.HI (S32 when signed) with RZ in the low word: the high word of the 64-bit shift is the 32-bit shift, which clamps the count at 32 (zero or the sign) without .W and wraps it with it, as Ryujinx's Shr. .X, .BREV and the condition code stop. Operands equal envydis on every census word |
+| SHR I | exact | SHF | SHR is SHF.R.U32.HI (S32 when signed) with RZ in the low word: the high word of the 64-bit shift is the 32-bit shift, which clamps the count at 32 (zero or the sign) without .W and wraps it with it, as Ryujinx's Shr. .X, .BREV and the condition code stop. Operands equal envydis on every census word |
+| SHR C | exact | SHF | SHR is SHF.R.U32.HI (S32 when signed) with RZ in the low word: the high word of the 64-bit shift is the 32-bit shift, which clamps the count at 32 (zero or the sign) without .W and wraps it with it, as Ryujinx's Shr. .X, .BREV and the condition code stop. Operands equal envydis on every census word |
 | SSY | exact | BSSY | the control-flow pass resolves the reconvergence stack as Ryujinx's decoder does (pushes propagated into their pops); the push becomes a BSSY on the barrier of its stack depth with the same target, where the guest's lanes meet again. A push at two depths stops (tests/flow.rs) |
 | ST | stop | | no semantic check yet |
 | STG | exact | STG | Ryujinx's EmitStg stores the data register's words of the size at the 64-bit address (.E) plus Imm24 and does not read the cache operation; SM86 STG.E of the same size at [Ra.64+imm] is a weak store of the same bytes. A 32-bit address and an RZ base stop |
@@ -315,4 +315,4 @@ handling in `relift_gpu_nv::translate::pseudo`.
 | XMAD C | pseudo | XMAD | Ryujinx's EmitXmad: the selected 16-bit halves of A and B (HiloA, HiloB; XmadI's Imm16 is B's low half), zero- or sign-extended (ASigned, BSigned), multiplied, shifted left 16 with PSL, plus C by the C mode (whole, CLO, CHI, CBCC adds B << 16, CSFU subtracts the halves' sign bits << 16), with MRG the high half replaced by B's low half; XmadRc takes B from SrcC and C from the constant, without PSL and MRG. The translator's XMAD pseudo-instruction computes the same. .X and .CC stop |
 | XMAD RC | pseudo | XMAD | Ryujinx's EmitXmad: the selected 16-bit halves of A and B (HiloA, HiloB; XmadI's Imm16 is B's low half), zero- or sign-extended (ASigned, BSigned), multiplied, shifted left 16 with PSL, plus C by the C mode (whole, CLO, CHI, CBCC adds B << 16, CSFU subtracts the halves' sign bits << 16), with MRG the high half replaced by B's low half; XmadRc takes B from SrcC and C from the constant, without PSL and MRG. The translator's XMAD pseudo-instruction computes the same. .X and .CC stop |
 
-293 forms: 62 exact, 5 exact and pseudo, 7 pseudo, 219 stop.
+293 forms: 82 exact, 5 exact and pseudo, 7 pseudo, 199 stop.
