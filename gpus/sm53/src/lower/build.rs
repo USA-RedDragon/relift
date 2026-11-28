@@ -6,7 +6,7 @@
 //! form: the same mnemonic, modifiers in nvdisasm's order, operands and
 //! named fields, so the translator runs it as it runs the SM86 form.
 
-use relift_gpu_nv::fields::{Fields, Handle, Tex};
+use relift_gpu_nv::fields::{Cbuf, CbufIndex, Fields, Handle, Tex};
 use relift_gpu_nv::translate::pseudo::{
     I2F_IABS, I2F_INEG, IPA_MUL, IPA_SAT, MUFU_SAT, RRO_EX2, RRO_SINCOS, XMAD,
 };
@@ -148,6 +148,13 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         (Op::Mov, Src::Reg) => mov_r(i),
         (Op::Fmnmx, _) => fmnmx(i),
         (Op::Fsetp, _) => fsetp(i),
+        (Op::Fset, _) => fset(i),
+        (Op::Sel, _) => sel(i),
+        (Op::Isetp, _) => isetp(i),
+        (Op::Ldc, _) => ldc(i),
+        (Op::Shl, _) => shl(i),
+        (Op::Shr, _) => shr(i),
+        (Op::Lop, _) => lop(i),
         (Op::I2f, _) => return Some(i2f(i)),
         (Op::F2i, _) => f2i(i),
         (Op::F2f, _) => f2f(i),
@@ -1435,4 +1442,179 @@ fn txq(i: &Inst, bindless: bool) -> Res {
             tex: Tex::default(),
         },
     )
+}
+
+/// `FSET`: SM86 `FSET` with the same comparison, `.FTZ`, boolean operation,
+/// operand modifiers and `.BF` (the result is 1.0 rather than all ones).
+fn fset(i: &Inst) -> Res {
+    if f(i, "WriteCC") != 0 {
+        return Err("FSET that writes the condition code");
+    }
+    let Some(bop) = BOOL.get(f(i, "Bop") as usize) else {
+        return Err("FSET with an invalid boolean operation");
+    };
+    let b = src_b(i, f(i, "NegB") != 0, f(i, "AbsB") != 0)?;
+    let ftz = if f(i, "Ftz") != 0 { "FTZ" } else { "" };
+    let bf = if f(i, "BVal") != 0 { "BF" } else { "" };
+    let mut p = with(
+        inst(i, "FSET"),
+        &[bf, FCMP[f(i, "FComp") as usize & 15], ftz, bop],
+    );
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops
+        .push(reg_m(f(i, "SrcA"), f(i, "NegA") != 0, f(i, "AbsA") != 0));
+    p.ops.push(b);
+    p.ops.push(src_pred(i));
+    Ok(p)
+}
+
+/// `SEL`: SM86 `SEL`, the first source where the predicate holds and the
+/// second elsewhere.
+fn sel(i: &Inst) -> Res {
+    let mut p = inst(i, "SEL");
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(reg(f(i, "SrcA")));
+    p.ops.push(int_b(i)?);
+    p.ops.push(src_pred(i));
+    Ok(p)
+}
+
+/// The SM86 names of the integer comparisons, by Maxwell's `IComp`.
+const ICMP: [&str; 8] = ["F", "LT", "EQ", "LE", "GT", "NE", "GE", "T"];
+
+/// `ISETP`: SM86 `ISETP` with the same comparison, signedness (`.U32`
+/// when the signed bit is clear), boolean operation and both destinations.
+/// The extended compare (`.X`) stops.
+fn isetp(i: &Inst) -> Res {
+    if f(i, "X") != 0 {
+        return Err("ISETP.X");
+    }
+    let Some(bop) = BOOL.get(f(i, "Bop") as usize) else {
+        return Err("ISETP with an invalid boolean operation");
+    };
+    let unsigned = if f(i, "Signed") != 0 { "" } else { "U32" };
+    let mut p = with(
+        inst(i, "ISETP"),
+        &[ICMP[f(i, "IComp") as usize & 7], unsigned, bop],
+    );
+    p.ops.push(pred(f(i, "DestPred"), false));
+    p.ops.push(pred(f(i, "DestPredInv"), false));
+    p.ops.push(reg(f(i, "SrcA")));
+    p.ops.push(int_b(i)?);
+    p.ops.push(src_pred(i));
+    Ok(p)
+}
+
+/// `LDC`: SM86 `LDC` of the same size from `c[bank][Ra + offset]`, the
+/// register an index unless it is RZ. The segmented address modes stop.
+fn ldc(i: &Inst) -> Res {
+    if f(i, "AddressMode") != 0 {
+        return Err("LDC with an indexed address mode");
+    }
+    let size = ls_size(f(i, "LsSize"))?;
+    let offset = i64::from(f(i, "CbufOffset") as u16 as i16);
+    let index = match f(i, "SrcA") {
+        255 => CbufIndex::None,
+        r => CbufIndex::Reg(r as u8),
+    };
+    let mut p = with(inst(i, "LDC"), &[size]);
+    p.fields.cbuf = Cbuf {
+        bank_ureg: false,
+        bank: f(i, "CbufSlot") as u32,
+        offset,
+        index,
+        mode: 0,
+    };
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(Operand::CBuf {
+        bank: CBank::Imm(f(i, "CbufSlot") as u32),
+        index: match index {
+            CbufIndex::Reg(r) => Some(Box::new(reg(u64::from(r)))),
+            _ => None,
+        },
+        offset,
+        mods: RegMods::default(),
+        space: false,
+    });
+    Ok(p)
+}
+
+/// `SHL`: SM86 `SHF.L.U32` of the source with RZ above it, `.W` when the
+/// count wraps; the extended and condition code forms stop.
+fn shl(i: &Inst) -> Res {
+    if f(i, "X") != 0 || f(i, "WriteCC") != 0 {
+        return Err("SHL with .X or the condition code");
+    }
+    let mut p = with(
+        inst(i, "SHF"),
+        &["L", "U32", if f(i, "M") != 0 { "W" } else { "" }],
+    );
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(reg(f(i, "SrcA")));
+    p.ops.push(int_b(i)?);
+    p.ops.push(reg(RZ));
+    Ok(p)
+}
+
+/// `SHR`: SM86 `SHF.R.U32.HI` (or `.S32` when signed) with RZ below the
+/// source, `.W` when the count wraps; the extended, bit reversed and
+/// condition code forms stop.
+fn shr(i: &Inst) -> Res {
+    if f(i, "XMode") != 0 || f(i, "Brev") != 0 || f(i, "WriteCC") != 0 {
+        return Err("SHR with .X, .BREV or the condition code");
+    }
+    let ty = if f(i, "Signed") != 0 { "S32" } else { "U32" };
+    let mut p = with(
+        inst(i, "SHF"),
+        &["R", ty, if f(i, "M") != 0 { "W" } else { "" }, "HI"],
+    );
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(reg(RZ));
+    p.ops.push(int_b(i)?);
+    p.ops.push(reg(f(i, "SrcA")));
+    Ok(p)
+}
+
+/// The `LOP3` lookup table of `op` (0 AND, 1 OR, 2 XOR, 3 pass B) over
+/// the sources `a`, `b` (0xf0 and 0xcc), each inverted when asked.
+fn lop_lut(op: u64, neg_a: bool, neg_b: bool) -> u64 {
+    let mut lut = 0;
+    for k in 0..8u64 {
+        let a = (k >> 2 & 1 != 0) != neg_a;
+        let b = (k >> 1 & 1 != 0) != neg_b;
+        let r = match op {
+            0 => a && b,
+            1 => a || b,
+            2 => a != b,
+            _ => b,
+        };
+        lut |= u64::from(r) << k;
+    }
+    lut
+}
+
+/// `LOP` and `LOP32I`: SM86 `LOP3.LUT` over the two sources and RZ, the
+/// table of the operation with the sources' inversions. A predicate result,
+/// the extended form and the condition code stop.
+fn lop(i: &Inst) -> Res {
+    let (op, na, nb) = if i.enc.src == Src::Imm32 {
+        (f(i, "LogicOp"), f(i, "NegA") != 0, f(i, "NegB") != 0)
+    } else {
+        let op = i.get("Lop").or_else(|| i.get("LogicOp")).unwrap_or(0);
+        if f(i, "PredicateOp") != 0 {
+            return Err("LOP with a predicate result");
+        }
+        (op, f(i, "NegA") != 0, f(i, "NegB") != 0)
+    };
+    if f(i, "X") != 0 || f(i, "WriteCC") != 0 {
+        return Err("LOP with .X or the condition code");
+    }
+    let mut p = with(inst(i, "LOP3"), &["LUT"]);
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(reg(f(i, "SrcA")));
+    p.ops.push(int_b(i)?);
+    p.ops.push(reg(RZ));
+    p.ops.push(Operand::Hex(lop_lut(op, na, nb)));
+    p.ops.push(pred(PT, true));
+    Ok(p)
 }

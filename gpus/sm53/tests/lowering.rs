@@ -44,7 +44,7 @@ fn a_program_names_each_form_that_stops_once() {
     let masked = 0x0100_0000_0007_0000u64;
     let mov = masked | 0xf000;
     let exit = 0xe300_0000_0007_000fu64;
-    let unchecked = maxwell(Op::Lop, Src::Reg, &[]).word;
+    let unchecked = maxwell(Op::Bfe, Src::Reg, &[]).word;
     for w in [0u64, masked, mov, masked, unchecked, unchecked, exit, exit] {
         b.extend(w.to_le_bytes());
     }
@@ -55,7 +55,7 @@ fn a_program_names_each_form_that_stops_once() {
         names,
         [
             ("MOV", 8, "MOV32I with a lane mask other than 0xf"),
-            ("LOP", 40, "no semantic check yet")
+            ("BFE", 40, "no semantic check yet")
         ]
     );
 }
@@ -430,6 +430,120 @@ fn compare_and_conversion_forms_lower_by_their_fields() {
         (
             maxwell(Op::Exit, Src::None, &[("Ccc", 13)]),
             "stop: EXIT on a condition code test",
+        ),
+        (
+            maxwell(
+                Op::Fset,
+                Src::Reg,
+                &[
+                    ("Dest", 4),
+                    ("SrcA", 2),
+                    ("SrcB", 3),
+                    ("FComp", 1),
+                    ("Bop", 0),
+                    ("BVal", 1),
+                    ("Ftz", 1),
+                    ("SrcPred", 7),
+                ],
+            ),
+            "FSET.BF.LT.FTZ.AND R4, R2, R3, PT",
+        ),
+        (
+            maxwell(
+                Op::Sel,
+                Src::Reg,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("SrcB", 3),
+                    ("SrcPred", 2),
+                    ("SrcPredInv", 1),
+                ],
+            ),
+            "SEL R1, R2, R3, !P2",
+        ),
+        (
+            maxwell(
+                Op::Isetp,
+                Src::Reg,
+                &[
+                    ("DestPred", 1),
+                    ("DestPredInv", 7),
+                    ("SrcA", 2),
+                    ("SrcB", 3),
+                    ("IComp", 6),
+                    ("Signed", 0),
+                    ("Bop", 1),
+                    ("SrcPred", 7),
+                ],
+            ),
+            "ISETP.GE.U32.OR P1, PT, R2, R3, PT",
+        ),
+        (
+            maxwell(
+                Op::Isetp,
+                Src::Reg,
+                &[("X", 1), ("DestPred", 1), ("DestPredInv", 7)],
+            ),
+            "stop: ISETP.X",
+        ),
+        (
+            maxwell(
+                Op::Ldc,
+                Src::None,
+                &[
+                    ("Dest", 8),
+                    ("SrcA", 5),
+                    ("CbufSlot", 3),
+                    ("CbufOffset", 0x20),
+                    ("LsSize", 5),
+                ],
+            ),
+            "LDC.64 R8, c[0x3][R5+0x20]",
+        ),
+        (
+            maxwell(
+                Op::Ldc,
+                Src::None,
+                &[
+                    ("Dest", 8),
+                    ("SrcA", 255),
+                    ("CbufSlot", 3),
+                    ("CbufOffset", 0x20),
+                    ("LsSize", 4),
+                ],
+            ),
+            "LDC R8, c[0x3][0x20]",
+        ),
+        (
+            maxwell(
+                Op::Shl,
+                Src::Reg,
+                &[("Dest", 1), ("SrcA", 2), ("SrcB", 3), ("M", 1)],
+            ),
+            "SHF.L.U32.W R1, R2, R3, RZ",
+        ),
+        (
+            maxwell(
+                Op::Shr,
+                Src::Reg,
+                &[("Dest", 1), ("SrcA", 2), ("SrcB", 3), ("Signed", 1)],
+            ),
+            "SHF.R.S32.HI R1, RZ, R3, R2",
+        ),
+        (
+            maxwell(
+                Op::Lop,
+                Src::Reg,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("SrcB", 3),
+                    ("Lop", 0),
+                    ("NegB", 1),
+                ],
+            ),
+            "LOP3.LUT R1, R2, R3, RZ, 0x30, !PT",
         ),
         (
             maxwell(
