@@ -113,6 +113,11 @@ Options:
           
           [default: false]
 
+      --emit.fenv-windows [<emit.fenv-windows>]
+          for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
+          
+          [default: false]
+
       --emit.trampoline [<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
@@ -291,6 +296,11 @@ Options:
           
           [default: false]
 
+      --emit.fenv-windows [<emit.fenv-windows>]
+          for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
+          
+          [default: false]
+
       --emit.trampoline [<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
@@ -457,6 +467,11 @@ Options:
           
           [default: false]
 
+      --emit.fenv-windows [<emit.fenv-windows>]
+          for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
+          
+          [default: false]
+
       --emit.trampoline [<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
@@ -617,6 +632,11 @@ Options:
 
       --emit.fpcr-guards [<emit.fpcr-guards>]
           for debugging: keep the FPCR guards of lifted code even when the build proves the FP mode constant (RELIFT_FP_EXACT=1 needs them)
+          
+          [default: false]
+
+      --emit.fenv-windows [<emit.fenv-windows>]
+          for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
           
           [default: false]
 
@@ -793,6 +813,11 @@ Options:
           
           [default: false]
 
+      --emit.fenv-windows [<emit.fenv-windows>]
+          for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
+          
+          [default: false]
+
       --emit.trampoline [<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
@@ -951,6 +976,11 @@ Options:
 
       --emit.fpcr-guards [<emit.fpcr-guards>]
           for debugging: keep the FPCR guards of lifted code even when the build proves the FP mode constant (RELIFT_FP_EXACT=1 needs them)
+          
+          [default: false]
+
+      --emit.fenv-windows [<emit.fenv-windows>]
+          for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
           
           [default: false]
 
@@ -1140,6 +1170,11 @@ Options:
           
           [default: false]
 
+      --emit.fenv-windows [<emit.fenv-windows>]
+          for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
+          
+          [default: false]
+
       --emit.trampoline [<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
@@ -1298,6 +1333,11 @@ Options:
 
       --emit.fpcr-guards [<emit.fpcr-guards>]
           for debugging: keep the FPCR guards of lifted code even when the build proves the FP mode constant (RELIFT_FP_EXACT=1 needs them)
+          
+          [default: false]
+
+      --emit.fenv-windows [<emit.fenv-windows>]
+          for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
           
           [default: false]
 
@@ -1462,6 +1502,11 @@ Options:
           
           [default: false]
 
+      --emit.fenv-windows [<emit.fenv-windows>]
+          for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
+          
+          [default: false]
+
       --emit.trampoline [<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
@@ -1622,6 +1667,11 @@ Options:
 
       --emit.fpcr-guards [<emit.fpcr-guards>]
           for debugging: keep the FPCR guards of lifted code even when the build proves the FP mode constant (RELIFT_FP_EXACT=1 needs them)
+          
+          [default: false]
+
+      --emit.fenv-windows [<emit.fenv-windows>]
+          for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
           
           [default: false]
 
@@ -1791,6 +1841,11 @@ Options:
 
       --emit.fpcr-guards [<emit.fpcr-guards>]
           for debugging: keep the FPCR guards of lifted code even when the build proves the FP mode constant (RELIFT_FP_EXACT=1 needs them)
+          
+          [default: false]
+
+      --emit.fenv-windows [<emit.fenv-windows>]
+          for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
           
           [default: false]
 

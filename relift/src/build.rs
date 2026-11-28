@@ -277,6 +277,9 @@ fn emit_modules(
     let mut census = crate::total::Census::default();
     let rows: Vec<usize> = placed.iter().map(|p| ui.row(&p.name)).collect();
     let mut fpsr = crate::a64::fpflags::Fpsr::new(placed);
+    if settings.emit.fenv_windows {
+        fpsr.enable_fenv_windows(placed);
+    }
     let mut fpcr = crate::a64::fpcr::Fpcr::default();
     let cpu = Arm64 { cpu };
     let bound = program::bound_slots(placed);

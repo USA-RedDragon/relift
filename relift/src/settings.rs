@@ -181,6 +181,13 @@ pub struct Emit {
     pub fpcr_guards: bool,
 
     #[configulator(
+        name = "fenv-windows",
+        default = "false",
+        description = "for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)"
+    )]
+    pub fenv_windows: bool,
+
+    #[configulator(
         name = "trampoline",
         default = "false",
         description = "make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)"
