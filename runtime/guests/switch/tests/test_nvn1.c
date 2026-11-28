@@ -164,6 +164,28 @@ TEST(nvn1_a_program_without_a_code_header_is_the_code_its_walk_reaches)
     CHECK(!nvn_v1_program(m, p, &start, &len));
 }
 
+TEST(nvn1_a_programs_constant_bank_is_where_its_control_section_says)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t p = t_heap(c, 0x200000);
+    uint8_t *m = t_mem();
+    memset(m + p, 0, 0x2000);
+    uint64_t code = p, ctl = p + 0x1000;
+    rl_st32(m, ctl + 0x700, 0x100);
+    rl_st32(m, ctl + 0x704, 0x300);
+    nvn_consts k = nvn_v1_consts(m, code, ctl);
+    CHECK_EQ(k.addr, code + 0x100);
+    CHECK_EQ(k.size, 0x200);
+    /* An end before the start, or none: no bank. */
+    rl_st32(m, ctl + 0x704, 0x80);
+    k = nvn_v1_consts(m, code, ctl);
+    CHECK_EQ(k.addr, 0);
+    CHECK_EQ(k.size, 0);
+    rl_st32(m, ctl + 0x700, 0);
+    k = nvn_v1_consts(m, code, ctl);
+    CHECK_EQ(k.addr, 0);
+}
+
 TEST(nvn1_a_views_default_1d_target_asks_for_nothing)
 {
     nvn_view v = { .has_target = true, .target = 0 };

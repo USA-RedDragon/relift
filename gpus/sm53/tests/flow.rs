@@ -423,3 +423,46 @@ fn a_neu_branch_after_an_iset_that_wrote_the_code_tests_its_result() {
     ]);
     assert_eq!(reasons(&none), ["branch on a condition code test"]);
 }
+
+#[test]
+fn an_fsetp_between_the_iset_and_the_branch_is_not_a_condition_code_writer() {
+    // FSETP's bit 47 is .FTZ, which the form table names WriteCC: set here, it must not hide the ISET before it.
+    let iset = I {
+        src: Src::Reg,
+        ..i(
+            Op::Iset,
+            &[
+                ("Dest", 1),
+                ("SrcA", 0),
+                ("SrcB", 2),
+                ("IComp", 2),
+                ("Bop", 0),
+                ("SrcPred", 7),
+                ("WriteCC", 1),
+            ],
+        )
+    };
+    let fsetp = I {
+        src: Src::Reg,
+        ..i(
+            Op::Fsetp,
+            &[
+                ("DestPred", 0),
+                ("DestPredInv", 7),
+                ("SrcA", 0),
+                ("SrcB", 2),
+                ("Bop", 0),
+                ("SrcPred", 7),
+                ("Ftz", 1),
+            ],
+        )
+    };
+    let p = fragment(&[
+        iset,
+        fsetp,
+        to(Op::Bra, 4, &[("Ccc", 13)]),
+        mov(0, 1),
+        i(Op::Exit, &[T]),
+    ]);
+    assert!(stops(&p).is_empty(), "{:?}", reasons(&p));
+}

@@ -84,7 +84,9 @@ static uint64_t set_stages(rl_ctx *c, uint8_t *mem, nvn_program *p, uint64_t pro
         p->consts[i] = (nvn_consts){ 0, 0 };
         uint64_t ctl = p->stages[i].control;
         p->control[i] = ctl && rl_ld32(mem, ctl) == CONTROL_MAGIC ? ctl : 0;
-        if (p->control[i] && rl_ld32(mem, ctl + 0x3c))
+        if (p->control[i] && nvn_generation() == 1)
+            p->consts[i] = nvn_v1_consts(mem, code, p->control[i]);
+        else if (p->control[i] && rl_ld32(mem, ctl + 0x3c))
             p->consts[i] = (nvn_consts){ code + rl_ld32(mem, ctl + 0x40), rl_ld32(mem, ctl + 0x3c) };
         if (!nvn_shader_note(mem, code, key))
             return (uint64_t)rl_guest_fatal(c, "nvn", "nvnProgramSetShaders(0x%llx): stage %u at 0x%llx has no end",
@@ -324,6 +326,22 @@ static uint64_t v1_code_extent(const uint8_t *c, uint64_t n)
     free(seen);
     free(todo);
     return ok ? (end + V1_BUNDLE - 1) / V1_BUNDLE * V1_BUNDLE : 0;
+}
+
+/** @brief Where in an NVN1 control section its program's constant bank sits: the offset from the code and the offset of its end. */
+#define V1_CTL_CONSTS 0x700u
+#define V1_CTL_CONSTS_END 0x704u
+/** @brief The most bytes of constants a program may have (the bank is 64 KiB). */
+#define V1_MAX_CONSTS 0x10000u
+
+nvn_consts nvn_v1_consts(const uint8_t *mem, uint64_t code, uint64_t control)
+{
+    uint32_t off, end;
+    memcpy(&off, mem + control + V1_CTL_CONSTS, 4);
+    memcpy(&end, mem + control + V1_CTL_CONSTS_END, 4);
+    if (!off || end <= off || end - off > V1_MAX_CONSTS)
+        return (nvn_consts){ 0, 0 };
+    return (nvn_consts){ code + off, end - off };
 }
 
 bool nvn_v1_program(const uint8_t *mem, uint64_t code, uint64_t *start, uint64_t *len)
