@@ -36,6 +36,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use relift_analyze::{Function, Insn, Layout, Outline};
+use relift_cpu_arm64::flags::fenv::{self, ArgUse, Shape};
 use relift_cpu_arm64::flags::{self, region};
 use relift_guest::{Frontend, Module, RootKind};
 use relift_switch::program::{self, Placed, SlotKind};
@@ -76,6 +77,11 @@ pub struct Fpsr {
     modules: Vec<String>,
     /// Per module: its directory and shard files with their functions.
     shards: Vec<(PathBuf, Vec<Shard>)>,
+    /// Whether saved and restored FP environments hide the flags between
+    /// them ([`fenv`], the setting `emit.fenv-windows`).
+    fenv: bool,
+    /// The shape of every exported name whose definitions all have one.
+    env_names: HashMap<String, Shape>,
 }
 
 /// What [`Fpsr::begin_module`] found in one module for its functions.
@@ -87,6 +93,11 @@ pub struct ModuleFlags {
     resume: BTreeSet<u64>,
     start: Option<u64>,
     entries: BTreeSet<u64>,
+    /// The shapes of the functions direct calls reach (through PLT stubs).
+    shapes: BTreeMap<u64, Shape>,
+    /// What the direct callees of functions that save an environment do
+    /// through their pointer arguments.
+    uses: BTreeMap<u64, ArgUse>,
 }
 
 impl ModuleFlags {
@@ -189,6 +200,8 @@ impl Fpsr {
             names: BTreeMap::new(),
             modules: placed.iter().map(|p| p.name.clone()).collect(),
             shards: Vec::new(),
+            fenv: false,
+            env_names: HashMap::new(),
         };
         if !linkage {
             return f;
@@ -207,6 +220,38 @@ impl Fpsr {
             f.escaped.extend(l.values);
         }
         f
+    }
+
+    /// Turns on the rule of [`fenv`] for the program `placed`: the build
+    /// setting `emit.fenv-windows`, off by default, since it holds only
+    /// under the assumptions that module states.
+    pub fn enable_fenv_windows(&mut self, placed: &[Placed]) {
+        if !self.linkage {
+            return;
+        }
+        self.fenv = true;
+        let mut seen: HashMap<String, Option<Shape>> = HashMap::new();
+        for p in placed {
+            let word = |a: u64| {
+                let o = usize::try_from(a.checked_sub(p.base)?).ok()?;
+                let w = p.nso.image.get(o..o + 4)?;
+                Some(u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
+            };
+            for (n, a) in program::linkage(p).exports {
+                let s = fenv::shape(&word, a);
+                seen.entry(n)
+                    .and_modify(|e| {
+                        if *e != s {
+                            *e = None;
+                        }
+                    })
+                    .or_insert(s);
+            }
+        }
+        self.env_names = seen
+            .into_iter()
+            .filter_map(|(n, s)| Some((n, s?)))
+            .collect();
     }
 
     /// Whether modules are emitted in parts.
@@ -288,6 +333,8 @@ impl Fpsr {
             resume: BTreeSet::new(),
             start: None,
             entries: layout.functions.keys().copied().collect(),
+            shapes: BTreeMap::new(),
+            uses: BTreeMap::new(),
         };
         if !self.linkage {
             return m;
@@ -357,7 +404,66 @@ impl Fpsr {
         if let Some(e) = m.start {
             self.starts.insert(e);
         }
+        if self.fenv && self.on {
+            self.env_module(&mut m, module, layout, fe, &raw);
+        }
         m
+    }
+
+    /// The shapes and argument uses [`fenv`] needs in module `m`.
+    fn env_module(
+        &self,
+        m: &mut ModuleFlags,
+        module: &Module,
+        layout: &Layout,
+        fe: &(dyn Frontend + Sync),
+        raw: &(dyn Fn(u64) -> u32 + Sync),
+    ) {
+        let word = |pc: u64| {
+            module
+                .bytes_at(pc)
+                .and_then(|b| b.get(..4))
+                .map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
+        };
+        for o in layout.functions.values() {
+            if let Some(s) = fenv::shape(&word, o.entry) {
+                m.shapes.insert(o.entry, s);
+                continue;
+            }
+            // A PLT stub: a few instructions and a jump through one slot.
+            if o.span() <= 16 {
+                let slots: Vec<u64> = m
+                    .via
+                    .range(o.entry..o.entry + o.span())
+                    .map(|(_, &s)| s)
+                    .collect();
+                if let [s] = slots[..]
+                    && let Some((n, _)) = self.slots.get(&s)
+                    && let Some(&sh) = self.env_names.get(n)
+                {
+                    m.shapes.insert(o.entry, sh);
+                }
+            }
+        }
+        let mut callees = BTreeSet::new();
+        for o in layout.functions.values() {
+            if o.calls
+                .iter()
+                .any(|(t, _)| m.shapes.get(t) == Some(&Shape::Save))
+            {
+                callees.extend(
+                    o.calls
+                        .iter()
+                        .map(|&(t, _)| t)
+                        .filter(|t| !m.shapes.contains_key(t) && layout.functions.contains_key(t)),
+                );
+            }
+        }
+        let outs: Vec<&Outline> = callees.iter().map(|e| &layout.functions[e]).collect();
+        let got = relift_analyze::each_lifted(fe, module, &outs, |o, f| {
+            (o.entry, fenv::arg_use(&view(f, raw), &f.tables))
+        });
+        m.uses.extend(got);
     }
 
     /// The summary of function `f` (lifted from `o`) of the module `m`
@@ -389,11 +495,23 @@ impl Fpsr {
             .iter()
             .map(|&(n, v)| (relift_cpu_arm64::regs::x(n), u128::from(v)))
             .collect();
+        let shape = |t: u64| m.shapes.get(&t).copied();
+        let uses = |t: u64| {
+            m.shapes
+                .get(&t)
+                .map(|&s| ArgUse::of(s))
+                .or_else(|| m.uses.get(&t).cloned())
+        };
+        let env = fenv::EnvCx {
+            shape: &shape,
+            uses: &uses,
+        };
         let cx = flags::Context {
             is_entry: &is_entry,
             resolved: &resolved,
             resume_point: &resume_point,
             start: m.start.map(|e| (e, regs.as_slice())),
+            env: self.fenv.then_some(&env),
         };
         let reads: BTreeSet<u64> = m
             .live
@@ -480,6 +598,11 @@ impl Fpsr {
         };
         let d = region::decide(&p);
         let wide = d.program_wide();
+        let windows = self.fenv.then(|| {
+            let saves: usize = p.fns.iter().map(|f| f.windows.len()).sum();
+            let fns = p.fns.iter().filter(|f| !f.windows.is_empty()).count();
+            (saves, fns)
+        });
         let mut part1 = Vec::new();
         for (dir, shards) in &self.shards {
             let mut list = Vec::new();
@@ -506,7 +629,7 @@ impl Fpsr {
             flags: !d.flagged.is_empty(),
             program_wide: wide,
             part1,
-            report: self.report(&d, p.fns.len()),
+            report: self.report(&d, p.fns.len(), windows),
         })
     }
 
@@ -519,7 +642,12 @@ impl Fpsr {
 
     /// The census: per module the flagged functions and why, then each
     /// read's region.
-    fn report(&self, d: &region::Decision, total: usize) -> String {
+    fn report(
+        &self,
+        d: &region::Decision,
+        total: usize,
+        windows: Option<(usize, usize)>,
+    ) -> String {
         let mut t = String::new();
         let mut per: BTreeMap<usize, (usize, usize)> = BTreeMap::new();
         for (e, r) in &d.flagged {
@@ -541,6 +669,12 @@ impl Fpsr {
                 "every region is bounded"
             }
         );
+        if let Some((saves, fns)) = windows {
+            let _ = writeln!(
+                t,
+                "  emit.fenv-windows: {saves} saves of the FP environment in {fns} functions observe nothing"
+            );
+        }
         for (m, (reads, region)) in per {
             let name = self.modules.get(m).map_or("?", String::as_str);
             let _ = writeln!(

@@ -20,6 +20,7 @@ use relift_ir::{Block, Flow, Next, Op};
 
 use crate::regs;
 
+pub mod fenv;
 pub mod region;
 
 /// One function as the census sees it: lifted blocks by address (`None` for
@@ -277,6 +278,9 @@ pub struct Context<'a> {
     /// The program start, if it is in this module: its entry and the
     /// registers the runtime sets before it enters there.
     pub start: Option<(u64, &'a [(relift_ir::Reg, u128)])>,
+    /// The saved and restored FP environments ([`fenv`]), when the build
+    /// turned that rule on.
+    pub env: Option<&'a fenv::EnvCx<'a>>,
 }
 
 fn sext(v: u128, w: relift_ir::Width) -> u128 {
@@ -623,10 +627,27 @@ pub fn summarize(
         .iter()
         .filter_map(|r| index.get(r).map(|&k| (*r, k)))
         .collect();
+    let block_of = |pc: u64| {
+        leaders
+            .range(..=pc)
+            .next_back()
+            .and_then(|l| index.get(l).copied())
+    };
+    let windows = cx.env.map_or_else(Vec::new, |env| {
+        fenv::windows(f, tables, env)
+            .into_iter()
+            .filter_map(|w| {
+                let s = block_of(w.save)?;
+                let r = w.restores.iter().filter_map(|&r| block_of(r)).collect();
+                Some((s, r))
+            })
+            .collect()
+    });
     Func {
         entry: f.entry,
         blocks,
         reads,
+        windows,
     }
 }
 
@@ -756,6 +777,7 @@ mod tests {
             resolved: &resolved,
             resume_point: &resume_point,
             start: None,
+            env: None,
         };
         let summary = |w: &[u32]| {
             let b = lift_all(0x1000, w);
@@ -841,6 +863,7 @@ mod tests {
             entry,
             blocks,
             reads,
+            windows: Vec::new(),
         }
     }
 

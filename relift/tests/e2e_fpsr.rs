@@ -184,6 +184,100 @@ fn raise_between() -> Vec<u8> {
     code.iter().flat_map(|w| w.to_le_bytes()).collect()
 }
 
+const MSG3: &[u8] = b"invalid seen";
+
+/// Clears FPSR, calls D, which divides by zero, then G (whose address the
+/// code also computes, so code the analysis cannot see may call it), reads
+/// FPSR, prints when DZC is set and again when IOC is, and exits. G saves
+/// the FP environment to its frame (fegetenv), calls W, which raises
+/// invalid (0 / 0), and restores the environment (fesetenv), which drops
+/// W's flag and keeps D's.
+fn save_restore() -> Vec<u8> {
+    let mut code = vec![
+        // 0x00: the entry.
+        0xd51b_443f, // msr fpsr, xzr
+        bl(0x04, 0x60),
+        adr(9, 0x80 - 0x08),
+        bl(0x0c, 0x80),
+        MRS_X2_FPSR,
+        tbz(2, 1, 0x28 - 0x14),
+        adr(0, 0x1000 - 0x18),
+        movz(1, MSG.len() as u32),
+        svc(0x27),
+        NOP,
+        tbz(2, 0, 0x3c - 0x28),
+        adr(0, 0x1020 - 0x2c),
+        movz(1, MSG3.len() as u32),
+        svc(0x27),
+        NOP,
+        svc(0x07),
+        0x1400_0000,
+    ];
+    code.resize(0x60 / 4, NOP);
+    // 0x60: D.
+    code.extend([FMOV_S1_ONE, FMOV_S2_WZR, FDIV_S0_S1_S2, RET]);
+    code.resize(0x80 / 4, NOP);
+    // 0x80: G.
+    code.extend([
+        0xa9be_7bfd, // stp x29, x30, [sp, #-32]!
+        0x9100_03fd, // mov x29, sp
+        0x9100_43e0, // add x0, sp, #16
+        bl(0x8c, 0xc0),
+        bl(0x90, 0xb0),
+        0x9100_43e0, // add x0, sp, #16
+        bl(0x98, 0xe0),
+        0xa8c2_7bfd, // ldp x29, x30, [sp], #32
+        RET,
+    ]);
+    code.resize(0xb0 / 4, NOP);
+    // 0xb0: W.
+    code.extend([FMOV_S2_WZR, 0x1e22_1840, RET]); // fdiv s0, s2, s2
+    code.resize(0xc0 / 4, NOP);
+    // 0xc0: fegetenv.
+    code.extend([0xd53b_4401, 0xd53b_4422, 0x2900_0801, 0x5280_0000, RET]);
+    code.resize(0xe0 / 4, NOP);
+    // 0xe0: fesetenv.
+    code.extend([
+        0xd280_0001,
+        0xd280_0002,
+        0xb100_041f,
+        0x5400_0040,
+        0x2940_0801,
+        0xd51b_4401,
+        0xd51b_4422,
+        0x5280_0000,
+        RET,
+    ]);
+    code.iter().flat_map(|w| w.to_le_bytes()).collect()
+}
+
+/// The rodata of [`save_restore`].
+fn save_restore_rodata() -> Vec<u8> {
+    let mut r = MSG.to_vec();
+    r.resize(0x20, 0);
+    r.extend_from_slice(MSG3);
+    r
+}
+
+/// The census lines of a build's stderr.
+fn census(stderr: &str) -> String {
+    stderr
+        .lines()
+        .skip_while(|l| !l.starts_with("FPSR flags:"))
+        .take_while(|l| l.starts_with("FPSR flags:") || l.starts_with("  "))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn parts_of(name: &str) -> String {
+    std::fs::read_to_string(
+        Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(name)
+            .join("cache/projects/fpsr/build/host/c/0_main/relift_parts.h"),
+    )
+    .expect("the parts header is readable")
+}
+
 /// Builds and runs the program; gives stdout, stderr and program.c.
 fn build_and_run(name: &str, read: bool) -> (String, String, String) {
     let text = program(read);
@@ -395,4 +489,71 @@ fn a_raise_by_read_modify_write_keeps_the_flags_before_it() {
     .expect("the parts header is readable");
     assert!(parts.contains("fn_00000040"), "{parts}");
     assert!(parts.contains("fn_00000050"), "{parts}");
+}
+
+#[test]
+fn a_restored_environment_keeps_the_flags_before_its_save() {
+    if relift_build::find_tool("clang").is_none() {
+        eprintln!("skipped: no clang on PATH");
+        return;
+    }
+    let (stdout, stderr, prog) = build_and_run_env(
+        "e2e-fpsr-fenv",
+        save_restore(),
+        save_restore_rodata(),
+        &[("RELIFT_EMIT_FENV_WINDOWS", "true")],
+    );
+    // fegetenv's read observes nothing, and the read after fesetenv sees
+    // D's flag from before the save: its region goes on past G's window to
+    // D, and W, inside the window, is flag-free.
+    let c = census(&stderr);
+    assert!(
+        c.contains("2 live reads, every region is bounded"),
+        "{stderr}"
+    );
+    assert!(
+        c.contains("emit.fenv-windows: 1 saves of the FP environment in 1 functions"),
+        "{stderr}"
+    );
+    assert!(prog.contains("rl_arm64_set_fp_flags(1)"));
+    assert_eq!(stdout, "divide by zero seen\n", "{stderr}");
+    let parts = parts_of("e2e-fpsr-fenv");
+    assert!(parts.contains("fn_00000060"), "{parts}");
+    assert!(!parts.contains("fn_000000b0"), "{parts}");
+}
+
+#[test]
+fn without_the_setting_a_saved_environment_is_a_read_as_before() {
+    if relift_build::find_tool("clang").is_none() {
+        eprintln!("skipped: no clang on PATH");
+        return;
+    }
+    let (stdout, stderr, prog) = build_and_run_text(
+        "e2e-fpsr-fenv-default",
+        save_restore(),
+        save_restore_rodata(),
+    );
+    let (off_out, off_err, off_prog) = build_and_run_env(
+        "e2e-fpsr-fenv-off",
+        save_restore(),
+        save_restore_rodata(),
+        &[("RELIFT_EMIT_FENV_WINDOWS", "false")],
+    );
+    // fegetenv's read climbs into G, which code the analysis cannot see
+    // may call: every function produces flags, as without the rule.
+    let c = census(&stderr);
+    assert!(
+        c.contains("2 live reads, a region is unbounded: every function produces flags"),
+        "{stderr}"
+    );
+    assert!(!c.contains("fenv"), "{stderr}");
+    assert_eq!(stdout, "divide by zero seen\n", "{stderr}");
+    // Off by default: the same census, program and parts as set off.
+    assert_eq!(c, census(&off_err));
+    assert_eq!(stdout, off_out);
+    assert_eq!(prog, off_prog);
+    assert_eq!(
+        parts_of("e2e-fpsr-fenv-default"),
+        parts_of("e2e-fpsr-fenv-off")
+    );
 }

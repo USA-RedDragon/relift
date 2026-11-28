@@ -22,6 +22,10 @@
 //!   region climbed into) goes on before every call site and tail-call
 //!   site of it.
 //!
+//! - the return point of a restore of a saved FP environment goes on
+//!   before its save, and the call site of the save is no call site for a
+//!   read climbing into it ([`Func::windows`]).
+//!
 //! A region is unbounded, and the program falls back to producing flags in
 //! every function, when it meets code the walk cannot follow: an indirect
 //! call or computed jump with unknown targets, the entry of a function that
@@ -87,6 +91,13 @@ pub struct Func {
     pub blocks: Vec<Bb>,
     /// The blocks that start with a live read, with the read's address.
     pub reads: Vec<(u64, usize)>,
+    /// Saved and restored FP environments ([`super::fenv`]): the block
+    /// ending in a save's call, and the blocks ending in its restores'.
+    /// After a restore returns, FPSR holds what it held when the save was
+    /// called, so a path into a restore's return point goes on before the
+    /// save; and a read climbing into the save's call site observes
+    /// nothing there.
+    pub windows: Vec<(usize, Vec<usize>)>,
 }
 
 /// The whole program as the analysis sees it.
@@ -172,6 +183,7 @@ struct Walker<'a> {
     callers: &'a HashMap<u64, Vec<(usize, usize)>>,
     live: &'a Live,
     must: &'a HashSet<u64>,
+    env: &'a Env,
     seen: HashSet<(usize, usize, bool)>,
     tails: HashSet<u64>,
     climbed: HashSet<usize>,
@@ -200,6 +212,10 @@ impl Walker<'_> {
         }
         for &q in &self.preds[f][b] {
             let qb = &func.blocks[q];
+            if let Some(&s) = self.env.restores.get(&(f, q)) {
+                self.work.push(Item::Whole(f, s, up));
+                continue;
+            }
             match &qb.end {
                 End::Call(t) => {
                     if self.through(t, qb.start)? {
@@ -246,6 +262,9 @@ impl Walker<'_> {
             ));
         }
         for &(g, b) in self.callers.get(&e).into_iter().flatten() {
+            if self.env.saves.contains(&(g, b)) {
+                continue;
+            }
             if self.live.runs(self.p, g, b) {
                 self.from.entry(g).or_insert(f);
                 self.work.push(Item::Whole(g, b, true));
@@ -315,7 +334,7 @@ impl Walker<'_> {
 /// entry to a return or tail transfer (a function that never returns
 /// counts). Computed as the greatest fixpoint, so recursion that ends
 /// counts by its ending paths.
-fn must_write(p: &Program, index: &HashMap<u64, usize>) -> HashSet<u64> {
+fn must_write(p: &Program, index: &HashMap<u64, usize>, env: &Env) -> HashSet<u64> {
     // Only functions that can reach a write are candidates.
     let mut can: HashSet<usize> = HashSet::new();
     let mut rev: HashMap<usize, Vec<usize>> = HashMap::new();
@@ -370,7 +389,10 @@ fn must_write(p: &Program, index: &HashMap<u64, usize>) -> HashSet<u64> {
             }
             let out = |b: usize, inn: &[bool], must: &HashSet<u64>| {
                 let blk = &f.blocks[b];
-                inn[b] || blk.writes || matches!(&blk.end, End::Call(t) if all(t, must))
+                inn[b]
+                    || blk.writes
+                    || (matches!(&blk.end, End::Call(t) if all(t, must))
+                        && !env.restores.contains_key(&(i, b)))
             };
             let mut stable = false;
             while !stable {
@@ -398,6 +420,28 @@ fn must_write(p: &Program, index: &HashMap<u64, usize>) -> HashSet<u64> {
         if !changed {
             return must;
         }
+    }
+}
+
+/// The saves and restores of [`Func::windows`] by function and block.
+#[derive(Default)]
+struct Env {
+    saves: HashSet<(usize, usize)>,
+    restores: HashMap<(usize, usize), usize>,
+}
+
+impl Env {
+    fn new(p: &Program) -> Env {
+        let mut e = Env::default();
+        for (i, f) in p.fns.iter().enumerate() {
+            for (s, rs) in &f.windows {
+                e.saves.insert((i, *s));
+                for &r in rs {
+                    e.restores.insert((i, r), *s);
+                }
+            }
+        }
+        e
     }
 }
 
@@ -502,7 +546,8 @@ pub fn decide(p: &Program) -> Decision {
             }
         }
     }
-    let must = must_write(p, &index);
+    let env = Env::new(p);
+    let must = must_write(p, &index, &env);
     let live = Live::new(p, &index, &callers);
     let mut d = Decision::default();
     for (i, f) in p.fns.iter().enumerate() {
@@ -527,6 +572,7 @@ pub fn decide(p: &Program) -> Decision {
                 callers: &callers,
                 live: &live,
                 must: &must,
+                env: &env,
                 seen: HashSet::new(),
                 tails: HashSet::new(),
                 climbed: HashSet::new(),
@@ -583,6 +629,7 @@ mod tests {
             entry,
             blocks,
             reads,
+            windows: Vec::new(),
         }
     }
 
@@ -920,7 +967,7 @@ mod tests {
             .enumerate()
             .map(|(i, f)| (f.entry, i))
             .collect();
-        let must = must_write(&p, &idx);
+        let must = must_write(&p, &idx, &Env::default());
         assert!(must.contains(&0x300));
         // 0x400's recursive path never returns, so its returning path writes.
         assert!(must.contains(&0x400));
