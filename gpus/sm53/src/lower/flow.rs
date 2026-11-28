@@ -164,7 +164,7 @@ fn neu_after_set(insts: &[Option<Inst>], k: usize) -> bool {
         .rev()
         .take(64)
         .flatten()
-        .find(|i| i.get("WriteCC") == Some(1))
+        .find(|i| i.op() != Op::Fsetp && i.get("WriteCC") == Some(1))
         .is_some_and(|i| matches!(i.op(), Op::Iset | Op::Fset))
 }
 

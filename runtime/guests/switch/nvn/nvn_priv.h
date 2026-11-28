@@ -950,6 +950,11 @@ typedef struct nvn_consts {
     uint32_t size;
 } nvn_consts;
 /**
+ * @brief The constant bank 1 of the NVN1 program whose code (header) is at code and whose control section is at
+ * control: the bytes at the offset the control gives, up to the offset of its end; none when it gives none.
+ */
+nvn_consts nvn_v1_consts(const uint8_t *mem, uint64_t code, uint64_t control);
+/**
  * @brief The code (guest addresses) of the stages of the program at guest
  * address prog (count in *n), or NULL; *consts and *control (when not NULL)
  * get each stage's compiler constants and the guest address of its GLSLC
