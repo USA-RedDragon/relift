@@ -451,6 +451,19 @@ uint64_t nvnh_nvnTextureFinalize(rl_ctx *c, uint8_t *mem)
     return nvn_ret(c);
 }
 
+/** @brief The highest NVNtextureTarget value. */
+#define TARGET_MAX_NVN1 10u
+
+void nvn_view_settle_target(uint32_t generation, nvn_view *v)
+{
+    /* The NVN1 driver reports a target for every view, 0 (1D) for the ones whose game never named one: a sampled
+     * 2D texture and a 2D render target both come through as "a 1D view". A view may not change a texture to a
+     * dimension that is not its own kind, so a 1D target here is the default, not a request. A view the game left
+     * part uninitialized reports whatever its bytes hold (an ASCII word was seen), which no target is. */
+    if (generation == 1 && v->has_target && (v->target == 0 || v->target > TARGET_MAX_NVN1))
+        v->has_target = false;
+}
+
 int nvn_view_read(rl_ctx *c, uint8_t *mem, const uint8_t view[NVN_VIEW_BYTES], nvn_view *out)
 {
     memset(out, 0, sizeof *out);
@@ -484,6 +497,8 @@ int nvn_view_read(rl_ctx *c, uint8_t *mem, const uint8_t view[NVN_VIEW_BYTES], n
         }
     }
     c->sp = sp;
+    if (rc == RL_OK)
+        nvn_view_settle_target(nvn_generation(), out);
     return rc;
 }
 

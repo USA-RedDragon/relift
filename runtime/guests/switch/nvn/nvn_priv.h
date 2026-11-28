@@ -1028,6 +1028,8 @@ typedef struct nvn_view {
  * the proc running on c. Returns RL_OK, or RL_PENDING, which the caller must return at once.
  */
 int nvn_view_read(rl_ctx *c, uint8_t *mem, const uint8_t view[NVN_VIEW_BYTES], nvn_view *out);
+/** @brief Drops the target an NVN1 view carries when it is the driver's default (1D), which asks for nothing. */
+void nvn_view_settle_target(uint32_t generation, nvn_view *v);
 
 /** @brief Command buffer procs that are not recorded (nvn_cmd.c). */
 #define NVN_CMDBUF_PROCS(X)                                                                                            \
