@@ -910,6 +910,16 @@ uint32_t nvn_tex_pending(bool sampler, uint32_t *ids, uint32_t max)
     return n;
 }
 
+bool nvn_tex_is_pending(uint32_t id)
+{
+    pthread_mutex_lock(&reg_lock);
+    bool got = false;
+    for (uint32_t i = 0; i < reg.npending[0] && !got; i++)
+        got = reg.pending[0][i] == id;
+    pthread_mutex_unlock(&reg_lock);
+    return got;
+}
+
 static uint64_t register_texture(rl_ctx *c, uint8_t *mem, bool image)
 {
     uint32_t id = (uint32_t)c->x[1];

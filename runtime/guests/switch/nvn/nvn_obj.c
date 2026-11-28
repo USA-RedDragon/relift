@@ -144,6 +144,8 @@ nvn_obj *nvn_obj_publish(nvn_obj *o)
             nvn_valid_causes[o->kind == NVN_TEXTURE ? 6 : 7]++;
         nvn_valid_touch_by(2);
     }
+    if (old)
+        nvn_texset_note_replaced(addr);
     if (old) {
         objs.slots[k] = o;
         note_gone_locked(old, 1);

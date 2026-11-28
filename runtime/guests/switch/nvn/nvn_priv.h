@@ -435,6 +435,8 @@ bool nvn_sampler_registered(uint32_t id, uint8_t out[128]);
  * first, one entry per registration; returns how many.
  */
 uint32_t nvn_tex_pending(bool sampler, uint32_t *ids, uint32_t max);
+/** @brief Whether texture id was registered since the replay last took the pending ids (a scan: check modes only). */
+bool nvn_tex_is_pending(uint32_t id);
 
 /** @brief What the device probes measured (nvn_probe.c, run by the Vulkan layer before it writes device.json). */
 typedef struct nvn_probes {
@@ -1488,6 +1490,8 @@ bool nvn_pool_make(uint64_t pool, uint64_t memory, uint64_t size, uint32_t flags
 bool nvn_pool_log_on(void);
 /** @brief RELIFT_NVN_CAPTURE_STATS=1: count what a capture at each submit and signal would copy (nvn_dev.c). */
 bool nvn_capture_stats_on(void);
+/** @brief The object at addr was replaced by another (nvn_obj.c): the registered sweep revisits ids that showed it. */
+void nvn_texset_note_replaced(uint64_t addr);
 /**
  * @brief Takes the pool pages written since the last take, for RELIFT_NVN_CAPTURE_STATS; nothing when it is off or when
  * a pool is mirrored (the mirrors' sync takes the same written pages).
@@ -1625,16 +1629,16 @@ void nvn_pace_settle_now(void);
  * only once the present is shown (after its GPU work and a vsync). 0 when all hold, else the failing step's number.
  */
 int nvn_pace_check(void);
-/** @brief One line of the frame trace (stats.trace), with rl_trace's kinds and fields. */
-void nvn_trace(char kind, uint64_t a, uint64_t b, uint64_t c);
-/** @brief Whether the frame trace (stats.trace) is on. */
-bool nvn_trace_on(void);
 /**
  * @brief Presents a batch the GPU then finishes, and 30 ms later asks when it finished, with RELIFT_NVN_PACE_REAP_EARLY
  * as early says: the stamp minus the time of the ask in ns (negative when the stamp is the GPU's finish, not the ask);
  * INT64_MIN without a device timeline.
  */
 int64_t nvn_pace_reap_check(int early);
+/** @brief One line of the frame trace (stats.trace), with rl_trace's kinds and fields. */
+void nvn_trace(char kind, uint64_t a, uint64_t b, uint64_t c);
+/** @brief Whether the frame trace (stats.trace) is on. */
+bool nvn_trace_on(void);
 /**
  * @brief Removes o from the table (a lookup no longer finds it) and drops the table's reference; the object is freed
  * when the last reference is gone. NULL does nothing.

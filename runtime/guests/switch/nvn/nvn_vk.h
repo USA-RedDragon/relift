@@ -878,6 +878,12 @@ void nvn_trace_note(const char *kind, const char *fmt, ...) RL_PRINTF(2, 3);
 void nvn_vk_dead_targets_force(int on);
 /** @brief Sets RELIFT_NVN_TEXSET_PINNED_GEN as if read from the environment (1 on, 0 off), for tests. */
 void nvn_texset_pinned_gen_force(int on);
+/** @brief Sets RELIFT_NVN_SWEEP_DIRTY as if read from the environment (1 on, 2 check, 0 off), for tests. */
+void nvn_texset_sweep_dirty_force(int on);
+/** @brief Registered-sweep ids visited, skipped as clean, and skipped ones whose check visit changed them, since start. */
+void nvn_texset_sweep_counts(uint64_t *visited, uint64_t *skipped, uint64_t *diffs);
+/** @brief RELIFT_NVN_DRAW_PHASES: logs the registered sync's parts per draw over the last report, then clears them. */
+void nvn_texset_phase_report(double draws);
 /** @brief Sets RELIFT_NVN_ALIAS_ONE_UPLOAD as if read from the environment (1 on, 0 off), for tests. */
 void nvn_vk_alias_one_upload_force(int on);
 /** @brief Writes the ring's lines of the present drawn under frame number frame to path; false when the ring no longer has them. */

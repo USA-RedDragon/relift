@@ -748,6 +748,72 @@ TEST(nvn_counter_statistics_queries_run_only_while_a_statistics_counter_is_reset
     nvn_counters_stats_when_used_force(0);
 }
 
+TEST(nvn_the_dirty_sweep_revisits_only_a_texture_the_cpu_wrote)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up || !nvn_texset_layout())
+        return;
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x80000 + hp - 1) / hp * hp, size = 64 * hp, pool = heap + 0x300;
+    uint8_t *m = t_mem();
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    nvn_tex_desc da = { .target = 1, .format = 37, .width = 64, .height = 64, .depth = 1, .levels = 1, .flags = 1u << 4,
+                        .stride = 256, .pool = pool, .offset = 0 };
+    nvn_tex_desc db = da;
+    db.offset = 16 * hp;
+    CHECK(nvn_tex_layout(&da));
+    CHECK(nvn_tex_layout(&db));
+    const uint64_t ta = heap + 0x400, tb = heap + 0x500;
+    CHECK(nvn_texture_record(ta, &da, NULL));
+    CHECK(nvn_texture_record(tb, &db, NULL));
+    static nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    r.st = &st;
+    nvn_texset_sweep_dirty_force(1);
+    c->x[3] = 0;
+    c->x[1] = 61;
+    c->x[2] = ta;
+    nvnh_nvnTexturePoolRegisterTexture(c, m);
+    c->x[1] = 62;
+    c->x[2] = tb;
+    nvnh_nvnTexturePoolRegisterTexture(c, m);
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    CHECK(nvn_vk_flush(&r));
+    uint64_t v0, s0, d0, v1, s1, d1;
+    /* A present later, nothing written: both are skipped. */
+    g.presents++;
+    nvn_texset_sweep_counts(&v0, &s0, &d0);
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    nvn_texset_sweep_counts(&v1, &s1, &d1);
+    CHECK_EQ(v1 - v0, 0u);
+    CHECK(s1 - s0 >= 2);
+    /* The CPU writes the first texture's storage: it alone is visited, the other still skipped. */
+    m[at + 100] ^= 0x5a;
+    g.presents++;
+    nvn_texset_sweep_counts(&v0, &s0, &d0);
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    nvn_texset_sweep_counts(&v1, &s1, &d1);
+    CHECK_EQ(v1 - v0, 1u);
+    CHECK(s1 - s0 >= 1);
+    /* Check mode visits the skipped one too and finds it unchanged. */
+    nvn_texset_sweep_dirty_force(2);
+    g.presents++;
+    nvn_texset_sweep_counts(&v0, &s0, &d0);
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    nvn_texset_sweep_counts(&v1, &s1, &d1);
+    CHECK(v1 - v0 >= 2);
+    CHECK_EQ(d1, d0);
+    nvn_texset_sweep_dirty_force(0);
+    CHECK(nvn_vk_flush(&r));
+}
+
 TEST(nvn_mirror_reads_back_only_the_pages_a_program_marks)
 {
     rl_ctx *c = t_boot(NULL);
@@ -1573,6 +1639,17 @@ TEST(nvn_a_present_returns_at_once_and_a_texture_waits_until_one_is_free)
     CHECK(nvn_pace_check() == 0);
 }
 
+TEST(nvn_a_present_is_stamped_done_when_the_gpu_finished_it_not_when_an_acquire_asks)
+{
+    int64_t off = nvn_pace_reap_check(0), on = nvn_pace_reap_check(1);
+    if (off == INT64_MIN)
+        return;
+    /* Off: the reaper starts toward the value only at the ask and stamps the ask's time. On: it was waiting since the
+     * present and stamped the finish, 30 ms before the ask (the margin only has to cover the reaper's wake-up). */
+    CHECK(off >= 0);
+    CHECK(on < -20000000ll);
+}
+
 TEST(nvn_placed_pool_gpu_writes_reach_the_write_watches_over_them)
 {
     rl_ctx *c = t_boot(NULL);
@@ -1639,17 +1716,6 @@ TEST(nvn_imported_pool_gpu_writes_reach_the_write_watches_over_them)
         printf("  skipped: the host device did not import the pool\n");
         CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool, 0, 0, 0), RET);
         rl_settings_set("nvn.memory", "auto");
-TEST(nvn_a_present_is_stamped_done_when_the_gpu_finished_it_not_when_an_acquire_asks)
-{
-    int64_t off = nvn_pace_reap_check(0), on = nvn_pace_reap_check(1);
-    if (off == INT64_MIN)
-        return;
-    /* Off: the reaper starts toward the value only at the ask and stamps the ask's time. On: it was waiting since the
-     * present and stamped the finish, 30 ms before the ask (the margin only has to cover the reaper's wake-up). */
-    CHECK(off >= 0);
-    CHECK(on < -20000000ll);
-}
-
         return;
     }
     nvn_watch w, other;
