@@ -164,6 +164,23 @@ TEST(nvn1_a_program_without_a_code_header_is_the_code_its_walk_reaches)
     CHECK(!nvn_v1_program(m, p, &start, &len));
 }
 
+TEST(nvn1_a_views_default_1d_target_asks_for_nothing)
+{
+    nvn_view v = { .has_target = true, .target = 0 };
+    nvn_view_settle_target(1, &v);
+    CHECK(!v.has_target);
+    v = (nvn_view){ .has_target = true, .target = 0x47616d61 };
+    nvn_view_settle_target(1, &v);
+    CHECK(!v.has_target);
+    /* A target that names another dimension is a request, and so is any target of NVN2. */
+    v = (nvn_view){ .has_target = true, .target = 4 };
+    nvn_view_settle_target(1, &v);
+    CHECK(v.has_target);
+    v = (nvn_view){ .has_target = true, .target = 0 };
+    nvn_view_settle_target(2, &v);
+    CHECK(v.has_target);
+}
+
 TEST(nvn1_programs_follow_pushes_and_conditional_ends)
 {
     rl_ctx *c = t_boot(NULL);
