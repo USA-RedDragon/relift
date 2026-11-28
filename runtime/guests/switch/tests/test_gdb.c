@@ -357,6 +357,49 @@ TEST(gdb_server_stops_at_a_breakpoint_and_a_watchpoint)
     CHECK_EQ(rl_ld64(m, s.heap + 0x40), 0x5555u);
 }
 
+/**
+ * @brief debug.trace_fn alone (no debugger port): a function named by its address is logged on every entry, runs
+ * normally, and a function the globs do not name is not logged.
+ */
+TEST(trace_fn_logs_each_entry_of_a_function_named_by_address)
+{
+    rl_ctx *c = t_boot(NULL);
+    static rl_fn_info info[1];
+    info[0] = (rl_fn_info){ .guest_addr = 0x8001000, .fn_addr = 0x8001000, .guest_size = 4, .fn = fake_lifted,
+                            .host_sym = "fake_lifted", .guest_name = NULL };
+    static rl_fn_map map = { RL_FN_MAP_VERSION, 1, info, "main", "main-0", 0x8000000, NULL, NULL };
+    const rl_fn_map *maps[] = { &map };
+    CHECK_EQ(rl_fn_maps_register(maps, 1), 0);
+    CHECK_EQ(rl_settings_set("debug.trace_fn", "fn_00001000"), RL_SETTING_OK);
+    char path[] = "/tmp/rl_trace_fn_XXXXXX";
+    int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    fflush(stderr);
+    int saved = dup(2);
+    dup2(fd, 2);
+    CHECK(rl_gdb_start(rl_arm64_gdb(), hos_gdb_guest()));
+    uint8_t *m = t_mem();
+    c->x[0] = 0xabc;
+    c->x[5] = 0;
+    uint64_t (*volatile call)(rl_ctx *, uint8_t *) = fake_lifted;
+    for (int i = 0; i < 3; i++)
+        call(c, m);
+    fflush(stderr);
+    dup2(saved, 2);
+    close(saved);
+    rl_fn_maps_reset();
+    CHECK_EQ(c->x[5], 3u);
+    char text[4096] = "";
+    ssize_t n = pread(fd, text, sizeof text - 1, 0);
+    CHECK(n > 0);
+    close(fd);
+    unlink(path);
+    int lines = 0;
+    for (const char *p = text; (p = strstr(p, "main+0x1000 fake_lifted (abc,")); p++)
+        lines++;
+    CHECK_EQ(lines, 3);
+}
+
 /** @brief fake_lifted under a name the assembly below can branch to. */
 uint64_t rl_test_branch_target(rl_ctx *c, uint8_t *mem);
 uint64_t rl_test_branch_target(rl_ctx *c, uint8_t *mem) { return fake_lifted(c, mem); }

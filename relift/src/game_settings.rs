@@ -302,6 +302,13 @@ pub fn runtime_settings() -> Vec<Setting> {
             },
         ),
         s(
+            "debug.trace_fn",
+            "Trace function calls (debugging)",
+            "Debugging, in a development build: comma separated globs of the lifted functions whose entry is logged (`trace` lines with the function and the first three argument registers). A glob is tried against the host symbol, the guest name, module+0x<offset> and fn_<8 hex digits> of the offset, so a stripped game's functions are named by address, as fn_008[0-3]* or tenpex+0x824e*. Empty: off",
+            Value::String(String::new()),
+            SettingKind::String,
+        ),
+        s(
             "debug.gdb_wait",
             "Wait for the debugger",
             "With debug.gdb set, the game starts only once a debugger attached and continued",

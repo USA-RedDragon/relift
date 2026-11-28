@@ -75,9 +75,17 @@ fn main() -> ExitCode {
         Command::Run {
             target,
             trace_os,
+            trace,
             args,
             ..
-        } => match relift::build::run_run(&settings, target.as_deref(), *trace_os, args, &mut ui) {
+        } => match relift::build::run_run(
+            &settings,
+            target.as_deref(),
+            *trace_os,
+            trace,
+            args,
+            &mut ui,
+        ) {
             Ok(code) => return ExitCode::from(u8::try_from(code).unwrap_or(1)),
             Err(e) => Err(e),
         },

@@ -180,6 +180,87 @@ bool rl_fn_find_guest(uint64_t a, rl_fn_hit *out)
     return false;
 }
 
+/** @brief Whether the set at p (just after its `[`) holds ch; *end is set past the closing `]`. False end: no `]`. */
+static bool glob_set(const char *p, char ch, const char **end)
+{
+    bool not = *p == '!' || *p == '^';
+    p += not;
+    bool hit = false, first = true;
+    for (; *p && (*p != ']' || first); first = false) {
+        char lo = *p++;
+        char hi = lo;
+        if (*p == '-' && p[1] && p[1] != ']') {
+            hi = p[1];
+            p += 2;
+        }
+        hit |= ch >= lo && ch <= hi;
+    }
+    *end = *p == ']' ? p + 1 : NULL;
+    return hit != not;
+}
+
+bool rl_fn_glob(const char *pat, const char *s)
+{
+    for (; *pat; pat++, s++) {
+        if (*pat == '*') {
+            while (pat[1] == '*')
+                pat++;
+            for (const char *t = s;; t++) {
+                if (rl_fn_glob(pat + 1, t))
+                    return true;
+                if (!*t)
+                    return false;
+            }
+        }
+        if (!*s)
+            return false;
+        if (*pat == '[') {
+            const char *end;
+            bool in = glob_set(pat + 1, *s, &end);
+            if (!end) {
+                if (*s != '[')
+                    return false;
+            } else {
+                if (!in)
+                    return false;
+                pat = end - 1;
+            }
+        } else if (*pat != '?' && *pat != *s) {
+            return false;
+        }
+    }
+    return !*s;
+}
+
+bool rl_fn_matches(const rl_fn_map *m, const rl_fn_info *f, const char *pats)
+{
+    char by_off[160], by_fn[40];
+    uint64_t off = f->fn_addr - m->module_base;
+    snprintf(by_off, sizeof by_off, "%s+0x%llx", m->module ? m->module : "?", (unsigned long long)off);
+    snprintf(by_fn, sizeof by_fn, "fn_%08llx", (unsigned long long)off);
+    while (*pats) {
+        const char *e = strchr(pats, ',');
+        size_t n = e ? (size_t)(e - pats) : strlen(pats);
+        char one[200];
+        if (n && n < sizeof one) {
+            memcpy(one, pats, n);
+            one[n] = 0;
+            if ((f->host_sym && rl_fn_glob(one, f->host_sym)) || (f->guest_name && rl_fn_glob(one, f->guest_name)) ||
+                rl_fn_glob(one, by_off) || rl_fn_glob(one, by_fn))
+                return true;
+        }
+        pats += n + (e != NULL);
+    }
+    return false;
+}
+
+void rl_fn_maps_each(void (*cb)(const rl_fn_map *m, const rl_fn_info *f, void *arg), void *arg)
+{
+    for (uint32_t k = 0; k < g_map_count; k++)
+        for (uint32_t i = 0; i < g_maps[k]->count; i++)
+            cb(g_maps[k], &g_maps[k]->fns[i], arg);
+}
+
 void rl_crash_set_space(const uint8_t *base, uintptr_t lo, uint64_t len)
 {
     g_base = base;

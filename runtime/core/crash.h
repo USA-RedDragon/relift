@@ -50,6 +50,21 @@ RL_RUNTIME_API bool rl_fn_find_host(uintptr_t pc, rl_fn_hit *out);
 RL_RUNTIME_API bool rl_fn_find_guest(uint64_t a, rl_fn_hit *out);
 
 /**
+ * @brief Whether s matches the glob pat: `*` any run, `?` one character, `[abc]` and `[a-f]` one of a set (`[!..]`
+ * or `[^..]` not one of it), anything else itself.
+ */
+RL_RUNTIME_API bool rl_fn_glob(const char *pat, const char *s);
+/**
+ * @brief Whether function f of map m matches one of the comma separated globs in pats. A glob is tried against the
+ * host symbol, the readable guest name, `module+0x<offset>` (the function's entry minus the module's load address, in
+ * lowercase hex without padding) and `fn_<8 hex digits>` of that offset, so a stripped game's functions can be named
+ * by address.
+ */
+RL_RUNTIME_API bool rl_fn_matches(const rl_fn_map *m, const rl_fn_info *f, const char *pats);
+/** @brief Calls cb for every function of every registered map, in registration order. */
+RL_RUNTIME_API void rl_fn_maps_each(void (*cb)(const rl_fn_map *m, const rl_fn_info *f, void *arg), void *arg);
+
+/**
  * @brief Tells reports where guest memory is: base is guest address 0, and
  * [lo, lo + len) is the host reservation including its guards.
  */

@@ -143,12 +143,8 @@ static inline void rl_gdb_point_at(rl_ctx *c, uint64_t pc)
         rl_gdb_park_at(c, pc);
 }
 #else
-static inline bool rl_gdb_start(const rl_gdb_cpu *cpu, const rl_gdb_guest *guest)
-{
-    (void)cpu;
-    (void)guest;
-    return false;
-}
+/** @brief Without the stub nothing listens or traces; says so on the log when debug.gdb or debug.trace_fn asks. */
+RL_RUNTIME_API bool rl_gdb_start(const rl_gdb_cpu *cpu, const rl_gdb_guest *guest);
 static inline void rl_gdb_point(rl_ctx *c, bool exact)
 {
     (void)c;

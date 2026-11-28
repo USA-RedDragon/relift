@@ -163,3 +163,45 @@ TEST(fnmap_registrations_merge_into_one_host_order_and_a_bad_map_changes_nothing
     CHECK(!rl_fn_find_guest(0x9000, &h));
     CHECK(rl_fn_find_guest(0x4300, &h));
 }
+
+TEST(fnmap_globs)
+{
+    CHECK(rl_fn_glob("fn_008[0-3]*", "fn_00824ea0"));
+    CHECK(!rl_fn_glob("fn_008[0-3]*", "fn_00844ea0"));
+    CHECK(rl_fn_glob("a?c", "abc"));
+    CHECK(!rl_fn_glob("a?c", "ac"));
+    CHECK(rl_fn_glob("*", ""));
+    CHECK(rl_fn_glob("[!x]y", "ay"));
+    CHECK(!rl_fn_glob("[!x]y", "xy"));
+    CHECK(rl_fn_glob("a[", "a["));
+}
+
+TEST(fnmap_patterns_name_a_stripped_function_by_address)
+{
+    setup(NULL, NULL);
+    /* g_info[1] has no readable name: the host symbol is all a stripped game has. */
+    CHECK(rl_fn_matches(&g_m, &g_info[1], "fn_00000020"));
+    CHECK(rl_fn_matches(&g_m, &g_info[1], "m+0x20"));
+    CHECK(rl_fn_matches(&g_m, &g_info[1], "x,m+0x2*,y"));
+    CHECK(rl_fn_matches(&g_m, &g_info[1], "*1b*"));
+    CHECK(!rl_fn_matches(&g_m, &g_info[1], "fn_00000000"));
+    CHECK(rl_fn_matches(&g_m, &g_info[0], "guest::m::a*"));
+    CHECK(!rl_fn_matches(&g_m, &g_info[0], ""));
+}
+
+static void count_cb(const rl_fn_map *m, const rl_fn_info *f, void *arg)
+{
+    (void)m;
+    (void)f;
+    ++*(int *)arg;
+}
+
+TEST(fnmap_each_visits_every_function)
+{
+    setup(NULL, NULL);
+    const rl_fn_map *l[] = { &g_m };
+    CHECK_EQ(rl_fn_maps_register(l, 1), 0);
+    int n = 0;
+    rl_fn_maps_each(count_cb, &n);
+    CHECK_EQ(n, 2);
+}
