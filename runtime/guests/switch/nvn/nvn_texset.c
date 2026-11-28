@@ -203,6 +203,8 @@ static struct {
     uint64_t visited, skipped, diffs;
     /** @brief Sweeps that marked every id, replaced objects marked, and visits of ids clean but for their refresh. */
     uint64_t all_marks, rep_marks, not_quiet;
+    /** @brief Ids newly marked, by cause: a write of their slot, a registration, a replaced object. */
+    uint64_t by_slot, by_reg, by_rep;
     /** @brief Check mode: ids a guest thread registered after a sync took the pending ids, until a sync takes them,
      * and how many binds read one of them before that (a real miss) or were overflowed. */
     uint32_t late[256], nlate;
@@ -242,6 +244,8 @@ void nvn_texset_sweep_dirty_force(int on) { sweep_dirty_cache = on; }
 
 void nvn_texset_note_replaced(uint64_t addr)
 {
+    if (nvn_tex_snapshot_on())
+        return;
     pthread_mutex_lock(&sd.mu);
     if (sd.nreplaced < 256)
         sd.replaced[sd.nreplaced++] = addr;
@@ -279,14 +283,18 @@ static void sweep_mark(void)
     sd.rep_marks += n;
     for (uint32_t k = 0; k < n; k++)
         for (uint32_t i = 0; i < t.nsynced; i++)
-            if (t.tex_guest[t.synced[i]] == rep[k])
+            if (t.tex_guest[t.synced[i]] == rep[k]) {
+                sd.by_rep += !sd.dirty[t.synced[i]];
                 sd.dirty[t.synced[i]] = 1;
+            }
 }
 
 static void slot_touch(uint32_t sl)
 {
-    if (sd.dirty && sl < t.ntex)
+    if (sd.dirty && sl < t.ntex) {
+        sd.by_slot += !sd.dirty[sl];
         sd.dirty[sl] = 1;
+    }
     if (t.ring_n && sl >= t.ring_lo && sl < t.ring_lo + t.ring_n &&
         nvn_flag("RELIFT_NVN_TEXSET_PINNED_GEN", &pinned_gen_on, &pinned_gen_ab))
         return;
@@ -1089,7 +1097,8 @@ void nvn_texset_image_gone(const vimg *v)
 
 void nvn_texset_texture_gone(uint64_t tex)
 {
-    if (!t.ok)
+    /* with registration snapshots a slot holds what its id was registered as, which a finalize does not change */
+    if (!t.ok || nvn_tex_snapshot_on())
         return;
     nvn_lock();
     for (uint32_t ts = 0; ts < t.ntex; ts++)
@@ -1233,11 +1242,25 @@ static void id_note(uint32_t id, uint64_t vg, uint64_t tex, const uint8_t view[1
  * pool_live answers for the registered textures the set keeps in their slots (one without storage is reported and reads
  * zeros); storage_live for one a program binds.
  */
+/** @brief Check mode of RELIFT_NVN_REG_SNAPSHOT: binds whose snapshot differs from the live texture object. */
+static uint64_t snap_binds, snap_differ;
+
+/**
+ * @brief The description texture id samples: as registered with RELIFT_NVN_REG_SNAPSHOT (when known then), else the
+ * live object at tex.
+ */
+static bool id_desc(uint32_t id, uint64_t tex, nvn_tex_desc *d)
+{
+    if (nvn_tex_snapshot_on() && nvn_tex_registered_desc(id, d))
+        return true;
+    return nvn_texture_desc(tex, d);
+}
+
 static bool pool_live(uint32_t id, uint64_t tex)
 {
     nvn_lookups[4]++;
     nvn_tex_desc d;
-    if (!nvn_texture_desc(tex, &d))
+    if (!id_desc(id, tex, &d))
         return false;
     if (nvn_tex_storage(&d))
         return true;
@@ -1256,7 +1279,7 @@ static bool pool_live(uint32_t id, uint64_t tex)
 static int storage_live(replay *r, uint32_t id, uint64_t tex, bool *live)
 {
     nvn_tex_desc d;
-    *live = nvn_texture_desc(tex, &d) && nvn_tex_storage(&d);
+    *live = id_desc(id, tex, &d) && nvn_tex_storage(&d);
     if (*live || !d.storage)
         return RL_OK;
     return nvn_vk_stop(r,
@@ -1305,7 +1328,22 @@ static int bind_texture_slot(replay *r, uint32_t handle, uint32_t *kind, uint32_
     uint64_t was_used = sl == UINT32_MAX ? 0 : t.tex_epoch[sl];
     t.last_was = was_used;
     view[16] = has_view;
-    vimg *v = nvn_vk_image(r, tex);
+    nvn_tex_desc snap;
+    int snap_mode = nvn_tex_snapshot_on();
+    bool by_snap = snap_mode && nvn_tex_registered_desc(id, &snap);
+    if (by_snap && snap_mode == 2) {
+        nvn_tex_desc live;
+        snap_binds++;
+        if (!nvn_texture_desc(tex, &live) || memcmp(&live, &snap, sizeof snap)) {
+            if (snap_differ++ < 20)
+                rl_log(RL_LOG_INFO, "nvn",
+                       "registration snapshot: id %u (texture 0x%llx) is bound while the object no longer describes "
+                       "what was registered (storage 0x%llx format %u %ux%u, now 0x%llx format %u %ux%u)",
+                       id, (unsigned long long)tex, (unsigned long long)snap.storage, snap.format, snap.width,
+                       snap.height, (unsigned long long)live.storage, live.format, live.width, live.height);
+        }
+    }
+    vimg *v = by_snap ? nvn_vk_image_desc(r, &snap, tex) : nvn_vk_image(r, tex);
     if (!v)
         return RL_PENDING;
     nvn_vk_reading(v);
@@ -1482,7 +1520,7 @@ static int resident_ok(replay *r, uint32_t id, uint64_t tex, const uint8_t *view
 {
     *ok = true;
     nvn_tex_desc d;
-    if (nvn_texture_desc(tex, &d) && !nvn_vk_can_image(&d)) {
+    if (id_desc(id, tex, &d) && !nvn_vk_can_image(&d)) {
         *ok = false;
         (void)rl_report_unknown(0x4e564e4e4f494d47ull ^ id, "nvn",
                                 "texture id %u is registered with format %u, target %u, %u samples, which the layer "
@@ -1672,16 +1710,23 @@ void nvn_texset_phase_report(double draws)
 {
     if (rsp.on <= 0 || draws <= 0)
         return;
-    static uint64_t v0, s0, a0, m0, r0;
+    static uint64_t v0, s0, a0, m0, r0, bs0, br0, bp0;
     double ns = rsp.sweeps ? (double)rsp.sweeps : 1.0;
     rl_log(RL_LOG_INFO, "nvn",
            "registered sync parts per draw: pending %.0f, sweep %.0f, alias syncs %.0f instructions; %.1f sweeps of %.0f "
            "ids each; per sweep: %.0f visited, %.0f skipped as clean, %.2f marked all, %.0f replaced objects, %.0f with no "
-           "quiet refresh",
+           "quiet refresh; ids newly marked by a slot write %.0f, a registration %.0f, a replaced object %.0f",
            (double)rsp.ins[0] / draws, (double)rsp.ins[1] / draws, (double)rsp.ins[2] / draws, (double)rsp.sweeps,
            rsp.sweeps ? (double)rsp.ids / (double)rsp.sweeps : 0.0, (double)(sd.visited - v0) / ns,
            (double)(sd.skipped - s0) / ns, (double)(sd.all_marks - a0) / ns, (double)(sd.rep_marks - m0) / ns,
-           (double)(sd.not_quiet - r0) / ns);
+           (double)(sd.not_quiet - r0) / ns, (double)(sd.by_slot - bs0) / ns, (double)(sd.by_reg - br0) / ns,
+           (double)(sd.by_rep - bp0) / ns);
+    bs0 = sd.by_slot;
+    br0 = sd.by_reg;
+    bp0 = sd.by_rep;
+    if (nvn_tex_snapshot_on() == 2)
+        rl_log(RL_LOG_INFO, "nvn", "registration snapshot check: %llu binds by snapshot, %llu of them differ from the live object",
+               (unsigned long long)snap_binds, (unsigned long long)snap_differ);
     v0 = sd.visited;
     s0 = sd.skipped;
     a0 = sd.all_marks;
@@ -1713,8 +1758,10 @@ static int sync_registered_body(replay *r)
     t.sync_frame = g.presents + 1;
     while ((n = nvn_tex_pending(false, ids, 256)) != 0)
         for (uint32_t i = 0; i < n; i++) {
-            if (sd.dirty && ids[i] < t.ntex)
+            if (sd.dirty && ids[i] < t.ntex) {
+                sd.by_reg += !sd.dirty[ids[i]];
                 sd.dirty[ids[i]] = 1;
+            }
             if (sd.nlate)
                 sweep_late_taken(ids[i]);
             uint8_t view[17];
