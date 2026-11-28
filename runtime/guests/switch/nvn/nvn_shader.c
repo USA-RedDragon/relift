@@ -610,6 +610,92 @@ static bool program_span(const uint8_t *mem, uint64_t code, uint64_t *start, uin
     return *len != 0;
 }
 
+/** @brief The bytes of constant bank 1 a key covers when its program has a BRX (the first of them; see nvn_prog.c). */
+#define BANK_WINDOW 0x100u
+#define BANK_TAG "RLBANK01"
+
+static struct {
+    pthread_mutex_t mu;
+    struct {
+        uint64_t code, bank;
+    } *v;
+    uint32_t n, cap;
+} g_banks = { PTHREAD_MUTEX_INITIALIZER, NULL, 0, 0 };
+
+void nvn_shader_bank_note(uint64_t code, uint64_t bank)
+{
+    pthread_mutex_lock(&g_banks.mu);
+    uint32_t i = 0;
+    while (i < g_banks.n && g_banks.v[i].code != code)
+        i++;
+    if (i == g_banks.n && g_banks.n == g_banks.cap) {
+        uint32_t cap = g_banks.cap ? g_banks.cap * 2 : 64;
+        void *v = realloc(g_banks.v, cap * sizeof *g_banks.v);
+        if (v) {
+            g_banks.v = v;
+            g_banks.cap = cap;
+        }
+    }
+    if (i < g_banks.cap) {
+        g_banks.v[i].code = code;
+        g_banks.v[i].bank = bank;
+        if (i == g_banks.n)
+            g_banks.n++;
+    }
+    pthread_mutex_unlock(&g_banks.mu);
+}
+
+static uint64_t bank_of_code(uint64_t code)
+{
+    uint64_t b = 0;
+    pthread_mutex_lock(&g_banks.mu);
+    for (uint32_t i = 0; i < g_banks.n; i++)
+        if (g_banks.v[i].code == code)
+            b = g_banks.v[i].bank;
+    pthread_mutex_unlock(&g_banks.mu);
+    return b;
+}
+
+/** @brief Whether the Maxwell code of [start, start + len) holds a BRX (the top 12 bits of an instruction are 0xe25). */
+static bool v1_has_brx(const uint8_t *mem, uint64_t start, uint64_t len)
+{
+    uint64_t sph = nvn_v1_sph(mem + start, NULL) ? 0x50 : 0;
+    for (uint64_t at = start + sph; at + 32 <= start + len; at += 32)
+        for (unsigned k = 1; k < 4; k++) {
+            uint64_t w;
+            memcpy(&w, mem + at + 8 * k, 8);
+            if (w >> 52 == 0xe25)
+                return true;
+        }
+    return false;
+}
+
+/**
+ * @brief The bytes a program's key hashes: its span, and for an NVN1 program with a BRX the window of its bank
+ * after it as the build's scan appends it (so a program whose bank differs has another key). *owned is what the
+ * caller frees (or NULL when the bytes are in guest memory).
+ */
+static const uint8_t *key_bytes(const uint8_t *mem, uint64_t code, uint64_t start, uint64_t len, size_t *n,
+                                uint8_t **owned)
+{
+    *owned = NULL;
+    *n = (size_t)len;
+    uint64_t bank;
+    if (nvn_generation() != 1 || !v1_has_brx(mem, start, len) || !(bank = bank_of_code(code)))
+        return mem + start;
+    uint8_t *b = malloc((size_t)len + BANK_WINDOW + 12);
+    if (!b)
+        return mem + start;
+    memcpy(b, mem + start, (size_t)len);
+    memcpy(b + len, mem + bank, BANK_WINDOW);
+    uint32_t w = BANK_WINDOW;
+    memcpy(b + len + BANK_WINDOW, &w, 4);
+    memcpy(b + len + BANK_WINDOW + 4, BANK_TAG, 8);
+    *owned = b;
+    *n = (size_t)len + BANK_WINDOW + 12;
+    return b;
+}
+
 /**
  * @brief A program's key kept by its GPU address, so a draw does not hash the
  * program again: valid while the program's bytes equal the copy kept with it (a
@@ -669,16 +755,20 @@ bool nvn_shader_key(const uint8_t *mem, uint64_t code, char key[65], uint64_t *l
     uint64_t start;
     if (!program_span(mem, code, &start, len))
         return false;
+    uint8_t *owned;
+    size_t n;
+    const uint8_t *bytes = key_bytes(mem, code, start, *len, &n, &owned);
     pthread_mutex_lock(&g_keys.mu);
     key_entry *e = key_find(code);
-    if (e && e->code && e->start == start && e->len == *len && memcmp(e->bytes, mem + start, *len) == 0) {
+    if (e && e->code && e->start == start && e->len == n && memcmp(e->bytes, bytes, n) == 0) {
         memcpy(key, e->key, 65);
         pthread_mutex_unlock(&g_keys.mu);
+        free(owned);
         return true;
     }
-    rl_data_sha256(mem + start, (size_t)*len, key);
+    rl_data_sha256(bytes, n, key);
     bool fresh = !e || !e->code;
-    uint8_t *copy = malloc(*len ? *len : 1);
+    uint8_t *copy = malloc(n ? n : 1);
     if (copy && code && (!fresh || (g_keys.n + 1) * 2 <= g_keys.cap || key_grow())) {
         if (fresh) {
             e = key_find(code);
@@ -686,15 +776,16 @@ bool nvn_shader_key(const uint8_t *mem, uint64_t code, char key[65], uint64_t *l
             g_keys.n++;
         }
         free(e->bytes);
-        memcpy(copy, mem + start, *len);
+        memcpy(copy, bytes, n);
         e->bytes = copy;
         e->start = start;
-        e->len = *len;
+        e->len = n;
         memcpy(e->key, key, 65);
     } else {
         free(copy);
     }
     pthread_mutex_unlock(&g_keys.mu);
+    free(owned);
     return true;
 }
 
@@ -703,10 +794,15 @@ bool nvn_shader_note(const uint8_t *mem, uint64_t code, char key[65])
     uint64_t start, len;
     if (!program_span(mem, code, &start, &len))
         return false;
-    rl_data_sha256(mem + start, (size_t)len, key);
+    uint8_t *owned;
+    size_t n;
+    const uint8_t *bytes = key_bytes(mem, code, start, len, &n, &owned);
+    rl_data_sha256(bytes, n, key);
     const char *record = getenv("RELIFT_NVN_RECORD");
-    if (!record || !*record || spirv_entry(key))
+    if (!record || !*record || spirv_entry(key)) {
+        free(owned);
         return true;
+    }
     const char *dir = nvn_shader_dir();
     char sub[1024], bin[1100];
     snprintf(sub, sizeof sub, "%s/programs", dir);
@@ -716,13 +812,14 @@ bool nvn_shader_note(const uint8_t *mem, uint64_t code, char key[65])
         nvn_mkdirs(sub);
         FILE *f = fopen(bin, "wb");
         if (f) {
-            fwrite(mem + start, 1, (size_t)len, f);
+            fwrite(bytes, 1, n, f);
             fclose(f);
         } else {
             rl_log(RL_LOG_ERROR, "nvn", "cannot write %s: %s", bin, strerror(errno));
         }
     }
     pthread_mutex_unlock(&g_lock);
+    free(owned);
     return true;
 }
 

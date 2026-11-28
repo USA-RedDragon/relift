@@ -186,6 +186,47 @@ TEST(nvn1_a_programs_constant_bank_is_where_its_control_section_says)
     CHECK_EQ(k.addr, 0);
 }
 
+TEST(nvn1_the_key_of_a_program_with_a_brx_covers_its_bank_window)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t p = t_heap(c, 0x200000);
+    uint8_t *m = t_mem();
+    memset(m + p, 0, 0x2000);
+    rl_nvn_set_driver(&nvn1);
+    rl_st32(m, p, 0x12345678);
+    /* The code: one bundle of MOV, BRX, EXIT, ending in the BRA to itself; the bank is at p + 0x1000. */
+    uint64_t code = p + 0x30;
+    rl_st64(m, code + 8, 0x0100000000070000ull);
+    rl_st64(m, code + 16, 0xe250000000070000ull | 0xf);
+    rl_st64(m, code + 24, maxwell(0xe30, 0));
+    rl_st64(m, code + 40, maxwell(0xe24, -8));
+    uint64_t bank = p + 0x1000;
+    rl_st32(m, bank + 0x80, 0x1518);
+    char plain[65], keyed[65], other[65], again[65];
+    uint64_t len;
+    CHECK(nvn_shader_key(m, p, plain, &len));
+    nvn_shader_bank_note(p, bank);
+    CHECK(nvn_shader_key(m, p, keyed, &len));
+    CHECK(strcmp(plain, keyed) != 0);
+    CHECK(nvn_shader_key(m, p, again, &len));
+    CHECK_EQ(strcmp(keyed, again), 0);
+    /* A bank whose table differs is another program. */
+    rl_st32(m, bank + 0x80, 0x1610);
+    CHECK(nvn_shader_key(m, p, other, &len));
+    CHECK(strcmp(keyed, other) != 0);
+    /* A program with no BRX is keyed by its own bytes whatever bank is noted for it. */
+    uint64_t q = p + 0x400;
+    rl_st32(m, q, 0x12345678);
+    rl_st64(m, q + 0x30 + 8, maxwell(0xe30, 0));
+    rl_st64(m, q + 0x30 + 16, maxwell(0xe24, -8));
+    char a[65], b[65];
+    CHECK(nvn_shader_key(m, q, a, &len));
+    nvn_shader_bank_note(q, bank);
+    CHECK(nvn_shader_key(m, q, b, &len));
+    CHECK_EQ(strcmp(a, b), 0);
+    rl_nvn_set_driver(NULL);
+}
+
 TEST(nvn1_a_views_default_1d_target_asks_for_nothing)
 {
     nvn_view v = { .has_target = true, .target = 0 };

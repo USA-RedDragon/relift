@@ -55,7 +55,10 @@ pub fn carve(b: &[u8]) -> (Vec<Found>, Vec<(usize, ParseError)>) {
                     (Kind::Compute, 0)
                 };
                 let start = at + CODE_HEADER_LEN;
-                let bytes = b[start..start + sph + p.code.len()].to_vec();
+                let mut bytes = b[start..start + sph + p.code.len()].to_vec();
+                if let Some(window) = bank_window(b, at, sph, p.code.len()) {
+                    bytes = relift_gpu_sm53::lower::with_bank(&bytes, window);
+                }
                 found.push(Found {
                     at,
                     kind,
@@ -68,4 +71,25 @@ pub fn carve(b: &[u8]) -> (Vec<Found>, Vec<(usize, ParseError)>) {
         }
     }
     (found, errors)
+}
+
+/// The top 12 bits of a `BRX`.
+const BRX_OP: u64 = 0xe25;
+
+/// The first `BANK_WINDOW` bytes of the constant bank 1 of the program with its code header at `at` in `b`,
+/// when the program has a `BRX` (which jumps through that bank) and the bytes are there. The NVN driver puts the
+/// bank after the program at the next 0x100 from its header (its control section says where; the runtime keys on
+/// the bytes it finds there, so a program for which this rule is wrong is not found loudly, never run wrongly).
+fn bank_window(b: &[u8], at: usize, sph: usize, code_len: usize) -> Option<&[u8]> {
+    let code = b.get(at + CODE_HEADER_LEN + sph..at + CODE_HEADER_LEN + sph + code_len)?;
+    let has_brx = code.chunks_exact(32).any(|c| {
+        (1..4).any(|k| {
+            u64::from_le_bytes(c[8 * k..8 * k + 8].try_into().expect("eight")) >> 52 == BRX_OP
+        })
+    });
+    if !has_brx {
+        return None;
+    }
+    let off = (CODE_HEADER_LEN + sph + code_len).next_multiple_of(0x100);
+    b.get(at + off..at + off + relift_gpu_sm53::lower::BANK_WINDOW)
 }

@@ -355,3 +355,30 @@ fn an_sm53_scan_finds_programs_in_every_container() {
         "the SM86 scan takes no SM53 program"
     );
 }
+
+#[test]
+fn a_program_with_a_brx_carries_the_window_of_the_bank_after_it() {
+    use relift_gpu_sm53::lower::{BANK_WINDOW, split_bank};
+    let brx = 0xe250_0000_0007_000fu64;
+    let mut p = 0x1234_5678u32.to_le_bytes().to_vec();
+    p.resize(0x30, 0);
+    // One bundle: MOV32I, BRX, EXIT; the code is 32 bytes after the header, so the bank is at 0x100 from it.
+    p.extend(0u64.to_le_bytes());
+    for w in [MOV32I, brx, EXIT] {
+        p.extend(w.to_le_bytes());
+    }
+    let code_end = p.len();
+    p.resize(0x100, 0xaa);
+    assert!(code_end <= 0x100);
+    let bank: Vec<u8> = (0..BANK_WINDOW as u32).map(|k| (k % 251) as u8).collect();
+    p.extend(&bank);
+    let (found, _) = maxwell::carve(&p);
+    let got = &found[0].bytes;
+    let (code, window) = split_bank(got);
+    assert_eq!(window, Some(&bank[..]));
+    assert_eq!(code, &p[0x30..code_end]);
+    // Without a BRX the bytes are what they always were.
+    let plain = program(0, 1, 2);
+    let (found, _) = maxwell::carve(&plain);
+    assert_eq!(found[0].bytes, stored(&plain));
+}
