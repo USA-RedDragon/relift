@@ -426,7 +426,18 @@ pub fn row(op: Op, src: Src) -> Row {
             reason: "subroutine call or return: the SM86 translator inlines CALL.REL through a \
                      return address register Maxwell does not have",
         },
-        (Op::Brx | Op::Jmx | Op::Jmp, _) => Row::Stop {
+        (Op::Brx, _) => Row::Exact {
+            to: "BRX",
+            evidence: "Ryujinx's Brx jumps to the address after the instruction plus the offset plus the \
+                       register, which the table of constant bank 1 fills; the SM86 translator's BRX is \
+                       the same jump (a register plus an offset from the next instruction), with the \
+                       cases at Maxwell's addresses (BRX.MAXWELL), taken as for an SM86 BRX: the \
+                       instruction after it and each stretch of code that nothing else reaches, given \
+                       to the nearest BRX before it, with an address outside them ending the invocation. \
+                       A guard, a condition code test, .CA and .LMT stop. The case set is inferred from \
+                       the code, not from the table (see gpus/sm53/README.md)",
+        },
+        (Op::Jmx | Op::Jmp, _) => Row::Stop {
             reason: "indirect jump: its targets are in the program's constant bank 1, which the \
                      scan does not carry",
         },

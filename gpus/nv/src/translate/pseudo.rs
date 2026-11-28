@@ -216,3 +216,16 @@ fn ipa(c: &mut Ctx, i: &Inst) -> Res<()> {
     c.store_reg(d, v);
     Ok(())
 }
+
+/// The modifier of a `BRX` whose selector and offset are in Maxwell's code addresses (bundles of 32 bytes: a
+/// scheduling word, then three instructions of 8), which a Switch 1 program lowers to. The jump is the same one
+/// through a table, with the cases at the guest's own addresses: the jump goes to the address of the instruction after
+/// the `BRX` plus 8 (the next slot, the scheduling word included), plus the offset, plus the register.
+pub const BRX_MAXWELL: &str = "MAXWELL";
+
+/// The byte address of instruction `k` of Maxwell code: bundles of 32 bytes, a scheduling word and then three
+/// instructions of 8 (the lowering keeps instruction `k` at index `k`).
+#[must_use]
+pub fn maxwell_address(k: usize) -> u64 {
+    (k / 3 * 32 + 8 + 8 * (k % 3)) as u64
+}

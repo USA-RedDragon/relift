@@ -457,7 +457,11 @@ pub(crate) fn build(code: &Code) -> Res<Vec<Block>> {
         }
     }
     for i in &code.insts[..end] {
-        if matches!(i.mnemonic, "BRX" | "BRXU") && (i.guard.is_some() || !i.mods.is_empty()) {
+        if matches!(i.mnemonic, "BRX" | "BRXU")
+            && (i.guard.is_some()
+                || !(i.mods.is_empty()
+                    || (i.mnemonic == "BRX" && i.mods == [super::pseudo::BRX_MAXWELL])))
+        {
             return bad(format!("{} form {i}", i.mnemonic));
         }
     }
@@ -557,11 +561,23 @@ pub(crate) fn build(code: &Code) -> Res<Vec<Block>> {
                 } else {
                     Sel::Reg(lf.ra)
                 };
-                let base = (16 * stop as i64 + lf.offset) as u32;
+                let maxwell = last.has(super::pseudo::BRX_MAXWELL);
+                let base = if maxwell {
+                    (super::pseudo::maxwell_address(stop - 1) as i64 + 8 + lf.offset) as u32
+                } else {
+                    (16 * stop as i64 + lf.offset) as u32
+                };
                 let mut cases = Vec::new();
                 for &t in &brx[&(stop - 1)] {
                     let b = ids.get(to(&stack, t), &mut blocks);
-                    cases.push((16 * t as u32, b));
+                    cases.push((
+                        if maxwell {
+                            super::pseudo::maxwell_address(t) as u32
+                        } else {
+                            16 * t as u32
+                        },
+                        b,
+                    ));
                 }
                 term = Some(Term::Switch(sel, base, cases));
                 target = None;

@@ -134,6 +134,7 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
     let r = match (i.op(), i.enc.src) {
         (Op::Nop | Op::Depbar, _) => Ok(inst(i, "NOP")),
         (Op::Bra, _) => bra(i),
+        (Op::Brx, _) => brx(i, f),
         (Op::Exit, _) => exit(i),
         (Op::Kil, _) => kil(i),
         (Op::Ssy | Op::Pbk, _) => push(i, f),
@@ -492,6 +493,27 @@ fn bra(i: &Inst) -> Res {
     };
     let mut p = inst(i, "BRA");
     p.ops.push(target(t));
+    Ok(p)
+}
+
+/// `BRX` Ra, offset: SM86 `BRX.MAXWELL` of the same register and offset. The jump goes to the address after the
+/// `BRX` plus 8, plus the offset, plus the register, as Maxwell code addresses; the translator takes its cases the
+/// way it does for an SM86 `BRX` (the instruction after it and the code nothing else reaches), which the
+/// control-flow pass has already walked into, so the cases' own stacks of reconvergence points are known.
+fn brx(i: &Inst, flow_info: Option<&Flow>) -> Res {
+    if flow_info.is_none_or(|w| !w.brx.contains_key(&flow::index(i.at))) {
+        return Err("BRX outside the control-flow pass");
+    }
+    if f(i, "Ca") != 0 || f(i, "Lmt") != 0 || f(i, "Ccc") != 15 {
+        return Err("BRX with .CA, .LMT or a condition code test");
+    }
+    let mut p = with(
+        inst(i, "BRX"),
+        &[relift_gpu_nv::translate::pseudo::BRX_MAXWELL],
+    );
+    p.fields.ra = f(i, "SrcA") as u8;
+    p.fields.offset = ((f(i, "Imm24") << 40) as i64) >> 40;
+    p.ops.push(reg(f(i, "SrcA")));
     Ok(p)
 }
 

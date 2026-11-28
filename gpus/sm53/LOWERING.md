@@ -40,7 +40,7 @@ handling in `relift_gpu_nv::translate::pseudo`.
 | BPT | stop | | no semantic check yet |
 | BRA | exact | BRA | Ryujinx's Bra branches to the same instruction under the guard; the target keeps its instruction (word k is Maxwell instruction k); a condition code test and .CA, .LMT, .U stop; synthetic programs translate whole (tests/flow.rs) |
 | BRK | exact | BRA | for one thread a pop is a jump to the entry it pops (a BRK unwinds the SSY entries above its PBK, as Ryujinx's decoder does); Ryujinx emits a branch when the pop has one target, and the control-flow pass lowers only those, under the same guard. A pop with more than one target or none and a condition code test stop (tests/flow.rs) |
-| BRX | stop | | indirect jump: its targets are in the program's constant bank 1, which the scan does not carry |
+| BRX | exact | BRX | Ryujinx's Brx jumps to the address after the instruction plus the offset plus the register, which the table of constant bank 1 fills; the SM86 translator's BRX is the same jump (a register plus an offset from the next instruction), with the cases at Maxwell's addresses (BRX.MAXWELL), taken as for an SM86 BRX: the instruction after it and each stretch of code that nothing else reaches, given to the nearest BRX before it, with an address outside them ending the invocation. A guard, a condition code test, .CA and .LMT stop. The case set is inferred from the code, not from the table (see gpus/sm53/README.md) |
 | CAL | stop | | subroutine call or return: the SM86 translator inlines CALL.REL through a return address register Maxwell does not have |
 | CCTL | stop | | no semantic check yet |
 | CCTLL | stop | | no semantic check yet |
@@ -315,4 +315,4 @@ handling in `relift_gpu_nv::translate::pseudo`.
 | XMAD C | pseudo | XMAD | Ryujinx's EmitXmad: the selected 16-bit halves of A and B (HiloA, HiloB; XmadI's Imm16 is B's low half), zero- or sign-extended (ASigned, BSigned), multiplied, shifted left 16 with PSL, plus C by the C mode (whole, CLO, CHI, CBCC adds B << 16, CSFU subtracts the halves' sign bits << 16), with MRG the high half replaced by B's low half; XmadRc takes B from SrcC and C from the constant, without PSL and MRG. The translator's XMAD pseudo-instruction computes the same. .X and .CC stop |
 | XMAD RC | pseudo | XMAD | Ryujinx's EmitXmad: the selected 16-bit halves of A and B (HiloA, HiloB; XmadI's Imm16 is B's low half), zero- or sign-extended (ASigned, BSigned), multiplied, shifted left 16 with PSL, plus C by the C mode (whole, CLO, CHI, CBCC adds B << 16, CSFU subtracts the halves' sign bits << 16), with MRG the high half replaced by B's low half; XmadRc takes B from SrcC and C from the constant, without PSL and MRG. The translator's XMAD pseudo-instruction computes the same. .X and .CC stop |
 
-293 forms: 84 exact, 5 exact and pseudo, 7 pseudo, 197 stop.
+293 forms: 85 exact, 5 exact and pseudo, 7 pseudo, 196 stop.
