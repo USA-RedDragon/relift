@@ -1228,6 +1228,8 @@ void nvn_vk_image_drop(vimg *v);
 /** @brief Whether the layer can make a host image of the texture d describes (its format, target and samples). */
 bool nvn_vk_can_image(const nvn_tex_desc *d);
 vimg *nvn_vk_image(replay *r, uint64_t tex);
+/** @brief The host image of the texture described by d (texture tex names it in messages), as nvn_vk_image. */
+vimg *nvn_vk_image_desc(replay *r, const nvn_tex_desc *d, uint64_t tex);
 /** @brief Refills v from its storage when the CPU may have changed the bytes (nvn_vk.c); false when the refill fails. */
 /**
  * @brief Brings up to date, by an image copy, the images the texture set keeps for every registered texture

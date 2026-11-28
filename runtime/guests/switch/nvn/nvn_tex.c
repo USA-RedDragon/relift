@@ -841,6 +841,9 @@ static struct {
     uint64_t *tex, *sampler;
     uint8_t (*view)[17];
     bool *image;
+    /** @brief The texture's description as it was when the id was registered (has_desc), RELIFT_NVN_REG_SNAPSHOT. */
+    nvn_tex_desc *desc;
+    bool *has_desc;
     uint32_t ntex, nsampler;
     /** @brief Ids registered since the replay last took them (texture, sampler), one entry per registration. */
     uint32_t *pending[2], npending[2], cappending[2];
@@ -876,7 +879,13 @@ static bool tex_room(uint32_t id)
     bool *im = grow(reg.image, sizeof *im, reg.ntex, cap);
     if (im)
         reg.image = im;
-    if (!t || !v || !im)
+    nvn_tex_desc *dd = grow(reg.desc, sizeof *dd, reg.ntex, cap);
+    if (dd)
+        reg.desc = dd;
+    bool *hd = grow(reg.has_desc, sizeof *hd, reg.ntex, cap);
+    if (hd)
+        reg.has_desc = hd;
+    if (!t || !v || !im || !dd || !hd)
         return false;
     reg.ntex = cap;
     return true;
@@ -920,9 +929,30 @@ bool nvn_tex_is_pending(uint32_t id)
     return got;
 }
 
+static int snap_on = -1;
+static int8_t snap_ab = -1;
+
+int nvn_tex_snapshot_on(void) { return nvn_flag("RELIFT_NVN_REG_SNAPSHOT", &snap_on, &snap_ab); }
+
+void nvn_tex_snapshot_force(int on) { snap_on = on; }
+
+bool nvn_tex_registered_desc(uint32_t id, nvn_tex_desc *out)
+{
+    pthread_mutex_lock(&reg_lock);
+    bool got = id < reg.ntex && reg.tex[id] && reg.has_desc[id];
+    if (got)
+        *out = reg.desc[id];
+    pthread_mutex_unlock(&reg_lock);
+    return got;
+}
+
 static uint64_t register_texture(rl_ctx *c, uint8_t *mem, bool image)
 {
     uint32_t id = (uint32_t)c->x[1];
+    /* the console's register copies the texture's descriptor into the pool entry: a later finalize or initialize of
+     * the NVNtexture leaves what the id samples alone (taken before the registry lock: the object table has its own) */
+    nvn_tex_desc snap;
+    bool has_snap = nvn_texture_desc(c->x[2], &snap);
     pthread_mutex_lock(&reg_lock);
     if (!tex_room(id)) {
         pthread_mutex_unlock(&reg_lock);
@@ -938,9 +968,14 @@ static uint64_t register_texture(rl_ctx *c, uint8_t *mem, bool image)
         nvn_valid_causes[5]++;
     if (!same || !nvn_gen_cuts_on())
         nvn_valid_touch_by(0);
+    if (has_snap && reg.has_desc[id] && memcmp(&reg.desc[id], &snap, sizeof snap))
+        same = false;
     reg.tex[id] = c->x[2];
     memcpy(reg.view[id], view, sizeof view);
     reg.image[id] = image;
+    reg.has_desc[id] = has_snap;
+    if (has_snap)
+        reg.desc[id] = snap;
     note_pending(0, id);
     pthread_mutex_unlock(&reg_lock);
     if (nvn_pool_log_on()) {

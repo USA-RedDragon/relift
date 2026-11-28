@@ -1959,3 +1959,74 @@ TEST(nvn_gpu_memory_report_names_each_binding_its_pool_and_where_it_lives)
     rl_gpumem_reset();
     nvn_gpuprof_reset();
 }
+
+TEST(nvn_a_registered_id_samples_the_texture_as_registered_until_it_is_registered_again)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up || !nvn_texset_layout())
+        return;
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x80000 + hp - 1) / hp * hp, size = 64 * hp, pool = heap + 0x300;
+    uint8_t *m = t_mem();
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    nvn_tex_desc da = { .target = 1, .format = 37, .width = 64, .height = 64, .depth = 1, .levels = 1, .flags = 1u << 4,
+                        .stride = 256, .pool = pool, .offset = 0 };
+    nvn_tex_desc db = da;
+    db.offset = 16 * hp;
+    CHECK(nvn_tex_layout(&da));
+    CHECK(nvn_tex_layout(&db));
+    const uint64_t tx = heap + 0x600;
+    static nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    r.st = &st;
+    nvn_tex_snapshot_force(1);
+    nvn_texset_sweep_dirty_force(1);
+    CHECK(nvn_texture_record(tx, &da, NULL));
+    c->x[3] = 0;
+    c->x[1] = 71;
+    c->x[2] = tx;
+    nvnh_nvnTexturePoolRegisterTexture(c, m);
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    uint32_t kind, dim, slot;
+    CHECK_EQ(nvn_texset_bind(&r, 71, &kind, &dim, &slot), RL_OK);
+    vimg *a = nvn_texset_slot_image(slot);
+    CHECK(a != NULL);
+    CHECK_EQ(a->storage, nvn_tex_storage(&da));
+    /* The game finalizes the object and initializes it again over other storage, without registering id 71 again:
+     * the console's pool entry still describes the first storage, so the id still samples it. */
+    c->x[0] = tx;
+    nvnh_nvnTextureFinalize(c, m);
+    CHECK(nvn_texture_record(tx, &db, NULL));
+    g.presents++;
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    CHECK_EQ(nvn_texset_bind(&r, 71, &kind, &dim, &slot), RL_OK);
+    CHECK(nvn_texset_slot_image(slot) == a);
+    /* Its contents still follow the memory: a CPU write of the first storage reaches the id's image. */
+    uint64_t up0 = nvn_vk_uploads();
+    m[at + 100] ^= 0x5a;
+    g.presents++;
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    CHECK_EQ(nvn_texset_bind(&r, 71, &kind, &dim, &slot), RL_OK);
+    CHECK(nvn_texset_slot_image(slot) == a);
+    CHECK(nvn_vk_uploads() > up0);
+    /* Registering the id again takes the object as it is now. */
+    c->x[3] = 0;
+    c->x[1] = 71;
+    c->x[2] = tx;
+    nvnh_nvnTexturePoolRegisterTexture(c, m);
+    g.presents++;
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    CHECK_EQ(nvn_texset_bind(&r, 71, &kind, &dim, &slot), RL_OK);
+    CHECK(nvn_texset_slot_image(slot) != NULL);
+    CHECK_EQ(nvn_texset_slot_image(slot)->storage, nvn_tex_storage(&db));
+    CHECK(nvn_vk_flush(&r));
+    nvn_tex_snapshot_force(-1);
+    nvn_texset_sweep_dirty_force(-1);
+}

@@ -435,6 +435,16 @@ bool nvn_sampler_registered(uint32_t id, uint8_t out[128]);
  * first, one entry per registration; returns how many.
  */
 uint32_t nvn_tex_pending(bool sampler, uint32_t *ids, uint32_t max);
+/**
+ * @brief RELIFT_NVN_REG_SNAPSHOT (1 on, "check" 2): a registered id samples the texture as it was described when it was
+ * registered, as the console's pool entry holds a copy of the descriptor; a later finalize or initialize of the
+ * NVNtexture changes nothing the id reads until it is registered again.
+ */
+int nvn_tex_snapshot_on(void);
+/** @brief Sets RELIFT_NVN_REG_SNAPSHOT as if read from the environment, for tests. */
+void nvn_tex_snapshot_force(int on);
+/** @brief The description of texture id as it was registered; false when not registered or not known then. */
+bool nvn_tex_registered_desc(uint32_t id, nvn_tex_desc *out);
 /** @brief Whether texture id was registered since the replay last took the pending ids (a scan: check modes only). */
 bool nvn_tex_is_pending(uint32_t id);
 
