@@ -281,6 +281,9 @@ pub struct Context<'a> {
     /// The saved and restored FP environments ([`fenv`]), when the build
     /// turned that rule on.
     pub env: Option<&'a fenv::EnvCx<'a>>,
+    /// The landing pads that serve the call at an address: where an
+    /// exception thrown through that call enters the function.
+    pub pads: &'a dyn Fn(u64) -> Vec<u64>,
 }
 
 fn sext(v: u128, w: relift_ir::Width) -> u128 {
@@ -531,6 +534,8 @@ pub fn summarize(
     }
     let mut insts = Vec::with_capacity(f.insts.len());
     let mut foreign = BTreeSet::new();
+    // By landing pad: the calls it serves.
+    let mut thrown: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
     // The write of a read-modify-write raises or clears flags and keeps the
     // rest, so a region goes on before it.
     let rmw: BTreeSet<u64> = f.insts.keys().filter_map(|&pc| rmw_write(f, pc)).collect();
@@ -551,6 +556,13 @@ pub fn summarize(
             && ts.iter().any(|&t| (cx.resume_point)(t))
         {
             foreign.insert(ret);
+        }
+        if let Flow::Call { .. } = b.exit.flow {
+            for p in (cx.pads)(pc) {
+                if f.insts.contains_key(&p) {
+                    thrown.entry(p).or_default().push(pc);
+                }
+            }
         }
         let w = (f.raw)(pc);
         insts.push(I {
@@ -574,7 +586,12 @@ pub fn summarize(
     let mut prev_falls: Option<u64> = None;
     for (k, i) in insts.iter().enumerate() {
         let n = npreds.get(&i.pc).copied().unwrap_or(0);
-        if prev_falls != Some(i.pc) || n != 1 || reads.contains(&i.pc) || foreign.contains(&i.pc) {
+        if prev_falls != Some(i.pc)
+            || n != 1
+            || reads.contains(&i.pc)
+            || foreign.contains(&i.pc)
+            || thrown.contains_key(&i.pc)
+        {
             leaders.insert(i.pc);
         }
         let next = insts.get(k + 1).map(|j| j.pc);
@@ -602,6 +619,7 @@ pub fn summarize(
             end: End::Fall,
             foreign: foreign.contains(&a),
             start_dead: live.as_ref().is_some_and(|l| !l.contains(&a)),
+            thrown: Vec::new(),
         })
         .collect();
     let mut cur = 0;
@@ -633,6 +651,14 @@ pub fn summarize(
             .next_back()
             .and_then(|l| index.get(l).copied())
     };
+    for (p, sites) in &thrown {
+        if let Some(&k) = index.get(p) {
+            let mut from: Vec<usize> = sites.iter().filter_map(|&s| block_of(s)).collect();
+            from.sort_unstable();
+            from.dedup();
+            blocks[k].thrown = from;
+        }
+    }
     let windows = cx.env.map_or_else(Vec::new, |env| {
         fenv::windows(f, tables, env)
             .into_iter()
@@ -768,6 +794,50 @@ mod tests {
     }
 
     #[test]
+    fn a_landing_pad_block_records_the_calls_it_serves() {
+        // 0x1000: bl 0x2000; ret; 0x1008 (the pad of the call): mrs x0,
+        // fpsr; ret.
+        let w = [0x9400_0400, RET, 0xd53b_4420, RET];
+        let b = lift_all(0x1000, &w);
+        let raw = |pc: u64| w[((pc - 0x1000) / 4) as usize];
+        let is_entry = |a: u64| a == 0x2000;
+        let resolved = |_: u64| None;
+        let resume_point = |_: u64| false;
+        let pads = |pc: u64| {
+            if pc == 0x1000 {
+                vec![0x1008]
+            } else {
+                Vec::new()
+            }
+        };
+        let cx = Context {
+            is_entry: &is_entry,
+            resolved: &resolved,
+            resume_point: &resume_point,
+            start: None,
+            env: None,
+            pads: &pads,
+        };
+        let s = summarize(
+            &func(0x1000, &w, &b, &raw),
+            &BTreeMap::new(),
+            &BTreeSet::from([0x1008]),
+            &cx,
+        );
+        let pad = s
+            .blocks
+            .iter()
+            .find(|b| b.start == 0x1008)
+            .expect("the pad block");
+        let call = s
+            .blocks
+            .iter()
+            .position(|b| b.start == 0x1000)
+            .expect("the call");
+        assert_eq!(pad.thrown, vec![call]);
+    }
+
+    #[test]
     fn the_write_of_a_read_modify_write_raises_and_ends_no_region() {
         let is_entry = |_: u64| false;
         let resolved = |_: u64| None;
@@ -778,6 +848,7 @@ mod tests {
             resume_point: &resume_point,
             start: None,
             env: None,
+            pads: &|_| Vec::new(),
         };
         let summary = |w: &[u32]| {
             let b = lift_all(0x1000, w);
@@ -847,6 +918,7 @@ mod tests {
                 region::End::Call(region::Targets::Known(vec![call]))
             },
             foreign: false,
+            thrown: Vec::new(),
             start_dead: false,
         }
     }
