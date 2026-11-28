@@ -362,6 +362,11 @@ RL_RUNTIME_API int rl_vm_set(rl_vm *vm, uint64_t addr, uint64_t size, uint32_t p
  * one did, or when more changes came than the vm keeps, so the caller must treat its range as changed.
  */
 RL_RUNTIME_API bool rl_vm_changed_since(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t size);
+/**
+ * @brief rl_vm_changed_since that also gives the map_gen it checked through in *at: with false, no change after gen
+ * up to *at touched the range, so a later check may start from *at.
+ */
+RL_RUNTIME_API bool rl_vm_changed_since_at(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t size, uint64_t *at);
 RL_RUNTIME_API rl_vm_block rl_vm_query(const rl_vm *vm, uint64_t addr);
 /** @brief True when [addr, addr+size) lies in one block; *out receives that block. */
 RL_RUNTIME_API bool rl_vm_uniform(const rl_vm *vm, uint64_t addr, uint64_t size, rl_vm_block *out);

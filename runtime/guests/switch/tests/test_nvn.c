@@ -325,6 +325,29 @@ TEST(nvn_watch_sees_map_changes_over_its_own_pages_only)
     CHECK(nvn_watch_changed(&w));
 }
 
+TEST(nvn_watch_settled_past_map_changes_elsewhere_still_sees_a_later_one_over_its_pages)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, size = 8 * hp;
+    (void)c;
+    nvn_watch_map_settle_force(1);
+    nvn_watch w;
+    CHECK(nvn_watch_start(&w, at, size));
+    uint64_t g0 = w.map_gen;
+    CHECK_EQ(rl_vm_set(&hos.vm, at + size + 16 * hp, hp, RL_VM_RW, 0, RL_VM_KEEP), 0);
+    CHECK(!nvn_watch_changed(&w));
+    /* the check proved the change elsewhere and starts after it next time */
+    CHECK(w.map_gen > g0);
+    CHECK(!nvn_watch_changed(&w));
+    CHECK_EQ(rl_vm_set(&hos.vm, at + 2 * hp, hp, RL_VM_RW, 0, RL_VM_KEEP), 0);
+    CHECK(nvn_watch_changed(&w));
+    /* and keeps answering changed: a change over its pages is never settled past */
+    CHECK(nvn_watch_changed(&w));
+    nvn_watch_map_settle_force(-1);
+}
+
 TEST(nvn_watch_sees_writes_to_watched_pages_only)
 {
     rl_ctx *c = t_boot(NULL);

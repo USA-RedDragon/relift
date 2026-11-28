@@ -490,8 +490,15 @@ static void note_change(rl_vm *vm, uint64_t addr, uint64_t size)
 
 bool rl_vm_changed_since(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t size)
 {
+    uint64_t now;
+    return rl_vm_changed_since_at(vm, gen, addr, size, &now);
+}
+
+bool rl_vm_changed_since_at(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t size, uint64_t *at)
+{
     pthread_mutex_lock(&g_changes_lock);
     uint64_t now = __atomic_load_n(&vm->map_gen, __ATOMIC_ACQUIRE);
+    *at = now;
     bool hit = now - gen > RL_VM_CHANGES;
     uint64_t n;
     uint64_t *r = hit ? regions_of(vm, &n) : NULL;

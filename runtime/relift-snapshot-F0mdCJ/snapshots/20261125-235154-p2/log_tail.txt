@@ -1,0 +1,3 @@
+[relift info test] a line the log tail must hold
+[relift info snapshot] snapshot started at present 2: 3 presents into ./relift-snapshot-F0mdCJ/snapshots/20261125-235154-p2
+[relift warn snapshot] no picture: the process has no presenter with a frame to read back

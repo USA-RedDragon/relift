@@ -1,0 +1,2 @@
+[relift info snapshot] snapshot started at present 1: 1 presents into ./relift-snapshot-RfGtiJ/snapshots/20261125-212257-p1
+[relift warn snapshot] no picture: the process has no presenter with a frame to read back

@@ -1,0 +1,20 @@
+relift diagnostic snapshot, triggered at present 2, covering the 3 presents after it.
+Folder: ./relift-snapshot-XbZNy1/snapshots/20261125-212257-p2
+
+Files:
+  index.txt
+      This list.
+  guest_threads.txt
+      The test guest's threads.
+  settings.txt
+      Every setting's effective value and where it came from (default, env or set).
+  build.txt
+      The build stamp: the version, the game, the code mods and the build digest the program registered.
+  memory.txt
+      The process's memory from the host: the kernel's totals, its mappings by resident size and the allocator's counters.
+  heap.txt
+      Heap call sites: not available in this run (the heapsample library was not preloaded).
+  threads_host.txt
+      Every host thread: its id, name, kernel state, what it sleeps in and the CPU time it used.
+  log_tail.txt
+      The last 500 log lines before the snapshot ended, oldest first.
