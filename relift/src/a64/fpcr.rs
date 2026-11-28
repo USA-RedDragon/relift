@@ -61,7 +61,7 @@ pub struct Plan {
 
 /// The longest call-site range of an unwind table looked through: one
 /// function's code.
-const CALL_SITE_SPAN: u64 = 1 << 24;
+pub(crate) const CALL_SITE_SPAN: u64 = 1 << 24;
 
 /// The functions that find a function by its name at run time.
 const LOOKUPS: [&str; 4] = [

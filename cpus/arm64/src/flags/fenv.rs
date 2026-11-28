@@ -1511,6 +1511,7 @@ mod tests {
             resume_point: &resume_point,
             start: None,
             env: env.then_some(&ecx),
+            pads: &|_| Vec::new(),
         };
         let reads = |e: u64| match e {
             0x4000 => BTreeSet::from([0x400c]),

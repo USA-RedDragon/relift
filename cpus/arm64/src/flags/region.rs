@@ -20,7 +20,10 @@
 //!   call unless the callee writes FPSR on every path (`must_write`);
 //! - reaching the entry of the reading function (or of a function the
 //!   region climbed into) goes on before every call site and tail-call
-//!   site of it.
+//!   site of it;
+//! - reaching a landing pad goes on before every call it serves and puts
+//!   all of each callee in the region (the throw may come from anywhere
+//!   in it or in what it calls, after or before any FPSR write).
 //!
 //! - the return point of a restore of a saved FP environment goes on
 //!   before its save, and the call site of the save is no call site for a
@@ -79,6 +82,10 @@ pub struct Bb {
     /// Whether the block cannot run when its function is entered as the
     /// program start, with the registers the runtime sets there.
     pub start_dead: bool,
+    /// When the block is a landing pad: the blocks whose calls it serves,
+    /// by index. An exception thrown through such a call enters here with
+    /// the flags raised before the call and anywhere in the callees.
+    pub thrown: Vec<usize>,
 }
 
 /// One function: its blocks (the first is the entry) and the blocks that
@@ -174,6 +181,9 @@ enum Item {
     Whole(usize, usize, bool),
     /// The tail of the function with this entry.
     Tail(u64),
+    /// All of the function with this entry and of everything it calls: an
+    /// exception thrown out of it.
+    Throw(u64),
 }
 
 struct Walker<'a> {
@@ -186,6 +196,7 @@ struct Walker<'a> {
     env: &'a Env,
     seen: HashSet<(usize, usize, bool)>,
     tails: HashSet<u64>,
+    throws: HashSet<u64>,
     climbed: HashSet<usize>,
     fp: BTreeSet<u64>,
     touched: BTreeSet<u64>,
@@ -209,6 +220,28 @@ impl Walker<'_> {
         }
         if b == 0 && up {
             self.climb(f)?;
+        }
+        for &q in &blk.thrown {
+            let End::Call(t) = &func.blocks[q].end else {
+                continue;
+            };
+            let Targets::Known(ts) = t else {
+                return Err(format!(
+                    "the block at {:#x} calls unknown code that may throw",
+                    func.blocks[q].start
+                ));
+            };
+            for &e in ts {
+                if !self.index.contains_key(&e) {
+                    return Err(format!(
+                        "the block at {:#x} reaches {e:#x}, which is no function",
+                        func.blocks[q].start
+                    ));
+                }
+                self.from.entry(self.index[&e]).or_insert(self.cur);
+                self.work.push(Item::Throw(e));
+            }
+            self.work.push(Item::Whole(f, q, up));
         }
         for &q in &self.preds[f][b] {
             let qb = &func.blocks[q];
@@ -289,6 +322,38 @@ impl Walker<'_> {
                     }
                     if !blk.writes {
                         self.preds(f, b, up)?;
+                    }
+                }
+                Item::Throw(e) => {
+                    if !self.throws.insert(e) {
+                        continue;
+                    }
+                    let f = self.index[&e];
+                    self.cur = f;
+                    let func = &self.p.fns[f];
+                    self.touched.insert(e);
+                    for blk in &func.blocks {
+                        if blk.fp {
+                            self.fp.insert(e);
+                        }
+                        if let End::Call(t) | End::Exit(t) = &blk.end {
+                            let Targets::Known(ts) = t else {
+                                return Err(format!(
+                                    "the block at {:#x} calls unknown code that may throw",
+                                    blk.start
+                                ));
+                            };
+                            for &g in ts {
+                                if !self.index.contains_key(&g) {
+                                    return Err(format!(
+                                        "the block at {:#x} reaches {g:#x}, which is no function",
+                                        blk.start
+                                    ));
+                                }
+                                self.from.entry(self.index[&g]).or_insert(f);
+                                self.work.push(Item::Throw(g));
+                            }
+                        }
                     }
                 }
                 Item::Tail(e) => {
@@ -377,7 +442,9 @@ fn must_write(p: &Program, index: &HashMap<u64, usize>, env: &Env) -> HashSet<u6
             let mut inn = vec![true; n];
             inn[0] = false;
             for (b, blk) in f.blocks.iter().enumerate() {
-                if blk.foreign {
+                // A landing pad is entered from inside a callee, which may
+                // throw before it writes.
+                if blk.foreign || !blk.thrown.is_empty() {
                     inn[b] = false;
                 }
             }
@@ -575,6 +642,7 @@ pub fn decide(p: &Program) -> Decision {
                 env: &env,
                 seen: HashSet::new(),
                 tails: HashSet::new(),
+                throws: HashSet::new(),
                 climbed: HashSet::new(),
                 fp: BTreeSet::new(),
                 touched: BTreeSet::from([f.entry]),
@@ -616,6 +684,7 @@ mod tests {
             end,
             foreign: false,
             start_dead: false,
+            thrown: Vec::new(),
         }
     }
 
@@ -1059,5 +1128,89 @@ mod tests {
         assert_eq!(d.regions[0].fp, BTreeSet::from([0x500]));
         assert_eq!(d.regions[1].fp, BTreeSet::from([0x600]));
         assert!(!d.flagged.contains_key(&0x700));
+    }
+
+    #[test]
+    fn a_landing_pad_sees_the_flags_raised_before_the_throw() {
+        // 0x100: call 0x200 (FP, then it may throw) | ret | the landing pad
+        // serving the call, which reads. The read sees what 0x200 raised
+        // before it threw, and what ran before the call.
+        let f = func(
+            0x100,
+            vec![
+                bb(0x100, true, false, &[1], call(0x200)),
+                bb(0x110, false, false, &[], End::Return),
+                Bb {
+                    thrown: vec![0],
+                    ..bb(0x120, false, false, &[], End::Return)
+                },
+            ],
+            &[2],
+        );
+        let p = Program {
+            fns: vec![f, leaf(0x200, true)],
+            escaped: BTreeSet::new(),
+            starts: BTreeSet::new(),
+        };
+        let d = decide(&p);
+        assert!(!d.program_wide(), "{d:?}");
+        assert_eq!(d.regions[0].fp, BTreeSet::from([0x100, 0x200]), "{d:?}");
+    }
+
+    #[test]
+    fn a_throw_reaches_everything_the_callee_calls() {
+        // The callee writes FPSR on every path before it returns, but it
+        // may throw from its own callee 0x300 before or after the write:
+        // all of 0x200 and 0x300 is in the pad's region.
+        let f = func(
+            0x100,
+            vec![
+                bb(0x100, false, false, &[1], call(0x200)),
+                bb(0x110, false, false, &[], End::Return),
+                Bb {
+                    thrown: vec![0],
+                    ..bb(0x120, false, false, &[], End::Return)
+                },
+            ],
+            &[2],
+        );
+        let callee = func(
+            0x200,
+            vec![
+                bb(0x200, true, false, &[1], call(0x300)),
+                bb(0x210, false, true, &[], End::Return),
+            ],
+            &[],
+        );
+        let p = Program {
+            fns: vec![f, callee, leaf(0x300, true)],
+            escaped: BTreeSet::new(),
+            starts: BTreeSet::new(),
+        };
+        let d = decide(&p);
+        assert!(!d.program_wide(), "{d:?}");
+        assert_eq!(d.regions[0].fp, BTreeSet::from([0x200, 0x300]), "{d:?}");
+    }
+
+    #[test]
+    fn a_pad_serving_an_unknown_call_is_unbounded() {
+        let f = func(
+            0x100,
+            vec![
+                bb(0x100, false, false, &[1], End::Call(Targets::Unknown)),
+                bb(0x110, false, false, &[], End::Return),
+                Bb {
+                    thrown: vec![0],
+                    ..bb(0x120, false, false, &[], End::Return)
+                },
+            ],
+            &[2],
+        );
+        let p = Program {
+            fns: vec![f],
+            escaped: BTreeSet::new(),
+            starts: BTreeSet::new(),
+        };
+        assert!(decide(&p).program_wide());
     }
 }

@@ -35,6 +35,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use crate::a64::fpcr::CALL_SITE_SPAN;
 use relift_analyze::{Function, Insn, Layout, Outline};
 use relift_cpu_arm64::flags::fenv::{self, ArgUse, Shape};
 use relift_cpu_arm64::flags::{self, region};
@@ -93,6 +94,8 @@ pub struct ModuleFlags {
     resume: BTreeSet<u64>,
     start: Option<u64>,
     entries: BTreeSet<u64>,
+    /// The module's landing pads, by call-site range.
+    pads: Vec<relift_guest::Pad>,
     /// The shapes of the functions direct calls reach (through PLT stubs).
     shapes: BTreeMap<u64, Shape>,
     /// What the direct callees of functions that save an environment do
@@ -333,6 +336,11 @@ impl Fpsr {
             resume: BTreeSet::new(),
             start: None,
             entries: layout.functions.keys().copied().collect(),
+            pads: {
+                let mut p = module.pads.clone();
+                p.sort_unstable();
+                p
+            },
             shapes: BTreeMap::new(),
             uses: BTreeMap::new(),
         };
@@ -491,6 +499,16 @@ impl Fpsr {
             Some(self.defs.get(n).cloned().unwrap_or_default())
         };
         let resume_point = |a: u64| m.resume.contains(&a);
+        let pads = |pc: u64| -> Vec<u64> {
+            let end = m.pads.partition_point(|p| p.site <= pc);
+            m.pads[..end]
+                .iter()
+                .rev()
+                .take_while(|p| pc - p.site < CALL_SITE_SPAN)
+                .filter(|p| pc - p.site < p.len && f.pads.contains(&p.addr))
+                .map(|p| p.addr)
+                .collect()
+        };
         let regs: Vec<(relift_ir::Reg, u128)> = program::START_REGS
             .iter()
             .map(|&(n, v)| (relift_cpu_arm64::regs::x(n), u128::from(v)))
@@ -512,6 +530,7 @@ impl Fpsr {
             resume_point: &resume_point,
             start: m.start.map(|e| (e, regs.as_slice())),
             env: self.fenv.then_some(&env),
+            pads: &pads,
         };
         let reads: BTreeSet<u64> = m
             .live
