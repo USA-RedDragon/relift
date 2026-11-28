@@ -113,3 +113,19 @@ TEST(nvn_a_capture_past_the_kept_ring_is_gone)
     CHECK(!nvn_capture_add(first, mem, 0, 64));
     CHECK_EQ(nvn_capture_last(), first + NVN_CAPTURE_KEEP);
 }
+
+TEST(nvn_a_flush_takes_no_capture_when_captures_are_taken_at_submit_only)
+{
+    static uint8_t mem[4096];
+    nvn_capture_force(1);
+    nvn_capture_at_flush_force(1);
+    uint64_t before = nvn_capture_last();
+    CHECK(nvn_capture_take_flush(mem) == before + 1);
+    nvn_capture_at_flush_force(0);
+    CHECK_EQ(nvn_capture_take_flush(mem), 0u);
+    CHECK_EQ(nvn_capture_last(), before + 1);
+    /* the submit's take still takes */
+    CHECK(nvn_capture_take(mem) == before + 2);
+    nvn_capture_at_flush_force(-1);
+    nvn_capture_force(0);
+}

@@ -41,8 +41,10 @@ static struct {
     /** @brief The number of the last take (0: none yet). */
     uint64_t last;
     uint64_t late, bytes, takes, ns;
-    int on;
-} C = { .mu = PTHREAD_MUTEX_INITIALIZER, .on = -1 };
+    /** @brief FlushMappedRange calls seen and the takes they made. */
+    uint64_t flushes, flush_takes;
+    int on, at_flush;
+} C = { .mu = PTHREAD_MUTEX_INITIALIZER, .on = -1, .at_flush = -1 };
 
 bool nvn_capture_on(void)
 {
@@ -54,6 +56,29 @@ bool nvn_capture_on(void)
 }
 
 void nvn_capture_force(int on) { C.on = on; }
+
+/** @brief RELIFT_NVN_CAPTURE_AT_FLUSH (default 1): FlushMappedRange takes a capture; 0 takes only at submit and signal. */
+static bool at_flush(void)
+{
+    if (C.at_flush < 0) {
+        const char *e = getenv("RELIFT_NVN_CAPTURE_AT_FLUSH");
+        C.at_flush = !e || !*e || strcmp(e, "0") != 0;
+    }
+    return C.at_flush;
+}
+
+void nvn_capture_at_flush_force(int on) { C.at_flush = on; }
+
+uint64_t nvn_capture_take_flush(const uint8_t *mem)
+{
+    if (!nvn_capture_on())
+        return 0;
+    __atomic_add_fetch(&C.flushes, 1, __ATOMIC_RELAXED);
+    if (!at_flush())
+        return 0;
+    __atomic_add_fetch(&C.flush_takes, 1, __ATOMIC_RELAXED);
+    return nvn_capture_take(mem);
+}
 
 static cap *slot_of(uint64_t take) { return &C.ring[take % NVN_CAPTURE_KEEP]; }
 
@@ -312,9 +337,15 @@ void nvn_capture_report(double frames)
     static uint64_t late0, bytes0, takes0, ns0;
     uint64_t late, bytes, takes, ns;
     nvn_capture_stats(&late, &bytes, &takes, &ns);
-    rl_log(RL_LOG_INFO, "nvn", "captures per present: %.1f takes, %.1f KiB copied, %.2f ms taking, %.1f late page reads",
-           (double)(takes - takes0) / frames, (double)(bytes - bytes0) / 1024 / frames, (double)(ns - ns0) / 1e6 / frames,
-           (double)(late - late0) / frames);
+    static uint64_t fl0, ft0;
+    uint64_t fl = __atomic_load_n(&C.flushes, __ATOMIC_RELAXED), ft = __atomic_load_n(&C.flush_takes, __ATOMIC_RELAXED);
+    rl_log(RL_LOG_INFO, "nvn",
+           "captures per present: %.1f takes (%.1f of them at a flush, of %.1f flushes), %.1f KiB copied, %.2f ms taking, "
+           "%.1f late page reads",
+           (double)(takes - takes0) / frames, (double)(ft - ft0) / frames, (double)(fl - fl0) / frames,
+           (double)(bytes - bytes0) / 1024 / frames, (double)(ns - ns0) / 1e6 / frames, (double)(late - late0) / frames);
+    fl0 = fl;
+    ft0 = ft;
     late0 = late;
     bytes0 = bytes;
     takes0 = takes;
