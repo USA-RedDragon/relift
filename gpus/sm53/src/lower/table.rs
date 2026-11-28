@@ -311,6 +311,21 @@ pub fn row(op: Op, src: Src) -> Row {
                        predicate result, .X and the condition code stop. Operands equal \
                        envydis on every census word",
         },
+        (Op::S2r, _) => Row::Exact {
+            to: "MOV",
+            evidence: "the W scale factors (SR_WSCALEFACTOR_XY and _Z) read 1.0 unless the \
+                       viewport scales W, which this runtime never sets; every census vertex \
+                       program reads them in its cull pass only, to test the clip planes \
+                       (inferred from the programs' code, not run on hardware). Other special \
+                       registers stop",
+        },
+        (Op::Votevtg, _) => Row::Exact {
+            to: "NOP",
+            evidence: "VOTE.VTG votes the clip tests of a primitive's vertices and writes \
+                       no register; its result is read only by the EXIT.FCSM_TR that follows \
+                       it, which a draw never takes (see EXIT), so it has no effect on a draw \
+                       (inferred from the programs' code, not run on hardware)",
+        },
         (Op::I2f, _) => Row::Split {
             to: "I2F",
             pseudo: "I2F.IABS, I2F.INEG",

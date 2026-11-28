@@ -72,9 +72,25 @@ pub struct Flow {
 /// keeps the condition code's carry flag there: Maxwell's `.CC` carry out
 /// and `.X` carry in become an SM86 carry predicate, which no Maxwell
 /// instruction can then see or change.
+///
+/// A vertex program's cull pass, the code up to its first unguarded
+/// `EXIT.FCSM_TR`, computes its clip tests into predicates the draw never
+/// reads (the exit is never taken, see [`CC_FCSM_TR`]), so its predicates do
+/// not count.
 pub fn free_predicate(code: &[u8]) -> Option<u8> {
     let mut used = [false; 7];
-    for s in crate::bundle::slots(code) {
+    let slots: Vec<_> = crate::bundle::slots(code).collect();
+    let cull_end = slots.iter().position(|s| {
+        crate::Inst::decode(s.word, s.at).is_some_and(|i| {
+            i.op() == Op::Exit
+                && i.get("Ccc") == Some(CC_FCSM_TR)
+                && i.guard().is_none_or(|g| g == (7, false))
+        })
+    });
+    for (k, s) in slots.iter().enumerate() {
+        if cull_end.is_some_and(|e| k <= e) {
+            continue;
+        }
         let Some(i) = crate::Inst::decode(s.word, s.at) else {
             continue;
         };

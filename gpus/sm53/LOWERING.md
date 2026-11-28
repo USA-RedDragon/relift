@@ -240,7 +240,7 @@ handling in `relift_gpu_nv::translate::pseudo`.
 | RRO I | pseudo | RRO.SINCOS, RRO.EX2 | SM86 has no range reduction: MUFU.SIN and MUFU.COS take turns and MUFU.EX2 converts its operand itself. RRO.SINCOS is the operand times 1 / (2 pi) rounded toward zero, as NVIDIA's compiler emits for SM70 and later in its place, and RRO.EX2 the operand; with the MUFU after it this is Ryujinx's meaning (sine and cosine of radians, 2^x). The Maxwell format itself is console-only (inferred, s2-console-questions). Operands equal envydis on every census word |
 | RRO C | pseudo | RRO.SINCOS, RRO.EX2 | SM86 has no range reduction: MUFU.SIN and MUFU.COS take turns and MUFU.EX2 converts its operand itself. RRO.SINCOS is the operand times 1 / (2 pi) rounded toward zero, as NVIDIA's compiler emits for SM70 and later in its place, and RRO.EX2 the operand; with the MUFU after it this is Ryujinx's meaning (sine and cosine of radians, 2^x). The Maxwell format itself is console-only (inferred, s2-console-questions). Operands equal envydis on every census word |
 | RTT | stop | | no semantic check yet |
-| S2R | stop | | no semantic check yet |
+| S2R | exact | MOV | the W scale factors (SR_WSCALEFACTOR_XY and _Z) read 1.0 unless the viewport scales W, which this runtime never sets; every census vertex program reads them in its cull pass only, to test the clip planes (inferred from the programs' code, not run on hardware). Other special registers stop |
 | SAM | stop | | no semantic check yet |
 | SEL R | exact | SEL | Ryujinx's Sel picks the first source where the (possibly inverted) predicate holds and the second elsewhere, as the SM86 translator's SEL; the second source is a register, an immediate or a constant. Operands equal envydis on every census word |
 | SEL I | exact | SEL | Ryujinx's Sel picks the first source where the (possibly inverted) predicate holds and the second elsewhere, as the SM86 translator's SEL; the second source is a register, an immediate or a constant. Operands equal envydis on every census word |
@@ -305,7 +305,7 @@ handling in `relift_gpu_nv::translate::pseudo`.
 | VMAD | stop | | no semantic check yet |
 | VMNMX | stop | | no semantic check yet |
 | VOTE | stop | | no semantic check yet |
-| VOTEVTG | stop | | no semantic check yet |
+| VOTEVTG | exact | NOP | VOTE.VTG votes the clip tests of a primitive's vertices and writes no register; its result is read only by the EXIT.FCSM_TR that follows it, which a draw never takes (see EXIT), so it has no effect on a draw (inferred from the programs' code, not run on hardware) |
 | VSET | stop | | no semantic check yet |
 | VSETP | stop | | no semantic check yet |
 | VSHL | stop | | no semantic check yet |
@@ -315,4 +315,4 @@ handling in `relift_gpu_nv::translate::pseudo`.
 | XMAD C | pseudo | XMAD | Ryujinx's EmitXmad: the selected 16-bit halves of A and B (HiloA, HiloB; XmadI's Imm16 is B's low half), zero- or sign-extended (ASigned, BSigned), multiplied, shifted left 16 with PSL, plus C by the C mode (whole, CLO, CHI, CBCC adds B << 16, CSFU subtracts the halves' sign bits << 16), with MRG the high half replaced by B's low half; XmadRc takes B from SrcC and C from the constant, without PSL and MRG. The translator's XMAD pseudo-instruction computes the same. .X and .CC stop |
 | XMAD RC | pseudo | XMAD | Ryujinx's EmitXmad: the selected 16-bit halves of A and B (HiloA, HiloB; XmadI's Imm16 is B's low half), zero- or sign-extended (ASigned, BSigned), multiplied, shifted left 16 with PSL, plus C by the C mode (whole, CLO, CHI, CBCC adds B << 16, CSFU subtracts the halves' sign bits << 16), with MRG the high half replaced by B's low half; XmadRc takes B from SrcC and C from the constant, without PSL and MRG. The translator's XMAD pseudo-instruction computes the same. .X and .CC stop |
 
-293 forms: 82 exact, 5 exact and pseudo, 7 pseudo, 199 stop.
+293 forms: 84 exact, 5 exact and pseudo, 7 pseudo, 197 stop.

@@ -546,6 +546,15 @@ fn compare_and_conversion_forms_lower_by_their_fields() {
             "LOP3.LUT R1, R2, R3, RZ, 0x30, !PT",
         ),
         (
+            maxwell(Op::S2r, Src::None, &[("Dest", 3), ("SReg", 30)]),
+            "MOV R3, 0x3f800000",
+        ),
+        (
+            maxwell(Op::S2r, Src::None, &[("Dest", 3), ("SReg", 0)]),
+            "stop: S2R of a special register no draw value is known for",
+        ),
+        (maxwell(Op::Votevtg, Src::None, &[]), "NOP"),
+        (
             maxwell(
                 Op::Fsetp,
                 Src::Reg,
@@ -878,4 +887,26 @@ fn texture_forms_lower_by_their_fields() {
     for (i, want) in cases {
         assert_eq!(sm86_text(&lower(i)), *want, "{:016x}", i.word);
     }
+}
+
+#[test]
+fn a_cull_pass_does_not_use_up_the_carry_predicate() {
+    use relift_gpu_sm53::lower::flow::free_predicate;
+    let fsetp = maxwell(
+        Op::Fsetp,
+        Src::Reg,
+        &[("DestPred", 6), ("DestPredInv", 7), ("SrcPred", 7)],
+    )
+    .word;
+    let bundle = |exit: u64| {
+        let mut b = 0u64.to_le_bytes().to_vec();
+        for w in [fsetp, exit, 0xe300_0000_0007_000f] {
+            b.extend(w.to_le_bytes());
+        }
+        b
+    };
+    let fcsm = maxwell(Op::Exit, Src::None, &[("Ccc", 28)]).word;
+    let plain = maxwell(Op::Exit, Src::None, &[("Ccc", 15)]).word;
+    assert_eq!(free_predicate(&bundle(plain)), Some(5));
+    assert_eq!(free_predicate(&bundle(fcsm)), Some(6));
 }
