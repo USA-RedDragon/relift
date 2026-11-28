@@ -155,6 +155,8 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         (Op::Shl, _) => shl(i),
         (Op::Shr, _) => shr(i),
         (Op::Lop, _) => lop(i),
+        (Op::S2r, _) => s2r(i),
+        (Op::Votevtg, _) => Ok(inst(i, "NOP")),
         (Op::I2f, _) => return Some(i2f(i)),
         (Op::F2i, _) => f2i(i),
         (Op::F2f, _) => f2f(i),
@@ -1616,5 +1618,22 @@ fn lop(i: &Inst) -> Res {
     p.ops.push(reg(RZ));
     p.ops.push(Operand::Hex(lop_lut(op, na, nb)));
     p.ops.push(pred(PT, true));
+    Ok(p)
+}
+
+/// The special registers `S2R` reads that a draw gives a fixed value: the
+/// W scale factors (1.0 unless the viewport scales W, which no NVN call of
+/// this runtime sets), read only by the cull pass of a vertex program.
+const WSCALE_XY: u64 = 30;
+const WSCALE_Z: u64 = 31;
+
+/// `S2R` of a W scale factor: `MOV` of 1.0. Other registers stop.
+fn s2r(i: &Inst) -> Res {
+    if !matches!(f(i, "SReg"), WSCALE_XY | WSCALE_Z) {
+        return Err("S2R of a special register no draw value is known for");
+    }
+    let mut p = inst(i, "MOV");
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(Operand::Hex(0x3f80_0000));
     Ok(p)
 }
