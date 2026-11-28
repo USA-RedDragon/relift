@@ -323,7 +323,7 @@ pub fn row(op: Op, src: Src) -> Row {
             evidence: "LOP and LOP32I are LOP3.LUT over the two sources and RZ with the \
                        lookup table of AND, OR, XOR or pass-B after each source's inversion \
                        (a = 0xf0, b = 0xcc), which Ryujinx's Lop evaluates the same way. A \
-                       predicate result, .X and the condition code stop. Operands equal \
+                       predicate result other than not-zero (LOP3's own predicate output: the result is not zero), .X and the condition code stop. Operands equal \
                        envydis on every census word",
         },
         (Op::S2r, _) => Row::Exact {
