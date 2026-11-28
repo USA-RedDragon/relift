@@ -5,7 +5,10 @@
 //! used. A read whose register is overwritten on every path before any use
 //! (libgcc's soft-float `__sfp_handle_exceptions` raises exceptions this way)
 //! does not count. A result left in `x0` at a return counts only when a
-//! caller uses `x0` after the call, found by following call sites.
+//! caller uses `x0` after the call, found by following call sites. A read
+//! whose value only goes back into FPSR through logical operations (a
+//! read-modify-write, [`rmw_write`]) does not count either, and its write
+//! raises flags without ending a region.
 //!
 //! Register use is conservative: any IR `Get` of the register is a use, a
 //! call uses `x0` to `x7` (and preserves `x19` to `x29`, so tracking goes on
@@ -149,6 +152,9 @@ pub fn live_fpsr_reads(fns: &[Function<'_>]) -> Vec<u64> {
             let Some(t) = mrs_fpsr((f.raw)(pc)) else {
                 continue;
             };
+            if rmw_write(f, pc).is_some() {
+                continue;
+            }
             match walk(f, t, pc + 4) {
                 Use::Used => live.push(pc),
                 Use::Dead => {}
@@ -194,6 +200,51 @@ fn returned_is_used(
 /// Whether `w` is `MSR FPSR, Xt`.
 pub fn msr_fpsr(w: u32) -> bool {
     w & 0xffff_ffe0 == 0xd51b_4420
+}
+
+/// The most instructions between the read and the write of a
+/// read-modify-write of FPSR.
+const RMW_BETWEEN: u64 = 4;
+
+/// Whether `w` is a logical operation (`AND`, `ORR`, `EOR`, `BIC`, `ORN`,
+/// `EON`, immediate or shifted register, without setting NZCV) that writes
+/// only register `t`.
+fn logical_into(w: u32, t: u32) -> bool {
+    let imm = w & 0x1f80_0000 == 0x1200_0000;
+    let reg = w & 0x1f00_0000 == 0x0a00_0000;
+    (imm || reg) && (w >> 29) & 3 != 3 && w & 31 == t
+}
+
+/// The address of the `MSR FPSR` when the `MRS Xt, FPSR` at `pc` of `f` is
+/// a read-modify-write: straight-line logical operations on `Xt` (at most
+/// [`RMW_BETWEEN`]) lead to `MSR FPSR, Xt`, and `Xt` is dead after it, so the
+/// read's value reaches nothing but FPSR again (`feraiseexcept`,
+/// `feclearexcept`, a soft-float library raising inexact). Such a read
+/// observes nothing: a later read sees the flags from before it changed by
+/// the write, so the write does not end a flags-live region either.
+pub fn rmw_write(f: &Function<'_>, pc: u64) -> Option<u64> {
+    let t = mrs_fpsr((f.raw)(pc))?;
+    if t == 31 {
+        return None;
+    }
+    let mut at = pc;
+    for _ in 0..=RMW_BETWEEN {
+        let b = (*f.insts.get(&at)?)?;
+        let next = at + 4;
+        if !matches!((b.exit.flow, b.exit.next), (Flow::Jump, Next::Const(n)) if n == next) {
+            return None;
+        }
+        let w = (f.raw)(next);
+        f.insts.get(&next).copied().flatten()?;
+        if msr_fpsr(w) {
+            return (w & 31 == t && walk(f, t, next + 4) == Use::Dead).then_some(next);
+        }
+        if !logical_into(w, t) {
+            return None;
+        }
+        at = next;
+    }
+    None
 }
 
 /// Whether block `b` may raise FP exception flags: an FP operation other
@@ -476,6 +527,9 @@ pub fn summarize(
     }
     let mut insts = Vec::with_capacity(f.insts.len());
     let mut foreign = BTreeSet::new();
+    // The write of a read-modify-write raises or clears flags and keeps the
+    // rest, so a region goes on before it.
+    let rmw: BTreeSet<u64> = f.insts.keys().filter_map(|&pc| rmw_write(f, pc)).collect();
     for (&pc, b) in &f.insts {
         let Some(b) = b else {
             // It reports itself as undefined and ends the thread.
@@ -499,8 +553,8 @@ pub fn summarize(
             pc,
             succs,
             end,
-            fp: raises(b),
-            writes: msr_fpsr(w),
+            fp: raises(b) || rmw.contains(&pc),
+            writes: msr_fpsr(w) && !rmw.contains(&pc),
         });
     }
     let mut npreds: BTreeMap<u64, usize> = BTreeMap::new();
@@ -648,6 +702,146 @@ mod tests {
         let a = func(0x1000, &aw, &ab, &raw);
         let b = func(0x3000, &bw, &bb, &raw);
         assert_eq!(live_fpsr_reads(&[a, callee, b]), vec![0x2000]);
+    }
+
+    /// mrs x8, fpsr; orr x8, x8, #0x10; msr fpsr, x8; mov w0, wzr; ret: a
+    /// soft-float library raising inexact.
+    const RAISE_IXC: [u32; 5] = [0xd53b_4428, 0xb27c_0108, 0xd51b_4428, 0x2a1f_03e0, RET];
+
+    #[test]
+    fn a_read_modify_write_of_fpsr_is_not_a_read() {
+        let one = |w: &[u32]| {
+            let b = lift_all(0x1000, w);
+            let raw = |pc: u64| w[((pc - 0x1000) / 4) as usize];
+            live_fpsr_reads(&[func(0x1000, w, &b, &raw)])
+        };
+        assert!(one(&RAISE_IXC).is_empty());
+        // feraiseexcept: and w0, w0, #0x1f; mrs x1, fpsr; orr w1, w1, w0;
+        // msr fpsr, x1; mov w0, #0; ret.
+        let raise = [
+            0x1200_1000,
+            0xd53b_4421,
+            0x2a00_0021,
+            0xd51b_4421,
+            0x5280_0000,
+            RET,
+        ];
+        assert!(one(&raise).is_empty());
+        // feclearexcept: the same with bic w1, w1, w0.
+        let mut clear = raise;
+        clear[2] = 0x0a20_0021;
+        assert!(one(&clear).is_empty());
+        // The value is also stored after the write: str x8, [x0].
+        let mut kept = RAISE_IXC;
+        kept[3] = 0xf900_0008;
+        assert_eq!(one(&kept), vec![0x1000]);
+        // ands sets NZCV from the flags, which a branch may use.
+        let mut tested = raise;
+        tested[2] = 0x6a00_0021;
+        assert_eq!(one(&tested), vec![0x1004]);
+        // The write takes another register (msr fpsr, x2), and the orr
+        // before it uses the read.
+        let mut other = raise;
+        other[3] = 0xd51b_4422;
+        assert_eq!(one(&other), vec![0x1004]);
+    }
+
+    #[test]
+    fn the_write_of_a_read_modify_write_raises_and_ends_no_region() {
+        let is_entry = |_: u64| false;
+        let resolved = |_: u64| None;
+        let resume_point = |_: u64| false;
+        let cx = Context {
+            is_entry: &is_entry,
+            resolved: &resolved,
+            resume_point: &resume_point,
+            start: None,
+        };
+        let summary = |w: &[u32]| {
+            let b = lift_all(0x1000, w);
+            let raw = |pc: u64| w[((pc - 0x1000) / 4) as usize];
+            summarize(
+                &func(0x1000, w, &b, &raw),
+                &BTreeMap::new(),
+                &BTreeSet::new(),
+                &cx,
+            )
+        };
+        let s = summary(&RAISE_IXC);
+        assert!(s.blocks.iter().all(|b| !b.writes));
+        assert!(s.blocks.iter().any(|b| b.fp));
+        // msr fpsr, xzr clears every flag: a write.
+        let s = summary(&[0xd51b_443f, RET]);
+        assert!(s.blocks.iter().any(|b| b.writes));
+        // A caller of the raise does FP, calls it, then reads (mrs x1, fpsr;
+        // str x1, [x0]): the region goes on before the raise to the FP.
+        let caller = func_of(
+            0x100,
+            vec![
+                bb(0x100, true, false, &[1], 0x300),
+                bb(0x110, false, false, &[2], 0x200),
+                region::Bb {
+                    end: region::End::Return,
+                    ..bb(0x120, false, false, &[], 0)
+                },
+            ],
+        );
+        let mut raise = summary(&RAISE_IXC);
+        raise.entry = 0x200;
+        for b in &mut raise.blocks {
+            b.start = b.start - 0x1000 + 0x200;
+        }
+        let p = region::Program {
+            fns: vec![
+                caller,
+                raise,
+                func_of(
+                    0x300,
+                    vec![region::Bb {
+                        end: region::End::Return,
+                        ..bb(0x300, true, false, &[], 0)
+                    }],
+                ),
+            ],
+            escaped: BTreeSet::new(),
+            starts: BTreeSet::new(),
+        };
+        let d = region::decide(&p);
+        assert!(!d.program_wide());
+        assert_eq!(d.regions[0].fp, BTreeSet::from([0x100, 0x200, 0x300]));
+    }
+
+    /// A region-view block that calls `call` (none when 0).
+    fn bb(start: u64, fp: bool, writes: bool, succs: &[usize], call: u64) -> region::Bb {
+        region::Bb {
+            start,
+            fp,
+            fp_tail: fp && !writes,
+            writes,
+            succs: succs.to_vec(),
+            end: if call == 0 {
+                region::End::Fall
+            } else {
+                region::End::Call(region::Targets::Known(vec![call]))
+            },
+            foreign: false,
+            start_dead: false,
+        }
+    }
+
+    /// A region-view function whose last block holds a live read.
+    fn func_of(entry: u64, blocks: Vec<region::Bb>) -> region::Func {
+        let last = blocks.len() - 1;
+        let reads = if entry == 0x100 {
+            vec![(blocks[last].start, last)]
+        } else {
+            Vec::new()
+        };
+        region::Func {
+            entry,
+            blocks,
+            reads,
+        }
     }
 
     /// rtld's entry: cmp x0, #0; b.ne exc; nop; nop; ret; exc: br x2.
