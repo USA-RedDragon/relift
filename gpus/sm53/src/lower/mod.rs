@@ -22,7 +22,7 @@ pub use build::Lowered;
 use crate::bundle::slots;
 use crate::form::{Op, Src};
 use crate::inst::Inst;
-use crate::program::Program;
+use crate::program::{CODE_HEADER_LEN, CODE_MAGIC, Program};
 use relift_gpu_nv::Inst as Inst86;
 use relift_gpu_nv::program::{Program as Program86, Sph as Sph86};
 use table::Row;
@@ -134,6 +134,36 @@ pub fn program(p: &Program) -> Result<Program86, Vec<Stop>> {
         sph,
         code: code.into_iter().map(Ok).collect(),
     })
+}
+
+/// The translator's input for a carved program: its SPH (graphics) and its
+/// code, as the build's scan keeps them (no code header), read and lowered.
+/// A program that does not parse or does not lower comes back as a program
+/// whose code is one error that names why, which the translator refuses
+/// with that reason, so a table run lists it as refused and goes on.
+#[must_use]
+pub fn carved_program(b: &[u8]) -> Program86 {
+    let refused = |why: String| Program86 {
+        sph: None,
+        code: vec![Err(why)],
+    };
+    let mut whole = CODE_MAGIC.to_le_bytes().to_vec();
+    whole.resize(CODE_HEADER_LEN, 0);
+    whole.extend_from_slice(b);
+    let parsed = match Program::parse(&whole) {
+        Ok(p) => p,
+        Err(e) => return refused(format!("maxwell program: {e}")),
+    };
+    match program(&parsed) {
+        Ok(p) => p,
+        Err(stops) => refused(
+            stops
+                .iter()
+                .map(|s| format!("{:?} {:?} at {:#x}: {}", s.op, s.src, s.at, s.reason))
+                .collect::<Vec<_>>()
+                .join("; "),
+        ),
+    }
 }
 
 /// The forms of `p` that stop (see [`program`]); empty when the whole
