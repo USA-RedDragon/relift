@@ -229,3 +229,8 @@ pub const BRX_MAXWELL: &str = "MAXWELL";
 pub fn maxwell_address(k: usize) -> u64 {
     (k / 3 * 32 + 8 + 8 * (k % 3)) as u64
 }
+
+/// The modifier of an `FSET` or `ISET` that also writes the condition code of a Maxwell program: its last operand
+/// is a predicate that is set to whether the result is not zero, which is what a later branch on the code's
+/// "not equal or unordered" test needs (the zero flag, negated).
+pub const CC_ZERO: &str = "CCZ";

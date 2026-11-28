@@ -65,6 +65,10 @@ pub struct Flow {
     /// the highest of P0 to P6 the program does not name (see
     /// [`free_predicate`]), `None` when it names all seven.
     pub cc: Option<u8>,
+    /// The SM86 predicate that stands for the condition code's zero flag, negated (set where the last `ISET` or
+    /// `FSET` that wrote the code gave a result that is not zero): the second highest of P0 to P6 the program does
+    /// not name, `None` when fewer than two are free.
+    pub nz: Option<u8>,
     /// The indices of the `BRX`es control reaches, and for each the instruction indices it can jump to: the one
     /// after it, then the head of each stretch of code nothing else reaches that follows the nearest `BRX` before
     /// it (see [`flow`]).
@@ -82,6 +86,11 @@ pub struct Flow {
 /// reads (the exit is never taken, see [`CC_FCSM_TR`]), so its predicates do
 /// not count.
 pub fn free_predicate(code: &[u8]) -> Option<u8> {
+    free_predicates(code).first().copied()
+}
+
+/// The predicates of P0 to P6 that no instruction names, highest first (see [`free_predicate`]).
+pub fn free_predicates(code: &[u8]) -> Vec<u8> {
     let mut used = [false; 7];
     let slots: Vec<_> = crate::bundle::slots(code).collect();
     let cull_end = slots.iter().position(|s| {
@@ -108,7 +117,7 @@ pub fn free_predicate(code: &[u8]) -> Option<u8> {
             }
         }
     }
-    (0..7u8).rev().find(|&p| !used[usize::from(p)])
+    (0..7u8).rev().filter(|&p| !used[usize::from(p)]).collect()
 }
 
 /// The instruction index of code offset `at` (scheduling words skipped).
@@ -134,6 +143,29 @@ pub fn branch_target(at: u64, w: u64) -> Option<usize> {
     }
     let t = t as u64;
     Some(index(if is_sched(t) { t + 8 } else { t }))
+}
+
+/// The condition code test `NEU` (not equal or unordered).
+pub const CC_NEU: u64 = 13;
+
+/// Whether the branch at `k` tests `NEU` and the last instruction before it (in code order, within 64) that writes
+/// the condition code is an `ISET` or `FSET`, whose result the code's zero flag then describes (see [`Flow::nz`]):
+/// the one use of the code's tests the census game programs make. Any other writer, a carry for one, leaves flags
+/// the lowering does not model, so the branch stops.
+fn neu_after_set(insts: &[Option<Inst>], k: usize) -> bool {
+    let Some(b) = insts[k].as_ref() else {
+        return false;
+    };
+    if b.get("Ccc") != Some(CC_NEU) {
+        return false;
+    }
+    insts[..k]
+        .iter()
+        .rev()
+        .take(64)
+        .flatten()
+        .find(|i| i.get("WriteCC") == Some(1))
+        .is_some_and(|i| matches!(i.op(), Op::Iset | Op::Fset))
 }
 
 /// Whether control never goes on to the next instruction after `i`.
@@ -283,7 +315,7 @@ pub fn flow(code: &[u8]) -> Result<Flow, Stop> {
                     next.push((t, rest));
                 }
                 Op::Bra => {
-                    if !cc_t {
+                    if !cc_t && !neu_after_set(&insts, k) {
                         return Err(stop(i, "branch on a condition code test"));
                     }
                     if i.get("Ca") == Some(1) || i.get("Lmt") == Some(1) || i.get("U") == Some(1) {

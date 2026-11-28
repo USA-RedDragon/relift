@@ -19,6 +19,7 @@ pub(super) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
         "LEA" | "ULEA" => lea(c, i),
         "SHF" | "USHF" => shf(c, i),
         "ISETP" | "UISETP" => isetp(c, i),
+        "ISET" => iset(c, i),
         "IMNMX" => imnmx(c, i),
         "IABS" => iabs(c, i),
         "SEL" | "USEL" => sel(c, i),
@@ -525,6 +526,54 @@ fn isetp(c: &mut Ctx, i: &Inst) -> Res<()> {
     let q = c.bool_op(bop, nr, pc)?;
     c.store_pdst(&i.ops[0], p)?;
     c.store_pdst(&i.ops[1], q)
+}
+
+/// ISET (a Maxwell form lowered to a pseudo-instruction): Rd = all ones, or 1.0 with `.BF`, where the integer
+/// comparison of the two sources combined with the source predicate holds, else 0; with `.CCZ` the last
+/// operand, a predicate, is also set to whether the result is not zero (the condition code's zero flag, negated).
+fn iset(c: &mut Ctx, i: &Inst) -> Res<()> {
+    let mut cmp = None;
+    let mut bop = None;
+    let mut signed = true;
+    for m in &i.mods {
+        match *m {
+            "U32" => signed = false,
+            "AND" | "OR" | "XOR" => bop = Some(*m),
+            "BF" | super::super::pseudo::CC_ZERO => {}
+            m => cmp = Some(m),
+        }
+    }
+    let (Some(cmp), Some(bop)) = (cmp, bop) else {
+        return bad("ISET form");
+    };
+    let zflag = i.has(super::super::pseudo::CC_ZERO);
+    if i.ops.len() != if zflag { 5 } else { 4 } {
+        return bad("ISET operands");
+    }
+    let a = c.usrc(&i.ops[1])?;
+    let b = c.usrc(&i.ops[2])?;
+    let pc = c.pred_operand(&i.ops[3])?;
+    let r = icmp(c, cmp, signed, a, b)?;
+    let p = c.bool_op(bop, r, pc)?;
+    let one = if i.has("BF") {
+        1.0f32.to_bits()
+    } else {
+        u32::MAX
+    };
+    let u = c.bool_to_u32(p, one);
+    if zflag {
+        let nz = c.u32_nonzero(u);
+        c.store_pdst(&i.ops[4], nz)?;
+    }
+    c.store_dst(&i.ops[0], u)
+}
+
+impl Ctx {
+    /// Whether the 32-bit value `u` is not zero.
+    pub(crate) fn u32_nonzero(&mut self, u: u32) -> u32 {
+        let zero = self.m.c_u32(0);
+        self.icmp_op(op::I_NOT_EQUAL, u, zero)
+    }
 }
 
 fn imnmx(c: &mut Ctx, i: &Inst) -> Res<()> {

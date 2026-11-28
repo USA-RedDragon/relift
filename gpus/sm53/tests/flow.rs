@@ -371,3 +371,55 @@ fn the_translators_maxwell_addresses_are_the_passes_offsets() {
         );
     }
 }
+
+#[test]
+fn a_neu_branch_after_an_iset_that_wrote_the_code_tests_its_result() {
+    let iset = |cc: u64| I {
+        src: Src::Reg,
+        ..i(
+            Op::Iset,
+            &[
+                ("Dest", 1),
+                ("SrcA", 0),
+                ("SrcB", 2),
+                ("IComp", 2),
+                ("Bop", 0),
+                ("SrcPred", 7),
+                ("WriteCC", cc),
+            ],
+        )
+    };
+    let p = fragment(&[
+        iset(1),
+        to(Op::Bra, 3, &[("Ccc", 13)]),
+        mov(0, 1),
+        i(Op::Exit, &[T]),
+    ]);
+    let t = lowered(&p);
+    assert_eq!(t[0], "ISET.EQ.U32.AND.CCZ R1, R0, R2, PT, P5");
+    assert_eq!(t[1], "BRA P5, 0x30");
+    translates(&p);
+    // The code the branch tests was not written by an ISET or FSET: it stops.
+    let adds = I {
+        src: Src::Reg,
+        ..i(
+            Op::Iadd,
+            &[("Dest", 1), ("SrcA", 0), ("SrcB", 2), ("WriteCC", 1)],
+        )
+    };
+    let q = fragment(&[
+        adds,
+        to(Op::Bra, 3, &[("Ccc", 13)]),
+        mov(0, 1),
+        i(Op::Exit, &[T]),
+    ]);
+    assert_eq!(reasons(&q), ["branch on a condition code test"]);
+    // An ISET that does not write the code leaves the branch with no writer at all.
+    let none = fragment(&[
+        iset(0),
+        to(Op::Bra, 3, &[("Ccc", 13)]),
+        mov(0, 1),
+        i(Op::Exit, &[T]),
+    ]);
+    assert_eq!(reasons(&none), ["branch on a condition code test"]);
+}

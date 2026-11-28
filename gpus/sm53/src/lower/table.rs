@@ -138,8 +138,13 @@ pub fn row(op: Op, src: Src) -> Row {
             to: "BRA",
             evidence: "Ryujinx's Bra branches to the same instruction under the guard; the \
                        target keeps its instruction (word k is Maxwell instruction k); a \
-                       condition code test and .CA, .LMT, .U stop; synthetic programs \
-                       translate whole (tests/flow.rs)",
+                       condition code test other than NEU and .CA, .LMT, .U stop. NEU (not equal \
+                       or unordered) branches where the last ISET or FSET that wrote the code gave \
+                       a result that is not zero (the zero flag, negated; the census programs use \
+                       no other test, always after such a write, which the control-flow pass \
+                       checks); the lowering keeps that flag in a free predicate, as the carry. No \
+                       known answer has run it on a Maxwell part. Synthetic programs translate \
+                       whole (tests/flow.rs)",
         },
         (Op::Exit, _) => Row::Exact {
             to: "EXIT",
@@ -259,9 +264,19 @@ pub fn row(op: Op, src: Src) -> Row {
             evidence: "Ryujinx's Fset compares the operands after .NEG and .ABS with the same \
                        sixteen tests, combines the result with the source predicate by AND, \
                        OR or XOR and writes all ones, or 1.0 with .BF, where it holds, as the \
-                       SM86 translator's FSET does (bit 55 is .FTZ). The condition code, an \
+                       SM86 translator's FSET does (bit 55 is .FTZ). .CC writes the zero flag as \
+                       a predicate of the result not being zero (FSET.CCZ, see BRA). An \
                        invalid boolean operation and constant offsets from 0x8000 stop. \
                        Operands equal envydis on every census word",
+        },
+        (Op::Iset, _) => Row::Pseudo {
+            name: "ISET",
+            evidence: "Ryujinx's Iset compares the operands (signed when bit 48 is set) with the same eight \
+                       tests, combines the result with the source predicate by AND, OR or XOR and writes \
+                       all ones, or 1.0 with .BF, where it holds, else 0: SM86 has no ISET, so it is a \
+                       pseudo-instruction of the translator that does what FSET does for the integer \
+                       compare (FSET's own SM86 known answers). .CC writes the zero flag as a predicate \
+                       of the result not being zero (see BRA); .X and an invalid boolean operation stop",
         },
         (Op::Sel, _) => Row::Exact {
             to: "SEL",

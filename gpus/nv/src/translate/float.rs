@@ -782,7 +782,7 @@ fn cmp_parts(i: &Inst) -> Res<(&'static str, &'static str)> {
     let mut bop = None;
     for m in &i.mods {
         match *m {
-            "FTZ" | "BF" => {}
+            "FTZ" | "BF" | super::pseudo::CC_ZERO => {}
             "AND" | "OR" | "XOR" => bop = Some(*m),
             m => cmp = Some(m),
         }
@@ -819,6 +819,13 @@ fn fset(c: &mut Ctx, i: &Inst) -> Res<()> {
         u32::MAX
     };
     let u = c.bool_to_u32(p, one);
+    if i.has(super::pseudo::CC_ZERO) {
+        let Some(z) = i.ops.get(4) else {
+            return bad("FSET.CCZ without its predicate");
+        };
+        let nz = c.u32_nonzero(u);
+        c.store_pdst(z, nz)?;
+    }
     c.store_dst(&i.ops[0], u)
 }
 
