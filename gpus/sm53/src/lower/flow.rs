@@ -65,6 +65,10 @@ pub struct Flow {
     /// the highest of P0 to P6 the program does not name (see
     /// [`free_predicate`]), `None` when it names all seven.
     pub cc: Option<u8>,
+    /// The indices of the `BRX`es control reaches, and for each the instruction indices it can jump to: the one
+    /// after it, then the head of each stretch of code nothing else reaches that follows the nearest `BRX` before
+    /// it (see [`flow`]).
+    pub brx: BTreeMap<usize, Vec<usize>>,
 }
 
 /// The highest predicate of P0 to P6 that no instruction of `code` names
@@ -132,6 +136,41 @@ pub fn branch_target(at: u64, w: u64) -> Option<usize> {
     Some(index(if is_sched(t) { t + 8 } else { t }))
 }
 
+/// Whether control never goes on to the next instruction after `i`.
+fn ends_path(i: &Inst) -> bool {
+    let (p, inv) = i.guard().unwrap_or((7, false));
+    if p != 7 || inv {
+        return false;
+    }
+    let cc_t = i.get("Ccc").is_none_or(|c| c == CC_T);
+    match i.op() {
+        Op::Bra | Op::Exit | Op::Sync | Op::Brk | Op::Cont => cc_t,
+        Op::Brx => true,
+        _ => false,
+    }
+}
+
+/// The next case of a `BRX`: the first instruction no path reaches that follows one that ends its path, given to
+/// the nearest reached `BRX` before it, as the translator's own `BRX` pass takes them (code that nothing else
+/// reaches belongs to the jump before it). Nothing from the first branch to itself on, the filler at the end of a program, is a case.
+fn next_brx_case(insts: &[Option<Inst>], f: &Flow) -> Option<(usize, usize)> {
+    let spins = |m: usize| {
+        insts[m]
+            .as_ref()
+            .is_some_and(|i| i.op() == Op::Bra && branch_target(i.at, i.word) == Some(m))
+    };
+    let end = (0..insts.len()).find(|&m| spins(m)).unwrap_or(insts.len());
+    (1..end).find_map(|m| {
+        let (Some(prev), Some(_)) = (insts[m - 1].as_ref(), insts[m].as_ref()) else {
+            return None;
+        };
+        if f.reached[m] || !ends_path(prev) {
+            return None;
+        }
+        f.brx.range(..m).next_back().map(|(k, _)| (*k, m))
+    })
+}
+
 fn stop(i: &Inst, reason: &'static str) -> Stop {
     Stop {
         at: i.at,
@@ -156,146 +195,164 @@ pub fn flow(code: &[u8]) -> Result<Flow, Stop> {
     let mut kil_ends = Vec::new();
     let mut seen: HashSet<(usize, Vec<(usize, Kind)>)> = HashSet::new();
     let mut work: Vec<(usize, Vec<(usize, Kind)>)> = vec![(0, Vec::new())];
+    let mut brx_stack: BTreeMap<usize, Vec<(usize, Kind)>> = BTreeMap::new();
     let past = |k: usize| Stop {
         at: offset(k),
         op: Op::Nop,
         src: Src::None,
         reason: "control runs past the code",
     };
-    while let Some((k, stack)) = work.pop() {
-        if !seen.insert((k, stack.clone())) {
-            continue;
+    loop {
+        while let Some((k, stack)) = work.pop() {
+            if !seen.insert((k, stack.clone())) {
+                continue;
+            }
+            if seen.len() > MAX_STATES {
+                return Err(Stop {
+                    at: offset(k),
+                    op: Op::Nop,
+                    src: Src::None,
+                    reason: "more control stack states than the pass follows",
+                });
+            }
+            let Some(i) = insts.get(k).ok_or_else(|| past(k))? else {
+                return Err(Stop {
+                    at: offset(k),
+                    op: Op::Nop,
+                    src: Src::None,
+                    reason: "no Maxwell form matches a reachable word",
+                });
+            };
+            f.reached[k] = true;
+            let (p, inv) = i.guard().unwrap_or((7, false));
+            let never = p == 7 && inv;
+            let guarded = p != 7;
+            let cc_t = i.get("Ccc").is_none_or(|c| c == CC_T);
+            let mut next = vec![(k + 1, stack.clone())];
+            if never {
+                work.extend(next);
+                continue;
+            }
+            match i.op() {
+                Op::Ssy | Op::Pbk | Op::Pcnt => {
+                    if i.get("Ca") == Some(1) {
+                        return Err(stop(i, "push of a target in a constant bank"));
+                    }
+                    let t = branch_target(i.at, i.word)
+                        .ok_or_else(|| stop(i, "push target outside the code"))?;
+                    let depth = stack.len();
+                    if depth >= BARRIERS {
+                        return Err(stop(i, "control stack deeper than the SM86 barriers"));
+                    }
+                    match f.pushes.insert(k, (depth as u8, t)) {
+                        Some((d, _)) if d as usize != depth => {
+                            return Err(stop(i, "push at two control stack depths"));
+                        }
+                        _ => {}
+                    }
+                    let kind = match i.op() {
+                        Op::Ssy => Kind::Sync,
+                        Op::Pbk => Kind::Brk,
+                        _ => Kind::Cont,
+                    };
+                    next[0].1.push((t, kind));
+                }
+                Op::Sync | Op::Brk | Op::Cont => {
+                    if !cc_t {
+                        return Err(stop(i, "pop on a condition code test"));
+                    }
+                    let want = match i.op() {
+                        Op::Sync => Kind::Sync,
+                        Op::Brk => Kind::Brk,
+                        _ => Kind::Cont,
+                    };
+                    let mut rest = stack.clone();
+                    let t = loop {
+                        match rest.pop() {
+                            Some((t, kind)) if kind == want => break t,
+                            Some(_) => {}
+                            None => return Err(stop(i, "pop with no push of its kind")),
+                        }
+                    };
+                    if f.pops.insert(k, t).is_some_and(|x| x != t) {
+                        return Err(stop(i, "pop that more than one push reaches"));
+                    }
+                    if !guarded {
+                        next.clear();
+                    }
+                    next.push((t, rest));
+                }
+                Op::Bra => {
+                    if !cc_t {
+                        return Err(stop(i, "branch on a condition code test"));
+                    }
+                    if i.get("Ca") == Some(1) || i.get("Lmt") == Some(1) || i.get("U") == Some(1) {
+                        return Err(stop(i, "BRA with .CA, .LMT or .U"));
+                    }
+                    let t = branch_target(i.at, i.word)
+                        .ok_or_else(|| stop(i, "branch target outside the code"))?;
+                    if !guarded {
+                        next.clear();
+                    }
+                    next.push((t, stack.clone()));
+                }
+                Op::Exit if i.get("Ccc") == Some(CC_FCSM_TR) => {}
+                Op::Exit => {
+                    if !cc_t {
+                        return Err(stop(i, "EXIT on a condition code test"));
+                    }
+                    if i.get("KeepRefCnt") == Some(1) {
+                        return Err(stop(i, "EXIT.KEEPREFCOUNT"));
+                    }
+                    if !guarded {
+                        next.clear();
+                    }
+                }
+                Op::Kil => {
+                    if !cc_t {
+                        return Err(stop(i, "KIL on a condition code test"));
+                    }
+                    if !guarded {
+                        next.clear();
+                        kil_ends.push(k);
+                    }
+                }
+                Op::Cal | Op::Ret | Op::Pret | Op::Jcal => {
+                    return Err(stop(i, "subroutine call or return"));
+                }
+                Op::Brx => {
+                    if guarded || !cc_t || i.get("Ca") == Some(1) || i.get("Lmt") == Some(1) {
+                        return Err(stop(
+                            i,
+                            "indirect jump that is guarded, on a condition code test, .CA or .LMT",
+                        ));
+                    }
+                    f.brx.entry(k).or_insert_with(|| vec![k + 1]);
+                    brx_stack.entry(k).or_insert_with(|| stack.clone());
+                }
+                Op::Jmp | Op::Jmx => {
+                    return Err(stop(
+                        i,
+                        "indirect jump (its targets are in a constant bank)",
+                    ));
+                }
+                Op::Longjmp | Op::Plongjmp | Op::Pexit | Op::Sam | Op::Ram | Op::Rtt | Op::Bpt => {
+                    return Err(stop(i, "control instruction with no counterpart"));
+                }
+                _ => {}
+            }
+            for (t, s) in next {
+                if t >= n {
+                    return Err(past(t));
+                }
+                work.push((t, s));
+            }
         }
-        if seen.len() > MAX_STATES {
-            return Err(Stop {
-                at: offset(k),
-                op: Op::Nop,
-                src: Src::None,
-                reason: "more control stack states than the pass follows",
-            });
-        }
-        let Some(i) = insts.get(k).ok_or_else(|| past(k))? else {
-            return Err(Stop {
-                at: offset(k),
-                op: Op::Nop,
-                src: Src::None,
-                reason: "no Maxwell form matches a reachable word",
-            });
+        let Some((brx, head)) = next_brx_case(&insts, &f) else {
+            break;
         };
-        f.reached[k] = true;
-        let (p, inv) = i.guard().unwrap_or((7, false));
-        let never = p == 7 && inv;
-        let guarded = p != 7;
-        let cc_t = i.get("Ccc").is_none_or(|c| c == CC_T);
-        let mut next = vec![(k + 1, stack.clone())];
-        if never {
-            work.extend(next);
-            continue;
-        }
-        match i.op() {
-            Op::Ssy | Op::Pbk | Op::Pcnt => {
-                if i.get("Ca") == Some(1) {
-                    return Err(stop(i, "push of a target in a constant bank"));
-                }
-                let t = branch_target(i.at, i.word)
-                    .ok_or_else(|| stop(i, "push target outside the code"))?;
-                let depth = stack.len();
-                if depth >= BARRIERS {
-                    return Err(stop(i, "control stack deeper than the SM86 barriers"));
-                }
-                match f.pushes.insert(k, (depth as u8, t)) {
-                    Some((d, _)) if d as usize != depth => {
-                        return Err(stop(i, "push at two control stack depths"));
-                    }
-                    _ => {}
-                }
-                let kind = match i.op() {
-                    Op::Ssy => Kind::Sync,
-                    Op::Pbk => Kind::Brk,
-                    _ => Kind::Cont,
-                };
-                next[0].1.push((t, kind));
-            }
-            Op::Sync | Op::Brk | Op::Cont => {
-                if !cc_t {
-                    return Err(stop(i, "pop on a condition code test"));
-                }
-                let want = match i.op() {
-                    Op::Sync => Kind::Sync,
-                    Op::Brk => Kind::Brk,
-                    _ => Kind::Cont,
-                };
-                let mut rest = stack.clone();
-                let t = loop {
-                    match rest.pop() {
-                        Some((t, kind)) if kind == want => break t,
-                        Some(_) => {}
-                        None => return Err(stop(i, "pop with no push of its kind")),
-                    }
-                };
-                if f.pops.insert(k, t).is_some_and(|x| x != t) {
-                    return Err(stop(i, "pop that more than one push reaches"));
-                }
-                if !guarded {
-                    next.clear();
-                }
-                next.push((t, rest));
-            }
-            Op::Bra => {
-                if !cc_t {
-                    return Err(stop(i, "branch on a condition code test"));
-                }
-                if i.get("Ca") == Some(1) || i.get("Lmt") == Some(1) || i.get("U") == Some(1) {
-                    return Err(stop(i, "BRA with .CA, .LMT or .U"));
-                }
-                let t = branch_target(i.at, i.word)
-                    .ok_or_else(|| stop(i, "branch target outside the code"))?;
-                if !guarded {
-                    next.clear();
-                }
-                next.push((t, stack.clone()));
-            }
-            Op::Exit if i.get("Ccc") == Some(CC_FCSM_TR) => {}
-            Op::Exit => {
-                if !cc_t {
-                    return Err(stop(i, "EXIT on a condition code test"));
-                }
-                if i.get("KeepRefCnt") == Some(1) {
-                    return Err(stop(i, "EXIT.KEEPREFCOUNT"));
-                }
-                if !guarded {
-                    next.clear();
-                }
-            }
-            Op::Kil => {
-                if !cc_t {
-                    return Err(stop(i, "KIL on a condition code test"));
-                }
-                if !guarded {
-                    next.clear();
-                    kil_ends.push(k);
-                }
-            }
-            Op::Cal | Op::Ret | Op::Pret | Op::Jcal => {
-                return Err(stop(i, "subroutine call or return"));
-            }
-            Op::Brx | Op::Jmp | Op::Jmx => {
-                return Err(stop(
-                    i,
-                    "indirect jump (its targets are in a constant bank)",
-                ));
-            }
-            Op::Longjmp | Op::Plongjmp | Op::Pexit | Op::Sam | Op::Ram | Op::Rtt | Op::Bpt => {
-                return Err(stop(i, "control instruction with no counterpart"));
-            }
-            _ => {}
-        }
-        for (t, s) in next {
-            if t >= n {
-                return Err(past(t));
-            }
-            work.push((t, s));
-        }
+        f.brx.entry(brx).or_default().push(head);
+        work.push((head, brx_stack[&brx].clone()));
     }
     for k in kil_ends {
         if !f.reached.get(k + 1).copied().unwrap_or(false) {

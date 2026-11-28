@@ -245,9 +245,9 @@ fn unresolved_control_stops_with_its_reason() {
     assert_eq!(reasons(&none), ["pop with no push of its kind"]);
     let cc = fragment(&[to(Op::Bra, 2, &[("Ccc", 13)]), mov(0, 1), i(Op::Exit, &[T])]);
     assert_eq!(reasons(&cc), ["branch on a condition code test"]);
-    let brx = fragment(&[i(Op::Brx, &[T, ("SrcA", 0)]), i(Op::Exit, &[T])]);
+    let jmx = fragment(&[i(Op::Jmx, &[T]), i(Op::Exit, &[T])]);
     assert_eq!(
-        reasons(&brx),
+        reasons(&jmx),
         ["indirect jump (its targets are in a constant bank)"]
     );
 }
@@ -327,4 +327,47 @@ fn a_float_program_translates_whole() {
         "MUFU.EX2.SAT R1, R0"
     );
     translates(&p);
+}
+
+#[test]
+fn a_brx_jumps_to_the_code_nothing_else_reaches_and_translates() {
+    // BRX on R0 with three cases: the instruction after it and two stretches only it can reach. The SSY names the
+    // last stretch so that the program's extent walk (which stops at a BRX) includes the code after the jump.
+    let p = fragment(&[
+        mov(0, 0),
+        to(Op::Ssy, 7, &[]),
+        i(Op::Brx, &[("SrcA", 0), T]),
+        mov(1, 5),
+        i(Op::Exit, &[T]),
+        mov(1, 6),
+        i(Op::Exit, &[T]),
+        mov(1, 7),
+        i(Op::Exit, &[T]),
+    ]);
+    let f = flow(&p.code).expect("resolves");
+    assert_eq!(f.brx.get(&2), Some(&vec![3, 5, 7]));
+    assert!(f.reached[5] && f.reached[7]);
+    let t = lowered(&p);
+    assert_eq!(t[2], "BRX.MAXWELL R0");
+    translates(&p);
+}
+
+#[test]
+fn a_guarded_brx_still_stops_with_its_reason() {
+    let p = fragment(&[
+        mov(0, 0),
+        i(Op::Brx, &[("SrcA", 0), T, P0]),
+        i(Op::Exit, &[T]),
+    ]);
+    assert!(flow(&p.code).is_err());
+}
+
+#[test]
+fn the_translators_maxwell_addresses_are_the_passes_offsets() {
+    for k in 0..60 {
+        assert_eq!(
+            relift_gpu_nv::translate::pseudo::maxwell_address(k),
+            offset(k)
+        );
+    }
 }
