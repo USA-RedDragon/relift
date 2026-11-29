@@ -285,6 +285,11 @@ typedef struct nvn_vkdev {
      * with dither on, SET_ALPHA_TO_COVERAGE_DITHER_CONTROL PIXELS_2X2, clc797.h).
      */
     bool nvidia;
+    /**
+     * @brief The device renders in immediate mode (NVIDIA, AMD or Intel desktop vendor ids), not a tiler: an in-pass
+     * timestamp follows the draws recorded before it (RELIFT_NVN_QUERY_IN_PASS's default).
+     */
+    bool immediate;
     /** @brief The largest extra overestimation (pixels) of VK_EXT_conservative_rasterization, and whether a dilate past it was warned of. */
     float conservative_extra_max;
     bool dilate_warned;
@@ -1691,6 +1696,8 @@ extern int nvn_counters_cond_why;
 void nvn_counters_batch_begin(VkCommandBuffer cb);
 /** @brief Test seam: RELIFT_NVN_QUERY_IN_PASS on (1) or off (0) from now on, -1 to read the setting again. */
 void nvn_counters_query_in_pass_force(int on);
+/** @brief Whether counter events stay in an open render pass now (RELIFT_NVN_QUERY_IN_PASS or the device default). */
+bool nvn_counters_query_in_pass_now(void);
 /** @brief Counter events since the start that ended an open render pass, and those kept inside one. */
 void nvn_counters_pass_counts(uint64_t *breaks, uint64_t *kept);
 
