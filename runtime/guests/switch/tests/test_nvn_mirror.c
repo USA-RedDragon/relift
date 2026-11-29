@@ -1304,6 +1304,53 @@ TEST(nvn_mirror_copies_only_written_pages_across_an_unrelated_map_change)
     rl_settings_set("nvn.memory", "auto");
 }
 
+/**
+ * A map change over part of a mirrored pool drops the tracking of just those pages: the next sync copies them, not the
+ * pool. More map changes between two syncs than the vm's ring keeps, all outside the pool's 2 MiB regions, copy
+ * nothing of it (the region stamps the first mirror turned on tell).
+ */
+TEST(nvn_mirror_copies_only_the_pages_a_map_change_touched)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up) {
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, pool = heap + 0x100, far = (heap + 0x300000) / hp * hp;
+    uint8_t *m = t_mem();
+    for (uint32_t i = 0; i < 64; i++)
+        rl_st32(m, at + i * hp, i + 1);
+    CHECK(nvn_pool_make(pool, at, 64 * hp, 0));
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    CHECK(nvn_mirror_sync(&r, true) && nvn_vk_flush(&r));
+    uint64_t up0, down0, syncs0, read0, marked0, up1, down1, syncs1, read1, marked1;
+    /* one change over page 40 of the pool */
+    rl_vm_block b = rl_vm_query(&hos.vm, at + 40 * hp);
+    nvn_mirror_stats(&up0, &down0, &syncs0, &read0, &marked0);
+    CHECK_EQ(rl_vm_set(&hos.vm, at + 40 * hp, hp, b.perm, b.tag, RL_VM_KEEP), 0);
+    rl_st32(m, at + 40 * hp + 4, 77);
+    CHECK(nvn_mirror_sync(&r, true) && nvn_vk_flush(&r));
+    nvn_mirror_stats(&up1, &down1, &syncs1, &read1, &marked1);
+    CHECK_EQ(up1 - up0, hp);
+    /* more changes than the ring keeps, far from the pool */
+    rl_vm_block fb = rl_vm_query(&hos.vm, far);
+    for (uint32_t i = 0; i <= RL_VM_CHANGES; i++)
+        CHECK_EQ(rl_vm_set(&hos.vm, far, hp, fb.perm, fb.tag, RL_VM_KEEP), 0);
+    rl_st32(m, at + 3 * hp, 5); /* a write, so the sync runs: its group of pages moves */
+    CHECK(nvn_mirror_sync(&r, true) && nvn_vk_flush(&r));
+    nvn_mirror_stats(&up0, &down0, &syncs0, &read0, &marked0);
+    CHECK(up0 - up1 <= 16 * hp);
+    rl_settings_set("nvn.memory", "auto");
+}
+
 TEST(nvn_mirror_bounds_a_recording_batch_and_reuses_its_staging)
 {
     rl_ctx *c = t_boot(NULL);
