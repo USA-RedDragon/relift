@@ -2647,7 +2647,10 @@ static uint64_t od_landed(const nvn_mirror_check *a, const nvn_mirror_check *b)
 }
 
 /** @brief The memory check's must-be-zero counts are zero. */
-static bool od_clean(const nvn_mirror_check *k) { return !k->unresolved && !k->stale_upload && !k->stale_bind; }
+static bool od_clean(const nvn_mirror_check *k)
+{
+    return !k->unresolved && !k->stale_upload && !k->stale_bind && !k->stale_map;
+}
 
 /**
  * On demand, the device's write does not reach guest memory when its batch completes: its page is no access, and the
@@ -2853,5 +2856,105 @@ TEST(nvn_mirror_on_demand_racing_readers_of_a_pending_page_all_read_the_gpu_writ
     nvn_mirror_check_take(&k1);
     CHECK(od_clean(&k1));
     CHECK_EQ(k1.inplace, 0u);
+    od_end();
+}
+
+/**
+ * A guest permission change over a pending page (svcSetMemoryPermission to read only and back, through the svc path)
+ * lands the device's bytes before it changes the page's protection, so the CPU's read after it gets them, not the
+ * guest's old bytes; with the landing forced off the memory check counts the change and the stale read.
+ */
+TEST(nvn_mirror_on_demand_a_permission_change_over_a_pending_page_lands_it_first)
+{
+    od_env e;
+    od_boot(&e);
+    if (!e.up) {
+        od_end();
+        return;
+    }
+    nvn_mirror_check k0, k1;
+    uint64_t p8 = e.at + 8 * e.hp, p9 = e.at + 9 * e.hp;
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64));
+    CHECK(nvn_track_pend_any(p8, 4));
+    nvn_mirror_check_take(&k0);
+    CHECK_EQ(t_svc(e.c, SVC_SET_MEMORY_PERMISSION, p8, e.hp, HOS_PERM_R, 0, 0, 0), 0u);
+    CHECK(!nvn_track_pend_any(p8, 4));
+    nvn_mirror_check_take(&k1);
+    CHECK_EQ(k1.land[NVN_LAND_MAP] - k0.land[NVN_LAND_MAP], 1u);
+    CHECK_EQ(k1.landed_bytes - k0.landed_bytes, 256u);
+    CHECK_EQ(t_svc(e.c, SVC_SET_MEMORY_PERMISSION, p8, e.hp, HOS_PERM_RW, 0, 0, 0), 0u);
+    CHECK_EQ(rl_ld32(e.m, p8 + 4 * 5), 106u);
+    CHECK_EQ(rl_ld32(e.m, p8 + 4 * 63), 164u);
+    nvn_mirror_check_take(&k1);
+    CHECK(od_clean(&k1));
+    CHECK_EQ(k1.inplace, 0u);
+    /* forced: the change leaves the page pending, so its protection is the map's and a read reaches old bytes */
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 9 * e.hp, 64));
+    CHECK(nvn_track_pend_any(p9, 4));
+    nvn_mirror_check_force(1, NVN_CHECK_FORCE_SKIP_LAND);
+    CHECK_EQ(t_svc(e.c, SVC_SET_MEMORY_PERMISSION, p9, e.hp, HOS_PERM_R, 0, 0, 0), 0u);
+    nvn_mirror_check_take(&k1);
+    CHECK(k1.stale_map > k0.stale_map);
+    CHECK(k1.unresolved > k0.unresolved);
+    nvn_mirror_check_force(1, 0);
+    CHECK_EQ(t_svc(e.c, SVC_SET_MEMORY_PERMISSION, p9, e.hp, HOS_PERM_RW, 0, 0, 0), 0u);
+    nvn_mirror_resolve(p9, e.hp);
+    od_end();
+}
+
+/**
+ * svcMapMemory aliases a pending page at a stack-region address: the alias reads the device's bytes (the source
+ * lands before the kernel copies it and makes it inaccessible), and after svcUnmapMemory the source reads them too.
+ */
+TEST(nvn_mirror_on_demand_a_map_memory_alias_of_a_pending_page_reads_the_gpu_write)
+{
+    od_env e;
+    od_boot(&e);
+    if (!e.up) {
+        od_end();
+        return;
+    }
+    nvn_mirror_check k0, k1;
+    uint64_t p8 = e.at + 8 * e.hp, alias = hos.lay.stack_start + 0x100000;
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64));
+    CHECK(nvn_track_pend_any(p8, 4));
+    nvn_mirror_check_take(&k0);
+    CHECK_EQ(t_svc(e.c, SVC_MAP_MEMORY, alias, p8, e.hp, 0, 0, 0), 0u);
+    CHECK(!nvn_track_pend_any(p8, 4));
+    CHECK_EQ(rl_ld32(e.m, alias + 4 * 5), 106u);
+    CHECK_EQ(rl_ld32(e.m, alias + 4 * 63), 164u);
+    CHECK_EQ(t_svc(e.c, SVC_UNMAP_MEMORY, alias, p8, e.hp, 0, 0, 0), 0u);
+    CHECK_EQ(rl_ld32(e.m, p8 + 4 * 5), 106u);
+    nvn_mirror_check_take(&k1);
+    CHECK_EQ(k1.landed_bytes - k0.landed_bytes, 256u);
+    CHECK_EQ(k1.dropped_bytes - k0.dropped_bytes, 0u);
+    CHECK(od_clean(&k1));
+    od_end();
+}
+
+/**
+ * An unmap of a pending page (the heap shrunk to nothing under the pool) drops its piece: no fault, nothing lands,
+ * the bytes counted as dropped, and the page no longer pending.
+ */
+TEST(nvn_mirror_on_demand_an_unmap_of_a_pending_page_drops_its_piece_without_a_fault)
+{
+    od_env e;
+    od_boot(&e);
+    if (!e.up) {
+        od_end();
+        return;
+    }
+    nvn_mirror_check k0, k1;
+    uint64_t p8 = e.at + 8 * e.hp;
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64));
+    CHECK(nvn_track_pend_any(p8, 4));
+    nvn_mirror_check_take(&k0);
+    CHECK_EQ(t_svc(e.c, SVC_SET_HEAP_SIZE, 0, 0, 0, 0, 0, 0), 0u);
+    CHECK(!nvn_track_pend_any(p8, 4));
+    nvn_mirror_check_take(&k1);
+    CHECK_EQ(k1.dropped_bytes - k0.dropped_bytes, 256u);
+    CHECK_EQ(k1.landed_bytes - k0.landed_bytes, 0u);
+    CHECK_EQ(od_landed(&k1, &k0), 0u);
+    CHECK(od_clean(&k1));
     od_end();
 }

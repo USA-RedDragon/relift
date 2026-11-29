@@ -245,6 +245,23 @@ enum rl_vm_content {
     RL_VM_DISCARD = 2
 };
 
+/**
+ * @brief A host user's hook around each change of the host mapping or protection of guest pages that relift makes
+ * outside the user's own calls (rl_vm_set, rl_vm_map_shm, rl_vm_map_fd, rl_vm_host_reapply, a kernel access,
+ * rl_vm_resolve): for a user that keeps guest bytes elsewhere and hides the pages until it puts them back, which the
+ * change would otherwise expose or take away. Not called for rl_vm_host_access or rl_vm_host_watch (the user's own).
+ */
+typedef struct rl_vm_change_hook {
+    /**
+     * @brief Called before the change over guest [addr, addr + size) (any alignment), with content RL_VM_KEEP when the
+     * bytes stay and RL_VM_FRESH or RL_VM_DISCARD when the host pages the range covers whole lose them. Fault-hook
+     * safe: rl_vm_host_reapply calls it from the code watch's fault hook.
+     */
+    void (*begin)(uint64_t addr, uint64_t size, int content);
+    /** @brief Called once after each begin, when the change is done. Fault-hook safe. */
+    void (*end)(void);
+} rl_vm_change_hook;
+
 /** @brief One block of the guest address map: a range with one permission and one guest-defined tag. */
 typedef struct rl_vm_block {
     /** @brief First guest address. */
@@ -320,6 +337,8 @@ typedef struct rl_vm {
      * unseen). NULL for none.
      */
     void (*discard_hook)(uint64_t addr, uint64_t size);
+    /** @brief Called around each change of the host mapping or protection (rl_vm_change_hook); NULL for none. */
+    const rl_vm_change_hook *change_hook;
 } rl_vm;
 
 /** @brief Low guard below guest address 0 (docs/abi.md section 2). */
@@ -394,6 +413,12 @@ RL_RUNTIME_API bool rl_vm_guest_writes(const rl_vm *vm, uint64_t addr);
  * the code watch changed (codewatch.c). Host-page aligned. Fault-hook safe as rl_vm_host_watch. Returns 0 or -1.
  */
 RL_RUNTIME_API int rl_vm_host_reapply(rl_vm *vm, uint64_t addr, uint64_t size);
+/**
+ * @brief Runs the change hook (rl_vm.change_hook) over [addr, addr+size) with the bytes kept, before a caller changes
+ * the host protection itself (a debugger's watchpoint): the hook's user puts back the bytes it hides there first.
+ * Fault-hook safe.
+ */
+RL_RUNTIME_API void rl_vm_resolve(rl_vm *vm, uint64_t addr, uint64_t size);
 /** @brief True when guest range [addr, addr+size) is inside the space. */
 static inline bool rl_vm_contains(const rl_vm *vm, uint64_t addr, uint64_t size)
 {

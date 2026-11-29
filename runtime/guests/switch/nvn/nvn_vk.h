@@ -1118,24 +1118,25 @@ void nvn_mirror_stats(uint64_t *up, uint64_t *down, uint64_t *syncs, uint64_t *r
  * @brief Causes a pending piece lands for (the tracker's NVN_LAND_*: read, write, fault, sync, upload, record, staging
  * reuse, free).
  */
-#define NVN_MIRROR_CAUSES 8
+#define NVN_MIRROR_CAUSES 9
 /**
  * @brief The counts of on-demand landing (RELIFT_NVN_MIRROR_ON_DEMAND) and of the memory check (RELIFT_NVN_MEM_CHECK),
  * totals since the start. Must be 0: pending pages a CPU read reaches without landing them (probed at each report),
  * uploads that staged a unit with a pending GPU write, binds of a mirror range with CPU writes the last sync did not
- * upload. The rest: pieces landed by cause, bytes the device wrote (registered as pending), landed, and superseded by
- * a later batch's write before any CPU access (the saving), pages pending at the last probe, pages landed opened in
- * place, pieces kept whole without a base.
+ * upload, changes of the map or of the host protection over a pending page that left it pending (stale map). The
+ * rest: pieces landed by cause, bytes the device wrote (registered as pending), landed, superseded by a later
+ * batch's write before any CPU access (the saving) and dropped because their guest pages went away, pages pending at
+ * the last probe, pages landed opened in place, pieces kept whole without a base.
  */
 typedef struct nvn_mirror_check {
-    uint64_t unresolved, stale_upload, stale_bind;
+    uint64_t unresolved, stale_upload, stale_bind, stale_map;
     uint64_t land[NVN_MIRROR_CAUSES];
-    uint64_t registered_bytes, landed_bytes, superseded_bytes;
+    uint64_t registered_bytes, landed_bytes, superseded_bytes, dropped_bytes;
     uint64_t pending_pages, inplace, kept;
 } nvn_mirror_check;
 /**
- * @brief Test forcing for nvn_mirror_check_force: the next syncs upload nothing; collects arm pending pages without
- * landing them.
+ * @brief Test forcing for nvn_mirror_check_force: the next syncs upload nothing; collects arm pending pages, and
+ * changes of the map change them, without landing them.
  */
 enum { NVN_CHECK_FORCE_SKIP_SYNC = 1, NVN_CHECK_FORCE_SKIP_LAND = 2 };
 /** @brief The counts (probing the pending pages first when the check is on). */

@@ -708,12 +708,18 @@ static bool hook_watch_fault(const rl_fault *f, uint64_t *page, bool *hit)
         ours |= *page >= lo && *page < hi;
         *hit |= f->guest_addr >= w->addr && f->guest_addr < w->addr + w->len;
     }
-    if (ours)
+    if (ours) {
+        rl_vm_resolve(G.guest->vm, *page, hp);
         rl_vm_host_access(G.guest->vm, *page, hp, true);
+    }
     return ours;
 }
 
-static void hook_watch_close(uint64_t page) { rl_vm_host_watch(G.guest->vm, page, host_page(), true); }
+static void hook_watch_close(uint64_t page)
+{
+    rl_vm_resolve(G.guest->vm, page, host_page());
+    rl_vm_host_watch(G.guest->vm, page, host_page(), true);
+}
 
 static void hook_watch_hit(uint64_t addr)
 {
@@ -834,8 +840,10 @@ static int watch_set(uint64_t a, uint64_t len, bool on)
             bool kept = false;
             for (int i = 0; i < MAX_WATCHES; i++)
                 kept |= G.wp[i].on && p >= (G.wp[i].addr & ~(hp - 1)) && p < G.wp[i].addr + G.wp[i].len;
-            if (!kept)
+            if (!kept) {
+                rl_vm_resolve(G.guest->vm, p, hp);
                 rl_vm_host_access(G.guest->vm, p, hp, true);
+            }
         }
         return 0;
     }
@@ -843,6 +851,8 @@ static int watch_set(uint64_t a, uint64_t len, bool on)
         return 0;
     if (free_slot < 0)
         return 28;
+    if (len && rl_vm_contains(G.guest->vm, lo, hi - lo))
+        rl_vm_resolve(G.guest->vm, lo, hi - lo);
     if (!len || !rl_vm_contains(G.guest->vm, a, len) || rl_vm_host_watch(G.guest->vm, lo, hi - lo, true) != 0)
         return 22;
     G.wp[free_slot] = (watchpoint){ a, len, a, true };
