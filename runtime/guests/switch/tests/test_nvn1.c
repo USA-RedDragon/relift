@@ -250,6 +250,20 @@ TEST(nvn1_a_views_default_1d_target_asks_for_nothing)
     CHECK(v.has_target);
 }
 
+TEST(nvn1_a_views_default_swizzle_asks_for_nothing)
+{
+    nvn_view v = { .has_swizzle = true, .swizzle = { 2, 2, 2, 2 } };
+    nvn_view_settle_target(1, &v);
+    CHECK(!v.has_swizzle);
+    /* A swizzle that moves a component is a request, and so is any swizzle of NVN2. */
+    v = (nvn_view){ .has_swizzle = true, .swizzle = { 4, 3, 2, 5 } };
+    nvn_view_settle_target(1, &v);
+    CHECK(v.has_swizzle);
+    v = (nvn_view){ .has_swizzle = true, .swizzle = { 2, 2, 2, 2 } };
+    nvn_view_settle_target(2, &v);
+    CHECK(v.has_swizzle);
+}
+
 TEST(nvn1_programs_follow_pushes_and_conditional_ends)
 {
     rl_ctx *c = t_boot(NULL);
