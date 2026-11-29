@@ -4428,11 +4428,19 @@ void nvn_vk_arm_aliases(uint64_t lo, uint64_t size)
     nvn_unlock();
 }
 
+/**
+ * @brief Presents without a draw after which a target counts as idle (nvn_vk_arm_idle). One present armed and
+ * disarmed the targets a game draws every other frame or every few frames (history and shadow buffers): 12.8 arms and
+ * 90 protection calls a present on a Switch 2 title. A game reuses a target's memory long after its last draw (the
+ * glyph cache: about 170 presents).
+ */
+#define IDLE_PRESENTS 8u
+
 void nvn_vk_arm_idle(void)
 {
     for (uint32_t i = 0; i < gpu_written.n; i++) {
         vimg *u = gpu_written.v[i];
-        if (u->alias_armed || !u->written || u->drawn_present + 1 >= g.presents)
+        if (u->alias_armed || !u->written || u->drawn_present + IDLE_PRESENTS >= g.presents)
             continue;
         watch_storage_exact(u);
         u->gpu_wstamp = nvn_watch_now();
