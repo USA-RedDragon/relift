@@ -1088,15 +1088,13 @@ void nvn_mirror_written_by(uint64_t gpu, uint64_t size, int cause);
 /**
  * @brief Where the mirror's bytes went, so far: per NVN_MW_* cause the bytes noted as written (before overlaps
  * merge) and the bytes read back (a merged span counts for the cause of its lowest piece); the bytes uploaded for
- * mirrors new or tracked again (their zero pages skipped) and for pages written; the bytes of mirrors a map change
- * made dirty and how many such dirtyings; the bytes the free of another mirror made dirty; and the tracker faults the
- * landing of readbacks took (each makes its group of pages dirty for upload).
+ * mirrors new (their zero pages skipped) and for pages written; the bytes a map change made dirty and how many such
+ * ranges; and the tracker faults the landing of readbacks took (each makes its group of pages dirty for upload).
  */
 typedef struct nvn_mirror_why {
     uint64_t noted[NVN_MW_CAUSES], read[NVN_MW_CAUSES];
     uint64_t up_fresh, up_written;
     uint64_t map_dirtied, map_mirrors;
-    uint64_t free_dirtied;
     uint64_t land_faults;
 } nvn_mirror_why;
 /** @brief The nvn_mirror_why counts so far into *out. */
