@@ -1890,6 +1890,20 @@ void nvn_gpuprof_mark_kinds(void);
 void nvn_gpuprof_done(uint32_t s);
 /** @brief Logs the ranking of the parts since the last report, per present over frames presents. */
 void nvn_gpuprof_report(double frames);
+/** @brief Whether RELIFT_NVN_VK_CALLS asks for the host Vulkan call timing (nvn_vkcalls.c). */
+bool nvn_vkcalls_wanted(void);
+/** @brief Replaces the driver-entering entries of g.fns by timing wrappers; the real ones are kept. Once per table load. */
+void nvn_vkcalls_install(void);
+/** @brief Whether nvn_vkcalls_install ran. */
+bool nvn_vkcalls_installed(void);
+/** @brief Marks the calling thread as the replay thread, whose calls the report lists apart. */
+void nvn_vkcalls_replay_thread(void);
+/** @brief The calls and host ns of a wrapped command (by name) since the start or reset; false if it is not wrapped. */
+bool nvn_vkcalls_total(const char *name, bool replay_only, uint64_t *calls, double *ns);
+/** @brief Zeroes the totals. */
+void nvn_vkcalls_reset(void);
+/** @brief Logs the wrapped calls by time since the last report, per present over frames presents. */
+void nvn_vkcalls_report(double frames);
 /** @brief Logs the image pairs that went through guest bytes since the last report (alias syncs), most frequent first. */
 void nvn_vk_alias_report(double frames);
 /** @brief The batches' spans, the sum of their parts and the time between batches since the last report (ns). */
