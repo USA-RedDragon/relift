@@ -16,6 +16,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <dirent.h>
+#if !defined(__APPLE__)
+#include <sys/wait.h>
+#endif
 #include <unistd.h>
 
 /** @brief The cache folder name the tests pick (nvn_pipe_cache_uuid_for_test with zero bytes). */
@@ -707,6 +710,74 @@ TEST(nvn_pipe_only_a_compile_a_draw_waits_for_after_the_warm_up_is_late)
     VK(vkDestroyShaderModule)(g.dev, vs, NULL);
     VK(vkDestroyShaderModule)(g.dev, fs, NULL);
 }
+
+#if !defined(__APPLE__)
+/**
+ * @brief The stage libraries and the linked pipeline of one draw, made in a process of their own with the cache in dir:
+ * with save, made cold and the cache written; else, after the warm-up, the count of late compiles they took (or -1).
+ */
+static int libraries_in_a_process(const char *dir, bool save, uint32_t salt)
+{
+    fflush(NULL);
+    pid_t pid = fork();
+    if (pid < 0)
+        return -1;
+    if (pid) {
+        int st = 0;
+        if (waitpid(pid, &st, 0) != pid || !WIFEXITED(st))
+            return -1;
+        return WEXITSTATUS(st) == 255 ? -1 : WEXITSTATUS(st);
+    }
+    /* Only the cache this test hands over may answer: the driver's own disk cache is off in the new process. */
+    setenv("__GL_SHADER_DISK_CACHE", "0", 1);
+    setenv("MESA_SHADER_CACHE_DISABLE", "true", 1);
+    setenv("RELIFT_PIPELINE_CACHE", dir, 1);
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
+        _exit(254);
+    nvn_pipe_cache_uuid_for_test(zero_uuid);
+    nvn_pipe_init();
+    if (!nvn_draw_layouts())
+        _exit(255);
+    VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
+    if (!vs || !fs)
+        _exit(255);
+    nvn_pipe_key k;
+    make_key(&k, vs, fs, VK_FORMAT_R8G8B8A8_UNORM, 16);
+    /* Constants no other test uses, so nothing but this test's cache file can know the libraries. */
+    k.nspec[1] = 1;
+    k.spec_map[1][0] = (VkSpecializationMapEntry){ 0x7002, 0, 4 };
+    k.spec[1][0] = salt;
+    if (!save && (!nvn_pipe_cache_bytes() || nvn_pipe_recorded()))
+        _exit(255);
+    nvn_pipe_set_warmed(!save);
+    uint64_t made, ns, late0, late1, lns;
+    nvn_pipe_stats(&made, &ns, &late0, &lns);
+    if (!nvn_pipe_graphics(&k))
+        _exit(255);
+    nvn_pipe_stats(&made, &ns, &late1, &lns);
+    if (save)
+        nvn_pipe_save();
+    _exit((int)(late1 - late0 < 250 ? late1 - late0 : 250));
+}
+
+TEST(nvn_pipe_a_second_process_finds_its_libraries_in_the_cache_file_alone)
+{
+    char dir[] = "nvn_pipe_procs_XXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    uint32_t salt = (uint32_t)getpid() * 2654435761u | 1u;
+    int first = libraries_in_a_process(dir, true, salt);
+    if (first == 254) {
+        rm_cache_dir(dir);
+        return;
+    }
+    CHECK_EQ(first, 0);
+    /* The first process made the vertex input, pre-raster, fragment and output libraries and their link cold; the
+     * second, warmed, must take every one from the file without a compile. */
+    CHECK_EQ(libraries_in_a_process(dir, false, salt), 0);
+    rm_cache_dir(dir);
+}
+#endif
 
 TEST(nvn_a_draw_without_its_exact_library_reads_texture_kinds_at_run_time)
 {
