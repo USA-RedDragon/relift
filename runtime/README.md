@@ -464,7 +464,7 @@ already slow the game; the report adds a table lookup per binding.
 Every report interval it logs three things, per present:
 
 ```
-GPU memory per present: 7.10 ms in timed intervals: host memory with stores or atomics 2.60 ms, host memory loads only 1.20 ms, device memory only 3.30 ms
+GPU memory per present: 7.10 ms summed over the timed intervals (each timestamp waits for the work before it, so this is profile time, not frame time): host memory with stores or atomics 2.60 ms, host memory loads only 1.20 ms, device memory only 3.30 ms
 GPU memory per present: uploads 1.1 MiB, readbacks 0 B, mirror uploads 0 B; full-readback fallbacks: all-store 0.00, unmarked store 0.00, write ranges lost 0.00, device may write 0.00
 GPU memory    2.60 ms   78.5 per present  cs b144ae36: host memory with stores or atomics
 GPU memory     pool 0x1a2000000 (host, 32.0 MiB): 32.0 MiB bound, load+store+atomic
@@ -474,9 +474,12 @@ GPU memory pool pool 0x1a2000000 (host): GPU reads 78.5 (2.5 GiB bound), GPU wri
 - The ranked lines are the profile's own labels (`pass ...`, `cs <key>`, `draw ...` with `RELIFT_GPU_PROFILE_DRAWS`) with
   their ms and count per present, then each binding of the interval: the pool, where it lives (`host`: host memory
   the device reads and writes over the bus; `device mirror`; `device-local`; `placed`), the pool's size, the bytes bound
-  (bindings of one pool in one interval are summed up to the pool's size) and the use: `load`, `store`, `atomic`. A
+  (bindings of one pool in one interval are summed up to the pool's size; a compute base binds from its address to its
+  pool's end) and the use: `load`, `store`, `atomic`. A
   binding says what the program may do with it, not what it did. A store through addresses the program builds is listed
   as `any pool`.
+- The first line sums the timed intervals of one present. Each timestamp waits for the work before it, so the sum is the
+  profile's own time, which can far exceed the frame time: read it as a split, not as a frame cost.
 - The split attributes an interval's time to its worst binding: a binding in host memory with a store or an atomic
   first, then one with loads only, else device memory only. A pass that stores to or issues atomics on host memory
   waits on the bus for each; the same pass on a device mirror does not.

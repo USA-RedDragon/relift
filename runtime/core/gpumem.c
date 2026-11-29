@@ -322,8 +322,9 @@ void rl_gpumem_report(double frames, rl_gpumem_sink sink, void *ctx)
     char line[640], a[32], b[32], u[32];
     double total = gm.cls_ns[0] + gm.cls_ns[1] + gm.cls_ns[2];
     snprintf(line, sizeof line,
-             "GPU memory per present: %.2f ms in timed intervals: host memory with stores or atomics %.2f ms, host "
-             "memory loads only %.2f ms, device memory only %.2f ms",
+             "GPU memory per present: %.2f ms summed over the timed intervals (each timestamp waits for the work before it, so this "
+             "is profile time, not frame time): host memory with stores or atomics %.2f ms, host memory loads only %.2f ms, "
+             "device memory only %.2f ms",
              total / 1e6 / frames, gm.cls_ns[CLS_HOST_WRITE] / 1e6 / frames, gm.cls_ns[CLS_HOST_LOAD] / 1e6 / frames,
              gm.cls_ns[CLS_DEVICE] / 1e6 / frames);
     sink(ctx, line);

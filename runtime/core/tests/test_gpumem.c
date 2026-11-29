@@ -85,8 +85,8 @@ TEST(gpumem_splits_time_by_where_the_memory_lives)
     interval("pass 1", 4.0e6, 2, k2, nm2, dev, ld);
     lines l = { .n = 0 };
     rl_gpumem_report(2, take, &l);
-    CHECK(has(&l, "host memory with stores or atomics 1.30 ms, host memory loads only 0.50 ms, device memory only 2.00 ms"));
-    CHECK(has(&l, "GPU memory per present: 3.80 ms in timed intervals"));
+    CHECK(has(&l, "not frame time): host memory with stores or atomics 1.30 ms, host memory loads only 0.50 ms, device memory only 2.00 ms"));
+    CHECK(has(&l, "GPU memory per present: 3.80 ms summed over the timed intervals"));
     CHECK(has(&l, "  2.00 ms    0.5 per present  pass 1: device memory only"));
     CHECK(has(&l, "  1.30 ms    0.5 per present  cs aaaa: host memory with stores or atomics"));
     CHECK(has(&l, "pool A (host, 1.0 MiB): 4.0 KiB bound, load+atomic"));

@@ -1498,16 +1498,27 @@ TEST(nvn_gpu_memory_report_names_each_binding_its_pool_and_where_it_lives)
     nvn_vk_barrier(g.cb);
     nvn_gpuprof_mark("cs c0ffee00");
     CHECK(nvn_vk_flush(&r));
+    /* A base binds from its address to its pool's end: 12 of the pool's 16 pages, 48 KiB, beside the 12 KiB above. */
+    CHECK(nvn_vk_begin(&r));
+    rl_gpumem_command();
+    nvn_memrep_bind(gpu + 4 * hp, UINT64_MAX, RL_GPUMEM_LOAD | RL_GPUMEM_STORE);
+    VK(vkCmdFillBuffer)(g.cb, g.arena.buf, 0, 256, 0);
+    nvn_vk_barrier(g.cb);
+    nvn_gpuprof_mark("cs 0badf00d");
+    CHECK(nvn_vk_flush(&r));
     memrep_lines l = { .n = 0 };
     rl_gpumem_report(1, memrep_take, &l);
     char want[160];
     snprintf(want, sizeof want, "pool 0x%llx (device mirror, %.1f KiB): 12.0 KiB bound, load+store+atomic",
              (unsigned long long)at, (double)size / 1024.0);
     CHECK(memrep_find(&l, want));
+    snprintf(want, sizeof want, "pool 0x%llx (device mirror, %.1f KiB): 48.0 KiB bound, load+store",
+             (unsigned long long)at, (double)size / 1024.0);
+    CHECK(memrep_find(&l, want));
     CHECK(memrep_find(&l, "cs c0ffee00: device memory only"));
     CHECK(memrep_find(&l, "unpooled 0x7000000000 (device-local, 64 B): 64 B bound, load"));
     snprintf(want, sizeof want,
-             "GPU memory pool pool 0x%llx (device mirror): GPU reads 1.0 (12.0 KiB bound), GPU writes 1.0 (12.0 KiB bound), "
+             "GPU memory pool pool 0x%llx (device mirror): GPU reads 2.0 (60.0 KiB bound), GPU writes 2.0 (60.0 KiB bound), "
              "CPU pages written %.1f per present",
              (unsigned long long)at, (double)(size / 4096));
     /* A write opens its group of 16 host pages, so the two pages the guest wrote count as the whole 16-page pool. */

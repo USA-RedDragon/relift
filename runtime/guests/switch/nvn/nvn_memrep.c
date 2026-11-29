@@ -23,6 +23,10 @@ void nvn_memrep_bind(uint64_t gpu, uint64_t bytes, uint32_t use)
         return;
     }
     snprintf(name, sizeof name, "pool 0x%llx", (unsigned long long)memory);
+    /* Bytes past the address are what a binding can reach: a base near a pool's end binds less than the pool. */
+    uint64_t guest = nvn_gpu_guest(gpu);
+    if (guest >= memory && guest - memory < size && bytes > memory + size - guest)
+        bytes = memory + size - guest;
     rl_gpumem_bind(memory, name, (rl_gpumem_where)where, size, bytes, use);
 }
 
