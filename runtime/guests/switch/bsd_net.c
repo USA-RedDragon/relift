@@ -699,6 +699,30 @@ int32_t bsd_net_accept(bsd_net *n, int32_t fd, uint8_t peer[16], int32_t *err)
     return r;
 }
 
+/**
+ * @brief Gives a broadcast the process sent to its own datagram sockets on the port, as the console's stack loops
+ * it back; the copy the host's stack loops back is dropped by pump, which takes datagrams only from other nodes.
+ * Lock held.
+ */
+static void loop_broadcast(bsd_net *n, sock *from, const route *r, const void *data, size_t len, uint16_t port)
+{
+    for (int i = 0; i < MAX_FDS; i++) {
+        sock *t = n->fds[i];
+        if (!t || t->type != SOCK_DGRAM || !t->bound || t->local.port != port || t->ndgrams >= DGRAM_QUEUE)
+            continue;
+        bool seen = false;
+        for (int j = 0; j < i && !seen; j++)
+            seen = n->fds[j] == t;
+        if (seen)
+            continue;
+        uint8_t *copy = malloc(len ? len : 1);
+        if (!copy)
+            return;
+        memcpy(copy, data, len);
+        t->dgrams[t->ndgrams++] = (msg){ { r->ip, from->local.port }, len, copy };
+    }
+}
+
 static int32_t dgram_send(bsd_net *n, sock *s, const void *data, size_t len, bsd_addr dest, int32_t *err)
 {
     if (len > DGRAM_MAX)
@@ -712,6 +736,8 @@ static int32_t dgram_send(bsd_net *n, sock *s, const void *data, size_t len, bsd
         uint32_t to = dest.ip == 0xffffffffu ? (r.ip | ~r.mask) : dest.ip;
         if (rl_net_sendto(s->host, data, len, to, dest.port) == RL_NET_FAILED)
             return fail(err, BSD_ENETUNREACH);
+        if (is_broadcast(&r, dest.ip))
+            loop_broadcast(n, s, &r, data, len, dest.port);
         return (int32_t)len;
     }
     if (!is_self(dest.ip))

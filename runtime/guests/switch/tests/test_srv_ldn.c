@@ -612,6 +612,28 @@ TEST(ldn_route_reaches_only_the_members_of_the_network)
     rl_ldn_set_backend_factory(NULL);
 }
 
+/** @brief A broadcast reaches the sender's own sockets on its port too, from the process's network address, as a console's does. */
+TEST(ldn_broadcast_comes_back_to_the_sender)
+{
+    fx f = open_ldn(fake_factory);
+    net k = open_bsd(f);
+    CHECK_EQ(tc_cmd(f.c, f.u, INIT_OLD), 0);
+    CHECK_EQ(tc_cmd(f.c, f.u, OPEN_AP), 0);
+    CHECK_EQ(create(f, 4), 0);
+    int32_t u = b_socket(k, 2), e;
+    CHECK_EQ(b_addr_op(k, B_BIND, u, 0, 7200, &e), 0);
+    CHECK_EQ(b_sendto(k, u, "seek", 0x0a0d00ff, 7200, &e), 4);
+    CHECK(b_readable(k, u, 100));
+    CHECK_EQ(b_recvfrom(k, u), 4);
+    CHECK(strcmp(b_text(k), "seek") == 0);
+    CHECK_EQ(b_from_ip(k), 0x0a0d0001u);
+    CHECK_EQ(b_from_port(k), 7200);
+    CHECK(!b_readable(k, u, 50));
+    b_fd_op(k, B_CLOSE, u, 0);
+    CHECK_EQ(tc_cmd(f.c, f.u, DESTROY), 0);
+    rl_ldn_set_backend_factory(NULL);
+}
+
 static void sleep_ms(long ms)
 {
     struct timespec ts = { ms / 1000, (ms % 1000) * 1000000L };
