@@ -2338,6 +2338,8 @@ void nvn_vk_unimport_keep(nvn_import *im, bool keep)
 }
 
 static bool staging_with(staging *s, uint64_t size, bool read, VkBufferUsageFlags extra);
+static bool staging_make(staging *s, uint64_t size, bool read, VkBufferUsageFlags extra);
+static void staging_destroy(staging *s);
 bool nvn_vk_gpu_buffer(VkBuffer *buf, VkDeviceMemory *memory, uint64_t size)
 {
     VkBufferCreateInfo bci = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
@@ -2418,8 +2420,149 @@ bool nvn_vk_readback_new(staging *s, uint64_t size)
  * from host-cached memory where the device has it, since reading uncached memory runs at a small fraction of the
  * speed.
  */
+/**
+ * @brief The staging pool: every staging buffer made without extra usages, kept when freed and handed out again to a
+ * request of the same size class and kind (read or write), so steady replay makes and frees no device memory (each
+ * allocation and release of write-combined memory changes page attributes in the kernel: a millisecond or more). A
+ * buffer is freed by its holder only once the device is done with it (as before the pool), so an idle one is free to
+ * hand out at once. A class is a power of two from POOL_MIN; a request above POOL_MAX is made and freed as before.
+ * Idle buffers past POOL_IDLE_BUDGET bytes are freed, the longest idle first.
+ */
+#define POOL_MIN (64ull << 10)
+#define POOL_MAX (256ull << 20)
+#define POOL_IDLE_BUDGET (768ull << 20)
+
+typedef struct pooled {
+    VkBuffer buf;
+    VkDeviceMemory memory;
+    uint8_t *map;
+    uint64_t cap, idle_since;
+    bool read, busy;
+} pooled;
+
+static struct {
+    pthread_mutex_t lock;
+    pooled *v;
+    uint32_t n, cap;
+    uint64_t idle_bytes, tick;
+    nvn_vk_pool_stats st;
+} spool = { .lock = PTHREAD_MUTEX_INITIALIZER };
+
+static uint64_t pool_class(uint64_t size)
+{
+    uint64_t c = POOL_MIN;
+    while (c < size)
+        c <<= 1;
+    return c;
+}
+
+void nvn_vk_pool_stats_get(nvn_vk_pool_stats *out)
+{
+    pthread_mutex_lock(&spool.lock);
+    *out = spool.st;
+    out->idle_bytes = spool.idle_bytes;
+    out->buffers = spool.n;
+    pthread_mutex_unlock(&spool.lock);
+}
+
+/** @brief An idle pooled buffer of class c and kind read, taken (busy) into s; false when none. */
+static bool pool_take(staging *s, uint64_t c, bool read, uint64_t size)
+{
+    bool got = false;
+    pthread_mutex_lock(&spool.lock);
+    for (uint32_t i = 0; i < spool.n; i++) {
+        pooled *e = &spool.v[i];
+        if (!e->busy && e->cap == c && e->read == read) {
+            e->busy = true;
+            spool.idle_bytes -= c;
+            spool.st.reused++;
+            *s = (staging){ .buf = e->buf, .memory = e->memory, .map = e->map, .size = size };
+            got = true;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&spool.lock);
+    return got;
+}
+
+/** @brief Notes a buffer just made for the pool, busy. */
+static void pool_add(const staging *s, uint64_t c, bool read)
+{
+    pthread_mutex_lock(&spool.lock);
+    if (spool.n == spool.cap) {
+        uint32_t nc = spool.cap ? spool.cap * 2 : 64;
+        pooled *nv = realloc(spool.v, nc * sizeof *nv);
+        if (!nv) {
+            pthread_mutex_unlock(&spool.lock);
+            return;
+        }
+        spool.v = nv;
+        spool.cap = nc;
+    }
+    spool.v[spool.n++] = (pooled){ .buf = s->buf, .memory = s->memory, .map = s->map, .cap = c, .read = read, .busy = true };
+    spool.st.made++;
+    pthread_mutex_unlock(&spool.lock);
+}
+
+/** @brief Gives a pooled buffer back (idle), then frees the longest idle ones past the budget; false when not pooled. */
+static bool pool_release(VkDeviceMemory memory)
+{
+    pooled drop[8];
+    uint32_t ndrop = 0;
+    bool found = false;
+    pthread_mutex_lock(&spool.lock);
+    for (uint32_t i = 0; i < spool.n; i++)
+        if (spool.v[i].memory == memory && spool.v[i].busy) {
+            spool.v[i].busy = false;
+            spool.v[i].idle_since = ++spool.tick;
+            spool.idle_bytes += spool.v[i].cap;
+            found = true;
+            break;
+        }
+    while (found && spool.idle_bytes > POOL_IDLE_BUDGET && ndrop < sizeof drop / sizeof *drop) {
+        uint32_t old = UINT32_MAX;
+        for (uint32_t i = 0; i < spool.n; i++)
+            if (!spool.v[i].busy && (old == UINT32_MAX || spool.v[i].idle_since < spool.v[old].idle_since))
+                old = i;
+        if (old == UINT32_MAX)
+            break;
+        drop[ndrop++] = spool.v[old];
+        spool.idle_bytes -= spool.v[old].cap;
+        spool.v[old] = spool.v[--spool.n];
+        spool.st.freed++;
+    }
+    pthread_mutex_unlock(&spool.lock);
+    for (uint32_t i = 0; i < ndrop; i++) {
+        VK(vkFreeMemory)(g.dev, drop[i].memory, NULL);
+        VK(vkDestroyBuffer)(g.dev, drop[i].buf, NULL);
+    }
+    return found;
+}
+
+bool nvn_vk_staging_release(VkBuffer buf, VkDeviceMemory memory)
+{
+    (void)buf;
+    return memory && pool_release(memory);
+}
+
 /** @brief A mapped host-visible buffer of size bytes with the staging usages and extra (host-cached when read). */
 static bool staging_with(staging *s, uint64_t size, bool read, VkBufferUsageFlags extra)
+{
+    bool pool = !extra && size <= POOL_MAX;
+    uint64_t c = pool ? pool_class(size ? size : 4) : 0;
+    if (pool && pool_take(s, c, read, size))
+        return true;
+    if (!staging_make(s, pool ? c : size, read, extra))
+        return false;
+    if (pool) {
+        s->size = size;
+        pool_add(s, c, read);
+    }
+    return true;
+}
+
+/** @brief Makes a mapped host-visible buffer of size bytes with the staging usages (host-cached when read). */
+static bool staging_make(staging *s, uint64_t size, bool read, VkBufferUsageFlags extra)
 {
     memset(s, 0, sizeof *s);
     VkBufferCreateInfo bci = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
@@ -2441,14 +2584,24 @@ static bool staging_with(staging *s, uint64_t size, bool read, VkBufferUsageFlag
     void *p = NULL;
     if (t < 0 || VK(vkAllocateMemory)(g.dev, &mai, NULL, &s->memory) != VK_SUCCESS ||
         VK(vkBindBufferMemory)(g.dev, s->buf, s->memory, 0) != VK_SUCCESS ||
-        VK(vkMapMemory)(g.dev, s->memory, 0, VK_WHOLE_SIZE, 0, &p) != VK_SUCCESS)
+        VK(vkMapMemory)(g.dev, s->memory, 0, VK_WHOLE_SIZE, 0, &p) != VK_SUCCESS) {
+        staging_destroy(s);
         return false;
+    }
     s->map = p;
     s->size = size;
     return true;
 }
 
 void nvn_vk_staging_free(staging *s)
+{
+    if (s->memory && pool_release(s->memory))
+        return;
+    staging_destroy(s);
+}
+
+/** @brief Frees s's memory and buffer, pooled or not. */
+static void staging_destroy(staging *s)
 {
     if (s->memory)
         VK(vkFreeMemory)(g.dev, s->memory, NULL);

@@ -1574,6 +1574,106 @@ TEST(nvn_mirror_bounds_a_recording_batch_and_reuses_its_staging)
     rl_settings_set("nvn.memory", "auto");
 }
 
+TEST(nvn_mirror_steady_batches_make_and_free_no_device_memory)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up) {
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    setenv("RELIFT_NVN_VK_CALLS", "1", 1);
+    nvn_vkcalls_install();
+    const uint64_t size = 96ull << 20;
+    uint64_t heap = t_heap(c, size + 0x400000);
+    CHECK(heap);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, pool = heap + 0x100;
+    uint8_t *m = t_mem();
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    /* Each batch: the CPU writes 40 MiB of the first half (an upload past a slice, whose chunk was freed at every
+     * flush before the pool), the device copies a page of it into the second half (a readback). */
+    uint64_t calls = 0, made = 0;
+    double ns = 0;
+    nvn_vk_pool_stats st0, st1;
+    for (uint32_t i = 0; i < 55; i++) {
+        if (i == 5) {
+            nvn_vkcalls_reset();
+            nvn_vk_pool_stats_get(&st0);
+        }
+        for (uint64_t o = 0; o < (40ull << 20); o += 4096)
+            rl_st32(m, at + o, i * 1000u + (uint32_t)(o >> 12));
+        CHECK(run_copy(&r, gpu, gpu + size / 2, 4096 / 4));
+        CHECK_EQ(rl_ld32(m, at + size / 2), i * 1000u + 1u); /* the program adds 1 */
+    }
+    nvn_vk_pool_stats_get(&st1);
+    CHECK_EQ(st1.made - st0.made, 0u);
+    CHECK_EQ(st1.freed - st0.freed, 0u);
+    CHECK(nvn_vkcalls_total("vkAllocateMemory", false, &calls, &ns));
+    made = calls;
+    CHECK(nvn_vkcalls_total("vkFreeMemory", false, &calls, &ns));
+    if (made || calls)
+        nvn_vkcalls_report(50.0);
+    CHECK_EQ(made, 0u);
+    CHECK_EQ(calls, 0u);
+    unsetenv("RELIFT_NVN_VK_CALLS");
+    nvn_vkcalls_reset();
+    rl_settings_set("nvn.memory", "auto");
+}
+
+TEST(nvn_staging_kept_until_its_batch_ran_goes_back_to_the_pool)
+{
+    t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    setenv("RELIFT_NVN_VK_CALLS", "1", 1);
+    nvn_vkcalls_install();
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.mem = t_mem();
+    nvn_vk_pool_stats st0, st1;
+    uint64_t allocs = 0, frees = 0;
+    double ns = 0;
+    /* A texture upload's staging (kept until its batch ran) and a texture readback's, per batch, as the replay does. */
+    for (uint32_t i = 0; i < 55; i++) {
+        if (i == 5) {
+            nvn_vkcalls_reset();
+            nvn_vk_pool_stats_get(&st0);
+        }
+        staging up_s, rb_s;
+        CHECK(nvn_vk_staging_new(&up_s, (3ull << 20) + i));
+        CHECK(nvn_vk_readback_new(&rb_s, 1ull << 20));
+        CHECK(nvn_vk_begin(&r));
+        VK(vkCmdFillBuffer)(g.cb, up_s.buf, 0, 4096, i);
+        nvn_vk_barrier(g.cb);
+        VkBufferCopy bc = { .size = 4096 };
+        VK(vkCmdCopyBuffer)(g.cb, up_s.buf, rb_s.buf, 1, &bc);
+        CHECK(nvn_untile_keep_buffer(up_s.buf, up_s.memory));
+        CHECK(nvn_vk_flush(&r));
+        CHECK_EQ(rl_ld32(rb_s.map, 0), i);
+        nvn_vk_staging_free(&rb_s);
+    }
+    CHECK(nvn_vk_flush(&r));
+    nvn_vk_pool_stats_get(&st1);
+    CHECK(nvn_vkcalls_total("vkAllocateMemory", false, &allocs, &ns));
+    CHECK(nvn_vkcalls_total("vkFreeMemory", false, &frees, &ns));
+    CHECK_EQ(st1.made - st0.made, 0u);
+    CHECK(st1.reused - st0.reused >= 100u);
+    CHECK_EQ(allocs, 0u);
+    CHECK_EQ(frees, 0u);
+    unsetenv("RELIFT_NVN_VK_CALLS");
+    nvn_vkcalls_reset();
+}
+
 /** @brief Makes a pipeline over ptr_spv; false when the device refuses. */
 static bool ptr_pipeline(VkShaderModule *sm, VkPipelineLayout *pl, VkPipeline *pipe)
 {
