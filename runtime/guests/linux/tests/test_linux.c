@@ -601,6 +601,51 @@ TEST(a_signal_queued_before_a_system_call_returns_is_held_while_it_is_blocked)
     lx.sig[L_SIGALRM].handler = 0;
 }
 
+static struct {
+    rl_ctx *c;
+    lx_thread *t;
+    bool queued;
+} g_disarm;
+
+static void *disarm_main(void *arg)
+{
+    (void)arg;
+    uint64_t a[6] = { 0, 0x401000, 0x401100, 0, 0, 0 };
+    lx_timer_call(NR_setitimer)(g_disarm.c, rl_mem_base(), a);
+    g_disarm.queued = __atomic_load_n(&g_disarm.t->pending[L_SIGALRM].queued, __ATOMIC_ACQUIRE);
+    return NULL;
+}
+
+TEST(a_timer_that_fired_has_queued_its_signal_when_setitimer_returns)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    g_disarm.c = c;
+    g_disarm.t = lx_cur();
+    lx_cur()->blocked |= 1ull << (L_SIGALRM - 1);
+    int64_t once[4] = { 0, 0, 0, 1000 }, off[4] = { 0, 0, 0, 0 }, old[4];
+    rl_vm_kernel_write(&lx.vm, 0x401f00, once, sizeof once);
+    rl_vm_kernel_write(&lx.vm, 0x401000, off, sizeof off);
+    uint64_t arm[6] = { 0, 0x401f00, 0, 0, 0, 0 };
+    int tries = 0;
+    /* Holding lx_big keeps the helper thread between the timer's firing and its signal. */
+    do {
+        lx_mutex_lock(&lx_big);
+        CHECK_EQ(lx_timer_call(NR_setitimer)(c, rl_mem_base(), arm), 0);
+        rl_sleep_ns(50000000);
+        pthread_t th;
+        CHECK_EQ(pthread_create(&th, NULL, disarm_main, NULL), 0);
+        rl_sleep_ns(20000000);
+        lx_mutex_unlock(&lx_big);
+        pthread_join(th, NULL);
+        memcpy(old, rl_mem_base() + 0x401100, sizeof old);
+    } while ((old[2] || old[3]) && ++tries < 20);
+    CHECK(tries < 20);
+    CHECK(g_disarm.queued);
+    lx_cur()->pending[L_SIGALRM].queued = false;
+    lx_cur()->blocked &= ~(1ull << (L_SIGALRM - 1));
+}
+
 TEST(an_interval_timer_fires_on_time_and_interrupts_a_blocking_pipe_write)
 {
     rl_ctx *c = boot();
