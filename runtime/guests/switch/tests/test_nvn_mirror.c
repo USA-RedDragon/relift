@@ -4,6 +4,9 @@
  * write reaches a compute program that reads it, and the bytes the program writes reach guest memory when the batch
  * completes; a placement keeps its bytes through a finalize, a remake and its end.
  */
+#include "nvn/nvn_astc.h"
+#include "nvn/nvn_async.h"
+#include "nvn/nvn_capture.h"
 #include "nvn/nvn_module.h"
 #include "nvn/nvn_priv.h"
 #include "nvn/nvn_vk.h"
@@ -4145,4 +4148,153 @@ TEST(nvn_mirror_every_write_into_a_new_pool_reaches_the_cpu)
                 failed += !ok;
             }
     CHECK_EQ(failed, 0u);
+}
+
+/** @brief One render thread job of the ASTC reuse test: a present's texture sync of id 72, a bind, then the present. */
+typedef struct astc_job {
+    replay *r;
+    uint32_t slot;
+    bool on_worker, read;
+    int rc;
+    /** @brief The texel at (5, 9) of the bound image, read back when read is set. */
+    uint8_t px[4];
+} astc_job;
+
+static void astc_job_run(void *arg)
+{
+    astc_job *j = arg;
+    uint32_t kind, dim;
+    j->on_worker = nvn_async_on_worker();
+    j->rc = nvn_texset_sync_registered(j->r);
+    if (j->rc == RL_OK)
+        j->rc = nvn_texset_bind(j->r, 72, &kind, &dim, &j->slot);
+    vimg *v = j->rc == RL_OK ? nvn_texset_slot_image(j->slot) : NULL;
+    if (j->read && v) {
+        uint8_t *px = nvn_vk_read_rgba8(j->r, v);
+        if (px)
+            memcpy(j->px, px + 4 * (9 * v->d.width + 5), 4);
+        else
+            j->rc = RL_PENDING;
+        free(px);
+    }
+    g.presents++;
+}
+
+/** @brief Fills [at, at + size) with ASTC void extent blocks of one 16 bit RGBA color, as guest writes (faulting). */
+static void astc_fill(uint64_t at, uint64_t size, const uint16_t rgba[4])
+{
+    uint8_t blk[16] = { 0xfc, 0xfd, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
+    for (int c = 0; c < 4; c++) {
+        blk[8 + 2 * c] = (uint8_t)rgba[c];
+        blk[9 + 2 * c] = (uint8_t)(rgba[c] >> 8);
+    }
+    uint64_t hp = hos.vm.host_page;
+    for (uint64_t p = at; p < at + size; p += hp)
+        CHECK(!t_write(p, blk[0]).faulted);
+    for (uint64_t a = at; a < at + size; a += 16)
+        memcpy(t_mem() + a, blk, 16);
+}
+
+/**
+ * With the render thread and the capture on (takes before each job, single-page tracking, replay writes armed), an
+ * ASTC texture the host decodes is decoded once over 10 presents whose jobs find its bytes unchanged; a guest write
+ * between two jobs decodes it once more and the new texels show; writing the first bytes back reuses their decode
+ * (no decode) and the first texels show again.
+ */
+TEST(nvn_render_thread_astc_texture_is_decoded_once_until_its_bytes_change_and_equal_bytes_reuse_the_decode)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up || !nvn_texset_layout())
+        return;
+    nvn_render_thread_force(1);
+    nvn_capture_force(1);
+    nvn_track_page_force(1);
+    nvn_replay_writes_force(1);
+    nvn_astc_cache_force(UINT64_MAX);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x80000 + hp - 1) / hp * hp, size = 64 * hp, pool = heap + 0x300;
+    uint8_t *m = t_mem();
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    nvn_tex_desc d = { .target = 1, .format = 121, .width = 64, .height = 64, .depth = 1, .levels = 1,
+                       .pool = pool, .offset = 0 };
+    CHECK(nvn_tex_layout(&d));
+    uint64_t st = nvn_tex_storage(&d), span = (d.size + hp - 1) / hp * hp;
+    static const uint16_t red[4] = { 0xffff, 0, 0, 0xffff }, green[4] = { 0, 0xffff, 0, 0xffff };
+    astc_fill(st, span, red);
+    const uint64_t tx = heap + 0x600;
+    static nvn_gfx gs;
+    memset(&gs, 0, sizeof gs);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    r.st = &gs;
+    CHECK(nvn_texture_record(tx, &d, NULL));
+    c->x[3] = 0;
+    c->x[1] = 72;
+    c->x[2] = tx;
+    nvnh_nvnTexturePoolRegisterTexture(c, m);
+    nvn_vk_tx n0, n1;
+    nvn_vk_tx_counts(&n0);
+    astc_job j = { .r = &r };
+    for (int i = 0; i < 10; i++) {
+        (void)nvn_capture_take(m);
+        j.read = i == 9;
+        CHECK(nvn_async_post_at("test", astc_job_run, &j));
+        nvn_async_drain();
+        CHECK_EQ(j.rc, RL_OK);
+        CHECK(j.on_worker);
+    }
+    vimg *v = nvn_texset_slot_image(j.slot);
+    CHECK(v != NULL);
+    if (!v || !v->decoded) {
+        printf("  skipped: the host device samples ASTC itself\n");
+    } else {
+        nvn_vk_tx_counts(&n1);
+        CHECK_EQ(n1.astc - n0.astc, 1u);
+        CHECK_EQ(n1.astc_reused - n0.astc_reused, 0u);
+        CHECK_EQ(j.px[0], 255);
+        CHECK_EQ(j.px[1], 0);
+        CHECK_EQ(j.px[3], 255);
+        /* the guest writes other bytes between two jobs: one decode, and they show */
+        astc_fill(st, span, green);
+        n0 = n1;
+        for (int i = 0; i < 3; i++) {
+            (void)nvn_capture_take(m);
+            j.read = i == 2;
+            CHECK(nvn_async_post_at("test", astc_job_run, &j));
+            nvn_async_drain();
+            CHECK_EQ(j.rc, RL_OK);
+        }
+        nvn_vk_tx_counts(&n1);
+        CHECK_EQ(n1.astc - n0.astc, 1u);
+        CHECK_EQ(n1.content - n0.content, 1u);
+        CHECK_EQ(j.px[0], 0);
+        CHECK_EQ(j.px[1], 255);
+        /* the first bytes again: refilled (a real write), from the earlier decode */
+        astc_fill(st, span, red);
+        n0 = n1;
+        (void)nvn_capture_take(m);
+        j.read = true;
+        CHECK(nvn_async_post_at("test", astc_job_run, &j));
+        nvn_async_drain();
+        CHECK_EQ(j.rc, RL_OK);
+        nvn_vk_tx_counts(&n1);
+        CHECK_EQ(n1.content - n0.content, 1u);
+        CHECK_EQ(n1.astc - n0.astc, 0u);
+        CHECK_EQ(n1.astc_reused - n0.astc_reused, 1u);
+        CHECK_EQ(j.px[0], 255);
+        CHECK_EQ(j.px[1], 0);
+    }
+    CHECK(nvn_vk_flush(&r));
+    nvn_astc_cache_force(UINT64_MAX);
+    nvn_replay_writes_force(-1);
+    nvn_track_page_force(-1);
+    nvn_capture_force(0);
+    nvn_render_thread_force(-1);
+    c->x[0] = pool;
+    nvnh_nvnMemoryPoolFinalize(c, m);
 }
