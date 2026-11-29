@@ -9777,10 +9777,14 @@ static void present_rate(uint64_t total)
                 at += snprintf(rb + at, sizeof rb - at, "%s%s %.1f/%.1f", i ? ", " : "", name[i],
                                (double)(w.read[i] - w0.read[i]) / k, (double)(w.noted[i] - w0.noted[i]) / k);
             rl_log(RL_LOG_INFO, "nvn",
-                   "per present: mirror read back by cause (KiB read/noted): %s; uploads %.1f KiB of new mirrors, "
+                   "per present: mirror read back by cause (KiB read/noted): %s; storing bindings %.1f marked by the "
+                   "program, %.1f fallback whole binding (%.1f KiB); uploads %.1f KiB of new mirrors, "
                    "%.1f KiB written pages; map changes made %.1f KiB dirty in %.1f ranges; %.1f faults landing "
                    "readbacks",
-                   rb, (double)(w.up_fresh - w0.up_fresh) / k, (double)(w.up_written - w0.up_written) / k,
+                   rb, (double)(w.bind_marked - w0.bind_marked) / frames,
+                   (double)(w.bind_fallback - w0.bind_fallback) / frames,
+                   (double)(w.fallback_bytes - w0.fallback_bytes) / k, (double)(w.up_fresh - w0.up_fresh) / k,
+                   (double)(w.up_written - w0.up_written) / k,
                    (double)(w.map_dirtied - w0.map_dirtied) / k, (double)(w.map_mirrors - w0.map_mirrors) / frames,
                    (double)(w.land_faults - w0.land_faults) / frames);
         }

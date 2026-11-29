@@ -1630,11 +1630,17 @@ int nvn_vk_cmd(replay *r, const nvn_cmd *e);
  */
 void nvn_draw_mesh_mark_writes(const nvn_gfx *st, bool stores);
 /**
- * @brief Notes a storage range [gpu, gpu + size) a program binds as written for the mirror readback (cause NVN_MW_*)
- * when the program can store to guest memory (stores: the module's stores_guest); a read-only program's bindings are
- * never copied back.
+ * @brief Notes a storage range [gpu, gpu + size) program m binds for the mirror readback (cause NVN_MW_*) when m can
+ * store to guest memory (its stores_guest); a read-only program's bindings are never copied back. A program whose
+ * writes all mark their pages (nvn_draw_writes_marked) has the bitmap's pages read back instead of the whole range;
+ * any other storing program's range is read back whole (nvn_mirror_binding_by counts it as a fallback).
  */
-void nvn_draw_mirror_storage(bool stores, uint64_t gpu, uint64_t size, int cause);
+void nvn_draw_mirror_storage(const struct nvn_module *m, uint64_t gpu, uint64_t size, int cause);
+/**
+ * @brief Whether every guest-memory write program m makes marks its pages in the written-page bitmap: it has some
+ * (global stores or stores through its slots and bases) and none of them takes a path without marks.
+ */
+bool nvn_draw_writes_marked(const struct nvn_module *m);
 int nvn_draw_render_enabled(replay *r, bool *run);
 /**
  * @brief Like nvn_draw_render_enabled, but a condition whose first counter is a samples-passed report pending in the

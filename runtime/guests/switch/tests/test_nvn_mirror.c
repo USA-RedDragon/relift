@@ -4,6 +4,7 @@
  * write reaches a compute program that reads it, and the bytes the program writes reach guest memory when the batch
  * completes; a placement keeps its bytes through a finalize, a remake and its end.
  */
+#include "nvn/nvn_module.h"
 #include "nvn/nvn_priv.h"
 #include "nvn/nvn_vk.h"
 #include "nvn/nvn_watch.h"
@@ -1188,8 +1189,9 @@ TEST(nvn_mirror_reads_back_the_storage_only_of_programs_that_store)
     nvn_mirror_why w0, w1;
     nvn_mirror_why_take(&w0);
     /* read-only: a draw's slot and a dispatch's storage buffer over 32 pages note nothing */
-    nvn_draw_mirror_storage(false, gpu, 32 * hp, NVN_MW_SLOT);
-    nvn_draw_mirror_storage(false, gpu + 32 * hp, 32 * hp, NVN_MW_STORAGE);
+    nvn_module ro = { .stores_guest = false }, st = { .stores_guest = true };
+    nvn_draw_mirror_storage(&ro, gpu, 32 * hp, NVN_MW_SLOT);
+    nvn_draw_mirror_storage(&ro, gpu + 32 * hp, 32 * hp, NVN_MW_STORAGE);
     CHECK(!nvn_mirror_readback_pending());
     CHECK(nvn_vk_begin(&r) && nvn_vk_flush(&r));
     nvn_mirror_why_take(&w1);
@@ -1197,8 +1199,8 @@ TEST(nvn_mirror_reads_back_the_storage_only_of_programs_that_store)
     CHECK_EQ(w1.noted[NVN_MW_STORAGE] - w0.noted[NVN_MW_STORAGE], 0u);
     CHECK_EQ(w1.read[NVN_MW_SLOT] + w1.read[NVN_MW_STORAGE], w0.read[NVN_MW_SLOT] + w0.read[NVN_MW_STORAGE]);
     /* storing: the same bindings are noted and read back after the batch, each for its cause */
-    nvn_draw_mirror_storage(true, gpu, 2 * hp, NVN_MW_SLOT);
-    nvn_draw_mirror_storage(true, gpu + 32 * hp, 3 * hp, NVN_MW_STORAGE);
+    nvn_draw_mirror_storage(&st, gpu, 2 * hp, NVN_MW_SLOT);
+    nvn_draw_mirror_storage(&st, gpu + 32 * hp, 3 * hp, NVN_MW_STORAGE);
     CHECK(nvn_mirror_readback_pending());
     CHECK(nvn_vk_begin(&r) && nvn_vk_flush(&r));
     CHECK(!nvn_mirror_readback_pending());
@@ -1206,6 +1208,88 @@ TEST(nvn_mirror_reads_back_the_storage_only_of_programs_that_store)
     CHECK_EQ(w0.noted[NVN_MW_SLOT] - w1.noted[NVN_MW_SLOT], 2 * hp);
     CHECK_EQ(w0.read[NVN_MW_SLOT] - w1.read[NVN_MW_SLOT], 2 * hp);
     CHECK_EQ(w0.read[NVN_MW_STORAGE] - w1.read[NVN_MW_STORAGE], 3 * hp);
+    rl_settings_set("nvn.memory", "auto");
+}
+
+static bool mark_pipeline(VkShaderModule *sm, VkPipelineLayout *pl, VkPipeline *pipe);
+
+/**
+ * A program whose stores through its compute bases and slots mark their pages (a table translated for a mirroring
+ * device) has the bitmap's pages of its bindings read back, not the bindings: a dispatch storing one word into a 64 KiB
+ * base reads back that word's page, and the word reaches guest memory. A program with a store path that marks nothing
+ * (here its binding stores) has its whole binding read back, counted as a fallback.
+ */
+TEST(nvn_mirror_reads_back_only_the_marked_pages_of_a_marking_programs_bindings)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up) {
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, pool = heap + 0x100;
+    uint64_t span = 64 * 1024, size = (2 * span + hp - 1) / hp * hp;
+    uint8_t *m = t_mem();
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    VkShaderModule sm = 0;
+    VkPipelineLayout pl = 0;
+    VkPipeline pipe = 0;
+    CHECK(mark_pipeline(&sm, &pl, &pipe));
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    nvn_module marking = { .stores_guest = true, .bound_store = true, .bound_marked = true };
+    nvn_module unmarked = { .stores_guest = true, .bound_store = true, .bound_marked = false };
+    nvn_module mixed = { .stores_guest = true, .bound_store = true, .bound_marked = true, .global_store = true };
+    CHECK(nvn_draw_writes_marked(&marking));
+    CHECK(!nvn_draw_writes_marked(&unmarked));
+    CHECK(!nvn_draw_writes_marked(&mixed));
+    CHECK(nvn_mirror_sync(&r, true) && nvn_vk_flush(&r));
+    CHECK(!nvn_mirror_readback_pending());
+    for (int k = 0; k < 2; k++) {
+        bool marks = k == 0;
+        uint64_t base = gpu + (uint64_t)k * span, word = 5 * PAGE_BYTES + 20;
+        uint64_t up0, down0, syncs0, read0, marked0, up1, down1, syncs1, read1, marked1;
+        nvn_mirror_why w0, w1;
+        nvn_mirror_stats(&up0, &down0, &syncs0, &read0, &marked0);
+        nvn_mirror_why_take(&w0);
+        CHECK(nvn_mirror_sync(&r, false) && nvn_vk_begin(&r));
+        mark_push p = { nvn_mirror_written_pages_address(), base + word, 0x600d + (uint32_t)k };
+        VK(vkCmdBindPipeline)(g.cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
+        VK(vkCmdPushConstants)(g.cb, pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof p, &p);
+        VK(vkCmdDispatch)(g.cb, 1, 1, 1);
+        nvn_vk_barrier(g.cb);
+        /* what the dispatch path does for the program's compute base, then for the program: only a marking one has
+         * the batch's marked pages read back */
+        nvn_draw_mirror_storage(marks ? &marking : &unmarked, base, span, NVN_MW_BASE);
+        if (marks)
+            nvn_mirror_written_marked();
+        CHECK(nvn_vk_flush(&r));
+        CHECK(!nvn_mirror_readback_pending());
+        CHECK_EQ(rl_ld32(m, at + (uint64_t)k * span + word), 0x600du + (uint32_t)k);
+        nvn_mirror_stats(&up1, &down1, &syncs1, &read1, &marked1);
+        nvn_mirror_why_take(&w1);
+        CHECK_EQ(read1 - read0, marks ? (uint64_t)PAGE_BYTES : span);
+        CHECK_EQ(w1.noted[NVN_MW_BASE] - w0.noted[NVN_MW_BASE], marks ? 0u : span);
+        CHECK_EQ(w1.bind_marked - w0.bind_marked, marks ? 1u : 0u);
+        CHECK_EQ(w1.bind_fallback - w0.bind_fallback, marks ? 0u : 1u);
+        CHECK_EQ(w1.fallback_bytes - w0.fallback_bytes, marks ? 0u : span);
+    }
+    /* the mark the fallback batch's shader made is still in the bitmap: a marking batch takes it, so no later test
+     * reads that page back */
+    CHECK(nvn_mirror_sync(&r, false) && nvn_vk_begin(&r));
+    nvn_mirror_written_marked();
+    CHECK(nvn_vk_flush(&r));
+    CHECK(!nvn_mirror_readback_pending());
+    VK(vkDestroyPipeline)(g.dev, pipe, NULL);
+    VK(vkDestroyPipelineLayout)(g.dev, pl, NULL);
+    VK(vkDestroyShaderModule)(g.dev, sm, NULL);
     rl_settings_set("nvn.memory", "auto");
 }
 

@@ -75,6 +75,11 @@ typedef struct nvn_module {
     bool marks_pages;
     /** @brief The paths of those stores that mark no page (the record's offset, NVN_UNMARKED_*). */
     uint32_t unmarked_stores;
+    /**
+     * @brief It stores through its storage slot or compute base descriptors (NVN_IFACE_BOUND_STORE), and each such
+     * write marks its pages in the written-page bitmap (the record's second word is 1).
+     */
+    bool bound_store, bound_marked;
     /** @brief The program stores to guest memory: nvn_spirv_stores of its SPIR-V. */
     bool stores_guest;
     /** @brief Some of those writes are atomics (nvn_spirv_writes): the program's bindings may be atomically accessed. */

@@ -748,6 +748,10 @@ nvn_module *nvn_module_get(const char key[65], int stage, char *why, size_t why_
         m->marks_pages |= m->recs[i].kind == NVN_IFACE_GLOBAL_STORE && m->recs[i].bank == 1;
         if (m->recs[i].kind == NVN_IFACE_GLOBAL_STORE)
             m->unmarked_stores |= m->recs[i].offset;
+        if (m->recs[i].kind == NVN_IFACE_BOUND_STORE) {
+            m->bound_store = true;
+            m->bound_marked = m->recs[i].bank == 1;
+        }
         m->register_handles |= m->recs[i].kind == NVN_IFACE_REGISTER_HANDLES;
         if (m->recs[i].kind == NVN_IFACE_TRACE)
             m->trace_words = m->recs[i].bank;
