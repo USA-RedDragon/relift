@@ -214,6 +214,21 @@ TEST(text_entry_answers_with_the_initial_text_then_the_default)
     CHECK(!strcmp(g_text, "Player"));
 }
 
+TEST(text_entry_default_satisfies_a_numeric_pad_and_the_fewest_characters)
+{
+    setup();
+    rl_text_entry_args a = { .header = "Enter a 4-digit passcode.", .min_chars = 4, .max_chars = 4, .numeric = true };
+    CHECK_EQ(rl_text_entry_open(&a, done, NULL), RL_TEXT_ENTRY_ANSWERED);
+    CHECK(!strcmp(g_text, "1234"));
+    /* Text mode: the default is padded to the fewest characters, and a long enough one stays as it is. */
+    a = (rl_text_entry_args){ .header = "Name", .min_chars = 8 };
+    CHECK_EQ(rl_text_entry_open(&a, done, NULL), RL_TEXT_ENTRY_ANSWERED);
+    CHECK_EQ(strlen(g_text), 8u);
+    a.min_chars = 2;
+    CHECK_EQ(rl_text_entry_open(&a, done, NULL), RL_TEXT_ENTRY_ANSWERED);
+    CHECK(!strcmp(g_text, "Player"));
+}
+
 TEST(text_entry_panel_edits_and_confirms)
 {
     setup();

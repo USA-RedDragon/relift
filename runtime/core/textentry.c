@@ -66,6 +66,23 @@ static void settings_answer(const rl_text_entry_args *a, char *out)
         from = own ? "the game's initial text" : "text_entry.default";
     }
     clip(out, set, a->max_chars);
+    if (from[0] == 't' && !strcmp(from, "text_entry.default")) {
+        /* The stock default must satisfy what the guest asked for, or the game refuses it: digits for a numeric pad,
+         * then enough characters to reach the fewest the guest takes. */
+        size_t n = strlen(out), want = a->min_chars;
+        if (a->numeric) {
+            size_t k = 0;
+            for (size_t i = 0; i < sizeof(char[RL_TEXT_ENTRY_MAX]) - 1 && (i < want || i == 0); i++)
+                out[k++] = (char)('1' + i % 10);
+            if (a->max_chars && k > a->max_chars)
+                k = a->max_chars;
+            out[k] = 0;
+        } else {
+            while (n < want && n + 1 < RL_TEXT_ENTRY_MAX)
+                { out[n] = n ? out[n - 1] : (char)97; n++; }
+            out[n] = 0;
+        }
+    }
     rl_log(RL_LOG_INFO, "text", "text entry \"%s\": answered \"%s\" from %s", a->header ? a->header : "", out, from);
 }
 

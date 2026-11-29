@@ -258,3 +258,21 @@ TEST(clrex_opens_the_monitor_and_a_hash_collision_only_fails_a_store)
     rl_stlr(g_mem, other, 8, 1);
     CHECK_EQ(rl_stx(&a, g_mem, 0xb00, 8, 1, RL_ORD_SC), 1);
 }
+
+TEST(a_plain_store_to_a_monitored_granule_is_not_seen_by_the_store_exclusive)
+{
+    /* Documents a gap on purpose: lifted plain stores do not bump the generation counter, so a store-exclusive
+     * whose granule was written by plain stores that restore the loaded value succeeds (hardware would fail it).
+     * Plain stores that leave another value still fail it through the value compare. If a later change makes the
+     * monitor see plain stores, flip the first check and say so in the commit. */
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    rl_excl a = { 0 };
+    uint64_t v = rl_ldx(&a, g_mem, 0xc00, 8, RL_ORD_SC);
+    rl_st64(g_mem, 0xc00, v ^ 1);
+    rl_st64(g_mem, 0xc00, v);
+    CHECK_EQ(rl_stx(&a, g_mem, 0xc00, 8, 5, RL_ORD_SC), 0);
+    v = rl_ldx(&a, g_mem, 0xc10, 8, RL_ORD_SC);
+    rl_st64(g_mem, 0xc10, v ^ 1);
+    CHECK_EQ(rl_stx(&a, g_mem, 0xc10, 8, 5, RL_ORD_SC), 1);
+}
