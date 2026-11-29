@@ -2724,6 +2724,8 @@ bool nvn_vk_pass_open(void) { return g_recording && open_pass.open; }
 
 uint64_t nvn_vk_passes_begun(void) { return __atomic_load_n(&passes_begun, __ATOMIC_RELAXED); }
 
+static void pass_sites_report(double frames);
+
 void nvn_vk_pass_report(double frames)
 {
     static uint64_t begun_was, ended_was, breaks_was, kept_was;
@@ -2741,6 +2743,63 @@ void nvn_vk_pass_report(double frames)
     ended_was = ended;
     breaks_was = breaks;
     kept_was = kept;
+    pass_sites_report(frames);
+}
+
+/** @brief Pass ends by their two calling frames and the in-run A/B arm (0 without one), for nvn_vk_pass_report. */
+typedef struct pass_site {
+    const void *at[2];
+    uint64_t n[2];
+} pass_site;
+#define PASS_SITES 48
+static pass_site pass_sites[PASS_SITES];
+
+/** @brief Counts one pass end from (a0, a1) in arm; a full table drops new sites. Replay thread only. */
+static void pass_site_note(const void *a0, const void *a1, int arm)
+{
+    for (uint32_t k = 0; k < PASS_SITES; k++) {
+        pass_site *ps = &pass_sites[k];
+        if (!ps->at[0]) {
+            ps->at[0] = a0;
+            ps->at[1] = a1;
+        }
+        if (ps->at[0] == a0 && ps->at[1] == a1) {
+            ps->n[arm & 1]++;
+            return;
+        }
+    }
+}
+
+/** @brief Logs the pass-end sites since the last report per present and arm, binary offsets for addr2line. */
+static void pass_sites_report(double frames)
+{
+    static uint64_t was[PASS_SITES][2];
+    double fr[2] = { frames, frames };
+    if (ab.on > 0 && ab.n[0] + ab.n[1]) {
+        /* in an in-run A/B the presents split between the arms about evenly */
+        fr[0] = fr[1] = frames / 2;
+    }
+    char line[2400];
+    size_t o = 0;
+    for (uint32_t k = 0; k < PASS_SITES && pass_sites[k].at[0] && o < sizeof line - 200; k++) {
+        pass_site *ps = &pass_sites[k];
+        uint64_t d0 = ps->n[0] - was[k][0], d1 = ps->n[1] - was[k][1];
+        was[k][0] = ps->n[0];
+        was[k][1] = ps->n[1];
+        if (!d0 && !d1)
+            continue;
+        uintptr_t rel[2];
+        for (int j = 0; j < 2; j++) {
+            Dl_info di;
+            rel[j] = dladdr(ps->at[j], &di) && di.dli_fbase ? (uintptr_t)ps->at[j] - (uintptr_t)di.dli_fbase
+                                                            : (uintptr_t)ps->at[j];
+        }
+        o += (size_t)snprintf(line + o, sizeof line - o, "%s0x%llx<0x%llx %.1f/%.1f", o ? "; " : "",
+                              (unsigned long long)rel[0], (unsigned long long)rel[1], (double)d0 / fr[0],
+                              (double)d1 / fr[1]);
+    }
+    if (o)
+        rl_log(RL_LOG_INFO, "nvn", "render pass ends per present by site (caller<its caller, arm 0/arm 1): %s", line);
 }
 
 void nvn_vk_end_rendering(void)
@@ -2749,6 +2808,10 @@ void nvn_vk_end_rendering(void)
         return;
     open_pass.open = false;
     __atomic_fetch_add(&passes_ended, 1, __ATOMIC_RELAXED);
+    /* The caller's caller by the frame chain (the runtime is built with frame pointers): saved frame, then return. */
+    void *const *fp = __builtin_frame_address(0);
+    void *const *up = fp ? (void *const *)fp[0] : NULL;
+    pass_site_note(__builtin_return_address(0), up ? up[1] : NULL, ab.on > 0 ? ab.arm : 0);
     nvn_counters_close_query();
     VK(vkCmdEndRendering)(g.cb);
     nvn_gpucount_pass_end("pass %ux%u c%u%s %u draws%s%.8s", open_pass.area.extent.width, open_pass.area.extent.height,
