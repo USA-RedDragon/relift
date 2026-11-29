@@ -98,6 +98,58 @@ fn checked_forms_lower_to_these_sm86_instructions() {
     let cases: &[(Inst, &str)] = &[
         (
             maxwell(
+                Op::Lop3,
+                Src::Reg,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("SrcB", 3),
+                    ("SrcC", 4),
+                    ("Imm", 0xe8),
+                ],
+            ),
+            "LOP3.LUT R1, R2, R3, R4, 0xe8, !PT",
+        ),
+        (
+            maxwell(
+                Op::Lop3,
+                Src::Reg,
+                &[
+                    ("Dest", 1),
+                    ("PredicateOp", 3),
+                    ("DestPred", 2),
+                    ("Imm", 0x80),
+                ],
+            ),
+            "LOP3.LUT P2, R1, R0, R0, R0, 0x80, !PT",
+        ),
+        (
+            maxwell(
+                Op::Tld4,
+                Src::None,
+                &[("Dest", 4), ("Ndv", 1), ("DestPred", 7)],
+            ),
+            "stop: TLD4 with .LC, .NDV or a sparse predicate",
+        ),
+        (
+            maxwell(
+                Op::Tld4,
+                Src::None,
+                &[
+                    ("Dest", 4),
+                    ("SrcA", 2),
+                    ("SrcB", 3),
+                    ("TexComp", 1),
+                    ("WMask", 0xf),
+                    ("Dim", 1),
+                    ("DestPred", 7),
+                    ("Toff", 1),
+                ],
+            ),
+            "TLD4.G.AOFFI R6, R4, R2, R3, 0x2, 0x0, ARRAY_1D",
+        ),
+        (
+            maxwell(
                 Op::Mov,
                 Src::Imm32,
                 &[("Dest", 3), ("Imm32", 0x3f80_0000), ("QuadMask", 0xf)],
