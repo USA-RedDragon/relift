@@ -528,6 +528,10 @@ bool nvn_texture_record(uint64_t tex, const nvn_tex_desc *d, const uint8_t *buil
             memcpy(t->builder, builder, sizeof t->builder);
             t->has_builder = true;
         }
+        /* before the game can write texels into memory the GPU drew before */
+        uint64_t storage = nvn_tex_storage(d);
+        if (storage)
+            nvn_vk_arm_aliases(storage, d->size);
     }
     return nvn_obj_publish((nvn_obj *)t) != NULL;
 }
