@@ -862,6 +862,11 @@ void nvn_shader_gs_key(const char *name, const char *key, char gs_key[65]);
 #define NVN_UNMARKED_POOL 4u
 /** @brief Stores and atomics through the guest memory segments (a host without buffer device addresses). */
 #define NVN_UNMARKED_SEGMENT 8u
+/**
+ * @brief Record kind: the program stores or does atomic read-modify-writes through its storage slot or compute base
+ * descriptors; bank 1 when each such write also marks its pages in the written-page bitmap.
+ */
+#define NVN_IFACE_BOUND_STORE 18u
 /** @brief Record kind: the program reads or writes a texture or image whose handle comes from a register. */
 #define NVN_IFACE_BINDLESS 8u
 /** @brief Record kind: the program reads a texture handle from a register, which can name any registered texture. */
@@ -1091,6 +1096,12 @@ enum {
 /** @brief nvn_mirror_written for cause (NVN_MW_*). */
 void nvn_mirror_written_by(uint64_t gpu, uint64_t size, int cause);
 /**
+ * @brief A storing program's binding [gpu, gpu + size) for the readback (cause NVN_MW_*): when every write the program
+ * makes marks its pages (marked), nothing is noted, the written-page bitmap names the pages the readback copies;
+ * otherwise the whole binding is noted, as a fallback. Counted in nvn_mirror_why where the binding is in a mirror.
+ */
+void nvn_mirror_binding_by(uint64_t gpu, uint64_t size, int cause, bool marked);
+/**
  * @brief Where the mirror's bytes went, so far: per NVN_MW_* cause the bytes noted as written (before overlaps
  * merge) and the bytes read back (a merged span counts for the cause of its lowest piece); the bytes uploaded for
  * mirrors new (their zero pages skipped) and for pages written; the bytes a map change made dirty and how many such
@@ -1101,6 +1112,11 @@ typedef struct nvn_mirror_why {
     uint64_t up_fresh, up_written;
     uint64_t map_dirtied, map_mirrors;
     uint64_t land_faults;
+    /**
+     * @brief Bindings in a mirror of programs that store (nvn_mirror_binding_by): those whose writes all mark their
+     * pages, read back by the bitmap, and those read back whole (fallback, with fallback_bytes noted).
+     */
+    uint64_t bind_marked, bind_fallback, fallback_bytes;
 } nvn_mirror_why;
 /** @brief The nvn_mirror_why counts so far into *out. */
 void nvn_mirror_why_take(nvn_mirror_why *out);

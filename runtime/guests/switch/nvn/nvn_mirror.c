@@ -921,6 +921,31 @@ void nvn_mirror_written_by(uint64_t gpu, uint64_t size, int cause)
     pthread_mutex_unlock(&mi.lock);
 }
 
+void nvn_mirror_binding_by(uint64_t gpu, uint64_t size, int cause, bool marked)
+{
+    if (!mi.n || !size)
+        return;
+    pthread_once(&mi_once, mi_init);
+    pthread_mutex_lock(&mi.lock);
+    for (uint32_t i = 0; i < mi.n; i++) {
+        mirror *m = mi.v[i];
+        if (gpu < m->gpu || gpu - m->gpu >= m->size)
+            continue;
+        uint64_t off = gpu - m->gpu, len = size < m->size - off ? size : m->size - off;
+        if (marked) {
+            mi.why.bind_marked++;
+        } else {
+            if (grow((void **)&mi.pending, mi.npending, &mi.cappending, sizeof *mi.pending))
+                mi.pending[mi.npending++] = (span){ m, off, len, false, (uint8_t)cause };
+            mi.why.noted[cause] += len;
+            mi.why.bind_fallback++;
+            mi.why.fallback_bytes += len;
+        }
+        break;
+    }
+    pthread_mutex_unlock(&mi.lock);
+}
+
 void nvn_mirror_written_guest(uint64_t guest, uint64_t size)
 {
     if (!mi.n || !size)

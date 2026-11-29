@@ -160,11 +160,6 @@ static uint64_t mesh_ranged;
 
 uint64_t nvn_draw_mesh_ranged(void) { return mesh_ranged; }
 
-void nvn_draw_mirror_storage(bool stores, uint64_t gpu, uint64_t size, int cause)
-{
-    if (stores)
-        nvn_mirror_written_by(gpu, size, cause);
-}
 
 void nvn_draw_mesh_mark_writes(const nvn_gfx *st, bool stores)
 {
@@ -192,6 +187,32 @@ static struct {
  * path that does not (unmarked_stores).
  */
 static bool store_marked(const nvn_module *m) { return m->marks_pages && !m->unmarked_stores; }
+
+bool nvn_draw_writes_marked(const nvn_module *m)
+{
+    if (!m->global_store && !m->bound_store)
+        return false;
+    return (!m->global_store || store_marked(m)) && (!m->bound_store || m->bound_marked);
+}
+
+void nvn_draw_mirror_storage(const nvn_module *m, uint64_t gpu, uint64_t size, int cause)
+{
+    if (m && m->stores_guest)
+        nvn_mirror_binding_by(gpu, size, cause, nvn_draw_writes_marked(m));
+}
+
+/**
+ * @brief What a program's writes need of the readback beyond its bindings: the marked pages of the batch, for a
+ * program whose built-address or binding stores mark them; every mirror, for one that stores through built addresses
+ * without marks.
+ */
+static void mirror_program(const nvn_module *m, uint32_t stage)
+{
+    if (m->marks_pages || (m->bound_store && m->bound_marked))
+        nvn_mirror_written_marked();
+    if (!m->marks_pages && m->global_store)
+        nvn_mirror_written_all(m->key, stage, m->unmarked_stores);
+}
 
 static void store_note(const nvn_module *m, uint32_t stage)
 {
@@ -1837,7 +1858,7 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
                                    mods[s]->key, s, k, (unsigned long long)r->st->gstorage[s][k].addr,
                                    (unsigned long long)size);
             } else {
-                nvn_draw_mirror_storage(mods[s]->stores_guest, r->st->gstorage[s][k].addr, size, NVN_MW_SLOT);
+                nvn_draw_mirror_storage(mods[s], r->st->gstorage[s][k].addr, size, NVN_MW_SLOT);
                 nvn_memrep_bind(r->st->gstorage[s][k].addr, size, memrep_use(mods[s]));
             }
             bi[n] = (VkDescriptorBufferInfo){ pb, off, size };
@@ -1867,8 +1888,8 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
                     if (nvn_mirror_check_null("a draw's storage slot (its address in c[0])", mods[s]->key, s, k,
                                               r->st->gstorage[s][k].addr, r->st->gstorage[s][k].size, r))
                         return nvn_vk_stop(r, "%s", nvn_mirror_check_first());
-                    nvn_draw_mirror_storage(mods[s]->stores_guest, r->st->gstorage[s][k].addr,
-                                            r->st->gstorage[s][k].size, NVN_MW_SLOT);
+                    nvn_draw_mirror_storage(mods[s], r->st->gstorage[s][k].addr, r->st->gstorage[s][k].size,
+                                            NVN_MW_SLOT);
                 }
                 c0_last *cl = c0_last_of(s);
                 if (cl && cl->flushes == g.flushes && c0_inputs_equal(cl, r->st, s, first_task)) {
@@ -2813,10 +2834,7 @@ static void mark_stage_writes(const nvn_gfx *st, module *const *mods, uint32_t f
             continue;
         if (rl_gpumem_on())
             memrep_anywhere(mods[s]);
-        if (mods[s]->marks_pages)
-            nvn_mirror_written_marked();
-        else if (mods[s]->global_store)
-            nvn_mirror_written_all(mods[s]->key, s, mods[s]->unmarked_stores);
+        mirror_program(mods[s], s);
         for (uint32_t j = 0; mods[s]->stores_guest && j < NVN_STORAGE_SLOTS; j++)
             nvn_vk_mark_write_range(nvn_gpu_guest(st->gstorage[s][j].addr), st->gstorage[s][j].size);
         if (!use)
@@ -4218,7 +4236,7 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
         if (nvn_mirror_check_null("a dispatch's storage buffer", m->key, NVN_STAGE_COMPUTE, i, st->storage[i].addr,
                                   st->storage[i].size, r))
             return nvn_vk_stop(r, "%s", nvn_mirror_check_first());
-        nvn_draw_mirror_storage(m->stores_guest, st->storage[i].addr, st->storage[i].size, NVN_MW_STORAGE);
+        nvn_draw_mirror_storage(m, st->storage[i].addr, st->storage[i].size, NVN_MW_STORAGE);
         if (m->stores_guest)
             nvn_vk_mark_write_range(nvn_gpu_guest(st->storage[i].addr), st->storage[i].size);
     }
@@ -4230,14 +4248,11 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
         if (off >= storage_at && off < storage_at + 16 * nssbo && (off - storage_at) % 16 == 0)
             continue; /* a storage buffer of the dispatch, marked whole above */
         if (compute_base_span(c0, off, &buf, &boff, &gpu, &bytes)) {
-            nvn_mirror_written_by(gpu, bytes, NVN_MW_BASE);
+            nvn_draw_mirror_storage(m, gpu, bytes, NVN_MW_BASE);
             nvn_vk_mark_write_range(nvn_gpu_guest(gpu), bytes);
         }
     }
-    if (m->marks_pages)
-        nvn_mirror_written_marked();
-    else if (m->global_store)
-        nvn_mirror_written_all(m->key, NVN_STAGE_COMPUTE, m->unmarked_stores);
+    mirror_program(m, NVN_STAGE_COMPUTE);
     if (nvn_pool_use_on())
         pool_use_dispatch(st, m, c0, nubo, nssbo);
     if (dispatch_log_wants(m->key))
@@ -4376,14 +4391,11 @@ int nvn_cuda_dispatch(replay *r, const char *key, const uint8_t *params, uint32_
         void *buf;
         uint64_t boff, gpu, bytes;
         if (compute_base_span(c0, m->cbase[j], &buf, &boff, &gpu, &bytes)) {
-            nvn_mirror_written_by(gpu, bytes, NVN_MW_BASE);
+            nvn_draw_mirror_storage(m, gpu, bytes, NVN_MW_BASE);
             nvn_vk_mark_write_range(nvn_gpu_guest(gpu), bytes);
         }
     }
-    if (m->marks_pages)
-        nvn_mirror_written_marked();
-    else if (m->global_store)
-        nvn_mirror_written_all(m->key, NVN_STAGE_COMPUTE, m->unmarked_stores);
+    mirror_program(m, NVN_STAGE_COMPUTE);
     if (nvn_pool_use_on())
         pool_use_dispatch(r->st, m, c0, 0, 0);
     nvn_vk_begin_dispatch(r);
