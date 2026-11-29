@@ -322,14 +322,24 @@ static inline uint32_t *rl_excl_slot(uint64_t a) { return &rl_excl_gen[(a >> 4) 
 
 /**
  * @brief Marks a write to the granule of guest address a that a pending load-exclusive must see: the counter
- * moves one step on. A locked add, not a load and a store: the counter's bit 0 is a store-exclusive's lock, and a
- * load and a store around another thread's lock and unlock would write the lock bit back with no holder, after
- * which every store-exclusive to the granule spins forever.
+ * moves one step on. A compare-and-swap from an unlocked value, not a load and a store: the counter's bit 0 is a
+ * store-exclusive's lock, and a load and a store around another thread's lock and unlock would write the lock bit
+ * back with no holder, after which every store-exclusive to the granule spins forever. Waiting out a held lock
+ * (a few instructions) lets the unlock be a plain store.
  */
 static inline void rl_excl_bump(uint64_t a)
 {
 #ifndef RL_EXCL_VALUE_ONLY
-    (void)__atomic_fetch_add(rl_excl_slot(a), 2u, __ATOMIC_RELEASE);
+    uint32_t *g = rl_excl_slot(a);
+    uint32_t v = __atomic_load_n(g, __ATOMIC_RELAXED);
+    for (;;) {
+        if (v & 1u) {
+            v = __atomic_load_n(g, __ATOMIC_RELAXED);
+            continue;
+        }
+        if (__atomic_compare_exchange_n(g, &v, v + 2u, 1, __ATOMIC_RELEASE, __ATOMIC_RELAXED))
+            break;
+    }
 #else
     (void)a;
 #endif
@@ -367,14 +377,12 @@ static inline uint32_t rl_excl_lock(uint64_t a)
 }
 
 /**
- * @brief Gives the granule's lock back, one step on when the store-exclusive wrote. A locked add (+1 or -1 from the
- * odd locked value), so a bump another thread made while the lock was held (rl_excl_bump) is kept; gen, the value
- * rl_excl_lock returned, is unused and kept for the callers.
+ * @brief Gives the granule's lock back, with the generation at gen (the value rl_excl_lock returned) or one step on.
+ * A plain store: nothing else writes the counter while the lock is held (rl_excl_bump waits it out).
  */
 static inline void rl_excl_unlock(uint64_t a, uint32_t gen, int wrote)
 {
-    (void)gen;
-    (void)__atomic_fetch_add(rl_excl_slot(a), wrote ? 1u : (uint32_t)-1, __ATOMIC_RELEASE);
+    __atomic_store_n(rl_excl_slot(a), gen + (wrote ? 2u : 0u), __ATOMIC_RELEASE);
 }
 
 /** @brief STLR/STLRB/STLRH: sequentially consistent store of size bytes (1, 2, 4, 8) at a naturally aligned address. */
