@@ -93,3 +93,34 @@ TEST(driver_cache_is_set_up_when_the_vulkan_entry_point_is_asked_for)
     rl_driver_cache_rearm();
     clear_env();
 }
+
+/* A program that never names itself still gets the cache, under relift's own user folder. */
+TEST(driver_cache_is_set_up_for_a_program_that_never_named_itself)
+{
+    clear_env();
+    char base[] = "./rl_driver_cache_XXXXXX";
+    CHECK(mkdtemp(base) != NULL);
+    char abs[1024];
+    CHECK(realpath(base, abs) != NULL);
+    const char *xdg = getenv("XDG_DATA_HOME");
+    char keep[1024] = "";
+    if (xdg)
+        snprintf(keep, sizeof keep, "%s", xdg);
+    setenv("XDG_DATA_HOME", abs, 1);
+    rl_settings_set_app(NULL);
+    rl_driver_cache_rearm();
+    rl_driver_cache_setup();
+    const char *p = getenv("__GL_SHADER_DISK_CACHE_PATH");
+    CHECK(p != NULL && !strncmp(p, abs, strlen(abs)));
+    struct stat st;
+    CHECK(p && stat(p, &st) == 0 && S_ISDIR(st.st_mode));
+    char cmd[1200];
+    snprintf(cmd, sizeof cmd, "rm -rf '%s'", abs);
+    CHECK_EQ(system(cmd), 0);
+    if (xdg)
+        setenv("XDG_DATA_HOME", keep, 1);
+    else
+        unsetenv("XDG_DATA_HOME");
+    rl_driver_cache_rearm();
+    clear_env();
+}
