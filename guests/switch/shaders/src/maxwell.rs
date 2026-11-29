@@ -82,7 +82,7 @@ const BRX_OP: u64 = 0xe25;
 /// the bytes it finds there, so a program for which this rule is wrong is not found loudly, never run wrongly).
 fn bank_window(b: &[u8], at: usize, sph: usize, code_len: usize) -> Option<&[u8]> {
     let code = b.get(at + CODE_HEADER_LEN + sph..at + CODE_HEADER_LEN + sph + code_len)?;
-    let has_brx = code.chunks_exact(32).any(|c| {
+    let has_brx = code.as_chunks::<32>().0.iter().any(|c| {
         (1..4).any(|k| {
             u64::from_le_bytes(c[8 * k..8 * k + 8].try_into().expect("eight")) >> 52 == BRX_OP
         })
