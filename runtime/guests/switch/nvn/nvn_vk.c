@@ -4516,7 +4516,7 @@ void nvn_vk_written(vimg *v)
         v->alias_checked = true;
         for (uint32_t i = 0; i < g.nimages && !v->alias_armed; i++) {
             vimg *a = g.images[i];
-            if (a != v && !a->written && overlaps(a, v)) {
+            if (a != v && !a->written && overlaps(a, v) && !(a->storage == v->storage && a->d.size == v->d.size && a->d.format == v->d.format)) {
                 watch_storage_exact(v);
                 v->alias_armed = true;
                 armed_count++;
