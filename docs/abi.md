@@ -1382,7 +1382,7 @@ CAS success and failure, the 16-byte forms, and multi-threaded counters]
 | `MRS CNTPCT_EL0`, `CNTVCT_EL0` | `uint64_t rl_mrs_cntpct(rl_ctx *c)` | runtime | host monotonic clock scaled to the guest's tick rate (`rl_guest_desc.tick_hz`; 19.2 MHz for the Switch guest) |
 | `MRS CNTFRQ_EL0` | `rl_mrs_cntfrq_el0()` | inline | `RL_CNTFRQ`, 19,200,000 unless relift defines another rate for the guest; it must equal the guest's tick rate [inferred: a libnx sleep test program expects 19.2 MHz; not run on hardware] |
 | `MRS FPCR` | `rl_mrs_fpcr(c)` | inline | |
-| `MSR FPCR` | `void rl_msr_fpcr(rl_ctx *c, uint64_t v)` | runtime | section 10.1 |
+| `MSR FPCR` | slot write and `rl_msr_fpcr_mode(v)`; `void rl_msr_fpcr(rl_ctx *c, uint64_t v)` for host code | inline | section 10.1 |
 | `MRS FPSR`, `MSR FPSR` | `rl_mrs_fpsr_flags(slot)`, slot write and `rl_msr_fpsr_flags()` | inline | section 10.1 |
 | `MRS NZCV`, `MSR NZCV` | none | emitter | packs or unpacks the flag locals |
 | `MRS CTR_EL0` | `rl_mrs_ctr_el0()` | inline | Cortex-A57 value [inferred from the A57 manual; open: confirm on hardware] |
@@ -1692,6 +1692,48 @@ are also call boundaries. [inferred]
   - Non-default modes on x86-64 go to the slow path. If Horizon's default
     FPCR turns out to set FZ or DN, x86-64 needs a fast path for that mode
     before performance work. [open]
+  - **FZ in MXCSR (`emit.fp-mxcsr-entry`, off by default).** FZ alone
+    runs inline on x86-64 (`rl_fp_fastz`): in a flag-free program each
+    operation sets MXCSR's FTZ and DAZ around itself, and a game that runs
+    with FZ spent about a quarter of its guest time on those MXCSR writes.
+    With the setting, lifted code is compiled with `-DRL_FP_MXCSR_ENTRY`
+    (abi.h `RL_FP_MXCSR`) and `program.c` calls `rl_arm64_set_fp_mxcsr(1)`:
+    while lifted code runs, MXCSR's FTZ and DAZ are set exactly when FPCR.FZ
+    is, and the operations write no MXCSR. Every other MXCSR bit stays the
+    host's, and every other mode bit still takes the slow path. The mode is
+    kept at each place lifted code and host code meet:
+    - into lifted code: `rl_call_guest` (thread entries and every host
+      callback into guest code) sets the mode from `c->fpcr` and gives the
+      host's back when it returns; `MSR FPCR` sets it inline
+      (`rl_msr_fpcr_mode`, a no-op without the define);
+    - out of lifted code into host code that may compute in floating point:
+      `rl_svc`, the preemption hook (the Switch scheduler's `preempted`),
+      the safe point hook, the dispatch miss and cold paths, `rl_mrs_cntpct`,
+      `rl_brk`, `rl_undefined`, `rl_align_fault`, and every host override
+      reached through dispatch (`RL_FN_OVERRIDE` entries: the NVN layer,
+      Vulkan forwarding, loader hooks, the DLSS callbacks, which then
+      dispatch through one funnel, `rl_dispatch_set_host_wrap`) run on the
+      host's mode and give lifted code its own back on return. Each entry
+      saves the mode it found, so a scheduler switch or a nested guest call
+      inside it restores the right one. The runtime entries that compute no
+      floating point keep the guest's mode: `rl_fp_slow` and the exact layer
+      (integer only), `rl_arm64_ret_elsewhere`, `rl_pad_resume`, `rl_wfe`,
+      and the libc overrides lifted code calls directly (memmove, memset,
+      setjmp, longjmp). Signal handlers start on the kernel's default mode
+      and the kernel restores the interrupted one.
+    - Flag-producing code under FZ runs on a flushing host too, where an
+      exact tiny sum or difference is a zero with UE and PE instead of
+      A64's UFC: every inline operation sends a zero result of two nonzero
+      operands, and the smallest normal, to the exact layer.
+    - `RL_CHECKS` lifted code checks the mode at each FZ operation and
+      aborts with a message when it differs. The fiber hand-over check
+      (section 14) runs inside the runtime, on the host's mode.
+    [verified: arm64_tests `mxcsr_*` against the exact layer, with denormal
+    operands and results, under FZ on and off, an FPCR write between two
+    operations, a host override that multiplies denormals, two threads;
+    relift/tests/e2e_fp_mxcsr]
+    [open: the user mods' C, which lifted code calls directly, runs on the
+    guest's mode, as on arm64 hosts]
 - `__builtin_fmaf`/`__builtin_fma` lower to an FMA instruction where the
   target has one and to libm's correctly rounded `fma` otherwise. [inferred]
 

@@ -74,6 +74,19 @@
 #endif
 /** @brief 1 on x86-64, where FZ is the host's default mode plus exact-path checks or the MXCSR flush. */
 #define RL_FP_FZ_X86 (RL_FP_FZ_HOST || RL_FP_FZ_CHECK)
+/**
+ * @brief 1 in lifted code built for x86-64 with RL_FP_MXCSR_ENTRY (the build setting emit.fp-mxcsr-entry): while lifted
+ * code runs, MXCSR holds the guest's flush mode, FTZ and DAZ (RL_CSR_FZ) exactly when FPCR.FZ is set, so the FZ fast paths
+ * write no MXCSR. The runtime keeps the mode once program.c calls rl_arm64_set_fp_mxcsr(1): an MSR FPCR sets it
+ * (rl_msr_fpcr_mode), rl_call_guest sets it on entry, and every runtime entry from lifted code that may compute in host
+ * floating point runs on the host's default mode and gives the guest's back on return. Every other mode bit still takes
+ * the exact path. Lifted code built with it must run in a process that turned the mode on, and the reverse.
+ */
+#if defined(__x86_64__) && defined(RL_FP_MXCSR_ENTRY)
+#define RL_FP_MXCSR 1
+#else
+#define RL_FP_MXCSR 0
+#endif
 
 /**
  * @brief Exact-flags mode: a bit of c->fpcr that is RES0 in the architecture
@@ -1138,7 +1151,7 @@ static inline int rl_fp_fastz(uint32_t fpcr, const uint32_t *fpsr)
 #endif
 }
 
-#if RL_FP_FZ_HOST
+#if defined(__x86_64__)
 /** @brief Reads the host's MXCSR. */
 static inline uint32_t rl_csr_get(void)
 {
@@ -1153,6 +1166,49 @@ static inline void rl_csr_put(uint32_t v) { __asm__ volatile("ldmxcsr %0" : : "m
 /** @brief MXCSR.FTZ and DAZ: the host flush that A64's FPCR.FZ matches (rl_fp_fz_host tests). */
 #define RL_CSR_FZ 0x8040u
 #endif
+
+/**
+ * @brief Reports lifted code that found MXCSR's flush bits csr & RL_CSR_FZ out of step with FPCR.FZ (fz) in an
+ * RL_FP_MXCSR build compiled with RL_CHECKS, and aborts: a runtime entry or exit that does not keep the mode.
+ */
+RL_RUNTIME_API _Noreturn void rl_fp_mxcsr_bad(int fz, uint32_t csr);
+
+#if RL_FP_MXCSR && defined(RL_CHECKS)
+/** @brief In RL_CHECKS builds, checks that MXCSR's flush bits are set exactly when fz is. */
+#define RL_FP_MXCSR_CHECK(fz)                                                     \
+    do {                                                                          \
+        uint32_t rl_mx_ = rl_csr_get();                                           \
+        if (RL_UNLIKELY((rl_mx_ & RL_CSR_FZ) != ((fz) ? RL_CSR_FZ : 0u)))        \
+            rl_fp_mxcsr_bad((fz) != 0, rl_mx_);                                   \
+    } while (0)
+#else
+#define RL_FP_MXCSR_CHECK(fz) ((void)0)
+#endif
+
+/**
+ * @brief In RL_FP_MXCSR code, ties the FP value v to its place among the volatile statements that change MXCSR, so the
+ * compiler moves no host operation on it across a mode change; no instruction. Nothing elsewhere.
+ */
+#if RL_FP_MXCSR
+#define RL_FP_MXCSR_TIE(v) __asm__ volatile("" : "+x"(v))
+#else
+#define RL_FP_MXCSR_TIE(v) ((void)0)
+#endif
+
+/**
+ * @brief After MSR FPCR, with fpcr the new value of the slot: in RL_FP_MXCSR code, sets MXCSR's flush bits to FPCR.FZ
+ * (one MXCSR read, a write only on a change); nothing elsewhere.
+ */
+static inline void rl_msr_fpcr_mode(uint32_t fpcr)
+{
+#if RL_FP_MXCSR
+    uint32_t csr = rl_csr_get(), want = (fpcr & RL_FPCR_FZ) ? RL_CSR_FZ : 0u;
+    if ((csr & RL_CSR_FZ) != want)
+        rl_csr_put((csr & ~RL_CSR_FZ) | want);
+#else
+    (void)fpcr;
+#endif
+}
 
 /**
  * @brief True when a NaN result of the inline fast path must come from the
@@ -1248,7 +1304,20 @@ static inline int rl_fz_slow(unsigned bits, int tiny, uint64_t a, uint64_t b, ui
            (tiny && (((u & m) == 0 && (a & m) != 0 && (b & m) != 0) || (u & m) == (bits == 32 ? 0x00800000u : 0x0010000000000000ull)));
 }
 
-#if RL_FP_FZ_HOST
+#if RL_FP_FZ_HOST && RL_FP_MXCSR
+/* The host's flush mode is the guest's already (RL_FP_MXCSR): the operation only keeps its place among the mode changes. */
+#define RL_FZ_BEGIN(fpcr, x, y)                                                        \
+    const int fz_ = ((fpcr) & RL_FPCR_FZ) != 0;                                        \
+    const uint32_t csr_ = 0;                                                           \
+    RL_FP_MXCSR_CHECK(fz_);                                                            \
+    __asm__ volatile("" : "+x"(x), "+x"(y))
+#define RL_FZ_END(r)                                                                   \
+    __asm__ volatile("" : "+x"(r));                                                    \
+    (void)csr_
+#define RL_FZ_TINY(U, u, tiny)                                                         \
+    (fz_ && (tiny) && ((sizeof(U) == 4 ? (uint64_t)(u) & 0x7FFFFFFFu : (uint64_t)(u) & 0x7FFFFFFFFFFFFFFFull) ==   \
+                       (sizeof(U) == 4 ? 0x00800000u : 0x0010000000000000ull)))
+#elif RL_FP_FZ_HOST
 /* Host flush-to-zero around one operation: operands tied after the mode is set, the result before it is restored. */
 #define RL_FZ_BEGIN(fpcr, x, y)                                                        \
     uint32_t csr_ = 0;                                                                 \
@@ -1269,12 +1338,23 @@ static inline int rl_fz_slow(unsigned bits, int tiny, uint64_t a, uint64_t b, ui
                        (sizeof(U) == 4 ? 0x00800000u : 0x0010000000000000ull)))
 #else
 #if RL_FP_FZ_CHECK
-#define RL_FZ_BEGIN(fpcr, x, y) \
-    const int fz_ = ((fpcr) & RL_FPCR_FZ) != 0; \
+/*
+ * With RL_FP_MXCSR the host flushes under FZ as well: a tiny result is a zero with the host's UE and PE where A64 raises
+ * UFC alone. A sum or difference can be tiny and exact, so every operation sends a zero from two nonzero operands (and the
+ * smallest normal) to the exact path, as tiny does for products.
+ */
+#define RL_FZ_BEGIN(fpcr, x, y)                                \
+    const int fz_ = ((fpcr) & RL_FPCR_FZ) != 0;                 \
+    RL_FP_MXCSR_CHECK(fz_);                                     \
+    RL_FP_MXCSR_TIE(x);                                         \
+    RL_FP_MXCSR_TIE(y);                                         \
     const uint32_t csr_ = fz_ ? rl_fz_save() : 0
-#define RL_FZ_END(r) (void)fz_
-#define RL_FZ_TINY(U, u, tiny) \
-    (fz_ && rl_fz_slow(sizeof(U) * 8, (tiny), (uint64_t)a, (uint64_t)b, (uint64_t)(u)) && (rl_fz_restore(csr_), 1))
+#define RL_FZ_END(r) \
+    RL_FP_MXCSR_TIE(r); \
+    (void)fz_
+#define RL_FZ_TINY(U, u, tiny)                                                                                        \
+    (fz_ && rl_fz_slow(sizeof(U) * 8, (tiny) || RL_FP_MXCSR, (uint64_t)a, (uint64_t)b, (uint64_t)(u)) &&            \
+     (rl_fz_restore(csr_), 1))
 #else
 #define RL_FZ_BEGIN(fpcr, x, y) \
     const int fz_ = 0;          \
@@ -1338,8 +1418,10 @@ static inline uint32_t rl_fmuladd32(uint32_t addend, uint32_t a, uint32_t b, uin
     if (!rl_fp_fastz(fpcr, fpsr))
         return rl_fp32_muladd(addend, a, b, fpcr, fpsr);
 #if RL_FP_FZ_HOST
-    if (fpcr & RL_FPCR_FZ)
+    if (fpcr & RL_FPCR_FZ) {
+        RL_FP_MXCSR_CHECK(1);
         return rl_fp32_muladd_fz(addend, a, b);
+    }
 #endif
     float z, x, y, r;
     uint32_t u;
@@ -1347,7 +1429,12 @@ static inline uint32_t rl_fmuladd32(uint32_t addend, uint32_t a, uint32_t b, uin
     memcpy(&x, &a, 4);
     memcpy(&y, &b, 4);
     const uint32_t csr_ = (RL_FP_FZ_CHECK && (fpcr & RL_FPCR_FZ)) ? rl_fz_save() : 0;
+    RL_FP_MXCSR_CHECK(fpcr & RL_FPCR_FZ);
+    RL_FP_MXCSR_TIE(x);
+    RL_FP_MXCSR_TIE(y);
+    RL_FP_MXCSR_TIE(z);
     r = __builtin_fmaf(x, y, z);
+    RL_FP_MXCSR_TIE(r);
     memcpy(&u, &r, 4);
     if ((RL_FP_FZ_CHECK && (fpcr & RL_FPCR_FZ) &&
          (rl_fz_slow(32, 1, a, b, u) || rl_fz_denorm(32, addend)) && (rl_fz_restore(csr_), 1)) ||
@@ -1363,8 +1450,10 @@ static inline uint64_t rl_fmuladd64(uint64_t addend, uint64_t a, uint64_t b, uin
     if (!rl_fp_fastz(fpcr, fpsr))
         return rl_fp64_muladd(addend, a, b, fpcr, fpsr);
 #if RL_FP_FZ_HOST
-    if (fpcr & RL_FPCR_FZ)
+    if (fpcr & RL_FPCR_FZ) {
+        RL_FP_MXCSR_CHECK(1);
         return rl_fp64_muladd_fz(addend, a, b);
+    }
 #endif
     double z, x, y, r;
     uint64_t u;
@@ -1372,7 +1461,12 @@ static inline uint64_t rl_fmuladd64(uint64_t addend, uint64_t a, uint64_t b, uin
     memcpy(&x, &a, 8);
     memcpy(&y, &b, 8);
     const uint32_t csr_ = (RL_FP_FZ_CHECK && (fpcr & RL_FPCR_FZ)) ? rl_fz_save() : 0;
+    RL_FP_MXCSR_CHECK(fpcr & RL_FPCR_FZ);
+    RL_FP_MXCSR_TIE(x);
+    RL_FP_MXCSR_TIE(y);
+    RL_FP_MXCSR_TIE(z);
     r = __builtin_fma(x, y, z);
+    RL_FP_MXCSR_TIE(r);
     memcpy(&u, &r, 8);
     if ((RL_FP_FZ_CHECK && (fpcr & RL_FPCR_FZ) &&
          (rl_fz_slow(64, 1, a, b, u) || rl_fz_denorm(64, addend)) && (rl_fz_restore(csr_), 1)) ||
@@ -1511,7 +1605,9 @@ static inline uint64_t rl_fcvt(uint64_t a, unsigned from_bits, unsigned to_bits,
         double r;
         uint64_t u;
         memcpy(&f, &b, 4);
+        RL_FP_MXCSR_TIE(f);
         r = (double)f;
+        RL_FP_MXCSR_TIE(r);
         memcpy(&u, &r, 8);
         if (RL_FP_NEEDS_SLOW_(uint64_t, u, r, 0))
             u = rl_fp_convert(a, from_bits, to_bits, rmode, fpcr, fpsr);
@@ -1524,7 +1620,10 @@ static inline uint64_t rl_fcvt(uint64_t a, unsigned from_bits, unsigned to_bits,
         uint32_t u;
         memcpy(&d, &a, 8);
         const uint32_t csr_ = fz_ ? rl_fz_save() : 0;
+        RL_FP_MXCSR_CHECK(fz_);
+        RL_FP_MXCSR_TIE(d);
         r = (float)d;
+        RL_FP_MXCSR_TIE(r);
         memcpy(&u, &r, 4);
         if ((fz_ && rl_fz_slow(32, 1, (a & 0x7FFFFFFFFFFFFFFFull) ? 0x3F800000u : 0, 0x3F800000u, u) &&
          (rl_fz_restore(csr_), 1)) || RL_FP_NEEDS_SLOW_(uint32_t, u, r, 1))

@@ -757,6 +757,9 @@ pub struct Fp {
     pub fpcr_const: bool,
     /// The program was emitted in trampoline mode (`docs/abi.md` section 5.5).
     pub trampoline: bool,
+    /// Lifted code was built with `RL_FP_MXCSR_ENTRY` (the guest's flush
+    /// mode kept in MXCSR, abi.h `RL_FP_MXCSR`).
+    pub mxcsr_entry: bool,
 }
 
 /// What the runtime's loader is told about the process: the NPDM's
@@ -1019,7 +1022,7 @@ fn program_c(
         display_version.map_or_else(|| "0".to_string(), c_string)
     );
     t.push_str("RL_TEXT_BOUNDS_DEFINE()\n");
-    if fp.flags || fp.fpcr_const || fp.trampoline {
+    if fp.flags || fp.fpcr_const || fp.trampoline || fp.mxcsr_entry {
         t.push_str("#include \"arm64.h\"\n");
     }
     t.push_str("#include <string.h>\nextern int relift_info_main(void);\n");
@@ -1036,6 +1039,9 @@ fn program_c(
     }
     if fp.trampoline {
         t.push_str("    rl_arm64_set_trampoline(1);\n");
+    }
+    if fp.mxcsr_entry {
+        t.push_str("    rl_arm64_set_fp_mxcsr(1);\n");
     }
     t.push_str("    int status = rl_switch_main(&rl_program, argc, argv);\n#ifdef RL_APP_FLUSH\n    RL_APP_FLUSH();\n#endif\n    return status;\n}\n");
     t
@@ -1336,12 +1342,14 @@ mod tests {
                 flags: false,
                 fpcr_const: true,
                 trampoline: true,
+                mxcsr_entry: true,
             },
             None,
             true,
         );
         let c = String::from_utf8_lossy(&files[2].bytes);
         assert!(c.contains("rl_arm64_set_trampoline(1);"), "{c}");
+        assert!(c.contains("rl_arm64_set_fp_mxcsr(1);"), "{c}");
         assert!(c.contains("{ &rl_unit_main, &rl_cold_main, };"), "{c}");
         assert!(c.contains("rl_arm64_set_fpcr_const(1);"), "{c}");
         assert!(!c.contains("rl_arm64_set_fp_flags"), "{c}");

@@ -188,6 +188,13 @@ pub struct Emit {
     pub fenv_windows: bool,
 
     #[configulator(
+        name = "fp-mxcsr-entry",
+        default = "false",
+        description = "on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR"
+    )]
+    pub fp_mxcsr_entry: bool,
+
+    #[configulator(
         name = "trampoline",
         default = "false",
         description = "make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)"

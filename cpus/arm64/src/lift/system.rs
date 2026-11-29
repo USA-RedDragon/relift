@@ -59,7 +59,7 @@ impl relift_ir::interp::Intrinsics for InterpIntrinsics {
         args: &[u128],
     ) -> Result<u128, relift_ir::interp::Error> {
         match name {
-            WFE | SEV | CACHE_MAINT | SVC_SITE => Ok(0),
+            WFE | SEV | CACHE_MAINT | SVC_SITE | MSR_FPCR => Ok(0),
             super::sm4::SBOX => Ok(u128::from(super::sm4::sbox(args[0] as u8))),
             _ => Err(relift_ir::interp::Error::UnknownIntrinsic(name)),
         }
@@ -118,6 +118,10 @@ pub const MRS_FPSR: &str = "arm64.mrs_fpsr";
 pub const MSR_FPSR: &str = "arm64.msr_fpsr";
 /// Raises FPSR flags (a 32-bit mask) an IR-built FP operation computed.
 pub const FP_RAISE: &str = "arm64.fp_raise";
+/// After MSR FPCR: tells the runtime the new value (one 32-bit operand),
+/// for a host whose FP mode follows the guest's while lifted code runs
+/// (abi.h, `rl_msr_fpcr_mode`); no result.
+pub const MSR_FPCR: &str = "arm64.msr_fpcr";
 
 /// The runtime's exact-flags bit of the FPCR slot (`RL_FPCR_EXACT`): RES0
 /// in the architecture, so guest reads and writes never see it.
@@ -225,6 +229,7 @@ fn msr(insn: Insn, b: &mut Builder) -> Result<End, LiftError> {
             let keep = b.and(old, e);
             let w = b.or(w, keep);
             b.set(FPCR, w);
+            b.intrinsic(MSR_FPCR, &[w], None);
         }
         FPSR_R => {
             let w = b.trunc(v, Width::W32);

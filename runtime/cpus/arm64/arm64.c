@@ -16,6 +16,7 @@ static int g_fpcr_const;
 static unsigned g_va_bits = 39;
 int rl_arm64_fp_flags_on;
 int rl_arm64_trampoline_on;
+int rl_arm64_fp_mxcsr_on;
 
 int rl_arm64_exact_flags(void)
 {
@@ -33,6 +34,34 @@ void rl_arm64_set_trampoline(int on) { rl_arm64_trampoline_on = on != 0; }
 int rl_arm64_trampoline(void) { return rl_arm64_trampoline_on; }
 
 void rl_arm64_set_fp_flags(int on) { rl_arm64_fp_flags_on = on != 0; }
+
+/**
+ * @brief The funnel of every host override function in the MXCSR mode (rl_dispatch_set_host_wrap): runs the function at
+ * c->pc, the address every dispatch to a slot records first, on the host's default mode, and gives lifted code its mode
+ * back.
+ */
+static uint64_t host_override(rl_ctx *c, uint8_t *mem)
+{
+    rl_fn f = rl_dispatch_host_fn(c->pc);
+    if (RL_UNLIKELY(!f))
+        return rl_dispatch_miss(c, mem);
+    uint32_t mode = rl_arm64_host_enter();
+    uint64_t r = f(c, mem);
+    rl_arm64_host_leave(mode);
+    return r;
+}
+
+void rl_arm64_set_fp_mxcsr(int on)
+{
+#if defined(__x86_64__)
+    rl_arm64_fp_mxcsr_on = on != 0;
+    rl_dispatch_set_host_wrap(rl_arm64_fp_mxcsr_on ? host_override : NULL);
+#else
+    (void)on;
+#endif
+}
+
+int rl_arm64_fp_mxcsr(void) { return rl_arm64_fp_mxcsr_on; }
 
 void rl_arm64_set_fpcr_const(int on)
 {
@@ -120,6 +149,7 @@ int rl_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry)
     uint32_t outer_set = c->entry_set;
     c->entry_ra = ra;
     c->entry_set = 1;
+    uint32_t mode = rl_arm64_guest_enter(c->fpcr);
     int result = RL_OK;
     for (;;) {
         c->pc = pc;
@@ -146,6 +176,7 @@ int rl_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry)
         }
         pc = to;
     }
+    rl_arm64_host_leave(mode);
     c->entry_ra = outer_ra;
     c->entry_set = outer_set;
     return result;
@@ -178,10 +209,15 @@ uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem)
                               (unsigned long long)c->pc, g_va_bits);
     }
     rl_miss_info m = rl_core_miss_classify(c, c->pc, (uintptr_t)__builtin_return_address(0));
+    uint32_t mode = rl_arm64_host_enter();
     rl_fn f = rl_core_miss_load(c, &m, c->fpcr);
-    if (f)
-        RL_MUSTTAIL return f(c, mem);
-    return rl_core_miss_at(c, mem, &m);
+    if (!f) {
+        int r = rl_core_miss_at(c, mem, &m);
+        rl_arm64_host_leave(mode);
+        return (uint64_t)r;
+    }
+    rl_arm64_host_leave(mode);
+    RL_MUSTTAIL return f(c, mem);
 }
 
 uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem)
@@ -196,10 +232,15 @@ uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem)
     }
     rl_miss_info m = { c->pc, c->pend.pc, call ? RL_MISS_CALL : RL_MISS_JUMP, 0 };
     c->pend.pc = 0;
+    uint32_t mode = rl_arm64_host_enter();
     rl_fn f = rl_core_miss_load(c, &m, c->fpcr);
-    if (f)
-        RL_MUSTTAIL return f(c, mem);
-    return rl_core_miss_at(c, mem, &m);
+    if (!f) {
+        int r = rl_core_miss_at(c, mem, &m);
+        rl_arm64_host_leave(mode);
+        return (uint64_t)r;
+    }
+    rl_arm64_host_leave(mode);
+    RL_MUSTTAIL return f(c, mem);
 }
 
 static rl_arm64_safepoint_hook *g_safepoint;
@@ -210,17 +251,27 @@ uint64_t rl_arm64_preempt_resume(rl_ctx *c, uint8_t *mem)
 {
     rl_preempt_clear(c);
     uint64_t pc = c->pc;
-    if (g_safepoint && g_safepoint(c, mem) != RL_OK)
-        return RL_PENDING;
+    if (g_safepoint) {
+        uint32_t mode = rl_arm64_host_enter();
+        int r = g_safepoint(c, mem);
+        rl_arm64_host_leave(mode);
+        if (r != RL_OK)
+            return RL_PENDING;
+    }
     RL_JUMP(pc, pc);
 }
 
 uint64_t rl_dispatch_cold(rl_ctx *c, uint8_t *mem)
 {
+    uint32_t mode = rl_arm64_host_enter();
     rl_fn f = rl_core_cold(c->pc);
-    if (f)
-        RL_MUSTTAIL return f(c, mem);
-    return rl_core_miss(c, mem, c->pc, (uintptr_t)__builtin_return_address(0));
+    if (!f) {
+        int r = rl_core_miss(c, mem, c->pc, (uintptr_t)__builtin_return_address(0));
+        rl_arm64_host_leave(mode);
+        return (uint64_t)r;
+    }
+    rl_arm64_host_leave(mode);
+    RL_MUSTTAIL return f(c, mem);
 }
 
 int rl_resume(rl_ctx *c, uint8_t *mem, const rl_resume_regs *r)
@@ -250,7 +301,10 @@ uint64_t rl_pad_resume(rl_ctx *c, uint8_t *mem)
 uint64_t rl_mrs_cntpct(rl_ctx *c)
 {
     (void)c;
-    return rl_ns_to_ticks(rl_guest_clock_ns());
+    uint32_t mode = rl_arm64_host_enter();
+    uint64_t t = rl_ns_to_ticks(rl_guest_clock_ns());
+    rl_arm64_host_leave(mode);
+    return t;
 }
 
 uint64_t rl_mrs_cntfrq(void)
@@ -298,7 +352,10 @@ const char *rl_arm64_insn_kind(uint32_t insn, char *buf, size_t n)
 int rl_brk(rl_ctx *c, uint8_t *mem, uint32_t imm)
 {
     (void)mem;
-    return rl_guest_fatal(c, "breakpoint", "breakpoint BRK #%u", imm);
+    uint32_t mode = rl_arm64_host_enter();
+    int r = rl_guest_fatal(c, "breakpoint", "breakpoint BRK #%u", imm);
+    rl_arm64_host_leave(mode);
+    return r;
 }
 
 int rl_align_fault(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn)
@@ -311,18 +368,24 @@ int rl_align_fault(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn)
         snprintf(reg, sizeof reg, "sp");
     else
         snprintf(reg, sizeof reg, "x%u", rn);
-    return rl_guest_stop_at(c, "alignment fault", pc,
-                            "alignment fault: the atomic, ordered or exclusive access 0x%08x through %s = 0x%llx is not "
-                            "naturally aligned, at guest pc 0x%llx",
-                            insn, reg, (unsigned long long)base, (unsigned long long)pc);
+    uint32_t mode = rl_arm64_host_enter();
+    int r = rl_guest_stop_at(c, "alignment fault", pc,
+                             "alignment fault: the atomic, ordered or exclusive access 0x%08x through %s = 0x%llx is not "
+                             "naturally aligned, at guest pc 0x%llx",
+                             insn, reg, (unsigned long long)base, (unsigned long long)pc);
+    rl_arm64_host_leave(mode);
+    return r;
 }
 
 int rl_undefined(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn)
 {
     char kind[32];
     (void)mem;
-    return rl_guest_stop_at(c, "undefined instruction", pc, "undefined instruction 0x%08x (%s) at guest pc 0x%llx",
-                            insn, rl_arm64_insn_kind(insn, kind, sizeof kind), (unsigned long long)pc);
+    uint32_t mode = rl_arm64_host_enter();
+    int r = rl_guest_stop_at(c, "undefined instruction", pc, "undefined instruction 0x%08x (%s) at guest pc 0x%llx", insn,
+                             rl_arm64_insn_kind(insn, kind, sizeof kind), (unsigned long long)pc);
+    rl_arm64_host_leave(mode);
+    return r;
 }
 
 uint32_t rl_excl_gen[RL_EXCL_GENS];

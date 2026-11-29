@@ -28,6 +28,104 @@ static rl_fn g_cold_first;
 static const rl_code_map *const *g_maps;
 static uint32_t g_map_count;
 
+/** @brief One wrapped override entry: guest [lo, hi) runs fn. */
+typedef struct host_ent {
+    uint64_t lo;
+    uint64_t hi;
+    rl_fn fn;
+} host_ent;
+
+/** @brief The wrapped override entries, sorted by lo; replaced whole on a change, so readers need no lock. */
+typedef struct host_set {
+    uint32_t n;
+    host_ent e[];
+} host_set;
+
+static rl_fn g_host_wrap;
+static host_set *g_hosts;
+
+void rl_dispatch_set_host_wrap(rl_fn wrap) { g_host_wrap = wrap; }
+
+rl_fn rl_dispatch_host_fn(uint64_t a)
+{
+    const host_set *s = __atomic_load_n(&g_hosts, __ATOMIC_ACQUIRE);
+    if (!s)
+        return NULL;
+    uint32_t lo = 0, hi = s->n;
+    while (lo < hi) {
+        uint32_t mid = lo + (hi - lo) / 2;
+        if (s->e[mid].lo <= a)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return lo && a < s->e[lo - 1].hi ? s->e[lo - 1].fn : NULL;
+}
+
+static int host_ent_cmp(const void *x, const void *y)
+{
+    const host_ent *a = x, *b = y;
+    return a->lo < b->lo ? -1 : a->lo > b->lo;
+}
+
+/**
+ * @brief While a wrapper is set, records the override entries of units as wrapped (a later entry at the same address
+ * replaces an earlier one) and returns 0; -1 when out of memory. A set readers may still hold is never freed: it changes
+ * only when override units are registered, a few times per run.
+ */
+static int hosts_add(const rl_unit *const *units, uint32_t count)
+{
+    if (!g_host_wrap)
+        return 0;
+    uint32_t add = 0;
+    for (uint32_t k = 0; k < count; k++)
+        for (uint32_t i = 0; i < units[k]->fn_count; i++)
+            add += (units[k]->fns[i].flags & RL_FN_OVERRIDE) != 0;
+    if (!add)
+        return 0;
+    const host_set *old = g_hosts;
+    uint32_t n = old ? old->n : 0;
+    host_ent *fresh = malloc(add * sizeof *fresh);
+    host_set *s = malloc(sizeof *s + ((size_t)n + add) * sizeof s->e[0]);
+    if (!fresh || !s) {
+        free(fresh);
+        free(s);
+        rl_log(RL_LOG_ERROR, "dispatch", "no memory to wrap %u host functions", add);
+        return -1;
+    }
+    uint32_t m = 0;
+    for (uint32_t k = 0; k < count; k++)
+        for (uint32_t i = 0; i < units[k]->fn_count; i++) {
+            const rl_fn_entry *e = &units[k]->fns[i];
+            if (e->flags & RL_FN_OVERRIDE) {
+                uint64_t size = (e->flags & RL_FN_RANGE) && e->guest_size ? e->guest_size : 1;
+                fresh[m++] = (host_ent){ e->guest_addr, e->guest_addr + size, e->fn };
+            }
+        }
+    /* A stable sort keeps the later of two entries at one address last, and the merge below keeps the last. */
+    for (uint32_t i = 1; i < m; i++)
+        for (uint32_t j = i; j > 0 && host_ent_cmp(&fresh[j - 1], &fresh[j]) > 0; j--) {
+            host_ent t = fresh[j];
+            fresh[j] = fresh[j - 1];
+            fresh[j - 1] = t;
+        }
+    uint32_t a = 0, b = 0, at = 0;
+    while (a < n || b < m) {
+        host_ent e = b >= m || (a < n && old->e[a].lo <= fresh[b].lo) ? old->e[a++] : fresh[b++];
+        if (at && s->e[at - 1].lo == e.lo)
+            s->e[at - 1] = e;
+        else
+            s->e[at++] = e;
+    }
+    free(fresh);
+    s->n = at;
+    __atomic_store_n(&g_hosts, s, __ATOMIC_RELEASE);
+    return 0;
+}
+
+/** @brief The function the slots of entry e get: the wrapper for an override while one is set, else its own. */
+static rl_fn slot_fn(const rl_fn_entry *e) { return (e->flags & RL_FN_OVERRIDE) && g_host_wrap ? g_host_wrap : e->fn; }
+
 /**
  * @brief RELIFT_FORCE_MISS: empties the dispatch slots of the listed guest
  * addresses (hex, comma separated) when the first context takes its view of
@@ -130,6 +228,7 @@ void rl_units_reset(void)
     g_count = 0;
     g_have_image = false;
     memset(g_image, 0, sizeof g_image);
+    __atomic_store_n(&g_hosts, NULL, __ATOMIC_RELEASE);
 }
 
 static bool unit_ok(const rl_cpu_desc *cpu, const rl_unit *u)
@@ -306,7 +405,7 @@ int rl_units_register(const rl_unit *const *units, uint32_t count)
             return -1;
         }
     }
-    if (grow(lo, hi) != 0)
+    if (grow(lo, hi) != 0 || hosts_add(units, count) != 0)
         return -1;
     for (uint32_t k = 0; k < count; k++) {
         if (!g_have_image && !image_zero(units[k]->image_id)) {
@@ -319,7 +418,7 @@ int rl_units_register(const rl_unit *const *units, uint32_t count)
             for (uint64_t j = 0; j < (n ? n : 1); j++) {
                 rl_fn *slot = &g_table[((e->guest_addr - g_lo) >> sh) + j];
                 if (!*slot || (e->flags & RL_FN_OVERRIDE))
-                    *slot = e->fn;
+                    *slot = slot_fn(e);
             }
         }
     }
@@ -359,11 +458,15 @@ int rl_unit_add(const rl_unit *u, char *why, size_t n)
         snprintf(why, n, "unit %s: a function map is malformed", name);
         return -1;
     }
+    if (hosts_add(&u, 1) != 0) {
+        snprintf(why, n, "unit %s: no memory to wrap its host functions", name);
+        return -1;
+    }
     for (uint32_t i = 0; i < u->fn_count; i++) {
         const rl_fn_entry *e = &u->fns[i];
         rl_fn *slot = &g_table[(e->guest_addr - g_lo) >> sh];
         if (!__atomic_load_n(slot, __ATOMIC_ACQUIRE) || (e->flags & RL_FN_OVERRIDE))
-            __atomic_store_n(slot, e->fn, __ATOMIC_RELEASE);
+            __atomic_store_n(slot, slot_fn(e), __ATOMIC_RELEASE);
     }
     return 0;
 }

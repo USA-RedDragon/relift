@@ -1669,6 +1669,7 @@ fn lift_and_emit(
             flags: fp_flags,
             fpcr_const,
             trampoline: settings.emit.trampoline,
+            mxcsr_entry: settings.emit.fp_mxcsr_entry,
         },
         mods_c.as_ref().map(|_| crate::mods::bundled::SYMBOL),
         true,
@@ -2007,6 +2008,12 @@ pub(crate) fn build_project(
     let lifted_flags: Vec<String> = lifted_flags
         .into_iter()
         .chain(emitted.fpcr_const.then(|| "-DRL_FPCR_CONST".to_string()))
+        .chain(
+            settings
+                .emit
+                .fp_mxcsr_entry
+                .then(|| "-DRL_FP_MXCSR_ENTRY".to_string()),
+        )
         .collect();
     let strict = ["-DRL_FP_FLAGS", "-ffp-exception-behavior=strict"].map(String::from);
     let flag_flags: Vec<String> = lifted_flags.iter().cloned().chain(strict).collect();

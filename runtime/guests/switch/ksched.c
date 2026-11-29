@@ -339,8 +339,10 @@ static void sched_point(hos_thread *t);
 static void preempted(rl_ctx *c)
 {
     /* The registers live in the lifted function's locals here; the context holds those of its last call. */
+    uint32_t mode = rl_arm64_host_enter();
     rl_gdb_point(c, false);
     sched_point(hos_current());
+    rl_arm64_host_leave(mode);
 }
 
 /** @brief The guest thread id a frame trace line names (relift/trace.h). */
