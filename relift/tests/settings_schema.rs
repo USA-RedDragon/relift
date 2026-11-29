@@ -167,6 +167,7 @@ fn the_game_boy_schema_in_c_equals_the_lists_in_rust() {
                 | "gpu.clock_floor"
                 | "video.render_resolution"
                 | "gpu.profile"
+                | "gpu.profile_memory"
                 | "picture.aa"
                 | "picture.aa_quality"
                 | "picture.filter"

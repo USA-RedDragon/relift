@@ -169,6 +169,13 @@ pub fn runtime_settings() -> Vec<Setting> {
             Value::Bool(false),
             SettingKind::Bool,
         ),
+        s(
+            "gpu.profile_memory",
+            "GPU memory report",
+            "With the GPU profile on, every report interval also logs which memory each timed pass and dispatch binds and uses (loads, stores, atomics), where that memory lives (host memory over the bus, a device mirror, device-local, placed), the GPU time split by it, the transfers and full-readback fallbacks, and per pool the GPU reads and writes against the CPU pages written. Needs gpu.profile; off: no accounting",
+            Value::Bool(false),
+            SettingKind::Bool,
+        ),
         Setting {
             apply: Apply::Live,
             ..s(

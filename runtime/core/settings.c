@@ -163,6 +163,17 @@ picture the game makes itself; no image is scaled by relift",
         .def_int = 0,
     },
     {
+        .key = "gpu.profile_memory",
+        .type = RL_SETTING_BOOL,
+        .label = "GPU memory report",
+        .description = "With the GPU profile on, every report interval also logs which memory each timed pass and \
+dispatch binds and uses (loads, stores, atomics), where that memory lives (host memory over the bus, a device mirror, \
+device-local, placed), the GPU time split by it, the transfers and full-readback fallbacks, and per pool the GPU reads \
+and writes against the CPU pages written. Needs gpu.profile; off: no accounting",
+        .env = "RELIFT_GPU_PROFILE_MEMORY",
+        .def_int = 0,
+    },
+    {
         .key = "picture.aa",
         .type = RL_SETTING_ENUM,
         .label = "Anti-aliasing",
