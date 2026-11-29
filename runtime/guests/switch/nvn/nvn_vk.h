@@ -1161,15 +1161,17 @@ typedef struct nvn_mirror_check {
      * (mirror, import, placement or kept span) holds.
      */
     uint64_t null_bind, unmapped_bind;
+    /** @brief Readback pieces whose device bytes were dropped: kept whole for want of a base (a lost write). */
+    uint64_t dropped_gpu;
     uint64_t land[NVN_MIRROR_CAUSES];
     uint64_t registered_bytes, landed_bytes, superseded_bytes, dropped_bytes;
     uint64_t pending_pages, inplace, kept;
 } nvn_mirror_check;
 /**
  * @brief Test forcing for nvn_mirror_check_force: the next syncs upload nothing; collects arm pending pages, and
- * changes of the map change them, without landing them.
+ * changes of the map change them, without landing them; readback pieces have no base (kept whole).
  */
-enum { NVN_CHECK_FORCE_SKIP_SYNC = 1, NVN_CHECK_FORCE_SKIP_LAND = 2 };
+enum { NVN_CHECK_FORCE_SKIP_SYNC = 1, NVN_CHECK_FORCE_SKIP_LAND = 2, NVN_CHECK_FORCE_NO_BASE = 4 };
 /** @brief The counts (probing the pending pages first when the check is on). */
 void nvn_mirror_check_take(nvn_mirror_check *out);
 /**

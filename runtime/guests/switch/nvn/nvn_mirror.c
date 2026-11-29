@@ -1431,11 +1431,16 @@ static void land_piece(uint8_t *dst, const uint8_t *gpu, const uint8_t *base, ui
 {
     if (!memcmp(dst, gpu, n))
         return;
+    if (__atomic_load_n(&mi.force, __ATOMIC_ACQUIRE) & NVN_CHECK_FORCE_NO_BASE)
+        k = BASE_NONE;
     bool keep_whole = k == BASE_NONE || (k == BASE_CLEAN && nvn_track_cpu_since(guest, n, mi.rec_stamp));
     if (keep_whole) {
         /* The tracker's hook copies every page before its first write, so this is a page dirtied otherwise (a map
          * change, a raced write of the layer's own) or no room for the bases: it should not happen. */
         mi.stat_kept++;
+        if (check_mode())
+            violation(&mi.chk.dropped_gpu, "a readback piece whose device bytes were dropped (no base to merge with)",
+                      guest);
         if (mi.stat_kept <= KEPT_LOGGED)
             rl_log(RL_LOG_WARN, "nvn",
                    "mirror readback: the guest wrote [0x%llx, 0x%llx) before the device's bytes came back and there is "
@@ -1794,15 +1799,17 @@ void nvn_mirror_check_report(uint64_t frames)
            (double)(now.land[NVN_LAND_MAP] - last.land[NVN_LAND_MAP]) / f, (unsigned long long)now.pending_pages);
     if (check_mode())
         rl_log(now.unresolved || now.stale_upload || now.stale_bind || now.stale_map || now.null_bind ||
-                       now.unmapped_bind
+                       now.unmapped_bind || now.dropped_gpu
                    ? RL_LOG_ERROR
                    : RL_LOG_INFO,
                "nvn",
                "mem check (totals, all must be 0): %llu pending pages a read reaches, %llu stale uploads, %llu stale "
-               "binds, %llu map changes over a pending page, %llu null binds, %llu unmapped binds; %llu pages landed "
+               "binds, %llu map changes over a pending page, %llu null binds, %llu unmapped binds, %llu device writes "
+               "dropped; %llu pages landed "
                "in place, %llu pieces kept whole without a base",
                (unsigned long long)now.unresolved, (unsigned long long)now.stale_upload,
                (unsigned long long)now.stale_bind, (unsigned long long)now.stale_map, (unsigned long long)now.null_bind,
-               (unsigned long long)now.unmapped_bind, (unsigned long long)now.inplace, (unsigned long long)now.kept);
+               (unsigned long long)now.unmapped_bind, (unsigned long long)now.dropped_gpu, (unsigned long long)now.inplace,
+               (unsigned long long)now.kept);
     last = now;
 }

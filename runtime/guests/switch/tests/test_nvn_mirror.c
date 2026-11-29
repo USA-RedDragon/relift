@@ -395,6 +395,51 @@ TEST(nvn_mirror_readback_keeps_a_guest_cpu_write_made_after_the_batch_was_record
     rl_settings_set("nvn.memory", "auto");
 }
 
+/* A readback piece with no base drops the device's bytes: the memory check counts it as a violation, not a note. */
+TEST(nvn_mirror_mem_check_counts_a_readback_piece_kept_whole_as_a_dropped_write)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up) {
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    /* the eager landing (on demand is its own test's subject) */
+    nvn_mirror_on_demand_force(0);
+    nvn_mirror_check_force(1, NVN_CHECK_FORCE_NO_BASE);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x40000 + 16 * hp - 1) / (16 * hp) * (16 * hp);
+    uint64_t size = 16 * hp, pool = heap + 0x1c0;
+    uint8_t *m = t_mem();
+    for (uint32_t i = 0; i < 16; i++)
+        rl_st32(m, at + 4ull * i, 0x6000 + i);
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    nvn_mirror_check k0, k1;
+    nvn_mirror_check_take(&k0);
+    CHECK(run_copy(&r, gpu, gpu + 4 * hp, 16));
+    /* kept whole: the guest's bytes stay, the device's are dropped */
+    CHECK_EQ(rl_ld32(m, at + 4 * hp), 0u);
+    nvn_mirror_check_take(&k1);
+    CHECK(k1.dropped_gpu > k0.dropped_gpu);
+    CHECK(strstr(nvn_mirror_check_first(), "dropped") != NULL);
+    nvn_mirror_check_force(0, 0);
+    nvn_mirror_check_take(&k0);
+    CHECK(run_copy(&r, gpu, gpu + 8 * hp, 16));
+    nvn_mirror_check_take(&k1);
+    CHECK_EQ(k1.dropped_gpu - k0.dropped_gpu, 0u);
+    nvn_mirror_check_force(-1, 0);
+    nvn_mirror_on_demand_force(-1);
+    rl_settings_set("nvn.memory", "auto");
+}
+
 /**
  * A page no CPU write touched since its upload (so it has no shadow): the device writes a word on it, and the guest's
  * CPU writes another byte of it after the batch was recorded, a store that faults into the tracker. The fault's copy
@@ -3075,7 +3120,7 @@ static uint64_t od_landed(const nvn_mirror_check *a, const nvn_mirror_check *b)
 /** @brief The memory check's must-be-zero counts are zero. */
 static bool od_clean(const nvn_mirror_check *k)
 {
-    return !k->unresolved && !k->stale_upload && !k->stale_bind && !k->stale_map;
+    return !k->unresolved && !k->stale_upload && !k->stale_bind && !k->stale_map && !k->dropped_gpu;
 }
 
 /**
