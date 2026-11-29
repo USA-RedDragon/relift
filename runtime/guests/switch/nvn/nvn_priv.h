@@ -1654,4 +1654,11 @@ NVN_RECORDED(NVN_DECLARE_RECORDED)
  */
 void nvn_vk_arm_aliases(uint64_t lo, uint64_t size);
 
+/**
+ * @brief At a present: every image the GPU wrote and did not draw in the last present (a target the game may be done
+ * with, whose memory it may fill with the CPU next) gets an exact write watch until its next draw, so a CPU write
+ * into it stops its write-backs. A target drawn every frame is never watched. Under the NVN lock.
+ */
+void nvn_vk_arm_idle(void);
+
 #endif

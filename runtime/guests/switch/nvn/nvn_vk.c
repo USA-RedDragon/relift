@@ -4413,8 +4413,12 @@ void nvn_vk_arm_aliases(uint64_t lo, uint64_t size)
     uint64_t hi = lo + size;
     for (uint32_t i = 0; i < gpu_written.n; i++) {
         vimg *u = gpu_written.v[i];
-        if (gpu_written.range[i].lo >= hi || lo >= gpu_written.range[i].hi || !u->written || u->alias_armed)
+        if (gpu_written.range[i].lo >= hi || lo >= gpu_written.range[i].hi || !u->written)
             continue;
+        if (u->alias_armed) {
+            u->armed_idle = false;
+            continue;
+        }
         watch_storage_exact(u);
         u->gpu_wstamp = nvn_watch_now();
         u->cpu_newer = false;
@@ -4422,6 +4426,21 @@ void nvn_vk_arm_aliases(uint64_t lo, uint64_t size)
         armed_count++;
     }
     nvn_unlock();
+}
+
+void nvn_vk_arm_idle(void)
+{
+    for (uint32_t i = 0; i < gpu_written.n; i++) {
+        vimg *u = gpu_written.v[i];
+        if (u->alias_armed || !u->written || u->drawn_present + 1 >= g.presents)
+            continue;
+        watch_storage_exact(u);
+        u->gpu_wstamp = nvn_watch_now();
+        u->cpu_newer = false;
+        u->alias_armed = true;
+        u->armed_idle = true;
+        armed_count++;
+    }
 }
 
 static bool cpu_superseded(vimg *u)
@@ -4510,6 +4529,15 @@ static void unlist_written(vimg *v)
 void nvn_vk_written(vimg *v)
 {
     v->written = ++g.write_stamp;
+    v->drawn_present = g.presents;
+    /* a target armed while idle (nvn_vk_arm_idle) is live again: its watch goes until it is idle once more, so a
+     * target drawn every frame makes no protection calls */
+    if (v->armed_idle) {
+        v->armed_idle = false;
+        v->alias_armed = false;
+        nvn_watch_release(v->storage, v->d.size);
+        v->watch.on = false;
+    }
     /* The other order of the alias: at its first GPU write, an image over a texture the CPU fills (one the GPU never
      * wrote, made before it) is armed too, once, as nvn_vk_arm_aliases arms it for a texture made after it. A texture
      * of its size at its start is a view of it (another format to sample it through), not one the CPU fills. */
@@ -7613,6 +7641,7 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
     uint32_t w = v ? v->d.width : 0, h = v ? v->d.height : 0;
     uint32_t format = v ? v->d.format : 0;
     uint64_t n = g.presents++;
+    nvn_vk_arm_idle();
     nvn_trace_present(NULL);
     uint32_t rect[4] = { 0, 0, w, h };
     bool cropped = v && nvn_crop_rect(crop, w, h, rect);

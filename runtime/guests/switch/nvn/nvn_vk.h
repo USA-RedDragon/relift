@@ -151,6 +151,9 @@ typedef struct vimg {
     bool alias_armed;
     /** @brief Its first GPU write looked for a texture the GPU never wrote over its storage (nvn_vk_written). */
     bool alias_checked;
+    /** @brief Armed by nvn_vk_arm_idle (not drawn for a present), so its next draw disarms it; and the present of its last draw. */
+    bool armed_idle;
+    uint64_t drawn_present;
     /** @brief The write stamp its bytes were last written back to its storage at (0 for never), and that write-back's number. */
     uint64_t wb_written, wb_seq;
     /**
