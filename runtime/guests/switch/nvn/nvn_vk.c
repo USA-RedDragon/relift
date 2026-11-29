@@ -3099,6 +3099,17 @@ void nvn_vk_hold_next_submit(VkSemaphore sem, uint64_t value)
     hold.value = value;
 }
 
+/** @brief Submits still to fail with a lost device, set by nvn_vk_test_fail_submit (tests only). */
+static uint32_t g_fail_submits;
+
+void nvn_vk_test_fail_submit(uint32_t n) { g_fail_submits = n; }
+
+void nvn_vk_test_clear_lost(void)
+{
+    g_fail_submits = 0;
+    g_lost[0] = 0;
+}
+
 /** @brief Ends the command buffer and submits it with the slot's fence; false (logged) when the device refuses. */
 static bool submit_recorded(replay *r)
 {
@@ -3145,7 +3156,10 @@ static bool submit_recorded(replay *r)
     int64_t t0 = now_ns();
     nvn_gpuprof_queued(g.slot);
     si.pNext = nvn_gpucount_submit_next(si.pNext);
-    if ((vr = VK(vkResetFences)(g.dev, 1, &g.fence)) == VK_SUCCESS)
+    bool injected = g_fail_submits && g_fail_submits--;
+    if (injected)
+        vr = VK_ERROR_DEVICE_LOST;
+    else if ((vr = VK(vkResetFences)(g.dev, 1, &g.fence)) == VK_SUCCESS)
         vr = submit_threaded() ? submit_queue(g.cb, g.fence, g.timeline_ok && !host ? signal : 0, host ? signal : 0, g.slot)
                                : guest_submit(&si);
     if (vr == VK_SUCCESS && host && !submit_threaded())
@@ -3154,7 +3168,12 @@ static bool submit_recorded(replay *r)
         nvn_gpuprof_handed(g.slot);
     if (vr != VK_SUCCESS) {
         rl_log(RL_LOG_ERROR, "nvn", "the host device refused a submit (%d)", (int)vr);
-        if (vr == VK_ERROR_DEVICE_LOST)
+        /* The batch never reached the device: its counter reports and queries will not complete, and nothing later
+         * may read them as pending. */
+        nvn_counters_abandon();
+        if (injected)
+            nvn_vk_lost_note("a test made the submit fail", NULL, NULL, NULL, 0);
+        else if (vr == VK_ERROR_DEVICE_LOST)
             fault_report();
         return false;
     }

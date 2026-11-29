@@ -517,9 +517,23 @@ void nvn_counters_settle(uint32_t s)
 
 uint32_t nvn_counters_reports_pending(void) { return rps[rec].n; }
 
+void nvn_counters_abandon(void)
+{
+    pthread_mutex_lock(&rq.mu);
+    rps[rec].n = 0;
+    rps[rec].queued = false;
+    rps[rec].claimed = false;
+    rps[rec].done = false;
+    qs[rec].pending = 0;
+    pthread_mutex_unlock(&rq.mu);
+}
+
 bool nvn_counters_report_due(uint64_t guest, uint64_t size)
 {
     bool due = false;
+    /* A lost device completes nothing: no report is due, and the stop that follows reads no batch state. */
+    if (nvn_vk_lost_text())
+        return false;
     pthread_mutex_lock(&rq.mu);
     for (uint32_t s = 0; s < NVN_SLOTS && !due; s++) {
         /* The slot recorded into holds reports not yet submitted; another slot's count only while its completion is
@@ -531,7 +545,7 @@ bool nvn_counters_report_due(uint64_t guest, uint64_t size)
             due = true;
             break;
         }
-        for (uint32_t i = 0; i < rps[s].n && !due; i++)
+        for (uint32_t i = 0; i < rps[s].n && i < EVENTS && !due; i++)
             due = rps[s].ev[i].report && rps[s].ev[i].addr < guest + size && guest < rps[s].ev[i].addr + 16;
     }
     pthread_mutex_unlock(&rq.mu);
@@ -1257,6 +1271,39 @@ int nvn_counters_cond_check(uint8_t *mem, uint64_t addr)
     }
     if (!nvn_vk_settle() && !rc)
         rc = 8;
+    nvn_unlock();
+    return rc;
+}
+
+int nvn_counters_lost_check(rl_ctx *c, uint8_t *mem, uint64_t addr)
+{
+    nvn_lock();
+    int rc = 0;
+    nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    nvn_gfx_init(&st);
+    replay r = { .c = c, .mem = mem, .st = &st };
+    memset(mem + addr, 0xaa, 32);
+    nvn_vk_test_clear_lost();
+    /* A report recorded, then a submit the device refuses: the batch is lost with its report. */
+    if (!nvn_vk_begin(&r) || nvn_counters_report(&r, 0, addr) != RL_OK)
+        rc = 1;
+    nvn_vk_test_fail_submit(1);
+    if (!rc && nvn_vk_submit(&r))
+        rc = 2;
+    if (!rc && !nvn_vk_lost_text())
+        rc = 3;
+    /* Nothing of the failed batch is due, and a conditional render over its report stops instead of reading it. */
+    if (!rc && (nvn_counters_report_due(addr, 32) || nvn_counters_reports_pending()))
+        rc = 4;
+    st.render_mode = NVN_RENDER_IF_EQUAL;
+    st.render_addr = addr;
+    bool run = true;
+    if (!rc && (nvn_draw_render_enabled(&r, &run) == RL_OK || run))
+        rc = 5;
+    if (!rc && (nvn_draw_render_enabled_gpu(&r, &run) == RL_OK || run))
+        rc = 6;
+    nvn_vk_test_clear_lost();
     nvn_unlock();
     return rc;
 }

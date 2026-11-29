@@ -239,6 +239,11 @@ int nvn_counters_order_check(uint8_t *mem, uint64_t addr);
  */
 int nvn_counters_cond_check(uint8_t *mem, uint64_t addr);
 /**
+ * @brief Checks that a submit the device refuses (a lost device) leaves nothing due at the failed batch's report and
+ * that a conditional render over it stops, never reads it, at guest addr (32 bytes). 0 when all hold.
+ */
+int nvn_counters_lost_check(rl_ctx *c, uint8_t *mem, uint64_t addr);
+/**
  * @brief Checks the device-decided conditional render at guest addr (32 bytes): the predicate of 64-bit sums against
  * a 64-bit counter, carries included, and a samples-passed report's condition decided with no wait, as the waiting
  * path decides it. 0 when all hold, -1 when the host device has no conditional rendering or counter queries.

@@ -959,6 +959,12 @@ const char *nvn_vk_fault_type(int type);
 void nvn_vk_lost_note(const char *desc, const int *types, const uint64_t *addrs, const char *const *where, uint32_t n);
 /** @brief What the lost device's fault report said, NULL while the device was not lost. */
 const char *nvn_vk_lost_text(void);
+/** @brief Tests only: the next n submits fail as if the device were lost (noted as lost, no device query). */
+void nvn_vk_test_fail_submit(uint32_t n);
+/** @brief Tests only: forgets a noted device loss and any submit failures still armed. */
+void nvn_vk_test_clear_lost(void);
+/** @brief Drops the counter reports and queries recorded into the batch a failed submit never handed to the device. */
+void nvn_counters_abandon(void);
 /** @brief Stops the game as rl_guest_fatal does, naming the lost device and its fault first when the device was lost. */
 int nvn_vk_fatal(rl_ctx *c, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 /**

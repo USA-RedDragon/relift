@@ -2165,6 +2165,19 @@ TEST(nvn_a_conditional_render_waits_only_for_a_report_or_write_still_due_at_its_
     CHECK_EQ(nvn_counters_cond_check(t_mem(), heap + 0x2000), 0);
 }
 
+TEST(nvn_a_lost_device_ends_in_a_stop_not_a_read_of_the_failed_batch)
+{
+    nvn_probes p;
+    if (!nvn_vk_probes(&p)) {
+        fprintf(stderr, "nvn_a_lost_device_ends_in_a_stop_not_a_read_of_the_failed_batch: no host Vulkan device, skipped\n");
+        return;
+    }
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000);
+    CHECK(heap != 0);
+    CHECK_EQ(nvn_counters_lost_check(c, t_mem(), heap + 0x4000), 0);
+}
+
 TEST(nvn_a_conditional_render_on_the_device_decides_as_the_waiting_path)
 {
     nvn_probes p;
