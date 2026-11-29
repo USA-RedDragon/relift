@@ -1271,8 +1271,8 @@ default = "gamepad:south,key:z"
         let listed: Vec<String> = runtime_settings().into_iter().map(|s| s.key).collect();
         assert_eq!(declared, listed);
         assert!(runtime_settings().iter().all(|s| key_ok(&s.key)));
-        assert_eq!(switch_section(Vec::new()).runtime.len(), 47);
-        assert_eq!(section(Vec::new()).runtime.len(), 46);
+        assert_eq!(switch_section(Vec::new()).runtime.len(), 48);
+        assert_eq!(section(Vec::new()).runtime.len(), 47);
     }
 
     #[test]
