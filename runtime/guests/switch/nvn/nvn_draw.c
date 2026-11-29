@@ -2126,31 +2126,6 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
         nvn_label_draw(g.cb, "draw", keys);
     }
     nvn_xfb_draw_begin(g.cb, &xd);
-    {
-        static char skip[16];
-        static int64_t at;
-        int64_t now = rl_clock_ns();
-        const char *sf = getenv("RELIFT_DBG_SKIPFILE");
-        if (sf && now - at > 300000000ll) {
-            at = now;
-            FILE *f = fopen(sf, "r");
-            skip[0] = 0;
-            if (f) {
-                if (fgets(skip, sizeof skip, f))
-                    skip[strcspn(skip, "\n")] = 0;
-                fclose(f);
-            }
-        }
-        for (int q = 0; q < 2; q++)
-            if (mods[q] && (!strncmp(mods[q]->key, "5252fdff", 8) || !strncmp(mods[q]->key, "e64ced97", 8))) {
-                static int n;
-                if (n++ < 60)
-                    rl_log(RL_LOG_INFO, "nvn", "[DEBUG-tx] draw %.8s vs %.8s count %u inst %u first %u indexed %d nb %u nint %u", mods[q]->key,
-                           mods[0] ? mods[0]->key : "-", count, st->inst_count, first, (int)indexed, dd.nb, k.nint);
-            }
-        if (skip[0] && ((mods[0] && !strncmp(mods[0]->key, skip, strlen(skip))) || (mods[1] && !strncmp(mods[1]->key, skip, strlen(skip)))))
-            count = 0;
-    }
     if (indexed) {
         nvn_cmd_bind_index(dd.ibuf, dd.ioff, dd.ivk);
         VK(vkCmdDrawIndexed)(g.cb, count, st->inst_count, 0, base, st->inst_base);
