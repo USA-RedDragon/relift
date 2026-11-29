@@ -12,6 +12,7 @@
 #include "nvn/nvn_module.h"
 #include "nvn/nvn_sched.h"
 #include "nvn/nvn_watch.h"
+#include "nvn/nvn_async.h"
 #include "tc.h"
 
 #include <relift/ports.h>
@@ -399,6 +400,85 @@ TEST(nvn_a_run_resumed_by_another_threads_submit_replays_on_that_thread)
     CHECK_EQ(rl_ld32(t_mem(), word), 1);
     CHECK(nvn_vk_exec_ctx() == other);
     free(other);
+}
+
+/** @brief One guest thread of the render thread test: submits its set to its queue n times. */
+typedef struct rt_submitter {
+    rl_ctx *c;
+    uint64_t queue, handle;
+    uint32_t n;
+    int rc;
+} rt_submitter;
+
+static void *rt_submit_main(void *arg)
+{
+    rt_submitter *t = arg;
+    for (uint32_t i = 0; i < t->n && t->rc == RL_OK; i++)
+        t->rc = nvn_cmd_submit(t->c, t_mem(), t->queue, t->handle);
+    return NULL;
+}
+
+/** @brief Records a set that clears 32 bytes at gpu + at to v and copies the first 16 to gpu + at + 0x200; returns its handle. */
+static uint64_t rt_record(rl_ctx *c, uint64_t cb, uint64_t gpu, uint64_t at, uint32_t v)
+{
+    if (call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0) != RET ||
+        call(c, nvnh_nvnCommandBufferClearBuffer, cb, gpu + at, 32, v) != RET ||
+        call(c, nvnh_nvnCommandBufferCopyBufferToBuffer, cb, gpu + at, gpu + at + 0x200, 16) != RET ||
+        call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0) != RET)
+        return 0;
+    return c->x[0];
+}
+
+/**
+ * With the render thread on, two guest threads submitting at once only post jobs: no game thread holds the NVN lock
+ * across a device wait (the replay and nvnQueueFinish's settle run on the render thread), and the pool holds the same
+ * bytes as when the same submits replay inline on the game's threads.
+ */
+TEST(nvn_render_thread_submits_of_two_threads_wait_on_the_device_only_on_the_render_thread)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), cb = heap + 0x400;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, cb, heap, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, cb, heap, 0, 0x4000), RET);
+    IMPORTED_POOL(c, heap, gpu, mem, nvn_render_thread_submits_of_two_threads_wait_on_the_device_only_on_the_render_thread);
+    uint64_t h[2] = { rt_record(c, cb, gpu, 0x100, 0xa1b2c3d4), rt_record(c, cb, gpu, 0x400, 0x01020304) };
+    CHECK(h[0] && h[1]);
+    uint8_t got[2][0x1000];
+    for (int arm = 1; arm >= 0; arm--) {
+        nvn_render_thread_force(arm);
+        memset(t_mem() + mem, 0, 0x1000);
+        uint64_t before = nvn_vk_game_lock_device_waits();
+        rl_ctx *ctx[2];
+        rt_submitter t[2];
+        pthread_t th[2];
+        for (int k = 0; k < 2; k++) {
+            ctx[k] = malloc(sizeof *ctx[k]);
+            CHECK(ctx[k] != NULL);
+            memcpy(ctx[k], c, sizeof *c);
+            ctx[k]->sp = c->sp - 0x10000 * (uint64_t)(k + 1);
+            t[k] = (rt_submitter){ ctx[k], heap + 0x800 + 0x100 * (uint64_t)k, h[k], 16, RL_OK };
+            CHECK_EQ(pthread_create(&th[k], NULL, rt_submit_main, &t[k]), 0);
+        }
+        for (int k = 0; k < 2; k++) {
+            pthread_join(th[k], NULL);
+            CHECK_EQ(t[k].rc, RL_OK);
+            free(ctx[k]);
+        }
+        CHECK_EQ(call(c, nvnh_nvnQueueFinish, heap + 0x800, 0, 0, 0), RET);
+        CHECK_EQ(nvn_async_pending(), 0u);
+        nvn_render_thread_report(1);
+        if (arm)
+            CHECK_EQ(nvn_vk_game_lock_device_waits() - before, 0u);
+        else
+            CHECK(nvn_vk_game_lock_device_waits() > before);
+        memcpy(got[arm], t_mem() + mem, 0x1000);
+    }
+    nvn_render_thread_force(-1);
+    for (unsigned i = 0; i < 16; i++) {
+        CHECK_EQ(got[1][0x300 + i], (uint8_t)(0xa1b2c3d4u >> (8 * (i % 4))));
+        CHECK_EQ(got[1][0x600 + i], (uint8_t)(0x01020304u >> (8 * (i % 4))));
+    }
+    CHECK(!memcmp(got[0], got[1], sizeof got[0]));
 }
 
 TEST(nvn_a_square_2d_array_of_six_layers_is_also_sampled_as_a_cube)

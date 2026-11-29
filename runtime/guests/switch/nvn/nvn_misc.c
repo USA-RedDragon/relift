@@ -55,7 +55,7 @@ uint64_t nvnh_nvnDeviceFinalizeCommandHandle(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
     /* A set the game finalizes may still be queued for the replay worker: it is freed behind it. */
-    if (nvn_async_enabled() && nvn_async_post(finalize_run, (void *)(uintptr_t)c->x[1]))
+    if (nvn_async_enabled() && nvn_async_post_at("nvnDeviceFinalizeCommandHandle", finalize_run, (void *)(uintptr_t)c->x[1]))
         return nvn_ret(c);
     nvn_async_drain();
     nvn_cmdset_free(c->x[1]);
@@ -175,7 +175,7 @@ bool nvn_event_post(nvn_async_fn run, void *arg)
         return false;
     *p = (pump_item){ run, arg };
     atomic_fetch_add(&pumps_pending, 1);
-    if (nvn_async_post(pump_item_run, p))
+    if (nvn_async_post_at("nvnEventSignal", pump_item_run, p))
         return true;
     atomic_fetch_sub(&pumps_pending, 1);
     free(p);
@@ -202,7 +202,7 @@ static bool pump_posted(rl_ctx *c, uint8_t *mem)
         const char *e = getenv("RELIFT_NVN_ASYNC_EVENTS");
         on = e && *e == '1';
     }
-    if (!on || !nvn_async_enabled())
+    if (!(on || nvn_render_thread_on()) || !nvn_async_enabled())
         return false;
     async_pump *a = malloc(sizeof *a);
     if (!a)

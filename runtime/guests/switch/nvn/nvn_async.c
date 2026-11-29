@@ -18,6 +18,8 @@
 typedef struct item {
     nvn_async_fn run;
     void *arg;
+    /** @brief Its place in post order (1 for the first): a waiting poster waits until finished reaches it. */
+    uint64_t seq;
     /** @brief The last capture when it was posted: what it reads guest memory as (nvn_capture_view). */
     uint64_t take;
     struct item *next;
@@ -28,11 +30,38 @@ static struct {
     pthread_cond_t work, idle;
     item *head, *tail;
     bool busy, started;
+    /** @brief Items posted and items finished, in post order; posters waiting for their own item (render thread). */
+    uint64_t posted, finished;
+    uint32_t waiters;
     /** @brief Items posted and not yet finished, read without the lock by every entry point's drain. */
     _Atomic uint32_t pending;
 } A = { .mu = PTHREAD_MUTEX_INITIALIZER, .work = PTHREAD_COND_INITIALIZER, .idle = PTHREAD_COND_INITIALIZER };
 
 static _Thread_local bool t_worker;
+
+/** @brief The test override of RELIFT_NVN_RENDER_THREAD (-1: none). */
+static int rt_force = -1;
+
+void nvn_render_thread_force(int on) { rt_force = on; }
+
+bool nvn_render_thread_configured(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_RENDER_THREAD"), *ab = getenv("RELIFT_NVN_AB");
+        on = (e && *e && strcmp(e, "0")) || (ab && strstr(ab, "RENDER_THREAD"));
+    }
+    return on != 0 || rt_force > 0;
+}
+
+bool nvn_render_thread_on(void)
+{
+    if (rt_force >= 0)
+        return rt_force != 0;
+    static int cache = -1;
+    static int8_t is_ab = -1;
+    return nvn_render_thread_configured() && nvn_flag("RELIFT_NVN_RENDER_THREAD", &cache, &is_ab) != 0;
+}
 
 bool nvn_async_enabled(void)
 {
@@ -41,7 +70,12 @@ bool nvn_async_enabled(void)
         const char *e = getenv("RELIFT_NVN_ASYNC_REPLAY");
         on = e && *e == '1';
     }
-    return on != 0;
+    if (on || nvn_render_thread_on())
+        return true;
+    /* The render thread was just switched off (an A/B arm at a present): what it still has queued runs first. */
+    if (atomic_load_explicit(&A.pending, memory_order_acquire))
+        nvn_async_drain();
+    return false;
 }
 
 static void *worker_main(void *arg)
@@ -64,14 +98,36 @@ static void *worker_main(void *arg)
         free(it);
         pthread_mutex_lock(&A.mu);
         A.busy = false;
+        A.finished++;
         atomic_fetch_sub_explicit(&A.pending, 1, memory_order_release);
-        if (!A.head)
+        if (!A.head || A.waiters)
             pthread_cond_broadcast(&A.idle);
     }
     return NULL;
 }
 
-bool nvn_async_post(nvn_async_fn run, void *arg)
+/** @brief Render-thread jobs by the entry point that posted them since the last report: count and wait, under A.mu. */
+static struct {
+    const char *name[32];
+    uint64_t n[32], ns[32];
+    uint32_t used;
+} J;
+
+static void job_note(const char *name, int64_t ns)
+{
+    uint32_t i = 0;
+    while (i < J.used && J.name[i] != name)
+        i++;
+    if (i == J.used) {
+        if (J.used == 32)
+            return;
+        J.name[J.used++] = name;
+    }
+    J.n[i]++;
+    J.ns[i] += (uint64_t)(ns > 0 ? ns : 0);
+}
+
+bool nvn_async_post_at(const char *entry, nvn_async_fn run, void *arg)
 {
     item *it = calloc(1, sizeof *it);
     if (!it)
@@ -79,6 +135,7 @@ bool nvn_async_post(nvn_async_fn run, void *arg)
     it->run = run;
     it->arg = arg;
     it->take = nvn_capture_last();
+    bool wait = !t_worker && nvn_render_thread_on();
     pthread_mutex_lock(&A.mu);
     if (!A.started) {
         pthread_t th;
@@ -90,6 +147,8 @@ bool nvn_async_post(nvn_async_fn run, void *arg)
         pthread_detach(th);
         A.started = true;
     }
+    it->seq = ++A.posted;
+    uint64_t seq = it->seq;
     if (A.tail)
         A.tail->next = it;
     else
@@ -97,8 +156,51 @@ bool nvn_async_post(nvn_async_fn run, void *arg)
     A.tail = it;
     atomic_fetch_add_explicit(&A.pending, 1, memory_order_relaxed);
     pthread_cond_signal(&A.work);
+    if (!wait) {
+        pthread_mutex_unlock(&A.mu);
+        return true;
+    }
+    /* The render thread runs the job; this thread holds no NVN lock and gives up its core until the job is done. */
     pthread_mutex_unlock(&A.mu);
+    nvn_core_leave();
+    int64_t t0 = rl_clock_ns();
+    pthread_mutex_lock(&A.mu);
+    A.waiters++;
+    while (A.finished < seq)
+        pthread_cond_wait(&A.idle, &A.mu);
+    A.waiters--;
+    job_note(entry ? entry : "other", rl_clock_ns() - t0);
+    pthread_mutex_unlock(&A.mu);
+    nvn_core_return();
     return true;
+}
+
+bool nvn_async_post(nvn_async_fn run, void *arg) { return nvn_async_post_at(NULL, run, arg); }
+
+void nvn_render_thread_report(double frames)
+{
+    if (frames <= 0 || !(nvn_render_thread_configured() || nvn_drain_stats_on()))
+        return;
+    char line[1400];
+    int len = 0;
+    line[0] = 0;
+    pthread_mutex_lock(&A.mu);
+    for (uint32_t i = 0; i < J.used && len < (int)sizeof line - 120; i++)
+        len += snprintf(line + len, sizeof line - (size_t)len, "%s%s %.1f (%.2f ms)", i ? ", " : "",
+                        J.name[i] + (strncmp(J.name[i], "nvn", 3) ? 0 : 3), (double)J.n[i] / frames,
+                        (double)J.ns[i] / 1e6 / frames);
+    memset(J.n, 0, sizeof J.n);
+    memset(J.ns, 0, sizeof J.ns);
+    pthread_mutex_unlock(&A.mu);
+    nvn_vk_lock_stats ls;
+    nvn_vk_lock_stats_take(&ls);
+    rl_log(RL_LOG_INFO, "nvn",
+           "render thread %s per present: jobs %s; nvn_lock waits game %.1f (%.2f ms), render %.1f (%.2f ms); device "
+           "waits under nvn_lock game %.1f (%.2f ms), render %.1f (%.2f ms)",
+           nvn_render_thread_on() ? "on" : "off", *line ? line : "none", (double)ls.wait_n[0] / frames,
+           (double)ls.wait_ns[0] / 1e6 / frames, (double)ls.wait_n[1] / frames, (double)ls.wait_ns[1] / 1e6 / frames,
+           (double)ls.dev_n[0] / frames, (double)ls.dev_ns[0] / 1e6 / frames, (double)ls.dev_n[1] / frames,
+           (double)ls.dev_ns[1] / 1e6 / frames);
 }
 
 static _Atomic uint64_t drain_ns;

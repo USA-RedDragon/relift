@@ -3317,6 +3317,7 @@ static bool writes_into(const write_set *w, uint64_t lo, uint64_t hi)
 }
 
 static bool wait_slot(uint32_t s);
+static void dev_waited(int64_t ns);
 static bool flush_once(replay *r);
 static bool wait_through(uint64_t seq);
 static bool writes_into_read(const write_set *w, uint64_t lo, uint64_t hi);
@@ -3596,6 +3597,7 @@ static bool wait_slot(uint32_t s)
     if (pending[s].host)
         tl_retired(pending[s].signal);
     int64_t w1 = now_ns();
+    dev_waited(w1 - w0);
     thr_wait_ns += (uint64_t)(w1 - w0);
     if (tline_on())
         tline_put("W %llu %lld %lld %ld %s\n", (unsigned long long)pending[s].seq, (long long)w0, (long long)w1,
@@ -8432,6 +8434,47 @@ static void lock_wait_note(const char *where, const char *holder, bool holder_wo
 
 static _Atomic uint64_t g_lock_ns;
 
+/** @brief Whether this thread holds the NVN lock now (taken by nvn_lock_at, nvn_present_lock or a sync retire). */
+static __thread bool t_lock_held;
+
+/** @brief NVN lock waits and device waits made holding it, by thread kind ([0] game, [1] replay worker / render thread). */
+static struct {
+    _Atomic uint64_t wait_n[2], wait_ns[2], dev_n[2], dev_ns[2];
+    /** @brief Device waits game threads made holding the lock since the start: never cleared (the test hook). */
+    _Atomic uint64_t game_dev_total;
+} lks;
+
+static void lock_waited(int64_t ns)
+{
+    int k = nvn_async_on_worker();
+    atomic_fetch_add_explicit(&lks.wait_n[k], 1, memory_order_relaxed);
+    atomic_fetch_add_explicit(&lks.wait_ns[k], (uint64_t)(ns > 0 ? ns : 0), memory_order_relaxed);
+}
+
+/** @brief Notes a device wait of ns made by this thread, counted when it holds the NVN lock. */
+static void dev_waited(int64_t ns)
+{
+    if (!t_lock_held)
+        return;
+    int k = nvn_async_on_worker();
+    atomic_fetch_add_explicit(&lks.dev_n[k], 1, memory_order_relaxed);
+    atomic_fetch_add_explicit(&lks.dev_ns[k], (uint64_t)(ns > 0 ? ns : 0), memory_order_relaxed);
+    if (!k)
+        atomic_fetch_add_explicit(&lks.game_dev_total, 1, memory_order_relaxed);
+}
+
+void nvn_vk_lock_stats_take(nvn_vk_lock_stats *out)
+{
+    for (int k = 0; k < 2; k++) {
+        out->wait_n[k] = atomic_exchange_explicit(&lks.wait_n[k], 0, memory_order_relaxed);
+        out->wait_ns[k] = atomic_exchange_explicit(&lks.wait_ns[k], 0, memory_order_relaxed);
+        out->dev_n[k] = atomic_exchange_explicit(&lks.dev_n[k], 0, memory_order_relaxed);
+        out->dev_ns[k] = atomic_exchange_explicit(&lks.dev_ns[k], 0, memory_order_relaxed);
+    }
+}
+
+uint64_t nvn_vk_game_lock_device_waits(void) { return atomic_load_explicit(&lks.game_dev_total, memory_order_relaxed); }
+
 /** @brief RELIFT_NVN_WORKER_LOCK=narrow (default off): nvnSyncWait waits on its batch's timeline value without the NVN lock, and the replay retires finished batches at command boundaries. */
 bool nvn_vk_worker_lock_narrow(void)
 {
@@ -8499,6 +8542,7 @@ bool nvn_vk_sync_retire(uint64_t seq)
         if (got && park.parked) {
             pthread_mutex_unlock(&g.lock);
         } else if (got) {
+            t_lock_held = true;
             __atomic_store_n(&g_holder, "nvn_vk_sync_retire", __ATOMIC_RELAXED);
             __atomic_store_n(&g_holder_worker, nvn_async_on_worker(), __ATOMIC_RELAXED);
             lock_since = now_ns();
@@ -8568,7 +8612,9 @@ void nvn_present_lock(void)
         pthread_mutex_lock(&g.lock);
         nvn_gpuprof_span(SPAN_LOCK, t0, now_ns());
         atomic_fetch_add_explicit(&g_lock_ns, (uint64_t)(now_ns() - t0), memory_order_relaxed);
+        lock_waited(now_ns() - t0);
     }
+    t_lock_held = true;
     /* Another present may hold it parked-for: wait for that one, never for the replay. */
     while (park.active)
         pthread_cond_wait(&park.cv, &g.lock);
@@ -8602,7 +8648,9 @@ void nvn_lock_at(const char *where)
         nvn_gpuprof_span(SPAN_LOCK, t0, now_ns());
         atomic_fetch_add_explicit(&g_lock_ns, (uint64_t)(now_ns() - t0), memory_order_relaxed);
         lock_wait_note(where, holder, holder_worker, now_ns() - t0);
+        lock_waited(now_ns() - t0);
     }
+    t_lock_held = true;
     if (park.parked) {
         nvn_core_leave();
         wait_unparked();
@@ -8635,6 +8683,7 @@ void nvn_unlock(void)
                 lock_hold.max[i] = (uint64_t)held;
         }
     }
+    t_lock_held = false;
     pthread_mutex_unlock(&g.lock);
     nvn_core_return();
     if (kept && held > HOLD_WARN_NS)
@@ -10075,6 +10124,7 @@ static void present_rate(uint64_t total)
     nvn_capture_stats_report(frames);
     nvn_capture_report(frames);
     nvn_drain_stats_report(frames);
+    nvn_render_thread_report(frames);
     up0 = up;
     down0 = down;
     syncs0 = syncs;

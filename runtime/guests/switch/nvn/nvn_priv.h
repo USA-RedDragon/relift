@@ -1528,6 +1528,14 @@ void nvn_unlock(void);
 void nvn_core_leave(void);
 /** @brief Takes the core back outside the lock (after the host display); a no-op when the thread did not leave. */
 void nvn_core_return(void);
+/** @brief NVN lock waits and device waits made holding the lock, by thread kind: [0] game threads, [1] the replay worker. */
+typedef struct nvn_vk_lock_stats {
+    uint64_t wait_n[2], wait_ns[2], dev_n[2], dev_ns[2];
+} nvn_vk_lock_stats;
+/** @brief The lock and device wait counts since the last call, then cleared. */
+void nvn_vk_lock_stats_take(nvn_vk_lock_stats *out);
+/** @brief Device (fence) waits game threads made holding the NVN lock since the start (a test hook; never cleared). */
+uint64_t nvn_vk_game_lock_device_waits(void);
 
 typedef struct nvn_cmd {
     uint32_t op;

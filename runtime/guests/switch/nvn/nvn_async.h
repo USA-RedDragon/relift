@@ -14,6 +14,23 @@ typedef void (*nvn_async_fn)(void *arg);
 bool nvn_async_enabled(void);
 /** @brief Queues run(arg) behind every earlier item; the worker thread starts on the first. False when it cannot be queued. */
 bool nvn_async_post(nvn_async_fn run, void *arg);
+/**
+ * @brief nvn_async_post for the NVN entry point entry (a string literal, counted per present). With the render thread
+ * on, a game thread then waits, holding no NVN lock and off its core, until the worker finished the item.
+ */
+bool nvn_async_post_at(const char *entry, nvn_async_fn run, void *arg);
+/**
+ * @brief RELIFT_NVN_RENDER_THREAD=1 (default off; an nvn_flag, so RELIFT_NVN_AB=RENDER_THREAD:n flips it at presents):
+ * the replay worker is the render thread. It owns every replay and device wait: each queue entry (submit, fence and
+ * wait syncs, present, acquire, event pump, nvnSyncWait's settle, nvnQueueFinish) posts a job and waits for it.
+ */
+bool nvn_render_thread_on(void);
+/** @brief Whether the render thread may be on in this run (RELIFT_NVN_RENDER_THREAD set or named by the A/B). */
+bool nvn_render_thread_configured(void);
+/** @brief Test hook: forces the render thread on (1) or off (0), or back to its setting (-1). */
+void nvn_render_thread_force(int on);
+/** @brief Logs the render thread's jobs by entry point and the NVN lock's waits by thread kind per present over frames presents. */
+void nvn_render_thread_report(double frames);
 /** @brief Waits until every posted item has finished; at once from the worker itself or when none is pending. */
 void nvn_async_drain(void);
 /** @brief Total time guest threads waited in nvn_async_drain, ns. */

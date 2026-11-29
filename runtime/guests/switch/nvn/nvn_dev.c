@@ -1154,10 +1154,24 @@ uint64_t nvnh_nvnQueueFlush(rl_ctx *c, uint8_t *mem)
     return nvn_ret(c);
 }
 
+/** @brief The settle of nvnQueueFinish, or of nvnSyncWait through arg's sequence number, run on the render thread. */
+static void settle_run(void *arg)
+{
+    uint64_t seq = (uint64_t)(uintptr_t)arg;
+    nvn_lock();
+    if (seq)
+        nvn_vk_settle_through(seq);
+    else
+        nvn_vk_settle();
+    nvn_unlock();
+}
+
 /** @brief nvnQueueFinish(NVNqueue *): returns once the host device finished every submit. */
 uint64_t nvnh_nvnQueueFinish(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
+    if (nvn_render_thread_on() && nvn_async_post_at("nvnQueueFinish", settle_run, NULL))
+        return nvn_ret(c);
     nvn_lock();
     nvn_vk_settle();
     nvn_unlock();
@@ -1216,7 +1230,7 @@ static bool queue_sync_posted(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t 
     a->wait = wait;
     if (!wait)
         nvn_sync_queue_mark(sync, 1);
-    if (a->c && nvn_async_post(async_sync_run, a))
+    if (a->c && nvn_async_post_at(wait ? "nvnQueueWaitSync" : "nvnQueueFenceSync", async_sync_run, a))
         return true;
     if (!wait)
         nvn_sync_queue_mark(sync, -1);
@@ -2439,6 +2453,10 @@ static uint64_t sync_wait_body(rl_ctx *c, uint8_t *mem)
                         : timeout == UINT64_MAX ? (later ? "nvnSyncWait no timeout, later batches queued"
                                                          : "nvnSyncWait no timeout")
                                                 : (later ? "nvnSyncWait timed, later batches queued" : "nvnSyncWait timed");
+        if (nvn_render_thread_on() && nvn_async_post_at("nvnSyncWait", settle_run, (void *)(uintptr_t)s->seq)) {
+            c->x[0] = SYNC_CONDITION_SATISFIED;
+            return nvn_ret(c);
+        }
         if (nvn_vk_worker_lock_narrow() && nvn_vk_sync_retire(s->seq)) {
             c->x[0] = SYNC_CONDITION_SATISFIED;
             return nvn_ret(c);
