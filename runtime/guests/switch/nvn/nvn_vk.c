@@ -4526,7 +4526,8 @@ void nvn_vk_written(vimg *v)
     /* The bytes the GPU made are newer than the guest's again; an armed image keeps its exact watch for the CPU's
      * next write (cpu_superseded), an image nothing was made over has none and costs nothing here. */
     if (v->alias_armed) {
-        if (!v->watch.on || !v->watch.exact)
+        /* pages a CPU write opened since the last draw are armed again, or the next CPU write to them goes unseen */
+        if (!v->watch.on || !v->watch.exact || nvn_watch_cpu_after(v->storage, v->d.size, v->gpu_wstamp))
             watch_storage_exact(v);
         v->gpu_wstamp = nvn_watch_now();
     }
