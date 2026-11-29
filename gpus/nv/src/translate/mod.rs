@@ -407,6 +407,9 @@ pub(crate) struct Ctx {
     pub mactive_from_saved: HashSet<usize>,
     /// Which global accesses must be coherent (see `mem::order`).
     pub mem: mem::order::Plan,
+    /// Which pointers into guest memory bindings serve `.CONSTANT` loads
+    /// (see `mem::readonly`).
+    pub read_only: mem::readonly::Tags,
     /// The warp emulation state on [`WarpPath::Simt`].
     pub simt: Option<simt::State>,
     /// How warp operations whose result does not depend on the warp's
@@ -1285,6 +1288,7 @@ impl Ctx {
             route: None,
             divergent: Vec::new(),
             mem: mem::order::Plan::default(),
+            read_only: mem::readonly::Tags::default(),
             simt: None,
             warp_idioms: uniform::Plan::default(),
             synced: HashSet::new(),
@@ -1428,6 +1432,7 @@ fn finish(mut c: Ctx, main: u32, entry: u32, var_at: usize) -> Res<Shader> {
         c.cap(5347);
         c.exts.insert("SPV_KHR_physical_storage_buffer");
     }
+    c.read_only_bindings();
     let vmm = vmm::needed(&c);
     if vmm {
         vmm::lower(&mut c);

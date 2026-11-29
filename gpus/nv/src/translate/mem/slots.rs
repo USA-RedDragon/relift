@@ -306,6 +306,7 @@ impl Ctx {
             Some(k) => self.m.emit(op::ACCESS_CHAIN, p, &[var, k, z, elem]),
             None => self.m.emit(op::ACCESS_CHAIN, p, &[var, z, elem]),
         };
+        self.read_only.note(ptr);
         if nonuniform {
             self.nonuniform_caps();
             self.m.deco(ptr, DECO_NON_UNIFORM, &[]);

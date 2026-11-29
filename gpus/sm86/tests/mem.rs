@@ -1056,3 +1056,175 @@ fn stores_through_slots_and_pools_mark_their_pages() {
     let marks = spirv_ops(&s.spirv).iter().filter(|&&o| o == 242).count();
     assert_eq!(marks, 6, "page marks");
 }
+
+const ORDER_CONSTANT: u64 = 4;
+const OP_VARIABLE: u32 = 59;
+const OP_TYPE_POINTER: u32 = 32;
+const OP_MEMBER_DECORATE: u32 = 72;
+const DECO_RESTRICT: u32 = 19;
+const DECO_ALIASED: u32 = 20;
+const DECO_NON_WRITABLE: u32 = 24;
+
+/// Whether the storage buffer at `binding` is read-only: its variables
+/// `Restrict` and not `Aliased`, their blocks' member `NonWritable`.
+/// Panics on a binding with no variable or one only partly decorated.
+fn read_only(words: &[u32], binding: u32) -> bool {
+    let decos = insts(words, DECORATE);
+    let vars: Vec<u32> = decos
+        .iter()
+        .filter(|d| d[2] == DECO_BINDING && d[3] == binding)
+        .map(|d| d[1])
+        .collect();
+    assert!(!vars.is_empty(), "no binding {binding}");
+    let has = |v: u32, k: u32| decos.iter().any(|d| d[1] == v && d[2] == k);
+    let ptrs = insts(words, OP_TYPE_POINTER);
+    let members = insts(words, OP_MEMBER_DECORATE);
+    let states: Vec<bool> = vars
+        .iter()
+        .map(|&v| {
+            let var = insts(words, OP_VARIABLE)
+                .into_iter()
+                .find(|i| i[2] == v)
+                .expect("the variable");
+            let ty = ptrs.iter().find(|p| p[1] == var[1]).expect("its type")[3];
+            let block = insts(words, 28)
+                .into_iter()
+                .chain(insts(words, 29))
+                .find(|a| a[1] == ty)
+                .map_or(ty, |a| a[2]);
+            let nw = members
+                .iter()
+                .any(|m| m[1] == block && m[2] == 0 && m[3] == DECO_NON_WRITABLE);
+            let ro = nw && has(v, DECO_RESTRICT);
+            assert_eq!(
+                ro,
+                !has(v, DECO_ALIASED),
+                "binding {binding} half decorated"
+            );
+            assert_eq!(ro, nw, "binding {binding}: NonWritable without Restrict");
+            ro
+        })
+        .collect();
+    assert!(
+        states.iter().all(|&s| s == states[0]),
+        "binding {binding} mixed"
+    );
+    states[0]
+}
+
+/// The compute base binding of c[0] byte `off`.
+fn base(off: u32) -> u32 {
+    128 + off / 8
+}
+
+/// In a program that writes no guest memory, every base it reads is
+/// read-only (NonWritable, Restrict for Aliased), its loads of any order.
+#[test]
+fn a_binding_a_program_only_reads_is_non_writable() {
+    let s = run(
+        &[hex_word(ULDC64_UR4_C0_80), hex_word(LDG_R0_UR4_24)],
+        &[
+            "ULDC.64 UR4, c[0x0][0x80]",
+            "LDG.E.STRONG.SM R0, [UR4+0x24]",
+        ],
+    );
+    assert!(!s.interface.global_store);
+    assert!(read_only(&s.spirv, base(0x80)));
+    let gpu = ordered(hex_word(LDG_R0_UR4_24), ORDER_STRONG_GPU);
+    let s = run(
+        &[hex_word(ULDC64_UR4_C0_80), gpu],
+        &["ULDC.64", "STRONG.GPU"],
+    );
+    assert!(!insts(&s.spirv, OP_ATOMIC_LOAD).is_empty());
+    assert!(read_only(&s.spirv, base(0x80)), "an atomic load reads");
+}
+
+/// A binding the program stores through stays writable and Aliased, and
+/// so does a binding a plain load reads in a program that writes another.
+#[test]
+fn a_binding_with_a_store_stays_writable() {
+    let s = run(
+        &[
+            uldc64(6, 0x80),
+            hex_word(STG_R13_UR6_R14),
+            uldc64(4, 0x88),
+            hex_word(LDG_R0_UR4_24),
+        ],
+        &[
+            "ULDC.64 UR6, c[0x0][0x80]",
+            "STG.E.STRONG.SM [R13.U32+UR6], R14",
+            "ULDC.64 UR4, c[0x0][0x88]",
+            "LDG.E.STRONG.SM R0, [UR4+0x24]",
+        ],
+    );
+    assert_eq!(compute_bases(&s), vec![0x80, 0x88]);
+    assert!(!read_only(&s.spirv, base(0x80)), "the stored binding");
+    assert!(
+        !read_only(&s.spirv, base(0x88)),
+        "a plain load beside a store"
+    );
+}
+
+/// `LDG.E.CONSTANT` is the guest compiler's promise that nothing writes
+/// the bytes while the program runs: a binding only such loads read is
+/// read-only even in a program that stores through another binding, but
+/// not one the program also stores through.
+#[test]
+fn a_binding_only_constant_loads_read_is_non_writable_beside_stores() {
+    let ld = ordered(hex_word(LDG_R0_UR4_24), ORDER_CONSTANT);
+    let s = run(
+        &[
+            uldc64(6, 0x80),
+            hex_word(STG_R13_UR6_R14),
+            uldc64(4, 0x88),
+            ld,
+        ],
+        &["ULDC.64", "STG", "ULDC.64", "LDG.E.CONSTANT R0, [UR4+0x24]"],
+    );
+    assert!(!read_only(&s.spirv, base(0x80)));
+    assert!(read_only(&s.spirv, base(0x88)));
+    let s = run(
+        &[
+            uldc64(6, 0x80),
+            hex_word(STG_R13_UR6_R14),
+            uldc64(4, 0x80),
+            ld,
+        ],
+        &["ULDC.64", "STG", "ULDC.64", "LDG.E.CONSTANT"],
+    );
+    assert_eq!(compute_bases(&s), vec![0x80]);
+    assert!(
+        !read_only(&s.spirv, base(0x80)),
+        "stored and constant-loaded"
+    );
+}
+
+/// In a graphics program the slot array is one binding: a constant load
+/// through one slot beside a store through another keeps it writable,
+/// and a constant load alone makes it read-only.
+#[test]
+fn the_slot_array_is_read_only_only_as_a_whole() {
+    let s = staged(
+        SPH_FRAGMENT,
+        &[
+            hex_word(LEA_R16_P0_C0_560),
+            hex_word(IADD3X_R17_P0_C0_564),
+            hex_word(LDG_R13_R16),
+        ],
+        &["LEA", "IADD3.X", "LDG.E.CONSTANT R13, [R16]"],
+    );
+    assert!(read_only(&s.spirv, 64));
+    let s = staged(
+        SPH_FRAGMENT,
+        &[
+            hex_word(LEA_R16_P0_C0_560),
+            hex_word(IADD3X_R17_P0_C0_564),
+            hex_word(LDG_R13_R16),
+            uldc64(6, 0x550),
+            hex_word(STG_R13_UR6_R14),
+        ],
+        &["LEA", "IADD3.X", "LDG.E.CONSTANT", "ULDC.64", "STG"],
+    );
+    assert_eq!(slots_of(&s), vec![4, 5]);
+    assert!(!read_only(&s.spirv, 64));
+}
