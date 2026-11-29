@@ -64,7 +64,6 @@ static void get_locked(int which, int64_t out[4])
 int64_t lx_itimer_run(void)
 {
     int64_t next = -1;
-    int fire[TIMERS] = { 0 };
     lx_mutex_lock(&g_lock);
     for (int w = 0; w < TIMERS; w++) {
         itimer *t = &g_timers[w];
@@ -72,7 +71,8 @@ int64_t lx_itimer_run(void)
             continue;
         int64_t now = clock_of(w);
         if (now >= t->due) {
-            fire[w] = 1;
+            /* Sent under g_lock: a setitimer that finds the timer fired returns with the signal queued, as the kernel's does. */
+            lx_signal_post(g_signal[w], 0x80 /* SI_KERNEL */, 0, 0);
             if (t->interval > 0) {
                 int64_t late = now - t->due;
                 t->due += t->interval * (1 + late / t->interval);
@@ -89,9 +89,6 @@ int64_t lx_itimer_run(void)
         }
     }
     lx_mutex_unlock(&g_lock);
-    for (int w = 0; w < TIMERS; w++)
-        if (fire[w])
-            lx_signal_post(g_signal[w], 0x80 /* SI_KERNEL */, 0, 0);
     return next;
 }
 
