@@ -28,6 +28,8 @@ void rl_set_preempt_hook(rl_preempt_hook *hook) { g_preempt = hook; }
 
 void rl_preempt(rl_ctx *c)
 {
+    /* The registers live in the lifted function's locals here; the context holds those of its last call. */
+    rl_gdb_point(c, false);
     if (g_preempt)
         g_preempt(c);
     else

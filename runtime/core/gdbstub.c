@@ -1294,6 +1294,8 @@ static void trace_start(const char *pats)
 
 bool rl_gdb_start(const rl_gdb_cpu *cpu, const rl_gdb_guest *guest)
 {
+    /* A guest layer that never opened a window or a settings file has not declared them yet. */
+    rl_settings_declare_runtime();
     int64_t port = rl_setting_int("debug.gdb");
     const char *tr = rl_setting_str("debug.trace_fn");
     bool trace = tr && *tr;
