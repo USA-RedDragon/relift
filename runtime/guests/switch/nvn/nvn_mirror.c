@@ -326,6 +326,7 @@ static void upload_piece(sync_ctx *c, mirror *m, uint64_t guest, uint64_t n)
         VkBufferCopy bc = { .srcOffset = so, .dstOffset = guest - m->guest, .size = len };
         VK(vkCmdCopyBuffer)(g.cb, sb, m->buf, 1, &bc);
         mi.stat_up += len;
+        rl_gpumem_count(RL_GPUMEM_MIRROR_UPLOAD_BYTES, len);
         c->bytes += len;
         guest += len;
         n -= len;
@@ -363,6 +364,8 @@ static void upload_run(sync_ctx *c, mirror *m, uint64_t a, uint64_t b, bool fres
 static void on_run(void *user, uint64_t addr, uint64_t size, bool fresh)
 {
     sync_ctx *c = user;
+    if (!fresh)
+        nvn_memrep_cpu_run(addr, size);
     for (uint32_t i = 0; i < mi.n; i++) {
         mirror *m = mi.v[i];
         uint64_t a = addr > m->guest ? addr : m->guest, b = addr + size < m->guest + m->size ? addr + size : m->guest + m->size;
@@ -373,7 +376,7 @@ static void on_run(void *user, uint64_t addr, uint64_t size, bool fresh)
 
 bool nvn_mirror_sync(replay *r, bool may_flush)
 {
-    if (!mi.n)
+    if (!mi.n && !rl_gpumem_on())
         return true;
     pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
@@ -726,6 +729,7 @@ void nvn_mirror_apply_readback(void)
                 nvn_wwatch_note(guest, n, "a mirror readback");
                 memcpy(dst + done, src + done, n);
                 mi.stat_down += n;
+                rl_gpumem_count(RL_GPUMEM_READBACK_BYTES, n);
             }
             done += n;
         }

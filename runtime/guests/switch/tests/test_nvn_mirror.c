@@ -1428,3 +1428,94 @@ TEST(nvn_placed_pool_pages_first_touched_after_a_watch_split_are_the_gpus)
     CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool, 0, 0, 0), RET);
     rl_settings_set("nvn.memory", "auto");
 }
+
+/** @brief The memory report's lines. */
+typedef struct memrep_lines {
+    char v[48][640];
+    int n;
+} memrep_lines;
+
+static void memrep_take(void *ctx, const char *line)
+{
+    memrep_lines *l = ctx;
+    if (l->n < 48)
+        snprintf(l->v[l->n++], sizeof l->v[0], "%s", line);
+}
+
+static const char *memrep_find(const memrep_lines *l, const char *text)
+{
+    for (int i = 0; i < l->n; i++)
+        if (strstr(l->v[i], text))
+            return l->v[i];
+    return NULL;
+}
+
+TEST(nvn_gpu_memory_report_names_each_binding_its_pool_and_where_it_lives)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up) {
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    CHECK_EQ(rl_settings_set("gpu.profile", "true"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("gpu.profile_memory", "true"), RL_SETTING_OK);
+    rl_gpumem_reset();
+    nvn_gpuprof_reset();
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp;
+    uint64_t size = 16 * hp, pool = heap + 0x100;
+    uint8_t *m = t_mem();
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    uint64_t memory, psize;
+    uint32_t where;
+    CHECK(nvn_pool_find(gpu + 4, &memory, &psize, &where));
+    CHECK_EQ(memory, at);
+    CHECK_EQ(psize, size);
+    CHECK_EQ(where, RL_GPUMEM_MIRROR);
+    uint32_t n = 3000;
+    for (uint32_t i = 0; i < n; i++)
+        rl_st32(m, at + 4ull * i, 100 + i);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    CHECK(run_copy(&r, gpu, gpu + 8 * hp, n));
+    /* The guest writes two pages of the mirror, which the next sync uploads. */
+    rl_st32(m, at, 1);
+    rl_st32(m, at + hp, 2);
+    CHECK(nvn_vk_begin(&r));
+    rl_gpumem_command();
+    nvn_memrep_bind(gpu, 4096, RL_GPUMEM_LOAD | RL_GPUMEM_ATOMIC);
+    nvn_memrep_bind(gpu + 8 * hp, 8192, RL_GPUMEM_LOAD | RL_GPUMEM_STORE);
+    nvn_memrep_bind(0x7000000000ull, 64, RL_GPUMEM_LOAD);
+    CHECK(nvn_mirror_sync(&r, true));
+    VK(vkCmdFillBuffer)(g.cb, g.arena.buf, 0, 256, 0);
+    nvn_vk_barrier(g.cb);
+    nvn_gpuprof_mark("cs c0ffee00");
+    CHECK(nvn_vk_flush(&r));
+    memrep_lines l = { .n = 0 };
+    rl_gpumem_report(1, memrep_take, &l);
+    char want[160];
+    snprintf(want, sizeof want, "pool 0x%llx (device mirror, %.1f KiB): 12.0 KiB bound, load+store+atomic",
+             (unsigned long long)at, (double)size / 1024.0);
+    CHECK(memrep_find(&l, want));
+    CHECK(memrep_find(&l, "cs c0ffee00: device memory only"));
+    CHECK(memrep_find(&l, "unpooled 0x7000000000 (device-local, 64 B): 64 B bound, load"));
+    snprintf(want, sizeof want,
+             "GPU memory pool pool 0x%llx (device mirror): GPU reads 1.0 (12.0 KiB bound), GPU writes 1.0 (12.0 KiB bound), "
+             "CPU pages written %.1f per present",
+             (unsigned long long)at, (double)(size / 4096));
+    /* A write opens its group of 16 host pages, so the two pages the guest wrote count as the whole 16-page pool. */
+    CHECK(memrep_find(&l, want));
+    CHECK(!memrep_find(&l, "mirror uploads 0 B"));
+    rl_settings_set("gpu.profile", "false");
+    rl_settings_set("gpu.profile_memory", "false");
+    rl_settings_set("nvn.memory", "auto");
+    rl_gpumem_reset();
+    nvn_gpuprof_reset();
+}

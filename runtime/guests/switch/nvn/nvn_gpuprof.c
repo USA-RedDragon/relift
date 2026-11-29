@@ -21,6 +21,7 @@
  */
 #include "nvn_vk.h"
 #include "present.h"
+#include "gpumem.h"
 #include "hos.h"
 
 #include <relift/settings.h>
@@ -56,6 +57,8 @@ static struct {
     /** @brief Per slot: marks written, and each interval's label (interval i ends at mark i + 1). */
     uint32_t n[NVN_SLOTS];
     char lab[NVN_SLOTS][MARKS][LABEL];
+    /** @brief Per slot and interval: the memory report's record of its bindings (rl_gpumem_mark), 0 for none. */
+    uint32_t memrec[NVN_SLOTS][MARKS];
     /** @brief The kinds recorded since the last mark, for an interval with no name of its own. */
     char kinds[LABEL];
     /** @brief The GPU clock at the end of the last batch read, for the time between batches. */
@@ -340,6 +343,7 @@ static void mark(const char *lab)
 {
     uint32_t s = g.slot;
     snprintf(gp.lab[s][gp.n[s] - 1], LABEL, "%s", lab);
+    gp.memrec[s][gp.n[s] - 1] = rl_gpumem_mark(lab);
     gp.kinds[0] = 0;
     VK(vkCmdWriteTimestamp)(g.cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, gp.pool[s], gp.n[s]);
     gp.n[s]++;
@@ -421,8 +425,10 @@ void nvn_gpuprof_done(uint32_t s)
         rl_log(RL_LOG_WARN, "nvn", "gpu.profile: the batch's timestamps could not be read (VkResult %d)", (int)vr);
         return;
     }
-    for (uint32_t i = 0; i + 1 < n; i++)
+    for (uint32_t i = 0; i + 1 < n; i++) {
         add(gp.lab[s][i], (double)(ts[i + 1] - ts[i]) * gp.period_ns);
+        rl_gpumem_time(gp.lab[s][i], gp.memrec[s][i], (double)(ts[i + 1] - ts[i]) * gp.period_ns);
+    }
     gp.span_ns += (double)(ts[n - 1] - ts[0]) * gp.period_ns;
     if (gp.last_end && ts[0] > gp.last_end)
         gp.between_ns += (double)(ts[0] - gp.last_end) * gp.period_ns;
@@ -528,6 +534,7 @@ void nvn_gpuprof_report(double frames)
     }
     rl_log(RL_LOG_INFO, "nvn", "GPU profile %7.2f ms in the other labels", (gp.span_ns - shown) / 1e6 / frames);
     nvn_gpucount_report(frames);
+    nvn_memrep_report(frames);
     gap_report(frames);
     gp.nrecs = 0;
     pthread_mutex_lock(&span_mu);

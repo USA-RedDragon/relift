@@ -7,6 +7,7 @@
 #define RELIFT_NVN_VK_H
 
 #include "nvn_priv.h"
+#include "gpumem.h"
 #include "nvn_watch.h"
 #include "vkf.h"
 
@@ -1589,6 +1590,15 @@ void nvn_gpucount_done(uint32_t s);
 void nvn_gpucount_report(double frames);
 /** @brief Whether gpu.profile is on (nvn_gpuprof.c); made on first use, with the device up. */
 bool nvn_gpuprof_on(void);
+/**
+ * @brief The memory report (gpu.profile_memory; nvn_memrep.c): the command being recorded binds bytes at GPU address
+ * gpu with use (RL_GPUMEM_* bits of core/gpumem.h). Does nothing unless the report is on.
+ */
+void nvn_memrep_bind(uint64_t gpu, uint64_t bytes, uint32_t use);
+/** @brief The guest wrote the pages of [guest, guest + size) since the last collect: counted for the pools they fall in. */
+void nvn_memrep_cpu_run(uint64_t guest, uint64_t size);
+/** @brief Logs the memory report for the frames presents since the last one and clears it. */
+void nvn_memrep_report(double frames);
 /** @brief Starts the profile of the batch g.cb begins (after vkBeginCommandBuffer). */
 void nvn_gpuprof_batch_begin(void);
 /** @brief Names a kind of command recorded since the last mark, for an interval without a name of its own. */

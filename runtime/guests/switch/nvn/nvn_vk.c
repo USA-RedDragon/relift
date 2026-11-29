@@ -2811,9 +2811,12 @@ static bool submit_recorded(replay *r)
     pending[s].w = g_writes;
     tm.all_store += g_writes.all && !g_writes.overflow;
     tm.all_ranges += g_writes.overflow;
+    rl_gpumem_count(RL_GPUMEM_FALLBACK_ALL_STORE, g_writes.all && !g_writes.overflow);
+    rl_gpumem_count(RL_GPUMEM_FALLBACK_OVERFLOW, g_writes.overflow);
     if (!g.unused_while_pending) {
         pending[s].w.all = true;
         tm.all_device++;
+        rl_gpumem_count(RL_GPUMEM_FALLBACK_DEVICE, 1);
     }
     g_writes = (write_set){ .cap = spare.cap, .lo = spare.lo, .hi = spare.hi };
     g.uniform_pending = false;
@@ -3883,6 +3886,7 @@ static bool upload(replay *r, vimg *v)
     ppc.upload_ns += (uint64_t)(now_ns() - t0);
     ppc.uploads++;
     ppc.upload_bytes += v->d.size;
+    rl_gpumem_count(RL_GPUMEM_UPLOAD_BYTES, v->d.size);
     if (ok && nvn_flash_on()) {
         nvn_trace_note("upload", "\"storage\":\"0x%llx\",\"format\":%u,\"width\":%u,\"height\":%u,\"size\":%llu,\"hash\":\"%016llx\"",
                        (unsigned long long)v->storage, v->d.format, v->d.width, v->d.height,
@@ -6388,6 +6392,7 @@ bool nvn_vk_upload_bytes(replay *r, const void *src, uint64_t n, uint64_t pad, u
     if (total > g.arena.size)
         return false;
     memcpy(g.arena.map + at, src, n);
+    rl_gpumem_count(RL_GPUMEM_UPLOAD_BYTES, n);
     if (total > n) {
         if (arena_tracking()) {
             arena_mark(at, n);

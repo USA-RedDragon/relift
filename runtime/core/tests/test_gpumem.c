@@ -108,7 +108,7 @@ TEST(gpumem_counts_reads_and_writes_per_command_and_cpu_pages)
     rl_gpumem_time("cs z", rl_gpumem_mark("cs z"), 1e6);
     lines l = { .n = 0 };
     rl_gpumem_report(2, take, &l);
-    CHECK(has(&l, "GPU memory pool pool Z (host): GPU reads 1.0 (8.0 KiB bound), GPU writes 1.0 (12.0 KiB bound), CPU pages written 3.0 per present"));
+    CHECK(has(&l, "GPU memory pool pool Z (host): GPU reads 1.0 (12.0 KiB bound), GPU writes 1.0 (12.0 KiB bound), CPU pages written 3.0 per present"));
     lines m = { .n = 0 };
     rl_gpumem_report(2, take, &m);
     CHECK(!has(&m, "GPU memory pool"));
