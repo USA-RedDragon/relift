@@ -2521,6 +2521,11 @@ static int render_enabled(replay *r, bool *run, bool gpu)
     nvn_gfx *st = r->st;
     *run = true;
     st->cond_buf = NULL;
+    if (nvn_vk_lost_text()) {
+        /* No counter will be written again: stop with the device-lost report instead of reading the pair. */
+        *run = false;
+        return nvn_vk_stop(r, "a conditional render after the host device was lost");
+    }
     if (st->render_mode == NVN_RENDER_ALWAYS)
         return RL_OK;
     if (st->render_mode == NVN_RENDER_NEVER) {
