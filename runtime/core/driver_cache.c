@@ -90,10 +90,11 @@ void rl_driver_cache_setup(void)
     if (__atomic_exchange_n(&g_done, 1, __ATOMIC_ACQ_REL))
         return;
     char base[1024];
+    /* A game may not name itself to the settings: the user folder is then relift's own, as the reports and captures
+     * use. */
     const char *app = rl_settings_app();
-    if (!app || !rl_settings_user_dir(base, sizeof base, app)) {
-        rl_log(RL_LOG_WARN, "core", "driver shader cache: no settings folder for this program yet; the driver's default "
-                                    "cache is used");
+    if (!rl_settings_user_dir(base, sizeof base, app && *app ? app : "relift")) {
+        rl_log(RL_LOG_WARN, "core", "driver shader cache: no user folder (HOME unset?); the driver's default cache is used");
         return;
     }
     size_t l = strlen(base);
