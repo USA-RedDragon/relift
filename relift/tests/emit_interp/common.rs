@@ -259,6 +259,7 @@ void rl_wfe(rl_ctx *c) { (void)c; events |= 8; }
 void rl_preempt(rl_ctx *c) { c->time.budget = INT64_MAX; }
 int rl_arm64_fp_flags(void) { return 0; }
 int rl_arm64_fp_flags_on;
+uint32_t rl_excl_gen[RL_EXCL_GENS];
 uint64_t rl_arm64_ret_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc) { if (to == RL_PENDING && c->pend.kind != RL_PEND_NONE) return RL_PENDING; c->pc = pc; c->pend.pc = to; c->pend.sp = RL_SP_NONE; c->pend.kind = RL_PEND_REDIRECT; return RL_PENDING; }
 _Noreturn void rl_bad_resume(rl_ctx *c, uint8_t *mem, uint64_t fn) { (void)c; (void)mem; (void)fn; abort(); }
 
@@ -298,6 +299,7 @@ static void load(rl_ctx *c, const uint64_t *r)
     c->excl.size = (uint32_t)r[102];
     c->excl.lo = r[103];
     c->excl.hi = r[104];
+    c->excl.gen = rl_excl_gen_of(c->excl.addr);
     memcpy(rl_pac_keys, &r[105], sizeof rl_pac_keys);
 }
 
