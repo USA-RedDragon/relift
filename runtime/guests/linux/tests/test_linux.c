@@ -588,7 +588,7 @@ TEST(a_signal_queued_before_a_system_call_returns_is_held_while_it_is_blocked)
     lx.sig[L_SIGALRM].handler = 0x400000;
     int64_t it[4] = { 0, 1000, 0, 1000 };
     rl_vm_kernel_write(&lx.vm, 0x401000, it, sizeof it);
-    CHECK_EQ(sys(c, NR_setitimer, 0, 0x401000, 0, 0, 0, 0), 0);
+    CHECK_EQ(set_blocked_sys(c, NR_setitimer, 1ull << (L_SIGALRM - 1), 0x401000, 0), 0);
     uint64_t t0 = rl_clock_ns();
     while (!__atomic_load_n(&lx_cur()->pending[L_SIGALRM].queued, __ATOMIC_ACQUIRE) && rl_clock_ns() - t0 < 2000000000ull)
         rl_sleep_ns(1000000);
@@ -653,7 +653,7 @@ TEST(an_interval_timer_fires_on_time_and_interrupts_a_blocking_pipe_write)
     lx.sig[L_SIGALRM].handler = 0x400000;
     int64_t it[4] = { 0, 20000, 0, 20000 };
     rl_vm_kernel_write(&lx.vm, 0x401000, it, sizeof it);
-    CHECK_EQ(sys(c, NR_setitimer, 0, 0x401000, 0, 0, 0, 0), 0);
+    CHECK_EQ(set_blocked_sys(c, NR_setitimer, 1ull << (L_SIGALRM - 1), 0x401000, 0), 0);
     int fired = 0;
     uint64_t t0 = rl_clock_ns();
     while (rl_clock_ns() - t0 < 110000000ull) {
@@ -666,15 +666,16 @@ TEST(an_interval_timer_fires_on_time_and_interrupts_a_blocking_pipe_write)
     CHECK(fired >= 3 && fired <= 6);
     memset(it, 0, sizeof it);
     rl_vm_kernel_write(&lx.vm, 0x401000, it, sizeof it);
-    /* The timer still runs: a SIGALRM landing before this call returns would run the handler (no code at 0x400000). */
+    /* The timer runs while a call arms or disarms it: a SIGALRM landing before the call returns would run the handler (no code at
+     * 0x400000), so each is made with it blocked, and a tick since the loop's last look is dropped before the next call. */
     CHECK_EQ(set_blocked_sys(c, NR_setitimer, 1ull << (L_SIGALRM - 1), 0x401000, 0x401100), 0);
+    lx_cur()->pending[L_SIGALRM].queued = false;
     int64_t old[4];
     memcpy(old, rl_mem_base() + 0x401100, sizeof old);
     CHECK(old[1] == 20000 && old[2] == 0 && old[3] > 0 && old[3] <= 20000);
     CHECK_EQ(sys(c, NR_getitimer, 0, 0x401100, 0, 0, 0, 0), 0);
     memcpy(old, rl_mem_base() + 0x401100, sizeof old);
     CHECK(old[0] == 0 && old[1] == 0 && old[2] == 0 && old[3] == 0);
-    lx_cur()->pending[L_SIGALRM].queued = false;
 
     CHECK_EQ(sys(c, NR_pipe2, 0x401000, 0, 0, 0, 0, 0), 0);
     int32_t fds[2];
@@ -683,15 +684,15 @@ TEST(an_interval_timer_fires_on_time_and_interrupts_a_blocking_pipe_write)
     CHECK_EQ(hio_write(lx_host_fd(fds[1]), fill, sizeof fill), (int64_t)sizeof fill);
     int64_t once[4] = { 0, 0, 0, 50000 };
     rl_vm_kernel_write(&lx.vm, 0x401000, once, sizeof once);
-    CHECK_EQ(sys(c, NR_setitimer, 0, 0x401000, 0, 0, 0, 0), 0);
-    uint64_t w[6] = { (uint64_t)fds[1], 0x401000, 8192, 0, 0, 0 };
     t0 = rl_clock_ns();
+    CHECK_EQ(set_blocked_sys(c, NR_setitimer, 1ull << (L_SIGALRM - 1), 0x401000, 0), 0);
+    uint64_t w[6] = { (uint64_t)fds[1], 0x401000, 8192, 0, 0, 0 };
     CHECK_EQ(lx_fs_call(NR_write)(c, rl_mem_base(), w), 4096);
     CHECK(rl_clock_ns() - t0 >= 40000000ull);
     CHECK(lx_cur()->pending[L_SIGALRM].queued);
     lx_cur()->pending[L_SIGALRM].queued = false;
     rl_vm_kernel_write(&lx.vm, 0x401f00, once, sizeof once);
-    CHECK_EQ(sys(c, NR_setitimer, 0, 0x401f00, 0, 0, 0, 0), 0);
+    CHECK_EQ(set_blocked_sys(c, NR_setitimer, 1ull << (L_SIGALRM - 1), 0x401f00, 0), 0);
     CHECK_EQ(lx_fs_call(NR_write)(c, rl_mem_base(), w), -L_ERESTARTSYS);
     lx_cur()->pending[L_SIGALRM].queued = false;
     lx.sig[L_SIGALRM].handler = 0;
