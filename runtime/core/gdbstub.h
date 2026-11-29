@@ -122,6 +122,11 @@ typedef struct rl_gdb_guest {
      * breakpoints are at lifted function entries, trapped on the host.
      */
     bool pc_breaks;
+    /**
+     * @brief Write watchpoints (Z2) are checked by the guest's own bus: it calls rl_gdb_watch_write from each guest
+     * store, and the stop is at the instruction boundary after the store. False: pages of vm are protected on the host.
+     */
+    bool bus_watch;
 } rl_gdb_guest;
 
 #if defined(RL_DEBUG_STUB)
@@ -136,6 +141,16 @@ RL_RUNTIME_API bool rl_gdb_start(const rl_gdb_cpu *cpu, const rl_gdb_guest *gues
 RL_RUNTIME_API void rl_gdb_park(rl_ctx *c, bool exact);
 /** @brief Parks the calling guest thread as rl_gdb_park does, with exact registers and its guest pc at pc. */
 RL_RUNTIME_API void rl_gdb_park_at(rl_ctx *c, uint64_t pc);
+/** @brief Nonzero while the debugger has a write watchpoint on a guest with bus_watch. */
+extern RL_RUNTIME_API int rl_gdb_watch_armed;
+/** @brief The slow path of rl_gdb_watch_write: notes a hit of a watched range for the next instruction boundary. */
+RL_RUNTIME_API void rl_gdb_watch_note(uint64_t addr, uint64_t len);
+/** @brief A guest store of len bytes at addr (bus_watch guests call it from their write function; cheap unarmed). */
+static inline void rl_gdb_watch_write(uint64_t addr, uint64_t len)
+{
+    if (__builtin_expect(__atomic_load_n(&rl_gdb_watch_armed, __ATOMIC_RELAXED), 0))
+        rl_gdb_watch_note(addr, len);
+}
 /** @brief A safe point: c's registers are exact when exact is true. Parks while the debugger holds the guest stopped. */
 static inline void rl_gdb_point(rl_ctx *c, bool exact)
 {
@@ -160,6 +175,11 @@ static inline void rl_gdb_point_at(rl_ctx *c, uint64_t pc)
 {
     (void)c;
     (void)pc;
+}
+static inline void rl_gdb_watch_write(uint64_t addr, uint64_t len)
+{
+    (void)addr;
+    (void)len;
 }
 #endif
 
