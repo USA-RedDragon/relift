@@ -337,172 +337,169 @@ pub fn flow_with(code: &[u8], bank: Option<&[u8]>) -> Result<Flow, Stop> {
         src: Src::None,
         reason: "control runs past the code",
     };
-    loop {
-        while let Some((k, stack)) = work.pop() {
-            if !seen.insert((k, stack.clone())) {
-                continue;
+    while let Some((k, stack)) = work.pop() {
+        if !seen.insert((k, stack.clone())) {
+            continue;
+        }
+        if seen.len() > MAX_STATES {
+            return Err(Stop {
+                at: offset(k),
+                op: Op::Nop,
+                src: Src::None,
+                reason: "more control stack states than the pass follows",
+            });
+        }
+        let Some(i) = insts.get(k).ok_or_else(|| past(k))? else {
+            return Err(Stop {
+                at: offset(k),
+                op: Op::Nop,
+                src: Src::None,
+                reason: "no Maxwell form matches a reachable word",
+            });
+        };
+        f.reached[k] = true;
+        let (p, inv) = i.guard().unwrap_or((7, false));
+        let never = p == 7 && inv;
+        let guarded = p != 7;
+        let cc_t = i.get("Ccc").is_none_or(|c| c == CC_T);
+        let mut next = vec![(k + 1, stack.clone())];
+        if never {
+            work.extend(next);
+            continue;
+        }
+        match i.op() {
+            Op::Ssy | Op::Pbk | Op::Pcnt => {
+                if i.get("Ca") == Some(1) {
+                    return Err(stop(i, "push of a target in a constant bank"));
+                }
+                let t = branch_target(i.at, i.word)
+                    .ok_or_else(|| stop(i, "push target outside the code"))?;
+                let depth = stack.len();
+                if depth >= BARRIERS {
+                    return Err(stop(i, "control stack deeper than the SM86 barriers"));
+                }
+                match f.pushes.insert(k, (depth as u8, t)) {
+                    Some((d, _)) if d as usize != depth => {
+                        return Err(stop(i, "push at two control stack depths"));
+                    }
+                    _ => {}
+                }
+                let kind = match i.op() {
+                    Op::Ssy => Kind::Sync,
+                    Op::Pbk => Kind::Brk,
+                    _ => Kind::Cont,
+                };
+                next[0].1.push((t, kind));
             }
-            if seen.len() > MAX_STATES {
-                return Err(Stop {
-                    at: offset(k),
-                    op: Op::Nop,
-                    src: Src::None,
-                    reason: "more control stack states than the pass follows",
-                });
-            }
-            let Some(i) = insts.get(k).ok_or_else(|| past(k))? else {
-                return Err(Stop {
-                    at: offset(k),
-                    op: Op::Nop,
-                    src: Src::None,
-                    reason: "no Maxwell form matches a reachable word",
-                });
-            };
-            f.reached[k] = true;
-            let (p, inv) = i.guard().unwrap_or((7, false));
-            let never = p == 7 && inv;
-            let guarded = p != 7;
-            let cc_t = i.get("Ccc").is_none_or(|c| c == CC_T);
-            let mut next = vec![(k + 1, stack.clone())];
-            if never {
-                work.extend(next);
-                continue;
-            }
-            match i.op() {
-                Op::Ssy | Op::Pbk | Op::Pcnt => {
-                    if i.get("Ca") == Some(1) {
-                        return Err(stop(i, "push of a target in a constant bank"));
-                    }
-                    let t = branch_target(i.at, i.word)
-                        .ok_or_else(|| stop(i, "push target outside the code"))?;
-                    let depth = stack.len();
-                    if depth >= BARRIERS {
-                        return Err(stop(i, "control stack deeper than the SM86 barriers"));
-                    }
-                    match f.pushes.insert(k, (depth as u8, t)) {
-                        Some((d, _)) if d as usize != depth => {
-                            return Err(stop(i, "push at two control stack depths"));
-                        }
-                        _ => {}
-                    }
-                    let kind = match i.op() {
-                        Op::Ssy => Kind::Sync,
-                        Op::Pbk => Kind::Brk,
-                        _ => Kind::Cont,
-                    };
-                    next[0].1.push((t, kind));
+            Op::Sync | Op::Brk | Op::Cont => {
+                if !cc_t {
+                    return Err(stop(i, "pop on a condition code test"));
                 }
-                Op::Sync | Op::Brk | Op::Cont => {
-                    if !cc_t {
-                        return Err(stop(i, "pop on a condition code test"));
+                let want = match i.op() {
+                    Op::Sync => Kind::Sync,
+                    Op::Brk => Kind::Brk,
+                    _ => Kind::Cont,
+                };
+                let mut rest = stack.clone();
+                let t = loop {
+                    match rest.pop() {
+                        Some((t, kind)) if kind == want => break t,
+                        Some(_) => {}
+                        None => return Err(stop(i, "pop with no push of its kind")),
                     }
-                    let want = match i.op() {
-                        Op::Sync => Kind::Sync,
-                        Op::Brk => Kind::Brk,
-                        _ => Kind::Cont,
-                    };
-                    let mut rest = stack.clone();
-                    let t = loop {
-                        match rest.pop() {
-                            Some((t, kind)) if kind == want => break t,
-                            Some(_) => {}
-                            None => return Err(stop(i, "pop with no push of its kind")),
-                        }
-                    };
-                    let sources = f.pop_sources.entry(k).or_default();
-                    sources.insert((rest.len(), t));
-                    f.pop_rest
-                        .entry(k)
-                        .or_default()
-                        .push((t, rest.iter().map(|e| e.0).collect()));
-                    if let Some(x) = f.pops.insert(k, t)
-                        && x != t
-                        && guarded
-                    {
-                        return Err(stop(
-                            i,
-                            "guarded pop that more than one push reaches (its selector jump takes no guard)",
-                        ));
-                    }
-                    if !guarded {
-                        next.clear();
-                    }
-                    next.push((t, rest));
-                }
-                Op::Bra => {
-                    if !cc_t && !neu_after_set(&insts, k) {
-                        return Err(stop(i, "branch on a condition code test"));
-                    }
-                    if i.get("Ca") == Some(1) || i.get("Lmt") == Some(1) || i.get("U") == Some(1) {
-                        return Err(stop(i, "BRA with .CA, .LMT or .U"));
-                    }
-                    let t = branch_target(i.at, i.word)
-                        .ok_or_else(|| stop(i, "branch target outside the code"))?;
-                    if !guarded {
-                        next.clear();
-                    }
-                    next.push((t, stack.clone()));
-                }
-                Op::Exit if i.get("Ccc") == Some(CC_FCSM_TR) => {}
-                Op::Exit => {
-                    if !cc_t {
-                        return Err(stop(i, "EXIT on a condition code test"));
-                    }
-                    if i.get("KeepRefCnt") == Some(1) {
-                        return Err(stop(i, "EXIT.KEEPREFCOUNT"));
-                    }
-                    if !guarded {
-                        next.clear();
-                    }
-                }
-                Op::Kil => {
-                    if !cc_t {
-                        return Err(stop(i, "KIL on a condition code test"));
-                    }
-                    if !guarded {
-                        next.clear();
-                        kil_ends.push(k);
-                    }
-                }
-                Op::Cal | Op::Ret | Op::Pret | Op::Jcal => {
-                    return Err(stop(i, "subroutine call or return"));
-                }
-                Op::Brx => {
-                    if guarded || !cc_t || i.get("Ca") == Some(1) || i.get("Lmt") == Some(1) {
-                        return Err(stop(
-                            i,
-                            "indirect jump that is guarded, on a condition code test, .CA or .LMT",
-                        ));
-                    }
-                    let Some(bank) = bank else {
-                        return Err(stop(
-                            i,
-                            "indirect jump that needs the program's constant bank 1 (not in the program's bytes)",
-                        ));
-                    };
-                    let cases = brx_cases(&insts, k, bank).map_err(|why| stop(i, why))?;
-                    f.brx.insert(k, cases.clone());
-                    next = cases.into_iter().map(|t| (t, stack.clone())).collect();
-                }
-                Op::Jmp | Op::Jmx => {
+                };
+                let sources = f.pop_sources.entry(k).or_default();
+                sources.insert((rest.len(), t));
+                f.pop_rest
+                    .entry(k)
+                    .or_default()
+                    .push((t, rest.iter().map(|e| e.0).collect()));
+                if let Some(x) = f.pops.insert(k, t)
+                    && x != t
+                    && guarded
+                {
                     return Err(stop(
                         i,
-                        "indirect jump (its targets are in a constant bank)",
+                        "guarded pop that more than one push reaches (its selector jump takes no guard)",
                     ));
                 }
-                Op::Longjmp | Op::Plongjmp | Op::Pexit | Op::Sam | Op::Ram | Op::Rtt | Op::Bpt => {
-                    return Err(stop(i, "control instruction with no counterpart"));
+                if !guarded {
+                    next.clear();
                 }
-                _ => {}
+                next.push((t, rest));
             }
-            for (t, s) in next {
-                if t >= n {
-                    return Err(past(t));
+            Op::Bra => {
+                if !cc_t && !neu_after_set(&insts, k) {
+                    return Err(stop(i, "branch on a condition code test"));
                 }
-                work.push((t, s));
+                if i.get("Ca") == Some(1) || i.get("Lmt") == Some(1) || i.get("U") == Some(1) {
+                    return Err(stop(i, "BRA with .CA, .LMT or .U"));
+                }
+                let t = branch_target(i.at, i.word)
+                    .ok_or_else(|| stop(i, "branch target outside the code"))?;
+                if !guarded {
+                    next.clear();
+                }
+                next.push((t, stack.clone()));
             }
+            Op::Exit if i.get("Ccc") == Some(CC_FCSM_TR) => {}
+            Op::Exit => {
+                if !cc_t {
+                    return Err(stop(i, "EXIT on a condition code test"));
+                }
+                if i.get("KeepRefCnt") == Some(1) {
+                    return Err(stop(i, "EXIT.KEEPREFCOUNT"));
+                }
+                if !guarded {
+                    next.clear();
+                }
+            }
+            Op::Kil => {
+                if !cc_t {
+                    return Err(stop(i, "KIL on a condition code test"));
+                }
+                if !guarded {
+                    next.clear();
+                    kil_ends.push(k);
+                }
+            }
+            Op::Cal | Op::Ret | Op::Pret | Op::Jcal => {
+                return Err(stop(i, "subroutine call or return"));
+            }
+            Op::Brx => {
+                if guarded || !cc_t || i.get("Ca") == Some(1) || i.get("Lmt") == Some(1) {
+                    return Err(stop(
+                        i,
+                        "indirect jump that is guarded, on a condition code test, .CA or .LMT",
+                    ));
+                }
+                let Some(bank) = bank else {
+                    return Err(stop(
+                        i,
+                        "indirect jump that needs the program's constant bank 1 (not in the program's bytes)",
+                    ));
+                };
+                let cases = brx_cases(&insts, k, bank).map_err(|why| stop(i, why))?;
+                f.brx.insert(k, cases.clone());
+                next = cases.into_iter().map(|t| (t, stack.clone())).collect();
+            }
+            Op::Jmp | Op::Jmx => {
+                return Err(stop(
+                    i,
+                    "indirect jump (its targets are in a constant bank)",
+                ));
+            }
+            Op::Longjmp | Op::Plongjmp | Op::Pexit | Op::Sam | Op::Ram | Op::Rtt | Op::Bpt => {
+                return Err(stop(i, "control instruction with no counterpart"));
+            }
+            _ => {}
         }
-        break;
+        for (t, s) in next {
+            if t >= n {
+                return Err(past(t));
+            }
+            work.push((t, s));
+        }
     }
     let sources = std::mem::take(&mut f.pop_sources);
     let mut multi: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
