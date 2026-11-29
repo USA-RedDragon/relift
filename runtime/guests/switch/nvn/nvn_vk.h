@@ -1169,6 +1169,12 @@ bool nvn_dispatch_unbounded(uint32_t kind);
 bool nvn_vk_begin_dispatch(replay *r);
 /** @brief The dispatch was recorded: its ranges join the open dispatches until the next barrier. */
 void nvn_vk_dispatched(void);
+/** @brief Whether a render pass of the layer's (begin_rendering) is open in the batch being recorded. */
+bool nvn_vk_pass_open(void);
+/** @brief The layer's render passes begun since the start (vkCmdBeginRendering of begin_rendering). */
+uint64_t nvn_vk_passes_begun(void);
+/** @brief Logs the render passes begun and ended per present since the last report, and what ended them. */
+void nvn_vk_pass_report(double frames);
 /** @brief The game's nvnCommandBufferBarrier: ends the open render pass (with its barrier), else a barrier alone. */
 void nvn_vk_game_barrier(replay *r);
 /** @brief Copies n guest bytes at addr into the arena (zero-filled to pad bytes); offset of the copy in *off. */
@@ -1538,6 +1544,10 @@ bool nvn_counters_cond_gpu(uint64_t at, uint64_t other, bool equal, VkBuffer *bu
 extern int nvn_counters_cond_why;
 /** @brief At the start of a batch's command buffer cb: resets the draw queries of the slot's previous batch. */
 void nvn_counters_batch_begin(VkCommandBuffer cb);
+/** @brief Test seam: RELIFT_NVN_QUERY_IN_PASS on (1) or off (0) from now on, -1 to read the setting again. */
+void nvn_counters_query_in_pass_force(int on);
+/** @brief Counter events since the start that ended an open render pass, and those kept inside one. */
+void nvn_counters_pass_counts(uint64_t *breaks, uint64_t *kept);
 
 /** @brief The predicate word at off as the device last wrote it (host-visible ring), for the check mode. */
 uint32_t nvn_counters_cond_word(uint64_t off);
