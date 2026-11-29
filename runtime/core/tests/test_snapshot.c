@@ -84,6 +84,21 @@ static void setup(void)
     rl_snapshot_register(&p);
 }
 
+static int rm_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
+{
+    (void)st;
+    (void)flag;
+    (void)ftw;
+    return remove(path);
+}
+
+/** @brief Removes the test's snapshot root and everything in it, so runs leave nothing in the working folder. */
+static void teardown(void)
+{
+    if (g_root[0])
+        nftw(g_root, rm_entry, 16, FTW_DEPTH | FTW_PHYS);
+}
+
 /** @brief The number of entries in <root>/snapshots, or 0 when it does not exist. */
 static int snapshot_folders(void)
 {
@@ -117,6 +132,7 @@ TEST(snapshot_writes_nothing_until_triggered)
     CHECK(!rl_snapshot_active());
     CHECK_EQ(snapshot_folders(), 0);
     CHECK_EQ(g_begins, 0);
+    teardown();
 }
 
 TEST(snapshot_request_writes_every_listed_file_after_the_window)
@@ -174,6 +190,7 @@ TEST(snapshot_request_writes_every_listed_file_after_the_window)
         tail |= strstr(line, "a line the log tail must hold") != NULL;
     fclose(f);
     CHECK(tail);
+    teardown();
 }
 
 TEST(snapshot_file_trigger_starts_a_window_and_is_taken)
@@ -196,6 +213,7 @@ TEST(snapshot_file_trigger_starts_a_window_and_is_taken)
     rl_snapshot_present();
     CHECK(!rl_snapshot_active());
     CHECK_EQ(snapshot_folders(), 1);
+    teardown();
 }
 
 TEST(snapshot_setting_zero_turns_the_triggers_off)
@@ -208,6 +226,7 @@ TEST(snapshot_setting_zero_turns_the_triggers_off)
         rl_snapshot_present();
     CHECK(!rl_snapshot_active());
     CHECK_EQ(snapshot_folders(), 0);
+    teardown();
 }
 
 #endif
