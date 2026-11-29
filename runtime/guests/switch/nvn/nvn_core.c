@@ -610,7 +610,7 @@ static int hook_start(void *user, uint64_t *code_free)
         nvn.sorted[i] = &impls[i];
     qsort(nvn.sorted, N_IMPLS, sizeof nvn.sorted[0], by_name);
     bool count = nvn_stats_on();
-    bool async = nvn_async_enabled() || nvn_drain_stats_on();
+    bool async = nvn_async_enabled() || nvn_drain_stats_on() || nvn_render_thread_configured();
     for (uint32_t i = 0; i < RL_NVN_SLOTS; i++) {
         slot_fns[i] = i < N_IMPLS ? (async && !async_whitelisted(nvn.sorted[i]->name) ? nvn.sorted[i]->drained : nvn.sorted[i]->fn)
                                   : misses[i];
@@ -647,7 +647,7 @@ static int hook_start(void *user, uint64_t *code_free)
         .fns = nvn.cb_entries,
         .name = "nvn-dlss-callbacks",
     };
-    if (nvn_async_enabled()) {
+    if (nvn_async_enabled() || nvn_render_thread_configured()) {
         uint64_t sbytes = 4 * HOS_PAGE;
         if (rl_hos_reserve_at(*code_free, sbytes) != KR_SUCCESS ||
             rl_hos_reserved_set(*code_free, sbytes, RL_VM_RW, RL_VM_FRESH) != 0) {

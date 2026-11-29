@@ -86,7 +86,7 @@ static void acquire_wait_run(void *arg)
 
 static void acquire_wait(uint32_t textures)
 {
-    if (nvn_async_enabled() && nvn_async_post(acquire_wait_run, (void *)(uintptr_t)textures))
+    if (nvn_async_enabled() && nvn_async_post_at("nvnWindowAcquireTexture", acquire_wait_run, (void *)(uintptr_t)textures))
         return;
     nvn_async_drain();
     nvn_pace_acquire(textures);
@@ -295,7 +295,7 @@ static bool present_posted(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t tex
     a->texture = texture;
     memcpy(a->crop, w->crop, sizeof a->crop);
     a->interval = w->interval;
-    if (a->c && nvn_async_post(async_present_run, a))
+    if (a->c && nvn_async_post_at("nvnQueuePresentTexture", async_present_run, a))
         return true;
     free(a->c);
     free(a);

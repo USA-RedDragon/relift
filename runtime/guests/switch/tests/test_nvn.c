@@ -527,10 +527,12 @@ static void pump_signals(void *arg)
 
 /**
  * While a replay an event signal released is on the replay worker, a fence it signals is the worker's: a poll answers
- * not signaled (the GPU has not run it), a wait with a time waits for the worker and answers signaled.
+ * not signaled (the GPU has not run it), a wait with a time waits for the worker and answers signaled. The worker
+ * overlapping the game is the async worker's; the render thread (whose posts wait for their job) is held off for it.
  */
 TEST(nvn_a_sync_wait_waits_for_a_posted_event_pump)
 {
+    nvn_render_thread_force(0);
     rl_ctx *c = t_boot(NULL);
     uint64_t heap = t_heap(c, 0x200000);
     uint64_t sync = heap + 0x300;
@@ -544,6 +546,7 @@ TEST(nvn_a_sync_wait_waits_for_a_posted_event_pump)
     CHECK(c->x[0] == 0 || c->x[0] == 1);
     CHECK_EQ(nvn_event_pumps_pending(), 0u);
     CHECK_EQ(call(c, nvnh_nvnSyncFinalize, sync, 0, 0, 0), RET);
+    nvn_render_thread_force(-1);
 }
 
 TEST(nvn_device_modes_read_back_what_was_set)
