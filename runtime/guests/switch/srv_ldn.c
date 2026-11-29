@@ -426,7 +426,9 @@ static rl_result create_network(rl_ipc_req *r)
     _Static_assert(sizeof in == 0x98, "CreateNetwork input");
     if (!rl_srv_in(r, &in, sizeof in))
         return SF_RESULT_INVALID_HEADER;
-    return create_network_with(r, &in.sec, &in.user, &in.net);
+    rl_result rc = create_network_with(r, &in.sec, &in.user, &in.net);
+    rl_log(RL_LOG_INFO, "ldn", "CreateNetwork -> 0x%x at %llu ms", rc, (unsigned long long)(hos_clock_ns() / 1000000));
+    return rc;
 }
 
 /** @brief CreateNetworkPrivate (203): as CreateNetwork with a SecurityParameter and an address list, which the LAN protocol does not carry. */
