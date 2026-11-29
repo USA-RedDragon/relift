@@ -1891,6 +1891,8 @@ TEST(nvn_gpu_memory_report_names_each_binding_its_pool_and_where_it_lives)
     CHECK_EQ(rl_settings_set("gpu.profile_memory", "true"), RL_SETTING_OK);
     rl_gpumem_reset();
     nvn_gpuprof_reset();
+    /* the CPU page count below is that of group opening; RELIFT_NVN_TRACK_PAGE=1 opens a mirrored page alone */
+    nvn_track_page_force(0);
     uint64_t heap = t_heap(c, 0x400000);
     uint64_t hp = hos.vm.host_page;
     uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp;
@@ -1958,6 +1960,7 @@ TEST(nvn_gpu_memory_report_names_each_binding_its_pool_and_where_it_lives)
     rl_settings_set("nvn.memory", "auto");
     rl_gpumem_reset();
     nvn_gpuprof_reset();
+    nvn_track_page_force(-1);
 }
 
 TEST(nvn_a_registered_id_samples_the_texture_as_registered_until_it_is_registered_again)

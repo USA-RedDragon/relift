@@ -2578,3 +2578,45 @@ TEST(nvn_counter_timestamps_are_gpu_ticks_and_convert_to_nanoseconds)
     CHECK_EQ(nvn_gpu_ticks(1000000000ull), 19200000ull);
     CHECK_EQ(nvn_gpu_ns(nvn_gpu_ticks(77000000ull)), 77000000ull);
 }
+
+static uint64_t track_pages_seen;
+
+static void count_run(void *user, uint64_t addr, uint64_t size, bool fresh)
+{
+    (void)user;
+    (void)addr;
+    if (!fresh)
+        track_pages_seen += size / hos.vm.host_page;
+}
+
+/** @brief Pages the tracker gives for one write at page 5 after it was armed, or ~0 if the write faulted. */
+static uint64_t pages_after_one_write(uint64_t at, uint64_t hp, int single)
+{
+    nvn_track_page_force(single);
+    nvn_track_collect(count_run, NULL);
+    track_pages_seen = 0;
+    if (t_write(at + 5 * hp + 8, 3).faulted)
+        return ~0ull;
+    nvn_track_collect(count_run, NULL);
+    return track_pages_seen;
+}
+
+TEST(nvn_a_captured_page_opens_alone_when_written_and_its_group_stays_armed)
+{
+    rl_ctx *c = t_boot(NULL);
+    (void)c;
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x40000 + 16 * hp - 1) / (16 * hp) * (16 * hp);
+    CHECK(nvn_track_add(at, 32 * hp));
+    /* grouped: one write takes its whole 16-page group */
+    CHECK_EQ(pages_after_one_write(at, hp, 0), 16u);
+    /* single pages: only the page written, and a later write to another page of the group still faults and counts */
+    CHECK_EQ(pages_after_one_write(at, hp, 1), 1u);
+    track_pages_seen = 0;
+    CHECK(!t_write(at + 9 * hp, 4).faulted);
+    nvn_track_collect(count_run, NULL);
+    CHECK_EQ(track_pages_seen, 1u);
+    nvn_track_remove(at, 32 * hp);
+    nvn_track_page_force(-1);
+}

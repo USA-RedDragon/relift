@@ -158,6 +158,13 @@ uint32_t nvn_watch_log_read(uint64_t *cursor, uint64_t *map_gen, uint64_t (*out)
     return n;
 }
 
+static int track_page_on = -1;
+static int8_t track_page_ab = -1;
+
+static int track_page(void) { return nvn_flag("RELIFT_NVN_TRACK_PAGE", &track_page_on, &track_page_ab); }
+
+void nvn_track_page_force(int on) { track_page_on = on; }
+
 static bool fault_hook(const rl_fault *f)
 {
     rl_vm *vm = &hos.vm;
@@ -192,11 +199,15 @@ static bool fault_hook(const rl_fault *f)
             __atomic_store_n(&g_ring.page[at % RING], 0, __ATOMIC_RELEASE);
         }
     }
-    bool open[GROUP_PAGES];
+    bool open[GROUP_PAGES], single = track_page();
     for (uint32_t k = lo; k < hi; k++) {
         open[k - lo] = k == i;
         uint8_t fk = __atomic_load_n(&ck->flags[k], __ATOMIC_ACQUIRE);
         if (!(fk & F_ON) || (k != i && (fk & F_EXACT)))
+            continue;
+        /* RELIFT_NVN_TRACK_PAGE=1: a page a capture tracks stays armed until it is written itself, so a take copies
+         * the pages written, not the group a fault opened (93% of a take's pages were unchanged, cd1) */
+        if (single && k != i && (fk & F_MIRROR))
             continue;
         __atomic_store_n(&ck->stamp[k], stamp, __ATOMIC_RELEASE);
         __atomic_store_n(&ck->cstamp[k], stamp, __ATOMIC_RELEASE);
