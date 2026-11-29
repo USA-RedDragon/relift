@@ -351,6 +351,12 @@ struct hos_thread {
     hos_thread *next_wait;
     /** @brief Next in hos.threads. */
     hos_thread *next_all;
+    /** @brief The host thread that runs this guest thread, valid when host_set (the hang report's host stacks). */
+    pthread_t host;
+    /** @brief host is set: the thread started or was attached. */
+    bool host_set;
+    /** @brief When the current hos_block began (host monotonic ns), 0 while not blocked. */
+    int64_t block_ns;
 };
 
 /** @brief Most guest views of one shared memory object at a time. */
@@ -577,6 +583,21 @@ struct rl_gdb_guest;
 const struct rl_gdb_guest *hos_gdb_guest(void);
 /** @brief Registers the Switch layer's part of the diagnostic snapshot (core/snapshot.h): the guest threads. */
 void hos_snapshot_register(void);
+/** @brief A hang report's output: called once per line, without a newline. */
+typedef void hos_hang_out(void *user, const char *line);
+/**
+ * @brief The hang report (hang.c): every guest thread's state and what it waits on; for each thread blocked in
+ * svcArbitrateLock, the mutex word, the thread its owner handle names (or that the handle is gone or the thread
+ * exited) and the chain of holders to the end or to a cycle; the guest backtrace of each blocked or holding thread
+ * (and, with host_stacks on a POSIX host, its host backtrace). Lines start with "hang report: ". Takes the kernel lock
+ * (waits up to 1 s for it, then reads without it). out NULL: the log.
+ */
+void hos_hang_report(const char *reason, bool host_stacks, hos_hang_out *out, void *user);
+/**
+ * @brief Starts the hang report thread (POSIX hosts; idempotent): SIGUSR2 to the process asks it for a report, and
+ * it writes one once when a thread has waited for a mutex longer than RELIFT_HANG_AFTER seconds (default 60, 0 off).
+ */
+void hos_hang_install(void);
 /** @brief Locks the kernel. */
 void hos_lock(void);
 /** @brief Unlocks the kernel. */

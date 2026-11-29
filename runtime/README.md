@@ -301,6 +301,7 @@ program that names an app keeps saves in `<user folder>/save`; otherwise
 | `RELIFT_TEXT_ENTRY_PANEL=auto\|always\|never` | The `text_entry.panel` setting: when the text entry panel is shown. `auto` (default) in a run with a window and no input script; `always` also with an input script (the run waits for the player); `never` answers from the settings at once |
 | `RELIFT_TEXT_ENTRY_TEXT=<text>` | The `text_entry.text` setting: the answer to every text a game asks for (a name, for one; the Switch software keyboard), given without the text entry panel. Unset, a run with no window or with an input script answers with the game's own initial text, else the `text_entry.default` setting (default `Player`) |
 | `RELIFT_LOG=debug\|info\|warn\|error` | Lowest log level printed |
+| `RELIFT_HANG_AFTER=<s>` | Switch guests: the hang report (see "Hang report" below) is written once, by itself, when a guest thread has waited for one mutex in svcArbitrateLock longer than this many seconds. Default 60; 0 turns the watch off (SIGUSR2 still works) |
 | `RELIFT_SCHED=free\|stats` | Debugging only. `free`: Switch guest threads run freely on host threads, ignoring priorities and cores (the old behavior, for comparisons). `stats`: log scheduler hand-overs, preemptions and the longest preemption delay once a second |
 | `RELIFT_HOST_PAGE=16384` | Manage guest memory in 16 KiB host pages on a 4 KiB host, to test the Apple and Android policy |
 | `RELIFT_SDMC=<dir>` | Host directory served as the SD card (`./sdmc`, created when missing) |
@@ -411,6 +412,22 @@ Triggers: **F12** on the keyboard; on a controller, **hold Minus and click the r
 The folder is `<save folder>/snapshots/<date>-<time>-p<present>/`. `index.txt` says in plain words what every file in it is. From the core (every guest): `settings.txt` (every setting's effective value and source), `build.txt` (the build stamp the program registered), `log_tail.txt` (the last 500 log lines), `picture.png` (the frame the window showed at the end), `memory.txt` (kernel totals, mappings by resident size, allocator), `heap.txt` (call sites that hold the live heap, when the heapsample library is preloaded: `LD_PRELOAD=<build>/heapsample.so`, built from `tools/heapsample/heapsample.c`; the snapshot finds its `rl_heapsample_dump`; read it with `tools/heapsample/report.py`), `threads_host.txt` (every host thread, its kernel state, what it sleeps in, CPU time). The Switch layer adds `threads_guest.txt` (every guest thread: state, core, priority, the lifted function at its saved pc, what it waits on, as `info threads` shows but without attaching), and the NVN layer adds `gpu.txt` (the GPU profile of each present of the window, per pass and per draw, from `gpu.profile` and `RELIFT_GPU_PROFILE_DRAWS` turned on for the window only), `batches.txt` (why each batch ended, the NVN commands replayed and the host Vulkan calls by command and per draw, per present), `memory_nvn.txt` (pipelines, libraries, shader modules, command sets, mirrors, staging, textures by size) and `trace/frame-<n>/` (a frame trace of one present in `RELIFT_NVN_TRACE`'s format: `nvn_trace.py` and the replay tools read it). The profile and the trace slow the covered presents; they are turned off again when the window ends.
 
 A guest adds its own parts with `rl_snapshot_register` (`core/snapshot.h`): hooks for the start of the window, each present, and the end (where it writes its files and announces each with `rl_snapshot_file`), and an optional `ready` hook that keeps the window open until the provider has what it needs. The core knows no guest, CPU or GPU concept.
+
+## Hang report
+
+A Switch program writes a hang report to the log when it gets **SIGUSR2** (`kill -USR2 <pid>`; Linux, macOS and Android hosts, every build), and once by itself when a guest thread has waited for one mutex longer than `RELIFT_HANG_AFTER` seconds (default 60). Nothing stops: a report thread reads the kernel's state (waiting up to 1 s for the kernel lock, then without it, and saying so). Every line starts with `hang report: `.
+
+It names what host stacks cannot: the thread that holds a guest mutex. For every guest thread: its id, the handle its mutex words hold, priority, core, and its state (running lifted code, runnable, in host code outside the scheduler, or blocked and on what: svcArbitrateLock with the mutex address, a condition variable, svcWaitForAddress with the word, svcWaitSynchronization with its objects, sleep, exited) with how long it has been blocked, and its saved pc and lr. Then, for every thread blocked in svcArbitrateLock, the mutex chain: the mutex word (owner handle, bit 30 for waiters), the thread that handle names and its state, and on while the holder itself waits for a mutex. It flags `CYCLE` (threads that wait for each other's mutexes), `MISSING HOLDER` (the handle names no thread any more), `EXITED HOLDER` (the holder exited without unlocking) and `UNLOCKED` (the word holds no owner under a waiter, a lost wakeup), and counts them on the closing `end:` line. Each thread of a chain gets its guest backtrace (pc, lr, then the guest frame records x29 points to, with module offsets and lifted function names) and its host backtrace with the host thread id (each thread takes its own in the SIGUSR2 handler; match it with `eu-stack -p <pid>`).
+
+```
+hang report: thread 3 waits for mutex 0x198000100: word 0x40008000 (owner handle 0x8000, waiters bit set)
+hang report:   held by thread 2: blocked in svcArbitrateLock on mutex 0x198000200, for 92.4 s
+hang report:   thread 2 waits for mutex 0x198000200: word 0x40010001 (owner handle 0x10001, waiters bit set)
+hang report:   held by thread 3: blocked in svcArbitrateLock on mutex 0x198000100, for 92.4 s
+hang report:   CYCLE: threads 3 -> 2 -> 3 wait for each other's mutexes (a deadlock)
+```
+
+SIGUSR2 also reaches the handler that was there before (the heapsample library's dump still happens). The capture interrupts the threads it asks; their waits restart.
 
 ## Capturing with RenderDoc
 

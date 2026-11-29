@@ -294,9 +294,11 @@ static int64_t mono_ns(void)
 bool hos_block(hos_thread *t, int64_t timeout_ns)
 {
     void (*span)(int64_t, int64_t, int64_t) = hos_block_span;
-    int64_t lo = span ? mono_ns() : 0;
+    int64_t lo = mono_ns();
+    t->block_ns = lo;
     hos_sched_unready(t);
     bool woken = wait_woken(t, timeout_ns);
+    t->block_ns = 0;
     int64_t mid = span ? mono_ns() : 0;
     hos_sched_ready(t);
     hos_sched_run(t);

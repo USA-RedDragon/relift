@@ -172,6 +172,8 @@ static void thread_body(struct rl_thread *rt)
     c->x[30] = 0;
     c->tpidrro_el0 = t->tls;
     hos_lock();
+    t->host = pthread_self();
+    t->host_set = true;
     hos_sched_run(t);
     hos_unlock();
     finish_guest(c, run_entry(c, t->entry));
@@ -337,6 +339,8 @@ rl_ctx *rl_hos_attach_thread(int32_t prio, int32_t core)
         return NULL;
     rl_thread_bind(t->rt);
     hos_lock();
+    t->host = pthread_self();
+    t->host_set = true;
     hos_sched_ready(t);
     hos_sched_run(t);
     hos_unlock();
@@ -384,6 +388,7 @@ int rl_hos_run_main(uint64_t entry, uint64_t stack_top)
     rl_gdb_start(rl_arm64_gdb(), &g_gdb_guest);
 #endif
     hos_snapshot_register();
+    hos_hang_install();
     hos_thread *t = hos_current();
     uint32_t h = 0;
     if (!t)
