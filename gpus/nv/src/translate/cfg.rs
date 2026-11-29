@@ -383,29 +383,57 @@ fn returns(code: &Code, end: usize, t: usize) -> bool {
     false
 }
 
-/// Block numbers of (call stack, first instruction) pairs, and the pairs
-/// still to build.
+/// The selector registers a block knows the value of, sorted: (register, constant). A `BSSY.SEL` sets one; the
+/// jump through it (a pop that several pushes reach) then has one exact target in that context.
+type Sels = Vec<(u8, u32)>;
+
+/// The most contexts (call stack and known selectors) one address may have before the program is refused.
+const MAX_CONTEXTS: usize = 24;
+
+/// Block numbers of (call stack, selector context, first instruction) triples, and the triples still to build.
 #[derive(Default)]
 struct Ids {
-    ids: HashMap<(Vec<usize>, usize), usize>,
-    work: Vec<(Vec<usize>, usize, usize)>,
+    ids: HashMap<(Vec<usize>, Sels, usize), usize>,
+    work: Vec<(Vec<usize>, Sels, usize, usize)>,
+    per_address: HashMap<usize, usize>,
+    /// The first address that went past [`MAX_CONTEXTS`].
+    over: Option<usize>,
 }
 
 impl Ids {
-    fn get(&mut self, key: (Vec<usize>, usize), blocks: &mut Vec<Option<Block>>) -> usize {
+    fn get(&mut self, key: (Vec<usize>, Sels, usize), blocks: &mut Vec<Option<Block>>) -> usize {
         if let Some(&b) = self.ids.get(&key) {
             return b;
         }
         let b = blocks.len();
         blocks.push(None);
-        self.work.push((key.0.clone(), key.1, b));
+        let n = self.per_address.entry(key.2).or_default();
+        *n += 1;
+        if *n > MAX_CONTEXTS && self.over.is_none() {
+            self.over = Some(key.2);
+        }
+        self.work.push((key.0.clone(), key.1.clone(), key.2, b));
         self.ids.insert(key, b);
         b
     }
 
-    fn next(&mut self) -> Option<(Vec<usize>, usize, usize)> {
+    fn next(&mut self) -> Option<(Vec<usize>, Sels, usize, usize)> {
         self.work.pop()
     }
+}
+
+/// `sels` after the instructions `insts` ran: each `BSSY.SEL` sets its register.
+fn after_selects(mut sels: Sels, insts: &[crate::Inst]) -> Sels {
+    for i in insts {
+        if i.mnemonic == "BSSY" && i.has(super::pseudo::BSSY_SELECT) {
+            if let [_, Operand::Reg(r, _), Operand::Hex(v), _] = i.ops.as_slice() {
+                sels.retain(|x| x.0 != *r);
+                sels.push((*r, *v as u32));
+            }
+        }
+    }
+    sels.sort_unstable();
+    sels
 }
 
 /// The end of the program's code: the instruction count without the
@@ -485,18 +513,24 @@ pub(crate) fn build(code: &Code) -> Res<Vec<Block>> {
     let mut functions: Option<Vec<usize>> = None;
     let mut ids = Ids::default();
     let mut blocks: Vec<Option<Block>> = Vec::new();
-    ids.get((Vec::new(), 0), &mut blocks);
-    while let Some((stack, s, me)) = ids.next() {
+    ids.get((Vec::new(), Vec::new(), 0), &mut blocks);
+    while let Some((stack, sels0, s, me)) = ids.next() {
         if blocks.len() > MAX_BLOCKS {
             return bad("control flow needs too much duplication");
+        }
+        if let Some(a) = ids.over {
+            return bad(format!(
+                "more than {MAX_CONTEXTS} reconvergence contexts at the instruction at {a}: refused, not split further"
+            ));
         }
         let stop = next[s];
         let last = &code.insts[stop - 1];
         let lf = last.fields;
-        let fall = (stop < end).then(|| (stack.clone(), stop));
+        let sels = after_selects(sels0, &code.insts[s..stop]);
+        let fall = (stop < end).then(|| (stack.clone(), sels.clone(), stop));
         let term_inst = is_transfer(last);
-        let to = |stack: &[usize], t: usize| (stack.to_vec(), t);
-        let target: Option<(Vec<usize>, usize)>;
+        let to = |stack: &[usize], t: usize| (stack.to_vec(), sels.clone(), t);
+        let target: Option<(Vec<usize>, Sels, usize)>;
         let mut term = None;
         let indirect = match last.mnemonic {
             "CALL" => match calls::callee(last, end)? {
@@ -528,7 +562,7 @@ pub(crate) fn build(code: &Code) -> Res<Vec<Block>> {
                 }
                 let mut cases = Vec::new();
                 for &t in fs.iter() {
-                    let b = ids.get((st.clone(), t), &mut blocks);
+                    let b = ids.get((st.clone(), sels.clone(), t), &mut blocks);
                     cases.push((16 * t as u32, b));
                 }
                 term = Some(Term::Switch(Sel::Reg(r), 0, cases));
@@ -552,7 +586,7 @@ pub(crate) fn build(code: &Code) -> Res<Vec<Block>> {
                 }
                 let mut st = stack.clone();
                 st.push(stop - 1);
-                target = Some((st, t));
+                target = Some((st, sels.clone(), t));
             }
             "RET" => {
                 let Some((&site, rest)) = stack.split_last() else {
@@ -576,8 +610,24 @@ pub(crate) fn build(code: &Code) -> Res<Vec<Block>> {
                     (16 * stop as i64 + lf.offset) as u32
                 };
                 let mut cases = Vec::new();
-                for &t in &brx[&(stop - 1)] {
-                    let b = ids.get(to(&stack, t), &mut blocks);
+                let mut cs: Vec<usize> = brx[&(stop - 1)].clone();
+                let mut after = sels.clone();
+                if maxwell
+                    && let Sel::Reg(r) = sel
+                    && let Some(&(_, v)) = sels.iter().find(|x| x.0 == r)
+                {
+                    // The pop's selector is known here: it has the one target the push named, and the register
+                    // is dead after it.
+                    if let Some(&t) = cs
+                        .iter()
+                        .find(|t| super::pseudo::maxwell_address(**t) as u32 == v)
+                    {
+                        cs = vec![t];
+                        after.retain(|x| x.0 != r);
+                    }
+                }
+                for &t in &cs {
+                    let b = ids.get((stack.clone(), after.clone(), t), &mut blocks);
                     let addr = if maxwell {
                         super::pseudo::maxwell_address(t) as u32
                     } else {
@@ -2665,4 +2715,28 @@ pub(crate) fn emit(c: &mut Ctx, code: &Code, first: u32, split: bool) -> Res<()>
     };
     c.m.restore_vars(None);
     r
+}
+
+#[cfg(test)]
+mod context_tests {
+    use super::*;
+
+    #[test]
+    fn an_address_past_the_context_cap_is_recorded_for_refusal() {
+        let mut ids = Ids::default();
+        let mut blocks = Vec::new();
+        for v in 0..MAX_CONTEXTS as u32 {
+            ids.get((Vec::new(), vec![(200, v)], 7), &mut blocks);
+        }
+        assert_eq!(ids.over, None);
+        ids.get(
+            (Vec::new(), vec![(200, MAX_CONTEXTS as u32)], 7),
+            &mut blocks,
+        );
+        assert_eq!(ids.over, Some(7));
+        // The same context again is no new block.
+        let n = blocks.len();
+        ids.get((Vec::new(), vec![(200, 0)], 7), &mut blocks);
+        assert_eq!(blocks.len(), n);
+    }
 }

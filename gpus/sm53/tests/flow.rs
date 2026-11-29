@@ -753,3 +753,37 @@ fn a_pop_reached_at_two_stack_depths_shares_one_selector_register() {
     assert_eq!(f.push_slot[&1], f.push_slot[&5]);
     translates(&p);
 }
+
+/// A shared tail inside a loop, reached under two pushes: the loop's header is entered from outside, and the tail
+/// is entered from outside too (push A, target 15 outside the loop) and from inside (push B, target 12 inside).
+/// Through one selector the tail's pop gives the outside path an edge into the loop's middle, which makes the
+/// loop irreducible; the translator splits the tail by the pushes' constants.
+fn tail_in_loop() -> Program {
+    fragment(&[
+        to(Op::Bra, 4, &[T, P0]), // 0
+        mov(1, 1),                // 1
+        to(Op::Bra, 7, &[T]),     // 2: to the loop header
+        i(Op::Exit, &[T]),        // 3 (dead)
+        to(Op::Ssy, 15, &[]),     // 4: push A
+        to(Op::Bra, 9, &[T]),     // 5: to the tail
+        i(Op::Exit, &[T]),        // 6 (dead)
+        mov(3, 1),                // 7: the loop header
+        to(Op::Ssy, 12, &[]),     // 8: push B
+        mov(1, 5),                // 9: the tail
+        i(Op::Sync, &[T]),        // 10
+        i(Op::Exit, &[T]),        // 11 (dead)
+        mov(2, 6),                // 12: B's target, in the loop
+        to(Op::Bra, 7, &[T, P0]), // 13: the back edge
+        i(Op::Exit, &[T]),        // 14
+        mov(2, 5),                // 15: A's target, outside the loop
+        to(Op::Bra, 7, &[T]),     // 16: into the loop's header
+    ])
+}
+
+#[test]
+fn a_shared_tail_in_a_loop_reached_under_two_pushes_translates() {
+    let p = tail_in_loop();
+    let f = relift_gpu_sm53::lower::flow::flow(&p.code).expect("resolves");
+    assert_eq!(f.selected[&10].1, vec![12, 15]);
+    translates(&p);
+}
