@@ -77,9 +77,19 @@ extern int rl_arm64_fp_mxcsr_on;
  * @brief Records that lifted code was built with RL_FP_MXCSR_ENTRY (x86-64 only; no effect elsewhere): from then on
  * rl_call_guest enters lifted code with MXCSR's flush bits set from FPCR.FZ, the runtime entries below run host code on the
  * host's default mode, and host override functions dispatch through one funnel that does the same
- * (rl_dispatch_set_host_wrap). program.c calls it before the program starts, before any unit is registered.
+ * (rl_dispatch_set_host_wrap). program.c calls it before the program starts, before any unit is registered, with the
+ * build stamp RL_FP_MXCSR_ENTRY_VERSION (0 leaves the mode off); a program built with an older stamp is refused with a fatal
+ * message that names the rebuild.
  */
-RL_RUNTIME_API void rl_arm64_set_fp_mxcsr(int on);
+RL_RUNTIME_API void rl_arm64_set_fp_mxcsr(int version);
+/**
+ * @brief The build stamp of the MXCSR mode that this runtime runs: lifted code and program.c emitted with the mode pass
+ * it to rl_arm64_set_fp_mxcsr. Version 1 (before bundled mod switches and other lifted overrides carried RL_FN_LIFTED)
+ * is refused, because its cross-module lifted calls would run on the host's mode.
+ */
+#define RL_FP_MXCSR_ENTRY_VERSION 2
+/** @brief Whether rl_arm64_set_fp_mxcsr accepts version: 0 (the mode off) and RL_FP_MXCSR_ENTRY_VERSION. */
+RL_RUNTIME_API int rl_arm64_fp_mxcsr_version_ok(int version);
 /** @brief Whether rl_arm64_set_fp_mxcsr turned the mode on. */
 RL_RUNTIME_API int rl_arm64_fp_mxcsr(void);
 

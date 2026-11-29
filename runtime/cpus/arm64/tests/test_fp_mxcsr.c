@@ -14,13 +14,14 @@
 
 #include <relift/arm64/fp_slow.h>
 
-#if defined(__x86_64__)
-#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#if defined(__x86_64__)
+#include <pthread.h>
 
 static const rl_guest_desc test_guest = {
     .name = "arm64-fp-mxcsr-test",
@@ -123,7 +124,7 @@ static uint64_t compare_ops(uint32_t fpcr, uint64_t n)
 
 TEST(mxcsr_mode_inline_ops_with_denormals_equal_the_exact_layer_under_fz_on_and_off)
 {
-    rl_arm64_set_fp_mxcsr(1);
+    rl_arm64_set_fp_mxcsr(RL_FP_MXCSR_ENTRY_VERSION);
     for (int fz = 0; fz < 2; fz++) {
         uint32_t fpcr = fz ? RL_FPCR_FZ : 0u;
         uint32_t mode = rl_arm64_guest_enter(fpcr);
@@ -146,7 +147,7 @@ TEST(mxcsr_mode_compares_and_min_max_equal_the_exact_path_with_flushed_inputs)
     CHECK(t != NULL);
     rl_thread_bind(t);
     rl_ctx *c = t->ctx;
-    rl_arm64_set_fp_mxcsr(1);
+    rl_arm64_set_fp_mxcsr(RL_FP_MXCSR_ENTRY_VERSION);
     /* fmax fmin fmaxnm fminnm s0, s1, s2; fcmp s1, s2; fcmpe s1, s2 */
     static const uint32_t insn[] = { 0x1E224820u, 0x1E225820u, 0x1E226820u, 0x1E227820u, 0x1E222020u, 0x1E222030u };
     uint64_t bad = 0;
@@ -189,7 +190,7 @@ __attribute__((noinline)) static void toggled(uint32_t a, uint32_t b, uint32_t *
 
 TEST(mxcsr_mode_an_fpcr_write_between_two_ops_gives_each_op_its_own_mode)
 {
-    rl_arm64_set_fp_mxcsr(1);
+    rl_arm64_set_fp_mxcsr(RL_FP_MXCSR_ENTRY_VERSION);
     uint32_t mode = rl_arm64_guest_enter(0);
     for (int round = 0; round < 3; round++) {
         uint32_t on = 1, off = 1, sum_on = 1, sum_off = 1;
@@ -277,7 +278,7 @@ static rl_ctx *boot_units(void)
     if (!t)
         return NULL;
     rl_thread_bind(t);
-    rl_arm64_set_fp_mxcsr(1);
+    rl_arm64_set_fp_mxcsr(RL_FP_MXCSR_ENTRY_VERSION);
     static const rl_fn_entry e[] = { { 0x20000, 4, 0, lifted_probe },
                                      { 0x20004, 4, RL_FN_OVERRIDE, host_square },
                                      { 0x2000C, 4, RL_FN_OVERRIDE | RL_FN_LIFTED | RL_FN_MAY_UNWIND, mod_switch },
@@ -352,7 +353,7 @@ TEST(mxcsr_mode_a_bundled_mods_switch_is_lifted_code_and_keeps_the_guest_mode)
 
 TEST(mxcsr_mode_runtime_entries_keep_the_mode_they_were_entered_with)
 {
-    rl_arm64_set_fp_mxcsr(1);
+    rl_arm64_set_fp_mxcsr(RL_FP_MXCSR_ENTRY_VERSION);
     CHECK_EQ(rl_arm64_guest_enter(RL_FPCR_FZ), 0u);
     uint32_t g = rl_arm64_host_enter();
     CHECK_EQ(g, RL_CSR_FZ);
@@ -426,7 +427,7 @@ static void *run_thread(void *p)
 
 TEST(mxcsr_mode_two_threads_with_different_fz_keep_their_own_modes)
 {
-    rl_arm64_set_fp_mxcsr(1);
+    rl_arm64_set_fp_mxcsr(RL_FP_MXCSR_ENTRY_VERSION);
     pthread_barrier_t bar;
     CHECK_EQ(pthread_barrier_init(&bar, NULL, 2), 0);
     thread_run r[2] = { { RL_FPCR_FZ, &bar, 0, 9 }, { 0, &bar, 0, 9 } };
@@ -443,11 +444,39 @@ TEST(mxcsr_mode_two_threads_with_different_fz_keep_their_own_modes)
     CHECK_EQ(mx_bits(), 0u);
 }
 
-#else
+#endif
+
+/* The stamp check runs on every host: an old build is refused, and the refusal stops the process. */
+static int set_stamp_dies(int version)
+{
+    fflush(NULL);
+    pid_t pid = fork();
+    if (pid == 0) {
+        rl_arm64_set_fp_mxcsr(version);
+        _exit(0);
+    }
+    int st = 0;
+    waitpid(pid, &st, 0);
+    return WIFSIGNALED(st) && WTERMSIG(st) == SIGABRT;
+}
+
+TEST(mxcsr_mode_refuses_a_program_built_with_an_older_stamp)
+{
+    CHECK_EQ(RL_FP_MXCSR_ENTRY_VERSION, 2);
+    CHECK(!rl_arm64_fp_mxcsr_version_ok(1));
+    CHECK(!rl_arm64_fp_mxcsr_version_ok(RL_FP_MXCSR_ENTRY_VERSION + 1));
+    CHECK(rl_arm64_fp_mxcsr_version_ok(0));
+    CHECK(rl_arm64_fp_mxcsr_version_ok(RL_FP_MXCSR_ENTRY_VERSION));
+    CHECK(set_stamp_dies(1));
+    CHECK(!set_stamp_dies(0));
+    CHECK(!set_stamp_dies(RL_FP_MXCSR_ENTRY_VERSION));
+}
+
+#if !defined(__x86_64__)
 TEST(mxcsr_mode_is_x86_64_only)
 {
     CHECK_EQ(RL_FP_MXCSR, 0);
-    rl_arm64_set_fp_mxcsr(1);
+    rl_arm64_set_fp_mxcsr(RL_FP_MXCSR_ENTRY_VERSION);
     CHECK_EQ(rl_arm64_fp_mxcsr(), 0);
     CHECK_EQ(rl_arm64_host_enter(), 0u);
 }

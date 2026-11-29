@@ -154,7 +154,7 @@ fn with_the_setting_fz_flushes_until_fpcr_clears_it() {
         return;
     }
     let (stdout, stderr, prog, ninja) = build_and_run("e2e-mxcsr-on", true);
-    assert!(prog.contains("rl_arm64_set_fp_mxcsr(1);"), "{prog}");
+    assert!(prog.contains("rl_arm64_set_fp_mxcsr(2);"), "{prog}");
     assert!(ninja.contains("-DRL_FP_MXCSR_ENTRY"), "{ninja}");
     assert_eq!(stdout, EXPECTED, "{stderr}");
 }
