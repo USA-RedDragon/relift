@@ -1262,6 +1262,10 @@ typedef struct nvn_cmdset {
     /** @brief Where in the table the handle's slot is, and the command memory the set was recorded at (pool, start byte). */
     uint32_t slot;
     uint64_t pool, start, buffer;
+    /** @brief The bytes of command memory the set holds at `start`: the modeled size of its commands, no more than the
+     * memory the game gave the buffer (the model counts more bytes per command than the driver writes, and the
+     * excess would reach into the next buffer's memory and end its sets). */
+    uint64_t span;
     /** @brief Where this set sits in the list of the sets alive. */
     uint32_t livepos;
     uint32_t n;
@@ -1307,6 +1311,8 @@ void nvn_cmdset_hold(const nvn_cmdset *s);
 /** @brief Gives up one holder of s; the last frees it. NULL does nothing. */
 void nvn_cmdset_release(const nvn_cmdset *s);
 /** @brief Writes into out how the set of handle ended (who recorded over it); false when it did not end so. */
+/** @brief The bytes a recording of n commands holds in command memory of the given size after `consumed` bytes of it went to earlier recordings (0 memory: size unknown, no clamp). */
+uint64_t nvn_cmd_span(uint32_t n, uint64_t memory, uint64_t consumed);
 bool nvn_cmdset_gone_note(uint64_t handle, char *out, size_t n);
 /** @brief Writes into out the buffers and pools holding the most live sets, with their counts and start offsets. */
 void nvn_cmdset_where(char *out, size_t n);

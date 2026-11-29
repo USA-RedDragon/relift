@@ -300,3 +300,14 @@ TEST(nvn1_queue_acquire_texture_needs_a_window)
     CHECK_EQ(call(c, nvnh_nvnQueueAcquireTexture, heap, heap + 0x100, heap + 0x200, 0), RL_PENDING);
     CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
 }
+
+TEST(a_recording_holds_no_more_command_memory_than_the_game_gave_the_buffer)
+{
+    /* 21075 commands model 337200 bytes; a buffer given 0x40000 bytes holds those and no more, so its sets do not
+     * reach the next buffer's memory 0x40000 bytes on. */
+    CHECK_EQ(nvn_cmd_span(21075, 0x40000, 0), 0x40000);
+    CHECK_EQ(nvn_cmd_span(11, 0x40000, 0), 176);
+    CHECK_EQ(nvn_cmd_span(11, 0x40000, 0x3fff0), 16);
+    CHECK_EQ(nvn_cmd_span(11, 0x40000, 0x50000), 0);
+    CHECK_EQ(nvn_cmd_span(11, 0, 0), 176);
+}
