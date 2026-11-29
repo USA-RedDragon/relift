@@ -655,6 +655,10 @@ static void *make_quietly(void *arg)
 
 TEST(nvn_pipe_only_a_compile_a_draw_waits_for_after_the_warm_up_is_late)
 {
+    /* The driver's own shader disk cache keeps the late compile from an earlier run and answers the probe for it, so
+     * it is turned off before this test's process brings the device up (each test runs in its own child). */
+    setenv("__GL_SHADER_DISK_CACHE", "0", 1);
+    setenv("MESA_SHADER_CACHE_DISABLE", "true", 1);
     nvn_probes probes;
     if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
         return;
