@@ -17,6 +17,9 @@
 #include "hos.h"
 #include "services.h"
 
+#include <relift/settings.h>
+
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -27,9 +30,29 @@
 
 static bsd_net *net_of(rl_ipc_req *r) { return r->self->state; }
 
+/** @brief With OS tracing on, logs the command's return value and errno (the IPC trace shows only the IPC result). */
+static void trace_reply(const rl_ipc_req *r, int32_t ret, int32_t err)
+{
+    if (rl_cfg()->trace_os)
+        rl_log(RL_LOG_INFO, "bsd", "command %u -> ret %d, errno %d", r->cmd, ret, err);
+}
+
+/** @brief With OS tracing on, logs a command's arguments: its integers and the first bytes of its buffer. */
+static void trace_args(const rl_ipc_req *r, const uint32_t *in, size_t nin, const uint8_t *buf, size_t len)
+{
+    if (!rl_cfg()->trace_os)
+        return;
+    char hex[2 * 32 + 1] = "";
+    for (size_t i = 0; buf && i < len && i < 32; i++)
+        snprintf(hex + 2 * i, 3, "%02x", buf[i]);
+    rl_log(RL_LOG_INFO, "bsd", "command %u args %x %x %x (%zu ints), buffer of %zu bytes: %s", r->cmd, nin > 0 ? in[0] : 0,
+           nin > 1 ? in[1] : 0, nin > 2 ? in[2] : 0, nin, len, hex);
+}
+
 /** @brief Writes the common reply: i32 ret, i32 errno. */
 static rl_result reply(rl_ipc_req *r, int32_t ret, int32_t err)
 {
+    trace_reply(r, ret, err);
     int32_t *out = rl_ipc_out(r, 8);
     if (!out)
         return SF_RESULT_INVALID_HEADER;
@@ -41,6 +64,7 @@ static rl_result reply(rl_ipc_req *r, int32_t ret, int32_t err)
 /** @brief Writes a reply of ret, errno and one more u32. */
 static rl_result reply3(rl_ipc_req *r, int32_t ret, int32_t err, uint32_t extra)
 {
+    trace_reply(r, ret, err);
     int32_t *out = rl_ipc_out(r, 12);
     if (!out)
         return SF_RESULT_INVALID_HEADER;
@@ -79,6 +103,7 @@ static rl_result socket_create(rl_ipc_req *r)
     uint32_t in[3];
     if (!rl_srv_in(r, in, 12))
         return SF_RESULT_INVALID_HEADER;
+    trace_args(r, in, 3, NULL, 0);
     int32_t err;
     int32_t fd = bsd_net_socket(net_of(r), in[0], in[1], in[2], &err);
     return reply(r, fd, err);
@@ -156,6 +181,7 @@ static rl_result bind_or_connect(rl_ipc_req *r, bool connect)
     uint8_t *sa = take_in(r, 0, &len);
     if (!sa)
         return SF_RESULT_INVALID_HEADER;
+    trace_args(r, (const uint32_t *)&fd, 1, sa, len);
     int32_t err;
     int32_t ret = connect ? bsd_net_connect(net_of(r), fd, sa, len, &err) : bsd_net_bind(net_of(r), fd, sa, len, &err);
     free(sa);
@@ -322,6 +348,7 @@ static rl_result do_setsockopt(rl_ipc_req *r)
     uint8_t *val = take_in(r, 0, &len);
     if (!val)
         return SF_RESULT_INVALID_HEADER;
+    trace_args(r, in, 3, val, len);
     int32_t err;
     int32_t ret = bsd_net_setsockopt(net_of(r), (int32_t)in[0], in[1], in[2], val, len, &err);
     free(val);
