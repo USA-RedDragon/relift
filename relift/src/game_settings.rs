@@ -450,6 +450,13 @@ pub fn runtime_settings() -> Vec<Setting> {
             },
         ),
         s(
+            "user.name",
+            "Player name",
+            "The name of the console's user, which the game shows for this player, also to other players in local wireless play (up to 31 bytes). Empty: relift",
+            Value::String(String::new()),
+            SettingKind::String,
+        ),
+        s(
             "net.interface",
             "Local play network interface",
             "The host network interface (a name or one of its IPv4 addresses) local wireless play uses. Empty: the first interface that is up and has an IPv4 address that is not loopback",

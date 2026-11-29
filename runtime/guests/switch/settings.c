@@ -77,6 +77,14 @@ static const rl_setting_def g_defs[] = {
         .nchoices = 2,
     },
     {
+        .key = "user.name",
+        .type = RL_SETTING_STRING,
+        .label = "Player name",
+        .description = "The name of the console's user, which the game shows for this player, also to other players "
+                       "in local wireless play (up to 31 bytes). Empty: relift",
+        .env = "RELIFT_USER_NAME",
+    },
+    {
         .key = "net.interface",
         .type = RL_SETTING_STRING,
         .label = "Local play network interface",
