@@ -153,6 +153,10 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         (Op::Iset, _) => return Some(iset(i, f).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         (Op::Sel, _) => sel(i),
         (Op::Imnmx, _) => imnmx(i),
+        (Op::Hadd2, _) => hadd2(i),
+        (Op::Shfl, _) => shfl(i),
+        (Op::Fswzadd, _) => fswzadd(i),
+        (Op::Hsetp2, _) => hsetp2(i),
         (Op::Bfe, _) => return Some(bfe(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         (Op::Bfi, _) => return Some(bfi(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         (Op::Psetp, _) => return Some(psetp(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
@@ -1592,6 +1596,146 @@ fn imnmx(i: &Inst) -> Res {
     p.ops.push(reg(f(i, "SrcA")));
     p.ops.push(int_b(i)?);
     p.ops.push(src_pred(i));
+    Ok(p)
+}
+
+/// The SM86 swizzle of a Maxwell half-float source swizzle (F16: as is, F32 and the merge forms stop).
+fn hswz(v: u64) -> Result<relift_gpu_nv::Swz, &'static str> {
+    Ok(match v {
+        0 => relift_gpu_nv::Swz::None,
+        2 => relift_gpu_nv::Swz::H0H0,
+        3 => relift_gpu_nv::Swz::H1H1,
+        _ => return Err("half-float source read as F32"),
+    })
+}
+
+/// A half-float register source with its negation, absolute value and swizzle.
+fn hreg(n: u64, neg: bool, abs: bool, swz: u64) -> Result<Operand, &'static str> {
+    Ok(Operand::Reg(
+        n as u8,
+        RegMods {
+            neg,
+            abs,
+            swz: hswz(swz)?,
+            ..RegMods::default()
+        },
+    ))
+}
+
+/// The two halves an immediate form holds: each is a binary16 without its low 6 bits (sign, 5 exponent bits and
+/// the top 4 fraction bits, as Maxwell stores a half immediate in 10 bits).
+fn himm(i: &Inst) -> Operand {
+    Operand::F16x2((f(i, "BimmH1") << 6) as u16, (f(i, "BimmH0") << 6) as u16)
+}
+
+/// `HADD2` (register, immediate or constant second source): SM86 `HADD2` of the same halves, `.FTZ`, `.SAT`. The
+/// merge and F32 output formats and the F32 source swizzle stop.
+fn hadd2(i: &Inst) -> Res {
+    if f(i, "OFmt") != 0 {
+        return Err("HADD2 with an output other than two halves");
+    }
+    let b = match i.enc.src {
+        Src::Imm | Src::Imm32 if i.get("BimmH0").is_some() => himm(i),
+        Src::Reg => hreg(
+            f(i, "SrcB"),
+            f(i, "NegB") != 0,
+            f(i, "AbsB") != 0,
+            f(i, "BSwizzle"),
+        )?,
+        _ => return Err("HADD2 form with a 32-bit immediate or a constant"),
+    };
+    let ftz = if f(i, "Ftz") != 0 { "FTZ" } else { "" };
+    let sat = if f(i, "Sat") != 0 { "SAT" } else { "" };
+    let mut p = with(inst(i, "HADD2"), &[ftz, sat]);
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(hreg(
+        f(i, "SrcA"),
+        f(i, "NegA") != 0,
+        f(i, "AbsA") != 0,
+        f(i, "ASwizzle"),
+    )?);
+    p.ops.push(b);
+    Ok(p)
+}
+
+/// `HSETP2`: SM86 `HSETP2` with the same comparison on both halves, boolean operation, `.FTZ` and `.H_AND` (both
+/// halves must hold, the second predicate their negation).
+fn hsetp2(i: &Inst) -> Res {
+    let Some(bop) = BOOL.get(f(i, "Bop") as usize) else {
+        return Err("HSETP2 with an invalid boolean operation");
+    };
+    let (cmp, b) = match i.enc.src {
+        Src::Imm => (f(i, "FComp"), himm(i)),
+        Src::Reg => (
+            f(i, "FComp2"),
+            hreg(
+                f(i, "SrcB"),
+                f(i, "NegB") != 0,
+                f(i, "AbsB") != 0,
+                f(i, "BSwizzle"),
+            )?,
+        ),
+        _ => return Err("HSETP2 with a constant second source"),
+    };
+    let ftz = if f(i, "Ftz") != 0 { "FTZ" } else { "" };
+    let hand = if f(i, "HAnd") != 0 { "H_AND" } else { "" };
+    let mut p = with(
+        inst(i, "HSETP2"),
+        &[FCMP[cmp as usize & 15], ftz, bop, hand],
+    );
+    p.ops.push(pred(f(i, "DestPred"), false));
+    p.ops.push(pred(f(i, "DestPredInv"), false));
+    p.ops.push(hreg(
+        f(i, "SrcA"),
+        f(i, "NegA") != 0,
+        f(i, "AbsA") != 0,
+        f(i, "ASwizzle"),
+    )?);
+    p.ops.push(b);
+    p.ops.push(src_pred(i));
+    Ok(p)
+}
+
+/// `SHFL`: SM86 `SHFL.mode Pd, Rd, Ra, B, C`: the lane (or delta) B and the clamp and segment word C come from a
+/// register or from the 5 and 13 bit immediates, in the encoding both GPUs share (clamp in bits 0 to 4, segment
+/// mask in bits 8 to 12).
+fn shfl(i: &Inst) -> Res {
+    const MODE: [&str; 4] = ["IDX", "UP", "DOWN", "BFLY"];
+    let b = if f(i, "BFixShfl") != 0 {
+        Operand::Hex(f(i, "SrcBImm"))
+    } else {
+        reg(f(i, "SrcB"))
+    };
+    let c = if f(i, "CFixShfl") != 0 {
+        Operand::Hex(f(i, "SrcCImm"))
+    } else {
+        reg(f(i, "SrcC"))
+    };
+    let mut p = with(inst(i, "SHFL"), &[MODE[f(i, "ShflMode") as usize & 3]]);
+    p.ops.push(pred(f(i, "DestPred"), false));
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(reg(f(i, "SrcA")));
+    p.ops.push(b);
+    p.ops.push(c);
+    Ok(p)
+}
+
+/// `FSWZADD`: SM86 `FSWZADD` with the control byte in the instruction's fields. Maxwell's control has lane 0 in
+/// its low two bits, SM86's lane 3: the pairs are reversed. INFERRED (Ryujinx's quad order), not run on hardware.
+fn fswzadd(i: &Inst) -> Res {
+    if f(i, "WriteCC") != 0 {
+        return Err("FSWZADD that writes the condition code");
+    }
+    let m = f(i, "PnWord") as u8;
+    let rev = (m >> 6) | ((m >> 2) & 0xc) | ((m << 2) & 0x30) | (m << 6);
+    let ftz = if f(i, "Ftz") != 0 { "FTZ" } else { "" };
+    let ndv = if f(i, "Ndv") != 0 { "NDV" } else { "" };
+    let rnd = RND[f(i, "RoundMode") as usize & 3];
+    let mut p = with(inst(i, "FSWZADD"), &[ftz, ndv, rnd]);
+    p.fields.swizzle = rev;
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(reg(f(i, "SrcA")));
+    p.ops.push(reg(f(i, "SrcB")));
     Ok(p)
 }
 

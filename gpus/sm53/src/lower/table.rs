@@ -286,6 +286,33 @@ pub fn row(op: Op, src: Src) -> Row {
                        extended modes (XMode) and the condition code stop. Operands equal envydis on \
                        every census word",
         },
+        (Op::Hadd2, _) => Row::Exact {
+            to: "HADD2",
+            evidence: "Ryujinx's Hadd2 adds the two binary16 halves of the sources (negation, absolute value and \
+                       a half swizzle on each, an immediate holding each half without its low 6 bits) with \
+                       .FTZ and .SAT, as the SM86 translator's HADD2 (its known answers). The merge and F32 \
+                       output formats, an F32 source swizzle, the 32-bit immediate and the constant forms stop",
+        },
+        (Op::Hsetp2, _) => Row::Exact {
+            to: "HSETP2",
+            evidence: "Ryujinx's Hsetp2 compares each half with the form's test, combines each result with the \
+                       source predicate by AND, OR or XOR, and with .H_AND takes both halves together (the \
+                       second predicate their negation), as the SM86 translator's HSETP2. The constant form and \
+                       an F32 swizzle stop",
+        },
+        (Op::Shfl, _) => Row::Exact {
+            to: "SHFL",
+            evidence: "Ryujinx's Shfl takes the lane or delta from B and the clamp (bits 0 to 4) and segment \
+                       mask (bits 8 to 12) from C, in the PTX encoding SM86 shares, with the in-range \
+                       predicate: the SM86 translator's SHFL (its known answers) reads the same operands",
+        },
+        (Op::Fswzadd, _) => Row::Exact {
+            to: "FSWZADD",
+            evidence: "Ryujinx's Fswzadd adds the operands with a per-lane control of the quad: the SM86 \
+                       translator's FSWZADD does the same with the lanes' order reversed in the control byte, \
+                       which the lowering reverses. INFERRED for the order, not run on hardware; the condition \
+                       code stops",
+        },
         (Op::Bfe, _) => Row::Pseudo {
             name: "BFE",
             evidence: "SM86 has no BFE (it has SGXT and BMSK): a translator pseudo-instruction of Ryujinx's \
