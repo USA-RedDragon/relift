@@ -7183,6 +7183,13 @@ static int copy_texture_to_buffer(replay *r, const nvn_cmd *e)
     uint32_t align = src->aspect == VK_IMAGE_ASPECT_COLOR_BIT ? bpb : 4;
     if (nvn_guest_buffer(at, p.span, &pool, &off) && off % align == 0 && p.row_bytes % bpb == 0 &&
         p.image_bytes % p.row_bytes == 0) {
+        /* A mirror takes the CPU's writes, and a new one its first upload, before the device writes it, as before a
+         * draw: else a pool made since the last sync took the copy over device bytes never uploaded, its pages dirty
+         * with no shadow, and the readback kept the guest's bytes whole, dropping the copy. */
+        if (nvn_mirror_buffer(pool) && !nvn_mirror_sync(r, false))
+            return nvn_vk_stop(r, "the host device failed to bring a memory pool up to date for "
+                                  "nvnCommandBufferCopyTextureToBuffer: %s",
+                               nvn_mirror_failure());
         bic.bufferOffset = off;
         bic.bufferRowLength = p.row_texels;
         bic.bufferImageHeight = p.image_rows;
