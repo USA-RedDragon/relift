@@ -9588,6 +9588,21 @@ static void present_rate(uint64_t total)
         batches0 = batches;
         bytes0 = bytes;
     }
+    {
+        uint64_t merged, both, kept, shadow;
+        static uint64_t merged0, both0, kept0;
+        nvn_mirror_merge_stats(&merged, &both, &kept, &shadow);
+        if (merged != merged0 || kept != kept0)
+            rl_log(RL_LOG_INFO, "nvn",
+                   "per present: mirror readbacks met guest CPU writes: %.1f pieces merged by byte (%.1f bytes both "
+                   "wrote, the guest's kept), %.1f pieces kept whole without a base (inexact: the device's bytes "
+                   "dropped); shadow %.1f KiB",
+                   (double)(merged - merged0) / frames, (double)(both - both0) / frames, (double)(kept - kept0) / frames,
+                   (double)shadow / 1024);
+        merged0 = merged;
+        both0 = both;
+        kept0 = kept;
+    }
     nvn_pool_use_report(frames);
     nvn_capture_stats_report(frames);
     nvn_capture_report(frames);
