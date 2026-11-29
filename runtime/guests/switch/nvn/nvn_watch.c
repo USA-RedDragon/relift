@@ -23,6 +23,8 @@
 #define F_MIRROR 4u
 #define F_DIRTY 8u
 #define F_FRESH 16u
+/** @brief A page whose guest CPU writes must be seen one by one (nvn_watch_start_exact): a fault elsewhere in its group leaves it armed. */
+#define F_EXACT 32u
 
 typedef struct chunk {
     uint64_t stamp[CHUNK_PAGES];
@@ -68,7 +70,8 @@ static bool fault_hook(const rl_fault *f)
     bool open[GROUP_PAGES];
     for (uint32_t k = lo; k < hi; k++) {
         open[k - lo] = k == i;
-        if (!(__atomic_load_n(&ck->flags[k], __ATOMIC_ACQUIRE) & F_ON))
+        uint8_t fk = __atomic_load_n(&ck->flags[k], __ATOMIC_ACQUIRE);
+        if (!(fk & F_ON) || (k != i && (fk & F_EXACT)))
             continue;
         __atomic_store_n(&ck->stamp[k], stamp, __ATOMIC_RELEASE);
         if (__atomic_load_n(&ck->flags[k], __ATOMIC_ACQUIRE) & F_MIRROR) {
@@ -126,7 +129,13 @@ static chunk *chunk_for(uint64_t c)
     return ck;
 }
 
-bool nvn_watch_start(nvn_watch *w, uint64_t addr, uint64_t size)
+static bool watch_start(nvn_watch *w, uint64_t addr, uint64_t size, uint8_t extra);
+
+bool nvn_watch_start(nvn_watch *w, uint64_t addr, uint64_t size) { return watch_start(w, addr, size, 0); }
+
+bool nvn_watch_start_exact(nvn_watch *w, uint64_t addr, uint64_t size) { return watch_start(w, addr, size, F_EXACT); }
+
+static bool watch_start(nvn_watch *w, uint64_t addr, uint64_t size, uint8_t extra)
 {
     w->on = false;
     if (!ready())
@@ -145,7 +154,7 @@ bool nvn_watch_start(nvn_watch *w, uint64_t addr, uint64_t size)
         chunk *ck = chunk_for(p / CHUNK_PAGES);
         if (!ck)
             return false;
-        __atomic_or_fetch(&ck->flags[p % CHUNK_PAGES], F_EVER | F_ON, __ATOMIC_RELEASE);
+        __atomic_or_fetch(&ck->flags[p % CHUNK_PAGES], (uint8_t)(F_EVER | F_ON | extra), __ATOMIC_RELEASE);
     }
     if (rl_vm_host_watch(vm, first * hp, (end - first) * hp, true) != 0)
         return false;
@@ -154,6 +163,7 @@ bool nvn_watch_start(nvn_watch *w, uint64_t addr, uint64_t size)
     w->stamp = stamp;
     w->map_gen = map_gen;
     w->on = true;
+    w->exact = extra != 0;
     __atomic_add_fetch(&g_starts, 1, __ATOMIC_RELAXED);
     return true;
 }
@@ -165,15 +175,24 @@ void nvn_watch_release(uint64_t addr, uint64_t size)
     rl_vm *vm = &hos.vm;
     uint64_t hp = vm->host_page, first = addr / hp, end = (addr + size + hp - 1) / hp;
     uint64_t stamp = __atomic_add_fetch(&g_stamp, 1, __ATOMIC_ACQ_REL);
+    uint64_t run = 0, n = 0;
     for (uint64_t p = first; p < end && p / CHUNK_PAGES < g_nchunks; p++) {
         chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
         uint32_t i = (uint32_t)(p % CHUNK_PAGES);
-        if (!ck || !(__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_ON))
+        if (!ck || !(__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_ON)) {
+            if (n)
+                rl_vm_host_access(vm, run * hp, n * hp, true);
+            n = 0;
             continue;
+        }
         __atomic_store_n(&ck->stamp[i], stamp, __ATOMIC_RELEASE);
         __atomic_and_fetch(&ck->flags[i], (uint8_t)~F_ON, __ATOMIC_RELEASE);
-        rl_vm_host_access(vm, p * hp, hp, true);
+        if (!n)
+            run = p;
+        n++;
     }
+    if (n)
+        rl_vm_host_access(vm, run * hp, n * hp, true);
 }
 
 uint64_t nvn_watch_stamp(void)
@@ -242,6 +261,22 @@ bool nvn_watch_cpu_after(uint64_t addr, uint64_t size, uint64_t since)
             return true;
     }
     return false;
+}
+
+void nvn_watch_cpu_pages(uint64_t addr, uint64_t size, uint64_t since, uint64_t *pages, uint64_t *written)
+{
+    *pages = *written = 0;
+    uint64_t hp = hos.vm.host_page;
+    if (!g_ready || !hp)
+        return;
+    uint64_t first = (addr + hp - 1) / hp, end = (addr + size) / hp;
+    if (end > g_nchunks * CHUNK_PAGES)
+        end = g_nchunks * CHUNK_PAGES;
+    for (uint64_t p = first; p < end; p++) {
+        chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
+        (*pages)++;
+        *written += ck && __atomic_load_n(&ck->cpu[p % CHUNK_PAGES], __ATOMIC_ACQUIRE) > since;
+    }
 }
 
 void nvn_watch_stats(uint64_t *faults, uint64_t *starts)
