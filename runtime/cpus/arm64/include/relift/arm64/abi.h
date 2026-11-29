@@ -289,11 +289,33 @@ static inline uint64_t rl_ldapr(const uint8_t *mem, uint64_t a, unsigned size)
  * @brief Generation counters of the exclusive monitors, one per hashed 16-byte granule. A successful exclusive
  * store bumps its counter, so a store-exclusive fails when another exclusive store succeeded on the granule
  * since the load-exclusive, as the architecture's global monitor does, even if the value has returned to what
- * the load saw (the ABA case a value compare alone passes). Plain stores do not bump it.
+ * the load saw (the ABA case a value compare alone passes). Plain stores do not bump it. A store-exclusive holds the slot lock (bit 0) from its generation check to the end of its swap.
  */
 RL_RUNTIME_API extern uint32_t rl_excl_gen[RL_EXCL_GENS];
 
-/** @brief The generation counter of the granule holding guest address a. */
+/**
+ * @brief Dev counters of the exclusive monitor (`-DRL_EXCL_STATS`; off in every shipped build): [0] store-exclusive
+ * attempts, [1] failed for no monitor or another address, [2] failed on the generation, [3] failed on the value,
+ * [4] succeeded. rl_excl_stats_tick prints them to stderr every 2^22 attempts.
+ */
+#ifdef RL_EXCL_STATS
+RL_RUNTIME_API extern uint64_t rl_excl_stats[8];
+RL_RUNTIME_API void rl_excl_stats_tick(void);
+#define RL_EXCL_COUNT(i) (void)__atomic_fetch_add(&rl_excl_stats[(i)], 1u, __ATOMIC_RELAXED)
+#else
+#define RL_EXCL_COUNT(i) ((void)0)
+#endif
+
+/** @brief Test hook: runs inside a store-exclusive, after its generation check and before its compare-and-swap. */
+#ifndef RL_EXCL_WINDOW_HOOK
+#define RL_EXCL_WINDOW_HOOK() ((void)0)
+#endif
+
+/**
+ * @brief The generation counter of the granule holding guest address a. Bit 0 is a lock that a store-exclusive
+ * holds from its generation check to the end of its compare-and-swap, so no other store-exclusive to the granule
+ * (or to one that hashes with it) runs in between; the generation proper is the rest, which moves in steps of 2.
+ */
 static inline uint32_t *rl_excl_slot(uint64_t a) { return &rl_excl_gen[(a >> 4) & (RL_EXCL_GENS - 1u)]; }
 
 /**
@@ -306,7 +328,7 @@ static inline void rl_excl_bump(uint64_t a)
 {
 #ifndef RL_EXCL_VALUE_ONLY
     uint32_t *g = rl_excl_slot(a);
-    __atomic_store_n(g, __atomic_load_n(g, __ATOMIC_RELAXED) + 1u, __ATOMIC_RELEASE);
+    __atomic_store_n(g, __atomic_load_n(g, __ATOMIC_RELAXED) + 2u, __ATOMIC_RELEASE);
 #else
     (void)a;
 #endif
@@ -320,11 +342,33 @@ static inline void rl_excl_bump(uint64_t a)
 static inline uint32_t rl_excl_gen_of(uint64_t a)
 {
 #ifndef RL_EXCL_VALUE_ONLY
-    return __atomic_load_n(rl_excl_slot(a), __ATOMIC_SEQ_CST);
+    return __atomic_load_n(rl_excl_slot(a), __ATOMIC_SEQ_CST) & ~1u;
 #else
     (void)a;
     return 0;
 #endif
+}
+
+/**
+ * @brief Takes the lock of the granule of guest address a and returns the generation it holds. A store-exclusive
+ * calls it before it compares generations, so a store-exclusive to the same granule that succeeded since the
+ * load-exclusive is seen, and none can start between the check and the swap (the window in which a pop, a reuse
+ * and a push back of the same node by other threads passed the value compare).
+ */
+static inline uint32_t rl_excl_lock(uint64_t a)
+{
+    uint32_t *g = rl_excl_slot(a);
+    for (;;) {
+        uint32_t v = __atomic_load_n(g, __ATOMIC_RELAXED);
+        if (!(v & 1u) && __atomic_compare_exchange_n(g, &v, v | 1u, 1, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
+            return v;
+    }
+}
+
+/** @brief Gives the granule's lock back, with the generation at gen (the value rl_excl_lock returned) or one step on. */
+static inline void rl_excl_unlock(uint64_t a, uint32_t gen, int wrote)
+{
+    __atomic_store_n(rl_excl_slot(a), gen + (wrote ? 2u : 0u), __ATOMIC_RELEASE);
 }
 
 /** @brief STLR/STLRB/STLRH: sequentially consistent store of size bytes (1, 2, 4, 8) at a naturally aligned address. */
@@ -393,8 +437,24 @@ static inline uint32_t rl_stx(rl_excl *m, uint8_t *mem, uint64_t a, unsigned siz
     uint32_t held = m->size == size && m->addr == a;
     uint64_t e = m->lo;
     m->size = 0;
-    if (!held || rl_excl_gen_of(a) != m->gen)
+    RL_EXCL_COUNT(0);
+#ifdef RL_EXCL_STATS
+    if (!(rl_excl_stats[0] & 0x3fffffu))
+        rl_excl_stats_tick();
+#endif
+    if (!held) {
+        RL_EXCL_COUNT(1);
         return 1;
+    }
+#ifndef RL_EXCL_VALUE_ONLY
+    uint32_t gen = rl_excl_lock(a);
+    if (gen != m->gen) {
+        rl_excl_unlock(a, gen, 0);
+        RL_EXCL_COUNT(2);
+        return 1;
+    }
+    RL_EXCL_WINDOW_HOOK();
+#endif
     int ok;
     switch (size) {
     case 1: { uint8_t x = (uint8_t)e; ok = __atomic_compare_exchange_n((uint8_t *)p, &x, (uint8_t)v, 0, o, __ATOMIC_RELAXED); break; }
@@ -402,8 +462,10 @@ static inline uint32_t rl_stx(rl_excl *m, uint8_t *mem, uint64_t a, unsigned siz
     case 4: { uint32_t x = (uint32_t)e; ok = __atomic_compare_exchange_n((uint32_t *)p, &x, (uint32_t)v, 0, o, __ATOMIC_RELAXED); break; }
     default: ok = __atomic_compare_exchange_n((uint64_t *)p, &e, v, 0, o, __ATOMIC_RELAXED); break;
     }
-    if (ok)
-        rl_excl_bump(a);
+#ifndef RL_EXCL_VALUE_ONLY
+    rl_excl_unlock(a, gen, ok);
+#endif
+    RL_EXCL_COUNT(ok ? 4 : 3);
     return !ok;
 }
 
@@ -431,11 +493,20 @@ static inline uint32_t rl_stxp64(rl_excl *m, uint8_t *mem, uint64_t a, uint64_t 
     uint32_t held = m->size == 16 && m->addr == a;
     rl_u128 e = ((rl_u128)m->hi << 64) | m->lo;
     m->size = 0;
-    if (!held || rl_excl_gen_of(a) != m->gen)
+    if (!held)
         return 1;
+#ifndef RL_EXCL_VALUE_ONLY
+    uint32_t gen = rl_excl_lock(a);
+    if (gen != m->gen) {
+        rl_excl_unlock(a, gen, 0);
+        return 1;
+    }
+    RL_EXCL_WINDOW_HOOK();
+#endif
     int ok = __atomic_compare_exchange_n(p, &e, ((rl_u128)hi << 64) | lo, 0, o, __ATOMIC_RELAXED);
-    if (ok)
-        rl_excl_bump(a);
+#ifndef RL_EXCL_VALUE_ONLY
+    rl_excl_unlock(a, gen, ok);
+#endif
     return !ok;
 }
 
