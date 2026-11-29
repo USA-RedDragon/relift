@@ -84,8 +84,8 @@ uint32_t rl_gpumem_mark(const char *label);
 void rl_gpumem_time(const char *label, uint32_t rec, double ns);
 /** @brief Adds n (bytes or events) to a counter. */
 void rl_gpumem_count(rl_gpumem_count_kind kind, uint64_t n);
-/** @brief The CPU wrote pages 4 KiB pages of the pool with key since the last call. */
-void rl_gpumem_cpu_pages(uint64_t key, uint64_t pages);
+/** @brief The CPU wrote pages 4 KiB pages of the pool with key (named and placed as rl_gpumem_bind does) since the last call. */
+void rl_gpumem_cpu_pages(uint64_t key, const char *name, rl_gpumem_where where, uint64_t size, uint64_t pages);
 /**
  * @brief Writes the report of the frames presents since the last one to sink (the top intervals with their bindings,
  * the per-present split and the per-pool table) and clears it. Does nothing when the report is off.

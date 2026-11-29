@@ -19,6 +19,8 @@
 #define LABELS 1024u
 #define LABEL_LEN 64u
 #define TOP 12u
+/** @brief Pools the per-pool table lists, by bytes the GPU binds. */
+#define TOP_POOLS 16u
 
 typedef struct bind {
     uint32_t pool; /* index into pools */
@@ -282,12 +284,12 @@ void rl_gpumem_count(rl_gpumem_count_kind kind, uint64_t n)
     pthread_mutex_unlock(&gm.lock);
 }
 
-void rl_gpumem_cpu_pages(uint64_t key, uint64_t pages)
+void rl_gpumem_cpu_pages(uint64_t key, const char *name, rl_gpumem_where where, uint64_t size, uint64_t pages)
 {
     if (!pages || !rl_gpumem_on())
         return;
     pthread_mutex_lock(&gm.lock);
-    uint32_t p = pool_at(key, NULL, RL_GPUMEM_HOST, 0);
+    uint32_t p = pool_at(key, name, where, size);
     gm.pools[p].cpu_pages += pages;
     pthread_mutex_unlock(&gm.lock);
 }
@@ -367,10 +369,19 @@ void rl_gpumem_report(double frames, rl_gpumem_sink sink, void *ctx)
         }
         l->ns = -l->ns;
     }
-    for (uint32_t i = 0; i < gm.npools; i++) {
-        pool *p = &gm.pools[i];
-        if (!p->reads && !p->writes && !p->cpu_pages)
-            continue;
+    bool shown[POOLS] = { false };
+    for (uint32_t k = 0; k < TOP_POOLS; k++) {
+        uint32_t i = POOLS;
+        for (uint32_t j = 0; j < gm.npools; j++) {
+            const pool *q = &gm.pools[j];
+            if (!shown[j] && (q->reads || q->writes) &&
+                (i == POOLS || q->read_bytes + q->write_bytes > gm.pools[i].read_bytes + gm.pools[i].write_bytes))
+                i = j;
+        }
+        if (i == POOLS)
+            break;
+        shown[i] = true;
+        const pool *p = &gm.pools[i];
         size_text(p->read_bytes, a, sizeof a);
         size_text(p->write_bytes, b, sizeof b);
         snprintf(line, sizeof line,
@@ -379,8 +390,21 @@ void rl_gpumem_report(double frames, rl_gpumem_sink sink, void *ctx)
                  p->name, rl_gpumem_where_name(p->where), (double)p->reads / frames, a, (double)p->writes / frames, b,
                  (double)p->cpu_pages / frames);
         sink(ctx, line);
-        p->reads = p->writes = p->read_bytes = p->write_bytes = p->cpu_pages = 0;
     }
+    uint64_t other_pools = 0, other_pages = 0;
+    for (uint32_t j = 0; j < gm.npools; j++) {
+        if (!shown[j] && (gm.pools[j].reads || gm.pools[j].writes || gm.pools[j].cpu_pages)) {
+            other_pools++;
+            other_pages += gm.pools[j].cpu_pages;
+        }
+    }
+    if (other_pools) {
+        snprintf(line, sizeof line, "GPU memory pools not listed: %llu pools, CPU pages written %.1f per present",
+                 (unsigned long long)other_pools, (double)other_pages / frames);
+        sink(ctx, line);
+    }
+    for (uint32_t j = 0; j < gm.npools; j++)
+        gm.pools[j].reads = gm.pools[j].writes = gm.pools[j].read_bytes = gm.pools[j].write_bytes = gm.pools[j].cpu_pages = 0;
     gm.nlabels = 0;
     memset(gm.counts, 0, sizeof gm.counts);
     memset(gm.cls_ns, 0, sizeof gm.cls_ns);

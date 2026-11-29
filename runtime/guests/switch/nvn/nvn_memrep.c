@@ -38,7 +38,9 @@ void nvn_memrep_cpu_run(uint64_t guest, uint64_t size)
             continue;
         }
         uint64_t end = memory + psize < guest + size ? memory + psize : guest + size;
-        rl_gpumem_cpu_pages(memory, (end - at + 4095) / 4096);
+        char name[48];
+        snprintf(name, sizeof name, "pool 0x%llx", (unsigned long long)memory);
+        rl_gpumem_cpu_pages(memory, name, (rl_gpumem_where)where, psize, (end - at + 4095) / 4096);
         at = end;
     }
 }
