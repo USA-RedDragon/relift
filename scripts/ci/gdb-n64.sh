@@ -28,7 +28,7 @@ work=${GDB_N64_WORK:-$CI_WORK/gdb-n64}
 rm -rf "$work"
 mkdir -p "$work/proj"
 
-(cd "$root" && cargo run -q -p relift-n64-formats --example synth_loop -- "$work/loop.z64") ||
+(cd "$root" && cargo run -q -p relift-n64-formats --example synth_loop >"$work/loop.z64") ||
   { echo "gdb-n64: making the cart failed"; exit 1; }
 
 (cd "$work/proj" && "$relift" import "$work/loop.z64" --cache-dir "$work/cache" >import.log 2>&1 &&

@@ -1,8 +1,9 @@
 //! Writes a synthetic cartridge whose ARM9 counts r0 and stores it to 0x02200000 in a loop and whose ARM7 halts itself, for
-//! scripts/ci/gdb-nds.sh: `cargo run -p relift-nds-formats --example synth_loop -- <out.nds>`.
+//! scripts/ci/gdb-nds.sh: `cargo run -q -p relift-nds-formats --example synth_loop > <out.nds>`.
 
 use relift_nds_formats::checksum::crc16;
 use relift_nds_formats::synth::{self, Spec, StaticSpec};
+use std::io::Write;
 
 /// `mov r0, #0; mov r1, #0x02200000; loop: add r0, r0, #1; str r0, [r1]; b loop`.
 const ARM9_LOOP: [u32; 5] = [
@@ -28,7 +29,6 @@ fn patch(rom: &mut [u8], at: usize, words: &[u32]) {
 }
 
 fn main() {
-    let out = std::env::args().nth(1).expect("an output path");
     let spec = Spec {
         title: "GDBNDS".to_owned(),
         arm9: StaticSpec {
@@ -60,5 +60,7 @@ fn main() {
     let secure = crc16(&rom[arm9_off..0x8000]);
     rom[0x6C..0x6E].copy_from_slice(&secure.to_le_bytes());
     synth::fix_crcs(&mut rom);
-    std::fs::write(out, rom).expect("the output is writable");
+    std::io::stdout()
+        .write_all(&rom)
+        .expect("stdout is writable");
 }
