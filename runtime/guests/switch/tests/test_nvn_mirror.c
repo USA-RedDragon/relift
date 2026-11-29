@@ -3688,3 +3688,126 @@ TEST(nvn_mirror_on_demand_an_unmap_of_a_pending_page_drops_its_piece_without_a_f
     CHECK(od_clean(&k1));
     od_end();
 }
+
+/**
+ * @brief Records into the command buffer at cb (memory at cmd), as lifted code calls them: a ClearTexture of tex's
+ * region at region to the color at color when dst is 0, else a CopyTextureToBuffer of the region to GPU address dst
+ * (tight rows); then replays it.
+ */
+static void texture_op(rl_ctx *c, uint64_t cb, uint64_t cmd, uint64_t queue, uint64_t tex, uint64_t region,
+                       uint64_t color, uint64_t dst)
+{
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, cb, cmd, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, cb, cmd, 0, 0x4000), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    if (dst) {
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferSetCopyRowStride, cb, 0, 0, 0), RET);
+        c->x[4] = dst;
+        c->x[5] = 0;
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferCopyTextureToBuffer, cb, tex, 0, region), RET);
+    } else {
+        c->x[4] = color;
+        c->x[5] = 0xf;
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferClearTexture, cb, tex, 0, region), RET);
+    }
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    const nvn_cmdset *s = nvn_cmdset_of(c->x[0]);
+    CHECK(s != NULL);
+    if (s) {
+        CHECK_EQ(nvn_vk_run(c, t_mem(), queue, s), RL_OK);
+        CHECK(nvn_vk_settle());
+    }
+}
+
+/**
+ * @brief A pool made after the last sync (no draw or dispatch since) whose first GPU work is a CopyTextureToBuffer
+ * into it: the copy's rows reach guest memory, the bytes around them keep the guest's, and no readback piece is kept
+ * whole or counted as a dropped device write. od: with on-demand landing.
+ */
+static void copy_into_a_pool_made_since_the_last_sync(bool od)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up) {
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    nvn_mirror_on_demand_force(od);
+    nvn_mirror_check_force(1, 0);
+    uint64_t heap = t_heap(c, 0x400000), hp = hos.vm.host_page;
+    uint8_t *m = t_mem();
+    uint64_t at = (heap + 0x40000 + 16 * hp - 1) / (16 * hp) * (16 * hp), dat = at + 16 * hp;
+    uint64_t tpool = heap + 0x100, dpool = heap + 0x180, tex = heap + 0x3000, region = heap + 0x600;
+    uint64_t color = heap + 0x680, cb = heap + 0x400, cmd = heap + 0x8000, queue = heap + 0x800;
+    CHECK(nvn_pool_make(tpool, at, 16 * hp, 0));
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 16, .height = 8, .depth = 1, .levels = 1,
+                       .swizzle = { 2, 3, 4, 5 }, .pool = tpool, .offset = 0 };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    nvn_region rg = { 0, 0, 0, 16, 8, 1 };
+    memcpy(m + region, &rg, sizeof rg);
+    const float rgba[4] = { 1.0f, 0.0f, 0.0f, 1.0f };
+    memcpy(m + color, rgba, sizeof rgba);
+    texture_op(c, cb, cmd, queue, tex, region, color, 0);
+    /* the guest's bytes under the new pool, then the pool: no sync runs between it and the copy */
+    memset(m + dat, 0xee, 4 * hp);
+    CHECK(nvn_pool_make(dpool, dat, 4 * hp, 0));
+    uint64_t gpu = nvn_pool_gpu(dpool);
+    nvn_mirror_check k0, k1;
+    nvn_mirror_check_take(&k0);
+    texture_op(c, cb, cmd, queue, tex, region, 0, gpu + 0x100);
+    static const uint8_t red[4] = { 0xff, 0x00, 0x00, 0xff };
+    uint32_t wrong = 0;
+    for (uint32_t i = 0; i < 16 * 8 * 4; i++)
+        wrong += m[dat + 0x100 + i] != red[i % 4];
+    CHECK_EQ(wrong, 0u);
+    CHECK_EQ(m[dat + 0xff], 0xeeu);
+    CHECK_EQ(m[dat + 0x100 + 16 * 8 * 4], 0xeeu);
+    CHECK_EQ(m[dat + 3 * hp], 0xeeu);
+    nvn_mirror_check_take(&k1);
+    CHECK_EQ(k1.kept - k0.kept, 0u);
+    CHECK_EQ(k1.dropped_gpu - k0.dropped_gpu, 0u);
+    CHECK_EQ(k1.stale_bind - k0.stale_bind, 0u);
+    nvn_mirror_check_force(-1, 0);
+    nvn_mirror_on_demand_force(-1);
+    rl_settings_set("nvn.memory", "auto");
+}
+
+TEST(nvn_mirror_a_texture_copy_into_a_pool_made_since_the_last_sync_reaches_the_guest)
+{
+    copy_into_a_pool_made_since_the_last_sync(false);
+}
+
+TEST(nvn_mirror_on_demand_a_texture_copy_into_a_pool_made_since_the_last_sync_reaches_the_guest)
+{
+    copy_into_a_pool_made_since_the_last_sync(true);
+}
+
+/*
+ * On demand, a pending piece with no base keeps the guest's bytes when it lands: the memory check counts it as a
+ * dropped device write, as the eager landing does, and names it in its first violation.
+ */
+TEST(nvn_mirror_on_demand_mem_check_counts_a_piece_kept_whole_as_a_dropped_write)
+{
+    od_env e;
+    od_boot(&e);
+    if (!e.up) {
+        od_end();
+        return;
+    }
+    nvn_mirror_check_force(1, NVN_CHECK_FORCE_NO_BASE);
+    nvn_mirror_check k0, k1;
+    nvn_mirror_check_take(&k0);
+    uint64_t p8 = e.at + 8 * e.hp;
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64));
+    CHECK(nvn_track_pend_any(p8, 4));
+    /* the read lands the piece: kept whole, the guest's zeros stay */
+    CHECK_EQ(rl_ld32(e.m, p8 + 4 * 5), 0u);
+    nvn_mirror_check_take(&k1);
+    CHECK_EQ(k1.kept - k0.kept, 1u);
+    CHECK_EQ(k1.dropped_gpu - k0.dropped_gpu, 1u);
+    CHECK(strstr(nvn_mirror_check_first(), "dropped") != NULL);
+    od_end();
+}

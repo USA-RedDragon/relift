@@ -42,7 +42,10 @@
  * Every dirty unit of a mirror the tracker covers has a shadow, so a piece with no base is only one of a dirty page
  * the tracker dirtied without a fault or a release (a map change under the pool, a write of the layer's own that a
  * guest write raced, or no room for the bases): it keeps the guest's bytes whole and is counted and logged, and the
- * count stays 0 otherwise. Two cases remain where the merge cannot know the guest's intent: a CPU store of a byte's
+ * count stays 0 otherwise. A new mirror's pages are dirty with no shadow until its first upload, so every command
+ * that writes a mirror on the device is recorded after a sync (nvn_mirror_sync: a draw's or dispatch's stage, a
+ * texture write-back, a texture copy into a pool); a copy recorded before it wrote over bytes never uploaded, and the
+ * readback dropped it whole. Two cases remain where the merge cannot know the guest's intent: a CPU store of a byte's
  * old value where the device changed it (taken as no write), and a CPU store racing the merge's own store to the same
  * byte. Both are CPU writes unsynchronized with the GPU work that writes the same bytes, whose result depends on the
  * order the two land in on the console too, so either outcome is one the console can give: they are not errors of
@@ -230,6 +233,11 @@ static struct {
     int rec_bank;
     /** @brief The counts of nvn_mirror_check (atomics: the landing adds to them in the fault hook). */
     nvn_mirror_check chk;
+    /**
+     * @brief On demand: pieces kept whole without a base as they landed in the fault hook, which cannot log, and the
+     * guest address of the first; od_counted of them are counted as violations so far (nvn_mirror_check_take).
+     */
+    uint64_t od_dropped, od_dropped_at, od_counted;
     /** @brief The write stamp when the last sync began collecting (a page dirty since before it was missed). */
     uint64_t sync_stamp;
     /**
@@ -409,12 +417,21 @@ static void land_unit(nvn_track_shadow *s, uint64_t u, uint8_t *dst, int cause)
     const uint8_t *gpu = b->rb.map + p->rb, *base = b->base + p->rb;
     uint8_t *d = dst + p->in;
     uint64_t n = p->len;
-    if (p->kind == BASE_WHOLE)
+    uint8_t k = p->kind;
+    if (k != BASE_WHOLE && (__atomic_load_n(&mi.force, __ATOMIC_ACQUIRE) & NVN_CHECK_FORCE_NO_BASE))
+        k = BASE_NONE;
+    if (k == BASE_WHOLE) {
         memcpy(d, gpu, n);
-    else if (p->kind == BASE_NONE)
-        __atomic_add_fetch(&mi.stat_kept, 1, __ATOMIC_RELAXED);
-    else
+    } else if (k == BASE_NONE) {
+        /* counted as the eager landing counts it (land_piece): only when the device's bytes differ */
+        if (memcmp(d, gpu, n)) {
+            __atomic_add_fetch(&mi.stat_kept, 1, __ATOMIC_RELAXED);
+            if (__atomic_add_fetch(&mi.od_dropped, 1, __ATOMIC_ACQ_REL) == 1)
+                __atomic_store_n(&mi.od_dropped_at, m->guest + u * PAGE + p->in, __ATOMIC_RELEASE);
+        }
+    } else {
         merge_bytes(d, gpu, base, n);
+    }
     if (p->chained) {
         memcpy(mi.banks[p->next_bank].base + p->next_rb, dst + p->next_in, p->next_len);
         p->chained = false;
@@ -1479,8 +1496,9 @@ static void land_piece(uint8_t *dst, const uint8_t *gpu, const uint8_t *base, ui
         k = BASE_NONE;
     bool keep_whole = k == BASE_NONE || (k == BASE_CLEAN && nvn_track_cpu_since(guest, n, mi.rec_stamp));
     if (keep_whole) {
-        /* The tracker's hook copies every page before its first write, so this is a page dirtied otherwise (a map
-         * change, a raced write of the layer's own) or no room for the bases: it should not happen. */
+        /* The tracker's hook copies every page before its first write, and device writes into a mirror follow a
+         * sync, so this is a page dirtied otherwise (a map change, a raced write of the layer's own) or no room for
+         * the bases: it should not happen. */
         mi.stat_kept++;
         if (check_mode())
             violation(&mi.chk.dropped_gpu, "a readback piece whose device bytes were dropped (no base to merge with)",
@@ -1807,6 +1825,15 @@ void nvn_mirror_check_take(nvn_mirror_check *out)
     }
     for (uint64_t n = nvn_track_pend_map_unlanded(); mi.chk.stale_map < n;)
         violation(&mi.chk.stale_map, "a map or permission change over a pending page that left it pending", 0);
+    /* as the eager landing: a piece kept whole while the check was off is not counted */
+    uint64_t dropped = __atomic_load_n(&mi.od_dropped, __ATOMIC_ACQUIRE);
+    if (!check_mode())
+        mi.od_counted = dropped;
+    while (mi.od_counted < dropped) {
+        mi.od_counted++;
+        violation(&mi.chk.dropped_gpu, "a readback piece whose device bytes were dropped (no base to merge with)",
+                  __atomic_load_n(&mi.od_dropped_at, __ATOMIC_ACQUIRE));
+    }
     mi.chk.inplace = nvn_track_pend_inplace();
     mi.chk.kept = __atomic_load_n(&mi.stat_kept, __ATOMIC_RELAXED);
     *out = mi.chk;
