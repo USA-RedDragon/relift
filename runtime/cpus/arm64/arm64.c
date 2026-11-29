@@ -324,3 +324,5 @@ int rl_undefined(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn)
     return rl_guest_stop_at(c, "undefined instruction", pc, "undefined instruction 0x%08x (%s) at guest pc 0x%llx",
                             insn, rl_arm64_insn_kind(insn, kind, sizeof kind), (unsigned long long)pc);
 }
+
+uint32_t rl_excl_gen[RL_EXCL_GENS];

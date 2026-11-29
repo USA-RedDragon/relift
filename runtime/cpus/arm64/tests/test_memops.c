@@ -175,3 +175,86 @@ TEST(memmove_is_seen_by_the_exclusive_monitor_as_a_plain_store)
     CHECK_EQ(rl_stx(&m, g_mem, 0x800, 8, 5, RL_ORD_PLAIN), 0);
     CHECK_EQ(rl_ld64(g_mem, 0x800), 5);
 }
+
+TEST(a_store_exclusive_fails_after_another_exclusive_store_returned_the_value)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    rl_excl a = { 0 }, b = { 0 };
+    uint64_t v = rl_ldx(&a, g_mem, 0x800, 8, RL_ORD_SC);
+    /* Another thread pops (v -> 7) and pushes back (7 -> v) with exclusive pairs: the value is v again. */
+    rl_ldx(&b, g_mem, 0x800, 8, RL_ORD_SC);
+    CHECK_EQ(rl_stx(&b, g_mem, 0x800, 8, 7, RL_ORD_SC), 0);
+    rl_ldx(&b, g_mem, 0x800, 8, RL_ORD_SC);
+    CHECK_EQ(rl_stx(&b, g_mem, 0x800, 8, v, RL_ORD_SC), 0);
+    CHECK_EQ(rl_ld64(g_mem, 0x800), v);
+    /* The first thread's reservation was lost, as on hardware, though the value matches. */
+    CHECK_EQ(rl_stx(&a, g_mem, 0x800, 8, 5, RL_ORD_SC), 1);
+    CHECK_EQ(rl_ld64(g_mem, 0x800), v);
+}
+
+TEST(exclusive_stores_of_every_size_fail_after_another_exclusive_pair_restored_the_value)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    for (unsigned size = 1; size <= 8; size *= 2) {
+        uint64_t at = 0x840 + size * 16;
+        rl_excl a = { 0 }, b = { 0 };
+        uint64_t v = rl_ldx(&a, g_mem, at, size, RL_ORD_PLAIN);
+        rl_ldx(&b, g_mem, at, size, RL_ORD_PLAIN);
+        CHECK_EQ(rl_stx(&b, g_mem, at, size, 1, RL_ORD_PLAIN), 0);
+        rl_ldx(&b, g_mem, at, size, RL_ORD_SC);
+        CHECK_EQ(rl_stx(&b, g_mem, at, size, v, RL_ORD_SC), 0);
+        CHECK_EQ(rl_stx(&a, g_mem, at, size, 9, RL_ORD_SC), 1);
+        /* Without interference the same pair succeeds. */
+        rl_ldx(&a, g_mem, at, size, RL_ORD_SC);
+        CHECK_EQ(rl_stx(&a, g_mem, at, size, 9, RL_ORD_SC), 0);
+    }
+}
+
+TEST(a_pair_store_exclusive_fails_after_another_pair_restored_the_value)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    rl_excl a = { 0 }, b = { 0 };
+    uint64_t ahi, bhi;
+    uint64_t lo = rl_ldxp64(&a, g_mem, 0x900, &ahi, RL_ORD_SC);
+    rl_ldxp64(&b, g_mem, 0x900, &bhi, RL_ORD_SC);
+    CHECK_EQ(rl_stxp64(&b, g_mem, 0x900, 1, 2, RL_ORD_SC), 0);
+    rl_ldxp64(&b, g_mem, 0x900, &bhi, RL_ORD_SC);
+    CHECK_EQ(rl_stxp64(&b, g_mem, 0x900, lo, ahi, RL_ORD_SC), 0);
+    CHECK_EQ(rl_stxp64(&a, g_mem, 0x900, 5, 6, RL_ORD_SC), 1);
+}
+
+TEST(a_release_store_or_atomic_to_the_granule_fails_the_store_exclusive)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    rl_excl a = { 0 };
+    /* A lock released with STLR to the value the load-exclusive saw (the unlock after a lock). */
+    uint64_t v = rl_ldx(&a, g_mem, 0xa00, 4, RL_ORD_SC);
+    rl_stlr(g_mem, 0xa00, 4, v ^ 1);
+    rl_stlr(g_mem, 0xa00, 4, v);
+    CHECK_EQ(rl_stx(&a, g_mem, 0xa00, 4, 3, RL_ORD_SC), 1);
+    /* The same through an atomic add and back. */
+    v = rl_ldx(&a, g_mem, 0xa10, 8, RL_ORD_SC);
+    rl_atomic(g_mem, 0xa10, 8, RL_AT_ADD, 1, RL_ORD_SC);
+    rl_atomic(g_mem, 0xa10, 8, RL_AT_ADD, (uint64_t)-1, RL_ORD_SC);
+    CHECK_EQ(rl_stx(&a, g_mem, 0xa10, 8, 3, RL_ORD_SC), 1);
+}
+
+TEST(clrex_opens_the_monitor_and_a_hash_collision_only_fails_a_store)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    rl_excl a = { 0 };
+    rl_ldx(&a, g_mem, 0xb00, 8, RL_ORD_SC);
+    rl_clrex(&a);
+    CHECK_EQ(rl_stx(&a, g_mem, 0xb00, 8, 1, RL_ORD_SC), 1);
+    /* Two granules that share a counter: a write to one fails the other's store (allowed), never passes it. */
+    uint64_t other = 0xb00 + (uint64_t)RL_EXCL_GENS * 16;
+    CHECK(rl_excl_slot(other) == rl_excl_slot(0xb00));
+    rl_ldx(&a, g_mem, 0xb00, 8, RL_ORD_SC);
+    rl_stlr(g_mem, other, 8, 1);
+    CHECK_EQ(rl_stx(&a, g_mem, 0xb00, 8, 1, RL_ORD_SC), 1);
+}
