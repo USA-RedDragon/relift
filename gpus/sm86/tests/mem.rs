@@ -1065,10 +1065,21 @@ const DECO_RESTRICT: u32 = 19;
 const DECO_ALIASED: u32 = 20;
 const DECO_NON_WRITABLE: u32 = 24;
 
-/// Whether the storage buffer at `binding` is read-only: its variables
-/// `Restrict` and not `Aliased`, their blocks' member `NonWritable`.
-/// Panics on a binding with no variable or one only partly decorated.
-fn read_only(words: &[u32], binding: u32) -> bool {
+/// How the storage buffer at `binding` is decorated: its blocks' member
+/// `NonWritable`, and its variables `Restrict` in place of `Aliased`.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum Ro {
+    /// Writable and `Aliased`.
+    No,
+    /// `NonWritable`, still `Aliased` (a program that writes guest memory).
+    NonWritable,
+    /// `NonWritable` and `Restrict` (a program that writes no guest memory).
+    Restrict,
+}
+
+/// The decoration of the storage buffer at `binding`. Panics on a binding
+/// with no variable, one partly decorated, or variables that disagree.
+fn ro_state(words: &[u32], binding: u32) -> Ro {
     let decos = insts(words, DECORATE);
     let vars: Vec<u32> = decos
         .iter()
@@ -1079,7 +1090,7 @@ fn read_only(words: &[u32], binding: u32) -> bool {
     let has = |v: u32, k: u32| decos.iter().any(|d| d[1] == v && d[2] == k);
     let ptrs = insts(words, OP_TYPE_POINTER);
     let members = insts(words, OP_MEMBER_DECORATE);
-    let states: Vec<bool> = vars
+    let states: Vec<Ro> = vars
         .iter()
         .map(|&v| {
             let var = insts(words, OP_VARIABLE)
@@ -1095,14 +1106,21 @@ fn read_only(words: &[u32], binding: u32) -> bool {
             let nw = members
                 .iter()
                 .any(|m| m[1] == block && m[2] == 0 && m[3] == DECO_NON_WRITABLE);
-            let ro = nw && has(v, DECO_RESTRICT);
+            let restrict = has(v, DECO_RESTRICT);
             assert_eq!(
-                ro,
+                restrict,
                 !has(v, DECO_ALIASED),
-                "binding {binding} half decorated"
+                "binding {binding}: Restrict and Aliased together or neither"
             );
-            assert_eq!(ro, nw, "binding {binding}: NonWritable without Restrict");
-            ro
+            assert!(
+                nw || !restrict,
+                "binding {binding}: Restrict without NonWritable"
+            );
+            match (nw, restrict) {
+                (false, _) => Ro::No,
+                (true, false) => Ro::NonWritable,
+                (true, true) => Ro::Restrict,
+            }
         })
         .collect();
     assert!(
@@ -1110,6 +1128,11 @@ fn read_only(words: &[u32], binding: u32) -> bool {
         "binding {binding} mixed"
     );
     states[0]
+}
+
+/// Whether the storage buffer at `binding` is read-only (`NonWritable`).
+fn read_only(words: &[u32], binding: u32) -> bool {
+    ro_state(words, binding) != Ro::No
 }
 
 /// The compute base binding of c[0] byte `off`.
@@ -1129,7 +1152,7 @@ fn a_binding_a_program_only_reads_is_non_writable() {
         ],
     );
     assert!(!s.interface.global_store);
-    assert!(read_only(&s.spirv, base(0x80)));
+    assert_eq!(ro_state(&s.spirv, base(0x80)), Ro::Restrict);
     let gpu = ordered(hex_word(LDG_R0_UR4_24), ORDER_STRONG_GPU);
     let s = run(
         &[hex_word(ULDC64_UR4_C0_80), gpu],
@@ -1182,7 +1205,9 @@ fn a_binding_only_constant_loads_read_is_non_writable_beside_stores() {
         &["ULDC.64", "STG", "ULDC.64", "LDG.E.CONSTANT R0, [UR4+0x24]"],
     );
     assert!(!read_only(&s.spirv, base(0x80)));
-    assert!(read_only(&s.spirv, base(0x88)));
+    // the program writes guest memory: NonWritable only, never Restrict,
+    // since the stored binding's runtime range may overlap this one's
+    assert_eq!(ro_state(&s.spirv, base(0x88)), Ro::NonWritable);
     let s = run(
         &[
             uldc64(6, 0x80),

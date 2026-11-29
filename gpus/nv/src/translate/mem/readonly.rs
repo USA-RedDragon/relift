@@ -11,8 +11,9 @@
 //! Once the module is complete, [`Ctx::read_only_bindings`] looks at every
 //! access through each binding (a set and binding number; the variables of
 //! one binding, one per access type, are taken together) and decorates a
-//! binding read-only, its block's member `NonWritable` and each variable
-//! `Restrict` in place of `Aliased`, when:
+//! binding read-only, its block's member `NonWritable` (and each variable
+//! `Restrict` in place of `Aliased` when the program writes no guest
+//! memory at all), when:
 //!
 //! 1. no access through the binding writes: no store, no atomic (an atomic
 //!    load counts as a read), and no pointer into it that reaches anything
@@ -25,9 +26,13 @@
 //!
 //! Rule 1 is what `NonWritable` promises: this shader writes nothing
 //! through the variable. It does not order the binding's reads with writes
-//! the same invocation makes through another binding that overlaps it, and
-//! `Restrict` says there are none, so rule 2 asks that no such write
-//! exists. In a program that writes no guest memory, there is no write
+//! the same invocation makes through another binding that overlaps it, so
+//! rule 2 asks that no such write exists. `Restrict` also promises that no
+//! other binding of the invocation aliases this one; it is given only in a
+//! program that writes no guest memory, where overlap cannot change a
+//! result. Under the `.CONSTANT` rule the program may write through other
+//! bindings whose runtime ranges could overlap: there the binding keeps
+//! `Aliased` and gets `NonWritable` only. In a program that writes no guest memory, there is no write
 //! to order with: a read through any binding sees what it saw before
 //! (writes of other dispatches are ordered by the runtime's barriers).
 //! A guest `.CONSTANT` load is the guest compiler's promise that the memory
@@ -289,23 +294,32 @@ impl Ctx {
         if ro.is_empty() {
             return;
         }
+        // Restrict only where the program writes no guest memory: under the
+        // `.CONSTANT` rule another binding of the same invocation may still
+        // be written, and two bindings' runtime ranges may overlap (both
+        // come from c[0] or the pool table), which `Restrict` would deny.
+        let restrict = !writes_guest;
         let ro_set: HashSet<u32> = ro.iter().copied().collect();
-        let mut kept = Vec::with_capacity(self.m.decos.len());
-        for (opc, a) in insts(&self.m.decos) {
-            let aliased = opc == op::DECORATE
-                && a.len() == 2
-                && a[1] == DECO_ALIASED
-                && ro_set.contains(&a[0]);
-            if !aliased {
-                crate::spirv::inst(&mut kept, opc, a);
+        if restrict {
+            let mut kept = Vec::with_capacity(self.m.decos.len());
+            for (opc, a) in insts(&self.m.decos) {
+                let aliased = opc == op::DECORATE
+                    && a.len() == 2
+                    && a[1] == DECO_ALIASED
+                    && ro_set.contains(&a[0]);
+                if !aliased {
+                    crate::spirv::inst(&mut kept, opc, a);
+                }
             }
+            self.m.decos = kept;
         }
-        self.m.decos = kept;
         let mut done: HashSet<u32> = HashSet::new();
         let mut ro = ro;
         ro.sort_unstable();
         for v in ro {
-            self.m.deco(v, DECO_RESTRICT, &[]);
+            if restrict {
+                self.m.deco(v, DECO_RESTRICT, &[]);
+            }
             if let Some(&st) = blocks.get(&v)
                 && done.insert(st)
             {
