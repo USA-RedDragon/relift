@@ -42,9 +42,8 @@ for path, bval, mem in ((sys.argv[1], 0x13, 0x11), (sys.argv[2], 0x77, 0x55)):
     rom[0x100:0x104] = bytes([0x00, 0xC3, 0x50, 0x01])  # nop; jp $0150
     rom[0x104:0x134] = logo
     rom[0x134:0x13A] = b"GDBGB\0"
-    # ld a,mem; ld [$C000],a; ld a,$42; ld b,bval; loop: ld hl,$C000; ld e,[hl]; inc c; jr loop
-    rom[0x150:0x15F] = bytes([0x3E, mem, 0xEA, 0x00, 0xC0, 0x3E, 0x42, 0x06, bval, 0x21, 0x00, 0xC0, 0x5E, 0x0C, 0x18])
-    rom[0x15F] = 0xF9
+    # ld a,mem; ld [$C000],a; ld a,$42; ld b,bval; loop: ld hl,$C000; ld e,[hl]; inc c; ld hl,$C001; ld [hl],c; jr loop
+    rom[0x150:0x164] = bytes([0x3E, mem, 0xEA, 0x00, 0xC0, 0x3E, 0x42, 0x06, bval, 0x21, 0x00, 0xC0, 0x5E, 0x0C, 0x21, 0x01, 0xC0, 0x71, 0x18, 0xF5])
     c = 0
     for b in rom[0x134:0x14D]:
         c = (c - b - 1) & 0xFF
@@ -93,6 +92,11 @@ sleep 0.3
 "$gdb_bin" -batch -nx -iex "set debuginfod enabled off" -ex "set architecture gbz80" \
   -ex "target remote 127.0.0.1:$port" -ex 'break *0x15d' -ex continue -ex 'p/x $pc' -ex 'p/x $bc' -ex continue -ex 'p/x $pc' \
   -ex 'p/x $bc' -ex 'delete' -ex detach >"$work/gdb3.log" 2>&1 || true
+# A fourth attach watches the byte the loop stores c to: each stop is after the store, at the next instruction.
+sleep 0.3
+"$gdb_bin" -batch -nx -iex "set debuginfod enabled off" -ex "set architecture gbz80" \
+  -ex "target remote 127.0.0.1:$port" -ex 'watch *(char *)0xc001' -ex continue -ex 'p/x $pc' -ex 'p/x $bc' -ex continue \
+  -ex 'p/x $pc' -ex 'p/x $bc' -ex 'delete' -ex detach >"$work/gdb4.log" 2>&1 || true
 rc=0
 wait $pid || rc=$?
 
@@ -102,7 +106,7 @@ expect() {
 }
 expect "$work/gdb.log" 'Thread 1 '
 # The backtrace after the writes is the one frame: gdb 15's own gbz80 unwinder asserts there, so the script's unwinder answers.
-expect "$work/gdb.log" '^#0  0x0*15[0-9a-f] in'
+expect "$work/gdb.log" '^#0  0x0*1[56][0-9a-f] in'
 if grep -q '^#1 ' "$work/gdb.log"; then echo "gdb-gb: bt shows a caller frame"; fail=1; fi
 expect "$work/gdb.log" '^\$1 = 0x42[0-9a-f][0-9a-f]$'
 expect "$work/gdb.log" '^\$2 = 0x13[0-9a-f][0-9a-f]$'
@@ -118,9 +122,15 @@ expect "$work/gdb.log" 'Cannot access memory at address 0xff40'
 expect "$work/gdb3.log" 'Breakpoint 1, 0x0*15d'
 expect "$work/gdb3.log" '^\$1 = 0x15d$'
 expect "$work/gdb3.log" '^\$3 = 0x15d$'
+expect "$work/gdb4.log" 'atchpoint 1: \*(char \*)0xc001'
+expect "$work/gdb4.log" '^\$1 = 0x162$'
+expect "$work/gdb4.log" '^\$3 = 0x162$'
+w1=$(sed -n 's/^\$2 = 0x[0-9a-f]*\(..\)$/\1/p' "$work/gdb4.log" | head -1)
+w2=$(sed -n 's/^\$4 = 0x[0-9a-f]*\(..\)$/\1/p' "$work/gdb4.log" | head -1)
+[ -n "$w1" ] && [ -n "$w2" ] && [ "$w1" != "$w2" ] || { echo "gdb-gb: the watch stops did not see c change: '$w1' '$w2'"; fail=1; }
 # The second stop is the next pass of the loop: c, the low byte of bc, has gone up by one.
 c1=$(sed -n 's/^\$2 = 0x77\(..\)$/\1/p;s/^\$2 = 0x\(..\)$/\1/p' "$work/gdb3.log" | head -1)
-grep -q '= 0x15[9a-f]' "$work/gdb.log" || { echo "gdb-gb: pc is not in the loop"; fail=1; }
+grep -q '= 0x1[56][0-9a-f]' "$work/gdb.log" || { echo "gdb-gb: pc is not in the loop"; fail=1; }
 [ $rc -eq 0 ] || { echo "gdb-gb: the stopped run failed ($rc)"; fail=1; }
 # The same frame and the same machine state at the end, stopped or not.
 ref=$(grep -o 'frame [0-9a-f]*' "$work/ref.out" | tail -1)
@@ -132,5 +142,5 @@ gotc=$(grep -o 'steps [0-9]*' "$work/run.out" "$work/run.err" | tail -1 | sed 's
 [ -n "$refc" ] && [ "$refc" = "$gotc" ] || { echo "gdb-gb: steps differ: '$refc' and '$gotc'"; fail=1; }
 grep -q 'interpreter rom 0 entries 0 instructions, ram 0 entries 0 instructions' "$work/run.err" "$work/run.out" ||
   { echo "gdb-gb: the run interpreted instructions"; fail=1; }
-[ $fail -eq 0 ] || { cat "$work/gdb.log" "$work/gdb2.log" "$work/gdb3.log" "$work/run.err"; exit 1; }
+[ $fail -eq 0 ] || { cat "$work/gdb.log" "$work/gdb2.log" "$work/gdb3.log" "$work/gdb4.log" "$work/run.err"; exit 1; }
 echo "gdb-gb: ok ($ref, $refc instructions)"

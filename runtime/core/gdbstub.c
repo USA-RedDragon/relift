@@ -185,21 +185,48 @@ static void park(rl_ctx *c, bool exact, int hit, bool has_pc, uint64_t pc, uint6
 }
 
 int rl_gdb_bp_armed;
+int rl_gdb_watch_armed;
+
+/** @brief Bit of rl_gdb_bp_armed: a guest write hit a watchpoint and the stop waits for the next instruction boundary. */
+#define ARMED_WATCH_HIT 2
+/** @brief Bit of rl_gdb_bp_armed: a pc breakpoint is set. */
+#define ARMED_PC 1
 
 /** @brief The pc a block exit stopped at, 0 for none: the function entry that follows it at the same pc does not stop again. */
 static _Thread_local uint64_t t_bp_last;
+/** @brief The watched address this thread's last guest write hit, until the stop for it. */
+static _Thread_local uint64_t t_watch_addr;
+
+void rl_gdb_watch_note(uint64_t addr, uint64_t len)
+{
+    bool hit = false;
+    pthread_mutex_lock(&G.lock);
+    for (int i = 0; i < MAX_WATCHES && !hit; i++)
+        hit = G.wp[i].on && addr < G.wp[i].addr + G.wp[i].len && G.wp[i].addr < addr + len;
+    pthread_mutex_unlock(&G.lock);
+    if (!hit)
+        return;
+    t_watch_addr = addr;
+    __atomic_fetch_or(&rl_gdb_bp_armed, ARMED_WATCH_HIT, __ATOMIC_RELEASE);
+}
 
 void rl_gdb_bp_at(rl_ctx *c, uint64_t pc, int entry)
 {
+    if (entry && t_bp_last == pc) {
+        t_bp_last = 0;
+        return;
+    }
+    if (__atomic_load_n(&rl_gdb_bp_armed, __ATOMIC_ACQUIRE) & ARMED_WATCH_HIT) {
+        __atomic_fetch_and(&rl_gdb_bp_armed, ~ARMED_WATCH_HIT, __ATOMIC_RELEASE);
+        t_bp_last = entry ? 0 : pc;
+        park(c, true, HIT_WATCH, true, pc, t_watch_addr);
+        return;
+    }
     bool hit = false;
     pthread_mutex_lock(&G.lock);
     for (int i = 0; i < MAX_BREAKS && !hit; i++)
         hit = G.pcb[i].on && G.pcb[i].pc == pc;
     pthread_mutex_unlock(&G.lock);
-    if (entry && t_bp_last == pc) {
-        t_bp_last = 0;
-        return;
-    }
     t_bp_last = hit && !entry ? pc : 0;
     if (hit)
         park(c, true, HIT_BREAK, true, pc, 0);
@@ -687,7 +714,10 @@ static int break_set(uint64_t a, bool on)
         int armed = 0;
         for (int i = 0; i < MAX_BREAKS; i++)
             armed |= G.pcb[i].on;
-        __atomic_store_n(&rl_gdb_bp_armed, armed, __ATOMIC_RELEASE);
+        if (armed)
+            __atomic_fetch_or(&rl_gdb_bp_armed, ARMED_PC, __ATOMIC_RELEASE);
+        else
+            __atomic_fetch_and(&rl_gdb_bp_armed, ~ARMED_PC, __ATOMIC_RELEASE);
         pthread_mutex_unlock(&G.lock);
         return on && free_pc == -1 ? 28 : 0;
     }
@@ -718,9 +748,37 @@ static int break_set(uint64_t a, bool on)
     return 0;
 }
 
+/** @brief Z2 for a guest that reports its writes itself (rl_gdb_guest.bus_watch): keeps the list. 0 or an error number. */
+static int bus_watch_set(uint64_t a, uint64_t len, bool on)
+{
+    int err = 0, armed = 0;
+    pthread_mutex_lock(&G.lock);
+    int free_slot = -1;
+    for (int i = 0; i < MAX_WATCHES; i++) {
+        if (G.wp[i].on && G.wp[i].addr == a && G.wp[i].len == len) {
+            G.wp[i].on = on;
+            free_slot = -2;
+            break;
+        }
+        if (!G.wp[i].on && free_slot == -1)
+            free_slot = i;
+    }
+    if (on && free_slot >= 0 && len)
+        G.wp[free_slot] = (watchpoint){ a, len, true };
+    else if (on && free_slot != -2)
+        err = len ? 28 : 22;
+    for (int i = 0; i < MAX_WATCHES; i++)
+        armed |= G.wp[i].on;
+    __atomic_store_n(&rl_gdb_watch_armed, armed, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&G.lock);
+    return err;
+}
+
 /** @brief Z2 over [a, a + len): protects the pages. 0 or an error number. */
 static int watch_set(uint64_t a, uint64_t len, bool on)
 {
+    if (G.guest->bus_watch)
+        return bus_watch_set(a, len, on);
     if (!G.guest->vm)
         return 22;
     uint64_t hp = host_page();
@@ -760,7 +818,7 @@ static int watch_set(uint64_t a, uint64_t len, bool on)
 /** @brief Z and z packets: 0 software and 1 hardware breakpoints (both at function entries), 2 write watchpoints. */
 static void z_packet(const char *p)
 {
-    if (!g_traps) {
+    if (!g_traps && !G.guest->pc_breaks) {
         reply("");
         return;
     }

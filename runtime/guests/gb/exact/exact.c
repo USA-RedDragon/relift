@@ -921,6 +921,7 @@ uint64_t rl_gb_io_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size)
 void rl_gb_io_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint64_t value)
 {
     (void)mem;
+    rl_gdb_watch_write(addr, size);
     for (uint32_t i = 0; i < size; i++) {
         fill_to((uint32_t)-c->time.budget + 4 * i);
         rlgbd_write(G.h, (uint16_t)(addr + i), (uint8_t)(value >> (8 * i)));
@@ -1181,7 +1182,7 @@ static bool gdb_write(uint64_t tid, uint64_t a, const uint8_t *src, size_t n)
 }
 
 static const rl_gdb_guest g_gdb_guest = {
-    .threads = gdb_threads, .mem_read = gdb_read, .mem_write = gdb_write, .clocked = true, .pc_breaks = true
+    .threads = gdb_threads, .mem_read = gdb_read, .mem_write = gdb_write, .clocked = true, .pc_breaks = true, .bus_watch = true
 };
 #endif
 
