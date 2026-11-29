@@ -23,6 +23,17 @@
 /** @brief Bytes of command memory one recorded command counts as in the used-memory getters. */
 #define NVN_CMD_BYTES 16u
 
+uint64_t nvn_cmd_span(uint32_t n, uint64_t memory, uint64_t consumed)
+{
+    uint64_t span = (uint64_t)n * NVN_CMD_BYTES;
+    if (memory) {
+        uint64_t room = memory > consumed ? memory - consumed : 0;
+        if (span > room)
+            span = room;
+    }
+    return span;
+}
+
 typedef struct nvn_cmdbuf {
     nvn_obj o;
     uint64_t device;
@@ -101,13 +112,13 @@ static nvn_cmdset *unlist_locked(uint32_t idx)
 static uint32_t overwrite_locked(const nvn_cmdset *s, nvn_cmdset ***gone)
 {
     uint32_t ngone = 0;
-    uint64_t end = s->start + (uint64_t)s->n * NVN_CMD_BYTES;
+    uint64_t end = s->start + s->span;
     *gone = NULL;
-    if (!s->pool || !s->n)
+    if (!s->pool || !s->span)
         return 0;
     for (uint32_t i = 0; i < sets.nliv;) {
         nvn_cmdset *o = sets.liv[i];
-        if (o != s && o->pool == s->pool && o->start < end && o->start + (uint64_t)o->n * NVN_CMD_BYTES > s->start) {
+        if (o != s && o->pool == s->pool && o->start < end && o->start + o->span > s->start) {
             nvn_cmdset **g = realloc(*gone, (ngone + 1) * sizeof **gone);
             if (!g)
                 return ngone;
@@ -598,6 +609,7 @@ uint64_t nvnh_nvnCommandBufferEndRecording(rl_ctx *c, uint8_t *mem)
         atomic_init(&s->refs, 1);
         s->pool = b->cmd_size ? b->cmd_pool : 0;
         s->start = b->cmd_offset + b->consumed;
+        s->span = nvn_cmd_span(b->n, b->cmd_size, b->consumed);
         s->buffer = c->x[0];
         s->n = b->n;
         s->nbytes = b->nbytes;
@@ -608,7 +620,7 @@ uint64_t nvnh_nvnCommandBufferEndRecording(rl_ctx *c, uint8_t *mem)
             memcpy(s->bytes, b->bytes, b->nbytes);
     }
     b->recording = false;
-    b->consumed += (uint64_t)b->n * NVN_CMD_BYTES;
+    b->consumed += empty ? 0 : s->span;
     b->ended_n = b->n;
     b->n = 0;
     b->nbytes = 0;
