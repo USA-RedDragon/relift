@@ -39,6 +39,9 @@ TEST(friend_service_answers_an_offline_console)
     CHECK_EQ(key[0x10], 0x40);
     CHECK_EQ(key[0x1f], 0x4f);
     CHECK_EQ(key[0x20], 0);
+    /* Presence and play history (a player joined the room) are accepted. */
+    CHECK_EQ(tc_send(c, fs, tc_new(10610)).result, 0);
+    CHECK_EQ(tc_send(c, fs, tc_new(10702)).result, 0);
 }
 
 TEST(nifm_opens_a_general_service)
