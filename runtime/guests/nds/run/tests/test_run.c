@@ -37,7 +37,12 @@ static struct {
     uint64_t cycles[2];
     /** @brief Rounds the ARM9 has counted, for the debugger client to attach mid-run. */
     uint32_t progress;
+    /** @brief count mode: the ARM9 has waited for the debugger's stop request. */
+    bool held;
 } T;
+
+/** @brief count mode: the ARM9 holds an eighth of the way in until the debugger asks for a stop, so the stop is mid-run however fast the host counts. */
+static bool g_await_debugger;
 
 /** @brief Rounds of the count mode. */
 #define COUNT_N 20000000u
@@ -97,8 +102,16 @@ static int count_body(rl_ctx *c, uint8_t *mem, uint32_t pc, unsigned cpu)
     while (c->r[0] < COUNT_N) {
         c->r[0]++;
         c->time.budget -= 2;
-        if (cpu == RL_NDS_ARM9 && !(c->r[0] & 0xfff))
+        if (cpu == RL_NDS_ARM9 && !(c->r[0] & 0xfff)) {
             __atomic_store_n(&T.progress, c->r[0], __ATOMIC_RELEASE);
+#if defined(RL_DEBUG_STUB)
+            if (g_await_debugger && !T.held && c->r[0] >= COUNT_N / 8) {
+                T.held = true;
+                for (int i = 0; i < 100000 && !__atomic_load_n(&rl_gdb_stopping, __ATOMIC_ACQUIRE); i++)
+                    rl_sleep_ns(100000);
+            }
+#endif
+        }
         if (c->time.budget <= 0 && rl_sync(c, mem, pc + 4u) != RL_OK)
             return RL_PENDING;
     }
@@ -358,7 +371,9 @@ TEST(gdb_server_stops_both_nds_cpus_and_keeps_their_timing)
     CHECK_EQ(rl_settings_set("debug.gdb", port), RL_SETTING_OK);
     pthread_t th;
     CHECK_EQ(pthread_create(&th, NULL, nclient_run, &s), 0);
+    g_await_debugger = true;
     CHECK_EQ(run_mode(&r, 0x90, true), 0);
+    g_await_debugger = false;
     pthread_join(th, NULL);
     rl_nds_run_free(&r);
     CHECK(s.ok);
