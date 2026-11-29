@@ -1766,6 +1766,8 @@ enum { SPAN_WAIT, SPAN_LOCK, SPAN_CORE, SPAN_BLOCK, SPAN_PACE, SPAN_REPLAY, SPAN
 void nvn_gpuprof_span(int kind, int64_t lo, int64_t hi);
 /** @brief A wait for a batch blocked from start_ns to end_ns, at the site nvn_wait_site names. */
 void nvn_gpuprof_waited(int64_t start_ns, int64_t end_ns);
+/** @brief The wait time and count kept for site since the last report, for tests; false when it has none. */
+bool nvn_gpuprof_wait_count(const char *site, double *ns, uint64_t *count);
 #define nvn_vk_flush(r) (nvn_wait_site = NVN_SITE, nvn_vk_flush(r))
 #define nvn_vk_submit(r) (nvn_wait_site = NVN_SITE, nvn_vk_submit(r))
 /**
