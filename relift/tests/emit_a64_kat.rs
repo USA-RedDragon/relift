@@ -70,6 +70,7 @@ void rl_msr_fpcr(rl_ctx *c, uint64_t v) { c->fpcr = (uint32_t)v; }
 void rl_wfe(rl_ctx *c) { (void)c; }
 _Noreturn void rl_bad_resume(rl_ctx *c, uint8_t *mem, uint64_t fn) { (void)c; (void)mem; (void)fn; abort(); }
 int rl_arm64_fp_flags_on;
+uint32_t rl_excl_gen[RL_EXCL_GENS];
 int rl_arm64_fp_flags(void) { return rl_arm64_fp_flags_on; }
 uint64_t rl_arm64_ret_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc) { (void)c; (void)to; (void)pc; fatal = 1; return RL_PENDING; }
 int rl_align_fault(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn) { (void)c; (void)mem; (void)pc; (void)insn; fatal = 1; return RL_PENDING; }
