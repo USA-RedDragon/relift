@@ -655,6 +655,21 @@ void nvn_track_dirty_all(uint64_t addr, uint64_t size)
 
 uint64_t nvn_track_epoch(void) { return __atomic_load_n(&g_epoch, __ATOMIC_ACQUIRE); }
 
+bool nvn_track_any(uint64_t addr, uint64_t size)
+{
+    if (!g_ready || !size)
+        return false;
+    uint64_t hp = hos.vm.host_page;
+    for (uint64_t p = addr / hp, end = (addr + size + hp - 1) / hp; p < end; p++) {
+        if (p / CHUNK_PAGES >= g_nchunks)
+            return true;
+        chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
+        if (ck && (__atomic_load_n(&ck->flags[p % CHUNK_PAGES], __ATOMIC_ACQUIRE) & F_MIRROR))
+            return true;
+    }
+    return false;
+}
+
 bool nvn_track_page_dirty(uint64_t addr)
 {
     if (!g_ready || !hos.vm.host_page)

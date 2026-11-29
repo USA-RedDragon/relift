@@ -177,6 +177,11 @@ uint32_t nvn_wwatch_hits(void);
 /** @brief Why texture watches answered changed since the last call: not on, mappings changed, a page written. */
 void nvn_watch_why(uint64_t out[3]);
 
+/**
+ * @brief Whether any page of [addr, addr + size) is tracked for captures, without a lock: a page that becomes tracked
+ * meanwhile is added dirty (nvn_track_add), so the next take copies it whatever was written before.
+ */
+bool nvn_track_any(uint64_t addr, uint64_t size);
 /** @brief Sets RELIFT_NVN_TRACK_PAGE as if read from the environment (-1: read it again), for tests. */
 void nvn_track_page_force(int on);
 /** @brief Sets RELIFT_NVN_WATCH_MAP_SETTLE as if read from the environment (-1: read it again), for tests. */
