@@ -4,7 +4,8 @@
 //! when the result flushed to zero, again after a system call, then clears
 //! FZ and prints when the product is the denormal. With the setting on and
 //! off the program prints the same, on x86-64 and arm64 hosts alike.
-//! Skipped with a note when clang is not on `PATH`.
+//! Skipped with a note when clang is not on `PATH`. A project of another
+//! guest refuses the setting.
 
 use std::path::{Path, PathBuf};
 
@@ -168,4 +169,30 @@ fn without_the_setting_the_program_prints_the_same() {
     assert!(!prog.contains("rl_arm64_set_fp_mxcsr"), "{prog}");
     assert!(!ninja.contains("RL_FP_MXCSR_ENTRY"), "{ninja}");
     assert_eq!(stdout, EXPECTED, "{stderr}");
+}
+
+/// Builds the project in `dir`, whose `relift.toml` is `toml`, with the
+/// setting on; gives the build's output.
+fn build_with_the_setting(dir: &Path, toml: &str) -> std::process::Output {
+    relift_cache::write_if_changed(&dir.join("relift.toml"), toml.as_bytes())
+        .expect("relift.toml writes");
+    let cache = dir.join("cache").display().to_string();
+    relift(
+        dir,
+        &["--cache-dir", &cache, "build"],
+        &[("RELIFT_EMIT_FP_MXCSR_ENTRY", "true")],
+    )
+}
+
+#[test]
+fn a_linux_project_refuses_the_setting() {
+    let dir = scratch("e2e-mxcsr-linux");
+    let out = build_with_the_setting(&dir, "[game]\nguest = \"linux\"\n");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("emit.fp-mxcsr-entry is for Switch projects")
+            && stderr.contains("Linux guest's system calls"),
+        "{stderr}"
+    );
 }

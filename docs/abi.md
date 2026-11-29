@@ -1735,6 +1735,14 @@ are also call boundaries. [inferred]
       exact tiny sum or difference is a zero with UE and PE instead of
       A64's UFC: every inline operation sends a zero result of two nonzero
       operands, and the smallest normal, to the exact layer.
+    - Only Switch projects take the setting; the build refuses it for any
+      other guest. The entries above that live in `cpus/arm64`
+      (`rl_call_guest`, the miss, cold, preemption and fault paths, the
+      override funnel) are the CPU layer's and serve any A64 guest, but
+      the Linux guest's `rl_svc` (`guests/linux/arch_arm64.c`) and its
+      program set-up do not keep the mode, and the other guests lift no
+      A64 code. [verified: relift `fp_mxcsr_tests`,
+      `e2e_fp_mxcsr::a_linux_project_refuses_the_setting`]
     - `RL_CHECKS` lifted code checks the mode at each FZ operation and
       aborts with a message when it differs. The fiber hand-over check
       (section 14) runs inside the runtime, on the host's mode.
