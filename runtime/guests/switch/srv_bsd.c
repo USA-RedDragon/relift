@@ -9,7 +9,7 @@
  * layouts and reply words follow the SDK's own client stubs (nn::socket::sf::
  * IClient proxy), switchbrew.org (Sockets services) and Ryujinx (MIT,
  * Copyright (c) Ryujinx Team and Contributors) Services/Sockets/Bsd IClient;
- * the errno values are the console's (FreeBSD). Command 36 is the Switch 2
+ * the errno values are the console's (Linux numbering). Command 36 is the Switch 2
  * SDK's replacement for RegisterClient: a u32 version, 4 bytes of padding and
  * a u64 process id placeholder; a u32 bsd errno, which the SDK demands be 0.
  */

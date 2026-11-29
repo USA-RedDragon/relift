@@ -8,7 +8,9 @@
  * members of that network are reachable too, through host sockets on the
  * network's interface: the other nodes' addresses and the network's
  * broadcast address, and nothing else. Every other address is unreachable.
- * Errno values are the console's (FreeBSD).
+ * Errno values are the console's: numbered as Linux numbers them (EAGAIN is
+ * 11, EINPROGRESS 115), not as FreeBSD does, though sockaddr and the MSG_
+ * flags follow FreeBSD.
  */
 #ifndef RELIFT_BSD_NET_H
 #define RELIFT_BSD_NET_H
@@ -17,27 +19,27 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/** @brief Console (FreeBSD) errno values the layer returns. */
+/** @brief Console errno values the layer returns, in the console's (Linux) numbering. */
 enum {
     BSD_EBADF = 9,
+    BSD_EWOULDBLOCK = 11,
+    BSD_EINVAL = 22,
     BSD_EMFILE = 24,
-    BSD_EPIPE = 32,
-    BSD_EWOULDBLOCK = 35,
-    BSD_ENOTSOCK = 38,
-    BSD_EDESTADDRREQ = 39,
-    BSD_EMSGSIZE = 40,
-    BSD_EPROTONOSUPPORT = 43,
     BSD_ENOTTY = 25,
-    BSD_EOPNOTSUPP = 45,
-    BSD_EAFNOSUPPORT = 47,
-    BSD_EADDRINUSE = 48,
-    BSD_EADDRNOTAVAIL = 49,
-    BSD_ENETUNREACH = 51,
-    BSD_EISCONN = 56,
-    BSD_ENOTCONN = 57,
-    BSD_ECONNREFUSED = 61,
-    BSD_EINPROGRESS = 36,
-    BSD_EINVAL = 22
+    BSD_EPIPE = 32,
+    BSD_ENOTSOCK = 88,
+    BSD_EDESTADDRREQ = 89,
+    BSD_EMSGSIZE = 90,
+    BSD_EPROTONOSUPPORT = 93,
+    BSD_EOPNOTSUPP = 95,
+    BSD_EAFNOSUPPORT = 97,
+    BSD_EADDRINUSE = 98,
+    BSD_EADDRNOTAVAIL = 99,
+    BSD_ENETUNREACH = 101,
+    BSD_EISCONN = 106,
+    BSD_ENOTCONN = 107,
+    BSD_ECONNREFUSED = 111,
+    BSD_EINPROGRESS = 115
 };
 
 /** @brief poll(2) event bits of the console. */

@@ -429,7 +429,7 @@ typedef struct net {
 
 enum { B_SOCKET = 2, B_POLL = 6, B_RECVFROM = 9, B_SEND = 10, B_SENDTO = 11, B_ACCEPT = 12, B_BIND = 13,
        B_CONNECT = 14, B_LISTEN = 18, B_RECV = 8, B_CLOSE = 26 };
-enum { E_NETUNREACH = 51 };
+enum { E_NETUNREACH = 101 };
 
 #define N_A(k) (k.at)
 #define N_ADDR(k) (k.at + 0x1000)
