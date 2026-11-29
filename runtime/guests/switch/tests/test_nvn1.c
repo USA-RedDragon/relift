@@ -205,7 +205,7 @@ TEST(nvn1_the_key_of_a_program_with_a_brx_covers_its_bank_window)
     char plain[65], keyed[65], other[65], again[65];
     uint64_t len;
     CHECK(nvn_shader_key(m, p, plain, &len));
-    nvn_shader_bank_note(p, bank);
+    nvn_shader_bank_note(p, bank, 0x100);
     CHECK(nvn_shader_key(m, p, keyed, &len));
     CHECK(strcmp(plain, keyed) != 0);
     CHECK(nvn_shader_key(m, p, again, &len));
@@ -214,6 +214,12 @@ TEST(nvn1_the_key_of_a_program_with_a_brx_covers_its_bank_window)
     rl_st32(m, bank + 0x80, 0x1610);
     CHECK(nvn_shader_key(m, p, other, &len));
     CHECK(strcmp(keyed, other) != 0);
+    /* A bank larger than the window is not keyed in: the program has no translation, which stops the run. */
+    nvn_shader_bank_note(p, bank, 0x201);
+    char big[65];
+    CHECK(nvn_shader_key(m, p, big, &len));
+    CHECK_EQ(strcmp(big, plain), 0);
+    nvn_shader_bank_note(p, bank, 0x100);
     /* A program with no BRX is keyed by its own bytes whatever bank is noted for it. */
     uint64_t q = p + 0x400;
     rl_st32(m, q, 0x12345678);
@@ -221,7 +227,7 @@ TEST(nvn1_the_key_of_a_program_with_a_brx_covers_its_bank_window)
     rl_st64(m, q + 0x30 + 16, maxwell(0xe24, -8));
     char a[65], b[65];
     CHECK(nvn_shader_key(m, q, a, &len));
-    nvn_shader_bank_note(q, bank);
+    nvn_shader_bank_note(q, bank, 0x100);
     CHECK(nvn_shader_key(m, q, b, &len));
     CHECK_EQ(strcmp(a, b), 0);
     rl_nvn_set_driver(NULL);

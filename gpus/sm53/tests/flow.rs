@@ -237,7 +237,22 @@ fn unresolved_control_stops_with_its_reason() {
         i(Op::Exit, &[T]),
         i(Op::Exit, &[T]),
     ]);
-    assert_eq!(reasons(&two), ["pop that more than one push reaches"]);
+    // Two pushes at one depth reach the pop: it jumps through the selector, which is no stop.
+    assert!(reasons(&two).is_empty(), "{:?}", reasons(&two));
+    // A guarded pop of two pushes cannot take the selector jump.
+    let guarded = fragment(&[
+        to(Op::Bra, 3, &[T, P0]),
+        to(Op::Ssy, 5, &[]),
+        to(Op::Bra, 4, &[T]),
+        to(Op::Ssy, 6, &[]),
+        i(Op::Sync, &[T, P0]),
+        i(Op::Exit, &[T]),
+        i(Op::Exit, &[T]),
+    ]);
+    assert_eq!(
+        reasons(&guarded),
+        ["guarded pop that more than one push reaches (its selector jump takes no guard)"]
+    );
     let depths = fragment(&[
         to(Op::Bra, 2, &[T, P0]),
         to(Op::Ssy, 5, &[]),
@@ -554,4 +569,117 @@ fn an_fsetp_between_the_iset_and_the_branch_is_not_a_condition_code_writer() {
         i(Op::Exit, &[T]),
     ]);
     assert!(stops(&p).is_empty(), "{:?}", reasons(&p));
+}
+
+#[test]
+fn a_brx_table_that_reaches_past_the_bank_window_refuses() {
+    // The table at 0x1f8 with bound 2 ends past the 0x200-byte window.
+    let big = fragment(&[
+        to(Op::Ssy, 9, &[]),
+        mov(0, 1),
+        I {
+            src: Src::Imm,
+            ..i(
+                Op::Imnmx,
+                &[("Dest", 0), ("SrcA", 0), ("Imm20", 2), ("SrcPred", 7)],
+            )
+        },
+        I {
+            src: Src::Imm,
+            ..i(Op::Shl, &[("Dest", 0), ("SrcA", 0), ("Imm20", 2)])
+        },
+        i(
+            Op::Ldc,
+            &[
+                ("Dest", 0),
+                ("SrcA", 0),
+                ("CbufSlot", 1),
+                ("CbufOffset", 0x1f8),
+                ("LsSize", 4),
+            ],
+        ),
+        i(
+            Op::Brx,
+            &[("SrcA", 0), T, ("Imm24", (-64i64 as u64) & 0xff_ffff)],
+        ),
+        mov(1, 5),
+        i(Op::Exit, &[T]),
+        mov(1, 7),
+        i(Op::Exit, &[T]),
+    ]);
+    let b = bank(&[64, 80, 104]);
+    let e = relift_gpu_sm53::lower::flow::flow_with(&big.code, Some(&b)).unwrap_err();
+    assert_eq!(e.reason, "BRX table outside the constant bank window");
+}
+
+/// A shared tail reached under two different SSY pushes at one depth: the `SYNC` at 9 goes to 12 when the SSY
+/// at 2 is on top and to 14 when the SSY at 4 is.
+fn shared_tail() -> Program {
+    fragment(&[
+        to(Op::Bra, 4, &[T, P0]), // 0
+        to(Op::Ssy, 12, &[]),     // 1: push A, target 12
+        mov(1, 1),                // 2
+        to(Op::Bra, 7, &[T]),     // 3: the first path goes to the tail
+        to(Op::Ssy, 14, &[]),     // 4: push B, target 14
+        mov(1, 3),                // 5
+        to(Op::Bra, 7, &[T]),     // 6
+        mov(1, 4),                // 7 (the tail)
+        mov(1, 5),                // 8
+        i(Op::Sync, &[T]),        // 9
+        mov(2, 1),                // 10 (dead)
+        i(Op::Exit, &[T]),        // 11
+        mov(2, 5),                // 12: A's target
+        i(Op::Exit, &[T]),        // 13
+        mov(2, 6),                // 14: B's target
+        i(Op::Exit, &[T]),        // 15
+    ])
+}
+
+#[test]
+fn a_shared_tail_reached_under_two_pushes_jumps_through_the_selector() {
+    let p = shared_tail();
+    let f = relift_gpu_sm53::lower::flow::flow(&p.code).expect("resolves");
+    let (depth, targets) = &f.selected[&9];
+    assert_eq!(*depth, 0);
+    assert_eq!(targets, &vec![12, 14]);
+    assert!(f.selecting.contains(&1) && f.selecting.contains(&4));
+    let t = lowered(&p);
+    // The pushes write the selector with their target's Maxwell address, the pop jumps through it.
+    assert!(t[1].starts_with("BSSY.SEL B0, R"), "{}", t[1]);
+    assert!(t[1].contains(&format!("0x{:x}", offset(12))), "{}", t[1]);
+    assert!(t[4].contains(&format!("0x{:x}", offset(14))), "{}", t[4]);
+    assert!(t[9].starts_with("BRX.MAXWELL R"), "{}", t[9]);
+    translates(&p);
+    let l = program(&p).expect("lowers");
+    assert_eq!(l.brx.get(&9), Some(&vec![12, 14]));
+}
+
+#[test]
+fn a_nested_ssy_inside_the_shared_tail_keeps_its_own_depth() {
+    // The tail pushes another SSY (depth 1) with its own pop, then pops the outer entry (A or B).
+    let p = fragment(&[
+        to(Op::Bra, 4, &[T, P0]), // 0
+        to(Op::Ssy, 12, &[]),     // 1: A (depth 0)
+        mov(1, 1),                // 2
+        to(Op::Bra, 6, &[T]),     // 3
+        to(Op::Ssy, 14, &[]),     // 4: B (depth 0)
+        mov(1, 3),                // 5
+        to(Op::Ssy, 9, &[]),      // 6: the tail: C (depth 1)
+        mov(1, 4),                // 7
+        i(Op::Sync, &[T]),        // 8: pops C -> 9
+        i(Op::Sync, &[T]),        // 9: pops A or B
+        mov(2, 1),                // 10 (dead)
+        i(Op::Exit, &[T]),        // 11
+        mov(2, 5),                // 12
+        i(Op::Exit, &[T]),        // 13
+        mov(2, 6),                // 14
+        i(Op::Exit, &[T]),        // 15
+    ]);
+    let f = relift_gpu_sm53::lower::flow::flow(&p.code).expect("resolves");
+    assert_eq!(f.selected[&9], (0, vec![12, 14]));
+    assert!(!f.selected.contains_key(&8));
+    let t = lowered(&p);
+    assert!(t[8].starts_with("BRA"), "{}", t[8]);
+    assert!(t[9].starts_with("BRX.MAXWELL R"), "{}", t[9]);
+    translates(&p);
 }

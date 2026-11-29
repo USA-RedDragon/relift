@@ -565,6 +565,15 @@ fn push(i: &Inst, f: Option<&Flow>) -> Res {
     };
     let mut p = inst(i, "BSSY");
     p.ops.push(Operand::Barrier(b));
+    if let (true, Some(base)) = (
+        f.is_some_and(|f| f.selecting.contains(&k)),
+        f.and_then(|f| f.sel_base),
+    ) {
+        // Some pop more than one push reaches takes this entry: keep where it reconverges in the depth's register.
+        p.mods.push(relift_gpu_nv::translate::pseudo::BSSY_SELECT);
+        p.ops.push(reg(u64::from(base) + u64::from(b)));
+        p.ops.push(Operand::Hex(flow::offset(t)));
+    }
     p.ops.push(target(t));
     Ok(p)
 }
@@ -572,6 +581,25 @@ fn push(i: &Inst, f: Option<&Flow>) -> Res {
 /// `SYNC` and `BRK`: SM86 `BRA` to the one target the pass found.
 fn pop(i: &Inst, f: Option<&Flow>) -> Res {
     let k = flow::index(i.at);
+    if let Some((depth, _)) = f.and_then(|f| f.selected.get(&k)) {
+        // A pop more than one push reaches: jump through the depth's selector, which each of those pushes wrote
+        // with its target's address (the cases are exactly their targets, so no other value is ever there).
+        let base = f
+            .and_then(|f| f.sel_base)
+            .ok_or("selected pop without selector registers")?;
+        if f.is_some_and(|_| i.guard().is_some_and(|g| g != (7, false))) {
+            return Err("guarded pop that more than one push reaches");
+        }
+        let r = u64::from(base) + *depth as u64;
+        let mut p = with(
+            inst(i, "BRX"),
+            &[relift_gpu_nv::translate::pseudo::BRX_MAXWELL],
+        );
+        p.fields.ra = r as u8;
+        p.fields.offset = -((flow::offset(k) + 8) as i64);
+        p.ops.push(reg(r));
+        return Ok(p);
+    }
     let Some(&t) = f.and_then(|f| f.pops.get(&k)) else {
         return Err("pop outside the control-flow pass");
     };

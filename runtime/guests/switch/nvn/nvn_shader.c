@@ -611,18 +611,18 @@ static bool program_span(const uint8_t *mem, uint64_t code, uint64_t *start, uin
 }
 
 /** @brief The bytes of constant bank 1 a key covers when its program has a BRX (the first of them; see nvn_prog.c). */
-#define BANK_WINDOW 0x100u
+#define BANK_WINDOW 0x200u
 #define BANK_TAG "RLBANK01"
 
 static struct {
     pthread_mutex_t mu;
     struct {
-        uint64_t code, bank;
+        uint64_t code, bank, size;
     } *v;
     uint32_t n, cap;
 } g_banks = { PTHREAD_MUTEX_INITIALIZER, NULL, 0, 0 };
 
-void nvn_shader_bank_note(uint64_t code, uint64_t bank)
+void nvn_shader_bank_note(uint64_t code, uint64_t bank, uint64_t size)
 {
     pthread_mutex_lock(&g_banks.mu);
     uint32_t i = 0;
@@ -639,20 +639,29 @@ void nvn_shader_bank_note(uint64_t code, uint64_t bank)
     if (i < g_banks.cap) {
         g_banks.v[i].code = code;
         g_banks.v[i].bank = bank;
+        g_banks.v[i].size = size;
         if (i == g_banks.n)
             g_banks.n++;
     }
     pthread_mutex_unlock(&g_banks.mu);
 }
 
+/** @brief The bank of the program at code; 0 when none is known or it is larger than the window the key covers (logged: the program then has no translation to find, which stops the run with its name). */
 static uint64_t bank_of_code(uint64_t code)
 {
-    uint64_t b = 0;
+    uint64_t b = 0, size = 0;
     pthread_mutex_lock(&g_banks.mu);
     for (uint32_t i = 0; i < g_banks.n; i++)
-        if (g_banks.v[i].code == code)
+        if (g_banks.v[i].code == code) {
             b = g_banks.v[i].bank;
+            size = g_banks.v[i].size;
+        }
     pthread_mutex_unlock(&g_banks.mu);
+    if (b && size > BANK_WINDOW) {
+        rl_log(RL_LOG_ERROR, "nvn", "the program at 0x%llx has a constant bank of 0x%llx bytes, larger than the 0x%x its key covers: refused",
+               (unsigned long long)code, (unsigned long long)size, BANK_WINDOW);
+        return 0;
+    }
     return b;
 }
 
