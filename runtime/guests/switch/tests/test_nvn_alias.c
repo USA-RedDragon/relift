@@ -98,11 +98,13 @@ static bool made_over(pair *p)
            nvn_texture_record(p->high, &p->dhigh, NULL);
 }
 
-/** @brief Writes the glyph texture's host bytes back to its storage, so the test reads what a draw would sample. */
+/** @brief Reads the glyph texture as a draw would and writes its host bytes back to its storage, so the test reads what a draw samples. */
 static bool glyphs_seen(pair *p)
 {
     vimg *v = nvn_vk_image(&p->r, p->glyphs);
-    return v && nvn_vk_store_plain(&p->r, v) && nvn_vk_flush(&p->r);
+    /* a later frame's read of a texture made earlier takes the guest's bytes again first, as a draw's does */
+    g.presents++;
+    return v && nvn_vk_refresh(&p->r, v) && nvn_vk_store_plain(&p->r, v) && nvn_vk_flush(&p->r);
 }
 
 TEST(nvn_a_cpu_write_after_the_last_draw_of_an_alias_keeps_the_cpu_bytes)
@@ -225,5 +227,31 @@ TEST(nvn_a_buffer_the_cpu_fills_over_a_drawn_target_keeps_the_cpu_bytes_when_rea
     CHECK(cpu_fill(p.at, SPAN, 0x5a));
     CHECK_EQ(nvn_vk_reading_buffer(&p.r, p.at, SPAN), RL_OK);
     CHECK(nvn_vk_flush(&p.r));
+    CHECK(holds(p.at, SPAN, 0x5a));
+}
+
+TEST(nvn_a_target_drawn_over_a_cpu_texture_made_before_it_keeps_the_cpu_bytes)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    static pair p;
+    CHECK(pair_make(&p, c, t_heap(c, 0x200000)));
+    memset(t_mem() + p.at, 0, SPAN);
+    CHECK(cpu_fill(p.at, SPAN, 0x11));
+    /* the glyph texture exists and was sampled before the game drew a target in its memory */
+    CHECK(made_over(&p));
+    CHECK(nvn_vk_image(&p.r, p.glyphs) != NULL);
+    vimg *rt = nvn_vk_image(&p.r, p.rt);
+    CHECK(rt != NULL);
+    if (!rt)
+        return;
+    nvn_vk_written(rt);
+    CHECK(nvn_vk_flush(&p.r));
+    CHECK(rt->alias_armed);
+    CHECK(cpu_fill(p.at, SPAN, 0x5a));
+    CHECK(glyphs_seen(&p));
     CHECK(holds(p.at, SPAN, 0x5a));
 }
