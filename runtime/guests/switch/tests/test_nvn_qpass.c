@@ -319,3 +319,28 @@ TEST(nvn_counter_events_stay_in_the_open_pass_and_report_what_they_did_outside_i
     CHECK_EQ(on.passes, 3u);
     CHECK_EQ(on.kept, 11u);
 }
+
+/* With no setting the device decides: on for an immediate-mode vendor, off for a tiler; the setting overrides it. */
+TEST(nvn_counter_events_stay_in_the_pass_by_default_on_immediate_mode_devices)
+{
+    (void)t_boot(NULL);
+    bool up = nvn_vk_ready();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    const char *was = getenv("RELIFT_NVN_QUERY_IN_PASS");
+    char keep[16] = "";
+    if (was)
+        snprintf(keep, sizeof keep, "%s", was);
+    unsetenv("RELIFT_NVN_QUERY_IN_PASS");
+    nvn_counters_query_in_pass_force(-1);
+    CHECK_EQ(nvn_counters_query_in_pass_now(), g.immediate);
+    setenv("RELIFT_NVN_QUERY_IN_PASS", "0", 1);
+    nvn_counters_query_in_pass_force(-1);
+    CHECK(!nvn_counters_query_in_pass_now());
+    if (was)
+        setenv("RELIFT_NVN_QUERY_IN_PASS", keep, 1);
+    else
+        unsetenv("RELIFT_NVN_QUERY_IN_PASS");
+    nvn_counters_query_in_pass_force(-1);
+}

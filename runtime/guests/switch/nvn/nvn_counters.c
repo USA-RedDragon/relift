@@ -340,7 +340,8 @@ static int query_in_pass_on = -1;
 static int8_t query_in_pass_ab = -1;
 
 /**
- * @brief RELIFT_NVN_QUERY_IN_PASS=1 (default off): a counter reset or report recorded while a render pass is open
+ * @brief RELIFT_NVN_QUERY_IN_PASS (default on for immediate-mode devices, off on tilers; =0 or =1 overrides): a
+ * counter reset or report recorded while a render pass is open
  * stays inside it. Vulkan allows vkCmdEndQuery, vkCmdBeginQuery and vkCmdWriteTimestamp inside a render pass (relift's
  * passes have viewMask 0, so each takes one query); the query pools are reset at the batch's start, outside any pass
  * (nvn_counters_batch_begin), and read back on the host after the batch, or copied for a conditional render after the
@@ -350,10 +351,23 @@ static int8_t query_in_pass_ab = -1;
  * span over a break is two slots summed. Saves one pass break per event (about 320 a present in a scene measured). The
  * report's time word is the in-pass bottom-of-pipe timestamp: on an immediate-mode GPU after the draws before it; a
  * tiling GPU may latch it elsewhere in the pass.
+ * Measured on the RTX 3090 (qp1, house, 117 pairs): frame -5.38 ms, 95% [-6.44, -4.35]. On a tiler the time word may
+ * not follow the draws before it, and the game reads report times; that check is open (the Thor, Turnip), so tilers
+ * keep it off.
  */
-static bool query_in_pass(void) { return nvn_flag("RELIFT_NVN_QUERY_IN_PASS", &query_in_pass_on, &query_in_pass_ab); }
+static bool query_in_pass(void)
+{
+    if (__builtin_expect(query_in_pass_on < 0, 0)) {
+        const char *v = getenv("RELIFT_NVN_QUERY_IN_PASS");
+        if (!v || !*v)
+            query_in_pass_on = g.immediate ? 1 : 0;
+    }
+    return nvn_flag("RELIFT_NVN_QUERY_IN_PASS", &query_in_pass_on, &query_in_pass_ab);
+}
 
 void nvn_counters_query_in_pass_force(int on) { query_in_pass_on = on; }
+
+bool nvn_counters_query_in_pass_now(void) { return query_in_pass(); }
 
 /** @brief Counter events that ended an open render pass, and those kept inside one (nvn_counters_pass_counts). */
 static uint64_t pass_breaks, kept_in_pass;

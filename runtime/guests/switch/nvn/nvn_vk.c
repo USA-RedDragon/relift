@@ -1135,6 +1135,7 @@ static void bring_up(void)
         g.sample_shading = feat.f2.features.sampleRateShading;
         g.formatless_write = feat.f2.features.shaderStorageImageWriteWithoutFormat;
         g.nvidia = dp.vendorID == 0x10de;
+        g.immediate = dp.vendorID == 0x10de || dp.vendorID == 0x1002 || dp.vendorID == 0x8086;
         if (g.sample_locations) {
             VkPhysicalDeviceSampleLocationsPropertiesEXT sl = {
                 .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SAMPLE_LOCATIONS_PROPERTIES_EXT
