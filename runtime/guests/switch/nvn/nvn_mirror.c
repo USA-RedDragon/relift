@@ -44,6 +44,17 @@
  * byte. Both are CPU writes unsynchronized with the GPU work that writes the same bytes, whose result depends on the
  * order the two land in on the console too, so either outcome is one the console can give: they are not errors of
  * the mirror.
+ *
+ * On demand (RELIFT_NVN_MIRROR_ON_DEMAND=1, Linux and Android; fixed when the first mirror is made): the readback is
+ * recorded the same way, into banks of host-visible staging, but a completed piece does not land. It is registered as
+ * pending on its unit (its bank bytes, its base, its kind) and its page is made no access, so the first CPU access to
+ * it, by guest code or by the layer, faults; the tracker's fault hook moves the page aside, lands the pieces with the
+ * merge above, and moves it back (nvn_watch.h, nvn_track_pend_*). A page the GPU writes and then reads again with no
+ * CPU access never lands: the mirror holds the newest bytes. A piece recorded over a unit still pending is chained to
+ * it, and if the older one is still pending when the newer batch completes, it is dropped. The tracker's own
+ * protection changes (arms, watch starts and releases, the layer's writes) land a pending page first, and so do
+ * uploads (a dirty page lands at its collect), staging reuse and a mirror's free. RELIFT_NVN_MEM_CHECK counts the
+ * breaks of these rules (nvn_mirror_check).
  */
 #include "nvn_vk.h"
 #include "vkdev.h"
@@ -76,6 +87,22 @@
 #define PAGE 4096u
 /** @brief Bits of the written-page bitmap: the translator's WRITTEN_PAGE_BITS. */
 #define WRITTEN_PAGE_BITS (1u << 20)
+/** @brief On demand (the file comment): bytes of a readback bank, and the most banks made. */
+#define BANK (32ull << 20)
+#define BANKS 8u
+
+/**
+ * @brief On demand: a unit's pending piece, valid while the unit's pending byte (sh.pend) is set: its bank and offset
+ * there (GPU bytes in the bank's staging, base in its base at the same offset), where it lies in the unit, and its
+ * base kind. chained: a newer readback recorded over it (covering it, on a clean page) wants the unit's bytes after
+ * this piece lands as its base, at next_rb of bank next_bank for its range [next_in, next_in + next_len).
+ */
+typedef struct pinfo {
+    uint32_t rb, next_rb;
+    uint16_t in, len, next_in, next_len;
+    uint8_t bank, kind, next_bank;
+    bool chained;
+} pinfo;
 
 typedef struct mirror {
     uint64_t guest, size, gpu;
@@ -92,10 +119,27 @@ typedef struct mirror {
     nvn_track_shadow sh;
     uint64_t *shadow_ver;
     bool shadowed;
+    /** @brief On demand: per unit, its pending piece (sh.pend says which are). */
+    pinfo *pi;
 } mirror;
 
-/** @brief What a readback piece's base is: the guest's bytes at the record, the shadow's, none, or none kept for a clean piece. */
-enum { BASE_GUEST, BASE_SHADOW, BASE_NONE, BASE_CLEAN };
+/**
+ * @brief What a readback piece's base is: the guest's bytes at the record, the shadow's, none, or none kept for a
+ * clean piece. On demand also: chained over an older pending piece (its base is written when that one lands), and
+ * whole (the older one was superseded while the page was no access: the device's bytes land as they are).
+ */
+enum { BASE_GUEST, BASE_SHADOW, BASE_NONE, BASE_CLEAN, BASE_CHAINED, BASE_WHOLE };
+
+/**
+ * @brief On demand: a readback bank. Its staging gets the readback copies, base the bases at the same offsets
+ * (address space reserved, backed on first touch); used is the end of the space handed out since its last reset,
+ * live its pieces still pending (the landing, in the fault hook, takes them off).
+ */
+typedef struct bank {
+    staging rb;
+    uint8_t *base;
+    uint64_t used, live;
+} bank;
 
 typedef struct upload_chunk {
     staging s;
@@ -171,7 +215,86 @@ static struct {
     void (*apply_hook)(void);
     /** @brief Why the last sync failed, for the stop report. */
     char fail[160];
+    /**
+     * @brief On demand (RELIFT_NVN_MIRROR_ON_DEMAND, fixed when the first mirror is made): the banks (nbank made), and
+     * the bank the recorded readback copies into (rec_bank, -1 for none).
+     */
+    bool ondemand;
+    bank banks[BANKS];
+    uint32_t nbank;
+    int rec_bank;
+    /** @brief The counts of nvn_mirror_check (atomics: the landing adds to them in the fault hook). */
+    nvn_mirror_check chk;
+    /** @brief The write stamp when the last sync began collecting (a page dirty since before it was missed). */
+    uint64_t sync_stamp;
+    /**
+     * @brief RELIFT_NVN_MEM_CHECK: 0 off, 1 on, 2 stop; the first violation's text, and the test forcing
+     * (NVN_CHECK_FORCE_*).
+     */
+    int check;
+    char check_first[200];
+    uint32_t force;
 } mi;
+
+_Static_assert(NVN_MIRROR_CAUSES == NVN_LAND_CAUSES, "a landing cause without its count");
+
+/** @brief RELIFT_NVN_MIRROR_ON_DEMAND as read (-1: not yet). */
+static int ondemand_env = -1;
+
+void nvn_mirror_on_demand_force(int on) { ondemand_env = on; }
+
+/** @brief Whether the setting is on; off (logged) on hosts that cannot land a page aside (no mremap). */
+static bool ondemand_wanted(void)
+{
+    if (ondemand_env < 0) {
+        const char *e = getenv("RELIFT_NVN_MIRROR_ON_DEMAND");
+        ondemand_env = e && *e == '1';
+    }
+#if !defined(__linux__)
+    if (ondemand_env > 0) {
+        rl_log(RL_LOG_WARN, "nvn",
+               "RELIFT_NVN_MIRROR_ON_DEMAND needs a host that can move a page aside (Linux, Android): mirrors copy "
+               "their readbacks at each batch's end");
+        ondemand_env = 0;
+    }
+#endif
+    return ondemand_env > 0;
+}
+
+/** @brief RELIFT_NVN_MEM_CHECK as read (-1: not yet). */
+static int check_env = -1;
+
+static int check_mode(void)
+{
+    if (check_env < 0) {
+        const char *e = getenv("RELIFT_NVN_MEM_CHECK");
+        check_env = !e || !*e || !strcmp(e, "0") ? 0 : !strcmp(e, "stop") ? 2 : 1;
+    }
+    return check_env;
+}
+
+void nvn_mirror_check_force(int mode, uint32_t force)
+{
+    check_env = mode;
+    /* off (or read again): a later run of the check starts with no violation found */
+    if (mode <= 0)
+        mi.check_first[0] = 0;
+    __atomic_store_n(&mi.force, force, __ATOMIC_RELEASE);
+    nvn_track_pend_skip_force((force & NVN_CHECK_FORCE_SKIP_LAND) != 0);
+}
+
+bool nvn_mirror_check_on(void) { return check_mode() != 0; }
+
+/** @brief Counts one violation of the memory check (the first one's text kept for the report and the stop). */
+static void violation(uint64_t *counter, const char *what, uint64_t guest)
+{
+    __atomic_add_fetch(counter, 1, __ATOMIC_RELAXED);
+    if (mi.check_first[0])
+        return;
+    snprintf(mi.check_first, sizeof mi.check_first, "the memory check found %s at guest 0x%llx", what,
+             (unsigned long long)guest);
+    rl_log(RL_LOG_ERROR, "nvn", "%s", mi.check_first);
+}
 
 static pthread_once_t mi_once = PTHREAD_ONCE_INIT;
 
@@ -222,6 +345,68 @@ static void unreserve(uint8_t *p, uint64_t n)
 #endif
 }
 
+/** @brief Whether a bank still holds pending pieces. */
+static bool any_live(void)
+{
+    for (uint32_t b = 0; b < mi.nbank; b++)
+        if (__atomic_load_n(&mi.banks[b].live, __ATOMIC_ACQUIRE))
+            return true;
+    return false;
+}
+
+/**
+ * @brief Lands n device bytes gpu on guest bytes dst against base (kind BASE_GUEST or BASE_SHADOW): a byte the guest
+ * changed from the base keeps the guest's value, every other byte takes the device's (land_piece's merge). Signal
+ * safe; the counts are atomics.
+ */
+static void merge_bytes(uint8_t *dst, const uint8_t *gpu, const uint8_t *base, uint64_t n)
+{
+    if (!memcmp(dst, base, n)) {
+        memcpy(dst, gpu, n);
+        return;
+    }
+    __atomic_add_fetch(&mi.stat_merged, 1, __ATOMIC_RELAXED);
+    uint64_t both = 0;
+    for (uint64_t i = 0; i < n; i++) {
+        if (dst[i] != base[i])
+            both += gpu[i] != base[i];
+        else
+            dst[i] = gpu[i];
+    }
+    if (both)
+        __atomic_add_fetch(&mi.stat_both, both, __ATOMIC_RELAXED);
+}
+
+/**
+ * @brief The tracker's landing (nvn_track_land_fn) of unit u of the mirror whose shadow is s: its pending piece's
+ * device bytes land on the unit at dst by its base kind; a newer readback chained over it gets the unit's bytes after
+ * the landing as its base; the piece leaves its bank. Runs in the fault hook under the page's claim: signal safe.
+ */
+static void land_unit(nvn_track_shadow *s, uint64_t u, uint8_t *dst, int cause)
+{
+    mirror *m = (mirror *)((uint8_t *)s - offsetof(mirror, sh));
+    pinfo *p = &m->pi[u];
+    bank *b = &mi.banks[p->bank];
+    const uint8_t *gpu = b->rb.map + p->rb, *base = b->base + p->rb;
+    uint8_t *d = dst + p->in;
+    uint64_t n = p->len;
+    if (p->kind == BASE_WHOLE)
+        memcpy(d, gpu, n);
+    else if (p->kind == BASE_NONE)
+        __atomic_add_fetch(&mi.stat_kept, 1, __ATOMIC_RELAXED);
+    else
+        merge_bytes(d, gpu, base, n);
+    if (p->chained) {
+        memcpy(mi.banks[p->next_bank].base + p->next_rb, dst + p->next_in, p->next_len);
+        p->chained = false;
+    }
+    __atomic_store_n(&s->pend[u], 0, __ATOMIC_RELEASE);
+    __atomic_sub_fetch(&b->live, 1, __ATOMIC_ACQ_REL);
+    __atomic_add_fetch(&mi.chk.land[cause], 1, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&mi.chk.landed_bytes, n, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&mi.stat_down, n, __ATOMIC_RELAXED);
+}
+
 /** @brief Frees m and its shadow (taken from the tracker's hook first) and its device objects. */
 static void mirror_destroy(mirror *m)
 {
@@ -229,6 +414,8 @@ static void mirror_destroy(mirror *m)
         nvn_track_shadow_set(m->guest, m->size, NULL);
     unreserve(m->sh.bytes, m->size);
     free(m->sh.state);
+    free(m->sh.pend);
+    free(m->pi);
     free(m->shadow_ver);
     if (m->buf)
         VK(vkDestroyBuffer)(g.dev, m->buf, NULL);
@@ -243,6 +430,19 @@ bool nvn_mirror_make(uint64_t guest, uint64_t size, nvn_import *out)
     if (!nvn_vk_ready() || !size)
         return false;
     pthread_once(&mi_once, mi_init);
+    pthread_mutex_lock(&mi.lock);
+    /* fixed with the first mirror: pieces pending under one mode never meet the other */
+    if (!mi.n && !mi.ondemand && ondemand_wanted()) {
+        mi.ondemand = true;
+        mi.rec_bank = -1;
+        nvn_track_pend_hook(land_unit);
+        rl_log(RL_LOG_INFO, "nvn",
+               "mirrors land the device's writes in guest memory on demand (RELIFT_NVN_MIRROR_ON_DEMAND)");
+    } else if (!mi.n && mi.ondemand && !ondemand_wanted() && !any_live()) {
+        mi.ondemand = false;
+    }
+    bool od = mi.ondemand;
+    pthread_mutex_unlock(&mi.lock);
     mirror *m = calloc(1, sizeof *m);
     if (!m)
         return false;
@@ -252,7 +452,11 @@ bool nvn_mirror_make(uint64_t guest, uint64_t size, nvn_import *out)
     m->sh = (nvn_track_shadow){ .guest = guest, .size = size, .bytes = reserve(size) };
     m->sh.state = calloc(units, 1);
     m->shadow_ver = calloc(units, sizeof *m->shadow_ver);
-    if (!m->sh.bytes || !m->sh.state || !m->shadow_ver) {
+    if (od) {
+        m->sh.pend = calloc(units, 1);
+        m->pi = calloc(units, sizeof *m->pi);
+    }
+    if (!m->sh.bytes || !m->sh.state || !m->shadow_ver || (od && (!m->sh.pend || !m->pi))) {
         mirror_destroy(m);
         return false;
     }
@@ -326,6 +530,9 @@ void nvn_mirror_free(nvn_import *im)
     mirror *m = by_buf(im->buf);
     if (m) {
         nvn_vk_wait_idle();
+        /* its pending pieces land before its tracking goes */
+        if (m->sh.pend)
+            nvn_track_pend_land(m->guest, m->size, NVN_LAND_FREE);
         uint32_t i = 0;
         while (mi.v[i] != m)
             i++;
@@ -465,6 +672,10 @@ static uint8_t *shadow_unit(mirror *m, uint64_t u, bool make)
 static void stage_copy(mirror *m, uint8_t *map, uint64_t guest, uint64_t len, bool keep)
 {
     const uint8_t *host = rl_mem_base();
+    /* the memory check: an upload must never carry guest bytes older than a pending GPU write */
+    for (uint64_t u = (guest - m->guest) / PAGE; m->sh.pend && mi.check && u * PAGE < guest - m->guest + len; u++)
+        if (__atomic_load_n(&m->sh.pend[u], __ATOMIC_ACQUIRE))
+            violation(&mi.chk.stale_upload, "an upload of a unit with a pending GPU write", m->guest + u * PAGE);
     if (!keep && !__atomic_load_n(&m->sh.held, __ATOMIC_ACQUIRE)) {
         memcpy(map, host + guest, len);
         return;
@@ -572,6 +783,16 @@ bool nvn_mirror_sync(replay *r, bool may_flush)
     uint64_t epoch = nvn_track_epoch();
     bool ok = true;
     mi.fail[0] = 0;
+    mi.check = check_mode();
+    if (mi.check == 2 && mi.check_first[0]) {
+        snprintf(mi.fail, sizeof mi.fail, "%s (RELIFT_NVN_MEM_CHECK=stop)", mi.check_first);
+        pthread_mutex_unlock(&mi.lock);
+        return false;
+    }
+    mi.sync_stamp = nvn_track_stamp();
+    /* a test's forced violation: this sync uploads nothing, so a bind after it meets pages it should have uploaded */
+    if (__atomic_load_n(&mi.force, __ATOMIC_ACQUIRE) & NVN_CHECK_FORCE_SKIP_SYNC)
+        epoch = mi.epoch;
     if (mi.pages_fresh && nvn_vk_begin(r)) {
         VK(vkCmdFillBuffer)(g.cb, mi.pages_dev, 0, VK_WHOLE_SIZE, 0);
         nvn_vk_barrier(g.cb);
@@ -886,13 +1107,43 @@ static uint64_t piece_len(const segment *s, uint64_t done)
  * before it lands); else the unit's shadow; else none. Without room for the bases, a clean piece is marked BASE_CLEAN
  * and judged at the readback by the CPU stamps alone.
  */
+/**
+ * @brief On demand, before piece [off, off + n) of m (in one unit) gets its base: an older piece still pending on the
+ * unit is chained (the new piece covers it and the page is clean: its landing will write the new base, kind
+ * BASE_CHAINED returned) or landed now (cause record), after which the base is taken as for any piece (-1 returned).
+ */
+static int chain_or_land(mirror *m, uint64_t off, uint64_t n, uint64_t rb)
+{
+    uint64_t u = off / PAGE, in = off % PAGE, guest = m->guest + off;
+    if (!m->sh.pend || !__atomic_load_n(&m->sh.pend[u], __ATOMIC_ACQUIRE))
+        return -1;
+    if (nvn_track_pend_claim(guest)) {
+        pinfo *p = &m->pi[u];
+        bool chain = __atomic_load_n(&m->sh.pend[u], __ATOMIC_ACQUIRE) && !p->chained && in <= p->in &&
+                     in + n >= (uint64_t)p->in + p->len && !nvn_track_page_dirty(guest);
+        if (chain) {
+            p->chained = true;
+            p->next_bank = (uint8_t)mi.rec_bank;
+            p->next_rb = (uint32_t)rb;
+            p->next_in = (uint16_t)in;
+            p->next_len = (uint16_t)n;
+        }
+        nvn_track_pend_release(guest, false);
+        if (chain)
+            return BASE_CHAINED;
+    }
+    nvn_track_pend_land(guest, n, NVN_LAND_RECORD);
+    return -1;
+}
+
 static void record_bases(void)
 {
     mi.nkind = 0;
     mi.rec_stamp = nvn_track_stamp();
     mi.rec_up = mi.up_seq;
-    if (!mi.base)
+    if (!mi.base && !mi.ondemand)
         mi.base = malloc(READBACK);
+    uint8_t *bases = mi.ondemand ? (mi.rec_bank >= 0 ? mi.banks[mi.rec_bank].base : NULL) : mi.base;
     const uint8_t *host = rl_mem_base();
     for (uint32_t i = 0; i < mi.nseg; i++) {
         segment *s = &mi.seg[i];
@@ -902,7 +1153,12 @@ static void record_bases(void)
                 mi.nkind = 0;
                 return;
             }
-            uint8_t *b = mi.base ? mi.base + s->rb + done : NULL;
+            if (mi.ondemand && chain_or_land(s->m, off, n, s->rb + done) == BASE_CHAINED) {
+                mi.kind[mi.nkind++] = BASE_CHAINED;
+                done += n;
+                continue;
+            }
+            uint8_t *b = bases ? bases + s->rb + done : NULL;
             if (b)
                 memcpy(b, host + guest, n);
             __atomic_thread_fence(__ATOMIC_SEQ_CST);
@@ -935,6 +1191,55 @@ void nvn_mirror_merge_stats(uint64_t *merged, uint64_t *both, uint64_t *kept, ui
     pthread_mutex_unlock(&mi.lock);
 }
 
+/**
+ * @brief Lands every pending piece of bank b (cause NVN_LAND_REUSE), so its space can be handed out again. Under
+ * mi.lock; the landing takes no lock.
+ */
+static void bank_drain(uint32_t b)
+{
+    for (uint32_t i = 0; i < mi.n && __atomic_load_n(&mi.banks[b].live, __ATOMIC_ACQUIRE); i++) {
+        mirror *m = mi.v[i];
+        for (uint64_t u = 0; m->sh.pend && u * PAGE < m->size; u++)
+            if (__atomic_load_n(&m->sh.pend[u], __ATOMIC_ACQUIRE) && m->pi[u].bank == b)
+                nvn_track_pend_land(m->guest + u * PAGE, unit_size(m, u), NVN_LAND_REUSE);
+    }
+}
+
+/**
+ * @brief The bank the next readback copies into, with room (bank size minus its used) for at least a unit: the one
+ * last used while it has room; else one with no live piece (reset); else a new one; else the one with the fewest
+ * live pieces, drained (cause staging reuse). -1 when no bank can be made.
+ */
+static int bank_pick(void)
+{
+    int last = mi.rec_bank;
+    if (last >= 0 && mi.banks[last].used + PAGE <= BANK)
+        return last;
+    for (uint32_t b = 0; b < mi.nbank; b++)
+        if (!__atomic_load_n(&mi.banks[b].live, __ATOMIC_ACQUIRE)) {
+            mi.banks[b].used = 0;
+            return (int)b;
+        }
+    if (mi.nbank < BANKS) {
+        bank *k = &mi.banks[mi.nbank];
+        memset(k, 0, sizeof *k);
+        k->base = reserve(BANK);
+        if (k->base && nvn_vk_readback_new(&k->rb, BANK))
+            return (int)mi.nbank++;
+        unreserve(k->base, BANK);
+        k->base = NULL;
+        if (!mi.nbank)
+            return -1;
+    }
+    uint32_t best = 0;
+    for (uint32_t b = 1; b < mi.nbank; b++)
+        if (mi.banks[b].live < mi.banks[best].live)
+            best = b;
+    bank_drain(best);
+    mi.banks[best].used = 0;
+    return (int)best;
+}
+
 bool nvn_mirror_record_readback(VkCommandBuffer cb)
 {
     pthread_once(&mi_once, mi_init);
@@ -948,30 +1253,49 @@ bool nvn_mirror_record_readback(VkCommandBuffer cb)
         mi.all_now = false;
     }
     if (mi.cursor < mi.npending) {
-        if (!mi.rb.buf)
-            ok = nvn_vk_readback_new(&mi.rb, READBACK);
-        uint64_t at = 0;
-        while (ok && mi.cursor < mi.npending && at < READBACK && mi.nseg < sizeof mi.seg / sizeof *mi.seg) {
+        /* On demand the copies go to a bank whose pieces wait there until they land; else to the one buffer. */
+        VkBuffer dst = NULL;
+        uint64_t at = 0, cap = READBACK;
+        if (mi.ondemand) {
+            mi.rec_bank = bank_pick();
+            ok = mi.rec_bank >= 0;
+            if (ok) {
+                dst = mi.banks[mi.rec_bank].rb.buf;
+                at = mi.banks[mi.rec_bank].used;
+                cap = BANK;
+            }
+        } else {
+            if (!mi.rb.buf)
+                ok = nvn_vk_readback_new(&mi.rb, READBACK);
+            dst = mi.rb.buf;
+        }
+        uint64_t first = at;
+        while (ok && mi.cursor < mi.npending && at < cap && mi.nseg < sizeof mi.seg / sizeof *mi.seg) {
             span *s = &mi.pending[mi.cursor];
             uint64_t len = s->len - mi.cursor_off;
-            if (len > READBACK - at)
-                len = READBACK - at;
-            if (at == 0)
+            if (len > cap - at)
+                len = cap - at;
+            if (at == first)
                 nvn_vk_barrier(cb);
             VkBufferCopy bc = { .srcOffset = s->off + mi.cursor_off, .dstOffset = at, .size = len };
-            VK(vkCmdCopyBuffer)(cb, s->m->buf, mi.rb.buf, 1, &bc);
+            VK(vkCmdCopyBuffer)(cb, s->m->buf, dst, 1, &bc);
             mi.seg[mi.nseg++] = (segment){ s->m, s->off + mi.cursor_off, len, at };
             mi.stat_read += len;
             if (s->all)
                 mi.stat_all_read += len;
-            at += len;
+            /* on demand, a piece keeps its own bytes in the bank: the next one starts on a fresh 16-byte step */
+            at += mi.ondemand ? (len + 15) & ~15ull : len;
+            if (at > cap)
+                at = cap;
             mi.cursor_off += len;
             if (mi.cursor_off == s->len) {
                 mi.cursor++;
                 mi.cursor_off = 0;
             }
         }
-        if (at)
+        if (mi.ondemand && mi.rec_bank >= 0)
+            mi.banks[mi.rec_bank].used = at;
+        if (at != first)
             nvn_vk_barrier(cb);
     }
     record_bases();
@@ -1076,6 +1400,83 @@ static uint8_t *shadow_clean_unit(mirror *m, uint64_t u)
     return sh;
 }
 
+/**
+ * @brief On demand: registers piece [off, off + n) of m (one unit) as pending, kind k, its bytes at rb of the
+ * recorded bank: an older piece still pending there is superseded by a chained one (it lands whole: the page was no
+ * access since the record, so the guest's bytes are its base) or landed first; the unit's held shadow takes the
+ * device's bytes now, as a landing would. The caller makes the pages no access (nvn_track_pend_protect).
+ */
+static void register_piece(mirror *m, uint64_t off, uint64_t n, uint64_t rb, uint8_t k)
+{
+    uint64_t u = off / PAGE, guest = m->guest + off;
+    bank *b = &mi.banks[mi.rec_bank];
+    uint8_t *sh = shadow_unit(m, u, false);
+    if (sh && m->shadow_ver[u] <= mi.rec_up)
+        memcpy(sh + off % PAGE, b->rb.map + rb, n);
+    nvn_wwatch_note(guest, n, "a mirror readback (pending until the CPU touches it)");
+    if (k != BASE_CHAINED && __atomic_load_n(&m->sh.pend[u], __ATOMIC_ACQUIRE))
+        nvn_track_pend_land(guest, n, NVN_LAND_RECORD);
+    if (!nvn_track_pend_claim(guest))
+        return;
+    pinfo *p = &m->pi[u];
+    if (k != BASE_CHAINED && __atomic_load_n(&m->sh.pend[u], __ATOMIC_ACQUIRE)) {
+        /* pending again since the landing above (it cannot be: registrations hold mi.lock): land it once more */
+        nvn_track_pend_release(guest, false);
+        nvn_track_pend_land(guest, n, NVN_LAND_RECORD);
+        if (!nvn_track_pend_claim(guest))
+            return;
+    }
+    if (__atomic_load_n(&m->sh.pend[u], __ATOMIC_ACQUIRE)) {
+        /* still pending since the record chained over it: superseded */
+        __atomic_sub_fetch(&mi.banks[p->bank].live, 1, __ATOMIC_ACQ_REL);
+        __atomic_add_fetch(&mi.chk.superseded_bytes, p->len, __ATOMIC_RELAXED);
+        k = BASE_WHOLE;
+    } else if (k == BASE_CHAINED) {
+        /* the older piece landed after the record and wrote this piece's base */
+        k = BASE_GUEST;
+    }
+    *p = (pinfo){ .rb = (uint32_t)rb, .in = (uint16_t)(off % PAGE), .len = (uint16_t)n, .bank = (uint8_t)mi.rec_bank,
+                  .kind = k };
+    __atomic_add_fetch(&b->live, 1, __ATOMIC_ACQ_REL);
+    __atomic_add_fetch(&mi.chk.registered_bytes, n, __ATOMIC_RELAXED);
+    __atomic_store_n(&m->sh.pend[u], 1, __ATOMIC_RELEASE);
+    nvn_track_pend_release(guest, true);
+}
+
+/**
+ * @brief Whether a piece at guest of m can wait as pending: the tracker gives m shadow slots and the guest may write
+ * the page.
+ */
+static bool can_pend(const mirror *m, uint64_t guest)
+{
+    return mi.ondemand && mi.rec_bank >= 0 && m->shadowed && m->sh.pend && rl_vm_host_writable(&hos.vm, guest);
+}
+
+/**
+ * @brief Lands readback piece [off, off + n) of m (one unit) in guest memory now: n device bytes src on guest bytes
+ * dst, against its base of kind k; the unit's shadow follows the device (see the file comment).
+ */
+static void land_now(mirror *m, uint64_t off, uint64_t n, uint8_t *dst, const uint8_t *src, const uint8_t *base,
+                     uint8_t k)
+{
+    if (!memcmp(dst, src, n))
+        return;
+    uint64_t u = off / PAGE;
+    uint8_t *sh = shadow_unit(m, u, false);
+    if (!sh && k == BASE_GUEST)
+        sh = shadow_clean_unit(m, u);
+    uint64_t down = mi.stat_down;
+    land_piece(dst, src, base, k, m->guest + off, n);
+    if (mi.stat_down != down)
+        rl_gpumem_count(RL_GPUMEM_READBACK_BYTES, mi.stat_down - down);
+    /* The landing's own write can fault and make the shadow (with the bytes before it): it follows the device too,
+     * unless an upload recorded after this readback wrote the unit since. */
+    if (!sh)
+        sh = shadow_unit(m, u, false);
+    if (sh && m->shadow_ver[u] <= mi.rec_up)
+        memcpy(sh + off % PAGE, src, n);
+}
+
 void nvn_mirror_apply_readback(void)
 {
     pthread_once(&mi_once, mi_init);
@@ -1088,29 +1489,33 @@ void nvn_mirror_apply_readback(void)
     for (uint32_t i = 0; i < mi.nseg; i++) {
         segment *s = &mi.seg[i];
         uint8_t *dst = rl_mem_base() + s->m->guest + s->off;
-        const uint8_t *src = mi.rb.map + s->rb;
+        const uint8_t *src = mi.ondemand ? mi.banks[mi.rec_bank].rb.map + s->rb : mi.rb.map + s->rb;
+        if (mi.ondemand) {
+            bool pended = false;
+            for (uint64_t done = 0, n; done < s->len; done += n, piece++) {
+                n = piece_len(s, done);
+                uint64_t off = s->off + done;
+                uint8_t k = piece < mi.nkind ? mi.kind[piece] : BASE_NONE;
+                if (can_pend(s->m, s->m->guest + off)) {
+                    register_piece(s->m, off, n, s->rb + done, k);
+                    pended = true;
+                    continue;
+                }
+                /* lands now, as without the setting (a chained base was never written: none) */
+                nvn_track_pend_land(s->m->guest + off, n, NVN_LAND_RECORD);
+                land_now(s->m, off, n, dst + done, src + done, mi.banks[mi.rec_bank].base + s->rb + done,
+                         k == BASE_CHAINED ? BASE_NONE : k);
+            }
+            if (pended)
+                nvn_track_pend_protect(s->m->guest + s->off, s->len);
+            continue;
+        }
         for (uint64_t done = 0, n; done < s->len; done += n) {
             n = piece_len(s, done);
-            uint64_t off = s->off + done;
             /* No bases recorded (memory was out): a piece is judged as one with no base. */
             uint8_t k = piece < mi.nkind ? mi.kind[piece] : BASE_NONE;
             piece++;
-            if (!memcmp(dst + done, src + done, n))
-                continue;
-            uint64_t u = off / PAGE;
-            uint8_t *sh = shadow_unit(s->m, u, false);
-            if (!sh && k == BASE_GUEST)
-                sh = shadow_clean_unit(s->m, u);
-            uint64_t down = mi.stat_down;
-            land_piece(dst + done, src + done, mi.base ? mi.base + s->rb + done : NULL, k, s->m->guest + off, n);
-            if (mi.stat_down != down)
-                rl_gpumem_count(RL_GPUMEM_READBACK_BYTES, mi.stat_down - down);
-            /* The landing's own write can fault and make the shadow (with the bytes before it): it follows the
-             * device too, unless an upload recorded after this readback wrote the unit since. */
-            if (!sh)
-                sh = shadow_unit(s->m, u, false);
-            if (sh && s->m->shadow_ver[u] <= mi.rec_up)
-                memcpy(sh + off % PAGE, src + done, n);
+            land_now(s->m, s->off + done, n, dst + done, src + done, mi.base ? mi.base + s->rb + done : NULL, k);
         }
     }
     nvn_watch_rearm_layer_opened();
@@ -1170,3 +1575,73 @@ void nvn_mirror_stats(uint64_t *up, uint64_t *down, uint64_t *syncs, uint64_t *r
 uint64_t nvn_mirror_staging_made(void) { return mi.stat_chunks; }
 
 const char *nvn_mirror_failure(void) { return mi.fail[0] ? mi.fail : "the device failed"; }
+
+void nvn_mirror_resolve(uint64_t guest, uint64_t size)
+{
+    if (mi.ondemand)
+        nvn_track_pend_land(guest, size, NVN_LAND_SYNC);
+}
+
+bool nvn_mirror_on_demand(void) { return mi.ondemand; }
+
+void nvn_mirror_check_bind(const void *buf, uint64_t guest, uint64_t size)
+{
+    if (!check_mode() || !size)
+        return;
+    pthread_once(&mi_once, mi_init);
+    pthread_mutex_lock(&mi.lock);
+    if (by_buf(buf) && nvn_track_dirty_before(guest, size, mi.sync_stamp))
+        violation(&mi.chk.stale_bind, "a bind of a mirror range with CPU writes the last sync did not upload", guest);
+    pthread_mutex_unlock(&mi.lock);
+}
+
+void nvn_mirror_check_take(nvn_mirror_check *out)
+{
+    pthread_once(&mi_once, mi_init);
+    pthread_mutex_lock(&mi.lock);
+    if (check_mode()) {
+        uint64_t pending, open = nvn_track_pend_probe(&pending);
+        mi.chk.pending_pages = pending;
+        for (uint64_t k = 0; k < open; k++)
+            violation(&mi.chk.unresolved, "a pending page a CPU read reaches without landing", 0);
+    }
+    mi.chk.inplace = nvn_track_pend_inplace();
+    mi.chk.kept = __atomic_load_n(&mi.stat_kept, __ATOMIC_RELAXED);
+    *out = mi.chk;
+    pthread_mutex_unlock(&mi.lock);
+}
+
+void nvn_mirror_check_report(uint64_t frames)
+{
+    if (!mi.ondemand && !check_mode())
+        return;
+    static nvn_mirror_check last;
+    nvn_mirror_check now;
+    nvn_mirror_check_take(&now);
+    double f = frames ? (double)frames : 1.0;
+    uint64_t land = 0;
+    for (int c = 0; c < NVN_LAND_CAUSES; c++)
+        land += now.land[c] - last.land[c];
+    rl_log(RL_LOG_INFO, "nvn",
+           "per present: mirror on demand: %.1f KiB written by the device, %.1f KiB landed in guest memory, %.1f KiB "
+           "superseded; %.1f pieces landed (read %.1f, write %.1f, fault %.1f, sync %.1f, upload %.1f, record %.1f, "
+           "staging reuse %.1f, free %.1f); %llu pages pending",
+           (double)(now.registered_bytes - last.registered_bytes) / 1024 / f,
+           (double)(now.landed_bytes - last.landed_bytes) / 1024 / f,
+           (double)(now.superseded_bytes - last.superseded_bytes) / 1024 / f, (double)land / f,
+           (double)(now.land[NVN_LAND_READ] - last.land[NVN_LAND_READ]) / f,
+           (double)(now.land[NVN_LAND_WRITE] - last.land[NVN_LAND_WRITE]) / f,
+           (double)(now.land[NVN_LAND_FAULT] - last.land[NVN_LAND_FAULT]) / f,
+           (double)(now.land[NVN_LAND_SYNC] - last.land[NVN_LAND_SYNC]) / f,
+           (double)(now.land[NVN_LAND_UPLOAD] - last.land[NVN_LAND_UPLOAD]) / f,
+           (double)(now.land[NVN_LAND_RECORD] - last.land[NVN_LAND_RECORD]) / f,
+           (double)(now.land[NVN_LAND_REUSE] - last.land[NVN_LAND_REUSE]) / f,
+           (double)(now.land[NVN_LAND_FREE] - last.land[NVN_LAND_FREE]) / f, (unsigned long long)now.pending_pages);
+    if (check_mode())
+        rl_log(now.unresolved || now.stale_upload || now.stale_bind ? RL_LOG_ERROR : RL_LOG_INFO, "nvn",
+               "mem check (totals, all must be 0): %llu pending pages a read reaches, %llu stale uploads, %llu stale "
+               "binds; %llu pages landed in place, %llu pieces kept whole without a base",
+               (unsigned long long)now.unresolved, (unsigned long long)now.stale_upload,
+               (unsigned long long)now.stale_bind, (unsigned long long)now.inplace, (unsigned long long)now.kept);
+    last = now;
+}

@@ -49,6 +49,14 @@ static bool run_hooks(const rl_fault *f)
 }
 
 #if defined(_WIN32)
+/** @brief The access of an access violation record: ExceptionInformation[0] is 0 for a read, 1 for a write. */
+static int win_access(const EXCEPTION_RECORD *er)
+{
+    if (er->ExceptionInformation[0] == 0)
+        return RL_FAULT_ACCESS_READ;
+    return er->ExceptionInformation[0] == 1 ? RL_FAULT_ACCESS_WRITE : RL_FAULT_ACCESS_UNKNOWN;
+}
+
 static LONG CALLBACK handler(EXCEPTION_POINTERS *ep)
 {
     EXCEPTION_RECORD *er = ep->ExceptionRecord;
@@ -61,6 +69,7 @@ static LONG CALLBACK handler(EXCEPTION_POINTERS *ep)
     f.sig = (int)er->ExceptionCode;
     f.host_addr = a;
     f.host_pc = (uintptr_t)er->ExceptionAddress;
+    f.access = win_access(er);
     if (g_vm && a >= (uintptr_t)g_vm->map_start && a < (uintptr_t)g_vm->map_start + g_vm->map_len) {
         f.in_guest = true;
         f.guest_addr = (uint64_t)(a - (uintptr_t)g_vm->base);
@@ -100,6 +109,53 @@ static uintptr_t host_pc(void *uc)
 #endif
 }
 
+#if defined(__aarch64__)
+/** @brief A data abort's syndrome (ESR_ELx): its class is 0x24 or 0x25, and WnR (bit 6) says a write. */
+static int esr_access(uint64_t esr)
+{
+    uint64_t ec = esr >> 26 & 0x3f;
+    if (ec != 0x24 && ec != 0x25)
+        return RL_FAULT_ACCESS_UNKNOWN;
+    return esr >> 6 & 1 ? RL_FAULT_ACCESS_WRITE : RL_FAULT_ACCESS_READ;
+}
+#endif
+
+/**
+ * @brief What the faulting access did, from the signal's context: the page fault error code's write bit on x86-64,
+ * the syndrome's WnR bit on arm64 (Linux keeps it in an esr_context record of the context's reserved area).
+ */
+static int host_access(void *uc)
+{
+    ucontext_t *u = uc;
+    if (!u)
+        return RL_FAULT_ACCESS_UNKNOWN;
+#if defined(__APPLE__) && defined(__aarch64__)
+    return esr_access(u->uc_mcontext->__es.__esr);
+#elif defined(__APPLE__) && defined(__x86_64__)
+    return u->uc_mcontext->__es.__err & 2 ? RL_FAULT_ACCESS_WRITE : RL_FAULT_ACCESS_READ;
+#elif defined(__linux__) && defined(__x86_64__)
+    return u->uc_mcontext.gregs[REG_ERR] & 2 ? RL_FAULT_ACCESS_WRITE : RL_FAULT_ACCESS_READ;
+#elif defined(__linux__) && defined(__aarch64__)
+    const uint8_t *at = u->uc_mcontext.__reserved, *end = at + sizeof u->uc_mcontext.__reserved;
+    while (at + 8 <= end) {
+        uint32_t magic, size;
+        memcpy(&magic, at, 4);
+        memcpy(&size, at + 4, 4);
+        if (!magic || size < 8 || size > (uint32_t)(end - at))
+            break;
+        if (magic == 0x45535201u && size >= 16) {
+            uint64_t esr;
+            memcpy(&esr, at + 8, 8);
+            return esr_access(esr);
+        }
+        at += size;
+    }
+    return RL_FAULT_ACCESS_UNKNOWN;
+#else
+    return RL_FAULT_ACCESS_UNKNOWN;
+#endif
+}
+
 static void handler(int sig, siginfo_t *si, void *uc)
 {
     rl_fault f;
@@ -108,6 +164,7 @@ static void handler(int sig, siginfo_t *si, void *uc)
     f.sig = sig;
     f.host_addr = a;
     f.host_pc = host_pc(uc);
+    f.access = host_access(uc);
     if (g_vm && a >= (uintptr_t)g_vm->map_start && a < (uintptr_t)g_vm->map_start + g_vm->map_len) {
         f.in_guest = true;
         f.guest_addr = (uint64_t)(a - (uintptr_t)g_vm->base);

@@ -778,6 +778,9 @@ bool nvn_guest_buffer(uint64_t guest, uint64_t size, void **buf, uint64_t *off)
         *off = guest - p->base;
     }
     pthread_rwlock_unlock(&g_pools.lock);
+    /* the memory check: a mirror range bound for GPU work carries every CPU write made before the last sync */
+    if (p && nvn_mirror_check_on())
+        nvn_mirror_check_bind(*buf, guest, size);
     return p != NULL;
 }
 

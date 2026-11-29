@@ -452,7 +452,12 @@ typedef struct rl_fault {
     bool in_guest;
     /** @brief Host pc of the faulting instruction, 0 when unknown. */
     uintptr_t host_pc;
+    /** @brief What the faulting access did, as the host reports it (enum rl_fault_access). */
+    int access;
 } rl_fault;
+
+/** @brief rl_fault.access: the host did not say (or the platform is not read), a load, a store. */
+enum rl_fault_access { RL_FAULT_ACCESS_UNKNOWN, RL_FAULT_ACCESS_READ, RL_FAULT_ACCESS_WRITE };
 
 /** @brief Installs SIGSEGV and SIGBUS handlers for the space in vm. Idempotent. */
 RL_RUNTIME_API void rl_fault_install(rl_vm *vm);

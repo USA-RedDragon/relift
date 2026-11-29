@@ -4528,6 +4528,8 @@ static void dump_upload(replay *r, const vimg *v)
     FILE *f = fopen(path, "wb");
     if (!f)
         return;
+    /* the host kernel may read guest memory here (a large fwrite): pending GPU bytes land first */
+    nvn_mirror_resolve(v->storage, v->d.size);
     fwrite(r->mem + v->storage, 1, v->d.size, f);
     fclose(f);
     char meta[500 + 16];
@@ -9651,6 +9653,7 @@ static void present_rate(uint64_t total)
         both0 = both;
         kept0 = kept;
     }
+    nvn_mirror_check_report(frames);
     nvn_pool_use_report(frames);
     nvn_capture_stats_report(frames);
     nvn_capture_report(frames);

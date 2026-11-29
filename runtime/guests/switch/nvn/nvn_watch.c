@@ -20,6 +20,11 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__linux__)
+#include <sys/mman.h>
+#include <sys/uio.h>
+#include <unistd.h>
+#endif
 
 /** @brief Protection calls this file makes, by the layer's threads ([0], nvn_watch_internal) and guest threads ([1]). */
 static uint64_t g_prot[2];
@@ -41,6 +46,11 @@ static int count_prot(void)
 #define F_FRESH 16u
 /** @brief A page whose guest CPU writes must be seen one by one (nvn_watch_start_exact): a fault elsewhere in its group leaves it armed. */
 #define F_EXACT 32u
+/**
+ * @brief The page holds a unit with GPU bytes not yet in guest memory (nvn_track_pend_release): it is no access, and
+ * the fault hook lands its units before any access goes on. F_ON still says how the page is tracked once landed.
+ */
+#define F_PEND 64u
 
 typedef struct chunk {
     uint64_t stamp[CHUNK_PAGES];
@@ -52,6 +62,13 @@ typedef struct chunk {
     uint64_t cpu[CHUNK_PAGES];
     /** @brief Per page, the stamp of the last write by the layer that faulted on it while exactly watched, 0 for none. */
     uint64_t lopen[CHUNK_PAGES];
+    /**
+     * @brief Per page, its claim (nvn_track_pend_claim): held (1) while the page's pending units are registered,
+     * chained or landed, so those never run at once; a fault on a claimed page waits for the claim.
+     */
+    uint8_t claim[CHUNK_PAGES];
+    /** @brief The stamp when the page was last made dirty (nvn_track_dirty_before). */
+    uint64_t dstamp[CHUNK_PAGES];
     /** @brief Set by the fault hook when a mirrored page of the chunk was dirtied; the collector clears it before it scans. */
     uint32_t dirty;
     /**
@@ -72,6 +89,19 @@ static uint64_t g_stamp;
 static uint64_t g_faults, g_starts, g_epoch;
 /** @brief Fault hooks inside shadow_page now (nvn_track_shadow_set waits for none), and the units they copied. */
 static uint64_t g_shadow_busy, g_shadow_copies;
+/**
+ * @brief Paths inside a raise of a tracked page's protection now (raise_enter): the fault hook's opening, arm,
+ * nvn_watch_start, nvn_watch_release, nvn_track_write. Each looks at F_PEND inside, so it never opens a pending page;
+ * nvn_track_pend_protect waits for none to be inside after setting F_PEND and before making the page no access.
+ */
+static uint64_t g_raising;
+/** @brief The owner's landing (nvn_track_pend_hook), and pages landed in place (no scratch page to move them to). */
+static nvn_track_land_fn *g_land;
+static uint64_t g_land_inplace;
+/** @brief A test's forced violation (nvn_track_pend_skip_force): arm leaves pending pages pending and arms them. */
+static bool g_skip_land;
+
+void nvn_track_pend_skip_force(bool on) { __atomic_store_n(&g_skip_land, on, __ATOMIC_RELEASE); }
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static bool g_ready, g_failed;
 /** @brief The stamp of the last fault by the guest CPU (nvn_watch_cpu_after answers no at once when it is not newer). */
@@ -179,6 +209,296 @@ static int track_page(void) { return nvn_flag("RELIFT_NVN_TRACK_PAGE", &track_pa
 
 void nvn_track_page_force(int on) { track_page_on = on; }
 
+static void raise_enter(void) { __atomic_add_fetch(&g_raising, 1, __ATOMIC_SEQ_CST); }
+
+static void raise_leave(void) { __atomic_sub_fetch(&g_raising, 1, __ATOMIC_SEQ_CST); }
+
+/** @brief Takes the claim of page k of ck, waiting while another thread holds it. Signal safe. */
+static void claim_take(chunk *ck, uint32_t k)
+{
+    for (;;) {
+        uint8_t want = 0;
+        if (__atomic_compare_exchange_n(&ck->claim[k], &want, 1, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+            return;
+    }
+}
+
+static void claim_drop(chunk *ck, uint32_t k) { __atomic_store_n(&ck->claim[k], 0, __ATOMIC_RELEASE); }
+
+/**
+ * @brief Scratch pages a landing moves a pending page to (land_page): NSCRATCH host pages of address space reserved
+ * with no access, each taken by one landing at a time (a bit of g_scratch_used). A slot whose reservation another
+ * mapping took while it was a hole is dropped (g_scratch_dead).
+ */
+#define NSCRATCH 64u
+static uint8_t *g_scratch;
+static uint64_t g_scratch_used, g_scratch_dead;
+
+/** @brief A free scratch slot's index, waiting for one while all are taken; -1 without scratch pages. Signal safe. */
+static int scratch_take(void)
+{
+    uint8_t *base = __atomic_load_n(&g_scratch, __ATOMIC_ACQUIRE);
+    if (!base)
+        return -1;
+    for (;;) {
+        uint64_t used = __atomic_load_n(&g_scratch_used, __ATOMIC_ACQUIRE) |
+                        __atomic_load_n(&g_scratch_dead, __ATOMIC_ACQUIRE);
+        if (used == UINT64_MAX)
+            return -1;
+        int b = __builtin_ctzll(~used);
+        if (!(__atomic_fetch_or(&g_scratch_used, 1ull << b, __ATOMIC_ACQ_REL) & 1ull << b))
+            return b;
+    }
+}
+
+static void scratch_put(int b) { __atomic_and_fetch(&g_scratch_used, ~(1ull << b), __ATOMIC_ACQ_REL); }
+
+void nvn_track_pend_hook(nvn_track_land_fn *fn)
+{
+#if defined(__linux__)
+    pthread_mutex_lock(&g_lock);
+    if (!g_scratch && hos.vm.host_page) {
+        void *p = mmap(NULL, (size_t)(NSCRATCH * hos.vm.host_page), PROT_NONE,
+                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+        if (p != MAP_FAILED)
+            __atomic_store_n(&g_scratch, (uint8_t *)p, __ATOMIC_RELEASE);
+    }
+    pthread_mutex_unlock(&g_lock);
+#endif
+    __atomic_store_n(&g_land, fn, __ATOMIC_RELEASE);
+}
+
+/**
+ * @brief Moves host page `page` (guest address) to scratch slot b and makes it writable there, so its bytes can be
+ * written while every other thread's access to the guest address faults (it is unmapped meanwhile); NULL when it
+ * cannot be moved. Signal safe.
+ */
+static uint8_t *move_aside(uint64_t page, int b)
+{
+#if defined(__linux__)
+    uint64_t hp = hos.vm.host_page;
+    uint8_t *slot = g_scratch + (uint64_t)b * hp;
+    void *p = mremap(hos.vm.base + page, (size_t)hp, (size_t)hp, MREMAP_MAYMOVE | MREMAP_FIXED, slot);
+    if (p != slot)
+        return NULL;
+    if (mprotect(slot, (size_t)hp, PROT_READ | PROT_WRITE) != 0) {
+        mremap(slot, (size_t)hp, (size_t)hp, MREMAP_MAYMOVE | MREMAP_FIXED, hos.vm.base + page);
+        return NULL;
+    }
+    return slot;
+#else
+    (void)page;
+    (void)b;
+    return NULL;
+#endif
+}
+
+/**
+ * @brief Gives the page moved aside to slot b protection prot and moves it back to guest address page, then reserves
+ * the slot again (a slot another mapping took meanwhile is dropped). False when the page could not go back.
+ */
+static bool move_back(uint64_t page, int b, int prot)
+{
+#if defined(__linux__)
+    uint64_t hp = hos.vm.host_page;
+    uint8_t *slot = g_scratch + (uint64_t)b * hp;
+    mprotect(slot, (size_t)hp, prot);
+    if (mremap(slot, (size_t)hp, (size_t)hp, MREMAP_MAYMOVE | MREMAP_FIXED, hos.vm.base + page) != hos.vm.base + page)
+        return false;
+    if (mmap(slot, (size_t)hp, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0) !=
+        slot)
+        __atomic_or_fetch(&g_scratch_dead, 1ull << b, __ATOMIC_ACQ_REL);
+    return true;
+#else
+    (void)page;
+    (void)b;
+    (void)prot;
+    return false;
+#endif
+}
+
+/**
+ * @brief Lands the pending units of page k of chunk ck (number c), cause for the owner's counts: under the page's
+ * claim, the page is moved aside to a scratch page (so no other thread reads its old bytes or writes it unseen), each
+ * unit with a pending piece goes through the owner's landing, the page gets its tracking protection again (read only
+ * when armed, else read and write) and goes back, and F_PEND is cleared. Without a scratch page the page is opened
+ * in place for the landing (counted). Signal safe. False when the page could not be put back.
+ */
+static bool land_page(chunk *ck, uint64_t c, uint32_t k, int cause)
+{
+    rl_vm *vm = &hos.vm;
+    uint64_t hp = vm->host_page, page = (c * CHUNK_PAGES + k) * hp, per = hp / NVN_SHADOW_UNIT;
+    claim_take(ck, k);
+    if (!(__atomic_load_n(&ck->flags[k], __ATOMIC_ACQUIRE) & F_PEND)) {
+        claim_drop(ck, k);
+        return true;
+    }
+    int b = scratch_take();
+    uint8_t *work = b >= 0 ? move_aside(page, b) : NULL;
+    if (!work) {
+        if (b >= 0)
+            scratch_put(b);
+        b = -1;
+        __atomic_add_fetch(&g_land_inplace, 1, __ATOMIC_RELAXED);
+        rl_vm_host_access(vm, page, hp, true);
+        work = vm->base + page;
+    }
+    nvn_track_shadow **slots = __atomic_load_n(&ck->shadow, __ATOMIC_ACQUIRE);
+    nvn_track_land_fn *land = __atomic_load_n(&g_land, __ATOMIC_ACQUIRE);
+    for (uint64_t j = 0; slots && land && j < per; j++) {
+        nvn_track_shadow *s = __atomic_load_n(&slots[k * per + j], __ATOMIC_ACQUIRE);
+        uint64_t a = page + j * NVN_SHADOW_UNIT;
+        if (s && s->pend && __atomic_load_n(&s->pend[(a - s->guest) / NVN_SHADOW_UNIT], __ATOMIC_ACQUIRE))
+            land(s, (a - s->guest) / NVN_SHADOW_UNIT, work + j * NVN_SHADOW_UNIT, cause);
+    }
+    bool on = __atomic_load_n(&ck->flags[k], __ATOMIC_ACQUIRE) & F_ON, ok = true;
+    if (b >= 0) {
+        ok = move_back(page, b, on ? PROT_READ : PROT_READ | PROT_WRITE);
+        scratch_put(b);
+    } else if (on) {
+        rl_vm_host_watch(vm, page, hp, true);
+    }
+    __atomic_and_fetch(&ck->flags[k], (uint8_t)~F_PEND, __ATOMIC_RELEASE);
+    claim_drop(ck, k);
+    return ok;
+}
+
+/** @brief The chunk of host page p and its index there, NULL when none was made. */
+static chunk *page_chunk(uint64_t p, uint32_t *i)
+{
+    if (!g_ready || p / CHUNK_PAGES >= g_nchunks)
+        return NULL;
+    *i = (uint32_t)(p % CHUNK_PAGES);
+    return __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
+}
+
+/** @brief Lands host page p when it is pending (cause as for land_page). */
+static void land_if_pending(uint64_t p, int cause)
+{
+    uint32_t i;
+    chunk *ck = page_chunk(p, &i);
+    if (ck && (__atomic_load_n(&ck->flags[i], __ATOMIC_SEQ_CST) & F_PEND))
+        land_page(ck, p / CHUNK_PAGES, i, cause);
+}
+
+void nvn_track_pend_land(uint64_t addr, uint64_t size, int cause)
+{
+    if (!g_ready || !size)
+        return;
+    uint64_t hp = hos.vm.host_page;
+    for (uint64_t p = addr / hp, end = (addr + size + hp - 1) / hp; p < end; p++)
+        land_if_pending(p, cause);
+}
+
+bool nvn_track_pend_any(uint64_t addr, uint64_t size)
+{
+    if (!g_ready || !size)
+        return false;
+    uint64_t hp = hos.vm.host_page;
+    for (uint64_t p = addr / hp, end = (addr + size + hp - 1) / hp; p < end; p++) {
+        uint32_t i;
+        chunk *ck = page_chunk(p, &i);
+        if (ck && (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_PEND))
+            return true;
+    }
+    return false;
+}
+
+bool nvn_track_pend_claim(uint64_t addr)
+{
+    uint32_t i;
+    chunk *ck = page_chunk(addr / hos.vm.host_page, &i);
+    if (!ck)
+        return false;
+    claim_take(ck, i);
+    return true;
+}
+
+void nvn_track_pend_release(uint64_t addr, bool pend)
+{
+    uint32_t i;
+    chunk *ck = page_chunk(addr / hos.vm.host_page, &i);
+    if (!ck)
+        return;
+    if (pend)
+        __atomic_or_fetch(&ck->flags[i], F_PEND, __ATOMIC_SEQ_CST);
+    claim_drop(ck, i);
+}
+
+void nvn_track_pend_protect(uint64_t addr, uint64_t size)
+{
+    if (!g_ready || !size)
+        return;
+    /* F_PEND is set on every page first (nvn_track_pend_release): a raise that starts from here sees it, and one
+     * that started before is waited for, so none makes the page accessible after it is made no access. */
+    while (__atomic_load_n(&g_raising, __ATOMIC_SEQ_CST))
+        ;
+    uint64_t hp = hos.vm.host_page;
+    for (uint64_t p = addr / hp, end = (addr + size + hp - 1) / hp; p < end; p++) {
+        uint32_t i;
+        chunk *ck = page_chunk(p, &i);
+        if (!ck)
+            continue;
+        claim_take(ck, i);
+        if (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_PEND)
+            rl_vm_host_access(&hos.vm, p * hp, hp, false);
+        claim_drop(ck, i);
+    }
+}
+
+uint64_t nvn_track_pend_probe(uint64_t *pending)
+{
+    *pending = 0;
+    uint64_t open = 0;
+    if (!g_ready)
+        return 0;
+#if defined(__linux__)
+    uint64_t hp = hos.vm.host_page;
+    pid_t self = getpid();
+    for (uint64_t c = 0; c < g_nchunks; c++) {
+        chunk *ck = __atomic_load_n(&g_chunks[c], __ATOMIC_ACQUIRE);
+        for (uint32_t i = 0; ck && i < CHUNK_PAGES; i++) {
+            if (!(__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_PEND) ||
+                __atomic_load_n(&ck->claim[i], __ATOMIC_ACQUIRE))
+                continue;
+            (*pending)++;
+            uint8_t byte;
+            struct iovec local = { &byte, 1 }, remote = { hos.vm.base + (c * CHUNK_PAGES + i) * hp, 1 };
+            /* fails on a no-access page without a fault: a read that succeeds would have seen the old bytes */
+            if (process_vm_readv(self, &local, 1, &remote, 1, 0) == 1 &&
+                (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_PEND))
+                open++;
+        }
+    }
+#endif
+    return open;
+}
+
+uint64_t nvn_track_pend_inplace(void) { return __atomic_load_n(&g_land_inplace, __ATOMIC_RELAXED); }
+
+bool nvn_track_dirty_before(uint64_t addr, uint64_t size, uint64_t stamp)
+{
+    if (!g_ready || !size)
+        return false;
+    uint64_t hp = hos.vm.host_page;
+    for (uint64_t p = addr / hp, end = (addr + size + hp - 1) / hp; p < end; p++) {
+        uint32_t i;
+        chunk *ck = page_chunk(p, &i);
+        uint8_t fl = ck ? __atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) : 0;
+        if ((fl & F_MIRROR) && (fl & F_DIRTY) && __atomic_load_n(&ck->dstamp[i], __ATOMIC_ACQUIRE) <= stamp)
+            return true;
+    }
+    return false;
+}
+
+/** @brief Marks page i of ck dirty for the collector, at stamp. */
+static void set_dirty(chunk *ck, uint32_t i, uint64_t stamp)
+{
+    __atomic_store_n(&ck->dstamp[i], stamp, __ATOMIC_RELEASE);
+    __atomic_or_fetch(&ck->flags[i], F_DIRTY, __ATOMIC_RELEASE);
+    __atomic_store_n(&ck->dirty, 1, __ATOMIC_RELEASE);
+}
+
 /**
  * @brief Gives each unit of host page k of chunk c (ck) that a shadow covers and that has no copy its copy of the
  * page's bytes now (nvn_track_shadow); waits for a unit another thread is copying. Signal safe: atomics and memcpy.
@@ -218,9 +538,21 @@ static bool fault_hook(const rl_fault *f)
     if (!ck)
         return false;
     uint32_t i = (uint32_t)(page % CHUNK_PAGES);
-    uint8_t fl = __atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE);
+    uint8_t fl = __atomic_load_n(&ck->flags[i], __ATOMIC_SEQ_CST);
+    int cause = f->access == RL_FAULT_ACCESS_READ    ? NVN_LAND_READ
+                : f->access == RL_FAULT_ACCESS_WRITE ? NVN_LAND_WRITE
+                                                     : NVN_LAND_FAULT;
+    /* GPU bytes not yet in guest memory: they land first; the access then runs again (a write on an armed page
+     * faults once more and takes the path below) */
+    if (fl & F_PEND)
+        return land_page(ck, c, i, cause);
     if (!(fl & F_EVER) || !rl_vm_host_writable(vm, page * hp))
         return false;
+    raise_enter();
+    if (__atomic_load_n(&ck->flags[i], __ATOMIC_SEQ_CST) & F_PEND) {
+        raise_leave();
+        return land_page(ck, c, i, cause);
+    }
     uint32_t lo = i & ~(GROUP_PAGES - 1), hi = lo + GROUP_PAGES;
     uint64_t stamp = __atomic_add_fetch(&g_stamp, 1, __ATOMIC_ACQ_REL);
     /* the layer's own write (a mirror readback), or on a device that runs on the host CPU the device's (device_write),
@@ -245,8 +577,9 @@ static bool fault_hook(const rl_fault *f)
     uint32_t *use = __atomic_load_n(&ck->use, __ATOMIC_ACQUIRE);
     for (uint32_t k = lo; k < hi; k++) {
         open[k - lo] = k == i;
-        uint8_t fk = __atomic_load_n(&ck->flags[k], __ATOMIC_ACQUIRE);
-        if (!(fk & F_ON) || (k != i && (fk & F_EXACT)))
+        uint8_t fk = __atomic_load_n(&ck->flags[k], __ATOMIC_SEQ_CST);
+        /* a pending page of the group stays no access: its own access lands it */
+        if (!(fk & F_ON) || (fk & F_PEND) || (k != i && (fk & F_EXACT)))
             continue;
         /* RELIFT_NVN_TRACK_PAGE=1: a page a capture tracks stays armed until it is written itself, so a take copies
          * the pages written, not the group a fault opened (93% of a take's pages were unchanged, cd1) */
@@ -258,8 +591,7 @@ static bool fault_hook(const rl_fault *f)
         __atomic_store_n(&ck->stamp[k], stamp, __ATOMIC_RELEASE);
         __atomic_store_n(&ck->cstamp[k], stamp, __ATOMIC_RELEASE);
         if (__atomic_load_n(&ck->flags[k], __ATOMIC_ACQUIRE) & F_MIRROR) {
-            __atomic_or_fetch(&ck->flags[k], F_DIRTY, __ATOMIC_RELEASE);
-            __atomic_store_n(&ck->dirty, 1, __ATOMIC_RELEASE);
+            set_dirty(ck, k, stamp);
             __atomic_add_fetch(&g_epoch, 1, __ATOMIC_RELEASE);
         }
         __atomic_and_fetch(&ck->flags[k], (uint8_t)~F_ON, __ATOMIC_RELEASE);
@@ -283,6 +615,7 @@ static bool fault_hook(const rl_fault *f)
         ok = rl_vm_host_access(vm, ((uint64_t)c * CHUNK_PAGES + k) * hp, (uint64_t)(e - k) * hp, true) == 0 && ok;
         k = e;
     }
+    raise_leave();
     return ok;
 }
 
@@ -417,13 +750,20 @@ static bool watch_start(nvn_watch *w, uint64_t addr, uint64_t size, uint8_t extr
             return false;
     uint64_t map_gen = __atomic_load_n(&vm->map_gen, __ATOMIC_ACQUIRE);
     uint64_t stamp = __atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE);
+    raise_enter();
     for (uint64_t p = first; p < end; p++) {
         chunk *ck = chunk_for(p / CHUNK_PAGES);
-        if (!ck)
+        if (!ck) {
+            raise_leave();
             return false;
+        }
+        /* the caller reads the range next: GPU bytes still pending land first, so the page can be armed */
+        land_if_pending(p, NVN_LAND_SYNC);
         __atomic_or_fetch(&ck->flags[p % CHUNK_PAGES], (uint8_t)(F_EVER | F_ON | extra), __ATOMIC_RELEASE);
     }
-    if (rl_vm_host_watch(vm, first * hp, (end - first) * hp, true) != 0)
+    bool armed = rl_vm_host_watch(vm, first * hp, (end - first) * hp, true) == 0;
+    raise_leave();
+    if (!armed)
         return false;
     w->addr = first * hp;
     w->size = (end - first) * hp;
@@ -444,9 +784,12 @@ void nvn_watch_release(uint64_t addr, uint64_t size)
     uint64_t stamp = __atomic_add_fetch(&g_stamp, 1, __ATOMIC_ACQ_REL);
     log_range(first * hp, end * hp);
     uint64_t run = 0, n = 0;
+    raise_enter();
     for (uint64_t p = first; p < end && p / CHUNK_PAGES < g_nchunks; p++) {
         chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
         uint32_t i = (uint32_t)(p % CHUNK_PAGES);
+        /* opened for the device or the layer to read or write in place: pending GPU bytes land first */
+        land_if_pending(p, NVN_LAND_SYNC);
         if (!ck || !(__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_ON)) {
             if (n)
                 rl_vm_host_access(vm, run * hp, n * hp, true);
@@ -461,8 +804,7 @@ void nvn_watch_release(uint64_t addr, uint64_t size)
         /* a page a capture tracks is open now: guest writes to it would go unseen, so the next take copies it and
          * arms it again */
         if (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_MIRROR) {
-            __atomic_or_fetch(&ck->flags[i], F_DIRTY, __ATOMIC_RELEASE);
-            __atomic_store_n(&ck->dirty, 1, __ATOMIC_RELEASE);
+            set_dirty(ck, i, stamp);
             __atomic_add_fetch(&g_epoch, 1, __ATOMIC_RELEASE);
         }
         if (!n)
@@ -471,6 +813,7 @@ void nvn_watch_release(uint64_t addr, uint64_t size)
     }
     if (n)
         rl_vm_host_access(vm, run * hp, n * hp, true);
+    raise_leave();
 }
 
 uint64_t nvn_watch_stamp(void)
@@ -744,10 +1087,13 @@ bool nvn_track_add(uint64_t addr, uint64_t size)
     track_pages(addr, size, &first, &end);
     if (end * hos.vm.host_page > hos.vm.size)
         return false;
+    /* past the stamp now without moving it (the watches' stamps stay as they are): a sync that starts later sees it */
+    uint64_t stamp = __atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE) + 1;
     for (uint64_t p = first; p < end; p++) {
         chunk *ck = chunk_for(p / CHUNK_PAGES);
         if (!ck)
             return false;
+        __atomic_store_n(&ck->dstamp[p % CHUNK_PAGES], stamp, __ATOMIC_RELEASE);
         __atomic_or_fetch(&ck->flags[p % CHUNK_PAGES], F_EVER | F_MIRROR | F_DIRTY | F_FRESH, __ATOMIC_RELEASE);
         __atomic_store_n(&ck->dirty, 1, __ATOMIC_RELEASE);
     }
@@ -774,12 +1120,11 @@ void nvn_track_dirty_all(uint64_t addr, uint64_t size)
         return;
     uint64_t first, end;
     track_pages(addr, size, &first, &end);
+    uint64_t stamp = __atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE) + 1;
     for (uint64_t p = first; p < end && p / CHUNK_PAGES < g_nchunks; p++) {
         chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
-        if (ck && (ck->flags[p % CHUNK_PAGES] & F_MIRROR)) {
-            __atomic_or_fetch(&ck->flags[p % CHUNK_PAGES], F_DIRTY, __ATOMIC_RELEASE);
-            __atomic_store_n(&ck->dirty, 1, __ATOMIC_RELEASE);
-        }
+        if (ck && (ck->flags[p % CHUNK_PAGES] & F_MIRROR))
+            set_dirty(ck, (uint32_t)(p % CHUNK_PAGES), stamp);
     }
     __atomic_add_fetch(&g_epoch, 1, __ATOMIC_RELEASE);
 }
@@ -871,6 +1216,10 @@ static void arm(chunk *ck, uint64_t base, uint32_t first, uint32_t last)
 {
     rl_vm *vm = &hos.vm;
     uint64_t hp = vm->host_page;
+    raise_enter();
+    /* the collector copies these pages next (an upload, a take): pending GPU bytes land first */
+    for (uint32_t k = first; k < last && !__atomic_load_n(&g_skip_land, __ATOMIC_ACQUIRE); k++)
+        land_if_pending(base + k, NVN_LAND_UPLOAD);
     for (uint32_t k = first; k < last;) {
         if (!rl_vm_host_writable(vm, (base + k) * hp)) {
             k++;
@@ -884,6 +1233,7 @@ static void arm(chunk *ck, uint64_t base, uint32_t first, uint32_t last)
         rl_vm_host_watch(vm, (base + k) * hp, (uint64_t)(e - k) * hp, true);
         k = e;
     }
+    raise_leave();
 }
 
 void nvn_track_collect(void (*run)(void *user, uint64_t addr, uint64_t size, bool fresh), void *user)
@@ -940,6 +1290,10 @@ static void write_page(uint8_t *mem, const nvn_rw_seg *segs, uint32_t i, uint32_
     if (g_ready && hp && mem == vm->base && p / hp / CHUNK_PAGES < g_nchunks)
         ck = __atomic_load_n(&g_chunks[p / hp / CHUNK_PAGES], __ATOMIC_ACQUIRE);
     uint32_t pi = (uint32_t)(p / hp % CHUNK_PAGES);
+    raise_enter();
+    /* the layer's write lands over pending GPU bytes only after they land */
+    if (ck)
+        land_if_pending(p / hp, NVN_LAND_SYNC);
     uint8_t fl = ck ? __atomic_load_n(&ck->flags[pi], __ATOMIC_ACQUIRE) : 0;
     bool armed = (fl & F_MIRROR) && (fl & F_ON) && rl_vm_host_writable(vm, p);
     static _Thread_local uint8_t *snap;
@@ -965,6 +1319,7 @@ static void write_page(uint8_t *mem, const nvn_rw_seg *segs, uint32_t i, uint32_
         if (seg_clip(&segs[k], p, e, &a, &b))
             memmove(mem + a, segs[k].src + (a - segs[k].addr), b - a);
     if (!armed) {
+        raise_leave();
         out->plain++;
         return;
     }
@@ -972,6 +1327,7 @@ static void write_page(uint8_t *mem, const nvn_rw_seg *segs, uint32_t i, uint32_
         write_window_hook(p);
     rl_vm_host_watch(vm, p, hp, true);
     pthread_mutex_unlock(&vm->lock);
+    raise_leave();
     /* Read-only again: a guest write from here faults. One that ran while the page was open changed bytes the
      * segments did not write, or bytes they wrote after they wrote them; one before that the segments wrote over, as
      * a device write after it would. */
@@ -989,8 +1345,7 @@ static void write_page(uint8_t *mem, const nvn_rw_seg *segs, uint32_t i, uint32_
     __atomic_store_n(&ck->stamp[pi], *stamp, __ATOMIC_RELEASE);
     __atomic_store_n(&ck->cstamp[pi], *stamp, __ATOMIC_RELEASE);
     if (raced) {
-        __atomic_or_fetch(&ck->flags[pi], F_DIRTY, __ATOMIC_RELEASE);
-        __atomic_store_n(&ck->dirty, 1, __ATOMIC_RELEASE);
+        set_dirty(ck, pi, *stamp);
         __atomic_add_fetch(&g_epoch, 1, __ATOMIC_RELEASE);
         out->raced++;
     }
