@@ -7055,7 +7055,7 @@ static int copy_texture_to_buffer(replay *r, const nvn_cmd *e)
         nvn_vk_barrier(g.cb);
         VK(vkCmdCopyImageToBuffer)(g.cb, src->image, VK_IMAGE_LAYOUT_GENERAL, (VkBuffer)pool, 1, &bic);
         nvn_vk_barrier(g.cb);
-        nvn_mirror_written(gpu, p.span);
+        nvn_mirror_written_by(gpu, p.span, NVN_MW_COPY);
         nvn_vk_mark_write_range(at, p.span);
         nvn_watch_touch(at, p.span);
         return RL_OK;
@@ -9624,6 +9624,30 @@ static void present_rate(uint64_t total)
                "per present: mirror uploads %.1f KiB in %.2f syncs, read back %.1f KiB (%.1f pages marked), changed %.1f KiB",
                (double)(up - up0) / 1024 / frames, (double)(syncs - syncs0) / frames, (double)(read - read0) / 1024 / frames,
                (double)(marked - marked0) / frames, (double)(down - down0) / 1024 / frames);
+    {
+        /* the same bytes by cause: what the readback copies and why, what the uploads carry and what dirtied it */
+        nvn_mirror_why w;
+        static nvn_mirror_why w0;
+        nvn_mirror_why_take(&w);
+        if (up || down || read) {
+            double k = 1024.0 * frames;
+            char rb[400];
+            int at = 0;
+            static const char *const name[NVN_MW_CAUSES] = { "slot",   "storage", "base", "copy",
+                                                             "texture", "marked", "all",  "other" };
+            for (int i = 0; i < NVN_MW_CAUSES && at < (int)sizeof rb; i++)
+                at += snprintf(rb + at, sizeof rb - at, "%s%s %.1f/%.1f", i ? ", " : "", name[i],
+                               (double)(w.read[i] - w0.read[i]) / k, (double)(w.noted[i] - w0.noted[i]) / k);
+            rl_log(RL_LOG_INFO, "nvn",
+                   "per present: mirror read back by cause (KiB read/noted): %s; uploads %.1f KiB of new or tracked "
+                   "again mirrors, %.1f KiB written pages; dirtied whole: %.1f KiB by %.1f map changes over a mirror, "
+                   "%.1f KiB by mirror frees; %.1f faults landing readbacks",
+                   rb, (double)(w.up_fresh - w0.up_fresh) / k, (double)(w.up_written - w0.up_written) / k,
+                   (double)(w.map_dirtied - w0.map_dirtied) / k, (double)(w.map_mirrors - w0.map_mirrors) / frames,
+                   (double)(w.free_dirtied - w0.free_dirtied) / k, (double)(w.land_faults - w0.land_faults) / frames);
+        }
+        w0 = w;
+    }
     {
         uint64_t calls, batches, bytes;
         static uint64_t calls0, batches0, bytes0;

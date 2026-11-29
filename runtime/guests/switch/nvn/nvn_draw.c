@@ -1825,7 +1825,7 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
                                    mods[s]->key, s, k, (unsigned long long)r->st->gstorage[s][k].addr,
                                    (unsigned long long)size);
             } else {
-                nvn_mirror_written(r->st->gstorage[s][k].addr, size);
+                nvn_mirror_written_by(r->st->gstorage[s][k].addr, size, NVN_MW_SLOT);
                 nvn_memrep_bind(r->st->gstorage[s][k].addr, size, memrep_use(mods[s]));
             }
             bi[n] = (VkDescriptorBufferInfo){ pb, off, size };
@@ -1851,7 +1851,7 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
                 rc = bank_of(r, r->st->bank2_host[s], NVN_BANK2_BYTES, &bi[n]);
             } else if (b == 0) {
                 for (uint32_t k = 0; k < NVN_STORAGE_SLOTS && s != NVN_STAGE_COMPUTE; k++)
-                    nvn_mirror_written(r->st->gstorage[s][k].addr, r->st->gstorage[s][k].size);
+                    nvn_mirror_written_by(r->st->gstorage[s][k].addr, r->st->gstorage[s][k].size, NVN_MW_SLOT);
                 c0_last *cl = c0_last_of(s);
                 if (cl && cl->flushes == g.flushes && c0_inputs_equal(cl, r->st, s, first_task)) {
                     bi[n] = cl->bi;
@@ -4197,7 +4197,7 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
         return rc;
     cph_mark(CPH_STAGE);
     for (uint32_t i = 0; i < nssbo; i++) {
-        nvn_mirror_written(st->storage[i].addr, st->storage[i].size);
+        nvn_mirror_written_by(st->storage[i].addr, st->storage[i].size, NVN_MW_STORAGE);
         if (m->stores_guest)
             nvn_vk_mark_write_range(nvn_gpu_guest(st->storage[i].addr), st->storage[i].size);
     }
@@ -4209,7 +4209,7 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
         if (off >= storage_at && off < storage_at + 16 * nssbo && (off - storage_at) % 16 == 0)
             continue; /* a storage buffer of the dispatch, marked whole above */
         if (compute_base_span(c0, off, &buf, &boff, &gpu, &bytes)) {
-            nvn_mirror_written(gpu, bytes);
+            nvn_mirror_written_by(gpu, bytes, NVN_MW_BASE);
             nvn_vk_mark_write_range(nvn_gpu_guest(gpu), bytes);
         }
     }
@@ -4355,7 +4355,7 @@ int nvn_cuda_dispatch(replay *r, const char *key, const uint8_t *params, uint32_
         void *buf;
         uint64_t boff, gpu, bytes;
         if (compute_base_span(c0, m->cbase[j], &buf, &boff, &gpu, &bytes)) {
-            nvn_mirror_written(gpu, bytes);
+            nvn_mirror_written_by(gpu, bytes, NVN_MW_BASE);
             nvn_vk_mark_write_range(nvn_gpu_guest(gpu), bytes);
         }
     }

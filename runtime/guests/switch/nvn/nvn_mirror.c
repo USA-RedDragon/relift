@@ -151,6 +151,8 @@ typedef struct span {
     mirror *m;
     uint64_t off, len;
     bool all;
+    /** @brief What noted it (NVN_MW_*). */
+    uint8_t cause;
 } span;
 
 /** @brief One copy of a readback buffer fill: the span's bytes at rb. */
@@ -234,6 +236,8 @@ static struct {
     int check;
     char check_first[200];
     uint32_t force;
+    /** @brief The split of the stats line by cause (nvn_mirror_why). */
+    nvn_mirror_why why;
 } mi;
 
 _Static_assert(NVN_MIRROR_CAUSES == NVN_LAND_CAUSES, "a landing cause without its count");
@@ -565,6 +569,7 @@ void nvn_mirror_free(nvn_import *im)
         m->shadowed = false;
         for (uint32_t k = 0; k < mi.n; k++) {
             nvn_track_add(mi.v[k]->guest, mi.v[k]->size);
+            mi.why.free_dirtied += mi.v[k]->size;
             if (mi.v[k]->shadowed)
                 nvn_track_shadow_set(mi.v[k]->guest, mi.v[k]->size, &mi.v[k]->sh);
         }
@@ -732,6 +737,10 @@ static void upload_piece(sync_ctx *c, mirror *m, uint64_t guest, uint64_t n, boo
         VK(vkCmdCopyBuffer)(g.cb, sb, m->buf, 1, &bc);
         mi.stat_up += len;
         rl_gpumem_count(RL_GPUMEM_MIRROR_UPLOAD_BYTES, len);
+        if (keep)
+            mi.why.up_written += len;
+        else
+            mi.why.up_fresh += len;
         c->bytes += len;
         guest += len;
         n -= len;
@@ -790,8 +799,11 @@ bool nvn_mirror_sync(replay *r, bool may_flush)
         /* A change of the map can drop a pool's write tracking, so a pool it touched is copied whole; the others
          * keep their tracking and move only their written pages. */
         for (uint32_t i = 0; i < mi.n; i++)
-            if (rl_vm_changed_since(&hos.vm, mi.map_gen, mi.v[i]->guest, mi.v[i]->size))
+            if (rl_vm_changed_since(&hos.vm, mi.map_gen, mi.v[i]->guest, mi.v[i]->size)) {
                 nvn_track_dirty_all(mi.v[i]->guest, mi.v[i]->size);
+                mi.why.map_dirtied += mi.v[i]->size;
+                mi.why.map_mirrors++;
+            }
         mi.map_gen = gen;
     }
     uint64_t epoch = nvn_track_epoch();
@@ -837,7 +849,9 @@ bool nvn_mirror_sync(replay *r, bool may_flush)
     return ok;
 }
 
-void nvn_mirror_written(uint64_t gpu, uint64_t size)
+void nvn_mirror_written(uint64_t gpu, uint64_t size) { nvn_mirror_written_by(gpu, size, NVN_MW_OTHER); }
+
+void nvn_mirror_written_by(uint64_t gpu, uint64_t size, int cause)
 {
     if (!mi.n || !size)
         return;
@@ -849,7 +863,8 @@ void nvn_mirror_written(uint64_t gpu, uint64_t size)
             continue;
         uint64_t off = gpu - m->gpu, len = size < m->size - off ? size : m->size - off;
         if (grow((void **)&mi.pending, mi.npending, &mi.cappending, sizeof *mi.pending))
-            mi.pending[mi.npending++] = (span){ m, off, len, false };
+            mi.pending[mi.npending++] = (span){ m, off, len, false, (uint8_t)cause };
+        mi.why.noted[cause] += len;
         break;
     }
     pthread_mutex_unlock(&mi.lock);
@@ -867,7 +882,8 @@ void nvn_mirror_written_guest(uint64_t guest, uint64_t size)
             continue;
         uint64_t off = guest - m->guest, len = size < m->size - off ? size : m->size - off;
         if (grow((void **)&mi.pending, mi.npending, &mi.cappending, sizeof *mi.pending))
-            mi.pending[mi.npending++] = (span){ m, off, len, false };
+            mi.pending[mi.npending++] = (span){ m, off, len, false, NVN_MW_TEXTURE };
+        mi.why.noted[NVN_MW_TEXTURE] += len;
         break;
     }
     pthread_mutex_unlock(&mi.lock);
@@ -912,9 +928,11 @@ void nvn_mirror_written_all(const char *key, uint32_t stage, uint32_t unmarked)
                                                : "its table was translated for a device that does not mirror guest "
                                                  "memory (guestMemoryMirrored false in table.device)");
     }
-    for (uint32_t i = 0; i < mi.n; i++)
+    for (uint32_t i = 0; i < mi.n; i++) {
         if (grow((void **)&mi.pending, mi.npending, &mi.cappending, sizeof *mi.pending))
-            mi.pending[mi.npending++] = (span){ mi.v[i], 0, mi.v[i]->size, true };
+            mi.pending[mi.npending++] = (span){ mi.v[i], 0, mi.v[i]->size, true, NVN_MW_ALL };
+        mi.why.noted[NVN_MW_ALL] += mi.v[i]->size;
+    }
     mi.stat_all_calls++;
     mi.all_now = true;
     pthread_mutex_unlock(&mi.lock);
@@ -1054,8 +1072,10 @@ static void note_marked_pages(void)
             if (set && run_len && run + run_len == off) {
                 run_len += PAGE;
             } else if (set) {
-                if (run_len && grow((void **)&mi.pending, mi.npending, &mi.cappending, sizeof *mi.pending))
-                    mi.pending[mi.npending++] = (span){ m, run, run_len, false };
+                if (run_len && grow((void **)&mi.pending, mi.npending, &mi.cappending, sizeof *mi.pending)) {
+                    mi.pending[mi.npending++] = (span){ m, run, run_len, false, NVN_MW_MARKED };
+                    mi.why.noted[NVN_MW_MARKED] += run_len;
+                }
                 run = off;
                 run_len = PAGE;
             }
@@ -1065,7 +1085,8 @@ static void note_marked_pages(void)
             if (run + run_len > m->size)
                 run_len = m->size - run;
             if (grow((void **)&mi.pending, mi.npending, &mi.cappending, sizeof *mi.pending))
-                mi.pending[mi.npending++] = (span){ m, run, run_len, false };
+                mi.pending[mi.npending++] = (span){ m, run, run_len, false, NVN_MW_MARKED };
+            mi.why.noted[NVN_MW_MARKED] += run_len;
         }
     }
     memset(mi.pages_map, 0, WRITTEN_PAGE_BITS / 8);
@@ -1295,6 +1316,7 @@ bool nvn_mirror_record_readback(VkCommandBuffer cb)
             VK(vkCmdCopyBuffer)(cb, s->m->buf, dst, 1, &bc);
             mi.seg[mi.nseg++] = (segment){ s->m, s->off + mi.cursor_off, len, at };
             mi.stat_read += len;
+            mi.why.read[s->cause] += len;
             if (s->all)
                 mi.stat_all_read += len;
             /* on demand, a piece keeps its own bytes in the bank: the next one starts on a fresh 16-byte step */
@@ -1499,6 +1521,8 @@ void nvn_mirror_apply_readback(void)
     pthread_mutex_lock(&mi.lock);
     /* the readback is the layer's own write: an exactly watched page it opens is armed again after it */
     bool was = nvn_watch_internal(true);
+    uint64_t faults0, starts;
+    nvn_watch_stats(&faults0, &starts);
     uint32_t piece = 0;
     for (uint32_t i = 0; i < mi.nseg; i++) {
         segment *s = &mi.seg[i];
@@ -1532,6 +1556,9 @@ void nvn_mirror_apply_readback(void)
             land_now(s->m, s->off + done, n, dst + done, src + done, mi.base ? mi.base + s->rb + done : NULL, k);
         }
     }
+    uint64_t faults1;
+    nvn_watch_stats(&faults1, &starts);
+    mi.why.land_faults += faults1 - faults0;
     nvn_watch_rearm_layer_opened();
     nvn_watch_internal(was);
     mi.nseg = 0;
@@ -1574,6 +1601,14 @@ void nvn_mirrors_held(uint32_t *n, uint64_t *bytes, uint64_t *staging_bytes)
     *staging_bytes = mi.rb.size;
     for (uint32_t i = 0; i < mi.nchunks; i++)
         *staging_bytes += mi.chunks[i].s.size;
+    pthread_mutex_unlock(&mi.lock);
+}
+
+void nvn_mirror_why_take(nvn_mirror_why *out)
+{
+    pthread_once(&mi_once, mi_init);
+    pthread_mutex_lock(&mi.lock);
+    *out = mi.why;
     pthread_mutex_unlock(&mi.lock);
 }
 
