@@ -59,12 +59,19 @@ typedef struct chunk {
      * CHUNK_PAGES the times a fault opened it (its group's tracked pages, which the next collect copies).
      */
     uint32_t *use;
+    /**
+     * @brief The shadows (nvn_track_shadow_set), NULL until one is set in the chunk: per NVN_SHADOW_UNIT of guest
+     * memory, the shadow that copies it or NULL.
+     */
+    nvn_track_shadow **shadow;
 } chunk;
 
 static chunk **g_chunks;
 static uint64_t g_nchunks;
 static uint64_t g_stamp;
 static uint64_t g_faults, g_starts, g_epoch;
+/** @brief Fault hooks inside shadow_page now (nvn_track_shadow_set waits for none), and the units they copied. */
+static uint64_t g_shadow_busy, g_shadow_copies;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static bool g_ready, g_failed;
 /** @brief The stamp of the last fault by the guest CPU (nvn_watch_cpu_after answers no at once when it is not newer). */
@@ -172,6 +179,34 @@ static int track_page(void) { return nvn_flag("RELIFT_NVN_TRACK_PAGE", &track_pa
 
 void nvn_track_page_force(int on) { track_page_on = on; }
 
+/**
+ * @brief Gives each unit of host page k of chunk c (ck) that a shadow covers and that has no copy its copy of the
+ * page's bytes now (nvn_track_shadow); waits for a unit another thread is copying. Signal safe: atomics and memcpy.
+ */
+static void shadow_page(chunk *ck, uint64_t c, uint32_t k)
+{
+    __atomic_add_fetch(&g_shadow_busy, 1, __ATOMIC_SEQ_CST);
+    nvn_track_shadow **slots = __atomic_load_n(&ck->shadow, __ATOMIC_SEQ_CST);
+    uint64_t hp = hos.vm.host_page, per = hp / NVN_SHADOW_UNIT, page = (c * CHUNK_PAGES + k) * hp;
+    for (uint64_t j = 0; slots && j < per; j++) {
+        nvn_track_shadow *s = __atomic_load_n(&slots[k * per + j], __ATOMIC_SEQ_CST);
+        if (!s)
+            continue;
+        uint64_t a = page + j * NVN_SHADOW_UNIT, off = a - s->guest, n = s->size - off;
+        uint8_t *st = &s->state[off / NVN_SHADOW_UNIT], want = NVN_SHADOW_NONE;
+        if (__atomic_compare_exchange_n(st, &want, NVN_SHADOW_BUSY, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+            memcpy(s->bytes + off, hos.vm.base + a, n < NVN_SHADOW_UNIT ? n : NVN_SHADOW_UNIT);
+            __atomic_add_fetch(&s->held, NVN_SHADOW_UNIT, __ATOMIC_RELAXED);
+            __atomic_store_n(st, NVN_SHADOW_HELD, __ATOMIC_RELEASE);
+            __atomic_add_fetch(&g_shadow_copies, 1, __ATOMIC_RELAXED);
+            continue;
+        }
+        while (__atomic_load_n(st, __ATOMIC_ACQUIRE) == NVN_SHADOW_BUSY)
+            ;
+    }
+    __atomic_sub_fetch(&g_shadow_busy, 1, __ATOMIC_SEQ_CST);
+}
+
 static bool fault_hook(const rl_fault *f)
 {
     rl_vm *vm = &hos.vm;
@@ -217,6 +252,9 @@ static bool fault_hook(const rl_fault *f)
          * the pages written, not the group a fault opened (93% of a take's pages were unchanged, cd1) */
         if (single && k != i && (fk & F_MIRROR))
             continue;
+        /* before the page is dirtied and opened: its bytes are still the ones last uploaded */
+        if (fk & F_MIRROR)
+            shadow_page(ck, c, k);
         __atomic_store_n(&ck->stamp[k], stamp, __ATOMIC_RELEASE);
         __atomic_store_n(&ck->cstamp[k], stamp, __ATOMIC_RELEASE);
         if (__atomic_load_n(&ck->flags[k], __ATOMIC_ACQUIRE) & F_MIRROR) {
@@ -415,6 +453,8 @@ void nvn_watch_release(uint64_t addr, uint64_t size)
             n = 0;
             continue;
         }
+        if (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_MIRROR)
+            shadow_page(ck, p / CHUNK_PAGES, i);
         __atomic_store_n(&ck->stamp[i], stamp, __ATOMIC_RELEASE);
         __atomic_store_n(&ck->cstamp[i], stamp, __ATOMIC_RELEASE);
         __atomic_and_fetch(&ck->flags[i], (uint8_t)~F_ON, __ATOMIC_RELEASE);
@@ -760,6 +800,38 @@ bool nvn_track_any(uint64_t addr, uint64_t size)
     }
     return false;
 }
+
+bool nvn_track_shadow_set(uint64_t addr, uint64_t size, nvn_track_shadow *s)
+{
+    if (!g_ready || !size || addr % NVN_SHADOW_UNIT || hos.vm.host_page % NVN_SHADOW_UNIT)
+        return false;
+    uint64_t per = hos.vm.host_page / NVN_SHADOW_UNIT, first = addr / NVN_SHADOW_UNIT;
+    uint64_t end = (addr + size + NVN_SHADOW_UNIT - 1) / NVN_SHADOW_UNIT;
+    bool ok = true;
+    pthread_mutex_lock(&g_lock);
+    for (uint64_t u = first; u < end && u / per / CHUNK_PAGES < g_nchunks; u++) {
+        chunk *ck = g_chunks[u / per / CHUNK_PAGES];
+        if (!ck)
+            continue;
+        if (!ck->shadow && s) {
+            nvn_track_shadow **v = calloc((size_t)CHUNK_PAGES * per, sizeof *v);
+            if (!v) {
+                ok = false;
+                continue;
+            }
+            __atomic_store_n(&ck->shadow, v, __ATOMIC_SEQ_CST);
+        }
+        if (ck->shadow)
+            __atomic_store_n(&ck->shadow[u % (CHUNK_PAGES * per)], s, __ATOMIC_SEQ_CST);
+    }
+    pthread_mutex_unlock(&g_lock);
+    /* a hook that loaded the old shadow is counted in g_shadow_busy; one that counts itself later loads NULL */
+    while (!s && __atomic_load_n(&g_shadow_busy, __ATOMIC_SEQ_CST))
+        ;
+    return ok;
+}
+
+uint64_t nvn_track_shadow_copies(void) { return __atomic_load_n(&g_shadow_copies, __ATOMIC_RELAXED); }
 
 uint64_t nvn_track_stamp(void) { return __atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE); }
 

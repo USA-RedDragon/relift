@@ -290,8 +290,9 @@ static void merge_gain(uint64_t base[3], uint64_t out[3])
  * A guest CPU write that lands on a page after the batch that writes the page on the device was recorded is kept by
  * the readback, and the device's bytes elsewhere on the page arrive: written after the readback was recorded (a
  * replay behind the guest), after the dispatch but before the submit on a page uploaded again after a CPU write (its
- * shadow is the base), and on the very bytes the device writes (the guest's kept, counted). A page with no base keeps
- * the guest's bytes whole and is counted. Without a CPU write the readback lands as before.
+ * shadow is the base), and on the very bytes the device writes (the guest's kept, counted). A page with no shadow
+ * before the write gets one from the tracker's fault hook and is merged too. Without a CPU write the readback lands as
+ * before.
  */
 TEST(nvn_mirror_readback_keeps_a_guest_cpu_write_made_after_the_batch_was_recorded)
 {
@@ -375,23 +376,90 @@ TEST(nvn_mirror_readback_keeps_a_guest_cpu_write_made_after_the_batch_was_record
     merge_gain(base, gain);
     CHECK_EQ(gain[0], 1u);
     CHECK_EQ(gain[2], 0u);
-    /* The same on page 40, which only its first upload ever copied (no shadow): no base, so the guest's page is kept
-     * whole and counted; the device's words on it are dropped. */
+    /* The same on page 40, which only its first upload ever copied: the write's fault gave it its shadow, so the
+     * device's words (which do not reach the guest's byte) land against it and nothing is kept whole. */
     uint64_t p40 = at + 40 * hp;
     g_race_at = p40 + 0x800;
     g_race_calls = 0;
     CHECK(run_copy_then(&r, gpu, gpu + 40 * hp, n, race_write));
     CHECK_EQ(m[p40 + 0x800], 0x77u);
-    CHECK_EQ(rl_ld32(m, p40 + 4 * 5), 0u);
+    CHECK_EQ(rl_ld32(m, p40 + 4 * 5), 406u);
     merge_gain(base, gain);
-    CHECK_EQ(gain[0], 0u);
-    CHECK_EQ(gain[2], 1u);
+    CHECK_EQ(gain[2], 0u);
     /* The page went to the device with the guest's byte; a dispatch with no CPU write lands whole again. */
     CHECK(run_copy(&r, gpu, gpu + 40 * hp, n));
     CHECK_EQ(rl_ld32(m, p40 + 4 * 5), 406u);
     CHECK_EQ(m[p40 + 0x800], 0x77u);
     merge_gain(base, gain);
     CHECK_EQ(gain[0] + gain[2], 0u);
+    rl_settings_set("nvn.memory", "auto");
+}
+
+/**
+ * A page no CPU write touched since its upload (so it has no shadow): the device writes a word on it, and the guest's
+ * CPU writes another byte of it after the batch was recorded, a store that faults into the tracker. The fault's copy
+ * of the page is the readback's base, so the page (noted whole as written) is merged by byte: both the device's word
+ * and the guest's byte survive, and no piece is kept whole.
+ */
+/** @brief Notes the whole of page 20 of the pool at g_page20 as written by the batch, then the racing write. */
+static uint64_t g_page20;
+
+static void note_page_race(void)
+{
+    nvn_mirror_written(g_page20, hos.vm.host_page);
+    race_write();
+}
+
+TEST(nvn_mirror_readback_keeps_a_gpu_and_a_cpu_write_on_a_page_first_written_after_its_upload)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up) {
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x40000 + 16 * hp - 1) / (16 * hp) * (16 * hp);
+    uint64_t size = 32 * hp, pool = heap + 0x180;
+    uint8_t *m = t_mem();
+    for (uint32_t i = 0; i < 16; i++)
+        rl_st32(m, at + 4ull * i, 0x5000 + i);
+    for (uint64_t i = 0; i < hp; i += 8)
+        rl_st64(m, at + 20 * hp + i, 0x0101010101010101ull);
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    /* The first batch uploads the pool and arms its pages. */
+    CHECK(run_copy(&r, gpu, gpu + 4 * hp, 16));
+    CHECK_EQ(rl_ld32(m, at + 4 * hp), 0x5001u);
+    uint64_t base[3] = { 0 }, gain[3];
+    merge_gain(base, gain);
+    /* Page 20: uploaded, never written since (no shadow). The device writes word 0 (A), the guest byte 0x800 (B). */
+    uint64_t p = at + 20 * hp;
+    CHECK(!nvn_track_page_dirty(p));
+    uint64_t copies = nvn_track_shadow_copies();
+    g_race_at = p + 0x800;
+    g_race_calls = 0;
+    g_race_faulted = false;
+    g_page20 = gpu + 20 * hp;
+    CHECK(run_copy_then(&r, gpu, gpu + 20 * hp, 1, note_page_race));
+    CHECK_EQ(g_race_calls, 1u);
+    CHECK(!g_race_faulted);
+    CHECK(nvn_track_shadow_copies() > copies);
+    CHECK_EQ(rl_ld32(m, p), 0x5001u);
+    CHECK_EQ(m[p + 0x800], 0x77u);
+    CHECK_EQ(m[p + 0x801], 0x01u);
+    CHECK_EQ(rl_ld32(m, p + 4), 0x01010101u);
+    merge_gain(base, gain);
+    CHECK_EQ(gain[0], 1u);
+    CHECK_EQ(gain[1], 0u);
+    CHECK_EQ(gain[2], 0u);
     rl_settings_set("nvn.memory", "auto");
 }
 

@@ -25,16 +25,24 @@
  * recorded, each piece of it (a 4 KiB unit of the mirror, or less) gets a base: the bytes the mirror held before the
  * batch's work, as far as the guest knows them. A piece whose pages the CPU has not written since they were last
  * uploaded (clean in the tracker) has the guest's bytes at the record as its base; one the CPU wrote after its upload
- * (dirty) has the host copy of the mirror unit (the shadow: made when a unit is uploaded again after a CPU write or a
- * readback lands on it while it is clean, then kept equal to the device by uploads and readbacks; host memory for
- * just the units the CPU or a readback wrote), or no base. When the batch completes, a piece whose guest bytes equal
- * its base takes the device's bytes; one the guest changed since is merged byte by byte: a byte the guest changed
- * keeps the guest's value, every other byte takes the device's (a byte both changed keeps the guest's and is
- * counted). A piece without a base that the device changed keeps the guest's bytes whole and is counted and logged:
- * the device's bytes on it are lost until it writes them again. The inexact cases are those: a dirty unit with no
- * shadow (its first CPU write since its first upload landed between the batch's last sync and its readback), a CPU
- * write that stores a byte's base value where the device changed it (taken as no write), and a CPU store to the very
- * byte the merge stores while it runs.
+ * (dirty) has the host copy of the mirror unit (the shadow, kept equal to the device by uploads and readbacks once it
+ * exists). A unit gets its shadow when it is first written: the tracker's fault hook copies an armed page's bytes
+ * (the ones last uploaded) into the shadow before it dirties the page and lets the write land (nvn_track_shadow), and
+ * an upload after a CPU write or a readback that lands on a clean unit makes it too. The shadow is address space of
+ * the mirror's size reserved when the mirror is made, so the hook, which runs in a signal handler, allocates nothing;
+ * the kernel backs a host page of it when it is first touched, so host memory goes to just the units the CPU or a
+ * readback wrote. When the batch completes, a piece whose guest bytes equal its base takes the device's bytes; one
+ * the guest changed since is merged byte by byte: a byte the guest changed keeps the guest's value, every other byte
+ * takes the device's (a byte both changed keeps the guest's and is counted).
+ *
+ * Every dirty unit of a mirror the tracker covers has a shadow, so a piece with no base is only one of a dirty page
+ * the tracker dirtied without a fault or a release (a map change under the pool, a write of the layer's own that a
+ * guest write raced, or no room for the bases): it keeps the guest's bytes whole and is counted and logged, and the
+ * count stays 0 otherwise. Two cases remain where the merge cannot know the guest's intent: a CPU store of a byte's
+ * old value where the device changed it (taken as no write), and a CPU store racing the merge's own store to the same
+ * byte. Both are CPU writes unsynchronized with the GPU work that writes the same bytes, whose result depends on the
+ * order the two land in on the console too, so either outcome is one the console can give: they are not errors of
+ * the mirror.
  */
 #include "nvn_vk.h"
 #include "vkdev.h"
@@ -45,6 +53,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <sys/mman.h>
+#endif
+#ifndef MAP_NORESERVE
+#define MAP_NORESERVE 0
+#endif
 
 /** @brief Largest copy recorded into one staging slice, and the size of a staging chunk. */
 #define SLICE (32ull << 20)
@@ -67,12 +83,14 @@ typedef struct mirror {
     /** @brief Whether the device bytes were set to zero, which pages never written by the guest rely on. */
     bool cleared;
     /**
-     * @brief The shadow: per PAGE unit of the mirror, NULL or a host copy of the unit's device bytes, made when a
-     * whole unit is uploaded again after a CPU write and kept equal by later uploads and readbacks; and per unit the
-     * upload number (mi.up_seq) of its last write by an upload.
+     * @brief The shadow (the file comment): per PAGE unit of the mirror, a host copy of the unit's device bytes once
+     * its state is NVN_SHADOW_HELD, in address space of the mirror's size reserved at its make (the tracker's fault
+     * hook copies into it, so nothing is allocated there); and per unit the upload number (mi.up_seq) of its last
+     * write by an upload. shadowed: the tracker's hook has it.
      */
-    uint8_t **shadow;
+    nvn_track_shadow sh;
     uint64_t *shadow_ver;
+    bool shadowed;
 } mirror;
 
 /** @brief What a readback piece's base is: the guest's bytes at the record, the shadow's, none, or none kept for a clean piece. */
@@ -145,9 +163,9 @@ static struct {
     uint64_t rec_stamp, rec_up, up_seq;
     /**
      * @brief Readback pieces the guest also wrote: merged byte by byte, the bytes both changed (the guest's kept), and
-     * pieces kept whole (no base); the shadow's bytes.
+     * pieces kept whole (no base).
      */
-    uint64_t stat_merged, stat_both, stat_kept, stat_shadow;
+    uint64_t stat_merged, stat_both, stat_kept;
     /** @brief Called as a readback lands, before any byte is copied (NULL: none), for tests. */
     void (*apply_hook)(void);
     /** @brief Why the last sync failed, for the stop report. */
@@ -179,6 +197,45 @@ static bool grow(void **v, uint32_t n, uint32_t *cap, size_t each)
     return true;
 }
 
+/** @brief Address space of n bytes for a shadow, backed by the host on first touch (NULL when there is none). */
+static uint8_t *reserve(uint64_t n)
+{
+#if defined(_WIN32)
+    /* committed but backed by physical pages only when first touched */
+    return VirtualAlloc(NULL, (SIZE_T)n, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+#else
+    void *p = mmap(NULL, (size_t)n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    return p == MAP_FAILED ? NULL : p;
+#endif
+}
+
+static void unreserve(uint8_t *p, uint64_t n)
+{
+    if (!p)
+        return;
+#if defined(_WIN32)
+    (void)n;
+    VirtualFree(p, 0, MEM_RELEASE);
+#else
+    munmap(p, (size_t)n);
+#endif
+}
+
+/** @brief Frees m and its shadow (taken from the tracker's hook first) and its device objects. */
+static void mirror_destroy(mirror *m)
+{
+    if (m->shadowed)
+        nvn_track_shadow_set(m->guest, m->size, NULL);
+    unreserve(m->sh.bytes, m->size);
+    free(m->sh.state);
+    free(m->shadow_ver);
+    if (m->buf)
+        VK(vkDestroyBuffer)(g.dev, m->buf, NULL);
+    if (m->mem)
+        VK(vkFreeMemory)(g.dev, m->mem, NULL);
+    free(m);
+}
+
 bool nvn_mirror_make(uint64_t guest, uint64_t size, nvn_import *out)
 {
     memset(out, 0, sizeof *out);
@@ -190,6 +247,14 @@ bool nvn_mirror_make(uint64_t guest, uint64_t size, nvn_import *out)
         return false;
     m->guest = guest;
     m->size = size;
+    uint64_t units = (size + PAGE - 1) / PAGE;
+    m->sh = (nvn_track_shadow){ .guest = guest, .size = size, .bytes = reserve(size) };
+    m->sh.state = calloc(units, 1);
+    m->shadow_ver = calloc(units, sizeof *m->shadow_ver);
+    if (!m->sh.bytes || !m->sh.state || !m->shadow_ver) {
+        mirror_destroy(m);
+        return false;
+    }
     VkBufferCreateInfo bci = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
                                .size = size,
                                .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
@@ -198,7 +263,8 @@ bool nvn_mirror_make(uint64_t guest, uint64_t size, nvn_import *out)
                                         VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
                                         (g.transform_feedback ? NVN_BUFFER_USAGE_XFB : 0) };
     if (VK(vkCreateBuffer)(g.dev, &bci, NULL, &m->buf) != VK_SUCCESS) {
-        free(m);
+        m->buf = NULL;
+        mirror_destroy(m);
         return false;
     }
     VkMemoryRequirements req;
@@ -214,10 +280,7 @@ bool nvn_mirror_make(uint64_t guest, uint64_t size, nvn_import *out)
                                  .memoryTypeIndex = (uint32_t)t };
     if (t < 0 || VK(vkAllocateMemory)(g.dev, &mai, NULL, &m->mem) != VK_SUCCESS ||
         VK(vkBindBufferMemory)(g.dev, m->buf, m->mem, 0) != VK_SUCCESS) {
-        if (m->mem)
-            VK(vkFreeMemory)(g.dev, m->mem, NULL);
-        VK(vkDestroyBuffer)(g.dev, m->buf, NULL);
-        free(m);
+        mirror_destroy(m);
         return false;
     }
     VkBufferDeviceAddressInfo ai = { .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = m->buf };
@@ -230,11 +293,15 @@ bool nvn_mirror_make(uint64_t guest, uint64_t size, nvn_import *out)
         if (!ok)
             mi.n--;
     }
+    /* Before the pages are first armed (at the next sync): from then on a unit's first write gives it its shadow. */
+    if (ok && !(m->shadowed = nvn_track_shadow_set(guest, size, &m->sh)))
+        rl_log(RL_LOG_WARN, "nvn",
+               "mirror 0x%llx: the write tracker cannot copy its pages before their first write: a readback that meets "
+               "such a write keeps the guest's bytes whole",
+               (unsigned long long)guest);
     pthread_mutex_unlock(&mi.lock);
     if (!ok) {
-        VK(vkDestroyBuffer)(g.dev, m->buf, NULL);
-        VK(vkFreeMemory)(g.dev, m->mem, NULL);
-        free(m);
+        mirror_destroy(m);
         return false;
     }
     out->buf = m->buf;
@@ -271,18 +338,15 @@ void nvn_mirror_free(nvn_import *im)
         mi.cursor = 0;
         mi.cursor_off = 0;
         nvn_track_remove(m->guest, m->size);
-        for (uint32_t k = 0; k < mi.n; k++)
+        if (m->shadowed)
+            nvn_track_shadow_set(m->guest, m->size, NULL);
+        m->shadowed = false;
+        for (uint32_t k = 0; k < mi.n; k++) {
             nvn_track_add(mi.v[k]->guest, mi.v[k]->size);
-        for (uint64_t u = 0; m->shadow && u < (m->size + PAGE - 1) / PAGE; u++) {
-            if (m->shadow[u])
-                mi.stat_shadow -= PAGE;
-            free(m->shadow[u]);
+            if (mi.v[k]->shadowed)
+                nvn_track_shadow_set(mi.v[k]->guest, mi.v[k]->size, &mi.v[k]->sh);
         }
-        free(m->shadow);
-        free(m->shadow_ver);
-        VK(vkDestroyBuffer)(g.dev, m->buf, NULL);
-        VK(vkFreeMemory)(g.dev, m->mem, NULL);
-        free(m);
+        mirror_destroy(m);
     }
     pthread_mutex_unlock(&mi.lock);
     memset(im, 0, sizeof *im);
@@ -369,26 +433,27 @@ static uint64_t unit_size(const mirror *m, uint64_t u)
     return m->size - u * PAGE < PAGE ? m->size - u * PAGE : PAGE;
 }
 
-/** @brief The shadow of mirror unit u, made when make (NULL when there is none or memory is out). */
+/**
+ * @brief The shadow of mirror unit u, made (held, its bytes for the caller to write) when make; NULL when there is
+ * none. Waits while the tracker's fault hook copies the unit.
+ */
 static uint8_t *shadow_unit(mirror *m, uint64_t u, bool make)
 {
-    if (!m->shadow) {
+    uint8_t *st = &m->sh.state[u];
+    for (;;) {
+        uint8_t now = __atomic_load_n(st, __ATOMIC_ACQUIRE);
+        if (now == NVN_SHADOW_HELD)
+            return m->sh.bytes + u * PAGE;
+        if (now == NVN_SHADOW_BUSY)
+            continue;
         if (!make)
             return NULL;
-        uint64_t units = (m->size + PAGE - 1) / PAGE;
-        m->shadow = calloc(units, sizeof *m->shadow);
-        m->shadow_ver = calloc(units, sizeof *m->shadow_ver);
-        if (!m->shadow || !m->shadow_ver) {
-            free(m->shadow);
-            free(m->shadow_ver);
-            m->shadow = NULL;
-            m->shadow_ver = NULL;
-            return NULL;
-        }
+        /* held before its bytes are written: a fault meanwhile leaves the unit to the upload that writes them */
+        __atomic_add_fetch(&m->sh.held, PAGE, __ATOMIC_RELAXED);
+        if (__atomic_compare_exchange_n(st, &now, NVN_SHADOW_HELD, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+            return m->sh.bytes + u * PAGE;
+        __atomic_sub_fetch(&m->sh.held, PAGE, __ATOMIC_RELAXED);
     }
-    if (!m->shadow[u] && make && (m->shadow[u] = malloc(PAGE)))
-        mi.stat_shadow += PAGE;
-    return m->shadow[u];
 }
 
 /**
@@ -399,7 +464,7 @@ static uint8_t *shadow_unit(mirror *m, uint64_t u, bool make)
 static void stage_copy(mirror *m, uint8_t *map, uint64_t guest, uint64_t len, bool keep)
 {
     const uint8_t *host = rl_mem_base();
-    if (!keep && !m->shadow) {
+    if (!keep && !__atomic_load_n(&m->sh.held, __ATOMIC_ACQUIRE)) {
         memcpy(map, host + guest, len);
         return;
     }
@@ -828,7 +893,12 @@ void nvn_mirror_merge_stats(uint64_t *merged, uint64_t *both, uint64_t *kept, ui
     *merged = __atomic_load_n(&mi.stat_merged, __ATOMIC_RELAXED);
     *both = __atomic_load_n(&mi.stat_both, __ATOMIC_RELAXED);
     *kept = __atomic_load_n(&mi.stat_kept, __ATOMIC_RELAXED);
-    *shadow_bytes = __atomic_load_n(&mi.stat_shadow, __ATOMIC_RELAXED);
+    pthread_once(&mi_once, mi_init);
+    pthread_mutex_lock(&mi.lock);
+    *shadow_bytes = 0;
+    for (uint32_t i = 0; i < mi.n; i++)
+        *shadow_bytes += __atomic_load_n(&mi.v[i]->sh.held, __ATOMIC_RELAXED);
+    pthread_mutex_unlock(&mi.lock);
 }
 
 bool nvn_mirror_record_readback(VkCommandBuffer cb)
@@ -912,11 +982,14 @@ static void land_piece(uint8_t *dst, const uint8_t *gpu, const uint8_t *base, ui
         return;
     bool keep_whole = k == BASE_NONE || (k == BASE_CLEAN && nvn_track_cpu_since(guest, n, mi.rec_stamp));
     if (keep_whole) {
+        /* The tracker's hook copies every page before its first write, so this is a page dirtied otherwise (a map
+         * change, a raced write of the layer's own) or no room for the bases: it should not happen. */
         mi.stat_kept++;
         if (mi.stat_kept <= KEPT_LOGGED)
             rl_log(RL_LOG_WARN, "nvn",
                    "mirror readback: the guest wrote [0x%llx, 0x%llx) before the device's bytes came back and there is "
-                   "no copy of its bytes before the batch: the guest's bytes are kept, the device's dropped%s",
+                   "no copy of its bytes before the batch (it was dirtied without a fault): the guest's bytes are "
+                   "kept, the device's dropped%s",
                    (unsigned long long)guest, (unsigned long long)(guest + n),
                    mi.stat_kept == KEPT_LOGGED ? " (the last such line)" : "");
         return;
@@ -951,18 +1024,21 @@ static uint8_t *shadow_clean_unit(mirror *m, uint64_t u)
     uint64_t a = m->guest + u * PAGE, n = unit_size(m, u);
     if (nvn_track_page_dirty(a) || nvn_track_page_dirty(a + n - 1))
         return NULL;
-    uint8_t *sh = shadow_unit(m, u, true);
-    if (!sh)
-        return NULL;
+    /* Claimed busy through the copy and the check: a fault on the unit meanwhile waits, so it cannot dirty the page
+     * (the hook dirties after the unit is settled) and its write cannot land in the copy. */
+    uint8_t *st = &m->sh.state[u], want = NVN_SHADOW_NONE;
+    if (!__atomic_compare_exchange_n(st, &want, NVN_SHADOW_BUSY, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+        return shadow_unit(m, u, false);
+    uint8_t *sh = m->sh.bytes + u * PAGE;
     memcpy(sh, rl_mem_base() + a, n);
     __atomic_thread_fence(__ATOMIC_SEQ_CST);
     if (nvn_track_page_dirty(a) || nvn_track_page_dirty(a + n - 1)) {
-        free(sh);
-        m->shadow[u] = NULL;
-        mi.stat_shadow -= PAGE;
+        __atomic_store_n(st, NVN_SHADOW_NONE, __ATOMIC_RELEASE);
         return NULL;
     }
     m->shadow_ver[u] = mi.rec_up;
+    __atomic_add_fetch(&m->sh.held, PAGE, __ATOMIC_RELAXED);
+    __atomic_store_n(st, NVN_SHADOW_HELD, __ATOMIC_RELEASE);
     return sh;
 }
 
@@ -995,7 +1071,10 @@ void nvn_mirror_apply_readback(void)
             land_piece(dst + done, src + done, mi.base ? mi.base + s->rb + done : NULL, k, s->m->guest + off, n);
             if (mi.stat_down != down)
                 rl_gpumem_count(RL_GPUMEM_READBACK_BYTES, mi.stat_down - down);
-            /* The shadow follows the device, unless an upload recorded after this readback wrote the unit since. */
+            /* The landing's own write can fault and make the shadow (with the bytes before it): it follows the
+             * device too, unless an upload recorded after this readback wrote the unit since. */
+            if (!sh)
+                sh = shadow_unit(s->m, u, false);
             if (sh && s->m->shadow_ver[u] <= mi.rec_up)
                 memcpy(sh + off % PAGE, src + done, n);
         }
