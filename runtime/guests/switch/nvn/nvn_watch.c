@@ -288,6 +288,15 @@ void nvn_track_pend_hook(nvn_track_land_fn *fn)
     __atomic_store_n(&hos.vm.change_hook, &g_vm_hook, __ATOMIC_RELEASE);
 }
 
+/** @brief The owner's change function (nvn_track_change_hook), run first in vm_change_begin. */
+static nvn_track_change_fn *g_change;
+
+void nvn_track_change_hook(nvn_track_change_fn *fn)
+{
+    __atomic_store_n(&g_change, fn, __ATOMIC_RELEASE);
+    __atomic_store_n(&hos.vm.change_hook, &g_vm_hook, __ATOMIC_RELEASE);
+}
+
 /**
  * @brief Moves host page `page` (guest address) to scratch slot b and makes it writable there, so its bytes can be
  * written while every other thread's access to the guest address faults (it is unmapped meanwhile); NULL when it
@@ -525,10 +534,14 @@ void nvn_track_pend_release(uint64_t addr, bool pend)
  * meanwhile is made no access only after the change), each pending page the range touches lands, but one whose host
  * page the change takes away whole (content not RL_VM_KEEP) has its pieces dropped: the guest can no longer read
  * those bytes, and a page mapped there anew must not take them. A host page the range covers only in part keeps its
- * other bytes, so it lands. One atomic look when no page is pending. Signal safe.
+ * other bytes, so it lands. One atomic look when no page is pending. Signal safe. The owner's change function runs
+ * first, outside the raise: a readback it lands there may make pages pending, which then land here.
  */
 static void vm_change_begin(uint64_t addr, uint64_t size, int content)
 {
+    nvn_track_change_fn *fn = __atomic_load_n(&g_change, __ATOMIC_ACQUIRE);
+    if (fn)
+        fn(addr, size, content);
     raise_enter();
     if (!__atomic_load_n(&g_pend_pages, __ATOMIC_SEQ_CST) || !g_ready || !size)
         return;

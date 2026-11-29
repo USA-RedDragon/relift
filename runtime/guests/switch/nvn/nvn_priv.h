@@ -1080,7 +1080,8 @@ void nvn_mirror_written(uint64_t gpu, uint64_t size);
 /**
  * @brief What noted mirror bytes as written, for the per-present split of the readback (nvn_mirror_why): a draw's
  * storage slot, a dispatch's storage buffer, a compute base's span, a copy into pool memory, a buffer texture's
- * storage, a page the written-page bitmap marked, every mirror (nvn_mirror_written_all), anything else.
+ * storage, a ClearBuffer fill, an UpdateUniformBuffer write, a draw's transform feedback captured into a pool by the
+ * device, a page the written-page bitmap marked, every mirror (nvn_mirror_written_all), anything else.
  */
 enum {
     NVN_MW_SLOT,
@@ -1088,6 +1089,9 @@ enum {
     NVN_MW_BASE,
     NVN_MW_COPY,
     NVN_MW_TEXTURE,
+    NVN_MW_FILL,
+    NVN_MW_UNIFORM,
+    NVN_MW_XFB,
     NVN_MW_MARKED,
     NVN_MW_ALL,
     NVN_MW_OTHER,

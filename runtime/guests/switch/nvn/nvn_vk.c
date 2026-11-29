@@ -3238,6 +3238,8 @@ static bool submit_recorded(replay *r)
     VkResult vr = VK(vkEndCommandBuffer)(g.cb);
     if (vr != VK_SUCCESS) {
         rl_log(RL_LOG_ERROR, "nvn", "vkEndCommandBuffer failed (%d)", (int)vr);
+        if (readback)
+            nvn_mirror_readback_sent(NULL);
         return false;
     }
     VkSubmitInfo si = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &g.cb };
@@ -3279,6 +3281,8 @@ static bool submit_recorded(replay *r)
         /* The batch never reached the device: its counter reports and queries will not complete, and nothing later
          * may read them as pending. */
         nvn_counters_abandon();
+        if (readback)
+            nvn_mirror_readback_sent(NULL);
         if (injected)
             nvn_vk_lost_note("a test made the submit fail", NULL, NULL, NULL, 0);
         else if (vr == VK_ERROR_DEVICE_LOST)
@@ -3296,6 +3300,8 @@ static bool submit_recorded(replay *r)
     tm.submit_ns += (uint64_t)(pending[s].t1 - t0);
     pending[s].on = true;
     pending[s].readback = readback;
+    if (readback)
+        nvn_mirror_readback_sent(g.fence);
     pending[s].lands = lands;
     pending[s].copies = copies;
     /* The slot takes the recorded set; the recording keeps the slot's old arrays for the next batch. */
@@ -6836,7 +6842,9 @@ static int copy_buffer_to_buffer(replay *r, const nvn_cmd *e)
 /**
  * @brief nvnCommandBufferClearBuffer(buffer address, size, value): the size bytes at the address become the 32-bit
  * value repeated, in the order the commands execute. In a pool imported into the host device it is a GPU fill of the
- * pool's buffer; elsewhere the guest bytes are written once the work before it is done.
+ * pool's buffer; elsewhere the guest bytes are written once the work before it is done. A mirrored pool takes the
+ * CPU's writes (and a new one its first upload) before the fill, and the fill's bytes are noted for the readback, so
+ * a CPU read after the batch sees the value with no NVN sync of its own.
  */
 static int clear_buffer(replay *r, const nvn_cmd *e)
 {
@@ -6846,13 +6854,20 @@ static int clear_buffer(replay *r, const nvn_cmd *e)
     if (!size)
         return RL_OK;
     if (size % 4 == 0 && nvn_guest_buffer(at, size, &pool, &off) && off % 4 == 0) {
+        bool mirror = nvn_mirror_buffer(pool);
+        if (mirror && !nvn_mirror_sync(r, false))
+            return nvn_vk_stop(r, "the host device failed to bring a memory pool up to date for "
+                                  "nvnCommandBufferClearBuffer: %s",
+                               nvn_mirror_failure());
         nvn_vk_begin(r);
         nvn_vk_barrier(g.cb);
         if (!nvn_vk_fill(g.cb, (VkBuffer)pool, off, size, value))
             return nvn_vk_stop(r, "the host device cannot clear a buffer past %llu MiB",
                                (unsigned long long)(NVN_VK_FILL_LIMIT >> 20));
-        nvn_vk_mark_write_range(at, size);
         nvn_vk_barrier(g.cb);
+        if (mirror)
+            nvn_mirror_written_by(e->x[1], size, NVN_MW_FILL);
+        nvn_vk_mark_write_range(at, size);
         return RL_OK;
     }
     if (!nvn_vk_flush(r))
@@ -6870,7 +6885,8 @@ static int clear_buffer(replay *r, const nvn_cmd *e)
  * @brief nvnCommandBufferUpdateUniformBuffer(buffer address, buffer size, offset, size, data): the data, copied when
  * the command was recorded, lands at the buffer's offset in the order the commands execute, so draws before it read
  * the old bytes and draws after it the new ones. In a pool imported into the host device it is a GPU write into
- * the pool's buffer, where the draws read their uniform buffers from; elsewhere it is a copy into guest memory.
+ * the pool's buffer, where the draws read their uniform buffers from; elsewhere it is a copy into guest memory. A
+ * mirrored pool syncs first and the bytes are noted for the readback, as for ClearBuffer.
  */
 static int update_uniform_buffer(replay *r, const nvn_cmd *e)
 {
@@ -6883,9 +6899,15 @@ static int update_uniform_buffer(replay *r, const nvn_cmd *e)
     uint64_t at = nvn_gpu_guest(e->x[1]) + e->x[3], off;
     void *pool;
     if (size <= 65536 && size % 4 == 0 && nvn_guest_buffer(at, size, &pool, &off) && off % 4 == 0) {
+        bool mirror = nvn_mirror_buffer(pool);
+        if (mirror && !nvn_mirror_sync(r, false))
+            return nvn_vk_stop(r, "the host device failed to bring a memory pool up to date for %s: %s",
+                               nvn_cmd_name(e->op), nvn_mirror_failure());
         nvn_vk_begin(r);
         nvn_vk_barrier(g.cb);
         VK(vkCmdUpdateBuffer)(g.cb, (VkBuffer)pool, off, size, data);
+        if (mirror)
+            nvn_mirror_written_by(e->x[1] + e->x[3], size, NVN_MW_UNIFORM);
         nvn_vk_mark_write_range(at, size);
         nvn_vk_barrier(g.cb);
         g.uniform_pending = true;
@@ -9778,8 +9800,9 @@ static void present_rate(uint64_t total)
             double k = 1024.0 * frames;
             char rb[400];
             int at = 0;
-            static const char *const name[NVN_MW_CAUSES] = { "slot",   "storage", "base", "copy",
-                                                             "texture", "marked", "all",  "other" };
+            static const char *const name[NVN_MW_CAUSES] = { "slot",    "storage", "base",   "copy",
+                                                             "texture", "fill",    "uniform", "xfb",
+                                                             "marked",  "all",     "other" };
             for (int i = 0; i < NVN_MW_CAUSES && at < (int)sizeof rb; i++)
                 at += snprintf(rb + at, sizeof rb - at, "%s%s %.1f/%.1f", i ? ", " : "", name[i],
                                (double)(w.read[i] - w0.read[i]) / k, (double)(w.noted[i] - w0.noted[i]) / k);

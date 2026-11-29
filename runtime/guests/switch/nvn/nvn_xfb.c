@@ -385,6 +385,9 @@ int nvn_xfb_draw_prepare(replay *r, const nvn_module *last, uint32_t mode, uint3
         x->buf[i] = (VkBuffer)buf;
         x->off[i] = off;
         x->size[i] = st->xfb.size[i];
+        /* the draw's stage synced the mirrors; a mirrored pool's captured records come back by its readback */
+        if (nvn_mirror_buffer(buf))
+            nvn_mirror_written_by(st->xfb.addr[i], st->xfb.size[i], NVN_MW_XFB);
         nvn_vk_mark_write_range(guest, st->xfb.size[i]);
         x->n = i + 1;
     }
