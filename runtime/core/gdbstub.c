@@ -1245,7 +1245,7 @@ static void *server(void *arg)
 typedef struct trace_pick {
     const char *pats;
     uint32_t n, cap;
-    trace_point *v;
+    trace_point *items;
 } trace_pick;
 
 static void trace_pick_fn(const rl_fn_map *m, const rl_fn_info *f, void *arg)
@@ -1255,13 +1255,13 @@ static void trace_pick_fn(const rl_fn_map *m, const rl_fn_info *f, void *arg)
         return;
     if (p->n == p->cap) {
         uint32_t cap = p->cap ? p->cap * 2 : 256;
-        trace_point *v = realloc(p->v, cap * sizeof *v);
-        if (!v)
+        trace_point *items = realloc(p->items, cap * sizeof *items);
+        if (!items)
             return;
-        p->v = v;
+        p->items = items;
         p->cap = cap;
     }
-    p->v[p->n++] = (trace_point){ (uint8_t *)(uintptr_t)f->fn, 0, f->fn_addr, f, m };
+    p->items[p->n++] = (trace_point){ (uint8_t *)(uintptr_t)f->fn, 0, f->fn_addr, f, m };
 }
 
 static int trace_cmp(const void *a, const void *b)
@@ -1277,17 +1277,17 @@ static void trace_start(const char *pats)
     rl_fn_maps_each(trace_pick_fn, &p);
     if (!p.n) {
         rl_log(RL_LOG_WARN, "trace", "debug.trace_fn %s: no lifted function matches", pats);
-        free(p.v);
+        free(p.items);
         return;
     }
-    qsort(p.v, p.n, sizeof *p.v, trace_cmp);
+    qsort(p.items, p.n, sizeof *p.items, trace_cmp);
     uint32_t n = 0;
     for (uint32_t i = 0; i < p.n; i++)
-        if (!n || p.v[n - 1].host != p.v[i].host)
-            p.v[n++] = p.v[i];
+        if (!n || p.items[n - 1].host != p.items[i].host)
+            p.items[n++] = p.items[i];
     for (uint32_t i = 0; i < n; i++)
-        p.v[i].orig = rl_gdbtrap_arm(p.v[i].host);
-    G.tp = p.v;
+        p.items[i].orig = rl_gdbtrap_arm(p.items[i].host);
+    G.tp = p.items;
     G.ntp = n;
     rl_log(RL_LOG_INFO, "trace", "tracing the entry of %u functions (debug.trace_fn %s)", n, pats);
 }
