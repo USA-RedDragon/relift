@@ -54,6 +54,11 @@ typedef struct chunk {
     uint64_t lopen[CHUNK_PAGES];
     /** @brief Set by the fault hook when a mirrored page of the chunk was dirtied; the collector clears it before it scans. */
     uint32_t dirty;
+    /**
+     * @brief The use counts (nvn_track_use_on), NULL until they are on: per page, the faults on it, then from
+     * CHUNK_PAGES the times a fault opened it (its group's tracked pages, which the next collect copies).
+     */
+    uint32_t *use;
 } chunk;
 
 static chunk **g_chunks;
@@ -104,6 +109,8 @@ static bool device_write(uintptr_t pc)
             return o->device[i];
     return true;
 }
+/** @brief The use counts are on: chunks made from now on get them, and nvn_track_use_on gave the others theirs. */
+static bool g_use;
 
 /**
  * @brief A write to a watched page opens the whole aligned group of GROUP_PAGES pages around it: every page of the
@@ -200,6 +207,7 @@ static bool fault_hook(const rl_fault *f)
         }
     }
     bool open[GROUP_PAGES], single = track_page();
+    uint32_t *use = __atomic_load_n(&ck->use, __ATOMIC_ACQUIRE);
     for (uint32_t k = lo; k < hi; k++) {
         open[k - lo] = k == i;
         uint8_t fk = __atomic_load_n(&ck->flags[k], __ATOMIC_ACQUIRE);
@@ -218,7 +226,11 @@ static bool fault_hook(const rl_fault *f)
         }
         __atomic_and_fetch(&ck->flags[k], (uint8_t)~F_ON, __ATOMIC_RELEASE);
         open[k - lo] = true;
+        if (use && (fk & F_MIRROR))
+            __atomic_add_fetch(&use[CHUNK_PAGES + k], 1, __ATOMIC_RELAXED);
     }
+    if (use)
+        __atomic_add_fetch(&use[i], 1, __ATOMIC_RELAXED);
     __atomic_add_fetch(&g_faults, 1, __ATOMIC_RELAXED);
     log_range(((uint64_t)c * CHUNK_PAGES + lo) * hp, ((uint64_t)c * CHUNK_PAGES + hi) * hp);
     bool ok = true;
@@ -261,10 +273,89 @@ static chunk *chunk_for(uint64_t c)
         return ck;
     pthread_mutex_lock(&g_lock);
     ck = g_chunks[c];
-    if (!ck && (ck = calloc(1, sizeof *ck)))
+    if (!ck && (ck = calloc(1, sizeof *ck))) {
+        if (g_use)
+            ck->use = calloc(2 * CHUNK_PAGES, sizeof *ck->use);
         __atomic_store_n(&g_chunks[c], ck, __ATOMIC_RELEASE);
+    }
     pthread_mutex_unlock(&g_lock);
     return ck;
+}
+
+static void track_pages(uint64_t addr, uint64_t size, uint64_t *first, uint64_t *end);
+static void arm(chunk *ck, uint64_t base, uint32_t first, uint32_t last);
+
+bool nvn_track_use_on(void)
+{
+    if (!ready())
+        return false;
+    pthread_mutex_lock(&g_lock);
+    g_use = true;
+    bool ok = true;
+    for (uint64_t c = 0; c < g_nchunks; c++) {
+        chunk *ck = g_chunks[c];
+        if (ck && !ck->use) {
+            uint32_t *u = calloc(2 * CHUNK_PAGES, sizeof *u);
+            ok = ok && u;
+            __atomic_store_n(&ck->use, u, __ATOMIC_RELEASE);
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    return ok;
+}
+
+void nvn_track_use_take(uint64_t addr, uint64_t size, uint64_t *faults, uint64_t *pages)
+{
+    *faults = *pages = 0;
+    if (!g_ready || !size)
+        return;
+    uint64_t first, end;
+    track_pages(addr, size, &first, &end);
+    for (uint64_t p = first; p < end && p / CHUNK_PAGES < g_nchunks;) {
+        chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
+        uint32_t *use = ck ? __atomic_load_n(&ck->use, __ATOMIC_ACQUIRE) : NULL;
+        uint64_t stop = (p / CHUNK_PAGES + 1) * CHUNK_PAGES;
+        if (stop > end)
+            stop = end;
+        for (; use && p < stop; p++) {
+            uint32_t i = (uint32_t)(p % CHUNK_PAGES);
+            *faults += __atomic_exchange_n(&use[i], 0u, __ATOMIC_RELAXED);
+            *pages += __atomic_exchange_n(&use[CHUNK_PAGES + i], 0u, __ATOMIC_RELAXED);
+        }
+        p = stop;
+    }
+}
+
+void nvn_track_rearm(uint64_t addr, uint64_t size)
+{
+    if (!g_ready || !size)
+        return;
+    uint64_t first, end;
+    track_pages(addr, size, &first, &end);
+    for (uint64_t p = first; p < end && p / CHUNK_PAGES < g_nchunks;) {
+        uint64_t c = p / CHUNK_PAGES, stop = (c + 1) * CHUNK_PAGES;
+        if (stop > end)
+            stop = end;
+        chunk *ck = __atomic_load_n(&g_chunks[c], __ATOMIC_ACQUIRE);
+        uint32_t i = (uint32_t)(p % CHUNK_PAGES), last = (uint32_t)(stop - c * CHUNK_PAGES);
+        while (ck && i < last) {
+            uint8_t fl = __atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE);
+            if (!(fl & F_MIRROR) || (fl & F_ON)) {
+                i++;
+                continue;
+            }
+            uint32_t e = i + 1;
+            while (e < last) {
+                uint8_t f2 = __atomic_load_n(&ck->flags[e], __ATOMIC_ACQUIRE);
+                if (!(f2 & F_MIRROR) || (f2 & F_ON))
+                    break;
+                e++;
+            }
+            arm(ck, c * CHUNK_PAGES, i, e);
+            i = e;
+        }
+        p = stop;
+    }
 }
 
 static bool watch_start(nvn_watch *w, uint64_t addr, uint64_t size, uint8_t extra);
