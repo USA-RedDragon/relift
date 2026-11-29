@@ -108,6 +108,8 @@ static void diff_nodes(ldn_svc *s, const ldn_network_info *before, const ldn_net
 static void on_change(void *ctx, const ldn_network_info *info, bool connected, uint32_t reason)
 {
     ldn_svc *s = ctx;
+    if (rl_cfg()->trace_os)
+        rl_log(RL_LOG_INFO, "ldn", "network change: connected %d, reason %u", connected, reason);
     pthread_mutex_lock(&s->lock);
     diff_nodes(s, &s->info, info);
     s->info = *info;
@@ -133,6 +135,8 @@ static void on_change(void *ctx, const ldn_network_info *info, bool connected, u
 static void leave_network(ldn_svc *s, uint32_t st, uint32_t reason)
 {
     pthread_mutex_lock(&s->lock);
+    if (rl_cfg()->trace_os)
+        rl_log(RL_LOG_INFO, "ldn", "left the network: state %u, reason %u", st, reason);
     ldn_network_info empty;
     memset(&empty, 0, sizeof empty);
     diff_nodes(s, &s->info, &empty);
@@ -174,6 +178,8 @@ static rl_result get_state(rl_ipc_req *r)
     if (!out)
         return SF_RESULT_INVALID_HEADER;
     *out = state_of(svc_of(r));
+    if (rl_cfg()->trace_os)
+        rl_log(RL_LOG_INFO, "ldn", "GetState -> state %u", *out);
     return KR_SUCCESS;
 }
 
@@ -214,6 +220,8 @@ static rl_result get_disconnect_reason(rl_ipc_req *r)
     pthread_mutex_lock(&s->lock);
     *out = (uint16_t)s->reason;
     pthread_mutex_unlock(&s->lock);
+    if (rl_cfg()->trace_os)
+        rl_log(RL_LOG_INFO, "ldn", "GetDisconnectReason -> %u", *out);
     return KR_SUCCESS;
 }
 
