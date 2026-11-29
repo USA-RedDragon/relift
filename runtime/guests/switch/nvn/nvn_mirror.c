@@ -715,6 +715,8 @@ void nvn_mirror_apply_readback(void)
 {
     pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
+    /* the readback is the layer's own write: an exactly watched page it opens is armed again after it */
+    bool was = nvn_watch_internal(true);
     for (uint32_t i = 0; i < mi.nseg; i++) {
         segment *s = &mi.seg[i];
         uint8_t *dst = rl_mem_base() + s->m->guest + s->off;
@@ -734,6 +736,8 @@ void nvn_mirror_apply_readback(void)
             done += n;
         }
     }
+    nvn_watch_rearm_layer_opened();
+    nvn_watch_internal(was);
     mi.nseg = 0;
     if (mi.cursor >= mi.npending) {
         mi.npending = 0;

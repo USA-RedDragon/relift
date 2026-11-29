@@ -1668,4 +1668,14 @@ void nvn_vk_arm_aliases(uint64_t lo, uint64_t size);
  */
 void nvn_vk_arm_idle(void);
 
+/** @brief Sets RELIFT_NVN_CPU_MOVES as if read from the environment (1: moves on the GPU where they can, 0: on the CPU, -1: read it again), for tests. */
+void nvn_vk_gpu_moves_force(int on);
+/** @brief Protection calls the CPU-supersede rule has asked for so far (exact watches started, its own releases), for tests. */
+uint64_t nvn_vk_supersede_prot(void);
+/** @brief Write-backs of armed images that copied on the CPU so far (2 protection calls each), for tests. */
+uint64_t nvn_vk_supersede_cpu_wbs(void);
+
+/** @brief Whether the host device runs on the host CPU (a software device), for tests. */
+bool nvn_vk_device_on_cpu(void);
+
 #endif

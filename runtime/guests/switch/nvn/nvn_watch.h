@@ -59,15 +59,33 @@ uint64_t nvn_watch_now(void);
 /**
  * @brief Marks the calling thread as the layer's own (on) or not (off). A write that faults on a watched page counts as
  * the guest CPU's (nvn_watch_cpu_after) unless the thread that made it is marked: the layer marks itself while it holds
- * the NVN lock, where its write-backs and readbacks put bytes the GPU made into guest memory.
+ * the NVN lock, where its write-backs and readbacks put bytes the GPU made into guest memory. Returns the mark before.
  */
-void nvn_watch_internal(bool on);
+bool nvn_watch_internal(bool on);
 /**
  * @brief True when the guest CPU wrote a whole host page inside [addr, addr + size) after the write stamp since (a
  * write that faulted on the page while it was watched, by a thread nvn_watch_internal does not mark). Only the page
  * that faulted counts, not the pages of its group the hook opened with it.
  */
 bool nvn_watch_cpu_after(uint64_t addr, uint64_t size, uint64_t since);
+/**
+ * @brief Arms again every exactly watched page that a write not by the guest CPU opened by a fault: the layer's own
+ * (a mirror readback, nvn_watch_internal) or, on a device that runs on the host CPU, the device's into imported guest
+ * pages. Called after a readback and when a batch completes, so the next CPU write into the pages is seen. Returns at
+ * once when no such fault happened, so a device that writes guest memory without faults pays nothing.
+ */
+void nvn_watch_rearm_layer_opened(void);
+/**
+ * @brief Says the host device runs on the host CPU (a software device such as lavapipe): a fault at code of the
+ * device's libraries or at code compiled at run time is the device's write, not the guest CPU's. relift's own threads
+ * that write guest memory for the game (services, file reads, audio, kernel copies) run loaded code and stay CPU
+ * writes. Linux and Android only; elsewhere every host write stays a CPU write.
+ */
+void nvn_watch_device_runs_on_cpu(bool on);
+/** @brief Reads the loaded objects again for the device's writes (a library loaded since); does nothing on a GPU device. */
+void nvn_watch_objects(void);
+/** @brief Protection calls nvn_watch_rearm_layer_opened has made so far, for tests. */
+uint64_t nvn_watch_rearm_calls(void);
 /** @brief The whole host pages inside [addr, addr + size), and how many of them nvn_watch_cpu_after counts as written. */
 void nvn_watch_cpu_pages(uint64_t addr, uint64_t size, uint64_t since, uint64_t *pages, uint64_t *written);
 /** @brief Number of faults the hook turned into stamps, and watches started, for the layer's stats. */

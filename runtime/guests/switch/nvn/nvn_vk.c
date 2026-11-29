@@ -707,6 +707,8 @@ static bool device_hook(void *user, rl_vkdev_build *b)
     VkPhysicalDeviceProperties props;
     VK(vkGetPhysicalDeviceProperties)(g.phys, &props);
     memcpy(g.name, props.deviceName, sizeof g.name);
+    g.device_on_cpu = props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
+    nvn_watch_device_runs_on_cpu(g.device_on_cpu);
     gpu_ts.period_ns = (double)props.limits.timestampPeriod;
     g.timestamp_period_ns = gpu_ts.period_ns;
     g.family = b->family;
@@ -2897,6 +2899,9 @@ static bool wait_slot(uint32_t s)
         nvn_mirror_apply_readback();
     else if (pending[s].readback)
         nvn_mirror_drop_readback();
+    /* a device on the host CPU wrote imported guest pages with faults: their watches are armed again */
+    nvn_watch_rearm_layer_opened();
+    nvn_watch_objects();
     bool idle = true;
     for (uint32_t o = 0; o < NVN_SLOTS; o++)
         idle = idle && !pending[o].on;
@@ -3776,8 +3781,20 @@ static void watch_storage(vimg *v)
 }
 
 /** @brief watch_storage with every page watched exactly (nvn_watch_start_exact), for an image the GPU writes. */
+/** @brief Protection calls the CPU-supersede rule asked for: exact watches started and its own releases. */
+static uint64_t supersede_prot;
+/** @brief Write-backs of armed images that copied on the CPU (wb_open), each opening and re-arming the image. */
+static uint64_t supersede_cpu_wbs;
+
+uint64_t nvn_vk_supersede_prot(void) { return supersede_prot; }
+
+bool nvn_vk_device_on_cpu(void) { return g.device_on_cpu; }
+
+uint64_t nvn_vk_supersede_cpu_wbs(void) { return supersede_cpu_wbs; }
+
 static void watch_storage_exact(vimg *v)
 {
+    supersede_prot++;
     uint64_t hp = hos.vm.host_page ? hos.vm.host_page : 4096;
     uint64_t lo = v->storage / hp * hp, hi = (v->storage + v->d.size + hp - 1) / hp * hp;
     if (!nvn_watch_start_exact(&v->watch, lo, hi - lo))
@@ -3856,14 +3873,17 @@ static bool upload_multisample(replay *r, vimg *v)
  * @brief Whether texture bytes move between guest storage and host images on the GPU where they can
  * (nvn_untile.c); RELIFT_NVN_CPU_MOVES=1, a measuring and checking aid, keeps them on the CPU.
  */
+static int gpu_moves_on = -1;
+
+void nvn_vk_gpu_moves_force(int on) { gpu_moves_on = on; }
+
 static bool gpu_moves(void)
 {
-    static int on = -1;
-    if (on < 0) {
+    if (gpu_moves_on < 0) {
         const char *e = getenv("RELIFT_NVN_CPU_MOVES");
-        on = !(e && *e == '1');
+        gpu_moves_on = !(e && *e == '1');
     }
-    return on;
+    return gpu_moves_on;
 }
 
 /** @brief Image uploads from guest bytes since the start (nvn_vk_uploads). */
@@ -4167,11 +4187,16 @@ static bool write_back(replay *r, vimg *u)
 /**
  * @brief Before a write-back copies an armed image's bytes in with the CPU: its pages are opened in one call as the
  * layer's own write (no fault per page of the exact watch, and not a CPU write); write_back arms them again. A move
- * on the GPU writes guest memory without a fault and needs neither call.
+ * on the GPU writes guest memory without a fault and needs neither call. An idle armed image is never written back
+ * (its bytes are current), so the two calls are paid only by an armed image the GPU draws again and that cannot
+ * move on the GPU (a device without guest buffer addresses, a format the move cannot take). Open item: a copy into
+ * read-only pages without opening them would make this path free too.
  */
 static void wb_open(vimg *u)
 {
     if (u->alias_armed && !u->wb_opened) {
+        supersede_prot++;
+        supersede_cpu_wbs++;
         nvn_watch_release(u->storage, u->d.size);
         u->wb_opened = true;
     }
@@ -4584,6 +4609,7 @@ void nvn_vk_written(vimg *v)
     if (v->armed_idle) {
         v->armed_idle = false;
         v->alias_armed = false;
+        supersede_prot++;
         nvn_watch_release(v->storage, v->d.size);
         v->watch.on = false;
     }

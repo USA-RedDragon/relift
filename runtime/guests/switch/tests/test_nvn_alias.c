@@ -11,6 +11,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <pthread.h>
 #include <string.h>
 
 /** @brief Bytes the render target and the glyph texture share: one 64x64 RGBA8 or 128x128 R8 pitch-linear image. */
@@ -322,44 +323,44 @@ TEST(nvn_a_target_left_idle_for_some_presents_is_watched_until_its_next_draw)
     CHECK(nvn_vk_flush(&p.r));
 }
 
-/** @brief Protection calls of the write tracking so far, by any thread. */
-static uint64_t prot_calls(void)
-{
-    uint64_t c[3];
-    nvn_watch_prot_counts(c);
-    return c[0] + c[1];
-}
-
 /**
- * @brief A present's worth of work over images no event arms in it: binds of both targets, a present, a buffer read
- * that writes them back, syncs of two textures over them (the sync a draw sampling them makes). Returns the
- * protection calls it made.
+ * @brief A present's worth of work: binds of both targets when drawn is set, a present, a buffer read over them, a
+ * bind of the first, syncs of two textures over them (the sync a draw sampling them makes). Returns the protection
+ * calls the CPU-supersede rule asked for in it (the mirror's page tracking and texture upload watches are not its).
  */
-static uint64_t a_present(pair *p, vimg *rt, vimg *other)
+static uint64_t a_present(pair *p, vimg *rt, vimg *other, bool drawn, uint64_t *cpu_wbs)
 {
-    uint64_t before = prot_calls();
-    for (int k = 0; k < 3; k++) {
+    uint64_t before = nvn_vk_supersede_prot(), wbs = nvn_vk_supersede_cpu_wbs();
+    /* the layer runs this under the NVN lock, marked as its own writes (a mirror readback, a CPU copy) */
+    bool was = nvn_watch_internal(true);
+    for (int k = 0; drawn && k < 3; k++) {
         nvn_vk_written(rt);
         nvn_vk_written(other);
     }
     g.presents++;
     nvn_vk_arm_idle();
     (void)nvn_vk_reading_buffer(&p->r, p->at, SPAN);
-    nvn_vk_written(rt);
+    if (drawn)
+        nvn_vk_written(rt);
     (void)nvn_vk_image(&p->r, p->low);
     (void)nvn_vk_image(&p->r, p->high);
     (void)nvn_vk_flush(&p->r);
-    return prot_calls() - before;
+    nvn_watch_internal(was);
+    *cpu_wbs = nvn_vk_supersede_cpu_wbs() - wbs;
+    return nvn_vk_supersede_prot() - before;
 }
 
-TEST(nvn_superseded_write_backs_make_no_protection_calls_with_nothing_to_do)
+/**
+ * @brief The rule's protection calls in a present of each kind, with write-backs forced on the GPU (gpu 1: where the
+ * device can move them) or on the CPU (gpu 0): none armed and drawn, armed and drawn, armed and idle; and the armed
+ * write-backs that copied on the CPU in each.
+ */
+static void present_costs(rl_ctx *c, int gpu, uint64_t out[3], uint64_t wbs[3])
 {
-    rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
-    if (!up)
-        return;
     static pair p;
+    uint64_t w;
+    out[0] = out[1] = out[2] = ~0ull;
+    nvn_vk_gpu_moves_force(gpu);
     CHECK(pair_make(&p, c, t_heap(c, 0x200000)));
     memset(t_mem() + p.at, 0, SPAN);
     /* RGBA8 everywhere, so every write-back can move on the GPU, as a game's targets do */
@@ -391,15 +392,99 @@ TEST(nvn_superseded_write_backs_make_no_protection_calls_with_nothing_to_do)
     (void)nvn_vk_image(&p.r, p.low);
     (void)nvn_vk_image(&p.r, p.high);
     CHECK(nvn_vk_flush(&p.r));
-    (void)a_present(&p, rt, other);
-    /* nothing armed: no call at all */
+    (void)a_present(&p, rt, other, true, &w);
     CHECK(!rt->alias_armed && !other->alias_armed);
-    CHECK_EQ(a_present(&p, rt, other), 0u);
-    CHECK_EQ(a_present(&p, rt, other), 0u);
-    /* armed earlier and left alone by the CPU: the steady state of a game that never reuses the memory */
+    out[0] = a_present(&p, rt, other, true, &wbs[0]);
+    /* armed, drawn every present, never written by the CPU */
     nvn_vk_arm_aliases(p.at, SPAN);
     CHECK(rt->alias_armed && other->alias_armed);
     CHECK(nvn_vk_flush(&p.r));
-    for (int k = 0; k < 3; k++)
-        CHECK_EQ(a_present(&p, rt, other), 0u);
+    (void)a_present(&p, rt, other, true, &w);
+    out[1] = a_present(&p, rt, other, true, &wbs[1]);
+    /* whichever way the write-backs went (a GPU move, a mirror readback, a CPU copy), the watch is whole: a CPU
+     * write into either target is seen */
+    uint64_t since = nvn_watch_now();
+    CHECK(!t_write(p.at + 8, 0x77).faulted);
+    CHECK(!t_write(p.at + SPAN - 8, 0x77).faulted);
+    CHECK(nvn_watch_cpu_after(p.at, SPAN / 2, since));
+    CHECK(nvn_watch_cpu_after(p.at + SPAN / 2, SPAN / 2, since));
+    nvn_vk_written(rt);
+    nvn_vk_written(other);
+    CHECK(nvn_vk_flush(&p.r));
+    /* armed and idle: nothing was drawn since the last write-back, so nothing is written back */
+    (void)a_present(&p, rt, other, false, &w);
+    out[2] = a_present(&p, rt, other, false, &wbs[2]);
+    nvn_vk_gpu_moves_force(-1);
+}
+
+TEST(nvn_superseded_write_backs_make_no_protection_calls_with_nothing_to_do)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    uint64_t gpu[3], cpu[3], gw[3], cw[3];
+    present_costs(c, 1, gpu, gw);
+    present_costs(c, 0, cpu, cw);
+    printf("  rule protection calls a present: gpu moves %llu %llu %llu, cpu copies %llu %llu %llu\n",
+           (unsigned long long)gpu[0], (unsigned long long)gpu[1], (unsigned long long)gpu[2],
+           (unsigned long long)cpu[0], (unsigned long long)cpu[1], (unsigned long long)cpu[2]);
+    /* nothing armed, or armed and idle: no call on either path */
+    CHECK_EQ(gpu[0], 0u);
+    CHECK_EQ(cpu[0], 0u);
+    CHECK_EQ(gpu[2], 0u);
+    CHECK_EQ(cpu[2], 0u);
+    /* armed and drawn: exactly an open and a re-arm per write-back that copied on the CPU (the CPU path's open item),
+     * none per one moved on the GPU; forcing the CPU path copies at least one */
+    CHECK(cw[1] >= 1);
+    CHECK_EQ(cpu[1], 2 * cw[1]);
+    CHECK_EQ(gpu[1], 2 * gw[1]);
+    /* a device that can move these targets on the GPU moves them: no call at all */
+    if (!gw[1])
+        CHECK_EQ(gpu[1], 0u);
+}
+
+/** @brief A host thread of relift writing guest memory for the game (as a service reply or a file read does). */
+static void *host_writer(void *arg)
+{
+    uint64_t at = *(const uint64_t *)arg;
+    for (uint64_t i = 0; i < 16; i++)
+        if (t_write(at + i, 0x5a).faulted)
+            return arg;
+    return NULL;
+}
+
+TEST(nvn_a_relift_host_thread_write_supersedes_an_armed_image_on_a_cpu_device)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    static pair p;
+    CHECK(pair_make(&p, c, t_heap(c, 0x200000)));
+    memset(t_mem() + p.at, 0, SPAN);
+    vimg *rt = nvn_vk_image(&p.r, p.rt);
+    CHECK(rt != NULL);
+    if (!rt)
+        return;
+    nvn_vk_written(rt);
+    CHECK(nvn_vk_flush(&p.r));
+    nvn_vk_arm_aliases(p.at, SPAN);
+    CHECK(rt->alias_armed);
+    /* on a device that runs on the host CPU, a host thread that is not a guest thread writes the image's memory */
+    nvn_watch_device_runs_on_cpu(true);
+    uint64_t since = nvn_watch_now(), at = p.at + SPAN / 2;
+    pthread_t th;
+    void *res = (void *)1;
+    CHECK(pthread_create(&th, NULL, host_writer, &at) == 0);
+    CHECK(pthread_join(th, &res) == 0);
+    CHECK(res == NULL);
+    nvn_watch_device_runs_on_cpu(nvn_vk_device_on_cpu());
+    /* relift's own code wrote it, so it is the CPU's write: the image's bytes are not written back over it */
+    CHECK(nvn_watch_cpu_after(p.at, SPAN, since));
+    CHECK(made_over(&p));
+    CHECK(glyphs_seen(&p));
+    CHECK_EQ(t_mem()[at], 0x5a);
 }
