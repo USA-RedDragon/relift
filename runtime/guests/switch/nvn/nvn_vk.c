@@ -4131,11 +4131,13 @@ static bool write_back(replay *r, vimg *u)
     int64_t t0 = now_ns();
     if (g_recording && !open_pass.open)
         nvn_gpuprof_mark_kinds();
-    /* the layer's own bytes: open the pages at once (no fault per page of an exact watch) and not as a CPU write */
-    nvn_watch_release(u->storage, u->d.size);
+    /* an armed image (nvn_vk_arm_aliases): the layer's own bytes open its pages at once (no fault per page of the
+     * exact watch, and not as a CPU write), and its pages are armed again after, so a later CPU write is seen */
+    if (u->alias_armed)
+        nvn_watch_release(u->storage, u->d.size);
     bool ok = write_back_body(r, u);
-    /* armed again, so a CPU write after it is seen (nvn_vk_written only starts a watch that is off) */
-    watch_storage_exact(u);
+    if (u->alias_armed)
+        watch_storage_exact(u);
     if (ok && g_recording && !open_pass.open)
         nvn_gpuprof_mark("write-back");
     if (ok)
@@ -4362,6 +4364,9 @@ static void alias_pair_count(const vimg *src, const vimg *v)
     }
 }
 
+/** @brief Images nvn_vk_arm_aliases armed since the last alias report. */
+static uint64_t armed_count;
+
 /** @brief Images cpu_superseded found: [0] the CPU wrote every page, [1] only some (alias report). */
 static struct {
     uint64_t n[2];
@@ -4382,27 +4387,48 @@ void nvn_vk_alias_report(double frames)
         p->n = 0;
         p->bytes = 0;
     }
-    if (superseded.n[0] || superseded.n[1])
+    if (superseded.n[0] || superseded.n[1] || armed_count)
         rl_log(RL_LOG_INFO, "nvn",
-               "images the GPU drew and the CPU then wrote (never written back): %llu wholly, %llu in part since the "
-               "last line",
-               (unsigned long long)superseded.n[0], (unsigned long long)superseded.n[1]);
+               "images the GPU drew with a texture made over them since the last line: %llu armed; of the armed, the CPU "
+               "then wrote (never written back) %llu wholly, %llu in part",
+               (unsigned long long)armed_count, (unsigned long long)superseded.n[0],
+               (unsigned long long)superseded.n[1]);
     superseded.n[0] = superseded.n[1] = 0;
+    armed_count = 0;
 }
 
 /**
  * @brief Whether the guest CPU wrote a whole page of u's storage after the GPU last wrote u: the guest reused the
  * memory (a glyph cache filled over a render target it is done with), so none of u's bytes may be written back, for
- * any reader: a write-back moves all of them, over the CPU's too. Needs the write watch nvn_vk_written starts on
- * u's storage; remembered until the GPU writes u again (vimg.cpu_newer). Eden's texture cache follows the same rule:
+ * any reader: a write-back moves all of them, over the CPU's too. Needs the exact write watch nvn_vk_arm_aliases
+ * starts on u's storage when a texture is made over it; remembered until the GPU writes u again (vimg.cpu_newer). Eden's texture cache follows the same rule:
  * a CPU write into an image's memory marks it CPU-modified, and a CPU-modified overlap is never a copy source when
  * images over the same memory are joined (texture_cache.h WriteMemory and the join's overlap copies; design only).
  */
+void nvn_vk_arm_aliases(uint64_t lo, uint64_t size)
+{
+    if (!size || !__atomic_load_n(&g.ok, __ATOMIC_ACQUIRE) || !__atomic_load_n(&gpu_written.n, __ATOMIC_ACQUIRE))
+        return;
+    nvn_lock();
+    uint64_t hi = lo + size;
+    for (uint32_t i = 0; i < gpu_written.n; i++) {
+        vimg *u = gpu_written.v[i];
+        if (gpu_written.range[i].lo >= hi || lo >= gpu_written.range[i].hi || !u->written || u->alias_armed)
+            continue;
+        watch_storage_exact(u);
+        u->gpu_wstamp = nvn_watch_now();
+        u->cpu_newer = false;
+        u->alias_armed = true;
+        armed_count++;
+    }
+    nvn_unlock();
+}
+
 static bool cpu_superseded(vimg *u)
 {
     if (u->cpu_newer)
         return true;
-    if (!u->watch.on || !u->written || !nvn_watch_cpu_after(u->storage, u->d.size, u->gpu_wstamp))
+    if (!u->alias_armed || !u->watch.on || !u->written || !nvn_watch_cpu_after(u->storage, u->d.size, u->gpu_wstamp))
         return false;
     u->cpu_newer = true;
     uint64_t pages, cpu;
@@ -4484,12 +4510,13 @@ static void unlist_written(vimg *v)
 void nvn_vk_written(vimg *v)
 {
     v->written = ++g.write_stamp;
-    /* The bytes the GPU made are newer than the guest's from here until the guest CPU writes over them: the exact
-     * watch on the storage catches that write (cpu_superseded). Called at every bind of a target, so it only starts a
-     * watch that is off: a CPU fault stamps its page and leaves the rest armed, and write_back arms its pages again. */
-    if (!v->watch.on || !v->watch.exact)
-        watch_storage_exact(v);
-    v->gpu_wstamp = nvn_watch_now();
+    /* The bytes the GPU made are newer than the guest's again; an armed image keeps its exact watch for the CPU's
+     * next write (cpu_superseded), an image nothing was made over has none and costs nothing here. */
+    if (v->alias_armed) {
+        if (!v->watch.on || !v->watch.exact)
+            watch_storage_exact(v);
+        v->gpu_wstamp = nvn_watch_now();
+    }
     v->cpu_newer = false;
     image_watch(v, "written", NULL);
     if (v->written_at)

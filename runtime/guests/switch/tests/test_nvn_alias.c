@@ -52,6 +52,7 @@ typedef struct pair {
     replay r;
     nvn_gfx st;
     uint64_t at, rt, glyphs, low, high;
+    nvn_tex_desc dglyphs, dlow, dhigh;
 } pair;
 
 static bool pair_make(pair *p, rl_ctx *c, uint64_t heap)
@@ -79,13 +80,22 @@ static bool pair_make(pair *p, rl_ctx *c, uint64_t heap)
     high.offset = SPAN / 2;
     p->low = heap + 0xa00;
     p->high = heap + 0xb00;
-    if (!nvn_texture_record(p->rt, &rt, NULL) || !nvn_texture_record(p->glyphs, &glyphs, NULL) ||
-        !nvn_texture_record(p->low, &low, NULL) || !nvn_texture_record(p->high, &high, NULL))
+    p->dglyphs = glyphs;
+    p->dlow = low;
+    p->dhigh = high;
+    if (!nvn_texture_record(p->rt, &rt, NULL))
         return false;
     p->r.c = c;
     p->r.mem = t_mem();
     p->r.st = &p->st;
     return true;
+}
+
+/** @brief The game makes the glyph textures over the target's memory, as it does once it is done with the target. */
+static bool made_over(pair *p)
+{
+    return nvn_texture_record(p->glyphs, &p->dglyphs, NULL) && nvn_texture_record(p->low, &p->dlow, NULL) &&
+           nvn_texture_record(p->high, &p->dhigh, NULL);
 }
 
 /** @brief Writes the glyph texture's host bytes back to its storage, so the test reads what a draw would sample. */
@@ -113,6 +123,7 @@ TEST(nvn_a_cpu_write_after_the_last_draw_of_an_alias_keeps_the_cpu_bytes)
         return;
     nvn_vk_written(rt);
     CHECK(nvn_vk_flush(&p.r));
+    CHECK(made_over(&p));
     /* the game is done with the target and fills a glyph cache in its memory */
     CHECK(cpu_fill(p.at, SPAN, 0x5a));
     CHECK(glyphs_seen(&p));
@@ -138,6 +149,7 @@ TEST(nvn_a_draw_into_an_alias_after_a_cpu_write_still_reaches_the_other_image)
     /* the CPU writes first, then the GPU draws the target (its image holds the first pattern, as a draw would) */
     CHECK(cpu_fill(p.at, SPAN, 0x5a));
     nvn_vk_written(rt);
+    CHECK(made_over(&p));
     CHECK(glyphs_seen(&p));
     CHECK(holds(p.at, SPAN, 0x11));
 }
@@ -159,10 +171,34 @@ TEST(nvn_a_read_of_another_part_of_a_reused_render_target_keeps_the_cpu_bytes)
         return;
     nvn_vk_written(rt);
     CHECK(nvn_vk_flush(&p.r));
+    CHECK(made_over(&p));
     /* the CPU fills the first half only; a texture over the second half is read next */
     CHECK(cpu_fill(p.at, SPAN / 2, 0x5a));
     vimg *high = nvn_vk_image(&p.r, p.high);
     CHECK(high != NULL);
     CHECK(nvn_vk_flush(&p.r));
     CHECK(holds(p.at, SPAN / 2, 0x5a));
+}
+
+TEST(nvn_a_render_target_nothing_is_made_over_is_not_watched)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    static pair p;
+    CHECK(pair_make(&p, c, t_heap(c, 0x200000)));
+    vimg *rt = nvn_vk_image(&p.r, p.rt);
+    CHECK(rt != NULL);
+    if (!rt)
+        return;
+    nvn_vk_written(rt);
+    nvn_vk_written(rt);
+    CHECK(nvn_vk_flush(&p.r));
+    CHECK(!rt->alias_armed);
+    CHECK(!rt->watch.exact);
+    CHECK(made_over(&p));
+    CHECK(rt->alias_armed);
+    CHECK(rt->watch.on && rt->watch.exact);
 }
