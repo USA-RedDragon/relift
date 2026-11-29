@@ -11,6 +11,9 @@ pub(super) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
         "PLOP3" | "UPLOP3" => plop3(c, i),
         "PRMT" | "UPRMT" => prmt(c, i),
         "SGXT" | "USGXT" => sgxt(c, i),
+        "BFE" => bfe(c, i),
+        "BFI" => bfi(c, i),
+        "PSETP" => psetp(c, i),
         "BMSK" | "UBMSK" => bmsk(c, i),
         "FLO" | "UFLO" => flo(c, i),
         "POPC" | "UPOPC" => popc(c, i),
@@ -382,4 +385,110 @@ fn r2p(c: &mut Ctx, i: &Inst) -> Res<()> {
         c.store_pred(n, sv);
     }
     Ok(())
+}
+
+/// BFE (a pseudo-instruction of a Maxwell front end): `BFE[.S32][.BREV] Rd, Ra, B`. The control word B holds the
+/// start in bits 0 to 7 and the length in bits 8 to 15. The field is taken from the source (bit reversed first
+/// with `.BREV`), zero extended or, with `.S32`, sign extended from its top bit, which is bit 31 when the field
+/// reaches past it. A length of 0 gives 0; a start of 32 or more gives the sign (or 0).
+fn bfe(c: &mut Ctx, i: &Inst) -> Res<()> {
+    Ctx::mods_ok(i, &["S32", "BREV"])?;
+    if i.ops.len() != 3 {
+        return bad("BFE form");
+    }
+    let signed = i.has("S32");
+    let mut a = c.usrc(&i.ops[1])?;
+    let ctl = c.usrc(&i.ops[2])?;
+    let u = c.u32t();
+    if i.has("BREV") {
+        a = c.m.emit(op::BIT_REVERSE, u, &[a]);
+    }
+    let ff = c.kc(0xff);
+    let eight = c.kc(8);
+    let k32 = c.kc(32);
+    let k31 = c.kc(31);
+    let zero = c.kc(0);
+    let pos = c.ib(op::BITWISE_AND, ctl, ff);
+    let sh = c.ib(op::SHIFT_RIGHT_LOGICAL, ctl, eight);
+    let len = c.ib(op::BITWISE_AND, sh, ff);
+    let pos_in = c.icmp_op(op::U_LESS_THAN, pos, k32);
+    let pos_c = c.ext(u, glsl::U_MIN, &[pos, k31]);
+    let moved = if signed {
+        c.ib(op::SHIFT_RIGHT_ARITHMETIC, a, pos_c)
+    } else {
+        c.ib(op::SHIFT_RIGHT_LOGICAL, a, pos_c)
+    };
+    // A start past bit 31 reads the sign (or zero): shift out all of it.
+    let past = if signed {
+        c.ib(op::SHIFT_RIGHT_ARITHMETIC, a, k31)
+    } else {
+        zero
+    };
+    let moved = c.bpick(pos_in, moved, past);
+    let len_c = c.ext(u, glsl::U_MIN, &[len, k32]);
+    let field = if signed {
+        c.m.emit(op::BIT_FIELD_S_EXTRACT, u, &[moved, zero, len_c])
+    } else {
+        c.m.emit(op::BIT_FIELD_U_EXTRACT, u, &[moved, zero, len_c])
+    };
+    let no_len = c.icmp_op(op::I_EQUAL, len, zero);
+    let r = c.bpick(no_len, zero, field);
+    c.store_dst(&i.ops[0], r)
+}
+
+/// BFI (a pseudo-instruction of a Maxwell front end): `BFI Rd, Ra, B, C`: Rd is C with the low `len` bits of Ra
+/// put at `start` (B's bits 0 to 7 and 8 to 15). A length of 32 or more fills from the start to the top; a start
+/// of 32 or more leaves C.
+fn bfi(c: &mut Ctx, i: &Inst) -> Res<()> {
+    Ctx::mods_ok(i, &[])?;
+    if i.ops.len() != 4 {
+        return bad("BFI form");
+    }
+    let a = c.usrc(&i.ops[1])?;
+    let ctl = c.usrc(&i.ops[2])?;
+    let base = c.usrc(&i.ops[3])?;
+    let u = c.u32t();
+    let ff = c.kc(0xff);
+    let eight = c.kc(8);
+    let k32 = c.kc(32);
+    let one = c.kc(1);
+    let all = c.kc(u32::MAX);
+    let zero = c.kc(0);
+    let pos = c.ib(op::BITWISE_AND, ctl, ff);
+    let sh = c.ib(op::SHIFT_RIGHT_LOGICAL, ctl, eight);
+    let len = c.ib(op::BITWISE_AND, sh, ff);
+    let small = c.icmp_op(op::U_LESS_THAN, len, k32);
+    let sl = c.ib(op::SHIFT_LEFT_LOGICAL, one, len);
+    let low = c.ib(op::I_SUB, sl, one);
+    let low = c.bpick(small, low, all);
+    let pin = c.icmp_op(op::U_LESS_THAN, pos, k32);
+    let mask = c.ib(op::SHIFT_LEFT_LOGICAL, low, pos);
+    let mask = c.bpick(pin, mask, zero);
+    let put = c.ib(op::SHIFT_LEFT_LOGICAL, a, pos);
+    let put = c.ib(op::BITWISE_AND, put, mask);
+    let nm = c.inot(mask);
+    let keep = c.ib(op::BITWISE_AND, base, nm);
+    let r = c.ib(op::BITWISE_OR, keep, put);
+    let _ = u;
+    c.store_dst(&i.ops[0], r)
+}
+
+/// PSETP (a pseudo-instruction of a Maxwell front end): `PSETP.opAB.opC Pd, Pd2, A, B, C`:
+/// `Pd = (A opAB B) opC C` and `Pd2 = (!(A opAB B)) opC C`.
+fn psetp(c: &mut Ctx, i: &Inst) -> Res<()> {
+    let [ab, cc] = i.mods.as_slice() else {
+        return bad("PSETP form");
+    };
+    if i.ops.len() != 5 {
+        return bad("PSETP operands");
+    }
+    let a = c.pred_operand(&i.ops[2])?;
+    let b = c.pred_operand(&i.ops[3])?;
+    let pc = c.pred_operand(&i.ops[4])?;
+    let r = c.bool_op(ab, a, b)?;
+    let nr = c.not(r);
+    let p = c.bool_op(cc, r, pc)?;
+    let q = c.bool_op(cc, nr, pc)?;
+    c.store_pdst(&i.ops[0], p)?;
+    c.store_pdst(&i.ops[1], q)
 }

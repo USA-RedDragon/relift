@@ -683,3 +683,43 @@ fn a_nested_ssy_inside_the_shared_tail_keeps_its_own_depth() {
     assert!(t[9].starts_with("BRX.MAXWELL R"), "{}", t[9]);
     translates(&p);
 }
+
+#[test]
+fn bfe_bfi_and_psetp_translate() {
+    let imm = |op: Op, f: &[(&'static str, u64)]| I {
+        src: Src::Imm,
+        ..i(op, f)
+    };
+    let p = fragment(&[
+        mov(2, 0xf0f0_1234),
+        imm(
+            Op::Bfe,
+            &[("Dest", 1), ("SrcA", 2), ("Imm20", 0x808), ("Signed", 1)],
+        ),
+        imm(
+            Op::Bfe,
+            &[("Dest", 3), ("SrcA", 2), ("Imm20", 0x1004), ("Brev", 1)],
+        ),
+        I {
+            src: Src::Imm,
+            ..i(
+                Op::Bfi,
+                &[("Dest", 4), ("SrcA", 2), ("Imm20", 0x0c04), ("SrcC", 1)],
+            )
+        },
+        i(
+            Op::Psetp,
+            &[
+                ("DestPred", 1),
+                ("DestPredInv", 2),
+                ("Src2Pred", 3),
+                ("Src1Pred", 4),
+                ("SrcPred", 7),
+                ("BoolOpAB", 1),
+            ],
+        ),
+        i(Op::Exit, &[T]),
+    ]);
+    assert!(stops(&p).is_empty(), "{:?}", reasons(&p));
+    translates(&p);
+}
