@@ -2729,6 +2729,48 @@ TEST(nvn_gpu_profile_draws_times_each_draw_label_by_its_programs_and_size)
     nvn_gpuprof_reset();
 }
 
+TEST(nvn_vk_calls_wraps_the_table_only_when_asked_and_times_a_submit)
+{
+    t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    unsetenv("RELIFT_NVN_VK_CALLS");
+    CHECK(!nvn_vkcalls_wanted());
+    CHECK(!nvn_vkcalls_installed());
+    void (*real_submit)(void) = g.fns.f[VKG_vkQueueSubmit];
+    uint64_t calls = 0;
+    double ns = 0;
+    CHECK(!nvn_vkcalls_total("vkQueueSubmit", false, &calls, &ns));
+    setenv("RELIFT_NVN_VK_CALLS", "1", 1);
+    CHECK(nvn_vkcalls_wanted());
+    nvn_vkcalls_install();
+    CHECK(nvn_vkcalls_installed());
+    CHECK(g.fns.f[VKG_vkQueueSubmit] != real_submit);
+    nvn_vkcalls_reset();
+    nvn_vkcalls_replay_thread();
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.mem = t_mem();
+    staging big;
+    CHECK(nvn_vk_staging_new(&big, 1ull << 20));
+    CHECK(nvn_vk_flush(&r));
+    CHECK(nvn_vk_begin(&r));
+    VK(vkCmdFillBuffer)(g.cb, big.buf, 0, big.size, 7u);
+    nvn_vk_barrier(g.cb);
+    CHECK(nvn_vk_flush(&r));
+    CHECK(nvn_vkcalls_total("vkQueueSubmit", false, &calls, &ns));
+    CHECK(calls >= 1);
+    CHECK(ns > 0);
+    CHECK(nvn_vkcalls_total("vkQueueSubmit", true, &calls, &ns));
+    CHECK(calls >= 1);
+    nvn_vkcalls_report(1.0);
+    nvn_vk_staging_free(&big);
+    unsetenv("RELIFT_NVN_VK_CALLS");
+    nvn_vkcalls_reset();
+}
+
 TEST(nvn_gpu_profile_draws_two_names_the_vertex_count_too)
 {
     t_boot(NULL);

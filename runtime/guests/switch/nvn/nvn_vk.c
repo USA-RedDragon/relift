@@ -1098,6 +1098,8 @@ static void bring_up(void)
             if (f)
                 g.fns.f[i] = f;
         }
+    if (nvn_vkcalls_wanted())
+        nvn_vkcalls_install();
     if (g.transform_feedback) {
         void *bind = gdpa(g.dev, "vkCmdBindTransformFeedbackBuffersEXT"),
              *begin = gdpa(g.dev, "vkCmdBeginTransformFeedbackEXT"), *end = gdpa(g.dev, "vkCmdEndTransformFeedbackEXT");
@@ -8694,6 +8696,7 @@ int nvn_vk_run(rl_ctx *c, uint8_t *mem, uint64_t queue, const nvn_cmdset *s)
     uint64_t m0[2] = { 0, 0 };
     if (kind_on())
         nvn_vk_thread_misses(m0);
+    nvn_vkcalls_replay_thread();
     int rc = nvn_sched_pump(&sched, &sched_ops, &done);
     if (rc == RL_OK && !nvn_vk_submit(&u->r))
         rc = nvn_vk_fatal(c, "the host device failed a submit");
@@ -9725,6 +9728,7 @@ static void present_rate(uint64_t total)
     ab_report();
     memset(&tm, 0, sizeof tm);
     nvn_gpuprof_report(frames);
+    nvn_vkcalls_report(frames);
     uint64_t faults, starts;
     nvn_watch_stats(&faults, &starts);
     {
