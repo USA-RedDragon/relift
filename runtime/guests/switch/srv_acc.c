@@ -10,6 +10,8 @@
 #include "services.h"
 #include "srv_am_priv.h"
 
+#include <relift/settings.h>
+
 #include <string.h>
 
 #define ACC_RESULT(desc) RL_MAKE_RESULT(124, desc)
@@ -90,11 +92,16 @@ static rl_result get_last_opened_user(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/** @brief The user's nickname: the user.name setting, else "relift"; at most 31 bytes, NUL-terminated. */
 static void fill_base(acc_profile_base *b)
 {
     memset(b, 0, sizeof *b);
     b->uid = the_user();
-    memcpy(b->nickname, ACC_NICKNAME, sizeof ACC_NICKNAME - 1);
+    const char *name = rl_setting_str("user.name");
+    if (!name || !*name)
+        name = ACC_NICKNAME;
+    size_t n = strlen(name);
+    memcpy(b->nickname, name, n < ACC_NICKNAME_SIZE - 1 ? n : ACC_NICKNAME_SIZE - 1);
 }
 
 static rl_result profile_get_base(rl_ipc_req *r)

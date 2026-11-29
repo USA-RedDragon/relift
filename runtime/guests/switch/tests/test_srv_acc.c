@@ -5,6 +5,8 @@
  */
 #include "tc.h"
 
+#include <relift/settings.h>
+
 #include <string.h>
 
 TEST(acc_has_one_open_user_with_a_profile)
@@ -55,6 +57,14 @@ TEST(acc_has_one_open_user_with_a_profile)
     CHECK_EQ(base.result, 0);
     CHECK_EQ(tc_u64(&base, 0), uid[0]);
     CHECK(base.data[0x18] != 0);
+    CHECK_EQ(memcmp(base.data + 0x18, "relift", 7), 0);
+
+    /* user.name names the player: what other players see in local play. */
+    CHECK_EQ(rl_settings_set("user.name", "Jacob"), RL_SETTING_OK);
+    base = tc_send(c, prof, tc_new(1));
+    CHECK_EQ(base.result, 0);
+    CHECK_EQ(memcmp(base.data + 0x18, "Jacob", 6), 0);
+    CHECK_EQ(rl_settings_set("user.name", ""), RL_SETTING_OK);
 
     tc_req z = tc_new(5);
     tc_put(&z, zero, 16);
