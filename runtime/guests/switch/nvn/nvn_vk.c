@@ -8444,6 +8444,13 @@ static struct {
     _Atomic uint64_t game_dev_total;
 } lks;
 
+/** @brief Device waits game threads made holding the NVN lock, by where they took it (nvn_vk_game_dev_sites). */
+#define GAME_DEV_SITES 24
+static struct {
+    const char *where[GAME_DEV_SITES];
+    uint64_t n[GAME_DEV_SITES], ns[GAME_DEV_SITES];
+} game_dev;
+
 static void lock_waited(int64_t ns)
 {
     int k = nvn_async_on_worker();
@@ -8459,8 +8466,33 @@ static void dev_waited(int64_t ns)
     int k = nvn_async_on_worker();
     atomic_fetch_add_explicit(&lks.dev_n[k], 1, memory_order_relaxed);
     atomic_fetch_add_explicit(&lks.dev_ns[k], (uint64_t)(ns > 0 ? ns : 0), memory_order_relaxed);
-    if (!k)
+    if (!k) {
         atomic_fetch_add_explicit(&lks.game_dev_total, 1, memory_order_relaxed);
+        /* This thread holds the lock, so g_holder names where it took it, and the table needs no lock of its own. */
+        const char *at = __atomic_load_n(&g_holder, __ATOMIC_RELAXED);
+        uint32_t i = 0;
+        while (i < GAME_DEV_SITES && game_dev.where[i] && game_dev.where[i] != at)
+            i++;
+        if (i < GAME_DEV_SITES) {
+            game_dev.where[i] = at;
+            game_dev.n[i]++;
+            game_dev.ns[i] += (uint64_t)(ns > 0 ? ns : 0);
+        }
+    }
+}
+
+void nvn_vk_game_dev_sites(char *out, size_t size, double frames)
+{
+    size_t o = 0;
+    out[0] = 0;
+    for (uint32_t i = 0; i < GAME_DEV_SITES && game_dev.where[i] && o + 80 < size; i++) {
+        if (!game_dev.n[i])
+            continue;
+        o += (size_t)snprintf(out + o, size - o, "%s%s %.1f (%.2f ms)", o ? ", " : "", game_dev.where[i],
+                              (double)game_dev.n[i] / frames, (double)game_dev.ns[i] / 1e6 / frames);
+        game_dev.n[i] = 0;
+        game_dev.ns[i] = 0;
+    }
 }
 
 void nvn_vk_lock_stats_take(nvn_vk_lock_stats *out)
