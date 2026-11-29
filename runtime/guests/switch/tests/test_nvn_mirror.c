@@ -1084,6 +1084,8 @@ TEST(nvn_mirror_reads_back_only_the_pages_a_program_marks)
     r.mem = m;
     uint64_t up0, down0, syncs0, read0, marked0;
     nvn_mirror_stats(&up0, &down0, &syncs0, &read0, &marked0);
+    nvn_mirror_why w0, w1;
+    nvn_mirror_why_take(&w0);
     CHECK(nvn_mirror_sync(&r, false) && nvn_vk_begin(&r));
     mark_push p = { pages, gpu + 37 * hp + 20, 0x5eed };
     VK(vkCmdBindPipeline)(g.cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
@@ -1099,6 +1101,13 @@ TEST(nvn_mirror_reads_back_only_the_pages_a_program_marks)
     CHECK_EQ(marked1 - marked0, 1u);
     CHECK_EQ(read1 - read0, (uint64_t)PAGE_BYTES);
     CHECK(!nvn_mirror_readback_pending());
+    /* the split of the stats line names the cause: the page came back for its mark, and the pool's first upload was
+     * of a new mirror */
+    nvn_mirror_why_take(&w1);
+    CHECK_EQ(w1.read[NVN_MW_MARKED] - w0.read[NVN_MW_MARKED], (uint64_t)PAGE_BYTES);
+    CHECK_EQ(w1.noted[NVN_MW_MARKED] - w0.noted[NVN_MW_MARKED], (uint64_t)PAGE_BYTES);
+    CHECK_EQ(w1.read[NVN_MW_OTHER] - w0.read[NVN_MW_OTHER], 0u);
+    CHECK(w1.up_fresh - w0.up_fresh >= hp);
     VK(vkDestroyPipeline)(g.dev, pipe, NULL);
     VK(vkDestroyPipelineLayout)(g.dev, pl, NULL);
     VK(vkDestroyShaderModule)(g.dev, sm, NULL);

@@ -1067,6 +1067,40 @@ bool nvn_vk_can_import(void);
  * they are copied to guest memory. Nothing for an address outside the mirrors.
  */
 void nvn_mirror_written(uint64_t gpu, uint64_t size);
+/**
+ * @brief What noted mirror bytes as written, for the per-present split of the readback (nvn_mirror_why): a draw's
+ * storage slot, a dispatch's storage buffer, a compute base's span, a copy into pool memory, a buffer texture's
+ * storage, a page the written-page bitmap marked, every mirror (nvn_mirror_written_all), anything else.
+ */
+enum {
+    NVN_MW_SLOT,
+    NVN_MW_STORAGE,
+    NVN_MW_BASE,
+    NVN_MW_COPY,
+    NVN_MW_TEXTURE,
+    NVN_MW_MARKED,
+    NVN_MW_ALL,
+    NVN_MW_OTHER,
+    NVN_MW_CAUSES
+};
+/** @brief nvn_mirror_written for cause (NVN_MW_*). */
+void nvn_mirror_written_by(uint64_t gpu, uint64_t size, int cause);
+/**
+ * @brief Where the mirror's bytes went, so far: per NVN_MW_* cause the bytes noted as written (before overlaps
+ * merge) and the bytes read back (a merged span counts for the cause of its lowest piece); the bytes uploaded for
+ * mirrors new or tracked again (their zero pages skipped) and for pages written; the bytes of mirrors a map change
+ * made dirty and how many such dirtyings; the bytes the free of another mirror made dirty; and the tracker faults the
+ * landing of readbacks took (each makes its group of pages dirty for upload).
+ */
+typedef struct nvn_mirror_why {
+    uint64_t noted[NVN_MW_CAUSES], read[NVN_MW_CAUSES];
+    uint64_t up_fresh, up_written;
+    uint64_t map_dirtied, map_mirrors;
+    uint64_t free_dirtied;
+    uint64_t land_faults;
+} nvn_mirror_why;
+/** @brief The nvn_mirror_why counts so far into *out. */
+void nvn_mirror_why_take(nvn_mirror_why *out);
 /** @brief As nvn_mirror_written, for guest bytes (a buffer texture's storage the device wrote). */
 void nvn_mirror_written_guest(uint64_t guest, uint64_t size);
 /**
