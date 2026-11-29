@@ -1163,11 +1163,15 @@ int nvn_counters_cond_gpu_exact_check(uint8_t *mem, uint64_t addr)
     if (!rc && (nvn_draw_render_enabled_gpu(&r, &run) != RL_OK || !run || !st.cond_buf ||
                 !nvn_counters_report_due(at, 16)))
         rc = 23;
+    uint32_t newer = rec;
     if (!rc && (nvn_counters_reset(&r, 1) != RL_OK || nvn_counters_begin(&st, false, false) == UINT32_MAX ||
                 nvn_counters_report(&r, 1, at) != RL_OK || !nvn_vk_submit(&r) || !nvn_vk_begin(&r)))
         rc = 24;
-    /* The newer report decides (staged, or waited for): never the predicate made from the older one. */
-    if (!rc && (nvn_draw_render_enabled_gpu(&r, &run) != RL_OK || !run || (st.cond_buf && st.cond_off == off)))
+    /* The newer report decides (staged, or waited for): never the predicate made from the older one. Checked by the
+     * batch the predicate was copied from, not by its offset: when the older batch finished before this one began,
+     * its slot records this one and hands out its first entry again, at the older predicate's offset. */
+    if (!rc && (nvn_draw_render_enabled_gpu(&r, &run) != RL_OK || !run ||
+                (st.cond_buf && (!cdev.last.valid || cdev.last.src != newer))))
         rc = 25;
     /* A report in batch N with no condition read in N: its staged results decide a draw in N+1 with no wait. */
     at = addr + 64;
