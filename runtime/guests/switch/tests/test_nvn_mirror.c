@@ -1114,6 +1114,56 @@ TEST(nvn_mirror_reads_back_only_the_pages_a_program_marks)
     rl_settings_set("nvn.memory", "auto");
 }
 
+/**
+ * The storage a read-only program binds is never read back: only a program that can store to guest memory notes its
+ * bindings as written (each for its cause), so the readback after its batch copies them and nothing else.
+ */
+TEST(nvn_mirror_reads_back_the_storage_only_of_programs_that_store)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up) {
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, pool = heap + 0x100;
+    uint8_t *m = t_mem();
+    CHECK(nvn_pool_make(pool, at, 64 * hp, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    CHECK(nvn_mirror_sync(&r, true) && nvn_vk_flush(&r));
+    CHECK(!nvn_mirror_readback_pending());
+    nvn_mirror_why w0, w1;
+    nvn_mirror_why_take(&w0);
+    /* read-only: a draw's slot and a dispatch's storage buffer over 32 pages note nothing */
+    nvn_draw_mirror_storage(false, gpu, 32 * hp, NVN_MW_SLOT);
+    nvn_draw_mirror_storage(false, gpu + 32 * hp, 32 * hp, NVN_MW_STORAGE);
+    CHECK(!nvn_mirror_readback_pending());
+    CHECK(nvn_vk_begin(&r) && nvn_vk_flush(&r));
+    nvn_mirror_why_take(&w1);
+    CHECK_EQ(w1.noted[NVN_MW_SLOT] - w0.noted[NVN_MW_SLOT], 0u);
+    CHECK_EQ(w1.noted[NVN_MW_STORAGE] - w0.noted[NVN_MW_STORAGE], 0u);
+    CHECK_EQ(w1.read[NVN_MW_SLOT] + w1.read[NVN_MW_STORAGE], w0.read[NVN_MW_SLOT] + w0.read[NVN_MW_STORAGE]);
+    /* storing: the same bindings are noted and read back after the batch, each for its cause */
+    nvn_draw_mirror_storage(true, gpu, 2 * hp, NVN_MW_SLOT);
+    nvn_draw_mirror_storage(true, gpu + 32 * hp, 3 * hp, NVN_MW_STORAGE);
+    CHECK(nvn_mirror_readback_pending());
+    CHECK(nvn_vk_begin(&r) && nvn_vk_flush(&r));
+    CHECK(!nvn_mirror_readback_pending());
+    nvn_mirror_why_take(&w0);
+    CHECK_EQ(w0.noted[NVN_MW_SLOT] - w1.noted[NVN_MW_SLOT], 2 * hp);
+    CHECK_EQ(w0.read[NVN_MW_SLOT] - w1.read[NVN_MW_SLOT], 2 * hp);
+    CHECK_EQ(w0.read[NVN_MW_STORAGE] - w1.read[NVN_MW_STORAGE], 3 * hp);
+    rl_settings_set("nvn.memory", "auto");
+}
+
 TEST(nvn_mirror_copies_only_written_pages_across_an_unrelated_map_change)
 {
     rl_ctx *c = t_boot(NULL);
