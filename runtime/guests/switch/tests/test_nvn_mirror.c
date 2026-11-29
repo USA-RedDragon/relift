@@ -1628,6 +1628,170 @@ TEST(nvn_a_store_through_a_built_address_reads_every_mirror_back_instead_of_stop
     nvn_mirror_pools_force(NULL);
 }
 
+/** @brief The mark program's pipeline (mark_spv) and its layout and module. */
+static bool mark_pipeline(VkShaderModule *sm, VkPipelineLayout *pl, VkPipeline *pipe)
+{
+    VkShaderModuleCreateInfo smi = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+                                     .codeSize = sizeof mark_spv,
+                                     .pCode = mark_spv };
+    VkPushConstantRange pcr = { .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT, .size = sizeof(mark_push) };
+    VkPipelineLayoutCreateInfo pli = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+                                       .pushConstantRangeCount = 1,
+                                       .pPushConstantRanges = &pcr };
+    if (VK(vkCreateShaderModule)(g.dev, &smi, NULL, sm) != VK_SUCCESS ||
+        VK(vkCreatePipelineLayout)(g.dev, &pli, NULL, pl) != VK_SUCCESS)
+        return false;
+    VkComputePipelineCreateInfo cpi = { .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+                                        .stage = { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                                   .stage = VK_SHADER_STAGE_COMPUTE_BIT,
+                                                   .module = *sm,
+                                                   .pName = "main" },
+                                        .layout = *pl };
+    return VK(vkCreateComputePipelines)(g.dev, NULL, 1, &cpi, NULL, pipe) == VK_SUCCESS;
+}
+
+/*
+ * With every pool mirrored, a program whose stores through built addresses all mark their pages writes only mirrors,
+ * and its writes reach guest memory by the readback of the marked pages: its batch is not one that may write
+ * anywhere. It goes on recording past the program (no cut), a read of guest memory outside the mirrors does not
+ * submit or wait for it, and a read of the page it marked waits for it and gets the device's bytes.
+ */
+TEST(nvn_a_marking_store_in_mirror_mode_keeps_its_batch_to_the_mirrors)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up) {
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp;
+    uint64_t size = 64 * hp, pool = heap + 0x100, other = at + size + 0x40000;
+    uint8_t *m = t_mem();
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    CHECK(nvn_mirror_guest(at, size));
+    CHECK(!nvn_mirror_guest(other, 0x100));
+    CHECK(nvn_vk_marks_cover_stores());
+    rl_st32(m, at + 37 * hp + 20, 1);
+    rl_st32(m, other, 0xabc);
+    VkShaderModule sm = 0;
+    VkPipelineLayout pl = 0;
+    VkPipeline pipe = 0;
+    CHECK(mark_pipeline(&sm, &pl, &pipe));
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    uint64_t all0, marked0, all1, marked1;
+    nvn_vk_store_batches(&all0, &marked0);
+    CHECK(nvn_mirror_sync(&r, false) && nvn_vk_begin(&r));
+    mark_push p = { nvn_mirror_written_pages_address(), gpu + 37 * hp + 20, 0x5eed };
+    VK(vkCmdBindPipeline)(g.cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
+    VK(vkCmdPushConstants)(g.cb, pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof p, &p);
+    VK(vkCmdDispatch)(g.cb, 1, 1, 1);
+    nvn_vk_barrier(g.cb);
+    /* what the draw and dispatch paths call for a program whose stores all mark */
+    nvn_vk_mark_store(true);
+    nvn_mirror_written_marked();
+    uint64_t sub = nvn_vk_submitted();
+    /* not anything: a range outside the mirrors is not one the batch writes; its read neither submits nor waits */
+    CHECK(!nvn_vk_unsettled(other, 0x100));
+    CHECK(nvn_vk_reading_guest(other, 0x100));
+    CHECK(nvn_vk_recording());
+    CHECK_EQ(nvn_vk_submitted(), sub);
+    CHECK_EQ(rl_ld32(m, other), 0xabcu);
+    /* a second marking program in the same batch adds nothing */
+    nvn_vk_mark_store(true);
+    CHECK(!nvn_vk_unsettled(other, 0x100));
+    /* the marked page is one: its read submits the batch, waits for it and its readback, and gets the device's bytes */
+    CHECK(nvn_vk_unsettled(at + 37 * hp + 20, 4));
+    CHECK(nvn_vk_reading_guest(at + 37 * hp + 20, 4));
+    CHECK(!nvn_vk_recording());
+    CHECK(nvn_vk_submitted() > sub);
+    CHECK(!nvn_mirror_readback_pending());
+    CHECK_EQ(rl_ld32(m, at + 37 * hp + 20), 0x5eedu);
+    CHECK_EQ(rl_ld32(m, at + 37 * hp + 16), 0u);
+    nvn_vk_store_batches(&all1, &marked1);
+    CHECK_EQ(all1 - all0, 0u);
+    CHECK_EQ(marked1 - marked0, 1u);
+    /* a program with a store path that marks no page still makes its batch one that may write anywhere */
+    CHECK(nvn_mirror_sync(&r, false) && nvn_vk_begin(&r));
+    nvn_vk_mark_store(false);
+    CHECK(nvn_vk_unsettled(other, 0x100));
+    CHECK(nvn_vk_flush(&r));
+    nvn_vk_store_batches(&all0, &marked0);
+    CHECK_EQ(all0 - all1, 1u);
+    CHECK_EQ(marked0 - marked1, 0u);
+    VK(vkDestroyPipeline)(g.dev, pipe, NULL);
+    VK(vkDestroyPipelineLayout)(g.dev, pl, NULL);
+    VK(vkDestroyShaderModule)(g.dev, sm, NULL);
+    rl_settings_set("nvn.memory", "auto");
+}
+
+/*
+ * Where an import lives (nvn.memory import, or RELIFT_NVN_MIRROR_POOLS mirroring some pools and importing the rest),
+ * a store through a built address can reach memory the device writes in place, which no page mark brings back: a
+ * marking program's batch still may write anywhere.
+ */
+TEST(nvn_a_marking_store_beside_an_imported_pool_still_writes_anywhere)
+{
+    rl_ctx *c;
+    uint64_t heap;
+    bool up = mixed_up(&c, &heap);
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    if (!nvn_vk_can_import()) {
+        printf("  skipped: the host device cannot import guest memory\n");
+        return;
+    }
+    uint64_t hp = hos.vm.host_page;
+    uint64_t a = (heap + 0x20000 + 0xffff) & ~0xffffull, b = a + 0x40000, size = 16 * hp, other = b + 0x40000;
+    uint8_t *m = t_mem();
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    uint64_t all0, marked0, all1, marked1;
+    /* imports only */
+    CHECK_EQ(rl_settings_set("nvn.memory", "import"), RL_SETTING_OK);
+    CHECK(nvn_pool_make(heap + 0x200, b, size, 0));
+    void *buf;
+    uint64_t off;
+    CHECK(nvn_guest_buffer(b + 0x40, 4, &buf, &off));
+    CHECK(!nvn_mirror_buffer(buf));
+    CHECK(!nvn_vk_marks_cover_stores());
+    nvn_vk_store_batches(&all0, &marked0);
+    CHECK(nvn_vk_begin(&r));
+    nvn_vk_mark_store(true);
+    CHECK(nvn_vk_unsettled(other, 0x100));
+    CHECK(nvn_vk_flush(&r));
+    nvn_vk_store_batches(&all1, &marked1);
+    CHECK_EQ(all1 - all0, 1u);
+    CHECK_EQ(marked1 - marked0, 0u);
+    /* some pools mirrored, the rest imported */
+    rl_settings_set("nvn.memory", "auto");
+    char list[64];
+    snprintf(list, sizeof list, "0x%llx:0x%llx", (unsigned long long)a, (unsigned long long)size);
+    nvn_mirror_pools_force(list);
+    CHECK(nvn_pool_make(heap + 0x100, a, size, 0));
+    CHECK(nvn_mirror_guest(a, size));
+    CHECK(!nvn_mirror_guest(b, size));
+    CHECK(!nvn_vk_marks_cover_stores());
+    CHECK(nvn_mirror_sync(&r, false) && nvn_vk_begin(&r));
+    nvn_vk_mark_store(true);
+    CHECK(nvn_vk_unsettled(other, 0x100));
+    CHECK(nvn_vk_flush(&r));
+    nvn_vk_store_batches(&all0, &marked0);
+    CHECK_EQ(all0 - all1, 1u);
+    CHECK_EQ(marked0 - marked1, 0u);
+    nvn_mirror_pools_force(NULL);
+}
+
 TEST(nvn_pool_use_counts_gpu_bindings_and_cpu_pages_by_pool_and_picks_the_auto_list)
 {
     rl_ctx *c;

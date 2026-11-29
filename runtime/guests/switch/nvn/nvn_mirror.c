@@ -165,6 +165,8 @@ static struct {
     pthread_mutex_t lock;
     mirror **v;
     uint32_t n, cap;
+    /** @brief Counts the mirrors made and freed: a write set that named every mirror knows when its list is old. */
+    uint64_t gen;
     uint64_t epoch, map_gen;
     upload_chunk *chunks;
     uint32_t nchunks, capchunks;
@@ -522,6 +524,8 @@ bool nvn_mirror_make(uint64_t guest, uint64_t size, nvn_import *out)
         if (!ok)
             mi.n--;
     }
+    if (ok)
+        __atomic_add_fetch(&mi.gen, 1, __ATOMIC_ACQ_REL);
     /* Before the pages are first armed (at the next sync): from then on a unit's first write gives it its shadow. */
     if (ok && !(m->shadowed = nvn_track_shadow_set(guest, size, &m->sh)))
         rl_log(RL_LOG_WARN, "nvn",
@@ -595,6 +599,7 @@ void nvn_mirror_free(nvn_import *im)
             i++;
         memmove(&mi.v[i], &mi.v[i + 1], (mi.n - i - 1) * sizeof *mi.v);
         mi.n--;
+        __atomic_add_fetch(&mi.gen, 1, __ATOMIC_ACQ_REL);
         uint32_t keep = 0;
         for (uint32_t k = 0; k < mi.npending; k++)
             if (mi.pending[k].m != m)
@@ -651,6 +656,19 @@ static bool stage_alloc(uint64_t n, VkBuffer *buf, uint64_t *off, uint8_t **map)
 }
 
 bool nvn_mirror_any(void) { return __atomic_load_n(&mi.n, __ATOMIC_ACQUIRE) != 0; }
+
+uint64_t nvn_mirror_gen(void) { return __atomic_load_n(&mi.gen, __ATOMIC_ACQUIRE); }
+
+uint64_t nvn_mirror_ranges(void (*note)(uint64_t guest, uint64_t size))
+{
+    pthread_once(&mi_once, mi_init);
+    pthread_mutex_lock(&mi.lock);
+    uint64_t gen = mi.gen;
+    for (uint32_t i = 0; i < mi.n; i++)
+        note(mi.v[i]->guest, mi.v[i]->size);
+    pthread_mutex_unlock(&mi.lock);
+    return gen;
+}
 
 void nvn_mirror_flushed(void)
 {
