@@ -282,3 +282,38 @@ TEST(nvn_a_cpu_write_after_a_second_draw_over_pages_the_cpu_wrote_before_keeps_t
     CHECK(glyphs_seen(&p));
     CHECK(holds(p.at, SPAN, 0x5a));
 }
+
+TEST(nvn_a_target_left_idle_for_a_present_is_watched_until_its_next_draw)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    static pair p;
+    CHECK(pair_make(&p, c, t_heap(c, 0x200000)));
+    memset(t_mem() + p.at, 0, SPAN);
+    CHECK(cpu_fill(p.at, SPAN, 0x11));
+    vimg *rt = nvn_vk_image(&p.r, p.rt);
+    CHECK(rt != NULL);
+    if (!rt)
+        return;
+    nvn_vk_written(rt);
+    CHECK(nvn_vk_flush(&p.r));
+    /* drawn in this frame: not watched at its present */
+    g.presents++;
+    nvn_vk_arm_idle();
+    CHECK(!rt->alias_armed);
+    /* a frame without a draw of it: watched; the game fills a buffer in its memory, a draw reads the buffer */
+    g.presents++;
+    nvn_vk_arm_idle();
+    CHECK(rt->alias_armed);
+    CHECK(cpu_fill(p.at, SPAN, 0x5a));
+    CHECK_EQ(nvn_vk_reading_buffer(&p.r, p.at, SPAN), RL_OK);
+    CHECK(nvn_vk_flush(&p.r));
+    CHECK(holds(p.at, SPAN, 0x5a));
+    /* drawn again: live, no watch */
+    nvn_vk_written(rt);
+    CHECK(!rt->alias_armed);
+    CHECK(nvn_vk_flush(&p.r));
+}
