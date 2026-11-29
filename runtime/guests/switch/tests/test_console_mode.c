@@ -174,6 +174,45 @@ TEST(console_mode_input_script_switches_once)
     rl_settings_reset();
 }
 
+/** @brief Checks the next applet message is msg. */
+static void check_msg(env *e, uint32_t msg)
+{
+    tc_res r = tc_send(e->c, e->csg, tc_new(1));
+    CHECK_EQ(rc_of(r), 0);
+    CHECK_EQ(tc_u32(&r, 0), msg);
+}
+
+/** @brief Checks the focus state the game reads (GetCurrentFocusState). */
+static void check_focus(env *e, uint8_t want)
+{
+    tc_res r = tc_send(e->c, e->csg, tc_new(9));
+    CHECK_EQ(rc_of(r), 0);
+    CHECK_EQ(r.data[0], want);
+}
+
+TEST(input_script_takes_the_focus_away_while_console_unfocused_is_held)
+{
+    env e = { 0 };
+    boot(&e, "");
+    CHECK(e.vi_sys.handle);
+    drain(&e);
+    check_focus(&e, RL_AM_FOCUS_IN);
+    CHECK(rl_ports_set_script("2+3:console.unfocused"));
+    for (uint64_t i = 0; i <= 4; i++)
+        vi_script_frame(i);
+    check_focus(&e, RL_AM_FOCUS_OUT);
+    check_msg(&e, RL_AM_MSG_FOCUS_STATE_CHANGED);
+    CHECK_EQ(rc_of(tc_send(e.c, e.csg, tc_new(1))), AM_NO_MSG);
+    for (uint64_t i = 5; i <= 8; i++)
+        vi_script_frame(i);
+    check_focus(&e, RL_AM_FOCUS_IN);
+    check_msg(&e, RL_AM_MSG_FOCUS_STATE_CHANGED);
+    check_msg(&e, RL_AM_MSG_CHANGE_INTO_FOREGROUND);
+    CHECK_EQ(rc_of(tc_send(e.c, e.csg, tc_new(1))), AM_NO_MSG);
+    rl_ports_script_reset();
+    rl_settings_reset();
+}
+
 /** @brief Checks the display am and vi:s report: w by h. */
 static void check_display(env *e, uint32_t w, uint32_t h)
 {

@@ -118,6 +118,13 @@ void vi_script_frame(uint64_t n)
         rl_am_set_operation_mode(true);
     else if (rl_ports_script_value("console", "handheld", &v) && v > 0.5f)
         rl_am_set_operation_mode(false);
+    /* console.unfocused: the game is out of focus while it is held, as when its window loses focus. */
+    static bool unfocused;
+    bool held = rl_ports_script_value("console", "unfocused", &v) && v > 0.5f;
+    if (held != unfocused) {
+        unfocused = held;
+        rl_am_set_focus(!held);
+    }
 }
 
 uint64_t vi_vsync_tick(int64_t t)
