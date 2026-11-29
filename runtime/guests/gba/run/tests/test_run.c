@@ -345,7 +345,12 @@ TEST(gba_run_code_in_ram_runs_the_unit_the_cpu_fetched)
 static struct {
     uint64_t cycles;
     uint32_t r0;
+    /** @brief The count has waited for the debugger's stop request. */
+    bool held;
 } cnt;
+
+/** @brief The count holds in its first round until the debugger asks for a stop, so the stop is mid-run however fast the host counts. */
+static bool g_await_debugger;
 
 /** @brief Counts r0 to COUNT_N with a sync point per instruction, then records the cycle count and stops. */
 static uint64_t count_main(rl_ctx *c, uint8_t *mem)
@@ -354,6 +359,11 @@ static uint64_t count_main(rl_ctx *c, uint8_t *mem)
     while (c->r[0] < COUNT_N) {
         c->r[0]++;
         rl_gba_cpu_fetch(c, 0x08000200u, 0);
+        if (g_await_debugger && !cnt.held) {
+            cnt.held = true;
+            for (int i = 0; i < 100000 && !__atomic_load_n(&rl_gdb_stopping, __ATOMIC_ACQUIRE); i++)
+                rl_sleep_ns(100000);
+        }
         if (c->time.budget <= 0) {
             int rc = rl_sync(c, mem, 0x08000204u);
             if (rc)
@@ -510,7 +520,9 @@ TEST(gdb_server_stops_a_gba_run_at_a_sync_point_and_keeps_its_timing)
     pthread_t th;
     CHECK_EQ(pthread_create(&th, NULL, gclient_run, &s), 0);
     /* The client attaches while the guest counts, stops it at a sync point, reads and detaches. */
+    g_await_debugger = true;
     CHECK_EQ(rl_gba_run_start(&run), RL_PENDING);
+    g_await_debugger = false;
     pthread_join(th, NULL);
     CHECK(s.ok);
     CHECK(strncmp(s.xml, "<architecture>arm</architecture>", 32) == 0);
