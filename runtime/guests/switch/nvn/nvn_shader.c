@@ -43,6 +43,7 @@
  * for the build to translate for.
  */
 #include "nvn_priv.h"
+#include "driver_cache.h"
 
 #include <relift/datacheck.h>
 #include <relift/settings.h>
@@ -156,6 +157,7 @@ static char g_stamp_why[3072];
 
 void rl_nvn_set_table_stamp(const char *stamp)
 {
+    rl_driver_cache_set_stamp(stamp);
     pthread_mutex_lock(&g_lock);
     g_expected_stamp = stamp;
     g_stamp_state = 0;

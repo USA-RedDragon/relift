@@ -4,6 +4,7 @@
  */
 #include "hostlib.h"
 #include "core.h"
+#include "driver_cache.h"
 #include "gpu_driver.h"
 
 #include <relift/settings.h>
@@ -40,6 +41,7 @@ static const char *const vulkan_names[] = { "libvulkan.so.1", "libvulkan.so", NU
 
 void *rl_hostlib_open(const char *const *names)
 {
+    rl_driver_cache_setup();
     for (; names && *names; names++) {
         void *lib = open_one(*names);
         if (lib)
