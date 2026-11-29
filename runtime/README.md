@@ -256,6 +256,7 @@ program that names an app keeps saves in `<user folder>/save`; otherwise
 | `RELIFT_VK_DECODE_BC=auto\|on\|off` | The `vk.decode_bc` setting. Create BC1 to BC7 images in an uncompressed host format and decode their uploads on the CPU (default `auto`: only for formats the host GPU cannot sample, such as Apple GPUs through MoltenVK; `on` for every BC format; see `gpuapi/vk/README.md`) |
 | `RELIFT_GPU_PROFILE=1` | The `gpu.profile` setting: logs where each Switch 2 batch's GPU time goes, the time between batches and the presenter's GPU time. See "Profiling the GPU" below |
 | `RELIFT_GPU_PROFILE_DRAWS=1` | Switch 2, debugging, with `gpu.profile`: a timestamp after every draw, so the ranking lists `draw <size> vs <program> fs <program>` with its GPU time and draws per present, and the by-kind line groups draws by target size. Valid where the pass runs in system memory (Turnip on the Adreno 740 does at 960x540: compare a pass's time with its draws' sum); the first draw of a pass also carries its load operations. Slows the game |
+| `RELIFT_GPU_PROFILE_MEMORY=1` | The `gpu.profile_memory` setting, every guest with a GPU layer (the Switch and Switch 2 NVN layer fills it today), with `gpu.profile`: also logs which memory each timed pass and dispatch binds, where it lives, what it costs, the transfers and full-readback fallbacks, and per pool the GPU reads and writes against the CPU pages written. See "GPU memory report" below |
 | `RELIFT_RENDERDOC_CAPTURE=<present>[:<frames>]` | The `renderdoc.capture` setting, for every guest. When the program runs under RenderDoc (its library loaded by renderdoccmd or qrenderdoc, or by its Vulkan layer with `ENABLE_VULKAN_RENDERDOC_CAPTURE=1` once the first Vulkan instance is made), start a frame capture before frame `<present>` (counting guest presents from 1; frame k ends at present k) and end it after `<frames>` frames (default 1). With `file` it captures the next present each time a file named `capture-next` appears in the capture folder (`touch <folder>/capture-next` from a shell or a script; the program removes it), so a capture can be taken at a moment found by watching. A present is counted where a guest hands a finished frame to the shared presenter (`rl_window_present_rgb`, the GPU present slots) and, for a Switch run with no window, in the graphics layer; it works without a window. Only Vulkan work is captured: a guest that draws on the CPU shows nothing but the presenter's own passes, and a run with no window and no Vulkan device has nothing to capture. See "Capturing with RenderDoc" below |
 | `RELIFT_PRESENT_CAPTURE=<folder>[:<every>][:<from>-<to>]` | Debugging: the `present.capture` setting, for every guest. Writes the window's pictures exactly as they reach the screen (the swapchain image after relift's scaling, picture passes and overlays) as `<folder>/present-<frame>-d<draw>.png`, every `<every>`th draw, only for the frames handed to the window from `<from>` to before `<to>` when given (frames count presents, so overlay redraws cannot shift the range), with a log line per file naming the source (slot, host pixels or still), sizes, formats, placement, sampling and the overlay. Each capture waits for the GPU. Unlike `RELIFT_VK_CAPTURE`, which reads the guest's own image, this shows what the presenter made of it |
 | `RELIFT_PRESENT_FLASH=<folder>[:<threshold>]` | Debugging: the `present.flash` setting, for every guest. Reads back every new frame the window shows, signs it for the frame jump detector (`core/framejump.h`) and, when one frame differs sharply from the frames on both sides while those two agree, writes the three as `<folder>/flash-<frame>/present-<n>.png` with `flash.json` (the differences; threshold in luminance steps, default 10; at most 8 per run). Each new frame waits for the GPU. The NVN layer's `RELIFT_NVN_FLASH` adds per-image thumbnails for Switch games. Code: `core/flashwatch.c` |
@@ -450,6 +451,46 @@ does while it sleeps) logs why instead. `wait` lines rank the source lines (or t
 threads blocked on a batch.
 A `by kind` line sums the parts per present by kind (render passes by their target size, dispatches, copies), and a
 `replay thread cpu` line gives replay's own CPU time and page faults, so replay's wall time minus it is its waiting.
+
+## GPU memory report
+
+`gpu.profile_memory` (`RELIFT_GPU_PROFILE_MEMORY=1`, with `gpu.profile` on) answers "what is the GPU waiting on over the
+bus, and why" in one run. The accounting is the core's (`core/gpumem.h`) and knows no guest and no graphics API: a GPU
+layer names the pools its commands bind (`rl_gpumem_bind`, with where the pool lives), hands over the time of each
+interval the profile measures, and counts its transfers and fallbacks; the Switch layer's NVN code does it today, and
+another guest's GPU layer calls the same functions. Off, every call is a test of one flag. The profile's timestamps
+already slow the game; the report adds a table lookup per binding.
+
+Every report interval it logs three things, per present:
+
+```
+GPU memory per present: 7.10 ms in timed intervals: host memory with stores or atomics 2.60 ms, host memory loads only 1.20 ms, device memory only 3.30 ms
+GPU memory per present: uploads 1.1 MiB, readbacks 0 B, mirror uploads 0 B; full-readback fallbacks: all-store 0.00, unmarked store 0.00, write ranges lost 0.00, device may write 0.00
+GPU memory    2.60 ms   78.5 per present  cs b144ae36: host memory with stores or atomics
+GPU memory     pool 0x1a2000000 (host, 32.0 MiB): 32.0 MiB bound, load+store+atomic
+GPU memory pool pool 0x1a2000000 (host): GPU reads 78.5 (2.5 GiB bound), GPU writes 78.5 (2.5 GiB bound), CPU pages written 3.0 per present
+```
+
+- The ranked lines are the profile's own labels (`pass ...`, `cs <key>`, `draw ...` with `RELIFT_GPU_PROFILE_DRAWS`) with
+  their ms and count per present, then each binding of the interval: the pool, where it lives (`host`: host memory
+  the device reads and writes over the bus; `device mirror`; `device-local`; `placed`), the pool's size, the bytes bound
+  (bindings of one pool in one interval are summed up to the pool's size) and the use: `load`, `store`, `atomic`. A
+  binding says what the program may do with it, not what it did. A store through addresses the program builds is listed
+  as `any pool`.
+- The split attributes an interval's time to its worst binding: a binding in host memory with a store or an atomic
+  first, then one with loads only, else device memory only. A pass that stores to or issues atomics on host memory
+  waits on the bus for each; the same pass on a device mirror does not.
+- The fallbacks count the batches whose writes the layer could not name and so read back whole: `all-store` (a stage
+  stores through built addresses and marks no pages), `unmarked store` (such a program with no page marks), `write
+  ranges lost` (the batch's write ranges overflowed) and `device may write` (the device may write while the batch is
+  pending). Uploads are the bytes the layer copied from guest memory for draws and images; readbacks and mirror
+  uploads are the bytes a mirror moved each way.
+- Per pool, `GPU reads` and `GPU writes` count commands that bind it with that use (and the bytes bound, summed),
+  `CPU pages written` the 4 KiB pages the guest wrote since the last report, from the write tracker: a write opens its
+  group of 16 host pages, so a count is rounded up to that. Pools in host memory are tracked while the report is on, so
+  the first writes after a pool's creation are not counted. Read a placement choice off it: a pool the GPU writes or
+  atomically updates every present and the CPU rarely writes belongs in device memory; a pool the CPU writes each
+  present belongs where the CPU's writes are cheap.
 
 ## Where a thread waits (Android)
 
