@@ -4511,12 +4511,13 @@ void nvn_vk_written(vimg *v)
 {
     v->written = ++g.write_stamp;
     /* The other order of the alias: at its first GPU write, an image over a texture the CPU fills (one the GPU never
-     * wrote, made before it) is armed too, once, as nvn_vk_arm_aliases arms it for a texture made after it. */
+     * wrote, made before it) is armed too, once, as nvn_vk_arm_aliases arms it for a texture made after it. A texture
+     * of its size at its start is a view of it (another format to sample it through), not one the CPU fills. */
     if (!v->alias_checked) {
         v->alias_checked = true;
         for (uint32_t i = 0; i < g.nimages && !v->alias_armed; i++) {
             vimg *a = g.images[i];
-            if (a != v && !a->written && overlaps(a, v) && !(a->storage == v->storage && a->d.size == v->d.size && a->d.format == v->d.format)) {
+            if (a != v && !a->written && overlaps(a, v) && !(a->storage == v->storage && a->d.width == v->d.width && a->d.height == v->d.height)) {
                 watch_storage_exact(v);
                 v->alias_armed = true;
                 armed_count++;
