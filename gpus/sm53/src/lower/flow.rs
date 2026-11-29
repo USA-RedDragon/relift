@@ -72,6 +72,16 @@ pub struct Flow {
     /// The indices of the `BRX`es control reaches, and for each the instruction indices it can jump to (see
     /// [`brx_cases`]).
     pub brx: BTreeMap<usize, Vec<usize>>,
+    /// Per pop, every (stack depth, target index) of the entry some path pops (see [`Flow::selected`]).
+    pub pop_sources: BTreeMap<usize, BTreeSet<(usize, usize)>>,
+    /// The pops more than one push reaches: the stack depth whose selector register they jump through, and
+    /// their targets. The pushes that write those selectors are in [`Flow::selecting`].
+    pub selected: BTreeMap<usize, (usize, Vec<usize>)>,
+    /// The pushes (instruction indices) whose entry some selected pop takes: they also write their depth's
+    /// selector register with their target's address.
+    pub selecting: BTreeSet<usize>,
+    /// The first of the registers the selectors use (depth `d` uses `sel_base + d`), `None` when no pop is selected.
+    pub sel_base: Option<u8>,
 }
 
 /// The highest predicate of P0 to P6 that no instruction of `code` names
@@ -168,8 +178,8 @@ fn neu_after_set(insts: &[Option<Inst>], k: usize) -> bool {
 }
 
 /// The bytes of a program's constant bank 1 the key of a program with a `BRX` covers: its first [`BANK_WINDOW`]
-/// bytes. The scan and the runtime both take them, so a program whose bank differs has another key.
-pub const BANK_WINDOW: usize = 0x100;
+/// bytes; a program whose bank is larger is refused by the runtime (its control section says how large). The scan and the runtime both take them, so a program whose bank differs has another key.
+pub const BANK_WINDOW: usize = 0x200;
 
 /// The cases of the `BRX` at instruction `k`: where it can jump, from the words of the bank window.
 ///
@@ -267,6 +277,29 @@ fn stop(i: &Inst, reason: &'static str) -> Stop {
         src: i.enc.src,
         reason,
     }
+}
+
+/// The highest register any instruction of `code` names (0 for none; a vector access reaches up to three
+/// registers beyond it, which the callers leave room for).
+pub fn highest_register(code: &[u8]) -> usize {
+    let mut top = 0;
+    for s in crate::bundle::slots(code) {
+        let Some(i) = crate::Inst::decode(s.word, s.at) else {
+            continue;
+        };
+        for fld in i.form().fields() {
+            if matches!(
+                fld.name,
+                "Dest" | "SrcA" | "SrcB" | "SrcC" | "SrcD" | "Dest2" | "Dest1" | "TexA" | "TexB"
+            ) {
+                let v = fld.get(s.word) as usize;
+                if v < 255 {
+                    top = top.max(v);
+                }
+            }
+        }
+    }
+    top
 }
 
 /// The pass over `code` (whole bundles, from the first instruction).
@@ -372,8 +405,16 @@ pub fn flow_with(code: &[u8], bank: Option<&[u8]>) -> Result<Flow, Stop> {
                             None => return Err(stop(i, "pop with no push of its kind")),
                         }
                     };
-                    if f.pops.insert(k, t).is_some_and(|x| x != t) {
-                        return Err(stop(i, "pop that more than one push reaches"));
+                    let sources = f.pop_sources.entry(k).or_default();
+                    sources.insert((rest.len(), t));
+                    if let Some(x) = f.pops.insert(k, t)
+                        && x != t
+                        && guarded
+                    {
+                        return Err(stop(
+                            i,
+                            "guarded pop that more than one push reaches (its selector jump takes no guard)",
+                        ));
                     }
                     if !guarded {
                         next.clear();
@@ -455,6 +496,30 @@ pub fn flow_with(code: &[u8], bank: Option<&[u8]>) -> Result<Flow, Stop> {
         }
         break;
     }
+    let sources = std::mem::take(&mut f.pop_sources);
+    for (&k, set) in &sources {
+        let targets: BTreeSet<usize> = set.iter().map(|x| x.1).collect();
+        if targets.len() < 2 {
+            continue;
+        }
+        let depths: BTreeSet<usize> = set.iter().map(|x| x.0).collect();
+        let [depth] = depths.iter().copied().collect::<Vec<_>>()[..] else {
+            return Err(stop(
+                insts[k].as_ref().expect("a reached pop"),
+                "pop of entries at two stack depths",
+            ));
+        };
+        f.selected.insert(k, (depth, targets.into_iter().collect()));
+    }
+    for (k, (d, t)) in &f.pushes {
+        if f.selected
+            .values()
+            .any(|(sd, ts)| *sd == usize::from(*d) && ts.contains(t))
+        {
+            f.selecting.insert(*k);
+        }
+    }
+    f.pop_sources = sources;
     for k in kil_ends {
         if !f.reached.get(k + 1).copied().unwrap_or(false) {
             f.kil_exits.insert(k + 1);

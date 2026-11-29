@@ -1001,6 +1001,15 @@ impl Ctx {
 
     fn inst(&mut self, i: &Inst) -> Res<()> {
         match i.mnemonic {
+            "BSSY" if i.has(pseudo::BSSY_SELECT) => {
+                // BSSY.SEL B, R, value, target: as BSSY, and the selector register R gets `value`, which a
+                // later jump through R (a BRX) uses to find where the reconvergence it names is.
+                let [_, r, Operand::Hex(v), _] = i.ops.as_slice() else {
+                    return bad("BSSY.SEL form");
+                };
+                let k = self.kc(*v as u32);
+                return self.store_dst(r, k);
+            }
             "NOP" | "BSSY" | "BSYNC" | "BREAK" | "DEPBAR" | "YIELD" => {
                 return Ok(());
             }

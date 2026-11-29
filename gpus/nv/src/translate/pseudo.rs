@@ -234,3 +234,10 @@ pub fn maxwell_address(k: usize) -> u64 {
 /// is a predicate that is set to whether the result is not zero, which is what a later branch on the code's
 /// "not equal or unordered" test needs (the zero flag, negated).
 pub const CC_ZERO: &str = "CCZ";
+
+/// The modifier of a `BSSY` that also keeps where its reconvergence is in a register: `BSSY.SEL B, R, value,
+/// target` marks the region as `BSSY B, target` does and writes the constant `value` to `R`. A front end whose
+/// guest pops its reconvergence points from a stack lowers a pop that more than one push can reach to a `BRX`
+/// through the register the push wrote, as Ryujinx's decoder keeps each push's target in a variable and switches
+/// over them at the pop.
+pub const BSSY_SELECT: &str = "SEL";
