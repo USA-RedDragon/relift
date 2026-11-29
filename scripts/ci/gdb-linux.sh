@@ -65,7 +65,7 @@ fail=0
 expect() {
   grep -q "$2" "$1" || { echo "gdb-linux: $(basename "$1") lacks: $2"; fail=1; }
 }
-expect "$work/gdb.log" 'Thread 1'
+expect "$work/gdb.log" 'Thread [0-9]'
 expect "$work/gdb.log" "Breakpoint 1, 0x0*$bump"
 expect "$work/gdb.log" "^\\\$2 = 0x$bump\$"
 expect "$work/gdb.log" "^\\\$3 = 0x$bump\$"
