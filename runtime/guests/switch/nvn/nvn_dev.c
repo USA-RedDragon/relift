@@ -1411,6 +1411,10 @@ uint64_t nvnh_nvnBufferInitialize(rl_ctx *c, uint8_t *mem)
         b->size = size;
         b->memory = nvn_pool_memory(pool, NULL) + offset;
         b->gpu = nvn_pool_gpu(pool) + offset;
+        /* a buffer the CPU fills over memory the GPU drew before: a read of it writes back the images under it, so
+         * they are armed as for a texture made there (nvn_vk_arm_aliases) */
+        if (nvn_pool_memory(pool, NULL))
+            nvn_vk_arm_aliases(b->memory, size);
     }
     c->x[0] = nvn_obj_publish((nvn_obj *)b) != NULL;
     return nvn_ret(c);

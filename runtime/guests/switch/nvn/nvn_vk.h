@@ -1168,13 +1168,6 @@ void nvn_vk_image_drop(vimg *v);
 /** @brief Whether the layer can make a host image of the texture d describes (its format, target and samples). */
 bool nvn_vk_can_image(const nvn_tex_desc *d);
 vimg *nvn_vk_image(replay *r, uint64_t tex);
-/**
- * @brief A texture is being made over [lo, lo + size): every image the GPU wrote there gets an exact write watch from
- * now (vimg.alias_armed), so a guest CPU write into that memory stops the image's write-backs (the game reuses a
- * render target's memory, as a glyph cache filled by the CPU). An image nothing is made over is never watched and
- * costs nothing. Takes the NVN lock; returns at once while the GPU has written nothing.
- */
-void nvn_vk_arm_aliases(uint64_t lo, uint64_t size);
 /** @brief Refills v from its storage when the CPU may have changed the bytes (nvn_vk.c); false when the refill fails. */
 /**
  * @brief Brings up to date, by an image copy, the images the texture set keeps for every registered texture
