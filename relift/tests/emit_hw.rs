@@ -170,6 +170,13 @@ static uint64_t miss;
 static int missed;
 static int taken;
 
+#ifdef RL_GDB_BREAKS
+int rl_gdb_bp_armed;
+int rl_gdb_watch_armed;
+void rl_gdb_bp_at(rl_ctx *c, uint64_t pc, int entry) { (void)c; (void)pc; (void)entry; }
+void rl_gdb_watch_note(uint64_t addr, uint64_t len) { (void)addr; (void)len; }
+#endif
+
 uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem) { (void)mem; if (!missed) { missed = 1; miss = c->pc; } return RL_OK; }
 
 static void log4(uint64_t k, uint64_t a, uint64_t b, uint64_t t)
