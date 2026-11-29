@@ -255,3 +255,30 @@ TEST(nvn_a_target_drawn_over_a_cpu_texture_made_before_it_keeps_the_cpu_bytes)
     CHECK(glyphs_seen(&p));
     CHECK(holds(p.at, SPAN, 0x5a));
 }
+
+TEST(nvn_a_cpu_write_after_a_second_draw_over_pages_the_cpu_wrote_before_keeps_the_cpu_bytes)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    static pair p;
+    CHECK(pair_make(&p, c, t_heap(c, 0x200000)));
+    memset(t_mem() + p.at, 0, SPAN);
+    CHECK(cpu_fill(p.at, SPAN, 0x11));
+    vimg *rt = nvn_vk_image(&p.r, p.rt);
+    CHECK(rt != NULL);
+    if (!rt)
+        return;
+    nvn_vk_written(rt);
+    CHECK(nvn_vk_flush(&p.r));
+    CHECK(made_over(&p));
+    /* the CPU writes (its pages open), the GPU draws the target again, the CPU writes the same pages again */
+    CHECK(cpu_fill(p.at, SPAN, 0x33));
+    nvn_vk_written(rt);
+    CHECK(nvn_vk_flush(&p.r));
+    CHECK(cpu_fill(p.at, SPAN, 0x5a));
+    CHECK(glyphs_seen(&p));
+    CHECK(holds(p.at, SPAN, 0x5a));
+}
