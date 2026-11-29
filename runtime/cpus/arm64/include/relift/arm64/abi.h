@@ -322,15 +322,14 @@ static inline uint32_t *rl_excl_slot(uint64_t a) { return &rl_excl_gen[(a >> 4) 
 
 /**
  * @brief Marks a write to the granule of guest address a that a pending load-exclusive must see: the counter
- * moves to another value. The increment is a load and a store, not a locked add: two writers at once can lose
- * one step, never leave the old value, and the architecture lets a store-exclusive fail for more reasons than
- * a write (a hash collision of two granules is one).
+ * moves one step on. A locked add, not a load and a store: the counter's bit 0 is a store-exclusive's lock, and a
+ * load and a store around another thread's lock and unlock would write the lock bit back with no holder, after
+ * which every store-exclusive to the granule spins forever.
  */
 static inline void rl_excl_bump(uint64_t a)
 {
 #ifndef RL_EXCL_VALUE_ONLY
-    uint32_t *g = rl_excl_slot(a);
-    __atomic_store_n(g, __atomic_load_n(g, __ATOMIC_RELAXED) + 2u, __ATOMIC_RELEASE);
+    (void)__atomic_fetch_add(rl_excl_slot(a), 2u, __ATOMIC_RELEASE);
 #else
     (void)a;
 #endif
@@ -367,10 +366,15 @@ static inline uint32_t rl_excl_lock(uint64_t a)
     }
 }
 
-/** @brief Gives the granule's lock back, with the generation at gen (the value rl_excl_lock returned) or one step on. */
+/**
+ * @brief Gives the granule's lock back, one step on when the store-exclusive wrote. A locked add (+1 or -1 from the
+ * odd locked value), so a bump another thread made while the lock was held (rl_excl_bump) is kept; gen, the value
+ * rl_excl_lock returned, is unused and kept for the callers.
+ */
 static inline void rl_excl_unlock(uint64_t a, uint32_t gen, int wrote)
 {
-    __atomic_store_n(rl_excl_slot(a), gen + (wrote ? 2u : 0u), __ATOMIC_RELEASE);
+    (void)gen;
+    (void)__atomic_fetch_add(rl_excl_slot(a), wrote ? 1u : (uint32_t)-1, __ATOMIC_RELEASE);
 }
 
 /** @brief STLR/STLRB/STLRH: sequentially consistent store of size bytes (1, 2, 4, 8) at a naturally aligned address. */

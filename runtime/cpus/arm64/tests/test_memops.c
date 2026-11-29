@@ -334,3 +334,51 @@ TEST(a_store_exclusive_is_not_overtaken_by_a_pop_and_push_back_in_its_window)
     CHECK(status == 1 || !g_done_at_hook_end);
     g_mem[0xd00] = 0;
 }
+
+/* The lock-bit test: release stores (which bump the granule's counter) racing store-exclusives on one granule. */
+enum { LOCKBIT_ADDR = 0xe00, LOCKBIT_ROUNDS = 400000 };
+static volatile int g_lockbit_done;
+
+static void *lockbit_bumper(void *arg)
+{
+    (void)arg;
+    for (int i = 0; i < LOCKBIT_ROUNDS; i++)
+        rl_stlr(g_mem, LOCKBIT_ADDR + 8, 8, (uint64_t)i);
+    __atomic_fetch_add(&g_lockbit_done, 1, __ATOMIC_SEQ_CST);
+    return NULL;
+}
+
+static void *lockbit_exclusive(void *arg)
+{
+    (void)arg;
+    rl_excl m = { 0 };
+    for (int i = 0; i < LOCKBIT_ROUNDS; i++) {
+        uint64_t v = rl_ldx(&m, g_mem, LOCKBIT_ADDR, 8, RL_ORD_SC);
+        (void)rl_stx(&m, g_mem, LOCKBIT_ADDR, 8, v + 1, RL_ORD_SC);
+    }
+    __atomic_fetch_add(&g_lockbit_done, 1, __ATOMIC_SEQ_CST);
+    return NULL;
+}
+
+TEST(release_stores_racing_store_exclusives_never_leave_the_granule_locked)
+{
+    /* A counter bump that is a load and a store can read the counter before a store-exclusive locks it and write
+     * it back, odd, after the unlock: the lock bit then stays set with no holder and every later store-exclusive
+     * to the granule spins forever (a guest critical section that never leaves). */
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    g_lockbit_done = 0;
+    pthread_t t[4];
+    for (int i = 0; i < 4; i++)
+        CHECK_EQ(pthread_create(&t[i], NULL, i & 1 ? lockbit_exclusive : lockbit_bumper, NULL), 0);
+    for (int i = 0; i < 1000 && __atomic_load_n(&g_lockbit_done, __ATOMIC_SEQ_CST) < 4; i++) {
+        struct timespec ts = { 0, 10000000 };
+        nanosleep(&ts, NULL);
+    }
+    CHECK_EQ(__atomic_load_n(&g_lockbit_done, __ATOMIC_SEQ_CST), 4);
+    if (g_lockbit_done < 4)
+        return;
+    for (int i = 0; i < 4; i++)
+        pthread_join(t[i], NULL);
+    CHECK_EQ(__atomic_load_n(rl_excl_slot(LOCKBIT_ADDR), __ATOMIC_SEQ_CST) & 1u, 0u);
+}
