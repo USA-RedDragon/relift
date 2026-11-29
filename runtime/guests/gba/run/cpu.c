@@ -57,6 +57,7 @@ void rl_gba_cpu_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uin
     (void)mem;
     unsigned seq = rl_arm32_data_seq(c, (uint32_t)addr & ~(size - 1u), size);
     c->code_ns = 1;
+    rl_gdb_watch_write(addr, size);
     rl_gba_store(machine(c), (uint32_t)addr, size, (uint32_t)value, seq);
 }
 
@@ -426,7 +427,8 @@ static bool gdb_write(uint64_t tid, uint64_t a, const uint8_t *src, size_t n)
 }
 
 static const rl_gdb_guest g_gdb_guest = {
-    .threads = gdb_threads, .mem_read = gdb_read, .mem_write = gdb_write, .clocked = true
+    .threads = gdb_threads, .mem_read = gdb_read, .mem_write = gdb_write, .clocked = true,
+    .pc_breaks = true, .bus_watch = true
 };
 
 const rl_gdb_guest *rl_gba_gdb_guest(void) { return &g_gdb_guest; }

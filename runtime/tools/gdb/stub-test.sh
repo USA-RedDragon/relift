@@ -111,10 +111,14 @@ if [ -x "$gba" ] && "$gdb_bin" -batch -nx -ex "set architecture arm" >/dev/null 
     done
     "$gdb_bin" -batch -nx -iex "set debuginfod enabled off" -ex "set architecture arm" \
         -ex "target remote 127.0.0.1:$((port + 1))" -ex 'info threads' -ex 'p/x $r5' -ex 'p/x $pc' -ex 'p/x $cpsr' \
-        -ex 'x/2hx 0x04000200' -ex 'set {int}0x03000000 = 1' -ex detach >"$out/gba-gdb.log" 2>&1 || true
+        -ex 'x/2hx 0x04000200' \
+        -ex 'break *0x8000204' -ex continue -ex 'p/x $r0' -ex continue -ex 'p/x $r0' -ex 'delete' \
+        -ex 'watch *(int *)0x3000010' -ex continue -ex 'p/x $pc' -ex continue -ex 'p/x $pc' -ex 'delete' \
+        -ex 'set {int}0x03000000 = 1' -ex detach >"$out/gba-gdb.log" 2>&1 || true
     grc=0
     wait $gpid || grc=$?
-    for want in 'Thread 1 ' '= 0x55' '= 0x8000204' '= 0x1f' '0x4000200:	0x0000	0x0000'; do
+    for want in 'Thread 1 ' '= 0x55' '= 0x8000204' '= 0x1f' '0x4000200:	0x0000	0x0000' 'Breakpoint 1, 0x0*8000204' \
+        'atchpoint 2: \*(int \*)0x3000010' 'New value'; do
         grep -q "$want" "$out/gba-gdb.log" || { echo "stub-test: the GBA session lacks: $want"; fail=1; }
     done
     [ $grc -eq 0 ] || { echo "stub-test: the GBA run failed ($grc)"; cat "$out/gba-serve.log"; fail=1; }

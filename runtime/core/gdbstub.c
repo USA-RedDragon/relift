@@ -191,6 +191,8 @@ int rl_gdb_watch_armed;
 #define ARMED_WATCH_HIT 2
 /** @brief Bit of rl_gdb_bp_armed: a pc breakpoint is set. */
 #define ARMED_PC 1
+/** @brief Bit of rl_gdb_bp_armed: a single step is running on a pc_breaks guest, so every instruction boundary checks. */
+#define ARMED_STEP 4
 
 /** @brief The pc a block exit stopped at, 0 for none: the function entry that follows it at the same pc does not stop again. */
 static _Thread_local uint64_t t_bp_last;
@@ -228,8 +230,14 @@ void rl_gdb_bp_at(rl_ctx *c, uint64_t pc, int entry)
         hit = G.pcb[i].on && G.pcb[i].pc == pc;
     pthread_mutex_unlock(&G.lock);
     t_bp_last = hit && !entry ? pc : 0;
-    if (hit)
+    if (hit) {
         park(c, true, HIT_BREAK, true, pc, 0);
+        return;
+    }
+    if (__atomic_load_n(&rl_gdb_bp_armed, __ATOMIC_ACQUIRE) & ARMED_STEP) {
+        t_bp_last = entry ? 0 : pc;
+        rl_gdb_park_at(c, pc);
+    }
 }
 
 void rl_gdb_park(rl_ctx *c, bool exact) { park(c, exact, HIT_NONE, false, 0, 0); }
@@ -258,6 +266,7 @@ static rl_gdb_thread *thread_by_id(uint64_t id)
  */
 static void stop_all(void)
 {
+    __atomic_fetch_and(&rl_gdb_bp_armed, ~ARMED_STEP, __ATOMIC_RELEASE);
     __atomic_store_n(&rl_gdb_stopping, 1, __ATOMIC_RELEASE);
     list_threads();
     for (uint32_t i = 0; i < G.nth && !G.guest->clocked; i++)
@@ -305,6 +314,8 @@ static void resume(rl_ctx *step)
     pthread_mutex_lock(&G.lock);
     G.hit = HIT_NONE;
     G.step_ctx = step;
+    if (step && G.guest->pc_breaks)
+        __atomic_fetch_or(&rl_gdb_bp_armed, ARMED_STEP, __ATOMIC_RELEASE);
     __atomic_store_n(&rl_gdb_stopping, step ? 2 : 0, __ATOMIC_RELEASE);
     pthread_cond_broadcast(&G.wake);
     G.released = true;
@@ -316,6 +327,7 @@ static void resume_all(void)
     pthread_mutex_lock(&G.lock);
     G.hit = HIT_NONE;
     G.step_ctx = NULL;
+    __atomic_fetch_and(&rl_gdb_bp_armed, ~ARMED_STEP, __ATOMIC_RELEASE);
     __atomic_store_n(&rl_gdb_stopping, 0, __ATOMIC_RELEASE);
     pthread_cond_broadcast(&G.wake);
     G.released = true;
