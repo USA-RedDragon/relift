@@ -4119,6 +4119,17 @@ static void image_watch(const vimg *v, const char *how, const vimg *from)
            from ? from->d.width : 0, from ? from->d.height : 0);
 }
 
+/**
+ * @brief Presents without a draw after which a target counts as idle (nvn_vk_arm_idle). One present armed and
+ * disarmed the targets a game draws every other frame or every few frames (history and shadow buffers): 12.8 arms and
+ * 90 protection calls a present on a Switch 2 title. A game reuses a target's memory long after its last draw (the
+ * glyph cache: about 170 presents).
+ */
+#define IDLE_PRESENTS 8u
+
+/** @brief Syncs through the idle rule's gap since the last alias report (sync_from). */
+static uint64_t gap_syncs;
+
 static vimg *sync_alias(replay *r, vimg *v);
 static bool cpu_superseded(vimg *u);
 
@@ -4395,6 +4406,12 @@ void nvn_vk_alias_report(double frames)
                (unsigned long long)superseded.n[1]);
     superseded.n[0] = superseded.n[1] = 0;
     armed_count = 0;
+    if (gap_syncs)
+        rl_log(RL_LOG_INFO, "nvn",
+               "%.2f syncs per present from an unwatched target drawn under %u presents ago into a texture the GPU never "
+               "wrote (a CPU write there since the draw would be lost)",
+               (double)gap_syncs / frames, IDLE_PRESENTS);
+    gap_syncs = 0;
 }
 
 /**
@@ -4428,13 +4445,6 @@ void nvn_vk_arm_aliases(uint64_t lo, uint64_t size)
     nvn_unlock();
 }
 
-/**
- * @brief Presents without a draw after which a target counts as idle (nvn_vk_arm_idle). One present armed and
- * disarmed the targets a game draws every other frame or every few frames (history and shadow buffers): 12.8 arms and
- * 90 protection calls a present on a Switch 2 title. A game reuses a target's memory long after its last draw (the
- * glyph cache: about 170 presents).
- */
-#define IDLE_PRESENTS 8u
 
 void nvn_vk_arm_idle(void)
 {
@@ -4488,6 +4498,18 @@ static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
         }
         if (!src)
             return v;
+        /* the idle rule's gap: a sync from a target drawn within IDLE_PRESENTS presents into a texture the GPU never
+         * wrote, with no watch on the target; a CPU refill there would go unseen, so it is counted and logged */
+        if (!src->alias_armed && !v->written && src->drawn_present + IDLE_PRESENTS >= g.presents) {
+            gap_syncs++;
+            static uint32_t told;
+            if (told++ < 16)
+                rl_log(RL_LOG_WARN, "nvn",
+                       "texture 0x%llx (format %u, %ux%u) takes the bytes of an unwatched target drawn %llu presents ago "
+                       "(format %u, %ux%u): a CPU write into it since that draw would be lost",
+                       (unsigned long long)v->storage, v->d.format, v->d.width, v->d.height,
+                       (unsigned long long)(g.presents - src->drawn_present), src->d.format, src->d.width, src->d.height);
+        }
         if (src->sync_pending && !sync_alias(r, src))
             return NULL;
         image_watch(v, src->storage == v->storage && same_rows(&src->d, &v->d) && copy_keeps_bytes(src, v) ? "alias copy" : "alias via guest bytes",
