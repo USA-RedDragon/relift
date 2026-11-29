@@ -939,6 +939,11 @@ typedef struct nvn_import {
     bool placed;
     /** @brief An import whose range is in the placements' list for watch stamps (RELIFT_NVN_IMPORT_STAMPS). */
     bool stamped;
+    /**
+     * @brief The device writes guest pages through it in place (an import or a placement, not a mirror): counted
+     * while it lives, as memory a store through a built address can reach without a page mark (nvn_vk_mark_store).
+     */
+    bool direct;
     uint64_t place_guest, place_size;
 } nvn_import;
 /**

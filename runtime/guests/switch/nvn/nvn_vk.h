@@ -990,6 +990,28 @@ void nvn_vk_mark_write_at(const char *file, int line);
 #define nvn_vk_mark_write() nvn_vk_mark_write_at(__FILE__, __LINE__)
 /** @brief Logs, per present, the call sites that made a batch one that may write anywhere, then starts over. */
 void nvn_vk_mark_sites_report(double frames);
+/**
+ * @brief Whether a store through a built address that marks its page in the written-page bitmap can reach only
+ * mirrored guest memory: some pool is mirrored, no import or placement lives (nvn_import.direct, which the device
+ * writes in place and no readback brings back), and the bitmap exists.
+ */
+bool nvn_vk_marks_cover_stores(void);
+/**
+ * @brief Notes a program bound into the batch being recorded that stores through built addresses
+ * (NVN_IFACE_GLOBAL_STORE). marked: every such store marks its page (the module's marks_pages, with no unmarked
+ * path). When nvn_vk_marks_cover_stores holds too, the batch's write set takes the range of every mirror, not
+ * anything: the stores land in mirrors only, and come back to guest memory by the readback of the pages they marked
+ * (nvn_mirror.c), which the batch's submit waits for. So the batch is not cut at the command, and a CPU read of guest
+ * memory outside the mirrors does not wait for it. Otherwise the batch may write anywhere (nvn_vk_mark_write), noting
+ * the call site.
+ */
+void nvn_vk_mark_store_at(bool marked, const char *file, int line);
+#define nvn_vk_mark_store(marked) nvn_vk_mark_store_at((marked), __FILE__, __LINE__)
+/**
+ * @brief The submitted batches so far that may write anywhere by a storing program (all), and those whose storing
+ * programs nvn_vk_mark_store kept to the mirrors (marked).
+ */
+void nvn_vk_store_batches(uint64_t *all, uint64_t *marked);
 /** @brief For nvn_vk_ring_check: records a timestamp report (type 0) as the batch's last command, into a scratch address. */
 int nvn_counters_stamp_check(replay *r);
 /** @brief Marks guest bytes [guest, guest + size) as ones the batch being recorded may write (a storage buffer a storing program has bound, a uniform update into a pool). */
@@ -1084,6 +1106,10 @@ void nvn_mirror_flushed(void);
 bool nvn_mirror_any(void);
 /** @brief Whether the bytes noted by nvn_mirror_written still wait for a readback. */
 bool nvn_mirror_readback_pending(void);
+/** @brief Counts the mirrors made and freed so far: it changes whenever the set of mirrors does. */
+uint64_t nvn_mirror_gen(void);
+/** @brief Calls note with the guest range of every mirror, and returns nvn_mirror_gen as of that list. */
+uint64_t nvn_mirror_ranges(void (*note)(uint64_t guest, uint64_t size));
 /**
  * @brief Names to note the guest ranges that the readback just recorded (nvn_mirror_record_readback) writes when its
  * batch completes: the copied segments, and every mirror while a page bitmap is on its way back.

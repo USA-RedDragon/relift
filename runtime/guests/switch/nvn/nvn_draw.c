@@ -187,6 +187,12 @@ static struct {
     uint64_t n[16];
 } stores;
 
+/**
+ * @brief Whether every store m makes through a built address marks its page: the record says it marks, and names no
+ * path that does not (unmarked_stores).
+ */
+static bool store_marked(const nvn_module *m) { return m->marks_pages && !m->unmarked_stores; }
+
 static void store_note(const nvn_module *m, uint32_t stage)
 {
     uint32_t free_at = 16;
@@ -358,7 +364,7 @@ static module *module_of(replay *r, uint64_t code, int stage)
     uint32_t ls = stage < 0 ? NVN_STAGES : (uint32_t)stage < NVN_STAGES ? (uint32_t)stage : NVN_STAGES;
     if (nvn_stage_memo_on() && last[ls].m && !memcmp(last[ls].key, key, 65)) {
         if (last[ls].m->global_store)
-            nvn_vk_mark_write();
+            nvn_vk_mark_store(store_marked(last[ls].m));
         return last[ls].m;
     }
     char why[800];
@@ -374,7 +380,7 @@ static module *module_of(replay *r, uint64_t code, int stage)
                     "relift build (%s/failed.txt names programs the translator refused)",
                     key, (unsigned long long)code, why, nvn_shader_dir(), nvn_shader_dir());
     } else if (m->global_store) {
-        nvn_vk_mark_write();
+        nvn_vk_mark_store(store_marked(m));
         store_note(m, stage);
     }
     return m;
@@ -389,7 +395,7 @@ static module *module_helper(replay *r, const char *kind, const module *mesh, in
     if (!m)
         nvn_vk_stop(r, "the %s helper of mesh program %s: %s", kind, mesh->key, why);
     else if (m->global_store)
-        nvn_vk_mark_write();
+        nvn_vk_mark_store(store_marked(m));
     return m;
 }
 
@@ -2669,7 +2675,7 @@ static module *geometry_of(replay *r, uint64_t code, uint32_t mode)
     if (!v)
         nvn_vk_stop(r, "geometry program %s for %s input: %s", m->key, name, why);
     else if (v->global_store)
-        nvn_vk_mark_write();
+        nvn_vk_mark_store(store_marked(v));
     return v;
 }
 

@@ -267,6 +267,8 @@ static struct {
     /** @brief Batches that may write guest memory anywhere: by a program that stores through built addresses, by
      * more ranges than could be kept, or a device that cannot update unused descriptors. */
     uint64_t all_store, all_ranges, all_device;
+    /** @brief Batches whose storing programs all marked pages and could reach only mirrors (nvn_vk_mark_store). */
+    uint64_t marked_store;
 } tm;
 
 /** @brief Nanoseconds blocked in device fence waits (wait_slot) since start, for RELIFT_NVN_KIND_STATS. */
@@ -1853,6 +1855,9 @@ static bool import_stamps_on(void)
 static void placed_add(uint64_t guest, uint64_t size, uint64_t gpu);
 static void placed_remove(uint64_t guest);
 
+/** @brief Imports and placements alive (nvn_import.direct). */
+static uint32_t g_direct;
+
 bool nvn_vk_import(uint64_t guest, uint64_t size, const nvn_import *again, nvn_import *out)
 {
     memset(out, 0, sizeof *out);
@@ -1940,6 +1945,10 @@ bool nvn_vk_import(uint64_t guest, uint64_t size, const nvn_import *again, nvn_i
     if (take_back && again->gpu != out->gpu)
         rl_log(RL_LOG_INFO, "nvn", "import of 0x%llx did not get its old address 0x%llx back, got 0x%llx",
                (unsigned long long)guest, (unsigned long long)again->gpu, (unsigned long long)out->gpu);
+    if (out->gpu) {
+        out->direct = true;
+        __atomic_add_fetch(&g_direct, 1, __ATOMIC_ACQ_REL);
+    }
     if (out->gpu && import_stamps_on()) {
         /* The device writes these pages in place, as it does a placement's: finished batches stamp the watches. */
         placed_add(guest, size, out->gpu);
@@ -2222,8 +2231,11 @@ bool nvn_vk_place(uint64_t guest, uint64_t size, nvn_import *out)
     out->place_size = size;
     VkBufferDeviceAddressInfo ai = { .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = buf };
     out->gpu = VK(vkGetBufferDeviceAddress)(g.dev, &ai);
-    if (out->gpu)
+    if (out->gpu) {
         placed_add(guest, size, out->gpu);
+        out->direct = true;
+        __atomic_add_fetch(&g_direct, 1, __ATOMIC_ACQ_REL);
+    }
     static bool said;
     if (!said) {
         said = true;
@@ -2312,6 +2324,8 @@ void nvn_vk_unimport_keep(nvn_import *im, bool keep)
         VK(vkDestroyBuffer)(g.dev, (VkBuffer)im->buf, NULL);
     if (im->memory)
         VK(vkFreeMemory)(g.dev, (VkDeviceMemory)im->memory, NULL);
+    if (im->direct)
+        __atomic_sub_fetch(&g_direct, 1, __ATOMIC_ACQ_REL);
     memset(im, 0, sizeof *im);
 }
 
@@ -2906,6 +2920,11 @@ static void fault_report(void)
 typedef struct write_set {
     /** @brief all: anything may be written; overflow: because the ranges could not be kept (not only by marking stores). */
     bool all, overflow;
+    /**
+     * @brief The ranges hold every mirror for marking stores (nvn_vk_mark_store): nvn_mirror_gen + 1 as of the list
+     * noted, 0 for none.
+     */
+    uint64_t mirrors;
     uint32_t n, cap;
     uint64_t *lo, *hi;
 } write_set;
@@ -2948,6 +2967,30 @@ void nvn_vk_mark_write_at(const char *file, int line)
         }
     }
     g_writes.all = true;
+}
+
+bool nvn_vk_marks_cover_stores(void)
+{
+    return nvn_mirror_any() && !__atomic_load_n(&g_direct, __ATOMIC_ACQUIRE) && nvn_mirror_written_pages_address();
+}
+
+void nvn_vk_mark_store_at(bool marked, const char *file, int line)
+{
+    if (!marked || !nvn_vk_marks_cover_stores()) {
+        nvn_vk_mark_write_at(file, line);
+        return;
+    }
+    uint64_t gen = nvn_mirror_gen();
+    if (g_writes.all || g_writes.mirrors == gen + 1)
+        return;
+    gen = nvn_mirror_ranges(nvn_vk_mark_write_range);
+    g_writes.mirrors = gen + 1;
+}
+
+void nvn_vk_store_batches(uint64_t *all, uint64_t *marked)
+{
+    *all = tm.all_store;
+    *marked = tm.marked_store;
 }
 
 void nvn_vk_mark_sites_report(double frames)
@@ -3220,6 +3263,7 @@ static bool submit_recorded(replay *r)
     write_set spare = pending[s].w;
     pending[s].w = g_writes;
     tm.all_store += g_writes.all && !g_writes.overflow;
+    tm.marked_store += g_writes.mirrors && !g_writes.all;
     tm.all_ranges += g_writes.overflow;
     rl_gpumem_count(RL_GPUMEM_FALLBACK_ALL_STORE, g_writes.all && !g_writes.overflow);
     rl_gpumem_count(RL_GPUMEM_FALLBACK_OVERFLOW, g_writes.overflow);
@@ -9547,8 +9591,10 @@ static void present_rate(uint64_t total)
            (double)tm.run_cpu_ns / 1e6 / frames, (double)tm.run_minflt / frames, (double)tm.run_majflt / frames);
     rl_log(RL_LOG_INFO, "nvn",
            "per present: batches that may write guest memory anywhere: %.1f by a storing program, %.1f by too many "
-           "ranges, %.1f by a device that cannot update unused descriptors",
-           (double)tm.all_store / frames, (double)tm.all_ranges / frames, (double)tm.all_device / frames);
+           "ranges, %.1f by a device that cannot update unused descriptors; %.1f with storing programs kept to the "
+           "mirrors by their page marks",
+           (double)tm.all_store / frames, (double)tm.all_ranges / frames, (double)tm.all_device / frames,
+           (double)tm.marked_store / frames);
     pm0 = pm;
     pn0 = pn;
     pl0 = pl;
