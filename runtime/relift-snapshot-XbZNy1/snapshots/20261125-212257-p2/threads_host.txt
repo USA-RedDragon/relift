@@ -1,2 +1,0 @@
-     tid name             state waiting in (wchan)         cpu ticks (user+system)
- 1987698 core_tests       R     0                          0
