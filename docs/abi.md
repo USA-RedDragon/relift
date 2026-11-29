@@ -1697,7 +1697,8 @@ are also call boundaries. [inferred]
     operation sets MXCSR's FTZ and DAZ around itself, and a game that runs
     with FZ spent about a quarter of its guest time on those MXCSR writes.
     With the setting, lifted code is compiled with `-DRL_FP_MXCSR_ENTRY`
-    (abi.h `RL_FP_MXCSR`) and `program.c` calls `rl_arm64_set_fp_mxcsr(1)`:
+    (abi.h `RL_FP_MXCSR`) and `program.c` calls `rl_arm64_set_fp_mxcsr(2)` (the build stamp,
+    `RL_FP_MXCSR_ENTRY_VERSION`; the runtime aborts at load naming the rebuild when a program passes an older one):
     while lifted code runs, MXCSR's FTZ and DAZ are set exactly when FPCR.FZ
     is, and the operations write no MXCSR. Every other MXCSR bit stays the
     host's, and every other mode bit still takes the slow path. The mode is

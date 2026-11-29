@@ -65,7 +65,7 @@ static uint32_t pick32(void)
 static uint32_t enter_fz(void)
 {
     rl_arm64_set_fp_flags(1);
-    rl_arm64_set_fp_mxcsr(1);
+    rl_arm64_set_fp_mxcsr(RL_FP_MXCSR_ENTRY_VERSION);
     return rl_arm64_guest_enter(RL_FPCR_FZ);
 }
 

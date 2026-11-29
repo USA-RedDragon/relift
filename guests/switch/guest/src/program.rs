@@ -26,6 +26,10 @@ pub const CODE_START: u64 = 0x800_0000;
 pub const START_REGS: [(u32, u64); 1] = [(0, 0)];
 
 const PAGE: u64 = 0x1000;
+
+/// The build stamp `program.c` passes to `rl_arm64_set_fp_mxcsr`; the runtime
+/// refuses a program whose stamp differs (arm64.h `RL_FP_MXCSR_ENTRY_VERSION`).
+const MXCSR_ENTRY_VERSION: u32 = 2;
 const DT_NULL: u64 = 0;
 const DT_PLTRELSZ: u64 = 2;
 const DT_RELA: u64 = 7;
@@ -1041,7 +1045,9 @@ fn program_c(
         t.push_str("    rl_arm64_set_trampoline(1);\n");
     }
     if fp.mxcsr_entry {
-        t.push_str("    rl_arm64_set_fp_mxcsr(1);\n");
+        t.push_str(&format!(
+            "    rl_arm64_set_fp_mxcsr({MXCSR_ENTRY_VERSION});\n"
+        ));
     }
     t.push_str("    int status = rl_switch_main(&rl_program, argc, argv);\n#ifdef RL_APP_FLUSH\n    RL_APP_FLUSH();\n#endif\n    return status;\n}\n");
     t
@@ -1349,7 +1355,7 @@ mod tests {
         );
         let c = String::from_utf8_lossy(&files[2].bytes);
         assert!(c.contains("rl_arm64_set_trampoline(1);"), "{c}");
-        assert!(c.contains("rl_arm64_set_fp_mxcsr(1);"), "{c}");
+        assert!(c.contains("rl_arm64_set_fp_mxcsr(2);"), "{c}");
         assert!(c.contains("{ &rl_unit_main, &rl_cold_main, };"), "{c}");
         assert!(c.contains("rl_arm64_set_fpcr_const(1);"), "{c}");
         assert!(!c.contains("rl_arm64_set_fp_flags"), "{c}");

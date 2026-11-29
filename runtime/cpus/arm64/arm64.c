@@ -51,13 +51,22 @@ static uint64_t host_override(rl_ctx *c, uint8_t *mem)
     return r;
 }
 
-void rl_arm64_set_fp_mxcsr(int on)
+int rl_arm64_fp_mxcsr_version_ok(int version) { return version == 0 || version == RL_FP_MXCSR_ENTRY_VERSION; }
+
+void rl_arm64_set_fp_mxcsr(int version)
 {
+    if (!rl_arm64_fp_mxcsr_version_ok(version)) {
+        rl_log(RL_LOG_ERROR, "fpcr",
+               "this program was built with an older RL_FP_MXCSR_ENTRY (stamp %d, this runtime needs %d): its lifted "
+               "calls between modules would run on the host's FP mode; rebuild the game with this relift",
+               version, RL_FP_MXCSR_ENTRY_VERSION);
+        abort();
+    }
 #if defined(__x86_64__)
-    rl_arm64_fp_mxcsr_on = on != 0;
+    rl_arm64_fp_mxcsr_on = version != 0;
     rl_dispatch_set_host_wrap(rl_arm64_fp_mxcsr_on ? host_override : NULL);
 #else
-    (void)on;
+    (void)version;
 #endif
 }
 
