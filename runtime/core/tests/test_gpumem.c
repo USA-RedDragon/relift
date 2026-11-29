@@ -140,7 +140,7 @@ TEST(gpumem_a_store_through_built_addresses_is_host_time_with_a_host_pool)
     lines l = { .n = 0 };
     rl_gpumem_report(1, take, &l);
     CHECK(has(&l, "device memory only 1.00 ms"));
-    CHECK(has(&l, "stores through addresses it builds (store): any pool"));
+    CHECK(has(&l, "+ accesses outside the listed bindings: not attributed (stores through addresses the program builds: store)"));
     rl_gpumem_bind(1, "pool H", RL_GPUMEM_HOST, 4096, 4096, RL_GPUMEM_LOAD);
     rl_gpumem_time("cs r", rl_gpumem_mark("cs r"), 1e6);
     rl_gpumem_command();

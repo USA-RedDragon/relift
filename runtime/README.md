@@ -477,7 +477,7 @@ GPU memory pool pool 0x1a2000000 (host): GPU reads 78.5 (2.5 GiB bound), GPU wri
   (bindings of one pool in one interval are summed up to the pool's size; a compute base binds from its address to its
   pool's end) and the use: `load`, `store`, `atomic`. A
   binding says what the program may do with it, not what it did. A store through addresses the program builds is listed
-  as `any pool`.
+  as a line `+ accesses outside the listed bindings: not attributed`, so a list of pools is never read as the whole set.
 - The first line sums the timed intervals of one present. Each timestamp waits for the work before it, so the sum is the
   profile's own time, which can far exceed the frame time: read it as a split, not as a frame cost.
 - The split attributes an interval's time to its worst binding: a binding in host memory with a store or an atomic

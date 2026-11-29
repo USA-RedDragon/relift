@@ -360,7 +360,7 @@ void rl_gpumem_report(double frames, rl_gpumem_sink sink, void *ctx)
             sink(ctx, line);
         }
         if (l->anywhere) {
-            snprintf(line, sizeof line, "GPU memory     stores through addresses it builds (%s): any pool",
+            snprintf(line, sizeof line, "GPU memory     + accesses outside the listed bindings: not attributed (stores through addresses the program builds: %s)",
                      use_text(l->anywhere, u, sizeof u));
             sink(ctx, line);
         }
