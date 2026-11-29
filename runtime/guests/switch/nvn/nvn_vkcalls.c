@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <dlfcn.h>
 #include <time.h>
 
 /** @brief What a thread did in one wrapped entry point. */
@@ -80,8 +81,50 @@ WRAP_R(vkGetSemaphoreCounterValue, VkResult, (VkDevice d, VkSemaphore s, uint64_
 WRAP_R(vkSignalSemaphore, VkResult, (VkDevice d, const VkSemaphoreSignalInfo *i), (d, i))
 WRAP_R(vkQueueWaitIdle, VkResult, (VkQueue q), (q))
 WRAP_R(vkDeviceWaitIdle, VkResult, (VkDevice d), (d))
-WRAP_R(vkAllocateMemory, VkResult, (VkDevice d, const VkMemoryAllocateInfo *i, const A *a, VkDeviceMemory *m), (d, i, a, m))
-WRAP_V(vkFreeMemory, (VkDevice d, VkDeviceMemory m, const A *a), (d, m, a))
+/** @brief Allocations and frees by calling site (return address), for the report: which code allocates per frame. */
+typedef struct vkcall_site {
+    const void *at;
+    uint64_t calls, bytes;
+} vkcall_site;
+#define SITES 32
+static vkcall_site alloc_sites[SITES], free_sites[SITES];
+
+/** @brief Counts one call from at (bytes for allocations) in table t; a full table drops new sites. */
+static void site_note(vkcall_site *t, const void *at, uint64_t bytes)
+{
+    for (unsigned k = 0; k < SITES; k++) {
+        const void *cur = __atomic_load_n(&t[k].at, __ATOMIC_ACQUIRE);
+        if (!cur) {
+            const void *none = NULL;
+            if (!__atomic_compare_exchange_n(&t[k].at, &none, at, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE) &&
+                none != at)
+                continue;
+            cur = at;
+        }
+        if (cur == at) {
+            __atomic_fetch_add(&t[k].calls, 1, __ATOMIC_RELAXED);
+            __atomic_fetch_add(&t[k].bytes, bytes, __ATOMIC_RELAXED);
+            return;
+        }
+    }
+}
+
+static VkResult w_vkAllocateMemory(VkDevice d, const VkMemoryAllocateInfo *i, const A *a, VkDeviceMemory *m)
+{
+    site_note(alloc_sites, __builtin_return_address(0), i ? i->allocationSize : 0);
+    int64_t t0 = clock_ns();
+    VkResult res_ = ((PFN_vkAllocateMemory)real[VKG_vkAllocateMemory])(d, i, a, m);
+    note(VKG_vkAllocateMemory, t0);
+    return res_;
+}
+
+static void w_vkFreeMemory(VkDevice d, VkDeviceMemory m, const A *a)
+{
+    site_note(free_sites, __builtin_return_address(0), 0);
+    int64_t t0 = clock_ns();
+    ((PFN_vkFreeMemory)real[VKG_vkFreeMemory])(d, m, a);
+    note(VKG_vkFreeMemory, t0);
+}
 WRAP_R(vkMapMemory, VkResult, (VkDevice d, VkDeviceMemory m, VkDeviceSize o, VkDeviceSize n, VkMemoryMapFlags f, void **p),
        (d, m, o, n, f, p))
 WRAP_V(vkUnmapMemory, (VkDevice d, VkDeviceMemory m), (d, m))
@@ -232,6 +275,36 @@ static void report_set(const char *who, vkcall_stat *last, const vkcall_stat *no
     rl_log(RL_LOG_INFO, "nvn", "vk calls per present (%s): %s", who, l ? line : "none");
 }
 
+/**
+ * @brief Logs the busiest calling sites of name in t since the last report, per present: the function that called
+ * (dladdr) and its offset, so addr2line can name the line.
+ */
+static void sites_report(const char *name, vkcall_site *t, double frames)
+{
+    static uint64_t last_calls[2][SITES];
+    unsigned which = t == alloc_sites ? 0 : 1;
+    char line[1600];
+    size_t o = 0;
+    for (unsigned k = 0; k < SITES && o < sizeof line - 160; k++) {
+        const void *at = __atomic_load_n(&t[k].at, __ATOMIC_ACQUIRE);
+        if (!at)
+            break;
+        uint64_t c = __atomic_load_n(&t[k].calls, __ATOMIC_RELAXED);
+        uint64_t n = c - last_calls[which][k];
+        last_calls[which][k] = c;
+        if (!n)
+            continue;
+        Dl_info di;
+        const char *fn = dladdr(at, &di) && di.dli_sname ? di.dli_sname : "?";
+        uintptr_t off = di.dli_saddr ? (uintptr_t)at - (uintptr_t)di.dli_saddr : 0;
+        uintptr_t rel = di.dli_fbase ? (uintptr_t)at - (uintptr_t)di.dli_fbase : (uintptr_t)at;
+        o += (size_t)snprintf(line + o, sizeof line - o, "%s%s+0x%llx (0x%llx) %.1f", o ? "; " : "", fn,
+                              (unsigned long long)off, (unsigned long long)rel, (double)n / frames);
+    }
+    if (o)
+        rl_log(RL_LOG_INFO, "nvn", "%s per present by site: %s", name, line);
+}
+
 void nvn_vkcalls_report(double frames)
 {
     if (!installed || frames <= 0)
@@ -245,4 +318,6 @@ void nvn_vkcalls_report(double frames)
         }
     report_set("replay thread", last[1], snap[1], frames);
     report_set("all threads", last[0], snap[0], frames);
+    sites_report("vkAllocateMemory", alloc_sites, frames);
+    sites_report("vkFreeMemory", free_sites, frames);
 }
