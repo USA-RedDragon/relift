@@ -4510,6 +4510,19 @@ static void unlist_written(vimg *v)
 void nvn_vk_written(vimg *v)
 {
     v->written = ++g.write_stamp;
+    /* The other order of the alias: at its first GPU write, an image over a texture the CPU fills (one the GPU never
+     * wrote, made before it) is armed too, once, as nvn_vk_arm_aliases arms it for a texture made after it. */
+    if (!v->alias_checked) {
+        v->alias_checked = true;
+        for (uint32_t i = 0; i < g.nimages && !v->alias_armed; i++) {
+            vimg *a = g.images[i];
+            if (a != v && !a->written && overlaps(a, v)) {
+                watch_storage_exact(v);
+                v->alias_armed = true;
+                armed_count++;
+            }
+        }
+    }
     /* The bytes the GPU made are newer than the guest's again; an armed image keeps its exact watch for the CPU's
      * next write (cpu_superseded), an image nothing was made over has none and costs nothing here. */
     if (v->alias_armed) {

@@ -149,6 +149,8 @@ typedef struct vimg {
     bool cpu_newer;
     /** @brief A texture was made over its storage after the GPU wrote it (nvn_vk_arm_aliases): its pages are watched exactly. */
     bool alias_armed;
+    /** @brief Its first GPU write looked for a texture the GPU never wrote over its storage (nvn_vk_written). */
+    bool alias_checked;
     /** @brief The write stamp its bytes were last written back to its storage at (0 for never), and that write-back's number. */
     uint64_t wb_written, wb_seq;
     /**
