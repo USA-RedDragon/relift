@@ -189,6 +189,9 @@ static bool write_pieces(uint32_t slot, nvn_span *sp, uint32_t n, uint64_t gen)
         e[2] = (uint32_t)pc[k].size;
         e[3] = 0;
         bi[k] = (VkDescriptorBufferInfo){ (VkBuffer)pc[k].buf, pc[k].off, pc[k].size };
+        /* a piece at 0 matches a null address a program searches for (the check stops at the next sync) */
+        if (!pc[k].gpu)
+            nvn_mirror_check_null("a pool table piece", NULL, 0, k, 0, pc[k].size, NULL);
     }
     if (np)
         VK(vkUpdateDescriptorSets)(g.dev, 2, wr, 0, NULL);

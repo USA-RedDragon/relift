@@ -1856,9 +1856,14 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
                 nvn_bank_kind = 2;
                 rc = bank_of(r, r->st->bank2_host[s], NVN_BANK2_BYTES, &bi[n]);
             } else if (b == 0) {
-                for (uint32_t k = 0; k < NVN_STORAGE_SLOTS && s != NVN_STAGE_COMPUTE; k++)
+                for (uint32_t k = 0; k < NVN_STORAGE_SLOTS && s != NVN_STAGE_COMPUTE; k++) {
+                    /* the program reaches these through the addresses in c[0] itself: one at 0 loses the device */
+                    if (nvn_mirror_check_null("a draw's storage slot (its address in c[0])", mods[s]->key, s, k,
+                                              r->st->gstorage[s][k].addr, r->st->gstorage[s][k].size, r))
+                        return nvn_vk_stop(r, "%s", nvn_mirror_check_first());
                     nvn_draw_mirror_storage(mods[s]->stores_guest, r->st->gstorage[s][k].addr,
                                             r->st->gstorage[s][k].size, NVN_MW_SLOT);
+                }
                 c0_last *cl = c0_last_of(s);
                 if (cl && cl->flushes == g.flushes && c0_inputs_equal(cl, r->st, s, first_task)) {
                     bi[n] = cl->bi;
@@ -4204,6 +4209,9 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
         return rc;
     cph_mark(CPH_STAGE);
     for (uint32_t i = 0; i < nssbo; i++) {
+        if (nvn_mirror_check_null("a dispatch's storage buffer", m->key, NVN_STAGE_COMPUTE, i, st->storage[i].addr,
+                                  st->storage[i].size, r))
+            return nvn_vk_stop(r, "%s", nvn_mirror_check_first());
         nvn_draw_mirror_storage(m->stores_guest, st->storage[i].addr, st->storage[i].size, NVN_MW_STORAGE);
         if (m->stores_guest)
             nvn_vk_mark_write_range(nvn_gpu_guest(st->storage[i].addr), st->storage[i].size);

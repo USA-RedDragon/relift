@@ -1216,6 +1216,59 @@ TEST(nvn_mirror_readback_landing_leaves_a_clean_page_clean)
     rl_settings_set("nvn.memory", "auto");
 }
 
+/**
+ * The memory check counts a binding at GPU address 0 of a nonzero size as a null bind, and one at an address no live
+ * pool holds as an unmapped bind, while pools are mirrored; a binding inside a mirror, or of size 0, is not counted.
+ * Set to stop, it asks the caller to stop and names the binding, and the next sync fails with that text.
+ */
+TEST(nvn_mirror_mem_check_counts_null_and_unmapped_binds)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up) {
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, pool = heap + 0x100;
+    CHECK(nvn_pool_make(pool, at, 16 * hp, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = t_mem();
+    r.submit = 7;
+    r.pos = 3;
+    nvn_mirror_check_force(1, 0);
+    nvn_mirror_check k0, k1;
+    nvn_mirror_check_take(&k0);
+    CHECK(!nvn_mirror_check_null("a draw's storage slot", "abc", 4, 2, gpu + hp, 0x100, &r));
+    CHECK(!nvn_mirror_check_null("a draw's storage slot", "abc", 4, 3, 0, 0, &r));
+    nvn_mirror_check_take(&k1);
+    CHECK_EQ(k1.null_bind - k0.null_bind, 0u);
+    CHECK_EQ(k1.unmapped_bind - k0.unmapped_bind, 0u);
+    CHECK(!nvn_mirror_check_null("a draw's storage slot", "abc", 4, 2, 0, 0x100, &r));
+    CHECK(!nvn_mirror_check_null("a dispatch's storage buffer", "def", 5, 0, gpu + 0x40000000000ull, 0x10, &r));
+    nvn_mirror_check_take(&k1);
+    CHECK_EQ(k1.null_bind - k0.null_bind, 1u);
+    CHECK_EQ(k1.unmapped_bind - k0.unmapped_bind, 1u);
+    CHECK(strstr(nvn_mirror_check_first(), "a null bind: a draw's storage slot of program abc stage 4 slot") != NULL);
+    CHECK(strstr(nvn_mirror_check_first(), "submit 7 command 3") != NULL);
+    /* stop: the first one found is named and the next sync fails with it */
+    nvn_mirror_check_force(0, 0);
+    nvn_mirror_check_force(2, 0);
+    CHECK(nvn_mirror_check_null("a dispatch's storage buffer", "def", 5, 1, 0, 0x10, &r));
+    CHECK(strstr(nvn_mirror_check_first(), "a null bind: a dispatch's storage buffer of program def") != NULL);
+    CHECK(!nvn_mirror_sync(&r, false));
+    CHECK(strstr(nvn_mirror_failure(), "null bind") != NULL);
+    nvn_mirror_check_force(0, 0);
+    nvn_mirror_check_force(-1, 0);
+    rl_settings_set("nvn.memory", "auto");
+}
+
 TEST(nvn_mirror_copies_only_written_pages_across_an_unrelated_map_change)
 {
     rl_ctx *c = t_boot(NULL);
