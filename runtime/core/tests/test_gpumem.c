@@ -11,7 +11,7 @@
 #include <string.h>
 
 typedef struct lines {
-    char v[64][640];
+    char text[64][640];
     int n;
 } lines;
 
@@ -19,13 +19,13 @@ static void take(void *ctx, const char *line)
 {
     lines *l = ctx;
     if (l->n < 64)
-        snprintf(l->v[l->n++], sizeof l->v[0], "%s", line);
+        snprintf(l->text[l->n++], sizeof l->text[0], "%s", line);
 }
 
-static bool has(const lines *l, const char *text)
+static bool has(const lines *l, const char *needle)
 {
     for (int i = 0; i < l->n; i++)
-        if (strstr(l->v[i], text))
+        if (strstr(l->text[i], needle))
             return true;
     return false;
 }
@@ -154,7 +154,7 @@ TEST(gpumem_a_store_through_built_addresses_is_host_time_with_a_host_pool)
 TEST(gpumem_a_pool_bound_twice_in_one_command_reads_once_and_sums_its_bytes)
 {
     start();
-    /* One command binds the pool in two slots (4 KiB and 8 KiB loads): one read, 12 KiB bound. */
+    /* One command binds the pool in two slots (loads of 4096 and 8192 bytes): one read, 12 KiB bound. */
     rl_gpumem_command();
     rl_gpumem_bind(9, "pool Y", RL_GPUMEM_HOST, 1 << 20, 4096, RL_GPUMEM_LOAD);
     rl_gpumem_bind(9, "pool Y", RL_GPUMEM_HOST, 1 << 20, 8192, RL_GPUMEM_LOAD);
