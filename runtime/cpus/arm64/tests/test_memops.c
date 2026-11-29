@@ -3,11 +3,17 @@
  * @brief The memory routine overrides (docs/abi.md section 7.2): copy, overlap,
  * fill, the registers they leave alone, and the edges of the guest window.
  */
+/* A store-exclusive calls this after its generation check and before its compare-and-swap (the window test). */
+static void window_hook(void);
+#define RL_EXCL_WINDOW_HOOK() window_hook()
+
 #include "arm64.h"
 #include "runner.h"
 #include <stdbool.h>
 
+#include <pthread.h>
 #include <string.h>
+#include <time.h>
 
 
 #define CHECK_RET(call)               \
@@ -275,4 +281,56 @@ TEST(a_plain_store_to_a_monitored_granule_is_not_seen_by_the_store_exclusive)
     v = rl_ldx(&a, g_mem, 0xc10, 8, RL_ORD_SC);
     rl_st64(g_mem, 0xc10, v ^ 1);
     CHECK_EQ(rl_stx(&a, g_mem, 0xc10, 8, 5, RL_ORD_SC), 1);
+}
+
+/* The window test: another thread's pop and push back of the same word, run while a store-exclusive is between its
+ * generation check and its swap. */
+static volatile int g_window_armed;
+static volatile int g_other_done;
+static volatile int g_done_at_hook_end;
+static uint64_t g_window_value;
+
+static void *other_pop_and_push_back(void *arg)
+{
+    (void)arg;
+    rl_excl b = { 0 };
+    rl_ldx(&b, g_mem, 0xd00, 8, RL_ORD_SC);
+    (void)rl_stx(&b, g_mem, 0xd00, 8, 7, RL_ORD_SC);
+    rl_ldx(&b, g_mem, 0xd00, 8, RL_ORD_SC);
+    (void)rl_stx(&b, g_mem, 0xd00, 8, g_window_value, RL_ORD_SC);
+    __atomic_store_n(&g_other_done, 1, __ATOMIC_SEQ_CST);
+    return NULL;
+}
+
+static pthread_t g_other;
+
+static void window_hook(void)
+{
+    if (!g_window_armed)
+        return;
+    g_window_armed = 0;
+    CHECK_EQ(pthread_create(&g_other, NULL, other_pop_and_push_back, NULL), 0);
+    for (int i = 0; i < 200 && !__atomic_load_n(&g_other_done, __ATOMIC_SEQ_CST); i++) {
+        struct timespec ts = { 0, 1000000 };
+        nanosleep(&ts, NULL);
+    }
+    g_done_at_hook_end = __atomic_load_n(&g_other_done, __ATOMIC_SEQ_CST);
+}
+
+TEST(a_store_exclusive_is_not_overtaken_by_a_pop_and_push_back_in_its_window)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    rl_excl a = { 0 };
+    g_window_value = rl_ld64(g_mem, 0xd00);
+    g_other_done = 0;
+    g_done_at_hook_end = 0;
+    rl_ldx(&a, g_mem, 0xd00, 8, RL_ORD_SC);
+    g_window_armed = 1;
+    uint32_t status = rl_stx(&a, g_mem, 0xd00, 8, 5, RL_ORD_SC);
+    CHECK_EQ(pthread_join(g_other, NULL), 0);
+    /* Another thread's pair that ran entirely inside this store's window, and then this store's success, is the
+     * ABA the hardware monitor does not allow: the store must either fail or finish before the other pair starts. */
+    CHECK(status == 1 || !g_done_at_hook_end);
+    g_mem[0xd00] = 0;
 }

@@ -326,3 +326,14 @@ int rl_undefined(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn)
 }
 
 uint32_t rl_excl_gen[RL_EXCL_GENS];
+
+#ifdef RL_EXCL_STATS
+uint64_t rl_excl_stats[8];
+
+void rl_excl_stats_tick(void)
+{
+    fprintf(stderr, "[relift excl] attempts %llu, no monitor %llu, generation %llu, value %llu, ok %llu\n",
+            (unsigned long long)rl_excl_stats[0], (unsigned long long)rl_excl_stats[1], (unsigned long long)rl_excl_stats[2],
+            (unsigned long long)rl_excl_stats[3], (unsigned long long)rl_excl_stats[4]);
+}
+#endif
