@@ -458,6 +458,10 @@ static uint64_t wait_main(rl_ctx *c, uint8_t *mem)
     while (rl_gba_peek(rl_gba_run_current()->g, 0x03000000u, 4) != 1) {
         c->r[0]++;
         rl_gba_cpu_fetch(c, 0x08000200u, 0);
+        rl_gba_cpu_write(c, mem, 0x03000010u, 4, c->r[0]);
+        /* What RL_E_BP does in lifted code: a breakpoint at the next instruction's pc. */
+        if (__atomic_load_n(&rl_gdb_bp_armed, __ATOMIC_RELAXED))
+            rl_gdb_bp_at(c, 0x08000204u, 0);
         if (c->time.budget <= 0) {
             int rc = rl_sync(c, mem, 0x08000204u);
             if (rc)
