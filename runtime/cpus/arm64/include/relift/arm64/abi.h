@@ -314,7 +314,9 @@ RL_RUNTIME_API void rl_excl_stats_tick(void);
 /**
  * @brief The generation counter of the granule holding guest address a. Bit 0 is a lock that a store-exclusive
  * holds from its generation check to the end of its compare-and-swap, so no other store-exclusive to the granule
- * (or to one that hashes with it) runs in between; the generation proper is the rest, which moves in steps of 2.
+ * (or to one that hashes with it) runs in between. A write-tracking fault in the swap is resolved by a core hook and the
+ * instruction resumes with the lock held; a fault no hook resolves ends the process (core/fault.c arms no catch
+ * around lifted code), so the lock cannot be left held for a thread that goes on; the generation proper is the rest, which moves in steps of 2.
  */
 static inline uint32_t *rl_excl_slot(uint64_t a) { return &rl_excl_gen[(a >> 4) & (RL_EXCL_GENS - 1u)]; }
 
