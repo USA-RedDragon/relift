@@ -112,6 +112,18 @@ static const rl_setting_def g_defs[] = {
         .max_int = INT64_MAX,
     },
     {
+        .key = "debug.hang_after",
+        .type = RL_SETTING_INT,
+        .label = "Hang report after",
+        .description = "Debugging: write the hang report to the log, once per stall, when a guest thread has waited for "
+                       "one mutex longer than this many seconds and no guest thread was woken for as long. 0: off "
+                       "(SIGUSR2 still asks for a report)",
+        .env = "RELIFT_HANG_AFTER",
+        .def_int = 60,
+        .min_int = 0,
+        .max_int = 86400,
+    },
+    {
         .key = "system.console_mode",
         .type = RL_SETTING_ENUM,
         .label = "Console mode",
