@@ -122,6 +122,8 @@ void lx_arch_start_regs(rl_ctx *c, uint64_t sp, uint64_t entry);
 
 /** @brief Enters guest code at entry on this context (the CPU layer's rl_call_guest): RL_OK, or RL_PENDING with the pending record set. */
 int lx_arch_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry);
+/** @brief The GDB server's register set for this architecture (rl_gdb_cpu), NULL where the build has none. */
+const struct rl_gdb_cpu *lx_arch_gdb(void);
 
 /** @brief Runs the system call layer for the trap entry: the loop of dispatch, restart and signal delivery. */
 int lx_syscall_entry(rl_ctx *c, uint8_t *mem);

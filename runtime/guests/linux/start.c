@@ -14,6 +14,7 @@
 #include "linux_priv.h"
 #include "arch.h"
 #include "compat.h"
+#include "gdbstub.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -442,6 +443,32 @@ void lx_report_cold(void)
                (unsigned long long)__atomic_load_n(&rl_counted_insns, __ATOMIC_RELAXED));
 }
 
+#if defined(RL_DEBUG_STUB)
+/**
+ * docgen:region gdb
+ * @brief The GDB server's threads: every live guest thread, by its thread id, with its context. The guest address
+ * space is the process's (lx.vm), so breakpoints at lifted function entries and write watchpoints work as on the
+ * Switch layer.
+ * docgen:end
+ */
+static uint32_t gdb_threads(rl_gdb_thread *out, uint32_t max)
+{
+    uint32_t n = 0;
+    lx_mutex_lock(&lx_big);
+    for (lx_thread *t = lx.threads; t; t = t->next) {
+        if (!t->rt || !t->rt->ctx)
+            continue;
+        if (n < max)
+            out[n] = (rl_gdb_thread){ .id = (uint64_t)t->tid, .ctx = t->rt->ctx, .core = 0, .running = true };
+        n++;
+    }
+    lx_mutex_unlock(&lx_big);
+    return n;
+}
+
+static const rl_gdb_guest g_gdb_guest = { .threads = gdb_threads, .vm = &lx.vm };
+#endif
+
 int rl_linux_main(const rl_linux_program *p, int argc, char **argv)
 {
     rl_ctx *c;
@@ -450,6 +477,10 @@ int rl_linux_main(const rl_linux_program *p, int argc, char **argv)
     const rl_linux_module *start = module_of(p, RL_LINUX_INTERPRETER);
     if (!start)
         start = module_of(p, RL_LINUX_MAIN);
+#if defined(RL_DEBUG_STUB)
+    if (lx_arch_gdb())
+        rl_gdb_start(lx_arch_gdb(), &g_gdb_guest);
+#endif
     int rc = lx_arch_call_guest(c, rl_mem_base(), start->entry);
     int status = finish(c, rc);
     if (rc == RL_PENDING && c->pend.kind == RL_PEND_EXIT_THREAD) {
