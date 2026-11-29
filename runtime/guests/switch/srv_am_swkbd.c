@@ -51,6 +51,7 @@ typedef struct swkbd_config {
     char header[256];
     char sub[512];
     char guide[1024];
+    uint32_t mode;
     uint32_t max_chars, min_chars;
     uint32_t password;
     uint32_t initial_offset, initial_length;
@@ -150,6 +151,7 @@ static bool parse_config(const uint8_t *b, uint64_t size, uint32_t version, swkb
     memset(c, 0, sizeof *c);
     if (size < 0x3aa)
         return false;
+    c->mode = rd32(b, 0);
     field(b, 0x04, 9, c->ok, sizeof c->ok);
     field(b, 0x24, 65, c->header, sizeof c->header);
     field(b, 0xa6, 129, c->sub, sizeof c->sub);
@@ -248,6 +250,7 @@ static void ask(swkbd *k)
         .min_chars = k->cfg.min_chars,
         .can_cancel = !k->cfg.disable_cancel,
         .secret = k->cfg.password != 0,
+        .numeric = k->cfg.mode == 1,
     };
     rl_text_entry_status st = rl_text_entry_open(&args, answered, k);
     k->panel = st == RL_TEXT_ENTRY_SHOWN;
