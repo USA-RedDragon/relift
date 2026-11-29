@@ -72,6 +72,8 @@ bool nvn_watch_cpu_after(uint64_t addr, uint64_t size, uint64_t since);
 void nvn_watch_cpu_pages(uint64_t addr, uint64_t size, uint64_t since, uint64_t *pages, uint64_t *written);
 /** @brief Number of faults the hook turned into stamps, and watches started, for the layer's stats. */
 void nvn_watch_stats(uint64_t *faults, uint64_t *starts);
+/** @brief Running counts: protection calls of the write tracking by the layer's threads, by guest threads, and faults. */
+void nvn_watch_prot_counts(uint64_t out[3]);
 
 /**
  * @brief Mirror tracking: the layer keeps a device copy of guest pages and needs the pages the guest wrote since it

@@ -321,3 +321,85 @@ TEST(nvn_a_target_left_idle_for_some_presents_is_watched_until_its_next_draw)
     CHECK(!rt->alias_armed);
     CHECK(nvn_vk_flush(&p.r));
 }
+
+/** @brief Protection calls of the write tracking so far, by any thread. */
+static uint64_t prot_calls(void)
+{
+    uint64_t c[3];
+    nvn_watch_prot_counts(c);
+    return c[0] + c[1];
+}
+
+/**
+ * @brief A present's worth of work over images no event arms in it: binds of both targets, a present, a buffer read
+ * that writes them back, syncs of two textures over them (the sync a draw sampling them makes). Returns the
+ * protection calls it made.
+ */
+static uint64_t a_present(pair *p, vimg *rt, vimg *other)
+{
+    uint64_t before = prot_calls();
+    for (int k = 0; k < 3; k++) {
+        nvn_vk_written(rt);
+        nvn_vk_written(other);
+    }
+    g.presents++;
+    nvn_vk_arm_idle();
+    (void)nvn_vk_reading_buffer(&p->r, p->at, SPAN);
+    nvn_vk_written(rt);
+    (void)nvn_vk_image(&p->r, p->low);
+    (void)nvn_vk_image(&p->r, p->high);
+    (void)nvn_vk_flush(&p->r);
+    return prot_calls() - before;
+}
+
+TEST(nvn_superseded_write_backs_make_no_protection_calls_with_nothing_to_do)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    static pair p;
+    CHECK(pair_make(&p, c, t_heap(c, 0x200000)));
+    memset(t_mem() + p.at, 0, SPAN);
+    /* RGBA8 everywhere, so every write-back can move on the GPU, as a game's targets do */
+    p.dglyphs.format = 37;
+    p.dglyphs.width = 32;
+    p.dlow = p.dglyphs;
+    p.dlow.height = 64;
+    p.dhigh = p.dlow;
+    p.dhigh.offset = SPAN / 2;
+    CHECK(nvn_tex_layout(&p.dglyphs) && nvn_tex_layout(&p.dlow) && nvn_tex_layout(&p.dhigh));
+    CHECK_EQ(p.dglyphs.size, SPAN);
+    /* two targets over the same bytes (the second made after the first is drawn, so neither is armed by the other)
+     * and two textures over halves of them, recorded before the GPU draws */
+    CHECK(nvn_texture_record(p.glyphs, &p.dglyphs, NULL) && nvn_texture_record(p.low, &p.dlow, NULL) &&
+          nvn_texture_record(p.high, &p.dhigh, NULL));
+    vimg *rt = nvn_vk_image(&p.r, p.rt);
+    CHECK(rt != NULL);
+    if (!rt)
+        return;
+    nvn_vk_written(rt);
+    vimg *other = nvn_vk_image(&p.r, p.glyphs);
+    CHECK(other != NULL);
+    if (!other)
+        return;
+    nvn_vk_written(other);
+    CHECK(nvn_vk_flush(&p.r));
+    /* made after both targets' first draws (so they arm neither); their own first fill is outside the measured
+     * presents */
+    (void)nvn_vk_image(&p.r, p.low);
+    (void)nvn_vk_image(&p.r, p.high);
+    CHECK(nvn_vk_flush(&p.r));
+    (void)a_present(&p, rt, other);
+    /* nothing armed: no call at all */
+    CHECK(!rt->alias_armed && !other->alias_armed);
+    CHECK_EQ(a_present(&p, rt, other), 0u);
+    CHECK_EQ(a_present(&p, rt, other), 0u);
+    /* armed earlier and left alone by the CPU: the steady state of a game that never reuses the memory */
+    nvn_vk_arm_aliases(p.at, SPAN);
+    CHECK(rt->alias_armed && other->alias_armed);
+    CHECK(nvn_vk_flush(&p.r));
+    for (int k = 0; k < 3; k++)
+        CHECK_EQ(a_present(&p, rt, other), 0u);
+}
