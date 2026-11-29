@@ -12,8 +12,9 @@ enum { CMD_SOCKET = 2, CMD_POLL = 6, CMD_RECV = 8, CMD_RECVFROM = 9, CMD_SEND = 
        CMD_BIND = 13, CMD_CONNECT = 14, CMD_PEERNAME = 15, CMD_SOCKNAME = 16, CMD_GETOPT = 17, CMD_LISTEN = 18,
        CMD_FCNTL = 20, CMD_SETOPT = 21, CMD_SHUTDOWN = 22, CMD_CLOSE = 26, CMD_DUP = 27, CMD_EVENTFD = 31 };
 
-enum { E_BADF = 9, E_PIPE = 32, E_WOULDBLOCK = 35, E_DESTADDRREQ = 39, E_AFNOSUPPORT = 47, E_ADDRINUSE = 48,
-       E_NETUNREACH = 51, E_NOTCONN = 57, E_CONNREFUSED = 61 };
+/** @brief Errno values on the wire, numbered as Linux numbers them (EAGAIN 11), as the console's nn::socket reads them. */
+enum { E_BADF = 9, E_PIPE = 32, E_WOULDBLOCK = 11, E_DESTADDRREQ = 89, E_AFNOSUPPORT = 97, E_ADDRINUSE = 98,
+       E_NETUNREACH = 101, E_ISCONN = 106, E_NOTCONN = 107, E_CONNREFUSED = 111 };
 
 typedef struct fx {
     rl_ctx *c;
@@ -225,7 +226,7 @@ TEST(bsd_stream_sockets_talk_over_loopback)
     r = op_addr(f, CMD_CONNECT, c, LOOPBACK, 4000);
     CHECK_EQ(ret_of(&r), 0);
     r = op_addr(f, CMD_CONNECT, c, LOOPBACK, 4000);
-    CHECK_EQ(errno_of(&r), 56);
+    CHECK_EQ(errno_of(&r), E_ISCONN);
     poll1(f, l, 1, 0, &rev);
     CHECK_EQ(rev, 1);
     q = tc_new(CMD_ACCEPT);
