@@ -12,6 +12,9 @@
 #include "hos.h"
 
 #include <inttypes.h>
+#if defined(__linux__) || defined(__ANDROID__)
+#include <link.h>
+#endif
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,6 +45,8 @@ typedef struct chunk {
     uint8_t flags[CHUNK_PAGES];
     /** @brief Per page, the stamp of the last write by the guest CPU that faulted on it (nvn_watch_cpu_after), 0 for none. */
     uint64_t cpu[CHUNK_PAGES];
+    /** @brief Per page, the stamp of the last write by the layer that faulted on it while exactly watched, 0 for none. */
+    uint64_t lopen[CHUNK_PAGES];
     /** @brief Set by the fault hook when a mirrored page of the chunk was dirtied; the collector clears it before it scans. */
     uint32_t dirty;
 } chunk;
@@ -54,6 +59,46 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static bool g_ready, g_failed;
 /** @brief The stamp of the last fault by the guest CPU (nvn_watch_cpu_after answers no at once when it is not newer). */
 static uint64_t g_cpu_last;
+/** @brief The host device runs on the host CPU (llvmpipe): its writes into imported guest pages fault from host threads. */
+static bool g_device_cpu;
+/** @brief Exactly watched pages a layer or device write opened (page + 1, 0 for a lost entry), for nvn_watch_rearm_layer_opened. */
+#define RING 4096u
+static struct {
+    uint64_t page[RING];
+    uint64_t head, tail;
+    bool overflow;
+} g_ring;
+/** @brief Protection calls nvn_watch_rearm_layer_opened made, for tests. */
+static uint64_t g_rearm_calls;
+
+/**
+ * @brief The executable segments of the loaded objects, and whether each is the software device's (nvn_watch_objects),
+ * in two copies so the fault hook reads one while the other is rewritten.
+ */
+#define OBJS 256u
+static struct objs {
+    uintptr_t lo[OBJS], hi[OBJS];
+    bool device[OBJS];
+    uint32_t n;
+} g_objs[2];
+static uint32_t g_objs_at;
+
+/**
+ * @brief Whether a write that faulted at host pc is the software device's: its code (lavapipe, gallium, LLVM) or code
+ * it compiled at run time, outside every loaded object (relift compiles nothing at run time, so its own writes for the
+ * guest, from the program, libc or a host library, come from a loaded object). Only on a device that runs on the host
+ * CPU; an unknown pc is a guest CPU write.
+ */
+static bool device_write(uintptr_t pc)
+{
+    if (!pc || !__atomic_load_n(&g_device_cpu, __ATOMIC_ACQUIRE))
+        return false;
+    const struct objs *o = &g_objs[__atomic_load_n(&g_objs_at, __ATOMIC_ACQUIRE) & 1];
+    for (uint32_t i = 0; i < o->n; i++)
+        if (pc >= o->lo[i] && pc < o->hi[i])
+            return o->device[i];
+    return true;
+}
 
 /**
  * @brief A write to a watched page opens the whole aligned group of GROUP_PAGES pages around it: every page of the
@@ -76,9 +121,23 @@ static bool fault_hook(const rl_fault *f)
         return false;
     uint32_t lo = i & ~(GROUP_PAGES - 1), hi = lo + GROUP_PAGES;
     uint64_t stamp = __atomic_add_fetch(&g_stamp, 1, __ATOMIC_ACQ_REL);
-    if (!t_internal) {
+    /* the layer's own write (a mirror readback), or on a device that runs on the host CPU the device's (device_write),
+     * is not a guest CPU write */
+    bool layer = t_internal || device_write(f->host_pc);
+    if (!layer) {
         __atomic_store_n(&ck->cpu[i], stamp, __ATOMIC_RELEASE);
         __atomic_store_n(&g_cpu_last, stamp, __ATOMIC_RELEASE);
+    } else if ((fl & F_EXACT) && (fl & F_ON)) {
+        /* it opened an exactly watched page, which must be armed again before the next CPU write into it can be
+         * seen: noted for nvn_watch_rearm_layer_opened */
+        __atomic_store_n(&ck->lopen[i], stamp, __ATOMIC_RELEASE);
+        uint64_t at = __atomic_fetch_add(&g_ring.head, 1, __ATOMIC_ACQ_REL);
+        if (at - __atomic_load_n(&g_ring.tail, __ATOMIC_ACQUIRE) < RING) {
+            __atomic_store_n(&g_ring.page[at % RING], page + 1, __ATOMIC_RELEASE);
+        } else {
+            __atomic_store_n(&g_ring.overflow, true, __ATOMIC_RELEASE);
+            __atomic_store_n(&g_ring.page[at % RING], 0, __ATOMIC_RELEASE);
+        }
     }
     bool open[GROUP_PAGES];
     for (uint32_t k = lo; k < hi; k++) {
@@ -255,7 +314,103 @@ void nvn_watch_touch(uint64_t addr, uint64_t size)
 
 uint64_t nvn_watch_now(void) { return __atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE); }
 
-void nvn_watch_internal(bool on) { t_internal = on; }
+bool nvn_watch_internal(bool on)
+{
+    bool was = t_internal;
+    t_internal = on;
+    return was;
+}
+
+#if defined(__linux__) || defined(__ANDROID__)
+static int add_object(struct dl_phdr_info *info, size_t size, void *user)
+{
+    (void)size;
+    struct objs *o = user;
+    const char *name = info->dlpi_name ? info->dlpi_name : "";
+    bool device = strstr(name, "lvp") || strstr(name, "gallium") || strstr(name, "LLVM") || strstr(name, "swrast");
+    for (int k = 0; k < info->dlpi_phnum && o->n < OBJS; k++) {
+        const ElfW(Phdr) *ph = &info->dlpi_phdr[k];
+        if (ph->p_type != PT_LOAD || !(ph->p_flags & PF_X))
+            continue;
+        o->lo[o->n] = (uintptr_t)(info->dlpi_addr + ph->p_vaddr);
+        o->hi[o->n] = o->lo[o->n] + ph->p_memsz;
+        o->device[o->n++] = device;
+    }
+    return 0;
+}
+#endif
+
+void nvn_watch_objects(void)
+{
+    if (!__atomic_load_n(&g_device_cpu, __ATOMIC_ACQUIRE))
+        return;
+#if defined(__linux__) || defined(__ANDROID__)
+    uint32_t next = (__atomic_load_n(&g_objs_at, __ATOMIC_ACQUIRE) + 1) & 1;
+    struct objs *o = &g_objs[next];
+    o->n = 0;
+    dl_iterate_phdr(add_object, o);
+    __atomic_store_n(&g_objs_at, next, __ATOMIC_RELEASE);
+#endif
+}
+
+void nvn_watch_device_runs_on_cpu(bool on)
+{
+#if !defined(__linux__) && !defined(__ANDROID__)
+    on = false; /* no object list to tell the device's writes from relift's: every host write stays a CPU write */
+#endif
+    __atomic_store_n(&g_device_cpu, on, __ATOMIC_RELEASE);
+    nvn_watch_objects();
+}
+
+uint64_t nvn_watch_rearm_calls(void) { return __atomic_load_n(&g_rearm_calls, __ATOMIC_RELAXED); }
+
+/** @brief Arms page p again if it is exactly watched and open; extends the run [*run, *run + *n) or flushes it. */
+static void rearm_page(rl_vm *vm, uint64_t p, uint64_t *run, uint64_t *n)
+{
+    uint64_t hp = vm->host_page;
+    chunk *ck = p / CHUNK_PAGES < g_nchunks ? __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE) : NULL;
+    uint32_t i = (uint32_t)(p % CHUNK_PAGES);
+    bool open = ck && (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & (F_EXACT | F_ON)) == F_EXACT;
+    if (*n && (!open || p != *run + *n)) {
+        rl_vm_host_watch(vm, *run * hp, *n * hp, true);
+        __atomic_add_fetch(&g_rearm_calls, 1, __ATOMIC_RELAXED);
+        *n = 0;
+    }
+    if (!open)
+        return;
+    __atomic_or_fetch(&ck->flags[i], F_ON, __ATOMIC_RELEASE);
+    if (!*n)
+        *run = p;
+    (*n)++;
+}
+
+void nvn_watch_rearm_layer_opened(void)
+{
+    if (!g_ready)
+        return;
+    uint64_t head = __atomic_load_n(&g_ring.head, __ATOMIC_ACQUIRE), tail = g_ring.tail;
+    if (head == tail)
+        return;
+    rl_vm *vm = &hos.vm;
+    uint64_t run = 0, n = 0;
+    bool lost = __atomic_exchange_n(&g_ring.overflow, false, __ATOMIC_ACQ_REL);
+    for (uint64_t k = tail; k < head && k - tail < RING; k++) {
+        uint64_t e = __atomic_exchange_n(&g_ring.page[k % RING], 0, __ATOMIC_ACQ_REL);
+        if (e)
+            rearm_page(vm, e - 1, &run, &n);
+        else
+            lost = true;
+    }
+    __atomic_store_n(&g_ring.tail, head, __ATOMIC_RELEASE);
+    /* entries lost to a full ring: every open exactly watched page of the watched chunks */
+    for (uint64_t c = 0; lost && c < g_nchunks; c++) {
+        chunk *ck = __atomic_load_n(&g_chunks[c], __ATOMIC_ACQUIRE);
+        for (uint32_t i = 0; ck && i < CHUNK_PAGES; i++)
+            if ((__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & (F_EXACT | F_ON)) == F_EXACT && ck->lopen[i])
+                rearm_page(vm, c * CHUNK_PAGES + i, &run, &n);
+    }
+    rearm_page(vm, UINT64_MAX / 2, &run, &n);
+}
 
 bool nvn_watch_cpu_after(uint64_t addr, uint64_t size, uint64_t since)
 {

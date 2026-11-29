@@ -378,6 +378,8 @@ typedef struct nvn_vkdev {
     /** @brief Counts the changes of the set of host images (one made, or some retired). */
     uint64_t image_epoch;
     uint64_t presents;
+    /** @brief The host device runs on the host CPU (VK_PHYSICAL_DEVICE_TYPE_CPU, a software device). */
+    bool device_on_cpu;
     /** @brief Guest bytes copied for the commands of the batch being recorded: buffers, indices, constants. */
     staging arena;
     uint64_t arena_used;
