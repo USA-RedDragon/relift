@@ -641,11 +641,10 @@ static struct {
     pthread_mutex_t mu;
     cache_ent *bucket[CACHE_BUCKETS];
     cache_ent *newest, *oldest;
-    uint64_t held, budget;
-    /** @brief -1 until the setting was read; the test override of the budget (UINT64_MAX: none). */
-    int read;
+    uint64_t held;
+    /** @brief The test override of the budget (UINT64_MAX: none). */
     uint64_t forced;
-} K = { .mu = PTHREAD_MUTEX_INITIALIZER, .read = -1, .forced = UINT64_MAX };
+} K = { .mu = PTHREAD_MUTEX_INITIALIZER, .forced = UINT64_MAX };
 
 static uint64_t blocks_hash(const uint8_t *p, uint64_t n)
 {
@@ -661,17 +660,12 @@ static uint64_t blocks_hash(const uint8_t *p, uint64_t n)
     return h;
 }
 
-/** @brief The budget in bytes: the test override, else RELIFT_NVN_ASTC_CACHE_MB (default 256). Under K.mu. */
+/** @brief The budget in bytes: the test override, else 256 MiB of decoded texels. Under K.mu. */
 static uint64_t cache_budget(void)
 {
     if (K.forced != UINT64_MAX)
         return K.forced;
-    if (K.read < 0) {
-        const char *e = getenv("RELIFT_NVN_ASTC_CACHE_MB");
-        K.budget = (e && *e ? strtoull(e, NULL, 10) : 256) << 20;
-        K.read = 1;
-    }
-    return K.budget;
+    return 256ull << 20;
 }
 
 static void unlink_use(cache_ent *e)
