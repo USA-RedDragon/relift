@@ -199,6 +199,17 @@ typedef void nvn_track_land_fn(nvn_track_shadow *s, uint64_t unit, uint8_t *dst,
  */
 void nvn_track_pend_hook(nvn_track_land_fn *fn);
 /**
+ * @brief What the owner runs before each change of the guest map or of the host protection (rl_vm_change_hook), ahead
+ * of the pending pages: the range and its content (RL_VM_KEEP or not). It must return at once when it has nothing
+ * over the range, as the code watch's fault hook makes such changes too.
+ */
+typedef void nvn_track_change_fn(uint64_t addr, uint64_t size, int content);
+/**
+ * @brief Sets the owner's change function (nvn_track_change_fn) and installs the guest space's change hook, as
+ * nvn_track_pend_hook does; called again after the space is made anew.
+ */
+void nvn_track_change_hook(nvn_track_change_fn *fn);
+/**
  * @brief Changes of the map or of the host protection that met a pending page and left it pending: only when a test
  * forces it (nvn_track_pend_skip_force); each is a read that may see old bytes after the change.
  */

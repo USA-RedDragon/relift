@@ -61,6 +61,13 @@
  * protection changes (arms, watch starts and releases, the layer's writes) land a pending page first, and so do
  * uploads (a dirty page lands at its collect), staging reuse and a mirror's free. RELIFT_NVN_MEM_CHECK counts the
  * breaks of these rules (nvn_mirror_check).
+ *
+ * In both modes a change of the guest map or of the host protection (rl_vm_change_hook, through the tracker's
+ * nvn_track_change_hook) can come while a readback is recorded and its batch has not completed or landed, from a
+ * guest thread beside the replay. Over a host page the change takes away whole (an unmap, a mapping over it) the
+ * pieces are dropped, counted with the dropped bytes: the guest can no longer read them. Over any other piece the
+ * change waits for the batch and lands the readback first (readback_change), so the bytes the console's GPU wrote
+ * there persist through a permission change, an alias's copy or a kernel access, as they do on the console.
  */
 #include "nvn_vk.h"
 #include "vkdev.h"
@@ -132,9 +139,10 @@ typedef struct mirror {
 /**
  * @brief What a readback piece's base is: the guest's bytes at the record, the shadow's, none, or none kept for a
  * clean piece. On demand also: chained over an older pending piece (its base is written when that one lands), and
- * whole (the older one was superseded while the page was no access: the device's bytes land as they are).
+ * whole (the older one was superseded while the page was no access: the device's bytes land as they are). Dropped:
+ * a change of the map took its host page away before it landed (readback_change); it lands nowhere.
  */
-enum { BASE_GUEST, BASE_SHADOW, BASE_NONE, BASE_CLEAN, BASE_CHAINED, BASE_WHOLE };
+enum { BASE_GUEST, BASE_SHADOW, BASE_NONE, BASE_CLEAN, BASE_CHAINED, BASE_WHOLE, BASE_DROP };
 
 /**
  * @brief On demand: a readback bank. Its staging gets the readback copies, base the bases at the same offsets
@@ -240,6 +248,15 @@ static struct {
     uint64_t od_dropped, od_dropped_at, od_counted;
     /** @brief The write stamp when the last sync began collecting (a page dirty since before it was missed). */
     uint64_t sync_stamp;
+    /**
+     * @brief The recorded readback has segments that have not landed (rec_live), and the fence of the batch that
+     * carries it once that batch is submitted (rec_fence, NULL before; nvn_mirror_readback_sent): what a
+     * change of the map that comes meanwhile waits for (readback_change).
+     */
+    uint32_t rec_live;
+    VkFence rec_fence;
+    /** @brief The guest range the recorded readback's segments span, set before rec_live: a lock-free look. */
+    uint64_t rec_lo, rec_hi;
     /**
      * @brief RELIFT_NVN_MEM_CHECK: 0 off, 1 on, 2 stop; the first violation's text, and the test forcing
      * (NVN_CHECK_FORCE_*).
@@ -460,6 +477,8 @@ static void mirror_destroy(mirror *m)
     free(m);
 }
 
+static void readback_change(uint64_t addr, uint64_t size, int content);
+
 bool nvn_mirror_make(uint64_t guest, uint64_t size, nvn_import *out)
 {
     memset(out, 0, sizeof *out);
@@ -477,9 +496,10 @@ bool nvn_mirror_make(uint64_t guest, uint64_t size, nvn_import *out)
         mi.ondemand = false;
     }
     bool od = mi.ondemand;
-    /* each time: a space made anew (a boot) forgets the change hook this installs */
+    /* each time: a space made anew (a boot) forgets the change hook these install */
     if (od)
         nvn_track_pend_hook(land_unit);
+    nvn_track_change_hook(readback_change);
     pthread_mutex_unlock(&mi.lock);
     mirror *m = calloc(1, sizeof *m);
     if (!m)
@@ -1440,8 +1460,32 @@ bool nvn_mirror_record_readback(VkCommandBuffer cb)
         mi.marked = false;
         mi.marked_sent = true;
     }
+    mi.rec_fence = NULL;
+    uint64_t lo = UINT64_MAX, hi = 0;
+    for (uint32_t i = 0; i < mi.nseg; i++) {
+        uint64_t a = mi.seg[i].m->guest + mi.seg[i].off;
+        lo = a < lo ? a : lo;
+        hi = a + mi.seg[i].len > hi ? a + mi.seg[i].len : hi;
+    }
+    __atomic_store_n(&mi.rec_lo, lo, __ATOMIC_RELAXED);
+    __atomic_store_n(&mi.rec_hi, hi, __ATOMIC_RELAXED);
+    __atomic_store_n(&mi.rec_live, mi.nseg != 0, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&mi.lock);
     return ok;
+}
+
+void nvn_mirror_readback_sent(VkFence fence)
+{
+    pthread_once(&mi_once, mi_init);
+    pthread_mutex_lock(&mi.lock);
+    if (mi.rec_live)
+        mi.rec_fence = fence;
+    if (!fence) {
+        mi.nseg = 0;
+        mi.nkind = 0;
+        __atomic_store_n(&mi.rec_live, 0, __ATOMIC_RELEASE);
+    }
+    pthread_mutex_unlock(&mi.lock);
 }
 
 bool nvn_mirror_batch_writes(void (*note)(uint64_t guest, uint64_t size))
@@ -1655,12 +1699,9 @@ static void land_now(mirror *m, uint64_t off, uint64_t n, uint8_t *dst, const ui
         memcpy(sh + off % PAGE, src, n);
 }
 
-void nvn_mirror_apply_readback(void)
+/** @brief nvn_mirror_apply_readback under mi.lock. */
+static void apply_locked(void)
 {
-    pthread_once(&mi_once, mi_init);
-    if (mi.apply_hook)
-        mi.apply_hook();
-    pthread_mutex_lock(&mi.lock);
     /* the readback is the layer's own write: an exactly watched page it opens is armed again after it */
     bool was = nvn_watch_internal(true);
     uint64_t faults0, starts;
@@ -1676,6 +1717,8 @@ void nvn_mirror_apply_readback(void)
                 n = piece_len(s, done);
                 uint64_t off = s->off + done;
                 uint8_t k = piece < mi.nkind ? mi.kind[piece] : BASE_NONE;
+                if (k == BASE_DROP)
+                    continue;
                 if (can_pend(s->m, s->m->guest + off)) {
                     register_piece(s->m, off, n, s->rb + done, k);
                     pended = true;
@@ -1695,6 +1738,8 @@ void nvn_mirror_apply_readback(void)
             /* No bases recorded (memory was out): a piece is judged as one with no base. */
             uint8_t k = piece < mi.nkind ? mi.kind[piece] : BASE_NONE;
             piece++;
+            if (k == BASE_DROP)
+                continue;
             land_now(s->m, s->off + done, n, dst + done, src + done, mi.base ? mi.base + s->rb + done : NULL, k);
         }
     }
@@ -1714,13 +1759,93 @@ void nvn_mirror_apply_readback(void)
         mi.marked_sent = false;
         note_marked_pages();
     }
+    mi.rec_fence = NULL;
+    __atomic_store_n(&mi.rec_live, 0, __ATOMIC_RELEASE);
+}
+
+void nvn_mirror_apply_readback(void)
+{
+    pthread_once(&mi_once, mi_init);
+    if (mi.apply_hook)
+        mi.apply_hook();
+    pthread_mutex_lock(&mi.lock);
+    apply_locked();
     pthread_mutex_unlock(&mi.lock);
+}
+
+/**
+ * @brief Over the recorded readback's pieces that [addr, addr + size) touches: one on a host page the change takes
+ * away whole (content not RL_VM_KEEP) becomes BASE_DROP, its bytes counted as dropped; whether any other is there,
+ * which must land before the change. Under mi.lock.
+ */
+static bool drop_or_find(uint64_t addr, uint64_t size, int content)
+{
+    uint64_t hp = hos.vm.host_page, end = addr + size;
+    bool keep = false;
+    uint32_t piece = 0;
+    for (uint32_t i = 0; i < mi.nseg; i++) {
+        const segment *s = &mi.seg[i];
+        for (uint64_t done = 0, n; done < s->len; done += n, piece++) {
+            n = piece_len(s, done);
+            uint64_t at = s->m->guest + s->off + done, page = at / hp * hp;
+            if (at >= end || at + n <= addr)
+                continue;
+            if (content != RL_VM_KEEP && piece < mi.nkind && page >= addr && page + hp <= end) {
+                if (mi.kind[piece] != BASE_DROP)
+                    __atomic_add_fetch(&mi.chk.dropped_bytes, n, __ATOMIC_RELAXED);
+                mi.kind[piece] = BASE_DROP;
+            } else {
+                keep = true;
+            }
+        }
+    }
+    return keep;
+}
+
+/**
+ * @brief The tracker's change function (nvn_track_change_fn; the file comment): before a change over a piece of a
+ * readback recorded and not landed, its batch is waited for and the whole readback lands now (the later landing at
+ * the batch's wait finds nothing left), or the piece is dropped where its host page goes away. A readback recorded and
+ * not yet submitted is waited for until its submit names the fence. A few atomic looks, no lock, when none is recorded
+ * or the change is outside the guest range its segments span (the code watch's fault hook makes such changes). The wait
+ * holds mi.lock, so the batch's slot cannot be reused (its fence reset) before the landing; the device's progress
+ * needs no lock the caller can hold.
+ */
+static void readback_change(uint64_t addr, uint64_t size, int content)
+{
+    if (!size || !__atomic_load_n(&mi.rec_live, __ATOMIC_ACQUIRE) ||
+        addr >= __atomic_load_n(&mi.rec_hi, __ATOMIC_RELAXED) ||
+        addr + size <= __atomic_load_n(&mi.rec_lo, __ATOMIC_RELAXED))
+        return;
+    pthread_once(&mi_once, mi_init);
+    for (;;) {
+        pthread_mutex_lock(&mi.lock);
+        if (!mi.rec_live || !drop_or_find(addr, size, content)) {
+            pthread_mutex_unlock(&mi.lock);
+            return;
+        }
+        if (mi.rec_fence) {
+            if (VK(vkWaitForFences)(g.dev, 1, &mi.rec_fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS) {
+                apply_locked();
+                __atomic_add_fetch(&mi.chk.map_early, 1, __ATOMIC_RELAXED);
+            } else {
+                rl_log(RL_LOG_ERROR, "nvn", "the host device failed the batch whose mirror readback a change of the "
+                                            "guest map waited for");
+            }
+            pthread_mutex_unlock(&mi.lock);
+            return;
+        }
+        pthread_mutex_unlock(&mi.lock);
+        rl_host_yield();
+    }
 }
 
 void nvn_mirror_drop_readback(void)
 {
     pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
+    mi.rec_fence = NULL;
+    __atomic_store_n(&mi.rec_live, 0, __ATOMIC_RELEASE);
     mi.npending = 0;
     mi.cursor = 0;
     mi.cursor_off = 0;
@@ -1854,7 +1979,8 @@ void nvn_mirror_check_report(uint64_t frames)
     rl_log(RL_LOG_INFO, "nvn",
            "per present: mirror on demand: %.1f KiB written by the device, %.1f KiB landed in guest memory, %.1f KiB "
            "superseded, %.1f KiB dropped with their pages; %.1f pieces landed (read %.1f, write %.1f, fault %.1f, "
-           "sync %.1f, upload %.1f, record %.1f, staging reuse %.1f, free %.1f, map change %.1f); %llu pages pending",
+           "sync %.1f, upload %.1f, record %.1f, staging reuse %.1f, free %.1f, map change %.1f); %llu pages pending; "
+           "%llu readbacks landed early for a map change",
            (double)(now.registered_bytes - last.registered_bytes) / 1024 / f,
            (double)(now.landed_bytes - last.landed_bytes) / 1024 / f,
            (double)(now.superseded_bytes - last.superseded_bytes) / 1024 / f,
@@ -1867,7 +1993,8 @@ void nvn_mirror_check_report(uint64_t frames)
            (double)(now.land[NVN_LAND_RECORD] - last.land[NVN_LAND_RECORD]) / f,
            (double)(now.land[NVN_LAND_REUSE] - last.land[NVN_LAND_REUSE]) / f,
            (double)(now.land[NVN_LAND_FREE] - last.land[NVN_LAND_FREE]) / f,
-           (double)(now.land[NVN_LAND_MAP] - last.land[NVN_LAND_MAP]) / f, (unsigned long long)now.pending_pages);
+           (double)(now.land[NVN_LAND_MAP] - last.land[NVN_LAND_MAP]) / f, (unsigned long long)now.pending_pages,
+           (unsigned long long)now.map_early);
     if (check_mode())
         rl_log(now.unresolved || now.stale_upload || now.stale_bind || now.stale_map || now.null_bind ||
                        now.unmapped_bind || now.dropped_gpu

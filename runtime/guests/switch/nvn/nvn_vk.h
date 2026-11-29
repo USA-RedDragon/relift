@@ -1142,6 +1142,12 @@ bool nvn_vk_land_mirrors(void);
  */
 bool nvn_mirror_record_readback(VkCommandBuffer cb);
 /**
+ * @brief The batch that carries the readback just recorded is submitted with fence: a change of the guest map over its
+ * pieces before they land waits for it (nvn_mirror.c readback_change). NULL: the batch never reached the
+ * device, and the record is forgotten (its copies never ran).
+ */
+void nvn_mirror_readback_sent(VkFence fence);
+/**
  * @brief The readback pieces the guest also wrote, so far: merged byte by byte (the guest's changed bytes kept), the
  * bytes both the guest and the device changed (the guest's kept), the pieces kept whole for want of a base (the
  * device's bytes dropped); and the bytes of the mirrors' shadows.
@@ -1173,7 +1179,8 @@ void nvn_mirror_stats(uint64_t *up, uint64_t *down, uint64_t *syncs, uint64_t *r
  * upload, changes of the map or of the host protection over a pending page that left it pending (stale map). The
  * rest: pieces landed by cause, bytes the device wrote (registered as pending), landed, superseded by a later
  * batch's write before any CPU access (the saving) and dropped because their guest pages went away, pages pending at
- * the last probe, pages landed opened in place, pieces kept whole without a base.
+ * the last probe, pages landed opened in place, pieces kept whole without a base; and readbacks landed before their
+ * batch's wait because a change of the guest map came over them (map_early, either mode).
  */
 typedef struct nvn_mirror_check {
     uint64_t unresolved, stale_upload, stale_bind, stale_map;
@@ -1187,6 +1194,7 @@ typedef struct nvn_mirror_check {
     uint64_t land[NVN_MIRROR_CAUSES];
     uint64_t registered_bytes, landed_bytes, superseded_bytes, dropped_bytes;
     uint64_t pending_pages, inplace, kept;
+    uint64_t map_early;
 } nvn_mirror_check;
 /**
  * @brief Test forcing for nvn_mirror_check_force: the next syncs upload nothing; collects arm pending pages, and
@@ -1442,7 +1450,7 @@ bool nvn_vk_upload_bytes(replay *r, const void *src, uint64_t n, uint64_t pad, u
  * holds the same n bytes padded the same way, their offset is given instead of a new copy.
  */
 bool nvn_vk_upload_bank(replay *r, const void *src, uint64_t n, uint64_t pad, uint64_t align, uint64_t *off);
-/** @brief The layout of the texture set (set 2); VK_NULL_HANDLE when it cannot be made (nvn_texset.c). */
+/** @brief The layout of the texture set (set 2); NULL when it cannot be made (nvn_texset.c). */
 VkDescriptorSetLayout nvn_texset_layout(void);
 /** @brief The recording batch slot changed to slot: replaced storage views are listed under it (nvn_texset_release). */
 void nvn_texset_slot(uint32_t slot);

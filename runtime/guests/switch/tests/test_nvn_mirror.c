@@ -3811,3 +3811,196 @@ TEST(nvn_mirror_on_demand_mem_check_counts_a_piece_kept_whole_as_a_dropped_write
     CHECK(strstr(nvn_mirror_check_first(), "dropped") != NULL);
     od_end();
 }
+
+
+/** @brief The commands that write pool memory, for nvn_mirror_every_write_into_a_new_pool_reaches_the_cpu. */
+enum { GW_CLEAR_BUFFER, GW_UPDATE_UNIFORM, GW_COPY_BUFFER, GW_COPY_TEXTURE, GW_KINDS };
+static const char *const gw_kind[GW_KINDS] = { "ClearBuffer", "UpdateUniformBuffer", "CopyBufferToBuffer",
+                                               "CopyTextureToBuffer" };
+/**
+ * @brief What comes while the write's readback is recorded and has not landed: nothing; a guest permission change of
+ * the pool's pages to read only (the CPU then reads them so, and they go back to read and write); the heap shrunk to
+ * nothing under the pool.
+ */
+enum { GW_PLAIN, GW_READ_ONLY, GW_UNMAP, GW_WAYS };
+static const char *const gw_way[GW_WAYS] = { "plain", "read only before landing", "unmap before landing" };
+
+/** @brief The change gw_change makes once armed: its context, range and way, and whether it ran and succeeded. */
+static struct gw_state {
+    rl_ctx *c;
+    uint64_t at, size;
+    int way;
+    bool armed, done;
+} gw;
+
+/**
+ * @brief The landing hook (nvn_mirror_apply_hook): once armed, at the first landing of a readback with segments, the
+ * guest change of gw.way, through the svc path, before any byte of it lands.
+ */
+static void gw_change(void)
+{
+    if (!gw.armed || !nvn_mirror_lands())
+        return;
+    gw.armed = false;
+    if (gw.way == GW_READ_ONLY)
+        gw.done = t_svc(gw.c, SVC_SET_MEMORY_PERMISSION, gw.at, gw.size, HOS_PERM_R, 0, 0, 0) == 0;
+    else if (gw.way == GW_UNMAP)
+        gw.done = t_svc(gw.c, SVC_SET_HEAP_SIZE, 0, 0, 0, 0, 0, 0) == 0;
+}
+
+/** @brief gw_case reached its end: no check failed (the exit status of its process). */
+static bool gw_passed;
+
+/**
+ * @brief One case: a fresh boot with mirrors (od: on demand) and the memory check on; a pool made since the last sync
+ * whose guest bytes are 0xee; the command kind writes len bytes at offset 0x100 of it, recorded and replayed as
+ * lifted code calls it, with way coming before the readback lands; then, with no NVN sync but the batch's own
+ * completion, the CPU reads the bytes. They are the command's, the bytes around them stay the guest's, and the memory
+ * check's must-be-zero counts and the pieces kept whole do not move; under an unmap the pieces are counted as dropped
+ * instead and nothing lands.
+ */
+static void gw_case(int kind, bool od, int way)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up) {
+        gw_passed = true;
+        return;
+    }
+    nvn_mirror_on_demand_force(od);
+    nvn_mirror_check_force(1, 0);
+    uint64_t heap = t_heap(c, 0x400000), hp = hos.vm.host_page;
+    uint8_t *m = t_mem();
+    uint64_t at = (heap + 0x40000 + 16 * hp - 1) / (16 * hp) * (16 * hp), dat = at + 16 * hp;
+    uint64_t tpool = heap + 0x100, dpool = heap + 0x180, tex = heap + 0x3000, region = heap + 0x600;
+    uint64_t color = heap + 0x680, cb = heap + 0x400, cmd = heap + 0x8000, queue = heap + 0x800, data = heap + 0x2000;
+    uint8_t want[512];
+    uint32_t len = 256;
+    if (kind == GW_COPY_TEXTURE) {
+        CHECK(nvn_pool_make(tpool, at, 16 * hp, 0));
+        nvn_tex_desc d = { .target = 1, .format = 37, .width = 16, .height = 8, .depth = 1, .levels = 1,
+                           .swizzle = { 2, 3, 4, 5 }, .pool = tpool, .offset = 0 };
+        CHECK(nvn_tex_layout(&d));
+        CHECK(nvn_texture_record(tex, &d, NULL));
+        nvn_region rg = { 0, 0, 0, 16, 8, 1 };
+        memcpy(m + region, &rg, sizeof rg);
+        const float rgba[4] = { 1.0f, 0.0f, 0.0f, 1.0f };
+        memcpy(m + color, rgba, sizeof rgba);
+        texture_op(c, cb, cmd, queue, tex, region, color, 0);
+        len = 16 * 8 * 4;
+        for (uint32_t i = 0; i < len; i++)
+            want[i] = (uint8_t)(i % 4 == 1 || i % 4 == 2 ? 0x00 : 0xff);
+    }
+    for (uint32_t i = 0; i < 256; i++) {
+        m[data + i] = (uint8_t)(7 * i + 1);
+        if (kind == GW_CLEAR_BUFFER)
+            want[i] = (uint8_t)(0xa1b2c3d4u >> (8 * (i % 4)));
+        else if (kind != GW_COPY_TEXTURE)
+            want[i] = (uint8_t)(7 * i + 1);
+    }
+    /* the guest's bytes under the new pool (the copy's source at 0x800 of it), then the pool: no sync since */
+    memset(m + dat, 0xee, 4 * hp);
+    memcpy(m + dat + 0x800, m + data, 256);
+    CHECK(nvn_pool_make(dpool, dat, 4 * hp, 0));
+    uint64_t gpu = nvn_pool_gpu(dpool);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, cb, cmd, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, cb, cmd, 0, 0x4000), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    if (kind == GW_CLEAR_BUFFER) {
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferClearBuffer, cb, gpu + 0x100, len, 0xa1b2c3d4u), RET);
+    } else if (kind == GW_UPDATE_UNIFORM) {
+        c->x[4] = len;
+        c->x[5] = data;
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferUpdateUniformBuffer, cb, gpu, 0x1000, 0x100), RET);
+    } else if (kind == GW_COPY_BUFFER) {
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferCopyBufferToBuffer, cb, gpu + 0x800, gpu + 0x100, len), RET);
+    } else {
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferSetCopyRowStride, cb, 0, 0, 0), RET);
+        c->x[4] = gpu + 0x100;
+        c->x[5] = 0;
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferCopyTextureToBuffer, cb, tex, 0, region), RET);
+    }
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    const nvn_cmdset *s = nvn_cmdset_of(c->x[0]);
+    CHECK(s != NULL);
+    nvn_mirror_check k0, k1;
+    nvn_mirror_check_take(&k0);
+    gw = (struct gw_state){ .c = c, .at = dat, .size = 4 * hp, .way = way, .armed = way != GW_PLAIN };
+    nvn_mirror_apply_hook(gw_change);
+    if (s) {
+        CHECK_EQ(nvn_vk_run(c, t_mem(), queue, s), RL_OK);
+        CHECK(nvn_vk_settle());
+    }
+    nvn_mirror_apply_hook(NULL);
+    /* a CPU copy writes guest memory itself: no readback, nothing comes between */
+    CHECK(gw.done == (way != GW_PLAIN && kind != GW_COPY_BUFFER));
+    if (way != GW_UNMAP) {
+        uint32_t wrong = 0;
+        for (uint32_t i = 0; i < len; i++)
+            wrong += m[dat + 0x100 + i] != want[i];
+        CHECK_EQ(wrong, 0u);
+        CHECK_EQ(m[dat + 0xff], 0xeeu);
+        CHECK_EQ(m[dat + 0x100 + len], 0xeeu);
+        CHECK_EQ(m[dat + 3 * hp], 0xeeu);
+        if (wrong)
+            printf("  %s, %s, %s: %u of %u bytes are not the command's\n", gw_kind[kind], od ? "on demand" : "eager",
+                   gw_way[way], wrong, len);
+    }
+    if (way == GW_READ_ONLY && gw.done)
+        CHECK_EQ(t_svc(c, SVC_SET_MEMORY_PERMISSION, dat, 4 * hp, HOS_PERM_RW, 0, 0, 0), 0u);
+    nvn_mirror_check_take(&k1);
+    CHECK_EQ(k1.unresolved - k0.unresolved, 0u);
+    CHECK_EQ(k1.stale_upload - k0.stale_upload, 0u);
+    CHECK_EQ(k1.stale_bind - k0.stale_bind, 0u);
+    CHECK_EQ(k1.stale_map - k0.stale_map, 0u);
+    CHECK_EQ(k1.dropped_gpu - k0.dropped_gpu, 0u);
+    CHECK_EQ(k1.kept - k0.kept, 0u);
+    if (gw.done) {
+        CHECK_EQ(k1.map_early - k0.map_early, way == GW_READ_ONLY ? 1u : 0u);
+        CHECK_EQ(k1.dropped_bytes - k0.dropped_bytes, way == GW_UNMAP ? len : 0u);
+    }
+    if (way == GW_UNMAP && gw.done)
+        CHECK_EQ(k1.landed_bytes - k0.landed_bytes, 0u);
+    nvn_mirror_check_force(-1, 0);
+    nvn_mirror_on_demand_force(-1);
+    rl_settings_set("nvn.memory", "auto");
+    gw_passed = true;
+}
+
+/**
+ * Every command that writes pool memory (a ClearBuffer fill and an UpdateUniformBuffer write on the device, a
+ * CopyBufferToBuffer on the CPU, a CopyTextureToBuffer on the device) into a pool made since the last sync reaches
+ * the CPU with no NVN sync of its own, eager and on demand; a guest permission change that comes after the device
+ * wrote and before the readback landed lands it first, so the CPU reads the device's bytes through the read-only
+ * pages; an unmap then drops the pieces, counted. The memory check counts nothing. Each case runs in a process of
+ * its own (forked before any boot), as the landing mode is fixed with a process's first mirror.
+ */
+TEST(nvn_mirror_every_write_into_a_new_pool_reaches_the_cpu)
+{
+    uint32_t failed = 0;
+    for (int kind = 0; kind < GW_KINDS; kind++)
+        for (int od = 0; od < 2; od++)
+            for (int way = 0; way < GW_WAYS; way++) {
+                printf("  %s, %s, %s\n", gw_kind[kind], od ? "on demand" : "eager", gw_way[way]);
+                fflush(stdout);
+                fflush(stderr);
+                pid_t pid = fork();
+                CHECK(pid >= 0);
+                if (pid == 0) {
+                    gw_case(kind, od != 0, way);
+                    fflush(stdout);
+                    fflush(stderr);
+                    _exit(gw_passed ? 0 : 1);
+                }
+                int st = 0;
+                CHECK(waitpid(pid, &st, 0) == pid);
+                bool ok = WIFEXITED(st) && WEXITSTATUS(st) == 0;
+                if (!ok)
+                    printf("  FAILED: %s, %s, %s (%s %d)\n", gw_kind[kind], od ? "on demand" : "eager", gw_way[way],
+                           WIFSIGNALED(st) ? "signal" : "exit", WIFSIGNALED(st) ? WTERMSIG(st) : WEXITSTATUS(st));
+                failed += !ok;
+            }
+    CHECK_EQ(failed, 0u);
+}
