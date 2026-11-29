@@ -96,7 +96,7 @@ static void set_state(ldn_svc *s, uint32_t st)
     rl_hos_event_signal(s->event);
 }
 
-/** @brief Marks the nodes that joined or left between two network infos. Lock held. */
+/** @brief Marks the nodes that joined or left between two network infos, and logs them. Lock held. */
 static void diff_nodes(ldn_svc *s, const ldn_network_info *before, const ldn_network_info *after)
 {
     for (int i = 0; i < LDN_NODE_MAX; i++) {
@@ -105,7 +105,19 @@ static void diff_nodes(ldn_svc *s, const ldn_network_info *before, const ldn_net
             s->latest[i] |= LDN_NODE_CONNECT;
         else if (was && !is)
             s->latest[i] |= LDN_NODE_DISCONNECT;
+        if (was != is) {
+            uint32_t ip = (is ? after : before)->ldn.nodes[i].ipv4;
+            rl_log(RL_LOG_INFO, "ldn", "node %d %s (%u.%u.%u.%u), %u nodes now", i, is ? "joined" : "left", ip >> 24,
+                   ip >> 16 & 255, ip >> 8 & 255, ip & 255, after->ldn.node_count);
+        }
     }
+}
+
+/** @brief Logs a change of the service's state, with the disconnect reason when it left a network. */
+static void log_state(uint32_t from, uint32_t to, uint32_t reason)
+{
+    if (from != to)
+        rl_log(RL_LOG_INFO, "ldn", "state %u -> %u, disconnect reason %u", from, to, reason);
 }
 
 /** @brief The backend's change callback: a network came up, changed or went away. */
@@ -115,6 +127,7 @@ static void on_change(void *ctx, const ldn_network_info *info, bool connected, u
     if (rl_cfg()->trace_os)
         rl_log(RL_LOG_INFO, "ldn", "network change: connected %d, reason %u", connected, reason);
     pthread_mutex_lock(&s->lock);
+    uint32_t from = s->state;
     diff_nodes(s, &s->info, info);
     s->info = *info;
     if (connected) {
@@ -130,6 +143,7 @@ static void on_change(void *ctx, const ldn_network_info *info, bool connected, u
         s->reason = reason ? reason : LDN_DISCONNECT_BY_SYSTEM;
     }
     bool up = s->state == LDN_STATE_ACCESS_POINT_CREATED || s->state == LDN_STATE_STATION_CONNECTED;
+    log_state(from, s->state, s->reason);
     pthread_mutex_unlock(&s->lock);
     route_publish(s, up);
     rl_hos_event_signal(s->event);
@@ -145,9 +159,12 @@ static void leave_network(ldn_svc *s, uint32_t st, uint32_t reason)
     memset(&empty, 0, sizeof empty);
     diff_nodes(s, &s->info, &empty);
     s->info = empty;
+    uint32_t from = s->state;
     s->state = st;
     if (reason)
         s->reason = reason;
+    if (reason)
+        log_state(from, st, reason);
     pthread_mutex_unlock(&s->lock);
     route_publish(s, false);
     rl_hos_event_signal(s->event);
@@ -559,7 +576,11 @@ static rl_result connect_network(rl_ipc_req *r)
         return LDN_RESULT_VERSION_TOO_HIGH;
     if (state_of(s) != LDN_STATE_STATION)
         return LDN_RESULT_INVALID_STATE;
-    return s->backend->connect(s->backend, &info, &in.sec, &in.user, (uint16_t)in.version);
+    rl_result rc = s->backend->connect(s->backend, &info, &in.sec, &in.user, (uint16_t)in.version);
+    uint32_t host = info.ldn.nodes[0].ipv4;
+    rl_log(RL_LOG_INFO, "ldn", "Connect to %u.%u.%u.%u -> 0x%x", host >> 24, host >> 16 & 255, host >> 8 & 255,
+           host & 255, rc);
+    return rc;
 }
 
 /** @brief ConnectPrivate (303): the LAN protocol has no private networks, so none is found. */
