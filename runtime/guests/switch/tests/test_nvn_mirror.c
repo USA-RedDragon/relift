@@ -200,8 +200,11 @@ static bool have_device(void)
     return up;
 }
 
-/** @brief Runs the program over n words from GPU address src to dst as the layer's replay does around a dispatch. */
-static bool run_copy(replay *r, uint64_t src, uint64_t dst, uint32_t n)
+/**
+ * @brief Runs the program over n words from GPU address src to dst as the layer's replay does around a dispatch;
+ * between the dispatch's recording and the flush that submits it, calls before_flush (unless NULL).
+ */
+static bool run_copy_then(replay *r, uint64_t src, uint64_t dst, uint32_t n, void (*before_flush)(void))
 {
     VkShaderModuleCreateInfo smi = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
                                      .codeSize = sizeof copy_spv,
@@ -233,6 +236,8 @@ static bool run_copy(replay *r, uint64_t src, uint64_t dst, uint32_t n)
         VK(vkCmdDispatch)(g.cb, (n + 63) / 64, 1, 1);
         nvn_vk_barrier(g.cb);
         nvn_mirror_written(dst, 4ull * n);
+        if (before_flush)
+            before_flush();
         ok = nvn_vk_flush(r);
     }
     if (pipe)
@@ -242,6 +247,152 @@ static bool run_copy(replay *r, uint64_t src, uint64_t dst, uint32_t n)
     if (sm)
         VK(vkDestroyShaderModule)(g.dev, sm, NULL);
     return ok;
+}
+
+/** @brief Runs the program over n words from GPU address src to dst as the layer's replay does around a dispatch. */
+static bool run_copy(replay *r, uint64_t src, uint64_t dst, uint32_t n) { return run_copy_then(r, src, dst, n, NULL); }
+
+/** @brief The guest byte a racing CPU write stores to (race_write), and whether the write faulted (it must not). */
+static uint64_t g_race_at;
+static bool g_race_faulted;
+static uint32_t g_race_calls;
+
+/** @brief A guest CPU write of 0x77 to g_race_at through the tracker (it faults into the hook like guest code), once. */
+static void race_write(void)
+{
+    if (g_race_calls++)
+        return;
+    g_race_faulted = t_write(g_race_at, 0x77).faulted;
+}
+
+/** @brief Notes every mirror as written, as a dispatch that stores through built addresses without marks does. */
+static void note_all(void) { nvn_mirror_written_all(); }
+
+/** @brief note_all, then the racing write: after the dispatch is recorded, before its submit. */
+static void note_all_race(void)
+{
+    note_all();
+    race_write();
+}
+
+/** @brief The readback merge counts gained since *base (merged, both, kept), and *base moved on. */
+static void merge_gain(uint64_t base[3], uint64_t out[3])
+{
+    uint64_t now[3], shadow;
+    nvn_mirror_merge_stats(&now[0], &now[1], &now[2], &shadow);
+    for (int i = 0; i < 3; i++) {
+        out[i] = now[i] - base[i];
+        base[i] = now[i];
+    }
+}
+
+/**
+ * A guest CPU write that lands on a page after the batch that writes the page on the device was recorded is kept by
+ * the readback, and the device's bytes elsewhere on the page arrive: written after the readback was recorded (a
+ * replay behind the guest), after the dispatch but before the submit on a page uploaded again after a CPU write (its
+ * shadow is the base), and on the very bytes the device writes (the guest's kept, counted). A page with no base keeps
+ * the guest's bytes whole and is counted. Without a CPU write the readback lands as before.
+ */
+TEST(nvn_mirror_readback_keeps_a_guest_cpu_write_made_after_the_batch_was_recorded)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up) {
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + 16 * hp - 1) / (16 * hp) * (16 * hp);
+    uint64_t size = 64 * hp, pool = heap + 0x100;
+    uint8_t *m = t_mem();
+    uint32_t n = 64;
+    for (uint32_t i = 0; i < n; i++)
+        rl_st32(m, at + 4ull * i, 100 + i);
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    uint64_t base[3] = { 0 }, gain[3];
+    merge_gain(base, gain);
+    /* Plain: the device's words arrive on page 8, nothing is merged or kept. */
+    uint64_t p8 = at + 8 * hp;
+    CHECK(run_copy(&r, gpu, gpu + 8 * hp, n));
+    CHECK_EQ(rl_ld32(m, p8 + 4 * 5), 106u);
+    merge_gain(base, gain);
+    CHECK_EQ(gain[0] + gain[1] + gain[2], 0u);
+    /* After the readback was recorded (the readback lands with the write already made), every mirror read back: byte
+     * 0x800 of page 8 is the guest's, the device's new words arrive beside it. */
+    for (uint32_t i = 0; i < n; i++)
+        rl_st32(m, at + 4ull * i, 200 + i);
+    g_race_at = p8 + 0x800;
+    g_race_calls = 0;
+    nvn_mirror_apply_hook(race_write);
+    CHECK(run_copy_then(&r, gpu, gpu + 8 * hp, n, note_all));
+    nvn_mirror_apply_hook(NULL);
+    CHECK(g_race_calls >= 1 && !g_race_faulted);
+    CHECK_EQ(m[p8 + 0x800], 0x77u);
+    CHECK_EQ(rl_ld32(m, p8 + 4 * 5), 206u);
+    CHECK_EQ(rl_ld32(m, p8 + 4 * (n - 1)), 200u + n);
+    merge_gain(base, gain);
+    CHECK_EQ(gain[0], 1u);
+    CHECK_EQ(gain[1], 0u);
+    CHECK_EQ(gain[2], 0u);
+    /* The next batch takes the guest's byte to the device: copied from page 8 to page 9, it arrives there. */
+    CHECK(run_copy(&r, gpu + 8 * hp + 0x800, gpu + 9 * hp, 1));
+    CHECK_EQ(m[at + 9 * hp], 0x78u);
+    merge_gain(base, gain);
+    /* On the very bytes the device writes: the guest's byte is kept and counted as written by both. */
+    for (uint32_t i = 0; i < n; i++)
+        rl_st32(m, at + 4ull * i, 300 + i);
+    g_race_at = p8 + 4 * 7;
+    g_race_calls = 0;
+    nvn_mirror_apply_hook(race_write);
+    CHECK(run_copy(&r, gpu, gpu + 8 * hp, n));
+    nvn_mirror_apply_hook(NULL);
+    CHECK_EQ(m[p8 + 4 * 7], 0x77u);
+    CHECK_EQ(rl_ld32(m, p8 + 4 * 6), 307u);
+    CHECK_EQ(rl_ld32(m, p8 + 4 * 8), 309u);
+    merge_gain(base, gain);
+    CHECK_EQ(gain[0], 1u);
+    CHECK(gain[1] >= 1u);
+    CHECK_EQ(gain[2], 0u);
+    /* After the dispatch but before its submit, on page 8 (uploaded again after CPU writes: it has a shadow): merged
+     * by byte against the shadow. */
+    for (uint32_t i = 0; i < n; i++)
+        rl_st32(m, at + 4ull * i, 400 + i);
+    g_race_at = p8 + 0x900;
+    g_race_calls = 0;
+    CHECK(run_copy_then(&r, gpu, gpu + 8 * hp, n, note_all_race));
+    CHECK(!g_race_faulted);
+    CHECK_EQ(m[p8 + 0x900], 0x77u);
+    CHECK_EQ(m[p8 + 0x800], 0x77u);
+    CHECK_EQ(rl_ld32(m, p8 + 4 * 5), 406u);
+    merge_gain(base, gain);
+    CHECK_EQ(gain[0], 1u);
+    CHECK_EQ(gain[2], 0u);
+    /* The same on page 40, which only its first upload ever copied (no shadow): no base, so the guest's page is kept
+     * whole and counted; the device's words on it are dropped. */
+    uint64_t p40 = at + 40 * hp;
+    g_race_at = p40 + 0x800;
+    g_race_calls = 0;
+    CHECK(run_copy_then(&r, gpu, gpu + 40 * hp, n, race_write));
+    CHECK_EQ(m[p40 + 0x800], 0x77u);
+    CHECK_EQ(rl_ld32(m, p40 + 4 * 5), 0u);
+    merge_gain(base, gain);
+    CHECK_EQ(gain[0], 0u);
+    CHECK_EQ(gain[2], 1u);
+    /* The page went to the device with the guest's byte; a dispatch with no CPU write lands whole again. */
+    CHECK(run_copy(&r, gpu, gpu + 40 * hp, n));
+    CHECK_EQ(rl_ld32(m, p40 + 4 * 5), 406u);
+    CHECK_EQ(m[p40 + 0x800], 0x77u);
+    merge_gain(base, gain);
+    CHECK_EQ(gain[0] + gain[2], 0u);
+    rl_settings_set("nvn.memory", "auto");
 }
 
 TEST(nvn_mirror_carries_cpu_writes_to_the_gpu_and_gpu_writes_to_the_cpu)
@@ -430,9 +581,9 @@ static void *hold_lock_main(void *arg)
 }
 
 /**
- * @brief Submits a batch (its submit records the readback, and waits for it as a batch that copies mirrors back does) whose readback brings the mirror's bytes over stale guest bytes, starts a lock holder, and
+ * @brief Submits a batch (its submit records the readback, and waits for it as a batch that copies mirrors back does) whose readback brings bytes the device wrote to guest memory, starts a lock holder, and
  * lets nvn_vk_sync_retire wait for the batch. Returns 0 when it returned with the readback applied (the guest bytes
- * are the mirror's again) and with the holder still holding (poll) or already done (no poll); a step number when not.
+ * are the device's) and with the holder still holding (poll) or already done (no poll); a step number when not.
  */
 static int sync_retire_check(uint32_t hold_ms, bool poll)
 {
@@ -460,8 +611,14 @@ static int sync_retire_check(uint32_t hold_ms, bool poll)
     if (!nvn_mirror_sync(&r, false) || !nvn_vk_begin(&r))
         rc = 2;
     if (!rc) {
-        /* The mirror holds zeros; the guest's copy goes stale, and only the readback brings the zeros back. */
-        memset(bytes, 0xAA, 0x100);
+        /* The device writes the bytes; only the readback brings them to the guest. */
+        void *buf = NULL;
+        uint64_t off = 0;
+        if (!nvn_guest_buffer(at + 8 * hp, 0x100, &buf, &off))
+            rc = 3;
+        else
+            VK(vkCmdFillBuffer)(g.cb, (VkBuffer)buf, off, 0x100, 0xaaaaaaaau);
+        nvn_vk_barrier(g.cb);
         nvn_mirror_written(gpu + 8 * hp, 0x100);
     }
     uint64_t seq = nvn_vk_submitted() + 1;
@@ -479,7 +636,7 @@ static int sync_retire_check(uint32_t hold_ms, bool poll)
         rc = 5;
     else if (nvn_vk_finished() < seq)
         rc = 6;
-    else if (bytes[0] != 0 || bytes[0xff] != 0)
+    else if (bytes[0] != 0xaa || bytes[0xff] != 0xaa)
         rc = 7;
     else if (poll && h.released)
         rc = 8;

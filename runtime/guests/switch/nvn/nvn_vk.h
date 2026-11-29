@@ -1083,8 +1083,19 @@ bool nvn_mirror_readback_pending(void);
  * batch completes: the copied segments, and every mirror while a page bitmap is on its way back.
  */
 void nvn_mirror_batch_writes(void (*note)(uint64_t guest, uint64_t size));
-/** @brief Records copies of the next slice of the noted bytes into cb; they land in guest memory at nvn_mirror_apply_readback. */
+/**
+ * @brief Records copies of the next slice of the noted bytes into cb; they land in guest memory at
+ * nvn_mirror_apply_readback, except over guest CPU writes made since the bytes were last uploaded (nvn_mirror.c).
+ */
 bool nvn_mirror_record_readback(VkCommandBuffer cb);
+/**
+ * @brief The readback pieces the guest also wrote, so far: merged byte by byte (the guest's changed bytes kept), the
+ * bytes both the guest and the device changed (the guest's kept), the pieces kept whole for want of a base (the
+ * device's bytes dropped); and the bytes of the mirrors' shadows.
+ */
+void nvn_mirror_merge_stats(uint64_t *merged, uint64_t *both, uint64_t *kept, uint64_t *shadow_bytes);
+/** @brief A function nvn_mirror_apply_readback calls before it lands any byte (NULL: none), for tests. */
+void nvn_mirror_apply_hook(void (*fn)(void));
 /** @brief After the batch completed: writes the readback slice into guest memory, the pages that differ only. */
 void nvn_mirror_apply_readback(void);
 /** @brief Forgets the noted bytes (the device failed). */

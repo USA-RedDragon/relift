@@ -761,6 +761,23 @@ bool nvn_track_any(uint64_t addr, uint64_t size)
     return false;
 }
 
+uint64_t nvn_track_stamp(void) { return __atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE); }
+
+bool nvn_track_cpu_since(uint64_t addr, uint64_t size, uint64_t stamp)
+{
+    if (!g_ready || !hos.vm.host_page || !size)
+        return false;
+    uint64_t hp = hos.vm.host_page;
+    for (uint64_t p = addr / hp, end = (addr + size + hp - 1) / hp; p < end; p++) {
+        if (p / CHUNK_PAGES >= g_nchunks)
+            return false;
+        chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
+        if (ck && __atomic_load_n(&ck->cstamp[p % CHUNK_PAGES], __ATOMIC_ACQUIRE) > stamp)
+            return true;
+    }
+    return false;
+}
+
 bool nvn_track_page_dirty(uint64_t addr)
 {
     if (!g_ready || !hos.vm.host_page)

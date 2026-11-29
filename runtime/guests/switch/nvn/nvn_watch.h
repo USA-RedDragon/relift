@@ -119,6 +119,13 @@ void nvn_track_dirty_all(uint64_t addr, uint64_t size);
 uint64_t nvn_track_epoch(void);
 /** @brief Whether the tracked page holding addr is dirty: written since the collector last took it. */
 bool nvn_track_page_dirty(uint64_t addr);
+/** @brief The write stamp now: a CPU write to a tracked page from here on gives the page a later CPU stamp. */
+uint64_t nvn_track_stamp(void);
+/**
+ * @brief Whether the CPU wrote a host page that [addr, addr + size) touches after stamp (nvn_track_stamp): a fault, a
+ * release or a write of the layer's own through nvn_track_write, not GPU writes nvn_watch_touch records.
+ */
+bool nvn_track_cpu_since(uint64_t addr, uint64_t size, uint64_t stamp);
 /**
  * @brief Calls run for each run of dirty tracked pages (guest address and size on host page boundaries; fresh when
  * none of its pages was ever collected), after clearing their dirty marks and arming them, so a write after the call
