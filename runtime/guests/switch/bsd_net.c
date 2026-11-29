@@ -34,7 +34,8 @@
 #define TYPE_FLAGS 0x20000000u
 #define TYPE_EVENTFD 100
 
-#define FD_NONBLOCK 0x4
+/** @brief fcntl's O_NONBLOCK as the console numbers it (Linux's 0x800, not FreeBSD's 4). */
+#define FD_NONBLOCK 0x800
 #define EFD_SEMAPHORE 0x1
 #define EFD_NONBLOCK 0x4
 

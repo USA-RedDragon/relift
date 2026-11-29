@@ -135,7 +135,10 @@ static tc_res poll1(fx f, int32_t fd, uint16_t events, int32_t timeout, uint16_t
 }
 
 #define LOOPBACK 0x7f000001u
+/** @brief eventfd's EFD_NONBLOCK. */
 #define NONBLOCK 4
+/** @brief fcntl's O_NONBLOCK on the console, the Linux value. */
+#define O_NONBLOCK_FL 0x800
 
 TEST(bsd_registers_with_either_command)
 {
@@ -211,8 +214,12 @@ TEST(bsd_stream_sockets_talk_over_loopback)
     tc_req q = tc_new(CMD_FCNTL);
     tc_put32(&q, (uint32_t)l);
     tc_put32(&q, 4);
-    tc_put32(&q, NONBLOCK);
+    tc_put32(&q, O_NONBLOCK_FL);
     call(f, q);
+    r = op_fd(f, CMD_FCNTL, l, 3);
+    CHECK(ret_of(&r) & O_NONBLOCK_FL);
+    if (!(ret_of(&r) & O_NONBLOCK_FL))
+        return;
     q = tc_new(CMD_ACCEPT);
     tc_put32(&q, (uint32_t)l);
     q.nb = 1;
