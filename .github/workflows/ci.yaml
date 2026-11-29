@@ -441,6 +441,15 @@ jobs:
       - name: Install gdb
         run: scripts/ci/apt-install.sh gdb gdb-multiarch
 
+      - name: Restore the zig archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/zig-x86_64-linux-*.tar.xz
+          key: zig-${{ hashFiles('scripts/ci/lib.sh') }}
+
+      - name: Install the pinned zig for the arm64 Linux program the gdb step builds
+        run: scripts/ci/install-zig.sh
+
       - name: Import, build and run the cases of runtime/guests/gb/devtests/ci_cases.toml, then stop one with gdb
         run: scripts/ci/gb-corpus.sh
 
