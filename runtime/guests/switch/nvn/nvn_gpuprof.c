@@ -225,6 +225,17 @@ uint64_t nvn_gpuprof_batches_at(const char *site)
     return 0;
 }
 
+bool nvn_gpuprof_wait_count(const char *site, double *ns, uint64_t *count)
+{
+    for (uint32_t i = 0; i < gp.nwaits; i++)
+        if (!strcmp(gp.waits[i].site, site)) {
+            *ns = gp.waits[i].ns;
+            *count = gp.waits[i].count;
+            return true;
+        }
+    return false;
+}
+
 void nvn_gpuprof_waited(int64_t start_ns, int64_t end_ns)
 {
     if (gp.on <= 0)
@@ -235,10 +246,13 @@ void nvn_gpuprof_waited(int64_t start_ns, int64_t end_ns)
     while (i < gp.nwaits && strcmp(gp.waits[i].site, site))
         i++;
     if (i == gp.nwaits) {
-        if (gp.nwaits == 32)
+        if (gp.nwaits == 32) {
             i = 31;
-        else
-            gp.waits[gp.nwaits++].site = site;
+        } else {
+            gp.waits[gp.nwaits].site = site;
+            gp.waits[gp.nwaits].ns = 0;
+            gp.waits[gp.nwaits++].count = 0;
+        }
     }
     gp.waits[i].ns += (double)(end_ns - start_ns);
     gp.waits[i].count++;

@@ -2077,3 +2077,30 @@ TEST(nvn_a_finalized_mirrored_pool_keeps_its_device_range_and_takes_gpu_writes_t
     nvn_mirror_keep_force(-1);
     rl_settings_set("nvn.memory", "auto");
 }
+
+TEST(nvn_gpuprof_a_new_wait_site_after_a_report_starts_its_count_at_zero)
+{
+    t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    CHECK_EQ(rl_settings_set("gpu.profile", "true"), RL_SETTING_OK);
+    nvn_gpuprof_reset();
+    CHECK(nvn_gpuprof_on());
+    nvn_wait_site = "site a";
+    for (int i = 0; i < 5; i++)
+        nvn_gpuprof_waited(0, 1000);
+    nvn_gpuprof_report(1.0);
+    /* after the report a different site takes the first slot: it must not inherit site a's five */
+    nvn_wait_site = "site b";
+    nvn_gpuprof_waited(0, 1000);
+    double ns = 0;
+    uint64_t count = 0;
+    CHECK(nvn_gpuprof_wait_count("site b", &ns, &count));
+    CHECK_EQ(count, 1u);
+    CHECK(fabs(ns - 1000.0) < 1e-6);
+    nvn_wait_site = NULL;
+    rl_settings_set("gpu.profile", "false");
+    nvn_gpuprof_reset();
+}
