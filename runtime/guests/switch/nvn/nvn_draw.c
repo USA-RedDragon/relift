@@ -3003,27 +3003,26 @@ bool nvn_compute_shared_words(const uint8_t *mem, uint64_t ctl, uint32_t limit, 
 }
 
 /**
- * @brief The memory report's bindings of a compute dispatch: its storage buffers, uniform buffers and the pool spans its
- * programs reach through bases in c[0] (those that are storage buffers of the dispatch are not counted twice).
+ * @brief The memory report's bindings of a compute dispatch: every compute base in c[0] (the table the program reads
+ * its buffers through) bound from its address to its pool's end, then the dispatch's storage and uniform buffers
+ * that no base already names.
  */
-static void memrep_compute(const nvn_gfx *st, const module *m, const uint8_t *c0, uint32_t nubo, uint32_t nssbo,
-                           uint32_t storage_at)
+static void memrep_compute(const nvn_gfx *st, const module *m, const uint8_t *c0, uint32_t nubo, uint32_t nssbo)
 {
     uint32_t use = memrep_use(m);
     rl_gpumem_command();
-    for (uint32_t i = 0; i < nssbo; i++)
-        if (st->storage[i].addr)
+    for (uint32_t j = 0; j < m->ncbase; j++)
+        nvn_memrep_bind(rl_ld64(c0, m->cbase[j]), UINT64_MAX, use);
+    for (uint32_t i = 0; i < nssbo; i++) {
+        bool named = false;
+        for (uint32_t j = 0; j < m->ncbase; j++)
+            named = named || rl_ld64(c0, m->cbase[j]) == st->storage[i].addr;
+        if (st->storage[i].addr && !named)
             nvn_memrep_bind(st->storage[i].addr, (uint32_t)st->storage[i].size, use);
+    }
     for (uint32_t i = 0; i < nubo; i++)
         if (st->ubo[NVN_STAGE_COMPUTE][i].addr)
             nvn_memrep_bind(st->ubo[NVN_STAGE_COMPUTE][i].addr, st->ubo[NVN_STAGE_COMPUTE][i].size, RL_GPUMEM_LOAD);
-    for (uint32_t j = 0; j < m->ncbase; j++) {
-        uint32_t off = m->cbase[j];
-        if (nssbo && off >= storage_at && off < storage_at + 16 * nssbo && (off - storage_at) % 16 == 0)
-            continue;
-        /* A base is bound from its address to its pool's end: the program may reach any byte after it. */
-        nvn_memrep_bind(rl_ld64(c0, off), UINT64_MAX, use);
-    }
     memrep_anywhere(m);
 }
 
@@ -3150,7 +3149,7 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
                                    m->stores_guest);
     }
     if (rl_gpumem_on())
-        memrep_compute(st, m, c0, nubo, nssbo, end - 8 * (ntex + nimg) - 16 * nssbo);
+        memrep_compute(st, m, c0, nubo, nssbo);
     int rc = RL_OK;
     for (uint32_t i = 0; i < nssbo && rc == RL_OK; i++)
         if (st->storage[i].addr)
@@ -3302,7 +3301,7 @@ int nvn_cuda_dispatch(replay *r, const char *key, const uint8_t *params, uint32_
                                    m->stores_guest);
     }
     if (rl_gpumem_on())
-        memrep_compute(r->st, m, c0, 0, 0, 0);
+        memrep_compute(r->st, m, c0, 0, 0);
     int rc = m->register_handles ? nvn_texset_sync_registered(r) : RL_OK;
     if (rc != RL_OK)
         return rc;
