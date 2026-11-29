@@ -148,3 +148,18 @@ TEST(gpumem_a_store_through_built_addresses_is_host_time_with_a_host_pool)
     rl_gpumem_report(1, take, &m);
     CHECK(has(&m, "host memory with stores or atomics 2.00 ms, host memory loads only 1.00 ms"));
 }
+
+TEST(gpumem_a_pool_bound_twice_in_one_command_reads_once_and_sums_its_bytes)
+{
+    start();
+    /* One command binds the pool in two slots (4 KiB and 8 KiB loads): one read, 12 KiB bound. */
+    rl_gpumem_command();
+    rl_gpumem_bind(9, "pool Y", RL_GPUMEM_HOST, 1 << 20, 4096, RL_GPUMEM_LOAD);
+    rl_gpumem_bind(9, "pool Y", RL_GPUMEM_HOST, 1 << 20, 8192, RL_GPUMEM_LOAD);
+    rl_gpumem_time("cs y", rl_gpumem_mark("cs y"), 1e6);
+    lines l = { .n = 0 };
+    rl_gpumem_report(1, take, &l);
+    CHECK(has(&l, "pool Y (host): GPU reads 1.0 (12.0 KiB bound), GPU writes 0.0 (0 B bound)"));
+    /* The interval's own line merges the two slots too, capped by the pool's size. */
+    CHECK(has(&l, "pool Y (host, 1.0 MiB): 12.0 KiB bound, load"));
+}
