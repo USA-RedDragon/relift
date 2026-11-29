@@ -153,8 +153,11 @@ void nvn_untile_release(uint32_t slot)
     }
     U.ndead[U.cur] = 0;
     for (uint32_t i = 0; i < U.ndead_bufs[U.cur]; i++) {
-        VK(vkDestroyBuffer)(g.dev, U.dead_bufs[U.cur][i].buf, NULL);
-        VK(vkFreeMemory)(g.dev, U.dead_bufs[U.cur][i].mem, NULL);
+        packed_buf b = U.dead_bufs[U.cur][i];
+        if (nvn_vk_staging_release(b.buf, b.mem))
+            continue;
+        VK(vkDestroyBuffer)(g.dev, b.buf, NULL);
+        VK(vkFreeMemory)(g.dev, b.mem, NULL);
     }
     U.ndead_bufs[U.cur] = 0;
     for (uint32_t i = 0; i < U.narenas[U.cur]; i++) {

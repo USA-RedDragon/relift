@@ -906,7 +906,19 @@ bool nvn_vk_staging_new(staging *s, uint64_t size);
 bool nvn_vk_readback_new(staging *s, uint64_t size);
 /** @brief A device-local buffer of size bytes with the given usage (storage, index, indirect and transfer ones). */
 bool nvn_vk_gpu_buffer(VkBuffer *buf, VkDeviceMemory *memory, uint64_t size);
+/** @brief Frees s once the device is done with it: a pooled buffer goes back to the staging pool for reuse. */
 void nvn_vk_staging_free(staging *s);
+/**
+ * @brief Gives the staging buffer whose memory is memory back to the staging pool, for a holder that kept only its
+ * handles (the device is done with it); false when it is not pooled, and the caller frees it.
+ */
+bool nvn_vk_staging_release(VkBuffer buf, VkDeviceMemory memory);
+/** @brief The staging pool's counts: buffers made, handed out again and freed over budget, and what it holds now. */
+typedef struct nvn_vk_pool_stats {
+    uint64_t made, reused, freed, idle_bytes;
+    uint32_t buffers;
+} nvn_vk_pool_stats;
+void nvn_vk_pool_stats_get(nvn_vk_pool_stats *out);
 void nvn_vk_barrier(VkCommandBuffer cb);
 /**
  * @brief vkCmdFillBuffer(cb, buf, off, size, value) with size a byte count (never VK_WHOLE_SIZE) that every driver
