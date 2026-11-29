@@ -1782,31 +1782,21 @@ static void keys_save(void)
     if (copy)
         memcpy(copy, P.fresh, (size_t)count * sizeof *copy);
     pthread_mutex_unlock(&P.lock);
-    char path[1100], tmp[1120];
+    char path[1100], tmp[1160];
     if (!copy || !keys_path(path, sizeof path)) {
         free(copy);
         return;
     }
-    snprintf(tmp, sizeof tmp, "%s.tmp", path);
     uint8_t head[KEYS_HEAD];
     memset(head, 0, sizeof head);
     memcpy(head, KEYS_MAGIC, 8);
     memcpy(head + 8, P.identity, sizeof P.identity);
     le32w(head + 8 + CACHE_IDENTITY, (uint32_t)sizeof(nvn_pipe_rec));
     le32w(head + 12 + CACHE_IDENTITY, count);
-    FILE *f = fopen(tmp, "wb");
+    FILE *f = rl_file_save_begin(path, tmp, sizeof tmp);
     bool ok = f && fwrite(head, 1, sizeof head, f) == sizeof head && fwrite(copy, sizeof *copy, count, f) == count;
-    if (f && fclose(f) != 0)
-        ok = false;
+    rl_file_save_end(f, tmp, path, ok);
     free(copy);
-    if (ok) {
-#if defined(_WIN32)
-        remove(path);
-#endif
-        ok = rename(tmp, path) == 0;
-    }
-    if (!ok)
-        remove(tmp);
 }
 
 static void save_locked(void);
@@ -1841,12 +1831,11 @@ static void save_locked(void)
         free(buf);
         return;
     }
-    char path[1100], tmp[1120];
+    char path[1100], tmp[1160];
     if (!cache_path(path, sizeof path)) {
         free(buf);
         return;
     }
-    snprintf(tmp, sizeof tmp, "%s.tmp", path);
     uint8_t head[CACHE_HEAD];
     memset(head, 0, sizeof head);
     memcpy(head, CACHE_MAGIC, 8);
@@ -1854,20 +1843,12 @@ static void save_locked(void)
     memcpy(head + 8 + 64, P.identity, sizeof P.identity);
     for (int i = 0; i < 8; i++)
         head[8 + 64 + sizeof P.identity + i] = (uint8_t)((uint64_t)n >> (8 * i));
-    FILE *f = fopen(tmp, "wb");
+    FILE *f = rl_file_save_begin(path, tmp, sizeof tmp);
     bool ok = f && fwrite(head, 1, sizeof head, f) == sizeof head && fwrite(buf, 1, n, f) == n;
-    if (f && fclose(f) != 0)
-        ok = false;
+    ok = rl_file_save_end(f, tmp, path, ok);
     free(buf);
-    if (ok) {
-#if defined(_WIN32)
-        remove(path);
-#endif
-        ok = rename(tmp, path) == 0;
-    }
     if (!ok) {
         rl_log(RL_LOG_ERROR, "nvn", "cannot write the pipeline cache %s: %s", path, strerror(errno));
-        remove(tmp);
     } else {
         P.loaded = n;
         rl_log(RL_LOG_INFO, "nvn", "wrote the pipeline cache: %.1f MiB", n / 1048576.0);

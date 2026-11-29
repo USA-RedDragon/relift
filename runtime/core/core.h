@@ -20,6 +20,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 /** @brief Marks a function that logs with printf-style arguments. */
 #define RL_PRINTF(f, a) __attribute__((format(printf, f, a)))
@@ -858,5 +859,16 @@ bool rl_ports_script_in_use(void);
 RL_RUNTIME_API uint8_t *rl_mem_base(void);
 /** @brief Sets the guest memory base (the guest layer calls this after it reserves the space). */
 RL_RUNTIME_API void rl_set_mem_base(uint8_t *base);
+
+/**
+ * @brief Starts replacing the file at path: opens a temporary beside it whose name no other writer (thread or
+ * process) uses, and puts that name in tmp. NULL when it cannot be opened.
+ */
+RL_RUNTIME_API FILE *rl_file_save_begin(const char *path, char *tmp, size_t n);
+/**
+ * @brief Ends a replacement: with ok, syncs and closes f and renames tmp over path; otherwise, or when any of that
+ * fails, removes tmp and leaves path as it was. True when path now holds the new file.
+ */
+RL_RUNTIME_API bool rl_file_save_end(FILE *f, const char *tmp, const char *path, bool ok);
 
 #endif

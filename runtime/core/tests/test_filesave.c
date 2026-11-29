@@ -1,0 +1,106 @@
+/**
+ * @file test_filesave.c
+ * @brief Whole-file replacement by two processes on one path at once: every
+ * save of both succeeds, and the file always holds one writer's whole file.
+ */
+#include "runner.h"
+
+#include "core.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#if !defined(_WIN32)
+#include <sys/wait.h>
+#include <unistd.h>
+
+enum { SAVE_SIZE = 256 * 1024, SAVES = 200 };
+
+/** @brief Saves SAVES files of SAVE_SIZE bytes of fill to path; the count of saves that failed. */
+static int save_many(const char *path, int fill)
+{
+    static unsigned char buf[SAVE_SIZE];
+    memset(buf, fill, sizeof buf);
+    int failed = 0;
+    for (int i = 0; i < SAVES; i++) {
+        char tmp[512];
+        FILE *f = rl_file_save_begin(path, tmp, sizeof tmp);
+        bool ok = f && fwrite(buf, 1, sizeof buf, f) == sizeof buf;
+        if (!rl_file_save_end(f, tmp, path, ok))
+            failed++;
+    }
+    return failed;
+}
+
+/** @brief True when path holds SAVE_SIZE bytes that are all 'a' or all 'b'. */
+static bool whole(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return false;
+    static unsigned char buf[SAVE_SIZE + 1];
+    size_t n = fread(buf, 1, sizeof buf, f);
+    fclose(f);
+    if (n != SAVE_SIZE || (buf[0] != 'a' && buf[0] != 'b'))
+        return false;
+    for (size_t i = 1; i < n; i++)
+        if (buf[i] != buf[0])
+            return false;
+    return true;
+}
+
+TEST(two_processes_replacing_one_file_both_succeed_and_never_tear_it)
+{
+    char dir[] = "filesave_test_XXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    char path[256];
+    snprintf(path, sizeof path, "%s/cache.bin", dir);
+    pid_t kids[2];
+    for (int k = 0; k < 2; k++) {
+        kids[k] = fork();
+        if (kids[k] == 0)
+            _exit(save_many(path, k ? 'b' : 'a') ? 1 : 0);
+    }
+    int torn = 0;
+    for (int i = 0; i < 400; i++)
+        if (access(path, F_OK) == 0 && !whole(path))
+            torn++;
+    for (int k = 0; k < 2; k++) {
+        int st = 0;
+        CHECK_EQ(waitpid(kids[k], &st, 0), kids[k]);
+        CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+    }
+    CHECK_EQ(torn, 0);
+    CHECK(whole(path));
+    remove(path);
+    CHECK_EQ(rmdir(dir), 0);
+}
+
+TEST(a_failed_save_leaves_the_old_file_and_no_temporary)
+{
+    char dir[] = "filesave_fail_XXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    char path[256], tmp[512];
+    snprintf(path, sizeof path, "%s/f.bin", dir);
+    FILE *f = rl_file_save_begin(path, tmp, sizeof tmp);
+    CHECK(f != NULL);
+    fputs("old", f);
+    CHECK(rl_file_save_end(f, tmp, path, true));
+    f = rl_file_save_begin(path, tmp, sizeof tmp);
+    CHECK(f != NULL);
+    fputs("new, half written", f);
+    CHECK(!rl_file_save_end(f, tmp, path, false));
+    CHECK(access(tmp, F_OK) != 0);
+    char got[8] = { 0 };
+    f = fopen(path, "rb");
+    CHECK(f != NULL);
+    if (f) {
+        CHECK_EQ(fread(got, 1, sizeof got, f), 3u);
+        fclose(f);
+    }
+    CHECK(!strcmp(got, "old"));
+    remove(path);
+    CHECK_EQ(rmdir(dir), 0);
+}
+#endif

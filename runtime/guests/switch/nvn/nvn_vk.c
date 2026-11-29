@@ -1379,10 +1379,10 @@ static void write_caps(void)
         p13.pNext = &mp;
     VK(vkGetPhysicalDeviceFeatures2)(g.phys, &f2);
     VK(vkGetPhysicalDeviceProperties2)(g.phys, &p2);
-    char path[1024];
+    char path[1024], tmp[1100];
     snprintf(path, sizeof path, "%s/device.json", nvn_shader_dir());
     nvn_mkdirs(nvn_shader_dir());
-    FILE *f = fopen(path, "w");
+    FILE *f = rl_file_save_begin(path, tmp, sizeof tmp);
     if (!f) {
         free(ext);
         rl_log(RL_LOG_ERROR, "nvn", "cannot write %s", path);
@@ -1488,7 +1488,8 @@ static void write_caps(void)
                 "\"maxMeshOutputVertices\": %u, \"maxMeshOutputPrimitives\": %u }",
                 mp.w[4], mp.w[8], mp.w[15], mp.w[19], mp.w[24], mp.w[25]);
     fprintf(f, "\n   }\n  }\n },\n \"source\": \"relift runtime, %s\"\n}\n", g.name);
-    fclose(f);
+    if (!rl_file_save_end(f, tmp, path, true))
+        rl_log(RL_LOG_ERROR, "nvn", "cannot write %s", path);
     free(ext);
 }
 
