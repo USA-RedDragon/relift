@@ -5,6 +5,8 @@
  */
 #include "t.h"
 
+#include <relift/settings.h>
+
 #include <fcntl.h>
 #include <signal.h>
 #include <stdlib.h>
@@ -56,6 +58,8 @@ static struct {
     uint64_t m1, m2;
     uint32_t handles[4];
     int has[4];
+    /** @brief The writable and readable ends of the event thread 3 signals and thread 4 waits for. */
+    uint32_t ev_w, ev_r;
 } S;
 
 /** @brief Thread 0 of a test: takes m1, then (when m2 is set) waits for thread 1 to hold m2 and takes m2. */
@@ -81,6 +85,40 @@ static uint64_t worker_b(rl_ctx *c, uint8_t *mem)
     }
     mutex_lock(c, S.m1, S.handles[1]);
     mutex_unlock(c, S.m1, S.handles[1]);
+    return RL_OK;
+}
+
+/** @brief Thread 2: takes m1, then sits in a long timed sleep holding it. */
+static uint64_t worker_hold(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    mutex_lock(c, S.m1, S.handles[2]);
+    __atomic_store_n(&S.has[2], 1, __ATOMIC_SEQ_CST);
+    svc_c(c, SVC_SLEEP_THREAD, 600000000000ull, 0, 0, 0);
+    return RL_OK;
+}
+
+/** @brief Thread 3: signals the event every 50 ms until S.has[3] is set. */
+static uint64_t worker_wake(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    while (!__atomic_load_n(&S.has[3], __ATOMIC_SEQ_CST)) {
+        svc_c(c, SVC_SLEEP_THREAD, 50000000, 0, 0, 0);
+        svc_c(c, SVC_SIGNAL_EVENT, S.ev_w, 0, 0, 0);
+    }
+    return RL_OK;
+}
+
+/** @brief Thread 4: waits for the event (no timeout), clears it, again: each signal wakes it. */
+static uint64_t worker_pong(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    uint64_t list = S.m1 + 0x40;
+    *word(list) = S.ev_r;
+    while (!__atomic_load_n(&S.has[3], __ATOMIC_SEQ_CST)) {
+        svc_c(c, SVC_WAIT_SYNCHRONIZATION, 0, list, 1, (uint64_t)-1);
+        svc_c(c, SVC_CLEAR_EVENT, S.ev_r, 0, 0, 0);
+    }
     return RL_OK;
 }
 
@@ -111,9 +149,9 @@ static uint64_t g_heap;
 static rl_ctx *setup(void)
 {
     rl_ctx *c = t_boot(NULL);
-    static const uint64_t addrs[] = { 0x8000000, 0x8000100 };
-    static rl_fn const fns[] = { worker_a, worker_b };
-    t_guest_fns(addrs, fns, 2);
+    static const uint64_t addrs[] = { 0x8000000, 0x8000100, 0x8000200, 0x8000300, 0x8000400 };
+    static rl_fn const fns[] = { worker_a, worker_b, worker_hold, worker_wake, worker_pong };
+    t_guest_fns(addrs, fns, 5);
     g_heap = t_heap(c, 0x200000);
     memset(&S, 0, sizeof S);
     S.m1 = g_heap + 0x100;
@@ -160,6 +198,14 @@ static uint32_t self_handle(void)
     hos_handle_add(&hos_current()->obj, &h);
     hos_unlock();
     return h;
+}
+
+static bool has_in(const char *buf, const char *s)
+{
+    if (strstr(buf, s))
+        return true;
+    fprintf(stderr, "  missing \"%s\" in:\n%s", s, buf);
+    return false;
 }
 
 static bool has(const char *s)
@@ -271,5 +317,103 @@ TEST(hang_report_on_sigusr2)
     close(fd);
     unlink(path);
     CHECK(strstr(buf, "hang report: begin (SIGUSR2): 1 guest threads, 0 blocked in svcArbitrateLock") != NULL);
+}
+#endif
+
+#if !defined(_WIN32)
+/** @brief Redirects stderr (the log) into a file until stop_log; returns false when it cannot. */
+static int g_log_fd = -1, g_log_saved = -1;
+static char g_log_path[512];
+
+static bool start_log(void)
+{
+    const char *tmp = getenv("TMPDIR");
+    snprintf(g_log_path, sizeof g_log_path, "%s/relift-hang-XXXXXX", tmp && *tmp ? tmp : "/tmp");
+    g_log_fd = mkstemp(g_log_path);
+    if (g_log_fd < 0)
+        return false;
+    fflush(stderr);
+    g_log_saved = dup(2);
+    dup2(g_log_fd, 2);
+    return true;
+}
+
+/** @brief Restores stderr; the log so far (NUL ended) goes to buf. */
+static void stop_log(char *buf, size_t n)
+{
+    fflush(stderr);
+    ssize_t r = pread(g_log_fd, buf, n - 1, 0);
+    buf[r > 0 ? r : 0] = 0;
+    dup2(g_log_saved, 2);
+    close(g_log_saved);
+    close(g_log_fd);
+    unlink(g_log_path);
+}
+
+static int count_of(const char *buf, const char *what)
+{
+    int k = 0;
+    for (const char *p = buf; (p = strstr(p, what)); p += strlen(what))
+        k++;
+    return k;
+}
+
+/** @brief A holder parked in a timed sleep on m1 and a waiter on it; with wake set a third thread keeps waking. */
+static void stall_setup(rl_ctx *c, bool wake)
+{
+    CHECK_EQ(rl_settings_set("debug.hang_after", "1"), RL_SETTING_OK);
+    uint32_t ha = spawn(c, 0x8000200, 2), hb = spawn(c, 0x8000100, 1);
+    CHECK(ha && hb);
+    CHECK_EQ(t_svc(c, SVC_START_THREAD, ha, 0, 0, 0, 0, 0), 0);
+    T_WAIT_UNTIL(__atomic_load_n(&S.has[2], __ATOMIC_SEQ_CST));
+    CHECK_EQ(t_svc(c, SVC_START_THREAD, hb, 0, 0, 0, 0, 0), 0);
+    T_WAIT_UNTIL(blocked_on(hb, S.m1));
+    if (wake) {
+        CHECK_EQ(t_svc(c, SVC_CREATE_EVENT, 0, 0, 0, 0, 0, 0), 0);
+        S.ev_w = (uint32_t)c->x[1];
+        S.ev_r = (uint32_t)c->x[2];
+        uint32_t hc = spawn(c, 0x8000300, 3), hd = spawn(c, 0x8000400, 0);
+        CHECK(hc && hd);
+        CHECK_EQ(t_svc(c, SVC_START_THREAD, hd, 0, 0, 0, 0, 0), 0);
+        CHECK_EQ(t_svc(c, SVC_START_THREAD, hc, 0, 0, 0, 0, 0), 0);
+    }
+}
+
+/** @brief Gives the core to the other guest threads for ms; a timed-out sleep is no wake the watch counts. */
+static void quiet_for(long ms) { t_sleep((uint64_t)ms * 1000000u); }
+
+TEST(hang_watch_quiet_while_others_wake)
+{
+    rl_ctx *c = setup();
+    CHECK(start_log());
+    stall_setup(c, true);
+    quiet_for(2500);
+    __atomic_store_n(&S.has[3], 1, __ATOMIC_SEQ_CST);
+    char buf[8192];
+    stop_log(buf, sizeof buf);
+    CHECK_EQ(count_of(buf, "hang report: begin"), 0);
+}
+
+TEST(hang_watch_reports_when_nothing_wakes)
+{
+    rl_ctx *c = setup();
+    CHECK(start_log());
+    stall_setup(c, false);
+    quiet_for(2500);
+    char buf[16384] = "";
+    for (int i = 0; i < 40 && !strstr(buf, "hang report: end"); i++) {
+        quiet_for(100);
+        fflush(stderr);
+        ssize_t r = pread(g_log_fd, buf, sizeof buf - 1, 0);
+        buf[r > 0 ? r : 0] = 0;
+    }
+    quiet_for(1500);
+    stop_log(buf, sizeof buf);
+    CHECK_EQ(count_of(buf, "hang report: begin"), 1);
+    char want[200];
+    snprintf(want, sizeof want, "held by thread %llu: sleeping (svcSleepThread)", (unsigned long long)id_of(S.handles[2]));
+    CHECK(has_in(buf, want));
+    snprintf(want, sizeof want, "waits for mutex 0x%llx", (unsigned long long)S.m1);
+    CHECK(has_in(buf, want));
 }
 #endif

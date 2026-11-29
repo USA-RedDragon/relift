@@ -12,13 +12,15 @@
  * on POSIX hosts, their host backtrace (taken by each thread itself in a SIGUSR2 handler).
  *
  * Triggers (POSIX hosts, after rl_hos_run_main): SIGUSR2 to the process, and a stall watch that reports once when a
- * thread has waited for one mutex longer than RELIFT_HANG_AFTER seconds (default 60; 0 turns it off) while no guest
- * thread was woken for as long. The signal
+ * thread has waited for one mutex longer than debug.hang_after seconds (default 60; 0 turns it off; env
+ * RELIFT_HANG_AFTER) while no guest thread was woken for as long. The signal
  * handler only writes to a pipe (and calls the handler it replaced, so the heapsample library still dumps); a report
  * thread does the work. Output goes to the log, every line starting with "hang report: ".
  */
 #include "crash.h"
 #include "hos.h"
+
+#include <relift/settings.h>
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -515,9 +517,7 @@ static const hos_thread *stalled(int64_t limit_ns, int64_t *waited)
 static void *report_main(void *arg)
 {
     (void)arg;
-    const char *e = getenv("RELIFT_HANG_AFTER");
-    int64_t after = (e && *e ? strtoll(e, NULL, 10) : 60) * 1000000000ll;
-    bool watched = after <= 0;
+    bool reported = false;
     uint64_t last_wakes = hos_wakes();
     int64_t quiet_since = mono_ns();
     for (;;) {
@@ -529,8 +529,6 @@ static void *report_main(void *arg)
             hos_hang_report("SIGUSR2", true, NULL, NULL);
             continue;
         }
-        if (watched)
-            continue;
         /* A thread parked on a mutex while others go on is the game's own business, not a hang: report by itself only
          * when no guest thread was woken over the whole limit as well (nothing made progress). */
         uint64_t wakes = hos_wakes();
@@ -539,14 +537,19 @@ static void *report_main(void *arg)
             last_wakes = wakes;
             quiet_since = now;
         }
+        int64_t after = rl_setting_int("debug.hang_after") * 1000000000ll;
+        if (after <= 0)
+            continue;
         int64_t waited = 0;
         const hos_thread *t = stalled(after, &waited);
-        if (t && now - quiet_since > after) {
+        if (!t) {
+            reported = false;
+        } else if (!reported && now - quiet_since > after) {
             char why[128];
             snprintf(why, sizeof why, "a thread has waited for a mutex for %lld s and no guest thread woke for %lld s",
                      (long long)(waited / 1000000000ll), (long long)((now - quiet_since) / 1000000000ll));
             hos_hang_report(why, true, NULL, NULL);
-            watched = true;
+            reported = true;
         }
     }
     return NULL;
