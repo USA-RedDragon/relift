@@ -75,6 +75,16 @@ static int walk(host_regs r, uintptr_t *frames, int max)
     return n;
 }
 
+int rl_crash_walk_context(void *ucontext, uintptr_t *frames, int max)
+{
+    if (max <= 0)
+        return 0;
+    host_regs r = regs_of(ucontext);
+    if (!r.pc)
+        return 0;
+    return walk(r, frames, max);
+}
+
 static const char *sig_name(int sig)
 {
     switch (sig) {

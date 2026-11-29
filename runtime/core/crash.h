@@ -116,7 +116,7 @@ RL_RUNTIME_API void rl_crash_install(void);
 RL_RUNTIME_API void rl_crash_signal(int sig, void *siginfo, void *ucontext);
 
 /** @brief Writes "module+0xoff" or "symbol+0xoff [module]" for a host pc into buf; false when nothing is known. Host-OS part. */
-bool rl_crash_os_symbolize(uintptr_t pc, char *buf, size_t n);
+RL_RUNTIME_API bool rl_crash_os_symbolize(uintptr_t pc, char *buf, size_t n);
 /** @brief Writes n bytes to stderr. Host-OS part. */
 void rl_crash_os_write(const char *s, size_t n);
 /**
@@ -126,6 +126,12 @@ void rl_crash_os_write(const char *s, size_t n);
  * Windows. Host-OS part.
  */
 RL_RUNTIME_API int rl_crash_capture(uintptr_t *frames, int max);
+/**
+ * @brief POSIX hosts: fills frames with the host pc of the interrupted code in ucontext (a signal handler's third
+ * argument) and the return addresses of its frame-pointer chain, innermost first; returns the count (0 when the
+ * context has no pc). Safe in a signal handler.
+ */
+RL_RUNTIME_API int rl_crash_walk_context(void *ucontext, uintptr_t *frames, int max);
 /** @brief Writes a crash report's text somewhere besides stderr; called from the crash handler, so async-signal-safe. */
 typedef void rl_crash_file_fn(const char *text, size_t len);
 /** @brief Sets the crash report's file writer (the stop reports' rl_report_prepare sets one), or NULL for none. */
