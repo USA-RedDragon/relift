@@ -241,8 +241,14 @@ void hos_sync_signal(hos_kobj *o)
     }
 }
 
+/** @brief Wakes of blocked guest threads since boot: the hang watch's sign of progress (hos_wakes). */
+static uint64_t g_wakes;
+
+uint64_t hos_wakes(void) { return __atomic_load_n(&g_wakes, __ATOMIC_RELAXED); }
+
 void hos_wake(hos_thread *t, rl_result r)
 {
+    __atomic_add_fetch(&g_wakes, 1, __ATOMIC_RELAXED);
     t->wait_result = r;
     t->woken = true;
     t->deadline = 0;

@@ -598,6 +598,8 @@ void hos_hang_report(const char *reason, bool host_stacks, hos_hang_out *out, vo
  * it writes one once when a thread has waited for a mutex longer than RELIFT_HANG_AFTER seconds (default 60, 0 off).
  */
 void hos_hang_install(void);
+/** @brief Wakes of blocked guest threads since boot (every svc wait that ends): the hang watch's progress count. */
+uint64_t hos_wakes(void);
 /** @brief Locks the kernel. */
 void hos_lock(void);
 /** @brief Unlocks the kernel. */
