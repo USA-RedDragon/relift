@@ -189,6 +189,19 @@ static rl_result lac_start(rl_ipc_req *r)
     } else {
         rl_log(RL_LOG_WARN, "am", "library applet 0x%x (mode %u) is not implemented; it ends as terminated", a->id,
                a->mode);
+        for (rl_ipc_object *o; (o = am_applet_pop_in(a)) != NULL; rl_ipc_object_unref(o)) {
+            uint8_t b[0x60];
+            uint64_t n = am_storage_size(o);
+            if (n > sizeof b)
+                n = sizeof b;
+            if (!am_storage_read(o, 0, b, n))
+                continue;
+            char hex[2 * sizeof b + 1];
+            for (uint64_t i = 0; i < n; i++)
+                snprintf(hex + 2 * i, 3, "%02x", b[i]);
+            rl_log(RL_LOG_INFO, "am", "  it was given a storage of %llu bytes, first %llu: %s", (unsigned long long)am_storage_size(o),
+                   (unsigned long long)n, hex);
+        }
         am_applet_exit(a, AM_LIBRARY_APPLET_TERMINATED);
     }
     return KR_SUCCESS;
