@@ -4504,7 +4504,7 @@ static bool upload_body(replay *r, vimg *v)
     const nvn_tex_desc *d = &v->d;
     /* A move on the GPU reads the pool after what the device wrote there (the batches run in order, with a barrier
      * before the move), so only the CPU's read of the bytes waits for them; a mirrored pool's bytes are the CPU's. */
-    bool mirrored = nvn_mirror_any();
+    bool mirrored = nvn_mirror_guest(v->storage, d->size);
     if (mirrored && !nvn_vk_reading_guest(v->storage, d->size))
         return false;
     if (nvn_vk_sample_bits(d) != VK_SAMPLE_COUNT_1_BIT)
@@ -4803,7 +4803,7 @@ static bool write_back_body(replay *r, vimg *u)
         /* The move's write range is noted (nvn_untile_move), so a CPU read of the bytes waits for it
          * (nvn_vk_reading_guest) and GPU work recorded later runs after it; only a mirrored pool, whose bytes reach
          * guest memory by a readback at the wait, is waited for now. */
-        bool ok = !nvn_mirror_any() || nvn_vk_flush(r);
+        bool ok = !nvn_mirror_guest(u->storage, d->size) || nvn_vk_flush(r);
         nvn_watch_touch(u->storage, d->size);
         return ok;
     }
@@ -9574,6 +9574,21 @@ static void present_rate(uint64_t total)
                "per present: mirror uploads %.1f KiB in %.2f syncs, read back %.1f KiB (%.1f pages marked), changed %.1f KiB",
                (double)(up - up0) / 1024 / frames, (double)(syncs - syncs0) / frames, (double)(read - read0) / 1024 / frames,
                (double)(marked - marked0) / frames, (double)(down - down0) / 1024 / frames);
+    {
+        uint64_t calls, batches, bytes;
+        static uint64_t calls0, batches0, bytes0;
+        nvn_mirror_all_stats(&calls, &batches, &bytes);
+        if (calls != calls0)
+            rl_log(RL_LOG_INFO, "nvn",
+                   "per present: %.1f draws and dispatches stored through built addresses without page marks: %.1f "
+                   "batches read every mirror back, %.1f KiB",
+                   (double)(calls - calls0) / frames, (double)(batches - batches0) / frames,
+                   (double)(bytes - bytes0) / 1024 / frames);
+        calls0 = calls;
+        batches0 = batches;
+        bytes0 = bytes;
+    }
+    nvn_pool_use_report(frames);
     nvn_capture_stats_report(frames);
     nvn_capture_report(frames);
     nvn_drain_stats_report(frames);
@@ -9835,6 +9850,7 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
                rect[2], rect[3]);
     nvn_frame_presented();
     nvn_ab_present(n + 1);
+    nvn_pool_use_present();
     present_rate(n + 1);
     nvn_snapshot_step(n + 1);
     if (rgb) {

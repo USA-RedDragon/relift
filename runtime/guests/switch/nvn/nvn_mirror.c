@@ -58,10 +58,11 @@ typedef struct upload_chunk {
     uint64_t used;
 } upload_chunk;
 
-/** @brief A byte range of a mirror the device may have written. */
+/** @brief A byte range of a mirror the device may have written; all when noted by nvn_mirror_written_all. */
 typedef struct span {
     mirror *m;
     uint64_t off, len;
+    bool all;
 } span;
 
 /** @brief One copy of a readback buffer fill: the span's bytes at rb. */
@@ -102,6 +103,12 @@ static struct {
     uint64_t stat_marked_pages, stat_read;
     /** @brief Staging chunks made so far (each a host allocation of write-combined memory). */
     uint64_t stat_chunks;
+    /**
+     * @brief The fallback for stores through built addresses without page marks (nvn_mirror_written_all): the batch
+     * being recorded took it, and the calls, the batches that took it and the bytes their readbacks copied so far.
+     */
+    bool all_now;
+    uint64_t stat_all_calls, stat_all_batches, stat_all_read;
     /** @brief Why the last sync failed, for the stop report. */
     char fail[160];
 } mi;
@@ -434,7 +441,7 @@ void nvn_mirror_written(uint64_t gpu, uint64_t size)
             continue;
         uint64_t off = gpu - m->gpu, len = size < m->size - off ? size : m->size - off;
         if (grow((void **)&mi.pending, mi.npending, &mi.cappending, sizeof *mi.pending))
-            mi.pending[mi.npending++] = (span){ m, off, len };
+            mi.pending[mi.npending++] = (span){ m, off, len, false };
         break;
     }
     pthread_mutex_unlock(&mi.lock);
@@ -452,23 +459,10 @@ void nvn_mirror_written_guest(uint64_t guest, uint64_t size)
             continue;
         uint64_t off = guest - m->guest, len = size < m->size - off ? size : m->size - off;
         if (grow((void **)&mi.pending, mi.npending, &mi.cappending, sizeof *mi.pending))
-            mi.pending[mi.npending++] = (span){ m, off, len };
+            mi.pending[mi.npending++] = (span){ m, off, len, false };
         break;
     }
     pthread_mutex_unlock(&mi.lock);
-}
-
-bool nvn_mirror_takes_unmarked(void) { return __atomic_load_n(&mi.n, __ATOMIC_ACQUIRE) == 0; }
-
-int nvn_mirror_refuse_unmarked(replay *r, const char *key)
-{
-    return nvn_vk_stop(r,
-                       "program %s stores through addresses it builds and its translation does not mark the pages it "
-                       "writes: the shader table was made for a device that imports guest memory, and nvn.memory "
-                       "mirrors the pools here, so every batch would read all of them back. Make the table for this "
-                       "run's shaders/device.json (guestMemoryMirrored true): the on-device translation does that "
-                       "unless RELIFT_NVN_XLATE=off, or run relift shaders with that device.json",
-                       key);
 }
 
 void nvn_mirror_written_all(void)
@@ -479,8 +473,30 @@ void nvn_mirror_written_all(void)
     pthread_mutex_lock(&mi.lock);
     for (uint32_t i = 0; i < mi.n; i++)
         if (grow((void **)&mi.pending, mi.npending, &mi.cappending, sizeof *mi.pending))
-            mi.pending[mi.npending++] = (span){ mi.v[i], 0, mi.v[i]->size };
+            mi.pending[mi.npending++] = (span){ mi.v[i], 0, mi.v[i]->size, true };
+    mi.stat_all_calls++;
+    mi.all_now = true;
     pthread_mutex_unlock(&mi.lock);
+}
+
+void nvn_mirror_all_stats(uint64_t *calls, uint64_t *batches, uint64_t *read)
+{
+    *calls = __atomic_load_n(&mi.stat_all_calls, __ATOMIC_RELAXED);
+    *batches = __atomic_load_n(&mi.stat_all_batches, __ATOMIC_RELAXED);
+    *read = __atomic_load_n(&mi.stat_all_read, __ATOMIC_RELAXED);
+}
+
+bool nvn_mirror_guest(uint64_t guest, uint64_t size)
+{
+    if (!nvn_mirror_any() || !size)
+        return false;
+    pthread_once(&mi_once, mi_init);
+    pthread_mutex_lock(&mi.lock);
+    bool in = false;
+    for (uint32_t i = 0; i < mi.n && !in; i++)
+        in = guest < mi.v[i]->guest + mi.v[i]->size && mi.v[i]->guest < guest + size;
+    pthread_mutex_unlock(&mi.lock);
+    return in;
 }
 
 /** @brief Makes pages_dev, the device-local bitmap programs mark, and returns its device address, 0 on failure. */
@@ -598,7 +614,7 @@ static void note_marked_pages(void)
                 run_len += PAGE;
             } else if (set) {
                 if (run_len && grow((void **)&mi.pending, mi.npending, &mi.cappending, sizeof *mi.pending))
-                    mi.pending[mi.npending++] = (span){ m, run, run_len };
+                    mi.pending[mi.npending++] = (span){ m, run, run_len, false };
                 run = off;
                 run_len = PAGE;
             }
@@ -608,7 +624,7 @@ static void note_marked_pages(void)
             if (run + run_len > m->size)
                 run_len = m->size - run;
             if (grow((void **)&mi.pending, mi.npending, &mi.cappending, sizeof *mi.pending))
-                mi.pending[mi.npending++] = (span){ m, run, run_len };
+                mi.pending[mi.npending++] = (span){ m, run, run_len, false };
         }
     }
     memset(mi.pages_map, 0, WRITTEN_PAGE_BITS / 8);
@@ -634,6 +650,7 @@ static void coalesce(void)
         if (s->m == k->m && s->off <= k->off + k->len) {
             if (s->off + s->len > k->off + k->len)
                 k->len = s->off + s->len - k->off;
+            k->all = k->all || s->all;
         } else {
             mi.pending[++keep] = *s;
         }
@@ -658,6 +675,10 @@ bool nvn_mirror_record_readback(VkCommandBuffer cb)
         coalesce();
     bool ok = true;
     mi.nseg = 0;
+    if (mi.all_now) {
+        mi.stat_all_batches++;
+        mi.all_now = false;
+    }
     if (mi.cursor < mi.npending) {
         if (!mi.rb.buf)
             ok = nvn_vk_readback_new(&mi.rb, READBACK);
@@ -673,6 +694,8 @@ bool nvn_mirror_record_readback(VkCommandBuffer cb)
             VK(vkCmdCopyBuffer)(cb, s->m->buf, mi.rb.buf, 1, &bc);
             mi.seg[mi.nseg++] = (segment){ s->m, s->off + mi.cursor_off, len, at };
             mi.stat_read += len;
+            if (s->all)
+                mi.stat_all_read += len;
             at += len;
             mi.cursor_off += len;
             if (mi.cursor_off == s->len) {
@@ -759,6 +782,7 @@ void nvn_mirror_drop_readback(void)
     mi.cursor = 0;
     mi.cursor_off = 0;
     mi.nseg = 0;
+    mi.all_now = false;
     if (mi.marked_sent && mi.pages_map)
         memset(mi.pages_map, 0, WRITTEN_PAGE_BITS / 8);
     mi.marked_sent = false;

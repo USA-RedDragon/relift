@@ -82,6 +82,8 @@ typedef struct nvn_pool {
     bool alias;
     /** @brief Its pages are tracked for RELIFT_NVN_CAPTURE_STATS. */
     bool cap_tracked;
+    /** @brief RELIFT_NVN_MIRROR_POOLS picked it: it is mirrored while the others are imported, and kept when finalized. */
+    bool picked;
 } nvn_pool;
 
 /**
@@ -112,7 +114,7 @@ bool nvn_capture_stats_on(void)
 
 static void capst_track(nvn_pool *p)
 {
-    if (!(nvn_capture_stats_on() || nvn_capture_on()) || p->mirrored || p->alias || !p->size)
+    if (!(nvn_capture_stats_on() || nvn_capture_on() || nvn_pool_use_on()) || p->mirrored || p->alias || !p->size)
         return;
     pthread_mutex_lock(&capst.mu);
     p->cap_tracked = nvn_track_add(p->memory, p->size);
@@ -230,6 +232,8 @@ static struct {
         uint64_t base;
         /** @brief Where the bytes live for the GPU (rl_gpumem_where), for the memory report. */
         uint8_t where;
+        /** @brief How the span reaches the host device (pool_backend), for the dispatch log. */
+        const char *backend;
     } *v;
     uint32_t n, cap;
     uint64_t max;
@@ -238,6 +242,23 @@ static struct {
     /** @brief Counts the spans taken away: a span added only makes more addresses resolve. */
     uint64_t cuts;
 } g_pools = { PTHREAD_RWLOCK_INITIALIZER, NULL, 0, 0, 0, 0, 0 };
+
+size_t nvn_pool_name(uint64_t gpu, char *out, size_t n)
+{
+    size_t w = 0;
+    pthread_rwlock_rdlock(&g_pools.lock);
+    for (uint32_t i = 0; i < g_pools.n; i++) {
+        const struct pool_span *p = &g_pools.v[i];
+        if (gpu >= p->gpu && gpu - p->gpu < p->size)
+            w += (size_t)snprintf(out + w, w < n ? n - w : 0, "%spool 0x%llx size 0x%llx %s +0x%llx", w ? " / " : "",
+                                  (unsigned long long)p->memory, (unsigned long long)p->size,
+                                  p->backend ? p->backend : "?", (unsigned long long)(gpu - p->gpu));
+    }
+    pthread_rwlock_unlock(&g_pools.lock);
+    if (!w)
+        w = (size_t)snprintf(out, n, "no pool");
+    return w;
+}
 
 uint64_t nvn_pool_spans(nvn_span *out, uint32_t cap, uint32_t *n)
 {
@@ -314,7 +335,8 @@ uint64_t nvn_pool_spans_held(nvn_span *out, uint32_t cap, uint32_t *n)
     return g_pools.gen;
 }
 
-static void pools_add(uint64_t gpu, uint64_t size, uint64_t memory, void *buf, uint64_t base, uint8_t where)
+static void pools_add(uint64_t gpu, uint64_t size, uint64_t memory, void *buf, uint64_t base, uint8_t where,
+                      const char *backend)
 {
     pthread_rwlock_wrlock(&g_pools.lock);
     if (g_pools.n == g_pools.cap) {
@@ -338,6 +360,7 @@ static void pools_add(uint64_t gpu, uint64_t size, uint64_t memory, void *buf, u
     g_pools.v[i].buf = buf;
     g_pools.v[i].base = base;
     g_pools.v[i].where = where;
+    g_pools.v[i].backend = backend;
     if (size > g_pools.max)
         g_pools.max = size;
     __atomic_add_fetch(&g_pools.gen, 1, __ATOMIC_RELEASE);
@@ -364,9 +387,10 @@ static void pools_remove(uint64_t gpu, uint64_t size, void *buf);
 
 /**
  * @brief Frees the kept imports overlapping guest [memory, memory + size), but for one of exactly that range when
- * keep_exact is set; a placed one gives its range the bytes back when keep_bytes is set.
+ * keep_exact is set; a placed one gives its range the bytes back when keep_bytes is set. kind -1 frees both kinds, 0
+ * only imports, 1 only mirrors.
  */
-static void kept_release(uint64_t memory, uint64_t size, bool keep_exact, bool keep_bytes)
+static void kept_release(uint64_t memory, uint64_t size, bool keep_exact, bool keep_bytes, int kind)
 {
     nvn_import gone[16];
     uint64_t gone_size[16];
@@ -377,7 +401,7 @@ static void kept_release(uint64_t memory, uint64_t size, bool keep_exact, bool k
         pthread_mutex_lock(&g_kept_lock);
         for (uint32_t i = 0; i < g_kept_n && n < 16;) {
             struct kept_import *k = &g_kept[i];
-            bool overlap = k->memory < memory + size && memory < k->memory + k->size;
+            bool overlap = k->memory < memory + size && memory < k->memory + k->size && (kind < 0 || k->mirror == (kind == 1));
             if (overlap && !(keep_exact && k->memory == memory && k->size == size)) {
                 gone_size[n] = k->size;
                 gone_mirror[n] = k->mirror;
@@ -399,7 +423,7 @@ static void kept_release(uint64_t memory, uint64_t size, bool keep_exact, bool k
 }
 
 /** @brief The guest discards pages: kept imports over them would hold the old pages, so they go. */
-static void kept_discard(uint64_t addr, uint64_t size) { kept_release(addr, size, false, false); }
+static void kept_discard(uint64_t addr, uint64_t size) { kept_release(addr, size, false, false, -1); }
 
 static void kept_put(uint64_t memory, uint64_t size, const nvn_import *im, bool mirror)
 {
@@ -434,7 +458,7 @@ static void kept_put(uint64_t memory, uint64_t size, const nvn_import *im, bool 
  */
 static bool kept_take_kind(uint64_t memory, uint64_t size, nvn_import *out, bool mirror)
 {
-    kept_release(memory, size, true, true);
+    kept_release(memory, size, true, true, -1);
     bool found = false;
     pthread_mutex_lock(&g_kept_lock);
     for (uint32_t i = 0; i < g_kept_n && !found; i++)
@@ -1231,6 +1255,381 @@ uint64_t nvnh_nvnQueueWaitSync(rl_ctx *c, uint8_t *mem)
 enum { MEMORY_AUTO = 0, MEMORY_IMPORT = 1, MEMORY_MIRROR = 2, MEMORY_PLACED = 3 };
 
 /**
+ * @brief RELIFT_NVN_MIRROR_POOLS: the pools pool_back mirrors into device memory while the others are imported as
+ * nvn.memory says (auto or import; mirror and placed modes ignore it). A comma separated list of guest ranges
+ * <addr>:<len> (hex with 0x, or decimal; up to 64): a pool whose bytes overlap one is mirrored. Or auto: the list in
+ * the file RELIFT_NVN_POOL_USE_FILE names, which a run with RELIFT_NVN_POOL_USE=1 and that file writes (see
+ * nvn_pool_use_report for the rule). A picked pool's mirror is kept when the pool is finalized, as with
+ * RELIFT_NVN_MIRROR_KEEP, and taken back by a pool made again over exactly its bytes.
+ */
+#define SEL_MAX 64u
+static struct {
+    /** @brief -1 not read yet, 0 off, 1 a list (n ranges, maybe none). */
+    int state;
+    uint32_t n;
+    uint64_t lo[SEL_MAX], len[SEL_MAX];
+    pthread_mutex_t mu;
+} sel = { .state = -1, .mu = PTHREAD_MUTEX_INITIALIZER };
+
+/** @brief Parses a list of <addr>:<len> into sel; false (sel left with the ranges before the bad one) when one is bad. */
+static bool sel_parse(const char *v)
+{
+    sel.n = 0;
+    while (v && *v) {
+        char *end;
+        uint64_t a = strtoull(v, &end, 0);
+        if (end == v || *end != ':')
+            return false;
+        const char *l = end + 1;
+        uint64_t n = strtoull(l, &end, 0);
+        if (end == l || !n || (*end && *end != ',' && *end != '\n') || sel.n == SEL_MAX)
+            return false;
+        sel.lo[sel.n] = a;
+        sel.len[sel.n++] = n;
+        v = *end ? end + 1 : end;
+        while (*v == '\n' || *v == ' ')
+            v++;
+    }
+    return true;
+}
+
+/** @brief Reads the list from value (an environment string; NULL is off), as RELIFT_NVN_MIRROR_POOLS is read. */
+static void sel_read(const char *value)
+{
+    sel.state = 0;
+    sel.n = 0;
+    if (!value || !*value)
+        return;
+    char buf[SEL_MAX * 40];
+    const char *list = value;
+    if (!strcmp(value, "auto")) {
+        const char *path = getenv("RELIFT_NVN_POOL_USE_FILE");
+        FILE *f = path && *path ? fopen(path, "r") : NULL;
+        size_t got = f ? fread(buf, 1, sizeof buf - 1, f) : 0;
+        if (f)
+            fclose(f);
+        buf[got] = 0;
+        list = buf;
+        if (!f)
+            rl_log(RL_LOG_WARN, "nvn", "RELIFT_NVN_MIRROR_POOLS=auto: no list in RELIFT_NVN_POOL_USE_FILE (%s); no pool "
+                   "is mirrored", path && *path ? path : "unset");
+    }
+    sel.state = 1;
+    if (!sel_parse(list))
+        rl_log(RL_LOG_WARN, "nvn", "RELIFT_NVN_MIRROR_POOLS: '%s' is not a list of <addr>:<len>; %u ranges taken",
+               list, sel.n);
+    else
+        rl_log(RL_LOG_INFO, "nvn", "RELIFT_NVN_MIRROR_POOLS: %u guest ranges are mirrored (%s)", sel.n,
+               list == value ? "listed" : "auto");
+}
+
+bool nvn_mirror_pools_active(void)
+{
+    pthread_mutex_lock(&sel.mu);
+    if (sel.state < 0)
+        sel_read(getenv("RELIFT_NVN_MIRROR_POOLS"));
+    bool on = sel.state > 0;
+    pthread_mutex_unlock(&sel.mu);
+    return on;
+}
+
+bool nvn_mirror_pools_selects(uint64_t memory, uint64_t size)
+{
+    bool in = false;
+    pthread_mutex_lock(&sel.mu);
+    if (sel.state < 0)
+        sel_read(getenv("RELIFT_NVN_MIRROR_POOLS"));
+    for (uint32_t i = 0; i < sel.n && !in; i++)
+        in = sel.lo[i] < memory + size && memory < sel.lo[i] + sel.len[i];
+    pthread_mutex_unlock(&sel.mu);
+    return in;
+}
+
+void nvn_mirror_pools_force(const char *value)
+{
+    pthread_mutex_lock(&sel.mu);
+    if (value)
+        sel_read(value);
+    else
+        sel.state = -1;
+    pthread_mutex_unlock(&sel.mu);
+}
+
+/**
+ * @brief RELIFT_NVN_POOL_USE=1: per pool (a pool's guest range with a device buffer), what the GPU and the CPU did
+ * with it, for picking the pools to mirror. Every such pool is tracked (as RELIFT_NVN_CAPTURE_STATS tracks them) and
+ * re-armed at each present, so a CPU write faults once per group of pages per present at most (per page with
+ * RELIFT_NVN_TRACK_PAGE=1); a mirrored pool is re-armed at each of its syncs as well. Counts: reads, the draw and
+ * dispatch buffer bindings in the pool (compute bases, storage, uniform, vertex and index buffers) and their bytes;
+ * writes, the bindings a program may store through; CPU faults and pages opened (nvn_track_use_take). Programs that
+ * reach every pool (the pool table, stores through built addresses) are counted once each, not by pool.
+ */
+typedef struct pu_pool {
+    uint64_t lo, hi;
+    const char *backend;
+    bool gone;
+    uint64_t reads, read_bytes, writes, faults, pages;
+    /** @brief The run's sums, and the presents the pool lived through, for the auto list. */
+    uint64_t t_reads, t_pages, t_presents;
+} pu_pool;
+
+static struct {
+    int on;
+    pthread_mutex_t mu;
+    pu_pool *v;
+    uint32_t n, cap;
+    uint64_t table, anywhere;
+} pu = { .on = -1, .mu = PTHREAD_MUTEX_INITIALIZER };
+
+bool nvn_pool_use_on(void)
+{
+    if (__builtin_expect(pu.on < 0, 0)) {
+        const char *e = getenv("RELIFT_NVN_POOL_USE");
+        bool on = e && *e && strcmp(e, "0") != 0;
+        pu.on = on;
+        if (on && !nvn_track_use_on())
+            rl_log(RL_LOG_WARN, "nvn", "RELIFT_NVN_POOL_USE: write tracking is unavailable; CPU counts stay 0");
+    }
+    return pu.on > 0;
+}
+
+void nvn_pool_use_force(int on)
+{
+    pu.on = on;
+    if (on > 0)
+        nvn_track_use_on();
+    pthread_mutex_lock(&pu.mu);
+    pu.n = 0;
+    pu.table = pu.anywhere = 0;
+    pthread_mutex_unlock(&pu.mu);
+}
+
+static const char *pool_backend(const nvn_pool *p);
+
+/** @brief The CPU counts of entry e since the last take. pu.mu held. */
+static void pu_take_cpu(pu_pool *e)
+{
+    uint64_t f, pg;
+    nvn_track_use_take(e->lo, e->hi - e->lo, &f, &pg);
+    e->faults += f;
+    e->pages += pg;
+    e->t_pages += pg;
+}
+
+static void pu_add(const nvn_pool *p)
+{
+    if (!nvn_pool_use_on() || !p->size || !p->im.buf)
+        return;
+    pthread_mutex_lock(&pu.mu);
+    pu_pool *e = NULL;
+    for (uint32_t i = 0; i < pu.n && !e; i++)
+        if (pu.v[i].lo == p->memory && pu.v[i].hi == p->memory + p->size)
+            e = &pu.v[i];
+    if (!e && pu.n == pu.cap) {
+        uint32_t cap = pu.cap ? 2 * pu.cap : 64;
+        pu_pool *v = realloc(pu.v, cap * sizeof *v);
+        if (v) {
+            pu.v = v;
+            pu.cap = cap;
+        }
+    }
+    if (!e && pu.n < pu.cap) {
+        e = &pu.v[pu.n++];
+        memset(e, 0, sizeof *e);
+        e->lo = p->memory;
+        e->hi = p->memory + p->size;
+    }
+    if (e) {
+        e->backend = pool_backend(p);
+        e->gone = false;
+        /* the pages the pool's tracking started with are not the CPU's writes */
+        uint64_t f, pg;
+        nvn_track_use_take(e->lo, e->hi - e->lo, &f, &pg);
+    }
+    pthread_mutex_unlock(&pu.mu);
+}
+
+static void pu_gone(const nvn_pool *p)
+{
+    if (!p || pu.on <= 0)
+        return;
+    pthread_mutex_lock(&pu.mu);
+    for (uint32_t i = 0; i < pu.n; i++)
+        if (!pu.v[i].gone && pu.v[i].lo == p->memory && pu.v[i].hi == p->memory + p->size) {
+            pu_take_cpu(&pu.v[i]);
+            pu.v[i].gone = true;
+        }
+    pthread_mutex_unlock(&pu.mu);
+}
+
+/** @brief The live entry holding guest byte guest, or NULL. pu.mu held. */
+static pu_pool *pu_find(uint64_t guest)
+{
+    for (uint32_t i = 0; i < pu.n; i++)
+        if (!pu.v[i].gone && guest >= pu.v[i].lo && guest < pu.v[i].hi)
+            return &pu.v[i];
+    return NULL;
+}
+
+void nvn_pool_use_read(uint64_t gpu, uint64_t size)
+{
+    if (pu.on <= 0 || !gpu)
+        return;
+    uint64_t guest = nvn_gpu_guest(gpu);
+    pthread_mutex_lock(&pu.mu);
+    pu_pool *e = pu_find(guest);
+    if (e) {
+        e->reads++;
+        e->t_reads++;
+        e->read_bytes += size < e->hi - guest ? size : e->hi - guest;
+    }
+    pthread_mutex_unlock(&pu.mu);
+}
+
+void nvn_pool_use_write(uint64_t gpu)
+{
+    if (pu.on <= 0 || !gpu)
+        return;
+    uint64_t guest = nvn_gpu_guest(gpu);
+    pthread_mutex_lock(&pu.mu);
+    pu_pool *e = pu_find(guest);
+    if (e)
+        e->writes++;
+    pthread_mutex_unlock(&pu.mu);
+}
+
+void nvn_pool_use_wide(bool table, bool anywhere)
+{
+    if (pu.on <= 0)
+        return;
+    pthread_mutex_lock(&pu.mu);
+    pu.table += table;
+    pu.anywhere += anywhere;
+    pthread_mutex_unlock(&pu.mu);
+}
+
+void nvn_pool_use_present(void)
+{
+    if (pu.on <= 0)
+        return;
+    pthread_mutex_lock(&pu.mu);
+    for (uint32_t i = 0; i < pu.n; i++)
+        if (!pu.v[i].gone) {
+            pu.v[i].t_presents++;
+            if (strcmp(pu.v[i].backend, "mirror"))
+                nvn_track_rearm(pu.v[i].lo, pu.v[i].hi - pu.v[i].lo);
+        }
+    pthread_mutex_unlock(&pu.mu);
+}
+
+static uint64_t auto_pages(void)
+{
+    const char *e = getenv("RELIFT_NVN_MIRROR_AUTO_PAGES");
+    return e && *e ? strtoull(e, NULL, 0) : 16;
+}
+
+bool nvn_pool_use_auto(const nvn_pool_use *u)
+{
+    return u->t_reads && u->t_presents && u->t_pages <= auto_pages() * u->t_presents;
+}
+
+uint32_t nvn_pool_use_get(nvn_pool_use *out, uint32_t cap)
+{
+    pthread_mutex_lock(&pu.mu);
+    uint32_t k = 0;
+    for (uint32_t i = 0; i < pu.n; i++) {
+        pu_pool *e = &pu.v[i];
+        if (!e->gone)
+            pu_take_cpu(e);
+        if (k < cap)
+            out[k] = (nvn_pool_use){ e->lo, e->hi - e->lo, e->backend, e->reads, e->read_bytes, e->writes, e->faults,
+                                     e->pages, e->t_reads, e->t_pages, e->t_presents };
+        k++;
+        e->reads = e->read_bytes = e->writes = e->faults = e->pages = 0;
+    }
+    uint32_t keep = 0;
+    for (uint32_t i = 0; i < pu.n; i++)
+        if (!pu.v[i].gone || pu.v[i].t_reads)
+            pu.v[keep++] = pu.v[i];
+    pu.n = keep;
+    pthread_mutex_unlock(&pu.mu);
+    return k;
+}
+
+void nvn_pool_use_wide_get(uint64_t *table, uint64_t *anywhere)
+{
+    pthread_mutex_lock(&pu.mu);
+    *table = pu.table;
+    *anywhere = pu.anywhere;
+    pu.table = pu.anywhere = 0;
+    pthread_mutex_unlock(&pu.mu);
+}
+
+static int pu_cmp(const void *a, const void *b)
+{
+    const nvn_pool_use *x = a, *y = b;
+    return x->reads != y->reads ? (x->reads < y->reads ? 1 : -1) : (x->guest > y->guest) - (x->guest < y->guest);
+}
+
+void nvn_pool_use_report(double frames)
+{
+    if (pu.on <= 0 || frames <= 0)
+        return;
+    pthread_mutex_lock(&pu.mu);
+    uint32_t cap = pu.n + 16;
+    pthread_mutex_unlock(&pu.mu);
+    nvn_pool_use *u = malloc(cap * sizeof *u);
+    if (!u)
+        return;
+    uint32_t n = nvn_pool_use_get(u, cap);
+    if (n > cap)
+        n = cap;
+    uint64_t table, anywhere;
+    nvn_pool_use_wide_get(&table, &anywhere);
+    qsort(u, n, sizeof *u, pu_cmp);
+    char line[3000];
+    int len = 0;
+    line[0] = 0;
+    for (uint32_t i = 0, shown = 0; i < n && shown < 12 && len < (int)sizeof line - 200; i++) {
+        if (!u[i].reads && !u[i].pages && !u[i].writes)
+            continue;
+        len += snprintf(line + len, sizeof line - (size_t)len,
+                        "%s0x%llx+0x%llx %s: %.1f reads (%.1f KiB), %.1f writes, cpu %.1f faults %.1f pages",
+                        shown ? "; " : "", (unsigned long long)u[i].guest, (unsigned long long)u[i].size, u[i].backend,
+                        (double)u[i].reads / frames, (double)u[i].read_bytes / 1024 / frames,
+                        (double)u[i].writes / frames, (double)u[i].faults / frames, (double)u[i].pages / frames);
+        shown++;
+    }
+    rl_log(RL_LOG_INFO, "nvn",
+           "pool use per present (%u pools, most GPU reads first): %s; pool table binds %.1f, stores anywhere %.1f", n,
+           len ? line : "none", (double)table / frames, (double)anywhere / frames);
+    char list[SEL_MAX * 40];
+    int ll = 0;
+    uint32_t na = 0;
+    list[0] = 0;
+    for (uint32_t i = 0; i < n && na < SEL_MAX; i++)
+        if (nvn_pool_use_auto(&u[i]))
+            ll += snprintf(list + ll, sizeof list - (size_t)ll, "%s0x%llx:0x%llx", na++ ? "," : "",
+                           (unsigned long long)u[i].guest, (unsigned long long)u[i].size);
+    rl_log(RL_LOG_INFO, "nvn",
+           "pool use auto picks (GPU reads, at most %llu CPU pages written per present over the run): %s",
+           (unsigned long long)auto_pages(), na ? list : "none");
+    const char *path = getenv("RELIFT_NVN_POOL_USE_FILE");
+    if (path && *path) {
+        char tmp[4096];
+        snprintf(tmp, sizeof tmp, "%s.tmp", path);
+        FILE *f = fopen(tmp, "w");
+        if (f) {
+            bool ok = fprintf(f, "%s\n", list) >= 0;
+            ok = fclose(f) == 0 && ok;
+            if (ok)
+                rename(tmp, path);
+        }
+    }
+    free(u);
+}
+
+/**
  * @brief Whether guest [memory, memory + size) is the game's own private pages, readable and writable, which a
  * placement may take the place of: heap, normal or module data memory, not shared memory (another view of the same
  * pages would not see the device's).
@@ -1257,6 +1656,24 @@ static bool pool_back(nvn_pool *p, uint64_t memory, uint64_t size)
 {
     nvn_wwatch_note(memory, size, "a memory pool's device buffer (GPU writes land in guest memory)");
     int mode = rl_setting_enum("nvn.memory");
+    if ((mode == MEMORY_AUTO || mode == MEMORY_IMPORT) && nvn_mirror_pools_active()) {
+        /* A kept buffer of the other kind over these bytes would answer guest lookups before this pool's own. */
+        bool pick = nvn_mirror_pools_selects(memory, size);
+        kept_release(memory, size, false, true, pick ? 0 : 1);
+        if (pick && kept_take_kind(memory, size, &p->im, true)) {
+            p->mirrored = p->picked = true;
+            return true;
+        }
+        if (pick && nvn_mirror_make(memory, size, &p->im)) {
+            rl_log(RL_LOG_INFO, "nvn", "memory pool over 0x%llx (0x%llx bytes) is mirrored into device memory "
+                   "(RELIFT_NVN_MIRROR_POOLS)", (unsigned long long)memory, (unsigned long long)size);
+            p->mirrored = p->picked = true;
+            return true;
+        }
+        if (pick)
+            rl_log(RL_LOG_WARN, "nvn", "memory pool over 0x%llx (0x%llx bytes) cannot be mirrored; it is imported",
+                   (unsigned long long)memory, (unsigned long long)size);
+    }
     bool in_place = mode != MEMORY_MIRROR;
     if (in_place && kept_take(memory, size, &p->im))
         return true;
@@ -1351,15 +1768,16 @@ bool nvn_pool_make(uint64_t pool, uint64_t memory, uint64_t size, uint32_t flags
         p->flags = flags;
         bool virt = p->flags & NVN_POOL_VIRTUAL;
         if (!virt && pool_back(p, memory, size)) {
-            pools_add(p->im.gpu, size, memory, p->im.buf, memory, pool_where(p));
+            pools_add(p->im.gpu, size, memory, p->im.buf, memory, pool_where(p), pool_backend(p));
             if (!p->mirrored && rl_gpumem_on())
                 (void)nvn_track_add(memory, size);
             capst_track(p);
+            pu_add(p);
         } else if (!virt) {
             rl_log(RL_LOG_WARN, "nvn", "memory pool 0x%llx (0x%llx bytes at 0x%llx) is not imported into the host device; "
                    "its GPU address is its guest address",
                    (unsigned long long)pool, (unsigned long long)size, (unsigned long long)memory);
-            pools_add(memory, size, memory, NULL, memory, RL_GPUMEM_DEVICE);
+            pools_add(memory, size, memory, NULL, memory, RL_GPUMEM_DEVICE, "none");
         }
         pool_log("init", pool, p);
     }
@@ -1533,6 +1951,7 @@ uint64_t nvnh_nvnMemoryPoolFinalize(rl_ctx *c, uint8_t *mem)
     pool_log("final", c->x[0], p);
     if (p && !p->im.gpu && !(p->flags & NVN_POOL_VIRTUAL))
         pools_remove(p->memory, p->size, NULL);
+    pu_gone(p);
     capst_untrack(p);
     if (p && p->im.gpu) {
         /* A kept import's span stays in the table: the device may still run commands the game recorded while the
@@ -1540,7 +1959,7 @@ uint64_t nvnh_nvnMemoryPoolFinalize(rl_ctx *c, uint8_t *mem)
         if (p->alias) {
             pools_remove(p->im.gpu, p->size, p->im.buf);
             memset(&p->im, 0, sizeof p->im);
-        } else if (p->mirrored && mirror_keep()) {
+        } else if (p->mirrored && (mirror_keep() || p->picked)) {
             kept_put(p->memory, p->size, &p->im, true);
             memset(&p->im, 0, sizeof p->im);
         } else if (p->mirrored) {
@@ -1698,7 +2117,8 @@ uint64_t nvnh_nvnMemoryPoolMapVirtual(rl_ctx *c, uint8_t *mem)
                                                 (unsigned long long)pool, (unsigned long long)phys,
                                                 (unsigned long long)(poff - voff));
             }
-            pools_add(p->im.gpu, p->size, memory, p->im.buf, p->alias ? q->memory : memory, pool_where(q));
+            pools_add(p->im.gpu, p->size, memory, p->im.buf, p->alias ? q->memory : memory, pool_where(q),
+                      p->alias ? "virtual-alias" : "virtual-import");
         }
         p->memory = memory;
         p->phys = phys;

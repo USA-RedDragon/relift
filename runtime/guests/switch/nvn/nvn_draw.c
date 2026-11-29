@@ -2777,10 +2777,14 @@ static void check_slots(const nvn_gfx *st, module *const *mods, uint32_t first, 
 
 /**
  * @brief What the graphics stages first to last (task and mesh included) of a draw may write: their global stores
- * (the written-page marks or every page), and their storage buffer slots, as written for the mirror and the guest.
+ * (the written-page marks, or every mirror page for a program that stores through built addresses without marks:
+ * nvn_mirror_written_all reads them all back after the batch), and their storage buffer slots, as written for the
+ * mirror and the guest. With RELIFT_NVN_POOL_USE, the stages' uniform and storage buffers count as pool reads, and the
+ * storage buffers of a storing program as pool writes.
  */
-static int mark_stage_writes(replay *r, const nvn_gfx *st, module *const *mods, uint32_t first, uint32_t last)
+static void mark_stage_writes(const nvn_gfx *st, module *const *mods, uint32_t first, uint32_t last)
 {
+    bool use = nvn_pool_use_on();
     for (uint32_t s = first; s <= last && s < NVN_STAGES; s++) {
         if (s == NVN_STAGE_COMPUTE || !mods[s])
             continue;
@@ -2788,14 +2792,21 @@ static int mark_stage_writes(replay *r, const nvn_gfx *st, module *const *mods, 
             memrep_anywhere(mods[s]);
         if (mods[s]->marks_pages)
             nvn_mirror_written_marked();
-        else if (mods[s]->global_store && !nvn_mirror_takes_unmarked())
-            return nvn_mirror_refuse_unmarked(r, mods[s]->key);
         else if (mods[s]->global_store)
             nvn_mirror_written_all();
         for (uint32_t j = 0; mods[s]->stores_guest && j < NVN_STORAGE_SLOTS; j++)
             nvn_vk_mark_write_range(nvn_gpu_guest(st->gstorage[s][j].addr), st->gstorage[s][j].size);
+        if (!use)
+            continue;
+        nvn_pool_use_wide(mods[s]->pools, mods[s]->global_store);
+        for (uint32_t j = 0; j < NVN_UBO_SLOTS; j++)
+            nvn_pool_use_read(st->ubo[s][j].addr, st->ubo[s][j].size);
+        for (uint32_t j = 0; j < NVN_STORAGE_SLOTS; j++) {
+            nvn_pool_use_read(st->gstorage[s][j].addr, st->gstorage[s][j].size);
+            if (mods[s]->stores_guest)
+                nvn_pool_use_write(st->gstorage[s][j].addr);
+        }
     }
-    return RL_OK;
 }
 static void note_last(const char *kind, module *const *mods, uint32_t n);
 static bool trace_buffer(void);
@@ -2997,8 +3008,13 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
         return rc;
     if (ph.on > 0)
         ph_mark(PH_STAGE);
-    if ((rc = mark_stage_writes(r, st, mods, 0, 4)) != RL_OK)
-        return rc;
+    mark_stage_writes(st, mods, 0, 4);
+    if (nvn_pool_use_on()) {
+        for (uint32_t s = 0; s < NVN_VERTEX_BUFFERS; s++)
+            nvn_pool_use_read(st->vb[s].addr, st->vb[s].size);
+        if (indexed && itype < 3)
+            nvn_pool_use_read(iaddr, (uint64_t)count << itype);
+    }
     nvn_xfb_draw xd;
     if ((rc = nvn_xfb_draw_prepare(r, last, mode, count, &xd)) != RL_OK)
         return rc;
@@ -3415,7 +3431,7 @@ static int draw_mesh(replay *r, uint32_t first, uint32_t count)
         rc = draw_mesh_compute(r, mods, &k, &mi, task ? &ti : NULL, first, count);
     }
     if (rc == RL_OK)
-        rc = mark_stage_writes(r, st, mods, 1, NVN_STAGES - 1);
+        mark_stage_writes(st, mods, 1, NVN_STAGES - 1);
     if (rc == RL_OK && nvn_trace_active) {
         nvn_trace_cmd tc = { .first = first, .count = count };
         for (uint32_t s = 0; s < NVN_STAGES; s++)
@@ -3974,6 +3990,67 @@ static void diff_begin(replay *r, const module *m, const uint32_t groups[3], VkB
     nvn_diff_dispatch_begin(r, &dd);
 }
 
+/**
+ * @brief RELIFT_NVN_POOL_USE: a dispatch's buffers as pool reads (its compute bases, storage and uniform buffers) and,
+ * for a storing program, its bases and storage buffers as pool writes.
+ */
+static void pool_use_dispatch(const nvn_gfx *st, const module *m, const uint8_t *c0, uint32_t nubo, uint32_t nssbo)
+{
+    nvn_pool_use_wide(m->pools, m->global_store);
+    for (uint32_t j = 0; j < m->ncbase; j++) {
+        void *buf;
+        uint64_t boff, gpu, bytes;
+        if (!compute_base_span(c0, m->cbase[j], &buf, &boff, &gpu, &bytes))
+            continue;
+        uint64_t base = rl_ld64(c0, m->cbase[j]);
+        nvn_pool_use_read(base, bytes - (base - gpu));
+        if (m->stores_guest)
+            nvn_pool_use_write(base);
+    }
+    for (uint32_t i = 0; i < nssbo && i < NVN_STORAGE_SLOTS; i++) {
+        nvn_pool_use_read(st->storage[i].addr, st->storage[i].size);
+        if (m->stores_guest)
+            nvn_pool_use_write(st->storage[i].addr);
+    }
+    for (uint32_t i = 0; i < nubo && i < NVN_UBO_SLOTS; i++)
+        nvn_pool_use_read(st->ubo[NVN_STAGE_COMPUTE][i].addr, st->ubo[NVN_STAGE_COMPUTE][i].size);
+}
+
+/** @brief RELIFT_NVN_DISPATCH_LOG=<key prefix>: the program keys whose dispatches are logged (dispatch_log). */
+static bool dispatch_log_wants(const char *key)
+{
+    static const char *want;
+    static int got = 0;
+    if (!__atomic_load_n(&got, __ATOMIC_ACQUIRE)) {
+        want = getenv("RELIFT_NVN_DISPATCH_LOG");
+        __atomic_store_n(&got, 1, __ATOMIC_RELEASE);
+    }
+    return want && *want && key && !strncmp(key, want, strlen(want));
+}
+
+/**
+ * @brief One line per dispatch of a program RELIFT_NVN_DISPATCH_LOG names: its grid (or that it is indirect), its
+ * workgroup, and each compute base it reads at c[0] with the pool that holds it (guest base, size, backend).
+ */
+static void dispatch_log(const module *m, const uint8_t *c0, const uint32_t grid[3], bool indirect, const uint32_t *wg)
+{
+    char line[2048];
+    int len = snprintf(line, sizeof line, "dispatch %s present %llu: grid ", m->key, (unsigned long long)g.presents);
+    if (indirect)
+        len += snprintf(line + len, sizeof line - (size_t)len, "indirect");
+    else
+        len += snprintf(line + len, sizeof line - (size_t)len, "%u x %u x %u", grid[0], grid[1], grid[2]);
+    len += snprintf(line + len, sizeof line - (size_t)len, ", workgroup %u x %u x %u", wg[0], wg[1], wg[2]);
+    for (uint32_t j = 0; j < m->ncbase && len < (int)sizeof line - 160; j++) {
+        uint64_t a = rl_ld64(c0, m->cbase[j]);
+        char where[256];
+        nvn_pool_name(a, where, sizeof where);
+        len += snprintf(line + len, sizeof line - (size_t)len, "; c0+0x%x 0x%llx in %s", m->cbase[j],
+                        (unsigned long long)a, a ? where : "none (null)");
+    }
+    rl_log(RL_LOG_INFO, "nvn", "%s", line);
+}
+
 static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer ibuf, VkDeviceSize ioff)
 {
     nvn_lookups[6]++;
@@ -4133,8 +4210,12 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
     }
     if (m->marks_pages)
         nvn_mirror_written_marked();
-    else if (m->global_store && !nvn_mirror_takes_unmarked())
-        return nvn_mirror_refuse_unmarked(r, m->key);
+    else if (m->global_store)
+        nvn_mirror_written_all();
+    if (nvn_pool_use_on())
+        pool_use_dispatch(st, m, c0, nubo, nssbo);
+    if (dispatch_log_wants(m->key))
+        dispatch_log(m, c0, (uint32_t[3]){ x, y, z }, ibuf != NULL, vals);
     if (nvn_diff_on())
         diff_begin(r, m, (uint32_t[3]){ x, y, z }, ibuf, ioff, c0, nubo, nssbo, map, vals, n);
     if (ibuf)
@@ -4277,6 +4358,8 @@ int nvn_cuda_dispatch(replay *r, const char *key, const uint8_t *params, uint32_
         nvn_mirror_written_marked();
     else if (m->global_store)
         nvn_mirror_written_all();
+    if (nvn_pool_use_on())
+        pool_use_dispatch(r->st, m, c0, 0, 0);
     nvn_vk_begin_dispatch(r);
     nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, p);
     nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_COMPUTE, d.clayout, 0, 3, dd.sets);

@@ -979,6 +979,53 @@ bool nvn_pool_find(uint64_t gpu, uint64_t *memory, uint64_t *size, uint32_t *whe
 bool nvn_pool_find_guest(uint64_t guest, uint64_t *memory, uint64_t *size, uint32_t *where);
 /** @brief Whether any pool is mirrored (nvn_mirror.c). */
 bool nvn_mirror_any(void);
+/** @brief Whether RELIFT_NVN_MIRROR_POOLS picks pools to mirror (nvn_dev.c): a list or auto, even an empty one. */
+bool nvn_mirror_pools_active(void);
+/** @brief Whether RELIFT_NVN_MIRROR_POOLS picks a pool over guest [memory, memory + size): it overlaps a listed range. */
+bool nvn_mirror_pools_selects(uint64_t memory, uint64_t size);
+/** @brief Reads RELIFT_NVN_MIRROR_POOLS from value instead of the environment (NULL: read the environment again), for tests. */
+void nvn_mirror_pools_force(const char *value);
+/** @brief One pool's RELIFT_NVN_POOL_USE counts since the last take, and its sums over the run. */
+typedef struct nvn_pool_use {
+    uint64_t guest, size;
+    const char *backend;
+    uint64_t reads, read_bytes, writes, faults, pages;
+    uint64_t t_reads, t_pages, t_presents;
+} nvn_pool_use;
+/** @brief Whether RELIFT_NVN_POOL_USE is on: per pool GPU and CPU use counts and a ranking per report. */
+bool nvn_pool_use_on(void);
+/** @brief Sets RELIFT_NVN_POOL_USE as if read from the environment and forgets the counts, for tests. */
+void nvn_pool_use_force(int on);
+/** @brief A draw or dispatch binds size bytes at GPU address gpu for reading: counted on the pool that holds it. */
+void nvn_pool_use_read(uint64_t gpu, uint64_t size);
+/** @brief A draw or dispatch binds the bytes at gpu as storage its program may write: counted on the pool. */
+void nvn_pool_use_write(uint64_t gpu);
+/** @brief A draw or dispatch binds the pool table (table), or stores through addresses it builds (anywhere). */
+void nvn_pool_use_wide(bool table, bool anywhere);
+/** @brief Once per present: counts the present on each pool and arms the imported pools' tracking again. */
+void nvn_pool_use_present(void);
+/**
+ * @brief Takes the counts of every pool (live ones and finalized ones with reads) into out (up to cap; the count is
+ * returned) and starts them again; the run's sums go on.
+ */
+uint32_t nvn_pool_use_get(nvn_pool_use *out, uint32_t cap);
+/** @brief Takes the pool table binds and stores-anywhere counts since the last take. */
+void nvn_pool_use_wide_get(uint64_t *table, uint64_t *anywhere);
+/**
+ * @brief The auto rule: a pool the GPU read (any binding over the run) whose CPU writes opened at most
+ * RELIFT_NVN_MIRROR_AUTO_PAGES host pages per present on average over the presents it lived (default 16).
+ */
+bool nvn_pool_use_auto(const nvn_pool_use *u);
+/**
+ * @brief The report line of RELIFT_NVN_POOL_USE: the pools ranked by GPU reads per present with their writes and CPU
+ * pages, then the auto picks as a RELIFT_NVN_MIRROR_POOLS list, written to RELIFT_NVN_POOL_USE_FILE when it is set.
+ */
+void nvn_pool_use_report(double frames);
+/**
+ * @brief Names the pool spans that hold GPU address gpu: guest base, size, backend (import, mirror, placed,
+ * virtual-import, virtual-alias, none) and the offset, for the dispatch log.
+ */
+size_t nvn_pool_name(uint64_t gpu, char *out, size_t n);
 /** @brief Frees a mirror made by nvn_mirror_make (waits for the device). */
 void nvn_mirror_free(nvn_import *im);
 /** @brief Sets RELIFT_NVN_MIRROR_KEEP as if read from the environment (-1: read it again), for tests. */
@@ -994,14 +1041,20 @@ bool nvn_vk_can_import(void);
 void nvn_mirror_written(uint64_t gpu, uint64_t size);
 /** @brief As nvn_mirror_written, for guest bytes (a buffer texture's storage the device wrote). */
 void nvn_mirror_written_guest(uint64_t guest, uint64_t size);
-/** @brief Notes every byte of every mirror as possibly written: a program stores through addresses it builds itself. */
+/**
+ * @brief Notes every byte of every mirror as possibly written by the batch being recorded: a program stores through
+ * addresses it builds itself and does not mark the pages it writes. When the batch completes every mirror is read
+ * back and the pages that differ are copied to guest memory, before the guest can read them. Counted
+ * (nvn_mirror_all_stats); with only small pools mirrored the readback is small.
+ */
 void nvn_mirror_written_all(void);
 /**
- * @brief Whether a program that stores through addresses it builds, without marking the pages it writes, may run:
- * true with no mirrors. Under mirrors such a program would make every batch read all pools back, so the draw or
- * dispatch stops with nvn_mirror_refuse_unmarked instead.
+ * @brief The nvn_mirror_written_all counts so far: the calls (draws and dispatches that took it), the batches whose
+ * readback it widened, and the bytes those readbacks copied from the device.
  */
-bool nvn_mirror_takes_unmarked(void);
+void nvn_mirror_all_stats(uint64_t *calls, uint64_t *batches, uint64_t *read);
+/** @brief Whether any byte of guest [guest, guest + size) is in a mirror (a pool whose bytes reach the device by copies). */
+bool nvn_mirror_guest(uint64_t guest, uint64_t size);
 /** @brief Staging chunks the mirror has made so far, for tests: uploads reuse their chunks from batch to batch. */
 uint64_t nvn_mirror_staging_made(void);
 /**
