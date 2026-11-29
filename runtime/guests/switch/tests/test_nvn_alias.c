@@ -202,3 +202,28 @@ TEST(nvn_a_render_target_nothing_is_made_over_is_not_watched)
     CHECK(rt->alias_armed);
     CHECK(rt->watch.on && rt->watch.exact);
 }
+
+TEST(nvn_a_buffer_the_cpu_fills_over_a_drawn_target_keeps_the_cpu_bytes_when_read)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    static pair p;
+    CHECK(pair_make(&p, c, t_heap(c, 0x200000)));
+    memset(t_mem() + p.at, 0, SPAN);
+    CHECK(cpu_fill(p.at, SPAN, 0x11));
+    vimg *rt = nvn_vk_image(&p.r, p.rt);
+    CHECK(rt != NULL);
+    if (!rt)
+        return;
+    nvn_vk_written(rt);
+    CHECK(nvn_vk_flush(&p.r));
+    /* nvnBufferInitialize over the target's memory, then the CPU fills the buffer and a draw reads it */
+    nvn_vk_arm_aliases(p.at, SPAN);
+    CHECK(cpu_fill(p.at, SPAN, 0x5a));
+    CHECK_EQ(nvn_vk_reading_buffer(&p.r, p.at, SPAN), RL_OK);
+    CHECK(nvn_vk_flush(&p.r));
+    CHECK(holds(p.at, SPAN, 0x5a));
+}

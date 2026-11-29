@@ -1645,4 +1645,13 @@ NVN_RECORDED(NVN_DECLARE_RECORDED)
 #undef NVN_DECLARE_RECORDED
 #undef NVN_DECLARE
 
+/**
+ * @brief A texture or a buffer is being made over [lo, lo + size) (nvnTextureInitialize, nvnBufferInitialize): every
+ * image the GPU wrote there gets an exact write watch from now (vimg.alias_armed), so a guest CPU write into that
+ * memory stops the image's write-backs, for an alias sync and for a buffer read alike (the game reuses a render
+ * target's memory, as a glyph cache or a vertex buffer the CPU fills). An image nothing is made over is never watched
+ * and costs nothing. Takes the NVN lock; returns at once while the GPU has written nothing.
+ */
+void nvn_vk_arm_aliases(uint64_t lo, uint64_t size);
+
 #endif
