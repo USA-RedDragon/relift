@@ -509,12 +509,15 @@ int rl_svc(rl_ctx *c, uint8_t *mem, uint32_t imm)
     rl_clrex(&c->excl);
     /* The guest's FP flags stay out of the runtime's own FP work. */
     uint32_t flags = rl_arm64_flags_enter();
+    /* And the runtime computes on the host's own FP mode, not the guest's (rl_arm64_set_fp_mxcsr). */
+    uint32_t mode = rl_arm64_host_enter();
     int64_t t0 = rl_trace_now();
     uint64_t a0 = c->x[0], a3 = c->x[3];
     int r = rl_cfg()->trace_os ? svc_traced(c, imm) : dispatch(c, imm);
     if (t0 && (imm == 0x0B || imm == 0x18 || imm == 0x1C || imm == 0x34 || rl_trace_now() - t0 >= 50000))
         rl_trace('S', imm, (uint64_t)t0, imm == 0x0B ? a0 : a3);
     hos_sched_point();
+    rl_arm64_host_leave(mode);
     rl_arm64_flags_leave(flags);
     return r;
 }

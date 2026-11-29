@@ -22,6 +22,7 @@ cold-piece-kib = 4
 cold-first = false
 fpcr-guards = false
 fenv-windows = false
+fp-mxcsr-entry = false
 trampoline = false
 line-tables = true
 

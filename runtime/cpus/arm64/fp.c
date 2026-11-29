@@ -16,6 +16,9 @@
 #include "fp.h"
 #include "arm64.h"
 
+#include <stdio.h>
+#include <stdlib.h>
+
 #define FPSR_IOC 0x01u
 #define FPSR_DZC 0x02u
 #define FPSR_OFC 0x04u
@@ -1229,12 +1232,16 @@ __attribute__((target("fma"), noinline)) static uint32_t fma32_ftz(uint32_t adde
     memcpy(&z, &addend, 4);
     memcpy(&x, &a, 4);
     memcpy(&y, &b, 4);
+    /* In the MXCSR mode (rl_arm64_set_fp_mxcsr) the guest's FZ is the host's mode already. */
     uint32_t csr = _mm_getcsr();
-    _mm_setcsr(csr | 0x8040u);
+    const int set = (csr & 0x8040u) != 0x8040u;
+    if (set)
+        _mm_setcsr(csr | 0x8040u);
     __asm__ volatile("" : "+x"(x), "+x"(y), "+x"(z));
     __m128 r = _mm_fmadd_ss(_mm_set_ss(x), _mm_set_ss(y), _mm_set_ss(z));
     __asm__ volatile("" : "+x"(r));
-    _mm_setcsr(csr);
+    if (set)
+        _mm_setcsr(csr);
     float f = _mm_cvtss_f32(r);
     uint32_t u;
     memcpy(&u, &f, 4);
@@ -1247,12 +1254,16 @@ __attribute__((target("fma"), noinline)) static uint64_t fma64_ftz(uint64_t adde
     memcpy(&z, &addend, 8);
     memcpy(&x, &a, 8);
     memcpy(&y, &b, 8);
+    /* In the MXCSR mode (rl_arm64_set_fp_mxcsr) the guest's FZ is the host's mode already. */
     uint32_t csr = _mm_getcsr();
-    _mm_setcsr(csr | 0x8040u);
+    const int set = (csr & 0x8040u) != 0x8040u;
+    if (set)
+        _mm_setcsr(csr | 0x8040u);
     __asm__ volatile("" : "+x"(x), "+x"(y), "+x"(z));
     __m128d r = _mm_fmadd_sd(_mm_set_sd(x), _mm_set_sd(y), _mm_set_sd(z));
     __asm__ volatile("" : "+x"(r));
-    _mm_setcsr(csr);
+    if (set)
+        _mm_setcsr(csr);
     double f = _mm_cvtsd_f64(r);
     uint64_t u;
     memcpy(&u, &f, 8);
@@ -1294,6 +1305,16 @@ void rl_host_set_fpcr(uint32_t fpcr)
 #else
     (void)fpcr;
 #endif
+}
+
+void rl_fp_mxcsr_bad(int fz, uint32_t csr)
+{
+    /* fp.c stands alone in some test harnesses, without the core's log. */
+    fprintf(stderr,
+            "[relift error fp] lifted code ran with MXCSR 0x%08x under FPCR.FZ %d: a runtime entry or exit left the mode "
+            "wrong\n",
+            csr, fz);
+    abort();
 }
 
 uint32_t rl_host_get_fpcr(void)

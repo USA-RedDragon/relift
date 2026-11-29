@@ -118,6 +118,11 @@ Options:
           
           [default: false]
 
+      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+          on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
+          
+          [default: false]
+
       --emit.trampoline [<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
@@ -301,6 +306,11 @@ Options:
           
           [default: false]
 
+      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+          on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
+          
+          [default: false]
+
       --emit.trampoline [<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
@@ -472,6 +482,11 @@ Options:
           
           [default: false]
 
+      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+          on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
+          
+          [default: false]
+
       --emit.trampoline [<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
@@ -637,6 +652,11 @@ Options:
 
       --emit.fenv-windows [<emit.fenv-windows>]
           for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
+          
+          [default: false]
+
+      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+          on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
           
           [default: false]
 
@@ -818,6 +838,11 @@ Options:
           
           [default: false]
 
+      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+          on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
+          
+          [default: false]
+
       --emit.trampoline [<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
@@ -981,6 +1006,11 @@ Options:
 
       --emit.fenv-windows [<emit.fenv-windows>]
           for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
+          
+          [default: false]
+
+      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+          on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
           
           [default: false]
 
@@ -1175,6 +1205,11 @@ Options:
           
           [default: false]
 
+      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+          on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
+          
+          [default: false]
+
       --emit.trampoline [<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
@@ -1338,6 +1373,11 @@ Options:
 
       --emit.fenv-windows [<emit.fenv-windows>]
           for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
+          
+          [default: false]
+
+      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+          on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
           
           [default: false]
 
@@ -1507,6 +1547,11 @@ Options:
           
           [default: false]
 
+      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+          on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
+          
+          [default: false]
+
       --emit.trampoline [<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
@@ -1672,6 +1717,11 @@ Options:
 
       --emit.fenv-windows [<emit.fenv-windows>]
           for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
+          
+          [default: false]
+
+      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+          on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
           
           [default: false]
 
@@ -1846,6 +1896,11 @@ Options:
 
       --emit.fenv-windows [<emit.fenv-windows>]
           for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
+          
+          [default: false]
+
+      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+          on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
           
           [default: false]
 

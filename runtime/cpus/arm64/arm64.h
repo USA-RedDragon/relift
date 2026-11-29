@@ -71,7 +71,71 @@ static inline void rl_arm64_flags_leave(uint32_t f)
     }
 }
 
-/** @brief Sets the host FPCR to fpcr on arm64 hosts; no effect elsewhere. */
+/** @brief Whether lifted code keeps the guest's flush mode in MXCSR (abi.h, RL_FP_MXCSR), for the runtime entries. */
+extern int rl_arm64_fp_mxcsr_on;
+/**
+ * @brief Records that lifted code was built with RL_FP_MXCSR_ENTRY (x86-64 only; no effect elsewhere): from then on
+ * rl_call_guest enters lifted code with MXCSR's flush bits set from FPCR.FZ, the runtime entries below run host code on the
+ * host's default mode, and host override functions dispatch through one funnel that does the same
+ * (rl_dispatch_set_host_wrap). program.c calls it before the program starts, before any unit is registered.
+ */
+RL_RUNTIME_API void rl_arm64_set_fp_mxcsr(int on);
+/** @brief Whether rl_arm64_set_fp_mxcsr turned the mode on. */
+RL_RUNTIME_API int rl_arm64_fp_mxcsr(void);
+
+/**
+ * @brief At a runtime entry from lifted code that may compute in host floating point, in the MXCSR mode: clears MXCSR's
+ * flush bits and returns the ones the lifted code ran with, for rl_arm64_host_leave; 0 and nothing elsewhere. One MXCSR
+ * read, and a write only when the guest runs with FZ.
+ */
+static inline uint32_t rl_arm64_host_enter(void)
+{
+#if defined(__x86_64__)
+    if (!rl_arm64_fp_mxcsr_on)
+        return 0;
+    uint32_t csr = rl_csr_get();
+    if (csr & RL_CSR_FZ)
+        rl_csr_put(csr & ~RL_CSR_FZ);
+    return csr & RL_CSR_FZ;
+#else
+    return 0;
+#endif
+}
+
+/** @brief Gives MXCSR's flush bits the value mode (from rl_arm64_host_enter or rl_arm64_guest_enter) back, in the MXCSR mode. */
+static inline void rl_arm64_host_leave(uint32_t mode)
+{
+#if defined(__x86_64__)
+    if (!rl_arm64_fp_mxcsr_on)
+        return;
+    uint32_t csr = rl_csr_get();
+    if ((csr & RL_CSR_FZ) != mode)
+        rl_csr_put((csr & ~RL_CSR_FZ) | mode);
+#else
+    (void)mode;
+#endif
+}
+
+/**
+ * @brief Where host code enters lifted code, in the MXCSR mode: sets MXCSR's flush bits from fpcr's FZ and returns the
+ * bits before, for rl_arm64_host_leave; 0 and nothing elsewhere.
+ */
+static inline uint32_t rl_arm64_guest_enter(uint32_t fpcr)
+{
+#if defined(__x86_64__)
+    if (!rl_arm64_fp_mxcsr_on)
+        return 0;
+    uint32_t csr = rl_csr_get(), want = (fpcr & RL_FPCR_FZ) ? RL_CSR_FZ : 0u;
+    if ((csr & RL_CSR_FZ) != want)
+        rl_csr_put((csr & ~RL_CSR_FZ) | want);
+    return csr & RL_CSR_FZ;
+#else
+    (void)fpcr;
+    return 0;
+#endif
+}
+
+/** @brief Sets the host FPCR to fpcr on arm64 hosts; no effect elsewhere (x86-64's MXCSR mode is rl_arm64_guest_enter's). */
 RL_RUNTIME_API void rl_host_set_fpcr(uint32_t fpcr);
 /** @brief Reads the host FPCR on arm64 hosts; 0 elsewhere. */
 RL_RUNTIME_API uint32_t rl_host_get_fpcr(void);
