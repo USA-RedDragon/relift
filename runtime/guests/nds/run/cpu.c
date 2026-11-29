@@ -167,6 +167,7 @@ void rl_nds_cpu_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uin
     rl_nds_arm *k = cpu_of(c);
     uint32_t a = (uint32_t)addr & ~(size - 1u);
     unsigned h = how(k, c, a, size);
+    rl_gdb_watch_write(a, size);
     if (k->id != RL_NDS_ARM9 || !rl_nds_store9_near(k->run->m, a, size, (uint32_t)value, h)) {
         rl_nds_store(k->run->m, k->id, a, size, (uint32_t)value, h);
         if (rl_nds_halt_lost(k->run->m, k->id))
@@ -849,7 +850,8 @@ static bool gdb_write(uint64_t tid, uint64_t a, const uint8_t *src, size_t n)
 }
 
 static const rl_gdb_guest g_gdb_guest = {
-    .threads = gdb_threads, .mem_read = gdb_read, .mem_write = gdb_write, .clocked = true, .one_runs = true
+    .threads = gdb_threads, .mem_read = gdb_read, .mem_write = gdb_write, .clocked = true, .one_runs = true,
+    .pc_breaks = true, .bus_watch = true
 };
 #endif
 
