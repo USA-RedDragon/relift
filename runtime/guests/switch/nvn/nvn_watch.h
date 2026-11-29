@@ -217,6 +217,15 @@ void nvn_track_pend_release(uint64_t addr, bool pend);
 void nvn_track_pend_protect(uint64_t addr, uint64_t size);
 /** @brief Lands every pending page that [addr, addr + size) touches, for cause (NVN_LAND_*). */
 void nvn_track_pend_land(uint64_t addr, uint64_t size, int cause);
+/**
+ * @brief Writes the layer's bytes that the device already holds (a mirror readback's landing) into the guest page of
+ * addr through fn (given addr's place in the page) without dirtying it, so no upload carries them back: an armed page
+ * is moved aside under its claim (an access meanwhile faults and waits for the claim), written there and put back
+ * armed, its watch stamp moved (the bytes changed) and its CPU stamp not. An open page (written since its upload) is
+ * written in place and stays dirty. False, with nothing written, when the page is pending, read only to the guest or
+ * cannot be moved aside (no mremap): the caller writes it in place and the write's fault dirties it.
+ */
+bool nvn_track_write_quiet(uint64_t addr, void (*fn)(uint8_t *at, void *user), void *user);
 /** @brief Whether a page that [addr, addr + size) touches is pending. */
 bool nvn_track_pend_any(uint64_t addr, uint64_t size);
 /**

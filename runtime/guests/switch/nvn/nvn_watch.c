@@ -264,9 +264,12 @@ static void scratch_put(int b) { __atomic_and_fetch(&g_scratch_used, ~(1ull << b
 /** @brief The space's change hook the tracker installs (vm_change_begin, vm_change_end). */
 static const rl_vm_change_hook g_vm_hook;
 
-void nvn_track_pend_hook(nvn_track_land_fn *fn)
+/** @brief Reserves the scratch pages once (Linux and Android; elsewhere there are none). Not signal safe. */
+static void scratch_make(void)
 {
 #if defined(__linux__)
+    if (__atomic_load_n(&g_scratch, __ATOMIC_ACQUIRE))
+        return;
     pthread_mutex_lock(&g_lock);
     if (!g_scratch && hos.vm.host_page) {
         void *p = mmap(NULL, (size_t)(NSCRATCH * hos.vm.host_page), PROT_NONE,
@@ -276,6 +279,11 @@ void nvn_track_pend_hook(nvn_track_land_fn *fn)
     }
     pthread_mutex_unlock(&g_lock);
 #endif
+}
+
+void nvn_track_pend_hook(nvn_track_land_fn *fn)
+{
+    scratch_make();
     __atomic_store_n(&g_land, fn, __ATOMIC_RELEASE);
     __atomic_store_n(&hos.vm.change_hook, &g_vm_hook, __ATOMIC_RELEASE);
 }
@@ -428,6 +436,53 @@ void nvn_track_pend_land(uint64_t addr, uint64_t size, int cause)
     uint64_t hp = hos.vm.host_page;
     for (uint64_t p = addr / hp, end = (addr + size + hp - 1) / hp; p < end; p++)
         land_if_pending(p, cause);
+}
+
+bool nvn_track_write_quiet(uint64_t addr, void (*fn)(uint8_t *at, void *user), void *user)
+{
+    rl_vm *vm = &hos.vm;
+    uint64_t hp = vm->host_page, p = hp ? addr / hp : 0;
+    uint32_t k;
+    chunk *ck = hp ? page_chunk(p, &k) : NULL;
+    if (!ck || !rl_vm_host_writable(vm, p * hp))
+        return false;
+    scratch_make();
+    claim_take(ck, k);
+    uint8_t fl = __atomic_load_n(&ck->flags[k], __ATOMIC_SEQ_CST);
+    if (fl & F_PEND) {
+        claim_drop(ck, k);
+        return false;
+    }
+    if (!(fl & F_ON)) {
+        fn(vm->base + addr, user);
+        claim_drop(ck, k);
+        return true;
+    }
+    /* A fault from here on sees F_PEND and waits for the claim (land_page); one that began opening the page before
+     * is waited for, after which the page may be open: written in place then, as it is dirty already. */
+    __atomic_or_fetch(&ck->flags[k], F_PEND, __ATOMIC_SEQ_CST);
+    while (__atomic_load_n(&g_raising, __ATOMIC_SEQ_CST))
+        ;
+    bool ok = true;
+    if (!(__atomic_load_n(&ck->flags[k], __ATOMIC_SEQ_CST) & F_ON)) {
+        fn(vm->base + addr, user);
+    } else {
+        int b = scratch_take();
+        uint8_t *work = b >= 0 ? move_aside(p * hp, b) : NULL;
+        if (!work) {
+            if (b >= 0)
+                scratch_put(b);
+            ok = false;
+        } else {
+            fn(work + addr % hp, user);
+            __atomic_store_n(&ck->stamp[k], __atomic_add_fetch(&g_stamp, 1, __ATOMIC_ACQ_REL), __ATOMIC_RELEASE);
+            ok = move_back(p * hp, b, PROT_READ);
+            scratch_put(b);
+        }
+    }
+    __atomic_and_fetch(&ck->flags[k], (uint8_t)~F_PEND, __ATOMIC_SEQ_CST);
+    claim_drop(ck, k);
+    return ok;
 }
 
 bool nvn_track_pend_any(uint64_t addr, uint64_t size)
