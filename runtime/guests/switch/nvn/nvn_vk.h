@@ -999,11 +999,13 @@ bool nvn_vk_marks_cover_stores(void);
 /**
  * @brief Notes a program bound into the batch being recorded that stores through built addresses
  * (NVN_IFACE_GLOBAL_STORE). marked: every such store marks its page (the module's marks_pages, with no unmarked
- * path). When nvn_vk_marks_cover_stores holds too, the batch's write set takes the range of every mirror, not
- * anything: the stores land in mirrors only, and come back to guest memory by the readback of the pages they marked
- * (nvn_mirror.c), which the batch's submit waits for. So the batch is not cut at the command, and a CPU read of guest
- * memory outside the mirrors does not wait for it. Otherwise the batch may write anywhere (nvn_vk_mark_write), noting
- * the call site.
+ * path). When nvn_vk_marks_cover_stores holds too, the batch may write any mirror page, not anything, until its
+ * written-page bitmap is back: the stores land in mirrors only, and come back to guest memory by the readback of the
+ * pages they marked (nvn_mirror.c). Every mirror stays in the set until then, as every store through a built address
+ * has a buffer device address path that reaches any of them. So the batch is not cut at the command, and a CPU read of
+ * guest memory outside the mirrors does not wait for it. A read of a mirror waits for the batch (its bitmap), and then
+ * only for the readback of the marked pages it touches (nvn_vk_reading_guest). Otherwise the batch may write anywhere
+ * (nvn_vk_mark_write), noting the call site.
  */
 void nvn_vk_mark_store_at(bool marked, const char *file, int line);
 #define nvn_vk_mark_store(marked) nvn_vk_mark_store_at((marked), __FILE__, __LINE__)
@@ -1012,6 +1014,12 @@ void nvn_vk_mark_store_at(bool marked, const char *file, int line);
  * programs nvn_vk_mark_store kept to the mirrors (marked).
  */
 void nvn_vk_store_batches(uint64_t *all, uint64_t *marked);
+/**
+ * @brief CPU reads of guest memory so far that waited for a batch only for its marking stores' bitmap (waited), and
+ * those that met a mirror page readback in flight, or due after such a wait, outside the pages it lands and so did not
+ * wait for it (skipped).
+ */
+void nvn_vk_mark_reads(uint64_t *waited, uint64_t *skipped);
 /** @brief For nvn_vk_ring_check: records a timestamp report (type 0) as the batch's last command, into a scratch address. */
 int nvn_counters_stamp_check(replay *r);
 /** @brief Marks guest bytes [guest, guest + size) as ones the batch being recorded may write (a storage buffer a storing program has bound, a uniform update into a pool). */
@@ -1106,15 +1114,28 @@ void nvn_mirror_flushed(void);
 bool nvn_mirror_any(void);
 /** @brief Whether the bytes noted by nvn_mirror_written still wait for a readback. */
 bool nvn_mirror_readback_pending(void);
-/** @brief Counts the mirrors made and freed so far: it changes whenever the set of mirrors does. */
-uint64_t nvn_mirror_gen(void);
-/** @brief Calls note with the guest range of every mirror, and returns nvn_mirror_gen as of that list. */
-uint64_t nvn_mirror_ranges(void (*note)(uint64_t guest, uint64_t size));
+/**
+ * @brief Whether noted bytes that wait for a readback not yet recorded (nvn_mirror_readback_pending) lie in guest
+ * [guest, guest + size): once a batch's written-page bitmap is back, they are the pages it marked.
+ */
+bool nvn_mirror_queued(uint64_t guest, uint64_t size);
 /**
  * @brief Names to note the guest ranges that the readback just recorded (nvn_mirror_record_readback) writes when its
- * batch completes: the copied segments, and every mirror while a page bitmap is on its way back.
+ * batch completes: the copied segments. Returns whether a page bitmap is on its way back with the batch, which can
+ * name any mirror page until it is read (write_set.marks in nvn_vk.c).
  */
-void nvn_mirror_batch_writes(void (*note)(uint64_t guest, uint64_t size));
+bool nvn_mirror_batch_writes(void (*note)(uint64_t guest, uint64_t size));
+/**
+ * @brief Whether the readback just recorded lands anything when its batch completes: copied segments, or a page
+ * bitmap. While such a batch is in flight no other readback can be recorded (one record's state at a time).
+ */
+bool nvn_mirror_lands(void);
+/**
+ * @brief Waits for the batch in flight whose mirror readback has not landed yet (nvn_mirror_lands), and lands it; true
+ * when there is none. nvn_mirror_sync calls it before it uploads: an upload of a page the device wrote, before its
+ * readback landed, would put the guest's older bytes over the device's in the mirror.
+ */
+bool nvn_vk_land_mirrors(void);
 /**
  * @brief Records copies of the next slice of the noted bytes into cb; they land in guest memory at
  * nvn_mirror_apply_readback, except over guest CPU writes made since the bytes were last uploaded (nvn_mirror.c).

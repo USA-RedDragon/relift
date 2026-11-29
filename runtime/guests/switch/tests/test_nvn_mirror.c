@@ -1777,6 +1777,181 @@ TEST(nvn_a_marking_store_in_mirror_mode_keeps_its_batch_to_the_mirrors)
     rl_settings_set("nvn.memory", "auto");
 }
 
+/** @brief Records the mark program storing value at device address target, noted as the dispatch paths note it. */
+static void mark_dispatch(VkPipelineLayout pl, VkPipeline pipe, uint64_t target, uint32_t value)
+{
+    mark_push p = { nvn_mirror_written_pages_address(), target, value };
+    VK(vkCmdBindPipeline)(g.cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
+    VK(vkCmdPushConstants)(g.cb, pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof p, &p);
+    VK(vkCmdDispatch)(g.cb, 1, 1, 1);
+    nvn_vk_barrier(g.cb);
+    nvn_vk_mark_store(true);
+    nvn_mirror_written_marked();
+}
+
+/**
+ * @brief In mirror mode, two mirrored pools of 64 host pages: a (its pool object at heap + 0x100) and b; false with
+ * no device (the setting put back).
+ */
+static bool two_mirrors(rl_ctx **c, uint64_t *heap, uint64_t *a, uint64_t *b)
+{
+    *c = t_boot(NULL);
+    if (rl_settings_set("nvn.memory", "mirror") != RL_SETTING_OK || !have_device()) {
+        rl_settings_set("nvn.memory", "auto");
+        return false;
+    }
+    uint64_t hp = hos.vm.host_page;
+    *heap = t_heap(*c, 0x800000);
+    *a = (*heap + 0x20000 + hp - 1) / hp * hp;
+    *b = *a + 64 * hp + 0x40000;
+    return nvn_pool_make(*heap + 0x100, *a, 64 * hp, 0) && nvn_pool_make(*heap + 0x200, *b, 64 * hp, 0);
+}
+
+/*
+ * A marking store's batch may write any mirror until its written-page bitmap is back: every store through a built
+ * address has a buffer device address path that reaches every mirror, so a read of another mirror (b) waits for the
+ * batch. It waits for that batch only: the readback of the page the batch marked in a runs on as its own batch, whose
+ * write set is that page. A read of another page of a, or of b, does not wait for it and lands nothing; a read of the
+ * marked page waits for it and gets the device's bytes.
+ */
+TEST(nvn_a_read_after_a_marking_store_waits_for_its_bitmap_then_only_for_the_pages_it_marked)
+{
+    rl_ctx *c;
+    uint64_t heap, a, b;
+    bool up = two_mirrors(&c, &heap, &a, &b);
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    uint64_t hp = hos.vm.host_page, gpu = nvn_pool_gpu(heap + 0x100), word = a + 37 * hp + 20;
+    uint8_t *m = t_mem();
+    CHECK(nvn_mirror_guest(a, 64 * hp) && nvn_mirror_guest(b, 64 * hp));
+    CHECK(nvn_vk_marks_cover_stores());
+    rl_st32(m, word, 1);
+    rl_st32(m, a + 5 * hp, 0xa5);
+    rl_st32(m, b + 0x40, 0xb0b);
+    VkShaderModule sm = 0;
+    VkPipelineLayout pl = 0;
+    VkPipeline pipe = 0;
+    CHECK(mark_pipeline(&sm, &pl, &pipe));
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    uint64_t w0, s0, w1, s1;
+    nvn_vk_mark_reads(&w0, &s0);
+    CHECK(nvn_mirror_sync(&r, false) && nvn_vk_begin(&r));
+    mark_dispatch(pl, pipe, gpu + 37 * hp + 20, 0x5eed);
+    /* before the bitmap: every mirror, b too, may be written; memory outside the mirrors may not */
+    CHECK(nvn_vk_unsettled(b + 0x40, 4));
+    CHECK(nvn_vk_unsettled(a + 5 * hp, 4));
+    CHECK(!nvn_vk_unsettled(b + 64 * hp + 0x40000, 4));
+    uint64_t sub = nvn_vk_submitted();
+    CHECK(nvn_vk_reading_guest(b + 0x40, 4));
+    /* the read waited for the marking batch, and the readback of its page runs on unwaited */
+    CHECK(!nvn_vk_recording());
+    CHECK_EQ(nvn_vk_submitted(), sub + 2);
+    CHECK_EQ(nvn_vk_finished(), sub + 1);
+    CHECK_EQ(rl_ld32(m, b + 0x40), 0xb0bu);
+    nvn_vk_mark_reads(&w1, &s1);
+    CHECK_EQ(w1 - w0, 1u);
+    CHECK_EQ(s1 - s0, 1u);
+    /* with the bitmap back, the readback's write set is the marked page alone */
+    CHECK(!nvn_vk_unsettled(b + 0x40, 4));
+    CHECK(!nvn_vk_unsettled(a + 5 * hp, 4));
+    CHECK(!nvn_vk_unsettled(a + 38 * hp, 4));
+    CHECK(nvn_vk_unsettled(word, 4));
+    /* an unmarked page of a: no wait, nothing lands */
+    CHECK(nvn_vk_reading_guest(a + 5 * hp, 4));
+    CHECK_EQ(nvn_vk_finished(), sub + 1);
+    CHECK_EQ(rl_ld32(m, a + 5 * hp), 0xa5u);
+    nvn_vk_mark_reads(&w0, &s0);
+    CHECK_EQ(w0 - w1, 0u);
+    CHECK_EQ(s0 - s1, 1u);
+    /* the marked page: the read waits for its readback and gets the device's bytes */
+    CHECK(nvn_vk_reading_guest(word - 4, 8));
+    CHECK_EQ(nvn_vk_finished(), nvn_vk_submitted());
+    CHECK(!nvn_mirror_readback_pending());
+    CHECK_EQ(rl_ld32(m, word), 0x5eedu);
+    CHECK_EQ(rl_ld32(m, word - 4), 0u);
+    /* a read of the marked page while the batch records lands its readback before it returns */
+    CHECK(nvn_mirror_sync(&r, false) && nvn_vk_begin(&r));
+    mark_dispatch(pl, pipe, gpu + 40 * hp + 8, 0x40);
+    sub = nvn_vk_submitted();
+    CHECK(nvn_vk_reading_guest(a + 40 * hp, 0x100));
+    CHECK_EQ(nvn_vk_finished(), nvn_vk_submitted());
+    CHECK(nvn_vk_submitted() > sub);
+    CHECK_EQ(rl_ld32(m, a + 40 * hp + 8), 0x40u);
+    nvn_vk_mark_reads(&w1, &s1);
+    CHECK_EQ(w1 - w0, 1u);
+    CHECK_EQ(s1 - s0, 0u);
+    VK(vkDestroyPipeline)(g.dev, pipe, NULL);
+    VK(vkDestroyPipelineLayout)(g.dev, pl, NULL);
+    VK(vkDestroyShaderModule)(g.dev, sm, NULL);
+    rl_settings_set("nvn.memory", "auto");
+}
+
+/*
+ * A mirror readback a CPU read let run on lands before anything could lose it: before an upload (an upload of a page
+ * the device wrote would put the guest's older bytes over the device's in the mirror), and before a submit returns to
+ * the guest. A CPU write made meanwhile to the same page is kept beside the device's bytes, in guest memory and in
+ * the mirror.
+ */
+TEST(nvn_a_mirror_readback_left_running_lands_before_an_upload_and_before_a_submit_returns)
+{
+    rl_ctx *c;
+    uint64_t heap, a, b;
+    bool up = two_mirrors(&c, &heap, &a, &b);
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    uint64_t hp = hos.vm.host_page, gpu = nvn_pool_gpu(heap + 0x100), page = a + 37 * hp;
+    uint8_t *m = t_mem();
+    VkShaderModule sm = 0;
+    VkPipelineLayout pl = 0;
+    VkPipeline pipe = 0;
+    CHECK(mark_pipeline(&sm, &pl, &pipe));
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    uint64_t w0, s0, w1, s1;
+    nvn_vk_mark_reads(&w0, &s0);
+    CHECK(nvn_mirror_sync(&r, false) && nvn_vk_begin(&r));
+    mark_dispatch(pl, pipe, gpu + 37 * hp + 20, 0x5eed);
+    CHECK(nvn_vk_reading_guest(b, 4));
+    CHECK(nvn_vk_finished() < nvn_vk_submitted());
+    /* a CPU write to the page in flight, then an upload: the readback lands first, keeping both writes */
+    rl_st32(m, page + 100, 0xc0);
+    CHECK(nvn_mirror_sync(&r, false));
+    CHECK_EQ(nvn_vk_finished(), nvn_vk_submitted());
+    CHECK_EQ(rl_ld32(m, page + 20), 0x5eedu);
+    CHECK_EQ(rl_ld32(m, page + 100), 0xc0u);
+    /* the mirror holds both too: a later device write to the page reads both back with its own */
+    CHECK(nvn_vk_begin(&r));
+    mark_dispatch(pl, pipe, gpu + 37 * hp + 24, 0x77);
+    CHECK(nvn_vk_flush(&r));
+    CHECK_EQ(rl_ld32(m, page + 20), 0x5eedu);
+    CHECK_EQ(rl_ld32(m, page + 24), 0x77u);
+    CHECK_EQ(rl_ld32(m, page + 100), 0xc0u);
+    /* a submit returns with the readback in flight landed */
+    CHECK(nvn_mirror_sync(&r, false) && nvn_vk_begin(&r));
+    mark_dispatch(pl, pipe, gpu + 38 * hp + 4, 0x38);
+    CHECK(nvn_vk_reading_guest(b, 4));
+    uint64_t rb = nvn_vk_submitted();
+    CHECK(nvn_vk_finished() < rb);
+    CHECK(nvn_vk_begin(&r));
+    CHECK(nvn_vk_submit(&r));
+    CHECK(nvn_vk_finished() >= rb);
+    CHECK_EQ(rl_ld32(m, a + 38 * hp + 4), 0x38u);
+    nvn_vk_mark_reads(&w1, &s1);
+    CHECK_EQ(w1 - w0, 2u);
+    CHECK_EQ(s1 - s0, 2u);
+    VK(vkDestroyPipeline)(g.dev, pipe, NULL);
+    VK(vkDestroyPipelineLayout)(g.dev, pl, NULL);
+    VK(vkDestroyShaderModule)(g.dev, sm, NULL);
+    rl_settings_set("nvn.memory", "auto");
+}
+
 /*
  * Where an import lives (nvn.memory import, or RELIFT_NVN_MIRROR_POOLS mirroring some pools and importing the rest),
  * a store through a built address can reach memory the device writes in place, which no page mark brings back: a
