@@ -723,3 +723,33 @@ fn bfe_bfi_and_psetp_translate() {
     assert!(stops(&p).is_empty(), "{:?}", reasons(&p));
     translates(&p);
 }
+
+#[test]
+fn a_pop_reached_at_two_stack_depths_shares_one_selector_register() {
+    // Path 1 pushes A (depth 0); path 2 pushes X then B (depth 1); both reach the SYNC at 9, which pops A or B.
+    let p = fragment(&[
+        to(Op::Bra, 4, &[T, P0]), // 0
+        to(Op::Ssy, 12, &[]),     // 1: A at depth 0
+        mov(1, 1),                // 2
+        to(Op::Bra, 8, &[T]),     // 3
+        to(Op::Ssy, 16, &[]),     // 4: X at depth 0
+        to(Op::Ssy, 14, &[]),     // 5: B at depth 1
+        mov(1, 3),                // 6
+        to(Op::Bra, 8, &[T]),     // 7
+        mov(1, 4),                // 8 (the tail)
+        i(Op::Sync, &[T]),        // 9
+        mov(2, 1),                // 10 (dead)
+        i(Op::Exit, &[T]),        // 11
+        mov(2, 5),                // 12: A
+        i(Op::Exit, &[T]),        // 13
+        mov(2, 6),                // 14: B
+        i(Op::Sync, &[T]),        // 15: pops X
+        mov(2, 7),                // 16: X
+        i(Op::Exit, &[T]),        // 17
+    ]);
+    let f = relift_gpu_sm53::lower::flow::flow(&p.code).expect("resolves");
+    assert_eq!(f.selected[&9].1, vec![12, 14]);
+    assert!(f.selecting.contains(&1) && f.selecting.contains(&5));
+    assert_eq!(f.push_slot[&1], f.push_slot[&5]);
+    translates(&p);
+}

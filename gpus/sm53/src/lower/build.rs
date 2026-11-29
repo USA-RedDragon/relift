@@ -576,9 +576,11 @@ fn push(i: &Inst, f: Option<&Flow>) -> Res {
         f.is_some_and(|f| f.selecting.contains(&k)),
         f.and_then(|f| f.sel_base),
     ) {
-        // Some pop more than one push reaches takes this entry: keep where it reconverges in the depth's register.
+        // Some pop more than one push reaches takes this entry: keep where it reconverges in its group's register.
         p.mods.push(relift_gpu_nv::translate::pseudo::BSSY_SELECT);
-        p.ops.push(reg(u64::from(base) + u64::from(b)));
+        p.ops.push(reg(
+            u64::from(base) + f.map_or(0, |f| f.push_slot[&k]) as u64
+        ));
         p.ops.push(Operand::Hex(flow::offset(t)));
     }
     p.ops.push(target(t));

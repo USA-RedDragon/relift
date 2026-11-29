@@ -98,12 +98,7 @@ pub fn program_with_bank(p: &Program, bank: Option<&[u8]>) -> Result<Program86, 
     f.cc = free.first().copied();
     f.nz = free.get(1).copied();
     if !f.selected.is_empty() {
-        let top = f
-            .selected
-            .values()
-            .map(|(d, _)| *d)
-            .chain(f.pushes.values().map(|(d, _)| usize::from(*d)))
-            .max();
+        let top = f.selected.values().map(|(d, _)| *d).max();
         let base = flow::highest_register(&p.code) + 8;
         if base + top.unwrap_or(0) >= 255 {
             return Err(vec![Stop {
