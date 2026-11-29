@@ -547,6 +547,39 @@ static mirror *by_buf(const void *buf)
     return NULL;
 }
 
+/**
+ * @brief Takes m (already out of mi.v) from the tracker: the pages no other mirror covers stop being tracked, and the
+ * ones another mirror covers keep their state (armed or dirty: tracking them again made every page of every mirror
+ * dirty, so each free uploaded all the mirrors again); the mirrors over m's range get their shadow slots back. Under
+ * mi.lock.
+ */
+static void untrack(mirror *m)
+{
+    uint64_t a = m->guest, e = m->guest + m->size;
+    for (uint64_t at = a; at < e;) {
+        uint64_t next = e, cover = at;
+        for (uint32_t k = 0; k < mi.n; k++) {
+            const mirror *o = mi.v[k];
+            if (o->guest <= at && at < o->guest + o->size && o->guest + o->size > cover)
+                cover = o->guest + o->size;
+            else if (o->guest > at && o->guest < next)
+                next = o->guest;
+        }
+        if (cover > at) {
+            at = cover;
+            continue;
+        }
+        nvn_track_remove(at, next - at);
+        at = next;
+    }
+    if (m->shadowed)
+        nvn_track_shadow_set(m->guest, m->size, NULL);
+    m->shadowed = false;
+    for (uint32_t k = 0; k < mi.n; k++)
+        if (mi.v[k]->shadowed && mi.v[k]->guest < e && a < mi.v[k]->guest + mi.v[k]->size)
+            nvn_track_shadow_set(mi.v[k]->guest, mi.v[k]->size, &mi.v[k]->sh);
+}
+
 void nvn_mirror_free(nvn_import *im)
 {
     pthread_once(&mi_once, mi_init);
@@ -569,16 +602,7 @@ void nvn_mirror_free(nvn_import *im)
         mi.npending = keep;
         mi.cursor = 0;
         mi.cursor_off = 0;
-        nvn_track_remove(m->guest, m->size);
-        if (m->shadowed)
-            nvn_track_shadow_set(m->guest, m->size, NULL);
-        m->shadowed = false;
-        for (uint32_t k = 0; k < mi.n; k++) {
-            nvn_track_add(mi.v[k]->guest, mi.v[k]->size);
-            mi.why.free_dirtied += mi.v[k]->size;
-            if (mi.v[k]->shadowed)
-                nvn_track_shadow_set(mi.v[k]->guest, mi.v[k]->size, &mi.v[k]->sh);
-        }
+        untrack(m);
         mirror_destroy(m);
     }
     pthread_mutex_unlock(&mi.lock);

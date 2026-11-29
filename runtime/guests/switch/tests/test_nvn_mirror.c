@@ -1351,6 +1351,57 @@ TEST(nvn_mirror_copies_only_the_pages_a_map_change_touched)
     rl_settings_set("nvn.memory", "auto");
 }
 
+/**
+ * Freeing one mirror leaves the others' tracking as it was: the next sync uploads none of their pages again, and a
+ * CPU write to one of them still faults into the tracker and reaches the device.
+ */
+TEST(nvn_mirror_free_leaves_the_other_mirrors_tracked)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up) {
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    nvn_mirror_keep_force(0);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t a = (heap + 0x20000 + 16 * hp - 1) / (16 * hp) * (16 * hp), b = a + 64 * hp;
+    uint64_t pa = heap + 0x100, pb = heap + 0x200;
+    uint8_t *m = t_mem();
+    for (uint32_t i = 0; i < 64; i++) {
+        rl_st32(m, a + i * hp, i + 1);
+        rl_st32(m, b + i * hp, i + 100);
+    }
+    CHECK(nvn_pool_make(pa, a, 64 * hp, 0));
+    CHECK(nvn_pool_make(pb, b, 64 * hp, 0));
+    uint64_t gb = nvn_pool_gpu(pb);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    CHECK(nvn_mirror_sync(&r, true) && nvn_vk_flush(&r));
+    uint64_t up0, down0, syncs0, read0, marked0, up1, down1, syncs1, read1, marked1;
+    nvn_mirror_stats(&up0, &down0, &syncs0, &read0, &marked0);
+    c->x[0] = pa;
+    nvnh_nvnMemoryPoolFinalize(c, m);
+    rl_st32(m, b + 50 * hp + 8, 9); /* a write, so the sync runs: its group of pages moves */
+    CHECK(nvn_mirror_sync(&r, true) && nvn_vk_flush(&r));
+    nvn_mirror_stats(&up1, &down1, &syncs1, &read1, &marked1);
+    CHECK(up1 - up0 <= 16 * hp);
+    CHECK(!nvn_track_page_dirty(b + 10 * hp));
+    CHECK(!t_write(b + 10 * hp + 0x40, 0x31).faulted);
+    CHECK(nvn_track_page_dirty(b + 10 * hp));
+    CHECK(run_copy(&r, gb + 10 * hp + 0x40, gb + 20 * hp, 1));
+    CHECK_EQ(m[b + 20 * hp], 0x32u);
+    c->x[0] = pb;
+    nvnh_nvnMemoryPoolFinalize(c, m);
+    nvn_mirror_keep_force(-1);
+    rl_settings_set("nvn.memory", "auto");
+}
+
 TEST(nvn_mirror_bounds_a_recording_batch_and_reuses_its_staging)
 {
     rl_ctx *c = t_boot(NULL);
