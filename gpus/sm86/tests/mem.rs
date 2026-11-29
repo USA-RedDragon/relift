@@ -1057,6 +1057,76 @@ fn stores_through_slots_and_pools_mark_their_pages() {
     assert_eq!(marks, 6, "page marks");
 }
 
+/// A store and an atomic through a built address: where guest memory is
+/// mirrored each marks the pages of its first and last byte and the program
+/// records no unmarked path; elsewhere nothing marks and the program names
+/// the paths whose writes do not (the address path in compute; slots, pools
+/// and the address in a graphics stage).
+#[test]
+fn stores_and_atomics_through_built_addresses_mark_where_memory_is_mirrored() {
+    use relift_gpu_nv::translate::{
+        HostProfile, Options, UNMARKED_ADDRESS, UNMARKED_POOL, UNMARKED_SLOT,
+    };
+    let atom = word(
+        0x1a8,
+        1,
+        &[
+            (16, 8, 6),
+            (24, 8, 4),
+            (32, 8, 2),
+            (40, 24, 8),
+            (72, 1, 1),
+            (81, 3, 7),
+            (87, 4, 2),
+        ],
+    );
+    let compute: Vec<u8> = [stg(SIZE_32, 4, 0x30, 2), atom]
+        .iter()
+        .flatten()
+        .copied()
+        .collect();
+    let mut fragment: Vec<u8> = [0u32; 32]
+        .iter()
+        .enumerate()
+        .flat_map(|(k, _)| if k == 0 { SPH_FRAGMENT } else { 0 }.to_le_bytes())
+        .collect();
+    fragment.extend(&compute);
+    let mut seen = [false; 2];
+    for (code, graphics) in [(compute, false), (fragment, true)] {
+        let mut b = code;
+        finish(&mut b);
+        let p = relift_gpu_sm86::program::parse(&b);
+        for h in HostProfile::presets().into_iter().filter(|h| h.bda) {
+            let mirrored = h.mirror_writes;
+            seen[usize::from(mirrored)] = true;
+            let name = h.name.clone();
+            let o = Options {
+                host: h,
+                ..Options::default()
+            };
+            let s = common::translate_with(&p, &o).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let i = &s.interface;
+            assert!(i.global_store, "{name}");
+            let marks = spirv_ops(&s.spirv).iter().filter(|&&o| o == 242).count();
+            if mirrored {
+                assert!(i.marks_written_pages, "{name}");
+                assert_eq!(i.unmarked_stores, 0, "{name}");
+                assert_eq!(marks, if graphics { 12 } else { 4 }, "{name} page marks");
+            } else {
+                assert!(!i.marks_written_pages, "{name}");
+                let paths = if graphics {
+                    UNMARKED_ADDRESS | UNMARKED_SLOT | UNMARKED_POOL
+                } else {
+                    UNMARKED_ADDRESS
+                };
+                assert_eq!(i.unmarked_stores, paths, "{name}");
+                assert_eq!(marks, 0, "{name} page marks");
+            }
+        }
+    }
+    assert_eq!(seen, [true, true], "mirroring and importing presets");
+}
+
 const ORDER_CONSTANT: u64 = 4;
 const OP_VARIABLE: u32 = 59;
 const OP_TYPE_POINTER: u32 = 32;
