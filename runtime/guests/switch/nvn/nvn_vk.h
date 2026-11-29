@@ -1405,6 +1405,30 @@ bool nvn_vk_refresh_quiet(const vimg *v);
  */
 bool nvn_vk_bytes_changed(vimg *v, const uint8_t *bytes);
 bool nvn_vk_refresh(replay *r, vimg *v);
+/**
+ * @brief Why texture host images took or checked guest bytes, since the start (never cleared): the causes of the
+ * per-present line "texture refreshes per present by cause". Each fill (upload from guest bytes) counts once, under
+ * the cause its trace note names.
+ */
+typedef struct nvn_vk_tx {
+    /** @brief Refresh checks whose write watch fired (or that had no watch over every byte) and hashed the whole
+     * storage to find the bytes equal: no fill. */
+    uint64_t watch;
+    /** @brief Images made again over the storage and layout of an earlier image (that image's pool went), filled. */
+    uint64_t generation;
+    /** @brief Fills of an image whose bytes changed: a different hash, or a refill on the GPU without one. */
+    uint64_t content;
+    /** @brief Fills for an alias sync: another image's bytes taken through guest memory. */
+    uint64_t alias;
+    /** @brief Images made over a storage and layout never seen before, filled. */
+    uint64_t first;
+    /** @brief Fills of buffer textures, made at every use. */
+    uint64_t buffer;
+    /** @brief ASTC level-layers decoded on the CPU, and the RGBA8 bytes they gave. */
+    uint64_t astc, astc_bytes;
+} nvn_vk_tx;
+/** @brief The texture fill counts since the start (nvn_vk_tx). */
+void nvn_vk_tx_counts(nvn_vk_tx *out);
 /** @brief The single-level 2D R8_UINT view of v a shading-rate image binds through, or NULL when v cannot be one. */
 VkImageView nvn_vk_rate_view(vimg *v);
 /**
