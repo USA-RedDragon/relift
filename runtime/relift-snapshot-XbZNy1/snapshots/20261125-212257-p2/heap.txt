@@ -1,2 +1,0 @@
-heapsample is not loaded. Start the program with LD_PRELOAD=<heapsample.so> (build: tools/heapsample/heapsample.c)
-to get the call sites that hold the live heap; memory.txt has the totals.
