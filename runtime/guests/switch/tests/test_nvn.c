@@ -2832,3 +2832,30 @@ TEST(nvn_a_released_watch_over_a_captured_page_leaves_it_to_the_next_take)
     CHECK(track_pages_seen >= 1);
     nvn_track_remove(at, 4 * hp);
 }
+
+TEST(nvn_a_replay_write_to_an_untracked_page_goes_straight_and_a_tracked_one_does_not)
+{
+    uint64_t t1 = 0, at = rw_setup(&t1), hp = hos.vm.host_page;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    uint8_t *m = hos.vm.base, w[8];
+    memset(w, 0x6c, sizeof w);
+    uint64_t far = at + 64 * hp, s0[8], s1[8];
+    CHECK(!nvn_track_any(far, 8));
+    CHECK(nvn_track_any(at + 3 * hp, 8));
+    nvn_replay_writes_force(1);
+    nvn_capture_replay_begin(t1);
+    nvn_replay_write_stats(s0);
+    /* an untracked page: written, and not counted among the locked writes */
+    nvn_replay_write(NVN_RW_COPY, m, far + 8, w, sizeof w);
+    CHECK_EQ(m[far + 8], 0x6c);
+    nvn_replay_write_stats(s1);
+    CHECK_EQ(s1[0] - s0[0], 0u);
+    /* a tracked page still takes the locked path */
+    nvn_replay_write(NVN_RW_COPY, m, at + 3 * hp + 8, w, sizeof w);
+    nvn_replay_write_stats(s1);
+    CHECK_EQ(s1[0] - s0[0], 1u);
+    CHECK(!nvn_track_page_dirty(at + 3 * hp));
+    rw_done(at);
+}

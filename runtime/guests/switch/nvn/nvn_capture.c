@@ -362,6 +362,8 @@ static struct {
     uint64_t n[8];
     uint64_t hi;
     uint64_t site[NVN_RW_SITES][2];
+    /** @brief Writes to pages no capture tracks, made without the lock (atomic), their bytes, and by site. */
+    uint64_t fast, fast_bytes, site_fast[NVN_RW_SITES];
 } RW;
 
 static const char *const rw_site_name[NVN_RW_SITES] = { "reports", "reports at completion", "xfb words", "xfb records",
@@ -406,6 +408,20 @@ void nvn_replay_writev_at(nvn_rw_site site, uint64_t take, uint8_t *mem, const n
         return;
     }
     uint64_t page = hos.vm.host_page ? hos.vm.host_page : 4096;
+    /* Pages no capture tracks (the guest's stack under the driver getter: 12k writes a present) are in no capture and
+     * not armed: written as they are, without the capture lock. */
+    bool tracked = false;
+    for (uint32_t i = 0; i < nsegs && !tracked; i++)
+        tracked = nvn_track_any(segs[i].addr, segs[i].n);
+    if (!tracked) {
+        for (uint32_t i = 0; i < nsegs; i++) {
+            memmove(mem + segs[i].addr, segs[i].src, segs[i].n);
+            __atomic_add_fetch(&RW.fast_bytes, segs[i].n, __ATOMIC_RELAXED);
+        }
+        __atomic_add_fetch(&RW.fast, 1, __ATOMIC_RELAXED);
+        __atomic_add_fetch(&RW.site_fast[site], 1, __ATOMIC_RELAXED);
+        return;
+    }
     pthread_mutex_lock(&C.mu);
     uint64_t k = take && take < C.last ? take : C.last;
     if (take && take < RW.hi)
@@ -543,6 +559,12 @@ void nvn_capture_report(double frames)
         }
         if (at)
             rl_log(RL_LOG_INFO, "nvn", "replay writes per present by site: %s", line);
+        static uint64_t f0, fb0;
+        uint64_t f = __atomic_load_n(&RW.fast, __ATOMIC_RELAXED), fb = __atomic_load_n(&RW.fast_bytes, __ATOMIC_RELAXED);
+        rl_log(RL_LOG_INFO, "nvn", "replay writes per present to untracked pages, without the lock: %.1f (%.1f KiB)",
+               (double)(f - f0) / frames, (double)(fb - fb0) / 1024 / frames);
+        f0 = f;
+        fb0 = fb;
     }
     if (cd.on > 0) {
         pthread_mutex_lock(&C.mu);
