@@ -1113,6 +1113,52 @@ void nvn_mirror_drop_readback(void);
 /** @brief The mirrors held (the diagnostic snapshot): how many, the guest bytes they cover and the staging bytes their uploads and readbacks hold. */
 void nvn_mirrors_held(uint32_t *n, uint64_t *bytes, uint64_t *staging_bytes);
 void nvn_mirror_stats(uint64_t *up, uint64_t *down, uint64_t *syncs, uint64_t *read, uint64_t *marked);
+
+/**
+ * @brief Causes a pending piece lands for (the tracker's NVN_LAND_*: read, write, fault, sync, upload, record, staging
+ * reuse, free).
+ */
+#define NVN_MIRROR_CAUSES 8
+/**
+ * @brief The counts of on-demand landing (RELIFT_NVN_MIRROR_ON_DEMAND) and of the memory check (RELIFT_NVN_MEM_CHECK),
+ * totals since the start. Must be 0: pending pages a CPU read reaches without landing them (probed at each report),
+ * uploads that staged a unit with a pending GPU write, binds of a mirror range with CPU writes the last sync did not
+ * upload. The rest: pieces landed by cause, bytes the device wrote (registered as pending), landed, and superseded by
+ * a later batch's write before any CPU access (the saving), pages pending at the last probe, pages landed opened in
+ * place, pieces kept whole without a base.
+ */
+typedef struct nvn_mirror_check {
+    uint64_t unresolved, stale_upload, stale_bind;
+    uint64_t land[NVN_MIRROR_CAUSES];
+    uint64_t registered_bytes, landed_bytes, superseded_bytes;
+    uint64_t pending_pages, inplace, kept;
+} nvn_mirror_check;
+/**
+ * @brief Test forcing for nvn_mirror_check_force: the next syncs upload nothing; collects arm pending pages without
+ * landing them.
+ */
+enum { NVN_CHECK_FORCE_SKIP_SYNC = 1, NVN_CHECK_FORCE_SKIP_LAND = 2 };
+/** @brief The counts (probing the pending pages first when the check is on). */
+void nvn_mirror_check_take(nvn_mirror_check *out);
+/** @brief The per-present line of the counts (frames presents since the last), when on demand or the check is on. */
+void nvn_mirror_check_report(uint64_t frames);
+/**
+ * @brief Sets RELIFT_NVN_MEM_CHECK as if read (0 off, 1 on, 2 stop, -1 read again) and the test forcing
+ * (NVN_CHECK_FORCE_*); off or read again forgets the first violation found.
+ */
+void nvn_mirror_check_force(int mode, uint32_t force);
+/**
+ * @brief Sets RELIFT_NVN_MIRROR_ON_DEMAND as if read from the environment (-1: read it again), for tests; it takes
+ * effect when the next mirror is made with none left.
+ */
+void nvn_mirror_on_demand_force(int on);
+/** @brief Whether the mirrors land the device's writes on demand. */
+bool nvn_mirror_on_demand(void);
+/**
+ * @brief Lands the pending GPU bytes of [guest, guest + size) in guest memory now: for relift code that hands guest
+ * memory to the host kernel (a read through the CPU faults and lands by itself).
+ */
+void nvn_mirror_resolve(uint64_t guest, uint64_t size);
 /** @brief Stops the game with a report (after flushing what is recorded). Returns RL_PENDING. */
 int nvn_vk_stop(replay *r, const char *fmt, ...) RL_PRINTF(2, 3);
 /** @brief The host format of an NVNformat; VK_FORMAT_UNDEFINED for one the layer does not map. */

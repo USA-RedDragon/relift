@@ -2593,3 +2593,265 @@ TEST(nvn_gpuprof_a_new_wait_site_after_a_report_starts_its_count_at_zero)
     rl_settings_set("gpu.profile", "false");
     nvn_gpuprof_reset();
 }
+
+/**
+ * @brief A run with on-demand mirrors and the memory check on: a mirrored pool of 32 host pages whose page 0 holds
+ * the words 100 + i.
+ */
+typedef struct od_env {
+    rl_ctx *c;
+    uint8_t *m;
+    uint64_t at, gpu, hp;
+    replay r;
+    bool up;
+} od_env;
+
+/** @brief Boots e (e->up false: no device, the test is skipped). */
+static void od_boot(od_env *e)
+{
+    memset(e, 0, sizeof *e);
+    e->c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    e->up = have_device();
+    CHECK(e->up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!e->up)
+        return;
+    nvn_mirror_on_demand_force(1);
+    nvn_mirror_check_force(1, 0);
+    uint64_t heap = t_heap(e->c, 0x400000), pool = heap + 0x100;
+    e->hp = hos.vm.host_page;
+    e->at = (heap + 0x40000 + 16 * e->hp - 1) / (16 * e->hp) * (16 * e->hp);
+    e->m = t_mem();
+    for (uint32_t i = 0; i < 64; i++)
+        rl_st32(e->m, e->at + 4ull * i, 100 + i);
+    CHECK(nvn_pool_make(pool, e->at, 32 * e->hp, 0));
+    e->gpu = nvn_pool_gpu(pool);
+    e->r.c = e->c;
+    e->r.mem = e->m;
+}
+
+static void od_end(void)
+{
+    nvn_mirror_check_force(-1, 0);
+    nvn_mirror_on_demand_force(-1);
+    rl_settings_set("nvn.memory", "auto");
+}
+
+/** @brief Pieces landed for any cause, and for a fault, since b. */
+static uint64_t od_landed(const nvn_mirror_check *a, const nvn_mirror_check *b)
+{
+    uint64_t n = 0;
+    for (int k = 0; k < NVN_MIRROR_CAUSES; k++)
+        n += a->land[k] - b->land[k];
+    return n;
+}
+
+/** @brief The memory check's must-be-zero counts are zero. */
+static bool od_clean(const nvn_mirror_check *k) { return !k->unresolved && !k->stale_upload && !k->stale_bind; }
+
+/**
+ * On demand, the device's write does not reach guest memory when its batch completes: its page is no access, and the
+ * CPU's first read of it, with no NVN sync, faults, lands the piece and reads the device's word.
+ */
+TEST(nvn_mirror_on_demand_a_cpu_read_with_no_sync_gets_the_gpu_write_through_the_trap)
+{
+    od_env e;
+    od_boot(&e);
+    if (!e.up) {
+        od_end();
+        return;
+    }
+    CHECK(nvn_mirror_on_demand());
+    nvn_mirror_check k0, k1, k2;
+    nvn_mirror_check_take(&k0);
+    uint64_t p8 = e.at + 8 * e.hp;
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64));
+    CHECK(nvn_track_pend_any(p8, 4));
+    nvn_mirror_check_take(&k1);
+    CHECK_EQ(k1.registered_bytes - k0.registered_bytes, 256u);
+    CHECK_EQ(k1.landed_bytes - k0.landed_bytes, 0u);
+    CHECK_EQ(rl_ld32(e.m, p8 + 4 * 5), 106u);
+    CHECK_EQ(rl_ld32(e.m, p8 + 4 * 63), 164u);
+    CHECK(!nvn_track_pend_any(p8, 4));
+    nvn_mirror_check_take(&k2);
+    CHECK_EQ(k2.landed_bytes - k1.landed_bytes, 256u);
+    CHECK_EQ(od_landed(&k2, &k1), 1u);
+    CHECK_EQ(k2.land[NVN_LAND_READ] - k1.land[NVN_LAND_READ] + k2.land[NVN_LAND_FAULT] - k1.land[NVN_LAND_FAULT], 1u);
+    CHECK(od_clean(&k2));
+    CHECK_EQ(k2.inplace, 0u);
+    od_end();
+}
+
+/**
+ * A device write of a word and a CPU write of another byte of the same page with no sync between: the store faults,
+ * the device's bytes land under it, and both survive; the next GPU read of the page sees the CPU's byte.
+ */
+TEST(nvn_mirror_on_demand_keeps_a_gpu_write_and_a_cpu_write_on_one_page_with_no_sync)
+{
+    od_env e;
+    od_boot(&e);
+    if (!e.up) {
+        od_end();
+        return;
+    }
+    nvn_mirror_check k0, k1;
+    uint64_t p8 = e.at + 8 * e.hp;
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64));
+    CHECK(nvn_track_pend_any(p8, 4));
+    nvn_mirror_check_take(&k0);
+    CHECK(!t_write(p8 + 0x800, 0x77).faulted);
+    nvn_mirror_check_take(&k1);
+    CHECK_EQ(k1.land[NVN_LAND_WRITE] - k0.land[NVN_LAND_WRITE] + k1.land[NVN_LAND_FAULT] - k0.land[NVN_LAND_FAULT], 1u);
+    CHECK_EQ(e.m[p8 + 0x800], 0x77u);
+    CHECK_EQ(rl_ld32(e.m, p8 + 4 * 5), 106u);
+    CHECK(nvn_track_page_dirty(p8));
+    CHECK(run_copy(&e.r, e.gpu + 8 * e.hp + 0x800, e.gpu + 9 * e.hp, 1));
+    CHECK_EQ(rl_ld32(e.m, e.at + 9 * e.hp), 0x78u);
+    CHECK_EQ(rl_ld32(e.m, p8 + 4 * 5), 106u);
+    nvn_mirror_check_take(&k1);
+    CHECK(od_clean(&k1));
+    od_end();
+}
+
+/**
+ * The device's write read again by the device in the next batch, with no CPU access: nothing lands (the mirror is
+ * current). Written again by the device before any CPU access, the older piece is superseded, not landed; the CPU's
+ * read then gets the newest bytes.
+ */
+TEST(nvn_mirror_on_demand_downloads_nothing_while_only_the_gpu_reads_its_write)
+{
+    od_env e;
+    od_boot(&e);
+    if (!e.up) {
+        od_end();
+        return;
+    }
+    nvn_mirror_check k0, k1, k2, k3;
+    uint64_t p8 = e.at + 8 * e.hp, p10 = e.at + 10 * e.hp;
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64));
+    nvn_mirror_check_take(&k0);
+    CHECK(run_copy(&e.r, e.gpu + 8 * e.hp, e.gpu + 10 * e.hp, 64));
+    nvn_mirror_check_take(&k1);
+    CHECK_EQ(k1.landed_bytes - k0.landed_bytes, 0u);
+    CHECK_EQ(od_landed(&k1, &k0), 0u);
+    CHECK(nvn_track_pend_any(p8, 4));
+    CHECK(nvn_track_pend_any(p10, 4));
+    /* only the page read lands */
+    CHECK_EQ(rl_ld32(e.m, p10 + 4 * 5), 107u);
+    nvn_mirror_check_take(&k2);
+    CHECK_EQ(k2.landed_bytes - k1.landed_bytes, 256u);
+    CHECK(nvn_track_pend_any(p8, 4));
+    /* new source words reach the device; the device writes page 8 again over its pending piece */
+    for (uint32_t i = 0; i < 64; i++)
+        rl_st32(e.m, e.at + 4ull * i, 200 + i);
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64));
+    nvn_mirror_check_take(&k3);
+    CHECK_EQ(k3.superseded_bytes - k2.superseded_bytes, 256u);
+    CHECK_EQ(k3.landed_bytes - k2.landed_bytes, 0u);
+    CHECK_EQ(rl_ld32(e.m, p8 + 4 * 5), 206u);
+    CHECK_EQ(rl_ld32(e.m, p8 + 4 * 63), 264u);
+    nvn_mirror_check_take(&k3);
+    CHECK(od_clean(&k3));
+    od_end();
+}
+
+/**
+ * The memory check counts what it guards against when a test forces it: a collect that arms a pending page without
+ * landing it (a read reaches old bytes: unresolved; the upload carries them: stale upload), and a sync that uploads
+ * nothing before a bind of a range the CPU wrote (stale bind). With =stop the next sync fails with the first one.
+ */
+TEST(nvn_mirror_mem_check_counts_forced_violations_and_stops_on_them)
+{
+    od_env e;
+    od_boot(&e);
+    if (!e.up) {
+        od_end();
+        return;
+    }
+    nvn_mirror_check k0, k1;
+    uint64_t p8 = e.at + 8 * e.hp, p12 = e.at + 12 * e.hp;
+    /* a CPU write after the record, before the completion: page 8 is dirty and pending */
+    g_race_at = p8 + 0x900;
+    g_race_calls = 0;
+    g_race_faulted = false;
+    CHECK(run_copy_then(&e.r, e.gpu, e.gpu + 8 * e.hp, 64, race_write));
+    CHECK(!g_race_faulted);
+    CHECK(nvn_track_pend_any(p8, 4) && nvn_track_page_dirty(p8));
+    nvn_mirror_check_take(&k0);
+    CHECK(od_clean(&k0));
+    nvn_mirror_check_force(1, NVN_CHECK_FORCE_SKIP_LAND);
+    CHECK(nvn_mirror_sync(&e.r, false) && nvn_vk_flush(&e.r));
+    nvn_mirror_check_take(&k1);
+    CHECK(k1.stale_upload > k0.stale_upload);
+    CHECK(k1.unresolved > k0.unresolved);
+    nvn_mirror_check_force(1, 0);
+    nvn_mirror_resolve(p8, e.hp);
+    CHECK(!nvn_track_pend_any(p8, 4));
+    CHECK_EQ(e.m[p8 + 0x900], 0x77u);
+    CHECK_EQ(rl_ld32(e.m, p8 + 4 * 5), 106u);
+    /* a CPU write the sync does not upload, then a bind of its range */
+    CHECK(!t_write(p12 + 8, 0x55).faulted);
+    nvn_mirror_check_force(1, NVN_CHECK_FORCE_SKIP_SYNC);
+    CHECK(nvn_mirror_sync(&e.r, false));
+    void *buf;
+    uint64_t off;
+    CHECK(nvn_guest_buffer(p12, 16, &buf, &off));
+    nvn_mirror_check_take(&k0);
+    CHECK(k0.stale_bind > k1.stale_bind);
+    /* with stop, the next sync fails and names the first violation */
+    nvn_mirror_check_force(2, 0);
+    CHECK(!nvn_mirror_sync(&e.r, false));
+    CHECK(strstr(nvn_mirror_failure(), "memory check") != NULL);
+    od_end();
+}
+
+/** @brief The racing readers: the word each read, the page they read, and the flag that starts them together. */
+static struct {
+    uint64_t at;
+    uint32_t got[8];
+    int go;
+} od_race;
+
+static void *od_reader(void *arg)
+{
+    uint32_t k = (uint32_t)(uintptr_t)arg;
+    rl_fault_thread_init();
+    while (!__atomic_load_n(&od_race.go, __ATOMIC_ACQUIRE))
+        ;
+    od_race.got[k] = rl_ld32(t_mem(), od_race.at + 4 * (k % 64));
+    return NULL;
+}
+
+/**
+ * Threads that touch a pending page at once all fault; one lands it while the page is moved aside, the rest wait for
+ * its claim, and every one reads the device's word (none the old bytes, none a half-landed page).
+ */
+TEST(nvn_mirror_on_demand_racing_readers_of_a_pending_page_all_read_the_gpu_write)
+{
+    od_env e;
+    od_boot(&e);
+    if (!e.up) {
+        od_end();
+        return;
+    }
+    for (int round = 0; round < 8; round++) {
+        uint64_t page = e.at + (uint64_t)(8 + round) * e.hp;
+        CHECK(run_copy(&e.r, e.gpu, e.gpu + (uint64_t)(8 + round) * e.hp, 64));
+        CHECK(nvn_track_pend_any(page, 4));
+        od_race.at = page;
+        od_race.go = 0;
+        pthread_t th[8];
+        for (uintptr_t k = 0; k < 8; k++)
+            CHECK(pthread_create(&th[k], NULL, od_reader, (void *)k) == 0);
+        __atomic_store_n(&od_race.go, 1, __ATOMIC_RELEASE);
+        for (int k = 0; k < 8; k++)
+            pthread_join(th[k], NULL);
+        for (uint32_t k = 0; k < 8; k++)
+            CHECK_EQ(od_race.got[k], 101u + k);
+    }
+    nvn_mirror_check k1;
+    nvn_mirror_check_take(&k1);
+    CHECK(od_clean(&k1));
+    CHECK_EQ(k1.inplace, 0u);
+    od_end();
+}

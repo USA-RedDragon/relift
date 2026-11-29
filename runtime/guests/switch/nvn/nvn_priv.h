@@ -1053,6 +1053,13 @@ void nvn_mirror_free(nvn_import *im);
 void nvn_mirror_keep_force(int on);
 /** @brief Whether the buffer is a mirror's: its bytes are the guest's only once nvn_mirror_sync recorded the copies. */
 bool nvn_mirror_buffer(const void *buf);
+/** @brief Whether the memory check (RELIFT_NVN_MEM_CHECK) is on. */
+bool nvn_mirror_check_on(void);
+/**
+ * @brief The memory check at a bind of [guest, guest + size) through buffer buf: when buf is a mirror's, counts a
+ * stale mirror range (a page of it dirtied before the last sync and not uploaded by it).
+ */
+void nvn_mirror_check_bind(const void *buf, uint64_t guest, uint64_t size);
 /** @brief Whether the host device can import guest pages (VK_EXT_external_memory_host). */
 bool nvn_vk_can_import(void);
 /**

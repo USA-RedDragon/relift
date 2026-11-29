@@ -155,7 +155,71 @@ typedef struct nvn_track_shadow {
     uint8_t *state;
     /** @brief Bytes of the units held (NVN_SHADOW_UNIT each), counted by the hook and the owner. */
     uint64_t held;
+    /**
+     * @brief Per unit, nonzero while the owner has GPU bytes for it not yet in guest memory (NULL: never); the owner
+     * sets it under the page's claim (nvn_track_pend_claim) and its landing clears it.
+     */
+    uint8_t *pend;
 } nvn_track_shadow;
+
+/**
+ * @brief Why pending GPU bytes landed: a fault by a load, by a store, by an access the host did not name; a sync of
+ * the layer's (a watch start or release, a write of the layer's, an explicit nvn_track_pend_land); a collect that
+ * copies the page next (an upload or a take); a readback recorded over the unit; staging reuse; the owner going away.
+ */
+enum {
+    NVN_LAND_READ,
+    NVN_LAND_WRITE,
+    NVN_LAND_FAULT,
+    NVN_LAND_SYNC,
+    NVN_LAND_UPLOAD,
+    NVN_LAND_RECORD,
+    NVN_LAND_REUSE,
+    NVN_LAND_FREE,
+    NVN_LAND_CAUSES
+};
+
+/**
+ * @brief The owner's landing of unit `unit` of shadow s: writes the unit's guest bytes at dst (the unit's bytes,
+ * writable, wherever the page is while it lands) from its pending GPU bytes and clears s->pend[unit]. Runs in the
+ * fault hook (a signal handler) under the page's claim: signal safe, allocates nothing, takes no lock.
+ */
+typedef void nvn_track_land_fn(nvn_track_shadow *s, uint64_t unit, uint8_t *dst, int cause);
+/**
+ * @brief Sets the landing for pending pages (and reserves the scratch pages a landing moves a page to; on hosts
+ * without mremap a page lands opened in place, counted by nvn_track_pend_inplace).
+ */
+void nvn_track_pend_hook(nvn_track_land_fn *fn);
+/**
+ * @brief Takes the claim of the host page holding addr, waiting while another thread holds it; false when the page is
+ * not tracked.
+ */
+bool nvn_track_pend_claim(uint64_t addr);
+/** @brief Drops the claim nvn_track_pend_claim took; pend: the page now has a pending unit (F_PEND). */
+void nvn_track_pend_release(uint64_t addr, bool pend);
+/**
+ * @brief Makes the pending pages of [addr, addr + size) no access, after every raise of tracked protection that may
+ * have missed their F_PEND has ended: from then on any access to them faults and lands them. Not in a fault hook.
+ */
+void nvn_track_pend_protect(uint64_t addr, uint64_t size);
+/** @brief Lands every pending page that [addr, addr + size) touches, for cause (NVN_LAND_*). */
+void nvn_track_pend_land(uint64_t addr, uint64_t size, int cause);
+/** @brief Whether a page that [addr, addr + size) touches is pending. */
+bool nvn_track_pend_any(uint64_t addr, uint64_t size);
+/**
+ * @brief The memory check's probe: of the pending pages not being landed (*pending of them), how many a read would
+ * reach without a fault (process_vm_readv; 0 on hosts without it). Each is a read that would see old bytes.
+ */
+uint64_t nvn_track_pend_probe(uint64_t *pending);
+/** @brief Pages landed opened in place (no scratch page to move them to), whose landing other threads could see. */
+uint64_t nvn_track_pend_inplace(void);
+/**
+ * @brief For a test of the memory check: arm (at a collect) leaves pending pages pending and arms them readable, the
+ * violation the check must count. Off again with false.
+ */
+void nvn_track_pend_skip_force(bool on);
+/** @brief Whether a tracked page that [addr, addr + size) touches is dirty since a stamp at or before stamp. */
+bool nvn_track_dirty_before(uint64_t addr, uint64_t size, uint64_t stamp);
 
 /**
  * @brief Gives the fault hook shadow s for the tracked pages of [addr, addr + size), or (s NULL) takes the shadows
