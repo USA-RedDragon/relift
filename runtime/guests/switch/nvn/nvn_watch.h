@@ -126,6 +126,32 @@ bool nvn_track_page_dirty(uint64_t addr);
  */
 void nvn_track_collect(void (*run)(void *user, uint64_t addr, uint64_t size, bool fresh), void *user);
 
+/** @brief One piece of a write the layer makes into guest memory: n bytes from src to guest addr. */
+typedef struct nvn_rw_seg {
+    uint64_t addr, n;
+    const uint8_t *src;
+} nvn_rw_seg;
+
+/** @brief What nvn_track_write did, by host page: written armed (opened, written and armed again), written as they
+ * were (open, untracked or not writable to the guest), and armed pages a guest write met in the window (dirtied). */
+typedef struct nvn_rw_count {
+    uint64_t armed, plain, raced;
+} nvn_rw_count;
+
+/**
+ * @brief Writes segs into guest memory mem (the space's base) without opening armed tracked pages to the guest. A
+ * tracked page that is armed (read-only for its tracking) is, under the space's lock, copied aside, made writable,
+ * written, made read-only again, then compared: a byte outside the segments that differs from the copy, or one inside
+ * that differs from its source, is a guest write that ran in the window without faulting, so the page is dirtied
+ * (the next collect copies it with that write). It is not dirtied otherwise: the write is the layer's, not the
+ * guest's. Its stamps move, so texture watches over it see the change. Every other page (open, untracked, not
+ * writable to the guest, or any page when mem is not the space's base) is written as is. segs in ascending address
+ * order without overlap are written a page at a time; any other order a segment at a time. Counts go to *out.
+ */
+void nvn_track_write(uint8_t *mem, const nvn_rw_seg *segs, uint32_t nsegs, nvn_rw_count *out);
+/** @brief A function nvn_track_write calls with each armed page while it is writable (NULL: none), for tests. */
+void nvn_track_write_window_hook(void (*fn)(uint64_t page));
+
 /**
  * @brief The guest write watch, a debug tool: RELIFT_GUEST_WRITE_WATCH=<addr>:<len>[,<addr>:<len>...] (hex with 0x,
  * or decimal; up to 8) names guest ranges, and every write the layer makes or lets the GPU make into it is logged with what makes it (what), the

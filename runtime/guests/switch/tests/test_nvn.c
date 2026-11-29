@@ -4,6 +4,7 @@
  * layout, device queries, syncs and command recording.
  */
 #include "nvn/nvn_async.h"
+#include "nvn/nvn_capture.h"
 #include "nvn/nvn_priv.h"
 #include "nvn/nvn_slots.h"
 #include "nvn/nvn_watch.h"
@@ -2619,4 +2620,191 @@ TEST(nvn_a_captured_page_opens_alone_when_written_and_its_group_stays_armed)
     CHECK_EQ(track_pages_seen, 1u);
     nvn_track_remove(at, 32 * hp);
     nvn_track_page_force(-1);
+}
+
+static uint64_t rw_faults(void)
+{
+    uint64_t f, s;
+    nvn_watch_stats(&f, &s);
+    return f;
+}
+
+/** @brief The byte at guest a as the replay of take reads it. */
+static uint8_t rw_read(uint64_t take, uint64_t a)
+{
+    uint8_t b;
+    nvn_capture_read(take, hos.vm.base, a, &b, 1);
+    return b;
+}
+
+/**
+ * @brief 32 host pages of a fresh heap, every byte 0xa1, tracked with grouped faults, taken by take *t1 and armed;
+ * captures on. Returns their address (0 when they could not be tracked).
+ */
+static uint64_t rw_setup(uint64_t *t1)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000), hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x40000 + 16 * hp - 1) / (16 * hp) * (16 * hp);
+    memset(hos.vm.base + at, 0xa1, 32 * hp);
+    nvn_capture_force(1);
+    nvn_track_page_force(0);
+    if (t_mem() != hos.vm.base || !nvn_track_add(at, 32 * hp))
+        return 0;
+    *t1 = nvn_capture_take(hos.vm.base);
+    return at;
+}
+
+static void rw_done(uint64_t at)
+{
+    nvn_track_remove(at, 32 * hos.vm.host_page);
+    nvn_capture_replay_begin(0);
+    nvn_replay_writes_force(-1);
+    nvn_track_page_force(-1);
+    nvn_capture_force(0);
+}
+
+TEST(nvn_a_replay_write_keeps_its_page_armed_so_a_later_guest_write_faults_and_is_captured)
+{
+    uint64_t t1 = 0, at = rw_setup(&t1), hp = hos.vm.host_page, p = at + 3 * hp;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    uint8_t *m = hos.vm.base, w[8];
+    memset(w, 0x5a, sizeof w);
+    uint64_t s0[8], s1[8], f0 = rw_faults();
+    nvn_replay_write_stats(s0);
+    nvn_replay_writes_force(1);
+    nvn_capture_replay_begin(t1);
+    nvn_replay_write(NVN_RW_COPY, m, p + 16, w, sizeof w);
+    /* written without a fault, the page armed and not taken for a guest write */
+    CHECK_EQ(m[p + 16], 0x5a);
+    CHECK_EQ(m[p + 23], 0x5a);
+    CHECK_EQ(rw_faults(), f0);
+    CHECK(!nvn_track_page_dirty(p));
+    nvn_replay_write_stats(s1);
+    CHECK_EQ(s1[0] - s0[0], 1u);
+    CHECK_EQ(s1[1] - s0[1], 8u);
+    CHECK_EQ(s1[2] - s0[2], 1u);
+    CHECK_EQ(s1[4] - s0[4], 0u);
+    /* the guest's write after it, on the same page and on another of its group, faults */
+    CHECK(!t_write(p + 100, 0xb2).faulted);
+    CHECK_EQ(rw_faults(), f0 + 1);
+    CHECK(nvn_track_page_dirty(p));
+    CHECK(!t_write(at + 7 * hp, 0xb3).faulted);
+    uint64_t t2 = nvn_capture_take(m);
+    /* the guest goes on after take 2; take 2 holds its first writes and the replay's */
+    CHECK(!t_write(p + 100, 0xc3).faulted);
+    CHECK(!t_write(at + 7 * hp, 0xc4).faulted);
+    CHECK_EQ(rw_faults(), f0 + 2);
+    CHECK_EQ(rw_read(t2, p + 100), 0xb2);
+    CHECK_EQ(rw_read(t2, at + 7 * hp), 0xb3);
+    CHECK_EQ(rw_read(t2, p + 16), 0x5a);
+    CHECK_EQ(rw_read(t2, p + 200), 0xa1);
+    rw_done(at);
+}
+
+TEST(nvn_replays_of_the_writing_take_and_later_ones_read_a_replay_write_and_their_take_elsewhere)
+{
+    uint64_t t1 = 0, at = rw_setup(&t1), hp = hos.vm.host_page, p = at + 5 * hp, q = at + 20 * hp;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    uint8_t *m = hos.vm.base, w[8];
+    memset(w, 0x5a, sizeof w);
+    uint64_t late0, late, b, t, ns;
+    nvn_capture_stats(&late0, &b, &t, &ns);
+    /* the guest writes page p before take 2 and again after it */
+    CHECK(!t_write(p + 100, 0xb2).faulted);
+    uint64_t t2 = nvn_capture_take(m);
+    CHECK(!t_write(p + 200, 0xc3).faulted);
+    /* the replay of take 1 then writes p (open, written since take 2) and q (armed, unwritten since take 1) */
+    nvn_replay_writes_force(1);
+    nvn_capture_replay_begin(t1);
+    nvn_replay_write(NVN_RW_REPORT, m, p + 16, w, sizeof w);
+    nvn_replay_write(NVN_RW_REPORT, m, q + 16, w, sizeof w);
+    CHECK_EQ(m[p + 16], 0x5a);
+    CHECK_EQ(m[p + 100], 0xb2);
+    CHECK_EQ(m[p + 200], 0xc3);
+    /* take 1's replay: its own bytes where it wrote, take 1's bytes elsewhere on the page */
+    CHECK_EQ(rw_read(t1, p + 16), 0x5a);
+    CHECK_EQ(rw_read(t1, p + 23), 0x5a);
+    CHECK_EQ(rw_read(t1, p + 100), 0xa1);
+    CHECK_EQ(rw_read(t1, p + 200), 0xa1);
+    /* take 2's replay (later in the stream): the write, and take 2's bytes elsewhere */
+    CHECK_EQ(rw_read(t2, p + 16), 0x5a);
+    CHECK_EQ(rw_read(t2, p + 100), 0xb2);
+    CHECK_EQ(rw_read(t2, p + 200), 0xa1);
+    /* take 3 copies p from live memory, the write with it */
+    uint64_t t3 = nvn_capture_take(m);
+    CHECK_EQ(rw_read(t3, p + 16), 0x5a);
+    CHECK_EQ(rw_read(t3, p + 200), 0xc3);
+    /* q stayed armed: read live by every take, and a guest write after the replay's still faults and is kept apart */
+    CHECK(!nvn_track_page_dirty(q));
+    CHECK_EQ(rw_read(t1, q + 16), 0x5a);
+    CHECK_EQ(rw_read(t2, q + 16), 0x5a);
+    uint64_t f0 = rw_faults();
+    CHECK(!t_write(q + 300, 0xd5).faulted);
+    CHECK_EQ(rw_faults(), f0 + 1);
+    CHECK_EQ(rw_read(t1, q + 16), 0x5a);
+    CHECK_EQ(rw_read(t1, q + 300), 0xa1);
+    CHECK_EQ(rw_read(t3, q + 16), 0x5a);
+    CHECK_EQ(rw_read(t3, q + 300), 0xa1);
+    nvn_capture_stats(&late, &b, &t, &ns);
+    CHECK_EQ(late, late0);
+    rw_done(at);
+}
+
+/** @brief What the test's guest writes while a replay write has the page open: a byte outside the write. */
+static void rw_window_write(uint64_t page) { hos.vm.base[page + 500] = 0x77; }
+
+TEST(nvn_a_guest_write_while_a_replay_write_has_the_page_open_dirties_it)
+{
+    uint64_t t1 = 0, at = rw_setup(&t1), hp = hos.vm.host_page, p = at + 9 * hp;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    uint8_t *m = hos.vm.base, w[8];
+    memset(w, 0x5a, sizeof w);
+    uint64_t s0[8], s1[8];
+    nvn_replay_write_stats(s0);
+    nvn_replay_writes_force(1);
+    nvn_capture_replay_begin(t1);
+    nvn_track_write_window_hook(rw_window_write);
+    nvn_replay_write(NVN_RW_FILL, m, p + 16, w, sizeof w);
+    nvn_track_write_window_hook(NULL);
+    nvn_replay_write_stats(s1);
+    CHECK_EQ(s1[4] - s0[4], 1u);
+    /* the page counts as written: take 1's replay reads take 1's byte there, and the next take holds the write */
+    CHECK(nvn_track_page_dirty(p));
+    CHECK_EQ(rw_read(t1, p + 500), 0xa1);
+    CHECK_EQ(rw_read(t1, p + 16), 0x5a);
+    uint64_t t2 = nvn_capture_take(m);
+    CHECK(!t_write(p + 500, 0x88).faulted);
+    CHECK_EQ(rw_read(t2, p + 500), 0x77);
+    CHECK_EQ(rw_read(t2, p + 16), 0x5a);
+    rw_done(at);
+}
+
+TEST(nvn_a_replay_write_with_replay_writes_off_faults_as_a_guest_write)
+{
+    uint64_t t1 = 0, at = rw_setup(&t1), hp = hos.vm.host_page, p = at + 11 * hp;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    uint8_t *m = hos.vm.base, w[8];
+    memset(w, 0x5a, sizeof w);
+    uint64_t s0[8], s1[8], f0 = rw_faults();
+    nvn_replay_write_stats(s0);
+    nvn_replay_writes_force(0);
+    nvn_capture_replay_begin(t1);
+    nvn_replay_write(NVN_RW_COPY, m, p + 16, w, sizeof w);
+    CHECK_EQ(m[p + 16], 0x5a);
+    CHECK_EQ(rw_faults(), f0 + 1);
+    CHECK(nvn_track_page_dirty(p));
+    nvn_replay_write_stats(s1);
+    CHECK_EQ(s1[0], s0[0]);
+    /* the page is taken for written since take 1, so take 1's replay reads take 1's bytes, not the write (as before) */
+    CHECK_EQ(rw_read(t1, p + 16), 0xa1);
+    rw_done(at);
 }

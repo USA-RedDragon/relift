@@ -11,12 +11,16 @@
  * 3. else (written since k, its bytes at k in no capture kept) live, counted as late: the loss is measured.
  * Captures are kept in a ring of NVN_CAPTURE_KEEP; a take reuses the oldest one's buffer (kept blocks: a fresh block
  * costs a page fault per page).
+ *
+ * The replay's own CPU writes (RELIFT_NVN_REPLAY_WRITES, nvn_replay_writev_at) keep the rule true: they leave armed
+ * pages armed and unmarked, and go into live memory and into the captures later readers of the page would take.
  */
 #include "nvn_capture.h"
 #include "nvn_priv.h"
 #include "nvn_watch.h"
 
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -353,6 +357,139 @@ uint64_t nvn_capture_take(const uint8_t *mem)
     return take;
 }
 
+/** @brief Replay writes (C.mu held): the counts nvn_replay_write_stats gives, and the newest take one was made at. */
+static struct {
+    uint64_t n[8];
+    uint64_t hi;
+    uint64_t site[NVN_RW_SITES][2];
+} RW;
+
+static const char *const rw_site_name[NVN_RW_SITES] = { "reports", "reports at completion", "xfb words", "xfb records",
+                                                        "copies", "fills", "uniform updates", "readbacks",
+                                                        "getter scratch" };
+
+static int rw_on = -1;
+static int8_t rw_ab = -1;
+
+bool nvn_replay_writes_on(void)
+{
+    return nvn_capture_on() && nvn_flag("RELIFT_NVN_REPLAY_WRITES", &rw_on, &rw_ab) && !nvn_mirror_any();
+}
+
+void nvn_replay_writes_force(int on) { rw_on = on; }
+
+/** @brief Puts the replay's bytes [a, a + n) (inside one page) into the captures a reader at or after take k would use
+ * for the page (see nvn_replay_writev_at), C.mu held. True when the guest also wrote the page since take k. */
+static bool patch_captures(uint64_t k, uint64_t a, const uint8_t *src, uint64_t n)
+{
+    bool since = written_now(a);
+    for (uint64_t t = C.last; t && t + NVN_CAPTURE_KEEP > C.last; t--) {
+        cap *c = held(t);
+        const cap_run *r = c ? run_at(c, a) : NULL;
+        if (!r)
+            continue;
+        uint64_t m = r->addr + r->size - a < n ? r->addr + r->size - a : n;
+        memcpy(c->data + r->off + (a - r->addr), src, m);
+        RW.n[5]++;
+        if (t <= k)
+            break;
+        since = true;
+    }
+    return since;
+}
+
+void nvn_replay_writev_at(nvn_rw_site site, uint64_t take, uint8_t *mem, const nvn_rw_seg *segs, uint32_t nsegs)
+{
+    if (!nvn_replay_writes_on() || mem != hos.vm.base) {
+        for (uint32_t i = 0; i < nsegs; i++)
+            memmove(mem + segs[i].addr, segs[i].src, segs[i].n);
+        return;
+    }
+    uint64_t page = hos.vm.host_page ? hos.vm.host_page : 4096;
+    pthread_mutex_lock(&C.mu);
+    uint64_t k = take && take < C.last ? take : C.last;
+    if (take && take < RW.hi)
+        RW.n[7]++;
+    if (take > RW.hi)
+        RW.hi = take;
+    nvn_rw_count cnt = { 0 };
+    nvn_track_write(mem, segs, nsegs, &cnt);
+    uint64_t last_page = UINT64_MAX;
+    for (uint32_t i = 0; i < nsegs; i++) {
+        for (uint64_t a = segs[i].addr, end = a + segs[i].n; a < end;) {
+            uint64_t e = (a / page + 1) * page, m = (e < end ? e : end) - a;
+            if (patch_captures(k, a, segs[i].src + (a - segs[i].addr), m) && a / page != last_page)
+                RW.n[6]++;
+            last_page = a / page;
+            a += m;
+        }
+        RW.n[1] += segs[i].n;
+        RW.site[site][1] += segs[i].n;
+    }
+    RW.n[0]++;
+    RW.site[site][0]++;
+    RW.n[2] += cnt.armed;
+    RW.n[3] += cnt.plain;
+    RW.n[4] += cnt.raced;
+    pthread_mutex_unlock(&C.mu);
+}
+
+void nvn_replay_write(nvn_rw_site site, uint8_t *mem, uint64_t addr, const void *src, uint64_t n)
+{
+    if (!n)
+        return;
+    if (!nvn_replay_writes_on() || mem != hos.vm.base) {
+        memmove(mem + addr, src, n);
+        return;
+    }
+    /* A source in guest memory (a CPU copy) is read first, so a write over it reads what it was, as memmove does. */
+    const uint8_t *s = src;
+    uint8_t small[256], *tmp = NULL;
+    if (s < hos.vm.base + hos.vm.size && s + n > hos.vm.base) {
+        tmp = n <= sizeof small ? small : malloc(n);
+        if (!tmp) {
+            rl_log(RL_LOG_ERROR, "nvn", "a replay copy of %llu bytes has no memory for its source; not written",
+                   (unsigned long long)n);
+            return;
+        }
+        memcpy(tmp, s, n);
+        s = tmp;
+    }
+    nvn_rw_seg seg = { addr, n, s };
+    nvn_replay_writev_at(site, t_take, mem, &seg, 1);
+    if (tmp != small)
+        free(tmp);
+}
+
+void nvn_replay_fill32(nvn_rw_site site, uint8_t *mem, uint64_t addr, uint32_t value, uint64_t n)
+{
+    uint8_t small[256], *tmp = n <= sizeof small ? small : malloc(n);
+    if (!tmp) {
+        rl_log(RL_LOG_ERROR, "nvn", "a replay fill of %llu bytes has no memory; not written", (unsigned long long)n);
+        return;
+    }
+    for (uint64_t i = 0; i < n; i++)
+        tmp[i] = (uint8_t)(value >> (8 * (i % 4)));
+    nvn_replay_write(site, mem, addr, tmp, n);
+    if (tmp != small)
+        free(tmp);
+}
+
+void nvn_replay_write_stats(uint64_t out[8])
+{
+    pthread_mutex_lock(&C.mu);
+    memcpy(out, RW.n, sizeof RW.n);
+    pthread_mutex_unlock(&C.mu);
+}
+
+void nvn_replay_write_site_stats(nvn_rw_site site, uint64_t *writes, uint64_t *bytes)
+{
+    pthread_mutex_lock(&C.mu);
+    *writes = RW.site[site][0];
+    *bytes = RW.site[site][1];
+    pthread_mutex_unlock(&C.mu);
+}
+
 void nvn_capture_stats(uint64_t *late, uint64_t *bytes, uint64_t *takes, uint64_t *ns)
 {
     pthread_mutex_lock(&C.mu);
@@ -379,6 +516,34 @@ void nvn_capture_report(double frames)
            (double)(bytes - bytes0) / 1024 / frames, (double)(ns - ns0) / 1e6 / frames, (double)(late - late0) / frames);
     fl0 = fl;
     ft0 = ft;
+    if (nvn_replay_writes_on()) {
+        static uint64_t rw0[8];
+        uint64_t rw[8];
+        nvn_replay_write_stats(rw);
+        double d[8];
+        for (int i = 0; i < 8; i++)
+            d[i] = (double)(rw[i] - rw0[i]) / frames;
+        rl_log(RL_LOG_INFO, "nvn",
+               "replay writes per present: %.1f writes, %.1f KiB, %.1f pages opened and armed again, %.1f pages written "
+               "open or untracked, %.2f raced by a guest write (dirtied), %.1f capture pages patched, %.1f pages the "
+               "guest also wrote since the take, %.2f out of take order (inexact)",
+               d[0], d[1] / 1024, d[2], d[3], d[4], d[5], d[6], d[7]);
+        memcpy(rw0, rw, sizeof rw);
+        static uint64_t s0[NVN_RW_SITES][2];
+        char line[1024];
+        int at = 0;
+        for (int s = 0; s < NVN_RW_SITES; s++) {
+            uint64_t w, b;
+            nvn_replay_write_site_stats((nvn_rw_site)s, &w, &b);
+            if (w != s0[s][0] && at < (int)sizeof line)
+                at += snprintf(line + at, sizeof line - (size_t)at, "%s%s %.1f (%.1f KiB)", at ? ", " : "",
+                               rw_site_name[s], (double)(w - s0[s][0]) / frames, (double)(b - s0[s][1]) / 1024 / frames);
+            s0[s][0] = w;
+            s0[s][1] = b;
+        }
+        if (at)
+            rl_log(RL_LOG_INFO, "nvn", "replay writes per present by site: %s", line);
+    }
     if (cd.on > 0) {
         pthread_mutex_lock(&C.mu);
         rl_log(RL_LOG_INFO, "nvn",

@@ -6641,7 +6641,10 @@ static int copy_buffer_to_buffer(replay *r, const nvn_cmd *e)
     if (!nvn_vk_flush(r))
         return nvn_vk_stop(r, "the host device failed a submit");
     nvn_wwatch_note(dst, size, "nvnCommandBufferCopyBufferToBuffer on the CPU");
-    memmove(r->mem + dst, r->mem + src, size);
+    if (nvn_replay_writes_on())
+        nvn_replay_write(NVN_RW_COPY, r->mem, dst, r->mem + src, size);
+    else
+        memmove(r->mem + dst, r->mem + src, size);
     return RL_OK;
 }
 
@@ -6669,6 +6672,10 @@ static int clear_buffer(replay *r, const nvn_cmd *e)
     }
     if (!nvn_vk_flush(r))
         return nvn_vk_stop(r, "the host device failed a submit");
+    if (nvn_replay_writes_on()) {
+        nvn_replay_fill32(NVN_RW_FILL, r->mem, at, value, size);
+        return RL_OK;
+    }
     for (uint64_t i = 0; i < size; i++)
         r->mem[at + i] = (uint8_t)(value >> (8 * (i % 4)));
     return RL_OK;
@@ -6702,7 +6709,10 @@ static int update_uniform_buffer(replay *r, const nvn_cmd *e)
     if (!nvn_vk_reading_guest(at, size))
         return nvn_vk_stop(r, "the host device failed a submit");
     nvn_wwatch_note(at, size, "nvnCommandBufferUpdateUniformBuffer on the CPU");
-    memcpy(r->mem + at, data, size);
+    if (nvn_replay_writes_on())
+        nvn_replay_write(NVN_RW_UNIFORM, r->mem, at, data, size);
+    else
+        memcpy(r->mem + at, data, size);
     return RL_OK;
 }
 
@@ -7011,9 +7021,20 @@ static int copy_texture_to_buffer(replay *r, const nvn_cmd *e)
     nvn_vk_barrier(g.cb);
     bool ok = nvn_vk_flush(r) && nvn_vk_reading_guest(at, p.span);
     nvn_wwatch_note(at, p.span, "nvnCommandBufferCopyTextureToBuffer by readback");
+    nvn_rw_seg *segs = ok && nvn_replay_writes_on() ? malloc(sizeof *segs * rows * layers) : NULL;
     for (uint64_t z = 0; ok && z < layers; z++)
-        for (uint64_t y = 0; y < rows; y++)
-            memcpy(r->mem + at + z * p.image_bytes + y * p.row_bytes, s.map + (z * rows + y) * row, row);
+        for (uint64_t y = 0; y < rows; y++) {
+            uint64_t to = at + z * p.image_bytes + y * p.row_bytes;
+            const uint8_t *from = (const uint8_t *)s.map + (z * rows + y) * row;
+            if (segs)
+                segs[z * rows + y] = (nvn_rw_seg){ to, row, from };
+            else
+                memcpy(r->mem + to, from, row);
+        }
+    /* The rows as one write (nvn_track_write takes rows out of address order a row at a time). */
+    if (segs)
+        nvn_replay_writev_at(NVN_RW_READBACK, nvn_capture_replay_take(), r->mem, segs, (uint32_t)(rows * layers));
+    free(segs);
     nvn_vk_staging_free(&s);
     return ok ? RL_OK : nvn_vk_stop(r, "the host device failed a submit");
 }
@@ -7850,8 +7871,14 @@ int nvn_vk_getter(replay *r, const char *name, const void *blob, size_t n, const
     uint64_t b = base, o = base + 256;
     if (n > 256 || out_n > 4)
         return nvn_vk_stop(r, "%s: getter arguments too large", name);
-    memcpy(r->mem + b, blob, n);
-    memset(r->mem + o, 0, 64);
+    if (nvn_replay_writes_on()) {
+        static const uint8_t zero[64];
+        nvn_rw_seg segs[2] = { { b, n, blob }, { o, sizeof zero, zero } };
+        nvn_replay_writev_at(NVN_RW_SCRATCH, nvn_capture_replay_take(), r->mem, segs, 2);
+    } else {
+        memcpy(r->mem + b, blob, n);
+        memset(r->mem + o, 0, 64);
+    }
     uint64_t a[8] = { b };
     unsigned k = 1;
     for (unsigned i = 0; i < nargs && k < 8; i++)
