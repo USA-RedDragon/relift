@@ -1127,6 +1127,78 @@ fn stores_and_atomics_through_built_addresses_mark_where_memory_is_mirrored() {
     assert_eq!(seen, [true, true], "mirroring and importing presets");
 }
 
+/// A store through a compute base and an atomic through a graphics storage
+/// slot go through their descriptors: where guest memory is mirrored each
+/// marks the pages of its first and last byte and records its writes as
+/// marked, so the runtime reads back the marked pages of the binding, not
+/// all of it; elsewhere nothing marks and the record says so. Neither
+/// counts as a store through a built address.
+#[test]
+fn stores_and_atomics_through_slots_and_bases_mark_where_memory_is_mirrored() {
+    use relift_gpu_nv::translate::{HostProfile, Options};
+    let red = word(
+        0x18e,
+        1,
+        &[
+            (24, 8, 16),
+            (32, 8, 2),
+            (40, 24, 8),
+            (72, 1, 1),
+            (87, 3, 0),
+            (90, 1, 1),
+        ],
+    );
+    let compute: Vec<u8> = [uldc64(6, 0x80), hex_word(STG_R13_UR6_R14)]
+        .iter()
+        .flatten()
+        .copied()
+        .collect();
+    let mut fragment: Vec<u8> = [0u32; 32]
+        .iter()
+        .enumerate()
+        .flat_map(|(k, _)| if k == 0 { SPH_FRAGMENT } else { 0 }.to_le_bytes())
+        .collect();
+    for w in [
+        hex_word(LEA_R16_P0_C0_560),
+        hex_word(IADD3X_R17_P0_C0_564),
+        red,
+    ] {
+        fragment.extend(w);
+    }
+    let mut seen = [false; 2];
+    for (code, graphics) in [(compute, false), (fragment, true)] {
+        let mut b = code;
+        finish(&mut b);
+        let p = relift_gpu_sm86::program::parse(&b);
+        for h in HostProfile::presets().into_iter().filter(|h| h.bda) {
+            let mirrored = h.mirror_writes;
+            seen[usize::from(mirrored)] = true;
+            let name = h.name.clone();
+            let o = Options {
+                host: h,
+                ..Options::default()
+            };
+            let s = common::translate_with(&p, &o).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let i = &s.interface;
+            if graphics {
+                assert_eq!(slots_of(&s), vec![5], "{name}");
+            } else {
+                assert_eq!(compute_bases(&s), vec![0x80], "{name}");
+            }
+            assert!(
+                !has_psb(&s) || mirrored,
+                "{name}: only the marks use addresses"
+            );
+            assert!(i.bound_stores, "{name}");
+            assert!(!i.global_store, "{name}");
+            assert_eq!(i.bound_stores_marked, mirrored, "{name}");
+            let marks = spirv_ops(&s.spirv).iter().filter(|&&o| o == 242).count();
+            assert_eq!(marks, if mirrored { 2 } else { 0 }, "{name} page marks");
+        }
+    }
+    assert_eq!(seen, [true, true], "mirroring and importing presets");
+}
+
 const ORDER_CONSTANT: u64 = 4;
 const OP_VARIABLE: u32 = 59;
 const OP_TYPE_POINTER: u32 = 32;

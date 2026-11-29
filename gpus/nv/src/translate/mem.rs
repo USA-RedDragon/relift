@@ -234,11 +234,16 @@ impl Ctx {
     /// As [`Self::global_ptr`], for a pointer the program stores or does an
     /// atomic read-modify-write through: the interface records that the
     /// program writes global memory, so a host that mirrors the memory
-    /// knows to copy it back.
+    /// knows to copy it back. A write through a storage slot or compute
+    /// base descriptor is recorded apart (`Interface::bound_stores`) and,
+    /// where memory is mirrored, marks the pages of the bytes it writes.
     pub(crate) fn global_ptr_w(&mut self, addr: u32, ty: u32) -> u32 {
         if let Some(r) = self.route
             && let Some(p) = self.routed_ptr(r, addr, ty)
         {
+            self.route = None;
+            self.mark_routed_write(r, addr, ty);
+            self.route = Some(r);
             return p;
         }
         let route = self.route.take();
@@ -264,8 +269,15 @@ impl Ctx {
     /// [`super::io::PUSH_WRITTEN_PAGES`]) where it is not set yet. A write
     /// of up to 16 bytes at `a` touches the pages of `a` and `a + 15` only.
     fn mark_written(&mut self, addr: u32) {
-        let u = self.u32t();
         let lo = self.addr_low(addr);
+        self.mark_written_lo(lo);
+    }
+
+    /// As [`Self::mark_written`], for the byte at the address whose low
+    /// word is `lo`: the bitmap's pages modulo [`super::io::WRITTEN_PAGE_BITS`]
+    /// span the 4 GiB a low word does.
+    pub(crate) fn mark_written_lo(&mut self, lo: u32) {
+        let u = self.u32t();
         let page = self.sh(op::SHIFT_RIGHT_LOGICAL, lo, 12);
         let page = self.and_k(page, super::io::WRITTEN_PAGE_BITS - 1);
         let word = self.sh(op::SHIFT_RIGHT_LOGICAL, page, 5);

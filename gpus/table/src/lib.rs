@@ -277,6 +277,11 @@ pub const RECORD_XFB_MEMORY: u32 = 16;
 /// words from the third field's on take the four layout select bytes of
 /// the fourth (the first in its low byte).
 pub const RECORD_XFB_SELECT: u32 = 17;
+/// An interface record: the program stores or does atomics through its
+/// storage slot or compute base descriptors (`Interface::bound_stores`);
+/// the second field is 1 when every such write marks its pages in the
+/// written-page bitmap (`Interface::bound_stores_marked`).
+pub const RECORD_BOUND_STORE: u32 = 18;
 
 /// The transform feedback layout of each program the scan's xfb JSON names
 /// (empty for none), as the driver programs it ([`XfbLayout::from_glslc`]).
@@ -952,6 +957,9 @@ pub fn records(i: &Interface) -> Vec<[u32; 4]> {
             0,
         ]);
     }
+    if i.bound_stores {
+        recs.push([RECORD_BOUND_STORE, u32::from(i.bound_stores_marked), 0, 0]);
+    }
     if i.bindless {
         recs.push([RECORD_BINDLESS, 0, 0, 0]);
     }
@@ -1046,6 +1054,16 @@ pub(crate) mod tests {
             "decode at _ _ form"
         );
         assert_eq!(reason_kind("no end"), "no end");
+    }
+
+    #[test]
+    fn stores_through_slots_and_bases_are_recorded_with_whether_they_mark() {
+        let mut i = Interface::default();
+        assert!(records(&i).iter().all(|r| r[0] != RECORD_BOUND_STORE));
+        i.bound_stores = true;
+        assert!(records(&i).contains(&[RECORD_BOUND_STORE, 0, 0, 0]));
+        i.bound_stores_marked = true;
+        assert!(records(&i).contains(&[RECORD_BOUND_STORE, 1, 0, 0]));
     }
 
     #[test]

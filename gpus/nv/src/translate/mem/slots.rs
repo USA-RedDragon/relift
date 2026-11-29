@@ -277,6 +277,33 @@ impl Ctx {
         self.view_ptr(r.view, k, r.base_lo, addr, ty, false)
     }
 
+    /// Records a store or atomic of `ty` at `addr` through `r`'s descriptor
+    /// (`Interface::bound_stores`) and, where guest memory is mirrored,
+    /// marks the pages of its first and last byte written, as a store
+    /// through a built address does (see `Ctx::global_ptr_w`): the runtime
+    /// then copies back the pages the bitmap names in the slot or base
+    /// instead of its whole range. The bytes are those of the element
+    /// [`Self::routed_ptr`] reaches, which starts at `addr` less the
+    /// offset's part below the access size.
+    pub(crate) fn mark_routed_write(&mut self, r: Route, addr: u32, ty: u32) {
+        self.iface.bound_stores = true;
+        if !(self.host.mirror_writes && self.host.bda) {
+            return;
+        }
+        self.iface.bound_stores_marked = true;
+        let bytes = self.access_bytes(ty);
+        let u = self.u32t();
+        let lo = self.addr_low(addr);
+        let off = self.m.emit(op::I_SUB, u, &[lo, r.base_lo]);
+        let below = self.m.c_u32(bytes - 1);
+        let below = self.m.emit(op::BITWISE_AND, u, &[off, below]);
+        let first = self.m.emit(op::I_SUB, u, &[lo, below]);
+        self.mark_written_lo(first);
+        let span = self.m.c_u32(bytes - 1);
+        let last = self.m.emit(op::I_ADD, u, &[first, span]);
+        self.mark_written_lo(last);
+    }
+
     /// A pointer to `ty` at `addr` through `view` (slot array element `k`
     /// when it is the slot array) whose descriptor starts at the address
     /// with low word `base_lo`; `nonuniform` when `k` may differ between

@@ -163,6 +163,16 @@ pub struct Interface {
     /// there is none): what a runtime that mirrors guest memory names when
     /// it has to read every mirror back for the program.
     pub unmarked_stores: u32,
+    /// The program stores to, or does an atomic read-modify-write on,
+    /// guest memory through a storage slot or compute base descriptor
+    /// (see [`mem::slots`]); such writes are not counted in
+    /// [`Self::global_store`].
+    pub bound_stores: bool,
+    /// Every such write also marks its pages in the written-page bitmap (a
+    /// host that mirrors guest memory): the runtime reads back the pages
+    /// the bitmap names in the program's slots and bases, not their whole
+    /// ranges.
+    pub bound_stores_marked: bool,
     /// The highest constant shared memory offset an access reaches
     /// (compute), rounded up to a word. A lower bound, never the size:
     /// register-indexed accesses go past it, so the runtime sizes the array
