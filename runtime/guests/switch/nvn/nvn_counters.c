@@ -335,6 +335,48 @@ static void *reports_main(void *arg)
     return NULL;
 }
 
+/** @brief RELIFT_NVN_QUERY_IN_PASS's cached setting (nvn_flag), -1 before it is read. */
+static int query_in_pass_on = -1;
+static int8_t query_in_pass_ab = -1;
+
+/**
+ * @brief RELIFT_NVN_QUERY_IN_PASS=1 (default off): a counter reset or report recorded while a render pass is open
+ * stays inside it. Vulkan allows vkCmdEndQuery, vkCmdBeginQuery and vkCmdWriteTimestamp inside a render pass (relift's
+ * passes have viewMask 0, so each takes one query); the query pools are reset at the batch's start, outside any pass
+ * (nvn_counters_batch_begin), and read back on the host after the batch, or copied for a conditional render after the
+ * pass ends (nvn_counters_cond_gpu ends it, with the pass end's barrier). Only the full barrier before the timestamp
+ * is left out, as RELIFT_NVN_COUNTER_NO_BARRIER leaves it out: no value depends on it. Exact: a query never spans a
+ * pass break (a pass end closes it, nvn_vk_end_rendering) and a report sums every query slot since its reset, so a
+ * span over a break is two slots summed. Saves one pass break per event (about 320 a present in a scene measured). The
+ * report's time word is the in-pass bottom-of-pipe timestamp: on an immediate-mode GPU after the draws before it; a
+ * tiling GPU may latch it elsewhere in the pass.
+ */
+static bool query_in_pass(void) { return nvn_flag("RELIFT_NVN_QUERY_IN_PASS", &query_in_pass_on, &query_in_pass_ab); }
+
+void nvn_counters_query_in_pass_force(int on) { query_in_pass_on = on; }
+
+/** @brief Counter events that ended an open render pass, and those kept inside one (nvn_counters_pass_counts). */
+static uint64_t pass_breaks, kept_in_pass;
+
+void nvn_counters_pass_counts(uint64_t *breaks, uint64_t *kept)
+{
+    *breaks = __atomic_load_n(&pass_breaks, __ATOMIC_RELAXED);
+    *kept = __atomic_load_n(&kept_in_pass, __ATOMIC_RELAXED);
+}
+
+/** @brief Whether the event recorded now stays inside the open render pass (query_in_pass). */
+static bool stays_in_pass(void) { return query_in_pass() && nvn_vk_pass_open(); }
+
+/** @brief nvn_vk_begin for a counter event: kept off while the event stays in the open pass, and counts a break. */
+static bool event_begin(replay *r)
+{
+    if (stays_in_pass())
+        return true;
+    if (nvn_vk_pass_open())
+        __atomic_fetch_add(&pass_breaks, 1, __ATOMIC_RELAXED);
+    return nvn_vk_begin(r);
+}
+
 /** @brief Whether reports and resets can wait for the batch's completion; false keeps the waiting path. */
 static bool deferrable(replay *r)
 {
@@ -351,7 +393,7 @@ static bool deferrable(replay *r)
     if (rps[rec].n == EVENTS && !(flush_full || hos_fixed() ? nvn_vk_flush(r) : nvn_vk_submit(r)))
         return false;
     /* The batch begins before the slot's list is read: a submit above moved recording to another slot. */
-    if (!nvn_vk_begin(r))
+    if (!event_begin(r))
         return false;
     if (!rps[rec].pool) {
         VkQueryPoolCreateInfo qi = { .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
@@ -371,7 +413,7 @@ static bool deferrable(replay *r)
         }
         rq.started = true;
     }
-    return nvn_vk_begin(r);
+    return event_begin(r);
 }
 
 /**
@@ -390,8 +432,12 @@ static bool counter_no_barrier(void)
 /** @brief Records event e at this place in the stream, with a timestamp query of its index. */
 static void add_event(event e)
 {
+    /* Inside a pass the query ends there, as Vulkan requires; no barrier may be recorded there, and none is needed. */
+    bool in_pass = stays_in_pass();
     nvn_counters_close_query();
-    if (!counter_no_barrier())
+    if (in_pass)
+        __atomic_fetch_add(&kept_in_pass, 1, __ATOMIC_RELAXED);
+    else if (!counter_no_barrier())
         nvn_vk_barrier(g.cb);
     VK(vkCmdWriteTimestamp)(g.cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, rps[rec].pool, rps[rec].n);
     e.slot = qs[rec].pending;

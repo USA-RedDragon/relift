@@ -2695,11 +2695,38 @@ void nvn_vk_game_barrier(replay *r)
         nvn_vk_barrier(g.cb);
 }
 
+/** @brief Render passes begun and ended since the start (nvn_vk_pass_report). */
+static uint64_t passes_begun, passes_ended;
+
+bool nvn_vk_pass_open(void) { return g_recording && open_pass.open; }
+
+uint64_t nvn_vk_passes_begun(void) { return __atomic_load_n(&passes_begun, __ATOMIC_RELAXED); }
+
+void nvn_vk_pass_report(double frames)
+{
+    static uint64_t begun_was, ended_was, breaks_was, kept_was;
+    uint64_t begun = __atomic_load_n(&passes_begun, __ATOMIC_RELAXED);
+    uint64_t ended = __atomic_load_n(&passes_ended, __ATOMIC_RELAXED);
+    uint64_t breaks, kept;
+    nvn_counters_pass_counts(&breaks, &kept);
+    rl_log(RL_LOG_INFO, "nvn",
+           "render passes per present: %.1f begun, %.1f ended (%.1f at a counter event, %.1f otherwise); %.1f counter "
+           "events kept inside a pass (RELIFT_NVN_QUERY_IN_PASS)",
+           (double)(begun - begun_was) / frames, (double)(ended - ended_was) / frames,
+           (double)(breaks - breaks_was) / frames, (double)(ended - ended_was - (breaks - breaks_was)) / frames,
+           (double)(kept - kept_was) / frames);
+    begun_was = begun;
+    ended_was = ended;
+    breaks_was = breaks;
+    kept_was = kept;
+}
+
 void nvn_vk_end_rendering(void)
 {
     if (!open_pass.open)
         return;
     open_pass.open = false;
+    __atomic_fetch_add(&passes_ended, 1, __ATOMIC_RELAXED);
     nvn_counters_close_query();
     VK(vkCmdEndRendering)(g.cb);
     nvn_gpucount_pass_end("pass %ux%u c%u%s %u draws%s%.8s", open_pass.area.extent.width, open_pass.area.extent.height,
@@ -5101,6 +5128,7 @@ static struct {
 void nvn_vk_alias_report(double frames)
 {
     nvn_vk_op_times_report(frames);
+    nvn_vk_pass_report(frames);
     nvn_draw_cond_report(frames);
     nvn_draw_store_report(frames);
     nvn_draw_reach_report(frames);
@@ -6256,6 +6284,7 @@ static bool begin_rendering(replay *r, VkRect2D *area, bool layered, const VkRec
     nvn_gpuprof_mark_kinds();
     nvn_gpucount_pass_begin();
     VK(vkCmdBeginRendering)(g.cb, &ri);
+    __atomic_fetch_add(&passes_begun, 1, __ATOMIC_RELAXED);
     open_pass.open = true;
     open_pass.what = NULL;
     open_pass.draws = 0;
