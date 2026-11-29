@@ -43,6 +43,9 @@ typedef struct ldn_svc {
     uint8_t latest[LDN_NODE_MAX];
     uint8_t advertise[LDN_ADVERTISE_MAX];
     size_t advertise_size;
+    /** @brief Scans so far and the networks the last one found, for the log. */
+    uint32_t scans;
+    int last_found;
 } ldn_svc;
 
 static ldn_svc *svc_of(rl_ipc_req *r) { return r->self->state; }
@@ -338,6 +341,9 @@ static rl_result scan(rl_ipc_req *r)
         max = 24;
     ldn_network_info found[24];
     int n = max > 0 ? s->backend->scan(s->backend, in.channel, &in.filter, found, max) : 0;
+    if (s->scans++ == 0 || n != s->last_found)
+        rl_log(RL_LOG_INFO, "ldn", "Scan %u found %d networks", s->scans, n);
+    s->last_found = n;
     zero_buf(&b);
     for (int i = 0; i < n; i++) {
         rl_ipc_buf one = { b.addr + (uint64_t)i * sizeof found[0], sizeof found[0], b.attr };
