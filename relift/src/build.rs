@@ -1597,23 +1597,25 @@ fn lift_and_emit(
     let jobs = relift_proc::workers::jobs().max(1);
     let arch = crate::switch::shaders::arch_of(console);
     let found = crate::switch::shaders::discover(&import, out, arch)?;
-    ui.note(&Line::new().text(format!(
-        "shaders: {} programs found in the import{}",
-        found.programs,
-        if found.errors.is_empty() {
-            String::new()
-        } else {
-            format!(
-                "; not read: {}",
-                found
-                    .errors
-                    .iter()
-                    .map(|(k, n)| format!("{n} {k}"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )
-        }
-    )));
+    if found.programs > 0 || !found.errors.is_empty() {
+        ui.note(&Line::new().text(format!(
+            "shaders: {} programs found in the import{}",
+            found.programs,
+            if found.errors.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "; not read: {}",
+                    found
+                        .errors
+                        .iter()
+                        .map(|(k, n)| format!("{n} {k}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            }
+        )));
+    }
     let built = crate::switch::shaders::build(
         out,
         jobs as usize,
