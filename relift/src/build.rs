@@ -1253,6 +1253,17 @@ fn fp_mxcsr_refusal(guest: Option<&crate::guests::Guest>) -> Option<String> {
     })
 }
 
+/// Why `emit.fp-mxcsr-entry` cannot be on for a program that runs on `os`
+/// (`std::env::consts::OS` names): on Windows the runtime's vectored
+/// exception handlers may run on the faulting thread's MXCSR, which in
+/// lifted code is the guest's, and that is not tested yet (docs/abi.md
+/// section 10.1).
+fn fp_mxcsr_os_refusal(os: &str) -> Option<&'static str> {
+    (os == "windows").then_some(
+        "emit.fp-mxcsr-entry is not supported on Windows yet: the runtime's exception handlers are not tested to run on the host's MXCSR; turn the setting off",
+    )
+}
+
 /// Refuses `emit.fp-mxcsr-entry` for a project of `guest` that cannot keep
 /// the mode ([`fp_mxcsr_refusal`]).
 ///
@@ -1956,6 +1967,14 @@ pub(crate) fn build_project(
         },
         [t, ..] => return Err(format!("target {t}: only one target builds at a time").into()),
     };
+    let os = match &cross {
+        None => std::env::consts::OS,
+        Some(crate::cross::Build::Android(_)) => "android",
+        Some(crate::cross::Build::Ios(_)) => "ios",
+    };
+    if let Some(why) = fp_mxcsr_os_refusal(os).filter(|_| settings.emit.fp_mxcsr_entry) {
+        return Err(why.into());
+    }
     if let Some(rec) = std::env::var_os(EMIT_RECORD) {
         let r = lift_and_emit(settings, &name, &out, mods, cross.is_some(), ui)?;
         relift_cache::write_if_changed(Path::new(&rec), r.to_text().as_bytes())?;
@@ -2899,7 +2918,7 @@ mod project_dir_tests {
 
 #[cfg(test)]
 mod fp_mxcsr_tests {
-    use super::fp_mxcsr_refusal;
+    use super::{fp_mxcsr_os_refusal, fp_mxcsr_refusal};
     use crate::guests::{GUESTS, by_key};
 
     #[test]
@@ -2913,6 +2932,15 @@ mod fp_mxcsr_tests {
                 why.starts_with("emit.fp-mxcsr-entry is for Switch projects"),
                 "{why}"
             );
+        }
+    }
+
+    #[test]
+    fn a_windows_program_refuses_the_mxcsr_mode() {
+        let why = fp_mxcsr_os_refusal("windows").expect("windows refuses");
+        assert!(why.contains("not supported on Windows"), "{why}");
+        for os in ["linux", "macos", "android", "ios"] {
+            assert_eq!(fp_mxcsr_os_refusal(os), None, "{os}");
         }
     }
 }

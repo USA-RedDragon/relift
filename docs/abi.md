@@ -1743,6 +1743,34 @@ are also call boundaries. [inferred]
       program set-up do not keep the mode, and the other guests lift no
       A64 code. [verified: relift `fp_mxcsr_tests`,
       `e2e_fp_mxcsr::a_linux_project_refuses_the_setting`]
+    - **Windows hosts: refused until tested.** A Windows build refuses the
+      setting (relift `fp_mxcsr_tests`). The places host code is entered
+      while lifted code may hold the guest's mode, on Windows:
+      - Vectored exception handlers (`core/fault.c`: the guest memory
+        fault hooks of code watch and the NVN watch, and the `rl_fault_arm`
+        catch; `core/crash_win.c`: the crash report) run on the faulting
+        thread. Linux starts a signal handler on the default FP state;
+        Windows documents no such reset, so a handler may run with FTZ and
+        DAZ set. `EXCEPTION_CONTINUE_EXECUTION` restores the interrupted
+        MXCSR from the `CONTEXT`, so lifted code gets its mode back either
+        way. [open: run it; if the handler sees the guest's mode, clear FTZ
+        and DAZ on handler entry]
+      - The `rl_fault_arm` catch leaves a handler by `longjmp`; the UCRT's
+        x64 `longjmp` restores the MXCSR `setjmp` saved, the host's.
+        [inferred from the `_JUMP_BUFFER` layout; only tests arm it]
+      - Fiber switches (`rl_fiber_swap`, `fiber_x86_64_win.S`) save no FP
+        control, as on SysV: they happen inside host-mode entries (`rl_svc`,
+        the preemption hook), and each entry's leave restores the mode it
+        saved. A new fiber enters guest code through `rl_call_guest`.
+      - Thread start (`CreateThread` in `core/thread.c`) begins on the
+        default MXCSR, and `rl_call_guest` sets the guest's.
+      - APCs: the runtime queues none and waits only non-alertably
+        (`WaitForSingleObject`, `Sleep`, a waitable timer without a
+        completion routine), so no APC runs inside lifted code.
+      - The console control handler (`SetConsoleCtrlHandler`) runs on a
+        thread the system creates, on the default MXCSR.
+      - The Microsoft x64 ABI makes MXCSR's control bits callee-saved;
+        every enter is paired with a leave, which keeps that.
     - `RL_CHECKS` lifted code checks the mode at each FZ operation and
       aborts with a message when it differs. The fiber hand-over check
       (section 14) runs inside the runtime, on the host's mode.
