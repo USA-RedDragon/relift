@@ -219,6 +219,10 @@ extern RL_RUNTIME_API int rl_gdb_bp_armed;
  * does not stop again.
  */
 RL_RUNTIME_API RL_COLD_CALL void rl_gdb_bp_at(rl_ctx *c, uint64_t pc, int entry);
+/** @brief Nonzero while the debugger has a write watchpoint on a guest that reports its writes (rl_gdb_guest.bus_watch). */
+extern RL_RUNTIME_API int rl_gdb_watch_armed;
+/** @brief The slow path of a guest store check: notes a hit of a watched range for the next instruction boundary. */
+RL_RUNTIME_API void rl_gdb_watch_note(uint64_t addr, uint64_t len);
 #endif
 
 /** @brief The interrupt hook's answer when no interrupt is taken. */

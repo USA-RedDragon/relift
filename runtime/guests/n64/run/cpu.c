@@ -53,6 +53,7 @@ uint64_t rl_n64_cpu_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size)
 void rl_n64_cpu_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint64_t value)
 {
     (void)mem;
+    rl_gdb_watch_write(addr, size);
     rl_n64_write(machine(c), (uint32_t)addr, size, rl_mips_swap(value, size));
 }
 
@@ -68,6 +69,7 @@ static uint64_t bus_read(rl_ctx *c, uint8_t *mem, uint64_t paddr, uint32_t size)
 static void bus_write(rl_ctx *c, uint8_t *mem, uint64_t paddr, uint32_t size, uint64_t value)
 {
     (void)mem;
+    rl_gdb_watch_write(paddr, size);
     rl_n64_write(machine(c), (uint32_t)paddr, size, value);
 }
 
@@ -530,8 +532,16 @@ static bool gdb_write(uint64_t tid, uint64_t a, const uint8_t *src, size_t n)
     return true;
 }
 
+/** @brief A watched virtual address as the stores report it: the physical address the VR4300 translates it to. */
+static bool gdb_watch_addr(uint64_t tid, uint64_t a, uint64_t *bus)
+{
+    (void)tid;
+    return gdb_xlat(a, true, bus);
+}
+
 static const rl_gdb_guest g_gdb_guest = {
-    .threads = gdb_threads, .mem_read = gdb_read, .mem_write = gdb_write, .clocked = true
+    .threads = gdb_threads, .mem_read = gdb_read, .mem_write = gdb_write, .clocked = true,
+    .pc_breaks = true, .bus_watch = true, .watch_addr = gdb_watch_addr
 };
 #endif
 

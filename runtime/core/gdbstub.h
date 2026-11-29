@@ -127,6 +127,12 @@ typedef struct rl_gdb_guest {
      * store, and the stop is at the instruction boundary after the store. False: pages of vm are protected on the host.
      */
     bool bus_watch;
+    /**
+     * @brief For bus_watch guests: sets *bus to the address the guest's stores report for the debugger's address a (a
+     * physical address for a guest with a virtual address space), or returns false where a cannot be watched. NULL:
+     * the same address.
+     */
+    bool (*watch_addr)(uint64_t tid, uint64_t a, uint64_t *bus);
 } rl_gdb_guest;
 
 #if defined(RL_DEBUG_STUB)
@@ -141,10 +147,6 @@ RL_RUNTIME_API bool rl_gdb_start(const rl_gdb_cpu *cpu, const rl_gdb_guest *gues
 RL_RUNTIME_API void rl_gdb_park(rl_ctx *c, bool exact);
 /** @brief Parks the calling guest thread as rl_gdb_park does, with exact registers and its guest pc at pc. */
 RL_RUNTIME_API void rl_gdb_park_at(rl_ctx *c, uint64_t pc);
-/** @brief Nonzero while the debugger has a write watchpoint on a guest with bus_watch. */
-extern RL_RUNTIME_API int rl_gdb_watch_armed;
-/** @brief The slow path of rl_gdb_watch_write: notes a hit of a watched range for the next instruction boundary. */
-RL_RUNTIME_API void rl_gdb_watch_note(uint64_t addr, uint64_t len);
 /** @brief A guest store of len bytes at addr (bus_watch guests call it from their write function; cheap unarmed). */
 static inline void rl_gdb_watch_write(uint64_t addr, uint64_t len)
 {

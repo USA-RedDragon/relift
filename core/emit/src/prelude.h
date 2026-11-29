@@ -26,6 +26,17 @@ typedef __int128 rl_e_s128;
 #define RL_E_BP_ENTRY() ((void)0)
 #endif
 
+#if defined(RL_GDB_BREAKS)
+/* Dev builds: a guest store straight into RAM tells the debugger's write watchpoints. */
+#define RL_E_WATCH(addr, len)                                                                                          \
+    do {                                                                                                               \
+        if (RL_UNLIKELY(__atomic_load_n(&rl_gdb_watch_armed, __ATOMIC_RELAXED)))                                       \
+            rl_gdb_watch_note((addr), (len));                                                                          \
+    } while (0)
+#else
+#define RL_E_WATCH(addr, len) ((void)0)
+#endif
+
 #define RL_E_SYNC(store, call, reload)                                                                                 \
     do {                                                                                                               \
         if (RL_UNLIKELY(budget <= 0)) {                                                                                \
