@@ -1536,6 +1536,11 @@ typedef struct nvn_vk_lock_stats {
 void nvn_vk_lock_stats_take(nvn_vk_lock_stats *out);
 /** @brief Device (fence) waits game threads made holding the NVN lock since the start (a test hook; never cleared). */
 uint64_t nvn_vk_game_lock_device_waits(void);
+/**
+ * @brief Writes into out (size bytes) the device waits game threads made holding the NVN lock since the last call, per
+ * present (frames) by the site that took the lock, and starts them again.
+ */
+void nvn_vk_game_dev_sites(char *out, size_t size, double frames);
 
 typedef struct nvn_cmd {
     uint32_t op;

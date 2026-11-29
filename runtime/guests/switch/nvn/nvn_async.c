@@ -201,6 +201,11 @@ void nvn_render_thread_report(double frames)
            (double)ls.wait_ns[0] / 1e6 / frames, (double)ls.wait_n[1] / frames, (double)ls.wait_ns[1] / 1e6 / frames,
            (double)ls.dev_n[0] / frames, (double)ls.dev_ns[0] / 1e6 / frames, (double)ls.dev_n[1] / frames,
            (double)ls.dev_ns[1] / 1e6 / frames);
+    char sites[1200];
+    nvn_vk_game_dev_sites(sites, sizeof sites, frames);
+    if (*sites)
+        rl_log(RL_LOG_INFO, "nvn", "device waits game threads made under nvn_lock per present, by where they took it: %s",
+               sites);
 }
 
 static _Atomic uint64_t drain_ns;
