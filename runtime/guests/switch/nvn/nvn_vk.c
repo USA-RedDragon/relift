@@ -3772,6 +3772,15 @@ static void watch_storage(vimg *v)
         nvn_watch_start(&v->watch, v->storage, v->d.size);
 }
 
+/** @brief watch_storage with every page watched exactly (nvn_watch_start_exact), for an image the GPU writes. */
+static void watch_storage_exact(vimg *v)
+{
+    uint64_t hp = hos.vm.host_page ? hos.vm.host_page : 4096;
+    uint64_t lo = v->storage / hp * hp, hi = (v->storage + v->d.size + hp - 1) / hp * hp;
+    if (!nvn_watch_start_exact(&v->watch, lo, hi - lo))
+        nvn_watch_start_exact(&v->watch, v->storage, v->d.size);
+}
+
 /** @brief The depth of level l of a 3D texture, 1 for other targets. */
 static uint32_t depth_of(const nvn_tex_desc *d, uint32_t l)
 {
@@ -4122,6 +4131,8 @@ static bool write_back(replay *r, vimg *u)
     int64_t t0 = now_ns();
     if (g_recording && !open_pass.open)
         nvn_gpuprof_mark_kinds();
+    /* the layer's own bytes: open the pages at once (no fault per page of an exact watch) and not as a CPU write */
+    nvn_watch_release(u->storage, u->d.size);
     bool ok = write_back_body(r, u);
     if (ok && g_recording && !open_pass.open)
         nvn_gpuprof_mark("write-back");
@@ -4349,6 +4360,11 @@ static void alias_pair_count(const vimg *src, const vimg *v)
     }
 }
 
+/** @brief Images cpu_superseded found: [0] the CPU wrote every page, [1] only some (alias report). */
+static struct {
+    uint64_t n[2];
+} superseded;
+
 void nvn_vk_alias_report(double frames)
 {
     for (uint32_t k = 0; k < 6; k++) {
@@ -4364,13 +4380,21 @@ void nvn_vk_alias_report(double frames)
         p->n = 0;
         p->bytes = 0;
     }
+    if (superseded.n[0] || superseded.n[1])
+        rl_log(RL_LOG_INFO, "nvn",
+               "images the GPU drew and the CPU then wrote (never written back): %llu wholly, %llu in part since the "
+               "last line",
+               (unsigned long long)superseded.n[0], (unsigned long long)superseded.n[1]);
+    superseded.n[0] = superseded.n[1] = 0;
 }
 
 /**
  * @brief Whether the guest CPU wrote a whole page of u's storage after the GPU last wrote u: the guest reused the
  * memory (a glyph cache filled over a render target it is done with), so none of u's bytes may be written back, for
  * any reader: a write-back moves all of them, over the CPU's too. Needs the write watch nvn_vk_written starts on
- * u's storage; remembered until the GPU writes u again (vimg.cpu_newer).
+ * u's storage; remembered until the GPU writes u again (vimg.cpu_newer). Eden's texture cache follows the same rule:
+ * a CPU write into an image's memory marks it CPU-modified, and a CPU-modified overlap is never a copy source when
+ * images over the same memory are joined (texture_cache.h WriteMemory and the join's overlap copies; design only).
  */
 static bool cpu_superseded(vimg *u)
 {
@@ -4379,13 +4403,18 @@ static bool cpu_superseded(vimg *u)
     if (!u->watch.on || !u->written || !nvn_watch_cpu_after(u->storage, u->d.size, u->gpu_wstamp))
         return false;
     u->cpu_newer = true;
-    static uint32_t told;
-    if (told < 16) {
-        told++;
+    uint64_t pages, cpu;
+    nvn_watch_cpu_pages(u->storage, u->d.size, u->gpu_wstamp, &pages, &cpu);
+    bool part = cpu < pages;
+    superseded.n[part]++;
+    static uint32_t told[2];
+    if (told[part] < 16) {
+        told[part]++;
         rl_log(RL_LOG_INFO, "nvn",
-               "texture storage 0x%llx (format %u, %ux%u): the CPU wrote it after the GPU last drew it; the GPU's "
-               "older bytes are not written back over the CPU's",
-               (unsigned long long)u->storage, u->d.format, u->d.width, u->d.height);
+               "texture storage 0x%llx (format %u, %ux%u): the CPU wrote %llu of its %llu pages after the GPU last "
+               "drew it; the GPU's older bytes are not written back over the CPU's%s",
+               (unsigned long long)u->storage, u->d.format, u->d.width, u->d.height, (unsigned long long)cpu,
+               (unsigned long long)pages, part ? " (a read takes the guest's bytes for the rest too)" : "");
     }
     return true;
 }
@@ -4456,10 +4485,10 @@ void nvn_vk_written(vimg *v)
     /* The bytes the GPU made are newer than the guest's from here until the guest CPU writes over them: the watch on
      * the storage, started again once a write opened it, catches that write (cpu_superseded). */
     uint64_t now = nvn_watch_now();
-    if (v->watch.on && !nvn_watch_changed(&v->watch))
+    if (v->watch.on && v->watch.exact && !nvn_watch_changed(&v->watch))
         v->watch.stamp = now;
     else
-        watch_storage(v);
+        watch_storage_exact(v);
     v->gpu_wstamp = now;
     v->cpu_newer = false;
     image_watch(v, "written", NULL);

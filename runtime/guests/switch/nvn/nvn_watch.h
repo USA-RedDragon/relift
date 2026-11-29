@@ -16,6 +16,8 @@
 /** @brief A watch on one range: the whole host pages inside it. Zeroed means not watching. */
 typedef struct nvn_watch {
     bool on;
+    /** @brief Started by nvn_watch_start_exact. */
+    bool exact;
     /** @brief The guest range of the whole pages watched. */
     uint64_t addr, size;
     /** @brief The write stamp and guest map generation when the watch began. */
@@ -29,6 +31,12 @@ typedef struct nvn_watch {
  * last whole page are not watched (the caller compares those by their bytes: w->addr and w->size say what is).
  */
 bool nvn_watch_start(nvn_watch *w, uint64_t addr, uint64_t size);
+/**
+ * @brief nvn_watch_start for a range whose guest CPU writes must each be seen (nvn_watch_cpu_after): its pages stay
+ * armed when a fault on another page of their group opens the rest of the group, so each faults on its own first
+ * write. The mark stays on the pages.
+ */
+bool nvn_watch_start_exact(nvn_watch *w, uint64_t addr, uint64_t size);
 /**
  * @brief Opens every watched page of [addr, addr + size) for writing and stamps it as written, so the watches on it
  * read their ranges again. Importing the range into the host device as a buffer needs it: the host driver pins the
@@ -60,6 +68,8 @@ void nvn_watch_internal(bool on);
  * that faulted counts, not the pages of its group the hook opened with it.
  */
 bool nvn_watch_cpu_after(uint64_t addr, uint64_t size, uint64_t since);
+/** @brief The whole host pages inside [addr, addr + size), and how many of them nvn_watch_cpu_after counts as written. */
+void nvn_watch_cpu_pages(uint64_t addr, uint64_t size, uint64_t since, uint64_t *pages, uint64_t *written);
 /** @brief Number of faults the hook turned into stamps, and watches started, for the layer's stats. */
 void nvn_watch_stats(uint64_t *faults, uint64_t *starts);
 

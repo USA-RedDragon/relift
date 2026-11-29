@@ -338,6 +338,30 @@ TEST(nvn_watch_sees_writes_to_watched_pages_only)
     CHECK(faults >= 2 && starts >= 3);
 }
 
+TEST(nvn_an_exact_watch_sees_a_cpu_write_after_a_fault_elsewhere_in_its_group)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t group = 16 * hp, at = (heap + 0x40000 + group - 1) / group * group;
+    nvn_watch plain, exact;
+    /* one group: a plain watch on its first 4 pages, an exact one on the next 4 */
+    CHECK(nvn_watch_start(&plain, at, 4 * hp));
+    CHECK(nvn_watch_start_exact(&exact, at + 4 * hp, 4 * hp));
+    uint64_t since = nvn_watch_now();
+    CHECK(!t_write(at + 8, 1).faulted);
+    CHECK(!nvn_watch_cpu_after(at + 4 * hp, 4 * hp, since));
+    CHECK(!t_write(at + 5 * hp + 3, 2).faulted);
+    CHECK(nvn_watch_cpu_after(at + 4 * hp, 4 * hp, since));
+    /* the layer's own writes are not the CPU's */
+    nvn_watch_start_exact(&exact, at + 4 * hp, 4 * hp);
+    since = nvn_watch_now();
+    nvn_watch_internal(true);
+    CHECK(!t_write(at + 6 * hp, 3).faulted);
+    nvn_watch_internal(false);
+    CHECK(!nvn_watch_cpu_after(at + 4 * hp, 4 * hp, since));
+}
+
 TEST(nvn_device_queries_and_syncs)
 {
     rl_ctx *c = t_boot(NULL);
