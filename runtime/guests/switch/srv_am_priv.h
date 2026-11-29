@@ -94,6 +94,7 @@ rl_result am_create_handle_storage(rl_ipc_req *r);
 
 /** @brief Library applet ids (the low byte of the id an application asks for). */
 #define AM_APPLET_ID_SWKBD 0x11u
+#define AM_APPLET_ID_ERROR 0xeu
 
 /** @brief A library applet an application created: its channels, state and implementation. */
 typedef struct am_applet am_applet;
@@ -135,6 +136,11 @@ bool am_applet_push_out(am_applet *a, const void *data, uint64_t size);
 bool am_applet_push_interactive_out(am_applet *a, const void *data, uint64_t size);
 /** @brief The applet ends with result (GetResult); signals the state changed event. Later calls do nothing. */
 void am_applet_exit(am_applet *a, rl_result result);
+
+/** @brief The error applet (applet 0xe). */
+extern const am_applet_impl am_error_applet;
+/** @brief Writes a one-line description of an error applet arguments storage (mode, code or Result) to out. */
+void am_error_describe(const uint8_t *args, size_t size, char *out, size_t cap);
 
 /** @brief The software keyboard (applet 0x11). */
 extern const am_applet_impl am_swkbd_applet;
