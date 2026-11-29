@@ -133,6 +133,39 @@ bool nvn_track_cpu_since(uint64_t addr, uint64_t size, uint64_t stamp);
  */
 void nvn_track_collect(void (*run)(void *user, uint64_t addr, uint64_t size, bool fresh), void *user);
 
+/** @brief Bytes of a unit of a tracking shadow: the guest's 4 KiB page, whatever the host page is. */
+#define NVN_SHADOW_UNIT 4096u
+/** @brief A shadow unit's state: no copy, a copy being made (by the fault hook or its owner), a copy held. */
+enum { NVN_SHADOW_NONE, NVN_SHADOW_BUSY, NVN_SHADOW_HELD };
+
+/**
+ * @brief A host copy of the bytes of tracked guest range [guest, guest + size) (guest on a NVN_SHADOW_UNIT boundary)
+ * that its owner (a mirror, nvn_mirror.c) keeps equal to its device copy: bytes[off] for guest + off, state one
+ * NVN_SHADOW_* per unit. The fault hook gives a unit with no copy its copy: when a fault opens a tracked page that is
+ * armed (its bytes are then the ones its owner last uploaded, and no CPU write since landed), the hook claims each of
+ * its units with no copy (NONE to BUSY), copies the page's bytes into bytes, adds the unit to held and makes it HELD,
+ * before the page is dirtied and made writable, so the write that faulted, and every later one, lands after the copy.
+ * A unit another thread is copying (BUSY) is waited for, so no thread's write lands on a page while its copy is made.
+ * The hook runs in a signal handler and allocates nothing: bytes and state exist for the whole range when the shadow
+ * is set; bytes is best reserved address space whose host pages the kernel backs on first touch.
+ */
+typedef struct nvn_track_shadow {
+    uint64_t guest, size;
+    uint8_t *bytes;
+    uint8_t *state;
+    /** @brief Bytes of the units held (NVN_SHADOW_UNIT each), counted by the hook and the owner. */
+    uint64_t held;
+} nvn_track_shadow;
+
+/**
+ * @brief Gives the fault hook shadow s for the tracked pages of [addr, addr + size), or (s NULL) takes the shadows
+ * of the range away, waiting for any copy a fault is making into them to end, so s can then be freed. False when s is
+ * not on a unit boundary or memory for the slots is out (the hook then makes no copies).
+ */
+bool nvn_track_shadow_set(uint64_t addr, uint64_t size, nvn_track_shadow *s);
+/** @brief Units the fault hook copied into shadows so far. */
+uint64_t nvn_track_shadow_copies(void);
+
 /**
  * @brief Turns the use counts on (RELIFT_NVN_POOL_USE): from now on each fault counts on its page, and each tracked
  * page a fault opens counts as opened. False where tracking is unavailable or memory is out.

@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -2620,6 +2621,104 @@ TEST(nvn_a_captured_page_opens_alone_when_written_and_its_group_stays_armed)
     CHECK_EQ(track_pages_seen, 1u);
     nvn_track_remove(at, 32 * hp);
     nvn_track_page_force(-1);
+}
+
+static double now_us(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1e6 + t.tv_nsec / 1e3;
+}
+
+/**
+ * @brief Arms pages tracked pages from at, then writes one byte at offset 8 of every stride-th page, and returns the
+ * microseconds per write (each faults): with a shadow s over the pages (fresh address space, so its first touches are
+ * counted as a mirror's are) or without (s NULL). Checks that every copy holds the page's bytes before its write.
+ */
+static double shadow_fault_us(uint64_t at, uint64_t pages, uint64_t stride, nvn_track_shadow *s, bool *ok)
+{
+    uint64_t hp = hos.vm.host_page;
+    uint8_t *m = hos.vm.base;
+    for (uint64_t i = 0; i < pages; i++)
+        m[at + i * hp + 8] = (uint8_t)(i * 7 + 1);
+    nvn_track_dirty_all(at, pages * hp);
+    nvn_track_collect(count_run, NULL);
+    if (s) {
+        memset(s->state, 0, pages * hp / NVN_SHADOW_UNIT);
+        s->bytes = mmap(NULL, pages * hp, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        s->held = 0;
+        if (s->bytes == MAP_FAILED || !nvn_track_shadow_set(at, pages * hp, s)) {
+            *ok = false;
+            return 0;
+        }
+    }
+    double t0 = now_us();
+    uint64_t writes = 0;
+    for (uint64_t i = 0; i < pages; i += stride, writes++)
+        *ok = *ok && !t_write(at + i * hp + 8, 0xee).faulted;
+    double t1 = now_us();
+    if (s) {
+        for (uint64_t i = 0; i < pages; i++)
+            *ok = *ok && s->bytes[i * hp + 8] == (uint8_t)(i * 7 + 1) &&
+                  s->state[i * hp / NVN_SHADOW_UNIT] == NVN_SHADOW_HELD;
+        *ok = *ok && s->held == pages * hp;
+        nvn_track_shadow_set(at, pages * hp, NULL);
+        munmap(s->bytes, pages * hp);
+    }
+    return (t1 - t0) / (double)writes;
+}
+
+/**
+ * The fault hook copies a tracked page with a shadow and no copy into it before the write lands (one page a fault with
+ * single-page tracking, the 16 pages of its group otherwise), and only on the page's first write. Prints the cost per
+ * fault with and without the copy.
+ */
+TEST(nvn_a_shadowed_tracked_page_is_copied_before_its_first_write_lands)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x1400000), hp = hos.vm.host_page, pages = 0x1000000 / hp;
+    uint64_t at = (heap + 0x40000 + 16 * hp - 1) / (16 * hp) * (16 * hp);
+    CHECK(nvn_track_add(at, pages * hp));
+    nvn_track_shadow s = { .guest = at, .size = pages * hp, .state = calloc(pages * hp / NVN_SHADOW_UNIT, 1) };
+    bool ok = s.state != NULL;
+    /* A second write to a copied page copies nothing: the unit stays as its first fault left it. */
+    s.bytes = mmap(NULL, pages * hp, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    CHECK(s.bytes != MAP_FAILED && nvn_track_shadow_set(at, pages * hp, &s));
+    nvn_track_page_force(1);
+    hos.vm.base[at + 8] = 0x31;
+    nvn_track_dirty_all(at, hp);
+    nvn_track_collect(count_run, NULL);
+    uint64_t copies = nvn_track_shadow_copies();
+    CHECK(!t_write(at + 8, 0x32).faulted);
+    CHECK_EQ(nvn_track_shadow_copies(), copies + hp / NVN_SHADOW_UNIT);
+    CHECK_EQ(s.bytes[8], 0x31u);
+    nvn_track_collect(count_run, NULL);
+    CHECK(!t_write(at + 8, 0x33).faulted);
+    CHECK_EQ(nvn_track_shadow_copies(), copies + hp / NVN_SHADOW_UNIT);
+    CHECK_EQ(s.bytes[8], 0x31u);
+    nvn_track_shadow_set(at, pages * hp, NULL);
+    munmap(s.bytes, pages * hp);
+    /* Taken away, the hook copies nothing. */
+    nvn_track_collect(count_run, NULL);
+    CHECK(!t_write(at + hp + 8, 0x34).faulted);
+    CHECK_EQ(nvn_track_shadow_copies(), copies + hp / NVN_SHADOW_UNIT);
+    double best[2][2] = { { 1e9, 1e9 }, { 1e9, 1e9 } };
+    for (int single = 1; single >= 0; single--) {
+        nvn_track_page_force(single);
+        for (int round = 0; round < 5; round++) {
+            double without = shadow_fault_us(at, pages, single ? 1 : 16, NULL, &ok);
+            double with = shadow_fault_us(at, pages, single ? 1 : 16, &s, &ok);
+            best[single][0] = without < best[single][0] ? without : best[single][0];
+            best[single][1] = with < best[single][1] ? with : best[single][1];
+        }
+    }
+    CHECK(ok);
+    printf("  fault hook per fault (%llu-byte host pages, best of 5): one page opened %.2f us, with its copy %.2f us; "
+           "a group of 16 opened %.2f us, with their copies %.2f us\n",
+           (unsigned long long)hp, best[1][0], best[1][1], best[0][0], best[0][1]);
+    nvn_track_page_force(-1);
+    nvn_track_remove(at, pages * hp);
+    free(s.state);
 }
 
 static uint64_t rw_faults(void)
