@@ -1236,6 +1236,39 @@ pub(crate) fn tool(setting: &Path, name: &str) -> Option<PathBuf> {
     }
 }
 
+/// Why `emit.fp-mxcsr-entry` cannot be on for a project of `guest` (`None`
+/// for a Switch project): only the Switch guest's runtime entries from
+/// lifted code (`rl_svc`, its scheduler's preemption hook) give host code
+/// the host's mode (docs/abi.md section 10.1). The Linux guest's
+/// `rl_svc` does not, and the other guests lift no A64 code.
+fn fp_mxcsr_refusal(guest: Option<&crate::guests::Guest>) -> Option<String> {
+    let g = guest?;
+    Some(if g.key == "linux" {
+        "emit.fp-mxcsr-entry is for Switch projects: the Linux guest's system calls do not run on the host's MXCSR yet; turn the setting off".to_string()
+    } else {
+        format!(
+            "emit.fp-mxcsr-entry is for Switch projects: a {} project has no A64 code; turn the setting off",
+            g.label
+        )
+    })
+}
+
+/// Refuses `emit.fp-mxcsr-entry` for a project of `guest` that cannot keep
+/// the mode ([`fp_mxcsr_refusal`]).
+///
+/// # Errors
+///
+/// The setting is on and the project cannot have it.
+fn check_fp_mxcsr(
+    settings: &Settings,
+    guest: Option<&crate::guests::Guest>,
+) -> Result<(), BoxError> {
+    match fp_mxcsr_refusal(guest) {
+        Some(why) if settings.emit.fp_mxcsr_entry => Err(why.into()),
+        _ => Ok(()),
+    }
+}
+
 /// Checks the tools that `toolchain.*` names: a bare name must be on `PATH`,
 /// a path must be a file. A tool named wrongly would otherwise surface as a
 /// shell or OS error from deep in the build.
@@ -2358,8 +2391,9 @@ pub fn run_build(
     dev: bool,
     ui: &mut Ui,
 ) -> Result<(), BoxError> {
-    check_toolchain(settings)?;
     let guest = crate::guests::of_project();
+    check_fp_mxcsr(settings, guest)?;
+    check_toolchain(settings)?;
     if dev && !guest.is_some_and(|g| g.dev_build) {
         return Err(
             "--dev is for a cartridge ROM project; `relift run` makes the dev build of others"
@@ -2621,8 +2655,10 @@ pub fn run_run(
     args: &[String],
     ui: &mut Ui,
 ) -> Result<i32, BoxError> {
+    let guest = crate::guests::of_project();
+    check_fp_mxcsr(settings, guest)?;
     check_toolchain(settings)?;
-    if let Some(guest) = crate::guests::of_project() {
+    if let Some(guest) = guest {
         if target.is_some_and(|t| t != "host") {
             return Err("only the host target runs so far".into());
         }
@@ -2858,5 +2894,25 @@ mod project_dir_tests {
         std::fs::create_dir_all(root.join("projects").join("b")).unwrap();
         assert!(check_project_dir(&root, "c").is_ok());
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod fp_mxcsr_tests {
+    use super::fp_mxcsr_refusal;
+    use crate::guests::{GUESTS, by_key};
+
+    #[test]
+    fn only_a_switch_project_takes_the_mxcsr_mode() {
+        assert_eq!(fp_mxcsr_refusal(None), None);
+        let linux = fp_mxcsr_refusal(by_key("linux")).expect("linux refuses");
+        assert!(linux.contains("Linux guest's system calls"), "{linux}");
+        for g in GUESTS {
+            let why = fp_mxcsr_refusal(Some(g)).expect("every other guest refuses");
+            assert!(
+                why.starts_with("emit.fp-mxcsr-entry is for Switch projects"),
+                "{why}"
+            );
+        }
     }
 }
