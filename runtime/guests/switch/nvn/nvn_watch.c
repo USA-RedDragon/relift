@@ -327,6 +327,13 @@ void nvn_watch_release(uint64_t addr, uint64_t size)
         __atomic_store_n(&ck->stamp[i], stamp, __ATOMIC_RELEASE);
         __atomic_store_n(&ck->cstamp[i], stamp, __ATOMIC_RELEASE);
         __atomic_and_fetch(&ck->flags[i], (uint8_t)~F_ON, __ATOMIC_RELEASE);
+        /* a page a capture tracks is open now: guest writes to it would go unseen, so the next take copies it and
+         * arms it again */
+        if (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_MIRROR) {
+            __atomic_or_fetch(&ck->flags[i], F_DIRTY, __ATOMIC_RELEASE);
+            __atomic_store_n(&ck->dirty, 1, __ATOMIC_RELEASE);
+            __atomic_add_fetch(&g_epoch, 1, __ATOMIC_RELEASE);
+        }
         if (!n)
             run = p;
         n++;
