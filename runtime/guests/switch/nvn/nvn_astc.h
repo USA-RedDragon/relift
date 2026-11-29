@@ -21,4 +21,16 @@ void nvn_astc_block(uint32_t bw, uint32_t bh, bool srgb, const uint8_t block[16]
  */
 void nvn_astc_image(uint32_t bw, uint32_t bh, bool srgb, uint32_t w, uint32_t h, const uint8_t *blocks, uint8_t *rgba);
 
+/**
+ * @brief nvn_astc_image through the decode cache: when an earlier call decoded the same blocks (every byte equal,
+ * compared in full, with the same block size, sRGB choice and size), rgba gets that call's texels without a decode.
+ * Returns true when it reused them. The cache holds the most recently used decodes up to its budget
+ * (RELIFT_NVN_ASTC_CACHE_MB, default 256; 0 turns it off). Thread safe.
+ */
+bool nvn_astc_image_cached(uint32_t bw, uint32_t bh, bool srgb, uint32_t w, uint32_t h, const uint8_t *blocks,
+                           uint8_t *rgba);
+
+/** @brief Test hook: the decode cache's budget in bytes (0: off), or back to its setting (UINT64_MAX); empties it. */
+void nvn_astc_cache_force(uint64_t bytes);
+
 #endif
