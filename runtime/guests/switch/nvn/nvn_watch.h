@@ -126,6 +126,24 @@ bool nvn_track_page_dirty(uint64_t addr);
  */
 void nvn_track_collect(void (*run)(void *user, uint64_t addr, uint64_t size, bool fresh), void *user);
 
+/**
+ * @brief Turns the use counts on (RELIFT_NVN_POOL_USE): from now on each fault counts on its page, and each tracked
+ * page a fault opens counts as opened. False where tracking is unavailable or memory is out.
+ */
+bool nvn_track_use_on(void);
+/**
+ * @brief Takes the use counts of the whole host pages that [addr, addr + size) touches and sets them to zero: faults
+ * (CPU writes that faulted) and pages opened (tracked pages a fault made writable, by its group of pages unless
+ * RELIFT_NVN_TRACK_PAGE: what a mirror then copies).
+ */
+void nvn_track_use_take(uint64_t addr, uint64_t size, uint64_t *faults, uint64_t *pages);
+/**
+ * @brief Arms the tracked pages of [addr, addr + size) that a write opened, keeping their dirty marks, so the next
+ * write to them faults again. For tracking nobody collects (the use counts of an imported pool); a page whose fault
+ * is still opening it when it is armed may stay open until it is collected.
+ */
+void nvn_track_rearm(uint64_t addr, uint64_t size);
+
 /** @brief One piece of a write the layer makes into guest memory: n bytes from src to guest addr. */
 typedef struct nvn_rw_seg {
     uint64_t addr, n;
