@@ -269,7 +269,13 @@ static struct {
     uint64_t all_store, all_ranges, all_device;
     /** @brief Batches whose storing programs all marked pages and could reach only mirrors (nvn_vk_mark_store). */
     uint64_t marked_store;
+    /** @brief CPU reads that waited for a batch only for its page bitmap, and that skipped a readback (as counted by
+     * nvn_vk_mark_reads). */
+    uint64_t mark_waited, mark_skipped;
 } tm;
+
+/** @brief tm.mark_waited and tm.mark_skipped since start (tm is cleared at every present). */
+static uint64_t g_mark_waited, g_mark_skipped;
 
 /** @brief Nanoseconds blocked in device fence waits (wait_slot) since start, for RELIFT_NVN_KIND_STATS. */
 static uint64_t fence_wait_total;
@@ -2921,17 +2927,24 @@ typedef struct write_set {
     /** @brief all: anything may be written; overflow: because the ranges could not be kept (not only by marking stores). */
     bool all, overflow;
     /**
-     * @brief The ranges hold every mirror for marking stores (nvn_vk_mark_store): nvn_mirror_gen + 1 as of the list
-     * noted, 0 for none.
+     * @brief Any mirror page may be written, besides the ranges: the batch runs stores through built addresses that
+     * mark their pages (nvn_vk_mark_store), and its written-page bitmap is not back yet. It names the mirrors as they
+     * are when asked (nvn_mirror_guest); once the batch completes, the pages it marked wait for their readback, which
+     * takes them as its exact ranges (nvn_mirror_batch_writes).
      */
-    uint64_t mirrors;
+    bool marks;
     uint32_t n, cap;
     uint64_t *lo, *hi;
 } write_set;
 
 static struct {
     bool on;
-    bool readback, copies;
+    /**
+     * @brief readback: the batch recorded the mirror readback step (nvn_mirror_record_readback), applied when it is
+     * waited for; lands: that step copies segments or a page bitmap (nvn_mirror_lands); copies: bytes waited for a
+     * readback when it was submitted, so its submit waits.
+     */
+    bool readback, lands, copies;
     write_set w;
     /** @brief The timeline value the batch signals (0 without the timeline). */
     uint64_t seq, signal;
@@ -2940,6 +2953,15 @@ static struct {
     bool host;
 } pending[NVN_SLOTS];
 static uint64_t g_submitted, g_finished;
+
+/** @brief The slot in flight whose mirror readback has not landed (pending.lands), or -1. */
+static int landing_slot(void)
+{
+    for (uint32_t s = 0; s < NVN_SLOTS; s++)
+        if (pending[s].on && pending[s].lands)
+            return (int)s;
+    return -1;
+}
 
 /** @brief The timeline value each recent batch signals, by sequence number (0 when it has none): what a lock-free SyncWait waits for. */
 #define SEQ_RING 1024u
@@ -2980,17 +3002,19 @@ void nvn_vk_mark_store_at(bool marked, const char *file, int line)
         nvn_vk_mark_write_at(file, line);
         return;
     }
-    uint64_t gen = nvn_mirror_gen();
-    if (g_writes.all || g_writes.mirrors == gen + 1)
-        return;
-    gen = nvn_mirror_ranges(nvn_vk_mark_write_range);
-    g_writes.mirrors = gen + 1;
+    g_writes.marks = true;
 }
 
 void nvn_vk_store_batches(uint64_t *all, uint64_t *marked)
 {
     *all = tm.all_store;
     *marked = tm.marked_store;
+}
+
+void nvn_vk_mark_reads(uint64_t *waited, uint64_t *skipped)
+{
+    *waited = __atomic_load_n(&g_mark_waited, __ATOMIC_RELAXED);
+    *skipped = __atomic_load_n(&g_mark_skipped, __ATOMIC_RELAXED);
 }
 
 void nvn_vk_mark_sites_report(double frames)
@@ -3056,18 +3080,27 @@ void nvn_vk_mark_write_range(uint64_t guest, uint64_t size)
     g_writes.hi[i] = hi;
 }
 
-/** @brief Whether the set may write any byte of [lo, hi): a binary search over the sorted ranges. */
-static bool writes_into(const write_set *w, uint64_t lo, uint64_t hi)
+/** @brief Whether the set's ranges hold any byte of [lo, hi): a binary search over the sorted ranges. */
+static bool ranges_into(const write_set *w, uint64_t lo, uint64_t hi)
 {
-    if (w->all)
-        return true;
     uint32_t i = first_ending_from(w, lo);
     while (i < w->n && w->hi[i] == lo)
         i++;
     return i < w->n && w->lo[i] < hi;
 }
 
+/** @brief Whether the set may write any byte of [lo, hi): anything, a mirror page while marks, or its ranges. */
+static bool writes_into(const write_set *w, uint64_t lo, uint64_t hi)
+{
+    if (w->all)
+        return true;
+    return ranges_into(w, lo, hi) || (w->marks && nvn_mirror_guest(lo, hi - lo));
+}
+
 static bool wait_slot(uint32_t s);
+static bool flush_once(replay *r);
+static bool wait_through(uint64_t seq);
+static bool writes_into_read(const write_set *w, uint64_t lo, uint64_t hi);
 
 /** @brief Makes slot s the one recorded into: its command buffer, fence, arena and the modules' per-batch state. */
 static void use_slot(uint32_t s)
@@ -3193,9 +3226,14 @@ static bool submit_recorded(replay *r)
     if (gpu_ts.pool)
         VK(vkCmdWriteTimestamp)(g.cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, gpu_ts.pool, 2 * g.slot + 1);
     bool copies = nvn_mirror_readback_pending();
-    bool readback = nvn_mirror_record_readback(g.cb);
-    if (readback)
-        nvn_mirror_batch_writes(nvn_vk_mark_write_range);
+    /* One readback's state is kept at a time: one still in flight lands before this batch records its own, and a
+     * batch with nothing to read back records none, so the one in flight keeps its state. */
+    if (copies && !nvn_vk_land_mirrors())
+        rl_log(RL_LOG_ERROR, "nvn", "the host device failed the batch whose mirror readback was in flight");
+    bool readback = landing_slot() < 0 && nvn_mirror_record_readback(g.cb);
+    bool lands = readback && nvn_mirror_lands();
+    if (readback && nvn_mirror_batch_writes(nvn_vk_mark_write_range))
+        g_writes.marks = true;
     done_mark(g.slot, __atomic_load_n(&g_submitted, __ATOMIC_ACQUIRE) + 1);
     VkResult vr = VK(vkEndCommandBuffer)(g.cb);
     if (vr != VK_SUCCESS) {
@@ -3258,12 +3296,13 @@ static bool submit_recorded(replay *r)
     tm.submit_ns += (uint64_t)(pending[s].t1 - t0);
     pending[s].on = true;
     pending[s].readback = readback;
+    pending[s].lands = lands;
     pending[s].copies = copies;
     /* The slot takes the recorded set; the recording keeps the slot's old arrays for the next batch. */
     write_set spare = pending[s].w;
     pending[s].w = g_writes;
     tm.all_store += g_writes.all && !g_writes.overflow;
-    tm.marked_store += g_writes.mirrors && !g_writes.all;
+    tm.marked_store += g_writes.marks && !g_writes.all;
     tm.all_ranges += g_writes.overflow;
     rl_gpumem_count(RL_GPUMEM_FALLBACK_ALL_STORE, g_writes.all && !g_writes.overflow);
     rl_gpumem_count(RL_GPUMEM_FALLBACK_OVERFLOW, g_writes.overflow);
@@ -3437,6 +3476,12 @@ static bool wait_through(uint64_t seq)
 
 bool(nvn_vk_settle_through)(uint64_t seq) { return wait_through(seq); }
 
+bool nvn_vk_land_mirrors(void)
+{
+    int s = landing_slot();
+    return s < 0 || wait_through(pending[s].seq);
+}
+
 static bool settle_writers(void);
 
 bool(nvn_vk_settle_writers)(void) { return settle_writers(); }
@@ -3513,13 +3558,60 @@ bool nvn_vk_pending_write(uint64_t guest, uint64_t size)
     return false;
 }
 
+/**
+ * @brief A CPU read of [lo, hi) that the batch being recorded may write only by its marking stores (write_set.marks):
+ * the batch is submitted and waited for, which brings its written-page bitmap back and queues the pages it marked.
+ * When the read touches none of them, their readback is submitted on its own and runs on: a batch whose write set is
+ * exactly those pages, which later reads of them wait for (and nvn_vk_submit and the next upload, see
+ * nvn_vk_land_mirrors). Otherwise the readbacks land first, as nvn_vk_flush lands them.
+ */
+static bool read_past_marks(uint64_t lo, uint64_t hi)
+{
+    tm.mark_waited++;
+    __atomic_add_fetch(&g_mark_waited, 1, __ATOMIC_RELAXED);
+    if (!flush_once(NULL))
+        return false;
+    if (!nvn_mirror_readback_pending())
+        return true;
+    if (nvn_mirror_queued(lo, hi - lo)) {
+        bool ok = true;
+        while (ok && nvn_mirror_readback_pending())
+            ok = nvn_vk_begin(NULL) && flush_once(NULL);
+        return ok;
+    }
+    tm.mark_skipped++;
+    __atomic_add_fetch(&g_mark_skipped, 1, __ATOMIC_RELAXED);
+    return nvn_vk_begin(NULL) && submit_recorded(NULL);
+}
+
+/**
+ * @brief Counts a read of [lo, hi) that no batch in flight writes, while a mirror readback in flight lands pages of a
+ * mirror it touches: before the bitmap named the pages, the read waited for every mirror.
+ */
+static void note_skipped(uint64_t lo, uint64_t hi)
+{
+    int s = landing_slot();
+    if (s < 0 || !nvn_mirror_guest(lo, hi - lo))
+        return;
+    for (uint32_t o = 0; o < NVN_SLOTS; o++)
+        if (pending[o].on && writes_into_read(&pending[o].w, lo, hi))
+            return;
+    tm.mark_skipped++;
+    __atomic_add_fetch(&g_mark_skipped, 1, __ATOMIC_RELAXED);
+}
+
 bool(nvn_vk_reading_guest)(uint64_t guest, uint64_t size)
 {
+    uint64_t lo = guest, hi = guest + (size ? size : 1);
     /* The batch being recorded writes the range too (a write-back moved on the GPU): it is submitted and waited for
      * with the rest. The flush reads nothing of its replay argument here. */
-    if (g_recording && writes_into(&g_writes, guest, guest + (size ? size : 1)))
-        return (nvn_vk_flush)(NULL);
-    return wait_writers(guest, guest + (size ? size : 1), false);
+    if (g_recording && writes_into(&g_writes, lo, hi)) {
+        if (g_writes.all || ranges_into(&g_writes, lo, hi))
+            return (nvn_vk_flush)(NULL);
+        return read_past_marks(lo, hi);
+    }
+    note_skipped(lo, hi);
+    return wait_writers(lo, hi, false);
 }
 
 uint64_t nvn_vk_submitted(void) { return __atomic_load_n(&g_submitted, __ATOMIC_ACQUIRE); }
@@ -3534,8 +3626,6 @@ uint64_t nvn_vk_fence_seq(void)
 
 uint64_t nvn_vk_finished(void) { return __atomic_load_n(&g_finished, __ATOMIC_ACQUIRE); }
 
-static bool flush_once(replay *r);
-
 bool(nvn_vk_submit)(replay *r)
 {
     if (!g_recording)
@@ -3543,10 +3633,11 @@ bool(nvn_vk_submit)(replay *r)
     uint32_t s = g.slot;
     if (!submit_recorded(r))
         return false;
-    /* A batch that copies pool mirrors back waits here: the guest reads those bytes at its next sync. */
-    if (!pending[s].copies)
+    /* A batch that copies pool mirrors back waits here, and so does one a CPU read let run on (read_past_marks): the
+     * guest reads those bytes at its next sync. */
+    if (!pending[s].copies && landing_slot() < 0)
         return true;
-    bool ok = wait_submitted();
+    bool ok = pending[s].copies ? wait_submitted() : nvn_vk_land_mirrors();
     while (ok && nvn_mirror_readback_pending())
         ok = nvn_vk_begin(r) && flush_once(r);
     return ok;
@@ -9592,9 +9683,10 @@ static void present_rate(uint64_t total)
     rl_log(RL_LOG_INFO, "nvn",
            "per present: batches that may write guest memory anywhere: %.1f by a storing program, %.1f by too many "
            "ranges, %.1f by a device that cannot update unused descriptors; %.1f with storing programs kept to the "
-           "mirrors by their page marks",
+           "mirrors by their page marks; CPU reads: %.1f waited for a marking batch's page bitmap, %.1f skipped a "
+           "mirror readback by its pages",
            (double)tm.all_store / frames, (double)tm.all_ranges / frames, (double)tm.all_device / frames,
-           (double)tm.marked_store / frames);
+           (double)tm.marked_store / frames, (double)tm.mark_waited / frames, (double)tm.mark_skipped / frames);
     pm0 = pm;
     pn0 = pn;
     pl0 = pl;

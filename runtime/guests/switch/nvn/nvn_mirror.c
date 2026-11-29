@@ -17,7 +17,10 @@
  * translation stores through addresses it builds from other data (NVN_IFACE_GLOBAL_STORE) can write anywhere. Its
  * translation for this host marks the 4 KiB page of each such store in the written-page bitmap (the translator's
  * PUSH_WRITTEN_PAGES): when its batch completes, the mirror pages whose bit is set are noted as written and copied
- * back by the readback batches that follow, before the game runs on. A run that may mirror pools says so in
+ * back by the readback batches that follow, before the game runs on. Until the bitmap is back such a batch may write
+ * any mirror page; after it, only the marked pages: a CPU read of the layer's that made the batch complete and touches
+ * none of them lets their readback run on as a batch of its own, which a read of those pages, the next upload and the
+ * submit's return wait for (nvn_vk_reading_guest, nvn_vk_land_mirrors). A run that may mirror pools says so in
  * device.json (guestMemoryMirrored, nvn_pools_may_mirror), so the tables made for it mark pages. Where the translation
  * still does not mark pages (a table made for a run that mirrors nothing, a host without buffer device addresses),
  * every mirror is noted as written for its batch and the pages that differ are copied back.
@@ -165,8 +168,6 @@ static struct {
     pthread_mutex_t lock;
     mirror **v;
     uint32_t n, cap;
-    /** @brief Counts the mirrors made and freed: a write set that named every mirror knows when its list is old. */
-    uint64_t gen;
     uint64_t epoch, map_gen;
     upload_chunk *chunks;
     uint32_t nchunks, capchunks;
@@ -524,8 +525,6 @@ bool nvn_mirror_make(uint64_t guest, uint64_t size, nvn_import *out)
         if (!ok)
             mi.n--;
     }
-    if (ok)
-        __atomic_add_fetch(&mi.gen, 1, __ATOMIC_ACQ_REL);
     /* Before the pages are first armed (at the next sync): from then on a unit's first write gives it its shadow. */
     if (ok && !(m->shadowed = nvn_track_shadow_set(guest, size, &m->sh)))
         rl_log(RL_LOG_WARN, "nvn",
@@ -591,6 +590,10 @@ void nvn_mirror_free(nvn_import *im)
     mirror *m = by_buf(im->buf);
     if (m) {
         nvn_vk_wait_idle();
+        /* A readback recorded in a batch still in flight (one a CPU read let run on, nvn_vk_reading_guest) has its
+         * bytes in staging now: it lands before its mirrors can go. Its slot's own landing then finds nothing. */
+        if (mi.nseg || mi.marked_sent)
+            nvn_mirror_apply_readback();
         /* its pending pieces land before its tracking goes */
         if (m->sh.pend)
             nvn_track_pend_land(m->guest, m->size, NVN_LAND_FREE);
@@ -599,7 +602,6 @@ void nvn_mirror_free(nvn_import *im)
             i++;
         memmove(&mi.v[i], &mi.v[i + 1], (mi.n - i - 1) * sizeof *mi.v);
         mi.n--;
-        __atomic_add_fetch(&mi.gen, 1, __ATOMIC_ACQ_REL);
         uint32_t keep = 0;
         for (uint32_t k = 0; k < mi.npending; k++)
             if (mi.pending[k].m != m)
@@ -656,19 +658,6 @@ static bool stage_alloc(uint64_t n, VkBuffer *buf, uint64_t *off, uint8_t **map)
 }
 
 bool nvn_mirror_any(void) { return __atomic_load_n(&mi.n, __ATOMIC_ACQUIRE) != 0; }
-
-uint64_t nvn_mirror_gen(void) { return __atomic_load_n(&mi.gen, __ATOMIC_ACQUIRE); }
-
-uint64_t nvn_mirror_ranges(void (*note)(uint64_t guest, uint64_t size))
-{
-    pthread_once(&mi_once, mi_init);
-    pthread_mutex_lock(&mi.lock);
-    uint64_t gen = mi.gen;
-    for (uint32_t i = 0; i < mi.n; i++)
-        note(mi.v[i]->guest, mi.v[i]->size);
-    pthread_mutex_unlock(&mi.lock);
-    return gen;
-}
 
 void nvn_mirror_flushed(void)
 {
@@ -880,6 +869,11 @@ bool nvn_mirror_sync(replay *r, bool may_flush)
         VK(vkCmdFillBuffer)(g.cb, mi.pages_dev, 0, VK_WHOLE_SIZE, 0);
         nvn_vk_barrier(g.cb);
         mi.pages_fresh = false;
+    }
+    if (epoch != mi.epoch && !nvn_vk_land_mirrors()) {
+        snprintf(mi.fail, sizeof mi.fail, "the device failed a batch whose mirror readback was in flight");
+        pthread_mutex_unlock(&mi.lock);
+        return false;
     }
     if (epoch != mi.epoch) {
         mi.epoch = epoch;
@@ -1408,16 +1402,41 @@ bool nvn_mirror_record_readback(VkCommandBuffer cb)
     return ok;
 }
 
-void nvn_mirror_batch_writes(void (*note)(uint64_t guest, uint64_t size))
+bool nvn_mirror_batch_writes(void (*note)(uint64_t guest, uint64_t size))
 {
     pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
     for (uint32_t i = 0; i < mi.nseg; i++)
         note(mi.seg[i].m->guest + mi.seg[i].off, mi.seg[i].len);
     /* Pages marked by stores through built addresses are known only when the batch that sent them completes. */
-    for (uint32_t i = 0; mi.marked_sent && i < mi.n; i++)
-        note(mi.v[i]->guest, mi.v[i]->size);
+    bool bitmap = mi.marked_sent;
     pthread_mutex_unlock(&mi.lock);
+    return bitmap;
+}
+
+bool nvn_mirror_lands(void)
+{
+    pthread_once(&mi_once, mi_init);
+    pthread_mutex_lock(&mi.lock);
+    bool lands = mi.nseg || mi.marked_sent;
+    pthread_mutex_unlock(&mi.lock);
+    return lands;
+}
+
+bool nvn_mirror_queued(uint64_t guest, uint64_t size)
+{
+    if (!size)
+        size = 1;
+    pthread_once(&mi_once, mi_init);
+    pthread_mutex_lock(&mi.lock);
+    bool in = false;
+    for (uint32_t i = mi.cursor; i < mi.npending && !in; i++) {
+        const span *p = &mi.pending[i];
+        uint64_t skip = i == mi.cursor ? mi.cursor_off : 0, lo = p->m->guest + p->off + skip, n = p->len - skip;
+        in = n && lo < guest + size && guest < lo + n;
+    }
+    pthread_mutex_unlock(&mi.lock);
+    return in;
 }
 
 /** @brief Readback pieces kept whole so far that were named in the log; the first ones are. */
