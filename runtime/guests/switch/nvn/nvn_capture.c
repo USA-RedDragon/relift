@@ -294,10 +294,43 @@ typedef struct take_ctx {
     uint64_t take;
 } take_ctx;
 
+/** @brief RELIFT_NVN_CAPTURE_DIFF=1: pages copied, and of them equal to the page in the newest older capture holding it,
+ * and held by no older capture kept (C.mu held). Says how much of the copy is pages the fault grouping opened but the
+ * guest did not change. */
+static struct {
+    int on;
+    uint64_t pages, same, first;
+} cd = { .on = -1 };
+
+static void diff_run(uint64_t take, const uint8_t *mem, uint64_t addr, uint64_t size)
+{
+    uint64_t page = hos.vm.host_page ? hos.vm.host_page : 4096;
+    for (uint64_t a = addr; a < addr + size; a += page) {
+        cd.pages++;
+        const cap_run *r = NULL;
+        const cap *c = NULL;
+        for (uint64_t t = take - 1; t && t + NVN_CAPTURE_KEEP > take && !r; t--)
+            if ((c = held(t)) != NULL)
+                r = run_at(c, a);
+        if (!r) {
+            cd.first++;
+            continue;
+        }
+        uint64_t n = a + page <= r->addr + r->size ? page : r->addr + r->size - a;
+        cd.same += n == page && !memcmp(c->data + r->off + (a - r->addr), mem + a, page);
+    }
+}
+
 static void take_run(void *user, uint64_t addr, uint64_t size, bool fresh)
 {
     (void)fresh;
     const take_ctx *t = user;
+    if (__builtin_expect(cd.on < 0, 0)) {
+        const char *e = getenv("RELIFT_NVN_CAPTURE_DIFF");
+        cd.on = e && *e == '1';
+    }
+    if (cd.on)
+        diff_run(t->take, t->mem, addr, size);
     add_locked(t->take, t->mem, addr, size);
 }
 
@@ -346,6 +379,14 @@ void nvn_capture_report(double frames)
            (double)(bytes - bytes0) / 1024 / frames, (double)(ns - ns0) / 1e6 / frames, (double)(late - late0) / frames);
     fl0 = fl;
     ft0 = ft;
+    if (cd.on > 0) {
+        pthread_mutex_lock(&C.mu);
+        rl_log(RL_LOG_INFO, "nvn",
+               "capture page diff per present: %.0f pages copied, %.0f equal to their last capture, %.0f in no capture kept",
+               (double)cd.pages / frames, (double)cd.same / frames, (double)cd.first / frames);
+        cd.pages = cd.same = cd.first = 0;
+        pthread_mutex_unlock(&C.mu);
+    }
     late0 = late;
     bytes0 = bytes;
     takes0 = takes;
