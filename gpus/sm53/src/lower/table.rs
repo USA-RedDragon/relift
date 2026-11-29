@@ -286,6 +286,26 @@ pub fn row(op: Op, src: Src) -> Row {
                        extended modes (XMode) and the condition code stop. Operands equal envydis on \
                        every census word",
         },
+        (Op::Bfe, _) => Row::Pseudo {
+            name: "BFE",
+            evidence: "SM86 has no BFE (it has SGXT and BMSK): a translator pseudo-instruction of Ryujinx's \
+                       Bfe, whose control word has the start in bits 0 to 7 and the length in bits 8 to 15, \
+                       .BREV reversing the source first, .S32 sign extending, and a length of 0 giving 0. \
+                       INFERRED from Ryujinx and the census programs' use, not run on hardware: the case of \
+                       a field reaching past bit 31 takes the sign for a signed read. The condition code stops",
+        },
+        (Op::Bfi, _) => Row::Pseudo {
+            name: "BFI",
+            evidence: "SM86 has no BFI: a translator pseudo-instruction of Ryujinx's Bfi (the base C with the low \
+                       length bits of A put at the start; start and length from the control word as BFE). \
+                       INFERRED from Ryujinx, not run on hardware. The condition code stops",
+        },
+        (Op::Psetp, _) => Row::Pseudo {
+            name: "PSETP",
+            evidence: "SM86 has PLOP3, which takes a lookup table: PSETP is a pseudo-instruction of the same \
+                       logic as Ryujinx's Psetp, Pd = (A opAB B) opC C and Pd2 = (!(A opAB B)) opC C (the \
+                       convention of FSETP and ISETP, whose SM86 forms have known answers)",
+        },
         (Op::Sel, _) => Row::Exact {
             to: "SEL",
             evidence: "Ryujinx's Sel picks the first source where the (possibly inverted) \

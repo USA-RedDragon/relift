@@ -153,6 +153,9 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         (Op::Iset, _) => return Some(iset(i, f).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         (Op::Sel, _) => sel(i),
         (Op::Imnmx, _) => imnmx(i),
+        (Op::Bfe, _) => return Some(bfe(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
+        (Op::Bfi, _) => return Some(bfi(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
+        (Op::Psetp, _) => return Some(psetp(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         (Op::Isetp, _) => isetp(i),
         (Op::Ldc, _) => ldc(i),
         (Op::Shl, _) => shl(i),
@@ -1589,6 +1592,55 @@ fn imnmx(i: &Inst) -> Res {
     p.ops.push(reg(f(i, "SrcA")));
     p.ops.push(int_b(i)?);
     p.ops.push(src_pred(i));
+    Ok(p)
+}
+
+/// `BFE`: the pseudo-instruction `BFE` (signed with `.S32`, `.BREV` bit reverses first); the condition code stops.
+fn bfe(i: &Inst) -> Res {
+    if f(i, "WriteCC") != 0 {
+        return Err("BFE that writes the condition code");
+    }
+    let s = if f(i, "Signed") != 0 { "S32" } else { "" };
+    let r = if f(i, "Brev") != 0 { "BREV" } else { "" };
+    let mut p = with(inst(i, "BFE"), &[s, r]);
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(reg(f(i, "SrcA")));
+    p.ops.push(int_b(i)?);
+    Ok(p)
+}
+
+/// `BFI`: the pseudo-instruction `BFI Rd, Ra, B, C` (C is the base the field is put into).
+fn bfi(i: &Inst) -> Res {
+    if f(i, "WriteCC") != 0 {
+        return Err("BFI that writes the condition code");
+    }
+    let mut p = inst(i, "BFI");
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(reg(f(i, "SrcA")));
+    match i.enc.src {
+        Src::Reg | Src::Imm | Src::CBuf => {
+            p.ops.push(int_b(i)?);
+            p.ops.push(reg(f(i, "SrcC")));
+        }
+        _ => return Err("BFI with the control in a register and the base in a constant"),
+    }
+    Ok(p)
+}
+
+/// `PSETP`: the pseudo-instruction `PSETP.opAB.opC Pd, Pd2, A, B, C`.
+fn psetp(i: &Inst) -> Res {
+    let (Some(ab), Some(cc)) = (
+        BOOL.get(f(i, "BoolOpAB") as usize),
+        BOOL.get(f(i, "BoolOpC") as usize),
+    ) else {
+        return Err("PSETP with an invalid boolean operation");
+    };
+    let mut p = with(inst(i, "PSETP"), &[ab, cc]);
+    p.ops.push(pred(f(i, "DestPred"), false));
+    p.ops.push(pred(f(i, "DestPredInv"), false));
+    p.ops.push(pred(f(i, "Src2Pred"), f(i, "Src2PredInv") != 0));
+    p.ops.push(pred(f(i, "Src1Pred"), f(i, "Src1PredInv") != 0));
+    p.ops.push(pred(f(i, "SrcPred"), f(i, "SrcPredInv") != 0));
     Ok(p)
 }
 

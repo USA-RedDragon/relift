@@ -44,7 +44,7 @@ fn a_program_names_each_form_that_stops_once() {
     let masked = 0x0100_0000_0007_0000u64;
     let mov = masked | 0xf000;
     let exit = 0xe300_0000_0007_000fu64;
-    let unchecked = maxwell(Op::Bfe, Src::Reg, &[]).word;
+    let unchecked = maxwell(Op::Atom, Src::None, &[]).word;
     for w in [0u64, masked, mov, masked, unchecked, unchecked, exit, exit] {
         b.extend(w.to_le_bytes());
     }
@@ -55,7 +55,7 @@ fn a_program_names_each_form_that_stops_once() {
         names,
         [
             ("MOV", 8, "MOV32I with a lane mask other than 0xf"),
-            ("BFE", 40, "no semantic check yet")
+            ("ATOM", 40, "no semantic check yet")
         ]
     );
 }
@@ -574,6 +574,44 @@ fn compare_and_conversion_forms_lower_by_their_fields() {
                 ],
             ),
             "stop: LOP with a predicate result other than not-zero",
+        ),
+        (
+            maxwell(
+                Op::Bfe,
+                Src::Imm,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("Imm20", 0x808),
+                    ("Signed", 1),
+                    ("Brev", 1),
+                ],
+            ),
+            "pseudo BFE.S32.BREV R1, R2, 0x808",
+        ),
+        (
+            maxwell(
+                Op::Bfi,
+                Src::Reg,
+                &[("Dest", 1), ("SrcA", 2), ("SrcB", 3), ("SrcC", 4)],
+            ),
+            "pseudo BFI R1, R2, R3, R4",
+        ),
+        (
+            maxwell(
+                Op::Psetp,
+                Src::None,
+                &[
+                    ("DestPred", 1),
+                    ("DestPredInv", 7),
+                    ("Src2Pred", 2),
+                    ("Src1Pred", 3),
+                    ("Src1PredInv", 1),
+                    ("SrcPred", 7),
+                    ("BoolOpAB", 1),
+                ],
+            ),
+            "pseudo PSETP.OR.AND P1, PT, P2, !P3, PT",
         ),
         (
             maxwell(

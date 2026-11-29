@@ -30,13 +30,13 @@ handling in `relift_gpu_nv::translate::pseudo`.
 | ATOMS_CAS | stop | | no semantic check yet |
 | B2R | stop | | no semantic check yet |
 | BAR | stop | | no semantic check yet |
-| BFE R | stop | | no semantic check yet |
-| BFE I | stop | | no semantic check yet |
-| BFE C | stop | | no semantic check yet |
-| BFI R | stop | | no semantic check yet |
-| BFI I | stop | | no semantic check yet |
-| BFI C | stop | | no semantic check yet |
-| BFI RC | stop | | no semantic check yet |
+| BFE R | pseudo | BFE | SM86 has no BFE (it has SGXT and BMSK): a translator pseudo-instruction of Ryujinx's Bfe, whose control word has the start in bits 0 to 7 and the length in bits 8 to 15, .BREV reversing the source first, .S32 sign extending, and a length of 0 giving 0. INFERRED from Ryujinx and the census programs' use, not run on hardware: the case of a field reaching past bit 31 takes the sign for a signed read. The condition code stops |
+| BFE I | pseudo | BFE | SM86 has no BFE (it has SGXT and BMSK): a translator pseudo-instruction of Ryujinx's Bfe, whose control word has the start in bits 0 to 7 and the length in bits 8 to 15, .BREV reversing the source first, .S32 sign extending, and a length of 0 giving 0. INFERRED from Ryujinx and the census programs' use, not run on hardware: the case of a field reaching past bit 31 takes the sign for a signed read. The condition code stops |
+| BFE C | pseudo | BFE | SM86 has no BFE (it has SGXT and BMSK): a translator pseudo-instruction of Ryujinx's Bfe, whose control word has the start in bits 0 to 7 and the length in bits 8 to 15, .BREV reversing the source first, .S32 sign extending, and a length of 0 giving 0. INFERRED from Ryujinx and the census programs' use, not run on hardware: the case of a field reaching past bit 31 takes the sign for a signed read. The condition code stops |
+| BFI R | pseudo | BFI | SM86 has no BFI: a translator pseudo-instruction of Ryujinx's Bfi (the base C with the low length bits of A put at the start; start and length from the control word as BFE). INFERRED from Ryujinx, not run on hardware. The condition code stops |
+| BFI I | pseudo | BFI | SM86 has no BFI: a translator pseudo-instruction of Ryujinx's Bfi (the base C with the low length bits of A put at the start; start and length from the control word as BFE). INFERRED from Ryujinx, not run on hardware. The condition code stops |
+| BFI C | pseudo | BFI | SM86 has no BFI: a translator pseudo-instruction of Ryujinx's Bfi (the base C with the low length bits of A put at the start; start and length from the control word as BFE). INFERRED from Ryujinx, not run on hardware. The condition code stops |
+| BFI RC | pseudo | BFI | SM86 has no BFI: a translator pseudo-instruction of Ryujinx's Bfi (the base C with the low length bits of A put at the start; start and length from the control word as BFE). INFERRED from Ryujinx, not run on hardware. The condition code stops |
 | BPT | stop | | no semantic check yet |
 | BRA | exact | BRA | Ryujinx's Bra branches to the same instruction under the guard; the target keeps its instruction (word k is Maxwell instruction k); a condition code test other than NEU and .CA, .LMT, .U stop. The NEU case is INFERRED, NOT EXACT: it branches where the last ISET or FSET that wrote the code gave a result that is not zero (the zero flag, negated; the census programs use no other test, always after such a write, which the control-flow pass checks); the lowering keeps that flag in a free predicate, as the carry. No known answer has run it on a Maxwell part. Synthetic programs translate whole (tests/flow.rs) |
 | BRK | exact | BRA | for one thread a pop is a jump to the entry it pops (a BRK unwinds the SSY entries above its PBK, as Ryujinx's decoder does); Ryujinx emits a branch when the pop has one target, and the control-flow pass lowers only those, under the same guard. A pop with more than one target or none and a condition code test stop (tests/flow.rs) |
@@ -228,7 +228,7 @@ handling in `relift_gpu_nv::translate::pseudo`.
 | PRMT C | stop | | no semantic check yet |
 | PRMT RC | stop | | no semantic check yet |
 | PSET | stop | | no semantic check yet |
-| PSETP | stop | | no semantic check yet |
+| PSETP | pseudo | PSETP | SM86 has PLOP3, which takes a lookup table: PSETP is a pseudo-instruction of the same logic as Ryujinx's Psetp, Pd = (A opAB B) opC C and Pd2 = (!(A opAB B)) opC C (the convention of FSETP and ISETP, whose SM86 forms have known answers) |
 | R2B | stop | | no semantic check yet |
 | R2P R | stop | | no semantic check yet |
 | R2P I | stop | | no semantic check yet |
@@ -315,4 +315,4 @@ handling in `relift_gpu_nv::translate::pseudo`.
 | XMAD C | pseudo | XMAD | Ryujinx's EmitXmad: the selected 16-bit halves of A and B (HiloA, HiloB; XmadI's Imm16 is B's low half), zero- or sign-extended (ASigned, BSigned), multiplied, shifted left 16 with PSL, plus C by the C mode (whole, CLO, CHI, CBCC adds B << 16, CSFU subtracts the halves' sign bits << 16), with MRG the high half replaced by B's low half; XmadRc takes B from SrcC and C from the constant, without PSL and MRG. The translator's XMAD pseudo-instruction computes the same. .X and .CC stop |
 | XMAD RC | pseudo | XMAD | Ryujinx's EmitXmad: the selected 16-bit halves of A and B (HiloA, HiloB; XmadI's Imm16 is B's low half), zero- or sign-extended (ASigned, BSigned), multiplied, shifted left 16 with PSL, plus C by the C mode (whole, CLO, CHI, CBCC adds B << 16, CSFU subtracts the halves' sign bits << 16), with MRG the high half replaced by B's low half; XmadRc takes B from SrcC and C from the constant, without PSL and MRG. The translator's XMAD pseudo-instruction computes the same. .X and .CC stop |
 
-293 forms: 88 exact, 5 exact and pseudo, 10 pseudo, 190 stop.
+293 forms: 88 exact, 5 exact and pseudo, 18 pseudo, 182 stop.
