@@ -382,3 +382,80 @@ TEST(release_stores_racing_store_exclusives_never_leave_the_granule_locked)
         pthread_join(t[i], NULL);
     CHECK_EQ(__atomic_load_n(rl_excl_slot(LOCKBIT_ADDR), __ATOMIC_SEQ_CST) & 1u, 0u);
 }
+
+/* The mixed stress test: on one granule, threads add through load/store-exclusive pairs, threads add with atomic
+ * adds (LDADD), and threads release-store a word of their own in the granule; every exclusive add and atomic add
+ * must land exactly once and no thread may hang. */
+enum { MIX_ADDR = 0xf00, MIX_EXCL = 3, MIX_ATOMIC = 2, MIX_STLR = 2, MIX_SECONDS = 10 };
+static volatile int g_mix_stop;
+static long g_mix_adds[MIX_EXCL + MIX_ATOMIC];
+static volatile int g_mix_finished;
+
+static void *mix_excl(void *arg)
+{
+    long id = (long)arg, n = 0;
+    rl_excl m = { 0 };
+    while (!__atomic_load_n(&g_mix_stop, __ATOMIC_RELAXED)) {
+        uint64_t v = rl_ldx(&m, g_mem, MIX_ADDR, 8, RL_ORD_SC);
+        if (rl_stx(&m, g_mem, MIX_ADDR, 8, v + 1, RL_ORD_SC) == 0)
+            n++;
+    }
+    g_mix_adds[id] = n;
+    __atomic_fetch_add(&g_mix_finished, 1, __ATOMIC_SEQ_CST);
+    return NULL;
+}
+
+static void *mix_atomic(void *arg)
+{
+    long id = (long)arg, n = 0;
+    while (!__atomic_load_n(&g_mix_stop, __ATOMIC_RELAXED)) {
+        rl_atomic(g_mem, MIX_ADDR, 8, RL_AT_ADD, 1, RL_ORD_SC);
+        n++;
+    }
+    g_mix_adds[id] = n;
+    __atomic_fetch_add(&g_mix_finished, 1, __ATOMIC_SEQ_CST);
+    return NULL;
+}
+
+static void *mix_stlr(void *arg)
+{
+    long id = (long)arg;
+    uint64_t i = 0;
+    while (!__atomic_load_n(&g_mix_stop, __ATOMIC_RELAXED))
+        rl_stlr(g_mem, MIX_ADDR + 8, 4, (uint32_t)(i++ * 2 + (uint64_t)id));
+    __atomic_fetch_add(&g_mix_finished, 1, __ATOMIC_SEQ_CST);
+    return NULL;
+}
+
+TEST(exclusive_pairs_atomics_and_release_stores_on_one_granule_count_exactly)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    rl_st64(g_mem, MIX_ADDR, 0);
+    g_mix_stop = 0;
+    g_mix_finished = 0;
+    enum { N = MIX_EXCL + MIX_ATOMIC + MIX_STLR };
+    pthread_t t[N];
+    for (long i = 0; i < N; i++)
+        CHECK_EQ(pthread_create(&t[i], NULL, i < MIX_EXCL ? mix_excl : i < MIX_EXCL + MIX_ATOMIC ? mix_atomic : mix_stlr,
+                                (void *)i), 0);
+    struct timespec run = { MIX_SECONDS, 0 };
+    nanosleep(&run, NULL);
+    __atomic_store_n(&g_mix_stop, 1, __ATOMIC_SEQ_CST);
+    for (int i = 0; i < 300 && __atomic_load_n(&g_mix_finished, __ATOMIC_SEQ_CST) < N; i++) {
+        struct timespec ts = { 0, 10000000 };
+        nanosleep(&ts, NULL);
+    }
+    CHECK_EQ(__atomic_load_n(&g_mix_finished, __ATOMIC_SEQ_CST), N);
+    if (g_mix_finished < N)
+        return;
+    long want = 0;
+    for (int i = 0; i < N; i++)
+        pthread_join(t[i], NULL);
+    for (int i = 0; i < MIX_EXCL + MIX_ATOMIC; i++) {
+        CHECK(g_mix_adds[i] > 0);
+        want += g_mix_adds[i];
+    }
+    CHECK_EQ(rl_ld64(g_mem, MIX_ADDR), (uint64_t)want);
+    CHECK_EQ(__atomic_load_n(rl_excl_slot(MIX_ADDR), __ATOMIC_SEQ_CST) & 1u, 0u);
+}
