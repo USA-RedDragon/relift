@@ -111,6 +111,7 @@ impl Ctx {
         let p = self.m.t_ptr(STORAGE_BUFFER, ty);
         let ptr = self.m.emit(op::ACCESS_CHAIN, p, &[var, seg, z, elem]);
         self.m.deco(ptr, DECO_NON_UNIFORM, &[]);
+        self.read_only.note(ptr);
         ptr
     }
 }

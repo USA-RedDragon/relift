@@ -202,6 +202,7 @@ impl Ctx {
         let ptr = self.m.emit(op::ACCESS_CHAIN, p, &[var, idx, z, elem]);
         self.nonuniform_caps();
         self.m.deco(ptr, DECO_NON_UNIFORM, &[]);
+        self.read_only.note(ptr);
         self.iface.pools = true;
         Some(ptr)
     }

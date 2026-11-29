@@ -23,6 +23,7 @@ mod clock;
 pub(crate) mod lanes;
 pub(crate) mod order;
 pub(crate) mod pools;
+pub(crate) mod readonly;
 mod scratch;
 mod segments;
 pub(crate) mod slots;
@@ -420,6 +421,7 @@ fn ldg(c: &mut Ctx, i: &Inst) -> Res<()> {
     let a = addr_operand(i, 1)?;
     let addr = c.global_address(&a)?;
     let scope = c.access_scope(i, m.order);
+    c.read_only.constant = m.order == Order::Constant;
     let vals = if m.size.sub() {
         let u = c.u32t();
         let wa = c.addr_align(addr, 2);
@@ -450,6 +452,7 @@ fn ldg(c: &mut Ctx, i: &Inst) -> Res<()> {
                 .collect()
         })
     };
+    c.read_only.constant = false;
     store_words(c, d, &vals)
 }
 
