@@ -1130,6 +1130,11 @@ void nvn_mirror_stats(uint64_t *up, uint64_t *down, uint64_t *syncs, uint64_t *r
  */
 typedef struct nvn_mirror_check {
     uint64_t unresolved, stale_upload, stale_bind, stale_map;
+    /**
+     * @brief Bindings (nvn_mirror_check_null) of a nonzero size at GPU address 0, and at an address no live pool
+     * (mirror, import, placement or kept span) holds.
+     */
+    uint64_t null_bind, unmapped_bind;
     uint64_t land[NVN_MIRROR_CAUSES];
     uint64_t registered_bytes, landed_bytes, superseded_bytes, dropped_bytes;
     uint64_t pending_pages, inplace, kept;
@@ -1141,6 +1146,18 @@ typedef struct nvn_mirror_check {
 enum { NVN_CHECK_FORCE_SKIP_SYNC = 1, NVN_CHECK_FORCE_SKIP_LAND = 2 };
 /** @brief The counts (probing the pending pages first when the check is on). */
 void nvn_mirror_check_take(nvn_mirror_check *out);
+/**
+ * @brief The memory check at a binding a program reads through its GPU address while pools are mirrored: what it is
+ * (a draw's storage slot, a dispatch's storage buffer, a pool table piece), the program key (NULL: none), its stage
+ * and slot (or c[0] offset), its GPU address and size, and where the replay stands (r, NULL: nowhere). A binding of a
+ * nonzero size at address 0 counts as a null bind, one at an address no live pool holds as an unmapped bind; the
+ * first one found is logged with the address's pools (nvn_gpu_describe). True when the check is set to stop: the
+ * caller stops the replay with nvn_mirror_check_first.
+ */
+bool nvn_mirror_check_null(const char *what, const char *key, uint32_t stage, uint32_t slot, uint64_t gpu,
+                           uint64_t size, const replay *r);
+/** @brief The text of the first violation the memory check found ("" for none). */
+const char *nvn_mirror_check_first(void);
 /** @brief The per-present line of the counts (frames presents since the last), when on demand or the check is on. */
 void nvn_mirror_check_report(uint64_t frames);
 /**

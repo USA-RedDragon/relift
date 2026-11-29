@@ -216,7 +216,7 @@ static struct {
     /** @brief Called as a readback lands, before any byte is copied (NULL: none), for tests. */
     void (*apply_hook)(void);
     /** @brief Why the last sync failed, for the stop report. */
-    char fail[160];
+    char fail[700];
     /**
      * @brief On demand (RELIFT_NVN_MIRROR_ON_DEMAND, fixed when the first mirror is made): the banks (nbank made), and
      * the bank the recorded readback copies into (rec_bank, -1 for none).
@@ -234,7 +234,7 @@ static struct {
      * (NVN_CHECK_FORCE_*).
      */
     int check;
-    char check_first[200];
+    char check_first[600];
     uint32_t force;
     /** @brief The split of the stats line by cause (nvn_mirror_why). */
     nvn_mirror_why why;
@@ -1662,6 +1662,33 @@ void nvn_mirror_check_bind(const void *buf, uint64_t guest, uint64_t size)
     pthread_mutex_unlock(&mi.lock);
 }
 
+bool nvn_mirror_check_null(const char *what, const char *key, uint32_t stage, uint32_t slot, uint64_t gpu,
+                           uint64_t size, const replay *r)
+{
+    if (!size || !check_mode() || !nvn_mirror_any())
+        return false;
+    bool null = gpu == 0;
+    if (!null && nvn_gpu_mapped(gpu, 1))
+        return false;
+    char where[300];
+    nvn_gpu_describe(gpu, where, sizeof where);
+    pthread_once(&mi_once, mi_init);
+    pthread_mutex_lock(&mi.lock);
+    __atomic_add_fetch(null ? &mi.chk.null_bind : &mi.chk.unmapped_bind, 1, __ATOMIC_RELAXED);
+    if (!mi.check_first[0]) {
+        snprintf(mi.check_first, sizeof mi.check_first,
+                 "the memory check found %s: %s of program %s stage %u slot or c[0] offset 0x%x at GPU 0x%llx+0x%llx "
+                 "(submit %llu command %u); the address: %s",
+                 null ? "a null bind" : "an unmapped bind", what, key ? key : "-", stage, slot, (unsigned long long)gpu,
+                 (unsigned long long)size, (unsigned long long)(r ? r->submit : 0), r ? r->pos : 0, where);
+        rl_log(RL_LOG_ERROR, "nvn", "%s", mi.check_first);
+    }
+    pthread_mutex_unlock(&mi.lock);
+    return check_mode() == 2;
+}
+
+const char *nvn_mirror_check_first(void) { return mi.check_first; }
+
 void nvn_mirror_check_take(nvn_mirror_check *out)
 {
     pthread_once(&mi_once, mi_init);
@@ -1709,12 +1736,16 @@ void nvn_mirror_check_report(uint64_t frames)
            (double)(now.land[NVN_LAND_FREE] - last.land[NVN_LAND_FREE]) / f,
            (double)(now.land[NVN_LAND_MAP] - last.land[NVN_LAND_MAP]) / f, (unsigned long long)now.pending_pages);
     if (check_mode())
-        rl_log(now.unresolved || now.stale_upload || now.stale_bind || now.stale_map ? RL_LOG_ERROR : RL_LOG_INFO, "nvn",
+        rl_log(now.unresolved || now.stale_upload || now.stale_bind || now.stale_map || now.null_bind ||
+                       now.unmapped_bind
+                   ? RL_LOG_ERROR
+                   : RL_LOG_INFO,
+               "nvn",
                "mem check (totals, all must be 0): %llu pending pages a read reaches, %llu stale uploads, %llu stale "
-               "binds, %llu map changes over a pending page; %llu pages landed in place, %llu pieces kept whole "
-               "without a base",
+               "binds, %llu map changes over a pending page, %llu null binds, %llu unmapped binds; %llu pages landed "
+               "in place, %llu pieces kept whole without a base",
                (unsigned long long)now.unresolved, (unsigned long long)now.stale_upload,
-               (unsigned long long)now.stale_bind, (unsigned long long)now.stale_map, (unsigned long long)now.inplace,
-               (unsigned long long)now.kept);
+               (unsigned long long)now.stale_bind, (unsigned long long)now.stale_map, (unsigned long long)now.null_bind,
+               (unsigned long long)now.unmapped_bind, (unsigned long long)now.inplace, (unsigned long long)now.kept);
     last = now;
 }
