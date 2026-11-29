@@ -165,7 +165,9 @@ typedef struct nvn_track_shadow {
 /**
  * @brief Why pending GPU bytes landed: a fault by a load, by a store, by an access the host did not name; a sync of
  * the layer's (a watch start or release, a write of the layer's, an explicit nvn_track_pend_land); a collect that
- * copies the page next (an upload or a take); a readback recorded over the unit; staging reuse; the owner going away.
+ * copies the page next (an upload or a take); a readback recorded over the unit; staging reuse; the owner going away;
+ * a change of the guest map or of the host protection over the page that relift makes outside the tracker
+ * (rl_vm_change_hook: a guest map, unmap or permission change, a kernel access, the code watch).
  */
 enum {
     NVN_LAND_READ,
@@ -176,20 +178,31 @@ enum {
     NVN_LAND_RECORD,
     NVN_LAND_REUSE,
     NVN_LAND_FREE,
+    NVN_LAND_MAP,
     NVN_LAND_CAUSES
 };
 
 /**
  * @brief The owner's landing of unit `unit` of shadow s: writes the unit's guest bytes at dst (the unit's bytes,
- * writable, wherever the page is while it lands) from its pending GPU bytes and clears s->pend[unit]. Runs in the
- * fault hook (a signal handler) under the page's claim: signal safe, allocates nothing, takes no lock.
+ * writable, wherever the page is while it lands) from its pending GPU bytes and clears s->pend[unit]; with dst NULL
+ * the unit's guest page goes away (unmapped or mapped over), so the piece is dropped: nothing is written, the bytes
+ * are counted as dropped. Runs in the fault hook (a signal handler) under the page's claim: signal safe, allocates
+ * nothing, takes no lock.
  */
 typedef void nvn_track_land_fn(nvn_track_shadow *s, uint64_t unit, uint8_t *dst, int cause);
 /**
  * @brief Sets the landing for pending pages (and reserves the scratch pages a landing moves a page to; on hosts
- * without mremap a page lands opened in place, counted by nvn_track_pend_inplace).
+ * without mremap a page lands opened in place, counted by nvn_track_pend_inplace), and installs the guest space's
+ * change hook (rl_vm_change_hook): before relift changes the map or the host protection of a pending page outside
+ * the tracker, the page lands (NVN_LAND_MAP), or, when its host page goes away whole, its pieces are dropped. Called
+ * again after the space is made anew (a boot), as the space forgets its hook.
  */
 void nvn_track_pend_hook(nvn_track_land_fn *fn);
+/**
+ * @brief Changes of the map or of the host protection that met a pending page and left it pending: only when a test
+ * forces it (nvn_track_pend_skip_force); each is a read that may see old bytes after the change.
+ */
+uint64_t nvn_track_pend_map_unlanded(void);
 /**
  * @brief Takes the claim of the host page holding addr, waiting while another thread holds it; false when the page is
  * not tracked.
@@ -214,8 +227,9 @@ uint64_t nvn_track_pend_probe(uint64_t *pending);
 /** @brief Pages landed opened in place (no scratch page to move them to), whose landing other threads could see. */
 uint64_t nvn_track_pend_inplace(void);
 /**
- * @brief For a test of the memory check: arm (at a collect) leaves pending pages pending and arms them readable, the
- * violation the check must count. Off again with false.
+ * @brief For a test of the memory check: arm (at a collect) and a change of the map (rl_vm_change_hook) leave pending
+ * pages pending, so the page is armed readable or gets the map's protection: the violations the check must count.
+ * Off again with false.
  */
 void nvn_track_pend_skip_force(bool on);
 /** @brief Whether a tracked page that [addr, addr + size) touches is dirty since a stamp at or before stamp. */

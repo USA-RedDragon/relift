@@ -98,6 +98,14 @@ static uint64_t g_raising;
 /** @brief The owner's landing (nvn_track_pend_hook), and pages landed in place (no scratch page to move them to). */
 static nvn_track_land_fn *g_land;
 static uint64_t g_land_inplace;
+/**
+ * @brief Pages with F_PEND now: the change hook (vm_change_begin) looks no further while it is 0. Raised after
+ * F_PEND is set and lowered after it is cleared, so a change that reads 0 after its raise_enter is waited for by
+ * the nvn_track_pend_protect of any page made pending meanwhile.
+ */
+static uint64_t g_pend_pages;
+/** @brief Changes of the map that left a pending page pending (a test's forced violation; nvn_track_pend_map_unlanded). */
+static uint64_t g_map_unlanded;
 /** @brief A test's forced violation (nvn_track_pend_skip_force): arm leaves pending pages pending and arms them. */
 static bool g_skip_land;
 
@@ -253,6 +261,9 @@ static int scratch_take(void)
 
 static void scratch_put(int b) { __atomic_and_fetch(&g_scratch_used, ~(1ull << b), __ATOMIC_ACQ_REL); }
 
+/** @brief The space's change hook the tracker installs (vm_change_begin, vm_change_end). */
+static const rl_vm_change_hook g_vm_hook;
+
 void nvn_track_pend_hook(nvn_track_land_fn *fn)
 {
 #if defined(__linux__)
@@ -266,6 +277,7 @@ void nvn_track_pend_hook(nvn_track_land_fn *fn)
     pthread_mutex_unlock(&g_lock);
 #endif
     __atomic_store_n(&g_land, fn, __ATOMIC_RELEASE);
+    __atomic_store_n(&hos.vm.change_hook, &g_vm_hook, __ATOMIC_RELEASE);
 }
 
 /**
@@ -358,9 +370,37 @@ static bool land_page(chunk *ck, uint64_t c, uint32_t k, int cause)
     } else if (on) {
         rl_vm_host_watch(vm, page, hp, true);
     }
-    __atomic_and_fetch(&ck->flags[k], (uint8_t)~F_PEND, __ATOMIC_RELEASE);
+    if (__atomic_fetch_and(&ck->flags[k], (uint8_t)~F_PEND, __ATOMIC_SEQ_CST) & F_PEND)
+        __atomic_sub_fetch(&g_pend_pages, 1, __ATOMIC_SEQ_CST);
     claim_drop(ck, k);
     return ok;
+}
+
+/**
+ * @brief Drops the pending units of page k of chunk ck (number c), whose host page is about to go away whole (unmapped
+ * or mapped over): under the page's claim each pending piece goes to the owner's landing with no destination (counted
+ * as dropped, nothing written) and F_PEND is cleared. The page stays no access until the change remaps it, so no
+ * access between reads the old bytes. Signal safe.
+ */
+static void drop_page(chunk *ck, uint64_t c, uint32_t k)
+{
+    uint64_t hp = hos.vm.host_page, page = (c * CHUNK_PAGES + k) * hp, per = hp / NVN_SHADOW_UNIT;
+    claim_take(ck, k);
+    if (!(__atomic_load_n(&ck->flags[k], __ATOMIC_ACQUIRE) & F_PEND)) {
+        claim_drop(ck, k);
+        return;
+    }
+    nvn_track_shadow **slots = __atomic_load_n(&ck->shadow, __ATOMIC_ACQUIRE);
+    nvn_track_land_fn *land = __atomic_load_n(&g_land, __ATOMIC_ACQUIRE);
+    for (uint64_t j = 0; slots && land && j < per; j++) {
+        nvn_track_shadow *s = __atomic_load_n(&slots[k * per + j], __ATOMIC_ACQUIRE);
+        uint64_t a = page + j * NVN_SHADOW_UNIT;
+        if (s && s->pend && __atomic_load_n(&s->pend[(a - s->guest) / NVN_SHADOW_UNIT], __ATOMIC_ACQUIRE))
+            land(s, (a - s->guest) / NVN_SHADOW_UNIT, NULL, NVN_LAND_MAP);
+    }
+    if (__atomic_fetch_and(&ck->flags[k], (uint8_t)~F_PEND, __ATOMIC_SEQ_CST) & F_PEND)
+        __atomic_sub_fetch(&g_pend_pages, 1, __ATOMIC_SEQ_CST);
+    claim_drop(ck, k);
 }
 
 /** @brief The chunk of host page p and its index there, NULL when none was made. */
@@ -420,10 +460,47 @@ void nvn_track_pend_release(uint64_t addr, bool pend)
     chunk *ck = page_chunk(addr / hos.vm.host_page, &i);
     if (!ck)
         return;
-    if (pend)
-        __atomic_or_fetch(&ck->flags[i], F_PEND, __ATOMIC_SEQ_CST);
+    if (pend && !(__atomic_fetch_or(&ck->flags[i], F_PEND, __ATOMIC_SEQ_CST) & F_PEND))
+        __atomic_add_fetch(&g_pend_pages, 1, __ATOMIC_SEQ_CST);
     claim_drop(ck, i);
 }
+
+/**
+ * @brief The space's change hook, before a change (rl_vm_change_hook.begin): inside a raise (so a page made pending
+ * meanwhile is made no access only after the change), each pending page the range touches lands, but one whose host
+ * page the change takes away whole (content not RL_VM_KEEP) has its pieces dropped: the guest can no longer read
+ * those bytes, and a page mapped there anew must not take them. A host page the range covers only in part keeps its
+ * other bytes, so it lands. One atomic look when no page is pending. Signal safe.
+ */
+static void vm_change_begin(uint64_t addr, uint64_t size, int content)
+{
+    raise_enter();
+    if (!__atomic_load_n(&g_pend_pages, __ATOMIC_SEQ_CST) || !g_ready || !size)
+        return;
+    if (__atomic_load_n(&g_skip_land, __ATOMIC_ACQUIRE)) {
+        if (nvn_track_pend_any(addr, size))
+            __atomic_add_fetch(&g_map_unlanded, 1, __ATOMIC_RELAXED);
+        return;
+    }
+    uint64_t hp = hos.vm.host_page;
+    for (uint64_t p = addr / hp, end = (addr + size + hp - 1) / hp; p < end; p++) {
+        uint32_t i;
+        chunk *ck = page_chunk(p, &i);
+        if (!ck || !(__atomic_load_n(&ck->flags[i], __ATOMIC_SEQ_CST) & F_PEND))
+            continue;
+        if (content != RL_VM_KEEP && p * hp >= addr && (p + 1) * hp <= addr + size)
+            drop_page(ck, p / CHUNK_PAGES, i);
+        else
+            land_page(ck, p / CHUNK_PAGES, i, NVN_LAND_MAP);
+    }
+}
+
+/** @brief The space's change hook, after the change: the raise ends. */
+static void vm_change_end(void) { raise_leave(); }
+
+static const rl_vm_change_hook g_vm_hook = { vm_change_begin, vm_change_end };
+
+uint64_t nvn_track_pend_map_unlanded(void) { return __atomic_load_n(&g_map_unlanded, __ATOMIC_RELAXED); }
 
 void nvn_track_pend_protect(uint64_t addr, uint64_t size)
 {

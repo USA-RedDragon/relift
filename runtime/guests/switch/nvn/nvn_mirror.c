@@ -380,13 +380,25 @@ static void merge_bytes(uint8_t *dst, const uint8_t *gpu, const uint8_t *base, u
 /**
  * @brief The tracker's landing (nvn_track_land_fn) of unit u of the mirror whose shadow is s: its pending piece's
  * device bytes land on the unit at dst by its base kind; a newer readback chained over it gets the unit's bytes after
- * the landing as its base; the piece leaves its bank. Runs in the fault hook under the page's claim: signal safe.
+ * the landing as its base; the piece leaves its bank. With dst NULL the unit's guest page goes away: the piece is
+ * dropped (counted), and a chained one takes zeros as its base, as the fresh page it meets reads. Runs in the fault
+ * hook under the page's claim: signal safe.
  */
 static void land_unit(nvn_track_shadow *s, uint64_t u, uint8_t *dst, int cause)
 {
     mirror *m = (mirror *)((uint8_t *)s - offsetof(mirror, sh));
     pinfo *p = &m->pi[u];
     bank *b = &mi.banks[p->bank];
+    if (!dst) {
+        if (p->chained) {
+            memset(mi.banks[p->next_bank].base + p->next_rb, 0, p->next_len);
+            p->chained = false;
+        }
+        __atomic_store_n(&s->pend[u], 0, __ATOMIC_RELEASE);
+        __atomic_sub_fetch(&b->live, 1, __ATOMIC_ACQ_REL);
+        __atomic_add_fetch(&mi.chk.dropped_bytes, p->len, __ATOMIC_RELAXED);
+        return;
+    }
     const uint8_t *gpu = b->rb.map + p->rb, *base = b->base + p->rb;
     uint8_t *d = dst + p->in;
     uint64_t n = p->len;
@@ -435,13 +447,15 @@ bool nvn_mirror_make(uint64_t guest, uint64_t size, nvn_import *out)
     if (!mi.n && !mi.ondemand && ondemand_wanted()) {
         mi.ondemand = true;
         mi.rec_bank = -1;
-        nvn_track_pend_hook(land_unit);
         rl_log(RL_LOG_INFO, "nvn",
                "mirrors land the device's writes in guest memory on demand (RELIFT_NVN_MIRROR_ON_DEMAND)");
     } else if (!mi.n && mi.ondemand && !ondemand_wanted() && !any_live()) {
         mi.ondemand = false;
     }
     bool od = mi.ondemand;
+    /* each time: a space made anew (a boot) forgets the change hook this installs */
+    if (od)
+        nvn_track_pend_hook(land_unit);
     pthread_mutex_unlock(&mi.lock);
     mirror *m = calloc(1, sizeof *m);
     if (!m)
@@ -1605,6 +1619,8 @@ void nvn_mirror_check_take(nvn_mirror_check *out)
         for (uint64_t k = 0; k < open; k++)
             violation(&mi.chk.unresolved, "a pending page a CPU read reaches without landing", 0);
     }
+    for (uint64_t n = nvn_track_pend_map_unlanded(); mi.chk.stale_map < n;)
+        violation(&mi.chk.stale_map, "a map or permission change over a pending page that left it pending", 0);
     mi.chk.inplace = nvn_track_pend_inplace();
     mi.chk.kept = __atomic_load_n(&mi.stat_kept, __ATOMIC_RELAXED);
     *out = mi.chk;
@@ -1624,11 +1640,12 @@ void nvn_mirror_check_report(uint64_t frames)
         land += now.land[c] - last.land[c];
     rl_log(RL_LOG_INFO, "nvn",
            "per present: mirror on demand: %.1f KiB written by the device, %.1f KiB landed in guest memory, %.1f KiB "
-           "superseded; %.1f pieces landed (read %.1f, write %.1f, fault %.1f, sync %.1f, upload %.1f, record %.1f, "
-           "staging reuse %.1f, free %.1f); %llu pages pending",
+           "superseded, %.1f KiB dropped with their pages; %.1f pieces landed (read %.1f, write %.1f, fault %.1f, "
+           "sync %.1f, upload %.1f, record %.1f, staging reuse %.1f, free %.1f, map change %.1f); %llu pages pending",
            (double)(now.registered_bytes - last.registered_bytes) / 1024 / f,
            (double)(now.landed_bytes - last.landed_bytes) / 1024 / f,
-           (double)(now.superseded_bytes - last.superseded_bytes) / 1024 / f, (double)land / f,
+           (double)(now.superseded_bytes - last.superseded_bytes) / 1024 / f,
+           (double)(now.dropped_bytes - last.dropped_bytes) / 1024 / f, (double)land / f,
            (double)(now.land[NVN_LAND_READ] - last.land[NVN_LAND_READ]) / f,
            (double)(now.land[NVN_LAND_WRITE] - last.land[NVN_LAND_WRITE]) / f,
            (double)(now.land[NVN_LAND_FAULT] - last.land[NVN_LAND_FAULT]) / f,
@@ -1636,12 +1653,15 @@ void nvn_mirror_check_report(uint64_t frames)
            (double)(now.land[NVN_LAND_UPLOAD] - last.land[NVN_LAND_UPLOAD]) / f,
            (double)(now.land[NVN_LAND_RECORD] - last.land[NVN_LAND_RECORD]) / f,
            (double)(now.land[NVN_LAND_REUSE] - last.land[NVN_LAND_REUSE]) / f,
-           (double)(now.land[NVN_LAND_FREE] - last.land[NVN_LAND_FREE]) / f, (unsigned long long)now.pending_pages);
+           (double)(now.land[NVN_LAND_FREE] - last.land[NVN_LAND_FREE]) / f,
+           (double)(now.land[NVN_LAND_MAP] - last.land[NVN_LAND_MAP]) / f, (unsigned long long)now.pending_pages);
     if (check_mode())
-        rl_log(now.unresolved || now.stale_upload || now.stale_bind ? RL_LOG_ERROR : RL_LOG_INFO, "nvn",
+        rl_log(now.unresolved || now.stale_upload || now.stale_bind || now.stale_map ? RL_LOG_ERROR : RL_LOG_INFO, "nvn",
                "mem check (totals, all must be 0): %llu pending pages a read reaches, %llu stale uploads, %llu stale "
-               "binds; %llu pages landed in place, %llu pieces kept whole without a base",
+               "binds, %llu map changes over a pending page; %llu pages landed in place, %llu pieces kept whole "
+               "without a base",
                (unsigned long long)now.unresolved, (unsigned long long)now.stale_upload,
-               (unsigned long long)now.stale_bind, (unsigned long long)now.inplace, (unsigned long long)now.kept);
+               (unsigned long long)now.stale_bind, (unsigned long long)now.stale_map, (unsigned long long)now.inplace,
+               (unsigned long long)now.kept);
     last = now;
 }
