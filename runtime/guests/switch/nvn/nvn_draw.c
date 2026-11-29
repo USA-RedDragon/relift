@@ -3018,13 +3018,11 @@ static void memrep_compute(const nvn_gfx *st, const module *m, const uint8_t *c0
         if (st->ubo[NVN_STAGE_COMPUTE][i].addr)
             nvn_memrep_bind(st->ubo[NVN_STAGE_COMPUTE][i].addr, st->ubo[NVN_STAGE_COMPUTE][i].size, RL_GPUMEM_LOAD);
     for (uint32_t j = 0; j < m->ncbase; j++) {
-        void *buf;
-        uint64_t boff, gpu, bytes;
         uint32_t off = m->cbase[j];
         if (nssbo && off >= storage_at && off < storage_at + 16 * nssbo && (off - storage_at) % 16 == 0)
             continue;
-        if (compute_base_span(c0, off, &buf, &boff, &gpu, &bytes))
-            nvn_memrep_bind(gpu, bytes, use);
+        /* A base is bound from its address to its pool's end: the program may reach any byte after it. */
+        nvn_memrep_bind(rl_ld64(c0, off), UINT64_MAX, use);
     }
     memrep_anywhere(m);
 }
