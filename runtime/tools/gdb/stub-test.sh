@@ -23,8 +23,9 @@ core=$here/../../core
 mkdir -p "$build/gdb-stub"
 ${CC:-cc} -std=c11 -D_GNU_SOURCE -DRL_BUILDING_RUNTIME -DRL_NO_DEBUG_STUB -I"$core/include" -I"$core" -c \
     "$core/gdbstub.c" -o "$build/gdb-stub/off.o"
-if nm "$build/gdb-stub/off.o" | grep -q 'rl_gdb'; then
-    echo "stub-test: gdbstub.c built with RL_NO_DEBUG_STUB still defines rl_gdb symbols"; exit 1
+# Only rl_gdb_start stays: it warns that debug.gdb and debug.trace_fn need a development build and starts nothing.
+if nm "$build/gdb-stub/off.o" | grep 'rl_gdb' | grep -v ' T rl_gdb_start$' | grep -q .; then
+    echo "stub-test: gdbstub.c built with RL_NO_DEBUG_STUB still defines rl_gdb symbols besides rl_gdb_start"; exit 1
 fi
 
 # The stub speaks AArch64 registers, so the debugger must know that target. A distribution's plain gdb is often
