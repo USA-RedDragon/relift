@@ -3,7 +3,9 @@
  * @brief The driver shader cache variables: set when unset, left alone when the user set them.
  */
 #include "driver_cache.h"
+#include "hostlib.h"
 #include "runner.h"
+#include <relift/settings.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -59,3 +61,35 @@ TEST(driver_cache_leaves_what_the_user_set)
     clear_env();
 }
 #endif
+
+/* A game links the Vulkan loader and never opens it through rl_hostlib_open: asking for the loader's entry point (the
+ * path every instance takes) must set the cache up first. */
+TEST(driver_cache_is_set_up_when_the_vulkan_entry_point_is_asked_for)
+{
+    clear_env();
+    char base[] = "./rl_driver_cache_XXXXXX";
+    CHECK(mkdtemp(base) != NULL);
+    char abs[1024];
+    CHECK(realpath(base, abs) != NULL);
+    const char *xdg = getenv("XDG_DATA_HOME");
+    char keep[1024] = "";
+    if (xdg)
+        snprintf(keep, sizeof keep, "%s", xdg);
+    setenv("XDG_DATA_HOME", abs, 1);
+    rl_settings_set_app("driver-cache-test");
+    rl_driver_cache_rearm();
+    (void)rl_hostlib_vulkan_gipa();
+    const char *p = getenv("__GL_SHADER_DISK_CACHE_PATH");
+    CHECK(p != NULL && !strncmp(p, abs, strlen(abs)));
+    CHECK(getenv("__GL_SHADER_DISK_CACHE_SKIP_CLEANUP") != NULL);
+    char cmd[1200];
+    snprintf(cmd, sizeof cmd, "rm -rf '%s'", abs);
+    CHECK_EQ(system(cmd), 0);
+    if (xdg)
+        setenv("XDG_DATA_HOME", keep, 1);
+    else
+        unsetenv("XDG_DATA_HOME");
+    rl_settings_set_app(NULL);
+    rl_driver_cache_rearm();
+    clear_env();
+}

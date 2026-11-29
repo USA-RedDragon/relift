@@ -38,5 +38,7 @@ int rl_driver_cache_apply(const char *base, const char *stamp);
  * @brief rl_driver_cache_apply with the game's cache folder (<user folder>/driver-cache) and the recorded stamp; runs once per process, before the first Vulkan loader is opened.
  */
 void rl_driver_cache_setup(void);
+/** @brief Lets rl_driver_cache_setup run again (tests). */
+void rl_driver_cache_rearm(void);
 
 #endif
