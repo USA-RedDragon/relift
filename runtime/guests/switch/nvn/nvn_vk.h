@@ -1426,8 +1426,6 @@ typedef struct nvn_vk_tx {
     uint64_t buffer;
     /** @brief ASTC level-layers decoded on the CPU, and the RGBA8 bytes they gave. */
     uint64_t astc, astc_bytes;
-    /** @brief ASTC level-layers whose blocks equal ones decoded before: their texels were reused, not decoded. */
-    uint64_t astc_reused, astc_reused_bytes;
 } nvn_vk_tx;
 /** @brief The texture fill counts since the start (nvn_vk_tx). */
 void nvn_vk_tx_counts(nvn_vk_tx *out);

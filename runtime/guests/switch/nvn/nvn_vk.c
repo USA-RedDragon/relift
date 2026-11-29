@@ -4734,8 +4734,6 @@ void nvn_vk_tx_counts(nvn_vk_tx *out)
     out->buffer = __atomic_load_n(&tx_total.buffer, __ATOMIC_RELAXED);
     out->astc = __atomic_load_n(&tx_total.astc, __ATOMIC_RELAXED);
     out->astc_bytes = __atomic_load_n(&tx_total.astc_bytes, __ATOMIC_RELAXED);
-    out->astc_reused = __atomic_load_n(&tx_total.astc_reused, __ATOMIC_RELAXED);
-    out->astc_reused_bytes = __atomic_load_n(&tx_total.astc_reused_bytes, __ATOMIC_RELAXED);
 }
 
 /** @brief Logs the per-present texture fill line by cause, over the counts since the last call. */
@@ -4747,13 +4745,11 @@ static void tx_report(double frames)
     if (frames > 0)
         rl_log(RL_LOG_INFO, "nvn",
                "texture refreshes per present by cause: watch %.1f, generation %.1f, content %.1f, alias %.1f, first use "
-               "%.1f, buffer %.1f; ASTC decodes %.1f (%.0f KiB), reused %.1f (%.0f KiB)",
+               "%.1f, buffer %.1f; ASTC decodes %.1f (%.0f KiB)",
                (double)(now.watch - last.watch) / frames, (double)(now.generation - last.generation) / frames,
                (double)(now.content - last.content) / frames, (double)(now.alias - last.alias) / frames,
                (double)(now.first - last.first) / frames, (double)(now.buffer - last.buffer) / frames,
-               (double)(now.astc - last.astc) / frames, (double)(now.astc_bytes - last.astc_bytes) / 1024 / frames,
-               (double)(now.astc_reused - last.astc_reused) / frames,
-               (double)(now.astc_reused_bytes - last.astc_reused_bytes) / 1024 / frames);
+               (double)(now.astc - last.astc) / frames, (double)(now.astc_bytes - last.astc_bytes) / 1024 / frames);
     last = now;
 }
 
@@ -4827,18 +4823,11 @@ static bool upload_decoded(replay *r, const vimg *v, uint32_t level, uint32_t la
     if (!blocks)
         return false;
     bool ok = nvn_tex_copy(d, r->mem + v->storage, level, layer, rg, blocks, false);
-    /* Blocks equal to ones decoded before (the same texture filled again, a pool made again over the same bytes, a
-     * refill where the guest changed other levels) take that decode's texels: the cache compares every byte. */
-    uint32_t reused = 0;
     for (uint32_t z = 0; ok && z < depth; z++)
-        reused += nvn_astc_image_cached(bw, bh, astc_srgb(d->format) == 1, w, h, blocks + z * (block_bytes / depth),
-                                        out + (uint64_t)z * w * h * 4);
+        nvn_astc_image(bw, bh, astc_srgb(d->format) == 1, w, h, blocks + z * (block_bytes / depth), out + (uint64_t)z * w * h * 4);
     if (ok) {
-        uint64_t slice = (uint64_t)w * h * 4;
-        __atomic_fetch_add(&tx_total.astc, depth - reused ? 1 : 0, __ATOMIC_RELAXED);
-        __atomic_fetch_add(&tx_total.astc_bytes, slice * (depth - reused), __ATOMIC_RELAXED);
-        __atomic_fetch_add(&tx_total.astc_reused, depth - reused ? 0 : 1, __ATOMIC_RELAXED);
-        __atomic_fetch_add(&tx_total.astc_reused_bytes, slice * reused, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&tx_total.astc, 1, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&tx_total.astc_bytes, (uint64_t)w * h * 4 * depth, __ATOMIC_RELAXED);
     }
     free(blocks);
     return ok;
