@@ -200,6 +200,18 @@ static void put_fn(out_buf *o, const rl_fn_hit *h)
 }
 
 /** @brief The default peek: guest memory at the base, only inside the registered code maps (module code is mapped). */
+void rl_report_place(uint64_t a, char *buf, size_t n)
+{
+    if (!n)
+        return;
+    buf[0] = 0;
+    out_buf o = { buf, n, 0 };
+    put_place(&o, a);
+    rl_fn_hit h;
+    if (guest_fn(a, &h) && h.fn)
+        put(&o, " in %s+0x%llx", fn_name(h.fn), (unsigned long long)(a - h.fn->fn_addr));
+}
+
 static bool peek_code(uint64_t a, void *out, size_t n)
 {
     uint8_t *mem = rl_mem_base();

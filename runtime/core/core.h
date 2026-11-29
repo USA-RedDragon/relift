@@ -766,6 +766,12 @@ typedef struct rl_report_guest {
     int (*find)(uint64_t a, struct rl_fn_hit *out);
 } rl_report_guest;
 
+/**
+ * @brief Writes where guest address a is, as reports name it, into buf: " <module>+0x<off>" when a module holds it and
+ * " in <function>+0x<off>" when a lifted function does (each part only when known; "" when nothing is). Not
+ * signal-safe.
+ */
+RL_RUNTIME_API void rl_report_place(uint64_t a, char *buf, size_t n);
 /** @brief Reads n bytes of guest memory at a through the guest layer's peek (or module code by default); false when unreadable. */
 RL_RUNTIME_API bool rl_report_peek(uint64_t a, void *out, size_t n);
 /** @brief Sets the guest layer's report hooks (NULL for none). */
