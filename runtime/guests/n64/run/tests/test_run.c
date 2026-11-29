@@ -281,7 +281,12 @@ TEST(n64_run_starts_the_boot_code_in_dmem)
 static struct {
     uint64_t cycles;
     bool wait_for_debugger;
+    /** @brief The count has waited for the debugger's stop request. */
+    bool held;
 } cs;
+
+/** @brief The count holds in its first round until the debugger asks for a stop, so the stop is mid-run however fast the host counts. */
+static bool g_await_debugger;
 
 /** @brief Counts r8 with a sync point per round at 0x80001004, to COUNT_N or until RDRAM 0x2000 holds 1. */
 static uint64_t count_fn(rl_ctx *c, uint8_t *mem)
@@ -299,6 +304,11 @@ static uint64_t count_fn(rl_ctx *c, uint8_t *mem)
         }
         c->r[8]++;
         c->time.budget -= 2;
+        if (g_await_debugger && !cs.held) {
+            cs.held = true;
+            for (int i = 0; i < 100000 && !__atomic_load_n(&rl_gdb_stopping, __ATOMIC_ACQUIRE); i++)
+                rl_sleep_ns(100000);
+        }
         if (c->time.budget <= 0) {
             int rc = rl_sync(c, mem, K0(0x1004));
             if (rc)
@@ -453,7 +463,9 @@ TEST(gdb_server_stops_an_n64_run_at_a_sync_point_and_keeps_its_timing)
     memcpy(rl_n64_spmem(mach) + 0x1000, ucode, 4);
     pthread_t th;
     CHECK_EQ(pthread_create(&th, NULL, mclient_run, &s), 0);
+    g_await_debugger = true;
     rl_n64_run_start(&run);
+    g_await_debugger = false;
     pthread_join(th, NULL);
     CHECK(s.ok);
     CHECK(strncmp(s.xml, "<architecture>mips:4300</architecture>", 38) == 0);
