@@ -18,6 +18,7 @@
 #include <relift/settings.h>
 
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -191,6 +192,16 @@ static rl_result get_network_info(rl_ipc_req *r)
     ldn_network_info info;
     if (!current_info(svc_of(r), &info))
         return LDN_RESULT_INVALID_STATE;
+    if (rl_cfg()->trace_os) {
+        const uint8_t *p = (const uint8_t *)&info;
+        char line[0x480 * 3 + 1];
+        size_t at = 0;
+        for (size_t i = 0; i < sizeof info && at + 12 < sizeof line; i++)
+            if (p[i])
+                at += (size_t)snprintf(line + at, sizeof line - at, "%zx=%02x ", i, p[i]);
+        line[at] = 0;
+        rl_log(RL_LOG_INFO, "ldn", "GetNetworkInfo, nonzero bytes (offset=value): %s", line);
+    }
     return rl_ipc_buf_write(&b, &info, sizeof info) ? KR_SUCCESS : SF_RESULT_INVALID_HEADER;
 }
 
