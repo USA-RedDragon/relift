@@ -49,6 +49,8 @@ fn salt(packages: bool, package: Option<usize>, arch: Arch) -> String {
         "v{CACHE_VERSION}\u{1}{}\u{1}{packages}\u{1}{package:?}\u{1}{arch:?}",
         env!("CARGO_PKG_VERSION")
     );
+    // What the Maxwell carve appends to a program with a BRX comes from the lowering crate, not these sources.
+    s.push_str(&format!("\u{1}bank{}", relift_gpu_sm53::lower::BANK_WINDOW));
     for c in CODE {
         s.push('\u{1}');
         s.push_str(&sha256_hex(c.as_bytes()));
@@ -774,4 +776,32 @@ pub fn scan(source: &dyn Source, out_dir: &Path, opts: &Options) -> Result<Repor
         millis: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
     };
     Ok(report)
+}
+
+#[cfg(test)]
+mod salt_tests {
+    use super::*;
+
+    #[test]
+    fn the_cache_salt_covers_the_bank_window_the_carve_appends() {
+        // The window's size is part of the salt's input, so a scan cached with another window is not reused.
+        let a = salt(false, None, Arch::Sm53);
+        assert_eq!(a, salt(false, None, Arch::Sm53));
+        let mut s = format!(
+            "v{CACHE_VERSION}\u{1}{}\u{1}{}\u{1}{:?}\u{1}{:?}",
+            env!("CARGO_PKG_VERSION"),
+            false,
+            None::<usize>,
+            Arch::Sm53
+        );
+        for c in CODE {
+            s.push('\u{1}');
+            s.push_str(&sha256_hex(c.as_bytes()));
+        }
+        assert_ne!(
+            a,
+            sha256_hex(s.as_bytes()),
+            "the salt without the window equals the real one"
+        );
+    }
 }
