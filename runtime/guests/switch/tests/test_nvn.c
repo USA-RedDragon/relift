@@ -2808,3 +2808,27 @@ TEST(nvn_a_replay_write_with_replay_writes_off_faults_as_a_guest_write)
     CHECK_EQ(rw_read(t1, p + 16), 0xa1);
     rw_done(at);
 }
+
+TEST(nvn_a_released_watch_over_a_captured_page_leaves_it_to_the_next_take)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x80000 + 16 * hp - 1) / (16 * hp) * (16 * hp);
+    CHECK(nvn_track_add(at, 4 * hp));
+    nvn_track_collect(count_run, NULL);
+    nvn_watch w;
+    CHECK(nvn_watch_start(&w, at, 4 * hp));
+    nvn_watch_release(at, 4 * hp);
+    /* the release opened the pages; a guest write now does not fault, so the take must still copy them */
+    CHECK(!t_write(at + hp + 4, 7).faulted);
+    track_pages_seen = 0;
+    nvn_track_collect(count_run, NULL);
+    CHECK(track_pages_seen >= 1);
+    /* and they are armed again: the next write faults and counts */
+    track_pages_seen = 0;
+    CHECK(!t_write(at + 2 * hp, 1).faulted);
+    nvn_track_collect(count_run, NULL);
+    CHECK(track_pages_seen >= 1);
+    nvn_track_remove(at, 4 * hp);
+}
