@@ -13,6 +13,8 @@
  */
 #include "srv_am_priv.h"
 
+#include "hos.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -80,7 +82,8 @@ static void error_start(am_applet *a)
         if (b && am_storage_read(o, 0, b, n)) {
             char text[96];
             am_error_describe(b, n, text, sizeof text);
-            rl_log(RL_LOG_WARN, "am", "the game showed an error: %s; it is dismissed", text);
+            rl_log(RL_LOG_WARN, "am", "the game showed an error: %s; it is dismissed (at %llu ms)", text,
+                   (unsigned long long)(hos_clock_ns() / 1000000));
         }
         free(b);
     }
