@@ -6,6 +6,7 @@
  */
 #include "am.h"
 #include "services.h"
+#include "srv_am_priv.h"
 #include "srv_link.h"
 #include "tc.h"
 
@@ -1394,4 +1395,40 @@ TEST(am_unknown_library_applet_ends_as_terminated)
     CHECK_EQ(rc_of(tc_send(e.c, la, tc_new(30))), AM_TERMINATED);
     tc_res r = tc_send(e.c, la, tc_new(120));
     CHECK_EQ(tc_u32(&r, 0), 0x13);
+}
+
+/** @brief The arguments the game gave the error applet when a local play session reported a lost connection. */
+static const uint8_t error_args_connection_lost[20] = { 0x00, 0x01, 0, 0, 0x01, 0x00, 0x01, 0x00, 0x3a, 0x0a, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0 };
+
+TEST(am_error_applet_names_the_code)
+{
+    char text[96];
+    am_error_describe(error_args_connection_lost, sizeof error_args_connection_lost, text, sizeof text);
+    CHECK(strstr(text, "2618-0006") != NULL);
+    uint8_t result[0x14] = { 0 };
+    uint32_t r = 0x2c80;
+    memcpy(result + 0x10, &r, 4);
+    am_error_describe(result, sizeof result, text, sizeof text);
+    CHECK(strstr(text, "module 128, description 22") != NULL);
+    am_error_describe(result, 3, text, sizeof text);
+    CHECK(strstr(text, "3 bytes") != NULL);
+}
+
+TEST(am_error_applet_ends_as_dismissed)
+{
+    env e;
+    libnx_init_application(&e);
+    CHECK(e.ok);
+    tc_obj la;
+    tc_req q = tc_new(0);
+    tc_put32(&q, 0xe);
+    tc_put32(&q, 0);
+    CHECK_EQ(tc_sub(e.c, e.lc, q, &la), 0);
+    uint32_t changed = get_event(&e, la, 0);
+    uint32_t common[8] = { 1, 0x20, 0, 0, 0, 0, 0, 0 };
+    CHECK_EQ(push_storage(&e, la, 100, make_storage(&e, common, sizeof common)), 0);
+    CHECK_EQ(push_storage(&e, la, 100, make_storage(&e, error_args_connection_lost, sizeof error_args_connection_lost)), 0);
+    CHECK_EQ(rc_of(tc_send(e.c, la, tc_new(10))), 0);
+    CHECK(signaled(&e, changed));
+    CHECK_EQ(rc_of(tc_send(e.c, la, tc_new(30))), 0);
 }

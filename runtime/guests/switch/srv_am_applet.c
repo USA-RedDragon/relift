@@ -19,6 +19,8 @@
  */
 #include "srv_am_priv.h"
 
+#include "../../core/crash.h"
+
 #include <pthread.h>
 #include <stdlib.h>
 
@@ -175,6 +177,19 @@ static rl_result lac_is_completed(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/** @brief Logs the lifted guest functions on the calling thread's stack, innermost first: who asked for an applet nobody implements. */
+static void log_guest_callers(void)
+{
+    uintptr_t frames[48];
+    int n = rl_crash_capture(frames, 48);
+    for (int i = 0; i < n; i++) {
+        rl_fn_hit h;
+        if (rl_fn_find_host(frames[i] - 1, &h))
+            rl_log(RL_LOG_INFO, "am", "  guest frame: 0x%llx (+0x%llx)", (unsigned long long)h.fn->fn_addr,
+                   (unsigned long long)(h.fn->fn_addr - h.map->module_base));
+    }
+}
+
 static rl_result lac_start(rl_ipc_req *r)
 {
     am_applet *a = lac(r);
@@ -202,6 +217,7 @@ static rl_result lac_start(rl_ipc_req *r)
             rl_log(RL_LOG_INFO, "am", "  it was given a storage of %llu bytes, first %llu: %s", (unsigned long long)am_storage_size(o),
                    (unsigned long long)n, hex);
         }
+        log_guest_callers();
         am_applet_exit(a, AM_LIBRARY_APPLET_TERMINATED);
     }
     return KR_SUCCESS;
@@ -333,7 +349,12 @@ static const rl_ipc_class lac_class = {
     "nn::am::service::ILibraryAppletAccessor", lac_cmds, AM_N(lac_cmds), 0, lac_destroy
 };
 
-static const am_applet_impl *impl_for(uint32_t id) { return id == AM_APPLET_ID_SWKBD ? &am_swkbd_applet : NULL; }
+static const am_applet_impl *impl_for(uint32_t id)
+{
+    if (id == AM_APPLET_ID_SWKBD)
+        return &am_swkbd_applet;
+    return id == AM_APPLET_ID_ERROR ? &am_error_applet : NULL;
+}
 
 /** @brief A new applet. The id's low byte names the applet; the SDK 22 sets bits above it (0x1020011 for the keyboard). */
 static rl_ipc_object *lac_new(uint32_t raw_id, uint32_t mode)
