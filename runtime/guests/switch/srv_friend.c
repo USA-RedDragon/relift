@@ -49,9 +49,24 @@ static rl_result play_history_key(rl_ipc_req *r)
     return rl_ipc_buf_write(&out, key, sizeof key) ? KR_SUCCESS : KR_INVALID_MEM_STATE;
 }
 
+/**
+ * @brief IFriendService 10610 UpdateUserPresence(Uid, u64 pid, presence buffer) and 10702 AddPlayHistory(Uid, u64
+ * pid, the other player's registration key and names): no output. Inferred: success. The console keeps presence
+ * and play history in its own records for the friend server, which an offline console never reaches; nothing the
+ * game reads back depends on them. Eglantine answers success to 10610; a game calls 10702 when another player
+ * joins its local-play room.
+ */
+static rl_result accept_record(rl_ipc_req *r)
+{
+    (void)r;
+    return KR_SUCCESS;
+}
+
 static const rl_ipc_cmd friend_cmds[] = {
     { 10120, "CheckFriendListAvailability", check_friend_list },
+    { 10610, "UpdateUserPresence", accept_record },
     { 10700, "GetPlayHistoryRegistrationKey", play_history_key },
+    { 10702, "AddPlayHistory", accept_record },
 };
 
 static const rl_ipc_class friend_class = { "nn::friends::detail::ipc::IFriendService", friend_cmds,
