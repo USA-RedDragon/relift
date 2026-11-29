@@ -818,6 +818,7 @@ fn calls_to_a_resume_point_override_go_through_the_landing_pad_dispatch() {
         may_unwind: false,
         resume_point: true,
         declare: false,
+        lifted_code: false,
     };
     let out = emit(&Toy, &fns, &[o], &Options::default());
     let s = shard(&out);
@@ -838,6 +839,41 @@ fn calls_to_a_resume_point_override_go_through_the_landing_pad_dispatch() {
     let unit = &out.files.last().expect("unit").text;
     assert!(
         unit.contains("{ UINT64_C(0x108), 0u, RL_FN_OVERRIDE, rl_arm64_setjmp },"),
+        "{unit}"
+    );
+}
+
+#[test]
+fn a_lifted_code_override_is_marked_lifted_in_the_unit() {
+    let code = [word(0x03, 0, 0)];
+    let blocks = lift_all(&code, 0x100);
+    let fns = [function(0x100, &blocks[0..1])];
+    let ov = |entry, host_fn: &str, lifted_code| Override {
+        entry,
+        host_fn: host_fn.into(),
+        may_unwind: true,
+        resume_point: false,
+        declare: true,
+        lifted_code,
+    };
+    let out = emit(
+        &Toy,
+        &fns,
+        &[
+            ov(0x108, "rl_modsw_0_108", true),
+            ov(0x10c, "host_fn", false),
+        ],
+        &Options::default(),
+    );
+    let unit = &out.files.last().expect("unit").text;
+    assert!(
+        unit.contains(
+            "{ UINT64_C(0x108), 0u, RL_FN_OVERRIDE | RL_FN_MAY_UNWIND | RL_FN_LIFTED, rl_modsw_0_108 },"
+        ),
+        "{unit}"
+    );
+    assert!(
+        unit.contains("{ UINT64_C(0x10c), 0u, RL_FN_OVERRIDE | RL_FN_MAY_UNWIND, host_fn },"),
         "{unit}"
     );
 }
@@ -1274,6 +1310,7 @@ fn a_declared_override_is_declared_where_it_is_called() {
         may_unwind: true,
         resume_point: false,
         declare: true,
+        lifted_code: false,
     };
     let out = emit(&Toy, &fns, &[o], &Options::default());
     let s = shard(&out);
@@ -1434,6 +1471,7 @@ fn a_store_gives_back_the_c_of_unchanged_functions() {
         may_unwind: true,
         resume_point: true,
         declare: false,
+        lifted_code: false,
     }];
     let out = emit_with_store(&fns, &host, &store);
     assert_eq!(out, emit(&Toy, &fns, &host, &Options::default()).files);
@@ -1602,6 +1640,7 @@ fn calls_go_to_the_named_functions_of_another_emit() {
         may_unwind: true,
         resume_point: false,
         declare: true,
+        lifted_code: false,
     };
     let out = emit(
         &Toy,

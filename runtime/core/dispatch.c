@@ -62,6 +62,9 @@ rl_fn rl_dispatch_host_fn(uint64_t a)
     return lo && a < s->e[lo - 1].hi ? s->e[lo - 1].fn : NULL;
 }
 
+/** @brief Whether e is host code that replaces guest code: an override that is not lifted code (RL_FN_LIFTED). */
+static bool host_entry(const rl_fn_entry *e) { return (e->flags & (RL_FN_OVERRIDE | RL_FN_LIFTED)) == RL_FN_OVERRIDE; }
+
 static int host_ent_cmp(const void *x, const void *y)
 {
     const host_ent *a = x, *b = y;
@@ -80,7 +83,7 @@ static int hosts_add(const rl_unit *const *units, uint32_t count)
     uint32_t add = 0;
     for (uint32_t k = 0; k < count; k++)
         for (uint32_t i = 0; i < units[k]->fn_count; i++)
-            add += (units[k]->fns[i].flags & RL_FN_OVERRIDE) != 0;
+            add += host_entry(&units[k]->fns[i]);
     if (!add)
         return 0;
     const host_set *old = g_hosts;
@@ -97,7 +100,7 @@ static int hosts_add(const rl_unit *const *units, uint32_t count)
     for (uint32_t k = 0; k < count; k++)
         for (uint32_t i = 0; i < units[k]->fn_count; i++) {
             const rl_fn_entry *e = &units[k]->fns[i];
-            if (e->flags & RL_FN_OVERRIDE) {
+            if (host_entry(e)) {
                 uint64_t size = (e->flags & RL_FN_RANGE) && e->guest_size ? e->guest_size : 1;
                 fresh[m++] = (host_ent){ e->guest_addr, e->guest_addr + size, e->fn };
             }
@@ -124,7 +127,7 @@ static int hosts_add(const rl_unit *const *units, uint32_t count)
 }
 
 /** @brief The function the slots of entry e get: the wrapper for an override while one is set, else its own. */
-static rl_fn slot_fn(const rl_fn_entry *e) { return (e->flags & RL_FN_OVERRIDE) && g_host_wrap ? g_host_wrap : e->fn; }
+static rl_fn slot_fn(const rl_fn_entry *e) { return host_entry(e) && g_host_wrap ? g_host_wrap : e->fn; }
 
 /**
  * @brief RELIFT_FORCE_MISS: empties the dispatch slots of the listed guest

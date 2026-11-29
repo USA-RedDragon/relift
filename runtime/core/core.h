@@ -857,7 +857,7 @@ RL_RUNTIME_API void rl_dispatch_own(rl_ctx *c, rl_fn *table, uint64_t lo, uint64
 /** @brief The function at guest address a in c's own table (rl_dispatch_own), else as rl_dispatch_find; NULL for none. */
 RL_RUNTIME_API rl_fn rl_dispatch_find_ctx(rl_ctx *c, uint64_t a);
 /**
- * @brief Makes every host override entry (RL_FN_OVERRIDE) registered from now on dispatch through wrap instead of its own
+ * @brief Makes every host override entry (RL_FN_OVERRIDE without RL_FN_LIFTED) registered from now on dispatch through wrap instead of its own
  * function, which wrap finds with rl_dispatch_host_fn: a CPU layer's one funnel around host code entered from lifted code.
  * Call before the first unit is registered; NULL stops wrapping later registrations.
  */

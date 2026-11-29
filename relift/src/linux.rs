@@ -461,6 +461,7 @@ fn emit_cold(
             may_unwind: true,
             resume_point: false,
             declare: true,
+            lifted_code: true,
         })
         .collect();
     let unit = format!("{}_cold", lift::unit_symbol(index));

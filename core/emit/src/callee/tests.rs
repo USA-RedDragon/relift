@@ -383,6 +383,7 @@ fn a_call_another_emit_takes_reloads_what_the_callee_of_this_emit_keeps() {
             may_unwind: true,
             resume_point: false,
             declare: true,
+            lifted_code: false,
         }],
         ..Options::default()
     };

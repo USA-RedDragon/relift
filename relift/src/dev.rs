@@ -310,6 +310,7 @@ impl Server {
                     may_unwind: k.may_unwind,
                     resume_point: k.resume_point,
                     declare: false,
+                    lifted_code: false,
                 })
             })
             .collect();

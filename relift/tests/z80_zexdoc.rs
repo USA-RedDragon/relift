@@ -314,6 +314,7 @@ fn zexdoc_passes_as_emitted_c() {
         may_unwind,
         resume_point: false,
         declare: true,
+        lifted_code: false,
     };
     let fe = Z80::new(IoMap::memory());
     let out = emit(
