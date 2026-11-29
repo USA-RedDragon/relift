@@ -313,6 +313,20 @@ pub fn row(op: Op, src: Src) -> Row {
                        which the lowering reverses. INFERRED for the order, not run on hardware; the condition \
                        code stops",
         },
+        (Op::Tld4, _) => Row::Exact {
+            to: "TLD4",
+            evidence: "Ryujinx's Tld4 gathers the chosen component of the four texels at the coordinates in Ra \
+                       (the reference and offsets in Rb) from the bound texture TidB, with the same offset \
+                       modes and depth compare as TLD4S, whose lowering has its row; the dimension and write \
+                       mask are TEX's. .LC, .NDV and a sparse predicate stop",
+        },
+        (Op::Lop3, _) => Row::Exact {
+            to: "LOP3",
+            evidence: "Ryujinx's Lop3 evaluates the 8-bit table over the three sources (a = 0xf0, b = 0xcc, \
+                       c = 0xaa) as the SM86 translator's LOP3.LUT does; the register form's not-zero \
+                       predicate result is LOP3's own. The register form's table is bits 28 to 35 and the \
+                       others' bits 48 to 55. .X, the condition code and other predicate results stop",
+        },
         (Op::Bfe, _) => Row::Pseudo {
             name: "BFE",
             evidence: "SM86 has no BFE (it has SGXT and BMSK): a translator pseudo-instruction of Ryujinx's \

@@ -154,6 +154,8 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         (Op::Sel, _) => sel(i),
         (Op::Imnmx, _) => imnmx(i),
         (Op::Hadd2, _) => hadd2(i),
+        (Op::Tld4, _) => tld4(i),
+        (Op::Lop3, _) => lop3(i),
         (Op::Shfl, _) => shfl(i),
         (Op::Fswzadd, _) => fswzadd(i),
         (Op::Hsetp2, _) => hsetp2(i),
@@ -1352,6 +1354,51 @@ fn tex(i: &Inst, bindless: bool) -> Res {
     )
 }
 
+/// `TLD4`: SM86 `TLD4` on the bound handle with the same component, offsets (none, per-texel `AOFFI`, per-sample
+/// `PTP`), depth compare and dimension. `.LC`, `.NDV` and a sparse predicate stop.
+fn tld4(i: &Inst) -> Res {
+    if f(i, "Lc") != 0 || f(i, "Ndv") != 0 || f(i, "DestPred") != PT {
+        return Err("TLD4 with .LC, .NDV or a sparse predicate");
+    }
+    let Some(dim) = tex_dim(f(i, "Dim")) else {
+        return Err("TLD4 of a 3D array");
+    };
+    let rd = f(i, "Dest");
+    let Some(rd2) = rd2_of(rd) else {
+        return Err("TLD4 writing past R254");
+    };
+    let comp = f(i, "TexComp") as u8 & 3;
+    let offsets = f(i, "Toff") as u8 & 3;
+    let dc = f(i, "Dc") != 0;
+    let off = match offsets {
+        1 => "AOFFI",
+        2 => "PTP",
+        3 => return Err("TLD4 offsets"),
+        _ => "",
+    };
+    tex_inst(
+        i,
+        TexInst {
+            name: "TLD4",
+            scr: false,
+            bindless: false,
+            mods: &[COMP[usize::from(comp)], off, if dc { "DC" } else { "" }],
+            rd,
+            rd2,
+            ra: f(i, "SrcA"),
+            rb: f(i, "SrcB"),
+            dim: Some((dim, &DIMS)),
+            mask: f(i, "WMask") as u8 & 0xf,
+            tex: Tex {
+                component: comp,
+                offsets,
+                dc,
+                ..Tex::default()
+            },
+        },
+    )
+}
+
 /// `TLD4S`: SM86 `TLD4.SCR` of a 2D texture on the bound handle with the
 /// same component, offsets (six bits per coordinate) and depth compare;
 /// its sources are those `.SCR` splits over `Ra`, `Ra + 1`, `Rb` and
@@ -1738,6 +1785,35 @@ fn fswzadd(i: &Inst) -> Res {
     p.ops.push(reg(f(i, "Dest")));
     p.ops.push(reg(f(i, "SrcA")));
     p.ops.push(reg(f(i, "SrcB")));
+    Ok(p)
+}
+
+/// `LOP3`: SM86 `LOP3.LUT` of the same three sources and 8-bit table (a = 0xf0, b = 0xcc, c = 0xaa on both).
+/// The register form may also write a predicate (the result is not zero); the extended form and the condition
+/// code stop. The immediate and constant forms take the table from bits 48 to 55.
+fn lop3(i: &Inst) -> Res {
+    if f(i, "X") != 0 || f(i, "WriteCC") != 0 {
+        return Err("LOP3 with .X or the condition code");
+    }
+    let pd = if i.enc.src == Src::Reg {
+        match (f(i, "PredicateOp"), f(i, "DestPred")) {
+            (0, _) | (_, 7) => None,
+            (3, d) => Some(d),
+            _ => return Err("LOP3 with a predicate result other than not-zero"),
+        }
+    } else {
+        None
+    };
+    let mut p = with(inst(i, "LOP3"), &["LUT"]);
+    if let Some(d) = pd {
+        p.ops.push(pred(d, false));
+    }
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(reg(f(i, "SrcA")));
+    p.ops.push(int_b(i)?);
+    p.ops.push(reg(f(i, "SrcC")));
+    p.ops.push(Operand::Hex(f(i, "Imm")));
+    p.ops.push(pred(PT, true));
     Ok(p)
 }
 
