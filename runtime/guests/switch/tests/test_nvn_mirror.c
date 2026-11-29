@@ -2522,6 +2522,7 @@ TEST(nvn_a_registered_id_samples_the_texture_as_registered_until_it_is_registere
     nvn_texset_sweep_dirty_force(-1);
 }
 
+/* With no setting at all: keeping a finalized mirror is mirror mode's own behavior. */
 TEST(nvn_a_finalized_mirrored_pool_keeps_its_device_range_and_takes_gpu_writes_through_it)
 {
     rl_ctx *c = t_boot(NULL);
@@ -2532,7 +2533,7 @@ TEST(nvn_a_finalized_mirrored_pool_keeps_its_device_range_and_takes_gpu_writes_t
         rl_settings_set("nvn.memory", "auto");
         return;
     }
-    nvn_mirror_keep_force(1);
+    nvn_mirror_keep_force(-1);
     uint64_t heap = t_heap(c, 0x800000);
     uint64_t hp = hos.vm.host_page;
     uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, at_b = at + 0x100000;

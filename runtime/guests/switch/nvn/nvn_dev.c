@@ -485,9 +485,18 @@ static int8_t mirror_keep_ab = -1;
  * GPU address is its CPU address and its pages stay mapped after a finalize, so the game's GPU work may still write
  * through it; freed, the mirror's device range went to a new pool and such a write lost the device (mr4, mr5). Kept,
  * its buffer and so its device range stay reserved until a pool over another range overlaps it or the guest
- * discards its pages, and a pool made again over exactly its range takes it back.
+ * discards its pages, and a pool made again over exactly its range takes it back. On by default for every mirrored
+ * pool (mirror mode, a host that cannot import, or a pool RELIFT_NVN_MIRROR_POOLS picks): freeing is a use after free
+ * of the device range, so RELIFT_NVN_MIRROR_KEEP=0 only reproduces that loss.
  */
-static int mirror_keep(void) { return nvn_flag("RELIFT_NVN_MIRROR_KEEP", &mirror_keep_on, &mirror_keep_ab); }
+static int mirror_keep(void)
+{
+    if (__builtin_expect(mirror_keep_on < 0, 0)) {
+        const char *v = getenv("RELIFT_NVN_MIRROR_KEEP");
+        mirror_keep_on = v && !strcmp(v, "0") ? 0 : 1;
+    }
+    return nvn_flag("RELIFT_NVN_MIRROR_KEEP", &mirror_keep_on, &mirror_keep_ab);
+}
 
 void nvn_mirror_keep_force(int on) { mirror_keep_on = on; }
 
