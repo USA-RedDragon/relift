@@ -406,8 +406,13 @@ static void present_costs(rl_ctx *c, int gpu, uint64_t out[3], uint64_t wbs[3])
     uint64_t since = nvn_watch_now();
     CHECK(!t_write(p.at + 8, 0x77).faulted);
     CHECK(!t_write(p.at + SPAN - 8, 0x77).faulted);
-    CHECK(nvn_watch_cpu_after(p.at, SPAN / 2, since));
-    CHECK(nvn_watch_cpu_after(p.at + SPAN / 2, SPAN / 2, since));
+    /* the query counts only whole host pages: each half when a host page is at most half the span, else the span */
+    if (hos.vm.host_page <= SPAN / 2) {
+        CHECK(nvn_watch_cpu_after(p.at, SPAN / 2, since));
+        CHECK(nvn_watch_cpu_after(p.at + SPAN / 2, SPAN / 2, since));
+    } else {
+        CHECK(nvn_watch_cpu_after(p.at, SPAN, since));
+    }
     nvn_vk_written(rt);
     nvn_vk_written(other);
     CHECK(nvn_vk_flush(&p.r));
