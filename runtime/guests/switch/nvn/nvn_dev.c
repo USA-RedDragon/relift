@@ -15,6 +15,7 @@
 #include "nvn_async.h"
 #include <stdatomic.h>
 #include "nvn_watch.h"
+#include "gpumem.h"
 #include "vkdev.h"
 #include "services.h"
 #include <relift/settings.h>
@@ -95,6 +96,8 @@ static struct {
         void *buf;
         /** @brief The guest address of the buffer's first byte, which memory is at or past. */
         uint64_t base;
+        /** @brief Where the bytes live for the GPU (rl_gpumem_where), for the memory report. */
+        uint8_t where;
     } *v;
     uint32_t n, cap;
     uint64_t max;
@@ -120,6 +123,40 @@ uint64_t nvn_pool_spans(nvn_span *out, uint32_t cap, uint32_t *n)
     return gen;
 }
 
+bool nvn_pool_find(uint64_t gpu, uint64_t *memory, uint64_t *size, uint32_t *where)
+{
+    bool found = false;
+    pthread_rwlock_rdlock(&g_pools.lock);
+    for (uint32_t i = 0; i < g_pools.n && !found; i++) {
+        const struct pool_span *p = &g_pools.v[i];
+        if (gpu >= p->gpu && gpu - p->gpu < p->size) {
+            *memory = p->memory;
+            *size = p->size;
+            *where = p->where;
+            found = true;
+        }
+    }
+    pthread_rwlock_unlock(&g_pools.lock);
+    return found;
+}
+
+bool nvn_pool_find_guest(uint64_t guest, uint64_t *memory, uint64_t *size, uint32_t *where)
+{
+    bool found = false;
+    pthread_rwlock_rdlock(&g_pools.lock);
+    for (uint32_t i = 0; i < g_pools.n && !found; i++) {
+        const struct pool_span *p = &g_pools.v[i];
+        if (guest >= p->memory && guest - p->memory < p->size) {
+            *memory = p->memory;
+            *size = p->size;
+            *where = p->where;
+            found = true;
+        }
+    }
+    pthread_rwlock_unlock(&g_pools.lock);
+    return found;
+}
+
 uint64_t nvn_pool_generation(void) { return __atomic_load_n(&g_pools.gen, __ATOMIC_ACQUIRE); }
 
 void nvn_pools_hold(void) { pthread_rwlock_rdlock(&g_pools.lock); }
@@ -141,7 +178,7 @@ uint64_t nvn_pool_spans_held(nvn_span *out, uint32_t cap, uint32_t *n)
     return g_pools.gen;
 }
 
-static void pools_add(uint64_t gpu, uint64_t size, uint64_t memory, void *buf, uint64_t base)
+static void pools_add(uint64_t gpu, uint64_t size, uint64_t memory, void *buf, uint64_t base, uint8_t where)
 {
     pthread_rwlock_wrlock(&g_pools.lock);
     if (g_pools.n == g_pools.cap) {
@@ -164,6 +201,7 @@ static void pools_add(uint64_t gpu, uint64_t size, uint64_t memory, void *buf, u
     g_pools.v[i].memory = memory;
     g_pools.v[i].buf = buf;
     g_pools.v[i].base = base;
+    g_pools.v[i].where = where;
     if (size > g_pools.max)
         g_pools.max = size;
     __atomic_add_fetch(&g_pools.gen, 1, __ATOMIC_RELEASE);
@@ -928,6 +966,14 @@ bool nvn_pool_log_on(void)
     return on;
 }
 
+/** @brief Where pool p's bytes live for the GPU: a mirror, a placement, or host memory imported as it is. */
+static rl_gpumem_where pool_where(const nvn_pool *p)
+{
+    if (p->mirrored)
+        return RL_GPUMEM_MIRROR;
+    return p->im.placed ? RL_GPUMEM_PLACED : RL_GPUMEM_HOST;
+}
+
 /** @brief How pool p reaches the host device, for the pool log. */
 static const char *pool_backend(const nvn_pool *p)
 {
@@ -975,13 +1021,15 @@ bool nvn_pool_make(uint64_t pool, uint64_t memory, uint64_t size, uint32_t flags
         p->size = size;
         p->flags = flags;
         bool virt = p->flags & NVN_POOL_VIRTUAL;
-        if (!virt && pool_back(p, memory, size))
-            pools_add(p->im.gpu, size, memory, p->im.buf, memory);
-        else if (!virt) {
+        if (!virt && pool_back(p, memory, size)) {
+            pools_add(p->im.gpu, size, memory, p->im.buf, memory, pool_where(p));
+            if (!p->mirrored && rl_gpumem_on())
+                (void)nvn_track_add(memory, size);
+        } else if (!virt) {
             rl_log(RL_LOG_WARN, "nvn", "memory pool 0x%llx (0x%llx bytes at 0x%llx) is not imported into the host device; "
                    "its GPU address is its guest address",
                    (unsigned long long)pool, (unsigned long long)size, (unsigned long long)memory);
-            pools_add(memory, size, memory, NULL, memory);
+            pools_add(memory, size, memory, NULL, memory, RL_GPUMEM_DEVICE);
         }
         pool_log("init", pool, p);
     }
@@ -1312,7 +1360,7 @@ uint64_t nvnh_nvnMemoryPoolMapVirtual(rl_ctx *c, uint8_t *mem)
                                                 (unsigned long long)pool, (unsigned long long)phys,
                                                 (unsigned long long)(poff - voff));
             }
-            pools_add(p->im.gpu, p->size, memory, p->im.buf, p->alias ? q->memory : memory);
+            pools_add(p->im.gpu, p->size, memory, p->im.buf, p->alias ? q->memory : memory, pool_where(q));
         }
         p->memory = memory;
         p->phys = phys;

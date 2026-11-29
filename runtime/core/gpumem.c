@@ -159,14 +159,14 @@ void rl_gpumem_bind(uint64_t key, const char *name, rl_gpumem_where where, uint6
     pool *pl = &gm.pools[p];
     if (bytes > pl->size && pl->size)
         bytes = pl->size;
-    if ((use & RL_GPUMEM_LOAD) && pl->read_cmd != gm.cmd) {
+    if (use & RL_GPUMEM_LOAD) {
+        pl->reads += pl->read_cmd != gm.cmd;
         pl->read_cmd = gm.cmd;
-        pl->reads++;
         pl->read_bytes += bytes;
     }
-    if ((use & (RL_GPUMEM_STORE | RL_GPUMEM_ATOMIC)) && pl->write_cmd != gm.cmd) {
+    if (use & (RL_GPUMEM_STORE | RL_GPUMEM_ATOMIC)) {
+        pl->writes += pl->write_cmd != gm.cmd;
         pl->write_cmd = gm.cmd;
-        pl->writes++;
         pl->write_bytes += bytes;
     }
     add_bind(gm.cur.b, &gm.cur.n, &gm.cur.more, p, use, bytes, true);

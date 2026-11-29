@@ -35,10 +35,27 @@
  */
 #include "nvn_module.h"
 #include "nvn_pipe.h"
+#include "gpumem.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+
+/** @brief What a program may do with the memory it binds, as the memory report counts it. */
+static uint32_t memrep_use(const nvn_module *m)
+{
+    return RL_GPUMEM_LOAD | (m->plain_stores_guest ? RL_GPUMEM_STORE : 0) | (m->atomics_guest ? RL_GPUMEM_ATOMIC : 0);
+}
+
+/** @brief Notes a program's stores through addresses it builds, for the memory report. */
+static void memrep_anywhere(const nvn_module *m)
+{
+    if (m->global_store || m->marks_pages) {
+        rl_gpumem_bind_anywhere(memrep_use(m) & ~(uint32_t)RL_GPUMEM_LOAD);
+        if (!m->marks_pages)
+            rl_gpumem_count(RL_GPUMEM_FALLBACK_UNMARKED, 1);
+    }
+}
 
 #define UBO_BYTES 65536u
 #define SET_POOL_SETS 4096u
@@ -1322,6 +1339,7 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
                                    (unsigned long long)size);
             } else {
                 nvn_mirror_written(r->st->gstorage[s][k].addr, size);
+                nvn_memrep_bind(r->st->gstorage[s][k].addr, size, memrep_use(mods[s]));
             }
             bi[n] = (VkDescriptorBufferInfo){ pb, off, size };
             wr[n] = (VkWriteDescriptorSet){ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
@@ -1658,6 +1676,7 @@ static int stage_draw(replay *r, void *arg)
     draw_data *dd = arg;
     const pipe_key *kp = dd->k;
     const nvn_gfx *st = r->st;
+    rl_gpumem_command();
     bool indexed = dd->indexed;
     uint32_t itype = dd->itype, first = dd->first, count = dd->count;
     int32_t base = dd->base;
@@ -1695,9 +1714,10 @@ static int stage_draw(replay *r, void *arg)
         }
         VkDeviceSize po;
         VkBuffer pb = nvn_draw_pool_span(st->vb[s].addr, st->vb[s].size, 4, &po);
-        if (pb)
+        if (pb) {
             off = po;
-        else if (!nvn_vk_upload(r, st->vb[s].addr, st->vb[s].size, 0, 16, &off))
+            nvn_memrep_bind(st->vb[s].addr, st->vb[s].size, RL_GPUMEM_LOAD);
+        } else if (!nvn_vk_upload(r, st->vb[s].addr, st->vb[s].size, 0, 16, &off))
             return nvn_vk_stop(r, "the upload arena is full");
         dd->binding[dd->nb] = s;
         dd->vbuf[dd->nb] = pb ? pb : g.arena.buf;
@@ -1727,6 +1747,7 @@ static int stage_draw(replay *r, void *arg)
             if (pb) {
                 dd->ibuf = pb;
                 dd->ioff = po;
+                nvn_memrep_bind(dd->iaddr, (uint64_t)count * isize[itype], RL_GPUMEM_LOAD);
             } else if (!nvn_vk_upload(r, dd->iaddr, (uint64_t)count * isize[itype], 0, 16, &dd->ioff)) {
                 return nvn_vk_stop(r, "the upload arena is full");
             }
@@ -1965,6 +1986,8 @@ static int mark_stage_writes(replay *r, const nvn_gfx *st, module *const *mods, 
     for (uint32_t s = first; s <= last && s < NVN_STAGES; s++) {
         if (s == NVN_STAGE_COMPUTE || !mods[s])
             continue;
+        if (rl_gpumem_on())
+            memrep_anywhere(mods[s]);
         if (mods[s]->marks_pages)
             nvn_mirror_written_marked();
         else if (mods[s]->global_store && !nvn_mirror_takes_unmarked())
@@ -2979,6 +3002,33 @@ bool nvn_compute_shared_words(const uint8_t *mem, uint64_t ctl, uint32_t limit, 
     return true;
 }
 
+/**
+ * @brief The memory report's bindings of a compute dispatch: its storage buffers, uniform buffers and the pool spans its
+ * programs reach through bases in c[0] (those that are storage buffers of the dispatch are not counted twice).
+ */
+static void memrep_compute(const nvn_gfx *st, const module *m, const uint8_t *c0, uint32_t nubo, uint32_t nssbo,
+                           uint32_t storage_at)
+{
+    uint32_t use = memrep_use(m);
+    rl_gpumem_command();
+    for (uint32_t i = 0; i < nssbo; i++)
+        if (st->storage[i].addr)
+            nvn_memrep_bind(st->storage[i].addr, (uint32_t)st->storage[i].size, use);
+    for (uint32_t i = 0; i < nubo; i++)
+        if (st->ubo[NVN_STAGE_COMPUTE][i].addr)
+            nvn_memrep_bind(st->ubo[NVN_STAGE_COMPUTE][i].addr, st->ubo[NVN_STAGE_COMPUTE][i].size, RL_GPUMEM_LOAD);
+    for (uint32_t j = 0; j < m->ncbase; j++) {
+        void *buf;
+        uint64_t boff, gpu, bytes;
+        uint32_t off = m->cbase[j];
+        if (nssbo && off >= storage_at && off < storage_at + 16 * nssbo && (off - storage_at) % 16 == 0)
+            continue;
+        if (compute_base_span(c0, off, &buf, &boff, &gpu, &bytes))
+            nvn_memrep_bind(gpu, bytes, use);
+    }
+    memrep_anywhere(m);
+}
+
 /** @brief Hands the dispatch about to be recorded to the differential capture (nvn_diff.c) with its binding table. */
 static void diff_begin(replay *r, const module *m, const uint32_t groups[3], VkBuffer ibuf, VkDeviceSize ioff,
                        const uint8_t *c0, uint32_t nubo, uint32_t nssbo, const VkSpecializationMapEntry *map,
@@ -3101,6 +3151,8 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
             nvn_vk_dispatch_buffer(nvn_gpu_guest(gpu), (uint32_t)(bytes > UINT32_MAX ? UINT32_MAX : bytes),
                                    m->stores_guest);
     }
+    if (rl_gpumem_on())
+        memrep_compute(st, m, c0, nubo, nssbo, end - 8 * (ntex + nimg) - 16 * nssbo);
     int rc = RL_OK;
     for (uint32_t i = 0; i < nssbo && rc == RL_OK; i++)
         if (st->storage[i].addr)
@@ -3251,6 +3303,8 @@ int nvn_cuda_dispatch(replay *r, const char *key, const uint8_t *params, uint32_
             nvn_vk_dispatch_buffer(nvn_gpu_guest(gpu), (uint32_t)(bytes > UINT32_MAX ? UINT32_MAX : bytes),
                                    m->stores_guest);
     }
+    if (rl_gpumem_on())
+        memrep_compute(r->st, m, c0, 0, 0, 0);
     int rc = m->register_handles ? nvn_texset_sync_registered(r) : RL_OK;
     if (rc != RL_OK)
         return rc;

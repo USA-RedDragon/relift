@@ -73,8 +73,14 @@ typedef struct nvn_module {
     bool global_store;
     /** @brief Those stores also mark their pages in the written-page bitmap (the record's second word is 1). */
     bool marks_pages;
+    /** @brief The paths of those stores that mark no page (the record's offset, NVN_UNMARKED_*). */
+    uint32_t unmarked_stores;
     /** @brief The program stores to guest memory: nvn_spirv_stores of its SPIR-V. */
     bool stores_guest;
+    /** @brief Some of those writes are atomics (nvn_spirv_writes): the program's bindings may be atomically accessed. */
+    bool atomics_guest;
+    /** @brief Some of those writes are plain stores or copies (nvn_spirv_writes), not only atomics. */
+    bool plain_stores_guest;
     /** @brief Its translation reads texture handles from registers (NVN_IFACE_REGISTER_HANDLES). */
     bool register_handles;
     /** @brief Output locations the program declares (a vertex program's varyings). */
@@ -129,6 +135,13 @@ bool nvn_spirv_stage(const uint32_t *w, size_t n, int *stage);
  * out, so a program is only ever taken as read-only when it is.
  */
 bool nvn_spirv_stores(const uint32_t *w, size_t n);
+/** @brief nvn_spirv_writes bits: a plain store or copy, and an atomic that writes. */
+enum { NVN_WRITE_STORE = 1, NVN_WRITE_ATOMIC = 2 };
+/**
+ * @brief The kinds of guest memory write the SPIR-V w (n words) has, NVN_WRITE_* bits as nvn_spirv_stores counts them
+ * (all of them: the scan does not stop at the first). NVN_WRITE_STORE when memory runs out.
+ */
+uint32_t nvn_spirv_writes(const uint32_t *w, size_t n);
 
 /**
  * @brief The module of the program with key, made from the build's shader

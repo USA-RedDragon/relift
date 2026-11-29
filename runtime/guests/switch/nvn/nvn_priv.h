@@ -872,6 +872,13 @@ uint32_t nvn_pools_kept(void);
  * bytes at guest (nvn_mirror.c), for a host that cannot import guest pages. False when the device refuses.
  */
 bool nvn_mirror_make(uint64_t guest, uint64_t size, nvn_import *out);
+/**
+ * @brief The pool span holding GPU address gpu: its guest base, its size and where its bytes live (rl_gpumem_where).
+ * False when no span holds it.
+ */
+bool nvn_pool_find(uint64_t gpu, uint64_t *memory, uint64_t *size, uint32_t *where);
+/** @brief nvn_pool_find for a guest address: the span whose guest bytes hold it. */
+bool nvn_pool_find_guest(uint64_t guest, uint64_t *memory, uint64_t *size, uint32_t *where);
 /** @brief Frees a mirror made by nvn_mirror_make (waits for the device). */
 void nvn_mirror_free(nvn_import *im);
 /** @brief Whether the buffer is a mirror's: its bytes are the guest's only once nvn_mirror_sync recorded the copies. */
