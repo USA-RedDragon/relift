@@ -958,23 +958,259 @@ TEST(nvn_mirror_bounds_a_recording_batch_and_reuses_its_staging)
     rl_settings_set("nvn.memory", "auto");
 }
 
-TEST(nvn_mirror_refuses_a_program_that_stores_without_marks)
+/** @brief Makes a pipeline over ptr_spv; false when the device refuses. */
+static bool ptr_pipeline(VkShaderModule *sm, VkPipelineLayout *pl, VkPipeline *pipe)
 {
-    rl_ctx *c = t_boot(NULL);
-    CHECK(nvn_mirror_takes_unmarked());
-    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
-    if (!up) {
-        rl_settings_set("nvn.memory", "auto");
-        return;
-    }
-    uint64_t heap = t_heap(c, 0x400000);
-    uint64_t hp = hos.vm.host_page;
-    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, pool = heap + 0x100;
-    CHECK(nvn_pool_make(pool, at, 16 * hp, 0));
-    CHECK(!nvn_mirror_takes_unmarked());
+    VkShaderModuleCreateInfo smi = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+                                     .codeSize = sizeof ptr_spv,
+                                     .pCode = ptr_spv };
+    VkPushConstantRange pcr = { .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT, .size = sizeof(ptr_push) };
+    VkPipelineLayoutCreateInfo pli = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+                                       .pushConstantRangeCount = 1,
+                                       .pPushConstantRanges = &pcr };
+    if (VK(vkCreateShaderModule)(g.dev, &smi, NULL, sm) != VK_SUCCESS ||
+        VK(vkCreatePipelineLayout)(g.dev, &pli, NULL, pl) != VK_SUCCESS)
+        return false;
+    VkComputePipelineCreateInfo cpi = { .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+                                        .stage = { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                                   .stage = VK_SHADER_STAGE_COMPUTE_BIT,
+                                                   .module = *sm,
+                                                   .pName = "main" },
+                                        .layout = *pl };
+    return VK(vkCreateComputePipelines)(g.dev, NULL, 1, &cpi, NULL, pipe) == VK_SUCCESS;
+}
+
+/** @brief Boots with nvn.memory auto and a 4 MiB heap at *heap; false (the test skipped) without a host device. */
+static bool mixed_up(rl_ctx **c, uint64_t *heap)
+{
+    *c = t_boot(NULL);
     rl_settings_set("nvn.memory", "auto");
+    if (!have_device())
+        return false;
+    *heap = t_heap(*c, 0x400000);
+    return true;
+}
+
+TEST(nvn_mirror_pools_mirrors_the_listed_pools_and_imports_the_rest)
+{
+    rl_ctx *c;
+    uint64_t heap;
+    bool up = mixed_up(&c, &heap);
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    uint64_t hp = hos.vm.host_page;
+    uint64_t a = (heap + 0x20000 + 0xffff) & ~0xffffull, b = a + 0x40000, size = 16 * hp;
+    char list[64];
+    snprintf(list, sizeof list, "0x%llx:0x%llx", (unsigned long long)a + 0x100, 0x10ull);
+    nvn_mirror_pools_force(list);
+    CHECK(nvn_mirror_pools_selects(a, size));
+    CHECK(!nvn_mirror_pools_selects(b, size));
+    uint8_t *m = t_mem();
+    uint32_t n = 1000;
+    for (uint32_t i = 0; i < n; i++)
+        rl_st32(m, a + 4ull * i, 100 + i);
+    CHECK(nvn_pool_make(heap + 0x100, a, size, 0));
+    CHECK(nvn_pool_make(heap + 0x200, b, size, 0));
+    uint64_t ga = nvn_pool_gpu(heap + 0x100), gb = nvn_pool_gpu(heap + 0x200);
+    CHECK_EQ(nvn_gpu_guest(ga + 0x44), a + 0x44);
+    CHECK_EQ(nvn_gpu_guest(gb + 0x44), b + 0x44);
+    void *buf;
+    uint64_t off;
+    CHECK(nvn_guest_buffer(a + 0x40, 4, &buf, &off));
+    CHECK(nvn_mirror_buffer(buf));
+    CHECK(nvn_mirror_guest(a, 4));
+    CHECK(!nvn_mirror_guest(b, size));
+    char name[256];
+    nvn_pool_name(ga + 8, name, sizeof name);
+    CHECK(strstr(name, " mirror ") != NULL);
+    CHECK(nvn_guest_buffer(b + 0x40, 4, &buf, &off));
+    bool imports = nvn_vk_can_import();
+    CHECK(nvn_mirror_buffer(buf) == !imports);
+    nvn_pool_name(gb + 8, name, sizeof name);
+    printf("  %s\n", name);
+    CHECK(strstr(name, imports ? " import " : " mirror ") != NULL);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    /* Mirror to import: the CPU's bytes reach the mirror by an upload, the program's land in guest memory in place. */
+    CHECK(run_copy(&r, ga, gb, n));
+    for (uint32_t i = 0; i < n; i += 37)
+        CHECK_EQ(rl_ld32(m, b + 4ull * i), 101 + i);
+    CHECK_EQ(rl_ld32(m, b + 4ull * (n - 1)), 100 + n);
+    /* And back: the import's bytes are the CPU's, the mirror's come back by a readback. */
+    for (uint32_t i = 0; i < n; i++)
+        rl_st32(m, b + 4ull * i, 5000 + 3 * i);
+    CHECK(run_copy(&r, gb, ga + 8 * hp, n));
+    for (uint32_t i = 0; i < n; i += 37)
+        CHECK_EQ(rl_ld32(m, a + 8 * hp + 4ull * i), 5001 + 3 * i);
+    CHECK_EQ(rl_ld32(m, a + 8 * hp + 4ull * (n - 1)), 5001 + 3 * (n - 1));
+    /* Both sides keep their bytes: the source ranges were not touched. */
+    CHECK_EQ(rl_ld32(m, a + 4 * 7), 107u);
+    CHECK_EQ(rl_ld32(m, b + 4 * 7), 5021u);
+    nvn_mirror_pools_force(NULL);
+}
+
+TEST(nvn_a_store_through_a_built_address_reads_every_mirror_back_instead_of_stopping)
+{
+    rl_ctx *c;
+    uint64_t heap;
+    bool up = mixed_up(&c, &heap);
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    uint64_t hp = hos.vm.host_page;
+    uint64_t a = (heap + 0x20000 + 0xffff) & ~0xffffull, b = a + 0x40000, size = 16 * hp;
+    char list[64];
+    snprintf(list, sizeof list, "0x%llx:0x%llx", (unsigned long long)a, (unsigned long long)size);
+    nvn_mirror_pools_force(list);
+    uint8_t *m = t_mem();
+    CHECK(nvn_pool_make(heap + 0x100, a, size, 0));
+    CHECK(nvn_pool_make(heap + 0x200, b, size, 0));
+    uint64_t ga = nvn_pool_gpu(heap + 0x100), gb = nvn_pool_gpu(heap + 0x200);
+    CHECK(nvn_mirror_any());
+    /* The pointer the program reads is in the imported pool; the bytes it stores to are in the mirror. */
+    rl_st64(m, b, ga + 9 * hp);
+    rl_st32(m, a + 9 * hp + 12, 1);
+    VkShaderModule sm = 0;
+    VkPipelineLayout pl = 0;
+    VkPipeline pipe = 0;
+    CHECK(ptr_pipeline(&sm, &pl, &pipe));
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    uint32_t held;
+    uint64_t held_bytes, staging;
+    nvn_mirrors_held(&held, &held_bytes, &staging);
+    uint64_t calls0, batches0, read0;
+    nvn_mirror_all_stats(&calls0, &batches0, &read0);
+    CHECK(nvn_mirror_sync(&r, false) && nvn_vk_begin(&r));
+    ptr_push p = { gb, 0x7eed };
+    VK(vkCmdBindPipeline)(g.cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
+    VK(vkCmdPushConstants)(g.cb, pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof p, &p);
+    VK(vkCmdDispatch)(g.cb, 1, 1, 1);
+    nvn_vk_barrier(g.cb);
+    /* What the draw and dispatch paths call for a program that stores through built addresses without marks. */
+    nvn_mirror_written_all();
+    CHECK(nvn_vk_flush(&r));
+    CHECK_EQ(rl_ld32(m, a + 9 * hp + 12), 0x7eedu);
+    CHECK_EQ(rl_ld32(m, a + 9 * hp + 8), 0u);
+    CHECK(!nvn_mirror_readback_pending());
+    uint64_t calls1, batches1, read1;
+    nvn_mirror_all_stats(&calls1, &batches1, &read1);
+    CHECK_EQ(calls1 - calls0, 1u);
+    CHECK_EQ(batches1 - batches0, 1u);
+    /* Every mirror is read back, and only the mirrors: the imported pool is not. */
+    CHECK_EQ(read1 - read0, held_bytes);
+    /* A batch without such a program does not take it. */
+    CHECK(run_copy(&r, gb, gb + 4 * hp, 4));
+    nvn_mirror_all_stats(&calls1, &batches0, &read0);
+    CHECK_EQ(batches0, batches1);
+    VK(vkDestroyPipeline)(g.dev, pipe, NULL);
+    VK(vkDestroyPipelineLayout)(g.dev, pl, NULL);
+    VK(vkDestroyShaderModule)(g.dev, sm, NULL);
+    nvn_mirror_pools_force(NULL);
+}
+
+TEST(nvn_pool_use_counts_gpu_bindings_and_cpu_pages_by_pool_and_picks_the_auto_list)
+{
+    rl_ctx *c;
+    uint64_t heap;
+    bool up = mixed_up(&c, &heap);
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    uint64_t hp = hos.vm.host_page;
+    uint64_t a = (heap + 0x20000 + 0xffff) & ~0xffffull, b = a + 0x200000, size = 64 * hp;
+    char list[64];
+    snprintf(list, sizeof list, "0x%llx:0x%llx", (unsigned long long)a, (unsigned long long)size);
+    nvn_mirror_pools_force(list);
+    nvn_pool_use_force(1);
+    nvn_track_page_force(1);
+    uint8_t *m = t_mem();
+    CHECK(nvn_pool_make(heap + 0x100, a, size, 0));
+    CHECK(nvn_pool_make(heap + 0x200, b, size, 0));
+    uint64_t ga = nvn_pool_gpu(heap + 0x100), gb = nvn_pool_gpu(heap + 0x200);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    /* Arm both pools: the mirror at its sync, the import at a present. */
+    CHECK(nvn_mirror_sync(&r, true) && nvn_vk_flush(&r));
+    nvn_pool_use_present();
+    /* The GPU work of one present: three reads of the import, one read and one write binding of the mirror. */
+    for (int i = 0; i < 3; i++)
+        nvn_pool_use_read(gb + 0x100, 0x200);
+    nvn_pool_use_read(ga, 0x40);
+    nvn_pool_use_write(ga);
+    nvn_pool_use_wide(true, false);
+    /* The CPU writes three pages of the import and one of the mirror, then one import page again after the present. */
+    rl_st32(m, b + 1 * hp, 1);
+    rl_st32(m, b + 20 * hp, 2);
+    rl_st32(m, b + 40 * hp + 8, 3);
+    rl_st32(m, a + 5 * hp, 4);
+    nvn_pool_use_present();
+    rl_st32(m, b + 20 * hp + 4, 5);
+    nvn_pool_use u[64];
+    uint32_t n = nvn_pool_use_get(u, 64);
+    const nvn_pool_use *ua = NULL, *ub = NULL;
+    for (uint32_t i = 0; i < n && i < 64; i++) {
+        ua = u[i].guest == a ? &u[i] : ua;
+        ub = u[i].guest == b ? &u[i] : ub;
+    }
+    CHECK(ua && ub);
+    if (!ua || !ub)
+        return;
+    CHECK_EQ(ua->size, size);
+    CHECK(!strcmp(ua->backend, "mirror"));
+    CHECK_EQ(ub->reads, 3u);
+    CHECK_EQ(ub->read_bytes, 0x600u);
+    CHECK_EQ(ub->writes, 0u);
+    CHECK_EQ(ub->faults, 4u);
+    CHECK_EQ(ub->pages, 4u);
+    CHECK_EQ(ua->reads, 1u);
+    CHECK_EQ(ua->writes, 1u);
+    CHECK_EQ(ua->faults, 1u);
+    CHECK_EQ(ua->pages, 1u);
+    uint64_t table, anywhere;
+    nvn_pool_use_wide_get(&table, &anywhere);
+    CHECK_EQ(table, 1u);
+    CHECK_EQ(anywhere, 0u);
+    /* Read by the GPU, two presents, 4 pages written: at most 16 a present, so both are picked. */
+    CHECK_EQ(ub->t_presents, 2u);
+    CHECK(nvn_pool_use_auto(ub));
+    nvn_pool_use quiet = *ub;
+    quiet.t_reads = 0;
+    CHECK(!nvn_pool_use_auto(&quiet));
+    quiet = *ub;
+    quiet.t_pages = 33;
+    CHECK(!nvn_pool_use_auto(&quiet));
+    /* The counts start again after a take. */
+    n = nvn_pool_use_get(u, 64);
+    for (uint32_t i = 0; i < n && i < 64; i++)
+        if (u[i].guest == b)
+            CHECK_EQ(u[i].reads + u[i].faults + u[i].pages, 0u);
+    /* The report writes the auto list, and RELIFT_NVN_MIRROR_POOLS=auto reads it. */
+    const char *tmp = getenv("TMPDIR");
+    char path[512];
+    snprintf(path, sizeof path, "%s/relift-pool-use-XXXXXX", tmp && *tmp ? tmp : "/tmp");
+    int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    if (fd >= 0)
+        close(fd);
+    setenv("RELIFT_NVN_POOL_USE_FILE", path, 1);
+    nvn_pool_use_report(1.0);
+    nvn_mirror_pools_force("auto");
+    CHECK(nvn_mirror_pools_selects(b + hp, 4));
+    CHECK(nvn_mirror_pools_selects(a, 4));
+    CHECK(!nvn_mirror_pools_selects(b + size, 4));
+    unlink(path);
+    unsetenv("RELIFT_NVN_POOL_USE_FILE");
+    nvn_track_page_force(-1);
+    nvn_pool_use_force(0);
+    nvn_mirror_pools_force(NULL);
 }
 
 static double ms_now(void)
