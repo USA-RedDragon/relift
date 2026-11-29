@@ -1,8 +1,9 @@
 //! Writes a synthetic cartridge whose boot code counts t1 and stores it to 0x80100000 in a loop, for
-//! scripts/ci/gdb-n64.sh: `cargo run -p relift-n64-formats --example synth_loop -- <out.z64>`.
+//! scripts/ci/gdb-n64.sh: `cargo run -q -p relift-n64-formats --example synth_loop > <out.z64>`.
 
 use relift_n64_formats::cic::Cic;
 use relift_n64_formats::synth::{self, Spec};
+use std::io::Write;
 
 /// `lui t0, 0x8010; li t1, 0; loop: addiu t1, t1, 1; sw t1, 0(t0); b loop; nop`.
 const LOOP: [u32; 6] = [
@@ -15,7 +16,6 @@ const LOOP: [u32; 6] = [
 ];
 
 fn main() {
-    let out = std::env::args().nth(1).expect("an output path");
     let mut rom = synth::rom(&Spec {
         crc_as: Some(Cic::C6102),
         ..Spec::default()
@@ -27,5 +27,7 @@ fn main() {
     let (c1, c2) = relift_n64_formats::checksum::compute(&rom, Cic::C6102).expect("a checksum");
     rom[0x10..0x14].copy_from_slice(&c1.to_be_bytes());
     rom[0x14..0x18].copy_from_slice(&c2.to_be_bytes());
-    std::fs::write(out, rom).expect("the output is writable");
+    std::io::stdout()
+        .write_all(&rom)
+        .expect("stdout is writable");
 }

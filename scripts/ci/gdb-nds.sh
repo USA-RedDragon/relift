@@ -28,7 +28,7 @@ work=${GDB_NDS_WORK:-$CI_WORK/gdb-nds}
 rm -rf "$work"
 mkdir -p "$work/proj"
 
-(cd "$root" && cargo run -q -p relift-nds-formats --example synth_loop -- "$work/loop.nds") ||
+(cd "$root" && cargo run -q -p relift-nds-formats --example synth_loop >"$work/loop.nds") ||
   { echo "gdb-nds: making the cart failed"; exit 1; }
 
 (cd "$work/proj" && "$relift" import "$work/loop.nds" --cache-dir "$work/cache" >import.log 2>&1 &&
