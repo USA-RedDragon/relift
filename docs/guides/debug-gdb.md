@@ -8,10 +8,10 @@ The output below is real. It comes from a dev build of a hand-assembled Switch t
 
 | Tool | Sees | Stops | Works on |
 |---|---|---|---|
-| The GDB server (`debug.gdb`) | guest threads, guest registers (A64; ARM on the Game Boy Advance and Nintendo DS; MIPS on the Nintendo 64; SM83 as gdb's gbz80 on the Game Boy), guest memory by guest address, lifted functions by guest address | the guest, at a safe point | Switch, Switch 2, Game Boy, Game Boy Advance, Nintendo DS and Nintendo 64 programs; every host but Windows and iOS |
+| The GDB server (`debug.gdb`) | guest threads, guest registers (A64; ARM on the Game Boy Advance and Nintendo DS; MIPS on the Nintendo 64; SM83 as gdb's gbz80 on the Game Boy), guest memory by guest address, lifted functions by guest address | the guest, at a safe point | Switch, Switch 2, arm64 Linux, Game Boy, Game Boy Advance, Nintendo DS and Nintendo 64 programs; every host but Windows and iOS (not x86 Linux yet: it has no CPU layer in the tree) |
 | gdb on the host process | the lifted C (`-gline-tables-only`), the runtime, host threads and their stacks | everything, including the server | every guest and host gdb runs on |
 
-The server is in the runtime of dev builds (`relift run`, `relift build --dev`), of desktop builds with `package.appimage = "never"`, and of APKs signed with the debug key. It is never in a player package: an AppImage, a signed macOS app, an iOS app, or an APK signed with the project's own key (`package.android-keystore`) is built with `RL_NO_DEBUG_STUB`. It listens only when `debug.gdb` names a port. `rl_gdb_start` is called by the Switch layer (`guests/switch/kthread.c`), the Game Boy run (`guests/gb/exact/exact.c`) and the Game Boy Advance, Nintendo DS and Nintendo 64 runs (`guests/<guest>/run/cpu.c`). For those guests use gdb on the host process (below).
+The server is in the runtime of dev builds (`relift run`, `relift build --dev`), of desktop builds with `package.appimage = "never"`, and of APKs signed with the debug key. It is never in a player package: an AppImage, a signed macOS app, an iOS app, or an APK signed with the project's own key (`package.android-keystore`) is built with `RL_NO_DEBUG_STUB`. It listens only when `debug.gdb` names a port. Every guest layer calls `rl_gdb_start` once its CPU is up, with a descriptor (`rl_gdb_cpu` for the registers, `rl_gdb_guest` for the threads and memory): the Switch layer (`guests/switch/kthread.c`), the Linux layer (`guests/linux/start.c`), the Game Boy run (`guests/gb/exact/exact.c`) and the Game Boy Advance, Nintendo DS and Nintendo 64 runs (`guests/<guest>/run/cpu.c`). The settings (`debug.gdb`, `debug.gdb_wait`), the stop and resume, the breakpoints, the write watchpoints and the monitor commands are the same for all of them.
 
 ## Start a game with the server
 
@@ -74,6 +74,10 @@ no lifted function holds 0x1234
 
 gdb sends the text after `monitor` as typed and does not evaluate it, so the server reads registers by the names in its target description itself. A gdb expression such as `$x30 & ~0xf` or a convenience variable is not understood; print it with `p/x` and pass the number.
 
+## An arm64 Linux program
+
+A Linux program lifted for arm64 takes the same A64 registers as a Switch program, one gdb thread per guest thread, numbered by its thread id. `scripts/ci/gdb-linux.sh` compiles a small static program, builds it with `relift build --dev`, and checks a breakpoint at the entry of its function `bump` hit twice and a watchpoint on the global it counts in hit twice. A stop reaches the guest at its preemption checks (`rl_preempt` runs the server's safe point), so a thread in a loop with calls stops at once; a thread blocked in a host system call stops when the call returns.
+
 ## A Game Boy program
 
 The server speaks gdb's `gbz80` target for a Game Boy program: `af`, `bc`, `de`, `hl`, `sp` and `pc`, plus the Z80 registers the SM83 lacks, which read as zero. The one thread stops between two instructions. This is the cart `scripts/ci/gdb-gb.sh` builds, which sets `a` and `b` and counts `c` in a loop:
@@ -110,7 +114,7 @@ $1 = 0x55
 0x4000200:	0x0000	0x0000
 ```
 
-Registers are the current mode's `r0` to `r12`, `sp`, `lr`, `pc` and `cpsr`. Memory is the bus by address, read without wait states or side effects; a write goes through the bus as the CPU's store would. The I/O registers at `0x04000000` read as the CPU would read them but without side effects: no device catches up and nothing is cleared or sampled, so a register shows its device's state as of the device's last catch-up, which can lag the CPU's cycle (a timer counter or `VCOUNT` a little behind). A stop does not move the guest's clock: the server waits for the CPU's own next sync point instead of ending its cycle budget, and the test `gdb_server_stops_a_gba_run_at_a_sync_point_and_keeps_its_timing` checks that a run stopped halfway ends on the same cycle as one never stopped. Breakpoints, watchpoints, `monitor bt` and `relift_guest.py` are for Switch programs only.
+Registers are the current mode's `r0` to `r12`, `sp`, `lr`, `pc` and `cpsr`. Memory is the bus by address, read without wait states or side effects; a write goes through the bus as the CPU's store would. The I/O registers at `0x04000000` read as the CPU would read them but without side effects: no device catches up and nothing is cleared or sampled, so a register shows its device's state as of the device's last catch-up, which can lag the CPU's cycle (a timer counter or `VCOUNT` a little behind). A stop does not move the guest's clock: the server waits for the CPU's own next sync point instead of ending its cycle budget, and the test `gdb_server_stops_a_gba_run_at_a_sync_point_and_keeps_its_timing` checks that a run stopped halfway ends on the same cycle as one never stopped. Breakpoints at any guest pc and write watchpoints work as on the other cartridge guests (see Breakpoints and Watchpoints below); `scripts/ci/gdb-gba.sh` builds a small cart and checks two stops at a breakpoint and two at a watchpoint.
 
 ## A Nintendo DS program
 
@@ -142,7 +146,11 @@ Where the program runs RSP microcode, thread 2 is the RSP, in the same register 
 
 ## Breakpoints
 
-On x86-64 and arm64 Linux hosts, Android included, the server takes breakpoints and write watchpoints. A breakpoint must be at the entry of a lifted function:
+There are two kinds, by guest.
+
+On the cartridge guests (Game Boy, Game Boy Advance, Nintendo DS, Nintendo 64) a breakpoint can be at any guest pc, on every host the server runs on. Dev builds of the lifted code check the pc list before each instruction's sync point and at each function entry, and only while a breakpoint is set (one relaxed load otherwise); a hit stops with every register exact and `pc` at the instruction about to run, and no cycle is charged. `stepi` and `next` stop at the next instruction. The check is compiled out under `RL_NO_DEBUG_STUB`, so player packages are unchanged. In a dev build of a 4 MiB Game Boy Color cart at `-O0` the check costs about 32% more compile time and 26% more code, and an unarmed run is about 5% slower (3.1 s against 3.0 s for 1800 frames, best of three). `scripts/ci/gdb-gb.sh`, `gdb-gba.sh`, `gdb-nds.sh` and `gdb-n64.sh` each build a small cart and stop twice at a breakpoint. On the Nintendo 64, gdb sends `0x8000040c` and the lifted code's pc is `0xffffffff8000040c`; the server treats them as the same address.
+
+On Switch, Switch 2 and arm64 Linux programs, on x86-64 and arm64 Linux hosts, Android included, a breakpoint must be at the entry of a lifted function:
 
 ```text
 (gdb) break *0x8000000
@@ -166,7 +174,7 @@ When the program ends, gdb says `Remote connection closed`.
 
 ## Watchpoints: who writes this word
 
-`watch` on a guest address is the question the server answers best. The server keeps the host pages that hold the watched bytes write-protected; a guest store into them stops its thread right after the store, with the old and new value, and other stores to those pages run on after one stepped host instruction.
+`watch` on a guest address is the question the server answers best. On the cartridge guests the guest's own bus reports each store (`rl_gba_cpu_write` and its siblings, and a check in the lifted code where RAM is written directly), the server compares it with the watch list, and the thread stops at the next instruction boundary with the old and new value; `scripts/ci/gdb-gba.sh` and the others check two hits each. On Nintendo 64 the watched virtual address is translated to the physical one the stores report. On Switch and arm64 Linux the server keeps the host pages that hold the watched bytes write-protected; a guest store into them stops its thread right after the store, with the old and new value, and other stores to those pages run on after one stepped host instruction.
 
 ```text
 (gdb) watch *(long *)0x198000040
@@ -283,5 +291,7 @@ The packets the server answers, its limits, the monitor commands and the registe
 
 ## Not available
 
-- Breakpoints and write watchpoints are x86-64 and arm64 Linux (and Android) only, and Switch programs only. On other hosts and guests the server answers registers, memory and threads, and gdb reports the breakpoint as unsupported. The arm64 path was run under qemu-aarch64 and on an arm64 Android device.
-- No breakpoint at a guest address that is not a function entry, and none at a function clang inlined.
+- On Switch, Switch 2 and arm64 Linux programs, breakpoints and write watchpoints work on x86-64 and arm64 Linux (and Android) hosts only; elsewhere the server answers registers, memory and threads, and gdb reports the breakpoint as unsupported. The arm64 path was run under qemu-aarch64 and on an arm64 Android device.
+- On those programs there is no breakpoint at a guest address that is not a function entry, and none at a function clang inlined.
+- x86 Linux programs have no server: the x86 CPU layer is not in the tree yet, so there is no register set to describe.
+- Stores the runtime makes for the guest (DMA, system calls) are not reported to a cartridge guest's write watchpoint unless they go through the guest's bus function.

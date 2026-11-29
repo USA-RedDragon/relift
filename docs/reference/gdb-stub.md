@@ -257,13 +257,44 @@ guest instruction to stop after.
 
 ### Breakpoints and watchpoints
 
-`Z0` and `Z1` set a breakpoint at the entry of a lifted function; any other
-address is refused with error 22, and a full table with error 28:
+`Z0` and `Z1` set a breakpoint. For a guest whose descriptor sets
+`pc_breaks` (the Game Boy, Game Boy Advance, Nintendo DS and Nintendo 64) it
+is at any guest pc: the server keeps the pc list, and the lifted code of a dev
+build checks it (`RL_E_BP` before each instruction's sync point and
+`RL_E_BP_ENTRY` in each function prologue) while `rl_gdb_bp_armed` is set;
+`rl_gdb_bp_at` parks the thread with exact registers, and a step sets a bit of
+the same flag so the next boundary stops. For the other guests (Switch, Linux)
+it is at the entry of a lifted function; any other address is refused with
+error 22, and a full table with error 28:
 
 <!-- docgen:code file=runtime/core/gdbstub.c symbol=break_set -->
 ```c
 static int break_set(uint64_t a, bool on)
 {
+    if (G.guest->pc_breaks) {
+        int free_pc = -1;
+        pthread_mutex_lock(&G.lock);
+        for (int i = 0; i < MAX_BREAKS; i++) {
+            if (G.pcb[i].on && pc_same(G.pcb[i].pc, a)) {
+                G.pcb[i].on = on;
+                free_pc = -2;
+                break;
+            }
+            if (!G.pcb[i].on && free_pc == -1)
+                free_pc = i;
+        }
+        if (on && free_pc >= 0)
+            G.pcb[free_pc] = (pc_break){ a, true };
+        int armed = 0;
+        for (int i = 0; i < MAX_BREAKS; i++)
+            armed |= G.pcb[i].on;
+        if (armed)
+            __atomic_fetch_or(&rl_gdb_bp_armed, ARMED_PC, __ATOMIC_RELEASE);
+        else
+            __atomic_fetch_and(&rl_gdb_bp_armed, ~ARMED_PC, __ATOMIC_RELEASE);
+        pthread_mutex_unlock(&G.lock);
+        return on && free_pc == -1 ? 28 : 0;
+    }
     int free_slot = -1;
     for (int i = 0; i < MAX_BREAKS; i++) {
         if (G.bp[i].on && G.bp[i].guest == a) {
@@ -293,8 +324,15 @@ static int break_set(uint64_t a, bool on)
 ```
 <!-- /docgen:code -->
 
-`Z2` sets a write watchpoint over a guest address range by keeping its host
-pages write-protected.
+`Z2` sets a write watchpoint over a guest address range. A guest with a host
+address space (`vm`: Switch, Linux) has its host pages kept write-protected. A
+guest that sets `bus_watch` reports its stores itself: the bus function calls
+`rl_gdb_watch_write(addr, len)` (one relaxed load while no watchpoint is set),
+and the emitter's direct RAM stores call the same check (`RL_E_WATCH`) in dev
+builds. A hit parks the thread at the next instruction boundary with the
+watched address in the stop reply. A guest with a virtual address space
+supplies `watch_addr` to turn the debugger's address into the one its stores
+report (the Nintendo 64 translates to a physical address).
 
 ## Monitor commands
 
@@ -486,6 +524,23 @@ typedef struct rl_gdb_guest {
      * of them parks, since no other can run until it resumes.
      */
     bool one_runs;
+    /**
+     * @brief Breakpoints (Z0, Z1) are at guest pcs: the lifted code checks them at each instruction boundary and at
+     * each function entry (RL_E_BP in the emitted code), and the stop is at the instruction about to run. False:
+     * breakpoints are at lifted function entries, trapped on the host.
+     */
+    bool pc_breaks;
+    /**
+     * @brief Write watchpoints (Z2) are checked by the guest's own bus: it calls rl_gdb_watch_write from each guest
+     * store, and the stop is at the instruction boundary after the store. False: pages of vm are protected on the host.
+     */
+    bool bus_watch;
+    /**
+     * @brief For bus_watch guests: sets *bus to the address the guest's stores report for the debugger's address a (a
+     * physical address for a guest with a virtual address space), or returns false where a cannot be watched. NULL:
+     * the same address.
+     */
+    bool (*watch_addr)(uint64_t tid, uint64_t a, uint64_t *bus);
 } rl_gdb_guest;
 ```
 <!-- /docgen:code -->
@@ -686,11 +741,29 @@ server's numbering; the N64's RSP does:
 ```
 <!-- /docgen:code -->
 
+## The Linux layer
+
+The Linux layer lists its guest threads by thread id and shares the process's
+address space with the server:
+
+<!-- docgen:code file=runtime/guests/linux/start.c region=gdb -->
+```c
+* @brief The GDB server's threads: every live guest thread, by its thread id, with its context. The guest address
+* space is the process's (lx.vm), so breakpoints at lifted function entries and write watchpoints work as on the
+* Switch layer.
+```
+<!-- /docgen:code -->
+
+The `arm64` register set is the one the Switch layer uses (`lx_arch_gdb`
+returns it); there is no x86 layer to describe yet, so an x86 Linux program has
+no server. `scripts/ci/gdb-linux.sh` builds a small program and checks two stops
+at a breakpoint and two at a watchpoint.
+
 ## Tests
 
 `make -C runtime gdb-test` runs the frame filter test and the server test
 (`runtime/tools/gdb/stub-test.sh`) with a real gdb; the server test also
 checks `bt` with `relift_guest.py`, `monitor bt` and `monitor sym` with
 registers, then runs gdb's `arm` target against a GBA run
-(`gba_run_tests`, which also has the timing test). The server's own tests are
+(`gba_run_tests`, which also has the timing test). `scripts/ci/gdb-gb.sh`, `gdb-gba.sh`, `gdb-nds.sh`, `gdb-n64.sh` and `gdb-linux.sh` each build a small program with `relift build --dev` and stop it twice at a breakpoint and twice at a write watchpoint. The server's own tests are
 in `runtime/guests/switch/tests/test_gdb.c`.
