@@ -396,13 +396,17 @@ impl Ctx {
     /// the address does (see `Ctx::global_ptr_w`): the runtime copies back
     /// only the pages a program marks, so a store through a slot or pool
     /// descriptor that marked none would be lost.
-    fn mark_pool_write(&mut self, addr: u32) {
+    /// `path` is the `UNMARKED_*` bit the write records where it marks
+    /// nothing.
+    fn mark_pool_write(&mut self, addr: u32, path: u32) {
         self.iface.global_store = true;
         if self.host.mirror_writes && self.host.bda {
             self.iface.marks_written_pages = true;
             self.mark_written(addr);
             let last = self.addr_add_const(addr, 15);
             self.mark_written(last);
+        } else {
+            self.iface.unmarked_stores |= path;
         }
     }
 
@@ -470,7 +474,7 @@ impl Ctx {
                 .view_ptr(View::Slot(0), Some(idx), base, addr, ty, true)
                 .expect("the size is a power of two");
             if write {
-                self.mark_pool_write(addr);
+                self.mark_pool_write(addr, super::super::UNMARKED_SLOT);
             }
             let words = op_fn(self, p);
             keep(self, words, &mut vars);
@@ -489,7 +493,7 @@ impl Ctx {
             .pool_ptr(idx, base, addr, ty)
             .expect("the size is a power of two");
         if write {
-            self.mark_pool_write(addr);
+            self.mark_pool_write(addr, super::super::UNMARKED_POOL);
         }
         let words = op_fn(self, p);
         keep(self, words, &mut vars);

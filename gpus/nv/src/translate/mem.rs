@@ -248,6 +248,12 @@ impl Ctx {
             self.mark_written(addr);
             let last = self.addr_add_const(addr, 15);
             self.mark_written(last);
+        } else {
+            self.iface.unmarked_stores |= if self.host.bda {
+                super::UNMARKED_ADDRESS
+            } else {
+                super::UNMARKED_SEGMENT
+            };
         }
         let p = self.global_ptr(addr, ty);
         self.route = route;

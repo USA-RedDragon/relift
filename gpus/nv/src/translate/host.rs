@@ -145,8 +145,9 @@ pub struct HostProfile {
     /// inputs matching a single rounding), though it has no `OpFmaKHR`: the fused operation is then GLSL `Fma`.
     pub glsl_fma: bool,
     /// The runtime keeps guest memory pools as device mirrors (the device has
-    /// no `VK_EXT_external_memory_host`; the runtime's `guestMemoryMirrored`
-    /// probe) and copies back what the GPU wrote: stores and atomics through
+    /// no `VK_EXT_external_memory_host`, or the run mirrors pools on purpose;
+    /// the runtime's `guestMemoryMirrored` probe) and copies back what the
+    /// GPU wrote: stores and atomics through
     /// global addresses mark their pages in the written-page bitmap (see
     /// [`super::PUSH_WRITTEN_PAGES`]).
     pub mirror_writes: bool,

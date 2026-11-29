@@ -46,6 +46,21 @@ pub use io::xfb::{
 };
 pub use io::{A2C_SPEC, ALPHA_FUNC_SPEC};
 pub use io::{PUSH_WRITTEN_PAGES, WRITTEN_PAGE_BITS};
+
+/// [`Interface::unmarked_stores`]: a store or atomic through a buffer
+/// device address (an address no slot or pool holds, every global write of
+/// a compute program off its base routes) that marks no page.
+pub const UNMARKED_ADDRESS: u32 = 1;
+/// [`Interface::unmarked_stores`]: a store or atomic through a storage
+/// buffer slot the stage's slot search found that marks no page.
+pub const UNMARKED_SLOT: u32 = 2;
+/// [`Interface::unmarked_stores`]: a store or atomic through the memory
+/// pool table's descriptor that marks no page.
+pub const UNMARKED_POOL: u32 = 4;
+/// [`Interface::unmarked_stores`]: a store or atomic through the guest
+/// memory segments (a host without buffer device addresses, which cannot
+/// reach the written-page bitmap).
+pub const UNMARKED_SEGMENT: u32 = 8;
 pub use mem::pools::{
     POOL_ARRAY_BINDING, POOL_SEARCH_STEPS, POOL_SET, POOL_TABLE_BINDING, POOL_TABLE_FIRST,
     POOL_TABLE_STRIDE,
@@ -143,6 +158,11 @@ pub struct Interface {
     /// bitmap (see [`PUSH_WRITTEN_PAGES`]), whose address the program reads
     /// from the push constants.
     pub marks_written_pages: bool,
+    /// The paths of the program's global stores and atomics that do not
+    /// mark their pages (`UNMARKED_*` bits; 0 when every write marks or
+    /// there is none): what a runtime that mirrors guest memory names when
+    /// it has to read every mirror back for the program.
+    pub unmarked_stores: u32,
     /// The highest constant shared memory offset an access reaches
     /// (compute), rounded up to a word. A lower bound, never the size:
     /// register-indexed accesses go past it, so the runtime sizes the array
