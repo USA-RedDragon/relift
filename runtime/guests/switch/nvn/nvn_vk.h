@@ -154,6 +154,8 @@ typedef struct vimg {
     /** @brief Armed by nvn_vk_arm_idle (not drawn for a present), so its next draw disarms it; and the present of its last draw. */
     bool armed_idle;
     uint64_t drawn_present;
+    /** @brief wb_open opened its pages for a CPU copy; write_back arms them again after it. */
+    bool wb_opened;
     /** @brief The write stamp its bytes were last written back to its storage at (0 for never), and that write-back's number. */
     uint64_t wb_written, wb_seq;
     /**

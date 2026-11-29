@@ -4142,13 +4142,12 @@ static bool write_back(replay *r, vimg *u)
     int64_t t0 = now_ns();
     if (g_recording && !open_pass.open)
         nvn_gpuprof_mark_kinds();
-    /* an armed image (nvn_vk_arm_aliases): the layer's own bytes open its pages at once (no fault per page of the
-     * exact watch, and not as a CPU write), and its pages are armed again after, so a later CPU write is seen */
-    if (u->alias_armed)
-        nvn_watch_release(u->storage, u->d.size);
     bool ok = write_back_body(r, u);
-    if (u->alias_armed)
+    /* a CPU copy opened an armed image's pages (wb_open): armed again, so a later CPU write is seen */
+    if (u->wb_opened) {
+        u->wb_opened = false;
         watch_storage_exact(u);
+    }
     if (ok && g_recording && !open_pass.open)
         nvn_gpuprof_mark("write-back");
     if (ok)
@@ -4161,11 +4160,26 @@ static bool write_back(replay *r, vimg *u)
     return ok;
 }
 
+/**
+ * @brief Before a write-back copies an armed image's bytes in with the CPU: its pages are opened in one call as the
+ * layer's own write (no fault per page of the exact watch, and not a CPU write); write_back arms them again. A move
+ * on the GPU writes guest memory without a fault and needs neither call.
+ */
+static void wb_open(vimg *u)
+{
+    if (u->alias_armed && !u->wb_opened) {
+        nvn_watch_release(u->storage, u->d.size);
+        u->wb_opened = true;
+    }
+}
+
 static bool write_back_body(replay *r, vimg *u)
 {
     const nvn_tex_desc *d = &u->d;
-    if (nvn_vk_sample_bits(d) != VK_SAMPLE_COUNT_1_BIT)
+    if (nvn_vk_sample_bits(d) != VK_SAMPLE_COUNT_1_BIT) {
+        wb_open(u);
         return nvn_msaa_write_back(r, u);
+    }
     if (gpu_moves() && nvn_untile_move(r, u, true)) {
         /* The move's write range is noted (nvn_untile_move), so a CPU read of the bytes waits for it
          * (nvn_vk_reading_guest) and GPU work recorded later runs after it; only a mirrored pool, whose bytes reach
@@ -4174,6 +4188,7 @@ static bool write_back_body(replay *r, vimg *u)
         nvn_watch_touch(u->storage, d->size);
         return ok;
     }
+    wb_open(u);
     uint32_t bpb, bw, bh;
     if (!nvn_tex_format(d->format, &bpb, &bw, &bh) || d->target == NVN_TARGET_BUFFER ||
         (u->aspect != VK_IMAGE_ASPECT_COLOR_BIT && u->aspect != VK_IMAGE_ASPECT_DEPTH_BIT) ||
