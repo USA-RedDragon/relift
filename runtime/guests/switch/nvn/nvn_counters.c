@@ -30,6 +30,7 @@
  * runs repeat exactly.
  */
 #include "nvn_cond_spv.h"
+#include "nvn_capture.h"
 #include "nvn_vk.h"
 
 #include <pthread.h>
@@ -98,6 +99,8 @@ typedef struct event {
     uint32_t type, slot;
     /** @brief A report, not a reset; and whether its counter had been reset when it was recorded. */
     bool report, valid;
+    /** @brief The take the replay that recorded it read as (RELIFT_NVN_REPLAY_WRITES: its write's place). */
+    uint64_t take;
 } event;
 
 /**
@@ -207,8 +210,17 @@ static void walk(uint32_t s, const uint64_t *occ, const uint64_t (*stats)[STATS]
             uint64_t back = (uint64_t)((double)(ts[n] - ts[i]) * g.timestamp_period_ns);
             when = back < seen ? seen - back : 0;
         }
-        __atomic_store_n((uint64_t *)(rq.mem + e->addr), value, __ATOMIC_RELAXED);
-        __atomic_store_n((uint64_t *)(rq.mem + e->addr + 8), nvn_gpu_ticks(when), __ATOMIC_RELEASE);
+        if (nvn_replay_writes_on()) {
+            /* the value before the time, as the stores below order them */
+            uint64_t ticks = nvn_gpu_ticks(when);
+            nvn_rw_seg v = { e->addr, 8, (const uint8_t *)&value }, t = { e->addr + 8, 8, (const uint8_t *)&ticks };
+            nvn_replay_writev_at(NVN_RW_REPORT_GPU, e->take, rq.mem, &v, 1);
+            __atomic_thread_fence(__ATOMIC_RELEASE);
+            nvn_replay_writev_at(NVN_RW_REPORT_GPU, e->take, rq.mem, &t, 1);
+        } else {
+            __atomic_store_n((uint64_t *)(rq.mem + e->addr), value, __ATOMIC_RELAXED);
+            __atomic_store_n((uint64_t *)(rq.mem + e->addr + 8), nvn_gpu_ticks(when), __ATOMIC_RELEASE);
+        }
         uint64_t what[6] = { e->addr, e->type, value, e->valid, nvn_gpu_ticks(when), nvn_gpu_ticks(seen) };
         nvn_trace_order("report", "counter report written", 0, 0, 0, what, 6, 0, true);
     }
@@ -383,6 +395,7 @@ static void add_event(event e)
         nvn_vk_barrier(g.cb);
     VK(vkCmdWriteTimestamp)(g.cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, rps[rec].pool, rps[rec].n);
     e.slot = qs[rec].pending;
+    e.take = nvn_capture_replay_take();
     rps[rec].ev[rps[rec].n++] = e;
     /* A later report over the address of the last device predicate's counter: that predicate no longer holds. */
     if (e.report && cdev.last.valid && e.addr < cdev.last.at + 8 && cdev.last.at < e.addr + 16)
@@ -606,6 +619,20 @@ void nvn_counters_batch_begin(VkCommandBuffer cb)
     qs[rec].dirty = 0;
 }
 
+/** @brief A report's value and time at at, written at the report's place in the stream. */
+static void report_write(replay *r, uint64_t at, uint64_t value)
+{
+    if (nvn_replay_writes_on()) {
+        uint8_t b[16];
+        rl_st64(b, 0, value);
+        rl_st64(b, 8, nvn_gpu_ticks(rl_guest_clock_ns()));
+        nvn_replay_write(NVN_RW_REPORT, r->mem, at, b, sizeof b);
+        return;
+    }
+    rl_st64(r->mem, at, value);
+    rl_st64(r->mem, at + 8, nvn_gpu_ticks(rl_guest_clock_ns()));
+}
+
 int nvn_counters_report(replay *r, uint32_t type, uint64_t addr)
 {
     nvn_gfx *st = r->st;
@@ -628,8 +655,7 @@ int nvn_counters_report(replay *r, uint32_t type, uint64_t addr)
     }
     uint64_t at = nvn_gpu_guest(addr);
     if (type == NVN_COUNTER_SAMPLES_PASSED && occ_cpu()) {
-        rl_st64(r->mem, at, occ_value());
-        rl_st64(r->mem, at + 8, nvn_gpu_ticks(rl_guest_clock_ns()));
+        report_write(r, at, occ_value());
         return RL_OK;
     }
     if (at % 8 == 0 && (!counted || pools()) && deferrable(r)) {
@@ -646,8 +672,7 @@ int nvn_counters_report(replay *r, uint32_t type, uint64_t addr)
     }
     if (!nvn_vk_flush(r))
         return nvn_vk_stop(r, "the host device failed a submit");
-    rl_st64(r->mem, at, value);
-    rl_st64(r->mem, at + 8, nvn_gpu_ticks(rl_guest_clock_ns()));
+    report_write(r, at, value);
     return RL_OK;
 }
 

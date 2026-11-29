@@ -716,6 +716,125 @@ void nvn_track_collect(void (*run)(void *user, uint64_t addr, uint64_t size, boo
     }
 }
 
+static void (*write_window_hook)(uint64_t page);
+
+void nvn_track_write_window_hook(void (*fn)(uint64_t page)) { write_window_hook = fn; }
+
+/** @brief The part of s inside [lo, hi), as [*a, *b); false when empty. */
+static bool seg_clip(const nvn_rw_seg *s, uint64_t lo, uint64_t hi, uint64_t *a, uint64_t *b)
+{
+    *a = s->addr > lo ? s->addr : lo;
+    *b = s->addr + s->n < hi ? s->addr + s->n : hi;
+    return *a < *b;
+}
+
+/** @brief Writes segs[i, j) clipped to the host page at p (one page), armed or as is; see nvn_track_write. */
+static void write_page(uint8_t *mem, const nvn_rw_seg *segs, uint32_t i, uint32_t j, uint64_t p, nvn_rw_count *out,
+                       uint64_t *stamp)
+{
+    rl_vm *vm = &hos.vm;
+    uint64_t hp = vm->host_page, e = p + hp, a, b;
+    chunk *ck = NULL;
+    if (g_ready && hp && mem == vm->base && p / hp / CHUNK_PAGES < g_nchunks)
+        ck = __atomic_load_n(&g_chunks[p / hp / CHUNK_PAGES], __ATOMIC_ACQUIRE);
+    uint32_t pi = (uint32_t)(p / hp % CHUNK_PAGES);
+    uint8_t fl = ck ? __atomic_load_n(&ck->flags[pi], __ATOMIC_ACQUIRE) : 0;
+    bool armed = (fl & F_MIRROR) && (fl & F_ON) && rl_vm_host_writable(vm, p);
+    static _Thread_local uint8_t *snap;
+    static _Thread_local uint64_t snap_size;
+    if (armed && snap_size < hp) {
+        uint8_t *n = realloc(snap, hp);
+        armed = n != NULL;
+        if (n) {
+            snap = n;
+            snap_size = hp;
+        }
+    }
+    if (armed) {
+        pthread_mutex_lock(&vm->lock);
+        memcpy(snap, mem + p, hp);
+        armed = rl_vm_host_access(vm, p, hp, true) == 0;
+        if (!armed)
+            pthread_mutex_unlock(&vm->lock);
+    }
+    /* Not armed (or it could not be opened): written as is; an armed page that still faults is a guest-visible write
+     * the hook dirties, as before. */
+    for (uint32_t k = i; k < j; k++)
+        if (seg_clip(&segs[k], p, e, &a, &b))
+            memmove(mem + a, segs[k].src + (a - segs[k].addr), b - a);
+    if (!armed) {
+        out->plain++;
+        return;
+    }
+    if (write_window_hook)
+        write_window_hook(p);
+    rl_vm_host_watch(vm, p, hp, true);
+    pthread_mutex_unlock(&vm->lock);
+    /* Read-only again: a guest write from here faults. One that ran while the page was open changed bytes the
+     * segments did not write, or bytes they wrote after they wrote them; one before that the segments wrote over, as
+     * a device write after it would. */
+    bool raced = false;
+    uint64_t at = p;
+    for (uint32_t k = i; k < j && !raced; k++) {
+        if (!seg_clip(&segs[k], p, e, &a, &b))
+            continue;
+        raced = memcmp(mem + at, snap + (at - p), a - at) || memcmp(mem + a, segs[k].src + (a - segs[k].addr), b - a);
+        at = b;
+    }
+    raced = raced || memcmp(mem + at, snap + (at - p), e - at);
+    if (!*stamp)
+        *stamp = __atomic_add_fetch(&g_stamp, 1, __ATOMIC_ACQ_REL);
+    __atomic_store_n(&ck->stamp[pi], *stamp, __ATOMIC_RELEASE);
+    __atomic_store_n(&ck->cstamp[pi], *stamp, __ATOMIC_RELEASE);
+    if (raced) {
+        __atomic_or_fetch(&ck->flags[pi], F_DIRTY, __ATOMIC_RELEASE);
+        __atomic_store_n(&ck->dirty, 1, __ATOMIC_RELEASE);
+        __atomic_add_fetch(&g_epoch, 1, __ATOMIC_RELEASE);
+        out->raced++;
+    }
+    out->armed++;
+}
+
+void nvn_track_write(uint8_t *mem, const nvn_rw_seg *segs, uint32_t nsegs, nvn_rw_count *out)
+{
+    uint64_t hp = hos.vm.host_page ? hos.vm.host_page : 4096, prev = 0;
+    bool sorted = true;
+    for (uint32_t k = 0; k < nsegs && sorted; k++) {
+        if (!segs[k].n)
+            continue;
+        sorted = segs[k].addr >= prev;
+        prev = segs[k].addr + segs[k].n;
+    }
+    if (!sorted) {
+        for (uint32_t k = 0; k < nsegs; k++)
+            nvn_track_write(mem, &segs[k], 1, out);
+        return;
+    }
+    uint64_t stamp = 0, lo = UINT64_MAX, hi = 0;
+    uint32_t i = 0;
+    while (i < nsegs && !segs[i].n)
+        i++;
+    uint64_t pos = i < nsegs ? segs[i].addr : 0;
+    while (i < nsegs) {
+        uint64_t p = pos / hp * hp, e = p + hp;
+        uint32_t j = i;
+        while (j < nsegs && segs[j].addr < e)
+            j++;
+        uint64_t armed = out->armed;
+        write_page(mem, segs, i, j, p, out, &stamp);
+        if (out->armed != armed) {
+            lo = p < lo ? p : lo;
+            hi = e > hi ? e : hi;
+        }
+        while (i < nsegs && (!segs[i].n || segs[i].addr + segs[i].n <= e))
+            i++;
+        if (i < nsegs)
+            pos = segs[i].addr > e ? segs[i].addr : e;
+    }
+    if (hi > lo)
+        log_range(lo, hi);
+}
+
 #define WW_RANGES 8u
 
 static struct {

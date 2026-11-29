@@ -35,9 +35,23 @@
  * Vulkan's transform feedback, which the other path runs on, writes no vertex past the buffer either). The memory path
  * draws one instance (a geometry program's primitive id restarts with each instance).
  */
+#include "nvn_capture.h"
 #include "nvn_module.h"
 
+#include <stdlib.h>
 #include <string.h>
+
+/** @brief A control word the replay writes (RELIFT_NVN_REPLAY_WRITES: by nvn_replay_write). */
+static void put_word(replay *r, uint64_t at, uint32_t v)
+{
+    if (nvn_replay_writes_on()) {
+        uint8_t b[4];
+        rl_st32(b, 0, v);
+        nvn_replay_write(NVN_RW_XFB, r->mem, at, b, sizeof b);
+        return;
+    }
+    rl_st32(r->mem, at, v);
+}
 
 /** @brief Whether the queue's counter buffer exists (made the first time a capture begins). */
 static bool counters(nvn_gfx *st)
@@ -95,7 +109,7 @@ static int begin(replay *r, uint64_t control)
     if (control) {
         if ((rc = control_word(r, control, 0, &at)) != RL_OK)
             return rc;
-        rl_st32(r->mem, at, st->xfb.stride0);
+        put_word(r, at, st->xfb.stride0);
     }
     st->xfb.on = true;
     return RL_OK;
@@ -112,7 +126,7 @@ static int stop(replay *r, uint64_t control)
     for (uint32_t i = 0; rc == RL_OK && i < NVN_XFB_BUFFERS; i++) {
         uint64_t at;
         if ((rc = control_word(r, control, 1 + i, &at)) == RL_OK)
-            rl_st32(r->mem, at, rl_ld32(st->xfb.counters.map, 4u * i));
+            put_word(r, at, rl_ld32(st->xfb.counters.map, 4u * i));
     }
     return rc;
 }
@@ -252,6 +266,69 @@ void nvn_xfb_pack(const nvn_module *m, const uint8_t *scratch, uint32_t slots, u
     }
 }
 
+/** @brief Whether the pack writes word w of each vertex of buffer i (its select byte is not 0xff). */
+static bool selected(const nvn_module *m, uint32_t i, uint32_t w) { return w >= 512 || m->xfb_select[i][w] != 0xff; }
+
+/**
+ * @brief RELIFT_NVN_REPLAY_WRITES: the records packed into buffers of their own from count 0, then written into each
+ * guest buffer at its count by nvn_replay_writev_at as the pack writes them (each vertex's selected words), so the
+ * words it leaves keep the guest's bytes. Returns false without memory (nothing written, counts as they were).
+ */
+static bool pack_tracked(replay *r, const nvn_xfb_draw *x, uint32_t count[NVN_XFB_BUFFERS])
+{
+    nvn_gfx *st = r->st;
+    const nvn_module *m = x->mem;
+    uint8_t *one[NVN_XFB_BUFFERS] = { NULL };
+    uint64_t room[NVN_XFB_BUFFERS] = { 0 };
+    uint32_t got[NVN_XFB_BUFFERS] = { 0 };
+    nvn_rw_seg *segs[NVN_XFB_BUFFERS] = { NULL };
+    bool ok = true;
+    for (uint32_t i = 0; i < NVN_XFB_BUFFERS; i++) {
+        if (!(m->xfb_mask & 1u << i))
+            continue;
+        uint32_t stride = m->xfb_stride[i], runs = 0;
+        room[i] = st->xfb.size[i] > count[i] ? st->xfb.size[i] - count[i] : 0;
+        uint64_t most = (uint64_t)x->slots * stride, bytes = room[i] < most ? room[i] : most;
+        for (uint32_t w = 0; w < stride / 4; w++)
+            runs += selected(m, i, w) && (w == 0 || !selected(m, i, w - 1));
+        uint64_t verts = stride ? bytes / stride : 0;
+        one[i] = calloc(1, bytes ? bytes : 1);
+        if (runs && verts)
+            segs[i] = malloc(sizeof *segs[i] * runs * verts);
+        ok = ok && one[i] && (!runs || !verts || segs[i]);
+    }
+    if (ok)
+        nvn_xfb_pack(m, st->xfb.scratch.map, x->slots, one, room, got);
+    for (uint32_t i = 0; ok && i < NVN_XFB_BUFFERS; i++) {
+        uint32_t stride = m->xfb_stride[i], n = 0;
+        uint64_t base = nvn_gpu_guest(st->xfb.addr[i]) + count[i];
+        for (uint64_t v = 0; segs[i] && v < got[i] / stride; v++)
+            for (uint32_t w = 0; w < stride / 4;) {
+                if (!selected(m, i, w)) {
+                    w++;
+                    continue;
+                }
+                uint32_t e = w;
+                while (e < stride / 4 && selected(m, i, e))
+                    e++;
+                uint64_t at = v * stride + 4u * w, len = 4u * (e - w);
+                if (n && segs[i][n - 1].addr + segs[i][n - 1].n == base + at)
+                    segs[i][n - 1].n += len;
+                else
+                    segs[i][n++] = (nvn_rw_seg){ base + at, len, one[i] + at };
+                w = e;
+            }
+        if (n)
+            nvn_replay_writev_at(NVN_RW_XFB_DATA, nvn_capture_replay_take(), r->mem, segs[i], n);
+        count[i] += got[i];
+    }
+    for (uint32_t i = 0; i < NVN_XFB_BUFFERS; i++) {
+        free(segs[i]);
+        free(one[i]);
+    }
+    return ok;
+}
+
 int nvn_xfb_draw_finish(replay *r, const nvn_xfb_draw *x)
 {
     nvn_gfx *st = r->st;
@@ -265,7 +342,10 @@ int nvn_xfb_draw_finish(replay *r, const nvn_xfb_draw *x)
         if (x->mem->xfb_mask & 1u << i)
             dst[i] = r->mem + nvn_gpu_guest(st->xfb.addr[i]);
     }
-    nvn_xfb_pack(x->mem, st->xfb.scratch.map, x->slots, dst, st->xfb.size, count);
+    if (!nvn_replay_writes_on())
+        nvn_xfb_pack(x->mem, st->xfb.scratch.map, x->slots, dst, st->xfb.size, count);
+    else if (!pack_tracked(r, x, count))
+        return nvn_vk_stop(r, "no memory to write a draw's transform feedback records");
     for (uint32_t i = 0; i < NVN_XFB_BUFFERS; i++)
         rl_st32(st->xfb.counters.map, 4u * i, count[i]);
     return RL_OK;
