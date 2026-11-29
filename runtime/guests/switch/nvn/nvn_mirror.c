@@ -510,6 +510,12 @@ bool nvn_mirror_make(uint64_t guest, uint64_t size, nvn_import *out)
     m->gpu = VK(vkGetBufferDeviceAddress)(g.dev, &ai);
     pthread_mutex_lock(&mi.lock);
     bool ok = m->gpu && grow((void **)&mi.v, mi.n, &mi.cap, sizeof *mi.v);
+    if (ok && !mi.n) {
+        /* the first mirror: its pages are all to be copied, so map changes count from now, and past the changes
+         * ring the region stamps name the ranges they touched (nvn_mirror_sync) */
+        rl_vm_region_changes_on(&hos.vm);
+        mi.map_gen = __atomic_load_n(&hos.vm.map_gen, __ATOMIC_ACQUIRE);
+    }
     if (ok) {
         mi.v[mi.n++] = m;
         ok = nvn_track_add(guest, size);
@@ -788,6 +794,15 @@ static void on_run(void *user, uint64_t addr, uint64_t size, bool fresh)
     }
 }
 
+/** @brief Makes [addr, addr + size), touched by a map change, dirty for the next upload (rl_vm_changes_since). */
+static void map_dirty(void *user, uint64_t addr, uint64_t size)
+{
+    (void)user;
+    nvn_track_dirty_all(addr, size);
+    mi.why.map_dirtied += size;
+    mi.why.map_mirrors++;
+}
+
 bool nvn_mirror_sync(replay *r, bool may_flush)
 {
     if (!mi.n && !rl_gpumem_on())
@@ -796,14 +811,14 @@ bool nvn_mirror_sync(replay *r, bool may_flush)
     pthread_mutex_lock(&mi.lock);
     uint64_t gen = __atomic_load_n(&hos.vm.map_gen, __ATOMIC_ACQUIRE);
     if (gen != mi.map_gen) {
-        /* A change of the map can drop a pool's write tracking, so a pool it touched is copied whole; the others
-         * keep their tracking and move only their written pages. */
+        /* A change of the map sets the host protection of the pages it touched again, which drops their write
+         * tracking: those pages are copied whole, the rest of each pool keeps its tracking and moves only its written
+         * pages. Past the vm's changes ring the region stamps (on since the first mirror) name the 2 MiB regions a
+         * change touched; only when they cannot tell is a pool copied whole. */
+        uint64_t at;
         for (uint32_t i = 0; i < mi.n; i++)
-            if (rl_vm_changed_since(&hos.vm, mi.map_gen, mi.v[i]->guest, mi.v[i]->size)) {
-                nvn_track_dirty_all(mi.v[i]->guest, mi.v[i]->size);
-                mi.why.map_dirtied += mi.v[i]->size;
-                mi.why.map_mirrors++;
-            }
+            if (!rl_vm_changes_since(&hos.vm, mi.map_gen, mi.v[i]->guest, mi.v[i]->size, &at, map_dirty, NULL))
+                map_dirty(NULL, mi.v[i]->guest, mi.v[i]->size);
         mi.map_gen = gen;
     }
     uint64_t epoch = nvn_track_epoch();

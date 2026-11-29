@@ -446,17 +446,46 @@ static struct {
     const rl_vm *vm;
     uint64_t *gen;
     uint64_t n;
+    /** @brief map_gen when the stamps were made: they cannot tell of a change before it. */
+    uint64_t since;
 } g_regions[REGION_SPACES];
 
-/** @brief The region stamps of vm, or NULL (g_changes_lock held). */
-static uint64_t *regions_of(const rl_vm *vm, uint64_t *n)
+/**
+ * @brief The region stamps of vm that can tell of changes after gen (UINT64_MAX: any, to write them), or NULL
+ * (g_changes_lock held).
+ */
+static uint64_t *regions_of(const rl_vm *vm, uint64_t gen, uint64_t *n)
 {
     for (uint32_t i = 0; i < REGION_SPACES; i++)
         if (g_regions[i].vm == vm) {
             *n = g_regions[i].n;
-            return g_regions[i].gen;
+            return gen >= g_regions[i].since ? g_regions[i].gen : NULL;
         }
     return NULL;
+}
+
+/** @brief Makes vm's region stamps, from now on (none when made already or memory is out). */
+static void regions_start(const rl_vm *vm)
+{
+    uint64_t n = (vm->size + (1ull << REGION_SHIFT) - 1) >> REGION_SHIFT;
+    uint64_t *gen = calloc(n, sizeof *gen);
+    if (!gen)
+        return;
+    pthread_mutex_lock(&g_changes_lock);
+    bool have = false;
+    for (uint32_t i = 0; i < REGION_SPACES && !have; i++)
+        have = g_regions[i].vm == vm;
+    for (uint32_t i = 0; i < REGION_SPACES && !have; i++)
+        if (!g_regions[i].vm) {
+            g_regions[i].vm = vm;
+            g_regions[i].gen = gen;
+            g_regions[i].n = n;
+            g_regions[i].since = __atomic_load_n(&vm->map_gen, __ATOMIC_ACQUIRE);
+            gen = NULL;
+            break;
+        }
+    pthread_mutex_unlock(&g_changes_lock);
+    free(gen);
 }
 
 static void regions_make(const rl_vm *vm)
@@ -464,22 +493,10 @@ static void regions_make(const rl_vm *vm)
     const char *e = getenv("RELIFT_VM_REGION_CHANGES");
     if (!e || !*e || !strcmp(e, "0"))
         return;
-    uint64_t n = (vm->size + (1ull << REGION_SHIFT) - 1) >> REGION_SHIFT;
-    uint64_t *gen = calloc(n, sizeof *gen);
-    if (!gen)
-        return;
-    pthread_mutex_lock(&g_changes_lock);
-    for (uint32_t i = 0; i < REGION_SPACES; i++)
-        if (!g_regions[i].vm) {
-            g_regions[i].vm = vm;
-            g_regions[i].gen = gen;
-            g_regions[i].n = n;
-            gen = NULL;
-            break;
-        }
-    pthread_mutex_unlock(&g_changes_lock);
-    free(gen);
+    regions_start(vm);
 }
+
+void rl_vm_region_changes_on(rl_vm *vm) { regions_start(vm); }
 
 static void regions_free(const rl_vm *vm)
 {
@@ -501,7 +518,7 @@ static void note_change(rl_vm *vm, uint64_t addr, uint64_t size)
     uint64_t gen = __atomic_add_fetch(&vm->map_gen, 1, __ATOMIC_RELEASE);
     vm->changes[gen % RL_VM_CHANGES] = (rl_vm_change){ gen, addr, size };
     uint64_t n;
-    uint64_t *r = regions_of(vm, &n);
+    uint64_t *r = regions_of(vm, UINT64_MAX, &n);
     if (r && size)
         for (uint64_t k = addr >> REGION_SHIFT; k < n && k <= (addr + size - 1) >> REGION_SHIFT; k++)
             r[k] = gen;
@@ -521,7 +538,7 @@ bool rl_vm_changed_since_at(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t siz
     *at = now;
     bool hit = now - gen > RL_VM_CHANGES;
     uint64_t n;
-    uint64_t *r = hit ? regions_of(vm, &n) : NULL;
+    uint64_t *r = hit ? regions_of(vm, gen, &n) : NULL;
     if (r) {
         hit = false;
         for (uint64_t k = addr >> REGION_SHIFT; !hit && size && k <= (addr + size - 1) >> REGION_SHIFT; k++)
@@ -535,6 +552,40 @@ bool rl_vm_changed_since_at(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t siz
     }
     pthread_mutex_unlock(&g_changes_lock);
     return hit;
+}
+
+bool rl_vm_changes_since(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t size, uint64_t *at,
+                         void (*each)(void *user, uint64_t addr, uint64_t size), void *user)
+{
+    pthread_mutex_lock(&g_changes_lock);
+    uint64_t now = __atomic_load_n(&vm->map_gen, __ATOMIC_ACQUIRE), end = addr + size;
+    *at = now;
+    bool told = true;
+    if (now - gen > RL_VM_CHANGES) {
+        uint64_t n;
+        uint64_t *r = regions_of(vm, gen, &n);
+        told = r != NULL;
+        for (uint64_t k = addr >> REGION_SHIFT; r && size && k <= (end - 1) >> REGION_SHIFT; k++) {
+            if (k < n && r[k] <= gen)
+                continue;
+            uint64_t a = k << REGION_SHIFT, b = a + (1ull << REGION_SHIFT);
+            each(user, a > addr ? a : addr, (b < end ? b : end) - (a > addr ? a : addr));
+        }
+        pthread_mutex_unlock(&g_changes_lock);
+        return told;
+    }
+    for (uint64_t g = gen + 1; g <= now; g++) {
+        const rl_vm_change *k = &vm->changes[g % RL_VM_CHANGES];
+        if (k->gen != g) {
+            told = false;
+            break;
+        }
+        uint64_t a = k->addr > addr ? k->addr : addr, b = k->addr + k->size < end ? k->addr + k->size : end;
+        if (a < b)
+            each(user, a, b - a);
+    }
+    pthread_mutex_unlock(&g_changes_lock);
+    return told;
 }
 
 /** @brief rl_vm_set with the lock held. */

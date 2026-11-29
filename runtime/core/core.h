@@ -386,6 +386,21 @@ RL_RUNTIME_API bool rl_vm_changed_since(rl_vm *vm, uint64_t gen, uint64_t addr, 
  * up to *at touched the range, so a later check may start from *at.
  */
 RL_RUNTIME_API bool rl_vm_changed_since_at(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t size, uint64_t *at);
+/**
+ * @brief Calls each with the part inside [addr, addr + size) of every map change since generation gen (a map_gen
+ * read earlier), and gives the map_gen it checked through in *at. Past the changes ring it calls each with the
+ * 2 MiB regions a later change touched when the space keeps region stamps (rl_vm_region_changes_on) made by gen.
+ * False when it cannot tell (the ring lost changes and there are no such stamps): the caller takes the whole range
+ * as changed. each runs under the space's change lock, so it must not change the map.
+ */
+RL_RUNTIME_API bool rl_vm_changes_since(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t size, uint64_t *at,
+                                        void (*each)(void *user, uint64_t addr, uint64_t size), void *user);
+/**
+ * @brief Makes vm keep region stamps from now on (as RELIFT_VM_REGION_CHANGES=1 does from its start), so a range
+ * asked about past the changes ring is changed only where a change touched it. They tell of no change before this
+ * call. Nothing when vm keeps them already.
+ */
+RL_RUNTIME_API void rl_vm_region_changes_on(rl_vm *vm);
 RL_RUNTIME_API rl_vm_block rl_vm_query(const rl_vm *vm, uint64_t addr);
 /** @brief True when [addr, addr+size) lies in one block; *out receives that block. */
 RL_RUNTIME_API bool rl_vm_uniform(const rl_vm *vm, uint64_t addr, uint64_t size, rl_vm_block *out);

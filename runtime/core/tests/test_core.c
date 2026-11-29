@@ -312,6 +312,71 @@ TEST(vm_region_changes_answer_past_the_ring_only_where_a_change_was)
     rl_vm_destroy(&vm);
 }
 
+/** @brief Collects the ranges rl_vm_changes_since names (up to 8). */
+typedef struct changed_parts {
+    uint64_t a[8], n[8];
+    uint32_t count;
+} changed_parts;
+
+static void note_part(void *user, uint64_t addr, uint64_t size)
+{
+    changed_parts *p = user;
+    if (p->count < 8) {
+        p->a[p->count] = addr;
+        p->n[p->count] = size;
+    }
+    p->count++;
+}
+
+/**
+ * rl_vm_changes_since names the part of each change inside the range asked about; past the ring it cannot tell until
+ * region stamps are on, and stamps turned on late tell only of changes after they were made, by 2 MiB region.
+ */
+TEST(vm_changes_since_names_the_parts_a_change_touched)
+{
+    rl_vm vm;
+    CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);
+    CHECK_EQ(rl_vm_init(&vm, 32, 0x4000), 0);
+    CHECK_EQ(rl_vm_set(&vm, 0x20000, 0x10000, RL_VM_RW, 5, RL_VM_FRESH), 0);
+    CHECK_EQ(rl_vm_set(&vm, 0x800000, 0x10000, RL_VM_RW, 5, RL_VM_FRESH), 0);
+    uint64_t gen = vm.map_gen, at = 0;
+    CHECK_EQ(rl_vm_set(&vm, 0x24000, 0x4000, RL_VM_R, 5, RL_VM_KEEP), 0);
+    changed_parts p = { 0 };
+    CHECK(rl_vm_changes_since(&vm, gen, 0x10000, 0x40000, &at, note_part, &p));
+    CHECK_EQ(at, vm.map_gen);
+    CHECK_EQ(p.count, 1u);
+    CHECK_EQ(p.a[0], 0x24000u);
+    CHECK_EQ(p.n[0], 0x4000u);
+    memset(&p, 0, sizeof p);
+    CHECK(rl_vm_changes_since(&vm, gen, 0x26000, 0x10000, &at, note_part, &p));
+    CHECK_EQ(p.count, 1u);
+    CHECK_EQ(p.a[0], 0x26000u);
+    CHECK_EQ(p.n[0], 0x2000u);
+    memset(&p, 0, sizeof p);
+    CHECK(rl_vm_changes_since(&vm, gen, 0x400000, 0x4000, &at, note_part, &p));
+    CHECK_EQ(p.count, 0u);
+    /* past the ring with no stamps: it cannot tell */
+    gen = vm.map_gen;
+    for (uint32_t i = 0; i <= RL_VM_CHANGES; i++)
+        CHECK_EQ(rl_vm_set(&vm, 0x800000, 0x4000, (i & 1) ? RL_VM_R : RL_VM_RW, 5, RL_VM_KEEP), 0);
+    CHECK(!rl_vm_changes_since(&vm, gen, 0x20000, 0x4000, &at, note_part, &p));
+    /* stamps made now tell of no change before them, and of later ones by region */
+    rl_vm_region_changes_on(&vm);
+    CHECK(!rl_vm_changes_since(&vm, gen, 0x20000, 0x4000, &at, note_part, &p));
+    gen = vm.map_gen;
+    for (uint32_t i = 0; i <= RL_VM_CHANGES; i++)
+        CHECK_EQ(rl_vm_set(&vm, 0x800000, 0x4000, (i & 1) ? RL_VM_R : RL_VM_RW, 5, RL_VM_KEEP), 0);
+    memset(&p, 0, sizeof p);
+    CHECK(rl_vm_changes_since(&vm, gen, 0x20000, 0x10000, &at, note_part, &p));
+    CHECK_EQ(p.count, 0u);
+    CHECK(rl_vm_changes_since(&vm, gen, 0x7f0000, 0x20000, &at, note_part, &p));
+    CHECK_EQ(p.count, 1u);
+    CHECK_EQ(p.a[0], 0x800000u);
+    CHECK_EQ(p.n[0], 0x10000u);
+    CHECK(!rl_vm_changed_since(&vm, gen, 0x20000, 0x10000));
+    rl_vm_destroy(&vm);
+}
+
 /** @brief The map a kernel write races in vm_kernel_writes_keep_access_while_the_map_changes. */
 typedef struct map_churn {
     rl_vm *vm;
