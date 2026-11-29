@@ -425,11 +425,12 @@ impl Ids {
 /// `sels` after the instructions `insts` ran: each `BSSY.SEL` sets its register.
 fn after_selects(mut sels: Sels, insts: &[crate::Inst]) -> Sels {
     for i in insts {
-        if i.mnemonic == "BSSY" && i.has(super::pseudo::BSSY_SELECT) {
-            if let [_, Operand::Reg(r, _), Operand::Hex(v), _] = i.ops.as_slice() {
-                sels.retain(|x| x.0 != *r);
-                sels.push((*r, *v as u32));
-            }
+        if i.mnemonic == "BSSY"
+            && i.has(super::pseudo::BSSY_SELECT)
+            && let [_, Operand::Reg(r, _), Operand::Hex(v), _] = i.ops.as_slice()
+        {
+            sels.retain(|x| x.0 != *r);
+            sels.push((*r, *v as u32));
         }
     }
     sels.sort_unstable();
