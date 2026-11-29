@@ -1164,6 +1164,58 @@ TEST(nvn_mirror_reads_back_the_storage_only_of_programs_that_store)
     rl_settings_set("nvn.memory", "auto");
 }
 
+/**
+ * A readback that lands the device's bytes on a page the CPU has not written since its upload leaves the page clean:
+ * the guest has the device's bytes, the next sync uploads nothing, and a later CPU write to the page still faults into
+ * the tracker and reaches the device.
+ */
+TEST(nvn_mirror_readback_landing_leaves_a_clean_page_clean)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up) {
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + 16 * hp - 1) / (16 * hp) * (16 * hp), pool = heap + 0x100;
+    uint8_t *m = t_mem();
+    uint32_t n = 64;
+    for (uint32_t i = 0; i < n; i++)
+        rl_st32(m, at + 4ull * i, 100 + i);
+    for (uint32_t pg = 1; pg < 32; pg++)
+        rl_st32(m, at + pg * hp + 8, pg);
+    CHECK(nvn_pool_make(pool, at, 32 * hp, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    /* the first batch uploads the pool and arms it; the second lands on page 20, then nothing is dirty */
+    CHECK(run_copy(&r, gpu, gpu + 8 * hp, n));
+    CHECK(run_copy(&r, gpu, gpu + 20 * hp, n));
+    uint64_t p20 = at + 20 * hp;
+    CHECK_EQ(rl_ld32(m, p20 + 4 * 5), 106u);
+    CHECK(!nvn_track_page_dirty(p20));
+    CHECK(!nvn_track_page_dirty(p20 + hp));
+    uint64_t up0, down0, syncs0, read0, marked0, up1, down1, syncs1, read1, marked1;
+    nvn_mirror_stats(&up0, &down0, &syncs0, &read0, &marked0);
+    rl_st32(m, at, 7); /* any CPU write, so the sync runs (page 0) */
+    CHECK(nvn_mirror_sync(&r, true) && nvn_vk_flush(&r));
+    nvn_mirror_stats(&up1, &down1, &syncs1, &read1, &marked1);
+    CHECK(up1 - up0 <= 16 * hp);
+    CHECK(!nvn_track_page_dirty(p20));
+    /* a CPU write to the landed page faults into the tracker and the device gets it */
+    CHECK(!t_write(p20 + 0x40, 0x5a).faulted);
+    CHECK(nvn_track_page_dirty(p20));
+    CHECK(run_copy(&r, gpu + 20 * hp + 0x40, gpu + 9 * hp, 1));
+    CHECK_EQ(m[at + 9 * hp], 0x5bu);
+    rl_settings_set("nvn.memory", "auto");
+}
+
 TEST(nvn_mirror_copies_only_written_pages_across_an_unrelated_map_change)
 {
     rl_ctx *c = t_boot(NULL);
