@@ -137,8 +137,8 @@ typedef struct rl_excl {
     uint64_t hi;
     /** @brief Access size in bytes (1, 2, 4, 8, 16); 0 when the monitor is open. */
     uint32_t size;
-    /** @brief Reserved, zero. */
-    uint32_t reserved;
+    /** @brief The generation of the marked address's slot in rl_excl_gen when the monitor was marked. */
+    uint32_t gen;
 } rl_excl;
 
 /**
@@ -282,8 +282,53 @@ static inline uint64_t rl_ldapr(const uint8_t *mem, uint64_t a, unsigned size)
     }
 }
 
+/** @brief Number of generation counters; an address maps to one by its 16-byte granule. */
+#define RL_EXCL_GENS 65536u
+
+/**
+ * @brief Generation counters of the exclusive monitors, one per hashed 16-byte granule. A successful exclusive
+ * store bumps its counter, so a store-exclusive fails when another exclusive store succeeded on the granule
+ * since the load-exclusive, as the architecture's global monitor does, even if the value has returned to what
+ * the load saw (the ABA case a value compare alone passes). Plain stores do not bump it.
+ */
+RL_RUNTIME_API extern uint32_t rl_excl_gen[RL_EXCL_GENS];
+
+/** @brief The generation counter of the granule holding guest address a. */
+static inline uint32_t *rl_excl_slot(uint64_t a) { return &rl_excl_gen[(a >> 4) & (RL_EXCL_GENS - 1u)]; }
+
+/**
+ * @brief Marks a write to the granule of guest address a that a pending load-exclusive must see: the counter
+ * moves to another value. The increment is a load and a store, not a locked add: two writers at once can lose
+ * one step, never leave the old value, and the architecture lets a store-exclusive fail for more reasons than
+ * a write (a hash collision of two granules is one).
+ */
+static inline void rl_excl_bump(uint64_t a)
+{
+#ifndef RL_EXCL_VALUE_ONLY
+    uint32_t *g = rl_excl_slot(a);
+    __atomic_store_n(g, __atomic_load_n(g, __ATOMIC_RELAXED) + 1u, __ATOMIC_RELEASE);
+#else
+    (void)a;
+#endif
+}
+
+/**
+ * @brief The generation a load-exclusive records, or the constant 0 when the build compares values only
+ * (`-DRL_EXCL_VALUE_ONLY`: the cheaper monitor of earlier versions, which a store-exclusive passes when the
+ * value is back to what the load saw, an ABA the hardware fails; for a guest that is known not to need it).
+ */
+static inline uint32_t rl_excl_gen_of(uint64_t a)
+{
+#ifndef RL_EXCL_VALUE_ONLY
+    return __atomic_load_n(rl_excl_slot(a), __ATOMIC_SEQ_CST);
+#else
+    (void)a;
+    return 0;
+#endif
+}
+
 /** @brief STLR/STLRB/STLRH: sequentially consistent store of size bytes (1, 2, 4, 8) at a naturally aligned address. */
-static inline void rl_stlr(uint8_t *mem, uint64_t a, unsigned size, uint64_t v)
+static inline void rl_stlr_raw_(uint8_t *mem, uint64_t a, unsigned size, uint64_t v)
 {
     void *p = mem + a;
     switch (size) {
@@ -292,6 +337,13 @@ static inline void rl_stlr(uint8_t *mem, uint64_t a, unsigned size, uint64_t v)
     case 4: __atomic_store_n((uint32_t *)p, (uint32_t)v, __ATOMIC_SEQ_CST); break;
     default: __atomic_store_n((uint64_t *)p, v, __ATOMIC_SEQ_CST); break;
     }
+}
+
+/** @brief STLR/STLRB/STLRH: the release store, then a write mark for exclusive monitors (an unlock that puts back the value a load-exclusive saw). */
+static inline void rl_stlr(uint8_t *mem, uint64_t a, unsigned size, uint64_t v)
+{
+    rl_stlr_raw_(mem, a, size, v);
+    rl_excl_bump(a);
 }
 
 /** @brief DMB or DSB with a full (ISH, OSH, NSH, SY) domain and both access types. */
@@ -319,6 +371,7 @@ static inline uint64_t rl_ldx(rl_excl *m, const uint8_t *mem, uint64_t a, unsign
     const void *p = mem + a;
     int o = ord ? __ATOMIC_SEQ_CST : __ATOMIC_RELAXED;
     uint64_t v;
+    m->gen = rl_excl_gen_of(a);
     switch (size) {
     case 1: v = __atomic_load_n((const uint8_t *)p, o); break;
     case 2: v = __atomic_load_n((const uint16_t *)p, o); break;
@@ -340,14 +393,18 @@ static inline uint32_t rl_stx(rl_excl *m, uint8_t *mem, uint64_t a, unsigned siz
     uint32_t held = m->size == size && m->addr == a;
     uint64_t e = m->lo;
     m->size = 0;
-    if (!held)
+    if (!held || rl_excl_gen_of(a) != m->gen)
         return 1;
+    int ok;
     switch (size) {
-    case 1: { uint8_t x = (uint8_t)e; return !__atomic_compare_exchange_n((uint8_t *)p, &x, (uint8_t)v, 0, o, __ATOMIC_RELAXED); }
-    case 2: { uint16_t x = (uint16_t)e; return !__atomic_compare_exchange_n((uint16_t *)p, &x, (uint16_t)v, 0, o, __ATOMIC_RELAXED); }
-    case 4: { uint32_t x = (uint32_t)e; return !__atomic_compare_exchange_n((uint32_t *)p, &x, (uint32_t)v, 0, o, __ATOMIC_RELAXED); }
-    default: return !__atomic_compare_exchange_n((uint64_t *)p, &e, v, 0, o, __ATOMIC_RELAXED);
+    case 1: { uint8_t x = (uint8_t)e; ok = __atomic_compare_exchange_n((uint8_t *)p, &x, (uint8_t)v, 0, o, __ATOMIC_RELAXED); break; }
+    case 2: { uint16_t x = (uint16_t)e; ok = __atomic_compare_exchange_n((uint16_t *)p, &x, (uint16_t)v, 0, o, __ATOMIC_RELAXED); break; }
+    case 4: { uint32_t x = (uint32_t)e; ok = __atomic_compare_exchange_n((uint32_t *)p, &x, (uint32_t)v, 0, o, __ATOMIC_RELAXED); break; }
+    default: ok = __atomic_compare_exchange_n((uint64_t *)p, &e, v, 0, o, __ATOMIC_RELAXED); break;
     }
+    if (ok)
+        rl_excl_bump(a);
+    return !ok;
 }
 
 /** @brief LDXP/LDAXP with 64-bit registers: loads both halves, marks a 16-byte reservation, returns the low half and stores the high half in *hi. */
@@ -355,6 +412,7 @@ static inline uint64_t rl_ldxp64(rl_excl *m, const uint8_t *mem, uint64_t a, uin
 {
     const uint64_t *p = (const uint64_t *)(const void *)(mem + a);
     int o = ord ? __ATOMIC_SEQ_CST : __ATOMIC_RELAXED;
+    m->gen = rl_excl_gen_of(a);
     uint64_t lo = __atomic_load_n(p, o);
     uint64_t h = __atomic_load_n(p + 1, __ATOMIC_RELAXED);
     m->addr = a;
@@ -373,9 +431,12 @@ static inline uint32_t rl_stxp64(rl_excl *m, uint8_t *mem, uint64_t a, uint64_t 
     uint32_t held = m->size == 16 && m->addr == a;
     rl_u128 e = ((rl_u128)m->hi << 64) | m->lo;
     m->size = 0;
-    if (!held)
+    if (!held || rl_excl_gen_of(a) != m->gen)
         return 1;
-    return !__atomic_compare_exchange_n(p, &e, ((rl_u128)hi << 64) | lo, 0, o, __ATOMIC_RELAXED);
+    int ok = __atomic_compare_exchange_n(p, &e, ((rl_u128)hi << 64) | lo, 0, o, __ATOMIC_RELAXED);
+    if (ok)
+        rl_excl_bump(a);
+    return !ok;
 }
 
 /** @brief LDXP/LDAXP with 32-bit registers is rl_ldx with size 8 (lanes split by the caller); STXP 32-bit is rl_stx with size 8. */
@@ -444,7 +505,7 @@ RL_ATOMIC_SIZED_(64, uint64_t, int64_t)
 #undef RL_ATOMIC_SIZED_
 
 /** @brief LD<op> and SWP (size 1, 2, 4, 8; op RL_AT_*): atomic read-modify-write at guest address a. Returns the old value, zero-extended. */
-static inline uint64_t rl_atomic(uint8_t *mem, uint64_t a, unsigned size, int op, uint64_t v, int ord)
+static inline uint64_t rl_atomic_raw_(uint8_t *mem, uint64_t a, unsigned size, int op, uint64_t v, int ord)
 {
     void *p = mem + a;
     int o = ord ? __ATOMIC_SEQ_CST : __ATOMIC_RELAXED;
@@ -454,6 +515,13 @@ static inline uint64_t rl_atomic(uint8_t *mem, uint64_t a, unsigned size, int op
     case 4: return rl_atomic_32_((uint32_t *)p, op, (uint32_t)v, o);
     default: return rl_atomic_64_((uint64_t *)p, op, v, o);
     }
+}
+
+static inline uint64_t rl_atomic(uint8_t *mem, uint64_t a, unsigned size, int op, uint64_t v, int ord)
+{
+    uint64_t old = rl_atomic_raw_(mem, a, size, op, v, ord);
+    rl_excl_bump(a);
+    return old;
 }
 
 /** @brief A first guess of a 16-byte value for a CAS loop: two 8-byte loads; a torn pair only makes the first CAS fail and return the real value. */
@@ -466,7 +534,7 @@ static inline rl_u128 rl_load128_(const rl_u128 *p)
 }
 
 /** @brief LDCLRP, LDSETP and SWPP (op RL_AT_CLR, RL_AT_SET, RL_AT_SWP; RL_AT_ADD and RL_AT_EOR also work): 16-byte atomic read-modify-write at guest address a, a CAS loop. Returns the old value. Needs -mcx16 on x86-64. */
-static inline rl_u128 rl_atomic128(uint8_t *mem, uint64_t a, int op, rl_u128 v, int ord)
+static inline rl_u128 rl_atomic128_raw_(uint8_t *mem, uint64_t a, int op, rl_u128 v, int ord)
 {
     rl_u128 *p = (rl_u128 *)(void *)(mem + a);
     int o = ord ? __ATOMIC_SEQ_CST : __ATOMIC_RELAXED;
@@ -482,8 +550,15 @@ static inline rl_u128 rl_atomic128(uint8_t *mem, uint64_t a, int op, rl_u128 v, 
     }
 }
 
+static inline rl_u128 rl_atomic128(uint8_t *mem, uint64_t a, int op, rl_u128 v, int ord)
+{
+    rl_u128 old = rl_atomic128_raw_(mem, a, op, v, ord);
+    rl_excl_bump(a);
+    return old;
+}
+
 /** @brief CAS, CASA, CASL, CASAL (size 1, 2, 4, 8; CASP with 32-bit registers is size 8): store v if memory holds expected. Returns the old value, zero-extended; a failed compare stores nothing. */
-static inline uint64_t rl_cas(uint8_t *mem, uint64_t a, unsigned size, uint64_t expected, uint64_t v, int ord)
+static inline uint64_t rl_cas_raw_(uint8_t *mem, uint64_t a, unsigned size, uint64_t expected, uint64_t v, int ord)
 {
     void *p = mem + a;
     int o = ord ? __ATOMIC_SEQ_CST : __ATOMIC_RELAXED;
@@ -495,13 +570,27 @@ static inline uint64_t rl_cas(uint8_t *mem, uint64_t a, unsigned size, uint64_t 
     }
 }
 
+static inline uint64_t rl_cas(uint8_t *mem, uint64_t a, unsigned size, uint64_t expected, uint64_t v, int ord)
+{
+    uint64_t old = rl_cas_raw_(mem, a, size, expected, v, ord);
+    rl_excl_bump(a);
+    return old;
+}
+
 /** @brief CASP with 64-bit registers: 16-byte compare-and-swap (low register in bits 63:0). Returns the old value. Needs -mcx16 on x86-64. */
-static inline rl_u128 rl_cas128(uint8_t *mem, uint64_t a, rl_u128 expected, rl_u128 v, int ord)
+static inline rl_u128 rl_cas128_raw_(uint8_t *mem, uint64_t a, rl_u128 expected, rl_u128 v, int ord)
 {
     rl_u128 *p = (rl_u128 *)(void *)(mem + a);
     int o = ord ? __ATOMIC_SEQ_CST : __ATOMIC_RELAXED;
     __atomic_compare_exchange_n(p, &expected, v, 0, o, o);
     return expected;
+}
+
+static inline rl_u128 rl_cas128(uint8_t *mem, uint64_t a, rl_u128 expected, rl_u128 v, int ord)
+{
+    rl_u128 old = rl_cas128_raw_(mem, a, expected, v, ord);
+    rl_excl_bump(a);
+    return old;
 }
 
 /** @brief Dispatch miss handler. Reads the target from c->pc. Has the lifted signature so a miss is a call in place. */
