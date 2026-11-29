@@ -297,7 +297,8 @@ fn lift_function(
             (_, Some(now)) if filler => (Some((l, now)), 1),
             _ => (None, 0),
         };
-        if run.1 > FILLER_RUN {
+        // The entry stays: its label is where the function starts.
+        if run.1 > FILLER_RUN && l != f.entry {
             if byte == Some(0x00) {
                 sleds.insert((unit_key(l), l.addr));
             } else {
@@ -1218,6 +1219,44 @@ mod tests {
         let first = first.split("L_151: {").next().expect("ends");
         assert!(first.contains("c->f = (c->f & ~(1u << 5))"), "{first}");
         assert!(first.contains("c->f = (c->f & ~(1u << 6))"), "{first}");
+    }
+
+    #[test]
+    fn a_function_entered_deep_inside_a_nop_run_lifts_its_entry() {
+        let mut r = rom();
+        for b in &mut r[0x150..0x170] {
+            *b = 0;
+        }
+        r[0x170] = 0xC9;
+        // The body holds the whole run, as when several entries share it, and the entry is past FILLER_RUN of it.
+        let entry = Loc {
+            bank: 0,
+            addr: 0x15C,
+        };
+        let body: BTreeMap<Loc, u8> = (0x150..=0x170)
+            .map(|addr| (Loc { bank: 0, addr }, 1))
+            .collect();
+        let f = relift_gb_analyze::Function {
+            entry,
+            origin: relift_gb_analyze::Origin::Root,
+            body,
+            bytes: 0x21,
+            switches_bank: false,
+            trampoline: None,
+        };
+        let mut lifted = Lifted::default();
+        let l = lift_function(
+            &Gb::new(),
+            &r,
+            &f,
+            &mut lifted,
+            &mut BTreeMap::new(),
+            &mut BTreeSet::new(),
+        );
+        assert!(
+            l.blocks.iter().any(|(pc, ..)| *pc == 0x15C),
+            "entry not lifted"
+        );
     }
 
     #[test]
