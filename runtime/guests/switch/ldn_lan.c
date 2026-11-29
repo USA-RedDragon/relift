@@ -472,6 +472,9 @@ static void turn(lan *l)
                 break;
             from_member fm = { l, m };
             if (got <= 0 || !rl_ldn_lan_feed(&m->rd, buf, (size_t)got, on_member_packet, &fm)) {
+                rl_log(RL_LOG_INFO, "ldn", "station %u.%u.%u.%u (node %d) dropped: %s", m->ip >> 24, m->ip >> 16 & 255,
+                       m->ip >> 8 & 255, m->ip & 255, m->node,
+                       got == 0 ? "it closed the link" : got < 0 ? "the link failed" : "a bad packet");
                 drop_member(l, m);
                 break;
             }
@@ -482,6 +485,8 @@ static void turn(lan *l)
         if (got == RL_NET_AGAIN)
             break;
         if (got <= 0 || !rl_ldn_lan_feed(&l->client_rd, buf, (size_t)got, on_client_packet, l)) {
+            rl_log(RL_LOG_INFO, "ldn", "the host's link ended: %s",
+                   got == 0 ? "the host closed it" : got < 0 ? "it failed" : "a bad packet");
             rl_net_close(l->client);
             l->client = NULL;
             bool was = l->synced;

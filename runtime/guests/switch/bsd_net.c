@@ -17,6 +17,7 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define MAX_FDS 1024
 #define MAX_BACKLOG 128
@@ -93,6 +94,9 @@ struct sock {
     uint32_t host_failed_for;
     /** @brief SO_ERROR: why a connection through host failed. */
     int32_t so_error;
+    /** @brief Traffic through host since the last traffic line: datagrams (or stream writes and reads), bytes, last peers. */
+    uint64_t tx_n, tx_b, rx_n, rx_b;
+    bsd_addr tx_to, rx_from;
 };
 
 struct bsd_net {
@@ -101,6 +105,8 @@ struct bsd_net {
     uint16_t next_port;
     /** @brief Where pump reads from host sockets, allocated at the first host socket. */
     uint8_t *rx;
+    /** @brief When the last traffic lines were logged (monotonic ms). */
+    uint64_t traffic_ms;
 };
 
 void bsd_addr_pack(uint8_t out[16], bsd_addr a)
@@ -320,6 +326,50 @@ static void host_sync(sock *s, const route *r)
     }
 }
 
+/** @brief Counts traffic of s through its host socket: sent when out, else received. Lock held. */
+static void count(sock *s, bool out, size_t bytes, bsd_addr peer)
+{
+    if (out) {
+        s->tx_n++;
+        s->tx_b += bytes;
+        s->tx_to = peer;
+    } else {
+        s->rx_n++;
+        s->rx_b += bytes;
+        s->rx_from = peer;
+    }
+}
+
+#define IP4(a) (a) >> 24, (a) >> 16 & 255, (a) >> 8 & 255, (a) & 255
+
+/**
+ * @brief Once a second at the debug log level (RELIFT_LOG=debug), logs every socket's traffic with the local network since the last time (one line per
+ * socket that had any), so a log shows that and with whom the game talks. Lock held.
+ */
+static void traffic_report(bsd_net *n)
+{
+    if (rl_cfg()->log_level > RL_LOG_DEBUG)
+        return;
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    uint64_t now = (uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u;
+    if (now < n->traffic_ms + 1000)
+        return;
+    n->traffic_ms = now;
+    for (int i = 0; i < MAX_FDS; i++) {
+        sock *s = n->fds[i];
+        if (!s || (!s->tx_n && !s->rx_n))
+            continue;
+        rl_log(RL_LOG_DEBUG, "bsd",
+               "traffic fd %d %s port %u: sent %llu (%llu bytes, last to %u.%u.%u.%u:%u), received %llu (%llu bytes, "
+               "last from %u.%u.%u.%u:%u)",
+               i, s->type == SOCK_DGRAM ? "udp" : "tcp", s->local.port, (unsigned long long)s->tx_n,
+               (unsigned long long)s->tx_b, IP4(s->tx_to.ip), s->tx_to.port, (unsigned long long)s->rx_n,
+               (unsigned long long)s->rx_b, IP4(s->rx_from.ip), s->rx_from.port);
+        s->tx_n = s->tx_b = s->rx_n = s->rx_b = 0;
+    }
+}
+
 /** @brief Moves what a socket's host socket has (datagrams, connections, stream bytes) into its in-process state. Lock held. */
 static void pump(bsd_net *n, sock *s)
 {
@@ -344,6 +394,7 @@ static void pump(bsd_net *n, sock *s)
                 break;
             memcpy(copy, buf, (size_t)got);
             s->dgrams[s->ndgrams++] = (msg){ { ip, port }, (size_t)got, copy };
+            count(s, false, (size_t)got, (bsd_addr){ ip, port });
         }
     } else if (s->listening) {
         uint32_t ip;
@@ -394,8 +445,10 @@ static void pump(bsd_net *n, sock *s)
             s->buf = nb;
             memcpy(s->buf + s->len, buf, (size_t)got);
             s->len += (size_t)got;
+            count(s, false, (size_t)got, s->remote);
         }
     }
+    traffic_report(n);
 }
 
 static int32_t lookup_opt(sock *s, uint32_t level, uint32_t name)
@@ -736,6 +789,8 @@ static int32_t dgram_send(bsd_net *n, sock *s, const void *data, size_t len, bsd
         uint32_t to = dest.ip == 0xffffffffu ? (r.ip | ~r.mask) : dest.ip;
         if (rl_net_sendto(s->host, data, len, to, dest.port) == RL_NET_FAILED)
             return fail(err, BSD_ENETUNREACH);
+        count(s, true, len, (bsd_addr){ to, dest.port });
+        traffic_report(n);
         if (is_broadcast(&r, dest.ip))
             loop_broadcast(n, s, &r, data, len, dest.port);
         return (int32_t)len;
@@ -775,8 +830,10 @@ static int32_t host_send(bsd_net *n, int32_t fd, const void *data, size_t len, i
                 return sent ? (int32_t)sent : -1;
             }
             long w = rl_net_send(s->host, (const uint8_t *)data + sent, len - sent);
-            if (w > 0)
+            if (w > 0) {
                 sent += (size_t)w;
+                count(s, true, (size_t)w, s->remote);
+            }
             if (sent == len)
                 return (int32_t)sent;
             if (w == RL_NET_FAILED) {
