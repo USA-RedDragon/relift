@@ -4706,6 +4706,97 @@ static uint32_t depth_of(const nvn_tex_desc *d, uint32_t l)
     return d->depth >> l ? d->depth >> l : 1;
 }
 
+/** @brief The texture fill counts since the start (nvn_vk_tx_counts), added to atomically. */
+static nvn_vk_tx tx_total;
+
+/** @brief Why upload fills an image (nvn_vk_tx): the field it counts in, and the cause its trace note names. */
+typedef enum tx_cause { TX_FIRST, TX_GENERATION, TX_CONTENT, TX_ALIAS, TX_BUFFER } tx_cause;
+
+static const char *const tx_cause_name[] = { "first use", "generation", "content", "alias", "buffer" };
+
+static void tx_count(tx_cause cause)
+{
+    uint64_t *f = cause == TX_FIRST        ? &tx_total.first
+                  : cause == TX_GENERATION ? &tx_total.generation
+                  : cause == TX_CONTENT    ? &tx_total.content
+                  : cause == TX_ALIAS      ? &tx_total.alias
+                                           : &tx_total.buffer;
+    __atomic_fetch_add(f, 1, __ATOMIC_RELAXED);
+}
+
+void nvn_vk_tx_counts(nvn_vk_tx *out)
+{
+    out->watch = __atomic_load_n(&tx_total.watch, __ATOMIC_RELAXED);
+    out->generation = __atomic_load_n(&tx_total.generation, __ATOMIC_RELAXED);
+    out->content = __atomic_load_n(&tx_total.content, __ATOMIC_RELAXED);
+    out->alias = __atomic_load_n(&tx_total.alias, __ATOMIC_RELAXED);
+    out->first = __atomic_load_n(&tx_total.first, __ATOMIC_RELAXED);
+    out->buffer = __atomic_load_n(&tx_total.buffer, __ATOMIC_RELAXED);
+    out->astc = __atomic_load_n(&tx_total.astc, __ATOMIC_RELAXED);
+    out->astc_bytes = __atomic_load_n(&tx_total.astc_bytes, __ATOMIC_RELAXED);
+}
+
+/** @brief Logs the per-present texture fill line by cause, over the counts since the last call. */
+static void tx_report(double frames)
+{
+    static nvn_vk_tx last;
+    nvn_vk_tx now;
+    nvn_vk_tx_counts(&now);
+    if (frames > 0)
+        rl_log(RL_LOG_INFO, "nvn",
+               "texture refreshes per present by cause: watch %.1f, generation %.1f, content %.1f, alias %.1f, first use "
+               "%.1f, buffer %.1f; ASTC decodes %.1f (%.0f KiB)",
+               (double)(now.watch - last.watch) / frames, (double)(now.generation - last.generation) / frames,
+               (double)(now.content - last.content) / frames, (double)(now.alias - last.alias) / frames,
+               (double)(now.first - last.first) / frames, (double)(now.buffer - last.buffer) / frames,
+               (double)(now.astc - last.astc) / frames, (double)(now.astc_bytes - last.astc_bytes) / 1024 / frames);
+    last = now;
+}
+
+/**
+ * @brief The storages and layouts host images were made over (a key of each, open addressing, 0 empty): an image made
+ * over one again counts as generation, not first use. Under the NVN lock, as image making is.
+ */
+static struct {
+    uint64_t *keys;
+    uint64_t cap, n;
+} tx_seen;
+
+/** @brief Whether an image over d's layout at storage was made before; notes it as made. */
+static bool tx_seen_before(uint64_t storage, const nvn_tex_desc *d)
+{
+    uint64_t k = storage * 0x9E3779B97F4A7C15ull;
+    k ^= ((uint64_t)d->format << 48 | (uint64_t)d->target << 40 | (uint64_t)d->levels << 32 | d->width) * 0xC2B2AE3D27D4EB4Full;
+    k ^= ((uint64_t)d->height << 32 | (uint64_t)d->depth << 16 | (uint64_t)d->samples << 8 | (d->flags & 0xff)) *
+         0x165667B19E3779F9ull;
+    k = k ? k : 1;
+    if (2 * (tx_seen.n + 1) > tx_seen.cap) {
+        uint64_t cap = tx_seen.cap ? 2 * tx_seen.cap : 4096;
+        uint64_t *keys = calloc(cap, sizeof *keys);
+        if (!keys)
+            return false;
+        for (uint64_t i = 0; i < tx_seen.cap; i++)
+            if (tx_seen.keys[i]) {
+                uint64_t j = (tx_seen.keys[i] >> 17) & (cap - 1);
+                while (keys[j])
+                    j = (j + 1) & (cap - 1);
+                keys[j] = tx_seen.keys[i];
+            }
+        free(tx_seen.keys);
+        tx_seen.keys = keys;
+        tx_seen.cap = cap;
+    }
+    uint64_t j = (k >> 17) & (tx_seen.cap - 1);
+    while (tx_seen.keys[j]) {
+        if (tx_seen.keys[j] == k)
+            return true;
+        j = (j + 1) & (tx_seen.cap - 1);
+    }
+    tx_seen.keys[j] = k;
+    tx_seen.n++;
+    return false;
+}
+
 /** @brief Fills v from the guest bytes of its storage, every level of every layer. */
 /** @brief For an ASTC format: 1 when it is the sRGB variant, 0 when UNORM; -1 for any other format. */
 static int astc_srgb(uint32_t format)
@@ -4734,6 +4825,10 @@ static bool upload_decoded(replay *r, const vimg *v, uint32_t level, uint32_t la
     bool ok = nvn_tex_copy(d, r->mem + v->storage, level, layer, rg, blocks, false);
     for (uint32_t z = 0; ok && z < depth; z++)
         nvn_astc_image(bw, bh, astc_srgb(d->format) == 1, w, h, blocks + z * (block_bytes / depth), out + (uint64_t)z * w * h * 4);
+    if (ok) {
+        __atomic_fetch_add(&tx_total.astc, 1, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&tx_total.astc_bytes, (uint64_t)w * h * 4 * depth, __ATOMIC_RELAXED);
+    }
     free(blocks);
     return ok;
 }
@@ -4843,11 +4938,13 @@ static void nvn_vk_upimg_report(double frames)
     memset(upimg, 0, sizeof upimg);
 }
 
-static bool upload(replay *r, vimg *v)
+/** @brief Fills v from its guest bytes for cause (counted by it, named in the upload trace note). */
+static bool upload(replay *r, vimg *v, tx_cause cause)
 {
     upimg_note(v, __builtin_return_address(0));
     image_watch(v, "upload from guest bytes", NULL);
     __atomic_fetch_add(&uploads_total, 1, __ATOMIC_RELAXED);
+    tx_count(cause);
     int64_t t0 = now_ns();
     if (g_recording && !open_pass.open)
         nvn_gpuprof_mark_kinds();
@@ -4860,10 +4957,10 @@ static bool upload(replay *r, vimg *v)
     ppc.upload_bytes += v->d.size;
     rl_gpumem_count(RL_GPUMEM_UPLOAD_BYTES, v->d.size);
     if (ok && nvn_flash_on()) {
-        nvn_trace_note("upload", "\"storage\":\"0x%llx\",\"format\":%u,\"width\":%u,\"height\":%u,\"size\":%llu,\"hash\":\"%016llx\",\"path\":\"%s\",\"alias\":%d,\"written\":%llu",
+        nvn_trace_note("upload", "\"storage\":\"0x%llx\",\"format\":%u,\"width\":%u,\"height\":%u,\"size\":%llu,\"hash\":\"%016llx\",\"path\":\"%s\",\"alias\":%d,\"written\":%llu,\"cause\":\"%s\"",
                        (unsigned long long)v->storage, v->d.format, v->d.width, v->d.height,
                        (unsigned long long)v->d.size, (unsigned long long)bytes_hash(r->mem + v->storage, v->d.size),
-                       move_path, (int)moving_for_alias, (unsigned long long)v->written);
+                       move_path, (int)moving_for_alias, (unsigned long long)v->written, tx_cause_name[cause]);
         nvn_flash_wrote(v, 0, 0);
         nvn_flash_thumbs(r, "upload");
     }
@@ -5727,7 +5824,7 @@ static bool one_upload(void) { return nvn_flag("RELIFT_NVN_ALIAS_ONE_UPLOAD", &o
 static bool alias_fill(replay *r, vimg *v, const vimg *src)
 {
     moving_for_alias = true;
-    bool ok = upload(r, v);
+    bool ok = upload(r, v, TX_ALIAS);
     moving_for_alias = false;
     if (!ok)
         nvn_vk_stop(r,
@@ -5820,7 +5917,7 @@ static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
         } else {
             alias_pair_count(src, v);
             moving_for_alias = true;
-            bool moved = write_back(r, src) && (once || upload(r, v));
+            bool moved = write_back(r, src) && (once || upload(r, v, TX_ALIAS));
             moving_for_alias = false;
             if (moved && once)
                 unfilled = src;
@@ -6257,7 +6354,8 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
     v->hash = bytes_hash(r->mem + storage, d->size);
     v->edge_hash = edge_hash(r, v);
     why = "its upload failed";
-    if ((!depth || samples != VK_SAMPLE_COUNT_1_BIT) && !upload(r, v)) {
+    if ((!depth || samples != VK_SAMPLE_COUNT_1_BIT) &&
+        !upload(r, v, tx_seen_before(storage, d) ? TX_GENERATION : TX_FIRST)) {
         if (samples != VK_SAMPLE_COUNT_1_BIT)
             why = ms_why;
         goto fail;
@@ -6405,7 +6503,7 @@ bool nvn_vk_refresh(replay *r, vimg *v)
     if (!nvn_vk_reading_guest(v->storage, v->d.size))
         return false;
     if (v->d.target == NVN_TARGET_BUFFER)
-        return upload(r, v);
+        return upload(r, v, TX_BUFFER);
     v->hash_frame = g.presents + 1;
     hash_stat[3]++;
     uint64_t hp = hos.vm.host_page ? hos.vm.host_page : 4096, end = v->storage + v->d.size;
@@ -6420,7 +6518,7 @@ bool nvn_vk_refresh(replay *r, vimg *v)
     if (gpu_refill_on() && covers && gpu_moves() && !nvn_watch_cpu_changed(&v->watch) && nvn_untile_can(v)) {
         watch_storage(v);
         v->hash_unknown = true;
-        return upload(r, v);
+        return upload(r, v, TX_CONTENT);
     }
     bool inner = !v->watch.on || (hi > lo && nvn_watch_changed_in(&v->watch, lo, hi - lo));
     watch_storage(v);
@@ -6428,11 +6526,13 @@ bool nvn_vk_refresh(replay *r, vimg *v)
     if (!inner && e == v->edge_hash)
         return true;
     v->edge_hash = e;
-    if (!nvn_vk_bytes_changed(v, r->mem + v->storage))
+    if (!nvn_vk_bytes_changed(v, r->mem + v->storage)) {
+        __atomic_fetch_add(&tx_total.watch, 1, __ATOMIC_RELAXED);
         return true;
+    }
     if (gpu_moves() && v->watch.on && nvn_untile_can(v))
-        return upload(r, v);
-    return v->aspect != VK_IMAGE_ASPECT_COLOR_BIT || upload(r, v);
+        return upload(r, v, TX_CONTENT);
+    return v->aspect != VK_IMAGE_ASPECT_COLOR_BIT || upload(r, v, TX_CONTENT);
 }
 
 VkImageView nvn_vk_storage_view(const vimg *v, VkImageViewType t, VkFormat f, uint32_t level, uint32_t layer,
@@ -10047,6 +10147,7 @@ static void present_rate(uint64_t total)
            (unsigned long long)total, (double)(total - last_total) * 1e9 / (double)(now - last_ns),
            (double)(now - last_ns) / 1e9, (unsigned long long)starts, (unsigned long long)faults,
            (unsigned long long)rl_input_host_events(RL_INPUT_HOST_KINDS));
+    tx_report(frames);
 #if defined(__GLIBC__)
     {
         struct mallinfo2 mi = mallinfo2();
