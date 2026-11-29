@@ -242,6 +242,9 @@ static void *custom_gipa(void)
 
 void *rl_hostlib_vulkan_gipa(void)
 {
+    /* Before any instance: a game links the loader (RL_VULKAN_LINKED) and never opens it here, and the driver reads
+     * these variables when the instance loads it. */
+    rl_driver_cache_setup();
     void *custom = custom_gipa();
     if (custom) {
         tell_loaded();

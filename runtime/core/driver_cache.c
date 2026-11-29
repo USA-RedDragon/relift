@@ -80,15 +80,22 @@ int rl_driver_cache_apply(const char *base, const char *stamp)
     return set;
 }
 
+/** @brief Set once rl_driver_cache_setup has run (rl_driver_cache_rearm clears it for a test). */
+static int g_done;
+
+void rl_driver_cache_rearm(void) { __atomic_store_n(&g_done, 0, __ATOMIC_RELEASE); }
+
 void rl_driver_cache_setup(void)
 {
-    static int done;
-    if (__atomic_exchange_n(&done, 1, __ATOMIC_ACQ_REL))
+    if (__atomic_exchange_n(&g_done, 1, __ATOMIC_ACQ_REL))
         return;
     char base[1024];
     const char *app = rl_settings_app();
-    if (!app || !rl_settings_user_dir(base, sizeof base, app))
+    if (!app || !rl_settings_user_dir(base, sizeof base, app)) {
+        rl_log(RL_LOG_WARN, "core", "driver shader cache: no settings folder for this program yet; the driver's default "
+                                    "cache is used");
         return;
+    }
     size_t l = strlen(base);
     snprintf(base + l, sizeof base - l, "/driver-cache");
     rl_driver_cache_apply(base, g_stamp);
@@ -104,4 +111,6 @@ int rl_driver_cache_apply(const char *base, const char *stamp)
 }
 
 void rl_driver_cache_setup(void) {}
+
+void rl_driver_cache_rearm(void) {}
 #endif
