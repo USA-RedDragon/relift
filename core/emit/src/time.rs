@@ -254,6 +254,7 @@ pub(crate) fn emit(
                 1 | 2 | 4 | 8 | 16 => format!("rl_st{}(mem, a_, d_);", 8 * n),
                 _ => format!("memcpy(mem + a_, &d_, {n});"),
             };
+            let plain = format!("RL_E_WATCH(a_, {n}); {plain}");
             let mut s = format!(
                 "({{ uint64_t a_ = (uint64_t){}; {t} v_ = {v}; {t} d_ = ({t})({d}); (void)v_; (void)d_;",
                 val(*addr)

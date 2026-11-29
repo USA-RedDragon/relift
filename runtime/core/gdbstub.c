@@ -93,7 +93,10 @@ typedef struct pc_break {
 
 /** @brief A write watchpoint over guest bytes [addr, addr + len): their host pages are kept read-only. */
 typedef struct watchpoint {
+    /** @brief The range's address as the guest's stores report it (the debugger's address when rl_gdb_guest.watch_addr is NULL). */
     uint64_t addr, len;
+    /** @brief The address the debugger named, for the stop reply. */
+    uint64_t dbg;
     bool on;
 } watchpoint;
 
@@ -199,16 +202,32 @@ static _Thread_local uint64_t t_bp_last;
 /** @brief The watched address this thread's last guest write hit, until the stop for it. */
 static _Thread_local uint64_t t_watch_addr;
 
+/**
+ * @brief Whether two guest pcs are one address: equal, or equal in their low 32 bits where each is a plain 32-bit
+ * address or its sign extension (a 32-bit MIPS program that gdb names as 0x8000040c and the lifted code as 0xffffffff8000040c).
+ */
+static bool pc_same(uint64_t a, uint64_t b)
+{
+    if (a == b)
+        return true;
+    uint64_t ah = a >> 32, bh = b >> 32;
+    return (ah == 0 || ah == 0xffffffffu) && (bh == 0 || bh == 0xffffffffu) && (uint32_t)a == (uint32_t)b;
+}
+
 void rl_gdb_watch_note(uint64_t addr, uint64_t len)
 {
     bool hit = false;
+    uint64_t dbg = addr;
     pthread_mutex_lock(&G.lock);
     for (int i = 0; i < MAX_WATCHES && !hit; i++)
-        hit = G.wp[i].on && addr < G.wp[i].addr + G.wp[i].len && G.wp[i].addr < addr + len;
+        if (G.wp[i].on && addr < G.wp[i].addr + G.wp[i].len && G.wp[i].addr < addr + len) {
+            hit = true;
+            dbg = G.wp[i].dbg;
+        }
     pthread_mutex_unlock(&G.lock);
     if (!hit)
         return;
-    t_watch_addr = addr;
+    t_watch_addr = dbg;
     __atomic_fetch_or(&rl_gdb_bp_armed, ARMED_WATCH_HIT, __ATOMIC_RELEASE);
 }
 
@@ -227,7 +246,7 @@ void rl_gdb_bp_at(rl_ctx *c, uint64_t pc, int entry)
     bool hit = false;
     pthread_mutex_lock(&G.lock);
     for (int i = 0; i < MAX_BREAKS && !hit; i++)
-        hit = G.pcb[i].on && G.pcb[i].pc == pc;
+        hit = G.pcb[i].on && pc_same(G.pcb[i].pc, pc);
     pthread_mutex_unlock(&G.lock);
     t_bp_last = hit && !entry ? pc : 0;
     if (hit) {
@@ -713,7 +732,7 @@ static int break_set(uint64_t a, bool on)
         int free_pc = -1;
         pthread_mutex_lock(&G.lock);
         for (int i = 0; i < MAX_BREAKS; i++) {
-            if (G.pcb[i].on && G.pcb[i].pc == a) {
+            if (G.pcb[i].on && pc_same(G.pcb[i].pc, a)) {
                 G.pcb[i].on = on;
                 free_pc = -2;
                 break;
@@ -763,11 +782,14 @@ static int break_set(uint64_t a, bool on)
 /** @brief Z2 for a guest that reports its writes itself (rl_gdb_guest.bus_watch): keeps the list. 0 or an error number. */
 static int bus_watch_set(uint64_t a, uint64_t len, bool on)
 {
+    uint64_t bus = a;
+    if (G.guest->watch_addr && !G.guest->watch_addr(G.cur, a, &bus))
+        return 22;
     int err = 0, armed = 0;
     pthread_mutex_lock(&G.lock);
     int free_slot = -1;
     for (int i = 0; i < MAX_WATCHES; i++) {
-        if (G.wp[i].on && G.wp[i].addr == a && G.wp[i].len == len) {
+        if (G.wp[i].on && G.wp[i].dbg == a && G.wp[i].len == len) {
             G.wp[i].on = on;
             free_slot = -2;
             break;
@@ -776,7 +798,7 @@ static int bus_watch_set(uint64_t a, uint64_t len, bool on)
             free_slot = i;
     }
     if (on && free_slot >= 0 && len)
-        G.wp[free_slot] = (watchpoint){ a, len, true };
+        G.wp[free_slot] = (watchpoint){ bus, len, a, true };
     else if (on && free_slot != -2)
         err = len ? 28 : 22;
     for (int i = 0; i < MAX_WATCHES; i++)
@@ -823,7 +845,7 @@ static int watch_set(uint64_t a, uint64_t len, bool on)
         return 28;
     if (!len || !rl_vm_contains(G.guest->vm, a, len) || rl_vm_host_watch(G.guest->vm, lo, hi - lo, true) != 0)
         return 22;
-    G.wp[free_slot] = (watchpoint){ a, len, true };
+    G.wp[free_slot] = (watchpoint){ a, len, a, true };
     return 0;
 }
 
