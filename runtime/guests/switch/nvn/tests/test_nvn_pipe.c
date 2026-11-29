@@ -411,6 +411,13 @@ TEST(nvn_pipe_cache_is_read_back_and_discarded_on_a_changed_header_or_body)
     flip_byte(path, 200);
     nvn_pipe_init();
     CHECK_EQ(nvn_pipe_cache_bytes(), 0u);
+    flip_byte(path, 200);
+    nvn_pipe_init();
+    CHECK_EQ(nvn_pipe_cache_bytes(), written);
+    /* A torn file (cut short by a writer that died) is discarded, not read. */
+    CHECK_EQ(truncate(path, (off_t)(written / 2)), 0);
+    nvn_pipe_init();
+    CHECK_EQ(nvn_pipe_cache_bytes(), 0u);
     unsetenv("RELIFT_PIPELINE_CACHE");
     nvn_pipe_cache_uuid_for_test(NULL);
     remove(path);
