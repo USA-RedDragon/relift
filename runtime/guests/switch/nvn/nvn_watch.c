@@ -43,6 +43,8 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static bool g_ready, g_failed;
 /** @brief The calling thread is the layer's own (nvn_watch_internal): its faulting writes are not the guest CPU's. */
 static _Thread_local bool t_internal;
+/** @brief The stamp of the last fault by the guest CPU (nvn_watch_cpu_after answers no at once when it is not newer). */
+static uint64_t g_cpu_last;
 
 /**
  * @brief A write to a watched page opens the whole aligned group of GROUP_PAGES pages around it: every page of the
@@ -65,8 +67,10 @@ static bool fault_hook(const rl_fault *f)
         return false;
     uint32_t lo = i & ~(GROUP_PAGES - 1), hi = lo + GROUP_PAGES;
     uint64_t stamp = __atomic_add_fetch(&g_stamp, 1, __ATOMIC_ACQ_REL);
-    if (!t_internal)
+    if (!t_internal) {
         __atomic_store_n(&ck->cpu[i], stamp, __ATOMIC_RELEASE);
+        __atomic_store_n(&g_cpu_last, stamp, __ATOMIC_RELEASE);
+    }
     bool open[GROUP_PAGES];
     for (uint32_t k = lo; k < hi; k++) {
         open[k - lo] = k == i;
@@ -246,7 +250,7 @@ void nvn_watch_internal(bool on) { t_internal = on; }
 
 bool nvn_watch_cpu_after(uint64_t addr, uint64_t size, uint64_t since)
 {
-    if (!g_ready || !size || __atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE) <= since)
+    if (!g_ready || !size || __atomic_load_n(&g_cpu_last, __ATOMIC_ACQUIRE) <= since)
         return false;
     uint64_t hp = hos.vm.host_page, first = (addr + hp - 1) / hp, end = (addr + size) / hp;
     if (end > g_nchunks * CHUNK_PAGES)

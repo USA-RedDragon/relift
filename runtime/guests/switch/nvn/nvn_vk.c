@@ -4134,6 +4134,8 @@ static bool write_back(replay *r, vimg *u)
     /* the layer's own bytes: open the pages at once (no fault per page of an exact watch) and not as a CPU write */
     nvn_watch_release(u->storage, u->d.size);
     bool ok = write_back_body(r, u);
+    /* armed again, so a CPU write after it is seen (nvn_vk_written only starts a watch that is off) */
+    watch_storage_exact(u);
     if (ok && g_recording && !open_pass.open)
         nvn_gpuprof_mark("write-back");
     if (ok)
@@ -4482,14 +4484,12 @@ static void unlist_written(vimg *v)
 void nvn_vk_written(vimg *v)
 {
     v->written = ++g.write_stamp;
-    /* The bytes the GPU made are newer than the guest's from here until the guest CPU writes over them: the watch on
-     * the storage, started again once a write opened it, catches that write (cpu_superseded). */
-    uint64_t now = nvn_watch_now();
-    if (v->watch.on && v->watch.exact && !nvn_watch_changed(&v->watch))
-        v->watch.stamp = now;
-    else
+    /* The bytes the GPU made are newer than the guest's from here until the guest CPU writes over them: the exact
+     * watch on the storage catches that write (cpu_superseded). Called at every bind of a target, so it only starts a
+     * watch that is off: a CPU fault stamps its page and leaves the rest armed, and write_back arms its pages again. */
+    if (!v->watch.on || !v->watch.exact)
         watch_storage_exact(v);
-    v->gpu_wstamp = now;
+    v->gpu_wstamp = nvn_watch_now();
     v->cpu_newer = false;
     image_watch(v, "written", NULL);
     if (v->written_at)
