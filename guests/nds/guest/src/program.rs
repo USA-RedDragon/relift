@@ -624,6 +624,7 @@ fn emit_cold(fe: &Nds, fns: &[Function<'_>], hot: &Options, symbol: String, c: C
             may_unwind: true,
             resume_point: false,
             declare: true,
+            lifted_code: true,
         });
         cold.push(Function {
             name: format!("{}_cold", f.name),

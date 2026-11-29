@@ -104,6 +104,11 @@ pub struct Override {
     /// declare, such as a lifted function of another emit or a bundled
     /// mod's switch.
     pub declare: bool,
+    /// Whether the function is lifted code of the build (a bundled mod's
+    /// switch) rather than host code: its entry carries `RL_FN_LIFTED`, so
+    /// the runtime enters it as lifted code, on the guest's floating-point
+    /// mode.
+    pub lifted_code: bool,
 }
 
 /// The default [`Options::shard_bytes`]: clang at `-O2` needs about 100 MB
@@ -1040,11 +1045,15 @@ fn unit_table(
         }
     }
     for o in overrides {
-        let fl = if o.may_unwind {
-            "RL_FN_OVERRIDE | RL_FN_MAY_UNWIND"
-        } else {
-            "RL_FN_OVERRIDE"
-        };
+        let fl = format!(
+            "RL_FN_OVERRIDE{}{}",
+            if o.may_unwind {
+                " | RL_FN_MAY_UNWIND"
+            } else {
+                ""
+            },
+            if o.lifted_code { " | RL_FN_LIFTED" } else { "" }
+        );
         entries.push((
             o.entry,
             format!(

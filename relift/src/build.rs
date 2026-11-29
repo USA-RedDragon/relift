@@ -456,6 +456,7 @@ fn emit_modules(
                     may_unwind: k.may_unwind,
                     resume_point: k.resume_point,
                     declare: false,
+                    lifted_code: false,
                 })
             })
             .collect();
@@ -477,6 +478,7 @@ fn emit_modules(
                     may_unwind: true,
                     resume_point: false,
                     declare: true,
+                    lifted_code: true,
                 });
             }
             stage.emit_variants(
@@ -709,6 +711,7 @@ fn callable(
                     may_unwind: k.may_unwind,
                     resume_point: k.resume_point,
                     declare: false,
+                    lifted_code: false,
                 },
                 None => relift_emit::Override {
                     entry: o.entry,
@@ -716,6 +719,7 @@ fn callable(
                     may_unwind: true,
                     resume_point: false,
                     declare: true,
+                    lifted_code: true,
                 },
             };
             (o.entry, ov)
@@ -883,6 +887,7 @@ fn emit_cold(
                 may_unwind: true,
                 resume_point: false,
                 declare: true,
+                lifted_code: true,
             }),
     );
     let raw = |pc: u64| {

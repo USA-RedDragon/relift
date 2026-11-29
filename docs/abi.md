@@ -1710,7 +1710,8 @@ are also call boundaries. [inferred]
       `rl_svc`, the preemption hook (the Switch scheduler's `preempted`),
       the safe point hook, the dispatch miss and cold paths, `rl_mrs_cntpct`,
       `rl_brk`, `rl_undefined`, `rl_align_fault`, and every host override
-      reached through dispatch (`RL_FN_OVERRIDE` entries: the NVN layer,
+      reached through dispatch (`RL_FN_OVERRIDE` entries without
+      `RL_FN_LIFTED`: the NVN layer,
       Vulkan forwarding, loader hooks, the DLSS callbacks, which then
       dispatch through one funnel, `rl_dispatch_set_host_wrap`) run on the
       host's mode and give lifted code its own back on return. Each entry
@@ -1719,8 +1720,17 @@ are also call boundaries. [inferred]
       floating point keep the guest's mode: `rl_fp_slow` and the exact layer
       (integer only), `rl_arm64_ret_elsewhere`, `rl_pad_resume`, `rl_wfe`,
       and the libc overrides lifted code calls directly (memmove, memset,
-      setjmp, longjmp). Signal handlers start on the kernel's default mode
-      and the kernel restores the interrupted one.
+      setjmp, longjmp, the unwinder's `rl_arm64_unw_jumpto`). Signal
+      handlers start on the kernel's default mode and the kernel restores
+      the interrupted one.
+    - Code mods add no host code: a user mod patches guest code before
+      analysis, and a bundled mod's variants are lifted code too, so they
+      run on the guest's mode like the rest. A bundled mod's switch
+      (`rl_modsw_<module>_<entry>`, `mods.c`) is registered as an override
+      so it replaces the lifted entry, with `RL_FN_LIFTED`, which keeps
+      it out of the host funnel. Override sources in the game repo, which
+      would be host code, are not built yet (`mods.bundled` refuses
+      `override`).
     - Flag-producing code under FZ runs on a flushing host too, where an
       exact tiny sum or difference is a zero with UE and PE instead of
       A64's UFC: every inline operation sends a zero result of two nonzero
@@ -1732,8 +1742,8 @@ are also call boundaries. [inferred]
     operands and results, under FZ on and off, an FPCR write between two
     operations, a host override that multiplies denormals, two threads;
     relift/tests/e2e_fp_mxcsr]
-    [open: the user mods' C, which lifted code calls directly, runs on the
-    guest's mode, as on arm64 hosts]
+    [verified: arm64_tests
+    `mxcsr_mode_a_bundled_mods_switch_is_lifted_code_and_keeps_the_guest_mode`]
 - `__builtin_fmaf`/`__builtin_fma` lower to an FMA instruction where the
   target has one and to libm's correctly rounded `fma` otherwise. [inferred]
 

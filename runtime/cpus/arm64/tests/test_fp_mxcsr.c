@@ -4,6 +4,7 @@
  * RL_FP_MXCSR_ENTRY, so its inline operations write no MXCSR and trust the mode the runtime keeps. Known answers against
  * the exact layer (fp.c, integer only) with denormal operands and results under FPCR.FZ on and off; an FPCR write between
  * two operations; a runtime call from lifted code (a host override through dispatch) that computes in host floating point;
+ * a bundled mod's switch (an RL_FN_LIFTED override), which is lifted code and keeps the guest's mode;
  * rl_call_guest's entry; and two threads with different FZ.
  */
 #define RL_FP_MXCSR_ENTRY 1
@@ -239,6 +240,35 @@ static uint64_t lifted_probe(rl_ctx *c, uint8_t *mem)
     return c->x[30];
 }
 
+/** @brief A bundled mod's variant, lifted code: the multiply of lifted_probe with the mode it sees. */
+static uint64_t mod_variant(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    c->x[4] = rl_csr_get() & RL_CSR_FZ;
+    c->x[5] = rl_fmul32(0x1C800000u, 0x1C800000u, c->fpcr, 0);
+    return c->x[30];
+}
+
+/** @brief A bundled mod's switch (mods.c): lifted code registered as an override, RL_FN_LIFTED. */
+static rl_fn g_mod_slot = mod_variant;
+static uint64_t mod_switch(rl_ctx *c, uint8_t *mem) { RL_MUSTTAIL return g_mod_slot(c, mem); }
+
+/** @brief Lifted code like lifted_probe, calling the mod's switch at 0x2000C through dispatch. */
+static uint64_t lifted_mod_probe(rl_ctx *c, uint8_t *mem)
+{
+    uint32_t r68 = c->fpcr;
+    c->x[1] = rl_csr_get() & RL_CSR_FZ;
+    c->x[0] = rl_fmul32(0x1C800000u, 0x1C800000u, r68, 0);
+    uint64_t ra = c->x[30];
+    c->x[30] = 0x20014;
+    uint64_t rc = rl_indirect(c, 0x2000C)(c, mem);
+    c->x[30] = ra;
+    c->x[6] = rc;
+    c->x[2] = rl_csr_get() & RL_CSR_FZ;
+    c->x[3] = rl_fmul32(0x1C800000u, 0x1C800000u, r68, 0);
+    return c->x[30];
+}
+
 static rl_ctx *boot_units(void)
 {
     if (rl_core_init(&test_guest, rl_arm64_cpu()) != 0)
@@ -248,12 +278,15 @@ static rl_ctx *boot_units(void)
         return NULL;
     rl_thread_bind(t);
     rl_arm64_set_fp_mxcsr(1);
-    static const rl_fn_entry e[] = { { 0x20000, 4, 0, lifted_probe }, { 0x20004, 4, RL_FN_OVERRIDE, host_square } };
+    static const rl_fn_entry e[] = { { 0x20000, 4, 0, lifted_probe },
+                                     { 0x20004, 4, RL_FN_OVERRIDE, host_square },
+                                     { 0x2000C, 4, RL_FN_OVERRIDE | RL_FN_LIFTED | RL_FN_MAY_UNWIND, mod_switch },
+                                     { 0x20010, 4, 0, lifted_mod_probe } };
     static rl_unit u;
     memset(&u, 0, sizeof u);
     u.abi_version = RL_ABI_VERSION;
     u.ctx_size = sizeof(rl_ctx);
-    u.fn_count = 2;
+    u.fn_count = sizeof e / sizeof e[0];
     u.fns = e;
     u.name = "mxcsr-test";
     const rl_unit *list[] = { &u };
@@ -286,6 +319,31 @@ TEST(mxcsr_mode_a_host_call_from_lifted_code_computes_on_the_host_mode_and_retur
         CHECK_EQ(c->x[5], 0x200u);
         CHECK_EQ(c->x[6], 0x20008u);
         /* and lifted code after it has its FZ again */
+        CHECK_EQ(c->x[2], fz ? RL_CSR_FZ : 0u);
+        CHECK_EQ(c->x[3], fz ? 0u : 0x200u);
+        CHECK_EQ(mx_bits(), 0u);
+    }
+}
+
+TEST(mxcsr_mode_a_bundled_mods_switch_is_lifted_code_and_keeps_the_guest_mode)
+{
+    rl_ctx *c = boot_units();
+    CHECK(c != NULL);
+    /* an RL_FN_LIFTED override is not host code: its slot holds it, not the funnel */
+    CHECK(rl_find(c, 0x2000C) == mod_switch);
+    CHECK(rl_dispatch_host_fn(0x2000C) == NULL);
+    for (int fz = 0; fz < 2; fz++) {
+        CHECK_EQ(mx_bits(), 0u);
+        c->fpcr = fz ? RL_FPCR_FZ : 0u;
+        c->x[30] = 0x777770;
+        memset(&c->x[0], 0xEE, 7 * sizeof c->x[0]);
+        CHECK_EQ(rl_call_guest(c, rl_mem_base(), 0x20010), RL_OK);
+        CHECK_EQ(c->x[1], fz ? RL_CSR_FZ : 0u);
+        CHECK_EQ(c->x[0], fz ? 0u : 0x200u);
+        /* the mod's variant ran on the guest's mode: under FZ its product flushed */
+        CHECK_EQ(c->x[4], fz ? RL_CSR_FZ : 0u);
+        CHECK_EQ(c->x[5], fz ? 0u : 0x200u);
+        CHECK_EQ(c->x[6], 0x20014u);
         CHECK_EQ(c->x[2], fz ? RL_CSR_FZ : 0u);
         CHECK_EQ(c->x[3], fz ? 0u : 0x200u);
         CHECK_EQ(mx_bits(), 0u);

@@ -324,7 +324,9 @@ enum rl_fn_flags {
     /** @brief The entry is a host override of a guest symbol and replaces any lifted entry. */
     RL_FN_OVERRIDE = 1u << 3,
     /** @brief The entry fills every empty slot of [guest_addr, guest_addr + guest_size) with fn, rather than the one at guest_addr (a run of instructions of one enter-anywhere piece). */
-    RL_FN_RANGE = 1u << 4
+    RL_FN_RANGE = 1u << 4,
+    /** @brief With RL_FN_OVERRIDE: the override is lifted code of the build (a bundled mod's switch), not host code, so a CPU layer's host wrap (rl_dispatch_set_host_wrap) leaves it out. */
+    RL_FN_LIFTED = 1u << 5
 };
 
 /** @brief One function a unit provides. */

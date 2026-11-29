@@ -172,6 +172,7 @@ pub fn emit(v: &Variants<'_>, dir: &Path) -> Result<(Vec<PathBuf>, Vec<SwapC>), 
                         may_unwind: true,
                         resume_point: false,
                         declare: true,
+                        lifted_code: true,
                     });
                 }
             }
