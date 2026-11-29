@@ -17,9 +17,10 @@
  * translation stores through addresses it builds from other data (NVN_IFACE_GLOBAL_STORE) can write anywhere. Its
  * translation for this host marks the 4 KiB page of each such store in the written-page bitmap (the translator's
  * PUSH_WRITTEN_PAGES): when its batch completes, the mirror pages whose bit is set are noted as written and copied
- * back by the readback batches that follow, before the game runs on. Where the translation does not mark pages (a
- * table made for a host that imports guest memory), every mirror is noted as written for its batch and the pages that
- * differ are copied back.
+ * back by the readback batches that follow, before the game runs on. A run that may mirror pools says so in
+ * device.json (guestMemoryMirrored, nvn_pools_may_mirror), so the tables made for it mark pages. Where the translation
+ * still does not mark pages (a table made for a run that mirrors nothing, a host without buffer device addresses),
+ * every mirror is noted as written for its batch and the pages that differ are copied back.
  *
  * A readback never copies the device's bytes over a guest CPU write the device did not see. When the readback is
  * recorded, each piece of it (a 4 KiB unit of the mirror, or less) gets a base: the bytes the mirror held before the
@@ -637,12 +638,45 @@ void nvn_mirror_written_guest(uint64_t guest, uint64_t size)
     pthread_mutex_unlock(&mi.lock);
 }
 
-void nvn_mirror_written_all(void)
+/** @brief Program keys nvn_mirror_written_all has logged this run (the first 16 hex digits; a full table logs no more). */
+#define ALL_LOGGED 1024u
+
+/** @brief Whether key is logged already, noting it when it is not (call under mi.lock). */
+static bool all_logged(const char *key)
+{
+    static char seen[ALL_LOGGED][17];
+    static uint32_t n;
+    for (uint32_t i = 0; i < n; i++)
+        if (!strncmp(seen[i], key, 16))
+            return true;
+    if (n == ALL_LOGGED)
+        return true;
+    snprintf(seen[n++], sizeof seen[0], "%.16s", key);
+    return false;
+}
+
+void nvn_mirror_written_all(const char *key, uint32_t stage, uint32_t unmarked)
 {
     if (!mi.n)
         return;
     pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
+    if (key && !all_logged(key)) {
+        char paths[160];
+        snprintf(paths, sizeof paths, "%s%s%s%s%s", unmarked & NVN_UNMARKED_ADDRESS ? " buffer-device-address" : "",
+                 unmarked & NVN_UNMARKED_SLOT ? " storage-slot" : "", unmarked & NVN_UNMARKED_POOL ? " pool-table" : "",
+                 unmarked & NVN_UNMARKED_SEGMENT ? " segment" : "",
+                 unmarked & ~(NVN_UNMARKED_ADDRESS | NVN_UNMARKED_SLOT | NVN_UNMARKED_POOL | NVN_UNMARKED_SEGMENT)
+                     ? " unknown"
+                     : unmarked ? "" : " unrecorded (a table from before the record named them)");
+        rl_log(RL_LOG_WARN, "nvn",
+               "program %s stage %u stores and atomics through built addresses without page marks (paths:%s): every "
+               "mirror is read back after each of its batches; %s",
+               key, stage, paths,
+               unmarked & NVN_UNMARKED_SEGMENT ? "the host has no buffer device address to reach the written-page bitmap"
+                                               : "its table was translated for a device that does not mirror guest "
+                                                 "memory (guestMemoryMirrored false in table.device)");
+    }
     for (uint32_t i = 0; i < mi.n; i++)
         if (grow((void **)&mi.pending, mi.npending, &mi.cappending, sizeof *mi.pending))
             mi.pending[mi.npending++] = (span){ mi.v[i], 0, mi.v[i]->size, true };

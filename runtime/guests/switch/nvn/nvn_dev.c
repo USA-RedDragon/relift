@@ -1333,6 +1333,12 @@ bool nvn_mirror_pools_active(void)
     return on;
 }
 
+bool nvn_pools_may_mirror(bool host_import)
+{
+    int mode = rl_setting_enum("nvn.memory");
+    return !host_import || mode == MEMORY_MIRROR || mode == MEMORY_PLACED || nvn_mirror_pools_active();
+}
+
 bool nvn_mirror_pools_selects(uint64_t memory, uint64_t size)
 {
     bool in = false;

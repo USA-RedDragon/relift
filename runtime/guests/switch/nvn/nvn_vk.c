@@ -1680,7 +1680,7 @@ static void write_caps(void)
             "\"denormMulFix32\": %u, \"denormFlushMode32\": %s, \"glslFmaFused32\": %s, \"guestMemoryMirrored\": %s },\n",
             B(g.probes.canonical_nan32), B(g.probes.exact_f16), B(g.probes.hmma_coop), g.probes.denorm32,
             B(g.probes.denorm_preserve_mode32), B(g.probes.denorm_add_flush), g.probes.denorm_mul_fix,
-            B(g.probes.denorm_flush_mode32), B(g.probes.glsl_fma32), B(!g.host_import));
+            B(g.probes.denorm_flush_mode32), B(g.probes.glsl_fma32), B(nvn_pools_may_mirror(g.host_import)));
     fprintf(f, "    \"VkPhysicalDeviceVulkan13Properties\": { \"maxSubgroupSize\": %u, \"minSubgroupSize\": %u, ",
             p13.maxSubgroupSize, p13.minSubgroupSize);
     json_flags(f, "requiredSubgroupSizeStages", p13.requiredSubgroupSizeStages, stages, sizeof stages / sizeof stages[0]);

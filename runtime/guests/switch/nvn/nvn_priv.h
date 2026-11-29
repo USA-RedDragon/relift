@@ -850,9 +850,18 @@ void nvn_shader_helper_key(const char *kind, const char *key, char helper_key[65
 void nvn_shader_gs_key(const char *name, const char *key, char gs_key[65]);
 /**
  * @brief Record kind: the program stores or does atomic read-modify-writes through 64-bit global addresses; bank 1 when
- * each such write also marks its page in the written-page bitmap (nvn_mirror_written_pages_address).
+ * each such write also marks its page in the written-page bitmap (nvn_mirror_written_pages_address); the offset holds
+ * the paths whose writes mark no page (NVN_UNMARKED_*).
  */
 #define NVN_IFACE_GLOBAL_STORE 7u
+/** @brief NVN_IFACE_GLOBAL_STORE paths without marks: stores and atomics through a buffer device address. */
+#define NVN_UNMARKED_ADDRESS 1u
+/** @brief Stores and atomics through a storage buffer slot the stage's slot search found. */
+#define NVN_UNMARKED_SLOT 2u
+/** @brief Stores and atomics through the memory pool table's descriptor. */
+#define NVN_UNMARKED_POOL 4u
+/** @brief Stores and atomics through the guest memory segments (a host without buffer device addresses). */
+#define NVN_UNMARKED_SEGMENT 8u
 /** @brief Record kind: the program reads or writes a texture or image whose handle comes from a register. */
 #define NVN_IFACE_BINDLESS 8u
 /** @brief Record kind: the program reads a texture handle from a register, which can name any registered texture. */
@@ -986,6 +995,13 @@ bool nvn_pool_find_guest(uint64_t guest, uint64_t *memory, uint64_t *size, uint3
 bool nvn_mirror_any(void);
 /** @brief Whether RELIFT_NVN_MIRROR_POOLS picks pools to mirror (nvn_dev.c): a list or auto, even an empty one. */
 bool nvn_mirror_pools_active(void);
+/**
+ * @brief Whether this run keeps pools as device mirrors (nvn_dev.c): the host cannot import guest memory
+ * (host_import false), nvn.memory is mirror or placed (a pool that cannot be placed is mirrored), or
+ * RELIFT_NVN_MIRROR_POOLS picks pools. device.json's guestMemoryMirrored, so the tables made for the run mark the
+ * pages their stores write.
+ */
+bool nvn_pools_may_mirror(bool host_import);
 /** @brief Whether RELIFT_NVN_MIRROR_POOLS picks a pool over guest [memory, memory + size): it overlaps a listed range. */
 bool nvn_mirror_pools_selects(uint64_t memory, uint64_t size);
 /** @brief Reads RELIFT_NVN_MIRROR_POOLS from value instead of the environment (NULL: read the environment again), for tests. */
@@ -1050,9 +1066,10 @@ void nvn_mirror_written_guest(uint64_t guest, uint64_t size);
  * @brief Notes every byte of every mirror as possibly written by the batch being recorded: a program stores through
  * addresses it builds itself and does not mark the pages it writes. When the batch completes every mirror is read
  * back and the pages that differ are copied to guest memory, before the guest can read them. Counted
- * (nvn_mirror_all_stats); with only small pools mirrored the readback is small.
+ * (nvn_mirror_all_stats); with only small pools mirrored the readback is small. The first call for each program key
+ * of a run logs a warning naming the key, the stage and the paths whose writes lack marks (unmarked, NVN_UNMARKED_*).
  */
-void nvn_mirror_written_all(void);
+void nvn_mirror_written_all(const char *key, uint32_t stage, uint32_t unmarked);
 /**
  * @brief The nvn_mirror_written_all counts so far: the calls (draws and dispatches that took it), the batches whose
  * readback it widened, and the bytes those readbacks copied from the device.

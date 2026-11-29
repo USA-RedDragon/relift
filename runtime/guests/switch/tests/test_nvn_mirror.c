@@ -266,7 +266,7 @@ static void race_write(void)
 }
 
 /** @brief Notes every mirror as written, as a dispatch that stores through built addresses without marks does. */
-static void note_all(void) { nvn_mirror_written_all(); }
+static void note_all(void) { nvn_mirror_written_all(NULL, 0, 0); }
 
 /** @brief note_all, then the racing write: after the dispatch is recorded, before its submit. */
 static void note_all_race(void)
@@ -555,7 +555,7 @@ TEST(nvn_mirror_carries_writes_through_a_pointer_a_program_reads_back_to_the_cpu
     VK(vkCmdPushConstants)(g.cb, pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof p, &p);
     VK(vkCmdDispatch)(g.cb, 1, 1, 1);
     nvn_vk_barrier(g.cb);
-    nvn_mirror_written_all();
+    nvn_mirror_written_all(NULL, 0, 0);
     CHECK(nvn_vk_flush(&r));
     CHECK_EQ(rl_ld32(m, at + 9 * hp + 12), 0xabcdu);
     CHECK_EQ(rl_ld32(m, at + 9 * hp + 8), 0u);
@@ -1216,6 +1216,32 @@ static bool mixed_up(rl_ctx **c, uint64_t *heap)
     return true;
 }
 
+/*
+ * device.json's guestMemoryMirrored says whether the run may mirror pools, not only whether the host can import:
+ * with RELIFT_NVN_MIRROR_POOLS or nvn.memory mirror or placed on an importing host, the tables made for the run must
+ * mark the pages their stores write, or every mirror is read back after each storing program's batch.
+ */
+TEST(nvn_guest_memory_counts_as_mirrored_whenever_the_run_may_mirror_a_pool)
+{
+    t_boot(NULL);
+    nvn_mirror_pools_force(NULL);
+    unsetenv("RELIFT_NVN_MIRROR_POOLS");
+    rl_settings_set("nvn.memory", "auto");
+    CHECK(!nvn_pools_may_mirror(true));
+    CHECK(nvn_pools_may_mirror(false));
+    rl_settings_set("nvn.memory", "import");
+    CHECK(!nvn_pools_may_mirror(true));
+    rl_settings_set("nvn.memory", "mirror");
+    CHECK(nvn_pools_may_mirror(true));
+    rl_settings_set("nvn.memory", "placed");
+    CHECK(nvn_pools_may_mirror(true));
+    rl_settings_set("nvn.memory", "auto");
+    nvn_mirror_pools_force("0x100000:0x1000");
+    CHECK(nvn_pools_may_mirror(true));
+    nvn_mirror_pools_force(NULL);
+    CHECK(!nvn_pools_may_mirror(true));
+}
+
 TEST(nvn_mirror_pools_mirrors_the_listed_pools_and_imports_the_rest)
 {
     rl_ctx *c;
@@ -1318,7 +1344,8 @@ TEST(nvn_a_store_through_a_built_address_reads_every_mirror_back_instead_of_stop
     VK(vkCmdDispatch)(g.cb, 1, 1, 1);
     nvn_vk_barrier(g.cb);
     /* What the draw and dispatch paths call for a program that stores through built addresses without marks. */
-    nvn_mirror_written_all();
+    nvn_mirror_written_all("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", NVN_STAGE_COMPUTE,
+                           NVN_UNMARKED_ADDRESS);
     CHECK(nvn_vk_flush(&r));
     CHECK_EQ(rl_ld32(m, a + 9 * hp + 12), 0x7eedu);
     CHECK_EQ(rl_ld32(m, a + 9 * hp + 8), 0u);

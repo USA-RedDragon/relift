@@ -2798,7 +2798,7 @@ static void mark_stage_writes(const nvn_gfx *st, module *const *mods, uint32_t f
         if (mods[s]->marks_pages)
             nvn_mirror_written_marked();
         else if (mods[s]->global_store)
-            nvn_mirror_written_all();
+            nvn_mirror_written_all(mods[s]->key, s, mods[s]->unmarked_stores);
         for (uint32_t j = 0; mods[s]->stores_guest && j < NVN_STORAGE_SLOTS; j++)
             nvn_vk_mark_write_range(nvn_gpu_guest(st->gstorage[s][j].addr), st->gstorage[s][j].size);
         if (!use)
@@ -4216,7 +4216,7 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
     if (m->marks_pages)
         nvn_mirror_written_marked();
     else if (m->global_store)
-        nvn_mirror_written_all();
+        nvn_mirror_written_all(m->key, NVN_STAGE_COMPUTE, m->unmarked_stores);
     if (nvn_pool_use_on())
         pool_use_dispatch(st, m, c0, nubo, nssbo);
     if (dispatch_log_wants(m->key))
@@ -4362,7 +4362,7 @@ int nvn_cuda_dispatch(replay *r, const char *key, const uint8_t *params, uint32_
     if (m->marks_pages)
         nvn_mirror_written_marked();
     else if (m->global_store)
-        nvn_mirror_written_all();
+        nvn_mirror_written_all(m->key, NVN_STAGE_COMPUTE, m->unmarked_stores);
     if (nvn_pool_use_on())
         pool_use_dispatch(r->st, m, c0, 0, 0);
     nvn_vk_begin_dispatch(r);
