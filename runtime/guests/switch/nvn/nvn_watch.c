@@ -16,6 +16,17 @@
 #include <stdlib.h>
 #include <string.h>
 
+/** @brief Protection calls this file makes, by the layer's threads ([0], nvn_watch_internal) and guest threads ([1]). */
+static uint64_t g_prot[2];
+static _Thread_local bool t_internal;
+static int count_prot(void)
+{
+    __atomic_add_fetch(&g_prot[t_internal ? 0 : 1], 1, __ATOMIC_RELAXED);
+    return 0;
+}
+#define rl_vm_host_access(...) (count_prot() + rl_vm_host_access(__VA_ARGS__))
+#define rl_vm_host_watch(...) (count_prot() + rl_vm_host_watch(__VA_ARGS__))
+
 #define CHUNK_PAGES 8192u
 #define GROUP_PAGES 16u
 #define F_EVER 1u
@@ -41,8 +52,6 @@ static uint64_t g_stamp;
 static uint64_t g_faults, g_starts, g_epoch;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static bool g_ready, g_failed;
-/** @brief The calling thread is the layer's own (nvn_watch_internal): its faulting writes are not the guest CPU's. */
-static _Thread_local bool t_internal;
 /** @brief The stamp of the last fault by the guest CPU (nvn_watch_cpu_after answers no at once when it is not newer). */
 static uint64_t g_cpu_last;
 
@@ -281,6 +290,13 @@ void nvn_watch_cpu_pages(uint64_t addr, uint64_t size, uint64_t since, uint64_t 
         (*pages)++;
         *written += ck && __atomic_load_n(&ck->cpu[p % CHUNK_PAGES], __ATOMIC_ACQUIRE) > since;
     }
+}
+
+void nvn_watch_prot_counts(uint64_t out[3])
+{
+    out[0] = __atomic_load_n(&g_prot[0], __ATOMIC_RELAXED);
+    out[1] = __atomic_load_n(&g_prot[1], __ATOMIC_RELAXED);
+    out[2] = __atomic_load_n(&g_faults, __ATOMIC_RELAXED);
 }
 
 void nvn_watch_stats(uint64_t *faults, uint64_t *starts)
