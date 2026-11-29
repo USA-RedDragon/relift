@@ -1,0 +1,168 @@
+/**
+ * @file test_nvn_alias.c
+ * @brief Images over the same guest bytes (nvn_vk.c sync_alias): a texture read takes what the GPU drew into another
+ * image over its storage, unless the guest CPU wrote the bytes after that draw, as a game does when it fills a glyph
+ * cache in the memory of a render target it no longer uses.
+ */
+#include "nvn/nvn_priv.h"
+#include "nvn/nvn_vk.h"
+#include "nvn/nvn_watch.h"
+#include "tc.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/** @brief Bytes the render target and the glyph texture share: one 64x64 RGBA8 or 128x128 R8 pitch-linear image. */
+#define SPAN 0x4000u
+
+/** @brief Whether a host Vulkan device is up; without one the test is skipped (it fails with RELIFT_VK_REQUIRE set). */
+static bool have_device(void)
+{
+    bool up = nvn_vk_ready();
+    if (!up)
+        printf("  skipped: no host Vulkan device\n");
+    return up;
+}
+
+/** @brief The byte pattern seed fills a range with. */
+static uint8_t pattern(uint8_t seed, uint64_t i) { return (uint8_t)(seed + i * 7 + (i >> 8)); }
+
+/** @brief Writes the pattern into [at, at + n) as guest CPU stores, through any write watch on it. */
+static bool cpu_fill(uint64_t at, uint64_t n, uint8_t seed)
+{
+    for (uint64_t i = 0; i < n; i++)
+        if (t_write(at + i, pattern(seed, i)).faulted)
+            return false;
+    return true;
+}
+
+/** @brief Whether [at, at + n) holds the pattern of seed. */
+static bool holds(uint64_t at, uint64_t n, uint8_t seed)
+{
+    const uint8_t *m = t_mem();
+    for (uint64_t i = 0; i < n; i++)
+        if (m[at + i] != pattern(seed, i))
+            return false;
+    return true;
+}
+
+/** @brief A render target and a glyph texture over the same SPAN bytes of a pool at the page-aligned guest address at. */
+typedef struct pair {
+    replay r;
+    nvn_gfx st;
+    uint64_t at, rt, glyphs, low, high;
+} pair;
+
+static bool pair_make(pair *p, rl_ctx *c, uint64_t heap)
+{
+    uint64_t hp = hos.vm.host_page;
+    memset(p, 0, sizeof *p);
+    p->at = (heap + 0x20000 + hp - 1) / hp * hp;
+    p->rt = heap + 0x800;
+    p->glyphs = heap + 0x900;
+    uint64_t pool = heap + 0x100;
+    if (!nvn_pool_make(pool, p->at, 0x10000, 0))
+        return false;
+    nvn_tex_desc rt = { .target = 1, .format = 37, .width = 64, .height = 64, .depth = 1, .levels = 1,
+                        .flags = 1u << 4, .stride = 256, .swizzle = { 2, 3, 4, 5 }, .pool = pool };
+    nvn_tex_desc glyphs = { .target = 1, .format = 1, .width = 128, .height = 128, .depth = 1, .levels = 1,
+                            .flags = 1u << 4, .stride = 128, .swizzle = { 2, 3, 4, 5 }, .pool = pool };
+    if (!nvn_tex_layout(&rt) || !nvn_tex_layout(&glyphs) || rt.size != SPAN || glyphs.size != SPAN)
+        return false;
+    /* two halves of the glyph texture's bytes as textures of their own */
+    nvn_tex_desc low = glyphs;
+    low.height = 64;
+    if (!nvn_tex_layout(&low))
+        return false;
+    nvn_tex_desc high = low;
+    high.offset = SPAN / 2;
+    p->low = heap + 0xa00;
+    p->high = heap + 0xb00;
+    if (!nvn_texture_record(p->rt, &rt, NULL) || !nvn_texture_record(p->glyphs, &glyphs, NULL) ||
+        !nvn_texture_record(p->low, &low, NULL) || !nvn_texture_record(p->high, &high, NULL))
+        return false;
+    p->r.c = c;
+    p->r.mem = t_mem();
+    p->r.st = &p->st;
+    return true;
+}
+
+/** @brief Writes the glyph texture's host bytes back to its storage, so the test reads what a draw would sample. */
+static bool glyphs_seen(pair *p)
+{
+    vimg *v = nvn_vk_image(&p->r, p->glyphs);
+    return v && nvn_vk_store_plain(&p->r, v) && nvn_vk_flush(&p->r);
+}
+
+TEST(nvn_a_cpu_write_after_the_last_draw_of_an_alias_keeps_the_cpu_bytes)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    static pair p;
+    CHECK(pair_make(&p, c, t_heap(c, 0x200000)));
+    memset(t_mem() + p.at, 0, SPAN);
+    CHECK(cpu_fill(p.at, SPAN, 0x11));
+    /* the render target takes the bytes, the GPU draws it (its image keeps them: the guest's stay as they were) */
+    vimg *rt = nvn_vk_image(&p.r, p.rt);
+    CHECK(rt != NULL);
+    if (!rt)
+        return;
+    nvn_vk_written(rt);
+    CHECK(nvn_vk_flush(&p.r));
+    /* the game is done with the target and fills a glyph cache in its memory */
+    CHECK(cpu_fill(p.at, SPAN, 0x5a));
+    CHECK(glyphs_seen(&p));
+    CHECK(holds(p.at, SPAN, 0x5a));
+}
+
+TEST(nvn_a_draw_into_an_alias_after_a_cpu_write_still_reaches_the_other_image)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    static pair p;
+    CHECK(pair_make(&p, c, t_heap(c, 0x200000)));
+    memset(t_mem() + p.at, 0, SPAN);
+    CHECK(cpu_fill(p.at, SPAN, 0x11));
+    vimg *rt = nvn_vk_image(&p.r, p.rt);
+    CHECK(rt != NULL);
+    if (!rt)
+        return;
+    CHECK(nvn_vk_flush(&p.r));
+    /* the CPU writes first, then the GPU draws the target (its image holds the first pattern, as a draw would) */
+    CHECK(cpu_fill(p.at, SPAN, 0x5a));
+    nvn_vk_written(rt);
+    CHECK(glyphs_seen(&p));
+    CHECK(holds(p.at, SPAN, 0x11));
+}
+
+TEST(nvn_a_read_of_another_part_of_a_reused_render_target_keeps_the_cpu_bytes)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    static pair p;
+    CHECK(pair_make(&p, c, t_heap(c, 0x200000)));
+    memset(t_mem() + p.at, 0, SPAN);
+    CHECK(cpu_fill(p.at, SPAN, 0x11));
+    vimg *rt = nvn_vk_image(&p.r, p.rt);
+    CHECK(rt != NULL);
+    if (!rt)
+        return;
+    nvn_vk_written(rt);
+    CHECK(nvn_vk_flush(&p.r));
+    /* the CPU fills the first half only; a texture over the second half is read next */
+    CHECK(cpu_fill(p.at, SPAN / 2, 0x5a));
+    vimg *high = nvn_vk_image(&p.r, p.high);
+    CHECK(high != NULL);
+    CHECK(nvn_vk_flush(&p.r));
+    CHECK(holds(p.at, SPAN / 2, 0x5a));
+}

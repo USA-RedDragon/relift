@@ -27,6 +27,8 @@
 typedef struct chunk {
     uint64_t stamp[CHUNK_PAGES];
     uint8_t flags[CHUNK_PAGES];
+    /** @brief Per page, the stamp of the last write by the guest CPU that faulted on it (nvn_watch_cpu_after), 0 for none. */
+    uint64_t cpu[CHUNK_PAGES];
     /** @brief Set by the fault hook when a mirrored page of the chunk was dirtied; the collector clears it before it scans. */
     uint32_t dirty;
 } chunk;
@@ -37,6 +39,8 @@ static uint64_t g_stamp;
 static uint64_t g_faults, g_starts, g_epoch;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static bool g_ready, g_failed;
+/** @brief The calling thread is the layer's own (nvn_watch_internal): its faulting writes are not the guest CPU's. */
+static _Thread_local bool t_internal;
 
 /**
  * @brief A write to a watched page opens the whole aligned group of GROUP_PAGES pages around it: every page of the
@@ -59,6 +63,8 @@ static bool fault_hook(const rl_fault *f)
         return false;
     uint32_t lo = i & ~(GROUP_PAGES - 1), hi = lo + GROUP_PAGES;
     uint64_t stamp = __atomic_add_fetch(&g_stamp, 1, __ATOMIC_ACQ_REL);
+    if (!t_internal)
+        __atomic_store_n(&ck->cpu[i], stamp, __ATOMIC_RELEASE);
     bool open[GROUP_PAGES];
     for (uint32_t k = lo; k < hi; k++) {
         open[k - lo] = k == i;
@@ -92,7 +98,7 @@ static bool fault_hook(const rl_fault *f)
 static bool ready(void)
 {
     pthread_mutex_lock(&g_lock);
-    if (!g_ready && !g_failed) {
+    if (!g_ready && !g_failed && hos.vm.host_page) {
         rl_vm *vm = &hos.vm;
         uint64_t pages = vm->size / vm->host_page;
         g_nchunks = (pages + CHUNK_PAGES - 1) / CHUNK_PAGES;
@@ -213,6 +219,29 @@ void nvn_watch_touch(uint64_t addr, uint64_t size)
         if (ck && __atomic_load_n(&ck->flags[p % CHUNK_PAGES], __ATOMIC_ACQUIRE) & F_EVER)
             __atomic_store_n(&ck->stamp[p % CHUNK_PAGES], stamp, __ATOMIC_RELEASE);
     }
+}
+
+uint64_t nvn_watch_now(void) { return __atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE); }
+
+void nvn_watch_internal(bool on) { t_internal = on; }
+
+bool nvn_watch_cpu_after(uint64_t addr, uint64_t size, uint64_t since)
+{
+    if (!g_ready || !size || __atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE) <= since)
+        return false;
+    uint64_t hp = hos.vm.host_page, first = (addr + hp - 1) / hp, end = (addr + size) / hp;
+    if (end > g_nchunks * CHUNK_PAGES)
+        end = g_nchunks * CHUNK_PAGES;
+    for (uint64_t p = first; p < end; p++) {
+        chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
+        if (!ck) {
+            p = (p / CHUNK_PAGES + 1) * CHUNK_PAGES - 1;
+            continue;
+        }
+        if (__atomic_load_n(&ck->cpu[p % CHUNK_PAGES], __ATOMIC_ACQUIRE) > since)
+            return true;
+    }
+    return false;
 }
 
 void nvn_watch_stats(uint64_t *faults, uint64_t *starts)

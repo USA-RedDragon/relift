@@ -4111,12 +4111,13 @@ static void image_watch(const vimg *v, const char *how, const vimg *from)
 }
 
 static vimg *sync_alias(replay *r, vimg *v);
+static bool cpu_superseded(vimg *u);
 
 static bool write_back(replay *r, vimg *u)
 {
     if (u->sync_pending && !sync_alias(r, u))
         return false;
-    if (nvn_vk_wb_current(u))
+    if (nvn_vk_wb_current(u) || cpu_superseded(u))
         return true;
     int64_t t0 = now_ns();
     if (g_recording && !open_pass.open)
@@ -4199,7 +4200,7 @@ uint32_t nvn_vk_unsaved_over(uint64_t guest, uint64_t size, vimg **out, uint32_t
         if (gpu_written.range[i].lo >= end || guest >= gpu_written.range[i].hi)
             continue;
         vimg *u = gpu_written.v[i];
-        if (!u->written || nvn_vk_wb_current(u))
+        if (!u->written || nvn_vk_wb_current(u) || cpu_superseded(u))
             continue;
         if (n < max) {
             uint32_t k = n;
@@ -4365,6 +4366,30 @@ void nvn_vk_alias_report(double frames)
     }
 }
 
+/**
+ * @brief Whether the guest CPU wrote a whole page of u's storage after the GPU last wrote u: the guest reused the
+ * memory (a glyph cache filled over a render target it is done with), so none of u's bytes may be written back, for
+ * any reader: a write-back moves all of them, over the CPU's too. Needs the write watch nvn_vk_written starts on
+ * u's storage; remembered until the GPU writes u again (vimg.cpu_newer).
+ */
+static bool cpu_superseded(vimg *u)
+{
+    if (u->cpu_newer)
+        return true;
+    if (!u->watch.on || !u->written || !nvn_watch_cpu_after(u->storage, u->d.size, u->gpu_wstamp))
+        return false;
+    u->cpu_newer = true;
+    static uint32_t told;
+    if (told < 16) {
+        told++;
+        rl_log(RL_LOG_INFO, "nvn",
+               "texture storage 0x%llx (format %u, %ux%u): the CPU wrote it after the GPU last drew it; the GPU's "
+               "older bytes are not written back over the CPU's",
+               (unsigned long long)u->storage, u->d.format, u->d.width, u->d.height);
+    }
+    return true;
+}
+
 static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
 {
     if (v->alias_epoch != g.image_epoch && !list_aliases(r, v))
@@ -4373,7 +4398,8 @@ static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
         vimg *src = NULL;
         for (uint32_t i = 0; i < v->naliases; i++) {
             vimg *u = v->aliases[i];
-            if (u->written > since && (!deferred || u->written < v->written) && (!src || u->written < src->written))
+            if (u->written > since && (!deferred || u->written < v->written) && (!src || u->written < src->written) &&
+                !cpu_superseded(u))
                 src = u;
         }
         if (!src)
@@ -4427,6 +4453,15 @@ static void unlist_written(vimg *v)
 void nvn_vk_written(vimg *v)
 {
     v->written = ++g.write_stamp;
+    /* The bytes the GPU made are newer than the guest's from here until the guest CPU writes over them: the watch on
+     * the storage, started again once a write opened it, catches that write (cpu_superseded). */
+    uint64_t now = nvn_watch_now();
+    if (v->watch.on && !nvn_watch_changed(&v->watch))
+        v->watch.stamp = now;
+    else
+        watch_storage(v);
+    v->gpu_wstamp = now;
+    v->cpu_newer = false;
     image_watch(v, "written", NULL);
     if (v->written_at)
         return;
@@ -6326,6 +6361,7 @@ void nvn_lock(void)
         nvn_gpuprof_span(SPAN_LOCK, t0, now_ns());
     }
     lock_since = now_ns();
+    nvn_watch_internal(true);
     nvn_wait_site = "nvn_lock: a batch in flight may write guest memory anywhere";
     settle_writers();
 }
@@ -6334,6 +6370,7 @@ void nvn_unlock(void)
 {
     int64_t held = now_ns() - lock_since;
     bool kept = !core_left;
+    nvn_watch_internal(false);
     pthread_mutex_unlock(&g.lock);
     nvn_core_return();
     if (kept && held > HOLD_WARN_NS)

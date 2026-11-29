@@ -46,6 +46,20 @@ bool nvn_watch_changed_in(const nvn_watch *w, uint64_t addr, uint64_t size);
  * wrote the guest's bytes): a watch that covers one of them then reports a change.
  */
 void nvn_watch_touch(uint64_t addr, uint64_t size);
+/** @brief The current write stamp: a page stamped later than a value read now was written after this call. */
+uint64_t nvn_watch_now(void);
+/**
+ * @brief Marks the calling thread as the layer's own (on) or not (off). A write that faults on a watched page counts as
+ * the guest CPU's (nvn_watch_cpu_after) unless the thread that made it is marked: the layer marks itself while it holds
+ * the NVN lock, where its write-backs and readbacks put bytes the GPU made into guest memory.
+ */
+void nvn_watch_internal(bool on);
+/**
+ * @brief True when the guest CPU wrote a whole host page inside [addr, addr + size) after the write stamp since (a
+ * write that faulted on the page while it was watched, by a thread nvn_watch_internal does not mark). Only the page
+ * that faulted counts, not the pages of its group the hook opened with it.
+ */
+bool nvn_watch_cpu_after(uint64_t addr, uint64_t size, uint64_t since);
 /** @brief Number of faults the hook turned into stamps, and watches started, for the layer's stats. */
 void nvn_watch_stats(uint64_t *faults, uint64_t *starts);
 
