@@ -41,8 +41,10 @@ static struct {
     bool held;
 } T;
 
+#if defined(RL_DEBUG_STUB)
 /** @brief count mode: the ARM9 holds an eighth of the way in until the debugger asks for a stop, so the stop is mid-run however fast the host counts. */
 static bool g_await_debugger;
+#endif
 
 /** @brief Rounds of the count mode. */
 #define COUNT_N 20000000u
