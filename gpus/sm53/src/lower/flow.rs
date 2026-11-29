@@ -82,6 +82,10 @@ pub struct Flow {
     pub selecting: BTreeSet<usize>,
     /// The first of the registers the selectors use (depth `d` uses `sel_base + d`), `None` when no pop is selected.
     pub sel_base: Option<u8>,
+    /// The selector register slot (`sel_base + slot`) of each push in [`Flow::selecting`].
+    pub push_slot: BTreeMap<usize, usize>,
+    /// Per pop, each popped target with the targets still on the stack below it (see the nesting check).
+    pub pop_rest: BTreeMap<usize, Vec<(usize, BTreeSet<usize>)>>,
 }
 
 /// The highest predicate of P0 to P6 that no instruction of `code` names
@@ -407,6 +411,10 @@ pub fn flow_with(code: &[u8], bank: Option<&[u8]>) -> Result<Flow, Stop> {
                     };
                     let sources = f.pop_sources.entry(k).or_default();
                     sources.insert((rest.len(), t));
+                    f.pop_rest
+                        .entry(k)
+                        .or_default()
+                        .push((t, rest.iter().map(|e| e.0).collect()));
                     if let Some(x) = f.pops.insert(k, t)
                         && x != t
                         && guarded
@@ -497,26 +505,59 @@ pub fn flow_with(code: &[u8], bank: Option<&[u8]>) -> Result<Flow, Stop> {
         break;
     }
     let sources = std::mem::take(&mut f.pop_sources);
+    let mut multi: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
     for (&k, set) in &sources {
         let targets: BTreeSet<usize> = set.iter().map(|x| x.1).collect();
-        if targets.len() < 2 {
-            continue;
+        if targets.len() >= 2 {
+            multi.insert(k, targets);
         }
-        let depths: BTreeSet<usize> = set.iter().map(|x| x.0).collect();
-        let [depth] = depths.iter().copied().collect::<Vec<_>>()[..] else {
-            return Err(stop(
-                insts[k].as_ref().expect("a reached pop"),
-                "pop of entries at two stack depths",
-            ));
-        };
-        f.selected.insert(k, (depth, targets.into_iter().collect()));
     }
-    for (k, (d, t)) in &f.pushes {
-        if f.selected
-            .values()
-            .any(|(sd, ts)| *sd == usize::from(*d) && ts.contains(t))
-        {
+    // Pops that share a target share a selector register (a push writes one): group them.
+    let mut group: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut slots: Vec<BTreeSet<usize>> = Vec::new();
+    for (k, targets) in &multi {
+        let hit: Vec<usize> = (0..slots.len())
+            .filter(|g| !slots[*g].is_disjoint(targets))
+            .collect();
+        let g = match hit.first() {
+            Some(&g) => g,
+            None => {
+                slots.push(BTreeSet::new());
+                slots.len() - 1
+            }
+        };
+        for h in hit.iter().skip(1).rev() {
+            let m = slots.remove(*h);
+            slots[g].extend(m);
+            for v in group.values_mut() {
+                if *v == *h {
+                    *v = g;
+                } else if *v > *h {
+                    *v -= 1;
+                }
+            }
+        }
+        slots[g].extend(targets.iter().copied());
+        group.insert(*k, g);
+    }
+    for (&k, targets) in &multi {
+        let g = group[&k];
+        // One register serves a pop only while no entry of its group sits below the one it pops with another
+        // target: then the last write is the top entry.
+        for (t, rest) in f.pop_rest.get(&k).into_iter().flatten() {
+            if rest.iter().any(|r| slots[g].contains(r) && r != t) {
+                return Err(stop(
+                    insts[k].as_ref().expect("a reached pop"),
+                    "pop whose stack holds other entries of its own selector group",
+                ));
+            }
+        }
+        f.selected.insert(k, (g, targets.iter().copied().collect()));
+    }
+    for (k, (_, t)) in &f.pushes {
+        if let Some(g) = slots.iter().position(|s| s.contains(t)) {
             f.selecting.insert(*k);
+            f.push_slot.insert(*k, g);
         }
     }
     f.pop_sources = sources;
