@@ -296,6 +296,14 @@ pub(crate) struct Prep {
     /// The address word each instruction makes from a c[0] word, if any
     /// (see [`BaseWord`]).
     base_words: Vec<Option<BaseWord>>,
+    /// The register and uniform register of each unguarded `MOV Rd, URs`
+    /// (see [`Prep::mov_ubase`]).
+    umovs: Vec<Option<(u8, u8)>>,
+    /// The uniform register and constant of each unguarded `UMOV URd, imm`.
+    uimms: Vec<Option<(u8, i64)>>,
+    /// Each instruction's guard predicate and whether it is negated, when
+    /// it has one other than `PT` (see [`Prep::pair_base`]).
+    guards: Vec<Option<(u8, bool)>>,
 }
 
 /// One word of a 64-bit address made from a c[0] base: `Lo` is a 32-bit
@@ -344,6 +352,27 @@ enum UAdd {
         src: u8,
         carry: u8,
     },
+    /// As `Lo` with the constant in a uniform register: `UIADD3 dst,
+    /// UPcarry, a, b, URZ`, where one of `a` and `b` holds a `UMOV`
+    /// constant (see [`Prep::ubase`]).
+    LoReg {
+        dst: u8,
+        a: u8,
+        b: u8,
+        carry: u8,
+    },
+}
+
+/// The destination and constant of an unguarded `UMOV URd, imm`.
+fn uimm(i: &Inst) -> Option<(u8, i64)> {
+    if i.guard.is_some() || i.mnemonic != "UMOV" || !i.mods.is_empty() {
+        return None;
+    }
+    match i.ops.as_slice() {
+        [Operand::UReg(d, _), Operand::Hex(v)] if *d != 63 => Some((*d, *v as u32 as i32 as i64)),
+        [Operand::UReg(d, _), Operand::Int(v)] if *d != 63 => Some((*d, *v)),
+        _ => None,
+    }
 }
 
 fn plain_ureg(o: &Operand) -> Option<u8> {
@@ -371,6 +400,14 @@ fn uadd(i: &Inst) -> Option<UAdd> {
             let add = match k {
                 Operand::Hex(v) => *v as u32 as i32 as i64,
                 Operand::Int(v) => *v,
+                Operand::UReg(..) => {
+                    return Some(UAdd::LoReg {
+                        dst: *d,
+                        a: plain_ureg(a)?,
+                        b: plain_ureg(k)?,
+                        carry: *p,
+                    });
+                }
                 _ => return None,
             };
             Some(UAdd::Lo {
@@ -421,8 +458,33 @@ fn plain_reg(o: &Operand) -> bool {
     }
 }
 
+/// The destination register and source uniform register of an unguarded
+/// `MOV Rd, URs` (with the full lane mask where it is written).
+fn umov(i: &Inst) -> Option<(u8, u8)> {
+    if i.guard.is_some() || i.mnemonic != "MOV" || !i.mods.is_empty() {
+        return None;
+    }
+    match i.ops.as_slice() {
+        [Operand::Reg(d, _), s] | [Operand::Reg(d, _), s, Operand::Hex(0xf)] if *d != 255 => {
+            Some((*d, plain_ureg(s)?))
+        }
+        _ => None,
+    }
+}
+
+/// The guard predicate of `i` and whether it is negated, when it has a
+/// guard other than `PT`.
+fn guard_of(i: &Inst) -> Option<(u8, bool)> {
+    match i.guard {
+        Some(Operand::Pred(p, neg)) if p != 7 => Some((p, neg)),
+        _ => None,
+    }
+}
+
+/// [`BaseWord`] of `i`, also for an instruction guarded by a predicate
+/// (see [`Prep::pair_base`]).
 fn base_word(i: &Inst) -> Option<BaseWord> {
-    if i.guard.is_some() {
+    if i.guard.is_some() && guard_of(i).is_none() {
         return None;
     }
     let mods: Vec<&str> = i.mods.iter().copied().filter(|m| *m != "U32").collect();
@@ -657,6 +719,9 @@ impl Prep {
             imm: vec![None; n],
             loads: insts.iter().map(cbuf_load).collect(),
             base_words: insts.iter().map(base_word).collect(),
+            umovs: insts.iter().map(umov).collect(),
+            uimms: insts.iter().map(uimm).collect(),
+            guards: insts.iter().map(guard_of).collect(),
             prev: (0..n).collect(),
             uadds: insts.iter().map(uadd).collect(),
             preds: successors(code).map(|s| {
@@ -909,21 +974,32 @@ impl Prep {
         {
             return (hi == lo + 4).then_some((lo, 0));
         }
-        let (
+        let UAdd::Hi {
+            dst: hd,
+            src: hs,
+            carry: hc,
+        } = self.uadds[jh]?
+        else {
+            return None;
+        };
+        let (dst, src, carry, add) = match self.uadds[jl]? {
             UAdd::Lo {
                 dst,
                 src,
                 carry,
                 add,
-            },
-            UAdd::Hi {
-                dst: hd,
-                src: hs,
-                carry: hc,
-            },
-        ) = (self.uadds[jl]?, self.uadds[jh]?)
-        else {
-            return None;
+            } => (dst, src, carry, add),
+            UAdd::LoReg { dst, a, b, carry } => {
+                let src = if hs == a.wrapping_add(1) { a } else { b };
+                let kreg = if src == a { b } else { a };
+                let j = self.unique_writer(jl, |j| self.uwrites[j].contains(&kreg))?;
+                let (d, add) = self.uimms[j]?;
+                if d != kreg || hs != src.wrapping_add(1) {
+                    return None;
+                }
+                (dst, src, carry, add)
+            }
+            UAdd::Hi { .. } => return None,
         };
         let carried = self.unique_writer(jh, |j| self.upwrites[j].contains(&carry)) == Some(jl);
         if dst != u || hd != u + 1 || hs != src + 1 || hc != carry || !carried {
@@ -964,6 +1040,9 @@ impl Prep {
         }
         let jl = self.unique_writer(k, |j| self.writes[j].contains(&r))?;
         let jh = self.unique_writer(k, |j| self.writes[j].contains(&(r + 1)))?;
+        if !self.same_guard(k, jl) || !self.same_guard(k, jh) {
+            return None;
+        }
         if jl == jh {
             return match self.base_words[jl] {
                 Some(BaseWord::Wide { dst, offset }) if dst == r => Some(offset),
@@ -983,6 +1062,47 @@ impl Prep {
         };
         let carried = self.unique_writer(jh, |j| self.pwrites[j].contains(&carry)) == Some(jl);
         (dst == r && hd == r + 1 && hc == carry && ho == offset + 4 && carried).then_some(offset)
+    }
+
+    /// Whether writer `j` of an address word runs whenever instruction `k`
+    /// does: `j` is unguarded, or `k` has the same guard and the writes of
+    /// the guard predicate that reach `j` and `k` are the same one (so the
+    /// predicate holds the same value at both).
+    fn same_guard(&self, k: usize, j: usize) -> bool {
+        let Some((p, neg)) = self.guards[j] else {
+            return true;
+        };
+        if self.guards[k] != Some((p, neg)) {
+            return false;
+        }
+        let at_k = self.unique_writer(k, |w| self.pwrites[w].contains(&p));
+        at_k.is_some() && at_k == self.unique_writer(j, |w| self.pwrites[w].contains(&p))
+    }
+
+    /// [`Prep::ubase`] of the uniform pair that register pair `r`, `r + 1`
+    /// copies before instruction `k`: the only writes of `r` and `r + 1`
+    /// that reach `k` are `MOV r, URu` and `MOV r + 1, URu+1`, and the
+    /// writes of `URu` and `URu+1` that reach both copies are the same
+    /// ones, so the pair holds the uniform pair's value.
+    pub(crate) fn mov_ubase(&self, k: usize, r: u8) -> Option<(u32, i64)> {
+        if r >= 254 {
+            return None;
+        }
+        let jl = self.unique_writer(k, |j| self.writes[j].contains(&r))?;
+        let jh = self.unique_writer(k, |j| self.writes[j].contains(&(r + 1)))?;
+        let (Some((dl, u)), Some((dh, uh))) = (self.umovs[jl], self.umovs[jh]) else {
+            return None;
+        };
+        if dl != r || dh != r + 1 || uh != u.checked_add(1)? {
+            return None;
+        }
+        for w in [u, u + 1] {
+            let at_lo = self.unique_writer(jl, |j| self.uwrites[j].contains(&w))?;
+            if self.unique_writer(jh, |j| self.uwrites[j].contains(&w)) != Some(at_lo) {
+                return None;
+            }
+        }
+        self.ubase(jl, u)
     }
 
     /// [`Prep::known`] within the block of `k` only.
