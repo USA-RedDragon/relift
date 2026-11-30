@@ -59,10 +59,13 @@ NVN_RECORDED(NVN_DRAIN_WRAP_RECORDED)
 /**
  * @brief How a proc meets the replay worker (RELIFT_NVN_ASYNC_REPLAY), decided once from what it reads and writes.
  *  - FREE: touches only the object's own guest-side state (an address, a size, a label, a handle computed from ids, the
- *    window's own fields, a command buffer being recorded): runs on the game's thread without waiting.
+ *    window's own fields, a command buffer being recorded): runs on the game's thread without waiting. An event's
+ *    value is read as replay has left it: the game polls it (sleeping between looks) until the replay that signals it
+ *    has run, as on the console, instead of waiting for every queued item (27.8 ms a present on the presenting
+ *    thread with the render thread).
  *  - QUEUED: becomes an item of the worker, behind the items before it (submit, present, fence and wait syncs, the
  *    window acquire's wait, freeing a finalized command handle), or answers without the worker (nvnSyncWait).
- *  - DRAIN: reads what the GPU or replay wrote (counters, events, sync status, texels, queue finish), changes what a
+ *  - DRAIN: reads what the GPU or replay wrote (counters, sync status, texels, queue finish), changes what a
  *    queued replay reads (pools, programs, textures, depth mode), or frees memory the GPU may still use: waits for
  *    the worker to be idle first. A proc with no entry is DRAIN.
  */
@@ -96,7 +99,7 @@ static const nvn_async_entry async_table[] = {
     AD(nvnDlssNetworkBuilderGetOptimalSettings), AD(nvnDlssNetworkBuilderGetStorageSize),
     AD(nvnDlssNetworkBuilderGetTextureIDs), AD(nvnDlssNetworkBuilderSetTextureIDs), AD(nvnDlssNetworkFinalize),
     AD(nvnDlssNetworkInitialize), AD(nvnDlssNetworkResize),
-    AD(nvnEventFinalize), AF(nvnEventGetMemoryOffset), AF(nvnEventGetMemoryPool), AD(nvnEventGetValue),
+    AD(nvnEventFinalize), AF(nvnEventGetMemoryOffset), AF(nvnEventGetMemoryPool), AF(nvnEventGetValue),
     AD(nvnEventInitialize), AQ(nvnEventSignal),
     AD(nvnMemoryPoolBuilderSetNativeHandleNVX), AD(nvnMemoryPoolFinalize), AD(nvnMemoryPoolFlushMappedRange),
     AF(nvnMemoryPoolGetBufferAddress), AF(nvnMemoryPoolGetFlags), AF(nvnMemoryPoolGetSize), AF(nvnMemoryPoolInitialize),
