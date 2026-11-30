@@ -199,6 +199,10 @@ uint64_t nvnh_nvnEventGetValue(rl_ctx *c, uint8_t *mem)
     static int8_t is_ab = -1;
     uint32_t v;
     if (nvn_flag("RELIFT_NVN_EVENT_AHEAD", &ahead, &is_ab) && promise_of(e->addr, &v)) {
+        static uint64_t answered;
+        if ((__atomic_add_fetch(&answered, 1, __ATOMIC_RELAXED) & 1023) == 1)
+            rl_log(RL_LOG_INFO, "nvn", "event polls answered ahead of the replay: %llu so far",
+                   (unsigned long long)__atomic_load_n(&answered, __ATOMIC_RELAXED));
         __atomic_fetch_add(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);
         c->x[0] = v;
         return nvn_ret(c);

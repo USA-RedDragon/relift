@@ -939,7 +939,7 @@ static bool deferred_op(uint32_t op)
  * returns, so a replay on the render thread that read them later bound the next frame's handles (missing geometry).
  * The reference recompiler takes them at submit the same way (design only).
  */
-static void deferred_take(nvn_deferred_snap *snap, uint8_t *mem, const nvn_cmdset *s)
+static void deferred_take(nvn_deferred_snap *snap, uint8_t *mem, const nvn_cmdset *s, uint64_t seq)
 {
     nvn_sched_item *items = NULL;
     uint32_t n = 0;
@@ -949,6 +949,10 @@ static void deferred_take(nvn_deferred_snap *snap, uint8_t *mem, const nvn_cmdse
         return;
     uint32_t want = 0;
     uint64_t bytes = 0;
+    /* the signals of the sets the submit calls too: the frame's end-of-work signal sits in a called set */
+    for (uint32_t i = 0; i < n; i++)
+        if (items[i].e->op == NVN_CMD_SIGNAL_EVENT && items[i].e->x[1] && (uint32_t)items[i].e->x[2] != NVN_EVENT_SIGNAL_ADD)
+            nvn_event_promise(items[i].e->x[1], (uint32_t)items[i].e->x[5], seq);
     for (uint32_t i = 0; i < n; i++)
         if (deferred_op(items[i].e->op) && items[i].e->x[3] && items[i].e->x[4] && items[i].e->x[3] <= 0x1000u) {
             want++;
@@ -1014,15 +1018,12 @@ int nvn_cmd_submit(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t handle)
             a->mem = mem;
             a->queue = queue;
             a->s = s;
-            deferred_take(&a->snap, mem, s);
             for (uint32_t i = 0; i < s->n; i++)
             a->seq = __atomic_add_fetch(&submits_queued, 1, __ATOMIC_ACQ_REL);
+            deferred_take(&a->snap, mem, s, a->seq);
             for (uint32_t i = 0; i < s->n; i++) {
                 if (s->cmds[i].op == NVN_CMD_FENCE_SYNC)
                     nvn_sync_queue_mark(s->cmds[i].x[1], 1);
-                if (s->cmds[i].op == NVN_CMD_SIGNAL_EVENT && s->cmds[i].x[1] &&
-                    (uint32_t)s->cmds[i].x[2] != NVN_EVENT_SIGNAL_ADD)
-                    nvn_event_promise(s->cmds[i].x[1], (uint32_t)s->cmds[i].x[5], a->seq);
             }
             if (nvn_async_post_at("nvnQueueSubmitCommands", async_submit_run, a))
                 return RL_OK;
