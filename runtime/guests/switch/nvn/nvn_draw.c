@@ -238,6 +238,24 @@ static bool store_ranges(replay *r, const nvn_module *m, const uint8_t *c0, cons
     return true;
 }
 
+/**
+ * @brief For RELIFT_NVN_WR_PROOF with a marking table: notes the ranges store_ranges would give a dispatch of m whose
+ * stores also mark their pages, so the proof compares the marked pages with them. Changes nothing else.
+ */
+static void store_ranges_proof(replay *r, const nvn_module *m, const uint8_t *c0, const nvn_consts *k)
+{
+    uint64_t lo[16], hi[16];
+    const uint8_t *c1 = k->addr && k->size && !nvn_vk_pending_write(k->addr, k->size) ? r->mem + k->addr : NULL;
+    uint32_t n = nvn_store_ranges(m, c0, NVN_BANK2_BYTES, c1, c1 ? k->size : 0, lo, hi, 16);
+    if (n == UINT32_MAX) {
+        rl_log(RL_LOG_INFO, "nvn", "write proof: program %.8s: no ranges computed at this dispatch", m->key);
+        return;
+    }
+    for (uint32_t i = 0; i < n; i++)
+        if (nvn_gpu_mapped(lo[i], hi[i] - lo[i]))
+            nvn_vk_mark_write_range(nvn_gpu_guest(lo[i]), hi[i] - lo[i]);
+}
+
 static void store_note(const nvn_module *m, uint32_t stage)
 {
     uint32_t free_at = 16;
@@ -4304,6 +4322,8 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
             nvn_mirror_written_marked();
     } else {
         mirror_program(m, NVN_STAGE_COMPUTE);
+        if (m->store_ranged && store_marked(m) && nvn_vk_wr_proof_on())
+            store_ranges_proof(r, m, c0, &st->consts[NVN_STAGE_COMPUTE]);
     }
     if (nvn_pool_use_on())
         pool_use_dispatch(st, m, c0, nubo, nssbo);
