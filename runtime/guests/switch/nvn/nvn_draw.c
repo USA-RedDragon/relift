@@ -2601,7 +2601,10 @@ static void cond_wait_note(const uint8_t *mem, uint64_t at, bool due)
 
 void nvn_draw_cond_report(double frames)
 {
-    if (frames > 0 && (cgs.gpu || cgs.cpu_caller || cgs.other_unknown)) {
+    uint64_t declined = 0;
+    for (int i = 0; i < 8; i++)
+        declined += cgs.why[i];
+    if (frames > 0 && (cgs.gpu || cgs.cpu_caller || cgs.other_unknown || declined)) {
         rl_log(RL_LOG_INFO, "nvn",
                "conditional render on the device: %.1f per present; checked %llu, %llu mismatched the waiting path; "
                "left waiting per present: caller cannot gate %.1f, other word unknown %.1f, declined: no support "
