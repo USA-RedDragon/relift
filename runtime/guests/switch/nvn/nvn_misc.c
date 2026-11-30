@@ -149,12 +149,15 @@ static struct {
     uint32_t n;
 } promised = { .lock = PTHREAD_MUTEX_INITIALIZER };
 
-void nvn_event_promise(uint64_t addr, uint32_t value, uint64_t seq)
+void nvn_event_promise(uint64_t addr, uint32_t value, bool add, uint32_t now, uint64_t seq)
 {
     pthread_mutex_lock(&promised.lock);
     uint32_t i = 0;
     while (i < promised.n && promised.v[i].addr != addr)
         i++;
+    /* an add counts from the value the signals queued before it leave, else from the word as it is now */
+    if (add)
+        value += i < promised.n ? promised.v[i].value : now;
     if (i == promised.n && promised.n < PROMISES)
         promised.n++;
     if (i < promised.n) {

@@ -951,8 +951,10 @@ static void deferred_take(nvn_deferred_snap *snap, uint8_t *mem, const nvn_cmdse
     uint64_t bytes = 0;
     /* the signals of the sets the submit calls too: the frame's end-of-work signal sits in a called set */
     for (uint32_t i = 0; i < n; i++)
-        if (items[i].e->op == NVN_CMD_SIGNAL_EVENT && items[i].e->x[1] && (uint32_t)items[i].e->x[2] != NVN_EVENT_SIGNAL_ADD)
-            nvn_event_promise(items[i].e->x[1], (uint32_t)items[i].e->x[5], seq);
+        if (items[i].e->op == NVN_CMD_SIGNAL_EVENT && items[i].e->x[1])
+            nvn_event_promise(items[i].e->x[1], (uint32_t)items[i].e->x[5],
+                              (uint32_t)items[i].e->x[2] == NVN_EVENT_SIGNAL_ADD,
+                              __atomic_load_n((uint32_t *)(void *)(mem + items[i].e->x[1]), __ATOMIC_ACQUIRE), seq);
     for (uint32_t i = 0; i < n; i++)
         if (deferred_op(items[i].e->op) && items[i].e->x[3] && items[i].e->x[4] && items[i].e->x[3] <= 0x1000u) {
             want++;

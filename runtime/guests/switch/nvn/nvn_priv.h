@@ -1652,8 +1652,9 @@ typedef struct nvn_deferred_snap {
 } nvn_deferred_snap;
 /** @brief The snap of the submit the render thread is replaying, NULL inline. */
 extern _Thread_local const nvn_deferred_snap *nvn_deferred_now;
-/** @brief Notes that the submit queued as seq signals the event word at addr with value (nvn_misc.c). */
-void nvn_event_promise(uint64_t addr, uint32_t value, uint64_t seq);
+/** @brief Notes that the submit queued as seq signals the event word at addr: writes value, or (add) adds it to what the
+ * signals queued before it leave, else to now, the word as it is (nvn_misc.c). */
+void nvn_event_promise(uint64_t addr, uint32_t value, bool add, uint32_t now, uint64_t seq);
 /** @brief Drops the promises of the submits up to seq, which the replay worker has run. */
 void nvn_event_promises_ran(uint64_t seq);
 /** @brief Replays the submitted command sets that wait for an event and can go on now (nvn_vk.c); the CPU calls it after it signals an event. */
