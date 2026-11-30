@@ -20,10 +20,16 @@
 
 #define GONE_RING 512u
 
+typedef struct obj_tbl {
+    uint32_t cap;
+    nvn_obj *slots[];
+} obj_tbl;
+
 static struct {
     pthread_mutex_t lock;
-    nvn_obj **slots;
-    uint32_t cap, used, filled;
+    /** @brief The open-addressed table; replaced whole when it grows. Readers load it and its slots without the lock. */
+    obj_tbl *tbl;
+    uint32_t used, filled;
     /** @brief The last objects removed: address, kind, how, guest thread and time, newest at gone_next - 1. */
     struct {
         uint64_t addr, tid;
@@ -34,6 +40,93 @@ static struct {
     uint64_t serials;
     uint64_t pools_removed;
 } objs = { .lock = PTHREAD_MUTEX_INITIALIZER };
+
+/*
+ * Lookups read the table without the lock. Memory a reader may still be reading (an object whose last reference went,
+ * a table replaced by a larger one) is retired, not freed: it is freed once every thread inside a lookup entered it
+ * after the retirement (each such thread announces the epoch it read).
+ */
+typedef struct obj_reader {
+    uint64_t epoch;
+    struct obj_reader *next;
+} __attribute__((aligned(64))) obj_reader;
+
+typedef struct obj_retired {
+    void *p;
+    uint64_t tag;
+    struct obj_retired *next;
+} obj_retired;
+
+#define RETIRE_BATCH 64u
+
+static uint64_t epoch = 1;
+static obj_reader *readers;
+static _Thread_local obj_reader *me;
+static pthread_mutex_t retire_lock = PTHREAD_MUTEX_INITIALIZER;
+static obj_retired *retired;
+static uint32_t n_retired;
+
+static obj_reader *reader_enter(uint64_t *prev)
+{
+    obj_reader *r = me;
+    if (__builtin_expect(!r, 0)) {
+        r = aligned_alloc(64, sizeof *r);
+        if (!r)
+            abort();
+        r->epoch = 0;
+        r->next = __atomic_load_n(&readers, __ATOMIC_RELAXED);
+        while (!__atomic_compare_exchange_n(&readers, &r->next, r, true, __ATOMIC_RELEASE, __ATOMIC_RELAXED))
+            ;
+        me = r;
+    }
+    *prev = r->epoch;
+    if (!*prev) {
+        __atomic_store_n(&r->epoch, __atomic_load_n(&epoch, __ATOMIC_SEQ_CST), __ATOMIC_SEQ_CST);
+        __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    }
+    return r;
+}
+
+/** @brief Ends a lookup; one nested in another (a signal handler's) keeps the outer one's epoch. */
+static void reader_leave(obj_reader *r, uint64_t prev)
+{
+    if (!prev)
+        __atomic_store_n(&r->epoch, 0, __ATOMIC_RELEASE);
+}
+
+/** @brief Frees p once no lookup that may have seen it is still running; p is unreachable from the table. */
+static void retire(void *p)
+{
+    obj_retired *n = malloc(sizeof *n);
+    if (!n)
+        abort();
+    n->p = p;
+    n->tag = __atomic_fetch_add(&epoch, 1, __ATOMIC_SEQ_CST);
+    pthread_mutex_lock(&retire_lock);
+    n->next = retired;
+    retired = n;
+    if (++n_retired >= RETIRE_BATCH) {
+        uint64_t low = UINT64_MAX;
+        for (obj_reader *r = __atomic_load_n(&readers, __ATOMIC_ACQUIRE); r; r = r->next) {
+            uint64_t e = __atomic_load_n(&r->epoch, __ATOMIC_SEQ_CST);
+            if (e && e < low)
+                low = e;
+        }
+        obj_retired **pp = &retired;
+        while (*pp) {
+            obj_retired *x = *pp;
+            if (x->tag < low) {
+                *pp = x->next;
+                free(x->p);
+                free(x);
+                n_retired--;
+            } else {
+                pp = &x->next;
+            }
+        }
+    }
+    pthread_mutex_unlock(&retire_lock);
+}
 
 static void note_gone_locked(const nvn_obj *o, uint32_t how)
 {
@@ -75,22 +168,24 @@ static uint32_t hash(uint64_t a) { return (uint32_t)((a >> 3) * 0x9E3779B97F4A7C
 
 static void grow_locked(void)
 {
-    uint32_t cap = objs.cap ? objs.cap * 2 : MAP_MIN;
-    nvn_obj **s = calloc(cap, sizeof *s);
-    if (!s)
+    obj_tbl *o = objs.tbl;
+    uint32_t cap = o ? o->cap * 2 : MAP_MIN;
+    obj_tbl *t = calloc(1, sizeof *t + cap * sizeof t->slots[0]);
+    if (!t)
         return;
-    for (uint32_t i = 0; i < objs.cap; i++) {
-        nvn_obj *o = objs.slots[i];
-        if (!o || o == NVN_TOMB)
+    t->cap = cap;
+    for (uint32_t i = 0; o && i < o->cap; i++) {
+        nvn_obj *e = o->slots[i];
+        if (!e || e == NVN_TOMB)
             continue;
-        uint32_t k = hash(o->addr) & (cap - 1);
-        while (s[k])
+        uint32_t k = hash(e->addr) & (cap - 1);
+        while (t->slots[k])
             k = (k + 1) & (cap - 1);
-        s[k] = o;
+        t->slots[k] = e;
     }
-    free(objs.slots);
-    objs.slots = s;
-    objs.cap = cap;
+    __atomic_store_n(&objs.tbl, t, __ATOMIC_RELEASE);
+    if (o)
+        retire(o);
     objs.filled = objs.used;
 }
 
@@ -119,16 +214,17 @@ nvn_obj *nvn_obj_publish(nvn_obj *o)
     uint64_t addr = o->addr;
     pthread_mutex_lock(&objs.lock);
     o->serial = ++objs.serials;
-    if ((objs.filled + 1) * 2 > objs.cap)
+    if (!objs.tbl || (objs.filled + 1) * 2 > objs.tbl->cap)
         grow_locked();
-    if (!objs.cap) {
+    obj_tbl *t = objs.tbl;
+    if (!t) {
         pthread_mutex_unlock(&objs.lock);
         nvn_obj_release(o);
         return NULL;
     }
     nvn_obj *old = NULL;
-    uint32_t k = hash(addr) & (objs.cap - 1), free_slot = UINT32_MAX;
-    for (nvn_obj *e; (e = objs.slots[k]) != NULL; k = (k + 1) & (objs.cap - 1)) {
+    uint32_t k = hash(addr) & (t->cap - 1), free_slot = UINT32_MAX;
+    for (nvn_obj *e; (e = t->slots[k]) != NULL; k = (k + 1) & (t->cap - 1)) {
         if (e == NVN_TOMB) {
             if (free_slot == UINT32_MAX)
                 free_slot = k;
@@ -147,14 +243,14 @@ nvn_obj *nvn_obj_publish(nvn_obj *o)
     if (old)
         nvn_texset_note_replaced(addr);
     if (old) {
-        objs.slots[k] = o;
+        __atomic_store_n(&t->slots[k], o, __ATOMIC_RELEASE);
         note_gone_locked(old, 1);
     } else {
         if (free_slot != UINT32_MAX)
             k = free_slot;
-        if (!objs.slots[k])
+        if (!t->slots[k])
             objs.filled++;
-        objs.slots[k] = o;
+        __atomic_store_n(&t->slots[k], o, __ATOMIC_RELEASE);
         objs.used++;
     }
     pthread_mutex_unlock(&objs.lock);
@@ -163,92 +259,81 @@ nvn_obj *nvn_obj_publish(nvn_obj *o)
     return o;
 }
 
-/** @brief [DEBUG-lookup] calls per lookup kind (nvn_priv.h NVN_LK_*), for the kind line. */
+/** @brief [DEBUG-lookup] calls per lookup kind (nvn_priv.h), for the lookup line. */
 uint64_t nvn_lookups[8];
 
-/** @brief [DEBUG-lookup] callers of nvn_obj_get (k 0) and nvn_obj_acquire (k 1), by return address. */
-struct nvn_lookup_site nvn_lookup_sites[2][32];
-
-void nvn_lookup_note(uint32_t k, void *at)
+/** @brief The object at addr in the current table, or NULL; inside a lookup (reader_enter) or under the lock. */
+static nvn_obj *find(uint64_t addr)
 {
-    for (uint32_t i = 0; i < 32; i++)
-        if (nvn_lookup_sites[k][i].at == at || !nvn_lookup_sites[k][i].at) {
-            nvn_lookup_sites[k][i].at = at;
-            nvn_lookup_sites[k][i].n++;
-            return;
-        }
+    obj_tbl *t = __atomic_load_n(&objs.tbl, __ATOMIC_ACQUIRE);
+    if (!t)
+        return NULL;
+    uint32_t k = hash(addr) & (t->cap - 1);
+    for (nvn_obj *o; (o = __atomic_load_n(&t->slots[k], __ATOMIC_ACQUIRE)) != NULL; k = (k + 1) & (t->cap - 1))
+        if (o != NVN_TOMB && o->addr == addr)
+            return o;
+    return NULL;
 }
 
 nvn_obj *nvn_obj_get(uint64_t addr, uint32_t kind)
 {
-    nvn_lookups[0]++;
-    nvn_lookup_note(0, __builtin_return_address(0));
-    nvn_obj *found = NULL;
-    pthread_mutex_lock(&objs.lock);
-    if (objs.cap) {
-        uint32_t k = hash(addr) & (objs.cap - 1);
-        for (nvn_obj *o; (o = objs.slots[k]) != NULL; k = (k + 1) & (objs.cap - 1))
-            if (o != NVN_TOMB && o->addr == addr) {
-                found = o;
-                break;
-            }
-    }
-    pthread_mutex_unlock(&objs.lock);
-    return found && (!kind || found->kind == kind) ? found : NULL;
+    uint64_t prev;
+    obj_reader *r = reader_enter(&prev);
+    nvn_obj *o = find(addr);
+    if (o && kind && o->kind != kind)
+        o = NULL;
+    reader_leave(r, prev);
+    return o;
 }
 
 uint64_t nvn_obj_serial(uint64_t addr, uint32_t kind)
 {
-    uint64_t serial = 0;
-    pthread_mutex_lock(&objs.lock);
-    if (objs.cap) {
-        uint32_t k = hash(addr) & (objs.cap - 1);
-        for (nvn_obj *o; (o = objs.slots[k]) != NULL; k = (k + 1) & (objs.cap - 1))
-            if (o != NVN_TOMB && o->addr == addr) {
-                if (o->kind == kind)
-                    serial = o->serial;
-                break;
-            }
-    }
-    pthread_mutex_unlock(&objs.lock);
+    uint64_t prev;
+    obj_reader *r = reader_enter(&prev);
+    nvn_obj *o = find(addr);
+    uint64_t serial = o && o->kind == kind ? o->serial : 0;
+    reader_leave(r, prev);
     return serial;
 }
 
 uint64_t nvn_obj_pools_removed(void) { return __atomic_load_n(&objs.pools_removed, __ATOMIC_ACQUIRE); }
 
+static uint64_t lookup_retries;
+
+uint64_t nvn_obj_lookup_retries(void) { return __atomic_load_n(&lookup_retries, __ATOMIC_RELAXED); }
+
 nvn_obj *nvn_obj_acquire(uint64_t addr, uint32_t kind)
 {
-    nvn_lookups[1]++;
-    nvn_lookup_note(1, __builtin_return_address(0));
-    nvn_obj *found = NULL;
-    pthread_mutex_lock(&objs.lock);
-    if (objs.cap) {
-        uint32_t k = hash(addr) & (objs.cap - 1);
-        for (nvn_obj *o; (o = objs.slots[k]) != NULL; k = (k + 1) & (objs.cap - 1))
-            if (o != NVN_TOMB && o->addr == addr) {
-                if (!kind || o->kind == kind) {
-                    found = o;
-                    found->refs++;
-                }
-                break;
-            }
+    uint64_t prev;
+    obj_reader *r = reader_enter(&prev);
+    nvn_obj *o;
+    for (;;) {
+        o = find(addr);
+        if (!o || (kind && o->kind != kind)) {
+            o = NULL;
+            break;
+        }
+        uint32_t n = __atomic_load_n(&o->refs, __ATOMIC_ACQUIRE);
+        while (n && !__atomic_compare_exchange_n(&o->refs, &n, n + 1, true, __ATOMIC_ACQUIRE, __ATOMIC_ACQUIRE))
+            ;
+        /* no references left: it was unlinked first, so the table now holds what replaced it, or nothing */
+        if (n)
+            break;
+        __atomic_add_fetch(&lookup_retries, 1, __ATOMIC_RELAXED);
     }
-    pthread_mutex_unlock(&objs.lock);
-    return found;
+    reader_leave(r, prev);
+    return o;
 }
 
 void nvn_obj_release(nvn_obj *o)
 {
     if (!o)
         return;
-    pthread_mutex_lock(&objs.lock);
-    bool last = --o->refs == 0;
-    pthread_mutex_unlock(&objs.lock);
-    if (!last)
+    if (__atomic_sub_fetch(&o->refs, 1, __ATOMIC_ACQ_REL) != 0)
         return;
     if (o->drop)
         o->drop(o);
-    free(o);
+    retire(o);
 }
 
 void nvn_obj_free(nvn_obj *o)
@@ -257,9 +342,10 @@ void nvn_obj_free(nvn_obj *o)
         return;
     bool unlinked = false;
     pthread_mutex_lock(&objs.lock);
-    for (uint32_t k = hash(o->addr) & (objs.cap - 1); objs.slots[k]; k = (k + 1) & (objs.cap - 1))
-        if (objs.slots[k] == o) {
-            objs.slots[k] = NVN_TOMB;
+    obj_tbl *t = objs.tbl;
+    for (uint32_t k = t ? hash(o->addr) & (t->cap - 1) : 0; t && t->slots[k]; k = (k + 1) & (t->cap - 1))
+        if (t->slots[k] == o) {
+            __atomic_store_n(&t->slots[k], NVN_TOMB, __ATOMIC_RELEASE);
             if (touches_validity(o->kind))
                 nvn_valid_touch_by(3);
             objs.used--;

@@ -8300,10 +8300,10 @@ static void kind_report(double frames, double replay_ms)
            placed_stat[0] / frames, placed_stat[1] / frames, placed_stat[2] / frames, placed_stat[3] / 1024.0 / frames);
     memset(placed_stat, 0, sizeof placed_stat);
     rl_log(RL_LOG_INFO, "nvn",
-           "[DEBUG-lookup] per present: obj_get %.0f, obj_acquire %.0f, gpu_guest %.0f, tex_registered %.0f, pool_live %.0f, "
-           "compute_base_span %.0f, dispatches %.0f",
-           nvn_lookups[0] / frames, nvn_lookups[1] / frames, nvn_lookups[2] / frames, nvn_lookups[3] / frames,
-           nvn_lookups[4] / frames, nvn_lookups[5] / frames, nvn_lookups[6] / frames);
+           "[DEBUG-lookup] per present: gpu_guest %.0f, tex_registered %.0f, pool_live %.0f, compute_base_span %.0f, "
+           "dispatches %.0f",
+           nvn_lookups[2] / frames, nvn_lookups[3] / frames, nvn_lookups[4] / frames, nvn_lookups[5] / frames,
+           nvn_lookups[6] / frames);
     memset(nvn_lookups, 0, sizeof nvn_lookups);
     {
         static uint64_t pg0;
@@ -8318,16 +8318,6 @@ static void kind_report(double frames, double replay_ms)
         pg0 = pg;
         memset(nvn_valid_causes, 0, sizeof nvn_valid_causes);
     }
-    for (uint32_t k = 0; k < 2; k++)
-        for (uint32_t i = 0; i < 32 && nvn_lookup_sites[k][i].at; i++) {
-            if (nvn_lookup_sites[k][i].n > frames * 50) {
-                Dl_info di;
-                uintptr_t off = dladdr(nvn_lookup_sites[k][i].at, &di) ? (uintptr_t)nvn_lookup_sites[k][i].at - (uintptr_t)di.dli_fbase : 0;
-                rl_log(RL_LOG_INFO, "nvn", "[DEBUG-lookup] %s from +0x%lx: %.0f per present", k ? "obj_acquire" : "obj_get",
-                       (unsigned long)off, nvn_lookup_sites[k][i].n / frames);
-            }
-            nvn_lookup_sites[k][i].n = 0;
-        }
     rl_log(RL_LOG_INFO, "nvn", "[DEBUG-hash] bank KiB hashed per present: c0 %.0f, c1 %.0f, bank2 %.0f, user %.0f, push %.0f, other %.0f",
            bank_hash[0] / 1024.0 / frames, bank_hash[1] / 1024.0 / frames, bank_hash[2] / 1024.0 / frames,
            bank_hash[3] / 1024.0 / frames, bank_hash[4] / 1024.0 / frames, bank_hash[5] / 1024.0 / frames);
