@@ -954,7 +954,22 @@ static bool slot_settle_since(replay *r, uint64_t last_use)
     return nvn_vk_flush(r);
 }
 
-static bool slot_settle(replay *r, uint32_t sl) { return slot_settle_since(r, t.tex_epoch[sl]); }
+/** @brief slot_settle_since with its caller's site named in the device-wait counts (nvn_wait_site). */
+static bool slot_settle_since_at(replay *r, uint64_t last_use, const char *why)
+{
+    uint64_t epoch = nvn_vk_flush_epoch();
+    if (last_use < epoch && !t.bindless_busy && t.bindless_epoch < epoch && !getenv("RELIFT_NVN_SLOT_WAIT"))
+        return slot_settle_since(r, last_use);
+    t.rebind_flushed++;
+    if (nvn_vk_bound_on()) {
+        nvn_vk_bound_skip(why);
+        return true;
+    }
+    nvn_wait_site = why;
+    return (nvn_vk_flush)(r);
+}
+
+static bool slot_settle_at(replay *r, uint32_t sl, const char *why) { return slot_settle_since_at(r, t.tex_epoch[sl], why); }
 
 /** @brief A slot a draw is about to read counts as busy until nvn_texset_uses_recorded says the draw is in its batch. */
 #define SLOT_BUSY UINT64_MAX
@@ -1063,7 +1078,7 @@ static int slot_for(replay *r, uint32_t id, bool image, uint32_t *slot)
         return nvn_vk_stop(r, "texture id %u is registered as an image but the host holds %u images", id, t.nimg);
     if (!evicted)
         return RL_OK;
-    if (!slot_settle(r, *slot))
+    if (!slot_settle_at(r, *slot, "nvn_texset.c: slot evicted"))
         return nvn_vk_stop(r, "the host device failed a submit");
     t.tex_img[*slot] = NULL;
     t.tex_guest[*slot] = 0;
@@ -1420,7 +1435,7 @@ static int bind_texture_slot(replay *r, uint32_t handle, uint32_t *kind, uint32_
             t.distinct++;
         }
     }
-    if (!ring && t.tex_img[sl] && !slot_settle(r, sl))
+    if (!ring && t.tex_img[sl] && !slot_settle_at(r, sl, "nvn_texset.c: id's slot rebound"))
         return nvn_vk_stop(r, "the host device failed a submit");
     slot_busy(sl);
     for (uint32_t d = 0; d < DIMS; d++)
@@ -2159,8 +2174,12 @@ int nvn_texset_image(replay *r, uint32_t handle, uint32_t *slot, uint32_t *kind,
         *slot = ts;
         return RL_OK;
     }
-    /* The storage-image descriptors of this slot are rewritten: work still unfinished that used the slot's old ones needs them. */
-    if (!slot_settle_since(r, t.last_was))
+    /* The storage-image descriptors of this slot are rewritten: work still unfinished that used the slot's old ones needs
+     * them. Storage images are bound only from handles read at recording (bind_textures_from), never by a program
+     * reading handles from memory, so the slot's own last use decides, not the bindless programs' (a wait 1.8 times a
+     * present, 5.2 ms, when every rewrite waited for them) */
+    if (t.last_was >= nvn_vk_flush_epoch() &&
+        !slot_settle_since_at(r, t.last_was, "nvn_texset.c: storage image slot rewritten"))
         return nvn_vk_stop(r, "the host device failed a submit");
     if ((rc = bind_image(r, id, ts, t.tex_img[ts], t.tex_level[ts], t.tex_target[ts], t.tex_layer[ts],
                          t.tex_layers[ts])) != RL_OK)
