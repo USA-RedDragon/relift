@@ -75,7 +75,7 @@ static uint64_t set_shaders(rl_ctx *c, uint8_t *mem, uint64_t prog, int32_t n, u
     return set_stages(c, mem, p, prog, n);
 }
 
-/** @brief One program's SetShaders key (RELIFT_NVN_SET_KEY), by code address; len 0 when dropped. */
+/** @brief One program's SetShaders key, by code address; len 0 when dropped. */
 typedef struct set_key_entry {
     uint64_t code, len;
     char key[65];
@@ -91,23 +91,14 @@ static struct {
     const uint8_t *mem;
 } g_set = { PTHREAD_MUTEX_INITIALIZER, NULL, 0, 0, NULL };
 
-bool nvn_set_key_on(void)
-{
-    static int on = -1;
-    static int8_t is_ab = -1;
-    return nvn_flag("RELIFT_NVN_SET_KEY", &on, &is_ab) != 0;
-}
+/**
+ * @brief Draws take the key SetShaders computed (no read of the code at a draw). Measured in a house scene on the RTX
+ * 3090 (sk1, 125 pairs): frame -0.84 ms, 95% [-1.57, -0.20]; code reads per present 1388 -> 0.
+ */
+bool nvn_set_key_on(void) { return true; }
 
-/** @brief Whether SetShaders keeps keys: RELIFT_NVN_SET_KEY is on, or an A/B names it (both arms then see the same map). */
-static bool set_key_kept(void)
-{
-    static int named = -1;
-    if (named < 0) {
-        const char *ab = getenv("RELIFT_NVN_AB");
-        named = ab && strstr(ab, "SET_KEY") ? 1 : 0;
-    }
-    return named || nvn_set_key_on();
-}
+/** @brief Whether SetShaders keeps keys: always (draws take them). */
+static bool set_key_kept(void) { return nvn_set_key_on(); }
 
 static set_key_entry *set_find(uint64_t code)
 {

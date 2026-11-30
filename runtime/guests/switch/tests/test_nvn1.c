@@ -321,7 +321,7 @@ static void set_key_program(uint8_t *m, uint64_t q)
     rl_st64(m, q + 0x30 + 16, maxwell(0xe24, -8));
 }
 
-/** RELIFT_NVN_SET_KEY: the key kept at SetShaders is the draw's, taken without the code's bytes. */
+/** The key kept at SetShaders is the draw's, taken without the code's bytes. */
 TEST(nvn_set_key_gives_the_setshaders_key_without_reading_the_code)
 {
     rl_ctx *c = t_boot(NULL);
@@ -348,7 +348,7 @@ TEST(nvn_set_key_gives_the_setshaders_key_without_reading_the_code)
     rl_nvn_set_driver(NULL);
 }
 
-/** RELIFT_NVN_SET_KEY: a guest CPU write to a program's code pages after SetShaders keys it again from its bytes. */
+/** A guest CPU write to a program's code pages after SetShaders keys it again from its bytes. */
 TEST(nvn_set_key_a_cpu_write_to_the_code_rekeys_it)
 {
     rl_ctx *c = t_boot(NULL);

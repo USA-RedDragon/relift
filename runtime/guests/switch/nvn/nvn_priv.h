@@ -679,7 +679,7 @@ extern uint64_t nvn_valid_causes[8];
 /** @brief RELIFT_NVN_STAGE_MEMO: draws reuse a stage's program key and module while its bytes are unchanged. */
 bool nvn_stage_memo_on(void);
 /**
- * @brief RELIFT_NVN_SET_KEY=1: a draw or dispatch takes each stage's program key from the one nvnProgramSetShaders
+ * @brief A draw or dispatch takes each stage's program key from the one nvnProgramSetShaders
  * computed for its code address (nvn_set_key_get), without reading the code or waiting for a batch that may write
  * it, as the console's driver keys a program once at SetShaders. A guest CPU write to the code's pages after
  * SetShaders drops the entry, so the next draw keys from the bytes. Code a GPU batch writes after SetShaders keeps

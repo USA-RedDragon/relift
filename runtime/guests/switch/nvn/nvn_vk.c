@@ -221,7 +221,7 @@ void nvn_set_key_count(int what)
 
 uint64_t nvn_set_key_counted(int what) { return __atomic_load_n(&set_key_counts[what], __ATOMIC_RELAXED); }
 
-/** @brief Every 300 presents, the program keys per present by where they came from (RELIFT_NVN_SET_KEY). */
+/** @brief Every 300 presents, the program keys per present by where they came from. */
 static void set_key_report(uint64_t n)
 {
     if (n % 300 || (!nvn_set_key_on() && ab.on <= 0))
