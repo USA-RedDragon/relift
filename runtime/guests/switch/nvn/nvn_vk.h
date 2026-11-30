@@ -1024,6 +1024,10 @@ bool nvn_vk_marks_cover_stores(void);
  * only for the readback of the marked pages it touches (nvn_vk_reading_guest). Otherwise the batch may write anywhere
  * (nvn_vk_mark_write), noting the call site.
  */
+/** @brief Names the program (key) whose stores the next write marks are for, for RELIFT_NVN_CODE_WAIT_LOG. */
+void nvn_vk_mark_program(const char *key);
+/** @brief RELIFT_NVN_CODE_WAIT_LOG: logs which pending batches hold a CPU read of [lo, hi), and why (what names it). */
+void nvn_vk_wait_why(const char *what, uint64_t lo, uint64_t hi);
 void nvn_vk_mark_store_at(bool marked, const char *file, int line);
 #define nvn_vk_mark_store(marked) nvn_vk_mark_store_at((marked), __FILE__, __LINE__)
 /**
