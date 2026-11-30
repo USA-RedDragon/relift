@@ -2706,7 +2706,7 @@ static int render_enabled(replay *r, bool *run, bool gpu)
             cgs.why[nvn_counters_cond_why & 7]++;
         if (dec) {
             cgs.gpu++;
-            if (mode != 2) {
+            if (mode != 2 || nvn_vk_bound_on()) {
                 st->cond_buf = pb;
                 st->cond_off = po;
                 uint64_t seen[3] = { st->render_addr, UINT64_MAX, other };
@@ -2731,7 +2731,10 @@ static int render_enabled(replay *r, bool *run, bool gpu)
     }
     if ((due || unsettled) && !known)
         cond_wait_note(r->mem, at, due);
-    if ((due || unsettled) && !known && !nvn_vk_flush(r))
+    /* RELIFT_NVN_BOUND: the counters are taken as guest memory holds them now, without the device's pending reports. */
+    if ((due || unsettled) && !known && nvn_vk_bound_on()) {
+        nvn_vk_bound_skip("nvn_draw.c: conditional render counters");
+    } else if ((due || unsettled) && !known && !nvn_vk_flush(r))
         return nvn_vk_stop(r, "the host device failed a submit");
     if (!known) {
         v[0] = rl_ld64(p, 0);

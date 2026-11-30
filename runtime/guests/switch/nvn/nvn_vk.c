@@ -3684,6 +3684,123 @@ void (*nvn_vk_lock_poll_hook)(void);
 
 static bool lock_held_here(void);
 
+/** @brief The cache of RELIFT_NVN_BOUND (read once; tests set it). */
+static int bound_flag = -1;
+
+bool nvn_vk_bound_on(void)
+{
+    if (bound_flag < 0) {
+        const char *e = getenv("RELIFT_NVN_BOUND");
+        bound_flag = e && *e == '1';
+    }
+    return bound_flag > 0;
+}
+
+_Thread_local bool nvn_bound_guest_sync;
+
+#define BOUND_SITES 64
+
+/**
+ * @brief RELIFT_NVN_BOUND's counts by site since the last log line: device waits made (and their time) and waits
+ * skipped; guest marks a sync the guest asked for, worker a wait made on the render thread, not a game thread.
+ */
+static struct {
+    pthread_mutex_t mu;
+    const char *site[BOUND_SITES];
+    bool guest[BOUND_SITES], worker[BOUND_SITES];
+    uint64_t waits[BOUND_SITES], skipped[BOUND_SITES], ns[BOUND_SITES];
+    uint32_t n;
+    uint64_t total_skipped, presents_at;
+    int64_t t_last;
+} bnd = { .mu = PTHREAD_MUTEX_INITIALIZER };
+
+static void bound_note(const char *site, uint64_t waits, uint64_t skipped, int64_t ns)
+{
+    if (!nvn_vk_bound_on())
+        return;
+    site = site ? site : "(no site)";
+    bool guest = nvn_bound_guest_sync, worker = nvn_async_on_worker();
+    pthread_mutex_lock(&bnd.mu);
+    uint32_t i = 0;
+    while (i < bnd.n && (strcmp(bnd.site[i], site) || bnd.guest[i] != guest || bnd.worker[i] != worker))
+        i++;
+    if (i == bnd.n) {
+        if (bnd.n == BOUND_SITES) {
+            i = BOUND_SITES - 1;
+            bnd.site[i] = "(more sites)";
+        } else {
+            bnd.n++;
+            bnd.site[i] = site;
+            bnd.guest[i] = guest;
+            bnd.worker[i] = worker;
+        }
+    }
+    bnd.waits[i] += waits;
+    bnd.skipped[i] += skipped;
+    bnd.ns[i] += (uint64_t)(ns > 0 ? ns : 0);
+    bnd.total_skipped += skipped;
+    pthread_mutex_unlock(&bnd.mu);
+}
+
+void nvn_vk_bound_skip(const char *site) { bound_note(site, 0, 1, 0); }
+
+uint64_t nvn_vk_bound_skipped(void)
+{
+    pthread_mutex_lock(&bnd.mu);
+    uint64_t n = bnd.total_skipped;
+    pthread_mutex_unlock(&bnd.mu);
+    return n;
+}
+
+/**
+ * @brief With RELIFT_NVN_BOUND, every 5 s at a present: the waits per present by site since the last line, the
+ * game threads' in-frame waits apart from the guest's own syncs and from the render thread's.
+ */
+static void bound_tick(void)
+{
+    if (!nvn_vk_bound_on())
+        return;
+    int64_t t = now_ns();
+    pthread_mutex_lock(&bnd.mu);
+    if (!bnd.t_last) {
+        bnd.t_last = t;
+        bnd.presents_at = g.presents;
+    }
+    if (t - bnd.t_last < 5000000000ll || g.presents <= bnd.presents_at) {
+        pthread_mutex_unlock(&bnd.mu);
+        return;
+    }
+    double frames = (double)(g.presents - bnd.presents_at);
+    uint64_t game = 0, guest = 0, worker = 0, skipped = 0;
+    double game_ns = 0;
+    for (uint32_t i = 0; i < bnd.n; i++) {
+        skipped += bnd.skipped[i];
+        if (bnd.guest[i])
+            guest += bnd.waits[i];
+        else if (bnd.worker[i])
+            worker += bnd.waits[i];
+        else {
+            game += bnd.waits[i];
+            game_ns += (double)bnd.ns[i];
+        }
+    }
+    rl_log(RL_LOG_INFO, "nvn",
+           "bound: waits per present by site (%.0f presents): game threads in frame %.2f (%.2f ms), guest's own syncs "
+           "%.2f, render thread %.2f, skipped %.2f",
+           frames, (double)game / frames, game_ns / 1e6 / frames, (double)guest / frames, (double)worker / frames,
+           (double)skipped / frames);
+    for (uint32_t i = 0; i < bnd.n; i++) {
+        if (bnd.waits[i] || bnd.skipped[i])
+            rl_log(RL_LOG_INFO, "nvn", "bound:   %s%s%s: %.2f waited (%.2f ms), %.2f skipped", bnd.site[i],
+                   bnd.guest[i] ? " [guest sync]" : "", bnd.worker[i] ? " [render thread]" : "",
+                   (double)bnd.waits[i] / frames, (double)bnd.ns[i] / 1e6 / frames, (double)bnd.skipped[i] / frames);
+        bnd.waits[i] = bnd.skipped[i] = bnd.ns[i] = 0;
+    }
+    bnd.t_last = t;
+    bnd.presents_at = g.presents;
+    pthread_mutex_unlock(&bnd.mu);
+}
+
 /** @brief Waits for slot s's batch and frees what it held; true when there was none. */
 static bool wait_slot(uint32_t s)
 {
@@ -3721,6 +3838,7 @@ static bool wait_slot(uint32_t s)
                   tline_tid(), nvn_wait_site ? nvn_wait_site : "-");
     if (w1 - w0 > 50000)
         nvn_gpuprof_waited(w0, w1);
+    bound_note(nvn_wait_site, 1, 0, w1 - w0);
     fence_wait_total += (uint64_t)(w1 - w0);
     nvn_counters_settle(s);
     tm.wait_ns += (uint64_t)(now_ns() - pending[s].t1);
@@ -3885,6 +4003,10 @@ static bool wait_writers(uint64_t lo, uint64_t hi, bool all)
             seq = pending[s].seq;
     if (!seq)
         return true;
+    if (nvn_vk_bound_on()) {
+        nvn_vk_bound_skip(nvn_wait_site);
+        return true;
+    }
     /* Batches finish in the order they were submitted on the device's timeline, but each slot is waited for on its
      * own fence: waiting through the writer waits for it and every older batch, and for no later one. */
     return wait_all_on() ? wait_submitted() : wait_through(seq);
@@ -4156,6 +4278,11 @@ static bool spec_check(void)
         return false;
     if (!spec.n)
         return true;
+    if (nvn_vk_bound_on()) {
+        nvn_vk_bound_skip("the check of a read taken without waiting (RELIFT_NVN_SPEC_KEY)");
+        spec.n = 0;
+        return true;
+    }
     uint64_t seq = 0;
     for (uint32_t i = 0; i < spec.n; i++)
         seq = spec.e[i].seq > seq ? spec.e[i].seq : seq;
@@ -4278,8 +4405,15 @@ static void note_skipped(uint64_t lo, uint64_t hi)
 bool(nvn_vk_reading_guest)(uint64_t guest, uint64_t size)
 {
     uint64_t lo = guest, hi = guest + (size ? size : 1);
-    if ((g_recording && writes_into(&g_writes, lo, hi)) || nvn_vk_pending_write(guest, size))
+    bool held = (g_recording && writes_into(&g_writes, lo, hi)) || nvn_vk_pending_write(guest, size);
+    if (held)
         __atomic_add_fetch(&ab.read_waits, 1, __ATOMIC_RELAXED);
+    /* RELIFT_NVN_BOUND: the read takes guest memory as it is now, under the batch recorded or in flight. */
+    if (nvn_vk_bound_on()) {
+        if (held)
+            nvn_vk_bound_skip(nvn_wait_site);
+        return true;
+    }
     /* The batch being recorded writes the range too (a write-back moved on the GPU): it is submitted and waited for
      * with the rest. The flush reads nothing of its replay argument here. */
     if (g_recording && writes_into(&g_writes, lo, hi)) {
@@ -4314,6 +4448,11 @@ bool(nvn_vk_submit)(replay *r)
      * guest reads those bytes at its next sync. */
     if (!pending[s].copies && landing_slot() < 0)
         return true;
+    /* RELIFT_NVN_BOUND: the mirrors land when their slot is next waited for. */
+    if (nvn_vk_bound_on()) {
+        nvn_vk_bound_skip(nvn_wait_site);
+        return true;
+    }
     bool ok = pending[s].copies ? wait_submitted() : nvn_vk_land_mirrors();
     while (ok && nvn_mirror_readback_pending())
         ok = nvn_vk_begin(r) && flush_once(r);
@@ -5196,6 +5335,22 @@ int nvn_vk_ring_check(void)
         held_end(&h);
     nvn_vk_settle();
     held_free();
+    /* RELIFT_NVN_BOUND: a read that overlaps the pending writer's range does not wait for it, and counts as skipped. */
+    {
+        int was = bound_flag;
+        bound_flag = 1;
+        uint64_t skipped = nvn_vk_bound_skipped();
+        VkFence bq = rc ? NULL : held_batch(&r, 2, &h);
+        if (!rc && (!bq || !nvn_pending_check(0x10001ff0ull) || !nvn_vk_reading_guest(0x10001ff0ull, 0x20) ||
+                    held_out() || VK(vkGetFenceStatus)(g.dev, bq) != VK_NOT_READY ||
+                    nvn_vk_bound_skipped() != skipped + 1))
+            rc = 21;
+        bound_flag = was;
+        if (bq)
+            held_end(&h);
+        nvn_vk_settle();
+        held_free();
+    }
     /* One that writes more ranges than the first arrays hold: still known by its ranges, so neither the wait on
      * writers nor a read between two of them waits for it, and a read of the last one does. */
     VkFence m = rc ? NULL : held_batch(&r, 3, &h);
@@ -11350,6 +11505,7 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
     uint32_t w = v ? v->d.width : 0, h = v ? v->d.height : 0;
     uint32_t format = v ? v->d.format : 0;
     uint64_t n = g.presents++;
+    bound_tick();
     nvn_vk_arm_idle();
     if (tline_on()) {
         tline.cal = nvn_vk_calibrate(&tline.cal_gpu, &tline.cal_ns);

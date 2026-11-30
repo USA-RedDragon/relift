@@ -946,6 +946,11 @@ static bool slot_settle_since(replay *r, uint64_t last_use)
         return true;
     }
     t.rebind_flushed++;
+    /* RELIFT_NVN_BOUND: the slot is rewritten under the batches that may still read it (the picture may break). */
+    if (nvn_vk_bound_on()) {
+        nvn_vk_bound_skip("nvn_texset.c: texture slot rebind");
+        return true;
+    }
     return nvn_vk_flush(r);
 }
 
