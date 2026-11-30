@@ -1734,12 +1734,15 @@ bool nvn_vk_probes(nvn_probes *out)
     return g.ok;
 }
 
+static void lp_wait_off(void);
+
 bool nvn_vk_ready(void)
 {
     pthread_once(&g.once, bring_up);
     if (!g.ok)
         return false;
     pthread_mutex_lock(&g.lock);
+    lp_wait_off();
     bool ok = nvn_draw_layouts();
     pthread_mutex_unlock(&g.lock);
     return ok;
@@ -3584,6 +3587,40 @@ double nvn_vk_replay_per_1000(uint64_t replay_ns, uint64_t wait_ns, uint64_t cmd
     return (double)work / 1e6 * 1000.0 / (double)cmds;
 }
 
+/**
+ * @brief RELIFT_NVN_LOCK_POLL=1 (default off until proven): a game thread replaying (inside a pump of nvn_vk_run,
+ * nvn_vk_pump or nvn_vk_queue_sync) lets go of the NVN lock while it waits for a batch's fence. Meanwhile another
+ * game thread's nvn_vk_run or nvn_vk_pump takes the lock and only queues its run for the waiter to replay (lp_take):
+ * it touches nothing the waiting command holds (an image, a texture slot, the recording, the pending slots), and
+ * every other taker waits until the waiter has the lock again (lp_wait_off). Exact: the waiter's command goes on with
+ * the state it had, and a queued run replays after it, in submit order, as when its thread waited for the lock.
+ */
+static int lock_poll_cache = -1;
+static int8_t lock_poll_ab = -1;
+
+static bool lock_poll_on(void) { return nvn_flag("RELIFT_NVN_LOCK_POLL", &lock_poll_cache, &lock_poll_ab) > 0; }
+
+/** @brief The lock let go by a fence wait (on), whose replay context queued runs take, and what they asked for. */
+static struct {
+    bool on, repump, submit;
+    rl_ctx *c;
+    uint8_t *mem;
+    pthread_cond_t cv;
+    uint64_t drops, drop_ns, deferred;
+} lp = { .cv = PTHREAD_COND_INITIALIZER };
+
+/** @brief This thread's pump (pump_all): its replay context, and how deep. */
+static __thread struct {
+    rl_ctx *c;
+    uint8_t *mem;
+    uint32_t depth;
+} t_pump;
+
+/** @brief Tests: called on the waiting thread with the lock let go, before the fence wait. */
+void (*nvn_vk_lock_poll_hook)(void);
+
+static bool lock_held_here(void);
+
 /** @brief Waits for slot s's batch and frees what it held; true when there was none. */
 static bool wait_slot(uint32_t s)
 {
@@ -3591,13 +3628,30 @@ static bool wait_slot(uint32_t s)
         return true;
     pending[s].on = false;
     nvn_core_leave();
+    bool drop = t_pump.depth && lock_held_here() && !nvn_async_on_worker() && lock_poll_on();
+    if (drop) {
+        lp.on = true;
+        lp.c = t_pump.c;
+        lp.mem = t_pump.mem;
+        pthread_mutex_unlock(&g.lock);
+        if (nvn_vk_lock_poll_hook)
+            nvn_vk_lock_poll_hook();
+    }
     /* Timed around the wait itself: on kgsl even vkGetFenceStatus blocks until the fence signals. */
     int64_t w0 = now_ns();
     VkResult vr = VK(vkWaitForFences)(g.dev, 1, &g.fences[s], VK_TRUE, UINT64_MAX);
     if (pending[s].host)
         tl_retired(pending[s].signal);
     int64_t w1 = now_ns();
-    dev_waited(w1 - w0);
+    if (drop) {
+        pthread_mutex_lock(&g.lock);
+        lp.on = false;
+        lp.drops++;
+        lp.drop_ns += (uint64_t)(w1 - w0);
+        pthread_cond_broadcast(&lp.cv);
+    } else {
+        dev_waited(w1 - w0);
+    }
     thr_wait_ns += (uint64_t)(w1 - w0);
     if (tline_on())
         tline_put("W %llu %lld %lld %ld %s\n", (unsigned long long)pending[s].seq, (long long)w0, (long long)w1,
@@ -3995,6 +4049,92 @@ int nvn_vk_chunk_check(void)
     nvn_vk_staging_free(&a);
     nvn_vk_staging_free(&out);
     nvn_unlock();
+    return rc;
+}
+
+/** @brief The second thread of nvn_vk_lock_poll_check: takes the lock while the first waits for a fence. */
+static struct {
+    pthread_t th;
+    bool started;
+    int took;
+} lpc;
+
+static void *lpc_main(void *arg)
+{
+    (void)arg;
+    __atomic_store_n(&lpc.took, nvn_vk_lock_poll_try() + 1, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+static void lpc_hook(void)
+{
+    if (lpc.started)
+        return;
+    lpc.started = pthread_create(&lpc.th, NULL, lpc_main, NULL) == 0;
+    /* The first thread waits here, the lock let go, until the second took it (or 2 s passed: the check fails). */
+    for (int i = 0; lpc.started && i < 2000 && !__atomic_load_n(&lpc.took, __ATOMIC_ACQUIRE); i++)
+        usleep(1000);
+}
+
+/** @brief One fill-then-copy pair of batches flushed with a replay's pump depth; the copy's first and last words. */
+static int lpc_round(uint32_t out[2])
+{
+    staging a, o;
+    if (!nvn_vk_staging_new(&a, 4096) || !nvn_vk_readback_new(&o, 4096))
+        return 1;
+    memset(o.map, 0, 4096);
+    replay r = { 0 };
+    t_pump.depth++;
+    nvn_vk_begin(&r);
+    VK(vkCmdFillBuffer)(g.cb, a.buf, 0, 4096, 0x5eedf00du);
+    nvn_vk_barrier(g.cb);
+    bool ok = nvn_vk_submit(&r);
+    nvn_vk_begin(&r);
+    VkBufferCopy bc = { 0, 0, 4096 };
+    VK(vkCmdCopyBuffer)(g.cb, a.buf, o.buf, 1, &bc);
+    nvn_vk_barrier(g.cb);
+    ok = ok && nvn_vk_flush(&r);
+    t_pump.depth--;
+    out[0] = ((uint32_t *)o.map)[0];
+    out[1] = ((uint32_t *)o.map)[1023];
+    nvn_vk_staging_free(&a);
+    nvn_vk_staging_free(&o);
+    return ok ? 0 : 2;
+}
+
+int nvn_vk_lock_poll_check(void)
+{
+    pthread_once(&g.once, bring_up);
+    if (!g.ok)
+        return -1;
+    int was = lock_poll_cache;
+    uint32_t locked[2], let_go[2];
+    nvn_vk_lock_poll_force(0);
+    nvn_lock();
+    nvn_vk_settle();
+    int rc = lpc_round(locked);
+    nvn_unlock();
+    /* The same work with the lock let go at the fence waits: a second thread takes the lock meanwhile. */
+    uint64_t d0, q0, d1, q1;
+    nvn_vk_lock_poll_counts(&d0, &q0);
+    memset(&lpc, 0, sizeof lpc);
+    nvn_vk_lock_poll_force(1);
+    nvn_vk_lock_poll_hook = lpc_hook;
+    nvn_lock();
+    if (!rc)
+        rc = lpc_round(let_go) ? 3 : 0;
+    nvn_vk_lock_poll_hook = NULL;
+    nvn_unlock();
+    if (lpc.started)
+        pthread_join(lpc.th, NULL);
+    nvn_vk_lock_poll_counts(&d1, &q1);
+    lock_poll_cache = was;
+    if (!rc && (!lpc.started || lpc.took != 2))
+        rc = 4; /* the second thread did not take the lock during the wait */
+    if (!rc && (d1 == d0 || q1 != q0 + 1))
+        rc = 5;
+    if (!rc && (locked[0] != 0x5eedf00du || locked[1] != 0x5eedf00du || let_go[0] != locked[0] || let_go[1] != locked[1]))
+        rc = 6;
     return rc;
 }
 
@@ -8537,6 +8677,69 @@ static _Atomic uint64_t g_lock_ns;
 /** @brief Whether this thread holds the NVN lock now (taken by nvn_lock_at, nvn_present_lock or a sync retire). */
 static __thread bool t_lock_held;
 
+static bool lock_held_here(void) { return t_lock_held; }
+
+static void lock_waited(int64_t ns);
+
+/** @brief With g.lock just taken: waits while a fence wait let it go (RELIFT_NVN_LOCK_POLL), until its thread has it again. */
+static void lp_wait_off(void)
+{
+    if (!lp.on)
+        return;
+    nvn_core_leave();
+    while (lp.on)
+        pthread_cond_wait(&lp.cv, &g.lock);
+}
+
+/**
+ * @brief RELIFT_NVN_LOCK_POLL: takes g.lock for a run or pump. True when a fence wait let it go: the caller only
+ * queues (in the waiter's replay context) and lets go with lp_release. False with the lock taken as nvn_lock_at takes
+ * it, or not tried at all with the setting off.
+ */
+static bool lp_take(const char *where)
+{
+    if (!lock_poll_on())
+        return false;
+    if (pthread_mutex_trylock(&g.lock) != 0) {
+        nvn_core_leave();
+        int64_t t0 = now_ns();
+        pthread_mutex_lock(&g.lock);
+        atomic_fetch_add_explicit(&g_lock_ns, (uint64_t)(now_ns() - t0), memory_order_relaxed);
+        lock_waited(now_ns() - t0);
+    }
+    if (lp.on) {
+        t_lock_held = true;
+        lp.deferred++;
+        return true;
+    }
+    pthread_mutex_unlock(&g.lock);
+    nvn_lock_at(where);
+    return false;
+}
+
+static void lp_release(void)
+{
+    t_lock_held = false;
+    pthread_mutex_unlock(&g.lock);
+    nvn_core_return();
+}
+
+int nvn_vk_lock_poll_try(void)
+{
+    if (!lp_take("nvn_vk_lock_poll_try"))
+        return (nvn_unlock(), 0);
+    lp_release();
+    return 1;
+}
+
+void nvn_vk_lock_poll_force(int on) { lock_poll_cache = on; }
+
+void nvn_vk_lock_poll_counts(uint64_t *drops, uint64_t *deferred)
+{
+    *drops = lp.drops;
+    *deferred = lp.deferred;
+}
+
 /** @brief NVN lock waits and device waits made holding it, by thread kind ([0] game, [1] replay worker / render thread). */
 static struct {
     _Atomic uint64_t wait_n[2], wait_ns[2], dev_n[2], dev_ns[2];
@@ -8593,6 +8796,15 @@ void nvn_vk_game_dev_sites(char *out, size_t size, double frames)
         game_dev.n[i] = 0;
         game_dev.ns[i] = 0;
     }
+    /* RELIFT_NVN_LOCK_POLL: the fence waits made with the lock let go, and the runs and pumps queued meanwhile. */
+    static uint64_t drops_was, ns_was, deferred_was;
+    if (lp.drops != drops_was && o + 120 < size)
+        snprintf(out + o, size - o, "%swith the lock let go %.1f (%.2f ms), %.1f runs or pumps queued meanwhile",
+                 o ? "; " : "", (double)(lp.drops - drops_was) / frames, (double)(lp.drop_ns - ns_was) / 1e6 / frames,
+                 (double)(lp.deferred - deferred_was) / frames);
+    drops_was = lp.drops;
+    ns_was = lp.drop_ns;
+    deferred_was = lp.deferred;
 }
 
 void nvn_vk_lock_stats_take(nvn_vk_lock_stats *out)
@@ -8671,7 +8883,7 @@ bool nvn_vk_sync_retire(uint64_t seq)
         while (w < seq && !__atomic_compare_exchange_n(&g_want_retire, &w, seq, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
             ;
         bool got = pthread_mutex_trylock(&g.lock) == 0;
-        if (got && park.parked) {
+        if (got && (park.parked || lp.on)) {
             pthread_mutex_unlock(&g.lock);
         } else if (got) {
             t_lock_held = true;
@@ -8747,6 +8959,7 @@ void nvn_present_lock(void)
         lock_waited(now_ns() - t0);
     }
     t_lock_held = true;
+    lp_wait_off();
     /* Another present may hold it parked-for: wait for that one, never for the replay. */
     while (park.active)
         pthread_cond_wait(&park.cv, &g.lock);
@@ -8783,6 +8996,7 @@ void nvn_lock_at(const char *where)
         lock_waited(now_ns() - t0);
     }
     t_lock_held = true;
+    lp_wait_off();
     if (park.parked) {
         nvn_core_leave();
         wait_unparked();
@@ -9045,6 +9259,51 @@ static void bind_runs(rl_ctx *c, uint8_t *mem)
     }
 }
 
+/**
+ * @brief Pumps the schedule on this thread until no run another thread queued meanwhile (lp_take) is left unpumped;
+ * the finished runs, in order, in *done.
+ */
+static int pump_all(rl_ctx *c, uint8_t *mem, nvn_sched_run **done)
+{
+    nvn_sched_run *tail = NULL;
+    *done = NULL;
+    rl_ctx *was_c = t_pump.c;
+    uint8_t *was_mem = t_pump.mem;
+    t_pump.c = c;
+    t_pump.mem = mem;
+    t_pump.depth++;
+    int rc;
+    for (;;) {
+        lp.repump = false;
+        nvn_sched_run *d = NULL;
+        rc = sched.head ? nvn_sched_pump(&sched, &sched_ops, &d) : RL_OK;
+        if (d) {
+            if (tail)
+                tail->next = d;
+            else
+                *done = d;
+            for (tail = d; tail->next; tail = tail->next)
+                ;
+        }
+        if (rc != RL_OK || !lp.repump)
+            break;
+        bind_runs(c, mem);
+    }
+    t_pump.depth--;
+    t_pump.c = was_c;
+    t_pump.mem = was_mem;
+    return rc;
+}
+
+/** @brief Lets go of the lock taken by nvn_lock or, queueing for a fence wait's thread, by lp_take. */
+static void run_unlock(bool queued)
+{
+    if (queued)
+        lp_release();
+    else
+        nvn_unlock();
+}
+
 int nvn_vk_run(rl_ctx *c, uint8_t *mem, uint64_t queue, const nvn_cmdset *s)
 {
     if (!up(c))
@@ -9053,14 +9312,16 @@ int nvn_vk_run(rl_ctx *c, uint8_t *mem, uint64_t queue, const nvn_cmdset *s)
     nvn_sched_item *items;
     uint32_t n;
     uint64_t bad;
-    nvn_lock();
+    bool queued = lp_take("nvn_vk_run");
+    if (!queued && !lock_held_here())
+        nvn_lock();
     replay probe = { .c = c, .mem = mem, .s = s };
     if (nvn_sched_flatten(s, &items, &n, &bad)) {
         char why[400] = "";
         nvn_cmdset_gone_note(bad, why, sizeof why);
         int rc = nvn_vk_stop(&probe, "a call of command handle 0x%llx, which is not a command set relift made%s%s",
                              (unsigned long long)bad, *why ? ": " : "", why);
-        nvn_unlock();
+        run_unlock(queued);
         return rc;
     }
     for (uint32_t i = 0; i < n; i++)
@@ -9074,7 +9335,7 @@ int nvn_vk_run(rl_ctx *c, uint8_t *mem, uint64_t queue, const nvn_cmdset *s)
         free(u);
         nvn_sched_items_release(items, n);
         free(items);
-        nvn_unlock();
+        run_unlock(queued);
         return nvn_vk_fatal(c, st ? "out of memory queueing a submit" : "more than %u queues", MAX_QUEUES);
     }
     static uint64_t submits;
@@ -9082,6 +9343,16 @@ int nvn_vk_run(rl_ctx *c, uint8_t *mem, uint64_t queue, const nvn_cmdset *s)
     nvn_cmdset_hold(s);
     uint64_t what[1] = { n };
     nvn_trace_order("submit", "nvnQueueSubmitCommands", queue, u->r.submit, 0, what, 1, 0, true);
+    if (queued) {
+        /* The thread waiting for the fence replays it with its own context (no scratch below this thread's stack
+         * pointer) after the command it waits in, and submits it as this call would have. */
+        u->r.c = lp.c;
+        u->r.mem = lp.mem;
+        lp.repump = true;
+        lp.submit = true;
+        lp_release();
+        return RL_OK;
+    }
     nvn_sched_run *done = NULL;
     bind_runs(c, mem);
     int64_t t0 = now_ns();
@@ -9095,7 +9366,8 @@ int nvn_vk_run(rl_ctx *c, uint8_t *mem, uint64_t queue, const nvn_cmdset *s)
     if (kind_on())
         nvn_vk_thread_misses(m0);
     nvn_vkcalls_replay_thread();
-    int rc = nvn_sched_pump(&sched, &sched_ops, &done);
+    int rc = pump_all(c, mem, &done);
+    lp.submit = false;
     if (rc == RL_OK && !nvn_vk_submit(&u->r))
         rc = nvn_vk_fatal(c, "the host device failed a submit");
     if (kind_on()) {
@@ -9163,7 +9435,12 @@ int nvn_vk_queue_sync(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t sync, bo
     bind_runs(c, mem);
     int64_t t0 = now_ns();
     uint64_t w0 = thr_wait_ns;
-    int rc = nvn_sched_pump(&sched, &sched_ops, &done);
+    int rc = pump_all(c, mem, &done);
+    if (rc == RL_OK && lp.submit) {
+        lp.submit = false;
+        if (!nvn_vk_submit(&u->r))
+            rc = nvn_vk_fatal(c, "the host device failed a submit");
+    }
     tm.replay_ns += (uint64_t)(now_ns() - t0);
     tm.replay_wait_ns += thr_wait_ns - w0;
     if (tline_on())
@@ -9178,12 +9455,25 @@ void nvn_vk_pump(rl_ctx *c, uint8_t *mem)
 {
     if (!__atomic_load_n(&sched.pending, __ATOMIC_ACQUIRE))
         return;
-    nvn_lock();
+    if (lp_take("nvn_vk_pump")) {
+        /* The thread waiting for the fence is pumping: it pumps again for what this one would have moved. */
+        lp.repump = true;
+        lp_release();
+        return;
+    }
+    if (!lock_held_here())
+        nvn_lock();
     nvn_sched_run *done = NULL;
     bind_runs(c, mem);
     int64_t t0 = now_ns();
     uint64_t w0 = thr_wait_ns;
-    int rc = sched.head ? nvn_sched_pump(&sched, &sched_ops, &done) : RL_OK;
+    int rc = pump_all(c, mem, &done);
+    if (rc == RL_OK && lp.submit) {
+        lp.submit = false;
+        replay probe = { .c = c, .mem = mem };
+        if (!nvn_vk_submit(&probe))
+            rc = nvn_vk_fatal(c, "the host device failed a submit");
+    }
     tm.replay_ns += (uint64_t)(now_ns() - t0);
     tm.replay_wait_ns += thr_wait_ns - w0;
     if (tline_on())
@@ -10447,6 +10737,7 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
         win = present_window(rect[2], rect[3]);
         pres = win ? rl_window_presenter(win) : NULL;
         pthread_mutex_lock(&g.lock);
+        lp_wait_off();
         v = image_of(&r, texture);
         shown = v != NULL;
     }
