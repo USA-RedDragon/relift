@@ -3904,7 +3904,7 @@ bool nvn_vk_wait_why_on(void)
 void nvn_vk_wait_why(const char *what, uint64_t lo, uint64_t hi)
 {
     static uint32_t logged;
-    if (!nvn_vk_wait_why_on() || __atomic_load_n(&logged, __ATOMIC_RELAXED) >= 300 || !nvn_vk_pending_write(lo, hi - lo))
+    if (!nvn_vk_wait_why_on() || __atomic_load_n(&logged, __ATOMIC_RELAXED) >= 3000 || !nvn_vk_pending_write(lo, hi - lo))
         return;
     __atomic_fetch_add(&logged, 1, __ATOMIC_RELAXED);
     for (uint32_t s = 0; s < NVN_SLOTS; s++) {
