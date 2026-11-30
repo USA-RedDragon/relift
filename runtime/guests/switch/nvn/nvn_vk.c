@@ -143,6 +143,8 @@ static struct {
     uint64_t run_ns, cpu_ns, cmds;
     uint64_t last_run, last_cpu, last_cmds;
     uint64_t sum_run[2], sum_cpu[2], sum_cmds[2], n[2];
+    /** @brief CPU reads of guest memory that a batch held (nvn_vk_reading_guest), and their count at the last present. */
+    uint64_t read_waits, last_read_waits;
     /** @brief The last present's host time and the frame times (present to present) summed by arm. */
     int64_t last_present;
     uint64_t sum_frame[2];
@@ -171,7 +173,7 @@ static void ab_init(void)
         ab.every = 1;
     const char *path = getenv("RELIFT_NVN_AB_CSV");
     if (!ab.csv && path && *path && (ab.csv = fopen(path, "w")))
-        fprintf(ab.csv, "present,arm,replay_us,cpu_us,commands,frame_us\n");
+        fprintf(ab.csv, "present,arm,replay_us,cpu_us,commands,frame_us,read_waits\n");
     ab.on = 1;
     rl_log(RL_LOG_INFO, "nvn", "A/B of %s: off and on in turn every %u presents", ab.name, ab.every);
 }
@@ -223,9 +225,11 @@ void nvn_ab_present(uint64_t n)
     uint64_t frame = ab.last_present ? (uint64_t)(now - ab.last_present) : 0;
     ab.last_present = now;
     ab.sum_frame[a] += frame;
+    uint64_t rw = __atomic_load_n(&ab.read_waits, __ATOMIC_RELAXED), reads = rw - ab.last_read_waits;
+    ab.last_read_waits = rw;
     if (ab.csv)
-        fprintf(ab.csv, "%llu,%d,%.1f,%.1f,%llu,%.1f\n", (unsigned long long)n, a, run / 1e3, cpu / 1e3,
-                (unsigned long long)cmds, frame / 1e3);
+        fprintf(ab.csv, "%llu,%d,%.1f,%.1f,%llu,%.1f,%llu\n", (unsigned long long)n, a, run / 1e3, cpu / 1e3,
+                (unsigned long long)cmds, frame / 1e3, (unsigned long long)reads);
     if (n % ab.every == 0)
         __atomic_store_n(&ab.arm, !a, __ATOMIC_RELAXED);
 }
@@ -3978,6 +3982,8 @@ static void note_skipped(uint64_t lo, uint64_t hi)
 bool(nvn_vk_reading_guest)(uint64_t guest, uint64_t size)
 {
     uint64_t lo = guest, hi = guest + (size ? size : 1);
+    if ((g_recording && writes_into(&g_writes, lo, hi)) || nvn_vk_pending_write(guest, size))
+        __atomic_add_fetch(&ab.read_waits, 1, __ATOMIC_RELAXED);
     /* The batch being recorded writes the range too (a write-back moved on the GPU): it is submitted and waited for
      * with the rest. The flush reads nothing of its replay argument here. */
     if (g_recording && writes_into(&g_writes, lo, hi)) {
