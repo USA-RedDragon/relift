@@ -317,7 +317,7 @@ TEST(nvn_a_buffer_texture_read_without_waiting_keeps_bytes_the_writer_left_alone
     CHECK_EQ(nvn_vk_spec_check(t_mem(), heap + 0x100, mem, 0), 0);
 }
 
-/** The batch in flight really rewrites the bytes on the device after the read: the check finds them changed and the copy takes them. */
+/** The batch in flight really rewrites the bytes on the device after the read, and no CPU write follows: the check finds them changed and the copy takes the writer's bytes. */
 TEST(nvn_a_buffer_texture_rewritten_on_the_device_after_a_read_without_waiting_takes_the_new_bytes)
 {
     RECORDING(c, heap, cb);
@@ -327,7 +327,7 @@ TEST(nvn_a_buffer_texture_rewritten_on_the_device_after_a_read_without_waiting_t
     CHECK_EQ(nvn_vk_spec_check(t_mem(), heap + 0x100, mem, 1), 0);
 }
 
-/** Copied from its pool on the device, a buffer texture needs no CPU read, so no wait and no check. */
+/** With RELIFT_NVN_POOL_TEX_DEVICE, copied from its pool on the device after the writer in queue order, a buffer texture needs no CPU read: no wait, no check, the writer's bytes. */
 TEST(nvn_a_buffer_texture_in_a_pool_read_without_waiting_takes_what_the_device_wrote)
 {
     RECORDING(c, heap, cb);
@@ -345,6 +345,36 @@ TEST(nvn_a_program_keyed_without_waiting_that_changed_stops_before_its_batch_is_
     IMPORTED_POOL(c, heap, gpu, mem, nvn_a_program_keyed_without_waiting_that_changed_stops_before_its_batch_is_submitted);
     (void)gpu;
     CHECK_EQ(nvn_vk_spec_check(t_mem(), heap + 0x100, mem, 3), 0);
+}
+
+/** Without RELIFT_NVN_POOL_TEX_DEVICE the same texture waits for the writer at the read, and takes the same texels as the copy made without waiting. */
+TEST(nvn_a_buffer_texture_in_a_pool_that_waits_for_its_writer_takes_the_same_bytes)
+{
+    RECORDING(c, heap, cb);
+    (void)cb;
+    IMPORTED_POOL(c, heap, gpu, mem, nvn_a_buffer_texture_in_a_pool_that_waits_for_its_writer_takes_the_same_bytes);
+    (void)gpu;
+    CHECK_EQ(nvn_vk_spec_check(t_mem(), heap + 0x100, mem, 4), 0);
+}
+
+/** The guest CPU writes the texture's second page after the read, the writer only bytes on its first: the check takes the writer's bytes there and keeps the second page's bytes as read, not the CPU's later ones. */
+TEST(nvn_a_buffer_texture_read_without_waiting_keeps_its_bytes_past_a_later_cpu_write)
+{
+    RECORDING(c, heap, cb);
+    (void)cb;
+    IMPORTED_POOL(c, heap, gpu, mem, nvn_a_buffer_texture_read_without_waiting_keeps_its_bytes_past_a_later_cpu_write);
+    (void)gpu;
+    CHECK_EQ(nvn_vk_spec_check(t_mem(), heap + 0x100, mem, 5), 0);
+}
+
+/** The guest CPU writes a page of the texture after the read that the writer may also write: the bytes after the writer cannot be told from the CPU's, so the submit stops with a report. */
+TEST(nvn_a_buffer_texture_written_by_its_writer_and_later_by_the_cpu_stops_before_its_batch_is_submitted)
+{
+    RECORDING(c, heap, cb);
+    (void)cb;
+    IMPORTED_POOL(c, heap, gpu, mem, nvn_a_buffer_texture_written_by_its_writer_and_later_by_the_cpu_stops_before_its_batch_is_submitted);
+    (void)gpu;
+    CHECK_EQ(nvn_vk_spec_check(t_mem(), heap + 0x100, mem, 6), 0);
 }
 
 TEST(nvn_update_uniform_buffer_in_a_pool_lands_in_the_order_the_commands_run)

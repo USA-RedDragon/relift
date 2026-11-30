@@ -1059,9 +1059,23 @@ bool nvn_vk_pending_write(uint64_t guest, uint64_t size);
  * flight may write are read without waiting for them (nvn_vk_refresh). The batch that copies them is checked before it
  * is submitted (nvn_vk_spec_writer): the writers are waited for there, the bytes compared again, and changed bytes copied
  * over the ones in the upload arena, which the device reads only when it runs the batch. Exact: the copy takes the bytes
- * a read after the wait takes.
+ * a read after the wait takes. The read watches the bytes' pages: a guest CPU write after it (another guest thread,
+ * after the draw) is not taken; where a writer may also have written those bytes the replay stops with a report.
+ * Buffer textures in an imported, unmirrored pool are RELIFT_NVN_POOL_TEX_DEVICE's.
  */
 bool nvn_vk_spec_key_on(void);
+/**
+ * @brief RELIFT_NVN_POOL_TEX_DEVICE (off unless set; RELIFT_NVN_AB can name it): a buffer texture in an imported,
+ * unmirrored pool is used without waiting for the batches in flight that write its bytes (nvn_vk_refresh); its copy
+ * from the pool is made on the device, after those batches in queue order, so it takes their bytes and no CPU read is
+ * made or checked.
+ */
+bool nvn_vk_pool_tex_device_on(void);
+/**
+ * @brief Since the start: buffer textures used without waiting by RELIFT_NVN_POOL_TEX_DEVICE, speculative reads that
+ * waited because their pages could not be watched, and checks that kept the bytes read past a later CPU write.
+ */
+void nvn_vk_spec_pool_counts(uint64_t *pool_reads, uint64_t *unwatched, uint64_t *cpu_kept);
 /**
  * @brief RELIFT_NVN_SPEC_CODE (off unless set; RELIFT_NVN_AB can name it): program code that only batches in flight may
  * write is keyed without waiting for them (nvn_draw.c module_of), and the key is taken again at the check before the
