@@ -3158,6 +3158,9 @@ typedef struct write_set {
     bool marks;
     uint32_t n, cap;
     uint64_t *lo, *hi;
+    /** @brief For RELIFT_NVN_CODE_WAIT_LOG: the program (key prefix) and the line that first set all. */
+    char all_key[9];
+    int all_line;
 } write_set;
 
 static struct {
@@ -3199,9 +3202,19 @@ static struct {
     uint64_t n[16];
 } mark_sites;
 
+/** @brief The program whose writes the next marks are for (nvn_vk_mark_program); "" when none. */
+static _Thread_local char mark_key[9];
+
+void nvn_vk_mark_program(const char *key)
+{
+    snprintf(mark_key, sizeof mark_key, "%.8s", key ? key : "");
+}
+
 void nvn_vk_mark_write_at(const char *file, int line)
 {
     if (!g_writes.all) {
+        memcpy(g_writes.all_key, mark_key, sizeof mark_key);
+        g_writes.all_line = line;
         uint32_t i = 0;
         while (i < 16 && mark_sites.file[i] && (mark_sites.file[i] != file || mark_sites.line[i] != line))
             i++;
@@ -3871,6 +3884,40 @@ static bool settle_writers(void) { return wait_writers(0, 0, true); }
 bool nvn_vk_unsettled(uint64_t guest, uint64_t size)
 {
     return (g_recording && writes_into(&g_writes, guest, guest + (size ? size : 1))) || nvn_vk_pending_write(guest, size);
+}
+
+/**
+ * @brief RELIFT_NVN_CODE_WAIT_LOG=1, a measurement: why a CPU read of [lo, hi) waits, one line per pending batch
+ * that holds it (sequence, write-anywhere with the program and line that set it, or the noted range it overlaps),
+ * for the first 300 reads that wait; what names the read.
+ */
+void nvn_vk_wait_why(const char *what, uint64_t lo, uint64_t hi)
+{
+    static int on = -1;
+    static uint32_t logged;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_CODE_WAIT_LOG");
+        on = e && *e == '1';
+    }
+    if (!on || __atomic_load_n(&logged, __ATOMIC_RELAXED) >= 300 || !nvn_vk_pending_write(lo, hi - lo))
+        return;
+    __atomic_fetch_add(&logged, 1, __ATOMIC_RELAXED);
+    for (uint32_t s = 0; s < NVN_SLOTS; s++) {
+        const write_set *w = &pending[s].w;
+        if (!pending[s].on || !writes_into_read(w, lo, hi))
+            continue;
+        if (w->all) {
+            rl_log(RL_LOG_INFO, "nvn", "wait why: %s [0x%llx, 0x%llx) held by batch %llu: anywhere%s, set by %s at line %d",
+                   what, (unsigned long long)lo, (unsigned long long)hi, (unsigned long long)pending[s].seq,
+                   w->overflow ? " (too many ranges)" : "", w->all_key[0] ? w->all_key : "-", w->all_line);
+            continue;
+        }
+        for (uint32_t i = 0; i < w->n; i++)
+            if (w->lo[i] < hi && w->hi[i] > lo)
+                rl_log(RL_LOG_INFO, "nvn", "wait why: %s [0x%llx, 0x%llx) held by batch %llu: range [0x%llx, 0x%llx)%s", what,
+                       (unsigned long long)lo, (unsigned long long)hi, (unsigned long long)pending[s].seq,
+                       (unsigned long long)w->lo[i], (unsigned long long)w->hi[i], w->marks ? ", marks" : "");
+    }
 }
 
 bool nvn_vk_pending_write(uint64_t guest, uint64_t size)
@@ -6701,6 +6748,7 @@ bool nvn_vk_refresh(replay *r, vimg *v)
      * write its bytes (the upscaler's output, read by the next pass, made each frame's replay wait for the GPU). */
     if (v->d.target != NVN_TARGET_BUFFER && (v->written || v->hash_frame == g.presents + 1))
         return true;
+    nvn_vk_wait_why(v->d.target == NVN_TARGET_BUFFER ? "buffer texture" : "texture", v->storage, v->storage + v->d.size);
     if (!nvn_vk_reading_guest(v->storage, v->d.size))
         return false;
     if (v->d.target == NVN_TARGET_BUFFER)
