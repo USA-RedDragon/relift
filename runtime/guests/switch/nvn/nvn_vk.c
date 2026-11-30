@@ -5498,6 +5498,15 @@ static struct {
     uint32_t *by_lo, by_lo_cap;
 } gpu_written;
 
+/**
+ * @brief The 2 MiB regions any image the GPU wrote has covered since the start, one bit each (the address space folded
+ * onto the bitmap; set under nvn_lock, never cleared, read without it): a range none of whose regions is set holds no
+ * such image, so nvn_vk_arm_aliases has nothing to arm there.
+ */
+#define WRITTEN_REGION_SHIFT 21u
+#define WRITTEN_REGION_WORDS 4096u
+static uint64_t written_regions[WRITTEN_REGION_WORDS];
+
 static void unlist_written(vimg *v);
 
 VkImageView nvn_vk_rate_view(vimg *v)
@@ -6643,6 +6652,12 @@ void nvn_vk_arm_aliases(uint64_t lo, uint64_t size)
 {
     if (!size || !__atomic_load_n(&g.ok, __ATOMIC_ACQUIRE) || !__atomic_load_n(&gpu_written.n, __ATOMIC_ACQUIRE))
         return;
+    /* most buffers the game makes lie where no image the GPU wrote ever was: no lock taken for them */
+    bool near = false;
+    for (uint64_t g2 = lo >> WRITTEN_REGION_SHIFT; !near && g2 <= (lo + size - 1) >> WRITTEN_REGION_SHIFT; g2++)
+        near = __atomic_load_n(&written_regions[(g2 / 64) % WRITTEN_REGION_WORDS], __ATOMIC_ACQUIRE) >> (g2 % 64) & 1;
+    if (!near)
+        return;
     nvn_lock();
     uint64_t hi = lo + size;
     for (uint32_t i = 0; i < gpu_written.n; i++) {
@@ -6968,6 +6983,8 @@ void nvn_vk_written(vimg *v)
     }
     gpu_written.range[gpu_written.n].lo = v->storage;
     gpu_written.range[gpu_written.n].hi = v->storage + v->d.size;
+    for (uint64_t g2 = v->storage >> WRITTEN_REGION_SHIFT; g2 <= (v->storage + v->d.size - 1) >> WRITTEN_REGION_SHIFT; g2++)
+        __atomic_fetch_or(&written_regions[(g2 / 64) % WRITTEN_REGION_WORDS], 1ull << (g2 % 64), __ATOMIC_RELEASE);
     gpu_written.v[gpu_written.n++] = v;
     v->written_at = gpu_written.n;
     gpu_written.gen++;
