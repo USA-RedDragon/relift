@@ -1106,6 +1106,215 @@ fn compute_atomics_through_a_mixed_copied_pair_keep_the_address() {
     assert!(s.interface.global_store);
 }
 
+/// `ULDC.64 UR14, c[0x0][0x10]`.
+const ULDC64_UR14_C0_10: &str = "b97a0e0000040000000a000000c40f00";
+/// `UIADD3 UR20, UP0, UR11, UR14, URZ`.
+const UIADD3_UR20_UP0_UR11_UR14: &str = "9072140b0e0000003fe0f10f00e40f00";
+/// `@UP2 UIADD3 UR20, UP0, UR11, UR14, URZ`.
+const UIADD3_UP2_UR20_UP0_UR11_UR14: &str = "9022140b0e0000003fe0f10f00e40f00";
+/// `UIADD3 UR14, UP0, UR11, UR14, URZ`.
+const UIADD3_UR14_UP0_UR11_UR14: &str = "90720e0b0e0000003fe0f10f00e40f00";
+/// `UIADD3 UR8, UR11, 0x10, URZ`.
+const UIADD3_UR8_UR11_10: &str = "9078080b100000003fe0ff0f00e40f00";
+/// `UIADD3 UR8, UP1, UR8, UR14, URZ`.
+const UIADD3_UR8_UP1_UR8_UR14: &str = "907208080e0000003fe0f30f00c80f00";
+/// `UIADD3.X UR21, URZ, UR15, URZ, UP0, !UPT`.
+const UIADD3X_UR21_UR15_UP0: &str = "9072153f0f0000003fe47f0800e40f00";
+/// `UIADD3.X UR21, URZ, UR15, URZ, UP1, !UPT`.
+const UIADD3X_UR21_UR15_UP1: &str = "9072153f0f0000003fe4ff0800e20f00";
+/// `UIADD3.X UR9, URZ, UR15, URZ, UP1, !UPT`.
+const UIADD3X_UR9_UR15_UP1: &str = "9072093f0f0000003fe4ff0800e20f00";
+/// `UIADD3.X UR9, URZ, UR15, URZ, UP0, !UPT`.
+const UIADD3X_UR9_UR15_UP0: &str = "9072093f0f0000003fe47f0800e40f00";
+/// `UIADD3 UR4, UR7, UR4, URZ`.
+const UIADD3_UR4_UR7_UR4: &str = "90720407040000003fe0ff0f00e20f00";
+/// `ULEA UR8, UP0, UR4, UR14, 0x1`.
+const ULEA_UR8_UP0_UR4_UR14: &str = "917208040e0000003f08800f00c60f00";
+/// `UMOV UR16, UR14`.
+const UMOV_UR16_UR14: &str = "827c10000e0000000000000800e40f00";
+/// `UMOV UR17, UR15`.
+const UMOV_UR17_UR15: &str = "827c11000f0000000000000800e40f00";
+/// `UIADD3 UR20, UP0, UR11, UR16, URZ`.
+const UIADD3_UR20_UP0_UR11_UR16: &str = "9072140b100000003fe0f10f00e40f00";
+/// `UIADD3.X UR21, URZ, UR17, URZ, UP0, !UPT`.
+const UIADD3X_UR21_UR17_UP0: &str = "9072153f110000003fe47f0800e40f00";
+/// `STG.E.STRONG.SM [R68.U32+UR20], R1`.
+const STG_R68_UR20: &str = "867900440100000014a9100800e20100";
+/// `STG.E.STRONG.SM [R68.U32+UR8], R49`.
+const STG_R68_UR8: &str = "867900443100000008a9100800e80100";
+/// `STG.E.STRONG.SM [R68.U32+UR14], R1`.
+const STG_R68_UR14: &str = "86790044010000000ea9100800e20100";
+
+/// Stores at a compute base plus a 32-bit uniform value that is no
+/// constant, added with its carry into the high word (`UIADD3` of any
+/// uniform register, also one the program computed, or `ULEA`), plus a
+/// thread's 32-bit register, go through the base's descriptor: the
+/// address is the base plus two offsets below 4 GiB each, in the base's
+/// pool as a store past one offset is.
+#[test]
+fn compute_stores_at_a_base_plus_a_uniform_value_use_the_base_descriptor() {
+    let s = run(
+        &[
+            hex_word(ULDC64_UR14_C0_10),
+            hex_word(UIADD3_UR20_UP0_UR11_UR14),
+            hex_word(UIADD3_UR8_UR11_10),
+            hex_word(UIADD3X_UR21_UR15_UP0),
+            hex_word(UIADD3_UR8_UP1_UR8_UR14),
+            hex_word(UIADD3X_UR9_UR15_UP1),
+            hex_word(STG_R68_UR20),
+            hex_word(STG_R68_UR8),
+        ],
+        &[
+            "ULDC.64 UR14, c[0x0][0x10]",
+            "UIADD3 UR20, UP0, UR11, UR14",
+            "UIADD3 UR8, UR11, 0x10",
+            "UIADD3.X UR21, URZ, UR15, URZ, UP0",
+            "UIADD3 UR8, UP1, UR8, UR14",
+            "UIADD3.X UR9, URZ, UR15, URZ, UP1",
+            "[R68.U32+UR20]",
+            "[R68.U32+UR8]",
+        ],
+    );
+    assert_eq!(compute_bases(&s), vec![0x10]);
+    assert!(s.interface.bound_stores);
+    assert!(!s.interface.global_store, "a store through a built address");
+    assert!(!s.interface.unranged_stores);
+    let s = run(
+        &[
+            hex_word(ULDC64_UR14_C0_10),
+            hex_word(UIADD3_UR4_UR7_UR4),
+            hex_word(ULEA_UR8_UP0_UR4_UR14),
+            hex_word(UIADD3X_UR9_UR15_UP0),
+            hex_word(STG_R68_UR8),
+        ],
+        &[
+            "ULDC.64 UR14",
+            "UIADD3 UR4, UR7, UR4",
+            "ULEA UR8, UP0, UR4, UR14, 0x1",
+            "UIADD3.X UR9, URZ, UR15, URZ, UP0",
+            "[R68.U32+UR8]",
+        ],
+    );
+    assert_eq!(compute_bases(&s), vec![0x10]);
+    assert!(!s.interface.global_store, "a store through a built address");
+}
+
+/// `UIADD3 UR12, UP0, UR11, UR14, URZ`.
+const UIADD3_UR12_UP0_UR11_UR14: &str = "90720c0b0e0000003fe0f10f00e40f00";
+/// `UIADD3.X UR13, URZ, UR15, URZ, UP0, !UPT`.
+const UIADD3X_UR13_UR15_UP0: &str = "90720d3f0f0000003fe47f0800e40f00";
+/// `UIMAD.WIDE.U32 UR10, UR16, -0x55555555, URZ`.
+const UIMAD_WIDE_UR10: &str = "a5780a10abaaaaaa3f008e0f00e20f00";
+/// `STG.E.STRONG.SM [R68.U32+UR12], R1`.
+const STG_R68_UR12: &str = "86790044010000000ca9100800e20100";
+
+/// A `UIMAD.WIDE` writes its pair only: a base pair in the two uniform
+/// registers after it still reaches a store past it.
+#[test]
+fn a_uniform_wide_multiply_leaves_the_next_pair_a_base() {
+    let s = run(
+        &[
+            hex_word(ULDC64_UR14_C0_10),
+            hex_word(UIADD3_UR12_UP0_UR11_UR14),
+            hex_word(UIADD3X_UR13_UR15_UP0),
+            hex_word(UIMAD_WIDE_UR10),
+            hex_word(STG_R68_UR12),
+        ],
+        &[
+            "ULDC.64 UR14",
+            "UIADD3 UR12, UP0, UR11, UR14",
+            "UIADD3.X UR13, URZ, UR15",
+            "UIMAD.WIDE.U32 UR10",
+            "[R68.U32+UR12]",
+        ],
+    );
+    assert_eq!(compute_bases(&s), vec![0x10]);
+    assert!(!s.interface.global_store, "a store through a built address");
+}
+
+/// A base pair copied by `UMOV` before the add is the base as the loaded
+/// pair is.
+#[test]
+fn compute_stores_at_a_copied_base_plus_a_uniform_value_use_the_base_descriptor() {
+    let s = run(
+        &[
+            hex_word(ULDC64_UR14_C0_10),
+            hex_word(UMOV_UR16_UR14),
+            hex_word(UMOV_UR17_UR15),
+            hex_word(UIADD3_UR20_UP0_UR11_UR16),
+            hex_word(UIADD3X_UR21_UR17_UP0),
+            hex_word(STG_R68_UR20),
+        ],
+        &[
+            "ULDC.64 UR14",
+            "UMOV UR16, UR14",
+            "UMOV UR17, UR15",
+            "UIADD3 UR20, UP0, UR11, UR16",
+            "UIADD3.X UR21, URZ, UR17",
+            "[R68.U32+UR20]",
+        ],
+    );
+    assert_eq!(compute_bases(&s), vec![0x10]);
+    assert!(!s.interface.global_store, "a store through a built address");
+}
+
+/// A uniform value added to the base's low word without its carry into
+/// the high word, a high word that takes the carry of another add, and
+/// an add under a guard are no base plus offset: the stores keep the
+/// address.
+#[test]
+fn compute_stores_at_a_base_plus_a_uniform_value_without_its_carry_keep_the_address() {
+    let s = run(
+        &[
+            hex_word(ULDC64_UR14_C0_10),
+            hex_word(UIADD3_UR14_UP0_UR11_UR14),
+            hex_word(STG_R68_UR14),
+        ],
+        &[
+            "ULDC.64 UR14",
+            "UIADD3 UR14, UP0, UR11, UR14",
+            "[R68.U32+UR14]",
+        ],
+    );
+    assert!(compute_bases(&s).is_empty());
+    assert!(s.interface.global_store);
+    assert!(s.interface.unranged_stores);
+    let s = run(
+        &[
+            hex_word(ULDC64_UR14_C0_10),
+            hex_word(UIADD3_UR20_UP0_UR11_UR14),
+            hex_word(UIADD3_UR8_UP1_UR8_UR14),
+            hex_word(UIADD3X_UR21_UR15_UP1),
+            hex_word(STG_R68_UR20),
+        ],
+        &[
+            "ULDC.64 UR14",
+            "UIADD3 UR20, UP0",
+            "UIADD3 UR8, UP1",
+            "UIADD3.X UR21, URZ, UR15, URZ, UP1",
+            "[R68.U32+UR20]",
+        ],
+    );
+    assert!(compute_bases(&s).is_empty());
+    assert!(s.interface.global_store);
+    let s = run(
+        &[
+            hex_word(ULDC64_UR14_C0_10),
+            hex_word(UIADD3_UP2_UR20_UP0_UR11_UR14),
+            hex_word(UIADD3X_UR21_UR15_UP0),
+            hex_word(STG_R68_UR20),
+        ],
+        &[
+            "ULDC.64 UR14",
+            "@UP2 UIADD3 UR20, UP0",
+            "UIADD3.X UR21",
+            "[R68.U32+UR20]",
+        ],
+    );
+    assert!(compute_bases(&s).is_empty());
+    assert!(s.interface.global_store);
+}
+
 /// Plain loads and stores, sub-word stores and atomics through addresses no
 /// route takes, in a graphics stage, all search the slots.
 #[test]

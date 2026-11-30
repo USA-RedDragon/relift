@@ -477,7 +477,7 @@ fn exact_width(i: &Inst) -> Option<usize> {
     };
     match i.mnemonic {
         "LDG" | "LD" | "LDC" | "ULDC" => Some(w),
-        "IMAD" if i.has("WIDE") => Some(2),
+        "IMAD" | "UIMAD" if i.has("WIDE") => Some(2),
         _ => None,
     }
 }
