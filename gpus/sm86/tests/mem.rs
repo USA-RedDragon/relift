@@ -1897,3 +1897,79 @@ fn compute_atomics_at_a_bank_sum_copied_through_a_register_record_their_range() 
         .collect();
     assert_eq!(r, vec![(0xa0, 1, 0, (-3, 15))]);
 }
+
+/// `UIADD3 UR4, UP0, UR4, -0x10, URZ`.
+const UIADD3_UR4_UP0_M10: &str = "90780404f0ffffff3fe0f10f00e20f00";
+
+/// `LDG.E.STRONG.SM R4, [UR4+off]` (the fragment slot load above).
+fn ldg_ur4(off: u64) -> [u8; 16] {
+    word(
+        0x181,
+        4,
+        &[
+            (16, 8, 4),
+            (24, 8, 5),
+            (32, 6, 4),
+            (40, 24, off),
+            (72, 1, 1),
+            (73, 3, 6),
+            (81, 3, 7),
+            (91, 1, 1),
+        ],
+    )
+}
+
+/// `UIADD3` adds its 32-bit operands modulo 2^32 with the carry of their
+/// unsigned sum, so `-0x10` (the word 0xfffffff0) with its carry into
+/// the high word adds 0xfffffff0 to the base, not -16: an access right
+/// at that pair is 0xfffffff0 bytes into fragment slot 2, and one 0x20
+/// past it lies beyond the slot's first 4 GiB and keeps the address.
+#[test]
+fn a_base_plus_an_immediate_with_bit_31_and_its_carry_adds_the_unsigned_word() {
+    let at = |off| {
+        staged(
+            SPH_FRAGMENT,
+            &[
+                uldc64(4, 0x530),
+                hex_word(UIADD3_UR4_UP0_M10),
+                hex_word(UIADD3X_UR5_UP0),
+                ldg_ur4(off),
+            ],
+            &[
+                "ULDC.64 UR4, c[0x0][0x530]",
+                "UIADD3 UR4, UP0, UR4, -0x10, URZ",
+                "UIADD3.X UR5, URZ, UR5, URZ, UP0, !UPT",
+                "LDG",
+            ],
+        )
+    };
+    let s = at(0);
+    assert_eq!(slots_of(&s), vec![2]);
+    assert!(!has_psb(&s), "the load keeps a buffer device address");
+    assert!(searches(&at(0x20)));
+}
+
+/// In compute, where an access below the base still routes, the same
+/// pair read 4 bytes below is 0xffffffec bytes into the base and routes,
+/// and read 0x24 past is 0x1_0000_0014 bytes in and keeps the address.
+#[test]
+fn a_compute_base_plus_an_immediate_with_bit_31_and_its_carry_adds_the_unsigned_word() {
+    let at = |load: &str| {
+        run(
+            &[
+                hex_word(ULDC64_UR4_C0_80),
+                hex_word(UIADD3_UR4_UP0_M10),
+                hex_word(UIADD3X_UR5_UP0),
+                hex_word(load),
+            ],
+            &[
+                "ULDC.64 UR4, c[0x0][0x80]",
+                "UIADD3 UR4, UP0, UR4, -0x10, URZ",
+            ],
+        )
+    };
+    let s = at(LDG_R23_UR4_M4);
+    assert_eq!(compute_bases(&s), vec![0x80]);
+    assert!(!has_psb(&s));
+    assert!(has_psb(&at(LDG_R0_UR4_24)));
+}

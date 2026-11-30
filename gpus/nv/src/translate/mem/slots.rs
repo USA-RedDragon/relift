@@ -179,10 +179,12 @@ impl Ctx {
 
     /// The route through the slot or base `found` names (its view, c\[0\]
     /// byte and the constant added to the base) for an access `offset`
-    /// bytes past the pair.
+    /// bytes past the pair, when the access is less than 4 GiB past the
+    /// base: the route reaches it at its address's low word, which wraps
+    /// past that.
     fn route_of(&mut self, found: (View, u32, i64), offset: i64, below_ok: bool) -> Option<Route> {
         let (view, off, add) = found;
-        if add + offset < 0 && !below_ok {
+        if (add + offset < 0 && !below_ok) || add + offset >= 1 << 32 {
             return None;
         }
         let base_lo = if below_ok {
