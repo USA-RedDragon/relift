@@ -4175,6 +4175,10 @@ static bool spec_check(void)
                 continue;
             spec.mismatches++;
             spec.all_mismatches++;
+            /* RELIFT_NVN_SPEC_CODE=count, a measurement for the bound of in-frame waits only: the mismatch is counted
+             * and the batch goes out with the program keyed from the bytes before the change (a wrong picture). */
+            if (!strcmp(getenv("RELIFT_NVN_SPEC_CODE") ? getenv("RELIFT_NVN_SPEC_CODE") : "", "count"))
+                continue;
             spec.poisoned = true;
             snprintf(g_lost, sizeof g_lost,
                      "RELIFT_NVN_SPEC_CODE: the program at 0x%llx changed under batch %llu after it was keyed without "
