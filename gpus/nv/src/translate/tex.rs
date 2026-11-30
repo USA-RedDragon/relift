@@ -405,7 +405,11 @@ enum BaseWord {
 /// A uniform register pair plus a constant: `Lo` adds `add` to `src`
 /// into `dst` with its carry out in `carry` (`UIADD3 dst, UPcarry, src,
 /// add, URZ`), `Hi` adds that carry to `src` into `dst`
-/// (`UIADD3.X dst, URZ, src, URZ, UPcarry, !UPT`).
+/// (`UIADD3.X dst, URZ, src, URZ, UPcarry, !UPT`). `UIADD3` adds its
+/// 32-bit operands modulo 2^32 and sets the carry from their unsigned
+/// sum, so with the carry into the high word the pair gains the
+/// immediate as an unsigned 32-bit value: `add` is the immediate's word
+/// zero-extended (`-0x10`, the word 0xfffffff0, adds 0xfffffff0).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum UAdd {
     Lo {
@@ -450,14 +454,14 @@ fn ucopy(i: &Inst) -> Option<(u8, u8)> {
     }
 }
 
-/// The destination and constant of an unguarded `UMOV URd, imm`.
+/// The destination and constant of an unguarded `UMOV URd, imm`: the
+/// 32-bit word the register then holds, zero-extended.
 fn uimm(i: &Inst) -> Option<(u8, i64)> {
     if i.guard.is_some() || i.mnemonic != "UMOV" || !i.mods.is_empty() {
         return None;
     }
     match i.ops.as_slice() {
-        [Operand::UReg(d, _), Operand::Hex(v)] if *d != 63 => Some((*d, *v as u32 as i32 as i64)),
-        [Operand::UReg(d, _), Operand::Int(v)] if *d != 63 => Some((*d, *v)),
+        [Operand::UReg(d, _), v] if *d != 63 => Some((*d, i64::from(imm_of(v)?))),
         _ => None,
     }
 }
@@ -485,8 +489,7 @@ fn uadd(i: &Inst) -> Option<UAdd> {
             ],
         ) if *p != 7 => {
             let add = match k {
-                Operand::Hex(v) => *v as u32 as i32 as i64,
-                Operand::Int(v) => *v,
+                Operand::Hex(_) | Operand::Int(_) => i64::from(imm_of(k)?),
                 Operand::UReg(..) => {
                     return Some(UAdd::LoReg {
                         dst: *d,
@@ -1090,9 +1093,10 @@ impl Prep {
     /// pair, or such a pair plus a 32-bit value with its carry (`UIADD3
     /// lo, UPp, lo', x, URZ` or `ULEA lo, UPp, x, lo', s`, and
     /// `UIADD3.X hi, URZ, hi', URZ, UPp, !UPT`). The value is a constant
-    /// (an immediate or a `UMOV` one), added as it is, or any other
-    /// uniform register, which adds a zero-extended 32-bit value and so
-    /// at least 0. The pair then holds the base plus offsets that each are
+    /// (an immediate or a `UMOV` one), added as its zero-extended 32-bit
+    /// word as the carry makes it (see [`UAdd`]), or any other uniform
+    /// register, which adds a zero-extended 32-bit value and so at least
+    /// 0. The pair then holds the base plus offsets that each are
     /// below 4 GiB; the access stays in the base's pool, as an access past
     /// one such offset does, and the route reaches it at the low word of
     /// its address less the descriptor's start, exact for the pool's
