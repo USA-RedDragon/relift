@@ -63,6 +63,35 @@ bool nvn_render_thread_on(void)
     return nvn_render_thread_configured() && nvn_flag("RELIFT_NVN_RENDER_THREAD", &cache, &is_ab) != 0;
 }
 
+/** @brief The test override of RELIFT_NVN_RT_AHEAD (-1: none). */
+static int ahead_force = -1;
+
+void nvn_rt_ahead_force(int on) { ahead_force = on; }
+
+bool nvn_rt_ahead_on(void)
+{
+    if (!nvn_capture_on())
+        return false;
+    if (ahead_force >= 0)
+        return ahead_force != 0;
+    static int cache = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_RT_AHEAD", &cache, &is_ab) != 0;
+}
+
+bool nvn_rt_ahead_entry(const char *entry)
+{
+    static const char *const ahead[] = { "nvnQueueSubmitCommands", "nvnEventSignal", "nvnQueueFenceSync",
+                                         "nvnQueueWaitSync", "nvnQueuePresentTexture",
+                                         "nvnDeviceFinalizeCommandHandle" };
+    if (!entry)
+        return false;
+    for (size_t i = 0; i < sizeof ahead / sizeof ahead[0]; i++)
+        if (!strcmp(entry, ahead[i]))
+            return true;
+    return false;
+}
+
 bool nvn_async_enabled(void)
 {
     static int on = -1;
@@ -135,7 +164,7 @@ bool nvn_async_post_at(const char *entry, nvn_async_fn run, void *arg)
     it->run = run;
     it->arg = arg;
     it->take = nvn_capture_last();
-    bool wait = !t_worker && nvn_render_thread_on();
+    bool wait = !t_worker && nvn_render_thread_on() && !(nvn_rt_ahead_entry(entry) && nvn_rt_ahead_on());
     pthread_mutex_lock(&A.mu);
     if (!A.started) {
         pthread_t th;

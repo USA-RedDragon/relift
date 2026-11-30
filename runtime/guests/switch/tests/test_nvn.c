@@ -222,6 +222,34 @@ TEST(nvn_async_worker_runs_items_in_order_and_drains)
     CHECK_EQ(atomic_load(&async_seen[21]), 7u);
 }
 
+TEST(nvn_rt_ahead_lets_the_game_run_past_a_submit_and_waits_at_its_own_sync_wait)
+{
+    nvn_async_drain();
+    nvn_render_thread_force(1);
+    nvn_capture_force(1);
+    nvn_rt_ahead_force(1);
+    atomic_store(&async_n, 0);
+    /* a submit's job takes 2 ms: the poster returns before it ran */
+    CHECK(nvn_async_post_at("nvnQueueSubmitCommands", async_item, (void *)1));
+    CHECK(nvn_async_post_at("nvnQueuePresentTexture", async_item, (void *)2));
+    CHECK(atomic_load(&async_n) < 2u);
+    /* the game's own nvnSyncWait waits for its job and every one before it */
+    CHECK(nvn_async_post_at("nvnSyncWait", async_item, (void *)3));
+    CHECK_EQ(atomic_load(&async_n), 3u);
+    CHECK_EQ(atomic_load(&async_seen[0]), 1u);
+    CHECK_EQ(atomic_load(&async_seen[2]), 3u);
+    /* without captures a submit's job reads live guest memory, so the poster waits for it */
+    nvn_capture_force(0);
+    CHECK(!nvn_rt_ahead_on());
+    CHECK(nvn_async_post_at("nvnQueueSubmitCommands", async_item, (void *)4));
+    CHECK_EQ(atomic_load(&async_n), 4u);
+    nvn_rt_ahead_force(-1);
+    nvn_render_thread_force(-1);
+    CHECK(!nvn_rt_ahead_entry("nvnWindowAcquireTexture"));
+    CHECK(!nvn_rt_ahead_entry(NULL));
+    nvn_async_drain();
+}
+
 TEST(nvn_warm_makes_the_rest_of_the_table_after_the_record_in_the_background)
 {
     nvn_warm_plan p = nvn_warm_plan_for(NULL, 1100, 12000);

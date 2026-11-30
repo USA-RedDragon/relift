@@ -25,6 +25,19 @@ bool nvn_async_post_at(const char *entry, nvn_async_fn run, void *arg);
  * wait syncs, present, acquire, event pump, nvnSyncWait's settle, nvnQueueFinish) posts a job and waits for it.
  */
 bool nvn_render_thread_on(void);
+/**
+ * @brief RELIFT_NVN_RT_AHEAD=1 (default off, an nvn_flag; only with RELIFT_NVN_CAPTURE=1): with the render thread on,
+ * the game does not wait for the jobs of entry points whose results it never reads (nvn_rt_ahead_entry: submit,
+ * event signal, fence and wait syncs, present, finalize). Each job reads guest memory as the capture taken when it
+ * was posted, so the game's later CPU writes do not reach it; entry points that return results (acquire, nvnSyncWait,
+ * nvnQueueFinish) and every other proc's drain still wait for every job before them, so the game's own nvnSyncWait
+ * is its frame wait.
+ */
+bool nvn_rt_ahead_on(void);
+/** @brief Whether the render thread lets the game run on past a job of entry with RELIFT_NVN_RT_AHEAD on. */
+bool nvn_rt_ahead_entry(const char *entry);
+/** @brief Test hook: forces RELIFT_NVN_RT_AHEAD on (1) or off (0), or back to its setting (-1). */
+void nvn_rt_ahead_force(int on);
 /** @brief Whether the render thread may be on in this run (RELIFT_NVN_RENDER_THREAD set or named by the A/B). */
 bool nvn_render_thread_configured(void);
 /** @brief Test hook: forces the render thread on (1) or off (0), or back to its setting (-1). */
