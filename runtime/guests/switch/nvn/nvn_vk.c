@@ -3159,7 +3159,7 @@ typedef struct write_set {
     uint32_t n, cap;
     uint64_t *lo, *hi;
     /** @brief For RELIFT_NVN_CODE_WAIT_LOG: the program (key prefix) and the line that first set all. */
-    char all_key[9];
+    char all_key[16];
     int all_line;
 } write_set;
 
@@ -3203,11 +3203,11 @@ static struct {
 } mark_sites;
 
 /** @brief The program whose writes the next marks are for (nvn_vk_mark_program); "" when none. */
-static _Thread_local char mark_key[9];
+static _Thread_local char mark_key[16];
 
-void nvn_vk_mark_program(const char *key)
+void nvn_vk_mark_program(const char *key, int stage)
 {
-    snprintf(mark_key, sizeof mark_key, "%.8s", key ? key : "");
+    snprintf(mark_key, sizeof mark_key, "%.8s stage %d", key ? key : "", stage);
 }
 
 void nvn_vk_mark_write_at(const char *file, int line)
@@ -3887,19 +3887,24 @@ bool nvn_vk_unsettled(uint64_t guest, uint64_t size)
 }
 
 /**
- * @brief RELIFT_NVN_CODE_WAIT_LOG=1, a measurement: why a CPU read of [lo, hi) waits, one line per pending batch
- * that holds it (sequence, write-anywhere with the program and line that set it, or the noted range it overlaps),
- * for the first 300 reads that wait; what names the read.
+ * @brief RELIFT_NVN_CODE_WAIT_LOG=<present>, a measurement: why a CPU read of [lo, hi) waits, one line per pending
+ * batch that holds it (sequence, write-anywhere with the program and line that set it, or the noted range it
+ * overlaps), for the first 300 reads that wait from that present on (the house, not the boot); what names the read.
  */
+bool nvn_vk_wait_why_on(void)
+{
+    static long long from = -2;
+    if (from == -2) {
+        const char *e = getenv("RELIFT_NVN_CODE_WAIT_LOG");
+        from = e && *e ? strtoll(e, NULL, 10) : -1;
+    }
+    return from >= 0 && (long long)g.presents >= from;
+}
+
 void nvn_vk_wait_why(const char *what, uint64_t lo, uint64_t hi)
 {
-    static int on = -1;
     static uint32_t logged;
-    if (on < 0) {
-        const char *e = getenv("RELIFT_NVN_CODE_WAIT_LOG");
-        on = e && *e == '1';
-    }
-    if (!on || __atomic_load_n(&logged, __ATOMIC_RELAXED) >= 300 || !nvn_vk_pending_write(lo, hi - lo))
+    if (!nvn_vk_wait_why_on() || __atomic_load_n(&logged, __ATOMIC_RELAXED) >= 300 || !nvn_vk_pending_write(lo, hi - lo))
         return;
     __atomic_fetch_add(&logged, 1, __ATOMIC_RELAXED);
     for (uint32_t s = 0; s < NVN_SLOTS; s++) {
@@ -3907,8 +3912,8 @@ void nvn_vk_wait_why(const char *what, uint64_t lo, uint64_t hi)
         if (!pending[s].on || !writes_into_read(w, lo, hi))
             continue;
         if (w->all) {
-            rl_log(RL_LOG_INFO, "nvn", "wait why: %s [0x%llx, 0x%llx) held by batch %llu: anywhere%s, set by %s at line %d",
-                   what, (unsigned long long)lo, (unsigned long long)hi, (unsigned long long)pending[s].seq,
+            rl_log(RL_LOG_INFO, "nvn", "wait why: present %llu: %s [0x%llx, 0x%llx) held by batch %llu: anywhere%s, set by %s at line %d",
+                   (unsigned long long)g.presents, what, (unsigned long long)lo, (unsigned long long)hi, (unsigned long long)pending[s].seq,
                    w->overflow ? " (too many ranges)" : "", w->all_key[0] ? w->all_key : "-", w->all_line);
             continue;
         }

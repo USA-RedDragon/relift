@@ -1025,9 +1025,11 @@ bool nvn_vk_marks_cover_stores(void);
  * (nvn_vk_mark_write), noting the call site.
  */
 /** @brief Names the program (key) whose stores the next write marks are for, for RELIFT_NVN_CODE_WAIT_LOG. */
-void nvn_vk_mark_program(const char *key);
+void nvn_vk_mark_program(const char *key, int stage);
 /** @brief RELIFT_NVN_CODE_WAIT_LOG: logs which pending batches hold a CPU read of [lo, hi), and why (what names it). */
 void nvn_vk_wait_why(const char *what, uint64_t lo, uint64_t hi);
+/** @brief Whether RELIFT_NVN_CODE_WAIT_LOG logs now (its present was reached). */
+bool nvn_vk_wait_why_on(void);
 void nvn_vk_mark_store_at(bool marked, const char *file, int line);
 #define nvn_vk_mark_store(marked) nvn_vk_mark_store_at((marked), __FILE__, __LINE__)
 /**
