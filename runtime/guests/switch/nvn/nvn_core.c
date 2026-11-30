@@ -63,6 +63,8 @@ NVN_RECORDED(NVN_DRAIN_WRAP_RECORDED)
  *    value is read as replay has left it: the game polls it (sleeping between looks) until the replay that signals it
  *    has run, as on the console, instead of waiting for every queued item (27.8 ms a present on the presenting
  *    thread with the render thread).
+ *    A flush of a mapped range is free too: it only tells the driver the CPU wrote the range (here: a capture take,
+ *    made on the game's thread by design), and as a drain each of the ~80 a frame held the game behind the worker.
  *  - QUEUED: becomes an item of the worker, behind the items before it (submit, present, fence and wait syncs, the
  *    window acquire's wait, freeing a finalized command handle), or answers without the worker (nvnSyncWait).
  *  - DRAIN: reads what the GPU or replay wrote (counters, sync status, texels, queue finish), changes what a
@@ -82,7 +84,7 @@ typedef struct nvn_async_entry {
 static const nvn_async_entry async_table[] = {
     AD(nvnBootstrapLoader),
     AF(nvnBufferFinalize), AF(nvnBufferGetAddress), AF(nvnBufferGetMemoryOffset), AF(nvnBufferGetMemoryPool),
-    AF(nvnBufferGetSize), AF(nvnBufferInitialize), AD(nvnBufferFlushMappedRange), AD(nvnBufferInvalidateMappedRange),
+    AF(nvnBufferGetSize), AF(nvnBufferInitialize), AF(nvnBufferFlushMappedRange), AD(nvnBufferInvalidateMappedRange),
     AF(nvnBufferMap), AF(nvnBufferSetDebugLabel),
     AD(nvnDeviceApplyDeferredFinalizes), AD(nvnDeviceFinalize), AQ(nvnDeviceFinalizeCommandHandle),
     AF(nvnDeviceGenerateDebugDomainId), AF(nvnDeviceGetCommandHandleMemorySize),
@@ -101,7 +103,7 @@ static const nvn_async_entry async_table[] = {
     AD(nvnDlssNetworkInitialize), AD(nvnDlssNetworkResize),
     AD(nvnEventFinalize), AF(nvnEventGetMemoryOffset), AF(nvnEventGetMemoryPool), AF(nvnEventGetValue),
     AD(nvnEventInitialize), AQ(nvnEventSignal),
-    AD(nvnMemoryPoolBuilderSetNativeHandleNVX), AD(nvnMemoryPoolFinalize), AD(nvnMemoryPoolFlushMappedRange),
+    AD(nvnMemoryPoolBuilderSetNativeHandleNVX), AD(nvnMemoryPoolFinalize), AF(nvnMemoryPoolFlushMappedRange),
     AF(nvnMemoryPoolGetBufferAddress), AF(nvnMemoryPoolGetFlags), AF(nvnMemoryPoolGetSize), AF(nvnMemoryPoolInitialize),
     AD(nvnMemoryPoolInvalidateMappedRange), AF(nvnMemoryPoolMap), AD(nvnMemoryPoolMapVirtual),
     AF(nvnMemoryPoolSetDebugLabel),
