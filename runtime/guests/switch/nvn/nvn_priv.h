@@ -161,6 +161,13 @@ void nvn_vk_lock_poll_counts(uint64_t *drops, uint64_t *deferred);
  * for it, and that a read beside the range leaves it open. 0 when both hold.
  */
 int nvn_vk_open_write_check(void);
+/**
+ * @brief Tests RELIFT_NVN_SPEC_KEY and RELIFT_NVN_SPEC_CODE on 256 guest bytes at at behind a batch in flight that may
+ * write anywhere, in memory pool pool. mode 0: a buffer texture read without waiting, bytes unchanged at the check; 1: the bytes change before
+ * the check, which copies them to the arena; 2: at is in an imported pool and the writer really fills it on the device,
+ * held until after the read; 3: a program key that differs at the check stops the submit. 0 when all held.
+ */
+int nvn_vk_spec_check(uint8_t *mem, uint64_t pool, uint64_t at, int mode);
 /** @brief Checks that a buffer kept for the open batch (nvn_untile_keep_buffer) serves the batch's copy and leaves the batch open. 0 when it does. */
 int nvn_vk_keep_check(void);
 /**

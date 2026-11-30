@@ -1055,6 +1055,33 @@ bool nvn_vk_reading_guest(uint64_t guest, uint64_t size);
 /** @brief Whether a batch in flight may write guest bytes [guest, guest + size). */
 bool nvn_vk_pending_write(uint64_t guest, uint64_t size);
 /**
+ * @brief RELIFT_NVN_SPEC_KEY (off unless set; RELIFT_NVN_AB can name it): a buffer texture's bytes that only batches in
+ * flight may write are read without waiting for them (nvn_vk_refresh). The batch that copies them is checked before it
+ * is submitted (nvn_vk_spec_writer): the writers are waited for there, the bytes compared again, and changed bytes copied
+ * over the ones in the upload arena, which the device reads only when it runs the batch. Exact: the copy takes the bytes
+ * a read after the wait takes.
+ */
+bool nvn_vk_spec_key_on(void);
+/**
+ * @brief RELIFT_NVN_SPEC_CODE (off unless set; RELIFT_NVN_AB can name it): program code that only batches in flight may
+ * write is keyed without waiting for them (nvn_draw.c module_of), and the key is taken again at the check before the
+ * submit of the batch that holds the work. A different key stops the replay there, the batch not submitted, with a
+ * report: the dispatch's recorded commands cannot be recorded again, so no wrong work reaches the device.
+ */
+bool nvn_vk_spec_code_on(void);
+/**
+ * @brief For a speculative read of [guest, guest + size): the newest batch in flight a read would wait for, when the read
+ * may go on without it and be checked before the next submit. 0 when it waits as before: no batch in flight writes the
+ * bytes, the batch being recorded may write them, they are in a pool mirror, or the checks are full.
+ */
+uint64_t nvn_vk_spec_writer(uint64_t guest, uint64_t size);
+/** @brief Notes the program key taken from code at mem without waiting for batch seq, to check before the next submit. */
+void nvn_vk_spec_code(uint64_t seq, const uint8_t *mem, uint64_t code, const char key[65]);
+/** @brief The speculative reads checked and those whose bytes differed at the check, since the start. */
+void nvn_vk_spec_counts(uint64_t *checks, uint64_t *mismatches);
+/** @brief Logs the speculative reads per present: how many, checks, mismatches, and the time waited at the checks. */
+void nvn_vk_spec_report(double frames);
+/**
  * @brief RELIFT_NVN_WR_PROOF=1, a measurement: as the page bitmap of a batch's mirror readback lands, one log line
  * compares its marked pages with the ranges the batch (and the batches before it the bitmap may hold marks of)
  * noted it may write, naming the pages outside them: those only stores through built addresses wrote.

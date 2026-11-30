@@ -456,9 +456,15 @@ static module *module_of(replay *r, uint64_t code, int stage)
             ncode_checks++;
         }
     } else if (nvn_vk_pending_write(code, len)) {
-        nvn_vk_wait_why("program code", code, code + len);
         reach_code(code, len);
-        if (!nvn_vk_reading_guest(code, len) || !nvn_shader_key(r->mem, code, key, &len)) {
+        uint64_t spec = nvn_vk_spec_code_on() ? nvn_vk_spec_writer(code, len) : 0;
+        if (spec) {
+            /* keyed without waiting; checked before the submit of the batch that holds the work */
+            nvn_vk_spec_code(spec, r->mem, code, key);
+        } else {
+            nvn_vk_wait_why("program code", code, code + len);
+        }
+        if (!spec && (!nvn_vk_reading_guest(code, len) || !nvn_shader_key(r->mem, code, key, &len))) {
             nvn_vk_stop(r, "the program at 0x%llx has no end", (unsigned long long)code);
             return NULL;
         }
