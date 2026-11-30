@@ -6810,6 +6810,13 @@ static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
                 return NULL;
             return v;
         }
+        /* a render target drawn from another start in another format over part of v's storage (a frame's scratch
+         * heap): its texels are not v's in any layout v reads, so v keeps its own (the reference's rule: memory a
+         * target drew belongs to that target) */
+        if (src->drawn && src->storage != v->storage && src->d.format != v->d.format) {
+            since = src->written;
+            continue;
+        }
         if (target_dead(r, src)) {
             if (nvn_flash_on())
                 nvn_trace_note("sync_step", "\"to\":\"0x%llx\",\"to_format\":%u,\"from\":\"0x%llx\",\"from_format\":%u,"
