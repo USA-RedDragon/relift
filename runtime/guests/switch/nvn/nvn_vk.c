@@ -4629,9 +4629,9 @@ static int write_set_check(void)
         rc = 5;
     if (!rc)
         nvn_vk_mark_write_range(lo, hi - lo);
-    if (!rc && (g_writes.all || g_writes.n != 1 || g_writes.lo[0] != 0x701f1 || g_writes.hi[0] != 0x70248 ||
+    if (!rc && (g_writes.all || g_writes.n != 1 || g_writes.lo[0] != 0x701f4 || g_writes.hi[0] != 0x70248 ||
                 !writes_into(&g_writes, 0x70200, 0x70204) || writes_into(&g_writes, 0x70248, 0x70300) ||
-                writes_into(&g_writes, 0x70000, 0x701f1)))
+                writes_into(&g_writes, 0x70000, 0x701f4)))
         rc = 6;
     free(g_writes.lo);
     free(g_writes.hi);
