@@ -145,6 +145,8 @@ static struct {
     uint64_t sum_run[2], sum_cpu[2], sum_cmds[2], n[2];
     /** @brief CPU reads of guest memory that a batch held (nvn_vk_reading_guest), and their count at the last present. */
     uint64_t read_waits, last_read_waits;
+    /** @brief Program keys at draws read from guest code (nvn_set_key_count 1), and their count at the last present. */
+    uint64_t code_reads, last_code_reads;
     /** @brief The last present's host time and the frame times (present to present) summed by arm. */
     int64_t last_present;
     uint64_t sum_frame[2];
@@ -173,7 +175,7 @@ static void ab_init(void)
         ab.every = 1;
     const char *path = getenv("RELIFT_NVN_AB_CSV");
     if (!ab.csv && path && *path && (ab.csv = fopen(path, "w")))
-        fprintf(ab.csv, "present,arm,replay_us,cpu_us,commands,frame_us,read_waits\n");
+        fprintf(ab.csv, "present,arm,replay_us,cpu_us,commands,frame_us,read_waits,code_reads\n");
     ab.on = 1;
     rl_log(RL_LOG_INFO, "nvn", "A/B of %s: off and on in turn every %u presents", ab.name, ab.every);
 }
@@ -207,9 +209,37 @@ int nvn_flag(const char *name, int *cache, int8_t *is_ab)
 }
 
 /** @brief Ends present n's sample for the arm it ran with, and flips the arm every ab.every presents. */
+/** @brief Program keys at draws by kind (nvn_set_key_count), and their counts at the last per-present line. */
+static uint64_t set_key_counts[3], set_key_last[3];
+
+void nvn_set_key_count(int what)
+{
+    __atomic_add_fetch(&set_key_counts[what], 1, __ATOMIC_RELAXED);
+    if (what == 1)
+        __atomic_add_fetch(&ab.code_reads, 1, __ATOMIC_RELAXED);
+}
+
+uint64_t nvn_set_key_counted(int what) { return __atomic_load_n(&set_key_counts[what], __ATOMIC_RELAXED); }
+
+/** @brief Every 300 presents, the program keys per present by where they came from (RELIFT_NVN_SET_KEY). */
+static void set_key_report(uint64_t n)
+{
+    if (n % 300 || (!nvn_set_key_on() && ab.on <= 0))
+        return;
+    double f[3];
+    for (int i = 0; i < 3; i++) {
+        uint64_t c = __atomic_load_n(&set_key_counts[i], __ATOMIC_RELAXED);
+        f[i] = (double)(c - set_key_last[i]) / 300;
+        set_key_last[i] = c;
+    }
+    rl_log(RL_LOG_INFO, "nvn", "program keys per present: from SetShaders %.1f, read from guest %.1f, waits %.2f", f[0],
+           f[1], f[2]);
+}
+
 void nvn_ab_present(uint64_t n)
 {
     ab_init();
+    set_key_report(n);
     if (ab.on <= 0)
         return;
     int a = ab.arm;
@@ -227,9 +257,11 @@ void nvn_ab_present(uint64_t n)
     ab.sum_frame[a] += frame;
     uint64_t rw = __atomic_load_n(&ab.read_waits, __ATOMIC_RELAXED), reads = rw - ab.last_read_waits;
     ab.last_read_waits = rw;
+    uint64_t cr = __atomic_load_n(&ab.code_reads, __ATOMIC_RELAXED), creads = cr - ab.last_code_reads;
+    ab.last_code_reads = cr;
     if (ab.csv)
-        fprintf(ab.csv, "%llu,%d,%.1f,%.1f,%llu,%.1f,%llu\n", (unsigned long long)n, a, run / 1e3, cpu / 1e3,
-                (unsigned long long)cmds, frame / 1e3, (unsigned long long)reads);
+        fprintf(ab.csv, "%llu,%d,%.1f,%.1f,%llu,%.1f,%llu,%llu\n", (unsigned long long)n, a, run / 1e3, cpu / 1e3,
+                (unsigned long long)cmds, frame / 1e3, (unsigned long long)reads, (unsigned long long)creads);
     if (n % ab.every == 0)
         __atomic_store_n(&ab.arm, !a, __ATOMIC_RELAXED);
 }

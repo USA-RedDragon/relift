@@ -311,3 +311,65 @@ TEST(a_recording_holds_no_more_command_memory_than_the_game_gave_the_buffer)
     CHECK_EQ(nvn_cmd_span(11, 0x40000, 0x50000), 0);
     CHECK_EQ(nvn_cmd_span(11, 0, 0), 176);
 }
+
+/** Lays out a one-bundle NVN1 program (code header, EXIT, the BRA to itself) at q. */
+static void set_key_program(uint8_t *m, uint64_t q)
+{
+    memset(m + q, 0, 0x100);
+    rl_st32(m, q, 0x12345678);
+    rl_st64(m, q + 0x30 + 8, maxwell(0xe30, 0));
+    rl_st64(m, q + 0x30 + 16, maxwell(0xe24, -8));
+}
+
+/** RELIFT_NVN_SET_KEY: the key kept at SetShaders is the draw's, taken without the code's bytes. */
+TEST(nvn_set_key_gives_the_setshaders_key_without_reading_the_code)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t p = (t_heap(c, 0x200000) + 0x10000 + hp - 1) / hp * hp;
+    uint8_t *m = t_mem();
+    rl_nvn_set_driver(&nvn1);
+    nvn_set_key_reset();
+    set_key_program(m, p);
+    char want[65], got[65];
+    uint64_t len, glen;
+    CHECK(nvn_shader_key(m, p, want, &len));
+    CHECK(!nvn_set_key_get(p, got, &glen));
+    nvn_set_key_note(m, p);
+    CHECK(nvn_set_key_get(p, got, &glen));
+    CHECK_EQ(strcmp(want, got), 0);
+    CHECK_EQ(glen, len);
+    /* a draw's key comes from the map: counted as from SetShaders, not as a guest read */
+    uint64_t r0 = nvn_set_key_counted(1), s0 = nvn_set_key_counted(0);
+    nvn_set_key_count(0);
+    CHECK_EQ(nvn_set_key_counted(1), r0);
+    CHECK_EQ(nvn_set_key_counted(0), s0 + 1);
+    nvn_set_key_reset();
+    rl_nvn_set_driver(NULL);
+}
+
+/** RELIFT_NVN_SET_KEY: a guest CPU write to a program's code after SetShaders drops its key; it is keyed again. */
+TEST(nvn_set_key_a_cpu_write_to_the_code_rekeys_it)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t p = (t_heap(c, 0x200000) + 0x20000 + hp - 1) / hp * hp;
+    uint8_t *m = t_mem();
+    rl_nvn_set_driver(&nvn1);
+    nvn_set_key_reset();
+    set_key_program(m, p);
+    char old[65], now[65], got[65];
+    uint64_t len;
+    nvn_set_key_note(m, p);
+    CHECK(nvn_set_key_get(p, old, &len));
+    /* the guest rewrites the first instruction (a store by the CPU into the watched page) */
+    rl_st64(m, p + 0x30 + 8, 0x0100000000070000ull);
+    CHECK(!nvn_set_key_get(p, got, &len));
+    CHECK(nvn_shader_key(m, p, now, &len));
+    CHECK(strcmp(old, now) != 0);
+    nvn_set_key_note(m, p);
+    CHECK(nvn_set_key_get(p, got, &len));
+    CHECK_EQ(strcmp(got, now), 0);
+    nvn_set_key_reset();
+    rl_nvn_set_driver(NULL);
+}
