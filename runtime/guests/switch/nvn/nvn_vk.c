@@ -3319,6 +3319,35 @@ static bool writes_into(const write_set *w, uint64_t lo, uint64_t hi)
     return ranges_into(w, lo, hi) || (w->marks && nvn_mirror_guest(lo, hi - lo));
 }
 
+/** @brief The slot whose mirror readback lands now (wait_slot), for RELIFT_NVN_WR_PROOF; -1 when none. */
+static int wr_proof_slot = -1;
+
+bool nvn_vk_wr_proof_on(void)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_WR_PROOF", &on, &is_ab);
+}
+
+uint64_t nvn_vk_wr_proof_seq(void) { return wr_proof_slot < 0 ? 0 : pending[wr_proof_slot].seq; }
+
+bool nvn_vk_wr_predicted(uint64_t lo, uint64_t hi, bool *anywhere)
+{
+    *anywhere = false;
+    if (wr_proof_slot < 0)
+        return false;
+    uint64_t seq = pending[wr_proof_slot].seq;
+    bool in = false;
+    for (uint32_t o = 0; o < NVN_SLOTS; o++) {
+        const write_set *w = &pending[o].w;
+        if (!pending[o].seq || pending[o].seq > seq)
+            continue;
+        *anywhere = *anywhere || w->all || w->overflow;
+        in = in || ranges_into(w, lo, hi);
+    }
+    return in;
+}
+
 static bool wait_slot(uint32_t s);
 static void dev_waited(int64_t ns);
 static bool flush_once(replay *r);
@@ -3707,8 +3736,11 @@ static bool wait_slot(uint32_t s)
         if (pending[s].w.overflow)
             placed_written(0, UINT64_MAX);
     }
-    if (ok && pending[s].readback)
+    if (ok && pending[s].readback) {
+        wr_proof_slot = (int)s;
         nvn_mirror_apply_readback();
+        wr_proof_slot = -1;
+    }
     else if (pending[s].readback)
         nvn_mirror_drop_readback();
     /* a device on the host CPU wrote imported guest pages with faults: their watches are armed again */

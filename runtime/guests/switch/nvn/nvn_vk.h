@@ -1048,6 +1048,19 @@ void nvn_vk_mark_write_range(uint64_t guest, uint64_t size);
 bool nvn_vk_reading_guest(uint64_t guest, uint64_t size);
 /** @brief Whether a batch in flight may write guest bytes [guest, guest + size). */
 bool nvn_vk_pending_write(uint64_t guest, uint64_t size);
+/**
+ * @brief RELIFT_NVN_WR_PROOF=1, a measurement: as the page bitmap of a batch's mirror readback lands, one log line
+ * compares its marked pages with the ranges the batch (and the batches before it the bitmap may hold marks of)
+ * noted it may write, naming the pages outside them: those only stores through built addresses wrote.
+ */
+bool nvn_vk_wr_proof_on(void);
+/**
+ * @brief For RELIFT_NVN_WR_PROOF: whether the ranges noted by the batch whose readback lands now, or by an older
+ * batch, hold guest bytes [lo, hi); *anywhere: whether one of those batches may write anywhere (write_set.all).
+ */
+bool nvn_vk_wr_predicted(uint64_t lo, uint64_t hi, bool *anywhere);
+/** @brief For RELIFT_NVN_WR_PROOF: the sequence number of the batch whose readback lands now (0 when none). */
+uint64_t nvn_vk_wr_proof_seq(void);
 /** @brief Whether nvn_untile_move can move v's bytes on the GPU (nvn_untile.c). */
 bool nvn_untile_can(const vimg *v);
 /** @brief Why nvn_untile_move cannot move v's bytes on the GPU, in a few words; NULL when it can. */
