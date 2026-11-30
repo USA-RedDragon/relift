@@ -2295,6 +2295,16 @@ TEST(nvn_chunks_of_one_command_set_run_in_order_each_as_its_own_batch)
     CHECK_EQ(nvn_vk_chunk_check(), 0);
 }
 
+TEST(nvn_a_fence_wait_in_a_pump_lets_another_thread_take_the_lock_with_the_same_bytes)
+{
+    nvn_probes p;
+    if (!nvn_vk_probes(&p)) {
+        fprintf(stderr, "nvn_a_fence_wait_in_a_pump_lets_another_thread_take_the_lock_with_the_same_bytes: no host Vulkan device, skipped\n");
+        return;
+    }
+    CHECK_EQ(nvn_vk_lock_poll_check(), 0);
+}
+
 TEST(nvn_a_read_of_bytes_the_open_batch_writes_waits_for_it)
 {
     nvn_probes p;

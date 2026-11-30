@@ -151,6 +151,11 @@ int nvn_vk_async_check(void);
 bool nvn_vk_chunk_due(int64_t age_ns, bool pass_open, bool compute_open, int64_t limit_ns);
 /** @brief Checks that two chunks of one command set, each submitted as its own batch, run in order: the second reads what the first wrote, and each takes one timeline value. 0 when they do, -1 with no device. */
 int nvn_vk_chunk_check(void);
+/** @brief RELIFT_NVN_LOCK_POLL: a fence wait inside a pump lets go of the lock, another thread takes it meanwhile, and the bytes match the locked path; 0 when it holds. */
+int nvn_vk_lock_poll_check(void);
+int nvn_vk_lock_poll_try(void);
+void nvn_vk_lock_poll_force(int on);
+void nvn_vk_lock_poll_counts(uint64_t *drops, uint64_t *deferred);
 /**
  * @brief Checks that a read of guest bytes the open batch writes (a noted write range) submits that batch and waits
  * for it, and that a read beside the range leaves it open. 0 when both hold.
