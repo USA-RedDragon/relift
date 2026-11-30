@@ -512,7 +512,10 @@ TEST(nvn_store_ranges_add_a_c1_word_to_a_c0_base_or_fail_whole)
     CHECK_EQ(lo[1], 0x2000030ull);
     CHECK_EQ(hi[1], 0x2000041ull);
     /* A lowest store at the buffer's first byte (the game's c0 base 0x...0000 plus c[1] 0xc, record lo -15): the
-     * range starts at the buffer, not 3 bytes before it in memory that is not mapped. */
+     * range starts at the buffer, not 3 bytes before it in memory that is not mapped. The record's 3 bytes of margin
+     * are for the word that holds a sub-word store; that word starts at the store's address aligned down to 4, so
+     * the range starts there: every store is at or above the lowest store's address, so every word one touches
+     * starts at or above that address aligned down, and no store reaches a byte below it. */
     recs[1].spec = (uint16_t)-15 | 47u << 16;
     add = 0xc;
     memcpy(c1, &add, 8);
