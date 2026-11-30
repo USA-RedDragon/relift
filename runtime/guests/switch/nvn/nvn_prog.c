@@ -87,7 +87,9 @@ static struct {
     pthread_mutex_t mu;
     set_key_entry *e;
     uint32_t n, cap;
-} g_set = { PTHREAD_MUTEX_INITIALIZER, NULL, 0, 0 };
+    /** @brief Guest memory, from the first SetShaders (the key is read again from it after a CPU write). */
+    const uint8_t *mem;
+} g_set = { PTHREAD_MUTEX_INITIALIZER, NULL, 0, 0, NULL };
 
 bool nvn_set_key_on(void)
 {
@@ -150,8 +152,13 @@ void nvn_set_key_note(const uint8_t *mem, uint64_t code)
         g_set.n++;
     }
     e->len = 0;
-    /* the watch starts before the bytes are trusted, so a write after the read is seen */
-    if (nvn_watch_start_exact(&e->w, lo, hi - lo) && nvn_shader_key(mem, code, key, &len) && len) {
+    g_set.mem = mem;
+    /* The watch starts before the bytes are trusted, so a write after the read is seen. Where the pages cannot be
+     * watched (an imported pool's pages stay writable), the SetShaders key is kept as the console's driver keeps it:
+     * it does not read the code again at a draw. */
+    if (!nvn_watch_start_exact(&e->w, lo, hi - lo))
+        memset(&e->w, 0, sizeof e->w);
+    if (nvn_shader_key(mem, code, key, &len) && len) {
         memcpy(e->key, key, 65);
         e->len = len;
     }
@@ -164,8 +171,21 @@ bool nvn_set_key_get(uint64_t code, char key[65], uint64_t *len)
     pthread_mutex_lock(&g_set.mu);
     if (g_set.cap) {
         set_key_entry *e = set_find(code);
-        if (e->code && e->len && nvn_watch_cpu_changed(&e->w))
-            e->len = 0;
+        /* A CPU write to the code's pages (often a neighbour's bytes on the same page): the key is read again from
+         * the bytes as they are, without waiting for the GPU, as at SetShaders, and the watch starts again. */
+        if (e->code && e->len && e->w.on && nvn_watch_cpu_changed(&e->w)) {
+            char k2[65];
+            uint64_t l2;
+            uint64_t a = e->w.addr, n = e->w.size;
+            if (!nvn_watch_start_exact(&e->w, a, n))
+                memset(&e->w, 0, sizeof e->w);
+            if (g_set.mem && nvn_shader_key(g_set.mem, code, k2, &l2) && l2) {
+                memcpy(e->key, k2, 65);
+                e->len = l2;
+            } else {
+                e->len = 0;
+            }
+        }
         if (e->code && e->len) {
             memcpy(key, e->key, 65);
             *len = e->len;

@@ -348,7 +348,7 @@ TEST(nvn_set_key_gives_the_setshaders_key_without_reading_the_code)
     rl_nvn_set_driver(NULL);
 }
 
-/** RELIFT_NVN_SET_KEY: a guest CPU write to a program's code after SetShaders drops its key; it is keyed again. */
+/** RELIFT_NVN_SET_KEY: a guest CPU write to a program's code pages after SetShaders keys it again from its bytes. */
 TEST(nvn_set_key_a_cpu_write_to_the_code_rekeys_it)
 {
     rl_ctx *c = t_boot(NULL);
@@ -364,10 +364,13 @@ TEST(nvn_set_key_a_cpu_write_to_the_code_rekeys_it)
     CHECK(nvn_set_key_get(p, old, &len));
     /* the guest rewrites the first instruction (a store by the CPU into the watched page) */
     rl_st64(m, p + 0x30 + 8, 0x0100000000070000ull);
-    CHECK(!nvn_set_key_get(p, got, &len));
     CHECK(nvn_shader_key(m, p, now, &len));
     CHECK(strcmp(old, now) != 0);
-    nvn_set_key_note(m, p);
+    /* the next draw's key is read again from the bytes the CPU left, without a SetShaders */
+    CHECK(nvn_set_key_get(p, got, &len));
+    CHECK_EQ(strcmp(got, now), 0);
+    /* a CPU write beside the code on the same page keeps the key (it is read again and comes out the same) */
+    rl_st64(m, p - 0x10 + hp, 0x55);
     CHECK(nvn_set_key_get(p, got, &len));
     CHECK_EQ(strcmp(got, now), 0);
     nvn_set_key_reset();
