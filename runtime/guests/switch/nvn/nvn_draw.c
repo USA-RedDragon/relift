@@ -413,15 +413,14 @@ static void code_check_done(const replay *r)
 }
 
 /**
- * @brief RELIFT_NVN_STORE_RANGE (on unless set to 0; RELIFT_NVN_AB can name it): a compute program whose records give
- * the ranges of all its built-address stores writes only those ranges (store_ranges), not memory anywhere.
+ * @brief RELIFT_NVN_STORE_RANGE=1 (off by default until a proof attributes marked pages per program; RELIFT_NVN_AB can
+ * name it): a compute program whose records give the ranges of all its built-address stores writes only those ranges
+ * (store_ranges), not memory anywhere.
  */
 static bool store_range_on(void)
 {
     static int on = -1;
     static int8_t is_ab = -1;
-    if (on < 0 && !getenv("RELIFT_NVN_STORE_RANGE"))
-        on = 1;
     return nvn_flag("RELIFT_NVN_STORE_RANGE", &on, &is_ab) != 0;
 }
 
