@@ -433,10 +433,18 @@ static bool store_deferred(const module *m, int stage)
     return stage == (int)NVN_STAGE_COMPUTE && m->store_ranged && !store_marked(m) && store_range_on();
 }
 
+/** @brief The module of the program with key key at code for stage (module_of, after its key is known). */
+static module *module_keyed(replay *r, uint64_t code, int stage, const char key[65]);
+
 static module *module_of(replay *r, uint64_t code, int stage)
 {
     char key[65];
     uint64_t len;
+    if (nvn_set_key_on() && nvn_set_key_get(code, key, &len)) {
+        nvn_set_key_count(0);
+        return module_keyed(r, code, stage, key);
+    }
+    nvn_set_key_count(1);
     if (!nvn_shader_key(r->mem, code, key, &len)) {
         nvn_vk_stop(r, "the program at 0x%llx has no end", (unsigned long long)code);
         return NULL;
@@ -461,6 +469,7 @@ static module *module_of(replay *r, uint64_t code, int stage)
             /* keyed without waiting; checked before the submit of the batch that holds the work */
             nvn_vk_spec_code(spec, r->mem, code, key);
         } else {
+            nvn_set_key_count(2);
             nvn_vk_wait_why("program code", code, code + len);
         }
         if (!spec && (!nvn_vk_reading_guest(code, len) || !nvn_shader_key(r->mem, code, key, &len))) {
@@ -468,6 +477,11 @@ static module *module_of(replay *r, uint64_t code, int stage)
             return NULL;
         }
     }
+    return module_keyed(r, code, stage, key);
+}
+
+static module *module_keyed(replay *r, uint64_t code, int stage, const char key[65])
+{
     /** @brief The module each stage took last, reused while the program key is the same (RELIFT_NVN_STAGE_MEMO). */
     static _Thread_local struct {
         char key[65];
@@ -488,7 +502,8 @@ static module *module_of(replay *r, uint64_t code, int stage)
         last[ls].m = m;
     }
     if (!m) {
-        nvn_shader_note(r->mem, code, key);
+        char noted[65];
+        nvn_shader_note(r->mem, code, noted);
         nvn_vk_stop(r,
                     "program %s (at 0x%llx): %s; a program missing from the table is recorded in %s/programs for the next "
                     "relift build (%s/failed.txt names programs the translator refused)",

@@ -678,6 +678,24 @@ void nvn_valid_touch_by(uint32_t cause);
 extern uint64_t nvn_valid_causes[8];
 /** @brief RELIFT_NVN_STAGE_MEMO: draws reuse a stage's program key and module while its bytes are unchanged. */
 bool nvn_stage_memo_on(void);
+/**
+ * @brief RELIFT_NVN_SET_KEY=1: a draw or dispatch takes each stage's program key from the one nvnProgramSetShaders
+ * computed for its code address (nvn_set_key_get), without reading the code or waiting for a batch that may write
+ * it, as the console's driver keys a program once at SetShaders. A guest CPU write to the code's pages after
+ * SetShaders drops the entry, so the next draw keys from the bytes. Code a GPU batch writes after SetShaders keeps
+ * its SetShaders key (the rule; the console would run the new bytes).
+ */
+bool nvn_set_key_on(void);
+/** @brief Keeps the key of the program at code (SetShaders) and watches its pages for guest CPU writes. */
+void nvn_set_key_note(const uint8_t *mem, uint64_t code);
+/** @brief The SetShaders key and length of the program at code; false when none or the CPU wrote its pages since. */
+bool nvn_set_key_get(uint64_t code, char key[65], uint64_t *len);
+/** @brief Forgets every SetShaders key, for tests. */
+void nvn_set_key_reset(void);
+/** @brief Counts one program key at a draw: 0 from SetShaders, 1 read from guest code, 2 a wait for code. */
+void nvn_set_key_count(int what);
+/** @brief The program keys counted so far by kind (nvn_set_key_count), for tests. */
+uint64_t nvn_set_key_counted(int what);
 /** @brief Records the program at code in the shader folder unless the table has it; its key goes to key. False when it has no end. */
 bool nvn_shader_note(const uint8_t *mem, uint64_t code, char key[65]);
 /** @brief Notes where the constant bank 1 of the NVN1 program whose code is at code sits, for the key of one with a BRX. */

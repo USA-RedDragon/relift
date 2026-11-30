@@ -17,8 +17,12 @@
  * bank c[1]; code addresses are kept as guest addresses.
  */
 #include "nvn_priv.h"
+#include "nvn_watch.h"
+#include "hos.h"
 
+#include <pthread.h>
 #include <stdlib.h>
+#include <string.h>
 
 
 /** @brief NVNshaderData as the guest lays it out: the GPU address of the code and a pointer to the control section. */
@@ -71,6 +75,116 @@ static uint64_t set_shaders(rl_ctx *c, uint8_t *mem, uint64_t prog, int32_t n, u
     return set_stages(c, mem, p, prog, n);
 }
 
+/** @brief One program's SetShaders key (RELIFT_NVN_SET_KEY), by code address; len 0 when dropped. */
+typedef struct set_key_entry {
+    uint64_t code, len;
+    char key[65];
+    nvn_watch w;
+} set_key_entry;
+
+/** @brief The SetShaders keys, open addressed by code address (entries are dropped, never removed). */
+static struct {
+    pthread_mutex_t mu;
+    set_key_entry *e;
+    uint32_t n, cap;
+} g_set = { PTHREAD_MUTEX_INITIALIZER, NULL, 0, 0 };
+
+bool nvn_set_key_on(void)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_SET_KEY", &on, &is_ab) != 0;
+}
+
+/** @brief Whether SetShaders keeps keys: RELIFT_NVN_SET_KEY is on, or an A/B names it (both arms then see the same map). */
+static bool set_key_kept(void)
+{
+    static int named = -1;
+    if (named < 0) {
+        const char *ab = getenv("RELIFT_NVN_AB");
+        named = ab && strstr(ab, "SET_KEY") ? 1 : 0;
+    }
+    return named || nvn_set_key_on();
+}
+
+static set_key_entry *set_find(uint64_t code)
+{
+    uint32_t m = g_set.cap - 1, i = (uint32_t)((code >> 4) * 0x9E3779B97F4A7C15ull >> 32) & m;
+    while (g_set.e[i].code && g_set.e[i].code != code)
+        i = (i + 1) & m;
+    return &g_set.e[i];
+}
+
+static bool set_grow(void)
+{
+    uint32_t cap = g_set.cap ? g_set.cap * 2 : 1024;
+    set_key_entry *old = g_set.e, *e = calloc(cap, sizeof *e);
+    if (!e)
+        return false;
+    uint32_t ocap = g_set.cap;
+    g_set.e = e;
+    g_set.cap = cap;
+    for (uint32_t i = 0; i < ocap; i++)
+        if (old[i].code)
+            *set_find(old[i].code) = old[i];
+    free(old);
+    return true;
+}
+
+void nvn_set_key_note(const uint8_t *mem, uint64_t code)
+{
+    char key[65];
+    uint64_t len;
+    if (!code || !nvn_shader_key(mem, code, key, &len) || !len)
+        return;
+    uint64_t hp = hos.vm.host_page ? hos.vm.host_page : 0x1000;
+    uint64_t lo = code / hp * hp, hi = (code + len + hp - 1) / hp * hp;
+    pthread_mutex_lock(&g_set.mu);
+    if ((g_set.n + 1) * 2 > g_set.cap && !set_grow()) {
+        pthread_mutex_unlock(&g_set.mu);
+        return;
+    }
+    set_key_entry *e = set_find(code);
+    if (!e->code) {
+        e->code = code;
+        g_set.n++;
+    }
+    e->len = 0;
+    /* the watch starts before the bytes are trusted, so a write after the read is seen */
+    if (nvn_watch_start_exact(&e->w, lo, hi - lo) && nvn_shader_key(mem, code, key, &len) && len) {
+        memcpy(e->key, key, 65);
+        e->len = len;
+    }
+    pthread_mutex_unlock(&g_set.mu);
+}
+
+bool nvn_set_key_get(uint64_t code, char key[65], uint64_t *len)
+{
+    bool ok = false;
+    pthread_mutex_lock(&g_set.mu);
+    if (g_set.cap) {
+        set_key_entry *e = set_find(code);
+        if (e->code && e->len && nvn_watch_cpu_changed(&e->w))
+            e->len = 0;
+        if (e->code && e->len) {
+            memcpy(key, e->key, 65);
+            *len = e->len;
+            ok = true;
+        }
+    }
+    pthread_mutex_unlock(&g_set.mu);
+    return ok;
+}
+
+void nvn_set_key_reset(void)
+{
+    pthread_mutex_lock(&g_set.mu);
+    free(g_set.e);
+    g_set.e = NULL;
+    g_set.n = g_set.cap = 0;
+    pthread_mutex_unlock(&g_set.mu);
+}
+
 /** @brief Notes the n stages already in p->stages; sets x0 to true. */
 static uint64_t set_stages(rl_ctx *c, uint8_t *mem, nvn_program *p, uint64_t prog, int32_t n)
 {
@@ -94,6 +208,8 @@ static uint64_t set_stages(rl_ctx *c, uint8_t *mem, nvn_program *p, uint64_t pro
             return (uint64_t)rl_guest_fatal(c, "nvn", "nvnProgramSetShaders(0x%llx): stage %u at 0x%llx has no end",
                                             (unsigned long long)c->x[0], i, (unsigned long long)p->stages[i].data);
         nvn_warm_program(mem, code, p->control[i]);
+        if (set_key_kept())
+            nvn_set_key_note(mem, code);
         if (rl_cfg()->trace_os)
             rl_log(RL_LOG_INFO, "nvn", "program 0x%llx stage %u: %s", (unsigned long long)c->x[0], i, key);
     }
