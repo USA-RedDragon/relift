@@ -3734,14 +3734,17 @@ _Thread_local bool nvn_bound_guest_sync;
  * @brief RELIFT_NVN_BOUND_KEEP=<text>[,<text>...]: with RELIFT_NVN_BOUND, the read and writer waits whose site names
  * one of the texts still wait (a measurement, to find which skipped wait the picture needs).
  */
-static bool bound_keeps(const char *site)
+bool nvn_vk_bound_keeps(const char *site);
+static bool bound_keeps(const char *site) { return nvn_vk_bound_keeps(site); }
+bool nvn_vk_bound_keeps(const char *site)
 {
     const char *k = getenv("RELIFT_NVN_BOUND_KEEP");
     if (!k || !*k || !site)
         return false;
     char buf[256];
     snprintf(buf, sizeof buf, "%s", k);
-    for (char *t = strtok(buf, ","); t; t = strtok(NULL, ","))
+    char *sv = NULL;
+    for (char *t = strtok_r(buf, ",", &sv); t; t = strtok_r(NULL, ",", &sv))
         if (*t && strstr(site, t))
             return true;
     return false;

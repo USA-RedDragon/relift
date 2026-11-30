@@ -2747,7 +2747,7 @@ static int render_enabled(replay *r, bool *run, bool gpu)
     if ((due || unsettled) && !known)
         cond_wait_note(r->mem, at, due);
     /* RELIFT_NVN_BOUND: the counters are taken as guest memory holds them now, without the device's pending reports. */
-    if ((due || unsettled) && !known && nvn_vk_bound_on()) {
+    if ((due || unsettled) && !known && nvn_vk_bound_on() && !nvn_vk_bound_keeps("nvn_draw.c: conditional render counters")) {
         nvn_vk_bound_skip("nvn_draw.c: conditional render counters");
     } else if ((due || unsettled) && !known && !nvn_vk_flush(r))
         return nvn_vk_stop(r, "the host device failed a submit");

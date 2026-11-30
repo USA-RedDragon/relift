@@ -947,7 +947,7 @@ static bool slot_settle_since(replay *r, uint64_t last_use)
     }
     t.rebind_flushed++;
     /* RELIFT_NVN_BOUND: the slot is rewritten under the batches that may still read it (the picture may break). */
-    if (nvn_vk_bound_on()) {
+    if (nvn_vk_bound_on() && !nvn_vk_bound_keeps("nvn_texset.c: texture slot rebind")) {
         nvn_vk_bound_skip("nvn_texset.c: texture slot rebind");
         return true;
     }
@@ -961,7 +961,7 @@ static bool slot_settle_since_at(replay *r, uint64_t last_use, const char *why)
     if (last_use < epoch && !t.bindless_busy && t.bindless_epoch < epoch && !getenv("RELIFT_NVN_SLOT_WAIT"))
         return slot_settle_since(r, last_use);
     t.rebind_flushed++;
-    if (nvn_vk_bound_on()) {
+    if (nvn_vk_bound_on() && !nvn_vk_bound_keeps(why)) {
         nvn_vk_bound_skip(why);
         return true;
     }
