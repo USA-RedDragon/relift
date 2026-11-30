@@ -1642,6 +1642,16 @@ const void *nvn_cmd_bytes(const nvn_cmdset *s, uint64_t v);
  * not an event the layer made.
  */
 uint64_t nvn_event_word(uint64_t event);
+/** @brief A submit's deferred bind arrays as the game's memory held them at the submit: n binds, each its command and
+ * the offset of its count * 16 bytes in bytes (nvn_cmd.c deferred_take). */
+typedef struct nvn_deferred_snap {
+    const nvn_cmd **e;
+    uint64_t *at;
+    uint8_t *bytes;
+    uint32_t n;
+} nvn_deferred_snap;
+/** @brief The snap of the submit the render thread is replaying, NULL inline. */
+extern _Thread_local const nvn_deferred_snap *nvn_deferred_now;
 /** @brief Replays the submitted command sets that wait for an event and can go on now (nvn_vk.c); the CPU calls it after it signals an event. */
 void nvn_vk_pump(rl_ctx *c, uint8_t *mem);
 /** @brief The batch number a fence made now is met at: the batch being recorded, else the last one submitted. */
