@@ -144,7 +144,7 @@ static struct {
     uint64_t last_run, last_cpu, last_cmds;
     uint64_t sum_run[2], sum_cpu[2], sum_cmds[2], n[2];
     /** @brief CPU reads of guest memory that a batch held (nvn_vk_reading_guest), and their count at the last present. */
-    uint64_t read_waits, last_read_waits;
+    uint64_t read_waits, last_read_waits, last_engaged;
     /** @brief Program keys at draws read from guest code (nvn_set_key_count 1), and their count at the last present. */
     uint64_t code_reads, last_code_reads;
     /** @brief The last present's host time and the frame times (present to present) summed by arm. */
@@ -175,7 +175,7 @@ static void ab_init(void)
         ab.every = 1;
     const char *path = getenv("RELIFT_NVN_AB_CSV");
     if (!ab.csv && path && *path && (ab.csv = fopen(path, "w")))
-        fprintf(ab.csv, "present,arm,replay_us,cpu_us,commands,frame_us,read_waits,code_reads\n");
+        fprintf(ab.csv, "present,arm,replay_us,cpu_us,commands,frame_us,read_waits,code_reads,engaged\n");
     ab.on = 1;
     rl_log(RL_LOG_INFO, "nvn", "A/B of %s: off and on in turn every %u presents", ab.name, ab.every);
 }
@@ -194,6 +194,9 @@ static bool ab_names(const char *name)
     }
     return false;
 }
+
+/** @brief Things the A/B's setting did, counted by its code (the CSV's engaged column, per present). */
+uint64_t nvn_ab_engaged;
 
 int nvn_flag(const char *name, int *cache, int8_t *is_ab)
 {
@@ -259,9 +262,12 @@ void nvn_ab_present(uint64_t n)
     ab.last_read_waits = rw;
     uint64_t cr = __atomic_load_n(&ab.code_reads, __ATOMIC_RELAXED), creads = cr - ab.last_code_reads;
     ab.last_code_reads = cr;
+    uint64_t eng = __atomic_load_n(&nvn_ab_engaged, __ATOMIC_RELAXED), engaged = eng - ab.last_engaged;
+    ab.last_engaged = eng;
     if (ab.csv)
-        fprintf(ab.csv, "%llu,%d,%.1f,%.1f,%llu,%.1f,%llu,%llu\n", (unsigned long long)n, a, run / 1e3, cpu / 1e3,
-                (unsigned long long)cmds, frame / 1e3, (unsigned long long)reads, (unsigned long long)creads);
+        fprintf(ab.csv, "%llu,%d,%.1f,%.1f,%llu,%.1f,%llu,%llu,%llu\n", (unsigned long long)n, a, run / 1e3, cpu / 1e3,
+                (unsigned long long)cmds, frame / 1e3, (unsigned long long)reads, (unsigned long long)creads,
+                (unsigned long long)engaged);
     if (n % ab.every == 0)
         __atomic_store_n(&ab.arm, !a, __ATOMIC_RELAXED);
 }
@@ -9876,6 +9882,16 @@ void nvn_lock_at(const char *where)
     lock_since = now_ns();
     nvn_watch_internal(true);
     nvn_wait_site = "nvn_lock: a batch in flight may write guest memory anywhere";
+    /* With the render thread, a game thread under the lock reads no guest memory a batch writes without
+     * nvn_vk_reading_guest, which waits for a write-anywhere batch itself (writes_into): only the replay settles here.
+     * The game threads' settles held them 9 ms a frame behind batches they never read (bk-none: 40 -> 31 ms). */
+    static int game_free = -1;
+    static int8_t gf_ab = -1;
+    if (nvn_render_thread_on() && !nvn_async_on_worker() &&
+        nvn_flag("RELIFT_NVN_LOCK_SETTLE_WORKER", &game_free, &gf_ab)) {
+        __atomic_fetch_add(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);
+        return;
+    }
     settle_writers();
 }
 
