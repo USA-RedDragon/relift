@@ -224,16 +224,30 @@ static bool store_ranges(replay *r, const nvn_module *m, const uint8_t *c0, cons
     uint64_t lo[16], hi[16];
     const uint8_t *c1 = k->addr && k->size && !nvn_vk_pending_write(k->addr, k->size) ? r->mem + k->addr : NULL;
     uint32_t n = nvn_store_ranges(m, c0, NVN_BANK2_BYTES, c1, c1 ? k->size : 0, lo, hi, 16);
+    bool unmapped = false;
     for (uint32_t i = 0; n != UINT32_MAX && i < n; i++)
         if (!nvn_gpu_mapped(lo[i], hi[i] - lo[i]))
-            n = UINT32_MAX;
-    if (n == UINT32_MAX) {
+            unmapped = true;
+    if (n == UINT32_MAX || unmapped) {
         static uint32_t told;
+        if (nvn_vk_wait_why_on() && told < 60 && c1) {
+            /* the ranges computed but one is not GPU-mapped: name them */
+            for (uint32_t i = 0; i < 16 && i < m->nrecs; i++)
+                if (m->recs[i].kind == NVN_IFACE_STORE_RANGE) {
+                    uint64_t b0 = 0, b1 = 0;
+                    memcpy(&b0, c0 + (m->recs[i].bank & 0xffffu), 8);
+                    if (m->recs[i].offset + 8 <= k->size)
+                        memcpy(&b1, c1 + m->recs[i].offset, 8);
+                    rl_log(RL_LOG_INFO, "nvn", "wait why: program %.8s record c0[0x%x]=0x%llx + c%u[0x%x]=0x%llx", m->key,
+                           m->recs[i].bank & 0xffffu, (unsigned long long)b0, m->recs[i].bank >> 16 & 0xffu,
+                           (unsigned)m->recs[i].offset, (unsigned long long)b1);
+                }
+        }
         if (nvn_vk_wait_why_on() && told++ < 60)
             rl_log(RL_LOG_INFO, "nvn", "wait why: program %.8s (stage %u) gets no ranges: c[1] at 0x%llx size %u%s", m->key,
                    (unsigned)NVN_STAGE_COMPUTE,
                    (unsigned long long)k->addr, (unsigned)k->size,
-                   !k->addr || !k->size ? " missing" : !c1 ? " has a GPU write pending" : ", a range is unmapped or out of c[1]");
+                   !k->addr || !k->size ? " missing" : !c1 ? " has a GPU write pending" : unmapped ? ", a range is not GPU-mapped" : ", a record is out of c[1] or c0");
         nvn_vk_mark_program(m->key, (int)NVN_STAGE_COMPUTE);
         nvn_vk_mark_store(false);
         return false;

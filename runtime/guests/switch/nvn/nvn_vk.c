@@ -3159,7 +3159,7 @@ typedef struct write_set {
     uint32_t n, cap;
     uint64_t *lo, *hi;
     /** @brief For RELIFT_NVN_CODE_WAIT_LOG: the program (key prefix) and the line that first set all. */
-    char all_key[16];
+    char all_key[24];
     int all_line;
 } write_set;
 
@@ -3203,7 +3203,7 @@ static struct {
 } mark_sites;
 
 /** @brief The program whose writes the next marks are for (nvn_vk_mark_program); "" when none. */
-static _Thread_local char mark_key[16];
+static _Thread_local char mark_key[24];
 
 void nvn_vk_mark_program(const char *key, int stage)
 {
