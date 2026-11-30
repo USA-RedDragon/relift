@@ -1176,12 +1176,21 @@ void nvn_mirror_written_marked(void)
 static void note_marked_pages(void)
 {
     const uint32_t *bits = mi.pages_map;
+    /* compared only as the batch's own wait lands it; an early landing (readback_change) has no batch named */
+    bool proof = nvn_vk_wr_proof_on() && nvn_vk_wr_proof_seq(), anywhere = false;
+    uint64_t marked = 0, outside = 0, first_out = 0;
     for (uint32_t i = 0; i < mi.n; i++) {
         mirror *m = mi.v[i];
         uint64_t run = 0, run_len = 0;
         for (uint64_t off = 0; off < m->size; off += PAGE) {
             uint64_t b = ((m->gpu + off) / PAGE) & (WRITTEN_PAGE_BITS - 1);
             bool set = bits[b / 32] >> (b % 32) & 1;
+            if (proof && set) {
+                uint64_t lo = m->guest + off, hi = lo + (m->size - off < PAGE ? m->size - off : PAGE);
+                marked++;
+                if (!nvn_vk_wr_predicted(lo, hi, &anywhere) && !outside++)
+                    first_out = lo;
+            }
             if (set && run_len && run + run_len == off) {
                 run_len += PAGE;
             } else if (set) {
@@ -1202,6 +1211,11 @@ static void note_marked_pages(void)
             mi.why.noted[NVN_MW_MARKED] += run_len;
         }
     }
+    if (proof && marked)
+        rl_log(RL_LOG_INFO, "nvn",
+               "write proof: batch %llu%s: %llu pages marked, %llu outside the ranges predicted (first at 0x%llx)",
+               (unsigned long long)nvn_vk_wr_proof_seq(), anywhere ? " (may write anywhere)" : "",
+               (unsigned long long)marked, (unsigned long long)outside, (unsigned long long)first_out);
     memset(mi.pages_map, 0, WRITTEN_PAGE_BITS / 8);
 }
 
