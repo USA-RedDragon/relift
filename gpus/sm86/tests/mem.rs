@@ -951,6 +951,161 @@ fn compute_loads_through_other_pairs_keep_the_address() {
     assert!(has_psb(&s));
 }
 
+/// `ULDC.64 UR6, c[0x0][0x90]`.
+const ULDC64_UR6_C0_90: &str = "b97a060000240000000a000000e40f00";
+/// `UIADD3 UR6, UP0, UR6, 0xc, URZ`.
+const UIADD3_UR6_UP0_C: &str = "907806060c0000003fe0f10f00e40f00";
+/// `UIADD3.X UR7, URZ, UR7, URZ, UP0, !UPT`.
+const UIADD3X_UR7_UP0: &str = "9072073f070000003fe47f0800e20f00";
+/// `MOV R39, UR7`.
+const MOV_R39_UR7: &str = "027c270007000000000f000800c62f00";
+/// `MOV R38, UR6`.
+const MOV_R38_UR6: &str = "027c260006000000000f000800c60f00";
+/// `MOV R38, UR4`.
+const MOV_R38_UR4: &str = "027c260004000000000f000800c60f00";
+/// `@P0 ATOMG.E.ADD.STRONG.GPU PT, R44, [R38], R11`.
+const ATOMG_R44_R38: &str = "a8032c260b00000000e11e0000a80e00";
+/// `@P0 RED.E.MAX.STRONG.GPU [R38+-0xc], R15`.
+const RED_R38_M_C: &str = "8e0900260ff4ffff00e1100100e20100";
+
+/// Atomics through a register pair copied (`MOV`) from a uniform pair
+/// that holds a compute base plus a constant go through the base's
+/// descriptor, as an access through the uniform pair does: the program
+/// writes only the bound base, not memory anywhere.
+#[test]
+fn compute_atomics_through_a_copied_base_pair_use_the_base_descriptor() {
+    let s = run(
+        &[
+            hex_word(ULDC64_UR6_C0_90),
+            hex_word(UIADD3_UR6_UP0_C),
+            hex_word(UIADD3X_UR7_UP0),
+            hex_word(MOV_R39_UR7),
+            hex_word(MOV_R38_UR6),
+            hex_word(ATOMG_R44_R38),
+            hex_word(RED_R38_M_C),
+        ],
+        &[
+            "ULDC.64 UR6, c[0x0][0x90]",
+            "UIADD3 UR6, UP0",
+            "UIADD3.X UR7",
+            "MOV R39, UR7",
+            "MOV R38, UR6",
+            "ATOMG.E.ADD",
+            "RED.E.MAX",
+        ],
+    );
+    assert_eq!(compute_bases(&s), vec![0x90]);
+    assert!(s.interface.bound_stores);
+    assert!(!s.interface.global_store, "a store through a built address");
+}
+
+/// `UMOV UR6, 0xc`.
+const UMOV_UR6_C: &str = "827806000c0000000000000000e40f00";
+/// `ULDC.64 UR4, c[0x0][0x60]`.
+const ULDC64_UR4_C0_60: &str = "b97a040000180000000a000000e40f00";
+/// `UIADD3 UR4, UP0, UR6, UR4, URZ`.
+const UIADD3_UR4_UP0_UR6_UR4: &str = "90720406040000003fe0f10f00e40f00";
+/// `ULDC.64 UR8, c[0x0][0x70]`.
+const ULDC64_UR8_C0_70: &str = "b97a0800001c0000000a000000e20f00";
+/// `UIADD3.X UR5, URZ, UR5, URZ, UP0, !UPT`.
+const UIADD3X_UR5_UP0_B: &str = "9072053f050000003fe47f0800c40f00";
+/// `UIADD3 UR6, UP1, UR6, UR8, URZ`.
+const UIADD3_UR6_UP1_UR6_UR8: &str = "90720606080000003fe0f30f00c80f00";
+/// `UIADD3.X UR7, URZ, UR9, URZ, UP1, !UPT`.
+const UIADD3X_UR7_UR9_UP1: &str = "9072073f090000003fe4ff0800c60f00";
+/// `ATOMG.E.ADD.STRONG.GPU PT, R21, [UR4], R12`.
+const ATOMG_R21_UR4: &str = "a87915ff0c00000044e11e0800ac1e00";
+/// `ATOMG.E.ADD.STRONG.GPU PT, R22, [UR6], R20`.
+const ATOMG_R22_UR6: &str = "a87916ff1400000046e11e0800e22e00";
+
+/// A compute base plus a constant the compiler put in a uniform register
+/// (`UMOV`), on either side of the `UIADD3`, is a base route as an
+/// immediate constant is.
+#[test]
+fn compute_atomics_through_a_base_plus_a_register_constant_use_the_base_descriptor() {
+    let s = run(
+        &[
+            hex_word(UMOV_UR6_C),
+            hex_word(ULDC64_UR4_C0_60),
+            hex_word(UIADD3_UR4_UP0_UR6_UR4),
+            hex_word(ULDC64_UR8_C0_70),
+            hex_word(UIADD3X_UR5_UP0_B),
+            hex_word(UIADD3_UR6_UP1_UR6_UR8),
+            hex_word(UIADD3X_UR7_UR9_UP1),
+            hex_word(ATOMG_R21_UR4),
+            hex_word(ATOMG_R22_UR6),
+        ],
+        &[
+            "UMOV UR6, 0xc",
+            "ULDC.64 UR4, c[0x0][0x60]",
+            "UIADD3 UR4, UP0, UR6, UR4",
+            "ULDC.64 UR8, c[0x0][0x70]",
+            "UIADD3.X UR5",
+            "UIADD3 UR6, UP1, UR6, UR8",
+            "UIADD3.X UR7, URZ, UR9",
+            "[UR4]",
+            "[UR6]",
+        ],
+    );
+    assert_eq!(compute_bases(&s), vec![0x60, 0x70]);
+    assert!(s.interface.bound_stores);
+    assert!(!s.interface.global_store, "a store through a built address");
+}
+
+/// `LOP3.LUT P4, RZ, R8, 0x8, RZ, 0xc0, !PT`.
+const LOP3_P4_R8_8: &str = "1278ff0808000000ffc0880700c40f00";
+/// `@P4 LEA R2, P5, R5, c[0x0][0x110], 0x2`.
+const LEA_P4_R2_P5_C0_110: &str = "114a020500440000ff108a0700e20f00";
+/// `@P4 IMAD.X R3, RZ, RZ, c[0x0][0x114], P5`.
+const IMADX_P4_R3_C0_114: &str = "244603ff00450000ff068e0200e20f00";
+/// `@P4 STG.E.STRONG.SM [R2], R9`.
+const STG_P4_R2_R9: &str = "864300020900000000a9100000e80100";
+/// `@!P4 STG.E.STRONG.SM [R2], R9`.
+const STG_NP4_R2_R9: &str = "86c300020900000000a9100000e80100";
+
+/// A base pair built under a guard, stored through under the same guard
+/// with the guard predicate unchanged, is the base plus an offset: the
+/// store goes through the base's descriptor. Under another guard the pair
+/// may hold an older value, so the store keeps the address.
+#[test]
+fn compute_stores_through_a_base_pair_built_under_their_guard_use_the_base_descriptor() {
+    let prog = |store: &str| {
+        run(
+            &[
+                hex_word(LOP3_P4_R8_8),
+                hex_word(LEA_P4_R2_P5_C0_110),
+                hex_word(IMADX_P4_R3_C0_114),
+                hex_word(store),
+            ],
+            &["LOP3.LUT P4", "@P4 LEA R2, P5", "@P4 IMAD.X R3", "STG.E"],
+        )
+    };
+    let s = prog(STG_P4_R2_R9);
+    assert_eq!(compute_bases(&s), vec![0x110]);
+    assert!(s.interface.bound_stores);
+    assert!(!s.interface.global_store, "a store through a built address");
+    let s = prog(STG_NP4_R2_R9);
+    assert!(compute_bases(&s).is_empty());
+    assert!(s.interface.global_store);
+}
+
+/// A register pair whose words copy two different uniform pairs is no
+/// base: its atomics keep the buffer device address.
+#[test]
+fn compute_atomics_through_a_mixed_copied_pair_keep_the_address() {
+    let s = run(
+        &[
+            hex_word(ULDC64_UR6_C0_90),
+            hex_word(MOV_R39_UR7),
+            hex_word(MOV_R38_UR4),
+            hex_word(ATOMG_R44_R38),
+        ],
+        &["ULDC.64 UR6", "MOV R39, UR7", "MOV R38, UR4", "ATOMG.E.ADD"],
+    );
+    assert!(compute_bases(&s).is_empty());
+    assert!(s.interface.global_store);
+}
+
 /// Plain loads and stores, sub-word stores and atomics through addresses no
 /// route takes, in a graphics stage, all search the slots.
 #[test]

@@ -170,6 +170,30 @@ impl Ctx {
         Some((self.slot_at(lo)?, lo, add))
     }
 
+    /// As [`Self::base_slot`], for a register pair `r`, `r + 1` that
+    /// copies such a uniform pair (see `tex::Prep::mov_ubase`).
+    fn mov_slot(&mut self, r: u8) -> Option<(View, u32, i64)> {
+        let (lo, add) = self.tex.mov_ubase((self.pc / 16) as usize, r)?;
+        Some((self.slot_at(lo)?, lo, add))
+    }
+
+    /// The route through the slot or base `found` names (its view, c\[0\]
+    /// byte and the constant added to the base) for an access `offset`
+    /// bytes past the pair.
+    fn route_of(&mut self, found: (View, u32, i64), offset: i64, below_ok: bool) -> Option<Route> {
+        let (view, off, add) = found;
+        if add + offset < 0 && !below_ok {
+            return None;
+        }
+        let base_lo = if below_ok {
+            self.compute_start(off)
+        } else {
+            let w = self.load_cbuf(0, i64::from(off)).ok()?;
+            self.start_lo(off, w)
+        };
+        Some(Route { view, base_lo })
+    }
+
     /// The descriptor of the slot whose base address is the c\[0\] word at
     /// byte `lo`, which the interface then records: a graphics stage's slot
     /// rows, or any doubleword past compute's group counts.
@@ -206,17 +230,14 @@ impl Ctx {
         }
         match (a.ureg, a.reg) {
             (Some(u), None | Some((_, false))) => {
-                let (view, off, add) = self.base_slot(u)?;
-                if add + a.offset < 0 && !below_ok {
-                    return None;
-                }
-                let base_lo = if below_ok {
-                    self.compute_start(off)
-                } else {
-                    let w = self.load_cbuf(0, i64::from(off)).ok()?;
-                    self.start_lo(off, w)
-                };
-                Some(Route { view, base_lo })
+                let found = self.base_slot(u)?;
+                self.route_of(found, a.offset, below_ok)
+            }
+            (None, Some((r, true)))
+                if a.shift == 0 && self.tex.pair_base((self.pc / 16) as usize, r).is_none() =>
+            {
+                let found = self.mov_slot(r)?;
+                self.route_of(found, a.offset, below_ok)
             }
             (None, Some((r, true))) if a.shift == 0 => {
                 let lo = self.tex.pair_base((self.pc / 16) as usize, r)?;
