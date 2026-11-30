@@ -1003,6 +1003,9 @@ uint32_t nvn_store_ranges(const nvn_module *m, const uint8_t *c0, uint32_t c0_si
         uint64_t l = a + (uint64_t)first, h = a + (uint64_t)last + 1;
         if (first > last || (first < 0 && l > a) || h <= l)
             return UINT32_MAX;
+        /* first is the lowest store offset less 3 (the word below a sub-word store): the word that store reaches
+         * starts at the lowest store address aligned down, not 3 bytes below it, which can lie before the buffer. */
+        l = (l + 3) & ~3ull;
         lo[n] = l;
         hi[n++] = h;
     }

@@ -507,10 +507,18 @@ TEST(nvn_store_ranges_add_a_c1_word_to_a_c0_base_or_fail_whole)
     memcpy(c0 + 0x50, &inner, 8);
     memcpy(c1, &add, 8);
     CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, c1, sizeof c1, lo, hi, 2), 2u);
-    CHECK_EQ(lo[0], 0x1000100ull - 0x47);
+    CHECK_EQ(lo[0], 0x1000100ull - 0x44);
     CHECK_EQ(hi[0], 0x1000100ull + 0x48);
     CHECK_EQ(lo[1], 0x2000030ull);
     CHECK_EQ(hi[1], 0x2000041ull);
+    /* A lowest store at the buffer's first byte (the game's c0 base 0x...0000 plus c[1] 0xc, record lo -15): the
+     * range starts at the buffer, not 3 bytes before it in memory that is not mapped. */
+    recs[1].spec = (uint16_t)-15 | 47u << 16;
+    add = 0xc;
+    memcpy(c1, &add, 8);
+    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, c1, sizeof c1, lo, hi, 2), 2u);
+    CHECK_EQ(lo[0], 0x1000000ull);
+    CHECK_EQ(hi[0], 0x1000000ull + 0xc + 48);
     /* No room, no c[1], a word past c[1]'s end, another bank, or records that do not hold every store. */
     CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, c1, sizeof c1, lo, hi, 1), UINT32_MAX);
     CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, NULL, 0, lo, hi, 2), UINT32_MAX);
