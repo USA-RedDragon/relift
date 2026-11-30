@@ -11,6 +11,7 @@
  * command set and returns its handle.
  */
 #include "nvn_priv.h"
+#include "nvn_sched.h"
 #include "nvn_async.h"
 
 #include <pthread.h>
@@ -921,12 +922,64 @@ typedef struct async_submit {
     uint8_t *mem;
     uint64_t queue;
     const nvn_cmdset *s;
+    nvn_deferred_snap snap;
 } async_submit;
+
+static bool deferred_op(uint32_t op)
+{
+    return op == NVN_CMD_BIND_TEXTURES_DEFERRED || op == NVN_CMD_BIND_IMAGES_DEFERRED ||
+           op == NVN_CMD_BIND_SEPARATE_TEXTURES_DEFERRED || op == NVN_CMD_BIND_SEPARATE_SAMPLERS_DEFERRED ||
+           op == NVN_CMD_BIND_UNIFORM_BUFFERS_DEFERRED || op == NVN_CMD_BIND_STORAGE_BUFFERS_DEFERRED;
+}
+
+/**
+ * @brief Copies the arrays the submit's deferred binds name, as the game's memory holds them at the submit: the
+ * console's driver reads them when the submit is made, and the game fills the next frame's tables as soon as it
+ * returns, so a replay on the render thread that read them later bound the next frame's handles (missing geometry).
+ * The reference recompiler takes them at submit the same way (design only).
+ */
+static void deferred_take(nvn_deferred_snap *snap, uint8_t *mem, const nvn_cmdset *s)
+{
+    nvn_sched_item *items = NULL;
+    uint32_t n = 0;
+    uint64_t bad = 0;
+    memset(snap, 0, sizeof *snap);
+    if (nvn_sched_flatten(s, &items, &n, &bad))
+        return;
+    uint32_t want = 0;
+    uint64_t bytes = 0;
+    for (uint32_t i = 0; i < n; i++)
+        if (deferred_op(items[i].e->op) && items[i].e->x[3] && items[i].e->x[4] && items[i].e->x[3] <= 0x1000u) {
+            want++;
+            bytes += items[i].e->x[3] * 16;
+        }
+    if (want && (snap->e = malloc(want * sizeof *snap->e)) && (snap->at = malloc(want * sizeof *snap->at)) &&
+        (snap->bytes = malloc(bytes))) {
+        uint64_t off = 0;
+        for (uint32_t i = 0; i < n; i++) {
+            const nvn_cmd *e = items[i].e;
+            if (!deferred_op(e->op) || !e->x[3] || !e->x[4] || e->x[3] > 0x1000u)
+                continue;
+            uint64_t len = e->x[3] * 16;
+            memcpy(snap->bytes + off, mem + nvn_gpu_guest(e->x[4]), len);
+            snap->e[snap->n] = e;
+            snap->at[snap->n++] = off;
+            off += len;
+        }
+    }
+    nvn_sched_items_release(items, n);
+    free(items);
+}
 
 static void async_submit_run(void *arg)
 {
     async_submit *a = arg;
+    nvn_deferred_now = a->snap.n ? &a->snap : NULL;
     int rc = nvn_vk_run(a->c, a->mem, a->queue, a->s);
+    nvn_deferred_now = NULL;
+    free(a->snap.e);
+    free(a->snap.at);
+    free(a->snap.bytes);
     for (uint32_t i = 0; i < a->s->n; i++)
         if (a->s->cmds[i].op == NVN_CMD_FENCE_SYNC)
             nvn_sync_queue_mark(a->s->cmds[i].x[1], -1);
@@ -956,6 +1009,7 @@ int nvn_cmd_submit(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t handle)
             a->mem = mem;
             a->queue = queue;
             a->s = s;
+            deferred_take(&a->snap, mem, s);
             for (uint32_t i = 0; i < s->n; i++)
                 if (s->cmds[i].op == NVN_CMD_FENCE_SYNC)
                     nvn_sync_queue_mark(s->cmds[i].x[1], 1);
@@ -965,6 +1019,9 @@ int nvn_cmd_submit(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t handle)
                 if (s->cmds[i].op == NVN_CMD_FENCE_SYNC)
                     nvn_sync_queue_mark(s->cmds[i].x[1], -1);
             free(a->c);
+            free(a->snap.e);
+            free(a->snap.at);
+            free(a->snap.bytes);
         }
         free(a);
         nvn_async_drain();
@@ -976,6 +1033,8 @@ int nvn_cmd_submit(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t handle)
     nvn_cmdset_release(s);
     return rc;
 }
+
+_Thread_local const nvn_deferred_snap *nvn_deferred_now;
 
 void nvn_evlog(const char *what, uint64_t a)
 {

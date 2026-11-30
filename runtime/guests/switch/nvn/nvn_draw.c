@@ -4706,6 +4706,12 @@ static int bind_deferred(replay *r, const nvn_cmd *e)
         return nvn_vk_stop(r, "%s of %u slots", nvn_cmd_name(e->op), count);
     if (count && !addr)
         return nvn_vk_stop(r, "%s without its array", nvn_cmd_name(e->op));
+    const nvn_deferred_snap *snap = nvn_deferred_now;
+    for (uint32_t i = 0; count && snap && i < snap->n; i++)
+        if (snap->e[i] == e) {
+            __atomic_fetch_add(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);
+            return bind_slots(r, e, single, e->x[2], count, snap->bytes + snap->at[i]);
+        }
     if (count && !nvn_vk_reading_guest(nvn_gpu_guest(addr), (uint64_t)count * 16))
         return nvn_vk_stop(r, "the host device failed a submit");
     return bind_slots(r, e, single, e->x[2], count, count ? r->mem + nvn_gpu_guest(addr) : NULL);
