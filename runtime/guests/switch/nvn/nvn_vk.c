@@ -3588,17 +3588,26 @@ double nvn_vk_replay_per_1000(uint64_t replay_ns, uint64_t wait_ns, uint64_t cmd
 }
 
 /**
- * @brief RELIFT_NVN_LOCK_POLL=1 (default off until proven): a game thread replaying (inside a pump of nvn_vk_run,
+ * @brief A game thread replaying (inside a pump of nvn_vk_run,
  * nvn_vk_pump or nvn_vk_queue_sync) lets go of the NVN lock while it waits for a batch's fence. Meanwhile another
  * game thread's nvn_vk_run or nvn_vk_pump takes the lock and only queues its run for the waiter to replay (lp_take):
  * it touches nothing the waiting command holds (an image, a texture slot, the recording, the pending slots), and
  * every other taker waits until the waiter has the lock again (lp_wait_off). Exact: the waiter's command goes on with
  * the state it had, and a queued run replays after it, in submit order, as when its thread waited for the lock.
+ * Measured in a house scene on the RTX 3090 (lk1, 140 pairs): frame -0.92 ms, 95% [-1.43, -0.46]. On by default;
+ * RELIFT_NVN_LOCK_POLL=0 only for the A/B (nvn_flag reads it).
  */
 static int lock_poll_cache = -1;
 static int8_t lock_poll_ab = -1;
 
-static bool lock_poll_on(void) { return nvn_flag("RELIFT_NVN_LOCK_POLL", &lock_poll_cache, &lock_poll_ab) > 0; }
+static bool lock_poll_on(void)
+{
+    if (__builtin_expect(lock_poll_cache < 0, 0)) {
+        const char *v = getenv("RELIFT_NVN_LOCK_POLL");
+        lock_poll_cache = v && !strcmp(v, "0") ? 0 : 1;
+    }
+    return nvn_flag("RELIFT_NVN_LOCK_POLL", &lock_poll_cache, &lock_poll_ab) > 0;
+}
 
 /** @brief The lock let go by a fence wait (on), whose replay context queued runs take, and what they asked for. */
 static struct {

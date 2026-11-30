@@ -436,6 +436,8 @@ static uint64_t rt_record(rl_ctx *c, uint64_t cb, uint64_t gpu, uint64_t at, uin
  */
 TEST(nvn_render_thread_submits_of_two_threads_wait_on_the_device_only_on_the_render_thread)
 {
+    /* the inline arm keeps the lock across its fence waits, so they count as waits under it */
+    nvn_vk_lock_poll_force(0);
     rl_ctx *c = t_boot(NULL);
     uint64_t heap = t_heap(c, 0x200000), cb = heap + 0x400;
     CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, cb, heap, 0, 0), RET);
@@ -474,6 +476,7 @@ TEST(nvn_render_thread_submits_of_two_threads_wait_on_the_device_only_on_the_ren
         memcpy(got[arm], t_mem() + mem, 0x1000);
     }
     nvn_render_thread_force(-1);
+    nvn_vk_lock_poll_force(-1);
     for (unsigned i = 0; i < 16; i++) {
         CHECK_EQ(got[1][0x300 + i], (uint8_t)(0xa1b2c3d4u >> (8 * (i % 4))));
         CHECK_EQ(got[1][0x600 + i], (uint8_t)(0x01020304u >> (8 * (i % 4))));
