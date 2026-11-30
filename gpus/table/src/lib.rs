@@ -282,6 +282,15 @@ pub const RECORD_XFB_SELECT: u32 = 17;
 /// the second field is 1 when every such write marks its pages in the
 /// written-page bitmap (`Interface::bound_stores_marked`).
 pub const RECORD_BOUND_STORE: u32 = 18;
+/// An interface record: the program's stores and atomics through the
+/// built address that is the 64-bit c\[0\] word at the byte in the low 16
+/// bits of the second field plus the 64-bit word of the bank in its bits
+/// 16 to 23 at the byte in the third field (`Interface::store_ranges`)
+/// write only the bytes from that address plus the low 16 bits of the
+/// fourth field to it plus the high 16 bits, both signed and inclusive.
+/// [`RECORD_GLOBAL_STORE`]'s fourth field is 1 when these records hold
+/// every store through a built address the program makes.
+pub const RECORD_STORE_RANGE: u32 = 19;
 
 /// The transform feedback layout of each program the scan's xfb JSON names
 /// (empty for none), as the driver programs it ([`XfbLayout::from_glslc`]).
@@ -954,8 +963,16 @@ pub fn records(i: &Interface) -> Vec<[u32; 4]> {
             RECORD_GLOBAL_STORE,
             u32::from(i.marks_written_pages),
             i.unmarked_stores,
-            0,
+            u32::from(!i.unranged_stores && !i.store_ranges.is_empty()),
         ]);
+        for (s, &(lo, hi)) in &i.store_ranges {
+            recs.push([
+                RECORD_STORE_RANGE,
+                (s.c0 & 0xffff) | (s.bank & 0xff) << 16,
+                s.offset,
+                u32::from(lo as i16 as u16) | u32::from(hi as i16 as u16) << 16,
+            ]);
+        }
     }
     if i.bound_stores {
         recs.push([RECORD_BOUND_STORE, u32::from(i.bound_stores_marked), 0, 0]);
@@ -1041,6 +1058,28 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn store_ranges_are_recorded_and_cover_the_global_store_record() {
+        use relift_gpu_nv::translate::BankSum;
+        let mut i = Interface {
+            global_store: true,
+            ..Interface::default()
+        };
+        i.store_ranges.insert(
+            BankSum {
+                c0: 0x90,
+                bank: 1,
+                offset: 8,
+            },
+            (-0x47, 0x47),
+        );
+        let r = records(&i);
+        assert!(r.contains(&[RECORD_GLOBAL_STORE, 0, 0, 1]));
+        assert!(r.contains(&[RECORD_STORE_RANGE, 0x1_0090, 8, 0x0047_ffb9]));
+        i.unranged_stores = true;
+        assert!(records(&i).contains(&[RECORD_GLOBAL_STORE, 0, 0, 0]));
     }
 
     #[test]

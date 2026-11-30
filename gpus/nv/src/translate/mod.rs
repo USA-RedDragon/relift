@@ -70,7 +70,7 @@ pub use mem::slots::{
     STORAGE_SLOTS, compute_base_binding, slot_binding, slot_row,
 };
 pub use tex::{
-    Dim, HandleSource, ImageDim, ImageKind, KIND_AT_RUN_TIME, Kind, SAMPLER_BINDING,
+    BankSum, Dim, HandleSource, ImageDim, ImageKind, KIND_AT_RUN_TIME, Kind, SAMPLER_BINDING,
     SURFACE_KIND_RGB9E5, TEXTURE_DIM_SPEC, TEXTURE_DIMS_BINDING, TEXTURE_FETCH_KIND_SPEC,
     TEXTURE_KIND_SPEC, image_binding, texture_binding,
 };
@@ -163,6 +163,14 @@ pub struct Interface {
     /// there is none): what a runtime that mirrors guest memory names when
     /// it has to read every mirror back for the program.
     pub unmarked_stores: u32,
+    /// The write ranges of the program's stores and atomics through a
+    /// built address that is the same for every thread
+    /// (`tex::BankSum`): for each sum, the lowest and highest byte past
+    /// the sum any such write reaches, inclusive.
+    pub store_ranges: BTreeMap<tex::BankSum, (i64, i64)>,
+    /// Some store or atomic through a built address has no entry in
+    /// [`Self::store_ranges`], so the program may write anywhere.
+    pub unranged_stores: bool,
     /// The program stores to, or does an atomic read-modify-write on,
     /// guest memory through a storage slot or compute base descriptor
     /// (see [`mem::slots`]); such writes are not counted in
@@ -425,6 +433,9 @@ pub(crate) struct Ctx {
     /// The storage buffer slot the global access being translated goes
     /// through (see [`mem::slots`]).
     pub route: Option<mem::slots::Route>,
+    /// The [`tex::BankSum`] and constant offset of the global address being
+    /// translated, when it is one (see [`Interface::store_ranges`]).
+    pub sum: Option<(tex::BankSum, i64)>,
     /// Per instruction, whether control flow may reach it with only part
     /// of the warp (see `mem::lanes::divergent`).
     pub divergent: Vec<bool>,
@@ -1097,6 +1108,7 @@ impl Ctx {
         self.fields = i.fields;
         self.pc = pc;
         self.route = None;
+        self.sum = None;
         self.trace_begin(i.mnemonic, pc);
         self.debug_line(pc);
         match self.simt_pass() {
@@ -1316,6 +1328,7 @@ impl Ctx {
             funcs: Vec::new(),
             clock_vars: None,
             route: None,
+            sum: None,
             divergent: Vec::new(),
             mem: mem::order::Plan::default(),
             read_only: mem::readonly::Tags::default(),

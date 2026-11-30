@@ -184,6 +184,13 @@ impl Ctx {
     /// slot base plus an offset (see [`slots`]).
     pub(crate) fn global_address(&mut self, a: &Addr) -> Res<u32> {
         self.route = self.slot_route(a);
+        self.sum = if self.route.is_none() && self.stage == super::Stage::Compute {
+            self.tex
+                .bank_sum((self.pc / 16) as usize, a.reg, a.ureg, a.shift)
+                .map(|s| (s, a.offset))
+        } else {
+            None
+        };
         let mut parts = Vec::new();
         if let Some(u) = a.ureg {
             let lo = self.load_ureg(u);
@@ -248,6 +255,7 @@ impl Ctx {
         }
         let route = self.route.take();
         self.iface.global_store = true;
+        self.note_store_range();
         if self.host.mirror_writes && self.host.bda {
             self.iface.marks_written_pages = true;
             self.mark_written(addr);
@@ -263,6 +271,28 @@ impl Ctx {
         let p = self.global_ptr(addr, ty);
         self.route = route;
         p
+    }
+
+    /// Notes the bytes a store or atomic through a built address reaches
+    /// in [`super::Interface::store_ranges`] when the address is a
+    /// [`super::tex::BankSum`] plus a constant, or else that the program
+    /// may write anywhere. A write through that address is of at most 16
+    /// bytes from the address and, for a sub-word write, from the word
+    /// below it, so `[offset - 3, offset + 15]` holds it.
+    fn note_store_range(&mut self) {
+        const SPAN: i64 = 0x7f00;
+        match self.sum {
+            Some((s, off)) if (-SPAN..SPAN).contains(&off) => {
+                let e = self
+                    .iface
+                    .store_ranges
+                    .entry(s)
+                    .or_insert((off - 3, off + 15));
+                e.0 = e.0.min(off - 3);
+                e.1 = e.1.max(off + 15);
+            }
+            _ => self.iface.unranged_stores = true,
+        }
     }
 
     /// Sets the bit of the page of `addr` in the written-page bitmap (see

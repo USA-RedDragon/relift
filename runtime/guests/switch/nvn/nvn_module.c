@@ -746,8 +746,10 @@ nvn_module *nvn_module_get(const char key[65], int stage, char *why, size_t why_
     for (uint32_t i = 0; i < m->nrecs; i++) {
         m->global_store |= m->recs[i].kind == NVN_IFACE_GLOBAL_STORE;
         m->marks_pages |= m->recs[i].kind == NVN_IFACE_GLOBAL_STORE && m->recs[i].bank == 1;
-        if (m->recs[i].kind == NVN_IFACE_GLOBAL_STORE)
+        if (m->recs[i].kind == NVN_IFACE_GLOBAL_STORE) {
             m->unmarked_stores |= m->recs[i].offset;
+            m->store_ranged = m->recs[i].spec == 1;
+        }
         if (m->recs[i].kind == NVN_IFACE_BOUND_STORE) {
             m->bound_store = true;
             m->bound_marked = m->recs[i].bank == 1;
@@ -976,6 +978,35 @@ void nvn_module_default_spec(const nvn_module *m, uint32_t *n, VkSpecializationM
                                                                                                        : 0u;
         }
     }
+}
+
+uint32_t nvn_store_ranges(const nvn_module *m, const uint8_t *c0, uint32_t c0_size, const uint8_t *c1,
+                          uint32_t c1_size, uint64_t *lo, uint64_t *hi, uint32_t max)
+{
+    if (!m->store_ranged)
+        return UINT32_MAX;
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < m->nrecs; i++) {
+        const nvn_iface_rec *r = &m->recs[i];
+        if (r->kind != NVN_IFACE_STORE_RANGE)
+            continue;
+        uint32_t at0 = r->bank & 0xffffu, bank = r->bank >> 16 & 0xffu;
+        const uint8_t *b = bank == 0 ? c0 : bank == 1 ? c1 : NULL;
+        uint32_t size = bank == 0 ? c0_size : c1_size;
+        if (n == max || (uint64_t)at0 + 8 > c0_size || !b || (uint64_t)r->offset + 8 > size)
+            return UINT32_MAX;
+        uint64_t base, add;
+        memcpy(&base, c0 + at0, 8);
+        memcpy(&add, b + r->offset, 8);
+        uint64_t a = base + add;
+        int64_t first = (int16_t)(r->spec & 0xffffu), last = (int16_t)(r->spec >> 16);
+        uint64_t l = a + (uint64_t)first, h = a + (uint64_t)last + 1;
+        if (first > last || (first < 0 && l > a) || h <= l)
+            return UINT32_MAX;
+        lo[n] = l;
+        hi[n++] = h;
+    }
+    return n;
 }
 
 bool nvn_cuda_shared_words(const nvn_module *m, uint32_t dynamic, uint32_t limit, uint32_t *words)

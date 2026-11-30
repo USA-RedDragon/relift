@@ -304,6 +304,70 @@ pub(crate) struct Prep {
     /// Each instruction's guard predicate and whether it is negated, when
     /// it has one other than `PT` (see [`Prep::pair_base`]).
     guards: Vec<Option<(u8, bool)>>,
+    /// The uniform multiply-add of each instruction that is one of the
+    /// forms [`Prep::bank_sum`] follows (see [`UMad`]).
+    umads: Vec<Option<UMad>>,
+    /// The destination and source of each unguarded `MOV Rd, Rs` (see
+    /// [`Prep::bank_sum`]).
+    rmovs: Vec<Option<(u8, u8)>>,
+}
+
+/// The uniform integer arithmetic a 64-bit sum of two constant bank
+/// doublewords is made with: `Wide` is `UIMAD.WIDE.U32 dst, m, b, a`
+/// (the pair `dst`, `dst + 1` gets `m * b` plus the pair `a`, `a + 1`),
+/// `Mul` is `UIMAD dst, m, b, URZ` and `Add` is `UIADD3 dst, x, y, URZ`
+/// with no carry out.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum UMad {
+    Wide { dst: u8, m: u8, b: u8, a: u8 },
+    Mul { dst: u8, m: u8, b: u8 },
+    Add { dst: u8, x: u8, y: u8 },
+}
+
+/// The [`UMad`] instruction `i` is, if it is one, unguarded.
+fn umad(i: &Inst) -> Option<UMad> {
+    if i.guard.is_some() {
+        return None;
+    }
+    let ops: Vec<&Operand> = i
+        .ops
+        .iter()
+        .filter(|o| !matches!(o, Operand::UPred(7, false)))
+        .collect();
+    let dst = |o: &Operand| match o {
+        Operand::UReg(d, _) if *d != 63 => Some(*d),
+        _ => None,
+    };
+    let urz = |o: &Operand| matches!(o, Operand::UReg(63, _));
+    match (i.mnemonic, i.mods.as_slice(), ops.as_slice()) {
+        ("UIMAD", ["WIDE", "U32"], [d, m, b, a]) => Some(UMad::Wide {
+            dst: dst(d)?,
+            m: plain_ureg(m)?,
+            b: plain_ureg(b)?,
+            a: plain_ureg(a)?,
+        }),
+        ("UIMAD", [], [d, m, b, z]) if urz(z) => Some(UMad::Mul {
+            dst: dst(d)?,
+            m: plain_ureg(m)?,
+            b: plain_ureg(b)?,
+        }),
+        ("UIADD3", [], [d, x, y, z]) if urz(z) => Some(UMad::Add {
+            dst: dst(d)?,
+            x: plain_ureg(x)?,
+            y: plain_ureg(y)?,
+        }),
+        _ => None,
+    }
+}
+
+/// A 64-bit address that is the sum of two constant bank doublewords,
+/// the same for every thread: the base at c\[0\] byte `c0` plus the
+/// doubleword of bank `bank` at byte `offset` (see [`Prep::bank_sum`]).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub struct BankSum {
+    pub c0: u32,
+    pub bank: u32,
+    pub offset: u32,
 }
 
 /// One word of a 64-bit address made from a c[0] base: `Lo` is a 32-bit
@@ -467,6 +531,25 @@ fn umov(i: &Inst) -> Option<(u8, u8)> {
     match i.ops.as_slice() {
         [Operand::Reg(d, _), s] | [Operand::Reg(d, _), s, Operand::Hex(0xf)] if *d != 255 => {
             Some((*d, plain_ureg(s)?))
+        }
+        _ => None,
+    }
+}
+
+/// The destination and source register of an unguarded `MOV Rd, Rs`
+/// (with the full lane mask where it is written).
+fn rmov(i: &Inst) -> Option<(u8, u8)> {
+    if i.guard.is_some() || i.mnemonic != "MOV" || !i.mods.is_empty() {
+        return None;
+    }
+    match i.ops.as_slice() {
+        [Operand::Reg(d, _), s] | [Operand::Reg(d, _), s, Operand::Hex(0xf)]
+            if *d != 255 && plain_reg(s) =>
+        {
+            match s {
+                Operand::Reg(r, _) if *r != 255 => Some((*d, *r)),
+                _ => None,
+            }
         }
         _ => None,
     }
@@ -722,6 +805,8 @@ impl Prep {
             umovs: insts.iter().map(umov).collect(),
             uimms: insts.iter().map(uimm).collect(),
             guards: insts.iter().map(guard_of).collect(),
+            umads: insts.iter().map(umad).collect(),
+            rmovs: insts.iter().map(rmov).collect(),
             prev: (0..n).collect(),
             uadds: insts.iter().map(uadd).collect(),
             preds: successors(code).map(|s| {
@@ -1103,6 +1188,122 @@ impl Prep {
             }
         }
         self.ubase(jl, u)
+    }
+
+    /// The [`BankSum`] the address operand of instruction `k` holds
+    /// besides its constant offset: a uniform register pair, or a register
+    /// pair copied (`MOV`) from two uniform registers, made by
+    /// `UIMAD.WIDE.U32 lo, URm, URb, URa`, `UIMAD URt, URm', URb+1, URZ`
+    /// and `UIADD3 hi, lo+1, URt, URZ` (`m` and `m'` the constant 1), with
+    /// `URb`, `URb+1` loaded from a c\[0\] doubleword and `URa`, `URa+1`
+    /// from one doubleword of a bank. The address is that sum exactly and
+    /// no other value: every write named is the only one that reaches its
+    /// reader and none is guarded.
+    pub(crate) fn bank_sum(
+        &self,
+        k: usize,
+        reg: Option<(u8, bool)>,
+        ureg: Option<u8>,
+        shift: u32,
+    ) -> Option<BankSum> {
+        match (reg, ureg) {
+            (None, Some(u)) if u < 62 => self.sum_pair(k, u, k, u + 1),
+            (Some((r, true)), None) if shift == 0 && r < 254 => {
+                let (jl, ul) = self.copied_ureg(k, r, 4)?;
+                let (jh, uh) = self.copied_ureg(k, r + 1, 4)?;
+                self.sum_pair(jl, ul, jh, uh)
+            }
+            _ => None,
+        }
+    }
+
+    /// The `MOV Rd, URu` whose value register `r` holds before instruction
+    /// `k`, directly or through up to `depth` plain register copies, and
+    /// `u`: every write named is the only one that reaches its reader.
+    fn copied_ureg(&self, k: usize, r: u8, depth: u32) -> Option<(usize, u8)> {
+        let j = self.unique_writer(k, |j| self.writes[j].contains(&r))?;
+        match (self.umovs[j], self.rmovs[j]) {
+            (Some((d, u)), _) if d == r => Some((j, u)),
+            (_, Some((d, s))) if d == r && depth > 0 => self.copied_ureg(j, s, depth - 1),
+            _ => None,
+        }
+    }
+
+    /// [`Prep::bank_sum`] of the low word in uniform register `lo` as
+    /// instruction `kl` reads it and the high word in `hi` as `kh` does.
+    fn sum_pair(&self, kl: usize, lo: u8, kh: usize, hi: u8) -> Option<BankSum> {
+        // A UIMAD.WIDE writes its pair only, whatever the decoder's
+        // write sets allow for it.
+        let w = |j: usize, r: u8| match self.umads[j] {
+            Some(UMad::Wide { dst, .. }) => r == dst || r == dst + 1,
+            _ => self.uwrites[j].contains(&r),
+        };
+        let word = |at: usize, r: u8| {
+            let j = self.unique_writer(at, |j| w(j, r))?;
+            let l = self.loads[j]?;
+            if !l.uniform || l.indexed || l.guarded || r < l.dst || r - l.dst >= l.words {
+                return None;
+            }
+            let at = l.offset + 4 * i64::from(r - l.dst);
+            Some((l.bank, u32::try_from(at).ok().filter(|o| o % 4 == 0)?))
+        };
+        let one = |at: usize, m: u8| {
+            let j = self.unique_writer(at, |j| w(j, m))?;
+            (self.uimms[j]? == (m, 1)).then_some(())
+        };
+        let jw = self.unique_writer(kl, |j| w(j, lo))?;
+        let UMad::Wide { dst, m, b, a } = self.umads[jw]? else {
+            return None;
+        };
+        if dst != lo || lo >= 62 || b >= 62 || a >= 62 {
+            return None;
+        }
+        one(jw, m)?;
+        let (Some((0, c0)), Some((0, c0h))) = (word(jw, b), word(jw, b + 1)) else {
+            return None;
+        };
+        let ((bank, offset), (bank_h, offset_h)) = (word(jw, a)?, word(jw, a + 1)?);
+        if c0h != c0 + 4
+            || bank_h != bank
+            || offset_h != offset + 4
+            || !c0.is_multiple_of(8)
+            || !offset.is_multiple_of(8)
+            || c0 > 0xfff8
+            || bank > 0xff
+        {
+            return None;
+        }
+        let ja = self.unique_writer(kh, |j| w(j, hi))?;
+        let UMad::Add { dst: hd, x, y } = self.umads[ja]? else {
+            return None;
+        };
+        let t = if x == lo + 1 {
+            y
+        } else if y == lo + 1 {
+            x
+        } else {
+            return None;
+        };
+        if hd != hi || t == lo + 1 || self.unique_writer(ja, |j| w(j, lo + 1)) != Some(jw) {
+            return None;
+        }
+        let jt = self.unique_writer(ja, |j| w(j, t))?;
+        let UMad::Mul {
+            dst: td,
+            m: m2,
+            b: b2,
+        } = self.umads[jt]?
+        else {
+            return None;
+        };
+        if td != t {
+            return None;
+        }
+        one(jt, m2)?;
+        if word(jt, b2) != Some((0, c0 + 4)) {
+            return None;
+        }
+        Some(BankSum { c0, bank, offset })
     }
 
     /// [`Prep::known`] within the block of `k` only.
