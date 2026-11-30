@@ -234,6 +234,8 @@ extern _Thread_local const char *nvn_wait_site;
 bool nvn_vk_bound_on(void);
 /** @brief Counts a device wait that RELIFT_NVN_BOUND skipped at site. */
 void nvn_vk_bound_skip(const char *site);
+/** @brief With RELIFT_NVN_BOUND, whether RELIFT_NVN_BOUND_KEEP names site, so its wait is kept. */
+bool nvn_vk_bound_keeps(const char *site);
 /** @brief Device waits skipped by RELIFT_NVN_BOUND since start, all sites. */
 uint64_t nvn_vk_bound_skipped(void);
 /** @brief Set while this thread runs a sync the guest asked for (nvnQueueFinish, nvnSyncWait). */
