@@ -923,6 +923,7 @@ typedef struct async_submit {
     uint64_t queue;
     const nvn_cmdset *s;
     nvn_deferred_snap snap;
+    uint64_t seq;
 } async_submit;
 
 static bool deferred_op(uint32_t op)
@@ -971,6 +972,9 @@ static void deferred_take(nvn_deferred_snap *snap, uint8_t *mem, const nvn_cmdse
     free(items);
 }
 
+/** @brief Submits queued for the replay worker so far, and run by it (nvn_event_promise). */
+static uint64_t submits_queued;
+
 static void async_submit_run(void *arg)
 {
     async_submit *a = arg;
@@ -980,6 +984,7 @@ static void async_submit_run(void *arg)
     free(a->snap.e);
     free(a->snap.at);
     free(a->snap.bytes);
+    nvn_event_promises_ran(a->seq);
     for (uint32_t i = 0; i < a->s->n; i++)
         if (a->s->cmds[i].op == NVN_CMD_FENCE_SYNC)
             nvn_sync_queue_mark(a->s->cmds[i].x[1], -1);
@@ -1011,8 +1016,14 @@ int nvn_cmd_submit(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t handle)
             a->s = s;
             deferred_take(&a->snap, mem, s);
             for (uint32_t i = 0; i < s->n; i++)
+            a->seq = __atomic_add_fetch(&submits_queued, 1, __ATOMIC_ACQ_REL);
+            for (uint32_t i = 0; i < s->n; i++) {
                 if (s->cmds[i].op == NVN_CMD_FENCE_SYNC)
                     nvn_sync_queue_mark(s->cmds[i].x[1], 1);
+                if (s->cmds[i].op == NVN_CMD_SIGNAL_EVENT && s->cmds[i].x[1] &&
+                    (uint32_t)s->cmds[i].x[2] != NVN_EVENT_SIGNAL_ADD)
+                    nvn_event_promise(s->cmds[i].x[1], (uint32_t)s->cmds[i].x[5], a->seq);
+            }
             if (nvn_async_post_at("nvnQueueSubmitCommands", async_submit_run, a))
                 return RL_OK;
             for (uint32_t i = 0; i < s->n; i++)

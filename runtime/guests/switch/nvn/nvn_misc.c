@@ -5,6 +5,8 @@
  */
 #include <stdatomic.h>
 #include "nvn_priv.h"
+
+#include <pthread.h>
 #include "nvn_async.h"
 
 /** @brief nvnDeviceGetSeparateTextureHandle(const NVNdevice *, int id): the id with the NVN1 mark, as the driver encodes it. */
@@ -131,12 +133,76 @@ static nvn_event *event_of(rl_ctx *c)
     return e;
 }
 
+/**
+ * @brief The values events will hold once the replay worker runs the submits queued for it: a submit's command-buffer
+ * signals (write mode), noted when it is queued and dropped once it has run. The game polls an event the GPU signals
+ * at the end of its frame's work; read from memory, the poll held the game until the render thread had recorded and
+ * run that frame (the reference answers it at once and holds the present instead).
+ */
+#define PROMISES 64u
+static struct {
+    pthread_mutex_t lock;
+    struct {
+        uint64_t addr, seq;
+        uint32_t value;
+    } v[PROMISES];
+    uint32_t n;
+} promised = { .lock = PTHREAD_MUTEX_INITIALIZER };
+
+void nvn_event_promise(uint64_t addr, uint32_t value, uint64_t seq)
+{
+    pthread_mutex_lock(&promised.lock);
+    uint32_t i = 0;
+    while (i < promised.n && promised.v[i].addr != addr)
+        i++;
+    if (i == promised.n && promised.n < PROMISES)
+        promised.n++;
+    if (i < promised.n) {
+        promised.v[i].addr = addr;
+        promised.v[i].value = value;
+        promised.v[i].seq = seq;
+    }
+    pthread_mutex_unlock(&promised.lock);
+}
+
+void nvn_event_promises_ran(uint64_t seq)
+{
+    pthread_mutex_lock(&promised.lock);
+    for (uint32_t i = 0; i < promised.n;)
+        if (promised.v[i].seq <= seq)
+            promised.v[i] = promised.v[--promised.n];
+        else
+            i++;
+    pthread_mutex_unlock(&promised.lock);
+}
+
+static bool promise_of(uint64_t addr, uint32_t *value)
+{
+    bool has = false;
+    pthread_mutex_lock(&promised.lock);
+    for (uint32_t i = 0; i < promised.n && !has; i++)
+        if (promised.v[i].addr == addr) {
+            *value = promised.v[i].value;
+            has = true;
+        }
+    pthread_mutex_unlock(&promised.lock);
+    return has;
+}
+
 /** @brief nvnEventGetValue(const NVNevent *): uint32_t. */
 uint64_t nvnh_nvnEventGetValue(rl_ctx *c, uint8_t *mem)
 {
     nvn_event *e = event_of(c);
     if (!e)
         return RL_PENDING;
+    static int ahead = -1;
+    static int8_t is_ab = -1;
+    uint32_t v;
+    if (nvn_flag("RELIFT_NVN_EVENT_AHEAD", &ahead, &is_ab) && promise_of(e->addr, &v)) {
+        __atomic_fetch_add(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);
+        c->x[0] = v;
+        return nvn_ret(c);
+    }
     c->x[0] = __atomic_load_n((uint32_t *)(void *)(mem + e->addr), __ATOMIC_ACQUIRE);
     return nvn_ret(c);
 }
