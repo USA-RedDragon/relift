@@ -3730,6 +3730,23 @@ bool nvn_vk_bound_on(void)
 
 _Thread_local bool nvn_bound_guest_sync;
 
+/**
+ * @brief RELIFT_NVN_BOUND_KEEP=<text>[,<text>...]: with RELIFT_NVN_BOUND, the read and writer waits whose site names
+ * one of the texts still wait (a measurement, to find which skipped wait the picture needs).
+ */
+static bool bound_keeps(const char *site)
+{
+    const char *k = getenv("RELIFT_NVN_BOUND_KEEP");
+    if (!k || !*k || !site)
+        return false;
+    char buf[256];
+    snprintf(buf, sizeof buf, "%s", k);
+    for (char *t = strtok(buf, ","); t; t = strtok(NULL, ","))
+        if (*t && strstr(site, t))
+            return true;
+    return false;
+}
+
 #define BOUND_SITES 64
 
 /**
@@ -4035,7 +4052,7 @@ static bool wait_writers(uint64_t lo, uint64_t hi, bool all)
             seq = pending[s].seq;
     if (!seq)
         return true;
-    if (nvn_vk_bound_on()) {
+    if (nvn_vk_bound_on() && !bound_keeps(nvn_wait_site)) {
         nvn_vk_bound_skip(nvn_wait_site);
         return true;
     }
@@ -4441,7 +4458,7 @@ bool(nvn_vk_reading_guest)(uint64_t guest, uint64_t size)
     if (held)
         __atomic_add_fetch(&ab.read_waits, 1, __ATOMIC_RELAXED);
     /* RELIFT_NVN_BOUND: the read takes guest memory as it is now, under the batch recorded or in flight. */
-    if (nvn_vk_bound_on()) {
+    if (nvn_vk_bound_on() && !bound_keeps(nvn_wait_site)) {
         if (held)
             nvn_vk_bound_skip(nvn_wait_site);
         return true;
@@ -4481,7 +4498,7 @@ bool(nvn_vk_submit)(replay *r)
     if (!pending[s].copies && landing_slot() < 0)
         return true;
     /* RELIFT_NVN_BOUND: the mirrors land when their slot is next waited for. */
-    if (nvn_vk_bound_on()) {
+    if (nvn_vk_bound_on() && !bound_keeps(nvn_wait_site)) {
         nvn_vk_bound_skip(nvn_wait_site);
         return true;
     }
