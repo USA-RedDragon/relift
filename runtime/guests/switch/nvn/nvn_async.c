@@ -156,6 +156,9 @@ static void job_note(const char *name, int64_t ns)
     J.ns[i] += (uint64_t)(ns > 0 ? ns : 0);
 }
 
+/** @brief The post numbers of the last two presents handed to the worker (under A.mu). */
+static uint64_t present_last, present_prev;
+
 bool nvn_async_post_at(const char *entry, nvn_async_fn run, void *arg)
 {
     item *it = calloc(1, sizeof *it);
@@ -178,6 +181,10 @@ bool nvn_async_post_at(const char *entry, nvn_async_fn run, void *arg)
     }
     it->seq = ++A.posted;
     uint64_t seq = it->seq;
+    if (entry && !strcmp(entry, "nvnQueuePresentTexture")) {
+        present_prev = present_last;
+        present_last = seq;
+    }
     if (A.tail)
         A.tail->next = it;
     else
@@ -240,6 +247,17 @@ void nvn_render_thread_report(double frames)
 static _Atomic uint64_t drain_ns;
 
 uint64_t nvn_async_drain_ns(void) { return atomic_load_explicit(&drain_ns, memory_order_relaxed); }
+
+void nvn_async_drain_prev_present(void)
+{
+    if (t_worker || !atomic_load_explicit(&A.pending, memory_order_acquire))
+        return;
+    pthread_mutex_lock(&A.mu);
+    uint64_t upto = present_prev;
+    while (A.finished < upto)
+        pthread_cond_wait(&A.idle, &A.mu);
+    pthread_mutex_unlock(&A.mu);
+}
 
 void nvn_async_drain(void)
 {

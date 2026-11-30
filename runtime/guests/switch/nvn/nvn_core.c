@@ -84,7 +84,7 @@ typedef struct nvn_async_entry {
 static const nvn_async_entry async_table[] = {
     AD(nvnBootstrapLoader),
     AF(nvnBufferFinalize), AF(nvnBufferGetAddress), AF(nvnBufferGetMemoryOffset), AF(nvnBufferGetMemoryPool),
-    AF(nvnBufferGetSize), AF(nvnBufferInitialize), AF(nvnBufferFlushMappedRange), AD(nvnBufferInvalidateMappedRange),
+    AF(nvnBufferGetSize), AF(nvnBufferInitialize), AF(nvnBufferFlushMappedRange), AF(nvnBufferInvalidateMappedRange),
     AF(nvnBufferMap), AF(nvnBufferSetDebugLabel),
     AD(nvnDeviceApplyDeferredFinalizes), AD(nvnDeviceFinalize), AQ(nvnDeviceFinalizeCommandHandle),
     AF(nvnDeviceGenerateDebugDomainId), AF(nvnDeviceGetCommandHandleMemorySize),
@@ -105,7 +105,7 @@ static const nvn_async_entry async_table[] = {
     AD(nvnEventInitialize), AQ(nvnEventSignal),
     AD(nvnMemoryPoolBuilderSetNativeHandleNVX), AD(nvnMemoryPoolFinalize), AF(nvnMemoryPoolFlushMappedRange),
     AF(nvnMemoryPoolGetBufferAddress), AF(nvnMemoryPoolGetFlags), AF(nvnMemoryPoolGetSize), AF(nvnMemoryPoolInitialize),
-    AD(nvnMemoryPoolInvalidateMappedRange), AF(nvnMemoryPoolMap), AD(nvnMemoryPoolMapVirtual),
+    AF(nvnMemoryPoolInvalidateMappedRange), AF(nvnMemoryPoolMap), AD(nvnMemoryPoolMapVirtual),
     AF(nvnMemoryPoolSetDebugLabel),
     AD(nvnProgramFinalize), AD(nvnProgramInitialize), AD(nvnProgramInitializeFromBuilder), AF(nvnProgramSetDebugLabel),
     AD(nvnProgramSetSampleShading), AD(nvnProgramSetShaders), AD(nvnProgramSetShadersExt),

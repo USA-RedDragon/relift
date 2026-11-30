@@ -58,6 +58,12 @@ bool nvn_async_narrow_drains(void);
 bool nvn_drain_stats_on(void);
 /** @brief Counts one call of the draining proc name (slot: its registry index, -1 at first), or one drain of waited ns. */
 void nvn_drain_count(const char *name, int *slot, int64_t waited, bool drained);
+/**
+ * @brief Waits for the worker to finish the items posted up to the present before the last one posted: what a game
+ * thread may read back without a sync of its own is the work of the frame its frame wait has let it past, not the
+ * frame it has just handed over (the reference recompiler waits only for the part that writes the range).
+ */
+void nvn_async_drain_prev_present(void);
 /** @brief Logs the draining procs by calls per present over frames presents and clears the counts. */
 void nvn_drain_stats_report(double frames);
 /** @brief Whether the calling thread is the worker. */
