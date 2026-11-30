@@ -301,6 +301,9 @@ pub(crate) struct Prep {
     umovs: Vec<Option<(u8, u8)>>,
     /// The uniform register and constant of each unguarded `UMOV URd, imm`.
     uimms: Vec<Option<(u8, i64)>>,
+    /// The destination and source of each unguarded `UMOV URd, URs` (see
+    /// [`Prep::ubase`]).
+    ucopies: Vec<Option<(u8, u8)>>,
     /// Each instruction's guard predicate and whether it is negated, when
     /// it has one other than `PT` (see [`Prep::pair_base`]).
     guards: Vec<Option<(u8, bool)>>,
@@ -416,15 +419,35 @@ enum UAdd {
         src: u8,
         carry: u8,
     },
-    /// As `Lo` with the constant in a uniform register: `UIADD3 dst,
-    /// UPcarry, a, b, URZ`, where one of `a` and `b` holds a `UMOV`
-    /// constant (see [`Prep::ubase`]).
+    /// As `Lo` with a uniform register for the constant: `UIADD3 dst,
+    /// UPcarry, a, b, URZ`, one of `a` and `b` the pair's low word and the
+    /// other a `UMOV` constant or any other 32-bit uniform value (see
+    /// [`Prep::ubase`]).
     LoReg {
         dst: u8,
         a: u8,
         b: u8,
         carry: u8,
     },
+    /// As `Lo` with a shifted 32-bit uniform value for the constant:
+    /// `ULEA dst, UPcarry, x, src, s` (`(x << s) + src`, its carry out in
+    /// `carry`).
+    LoLea {
+        dst: u8,
+        src: u8,
+        carry: u8,
+    },
+}
+
+/// The destination and source of an unguarded `UMOV URd, URs`.
+fn ucopy(i: &Inst) -> Option<(u8, u8)> {
+    if i.guard.is_some() || i.mnemonic != "UMOV" || !i.mods.is_empty() {
+        return None;
+    }
+    match i.ops.as_slice() {
+        [Operand::UReg(d, _), s] if *d != 63 => Some((*d, plain_ureg(s)?)),
+        _ => None,
+    }
 }
 
 /// The destination and constant of an unguarded `UMOV URd, imm`.
@@ -496,6 +519,27 @@ fn uadd(i: &Inst) -> Option<UAdd> {
             src: plain_ureg(a)?,
             carry: *p,
         }),
+        _ => None,
+    }
+}
+
+/// The [`UAdd::LoLea`] `i` is: an unguarded `ULEA dst, UPcarry, x, src,
+/// s` with a constant shift below 32.
+fn ulea(i: &Inst) -> Option<UAdd> {
+    if i.guard.is_some() || i.mnemonic != "ULEA" || !i.mods.is_empty() {
+        return None;
+    }
+    match i.ops.as_slice() {
+        [Operand::UReg(d, _), Operand::UPred(p, false), x, src, s]
+            if *d != 63 && *p != 7 && imm_of(s).is_some_and(|s| s < 32) =>
+        {
+            plain_ureg(x)?;
+            Some(UAdd::LoLea {
+                dst: *d,
+                src: plain_ureg(src)?,
+                carry: *p,
+            })
+        }
         _ => None,
     }
 }
@@ -804,11 +848,12 @@ impl Prep {
             base_words: insts.iter().map(base_word).collect(),
             umovs: insts.iter().map(umov).collect(),
             uimms: insts.iter().map(uimm).collect(),
+            ucopies: insts.iter().map(ucopy).collect(),
             guards: insts.iter().map(guard_of).collect(),
             umads: insts.iter().map(umad).collect(),
             rmovs: insts.iter().map(rmov).collect(),
             prev: (0..n).collect(),
-            uadds: insts.iter().map(uadd).collect(),
+            uadds: insts.iter().map(|i| uadd(i).or_else(|| ulea(i))).collect(),
             preds: successors(code).map(|s| {
                 let mut p = vec![Vec::new(); n];
                 for (k, ts) in s.iter().enumerate() {
@@ -1040,10 +1085,18 @@ impl Prep {
     }
 
     /// The c[0] byte offset of the 64-bit base that uniform register pair
-    /// `u`, `u + 1` holds before instruction `k`, and the constant added to
-    /// it: a ULDC.64 of the base's words, or such a pair plus a constant
-    /// with its carry (`UIADD3 lo, UPp, lo', k, URZ` and
-    /// `UIADD3.X hi, URZ, hi', URZ, UPp, !UPT`).
+    /// `u`, `u + 1` holds before instruction `k`, and the least constant
+    /// added to it: a ULDC.64 of the base's words, a `UMOV` copy of such a
+    /// pair, or such a pair plus a 32-bit value with its carry (`UIADD3
+    /// lo, UPp, lo', x, URZ` or `ULEA lo, UPp, x, lo', s`, and
+    /// `UIADD3.X hi, URZ, hi', URZ, UPp, !UPT`). The value is a constant
+    /// (an immediate or a `UMOV` one), added as it is, or any other
+    /// uniform register, which adds a zero-extended 32-bit value and so
+    /// at least 0. The pair then holds the base plus offsets that each are
+    /// below 4 GiB; the access stays in the base's pool, as an access past
+    /// one such offset does, and the route reaches it at the low word of
+    /// its address less the descriptor's start, exact for the pool's
+    /// first 4 GiB, which the descriptor covers.
     pub(crate) fn ubase(&self, k: usize, u: u8) -> Option<(u32, i64)> {
         self.ubase_in(k, u, 8)
     }
@@ -1058,6 +1111,18 @@ impl Prep {
             (self.uniform_word(k, u), self.uniform_word(k, u + 1))
         {
             return (hi == lo + 4).then_some((lo, 0));
+        }
+        if let (Some((dl, s)), Some((dh, sh))) = (self.ucopies[jl], self.ucopies[jh]) {
+            if dl != u || dh != u + 1 || sh != s.checked_add(1)? {
+                return None;
+            }
+            for w in [s, s + 1] {
+                let at_lo = self.unique_writer(jl, |j| self.uwrites[j].contains(&w))?;
+                if self.unique_writer(jh, |j| self.uwrites[j].contains(&w)) != Some(at_lo) {
+                    return None;
+                }
+            }
+            return self.ubase_in(jl, s, depth - 1);
         }
         let UAdd::Hi {
             dst: hd,
@@ -1077,13 +1142,14 @@ impl Prep {
             UAdd::LoReg { dst, a, b, carry } => {
                 let src = if hs == a.wrapping_add(1) { a } else { b };
                 let kreg = if src == a { b } else { a };
-                let j = self.unique_writer(jl, |j| self.uwrites[j].contains(&kreg))?;
-                let (d, add) = self.uimms[j]?;
-                if d != kreg || hs != src.wrapping_add(1) {
-                    return None;
-                }
+                let add = self
+                    .unique_writer(jl, |j| self.uwrites[j].contains(&kreg))
+                    .and_then(|j| self.uimms[j])
+                    .filter(|&(d, _)| d == kreg)
+                    .map_or(0, |(_, add)| add);
                 (dst, src, carry, add)
             }
+            UAdd::LoLea { dst, src, carry } => (dst, src, carry, 0),
             UAdd::Hi { .. } => return None,
         };
         let carried = self.unique_writer(jh, |j| self.upwrites[j].contains(&carry)) == Some(jl);
