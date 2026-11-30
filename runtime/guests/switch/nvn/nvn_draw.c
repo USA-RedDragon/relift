@@ -229,11 +229,12 @@ static bool store_ranges(replay *r, const nvn_module *m, const uint8_t *c0, cons
             n = UINT32_MAX;
     if (n == UINT32_MAX) {
         static uint32_t told;
-        if (getenv("RELIFT_NVN_CODE_WAIT_LOG") && told++ < 60)
-            rl_log(RL_LOG_INFO, "nvn", "wait why: program %.8s gets no ranges: c[1] at 0x%llx size %u%s", m->key,
+        if (nvn_vk_wait_why_on() && told++ < 60)
+            rl_log(RL_LOG_INFO, "nvn", "wait why: program %.8s (stage %u) gets no ranges: c[1] at 0x%llx size %u%s", m->key,
+                   (unsigned)NVN_STAGE_COMPUTE,
                    (unsigned long long)k->addr, (unsigned)k->size,
                    !k->addr || !k->size ? " missing" : !c1 ? " has a GPU write pending" : ", a range is unmapped or out of c[1]");
-        nvn_vk_mark_program(m->key);
+        nvn_vk_mark_program(m->key, (int)NVN_STAGE_COMPUTE);
         nvn_vk_mark_store(false);
         return false;
     }
@@ -456,7 +457,7 @@ static module *module_of(replay *r, uint64_t code, int stage)
     uint32_t ls = stage < 0 ? NVN_STAGES : (uint32_t)stage < NVN_STAGES ? (uint32_t)stage : NVN_STAGES;
     if (nvn_stage_memo_on() && last[ls].m && !memcmp(last[ls].key, key, 65)) {
         if (last[ls].m->global_store && !store_deferred(last[ls].m, stage)) {
-            nvn_vk_mark_program(last[ls].m->key);
+            nvn_vk_mark_program(last[ls].m->key, stage);
             nvn_vk_mark_store(store_marked(last[ls].m));
         }
         return last[ls].m;
@@ -475,7 +476,7 @@ static module *module_of(replay *r, uint64_t code, int stage)
                     key, (unsigned long long)code, why, nvn_shader_dir(), nvn_shader_dir());
     } else if (m->global_store) {
         if (!store_deferred(m, stage)) {
-            nvn_vk_mark_program(m->key);
+            nvn_vk_mark_program(m->key, stage);
             nvn_vk_mark_store(store_marked(m));
         }
         store_note(m, stage);
