@@ -26,6 +26,7 @@
 #include "hostlib.h"
 #include "nvn_watch.h"
 #include "vkdev.h"
+#include "nvn_module.h"
 #include "nvn_pipe.h"
 #include "capture.h"
 #include "nvn_probe_spv.h"
@@ -4561,6 +4562,25 @@ static int write_set_check(void)
                 !writes_into(&g_writes, 0x1000, 0x1001) || !writes_into(&g_writes, 0x1fff, 0x3001) ||
                 !writes_into(&g_writes, 0x50ff, 0x6000) || writes_into(&g_writes, 0x5100, 0x6000)))
         rc = 4;
+    /* A program's store ranges at a c[0] base plus a c[1] word are all the batch writes: a read beside them does not wait. */
+    nvn_iface_rec recs[2] = { { NVN_IFACE_GLOBAL_STORE, 0, NVN_UNMARKED_ADDRESS, 1 },
+                              { NVN_IFACE_STORE_RANGE, 0x90u | 1u << 16, 8, (uint16_t)-0xf | 0x47u << 16 } };
+    nvn_module m = { .global_store = true, .store_ranged = true, .recs = recs, .nrecs = 2 };
+    uint8_t c0[0x100] = { 0 }, c1[0x10] = { 0 };
+    uint64_t base = 0x70000, add = 0x200, lo, hi;
+    memcpy(c0 + 0x90, &base, 8);
+    memcpy(c1 + 8, &add, 8);
+    free(g_writes.lo);
+    free(g_writes.hi);
+    g_writes = (write_set){ 0 };
+    if (!rc && nvn_store_ranges(&m, c0, sizeof c0, c1, sizeof c1, &lo, &hi, 1) != 1)
+        rc = 5;
+    if (!rc)
+        nvn_vk_mark_write_range(lo, hi - lo);
+    if (!rc && (g_writes.all || g_writes.n != 1 || g_writes.lo[0] != 0x701f1 || g_writes.hi[0] != 0x70248 ||
+                !writes_into(&g_writes, 0x70200, 0x70204) || writes_into(&g_writes, 0x70248, 0x70300) ||
+                writes_into(&g_writes, 0x70000, 0x701f1)))
+        rc = 6;
     free(g_writes.lo);
     free(g_writes.hi);
     g_writes = saved;

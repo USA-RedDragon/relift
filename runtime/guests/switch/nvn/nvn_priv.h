@@ -872,6 +872,13 @@ void nvn_shader_gs_key(const char *name, const char *key, char gs_key[65]);
  * descriptors; bank 1 when each such write also marks its pages in the written-page bitmap.
  */
 #define NVN_IFACE_BOUND_STORE 18u
+/**
+ * @brief Record kind: the program's stores and atomics through the address that is the 64-bit c[0] word at the byte in
+ * bank's low 16 bits plus the 64-bit word of the bank in its bits 16..23 at byte offset write only the bytes from
+ * that address plus the low 16 bits of spec to it plus the high 16 bits (both signed, inclusive). The
+ * NVN_IFACE_GLOBAL_STORE record's spec is 1 when these records hold every such store of the program.
+ */
+#define NVN_IFACE_STORE_RANGE 19u
 /** @brief Record kind: the program reads or writes a texture or image whose handle comes from a register. */
 #define NVN_IFACE_BINDLESS 8u
 /** @brief Record kind: the program reads a texture handle from a register, which can name any registered texture. */

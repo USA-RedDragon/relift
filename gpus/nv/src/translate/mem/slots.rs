@@ -448,6 +448,7 @@ impl Ctx {
     /// nothing.
     fn mark_pool_write(&mut self, addr: u32, path: u32) {
         self.iface.global_store = true;
+        self.iface.unranged_stores = true;
         if self.host.mirror_writes && self.host.bda {
             self.iface.marks_written_pages = true;
             self.mark_written(addr);

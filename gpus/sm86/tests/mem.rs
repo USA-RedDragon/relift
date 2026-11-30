@@ -1550,3 +1550,141 @@ fn the_slot_array_is_read_only_only_as_a_whole() {
     assert_eq!(slots_of(&s), vec![4, 5]);
     assert!(!read_only(&s.spirv, 64));
 }
+
+/// `UMOV UR6, 0x1`.
+const UMOV_UR6_1: &str = "82780600010000000000000000e20f00";
+/// `ULDC.64 UR4, c[0x1][0x0]`.
+const ULDC64_UR4_C1_0: &str = "b97a040000004000000a000000e40f00";
+/// `ULDC.64 UR4, c[0x3][0x0]`.
+const ULDC64_UR4_C3_0: &str = "b97a04000000c000000a000000e40f00";
+/// `S2UR UR4, SR_CTAID.X`.
+const S2UR_UR4_CTAID: &str = "c3790400000000000025000000240e00";
+/// `ULDC.64 UR8, c[0x0][0x90]`.
+const ULDC64_UR8_C0_90: &str = "b97a080000240000000a000000c40f00";
+/// `UIMAD.WIDE.U32 UR4, UR6, UR8, UR4`.
+const UIMAD_WIDE_UR4: &str = "a57204060800000004008e0f00e40f00";
+/// `UIMAD UR6, UR6, UR9, URZ`.
+const UIMAD_UR6_UR9: &str = "a4720606090000003f028e0f00c60f00";
+/// `UIADD3 UR6, UR5, UR6, URZ`.
+const UIADD3_UR6_UR5_UR6: &str = "90720605060000003fe0ff0f00e20f00";
+/// `MOV R7, UR6`.
+const MOV_R7_UR6: &str = "027c070006000000000f000800d00f00";
+/// `MOV R6, UR4`.
+const MOV_R6_UR4: &str = "027c060004000000000f000800c41f00";
+/// `@P0 MOV R6, UR4`.
+const P0_MOV_R6_UR4: &str = "020c060004000000000f000800c41f00";
+/// `ATOMG.E.ADD.STRONG.GPU PT, R84, [R6], R83`.
+const ATOMG_R84_R6: &str = "a87354065300000000e11e0000a20e00";
+/// `RED.E.MAX.STRONG.GPU [R6+-0xc], R11`.
+const RED_R6_M_C: &str = "8e7900060bf4ffff00e1100100e20100";
+
+/// The append-counter atomics of a compute program at a c[0] base plus a
+/// doubleword of bank `addend` (a `ULDC.64` of it, or another first
+/// instruction), copied to R6, R7 by `MOV`s (`mov_lo`).
+fn bank_sum_program(addend: &str, mov_lo: &str) -> relift_gpu_nv::translate::Shader {
+    run(
+        &[
+            hex_word(UMOV_UR6_1),
+            hex_word(addend),
+            hex_word(ULDC64_UR8_C0_90),
+            hex_word(UIMAD_WIDE_UR4),
+            hex_word(UIMAD_UR6_UR9),
+            hex_word(UIADD3_UR6_UR5_UR6),
+            hex_word(MOV_R7_UR6),
+            hex_word(mov_lo),
+            hex_word(ATOMG_R84_R6),
+            hex_word(RED_R6_M_C),
+        ],
+        &[
+            "UMOV UR6, 0x1",
+            "UR4",
+            "ULDC.64 UR8, c[0x0][0x90]",
+            "UIMAD.WIDE.U32 UR4, UR6, UR8, UR4",
+            "UIMAD UR6, UR6, UR9, URZ",
+            "UIADD3 UR6, UR5, UR6, URZ",
+            "MOV R7, UR6",
+            "MOV R6, UR4",
+            "ATOMG.E.ADD",
+            "RED.E.MAX",
+        ],
+    )
+}
+
+/// Atomics at a c[0] base plus a doubleword of bank 1, the same address
+/// for every thread, still go through the buffer device address, and the
+/// interface records the bytes they reach past that sum: from the lowest
+/// constant offset (less the sub-word slack) to the highest plus 16.
+#[test]
+fn compute_atomics_at_a_base_plus_a_bank_word_record_their_range() {
+    let s = bank_sum_program(ULDC64_UR4_C1_0, MOV_R6_UR4);
+    let i = &s.interface;
+    assert!(i.global_store);
+    assert!(!i.unranged_stores, "{:?}", i.store_ranges);
+    let r: Vec<_> = i
+        .store_ranges
+        .iter()
+        .map(|(s, &r)| (s.c0, s.bank, s.offset, r))
+        .collect();
+    assert_eq!(r, vec![(0x90, 1, 0, (-0xc - 3, 15))]);
+    let s = bank_sum_program(ULDC64_UR4_C3_0, MOV_R6_UR4);
+    let r: Vec<_> = s.interface.store_ranges.keys().map(|s| s.bank).collect();
+    assert_eq!(r, vec![3], "any bank's doubleword");
+    assert!(!s.interface.unranged_stores);
+}
+
+/// A sum whose addend is not a constant bank doubleword (a block id), or
+/// whose copy into the address pair runs only on some threads, has no
+/// range: the program may write anywhere.
+#[test]
+fn compute_atomics_at_other_sums_have_no_range() {
+    for (what, addend, mov) in [
+        ("a per-block addend", S2UR_UR4_CTAID, MOV_R6_UR4),
+        ("a guarded copy", ULDC64_UR4_C1_0, P0_MOV_R6_UR4),
+    ] {
+        let s = bank_sum_program(addend, mov);
+        assert!(s.interface.global_store, "{what}");
+        assert!(s.interface.unranged_stores, "{what}");
+        assert!(s.interface.store_ranges.is_empty(), "{what}");
+    }
+}
+
+/// The low word of the address pair copied once more from a register
+/// (`MOV R28, R30` of `MOV R30, UR8`) is the same sum, so the atomic has
+/// a range too; a second bank doubleword (c[0x1][0x8]) is its own sum.
+#[test]
+fn compute_atomics_at_a_bank_sum_copied_through_a_register_record_their_range() {
+    let s = run(
+        &[
+            hex_word("82780700010000000000000000e20f00"),
+            hex_word("b97a080000004000000a000000e40f00"),
+            hex_word("b97a0c0000280000000a000000e40f00"),
+            hex_word("a57208070c00000008008e0f00e40f00"),
+            hex_word("a47207070d0000003f028e0f00c80f00"),
+            hex_word("90720709070000003fe0ff0f00e20f00"),
+            hex_word("027c1e0008000000000f000800e40f00"),
+            hex_word("027c1d0007000000000f000800e40f00"),
+            hex_word("02721c001e000000000f000000e40f00"),
+            hex_word("a8731e1c1900000000e11e0000a21e00"),
+        ],
+        &[
+            "UMOV UR7, 0x1",
+            "ULDC.64 UR8, c[0x1][0x0]",
+            "ULDC.64 UR12, c[0x0][0xa0]",
+            "UIMAD.WIDE.U32 UR8, UR7, UR12, UR8",
+            "UIMAD UR7, UR7, UR13, URZ",
+            "UIADD3 UR7, UR9, UR7, URZ",
+            "MOV R30, UR8",
+            "MOV R29, UR7",
+            "MOV R28, R30",
+            "ATOMG.E.ADD",
+        ],
+    );
+    let i = &s.interface;
+    assert!(!i.unranged_stores);
+    let r: Vec<_> = i
+        .store_ranges
+        .iter()
+        .map(|(s, &r)| (s.c0, s.bank, s.offset, r))
+        .collect();
+    assert_eq!(r, vec![(0xa0, 1, 0, (-3, 15))]);
+}

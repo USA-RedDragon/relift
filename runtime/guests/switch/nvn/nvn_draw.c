@@ -214,6 +214,30 @@ static void mirror_program(const nvn_module *m, uint32_t stage)
         nvn_mirror_written_all(m->key, stage, m->unmarked_stores);
 }
 
+/**
+ * @brief The write set of a dispatch of m whose built-address stores store_deferred kept from the batch: the ranges
+ * its NVN_IFACE_STORE_RANGE records give from c0 and the dispatch's c[1] k, or memory anywhere when one cannot be
+ * computed or is not in mapped guest memory. True when the ranges were noted.
+ */
+static bool store_ranges(replay *r, const nvn_module *m, const uint8_t *c0, const nvn_consts *k)
+{
+    uint64_t lo[16], hi[16];
+    const uint8_t *c1 = k->addr && k->size && !nvn_vk_pending_write(k->addr, k->size) ? r->mem + k->addr : NULL;
+    uint32_t n = nvn_store_ranges(m, c0, NVN_BANK2_BYTES, c1, c1 ? k->size : 0, lo, hi, 16);
+    for (uint32_t i = 0; n != UINT32_MAX && i < n; i++)
+        if (!nvn_gpu_mapped(lo[i], hi[i] - lo[i]))
+            n = UINT32_MAX;
+    if (n == UINT32_MAX) {
+        nvn_vk_mark_store(false);
+        return false;
+    }
+    for (uint32_t i = 0; i < n; i++) {
+        nvn_draw_mirror_storage(m, lo[i], hi[i] - lo[i], NVN_MW_BASE);
+        nvn_vk_mark_write_range(nvn_gpu_guest(lo[i]), hi[i] - lo[i]);
+    }
+    return true;
+}
+
 static void store_note(const nvn_module *m, uint32_t stage)
 {
     uint32_t free_at = 16;
@@ -349,6 +373,28 @@ static void code_check_done(const replay *r)
     }
 }
 
+/**
+ * @brief RELIFT_NVN_STORE_RANGE (on unless set to 0; RELIFT_NVN_AB can name it): a compute program whose records give
+ * the ranges of all its built-address stores writes only those ranges (store_ranges), not memory anywhere.
+ */
+static bool store_range_on(void)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    if (on < 0 && !getenv("RELIFT_NVN_STORE_RANGE"))
+        on = 1;
+    return nvn_flag("RELIFT_NVN_STORE_RANGE", &on, &is_ab) != 0;
+}
+
+/**
+ * @brief Whether a program's stores through built addresses leave the batch's write set to its dispatch: a compute
+ * program whose records give the ranges of all of them (store_ranges), where its stores mark no pages.
+ */
+static bool store_deferred(const module *m, int stage)
+{
+    return stage == (int)NVN_STAGE_COMPUTE && m->store_ranged && !store_marked(m) && store_range_on();
+}
+
 static module *module_of(replay *r, uint64_t code, int stage)
 {
     char key[65];
@@ -384,7 +430,7 @@ static module *module_of(replay *r, uint64_t code, int stage)
     } last[NVN_STAGES + 1];
     uint32_t ls = stage < 0 ? NVN_STAGES : (uint32_t)stage < NVN_STAGES ? (uint32_t)stage : NVN_STAGES;
     if (nvn_stage_memo_on() && last[ls].m && !memcmp(last[ls].key, key, 65)) {
-        if (last[ls].m->global_store)
+        if (last[ls].m->global_store && !store_deferred(last[ls].m, stage))
             nvn_vk_mark_store(store_marked(last[ls].m));
         return last[ls].m;
     }
@@ -401,7 +447,8 @@ static module *module_of(replay *r, uint64_t code, int stage)
                     "relift build (%s/failed.txt names programs the translator refused)",
                     key, (unsigned long long)code, why, nvn_shader_dir(), nvn_shader_dir());
     } else if (m->global_store) {
-        nvn_vk_mark_store(store_marked(m));
+        if (!store_deferred(m, stage))
+            nvn_vk_mark_store(store_marked(m));
         store_note(m, stage);
     }
     return m;
@@ -4252,7 +4299,12 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
             nvn_vk_mark_write_range(nvn_gpu_guest(gpu), bytes);
         }
     }
-    mirror_program(m, NVN_STAGE_COMPUTE);
+    if (store_deferred(m, NVN_STAGE_COMPUTE) && store_ranges(r, m, c0, &st->consts[NVN_STAGE_COMPUTE])) {
+        if (m->bound_store && m->bound_marked)
+            nvn_mirror_written_marked();
+    } else {
+        mirror_program(m, NVN_STAGE_COMPUTE);
+    }
     if (nvn_pool_use_on())
         pool_use_dispatch(st, m, c0, nubo, nssbo);
     if (dispatch_log_wants(m->key))

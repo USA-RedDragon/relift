@@ -489,3 +489,37 @@ TEST(nvn_a_cuda_launch_gets_the_declared_static_shared_memory_plus_the_dynamic)
     CHECK_EQ(words, 1u);
     CHECK(!nvn_cuda_shared_words(&m, UINT32_MAX, 49152, &words));
 }
+
+TEST(nvn_store_ranges_add_a_c1_word_to_a_c0_base_or_fail_whole)
+{
+    nvn_iface_rec recs[3] = { { NVN_IFACE_GLOBAL_STORE, 0, NVN_UNMARKED_ADDRESS, 1 },
+                              { NVN_IFACE_STORE_RANGE, 0x40u | 1u << 16, 0, (uint16_t)-0x47 | 0x47u << 16 },
+                              { NVN_IFACE_STORE_RANGE, 0x48u, 0x50, 0x10u << 16 } };
+    nvn_module m;
+    memset(&m, 0, sizeof m);
+    m.global_store = m.store_ranged = true;
+    m.recs = recs;
+    m.nrecs = 3;
+    uint8_t c0[0x60] = { 0 }, c1[8] = { 0 };
+    uint64_t b0 = 0x1000000, b1 = 0x2000000, add = 0x100, inner = 0x30, lo[2], hi[2];
+    memcpy(c0 + 0x40, &b0, 8);
+    memcpy(c0 + 0x48, &b1, 8);
+    memcpy(c0 + 0x50, &inner, 8);
+    memcpy(c1, &add, 8);
+    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, c1, sizeof c1, lo, hi, 2), 2u);
+    CHECK_EQ(lo[0], 0x1000100ull - 0x47);
+    CHECK_EQ(hi[0], 0x1000100ull + 0x48);
+    CHECK_EQ(lo[1], 0x2000030ull);
+    CHECK_EQ(hi[1], 0x2000041ull);
+    /* No room, no c[1], a word past c[1]'s end, another bank, or records that do not hold every store. */
+    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, c1, sizeof c1, lo, hi, 1), UINT32_MAX);
+    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, NULL, 0, lo, hi, 2), UINT32_MAX);
+    recs[1].offset = 4;
+    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, c1, sizeof c1, lo, hi, 2), UINT32_MAX);
+    recs[1].offset = 0;
+    recs[1].bank = 0x40u | 3u << 16;
+    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, c1, sizeof c1, lo, hi, 2), UINT32_MAX);
+    recs[1].bank = 0x40u | 1u << 16;
+    m.store_ranged = false;
+    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, c1, sizeof c1, lo, hi, 2), UINT32_MAX);
+}
