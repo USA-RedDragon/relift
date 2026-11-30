@@ -307,6 +307,46 @@ TEST(nvn_clear_buffer_in_a_pool_fills_the_value_in_command_order)
     }
 }
 
+/** A buffer texture read through the arena while a batch that may write anywhere is in flight: no wait, one check, no mismatch. */
+TEST(nvn_a_buffer_texture_read_without_waiting_keeps_bytes_the_writer_left_alone)
+{
+    RECORDING(c, heap, cb);
+    (void)cb;
+    IMPORTED_POOL(c, heap, gpu, mem, nvn_a_buffer_texture_read_without_waiting_keeps_bytes_the_writer_left_alone);
+    (void)gpu;
+    CHECK_EQ(nvn_vk_spec_check(t_mem(), heap + 0x100, mem, 0), 0);
+}
+
+/** The batch in flight really rewrites the bytes on the device after the read: the check finds them changed and the copy takes them. */
+TEST(nvn_a_buffer_texture_rewritten_on_the_device_after_a_read_without_waiting_takes_the_new_bytes)
+{
+    RECORDING(c, heap, cb);
+    (void)cb;
+    IMPORTED_POOL(c, heap, gpu, mem, nvn_a_buffer_texture_rewritten_on_the_device_after_a_read_without_waiting_takes_the_new_bytes);
+    (void)gpu;
+    CHECK_EQ(nvn_vk_spec_check(t_mem(), heap + 0x100, mem, 1), 0);
+}
+
+/** Copied from its pool on the device, a buffer texture needs no CPU read, so no wait and no check. */
+TEST(nvn_a_buffer_texture_in_a_pool_read_without_waiting_takes_what_the_device_wrote)
+{
+    RECORDING(c, heap, cb);
+    (void)cb;
+    IMPORTED_POOL(c, heap, gpu, mem, nvn_a_buffer_texture_in_a_pool_read_without_waiting_takes_what_the_device_wrote);
+    (void)gpu;
+    CHECK_EQ(nvn_vk_spec_check(t_mem(), heap + 0x100, mem, 2), 0);
+}
+
+/** A program key that differs at the check stops before the batch is submitted. */
+TEST(nvn_a_program_keyed_without_waiting_that_changed_stops_before_its_batch_is_submitted)
+{
+    RECORDING(c, heap, cb);
+    (void)cb;
+    IMPORTED_POOL(c, heap, gpu, mem, nvn_a_program_keyed_without_waiting_that_changed_stops_before_its_batch_is_submitted);
+    (void)gpu;
+    CHECK_EQ(nvn_vk_spec_check(t_mem(), heap + 0x100, mem, 3), 0);
+}
+
 TEST(nvn_update_uniform_buffer_in_a_pool_lands_in_the_order_the_commands_run)
 {
     RECORDING(c, heap, cb);

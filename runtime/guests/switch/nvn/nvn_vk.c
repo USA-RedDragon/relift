@@ -3477,16 +3477,23 @@ static uint32_t g_fail_submits;
 
 void nvn_vk_test_fail_submit(uint32_t n) { g_fail_submits = n; }
 
+static void spec_clear(void);
+
 void nvn_vk_test_clear_lost(void)
 {
     g_fail_submits = 0;
     g_lost[0] = 0;
+    spec_clear();
 }
+
+static bool spec_check(void);
 
 /** @brief Ends the command buffer and submits it with the slot's fence; false (logged) when the device refuses. */
 static bool submit_recorded(replay *r)
 {
     (void)r;
+    if (!spec_check())
+        return false;
     nvn_vk_end_rendering();
     cs_close();
     g_recording = false;
@@ -3937,6 +3944,158 @@ bool nvn_vk_pending_write(uint64_t guest, uint64_t size)
     return false;
 }
 
+/** @brief The caches of RELIFT_NVN_SPEC_KEY and RELIFT_NVN_SPEC_CODE (nvn_flag), which nvn_vk_spec_check sets. */
+static int spec_key_flag = -1, spec_code_flag = -1;
+static int8_t spec_key_ab = -1, spec_code_ab = -1;
+
+bool nvn_vk_spec_key_on(void) { return nvn_flag("RELIFT_NVN_SPEC_KEY", &spec_key_flag, &spec_key_ab); }
+
+bool nvn_vk_spec_code_on(void) { return nvn_flag("RELIFT_NVN_SPEC_CODE", &spec_code_flag, &spec_code_ab); }
+
+static uint64_t bytes_hash(const uint8_t *p, uint64_t n);
+
+#define SPEC_CHECKS 64u
+
+/**
+ * @brief The reads taken without waiting, to check before the next submit (spec_check): guest bytes [lo, lo + n) at
+ * src, the batch they wait through (seq), and either the program key taken from them (code) or the hash of the bytes
+ * copied to the upload arena of slot at off. poisoned: a program key differed, so no batch is submitted again.
+ */
+static struct {
+    struct {
+        uint64_t lo, n, seq, hash, off;
+        const uint8_t *src;
+        uint32_t slot;
+        bool code;
+        char key[65];
+    } e[SPEC_CHECKS];
+    uint32_t n;
+    bool poisoned;
+    uint64_t reads, code_reads, checks, mismatches, wait_ns;
+    uint64_t all_checks, all_mismatches;
+} spec;
+
+static void spec_clear(void)
+{
+    spec.n = 0;
+    spec.poisoned = false;
+}
+
+uint64_t nvn_vk_spec_writer(uint64_t guest, uint64_t size)
+{
+    uint64_t lo = guest, hi = guest + (size ? size : 1), seq = 0;
+    if (spec.n == SPEC_CHECKS || (g_recording && writes_into(&g_writes, lo, hi)) || nvn_mirror_guest(lo, hi - lo))
+        return 0;
+    for (uint32_t s = 0; s < NVN_SLOTS; s++)
+        if (pending[s].on && writes_into_read(&pending[s].w, lo, hi) && pending[s].seq > seq)
+            seq = pending[s].seq;
+    return seq;
+}
+
+void nvn_vk_spec_code(uint64_t seq, const uint8_t *mem, uint64_t code, const char key[65])
+{
+    if (spec.n == SPEC_CHECKS)
+        return;
+    spec.e[spec.n].lo = code;
+    spec.e[spec.n].n = 0;
+    spec.e[spec.n].seq = seq;
+    spec.e[spec.n].src = mem;
+    spec.e[spec.n].code = true;
+    memcpy(spec.e[spec.n].key, key, 65);
+    spec.n++;
+    spec.reads++;
+    spec.code_reads++;
+}
+
+/** @brief Notes n guest bytes at guest (src) copied to the arena at off without waiting for batch seq. */
+static void spec_bytes(uint64_t seq, const uint8_t *src, uint64_t guest, uint64_t n, uint64_t off)
+{
+    if (spec.n == SPEC_CHECKS) {
+        /* no room: the read is made exact now, as a waiting read would have been */
+        wait_through(seq);
+        memcpy(g.arena.map + off, src, n);
+        return;
+    }
+    spec.e[spec.n].lo = guest;
+    spec.e[spec.n].n = n;
+    spec.e[spec.n].seq = seq;
+    spec.e[spec.n].src = src;
+    spec.e[spec.n].off = off;
+    spec.e[spec.n].slot = g.slot;
+    spec.e[spec.n].code = false;
+    spec.e[spec.n].hash = bytes_hash(g.arena.map + off, n);
+    spec.n++;
+    spec.reads++;
+}
+
+/**
+ * @brief Before the batch being recorded is submitted: waits through the writers of the reads taken without waiting
+ * since the last submit and takes each again. Changed buffer bytes are copied over the arena bytes the batch's copy
+ * reads; a changed program key stops the replay (false, the batch not submitted, the reason as the device's loss
+ * text so every stop names it).
+ */
+static bool spec_check(void)
+{
+    if (spec.poisoned)
+        return false;
+    if (!spec.n)
+        return true;
+    uint64_t seq = 0;
+    for (uint32_t i = 0; i < spec.n; i++)
+        seq = spec.e[i].seq > seq ? spec.e[i].seq : seq;
+    const char *site = nvn_wait_site;
+    nvn_wait_site = "the check of a read taken without waiting (RELIFT_NVN_SPEC_KEY)";
+    int64_t t0 = now_ns();
+    bool ok = wait_all_on() ? wait_submitted() : wait_through(seq);
+    spec.wait_ns += (uint64_t)(now_ns() - t0);
+    nvn_wait_site = site;
+    for (uint32_t i = 0; i < spec.n; i++) {
+        spec.checks++;
+        spec.all_checks++;
+        if (spec.e[i].code) {
+            char key[65];
+            uint64_t len;
+            if (nvn_shader_key(spec.e[i].src, spec.e[i].lo, key, &len) && !memcmp(key, spec.e[i].key, 65))
+                continue;
+            spec.mismatches++;
+            spec.all_mismatches++;
+            spec.poisoned = true;
+            snprintf(g_lost, sizeof g_lost,
+                     "RELIFT_NVN_SPEC_CODE: the program at 0x%llx changed under batch %llu after it was keyed without "
+                     "waiting (key %.16s); the batch that holds its work was not submitted (RELIFT_NVN_SPEC_CODE=0 "
+                     "waits for the batch)",
+                     (unsigned long long)spec.e[i].lo, (unsigned long long)spec.e[i].seq, spec.e[i].key);
+            rl_log(RL_LOG_ERROR, "nvn", "%s", g_lost);
+            return false;
+        }
+        if (bytes_hash(spec.e[i].src, spec.e[i].n) == spec.e[i].hash)
+            continue;
+        spec.mismatches++;
+        spec.all_mismatches++;
+        if (spec.e[i].slot == g.slot)
+            memcpy(g.arena.map + spec.e[i].off, spec.e[i].src, spec.e[i].n);
+    }
+    spec.n = 0;
+    return ok;
+}
+
+void nvn_vk_spec_counts(uint64_t *checks, uint64_t *mismatches)
+{
+    *checks = spec.all_checks;
+    *mismatches = spec.all_mismatches;
+}
+
+void nvn_vk_spec_report(double frames)
+{
+    if (spec.reads || spec.checks)
+        rl_log(RL_LOG_INFO, "nvn",
+               "reads without waiting per present: %.1f (%.1f program keys), %.1f checked, %.2f mismatched, %.2f ms "
+               "waited at the checks",
+               (double)spec.reads / frames, (double)spec.code_reads / frames, (double)spec.checks / frames,
+               (double)spec.mismatches / frames, (double)spec.wait_ns / 1e6 / frames);
+    spec.reads = spec.code_reads = spec.checks = spec.mismatches = spec.wait_ns = 0;
+}
+
 /**
  * @brief A CPU read of [lo, hi) that the batch being recorded may write only by its marking stores (write_set.marks):
  * the batch is submitted and waited for, which brings its written-page bitmap back and queues the pages it marked.
@@ -4084,6 +4243,125 @@ int nvn_vk_keep_check(void)
         nvn_vk_staging_free(&out);
     }
     nvn_vk_settle();
+    nvn_unlock();
+    return rc;
+}
+
+int nvn_vk_spec_check(uint8_t *mem, uint64_t pool, uint64_t at, int mode)
+{
+    pthread_once(&g.once, bring_up);
+    if (!g.ok)
+        return -1;
+    nvn_lock();
+    nvn_vk_spec_key_on();
+    nvn_vk_spec_code_on();
+    int key_was = spec_key_flag, code_was = spec_code_flag;
+    spec_key_flag = spec_code_flag = 1;
+    int rc = 0;
+    replay r = { .mem = mem };
+    VkSemaphore gate = 0;
+    bool held = false;
+    /* Modes 0 and 1 put the texture 2 bytes into the pool, off its texel size, so its bytes are copied through the
+     * upload arena on the CPU; mode 2 at the pool's start, where the device copies them from the pool. */
+    uint64_t storage = at + (mode < 2 ? 2 : 0);
+    memset(mem + at, 0, 0x200);
+    for (uint32_t i = 0; mode != 3 && i < 256; i++)
+        mem[storage + i] = (uint8_t)i;
+    if (mode == 3) {
+        /* a program's end (a branch to itself), so the key covers [at, at + 0x90) */
+        static const uint8_t bra_self[12] = { 0x47, 0x79, 0, 0, 0xf0, 0xff, 0xff, 0xff, 0xff, 0xff, 0x83, 0x03 };
+        memcpy(mem + at + 0x80, bra_self, sizeof bra_self);
+    }
+    void *pbuf;
+    uint64_t poff;
+    if (!nvn_vk_settle() || !nvn_guest_buffer(at, 0x200, &pbuf, &poff) || nvn_mirror_guest(at, 0x200))
+        rc = 1;
+    nvn_tex_desc d = { .target = NVN_TARGET_BUFFER, .format = 0x25, .width = 64, .height = 1, .depth = 1, .levels = 1,
+                       .storage = storage, .size = 256, .pool = pool, .offset = storage - at };
+    vimg *v = rc || mode == 3 ? NULL : nvn_vk_image_desc(&r, &d, 0);
+    if (!rc && mode != 3 && (!v || v->storage != storage))
+        rc = 2;
+    VkSemaphoreTypeCreateInfo ti = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
+                                     .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE };
+    VkSemaphoreCreateInfo sci = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &ti };
+    if (!rc && mode != 3 && (!g.timeline_ok || VK(vkCreateSemaphore)(g.dev, &sci, NULL, &gate) != VK_SUCCESS))
+        rc = 3;
+    /* The writer: a batch that may write anywhere, in flight, held by a semaphore until the read below is done. With
+     * modes 1 and 2 it really fills the bytes in their imported pool on the device. */
+    uint64_t checks0, mis0;
+    nvn_vk_spec_counts(&checks0, &mis0);
+    if (!rc && !nvn_vk_begin(&r))
+        rc = 4;
+    if (!rc && (mode == 1 || mode == 2)) {
+        VK(vkCmdFillBuffer)(g.cb, (VkBuffer)pbuf, poff, 0x200, 0xa5a5a5a5u);
+        nvn_vk_barrier(g.cb);
+    }
+    if (!rc && gate) {
+        nvn_vk_hold_next_submit(gate, 1);
+        held = true;
+    }
+    nvn_vk_mark_write();
+    if (!rc && !nvn_vk_submit(&r))
+        rc = 6;
+    uint64_t seq = nvn_vk_submitted();
+    if (!rc && nvn_vk_spec_writer(storage, 256) != seq)
+        rc = 7;
+    uint64_t fin = nvn_vk_finished();
+    if (mode == 3) {
+        /* A program key taken without waiting that the check takes differently: the batch is not submitted. */
+        char key[65];
+        uint64_t len;
+        if (!nvn_shader_key(mem, at, key, &len))
+            memset(key, 'a', 64);
+        key[64] = 0;
+        key[0] = key[0] == 'b' ? 'c' : 'b';
+        if (!rc && !nvn_vk_begin(&r))
+            rc = 8;
+        nvn_vk_barrier(g.cb);
+        nvn_vk_spec_code(seq, mem, at, key);
+        if (!rc && (nvn_vk_finished() != fin || nvn_vk_submit(&r) || nvn_vk_submitted() != seq || !g_recording ||
+                    !nvn_vk_lost_text() || !strstr(nvn_vk_lost_text(), "RELIFT_NVN_SPEC_CODE")))
+            rc = 9;
+        uint64_t c1, m1;
+        nvn_vk_spec_counts(&c1, &m1);
+        if (!rc && (c1 != checks0 + 1 || m1 != mis0 + 1))
+            rc = 10;
+        nvn_vk_test_clear_lost();
+    } else if (!rc) {
+        /* The read: no wait for the writer, which the device has not run yet. */
+        if (!nvn_vk_refresh(&r, v))
+            rc = 11;
+        bool in_flight = false;
+        for (uint32_t s = 0; s < NVN_SLOTS; s++)
+            in_flight = in_flight || (pending[s].on && pending[s].seq == seq);
+        if (!rc && (nvn_vk_finished() != fin || !in_flight || spec.n != (mode == 2 ? 0u : 1u)))
+            rc = 12;
+        VkSemaphoreSignalInfo si = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO, .semaphore = gate, .value = 1 };
+        if (held && VK(vkSignalSemaphore)(g.dev, &si) == VK_SUCCESS)
+            held = false;
+        /* The image's texels, as the layer reads an image back: what a read after the writer's end takes, the
+         * writer's bytes in modes 1 and 2. */
+        uint8_t *px = rc ? NULL : nvn_vk_read_rgba8(&r, v);
+        if (!rc && !px)
+            rc = 13;
+        for (uint32_t i = 0; !rc && i < 256; i++)
+            if (px[i] != (mode == 0 ? (uint8_t)i : 0xa5))
+                rc = 14;
+        free(px);
+        uint64_t c1, m1;
+        nvn_vk_spec_counts(&c1, &m1);
+        if (!rc && (c1 != checks0 + (mode == 2 ? 0 : 1) || m1 != mis0 + (mode == 1 ? 1 : 0)))
+            rc = 15;
+    }
+    if (held) {
+        VkSemaphoreSignalInfo si = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO, .semaphore = gate, .value = 1 };
+        VK(vkSignalSemaphore)(g.dev, &si);
+    }
+    nvn_vk_settle();
+    if (gate)
+        VK(vkDestroySemaphore)(g.dev, gate, NULL);
+    spec_key_flag = key_was;
+    spec_code_flag = code_was;
     nvn_unlock();
     return rc;
 }
@@ -5264,6 +5542,12 @@ static void dump_upload(replay *r, const vimg *v)
            (unsigned long long)v->storage, path);
 }
 
+/**
+ * @brief The batch in flight a buffer texture's upload reads past without waiting (RELIFT_NVN_SPEC_KEY, set by
+ * nvn_vk_refresh around the upload); 0 for an upload that waits as before.
+ */
+static _Thread_local uint64_t spec_upload_seq;
+
 static bool upload_body(replay *r, vimg *v)
 {
     dump_upload(r, v);
@@ -5283,19 +5567,24 @@ static bool upload_body(replay *r, vimg *v)
         return true;
     move_path = "cpu";
     cpu_move_count(v, false, !mirrored && nvn_vk_unsettled(v->storage, d->size));
-    if (!mirrored && !nvn_vk_reading_guest(v->storage, d->size))
+    uint64_t spec_seq = d->target == NVN_TARGET_BUFFER && !mirrored ? spec_upload_seq : 0;
+    if (!mirrored && !spec_seq && !nvn_vk_reading_guest(v->storage, d->size))
         return false;
     if (d->target == NVN_TARGET_BUFFER) {
         uint64_t off, bytes = (uint64_t)d->width * bpb;
         void *pool;
         VkBuffer src = g.arena.buf;
         bool in_pool = nvn_guest_buffer(v->storage, bytes, &pool, &off) && off % bpb == 0;
-        if (in_pool && nvn_mirror_buffer(pool) && !nvn_mirror_sync(r, false))
+        /* A copy from an imported pool reads the bytes on the device, after the batches before it: no CPU read. */
+        if (in_pool && nvn_mirror_buffer(pool) && ((spec_seq && !nvn_vk_reading_guest(v->storage, d->size)) ||
+                                                   !nvn_mirror_sync(r, false)))
             return false;
         if (in_pool)
             src = pool;
         else if (!nvn_vk_upload_bytes(r, r->mem + v->storage, bytes, 0, 16, &off))
             return false;
+        else if (spec_seq)
+            spec_bytes(spec_seq, r->mem + v->storage, v->storage, bytes, off);
         nvn_vk_begin(r);
         nvn_vk_barrier(g.cb);
         VkBufferImageCopy bic = { .bufferOffset = off,
@@ -5852,6 +6141,7 @@ void nvn_vk_alias_report(double frames)
     nvn_draw_cond_report(frames);
     nvn_draw_store_report(frames);
     nvn_draw_reach_report(frames);
+    nvn_vk_spec_report(frames);
     nvn_vk_mark_sites_report(frames);
     nvn_sync_wait_report(frames);
     uint64_t why[3];
@@ -6759,6 +7049,15 @@ bool nvn_vk_refresh(replay *r, vimg *v)
      * write its bytes (the upscaler's output, read by the next pass, made each frame's replay wait for the GPU). */
     if (v->d.target != NVN_TARGET_BUFFER && (v->written || v->hash_frame == g.presents + 1))
         return true;
+    uint64_t spec_seq =
+        v->d.target == NVN_TARGET_BUFFER && nvn_vk_spec_key_on() ? nvn_vk_spec_writer(v->storage, v->d.size) : 0;
+    if (spec_seq) {
+        /* read without waiting; the submit of the batch that copies them checks the bytes (spec_check) */
+        spec_upload_seq = spec_seq;
+        bool ok = upload(r, v, TX_BUFFER);
+        spec_upload_seq = 0;
+        return ok;
+    }
     nvn_vk_wait_why(v->d.target == NVN_TARGET_BUFFER ? "buffer texture" : "texture", v->storage, v->storage + v->d.size);
     if (!nvn_vk_reading_guest(v->storage, v->d.size))
         return false;
