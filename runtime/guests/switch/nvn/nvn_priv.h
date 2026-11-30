@@ -225,6 +225,19 @@ bool nvn_vk_settle_writers(void);
  * what the game's thread waited for by it). The calls below set it.
  */
 extern _Thread_local const char *nvn_wait_site;
+/**
+ * @brief RELIFT_NVN_BOUND=1, a measurement only (the picture may break; never a default): no CPU read of guest
+ * memory, texture-slot rebind, conditional render, nvn_lock settle or mirror landing waits for the device; the bytes
+ * read may be stale. What still waits (a full batch-slot ring, a full pool or arena, the guest's own syncs) is counted
+ * by site and logged every 5 s (nvn_vk_bound_tick), so a run shows the frame when replay never waits on its own work.
+ */
+bool nvn_vk_bound_on(void);
+/** @brief Counts a device wait that RELIFT_NVN_BOUND skipped at site. */
+void nvn_vk_bound_skip(const char *site);
+/** @brief Device waits skipped by RELIFT_NVN_BOUND since start, all sites. */
+uint64_t nvn_vk_bound_skipped(void);
+/** @brief Set while this thread runs a sync the guest asked for (nvnQueueFinish, nvnSyncWait). */
+extern _Thread_local bool nvn_bound_guest_sync;
 #define NVN_SITE_STR2(x) #x
 #define NVN_SITE_STR(x) NVN_SITE_STR2(x)
 #define NVN_SITE (__FILE_NAME__ ":" NVN_SITE_STR(__LINE__))

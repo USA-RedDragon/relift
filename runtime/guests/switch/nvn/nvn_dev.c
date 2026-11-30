@@ -1159,10 +1159,12 @@ static void settle_run(void *arg)
 {
     uint64_t seq = (uint64_t)(uintptr_t)arg;
     nvn_lock();
+    nvn_bound_guest_sync = true;
     if (seq)
         nvn_vk_settle_through(seq);
     else
         nvn_vk_settle();
+    nvn_bound_guest_sync = false;
     nvn_unlock();
 }
 
@@ -1173,7 +1175,9 @@ uint64_t nvnh_nvnQueueFinish(rl_ctx *c, uint8_t *mem)
     if (nvn_render_thread_on() && nvn_async_post_at("nvnQueueFinish", settle_run, NULL))
         return nvn_ret(c);
     nvn_lock();
+    nvn_bound_guest_sync = true;
     nvn_vk_settle();
+    nvn_bound_guest_sync = false;
     nvn_unlock();
     return nvn_ret(c);
 }
@@ -2462,7 +2466,9 @@ static uint64_t sync_wait_body(rl_ctx *c, uint8_t *mem)
             return nvn_ret(c);
         }
         nvn_lock();
+        nvn_bound_guest_sync = true;
         nvn_vk_settle_through(s->seq);
+        nvn_bound_guest_sync = false;
         nvn_unlock();
         rc = SYNC_CONDITION_SATISFIED;
     }
