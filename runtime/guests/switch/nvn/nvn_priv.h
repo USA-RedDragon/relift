@@ -1754,7 +1754,7 @@ struct nvn_obj {
     uint64_t addr;
     /** @brief enum nvn_kind. */
     uint32_t kind;
-    /** @brief Holders: the table, and each nvn_obj_acquire not yet released. Guarded by the table's lock. */
+    /** @brief Holders: the table, and each nvn_obj_acquire not yet released. Atomic. */
     uint32_t refs;
     /** @brief Frees what the kind holds besides the struct itself; may be NULL. */
     void (*drop)(nvn_obj *o);
@@ -1778,15 +1778,10 @@ nvn_obj *nvn_obj_new(uint64_t addr, uint32_t kind, size_t size);
 nvn_obj *nvn_obj_publish(nvn_obj *o);
 /** @brief The object for the NVN object at addr, of kind (0: any kind), or NULL. */
 nvn_obj *nvn_obj_get(uint64_t addr, uint32_t kind);
-/** @brief [DEBUG-lookup] calls: obj_get, obj_acquire, gpu_guest, tex_registered, pool_live, compute_base_span, dispatches. */
+/** @brief [DEBUG-lookup] calls: [2] gpu_guest, tex_registered, pool_live, compute_base_span, dispatches. */
 extern uint64_t nvn_lookups[8];
-/** @brief [DEBUG-lookup] a caller and its count. */
-struct nvn_lookup_site {
-    void *at;
-    uint64_t n;
-};
-extern struct nvn_lookup_site nvn_lookup_sites[2][32];
-void nvn_lookup_note(uint32_t k, void *at);
+/** @brief How many acquires met an object whose last reference went while they read it, and looked again. */
+uint64_t nvn_obj_lookup_retries(void);
 /** @brief The serial of the object of kind at addr (see nvn_obj.serial), or 0 when there is none. */
 uint64_t nvn_obj_serial(uint64_t addr, uint32_t kind);
 /** @brief How many memory pools were removed so far (finalized, or replaced by an object made at their address). */
