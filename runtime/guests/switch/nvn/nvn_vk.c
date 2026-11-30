@@ -7525,6 +7525,20 @@ bool nvn_vk_refresh(replay *r, vimg *v)
         spec_upload_seq = 0;
         return ok;
     }
+    /* A texture over storage a batch in flight writes takes the GPU's bytes on the GPU, after that batch in queue order
+     * (a move from the pool), instead of the CPU waiting for the batch and checking the bytes: memory the GPU writes is
+     * the GPU's to hand on (the reference recompiler's rule; design only). */
+    static int after_on = -1;
+    static int8_t after_ab = -1;
+    if (v->d.target != NVN_TARGET_BUFFER && nvn_flag("RELIFT_NVN_TEX_GPU_AFTER", &after_on, &after_ab) &&
+        writer_in_flight(v->storage, v->storage + (v->d.size ? v->d.size : 1)) && gpu_moves() && v->watch.on &&
+        !nvn_watch_cpu_changed(&v->watch) && nvn_untile_can(v)) {
+        __atomic_fetch_add(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);
+        watch_storage(v);
+        v->hash_unknown = true;
+        v->hash_frame = g.presents + 1;
+        return upload(r, v, TX_CONTENT);
+    }
     nvn_vk_wait_why(v->d.target == NVN_TARGET_BUFFER ? "buffer texture" : "texture", v->storage, v->storage + v->d.size);
     if (!nvn_vk_reading_guest(v->storage, v->d.size))
         return false;
