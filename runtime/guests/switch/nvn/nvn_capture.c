@@ -50,9 +50,27 @@ static struct {
     int on, at_flush;
 } C = { .mu = PTHREAD_MUTEX_INITIALIZER, .on = -1, .at_flush = -1 };
 
+/** @brief RELIFT_NVN_READ_STATS as set (read once; a test's choice stands). */
+static bool nvn_rd_stats_env(void)
+{
+    if (nvn_rd_stats_flag < 0) {
+        const char *e = getenv("RELIFT_NVN_READ_STATS");
+        nvn_rd_stats_flag = e && *e && strcmp(e, "0") != 0;
+    }
+    return nvn_rd_stats_flag > 0;
+}
+
+/**
+ * @brief Whether takes are made: for the read statistics (RELIFT_NVN_READ_STATS) or a test. The replay reads guest
+ * memory live: the bytes the console's driver reads at a call are taken at that call (command data, deferred bind
+ * arrays, program keys), and what the GPU reads it reads after the submit and before the work is reported finished,
+ * as the replay does, so a copy of every written page at each submit served no reader.
+ */
 bool nvn_capture_on(void)
 {
-    return C.on != 0;
+    if (C.on < 0)
+        C.on = nvn_rd_stats_env() ? 1 : 0;
+    return C.on > 0;
 }
 
 void nvn_capture_force(int on) { C.on = on; }
@@ -329,11 +347,7 @@ static bool rd_kept(uint64_t take, uint64_t guest, uint64_t n)
 
 void nvn_rd_note(const char *site, const uint8_t *mem, uint64_t guest, uint64_t n)
 {
-    if (nvn_rd_stats_flag < 0) {
-        const char *e = getenv("RELIFT_NVN_READ_STATS");
-        nvn_rd_stats_flag = e && *e && strcmp(e, "0") != 0;
-    }
-    if (!nvn_rd_stats_flag || !n)
+    if (!nvn_rd_stats_env() || !n)
         return;
     uint32_t s = rd_slot(site);
     if (s == UINT32_MAX)
