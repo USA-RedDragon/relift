@@ -334,6 +334,13 @@ pub fn runtime_settings() -> Vec<Setting> {
             },
         ),
         s(
+            "debug.check_marks",
+            "Check write marks (debugging)",
+            "Debugging: pages a layer tracks by write marks are also write protected, as before marks, and a write that faults on one and leaves no mark by the next collection but one is logged as an unmarked write, with the host code that made it, once per site. Slower: every first write to such a page after each collection faults",
+            Value::Bool(false),
+            SettingKind::Bool,
+        ),
+        s(
             "text_entry.text",
             "Typed text",
             "When set, the answer to every text the game asks for (a name, for one), given without showing the text entry panel. Empty: a run with a window and no input script shows the panel",
@@ -1271,8 +1278,8 @@ default = "gamepad:south,key:z"
         let listed: Vec<String> = runtime_settings().into_iter().map(|s| s.key).collect();
         assert_eq!(declared, listed);
         assert!(runtime_settings().iter().all(|s| key_ok(&s.key)));
-        assert_eq!(switch_section(Vec::new()).runtime.len(), 48);
-        assert_eq!(section(Vec::new()).runtime.len(), 47);
+        assert_eq!(switch_section(Vec::new()).runtime.len(), 49);
+        assert_eq!(section(Vec::new()).runtime.len(), 48);
     }
 
     #[test]
