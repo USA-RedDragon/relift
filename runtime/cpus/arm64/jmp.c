@@ -36,6 +36,9 @@ int rl_arm64_setjmp_at(rl_ctx *c, uint8_t *mem, const rl_arm64_jmp_layout *l, ui
     rl_st64(mem, buf + l->sp, c->sp);
     for (int i = 0; i < 8; i++)
         rl_st64(mem, buf + l->d8 + 8u * (uint64_t)i, c->v[8 + i].d[0]);
+    rl_dirty_mark(buf + l->x19, 8u * 12u);
+    rl_dirty_mark(buf + l->sp, 8u);
+    rl_dirty_mark(buf + l->d8, 8u * 8u);
     c->x[0] = 0;
     return RL_OK;
 }
