@@ -31,6 +31,8 @@ static struct {
     int iters;
     int workers;
     int acks;
+    int inside;
+    int overlap;
     long tid[16];
 } S;
 
@@ -257,14 +259,46 @@ static uint64_t w_rounds(rl_ctx *c, uint8_t *mem)
     return RL_OK;
 }
 
-enum { F_COUNT, F_FLAG, F_WAIT_EVENT, F_PING, F_PONG, F_MIGRATE, F_YIELD, F_FLAG_SLEEP, F_HOST_WAIT, F_LOCK, F_SLEEP_FLAG, F_RET_TWICE, F_NVN_HOLDER, F_NVN_WAITER, F_WAIT_EVENT_TID, F_ROUNDS, F_N };
+/** Iterations of a thread of the overlap stress: inside[0] counts the group's threads in guest code at once. */
+static uint64_t w_overlap(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    for (int k = 0; k < S.iters; k++) {
+        if (__atomic_add_fetch(&S.inside, 1, __ATOMIC_SEQ_CST) > 1)
+            __atomic_store_n(&S.overlap, 1, __ATOMIC_SEQ_CST);
+        for (int spin = 0; spin < 200; spin++)
+            __atomic_fetch_add(&S.counter, 1, __ATOMIC_RELAXED);
+        __atomic_sub_fetch(&S.inside, 1, __ATOMIC_SEQ_CST);
+        if (k % 64 == 0)
+            svc_c(c, SVC_SLEEP_THREAD, (uint64_t)((k / 64) % 3 == 0 ? 0 : 1000), 0, 0, 0);
+        else if (rl_time_spent(&c->time))
+            rl_preempt(c);
+    }
+    return RL_OK;
+}
+
+/** Holds its core in guest code until flag[i + 1] is set, then flags itself. */
+static uint64_t w_hold(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    int i = idx_of(c);
+    S.cpu[i] = cpu_now(c);
+    set(&S.flag[i], 1);
+    while (!get(&S.flag[i + 1]))
+        if (rl_time_spent(&c->time))
+            rl_preempt(c);
+    S.ok[i] = cpu_now(c) == S.cpu[i];
+    return RL_OK;
+}
+
+enum { F_COUNT, F_FLAG, F_WAIT_EVENT, F_PING, F_PONG, F_MIGRATE, F_YIELD, F_FLAG_SLEEP, F_HOST_WAIT, F_LOCK, F_SLEEP_FLAG, F_RET_TWICE, F_NVN_HOLDER, F_NVN_WAITER, F_WAIT_EVENT_TID, F_ROUNDS, F_OVERLAP, F_HOLD, F_N };
 
 static rl_ctx *setup(uint64_t *heap)
 {
     rl_ctx *c = t_boot(NULL);
     static rl_fn const fns[F_N] = { w_count,     w_flag, w_wait_event,     w_ping,     w_pong, w_migrate,
                                     w_yield,     w_flag_then_sleep, w_host_wait, w_lock, w_sleep_then_flag, w_ret_twice,
-                                    w_nvn_holder, w_nvn_waiter, w_wait_event_tid, w_rounds };
+                                    w_nvn_holder, w_nvn_waiter, w_wait_event_tid, w_rounds, w_overlap, w_hold };
     uint64_t addrs[F_N];
     for (uint32_t k = 0; k < F_N; k++)
         addrs[k] = t_code(k);
@@ -644,3 +678,63 @@ TEST(signal_to_address_wakes_every_waiter_on_every_core_round_after_round)
     CHECK_EQ(*(uint32_t *)(void *)(t_mem() + S.gen), (uint32_t)S.iters + 1);
 }
 
+TEST(a_thread_whose_ideal_core_is_busy_runs_on_another_core_of_its_mask_at_once)
+{
+    uint64_t heap;
+    rl_ctx *c = setup(&heap);
+    uint32_t holder = spawn(c, heap, F_HOLD, 0, 44, 1);
+    CHECK_EQ(start(c, holder), 0);
+    CHECK(host_wait_flag(&S.flag[0]));
+    CHECK_EQ(S.cpu[0], 1);
+    uint32_t t = spawn(c, heap, F_FLAG, 2, 44, 1);
+    CHECK_EQ(t_svc(c, SVC_SET_THREAD_CORE_MASK, t, 1, 0x6, 0, 0, 0), 0);
+    CHECK_EQ(start(c, t), 0);
+    CHECK(host_wait_flag(&S.flag[2]));
+    CHECK_EQ(S.cpu[2], 2);
+    set(&S.flag[1], 1);
+    CHECK_EQ(join(c, heap, t), 0);
+    CHECK_EQ(join(c, heap, holder), 0);
+    CHECK_EQ(S.ok[0], 1);
+}
+
+TEST(threads_pinned_to_one_core_never_overlap_under_stress)
+{
+    uint64_t heap;
+    rl_ctx *c = setup(&heap);
+    S.iters = 20000;
+    uint32_t hs[6];
+    for (int i = 0; i < 6; i++) {
+        hs[i] = spawn(c, heap, F_OVERLAP, i, 40 + 4 * (i % 3), 1);
+        CHECK(hs[i] != 0);
+    }
+    for (int i = 0; i < 6; i++)
+        CHECK_EQ(start(c, hs[i]), 0);
+    for (int i = 0; i < 6; i++)
+        CHECK_EQ(join(c, heap, hs[i]), 0);
+    CHECK_EQ(get(&S.overlap), 0);
+    CHECK_EQ(S.counter, 6u * 20000u * 200u);
+}
+
+TEST(a_better_thread_preempts_the_holder_of_its_active_core_at_once)
+{
+    uint64_t heap;
+    rl_ctx *c = setup(&heap);
+    uint32_t a = spawn(c, heap, F_HOLD, 0, 40, 1);
+    uint32_t b = spawn(c, heap, F_HOLD, 3, 50, 2);
+    CHECK_EQ(start(c, a), 0);
+    CHECK_EQ(start(c, b), 0);
+    CHECK(host_wait_flag(&S.flag[0]));
+    CHECK(host_wait_flag(&S.flag[3]));
+    uint32_t hi = spawn(c, heap, F_FLAG, 6, 30, 1);
+    CHECK_EQ(t_svc(c, SVC_SET_THREAD_CORE_MASK, hi, 1, 0x6, 0, 0, 0), 0);
+    CHECK_EQ(start(c, hi), 0);
+    CHECK(host_wait_flag(&S.flag[6]));
+    CHECK_EQ(S.cpu[6], 1);
+    CHECK_EQ(join(c, heap, hi), 0);
+    set(&S.flag[1], 1);
+    set(&S.flag[4], 1);
+    CHECK_EQ(join(c, heap, a), 0);
+    CHECK_EQ(join(c, heap, b), 0);
+    CHECK_EQ(S.ok[0], 1);
+    CHECK_EQ(S.ok[3], 1);
+}
