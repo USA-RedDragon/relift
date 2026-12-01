@@ -3035,13 +3035,18 @@ void nvn_vk_assume_recording(bool on) { g_recording = on; }
 /** @brief When the batch being recorded began (host clock, ns); chunked submission measures its age from here. */
 static int64_t g_batch_t0;
 
-/** @brief RELIFT_NVN_CHUNK_MS=<ms> (default 0, off): a command set's batch is submitted at the first render-pass boundary after it has recorded for this long, so the GPU starts a big set's work while the replay goes on. */
+/**
+ * @brief How long a command set's batch records before it is submitted at the next render-pass boundary, so the GPU
+ * works on a set while the replay records the rest of it, as the console's driver hands work on while the game goes
+ * on: 0.3 ms (measured on Ocarina's house: 26.6 ms a frame without, 21.5 with). RELIFT_NVN_CHUNK_MS=<ms> sets
+ * another for a measurement, 0 none.
+ */
 static int64_t chunk_ns(void)
 {
     static int64_t v = -1;
     if (v < 0) {
         const char *e = getenv("RELIFT_NVN_CHUNK_MS");
-        v = e ? (int64_t)(atof(e) * 1e6) : 0;
+        v = e ? (int64_t)(atof(e) * 1e6) : 300000;
     }
     return v;
 }
@@ -5583,6 +5588,12 @@ VkImageSubresourceRange nvn_vk_barrier_range(const vimg *v)
 /** @brief A fast hash of n bytes (whole 8-byte words, then the tail). */
 /** @brief [DEBUG-hash] bytes hashed: by edge_hash, by nvn_vk_bytes_changed, by bank uploads; refreshes with no watch. */
 static uint64_t hash_stat[6];
+/**
+ * @brief Texture refreshes that read guest bytes a batch in flight may write (the CPU waits for it), and their bytes,
+ * by why the bytes were not taken on the device after that batch: a buffer texture, mirrored storage, no watch, the
+ * CPU wrote since the watch, texels that cannot move on the device, other.
+ */
+static uint64_t refresh_wait[6], refresh_wait_bytes[6];
 
 /** @brief [DEBUG-hash] the bank kind of the next upload: c0, c1, bank 2, user bank, push bank, other. */
 uint32_t nvn_bank_kind = 5;
@@ -7537,7 +7548,7 @@ bool nvn_vk_refresh(replay *r, vimg *v)
     static int8_t after_ab = -1;
     if (v->d.target != NVN_TARGET_BUFFER && nvn_flag("RELIFT_NVN_TEX_GPU_AFTER", &after_on, &after_ab) &&
         nvn_vk_unsettled(v->storage, v->d.size) && !nvn_mirror_guest(v->storage, v->d.size) && gpu_moves() && v->watch.on &&
-        !nvn_watch_cpu_changed(&v->watch) && nvn_untile_can(v)) {
+        !nvn_watch_cpu_changed(&v->watch) && nvn_untile_can_upload(v)) {
         __atomic_fetch_add(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);
         watch_storage(v);
         v->hash_unknown = true;
@@ -7545,6 +7556,19 @@ bool nvn_vk_refresh(replay *r, vimg *v)
         return upload(r, v, TX_CONTENT);
     }
     nvn_vk_wait_why(v->d.target == NVN_TARGET_BUFFER ? "buffer texture" : "texture", v->storage, v->storage + v->d.size);
+    if (nvn_vk_unsettled(v->storage, v->d.size)) {
+        /* why the CPU reads these bytes behind a batch in flight, for the per-present line */
+        uint32_t why = v->d.target == NVN_TARGET_BUFFER ? 0 : nvn_mirror_guest(v->storage, v->d.size) ? 1 : !v->watch.on ? 2
+                     : nvn_watch_cpu_changed(&v->watch) ? 3 : !nvn_untile_can_upload(v) ? 4 : 5;
+        refresh_wait[why]++;
+        refresh_wait_bytes[why] += v->d.size;
+        static uint32_t said;
+        if (why == 4 && kind_on() && said < 12 && ++said)
+            rl_log(RL_LOG_INFO, "nvn", "texture refresh behind a batch in flight: 0x%llx format %u target %u %ux%ux%u, %u "
+                   "levels, %u samples, %llu bytes: %s", (unsigned long long)v->storage, v->d.format, v->d.target,
+                   v->d.width, v->d.height, v->d.depth, v->d.levels, v->d.samples, (unsigned long long)v->d.size,
+                   nvn_untile_refusal(v));
+    }
     if (!nvn_vk_reading_guest(v->storage, v->d.size))
         return false;
     if (v->d.target == NVN_TARGET_BUFFER)
@@ -7560,7 +7584,7 @@ bool nvn_vk_refresh(replay *r, vimg *v)
     /* RELIFT_NVN_GPU_REFILL=1: storage that only GPU batches wrote since the watch began (placed pools stamp their
      * watches when a batch that wrote them finishes) is refilled by a move on the GPU without hashing its bytes on
      * the CPU; the kept hash is unknown after it, so the next CPU change refills too. */
-    if (gpu_refill_on() && covers && gpu_moves() && !nvn_watch_cpu_changed(&v->watch) && nvn_untile_can(v)) {
+    if (gpu_refill_on() && covers && gpu_moves() && !nvn_watch_cpu_changed(&v->watch) && nvn_untile_can_upload(v)) {
         watch_storage(v);
         v->hash_unknown = true;
         return upload(r, v, TX_CONTENT);
@@ -9095,6 +9119,16 @@ static void kind_report(double frames, double replay_ms)
            (double)hash_stat[3] / frames, (double)hash_stat[4] / frames, (double)hash_stat[0] / 1024 / frames,
            (double)hash_stat[1] / 1024 / frames, (double)hash_stat[5] / frames, (double)hash_stat[2] / 1024 / frames);
     memset(hash_stat, 0, sizeof hash_stat);
+    rl_log(RL_LOG_INFO, "nvn",
+           "texture refreshes behind a batch in flight per present (KiB): buffer texture %.1f (%.0f), mirrored %.1f "
+           "(%.0f), no watch %.1f (%.0f), CPU wrote since the watch %.1f (%.0f), texels cannot move %.1f (%.0f), other "
+           "%.1f (%.0f)",
+           refresh_wait[0] / frames, refresh_wait_bytes[0] / 1024.0 / frames, refresh_wait[1] / frames,
+           refresh_wait_bytes[1] / 1024.0 / frames, refresh_wait[2] / frames, refresh_wait_bytes[2] / 1024.0 / frames,
+           refresh_wait[3] / frames, refresh_wait_bytes[3] / 1024.0 / frames, refresh_wait[4] / frames,
+           refresh_wait_bytes[4] / 1024.0 / frames, refresh_wait[5] / frames, refresh_wait_bytes[5] / 1024.0 / frames);
+    memset(refresh_wait, 0, sizeof refresh_wait);
+    memset(refresh_wait_bytes, 0, sizeof refresh_wait_bytes);
     rl_log(RL_LOG_INFO, "nvn", "[DEBUG-placed] per present: %.1f stamp calls, %.0f pools visited, %.1f ranges stamped, %.0f KiB stamped",
            placed_stat[0] / frames, placed_stat[1] / frames, placed_stat[2] / frames, placed_stat[3] / 1024.0 / frames);
     memset(placed_stat, 0, sizeof placed_stat);
@@ -11294,6 +11328,12 @@ static void present_rate(uint64_t total)
     static uint64_t pm0, pn0, pl0, pln0;
     uint64_t pm, pn, pl, pln;
     nvn_pipe_stats(&pm, &pn, &pl, &pln);
+    {
+        uint64_t ev[3];
+        nvn_sched_event_counts(ev);
+        rl_log(RL_LOG_INFO, "nvn", "event commands per present: %.1f waits, %.1f signals that set, %.1f signals that add",
+               (double)ev[0] / frames, (double)ev[1] / frames, (double)ev[2] / frames);
+    }
     rl_log(RL_LOG_INFO, "nvn",
            "per present: wall %.2f ms, thread cpu %.2f ms, replay %.2f ms in %.1f submits (%.1f batches), submit call %.2f ms, "
            "wait for the device %.2f ms, device busy %.2f ms, %.2f pipelines made taking %.2f ms (%.2f of them late, %.2f ms)",

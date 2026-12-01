@@ -2552,6 +2552,8 @@ static struct {
 /** @brief Device-decided conditions per present, and check mode's comparisons with the waiting path. */
 static struct {
     uint64_t gpu, checked, mismatched;
+    /** @brief Decided on the device from the pair in guest memory behind a batch in flight (nvn_counters_cond_mem). */
+    uint64_t mem;
     /** @brief Waits left: by the caller that cannot gate on the device, the other word not known, and by
      * nvn_counters_cond_why. */
     uint64_t cpu_caller, other_unknown, why[8];
@@ -2614,6 +2616,10 @@ void nvn_draw_cond_report(double frames)
     uint64_t declined = 0;
     for (int i = 0; i < 8; i++)
         declined += cgs.why[i];
+    if (frames > 0 && cgs.mem)
+        rl_log(RL_LOG_INFO, "nvn", "conditional render on the device from guest memory behind a batch in flight: %.1f per present",
+               cgs.mem / frames);
+    cgs.mem = 0;
     if (frames > 0 && (cgs.gpu || cgs.cpu_caller || cgs.other_unknown || declined)) {
         rl_log(RL_LOG_INFO, "nvn",
                "conditional render on the device: %.1f per present; checked %llu, %llu mismatched the waiting path; "
@@ -2756,6 +2762,15 @@ static int render_enabled(replay *r, bool *run, bool gpu)
                            (unsigned long long)at);
             }
         }
+    }
+    /* No report pending writes the pair, but a batch in flight may: the device reads both from the pool after that
+     * batch and decides, with no wait. */
+    if (unsettled && gpu && nvn_counters_cond_mem(at, st->render_mode == NVN_RENDER_IF_EQUAL, &st->cond_buf, &st->cond_off)) {
+        cgs.mem++;
+        uint64_t seen[3] = { st->render_addr, UINT64_MAX, UINT64_MAX };
+        nvn_trace_order("render", "conditional render on the device from memory", r->queue, r->submit, r->pos, seen, 3,
+                        true, true);
+        return RL_OK;
     }
     if ((due || unsettled) && !known)
         cond_wait_note(r->mem, at, due);

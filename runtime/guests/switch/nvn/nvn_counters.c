@@ -1127,6 +1127,77 @@ bool nvn_counters_cond_gpu(uint64_t at, uint64_t other, bool equal, VkBuffer *bu
     return true;
 }
 
+bool nvn_counters_cond_mem(uint64_t at, bool equal, VkBuffer *buf, uint64_t *off)
+{
+    void *pool;
+    uint64_t poff;
+    if (hos_fixed() || !cond_ready() || !nvn_guest_buffer(at, 32, &pool, &poff) || nvn_mirror_buffer(pool))
+        return false;
+    uint32_t e = cond_entry();
+    if (e == UINT32_MAX)
+        return false;
+    nvn_vk_end_rendering();
+    /* after what the batches before wrote there, in queue order */
+    nvn_vk_barrier(g.cb);
+    VkBufferCopy cp[2] = { { poff, (VkDeviceSize)e * COND_BYTES + 8, 8 }, { poff + 16, (VkDeviceSize)e * COND_BYTES + 16, 8 } };
+    VK(vkCmdCopyBuffer)(g.cb, (VkBuffer)pool, cdev.buf, 2, cp);
+    cond_compute(e, 1u | 0x80000000u, 0, equal);
+    cdev.last.valid = false;
+    *buf = cdev.buf;
+    *off = (uint64_t)e * COND_BYTES;
+    return true;
+}
+
+int nvn_counters_cond_mem_check(uint8_t *mem, uint64_t at)
+{
+    if (!g.cond_render)
+        return -1;
+    nvn_lock();
+    int rc = 0;
+    replay r = { .mem = mem };
+    void *pool;
+    uint64_t poff;
+    if (!nvn_vk_settle() || !nvn_guest_buffer(at, 32, &pool, &poff))
+        rc = 1;
+    /* The pair as guest memory holds it, both ways, with a difference in the high half only. */
+    static const struct {
+        uint64_t a, b;
+    } cases[] = { { 0, 0 }, { 7, 7 }, { 7, 8 }, { 1ull << 32, 0 }, { 0xffffffff00000001ull, 0xffffffff00000001ull } };
+    for (uint32_t i = 0; i < 2 * sizeof cases / sizeof cases[0] && !rc; i++) {
+        bool equal = i & 1;
+        nvn_st64(mem, at, cases[i / 2].a);
+        nvn_st64(mem, at + 16, cases[i / 2].b);
+        nvn_wrote(mem, at, 32);
+        VkBuffer buf;
+        uint64_t off;
+        if (!nvn_vk_begin(&r) || !nvn_counters_cond_mem(at, equal, &buf, &off) || !nvn_vk_flush(&r))
+            rc = 2;
+        else if (nvn_counters_cond_word(off) != (uint32_t)((cases[i / 2].a == cases[i / 2].b) == equal))
+            rc = 10 + (int)i;
+    }
+    /* What the device wrote there earlier in the queue is what it compares: the CPU's bytes say equal, the fill
+     * before the predicate makes the first counter differ. */
+    if (!rc) {
+        nvn_st64(mem, at, 5);
+        nvn_st64(mem, at + 16, 5);
+        nvn_wrote(mem, at, 32);
+        VkBuffer buf;
+        uint64_t off = 0;
+        if (!nvn_vk_begin(&r))
+            rc = 3;
+        if (!rc) {
+            VK(vkCmdFillBuffer)(g.cb, (VkBuffer)pool, poff, 8, 0x01010101u);
+            if (!nvn_counters_cond_mem(at, true, &buf, &off) || !nvn_vk_flush(&r))
+                rc = 4;
+            else if (nvn_counters_cond_word(off) != 0)
+                rc = 5;
+        }
+    }
+    nvn_vk_settle();
+    nvn_unlock();
+    return rc;
+}
+
 uint32_t nvn_counters_cond_word(uint64_t off) { return cdev.map ? rl_ld32(cdev.map, off) : UINT32_MAX; }
 
 int nvn_counters_cond_gpu_check(replay *r, const uint64_t *values, uint32_t n, uint64_t other, bool equal,

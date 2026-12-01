@@ -137,6 +137,17 @@ static void unlink_run(nvn_sched *s, nvn_sched_run *prev, nvn_sched_run *r)
     s->pending--;
 }
 
+/** @brief Event commands the runs reached: waits, signals that set the word, signals that add to it. */
+static uint64_t ev_count[3];
+
+void nvn_sched_event_counts(uint64_t out[3])
+{
+    for (uint32_t i = 0; i < 3; i++) {
+        out[i] = ev_count[i];
+        ev_count[i] = 0;
+    }
+}
+
 /** @brief Replays r from where it stands; sets *blocked at a wait that is not met. Returns RL_OK or a stop. */
 static int advance(nvn_sched_run *r, const nvn_sched_ops *ops, bool *blocked, bool *moved)
 {
@@ -146,6 +157,7 @@ static int advance(nvn_sched_run *r, const nvn_sched_ops *ops, bool *blocked, bo
             uint32_t *w = e->x[1] ? ops->word(r->user, e->x[1]) : NULL;
             if (!w)
                 return ops->exec(r->user, e, r->items[r->pos].s);
+            ev_count[e->op == NVN_CMD_WAIT_EVENT ? 0 : (uint32_t)e->x[2] == NVN_EVENT_SIGNAL_ADD ? 2 : 1]++;
             if (!(ops->settled && ops->settled(r->user, e->x[1])) && !ops->flush(r->user))
                 return ops->exec(r->user, e, r->items[r->pos].s);
             if (e->op == NVN_CMD_WAIT_EVENT) {

@@ -279,6 +279,12 @@ int nvn_counters_lost_check(rl_ctx *c, uint8_t *mem, uint64_t addr);
  * path decides it. 0 when all hold, -1 when the host device has no conditional rendering or counter queries.
  */
 int nvn_counters_cond_gpu_exact_check(uint8_t *mem, uint64_t addr);
+/**
+ * @brief Tests nvn_counters_cond_mem on the 32 guest bytes at at, in an imported pool: the predicate against the
+ * comparison of the two counters for pairs equal and not, both senses, and against a value the device wrote there
+ * earlier in the same batch. 0 when all hold, -1 without conditional rendering.
+ */
+int nvn_counters_cond_mem_check(uint8_t *mem, uint64_t at);
 /** @brief Whether the host device gives calibrated timestamps (nvn_vk_calibrate). */
 bool nvn_vk_calibrated(void);
 /**
