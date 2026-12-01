@@ -144,14 +144,26 @@ int rl_vm_init_size(rl_vm *vm, uint64_t size, uint64_t host_page)
     if (size & (host_page - 1))
         return -1;
     vm->size = size;
-    vm->map_len = RL_VM_GUARD_LO + vm->size + RL_VM_GUARD_HI + host_page;
+    uint64_t marks = g->write_marks ? size >> RL_DIRTY_SHIFT : 0, below = marks ? RL_DIRTY_OFF : RL_VM_GUARD_LO;
+    if (marks > RL_DIRTY_CAP)
+        return -1;
+    vm->map_len = below + vm->size + RL_VM_GUARD_HI + host_page;
     void *p = os_reserve(vm->map_len);
     if (!p) {
         vm->map_len = 0;
         return -1;
     }
     vm->map_start = p;
-    vm->base = (uint8_t *)(uintptr_t)align_up((uintptr_t)p + RL_VM_GUARD_LO, host_page);
+    vm->base = (uint8_t *)(uintptr_t)align_up((uintptr_t)p + below, host_page);
+    if (marks) {
+        vm->dirty = vm->base - RL_DIRTY_OFF;
+        if (os_protect(vm->dirty, align_up(marks, host_page), PROT_READ | PROT_WRITE) != 0) {
+            os_release(p, vm->map_len);
+            memset(vm, 0, sizeof *vm);
+            return -1;
+        }
+        rl_dirty_attach(vm->dirty, marks);
+    }
     vm->cap = 64;
     vm->blocks = calloc(vm->cap, sizeof *vm->blocks);
     if (!vm->blocks) {
@@ -172,6 +184,8 @@ int rl_vm_init_size(rl_vm *vm, uint64_t size, uint64_t host_page)
 void rl_vm_destroy(rl_vm *vm)
 {
     regions_free(vm);
+    if (vm->dirty)
+        rl_dirty_detach(vm->dirty);
     if (vm->map_start) {
         os_release(vm->map_start, vm->map_len);
         pthread_mutex_destroy(&vm->lock);
@@ -595,6 +609,8 @@ static int set_locked(rl_vm *vm, uint64_t addr, uint64_t size, uint32_t perm, ui
         rl_cw_written(addr, size);
     if (content == RL_VM_DISCARD && discard(vm, addr, size))
         return -1;
+    if (content == RL_VM_DISCARD)
+        rl_dirty_mark_vm(vm, addr, size);
     if (reserve(vm, 2))
         return -1;
     split(vm, addr);
@@ -673,6 +689,7 @@ void rl_vm_kernel_copy(rl_vm *vm, uint64_t dst, uint64_t src, uint64_t size)
     unlock_range(vm, src, size);
     unlock_range(vm, dst, size);
     memmove(vm->base + dst, vm->base + src, size);
+    rl_dirty_mark_vm(vm, dst, size);
     relock_range(vm, src, size);
     relock_range(vm, dst, size);
     vm_unlock(vm);
@@ -689,6 +706,7 @@ void rl_vm_kernel_write(rl_vm *vm, uint64_t dst, const void *src, uint64_t size)
     vm_lock(vm);
     unlock_range(vm, dst, size);
     memcpy(vm->base + dst, src, size);
+    rl_dirty_mark_vm(vm, dst, size);
     relock_range(vm, dst, size);
     vm_unlock(vm);
     change_end(h);
@@ -851,6 +869,7 @@ int rl_vm_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s)
         return -1;
     const rl_vm_change_hook *h = change_begin(vm, addr, size, RL_VM_DISCARD);
     void *p = mmap(vm->base + addr, size, PROT_NONE, MAP_SHARED | MAP_FIXED, s->fd, 0);
+    rl_dirty_mark_vm(vm, addr, size);
     change_end(h);
     return p == MAP_FAILED ? -1 : 0;
 }
