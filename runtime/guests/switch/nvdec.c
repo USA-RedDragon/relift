@@ -432,14 +432,20 @@ static void decode_vp9(const uint32_t *regs)
         return;
     }
     write_surface(&f.out, &luma[3], &chroma[3], row);
-    if (hc)
+    h1x_written(luma[3].base, h1x_bl_size(luma[3].width, luma[3].height, luma[3].block_h_log2));
+    h1x_written(chroma[3].base, h1x_bl_size(chroma[3].width, chroma[3].height, chroma[3].block_h_log2));
+    h1x_written(f.seg_map, mi_n);
+    if (hc) {
         convert_counts(hc, &counts);
+        h1x_written((const uint8_t *)hc, sizeof *hc);
+    }
     if (mv_write && !key && !intra_only) {
         for (size_t i = 0; i < mi_n; i++) {
             memcpy(mv_write[i].mv, st.mvs_out[i].mv, sizeof mv_write[i].mv);
             mv_write[i].ref[0] = st.mvs_out[i].ref[0];
             mv_write[i].ref[1] = st.mvs_out[i].ref[1];
         }
+        h1x_written((const uint8_t *)mv_write, mi_n * sizeof *mv_write);
     }
 }
 

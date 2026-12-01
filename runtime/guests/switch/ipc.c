@@ -158,6 +158,8 @@ bool rl_ipc_buf_write(const rl_ipc_buf *b, const void *src, uint64_t size)
     bool ok = hos_user_range(b->addr, size, HOS_PERM_W);
     if (ok)
         memcpy(hos.vm.base + b->addr, src, size);
+    if (ok)
+        rl_dirty_mark_vm(&hos.vm, b->addr, size);
     hos_unlock();
     return ok;
 }
@@ -578,6 +580,7 @@ rl_result hos_ipc_request(uint32_t handle, uint64_t msg_addr, uint64_t msg_size,
     if (len) {
         hos_lock();
         memcpy(hos.vm.base + msg_addr, m->w, len);
+        rl_dirty_mark_vm(&hos.vm, msg_addr, len);
         hos_unlock();
     }
     if (r->stop) {
