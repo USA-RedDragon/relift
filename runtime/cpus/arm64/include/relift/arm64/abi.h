@@ -1000,6 +1000,29 @@ RL_RUNTIME_API RL_FP_COLD uint64_t rl_fp64_div_cold(uint64_t a, uint64_t b);
 RL_RUNTIME_API RL_FP_COLD uint32_t rl_fp32_muladd_cold(uint32_t addend, uint32_t a, uint32_t b);
 /** @brief rl_fp64_muladd, as rl_fp32_add_cold. */
 RL_RUNTIME_API RL_FP_COLD uint64_t rl_fp64_muladd_cold(uint64_t addend, uint64_t a, uint64_t b);
+/**
+ * @brief rl_fp32_add with the FPCR fpcr and no FPSR pointer, keeping every register as rl_fp32_add_cold does: the one
+ * slow call of an inline fast path whatever its mode, so each copy of the fast path calls out from one place.
+ */
+RL_RUNTIME_API RL_FP_COLD uint32_t rl_fp32_add_cold_fpcr(uint32_t a, uint32_t b, uint32_t fpcr);
+/** @brief rl_fp32_sub, as rl_fp32_add_cold_fpcr. */
+RL_RUNTIME_API RL_FP_COLD uint32_t rl_fp32_sub_cold_fpcr(uint32_t a, uint32_t b, uint32_t fpcr);
+/** @brief rl_fp32_mul, as rl_fp32_add_cold_fpcr. */
+RL_RUNTIME_API RL_FP_COLD uint32_t rl_fp32_mul_cold_fpcr(uint32_t a, uint32_t b, uint32_t fpcr);
+/** @brief rl_fp32_div, as rl_fp32_add_cold_fpcr. */
+RL_RUNTIME_API RL_FP_COLD uint32_t rl_fp32_div_cold_fpcr(uint32_t a, uint32_t b, uint32_t fpcr);
+/** @brief rl_fp64_add, as rl_fp32_add_cold_fpcr. */
+RL_RUNTIME_API RL_FP_COLD uint64_t rl_fp64_add_cold_fpcr(uint64_t a, uint64_t b, uint32_t fpcr);
+/** @brief rl_fp64_sub, as rl_fp32_add_cold_fpcr. */
+RL_RUNTIME_API RL_FP_COLD uint64_t rl_fp64_sub_cold_fpcr(uint64_t a, uint64_t b, uint32_t fpcr);
+/** @brief rl_fp64_mul, as rl_fp32_add_cold_fpcr. */
+RL_RUNTIME_API RL_FP_COLD uint64_t rl_fp64_mul_cold_fpcr(uint64_t a, uint64_t b, uint32_t fpcr);
+/** @brief rl_fp64_div, as rl_fp32_add_cold_fpcr. */
+RL_RUNTIME_API RL_FP_COLD uint64_t rl_fp64_div_cold_fpcr(uint64_t a, uint64_t b, uint32_t fpcr);
+/** @brief rl_fp32_muladd, as rl_fp32_add_cold_fpcr. */
+RL_RUNTIME_API RL_FP_COLD uint32_t rl_fp32_muladd_cold_fpcr(uint32_t addend, uint32_t a, uint32_t b, uint32_t fpcr);
+/** @brief rl_fp64_muladd, as rl_fp32_add_cold_fpcr. */
+RL_RUNTIME_API RL_FP_COLD uint64_t rl_fp64_muladd_cold_fpcr(uint64_t addend, uint64_t a, uint64_t b, uint32_t fpcr);
 #if RL_FP_FZ_HOST
 /**
  * @brief FMADD/FMLA single (addend + a * b, one rounding) under FPCR.FZ and no flags: the host's fused multiply-add in its
@@ -1409,29 +1432,30 @@ RL_FP_INLINE int rl_fz_slow(unsigned bits, int tiny, uint64_t a, uint64_t b, uin
 #endif
 #endif
 
-#define RL_FP_RESULT_(slow, U, r, tiny)                                                \
-    do {                                                                               \
-        U u_;                                                                          \
-        memcpy(&u_, &r, sizeof u_);                                                    \
-        if (RL_FZ_TINY(U, u_, tiny) || RL_FP_NEEDS_SLOW_(U, u_, r, tiny))              \
-            u_ = fpcr == 0 && fpsr == 0 ? slow##_cold(a, b) : slow(a, b, fpcr, fpsr);  \
-        RL_FP_OPAQUE(u_);                                                              \
-        return u_;                                                                     \
-    } while (0)
-
+/*
+ * Every way off the fast path ends in one call (the exact path, keeping every register when there is no FPSR pointer),
+ * so a copy of the fast path in lifted code is the checks, the host operation and one call: lifted functions hold
+ * thousands of copies, and each further call site made them slower to compile than the code they run.
+ */
 #define RL_FP_BINOP(name, slow, T, U, expr, tiny, op)                                   \
     RL_FP_INLINE U name(U a, U b, uint32_t fpcr, uint32_t *fpsr)                       \
     {                                                                                  \
-        if (!rl_fp_fastz(fpcr, fpsr) ||                                                \
-            (RL_FP_FZ_CHECK && (fpcr & RL_FPCR_FZ) && rl_fz_pre(op, sizeof(U) * 8, a, b))) \
-            return slow(a, b, fpcr, fpsr);                                             \
-        T x, y, r;                                                                     \
-        memcpy(&x, &a, sizeof x);                                                      \
-        memcpy(&y, &b, sizeof y);                                                      \
-        RL_FZ_BEGIN(fpcr, x, y);                                                       \
-        r = (expr);                                                                    \
-        RL_FZ_END(r);                                                                  \
-        RL_FP_RESULT_(slow, U, r, tiny);                                               \
+        if (RL_LIKELY(rl_fp_fastz(fpcr, fpsr) &&                                        \
+                      !(RL_FP_FZ_CHECK && (fpcr & RL_FPCR_FZ) && rl_fz_pre(op, sizeof(U) * 8, a, b)))) { \
+            T x, y, r;                                                                 \
+            U u_;                                                                      \
+            memcpy(&x, &a, sizeof x);                                                  \
+            memcpy(&y, &b, sizeof y);                                                  \
+            RL_FZ_BEGIN(fpcr, x, y);                                                   \
+            r = (expr);                                                                \
+            RL_FZ_END(r);                                                              \
+            memcpy(&u_, &r, sizeof u_);                                                \
+            if (RL_LIKELY(!(RL_FZ_TINY(U, u_, tiny) || RL_FP_NEEDS_SLOW_(U, u_, r, tiny)))) { \
+                RL_FP_OPAQUE(u_);                                                      \
+                return u_;                                                             \
+            }                                                                          \
+        }                                                                              \
+        return fpsr ? slow(a, b, fpcr, fpsr) : slow##_cold_fpcr(a, b, fpcr);           \
     }
 
 /** @brief FADD single, inline fast path. */
@@ -1452,7 +1476,6 @@ RL_FP_BINOP(rl_fmul64, rl_fp64_mul, double, uint64_t, x * y, 1, RL_FZ_MUL)
 RL_FP_BINOP(rl_fdiv64, rl_fp64_div, double, uint64_t, x / y, 1, RL_FZ_DIV)
 
 #undef RL_FP_BINOP
-#undef RL_FP_RESULT_
 
 /**
  * @brief FMADD/FMLA single, scalar or one lane, inline fast path: addend +
@@ -1467,7 +1490,7 @@ RL_FP_BINOP(rl_fdiv64, rl_fp64_div, double, uint64_t, x / y, 1, RL_FZ_DIV)
  */
 RL_FP_INLINE uint32_t rl_fmuladd32(uint32_t addend, uint32_t a, uint32_t b, uint32_t fpcr, uint32_t *fpsr)
 {
-    if (!rl_fp_fastz(fpcr, fpsr))
+    if (!RL_FP_FZ_CHECK && !rl_fp_fastz(fpcr, fpsr))
         return rl_fp32_muladd(addend, a, b, fpcr, fpsr);
 #if RL_FP_FZ_HOST
     if (RL_LIKELY(rl_fp_host_fma) && (RL_FP_MXCSR || !(fpcr & RL_FPCR_FZ))) {
@@ -1494,9 +1517,8 @@ RL_FP_INLINE uint32_t rl_fmuladd32(uint32_t addend, uint32_t a, uint32_t b, uint
         return rl_fp32_muladd_fz(addend, a, b);
     }
 #elif RL_FP_FZ_CHECK
-    if (!RL_LIKELY(rl_fp_host_fma) || ((fpcr & RL_FPCR_FZ) && rl_fz_pre_fma(32, addend, a, b)))
-        return rl_fp32_muladd(addend, a, b, fpcr, fpsr);
-    {
+    if (RL_LIKELY(rl_fp_fastz(fpcr, fpsr) && rl_fp_host_fma &&
+                  !((fpcr & RL_FPCR_FZ) && rl_fz_pre_fma(32, addend, a, b)))) {
         float z, x, y;
         uint32_t u;
         memcpy(&z, &addend, 4);
@@ -1505,11 +1527,12 @@ RL_FP_INLINE uint32_t rl_fmuladd32(uint32_t addend, uint32_t a, uint32_t b, uint
         RL_FP_MXCSR_CHECK(fpcr & RL_FPCR_FZ);
         __asm__ volatile("vfmadd231ss %2, %1, %0" : "+x"(z) : "x"(x), "x"(y));
         memcpy(&u, &z, 4);
-        if (RL_FP_NEEDS_SLOW_(uint32_t, u, z, 1))
-            u = fpcr == 0 && fpsr == 0 ? rl_fp32_muladd_cold(addend, a, b) : rl_fp32_muladd(addend, a, b, fpcr, fpsr);
-        RL_FP_OPAQUE(u);
-        return u;
+        if (RL_LIKELY(!RL_FP_NEEDS_SLOW_(uint32_t, u, z, 1))) {
+            RL_FP_OPAQUE(u);
+            return u;
+        }
     }
+    return fpsr ? rl_fp32_muladd(addend, a, b, fpcr, fpsr) : rl_fp32_muladd_cold_fpcr(addend, a, b, fpcr);
 #endif
     float z, x, y, r;
     uint32_t u;
@@ -1527,7 +1550,7 @@ RL_FP_INLINE uint32_t rl_fmuladd32(uint32_t addend, uint32_t a, uint32_t b, uint
 /** @brief FMADD/FMLA double, scalar or one lane, inline fast path, as rl_fmuladd32. */
 RL_FP_INLINE uint64_t rl_fmuladd64(uint64_t addend, uint64_t a, uint64_t b, uint32_t fpcr, uint32_t *fpsr)
 {
-    if (!rl_fp_fastz(fpcr, fpsr))
+    if (!RL_FP_FZ_CHECK && !rl_fp_fastz(fpcr, fpsr))
         return rl_fp64_muladd(addend, a, b, fpcr, fpsr);
 #if RL_FP_FZ_HOST
     if (RL_LIKELY(rl_fp_host_fma) && (RL_FP_MXCSR || !(fpcr & RL_FPCR_FZ))) {
@@ -1554,9 +1577,8 @@ RL_FP_INLINE uint64_t rl_fmuladd64(uint64_t addend, uint64_t a, uint64_t b, uint
         return rl_fp64_muladd_fz(addend, a, b);
     }
 #elif RL_FP_FZ_CHECK
-    if (!RL_LIKELY(rl_fp_host_fma) || ((fpcr & RL_FPCR_FZ) && rl_fz_pre_fma(64, addend, a, b)))
-        return rl_fp64_muladd(addend, a, b, fpcr, fpsr);
-    {
+    if (RL_LIKELY(rl_fp_fastz(fpcr, fpsr) && rl_fp_host_fma &&
+                  !((fpcr & RL_FPCR_FZ) && rl_fz_pre_fma(64, addend, a, b)))) {
         double z, x, y;
         uint64_t u;
         memcpy(&z, &addend, 8);
@@ -1565,11 +1587,12 @@ RL_FP_INLINE uint64_t rl_fmuladd64(uint64_t addend, uint64_t a, uint64_t b, uint
         RL_FP_MXCSR_CHECK(fpcr & RL_FPCR_FZ);
         __asm__ volatile("vfmadd231sd %2, %1, %0" : "+x"(z) : "x"(x), "x"(y));
         memcpy(&u, &z, 8);
-        if (RL_FP_NEEDS_SLOW_(uint64_t, u, z, 1))
-            u = fpcr == 0 && fpsr == 0 ? rl_fp64_muladd_cold(addend, a, b) : rl_fp64_muladd(addend, a, b, fpcr, fpsr);
-        RL_FP_OPAQUE(u);
-        return u;
+        if (RL_LIKELY(!RL_FP_NEEDS_SLOW_(uint64_t, u, z, 1))) {
+            RL_FP_OPAQUE(u);
+            return u;
+        }
     }
+    return fpsr ? rl_fp64_muladd(addend, a, b, fpcr, fpsr) : rl_fp64_muladd_cold_fpcr(addend, a, b, fpcr);
 #endif
     double z, x, y, r;
     uint64_t u;
@@ -1590,37 +1613,39 @@ RL_FP_INLINE uint64_t rl_fmuladd64(uint64_t addend, uint64_t a, uint64_t b, uint
  */
 RL_FP_INLINE uint32_t rl_fsqrt32(uint32_t a, uint32_t fpcr, uint32_t *fpsr)
 {
-    if (!rl_fp_fastz(fpcr, fpsr) || (RL_FP_FZ_CHECK && (fpcr & RL_FPCR_FZ) && rl_fz_denorm(32, a)))
-        return rl_fp32_sqrt(a, fpcr, fpsr);
-    float x, r;
-    uint32_t u;
-    memcpy(&x, &a, 4);
-    RL_FZ_BEGIN(fpcr, x, x);
-    r = __builtin_sqrtf(x);
-    RL_FZ_END(r);
-    memcpy(&u, &r, 4);
-    if (RL_FP_NEEDS_SLOW_(uint32_t, u, r, 0))
-        u = fpcr == 0 && fpsr == 0 ? rl_fp32_sqrt_cold(a) : rl_fp32_sqrt(a, fpcr, fpsr);
-    RL_FP_OPAQUE(u);
-    return u;
+    if (RL_LIKELY(rl_fp_fastz(fpcr, fpsr) && !(RL_FP_FZ_CHECK && (fpcr & RL_FPCR_FZ) && rl_fz_denorm(32, a)))) {
+        float x, r;
+        uint32_t u;
+        memcpy(&x, &a, 4);
+        RL_FZ_BEGIN(fpcr, x, x);
+        r = __builtin_sqrtf(x);
+        RL_FZ_END(r);
+        memcpy(&u, &r, 4);
+        if (RL_LIKELY(!RL_FP_NEEDS_SLOW_(uint32_t, u, r, 0))) {
+            RL_FP_OPAQUE(u);
+            return u;
+        }
+    }
+    return fpcr == 0 && fpsr == 0 ? rl_fp32_sqrt_cold(a) : rl_fp32_sqrt(a, fpcr, fpsr);
 }
 
 /** @brief FSQRT double, scalar or one lane, inline fast path, as rl_fsqrt32. */
 RL_FP_INLINE uint64_t rl_fsqrt64(uint64_t a, uint32_t fpcr, uint32_t *fpsr)
 {
-    if (!rl_fp_fastz(fpcr, fpsr) || (RL_FP_FZ_CHECK && (fpcr & RL_FPCR_FZ) && rl_fz_denorm(64, a)))
-        return rl_fp64_sqrt(a, fpcr, fpsr);
-    double x, r;
-    uint64_t u;
-    memcpy(&x, &a, 8);
-    RL_FZ_BEGIN(fpcr, x, x);
-    r = __builtin_sqrt(x);
-    RL_FZ_END(r);
-    memcpy(&u, &r, 8);
-    if (RL_FP_NEEDS_SLOW_(uint64_t, u, r, 0))
-        u = fpcr == 0 && fpsr == 0 ? rl_fp64_sqrt_cold(a) : rl_fp64_sqrt(a, fpcr, fpsr);
-    RL_FP_OPAQUE(u);
-    return u;
+    if (RL_LIKELY(rl_fp_fastz(fpcr, fpsr) && !(RL_FP_FZ_CHECK && (fpcr & RL_FPCR_FZ) && rl_fz_denorm(64, a)))) {
+        double x, r;
+        uint64_t u;
+        memcpy(&x, &a, 8);
+        RL_FZ_BEGIN(fpcr, x, x);
+        r = __builtin_sqrt(x);
+        RL_FZ_END(r);
+        memcpy(&u, &r, 8);
+        if (RL_LIKELY(!RL_FP_NEEDS_SLOW_(uint64_t, u, r, 0))) {
+            RL_FP_OPAQUE(u);
+            return u;
+        }
+    }
+    return fpcr == 0 && fpsr == 0 ? rl_fp64_sqrt_cold(a) : rl_fp64_sqrt(a, fpcr, fpsr);
 }
 
 /**
