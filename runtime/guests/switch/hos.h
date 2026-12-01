@@ -357,6 +357,8 @@ struct hos_thread {
     bool host_set;
     /** @brief When the current hos_block began (host monotonic ns), 0 while not blocked. */
     int64_t block_ns;
+    /** @brief When hos_wake woke the current hos_block (host monotonic ns), set only while hos_block_span is. */
+    int64_t wake_ns;
 };
 
 /** @brief Most guest views of one shared memory object at a time. */
@@ -644,7 +646,11 @@ bool hos_block(hos_thread *t, int64_t timeout_ns);
  * mid, then waiting for a core until hi (host monotonic ns).
  */
 extern void (*hos_block_span)(int64_t lo, int64_t mid, int64_t hi);
-/** @brief Wakes t with result r. Lock held. */
+/**
+ * @brief Wakes t with result r. Lock held. The host thread of t wakes only
+ * once the scheduler grants t a core, so a thread whose core is taken stays
+ * asleep instead of waking to wait again.
+ */
 void hos_wake(hos_thread *t, rl_result r);
 
 /** @brief Reads RELIFT_SCHED (strict by default; free or stats) and clock.fixed_step. Called by rl_hos_init. */
