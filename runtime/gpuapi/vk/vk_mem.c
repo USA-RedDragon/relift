@@ -755,8 +755,10 @@ uint64_t vkh_vkMapMemory(rl_ctx *restrict c, uint8_t *mem)
                 r->host = NULL;
                 VKF_FN(k.fns, vkUnmapMemory)(dev, (VkDeviceMemory)(uintptr_t)r->handle);
                 res = VK_ERROR_MEMORY_MAP_FAILED;
-            } else if (!tracked)
+            } else if (!tracked) {
                 memcpy(mem + r->va, base, r->size);
+                rl_dirty_mark(r->va, r->size);
+            }
         }
     }
     if (res >= 0) {
