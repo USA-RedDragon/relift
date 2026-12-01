@@ -3541,7 +3541,8 @@ void nvn_vk_test_clear_lost(void)
 static bool spec_check(void);
 
 /**
- * @brief Set around a submit of the early hand-off (a set's batch after chunk_ns of recording): it carries no mirror
+ * @brief Set around a submit within a command set (the early hand-off after chunk_ns of recording, the end of a batch
+ * that may write anywhere): it carries no mirror
  * readback and waits for none. The readback goes with the next submit that is not one, or with the flush a read of
  * guest memory makes first (g_readback_deferred), so no read and no completion the game sees comes before it lands.
  */
@@ -10122,9 +10123,14 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
     /* A command that made the batch one that may write anywhere ends it: reads of guest memory then wait through this
      * batch only, which the device usually finished by then, not through the work recorded after it.
      * RELIFT_NVN_SPLIT_ANY=0 keeps recording into it. */
-    if (rc == RL_OK && !any_before && g_recording && g_writes.all && !g_writes.overflow && split_any_on() &&
-        !nvn_vk_submit(r))
-        rc = nvn_vk_stop(r, "the host device failed a submit after %s", nvn_cmd_name(e->op));
+    if (rc == RL_OK && !any_before && g_recording && g_writes.all && !g_writes.overflow && split_any_on()) {
+        /* a hand-off within the set, as the early one: its mirror readback goes with the set's end or a read */
+        g_chunk_submit = true;
+        bool ok = nvn_vk_submit(r);
+        g_chunk_submit = false;
+        if (!ok)
+            rc = nvn_vk_stop(r, "the host device failed a submit after %s", nvn_cmd_name(e->op));
+    }
     if (nvn_trace_active)
         nvn_trace_command(r, e, true);
     if (g_want_retire)
