@@ -222,6 +222,51 @@ TEST(nvn_async_worker_runs_items_in_order_and_drains)
     CHECK_EQ(atomic_load(&async_seen[21]), 7u);
 }
 
+static _Atomic int tex_gate;
+static uint32_t tex_seen[3];
+
+static void tex_hold(void *arg)
+{
+    (void)arg;
+    while (!atomic_load(&tex_gate)) {
+        struct timespec ts = { 0, 100 * 1000 };
+        nanosleep(&ts, NULL);
+    }
+}
+
+static void tex_read(void *arg)
+{
+    uintptr_t i = (uintptr_t)arg;
+    nvn_tex_desc d;
+    tex_seen[i] = nvn_texture_desc(0x7a000, &d) ? d.width : 0;
+}
+
+TEST(nvn_queued_replay_sees_the_texture_as_it_was_posted_without_a_drain)
+{
+    nvn_async_drain();
+    nvn_render_thread_force(0);
+    atomic_store(&tex_gate, 0);
+    nvn_tex_desc a = { .target = 1, .format = 37, .width = 64, .height = 64, .depth = 1, .levels = 1 };
+    nvn_tex_desc b = a;
+    b.width = 128;
+    /* the worker is held, so every read below runs after both records */
+    CHECK(nvn_async_post(tex_hold, NULL));
+    CHECK(nvn_async_post(tex_read, (void *)0));
+    CHECK(nvn_texture_record(0x7a000, &a, NULL));
+    CHECK(nvn_async_post(tex_read, (void *)1));
+    CHECK(nvn_texture_record(0x7a000, &b, NULL));
+    CHECK(nvn_async_post(tex_read, (void *)2));
+    CHECK(nvn_async_pending() == 4u);
+    nvn_tex_desc now;
+    CHECK(nvn_texture_desc(0x7a000, &now) && now.width == 128);
+    atomic_store(&tex_gate, 1);
+    nvn_async_drain();
+    CHECK_EQ(tex_seen[0], 0u);
+    CHECK_EQ(tex_seen[1], 64u);
+    CHECK_EQ(tex_seen[2], 128u);
+    nvn_render_thread_force(-1);
+}
+
 TEST(nvn_rt_ahead_lets_the_game_run_past_a_submit_and_waits_at_its_own_sync_wait)
 {
     nvn_async_drain();

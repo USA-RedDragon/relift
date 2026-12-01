@@ -68,6 +68,12 @@ void nvn_async_drain_prev_present(void);
 void nvn_drain_stats_report(double frames);
 /** @brief Whether the calling thread is the worker. */
 bool nvn_async_on_worker(void);
+/** @brief On the worker, the post number of the item it runs (items posted before it have smaller ones); 0 elsewhere. */
+uint64_t nvn_async_replay_seq(void);
+/** @brief How many items were posted so far: an item posted from now on has a larger post number. */
+uint64_t nvn_async_posted(void);
+/** @brief How many items the worker finished, in post order: every item numbered up to it is done. */
+uint64_t nvn_async_finished(void);
 /** @brief Items posted and not finished. */
 uint32_t nvn_async_pending(void);
 

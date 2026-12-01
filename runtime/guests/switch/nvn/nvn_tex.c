@@ -79,7 +79,26 @@ typedef struct nvn_texture {
     bool has_builder;
     /** @brief The game finalized the texture; its description stays (see nvnh_nvnTextureFinalize). */
     bool finalized;
+    /** @brief How many replay items were posted when it was recorded: those items still see prev (texture_as_posted). */
+    uint64_t from_seq;
+    /** @brief The record this one replaced at the same address while items posted before it were still queued (one
+     * reference held), under versions_lock; NULL once no queued item can name it. */
+    struct nvn_texture *prev;
 } nvn_texture;
+
+/** @brief Guards every nvn_texture.prev. */
+static pthread_mutex_t versions_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void texture_drop(nvn_obj *o)
+{
+    nvn_texture *t = (nvn_texture *)o;
+    pthread_mutex_lock(&versions_lock);
+    nvn_texture *p = t->prev;
+    t->prev = NULL;
+    pthread_mutex_unlock(&versions_lock);
+    if (p)
+        nvn_obj_release(&p->o);
+}
 
 typedef struct nvn_desc_pool {
     nvn_obj o;
@@ -423,10 +442,8 @@ static int driver_texture_init(rl_ctx *c, uint8_t *mem, uint64_t tex, uint64_t b
 uint64_t nvnh_nvnTextureInitialize(rl_ctx *c, uint8_t *mem)
 {
     uint64_t tex = c->x[0], builder = c->x[1];
-    /* A texture at an address no texture was made at is invisible to queued replay; a re-made one replaces what
-     * recorded commands name, so it waits for the worker. */
-    if (!nvn_async_narrow_drains() || nvn_obj_get(tex, NVN_TEXTURE))
-        nvn_async_drain();
+    static int stats_slot = -1;
+    nvn_drain_count("nvnTextureInitialize", &stats_slot, 0, false);
     bool ok = true;
     int rc = nvn_generation() == 1 ? RL_OK : driver_texture_init(c, mem, tex, builder, &ok);
     if (rc != RL_OK)
@@ -544,9 +561,46 @@ bool nvn_texture_desc(uint64_t tex, nvn_tex_desc *out)
     nvn_texture *t = (nvn_texture *)nvn_obj_acquire(tex, NVN_TEXTURE);
     if (!t)
         return false;
-    *out = t->d;
+    uint64_t seq = nvn_async_replay_seq();
+    bool found = true;
+    if (seq && t->from_seq >= seq) {
+        /* the replay item was posted before t was recorded: it sees what the address held then, or no texture */
+        pthread_mutex_lock(&versions_lock);
+        const nvn_texture *v = t;
+        while (v && v->from_seq >= seq)
+            v = v->prev;
+        found = v != NULL;
+        if (v)
+            *out = v->d;
+        pthread_mutex_unlock(&versions_lock);
+    } else {
+        *out = t->d;
+    }
     nvn_obj_release(&t->o);
-    return true;
+    return found;
+}
+
+/**
+ * @brief Links the record t, not yet published, to the one it replaces at tex while replay items posted before t still
+ * wait, and cuts every older record no item still waiting can name (an item numbered above nvn_async_finished sees a
+ * record recorded at or after its post).
+ */
+static void keep_versions(nvn_texture *t, uint64_t tex)
+{
+    uint64_t finished = nvn_async_finished();
+    nvn_texture *old = t->from_seq > finished ? (nvn_texture *)nvn_obj_acquire(tex, NVN_TEXTURE) : NULL;
+    nvn_texture *cut = NULL;
+    pthread_mutex_lock(&versions_lock);
+    t->prev = old;
+    for (nvn_texture *v = t; v; v = v->prev)
+        if (v->from_seq <= finished) {
+            cut = v->prev;
+            v->prev = NULL;
+            break;
+        }
+    pthread_mutex_unlock(&versions_lock);
+    if (cut)
+        nvn_obj_release(&cut->o);
 }
 
 bool nvn_texture_record(uint64_t tex, const nvn_tex_desc *d, const uint8_t *builder)
@@ -567,6 +621,9 @@ bool nvn_texture_record(uint64_t tex, const nvn_tex_desc *d, const uint8_t *buil
     }
     nvn_texture *t = (nvn_texture *)nvn_obj_new(tex, NVN_TEXTURE, sizeof *t);
     if (t) {
+        t->o.drop = texture_drop;
+        t->from_seq = nvn_async_posted();
+        keep_versions(t, tex);
         t->d = *d;
         if (builder) {
             memcpy(t->builder, builder, sizeof t->builder);
