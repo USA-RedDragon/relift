@@ -1110,6 +1110,8 @@ bool nvn_vk_wr_predicted(uint64_t lo, uint64_t hi, bool *anywhere);
 uint64_t nvn_vk_wr_proof_seq(void);
 /** @brief Whether nvn_untile_move can move v's bytes on the GPU (nvn_untile.c). */
 bool nvn_untile_can(const vimg *v);
+/** @brief Whether an upload of v goes from its storage to the image on the device: nvn_untile_can, or through a packed device buffer (a compressed or depth format of 4, 8 or 16 bytes a block). */
+bool nvn_untile_can_upload(const vimg *v);
 /** @brief Why nvn_untile_move cannot move v's bytes on the GPU, in a few words; NULL when it can. */
 const char *nvn_untile_refusal(const vimg *v);
 /** @brief Frees what v's depth moves keep (vimg.dtwin); the batches that used it must have run. */
@@ -1770,6 +1772,13 @@ void nvn_cond_end(const nvn_gfx *st);
  * predicate word's buffer and offset; false when the report is not of that form or the device cannot.
  */
 bool nvn_counters_cond_gpu(uint64_t at, uint64_t other, bool equal, VkBuffer *buf, uint64_t *off);
+/**
+ * @brief The device predicate of a conditional render whose two counters are the 64-bit values at guest addresses at
+ * and at + 16, in an imported pool, that no report pending writes but a batch in flight may: records their copy from
+ * the pool after that batch in queue order and the predicate's computation (runs when equal == (first == second)), as
+ * the console's GPU reads them when it reaches the draw; false when the pool is not imported or the device cannot.
+ */
+bool nvn_counters_cond_mem(uint64_t at, bool equal, VkBuffer *buf, uint64_t *off);
 /**
  * @brief Why the last nvn_counters_cond_gpu declined: 1 no device support, 2 no report at the address in the batch
  * being recorded or one in flight (or its completion has begun), 3 another report overlaps it, 4 not a valid samples-passed report, 5 its reset not in the batch or

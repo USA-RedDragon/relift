@@ -307,6 +307,21 @@ TEST(nvn_clear_buffer_in_a_pool_fills_the_value_in_command_order)
     }
 }
 
+/** A conditional render whose counters a batch in flight may write: the device compares them where the queue reaches the draw. */
+TEST(nvn_a_conditional_render_behind_a_batch_in_flight_compares_the_counters_on_the_device)
+{
+    RECORDING(c, heap, cb);
+    (void)cb;
+    IMPORTED_POOL(c, heap, gpu, mem, nvn_a_conditional_render_behind_a_batch_in_flight_compares_the_counters_on_the_device);
+    (void)gpu;
+    int rc = nvn_counters_cond_mem_check(t_mem(), mem + 0x400);
+    if (rc < 0) {
+        fprintf(stderr, "nvn_a_conditional_render_behind_a_batch_in_flight_compares_the_counters_on_the_device: no conditional rendering, skipped\n");
+        return;
+    }
+    CHECK_EQ(rc, 0);
+}
+
 /** A buffer texture read through the arena while a batch that may write anywhere is in flight: no wait, one check, no mismatch. */
 TEST(nvn_a_buffer_texture_read_without_waiting_keeps_bytes_the_writer_left_alone)
 {

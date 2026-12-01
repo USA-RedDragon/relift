@@ -208,6 +208,14 @@ bool nvn_untile_can(const vimg *v)
     return movable(v) && (a = guest_address(v->storage, v->d.size)) != 0 && a % 4 == 0;
 }
 
+bool nvn_untile_can_upload(const vimg *v)
+{
+    if (nvn_untile_can(v))
+        return true;
+    uint64_t a;
+    return packable(v) && (a = guest_address(v->storage, v->d.size)) != 0 && a % 4 == 0;
+}
+
 /** @brief The format checks of nvn_untile_can, without the storage's: v's texels can move as words: of 4, 8 or 16 bytes, or 1 or 2 bytes a texel (not 3D). */
 static bool movable(const vimg *v)
 {

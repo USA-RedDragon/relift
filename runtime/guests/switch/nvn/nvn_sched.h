@@ -94,6 +94,8 @@ bool nvn_sched_add(nvn_sched *s, uint64_t queue, nvn_sched_item *items, uint32_t
  * a command returned.
  */
 int nvn_sched_pump(nvn_sched *s, const nvn_sched_ops *ops, nvn_sched_run **done);
+/** @brief The event commands runs reached since the last call: waits, signals that set the word, signals that add to it. */
+void nvn_sched_event_counts(uint64_t out[3]);
 
 /** @brief Frees a run and its items. */
 void nvn_sched_run_free(nvn_sched_run *r);
