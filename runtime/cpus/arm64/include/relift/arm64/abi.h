@@ -1133,7 +1133,7 @@ static inline void rl_msr_fpsr_flags(void) { rl_fp_host_clear(); }
 RL_FP_INLINE void rl_fp_raise(uint32_t f)
 {
 #if defined(RL_FP_FLAGS)
-    if (f)
+    if (RL_UNLIKELY(f))
         rl_fp_host_raise(f);
 #else
     (void)f;
