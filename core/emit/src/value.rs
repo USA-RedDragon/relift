@@ -684,8 +684,11 @@ pub(crate) fn emit_op(
 }
 
 /// How far from the stack pointer a store may land and still count as on
-/// the guest stack: further than any frame's immediate offset reaches.
-const STACK_REACH: i64 = 1 << 24;
+/// the guest stack: further than any immediate offset reaches (65520 for a
+/// 16-byte store). The runtime keeps pages within this distance of a guest
+/// stack off marks (`RL_DIRTY_STACK_REACH` in `relift/abi_core.h`, which
+/// must hold the same value).
+pub const STACK_REACH: i64 = 1 << 16;
 
 /// Whether `v` of `b` is the stack pointer at block entry plus a constant
 /// within [`STACK_REACH`], through 64-bit adds and subtracts of constants

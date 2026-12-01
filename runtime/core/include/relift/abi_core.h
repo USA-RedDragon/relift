@@ -61,7 +61,7 @@
 #endif
 
 /** @brief Contract version. A hot-loaded unit with a different value is refused. */
-#define RL_ABI_VERSION 16u
+#define RL_ABI_VERSION 17u
 
 /** @brief Lifted function return on a CPU without a link register: normal return to the caller. A CPU with one returns where its return went instead (docs/abi.md section 5.4). */
 #define RL_OK 0
@@ -281,6 +281,14 @@ RL_RUNTIME_API void rl_io_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t
 #define RL_DIRTY_PAGE (UINT64_C(1) << RL_DIRTY_SHIFT)
 /** @brief Distance from guest address 0 down to the mark of guest page 0, in host bytes. */
 #define RL_DIRTY_OFF (UINT64_C(1) << 29)
+/**
+ * @brief How far from the stack pointer a plain store may land and set no mark (relift_emit's STACK_REACH): a store at
+ * the stack pointer at block entry plus a constant of less than this either way. The exemption is sound only for
+ * memory no layer tracks by marks, so such a layer keeps every page within this distance of a guest stack on another
+ * kind of tracking (the Switch: nvn_track_add_marks and hos_stack_spans). More than any immediate offset reaches
+ * (65520 for a 16-byte store), so only frames over 64 KiB that build an offset with an add mark their far stores.
+ */
+#define RL_DIRTY_STACK_REACH (UINT64_C(1) << 16)
 /** @brief Most marks the table holds (a guest space of up to RL_DIRTY_CAP << RL_DIRTY_SHIFT bytes, 1 TiB). */
 #define RL_DIRTY_CAP (UINT64_C(1) << 28)
 

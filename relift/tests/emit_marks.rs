@@ -209,3 +209,28 @@ fn every_guest_write_marks_its_pages_outside_the_stack() {
         bad.join("\n")
     );
 }
+
+/// The emitter's stack rule and the runtime's guard against it use one
+/// distance: `relift_emit::STACK_REACH` and `RL_DIRTY_STACK_REACH`. A
+/// runtime guarding less than the emitter exempts would track by marks a
+/// page that stack stores write unmarked.
+#[test]
+fn the_stack_reach_is_the_runtimes() {
+    let h = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../runtime/core/include/relift/abi_core.h"),
+    )
+    .expect("abi_core.h");
+    let line = h
+        .lines()
+        .find_map(|l| l.strip_prefix("#define RL_DIRTY_STACK_REACH "))
+        .expect("RL_DIRTY_STACK_REACH");
+    let shift: u32 = line
+        .trim()
+        .strip_prefix("(UINT64_C(1) << ")
+        .and_then(|s| s.strip_suffix(')'))
+        .expect("a power of two")
+        .parse()
+        .expect("a shift");
+    assert_eq!(relift_emit::STACK_REACH, 1i64 << shift);
+}

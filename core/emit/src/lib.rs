@@ -23,6 +23,7 @@ mod reuse;
 mod state;
 mod time;
 mod value;
+pub use value::STACK_REACH;
 
 use reuse::Targets;
 pub use reuse::{Key, Store};
