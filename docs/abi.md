@@ -193,6 +193,42 @@ Prototype names used in the tags:
   including 20,000-operation random alias tests against a reference; normal
   load 1.25 ns, emulated access about 2.06 us]
 
+### 2.1 Write marks
+
+A guest whose runtime declares `rl_guest_desc.write_marks` gets a byte per
+4 KiB guest page (`RL_DIRTY_SHIFT`, the same on every host: the marks are
+plain stores, so a 16 KiB host page changes nothing) at `mem -
+RL_DIRTY_OFF` (512 MiB below guest address 0). `rl_vm_init` reserves it as
+part of the space and opens only `size >> 12` bytes of it (128 MiB of
+address space for a 39-bit space, zero pages until written). The guest's
+build sets `relift_emit::Options::write_marks` to match: a mark table
+without marks only wastes the reservation; marks without a table write
+outside it.
+
+- **Lifted code** (`RL_E_MARK`, `rl_dirty_lifted`): after every guest store,
+  store-exclusive, atomic, compare-and-swap and DC ZVA, the marks of the
+  first and the last byte's page are set to 1. A plain store whose address
+  is the stack pointer plus a constant (within 16 MiB, through adds,
+  subtracts and extensions in the instruction's block) marks nothing: the
+  guest stack is never memory another device reads. Exclusives and atomics
+  mark even there.
+- **The runtime's own writes** into guest memory on the guest's behalf
+  (`rl_vm_kernel_write` and `_copy`, discards, shared-memory maps, IPC
+  buffers and replies, the memory routine overrides, setjmp, kernel mutex
+  words, video engines) call `rl_dirty_mark` or `rl_dirty_mark_vm`.
+- **The collector** (`rl_dirty_take`, one consumer) clears and reports the
+  runs of marked pages in a range; `rl_dirty_sync` follows a batch of takes.
+  How a take orders the data a mark stands for depends on the host
+  (`enum rl_dirty_rule`, chosen when the first space with marks is made and
+  logged): x86-64 and others use release marks and an acquire exchange;
+  aarch64 uses plain marks (a release store there waits for every store
+  before it, about 60 ns for a store that streams past the cache on an
+  M2), with a membarrier process barrier in `rl_dirty_sync` on Linux and
+  Android, or, where that is missing (Apple, or refused), with every
+  reported page reported again by the next take of it.
+  [verified: threaded store-against-take race under all three rules,
+  `runtime/core/tests/test_dirty.c`]
+
 ## 3. Guest context (`rl_ctx`)
 
 One `rl_ctx` per guest thread, allocated by the core from the A64 CPU

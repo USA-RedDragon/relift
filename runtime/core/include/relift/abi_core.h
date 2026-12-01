@@ -266,6 +266,47 @@ RL_RUNTIME_API void rl_io_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t
 #define RL_MUSTTAIL __attribute__((musttail))
 /** @brief Marks the unlikely branch of a pending check. */
 #define RL_UNLIKELY(x) __builtin_expect(!!(x), 0)
+
+/**
+ * @brief Write marks (docs/abi.md section 2.1): a guest that declares them (rl_guest_desc.write_marks) gets one byte per
+ * RL_DIRTY_PAGE bytes of guest memory, at a constant distance below guest address 0, which every guest store of its
+ * lifted code (outside the guest stack) sets to nonzero after the store, and the runtime's own writes into guest memory
+ * set through rl_dirty_mark. rl_dirty_take reads and clears them.
+ *
+ * The granule is a constant of the lifted code, not the host page: the marks are plain stores, so a 16 KiB host page
+ * changes nothing, and 4 KiB is the guest page of every guest that uses them.
+ */
+#define RL_DIRTY_SHIFT 12u
+/** @brief Bytes of guest memory one mark stands for. */
+#define RL_DIRTY_PAGE (UINT64_C(1) << RL_DIRTY_SHIFT)
+/** @brief Distance from guest address 0 down to the mark of guest page 0, in host bytes. */
+#define RL_DIRTY_OFF (UINT64_C(1) << 29)
+/** @brief Most marks the table holds (a guest space of up to RL_DIRTY_CAP << RL_DIRTY_SHIFT bytes, 1 TiB). */
+#define RL_DIRTY_CAP (UINT64_C(1) << 28)
+
+/**
+ * @brief The order of a lifted mark store, by host. On aarch64 a plain store: a release store there waits for the
+ * stores before it, about 60 ns for a store that streams past the cache, and the collector orders the data instead
+ * (enum rl_dirty_rule in the core). Elsewhere a release store, which on x86-64 is a plain store too: whoever clears
+ * the mark with an acquire exchange then sees the bytes the guest stored before it.
+ */
+#if defined(__aarch64__)
+#define RL_DIRTY_ORDER __ATOMIC_RELAXED
+#else
+#define RL_DIRTY_ORDER __ATOMIC_RELEASE
+#endif
+
+/**
+ * @brief Sets the marks of the pages of the first and the last byte of an n-byte guest store at a (n at most 64; a
+ * store crosses at most one page boundary), after the store (RL_DIRTY_ORDER).
+ */
+static inline void rl_dirty_lifted(uint8_t *mem, uint64_t a, unsigned n)
+{
+    uint8_t *t = mem - RL_DIRTY_OFF;
+    __atomic_store_n(t + (a >> RL_DIRTY_SHIFT), (uint8_t)1, RL_DIRTY_ORDER);
+    if (n > 1)
+        __atomic_store_n(t + ((a + n - 1u) >> RL_DIRTY_SHIFT), (uint8_t)1, RL_DIRTY_ORDER);
+}
 /**
  * @brief A transfer through dispatch that leaves no host frame (a computed
  * jump, a tail call, a jump to code outside the function's known targets),

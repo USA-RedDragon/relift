@@ -94,6 +94,12 @@ typedef struct rl_guest_desc {
     uint32_t address_bits;
     /** @brief Rate of the guest's clock in ticks per second (rl_ns_to_ticks). */
     uint64_t tick_hz;
+    /**
+     * @brief Whether the guest's lifted code sets write marks (RL_DIRTY_SHIFT in relift/abi_core.h): rl_vm_init then
+     * reserves and opens the mark table below the space. The guest's build must emit the marks (the emitter's
+     * write_marks) exactly when this is set: marks with no table write outside the reservation.
+     */
+    bool write_marks;
 } rl_guest_desc;
 
 /**
@@ -314,6 +320,8 @@ typedef struct rl_vm {
     uint64_t host_page;
     /** @brief Guest page size (rl_guest_desc.page_size). */
     uint64_t guest_page;
+    /** @brief The write mark of guest page 0 (base - RL_DIRTY_OFF), or NULL when the guest declares no marks. */
+    uint8_t *dirty;
     /** @brief Sorted, coalesced blocks covering [0, size). */
     rl_vm_block *blocks;
     /** @brief Number of blocks in use. */
@@ -446,6 +454,74 @@ static inline bool rl_vm_contains(const rl_vm *vm, uint64_t addr, uint64_t size)
 RL_RUNTIME_API void rl_vm_kernel_copy(rl_vm *vm, uint64_t dst, uint64_t src, uint64_t size);
 /** @brief Copies host bytes into guest memory ignoring guest permissions. */
 RL_RUNTIME_API void rl_vm_kernel_write(rl_vm *vm, uint64_t dst, const void *src, uint64_t size);
+/**
+ * @brief Write marks (relift/abi_core.h, RL_DIRTY_SHIFT): sets the mark of every page of guest [addr, addr + size),
+ * after the caller wrote those bytes, for a write into guest memory not made by a lifted store (a copy the runtime
+ * makes for the guest). Nothing when no space has marks. Any thread; lock-free.
+ */
+RL_RUNTIME_API void rl_dirty_mark(uint64_t addr, uint64_t size);
+/** @brief rl_dirty_mark in the marks of vm (nothing when it keeps none). */
+RL_RUNTIME_API void rl_dirty_mark_vm(const rl_vm *vm, uint64_t addr, uint64_t size);
+/** @brief True when vm keeps write marks. */
+static inline bool rl_dirty_on(const rl_vm *vm) { return vm->dirty != NULL; }
+/** @brief A run of written guest pages: [addr, addr + size), both multiples of RL_DIRTY_PAGE. */
+typedef struct rl_dirty_run {
+    uint64_t addr, size;
+} rl_dirty_run;
+/**
+ * @brief Takes the write marks of the pages that guest [lo, hi) touches: clears them (RL_DIRTY_LINGER: owes each
+ * one more report) and gives their runs in out
+ * (at most max, max at least 1), in address order, adjacent pages merged. Returns the number of runs; *next gets the
+ * guest address to call again from when out filled before hi (hi otherwise). Pages outside the range keep their marks.
+ *
+ * Ordering (enum rl_dirty_rule; with rl_dirty_sync after the batch): the bytes a guest store put before a mark this
+ * call cleared are visible to the caller when it reads them.
+ * A store whose mark lands after the clear leaves the mark set for the next take. So a caller that takes, then copies
+ * the runs, never misses a write: a write it does not see in the copy is marked again. One caller only: a take clears
+ * the marks for everyone.
+ */
+RL_RUNTIME_API size_t rl_dirty_take(rl_vm *vm, uint64_t lo, uint64_t hi, rl_dirty_run *out, size_t max, uint64_t *next);
+/**
+ * @brief How a take orders the data a mark stands for (chosen once by the host when the first space with marks is
+ * made, and logged).
+ */
+enum rl_dirty_rule {
+    /** @brief Release marks (x86-64 and other hosts that are not aarch64): a take's acquire exchange is enough. */
+    RL_DIRTY_ORDERED = 0,
+    /**
+     * @brief Relaxed marks and a process-wide barrier (membarrier, aarch64 Linux and Android): rl_dirty_sync, after a
+     * batch of takes and before reading the pages, makes visible every store made before a mark the takes cleared.
+     */
+    RL_DIRTY_BARRIER = 1,
+    /**
+     * @brief Relaxed marks with no barrier (Apple aarch64, or Linux where membarrier is missing or refused): a page a
+     * take reports is reported once more by the next take of it, written or not. A store the GPU may see at a
+     * submit is ordered before that submit by the guest (program order on the submitting thread or the guest's own
+     * synchronization, which lifts to host atomics and fences), and the layer's take for that submit runs after the
+     * submit under its lock, so the store and its mark both happen before that take: the take reports the page and
+     * sees the bytes. A store that races a take can have its mark taken while its bytes are not yet visible; the page
+     * then lingers into the next take, the one at the next submit, by which time the store is ordered before it if
+     * the GPU may see it there. Only a store ordered before no submit until the one after that relies on the host
+     * having made it visible within a submit's time (store buffers drain in well under a microsecond).
+     */
+    RL_DIRTY_LINGER = 2
+};
+/** @brief The rule in use (enum rl_dirty_rule), -1 before the first space with marks. */
+RL_RUNTIME_API int rl_dirty_rule(void);
+/** @brief Tests only: makes the collector use rule (enum rl_dirty_rule) from now on; returns the rule before. */
+RL_RUNTIME_API int rl_dirty_test_rule(int rule);
+/**
+ * @brief Call once after a batch of rl_dirty_take and before reading the pages they reported. Under RL_DIRTY_BARRIER
+ * it runs the process-wide barrier (only when a take of the batch reported a page); under the other rules nothing.
+ */
+RL_RUNTIME_API void rl_dirty_sync(void);
+/** @brief True when a page that guest [lo, hi) touches is marked; clears nothing. */
+RL_RUNTIME_API bool rl_dirty_any(const rl_vm *vm, uint64_t lo, uint64_t hi);
+/** @brief Makes table (pages marks) the one rl_dirty_mark writes; vm.c calls it for a space made with marks. */
+RL_RUNTIME_API void rl_dirty_attach(uint8_t *table, uint64_t pages);
+/** @brief Undoes rl_dirty_attach of table when it is still the one rl_dirty_mark writes. */
+RL_RUNTIME_API void rl_dirty_detach(const uint8_t *table);
+
 /** @brief Copies guest bytes out ignoring guest permissions (they must be host readable or are made so). */
 RL_RUNTIME_API void rl_vm_kernel_read(rl_vm *vm, void *dst, uint64_t src, uint64_t size);
 
