@@ -973,6 +973,13 @@ RL_RUNTIME_API uint64_t rl_fixed_to_fp(uint64_t a, unsigned from_bits, unsigned 
 #define RL_FP_COLD
 #endif
 
+/**
+ * @brief The inline fast paths (rl_fadd32 and the rest): always inlined. Their slow cases are calls that keep every
+ * register (RL_FP_COLD), so a copy is a few instructions; left to its heuristics the compiler kept an out-of-line copy
+ * in FP-heavy lifted functions, a call per operation.
+ */
+#define RL_FP_INLINE static inline __attribute__((always_inline))
+
 /** @brief rl_fp32_add with FPCR zero and no FPSR pointer, for the inline fast path's slow case. */
 RL_RUNTIME_API RL_FP_COLD uint32_t rl_fp32_add_cold(uint32_t a, uint32_t b);
 /** @brief rl_fp32_sub, as rl_fp32_add_cold. */
@@ -1382,7 +1389,7 @@ static inline int rl_fz_slow(unsigned bits, int tiny, uint64_t a, uint64_t b, ui
     } while (0)
 
 #define RL_FP_BINOP(name, slow, T, U, expr, tiny)                                       \
-    static inline U name(U a, U b, uint32_t fpcr, uint32_t *fpsr)                      \
+    RL_FP_INLINE U name(U a, U b, uint32_t fpcr, uint32_t *fpsr)                       \
     {                                                                                  \
         if (!rl_fp_fastz(fpcr, fpsr))                                                  \
             return slow(a, b, fpcr, fpsr);                                             \
@@ -1424,7 +1431,7 @@ RL_FP_BINOP(rl_fdiv64, rl_fp64_div, double, uint64_t, x / y, 1)
  * mode (RL_FP_MXCSR): DAZ and FTZ flush operands and results as FZ does,
  * except a tiny result the host rounds up to the smallest normal (exact path).
  */
-static inline uint32_t rl_fmuladd32(uint32_t addend, uint32_t a, uint32_t b, uint32_t fpcr, uint32_t *fpsr)
+RL_FP_INLINE uint32_t rl_fmuladd32(uint32_t addend, uint32_t a, uint32_t b, uint32_t fpcr, uint32_t *fpsr)
 {
     if (!rl_fp_fastz(fpcr, fpsr))
         return rl_fp32_muladd(addend, a, b, fpcr, fpsr);
@@ -1475,7 +1482,7 @@ static inline uint32_t rl_fmuladd32(uint32_t addend, uint32_t a, uint32_t b, uin
 }
 
 /** @brief FMADD/FMLA double, scalar or one lane, inline fast path, as rl_fmuladd32. */
-static inline uint64_t rl_fmuladd64(uint64_t addend, uint64_t a, uint64_t b, uint32_t fpcr, uint32_t *fpsr)
+RL_FP_INLINE uint64_t rl_fmuladd64(uint64_t addend, uint64_t a, uint64_t b, uint32_t fpcr, uint32_t *fpsr)
 {
     if (!rl_fp_fastz(fpcr, fpsr))
         return rl_fp64_muladd(addend, a, b, fpcr, fpsr);
@@ -1529,7 +1536,7 @@ static inline uint64_t rl_fmuladd64(uint64_t addend, uint64_t a, uint64_t b, uin
  * @brief FSQRT single, scalar or one lane, inline fast path. A square root
  * is never below the smallest normal, so it needs no tininess fix-up.
  */
-static inline uint32_t rl_fsqrt32(uint32_t a, uint32_t fpcr, uint32_t *fpsr)
+RL_FP_INLINE uint32_t rl_fsqrt32(uint32_t a, uint32_t fpcr, uint32_t *fpsr)
 {
     if (!rl_fp_fastz(fpcr, fpsr))
         return rl_fp32_sqrt(a, fpcr, fpsr);
@@ -1547,7 +1554,7 @@ static inline uint32_t rl_fsqrt32(uint32_t a, uint32_t fpcr, uint32_t *fpsr)
 }
 
 /** @brief FSQRT double, scalar or one lane, inline fast path, as rl_fsqrt32. */
-static inline uint64_t rl_fsqrt64(uint64_t a, uint32_t fpcr, uint32_t *fpsr)
+RL_FP_INLINE uint64_t rl_fsqrt64(uint64_t a, uint32_t fpcr, uint32_t *fpsr)
 {
     if (!rl_fp_fastz(fpcr, fpsr))
         return rl_fp64_sqrt(a, fpcr, fpsr);
@@ -1572,7 +1579,7 @@ static inline uint64_t rl_fsqrt64(uint64_t a, uint32_t fpcr, uint32_t *fpsr)
  * IXC exactly when Arm does; the compare that rejects a NaN raises the IOC
  * the Arm conversion raises too.
  */
-static inline uint64_t rl_ftoint(uint64_t a, unsigned from_bits, unsigned to_bits, int is_unsigned, uint32_t rmode,
+RL_FP_INLINE uint64_t rl_ftoint(uint64_t a, unsigned from_bits, unsigned to_bits, int is_unsigned, uint32_t rmode,
                                  uint32_t fpcr, uint32_t *fpsr)
 {
     double x;
@@ -1608,7 +1615,7 @@ static inline uint64_t rl_ftoint(uint64_t a, unsigned from_bits, unsigned to_bit
  * conversion rounds to nearest even as FPCR zero does, never gives a NaN or
  * a tiny result, and raises IXC exactly when Arm does.
  */
-static inline uint64_t rl_inttof(uint64_t a, unsigned from_bits, unsigned to_bits, int is_unsigned, uint32_t rmode,
+RL_FP_INLINE uint64_t rl_inttof(uint64_t a, unsigned from_bits, unsigned to_bits, int is_unsigned, uint32_t rmode,
                                  uint32_t fpcr, uint32_t *fpsr)
 {
     if (rmode != RL_RM_FPCR || !rl_fp_fastz(fpcr, fpsr) || (from_bits != 32 && from_bits != 64) ||
@@ -1640,7 +1647,7 @@ static inline uint64_t rl_inttof(uint64_t a, unsigned from_bits, unsigned to_bit
  * in flag-producing programs a narrowed result of the smallest normal
  * magnitude does too, for the tininess Arm detects before rounding.
  */
-static inline uint64_t rl_fcvt(uint64_t a, unsigned from_bits, unsigned to_bits, uint32_t rmode, uint32_t fpcr,
+RL_FP_INLINE uint64_t rl_fcvt(uint64_t a, unsigned from_bits, unsigned to_bits, uint32_t rmode, uint32_t fpcr,
                                uint32_t *fpsr)
 {
     if (rmode != RL_RM_FPCR || !rl_fp_fastz(fpcr, fpsr))
