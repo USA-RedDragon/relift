@@ -405,9 +405,39 @@ const FPSR_IOC: u128 = 0x01;
 const FPSR_DZC: u128 = 0x02;
 const FPSR_OFC: u128 = 0x04;
 const FPSR_IXC: u128 = 0x10;
+const FPSR_IDC: u128 = 0x80;
 
 thread_local! {
     static EXACT_HOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static FZ_FPCR: std::cell::Cell<Option<Value>> = const { std::cell::Cell::new(None) };
+    static FZ_EXACT: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// Runs the template `f` and reports whether every floating-point operation it built holds under FPCR.FZ as well as
+/// under FPCR zero (see [`Fp`]): single and double precision arithmetic (its `FpOp`s take FPCR, `relift/arm64/abi.h`),
+/// compares and min/max (they flush a denormal operand to zero when `fpcr`, the instruction's FPCR, has FZ set),
+/// conversions between integers, fixed point, single and double, and the roundings to an integral value other than
+/// FRINTX. Half precision, the estimates and steps, FRINTX and FCVTXN are not. `fpcr` is `None` where the block's
+/// guard leaves for the slow path on any nonzero FPCR, so nothing is flushed.
+pub fn fz_scope<T>(fpcr: Option<Value>, f: impl FnOnce() -> T) -> (T, bool) {
+    struct Reset(Option<Value>, bool);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            FZ_FPCR.with(|c| c.set(self.0));
+            FZ_EXACT.with(|c| c.set(self.1));
+        }
+    }
+    let _reset = Reset(
+        FZ_FPCR.with(|c| c.replace(fpcr)),
+        FZ_EXACT.with(|c| c.replace(true)),
+    );
+    let r = f();
+    (r, FZ_EXACT.with(|c| c.get()))
+}
+
+/// Records that the template built an operation whose result under FPCR.FZ the lifted code does not give.
+pub fn not_fz_exact() {
+    FZ_EXACT.with(|c| c.set(false));
 }
 
 /// Runs `f` lifting for the C emitter, whose FP add, subtract, multiply,
@@ -444,8 +474,12 @@ pub struct Fp {
 }
 
 impl Fp {
-    /// The format of `w` bits (16, 32 or 64).
+    /// The format of `w` bits (16, 32 or 64). Half precision follows FPCR.FZ16, not FZ: its operations are not
+    /// exact under FZ in the sense of [`fz_scope`].
     pub fn new(w: u32) -> Fp {
+        if w == 16 {
+            not_fz_exact();
+        }
         let (e, f) = match w {
             16 => (5, 10),
             32 => (8, 23),
@@ -544,6 +578,27 @@ impl Fp {
         out
     }
 
+    /// `x` as `FPUnpack` reads it: under FPCR.FZ (the FPCR of [`fz_scope`]) a denormal is the zero of its sign,
+    /// raising IDC. Unchanged where the block runs only with FPCR zero.
+    fn flush(&self, b: &mut Builder, x: Value) -> Value {
+        let Some(fpcr) = FZ_FPCR.with(|c| c.get()) else {
+            return x;
+        };
+        let fz = b.extract(fpcr, 24, Width::new(1));
+        let inf = self.k(b, self.inf);
+        let e = b.and(x, inf);
+        let z = self.k(b, 0);
+        let tiny = b.cmp(CmpOp::Eq, e, z);
+        let m = self.magnitude(b, x);
+        let nz = b.cmp(CmpOp::Ne, m, z);
+        let den = b.and(tiny, nz);
+        let flush = b.and(fz, den);
+        self.raise(b, &[(flush, FPSR_IDC)]);
+        let s = self.k(b, self.sign);
+        let zero = b.and(x, s);
+        b.select(flush, zero, x)
+    }
+
     /// Whether the host operation already gives the Arm result.
     fn exact(&self) -> bool {
         self.w.bits() != 16 && EXACT_HOST.with(|e| e.get())
@@ -581,8 +636,9 @@ impl Fp {
         let asn = self.is_snan(b, addend);
         let nasn = b.not(asn);
         let aq = b.and(an, nasn);
-        let (ix, iy) = (self.is_inf(b, x), self.is_inf(b, y));
-        let (zx, zy) = (self.is_zero(b, x), self.is_zero(b, y));
+        let (fx, fy) = (self.flush(b, x), self.flush(b, y));
+        let (ix, iy) = (self.is_inf(b, fx), self.is_inf(b, fy));
+        let (zx, zy) = (self.is_zero(b, fx), self.is_zero(b, fy));
         let p = b.and(ix, zy);
         let q = b.and(zx, iy);
         let pq = b.or(p, q);
@@ -665,6 +721,7 @@ impl Fp {
     /// `FPCompare`: NZCV as four bits; `signal` (FCMPE) raises IOC for any
     /// NaN, else only for a signaling one.
     pub fn compare(&self, b: &mut Builder, x: Value, y: Value, signal: bool) -> Value {
+        let (x, y) = (self.flush(b, x), self.flush(b, y));
         let (un, eq, lt) = self.order(b, x, y);
         if signal {
             self.raise_ioc(b, un);
@@ -683,6 +740,7 @@ impl Fp {
 
     /// `FPCompareEQ`, `FPCompareGE` or `FPCompareGT` (`kind` 0, 1, 2).
     pub fn compare_bool(&self, b: &mut Builder, x: Value, y: Value, kind: u32) -> Value {
+        let (x, y) = (self.flush(b, x), self.flush(b, y));
         let (un, eq, lt) = self.order(b, x, y);
         if kind == 0 {
             self.raise_snan(b, &[x, y]);
@@ -707,6 +765,12 @@ impl Fp {
 
     /// `FPMax` or `FPMin` without the alternative behaviors.
     pub fn max_min(&self, b: &mut Builder, x: Value, y: Value, max: bool) -> Value {
+        let (x, y) = (self.flush(b, x), self.flush(b, y));
+        self.max_min_flushed(b, x, y, max)
+    }
+
+    /// [`Fp::max_min`] of operands already flushed.
+    fn max_min_flushed(&self, b: &mut Builder, x: Value, y: Value, max: bool) -> Value {
         self.raise_snan(b, &[x, y]);
         let (_, _, lt) = self.order(b, x, y);
         let (_, eq, _) = self.order(b, x, y);
@@ -728,6 +792,7 @@ impl Fp {
     /// `FPMaxNum` or `FPMinNum`: a quiet NaN against a non-quiet-NaN operand
     /// becomes the infinity that loses.
     pub fn max_min_num(&self, b: &mut Builder, x: Value, y: Value, max: bool) -> Value {
+        let (x, y) = (self.flush(b, x), self.flush(b, y));
         let ninf = self.k(b, self.inf | if max { self.sign } else { 0 });
         let (nx, ny) = (self.is_nan(b, x), self.is_nan(b, y));
         let (sx, sy) = (self.is_snan(b, x), self.is_snan(b, y));
@@ -739,7 +804,7 @@ impl Fp {
         let ry = b.and(nqx, qy);
         let x2 = b.select(rx, ninf, x);
         let y2 = b.select(ry, ninf, y);
-        self.max_min(b, x2, y2, max)
+        self.max_min_flushed(b, x2, y2, max)
     }
 
     /// `FPCompareEQ`.
@@ -840,6 +905,9 @@ impl Fp {
     /// `FPRoundInt`: `x` rounded by `r` to an integral value; `exact`
     /// (FRINTX) raises IXC when that changes the value.
     pub fn round_int(&self, b: &mut Builder, x: Value, r: FpRound, exact: bool) -> Value {
+        if exact {
+            not_fz_exact();
+        }
         let v = b.fp(FpOp::RoundInt(r), &[x], self.w);
         if exact {
             let n = self.is_nan(b, x);
@@ -909,6 +977,7 @@ impl Fp {
     /// for `to` its smallest subnormal. Built from the nearest-even
     /// conversion, which converts back exactly.
     pub fn convert_odd(&self, b: &mut Builder, x: Value, to: &Fp) -> Value {
+        not_fz_exact();
         let r = self.convert(b, x, to);
         let back = b.fp(FpOp::Convert, &[r], self.w);
         let (mx, mb) = (self.magnitude(b, x), self.magnitude(b, back));
@@ -975,6 +1044,7 @@ impl Fp {
 
     /// `FPRecipEstimate` (FRECPE) for FPCR zero.
     pub fn recip_estimate(&self, b: &mut Builder, x: Value) -> Value {
+        not_fz_exact();
         let sign = self.sign_of(b, x);
         let (frac, exp) = self.unpack52(b, x);
         let zero64 = Fp::k64(b, 0);
@@ -1030,6 +1100,7 @@ impl Fp {
 
     /// `FPRSqrtEstimate` (FRSQRTE) for FPCR zero.
     pub fn rsqrt_estimate(&self, b: &mut Builder, x: Value) -> Value {
+        not_fz_exact();
         let sign = self.sign_of(b, x);
         let (frac, exp) = self.unpack52(b, x);
         let zero64 = Fp::k64(b, 0);
@@ -1089,6 +1160,7 @@ impl Fp {
         special: u128,
         halve: bool,
     ) -> Value {
+        not_fz_exact();
         let s = self.k(b, self.sign);
         let nx = b.xor(x, s);
         let (ix, iy) = (self.is_inf(b, nx), self.is_inf(b, y));

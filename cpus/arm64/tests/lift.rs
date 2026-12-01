@@ -3,7 +3,7 @@
 
 use relift_cpu_arm64::cpu::{Cpu, Va};
 use relift_cpu_arm64::decode::{Features, decode};
-use relift_cpu_arm64::lift::{LiftError, lift, lift_hand, lifter, sail, supported};
+use relift_cpu_arm64::lift::{LiftError, lift, lift_hand, lifter, sail, supported, system};
 use relift_cpu_arm64::regs::{self, C, N, SP, V, Z};
 use relift_ir::interp::{self, FlatMemory, NoIntrinsics, State};
 use relift_ir::{Flow, Next};
@@ -402,12 +402,26 @@ fn an_mrs_of_an_id_register_reads_the_features_where_the_os_answers_it() {
     );
 }
 
+/// The FPSR flags lifted code raises through `system::FP_RAISE`, and the intrinsics of `system::InterpIntrinsics`.
+#[derive(Default)]
+struct Raised(u32);
+
+impl interp::Intrinsics for Raised {
+    fn call(&mut self, name: &'static str, args: &[u128]) -> Result<u128, interp::Error> {
+        if name == system::FP_RAISE {
+            self.0 |= args[0] as u32;
+            return Ok(0);
+        }
+        system::InterpIntrinsics.call(name, args)
+    }
+}
+
 /// Runs `word` with FPCR = FZ (the mode games run in) and returns how it ended: Some(trap code) when a guard sent it to a slow path.
 fn trap_under_fz(word: u32, s: &mut State) -> Option<u32> {
     let mut m = mem();
     s.regs[regs::FPCR.index()] = 1u128 << 24;
     let b = lift(word, PC, &ALL).expect("lifts");
-    match interp::run(&b, s, &mut m, &mut NoIntrinsics)
+    match interp::run(&b, s, &mut m, &mut Raised::default())
         .expect("runs")
         .flow
     {
@@ -440,7 +454,8 @@ fn fmov_fabs_and_fneg_never_leave_the_fast_path_under_fz() {
 
 #[test]
 fn tolerant_arithmetic_stays_on_the_fast_path_under_fz_and_leaves_for_other_modes() {
-    // FADD, FMUL, FMADD (single, double), FSQRT: exact under FZ in the emitted code (abi.h); any other mode bit leaves.
+    // Every operation of these is exact under FZ in the emitted code (abi.h) or flushes its operands (compares,
+    // min/max); any other mode bit leaves.
     for word in [
         0x1e222820u32,
         0x1e220820,
@@ -459,6 +474,29 @@ fn tolerant_arithmetic_stays_on_the_fast_path_under_fz_and_leaves_for_other_mode
         0x1e624020, // FCVTZS, SCVTF, FCVT
         0x4e21d820,
         0x4ea1b820, // vector SCVTF, FCVTZS
+        0x1e222020, // fcmp s1, s2
+        0x1e202028, // fcmp s1, #0.0
+        0x1e220420, // fccmp s1, s2, #0, eq
+        0x1e622020, // fcmp d1, d2
+        0x1e234841, // fmax s1, s2, s3
+        0x1e237841, // fminnm s1, s2, s3
+        0x2e23d441, // faddp v1.2s, v2.2s, v3.2s
+        0x7e30d841, // faddp s1, v2.2s
+        0x0ea0e841, // fcmlt v1.2s, v2.2s, #0.0
+        0x6e23e441, // fcmge v1.4s, v2.4s, v3.4s
+        0x6ea3e441, // fcmgt v1.4s, v2.4s, v3.4s
+        0x5e21d841, // scvtf s1, s2
+        0x7e21d841, // ucvtf s1, s2
+        0x4f30e441, // scvtf v1.4s, v2.4s, #16
+        0x4f38fc41, // fcvtzs v1.4s, v2.4s, #8
+        0x5ea1b841, // fcvtzs s1, s2
+        0x7ea3d441, // fabd s1, s2, s3
+        0x5fa39041, // fmul s1, s2, v3.s[1]
+        0x5fa31041, // fmla s1, s2, v3.s[1]
+        0x6e30f841, // fmaxv s1, v2.4s
+        0x4e23f441, // fmax v1.4s, v2.4s, v3.4s
+        0x2e23f441, // fmaxp v1.2s, v2.2s, v3.2s
+        0x1e25c041, // frintz s1, s2
     ] {
         let mut s = state();
         assert_eq!(
@@ -470,7 +508,7 @@ fn tolerant_arithmetic_stays_on_the_fast_path_under_fz_and_leaves_for_other_mode
         let mut m = mem();
         s.regs[regs::FPCR.index()] = 1u128 << 23; // RMode bit
         let b = lift(word, PC, &ALL).expect("lifts");
-        let flow = interp::run(&b, &mut s, &mut m, &mut NoIntrinsics)
+        let flow = interp::run(&b, &mut s, &mut m, &mut Raised::default())
             .expect("runs")
             .flow;
         assert!(
@@ -481,19 +519,127 @@ fn tolerant_arithmetic_stays_on_the_fast_path_under_fz_and_leaves_for_other_mode
 }
 
 #[test]
-fn arithmetic_outside_the_tolerant_set_leaves_the_fast_path_under_fz() {
-    // FCMP, FMAX, FCVT, FRINTX, FRECPE, vector FADD: their IR semantics assume FPCR zero.
+fn operations_not_exact_under_fz_leave_the_fast_path_under_fz() {
     for word in [
-        0x1e222020u32,
-        0x1e224820,
-        0x1e624020,
-        0x1e27c020,
-        0x5ea1d820,
-        0x4e22d420,
+        0x1e274041u32, // frintx s1, s2: its IXC test sees the operand before the flush
+        0x5ea1d841,    // frecpe s1, s2
+        0x2ea1d841,    // frsqrte v1.2s, v2.2s
+        0x4ea3fc41,    // frsqrts v1.4s, v2.4s, v3.4s
+        0x1ee32841,    // fadd h1, h2, h3: half precision follows FZ16
+        0x7e616841,    // fcvtxn s1, d2
     ] {
         let mut s = state();
-        if let Some(code) = trap_under_fz(word, &mut s) {
-            assert_eq!(code, sail::SLOW_FPCR, "{word:#010x}");
-        }
+        assert_eq!(
+            trap_under_fz(word, &mut s),
+            Some(sail::SLOW_FPCR),
+            "{word:#010x}"
+        );
     }
+}
+
+const IDC: u32 = 0x80;
+
+/// Runs `word` with the vector registers `v` (number, value) and FPCR `fpcr`; returns the state and the flags raised.
+fn run_fp(word: u32, v: &[(u32, u128)], fpcr: u32) -> (State, u32) {
+    let mut s = state();
+    let mut m = mem();
+    for &(n, x) in v {
+        s.regs[regs::vreg(n).index()] = x;
+    }
+    s.regs[regs::FPCR.index()] = u128::from(fpcr);
+    s.regs[regs::FP_FLAGS.index()] = 0;
+    let b = lift(word, PC, &ALL).expect("lifts");
+    let mut r = Raised::default();
+    let flow = interp::run(&b, &mut s, &mut m, &mut r).expect("runs").flow;
+    assert!(
+        !matches!(flow, Flow::Trap(_)),
+        "{word:#010x} fpcr {fpcr:#x}: {flow:?}"
+    );
+    (s, r.0)
+}
+
+fn nzcv(s: &State) -> u8 {
+    [N, Z, C, V]
+        .iter()
+        .fold(0, |a, r| (a << 1) | (s.regs[r.index()] as u8 & 1))
+}
+
+const FZ: u32 = 1 << 24;
+
+#[test]
+fn compares_flush_denormal_operands_under_fz() {
+    // fcmp s1, s2 and fcmp d1, d2: a denormal against a zero of the other sign.
+    for (word, den, zero) in [
+        (0x1e222020u32, 0x0000_0001u128, 0x8000_0000u128),
+        (0x1e222020, 0x8040_0000, 0),
+        (0x1e622020, 0x000f_ffff_ffff_ffff, 0x8000_0000_0000_0000),
+    ] {
+        let (s, f) = run_fp(word, &[(1, den), (2, zero)], FZ);
+        assert_eq!(
+            (nzcv(&s), f & IDC),
+            (0b0110, IDC),
+            "{word:#010x} {den:#x} FZ"
+        );
+        let (s, f) = run_fp(word, &[(1, den), (2, zero)], 0);
+        let want = if den >> 31 & 1 == 1 && den < 1 << 32 {
+            0b1000
+        } else {
+            0b0010
+        };
+        assert_eq!((nzcv(&s), f & IDC), (want, 0), "{word:#010x} {den:#x}");
+    }
+    // fcmp s1, #0.0 with a denormal; a NaN stays unordered and a normal compares as itself.
+    let (s, _) = run_fp(0x1e202028, &[(1, 0x0000_0010)], FZ);
+    assert_eq!(nzcv(&s), 0b0110);
+    let (s, _) = run_fp(0x1e202028, &[(1, 0x7fc0_0000)], FZ);
+    assert_eq!(nzcv(&s), 0b0011);
+    let (s, f) = run_fp(0x1e202028, &[(1, 0x0080_0000)], FZ);
+    assert_eq!((nzcv(&s), f & IDC), (0b0010, 0));
+    // A signaling NaN against a denormal: unordered, IOC and IDC.
+    let (s, f) = run_fp(0x1e222020, &[(1, 0x7f80_0001), (2, 0x0000_0001)], FZ);
+    assert_eq!((nzcv(&s), f & (IDC | 1)), (0b0011, IDC | 1));
+}
+
+#[test]
+fn vector_compares_flush_each_lane_under_fz() {
+    // fcmgt v1.4s, v2.4s, v3.4s against zeros: lanes denormal, -denormal, 1.0, quiet NaN.
+    let a = 0x7fc0_0000_3f80_0000_8000_0001_0000_0001u128;
+    let (s, f) = run_fp(0x6ea3e441, &[(2, a), (3, 0)], FZ);
+    assert_eq!(
+        s.regs[regs::vreg(1).index()],
+        0x0000_0000_ffff_ffff_0000_0000_0000_0000
+    );
+    assert_eq!(f & IDC, IDC);
+    let (s, f) = run_fp(0x6ea3e441, &[(2, a), (3, 0)], 0);
+    assert_eq!(
+        s.regs[regs::vreg(1).index()],
+        0x0000_0000_ffff_ffff_0000_0000_ffff_ffff
+    );
+    assert_eq!(f & IDC, 0);
+    // fcmlt v1.2s, v2.2s, #0.0: -denormal is not below zero under FZ.
+    let (s, _) = run_fp(0x0ea0e841, &[(2, 0x8000_0001_8000_0001)], FZ);
+    assert_eq!(s.regs[regs::vreg(1).index()], 0);
+    let (s, _) = run_fp(0x0ea0e841, &[(2, 0x8000_0001_8000_0001)], 0);
+    assert_eq!(s.regs[regs::vreg(1).index()], 0xffff_ffff_ffff_ffff);
+}
+
+#[test]
+fn min_and_max_flush_denormal_operands_under_fz() {
+    let s1 = |s: &State| s.regs[regs::vreg(1).index()] as u32;
+    // fmax s1, s2, s3: denormal against -0 gives +0 (the flushed operand) under FZ, the denormal without.
+    let (s, f) = run_fp(0x1e234841, &[(2, 0x0040_0000), (3, 0x8000_0000)], FZ);
+    assert_eq!((s1(&s), f & IDC), (0, IDC));
+    let (s, _) = run_fp(0x1e234841, &[(2, 0x0040_0000), (3, 0x8000_0000)], 0);
+    assert_eq!(s1(&s), 0x0040_0000);
+    // fmin s1, s2, s3 (0x1e235841): -denormal against +0 gives -0.
+    let (s, _) = run_fp(0x1e235841, &[(2, 0x8000_0005), (3, 0)], FZ);
+    assert_eq!(s1(&s), 0x8000_0000);
+    // fminnm s1, s2, s3: a quiet NaN against a denormal gives the flushed zero.
+    let (s, _) = run_fp(0x1e237841, &[(2, 0x7fc0_0000), (3, 0x8000_0003)], FZ);
+    assert_eq!(s1(&s), 0x8000_0000);
+    let (s, _) = run_fp(0x1e237841, &[(2, 0x7fc0_0000), (3, 0x8000_0003)], 0);
+    assert_eq!(s1(&s), 0x8000_0003);
+    // A NaN operand is not changed by the flush: fmax gives the quieted signaling NaN.
+    let (s, _) = run_fp(0x1e234841, &[(2, 0x0000_0001), (3, 0x7f80_0001)], FZ);
+    assert_eq!(s1(&s), 0x7fc0_0001);
 }
