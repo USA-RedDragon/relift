@@ -163,10 +163,79 @@ rl_result hos_create_thread(uint32_t *out, uint64_t entry, uint64_t arg, uint64_
     return rc;
 }
 
+#define LEFT_SPANS 64u
+
+/** @brief Memory guest threads moved their stack pointers into that no thread was made with (sp_left), kept for good. */
+static struct {
+    uint64_t lo[LEFT_SPANS], hi[LEFT_SPANS];
+    uint32_t n;
+} g_left;
+
+/**
+ * @brief rl_sp_left's hook: lifted code set the stack pointer to sp, outside what c's thread had as its stack. The
+ * memory block sp is in becomes a stack for hos_stack_spans and hos_stack_notify's hook, before any store through the
+ * new stack pointer, and c's ends are that block. A stack pointer in unmapped memory keeps asking.
+ */
+static void sp_left(rl_ctx *c, uint64_t sp)
+{
+    hos_lock();
+    rl_vm_block b = rl_vm_query(&hos.vm, sp ? sp - 1 : 0);
+    if (!b.size || !b.perm) {
+        hos_unlock();
+        return;
+    }
+    uint64_t lo = b.addr, hi = b.addr + b.size;
+    bool seen = false;
+    for (uint32_t i = 0; i < g_left.n && !seen; i++)
+        seen = g_left.lo[i] == lo && g_left.hi[i] == hi;
+    for (hos_thread *t = hos.threads; t && !seen; t = t->next_all) {
+        uint64_t tl, th;
+        stack_span(t->stack_top, &tl, &th);
+        seen = th > tl && lo >= tl && hi <= th;
+    }
+    if (!seen && hos.lay.stack_end > hos.lay.stack_start)
+        seen = lo >= hos.lay.stack_start && hi <= hos.lay.stack_end;
+    if (!seen && g_left.n == LEFT_SPANS)
+        rl_guest_fatal(c, "kernel", "more than %u stacks no thread was made with", LEFT_SPANS);
+    if (!seen && g_left.n < LEFT_SPANS) {
+        g_left.lo[g_left.n] = lo;
+        g_left.hi[g_left.n] = hi;
+        g_left.n++;
+    }
+    void (*hook)(uint64_t, uint64_t) = __atomic_load_n(&g_stack_hook, __ATOMIC_ACQUIRE);
+    hos_unlock();
+    if (!seen && hook)
+        hook(lo, hi);
+    c->stack_lo = lo;
+    c->stack_hi = hi;
+}
+
+void hos_stack_watch_sp(void)
+{
+    g_left.n = 0;
+    rl_arm64_sp_notify(sp_left);
+}
+
+/** @brief Gives c the ends of the stack its thread was made with (top), so only a stack pointer outside them asks. */
+static void stack_known(rl_ctx *c, uint64_t top)
+{
+    uint64_t lo, hi;
+    hos_lock();
+    stack_span(top, &lo, &hi);
+    hos_unlock();
+    c->stack_lo = lo;
+    c->stack_hi = hi;
+}
+
 uint32_t hos_stack_spans(uint64_t (*out)[2], uint32_t max)
 {
     uint32_t n = 0;
     hos_lock();
+    for (uint32_t i = 0; i < g_left.n; i++) {
+        if (n < max)
+            out[n][0] = g_left.lo[i], out[n][1] = g_left.hi[i];
+        n++;
+    }
     if (hos.lay.stack_end > hos.lay.stack_start) {
         if (n < max)
             out[n][0] = hos.lay.stack_start, out[n][1] = hos.lay.stack_end;
@@ -220,6 +289,7 @@ static void thread_body(struct rl_thread *rt)
     rl_ctx *c = rt->ctx;
     c->x[0] = t->arg;
     c->sp = t->stack_top;
+    stack_known(c, t->stack_top);
     c->x[30] = 0;
     c->tpidrro_el0 = t->tls;
     hos_lock();
@@ -452,6 +522,7 @@ int rl_hos_run_main(uint64_t entry, uint64_t stack_top)
     c->x[0] = 0;
     c->x[1] = h;
     c->sp = stack_top;
+    stack_known(c, stack_top);
     c->x[30] = 0;
     return finish_guest(c, run_entry(c, entry));
 }

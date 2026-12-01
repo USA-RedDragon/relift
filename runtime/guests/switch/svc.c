@@ -595,6 +595,7 @@ int rl_hos_init(const rl_hos_config *cfg)
     else
         rl_hos_default_config(&hos.cfg);
     hos.next_thread_id = 1;
+    hos_stack_watch_sp();
     hos_sched_init();
     if (hos_mem_init() != 0)
         return -1;

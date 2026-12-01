@@ -234,3 +234,47 @@ fn the_stack_reach_is_the_runtimes() {
         .expect("a shift");
     assert_eq!(relift_emit::STACK_REACH, 1i64 << shift);
 }
+
+/// A store at the stack pointer plus a constant sets no mark because the
+/// runtime knows the memory as a stack. So lifted code hands every value it
+/// sets the stack pointer to (a frame's allocation, a frame pointer, a
+/// saved context) to the runtime first (`RL_E_SP_SET`), which learns of a
+/// stack the kernel never gave the thread before any store goes through
+/// it; nothing does with the marks off.
+#[test]
+fn every_stack_pointer_set_is_told_to_the_runtime() {
+    let fe = Arm64 {
+        cpu: relift_cpu_arm64::cpu::Cpu::new(Features::ALL, relift_cpu_arm64::cpu::Va::BITS39),
+    };
+    let on = Options {
+        write_marks: true,
+        ..Options::default()
+    };
+    let pc = 0x40_0000;
+    let c = |w: u32, o: &Options| {
+        let b = fe.lift(&w.to_le_bytes(), pc).expect("lifts");
+        c_of(&fe, w, &b, pc, o)
+    };
+    let mov_sp_x29 = 0x9100_03bf;
+    let add_sp_x9_x10 = 0x8b2a_613f;
+    let sub_sp_0x40 = 0xd101_03ff;
+    let add_sp_0x1000 = 0x9140_07ff;
+    let stp_fp_lr_pre = 0xa9bf_7bfd;
+    let ldp_fp_lr_post = 0xa8c1_7bfd;
+    for w in [
+        mov_sp_x29,
+        add_sp_x9_x10,
+        sub_sp_0x40,
+        add_sp_0x1000,
+        stp_fp_lr_pre,
+        ldp_fp_lr_post,
+    ] {
+        assert_eq!(c(w, &on).matches("RL_E_SP_SET(").count(), 1, "{w:#010x}");
+        assert!(
+            !c(w, &Options::default()).contains("RL_E_SP_SET("),
+            "{w:#010x} with marks off"
+        );
+    }
+    let str_x0_sp_8 = 0xf900_07e0;
+    assert!(!c(str_x0_sp_8, &on).contains("RL_E_SP_SET("));
+}

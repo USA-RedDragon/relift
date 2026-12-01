@@ -198,6 +198,11 @@ struct rl_ctx {
     rl_time time;
     /** @brief The return address the innermost host entry (rl_call_guest) was given: in trampoline mode a guest return to it ends the entry. */
     uint64_t entry_ra;
+    /**
+     * @brief The guest memory the guest layer knows as this thread's stack, both ends included (rl_sp_set): lifted code
+     * tells the layer when the stack pointer is set to a value outside it.
+     */
+    uint64_t stack_lo, stack_hi;
 } __attribute__((aligned(64)));
 
 _Static_assert(sizeof(rl_v128) == 16, "rl_v128 size");
@@ -220,8 +225,31 @@ _Static_assert(offsetof(rl_ctx, disp_lo) == 880, "disp_lo");
 _Static_assert(offsetof(rl_ctx, disp_count) == 888, "disp_count");
 _Static_assert(offsetof(rl_ctx, time) == 896, "time");
 _Static_assert(offsetof(rl_ctx, entry_ra) == 912, "entry_ra");
+_Static_assert(offsetof(rl_ctx, stack_lo) == 920, "stack_lo");
+_Static_assert(offsetof(rl_ctx, stack_hi) == 928, "stack_hi");
 _Static_assert(sizeof(rl_ctx) == 960, "rl_ctx size");
 _Static_assert(_Alignof(rl_ctx) == 64, "rl_ctx alignment");
+
+/**
+ * @brief The stack pointer was set to sp, outside [c->stack_lo, c->stack_hi]: the guest layer's hook
+ * (rl_arm64_sp_notify) learns the memory the thread now runs its stack in and sets the two ends; with no hook every
+ * value is inside from then on.
+ */
+RL_RUNTIME_API void rl_sp_left(rl_ctx *c, uint64_t sp);
+/** @brief Sets the hook rl_sp_left calls. */
+RL_RUNTIME_API void rl_arm64_sp_notify(void (*fn)(rl_ctx *c, uint64_t sp));
+
+/**
+ * @brief The value sp as lifted code sets the stack pointer to it, at every set: stores at the stack pointer plus a
+ * constant set no write mark, which holds only while the guest layer knows the memory as a stack, so a stack pointer
+ * that leaves that memory (by a frame's allocation, a frame pointer, a saved context) is told to it first.
+ */
+static inline uint64_t rl_sp_set(rl_ctx *c, uint64_t sp)
+{
+    if (__builtin_expect(sp - c->stack_lo > c->stack_hi - c->stack_lo, 0))
+        rl_sp_left(c, sp);
+    return sp;
+}
 
 /** @brief Offset of the core's block (rl_ctx_common) in rl_ctx: pend to disp_count. */
 #define RL_ARM64_COMMON_OFFSET 840u

@@ -455,3 +455,39 @@ TEST(nvn_marks_a_thread_made_over_tracked_pages_moves_them_to_faults)
     CHECK_EQ(seen_lo, at + 4 * hp);
     nvn_track_remove(at, 32 * hp);
 }
+
+/**
+ * A program can run on a stack no thread was made with (it sets the stack pointer itself). Lifted code tells the
+ * runtime when the stack pointer leaves the memory known as the thread's stack (rl_sp_set), before any store through
+ * it, and tracked pages near the new stack move to write faults as for a thread's own.
+ */
+TEST(nvn_marks_a_stack_pointer_moved_into_tracked_pages_moves_them_to_faults)
+{
+    uint64_t at = marks_setup(), hp = hos.vm.host_page;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    rl_ctx *c = hos_current() ? hos_current()->rt->ctx : NULL;
+    CHECK(c != NULL);
+    if (!c)
+        return;
+    CHECK(unmarked_write(at + 4 * hp + 8, 5));
+    CHECK_EQ(collect_pages(), 0u);
+    uint64_t s0 = nvn_track_stack_pages(), lo0 = c->stack_lo, hi0 = c->stack_hi;
+    CHECK_EQ(rl_sp_set(c, at + 8 * hp), at + 8 * hp);
+    CHECK(nvn_track_stack_pages() - s0 >= 8u);
+    CHECK(c->stack_lo <= at && c->stack_hi >= at + 8 * hp);
+    CHECK(collect_pages() >= 8u);
+    uint64_t f0 = marks_faults();
+    CHECK(unmarked_write(at + 4 * hp + 16, 6));
+    CHECK_EQ(marks_faults(), f0 + 1);
+    CHECK_EQ(collect_pages(), 1u);
+    CHECK_EQ(seen_lo, at + 4 * hp);
+    /* inside the memory now known, nothing is asked again */
+    uint64_t s1 = nvn_track_stack_pages();
+    (void)rl_sp_set(c, at + 6 * hp);
+    CHECK_EQ(nvn_track_stack_pages(), s1);
+    c->stack_lo = lo0;
+    c->stack_hi = hi0;
+    nvn_track_remove(at, 32 * hp);
+}
