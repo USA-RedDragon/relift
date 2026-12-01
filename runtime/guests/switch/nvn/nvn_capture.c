@@ -52,24 +52,14 @@ static struct {
 
 bool nvn_capture_on(void)
 {
-    if (C.on < 0) {
-        const char *e = getenv("RELIFT_NVN_CAPTURE");
-        C.on = e && *e == '1';
-    }
-    return C.on;
+    return C.on != 0;
 }
 
 void nvn_capture_force(int on) { C.on = on; }
 
-/** @brief RELIFT_NVN_CAPTURE_AT_FLUSH (default 1): FlushMappedRange takes a capture; 0 takes only at submit and signal. */
-static bool at_flush(void)
-{
-    if (C.at_flush < 0) {
-        const char *e = getenv("RELIFT_NVN_CAPTURE_AT_FLUSH");
-        C.at_flush = !e || !*e || strcmp(e, "0") != 0;
-    }
-    return C.at_flush;
-}
+/** @brief Whether FlushMappedRange takes a capture too (a test's choice); takes are at submits and signals: 82 flushes a
+ * frame each armed the written pages again for nothing the replay reads earlier than its submit. */
+static bool at_flush(void) { return C.at_flush > 0; }
 
 void nvn_capture_at_flush_force(int on) { C.at_flush = on; }
 

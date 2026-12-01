@@ -39,31 +39,22 @@ static struct {
 
 static _Thread_local bool t_worker;
 
-/** @brief The test override of RELIFT_NVN_RENDER_THREAD (-1: none). */
+/** @brief The test override of the render thread (-1: none; on unless a test turns it off). */
 static int rt_force = -1;
 
 void nvn_render_thread_force(int on) { rt_force = on; }
 
 bool nvn_render_thread_configured(void)
 {
-    static int on = -1;
-    if (on < 0) {
-        const char *e = getenv("RELIFT_NVN_RENDER_THREAD"), *ab = getenv("RELIFT_NVN_AB");
-        on = (e && *e && strcmp(e, "0")) || (ab && strstr(ab, "RENDER_THREAD"));
-    }
-    return on != 0 || rt_force > 0;
+    return rt_force != 0;
 }
 
 bool nvn_render_thread_on(void)
 {
-    if (rt_force >= 0)
-        return rt_force != 0;
-    static int cache = -1;
-    static int8_t is_ab = -1;
-    return nvn_render_thread_configured() && nvn_flag("RELIFT_NVN_RENDER_THREAD", &cache, &is_ab) != 0;
+    return rt_force != 0;
 }
 
-/** @brief The test override of RELIFT_NVN_RT_AHEAD (-1: none). */
+/** @brief The test override of the game running ahead of the render thread (-1: none; on with captures). */
 static int ahead_force = -1;
 
 void nvn_rt_ahead_force(int on) { ahead_force = on; }
@@ -72,11 +63,7 @@ bool nvn_rt_ahead_on(void)
 {
     if (!nvn_capture_on())
         return false;
-    if (ahead_force >= 0)
-        return ahead_force != 0;
-    static int cache = -1;
-    static int8_t is_ab = -1;
-    return nvn_flag("RELIFT_NVN_RT_AHEAD", &cache, &is_ab) != 0;
+    return ahead_force != 0;
 }
 
 bool nvn_rt_ahead_entry(const char *entry)

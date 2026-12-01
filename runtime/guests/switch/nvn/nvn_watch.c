@@ -210,10 +210,10 @@ uint32_t nvn_watch_log_read(uint64_t *cursor, uint64_t *map_gen, uint64_t (*out)
     return n;
 }
 
+/** @brief A test's choice of group marking (0); a fault marks the page written, see the fault hook. */
 static int track_page_on = -1;
-static int8_t track_page_ab = -1;
 
-static int track_page(void) { return nvn_flag("RELIFT_NVN_TRACK_PAGE", &track_page_on, &track_page_ab); }
+static int track_page(void) { return track_page_on != 0; }
 
 void nvn_track_page_force(int on) { track_page_on = on; }
 
@@ -747,7 +747,7 @@ static bool fault_hook(const rl_fault *f)
         /* a pending page of the group stays no access: its own access lands it */
         if (!(fk & F_ON) || (fk & F_PEND) || (k != i && (fk & F_EXACT)))
             continue;
-        /* RELIFT_NVN_TRACK_PAGE=1: a page a capture tracks stays armed until it is written itself, so a take copies
+        /* a page a capture tracks stays armed until it is written itself, so a take copies
          * the pages written, not the group a fault opened (93% of a take's pages were unchanged, cd1) */
         if (single && k != i && (fk & F_MIRROR)) {
             uint64_t last = __atomic_load_n(&ck->cpu[k], __ATOMIC_ACQUIRE);

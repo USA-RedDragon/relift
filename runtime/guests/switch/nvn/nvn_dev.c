@@ -2036,20 +2036,16 @@ uint64_t nvnh_nvnMemoryPoolFlushMappedRange(rl_ctx *c, uint8_t *mem)
 }
 
 /**
- * @brief Before a readback: the replay worker has run the frame the game's frame wait let it past
- * (RELIFT_NVN_INVALIDATE_PREV), or everything posted (off). 4.3 of the 45 invalidates a present waited 15.5 ms for
- * the frame just handed over when the game ran ahead of the worker.
+ * @brief Before a readback: the replay worker has run the frame the game's frame wait let it past when the game runs
+ * ahead of it, else everything posted. 4.3 of the 45 invalidates a present waited 15.5 ms for the frame just handed
+ * over.
  */
 static void invalidate_wait(void)
 {
-    static int on = -1;
-    static int8_t is_ab = -1;
-    if (nvn_flag("RELIFT_NVN_INVALIDATE_PREV", &on, &is_ab)) {
+    if (nvn_rt_ahead_on())
         nvn_async_drain_prev_present();
-        __atomic_fetch_add(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);
-    } else {
+    else
         nvn_async_drain();
-    }
 }
 
 /** @brief nvnMemoryPoolInvalidateMappedRange(const NVNmemoryPool *, ptrdiff_t, size_t). */
