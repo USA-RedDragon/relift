@@ -509,6 +509,42 @@ TEST(nvn_watch_tells_gpu_writes_from_cpu_writes)
     CHECK(nvn_watch_cpu_changed(&w2));
 }
 
+/**
+ * A watch over many stamp groups sees a write in any one of them, the GPU's or the CPU's, and a write next to it
+ * in a group it shares, outside the asked range, changes nothing.
+ */
+TEST(nvn_watch_sees_writes_across_stamp_groups)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x800000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x40000 + 64 * hp - 1) / (64 * hp) * (64 * hp) + 8 * hp;
+    uint64_t size = 160 * hp;
+    if (at + size + 8 * hp > heap + 0x800000)
+        return;
+    nvn_watch w;
+    CHECK(nvn_watch_start(&w, at, size));
+    nvn_watch_touch(at - hp, 16);
+    nvn_watch_touch(at + size, 16);
+    CHECK(!nvn_watch_changed(&w));
+    CHECK(!nvn_watch_changed_in(&w, at, 100 * hp));
+    nvn_watch_touch(at + 130 * hp, 16);
+    CHECK(!nvn_watch_changed_in(&w, at, 100 * hp));
+    CHECK(!nvn_watch_cpu_changed(&w));
+    CHECK(nvn_watch_changed(&w));
+    CHECK(nvn_watch_changed_in(&w, at + 120 * hp, 20 * hp));
+    CHECK(!nvn_watch_changed_in(&w, at + 131 * hp, 20 * hp));
+    CHECK(!t_write(at + 159 * hp + 8, 4).faulted);
+    CHECK(nvn_watch_cpu_changed(&w));
+    nvn_watch w2;
+    CHECK(nvn_watch_start(&w2, at, size));
+    CHECK(!nvn_watch_cpu_changed(&w2));
+    CHECK(!t_write(at + 70 * hp, 4).faulted);
+    CHECK(nvn_watch_cpu_changed(&w2));
+    CHECK(nvn_watch_changed_in(&w2, at + 70 * hp, hp));
+    CHECK(!nvn_watch_changed_in(&w2, at + 96 * hp, 50 * hp));
+}
+
 /** RELIFT_NVN_AB flips only the setting it names, every N presents, starting off; other settings keep their values. */
 TEST(nvn_ab_flips_one_setting_every_n_presents)
 {

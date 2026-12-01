@@ -63,8 +63,15 @@ static int count_prot(void)
  */
 #define F_MARK 128u
 
+/** @brief Pages per stamp group: a chunk keeps the largest stamp and cstamp of each group, so a check skips groups. */
+#define STAMP_GROUP 64u
+
 typedef struct chunk {
     uint64_t stamp[CHUNK_PAGES];
+    /** @brief Per STAMP_GROUP pages, at least the largest stamp of its pages (raised before a page's). */
+    uint64_t gstamp[CHUNK_PAGES / STAMP_GROUP];
+    /** @brief Per STAMP_GROUP pages, at least the largest cstamp of its pages (raised before a page's). */
+    uint64_t gcstamp[CHUNK_PAGES / STAMP_GROUP];
     /** @brief The stamp of the last write to the page through the CPU (a fault, a release), not counting
      * nvn_watch_touch's GPU writes. */
     uint64_t cstamp[CHUNK_PAGES];
@@ -110,6 +117,50 @@ static chunk **g_chunks;
 static uint64_t g_nchunks;
 static uint64_t g_stamp;
 static uint64_t g_faults, g_starts, g_epoch;
+
+static void raise_max(uint64_t *at, uint64_t v)
+{
+    uint64_t cur = __atomic_load_n(at, __ATOMIC_ACQUIRE);
+    while (cur < v && !__atomic_compare_exchange_n(at, &cur, v, true, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+        ;
+}
+
+/** @brief Stores page k's stamp, after its group's. */
+static void put_stamp(chunk *ck, uint64_t k, uint64_t stamp)
+{
+    raise_max(&ck->gstamp[k / STAMP_GROUP], stamp);
+    __atomic_store_n(&ck->stamp[k], stamp, __ATOMIC_RELEASE);
+}
+
+/** @brief Stores page k's stamp and cstamp (a CPU write), after its group's. */
+static void put_cstamp(chunk *ck, uint64_t k, uint64_t stamp)
+{
+    put_stamp(ck, k, stamp);
+    raise_max(&ck->gcstamp[k / STAMP_GROUP], stamp);
+    __atomic_store_n(&ck->cstamp[k], stamp, __ATOMIC_RELEASE);
+}
+
+/**
+ * @brief Whether a page in [first, end) has a stamp (cstamp with cpu) above since, or no chunk; groups whose largest
+ * is not above since are passed over whole.
+ */
+static bool pages_after(uint64_t first, uint64_t end, uint64_t since, bool cpu)
+{
+    for (uint64_t p = first; p < end;) {
+        chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
+        if (!ck)
+            return true;
+        uint64_t k = p % CHUNK_PAGES;
+        if (__atomic_load_n(cpu ? &ck->gcstamp[k / STAMP_GROUP] : &ck->gstamp[k / STAMP_GROUP], __ATOMIC_ACQUIRE) <= since) {
+            p = (p / STAMP_GROUP + 1) * STAMP_GROUP;
+            continue;
+        }
+        if (__atomic_load_n(cpu ? &ck->cstamp[k] : &ck->stamp[k], __ATOMIC_ACQUIRE) > since)
+            return true;
+        p++;
+    }
+    return false;
+}
 /** @brief Fault hooks inside shadow_page now (nvn_track_shadow_set waits for none), and the units they copied. */
 static uint64_t g_shadow_busy, g_shadow_copies;
 /**
@@ -507,7 +558,7 @@ bool nvn_track_write_quiet(uint64_t addr, void (*fn)(uint8_t *at, void *user), v
             ok = false;
         } else {
             fn(work + addr % hp, user);
-            __atomic_store_n(&ck->stamp[k], __atomic_add_fetch(&g_stamp, 1, __ATOMIC_ACQ_REL), __ATOMIC_RELEASE);
+            put_stamp(ck, k, __atomic_add_fetch(&g_stamp, 1, __ATOMIC_ACQ_REL));
             ok = move_back(p * hp, b, PROT_READ);
             scratch_put(b);
         }
@@ -969,8 +1020,7 @@ static bool fault_hook(const rl_fault *f)
         /* before the page is dirtied and opened: its bytes are still the ones last uploaded */
         if (fk & F_MIRROR)
             shadow_page(ck, c, k);
-        __atomic_store_n(&ck->stamp[k], stamp, __ATOMIC_RELEASE);
-        __atomic_store_n(&ck->cstamp[k], stamp, __ATOMIC_RELEASE);
+        put_cstamp(ck, k, stamp);
         if (__atomic_load_n(&ck->flags[k], __ATOMIC_ACQUIRE) & F_MIRROR) {
             set_dirty(ck, k, stamp);
             __atomic_add_fetch(&g_epoch, 1, __ATOMIC_RELEASE);
@@ -1201,8 +1251,7 @@ void nvn_watch_release(uint64_t addr, uint64_t size)
         }
         if (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_MIRROR)
             shadow_page(ck, p / CHUNK_PAGES, i);
-        __atomic_store_n(&ck->stamp[i], stamp, __ATOMIC_RELEASE);
-        __atomic_store_n(&ck->cstamp[i], stamp, __ATOMIC_RELEASE);
+        put_cstamp(ck, i, stamp);
         __atomic_and_fetch(&ck->flags[i], (uint8_t)~F_ON, __ATOMIC_RELEASE);
         /* a page a capture tracks is open now: guest writes to it would go unseen, so the next take copies it and
          * arms it again */
@@ -1278,15 +1327,11 @@ bool nvn_watch_changed_in(const nvn_watch *w, uint64_t addr, uint64_t size)
     uint64_t lo = addr > w->addr ? addr : w->addr, hi = addr + size < w->addr + w->size ? addr + size : w->addr + w->size;
     if (hi <= lo)
         return false;
-    uint64_t hp = vm->host_page, first = lo / hp, end = (hi + hp - 1) / hp;
-    for (uint64_t p = first; p < end; p++) {
-        chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
-        if (!ck || __atomic_load_n(&ck->stamp[p % CHUNK_PAGES], __ATOMIC_ACQUIRE) > w->stamp) {
-            atomic_fetch_add_explicit(&why_page, 1, memory_order_relaxed);
-            return true;
-        }
-    }
-    return false;
+    uint64_t hp = vm->host_page;
+    if (!pages_after(lo / hp, (hi + hp - 1) / hp, w->stamp, false))
+        return false;
+    atomic_fetch_add_explicit(&why_page, 1, memory_order_relaxed);
+    return true;
 }
 
 bool nvn_watch_cpu_changed(const nvn_watch *w)
@@ -1298,13 +1343,8 @@ bool nvn_watch_cpu_changed(const nvn_watch *w)
         return true;
     if (__atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE) == w->stamp)
         return false;
-    uint64_t hp = vm->host_page, first = w->addr / hp, end = (w->addr + w->size + hp - 1) / hp;
-    for (uint64_t p = first; p < end; p++) {
-        chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
-        if (!ck || __atomic_load_n(&ck->cstamp[p % CHUNK_PAGES], __ATOMIC_ACQUIRE) > w->stamp)
-            return true;
-    }
-    return false;
+    uint64_t hp = vm->host_page;
+    return pages_after(w->addr / hp, (w->addr + w->size + hp - 1) / hp, w->stamp, true);
 }
 
 void nvn_watch_touch(uint64_t addr, uint64_t size)
@@ -1321,7 +1361,7 @@ void nvn_watch_touch(uint64_t addr, uint64_t size)
     for (uint64_t p = first; p < end; p++) {
         chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
         if (ck && __atomic_load_n(&ck->flags[p % CHUNK_PAGES], __ATOMIC_ACQUIRE) & F_EVER)
-            __atomic_store_n(&ck->stamp[p % CHUNK_PAGES], stamp, __ATOMIC_RELEASE);
+            put_stamp(ck, p % CHUNK_PAGES, stamp);
     }
 }
 
@@ -1916,8 +1956,7 @@ static void write_page(uint8_t *mem, const nvn_rw_seg *segs, uint32_t i, uint32_
     raced = raced || memcmp(mem + at, snap + (at - p), e - at);
     if (!*stamp)
         *stamp = __atomic_add_fetch(&g_stamp, 1, __ATOMIC_ACQ_REL);
-    __atomic_store_n(&ck->stamp[pi], *stamp, __ATOMIC_RELEASE);
-    __atomic_store_n(&ck->cstamp[pi], *stamp, __ATOMIC_RELEASE);
+    put_cstamp(ck, pi, *stamp);
     if (raced) {
         set_dirty(ck, pi, *stamp);
         __atomic_add_fetch(&g_epoch, 1, __ATOMIC_RELEASE);
