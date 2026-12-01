@@ -39,6 +39,9 @@ static struct {
 
 static _Thread_local bool t_worker;
 
+/** @brief The post number of the item the worker is running, 0 between items. */
+static _Thread_local uint64_t t_seq;
+
 /** @brief The test override of the render thread (-1: none; on unless a test turns it off). */
 static int rt_force = -1;
 
@@ -107,7 +110,9 @@ static void *worker_main(void *arg)
         A.busy = true;
         pthread_mutex_unlock(&A.mu);
         nvn_capture_replay_begin(it->take);
+        t_seq = it->seq;
         it->run(it->arg);
+        t_seq = 0;
         nvn_capture_replay_begin(0);
         free(it);
         pthread_mutex_lock(&A.mu);
@@ -260,6 +265,24 @@ void nvn_async_drain(void)
 }
 
 bool nvn_async_on_worker(void) { return t_worker; }
+
+uint64_t nvn_async_replay_seq(void) { return t_seq; }
+
+uint64_t nvn_async_posted(void)
+{
+    pthread_mutex_lock(&A.mu);
+    uint64_t n = A.posted;
+    pthread_mutex_unlock(&A.mu);
+    return n;
+}
+
+uint64_t nvn_async_finished(void)
+{
+    pthread_mutex_lock(&A.mu);
+    uint64_t n = A.finished;
+    pthread_mutex_unlock(&A.mu);
+    return n;
+}
 
 uint32_t nvn_async_pending(void) { return atomic_load_explicit(&A.pending, memory_order_acquire); }
 
