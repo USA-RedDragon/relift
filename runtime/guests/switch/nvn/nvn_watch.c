@@ -69,6 +69,11 @@ typedef struct chunk {
     uint8_t claim[CHUNK_PAGES];
     /** @brief The stamp when the page was last made dirty (nvn_track_dirty_before). */
     uint64_t dstamp[CHUNK_PAGES];
+    /**
+     * @brief Per page, the take whose collection last copied it (nvn_track_collect_at), 0 for none; stored before the
+     * collection clears the page's dirty flag, so a reader never sees the page clean with the take before.
+     */
+    uint64_t ctake[CHUNK_PAGES];
     /** @brief Set by the fault hook when a mirrored page of the chunk was dirtied; the collector clears it before it scans. */
     uint32_t dirty;
     /**
@@ -1351,6 +1356,39 @@ bool nvn_track_page_dirty(uint64_t addr)
     return (fl & F_MIRROR) && (fl & F_DIRTY);
 }
 
+uint64_t nvn_track_tracked_bytes(void)
+{
+    if (!g_ready)
+        return 0;
+    uint64_t pages = 0;
+    for (uint64_t c = 0; c < g_nchunks; c++) {
+        chunk *ck = __atomic_load_n(&g_chunks[c], __ATOMIC_ACQUIRE);
+        for (uint32_t i = 0; ck && i < CHUNK_PAGES; i++)
+            pages += (__atomic_load_n(&ck->flags[i], __ATOMIC_RELAXED) & F_MIRROR) != 0;
+    }
+    return pages * hos.vm.host_page;
+}
+
+unsigned nvn_track_since(uint64_t addr, uint64_t size, uint64_t take)
+{
+    if (!g_ready || !size)
+        return 0;
+    uint64_t hp = hos.vm.host_page;
+    unsigned out = 0;
+    for (uint64_t p = addr / hp, end = (addr + size + hp - 1) / hp; p < end; p++) {
+        chunk *ck = p / CHUNK_PAGES < g_nchunks ? __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE) : NULL;
+        uint32_t i = (uint32_t)(p % CHUNK_PAGES);
+        uint8_t fl = ck ? __atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) : 0;
+        if (!(fl & F_MIRROR))
+            out |= NVN_SINCE_UNTRACKED;
+        else if ((fl & F_DIRTY) || __atomic_load_n(&ck->ctake[i], __ATOMIC_ACQUIRE) > take)
+            out |= NVN_SINCE_WRITTEN;
+        if (out == (NVN_SINCE_WRITTEN | NVN_SINCE_UNTRACKED))
+            break;
+    }
+    return out;
+}
+
 /**
  * @brief Arms the pages [first, last) of chunk ck (global page numbers from base) that the policy lets the guest write,
  * so the next write to them faults and dirties them again. Runs of pages the guest cannot write are left unarmed: only a
@@ -1382,6 +1420,11 @@ static void arm(chunk *ck, uint64_t base, uint32_t first, uint32_t last)
 
 void nvn_track_collect(void (*run)(void *user, uint64_t addr, uint64_t size, bool fresh), void *user)
 {
+    nvn_track_collect_at(0, run, user);
+}
+
+void nvn_track_collect_at(uint64_t take, void (*run)(void *user, uint64_t addr, uint64_t size, bool fresh), void *user)
+{
     if (!g_ready)
         return;
     uint64_t hp = hos.vm.host_page;
@@ -1403,8 +1446,11 @@ void nvn_track_collect(void (*run)(void *user, uint64_t addr, uint64_t size, boo
                     break;
                 e++;
             }
-            for (uint32_t j = i; j < e; j++)
+            for (uint32_t j = i; j < e; j++) {
+                if (take)
+                    __atomic_store_n(&ck->ctake[j], take, __ATOMIC_RELEASE);
                 __atomic_and_fetch(&ck->flags[j], (uint8_t)~(F_DIRTY | F_FRESH), __ATOMIC_RELEASE);
+            }
             arm(ck, c * CHUNK_PAGES, i, e);
             run(user, (c * CHUNK_PAGES + i) * hp, (uint64_t)(e - i) * hp, fresh);
             i = e;
