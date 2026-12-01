@@ -83,6 +83,7 @@ uint64_t rl_arm64_ret_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc) { (void)c; 
 int rl_align_fault(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn) { (void)c; (void)mem; (void)pc; (void)insn; fatal = 1; return RL_PENDING; }
 
 void rl_preempt(rl_ctx *c) { c->time.budget = INT64_MAX; }
+void rl_sp_left(rl_ctx *c, uint64_t sp) { (void)sp; c->stack_lo = 0; c->stack_hi = UINT64_MAX; }
 
 static void fill(uint8_t *w, uint64_t seed)
 {

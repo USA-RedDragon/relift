@@ -794,6 +794,8 @@ void hos_thread_exited(hos_thread *t);
  * pointer to) is not in them.
  */
 uint32_t hos_stack_spans(uint64_t (*out)[2], uint32_t max);
+/** @brief Has lifted code tell the kernel when a thread's stack pointer leaves the memory known as its stack (kthread.c sp_left). */
+void hos_stack_watch_sp(void);
 /** @brief Sets fn to be called with the span of each thread made from then on (hos_stack_spans), before it can run. */
 void hos_stack_notify(void (*fn)(uint64_t lo, uint64_t hi));
 /** @brief Looks up a thread by handle (pseudo handles allowed) with a reference. Lock held. */

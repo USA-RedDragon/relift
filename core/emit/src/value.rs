@@ -335,6 +335,9 @@ pub(crate) fn emit_op(
         Op::Const(c) => fit(&lit(c.get(), w), w),
         Op::Get(r) => reg(*r),
         Op::Set(r, v) if vregs && wv(*v).bits() == 128 => return Ok(Emitted::Set(*r, vv(*v))),
+        Op::Set(r, v) if marks && fe.stack_pointer() == Some(*r) => {
+            return Ok(Emitted::Set(*r, format!("RL_E_SP_SET({})", val(*v))));
+        }
         Op::Set(r, v) => return Ok(Emitted::Set(*r, val(*v))),
         Op::Guard(c, code) => return Ok(Emitted::Guard(*c, *code)),
         Op::Un(op, x) => {

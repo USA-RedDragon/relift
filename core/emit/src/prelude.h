@@ -39,6 +39,7 @@ typedef __int128 rl_e_s128;
 
 /* The write marks of a guest store of len bytes at addr (relift/abi_core.h), after the store. */
 #define RL_E_MARK(addr, len) rl_dirty_lifted(mem, (uint64_t)(addr), (len))
+#define RL_E_SP_SET(v) rl_sp_set(c, (uint64_t)(v))
 
 #define RL_E_SYNC(store, call, reload)                                                                                 \
     do {                                                                                                               \

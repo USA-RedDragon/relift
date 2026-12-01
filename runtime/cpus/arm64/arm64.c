@@ -131,6 +131,21 @@ static void regs(const rl_ctx *c, char *buf, size_t n)
 
 static uint64_t call_site(const rl_ctx *c) { return c->x[30] >= 4 ? c->x[30] - 4 : RL_SITE_NONE; }
 
+static void (*g_sp_hook)(rl_ctx *c, uint64_t sp);
+
+void rl_arm64_sp_notify(void (*fn)(rl_ctx *c, uint64_t sp)) { __atomic_store_n(&g_sp_hook, fn, __ATOMIC_RELEASE); }
+
+void rl_sp_left(rl_ctx *c, uint64_t sp)
+{
+    void (*fn)(rl_ctx *, uint64_t) = __atomic_load_n(&g_sp_hook, __ATOMIC_ACQUIRE);
+    if (fn) {
+        fn(c, sp);
+        return;
+    }
+    c->stack_lo = 0;
+    c->stack_hi = UINT64_MAX;
+}
+
 static const rl_cpu_desc g_arm64 = {
     .name = "arm64",
     .ctx_size = sizeof(rl_ctx),
