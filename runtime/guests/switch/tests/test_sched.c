@@ -738,3 +738,35 @@ TEST(a_better_thread_preempts_the_holder_of_its_active_core_at_once)
     CHECK_EQ(S.ok[0], 1);
     CHECK_EQ(S.ok[3], 1);
 }
+
+TEST(threads_readied_under_a_scheduler_hold_are_not_given_cores_before_its_end)
+{
+    uint64_t heap;
+    rl_ctx *c = setup(&heap);
+    uint32_t a = spawn(c, heap, F_FLAG, 0, 44, 2);
+    uint32_t b = spawn(c, heap, F_FLAG, 1, 30, 2);
+    hos_thread *ta = hos_thread_get(a), *tb = hos_thread_get(b);
+    CHECK(ta && tb);
+    hos_lock();
+    hos_sched_hold();
+    hos_sched_ready(ta);
+    CHECK(hos.sched.cores[2].selected == NULL);
+    hos_sched_hold();
+    hos_sched_ready(tb);
+    hos_sched_unhold();
+    CHECK(hos.sched.reselect);
+    CHECK(hos.sched.cores[2].selected == NULL);
+    CHECK(hos.sched.cores[2].holder == NULL);
+    hos_sched_unready(tb);
+    hos_sched_unready(ta);
+    hos_sched_unhold();
+    CHECK(hos.sched.cores[2].selected == NULL);
+    CHECK_EQ(hos.sched.hold, 0);
+    hos_unlock();
+    hos_kobj_unref(&ta->obj);
+    hos_kobj_unref(&tb->obj);
+    CHECK_EQ(start(c, a), 0);
+    CHECK_EQ(start(c, b), 0);
+    CHECK_EQ(join(c, heap, a), 0);
+    CHECK_EQ(join(c, heap, b), 0);
+}

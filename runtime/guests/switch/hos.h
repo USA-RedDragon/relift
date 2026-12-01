@@ -257,6 +257,8 @@ typedef struct hos_sched {
     hos_core cores[HOS_MAX_CORES];
     /** @brief A queue changed since the last selection. */
     bool reselect;
+    /** @brief Nesting of hos_sched_hold: queue changes wait for its end to choose the cores, once. */
+    int32_t hold;
     /** @brief RELIFT_SCHED=free: guest threads run freely on host threads, a debug comparison. */
     bool free;
     /** @brief RELIFT_SCHED=stats: log hand-overs and preemption delays each second. */
@@ -669,6 +671,14 @@ void hos_wake(hos_thread *t, rl_result r);
 void hos_sched_init(void);
 /** @brief Fixed step: gives the token to the next thread, or starts the clock when none can run. Lock held. */
 void hos_sched_kick(void);
+/**
+ * @brief Starts a run of queue changes, such as one svc waking many threads,
+ * whose cores are chosen once at the matching hos_sched_unhold, as Horizon's
+ * scheduler lock does. Lock held.
+ */
+void hos_sched_hold(void);
+/** @brief Ends hos_sched_hold; the outermost one chooses the cores. Lock held. */
+void hos_sched_unhold(void);
 
 /** @brief Fixed step: guest clock time each preemption point and svc of the running thread takes. */
 #define HOS_FS_POINT_NS 2ull

@@ -267,6 +267,8 @@ static void kick(int32_t c)
 static void fs_update(void)
 {
     hos_sched *s = &hos.sched;
+    if (s->hold)
+        return;
     select_threads();
     hos_thread *h = s->token;
     if (h) {
@@ -292,7 +294,7 @@ static void update(void)
         fs_update();
         return;
     }
-    if (hos.sched.free)
+    if (hos.sched.free || hos.sched.hold)
         return;
     select_threads();
     for (int32_t c = 0; c < hos_cores(); c++)
@@ -300,6 +302,14 @@ static void update(void)
 }
 
 void hos_sched_kick(void) { update(); }
+
+void hos_sched_hold(void) { hos.sched.hold++; }
+
+void hos_sched_unhold(void)
+{
+    if (--hos.sched.hold == 0)
+        update();
+}
 
 static void release(hos_thread *t)
 {

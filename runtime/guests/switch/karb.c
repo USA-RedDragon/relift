@@ -183,7 +183,9 @@ rl_result hos_arbitrate_unlock(uint64_t addr)
     hos_thread *next;
     rl_result rc = KR_SUCCESS;
     hos_lock();
+    hos_sched_hold();
     uint32_t value = mutex_unlock(t, addr, &next);
+    hos_sched_unhold();
     if (!hos_write_u32(addr, value)) {
         rc = KR_INVALID_MEM_STATE;
         if (next)
@@ -256,6 +258,7 @@ static void try_acquire(hos_thread *t)
 void hos_signal_process_wide_key(uint64_t key, int32_t count)
 {
     hos_lock();
+    hos_sched_hold();
     for (int32_t n = 0; count <= 0 || n < count; n++) {
         hos_thread *t = list_best(hos.cv_waiters, HW_CONDVAR, key);
         if (!t)
@@ -263,6 +266,7 @@ void hos_signal_process_wide_key(uint64_t key, int32_t count)
         list_remove(&hos.cv_waiters, t);
         try_acquire(t);
     }
+    hos_sched_unhold();
     if (!list_best(hos.cv_waiters, HW_CONDVAR, key))
         hos_write_u32(key, 0);
     hos_unlock();
@@ -270,6 +274,7 @@ void hos_signal_process_wide_key(uint64_t key, int32_t count)
 
 static void wake_arbiter(uint64_t addr, int32_t count)
 {
+    hos_sched_hold();
     for (int32_t n = 0; count <= 0 || n < count; n++) {
         hos_thread *t = list_best(hos.arb_waiters, HW_ARBITER, addr);
         if (!t)
@@ -277,6 +282,7 @@ static void wake_arbiter(uint64_t addr, int32_t count)
         list_remove(&hos.arb_waiters, t);
         hos_wake(t, KR_SUCCESS);
     }
+    hos_sched_unhold();
 }
 
 /**
