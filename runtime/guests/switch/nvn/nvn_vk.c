@@ -5605,7 +5605,7 @@ static uint64_t bytes_hash(const uint8_t *p, uint64_t n)
  */
 static uint64_t edge_hash(replay *r, const vimg *v)
 {
-    const uint8_t *p = r->mem + v->storage;
+    const uint8_t *p = nvn_rd("texture edge hash", r->mem, v->storage, v->d.size);
     uint64_t hp = hos.vm.host_page ? hos.vm.host_page : 4096, end = v->storage + v->d.size;
     uint64_t lo = (v->storage + hp - 1) / hp * hp, hi = end / hp * hp;
     if (!v->watch.on || hi <= lo) {
@@ -5775,7 +5775,7 @@ static bool upload_decoded(replay *r, const vimg *v, uint32_t level, uint32_t la
     uint8_t *blocks = malloc(block_bytes ? block_bytes : 1);
     if (!blocks)
         return false;
-    bool ok = nvn_tex_copy(d, r->mem + v->storage, level, layer, rg, blocks, false);
+    bool ok = nvn_tex_read(d, nvn_rd("texture upload to decode", r->mem, v->storage, d->size), level, layer, rg, blocks);
     for (uint32_t z = 0; ok && z < depth; z++)
         nvn_astc_image(bw, bh, astc_srgb(d->format) == 1, w, h, blocks + z * (block_bytes / depth), out + (uint64_t)z * w * h * 4);
     if (ok) {
@@ -5798,7 +5798,7 @@ static const char *ms_why = "";
  */
 static bool upload_multisample(replay *r, vimg *v)
 {
-    const uint8_t *p = r->mem + v->storage;
+    const uint8_t *p = nvn_rd("multisample texture zero check", r->mem, v->storage, v->d.size);
     for (uint64_t i = 0; i < v->d.size; i++)
         if (p[i])
             return nvn_msaa_upload(r, v, &ms_why);
@@ -5912,7 +5912,7 @@ static bool upload(replay *r, vimg *v, tx_cause cause)
     if (ok && nvn_flash_on()) {
         nvn_trace_note("upload", "\"storage\":\"0x%llx\",\"format\":%u,\"width\":%u,\"height\":%u,\"size\":%llu,\"hash\":\"%016llx\",\"path\":\"%s\",\"alias\":%d,\"written\":%llu,\"cause\":\"%s\"",
                        (unsigned long long)v->storage, v->d.format, v->d.width, v->d.height,
-                       (unsigned long long)v->d.size, (unsigned long long)bytes_hash(r->mem + v->storage, v->d.size),
+                       (unsigned long long)v->d.size, (unsigned long long)bytes_hash(nvn_rd("texture upload trace hash", r->mem, v->storage, v->d.size), v->d.size),
                        move_path, (int)moving_for_alias, (unsigned long long)v->written, tx_cause_name[cause]);
         nvn_flash_wrote(v, 0, 0);
         nvn_flash_thumbs(r, "upload");
@@ -5942,7 +5942,7 @@ static void dump_upload(replay *r, const vimg *v)
         return;
     /* the host kernel may read guest memory here (a large fwrite): pending GPU bytes land first */
     nvn_mirror_resolve(v->storage, v->d.size);
-    fwrite(r->mem + v->storage, 1, v->d.size, f);
+    fwrite(nvn_rd("texture upload dump", r->mem, v->storage, v->d.size), 1, v->d.size, f);
     fclose(f);
     char meta[500 + 16];
     snprintf(meta, sizeof meta, "%s.txt", path);
@@ -6006,7 +6006,7 @@ static bool upload_body(replay *r, vimg *v)
         }
         if (in_pool)
             src = pool;
-        else if (!nvn_vk_upload_bytes(r, r->mem + v->storage, bytes, 0, 16, &off))
+        else if (!nvn_vk_upload_bytes(r, nvn_rd("buffer texture upload", r->mem, v->storage, bytes), bytes, 0, 16, &off))
             return false;
         else if (spec_seq)
             spec_bytes(spec_seq, r->mem + v->storage, v->storage, bytes, off, plo, phi, since);
@@ -6049,7 +6049,8 @@ static bool upload_body(replay *r, vimg *v)
                     nvn_vk_staging_free(&s);
                     return false;
                 }
-            } else if (!nvn_tex_copy(d, r->mem + v->storage, l, k, &rg, s.map + at + layer_bytes * k, false)) {
+            } else if (!nvn_tex_read(d, nvn_rd("texture upload", r->mem, v->storage, d->size), l, k, &rg,
+                                     s.map + at + layer_bytes * k)) {
                 nvn_vk_staging_free(&s);
                 return false;
             }
@@ -7339,7 +7340,7 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
     vr = VK_SUCCESS;
     if (!nvn_vk_reading_guest(storage, d->size))
         goto fail;
-    v->hash = bytes_hash(r->mem + storage, d->size);
+    v->hash = bytes_hash(nvn_rd("texture hash at first use", r->mem, storage, d->size), d->size);
     v->edge_hash = edge_hash(r, v);
     why = "its upload failed";
     if ((!depth || samples != VK_SAMPLE_COUNT_1_BIT) &&
@@ -7566,7 +7567,7 @@ bool nvn_vk_refresh(replay *r, vimg *v)
     if (!inner && e == v->edge_hash)
         return true;
     v->edge_hash = e;
-    if (!nvn_vk_bytes_changed(v, r->mem + v->storage)) {
+    if (!nvn_vk_bytes_changed(v, nvn_rd("texture change check", r->mem, v->storage, v->d.size))) {
         __atomic_fetch_add(&tx_total.watch, 1, __ATOMIC_RELAXED);
         return true;
     }
@@ -8194,9 +8195,9 @@ static int copy_buffer_to_buffer(replay *r, const nvn_cmd *e)
         return nvn_vk_stop(r, "the host device failed a submit");
     nvn_wwatch_note(dst, size, "nvnCommandBufferCopyBufferToBuffer on the CPU");
     if (nvn_replay_writes_on())
-        nvn_replay_write(NVN_RW_COPY, r->mem, dst, r->mem + src, size);
+        nvn_replay_write(NVN_RW_COPY, r->mem, dst, nvn_rd("buffer copy source", r->mem, src, size), size);
     else
-        memmove(r->mem + dst, r->mem + src, size);
+        memmove(r->mem + dst, nvn_rd("buffer copy source", r->mem, src, size), size);
     return RL_OK;
 }
 
@@ -8481,7 +8482,8 @@ static int copy_buffer_to_texture(replay *r, const nvn_cmd *e)
     if (!nvn_vk_flush(r))
         return nvn_vk_stop(r, "the host device failed a submit");
     uint64_t off;
-    if (!nvn_vk_reading_guest(nvn_gpu_guest(e->x[1]), p.span) || !nvn_vk_upload_bytes(r, r->mem + nvn_gpu_guest(e->x[1]), p.span, 0, 16, &off))
+    if (!nvn_vk_reading_guest(nvn_gpu_guest(e->x[1]), p.span) || !nvn_vk_upload_bytes(r, nvn_rd("buffer to texture copy source", r->mem, nvn_gpu_guest(e->x[1]), p.span), p.span, 0,
+                             16, &off))
         return nvn_vk_stop(r, "nvnCommandBufferCopyBufferToTexture of %llu bytes, more than the upload arena holds",
                            (unsigned long long)p.span);
     nvn_vk_written(dst);
@@ -9228,7 +9230,8 @@ void nvn_gfx_init(nvn_gfx *st)
 
 bool nvn_vk_upload(replay *r, uint64_t addr, uint64_t n, uint64_t pad, uint64_t align, uint64_t *off)
 {
-    return nvn_vk_reading_guest(nvn_gpu_guest(addr), n) && nvn_vk_upload_bytes(r, r->mem + nvn_gpu_guest(addr), n, pad, align, off);
+    return nvn_vk_reading_guest(nvn_gpu_guest(addr), n) &&
+           nvn_vk_upload_bytes(r, nvn_rd("vertex or index upload", r->mem, nvn_gpu_guest(addr), n), n, pad, align, off);
 }
 
 #define ARENA_CHUNK 256u

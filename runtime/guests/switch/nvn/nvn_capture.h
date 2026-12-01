@@ -52,6 +52,38 @@ uint64_t nvn_capture_replay_take(void);
 const uint8_t *nvn_capture_view(const uint8_t *mem, uint64_t guest, uint64_t n);
 /** @brief Replaces the tracker's "written since the last take" query (NULL restores it), for tests. */
 void nvn_capture_written_hook(bool (*fn)(uint64_t a));
+/** @brief A replay read site's name: file:line and what it reads, for RELIFT_NVN_READ_STATS. */
+#define NVN_RD_SITE(what) __FILE_NAME__ ":" NVN_RD_STR(__LINE__) " " what
+#define NVN_RD_STR2(x) #x
+#define NVN_RD_STR(x) NVN_RD_STR2(x)
+/** @brief RELIFT_NVN_READ_STATS as read (-1 before the first read: nvn_rd_note reads it). */
+extern int nvn_rd_stats_flag;
+/** @brief Counts the read of n bytes at guest by the replay on this thread at site (RELIFT_NVN_READ_STATS). */
+void nvn_rd_note(const char *site, const uint8_t *mem, uint64_t guest, uint64_t n);
+/**
+ * @brief Every CPU read the replay makes of guest memory goes through here: the n bytes at guest of mem, as the
+ * replay on this thread must read them (today live: mem + guest). site is NVN_RD_SITE(what) (nvn_rd).
+ */
+static inline const uint8_t *nvn_rd_at(const char *site, const uint8_t *mem, uint64_t guest, uint64_t n)
+{
+    if (__builtin_expect(nvn_rd_stats_flag != 0, 0))
+        nvn_rd_note(site, mem, guest, n);
+    return mem + guest;
+}
+#define nvn_rd(what, mem, guest, n) nvn_rd_at(NVN_RD_SITE(what), mem, guest, n)
+/** @brief A read through a helper that takes the memory base itself (program code): counted like nvn_rd. */
+#define nvn_rd_seen(what, mem, guest, n) ((void)nvn_rd(what, mem, guest, n))
+/** @brief Logs the per-present replay read lines (RELIFT_NVN_READ_STATS). */
+void nvn_rd_report(double frames);
+/**
+ * @brief The counts of site (an NVN_RD_SITE string) since the start: reads, bytes, reads of a page written after their
+ * take, of them those whose bytes at the take a kept capture holds and those late, reads of untracked pages, reads by
+ * inline replay, and kept reads whose bytes at the take differ from live; false when never seen.
+ */
+bool nvn_rd_site_counts(const char *site, uint64_t out[8]);
+/** @brief Sets RELIFT_NVN_READ_STATS as if read from the environment (1 on, 0 off), for tests. */
+void nvn_rd_stats_force(int on);
+
 /** @brief Late page reads, bytes copied, takes and nanoseconds spent taking, since the start. */
 void nvn_capture_stats(uint64_t *late, uint64_t *bytes, uint64_t *takes, uint64_t *ns);
 /** @brief Logs the per-present capture line. */

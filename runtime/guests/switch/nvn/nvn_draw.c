@@ -33,6 +33,7 @@
  * logs one warning and draws without the effect, except a swizzle that is not
  * the identity, which stops.
  */
+#include "nvn_capture.h"
 #include "nvn_module.h"
 #include "nvn_pipe.h"
 #include "gpumem.h"
@@ -222,7 +223,9 @@ static void mirror_program(const nvn_module *m, uint32_t stage)
 static bool store_ranges(replay *r, const nvn_module *m, const uint8_t *c0, const nvn_consts *k)
 {
     uint64_t lo[16], hi[16];
-    const uint8_t *c1 = k->addr && k->size && !nvn_vk_pending_write(k->addr, k->size) ? r->mem + k->addr : NULL;
+    const uint8_t *c1 = k->addr && k->size && !nvn_vk_pending_write(k->addr, k->size)
+                            ? nvn_rd("c1 for store ranges", r->mem, k->addr, k->size)
+                            : NULL;
     uint32_t n = nvn_store_ranges(m, c0, NVN_BANK2_BYTES, c1, c1 ? k->size : 0, lo, hi, 16);
     bool unmapped = false;
     for (uint32_t i = 0; n != UINT32_MAX && i < n; i++)
@@ -266,7 +269,9 @@ static bool store_ranges(replay *r, const nvn_module *m, const uint8_t *c0, cons
 static void store_ranges_proof(replay *r, const nvn_module *m, const uint8_t *c0, const nvn_consts *k)
 {
     uint64_t lo[16], hi[16];
-    const uint8_t *c1 = k->addr && k->size && !nvn_vk_pending_write(k->addr, k->size) ? r->mem + k->addr : NULL;
+    const uint8_t *c1 = k->addr && k->size && !nvn_vk_pending_write(k->addr, k->size)
+                            ? nvn_rd("c1 for store ranges proof", r->mem, k->addr, k->size)
+                            : NULL;
     uint32_t n = nvn_store_ranges(m, c0, NVN_BANK2_BYTES, c1, c1 ? k->size : 0, lo, hi, 16);
     if (n == UINT32_MAX) {
         rl_log(RL_LOG_INFO, "nvn", "write proof: program %.8s: no ranges computed at this dispatch", m->key);
@@ -401,7 +406,10 @@ static void code_check_done(const replay *r)
         }
         char key[65];
         uint64_t len;
-        if (!nvn_shader_key(r->mem, code_checks[i].code, key, &len) || memcmp(key, code_checks[i].key, 65)) {
+        bool keyed = nvn_shader_key(r->mem, code_checks[i].code, key, &len);
+        if (keyed)
+            nvn_rd_seen("program code check", r->mem, code_checks[i].code, len);
+        if (!keyed || memcmp(key, code_checks[i].key, 65)) {
             if (code_checks_bad++ < 8)
                 rl_log(RL_LOG_ERROR, "nvn",
                        "RELIFT_NVN_CODE_NO_WAIT: program code at 0x%llx changed under a batch that writes anywhere "
@@ -449,6 +457,7 @@ static module *module_of(replay *r, uint64_t code, int stage)
         nvn_vk_stop(r, "the program at 0x%llx has no end", (unsigned long long)code);
         return NULL;
     }
+    nvn_rd_seen("program code key", r->mem, code, len);
     if (ncode_checks)
         code_check_done(r);
     uint32_t seen = 0;
@@ -476,6 +485,8 @@ static module *module_of(replay *r, uint64_t code, int stage)
             nvn_vk_stop(r, "the program at 0x%llx has no end", (unsigned long long)code);
             return NULL;
         }
+        if (!spec)
+            nvn_rd_seen("program code key after its writer", r->mem, code, len);
     }
     return module_keyed(r, code, stage, key);
 }
@@ -1560,7 +1571,7 @@ static void c0_keep(c0_last *cl, const nvn_gfx *st, uint32_t s, uint32_t first_t
     cl->first_task = first_task;
 }
 
-static const void *user_bank(replay *r, uint32_t s, uint32_t b, uint64_t addr);
+static const void *user_bank(replay *r, uint32_t s, uint32_t b, uint64_t addr, uint64_t size);
 
 /** @brief Driver bank c[1] binds: from the pool's own buffer, or from a copy of the bytes (bank_of), since the start. */
 static uint64_t c1_direct, c1_copied;
@@ -1601,7 +1612,8 @@ int nvn_draw_c1_bank(replay *r, const nvn_consts *k, VkDescriptorBufferInfo *bi)
     c1_copied++;
     if (k->addr && !nvn_vk_reading_guest(k->addr, k->size))
         return nvn_vk_stop(r, "the host device failed a submit");
-    return bank_of(r, k->addr ? r->mem + k->addr : NULL, k->addr ? k->size : 0, bi);
+    uint64_t n = k->size > UBO_BYTES ? UBO_BYTES : k->size;
+    return bank_of(r, k->addr ? nvn_rd("c1 bank copy", r->mem, k->addr, n) : NULL, k->addr ? k->size : 0, bi);
 }
 
 /**
@@ -1620,7 +1632,7 @@ static int nvn_ubo_bind(replay *r, uint32_t s, uint32_t b, uint64_t addr, uint64
     }
     if (!nvn_vk_sync_uniforms(r))
         return nvn_vk_stop(r, "the host device failed a submit");
-    return bank_of(r, user_bank(r, s, b, addr), addr ? size : 0, bi);
+    return bank_of(r, user_bank(r, s, b, addr, size), addr ? size : 0, bi);
 }
 
 /**
@@ -2145,13 +2157,13 @@ static int bind_textures_from(replay *r, const module *m, uint32_t bank_no, cons
  * @brief The bytes of user bank b of stage s as the program reads them: the guest's uniform buffer, or when a
  * texture handle in it was given a slot (bind_user_textures), the host copy with the slot in place of the id.
  */
-static const void *user_bank(replay *r, uint32_t s, uint32_t b, uint64_t addr)
+static const void *user_bank(replay *r, uint32_t s, uint32_t b, uint64_t addr, uint64_t size)
 {
     if (!addr)
         return NULL;
     if (r->st->ubo_patched[s] & 1u << b)
         return r->st->ubo_host[s][b];
-    return r->mem + nvn_gpu_guest(addr);
+    return nvn_rd("uniform bank copy", r->mem, nvn_gpu_guest(addr), size > UBO_BYTES ? UBO_BYTES : size);
 }
 
 /**
@@ -2189,7 +2201,7 @@ static int bind_user_textures(replay *r, const module *m, uint32_t s, uint32_t *
             return nvn_vk_stop(r, "the host device failed a submit");
         if (!nvn_vk_reading_guest(nvn_gpu_guest(addr), size))
             return nvn_vk_stop(r, "the host device failed a submit");
-        memcpy(st->ubo_host[s][b], r->mem + nvn_gpu_guest(addr), size);
+        memcpy(st->ubo_host[s][b], nvn_rd("uniform bank with texture handles", r->mem, nvn_gpu_guest(addr), size), size);
         /* Nothing reads the copy past size (bank_of uploads size bytes and the arena pads the rest with zeros):
          * RELIFT_NVN_UBO_TAIL=skip leaves the tail as it is instead of clearing up to 64 KiB per draw. */
         if (!ubo_tail_skip())
@@ -2254,8 +2266,8 @@ static int bind_handle_sources(replay *r, const module *m, uint32_t s, const uin
                 continue;
             if (!nvn_vk_sync_uniforms(r))
                 return nvn_vk_stop(r, "the host device failed a submit");
-            bytes = r->mem + nvn_gpu_guest(addr);
             size = ubo > UBO_BYTES ? UBO_BYTES : (uint32_t)ubo;
+            bytes = nvn_rd("texture handle source bank", r->mem, nvn_gpu_guest(addr), size);
         } else {
             return nvn_vk_stop(r, "program %s loads a texture handle from c[%u][0x%x]", m->key, h->bank, h->offset);
         }
@@ -2455,7 +2467,7 @@ static int stage_draw(replay *r, void *arg)
                 return nvn_vk_stop(r, "out of memory widening %u 8-bit indices", count);
             if (!nvn_vk_reading_guest(nvn_gpu_guest(dd->iaddr), count))
                 return nvn_vk_stop(r, "the host device failed a submit");
-            const uint8_t *narrow = r->mem + nvn_gpu_guest(dd->iaddr);
+            const uint8_t *narrow = nvn_rd("8-bit indices to widen", r->mem, nvn_gpu_guest(dd->iaddr), count);
             nvn_widen_indices(narrow, count, kp->primitive_restart, wide);
             bool ok = nvn_vk_upload_bytes(r, wide, (uint64_t)count * 2, 0, 16, &dd->ioff);
             free(wide);
@@ -2480,7 +2492,7 @@ static int stage_draw(replay *r, void *arg)
         if (indexed) {
             if (!nvn_vk_reading_guest(nvn_gpu_guest(dd->iaddr), (uint64_t)count * isize[itype]))
                 return nvn_vk_stop(r, "the host device failed a submit");
-            const uint8_t *ip = r->mem + nvn_gpu_guest(dd->iaddr);
+            const uint8_t *ip = nvn_rd("indices scanned", r->mem, nvn_gpu_guest(dd->iaddr), (uint64_t)count * isize[itype]);
             int64_t hi = -1;
             for (uint32_t i = 0; i < count; i++) {
                 uint32_t x = itype == 0   ? ip[i]
@@ -2507,8 +2519,9 @@ static int stage_draw(replay *r, void *arg)
                 free(w);
                 return nvn_vk_stop(r, "the host device failed a submit");
             }
-            nvn_expand_integer(r->mem + nvn_gpu_guest(st->vb[s].addr) + kp->ints[j].offset, kp->ints[j].stride, kp->ints[j].format,
-                           n, w);
+            nvn_expand_integer(nvn_rd("integer vertex attributes", r->mem, nvn_gpu_guest(st->vb[s].addr), st->vb[s].size) +
+                                   kp->ints[j].offset,
+                               kp->ints[j].stride, kp->ints[j].format, n, w);
             bool ok = nvn_vk_upload_bytes(r, w, n ? n * 16 : 16, 0, 16, &dd->int_off[j]);
             free(w);
             if (!ok)
@@ -2584,7 +2597,7 @@ static void cond_wait_note(const uint8_t *mem, uint64_t at, bool due)
             if (nvn_vk_unsettled(at + 16, 8))
                 k = -1;
             else
-                v1 = rl_ld64(mem, at + 16);
+                v1 = rl_ld64(nvn_rd("conditional render report (wait note)", mem, at + 16, 8), 0);
         }
         cw.other_unknown += k < 0;
         cw.other_zero += k >= 0 && v1 == 0;
@@ -2684,7 +2697,7 @@ static int render_enabled(replay *r, bool *run, bool gpu)
     }
     uint64_t at = nvn_gpu_guest(st->render_addr);
     bool due = nvn_counters_report_due(at, 32), unsettled = !due && nvn_vk_unsettled(at, 32);
-    const uint8_t *p = r->mem + at;
+    const uint8_t *p = nvn_rd("conditional render reports", r->mem, at, 32);
     uint64_t v[2] = { 0, 0 };
     bool known = false;
     if (due && cond_known_on()) {
@@ -3561,7 +3574,7 @@ static int draw_mesh(replay *r, uint32_t first, uint32_t count)
             const nvn_consts *cb = &st->consts[s];
             uint32_t w[4] = { 0 };
             if (cb->addr && cb->size >= 16)
-                memcpy(w, r->mem + cb->addr, 16);
+                memcpy(w, nvn_rd("mesh draw c1 log", r->mem, cb->addr, 16), 16);
             at += (size_t)snprintf(d.last + at, sizeof d.last - at, "; %s c1 0x%llx+0x%x: %08x %08x %08x %08x",
                                    s == NVN_STAGE_TASK ? "task" : "mesh", (unsigned long long)cb->addr, cb->size, w[0],
                                    w[1], w[2], w[3]);
@@ -3620,7 +3633,7 @@ static int draw_mesh_indirect(replay *r, uint64_t indirect, uint64_t count_addr,
                            where);
     }
     if (count_addr) {
-        uint32_t c = rl_ld32(r->mem + nvn_gpu_guest(count_addr), 0);
+        uint32_t c = rl_ld32(nvn_rd("mesh indirect count", r->mem, nvn_gpu_guest(count_addr), 4), 0);
         n = c < max ? c : max;
     }
     if (n && !nvn_gpu_mapped(indirect, (uint64_t)(n - 1) * stride + 8)) {
@@ -3630,7 +3643,7 @@ static int draw_mesh_indirect(replay *r, uint64_t indirect, uint64_t count_addr,
                            stride, (unsigned long long)indirect, where);
     }
     for (uint32_t i = 0; i < n; i++) {
-        const uint8_t *rec = r->mem + nvn_gpu_guest(indirect + (uint64_t)i * stride);
+        const uint8_t *rec = nvn_rd("mesh indirect record", r->mem, nvn_gpu_guest(indirect + (uint64_t)i * stride), 8);
         rc = draw_mesh(r, rl_ld32(rec, 4), rl_ld32(rec, 0));
         if (rc != RL_OK)
             return rc;
@@ -4015,7 +4028,7 @@ static void trace_report(const replay *r, const char *key, uint32_t stage, uint3
                 continue;
             uint32_t w[4] = { 0 };
             if (nvn_gpu_mapped(addr, 16))
-                memcpy(w, rl_mem_base() + nvn_gpu_guest(addr), 16);
+                memcpy(w, nvn_rd("gpu trace uniform log", r->mem, nvn_gpu_guest(addr), 16), 16);
             char where[512];
             nvn_gpu_describe(addr, where, sizeof where);
             rl_log(RL_LOG_INFO, "gpu-trace", "  compute uniform slot %u (c[%u]): gpu 0x%llx guest 0x%llx size %llu: %08x %08x %08x %08x; %s",
@@ -4242,8 +4255,9 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
         return nvn_vk_stop(r, "cannot make or clear the GPU trace buffer");
     if (m->trace_words)
         memset(d.tbuf.map, 0, 4u * m->trace_words);
-    uint32_t nubo = r->mem[ctl + 0xb1], nssbo = r->mem[ctl + 0xb2], ntex = r->mem[ctl + 0xb3];
-    uint32_t nimg = r->mem[ctl + 0xb6], end = r->mem[ctl + 0xba] | r->mem[ctl + 0xbb] << 8;
+    const uint8_t *ctlw = nvn_rd("compute control", r->mem, ctl, 0xbc);
+    uint32_t nubo = ctlw[0xb1], nssbo = ctlw[0xb2], ntex = ctlw[0xb3];
+    uint32_t nimg = ctlw[0xb6], end = ctlw[0xba] | ctlw[0xbb] << 8;
     uint8_t c0[NVN_BANK2_BYTES];
     uint32_t img_lo, at;
     if (!nvn_compute_table(st, (uint32_t[3]){ x, y, z }, nubo, nssbo, ntex, nimg, end, c0, &img_lo, &at))
@@ -4265,12 +4279,12 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
     uint32_t vals[MAX_SPECS], n = 4;
     for (uint32_t i = 0; i < 3; i++) {
         map[i] = (VkSpecializationMapEntry){ i, 4 * i, 4 };
-        vals[i] = rl_ld32(r->mem, ctl + 0x58 + 4 * i);
+        vals[i] = rl_ld32(ctlw, 0x58 + 4 * i);
     }
     map[3] = (VkSpecializationMapEntry){ NVN_SHARED_SPEC, 4 * 3, 4 };
-    if (!nvn_compute_shared_words(r->mem, ctl, g.max_compute_shared, &vals[3]))
+    if (!nvn_compute_shared_words(ctlw - ctl, ctl, g.max_compute_shared, &vals[3]))
         return nvn_vk_stop(r, "compute program %s declares %u bytes of shared memory, more than the device's %u", m->key,
-                           rl_ld32(r->mem, ctl + NVN_CONTROL_SHARED_BYTES), g.max_compute_shared);
+                           rl_ld32(ctlw, NVN_CONTROL_SHARED_BYTES), g.max_compute_shared);
     cph_mark(CPH_TABLE);
     nvn_vk_dispatch_reset();
     for (uint32_t i = 0; i < m->nrecs; i++)
@@ -4338,7 +4352,7 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
                    "pipestat cs %s: groups %u x %u x %u%s, spec %u=%u %u=%u %u=%u, shared %u bytes, %u storage buffers",
                    m->key, x, y, z, ibuf ? " (indirect)" : "", n > 0 ? map[0].constantID : 0, n > 0 ? vals[0] : 0,
                    n > 1 ? map[1].constantID : 0, n > 1 ? vals[1] : 0, n > 2 ? map[2].constantID : 0, n > 2 ? vals[2] : 0,
-                   rl_ld32(r->mem, ctl + NVN_CONTROL_SHARED_BYTES), nssbo);
+                   rl_ld32(ctlw, NVN_CONTROL_SHARED_BYTES), nssbo);
         }
     }
     dispatch_data dd = { .m = m, .c0 = c0, .c0_at = { 0 } };
@@ -4561,10 +4575,11 @@ static int dispatch_indirect(replay *r, uint64_t indirect)
 static int stage_of(const replay *r, uint64_t code, uint64_t ctl)
 {
     if (ctl && nvn_generation() != 1) {
-        uint8_t s = r->mem[ctl + GLSLC_STAGE_BYTE];
+        uint8_t s = *nvn_rd("program control stage byte", r->mem, ctl + GLSLC_STAGE_BYTE, 1);
         if (s == NVN_STAGE_TASK || s == NVN_STAGE_MESH)
             return s;
     }
+    nvn_rd_seen("program code header", r->mem, code, 0x50);
     return nvn_shader_stage(r->mem, code);
 }
 
@@ -4714,7 +4729,8 @@ static int bind_deferred(replay *r, const nvn_cmd *e)
         }
     if (count && !nvn_vk_reading_guest(nvn_gpu_guest(addr), (uint64_t)count * 16))
         return nvn_vk_stop(r, "the host device failed a submit");
-    return bind_slots(r, e, single, e->x[2], count, count ? r->mem + nvn_gpu_guest(addr) : NULL);
+    return bind_slots(r, e, single, e->x[2], count,
+                      count ? nvn_rd("deferred bind array", r->mem, nvn_gpu_guest(addr), (uint64_t)count * 16) : NULL);
 }
 
 /**
@@ -4942,7 +4958,7 @@ static int draw_indirect(replay *r, uint32_t mode, bool indexed, uint32_t itype,
             return nvn_vk_stop(r, "an indirect draw's count at 0x%llx is in no pool: %s",
                                (unsigned long long)count_addr, where);
         }
-        uint32_t c = rl_ld32(r->mem + nvn_gpu_guest(count_addr), 0);
+        uint32_t c = rl_ld32(nvn_rd("indirect draw count", r->mem, nvn_gpu_guest(count_addr), 4), 0);
         n = c < max ? c : max;
     }
     if (n && !nvn_gpu_mapped(indirect, (uint64_t)(n - 1) * stride + size)) {
@@ -4953,7 +4969,8 @@ static int draw_indirect(replay *r, uint32_t mode, bool indexed, uint32_t itype,
     }
     for (uint32_t i = 0; i < n; i++) {
         nvn_indirect_draw rec;
-        nvn_indirect_record(r->mem + nvn_gpu_guest(indirect + (uint64_t)i * stride), indexed, &rec);
+        nvn_indirect_record(nvn_rd("indirect draw record", r->mem, nvn_gpu_guest(indirect + (uint64_t)i * stride), size),
+                            indexed, &rec);
         if (!rec.instances || !rec.count)
             continue;
         st->inst_base = rec.base_instance;
