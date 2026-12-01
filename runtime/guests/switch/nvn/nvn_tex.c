@@ -841,7 +841,7 @@ static struct {
     uint64_t *tex, *sampler;
     uint8_t (*view)[17];
     bool *image;
-    /** @brief The texture's description as it was when the id was registered (has_desc), RELIFT_NVN_REG_SNAPSHOT. */
+    /** @brief The texture's description as it was when the id was registered (has_desc). */
     nvn_tex_desc *desc;
     bool *has_desc;
     uint32_t ntex, nsampler;
@@ -930,9 +930,8 @@ bool nvn_tex_is_pending(uint32_t id)
 }
 
 static int snap_on = -1;
-static int8_t snap_ab = -1;
 
-int nvn_tex_snapshot_on(void) { return nvn_flag("RELIFT_NVN_REG_SNAPSHOT", &snap_on, &snap_ab); }
+int nvn_tex_snapshot_on(void) { return snap_on < 0 ? 1 : snap_on; }
 
 void nvn_tex_snapshot_force(int on) { snap_on = on; }
 

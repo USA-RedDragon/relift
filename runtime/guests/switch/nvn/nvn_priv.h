@@ -471,12 +471,12 @@ bool nvn_sampler_registered(uint32_t id, uint8_t out[128]);
  */
 uint32_t nvn_tex_pending(bool sampler, uint32_t *ids, uint32_t max);
 /**
- * @brief RELIFT_NVN_REG_SNAPSHOT (1 on, "check" 2): a registered id samples the texture as it was described when it was
+ * @brief A registered id samples the texture as it was described when it was
  * registered, as the console's pool entry holds a copy of the descriptor; a later finalize or initialize of the
  * NVNtexture changes nothing the id reads until it is registered again.
  */
 int nvn_tex_snapshot_on(void);
-/** @brief Sets RELIFT_NVN_REG_SNAPSHOT as if read from the environment, for tests. */
+/** @brief A test's choice. */
 void nvn_tex_snapshot_force(int on);
 /** @brief The description of texture id as it was registered; false when not registered or not known then. */
 bool nvn_tex_registered_desc(uint32_t id, nvn_tex_desc *out);
@@ -672,7 +672,7 @@ extern uint64_t nvn_ab_engaged;
 void nvn_ab_present(uint64_t n);
 /**
  * @brief Moves with what decides a texture id's validity (registrations, objects made or freed, host images freed),
- * and moves nvn_texset_gen too (RELIFT_NVN_ID_VALID).
+ * and moves nvn_texset_gen too.
  */
 extern uint64_t nvn_valid_gen;
 void nvn_valid_touch(void);
@@ -1606,7 +1606,7 @@ typedef struct nvn_cmd {
 } nvn_cmd;
 
 /** @brief The commands of one NVNcommandHandle. */
-/** @brief Sets RELIFT_NVN_SET_INDEX as if read from the environment (-1: read it again), for tests. */
+/** @brief A test's choice (-1: read it again). */
 void nvn_cmdset_index_force(int on);
 
 typedef struct nvn_cmdset {
@@ -1861,7 +1861,7 @@ void nvn_pace_settle_now(void);
  */
 int nvn_pace_check(void);
 /**
- * @brief Presents a batch the GPU then finishes, and 30 ms later asks when it finished, with RELIFT_NVN_PACE_REAP_EARLY
+ * @brief Presents a batch the GPU then finishes, and 30 ms later asks when it finished,
  * as early says: the stamp minus the time of the ask in ns (negative when the stamp is the GPU's finish, not the ask);
  * INT64_MIN without a device timeline.
  */

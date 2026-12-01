@@ -548,7 +548,7 @@ static void pools_remove(uint64_t gpu, uint64_t size, void *buf)
 }
 
 /**
- * @brief RELIFT_NVN_GPU_GUEST_CACHE=1: the spans this thread's last GPU-to-guest lookups found, with the spans'
+ * @brief The spans this thread's last GPU-to-guest lookups found, with the spans'
  * generation then. A span changes only with the generation (it moves after each change is made), so a hit is the
  * answer the locked search gives, as of a moment before any change still in progress.
  */
@@ -558,12 +558,7 @@ static __thread struct {
 } gg_cache[GG_CACHE];
 static __thread uint32_t gg_next;
 
-static bool gg_cache_on(void)
-{
-    static int on = -1;
-    static int8_t is_ab = -1;
-    return nvn_flag("RELIFT_NVN_GPU_GUEST_CACHE", &on, &is_ab);
-}
+static bool gg_cache_on(void) { return true; }
 
 uint64_t nvn_gpu_guest(uint64_t gpu)
 {

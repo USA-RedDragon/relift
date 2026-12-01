@@ -1510,7 +1510,7 @@ static int bank_of(replay *r, const void *src, uint64_t n, VkDescriptorBufferInf
 }
 
 /**
- * @brief RELIFT_NVN_C0_LAST=1: each graphics stage's c[0] upload in the batch being recorded, kept by what
+ * @brief Each graphics stage's c[0] upload in the batch being recorded, kept by what
  * nvn_graphics_table makes it from (the stage's storage slots, the base instance, the first task). A draw whose
  * inputs are the same binds that upload again instead of building 4 KiB, hashing it and comparing it with the arena.
  */
@@ -1525,15 +1525,12 @@ typedef struct c0_last {
 
 static c0_last *c0_last_of(uint32_t s)
 {
-    static int c0_on = -1;
-    static int8_t is_ab = -1;
-    int on = nvn_flag("RELIFT_NVN_C0_LAST", &c0_on, &is_ab);
     static _Thread_local c0_last last[NVN_STAGES];
-    return on && s < NVN_STAGES && s != NVN_STAGE_COMPUTE ? &last[s] : NULL;
+    return s < NVN_STAGES && s != NVN_STAGE_COMPUTE ? &last[s] : NULL;
 }
 
 /**
- * @brief Bytes of c[0] of stage s that nvn_graphics_table and the first task can make nonzero: with RELIFT_NVN_C0_LAST
+ * @brief Bytes of c[0] of stage s that nvn_graphics_table and the first task can make nonzero:
  * only these are uploaded (the upload pads the bank with zeros as before), so the hash and copy read 1.5 KiB, not 4.
  */
 static uint32_t c0_used(uint32_t s)

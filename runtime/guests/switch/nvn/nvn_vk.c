@@ -2935,7 +2935,7 @@ void nvn_vk_pass_report(double frames)
     nvn_counters_pass_counts(&breaks, &kept);
     rl_log(RL_LOG_INFO, "nvn",
            "render passes per present: %.1f begun, %.1f ended (%.1f at a counter event, %.1f otherwise); %.1f counter "
-           "events kept inside a pass (RELIFT_NVN_QUERY_IN_PASS)",
+           "events kept inside a pass",
            (double)(begun - begun_was) / frames, (double)(ended - ended_was) / frames,
            (double)(breaks - breaks_was) / frames, (double)(ended - ended_was - (breaks - breaks_was)) / frames,
            (double)(kept - kept_was) / frames);
@@ -6725,9 +6725,8 @@ static bool cpu_superseded(vimg *u)
     return true;
 }
 
-/** @brief RELIFT_NVN_DEAD_TARGETS: whether a sync skips dead targets (target_dead); -1 until read. */
+/** @brief Whether a sync skips dead targets (target_dead); -1 until read. */
 static int dead_on = -1;
-static int8_t dead_ab = -1;
 
 void nvn_vk_dead_targets_force(int on) { dead_on = on; }
 
@@ -6738,7 +6737,7 @@ static int span_lo_cmp(const void *a, const void *b)
 }
 
 /**
- * @brief Whether u holds nothing any more (RELIFT_NVN_DEAD_TARGETS; Longshot's rule for a frame's transient render
+ * @brief Whether u holds nothing any more (Longshot's rule for a frame's transient render
  * targets, made in a scratch heap whose addresses shift every frame): another image the GPU drew after u's bytes
  * starts where u starts, or images drawn after them from other starts, not inside u, cover an eighth of it or more
  * between them. Its texels are gone from that memory on the console too, so it is never a source of an alias sync:
@@ -6747,7 +6746,7 @@ static int span_lo_cmp(const void *a, const void *b)
 static bool target_dead(replay *r, vimg *u)
 {
     static bool told;
-    if (!nvn_flag("RELIFT_NVN_DEAD_TARGETS", &dead_on, &dead_ab))
+    if (!dead_on)
         return false;
     if (!told) {
         told = true;
@@ -10762,10 +10761,9 @@ static void reap_ask(uint64_t v)
 }
 
 static int reap_early_on = -1;
-static int8_t reap_early_ab = -1;
 
-/** @brief RELIFT_NVN_PACE_REAP_EARLY=1: see pace_present. */
-static int pace_reap_early(void) { return nvn_flag("RELIFT_NVN_PACE_REAP_EARLY", &reap_early_on, &reap_early_ab); }
+/** @brief See pace_present. */
+static int pace_reap_early(void) { return reap_early_on != 0; }
 
 /** @brief The host time the guest timeline reached value v (waits for it); 0 without a timeline. */
 static int64_t reaped_at(uint64_t v)
@@ -10850,7 +10848,7 @@ static void pace_present(uint32_t interval)
     pace.interval[i] = interval;
     pace.value[i] = g.timeline_ok ? g.timeline_value : 0;
     pace.n++;
-    /* RELIFT_NVN_PACE_REAP_EARLY=1: the reaper is asked for the present's value now. Otherwise it only starts toward a
+    /* The reaper is asked for the present's value now. Otherwise it only starts toward a
      * value when an acquire asks for it, a frame or more after the GPU reached it, and stamps it with the time it
      * caught up: the texture then looks freed just now and the acquire sleeps to the next vsync for nothing. */
     if (pace_reap_early())

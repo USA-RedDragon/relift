@@ -1058,13 +1058,13 @@ TEST(nvn_the_dirty_sweep_revisits_only_a_texture_the_cpu_wrote)
     CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
     CHECK(nvn_vk_flush(&r));
     uint64_t v0, s0, d0, v1, s1, d1;
-    /* A present later, nothing written: both are skipped. */
+    /* A present later, nothing written: no id is visited, or even weighed (the sweep is not a full one). */
     g.presents++;
     nvn_texset_sweep_counts(&v0, &s0, &d0);
     CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
     nvn_texset_sweep_counts(&v1, &s1, &d1);
     CHECK_EQ(v1 - v0, 0u);
-    CHECK(s1 - s0 >= 2);
+    CHECK_EQ(s1 - s0, 0u);
     /* The CPU writes the first texture's storage: it alone is visited, the other still skipped. */
     m[at + 100] ^= 0x5a;
     g.presents++;

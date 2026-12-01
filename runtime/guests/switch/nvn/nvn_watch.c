@@ -980,9 +980,8 @@ static bool map_any(void)
 }
 
 static int map_settle_on = -1;
-static int8_t map_settle_ab = -1;
 
-static int map_settle(void) { return nvn_flag("RELIFT_NVN_WATCH_MAP_SETTLE", &map_settle_on, &map_settle_ab); }
+static int map_settle(void) { return map_settle_on != 0; }
 
 void nvn_watch_map_settle_force(int on) { map_settle_on = on; }
 
@@ -1011,7 +1010,7 @@ bool nvn_watch_changed_in(const nvn_watch *w, uint64_t addr, uint64_t size)
             atomic_fetch_add_explicit(&why_map, 1, memory_order_relaxed);
             return true;
         }
-        /* RELIFT_NVN_WATCH_MAP_SETTLE=1: no map change up to at touched the watch's pages, so the next check starts
+        /* No map change up to at touched the watch's pages, so the next check starts
          * there instead of walking the same changes again (a later change has a later map_gen and is still seen) */
         if (map_settle())
             __atomic_store_n(&((nvn_watch *)w)->map_gen, at, __ATOMIC_RELEASE);

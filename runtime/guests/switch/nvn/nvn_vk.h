@@ -287,7 +287,7 @@ typedef struct nvn_vkdev {
     bool nvidia;
     /**
      * @brief The device renders in immediate mode (NVIDIA, AMD or Intel desktop vendor ids), not a tiler: an in-pass
-     * timestamp follows the draws recorded before it (RELIFT_NVN_QUERY_IN_PASS's default).
+     * timestamp follows the draws recorded before it.
      */
     bool immediate;
     /** @brief The largest extra overestimation (pixels) of VK_EXT_conservative_rasterization, and whether a dilate past it was warned of. */
@@ -879,11 +879,11 @@ uint64_t nvn_trace_cmds(void);
  * such as "\"storage\":\"0x10\"". Nothing when neither is on.
  */
 void nvn_trace_note(const char *kind, const char *fmt, ...) RL_PRINTF(2, 3);
-/** @brief Sets RELIFT_NVN_DEAD_TARGETS as if read from the environment (1 on, 0 off), for tests. */
+/** @brief A test's choice (1 on, 0 off). */
 void nvn_vk_dead_targets_force(int on);
 /** @brief Sets RELIFT_NVN_TEXSET_PINNED_GEN as if read from the environment (1 on, 0 off), for tests. */
 void nvn_texset_pinned_gen_force(int on);
-/** @brief Sets RELIFT_NVN_SWEEP_DIRTY as if read from the environment (1 on, 2 check, 0 off), for tests. */
+/** @brief A test's choice (1 on, 2 check, 0 off). */
 void nvn_texset_sweep_dirty_force(int on);
 /** @brief Registered-sweep ids visited, skipped as clean, and skipped ones whose check visit changed them, since start. */
 void nvn_texset_sweep_counts(uint64_t *visited, uint64_t *skipped, uint64_t *diffs);
@@ -1778,9 +1778,9 @@ bool nvn_counters_cond_gpu(uint64_t at, uint64_t other, bool equal, VkBuffer *bu
 extern int nvn_counters_cond_why;
 /** @brief At the start of a batch's command buffer cb: resets the draw queries of the slot's previous batch. */
 void nvn_counters_batch_begin(VkCommandBuffer cb);
-/** @brief Test seam: RELIFT_NVN_QUERY_IN_PASS on (1) or off (0) from now on, -1 to read the setting again. */
+/** @brief Test seam: counter events stay in the pass (1) or not (0) from now on, -1 for the device's answer again. */
 void nvn_counters_query_in_pass_force(int on);
-/** @brief Whether counter events stay in an open render pass now (RELIFT_NVN_QUERY_IN_PASS or the device default). */
+/** @brief Whether counter events stay in an open render pass now. */
 bool nvn_counters_query_in_pass_now(void);
 /** @brief Counter events since the start that ended an open render pass, and those kept inside one. */
 void nvn_counters_pass_counts(uint64_t *breaks, uint64_t *kept);
