@@ -2072,7 +2072,15 @@ pub(crate) fn build_project(
                 .then(|| "-DRL_FP_MXCSR_ENTRY".to_string()),
         )
         .collect();
-    let strict = ["-DRL_FP_FLAGS", "-ffp-exception-behavior=strict"].map(String::from);
+    // Strict FP leaves the SLP vectorizer nothing to vectorize in lifted code but
+    // the integer checks of the FP fast paths, on which it spent most of the
+    // compile of FP-heavy functions (minutes per file).
+    let strict = [
+        "-DRL_FP_FLAGS",
+        "-ffp-exception-behavior=strict",
+        "-fno-slp-vectorize",
+    ]
+    .map(String::from);
     let flag_flags: Vec<String> = lifted_flags.iter().cloned().chain(strict).collect();
     let pic: Vec<String> = if cfg!(windows) && cross.is_none() {
         Vec::new()
