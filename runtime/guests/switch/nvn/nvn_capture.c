@@ -338,7 +338,7 @@ uint64_t nvn_capture_take(const uint8_t *mem)
      * copied, and a reader between the two would take the page for unwritten and read it live. */
     pthread_mutex_lock(&C.mu);
     take_ctx t = { mem, begin_locked() };
-    nvn_track_collect(take_run, &t);
+    nvn_track_collect_at(t.take, take_run, &t);
     uint64_t take = t.take;
     clock_gettime(CLOCK_MONOTONIC, &t1);
     C.takes++;

@@ -132,6 +132,24 @@ bool nvn_track_cpu_since(uint64_t addr, uint64_t size, uint64_t stamp);
  * dirties them again. The callback copies the bytes of the run.
  */
 void nvn_track_collect(void (*run)(void *user, uint64_t addr, uint64_t size, bool fresh), void *user);
+/**
+ * @brief nvn_track_collect for capture take (from 1): each page collected records take as the last take that copied
+ * it (nvn_track_since) before its dirty flag is cleared.
+ */
+void nvn_track_collect_at(uint64_t take, void (*run)(void *user, uint64_t addr, uint64_t size, bool fresh), void *user);
+/** @brief The bytes of the pages tracked for captures now (a walk of every page: for reports). */
+uint64_t nvn_track_tracked_bytes(void);
+/** @brief nvn_track_since: a page of the range was written after the take. */
+#define NVN_SINCE_WRITTEN 1u
+/** @brief nvn_track_since: a page of the range is not tracked, so whether it was written is not known. */
+#define NVN_SINCE_UNTRACKED 2u
+/**
+ * @brief How the pages of guest [addr, addr + size) stand against capture take, without a lock: NVN_SINCE_WRITTEN
+ * when one was written by the guest after the take (copied by a later take's collection, or dirty), with
+ * NVN_SINCE_UNTRACKED when one is not tracked; 0 when every page is tracked and unwritten since. A page a collection
+ * running now copies counts as written from before its dirty flag clears. Any thread.
+ */
+unsigned nvn_track_since(uint64_t addr, uint64_t size, uint64_t take);
 
 /** @brief Bytes of a unit of a tracking shadow: the guest's 4 KiB page, whatever the host page is. */
 #define NVN_SHADOW_UNIT 4096u
