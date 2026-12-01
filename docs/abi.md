@@ -208,10 +208,20 @@ outside it.
 - **Lifted code** (`RL_E_MARK`, `rl_dirty_lifted`): after every guest store,
   store-exclusive, atomic, compare-and-swap and DC ZVA, the marks of the
   first and the last byte's page are set to 1. A plain store whose address
-  is the stack pointer plus a constant (within 16 MiB, through adds,
-  subtracts and extensions in the instruction's block) marks nothing: the
-  guest stack is never memory another device reads. Exclusives and atomics
-  mark even there.
+  is the stack pointer plus a constant (within `RL_DIRTY_STACK_REACH`,
+  64 KiB, through adds, subtracts and extensions in the instruction's
+  block) marks nothing. Exclusives and atomics mark even there. That is
+  sound only where no layer tracks the page by marks, and the build cannot
+  know which memory a game uses as a stack, so the runtime holds it: a
+  layer that tracks by marks keeps every page within `RL_DIRTY_STACK_REACH`
+  of a guest stack on another kind of tracking. On the Switch the stacks
+  are the stack region and, per live thread, the memory block below the
+  stack top given to `svcCreateThread` (`hos_stack_spans`); the NVN layer
+  checks them when it adds a range (`nvn_track_add_marks`) and moves pages
+  to write faults when a thread is made over them, before it can run. Not
+  covered: memory the guest makes a stack without telling the kernel (a
+  fiber it moves the stack pointer to); `debug.check_marks` reports a store
+  there into a tracked page as an unmarked write by a guest thread.
 - **The runtime's own writes** into guest memory on the guest's behalf
   (`rl_vm_kernel_write` and `_copy`, discards, shared-memory maps, IPC
   buffers and replies, the memory routine overrides, setjmp, kernel mutex

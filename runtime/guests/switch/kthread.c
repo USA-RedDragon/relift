@@ -101,6 +101,26 @@ static bool core_ok(int32_t core)
     return core >= 0 && core < 64 && (hos.cfg.core_mask >> core) & 1;
 }
 
+/** @brief hos_stack_notify's hook. */
+static void (*g_stack_hook)(uint64_t lo, uint64_t hi);
+
+/**
+ * @brief The guest memory a thread whose stack starts at top may use as its stack (hos lock held): the memory block
+ * below top (a mapped stack's block exactly; in other memory, all of its block, which may be far more). Empty for no
+ * top or unmapped memory.
+ */
+static void stack_span(uint64_t top, uint64_t *lo, uint64_t *hi)
+{
+    *lo = *hi = 0;
+    if (!top)
+        return;
+    rl_vm_block b = rl_vm_query(&hos.vm, top - 1);
+    if (!b.size || !b.perm || b.addr >= top)
+        return;
+    *lo = b.addr;
+    *hi = top;
+}
+
 rl_result hos_create_thread(uint32_t *out, uint64_t entry, uint64_t arg, uint64_t stack_top, int32_t prio, int32_t core,
                             uint32_t fpcr)
 {
@@ -131,10 +151,41 @@ rl_result hos_create_thread(uint32_t *out, uint64_t entry, uint64_t arg, uint64_
         hos.live_threads--;
     else
         (void)hos_write_u32(t->tls + TLS_OWN_HANDLE, *out);
+    uint64_t lo = 0, hi = 0;
+    if (rc == KR_SUCCESS)
+        stack_span(stack_top, &lo, &hi);
+    void (*hook)(uint64_t, uint64_t) = __atomic_load_n(&g_stack_hook, __ATOMIC_ACQUIRE);
     hos_unlock();
+    /* before the thread can start (svcStartThread): no store of its stack precedes the hook */
+    if (hook && hi > lo)
+        hook(lo, hi);
     hos_kobj_unref(&t->obj);
     return rc;
 }
+
+uint32_t hos_stack_spans(uint64_t (*out)[2], uint32_t max)
+{
+    uint32_t n = 0;
+    hos_lock();
+    if (hos.lay.stack_end > hos.lay.stack_start) {
+        if (n < max)
+            out[n][0] = hos.lay.stack_start, out[n][1] = hos.lay.stack_end;
+        n++;
+    }
+    for (hos_thread *t = hos.threads; t; t = t->next_all) {
+        uint64_t lo, hi;
+        stack_span(t->stack_top, &lo, &hi);
+        if (hi <= lo)
+            continue;
+        if (n < max)
+            out[n][0] = lo, out[n][1] = hi;
+        n++;
+    }
+    hos_unlock();
+    return n;
+}
+
+void hos_stack_notify(void (*fn)(uint64_t lo, uint64_t hi)) { __atomic_store_n(&g_stack_hook, fn, __ATOMIC_RELEASE); }
 
 static int finish_guest(rl_ctx *c, int rc)
 {

@@ -119,6 +119,11 @@ bool nvn_track_add(uint64_t addr, uint64_t size);
  * nvn_watch_cpu_after sees each first CPU write; texture watches arm their own pages as before.
  */
 bool nvn_track_add_marks(uint64_t addr, uint64_t size);
+/**
+ * @brief Pages nvn_track_add_marks kept on faults because they lie within RL_DIRTY_STACK_REACH of a guest stack
+ * (hos_stack_spans), at the add or when a thread was made over them: lifted code sets no mark for a stack store.
+ */
+uint64_t nvn_track_stack_pages(void);
 /** @brief For tests: 0 makes nvn_track_add_marks track by faults as nvn_track_add does; -1 back to the default. */
 void nvn_track_marks_force(int on);
 /** @brief Collects that took marks, and the tracked pages they found written: out[0], out[1]. */

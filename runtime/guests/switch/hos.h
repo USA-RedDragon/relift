@@ -786,6 +786,16 @@ rl_result hos_set_thread_core_mask(uint32_t h, int32_t core, uint64_t mask);
 rl_result hos_get_thread_id(uint32_t h, uint64_t *out);
 /** @brief Called by a thread when it leaves guest code: marks it exited and wakes joiners. */
 void hos_thread_exited(hos_thread *t);
+/**
+ * @brief The guest memory guest threads may use as their stacks, for a layer that relies on stack stores leaving no
+ * write marks (relift_emit's stack rule, RL_DIRTY_STACK_REACH): the stack region, and for each live thread the memory
+ * block below its stack top. Writes up to max spans [lo, hi) to out and returns how many there are (more than max
+ * when out was too short). Memory the guest uses as a stack without telling the kernel (a fiber it switches the stack
+ * pointer to) is not in them.
+ */
+uint32_t hos_stack_spans(uint64_t (*out)[2], uint32_t max);
+/** @brief Sets fn to be called with the span of each thread made from then on (hos_stack_spans), before it can run. */
+void hos_stack_notify(void (*fn)(uint64_t lo, uint64_t hi));
 /** @brief Looks up a thread by handle (pseudo handles allowed) with a reference. Lock held. */
 hos_thread *hos_thread_get(uint32_t h);
 
