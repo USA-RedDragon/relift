@@ -9900,13 +9900,8 @@ void nvn_lock_at(const char *where)
     /* With the render thread, a game thread under the lock reads no guest memory a batch writes without
      * nvn_vk_reading_guest, which waits for a write-anywhere batch itself (writes_into): only the replay settles here.
      * The game threads' settles held them 9 ms a frame behind batches they never read (bk-none: 40 -> 31 ms). */
-    static int game_free = -1;
-    static int8_t gf_ab = -1;
-    if (nvn_render_thread_on() && !nvn_async_on_worker() &&
-        nvn_flag("RELIFT_NVN_LOCK_SETTLE_WORKER", &game_free, &gf_ab)) {
-        __atomic_fetch_add(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);
+    if (nvn_render_thread_on() && !nvn_async_on_worker())
         return;
-    }
     settle_writers();
 }
 
