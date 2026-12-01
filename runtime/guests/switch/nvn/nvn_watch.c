@@ -667,6 +667,8 @@ static void set_dirty(chunk *ck, uint32_t i, uint64_t stamp)
     __atomic_store_n(&ck->dirty, 1, __ATOMIC_RELEASE);
 }
 
+static void stack_added(uint64_t lo, uint64_t hi);
+
 /** @brief A test's choice for nvn_track_add_marks (0: fault tracking as nvn_track_add; -1: marks where kept). */
 static int g_marks_force = -1;
 
@@ -1012,6 +1014,7 @@ static bool ready(void)
             g_check_setting = rl_setting_bool("debug.check_marks");
             if (g_check_setting)
                 rl_fault_want_rets(true);
+            hos_stack_notify(stack_added);
             g_ready = true;
         }
     }
@@ -1495,7 +1498,75 @@ static bool track_add(uint64_t addr, uint64_t size, bool marks);
 
 bool nvn_track_add(uint64_t addr, uint64_t size) { return track_add(addr, size, false); }
 
+/**
+ * @brief The stack guard: lifted code leaves no mark for a plain store near the stack pointer (RL_DIRTY_STACK_REACH),
+ * so no page within that distance of a guest stack (hos_stack_spans) is tracked by marks. Held over the spans read and
+ * the flags set at an add, and over a new thread's demotion (stack_added), so neither order of the two misses.
+ */
+static pthread_mutex_t g_stack_mu = PTHREAD_MUTEX_INITIALIZER;
+/** @brief Pages the stack guard kept on faults, at adds and at thread creation. */
+static uint64_t g_stack_pages;
+#define STACK_SPANS 256u
+
+/** @brief Whether host page p lies within RL_DIRTY_STACK_REACH of one of the n spans (n above max: of any memory). */
+static bool near_stack(const uint64_t (*spans)[2], uint32_t n, uint32_t max, uint64_t p)
+{
+    if (n > max)
+        return true;
+    uint64_t hp = hos.vm.host_page, lo = p * hp, hi = lo + hp;
+    for (uint32_t i = 0; i < n; i++) {
+        uint64_t a = spans[i][0] > RL_DIRTY_STACK_REACH ? spans[i][0] - RL_DIRTY_STACK_REACH : 0;
+        if (lo < spans[i][1] + RL_DIRTY_STACK_REACH && hi > a)
+            return true;
+    }
+    return false;
+}
+
+static void stack_log(uint64_t pages, uint64_t lo, uint64_t hi, const char *when)
+{
+    rl_log(RL_LOG_INFO, "nvn",
+           "%llu tracked pages within 0x%llx bytes of a guest stack (0x%llx-0x%llx), %s, are tracked by write faults: "
+           "lifted code sets no write marks for its stack stores",
+           (unsigned long long)pages, (unsigned long long)RL_DIRTY_STACK_REACH, (unsigned long long)lo,
+           (unsigned long long)hi, when);
+}
+
+/** @brief hos_stack_notify's hook: a new thread's stack span [lo, hi); its pages tracked by marks go to faults. */
+static void stack_added(uint64_t lo, uint64_t hi)
+{
+    if (!g_ready)
+        return;
+    uint64_t span[1][2] = { { lo, hi } }, hp = hos.vm.host_page;
+    uint64_t a = lo > RL_DIRTY_STACK_REACH ? lo - RL_DIRTY_STACK_REACH : 0, b = hi + RL_DIRTY_STACK_REACH;
+    pthread_mutex_lock(&g_stack_mu);
+    harvest();
+    uint64_t stamp = __atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE) + 1, n = 0;
+    for (uint64_t p = a / hp, end = (b + hp - 1) / hp; p < end && p / CHUNK_PAGES < g_nchunks; p++) {
+        uint32_t i;
+        chunk *ck = page_chunk(p, &i);
+        if (!ck || !(__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_MARK) || !near_stack(span, 1, 1, p))
+            continue;
+        __atomic_and_fetch(&ck->flags[i], (uint8_t)~F_MARK, __ATOMIC_RELEASE);
+        set_dirty(ck, i, stamp);
+        n++;
+    }
+    if (n) {
+        __atomic_add_fetch(&g_epoch, 1, __ATOMIC_RELEASE);
+        g_stack_pages += n;
+        stack_log(n, lo, hi, "of a thread made now");
+    }
+    pthread_mutex_unlock(&g_stack_mu);
+}
+
 bool nvn_track_add_marks(uint64_t addr, uint64_t size) { return track_add(addr, size, marks_on()); }
+
+uint64_t nvn_track_stack_pages(void)
+{
+    pthread_mutex_lock(&g_stack_mu);
+    uint64_t n = g_stack_pages;
+    pthread_mutex_unlock(&g_stack_mu);
+    return n;
+}
 
 /**
  * @brief nvn_track_add, by marks or by faults. A page tracked both ways keeps faults: a page added by marks that is
@@ -1509,16 +1580,30 @@ static bool track_add(uint64_t addr, uint64_t size, bool marks)
     track_pages(addr, size, &first, &end);
     if (end * hos.vm.host_page > hos.vm.size)
         return false;
+    static uint64_t spans[STACK_SPANS][2];
+    uint32_t nspans = 0;
+    uint64_t near = 0;
+    if (marks) {
+        pthread_mutex_lock(&g_stack_mu);
+        nspans = hos_stack_spans(spans, STACK_SPANS);
+    }
+    bool ok = true;
     /* past the stamp now without moving it (the watches' stamps stay as they are): a sync that starts later sees it */
     uint64_t stamp = __atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE) + 1;
-    for (uint64_t p = first; p < end; p++) {
+    for (uint64_t p = first; ok && p < end; p++) {
         chunk *ck = chunk_for(p / CHUNK_PAGES);
-        if (!ck)
-            return false;
+        if (!ck) {
+            ok = false;
+            break;
+        }
         uint8_t *fl = &ck->flags[p % CHUNK_PAGES];
         uint8_t was = __atomic_load_n(fl, __ATOMIC_ACQUIRE);
         __atomic_store_n(&ck->dstamp[p % CHUNK_PAGES], stamp, __ATOMIC_RELEASE);
-        if (marks && (!(was & F_MIRROR) || (was & F_MARK))) {
+        bool stack = marks && near_stack(spans, nspans, STACK_SPANS, p);
+        near += stack;
+        if (stack) {
+            __atomic_and_fetch(fl, (uint8_t)~F_MARK, __ATOMIC_RELEASE);
+        } else if (marks && (!(was & F_MIRROR) || (was & F_MARK))) {
             __atomic_store_n(&ck->marked, 1, __ATOMIC_RELEASE);
             __atomic_or_fetch(fl, F_MARK, __ATOMIC_RELEASE);
         } else if (!marks) {
@@ -1527,8 +1612,14 @@ static bool track_add(uint64_t addr, uint64_t size, bool marks)
         __atomic_or_fetch(fl, F_EVER | F_MIRROR | F_DIRTY | F_FRESH, __ATOMIC_RELEASE);
         __atomic_store_n(&ck->dirty, 1, __ATOMIC_RELEASE);
     }
+    if (marks) {
+        g_stack_pages += near;
+        pthread_mutex_unlock(&g_stack_mu);
+        if (near)
+            stack_log(near, addr, addr + size, "a range made now");
+    }
     __atomic_add_fetch(&g_epoch, 1, __ATOMIC_RELEASE);
-    return true;
+    return ok;
 }
 
 void nvn_track_remove(uint64_t addr, uint64_t size)

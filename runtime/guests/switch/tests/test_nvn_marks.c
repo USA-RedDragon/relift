@@ -403,3 +403,55 @@ TEST(nvn_marks_the_layers_writers_pass_the_check)
     nvn_track_remove(at, 32 * hp);
     nvn_capture_force(0);
 }
+
+/** @brief Makes a guest thread whose stack starts at top (not started: its stores are the test's). */
+static bool make_thread(uint64_t top)
+{
+    uint32_t h = 0;
+    return hos_create_thread(&h, 0x1000, 0, top, 44, -2, 0) == KR_SUCCESS;
+}
+
+/**
+ * Lifted code sets no mark for a store near the stack pointer, so a page of a range tracked by marks that lies near a
+ * guest thread's stack stays on write faults: a store there that sets no mark (as a stack store) is still taken.
+ */
+TEST(nvn_marks_pages_near_a_thread_stack_made_before_stay_on_faults)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000), hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x40000 + 16 * hp - 1) / (16 * hp) * (16 * hp);
+    CHECK(make_thread(at + 8 * hp));
+    uint64_t s0 = nvn_track_stack_pages();
+    CHECK(nvn_track_add_marks(at, 32 * hp));
+    CHECK(nvn_track_stack_pages() - s0 >= 8u);
+    collect_pages();
+    uint64_t f0 = marks_faults();
+    CHECK(unmarked_write(at + 4 * hp + 8, 5));
+    CHECK_EQ(marks_faults(), f0 + 1);
+    CHECK_EQ(collect_pages(), 1u);
+    CHECK_EQ(seen_lo, at + 4 * hp);
+    nvn_track_remove(at, 32 * hp);
+}
+
+/** A thread made over pages already tracked by marks moves those near its stack to faults before it can run. */
+TEST(nvn_marks_a_thread_made_over_tracked_pages_moves_them_to_faults)
+{
+    uint64_t at = marks_setup(), hp = hos.vm.host_page;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    /* first not near any stack: a store that sets no mark is not seen (what the guard is for) */
+    CHECK(unmarked_write(at + 4 * hp + 8, 5));
+    CHECK_EQ(collect_pages(), 0u);
+    uint64_t s0 = nvn_track_stack_pages();
+    CHECK(make_thread(at + 8 * hp));
+    CHECK(nvn_track_stack_pages() - s0 >= 8u);
+    /* the demoted pages are dirty once (their marks may have been missed), then armed by the collect */
+    CHECK(collect_pages() >= 8u);
+    uint64_t f0 = marks_faults();
+    CHECK(unmarked_write(at + 4 * hp + 16, 6));
+    CHECK_EQ(marks_faults(), f0 + 1);
+    CHECK_EQ(collect_pages(), 1u);
+    CHECK_EQ(seen_lo, at + 4 * hp);
+    nvn_track_remove(at, 32 * hp);
+}
