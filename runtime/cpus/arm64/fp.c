@@ -1214,17 +1214,19 @@ RL_FP_COLD uint32_t rl_fp32_sqrt_cold(uint32_t a) { return rl_fp32_sqrt(a, 0, NU
 
 RL_FP_COLD uint64_t rl_fp64_sqrt_cold(uint64_t a) { return rl_fp64_sqrt(a, 0, NULL); }
 
+#if defined(__x86_64__)
+int rl_fp_host_fma;
+
+__attribute__((constructor)) static void find_host_fma(void)
+{
+    __builtin_cpu_init();
+    rl_fp_host_fma = __builtin_cpu_supports("fma") ? 1 : 0;
+}
+#endif
+
 #if defined(__x86_64__) && !defined(RL_FP_FLAGS)
 #include <immintrin.h>
 
-/** @brief Whether the host has FMA3, found once. */
-static int host_has_fma(void)
-{
-    static int have = -1;
-    if (have < 0)
-        have = __builtin_cpu_supports("fma") ? 1 : 0;
-    return have;
-}
 
 __attribute__((target("fma"), noinline)) static uint32_t fma32_ftz(uint32_t addend, uint32_t a, uint32_t b)
 {
@@ -1272,7 +1274,7 @@ __attribute__((target("fma"), noinline)) static uint64_t fma64_ftz(uint64_t adde
 
 uint32_t rl_fp32_muladd_fz(uint32_t addend, uint32_t a, uint32_t b)
 {
-    if (host_has_fma()) {
+    if (rl_fp_host_fma) {
         uint32_t u = fma32_ftz(addend, a, b);
         uint32_t mag = u & 0x7FFFFFFFu;
         /* a NaN, or the smallest normal (a tiny result may have rounded up to it), is the exact path's */
@@ -1285,7 +1287,7 @@ uint32_t rl_fp32_muladd_fz(uint32_t addend, uint32_t a, uint32_t b)
 
 uint64_t rl_fp64_muladd_fz(uint64_t addend, uint64_t a, uint64_t b)
 {
-    if (host_has_fma()) {
+    if (rl_fp_host_fma) {
         uint64_t u = fma64_ftz(addend, a, b);
         uint64_t mag = u & 0x7FFFFFFFFFFFFFFFull;
         if (mag > 0x7FF0000000000000ull || mag == 0x0010000000000000ull)

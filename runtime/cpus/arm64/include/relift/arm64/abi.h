@@ -1003,6 +1003,13 @@ RL_RUNTIME_API uint32_t rl_fp32_muladd_fz(uint32_t addend, uint32_t a, uint32_t 
 /** @brief rl_fp32_muladd_fz for double precision. */
 RL_RUNTIME_API uint64_t rl_fp64_muladd_fz(uint64_t addend, uint64_t a, uint64_t b);
 #endif
+#if defined(__x86_64__)
+/**
+ * @brief 1 when the host has FMA3 (found once, before main): lifted code without FPSR flags then runs FMADD and FMLA as
+ * one VFMADD231SS or VFMADD231SD, written as inline assembly, which needs no -mfma for the rest of the code.
+ */
+RL_RUNTIME_API extern int rl_fp_host_fma;
+#endif
 /** @brief rl_fp32_sqrt, as rl_fp32_add_cold. */
 RL_RUNTIME_API RL_FP_COLD uint32_t rl_fp32_sqrt_cold(uint32_t a);
 /** @brief rl_fp64_sqrt, as rl_fp32_add_cold. */
@@ -1411,13 +1418,36 @@ RL_FP_BINOP(rl_fdiv64, rl_fp64_div, double, uint64_t, x / y, 1)
 /**
  * @brief FMADD/FMLA single, scalar or one lane, inline fast path: addend +
  * a * b with one rounding. The result can round up to the smallest normal,
- * so in flag-producing programs it takes the tininess fix-up of FMUL.
+ * so in flag-producing programs it takes the tininess fix-up of FMUL. On an
+ * x86-64 host with FMA3 (rl_fp_host_fma) and no flags it is one fused
+ * instruction for FPCR zero, and under FZ where MXCSR holds the guest's flush
+ * mode (RL_FP_MXCSR): DAZ and FTZ flush operands and results as FZ does,
+ * except a tiny result the host rounds up to the smallest normal (exact path).
  */
 static inline uint32_t rl_fmuladd32(uint32_t addend, uint32_t a, uint32_t b, uint32_t fpcr, uint32_t *fpsr)
 {
     if (!rl_fp_fastz(fpcr, fpsr))
         return rl_fp32_muladd(addend, a, b, fpcr, fpsr);
 #if RL_FP_FZ_HOST
+    if (RL_LIKELY(rl_fp_host_fma) && (RL_FP_MXCSR || !(fpcr & RL_FPCR_FZ))) {
+        float z, x, y;
+        uint32_t u;
+        memcpy(&z, &addend, 4);
+        memcpy(&x, &a, 4);
+        memcpy(&y, &b, 4);
+        RL_FP_MXCSR_CHECK(fpcr & RL_FPCR_FZ);
+        RL_FP_MXCSR_TIE(x);
+        RL_FP_MXCSR_TIE(y);
+        RL_FP_MXCSR_TIE(z);
+        __asm__("vfmadd231ss %2, %1, %0" : "+x"(z) : "x"(x), "x"(y));
+        RL_FP_MXCSR_TIE(z);
+        memcpy(&u, &z, 4);
+        if (RL_UNLIKELY((u & 0x7FFFFFFFu) > 0x7F800000u) ||
+            ((fpcr & RL_FPCR_FZ) && RL_UNLIKELY((u & 0x7FFFFFFFu) == 0x00800000u)))
+            u = fpcr == 0 && fpsr == 0 ? rl_fp32_muladd_cold(addend, a, b) : rl_fp32_muladd(addend, a, b, fpcr, fpsr);
+        RL_FP_OPAQUE(u);
+        return u;
+    }
     if (fpcr & RL_FPCR_FZ) {
         RL_FP_MXCSR_CHECK(1);
         return rl_fp32_muladd_fz(addend, a, b);
@@ -1450,6 +1480,25 @@ static inline uint64_t rl_fmuladd64(uint64_t addend, uint64_t a, uint64_t b, uin
     if (!rl_fp_fastz(fpcr, fpsr))
         return rl_fp64_muladd(addend, a, b, fpcr, fpsr);
 #if RL_FP_FZ_HOST
+    if (RL_LIKELY(rl_fp_host_fma) && (RL_FP_MXCSR || !(fpcr & RL_FPCR_FZ))) {
+        double z, x, y;
+        uint64_t u;
+        memcpy(&z, &addend, 8);
+        memcpy(&x, &a, 8);
+        memcpy(&y, &b, 8);
+        RL_FP_MXCSR_CHECK(fpcr & RL_FPCR_FZ);
+        RL_FP_MXCSR_TIE(x);
+        RL_FP_MXCSR_TIE(y);
+        RL_FP_MXCSR_TIE(z);
+        __asm__("vfmadd231sd %2, %1, %0" : "+x"(z) : "x"(x), "x"(y));
+        RL_FP_MXCSR_TIE(z);
+        memcpy(&u, &z, 8);
+        if (RL_UNLIKELY((u & 0x7FFFFFFFFFFFFFFFull) > 0x7FF0000000000000ull) ||
+            ((fpcr & RL_FPCR_FZ) && RL_UNLIKELY((u & 0x7FFFFFFFFFFFFFFFull) == 0x0010000000000000ull)))
+            u = fpcr == 0 && fpsr == 0 ? rl_fp64_muladd_cold(addend, a, b) : rl_fp64_muladd(addend, a, b, fpcr, fpsr);
+        RL_FP_OPAQUE(u);
+        return u;
+    }
     if (fpcr & RL_FPCR_FZ) {
         RL_FP_MXCSR_CHECK(1);
         return rl_fp64_muladd_fz(addend, a, b);

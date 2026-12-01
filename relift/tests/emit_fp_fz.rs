@@ -10,8 +10,8 @@
 //! is: with FPSR flags (`-DRL_FP_FLAGS -ffp-exception-behavior=strict`,
 //! where FPSR must match too), without, and on x86-64 with
 //! `-DRL_FP_MXCSR_ENTRY` (the harness sets MXCSR's flush bits from FPCR.FZ
-//! as `rl_call_guest` does). Skipped with a note when clang is not on
-//! `PATH`.
+//! as `rl_call_guest` does); on x86-64 each also runs as on a host without
+//! FMA3. Skipped with a note when clang is not on `PATH`.
 //!
 //! `RELIFT_EMIT_FP_FZ_KEEP=<dir>` keeps the sources and the input there.
 
@@ -167,8 +167,12 @@ static void load(rl_ctx *c, const uint64_t *r, uint32_t fpcr)
 
 int main(int argc, char **argv)
 {
-    if (argc != 2)
+    if (argc != 2 && argc != 3)
         return 2;
+#if defined(__x86_64__)
+    if (argc == 3)
+        rl_fp_host_fma = 0;
+#endif
     FILE *in = fopen(argv[1], "rb");
     if (!in)
         return 2;
@@ -508,36 +512,41 @@ fn fz_tolerant_forms_match_the_exact_layer_under_fz() {
         a.push(dir.join(format!("{name}_harness.o")).display().to_string());
         a.extend(["-lm".into(), "-o".into(), exe.display().to_string()]);
         clang(&cc, &a);
-        let run = relift_proc::command(&exe)
-            .arg(dir.join("in.bin"))
-            .output()
-            .expect("the harness runs");
-        let text = String::from_utf8_lossy(&run.stdout);
-        assert!(
-            run.status.success(),
-            "{name} harness: {}{}",
-            text.lines().last().unwrap_or(""),
-            String::from_utf8_lossy(&run.stderr)
-        );
-        let done = text
-            .lines()
-            .find(|l| l.starts_with("DONE"))
-            .expect("the harness reports");
-        eprintln!("{name}: {} cases; {done}", cases.len());
-        let runs: u64 = done
-            .split_whitespace()
-            .nth(2)
-            .and_then(|n| n.parse().ok())
-            .unwrap_or(0);
-        assert!(
-            runs as usize * 2 >= cases.len() * STATES,
-            "{name}: only {runs} runs compared"
-        );
-        bad.extend(
-            text.lines()
-                .filter(|l| l.starts_with("BAD"))
-                .map(|l| format!("{name}: {l}")),
-        );
+        // On x86-64 again as on a host without FMA3 (`rl_fp_host_fma` cleared).
+        for fma in if x86 { &[true, false][..] } else { &[true][..] } {
+            let mut cmd = relift_proc::command(&exe);
+            cmd.arg(dir.join("in.bin"));
+            if !fma {
+                cmd.arg("nofma");
+            }
+            let run = cmd.output().expect("the harness runs");
+            let text = String::from_utf8_lossy(&run.stdout);
+            assert!(
+                run.status.success(),
+                "{name} harness: {}{}",
+                text.lines().last().unwrap_or(""),
+                String::from_utf8_lossy(&run.stderr)
+            );
+            let done = text
+                .lines()
+                .find(|l| l.starts_with("DONE"))
+                .expect("the harness reports");
+            eprintln!("{name} fma {fma}: {} cases; {done}", cases.len());
+            let runs: u64 = done
+                .split_whitespace()
+                .nth(2)
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(0);
+            assert!(
+                runs as usize * 2 >= cases.len() * STATES,
+                "{name}: only {runs} runs compared"
+            );
+            bad.extend(
+                text.lines()
+                    .filter(|l| l.starts_with("BAD"))
+                    .map(|l| format!("{name} fma {fma}: {l}")),
+            );
+        }
     }
     assert!(
         bad.is_empty(),
