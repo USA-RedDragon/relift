@@ -594,6 +594,7 @@ int rl_vk_init(const rl_vk_config *cfg)
         .fn_count = n,
         .fns = g_entries,
         .name = "vulkan-forwarding",
+        .flags = RL_UNIT_HOST,
     };
     g_ready = true;
     return 0;

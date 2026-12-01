@@ -1012,6 +1012,7 @@ static const rl_unit cb_unit = {
     .fn_count = 1,
     .fns = cb_entries,
     .name = "test-callbacks",
+    .flags = RL_UNIT_HOST,
 };
 
 TEST(vk_debug_messenger_calls_guest_code)

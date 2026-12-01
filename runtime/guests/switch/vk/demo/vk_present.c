@@ -580,6 +580,7 @@ static const rl_unit g_unit = {
     .fn_count = 1,
     .fns = g_fns,
     .name = "vk_present",
+    .flags = RL_UNIT_HOST,
 };
 
 static const rl_unit *const g_units[] = { &g_unit };

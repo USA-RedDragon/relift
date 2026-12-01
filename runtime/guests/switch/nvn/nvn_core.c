@@ -628,6 +628,7 @@ static int hook_start(void *user, uint64_t *code_free)
         .fn_count = RL_NVN_SLOTS,
         .fns = nvn.entries,
         .name = "nvn",
+        .flags = RL_UNIT_HOST,
     };
     const rl_unit *u = &nvn.unit;
     if (rl_units_register(&u, 1) != 0)
@@ -651,6 +652,7 @@ static int hook_start(void *user, uint64_t *code_free)
         .fn_count = NVN_DLSS_CALLBACKS,
         .fns = nvn.cb_entries,
         .name = "nvn-dlss-callbacks",
+        .flags = RL_UNIT_HOST,
     };
     if (nvn_async_enabled() || nvn_render_thread_configured()) {
         uint64_t sbytes = 4 * HOS_PAGE;

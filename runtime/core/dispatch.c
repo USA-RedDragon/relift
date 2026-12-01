@@ -234,11 +234,25 @@ void rl_units_reset(void)
     __atomic_store_n(&g_hosts, NULL, __ATOMIC_RELEASE);
 }
 
+/** @brief Whether the guest declares write marks and unit u's code may not set them (enum rl_unit_flags). */
+static bool unit_unmarked(const rl_unit *u)
+{
+    const rl_guest_desc *g = rl_core_guest();
+    return g && g->write_marks && !(u->flags & (RL_UNIT_WRITE_MARKS | RL_UNIT_HOST));
+}
+
 static bool unit_ok(const rl_cpu_desc *cpu, const rl_unit *u)
 {
     if (u->abi_version != RL_ABI_VERSION || u->ctx_size != cpu->ctx_size) {
         rl_log(RL_LOG_ERROR, "dispatch", "unit %s refused: abi %u ctx %u, runtime abi %u ctx %u",
                u->name ? u->name : "?", u->abi_version, u->ctx_size, RL_ABI_VERSION, cpu->ctx_size);
+        return false;
+    }
+    if (unit_unmarked(u)) {
+        rl_log(RL_LOG_ERROR, "dispatch",
+               "unit %s refused: its lifted code sets no write marks, which this runtime needs to see the guest's "
+               "writes; rebuild the game with this relift",
+               u->name ? u->name : "?");
         return false;
     }
     for (uint32_t i = 0; i < u->fn_count; i++)
@@ -443,6 +457,10 @@ int rl_unit_add(const rl_unit *u, char *why, size_t n)
     }
     if (!g_have_image || memcmp(u->image_id, g_image, RL_IMAGE_ID_BYTES)) {
         snprintf(why, n, "unit %s was lifted from a different image set", name);
+        return -1;
+    }
+    if (unit_unmarked(u)) {
+        snprintf(why, n, "unit %s sets no write marks, which this runtime needs; rebuild it with this relift", name);
         return -1;
     }
     uint32_t sh = cpu->code_shift;

@@ -597,6 +597,41 @@ TEST(core_hot_units_fill_a_fixed_table)
     rl_thread_free(t);
 }
 
+/**
+ * A guest that declares write marks refuses static and hot units whose code is not marked as setting them (lifted
+ * code emitted without marks, or before units said so) and takes marked lifted code and the runtime's own host units;
+ * a guest without marks takes all three.
+ */
+TEST(core_a_guest_with_write_marks_refuses_units_without_them)
+{
+    rl_guest_desc marked = fake_guest;
+    marked.write_marks = true;
+    static const rl_fn_entry e[] = { { 0x1000, 2, 0, fn_a } }, hot[] = { { 0x1008, 2, 0, fn_b } };
+    rl_unit u = unit_of(e, 1, sizeof(struct rl_ctx));
+    memset(u.image_id, 0x5A, sizeof u.image_id);
+    const rl_unit *list[] = { &u };
+    char why[256];
+    for (int marks = 0; marks < 2; marks++) {
+        rl_units_reset();
+        CHECK_EQ(rl_core_init(marks ? &marked : &fake_guest, &fake_cpu), 0);
+        CHECK_EQ(rl_dispatch_reserve(0x1000, 0x1010), 0);
+        u.flags = 0;
+        CHECK_EQ(rl_units_register(list, 1), marks ? -1 : 0);
+        u.flags = RL_UNIT_HOST;
+        CHECK_EQ(rl_units_register(list, 1), 0);
+        u.flags = RL_UNIT_WRITE_MARKS;
+        CHECK_EQ(rl_units_register(list, 1), 0);
+        rl_unit h = unit_of(hot, 1, sizeof(struct rl_ctx));
+        memcpy(h.image_id, u.image_id, sizeof h.image_id);
+        CHECK_EQ(rl_unit_add(&h, why, sizeof why), marks ? -1 : 0);
+        if (marks)
+            CHECK(strstr(why, "rebuild") != NULL);
+        h.flags = RL_UNIT_WRITE_MARKS;
+        CHECK_EQ(rl_unit_add(&h, why, sizeof why), 0);
+        CHECK(rl_dispatch_find(0x1008) == fn_b);
+    }
+}
+
 static uint64_t fn_first(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;

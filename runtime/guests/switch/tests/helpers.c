@@ -105,6 +105,7 @@ void t_guest_fns(const uint64_t *addrs, rl_fn const *fns, uint32_t n)
     u->fn_count = n;
     u->fns = e;
     u->name = "tests";
+    u->flags = RL_UNIT_HOST;
     list[0] = u;
     rl_units_register((const rl_unit *const *)list, 1);
     if (rl_thread_current())

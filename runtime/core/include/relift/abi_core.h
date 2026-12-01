@@ -61,7 +61,7 @@
 #endif
 
 /** @brief Contract version. A hot-loaded unit with a different value is refused. */
-#define RL_ABI_VERSION 15u
+#define RL_ABI_VERSION 16u
 
 /** @brief Lifted function return on a CPU without a link register: normal return to the caller. A CPU with one returns where its return went instead (docs/abi.md section 5.4). */
 #define RL_OK 0
@@ -522,7 +522,21 @@ typedef struct rl_unit {
     uint32_t map_count;
     /** @brief Function maps of the unit's shards (crash reports), or NULL. */
     const rl_fn_map *const *maps;
+    /** @brief enum rl_unit_flags. */
+    uint32_t flags;
 } rl_unit;
+
+/**
+ * @brief What a unit's code is, for the checks at registration (rl_unit.flags). A guest that declares write marks
+ * (rl_guest_desc.write_marks) refuses a unit with neither flag: lifted code emitted without marks, or before units said
+ * so, would write guest memory unseen by the layers that read the marks.
+ */
+enum rl_unit_flags {
+    /** @brief Lifted code whose guest stores set write marks (relift_emit::Options::write_marks). */
+    RL_UNIT_WRITE_MARKS = 1u << 0,
+    /** @brief Host code the runtime registers itself (overrides, thunks, callbacks): its writes mark as runtime writes do. */
+    RL_UNIT_HOST = 1u << 1
+};
 
 /** @brief The class of one dispatch slot in an rl_code_map. */
 enum rl_code_class {
