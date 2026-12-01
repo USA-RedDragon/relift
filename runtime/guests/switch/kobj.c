@@ -14,8 +14,74 @@
 
 hos_process hos;
 
-void hos_lock(void) { pthread_mutex_lock(&hos.lock); }
-void hos_unlock(void) { pthread_mutex_unlock(&hos.lock); }
+#define WAKE_QUEUE 64
+
+/**
+ * @brief The host wakes this host thread queued while it held hos.lock
+ * (hos_signal), issued when it lets the lock go: a thread woken under the
+ * lock would only wake to sleep again on it. depth counts hos_lock calls.
+ */
+static _Thread_local struct {
+    int depth;
+    int n;
+    hos_thread *q[WAKE_QUEUE];
+} g_wq;
+
+void hos_lock(void)
+{
+    pthread_mutex_lock(&hos.lock);
+    g_wq.depth++;
+}
+
+static void signal_queued(int n, hos_thread *const *q)
+{
+    for (int i = 0; i < n; i++) {
+        pthread_cond_signal(&q[i]->cv);
+        hos_kobj_unref(&q[i]->obj);
+    }
+}
+
+void hos_unlock(void)
+{
+    if (g_wq.depth > 0 && --g_wq.depth == 0 && g_wq.n) {
+        hos_thread *q[WAKE_QUEUE];
+        int n = g_wq.n;
+        memcpy(q, g_wq.q, sizeof q[0] * (size_t)n);
+        g_wq.n = 0;
+        pthread_mutex_unlock(&hos.lock);
+        signal_queued(n, q);
+        return;
+    }
+    pthread_mutex_unlock(&hos.lock);
+}
+
+void hos_signal(hos_thread *t)
+{
+    if (g_wq.depth == 0) {
+        pthread_cond_signal(&t->cv);
+        return;
+    }
+    for (int i = 0; i < g_wq.n; i++)
+        if (g_wq.q[i] == t)
+            return;
+    if (g_wq.n == WAKE_QUEUE)
+        hos_signal_now();
+    hos_kobj_ref(&t->obj);
+    g_wq.q[g_wq.n++] = t;
+}
+
+void hos_signal_now(void)
+{
+    int n = g_wq.n;
+    g_wq.n = 0;
+    signal_queued(n, g_wq.q);
+}
+
+void hos_cv_wait(pthread_cond_t *cv)
+{
+    hos_signal_now();
+    pthread_cond_wait(cv, &hos.lock);
+}
 
 void hos_kobj_init(hos_kobj *o, uint32_t type, void (*destroy)(hos_kobj *))
 {
@@ -265,7 +331,7 @@ void hos_wake(hos_thread *t, rl_result r)
     if (hos_block_span)
         t->wake_ns = mono_ns();
     if (hos.sched.free || hos.sched.fixed)
-        pthread_cond_signal(&t->cv);
+        hos_signal(t);
     hos_sched_ready(t);
 }
 
@@ -274,13 +340,13 @@ static bool wait_woken(hos_thread *t, int64_t timeout_ns)
     if (hos.sched.fixed) {
         hos_fs_set_deadline(t, timeout_ns);
         while (!t->woken && !t->expired)
-            pthread_cond_wait(&t->cv, &hos.lock);
+            hos_cv_wait(&t->cv);
         t->deadline = 0;
         return t->woken;
     }
     if (timeout_ns < 0) {
         while (!t->woken)
-            pthread_cond_wait(&t->cv, &hos.lock);
+            hos_cv_wait(&t->cv);
         return true;
     }
     uint64_t deadline = rl_clock_ns() + (uint64_t)timeout_ns;
@@ -288,6 +354,7 @@ static bool wait_woken(hos_thread *t, int64_t timeout_ns)
         uint64_t now = rl_clock_ns();
         if (now >= deadline)
             return false;
+        hos_signal_now();
 #if defined(__APPLE__)
         uint64_t rel = deadline - now;
         struct timespec ts = { (time_t)(rel / 1000000000ull), (long)(rel % 1000000000ull) };

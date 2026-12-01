@@ -178,7 +178,7 @@ static void expire(hos_thread *t)
 {
     t->deadline = 0;
     t->expired = true;
-    pthread_cond_signal(&t->cv);
+    hos_signal(t);
     hos_sched_ready(t);
 }
 
@@ -228,7 +228,7 @@ static void *clock_main(void *arg)
     hos_lock();
     for (;;) {
         while (!g_fs.idle && !g_fs.quit)
-            pthread_cond_wait(&g_fs.cv, &hos.lock);
+            hos_cv_wait(&g_fs.cv);
         if (g_fs.quit)
             break;
         g_fs.idle = false;

@@ -604,8 +604,18 @@ void hos_hang_install(void);
 uint64_t hos_wakes(void);
 /** @brief Locks the kernel. */
 void hos_lock(void);
-/** @brief Unlocks the kernel. */
+/** @brief Unlocks the kernel; the outermost unlock of a host thread then issues the host wakes it queued (hos_signal). */
 void hos_unlock(void);
+/**
+ * @brief Wakes the host thread of t (a pthread_cond_signal of t->cv). With
+ * hos.lock held it is queued, and issued after the lock is let go, so t does
+ * not wake only to wait for the lock.
+ */
+void hos_signal(hos_thread *t);
+/** @brief Issues the host wakes queued by hos_signal now. Lock held. */
+void hos_signal_now(void);
+/** @brief pthread_cond_wait on hos.lock after hos_signal_now, so no queued wake waits for this thread's sleep. */
+void hos_cv_wait(pthread_cond_t *cv);
 
 /** @brief Adds o to the handle table (adds a reference). Lock held. */
 rl_result hos_handle_add(hos_kobj *o, uint32_t *out);

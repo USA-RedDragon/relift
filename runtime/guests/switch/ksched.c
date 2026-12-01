@@ -239,7 +239,7 @@ static void grant(int32_t c, hos_thread *t)
     if (t == hos_current())
         rl_trace_cpu('c', t->id);
     stat_tick(now);
-    pthread_cond_signal(&t->cv);
+    hos_signal(t);
 }
 
 static void kick(int32_t c)
@@ -407,7 +407,7 @@ static void fs_run(hos_thread *t)
         if (!s->token)
             fs_update();
         if (s->token != t)
-            pthread_cond_wait(&t->cv, &hos.lock);
+            hos_cv_wait(&t->cv);
     }
 }
 
@@ -435,7 +435,7 @@ void hos_sched_run(hos_thread *t)
             grant(c, t);
             return;
         }
-        pthread_cond_wait(&t->cv, &hos.lock);
+        hos_cv_wait(&t->cv);
         waited = true;
     }
 }
