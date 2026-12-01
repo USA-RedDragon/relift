@@ -15,6 +15,11 @@
 //! not a fall-through. The interpreter replay (`cpus/arm64/tests/kat.rs`)
 //! runs those. Skipped with a note when clang is not on `PATH`.
 //!
+//! The C is emitted with write marks on (`Options::write_marks`), and the
+//! harness checks after each case that every page of the data window whose
+//! bytes changed got its mark, except in cases that address memory through
+//! SP (the stack rule leaves those unmarked).
+//!
 //! `RELIFT_EMIT_A64_KAT_KEEP=<dir>` keeps the sources there.
 
 use std::collections::BTreeMap;
@@ -47,6 +52,7 @@ const OUT_WORDS: usize = 1 + 31 + 1 + 64 + 3 + 1;
 const HARNESS: &str = r#"
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/mman.h>
 #include <string.h>
 #include <relift/arm64/abi.h>
 #include <relift/arm64/fp_slow.h>
@@ -57,6 +63,7 @@ extern const rl_fn cases[];
 extern const unsigned case_count;
 
 static uint8_t buf[WINDOW] __attribute__((aligned(64)));
+static uint8_t before[WINDOW];
 static int fatal;
 
 uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem) { (void)c; (void)mem; return RL_OK; }
@@ -103,11 +110,19 @@ int main(int argc, char **argv)
     static rl_ctx c;
     uint64_t rec[IN_WORDS];
     uint8_t *mem = (uint8_t *)((uintptr_t)buf - (uintptr_t)BASE);
+    /* the write marks of the window's pages, where lifted code puts them (relift/abi_core.h) */
+    uint8_t *marks = mem - RL_DIRTY_OFF + (BASE >> RL_DIRTY_SHIFT);
+    uintptr_t at = (uintptr_t)marks & ~(uintptr_t)4095;
+    size_t len = (size_t)((uintptr_t)marks - at) + WINDOW / RL_DIRTY_PAGE + 4096;
+    if (mmap((void *)at, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) != (void *)at)
+        return 4;
     while (fread(rec, sizeof rec, 1, in) == 1) {
         if (rec[0] >= case_count)
             return 3;
         memset(&c, 0, sizeof c);
         fill(buf, rec[1]);
+        memcpy(before, buf, WINDOW);
+        memset(marks, 0, WINDOW / RL_DIRTY_PAGE);
         memcpy(c.x, rec + 2, 31 * 8);
         c.sp = rec[33];
         for (int i = 0; i < 32; i++) {
@@ -129,7 +144,11 @@ int main(int argc, char **argv)
         rl_fp_host_clear();
         uint64_t st = (fatal || r != RL_OK) ? 1 : 0;
         uint64_t nz = (uint64_t)c.nzcv[0] << 3 | (uint64_t)c.nzcv[1] << 2 | (uint64_t)c.nzcv[2] << 1 | c.nzcv[3];
-        uint64_t tail[4] = {nz, c.fpcr, fpsr, 0};
+        uint64_t unmarked = 0;
+        for (unsigned p = 0; p < WINDOW / RL_DIRTY_PAGE; p++)
+            if (memcmp(buf + p * RL_DIRTY_PAGE, before + p * RL_DIRTY_PAGE, RL_DIRTY_PAGE) && !marks[p])
+                unmarked |= 1ull << p;
+        uint64_t tail[4] = {nz, c.fpcr, fpsr, unmarked};
         fwrite(&st, 8, 1, out);
         fwrite(c.x, 8, 31, out);
         fwrite(&c.sp, 8, 1, out);
@@ -176,6 +195,17 @@ fn pc_sensitive(c: &Case, f: &Features) -> bool {
             || m.starts_with("BLRA")
             || n.contains("_loadlit")
             || n.contains("_literal")
+    })
+}
+
+/// Whether a word of the case addresses memory through SP plus an
+/// immediate (or XZR), which the stack rule leaves unmarked.
+fn through_sp(c: &Case, f: &Features) -> bool {
+    c.words.iter().any(|&w| {
+        decode_for(w, f).is_some_and(|i| {
+            i.field("Rn") == Some(31)
+                && (!i.encoding.name().contains("regoff") || i.field("Rm") == Some(31))
+        })
     })
 }
 
@@ -311,6 +341,7 @@ fn emitted_c_matches_the_thor_on_every_known_answer() {
         &[],
         &Options {
             shard_bytes: SHARD,
+            write_marks: true,
             ..Options::default()
         },
     );
@@ -454,6 +485,14 @@ fn emitted_c_matches_the_thor_on_every_known_answer() {
         s.fpsr = word(r, 99) as u32;
         s.pc = 4 * c.words.len() as u64;
         s.mem = r[OUT_WORDS * 8..].to_vec();
+        if word(r, 100) != 0 && !through_sp(c, &features) {
+            let w: Vec<String> = c.words.iter().map(|w| format!("{w:08x}")).collect();
+            bad.push(format!(
+                "{}: wrote pages {:#x} of the window without their marks",
+                w.join(","),
+                word(r, 100)
+            ));
+        }
         let got = Answer::Done(Box::new(s));
         // Only the cumulative bits the runtime models.
         let mut want = c.clone();

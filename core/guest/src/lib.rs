@@ -326,6 +326,15 @@ pub trait Frontend {
     fn intrinsic_list(&self) -> &'static [IntrinsicSig] {
         &[]
     }
+
+    /// For an intrinsic that writes guest memory, the argument that holds
+    /// the address and the bytes from there whose first and last byte lie
+    /// in the pages it writes, for its write marks
+    /// (`relift_emit::Options::write_marks`). `None`, the default, for one
+    /// that writes no guest memory.
+    fn intrinsic_store(&self, _name: &str) -> Option<(usize, u32)> {
+        None
+    }
 }
 
 /// What a module section holds.

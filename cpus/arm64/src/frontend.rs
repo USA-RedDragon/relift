@@ -114,6 +114,12 @@ impl Frontend for Arm64 {
         })
     }
 
+    fn intrinsic_store(&self, name: &str) -> Option<(usize, u32)> {
+        // DC ZVA zeroes the aligned block holding its address, which never
+        // crosses a page: the address's page is the page it writes.
+        (name == system::DC_ZVA).then_some((0, 1))
+    }
+
     fn wasm_intrinsic(&self, name: &str) -> Option<WasmIntrinsic> {
         Some(match name {
             system::CNTPCT | system::CNTFRQ | system::WFE => WasmIntrinsic::Import,

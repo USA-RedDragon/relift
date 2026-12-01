@@ -407,6 +407,7 @@ fn shards_declare_their_foreign_callees() {
             trampoline: false,
             preempt_resume: false,
             count_insns: false,
+            write_marks: false,
         },
     );
     assert_eq!(out.files.len(), 4);
@@ -928,6 +929,7 @@ fn emit_with_reports_the_functions_done_after_each_shard() {
         trampoline: false,
         preempt_resume: false,
         count_insns: false,
+        write_marks: false,
     };
     let mut seen = Vec::new();
     let out = emit_with(&Toy, &fns, &[], &opts, &mut |d, t| seen.push((d, t)));
@@ -1734,6 +1736,7 @@ fn values_of_128_bits_are_vectors_unless_a_use_needs_an_integer() {
             inl: &inl,
             vec: &vec,
             vregs: true,
+            marks: false,
         },
         &[],
         &IoMap::default(),
@@ -1787,6 +1790,7 @@ fn lane_operations_are_vectors_through_the_prelude_helpers() {
             inl: &inl,
             vec: &vec,
             vregs: true,
+            marks: false,
         },
         &[],
         &IoMap::default(),
