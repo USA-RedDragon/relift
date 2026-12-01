@@ -582,8 +582,16 @@ impl Fp {
     /// `x` as `FPUnpack` reads it: under FPCR.FZ (the FPCR of [`fz_scope`]) a denormal is the zero of its sign,
     /// raising IDC. Unchanged where the block runs only with FPCR zero.
     fn flush(&self, b: &mut Builder, x: Value) -> Value {
+        let (x, idc) = self.flush_quiet(b, x);
+        self.raise(b, &idc);
+        x
+    }
+
+    /// [`Fp::flush`] that leaves its IDC to the caller: the flushed value and the flag to raise with the
+    /// instruction's others, so the instruction raises once.
+    fn flush_quiet(&self, b: &mut Builder, x: Value) -> (Value, Vec<(Value, u128)>) {
         let Some(fpcr) = FZ_FPCR.with(|c| c.get()) else {
-            return x;
+            return (x, Vec::new());
         };
         let fz = b.extract(fpcr, 24, Width::new(1));
         let inf = self.k(b, self.inf);
@@ -594,10 +602,22 @@ impl Fp {
         let nz = b.cmp(CmpOp::Ne, m, z);
         let den = b.and(tiny, nz);
         let flush = b.and(fz, den);
-        self.raise(b, &[(flush, FPSR_IDC)]);
         let s = self.k(b, self.sign);
         let zero = b.and(x, s);
-        b.select(flush, zero, x)
+        (b.select(flush, zero, x), vec![(flush, FPSR_IDC)])
+    }
+
+    /// Both operands of a two-operand operation flushed as [`Fp::flush_quiet`] does, with their IDC.
+    fn flush_pair(
+        &self,
+        b: &mut Builder,
+        x: Value,
+        y: Value,
+    ) -> (Value, Value, Vec<(Value, u128)>) {
+        let (x, mut f) = self.flush_quiet(b, x);
+        let (y, fy) = self.flush_quiet(b, y);
+        f.extend(fy);
+        (x, y, f)
     }
 
     /// Whether the host operation already gives the Arm result.
@@ -704,8 +724,8 @@ impl Fp {
         b.intrinsic(crate::lift::system::FP_RAISE, &[m], None);
     }
 
-    /// IOC for a signaling NaN among `ops`.
-    fn raise_snan(&self, b: &mut Builder, ops: &[Value]) {
+    /// Whether a signaling NaN is among `ops` (not empty).
+    fn any_snan(&self, b: &mut Builder, ops: &[Value]) -> Value {
         let mut any = None;
         for x in ops {
             let s = self.is_snan(b, *x);
@@ -714,21 +734,21 @@ impl Fp {
                 None => s,
             });
         }
-        if let Some(a) = any {
-            self.raise_ioc(b, a);
-        }
+        any.expect("operands")
     }
 
     /// `FPCompare`: NZCV as four bits; `signal` (FCMPE) raises IOC for any
     /// NaN, else only for a signaling one.
     pub fn compare(&self, b: &mut Builder, x: Value, y: Value, signal: bool) -> Value {
-        let (x, y) = (self.flush(b, x), self.flush(b, y));
+        let (x, y, mut flags) = self.flush_pair(b, x, y);
         let (un, eq, lt) = self.order(b, x, y);
-        if signal {
-            self.raise_ioc(b, un);
+        let ioc = if signal {
+            un
         } else {
-            self.raise_snan(b, &[x, y]);
-        }
+            self.any_snan(b, &[x, y])
+        };
+        flags.push((ioc, FPSR_IOC));
+        self.raise(b, &flags);
         let w4 = Width::new(4);
         let gt = b.konst(w4, 0b0010);
         let l = b.konst(w4, 0b1000);
@@ -741,13 +761,15 @@ impl Fp {
 
     /// `FPCompareEQ`, `FPCompareGE` or `FPCompareGT` (`kind` 0, 1, 2).
     pub fn compare_bool(&self, b: &mut Builder, x: Value, y: Value, kind: u32) -> Value {
-        let (x, y) = (self.flush(b, x), self.flush(b, y));
+        let (x, y, mut flags) = self.flush_pair(b, x, y);
         let (un, eq, lt) = self.order(b, x, y);
-        if kind == 0 {
-            self.raise_snan(b, &[x, y]);
+        let ioc = if kind == 0 {
+            self.any_snan(b, &[x, y])
         } else {
-            self.raise_ioc(b, un);
-        }
+            un
+        };
+        flags.push((ioc, FPSR_IOC));
+        self.raise(b, &flags);
         let ord = b.not(un);
         match kind {
             0 => eq,
@@ -766,13 +788,22 @@ impl Fp {
 
     /// `FPMax` or `FPMin` without the alternative behaviors.
     pub fn max_min(&self, b: &mut Builder, x: Value, y: Value, max: bool) -> Value {
-        let (x, y) = (self.flush(b, x), self.flush(b, y));
-        self.max_min_flushed(b, x, y, max)
+        let (x, y, flags) = self.flush_pair(b, x, y);
+        self.max_min_flushed(b, x, y, max, flags)
     }
 
-    /// [`Fp::max_min`] of operands already flushed.
-    fn max_min_flushed(&self, b: &mut Builder, x: Value, y: Value, max: bool) -> Value {
-        self.raise_snan(b, &[x, y]);
+    /// [`Fp::max_min`] of operands already flushed, raising `flags` (their IDC) with its own.
+    fn max_min_flushed(
+        &self,
+        b: &mut Builder,
+        x: Value,
+        y: Value,
+        max: bool,
+        mut flags: Vec<(Value, u128)>,
+    ) -> Value {
+        let ioc = self.any_snan(b, &[x, y]);
+        flags.push((ioc, FPSR_IOC));
+        self.raise(b, &flags);
         let (_, _, lt) = self.order(b, x, y);
         let (_, eq, _) = self.order(b, x, y);
         let r = if max {
@@ -793,7 +824,7 @@ impl Fp {
     /// `FPMaxNum` or `FPMinNum`: a quiet NaN against a non-quiet-NaN operand
     /// becomes the infinity that loses.
     pub fn max_min_num(&self, b: &mut Builder, x: Value, y: Value, max: bool) -> Value {
-        let (x, y) = (self.flush(b, x), self.flush(b, y));
+        let (x, y, flags) = self.flush_pair(b, x, y);
         let ninf = self.k(b, self.inf | if max { self.sign } else { 0 });
         let (nx, ny) = (self.is_nan(b, x), self.is_nan(b, y));
         let (sx, sy) = (self.is_snan(b, x), self.is_snan(b, y));
@@ -805,7 +836,7 @@ impl Fp {
         let ry = b.and(nqx, qy);
         let x2 = b.select(rx, ninf, x);
         let y2 = b.select(ry, ninf, y);
-        self.max_min_flushed(b, x2, y2, max)
+        self.max_min_flushed(b, x2, y2, max, flags)
     }
 
     /// `FPCompareEQ`.
