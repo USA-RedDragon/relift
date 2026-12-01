@@ -77,13 +77,12 @@ static struct {
 #define INDEX_PAGE 12u
 
 /**
- * @brief RELIFT_NVN_SET_INDEX=1: a recording finds the sets it writes over through the index; otherwise by scanning
+ * @brief A recording finds the sets it writes over through the index; otherwise by scanning
  * every set alive (tens of thousands in a 3D scene, under the lock every EndRecording takes).
  */
 static int set_index_cache = -1;
-static int8_t set_index_ab = -1;
 
-static int set_index_on(void) { return nvn_flag("RELIFT_NVN_SET_INDEX", &set_index_cache, &set_index_ab); }
+static int set_index_on(void) { return set_index_cache != 0; }
 
 void nvn_cmdset_index_force(int on) { set_index_cache = on; }
 

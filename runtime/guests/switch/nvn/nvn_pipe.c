@@ -1729,19 +1729,13 @@ static bool make_identity(void)
 }
 
 /**
- * @brief Whether a cache or keys file made for identity h may be read now. RELIFT_PIPELINE_CACHE_ANY_TABLE=1 reads one
- * made for another shader table of the same device and driver: the driver's cache is keyed by the SPIR-V it was given,
- * so only programs whose translation changed compile again, and the recorded pipelines name guest programs, not
- * their translations. Without it a table change discards the cache (a warm-up of every program).
+ * @brief Whether a cache or keys file made for identity h may be read now: one made for any shader table of the same
+ * device and driver. The driver's cache is keyed by the SPIR-V it was given, so only programs whose translation
+ * changed compile again, and the recorded pipelines name guest programs, not their translations.
  */
 static bool identity_matches(const uint8_t *h)
 {
-    static int any = -1;
-    if (any < 0) {
-        const char *e = getenv("RELIFT_PIPELINE_CACHE_ANY_TABLE");
-        any = e && *e && strcmp(e, "0") != 0;
-    }
-    return !memcmp(h, P.identity, any ? 48u : sizeof P.identity);
+    return !memcmp(h, P.identity, 48u);
 }
 
 static void keys_load(void);

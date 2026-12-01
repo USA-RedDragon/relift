@@ -20,7 +20,7 @@ typedef struct nvn_watch {
     bool exact;
     /** @brief The guest range of the whole pages watched. */
     uint64_t addr, size;
-    /** @brief The write stamp when the watch began, and the guest map generation through which its pages are known unmapped by no change (when it began, moved on by RELIFT_NVN_WATCH_MAP_SETTLE). */
+    /** @brief The write stamp when the watch began, and the guest map generation through which its pages are known unmapped by no change (when it began, moved on by each check that finds no change). */
     uint64_t stamp, map_gen;
 } nvn_watch;
 
@@ -340,7 +340,7 @@ void nvn_watch_why(uint64_t out[3]);
 bool nvn_track_any(uint64_t addr, uint64_t size);
 /** @brief Sets RELIFT_NVN_TRACK_PAGE as if read from the environment (-1: read it again), for tests. */
 void nvn_track_page_force(int on);
-/** @brief Sets RELIFT_NVN_WATCH_MAP_SETTLE as if read from the environment (-1: read it again), for tests. */
+/** @brief A test's choice (-1: read it again). */
 void nvn_watch_map_settle_force(int on);
 
 #endif

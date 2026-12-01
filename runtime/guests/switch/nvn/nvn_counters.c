@@ -335,13 +335,11 @@ static void *reports_main(void *arg)
     return NULL;
 }
 
-/** @brief RELIFT_NVN_QUERY_IN_PASS's cached setting (nvn_flag), -1 before it is read. */
+/** @brief Whether counter events stay in the pass (query_in_pass): the device's answer once asked, or a test's; -1 before. */
 static int query_in_pass_on = -1;
-static int8_t query_in_pass_ab = -1;
 
 /**
- * @brief RELIFT_NVN_QUERY_IN_PASS (default on for immediate-mode devices, off on tilers; =0 or =1 overrides): a
- * counter reset or report recorded while a render pass is open
+ * @brief On immediate-mode devices (off on tilers), a counter reset or report recorded while a render pass is open
  * stays inside it. Vulkan allows vkCmdEndQuery, vkCmdBeginQuery and vkCmdWriteTimestamp inside a render pass (relift's
  * passes have viewMask 0, so each takes one query); the query pools are reset at the batch's start, outside any pass
  * (nvn_counters_batch_begin), and read back on the host after the batch, or copied for a conditional render after the
@@ -357,12 +355,9 @@ static int8_t query_in_pass_ab = -1;
  */
 static bool query_in_pass(void)
 {
-    if (__builtin_expect(query_in_pass_on < 0, 0)) {
-        const char *v = getenv("RELIFT_NVN_QUERY_IN_PASS");
-        if (!v || !*v)
-            query_in_pass_on = g.immediate ? 1 : 0;
-    }
-    return nvn_flag("RELIFT_NVN_QUERY_IN_PASS", &query_in_pass_on, &query_in_pass_ab);
+    if (__builtin_expect(query_in_pass_on < 0, 0))
+        query_in_pass_on = g.immediate ? 1 : 0;
+    return query_in_pass_on != 0;
 }
 
 void nvn_counters_query_in_pass_force(int on) { query_in_pass_on = on; }

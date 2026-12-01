@@ -185,7 +185,7 @@ void nvn_texset_pinned_gen_force(int on) { pinned_gen_on = on; }
  * binds per draw (every draw takes a ring slot) no longer keeps every sweep from being quiet.
  */
 /**
- * @brief RELIFT_NVN_SWEEP_DIRTY (1 on, "check" 2): per-id dirtying of the registered sweep. An id is visited only when
+ * @brief Per-id dirtying of the registered sweep. An id is visited only when
  * something that decides its slot may have changed since its last visit: its registration (the pending list), a write
  * of its own slot, its texture object replaced (nvn_texset_note_replaced), anything that can change every id (sampler
  * registrations, objects freed, host images freed, pool spans: all marked), or its bytes (the image's write watch,
@@ -236,9 +236,8 @@ static void sweep_late_taken(uint32_t id)
 }
 
 static int sweep_dirty_cache = -1;
-static int8_t sweep_dirty_ab = -1;
 
-static int sweep_dirty(void) { return nvn_flag("RELIFT_NVN_SWEEP_DIRTY", &sweep_dirty_cache, &sweep_dirty_ab); }
+static int sweep_dirty(void) { return sweep_dirty_cache < 0 ? 1 : sweep_dirty_cache; }
 
 void nvn_texset_sweep_dirty_force(int on) { sweep_dirty_cache = on; }
 
@@ -1180,7 +1179,7 @@ static int bind_unwritten(replay *r, uint32_t id, uint32_t sid, uint32_t *kind, 
 }
 
 /**
- * @brief RELIFT_NVN_ID_VALID=1: what a texture id's checks found (its registration, that its storage is live, and for
+ * @brief What a texture id's checks found (its registration, that its storage is live, and for
  * a handle source that it can be resident), kept with the generations they were made at: nvn_valid_gen (registrations,
  * objects made or freed, host images freed) and the pools' generation. While both stand, a bind takes them without
  * the registration lock, the object and pool lookups and the view read.
@@ -1194,12 +1193,7 @@ typedef struct id_ok {
 static id_ok *ids_ok;
 static uint32_t nids_ok;
 
-static bool id_valid_on(void)
-{
-    static int on = -1;
-    static int8_t is_ab = -1;
-    return nvn_flag("RELIFT_NVN_ID_VALID", &on, &is_ab);
-}
+static bool id_valid_on(void) { return true; }
 
 /** @brief The generations an id's checks are valid for, read before the checks: 0 when the cache is off. */
 static uint64_t id_gens(void)
@@ -1262,11 +1256,11 @@ static void id_note(uint32_t id, uint64_t vg, uint64_t tex, const uint8_t view[1
  * pool_live answers for the registered textures the set keeps in their slots (one without storage is reported and reads
  * zeros); storage_live for one a program binds.
  */
-/** @brief Check mode of RELIFT_NVN_REG_SNAPSHOT: binds whose snapshot differs from the live texture object. */
+/** @brief Check mode of the registered snapshot (a test's choice 2): binds whose snapshot differs from the live texture object. */
 static uint64_t snap_binds, snap_differ, snap_differ_draw;
 
 /**
- * @brief The description texture id samples: as registered with RELIFT_NVN_REG_SNAPSHOT (when known then), else the
+ * @brief The description texture id samples: as registered (when known then), else the
  * live object at tex.
  */
 static bool id_desc(uint32_t id, uint64_t tex, nvn_tex_desc *d)
@@ -1762,6 +1756,23 @@ void nvn_texset_phase_report(double draws)
     rsp.sweeps = rsp.ids = 0;
 }
 
+/** @brief Notes id as one a sweep with nothing changed still visits: its image v has no write watch. False without memory. */
+static bool loose_note(const vimg *v, uint32_t id)
+{
+    if (!v || v->watch.on || v->d.target == NVN_TARGET_BUFFER)
+        return true;
+    if (t.nloose == t.caploose) {
+        uint32_t cap = t.caploose ? 2 * t.caploose : 256;
+        uint32_t *p = realloc(t.loose, cap * sizeof *p);
+        if (!p)
+            return false;
+        t.loose = p;
+        t.caploose = cap;
+    }
+    t.loose[t.nloose++] = id;
+    return true;
+}
+
 static int sync_registered_body(replay *r)
 {
     if (__builtin_expect(rsp.on < 0, 0)) {
@@ -1864,12 +1875,18 @@ static int sync_registered_body(replay *r)
         uint64_t (*sink)[2] = NULL;
         (void)nvn_watch_log_read(&t.log_cursor, &t.log_map_gen, sink, 0);
     }
+    /* The dirty marks refine a full sweep; a sweep with nothing changed since the last visits only the unwatched ids.
+     * Check mode makes every sweep a full one, to visit what it would have skipped. */
     int dmode = sd.dirty ? sweep_dirty() : 0;
-    if (dmode) {
-        sweep_mark();
+    if (dmode == 2 && !full) {
         full = true;
+        t.nloose = 0;
         n_ids = t.nsynced;
     }
+    if (!full)
+        dmode = 0;
+    if (dmode)
+        sweep_mark();
     uint64_t diffs0 = sd.diffs;
     for (uint32_t i = 0; i < n_ids; i++) {
         uint32_t id = full ? t.synced[i] : t.loose[i];
@@ -1881,6 +1898,8 @@ static int sync_registered_body(replay *r)
             sd.not_quiet += !marked && !clean;
             if (clean && dmode == 1) {
                 sd.skipped++;
+                if (!loose_note(t.tex_img[id], id))
+                    return nvn_vk_stop(r, "out of memory");
                 continue;
             }
             vimg *img0 = t.tex_img[id];
@@ -1891,6 +1910,8 @@ static int sync_registered_body(replay *r)
                 return rc;
             sd.dirty[id] = 0;
             sd.visited++;
+            if (!loose_note(t.tex_img[id], id))
+                return nvn_vk_stop(r, "out of memory");
             if (clean) {
                 sd.skipped++;
                 /* a registration made by a guest thread after this sync took the pending ids is taken by the next
@@ -1919,18 +1940,8 @@ static int sync_registered_body(replay *r)
         int rc = refresh_synced(r, id);
         if (rc != RL_OK)
             return rc;
-        vimg *v = t.tex_img[id];
-        if (full && v && !v->watch.on && v->d.target != NVN_TARGET_BUFFER) {
-            if (t.nloose == t.caploose) {
-                uint32_t cap = t.caploose ? 2 * t.caploose : 256;
-                uint32_t *p = realloc(t.loose, cap * sizeof *p);
-                if (!p)
-                    return nvn_vk_stop(r, "out of memory");
-                t.loose = p;
-                t.caploose = cap;
-            }
-            t.loose[t.nloose++] = id;
-        }
+        if (full && !loose_note(t.tex_img[id], id))
+            return nvn_vk_stop(r, "out of memory");
     }
     rsp.ids += n_ids;
     rsp_mark(1);

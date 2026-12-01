@@ -1,6 +1,6 @@
 /**
  * @file test_nvn_qpass.c
- * @brief RELIFT_NVN_QUERY_IN_PASS: counter resets and reports between draws into one target binding stay inside the
+ * @brief Counter resets and reports between draws into one target binding stay inside the
  * open render pass. Real draws of pixel-aligned rectangles on the host device, with the setting off and on: the
  * reports' values are the same both ways (and the exact sample counts where the device counts precisely), including
  * a report whose span crosses a forced pass break and a conditional render on a report, and the passes drop.
@@ -320,7 +320,7 @@ TEST(nvn_counter_events_stay_in_the_open_pass_and_report_what_they_did_outside_i
     CHECK_EQ(on.kept, 11u);
 }
 
-/* With no setting the device decides: on for an immediate-mode vendor, off for a tiler; the setting overrides it. */
+/* The device decides: on for an immediate-mode vendor, off for a tiler. */
 TEST(nvn_counter_events_stay_in_the_pass_by_default_on_immediate_mode_devices)
 {
     (void)t_boot(NULL);
@@ -328,19 +328,9 @@ TEST(nvn_counter_events_stay_in_the_pass_by_default_on_immediate_mode_devices)
     CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
     if (!up)
         return;
-    const char *was = getenv("RELIFT_NVN_QUERY_IN_PASS");
-    char keep[16] = "";
-    if (was)
-        snprintf(keep, sizeof keep, "%s", was);
-    unsetenv("RELIFT_NVN_QUERY_IN_PASS");
     nvn_counters_query_in_pass_force(-1);
     CHECK_EQ(nvn_counters_query_in_pass_now(), g.immediate);
-    setenv("RELIFT_NVN_QUERY_IN_PASS", "0", 1);
-    nvn_counters_query_in_pass_force(-1);
+    nvn_counters_query_in_pass_force(0);
     CHECK(!nvn_counters_query_in_pass_now());
-    if (was)
-        setenv("RELIFT_NVN_QUERY_IN_PASS", keep, 1);
-    else
-        unsetenv("RELIFT_NVN_QUERY_IN_PASS");
     nvn_counters_query_in_pass_force(-1);
 }
