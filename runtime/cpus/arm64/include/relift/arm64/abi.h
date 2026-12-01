@@ -1306,6 +1306,43 @@ static inline int rl_fz_denorm(unsigned bits, uint64_t v)
     return mag != 0 && mag < one;
 }
 
+/** @brief The operation classes of rl_fz_pre. */
+enum { RL_FZ_ADD, RL_FZ_MUL, RL_FZ_DIV };
+
+/**
+ * @brief Under FZ in flag-producing x86-64 code, whether the operation op (RL_FZ_ADD for a sum or difference) of the
+ * bits a and b (bits wide) must take the exact path, decided before the host runs it: an operand is denormal, or the
+ * exact result may be tiny. Every other case has a result of at least the smallest normal magnitude (or zero, or not a
+ * number) on A64 and on the host alike, which FZ does not change, and the host raises the flags A64 does, in either
+ * MXCSR flush mode. With ea, eb the biased exponents of nonzero normal operands, M the fraction bits and the smallest
+ * normal 2^(1 - bias):
+ * - a sum is a multiple of 2^(min(ea, eb) - bias - M), so it is zero or not tiny when min(ea, eb) >= M + 1; when the
+ *   exponents differ by 2 or more it exceeds half the larger operand, at least 2^(1 - bias). Slow: both below M + 2.
+ * - a product is at least 2^(ea + eb - 2 * bias): slow when ea + eb < bias + 1.
+ * - a quotient exceeds 2^(ea - eb - 1): slow when ea - eb < 2 - bias.
+ * A zero operand gives an exact zero, the other operand, or a division by zero, with the same flags on both.
+ */
+RL_FP_INLINE int rl_fz_pre(int op, unsigned bits, uint64_t a, uint64_t b)
+{
+    const unsigned frac = bits == 32 ? 23 : 52;
+    const int64_t bias = bits == 32 ? 127 : 1023;
+    const uint64_t m = bits == 32 ? 0x7FFFFFFFu : 0x7FFFFFFFFFFFFFFFull, one = (uint64_t)1 << frac;
+    const uint64_t ma = a & m, mb = b & m;
+    if ((ma != 0 && ma < one) || (mb != 0 && mb < one))
+        return 1;
+    if (ma == 0 || mb == 0)
+        return 0;
+    const int64_t ea = (int64_t)(ma >> frac), eb = (int64_t)(mb >> frac);
+    switch (op) {
+    case RL_FZ_ADD:
+        return ea < (int64_t)frac + 2 && eb < (int64_t)frac + 2;
+    case RL_FZ_MUL:
+        return ea + eb < bias + 1;
+    default:
+        return ea - eb < 2 - bias;
+    }
+}
+
 /**
  * @brief Under FZ, whether the host's result u of a, b (a * b + c for a fused operation passes c as b's partner by the
  * caller) needs the exact path: an operand or the result is denormal, or (tiny) a result of zero from two nonzero
@@ -1352,23 +1389,16 @@ static inline int rl_fz_slow(unsigned bits, int tiny, uint64_t a, uint64_t b, ui
                        (sizeof(U) == 4 ? 0x00800000u : 0x0010000000000000ull)))
 #else
 #if RL_FP_FZ_CHECK
-/*
- * With RL_FP_MXCSR the host flushes under FZ as well: a tiny result is a zero with the host's UE and PE where A64 raises
- * UFC alone. A sum or difference can be tiny and exact, so every operation sends a zero from two nonzero operands (and the
- * smallest normal) to the exact path, as tiny does for products.
- */
+/* Under FZ the operands passed rl_fz_pre: the host's result and flags are A64's in either MXCSR flush mode. */
 #define RL_FZ_BEGIN(fpcr, x, y)                                \
     const int fz_ = ((fpcr) & RL_FPCR_FZ) != 0;                 \
     RL_FP_MXCSR_CHECK(fz_);                                     \
     RL_FP_MXCSR_TIE(x);                                         \
-    RL_FP_MXCSR_TIE(y);                                         \
-    const uint32_t csr_ = fz_ ? rl_fz_save() : 0
+    RL_FP_MXCSR_TIE(y)
 #define RL_FZ_END(r) \
     RL_FP_MXCSR_TIE(r); \
     (void)fz_
-#define RL_FZ_TINY(U, u, tiny)                                                                                        \
-    (fz_ && rl_fz_slow(sizeof(U) * 8, (tiny) || RL_FP_MXCSR, (uint64_t)a, (uint64_t)b, (uint64_t)(u)) &&            \
-     (rl_fz_restore(csr_), 1))
+#define RL_FZ_TINY(U, u, tiny) 0
 #else
 #define RL_FZ_BEGIN(fpcr, x, y) \
     const int fz_ = 0;          \
@@ -1388,10 +1418,11 @@ static inline int rl_fz_slow(unsigned bits, int tiny, uint64_t a, uint64_t b, ui
         return u_;                                                                     \
     } while (0)
 
-#define RL_FP_BINOP(name, slow, T, U, expr, tiny)                                       \
+#define RL_FP_BINOP(name, slow, T, U, expr, tiny, op)                                   \
     RL_FP_INLINE U name(U a, U b, uint32_t fpcr, uint32_t *fpsr)                       \
     {                                                                                  \
-        if (!rl_fp_fastz(fpcr, fpsr))                                                  \
+        if (!rl_fp_fastz(fpcr, fpsr) ||                                                \
+            (RL_FP_FZ_CHECK && (fpcr & RL_FPCR_FZ) && rl_fz_pre(op, sizeof(U) * 8, a, b))) \
             return slow(a, b, fpcr, fpsr);                                             \
         T x, y, r;                                                                     \
         memcpy(&x, &a, sizeof x);                                                      \
@@ -1403,21 +1434,21 @@ static inline int rl_fz_slow(unsigned bits, int tiny, uint64_t a, uint64_t b, ui
     }
 
 /** @brief FADD single, inline fast path. */
-RL_FP_BINOP(rl_fadd32, rl_fp32_add, float, uint32_t, x + y, 0)
+RL_FP_BINOP(rl_fadd32, rl_fp32_add, float, uint32_t, x + y, 0, RL_FZ_ADD)
 /** @brief FSUB single, inline fast path. */
-RL_FP_BINOP(rl_fsub32, rl_fp32_sub, float, uint32_t, x - y, 0)
+RL_FP_BINOP(rl_fsub32, rl_fp32_sub, float, uint32_t, x - y, 0, RL_FZ_ADD)
 /** @brief FMUL single, inline fast path. */
-RL_FP_BINOP(rl_fmul32, rl_fp32_mul, float, uint32_t, x * y, 1)
+RL_FP_BINOP(rl_fmul32, rl_fp32_mul, float, uint32_t, x * y, 1, RL_FZ_MUL)
 /** @brief FDIV single, inline fast path. */
-RL_FP_BINOP(rl_fdiv32, rl_fp32_div, float, uint32_t, x / y, 1)
+RL_FP_BINOP(rl_fdiv32, rl_fp32_div, float, uint32_t, x / y, 1, RL_FZ_DIV)
 /** @brief FADD double, inline fast path. */
-RL_FP_BINOP(rl_fadd64, rl_fp64_add, double, uint64_t, x + y, 0)
+RL_FP_BINOP(rl_fadd64, rl_fp64_add, double, uint64_t, x + y, 0, RL_FZ_ADD)
 /** @brief FSUB double, inline fast path. */
-RL_FP_BINOP(rl_fsub64, rl_fp64_sub, double, uint64_t, x - y, 0)
+RL_FP_BINOP(rl_fsub64, rl_fp64_sub, double, uint64_t, x - y, 0, RL_FZ_ADD)
 /** @brief FMUL double, inline fast path. */
-RL_FP_BINOP(rl_fmul64, rl_fp64_mul, double, uint64_t, x * y, 1)
+RL_FP_BINOP(rl_fmul64, rl_fp64_mul, double, uint64_t, x * y, 1, RL_FZ_MUL)
 /** @brief FDIV double, inline fast path. */
-RL_FP_BINOP(rl_fdiv64, rl_fp64_div, double, uint64_t, x / y, 1)
+RL_FP_BINOP(rl_fdiv64, rl_fp64_div, double, uint64_t, x / y, 1, RL_FZ_DIV)
 
 #undef RL_FP_BINOP
 #undef RL_FP_RESULT_
@@ -1538,7 +1569,7 @@ RL_FP_INLINE uint64_t rl_fmuladd64(uint64_t addend, uint64_t a, uint64_t b, uint
  */
 RL_FP_INLINE uint32_t rl_fsqrt32(uint32_t a, uint32_t fpcr, uint32_t *fpsr)
 {
-    if (!rl_fp_fastz(fpcr, fpsr))
+    if (!rl_fp_fastz(fpcr, fpsr) || (RL_FP_FZ_CHECK && (fpcr & RL_FPCR_FZ) && rl_fz_denorm(32, a)))
         return rl_fp32_sqrt(a, fpcr, fpsr);
     float x, r;
     uint32_t u;
@@ -1547,7 +1578,7 @@ RL_FP_INLINE uint32_t rl_fsqrt32(uint32_t a, uint32_t fpcr, uint32_t *fpsr)
     r = __builtin_sqrtf(x);
     RL_FZ_END(r);
     memcpy(&u, &r, 4);
-    if ((RL_FP_FZ_CHECK && fz_ && rl_fz_denorm(32, a) && (rl_fz_restore(csr_), 1)) || RL_FP_NEEDS_SLOW_(uint32_t, u, r, 0))
+    if (RL_FP_NEEDS_SLOW_(uint32_t, u, r, 0))
         u = fpcr == 0 && fpsr == 0 ? rl_fp32_sqrt_cold(a) : rl_fp32_sqrt(a, fpcr, fpsr);
     RL_FP_OPAQUE(u);
     return u;
@@ -1556,7 +1587,7 @@ RL_FP_INLINE uint32_t rl_fsqrt32(uint32_t a, uint32_t fpcr, uint32_t *fpsr)
 /** @brief FSQRT double, scalar or one lane, inline fast path, as rl_fsqrt32. */
 RL_FP_INLINE uint64_t rl_fsqrt64(uint64_t a, uint32_t fpcr, uint32_t *fpsr)
 {
-    if (!rl_fp_fastz(fpcr, fpsr))
+    if (!rl_fp_fastz(fpcr, fpsr) || (RL_FP_FZ_CHECK && (fpcr & RL_FPCR_FZ) && rl_fz_denorm(64, a)))
         return rl_fp64_sqrt(a, fpcr, fpsr);
     double x, r;
     uint64_t u;
@@ -1565,7 +1596,7 @@ RL_FP_INLINE uint64_t rl_fsqrt64(uint64_t a, uint32_t fpcr, uint32_t *fpsr)
     r = __builtin_sqrt(x);
     RL_FZ_END(r);
     memcpy(&u, &r, 8);
-    if ((RL_FP_FZ_CHECK && fz_ && rl_fz_denorm(64, a) && (rl_fz_restore(csr_), 1)) || RL_FP_NEEDS_SLOW_(uint64_t, u, r, 0))
+    if (RL_FP_NEEDS_SLOW_(uint64_t, u, r, 0))
         u = fpcr == 0 && fpsr == 0 ? rl_fp64_sqrt_cold(a) : rl_fp64_sqrt(a, fpcr, fpsr);
     RL_FP_OPAQUE(u);
     return u;
@@ -1645,7 +1676,9 @@ RL_FP_INLINE uint64_t rl_inttof(uint64_t a, unsigned from_bits, unsigned to_bits
  * @brief FCVT between single and double, scalar or one lane, inline fast
  * path for the FPCR rounding mode. A NaN takes rl_fp_convert for Arm's NaN;
  * in flag-producing programs a narrowed result of the smallest normal
- * magnitude does too, for the tininess Arm detects before rounding.
+ * magnitude does too, for the tininess Arm detects before rounding, and under
+ * FZ a nonzero operand below 2^-126 goes there before the host converts it
+ * (its result is tiny), so the host's flags are A64's in either MXCSR mode.
  */
 RL_FP_INLINE uint64_t rl_fcvt(uint64_t a, unsigned from_bits, unsigned to_bits, uint32_t rmode, uint32_t fpcr,
                                uint32_t *fpsr)
@@ -1675,14 +1708,16 @@ RL_FP_INLINE uint64_t rl_fcvt(uint64_t a, unsigned from_bits, unsigned to_bits, 
         float r;
         uint32_t u;
         memcpy(&d, &a, 8);
-        const uint32_t csr_ = fz_ ? rl_fz_save() : 0;
+        if (RL_FP_FZ_CHECK && fz_ && (a & 0x7FFFFFFFFFFFFFFFull) != 0 &&
+            (a & 0x7FFFFFFFFFFFFFFFull) < 0x3810000000000000ull)
+            return rl_fp_convert(a, from_bits, to_bits, rmode, fpcr, fpsr);
         RL_FP_MXCSR_CHECK(fz_);
         RL_FP_MXCSR_TIE(d);
         r = (float)d;
         RL_FP_MXCSR_TIE(r);
         memcpy(&u, &r, 4);
-        if ((fz_ && rl_fz_slow(32, 1, (a & 0x7FFFFFFFFFFFFFFFull) ? 0x3F800000u : 0, 0x3F800000u, u) &&
-         (rl_fz_restore(csr_), 1)) || RL_FP_NEEDS_SLOW_(uint32_t, u, r, 1))
+        if ((!RL_FP_FZ_CHECK && fz_ && rl_fz_slow(32, 1, (a & 0x7FFFFFFFFFFFFFFFull) ? 0x3F800000u : 0, 0x3F800000u, u)) ||
+            RL_FP_NEEDS_SLOW_(uint32_t, u, r, 1))
             u = (uint32_t)rl_fp_convert(a, from_bits, to_bits, rmode, fpcr, fpsr);
         RL_FP_OPAQUE(u);
         return u;
