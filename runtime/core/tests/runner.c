@@ -110,6 +110,7 @@ t_probe t_write(uint64_t a, uint8_t v)
     if (RL_FAULT_SETJMP(fc.jb) == 0) {
         volatile uint8_t *m = t_mem();
         m[a] = v;
+        rl_dirty_mark(a, 1);
     } else {
         p.faulted = true;
         p.addr = fc.fault.guest_addr;

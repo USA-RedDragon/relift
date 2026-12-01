@@ -348,6 +348,7 @@ static int driver_addr(rl_ctx *c, uint8_t *mem, int k, const char *name, uint64_
     uint64_t sp = c->sp;
     c->sp = (sp - len) & ~15ull;
     memcpy(mem + c->sp, name, len);
+    nvn_wrote(mem, c->sp, len);
     uint64_t arg = c->sp;
     int rc = nvn_guest_call(c, mem, nvn.driver_loader, &arg, 1, &a);
     c->sp = sp;
@@ -367,6 +368,7 @@ int nvn_driver_lookup(rl_ctx *c, uint8_t *mem, const char *name, uint64_t *addr)
     uint64_t sp = c->sp;
     c->sp = (sp - len) & ~15ull;
     memcpy(mem + c->sp, name, len);
+    nvn_wrote(mem, c->sp, len);
     uint64_t arg = c->sp;
     int rc = nvn_guest_call(c, mem, nvn.driver_loader, &arg, 1, addr);
     c->sp = sp;
@@ -491,6 +493,7 @@ int nvn_gpu_open(rl_ctx *c, uint8_t *mem)
     c->sp = (sp - 32) & ~15ull;
     uint64_t attr = c->sp, out = c->sp + 16;
     memset(mem + c->sp, 0, 32);
+    nvn_wrote(mem, c->sp, 32);
     uint64_t args[4] = { lib, 0xffffffffull, attr, out }, err = 0;
     rc = nvn_guest_call(c, mem, nvn.gpu_device_open, args, 4, &err);
     uint64_t dev = rl_ld64(mem, out);
@@ -551,8 +554,10 @@ int nvn_os_library_symbol(rl_ctx *c, uint8_t *mem, const char *lib, const char *
     uint64_t sp = c->sp, base = (sp - 16 - ((nl + ns + 15) & ~15ull)) & ~15ull, err = 0;
     uint64_t lib_at = base + 16, sym_at = lib_at + nl;
     memset(mem + base, 0, 16);
+    nvn_wrote(mem, base, 16);
     memcpy(mem + lib_at, lib, nl);
     memcpy(mem + sym_at, sym, ns);
+    nvn_wrote(mem, lib_at, nl + ns);
     c->sp = base;
     uint64_t a[2] = { lib_at, base };
     int rc = nvn_guest_call(c, mem, nvn.lib_load, a, 2, &err);
@@ -571,8 +576,8 @@ uint64_t nvn_dlss_callbacks(uint8_t *mem)
         return 0;
     uint64_t vt = nvn.cb_page + NVN_DLSS_CB_VTABLE, obj = nvn.cb_page + NVN_DLSS_CB_OBJECT;
     for (uint32_t i = 0; i < NVN_DLSS_CALLBACKS; i++)
-        rl_st64(mem, vt + 8u * i, nvn.cb_page + 4u * i);
-    rl_st64(mem, obj, vt);
+        nvn_st64(mem, vt + 8u * i, nvn.cb_page + 4u * i);
+    nvn_st64(mem, obj, vt);
     return obj;
 }
 

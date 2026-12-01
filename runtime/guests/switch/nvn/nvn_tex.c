@@ -506,6 +506,7 @@ int nvn_view_read(rl_ctx *c, uint8_t *mem, const uint8_t view[NVN_VIEW_BYTES], n
     uint64_t sp = c->sp, base = (sp - 64) & ~15ull;
     uint64_t v = base, o = base + NVN_VIEW_BYTES;
     memcpy(mem + v, view, NVN_VIEW_BYTES);
+    nvn_wrote(mem, v, NVN_VIEW_BYTES);
     c->sp = base;
     static const char *const getters[] = { "nvnTextureViewGetLevels",  "nvnTextureViewGetLayers",
                                            "nvnTextureViewGetFormat",  "nvnTextureViewGetSwizzle",
@@ -515,6 +516,7 @@ int nvn_view_read(rl_ctx *c, uint8_t *mem, const uint8_t view[NVN_VIEW_BYTES], n
     int rc = RL_OK;
     for (unsigned i = 0; i < 6 && rc == RL_OK; i++) {
         memset(mem + o, 0, 16);
+        nvn_wrote(mem, o, 16);
         uint64_t args[5] = { v, o, o + 4, o + 8, o + 12 }, ret = 0;
         rc = nvn_driver_call(c, mem, getters[i], args, 5, &ret);
         if (rc != RL_OK)
@@ -599,7 +601,7 @@ uint64_t nvnh_nvnTextureGetSwizzle(rl_ctx *c, uint8_t *mem)
     if (!d)
         return RL_PENDING;
     for (unsigned i = 0; i < 4; i++)
-        rl_st32(mem, c->x[1 + i], d->swizzle[i]);
+        nvn_st32(mem, c->x[1 + i], d->swizzle[i]);
     return nvn_ret(c);
 }
 
@@ -631,6 +633,7 @@ uint64_t nvnh_nvnTextureGetStorageClass(rl_ctx *c, uint8_t *mem)
         return (uint64_t)rl_guest_fatal(c, "nvn", "nvnTextureGetStorageClass: the layer holds no builder for 0x%llx", (unsigned long long)c->x[0]);
     uint64_t sp = c->sp, copy = (sp - NVN_TEXTURE_BUILDER_BYTES) & ~15ull, cls = 0;
     memcpy(mem + copy, t->builder, sizeof t->builder);
+    nvn_wrote(mem, copy, sizeof t->builder);
     c->sp = copy;
     int rc = nvn_builder_storage_class(c, mem, copy, &cls);
     c->sp = sp;
@@ -1090,6 +1093,13 @@ static uint64_t texels(rl_ctx *c, uint8_t *mem, bool write, const char *proc)
         return (uint64_t)rl_guest_fatal(c, "nvn", "%s: region %d,%d,%d %dx%dx%d of level %u layer %u is outside texture 0x%llx",
                                         proc, r.x, r.y, r.z, r.width, r.height, r.depth, level, layer,
                                         (unsigned long long)c->x[0]);
+    uint32_t bpb = 0, bw = 1, bh = 1;
+    if (write)
+        nvn_wrote(mem, storage, d->size);
+    else if (nvn_tex_format(d->format, &bpb, &bw, &bh))
+        nvn_wrote(mem, data,
+                  (uint64_t)(((uint32_t)r.width + bw - 1) / bw) * (((uint32_t)r.height + bh - 1) / bh) * bpb *
+                      (uint32_t)r.depth);
     return nvn_ret(c);
 }
 

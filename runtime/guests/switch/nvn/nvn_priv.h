@@ -2013,6 +2013,42 @@ int nvn_gpu_info_u32(rl_ctx *c, uint8_t *mem, int64_t off, uint32_t *out);
 /** @brief A normal return from a proc: the guest address the return goes to (docs/abi.md section 5.4). */
 static inline uint64_t nvn_ret(const rl_ctx *c) { return c->x[30]; }
 
+/**
+ * @brief Sets the write marks of guest [addr, addr + size) after the layer wrote those bytes into the guest's memory mem
+ * for the guest (relift/abi_core.h, RL_DIRTY_SHIFT): pages a capture tracks by marks are then copied by the next take,
+ * as a guest store's would be. Nothing when mem is not the guest space's memory (a host buffer). Every write of the
+ * layer into guest memory calls it, but those of nvn_track_write, which puts its bytes into the captures itself.
+ */
+static inline void nvn_wrote(const uint8_t *mem, uint64_t addr, uint64_t size)
+{
+    if (mem == hos.vm.base)
+        rl_dirty_mark_vm(&hos.vm, addr, size);
+}
+/** @brief rl_st8 into guest memory by the layer, with its write mark (nvn_wrote). */
+static inline void nvn_st8(uint8_t *mem, uint64_t a, uint8_t v)
+{
+    rl_st8(mem, a, v);
+    nvn_wrote(mem, a, 1);
+}
+/** @brief rl_st16 into guest memory by the layer, with its write mark (nvn_wrote). */
+static inline void nvn_st16(uint8_t *mem, uint64_t a, uint16_t v)
+{
+    rl_st16(mem, a, v);
+    nvn_wrote(mem, a, 2);
+}
+/** @brief rl_st32 into guest memory by the layer, with its write mark (nvn_wrote). */
+static inline void nvn_st32(uint8_t *mem, uint64_t a, uint32_t v)
+{
+    rl_st32(mem, a, v);
+    nvn_wrote(mem, a, 4);
+}
+/** @brief rl_st64 into guest memory by the layer, with its write mark (nvn_wrote). */
+static inline void nvn_st64(uint8_t *mem, uint64_t a, uint64_t v)
+{
+    rl_st64(mem, a, v);
+    nvn_wrote(mem, a, 8);
+}
+
 /** @brief Longest proc name the layer reads from the guest. */
 #define NVN_NAME_MAX 128u
 

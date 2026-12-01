@@ -84,7 +84,7 @@ typedef struct t_probe {
 
 /** @brief Reads one byte at guest address a, catching a fault. */
 t_probe t_read(uint64_t a);
-/** @brief Writes one byte at guest address a, catching a fault. */
+/** @brief Writes one byte at guest address a, catching a fault, and sets its write mark as a lifted store does. */
 t_probe t_write(uint64_t a, uint8_t v);
 
 #endif

@@ -220,6 +220,7 @@ static void walk(uint32_t s, const uint64_t *occ, const uint64_t (*stats)[STATS]
         } else {
             __atomic_store_n((uint64_t *)(rq.mem + e->addr), value, __ATOMIC_RELAXED);
             __atomic_store_n((uint64_t *)(rq.mem + e->addr + 8), nvn_gpu_ticks(when), __ATOMIC_RELEASE);
+            nvn_wrote(rq.mem, e->addr, 16);
         }
         uint64_t what[6] = { e->addr, e->type, value, e->valid, nvn_gpu_ticks(when), nvn_gpu_ticks(seen) };
         nvn_trace_order("report", "counter report written", 0, 0, 0, what, 6, 0, true);
@@ -698,8 +699,8 @@ static void report_write(replay *r, uint64_t at, uint64_t value)
         nvn_replay_write(NVN_RW_REPORT, r->mem, at, b, sizeof b);
         return;
     }
-    rl_st64(r->mem, at, value);
-    rl_st64(r->mem, at + 8, nvn_gpu_ticks(rl_guest_clock_ns()));
+    nvn_st64(r->mem, at, value);
+    nvn_st64(r->mem, at + 8, nvn_gpu_ticks(rl_guest_clock_ns()));
 }
 
 int nvn_counters_report(replay *r, uint32_t type, uint64_t addr)
@@ -843,6 +844,7 @@ int nvn_counters_async_check(uint8_t *mem, uint64_t addr)
         return 14;
     }
     memset(mem + addr, 0xaa, 32);
+    nvn_wrote(mem, addr, 32);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     replay r = { .mem = mem, .st = &st };
@@ -909,6 +911,7 @@ int nvn_counters_many_check(uint8_t *mem, uint64_t addr)
     replay r = { .mem = mem, .st = &st };
     const uint32_t n = 3 * EVENTS + 7;
     memset(mem + addr, 0xaa, 16ull * n);
+    nvn_wrote(mem, addr, 16ull * n);
     uint64_t s0 = nvn_vk_submitted();
     for (uint32_t i = 0; i < n && !rc; i++)
         if (nvn_counters_report(&r, NVN_COUNTER_TIMESTAMP_TOP, addr + 16ull * i) != RL_OK)
@@ -1194,7 +1197,7 @@ int nvn_counters_cond_gpu_exact_check(uint8_t *mem, uint64_t addr)
             rc = 2;
             break;
         }
-        rl_st64(mem, addr + 16, 0);
+        nvn_st64(mem, addr + 16, 0);
         st.render_mode = mode;
         st.render_addr = addr;
         bool run = false;
@@ -1218,7 +1221,7 @@ int nvn_counters_cond_gpu_exact_check(uint8_t *mem, uint64_t addr)
     pthread_mutex_unlock(&rq.mu);
     bool run = false;
     uint64_t at = addr + 32;
-    rl_st64(mem, at + 16, 0);
+    nvn_st64(mem, at + 16, 0);
     st.render_mode = NVN_RENDER_IF_EQUAL;
     st.render_addr = at;
     if (!rc && (!nvn_vk_begin(&r) || nvn_counters_reset(&r, 1) != RL_OK ||
@@ -1244,7 +1247,7 @@ int nvn_counters_cond_gpu_exact_check(uint8_t *mem, uint64_t addr)
         rc = 25;
     /* A report in batch N with no condition read in N: its staged results decide a draw in N+1 with no wait. */
     at = addr + 64;
-    rl_st64(mem, at + 16, 0);
+    nvn_st64(mem, at + 16, 0);
     st.render_addr = at;
     if (!rc && (!nvn_vk_begin(&r) || nvn_counters_reset(&r, 1) != RL_OK ||
                 nvn_counters_begin(&st, false, false) == UINT32_MAX || nvn_counters_report(&r, 1, at) != RL_OK ||
@@ -1280,7 +1283,8 @@ int nvn_counters_cond_check(uint8_t *mem, uint64_t addr)
      * keeps its old bytes until the completion); with RELIFT_NVN_COND_KNOWN=0 the check waits for the report. */
     bool known = nvn_draw_cond_known_on();
     memset(mem + addr, 0xaa, 32);
-    rl_st64(mem, addr + 16, 0);
+    nvn_wrote(mem, addr, 32);
+    nvn_st64(mem, addr + 16, 0);
     nvn_vk_begin(&r);
     if (nvn_counters_report(&r, 0, addr) != RL_OK)
         rc = 1;
@@ -1295,8 +1299,8 @@ int nvn_counters_cond_check(uint8_t *mem, uint64_t addr)
     if (!rc && rl_ld64(mem, addr) != 0)
         rc = 10;
     /* Nothing recorded writes the second pair: the check reads memory as it is and leaves the batch open. */
-    rl_st64(mem, addr + 64, 5);
-    rl_st64(mem, addr + 80, 6);
+    nvn_st64(mem, addr + 64, 5);
+    nvn_st64(mem, addr + 80, 6);
     if (!rc && !nvn_vk_begin(&r))
         rc = 3;
     st.render_mode = NVN_RENDER_IF_NOT_EQUAL;
@@ -1309,7 +1313,7 @@ int nvn_counters_cond_check(uint8_t *mem, uint64_t addr)
     /* A report due into the pair's second value: known (no wait) or waited for. */
     if (!rc && nvn_counters_report(&r, 0, addr + 80) != RL_OK)
         rc = 6;
-    rl_st64(mem, addr + 64, 0);
+    nvn_st64(mem, addr + 64, 0);
     if (!rc && (nvn_draw_render_enabled(&r, &run) != RL_OK || !run || nvn_vk_recording() != known))
         rc = 7;
     /* A samples-passed report after draws (a value only the device knows) is waited for either way. */
@@ -1317,7 +1321,7 @@ int nvn_counters_cond_check(uint8_t *mem, uint64_t addr)
         uint32_t q = nvn_counters_begin(&st, false, false);
         if (q == UINT32_MAX || nvn_counters_report(&r, 1, addr + 128) != RL_OK)
             rc = 11;
-        rl_st64(mem, addr + 144, 0);
+        nvn_st64(mem, addr + 144, 0);
         st.render_addr = addr + 128;
         if (!rc && (nvn_draw_render_enabled(&r, &run) != RL_OK || nvn_vk_recording()))
             rc = 12;
@@ -1339,6 +1343,7 @@ int nvn_counters_lost_check(rl_ctx *c, uint8_t *mem, uint64_t addr)
     nvn_gfx_init(&st);
     replay r = { .c = c, .mem = mem, .st = &st };
     memset(mem + addr, 0xaa, 32);
+    nvn_wrote(mem, addr, 32);
     nvn_vk_test_clear_lost();
     /* A report recorded, then a submit the device refuses: the batch is lost with its report. */
     if (!nvn_vk_begin(&r) || nvn_counters_report(&r, 0, addr) != RL_OK)

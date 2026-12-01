@@ -1701,8 +1701,10 @@ static void land_now(mirror *m, uint64_t off, uint64_t n, uint8_t *dst, const ui
     /* The device holds these bytes: written past the tracker, a clean page stays clean and is not uploaded again
      * (written in place, its fault dirtied the page and its group, and the next sync sent them back to the device). */
     land_job j = { src, base, m->guest + off, n, k };
-    if (!nvn_track_write_quiet(m->guest + off, land_at, &j))
+    if (!nvn_track_write_quiet(m->guest + off, land_at, &j)) {
         land_piece(dst, src, base, k, m->guest + off, n);
+        nvn_wrote(rl_mem_base(), m->guest + off, n);
+    }
     if (mi.stat_down != down)
         rl_gpumem_count(RL_GPUMEM_READBACK_BYTES, mi.stat_down - down);
     /* The landing's own write can fault and make the shadow (with the bytes before it): it follows the device too,

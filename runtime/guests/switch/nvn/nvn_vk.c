@@ -4614,6 +4614,9 @@ int nvn_vk_spec_check(uint8_t *mem, uint64_t pool, uint64_t at, int mode)
         static const uint8_t bra_self[12] = { 0x47, 0x79, 0, 0, 0xf0, 0xff, 0xff, 0xff, 0xff, 0xff, 0x83, 0x03 };
         memcpy(mem + at + 0x80, bra_self, sizeof bra_self);
     }
+    nvn_wrote(mem, at, 0x10000);
+    if (mode != 3)
+        nvn_wrote(mem, storage, 256);
     /* What the writer fills, on the device and in the guest bytes it notes: the texture's bytes in modes 1, 2, 4 and 6,
      * its bytes on the first page only in mode 5; nothing in modes 0 and 3, whose writer may write anywhere. */
     uint64_t wlo = 0, whi = 0;
@@ -4706,7 +4709,7 @@ int nvn_vk_spec_check(uint8_t *mem, uint64_t pool, uint64_t at, int mode)
         /* Another guest thread writes the texture's second page after the draw: not the layer's write. */
         if (split) {
             bool was = nvn_watch_internal(false);
-            mem[edge + 10] = 0x77;
+            nvn_st8(mem, edge + 10, 0x77);
             nvn_watch_internal(was);
         }
         if (held && VK(vkSignalSemaphore)(g.dev, &si) == VK_SUCCESS)
@@ -6331,6 +6334,7 @@ static bool write_back_body(replay *r, vimg *u)
             ok = nvn_tex_copy(d, r->mem + u->storage, l, k, &rg, s.map + at + layer_bytes * k, true);
         at += layer_bytes * rr.layerCount;
     }
+    nvn_wrote(r->mem, u->storage, d->size);
     nvn_vk_staging_free(&s);
     return ok;
 }
@@ -8196,8 +8200,10 @@ static int copy_buffer_to_buffer(replay *r, const nvn_cmd *e)
     nvn_wwatch_note(dst, size, "nvnCommandBufferCopyBufferToBuffer on the CPU");
     if (nvn_replay_writes_on())
         nvn_replay_write(NVN_RW_COPY, r->mem, dst, nvn_rd("buffer copy source", r->mem, src, size), size);
-    else
+    else {
         memmove(r->mem + dst, nvn_rd("buffer copy source", r->mem, src, size), size);
+        nvn_wrote(r->mem, dst, size);
+    }
     return RL_OK;
 }
 
@@ -8240,6 +8246,7 @@ static int clear_buffer(replay *r, const nvn_cmd *e)
     }
     for (uint64_t i = 0; i < size; i++)
         r->mem[at + i] = (uint8_t)(value >> (8 * (i % 4)));
+    nvn_wrote(r->mem, at, size);
     return RL_OK;
 }
 
@@ -8280,8 +8287,10 @@ static int update_uniform_buffer(replay *r, const nvn_cmd *e)
     nvn_wwatch_note(at, size, "nvnCommandBufferUpdateUniformBuffer on the CPU");
     if (nvn_replay_writes_on())
         nvn_replay_write(NVN_RW_UNIFORM, r->mem, at, data, size);
-    else
+    else {
         memcpy(r->mem + at, data, size);
+        nvn_wrote(r->mem, at, size);
+    }
     return RL_OK;
 }
 
@@ -8611,6 +8620,8 @@ static int copy_texture_to_buffer(replay *r, const nvn_cmd *e)
     /* The rows as one write (nvn_track_write takes rows out of address order a row at a time). */
     if (segs)
         nvn_replay_writev_at(NVN_RW_READBACK, nvn_capture_replay_take(), r->mem, segs, (uint32_t)(rows * layers));
+    else if (ok)
+        nvn_wrote(r->mem, at, p.span);
     free(segs);
     nvn_vk_staging_free(&s);
     return ok ? RL_OK : nvn_vk_stop(r, "the host device failed a submit");
@@ -9446,6 +9457,7 @@ int nvn_vk_getter(replay *r, const char *name, const void *blob, size_t n, const
     } else {
         memcpy(r->mem + b, blob, n);
         memset(r->mem + o, 0, 64);
+        nvn_wrote(r->mem, b, o + 64 - b);
     }
     uint64_t a[8] = { b };
     unsigned k = 1;
