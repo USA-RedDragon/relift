@@ -978,7 +978,11 @@ RL_RUNTIME_API uint64_t rl_fixed_to_fp(uint64_t a, unsigned from_bits, unsigned 
  * register (RL_FP_COLD), so a copy is a few instructions; left to its heuristics the compiler kept an out-of-line copy
  * in FP-heavy lifted functions, a call per operation.
  */
+#if defined(RL_COLD_TEXT)
+#define RL_FP_INLINE static inline
+#else
 #define RL_FP_INLINE static inline __attribute__((always_inline))
+#endif
 
 /** @brief rl_fp32_add with FPCR zero and no FPSR pointer, for the inline fast path's slow case. */
 RL_RUNTIME_API RL_FP_COLD uint32_t rl_fp32_add_cold(uint32_t a, uint32_t b);
