@@ -117,7 +117,7 @@ static void capst_track(nvn_pool *p)
     if (!(nvn_capture_stats_on() || nvn_capture_on() || nvn_pool_use_on()) || p->mirrored || p->alias || !p->size)
         return;
     pthread_mutex_lock(&capst.mu);
-    p->cap_tracked = nvn_track_add(p->memory, p->size);
+    p->cap_tracked = nvn_track_add_marks(p->memory, p->size);
     if (p->cap_tracked && capst.npool < sizeof capst.pool / sizeof capst.pool[0])
         capst.pool[capst.npool++] = (__typeof__(capst.pool[0])){ p->memory, p->memory + p->size, 0 };
     pthread_mutex_unlock(&capst.mu);

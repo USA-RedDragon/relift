@@ -111,6 +111,28 @@ void nvn_watch_prot_counts(uint64_t out[3]);
  * that overlap must re-add the ranges that stay when one goes.
  */
 bool nvn_track_add(uint64_t addr, uint64_t size);
+/**
+ * @brief nvn_track_add for a capture's tracking, by write marks where the guest space keeps them (rl_dirty_on): the
+ * pages are never armed for it; each collect first takes the marks of the tracked chunks (the lifted code's stores
+ * and the runtime's writes, nvn_wrote for the layer's own) and dirties the pages written. A page already tracked by
+ * faults (a mirror's, nvn_track_add) keeps faults. Exactly watched pages stay armed by the collect as before, so
+ * nvn_watch_cpu_after sees each first CPU write; texture watches arm their own pages as before.
+ */
+bool nvn_track_add_marks(uint64_t addr, uint64_t size);
+/** @brief For tests: 0 makes nvn_track_add_marks track by faults as nvn_track_add does; -1 back to the default. */
+void nvn_track_marks_force(int on);
+/** @brief Collects that took marks, and the tracked pages they found written: out[0], out[1]. */
+void nvn_track_mark_stats(uint64_t out[2]);
+/**
+ * @brief The marks check (debug.check_marks): pages tracked by marks are armed too, and a write that faults on one and
+ * whose page no collect from then on finds marked is logged once per site as an unmarked write. For tests: 1 or 0
+ * turns it on or off whatever the setting says, -1 back to the setting.
+ */
+void nvn_track_check_force(int on);
+/** @brief The marks check's counts: faults checked, unmarked writes found, faults not noted (its ring was full). */
+void nvn_track_check_counts(uint64_t out[3]);
+/** @brief Pages ever watched exactly (nvn_watch_start_exact), and how many of them are armed now. */
+void nvn_watch_exact_pages(uint64_t *pages, uint64_t *armed);
 /** @brief Stops tracking the whole host pages that [addr, addr + size) touches. */
 void nvn_track_remove(uint64_t addr, uint64_t size);
 /** @brief Marks every tracked page of the range dirty (the guest map changed under it, or the layer wrote it). */

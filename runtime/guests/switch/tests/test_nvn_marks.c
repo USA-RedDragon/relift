@@ -1,0 +1,405 @@
+/**
+ * @file test_nvn_marks.c
+ * @brief The NVN layer's capture tracking by write marks (nvn_track_add_marks): pages a capture tracks are found
+ * written from the marks guest stores set (t_write and guest_store stand for lifted stores and set them), not from
+ * faults; exact and texture watches keep their faults; the layer's own writes mark through nvn_wrote; and the marks
+ * check (debug.check_marks) finds a write that sets no mark.
+ */
+#include "nvn/nvn_capture.h"
+#include "nvn/nvn_priv.h"
+#include "nvn/nvn_watch.h"
+#include "tc.h"
+
+#include <pthread.h>
+#include <string.h>
+
+/** @brief A guest store of n bytes of src at guest a with its marks, as lifted code makes one (n at most 64). */
+static void guest_store(uint64_t a, const void *src, unsigned n)
+{
+    memcpy(hos.vm.base + a, src, n);
+    rl_dirty_lifted(hos.vm.base, a, n);
+}
+
+static uint64_t marks_faults(void)
+{
+    uint64_t f, s;
+    nvn_watch_stats(&f, &s);
+    return f;
+}
+
+static uint64_t seen_pages, seen_lo, seen_hi;
+
+static void seen_run(void *user, uint64_t addr, uint64_t size, bool fresh)
+{
+    (void)user;
+    if (fresh)
+        return;
+    seen_pages += size / hos.vm.host_page;
+    seen_lo = addr < seen_lo ? addr : seen_lo;
+    seen_hi = addr + size > seen_hi ? addr + size : seen_hi;
+}
+
+/** @brief Pages of non-fresh runs one collect gives, with their bounds in seen_lo and seen_hi. */
+static uint64_t collect_pages(void)
+{
+    seen_pages = 0;
+    seen_lo = UINT64_MAX;
+    seen_hi = 0;
+    nvn_track_collect(seen_run, NULL);
+    return seen_pages;
+}
+
+/**
+ * @brief 32 host pages of a fresh heap, aligned to 16 host pages, tracked by marks and collected once (fresh); with
+ * check, under the marks check from before that collect, which arms them all.
+ */
+static uint64_t marks_setup_as(bool check)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000), hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x40000 + 16 * hp - 1) / (16 * hp) * (16 * hp);
+    if (!rl_dirty_on(&hos.vm) || !nvn_track_add_marks(at, 32 * hp))
+        return 0;
+    if (check)
+        nvn_track_check_force(1);
+    collect_pages();
+    return at;
+}
+
+static uint64_t marks_setup(void) { return marks_setup_as(false); }
+
+TEST(nvn_marks_a_guest_store_to_a_tracked_page_is_taken_without_a_fault)
+{
+    uint64_t at = marks_setup(), hp = hos.vm.host_page;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    uint64_t f0 = marks_faults();
+    CHECK(!t_write(at + 5 * hp + 8, 3).faulted);
+    CHECK(nvn_track_page_dirty(at + 5 * hp));
+    CHECK(!nvn_track_page_dirty(at + 6 * hp));
+    CHECK_EQ(collect_pages(), 1u);
+    CHECK_EQ(seen_lo, at + 5 * hp);
+    CHECK_EQ(marks_faults(), f0);
+    CHECK(!nvn_track_page_dirty(at + 5 * hp));
+    CHECK_EQ(collect_pages(), 0u);
+    /* again, with no collect arming anything: still no fault */
+    CHECK(!t_write(at + 5 * hp + 9, 4).faulted);
+    CHECK_EQ(collect_pages(), 1u);
+    CHECK_EQ(marks_faults(), f0);
+    nvn_track_remove(at, 32 * hp);
+}
+
+TEST(nvn_marks_a_store_between_two_takes_lands_in_the_later_one_only)
+{
+    nvn_capture_force(1);
+    uint64_t at = marks_setup(), hp = hos.vm.host_page, p = at + 3 * hp;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    memset(hos.vm.base + at, 0xa1, 32 * hp);
+    nvn_track_dirty_all(at, 32 * hp);
+    uint64_t t1 = nvn_capture_take(hos.vm.base);
+    uint8_t v = 0x5b, b;
+    guest_store(p + 16, &v, 1);
+    uint64_t t2 = nvn_capture_take(hos.vm.base);
+    v = 0x6c;
+    guest_store(p + 16, &v, 1);
+    nvn_capture_read(t1, hos.vm.base, p + 16, &b, 1);
+    CHECK_EQ(b, 0xa1u);
+    nvn_capture_read(t2, hos.vm.base, p + 16, &b, 1);
+    CHECK_EQ(b, 0x5bu);
+    uint64_t t3 = nvn_capture_take(hos.vm.base);
+    nvn_capture_read(t3, hos.vm.base, p + 16, &b, 1);
+    CHECK_EQ(b, 0x6cu);
+    nvn_capture_read(t2, hos.vm.base, p + 16, &b, 1);
+    CHECK_EQ(b, 0x5bu);
+    nvn_track_remove(at, 32 * hp);
+    nvn_capture_force(0);
+}
+
+TEST(nvn_marks_an_unaligned_store_across_a_page_boundary_dirties_both_host_pages)
+{
+    uint64_t at = marks_setup(), hp = hos.vm.host_page;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    uint64_t v = 0x1122334455667788ull;
+    guest_store(at + 2 * hp - 4, &v, 8);
+    CHECK_EQ(collect_pages(), 2u);
+    CHECK_EQ(seen_lo, at + hp);
+    CHECK_EQ(seen_hi, at + 3 * hp);
+    /* across a 4 KiB mark boundary: two marks, which on a 16 KiB host page are one host page */
+    guest_store(at + 4 * hp + RL_DIRTY_PAGE - 4, &v, 8);
+    uint64_t want = hp == RL_DIRTY_PAGE ? 2u : 1u;
+    CHECK_EQ(collect_pages(), want);
+    CHECK_EQ(seen_lo, at + 4 * hp);
+    /* the last 4 KiB of a host page only: that host page */
+    guest_store(at + 8 * hp - 8, &v, 8);
+    CHECK_EQ(collect_pages(), 1u);
+    CHECK_EQ(seen_lo, at + 7 * hp);
+    nvn_track_remove(at, 32 * hp);
+}
+
+TEST(nvn_marks_the_layers_own_writes_dirty_the_page_but_are_no_guest_cpu_write)
+{
+    uint64_t at = marks_setup(), hp = hos.vm.host_page;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    nvn_watch w;
+    CHECK(nvn_watch_start_exact(&w, at + 4 * hp, hp));
+    uint64_t since = nvn_watch_now(), f0 = marks_faults();
+    bool was = nvn_watch_internal(true);
+    nvn_st32(hos.vm.base, at + 2 * hp + 4, 0xabcdu);
+    memset(hos.vm.base + at + 3 * hp, 0x11, 64);
+    nvn_wrote(hos.vm.base, at + 3 * hp, 64);
+    /* an exactly watched page faults as before, and the layer's write is still no guest CPU write */
+    nvn_st64(hos.vm.base, at + 4 * hp + 8, 1);
+    nvn_watch_internal(was);
+    CHECK_EQ(marks_faults(), f0 + 1);
+    CHECK(!nvn_watch_cpu_after(at + 4 * hp, hp, since));
+    CHECK_EQ(collect_pages(), 3u);
+    CHECK_EQ(seen_lo, at + 2 * hp);
+    CHECK_EQ(seen_hi, at + 5 * hp);
+    /* a host buffer is not guest memory: nothing marked */
+    uint8_t local[16];
+    nvn_st64(local, 0, 5);
+    CHECK_EQ(collect_pages(), 0u);
+    nvn_track_remove(at, 32 * hp);
+}
+
+TEST(nvn_marks_an_exact_watch_on_a_tracked_page_sees_each_cpu_write_after_a_gpu_write)
+{
+    uint64_t at = marks_setup(), hp = hos.vm.host_page, p = at + 6 * hp;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    nvn_watch w;
+    CHECK(nvn_watch_start_exact(&w, p, hp));
+    CHECK(t_write(p + 8, 1).faulted == false);
+    CHECK(nvn_watch_cpu_after(p, hp, w.stamp));
+    collect_pages();
+    /* the GPU writes now; the collect armed the page again, so the CPU's next write is seen after it */
+    nvn_watch_touch(p, hp);
+    uint64_t gpu = nvn_watch_now();
+    CHECK(!nvn_watch_cpu_after(p, hp, gpu));
+    collect_pages();
+    CHECK(!nvn_watch_cpu_after(p, hp, gpu));
+    CHECK(!t_write(p + 16, 2).faulted);
+    CHECK(nvn_watch_cpu_after(p, hp, gpu));
+    nvn_track_remove(at, 32 * hp);
+}
+
+TEST(nvn_marks_texture_watches_over_tracked_pages_keep_their_order_against_gpu_writes)
+{
+    uint64_t at = marks_setup(), hp = hos.vm.host_page;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    nvn_watch a, b;
+    CHECK(nvn_watch_start(&a, at + 8 * hp, 2 * hp));
+    CHECK(nvn_watch_start(&b, at + 12 * hp, 2 * hp));
+    collect_pages();
+    CHECK(!nvn_watch_changed(&a));
+    CHECK(!nvn_watch_changed(&b));
+    /* the guest rewrites a's bytes: a is read again at its next use, b is not */
+    CHECK(!t_write(at + 9 * hp + 3, 9).faulted);
+    CHECK(nvn_watch_changed(&a));
+    CHECK(nvn_watch_cpu_changed(&a));
+    CHECK(!nvn_watch_changed(&b));
+    /* a GPU write, then a guest store: changed, and by the CPU */
+    nvn_watch_touch(at + 12 * hp, hp);
+    CHECK(nvn_watch_changed(&b));
+    CHECK(!nvn_watch_cpu_changed(&b));
+    CHECK(!t_write(at + 13 * hp, 1).faulted);
+    CHECK(nvn_watch_cpu_changed(&b));
+    /* a guest store, then a GPU write, on a fresh watch: changed by the CPU too */
+    CHECK(nvn_watch_start(&b, at + 12 * hp, 2 * hp));
+    CHECK(!t_write(at + 12 * hp + 5, 1).faulted);
+    nvn_watch_touch(at + 12 * hp, hp);
+    CHECK(nvn_watch_changed(&b));
+    CHECK(nvn_watch_cpu_changed(&b));
+    /* and the capture took every page written */
+    CHECK_EQ(collect_pages(), 3u);
+    nvn_track_remove(at, 32 * hp);
+}
+
+TEST(nvn_marks_forced_off_tracks_by_faults_again)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000), hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x40000 + 16 * hp - 1) / (16 * hp) * (16 * hp);
+    nvn_track_marks_force(0);
+    CHECK(nvn_track_add_marks(at, 32 * hp));
+    collect_pages();
+    uint64_t f0 = marks_faults();
+    CHECK(!t_write(at + 5 * hp + 8, 3).faulted);
+    CHECK_EQ(marks_faults(), f0 + 1);
+    CHECK_EQ(collect_pages(), 1u);
+    nvn_track_marks_force(-1);
+    nvn_track_remove(at, 32 * hp);
+}
+
+enum { MW_WRITERS = 4, MW_SLOTS = 64, MW_TAKES = 3000 };
+
+/** @brief The threaded test: each writer's slots (8-byte words spread over the pages) and the value it last finished. */
+static struct {
+    uint64_t at;
+    uint64_t done[MW_WRITERS][MW_SLOTS];
+    uint64_t shadow[MW_WRITERS][MW_SLOTS];
+    int stop;
+} mw;
+
+static uint64_t mw_addr(int w, int s)
+{
+    uint64_t hp = hos.vm.host_page;
+    return mw.at + (uint64_t)((s * MW_WRITERS + w) % 32) * hp + (uint64_t)(s * MW_WRITERS + w) * 8 % hp / 8 * 8;
+}
+
+static void *mw_writer(void *arg)
+{
+    int w = (int)(intptr_t)arg;
+    for (uint64_t v = 1; !__atomic_load_n(&mw.stop, __ATOMIC_ACQUIRE); v++)
+        for (int s = 0; s < MW_SLOTS; s++) {
+            uint64_t a = mw_addr(w, s);
+            __atomic_store_n((uint64_t *)(void *)(hos.vm.base + a), v, __ATOMIC_RELAXED);
+            rl_dirty_lifted(hos.vm.base, a, 8);
+            __atomic_store_n(&mw.done[w][s], v, __ATOMIC_RELEASE);
+        }
+    return NULL;
+}
+
+static void mw_run(void *user, uint64_t addr, uint64_t size, bool fresh)
+{
+    (void)user;
+    (void)fresh;
+    for (int w = 0; w < MW_WRITERS; w++)
+        for (int s = 0; s < MW_SLOTS; s++) {
+            uint64_t a = mw_addr(w, s);
+            if (a >= addr && a < addr + size)
+                mw.shadow[w][s] = __atomic_load_n((uint64_t *)(void *)(hos.vm.base + a), __ATOMIC_RELAXED);
+        }
+}
+
+/**
+ * Writers store and mark while takes run: after each take, every slot's copy holds at least the value its writer had
+ * finished storing (and marking) before the take began. No store is lost to a take that raced it.
+ */
+TEST(nvn_marks_no_store_is_lost_to_takes_running_beside_it)
+{
+    uint64_t at = marks_setup(), hp = hos.vm.host_page;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    memset(&mw, 0, sizeof mw);
+    mw.at = at;
+    memset(hos.vm.base + at, 0, 32 * hp);
+    nvn_track_dirty_all(at, 32 * hp);
+    nvn_track_collect(mw_run, NULL);
+    pthread_t th[MW_WRITERS];
+    for (int w = 0; w < MW_WRITERS; w++)
+        CHECK_EQ(pthread_create(&th[w], NULL, mw_writer, (void *)(intptr_t)w), 0);
+    static uint64_t before[MW_WRITERS][MW_SLOTS];
+    uint64_t lost = 0;
+    for (int t = 0; t < MW_TAKES; t++) {
+        for (int w = 0; w < MW_WRITERS; w++)
+            for (int s = 0; s < MW_SLOTS; s++)
+                before[w][s] = __atomic_load_n(&mw.done[w][s], __ATOMIC_ACQUIRE);
+        nvn_track_collect(mw_run, NULL);
+        for (int w = 0; w < MW_WRITERS; w++)
+            for (int s = 0; s < MW_SLOTS; s++)
+                lost += mw.shadow[w][s] < before[w][s];
+    }
+    __atomic_store_n(&mw.stop, 1, __ATOMIC_RELEASE);
+    for (int w = 0; w < MW_WRITERS; w++)
+        pthread_join(th[w], NULL);
+    nvn_track_collect(mw_run, NULL);
+    for (int w = 0; w < MW_WRITERS; w++)
+        for (int s = 0; s < MW_SLOTS; s++)
+            lost += mw.shadow[w][s] != mw.done[w][s];
+    CHECK_EQ(lost, 0u);
+    CHECK(mw.done[0][0] > 1);
+    nvn_track_remove(at, 32 * hp);
+}
+
+/** @brief A store into guest memory that sets no mark, catching the check's fault (as a writer that forgot nvn_wrote). */
+static bool unmarked_write(uint64_t a, uint8_t v)
+{
+    bool faulted = false;
+    rl_fault_catch fc;
+    rl_fault_catch *prev = rl_fault_arm(&fc);
+    if (RL_FAULT_SETJMP(fc.jb) == 0)
+        ((volatile uint8_t *)hos.vm.base)[a] = v;
+    else
+        faulted = true;
+    rl_fault_disarm(prev);
+    return !faulted;
+}
+
+static uint64_t check_count(int i)
+{
+    uint64_t c[3];
+    nvn_track_check_counts(c);
+    return c[i];
+}
+
+/** @brief Three collects: the check resolves a fault two collects after its own. */
+static void check_settle(void)
+{
+    for (int i = 0; i < 3; i++)
+        collect_pages();
+}
+
+TEST(nvn_marks_the_check_finds_a_write_that_sets_no_mark_and_passes_those_that_do)
+{
+    uint64_t at = marks_setup_as(true), hp = hos.vm.host_page;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    uint64_t f0 = marks_faults();
+    CHECK(unmarked_write(at + 2 * hp + 1, 7));
+    CHECK_EQ(marks_faults(), f0 + 1);
+    check_settle();
+    CHECK_EQ(check_count(1), 1u);
+    CHECK_EQ(check_count(0), 1u);
+    /* the observer's fault dirtied the page, so the capture still took it */
+    CHECK(!t_write(at + 3 * hp + 1, 7).faulted);
+    check_settle();
+    CHECK_EQ(check_count(1), 1u);
+    CHECK_EQ(check_count(0), 2u);
+    nvn_track_check_force(-1);
+    nvn_track_remove(at, 32 * hp);
+}
+
+TEST(nvn_marks_the_layers_writers_pass_the_check)
+{
+    nvn_capture_force(1);
+    uint64_t at = marks_setup_as(true), hp = hos.vm.host_page;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    uint8_t *m = hos.vm.base, w[32];
+    memset(w, 0x3c, sizeof w);
+    bool was = nvn_watch_internal(true);
+    nvn_st8(m, at + 1 * hp, 1);
+    nvn_st16(m, at + 2 * hp + 2, 2);
+    nvn_st32(m, at + 3 * hp + 4, 3);
+    nvn_st64(m, at + 4 * hp + 8, 4);
+    memcpy(m + at + 5 * hp, w, sizeof w);
+    nvn_wrote(m, at + 5 * hp, sizeof w);
+    /* replay writes, off (a plain copy) and on (put into the captures, the one writer that sets no mark) */
+    nvn_replay_writes_force(0);
+    nvn_replay_write(NVN_RW_COPY, m, at + 6 * hp, w, sizeof w);
+    nvn_replay_fill32(NVN_RW_FILL, m, at + 7 * hp, 0x01020304u, 16);
+    nvn_replay_writes_force(1);
+    nvn_replay_write(NVN_RW_COPY, m, at + 8 * hp, w, sizeof w);
+    nvn_replay_writes_force(-1);
+    nvn_watch_internal(was);
+    check_settle();
+    CHECK(check_count(0) >= 7u);
+    CHECK_EQ(check_count(1), 0u);
+    nvn_track_check_force(-1);
+    nvn_track_remove(at, 32 * hp);
+    nvn_capture_force(0);
+}

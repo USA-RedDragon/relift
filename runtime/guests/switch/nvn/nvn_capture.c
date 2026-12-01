@@ -668,11 +668,23 @@ void nvn_capture_report(double frames)
     nvn_capture_stats(&late, &bytes, &takes, &ns);
     static uint64_t fl0, ft0;
     uint64_t fl = __atomic_load_n(&C.flushes, __ATOMIC_RELAXED), ft = __atomic_load_n(&C.flush_takes, __ATOMIC_RELAXED);
+    static uint64_t mk0[2], ck0[3];
+    uint64_t mk[2], ck[3];
+    nvn_track_mark_stats(mk);
+    nvn_track_check_counts(ck);
     rl_log(RL_LOG_INFO, "nvn",
            "captures per present: %.1f takes (%.1f of them at a flush, of %.1f flushes), %.1f KiB copied, %.2f ms taking, "
-           "%.1f late page reads",
+           "%.1f late page reads; %.1f pages found written by marks; marks check: %.1f faults checked, %llu unmarked "
+           "writes in all, %llu not noted",
            (double)(takes - takes0) / frames, (double)(ft - ft0) / frames, (double)(fl - fl0) / frames,
-           (double)(bytes - bytes0) / 1024 / frames, (double)(ns - ns0) / 1e6 / frames, (double)(late - late0) / frames);
+           (double)(bytes - bytes0) / 1024 / frames, (double)(ns - ns0) / 1e6 / frames, (double)(late - late0) / frames,
+           (double)(mk[1] - mk0[1]) / frames, (double)(ck[0] - ck0[0]) / frames, (unsigned long long)ck[1],
+           (unsigned long long)ck[2]);
+    mk0[0] = mk[0];
+    mk0[1] = mk[1];
+    ck0[0] = ck[0];
+    ck0[1] = ck[1];
+    ck0[2] = ck[2];
     fl0 = fl;
     ft0 = ft;
     if (nvn_replay_writes_on()) {
