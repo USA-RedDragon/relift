@@ -2649,14 +2649,15 @@ void nvn_draw_cond_report(double frames)
 }
 
 /**
- * @brief RELIFT_NVN_COND_GPU: 1 decides a samples-passed condition on the device, 0 (default) waits, check both. Off
- * by default: on the 3090 it removed the wait but not the time (the next wait takes it) and cost frame time (cgg1).
+ * @brief Whether a samples-passed condition is decided on the device, with no wait (on; with the early hand-off of
+ * recorded work it measured 19.6 ms a frame against 21.6 on Ocarina's house). RELIFT_NVN_COND_GPU=0 waits, for a
+ * measurement; check decides both ways and compares.
  */
 static int cond_gpu_mode(void)
 {
     static int on = -1;
     static int8_t is_ab = -1;
-    return nvn_flag("RELIFT_NVN_COND_GPU", &on, &is_ab);
+    return nvn_flag_on("RELIFT_NVN_COND_GPU", &on, &is_ab);
 }
 
 void nvn_cond_begin(const nvn_gfx *st)

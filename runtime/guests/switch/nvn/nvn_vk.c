@@ -211,6 +211,15 @@ int nvn_flag(const char *name, int *cache, int8_t *is_ab)
     return *is_ab ? __atomic_load_n(&ab.arm, __ATOMIC_RELAXED) : *cache;
 }
 
+int nvn_flag_on(const char *name, int *cache, int8_t *is_ab)
+{
+    if (__builtin_expect(*cache < 0, 0)) {
+        const char *v = getenv(name);
+        *cache = !v || !*v ? 1 : !strcmp(v, "0") ? 0 : !strcmp(v, "check") ? 2 : 1;
+    }
+    return nvn_flag(name, cache, is_ab);
+}
+
 /** @brief Ends present n's sample for the arm it ran with, and flips the arm every ab.every presents. */
 /** @brief Program keys at draws by kind (nvn_set_key_count), and their counts at the last per-present line. */
 static uint64_t set_key_counts[3], set_key_last[3];
@@ -4138,7 +4147,7 @@ static int8_t pool_dev_ab = -1;
 
 bool nvn_vk_spec_key_on(void) { return nvn_flag("RELIFT_NVN_SPEC_KEY", &spec_key_flag, &spec_key_ab); }
 
-bool nvn_vk_pool_tex_device_on(void) { return nvn_flag("RELIFT_NVN_POOL_TEX_DEVICE", &pool_dev_flag, &pool_dev_ab); }
+bool nvn_vk_pool_tex_device_on(void) { return nvn_flag_on("RELIFT_NVN_POOL_TEX_DEVICE", &pool_dev_flag, &pool_dev_ab); }
 
 bool nvn_vk_spec_code_on(void) { return nvn_flag("RELIFT_NVN_SPEC_CODE", &spec_code_flag, &spec_code_ab); }
 
@@ -7454,12 +7463,12 @@ bool nvn_vk_store_plain(replay *r, vimg *v)
 
 void nvn_vk_image_drop(vimg *v) { image_free(v); }
 
-/** @brief RELIFT_NVN_GPU_REFILL=1: see nvn_vk_refresh. */
+/** @brief On unless RELIFT_NVN_GPU_REFILL=0 (a measurement): see nvn_vk_refresh. */
 static bool gpu_refill_on(void)
 {
     static int on = -1;
     static int8_t is_ab = -1;
-    return nvn_flag("RELIFT_NVN_GPU_REFILL", &on, &is_ab);
+    return nvn_flag_on("RELIFT_NVN_GPU_REFILL", &on, &is_ab);
 }
 
 bool nvn_vk_bytes_changed(vimg *v, const uint8_t *bytes)
@@ -7520,7 +7529,7 @@ bool nvn_vk_refresh(replay *r, vimg *v)
     if (v->d.target != NVN_TARGET_BUFFER && (v->written || v->hash_frame == g.presents + 1))
         return true;
     /* A buffer texture in an imported, unmirrored pool is copied from the pool on the device, after the batches before
-     * it in queue order: with RELIFT_NVN_POOL_TEX_DEVICE nothing waits and nothing is checked. Others are read through
+     * it in queue order: nothing waits and nothing is checked (RELIFT_NVN_POOL_TEX_DEVICE=0 waits, for a measurement). Others are read through
      * the upload arena: with RELIFT_NVN_SPEC_KEY without waiting, checked before the submit (spec_check). */
     uint64_t spec_seq = 0;
     if (v->d.target == NVN_TARGET_BUFFER) {
@@ -7546,7 +7555,7 @@ bool nvn_vk_refresh(replay *r, vimg *v)
      * the GPU's to hand on (the reference recompiler's rule; design only). */
     static int after_on = -1;
     static int8_t after_ab = -1;
-    if (v->d.target != NVN_TARGET_BUFFER && nvn_flag("RELIFT_NVN_TEX_GPU_AFTER", &after_on, &after_ab) &&
+    if (v->d.target != NVN_TARGET_BUFFER && nvn_flag_on("RELIFT_NVN_TEX_GPU_AFTER", &after_on, &after_ab) &&
         nvn_vk_unsettled(v->storage, v->d.size) && !nvn_mirror_guest(v->storage, v->d.size) && gpu_moves() && v->watch.on &&
         !nvn_watch_cpu_changed(&v->watch) && nvn_untile_can_upload(v)) {
         __atomic_fetch_add(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);
@@ -7581,7 +7590,7 @@ bool nvn_vk_refresh(replay *r, vimg *v)
                   v->watch.addr + v->watch.size >= (end + hp - 1) / hp * hp;
     if (v->watch.on && !nvn_watch_changed(&v->watch) && (covers || edge_hash(r, v) == v->edge_hash))
         return true;
-    /* RELIFT_NVN_GPU_REFILL=1: storage that only GPU batches wrote since the watch began (placed pools stamp their
+    /* Storage that only GPU batches wrote since the watch began (placed pools stamp their
      * watches when a batch that wrote them finishes) is refilled by a move on the GPU without hashing its bytes on
      * the CPU; the kept hash is unknown after it, so the next CPU change refills too. */
     if (gpu_refill_on() && covers && gpu_moves() && !nvn_watch_cpu_changed(&v->watch) && nvn_untile_can_upload(v)) {

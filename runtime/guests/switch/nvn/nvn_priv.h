@@ -675,6 +675,8 @@ void nvn_texset_touch(void);
  * *cache; or, when RELIFT_NVN_AB names it, the A/B arm of the present being replayed. *is_ab starts at -1.
  */
 int nvn_flag(const char *name, int *cache, int8_t *is_ab);
+/** @brief nvn_flag for what is on unless the variable is 0 (a measurement of the path without it). */
+int nvn_flag_on(const char *name, int *cache, int8_t *is_ab);
 /** @brief Things the running A/B's setting did (nvn_vk.c). */
 extern uint64_t nvn_ab_engaged;
 /** @brief Ends present n's A/B sample and flips the arm every N presents (RELIFT_NVN_AB). */

@@ -427,7 +427,8 @@ static bool deferrable(replay *r)
 }
 
 /**
- * @brief RELIFT_NVN_COUNTER_NO_BARRIER=1: a counter reset or report records only its timestamp, not the full barrier
+ * @brief A counter reset or report records only its timestamp, not the full barrier (RELIFT_NVN_COUNTER_NO_BARRIER=0
+ * records the barrier, for a measurement)
  * before it. The counts are the same (queries end where they ended; the completion adds them in stream order); the
  * timestamp at the bottom of the pipe still comes after the work before it. Saves a GPU drain per counter event
  * (Ocarina's house: 640 a present).
@@ -436,7 +437,7 @@ static bool counter_no_barrier(void)
 {
     static int on = -1;
     static int8_t is_ab = -1;
-    return nvn_flag("RELIFT_NVN_COUNTER_NO_BARRIER", &on, &is_ab);
+    return nvn_flag_on("RELIFT_NVN_COUNTER_NO_BARRIER", &on, &is_ab);
 }
 
 /** @brief Records event e at this place in the stream, with a timestamp query of its index. */
