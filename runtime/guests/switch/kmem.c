@@ -41,6 +41,34 @@ static uint32_t attr_of(const rl_vm_block *b) { return (uint32_t)(b->tag >> 32);
 static bool aligned(uint64_t v) { return (v & (HOS_PAGE - 1)) == 0; }
 static uint64_t align_up(uint64_t v, uint64_t a) { return (v + a - 1) & ~(a - 1); }
 
+static bool counts_as_used(uint32_t s)
+{
+    return s == MS_HEAP || s == MS_NORMAL || s == MS_CODE_STATIC || s == MS_CODE_MUTABLE || s == MS_THREAD_LOCAL;
+}
+
+/** @brief Bytes of [addr, addr + size) in a state UsedMemorySize counts. */
+static uint64_t used_in(uint64_t addr, uint64_t size)
+{
+    uint64_t used = 0, end = addr + size;
+    for (uint64_t a = addr; a < end && a < hos.vm.size;) {
+        rl_vm_block b = rl_vm_query(&hos.vm, a);
+        uint64_t hi = b.addr + b.size < end ? b.addr + b.size : end;
+        if (counts_as_used(state_of(&b)))
+            used += hi - a;
+        a = hi;
+    }
+    return used;
+}
+
+/** @brief rl_vm_set on the guest space that keeps hos.used_bytes, so GetInfo's used memory needs no walk of the map. */
+static int vm_set(uint64_t addr, uint64_t size, uint32_t perm, uint64_t tag, int content)
+{
+    uint64_t before = used_in(addr, size);
+    int r = rl_vm_set(&hos.vm, addr, size, perm, tag, content);
+    hos.used_bytes = hos.used_bytes - before + used_in(addr, size);
+    return r;
+}
+
 static bool inside(uint64_t addr, uint64_t size, uint64_t start, uint64_t end)
 {
     return addr >= start && addr + size <= end && addr + size > addr;
@@ -247,7 +275,7 @@ rl_result rl_hos_map_segment(uint64_t addr, uint64_t size, uint32_t perm, uint32
         rc = KR_INVALID_ADDRESS;
     else if (!is_free(addr, size))
         rc = KR_INVALID_MEM_STATE;
-    else if (rl_vm_set(&hos.vm, addr, size, hos_vm_perm(perm), tag_of(state, 0), RL_VM_FRESH))
+    else if (vm_set(addr, size, hos_vm_perm(perm), tag_of(state, 0), RL_VM_FRESH))
         rc = KR_OUT_OF_MEMORY;
     hos_unlock();
     return rc;
@@ -261,7 +289,7 @@ rl_result rl_hos_reserve_at(uint64_t addr, uint64_t size)
         rc = KR_INVALID_ADDRESS;
     else if (!is_free(addr, size))
         rc = KR_INVALID_MEM_STATE;
-    else if (rl_vm_set(&hos.vm, addr, size, RL_VM_NONE, tag_of(MS_INACCESSIBLE, 0), RL_VM_DISCARD))
+    else if (vm_set(addr, size, RL_VM_NONE, tag_of(MS_INACCESSIBLE, 0), RL_VM_DISCARD))
         rc = KR_OUT_OF_MEMORY;
     hos_unlock();
     return rc;
@@ -293,7 +321,7 @@ rl_result rl_hos_reserve(uint64_t size, uint64_t align, uint64_t *addr)
 int rl_hos_reserved_set(uint64_t addr, uint64_t size, uint32_t perm, int content)
 {
     hos_lock();
-    int r = rl_vm_set(&hos.vm, addr, size, perm, tag_of(perm ? MS_NORMAL : MS_INACCESSIBLE, 0), content);
+    int r = vm_set(addr, size, perm, tag_of(perm ? MS_NORMAL : MS_INACCESSIBLE, 0), content);
     hos_unlock();
     return r;
 }
@@ -306,7 +334,7 @@ rl_result rl_hos_map_main_stack(uint64_t size, uint64_t *top)
     uint64_t a = find_free_top(hos.lay.stack_start, hos.lay.stack_end, size);
     if (!a || !size)
         rc = KR_OUT_OF_MEMORY;
-    else if (rl_vm_set(&hos.vm, a, size, RL_VM_RW, tag_of(MS_STACK, 0), RL_VM_FRESH))
+    else if (vm_set(a, size, RL_VM_RW, tag_of(MS_STACK, 0), RL_VM_FRESH))
         rc = KR_OUT_OF_MEMORY;
     else {
         hos.stack_bytes += size;
@@ -329,7 +357,7 @@ uint64_t hos_tls_alloc(void)
     if (hos.tls_page_count >= HOS_TLS_PAGES)
         return 0;
     uint64_t a = find_free_top(hos.lay.tlsio_start, hos.lay.tlsio_end, HOS_PAGE);
-    if (!a || rl_vm_set(&hos.vm, a, HOS_PAGE, RL_VM_RW, tag_of(MS_THREAD_LOCAL, 0), RL_VM_FRESH))
+    if (!a || vm_set(a, HOS_PAGE, RL_VM_RW, tag_of(MS_THREAD_LOCAL, 0), RL_VM_FRESH))
         return 0;
     hos.tls_pages[hos.tls_page_count] = a;
     hos.tls_used[hos.tls_page_count] = 1;
@@ -344,18 +372,11 @@ void hos_tls_free(uint64_t slot)
             hos.tls_used[p] &= (uint8_t) ~(1u << ((slot - hos.tls_pages[p]) / 0x200u));
 }
 
-uint64_t hos_used_memory(void)
+uint64_t hos_used_memory(void) { return hos.stack_bytes + hos.used_bytes; }
+
+uint64_t hos_used_memory_walk(void)
 {
-    uint64_t used = hos.stack_bytes;
-    uint64_t a = 0;
-    while (a < hos.vm.size) {
-        rl_vm_block b = rl_vm_query(&hos.vm, a);
-        uint32_t s = state_of(&b);
-        if (s == MS_HEAP || s == MS_NORMAL || s == MS_CODE_STATIC || s == MS_CODE_MUTABLE || s == MS_THREAD_LOCAL)
-            used += b.size;
-        a = b.addr + b.size;
-    }
-    return used;
+    return hos.stack_bytes + used_in(0, hos.vm.size);
 }
 
 rl_result hos_set_heap_size(uint64_t size, uint64_t *out)
@@ -370,12 +391,12 @@ rl_result hos_set_heap_size(uint64_t size, uint64_t *out)
     } else if (size > cur) {
         if (!is_free(start + cur, size - cur))
             rc = KR_INVALID_MEM_STATE;
-        else if (rl_vm_set(&hos.vm, start + cur, size - cur, RL_VM_RW, tag_of(MS_HEAP, 0), RL_VM_FRESH))
+        else if (vm_set(start + cur, size - cur, RL_VM_RW, tag_of(MS_HEAP, 0), RL_VM_FRESH))
             rc = KR_OUT_OF_MEMORY;
     } else if (size < cur) {
         if (!check(start + size, cur - size, 0xFFFFFFFFu, MS_HEAP, 0xFFFFFFFFu, HOS_PERM_RW, 0xFF, 0, NULL))
             rc = KR_INVALID_MEM_STATE;
-        else if (rl_vm_set(&hos.vm, start + size, cur - size, RL_VM_NONE, 0, RL_VM_DISCARD))
+        else if (vm_set(start + size, cur - size, RL_VM_NONE, 0, RL_VM_DISCARD))
             rc = KR_OUT_OF_MEMORY;
     }
     if (rc == KR_SUCCESS) {
@@ -403,7 +424,7 @@ rl_result hos_set_memory_permission(uint64_t addr, uint64_t size, uint32_t perm)
         !check(addr, size, MS_PERMISSION_CHANGE_ALLOWED, MS_PERMISSION_CHANGE_ALLOWED, 0, 0,
                0xFFu & ~(uint32_t)(MA_IPC_MAPPED | MA_DEVICE_MAPPED), 0, &b))
         rc = KR_INVALID_MEM_STATE;
-    else if (hos_vm_perm(perm) != b.perm && rl_vm_set(&hos.vm, addr, size, hos_vm_perm(perm), b.tag, RL_VM_KEEP))
+    else if (hos_vm_perm(perm) != b.perm && vm_set(addr, size, hos_vm_perm(perm), b.tag, RL_VM_KEEP))
         rc = KR_OUT_OF_MEMORY;
     hos_unlock();
     return rc;
@@ -430,7 +451,7 @@ rl_result hos_set_memory_attribute(uint64_t addr, uint64_t size, uint32_t mask, 
         rc = KR_INVALID_MEM_STATE;
     else {
         uint32_t attr = (attr_of(&b) & ~mask) | (mask & value);
-        if (rl_vm_set(&hos.vm, addr, size, b.perm, tag_of(state_of(&b), attr), RL_VM_KEEP))
+        if (vm_set(addr, size, b.perm, tag_of(state_of(&b), attr), RL_VM_KEEP))
             rc = KR_OUT_OF_MEMORY;
     }
     hos_unlock();
@@ -459,7 +480,7 @@ rl_result hos_set_gpu_memory_attribute(uint64_t addr, uint64_t size, uint32_t ma
         rc = KR_INVALID_MEM_STATE;
     else {
         uint32_t attr = (attr_of(&b) & ~mask) | (mask & value);
-        if (rl_vm_set(&hos.vm, addr, size, b.perm, tag_of(state_of(&b), attr), RL_VM_KEEP))
+        if (vm_set(addr, size, b.perm, tag_of(state_of(&b), attr), RL_VM_KEEP))
             rc = KR_OUT_OF_MEMORY;
     }
     hos_unlock();
@@ -512,11 +533,11 @@ rl_result hos_map_memory(uint64_t dst, uint64_t src, uint64_t size)
                0xFFu & ~(uint32_t)(MA_IPC_MAPPED | MA_DEVICE_MAPPED), 0, &b) ||
         !is_free(dst, size)) {
         rc = KR_INVALID_MEM_STATE;
-    } else if (rl_vm_set(&hos.vm, dst, size, RL_VM_RW, tag_of(MS_STACK, 0), RL_VM_FRESH)) {
+    } else if (vm_set(dst, size, RL_VM_RW, tag_of(MS_STACK, 0), RL_VM_FRESH)) {
         rc = KR_OUT_OF_MEMORY;
     } else {
         rl_vm_kernel_copy(&hos.vm, dst, src, size);
-        if (rl_vm_set(&hos.vm, src, size, RL_VM_NONE, tag_of(state_of(&b), MA_BORROWED), RL_VM_KEEP))
+        if (vm_set(src, size, RL_VM_NONE, tag_of(state_of(&b), MA_BORROWED), RL_VM_KEEP))
             rc = KR_OUT_OF_MEMORY;
     }
     hos_unlock();
@@ -533,11 +554,11 @@ rl_result hos_unmap_memory(uint64_t dst, uint64_t src, uint64_t size)
     if (!check(src, size, MS_MAP_ALLOWED, MS_MAP_ALLOWED, 0xFFFFFFFFu, HOS_PERM_NONE, 0xFF, MA_BORROWED, &b) ||
         !check(dst, size, 0xFFFFFFFFu, MS_STACK, 0, 0, 0xFFu & ~(uint32_t)(MA_IPC_MAPPED | MA_DEVICE_MAPPED), 0, NULL)) {
         rc = KR_INVALID_MEM_STATE;
-    } else if (rl_vm_set(&hos.vm, src, size, RL_VM_RW, tag_of(state_of(&b), 0), RL_VM_KEEP)) {
+    } else if (vm_set(src, size, RL_VM_RW, tag_of(state_of(&b), 0), RL_VM_KEEP)) {
         rc = KR_OUT_OF_MEMORY;
     } else {
         rl_vm_kernel_copy(&hos.vm, src, dst, size);
-        if (rl_vm_set(&hos.vm, dst, size, RL_VM_NONE, 0, RL_VM_DISCARD))
+        if (vm_set(dst, size, RL_VM_NONE, 0, RL_VM_DISCARD))
             rc = KR_OUT_OF_MEMORY;
     }
     hos_unlock();
@@ -569,7 +590,7 @@ rl_result hos_map_physical_memory(uint64_t addr, uint64_t size)
     for (uint64_t at = addr; rc == KR_SUCCESS && at < addr + size;) {
         rl_vm_block b = rl_vm_query(&hos.vm, at);
         uint64_t end = b.addr + b.size < addr + size ? b.addr + b.size : addr + size;
-        if (state_of(&b) == MS_FREE && rl_vm_set(&hos.vm, at, end - at, RL_VM_RW, tag_of(MS_HEAP, 0), RL_VM_FRESH))
+        if (state_of(&b) == MS_FREE && vm_set(at, end - at, RL_VM_RW, tag_of(MS_HEAP, 0), RL_VM_FRESH))
             rc = KR_OUT_OF_MEMORY;
         at = end;
     }
@@ -594,7 +615,7 @@ rl_result hos_unmap_physical_memory(uint64_t addr, uint64_t size)
     for (uint64_t at = addr; rc == KR_SUCCESS && at < addr + size;) {
         rl_vm_block b = rl_vm_query(&hos.vm, at);
         uint64_t end = b.addr + b.size < addr + size ? b.addr + b.size : addr + size;
-        if (state_of(&b) == MS_HEAP && rl_vm_set(&hos.vm, at, end - at, RL_VM_NONE, 0, RL_VM_DISCARD))
+        if (state_of(&b) == MS_HEAP && vm_set(at, end - at, RL_VM_NONE, 0, RL_VM_DISCARD))
             rc = KR_OUT_OF_MEMORY;
         at = end;
     }
@@ -766,10 +787,10 @@ static rl_result shmem_map(hos_shmem *s, uint64_t addr, uint64_t size, uint32_t 
     if (rl_vm_map_shm(&hos.vm, lo, hi - lo, &s->shm))
         return KR_OUT_OF_MEMORY;
     uint64_t pad = tag_of(MS_HOST_RESERVED, 0);
-    if ((lo < addr && rl_vm_set(&hos.vm, lo, addr - lo, RL_VM_NONE, pad, RL_VM_KEEP)) ||
-        (hi > addr + size && rl_vm_set(&hos.vm, addr + size, hi - addr - size, RL_VM_NONE, pad, RL_VM_KEEP)) ||
-        rl_vm_set(&hos.vm, addr, size, hos_vm_perm(perm), tag_of(MS_SHARED_MEMORY, 0), RL_VM_KEEP)) {
-        rl_vm_set(&hos.vm, lo, hi - lo, RL_VM_NONE, 0, RL_VM_DISCARD);
+    if ((lo < addr && vm_set(lo, addr - lo, RL_VM_NONE, pad, RL_VM_KEEP)) ||
+        (hi > addr + size && vm_set(addr + size, hi - addr - size, RL_VM_NONE, pad, RL_VM_KEEP)) ||
+        vm_set(addr, size, hos_vm_perm(perm), tag_of(MS_SHARED_MEMORY, 0), RL_VM_KEEP)) {
+        vm_set(lo, hi - lo, RL_VM_NONE, 0, RL_VM_DISCARD);
         return KR_OUT_OF_MEMORY;
     }
     return KR_SUCCESS;
@@ -836,7 +857,7 @@ rl_result hos_unmap_shared_memory(uint32_t h, uint64_t addr, uint64_t size)
         rc = KR_INVALID_MEM_STATE;
     else {
         s->views[slot] = 0;
-        if (rl_vm_set(&hos.vm, lo, hi - lo, RL_VM_NONE, 0, RL_VM_DISCARD))
+        if (vm_set(lo, hi - lo, RL_VM_NONE, 0, RL_VM_DISCARD))
             rc = KR_OUT_OF_MEMORY;
     }
     hos_unlock();
@@ -851,7 +872,7 @@ static void tmem_destroy(hos_kobj *o)
     rl_vm_block b;
     hos_lock();
     if (check(t->addr, t->size, MS_TRANSFER_MEMORY_ALLOWED, MS_TRANSFER_MEMORY_ALLOWED, 0, 0, 0xFF, MA_BORROWED, &b))
-        rl_vm_set(&hos.vm, t->addr, t->size, RL_VM_RW, tag_of(state_of(&b), 0), RL_VM_KEEP);
+        vm_set(t->addr, t->size, RL_VM_RW, tag_of(state_of(&b), 0), RL_VM_KEEP);
     hos_unlock();
     free(t);
 }
@@ -878,7 +899,7 @@ rl_result hos_create_transfer_memory(uint32_t *out, uint64_t addr, uint64_t size
     hos_lock();
     if (!check(addr, size, MS_TRANSFER_MEMORY_ALLOWED, MS_TRANSFER_MEMORY_ALLOWED, 0xFFFFFFFFu, HOS_PERM_RW, 0xFF, 0, &b))
         rc = KR_INVALID_MEM_STATE;
-    else if (rl_vm_set(&hos.vm, addr, size, hos_vm_perm(perm), tag_of(state_of(&b), MA_BORROWED), RL_VM_KEEP))
+    else if (vm_set(addr, size, hos_vm_perm(perm), tag_of(state_of(&b), MA_BORROWED), RL_VM_KEEP))
         rc = KR_OUT_OF_MEMORY;
     else
         rc = hos_handle_add(&t->obj, out);
