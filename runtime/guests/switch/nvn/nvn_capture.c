@@ -541,8 +541,10 @@ static bool patch_captures(uint64_t k, uint64_t a, const uint8_t *src, uint64_t 
 void nvn_replay_writev_at(nvn_rw_site site, uint64_t take, uint8_t *mem, const nvn_rw_seg *segs, uint32_t nsegs)
 {
     if (!nvn_replay_writes_on() || mem != hos.vm.base) {
-        for (uint32_t i = 0; i < nsegs; i++)
+        for (uint32_t i = 0; i < nsegs; i++) {
             memmove(mem + segs[i].addr, segs[i].src, segs[i].n);
+            nvn_wrote(mem, segs[i].addr, segs[i].n);
+        }
         return;
     }
     uint64_t page = hos.vm.host_page ? hos.vm.host_page : 4096;
@@ -554,6 +556,7 @@ void nvn_replay_writev_at(nvn_rw_site site, uint64_t take, uint8_t *mem, const n
     if (!tracked) {
         for (uint32_t i = 0; i < nsegs; i++) {
             memmove(mem + segs[i].addr, segs[i].src, segs[i].n);
+            nvn_wrote(mem, segs[i].addr, segs[i].n);
             __atomic_add_fetch(&RW.fast_bytes, segs[i].n, __ATOMIC_RELAXED);
         }
         __atomic_add_fetch(&RW.fast, 1, __ATOMIC_RELAXED);
@@ -594,6 +597,7 @@ void nvn_replay_write(nvn_rw_site site, uint8_t *mem, uint64_t addr, const void 
         return;
     if (!nvn_replay_writes_on() || mem != hos.vm.base) {
         memmove(mem + addr, src, n);
+        nvn_wrote(mem, addr, n);
         return;
     }
     /* A source in guest memory (a CPU copy) is read first, so a write over it reads what it was, as memmove does. */

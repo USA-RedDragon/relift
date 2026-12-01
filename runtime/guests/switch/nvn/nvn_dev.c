@@ -869,6 +869,7 @@ static int check_settings(rl_ctx *c, uint8_t *mem)
         uint64_t sp = c->sp, found = 0;
         c->sp = (sp - len) & ~15ull;
         memcpy(mem + c->sp, key, len);
+        nvn_wrote(mem, c->sp, len);
         uint64_t arg = c->sp;
         int rc = nvn_guest_call(c, mem, hook, &arg, 1, &found);
         c->sp = sp;
@@ -898,19 +899,20 @@ int nvn_device_fields(rl_ctx *c, uint8_t *mem, uint64_t dev)
     if (!gpu)
         return rl_guest_fatal(c, "nvn", "the GPU is not open");
     if (g_layout->flags != RL_NVN_NONE)
-        rl_st32(mem, dev + g_layout->flags, d->flags);
+        nvn_st32(mem, dev + g_layout->flags, d->flags);
     if (g_layout->gpu_device != RL_NVN_NONE)
-        rl_st64(mem, dev + g_layout->gpu_device, gpu);
+        nvn_st64(mem, dev + g_layout->gpu_device, gpu);
     for (uint32_t i = 0; i < g_layout->nfields; i++) {
         const struct rl_nvn_field *f = &g_layout->fields[i];
         if (f->info < 0) {
             memcpy(mem + dev + f->off, f->bytes, f->len);
+            nvn_wrote(mem, dev + f->off, f->len);
             continue;
         }
         uint32_t v = 0;
         if ((rc = nvn_gpu_info_u32(c, mem, f->info, &v)) != RL_OK)
             return rc;
-        rl_st32(mem, dev + f->off, v);
+        nvn_st32(mem, dev + f->off, v);
     }
     d->fields = true;
     return RL_OK;
@@ -1003,7 +1005,7 @@ uint64_t nvnh_nvnDeviceGetInteger(rl_ctx *c, uint8_t *mem)
     int rc = device_integer(c, mem, (uint32_t)c->x[1], &v);
     if (rc != RL_OK)
         return (uint64_t)rc;
-    rl_st32(mem, dst, (uint32_t)v);
+    nvn_st32(mem, dst, (uint32_t)v);
     return nvn_ret(c);
 }
 
@@ -1822,9 +1824,9 @@ bool nvn_pool_make(uint64_t pool, uint64_t memory, uint64_t size, uint32_t flags
  */
 static void pool_ranges(uint8_t *mem, uint64_t pool, uint64_t gpu)
 {
-    rl_st64(mem, pool + g_layout->pool_gpu, gpu);
+    nvn_st64(mem, pool + g_layout->pool_gpu, gpu);
     for (uint32_t i = 0; i < g_layout->npool_ranges; i++)
-        rl_st64(mem, pool + g_layout->pool_ranges[i], gpu);
+        nvn_st64(mem, pool + g_layout->pool_ranges[i], gpu);
 }
 
 /**
@@ -1852,14 +1854,15 @@ static int pool_fields(rl_ctx *c, uint8_t *mem, uint64_t pool, uint64_t builder)
         if (f[i].info >= 0)
             return rl_guest_fatal(c, "nvn", "the driver's pool field 0x%x comes from the GPU information", f[i].off);
         memcpy(mem + pool + f[i].off, f[i].bytes, f[i].len);
+        nvn_wrote(mem, pool + f[i].off, f[i].len);
     }
-    rl_st64(mem, pool + l->pool_device, dev);
-    rl_st32(mem, pool + l->pool_flags, p->flags);
+    nvn_st64(mem, pool + l->pool_device, dev);
+    nvn_st32(mem, pool + l->pool_flags, p->flags);
     pool_ranges(mem, pool, pool_gpu(p));
     for (uint32_t i = 0; i < l->npool_mappings; i++)
-        rl_st64(mem, pool + l->pool_mappings[i], pool);
-    rl_st64(mem, pool + l->pool_memory, p->memory);
-    rl_st64(mem, pool + l->pool_size, p->size);
+        nvn_st64(mem, pool + l->pool_mappings[i], pool);
+    nvn_st64(mem, pool + l->pool_memory, p->memory);
+    nvn_st64(mem, pool + l->pool_size, p->size);
     return RL_OK;
 }
 
@@ -1891,7 +1894,7 @@ uint64_t nvnh_NvRmMemHandleAllocNativeImage(rl_ctx *c, uint8_t *mem)
                                         out ? "more than 64 native images are open" : "no place for the handle");
     g_native_image[slot].used = true;
     g_native_image[slot].image = image;
-    rl_st32(mem, out, NATIVE_HANDLE_BASE + slot);
+    nvn_st32(mem, out, NATIVE_HANDLE_BASE + slot);
     trace("NvRmMemHandleAllocNativeImage(native image %u) = handle 0x%x", image, NATIVE_HANDLE_BASE + slot);
     c->x[0] = 0;
     return nvn_ret(c);

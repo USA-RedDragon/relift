@@ -50,7 +50,7 @@ static void put_word(replay *r, uint64_t at, uint32_t v)
         nvn_replay_write(NVN_RW_XFB, r->mem, at, b, sizeof b);
         return;
     }
-    rl_st32(r->mem, at, v);
+    nvn_st32(r->mem, at, v);
 }
 
 /** @brief Whether the queue's counter buffer exists (made the first time a capture begins). */
@@ -337,15 +337,18 @@ int nvn_xfb_draw_finish(replay *r, const nvn_xfb_draw *x)
     if (rc != RL_OK)
         return rc;
     uint8_t *dst[NVN_XFB_BUFFERS] = { NULL };
-    uint32_t count[NVN_XFB_BUFFERS];
+    uint32_t count[NVN_XFB_BUFFERS], before[NVN_XFB_BUFFERS];
     for (uint32_t i = 0; i < NVN_XFB_BUFFERS; i++) {
-        count[i] = rl_ld32(st->xfb.counters.map, 4u * i);
+        count[i] = before[i] = rl_ld32(st->xfb.counters.map, 4u * i);
         if (x->mem->xfb_mask & 1u << i)
             dst[i] = r->mem + nvn_gpu_guest(st->xfb.addr[i]);
     }
-    if (!nvn_replay_writes_on())
+    if (!nvn_replay_writes_on()) {
         nvn_xfb_pack(x->mem, st->xfb.scratch.map, x->slots, dst, st->xfb.size, count);
-    else if (!pack_tracked(r, x, count))
+        for (uint32_t i = 0; i < NVN_XFB_BUFFERS; i++)
+            if (dst[i] && count[i] > before[i])
+                nvn_wrote(r->mem, nvn_gpu_guest(st->xfb.addr[i]) + before[i], count[i] - before[i]);
+    } else if (!pack_tracked(r, x, count))
         return nvn_vk_stop(r, "no memory to write a draw's transform feedback records");
     for (uint32_t i = 0; i < NVN_XFB_BUFFERS; i++)
         rl_st32(st->xfb.counters.map, 4u * i, count[i]);

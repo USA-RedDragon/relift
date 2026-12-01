@@ -113,7 +113,7 @@ uint64_t nvnh_nvnWindowAcquireTexture(rl_ctx *c, uint8_t *mem)
     acquire_wait(w->active);
     nvn_evlog("AcquireTexture returned", c->x[1]);
     nvn_sync_signal(c->x[1]);
-    rl_st32(mem, c->x[2], w->next);
+    nvn_st32(mem, c->x[2], w->next);
     w->acquired = (int32_t)w->next;
     w->next = (w->next + 1) % w->active;
     c->x[0] = ACQUIRE_SUCCESS;
@@ -132,7 +132,7 @@ uint64_t nvnh_nvnQueueAcquireTexture(rl_ctx *c, uint8_t *mem)
     if (!w)
         return RL_PENDING;
     acquire_wait(w->active);
-    rl_st32(mem, c->x[2], w->next);
+    nvn_st32(mem, c->x[2], w->next);
     w->acquired = (int32_t)w->next;
     w->next = (w->next + 1) % w->active;
     c->x[0] = ACQUIRE_SUCCESS;
@@ -234,6 +234,7 @@ uint64_t nvnh_nvnWindowGetCrop(rl_ctx *c, uint8_t *mem)
     if (!w)
         return RL_PENDING;
     memcpy(mem + c->x[1], w->crop, sizeof w->crop);
+    nvn_wrote(mem, c->x[1], sizeof w->crop);
     return nvn_ret(c);
 }
 

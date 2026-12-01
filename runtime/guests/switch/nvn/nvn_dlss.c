@@ -35,7 +35,8 @@ uint64_t nvnh_nvnDlssNetworkBuilderSetTextureIDs(rl_ctx *c, uint8_t *mem)
 {
     uint64_t builder = c->x[0];
     memmove(mem + builder + 0x38, mem + c->x[2], DLSS_TEXTURE_IDS);
-    rl_st64(mem, builder + 8, c->x[1]);
+    nvn_wrote(mem, builder + 0x38, DLSS_TEXTURE_IDS);
+    nvn_st64(mem, builder + 8, c->x[1]);
     return nvn_ret(c);
 }
 
@@ -43,6 +44,7 @@ uint64_t nvnh_nvnDlssNetworkBuilderSetTextureIDs(rl_ctx *c, uint8_t *mem)
 uint64_t nvnh_nvnDlssNetworkBuilderGetTextureIDs(rl_ctx *c, uint8_t *mem)
 {
     memmove(mem + c->x[1], mem + c->x[0] + 0x38, DLSS_TEXTURE_IDS);
+    nvn_wrote(mem, c->x[1], DLSS_TEXTURE_IDS);
     return nvn_ret(c);
 }
 
@@ -130,8 +132,8 @@ static uint64_t callback_18(rl_ctx *c, uint8_t *mem)
         g_kernels[i].image = c->x[2];
         g_nkernels++;
     }
-    rl_st64(mem, c->x[3], KERNEL_TAG | i);
-    rl_st64(mem, c->x[4], KERNEL_TAG | i);
+    nvn_st64(mem, c->x[3], KERNEL_TAG | i);
+    nvn_st64(mem, c->x[4], KERNEL_TAG | i);
     if (rl_cfg()->trace_os)
         rl_log(RL_LOG_INFO, "nvn", "DLSS library loads kernel %u %s (image 0x%llx): translation %s", i, name,
                (unsigned long long)c->x[2], g_kernels[i].key);
@@ -188,8 +190,8 @@ static uint64_t take_from(uint8_t *mem, uint64_t alloc, uint64_t n, uint64_t ali
     uint64_t at = (cur + align - 1) & ~(align - 1), need = at - cur + n;
     if (need > left)
         return 0;
-    rl_st64(mem, alloc + 0x20, cur + need);
-    rl_st64(mem, alloc + 0x28, left - need);
+    nvn_st64(mem, alloc + 0x20, cur + need);
+    nvn_st64(mem, alloc + 0x28, left - need);
     return at;
 }
 
@@ -213,10 +215,11 @@ static uint64_t device_arena(uint8_t *mem, uint64_t device)
         return 0;
     uint64_t st = at + DEVICE_ARENA;
     memset(mem + st, 0, 0x60);
-    rl_st64(mem, st + 0x18, device);
-    rl_st64(mem, st + 0x20, at);
-    rl_st64(mem, st + 0x28, DEVICE_ARENA);
-    rl_st64(mem, st + 0x30, DEVICE_ARENA);
+    nvn_wrote(mem, st, 0x60);
+    nvn_st64(mem, st + 0x18, device);
+    nvn_st64(mem, st + 0x20, at);
+    nvn_st64(mem, st + 0x28, DEVICE_ARENA);
+    nvn_st64(mem, st + 0x30, DEVICE_ARENA);
     arena = at;
     return st;
 }
@@ -235,6 +238,7 @@ static int make_pool(rl_ctx *c, uint8_t *mem, uint64_t pool, uint64_t device, ui
     uint64_t sp = c->sp, b = (sp - 0x100) & ~15ull;
     c->sp = b;
     memset(mem + b, 0, 0x100);
+    nvn_wrote(mem, b, 0x100);
     int rc = proc(c, mem, "nvnMemoryPoolBuilderSetDefaults", NULL, 1, b);
     if (rc == RL_OK)
         rc = proc(c, mem, "nvnMemoryPoolBuilderSetDevice", NULL, 2, b, device);
@@ -283,9 +287,11 @@ static uint64_t callback_4(rl_ctx *c, uint8_t *mem)
     if (!obj)
         return (uint64_t)rl_guest_fatal(c, "nvn", "the console DLSS network's storage is full (texture object)");
     memset(mem + obj, 0, 0x1c8);
+    nvn_wrote(mem, obj, 0x1c8);
     uint64_t sp = c->sp, b = (sp - 0x100) & ~15ull, size = 0;
     c->sp = b;
     memset(mem + b, 0, 0x100);
+    nvn_wrote(mem, b, 0x100);
     int rc = proc(c, mem, "nvnTextureBuilderSetDefaults", NULL, 1, b);
     if (rc == RL_OK)
         rc = proc(c, mem, "nvnTextureBuilderSetDevice", NULL, 2, b, device);
@@ -314,11 +320,11 @@ static uint64_t callback_4(rl_ctx *c, uint8_t *mem)
     c->sp = sp;
     if (rc != RL_OK)
         return (uint64_t)rc;
-    rl_st64(mem, obj + 0x1c0, size);
-    rl_st64(mem, obj + 0x1b0, net + 0xa8);
+    nvn_st64(mem, obj + 0x1c0, size);
+    nvn_st64(mem, obj + 0x1b0, net + 0xa8);
     if (!(ok & 1) || !note_res(obj, true))
         return (uint64_t)rl_guest_fatal(c, "nvn", "a texture for the console DLSS library did not initialize");
-    rl_st64(mem, out, obj);
+    nvn_st64(mem, out, obj);
     c->x[0] = 1;
     return nvn_ret(c);
 }
@@ -346,10 +352,12 @@ static uint64_t callback_3(rl_ctx *c, uint8_t *mem)
         return (uint64_t)rl_guest_fatal(c, "nvn", "the console DLSS network's storage is full (0x%llx buffer bytes)",
                                         (unsigned long long)bytes);
     memset(mem + obj, 0, 0x168);
+    nvn_wrote(mem, obj, 0x168);
     int rc = make_pool(c, mem, obj + 0x30, device, rl_ld32(mem, desc + 0x18), storage, bytes);
     uint64_t sp = c->sp, b = (sp - 0x100) & ~15ull, ok = 0;
     c->sp = b;
     memset(mem + b, 0, 0x100);
+    nvn_wrote(mem, b, 0x100);
     if (rc == RL_OK)
         rc = proc(c, mem, "nvnBufferBuilderSetDefaults", NULL, 1, b);
     if (rc == RL_OK)
@@ -361,10 +369,10 @@ static uint64_t callback_3(rl_ctx *c, uint8_t *mem)
     c->sp = sp;
     if (rc != RL_OK)
         return (uint64_t)rc;
-    rl_st64(mem, obj + 0x160, alloc);
+    nvn_st64(mem, obj + 0x160, alloc);
     if (!(ok & 1) || !note_res(obj, false))
         return (uint64_t)rl_guest_fatal(c, "nvn", "a buffer for the console DLSS library did not initialize");
-    rl_st64(mem, out, obj);
+    nvn_st64(mem, out, obj);
     c->x[0] = 1;
     return nvn_ret(c);
 }
@@ -397,6 +405,7 @@ static uint64_t callback_14(rl_ctx *c, uint8_t *mem)
     memset(mem + obj + 9, 0, 32);
     if (len)
         memcpy(mem + obj + 9, n, len);
+    nvn_wrote(mem, obj + 9, 32);
     return nvn_ret(c);
 }
 
@@ -425,7 +434,7 @@ static uint64_t callback_7(rl_ctx *c, uint8_t *mem)
         if (rc != RL_OK)
             return (uint64_t)rc;
     }
-    rl_st64(mem, out, addr);
+    nvn_st64(mem, out, addr);
     c->x[0] = 1;
     return nvn_ret(c);
 }
@@ -447,8 +456,8 @@ static uint64_t callback_8(rl_ctx *c, uint8_t *mem)
         int rc = proc(c, mem, "nvnTextureGetTextureAddress", &addr, 1, obj + 0x130);
         if (rc != RL_OK)
             return (uint64_t)rc;
-        rl_st64(mem, c->x[2], addr);
-        rl_st64(mem, c->x[3], rl_ld64(mem, obj + 0x1c0));
+        nvn_st64(mem, c->x[2], addr);
+        nvn_st64(mem, c->x[3], rl_ld64(mem, obj + 0x1c0));
         c->x[0] = 1;
     }
     return nvn_ret(c);
@@ -475,6 +484,7 @@ static uint64_t callback_10(rl_ctx *c, uint8_t *mem)
     if (!map)
         return nvn_ret(c);
     memmove(mem + map + off, mem + src, size);
+    nvn_wrote(mem, map + off, size);
     rc = proc(c, mem, "nvnBufferFlushMappedRange", NULL, 3, into, off, size);
     if (rc == RL_OK && cmd) {
         uint64_t from = 0, to = 0;
@@ -609,18 +619,21 @@ static int network_state(rl_ctx *c, uint8_t *mem, uint64_t net, uint64_t builder
     if (rl_ld64(mem, builder + 0xb8))
         return rl_guest_fatal(c, "nvn", "the game's DLSS network builder gives native memory handles (+0xb8)");
     memset(mem + net, 0, 0x258);
-    rl_st64(mem, net + 8, device);
-    rl_st64(mem, net + 0x10, rl_ld64(mem, builder + 8));
+    nvn_wrote(mem, net, 0x258);
+    nvn_st64(mem, net + 8, device);
+    nvn_st64(mem, net + 0x10, rl_ld64(mem, builder + 8));
     memcpy(mem + net + 0x18, mem + builder + 0x38, 0x80);
-    rl_st32(mem, net + 0x98, 0x3f);
-    rl_st32(mem, net + 0xb8, rl_ld32(mem, device + 0x1dd0));
-    rl_st64(mem, net + 0xc0, device);
-    rl_st64(mem, net + 0xc8, storage);
-    rl_st64(mem, net + 0xd0, size);
-    rl_st64(mem, net + 0xd8, size);
+    nvn_wrote(mem, net + 0x18, 0x80);
+    nvn_st32(mem, net + 0x98, 0x3f);
+    nvn_st32(mem, net + 0xb8, rl_ld32(mem, device + 0x1dd0));
+    nvn_st64(mem, net + 0xc0, device);
+    nvn_st64(mem, net + 0xc8, storage);
+    nvn_st64(mem, net + 0xd0, size);
+    nvn_st64(mem, net + 0xd8, size);
     memset(mem + storage, 0, size);
+    nvn_wrote(mem, storage, size);
     int32_t units = (int32_t)rl_ld32(mem, builder + 0x34);
-    rl_st32(mem, net + 0x200, (uint32_t)units);
+    nvn_st32(mem, net + 0x200, (uint32_t)units);
     uint64_t bytes = (uint64_t)(int64_t)units << 16, at = units > 0 ? take(mem, net, bytes, 0x1000) : 0;
     if (units <= 0)
         return RL_OK;
@@ -629,6 +642,7 @@ static int network_state(rl_ctx *c, uint8_t *mem, uint64_t net, uint64_t builder
     uint64_t sp = c->sp, b = (sp - 0x100) & ~15ull, ok = 0;
     c->sp = b;
     memset(mem + b, 0, 0x100);
+    nvn_wrote(mem, b, 0x100);
     int rc = proc(c, mem, "nvnMemoryPoolBuilderSetDefaults", NULL, 1, b);
     if (rc == RL_OK)
         rc = proc(c, mem, "nvnMemoryPoolBuilderSetDevice", NULL, 2, b, device);
@@ -657,19 +671,19 @@ static void network_desc(uint8_t *mem, uint64_t net, uint64_t builder, const uin
     if (!(flags & 1u))
         f |= 1u;
     uint64_t d = net + 0x210;
-    rl_st32(mem, net + 0x20c, method);
-    rl_st32(mem, d + 0x00, f);
-    rl_st32(mem, d + 0x04, method);
-    rl_st32(mem, d + 0x08, rl_ld32(mem, builder + 0x28));
-    rl_st32(mem, d + 0x0c, opt[0]);
-    rl_st32(mem, d + 0x10, opt[1]);
-    rl_st32(mem, d + 0x14, rl_ld32(mem, builder + 0x2c));
-    rl_st32(mem, d + 0x18, rl_ld32(mem, builder + 0x30));
-    rl_st32(mem, d + 0x1c, (flags >> 28) & 1u);
-    rl_st32(mem, d + 0x20, opt[2]);
-    rl_st32(mem, d + 0x24, opt[3]);
-    rl_st32(mem, d + 0x28, opt[4]);
-    rl_st32(mem, d + 0x2c, opt[5]);
+    nvn_st32(mem, net + 0x20c, method);
+    nvn_st32(mem, d + 0x00, f);
+    nvn_st32(mem, d + 0x04, method);
+    nvn_st32(mem, d + 0x08, rl_ld32(mem, builder + 0x28));
+    nvn_st32(mem, d + 0x0c, opt[0]);
+    nvn_st32(mem, d + 0x10, opt[1]);
+    nvn_st32(mem, d + 0x14, rl_ld32(mem, builder + 0x2c));
+    nvn_st32(mem, d + 0x18, rl_ld32(mem, builder + 0x30));
+    nvn_st32(mem, d + 0x1c, (flags >> 28) & 1u);
+    nvn_st32(mem, d + 0x20, opt[2]);
+    nvn_st32(mem, d + 0x24, opt[3]);
+    nvn_st32(mem, d + 0x28, opt[4]);
+    nvn_st32(mem, d + 0x2c, opt[5]);
 }
 
 static void trace(const char *fmt, ...) RL_PRINTF(1, 2);
@@ -758,6 +772,7 @@ static int get(rl_ctx *c, uint8_t *mem, const char *name, uint64_t obj, unsigned
 {
     uint64_t sp = c->sp, base = (sp - 32) & ~15ull, r = 0;
     memset(mem + base, 0, 16);
+    nvn_wrote(mem, base, 16);
     uint64_t a[3] = { obj, base, base + 4 };
     c->sp = base;
     int rc = nvn_driver_call(c, mem, name, a, 1 + nout, &r);
@@ -793,7 +808,7 @@ uint64_t nvnh_nvnDlssNetworkBuilderGetOptimalSettings(rl_ctx *c, uint8_t *mem)
     nvn_dlss_optimal(wh[0], wh[1], (uint32_t)method, out);
     for (int i = 0; i < 6; i++)
         if (ptr[i])
-            rl_st32(mem, ptr[i], out[i]);
+            nvn_st32(mem, ptr[i], out[i]);
     trace("nvnDlssNetworkBuilderGetOptimalSettings(%ux%u, method %u) = %ux%u, min %ux%u, max %ux%u", wh[0], wh[1],
           (unsigned)method, out[0], out[1], out[2], out[3], out[4], out[5]);
     c->x[0] = 0;
@@ -849,7 +864,7 @@ uint64_t nvnh_nvnDlssNetworkInitialize(rl_ctx *c, uint8_t *mem)
         g_current = 0;
         if (rc != RL_OK)
             return (uint64_t)rc;
-        rl_st64(mem, net + 0xa0, lib_net);
+        nvn_st64(mem, net + 0xa0, lib_net);
         rl_log(RL_LOG_INFO, "nvn", "console DLSS network 0x%llx created: 0x%llx", (unsigned long long)net,
                (unsigned long long)lib_net);
         if (!lib_net) {
@@ -1051,11 +1066,12 @@ bool nvn_dlss_game(void) { return g_library && rl_upscale_resolve(rl_setting_enu
 static int wrap(rl_ctx *c, uint8_t *mem, uint64_t w, uint64_t pool, uint32_t id, uint64_t tex, uint64_t view)
 {
     memset(mem + w, 0, 0x40);
-    rl_st64(mem, w, WRAP_TAG);
-    mem[w + 8] = 1;
-    rl_st32(mem, w + 0x2c, id);
-    rl_st64(mem, w + 0x30, tex);
-    rl_st64(mem, w + 0x38, view);
+    nvn_wrote(mem, w, 0x40);
+    nvn_st64(mem, w, WRAP_TAG);
+    nvn_st8(mem, w + 8, 1);
+    nvn_st32(mem, w + 0x2c, id);
+    nvn_st64(mem, w + 0x30, tex);
+    nvn_st64(mem, w + 0x38, view);
     if (!tex)
         return RL_OK;
     return proc(c, mem, "nvnTexturePoolRegisterTexture", NULL, 4, pool, (uint64_t)id, tex, view);
@@ -1072,6 +1088,7 @@ uint64_t nvn_dlss_evaluate(rl_ctx *c, uint8_t *mem)
     uint64_t sp = c->sp, base = (sp - 0x300) & ~15ull, S = base, W0 = base + 0x100;
     c->sp = base;
     memset(mem + S, 0, 0xc0);
+    nvn_wrote(mem, S, 0xc0);
     /* params byte offset, network id offset, struct offset: color, output, motion, depth, bias, exposure */
     static const uint32_t tex[6][3] = { { 0x00, 0x18, 0x00 }, { 0x30, 0x1c, 0x08 }, { 0x20, 0x20, 0x10 },
                                         { 0x40, 0x24, 0x18 }, { 0x10, 0x28, 0x20 }, { 0x68, 0x2c, 0x28 } };
@@ -1082,13 +1099,13 @@ uint64_t nvn_dlss_evaluate(rl_ctx *c, uint8_t *mem)
         rc = wrap(c, mem, w, pool, rl_ld32(mem, net + tex[i][1]), t, v);
         bool give = i < 3 || i == 4 || (i == 3 && t) || (i == 5 && !(flags & 0x41) && t);
         if (give)
-            rl_st64(mem, S + tex[i][2], w);
+            nvn_st64(mem, S + tex[i][2], w);
     }
     if (rc == RL_OK) {
-        rl_st64(mem, S + 0x30, cmd);
-        rl_st64(mem, S + 0x38, lib_net);
+        nvn_st64(mem, S + 0x30, cmd);
+        nvn_st64(mem, S + 0x38, lib_net);
         memcpy(mem + S + 0x40, mem + prm + 0x50, 8);
-        rl_st32(mem, S + 0x48, mem[prm + 0x78]);
+        nvn_st32(mem, S + 0x48, mem[prm + 0x78]);
         memcpy(mem + S + 0x4c, mem + prm + 0x58, 8);
         if (!(flags & 0x41))
             memcpy(mem + S + 0x54, mem + prm + 0x60, 4);
@@ -1100,15 +1117,16 @@ uint64_t nvn_dlss_evaluate(rl_ctx *c, uint8_t *mem)
                 rc = proc(c, mem, "nvnTextureGetHeight", &hh, 1, color);
             w = (uint32_t)ww, h = (uint32_t)hh;
         }
-        rl_st32(mem, S + 0x58, w);
-        rl_st32(mem, S + 0x5c, h);
+        nvn_st32(mem, S + 0x58, w);
+        nvn_st32(mem, S + 0x5c, h);
         memcpy(mem + S + 0x60, mem + prm + 0x88, 16);
         memcpy(mem + S + 0x70, mem + prm + 0x98, 16);
         if (flags & (1u << 28))
             memcpy(mem + S + 0x80, mem + prm + 0xa8, 8);
-        rl_st32(mem, S + 0x88, rl_ld32(mem, rl_ld64(mem, net + 8)) == 0);
+        nvn_st32(mem, S + 0x88, rl_ld32(mem, rl_ld64(mem, net + 8)) == 0);
         memcpy(mem + S + 0x8c, mem + prm + 0xb0, 16);
         memcpy(mem + S + 0x9c, mem + net + 0x210, 32);
+        nvn_wrote(mem, S + 0x40, 0x7c);
     }
     if (rc == RL_OK) {
         g_current = net;
@@ -1130,7 +1148,7 @@ static uint64_t callback_6(rl_ctx *c, uint8_t *mem)
 {
     uint64_t obj = c->x[1], out = c->x[4], h = 0, device = g_current ? rl_ld64(mem, g_current + 8) : 0;
     if (!obj) {
-        rl_st64(mem, out, 0);
+        nvn_st64(mem, out, 0);
         c->x[0] = 1;
         return nvn_ret(c);
     }
@@ -1146,9 +1164,9 @@ static uint64_t callback_6(rl_ctx *c, uint8_t *mem)
                 bit++;
             if (bit == 32)
                 return (uint64_t)rl_guest_fatal(c, "nvn", "the console DLSS network has no free texture id left");
-            rl_st32(mem, net + 0x98, used | 1u << bit);
-            rl_st32(mem, obj + 0x2c, rl_ld32(mem, net + 0x18 + 4u * bit));
-            rl_st64(mem, obj + 0x1b8, net);
+            nvn_st32(mem, net + 0x98, used | 1u << bit);
+            nvn_st32(mem, obj + 0x2c, rl_ld32(mem, net + 0x18 + 4u * bit));
+            nvn_st64(mem, obj + 0x1b8, net);
             int rc = proc(c, mem, "nvnTexturePoolRegisterTexture", NULL, 4, rl_ld64(mem, net + 0x10),
                           (uint64_t)rl_ld32(mem, obj + 0x2c), obj + 0x130, (uint64_t)0);
             if (rc != RL_OK)
@@ -1165,7 +1183,7 @@ static uint64_t callback_6(rl_ctx *c, uint8_t *mem)
                          : proc(c, mem, "nvnDeviceGetTextureHandle", &h, 3, device, id, (uint64_t)((uint32_t)c->x[3] ? 2 : 0));
     if (rc != RL_OK)
         return (uint64_t)rc;
-    rl_st64(mem, out, h);
+    nvn_st64(mem, out, h);
     c->x[0] = 1;
     return nvn_ret(c);
 }
@@ -1195,7 +1213,7 @@ static uint64_t callback_9(rl_ctx *c, uint8_t *mem)
         rc = proc(c, mem, "nvnTextureGetLevels", &levels, 1, tex);
     uint64_t sp = c->sp, tmp = (sp - 16) & ~15ull;
     c->sp = tmp;
-    rl_st32(mem, tmp, 0);
+    nvn_st32(mem, tmp, 0);
     if (rc == RL_OK && view)
         rc = proc(c, mem, "nvnTextureViewGetFormat", &has, 2, view, tmp);
     c->sp = sp;
@@ -1211,13 +1229,13 @@ static uint64_t callback_9(rl_ctx *c, uint8_t *mem)
     for (size_t i = 0; i < sizeof codes / sizeof codes[0]; i++)
         if (codes[i][0] == (uint32_t)fmt)
             code = codes[i][1];
-    rl_st32(mem, out + 0x30, rl_ld32(mem, out + 0x30) | 5u);
-    rl_st32(mem, out, (uint32_t)w);
-    rl_st32(mem, out + 4, (uint32_t)h & 0xffffu);
-    rl_st32(mem, out + 8, (uint32_t)fmt);
-    rl_st32(mem, out + 0xc, code);
-    rl_st32(mem, out + 0x10, (uint32_t)(int8_t)levels);
-    mem[out + 0x34] = 1;
+    nvn_st32(mem, out + 0x30, rl_ld32(mem, out + 0x30) | 5u);
+    nvn_st32(mem, out, (uint32_t)w);
+    nvn_st32(mem, out + 4, (uint32_t)h & 0xffffu);
+    nvn_st32(mem, out + 8, (uint32_t)fmt);
+    nvn_st32(mem, out + 0xc, code);
+    nvn_st32(mem, out + 0x10, (uint32_t)(int8_t)levels);
+    nvn_st8(mem, out + 0x34, 1);
     c->x[0] = 1;
     return nvn_ret(c);
 }
@@ -1258,12 +1276,12 @@ static uint64_t callback_11(rl_ctx *c, uint8_t *mem)
                 rc = proc(c, mem, "nvnTextureGetHeight", &h, 1, tex);
             h &= 0xffffu;
         }
-        rl_st32(mem, reg, x);
-        rl_st32(mem, reg + 4, y);
-        rl_st32(mem, reg + 8, 0);
-        rl_st32(mem, reg + 12, (uint32_t)w);
-        rl_st32(mem, reg + 16, (uint32_t)h);
-        rl_st32(mem, reg + 20, 1);
+        nvn_st32(mem, reg, x);
+        nvn_st32(mem, reg + 4, y);
+        nvn_st32(mem, reg + 8, 0);
+        nvn_st32(mem, reg + 12, (uint32_t)w);
+        nvn_st32(mem, reg + 16, (uint32_t)h);
+        nvn_st32(mem, reg + 20, 1);
         if (rc == RL_OK)
             rc = proc(c, mem, "nvnCommandBufferClearTexture", NULL, 6, cmd, tex, view, reg, color, (uint64_t)0xf);
     }

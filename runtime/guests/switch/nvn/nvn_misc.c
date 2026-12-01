@@ -228,6 +228,7 @@ uint64_t nvnh_nvnEventSignal(rl_ctx *c, uint8_t *mem)
         __atomic_add_fetch(p, (uint32_t)c->x[2], __ATOMIC_RELEASE);
     else
         __atomic_store_n(p, (uint32_t)c->x[2], __ATOMIC_RELEASE);
+    nvn_wrote(mem, e->addr, 4);
     /* The word is written now, as the console's CPU writes it; only the replay it releases moves to the worker. */
     nvn_capture_stats_take(mem);
     if (!pump_posted(c, mem)) {
