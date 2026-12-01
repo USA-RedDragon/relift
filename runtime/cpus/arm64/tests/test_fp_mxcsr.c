@@ -5,7 +5,8 @@
  * the exact layer (fp.c, integer only) with denormal operands and results under FPCR.FZ on and off; an FPCR write between
  * two operations; a runtime call from lifted code (a host override through dispatch) that computes in host floating point;
  * a bundled mod's switch (an RL_FN_LIFTED override), which is lifted code and keeps the guest's mode;
- * rl_call_guest's entry; and two threads with different FZ.
+ * guest code a host call calls back that sets FZ; rl_call_guest's entry; the checks of the runtime entries; and two
+ * threads with different FZ.
  */
 #define RL_FP_MXCSR_ENTRY 1
 
@@ -270,6 +271,44 @@ static uint64_t lifted_mod_probe(rl_ctx *c, uint8_t *mem)
     return c->x[30];
 }
 
+/** @brief Lifted code: guest code a host function calls back, which sets FPCR.FZ (MSR FPCR) and returns. */
+static uint64_t guest_sets_fz(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    c->fpcr = RL_FPCR_FZ;
+    rl_msr_fpcr_mode(c->fpcr);
+    return c->x[30];
+}
+
+/** @brief A host function that calls guest code back (as NVN and Vulkan callbacks do), with the mode it then has. */
+static uint64_t host_calls_back(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t ra = c->x[30];
+    c->x[30] = 0x777700;
+    int rc = rl_call_guest(c, mem, 0x20020);
+    c->x[30] = ra;
+    c->x[7] = (uint64_t)rc;
+    c->x[4] = rl_csr_get() & RL_CSR_FZ;
+    return c->x[30];
+}
+
+/** @brief Lifted code with FZ off that calls host_calls_back, then reloads FPCR from the context as after every call. */
+static uint64_t lifted_callback_probe(rl_ctx *c, uint8_t *mem)
+{
+    uint32_t r68 = c->fpcr;
+    c->x[1] = rl_csr_get() & RL_CSR_FZ;
+    c->x[0] = rl_fmul32(0x1C800000u, 0x1C800000u, r68, 0);
+    uint64_t ra = c->x[30];
+    c->x[30] = 0x2001C;
+    uint64_t rc = rl_indirect(c, 0x20024)(c, mem);
+    c->x[30] = ra;
+    c->x[6] = rc;
+    r68 = c->fpcr;
+    c->x[2] = rl_csr_get() & RL_CSR_FZ;
+    c->x[3] = rl_fmul32(0x1C800000u, 0x1C800000u, r68, 0);
+    return c->x[30];
+}
+
 static rl_ctx *boot_units(void)
 {
     if (rl_core_init(&test_guest, rl_arm64_cpu()) != 0)
@@ -282,7 +321,10 @@ static rl_ctx *boot_units(void)
     static const rl_fn_entry e[] = { { 0x20000, 4, 0, lifted_probe },
                                      { 0x20004, 4, RL_FN_OVERRIDE, host_square },
                                      { 0x2000C, 4, RL_FN_OVERRIDE | RL_FN_LIFTED | RL_FN_MAY_UNWIND, mod_switch },
-                                     { 0x20010, 4, 0, lifted_mod_probe } };
+                                     { 0x20010, 4, 0, lifted_mod_probe },
+                                     { 0x20018, 4, 0, lifted_callback_probe },
+                                     { 0x20020, 4, 0, guest_sets_fz },
+                                     { 0x20024, 4, RL_FN_OVERRIDE, host_calls_back } };
     static rl_unit u;
     memset(&u, 0, sizeof u);
     u.abi_version = RL_ABI_VERSION;
@@ -349,6 +391,107 @@ TEST(mxcsr_mode_a_bundled_mods_switch_is_lifted_code_and_keeps_the_guest_mode)
         CHECK_EQ(c->x[3], fz ? 0u : 0x200u);
         CHECK_EQ(mx_bits(), 0u);
     }
+}
+
+TEST(mxcsr_mode_guest_code_that_a_host_call_calls_back_and_that_sets_fz_leaves_lifted_code_its_new_fpcr)
+{
+    rl_ctx *c = boot_units();
+    CHECK(c != NULL);
+    CHECK(rl_find(c, 0x20024) != host_calls_back);
+    CHECK_EQ(mx_bits(), 0u);
+    c->fpcr = 0;
+    c->x[30] = 0x777770;
+    memset(&c->x[0], 0xEE, 8 * sizeof c->x[0]);
+    CHECK_EQ(rl_call_guest(c, rl_mem_base(), 0x20018), RL_OK);
+    CHECK_EQ(c->x[1], 0u);
+    CHECK_EQ(c->x[0], 0x200u);
+    /* the callback ran and returned; the host function after it is on the host's mode again */
+    CHECK_EQ(c->x[7], (uint64_t)RL_OK);
+    CHECK_EQ(c->x[4], 0u);
+    CHECK_EQ(c->x[6], 0x2001Cu);
+    /* lifted code reloads FPCR, now with FZ, and MXCSR follows it: the product flushes */
+    CHECK_EQ(c->fpcr & RL_FPCR_FZ, RL_FPCR_FZ);
+    CHECK_EQ(c->x[2], RL_CSR_FZ);
+    CHECK_EQ(c->x[3], 0u);
+    CHECK_EQ(mx_bits(), 0u);
+    c->fpcr = 0;
+}
+
+/** @brief Runs fn in a child with stderr in a pipe; gives what it wrote (up to n - 1 bytes) and whether it exited 0. */
+static int stderr_of(void (*fn)(void), char *out, size_t n)
+{
+    int fd[2];
+    if (pipe(fd) != 0)
+        return 0;
+    fflush(NULL);
+    pid_t p = fork();
+    if (p == 0) {
+        close(fd[0]);
+        dup2(fd[1], 2);
+        fn();
+        fflush(NULL);
+        _exit(0);
+    }
+    close(fd[1]);
+    size_t k = 0;
+    ssize_t r;
+    while (k + 1 < n && (r = read(fd[0], out + k, n - 1 - k)) > 0)
+        k += (size_t)r;
+    out[k] = 0;
+    close(fd[0]);
+    int st = 0;
+    waitpid(p, &st, 0);
+    return WIFEXITED(st) && WEXITSTATUS(st) == 0;
+}
+
+static void enter_on_the_wrong_mode(void)
+{
+    rl_ctx c;
+    memset(&c, 0, sizeof c);
+    rl_arm64_set_fp_mxcsr(RL_FP_MXCSR_ENTRY_VERSION);
+    c.fpcr = RL_FPCR_FZ;
+    rl_csr_put(rl_csr_get() & ~RL_CSR_FZ);
+    rl_arm64_host_enter_ctx(&c, "a test entry");
+    rl_arm64_host_leave_ctx(&c);
+    if (mx_bits() != RL_CSR_FZ)
+        _exit(3);
+    rl_arm64_host_enter_ctx(&c, "a test entry");
+    rl_arm64_host_check("a test place");
+    rl_csr_put(rl_csr_get() | RL_CSR_FZ);
+    rl_arm64_host_check("a test place");
+    rl_arm64_host_check("a test place");
+}
+
+static void enter_on_the_right_mode(void)
+{
+    rl_ctx c;
+    memset(&c, 0, sizeof c);
+    rl_arm64_set_fp_mxcsr(RL_FP_MXCSR_ENTRY_VERSION);
+    for (int fz = 0; fz < 2; fz++) {
+        c.fpcr = fz ? RL_FPCR_FZ : 0u;
+        (void)rl_arm64_guest_enter(c.fpcr);
+        rl_arm64_host_enter_ctx(&c, "a test entry");
+        if (mx_bits() != 0)
+            _exit(3);
+        rl_arm64_host_check("a test place");
+        rl_arm64_host_leave_ctx(&c);
+        if (mx_bits() != (fz ? RL_CSR_FZ : 0u))
+            _exit(4);
+    }
+    rl_csr_put(rl_csr_get() & ~RL_CSR_FZ);
+}
+
+TEST(mxcsr_mode_checks_report_a_runtime_entry_or_host_place_on_the_wrong_mode_once)
+{
+    char err[2048];
+    CHECK(stderr_of(enter_on_the_wrong_mode, err, sizeof err));
+    CHECK(strstr(err, "[relift error fpcr] MXCSR mode wrong at a test entry: MXCSR") != NULL);
+    char *place = strstr(err, "[relift error fpcr] MXCSR mode wrong at a test place");
+    CHECK(place != NULL);
+    /* once per place */
+    CHECK(place && strstr(place + 1, "[relift error fpcr] MXCSR mode wrong at a test place") == NULL);
+    CHECK(stderr_of(enter_on_the_right_mode, err, sizeof err));
+    CHECK(strstr(err, "MXCSR mode wrong") == NULL);
 }
 
 TEST(mxcsr_mode_runtime_entries_keep_the_mode_they_were_entered_with)

@@ -145,6 +145,65 @@ static inline uint32_t rl_arm64_guest_enter(uint32_t fpcr)
 #endif
 }
 
+/**
+ * @brief Reports, once per place, MXCSR's flush bits csr & RL_CSR_FZ found out of step at a place in the MXCSR mode:
+ * where names the place, want the bits it needs. An error log line, "[relift error fpcr] MXCSR mode wrong at <where>";
+ * the program goes on.
+ */
+RL_RUNTIME_API void rl_arm64_fp_mode_bad(const char *where, uint32_t csr, uint32_t want);
+
+/**
+ * @brief At a runtime entry that lifted code reaches with its registers stored in c (a call through dispatch, a system
+ * call, a dispatch miss), in the MXCSR mode: checks (RL_CHECKS) that MXCSR's flush bits are c's FPCR.FZ, which lifted
+ * code ran with, then clears them for host code. where names the entry for rl_arm64_fp_mode_bad.
+ */
+static inline void rl_arm64_host_enter_ctx(const rl_ctx *c, const char *where)
+{
+#if defined(__x86_64__)
+    if (!rl_arm64_fp_mxcsr_on)
+        return;
+    uint32_t csr = rl_csr_get();
+#if defined(RL_CHECKS)
+    uint32_t want = (c->fpcr & RL_FPCR_FZ) ? RL_CSR_FZ : 0u;
+    if (RL_UNLIKELY((csr & RL_CSR_FZ) != want))
+        rl_arm64_fp_mode_bad(where, csr, want);
+#else
+    (void)c;
+    (void)where;
+#endif
+    if (csr & RL_CSR_FZ)
+        rl_csr_put(csr & ~RL_CSR_FZ);
+#else
+    (void)c;
+    (void)where;
+#endif
+}
+
+/**
+ * @brief Ends an entry of rl_arm64_host_enter_ctx: sets MXCSR's flush bits from c's FPCR, which lifted code reloads
+ * from c after the entry, so an FPCR that guest code called inside the entry changed (a callback that writes FPCR) is
+ * the one lifted code runs with.
+ */
+static inline void rl_arm64_host_leave_ctx(const rl_ctx *c) { (void)rl_arm64_guest_enter(c->fpcr); }
+
+/**
+ * @brief In the MXCSR mode, checks (RL_CHECKS) that host code at a place lifted code never runs (where) has the host's
+ * flush mode: runtime code reached from lifted code without an entry above would compute on the guest's. Reports only;
+ * the mode stays, for the lifted code the path returns to.
+ */
+static inline void rl_arm64_host_check(const char *where)
+{
+#if defined(__x86_64__) && defined(RL_CHECKS)
+    if (!rl_arm64_fp_mxcsr_on)
+        return;
+    uint32_t csr = rl_csr_get();
+    if (RL_UNLIKELY(csr & RL_CSR_FZ))
+        rl_arm64_fp_mode_bad(where, csr, 0);
+#else
+    (void)where;
+#endif
+}
+
 /** @brief Sets the host FPCR to fpcr on arm64 hosts; no effect elsewhere (x86-64's MXCSR mode is rl_arm64_guest_enter's). */
 RL_RUNTIME_API void rl_host_set_fpcr(uint32_t fpcr);
 /** @brief Reads the host FPCR on arm64 hosts; 0 elsewhere. */

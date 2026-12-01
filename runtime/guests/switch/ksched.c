@@ -420,6 +420,7 @@ void hos_sched_run(hos_thread *t)
     }
     if (s->free || !t->runnable)
         return;
+    rl_arm64_host_check("the scheduler");
     bool waited = false;
     for (;;) {
         update();
