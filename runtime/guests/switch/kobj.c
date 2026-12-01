@@ -241,6 +241,16 @@ void hos_sync_signal(hos_kobj *o)
     }
 }
 
+void (*hos_block_span)(int64_t lo, int64_t mid, int64_t hi);
+
+/** @brief The host's monotonic clock in ns, for hos_block_span. */
+static int64_t mono_ns(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
+}
+
 /** @brief Wakes of blocked guest threads since boot: the hang watch's sign of progress (hos_wakes). */
 static uint64_t g_wakes;
 
@@ -252,7 +262,10 @@ void hos_wake(hos_thread *t, rl_result r)
     t->wait_result = r;
     t->woken = true;
     t->deadline = 0;
-    pthread_cond_signal(&t->cv);
+    if (hos_block_span)
+        t->wake_ns = mono_ns();
+    if (hos.sched.free || hos.sched.fixed)
+        pthread_cond_signal(&t->cv);
     hos_sched_ready(t);
 }
 
@@ -287,25 +300,16 @@ static bool wait_woken(hos_thread *t, int64_t timeout_ns)
     return true;
 }
 
-void (*hos_block_span)(int64_t lo, int64_t mid, int64_t hi);
-
-/** @brief The host's monotonic clock in ns, for hos_block_span. */
-static int64_t mono_ns(void)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
-}
-
 bool hos_block(hos_thread *t, int64_t timeout_ns)
 {
     void (*span)(int64_t, int64_t, int64_t) = hos_block_span;
     int64_t lo = mono_ns();
     t->block_ns = lo;
     hos_sched_unready(t);
+    t->wake_ns = 0;
     bool woken = wait_woken(t, timeout_ns);
     t->block_ns = 0;
-    int64_t mid = span ? mono_ns() : 0;
+    int64_t mid = span ? (woken && t->wake_ns ? t->wake_ns : mono_ns()) : 0;
     hos_sched_ready(t);
     hos_sched_run(t);
     if (span)

@@ -18,7 +18,7 @@
 #define SLEEP_FLAG_NS 10000000ull
 
 static struct {
-    uint32_t handles[8];
+    uint32_t handles[16];
     int flag[8];
     int32_t cpu[8];
     int ok[8];
@@ -27,7 +27,11 @@ static struct {
     int ntrace;
     uint64_t event;
     uint64_t mutex;
+    uint64_t gen;
     int iters;
+    int workers;
+    int acks;
+    long tid[16];
 } S;
 
 static uint32_t svc_c(rl_ctx *c, uint32_t imm, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3)
@@ -220,14 +224,47 @@ static uint64_t w_nvn_waiter(rl_ctx *c, uint8_t *mem)
     return RL_OK;
 }
 
-enum { F_COUNT, F_FLAG, F_WAIT_EVENT, F_PING, F_PONG, F_MIGRATE, F_YIELD, F_FLAG_SLEEP, F_HOST_WAIT, F_LOCK, F_SLEEP_FLAG, F_RET_TWICE, F_NVN_HOLDER, F_NVN_WAITER, F_N };
+static uint64_t w_wait_event_tid(rl_ctx *c, uint8_t *mem)
+{
+#if defined(__linux__)
+    FILE *f = fopen("/proc/thread-self/stat", "r");
+    if (f) {
+        if (fscanf(f, "%ld", &S.tid[idx_of(c)]) != 1)
+            S.tid[idx_of(c)] = 0;
+        fclose(f);
+    }
+#endif
+    return w_wait_event(c, mem);
+}
+
+/**
+ * Round r of the broadcast stress: wait in svcWaitForAddress until the round
+ * word reaches r, count in; the last of the round opens the next one and
+ * wakes every waiter with svcSignalToAddress.
+ */
+static uint64_t w_rounds(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    uint32_t *gen = (uint32_t *)(void *)(rl_mem_base() + S.gen);
+    for (int r = 1; r <= S.iters; r++) {
+        while (__atomic_load_n(gen, __ATOMIC_ACQUIRE) < (uint32_t)r)
+            svc_c(c, SVC_WAIT_FOR_ADDRESS, S.gen, 2, (uint64_t)(r - 1), (uint64_t)-1);
+        if (__atomic_add_fetch(&S.acks, 1, __ATOMIC_SEQ_CST) == S.workers * r) {
+            __atomic_store_n(gen, (uint32_t)r + 1, __ATOMIC_RELEASE);
+            svc_c(c, SVC_SIGNAL_TO_ADDRESS, S.gen, 0, 0, (uint64_t)-1);
+        }
+    }
+    return RL_OK;
+}
+
+enum { F_COUNT, F_FLAG, F_WAIT_EVENT, F_PING, F_PONG, F_MIGRATE, F_YIELD, F_FLAG_SLEEP, F_HOST_WAIT, F_LOCK, F_SLEEP_FLAG, F_RET_TWICE, F_NVN_HOLDER, F_NVN_WAITER, F_WAIT_EVENT_TID, F_ROUNDS, F_N };
 
 static rl_ctx *setup(uint64_t *heap)
 {
     rl_ctx *c = t_boot(NULL);
     static rl_fn const fns[F_N] = { w_count,     w_flag, w_wait_event,     w_ping,     w_pong, w_migrate,
                                     w_yield,     w_flag_then_sleep, w_host_wait, w_lock, w_sleep_then_flag, w_ret_twice,
-                                    w_nvn_holder, w_nvn_waiter };
+                                    w_nvn_holder, w_nvn_waiter, w_wait_event_tid, w_rounds };
     uint64_t addrs[F_N];
     for (uint32_t k = 0; k < F_N; k++)
         addrs[k] = t_code(k);
@@ -236,6 +273,7 @@ static rl_ctx *setup(uint64_t *heap)
     memset(&S, 0, sizeof S);
     S.event = *heap + 0x100;
     S.mutex = *heap + 0x200;
+    S.gen = *heap + 0x300;
     return c;
 }
 
@@ -508,4 +546,75 @@ TEST(a_guest_thread_that_waits_for_the_nvn_lock_leaves_its_core)
     CHECK_EQ(join(c, heap, b), 0);
     CHECK_EQ(S.ok[0], 1);
     CHECK_EQ(S.ok[1], 1);
+}
+
+#if defined(__linux__)
+/** @brief How often host thread tid went to sleep (voluntary context switches), from /proc. */
+static long sleeps_of(long tid)
+{
+    char path[64], line[128];
+    snprintf(path, sizeof path, "/proc/self/task/%ld/status", tid);
+    FILE *f = fopen(path, "r");
+    long n = -1;
+    if (!f)
+        return -1;
+    while (fgets(line, sizeof line, f))
+        if (sscanf(line, "voluntary_ctxt_switches: %ld", &n) == 1)
+            break;
+    fclose(f);
+    return n;
+}
+
+static bool waits_in_sync(uint32_t h)
+{
+    hos_lock();
+    hos_thread *t = hos_thread_get(h);
+    bool r = t && t->wait_kind == HW_SYNC && !t->woken;
+    hos_unlock();
+    if (t)
+        hos_kobj_unref(&t->obj);
+    return r;
+}
+
+TEST(a_woken_thread_whose_core_is_held_sleeps_on_until_it_gets_the_core)
+{
+    uint64_t heap;
+    rl_ctx *c = setup(&heap);
+    CHECK_EQ(t_svc(c, SVC_CREATE_EVENT, 0, 0, 0, 0, 0, 0), 0);
+    uint32_t w = (uint32_t)c->x[1];
+    *(uint32_t *)(void *)(t_mem() + S.event) = (uint32_t)c->x[2];
+    uint32_t h = spawn(c, heap, F_WAIT_EVENT_TID, 0, 50, 0);
+    CHECK_EQ(start(c, h), 0);
+    T_WAIT_UNTIL(waits_in_sync(h));
+    long before = sleeps_of(S.tid[0]);
+    CHECK(before >= 0);
+    CHECK_EQ(t_svc(c, SVC_SIGNAL_EVENT, w, 0, 0, 0, 0, 0), 0);
+    rl_sleep_ns(20000000);
+    CHECK_EQ(get(&S.flag[0]), 0);
+    CHECK_EQ(sleeps_of(S.tid[0]), before);
+    CHECK_EQ(join(c, heap, h), 0);
+    CHECK_EQ(get(&S.flag[0]), 1);
+    CHECK_EQ(S.ok[0], 1);
+}
+#endif
+
+TEST(signal_to_address_wakes_every_waiter_on_every_core_round_after_round)
+{
+    uint64_t heap;
+    rl_ctx *c = setup(&heap);
+    S.workers = 12;
+    S.iters = 3000;
+    uint32_t hs[12];
+    for (int i = 0; i < S.workers; i++) {
+        hs[i] = spawn(c, heap, F_ROUNDS, i, 40 + 4 * (i % 3), i % 3);
+        CHECK(hs[i] != 0);
+    }
+    for (int i = 0; i < S.workers; i++)
+        CHECK_EQ(start(c, hs[i]), 0);
+    __atomic_store_n((uint32_t *)(void *)(t_mem() + S.gen), 1u, __ATOMIC_RELEASE);
+    CHECK_EQ(t_svc(c, SVC_SIGNAL_TO_ADDRESS, S.gen, 0, 0, (uint64_t)-1, 0, 0), 0);
+    for (int i = 0; i < S.workers; i++)
+        CHECK_EQ(join(c, heap, hs[i]), 0);
+    CHECK_EQ(get(&S.acks), S.workers * S.iters);
+    CHECK_EQ(*(uint32_t *)(void *)(t_mem() + S.gen), (uint32_t)S.iters + 1);
 }
