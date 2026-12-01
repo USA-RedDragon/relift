@@ -3540,6 +3540,15 @@ void nvn_vk_test_clear_lost(void)
 
 static bool spec_check(void);
 
+/**
+ * @brief Set around a submit of the early hand-off (a set's batch after chunk_ns of recording): it carries no mirror
+ * readback and waits for none. The readback goes with the next submit that is not one, or with the flush a read of
+ * guest memory makes first (g_readback_deferred), so no read and no completion the game sees comes before it lands.
+ */
+static bool g_chunk_submit;
+/** @brief A batch went without the mirror readback it could have carried (g_chunk_submit) and none went since. */
+static bool g_readback_deferred;
+
 /** @brief Ends the command buffer and submits it with the slot's fence; false (logged) when the device refuses. */
 static bool submit_recorded(replay *r)
 {
@@ -3554,12 +3563,17 @@ static bool submit_recorded(replay *r)
     nvn_gpuprof_mark_kinds();
     if (gpu_ts.pool)
         VK(vkCmdWriteTimestamp)(g.cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, gpu_ts.pool, 2 * g.slot + 1);
-    bool copies = nvn_mirror_readback_pending();
+    bool chunk = g_chunk_submit && nvn_mirror_any();
+    if (chunk)
+        g_readback_deferred = true;
+    bool copies = !chunk && nvn_mirror_readback_pending();
     /* One readback's state is kept at a time: one still in flight lands before this batch records its own, and a
      * batch with nothing to read back records none, so the one in flight keeps its state. */
     if (copies && !nvn_vk_land_mirrors())
         rl_log(RL_LOG_ERROR, "nvn", "the host device failed the batch whose mirror readback was in flight");
-    bool readback = landing_slot() < 0 && nvn_mirror_record_readback(g.cb);
+    bool readback = !chunk && landing_slot() < 0 && nvn_mirror_record_readback(g.cb);
+    if (!chunk)
+        g_readback_deferred = false;
     bool lands = readback && nvn_mirror_lands();
     if (readback && nvn_mirror_batch_writes(nvn_vk_mark_write_range))
         g_writes.marks = true;
@@ -4075,6 +4089,9 @@ static bool wait_writers(uint64_t lo, uint64_t hi, bool all)
             seq = pending[s].seq;
     if (!seq)
         return true;
+    /* a writer may have written mirrors whose readback no batch carries yet: it goes now, and lands */
+    if (g_readback_deferred)
+        return (nvn_vk_flush)(NULL);
     if (nvn_vk_bound_on() && !bound_keeps(nvn_wait_site)) {
         nvn_vk_bound_skip(nvn_wait_site);
         return true;
@@ -4516,6 +4533,8 @@ bool(nvn_vk_submit)(replay *r)
     uint32_t s = g.slot;
     if (!submit_recorded(r))
         return false;
+    if (g_chunk_submit && nvn_mirror_any())
+        return true;
     /* A batch that copies pool mirrors back waits here, and so does one a CPU read let run on (read_past_marks): the
      * guest reads those bytes at its next sync. */
     if (!pending[s].copies && landing_slot() < 0)
@@ -4538,8 +4557,10 @@ uint64_t nvn_vk_flush_epoch(void) { return __atomic_load_n(&g_flush_epoch, __ATO
 
 bool(nvn_vk_flush)(replay *r)
 {
-    bool recorded = g_recording;
+    bool recorded = g_recording || g_readback_deferred;
     bool ok = flush_once(r);
+    if (ok && g_readback_deferred && !g_recording)
+        ok = nvn_vk_begin(r) && flush_once(r);
     while (ok && recorded && nvn_mirror_readback_pending())
         ok = nvn_vk_begin(r) && flush_once(r);
     /* Everything recorded before this call has been submitted and waited for. */
@@ -10109,8 +10130,13 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
     if (g_want_retire)
         nvn_vk_retire_poll();
     if (rc == RL_OK && g_recording && chunk_ns() > 0 && !open_pass.open && !open_cs.open &&
-        nvn_vk_chunk_due(now_ns() - g_batch_t0, false, false, chunk_ns()) && !nvn_vk_submit(r))
-        rc = nvn_vk_stop(r, "the host device failed a chunk submit after %s", nvn_cmd_name(e->op));
+        nvn_vk_chunk_due(now_ns() - g_batch_t0, false, false, chunk_ns())) {
+        g_chunk_submit = true;
+        bool ok = nvn_vk_submit(r);
+        g_chunk_submit = false;
+        if (!ok)
+            rc = nvn_vk_stop(r, "the host device failed a chunk submit after %s", nvn_cmd_name(e->op));
+    }
     if (rc == RL_OK && sync_each_command() && !nvn_vk_flush(r)) {
         rl_log(RL_LOG_ERROR, "nvn", "the host device failed after %s; last %s", nvn_cmd_name(e->op), nvn_draw_last());
         if (gpu_trace)
