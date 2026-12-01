@@ -1153,7 +1153,8 @@ TEST(nvn_mirror_reads_back_only_the_pages_a_program_marks)
     CHECK_EQ(w1.read[NVN_MW_MARKED] - w0.read[NVN_MW_MARKED], (uint64_t)PAGE_BYTES);
     CHECK_EQ(w1.noted[NVN_MW_MARKED] - w0.noted[NVN_MW_MARKED], (uint64_t)PAGE_BYTES);
     CHECK_EQ(w1.read[NVN_MW_OTHER] - w0.read[NVN_MW_OTHER], 0u);
-    CHECK(w1.up_fresh - w0.up_fresh >= hp);
+    /* a new mirror's upload leaves out its zero 4 KiB pages: the one the guest wrote goes up */
+    CHECK(w1.up_fresh - w0.up_fresh >= PAGE_BYTES);
     VK(vkDestroyPipeline)(g.dev, pipe, NULL);
     VK(vkDestroyPipelineLayout)(g.dev, pl, NULL);
     VK(vkDestroyShaderModule)(g.dev, sm, NULL);
@@ -3073,21 +3074,22 @@ TEST(nvn_imported_pool_gpu_writes_reach_the_write_watches_over_them)
     }
     uint64_t heap = t_heap(c, 0x400000);
     uint64_t hp = hos.vm.host_page;
-    uint64_t at = (heap + 0x40000 + 0xffff) / 0x10000 * 0x10000;
-    uint64_t size = 0x40000, pool = heap + 0x100;
+    uint64_t at = (heap + 0x40000 + 16 * hp - 1) / (16 * hp) * (16 * hp);
+    uint64_t size = 48 * hp, pool = heap + 0x100;
     uint8_t *m = t_mem();
     CHECK(nvn_pool_make(pool, at, size, 0));
     void *buf = NULL;
     uint64_t off = 0;
-    if (!nvn_guest_buffer(at + 0x20000, 8 * hp, &buf, &off)) {
+    if (!nvn_guest_buffer(at + 16 * hp, 8 * hp, &buf, &off)) {
         printf("  skipped: the host device did not import the pool\n");
         CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool, 0, 0, 0), RET);
         rl_settings_set("nvn.memory", "auto");
         return;
     }
     nvn_watch w, other;
-    CHECK(nvn_watch_start(&w, at + 0x20000, 8 * hp));
-    CHECK(nvn_watch_start(&other, at + 0x30000, 4 * hp));
+    /* the fill covers w's 8 host pages; other starts 8 host pages past its end, at any host page size */
+    CHECK(nvn_watch_start(&w, at + 16 * hp, 8 * hp));
+    CHECK(nvn_watch_start(&other, at + 32 * hp, 4 * hp));
     replay r;
     memset(&r, 0, sizeof r);
     r.c = c;
@@ -3095,9 +3097,9 @@ TEST(nvn_imported_pool_gpu_writes_reach_the_write_watches_over_them)
     CHECK(nvn_vk_begin(&r));
     VK(vkCmdFillBuffer)(g.cb, (VkBuffer)buf, off, 8 * hp, 0x5a5a5a5au);
     nvn_vk_barrier(g.cb);
-    nvn_vk_mark_write_range(at + 0x20000, 8 * hp);
+    nvn_vk_mark_write_range(at + 16 * hp, 8 * hp);
     CHECK(nvn_vk_flush(&r));
-    CHECK_EQ(rl_ld32(m, at + 0x20000 + 4 * hp), 0x5a5a5a5au);
+    CHECK_EQ(rl_ld32(m, at + 16 * hp + 4 * hp), 0x5a5a5a5au);
     CHECK(nvn_watch_changed(&w));
     CHECK(!nvn_watch_changed(&other));
     CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool, 0, 0, 0), RET);
@@ -3262,7 +3264,8 @@ TEST(nvn_gpu_memory_report_names_each_binding_its_pool_and_where_it_lives)
     nvn_track_page_force(0);
     uint64_t heap = t_heap(c, 0x400000);
     uint64_t hp = hos.vm.host_page;
-    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp;
+    /* the pool is one aligned group of 16 host pages, so the group a write opens is the pool */
+    uint64_t at = (heap + 0x20000 + 16 * hp - 1) / (16 * hp) * (16 * hp);
     uint64_t size = 16 * hp, pool = heap + 0x100;
     uint8_t *m = t_mem();
     CHECK(nvn_pool_make(pool, at, size, 0));
