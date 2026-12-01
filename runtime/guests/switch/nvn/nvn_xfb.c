@@ -140,7 +140,7 @@ static int resume(replay *r, uint64_t control)
     for (uint32_t i = 0; rc == RL_OK && i < NVN_XFB_BUFFERS; i++) {
         uint64_t at;
         if ((rc = control_word(r, control, 1 + i, &at)) == RL_OK)
-            rl_st32(st->xfb.counters.map, 4u * i, rl_ld32(r->mem, at));
+            rl_st32(st->xfb.counters.map, 4u * i, rl_ld32(nvn_rd("xfb byte count on resume", r->mem, at, 4), 0));
     }
     if (rc == RL_OK)
         st->xfb.on = true;
@@ -167,7 +167,8 @@ static int draw_auto(replay *r, uint32_t mode, uint64_t control)
         rc = settle(r);
     if (rc != RL_OK)
         return rc;
-    uint32_t stride = rl_ld32(r->mem, w0), bytes = rl_ld32(r->mem, w1);
+    uint32_t stride = rl_ld32(nvn_rd("xfb stride", r->mem, w0, 4), 0);
+    uint32_t bytes = rl_ld32(nvn_rd("xfb byte count", r->mem, w1, 4), 0);
     if (!stride)
         return nvn_vk_stop(r, "nvnCommandBufferDrawTransformFeedback with a stride of 0 in its control buffer");
     return nvn_draw_arrays(r, mode, 0, bytes / stride);

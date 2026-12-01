@@ -274,6 +274,154 @@ const uint8_t *nvn_capture_view(const uint8_t *mem, uint64_t guest, uint64_t n)
     return out;
 }
 
+int nvn_rd_stats_flag = -1;
+
+void nvn_rd_stats_force(int on) { nvn_rd_stats_flag = on; }
+
+/** @brief The most takes a counted replay read was behind the newest take, since the last report. */
+static uint64_t rd_behind;
+
+#define RD_SITES 512u
+#define RD_COUNTS 8
+
+/** @brief RELIFT_NVN_READ_STATS: per read site (open addressing by the site string's address), its counts. */
+static struct {
+    const char *name;
+    uint64_t n[RD_COUNTS];
+} RD[RD_SITES];
+
+static uint32_t rd_slot(const char *site)
+{
+    uint32_t h = (uint32_t)(((uintptr_t)site >> 3) * 2654435761u) % RD_SITES;
+    for (uint32_t k = 0; k < RD_SITES; k++, h = (h + 1) % RD_SITES) {
+        const char *at = __atomic_load_n(&RD[h].name, __ATOMIC_ACQUIRE);
+        if (at == site)
+            return h;
+        if (!at) {
+            const char *none = NULL;
+            if (__atomic_compare_exchange_n(&RD[h].name, &none, site, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE) ||
+                none == site)
+                return h;
+        }
+    }
+    return UINT32_MAX;
+}
+
+/** @brief Whether every page of [guest, guest + n) written after take has its bytes at take in a kept capture. */
+static bool rd_kept(uint64_t take, uint64_t guest, uint64_t n)
+{
+    uint64_t page = hos.vm.host_page ? hos.vm.host_page : 4096;
+    bool kept = true;
+    pthread_mutex_lock(&C.mu);
+    for (uint64_t a = guest / page * page; a < guest + n && kept; a += page) {
+        if (!(nvn_track_since(a, 1, take) & NVN_SINCE_WRITTEN))
+            continue;
+        const cap_run *hit = NULL;
+        for (uint64_t t = take; t && t + NVN_CAPTURE_KEEP > C.last && !hit; t--) {
+            const cap *c = held(t);
+            hit = c ? run_at(c, a) : NULL;
+        }
+        kept = hit != NULL;
+    }
+    pthread_mutex_unlock(&C.mu);
+    return kept;
+}
+
+void nvn_rd_note(const char *site, const uint8_t *mem, uint64_t guest, uint64_t n)
+{
+    if (nvn_rd_stats_flag < 0) {
+        const char *e = getenv("RELIFT_NVN_READ_STATS");
+        nvn_rd_stats_flag = e && *e && strcmp(e, "0") != 0;
+    }
+    if (!nvn_rd_stats_flag || !n)
+        return;
+    uint32_t s = rd_slot(site);
+    if (s == UINT32_MAX)
+        return;
+    uint64_t *c = RD[s].n;
+    __atomic_add_fetch(&c[0], 1, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&c[1], n, __ATOMIC_RELAXED);
+    uint64_t take = t_take;
+    if (!take) {
+        __atomic_add_fetch(&c[6], 1, __ATOMIC_RELAXED);
+        return;
+    }
+    uint64_t behind = __atomic_load_n(&C.last, __ATOMIC_RELAXED) - take;
+    if (behind > __atomic_load_n(&rd_behind, __ATOMIC_RELAXED))
+        __atomic_store_n(&rd_behind, behind, __ATOMIC_RELAXED);
+    unsigned since = mem == hos.vm.base ? nvn_track_since(guest, n, take) : NVN_SINCE_UNTRACKED;
+    if (since & NVN_SINCE_UNTRACKED)
+        __atomic_add_fetch(&c[5], 1, __ATOMIC_RELAXED);
+    if (!(since & NVN_SINCE_WRITTEN))
+        return;
+    __atomic_add_fetch(&c[2], 1, __ATOMIC_RELAXED);
+    bool kept = rd_kept(take, guest, n);
+    __atomic_add_fetch(&c[kept ? 3 : 4], 1, __ATOMIC_RELAXED);
+    uint8_t *was = kept ? malloc(n) : NULL;
+    if (!was)
+        return;
+    nvn_capture_read(take, mem, guest, was, n);
+    if (memcmp(was, mem + guest, n))
+        __atomic_add_fetch(&c[7], 1, __ATOMIC_RELAXED);
+    free(was);
+}
+
+bool nvn_rd_site_counts(const char *site, uint64_t out[8])
+{
+    for (uint32_t i = 0; i < RD_SITES; i++) {
+        const char *at = __atomic_load_n(&RD[i].name, __ATOMIC_ACQUIRE);
+        if (at && !strcmp(at, site)) {
+            for (int k = 0; k < RD_COUNTS; k++)
+                out[k] = __atomic_load_n(&RD[i].n[k], __ATOMIC_RELAXED);
+            return true;
+        }
+    }
+    return false;
+}
+
+void nvn_rd_report(double frames)
+{
+    if (nvn_rd_stats_flag <= 0 || frames <= 0)
+        return;
+    static uint64_t last[RD_SITES][RD_COUNTS];
+    static uint64_t d[RD_SITES][RD_COUNTS];
+    uint64_t sum[RD_COUNTS] = { 0 };
+    for (uint32_t i = 0; i < RD_SITES; i++)
+        for (int k = 0; k < RD_COUNTS; k++) {
+            uint64_t v = __atomic_load_n(&RD[i].n[k], __ATOMIC_RELAXED);
+            d[i][k] = v - last[i][k];
+            last[i][k] = v;
+            sum[k] += d[i][k];
+        }
+    uint64_t behind = __atomic_exchange_n(&rd_behind, 0, __ATOMIC_RELAXED);
+    rl_log(RL_LOG_INFO, "nvn",
+           "replay reads per present: %.1f reads (%.1f KiB), %.1f of a page written after their take: %.1f with the "
+           "take's bytes kept (%.1f of them differ from live), %.1f late; %.1f of untracked pages, %.1f by inline "
+           "replay; %.1f MiB tracked; a replay read at most %llu takes behind the guest",
+           (double)sum[0] / frames, (double)sum[1] / 1024 / frames, (double)sum[2] / frames, (double)sum[3] / frames,
+           (double)sum[7] / frames, (double)sum[4] / frames, (double)sum[5] / frames, (double)sum[6] / frames,
+           (double)nvn_track_tracked_bytes() / (1024 * 1024), (unsigned long long)behind);
+    char line[8192];
+    int at = 0;
+    for (;;) {
+        uint32_t best = UINT32_MAX;
+        for (uint32_t i = 0; i < RD_SITES; i++)
+            if (d[i][0] && (best == UINT32_MAX || d[i][2] > d[best][2] || (d[i][2] == d[best][2] && d[i][0] > d[best][0])))
+                best = i;
+        if (best == UINT32_MAX || at >= (int)sizeof line - 200)
+            break;
+        const uint64_t *v = d[best];
+        at += snprintf(line + at, sizeof line - (size_t)at,
+                       "%s%s %.1f (%.1f KiB; newer %.1f, kept %.1f, differ %.1f, late %.1f, untracked %.1f, inline %.1f)",
+                       at ? "; " : "", RD[best].name, (double)v[0] / frames, (double)v[1] / 1024 / frames,
+                       (double)v[2] / frames, (double)v[3] / frames, (double)v[7] / frames, (double)v[4] / frames,
+                       (double)v[5] / frames, (double)v[6] / frames);
+        d[best][0] = 0;
+    }
+    if (at)
+        rl_log(RL_LOG_INFO, "nvn", "replay reads per present by site: %s", line);
+}
+
 uint64_t nvn_capture_last(void)
 {
     pthread_mutex_lock(&C.mu);
@@ -508,6 +656,7 @@ void nvn_capture_stats(uint64_t *late, uint64_t *bytes, uint64_t *takes, uint64_
 
 void nvn_capture_report(double frames)
 {
+    nvn_rd_report(frames);
     if (!nvn_capture_on() || frames <= 0)
         return;
     static uint64_t late0, bytes0, takes0, ns0;

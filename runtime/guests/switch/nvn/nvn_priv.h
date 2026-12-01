@@ -442,6 +442,9 @@ bool nvn_vk_rt_inside(const nvn_tex_desc *d, uint32_t level, uint32_t layer);
  * its storage at storage, to (to_storage) or from packed texels (rows of r's
  * width, tightly packed). False when r lies outside the level.
  */
+/** @brief nvn_tex_copy from storage into packed, which only reads storage. */
+bool nvn_tex_read(const nvn_tex_desc *d, const uint8_t *storage, uint32_t level, uint32_t layer, const nvn_region *r,
+                  uint8_t *packed);
 bool nvn_tex_copy(const nvn_tex_desc *d, uint8_t *storage, uint32_t level, uint32_t layer, const nvn_region *r,
                   uint8_t *packed, bool to_storage);
 /** @brief Copies the layout of the texture at guest address tex into out; false when there is none. No pointer into the object escapes. */

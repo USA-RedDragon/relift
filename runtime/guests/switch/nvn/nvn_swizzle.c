@@ -69,6 +69,12 @@ void nvn_tex_level_blocks(const nvn_tex_desc *d, uint32_t level, uint32_t *gbh, 
     *gbd = d->target == 2 ? level_block_d(d, depth) : 1;
 }
 
+bool nvn_tex_read(const nvn_tex_desc *d, const uint8_t *storage, uint32_t level, uint32_t layer, const nvn_region *r,
+                  uint8_t *packed)
+{
+    return nvn_tex_copy(d, (uint8_t *)(uintptr_t)storage, level, layer, r, packed, false);
+}
+
 bool nvn_tex_copy(const nvn_tex_desc *d, uint8_t *storage, uint32_t level, uint32_t layer, const nvn_region *r,
                   uint8_t *packed, bool to_storage)
 {
