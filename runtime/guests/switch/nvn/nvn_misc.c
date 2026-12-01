@@ -149,8 +149,46 @@ static struct {
     uint32_t n;
 } promised = { .lock = PTHREAD_MUTEX_INITIALIZER };
 
+/**
+ * @brief RELIFT_NVN_EVENT_STATS=1: per event word, the signals queued submits promised (writes and adds), the game's
+ * polls of it and how many a promise answered; logged every 4096 polls. Up to 8 words, racy counts.
+ */
+static struct {
+    uint64_t addr, writes, adds, polls, answered, cpu;
+} ev_stat[8];
+
+static void ev_note(uint64_t addr, int what)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_EVENT_STATS");
+        on = e && *e == '1';
+    }
+    if (!on)
+        return;
+    static uint64_t polls;
+    for (int i = 0; i < 8; i++) {
+        if (!ev_stat[i].addr)
+            ev_stat[i].addr = addr;
+        if (ev_stat[i].addr != addr)
+            continue;
+        uint64_t *f = what == 0 ? &ev_stat[i].writes : what == 1 ? &ev_stat[i].adds : what == 2 ? &ev_stat[i].polls
+                      : what == 3 ? &ev_stat[i].answered : &ev_stat[i].cpu;
+        __atomic_fetch_add(f, 1, __ATOMIC_RELAXED);
+        break;
+    }
+    if (what == 2 && (__atomic_add_fetch(&polls, 1, __ATOMIC_RELAXED) & 4095) == 0)
+        for (int i = 0; i < 8 && ev_stat[i].addr; i++)
+            rl_log(RL_LOG_INFO, "nvn",
+                   "event word 0x%llx: %llu queued writes, %llu queued adds, %llu CPU signals, %llu polls, %llu answered ahead",
+                   (unsigned long long)ev_stat[i].addr, (unsigned long long)ev_stat[i].writes,
+                   (unsigned long long)ev_stat[i].adds, (unsigned long long)ev_stat[i].cpu,
+                   (unsigned long long)ev_stat[i].polls, (unsigned long long)ev_stat[i].answered);
+}
+
 void nvn_event_promise(uint64_t addr, uint32_t value, bool add, uint32_t now, uint64_t seq)
 {
+    ev_note(addr, add ? 1 : 0);
     pthread_mutex_lock(&promised.lock);
     uint32_t i = 0;
     while (i < promised.n && promised.v[i].addr != addr)
@@ -201,11 +239,9 @@ uint64_t nvnh_nvnEventGetValue(rl_ctx *c, uint8_t *mem)
     static int ahead = -1;
     static int8_t is_ab = -1;
     uint32_t v;
+    ev_note(e->addr, 2);
     if (nvn_flag("RELIFT_NVN_EVENT_AHEAD", &ahead, &is_ab) && promise_of(e->addr, &v)) {
-        static uint64_t answered;
-        if ((__atomic_add_fetch(&answered, 1, __ATOMIC_RELAXED) & 1023) == 1)
-            rl_log(RL_LOG_INFO, "nvn", "event polls answered ahead of the replay: %llu so far",
-                   (unsigned long long)__atomic_load_n(&answered, __ATOMIC_RELAXED));
+        ev_note(e->addr, 3);
         __atomic_fetch_add(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);
         c->x[0] = v;
         return nvn_ret(c);
@@ -295,6 +331,7 @@ uint64_t nvnh_nvnEventSignal(rl_ctx *c, uint8_t *mem)
     if (!e)
         return RL_PENDING;
     uint32_t *p = (uint32_t *)(void *)(mem + e->addr);
+    ev_note(e->addr, 4);
     if ((uint32_t)c->x[1] == EVENT_ADD)
         __atomic_add_fetch(p, (uint32_t)c->x[2], __ATOMIC_RELEASE);
     else
