@@ -1210,6 +1210,28 @@ RL_FP_COLD uint64_t rl_fp64_muladd_cold(uint64_t addend, uint64_t a, uint64_t b)
     return rl_fp64_muladd(addend, a, b, 0, NULL);
 }
 
+#define COLD_FPCR(name, U) \
+    RL_FP_COLD U name##_cold_fpcr(U a, U b, uint32_t fpcr) { return name(a, b, fpcr, NULL); }
+
+COLD_FPCR(rl_fp32_add, uint32_t)
+COLD_FPCR(rl_fp32_sub, uint32_t)
+COLD_FPCR(rl_fp32_mul, uint32_t)
+COLD_FPCR(rl_fp32_div, uint32_t)
+COLD_FPCR(rl_fp64_add, uint64_t)
+COLD_FPCR(rl_fp64_sub, uint64_t)
+COLD_FPCR(rl_fp64_mul, uint64_t)
+COLD_FPCR(rl_fp64_div, uint64_t)
+
+RL_FP_COLD uint32_t rl_fp32_muladd_cold_fpcr(uint32_t addend, uint32_t a, uint32_t b, uint32_t fpcr)
+{
+    return rl_fp32_muladd(addend, a, b, fpcr, NULL);
+}
+
+RL_FP_COLD uint64_t rl_fp64_muladd_cold_fpcr(uint64_t addend, uint64_t a, uint64_t b, uint32_t fpcr)
+{
+    return rl_fp64_muladd(addend, a, b, fpcr, NULL);
+}
+
 RL_FP_COLD uint32_t rl_fp32_sqrt_cold(uint32_t a) { return rl_fp32_sqrt(a, 0, NULL); }
 
 RL_FP_COLD uint64_t rl_fp64_sqrt_cold(uint64_t a) { return rl_fp64_sqrt(a, 0, NULL); }
