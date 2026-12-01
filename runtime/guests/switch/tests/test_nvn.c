@@ -238,11 +238,19 @@ TEST(nvn_rt_ahead_lets_the_game_run_past_a_submit_and_waits_at_its_own_sync_wait
     CHECK_EQ(atomic_load(&async_n), 3u);
     CHECK_EQ(atomic_load(&async_seen[0]), 1u);
     CHECK_EQ(atomic_load(&async_seen[2]), 3u);
-    /* without captures a submit's job reads live guest memory, so the poster waits for it */
+    /* the game runs ahead without captures too: what the GPU reads it reads after the submit and before the work is
+     * reported finished, live */
     nvn_capture_force(0);
-    CHECK(!nvn_rt_ahead_on());
+    CHECK(nvn_rt_ahead_on());
     CHECK(nvn_async_post_at("nvnQueueSubmitCommands", async_item, (void *)4));
-    CHECK_EQ(atomic_load(&async_n), 4u);
+    CHECK(nvn_async_post_at("nvnSyncWait", async_item, (void *)5));
+    CHECK_EQ(atomic_load(&async_n), 5u);
+    nvn_capture_force(-1);
+    /* held back, a submit's poster waits for its job */
+    nvn_rt_ahead_force(0);
+    CHECK(!nvn_rt_ahead_on());
+    CHECK(nvn_async_post_at("nvnQueueSubmitCommands", async_item, (void *)6));
+    CHECK_EQ(atomic_load(&async_n), 6u);
     nvn_rt_ahead_force(-1);
     nvn_render_thread_force(-1);
     CHECK(!nvn_rt_ahead_entry("nvnWindowAcquireTexture"));

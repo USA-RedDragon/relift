@@ -61,8 +61,6 @@ void nvn_rt_ahead_force(int on) { ahead_force = on; }
 
 bool nvn_rt_ahead_on(void)
 {
-    if (!nvn_capture_on())
-        return false;
     return ahead_force != 0;
 }
 
