@@ -1094,7 +1094,7 @@ fn unit_table(
     }
     let _ = write!(
         t,
-        " }};\nconst rl_unit {sym};\nconst rl_unit {sym} = {{\n    RL_ABI_VERSION,\n    sizeof(rl_ctx),\n    {{ {} }},\n    {}u,\n    0,\n    fns,\n    0,\n    0,\n    {:?},\n    {},\n    maps,\n}};\n",
+        " }};\nconst rl_unit {sym};\nconst rl_unit {sym} = {{\n    RL_ABI_VERSION,\n    sizeof(rl_ctx),\n    {{ {} }},\n    {}u,\n    0,\n    fns,\n    0,\n    0,\n    {:?},\n    {},\n    maps,\n    {},\n}};\n",
         opts.image_id
             .iter()
             .map(|b| format!("{b:#04x}"))
@@ -1106,6 +1106,11 @@ fn unit_table(
             "(uint32_t)(sizeof maps / sizeof maps[0])".to_string()
         } else {
             format!("{}u", maps.len())
+        },
+        if opts.write_marks {
+            "RL_UNIT_WRITE_MARKS"
+        } else {
+            "0"
         },
         sym = opts.unit_symbol
     );

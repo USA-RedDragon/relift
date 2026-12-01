@@ -118,6 +118,7 @@ static const rl_unit g_unit = {
     .fn_count = 3,
     .fns = g_fns,
     .name = "loader-test",
+    .flags = RL_UNIT_HOST,
 };
 
 static const rl_unit *const g_units[] = { &g_unit };

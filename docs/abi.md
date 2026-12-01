@@ -9,7 +9,7 @@ memory access, exclusives, barriers, dispatch lookup, system instructions,
 floating point), which includes the first. Lifted A64 code includes only the
 A64 header and builds with `-Iruntime/core/include
 -Iruntime/cpus/arm64/include`. This file gives the reason for each choice.
-Contract version: `RL_ABI_VERSION` <!-- docgen:const file=runtime/core/include/relift/abi_core.h name=RL_ABI_VERSION print=value -->`15`<!-- /docgen:const -->.
+Contract version: `RL_ABI_VERSION` <!-- docgen:const file=runtime/core/include/relift/abi_core.h name=RL_ABI_VERSION print=value -->`16`<!-- /docgen:const -->.
 
 ## 0. Runtime layers
 
@@ -216,6 +216,9 @@ outside it.
   (`rl_vm_kernel_write` and `_copy`, discards, shared-memory maps, IPC
   buffers and replies, the memory routine overrides, setjmp, kernel mutex
   words, video engines) call `rl_dirty_mark` or `rl_dirty_mark_vm`.
+- **Every lifted unit says it marks** (`RL_UNIT_WRITE_MARKS` in
+  `rl_unit.flags`); a guest with marks refuses one that does not (section 6,
+  registration ABI).
 - **The collector** (`rl_dirty_take`, one consumer) clears and reports the
   runs of marked pages in a range; `rl_dirty_sync` follows a batch of takes.
   How a take orders the data a mark stands for depends on the host
@@ -975,8 +978,13 @@ Windows). [verified: hot-load prototype]
 **Registration ABI** (`rl_unit`): ABI version, `sizeof(rl_ctx)`, 32-byte
 image id, sorted `rl_fn_entry` array (guest address, guest size, flags,
 host function), a line map field no build fills yet (section 11, still to
-come), code base, name, and the function maps of its shards
-(section 11). The same record
+come), code base, name, the function maps of its shards
+(section 11), and flags (`enum rl_unit_flags`): lifted code emitted with
+write marks says `RL_UNIT_WRITE_MARKS`, and units of host code the runtime
+registers itself say `RL_UNIT_HOST`. A guest that declares write marks
+(section 2.1) refuses a static or hot unit with neither, with a message that
+names the rebuild: lifted code that sets no marks would write guest memory
+that the layers reading the marks never see. The same record
 describes statically linked code: the emitted program file holds the unit
 table and passes it to the loader in `rl_switch_program` (`units` and
 `unit_count`), and the runtime fills its table from it at start-up. Bundled code mods

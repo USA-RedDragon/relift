@@ -289,6 +289,7 @@ static int replace_exports(const rl_switch_module *m, const dyn_info *d)
         .fn_count = n,
         .fns = e,
         .name = m->name,
+        .flags = RL_UNIT_HOST,
     };
     const rl_unit *list[1] = { u };
     return rl_units_register(list, 1) == 0 ? (int)n : -1;

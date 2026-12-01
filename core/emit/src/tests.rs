@@ -115,6 +115,21 @@ fn calls_check_pending_and_tail_calls_use_musttail() {
     assert!(unit.contains("{ UINT64_C(0x10c), 8u, RL_FN_MAY_UNWIND, F_10c },"));
     assert!(unit.contains("const rl_unit rl_unit_module = {"));
     assert!(unit.contains("{ 0x00, 0x00, "), "{unit}");
+    assert!(unit.contains("    maps,\n    0,\n};"), "{unit}");
+    let marked = emit(
+        &Toy,
+        &fns,
+        &[],
+        &Options {
+            write_marks: true,
+            ..Options::default()
+        },
+    );
+    let unit = &marked.files.last().expect("unit").text;
+    assert!(
+        unit.contains("    maps,\n    RL_UNIT_WRITE_MARKS,\n};"),
+        "{unit}"
+    );
 }
 
 #[test]
@@ -802,7 +817,7 @@ fn shards_carry_a_function_map_and_the_unit_lists_them() {
         unit.contains("static const rl_fn_map *const maps[] = { &rl_unit_module_map0, };"),
         "{unit}"
     );
-    assert!(unit.contains("    1u,\n    maps,\n};"), "{unit}");
+    assert!(unit.contains("    1u,\n    maps,\n    0,\n};"), "{unit}");
 }
 
 #[test]
