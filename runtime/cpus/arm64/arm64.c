@@ -45,9 +45,9 @@ static uint64_t host_override(rl_ctx *c, uint8_t *mem)
     rl_fn f = rl_dispatch_host_fn(c->pc);
     if (RL_UNLIKELY(!f))
         return rl_dispatch_miss(c, mem);
-    uint32_t mode = rl_arm64_host_enter();
+    rl_arm64_host_enter_ctx(c, "a host override");
     uint64_t r = f(c, mem);
-    rl_arm64_host_leave(mode);
+    rl_arm64_host_leave_ctx(c);
     return r;
 }
 
@@ -71,6 +71,18 @@ void rl_arm64_set_fp_mxcsr(int version)
 }
 
 int rl_arm64_fp_mxcsr(void) { return rl_arm64_fp_mxcsr_on; }
+
+void rl_arm64_fp_mode_bad(const char *where, uint32_t csr, uint32_t want)
+{
+    uint64_t key = 0xcbf29ce484222325ull;
+    for (const char *p = where; *p; p++)
+        key = (key ^ (uint8_t)*p) * 0x100000001b3ull;
+    if (rl_once(key))
+        rl_log(RL_LOG_ERROR, "fpcr",
+               "MXCSR mode wrong at %s: MXCSR 0x%08x, its flush bits should be 0x%04x (a runtime entry or exit that "
+               "does not keep the mode)",
+               where, csr, want);
+}
 
 void rl_arm64_set_fpcr_const(int on)
 {
@@ -218,14 +230,14 @@ uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem)
                               (unsigned long long)c->pc, g_va_bits);
     }
     rl_miss_info m = rl_core_miss_classify(c, c->pc, (uintptr_t)__builtin_return_address(0));
-    uint32_t mode = rl_arm64_host_enter();
+    rl_arm64_host_enter_ctx(c, "a dispatch miss");
     rl_fn f = rl_core_miss_load(c, &m, c->fpcr);
     if (!f) {
         int r = rl_core_miss_at(c, mem, &m);
-        rl_arm64_host_leave(mode);
+        rl_arm64_host_leave_ctx(c);
         return (uint64_t)r;
     }
-    rl_arm64_host_leave(mode);
+    rl_arm64_host_leave_ctx(c);
     RL_MUSTTAIL return f(c, mem);
 }
 
@@ -241,14 +253,14 @@ uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem)
     }
     rl_miss_info m = { c->pc, c->pend.pc, call ? RL_MISS_CALL : RL_MISS_JUMP, 0 };
     c->pend.pc = 0;
-    uint32_t mode = rl_arm64_host_enter();
+    rl_arm64_host_enter_ctx(c, "a dispatch jump miss");
     rl_fn f = rl_core_miss_load(c, &m, c->fpcr);
     if (!f) {
         int r = rl_core_miss_at(c, mem, &m);
-        rl_arm64_host_leave(mode);
+        rl_arm64_host_leave_ctx(c);
         return (uint64_t)r;
     }
-    rl_arm64_host_leave(mode);
+    rl_arm64_host_leave_ctx(c);
     RL_MUSTTAIL return f(c, mem);
 }
 
@@ -272,14 +284,14 @@ uint64_t rl_arm64_preempt_resume(rl_ctx *c, uint8_t *mem)
 
 uint64_t rl_dispatch_cold(rl_ctx *c, uint8_t *mem)
 {
-    uint32_t mode = rl_arm64_host_enter();
+    rl_arm64_host_enter_ctx(c, "the cold copy's entry");
     rl_fn f = rl_core_cold(c->pc);
     if (!f) {
         int r = rl_core_miss(c, mem, c->pc, (uintptr_t)__builtin_return_address(0));
-        rl_arm64_host_leave(mode);
+        rl_arm64_host_leave_ctx(c);
         return (uint64_t)r;
     }
-    rl_arm64_host_leave(mode);
+    rl_arm64_host_leave_ctx(c);
     RL_MUSTTAIL return f(c, mem);
 }
 
