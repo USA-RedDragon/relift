@@ -596,6 +596,31 @@ TEST(a_woken_thread_whose_core_is_held_sleeps_on_until_it_gets_the_core)
     CHECK_EQ(get(&S.flag[0]), 1);
     CHECK_EQ(S.ok[0], 1);
 }
+
+TEST(a_thread_woken_under_the_kernel_lock_wakes_after_the_lock_is_let_go)
+{
+    uint64_t heap;
+    rl_ctx *c = setup(&heap);
+    CHECK_EQ(t_svc(c, SVC_CREATE_EVENT, 0, 0, 0, 0, 0, 0), 0);
+    uint32_t w = (uint32_t)c->x[1];
+    *(uint32_t *)(void *)(t_mem() + S.event) = (uint32_t)c->x[2];
+    uint32_t h = spawn(c, heap, F_WAIT_EVENT_TID, 0, 30, 1);
+    CHECK_EQ(start(c, h), 0);
+    T_WAIT_UNTIL(waits_in_sync(h));
+    long before = sleeps_of(S.tid[0]);
+    CHECK(before >= 0);
+    hos_lock();
+    CHECK_EQ(t_svc(c, SVC_SIGNAL_EVENT, w, 0, 0, 0, 0, 0), 0);
+    rl_sleep_ns(20000000);
+    long held = sleeps_of(S.tid[0]);
+    int ran = get(&S.flag[0]);
+    hos_unlock();
+    CHECK_EQ(held, before);
+    CHECK_EQ(ran, 0);
+    CHECK_EQ(join(c, heap, h), 0);
+    CHECK_EQ(get(&S.flag[0]), 1);
+    CHECK_EQ(S.ok[0], 1);
+}
 #endif
 
 TEST(signal_to_address_wakes_every_waiter_on_every_core_round_after_round)
@@ -618,3 +643,4 @@ TEST(signal_to_address_wakes_every_waiter_on_every_core_round_after_round)
     CHECK_EQ(get(&S.acks), S.workers * S.iters);
     CHECK_EQ(*(uint32_t *)(void *)(t_mem() + S.gen), (uint32_t)S.iters + 1);
 }
+
