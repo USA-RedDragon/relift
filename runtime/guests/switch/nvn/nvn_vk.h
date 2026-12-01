@@ -176,8 +176,8 @@ typedef struct vimg {
     uint32_t written_at;
     uint64_t sync_since;
     /**
-     * @brief The other images over any byte of its storage, listed when the set of images was as g.image_epoch was at
-     * alias_epoch (sync_alias lists them again once it changes).
+     * @brief The other images over any byte of its storage, in g.images order: current while alias_epoch is
+     * g.alias_epoch + 1 (an image made since adds itself; a retirement makes every list be listed again).
      */
     struct vimg **aliases;
     uint32_t naliases;
@@ -402,6 +402,9 @@ typedef struct nvn_vkdev {
     uint64_t write_stamp;
     /** @brief Counts the changes of the set of host images (one made, or some retired). */
     uint64_t image_epoch;
+    /** @brief Counts the retirements of host images: an image's alias list (vimg.aliases) is current while its
+     * alias_epoch equals it; a new image adds itself to the current lists it overlaps. */
+    uint64_t alias_epoch;
     uint64_t presents;
     /** @brief The host device runs on the host CPU (VK_PHYSICAL_DEVICE_TYPE_CPU, a software device). */
     bool device_on_cpu;
