@@ -13,7 +13,12 @@
 #include "hos.h"
 #include "nvn_priv.h"
 
+#include <relift/settings.h>
+
 #include <inttypes.h>
+#if defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__)
+#include <dlfcn.h>
+#endif
 #if defined(__linux__) || defined(__ANDROID__)
 #include <link.h>
 #endif
@@ -51,6 +56,12 @@ static int count_prot(void)
  * the fault hook lands its units before any access goes on. F_ON still says how the page is tracked once landed.
  */
 #define F_PEND 64u
+/**
+ * @brief A page a capture tracks whose writes the collector learns from write marks (nvn_track_add_marks), not from a
+ * fault: it is never armed for its tracking, only for a watch that needs faults (F_EXACT, or a texture watch), or as an
+ * observer under the marks check (debug.check_marks).
+ */
+#define F_MARK 128u
 
 typedef struct chunk {
     uint64_t stamp[CHUNK_PAGES];
@@ -76,6 +87,13 @@ typedef struct chunk {
     uint64_t ctake[CHUNK_PAGES];
     /** @brief Set by the fault hook when a mirrored page of the chunk was dirtied; the collector clears it before it scans. */
     uint32_t dirty;
+    /** @brief Set once a page of the chunk is tracked by marks (F_MARK): the collector takes the chunk's marks. */
+    uint32_t marked;
+    /**
+     * @brief Under the marks check, per page, the collection (g_hgen) that last took a mark of it, plus one; NULL until
+     * the check is on.
+     */
+    uint32_t *mgen;
     /**
      * @brief The use counts (nvn_track_use_on), NULL until they are on: per page, the faults on it, then from
      * CHUNK_PAGES the times a fault opened it (its group's tracked pages, which the next collect copies).
@@ -649,6 +667,215 @@ static void set_dirty(chunk *ck, uint32_t i, uint64_t stamp)
     __atomic_store_n(&ck->dirty, 1, __ATOMIC_RELEASE);
 }
 
+/** @brief A test's choice for nvn_track_add_marks (0: fault tracking as nvn_track_add; -1: marks where kept). */
+static int g_marks_force = -1;
+
+void nvn_track_marks_force(int on) { g_marks_force = on; }
+
+/** @brief Whether nvn_track_add_marks tracks by marks: the guest space keeps them and no test forced faults. */
+static bool marks_on(void) { return g_marks_force != 0 && rl_dirty_on(&hos.vm); }
+
+/** @brief debug.check_marks as read when the tracker was made ready, and a test's choice over it (-1: none). */
+static bool g_check_setting;
+static int g_check_force = -1;
+
+static bool check_on(void) { return g_check_force < 0 ? g_check_setting : g_check_force != 0; }
+
+/**
+ * @brief Whether the collector arms a tracked page with flags fl: a page tracked by marks only when an exact watch
+ * needs its faults (nvn_watch_cpu_after; the collector armed it before marks) or as the marks check's observer.
+ */
+static bool arms(uint8_t fl) { return !(fl & F_MARK) || (fl & F_EXACT) || check_on(); }
+
+/**
+ * @brief The marks check (debug.check_marks): faults on armed pages tracked by marks, noted by the fault hook (the
+ * guest page, the collection count then, and the host code that wrote), in a ring the collector reads under the
+ * harvest lock. Entries whose page was taken by no collection from theirs on, two collections later, are unmarked
+ * writes, counted per site (up to CHECK_SITES sites, each logged once).
+ */
+#define CHECK_RING 4096u
+#define CHECK_SITES 64u
+static struct {
+    uint64_t page[CHECK_RING], gen[CHECK_RING], seq[CHECK_RING];
+    uintptr_t pc[CHECK_RING], ret[CHECK_RING], fpr[CHECK_RING];
+    uint8_t layer[CHECK_RING];
+    uint64_t head, tail, lost, checked, unmarked;
+    struct {
+        uintptr_t pc, ret, fpr;
+        uint8_t layer;
+        uint64_t n;
+    } site[CHECK_SITES];
+    uint32_t nsites;
+} g_chk;
+/** @brief Collections that took marks so far (harvest), the harvest's lock, and the seqlock nvn_track_page_dirty reads. */
+static uint32_t g_hgen;
+static pthread_mutex_t g_harvest_mu = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t g_hseq;
+/** @brief Harvests run, and tracked pages they found written. */
+static uint64_t g_harvests, g_harvest_pages;
+
+/** @brief Notes a fault on armed page `page` tracked by marks for the check. Signal safe. */
+static void check_note(uint64_t page, const rl_fault *f, uint8_t layer)
+{
+    uint64_t at = __atomic_load_n(&g_chk.head, __ATOMIC_ACQUIRE);
+    do {
+        if (at - __atomic_load_n(&g_chk.tail, __ATOMIC_ACQUIRE) >= CHECK_RING) {
+            __atomic_add_fetch(&g_chk.lost, 1, __ATOMIC_RELAXED);
+            return;
+        }
+    } while (!__atomic_compare_exchange_n(&g_chk.head, &at, at + 1, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE));
+    uint32_t k = (uint32_t)(at % CHECK_RING);
+    g_chk.page[k] = page;
+    g_chk.gen[k] = __atomic_load_n(&g_hgen, __ATOMIC_ACQUIRE);
+    g_chk.pc[k] = f->host_pc;
+    g_chk.ret[k] = f->host_ret;
+    g_chk.fpr[k] = f->host_fp_ret;
+    g_chk.layer[k] = layer;
+    __atomic_store_n(&g_chk.seq[k], at + 1, __ATOMIC_RELEASE);
+}
+
+/** @brief Host code address a as module+offset (and its symbol when exported), for the check's log. */
+static void code_name(uintptr_t a, char *buf, size_t n)
+{
+#if defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__)
+    Dl_info di;
+    if (a && dladdr((void *)a, &di) && di.dli_fname) {
+        const char *base = strrchr(di.dli_fname, '/');
+        snprintf(buf, n, "%s+0x%llx%s%s", base ? base + 1 : di.dli_fname,
+                 (unsigned long long)(a - (uintptr_t)di.dli_fbase), di.dli_sname ? " " : "",
+                 di.dli_sname ? di.dli_sname : "");
+        return;
+    }
+#endif
+    snprintf(buf, n, "0x%llx", (unsigned long long)a);
+}
+
+/** @brief Counts the unmarked write of ring entry k at its site, logging a site's first (harvest lock held). */
+static void check_unmarked(uint32_t k)
+{
+    g_chk.unmarked++;
+    for (uint32_t s = 0; s < g_chk.nsites; s++)
+        if (g_chk.site[s].pc == g_chk.pc[k] && g_chk.site[s].ret == g_chk.ret[k] && g_chk.site[s].fpr == g_chk.fpr[k] &&
+            g_chk.site[s].layer == g_chk.layer[k]) {
+            g_chk.site[s].n++;
+            return;
+        }
+    char a[160], b[160], c[160];
+    code_name(g_chk.pc[k], a, sizeof a);
+    code_name(g_chk.ret[k], b, sizeof b);
+    code_name(g_chk.fpr[k], c, sizeof c);
+    rl_log(RL_LOG_WARN, "nvn",
+           "write marks check: unmarked write by %s to tracked page 0x%llx, at %s (return %s, caller %s)",
+           g_chk.layer[k] ? "the layer" : "a guest thread", (unsigned long long)(g_chk.page[k] * hos.vm.host_page), a,
+           b, c);
+    if (g_chk.nsites < CHECK_SITES) {
+        g_chk.site[g_chk.nsites].pc = g_chk.pc[k];
+        g_chk.site[g_chk.nsites].ret = g_chk.ret[k];
+        g_chk.site[g_chk.nsites].fpr = g_chk.fpr[k];
+        g_chk.site[g_chk.nsites].layer = g_chk.layer[k];
+        g_chk.site[g_chk.nsites++].n = 1;
+    }
+}
+
+/**
+ * @brief Checks the noted faults of collections up to h - 2 (harvest lock held, after collection h took its marks): the
+ * write that faulted at collection f lands its mark after the fault, so collection f or f + 1 takes it.
+ */
+static void check_resolve(uint32_t h)
+{
+    uint64_t head = __atomic_load_n(&g_chk.head, __ATOMIC_ACQUIRE);
+    for (; g_chk.tail < head; g_chk.tail++) {
+        uint32_t k = (uint32_t)(g_chk.tail % CHECK_RING);
+        if (__atomic_load_n(&g_chk.seq[k], __ATOMIC_ACQUIRE) != g_chk.tail + 1 || g_chk.gen[k] + 2 > h)
+            break;
+        uint64_t p = g_chk.page[k];
+        uint32_t i;
+        chunk *ck = page_chunk(p, &i);
+        uint32_t *mg = ck ? __atomic_load_n(&ck->mgen, __ATOMIC_ACQUIRE) : NULL;
+        g_chk.checked++;
+        if (mg && __atomic_load_n(&mg[i], __ATOMIC_ACQUIRE) < g_chk.gen[k] + 1)
+            check_unmarked(k);
+        __atomic_store_n(&g_chk.seq[k], 0, __ATOMIC_RELEASE);
+    }
+    __atomic_store_n(&g_chk.tail, g_chk.tail, __ATOMIC_RELEASE);
+}
+
+/**
+ * @brief Takes the write marks of every chunk that has pages tracked by marks, dirties those of its pages
+ * (F_MIRROR | F_MARK) for the collector, and makes the bytes those marks stand for visible (rl_dirty_sync). Pages the
+ * fault hook tracks keep their faults: a mark on them is not counted, so their stamps keep their order. Under the
+ * marks check, it records which pages it took and checks the faults noted.
+ */
+static void harvest(void)
+{
+    rl_vm *vm = &hos.vm;
+    if (!g_ready || !rl_dirty_on(vm))
+        return;
+    uint64_t hp = vm->host_page, span = CHUNK_PAGES * hp;
+    rl_dirty_run runs[256];
+    pthread_mutex_lock(&g_harvest_mu);
+    __atomic_add_fetch(&g_hseq, 1, __ATOMIC_SEQ_CST);
+    uint32_t h = g_hgen;
+    uint64_t stamp = __atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE) + 1, pages = 0;
+    for (uint64_t c = 0; c < g_nchunks; c++) {
+        chunk *ck = __atomic_load_n(&g_chunks[c], __ATOMIC_ACQUIRE);
+        if (!ck || !__atomic_load_n(&ck->marked, __ATOMIC_ACQUIRE))
+            continue;
+        uint32_t *use = __atomic_load_n(&ck->use, __ATOMIC_ACQUIRE), *mg = __atomic_load_n(&ck->mgen, __ATOMIC_ACQUIRE);
+        for (uint64_t at = c * span, end = at + span; at < end;) {
+            uint64_t next = end;
+            size_t n = rl_dirty_take(vm, at, end, runs, sizeof runs / sizeof runs[0], &next);
+            for (size_t r = 0; r < n; r++) {
+                uint64_t p = runs[r].addr / hp, e = (runs[r].addr + runs[r].size - 1) / hp;
+                for (; p <= e; p++) {
+                    uint32_t i = (uint32_t)(p - c * CHUNK_PAGES);
+                    if (mg)
+                        __atomic_store_n(&mg[i], h + 1, __ATOMIC_RELEASE);
+                    uint8_t fl = __atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE);
+                    if ((fl & (F_MIRROR | F_MARK)) != (F_MIRROR | F_MARK))
+                        continue;
+                    set_dirty(ck, i, stamp);
+                    pages++;
+                    if (use) {
+                        __atomic_add_fetch(&use[i], 1, __ATOMIC_RELAXED);
+                        __atomic_add_fetch(&use[CHUNK_PAGES + i], 1, __ATOMIC_RELAXED);
+                    }
+                }
+            }
+            if (next <= at)
+                break;
+            at = next;
+        }
+    }
+    rl_dirty_sync();
+    if (pages)
+        __atomic_add_fetch(&g_epoch, 1, __ATOMIC_RELEASE);
+    g_harvest_pages += pages;
+    g_harvests++;
+    if (check_on())
+        check_resolve(h);
+    __atomic_store_n(&g_hgen, h + 1, __ATOMIC_RELEASE);
+    __atomic_add_fetch(&g_hseq, 1, __ATOMIC_SEQ_CST);
+    pthread_mutex_unlock(&g_harvest_mu);
+}
+
+void nvn_track_mark_stats(uint64_t out[2])
+{
+    pthread_mutex_lock(&g_harvest_mu);
+    out[0] = g_harvests;
+    out[1] = g_harvest_pages;
+    pthread_mutex_unlock(&g_harvest_mu);
+}
+
+void nvn_track_check_counts(uint64_t out[3])
+{
+    pthread_mutex_lock(&g_harvest_mu);
+    out[0] = g_chk.checked;
+    out[1] = g_chk.unmarked;
+    out[2] = __atomic_load_n(&g_chk.lost, __ATOMIC_RELAXED);
+    pthread_mutex_unlock(&g_harvest_mu);
+}
+
 /**
  * @brief Gives each unit of host page k of chunk c (ck) that a shadow covers and that has no copy its copy of the
  * page's bytes now (nvn_track_shadow); waits for a unit another thread is copying. Signal safe: atomics and memcpy.
@@ -707,7 +934,9 @@ static bool fault_hook(const rl_fault *f)
     uint64_t stamp = __atomic_add_fetch(&g_stamp, 1, __ATOMIC_ACQ_REL);
     /* the layer's own write (a mirror readback), or on a device that runs on the host CPU the device's (device_write),
      * is not a guest CPU write */
-    bool layer = t_internal || device_write(f->host_pc);
+    bool device = device_write(f->host_pc), layer = t_internal || device;
+    if ((fl & (F_MARK | F_ON)) == (F_MARK | F_ON) && !device && check_on())
+        check_note(page, f, t_internal);
     if (!layer) {
         __atomic_store_n(&ck->cpu[i], stamp, __ATOMIC_RELEASE);
         __atomic_store_n(&g_cpu_last, stamp, __ATOMIC_RELEASE);
@@ -777,10 +1006,14 @@ static bool ready(void)
         uint64_t pages = vm->size / vm->host_page;
         g_nchunks = (pages + CHUNK_PAGES - 1) / CHUNK_PAGES;
         g_chunks = calloc(g_nchunks, sizeof *g_chunks);
-        if (!rl_fault_installed() || !g_chunks || !rl_fault_add_hook(fault_hook))
+        if (!rl_fault_installed() || !g_chunks || !rl_fault_add_hook(fault_hook)) {
             g_failed = true;
-        else
+        } else {
+            g_check_setting = rl_setting_bool("debug.check_marks");
+            if (g_check_setting)
+                rl_fault_want_rets(true);
             g_ready = true;
+        }
     }
     bool ok = g_ready;
     pthread_mutex_unlock(&g_lock);
@@ -797,6 +1030,8 @@ static chunk *chunk_for(uint64_t c)
     if (!ck && (ck = calloc(1, sizeof *ck))) {
         if (g_use)
             ck->use = calloc(2 * CHUNK_PAGES, sizeof *ck->use);
+        if (check_on())
+            ck->mgen = calloc(CHUNK_PAGES, sizeof *ck->mgen);
         __atomic_store_n(&g_chunks[c], ck, __ATOMIC_RELEASE);
     }
     pthread_mutex_unlock(&g_lock);
@@ -825,11 +1060,25 @@ bool nvn_track_use_on(void)
     return ok;
 }
 
+void nvn_track_check_force(int on)
+{
+    if (!ready())
+        return;
+    pthread_mutex_lock(&g_lock);
+    g_check_force = on;
+    for (uint64_t c = 0; check_on() && c < g_nchunks; c++)
+        if (g_chunks[c] && !g_chunks[c]->mgen)
+            __atomic_store_n(&g_chunks[c]->mgen, calloc(CHUNK_PAGES, sizeof(uint32_t)), __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&g_lock);
+    rl_fault_want_rets(check_on());
+}
+
 void nvn_track_use_take(uint64_t addr, uint64_t size, uint64_t *faults, uint64_t *pages)
 {
     *faults = *pages = 0;
     if (!g_ready || !size)
         return;
+    harvest();
     uint64_t first, end;
     track_pages(addr, size, &first, &end);
     for (uint64_t p = first; p < end && p / CHUNK_PAGES < g_nchunks;) {
@@ -851,6 +1100,7 @@ void nvn_track_rearm(uint64_t addr, uint64_t size)
 {
     if (!g_ready || !size)
         return;
+    harvest();
     uint64_t first, end;
     track_pages(addr, size, &first, &end);
     for (uint64_t p = first; p < end && p / CHUNK_PAGES < g_nchunks;) {
@@ -1214,6 +1464,19 @@ void nvn_watch_prot_counts(uint64_t out[3])
     out[2] = __atomic_load_n(&g_faults, __ATOMIC_RELAXED);
 }
 
+void nvn_watch_exact_pages(uint64_t *pages, uint64_t *armed)
+{
+    *pages = *armed = 0;
+    for (uint64_t c = 0; g_ready && c < g_nchunks; c++) {
+        chunk *ck = __atomic_load_n(&g_chunks[c], __ATOMIC_ACQUIRE);
+        for (uint32_t i = 0; ck && i < CHUNK_PAGES; i++) {
+            uint8_t fl = __atomic_load_n(&ck->flags[i], __ATOMIC_RELAXED);
+            *pages += (fl & F_EXACT) != 0;
+            *armed += (fl & (F_EXACT | F_ON)) == (F_EXACT | F_ON);
+        }
+    }
+}
+
 void nvn_watch_stats(uint64_t *faults, uint64_t *starts)
 {
     *faults = __atomic_load_n(&g_faults, __ATOMIC_RELAXED);
@@ -1228,7 +1491,17 @@ static void track_pages(uint64_t addr, uint64_t size, uint64_t *first, uint64_t 
     *end = (addr + size + hp - 1) / hp;
 }
 
-bool nvn_track_add(uint64_t addr, uint64_t size)
+static bool track_add(uint64_t addr, uint64_t size, bool marks);
+
+bool nvn_track_add(uint64_t addr, uint64_t size) { return track_add(addr, size, false); }
+
+bool nvn_track_add_marks(uint64_t addr, uint64_t size) { return track_add(addr, size, marks_on()); }
+
+/**
+ * @brief nvn_track_add, by marks or by faults. A page tracked both ways keeps faults: a page added by marks that is
+ * already tracked by faults stays so, and one added by faults stops being tracked by marks.
+ */
+static bool track_add(uint64_t addr, uint64_t size, bool marks)
 {
     if (!size || !ready())
         return false;
@@ -1242,8 +1515,16 @@ bool nvn_track_add(uint64_t addr, uint64_t size)
         chunk *ck = chunk_for(p / CHUNK_PAGES);
         if (!ck)
             return false;
+        uint8_t *fl = &ck->flags[p % CHUNK_PAGES];
+        uint8_t was = __atomic_load_n(fl, __ATOMIC_ACQUIRE);
         __atomic_store_n(&ck->dstamp[p % CHUNK_PAGES], stamp, __ATOMIC_RELEASE);
-        __atomic_or_fetch(&ck->flags[p % CHUNK_PAGES], F_EVER | F_MIRROR | F_DIRTY | F_FRESH, __ATOMIC_RELEASE);
+        if (marks && (!(was & F_MIRROR) || (was & F_MARK))) {
+            __atomic_store_n(&ck->marked, 1, __ATOMIC_RELEASE);
+            __atomic_or_fetch(fl, F_MARK, __ATOMIC_RELEASE);
+        } else if (!marks) {
+            __atomic_and_fetch(fl, (uint8_t)~F_MARK, __ATOMIC_RELEASE);
+        }
+        __atomic_or_fetch(fl, F_EVER | F_MIRROR | F_DIRTY | F_FRESH, __ATOMIC_RELEASE);
         __atomic_store_n(&ck->dirty, 1, __ATOMIC_RELEASE);
     }
     __atomic_add_fetch(&g_epoch, 1, __ATOMIC_RELEASE);
@@ -1259,7 +1540,8 @@ void nvn_track_remove(uint64_t addr, uint64_t size)
     for (uint64_t p = first; p < end && p / CHUNK_PAGES < g_nchunks; p++) {
         chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
         if (ck)
-            __atomic_and_fetch(&ck->flags[p % CHUNK_PAGES], (uint8_t)~(F_MIRROR | F_DIRTY | F_FRESH), __ATOMIC_RELEASE);
+            __atomic_and_fetch(&ck->flags[p % CHUNK_PAGES], (uint8_t)~(F_MIRROR | F_DIRTY | F_FRESH | F_MARK),
+                               __ATOMIC_RELEASE);
     }
 }
 
@@ -1352,8 +1634,17 @@ bool nvn_track_page_dirty(uint64_t addr)
     if (p / CHUNK_PAGES >= g_nchunks)
         return false;
     chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
-    uint8_t fl = ck ? __atomic_load_n(&ck->flags[p % CHUNK_PAGES], __ATOMIC_ACQUIRE) : 0;
-    return (fl & F_MIRROR) && (fl & F_DIRTY);
+    /* A harvest clears a mark before it dirties the page: one in progress is waited out and the page read again. */
+    for (;;) {
+        uint64_t seq = __atomic_load_n(&g_hseq, __ATOMIC_SEQ_CST);
+        if (seq & 1)
+            continue;
+        uint8_t fl = ck ? __atomic_load_n(&ck->flags[p % CHUNK_PAGES], __ATOMIC_SEQ_CST) : 0;
+        bool dirty = (fl & F_MIRROR) && ((fl & F_DIRTY) || ((fl & F_MARK) && rl_dirty_any(&hos.vm, p * hos.vm.host_page,
+                                                                                            (p + 1) * hos.vm.host_page)));
+        if (dirty || __atomic_load_n(&g_hseq, __ATOMIC_SEQ_CST) == seq)
+            return dirty;
+    }
 }
 
 uint64_t nvn_track_tracked_bytes(void)
@@ -1403,12 +1694,13 @@ static void arm(chunk *ck, uint64_t base, uint32_t first, uint32_t last)
     for (uint32_t k = first; k < last && !__atomic_load_n(&g_skip_land, __ATOMIC_ACQUIRE); k++)
         land_if_pending(base + k, NVN_LAND_UPLOAD);
     for (uint32_t k = first; k < last;) {
-        if (!rl_vm_host_writable(vm, (base + k) * hp)) {
+        if (!arms(__atomic_load_n(&ck->flags[k], __ATOMIC_ACQUIRE)) || !rl_vm_host_writable(vm, (base + k) * hp)) {
             k++;
             continue;
         }
         uint32_t e = k;
-        while (e < last && rl_vm_host_writable(vm, (base + e) * hp))
+        while (e < last && arms(__atomic_load_n(&ck->flags[e], __ATOMIC_ACQUIRE)) &&
+               rl_vm_host_writable(vm, (base + e) * hp))
             e++;
         for (uint32_t j = k; j < e; j++)
             __atomic_or_fetch(&ck->flags[j], F_EVER | F_ON, __ATOMIC_RELEASE);
@@ -1427,6 +1719,7 @@ void nvn_track_collect_at(uint64_t take, void (*run)(void *user, uint64_t addr, 
 {
     if (!g_ready)
         return;
+    harvest();
     uint64_t hp = hos.vm.host_page;
     for (uint64_t c = 0; c < g_nchunks; c++) {
         chunk *ck = __atomic_load_n(&g_chunks[c], __ATOMIC_ACQUIRE);

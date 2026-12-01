@@ -11340,11 +11340,14 @@ static void present_rate(uint64_t total)
                 rl_log(RL_LOG_INFO, "nvn", "pool table: %u pieces of %u pools", pieces, spans);
         }
     }
+    uint64_t exact, exact_armed;
+    nvn_watch_exact_pages(&exact, &exact_armed);
     rl_log(RL_LOG_INFO, "nvn",
            "%llu presents, %.1f per second over the last %.1f s; texture watches %llu started, %llu written; "
-           "host input %llu events",
+           "exact pages %llu (%llu armed); host input %llu events",
            (unsigned long long)total, (double)(total - last_total) * 1e9 / (double)(now - last_ns),
            (double)(now - last_ns) / 1e9, (unsigned long long)starts, (unsigned long long)faults,
+           (unsigned long long)exact, (unsigned long long)exact_armed,
            (unsigned long long)rl_input_host_events(RL_INPUT_HOST_KINDS));
     tx_report(frames);
 #if defined(__GLIBC__)

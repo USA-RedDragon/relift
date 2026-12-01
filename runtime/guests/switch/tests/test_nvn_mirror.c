@@ -2196,6 +2196,13 @@ TEST(nvn_a_marking_store_beside_an_imported_pool_still_writes_anywhere)
     nvn_mirror_pools_force(NULL);
 }
 
+/** @brief A guest CPU store of v at guest a, with its write mark as lifted code sets one. */
+static void guest_st32(uint8_t *m, uint64_t a, uint32_t v)
+{
+    rl_st32(m, a, v);
+    rl_dirty_mark(a, 4);
+}
+
 TEST(nvn_pool_use_counts_gpu_bindings_and_cpu_pages_by_pool_and_picks_the_auto_list)
 {
     rl_ctx *c;
@@ -2229,12 +2236,12 @@ TEST(nvn_pool_use_counts_gpu_bindings_and_cpu_pages_by_pool_and_picks_the_auto_l
     nvn_pool_use_write(ga);
     nvn_pool_use_wide(true, false);
     /* The CPU writes three pages of the import and one of the mirror, then one import page again after the present. */
-    rl_st32(m, b + 1 * hp, 1);
-    rl_st32(m, b + 20 * hp, 2);
-    rl_st32(m, b + 40 * hp + 8, 3);
-    rl_st32(m, a + 5 * hp, 4);
+    guest_st32(m, b + 1 * hp, 1);
+    guest_st32(m, b + 20 * hp, 2);
+    guest_st32(m, b + 40 * hp + 8, 3);
+    guest_st32(m, a + 5 * hp, 4);
     nvn_pool_use_present();
-    rl_st32(m, b + 20 * hp + 4, 5);
+    guest_st32(m, b + 20 * hp + 4, 5);
     nvn_pool_use u[64];
     uint32_t n = nvn_pool_use_get(u, 64);
     const nvn_pool_use *ua = NULL, *ub = NULL;
