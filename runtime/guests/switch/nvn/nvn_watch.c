@@ -217,6 +217,26 @@ static int track_page(void) { return nvn_flag("RELIFT_NVN_TRACK_PAGE", &track_pa
 
 void nvn_track_page_force(int on) { track_page_on = on; }
 
+/**
+ * @brief RELIFT_NVN_TRACK_RECENT=N (with RELIFT_NVN_TRACK_PAGE): a fault also opens the pages of its group that
+ * faulted themselves within the last N faults, so a buffer the game fills every frame faults once per group and not
+ * once per page (a fault is a signal and an mprotect, ~4 us; ~1050 a frame were 4 ms of the frame's path), while pages
+ * the game stopped writing leave the set after N faults. A page opened this way is not noted as having faulted.
+ */
+static uint64_t track_recent(void)
+{
+    static int64_t n = -1;
+    int64_t v = __atomic_load_n(&n, __ATOMIC_RELAXED);
+    if (v < 0) {
+        const char *e = getenv("RELIFT_NVN_TRACK_RECENT");
+        v = e && *e ? strtoll(e, NULL, 10) : 0;
+        if (v < 0)
+            v = 0;
+        __atomic_store_n(&n, v, __ATOMIC_RELAXED);
+    }
+    return (uint64_t)v;
+}
+
 static void raise_enter(void) { __atomic_add_fetch(&g_raising, 1, __ATOMIC_SEQ_CST); }
 
 static void raise_leave(void) { __atomic_sub_fetch(&g_raising, 1, __ATOMIC_SEQ_CST); }
@@ -719,6 +739,7 @@ static bool fault_hook(const rl_fault *f)
         }
     }
     bool open[GROUP_PAGES], single = track_page();
+    uint64_t recent = single ? track_recent() : 0;
     uint32_t *use = __atomic_load_n(&ck->use, __ATOMIC_ACQUIRE);
     for (uint32_t k = lo; k < hi; k++) {
         open[k - lo] = k == i;
@@ -728,8 +749,11 @@ static bool fault_hook(const rl_fault *f)
             continue;
         /* RELIFT_NVN_TRACK_PAGE=1: a page a capture tracks stays armed until it is written itself, so a take copies
          * the pages written, not the group a fault opened (93% of a take's pages were unchanged, cd1) */
-        if (single && k != i && (fk & F_MIRROR))
-            continue;
+        if (single && k != i && (fk & F_MIRROR)) {
+            uint64_t last = __atomic_load_n(&ck->cpu[k], __ATOMIC_ACQUIRE);
+            if (!recent || !last || stamp - last > recent)
+                continue;
+        }
         /* before the page is dirtied and opened: its bytes are still the ones last uploaded */
         if (fk & F_MIRROR)
             shadow_page(ck, c, k);
