@@ -504,6 +504,8 @@ typedef struct hos_process {
     uint64_t heap_size;
     /** @brief Main stack bytes, for UsedMemorySize. */
     uint64_t stack_bytes;
+    /** @brief Bytes of the guest map in the states UsedMemorySize counts, kept by every map change in kmem.c. */
+    uint64_t used_bytes;
     /** @brief Handle table objects. */
     hos_kobj *handles[HOS_HANDLES];
     /** @brief Linear id (bits 15-29) of each handle slot. */
@@ -752,8 +754,10 @@ rl_result hos_create_transfer_memory(uint32_t *out, uint64_t addr, uint64_t size
 bool hos_user_range(uint64_t addr, uint64_t size, uint32_t perm);
 /** @brief The lowest guest address lo with [lo, addr) mapped read-write throughout (addr when the page below is not). Lock not held. */
 uint64_t hos_writable_below(uint64_t addr);
-/** @brief Memory in use for svcGetInfo 7. */
+/** @brief Memory in use for svcGetInfo 7, from a count every map change in kmem.c keeps. Lock held. */
 uint64_t hos_used_memory(void);
+/** @brief hos_used_memory by a walk of the whole map (tests check the count against it). Lock held. */
+uint64_t hos_used_memory_walk(void);
 /** @brief Allocates a TLS slot; returns its guest address or 0. Lock held. */
 uint64_t hos_tls_alloc(void);
 /** @brief Frees a TLS slot. Lock held. */

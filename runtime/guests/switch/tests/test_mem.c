@@ -710,3 +710,35 @@ TEST(permission_locked_pages_keep_their_permission)
     CHECK_EQ(t_svc(c, SVC_SET_MEMORY_ATTRIBUTE, data, 0x1000, MA_PERMISSION_LOCKED, MA_PERMISSION_LOCKED, 0, 0), 0);
     CHECK_EQ(t_svc(c, SVC_SET_MEMORY_PERMISSION, data, 0x1000, HOS_PERM_RW, 0, 0, 0), KR_INVALID_MEM_STATE);
 }
+
+TEST(get_info_used_memory_follows_every_map_change)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000);
+    CHECK(heap);
+    CHECK_EQ(info(c, 7), hos_used_memory_walk());
+    uint64_t dst = hos.lay.stack_start + 0x100000;
+    CHECK_EQ(t_svc(c, SVC_MAP_MEMORY, dst, heap + 0x10000, 0x4000, 0, 0, 0), 0);
+    CHECK_EQ(info(c, 7), hos_used_memory_walk());
+    CHECK_EQ(t_svc(c, SVC_SET_MEMORY_PERMISSION, heap + 0x20000, 0x1000, HOS_PERM_R, 0, 0, 0), 0);
+    CHECK_EQ(info(c, 7), hos_used_memory_walk());
+    CHECK_EQ(t_svc(c, SVC_UNMAP_MEMORY, dst, heap + 0x10000, 0x4000, 0, 0, 0), 0);
+    CHECK_EQ(info(c, 7), hos_used_memory_walk());
+    CHECK_EQ(t_heap(c, 0x200000), heap);
+    CHECK_EQ(info(c, 7), hos_used_memory_walk());
+    CHECK_EQ(t_heap(c, 0x600000), heap);
+    CHECK_EQ(info(c, 7), hos_used_memory_walk());
+    uint64_t at = 0;
+    CHECK_EQ(rl_hos_reserve(0x10000, 0, &at), KR_SUCCESS);
+    CHECK_EQ(info(c, 7), hos_used_memory_walk());
+    CHECK_EQ(rl_hos_reserved_set(at + 0x4000, 0x8000, RL_VM_RW, RL_VM_FRESH), 0);
+    CHECK_EQ(info(c, 7), hos_used_memory_walk());
+    CHECK_EQ(rl_hos_reserved_set(at + 0x6000, 0x8000, RL_VM_NONE, RL_VM_DISCARD), 0);
+    CHECK_EQ(info(c, 7), hos_used_memory_walk());
+    if (t_svc(c, SVC_MAP_PHYSICAL_MEMORY, hos.lay.alias_start, 0x200000, 0, 0, 0, 0) == 0) {
+        CHECK_EQ(info(c, 7), hos_used_memory_walk());
+        CHECK_EQ(t_svc(c, SVC_UNMAP_PHYSICAL_MEMORY, hos.lay.alias_start, 0x200000, 0, 0, 0, 0), 0);
+        CHECK_EQ(info(c, 7), hos_used_memory_walk());
+    }
+    CHECK_EQ(info(c, 22), info(c, 7));
+}
