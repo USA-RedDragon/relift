@@ -6387,12 +6387,12 @@ static int written_lo_cmp(const void *a, const void *b)
     return x < y ? -1 : x > y;
 }
 
-/** @brief RELIFT_NVN_WRITTEN_INDEX=1: nvn_vk_unsaved_over finds the images over a range by binary search. */
+/** @brief nvn_vk_unsaved_over finds the images over a range by binary search unless RELIFT_NVN_WRITTEN_INDEX=0. */
 static bool written_index_on(void)
 {
     static int on = -1;
     static int8_t is_ab = -1;
-    return nvn_flag("RELIFT_NVN_WRITTEN_INDEX", &on, &is_ab);
+    return nvn_flag_on("RELIFT_NVN_WRITTEN_INDEX", &on, &is_ab);
 }
 
 /** @brief Makes gpu_written.by_lo for the list as it is; false when memory runs out. */
