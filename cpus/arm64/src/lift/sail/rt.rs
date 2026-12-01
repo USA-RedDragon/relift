@@ -404,6 +404,7 @@ pub fn decode_bit_masks(
 const FPSR_IOC: u128 = 0x01;
 const FPSR_DZC: u128 = 0x02;
 const FPSR_OFC: u128 = 0x04;
+const FPSR_UFC: u128 = 0x08;
 const FPSR_IXC: u128 = 0x10;
 const FPSR_IDC: u128 = 0x80;
 
@@ -415,10 +416,10 @@ thread_local! {
 
 /// Runs the template `f` and reports whether every floating-point operation it built holds under FPCR.FZ as well as
 /// under FPCR zero (see [`Fp`]): single and double precision arithmetic (its `FpOp`s take FPCR, `relift/arm64/abi.h`),
-/// compares and min/max (they flush a denormal operand to zero when `fpcr`, the instruction's FPCR, has FZ set),
-/// conversions between integers, fixed point, single and double, and the roundings to an integral value other than
-/// FRINTX. Half precision, the estimates and steps, FRINTX and FCVTXN are not. `fpcr` is `None` where the block's
-/// guard leaves for the slow path on any nonzero FPCR, so nothing is flushed.
+/// compares, min/max, the reciprocal and square root estimates and steps (they flush a denormal operand to zero when
+/// `fpcr`, the instruction's FPCR, has FZ set), conversions between integers, fixed point, single and double, and the
+/// roundings to an integral value other than FRINTX. Half precision, FRINTX and FCVTXN are not. `fpcr` is `None` where
+/// the block's guard leaves for the slow path on any nonzero FPCR, so nothing is flushed.
 pub fn fz_scope<T>(fpcr: Option<Value>, f: impl FnOnce() -> T) -> (T, bool) {
     struct Reset(Option<Value>, bool);
     impl Drop for Reset {
@@ -1042,9 +1043,10 @@ impl Fp {
         b.and(x, s)
     }
 
-    /// `FPRecipEstimate` (FRECPE) for FPCR zero.
+    /// `FPRecipEstimate` (FRECPE) for FPCR zero or FZ: under FZ a denormal operand is a zero and an operand of at least
+    /// `2^(emax - 1)`, whose reciprocal would be denormal, gives the zero of its sign and UFC.
     pub fn recip_estimate(&self, b: &mut Builder, x: Value) -> Value {
-        not_fz_exact();
+        let x = self.flush(b, x);
         let sign = self.sign_of(b, x);
         let (frac, exp) = self.unpack52(b, x);
         let zero64 = Fp::k64(b, 0);
@@ -1087,20 +1089,39 @@ impl Fp {
         let r = b.select(tiny, sinf, normal);
         let isinf = self.is_inf(b, x);
         let r = b.select(isinf, sign, r);
+        let big = match FZ_FPCR.with(|c| c.get()) {
+            Some(fpcr) => {
+                let fz = b.extract(fpcr, 24, Width::new(1));
+                let f = self.frac_bits();
+                let emax = (self.inf >> f) - 1;
+                let lim = self.k(b, (emax - 1) << f);
+                let large = b.cmp(CmpOp::Ule, lim, m);
+                let fin = b.cmp(CmpOp::Ult, m, inf);
+                let large = b.and(large, fin);
+                b.and(fz, large)
+            }
+            None => b.konst(Width::new(1), 0),
+        };
+        let r = b.select(big, sign, r);
         let sn = self.is_snan(b, x);
         let iz = self.is_zero(b, x);
         let nz = b.not(iz);
         let ovf = b.and(tiny, nz);
         self.raise(
             b,
-            &[(sn, FPSR_IOC), (iz, FPSR_DZC), (ovf, FPSR_OFC | FPSR_IXC)],
+            &[
+                (sn, FPSR_IOC),
+                (iz, FPSR_DZC),
+                (ovf, FPSR_OFC | FPSR_IXC),
+                (big, FPSR_UFC),
+            ],
         );
         self.nans(b, &[x], r)
     }
 
-    /// `FPRSqrtEstimate` (FRSQRTE) for FPCR zero.
+    /// `FPRSqrtEstimate` (FRSQRTE) for FPCR zero or FZ (a denormal operand is a zero).
     pub fn rsqrt_estimate(&self, b: &mut Builder, x: Value) -> Value {
-        not_fz_exact();
+        let x = self.flush(b, x);
         let sign = self.sign_of(b, x);
         let (frac, exp) = self.unpack52(b, x);
         let zero64 = Fp::k64(b, 0);
@@ -1150,7 +1171,9 @@ impl Fp {
 
     /// The fused steps. Only the computation whose result is chosen gets the
     /// operands and the others get zeros, which raise nothing, so the host
-    /// raises the flags of that one alone, as Arm does.
+    /// raises the flags of that one alone, as Arm does. Under FZ the operands
+    /// are flushed first; `base + x * y` of two binary32 or binary64 values is
+    /// zero or far from the denormals, so the host's FZ result is Arm's.
     fn step(
         &self,
         b: &mut Builder,
@@ -1160,7 +1183,7 @@ impl Fp {
         special: u128,
         halve: bool,
     ) -> Value {
-        not_fz_exact();
+        let (x, y) = (self.flush(b, x), self.flush(b, y));
         let s = self.k(b, self.sign);
         let nx = b.xor(x, s);
         let (ix, iy) = (self.is_inf(b, nx), self.is_inf(b, y));

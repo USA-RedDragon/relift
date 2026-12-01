@@ -497,6 +497,10 @@ fn tolerant_arithmetic_stays_on_the_fast_path_under_fz_and_leaves_for_other_mode
         0x4e23f441, // fmax v1.4s, v2.4s, v3.4s
         0x2e23f441, // fmaxp v1.2s, v2.2s, v3.2s
         0x1e25c041, // frintz s1, s2
+        0x5ea1d841, // frecpe s1, s2
+        0x2ea1d841, // frsqrte v1.2s, v2.2s
+        0x4ea3fc41, // frsqrts v1.4s, v2.4s, v3.4s
+        0x4e23fc41, // frecps v1.4s, v2.4s, v3.4s
     ] {
         let mut s = state();
         assert_eq!(
@@ -522,9 +526,6 @@ fn tolerant_arithmetic_stays_on_the_fast_path_under_fz_and_leaves_for_other_mode
 fn operations_not_exact_under_fz_leave_the_fast_path_under_fz() {
     for word in [
         0x1e274041u32, // frintx s1, s2: its IXC test sees the operand before the flush
-        0x5ea1d841,    // frecpe s1, s2
-        0x2ea1d841,    // frsqrte v1.2s, v2.2s
-        0x4ea3fc41,    // frsqrts v1.4s, v2.4s, v3.4s
         0x1ee32841,    // fadd h1, h2, h3: half precision follows FZ16
         0x7e616841,    // fcvtxn s1, d2
     ] {
@@ -642,4 +643,41 @@ fn min_and_max_flush_denormal_operands_under_fz() {
     // A NaN operand is not changed by the flush: fmax gives the quieted signaling NaN.
     let (s, _) = run_fp(0x1e234841, &[(2, 0x0000_0001), (3, 0x7f80_0001)], FZ);
     assert_eq!(s1(&s), 0x7fc0_0001);
+}
+
+#[test]
+fn estimates_and_steps_flush_under_fz() {
+    const UFC: u32 = 0x08;
+    const DZC: u32 = 0x02;
+    let s1 = |s: &State| s.regs[regs::vreg(1).index()] as u32;
+    // frecpe s1, s2 of 2^127: a zero and UFC under FZ, a denormal estimate of 2^-127 without.
+    let (s, f) = run_fp(0x5ea1d841, &[(2, 0x7f00_0000)], FZ);
+    assert_eq!((s1(&s), f & UFC), (0, UFC));
+    let (s, f) = run_fp(0x5ea1d841, &[(2, 0xff00_0000)], FZ);
+    assert_eq!((s1(&s), f & UFC), (0x8000_0000, UFC));
+    let (s, f) = run_fp(0x5ea1d841, &[(2, 0x7f00_0000)], 0);
+    assert_eq!((s1(&s), f & UFC), (0x003f_e000, 0));
+    // Just below 2^126 the estimate stays normal under FZ.
+    let (s, _) = run_fp(0x5ea1d841, &[(2, 0x7e7f_ffff)], FZ);
+    assert_ne!(s1(&s), 0);
+    // frecpe of a denormal: the infinity of its sign with DZC and IDC under FZ.
+    let (s, f) = run_fp(0x5ea1d841, &[(2, 0x8000_0010)], FZ);
+    assert_eq!((s1(&s), f & (DZC | IDC)), (0xff80_0000, DZC | IDC));
+    // frsqrte v1.2s, v2.2s: a denormal lane is a zero under FZ (+infinity, DZC).
+    let (s, f) = run_fp(0x2ea1d841, &[(2, 0x3f80_0000_0000_0001)], FZ);
+    assert_eq!(
+        s.regs[regs::vreg(1).index()] as u64 & 0xffff_ffff,
+        0x7f80_0000
+    );
+    assert_eq!(f & (DZC | IDC), DZC | IDC);
+    let (s, _) = run_fp(0x2ea1d841, &[(2, 0x3f80_0000_0000_0001)], 0);
+    assert_ne!(
+        s.regs[regs::vreg(1).index()] as u64 & 0xffff_ffff,
+        0x7f80_0000
+    );
+    // frecps v1.4s, v2.4s, v3.4s: a denormal times an infinity is 0 * inf under FZ, which gives 2.0.
+    let (s, _) = run_fp(0x4e23fc41, &[(2, 1), (3, 0x7f80_0000)], FZ);
+    assert_eq!(s1(&s), 0x4000_0000);
+    let (s, _) = run_fp(0x4e23fc41, &[(2, 1), (3, 0x7f80_0000)], 0);
+    assert_eq!(s1(&s), 0xff80_0000);
 }
