@@ -8327,8 +8327,26 @@ static int clear_buffer(replay *r, const nvn_cmd *e)
  * the pool's buffer, where the draws read their uniform buffers from; elsewhere it is a copy into guest memory. A
  * mirrored pool syncs first and the bytes are noted for the readback, as for ClearBuffer.
  */
+/** @brief [DEBUG-ubo] UpdateUniformBuffer commands by where they fell (RELIFT_NVN_KIND_STATS): with a render pass open,
+ * right after another update (no other command between), and the commands between two updates of one set. */
+static struct {
+    uint64_t n, in_pass, after_update, same_set;
+    const nvn_cmdset *last_set;
+    uint32_t last_pos;
+} ubo_stat;
+
 static int update_uniform_buffer(replay *r, const nvn_cmd *e)
 {
+    if (kind_on()) {
+        ubo_stat.n++;
+        ubo_stat.in_pass += open_pass.open;
+        if (ubo_stat.last_set == r->s) {
+            ubo_stat.same_set++;
+            ubo_stat.after_update += r->pos == ubo_stat.last_pos + 1;
+        }
+        ubo_stat.last_set = r->s;
+        ubo_stat.last_pos = r->pos;
+    }
     uint64_t size = e->x[4];
     const void *data = nvn_cmd_bytes(r->s, e->x[5]);
     if (!size)
@@ -9165,6 +9183,10 @@ static void kind_report(double frames, double replay_ms)
            (double)hash_stat[3] / frames, (double)hash_stat[4] / frames, (double)hash_stat[0] / 1024 / frames,
            (double)hash_stat[1] / 1024 / frames, (double)hash_stat[5] / frames, (double)hash_stat[2] / 1024 / frames);
     memset(hash_stat, 0, sizeof hash_stat);
+    rl_log(RL_LOG_INFO, "nvn", "[DEBUG-ubo] per present: %.1f uniform buffer updates, %.1f with a render pass open, %.1f "
+           "right after another update, %.1f after another of the same set", ubo_stat.n / frames,
+           ubo_stat.in_pass / frames, ubo_stat.after_update / frames, ubo_stat.same_set / frames);
+    ubo_stat.n = ubo_stat.in_pass = ubo_stat.after_update = ubo_stat.same_set = 0;
     rl_log(RL_LOG_INFO, "nvn",
            "texture refreshes behind a batch in flight per present (KiB): buffer texture %.1f (%.0f), mirrored %.1f "
            "(%.0f), no watch %.1f (%.0f), CPU wrote since the watch %.1f (%.0f), texels cannot move %.1f (%.0f), other "
