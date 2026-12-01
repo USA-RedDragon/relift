@@ -3065,9 +3065,33 @@ bool nvn_vk_chunk_due(int64_t age_ns, bool pass_open, bool compute_open, int64_t
     return limit_ns > 0 && !pass_open && !compute_open && age_ns >= limit_ns;
 }
 
+/**
+ * @brief Uniform buffer updates recorded since the last barrier, with nothing recorded after them: the barrier after
+ * them is owed until another command is recorded (ubo_pay), so updates back to back share one. Their ranges, so an
+ * update over one of them pays first (two transfer writes to the same bytes are ordered by a barrier).
+ */
+static struct {
+    bool owed;
+    uint32_t n;
+    uint64_t lo[32], hi[32];
+} ubo_owed;
+static bool ubo_in_update;
+
+/** @brief Records the barrier owed after uniform buffer updates, if any. */
+static void ubo_pay(void)
+{
+    if (!ubo_owed.owed)
+        return;
+    ubo_owed.owed = false;
+    ubo_owed.n = 0;
+    nvn_vk_barrier(g.cb);
+}
+
 bool nvn_vk_begin(replay *r)
 {
     (void)r;
+    if (g_recording && !ubo_in_update)
+        ubo_pay();
     if (g_recording) {
         nvn_vk_end_rendering();
         cs_close();
@@ -3558,6 +3582,7 @@ static bool submit_recorded(replay *r)
         return false;
     nvn_vk_end_rendering();
     cs_close();
+    ubo_pay();
     g_recording = false;
     nvn_counters_close(g.cb);
     nvn_gpuprof_note("batch end");
@@ -8360,13 +8385,27 @@ static int update_uniform_buffer(replay *r, const nvn_cmd *e)
         if (mirror && !nvn_mirror_sync(r, false))
             return nvn_vk_stop(r, "the host device failed to bring a memory pool up to date for %s: %s",
                                nvn_cmd_name(e->op), nvn_mirror_failure());
+        ubo_in_update = true;
         nvn_vk_begin(r);
-        nvn_vk_barrier(g.cb);
+        ubo_in_update = false;
+        /* the barrier before it orders every earlier command's reads and writes of the bytes; one owed by updates
+         * just before it already does, unless they wrote the same bytes */
+        bool hit = !ubo_owed.owed || ubo_owed.n == sizeof ubo_owed.lo / sizeof ubo_owed.lo[0];
+        for (uint32_t i = 0; i < ubo_owed.n && !hit; i++)
+            hit = at < ubo_owed.hi[i] && ubo_owed.lo[i] < at + size;
+        if (hit) {
+            ubo_owed.owed = false;
+            ubo_owed.n = 0;
+            nvn_vk_barrier(g.cb);
+        }
         VK(vkCmdUpdateBuffer)(g.cb, (VkBuffer)pool, off, size, data);
         if (mirror)
             nvn_mirror_written_by(e->x[1] + e->x[3], size, NVN_MW_UNIFORM);
         nvn_vk_mark_write_range(at, size);
-        nvn_vk_barrier(g.cb);
+        ubo_owed.lo[ubo_owed.n] = at;
+        ubo_owed.hi[ubo_owed.n] = at + size;
+        ubo_owed.n++;
+        ubo_owed.owed = true;
         g.uniform_pending = true;
         return RL_OK;
     }
@@ -10156,6 +10195,8 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
     if (gpu_trace)
         nvn_trace_ring_note(r, e);
     bool any_before = g_recording && g_writes.all;
+    if (e->op != NVN_CMD_UPDATE_UNIFORM_BUFFER && g_recording)
+        ubo_pay();
     int rc = run_cmd(r, e);
     /* A command that made the batch one that may write anywhere ends it: reads of guest memory then wait through this
      * batch only, which the device usually finished by then, not through the work recorded after it.
