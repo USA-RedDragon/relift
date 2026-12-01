@@ -6530,7 +6530,7 @@ static bool list_aliases(replay *r, vimg *v)
         for (uint32_t i = 0; i < g.nimages; i++)
             if (g.images[i] != v && overlaps(g.images[i], v))
                 v->aliases[v->naliases++] = g.images[i];
-        v->alias_epoch = g.image_epoch;
+        v->alias_epoch = g.alias_epoch + 1;
     }
     return true;
 }
@@ -6799,7 +6799,7 @@ static bool target_dead(replay *r, vimg *u)
         told = true;
         rl_log(RL_LOG_INFO, "nvn", "dead targets: a render target drawn over since its bytes is never an alias sync source");
     }
-    if (u->alias_epoch != g.image_epoch && !list_aliases(r, u))
+    if (u->alias_epoch != g.alias_epoch + 1 && !list_aliases(r, u))
         return false;
     uint64_t lo = u->storage, hi = u->storage + u->d.size;
     bool single = (u->d.levels ? u->d.levels : 1) == 1 && u->d.depth <= 1 && u->d.target == 1;
@@ -6863,7 +6863,7 @@ static bool alias_fill(replay *r, vimg *v, const vimg *src)
 
 static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
 {
-    if (v->alias_epoch != g.image_epoch && !list_aliases(r, v))
+    if (v->alias_epoch != g.alias_epoch + 1 && !list_aliases(r, v))
         return NULL;
     const vimg *unfilled = NULL;
     bool once = one_upload();
@@ -7128,8 +7128,10 @@ void nvn_vk_retire_images(void)
         unlist_written(v);
         g.retired[g.nretired++] = v;
     }
-    if (g.nimages != n)
+    if (g.nimages != n) {
         g.image_epoch++;
+        g.alias_epoch++;
+    }
     g.nimages = n;
 }
 
@@ -7172,7 +7174,7 @@ bool nvn_vk_sync_aliases(replay *r, uint64_t since)
         vimg *u = g.images[k];
         if (u->written <= since)
             continue;
-        if (u->alias_epoch != g.image_epoch && !list_aliases(r, u))
+        if (u->alias_epoch != g.alias_epoch + 1 && !list_aliases(r, u))
             return false;
         for (uint32_t i = 0; i < u->naliases; i++) {
             vimg *v = u->aliases[i];
@@ -7412,6 +7414,19 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
         g.capimages = cap;
     }
     bool linked = by_storage.epoch == g.image_epoch && by_storage.capnext > g.nimages;
+    /* the images over its bytes whose alias lists are current take it in */
+    for (uint32_t i = 0; i < g.nimages; i++) {
+        vimg *u = g.images[i];
+        if (u->alias_epoch != g.alias_epoch + 1 || !overlaps(u, v))
+            continue;
+        vimg **a = realloc(u->aliases, (u->naliases + 1) * sizeof *a);
+        if (!a) {
+            u->alias_epoch = 0;
+            continue;
+        }
+        u->aliases = a;
+        u->aliases[u->naliases++] = v;
+    }
     g.images[g.nimages++] = v;
     if (linked) {
         uint32_t b = storage_bucket(v->storage);
