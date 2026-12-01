@@ -17,6 +17,7 @@ pub fn to_fixed(
     r: FpRound,
     out: u32,
 ) -> Value {
+    super::rt::not_fz_exact();
     let d = b.fp(FpOp::Convert, &[x], Width::W64);
     Fp::new(64).fp_to_fixed(b, d, fbits, signed, r, out)
 }
@@ -29,6 +30,7 @@ pub fn to_fixed(
 /// spoil), made exact in double precision and scaled there, then rounded
 /// once to half precision.
 pub fn fixed_to_half(b: &mut Builder, x: Value, fbits: u32, signed: bool) -> Value {
+    super::rt::not_fz_exact();
     if b.width(x).bits() <= 32 {
         let f = if signed {
             b.fp(FpOp::FromSInt, &[x], Width::W64)

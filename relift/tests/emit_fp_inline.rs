@@ -70,6 +70,16 @@ impl Rng {
     }
 }
 
+/// Whether the block's FPCR guard lets FPCR.FZ through (`sail::SLOW_FPCR_FZ`).
+fn fz_guarded(b: &Block) -> bool {
+    b.insts.iter().any(|i| {
+        matches!(
+            i.op,
+            Op::Guard(_, relift_cpu_arm64::lift::sail::SLOW_FPCR_FZ)
+        )
+    })
+}
+
 fn has_fp(b: &Block) -> bool {
     b.insts.iter().any(|i| matches!(i.op, Op::Fp(..)))
 }
@@ -163,8 +173,7 @@ fn fp_operations_past_the_guard_use_the_inline_fast_paths() {
                     *seen.entry((name, inline)).or_default() += 1;
                     // A block of the FZ-tolerant set passes its FPCR local (FZ may be set); the others only see FPCR zero.
                     let zero = args.ends_with(", 0u, 0)");
-                    let local =
-                        relift_cpu_arm64::lift::sail::fz_tolerant(w) && args.ends_with(", r68, 0)");
+                    let local = fz_guarded(&b) && args.ends_with(", r68, 0)");
                     if !(zero || local) {
                         bad.push(format!(
                             "{name} {w:#010x}: {inline}{args} does not take FPCR zero"
