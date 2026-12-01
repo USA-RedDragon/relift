@@ -205,6 +205,12 @@ pub struct Options {
     /// Counts every instruction run (`rl_count_insn`), for a cold copy that
     /// should be seen to run rarely.
     pub count_insns: bool,
+    /// Whether every guest store outside the guest stack sets the write
+    /// marks of the pages it wrote (`RL_E_MARK`, `rl_dirty_lifted` in
+    /// `relift/abi_core.h`): for a guest whose runtime opens the mark table
+    /// (`rl_guest_desc.write_marks`). A store is on the guest stack when its
+    /// address is the stack pointer plus a constant.
+    pub write_marks: bool,
 }
 
 /// Guest addresses a guess may name ([`Options::guess_ranges`]).
@@ -242,6 +248,7 @@ impl Default for Options {
             trampoline: false,
             preempt_resume: false,
             count_insns: false,
+            write_marks: false,
         }
     }
 }

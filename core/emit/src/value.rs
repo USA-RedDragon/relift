@@ -270,6 +270,8 @@ pub(crate) struct Lowering<'a> {
     pub(crate) inl: &'a [Option<String>],
     pub(crate) vec: &'a [bool],
     pub(crate) vregs: bool,
+    /// Whether guest stores set write marks ([`crate::Options::write_marks`]).
+    pub(crate) marks: bool,
 }
 
 /// The C for instruction `i` of `b`, or why it cannot be expressed.
@@ -284,7 +286,12 @@ pub(crate) fn emit_op(
     zero: &[Reg],
     io: &IoMap,
 ) -> Result<Emitted, String> {
-    let Lowering { inl, vec, vregs } = *lw;
+    let Lowering {
+        inl,
+        vec,
+        vregs,
+        marks,
+    } = *lw;
     let inst = &b.insts[i];
     let wv = |v: Value| b.insts[v.index()].width.unwrap_or(Width::W1);
     let w = inst.width.unwrap_or(Width::W1);
@@ -482,7 +489,10 @@ pub(crate) fn emit_op(
                 if *endian != Endian::Big || *order != Order::Plain {
                     return Err("a little-endian or ordered access to word-layout RAM".into());
                 }
-                let st = crate::time::words_store(n, "a_", "v_");
+                let mut st = crate::time::words_store(n, "a_", "v_");
+                if let Some(m) = mark(fe, b, marks, *addr, "a_", n) {
+                    st.push_str(&format!(" {m};"));
+                }
                 return Ok(Emitted::Stmt(format!(
                     "({{ uint64_t a_ = (uint64_t)({}); {} v_ = ({}){}; {st} (void)0; }})",
                     val(*addr),
@@ -493,10 +503,14 @@ pub(crate) fn emit_op(
             }
             let v = swap(&val(*value), wv, *endian)?;
             let ad = val(*addr);
-            return Ok(Emitted::Stmt(match order {
+            let st = match order {
                 Order::Plain => format!("rl_st{}(mem, {ad}, {v})", n * 8),
                 _ if n <= 8 => format!("rl_stlr(mem, {ad}, {n}, (uint64_t)({v}))"),
                 _ => return Err("an ordered 128-bit store".into()),
+            };
+            return Ok(Emitted::Stmt(match mark(fe, b, marks, *addr, &ad, n) {
+                Some(m) => format!("{st}; {m}"),
+                None => st,
             }));
         }
         Op::LoadExclusive {
@@ -526,13 +540,14 @@ pub(crate) fn emit_op(
             let n = bytes(wv(*value))?;
             let (m, ord) = (fe.monitor(), ord(*order));
             let (ad, v) = (val(*addr), val(*value));
-            if n == 16 {
+            let e = if n == 16 {
                 format!(
                     "(uint8_t)!rl_stxp64({m}, mem, {ad}, (uint64_t){v}, (uint64_t)({v} >> 64), {ord})"
                 )
             } else {
                 format!("(uint8_t)!rl_stx({m}, mem, {ad}, {n}, (uint64_t){v}, {ord})")
-            }
+            };
+            marked(e, "uint8_t", mark_always(marks, &ad, n))
         }
         Op::ClearExclusive => return Ok(Emitted::Stmt(format!("rl_clrex({})", fe.monitor()))),
         Op::Fence(o) => {
@@ -572,9 +587,19 @@ pub(crate) fn emit_op(
         Op::Intrinsic(call) => {
             let name = call.name;
             let exprs: Vec<String> = call.args.iter().map(|v| val(*v)).collect();
-            let e = fe
+            let mut e = fe
                 .intrinsic(name, &exprs)
                 .ok_or_else(|| format!("intrinsic {name}"))?;
+            if let Some((k, n)) = fe.intrinsic_store(name)
+                && let Some(ad) = exprs.get(k)
+                && let Some(m) = mark_always(marks, ad, n)
+            {
+                e = if inst.width.is_none() {
+                    format!("{e}; {m}")
+                } else {
+                    marked(e, cty(w), Some(m))
+                };
+            }
             if inst.width.is_none() {
                 return Ok(Emitted::Stmt(e));
             }
@@ -612,11 +637,20 @@ pub(crate) fn emit_op(
             let n = bytes(w)?;
             let (ad, v, o) = (val(*addr), val(*value), ord(*order));
             let k = atomic_name(*op);
+            let m = mark_always(marks, &ad, n);
             if n == 16 {
-                format!("rl_atomic128(mem, {ad}, {k}, {v}, {o})")
+                marked(
+                    format!("rl_atomic128(mem, {ad}, {k}, {v}, {o})"),
+                    "rl_u128",
+                    m,
+                )
             } else {
                 fit(
-                    &format!("rl_atomic(mem, {ad}, {n}, {k}, (uint64_t){v}, {o})"),
+                    &marked(
+                        format!("rl_atomic(mem, {ad}, {n}, {k}, (uint64_t){v}, {o})"),
+                        "uint64_t",
+                        m,
+                    ),
                     w,
                 )
             }
@@ -631,17 +665,91 @@ pub(crate) fn emit_op(
             little(*endian)?;
             let n = bytes(w)?;
             let (ad, e, v, o) = (val(*addr), val(*expected), val(*value), ord(*order));
+            let m = mark_always(marks, &ad, n);
             if n == 16 {
-                format!("rl_cas128(mem, {ad}, {e}, {v}, {o})")
+                marked(format!("rl_cas128(mem, {ad}, {e}, {v}, {o})"), "rl_u128", m)
             } else {
                 fit(
-                    &format!("rl_cas(mem, {ad}, {n}, (uint64_t){e}, (uint64_t){v}, {o})"),
+                    &marked(
+                        format!("rl_cas(mem, {ad}, {n}, (uint64_t){e}, (uint64_t){v}, {o})"),
+                        "uint64_t",
+                        m,
+                    ),
                     w,
                 )
             }
         }
     };
     Ok(Emitted::Value(e))
+}
+
+/// How far from the stack pointer a store may land and still count as on
+/// the guest stack: further than any frame's immediate offset reaches.
+const STACK_REACH: i64 = 1 << 24;
+
+/// Whether `v` of `b` is the stack pointer at block entry plus a constant
+/// within [`STACK_REACH`], through 64-bit adds and subtracts of constants
+/// and the extensions and low extracts of 64-bit sums the frontend builds.
+pub(crate) fn on_stack(fe: &dyn Frontend, b: &Block, v: Value) -> bool {
+    let Some(sp) = fe.stack_pointer() else {
+        return false;
+    };
+    let konst = |v: Value| match b.insts[v.index()].op {
+        Op::Const(c) => Some(c.get() as u64 as i64),
+        _ => None,
+    };
+    let (mut v, mut off) = (v, 0i64);
+    for _ in 0..16 {
+        let inst = &b.insts[v.index()];
+        let bits = inst.width.map_or(0, Width::bits);
+        if bits < 64 {
+            return false;
+        }
+        match inst.op {
+            Op::Get(r) => return r == sp && off.unsigned_abs() < STACK_REACH as u64,
+            Op::Bin(BinOp::Add, x, y) => match (konst(x), konst(y)) {
+                (_, Some(c)) => (v, off) = (x, off.wrapping_add(c)),
+                (Some(c), _) => (v, off) = (y, off.wrapping_add(c)),
+                _ => return false,
+            },
+            Op::Bin(BinOp::Sub, x, y) => match konst(y) {
+                Some(c) => (v, off) = (x, off.wrapping_sub(c)),
+                None => return false,
+            },
+            Op::Ext(_, x) | Op::Extract(x, 0) => v = x,
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// The write mark of an `n`-byte plain guest store at `addr` (C expression
+/// `ad`), or nothing when marks are off or the store is on the guest stack.
+fn mark(
+    fe: &dyn Frontend,
+    b: &Block,
+    marks: bool,
+    addr: Value,
+    ad: &str,
+    n: u32,
+) -> Option<String> {
+    (marks && !on_stack(fe, b, addr)).then(|| format!("RL_E_MARK({ad}, {n})"))
+}
+
+/// The write mark of an `n`-byte exclusive, atomic or block write at `ad`:
+/// always, when marks are on. They are rare, so the stack rule saves
+/// nothing on them.
+fn mark_always(marks: bool, ad: &str, n: u32) -> Option<String> {
+    marks.then(|| format!("RL_E_MARK({ad}, {n})"))
+}
+
+/// `e`, a C expression of type `ty` with a store, followed by the store's
+/// mark `m` when it has one.
+fn marked(e: String, ty: &str, m: Option<String>) -> String {
+    match m {
+        Some(m) => format!("({{ {ty} m_ = {e}; {m}; m_; }})"),
+        None => e,
+    }
 }
 
 /// The flag test of an add with carry in 0, or of a subtract (an add of the

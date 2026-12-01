@@ -97,6 +97,8 @@ struct Ctx<'a> {
     clock: Option<&'static str>,
     /// Whether the registers stay in their homes ([`Options::regs_in_context`]).
     in_context: bool,
+    /// Whether guest stores set write marks ([`Options::write_marks`]).
+    marks: bool,
     /// The piece's stores and reloads.
     plan: &'a Plan,
     /// The registers that may be dirty where the code being written runs.
@@ -524,6 +526,7 @@ pub(crate) fn emit_function(
         trampoline: opts.trampoline,
         resume: opts.trampoline && opts.preempt_resume,
         count: opts.count_insns,
+        marks: opts.write_marks,
         extras: &extras,
     };
     let whole = emit_piece(&env, &all, None);
@@ -647,6 +650,7 @@ pub(crate) struct Env<'a> {
     pub(crate) trampoline: bool,
     resume: bool,
     count: bool,
+    marks: bool,
     /// The entries a trampoline-mode function has besides its first: the
     /// instructions the table enters at with the context up to date.
     extras: &'a BTreeSet<u64>,
@@ -677,6 +681,7 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
         trampoline,
         resume,
         count,
+        marks,
         extras,
         ..
     } = *env;
@@ -806,6 +811,7 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
         io,
         clock,
         in_context,
+        marks,
         dirty: Regs::new(regs.len()),
         plan: &plan,
         written: &written,
@@ -1146,6 +1152,7 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64) -> Result<String, (u64, String)>
                 inl: &inl,
                 vec: &vec,
                 vregs: !cx.in_context,
+                marks: cx.marks,
             },
             &zero,
             cx.io,
