@@ -1097,7 +1097,7 @@ RL_RUNTIME_API void rl_fp_host_raise_any(uint32_t f);
  * MXCSR or FPSR, so IXC alone, by far the most common, comes from 1 +
  * 2^-100 inline and other sets from rl_fp_host_raise_any.
  */
-static inline void rl_fp_host_raise(uint32_t f)
+RL_FP_INLINE void rl_fp_host_raise(uint32_t f)
 {
 #if defined(__x86_64__) || defined(__aarch64__)
     if (RL_UNLIKELY(f != 0x10u)) {
@@ -1130,7 +1130,7 @@ static inline uint32_t rl_mrs_fpsr_flags(uint32_t slot)
 static inline void rl_msr_fpsr_flags(void) { rl_fp_host_clear(); }
 
 /** @brief Raises FPSR flags an IR-built FP operation computed (compares, min/max, estimates); free without RL_FP_FLAGS. */
-static inline void rl_fp_raise(uint32_t f)
+RL_FP_INLINE void rl_fp_raise(uint32_t f)
 {
 #if defined(RL_FP_FLAGS)
     if (f)
@@ -1141,7 +1141,7 @@ static inline void rl_fp_raise(uint32_t f)
 }
 
 /** @brief True when the host's native IEEE operation gives the guest result for this FPCR, except possibly for NaN bits. */
-static inline int rl_fp_fast(uint32_t fpcr, const uint32_t *fpsr)
+RL_FP_INLINE int rl_fp_fast(uint32_t fpcr, const uint32_t *fpsr)
 {
 #if defined(__aarch64__)
     (void)fpcr;
@@ -1155,7 +1155,7 @@ static inline int rl_fp_fast(uint32_t fpcr, const uint32_t *fpsr)
  * @brief rl_fp_fast for the operations whose emitted code is exact under FPCR.FZ (the set of `fz_tolerant` in the lifter):
  * FZ alone is allowed where RL_FP_FZ_HOST is 1, every other mode bit takes the slow path as in rl_fp_fast.
  */
-static inline int rl_fp_fastz(uint32_t fpcr, const uint32_t *fpsr)
+RL_FP_INLINE int rl_fp_fastz(uint32_t fpcr, const uint32_t *fpsr)
 {
 #if defined(__aarch64__)
     (void)fpcr;
@@ -1244,7 +1244,7 @@ static inline int rl_fp_nan_fixup(void) { return 1; }
  * no UFC on either. The test is on the result's bits, which strict FP
  * semantics do not make dearer as they do a compare.
  */
-static inline int rl_fp_flags_fixup(uint64_t u, unsigned bits, int tiny)
+RL_FP_INLINE int rl_fp_flags_fixup(uint64_t u, unsigned bits, int tiny)
 {
     uint64_t mag = bits == 32 ? (u & 0x7FFFFFFFu) : (u & 0x7FFFFFFFFFFFFFFFull);
     uint64_t inf = bits == 32 ? 0x7F800000u : 0x7FF0000000000000ull;
@@ -1279,7 +1279,7 @@ static inline int rl_fp_flags_fixup(uint64_t u, unsigned bits, int tiny)
 #endif
 
 /** @brief Whether the bits v of a binary32 or binary64 (bits wide) are a nonzero denormal. */
-static inline int rl_fz_denorm(unsigned bits, uint64_t v)
+RL_FP_INLINE int rl_fz_denorm(unsigned bits, uint64_t v)
 {
     uint64_t mag = bits == 32 ? (v & 0x7FFFFFFFu) : (v & 0x7FFFFFFFFFFFFFFFull);
     uint64_t one = bits == 32 ? 0x00800000u : 0x0010000000000000ull;
@@ -1349,7 +1349,7 @@ RL_FP_INLINE int rl_fz_pre_fma(unsigned bits, uint64_t c, uint64_t a, uint64_t b
  * caller) needs the exact path: an operand or the result is denormal, or (tiny) a result of zero from two nonzero
  * operands (a multiplication or division that underflowed). The sticky flags then are the host's own for the cases left.
  */
-static inline int rl_fz_slow(unsigned bits, int tiny, uint64_t a, uint64_t b, uint64_t u)
+RL_FP_INLINE int rl_fz_slow(unsigned bits, int tiny, uint64_t a, uint64_t b, uint64_t u)
 {
     uint64_t m = bits == 32 ? 0x7FFFFFFFu : 0x7FFFFFFFFFFFFFFFull;
     return rl_fz_denorm(bits, a) || rl_fz_denorm(bits, b) || rl_fz_denorm(bits, u) ||
