@@ -29,6 +29,8 @@ bool audio_guest_write(uint64_t addr, const void *src, uint64_t size)
     bool ok = hos_user_range(addr, size, HOS_PERM_W);
     if (ok)
         memcpy(hos.vm.base + addr, src, size);
+    if (ok)
+        rl_dirty_mark_vm(&hos.vm, addr, size);
     hos_unlock();
     return ok;
 }

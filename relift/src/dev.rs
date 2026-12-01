@@ -327,6 +327,7 @@ impl Server {
                 module_base: p.base,
                 image_id: self.image_id,
                 trampoline: self.trampoline,
+                write_marks: relift_switch::WRITE_MARKS,
                 ..relift_emit::Options::default()
             },
         );

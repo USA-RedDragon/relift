@@ -101,6 +101,8 @@ typedef struct plane {
     h1x_bl bl;
     uint32_t pitch;
     bool linear;
+    /** @brief Bytes of the plane in guest memory. */
+    uint64_t size;
 } plane;
 
 static bool plane_of(plane *p, uint32_t addr, const surface_config *c, uint32_t w, uint32_t h, uint32_t bpp)
@@ -109,6 +111,7 @@ static bool plane_of(plane *p, uint32_t addr, const surface_config *c, uint32_t 
     p->pitch = pitch_of(w, bpp);
     p->bl = (h1x_bl){ NULL, w * bpp, h, c->blk_height };
     uint64_t size = p->linear ? (uint64_t)p->pitch * h : h1x_bl_size(w * bpp, h, c->blk_height);
+    p->size = size;
     p->bl.base = addr ? h1x_ptr((uint64_t)addr << 8, size) : NULL;
     return p->bl.base != NULL;
 }
@@ -212,6 +215,7 @@ static void write_rgba(const plane *p, uint32_t w, uint32_t h, uint32_t format)
         }
         plane_write(p, y, row, w * 4);
     }
+    h1x_written(p->bl.base, p->size);
     free(row);
 }
 
@@ -234,6 +238,8 @@ static void write_nv12(const plane *luma, const plane *chroma, uint32_t w, uint3
         }
         plane_write(chroma, y, row, cw * 2);
     }
+    h1x_written(luma->bl.base, luma->size);
+    h1x_written(chroma->bl.base, chroma->size);
     free(row);
 }
 

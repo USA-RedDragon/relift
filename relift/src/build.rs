@@ -577,6 +577,7 @@ fn emit_modules(
                     guess_ranges: guess_ranges.clone(),
                     guess_decl: GUESS_DECL.into(),
                     trampoline: settings.emit.trampoline,
+                    write_marks: relift_switch::WRITE_MARKS,
                     ..relift_emit::Options::default()
                 },
                 &mut |d, total| {
@@ -940,6 +941,7 @@ fn emit_cold(
                 entry_ranges: true,
                 piece_syms: false,
                 trampoline: m.trampoline,
+                write_marks: relift_switch::WRITE_MARKS,
                 ..relift_emit::Options::default()
             },
             &mut |d, total| {

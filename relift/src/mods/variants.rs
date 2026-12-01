@@ -185,6 +185,7 @@ pub fn emit(v: &Variants<'_>, dir: &Path) -> Result<(Vec<PathBuf>, Vec<SwapC>), 
                     unit_name: format!("{}+mod{mask}", v.module.name),
                     unit_symbol: sym,
                     module_base: v.module.base,
+                    write_marks: relift_switch::WRITE_MARKS,
                     ..relift_emit::Options::default()
                 },
             );

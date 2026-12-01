@@ -51,6 +51,9 @@ typedef struct h1x_bl {
     uint32_t block_h_log2;
 } h1x_bl;
 
+/** @brief Sets the write marks of size bytes at p, a pointer h1x_ptr gave, after the engine wrote them. */
+void h1x_written(const uint8_t *p, uint64_t size);
+
 /** @brief Bytes of a block-linear surface of width bytes by height rows. */
 uint64_t h1x_bl_size(uint32_t width, uint32_t height, uint32_t block_h_log2);
 /** @brief Copies row y of a block-linear surface (n bytes from byte x) into dst. */

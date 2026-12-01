@@ -352,6 +352,7 @@ uint64_t hos_tls_alloc(void)
                 uint64_t slot = hos.tls_pages[p] + s * 0x200u;
                 hos.tls_used[p] |= (uint8_t)(1u << s);
                 memset(hos.vm.base + slot, 0, 0x200);
+                rl_dirty_mark_vm(&hos.vm, slot, 0x200);
                 return slot;
             }
     if (hos.tls_page_count >= HOS_TLS_PAGES)
@@ -755,6 +756,9 @@ static void shmem_move(hos_shmem *s, uint64_t offset)
     memset(p, 0, offset);
     memset(p + offset + s->size, 0, s->shm.size - offset - s->size);
     s->offset = offset;
+    for (int i = 0; i < HOS_SHMEM_VIEWS; i++)
+        if (s->views[i])
+            rl_dirty_mark_vm(&hos.vm, s->views[i], s->shm.size);
     pthread_mutex_unlock(&s->lock);
 }
 

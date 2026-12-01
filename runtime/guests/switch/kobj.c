@@ -499,6 +499,7 @@ bool hos_write_u32(uint64_t addr, uint32_t v)
     if (!hos_writable_u32(addr))
         return false;
     __atomic_store_n((uint32_t *)(void *)(hos.vm.base + addr), v, __ATOMIC_SEQ_CST);
+    rl_dirty_mark_vm(&hos.vm, addr, 4);
     return true;
 }
 
@@ -506,6 +507,9 @@ bool hos_cas_u32(uint64_t addr, uint32_t *expected, uint32_t desired)
 {
     if (!hos_writable_u32(addr))
         return false;
-    return __atomic_compare_exchange_n((uint32_t *)(void *)(hos.vm.base + addr), expected, desired, 0, __ATOMIC_SEQ_CST,
-                                       __ATOMIC_SEQ_CST);
+    bool ok = __atomic_compare_exchange_n((uint32_t *)(void *)(hos.vm.base + addr), expected, desired, 0, __ATOMIC_SEQ_CST,
+                                          __ATOMIC_SEQ_CST);
+    if (ok)
+        rl_dirty_mark_vm(&hos.vm, addr, 4);
+    return ok;
 }

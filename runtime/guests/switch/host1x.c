@@ -113,6 +113,12 @@ uint8_t *h1x_ptr(uint64_t addr, uint64_t size)
     return hos_mem() + m->addr + (addr - m->dma_addr);
 }
 
+void h1x_written(const uint8_t *p, uint64_t size)
+{
+    if (p)
+        rl_dirty_mark_vm(&hos.vm, (uint64_t)(p - hos_mem()), size);
+}
+
 static uint32_t gobs_wide(uint32_t width) { return (width + 63) / 64; }
 
 uint64_t h1x_bl_size(uint32_t width, uint32_t height, uint32_t block_h_log2)

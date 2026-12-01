@@ -78,6 +78,7 @@ static const rl_guest_desc hos_guest = {
     .page_size = HOS_PAGE,
     .address_bits = 39,
     .tick_hz = HOS_TICK_HZ,
+    .write_marks = true,
 };
 /** @brief As hos_guest for the Switch 2, whose counter runs at 31.25 MHz. */
 static const rl_guest_desc hos_switch2_guest = {
@@ -85,6 +86,7 @@ static const rl_guest_desc hos_switch2_guest = {
     .page_size = HOS_PAGE,
     .address_bits = 39,
     .tick_hz = HOS_SWITCH2_TICK_HZ,
+    .write_marks = true,
 };
 
 static void reslimit_destroy(hos_kobj *o) { free(o); }
