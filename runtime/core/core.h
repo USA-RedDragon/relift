@@ -570,7 +570,16 @@ typedef struct rl_fault {
     uintptr_t host_pc;
     /** @brief What the faulting access did, as the host reports it (enum rl_fault_access). */
     int access;
+    /**
+     * @brief For reports, only after rl_fault_want_rets(true): the link register (arm64) or the word at the stack
+     * pointer (x86-64), the return address of a faulting leaf function such as memcpy; and the return address the
+     * frame pointer saved. 0 when unknown or not wanted.
+     */
+    uintptr_t host_ret, host_fp_ret;
 } rl_fault;
+
+/** @brief Whether faults fill rl_fault.host_ret and host_fp_ret (a debug check's reports); off by default. */
+RL_RUNTIME_API void rl_fault_want_rets(bool on);
 
 /** @brief rl_fault.access: the host did not say (or the platform is not read), a load, a store. */
 enum rl_fault_access { RL_FAULT_ACCESS_UNKNOWN, RL_FAULT_ACCESS_READ, RL_FAULT_ACCESS_WRITE };

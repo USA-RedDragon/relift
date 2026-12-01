@@ -33,6 +33,10 @@ static _Thread_local void *t_altstack;
 #endif
 static int g_installed;
 static rl_fault_debug_hook *g_debug;
+/** @brief rl_fault_want_rets: whether the handler fills rl_fault.host_ret and host_fp_ret. */
+static bool g_want_rets;
+
+void rl_fault_want_rets(bool on) { __atomic_store_n(&g_want_rets, on, __ATOMIC_RELAXED); }
 
 void rl_fault_set_debug_hook(rl_fault_debug_hook *hook) { __atomic_store_n(&g_debug, hook, __ATOMIC_RELEASE); }
 
@@ -156,6 +160,34 @@ static int host_access(void *uc)
 #endif
 }
 
+/**
+ * @brief The faulting code's return addresses for reports (rl_fault.host_ret, host_fp_ret): its link register or the
+ * word at its stack pointer, and the return address its frame pointer saved (the runtime keeps frame pointers).
+ */
+/**
+ * @brief A frame pointer is followed only when it lies a little above the stack pointer (in the stack the thread is
+ * on), so a register the code uses for other data is not read as an address.
+ */
+#define FP_REACH 65536u
+
+static void host_rets(void *uc, rl_fault *f)
+{
+    ucontext_t *u = uc;
+    if (!u || !__atomic_load_n(&g_want_rets, __ATOMIC_RELAXED))
+        return;
+#if defined(__linux__) && defined(__x86_64__)
+    uintptr_t sp = (uintptr_t)u->uc_mcontext.gregs[REG_RSP], fp = (uintptr_t)u->uc_mcontext.gregs[REG_RBP];
+    f->host_ret = sp ? *(const uintptr_t *)sp : 0;
+#elif defined(__linux__) && defined(__aarch64__)
+    uintptr_t sp = (uintptr_t)u->uc_mcontext.sp, fp = (uintptr_t)u->uc_mcontext.regs[29];
+    f->host_ret = (uintptr_t)u->uc_mcontext.regs[30];
+#else
+    uintptr_t sp = 0, fp = 0;
+#endif
+    if (sp && fp > sp && fp - sp < FP_REACH && !(fp & 7))
+        f->host_fp_ret = ((const uintptr_t *)fp)[1];
+}
+
 static void handler(int sig, siginfo_t *si, void *uc)
 {
     rl_fault f;
@@ -165,6 +197,7 @@ static void handler(int sig, siginfo_t *si, void *uc)
     f.host_addr = a;
     f.host_pc = host_pc(uc);
     f.access = host_access(uc);
+    host_rets(uc, &f);
     if (g_vm && a >= (uintptr_t)g_vm->map_start && a < (uintptr_t)g_vm->map_start + g_vm->map_len) {
         f.in_guest = true;
         f.guest_addr = (uint64_t)(a - (uintptr_t)g_vm->base);

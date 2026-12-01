@@ -338,6 +338,17 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .min_int = 0,
         .max_int = 600,
     },
+    {
+        .key = "debug.check_marks",
+        .type = RL_SETTING_BOOL,
+        .label = "Check write marks (debugging)",
+        .description = "Debugging: pages a layer tracks by write marks are also write protected, as before marks, and "
+                       "a write that faults on one and leaves no mark by the next collection but one is logged as an "
+                       "unmarked write, with the host code that made it, once per site. Slower: every first write to "
+                       "such a page after each collection faults",
+        .env = "RELIFT_DEBUG_CHECK_MARKS",
+        .def_int = 0,
+    },
     /* docgen:end */
     {
         .key = "text_entry.text",

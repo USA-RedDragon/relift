@@ -106,6 +106,17 @@ source declares them.
     .min_int = 0,
     .max_int = 600,
 },
+{
+    .key = "debug.check_marks",
+    .type = RL_SETTING_BOOL,
+    .label = "Check write marks (debugging)",
+    .description = "Debugging: pages a layer tracks by write marks are also write protected, as before marks, and "
+                   "a write that faults on one and leaves no mark by the next collection but one is logged as an "
+                   "unmarked write, with the host code that made it, once per site. Slower: every first write to "
+                   "such a page after each collection faults",
+    .env = "RELIFT_DEBUG_CHECK_MARKS",
+    .def_int = 0,
+},
 ```
 <!-- /docgen:code -->
 
@@ -128,6 +139,7 @@ source declares them.
 | `RELIFT_TRACE_FN=<globs>` | The `debug.trace_fn` setting, in a development build (`relift run --trace <glob>` sets it): the entry of every lifted function matching one of the comma separated globs is logged as a `trace` line with the function and its first three argument registers. A glob is tried against the host symbol, the guest name, `module+0x<offset>` and `fn_<8 hex digits>` of the offset, so a stripped game is traced by address (`fn_008[0-3]*`, `tenpex+0x824e*`) |
 | `RELIFT_DEBUG_GDB_WAIT=1` | The `debug.gdb_wait` setting: with `debug.gdb`, the game starts only once a debugger attached and continued |
 | `RELIFT_DEBUG_SNAPSHOT=<n>` | The `debug.snapshot` setting: the number of presents a diagnostic snapshot covers after its trigger (default 3). 0: no trigger works. Built in wherever the GDB server is (dev, lane and debug-key builds, never player packages). See "Diagnostic snapshot" below |
+| `RELIFT_DEBUG_CHECK_MARKS=1` | The `debug.check_marks` setting: pages a layer tracks by write marks (the NVN layer's capture pages, `nvn_track_add_marks`) are also write protected, as before marks, and a write that faults on one and leaves no mark by the next collection but one is logged once per site as `write marks check: unmarked write by ... at <module>+<offset> (return ..., caller ...)`; the `captures per present` line counts the faults checked and the unmarked writes. Slower: every first write to such a page after each collection faults. Off: no cost |
 | `RELIFT_VK_CAPTURE=<dir>[:N]` | Debug: write every Nth presented guest swapchain image (default every one) as `<dir>/frame-<number>-<guest ms>ms.png`. Each capture waits for the GPU, so it slows the game; off when unset |
 | `RELIFT_VK_CAPTURE_WINDOW=<from>-<to>` | Debug: with `RELIFT_VK_CAPTURE`, capture every present from number `from` up to (not including) `to` instead of every Nth |
 | `RELIFT_UPSCALER_DUMP=<folder>:<first>[-<last>]` | Debug: the FSR 2 and FSR 3 upscalers write every image of their own (lock status, reconstructed previous depth, dilated motion vectors, reactive masks, luma history, accumulation, internal upscaled color, relift's transparency and composition mask) and the frame's constants after evaluations `first` to `last` (each upscaler counts its evaluations from 1; at most 16) into `<folder>` as raw files with a manifest; `runtime/tools/fsr_dump.py` makes PNGs of them and prints every image's values at a pixel |
