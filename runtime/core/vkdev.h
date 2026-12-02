@@ -110,6 +110,11 @@ void rl_vkdev_guest_queue_unlock(void);
  * why, once).
  */
 const rlvk_dev *rl_vkdev(void);
+/**
+ * @brief Copies the names of the physical devices the core device chose among (at most max) into out and returns how
+ * many there are; 0 before the device was made. The settings screen offers a Graphics card row only for 2 or more.
+ */
+uint32_t rl_vkdev_device_names(char (*out)[128], uint32_t max);
 /** @brief Takes the queue for vkQueueSubmit or vkQueuePresentKHR. */
 void rl_vkdev_queue_lock(void);
 /** @brief Gives the queue back. */

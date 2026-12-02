@@ -12,6 +12,7 @@
 #include <relift/settings.h>
 
 #include "png.h"
+#include "vkdev.h"
 #include "warmup_int.h"
 
 #include <stdio.h>
@@ -133,7 +134,9 @@ TEST(menu_rows_follow_hosts_and_audiences_from_the_schema)
 {
     fresh(false, "hosts");
     rl_menu_open(RL_MENU_SETTINGS, false);
-    CHECK(find("Fullscreen") >= 0 && find("Window size") >= 0 && find("Graphics card") < 0);
+    CHECK(find("Fullscreen") >= 0 && find("Window size") >= 0);
+    char cards[2][128];
+    CHECK((find("Graphics card") >= 0) == (rl_vkdev_device_names(cards, 2) >= 2));
     CHECK(find("GPU driver") < 0);
     rl_menu_set_host_kind(RL_HOST_ANDROID, false);
     CHECK(find("Fullscreen") < 0 && find("GPU driver") >= 0);
