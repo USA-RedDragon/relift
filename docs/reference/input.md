@@ -333,6 +333,20 @@ long warm-up does not spend a script's presses. The runtime logs each step as it
 RELIFT_INPUT_SCRIPT='3600:p1.a,3900:p1.a,4200+60:p1.lstick_y=1' ./my-program
 ```
 
+Steps on the port `mouse` drive the pointer a game's own menus read
+(`relift_pointer`, for mods) in place of the host's, so a run with no
+window can click in them. `mouse.x` and `mouse.y` (0 to 1 across the picture,
+from its top left corner) put the pointer there, and it stays until another
+step moves it. `mouse.left`, `mouse.right`, `mouse.middle`, `mouse.back` and
+`mouse.forward` hold that button for the step's frames and press it once
+when the step starts. `mouse.wheel=<-1 to 1>` turns the wheel by that many
+notches once (`mouse.wheel=-1` toward the player). With no window the
+picture counts as 1920 by 1080 pixels.
+
+```sh
+RELIFT_INPUT_SCRIPT='5000:mouse.x=0.3,5000:mouse.y=0.6,5010:mouse.left,5100:mouse.wheel=-1' ./my-program
+```
+
 `rl_ports_set_script` sets a script from code (tests).
 
 `RELIFT_INPUT_SCRIPT=@<path>` follows a file instead: at each guest frame the

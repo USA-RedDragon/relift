@@ -92,6 +92,14 @@ RL_RUNTIME_API void rl_mouse_give_back(float x, float y);
  * yet). Any thread.
  */
 RL_RUNTIME_API void rl_mouse_point(bool over, float x, float y, uint32_t buttons, uint32_t width, uint32_t height);
+
+/**
+ * @brief The input script's pointer (its `mouse.` steps): from the first call on, the pointer is over the picture at
+ * (x, y) (0 to 1, as rl_mouse_point) with these buttons held, whatever the host window reports. pressed adds button
+ * presses (bits of enum rl_input_pointer_button) and wheel adds notches, kept as rl_mouse_press and rl_mouse_wheel
+ * keep them. The picture's size stays the window's, or 1920 by 1080 with no window (a headless run). Any thread.
+ */
+RL_RUNTIME_API void rl_mouse_script_point(float x, float y, uint32_t buttons, uint32_t pressed, float wheel);
 /**
  * @brief A host window reports that pointer button button (an enum rl_input_pointer_button) went down while the
  * window did not hold the mouse. Kept for rl_mouse_pointer only while a program points (rl_mouse_pointing), so a

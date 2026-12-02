@@ -6,6 +6,8 @@
 #include "runner.h"
 
 #include <relift/frame.h>
+#include <relift/input.h>
+#include <relift/mouse.h>
 #include <relift/override.h>
 #include <relift/settings.h>
 #include <relift/warmup.h>
@@ -290,6 +292,37 @@ TEST(ports_input_script_holds_controls_at_guest_frames)
     CHECK(rl_ports_eval(x, &s) == 0.0f);
     rl_ports_script_frame(30);
     CHECK(rl_ports_eval(zr, &s) == 0.0f);
+    rl_ports_script_reset();
+}
+
+TEST(ports_input_script_points_clicks_and_turns_the_wheel)
+{
+    rl_ports_script_reset();
+    CHECK(rl_ports_set_script("5:mouse.x=0.25,5:mouse.y=0.75,6+3:mouse.left,8:mouse.wheel=-1"));
+    float x = 0, y = 0;
+    uint32_t held = 0, pressed = 0;
+    int32_t wheel = 0;
+    rl_ports_script_frame(4);
+    rl_mouse_pointer(&x, &y, &held, &pressed, &wheel);
+    rl_ports_script_frame(5);
+    CHECK(rl_mouse_pointer(&x, &y, &held, &pressed, &wheel));
+    CHECK(x == 0.25f && y == 0.75f && held == 0 && pressed == 0);
+    rl_ports_script_frame(6);
+    CHECK(rl_mouse_pointer(&x, &y, &held, &pressed, &wheel));
+    CHECK_EQ(held, 1u << RL_PTR_LEFT);
+    CHECK_EQ(pressed, 1u << RL_PTR_LEFT);
+    rl_ports_script_frame(7);
+    CHECK(rl_mouse_pointer(&x, &y, &held, &pressed, &wheel));
+    CHECK_EQ(held, 1u << RL_PTR_LEFT);
+    CHECK_EQ(pressed, 0u);
+    rl_ports_script_frame(8);
+    CHECK(rl_mouse_pointer(&x, &y, &held, &pressed, &wheel));
+    CHECK_EQ(wheel, -1);
+    rl_ports_script_frame(9);
+    CHECK(rl_mouse_pointer(&x, &y, &held, &pressed, &wheel));
+    CHECK(held == 0 && wheel == 0 && x == 0.25f);
+    uint32_t w = 0, h = 0;
+    CHECK(rl_mouse_picture_size(&w, &h));
     rl_ports_script_reset();
 }
 

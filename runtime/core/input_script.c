@@ -18,6 +18,12 @@
  * A step `<frame>:set:<key>=<value>` sets a setting at guest frame `frame`, as a settings screen would while the
  * game runs (a live setting or bundled mod takes it at the next frame boundary).
  *
+ * Steps on the port `mouse` drive the pointer a program reads over the picture (rl_mouse_pointer), in place of
+ * the host's: `mouse.x` and `mouse.y` (0 to 1 across the picture, from the top left) put it there and it stays;
+ * `mouse.left`, `mouse.right`, `mouse.middle`, `mouse.back` and `mouse.forward` hold the button for the step's
+ * frames and press it once when the step starts; `mouse.wheel=<-1 to 1>` turns the wheel by that many notches once.
+ * So a headless run can click in a game's own menus.
+ *
  * `@<path>` instead of steps follows a file: at each frame the steps
  * appended to it since the last frame are added, separated by commas or
  * newlines, so a driver can steer a running game. A step at the end of the
@@ -28,6 +34,7 @@
  */
 #include "core.h"
 
+#include <relift/mouse.h>
 #include <relift/ports.h>
 #include <relift/settings.h>
 #include <relift/warmup.h>
@@ -69,6 +76,11 @@ static FILE *g_follow;
 static char g_pending[SCRIPT_STEP_TEXT_MAX];
 static size_t g_npending;
 static bool g_pending_bad;
+/** @brief The script's pointer (`mouse.` steps): whether any started, where it is, buttons held, this frame's presses
+ * and wheel notches. */
+static bool g_mouse_on;
+static float g_mouse_x = 0.5f, g_mouse_y = 0.5f, g_mouse_wheel;
+static uint32_t g_mouse_held, g_mouse_pressed;
 
 static bool parse_u64(const char **p, uint64_t *out)
 {
@@ -325,6 +337,48 @@ static void load_locked(void)
     pthread_mutex_lock(&g_lock);
 }
 
+/** @brief The bit of a `mouse.` step's button control (enum rl_input_pointer_button), 0 for none. */
+static uint32_t mouse_button(const char *control)
+{
+    static const char *const names[] = { "left", "right", "middle", "back", "forward" };
+    for (uint32_t i = 0; i < sizeof names / sizeof names[0]; i++)
+        if (!strcmp(control, names[i]))
+            return 1u << i;
+    return 0;
+}
+
+/**
+ * @brief Folds this frame's `mouse.` steps into the script's pointer: x and y stay where the last step put them,
+ * a button step holds the button for its frames and presses it once when it starts, a wheel step turns the wheel
+ * by its value in notches once. True once any mouse step has started (the script then owns the pointer). Lock held.
+ */
+static bool mouse_frame_locked(uint64_t frame)
+{
+    g_mouse_held = 0;
+    for (uint32_t i = 0; i < g_nsteps; i++) {
+        step *st = &g_steps[i];
+        if (st->key[0] || strcmp(st->port, "mouse") || frame < st->start || frame - st->start >= st->frames)
+            continue;
+        g_mouse_on = true;
+        uint32_t b = mouse_button(st->control);
+        bool first = !st->done;
+        st->done = true;
+        if (!strcmp(st->control, "x")) {
+            g_mouse_x = st->value;
+        } else if (!strcmp(st->control, "y")) {
+            g_mouse_y = st->value;
+        } else if (!strcmp(st->control, "wheel")) {
+            if (first)
+                g_mouse_wheel += st->value;
+        } else if (b && st->value > 0.5f) {
+            g_mouse_held |= b;
+            if (first)
+                g_mouse_pressed |= b;
+        }
+    }
+    return g_mouse_on;
+}
+
 void rl_ports_script_frame(uint64_t guest)
 {
     bool held = rl_warmup_blocking();
@@ -359,7 +413,14 @@ void rl_ports_script_frame(uint64_t guest)
                    (unsigned long long)frame, st->port, st->control, (double)st->value,
                    (unsigned long long)st->frames);
     }
+    bool point = mouse_frame_locked(frame);
+    float mx = g_mouse_x, my = g_mouse_y, mwheel = g_mouse_wheel;
+    uint32_t mheld = g_mouse_held, mpressed = g_mouse_pressed;
+    g_mouse_wheel = 0;
+    g_mouse_pressed = 0;
     pthread_mutex_unlock(&g_lock);
+    if (point)
+        rl_mouse_script_point(mx, my, mheld, mpressed, mwheel);
     for (uint32_t i = 0; i < nsets; i++) {
         rl_log(RL_LOG_INFO, "input", "input script: frame %llu: setting %s = %s", (unsigned long long)frame,
                sets[i].key, sets[i].text);
@@ -412,5 +473,9 @@ void rl_ports_script_reset(void)
     g_frame = 0;
     g_guest_last = g_held = 0;
     g_guest_seen = g_guest_seen_logged = false;
+    g_mouse_on = false;
+    g_mouse_x = g_mouse_y = 0.5f;
+    g_mouse_wheel = 0;
+    g_mouse_held = g_mouse_pressed = 0;
     pthread_mutex_unlock(&g_lock);
 }
