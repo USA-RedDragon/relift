@@ -1822,6 +1822,8 @@ int nvn_counters_cond_gpu_check(replay *r, const uint64_t *values, uint32_t n, u
 int nvn_draw_c1_bank(replay *r, const nvn_consts *k, VkDescriptorBufferInfo *bi);
 /** @brief Driver bank c[1] binds since the start: from the pool's own buffer, and copied. */
 void nvn_draw_c1_counts(uint64_t *direct, uint64_t *copied);
+/** @brief Descriptor sets allocated and descriptor writes made by draws and dispatches since the start. */
+void nvn_draw_set_counts(uint64_t *made, uint64_t *writes);
 /** @brief NVNdrawPrimitive values a draw takes: triangles, triangle strip, triangle fan and patches. */
 enum { NVN_DRAW_TRIANGLES = 4, NVN_DRAW_TRIANGLE_STRIP = 5, NVN_DRAW_TRIANGLE_FAN = 6, NVN_DRAW_PATCHES = 14 };
 /**

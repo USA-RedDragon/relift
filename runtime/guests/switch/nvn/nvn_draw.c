@@ -1681,6 +1681,15 @@ static set_entry set_cache[SET_CACHE];
 /** @brief Constant set lookups, writes to set 0 and set 1, and new set pairs made, for the draw phase line. */
 static uint64_t set_stat[4];
 
+/** @brief Descriptor sets allocated and descriptor writes made by draws and dispatches, since the start. */
+static uint64_t sets_made, set_writes;
+
+void nvn_draw_set_counts(uint64_t *made, uint64_t *writes)
+{
+    *made = sets_made;
+    *writes = set_writes;
+}
+
 /**
  * @brief The sets for the n buffer writes wr (write i is for set which[i]): the ones an earlier draw of this batch made
  * with the same writes, else new ones.
@@ -1726,6 +1735,8 @@ static int constant_sets(replay *r, const VkDescriptorSetLayout *layouts_in, VkW
     }
     for (uint32_t i = 0; i < n; i++)
         wr[i].dstSet = sets[which[i]];
+    sets_made += 2;
+    set_writes += n;
     if (n)
         VK(vkUpdateDescriptorSets)(g.dev, n, wr, 0, NULL);
     uint64_t *copy = realloc(e->key, (size_t)(n ? n : 1) * KEY_WORDS * sizeof key[0]);
@@ -3958,6 +3969,8 @@ static int stage_dispatch(replay *r, void *arg)
     }
     if (g.flushes != flushes)
         return RL_OK;
+    sets_made += 2;
+    set_writes += nw;
     if (nw)
         VK(vkUpdateDescriptorSets)(g.dev, nw, wr, 0, NULL);
     return RL_OK;

@@ -6765,6 +6765,13 @@ void nvn_vk_alias_report(double frames)
            (double)(c1c - c1c_was) / frames);
     c1d_was = c1d;
     c1c_was = c1c;
+    static uint64_t sm_was, sw_was;
+    uint64_t sm, sw;
+    nvn_draw_set_counts(&sm, &sw);
+    rl_log(RL_LOG_INFO, "nvn", "descriptor sets per present: %.1f allocated, %.1f descriptor writes", (double)(sm - sm_was) / frames,
+           (double)(sw - sw_was) / frames);
+    sm_was = sm;
+    sw_was = sw;
     rl_log(RL_LOG_INFO, "nvn", "write-backs per present: %.1f through write_back (%.1f asked by an alias sync, %.1f multisample), %.1f for a buffer read; %.1f dead alias sources skipped",
            (double)wb_total / frames, (double)wb_by_alias / frames, (double)wb_msaa / frames, (double)wb_buffer / frames,
            (double)dead_skips / frames);
