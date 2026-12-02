@@ -88,18 +88,8 @@ static struct {
     /** @brief The batch puts its records into the ring (else, in check mode, it encodes and runs them at once). */
     bool ring_on;
     bool check;
-    /** @brief The extension commands' host functions (the layer's g.begin_cond and kin point at the encoders). */
-    void (*begin_cond)(VkCommandBuffer, const void *);
-    void (*end_cond)(VkCommandBuffer);
-    void (*draw_mesh_tasks)(VkCommandBuffer, uint32_t, uint32_t, uint32_t);
-    void (*draw_mesh_indirect)(VkCommandBuffer, VkBuffer, VkDeviceSize, uint32_t, uint32_t);
-    void (*draw_mesh_indirect_count)(VkCommandBuffer, VkBuffer, VkDeviceSize, VkBuffer, VkDeviceSize, uint32_t,
-                                     uint32_t);
-    void (*bind_sri)(VkCommandBuffer, VkImageView, VkImageLayout);
-    void (*palette)(VkCommandBuffer, uint32_t, uint32_t, const void *);
-    void (*bind_xfb)(VkCommandBuffer, uint32_t, uint32_t, const VkBuffer *, const VkDeviceSize *, const VkDeviceSize *);
-    void (*begin_xfb)(VkCommandBuffer, uint32_t, uint32_t, const VkBuffer *, const VkDeviceSize *);
-    void (*end_xfb)(VkCommandBuffer, uint32_t, uint32_t, const VkBuffer *, const VkDeviceSize *);
+    /** @brief The extension commands' host functions (the layer's g.<name> point at the encoders t_<name>). */
+    NVN_EXT_CMDS(NVN_EXT_CMD_FIELD)
     /** @brief Test override of the switch: -1 reads it, else the mode (0 off, 1 on, 2 check). */
     int force;
     bool force_ring;
@@ -1284,7 +1274,7 @@ static void x_mesh(const void *p)
     run_hash(X_MESH, a, sizeof *a);
     R.draw_mesh_tasks(a->cb, a->x, a->y, a->z);
 }
-static void t_mesh(VkCommandBuffer cb, uint32_t x, uint32_t y, uint32_t z)
+static void t_draw_mesh_tasks(VkCommandBuffer cb, uint32_t x, uint32_t y, uint32_t z)
 {
     A_mesh *a = take(cb, sizeof *a, true);
     if (!a)
@@ -1306,7 +1296,7 @@ static void x_mesh_ind(const void *p)
     run_hash(X_MESH_IND, a, sizeof *a);
     R.draw_mesh_indirect(a->cb, a->buf, a->off, a->max, a->stride);
 }
-static void t_mesh_ind(VkCommandBuffer cb, VkBuffer buf, VkDeviceSize off, uint32_t n, uint32_t stride)
+static void t_draw_mesh_indirect(VkCommandBuffer cb, VkBuffer buf, VkDeviceSize off, uint32_t n, uint32_t stride)
 {
     A_mesh_ind *a = take(cb, sizeof *a, true);
     if (!a)
@@ -1321,7 +1311,7 @@ static void x_mesh_ind_count(const void *p)
     run_hash(X_MESH_IND_COUNT, a, sizeof *a);
     R.draw_mesh_indirect_count(a->cb, a->buf, a->off, a->buf2, a->off2, a->max, a->stride);
 }
-static void t_mesh_ind_count(VkCommandBuffer cb, VkBuffer buf, VkDeviceSize off, VkBuffer cbuf, VkDeviceSize coff,
+static void t_draw_mesh_indirect_count(VkCommandBuffer cb, VkBuffer buf, VkDeviceSize off, VkBuffer cbuf, VkDeviceSize coff,
                              uint32_t max, uint32_t stride)
 {
     A_mesh_ind *a = take(cb, sizeof *a, true);
@@ -1340,13 +1330,13 @@ static void x_sri(const void *p)
 {
     const A_sri *a = p;
     run_hash(X_SRI, a, sizeof *a);
-    R.bind_sri(a->cb, a->view, a->layout);
+    R.bind_shading_rate_image(a->cb, a->view, a->layout);
 }
-static void t_sri(VkCommandBuffer cb, VkImageView view, VkImageLayout layout)
+static void t_bind_shading_rate_image(VkCommandBuffer cb, VkImageView view, VkImageLayout layout)
 {
     A_sri *a = take(cb, sizeof *a, true);
     if (!a)
-        { R.bind_sri(cb, view, layout); return; }
+        { R.bind_shading_rate_image(cb, view, layout); return; }
     memset(a, 0, sizeof *a);
     a->cb = cb, a->view = view, a->layout = layout;
     give(X_SRI, x_sri, a, sizeof *a);
@@ -1386,9 +1376,9 @@ static void x_palette(const void *p)
     }
     if (R.check)
         run_hash(X_PALETTE, R.chk, e_palette(R.chk, a->cb, a->first, n, pal));
-    R.palette(a->cb, a->first, n, pal);
+    R.set_shading_rate_palette(a->cb, a->first, n, pal);
 }
-static void t_palette(VkCommandBuffer cb, uint32_t first, uint32_t n, const void *p)
+static void t_set_shading_rate_palette(VkCommandBuffer cb, uint32_t first, uint32_t n, const void *p)
 {
     const palette *pal = p;
     size_t size = sizeof(A_palette) + A8(n * sizeof(uint32_t));
@@ -1396,7 +1386,7 @@ static void t_palette(VkCommandBuffer cb, uint32_t first, uint32_t n, const void
         size += A8(pal[i].count * sizeof(uint32_t));
     uint8_t *w = take(cb, size, n <= NVN_SHADING_VIEWPORTS);
     if (!w)
-        { R.palette(cb, first, n, p); return; }
+        { R.set_shading_rate_palette(cb, first, n, p); return; }
     give(X_PALETTE, x_palette, w, e_palette(w, cb, first, n, pal));
 }
 /** @brief The transform feedback commands: first, n, and up to three arrays of n (each may be NULL). */
@@ -1477,40 +1467,33 @@ static void t_end_xfb(VkCommandBuffer cb, uint32_t first, uint32_t n, const VkBu
 
 void nvn_rec_unwrap_ext(void)
 {
-#define UNWRAP(field, raw, thunk)                                                                                      \
-    if ((void *)g.field == (void *)thunk)                                                                              \
-        g.field = R.raw;
-    UNWRAP(begin_cond, begin_cond, t_begin_cond)
-    UNWRAP(end_cond, end_cond, t_end_cond)
-    UNWRAP(draw_mesh_tasks, draw_mesh_tasks, t_mesh)
-    UNWRAP(draw_mesh_indirect, draw_mesh_indirect, t_mesh_ind)
-    UNWRAP(draw_mesh_indirect_count, draw_mesh_indirect_count, t_mesh_ind_count)
-    UNWRAP(bind_shading_rate_image, bind_sri, t_sri)
-    UNWRAP(set_shading_rate_palette, palette, t_palette)
-    UNWRAP(bind_xfb, bind_xfb, t_bind_xfb)
-    UNWRAP(begin_xfb, begin_xfb, t_begin_xfb)
-    UNWRAP(end_xfb, end_xfb, t_end_xfb)
+#define UNWRAP(name, params)                                                                                           \
+    if ((void *)g.name == (void *)t_##name)                                                                            \
+        g.name = R.name;
+    NVN_EXT_CMDS(UNWRAP)
 #undef UNWRAP
 }
 
 void nvn_rec_wrap_ext(void)
 {
-#define WRAP(field, raw, thunk)                                                                                        \
-    if (g.field && (void *)g.field != (void *)thunk) {                                                                 \
-        R.raw = g.field;                                                                                               \
-        g.field = thunk;                                                                                               \
+    /* every entry has its encoder t_<name>: one without does not compile */
+#define WRAP(name, params)                                                                                             \
+    if (g.name && (void *)g.name != (void *)t_##name) {                                                                \
+        R.name = g.name;                                                                                               \
+        g.name = t_##name;                                                                                             \
     }
-    WRAP(begin_cond, begin_cond, t_begin_cond)
-    WRAP(end_cond, end_cond, t_end_cond)
-    WRAP(draw_mesh_tasks, draw_mesh_tasks, t_mesh)
-    WRAP(draw_mesh_indirect, draw_mesh_indirect, t_mesh_ind)
-    WRAP(draw_mesh_indirect_count, draw_mesh_indirect_count, t_mesh_ind_count)
-    WRAP(bind_shading_rate_image, bind_sri, t_sri)
-    WRAP(set_shading_rate_palette, palette, t_palette)
-    WRAP(bind_xfb, bind_xfb, t_bind_xfb)
-    WRAP(begin_xfb, begin_xfb, t_begin_xfb)
-    WRAP(end_xfb, end_xfb, t_end_xfb)
+    NVN_EXT_CMDS(WRAP)
 #undef WRAP
+}
+
+bool nvn_rec_ext_wrapped(void)
+{
+#define WRAPPED(name, params)                                                                                          \
+    if (g.name && (void *)g.name != (void *)t_##name)                                                                  \
+        return false;
+    NVN_EXT_CMDS(WRAPPED)
+#undef WRAPPED
+    return true;
 }
 
 #define T(name) [VKG_##name] = (void (*)(void))t_##name

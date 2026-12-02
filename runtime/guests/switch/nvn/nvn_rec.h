@@ -40,6 +40,8 @@ void nvn_rec_sync_call(unsigned cmd);
 void nvn_rec_wrap_ext(void);
 /** @brief Points the layer's extension commands back at their host functions (tests that stand in for them). */
 void nvn_rec_unwrap_ext(void);
+/** @brief Whether every loaded extension command pointer (NVN_EXT_CMDS) points at its encoder. */
+bool nvn_rec_ext_wrapped(void);
 
 /** @brief The recorder's counts since the start. */
 typedef struct nvn_rec_stats {

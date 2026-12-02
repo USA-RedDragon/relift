@@ -247,6 +247,28 @@ typedef struct staging {
     uint64_t size;
 } staging;
 
+/**
+ * @brief Every extension vkCmd* the layer calls through a pointer of its own (g.<name>), not through VK(): name and
+ * parameters. The recorder (nvn_rec.c) gives each an encoder, t_<name>, which a batch's calls go through in order with
+ * the rest; an entry without one does not compile, and a pointer to a vkCmd* declared anywhere else in the device
+ * struct fails nvn_recorder_encodes_every_extension_command. vkCmdDrawMeshTasksIndirect(Count)EXT need
+ * bufferDeviceAddress and multiDrawIndirect too (the count form drawIndirectCount), for an indirect mesh draw on the
+ * device (nvn_draw.c, draw_mesh_indirect).
+ */
+#define NVN_EXT_CMDS(X)                                                                                                \
+    X(bind_shading_rate_image, (VkCommandBuffer, VkImageView, VkImageLayout))                                          \
+    X(set_shading_rate_palette, (VkCommandBuffer, uint32_t, uint32_t, const void *))                                    \
+    X(begin_cond, (VkCommandBuffer, const void *))                                                                     \
+    X(end_cond, (VkCommandBuffer))                                                                                     \
+    X(draw_mesh_tasks, (VkCommandBuffer, uint32_t, uint32_t, uint32_t))                                                \
+    X(draw_mesh_indirect, (VkCommandBuffer, VkBuffer, VkDeviceSize, uint32_t, uint32_t))                               \
+    X(draw_mesh_indirect_count, (VkCommandBuffer, VkBuffer, VkDeviceSize, VkBuffer, VkDeviceSize, uint32_t, uint32_t)) \
+    X(bind_xfb, (VkCommandBuffer, uint32_t, uint32_t, const VkBuffer *, const VkDeviceSize *, const VkDeviceSize *))   \
+    X(begin_xfb, (VkCommandBuffer, uint32_t, uint32_t, const VkBuffer *, const VkDeviceSize *))                        \
+    X(end_xfb, (VkCommandBuffer, uint32_t, uint32_t, const VkBuffer *, const VkDeviceSize *))
+/** @brief A struct field of an NVN_EXT_CMDS entry. */
+#define NVN_EXT_CMD_FIELD(name, params) void(*name) params;
+
 /** @brief The host device and what lives as long as it. */
 typedef struct nvn_vkdev {
     pthread_once_t once;
@@ -317,8 +339,6 @@ typedef struct nvn_vkdev {
      * palettes run as the console's (nvn_draw.c, shading_rate).
      */
     bool shading_rate_image;
-    void (*bind_shading_rate_image)(VkCommandBuffer, VkImageView, VkImageLayout);
-    void (*set_shading_rate_palette)(VkCommandBuffer, uint32_t, uint32_t, const void *);
     /** @brief The device has geometry shaders (geometryShader) and tessellation shaders (tessellationShader). */
     bool geometry_shader, tessellation_shader;
     /** @brief VK_EXT_device_fault's deviceFault is on: a lost device reports what faulted. */
@@ -340,27 +360,13 @@ typedef struct nvn_vkdev {
      * commands: a conditional render enable whose counters only the device knows is decided on the device.
      */
     bool cond_render;
-    void (*begin_cond)(VkCommandBuffer, const void *);
-    void (*end_cond)(VkCommandBuffer);
-    /** @brief vkCmdDrawMeshTasksEXT (loaded with the device when the extension is on). */
-    void (*draw_mesh_tasks)(VkCommandBuffer, uint32_t, uint32_t, uint32_t);
-    /**
-     * @brief vkCmdDrawMeshTasksIndirectEXT, and vkCmdDrawMeshTasksIndirectCountEXT when drawIndirectCount is on
-     * (NULL otherwise); with the extension, bufferDeviceAddress and multiDrawIndirect, which an indirect mesh draw
-     * on the device needs (nvn_draw.c, draw_mesh_indirect).
-     */
-    void (*draw_mesh_indirect)(VkCommandBuffer, VkBuffer, VkDeviceSize, uint32_t, uint32_t);
-    void (*draw_mesh_indirect_count)(VkCommandBuffer, VkBuffer, VkDeviceSize, VkBuffer, VkDeviceSize, uint32_t,
-                                     uint32_t);
     /** @brief bufferDeviceAddress and multiDrawIndirect are on; maxDrawIndirectCount of the device. */
     bool bda, multi_draw_indirect, draw_indirect_count;
     uint32_t max_draw_indirect;
     /** @brief VK_EXT_transform_feedback's transformFeedback is on, with its commands (nvn_xfb.c). */
     bool transform_feedback;
-    void (*bind_xfb)(VkCommandBuffer, uint32_t, uint32_t, const VkBuffer *, const VkDeviceSize *,
-                     const VkDeviceSize *);
-    void (*begin_xfb)(VkCommandBuffer, uint32_t, uint32_t, const VkBuffer *, const VkDeviceSize *);
-    void (*end_xfb)(VkCommandBuffer, uint32_t, uint32_t, const VkBuffer *, const VkDeviceSize *);
+    /** @brief The extension commands (NVN_EXT_CMDS); NULL when not loaded. */
+    NVN_EXT_CMDS(NVN_EXT_CMD_FIELD)
     /** @brief VK_EXT_external_memory_host is on, with its pointer alignment. */
     bool host_import;
     uint64_t import_align;
