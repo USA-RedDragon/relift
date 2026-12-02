@@ -491,6 +491,17 @@ pub fn runtime_settings() -> Vec<Setting> {
             },
         ),
         s(
+            "debug.hang_after",
+            "Hang report after",
+            "Debugging: write the hang report to the log, once per stall, when a guest thread has waited for one mutex longer than this many seconds and no guest thread was woken for as long. 0: off (SIGUSR2 still asks for a report)",
+            Value::from(60),
+            SettingKind::Int {
+                min: 0,
+                max: 86400,
+                step: 0,
+            },
+        ),
+        s(
             "system.console_mode",
             "Console mode",
             "Whether the console is docked to a TV or held in the hands, which the game reads as the console's operation and performance mode. docked: the game renders for a TV, usually sharper and costlier on the GPU; handheld: it renders for the built-in screen, usually lighter. The same default on every host. A run can switch while the game runs (rl_am_set_operation_mode, or the input script controls console.docked and console.handheld)",
@@ -1352,8 +1363,8 @@ default = "gamepad:south,key:z"
         let listed: Vec<String> = runtime_settings().into_iter().map(|s| s.key).collect();
         assert_eq!(declared, listed);
         assert!(runtime_settings().iter().all(|s| key_ok(&s.key)));
-        assert_eq!(switch_section(Vec::new()).runtime.len(), 49);
-        assert_eq!(section(Vec::new()).runtime.len(), 48);
+        assert_eq!(switch_section(Vec::new()).runtime.len(), 50);
+        assert_eq!(section(Vec::new()).runtime.len(), 49);
     }
 
     #[test]
