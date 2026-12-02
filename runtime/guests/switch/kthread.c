@@ -121,6 +121,24 @@ static void stack_span(uint64_t top, uint64_t *lo, uint64_t *hi)
     *hi = top;
 }
 
+/** @brief The stack a thread starts with known: its top STACK_FIRST bytes, within the memory block below the top. */
+#define STACK_FIRST 0x10000u
+
+/**
+ * @brief Thread t's known stack [lo, hi): from its top down to t->stack_lo, which starts STACK_FIRST below the top
+ * and moves down as the stack pointer goes lower (sp_left). Lock held.
+ */
+static void thread_stack(hos_thread *t, uint64_t *lo, uint64_t *hi)
+{
+    stack_span(t->stack_top, lo, hi);
+    if (*hi <= *lo)
+        return;
+    if (!t->stack_lo)
+        t->stack_lo = *hi - *lo > STACK_FIRST ? *hi - STACK_FIRST : *lo;
+    if (t->stack_lo > *lo)
+        *lo = t->stack_lo;
+}
+
 rl_result hos_create_thread(uint32_t *out, uint64_t entry, uint64_t arg, uint64_t stack_top, int32_t prio, int32_t core,
                             uint32_t fpcr)
 {
@@ -153,7 +171,7 @@ rl_result hos_create_thread(uint32_t *out, uint64_t entry, uint64_t arg, uint64_
         (void)hos_write_u32(t->tls + TLS_OWN_HANDLE, *out);
     uint64_t lo = 0, hi = 0;
     if (rc == KR_SUCCESS)
-        stack_span(stack_top, &lo, &hi);
+        thread_stack(t, &lo, &hi);
     void (*hook)(uint64_t, uint64_t) = __atomic_load_n(&g_stack_hook, __ATOMIC_ACQUIRE);
     hos_unlock();
     /* before the thread can start (svcStartThread): no store of its stack precedes the hook */
@@ -184,14 +202,31 @@ static void sp_left(rl_ctx *c, uint64_t sp)
         hos_unlock();
         return;
     }
+    /* Lower in the block of the thread's own stack: the known stack grows down past sp, at least doubling. */
+    hos_thread *self = hos_current();
+    uint64_t tl = 0, th = 0;
+    if (self && self->stack_top)
+        thread_stack(self, &tl, &th);
+    if (th > tl && sp < tl && sp > b.addr && rl_vm_query(&hos.vm, th - 1).addr == b.addr) {
+        uint64_t grow = th - tl, want = (sp - 1) & ~(uint64_t)0xfff;
+        uint64_t lo = want > b.addr + grow && want - grow > b.addr ? want - grow : b.addr;
+        self->stack_lo = lo;
+        void (*hook)(uint64_t, uint64_t) = __atomic_load_n(&g_stack_hook, __ATOMIC_ACQUIRE);
+        hos_unlock();
+        if (hook)
+            hook(lo, tl);
+        c->stack_lo = lo;
+        c->stack_hi = th;
+        return;
+    }
     uint64_t lo = b.addr, hi = b.addr + b.size;
     bool seen = false;
     for (uint32_t i = 0; i < g_left.n && !seen; i++)
         seen = g_left.lo[i] == lo && g_left.hi[i] == hi;
     for (hos_thread *t = hos.threads; t && !seen; t = t->next_all) {
-        uint64_t tl, th;
-        stack_span(t->stack_top, &tl, &th);
-        seen = th > tl && lo >= tl && hi <= th;
+        uint64_t sl, sh;
+        thread_stack(t, &sl, &sh);
+        seen = sh > sl && lo >= sl && hi <= sh;
     }
     if (!seen && hos.lay.stack_end > hos.lay.stack_start)
         seen = lo >= hos.lay.stack_start && hi <= hos.lay.stack_end;
@@ -243,7 +278,7 @@ uint32_t hos_stack_spans(uint64_t (*out)[2], uint32_t max)
     }
     for (hos_thread *t = hos.threads; t; t = t->next_all) {
         uint64_t lo, hi;
-        stack_span(t->stack_top, &lo, &hi);
+        thread_stack(t, &lo, &hi);
         if (hi <= lo)
             continue;
         if (n < max)
@@ -289,7 +324,12 @@ static void thread_body(struct rl_thread *rt)
     rl_ctx *c = rt->ctx;
     c->x[0] = t->arg;
     c->sp = t->stack_top;
-    stack_known(c, t->stack_top);
+    uint64_t klo, khi;
+    hos_lock();
+    thread_stack(t, &klo, &khi);
+    hos_unlock();
+    c->stack_lo = klo;
+    c->stack_hi = khi;
     c->x[30] = 0;
     c->tpidrro_el0 = t->tls;
     hos_lock();

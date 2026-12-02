@@ -317,6 +317,12 @@ struct hos_thread {
     uint64_t tls;
     /** @brief Entry, argument and stack top from svcCreateThread. */
     uint64_t entry, arg, stack_top;
+    /**
+     * @brief The low end of the memory known as this thread's stack (kthread.c stack_first, grown by sp_left), 0 for
+     * none: the console's svcCreateThread gives only the top, and a stack carved from a large heap block would make
+     * the whole block a stack.
+     */
+    uint64_t stack_lo;
     /** @brief enum hos_thread_state. */
     int state;
     /** @brief True for a host thread attached with hos_thread_attach. */

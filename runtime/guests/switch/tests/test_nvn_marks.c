@@ -457,6 +457,63 @@ TEST(nvn_marks_a_thread_made_over_tracked_pages_moves_them_to_faults)
 }
 
 /**
+ * The console's svcCreateThread gives only a stack's top. A stack carved from a large heap block is known first as its
+ * top 64 KiB, not the whole block: tracked pages far below stay on marks.
+ */
+TEST(nvn_marks_a_thread_stack_in_a_large_block_is_known_from_its_top)
+{
+    uint64_t at = marks_setup(), hp = hos.vm.host_page;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    uint64_t s0 = nvn_track_stack_pages();
+    CHECK(make_thread(at + 0x300000));
+    CHECK_EQ(nvn_track_stack_pages(), s0);
+    CHECK(unmarked_write(at + 4 * hp + 8, 5));
+    CHECK_EQ(collect_pages(), 0u);
+    nvn_track_remove(at, 32 * hp);
+}
+
+/**
+ * When a thread's stack pointer goes below the stack known for it, in the same block, the known stack grows down past
+ * it before any store through it, and tracked pages near the new part move to write faults.
+ */
+TEST(nvn_marks_a_stack_pointer_below_the_known_stack_grows_it_first)
+{
+    uint64_t at = marks_setup(), hp = hos.vm.host_page;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    hos_thread *t = hos_current();
+    rl_ctx *c = t ? t->rt->ctx : NULL;
+    CHECK(c != NULL);
+    if (!c)
+        return;
+    uint64_t top0 = t->stack_top, slo0 = t->stack_lo, lo0 = c->stack_lo, hi0 = c->stack_hi, top = at + 0x300000;
+    t->stack_top = top;
+    t->stack_lo = 0;
+    c->stack_lo = top - 0x10000;
+    c->stack_hi = top;
+    uint64_t s0 = nvn_track_stack_pages();
+    CHECK_EQ(rl_sp_set(c, top - 0x8000), top - 0x8000);
+    CHECK_EQ(nvn_track_stack_pages(), s0);
+    CHECK_EQ(rl_sp_set(c, at + 8 * hp), at + 8 * hp);
+    CHECK(nvn_track_stack_pages() - s0 >= 8u);
+    CHECK(c->stack_lo <= at + 8 * hp && c->stack_hi == top);
+    CHECK(c->stack_lo >= at - 0x400000);
+    CHECK(collect_pages() >= 8u);
+    uint64_t f0 = marks_faults();
+    CHECK(unmarked_write(at + 4 * hp + 16, 6));
+    CHECK_EQ(marks_faults(), f0 + 1);
+    CHECK_EQ(collect_pages(), 1u);
+    t->stack_top = top0;
+    t->stack_lo = slo0;
+    c->stack_lo = lo0;
+    c->stack_hi = hi0;
+    nvn_track_remove(at, 32 * hp);
+}
+
+/**
  * A program can run on a stack no thread was made with (it sets the stack pointer itself). Lifted code tells the
  * runtime when the stack pointer leaves the memory known as the thread's stack (rl_sp_set), before any store through
  * it, and tracked pages near the new stack move to write faults as for a thread's own.
