@@ -10,13 +10,17 @@
  *
  * RL_HOOK runs the body before the instruction at module-relative offset `off` of module `mod`, RL_HOOK_ENTRY before
  * the first instruction of the function at `off`, RL_HOOK_RETURN before each of that function's returns. The
- * bindings after the offset name guest registers as typed C variables (the CPU's header, such as relift/arm64/mod.h,
- * gives RL_REG, RL_ARG, RL_FARG and RL_RET); a binding the body changed is written back to its register when the
- * body ends, by `return` too. A binding of pointer type points at the guest memory of the register's guest address.
+ * bindings after the offset name guest registers as typed C variables (the CPU's own mod header gives RL_REG,
+ * RL_ARG, RL_FARG and RL_RET); a binding the body changed is written back to its register when the body ends, by
+ * `return` too. A binding of pointer type points at the guest memory of the register's guest address.
  *
  * `relift build` compiles the file: it finds every hook by scanning for `RL_HOOK...(<module>, <offset>`, checks the
  * address against the analysis, and adds the bindings at the start of each body. A hook must not block or call into
  * the runtime beyond what this header gives: it runs inside lifted code, on the guest thread, with no lock held.
+ *
+ * Besides the registers a body has: RL_ADDR (a guest address by module and offset), guest loads and stores (rl_u32,
+ * rl_put_u32, ...), guest strings, settings reads, the measured frame time (rl_frame_seconds, relift/frame.h), the
+ * pads as the guest reads them (rl_pad, relift/pad.h), and the CPU header's call of a guest function (rl_call).
  */
 #ifndef RELIFT_MOD_H
 #define RELIFT_MOD_H
@@ -25,7 +29,9 @@
 #error "relift/mod.h is for the source of a bundled mod, which relift build compiles with its CPU's header"
 #endif
 
+#include <relift/frame.h>
 #include <relift/override.h>
+#include <relift/pad.h>
 #include <relift/settings.h>
 
 #include <stdint.h>
@@ -43,6 +49,8 @@ typedef struct rl_hook_result {
     float f;
     /** @brief The double to return. */
     double d;
+    /** @brief The lowest guest stack address rl_stack_alloc handed out in this body, 0 before the first. */
+    uint64_t sp;
 } rl_hook_result;
 
 #ifndef RL_MOD_ID
@@ -105,7 +113,7 @@ typedef struct rl_hook_result {
     int RL_MOD_NAME(RL_MOD_ID, kind, mod, off, )(rl_ctx * rl_hc, uint8_t * rl_hm);                                     \
     int RL_MOD_NAME(RL_MOD_ID, kind, mod, off, )(rl_ctx * rl_hc, uint8_t * rl_hm)                                      \
     {                                                                                                                  \
-        rl_hook_result r = { 0, 0, 0, 0, 0 };                                                                          \
+        rl_hook_result r = { 0, 0, 0, 0, 0, 0 };                                                                        \
         RL_MOD_NAME(RL_MOD_ID, kind, mod, off, _body)(rl_hc, rl_hm, &r);                                               \
         return rl_mod_finish_(rl_hc, &r);                                                                              \
     }                                                                                                                  \
@@ -181,6 +189,29 @@ static inline void rl_mod_mark_(uint8_t *mem, uint64_t a, unsigned n)
     (void)n;
 #endif
 }
+
+/**
+ * @brief The guest address of module-relative offset off of module mod, as RL_HOOK names code: `relift build` checks
+ * the module and that off lies in it, and gives each module's load address, so a hook never holds an absolute address
+ * that moves when the modules are laid out again. off is a number literal.
+ */
+#define RL_ADDR(mod, off) ((uint64_t)(RL_MOD_BASE_##mod) + (uint64_t)(off))
+
+/**
+ * @brief Reserves n bytes of guest stack below the hooked code's stack pointer for the rest of the body and returns
+ * their guest address (16-byte aligned): scratch memory for a guest function the body calls (rl_call), which runs
+ * below it. Each call reserves more; the memory is gone when the body ends.
+ */
+#define rl_stack_alloc(n) rl_mod_alloc_(rl_hr, rl_mod_sp_(rl_hc), (uint64_t)(n))
+static inline uint64_t rl_mod_alloc_(rl_hook_result *r, uint64_t sp, uint64_t n)
+{
+    uint64_t top = r->sp ? r->sp : sp;
+    r->sp = (top - n) & ~(uint64_t)15;
+    return r->sp;
+}
+
+/** @brief Player player's pad (0 is player 1) as the guest reads it now (relift/pad.h); not connected when none. */
+#define rl_pad(player) rl_pad_read((uint32_t)(player))
 
 /** @brief The host pointer to guest address a. */
 #define rl_ptr(a) ((void *)(rl_hm + (uint64_t)(a)))

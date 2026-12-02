@@ -10,6 +10,7 @@
 #include "hos_mods.h"
 #include "vi.h"
 
+#include <relift/frame.h>
 #include <relift/input.h>
 #include <relift/ports.h>
 #include <relift/settings.h>
@@ -448,6 +449,7 @@ void vi_guest_frame(void)
     uint64_t frame = ++frames_queued;
     frame_stats(frame);
     pthread_mutex_unlock(&cb_lock);
+    rl_frame_presented();
     if (rl_ports_script_wanted() && !__atomic_exchange_n(&script_clock_started, true, __ATOMIC_RELAXED))
         vi_vsync_event(true);
     rl_hos_mods_frame();

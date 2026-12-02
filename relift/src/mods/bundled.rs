@@ -277,6 +277,35 @@ pub fn check_targets(list: &[Bundled], modules: &[user::Loaded]) -> Result<(), B
                 .into());
             }
         }
+        for (s, a) in b
+            .source
+            .iter()
+            .flat_map(|s| s.scanned.addrs.iter().map(move |a| (s, a)))
+        {
+            let Some(m) = modules.iter().find(|m| m.name == a.module) else {
+                return Err(format!(
+                    "mods.bundled {}: {}:{}: RL_ADDR names module {}, which this game does not have (it has {})",
+                    b.name,
+                    s.file,
+                    a.line,
+                    a.module,
+                    modules
+                        .iter()
+                        .map(|m| m.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+                .into());
+            };
+            let size = m.nso.image.len() as u64 + u64::from(m.nso.bss_size);
+            if a.offset >= size {
+                return Err(format!(
+                    "mods.bundled {}: {}:{}: RL_ADDR({}, {:#x}) is past the end of {} ({size:#x} bytes with its bss)",
+                    b.name, s.file, a.line, a.module, a.offset, a.module
+                )
+                .into());
+            }
+        }
     }
     Ok(())
 }

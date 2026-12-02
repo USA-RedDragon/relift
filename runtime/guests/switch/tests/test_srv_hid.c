@@ -12,6 +12,7 @@
 
 #include "hid.h"
 
+#include <relift/pad.h>
 #include <relift/ports.h>
 
 #include <unistd.h>
@@ -281,6 +282,38 @@ TEST(hid_npad_buttons_and_sticks)
     CHECK_EQ(get_six(&n->full_key_six, six, 17), 16);
     CHECK_EQ(six[0].attributes, 1);
     CHECK_EQ(six[0].direction[0] == 1.0f && six[0].direction[4] == 1.0f && six[0].direction[8] == 1.0f, 1);
+    rl_hid_stop();
+}
+
+TEST(hid_publishes_the_pad_the_game_reads)
+{
+    env e;
+    CHECK(start(&e));
+    CHECK_EQ(cmd_aruid(&e, 103), 0);
+    rl_input_snapshot s = blank();
+    s.pads[0].buttons = (1u << RL_BTN_SOUTH) | (1u << RL_BTN_DPAD_LEFT) | (1u << RL_BTN_RIGHT_TRIGGER);
+    s.pads[0].lx = 32767;
+    s.pads[0].ry = -16384;
+    publish(&s);
+    rl_hid_update_now();
+    hid_npad_state st[17];
+    CHECK_EQ(GET_STATES(e.mem->npads[0].state.full_key, st, 17), 16);
+    rl_pad_state p = rl_pad_read(0);
+    CHECK(p.connected);
+    CHECK_EQ(p.buttons, (uint32_t)(st[0].buttons & RL_PAD_ALL));
+    CHECK_EQ(p.buttons, RL_PAD_B | RL_PAD_LEFT | RL_PAD_ZR);
+    CHECK_EQ(p.lx == 1.0f, 1);
+    CHECK_EQ(p.ly == 0.0f, 1);
+    CHECK_EQ(p.ry == (float)st[0].r.y / 32767.0f, 1);
+    CHECK(p.ry < -0.49f && p.ry > -0.51f);
+    CHECK_EQ(rl_pad_read(1).connected, 0);
+    CHECK_EQ(rl_pad_read(RL_PAD_PLAYERS).connected, 0);
+    s.pads[0].buttons = 0;
+    s.pads[0].lx = 0;
+    publish(&s);
+    rl_hid_update_now();
+    CHECK_EQ(rl_pad_read(0).buttons, 0);
+    CHECK_EQ(rl_pad_read(0).lx == 0.0f, 1);
     rl_hid_stop();
 }
 

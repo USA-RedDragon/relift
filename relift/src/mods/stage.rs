@@ -421,12 +421,18 @@ impl Stage {
     }
 
     /// Writes the C unit of each bundled mod's source into `dir`, for the
-    /// CPU's mod header `cpu_header`; returns the files.
+    /// CPU's mod header `cpu_header` and the modules' load addresses
+    /// `bases` (name, address); returns the files.
     ///
     /// # Errors
     ///
     /// A file cannot be written.
-    pub fn write_hook_units(&self, dir: &Path, cpu_header: &str) -> Result<Vec<PathBuf>, BoxError> {
+    pub fn write_hook_units(
+        &self,
+        dir: &Path,
+        cpu_header: &str,
+        bases: &[(String, u64)],
+    ) -> Result<Vec<PathBuf>, BoxError> {
         let mut out = Vec::new();
         for (k, b) in self.bundled.iter().enumerate() {
             let Some(s) = &b.source else { continue };
@@ -437,6 +443,7 @@ impl Stage {
                 k,
                 cpu_header,
                 relift_switch::WRITE_MARKS,
+                bases,
                 &shown.display().to_string(),
                 &s.scanned.c,
             );

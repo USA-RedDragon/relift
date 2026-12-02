@@ -2,7 +2,8 @@
  * @file vi_clock.c
  * @brief The vi vsync timeline and its lock to the host display.
  *
- * The timeline is a 60 Hz grid of CLOCK_MONOTONIC times. Left alone it
+ * The timeline is a 60 Hz grid of CLOCK_MONOTONIC times (another rate with
+ * the video.frame_cap setting). Left alone it
  * drifts against the host display, whose refresh is never exactly 60 Hz
  * (68 ppm on an iPhone 13 Pro, 1000 ppm on a 59.94 Hz panel): a frame is
  * then shown twice or dropped every 1/(drift) frames, and the latency
@@ -30,34 +31,36 @@
 
 void vi_clock_init(vi_clock *c, int64_t epoch, bool lock)
 {
-    *c = (vi_clock){ .epoch = epoch, .lock = lock };
+    *c = (vi_clock){ .epoch = epoch, .lock = lock, .period = VI_VSYNC_NS };
 }
+
+int64_t vi_clock_period_for(int64_t hz) { return hz == 60 || hz <= 0 ? VI_VSYNC_NS : (1000000000ll + hz / 2) / hz; }
 
 int64_t vi_clock_after(const vi_clock *c, int64_t t)
 {
     if (t < c->epoch)
-        return c->epoch - ((c->epoch - t - 1) / VI_VSYNC_NS) * VI_VSYNC_NS;
-    return c->epoch + ((t - c->epoch) / VI_VSYNC_NS + 1) * VI_VSYNC_NS;
+        return c->epoch - ((c->epoch - t - 1) / c->period) * c->period;
+    return c->epoch + ((t - c->epoch) / c->period + 1) * c->period;
 }
 
 int64_t vi_clock_index(const vi_clock *c, int64_t t)
 {
     int64_t d = t - c->epoch;
-    int64_t k = (d + (d < 0 ? -VI_VSYNC_NS / 2 : VI_VSYNC_NS / 2)) / VI_VSYNC_NS;
+    int64_t k = (d + (d < 0 ? -c->period / 2 : c->period / 2)) / c->period;
     return k;
 }
 
-static int64_t wrap(int64_t d)
+static int64_t wrap(const vi_clock *c, int64_t d)
 {
-    d %= VI_VSYNC_NS;
-    if (d >= VI_VSYNC_NS / 2)
-        d -= VI_VSYNC_NS;
-    if (d < -VI_VSYNC_NS / 2)
-        d += VI_VSYNC_NS;
+    d %= c->period;
+    if (d >= c->period / 2)
+        d -= c->period;
+    if (d < -c->period / 2)
+        d += c->period;
     return d;
 }
 
-int64_t vi_clock_at(const vi_clock *c, int64_t k) { return c->epoch + k * VI_VSYNC_NS; }
+int64_t vi_clock_at(const vi_clock *c, int64_t k) { return c->epoch + k * c->period; }
 
 int64_t vi_clock_turn(const vi_clock *c, int64_t now, int64_t *last)
 {
@@ -71,13 +74,13 @@ int64_t vi_clock_turn(const vi_clock *c, int64_t now, int64_t *last)
 int64_t vi_clock_flip(vi_clock *c, int64_t t)
 {
     c->flips++;
-    int64_t err = wrap(t - c->epoch);
+    int64_t err = wrap(c, t - c->epoch);
     if (!c->have_phase) {
         c->phase = err;
         c->have_phase = true;
         return 0;
     }
-    int64_t d = wrap(err - c->phase);
+    int64_t d = wrap(c, err - c->phase);
     if (d > WILD_NS || d < -WILD_NS)
         c->wild++;
     else

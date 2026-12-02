@@ -1795,7 +1795,13 @@ are also call boundaries. [inferred]
       variant, like an inline helper: they run on the guest's mode, on the
       guest thread, and must not block or call into the runtime beyond
       `relift/mod.h` (whose settings reads take a lock once per call site,
-      then read a word). Override sources in the game repo, which would be
+      then read a word; frame time and pad reads are lock-free). A hook's
+      `rl_call` enters guest code again through `rl_call_guest`
+      (`rl_arm64_hook_call`): it saves the context's registers, sets
+      x0-x7, sp and x30 = 0, and puts the registers back after, so the
+      hooked code's reload after the hook sees them unchanged; a pending
+      record the callee leaves (an unwind or a thread exit) ends the
+      process, since the hook cannot hand it to the hooked code. Override sources in the game repo, which would be
       host code, are not built yet (`mods.bundled` refuses `override`).
     - Flag-producing code under FZ runs on a flushing host too, where an
       exact tiny sum or difference is a zero with UE and PE instead of

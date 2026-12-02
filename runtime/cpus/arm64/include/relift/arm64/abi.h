@@ -719,6 +719,16 @@ static inline rl_u128 rl_cas128(uint8_t *mem, uint64_t a, rl_u128 expected, rl_u
     return old;
 }
 
+/**
+ * @brief Calls the guest function at fn from a bundled mod's hook (relift/arm64/mod.h rl_call) through dispatch, as a
+ * BLR would: x0 to x(n-1) from args, the others of x0 to x7 zero, sp = sp (16-byte aligned down), x30 a return address
+ * that ends the call. Every register of c is as before when it returns (the hooked code goes on unchanged); returns the
+ * callee's x0 and, when v0 is not NULL, its v0. A callee that throws out, ends its thread or the process ends the
+ * process (an exit with its status, else a fatal error that names fn).
+ */
+RL_RUNTIME_API uint64_t rl_arm64_hook_call(rl_ctx *c, uint8_t *mem, uint64_t fn, uint64_t sp, const uint64_t *args,
+                                           unsigned n, rl_v128 *v0);
+
 /** @brief Dispatch miss handler. Reads the target from c->pc. Has the lifted signature so a miss is a call in place. */
 RL_RUNTIME_API uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem);
 

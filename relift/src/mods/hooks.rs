@@ -69,11 +69,25 @@ impl Hook {
     }
 }
 
+/// One `RL_ADDR(<module>, <offset>)` of a source: a guest address the
+/// build resolves from the module's load address.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Addr {
+    /// The module name, as in `[[game.module]]`.
+    pub module: String,
+    /// The offset in the module.
+    pub offset: u64,
+    /// The 1-based line of the macro.
+    pub line: usize,
+}
+
 /// A scanned source: its hooks and the C to compile.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Scanned {
     /// The hooks, in the file's order.
     pub hooks: Vec<Hook>,
+    /// The `RL_ADDR` uses, in the file's order.
+    pub addrs: Vec<Addr>,
     /// The source with each body's bindings added.
     pub c: String,
 }
@@ -270,19 +284,86 @@ fn binding(b: &str, kind: Kind, is_reg: &dyn Fn(&str) -> bool) -> Result<String,
     }
 }
 
+/// The `RL_ADDR(<module>, <offset>)` uses of `src`, outside comments,
+/// literals and preprocessor lines, or one `file:line:` message per
+/// malformed one.
+fn addrs(file: &str, src: &str) -> Result<Vec<Addr>, Vec<String>> {
+    let b = src.as_bytes();
+    let (mut out, mut errors) = (Vec::new(), Vec::new());
+    let (mut i, mut line_start) = (0, true);
+    while i < b.len() {
+        if let Some(e) = skip(b, i, line_start) {
+            i = e;
+            continue;
+        }
+        let c = b[i];
+        if c == b'\n' {
+            line_start = true;
+            i += 1;
+            continue;
+        }
+        if !c.is_ascii_whitespace() {
+            line_start = false;
+        }
+        if !(c == b'_' || c.is_ascii_alphabetic()) {
+            i += 1;
+            continue;
+        }
+        let s = i;
+        while i < b.len() && (b[i] == b'_' || b[i].is_ascii_alphanumeric()) {
+            i += 1;
+        }
+        if &src[s..i] != "RL_ADDR" {
+            continue;
+        }
+        let line = 1 + b[..s].iter().filter(|&&c| c == b'\n').count();
+        let mut j = i;
+        while j < b.len() && b[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        let args = (b.get(j) == Some(&b'('))
+            .then(|| balanced(b, j + 1, b'(', b')'))
+            .flatten();
+        let Some((close, args, _)) = args else {
+            errors.push(format!("{file}:{line}: RL_ADDR needs (module, offset)"));
+            continue;
+        };
+        i = close + 1;
+        let args = split(&args);
+        match (args.first(), args.get(1).and_then(|o| offset(o))) {
+            (Some(m), Some(off)) if args.len() == 2 && ident(m) => out.push(Addr {
+                module: m.clone(),
+                offset: off,
+                line,
+            }),
+            _ => errors.push(format!(
+                "{file}:{line}: RL_ADDR takes (module, offset): a module name like main and a hex (0x...) or decimal number"
+            )),
+        }
+    }
+    if errors.is_empty() {
+        Ok(out)
+    } else {
+        Err(errors)
+    }
+}
+
 /// Scans the source `src` (named `file` in messages) for its hooks and
-/// adds each body's bindings. Binding registers are checked with `is_reg`.
+/// their `RL_ADDR` uses, and adds each body's bindings. Binding registers are checked with `is_reg`.
 ///
 /// # Errors
 ///
 /// One message per problem, each `file:line: ...`: a malformed hook (a
 /// module that is not an identifier, an offset that is not a hex or decimal
 /// number, a bad binding, no body), two hooks of one kind at one offset,
-/// or `rl_return` outside `RL_HOOK_ENTRY`.
+/// `rl_return` outside `RL_HOOK_ENTRY`, or a malformed `RL_ADDR`.
 pub fn scan(file: &str, src: &str, is_reg: &dyn Fn(&str) -> bool) -> Result<Scanned, String> {
     let b = src.as_bytes();
     let mut hooks: Vec<Hook> = Vec::new();
-    let mut errors = Vec::new();
+    let (addrs, mut errors) = match addrs(file, src) {
+        Ok(a) => (a, Vec::new()),
+        Err(e) => (Vec::new(), e),
+    };
     let mut inserts: Vec<(usize, String)> = Vec::new();
     let (mut i, mut line_start) = (0, true);
     let line_of = |at: usize| 1 + b[..at].iter().filter(|&&c| c == b'\n').count();
@@ -427,23 +508,30 @@ pub fn scan(file: &str, src: &str, is_reg: &dyn Fn(&str) -> bool) -> Result<Scan
         at = pos;
     }
     c.push_str(&src[at..]);
-    Ok(Scanned { hooks, c })
+    Ok(Scanned { hooks, addrs, c })
 }
 
 /// The C file the build compiles for the source at `path` of mod
-/// `mod_index`: the CPU's mod header, then the scanned source with its
+/// `mod_index`: the load address of each module of `bases` (name, address)
+/// for `RL_ADDR`, the CPU's mod header, then the scanned source with its
 /// lines and file name kept for the compiler's messages.
 pub fn unit_c(
     mod_index: usize,
     cpu_header: &str,
     write_marks: bool,
+    bases: &[(String, u64)],
     path: &str,
     c: &str,
 ) -> String {
-    format!(
-        "#define RL_MOD_ID {mod_index}\n#define RL_MOD_WRITE_MARKS {}\n#include <{cpu_header}>\n#line 1 {path:?}\n{c}",
+    let mut t = format!(
+        "#define RL_MOD_ID {mod_index}\n#define RL_MOD_WRITE_MARKS {}\n",
         u8::from(write_marks)
-    )
+    );
+    for (name, base) in bases.iter().filter(|(n, _)| ident(n)) {
+        let _ = writeln!(t, "#define RL_MOD_BASE_{name} UINT64_C({base:#x})");
+    }
+    let _ = write!(t, "#include <{cpu_header}>\n#line 1 {path:?}\n{c}");
+    t
 }
 
 #[cfg(test)]
@@ -500,6 +588,51 @@ mod tests {
         let e = scan_a64("RL_HOOK(main, 16, RL_REG(x1, int, a), RL_REG(x2, int, a)) {}")
             .expect_err("names");
         assert!(e.contains("two bindings are named a"), "{e}");
+    }
+
+    #[test]
+    fn addresses_are_found_anywhere_outside_comments() {
+        let src = "// RL_ADDR(sub, 1)\nstatic const uint64_t v = RL_ADDR(main, 0x4c86bc0);\nRL_HOOK(main, 0x10) {\n    if (X[0] != RL_ADDR( sub , 16 )) return;\n}\n";
+        let s = scan_a64(src).expect("scans");
+        assert_eq!(
+            s.addrs,
+            [
+                Addr {
+                    module: "main".into(),
+                    offset: 0x4c86bc0,
+                    line: 2
+                },
+                Addr {
+                    module: "sub".into(),
+                    offset: 16,
+                    line: 4
+                }
+            ]
+        );
+        let e = scan_a64("RL_HOOK(main, 0x10) {\n    X[0] = RL_ADDR(main, base + 4);\n}\n")
+            .expect_err("not a literal");
+        assert!(
+            e.starts_with("m.c:2: RL_ADDR takes (module, offset)"),
+            "{e}"
+        );
+        let e = scan_a64("uint64_t a = RL_ADDR;").expect_err("no args");
+        assert!(e.contains("RL_ADDR needs (module, offset)"), "{e}");
+    }
+
+    #[test]
+    fn the_unit_gives_each_module_base_before_the_header() {
+        let t = unit_c(
+            1,
+            "relift/arm64/mod.h",
+            false,
+            &[("main".into(), 0x8000_4000), ("sdk".into(), 0x9000_0000)],
+            "/m.c",
+            "x",
+        );
+        assert_eq!(
+            t,
+            "#define RL_MOD_ID 1\n#define RL_MOD_WRITE_MARKS 0\n#define RL_MOD_BASE_main UINT64_C(0x80004000)\n#define RL_MOD_BASE_sdk UINT64_C(0x90000000)\n#include <relift/arm64/mod.h>\n#line 1 \"/m.c\"\nx"
+        );
     }
 
     #[test]
