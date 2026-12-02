@@ -1,0 +1,19 @@
+Provenance of the vendored button glyph fonts (core/prompts/third_party/kenney_input)
+
+Kenney's Input Prompts 1.5A (https://kenney.nl/assets/input-prompts), the release
+archive kenney_input-prompts.zip (SHA-256
+ac2fcf599080b0f3ba2d174c9474db6df1a0e96ff0662580e2da79a122ab78a1, fetched
+2026-12-02), CC0 1.0 (License.txt, as released). The fonts are the release's own
+files, unchanged; only the keyboard font's name drops its '&':
+
+kenney_input_xbox_series.otf          Xbox Series/Fonts/
+  eec55921dd462a12fd8eccfbb1e2988dd81a70835a245d330c5c96fbbc7caa92
+kenney_input_playstation_series.otf   PlayStation Series/Fonts/
+  7b10b1af2ac3c6e12f16de4359c1f60d23a0afa12bfe4f24880f47302737bfdb
+kenney_input_steam_deck.otf           Steam Deck/Fonts/
+  5a8682ecd17fe89403b3a66a56152929cb16ca932d712c4d9fda78be9a6818ec
+kenney_input_keyboard_mouse.otf       Keyboard & Mouse/Fonts/kenney_input_keyboard_&_mouse.otf
+  9d7b5cad8c6da0de156066c427aba5f1571216f6998b00b73a08117b5f39ad7f
+
+relift-prompts (src/kenney.rs) takes each controller family's button glyphs from
+them at build time; the makers' logo glyphs (guide buttons) are not used.

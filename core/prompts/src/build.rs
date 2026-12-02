@@ -80,7 +80,7 @@ pub fn inputs_of(family: Family, moves: bool) -> Vec<Input> {
     } else if family.is_pad() {
         (0..art::button::COUNT).map(Input::Button).collect()
     } else {
-        let mut v: Vec<Input> = art::keys().into_iter().map(Input::Key).collect();
+        let mut v: Vec<Input> = crate::kenney::keys().into_iter().map(Input::Key).collect();
         v.extend((0..5).map(Input::Mouse));
         v.extend((0..2).map(Input::Look));
         v
@@ -94,21 +94,30 @@ struct Target {
 }
 
 /// The drawing scaled to the height of the game glyph's ink and centred on it, so a family's glyphs sit in a line
-/// of text as the game's own do; one wider than the game glyph's advance is narrowed to it (shrinking it whole).
+/// of text as the game's own do, and the advance it takes: the game glyph's, or wider by what a drawing wider than
+/// that advance needs (Kenney's key composites), with the game glyph's side bearings.
 pub fn fit(
     outline: &crate::outline::Outline,
     ink: Bounds,
     advance: f32,
-) -> crate::outline::Outline {
+) -> (crate::outline::Outline, f32) {
     let Some(a) = outline.ink_bounds() else {
-        return outline.clone();
+        return (outline.clone(), advance);
     };
-    let s = (ink.height() / a.height()).min(advance / a.width());
+    let s = ink.height() / a.height();
     let w = s * a.width();
-    let cx = ((ink.x0 + ink.x1) / 2.0).clamp(w / 2.0, (advance - w / 2.0).max(w / 2.0));
+    let (lsb, rsb) = (ink.x0.max(0.0), (advance - ink.x1).max(0.0));
+    let (cx, advance) = if w <= advance - lsb - rsb || w <= ink.width() {
+        (
+            ((ink.x0 + ink.x1) / 2.0).clamp(w / 2.0, (advance - w / 2.0).max(w / 2.0)),
+            advance,
+        )
+    } else {
+        (lsb + w / 2.0, lsb + w + rsb)
+    };
     let dx = cx - s * (a.x0 + a.x1) / 2.0;
     let dy = (ink.y0 + ink.y1) / 2.0 - s * (a.y0 + a.y1) / 2.0;
-    outline.transformed(s, dx, dy)
+    (outline.transformed(s, dx, dy), advance)
 }
 
 /// What [`build_font`] made.
@@ -201,8 +210,8 @@ pub fn build_font(
                     .entry((family, with_ways.clone(), key))
                     .or_insert_with(|| {
                         let drawn = art::draw(family, &with_ways, letters)?;
-                        let outline = fit(&drawn.outline, target.bounds, target.advance);
-                        let advance = target.advance.round().clamp(0.0, 65535.0) as u16;
+                        let (outline, advance) = fit(&drawn.outline, target.bounds, target.advance);
+                        let advance = advance.round().clamp(0.0, 65535.0) as u16;
                         let gid = u16::try_from(first + extra.len()).ok()?;
                         extra.push(NewGlyph {
                             name: format!("prompt{}", extra.len()),
