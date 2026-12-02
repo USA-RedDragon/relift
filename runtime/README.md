@@ -529,6 +529,18 @@ GPU memory pool pool 0x1a2000000 (host): GPU reads 78.5 (2.5 GiB bound), GPU wri
   atomically updates every present and the CPU rarely writes belongs in device memory; a pool the CPU writes each
   present belongs where the CPU's writes are cheap.
 
+The Switch layer also logs where the device memory of its host images goes, with each per-present report and no
+setting:
+
+```
+host images: 6076 holding 13307.4 MiB of device memory (1 retired, waiting to be freed); pool 0x10bd42dd28: 4397 images over 4397 addresses, 9959.8 MiB (0.0 MiB sharing an address); ...
+```
+
+Each image has device memory of its own, so the three pools named (those whose images hold the most) cost the sum of
+their images, not the pool's size; `sharing an address` is what images placed over the same storage address as a
+larger one add (a render target pool reused for several formats or sizes). Compare two runs' lines (a setting on and
+off) to name what a change adds to the device memory.
+
 ## Where a thread waits (Android)
 
 `runtime/tools/offcpu.py` sums a thread's off-CPU time by stack from a simpleperf profile. Record with

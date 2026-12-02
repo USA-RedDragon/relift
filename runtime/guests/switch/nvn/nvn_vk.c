@@ -5677,6 +5677,9 @@ VkImageView nvn_vk_rate_view(vimg *v)
     return v->rate_view;
 }
 
+/** @brief The device memory bound to the host images that exist, in bytes (images_report). */
+static uint64_t image_bytes_live;
+
 static void image_free(vimg *v)
 {
     unlist_written(v);
@@ -5697,6 +5700,7 @@ static void image_free(vimg *v)
         VK(vkDestroyImage)(g.dev, v->image, NULL);
     if (v->memory)
         VK(vkFreeMemory)(g.dev, v->memory, NULL);
+    image_bytes_live -= v->memory_size;
     nvn_valid_touch_by(4);
     free(v);
 }
@@ -7491,6 +7495,8 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
     why = "vkBindImageMemory failed";
     if ((vr = VK(vkBindImageMemory)(g.dev, v->image, v->memory, 0)) != VK_SUCCESS)
         goto fail;
+    v->memory_size = req.size;
+    image_bytes_live += req.size;
     v->usage = ci.usage;
     nvn_label_object(VK_OBJECT_TYPE_IMAGE, (uint64_t)v->image, "nvn 0x%llx format %u %ux%ux%u%s%s",
                      (unsigned long long)storage, d->format, d->width, d->height, d->depth ? d->depth : 1,
@@ -9900,6 +9906,82 @@ static __thread bool t_lock_held;
 
 static bool lock_held_here(void) { return t_lock_held; }
 
+/** @brief One host image as images_report groups them: its pool, storage address and device memory. */
+typedef struct img_row {
+    uint64_t pool, storage, bytes;
+} img_row;
+
+static int img_row_order(const void *a, const void *b)
+{
+    const img_row *x = a, *y = b;
+    if (x->pool != y->pool)
+        return x->pool < y->pool ? -1 : 1;
+    if (x->storage != y->storage)
+        return x->storage < y->storage ? -1 : 1;
+    return x->bytes > y->bytes ? -1 : x->bytes < y->bytes ? 1 : 0;
+}
+
+/**
+ * @brief Logs the device memory the host images hold, in all and for the three memory pools whose images hold the
+ * most: images, storage addresses they cover, and the bytes of images that share a storage address with a larger one
+ * (each such image has memory of its own, so a pool whose storage the game places many textures over costs the sum
+ * of those textures, not its own size).
+ */
+static void images_report(void)
+{
+    bool take = !lock_held_here();
+    if (take)
+        nvn_lock();
+    uint32_t n = g.nimages;
+    img_row *rows = n ? malloc((size_t)n * sizeof *rows) : NULL;
+    uint32_t k = 0;
+    for (uint32_t i = 0; rows && i < n; i++)
+        if (g.images[i])
+            rows[k++] = (img_row){ g.images[i]->d.pool, g.images[i]->storage, g.images[i]->memory_size };
+    uint64_t live = image_bytes_live;
+    uint32_t retired = g.nretired;
+    if (take)
+        nvn_unlock();
+    if (!rows && n)
+        return;
+    qsort(rows, k, sizeof *rows, img_row_order);
+    struct {
+        uint64_t pool, bytes, shared;
+        uint32_t images, addresses;
+    } top[3] = { { 0 } }, cur = { 0 };
+    for (uint32_t i = 0; i <= k; i++) {
+        if (i == k || (i && rows[i].pool != rows[i - 1].pool)) {
+            for (uint32_t t = 0; t < 3; t++)
+                if (cur.bytes > top[t].bytes) {
+                    for (uint32_t s = 2; s > t; s--)
+                        top[s] = top[s - 1];
+                    top[t] = cur;
+                    break;
+                }
+            if (i == k)
+                break;
+            memset(&cur, 0, sizeof cur);
+        }
+        cur.pool = rows[i].pool;
+        cur.images++;
+        cur.bytes += rows[i].bytes;
+        if (i && rows[i].pool == rows[i - 1].pool && rows[i].storage == rows[i - 1].storage)
+            cur.shared += rows[i].bytes;
+        else
+            cur.addresses++;
+    }
+    free(rows);
+    char by_pool[400] = "";
+    size_t used = 0;
+    for (uint32_t t = 0; t < 3 && top[t].images && used < sizeof by_pool; t++)
+        used += (size_t)snprintf(by_pool + used, sizeof by_pool - used,
+                                 "%spool 0x%llx: %u images over %u addresses, %.1f MiB (%.1f MiB sharing an address)",
+                                 t ? "; " : "", (unsigned long long)top[t].pool, top[t].images, top[t].addresses,
+                                 (double)top[t].bytes / 1048576.0, (double)top[t].shared / 1048576.0);
+    rl_log(RL_LOG_INFO, "nvn", "host images: %u holding %.1f MiB of device memory (%u retired, waiting to be freed); %s", k,
+           (double)live / 1048576.0, retired, by_pool);
+}
+
 static void lock_waited(int64_t ns);
 
 /** @brief With g.lock just taken: waits while a fence wait let it go (RELIFT_NVN_LOCK_POLL), until its thread has it again. */
@@ -11837,6 +11919,7 @@ static void present_rate(uint64_t total)
     nvn_capture_report(frames);
     nvn_drain_stats_report(frames);
     nvn_render_thread_report(frames);
+    images_report();
     up0 = up;
     down0 = down;
     syncs0 = syncs;
