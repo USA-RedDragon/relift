@@ -3,6 +3,7 @@
  * @brief Host input snapshots: the source function and the published snapshot.
  */
 #include <relift/input.h>
+#include <relift/ports.h>
 #include <relift/settings.h>
 #include <relift/touchpad.h>
 
@@ -52,6 +53,7 @@ void rl_input_sample(rl_input_snapshot *out)
         fn(user, out);
     }
     rl_touchpad_fill(out->touch_pad, RL_INPUT_TOUCH_PAD);
+    rl_ports_script_keys(out->keys);
 }
 
 static uint64_t g_host[RL_INPUT_HOST_KINDS];

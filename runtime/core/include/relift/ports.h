@@ -153,6 +153,13 @@ RL_RUNTIME_API void rl_ports_script_frame(uint64_t frame);
 RL_RUNTIME_API bool rl_ports_script_wanted(void);
 /** @brief True with the value when the input script holds port.control at the current frame. */
 RL_RUNTIME_API bool rl_ports_script_value(const char *port, const char *control, float *value);
+
+/**
+ * @brief Adds the keyboard keys the input script holds now (its `key.<name>` steps, names as in a `key:` binding) to
+ * keys, one bit per USB HID usage as rl_input_snapshot.keys. rl_input_sample calls it, so a held key reaches every
+ * binding that reads it, as a key pressed on the host would.
+ */
+RL_RUNTIME_API void rl_ports_script_keys(uint64_t keys[4]);
 /** @brief Drops the input script and the frame count (tests). */
 RL_RUNTIME_API void rl_ports_script_reset(void);
 

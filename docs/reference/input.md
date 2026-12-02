@@ -343,6 +343,11 @@ when the step starts. `mouse.wheel=<-1 to 1>` turns the wheel by that many
 notches once (`mouse.wheel=-1` toward the player). With no window the
 picture counts as 1920 by 1080 pixels.
 
+Steps on the port `key` hold a keyboard key of the host for their frames
+(`600+10:key.j`, names as in a `key:` binding), as if pressed on the host:
+every binding that reads the key sees it, including a mod's own key
+bindings, so a run with no window can test them.
+
 ```sh
 RELIFT_INPUT_SCRIPT='5000:mouse.x=0.3,5000:mouse.y=0.6,5010:mouse.left,5100:mouse.wheel=-1' ./my-program
 ```
