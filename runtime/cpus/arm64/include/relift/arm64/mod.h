@@ -14,7 +14,8 @@
  * - RL_RET(T, n): the result, x0 or (for float and double T) v0 (RL_HOOK_RETURN).
  * A binding of pointer type T holds the host pointer to the register's guest address.
  *
- * Plain views: X[n] (lvalue), SP (lvalue), W(n), S(n), D(n) (values), rl_set_s(n, val), rl_set_d(n, val).
+ * Plain views: X[n] (lvalue), SP (lvalue), W(n), S(n), D(n) (values), rl_set_s(n, val), rl_set_d(n, val), and the
+ * condition flags FLAG(N), FLAG(Z), FLAG(C), FLAG(V) (0 or 1), set with rl_set_flag(n, v).
  *
  * Calls: rl_call(fn, args...) runs the guest function at guest address fn (RL_ADDR) with x0 to x7 from the integer
  * args, through dispatch as a BLR would (a lifted, overridden or mod-switched function alike), and returns its x0;
@@ -262,6 +263,22 @@ static inline uint64_t *rl_a64_xp_(rl_ctx *c, int i) { return i == 31 ? &c->sp :
 #define rl_set_s(n, val) (rl_hc->v[(n)].s[0] = rl_mod_b32_((float)(val)))
 /** @brief Sets the low 64 bits of v<n> to the double v; the rest is kept. */
 #define rl_set_d(n, val) (rl_hc->v[(n)].d[0] = rl_mod_b64_((double)(val)))
+
+#define RL_A64_FLAG_N 0
+#define RL_A64_FLAG_Z 1
+#define RL_A64_FLAG_C 2
+#define RL_A64_FLAG_V 3
+/**
+ * @brief Condition flag n (N, Z, C or V of NZCV) as the hooked instruction would read it: 0 or 1. A flag another name
+ * does not compile.
+ */
+#define FLAG(n) ((int)rl_hc->nzcv[RL_A64_FLAG_##n])
+/**
+ * @brief Sets condition flag n (N, Z, C or V) to v (nonzero is 1): the hooked instruction and the code after it see
+ * the new flag, exactly as if the game had computed it, so a hook can change the outcome of a conditional branch,
+ * select or compare chain without touching the compared registers.
+ */
+#define rl_set_flag(n, v) (rl_hc->nzcv[RL_A64_FLAG_##n] = (uint8_t)((v) != 0))
 
 static inline uint64_t rl_mod_sp_(const rl_ctx *c) { return c->sp; }
 
