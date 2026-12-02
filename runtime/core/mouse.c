@@ -4,8 +4,11 @@
  */
 #include <relift/mouse.h>
 
+#include <relift/override.h>
 #include <relift/ports.h>
 #include <relift/settings.h>
+#include <relift/textentry.h>
+#include <relift/touchpad.h>
 
 #include "core.h"
 
@@ -87,6 +90,16 @@ static struct {
     int64_t dx, dy;
     int64_t taken_ns;
     bool taken;
+    bool over;
+    float px, py;
+    uint32_t held;
+    uint32_t pic_w, pic_h;
+    uint32_t pressed;
+    double wheel;
+    int64_t pointed_ns;
+    bool pointed;
+    int64_t wheel_ns;
+    bool wheel_read;
 } g = { .lock = PTHREAD_MUTEX_INITIALIZER };
 
 void rl_mouse_declare(void) { rl_settings_declare(g_defs, sizeof g_defs / sizeof g_defs[0]); }
@@ -166,10 +179,127 @@ bool rl_mouse_captured(void)
     return c;
 }
 
+/** @brief Whether a program pointed within LIVE_NS of now. Lock held. */
+static bool pointing_at(int64_t now) { return g.pointed && now - g.pointed_ns < LIVE_NS; }
+
+/** @brief Whether a program read the wheel within LIVE_NS of now. Lock held. */
+static bool wheel_live(int64_t now) { return g.wheel_read && now - g.wheel_ns < LIVE_NS; }
+
+/** @brief Whether the runtime's own pause sheet or text entry has the input now. */
+static bool runtime_ui_open(void) { return rl_touchpad_paused() || rl_text_entry_active(); }
+
+void rl_mouse_point(bool over, float x, float y, uint32_t buttons, uint32_t width, uint32_t height)
+{
+    bool inside = over && x >= 0.0f && x <= 1.0f && y >= 0.0f && y <= 1.0f;
+    pthread_mutex_lock(&g.lock);
+    g.over = inside;
+    g.px = inside ? x : 0.0f;
+    g.py = inside ? y : 0.0f;
+    g.held = buttons;
+    g.pic_w = width;
+    g.pic_h = height;
+    pthread_mutex_unlock(&g.lock);
+}
+
+void rl_mouse_press(uint32_t button)
+{
+    if (button >= 32)
+        return;
+    int64_t now = (int64_t)rl_clock_ns();
+    pthread_mutex_lock(&g.lock);
+    if (pointing_at(now) && !g.captured)
+        g.pressed |= 1u << button;
+    pthread_mutex_unlock(&g.lock);
+}
+
+void rl_mouse_wheel(float notches)
+{
+    if (!(notches == notches) || notches == 0.0f)
+        return;
+    int64_t now = (int64_t)rl_clock_ns();
+    pthread_mutex_lock(&g.lock);
+    if (wheel_live(now)) {
+        g.wheel += notches;
+        g.wheel = g.wheel > 1e6 ? 1e6 : g.wheel < -1e6 ? -1e6 : g.wheel;
+    }
+    pthread_mutex_unlock(&g.lock);
+}
+
+bool rl_mouse_pointing(void)
+{
+    int64_t now = (int64_t)rl_clock_ns();
+    pthread_mutex_lock(&g.lock);
+    bool p = pointing_at(now);
+    pthread_mutex_unlock(&g.lock);
+    return p;
+}
+
+/** @brief Takes the wheel's whole notches, keeping the fraction, and marks the wheel read. Lock held. */
+static int32_t wheel_take(int64_t now)
+{
+    if (!wheel_live(now))
+        g.wheel = 0;
+    g.wheel_read = true;
+    g.wheel_ns = now;
+    double whole = g.wheel < 0 ? ceil(g.wheel) : floor(g.wheel);
+    g.wheel -= whole;
+    return (int32_t)whole;
+}
+
+bool rl_mouse_pointer(float *x, float *y, uint32_t *buttons, uint32_t *pressed, int32_t *wheel)
+{
+    bool ui = runtime_ui_open();
+    int64_t now = (int64_t)rl_clock_ns();
+    pthread_mutex_lock(&g.lock);
+    if (!pointing_at(now))
+        g.pressed = 0;
+    g.pointed = true;
+    g.pointed_ns = now;
+    int32_t notches = wheel_take(now);
+    bool ok = g.over && !g.captured && !ui;
+    *x = ok ? g.px : 0.0f;
+    *y = ok ? g.py : 0.0f;
+    *buttons = ok ? g.held : 0;
+    *pressed = ok ? g.pressed : 0;
+    *wheel = ok ? notches : 0;
+    g.pressed = 0;
+    pthread_mutex_unlock(&g.lock);
+    return ok;
+}
+
+int32_t rl_mouse_wheel_take(void)
+{
+    bool ui = runtime_ui_open();
+    int64_t now = (int64_t)rl_clock_ns();
+    pthread_mutex_lock(&g.lock);
+    int32_t notches = wheel_take(now);
+    pthread_mutex_unlock(&g.lock);
+    return ui ? 0 : notches;
+}
+
+bool rl_mouse_picture_size(uint32_t *width, uint32_t *height)
+{
+    pthread_mutex_lock(&g.lock);
+    bool ok = g.pic_w && g.pic_h;
+    *width = ok ? g.pic_w : 0;
+    *height = ok ? g.pic_h : 0;
+    pthread_mutex_unlock(&g.lock);
+    return ok;
+}
+
+bool relift_pointer(float *x, float *y, uint32_t *buttons, uint32_t *pressed, int32_t *wheel)
+{
+    return rl_mouse_pointer(x, y, buttons, pressed, wheel);
+}
+
+int32_t relift_wheel(void) { return rl_mouse_wheel_take(); }
+
+bool relift_picture_size(uint32_t *width, uint32_t *height) { return rl_mouse_picture_size(width, height); }
+
 bool rl_mouse_wanted(void)
 {
     int mode = rl_mouse_mode();
-    if (mode == RL_MOUSE_MODE_OFF || !rl_setting_bool("input.mouse.capture"))
+    if (mode == RL_MOUSE_MODE_OFF || !rl_setting_bool("input.mouse.capture") || rl_mouse_pointing())
         return false;
     if (mode == RL_MOUSE_MODE_STICK && rl_ports_look_bound())
         return true;
@@ -280,5 +410,15 @@ void rl_mouse_reset(void)
     g.dx = g.dy = 0;
     g.taken = false;
     g.taken_ns = 0;
+    g.over = false;
+    g.px = g.py = 0;
+    g.held = 0;
+    g.pic_w = g.pic_h = 0;
+    g.pressed = 0;
+    g.wheel = 0;
+    g.pointed = false;
+    g.pointed_ns = 0;
+    g.wheel_read = false;
+    g.wheel_ns = 0;
     pthread_mutex_unlock(&g.lock);
 }

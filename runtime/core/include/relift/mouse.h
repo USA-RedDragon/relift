@@ -10,6 +10,11 @@
  * program that calls rl_mouse_take at least every 150 ms gets the motion; motion
  * it gives back, and all motion while it does not call, feeds the look).
  * Sensitivity and inversion apply to both.
+ *
+ * Apart from the mode, a program can point at the game's picture with the free
+ * mouse (rl_mouse_pointer: a game's own menus): while it does, the window lets
+ * the mouse go and reports where it is over the picture, its clicks and its
+ * wheel.
  */
 #ifndef RELIFT_MOUSE_H
 #define RELIFT_MOUSE_H
@@ -78,6 +83,49 @@ RL_RUNTIME_API bool rl_mouse_take_scaled(float *x, float *y);
  * for example). Ignored while the mouse is not held or the mode is off.
  */
 RL_RUNTIME_API void rl_mouse_give_back(float x, float y);
+
+/**
+ * @brief A host window reports where the free pointer (not held by the window) is over the game's picture, the
+ * picture as the window shows it, letterbox bars excluded: over false when it is outside the picture or the window;
+ * else x and y from 0 to 1 across the picture, (0, 0) its top left corner. buttons is the bit mask of enum
+ * rl_input_pointer_button held now; width and height the picture's size in its own pixels (0 when nothing was shown
+ * yet). Any thread.
+ */
+RL_RUNTIME_API void rl_mouse_point(bool over, float x, float y, uint32_t buttons, uint32_t width, uint32_t height);
+/**
+ * @brief A host window reports that pointer button button (an enum rl_input_pointer_button) went down while the
+ * window did not hold the mouse. Kept for rl_mouse_pointer only while a program points (rl_mouse_pointing), so a
+ * click that comes before any program points is no press later. Any thread.
+ */
+RL_RUNTIME_API void rl_mouse_press(uint32_t button);
+/**
+ * @brief A host window reports a turn of the wheel in notches, away from the player positive; fractions (a touchpad,
+ * a free-spinning wheel) add up to whole notches. Kept only while a program reads the wheel (rl_mouse_pointer or
+ * rl_mouse_wheel_take within the last 150 ms). Any thread.
+ */
+RL_RUNTIME_API void rl_mouse_wheel(float notches);
+/**
+ * @brief True while a program points (called rl_mouse_pointer in the last 150 ms): the host window lets the mouse go
+ * and shows the cursor, and a click does not capture it (rl_mouse_wanted is false).
+ */
+RL_RUNTIME_API bool rl_mouse_pointing(void);
+/**
+ * @brief The pointer over the game's picture for a program that points at it (a game's own menus): x and y from 0
+ * to 1 across the picture as shown ((0, 0) its top left corner), the buttons held (bits of enum
+ * rl_input_pointer_button), the buttons pressed since the last call and the wheel's whole notches since the last call
+ * (away from the player positive). Each call says the program points, which frees the mouse (rl_mouse_pointing).
+ * False with zeroes, presses and notches dropped, while the pointer is outside the picture, the window holds the
+ * mouse, or the runtime's own pause sheet or text entry is open.
+ */
+RL_RUNTIME_API bool rl_mouse_pointer(float *x, float *y, uint32_t *buttons, uint32_t *pressed, int32_t *wheel);
+/**
+ * @brief The wheel's whole notches since the last take (by this or rl_mouse_pointer), away from the player positive,
+ * without pointing: the mouse stays as it is (held by the window for a camera, say). 0 while the runtime's own pause
+ * sheet or text entry is open.
+ */
+RL_RUNTIME_API int32_t rl_mouse_wheel_take(void);
+/** @brief The game's picture's size in its own pixels as the host last reported it; false with zeroes before one was shown. */
+RL_RUNTIME_API bool rl_mouse_picture_size(uint32_t *width, uint32_t *height);
 
 /** @brief Multiplies the sensitivity by 1.25 (dir > 0) or 0.8 (dir < 0), within its range, and saves it as the setting. */
 RL_RUNTIME_API void rl_mouse_sensitivity_step(int dir);

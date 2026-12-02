@@ -745,6 +745,8 @@ static uint32_t pad_count(void)
 /** @brief The window that holds the mouse (relative mode), and the motion since the last publish. */
 static sdl_win *g_grab;
 static float g_motion_x, g_motion_y, g_carry_x, g_carry_y;
+/** @brief The wheel's notches since the last publish (rl_input_pointer.wheel), the fraction carried. */
+static float g_wheel;
 
 static void mouse_release(void)
 {
@@ -825,6 +827,64 @@ static void finger_event(const SDL_Event *e)
     rl_touchpad_finger((uint64_t)e->tfinger.fingerID, phase, x, y);
 }
 
+/** @brief Where a point lies against a window's picture (picture_point). */
+enum { PICTURE_UNKNOWN, PICTURE_OUTSIDE, PICTURE_INSIDE };
+
+/**
+ * @brief Maps (x, y), in w's window coordinates as SDL reports the mouse, to the picture w shows: u and v from 0 to 1
+ * across it ((0, 0) its top left corner) and its size in its own pixels. PICTURE_UNKNOWN (zeroes) when w has shown
+ * no picture, PICTURE_OUTSIDE when the point lies off it (in the letterbox bars). On the event loop.
+ */
+static int picture_point(sdl_win *w, float x, float y, float *u, float *v, uint32_t *fw, uint32_t *fh)
+{
+    *u = *v = 0;
+    *fw = *fh = 0;
+    float px, py, aw, ah;
+    if (w->pres) {
+        int pw = 0, ph = 0;
+        SDL_GetWindowSize(w->w, &pw, &ph);
+        float sx = pw > 0 ? (float)w->width / (float)pw : 1.0f, sy = ph > 0 ? (float)w->height / (float)ph : 1.0f;
+        rl_present_rect at;
+        if (!rl_present_shown(w->pres, &at, fw, fh) || !*fw || !*fh)
+            return PICTURE_UNKNOWN;
+        px = x * sx - (float)at.x;
+        py = y * sy - (float)at.y;
+        aw = (float)at.w;
+        ah = (float)at.h;
+    } else {
+        if (!w->r || !w->logical || !w->lw || !w->lh || !w->tw || !w->th ||
+            !SDL_RenderCoordinatesFromWindow(w->r, x, y, &px, &py))
+            return PICTURE_UNKNOWN;
+        *fw = w->tw;
+        *fh = w->th;
+        aw = (float)w->lw;
+        ah = (float)w->lh;
+    }
+    if (px < 0 || py < 0 || px >= aw || py >= ah)
+        return PICTURE_OUTSIDE;
+    *u = px / aw;
+    *v = py / ah;
+    return PICTURE_INSIDE;
+}
+
+/**
+ * @brief Tells the mouse layer where the free pointer is over the picture of the main window it is in (rl_mouse_point);
+ * over nothing while the window holds the mouse or the pointer is in no window of the program's own display.
+ */
+static void point_picture(float x, float y)
+{
+    SDL_Window *focus = SDL_GetMouseFocus();
+    sdl_win *w = focus && !g_grab ? find(SDL_GetWindowID(focus)) : NULL;
+    float u = 0, v = 0;
+    uint32_t fw = 0, fh = 0;
+    int at = w && !w->head.extra ? picture_point(w, x, y, &u, &v, &fw, &fh) : PICTURE_UNKNOWN;
+    SDL_MouseButtonFlags mb = SDL_GetMouseState(NULL, NULL);
+    uint32_t buttons = ((mb & SDL_BUTTON_LMASK) ? 1u << RL_PTR_LEFT : 0) | ((mb & SDL_BUTTON_RMASK) ? 1u << RL_PTR_RIGHT : 0) |
+                       ((mb & SDL_BUTTON_MMASK) ? 1u << RL_PTR_MIDDLE : 0) | ((mb & SDL_BUTTON_X1MASK) ? 1u << RL_PTR_BACK : 0) |
+                       ((mb & SDL_BUTTON_X2MASK) ? 1u << RL_PTR_FORWARD : 0);
+    rl_mouse_point(at == PICTURE_INSIDE, u, v, buttons, fw, fh);
+}
+
 static void mouse_event(const SDL_Event *e)
 {
 #ifndef RL_MOBILE
@@ -840,13 +900,29 @@ static void mouse_event(const SDL_Event *e)
         g_carry_x = fx - (float)ix;
         g_carry_y = fy - (float)iy;
         rl_mouse_motion(ix, iy);
-    } else if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && !g_grab && e->button.which != SDL_TOUCH_MOUSEID &&
-               rl_mouse_wanted()) {
-        sdl_win *w = find(e->button.windowID);
+    } else if (e->type == SDL_EVENT_MOUSE_WHEEL) {
+        if (e->wheel.which == SDL_TOUCH_MOUSEID)
+            return;
+        float n = e->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e->wheel.y : e->wheel.y;
+        g_wheel += n;
+        rl_mouse_wheel(n);
+    } else if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && !g_grab && e->button.which != SDL_TOUCH_MOUSEID) {
+        sdl_win *w = rl_mouse_wanted() ? find(e->button.windowID) : NULL;
         if (w && SDL_SetWindowRelativeMouseMode(w->w, true)) {
             g_grab = w;
             g_carry_x = g_carry_y = 0;
             rl_mouse_set_captured(true);
+            return;
+        }
+        int b = e->button.button == SDL_BUTTON_LEFT     ? RL_PTR_LEFT
+                : e->button.button == SDL_BUTTON_RIGHT  ? RL_PTR_RIGHT
+                : e->button.button == SDL_BUTTON_MIDDLE ? RL_PTR_MIDDLE
+                : e->button.button == SDL_BUTTON_X1     ? RL_PTR_BACK
+                : e->button.button == SDL_BUTTON_X2     ? RL_PTR_FORWARD
+                                                        : -1;
+        if (b >= 0) {
+            point_picture(e->button.x, e->button.y);
+            rl_mouse_press((uint32_t)b);
         }
     }
 #else
@@ -981,8 +1057,11 @@ static void publish(void)
     s.pointer.y = (int32_t)y;
     s.pointer.buttons = ((mb & SDL_BUTTON_LMASK) ? 1u << RL_PTR_LEFT : 0) | ((mb & SDL_BUTTON_RMASK) ? 1u << RL_PTR_RIGHT : 0) |
                         ((mb & SDL_BUTTON_MMASK) ? 1u << RL_PTR_MIDDLE : 0);
-    if (g_grab && rl_mouse_mode() == RL_MOUSE_MODE_OFF)
+    if (g_grab && (rl_mouse_mode() == RL_MOUSE_MODE_OFF || rl_mouse_pointing()))
         mouse_release();
+    point_picture(x, y);
+    s.pointer.wheel = (int32_t)g_wheel;
+    g_wheel -= (float)s.pointer.wheel;
     s.pointer.dx = (int32_t)SDL_roundf(g_motion_x);
     s.pointer.dy = (int32_t)SDL_roundf(g_motion_y);
     g_motion_x = g_motion_y = 0;
@@ -1498,7 +1577,8 @@ static void handle(const SDL_Event *e)
         pad_event(e);
     else if (e->type == SDL_EVENT_KEY_DOWN || e->type == SDL_EVENT_KEY_UP)
         key_event(e);
-    else if (e->type == SDL_EVENT_MOUSE_MOTION || e->type == SDL_EVENT_MOUSE_BUTTON_DOWN)
+    else if (e->type == SDL_EVENT_MOUSE_MOTION || e->type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+             e->type == SDL_EVENT_MOUSE_WHEEL)
         mouse_event(e);
     else if (e->type == SDL_EVENT_FINGER_DOWN || e->type == SDL_EVENT_FINGER_MOTION ||
              e->type == SDL_EVENT_FINGER_UP || e->type == SDL_EVENT_FINGER_CANCELED)
@@ -1521,7 +1601,7 @@ static Sint32 wait_ms(void)
     if (SDL_HasJoystick())
         return 1;
 #endif
-    if (rl_mouse_captured())
+    if (rl_mouse_captured() || rl_mouse_pointing())
         return 10;
     return 100;
 }
@@ -1536,7 +1616,7 @@ static void sdl_run(bool (*done)(void *user), void *user)
             while (SDL_PollEvent(&e))
                 handle(&e);
         }
-        if (got || rl_mouse_captured())
+        if (got || rl_mouse_captured() || rl_mouse_pointing())
             publish();
         menu_combo();
         static bool launched;
@@ -2077,31 +2157,13 @@ typedef struct point_req {
 static void do_point(void *p)
 {
     point_req *q = p;
-    sdl_win *w = q->w;
-    float lx = 0, ly = 0;
-    rl_present_rect at;
-    uint32_t fw = 0, fh = 0;
-    if (w->pres) {
-        int pw = 0, ph = 0;
-        SDL_GetWindowSize(w->w, &pw, &ph);
-        float sx = pw > 0 ? (float)w->width / (float)pw : 1.0f, sy = ph > 0 ? (float)w->height / (float)ph : 1.0f;
-        if (!rl_present_shown(w->pres, &at, &fw, &fh))
-            return;
-        float px = q->x * sx - (float)at.x, py = q->y * sy - (float)at.y;
-        if (px < 0 || py < 0 || px >= (float)at.w || py >= (float)at.h)
-            return;
-        q->fx = (uint32_t)(px * (float)fw / (float)at.w);
-        q->fy = (uint32_t)(py * (float)fh / (float)at.h);
-        q->ok = q->fx < fw && q->fy < fh;
+    float u, v;
+    uint32_t fw, fh;
+    if (picture_point(q->w, q->x, q->y, &u, &v, &fw, &fh) != PICTURE_INSIDE)
         return;
-    }
-    if (!w->r || !w->logical || !w->lw || !w->lh || !SDL_RenderCoordinatesFromWindow(w->r, q->x, q->y, &lx, &ly))
-        return;
-    if (lx < 0 || ly < 0 || lx >= (float)w->lw || ly >= (float)w->lh)
-        return;
-    q->fx = (uint32_t)(lx * (float)w->tw / (float)w->lw);
-    q->fy = (uint32_t)(ly * (float)w->th / (float)w->lh);
-    q->ok = q->fx < w->tw && q->fy < w->th;
+    q->fx = (uint32_t)(u * (float)fw);
+    q->fy = (uint32_t)(v * (float)fh);
+    q->ok = q->fx < fw && q->fy < fh;
 }
 
 static bool sdl_frame_point(rl_window *h, int32_t x, int32_t y, uint32_t *fx, uint32_t *fy)
