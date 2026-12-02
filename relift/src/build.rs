@@ -48,18 +48,8 @@ fn read_toml(path: &Path) -> Result<toml::Table, BoxError> {
 
 /// The import directory relift.toml in the working directory names.
 pub(crate) fn import_dir(settings: &Settings) -> Result<PathBuf, BoxError> {
-    let game = read_toml(Path::new("relift.toml"))?;
-    let dir = game
-        .get("game")
-        .and_then(|g| g.get("import_dir"))
-        .and_then(|d| d.as_str())
-        .ok_or("relift.toml has no game.import_dir; run relift import first")?;
-    let dir = Path::new(dir);
-    if dir.is_absolute() {
-        Ok(dir.to_path_buf())
-    } else {
-        Ok(cache_root(settings)?.join(dir))
-    }
+    let game = crate::projectfile::merged(Path::new("relift.toml"))?;
+    crate::import::import_dir_of(settings, game.get("game").and_then(|g| g.as_table()))
 }
 
 /// The modules of an import in load order, named, with its NPDM.
@@ -140,7 +130,7 @@ pub(crate) fn project_cpu(settings: &Settings) -> Result<Cpu, BoxError> {
     let import = import_dir(settings)?;
     program_cpu(
         read_npdm(&import).as_ref(),
-        &read_toml(Path::new("relift.toml"))?,
+        &crate::projectfile::merged(Path::new("relift.toml"))?,
     )
 }
 
@@ -1535,7 +1525,7 @@ fn lift_and_emit(
     if let Some(n) = closed {
         ui.note(&Line::new().text(n));
     }
-    let game = read_toml(Path::new("relift.toml"))?;
+    let game = crate::projectfile::merged(Path::new("relift.toml"))?;
     let target_cpu = program_cpu(npdm.as_ref(), &game)?;
     let display_version = crate::display_version::resolve(&import, &game)?;
     let title_id = npdm
@@ -1602,7 +1592,7 @@ fn lift_and_emit(
     }
     let fpcr_const = emitted.fpcr.constant;
     let mut prog = Vec::new();
-    let game = read_toml(Path::new("relift.toml"))?;
+    let game = crate::projectfile::merged(Path::new("relift.toml"))?;
     let mut ports = game_ports(Path::new("relift.toml"))?;
     if touchpad && let Some(t) = relift_input::touchpad_port("switch") {
         ports.add_port(t)?;

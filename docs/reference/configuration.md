@@ -54,6 +54,12 @@ switches are in [the C runtime](../../runtime/README.md).
 | `package.ios-profile`           | string  |          | `RELIFT_PACKAGE_IOS_PROFILE`           | `--package.ios-profile`           | the provisioning profile of the iOS app (empty: one from Xcode's profile folders that covers the bundle identifier)                                                                                                                                                                                              |
 <!-- /docgen:configulator -->
 
+## The game's identity and local state
+
+`relift.toml` can be committed to a repository for one game. For a Switch game `[game]` holds the identity: `guest`, `title_id`, `version` (the title version) and one `[[game.module]]` with `name` and `build_id` for each module. `relift import` writes them, and when the file already has a `[game]` it checks the dump against the keys present there (guest, title id, version, every module's build id) and fails with the differing fields instead of importing.
+
+The keys that belong to one machine are in `relift.local.toml` beside `relift.toml`, a `[game]` table that `relift import` writes and a repository ignores: `dump` (the path of the dump) and `dump_toc` (the hash of its table). Every reader takes the `[game]` keys of `relift.toml` with those of `relift.local.toml` laid over them, so a project that holds all of them in `relift.toml` works as before. `game.import_dir` is optional; without it the import directory is `projects/<folder name>/import` under the cache directory, and a value there (relative to the cache directory, or absolute) overrides that.
+
 ## Game or application
 
 The `game` key of the `[game]` table says whether the program is a game. It is

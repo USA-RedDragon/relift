@@ -287,6 +287,22 @@ fn import_reads_an_extracted_tree_and_picks_the_update() {
 
     let older = root.join("cache/older");
     let older_s = older.display().to_string();
+    let args = [
+        "--cache-dir",
+        &older_s,
+        "import",
+        &dump,
+        "--update",
+        "65536",
+    ];
+    let out = import_in(&project, &args);
+    assert!(!out.status.success());
+    assert!(
+        stderr(&out).contains("this project is for title 0100123456780000 v131072"),
+        "{}",
+        stderr(&out)
+    );
+    std::fs::remove_file(project.join("relift.toml")).expect("relift.toml is removable");
     let out = import_in(
         &project,
         &[
