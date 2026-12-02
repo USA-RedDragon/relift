@@ -20,7 +20,8 @@
  *
  * Besides the registers a body has: RL_ADDR (a guest address by module and offset), guest loads and stores (rl_u32,
  * rl_put_u32, ...), guest strings, settings reads, the measured frame time (rl_frame_seconds, relift/frame.h), the
- * pads as the guest reads them (rl_pad, relift/pad.h), and the CPU header's call of a guest function (rl_call).
+ * pads as the guest reads them (rl_pad, relift/pad.h), the CPU header's call of a guest function (rl_call), and the
+ * HUD planner that places a game's 2D layouts for a picture of another shape (relift/hud.h).
  */
 #ifndef RELIFT_MOD_H
 #define RELIFT_MOD_H
@@ -30,6 +31,7 @@
 #endif
 
 #include <relift/frame.h>
+#include <relift/hud.h>
 #include <relift/jitter.h>
 #include <relift/override.h>
 #include <relift/pad.h>
