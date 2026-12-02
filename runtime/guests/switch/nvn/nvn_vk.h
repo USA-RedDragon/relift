@@ -897,6 +897,12 @@ void nvn_trace_note(const char *kind, const char *fmt, ...) RL_PRINTF(2, 3);
 void nvn_vk_dead_targets_force(int on);
 /** @brief Sets RELIFT_NVN_TEXSET_PINNED_GEN as if read from the environment (1 on, 0 off), for tests. */
 void nvn_texset_pinned_gen_force(int on);
+/** @brief Tests: forces RELIFT_NVN_SWEEP_NARROW on (1) or off (0); -1 reads the setting. */
+void nvn_texset_narrow_force(int on);
+/** @brief Whether the registered sweep is narrowed (RELIFT_NVN_SWEEP_NARROW). */
+bool nvn_texset_narrow_on(void);
+/** @brief Tests: the sweeps the write log took since boot and the ids they visited. */
+void nvn_texset_log_counts(uint64_t *sweeps, uint64_t *visits);
 /** @brief A test's choice (1 on, 2 check, 0 off). */
 void nvn_texset_sweep_dirty_force(int on);
 /** @brief Registered-sweep ids visited, skipped as clean, and skipped ones whose check visit changed them, since start. */
