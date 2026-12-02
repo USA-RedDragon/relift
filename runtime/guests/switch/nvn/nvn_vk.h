@@ -1605,6 +1605,9 @@ VkDescriptorSet nvn_texset(void);
  * or RL_PENDING after a stop.
  */
 int nvn_texset_bind(replay *r, uint32_t handle, uint32_t *kind, uint32_t *dim, uint32_t *slot);
+int nvn_texset_bind_set(replay *r, const void *owner, uint32_t bank, uint32_t n, const uint32_t *handles, uint32_t *kind,
+                        uint32_t *dim, uint32_t *slot);
+extern uint64_t nvn_texset_bind_set_hits, nvn_texset_bind_set_calls;
 /**
  * @brief nvn_texset_bind for a separate texture handle: the texture only, no sampler, whose id the handle leaves 0.
  * *slot gets UINT32_MAX when no texture is registered under the handle's id (the program then reads a null
