@@ -1,0 +1,59 @@
+#version 450
+/**
+ * @file cammotion.comp
+ * @brief The camera's motion vectors for a game that writes none (scenein.c), written for relift: each render
+ * pixel's depth is taken back to the game's clip space and through the frame before's camera (reproject: this
+ * frame's clip space with its jitter taken off to the frame before's), and the pixel gets where its point was then, in
+ * render pixels, towards the frame before, without the jitter: what FSR 2 and DLSS take as motion vectors. Only the
+ * camera moves things here: an object that moves by itself gets the motion of what is behind it.
+ */
+#extension GL_EXT_samplerless_texture_functions : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform texture2D depth_img;
+layout(binding = 1, rg16f) uniform writeonly image2D motion_out;
+
+/**
+ * @brief reproject (row major: clip = M * position), the render rectangle's origin in the depth image and its size,
+ * this frame's jitter in render pixels (x right, y down), and flags: bit 0 the frame before is known (else zero
+ * motion), bit 1 clip y points up the picture, bit 2 clip depth runs from -1 to 1 (else 0 to 1).
+ */
+layout(binding = 2, std140) uniform Params {
+    mat4 reproject;
+    ivec2 origin;
+    ivec2 size;
+    vec2 jitter;
+    int flags;
+} pc;
+
+const int PREVIOUS = 1;
+const int Y_UP = 2;
+const int DEPTH_MINUS_ONE = 4;
+
+void main()
+{
+    ivec2 g = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(g, pc.size)))
+        return;
+    vec2 mv = vec2(0.0);
+    float d = texelFetch(depth_img, pc.origin + g, 0).r;
+    if ((pc.flags & PREVIOUS) != 0 && d >= 0.0 && d <= 1.0) {
+        vec2 size = vec2(pc.size);
+        vec2 at = vec2(g) + 0.5 - pc.jitter;
+        vec2 ndc = at / size * 2.0 - 1.0;
+        if ((pc.flags & Y_UP) != 0)
+            ndc.y = -ndc.y;
+        float z = (pc.flags & DEPTH_MINUS_ONE) != 0 ? d * 2.0 - 1.0 : d;
+        vec4 before = transpose(pc.reproject) * vec4(ndc, z, 1.0);
+        if (before.w > 1e-6) {
+            vec2 then = before.xy / before.w;
+            if ((pc.flags & Y_UP) != 0)
+                then.y = -then.y;
+            vec2 px = (then + 1.0) * 0.5 * size - at;
+            if (all(lessThan(abs(px), vec2(16384.0))))
+                mv = px;
+        }
+    }
+    imageStore(motion_out, g, vec4(mv, 0.0, 0.0));
+}

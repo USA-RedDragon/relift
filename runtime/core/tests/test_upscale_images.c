@@ -513,10 +513,12 @@ static float halton(uint32_t i, uint32_t b)
  * @brief Temporal choice over 48 frames of detail() at W by H render pixels to twice that, the picture moving speed
  * display pixels a frame to the right. Each frame is drawn with the Halton jitter the way DLSS and FSR 2 take it (a
  * render pixel's center shows the picture at the center minus the jitter) and its motion vectors point to where a pixel
- * was the frame before, in render pixels; the stage gets the jitter times jsign and the motion vectors times msign. The
- * mean channel difference from the picture drawn at display size, over the last frame.
+ * was the frame before, in render pixels; the stage gets the jitter times jsign and the motion vectors times msign. With
+ * camera set the stage gets no motion vectors but the camera's move (upscale.h camera_motion), its reprojection
+ * times msign. The mean channel difference from the picture drawn at display size, over the last frame.
  */
-static double temporal_moving(uint32_t choice, uint32_t w, uint32_t h, float speed, float jsign, float msign)
+static double temporal_moving_as(uint32_t choice, uint32_t w, uint32_t h, float speed, float jsign, float msign,
+                                 bool camera)
 {
     uint32_t dw = 2 * w, dh = 2 * h;
     uint32_t *frame = malloc((size_t)w * h * 4), *got = malloc((size_t)dw * dh * 4);
@@ -560,6 +562,17 @@ static double temporal_moving(uint32_t choice, uint32_t w, uint32_t h, float spe
                                  .in = { 0, 0, w, h },
                                  .out = { .handle = (uint64_t)(uintptr_t)dst.view, .width = dw, .height = dh },
                                  .out_rect = { 0, 0, dw, dh } };
+        if (camera) {
+            ui.motion = (rl_upscale_image){ 0 };
+            ui.camera_motion = true;
+            ui.clip_y_up = true;
+            ui.depth_minus_one = true;
+            float cur[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 }, prev[16];
+            memcpy(prev, cur, sizeof prev);
+            prev[3] = -msign * speed / (float)w;
+            if (!rl_upscale_reprojection(cur, prev, ui.reproject))
+                ran = false;
+        }
         ran = run_stage(u, &ui);
     }
     if (ran) {
@@ -583,6 +596,78 @@ out:
     free(depth);
     free(motion);
     return err;
+}
+
+static double temporal_moving(uint32_t choice, uint32_t w, uint32_t h, float speed, float jsign, float msign)
+{
+    return temporal_moving_as(choice, w, h, speed, jsign, msign, false);
+}
+
+/**
+ * @brief Checks choice (printed as name) rebuilds a panning picture from the camera's motion it makes from depth as
+ * well as from the same motion given as motion vectors, and worse with the camera turned.
+ */
+static void takes_camera_motion(uint32_t choice, const char *name)
+{
+    enum { W = 48, H = 32 };
+    double given = temporal_moving(choice, W, H, 1.0f, 1.0f, 1.0f);
+    double made = temporal_moving_as(choice, W, H, 1.0f, 1.0f, 1.0f, true);
+    double turned = temporal_moving_as(choice, W, H, 1.0f, 1.0f, -1.0f, true);
+    printf("    %s %ux%u -> %ux%u panning, mean difference: motion vectors %.2f, camera motion %.2f (camera turned %.2f)\n",
+           name, W, H, 2 * W, 2 * H, given, made, turned);
+    CHECK(made < 1.1 * given + 0.2);
+    CHECK(made < 0.7 * turned);
+}
+
+TEST(upscale_fsr2_makes_the_camera_motion_from_depth)
+{
+    if (start())
+        takes_camera_motion(RL_UPSCALE_FSR2, "fsr2");
+}
+
+TEST(upscale_taa_makes_the_camera_motion_from_depth)
+{
+    if (start())
+        takes_camera_motion(RL_UPSCALE_TAA, "taa");
+}
+
+TEST(upscale_decodes_a_square_root_colour_into_the_output)
+{
+    if (!start())
+        return;
+    enum { W = 32, H = 24 };
+    static uint32_t enc[W * H], got[W * H];
+    for (uint32_t i = 0; i < W * H; i++) {
+        uint32_t v = (i * 7) % 256;
+        enc[i] = 0xff000000u | v | (255 - v) << 8 | (v / 2) << 16;
+    }
+    img color = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4), dst = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    fill(&color, enc);
+    fill(&dst, NULL);
+    rl_post_device d = device();
+    rl_upscaler *u = rl_upscaler_new(&d, RL_UPSCALE_BILINEAR, RL_UPSCALE_IMAGES);
+    CHECK(u != NULL);
+    if (u) {
+        rl_upscale_inputs ui = { .color = { .handle = (uint64_t)(uintptr_t)color.view, .width = W, .height = H },
+                                 .in = { 0, 0, W, H },
+                                 .out = { .handle = (uint64_t)(uintptr_t)dst.view, .width = W, .height = H },
+                                 .out_rect = { 0, 0, W, H },
+                                 .color_transfer = RL_UPSCALE_TRANSFER_SQRT };
+        CHECK(run_stage(u, &ui));
+        read_back(&dst, got);
+        int worst = 0;
+        for (uint32_t i = 0; i < W * H; i++)
+            for (int k = 0; k < 3; k++) {
+                double e = (double)((enc[i] >> (8 * k)) & 0xff) / 255.0;
+                int want = (int)lrint(e * e * 255.0), have = (int)((got[i] >> (8 * k)) & 0xff);
+                worst = abs(want - have) > worst ? abs(want - have) : worst;
+            }
+        printf("    square root colour decoded: worst difference %d\n", worst);
+        CHECK(worst <= 1);
+        rl_upscaler_free(u);
+    }
+    image_free(&color);
+    image_free(&dst);
 }
 
 /** @brief Checks choice (printed as name) rebuilds detail() closer with the jitter and motion as DLSS gives them. */
