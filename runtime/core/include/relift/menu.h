@@ -140,7 +140,7 @@ RL_RUNTIME_API bool rl_menu_show_page(const char *title);
 RL_RUNTIME_API bool rl_menu_toggle_console_mode(void);
 
 /**
- * @brief A guest that draws its own window picture (the Switch layer's swapchain) registers how to read it back:
+ * @brief A guest that draws its own window picture (a guest layer's own swapchain) registers how to read it back:
  * write the window's picture as the user sees it to path, waiting up to timeout_ms; true when written.
  */
 typedef bool (*rl_menu_window_shot_fn)(const char *path, uint32_t timeout_ms);
