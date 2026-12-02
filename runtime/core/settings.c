@@ -42,7 +42,18 @@ typedef struct slot {
     bool env_warned;
     /** @brief The effective value's bits for rl_setting_cell: the int, or the double's bits. Stored under the lock. */
     uint64_t cell;
+    /** @brief The game's default (rl_settings_game_defaults), which replaces the declared one when set. */
+    value gdef;
 } slot;
+
+/** @brief Most game defaults a run can hold. */
+#define GAME_DEFAULTS_MAX 64u
+
+/** @brief A game default by text, kept until its key is declared. */
+typedef struct game_default {
+    char *key;
+    char *val;
+} game_default;
 
 static const char *const g_video_choices[] = { "auto", "sdl3", "headless", "none" };
 static const char *const g_present_choices[] = { "auto", "fifo", "relaxed", "latest_ready", "mailbox", "immediate" };
@@ -431,6 +442,8 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
 
 static char *g_mods[RL_SETTINGS_MODS_MAX];
 static size_t g_nmods;
+static game_default g_gdefs[GAME_DEFAULTS_MAX];
+static size_t g_ngdefs;
 static slot g_slots[RL_SETTINGS_MAX];
 static size_t g_nslots;
 static char *g_app;
@@ -438,6 +451,7 @@ static char *g_file;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void cell_sync(slot *s);
+static void game_default_take(slot *s);
 
 static void value_free(value *v)
 {
@@ -540,6 +554,7 @@ int rl_settings_declare(const rl_setting_def *defs, size_t n)
         if (s)
             continue;
         g_slots[g_nslots++] = (slot){ .def = &defs[i] };
+        game_default_take(&g_slots[g_nslots - 1]);
         added++;
     }
     pthread_mutex_unlock(&g_lock);
@@ -673,6 +688,65 @@ rl_setting_status rl_settings_set(const char *key, const char *val)
     if (port_binding)
         rl_ports_apply_setting(key, val ? val : "");
     return RL_SETTING_OK;
+}
+
+/** @brief Parses the game default of s's key, when one is held, into s->gdef. Lock held. */
+static void game_default_take(slot *s)
+{
+    for (size_t i = 0; i < g_ngdefs; i++) {
+        if (strcmp(g_gdefs[i].key, s->def->key))
+            continue;
+        char err[256];
+        value v;
+        value_free(&s->gdef);
+        if (s->def->type == RL_SETTING_BINDING) {
+            rl_log(RL_LOG_WARN, "settings", "%s: a key binding takes its default from the game's ports; game default ignored",
+                   s->def->key);
+        } else if (parse_value(s->def, g_gdefs[i].val, &v, err, sizeof err)) {
+            s->gdef = v;
+        } else {
+            rl_log(RL_LOG_WARN, "settings", "%s: game default: %s; ignored", s->def->key, err);
+        }
+        cell_sync(s);
+        return;
+    }
+}
+
+int rl_settings_game_defaults(const char *const *pairs, size_t n)
+{
+    int held = 0;
+    pthread_mutex_lock(&g_lock);
+    for (size_t p = 0; p < n; p++) {
+        const char *key = pairs[2 * p], *val = pairs[2 * p + 1];
+        if (!key || !val)
+            continue;
+        size_t at = 0;
+        while (at < g_ngdefs && strcmp(g_gdefs[at].key, key))
+            at++;
+        if (at == GAME_DEFAULTS_MAX) {
+            rl_log(RL_LOG_WARN, "settings", "more than %u game defaults; %s ignored", GAME_DEFAULTS_MAX, key);
+            continue;
+        }
+        char *k = dup_str(key), *v = dup_str(val);
+        if (!k || !v) {
+            free(k);
+            free(v);
+            continue;
+        }
+        if (at == g_ngdefs) {
+            g_ngdefs++;
+        } else {
+            free(g_gdefs[at].key);
+            free(g_gdefs[at].val);
+        }
+        g_gdefs[at] = (game_default){ k, v };
+        slot *s = find(key);
+        if (s)
+            game_default_take(s);
+        held++;
+    }
+    pthread_mutex_unlock(&g_lock);
+    return held;
 }
 
 typedef struct jp {
@@ -1366,8 +1440,14 @@ void rl_settings_reset(void)
     for (size_t i = 0; i < g_nslots; i++) {
         value_free(&g_slots[i].val);
         value_free(&g_slots[i].envval);
+        value_free(&g_slots[i].gdef);
         free(g_slots[i].env_text);
     }
+    for (size_t i = 0; i < g_ngdefs; i++) {
+        free(g_gdefs[i].key);
+        free(g_gdefs[i].val);
+    }
+    g_ngdefs = 0;
     for (size_t i = 0; i < g_nmods; i++)
         free(g_mods[i]);
     g_nmods = 0;
@@ -1419,6 +1499,8 @@ static const value *effective(slot *s, value *dflt)
     }
     if (s->val.set)
         return &s->val;
+    if (s->gdef.set)
+        return &s->gdef;
     memset(dflt, 0, sizeof *dflt);
     dflt->i = d->def_int;
     dflt->f = d->def_float;
@@ -1531,7 +1613,7 @@ void rl_settings_dump(FILE *out)
         slot *s = &g_slots[i];
         value d;
         const value *v = effective(s, &d);
-        const char *src = s->envval.set ? "env" : s->val.set ? "set" : "default";
+        const char *src = s->envval.set ? "env" : s->val.set ? "set" : s->gdef.set ? "game" : "default";
         switch (s->def->type) {
         case RL_SETTING_BOOL:
             fprintf(out, "%s = %s (%s)\n", s->def->key, v->i ? "true" : "false", src);
@@ -1620,21 +1702,23 @@ size_t rl_settings_schema_json(char *buf, size_t size)
         put_field(&k, "label", d->label);
         put_field(&k, "description", d->description);
         put_fmt(&k, ",\"apply\":\"%s\"", d->apply == RL_APPLY_LIVE ? "live" : "start");
+        const value *g = g_slots[i].gdef.set ? &g_slots[i].gdef : NULL;
+        const int64_t def_int = g ? g->i : d->def_int;
         switch (d->type) {
         case RL_SETTING_BOOL:
-            put_fmt(&k, ",\"default\":%s", d->def_int ? "true" : "false");
+            put_fmt(&k, ",\"default\":%s", def_int ? "true" : "false");
             break;
         case RL_SETTING_INT:
-            put_fmt(&k, ",\"default\":%lld,\"min\":%lld,\"max\":%lld,\"step\":%lld", (long long)d->def_int,
+            put_fmt(&k, ",\"default\":%lld,\"min\":%lld,\"max\":%lld,\"step\":%lld", (long long)def_int,
                     (long long)d->min_int, (long long)d->max_int, (long long)d->step_int);
             break;
         case RL_SETTING_FLOAT:
-            put_fmt(&k, ",\"default\":%.17g,\"min\":%.17g,\"max\":%.17g,\"step\":%.17g", d->def_float,
+            put_fmt(&k, ",\"default\":%.17g,\"min\":%.17g,\"max\":%.17g,\"step\":%.17g", g ? g->f : d->def_float,
                     d->min_float, d->max_float, d->step_float);
             break;
         case RL_SETTING_ENUM:
             puts_(&k, ",\"default\":");
-            put_json_str(&k, d->choices[d->def_int]);
+            put_json_str(&k, d->choices[def_int]);
             puts_(&k, ",\"choices\":[");
             for (uint32_t c = 0; c < d->nchoices; c++) {
                 if (c)
@@ -1644,7 +1728,7 @@ size_t rl_settings_schema_json(char *buf, size_t size)
             puts_(&k, "]");
             break;
         case RL_SETTING_STRING:
-            put_field(&k, "default", d->def_str);
+            put_field(&k, "default", g ? g->s : d->def_str);
             break;
         case RL_SETTING_BINDING:
             put_field(&k, "default", d->def_str);

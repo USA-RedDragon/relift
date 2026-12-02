@@ -3,7 +3,8 @@
  * @brief Run-time settings: a registry of typed, validated keys.
  *
  * Settings come from the layers below, lowest first: the declared default,
- * the per-user settings file, a `--relift-settings <file>` JSON file, each
+ * the game's default (rl_settings_game_defaults), the per-user settings
+ * file, a `--relift-settings <file>` JSON file, each
  * `--relift-set key=value` (later wins), and last the key's environment
  * variable when the setting names one. Unknown keys and invalid values warn
  * and are skipped; they never stop a run.
@@ -113,6 +114,15 @@ enum { RL_VIDEO_AUTO, RL_VIDEO_SDL3, RL_VIDEO_HEADLESS, RL_VIDEO_NONE };
  * backend, environment RELIFT_VIDEO). Safe to call again.
  */
 RL_RUNTIME_API void rl_settings_declare_runtime(void);
+
+/**
+ * @brief Gives the game's defaults: pairs holds n key and value texts (2n pointers), each replacing the declared
+ * default of a runtime setting for this game, as a game repo's `[defaults]` of relift.toml asks. A player's value (the
+ * settings file, a flag, the environment) still wins, and returning a key to its default (rl_settings_save with NULL)
+ * returns it to the game's. A key not declared yet takes its default when it is declared; a value that does not fit
+ * the key's type warns and is ignored, as is any default of a key binding. Returns the number held.
+ */
+RL_RUNTIME_API int rl_settings_game_defaults(const char *const *pairs, size_t n);
 
 /** @brief Sets key from text, as a --relift-set would. Warns on failure. */
 RL_RUNTIME_API rl_setting_status rl_settings_set(const char *key, const char *value);

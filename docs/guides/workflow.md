@@ -633,7 +633,7 @@ relift where: not implemented yet; a stop report names the module, the guest add
 
 relift's own settings come from `relift.toml` in the working directory, then `RELIFT_*` environment variables, then flags; later wins. They control the build: `cache-dir`, `jobs`, `toolchain.*`, `emit.*` and `package.*`. [Settings](../reference/configuration.md) lists every key. Per-game data lives in the project's `relift.toml`: the guest and model, the `[hints]` that relift writes, and any `[settings.<key>]` tables a game declares for itself.
 
-The built program has run-time settings of its own, and `relift info` lists each with its type, default and range. In order, last wins: the default, `<user folder>/settings.json`, `--relift-settings FILE`, `--relift-set key=value`, then the key's environment variable (`RELIFT_VIDEO`, `RELIFT_SAVE` and the others in [the C runtime](../../runtime/README.md)). A wrong key or value never stops a run; it warns and is skipped:
+The built program has run-time settings of its own, and `relift info` lists each with its type, default and range. In order, last wins: the default, the game's default (`[defaults]` of the project's `relift.toml`), `<user folder>/settings.json`, `--relift-settings FILE`, `--relift-set key=value`, then the key's environment variable (`RELIFT_VIDEO`, `RELIFT_SAVE` and the others in [the C runtime](../../runtime/README.md)). A wrong key or value never stops a run; it warns and is skipped:
 
 ```text
 $ ./tiny --headless --frames 2 --relift-set nosuch=1 --relift-set picture.aa=bogus
