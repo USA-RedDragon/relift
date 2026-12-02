@@ -85,6 +85,38 @@ RL_RUNTIME_API void rl_ports_bind_defaults(void);
  * the key is not a binding key or the value does not apply.
  */
 RL_RUNTIME_API bool rl_ports_apply_setting(const char *key, const char *value);
+/** @brief Kinds of host input a prompt names. */
+enum rl_prompt_kind {
+    /** @brief The control has no binding of the asked device. */
+    RL_PROMPT_NONE = 0,
+    /** @brief A gamepad button; value is an enum rl_input_button. */
+    RL_PROMPT_PAD_BUTTON = 1,
+    /** @brief A gamepad stick axis; value is 0 left x, 1 left y, 2 right x, 3 right y and half the direction. */
+    RL_PROMPT_PAD_AXIS = 2,
+    /** @brief A key; value is its USB HID usage. */
+    RL_PROMPT_KEY = 3,
+    /** @brief A mouse button; value is an enum rl_input_pointer_button. */
+    RL_PROMPT_MOUSE = 4
+};
+
+/** @brief The host input to show as the way to press a control. */
+typedef struct rl_prompt {
+    /** @brief enum rl_prompt_kind. */
+    uint8_t kind;
+    /** @brief 0 the whole input, 1 its positive half, -1 its negative half (`+` and `-` of the binding). */
+    int8_t half;
+    /** @brief The button, axis, key or mouse button, by kind. */
+    uint16_t value;
+} rl_prompt;
+
+/**
+ * @brief The input to show for a control: its first binding on a gamepad, or
+ * with keyboard true its first on the keyboard or mouse (keys before the
+ * mouse's buttons). The first binding in the order the list was written
+ * wins, so a rebinding changes the prompt. Returns false and kind
+ * RL_PROMPT_NONE when the control is absent or has no such binding.
+ */
+RL_RUNTIME_API bool rl_ports_prompt(const char *port, const char *control, bool keyboard, rl_prompt *out);
 /** @brief True when some control is bound to `mouse:look_x` or `mouse:look_y`. */
 RL_RUNTIME_API bool rl_ports_look_bound(void);
 /** @brief True when text is a valid binding list (empty is valid). */

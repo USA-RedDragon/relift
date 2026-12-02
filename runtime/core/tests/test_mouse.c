@@ -13,6 +13,7 @@
 
 #include <math.h>
 #include <string.h>
+#include <unistd.h>
 
 #define MS INT64_C(1000000)
 
@@ -218,13 +219,35 @@ TEST(mouse_delta_is_taken_once_and_scaled)
     CHECK(near(y, 10.0f));
 }
 
-TEST(mouse_delta_mode_leaves_the_look_at_rest)
+TEST(mouse_delta_mode_leaves_the_look_at_rest_while_a_program_takes_the_motion)
 {
     setup("delta");
     rl_mouse_set_captured(true);
+    float x, y;
+    CHECK(relift_mouse_delta(&x, &y));
     rl_mouse_motion(50, 50);
+    rl_mouse_look(0, &x, &y);
+    CHECK(x == 0 && y == 0);
+    CHECK(relift_mouse_delta(&x, &y));
+    CHECK(near(x, 50.0f));
+}
+
+TEST(mouse_delta_mode_is_the_stick_when_no_program_takes_the_motion)
+{
+    setup("delta");
+    rl_mouse_set_captured(true);
+    rl_mouse_motion(10, 0);
     float x, y;
     rl_mouse_look(0, &x, &y);
+    CHECK(near(x, 0.3f));
+    CHECK(relift_mouse_delta(&x, &y));
+    CHECK(x == 0 && y == 0);
+    usleep(200000);
+    rl_mouse_motion(10, 0);
+    rl_mouse_look(100 * MS, &x, &y);
+    CHECK(x > 0.2f);
+    rl_mouse_look(110 * MS, &x, &y);
+    CHECK(relift_mouse_delta(&x, &y));
     CHECK(x == 0 && y == 0);
 }
 
@@ -310,4 +333,62 @@ TEST(input_family_setting_overrides_the_pad_and_the_serial_counts_changes)
     CHECK(!strcmp(rl_input_family_name(RL_FAMILY_STEAM), "steam"));
     CHECK(!strcmp(rl_input_family_name(99), "unknown"));
     rl_input_set_source(NULL, NULL);
+}
+
+static const rl_control_decl prompt_controls[] = {
+    { "a", RL_CONTROL_BUTTON, "key:l,gamepad:east,key:space" },
+    { "b", RL_CONTROL_BUTTON, "mouse:right,gamepad2:south,gamepad:west" },
+    { "stick_x", RL_CONTROL_AXIS, "gamepad:left_x,key:d+,key:a-" },
+    { "left", RL_CONTROL_BUTTON, "gamepad:left_x-" },
+    { "none", RL_CONTROL_BUTTON, NULL },
+};
+static const rl_port_decl prompt_ports[] = { { "p1", "Test pad", 5, prompt_controls } };
+
+TEST(prompts_name_the_first_binding_of_the_asked_device)
+{
+    rl_ports_reset();
+    CHECK(rl_ports_declare(prompt_ports, 1));
+    rl_prompt p;
+    CHECK(rl_ports_prompt("p1", "a", false, &p));
+    CHECK_EQ(p.kind, RL_PROMPT_PAD_BUTTON);
+    CHECK_EQ(p.value, RL_BTN_EAST);
+    CHECK_EQ(p.half, 0);
+    CHECK(rl_ports_prompt("p1", "a", true, &p));
+    CHECK_EQ(p.kind, RL_PROMPT_KEY);
+    CHECK_EQ(p.value, 15);
+    CHECK(rl_ports_prompt("p1", "b", true, &p));
+    CHECK_EQ(p.kind, RL_PROMPT_MOUSE);
+    CHECK_EQ(p.value, RL_PTR_RIGHT);
+    CHECK(rl_ports_prompt("p1", "b", false, &p));
+    CHECK_EQ(p.value, RL_BTN_SOUTH);
+    CHECK(rl_ports_prompt("p1", "stick_x", false, &p));
+    CHECK_EQ(p.kind, RL_PROMPT_PAD_AXIS);
+    CHECK_EQ(p.value, 0);
+    CHECK(rl_ports_prompt("p1", "stick_x", true, &p));
+    CHECK_EQ(p.kind, RL_PROMPT_KEY);
+    CHECK_EQ(p.half, 1);
+    CHECK(rl_ports_prompt("p1", "left", false, &p));
+    CHECK_EQ(p.half, -1);
+    CHECK(!rl_ports_prompt("p1", "left", true, &p));
+    CHECK_EQ(p.kind, RL_PROMPT_NONE);
+    CHECK(!rl_ports_prompt("p1", "none", false, &p));
+    CHECK(!rl_ports_prompt("p1", "missing", false, &p));
+    CHECK(!rl_ports_prompt("p9", "a", false, &p));
+}
+
+TEST(prompts_follow_rebinding_and_the_family)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_ports_reset();
+    CHECK(rl_ports_declare(prompt_ports, 1));
+    rl_prompt p;
+    CHECK(relift_input_prompt("p1", "a", &p));
+    CHECK_EQ(p.kind, RL_PROMPT_KEY);
+    CHECK_EQ(rl_settings_set("input.prompts", "xbox"), RL_SETTING_OK);
+    CHECK(relift_input_prompt("p1", "a", &p));
+    CHECK_EQ(p.kind, RL_PROMPT_PAD_BUTTON);
+    CHECK(rl_ports_bind("p1", "a", "gamepad:north"));
+    CHECK(relift_input_prompt("p1", "a", &p));
+    CHECK_EQ(p.value, RL_BTN_NORTH);
 }

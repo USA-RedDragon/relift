@@ -66,6 +66,13 @@ RL_RUNTIME_API void relift_mouse_give_back(float x, float y);
  * of input.h). Follows `input.prompts`, else the gamepad in use.
  */
 RL_RUNTIME_API unsigned relift_input_family(void);
+/**
+ * @brief The host input to show as the way to press a control of a port,
+ * for the family of relift_input_family: its first gamepad binding, or with
+ * the keyboard its first key or mouse button (see rl_ports_prompt). Follows
+ * rebinding. False with kind RL_PROMPT_NONE when there is none.
+ */
+RL_RUNTIME_API bool relift_input_prompt(const char *port, const char *control, rl_prompt *out);
 /** @brief A number that changes when relift_input_family does, so a program redraws its prompts only then. */
 RL_RUNTIME_API uint32_t relift_input_family_serial(void);
 

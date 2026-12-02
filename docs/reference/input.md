@@ -215,7 +215,7 @@ keys). `input.mouse.mode` lets it turn a camera:
 
 | Setting | Values | Default |
 | --- | --- | --- |
-| `input.mouse.mode` | `off` (no mouse look), `stick` (the mouse feeds the look inputs below), `delta` (a program reads the motion itself, see Reading input; the look inputs see only what it gives back) | `off` |
+| `input.mouse.mode` | `off` (no mouse look), `stick` (the mouse feeds the look inputs below), `delta` (a program reads the motion itself, see Reading input; the look inputs see what it gives back, and all motion while it has not asked for 150 ms) | `off` |
 | `input.mouse.sensitivity` | 0.1 to 5.0 in steps of 0.1 | 1.0 |
 | `input.mouse.invert_x` | `true`, `false`: moving right turns left | `false` |
 | `input.mouse.invert_y` | `true`, `false`: moving up looks down | `false` |
@@ -257,6 +257,13 @@ keyboard when no gamepad is connected. `input.prompts` forces one:
 `relift_input_family_serial()` changes whenever the answer does, so a program
 redraws its prompts only then. The runtime draws no prompts itself: the
 program says which glyph a button gets.
+
+`relift_input_prompt(port, control, &prompt)` says which input to draw for a
+control: its first gamepad binding (a button or a stick axis and direction), or
+with the keyboard family its first key, else its first mouse button, so the
+prompt follows rebinding. The `rl_prompt` has the kind, the value (a
+`relift/input.h` button, a USB HID usage or a mouse button) and the half of a
+range.
 
 ## Reading input
 
