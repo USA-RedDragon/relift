@@ -1631,7 +1631,8 @@ bool nvn_mirror_pools_active(void)
 bool nvn_pools_may_mirror(bool host_import)
 {
     int mode = rl_setting_enum("nvn.memory");
-    return !host_import || mode == MEMORY_MIRROR || mode == MEMORY_PLACED || nvn_mirror_pools_active();
+    return !host_import || mode == MEMORY_MIRROR || mode == MEMORY_PLACED || nvn_mirror_pools_active() ||
+           migrate_on_with(nvn_vk_address_replay_now());
 }
 
 bool nvn_mirror_pools_selects(uint64_t memory, uint64_t size)
