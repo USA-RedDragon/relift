@@ -2902,15 +2902,41 @@ void nvn_vk_dispatched(void)
     }
 }
 
+/** @brief The command run_cmd runs (NVN_CMD_COUNT between commands), and [DEBUG-pend] the pass ends by it. */
+static uint32_t cur_op = NVN_CMD_COUNT;
+static uint64_t pend_by_op[NVN_CMD_COUNT + 1], pend_reading;
+
 void nvn_vk_reading(const vimg *v)
 {
     if (!open_pass.open || !v)
         return;
     for (uint32_t i = 0; i <= MAX_RT; i++)
         if (open_pass.images[i] == v) {
+            pend_reading++;
             nvn_vk_end_rendering();
             return;
         }
+}
+
+/**
+ * @brief RELIFT_NVN_GBAR_BOUND, a measurement only (wrong where draws after the barrier read what the pass wrote): a game
+ * barrier of bits 0x12 with a render pass open keeps the pass and records nothing. An upper bound on what a narrower
+ * translation of such barriers can give.
+ */
+static bool gbar_bound(uint32_t bits)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return bits == 0x12 && open_pass.open && nvn_flag("RELIFT_NVN_GBAR_BOUND", &on, &is_ab);
+}
+
+void nvn_vk_game_barrier_bits(replay *r, uint32_t bits)
+{
+    if (gbar_bound(bits)) {
+        __atomic_fetch_add(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);
+        return;
+    }
+    nvn_vk_game_barrier(r);
 }
 
 void nvn_vk_game_barrier(replay *r)
@@ -3015,6 +3041,7 @@ void nvn_vk_end_rendering(void)
 {
     if (!open_pass.open)
         return;
+    pend_by_op[cur_op < NVN_CMD_COUNT ? cur_op : NVN_CMD_COUNT]++;
     open_pass.open = false;
     __atomic_fetch_add(&passes_ended, 1, __ATOMIC_RELAXED);
     /* The caller's caller by the frame chain (the runtime is built with frame pointers): saved frame, then return. */
@@ -6739,7 +6766,15 @@ void nvn_vk_arm_aliases(uint64_t lo, uint64_t size)
         near = __atomic_load_n(&written_regions[(g2 / 64) % WRITTEN_REGION_WORDS], __ATOMIC_ACQUIRE) >> (g2 % 64) & 1;
     if (!near)
         return;
-    nvn_lock();
+    /* Taken as a present takes it: a replay in progress parks at its next command boundary, where the list and the
+     * images' watches are as between two commands, instead of the game thread waiting for the whole replay. */
+    static int yield_on = -1;
+    static int8_t yield_ab = -1;
+    bool yield = nvn_flag_on("RELIFT_NVN_ARM_YIELD", &yield_on, &yield_ab);
+    if (yield)
+        nvn_present_lock();
+    else
+        nvn_lock();
     uint64_t hi = lo + size;
     for (uint32_t i = 0; i < gpu_written.n; i++) {
         vimg *u = gpu_written.v[i];
@@ -6755,7 +6790,10 @@ void nvn_vk_arm_aliases(uint64_t lo, uint64_t size)
         u->alias_armed = true;
         armed_count++;
     }
-    nvn_unlock();
+    if (yield)
+        nvn_present_unlock();
+    else
+        nvn_unlock();
 }
 
 
@@ -8390,6 +8428,11 @@ static int update_uniform_buffer(replay *r, const nvn_cmd *e)
         ubo_in_update = false;
         /* the barrier before it orders every earlier command's reads and writes of the bytes; one owed by updates
          * just before it already does, unless they wrote the same bytes */
+        static int share_on = -1;
+        static int8_t share_ab = -1;
+        bool share = nvn_flag_on("RELIFT_NVN_UBO_SHARE", &share_on, &share_ab);
+        if (!share)
+            ubo_pay();
         bool hit = !ubo_owed.owed || ubo_owed.n == sizeof ubo_owed.lo / sizeof ubo_owed.lo[0];
         for (uint32_t i = 0; i < ubo_owed.n && !hit; i++)
             hit = at < ubo_owed.hi[i] && ubo_owed.lo[i] < at + size;
@@ -8406,6 +8449,8 @@ static int update_uniform_buffer(replay *r, const nvn_cmd *e)
         ubo_owed.hi[ubo_owed.n] = at + size;
         ubo_owed.n++;
         ubo_owed.owed = true;
+        if (!share)
+            ubo_pay();
         g.uniform_pending = true;
         return RL_OK;
     }
@@ -8843,6 +8888,25 @@ static bool sync_each_command(void)
 /** @brief Set by run_one when the command reached no host handler. */
 static _Thread_local bool unhandled;
 
+/** @brief [DEBUG-gbar] the game's barriers by their bits and what was open (RELIFT_NVN_KIND_STATS). */
+static struct {
+    uint32_t bits[16];
+    uint64_t n[16], pass[16], cs[16];
+} gbar;
+
+static void game_barrier_note(uint32_t bits, bool pass, bool cs)
+{
+    uint32_t k = 0;
+    while (k < 16 && gbar.n[k] && gbar.bits[k] != bits)
+        k++;
+    if (k == 16)
+        return;
+    gbar.bits[k] = bits;
+    gbar.n[k]++;
+    gbar.pass[k] += pass;
+    gbar.cs[k] += cs;
+}
+
 static int run_one(replay *r, const nvn_cmd *e)
 {
     if (nvn_gpuprof_on() && e->op < NVN_CMD_COUNT) {
@@ -8913,7 +8977,9 @@ static int run_one(replay *r, const nvn_cmd *e)
         return rc;
     }
     case NVN_CMD_BARRIER:
-        nvn_vk_game_barrier(r);
+        if (kind_on())
+            game_barrier_note((uint32_t)e->x[1], open_pass.open, open_cs.open);
+        nvn_vk_game_barrier_bits(r, (uint32_t)e->x[1]);
         return RL_OK;
     case NVN_CMD_FENCE_SYNC:
         if (r->nsyncs == sizeof r->syncs / sizeof r->syncs[0])
@@ -9222,6 +9288,30 @@ static void kind_report(double frames, double replay_ms)
            (double)hash_stat[3] / frames, (double)hash_stat[4] / frames, (double)hash_stat[0] / 1024 / frames,
            (double)hash_stat[1] / 1024 / frames, (double)hash_stat[5] / frames, (double)hash_stat[2] / 1024 / frames);
     memset(hash_stat, 0, sizeof hash_stat);
+    {
+        char pline[1600];
+        size_t po = 0;
+        for (int round = 0; round < 10; round++) {
+            uint32_t best = UINT32_MAX;
+            for (uint32_t i = 0; i <= NVN_CMD_COUNT; i++)
+                if (pend_by_op[i] && (best == UINT32_MAX || pend_by_op[i] > pend_by_op[best]))
+                    best = i;
+            if (best == UINT32_MAX || po > sizeof pline - 120)
+                break;
+            po += (size_t)snprintf(pline + po, sizeof pline - po, "%s%s %.1f", round ? ", " : "",
+                                  best < NVN_CMD_COUNT ? nvn_cmd_name(best) : "(between commands)", pend_by_op[best] / frames);
+            pend_by_op[best] = 0;
+        }
+        memset(pend_by_op, 0, sizeof pend_by_op);
+        rl_log(RL_LOG_INFO, "nvn", "[DEBUG-pend] render pass ends per present by command: %s; %.1f by a read of an open target",
+               po ? pline : "none", pend_reading / frames);
+        pend_reading = 0;
+    }
+    for (uint32_t k = 0; k < 16 && gbar.n[k]; k++) {
+        rl_log(RL_LOG_INFO, "nvn", "[DEBUG-gbar] game barrier bits 0x%x: %.1f per present, %.1f with a pass open, %.1f with "
+               "dispatches open", gbar.bits[k], gbar.n[k] / frames, gbar.pass[k] / frames, gbar.cs[k] / frames);
+        gbar.n[k] = gbar.pass[k] = gbar.cs[k] = 0;
+    }
     rl_log(RL_LOG_INFO, "nvn", "[DEBUG-ubo] per present: %.1f uniform buffer updates, %.1f with a render pass open, %.1f "
            "right after another update, %.1f after another of the same set", ubo_stat.n / frames,
            ubo_stat.in_pass / frames, ubo_stat.after_update / frames, ubo_stat.same_set / frames);
@@ -9328,7 +9418,10 @@ static int run_cmd(replay *r, const nvn_cmd *e)
         ks.cur_wait = fence_wait_total;
     nvn_stats_begin();
     unhandled = false;
+    uint32_t op_was = cur_op;
+    cur_op = e->op;
     int rc = run_one(r, e);
+    cur_op = op_was;
     nvn_stats_end(e->op, rc, unhandled);
     if (ks.on > 0)
         ks.depth--;

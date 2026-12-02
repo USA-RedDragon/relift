@@ -1380,6 +1380,8 @@ uint64_t nvn_vk_passes_begun(void);
 void nvn_vk_pass_report(double frames);
 /** @brief The game's nvnCommandBufferBarrier: ends the open render pass (with its barrier), else a barrier alone. */
 void nvn_vk_game_barrier(replay *r);
+/** @brief nvn_vk_game_barrier for a game barrier of the given bits (nvnCommandBufferBarrier). */
+void nvn_vk_game_barrier_bits(replay *r, uint32_t bits);
 /** @brief Copies n guest bytes at addr into the arena (zero-filled to pad bytes); offset of the copy in *off. */
 bool nvn_vk_upload(replay *r, uint64_t addr, uint64_t n, uint64_t pad, uint64_t align, uint64_t *off);
 /**
