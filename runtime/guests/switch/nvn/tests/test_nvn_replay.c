@@ -801,3 +801,53 @@ TEST(nvn_replay_shading_rate_palettes_fill_the_rest_with_full_rate)
     free(s->bytes);
     free(s);
 }
+
+TEST(nvn_bank_hash_sees_every_byte_and_the_length)
+{
+    static uint8_t b[4096];
+    for (uint32_t i = 0; i < sizeof b; i++)
+        b[i] = (uint8_t)(i * 37 + 11);
+    static const uint32_t lens[] = { 0, 1, 7, 8, 31, 32, 33, 256, 0x968, 4096 };
+    for (uint32_t li = 0; li < sizeof lens / sizeof *lens; li++) {
+        uint32_t n = lens[li];
+        uint64_t base = nvn_bank_hash(b, n);
+        CHECK_EQ(base, nvn_bank_hash(b, n));
+        for (uint32_t i = 0; i < n; i++) {
+            b[i] ^= 0x10;
+            CHECK(nvn_bank_hash(b, n) != base);
+            b[i] ^= 0x10;
+        }
+        if (n)
+            CHECK(nvn_bank_hash(b, n - 1) != base);
+    }
+}
+
+TEST(nvn_bank_hash_is_faster_than_one_serial_chain_positive_control)
+{
+    static uint8_t b[NVN_BANK2_BYTES];
+    for (uint32_t i = 0; i < sizeof b; i++)
+        b[i] = (uint8_t)(i * 7);
+    volatile uint64_t sink = 0;
+    struct timespec t0, t1, t2;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    for (uint32_t k = 0; k < 200000; k++) {
+        b[0] = (uint8_t)k;
+        sink += nvn_bank_hash(b, sizeof b);
+    }
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    for (uint32_t k = 0; k < 200000; k++) {
+        b[0] = (uint8_t)k;
+        uint64_t h = 0x9e3779b97f4a7c15ull ^ sizeof b, w;
+        for (uint32_t i = 0; i < sizeof b; i += 8) {
+            memcpy(&w, b + i, 8);
+            h = (h ^ w) * 0xff51afd7ed558ccdull;
+            h ^= h >> 32;
+        }
+        sink += h;
+    }
+    clock_gettime(CLOCK_MONOTONIC, &t2);
+    double fast = (t1.tv_sec - t0.tv_sec) * 1e9 + (t1.tv_nsec - t0.tv_nsec);
+    double serial = (t2.tv_sec - t1.tv_sec) * 1e9 + (t2.tv_nsec - t1.tv_nsec);
+    fprintf(stderr, "bank2 hash: %.0f ns serial, %.0f ns four chains\n", serial / 200000, fast / 200000);
+    CHECK(fast < serial);
+}

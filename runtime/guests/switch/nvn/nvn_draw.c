@@ -1521,6 +1521,42 @@ static int bank_of(replay *r, const void *src, uint64_t n, VkDescriptorBufferInf
 }
 
 /**
+ * @brief The last bank a call site uploaded in the batch being recorded, with its bytes: the same bytes again in the
+ * same batch bind the same arena offset after one compare (no hash, no arena lookup). Banks over 4 KiB are not kept.
+ */
+typedef struct bank_memo {
+    uint64_t flushes, n;
+    VkDescriptorBufferInfo bi;
+    uint8_t bytes[4096];
+} bank_memo;
+
+static bool bank_fast(void)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag_on("RELIFT_NVN_BANK_FAST", &on, &is_ab) > 0;
+}
+
+/** @brief bank_of through memo m: a hit when this batch's last bank of m had the same n bytes. */
+static int bank_of_memo(replay *r, const void *src, uint64_t n, VkDescriptorBufferInfo *bi, bank_memo *m)
+{
+    if (!src || n > sizeof m->bytes || !bank_fast())
+        return bank_of(r, src, n, bi);
+    if (m->flushes == g.flushes && m->n == n && !memcmp(m->bytes, src, n)) {
+        *bi = m->bi;
+        return RL_OK;
+    }
+    int rc = bank_of(r, src, n, bi);
+    if (rc == RL_OK) {
+        memcpy(m->bytes, src, n);
+        m->n = n;
+        m->bi = *bi;
+        m->flushes = g.flushes;
+    }
+    return rc;
+}
+
+/**
  * @brief Each graphics stage's c[0] upload in the batch being recorded, kept by what
  * nvn_graphics_table makes it from (the stage's storage slots, the base instance, the first task). A draw whose
  * inputs are the same binds that upload again instead of building 4 KiB, hashing it and comparing it with the arena.
@@ -2012,7 +2048,10 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
                 rc = nvn_draw_c1_bank(r, &r->st->consts[s], &bi[n]);
             } else if (b == 2) {
                 nvn_bank_kind = 2;
-                rc = bank_of(r, r->st->bank2_host[s], NVN_BANK2_BYTES, &bi[n]);
+                {
+                    static _Thread_local bank_memo b2[NVN_STAGES];
+                    rc = bank_of_memo(r, r->st->bank2_host[s], NVN_BANK2_BYTES, &bi[n], &b2[s]);
+                }
             } else if (b == 0) {
                 for (uint32_t k = 0; k < NVN_STORAGE_SLOTS && s != NVN_STAGE_COMPUTE; k++) {
                     /* the program reaches these through the addresses in c[0] itself: one at 0 loses the device */
@@ -2056,7 +2095,8 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
                 continue;
             if (b == PUSH_BINDING) {
                 nvn_bank_kind = 4;
-                int trc = bank_of(r, r->st->gfx_push[0], NVN_PUSH_BYTES, &bi[n]);
+                static _Thread_local bank_memo pm[NVN_STAGES];
+                int trc = bank_of_memo(r, r->st->gfx_push[0], NVN_PUSH_BYTES, &bi[n], &pm[s]);
                 if (trc != RL_OK)
                     return trc;
                 wr[n] = (VkWriteDescriptorSet){ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
