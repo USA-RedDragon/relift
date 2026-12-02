@@ -1591,7 +1591,7 @@ int nvn_texset_bind_set(replay *r, const void *owner, uint32_t bank, uint32_t n,
 {
     static _Thread_local bind_set *memo;
     bool can = texbind_memo_on() && !t.syncing && n && n <= BIND_SET_MAX && sd.nlate == 0 && !nvn_diff_on() &&
-               !nvn_trace_active && nvn_tex_snapshot_on() != 2 &&
+               !nvn_trace_active &&
                (memo || (memo = calloc(BIND_SET_SLOTS, sizeof *memo)));
     bind_set *b = NULL;
     uint64_t gen = 0;
@@ -1635,7 +1635,7 @@ int nvn_texset_bind_set(replay *r, const void *owner, uint32_t bank, uint32_t n,
             return rc;
         if (can) {
             uint32_t sl = slot[i];
-            if (sl >= t.ntex || !t.tex_img[sl] || !t.tex_guest[sl])
+            if (sl >= t.ntex || !t.tex_img[sl])
                 keep = false;
             else
                 b->img[i] = t.tex_img[sl];

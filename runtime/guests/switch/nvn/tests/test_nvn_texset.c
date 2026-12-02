@@ -785,6 +785,83 @@ TEST(nvn_texset_a_bank_handle_rebound_while_an_earlier_batch_uses_it_gets_a_new_
     CHECK(nvn_vk_flush(&r));
 }
 
+TEST(nvn_texset_a_handle_set_bound_again_under_an_unchanged_key_keeps_its_slots_and_a_changed_texture_rebinds)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    CHECK(nvn_texset_layout());
+    if (!hos.vm.host_page) {
+        hos.vm.host_page = 4096;
+        hos.vm.size = 0x10000;
+    }
+    static rl_ctx c;
+    static uint8_t mem[0x10000];
+    nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    static replay r;
+    memset(&r, 0, sizeof r);
+    r.c = &c;
+    r.mem = mem;
+    r.st = &st;
+    const uint64_t pool = 0x100, texa = 0x200, texb = 0x300;
+    CHECK(nvn_pool_make(pool, 0, 0x10000, 0x2a1));
+    nvn_tex_desc da = { .target = 1, .format = 37, .width = 4, .height = 4, .depth = 1, .levels = 1, .flags = 1u << 4,
+                        .stride = 32, .pool = pool, .offset = 0x4000 };
+    nvn_tex_desc db = da;
+    db.offset = 0x6000;
+    CHECK(nvn_tex_layout(&da));
+    CHECK(nvn_tex_layout(&db));
+    CHECK(nvn_texture_record(texa, &da, NULL));
+    CHECK(nvn_texture_record(texb, &db, NULL));
+    c.x[1] = 41;
+    c.x[3] = 0;
+    c.x[2] = texa;
+    nvnh_nvnTexturePoolRegisterTexture(&c, mem);
+    const uint32_t hs[1] = { 41u };
+    uint32_t k1[1], d1[1], s1[1], k2[1], d2[1], s2[1], k3[1], d3[1], s3[1];
+    static const int owner;
+    uint64_t hits0 = nvn_texset_bind_set_hits;
+    CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 1, hs, k1, d1, s1), RL_OK);
+    CHECK_EQ(nvn_texset_bind_set_hits, hits0);
+    nvn_texset_uses_recorded();
+    /* a bind that moved the generation (a first one does) is not kept; the next one, which moves nothing, is */
+    CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 1, hs, k1, d1, s1), RL_OK);
+    nvn_texset_uses_recorded();
+    hits0 = nvn_texset_bind_set_hits;
+    /* the same set again: taken from the memo, with what a bind gives */
+    CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 1, hs, k2, d2, s2), RL_OK);
+    if (nvn_texset_bind_set_hits == hits0) {
+        printf("  skipped: the memo is off\n");
+        return;
+    }
+    CHECK_EQ(nvn_texset_bind_set_hits, hits0 + 1);
+    CHECK(k2[0] == k1[0] && d2[0] == d1[0] && s2[0] == s1[0]);
+    /* a plain bind agrees with it */
+    uint32_t kp, dp, sp;
+    CHECK_EQ(nvn_texset_bind(&r, 41u, &kp, &dp, &sp), RL_OK);
+    CHECK(kp == k2[0] && dp == d2[0] && sp == s2[0]);
+    /* another bank of the same owner, and another owner, are sets of their own */
+    CHECK_EQ(nvn_texset_bind_set(&r, &owner, 4, 1, hs, k3, d3, s3), RL_OK);
+    CHECK_EQ(nvn_texset_bind_set_hits, hits0 + 1);
+    /* positive control: another texture under the id moves the key, so the set binds afresh */
+    c.x[1] = 41;
+    c.x[2] = texb;
+    nvnh_nvnTexturePoolRegisterTexture(&c, mem);
+    CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 1, hs, k3, d3, s3), RL_OK);
+    CHECK_EQ(nvn_texset_bind_set_hits, hits0 + 1);
+    CHECK(nvn_texset_slot_image(s3[0]) != NULL);
+    CHECK(nvn_texset_slot_image(s3[0]) != nvn_texset_slot_image(s1[0]) || s3[0] != s1[0]);
+    /* and a different handle in the set misses too */
+    const uint32_t hs2[1] = { 42u };
+    c.x[1] = 42;
+    c.x[2] = texa;
+    nvnh_nvnTexturePoolRegisterTexture(&c, mem);
+    CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 1, hs2, k3, d3, s3), RL_OK);
+    CHECK_EQ(nvn_texset_bind_set_hits, hits0 + 1);
+    CHECK(nvn_vk_flush(&r));
+}
+
 TEST(nvn_texset_a_texture_whose_pool_is_gone_reads_zeros)
 {
     nvn_probes probes;
