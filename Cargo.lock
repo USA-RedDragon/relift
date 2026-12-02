@@ -1085,6 +1085,7 @@ dependencies = [
  "relift-patch",
  "relift-proc",
  "relift-progress",
+ "relift-prompts",
  "relift-sms",
  "relift-sms-formats",
  "relift-switch",

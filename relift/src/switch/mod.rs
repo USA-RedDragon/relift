@@ -8,4 +8,5 @@ pub mod diff_ir;
 pub mod fonts;
 pub mod nacp;
 pub mod nvndriver;
+pub mod prompts;
 pub mod shaders;

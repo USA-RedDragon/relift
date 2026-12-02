@@ -1531,6 +1531,31 @@ fn fallback_fonts(
     Ok(())
 }
 
+/// Makes the button prompts the `[prompts]` table of relift.toml asks for (crate::prompts), from the game's RomFS
+/// in `import`, into `out/prompts/`; removes an old `prompts/` when the table is gone.
+fn button_prompts(
+    game: &toml::Table,
+    ports: &relift_input::PortSet,
+    import: &Path,
+    out: &Path,
+    ui: &mut Ui,
+) -> Result<(), BoxError> {
+    let Some(table) = relift_prompts::table::Table::from_manifest(game)? else {
+        let old = out.join(crate::prompts::DIR);
+        if old.is_dir() {
+            std::fs::remove_dir_all(&old)?;
+        }
+        return Ok(());
+    };
+    let fs = crate::switch::prompts::RomfsFiles::open(import, table.guest.get("switch"))?;
+    let made = crate::prompts::make(&table, ports, &fs, out)?;
+    ui.note(&Line::new().text(format!(
+        "prompts: {} files, {} glyphs drawn for other controllers",
+        made.files, made.glyphs
+    )));
+    Ok(())
+}
+
 /// Lifts and emits the project (the lifting child's whole job): the C of
 /// every module, the unlifted list and the program files.
 fn lift_and_emit(
@@ -1687,6 +1712,7 @@ fn lift_and_emit(
         fallback_fonts(settings, &import, out, ui)?;
     }
     menu_font(settings, out)?;
+    button_prompts(&game, &ports, &import, out, ui)?;
     // The programs of the console's GPU, translated when a run has told the device.
     let jobs = relift_proc::workers::jobs().max(1);
     let arch = crate::switch::shaders::arch_of(console);
