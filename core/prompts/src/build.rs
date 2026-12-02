@@ -170,23 +170,24 @@ impl std::error::Error for Error {}
 struct OwnCodes {
     /// Each one to its glyph, for the font's cmap.
     mapping: BTreeMap<u32, u16>,
-    /// Each drawing's code, by its glyph.
-    of_glyph: HashMap<u16, u32>,
+    /// Each drawing's code, by the button code it shows at and its glyph.
+    of_glyph: HashMap<(u32, u16), u32>,
     /// Each button code's code for the game's own glyph.
     own: BTreeMap<u32, u32>,
 }
 
-/// One private-use code (U+E000 to U+F8FF, three bytes in UTF-8 as the game's button codes) per drawing and per button
-/// code's own glyph, from the codes the game's font and the table leave free, given in glyph order so runs share cmap
-/// segments.
+/// One private-use code (U+E000 to U+F8FF, three bytes in UTF-8 as the game's button codes) per button code's own
+/// glyph and per drawing of each button code, from the codes the game's font and the table leave free. A drawing two
+/// button codes share (Xbox B at A's and at B's) gets a code for each, so a code in a text always tells which button
+/// it shows (`relift_prompts_code` maps it back to its slot). Given in glyph order so runs share cmap segments.
 fn private_codes(
     cmap: &BTreeMap<u32, u16>,
     codes: &BTreeMap<u32, Vec<SlotControl>>,
     plans: &[(u32, Vec<Planned>)],
 ) -> Result<OwnCodes, Error> {
-    let drawn: BTreeSet<u16> = plans
+    let drawn: BTreeSet<(u32, u16)> = plans
         .iter()
-        .flat_map(|(_, v)| v.iter().map(|p| p.2))
+        .flat_map(|(code, v)| v.iter().map(move |p| (*code, p.2)))
         .collect();
     let mut free = (0xE000u32..=0xF8FF).filter(|c| !cmap.contains_key(c) && !codes.contains_key(c));
     let available = free.clone().count();
@@ -204,10 +205,10 @@ fn private_codes(
         out.mapping.insert(c, cmap[code]);
         out.own.insert(*code, c);
     }
-    for g in drawn {
+    for (code, g) in drawn {
         let c = free.next().ok_or(Error::OutOfCodes(needed, available))?;
         out.mapping.insert(c, g);
-        out.of_glyph.insert(g, c);
+        out.of_glyph.insert((code, g), c);
     }
     Ok(out)
 }
@@ -316,7 +317,7 @@ pub fn build_font(
                     .map(|(family, inputs, gid)| Variant {
                         family,
                         inputs,
-                        code: own_codes.of_glyph[&gid],
+                        code: own_codes.of_glyph[&(code, gid)],
                         runs: vec![Run {
                             offset: at,
                             bytes: Built::delta(code, gid).to_vec(),
@@ -354,14 +355,25 @@ mod tests {
             own.mapping[&0xF8FC], 1,
             "the own code shows the game's glyph"
         );
-        assert_eq!(own.of_glyph[&7], 0xF8FD);
-        assert_eq!(own.of_glyph[&8], 0xF8FE);
+        assert_eq!(own.of_glyph[&(0xE040, 7)], 0xF8FD);
+        assert_eq!(own.of_glyph[&(0xE040, 8)], 0xF8FE);
         assert_eq!(
             own.mapping.len(),
             3,
             "a drawing shared by two variants takes one code"
         );
         assert!(own.mapping.keys().all(|c| !cmap.contains_key(c)));
+    }
+
+    #[test]
+    fn a_drawing_two_button_codes_share_gets_a_code_for_each() {
+        let plans = vec![
+            (0xE040, vec![(1, Vec::new(), 7)]),
+            (0xE041, vec![(1, Vec::new(), 7)]),
+        ];
+        let own = private_codes(&crowded(8), &BTreeMap::new(), &plans).expect("4 of 8");
+        assert_ne!(own.of_glyph[&(0xE040, 7)], own.of_glyph[&(0xE041, 7)]);
+        assert_eq!(own.mapping[&own.of_glyph[&(0xE041, 7)]], 7);
     }
 
     #[test]

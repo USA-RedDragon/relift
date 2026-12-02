@@ -469,4 +469,18 @@ fn every_drawing_takes_the_line_and_height_of_the_game_glyph() {
         }
     }
     assert!(checked > 500, "only {checked} glyphs checked");
+    // A code in a text names one button: no two slots share a variant's code.
+    let mut owner = std::collections::HashMap::new();
+    for s in &made.slots {
+        for v in &s.variants {
+            let prev = owner.insert(v.code, s.code);
+            assert!(
+                prev.is_none() || prev == Some(s.code),
+                "U+{:04X} names a drawing of U+{:04X} and of U+{:04X}",
+                v.code,
+                prev.unwrap_or(0),
+                s.code
+            );
+        }
+    }
 }
