@@ -162,3 +162,25 @@ RL_HOOK_RETURN(main, 0x623f10, RL_RET(float, speed)) {
 - A hook runs inside lifted code on the guest thread: it must not block or call into the runtime beyond `relift/mod.h`.
 
 The build finds hooks by scanning the source for `RL_HOOK(`, `RL_HOOK_ENTRY(` and `RL_HOOK_RETURN(` outside comments, strings and preprocessor lines, one hook per macro, and adds the bindings at the start of each body (on the same line, so compiler messages name the file's own lines). It refuses, naming the mod and `file:line`: a malformed hook, binding or `RL_ADDR`, an `RL_ADDR` of a module the game does not have or past a module's end, two hooks of one kind at one offset, `rl_return` outside `RL_HOOK_ENTRY`, a module the game does not have, an offset that is not an instruction of a function the analysis found (`RL_HOOK`) or not a function entry (`RL_HOOK_ENTRY`, `RL_HOOK_RETURN`), a return hook on a function with no return, and an undeclared or mistyped setting. It also refuses a mod whose patch files all name build ids no module of the game has, naming the ids it was made for and the dump's: a mod for another version of the game would otherwise build and do nothing.
+
+### Checking mods without the game
+
+A game repository holds no game data, so its checks split in two:
+
+- `relift mods check` needs only the repository and relift. It parses `relift.toml` and every bundled mod, compiles each mod's C against relift's mod headers for the game's CPU with every warning an error, checks every `relift_setting_*` read against the declared settings (and that every declared setting is read by a mod or an override), that hooks and `RL_ADDR` name pinned modules and patches name pinned build ids, and that `mods.lock` lists exactly the mods' sites for the pinned build ids. It runs on hosted CI.
+- `relift mods verify --game <dump>` needs the player's own dump. It imports it (refused when it is not the pinned game), checks each site's fingerprint in `mods.lock` against the dump, then builds, which checks that each hook lands on an instruction of a function the analysis found. `--no-build` stops after the fingerprints; `--update` writes them instead of checking them, after a mod adds, moves or removes a site.
+
+`mods.lock`, committed beside `relift.toml`, holds one fingerprint per hook and per patched range: the SHA-256 of the module's bytes from 16 bytes before the site to 16 after it, clipped to the module. It never holds the bytes, and a window of nine instructions or more cannot be recovered from its hash. A fingerprint that differs means the code the mod was written against changed, as when the game repository moves to another version of the game.
+
+```toml
+version = 1
+
+[modules]
+main = "e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348000000000000000000000000"
+
+[[site]]
+mod = "text_speed"
+kind = "hook"          # hook, entry, return or patch
+at = "main+0xafe1bc"   # a patch: main+0x10..0x14
+sha256 = "..."
+```

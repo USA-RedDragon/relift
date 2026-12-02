@@ -730,6 +730,10 @@ RL_HOOK_ENTRY(main, 0x52a3c0, RL_ARG(0, uint64_t, world), RL_FARG(0, float, step
 
 A `float` bound to a `w` register (or a `double` to an `x` register) holds the register's bits, as when a game moves a float through a general register. [Hooks](../reference/configuration.md#hooks) lists every form.
 
+### Check a mod repository in CI
+
+A game repository cannot hold the game, so its CI cannot build it. `relift mods check` runs every check that needs no game data: the manifests and settings, each mod's C compiled against the mod headers, and the site lock `mods.lock`. Run it on every push. With your own dump, `relift mods verify --game <dump>` checks the game's code at each hook and patch against the fingerprints in `mods.lock`, then builds; after adding or moving a hook, `relift mods verify --update --no-build` writes the new fingerprints, and you commit them with the mod. [Checking mods without the game](../reference/configuration.md#checking-mods-without-the-game) has the details.
+
 ### Report a stop
 
 Open an issue at [github.com/USA-RedDragon/relift/issues](https://github.com/USA-RedDragon/relift/issues) with:

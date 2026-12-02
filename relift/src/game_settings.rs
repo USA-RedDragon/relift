@@ -2394,7 +2394,7 @@ fn distance(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
-fn sources_under(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
+pub(crate) fn sources_under(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return Ok(());
     };
