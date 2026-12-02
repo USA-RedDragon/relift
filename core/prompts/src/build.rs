@@ -72,7 +72,7 @@ pub fn prompt_of(list: &[HostInput], keyboard: bool, half: i8) -> Option<Input> 
 
 /// Every single input a family's prompt can show for one control: on a pad a button control's buttons, a stick
 /// half's axes and d-pad; on the keyboard every key and the mouse.
-fn inputs_of(family: Family, moves: bool) -> Vec<Input> {
+pub fn inputs_of(family: Family, moves: bool) -> Vec<Input> {
     if family.is_pad() && moves {
         let mut v: Vec<Input> = (art::button::DPAD_UP..=art::button::DPAD_LEFT)
             .map(Input::Button)

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use read_fonts::FontRef;
 use read_fonts::types::GlyphId;
 use relift_input::{Bindings, Control, ControlKind, Port, PortSet};
-use relift_prompts::art::{Family, Input, button};
+use relift_prompts::art::{self, Family, Input, button};
 use relift_prompts::build::{self, prompt_of};
 use relift_prompts::font::{FontOutlines, NewGlyph, new_font};
 use relift_prompts::outline::Outline;
@@ -27,10 +27,13 @@ fn glyph(name: &str, outline: Outline, advance: u16) -> NewGlyph {
 fn letters() -> FontOutlines {
     let mut glyphs = Vec::new();
     let mut codes = BTreeMap::new();
-    for (i, ch) in "ABEXYLRSTWDH".chars().enumerate() {
+    for (i, ch) in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-=[]\\;'`,./"
+        .chars()
+        .enumerate()
+    {
         glyphs.push(glyph(
             &ch.to_string(),
-            Outline::rounded_rect(50.0, 0.0, 550.0, 700.0, 0.0),
+            Outline::rounded_rect(50.0, 0.0, 150.0 + 30.0 * i as f32, 700.0, 0.0),
             600,
         ));
         codes.insert(u32::from(ch), (i + 1) as u16);
@@ -208,4 +211,36 @@ fn the_overlay_of_a_made_font_reads_back() {
         slots: made.slots,
     }];
     assert_eq!(overlay::read(&overlay::write(&files)), Some(files));
+}
+
+#[test]
+fn no_two_inputs_of_one_family_draw_the_same_glyph() {
+    let letters = letters();
+    for family in Family::ALL {
+        let mut drawn: Vec<(Input, Outline)> = Vec::new();
+        for moves in [false, true] {
+            for i in build::inputs_of(family, moves) {
+                if drawn.iter().any(|d| d.0 == i) {
+                    continue;
+                }
+                if let Some(a) = art::draw(family, &[(i, None)], &letters) {
+                    if let Some(same) = drawn.iter().find(|d| d.1 == a.outline) {
+                        panic!(
+                            "{}: {:?} and {:?} draw the same glyph",
+                            family.name(),
+                            same.0,
+                            i
+                        );
+                    }
+                    drawn.push((i, a.outline));
+                }
+            }
+        }
+        assert!(
+            drawn.len() > 10,
+            "{} draws {} inputs",
+            family.name(),
+            drawn.len()
+        );
+    }
 }

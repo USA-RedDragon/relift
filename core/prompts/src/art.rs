@@ -357,7 +357,8 @@ fn arrow(way: Way, x: f32, y: f32, size: f32) -> Outline {
     Outline::polygon(&pts)
 }
 
-/// PlayStation Options (three bars), Share (an up arrow) and PS5 Create (three rays) on a pill.
+/// PlayStation Options (three bars), Share (an up arrow), PS5 Create (three rays) and a capture button (a ring) on
+/// a pill.
 fn ps_pill(kind: u8) -> Art {
     let w = 1300.0;
     let mut o = pill(w);
@@ -374,6 +375,11 @@ fn ps_pill(kind: u8) -> Art {
                 pt(w / 2.0 - 40.0, 560.0),
             ]));
         }
+        3 => cut_ring(
+            &mut o,
+            Outline::circle(w / 2.0, MID, 150.0),
+            Outline::circle(w / 2.0, MID, 90.0),
+        ),
         _ => {
             for deg in [-35.0f32, 0.0, 35.0] {
                 let ray = Outline::rounded_rect(w / 2.0 - 34.0, 470.0, w / 2.0 + 34.0, 700.0, 34.0);
@@ -387,36 +393,93 @@ fn ps_pill(kind: u8) -> Art {
     }
 }
 
-/// A stick: a disc with its label, and an arrow outside it for each way it is pushed (none: pressed).
-fn stick(letters: &FontOutlines, text: &str, ways: &[Way]) -> Option<Art> {
-    if ways.is_empty() {
-        let l = label(letters, text, 420.0, 600.0, MID, MID)?;
-        let mut o = disc_with(Some(l), 480.0);
-        cut_ring(
-            &mut o,
-            Outline::circle(MID, MID, 420.0),
-            Outline::circle(MID, MID, 380.0),
-        );
-        return Some(Art {
+/// The drawing scaled to 1000 high from y 0 and moved to start at x 0, its width as wide as that makes it.
+fn normalized(o: Outline) -> Art {
+    let Some(b) = o.bounds() else {
+        return Art {
             outline: o,
             width: H,
-        });
+        };
+    };
+    let s = H / b.height();
+    Art {
+        outline: o.map(|p| pt((p.x - b.x0) * s, (p.y - b.y0) * s)),
+        width: b.width() * s,
     }
-    let r = 300.0;
-    let l = label(letters, text, 280.0, 400.0, MID, MID)?;
-    let mut o = disc_with(Some(l), r);
+}
+
+/// The part of the ellipse (cx, cy, rx, ry) outside the circle (ccx, ccy, r), as one contour: the crescent of a
+/// thumbstick's base below its cap. The whole ellipse when the circle does not cross it.
+fn crescent(cx: f32, cy: f32, rx: f32, ry: f32, ccx: f32, ccy: f32, r: f32) -> Outline {
+    let e = |t: f32| pt(cx + rx * t.cos(), cy + ry * t.sin());
+    let out = |t: f32| {
+        let p = e(t);
+        (p.x - ccx).hypot(p.y - ccy) > r
+    };
+    let tau = std::f32::consts::TAU;
+    let n = 96;
+    let step = tau / n as f32;
+    let Some(i) = (0..n).find(|&i| out(i as f32 * step) && !out((i as f32 - 1.0) * step)) else {
+        return Outline::ellipse(cx, cy, rx, ry);
+    };
+    let edge = |mut lo: f32, mut hi: f32, lo_out: bool| {
+        for _ in 0..30 {
+            let m = (lo + hi) / 2.0;
+            if out(m) == lo_out {
+                lo = m;
+            } else {
+                hi = m;
+            }
+        }
+        (lo + hi) / 2.0
+    };
+    let t0 = edge((i as f32 - 1.0) * step, i as f32 * step, false);
+    let mut j = i;
+    while out((j + 1) as f32 * step) && j < i + n {
+        j += 1;
+    }
+    let t1 = edge(j as f32 * step, (j + 1) as f32 * step, true);
+    let mut pts = vec![e(t0)];
+    let mut t = t0 + step / 2.0;
+    while t < t1 {
+        pts.push(e(t));
+        t += step / 2.0;
+    }
+    pts.push(e(t1));
+    let ang = |p: Point| (p.y - ccy).atan2(p.x - ccx);
+    let (a0, mut a1) = (ang(e(t1)), ang(e(t0)));
+    while a1 > a0 {
+        a1 -= tau;
+    }
+    let k = 24;
+    for q in 1..k {
+        let a = a0 + (a1 - a0) * q as f32 / k as f32;
+        pts.push(pt(ccx + r * a.cos(), ccy + r * a.sin()));
+    }
+    Outline::polygon(&pts)
+}
+
+/// A thumbstick seen from the front: its cap with the label cut out over its base. Pressed: an arrow above pointing
+/// down onto the cap. Pushed: an arrow outside it for each way.
+fn stick(letters: &FontOutlines, text: &str, ways: &[Way]) -> Option<Art> {
+    let (cx, cy, r) = (MID, 560.0, 260.0);
+    let mut o = crescent(MID, 300.0, 340.0, 125.0, cx, cy, r + 45.0);
+    o.add(Outline::circle(cx, cy, r));
+    o.cut(&label(letters, text, 230.0, 380.0, cx, cy)?);
+    let a = 230.0;
+    let h = a * 0.72;
+    if ways.is_empty() {
+        o.add(arrow(Way::Down, cx, cy + r + 50.0, a));
+    }
     for &w in ways {
         o.add(match w {
-            Way::Up => arrow(w, MID, 1000.0, 230.0),
-            Way::Down => arrow(w, MID, 0.0, 230.0),
-            Way::Left => arrow(w, 0.0, MID, 230.0),
-            Way::Right => arrow(w, 1000.0, MID, 230.0),
+            Way::Up => arrow(w, cx, cy + r + 50.0 + h, a),
+            Way::Down => arrow(w, cx, 300.0 - 125.0 - 50.0 - h, a),
+            Way::Left => arrow(w, cx - r - 60.0 - h, cy, a),
+            Way::Right => arrow(w, cx + r + 60.0 + h, cy, a),
         });
     }
-    Some(Art {
-        outline: o,
-        width: H,
-    })
+    Some(normalized(o))
 }
 
 /// The d-pad: a cross outline with the arm of `way` filled; every arm filled for None.
@@ -555,11 +618,10 @@ fn keycap(letters: &FontOutlines, usage: u16, x: f32, y0: f32, h: f32) -> Option
     Some((o, w))
 }
 
-/// A mouse: the body's outline, a line between the buttons, and `filled` (0 left, 1 right, 2 the wheel) filled in;
-/// with `moving`, arrows either side for motion.
-fn mouse(filled: Option<u16>, moving: bool) -> Art {
-    let (x0, w) = (if moving { 230.0 } else { 0.0 }, 620.0);
-    let x1 = x0 + w;
+/// A mouse: the body's outline, a line between the buttons, and button `filled` (0 left, 1 right, 2 the wheel, 3 the
+/// back and 4 the forward side button) filled in; an arrow outside it for each way it is moved.
+fn mouse(filled: Option<u16>, ways: &[Way]) -> Art {
+    let (x0, x1) = (0.0, 620.0);
     let mut o = Outline::rounded_rect4(x0, 0.0, x1, 1000.0, [280.0, 280.0, 300.0, 300.0]);
     let t = 60.0;
     o.cut(&Outline::rounded_rect4(
@@ -578,6 +640,19 @@ fn mouse(filled: Option<u16>, moving: bool) -> Art {
         10.0,
     ));
     o.add(Outline::rounded_rect(x0 + t, 575.0, x1 - t, 625.0, 10.0));
+    let side = |y: f32, full: bool| {
+        let mut b = Outline::rounded_rect(x0 - 110.0, y, x0 - 25.0, y + 150.0, 30.0);
+        if !full {
+            b.cut(&Outline::rounded_rect(
+                x0 - 85.0,
+                y + 25.0,
+                x0 - 50.0,
+                y + 125.0,
+                10.0,
+            ));
+        }
+        b
+    };
     match filled {
         Some(0) => {
             o.add(Outline::rounded_rect4(
@@ -597,7 +672,7 @@ fn mouse(filled: Option<u16>, moving: bool) -> Art {
                 [0.0, 0.0, 240.0, 0.0],
             ));
         }
-        Some(_) => {
+        Some(2) => {
             o.add(Outline::rounded_rect(
                 cx - 55.0,
                 690.0,
@@ -606,28 +681,29 @@ fn mouse(filled: Option<u16>, moving: bool) -> Art {
                 55.0,
             ));
         }
+        Some(m) => {
+            o.add(side(300.0, m == 3));
+            o.add(side(480.0, m == 4));
+        }
         None => {}
     }
-    if moving {
-        o.add(arrow(Way::Left, 0.0, MID, 200.0));
-        o.add(arrow(Way::Right, x1 + 230.0, MID, 200.0));
-    }
-    Art {
-        outline: o,
-        width: if moving { x1 + 230.0 } else { x1 },
-    }
-}
-
-/// Keys laid out as on a keyboard by the way each moves: up on top, left, down and right below.
-fn key_cluster(letters: &FontOutlines, keys: &[(u16, Option<Way>)]) -> Option<Art> {
-    if let [(k, _)] = keys {
-        let (o, w) = keycap(letters, *k, 0.0, 60.0, 880.0)?;
-        return Some(Art {
-            outline: o,
-            width: w,
+    let (a, h) = (200.0, 144.0);
+    for &w in ways {
+        o.add(match w {
+            Way::Left => arrow(w, x0 - 50.0 - h, MID, a),
+            Way::Right => arrow(w, x1 + 50.0 + h, MID, a),
+            Way::Up => arrow(w, cx, 1000.0 + 50.0 + h, a),
+            Way::Down => arrow(w, cx, -50.0 - h, a),
         });
     }
-    let h = 470.0;
+    normalized(o)
+}
+
+/// Keys laid out as on a keyboard by the way each moves (up on top; left, down and right below; a pair that moves
+/// one axis side by side), each with an arrow outside it for its way (an arrow key is its own), so keys that move
+/// something read as one control and not as a sequence.
+fn key_cluster(letters: &FontOutlines, keys: &[(u16, Option<Way>)]) -> Option<Art> {
+    let h = if keys.len() == 1 { 880.0 } else { 470.0 };
     let pitch = h + 30.0;
     let slot = |w: Option<Way>| match w {
         Some(Way::Up) => (1.0, 1.0),
@@ -636,27 +712,38 @@ fn key_cluster(letters: &FontOutlines, keys: &[(u16, Option<Way>)]) -> Option<Ar
         Some(Way::Right) => (2.0, 0.0),
         None => (1.0, 0.0),
     };
-    let vertical = keys
-        .iter()
-        .any(|(_, w)| matches!(w, Some(Way::Up) | Some(Way::Down)));
+    let ways: Vec<Way> = keys.iter().filter_map(|k| k.1).collect();
+    let vertical = ways.iter().any(|w| matches!(w, Way::Up | Way::Down));
+    let horizontal = ways.iter().any(|w| matches!(w, Way::Left | Way::Right));
+    let row_keys = !(vertical && horizontal) || keys.iter().any(|(_, w)| w.is_none());
+    let column = row_keys && vertical && !horizontal;
     let mut o = Outline::new();
-    let mut right = 0.0f32;
-    let row_keys = !vertical || keys.iter().any(|(_, w)| w.is_none());
+    let mut at = 0.0f32;
+    let (a, ah) = (h * 0.5, h * 0.5 * 0.72);
     for (i, &(k, way)) in keys.iter().enumerate() {
-        let (col, row) = if row_keys { (i as f32, 0.5) } else { slot(way) };
-        let x = if row_keys {
-            right + if i > 0 { 30.0 } else { 0.0 }
+        let (x, y) = if column {
+            let up = way == Some(Way::Up);
+            (0.0, if up { pitch } else { 0.0 })
+        } else if row_keys {
+            (at + if i > 0 { 30.0 } else { 0.0 }, 0.0)
         } else {
-            col * pitch
+            let (c, r) = slot(way);
+            (c * pitch, r * pitch)
         };
-        let (cap, w) = keycap(letters, k, x, row * pitch + 15.0, h)?;
-        right = right.max(x + w);
+        let (cap, w) = keycap(letters, k, x, y, h)?;
+        at = x + w;
         o.add(cap);
+        let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+        if let Some(way) = way.filter(|_| key_way(k).is_none()) {
+            o.add(match way {
+                Way::Up => arrow(way, cx, y + h + 25.0 + ah, a),
+                Way::Down => arrow(way, cx, y - 25.0 - ah, a),
+                Way::Left => arrow(way, x - 25.0 - ah, cy, a),
+                Way::Right => arrow(way, x + w + 25.0 + ah, cy, a),
+            });
+        }
     }
-    Some(Art {
-        outline: o,
-        width: right,
-    })
+    Some(normalized(o))
 }
 
 fn stick_way(axis: u16, half: i8) -> Vec<Way> {
@@ -738,7 +825,7 @@ fn pad_button(family: Family, letters: &FontOutlines, b: u16) -> Option<Art> {
                 width: H,
             })
         }
-        MISC => Some(ps_pill(1)),
+        MISC => Some(ps_pill(3)),
         _ => None,
     }
 }
@@ -790,7 +877,21 @@ pub fn draw(
         return None;
     }
     if inputs.iter().any(|(i, _)| matches!(i, Input::Look(_))) {
-        return Some(mouse(None, true));
+        let mut ways = Vec::new();
+        for &(i, w) in inputs {
+            let these = match (i, w) {
+                (_, Some(w)) => vec![w],
+                (Input::Look(0), None) => vec![Way::Left, Way::Right],
+                (Input::Look(_), None) => vec![Way::Up, Way::Down],
+                _ => Vec::new(),
+            };
+            for x in these {
+                if !ways.contains(&x) {
+                    ways.push(x);
+                }
+            }
+        }
+        return Some(mouse(None, &ways));
     }
     if inputs.iter().all(|(i, _)| matches!(i, Input::Key(_))) {
         let keys: Vec<(u16, Option<Way>)> = inputs
@@ -810,7 +911,7 @@ pub fn draw(
                 let ways = way.map_or_else(|| stick_way(a, h), |w| vec![w]);
                 stick(letters, stick_name(family, a), &ways)
             }
-            Input::Mouse(m) => Some(mouse(Some(m.min(2)), false)),
+            Input::Mouse(m) => Some(mouse(Some(m), way.as_slice())),
             _ => None,
         };
     }
