@@ -1489,6 +1489,52 @@ TEST(nvn_mirror_readback_landing_leaves_a_clean_page_clean)
 }
 
 /**
+ * A readback whose changed pieces lie far apart lands both, and only them: the pages between (more than a window's
+ * gap of unchanged ones) keep the guest's bytes, a CPU write there is not lost, and the pages stay clean. The positive
+ * control: with the destination equal to the device's bytes but for the two ends, a copy of the whole span changes
+ * exactly those.
+ */
+TEST(nvn_mirror_readback_lands_changed_pieces_far_apart_and_leaves_the_pages_between)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up) {
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + 16 * hp - 1) / (16 * hp) * (16 * hp), pool = heap + 0x100;
+    uint8_t *m = t_mem();
+    uint32_t span = 20, wpp = (uint32_t)(hp / 4), n = span * wpp;
+    for (uint32_t i = 0; i < n; i++)
+        rl_st32(m, at + 4ull * i, 1000 + i);
+    CHECK(nvn_pool_make(pool, at, 64 * hp, 0));
+    uint64_t gpu = nvn_pool_gpu(pool), dst = at + 24 * hp;
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    /* the span reaches the destination whole: the device and the guest agree there after the readback */
+    CHECK(run_copy(&r, gpu, gpu + 24 * hp, n));
+    for (uint32_t i = 0; i < n; i += 97)
+        CHECK_EQ(rl_ld32(m, dst + 4ull * i), 1001u + i);
+    /* the CPU changes the first and last page of the source; the device's copy then differs from the guest's there */
+    rl_st32(m, at + 8, 0xAAAA0001u);
+    rl_st32(m, at + (span - 1) * hp + 8, 0xAAAA0002u);
+    CHECK(run_copy(&r, gpu, gpu + 24 * hp, n));
+    CHECK_EQ(rl_ld32(m, dst + 8), 0xAAAA0002u);
+    CHECK_EQ(rl_ld32(m, dst + (span - 1) * hp + 8), 0xAAAA0003u);
+    for (uint32_t pg = 1; pg + 1 < span; pg++) {
+        CHECK_EQ(rl_ld32(m, dst + pg * hp + 16), 1001u + pg * wpp + 4);
+        CHECK(!nvn_track_page_dirty(dst + pg * hp));
+    }
+    rl_settings_set("nvn.memory", "auto");
+}
+
+/**
  * The memory check counts a binding at GPU address 0 of a nonzero size as a null bind, and one at an address no live
  * pool holds as an unmapped bind, while pools are mirrored; a binding inside a mirror, or of size 0, is not counted.
  * Set to stop, it asks the caller to stop and names the binding, and the next sync fails with that text.
