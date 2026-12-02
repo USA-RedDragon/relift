@@ -475,8 +475,9 @@ TEST(nvn_marks_a_thread_stack_in_a_large_block_is_known_from_its_top)
 }
 
 /**
- * When a thread's stack pointer goes below the stack known for it, in the same block, the known stack grows down past
- * it before any store through it, and tracked pages near the new part move to write faults.
+ * When a thread's stack pointer goes just below the stack known for it, the known stack grows down past it; when it
+ * goes far away in the same block (a stack the program made itself), memory around it becomes a stack, not the whole
+ * block. Either way before any store through it, and tracked pages near the new stack move to write faults.
  */
 TEST(nvn_marks_a_stack_pointer_below_the_known_stack_grows_it_first)
 {
@@ -497,10 +498,19 @@ TEST(nvn_marks_a_stack_pointer_below_the_known_stack_grows_it_first)
     uint64_t s0 = nvn_track_stack_pages();
     CHECK_EQ(rl_sp_set(c, top - 0x8000), top - 0x8000);
     CHECK_EQ(nvn_track_stack_pages(), s0);
+    CHECK_EQ(rl_sp_set(c, top - 0x18000), top - 0x18000);
+    CHECK(c->stack_lo <= top - 0x18000 && c->stack_lo >= top - 0x40000 && c->stack_hi == top);
+    CHECK_EQ(nvn_track_stack_pages(), s0);
     CHECK_EQ(rl_sp_set(c, at + 8 * hp), at + 8 * hp);
     CHECK(nvn_track_stack_pages() - s0 >= 8u);
-    CHECK(c->stack_lo <= at + 8 * hp && c->stack_hi == top);
-    CHECK(c->stack_lo >= at - 0x400000);
+    CHECK(c->stack_lo <= at + 8 * hp && c->stack_hi >= at + 8 * hp);
+    CHECK(c->stack_hi - c->stack_lo <= 0x22000u);
+    /* back on the thread's own stack: known, nothing asked of the hook */
+    uint64_t s1 = nvn_track_stack_pages();
+    CHECK_EQ(rl_sp_set(c, top - 0x100), top - 0x100);
+    CHECK_EQ(nvn_track_stack_pages(), s1);
+    CHECK_EQ(c->stack_hi, top);
+    CHECK_EQ(rl_sp_set(c, at + 8 * hp), at + 8 * hp);
     CHECK(collect_pages() >= 8u);
     uint64_t f0 = marks_faults();
     CHECK(unmarked_write(at + 4 * hp + 16, 6));
@@ -533,7 +543,7 @@ TEST(nvn_marks_a_stack_pointer_moved_into_tracked_pages_moves_them_to_faults)
     uint64_t s0 = nvn_track_stack_pages(), lo0 = c->stack_lo, hi0 = c->stack_hi;
     CHECK_EQ(rl_sp_set(c, at + 8 * hp), at + 8 * hp);
     CHECK(nvn_track_stack_pages() - s0 >= 8u);
-    CHECK(c->stack_lo <= at && c->stack_hi >= at + 8 * hp);
+    CHECK(c->stack_lo <= at + 8 * hp && c->stack_hi >= at + 8 * hp);
     CHECK(collect_pages() >= 8u);
     uint64_t f0 = marks_faults();
     CHECK(unmarked_write(at + 4 * hp + 16, 6));

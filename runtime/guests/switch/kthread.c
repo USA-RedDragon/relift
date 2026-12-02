@@ -189,10 +189,50 @@ static struct {
     uint32_t n;
 } g_left;
 
+/** @brief Half the window of memory known as a stack around a stack pointer that left every known stack (sp_left). */
+#define STACK_WINDOW 0x10000u
+
+/** @brief Adds [lo, hi) to g_left, merged with what it overlaps or touches; when full, with its nearest. Lock held. */
+static void left_add(uint64_t *lo, uint64_t *hi)
+{
+    for (uint32_t i = 0; i < g_left.n;) {
+        if (g_left.lo[i] <= *hi && *lo <= g_left.hi[i]) {
+            *lo = g_left.lo[i] < *lo ? g_left.lo[i] : *lo;
+            *hi = g_left.hi[i] > *hi ? g_left.hi[i] : *hi;
+            g_left.n--;
+            g_left.lo[i] = g_left.lo[g_left.n];
+            g_left.hi[i] = g_left.hi[g_left.n];
+            i = 0;
+            continue;
+        }
+        i++;
+    }
+    if (g_left.n == LEFT_SPANS) {
+        /* the nearest span takes the new one and the memory between: a larger stack, never a smaller one */
+        uint32_t k = 0;
+        uint64_t best = UINT64_MAX;
+        for (uint32_t i = 0; i < g_left.n; i++) {
+            uint64_t gap = g_left.lo[i] > *hi ? g_left.lo[i] - *hi : *lo - g_left.hi[i];
+            if (gap < best)
+                best = gap, k = i;
+        }
+        *lo = g_left.lo[k] < *lo ? g_left.lo[k] : *lo;
+        *hi = g_left.hi[k] > *hi ? g_left.hi[k] : *hi;
+        g_left.n--;
+        g_left.lo[k] = g_left.lo[g_left.n];
+        g_left.hi[k] = g_left.hi[g_left.n];
+    }
+    g_left.lo[g_left.n] = *lo;
+    g_left.hi[g_left.n] = *hi;
+    g_left.n++;
+}
+
 /**
- * @brief rl_sp_left's hook: lifted code set the stack pointer to sp, outside what c's thread had as its stack. The
- * memory block sp is in becomes a stack for hos_stack_spans and hos_stack_notify's hook, before any store through the
- * new stack pointer, and c's ends are that block. A stack pointer in unmapped memory keeps asking.
+ * @brief rl_sp_left's hook: lifted code set the stack pointer to sp, outside what c's thread had as its stack. Memory
+ * around sp becomes a stack for hos_stack_spans and hos_stack_notify's hook, before any store through the new stack
+ * pointer, and c's ends are that memory: just below the thread's own stack, that stack grows down past sp, at least
+ * doubling; inside a stack already known, that one; elsewhere (a stack the program made itself) STACK_WINDOW either
+ * side of sp within its memory block. A later set outside asks again. A stack pointer in unmapped memory keeps asking.
  */
 static void sp_left(rl_ctx *c, uint64_t sp)
 {
@@ -202,16 +242,15 @@ static void sp_left(rl_ctx *c, uint64_t sp)
         hos_unlock();
         return;
     }
-    /* Lower in the block of the thread's own stack: the known stack grows down past sp, at least doubling. */
+    uint64_t end = b.addr + b.size, page = (sp ? sp - 1 : 0) & ~(uint64_t)0xfff;
     hos_thread *self = hos_current();
     uint64_t tl = 0, th = 0;
     if (self && self->stack_top)
         thread_stack(self, &tl, &th);
-    if (th > tl && sp < tl && sp > b.addr && rl_vm_query(&hos.vm, th - 1).addr == b.addr) {
-        uint64_t grow = th - tl, want = (sp - 1) & ~(uint64_t)0xfff;
-        uint64_t lo = want > b.addr + grow && want - grow > b.addr ? want - grow : b.addr;
+    void (*hook)(uint64_t, uint64_t) = __atomic_load_n(&g_stack_hook, __ATOMIC_ACQUIRE);
+    if (th > tl && sp < tl && tl - page <= th - tl && rl_vm_query(&hos.vm, th - 1).addr == b.addr) {
+        uint64_t grow = th - tl, lo = page > b.addr + grow ? page - grow : b.addr;
         self->stack_lo = lo;
-        void (*hook)(uint64_t, uint64_t) = __atomic_load_n(&g_stack_hook, __ATOMIC_ACQUIRE);
         hos_unlock();
         if (hook)
             hook(lo, tl);
@@ -219,27 +258,29 @@ static void sp_left(rl_ctx *c, uint64_t sp)
         c->stack_hi = th;
         return;
     }
-    uint64_t lo = b.addr, hi = b.addr + b.size;
-    bool seen = false;
-    for (uint32_t i = 0; i < g_left.n && !seen; i++)
-        seen = g_left.lo[i] == lo && g_left.hi[i] == hi;
-    for (hos_thread *t = hos.threads; t && !seen; t = t->next_all) {
+    uint64_t lo = 0, hi = 0;
+    for (hos_thread *t = hos.threads; t && hi <= lo; t = t->next_all) {
         uint64_t sl, sh;
         thread_stack(t, &sl, &sh);
-        seen = sh > sl && lo >= sl && hi <= sh;
+        if (sh > sl && sp >= sl && sp <= sh)
+            lo = sl, hi = sh;
     }
-    if (!seen && hos.lay.stack_end > hos.lay.stack_start)
-        seen = lo >= hos.lay.stack_start && hi <= hos.lay.stack_end;
-    if (!seen && g_left.n == LEFT_SPANS)
-        rl_guest_fatal(c, "kernel", "more than %u stacks no thread was made with", LEFT_SPANS);
-    if (!seen && g_left.n < LEFT_SPANS) {
-        g_left.lo[g_left.n] = lo;
-        g_left.hi[g_left.n] = hi;
-        g_left.n++;
+    for (uint32_t i = 0; i < g_left.n && hi <= lo; i++)
+        if (sp >= g_left.lo[i] && sp <= g_left.hi[i])
+            lo = g_left.lo[i], hi = g_left.hi[i];
+    if (hi <= lo && hos.lay.stack_end > hos.lay.stack_start && sp >= hos.lay.stack_start && sp <= hos.lay.stack_end)
+        lo = hos.lay.stack_start, hi = hos.lay.stack_end;
+    if (hi > lo) {
+        hos_unlock();
+        c->stack_lo = lo;
+        c->stack_hi = hi;
+        return;
     }
-    void (*hook)(uint64_t, uint64_t) = __atomic_load_n(&g_stack_hook, __ATOMIC_ACQUIRE);
+    lo = page > b.addr + STACK_WINDOW ? page - STACK_WINDOW : b.addr;
+    hi = page + STACK_WINDOW + 0x1000 < end ? page + STACK_WINDOW + 0x1000 : end;
+    left_add(&lo, &hi);
     hos_unlock();
-    if (!seen && hook)
+    if (hook)
         hook(lo, hi);
     c->stack_lo = lo;
     c->stack_hi = hi;
