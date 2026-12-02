@@ -32,7 +32,11 @@ fn switch_has_eight_players_and_touch() {
     );
     let p = s.port("p3").unwrap();
     assert_eq!(p.kind, "Switch Pro Controller");
-    assert_eq!(p.controls.len(), 20);
+    assert_eq!(p.controls.len(), 21);
+    assert_eq!(
+        Bindings::defaults(&s).get("p1", "home").unwrap()[1].to_string(),
+        "key:f1"
+    );
     assert_eq!(
         Bindings::defaults(&s).get("p8", "a").unwrap()[0].to_string(),
         "gamepad:east"
@@ -81,9 +85,9 @@ fn joy_con_layouts_are_subsets() {
     let pair = switch_player(1, SwitchLayout::JoyConPair);
     let left = switch_player(1, SwitchLayout::JoyConLeft);
     let right = switch_player(2, SwitchLayout::JoyConRight);
-    assert_eq!(pair.controls.len(), 20);
+    assert_eq!(pair.controls.len(), 21);
     assert_eq!(left.controls.len(), 10);
-    assert_eq!(right.controls.len(), 10);
+    assert_eq!(right.controls.len(), 11);
     assert!(left.control("dpad_up").is_some() && left.control("a").is_none());
     assert!(right.control("a").is_some() && right.control("dpad_up").is_none());
     assert_eq!(right.id, "p2");

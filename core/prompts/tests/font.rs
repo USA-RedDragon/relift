@@ -244,3 +244,133 @@ fn no_two_inputs_of_one_family_draw_the_same_glyph() {
         );
     }
 }
+
+/// A game font with button glyphs of the shapes and boxes a game's button font has: round face buttons, wide
+/// shoulder buttons, tall sticks, a d-pad, at their own heights and baselines.
+fn shaped_game_font() -> (
+    Vec<u8>,
+    BTreeMap<u32, Vec<relift_prompts::table::SlotControl>>,
+) {
+    let boxes: [(u32, &str, [f32; 4], u16); 9] = [
+        (0xE040, "a", [38.0, 19.0, 602.0, 583.0], 640),
+        (0xE044, "l", [65.0, 56.0, 675.0, 543.0], 720),
+        (0xE046, "zl", [74.0, 37.0, 654.0, 591.0], 720),
+        (0xE04B, "plus", [56.0, 56.0, 544.0, 544.0], 600),
+        (0xE04A, "home", [65.0, 5.0, 655.0, 595.0], 720),
+        (0xE056, "lstick", [23.0, -20.0, 676.0, 695.0], 700),
+        (0xE060, "dpad_up", [73.0, 13.0, 647.0, 616.0], 720),
+        (
+            0xE054,
+            "lstick_x- lstick_x+",
+            [103.0, -3.0, 846.0, 619.0],
+            860,
+        ),
+        (
+            0xE05E,
+            "lstick_y+ lstick_x- lstick_y- lstick_x+",
+            [22.0, 19.0, 677.0, 619.0],
+            700,
+        ),
+    ];
+    let mut glyphs = Vec::new();
+    let mut codes = BTreeMap::new();
+    let mut toml = String::from("[[prompts.font]]\nfile = \"f\"\n[prompts.font.codes]\n");
+    for (i, (code, controls, b, adv)) in boxes.iter().enumerate() {
+        glyphs.push(glyph(
+            &format!("g{i}"),
+            Outline::rounded_rect(b[0], b[1], b[2], b[3], 0.0),
+            *adv,
+        ));
+        codes.insert(*code, (i + 1) as u16);
+        toml.push_str(&format!("{code:04X} = \"{controls}\"\n"));
+    }
+    let doc: toml::Table = toml::from_str(&toml).expect("toml");
+    let table = Table::from_manifest(&doc).expect("table").expect("some");
+    (
+        new_font(1000, 800, -200, &glyphs, &codes).expect("font"),
+        table.fonts[0].codes.clone(),
+    )
+}
+
+fn pad_ports() -> PortSet {
+    let b = |id: &str, bind: &str| Control::new(id, ControlKind::Button).bound(bind);
+    PortSet::native(vec![Port::new(
+        "p1",
+        "pad",
+        vec![
+            b("a", "gamepad:east,key:e"),
+            b("l", "gamepad:left_shoulder,key:left_shift"),
+            b("zl", "gamepad:left_trigger,key:space"),
+            b("plus", "gamepad:start,key:enter"),
+            b("home", "gamepad:guide,key:f1"),
+            b("lstick", "gamepad:left_stick,key:right_ctrl"),
+            b("dpad_up", "gamepad:dpad_up,key:up"),
+            Control::new("lstick_x", ControlKind::Axis).bound("gamepad:left_x,key:d+,key:a-"),
+            Control::new("lstick_y", ControlKind::Axis).bound("gamepad:left_y,key:w+,key:s-"),
+        ],
+    )])
+    .expect("ports")
+}
+
+/// Every drawing takes the ink line of the game glyph it replaces and stays inside its advance; each family's own
+/// prompt (the default bindings) takes its height exactly, and an input bound anew whose drawing is wider than the
+/// glyph's advance (a shoulder button bound to a stick press) may come out a little lower.
+#[test]
+fn every_drawing_takes_the_line_and_height_of_the_game_glyph() {
+    let (source, codes) = shaped_game_font();
+    let made = build::build_font(
+        &source,
+        &codes,
+        &letters(),
+        &Bindings::defaults(&pad_ports()),
+        &[
+            Family::Keyboard,
+            Family::Xbox,
+            Family::PlayStation4,
+            Family::PlayStation5,
+            Family::Switch,
+            Family::Steam,
+        ],
+    )
+    .expect("build");
+    let game = FontOutlines::read(&source).expect("read");
+    let font = FontOutlines::read(&made.font.bytes).expect("read made");
+    let mut checked = 0;
+    for (slot, (&code, _)) in made.slots.iter().zip(codes.iter()) {
+        let want = game
+            .glyph_of(code)
+            .expect("game glyph")
+            .1
+            .ink_bounds()
+            .expect("ink");
+        for v in &slot.variants {
+            let gid = u16::from_be_bytes([v.runs[0].bytes[0], v.runs[0].bytes[1]])
+                .wrapping_add(code as u16);
+            let (_, outline, adv) = &font.glyphs[usize::from(gid)];
+            let got = outline.ink_bounds().expect("ink");
+            let hr = got.height() / want.height();
+            let what = format!(
+                "U+{code:04X} family {} inputs {:?}: ink {:?} in the game's {:?}",
+                v.family, v.inputs, got, want
+            );
+            let least = if v.inputs.is_empty() { 0.98 } else { 0.85 };
+            assert!(
+                (least..=1.01).contains(&hr),
+                "{what}: not the game glyph's height ({hr:.3})"
+            );
+            let dy = (got.y0 + got.y1 - want.y0 - want.y1) / 2.0;
+            assert!(dy.abs() < 4.0, "{what}: off the game glyph's line");
+            assert!(
+                got.x0 >= -1.0 && got.x1 <= *adv + 1.0,
+                "{what}: wider than the advance {adv}"
+            );
+            assert_eq!(
+                *adv,
+                game.glyph_of(code).expect("game").2,
+                "{what}: advance"
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked > 500, "only {checked} glyphs checked");
+}
