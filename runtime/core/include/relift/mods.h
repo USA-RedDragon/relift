@@ -122,6 +122,20 @@ RL_RUNTIME_API uint32_t rl_mods_frame(void);
  * so it reaches the log file, stderr and a diagnostic snapshot. For a mod's trace and debug output (what a tool did,
  * what the game answered); a mod that logs every frame should do it only while one of its settings asks. Any thread.
  */
+/** @brief Maps size bytes (a whole number of the guest's pages) of fresh readable and writable guest memory and returns
+ * their guest address, 0 when none is left. The guest layer sets it (rl_mods_set_memory); it backs relift_guest_memory. */
+typedef uint64_t rl_mod_memory_fn(uint64_t size);
+
+/** @brief Sets where relift_guest_memory takes its memory from (the guest layer, at start). NULL: none. */
+RL_RUNTIME_API void rl_mods_set_memory(rl_mod_memory_fn *fn);
+
+/**
+ * @brief size bytes of zeroed guest memory, 16-byte aligned, that live until the program ends: for data a mod hands the
+ * game that must outlive the hook (strings an event reads later, a request block). Its guest address, 0 when the guest
+ * layer has none to give. Never freed: take it once (a static) and reuse it. Any thread.
+ */
+RL_RUNTIME_API uint64_t relift_guest_memory(uint64_t size);
+
 RL_RUNTIME_API void relift_log(const char *fmt, ...)
 #if defined(__GNUC__) || defined(__clang__)
     __attribute__((format(printf, 1, 2)))

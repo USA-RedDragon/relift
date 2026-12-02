@@ -211,3 +211,33 @@ TEST(mods_log_a_line_under_the_mod_tag)
     CHECK(n > 0);
     CHECK(strstr(text, "mod] teleport to Market_Child: 1") != NULL);
 }
+
+static uint64_t g_mapped[4];
+static uint32_t g_nmapped;
+
+static uint64_t fake_memory(uint64_t size)
+{
+    if (g_nmapped >= 4)
+        return 0;
+    uint64_t at = 0x100000000ull + g_nmapped * 0x1000000ull;
+    g_mapped[g_nmapped++] = size;
+    return at;
+}
+
+TEST(mods_guest_memory_comes_in_chunks_from_the_guest_layer)
+{
+    rl_mods_set_memory(NULL);
+    CHECK_EQ(relift_guest_memory(16), 0u);
+    g_nmapped = 0;
+    rl_mods_set_memory(fake_memory);
+    uint64_t a = relift_guest_memory(5), b = relift_guest_memory(512);
+    CHECK_EQ(a, 0x100000000ull);
+    CHECK_EQ(b, a + 16);
+    CHECK_EQ(g_nmapped, 1u);
+    CHECK_EQ(g_mapped[0], 0x10000u);
+    uint64_t big = relift_guest_memory(0x30000);
+    CHECK_EQ(big, 0x101000000ull);
+    CHECK_EQ(g_mapped[1], 0x30000u);
+    CHECK_EQ(relift_guest_memory(0), 0u);
+    rl_mods_set_memory(NULL);
+}

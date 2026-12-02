@@ -236,3 +236,40 @@ void relift_log(const char *fmt, ...)
     rl_vlog(RL_LOG_INFO, "mod", fmt, ap);
     va_end(ap);
 }
+
+static struct {
+    pthread_mutex_t lock;
+    rl_mod_memory_fn *fn;
+    uint64_t at, left;
+} g_memory = { .lock = PTHREAD_MUTEX_INITIALIZER };
+
+void rl_mods_set_memory(rl_mod_memory_fn *fn)
+{
+    pthread_mutex_lock(&g_memory.lock);
+    g_memory.fn = fn;
+    g_memory.at = g_memory.left = 0;
+    pthread_mutex_unlock(&g_memory.lock);
+}
+
+uint64_t relift_guest_memory(uint64_t size)
+{
+    const uint64_t chunk = 0x10000;
+    size = (size + 15) & ~(uint64_t)15;
+    if (!size || size > (UINT64_C(1) << 32))
+        return 0;
+    pthread_mutex_lock(&g_memory.lock);
+    if (size > g_memory.left && g_memory.fn) {
+        uint64_t want = size > chunk ? (size + chunk - 1) & ~(chunk - 1) : chunk;
+        uint64_t a = g_memory.fn(want);
+        if (a)
+            g_memory.at = a, g_memory.left = want;
+    }
+    uint64_t got = 0;
+    if (size <= g_memory.left) {
+        got = g_memory.at;
+        g_memory.at += size;
+        g_memory.left -= size;
+    }
+    pthread_mutex_unlock(&g_memory.lock);
+    return got;
+}

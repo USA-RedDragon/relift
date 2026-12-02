@@ -463,6 +463,15 @@ static void write_mod(void *user, uint64_t addr, const uint8_t *bytes, uint32_t 
     rl_vm_kernel_write(&hos.vm, addr, bytes, size);
 }
 
+/** @brief Guest memory for mods (relift_guest_memory): reserved pages above the program's regions, mapped read and write. */
+static uint64_t mod_memory(uint64_t size)
+{
+    uint64_t at = 0;
+    if (rl_hos_reserve(size, HOS_PAGE, &at) != KR_SUCCESS || rl_hos_reserved_set(at, size, RL_VM_RW, RL_VM_FRESH) != 0)
+        return 0;
+    return at;
+}
+
 static void read_mod(void *user, uint64_t addr, uint8_t *bytes, uint32_t size)
 {
     (void)user;
@@ -563,6 +572,7 @@ static int run_program(void *arg)
     }
     if (p->mods && rl_mods_attach(p->mods, read_mod, write_mod, NULL) != 0)
         return 1;
+    rl_mods_set_memory(mod_memory);
     c = rl_hos_attach_thread(p->main_prio, p->main_core);
     if (!c) {
         rl_log(RL_LOG_ERROR, "loader", "cannot attach the main thread");
