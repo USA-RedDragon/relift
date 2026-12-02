@@ -197,6 +197,19 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-prompts",
+        why: "button prompts for any guest: Kenney's glyphs and relift's own per controller family, the [prompts] table, the font writer and the overlay a run picks from; knows no guest",
+        normal: &[
+            "read-fonts",
+            "relift-input",
+            "skrifa",
+            "toml",
+            "write-fonts",
+        ],
+        dev: &["relift-cache"],
+        build: NONE,
+    },
+    Charter {
         member: "relift-manifest",
         why: "relift.toml types; the guest owns its own section",
         normal: &["relift-guest"],
@@ -724,6 +737,7 @@ const CHARTERS: &[Charter] = &[
             "relift-patch",
             "relift-proc",
             "relift-progress",
+            "relift-prompts",
             "relift-sms",
             "relift-sms-formats",
             "relift-switch",
