@@ -1065,10 +1065,26 @@ static int report_at(uint32_t sl, uint64_t at, int *i)
     return 0;
 }
 
+/**
+ * @brief Opens a batch to record into when none is: a conditional render is checked before its draw opens one, and
+ * right after a flush the command buffer is the one just submitted. Logs the first time it was needed.
+ */
+static bool cond_recording(void)
+{
+    if (nvn_vk_recording())
+        return true;
+    static bool said;
+    if (!said) {
+        said = true;
+        rl_log(RL_LOG_INFO, "nvn", "a conditional render's device check opened a batch (none was being recorded)");
+    }
+    return nvn_vk_begin(NULL);
+}
+
 bool nvn_counters_cond_gpu(uint64_t at, uint64_t other, bool equal, VkBuffer *buf, uint64_t *off)
 {
     nvn_counters_cond_why = 1;
-    if (hos_fixed() || !cond_ready())
+    if (hos_fixed() || !cond_ready() || !cond_recording())
         return false;
     pthread_mutex_lock(&rq.mu);
     /* The newest report over the address: in the batch recorded, else in the newest batch still in flight whose
@@ -1132,7 +1148,8 @@ bool nvn_counters_cond_mem(uint64_t at, bool equal, VkBuffer *buf, uint64_t *off
 {
     void *pool;
     uint64_t poff;
-    if (hos_fixed() || !cond_ready() || !nvn_guest_buffer(at, 32, &pool, &poff) || nvn_mirror_buffer(pool))
+    if (hos_fixed() || !cond_ready() || !nvn_guest_buffer(at, 32, &pool, &poff) || nvn_mirror_buffer(pool) ||
+        !cond_recording())
         return false;
     uint32_t e = cond_entry();
     if (e == UINT32_MAX)
@@ -1193,6 +1210,22 @@ int nvn_counters_cond_mem_check(uint8_t *mem, uint64_t at)
             else if (nvn_counters_cond_word(off) != 0)
                 rc = 5;
         }
+    }
+    /* Right after a flush no batch is recorded: the check opens one, never recording into the batch just submitted. */
+    if (!rc) {
+        nvn_st64(mem, at, 9);
+        nvn_st64(mem, at + 16, 9);
+        nvn_wrote(mem, at, 32);
+        VkBuffer buf;
+        uint64_t off = 0;
+        if (!nvn_vk_begin(&r) || !nvn_vk_flush(&r) || nvn_vk_recording())
+            rc = 6;
+        else if (!nvn_counters_cond_mem(at, true, &buf, &off) || !nvn_vk_recording())
+            rc = 7;
+        else if (!nvn_vk_flush(&r))
+            rc = 8;
+        else if (nvn_counters_cond_word(off) != 1)
+            rc = 9;
     }
     nvn_vk_settle();
     nvn_unlock();
