@@ -100,6 +100,8 @@ static struct {
     bool pointed;
     int64_t wheel_ns;
     bool wheel_read;
+    /** @brief The input script points (rl_mouse_script_point): the host's pointer is not used. */
+    bool scripted;
 } g = { .lock = PTHREAD_MUTEX_INITIALIZER };
 
 void rl_mouse_declare(void) { rl_settings_declare(g_defs, sizeof g_defs / sizeof g_defs[0]); }
@@ -192,12 +194,36 @@ void rl_mouse_point(bool over, float x, float y, uint32_t buttons, uint32_t widt
 {
     bool inside = over && x >= 0.0f && x <= 1.0f && y >= 0.0f && y <= 1.0f;
     pthread_mutex_lock(&g.lock);
+    if (g.scripted) {
+        if (width && height)
+            g.pic_w = width, g.pic_h = height;
+        pthread_mutex_unlock(&g.lock);
+        return;
+    }
     g.over = inside;
     g.px = inside ? x : 0.0f;
     g.py = inside ? y : 0.0f;
     g.held = buttons;
     g.pic_w = width;
     g.pic_h = height;
+    pthread_mutex_unlock(&g.lock);
+}
+
+void rl_mouse_script_point(float x, float y, uint32_t buttons, uint32_t pressed, float wheel)
+{
+    int64_t now = (int64_t)rl_clock_ns();
+    pthread_mutex_lock(&g.lock);
+    g.scripted = true;
+    g.over = x >= 0.0f && x <= 1.0f && y >= 0.0f && y <= 1.0f;
+    g.px = g.over ? x : 0.0f;
+    g.py = g.over ? y : 0.0f;
+    g.held = buttons;
+    if (!g.pic_w || !g.pic_h)
+        g.pic_w = 1920, g.pic_h = 1080;
+    if (pointing_at(now))
+        g.pressed |= pressed;
+    if (wheel == wheel && wheel != 0.0f && wheel_live(now))
+        g.wheel += wheel;
     pthread_mutex_unlock(&g.lock);
 }
 
