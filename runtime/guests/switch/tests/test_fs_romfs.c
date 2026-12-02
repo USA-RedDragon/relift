@@ -12,6 +12,7 @@
 
 #include <relift/datacheck.h>
 #include <relift/input.h>
+#include <relift/prompts.h>
 #include <relift/settings.h>
 #include "tc.h"
 
@@ -689,6 +690,64 @@ TEST(mods_both_layouts_overlay_and_read_through_fsp)
     tree_remove(base);
     tree_remove(at);
     tree_remove(ry);
+}
+
+/** @brief An overlay (relift/prompts.h) of one file: `path` in the game's file system served from `made`, no slots. */
+static size_t one_file_overlay(uint8_t *out, const char *path, const char *made, uint32_t size)
+{
+    size_t n = 0;
+    memcpy(out, "RLPROMPT", 8);
+    n = 8;
+    const uint32_t head[2] = { 1, 1 };
+    memcpy(out + n, head, sizeof head);
+    n += sizeof head;
+    const char *strs[2] = { path, made };
+    for (int i = 0; i < 2; i++) {
+        uint16_t l = (uint16_t)strlen(strs[i]);
+        memcpy(out + n, &l, 2);
+        memcpy(out + n + 2, strs[i], l);
+        n += 2u + l;
+    }
+    const uint32_t tail[3] = { size, 0, 0 };
+    memcpy(out + n, tail, sizeof tail);
+    return n + sizeof tail;
+}
+
+TEST(button_prompts_layer_in_front_of_the_base_with_no_data_mods)
+{
+    env e = boot();
+    tc_obj st;
+    image im;
+    char base[512], made[512], user[512];
+    make_root(base, sizeof base);
+    make_root(made, sizeof made);
+    make_root(user, sizeof user);
+    put(base, "a.txt", "base a");
+    put(base, "Font/icons.bin", "base font");
+    put(made, "0.bin", "made font");
+    uint8_t overlay[256];
+    size_t len = one_file_overlay(overlay, "Font/icons.bin", "0.bin", 9);
+    CHECK(rl_prompts_load(overlay, len, made));
+    setenv("XDG_DATA_HOME", user, 1);
+    setenv("RELIFT_ROMFS", base, 1);
+    unsetenv("RELIFT_MODS");
+    rl_hos_mods_clear();
+    rl_hos_mods_install();
+    CHECK_EQ(rl_hos_mods_count(), 0);
+    CHECK_EQ(open_cmd(&e, 200, NULL, 0, &st), 0);
+    CHECK(image_open(&im, &e, st));
+    CHECK(image_has(&im, "a.txt", "base a"));
+    CHECK(image_has(&im, "Font/icons.bin", "made font"));
+    CHECK_EQ(rl_hos_mods_conflict_count(), 0);
+    image_close(&im);
+    tc_close(e.c, st.handle);
+    CHECK(!rl_prompts_load("", 0, NULL));
+    unsetenv("RELIFT_ROMFS");
+    unsetenv("XDG_DATA_HOME");
+    rl_hos_fs_set_romfs(NULL);
+    tree_remove(base);
+    tree_remove(made);
+    tree_remove(user);
 }
 
 TEST(mods_folder_forms_and_wrong_title)
