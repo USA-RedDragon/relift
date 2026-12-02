@@ -5,6 +5,8 @@
  */
 #include "core.h"
 
+#include <stdarg.h>
+
 #include <relift/mods.h>
 #include <relift/settings.h>
 
@@ -225,4 +227,12 @@ void rl_mods_reset(void)
     memset(g_live.on, 0, sizeof g_live.on);
     __atomic_store_n(&g_on, 0, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&g_live.lock);
+}
+
+void relift_log(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    rl_vlog(RL_LOG_INFO, "mod", fmt, ap);
+    va_end(ap);
 }

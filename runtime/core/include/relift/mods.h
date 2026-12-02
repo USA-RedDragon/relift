@@ -117,6 +117,17 @@ RL_RUNTIME_API int rl_mods_attach(const rl_mods *m, rl_mod_read_fn *read, rl_mod
  */
 RL_RUNTIME_API uint32_t rl_mods_frame(void);
 
+/**
+ * @brief A mod's log line: printf-style text logged at info level under the tag `mod`, as the runtime's own lines,
+ * so it reaches the log file, stderr and a diagnostic snapshot. For a mod's trace and debug output (what a tool did,
+ * what the game answered); a mod that logs every frame should do it only while one of its settings asks. Any thread.
+ */
+RL_RUNTIME_API void relift_log(const char *fmt, ...)
+#if defined(__GNUC__) || defined(__clang__)
+    __attribute__((format(printf, 1, 2)))
+#endif
+    ;
+
 /** @brief Forgets the mods of rl_mods_attach and turns every mod off (tests). */
 RL_RUNTIME_API void rl_mods_reset(void);
 
