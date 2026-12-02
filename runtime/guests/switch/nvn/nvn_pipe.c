@@ -48,6 +48,16 @@ typedef struct table {
 static struct {
     VkPipelineLayout layout, clayout, mlayout;
     VkPipelineCache cache;
+    /**
+     * @brief Once a cache file was read, the cache this launch's new pipelines go into, saved alone as a play file
+     * (cache_play_path): a save of the whole cache rewrote gigabytes for the few pipelines a session adds, because the
+     * NVIDIA driver also copies each pipeline it takes from its own disk cache into the cache a pipeline is made with.
+     * The next launch merges the play files into the cache; at CACHE_PLAY_KEEP of them the whole cache is written once
+     * and they are removed (P.fold). NULL: everything goes into cache, as on a first launch.
+     */
+    VkPipelineCache play;
+    uint32_t play_seq;
+    bool fold;
     bool gpl, warmed, dirty, cache_ctl;
     pthread_mutex_t lock;
     pthread_cond_t cv;
@@ -277,12 +287,12 @@ int nvn_pipe_last_result(void) { return (int)t_last_result; }
 
 static VkResult create_graphics(VkGraphicsPipelineCreateInfo *ci, const char *what, VkPipeline *out)
 {
-    bool probe = P.warmed && P.cache_ctl;
+    bool probe = (P.warmed || P.play) && P.cache_ctl, shown = !(P.warmed && P.cache_ctl);
     uint64_t t0 = rl_clock_ns();
     VkPipelineCreateFlags flags = ci->flags;
     if (probe)
         ci->flags |= VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT;
-    else
+    if (shown)
         screen_queue();
     if (!probe)
         nvn_gate_enter();
@@ -292,25 +302,27 @@ static VkResult create_graphics(VkGraphicsPipelineCreateInfo *ci, const char *wh
     bool compiled = false;
     if (vr == VK_PIPELINE_COMPILE_REQUIRED) {
         ci->flags = flags;
-        screen_queue();
+        if (!shown)
+            screen_queue();
         nvn_gate_enter();
         t0 = rl_clock_ns();
-        vr = VK(vkCreateGraphicsPipelines)(g.dev, P.cache, 1, ci, NULL, out);
+        vr = VK(vkCreateGraphicsPipelines)(g.dev, P.play ? P.play : P.cache, 1, ci, NULL, out);
         nvn_gate_leave();
         compiled = true;
     }
     /* Late: a compile after the warm-up that a draw waits for; the warm-up's own workers are not late. */
-    bool late = compiled && !t_quiet;
+    bool late = compiled && !t_quiet && P.warmed;
     uint64_t dt = rl_clock_ns() - t0;
     t_last_result = vr;
-    if (compiled || !probe)
+    if (compiled || shown)
         screen_done(vr != VK_SUCCESS);
     pthread_mutex_lock(&P.lock);
-    if (compiled || !probe) {
+    if (compiled || !probe || !P.warmed) {
         P.made++;
         P.made_ns += dt;
-        P.dirty = true;
     }
+    if (compiled || !probe)
+        P.dirty = true;
     if (late) {
         P.late++;
         P.late_ns += dt;
@@ -1334,13 +1346,13 @@ static VkPipeline compute_in(table *t, VkPipelineLayout layout, nvn_shader_id m,
                                        .layout = layout };
     /* RELIFT_PIPE_STATS: the driver's statistics of compute pipelines too (logged at their first dispatch) */
     bool cstats = g.pipe_exec;
-    bool probe = P.warmed && P.cache_ctl && !cstats;
+    bool probe = (P.warmed || P.play) && P.cache_ctl && !cstats, shown = !(P.warmed && P.cache_ctl && !cstats);
     uint64_t t0 = rl_clock_ns();
     if (cstats)
         ci.flags |= PIPELINE_CAPTURE_STATISTICS;
     if (probe)
         ci.flags |= VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT;
-    else
+    if (shown)
         screen_queue();
     VkPipeline p = NULL;
     if (!probe)
@@ -1351,25 +1363,27 @@ static VkPipeline compute_in(table *t, VkPipelineLayout layout, nvn_shader_id m,
     bool compiled = false;
     if (vr == VK_PIPELINE_COMPILE_REQUIRED) {
         ci.flags = 0;
-        screen_queue();
+        if (!shown)
+            screen_queue();
         nvn_gate_enter();
         t0 = rl_clock_ns();
-        vr = VK(vkCreateComputePipelines)(g.dev, P.cache, 1, &ci, NULL, &p);
+        vr = VK(vkCreateComputePipelines)(g.dev, P.play ? P.play : P.cache, 1, &ci, NULL, &p);
         nvn_gate_leave();
         compiled = true;
     }
     nvn_module_release(m);
-    bool late = compiled && !t_quiet;
+    bool late = compiled && !t_quiet && P.warmed;
     uint64_t dt = rl_clock_ns() - t0;
     t_last_result = vr;
-    if (compiled || !probe)
+    if (compiled || shown)
         screen_done(vr != VK_SUCCESS);
     pthread_mutex_lock(&P.lock);
-    if (compiled || !probe) {
+    if (compiled || !probe || !P.warmed) {
         P.made++;
         P.made_ns += dt;
-        P.dirty = true;
     }
+    if (compiled || !probe)
+        P.dirty = true;
     if (late) {
         P.late++;
         P.late_ns += dt;
@@ -1550,6 +1564,12 @@ static void le32w(uint8_t *p, uint32_t v)
  */
 #define CACHE_KEEP 3u
 
+/** @brief The play files beside the cache file at most; at as many, the next save writes the whole cache. */
+#define CACHE_PLAY_KEEP 16u
+#define CACHE_PLAY_PREFIX "pipeline-play-"
+
+static uint32_t play_seq_of(const char *name);
+
 /** @brief A pipelineCacheUUID set by nvn_pipe_cache_uuid_for_test, used in place of the driver's when set. */
 static uint8_t g_test_uuid[16];
 static bool g_test_uuid_on;
@@ -1698,6 +1718,17 @@ static void cache_prune(void)
             remove(path);
         }
         snprintf(path, sizeof path, "%s/%s", root, f[i].name);
+        DIR *pd = opendir(path);
+        struct dirent *pe;
+        while (pd && (pe = readdir(pd))) {
+            char play[1200];
+            if (play_seq_of(pe->d_name) || !strncmp(pe->d_name, CACHE_PLAY_PREFIX, strlen(CACHE_PLAY_PREFIX))) {
+                snprintf(play, sizeof play, "%s/%s", path, pe->d_name);
+                remove(play);
+            }
+        }
+        if (pd)
+            closedir(pd);
         if (rmdir(path) == 0)
             rl_log(RL_LOG_INFO, "nvn", "removed the pipeline cache of an older driver (%s)", f[i].name);
     }
@@ -1740,13 +1771,11 @@ static bool identity_matches(const uint8_t *h)
 
 static void keys_load(void);
 
-static void cache_load(void **data, size_t *len)
+/** @brief Reads the cache file at path into data and len when it was made for this device and driver and is whole. */
+static void cache_file_load(const char *path, void **data, size_t *len)
 {
     *data = NULL;
     *len = 0;
-    char path[1100];
-    if (!cache_path(path, sizeof path))
-        return;
     FILE *f = fopen(path, "rb");
     if (!f)
         return;
@@ -1768,10 +1797,118 @@ static void cache_load(void **data, size_t *len)
     }
     free(buf);
     fclose(f);
-    if (*data)
-        cache_mark_used();
     if (!*data)
         rl_log(RL_LOG_INFO, "nvn", "discarded the pipeline cache %s: made for another device, driver or shader table", path);
+}
+
+static void cache_load(void **data, size_t *len)
+{
+    *data = NULL;
+    *len = 0;
+    char path[1100];
+    if (!cache_path(path, sizeof path))
+        return;
+    cache_file_load(path, data, len);
+    if (*data)
+        cache_mark_used();
+}
+
+
+/** @brief Play file seq's path, beside the cache file. */
+static bool cache_play_path(uint32_t seq, char *out, size_t n)
+{
+    char cache[1100];
+    if (!cache_path(cache, sizeof cache))
+        return false;
+    char *slash = strrchr(cache, '/');
+    if (!slash)
+        return false;
+    *slash = 0;
+    return snprintf(out, n, "%s/" CACHE_PLAY_PREFIX "%u.bin", cache, seq) < (int)n;
+}
+
+/** @brief The number of the play file named name, or 0 when name is not one. */
+static uint32_t play_seq_of(const char *name)
+{
+    size_t l = strlen(CACHE_PLAY_PREFIX);
+    if (strncmp(name, CACHE_PLAY_PREFIX, l))
+        return 0;
+    char *end = NULL;
+    unsigned long v = strtoul(name + l, &end, 10);
+    return end && !strcmp(end, ".bin") && v > 0 && v < 0xffffffffu ? (uint32_t)v : 0;
+}
+
+/**
+ * @brief Merges every play file of this driver's folder into P.cache and returns the bytes read; *count gets their
+ * number and *top the highest play file number seen (read or not).
+ */
+static uint64_t cache_play_merge(uint32_t *count, uint32_t *top)
+{
+    *count = 0;
+    *top = 0;
+    char cache[1100];
+    if (!P.cache || !cache_path(cache, sizeof cache))
+        return 0;
+    char *slash = strrchr(cache, '/');
+    if (!slash)
+        return 0;
+    *slash = 0;
+    DIR *dp = opendir(cache);
+    if (!dp)
+        return 0;
+    uint64_t bytes = 0;
+    struct dirent *e;
+    while ((e = readdir(dp))) {
+        uint32_t seq = play_seq_of(e->d_name);
+        if (!seq)
+            continue;
+        *top = seq > *top ? seq : *top;
+        char path[1200];
+        snprintf(path, sizeof path, "%s/%s", cache, e->d_name);
+        void *data;
+        size_t len;
+        cache_file_load(path, &data, &len);
+        if (!data)
+            continue;
+        VkPipelineCacheCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO,
+                                         .initialDataSize = len,
+                                         .pInitialData = data };
+        VkPipelineCache src = NULL;
+        if (VK(vkCreatePipelineCache)(g.dev, &ci, NULL, &src) == VK_SUCCESS) {
+            if (VK(vkMergePipelineCaches)(g.dev, P.cache, 1, &src) == VK_SUCCESS) {
+                bytes += len;
+                (*count)++;
+            }
+            VK(vkDestroyPipelineCache)(g.dev, src, NULL);
+        }
+        free(data);
+    }
+    closedir(dp);
+    return bytes;
+}
+
+/** @brief Removes this driver's play files (once the whole cache, which holds them, is written). */
+static void cache_play_remove(void)
+{
+    char cache[1100];
+    if (!cache_path(cache, sizeof cache))
+        return;
+    char *slash = strrchr(cache, '/');
+    if (!slash)
+        return;
+    *slash = 0;
+    DIR *dp = opendir(cache);
+    if (!dp)
+        return;
+    struct dirent *e;
+    while ((e = readdir(dp))) {
+        if (!play_seq_of(e->d_name))
+            continue;
+        char path[1200];
+        snprintf(path, sizeof path, "%s/%s", cache, e->d_name);
+        remove(path);
+    }
+    closedir(dp);
 }
 
 uint64_t nvn_pipe_cache_bytes(void) { return P.loaded; }
@@ -1801,10 +1938,31 @@ void nvn_pipe_init(void)
     VkPhysicalDeviceFeatures2 f2 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &f13 };
     VK(vkGetPhysicalDeviceFeatures2)(g.phys, &f2);
     P.cache_ctl = f13.pipelineCreationCacheControl;
+    if (P.play)
+        VK(vkDestroyPipelineCache)(g.dev, P.play, NULL);
+    P.play = NULL;
+    P.fold = false;
+    uint32_t plays = 0, top = 0;
+    uint64_t play_bytes = cache_play_merge(&plays, &top);
+    P.play_seq = top + 1;
+    /* A play cache needs the probe of the whole cache first (pipelineCreationCacheControl), and a whole cache read. */
+    if (P.cache && P.cache_ctl && len) {
+        if (plays >= CACHE_PLAY_KEEP) {
+            P.fold = true;
+            P.dirty = true;
+        } else {
+            VkPipelineCacheCreateInfo pci = { .sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO };
+            if (VK(vkCreatePipelineCache)(g.dev, &pci, NULL, &P.play) != VK_SUCCESS)
+                P.play = NULL;
+        }
+    }
+    if (plays)
+        rl_log(RL_LOG_INFO, "nvn", "merged %u play pipeline cache files (%.1f MiB)%s", plays, play_bytes / 1048576.0,
+               P.fold ? "; the whole cache is written at the next save and they are removed" : "");
     const char *mode = getenv("RELIFT_PIPELINE_MODE");
     P.gpl = g.gpl && !(mode && !strcmp(mode, "monolithic"));
-    rl_log(RL_LOG_INFO, "nvn", "pipelines: %s, cache %s (%.1f MiB read)", P.gpl ? "linked from libraries" : "monolithic",
-           P.cache ? "on" : "off", len / 1048576.0);
+    rl_log(RL_LOG_INFO, "nvn", "pipelines: %s, cache %s (%.1f MiB read)%s", P.gpl ? "linked from libraries" : "monolithic",
+           P.cache ? "on" : "off", len / 1048576.0, P.play ? ", new pipelines saved apart" : "");
 }
 
 #define KEYS_MAGIC "RLPLK001"
@@ -1894,10 +2052,16 @@ void nvn_pipe_save(void)
     pthread_mutex_unlock(&P.save_lock);
 }
 
+static void save_play_locked(void);
+
 static void save_locked(void)
 {
     if (!P.cache)
         return;
+    if (P.play) {
+        save_play_locked();
+        return;
+    }
     pthread_mutex_lock(&P.lock);
     bool dirty = P.dirty;
     P.dirty = false;
@@ -1940,5 +2104,53 @@ static void save_locked(void)
         rl_log(RL_LOG_INFO, "nvn", "wrote the pipeline cache: %.1f MiB", n / 1048576.0);
         cache_mark_used();
         cache_prune();
+        if (P.fold) {
+            cache_play_remove();
+            P.fold = false;
+        }
     }
+}
+
+/** @brief Writes this launch's play cache alone to its play file (with the keys), never the whole cache. */
+static void save_play_locked(void)
+{
+    pthread_mutex_lock(&P.lock);
+    bool dirty = P.dirty;
+    P.dirty = false;
+    P.late_at = 0;
+    P.saved_ns = rl_clock_ns();
+    pthread_mutex_unlock(&P.lock);
+    if (!dirty)
+        return;
+    keys_save();
+    size_t n = 0;
+    if (VK(vkGetPipelineCacheData)(g.dev, P.play, &n, NULL) != VK_SUCCESS || !n)
+        return;
+    uint8_t *buf = malloc(n);
+    if (!buf)
+        return;
+    if (VK(vkGetPipelineCacheData)(g.dev, P.play, &n, buf) != VK_SUCCESS) {
+        free(buf);
+        return;
+    }
+    char path[1200], tmp[1260];
+    if (!cache_play_path(P.play_seq, path, sizeof path)) {
+        free(buf);
+        return;
+    }
+    uint8_t head[CACHE_HEAD];
+    memset(head, 0, sizeof head);
+    memcpy(head, CACHE_MAGIC, 8);
+    rl_data_sha256(buf, n, (char *)head + 8);
+    memcpy(head + 8 + 64, P.identity, sizeof P.identity);
+    for (int i = 0; i < 8; i++)
+        head[8 + 64 + sizeof P.identity + i] = (uint8_t)((uint64_t)n >> (8 * i));
+    FILE *f = rl_file_save_begin(path, tmp, sizeof tmp);
+    bool ok = f && fwrite(head, 1, sizeof head, f) == sizeof head && fwrite(buf, 1, n, f) == n;
+    ok = rl_file_save_end(f, tmp, path, ok);
+    free(buf);
+    if (!ok)
+        rl_log(RL_LOG_ERROR, "nvn", "cannot write the play pipeline cache %s: %s", path, strerror(errno));
+    else
+        rl_log(RL_LOG_INFO, "nvn", "wrote the play pipeline cache: %.1f MiB", n / 1048576.0);
 }
