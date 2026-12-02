@@ -291,6 +291,13 @@ pub const RECORD_BOUND_STORE: u32 = 18;
 /// [`RECORD_GLOBAL_STORE`]'s fourth field is 1 when these records hold
 /// every store through a built address the program makes.
 pub const RECORD_STORE_RANGE: u32 = 19;
+/// An interface record: every load, store and atomic of a compute program
+/// through the descriptor of its compute base at the c\[0\] byte in the
+/// second field reaches only the bytes from the base plus the third field
+/// to the base plus the fourth, both signed 32-bit and inclusive
+/// (`Interface::base_ranges`). A base with no such record may be accessed
+/// anywhere past it.
+pub const RECORD_BASE_RANGE: u32 = 20;
 
 /// The transform feedback layout of each program the scan's xfb JSON names
 /// (empty for none), as the driver programs it ([`XfbLayout::from_glslc`]).
@@ -974,6 +981,9 @@ pub fn records(i: &Interface) -> Vec<[u32; 4]> {
             ]);
         }
     }
+    for (&at, &(lo, hi)) in &i.base_ranges {
+        recs.push([RECORD_BASE_RANGE, at, lo as i32 as u32, hi as i32 as u32]);
+    }
     if i.bound_stores {
         recs.push([RECORD_BOUND_STORE, u32::from(i.bound_stores_marked), 0, 0]);
     }
@@ -1080,6 +1090,17 @@ pub(crate) mod tests {
         assert!(r.contains(&[RECORD_STORE_RANGE, 0x1_0090, 8, 0x0047_ffb9]));
         i.unranged_stores = true;
         assert!(records(&i).contains(&[RECORD_GLOBAL_STORE, 0, 0, 0]));
+    }
+
+    #[test]
+    fn base_ranges_are_recorded_signed() {
+        let mut i = Interface::default();
+        i.compute_bases.extend([0x110, 0x120]);
+        i.base_ranges.insert(0x120, (-3, 7));
+        i.unranged_bases.insert(0x110);
+        let r = records(&i);
+        assert!(r.contains(&[RECORD_BASE_RANGE, 0x120, 0xffff_fffd, 7]));
+        assert_eq!(r.iter().filter(|r| r[0] == RECORD_BASE_RANGE).count(), 1);
     }
 
     #[test]

@@ -113,6 +113,12 @@ enum View {
 pub(crate) struct Route {
     view: View,
     base_lo: u32,
+    /// The c\[0\] byte of the base.
+    at: u32,
+    /// The access's byte offset from the base when it is the same for
+    /// every thread and known (a base loaded straight from c\[0\] plus
+    /// an immediate), for [`super::super::Interface::base_ranges`].
+    fixed: Option<i64>,
 }
 
 impl Ctx {
@@ -182,7 +188,13 @@ impl Ctx {
     /// bytes past the pair, when the access is less than 4 GiB past the
     /// base: the route reaches it at its address's low word, which wraps
     /// past that.
-    fn route_of(&mut self, found: (View, u32, i64), offset: i64, below_ok: bool) -> Option<Route> {
+    fn route_of(
+        &mut self,
+        found: (View, u32, i64),
+        offset: i64,
+        below_ok: bool,
+        fixed: bool,
+    ) -> Option<Route> {
         let (view, off, add) = found;
         if (add + offset < 0 && !below_ok) || add + offset >= 1 << 32 {
             return None;
@@ -193,7 +205,13 @@ impl Ctx {
             let w = self.load_cbuf(0, i64::from(off)).ok()?;
             self.start_lo(off, w)
         };
-        Some(Route { view, base_lo })
+        let fixed = fixed.then_some(add + offset);
+        Some(Route {
+            view,
+            base_lo,
+            at: off,
+            fixed,
+        })
     }
 
     /// The descriptor of the slot whose base address is the c\[0\] word at
@@ -233,20 +251,32 @@ impl Ctx {
         match (a.ureg, a.reg) {
             (Some(u), None | Some((_, false))) => {
                 let found = self.base_slot(u)?;
-                self.route_of(found, a.offset, below_ok)
+                // exact only for a pair loaded straight from the base's words
+                let k = (self.pc / 16) as usize;
+                let fixed = a.reg.is_none()
+                    && matches!(
+                        (self.tex.uniform_word(k, u), self.tex.uniform_word(k, u + 1)),
+                        (Some((0, lo)), Some((0, hi))) if lo == found.1 && hi == lo + 4
+                    );
+                self.route_of(found, a.offset, below_ok, fixed)
             }
             (None, Some((r, true)))
                 if a.shift == 0 && self.tex.pair_base((self.pc / 16) as usize, r).is_none() =>
             {
                 let found = self.mov_slot(r)?;
-                self.route_of(found, a.offset, below_ok)
+                self.route_of(found, a.offset, below_ok, false)
             }
             (None, Some((r, true))) if a.shift == 0 => {
                 let lo = self.tex.pair_base((self.pc / 16) as usize, r)?;
                 let view = self.slot_at(lo)?;
                 let word = self.load_cbuf(0, i64::from(lo)).ok()?;
                 let base_lo = self.start_lo(lo, word);
-                Some(Route { view, base_lo })
+                Some(Route {
+                    view,
+                    base_lo,
+                    at: lo,
+                    fixed: None,
+                })
             }
             _ => None,
         }
@@ -297,7 +327,38 @@ impl Ctx {
             View::Slot(k) => Some(self.m.c_u32(k)),
             View::Binding(_) => None,
         };
-        self.view_ptr(r.view, k, r.base_lo, addr, ty, false)
+        let p = self.view_ptr(r.view, k, r.base_lo, addr, ty, false);
+        if matches!(r.view, View::Binding(_)) {
+            self.note_base_range(r, p.is_some(), ty);
+        }
+        p
+    }
+
+    /// Notes the bytes an access of `ty` through compute base `r` reaches
+    /// in [`super::super::Interface::base_ranges`], or that the base has
+    /// an access with no known range (`routed` false: the access goes by
+    /// its buffer device address instead). The element the access reaches
+    /// starts at its address less the offset's part below the access size
+    /// (see [`Self::mark_routed_write`]), so `[off - (bytes - 1), off +
+    /// bytes - 1]` holds it.
+    fn note_base_range(&mut self, r: Route, routed: bool, ty: u32) {
+        const SPAN: i64 = 0x7f00;
+        let bytes = i64::from(self.access_bytes(ty));
+        match r.fixed {
+            Some(off) if routed && (-SPAN..SPAN).contains(&off) => {
+                if self.iface.unranged_bases.contains(&r.at) {
+                    return;
+                }
+                let (lo, hi) = (off - (bytes - 1), off + bytes - 1);
+                let e = self.iface.base_ranges.entry(r.at).or_insert((lo, hi));
+                e.0 = e.0.min(lo);
+                e.1 = e.1.max(hi);
+            }
+            _ => {
+                self.iface.base_ranges.remove(&r.at);
+                self.iface.unranged_bases.insert(r.at);
+            }
+        }
     }
 
     /// Records a store or atomic of `ty` at `addr` through `r`'s descriptor

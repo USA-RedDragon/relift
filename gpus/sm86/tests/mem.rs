@@ -1973,3 +1973,75 @@ fn a_compute_base_plus_an_immediate_with_bit_31_and_its_carry_adds_the_unsigned_
     assert!(!has_psb(&s));
     assert!(has_psb(&at(LDG_R0_UR4_24)));
 }
+
+/// `ULDC.64 UR4, c[0x0][0x120]`.
+const ULDC64_UR4_C0_120: &str = "b97a040000480000000a000000e44f00";
+/// `ATOMG.E.ADD.STRONG.GPU PT, R1, [UR4], R10`.
+const ATOMG_R1_UR4_R10: &str = "a87901ff0a00000044e11e0800a20e00";
+/// `RED.E.MAX.STRONG.GPU [UR4+0x4], R5`.
+const RED_UR4_4_R5: &str = "8e7900ff0504000004e1100d00e40100";
+
+fn base_range(s: &relift_gpu_nv::translate::Shader, at: u32) -> Option<(i64, i64)> {
+    s.interface.base_ranges.get(&at).copied()
+}
+
+/// Atomics at fixed offsets from a base loaded straight from c[0] give
+/// the base a range: the bytes of every element they reach, from the
+/// lowest to the highest (an element starts at most its size less one
+/// byte below the access's offset).
+#[test]
+fn compute_atomics_at_fixed_offsets_give_their_base_a_range() {
+    let s = run(
+        &[
+            hex_word(ULDC64_UR4_C0_120),
+            hex_word(ATOMG_R1_UR4_R10),
+            hex_word(RED_UR4_4_R5),
+        ],
+        &["ULDC.64 UR4, c[0x0][0x120]", "ATOMG.E.ADD", "RED.E.MAX"],
+    );
+    assert_eq!(compute_bases(&s), vec![0x120]);
+    assert_eq!(base_range(&s, 0x120), Some((-3, 7)));
+    assert!(s.interface.unranged_bases.is_empty());
+}
+
+/// A load at a fixed offset gives its base a range as a write does; a
+/// load through the base plus a constant added in a uniform register, or
+/// a store at a register offset, leaves the base with no range.
+#[test]
+fn compute_accesses_at_unknown_offsets_leave_their_base_unranged() {
+    let s = run(
+        &[hex_word(ULDC64_UR4_C0_80), hex_word(LDG_R0_UR4_24)],
+        &["ULDC.64 UR4, c[0x0][0x80]", "[UR4+0x24]"],
+    );
+    assert_eq!(base_range(&s, 0x80), Some((0x21, 0x27)));
+    let s = run(
+        &[
+            hex_word(ULDC64_UR4_C0_80),
+            hex_word(LDG_R0_UR4_24),
+            hex_word(UIADD3_UR4_UP0_24),
+            hex_word(UIADD3X_UR5_UP0),
+            hex_word(LDG_R23_UR4_M4),
+        ],
+        &[
+            "ULDC.64",
+            "[UR4+0x24]",
+            "UIADD3 UR4, UP0",
+            "UIADD3.X UR5",
+            "[UR4+-0x4]",
+        ],
+    );
+    assert_eq!(base_range(&s, 0x80), None);
+    assert!(s.interface.unranged_bases.contains(&0x80));
+    let s = run(
+        &[
+            hex_word(LOP3_P4_R8_8),
+            hex_word(LEA_P4_R2_P5_C0_110),
+            hex_word(IMADX_P4_R3_C0_114),
+            hex_word(STG_P4_R2_R9),
+        ],
+        &["LOP3.LUT P4", "@P4 LEA R2, P5", "@P4 IMAD.X R3", "STG.E"],
+    );
+    assert_eq!(compute_bases(&s), vec![0x110]);
+    assert_eq!(base_range(&s, 0x110), None);
+    assert!(s.interface.unranged_bases.contains(&0x110));
+}
