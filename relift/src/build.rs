@@ -62,7 +62,9 @@ pub(crate) fn load(import: &Path) -> Result<Loaded, BoxError> {
 }
 
 /// As [`load`], with each module's exefs slot.
-fn load_slots(import: &Path) -> Result<(Vec<crate::mods::user::Loaded>, Option<Npdm>), BoxError> {
+pub(crate) fn load_slots(
+    import: &Path,
+) -> Result<(Vec<crate::mods::user::Loaded>, Option<Npdm>), BoxError> {
     let table = read_toml(&import.join("modules.toml"))?;
     let mut mods = Vec::new();
     for m in table

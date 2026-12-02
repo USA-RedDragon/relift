@@ -238,6 +238,13 @@ pub enum Command {
         #[arg(long, value_name = "IMPORT")]
         discover: Option<PathBuf>,
     },
+    /// Check a game repo's bundled mods: `check` without the game,
+    /// `verify` against the player's own dump.
+    Mods {
+        /// What to check.
+        #[command(subcommand)]
+        action: ModsAction,
+    },
     /// Explain a stop report a shipped build wrote (missed code, an
     /// instruction it could not run) and add the missed target as a root
     /// for the next build.
@@ -274,6 +281,43 @@ impl Command {
             Command::Info { .. } => "info",
             Command::Report { .. } => "report",
             Command::Shaders { .. } => "shaders",
+            Command::Mods { .. } => "mods",
         }
     }
+}
+
+/// A `relift mods` check.
+#[derive(Subcommand, Debug)]
+pub enum ModsAction {
+    /// The checks that need no game data, for any machine and hosted CI.
+    ///
+    /// `relift.toml` and every bundled mod parse and validate; each mod's C
+    /// compiles against relift's mod headers for the game's CPU, with every
+    /// warning an error; every `relift_setting_*` read names a declared
+    /// setting of its type and every declared setting is read; hooks and
+    /// `RL_ADDR` name pinned modules and patches pinned build ids; and the
+    /// site lock `mods.lock` lists exactly the mods' hook and patch sites,
+    /// for the pinned build ids.
+    Check {
+        /// Skip compiling the mods' C (no C compiler needed).
+        #[arg(long)]
+        no_compile: bool,
+    },
+    /// The checks that need the game: everything `check` does, then the
+    /// fingerprint of each hook and patch site in `mods.lock` against the
+    /// dump's bytes, then a full build (which checks each hook lands on an
+    /// instruction of a function the analysis found).
+    Verify {
+        /// The decrypted dump to import first, as `relift import` takes it;
+        /// default: the project's existing import.
+        #[arg(long, value_name = "DUMP")]
+        game: Option<PathBuf>,
+        /// Write the fingerprints into `mods.lock` instead of checking them,
+        /// after a mod adds, moves or removes a site.
+        #[arg(long)]
+        update: bool,
+        /// Skip the build.
+        #[arg(long)]
+        no_build: bool,
+    },
 }

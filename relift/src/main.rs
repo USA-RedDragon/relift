@@ -153,6 +153,22 @@ fn main() -> ExitCode {
             discover.as_deref(),
             &mut ui,
         ),
+        Command::Mods { action } => match action {
+            relift::cli::ModsAction::Check { no_compile } => {
+                relift::mods::check::run_check(&settings, *no_compile, &mut ui)
+            }
+            relift::cli::ModsAction::Verify {
+                game,
+                update,
+                no_build,
+            } => relift::mods::check::run_verify(
+                &settings,
+                game.as_deref(),
+                *update,
+                *no_build,
+                &mut ui,
+            ),
+        },
         Command::Info { binary } => relift::build::run_info(&settings, binary.as_deref()),
         Command::Report {
             file,

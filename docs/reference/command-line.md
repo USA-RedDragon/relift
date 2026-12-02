@@ -21,6 +21,7 @@ Commands:
   info      Print the self-description of a built game binary, without running it: the JSON document its `--relift-info` flag prints
   coverage  List what discovery could not resolve: per module, functions, instructions not lifted and every unresolved indirect call or jump, with hints from earlier hot-load runs. Switch projects only; for a Game Boy ROM use `relift-gbrom functions`
   shaders   Translate the GPU programs a build recorded again, for the device of its `shaders/device.json`, and rewrite its tables, without building the game. Switch 2 builds only
+  mods      Check a game repo's bundled mods: `check` without the game, `verify` against the player's own dump
   report    Explain a stop report a shipped build wrote (missed code, an instruction it could not run) and add the missed target as a root for the next build
   help      Print this message or the help of the given subcommand(s)
 
@@ -1813,6 +1814,354 @@ Options:
 
   -v, --verbose
           Also print each file as it compiles and every instruction that does not lift
+
+  -c, --config <config>
+          config file
+          
+          [default: relift.toml]
+
+      --cache-dir <cache-dir>
+          where lifted, emitted and built artifacts are cached (empty: the user cache dir)
+
+  -j, --jobs <jobs>
+          worker threads for every parallel stage of a build: analysis, emit and compile (0: one per CPU)
+          
+          [default: 0]
+
+      --runtime-dir <runtime-dir>
+          the C runtime sources to build against (empty: the ones beside this relift's source)
+
+      --color <color>
+          color in output: auto (a terminal that shows it, and NO_COLOR unset), always or never
+          
+          [default: auto]
+
+      --shader-math <shader-math>
+          the GPU float math of the shader tables a build makes for this machine: exact (the console's results), or native or both (also the table of the host GPU's own math, which a run uses with gpu.math=native). Packages and phone targets always carry both
+          
+          [default: exact]
+
+      --toolchain.clang <toolchain.clang>
+          the clang driver
+
+      --toolchain.zig <toolchain.zig>
+          zig, for `zig cc` player builds
+
+      --toolchain.ninja <toolchain.ninja>
+          the ninja build tool
+
+      --toolchain.appimagetool <toolchain.appimagetool>
+          appimagetool, which packs the Linux release output
+
+      --toolchain.android-sdk <toolchain.android-sdk>
+          the Android SDK with build-tools and platforms (empty: ANDROID_HOME, then common places)
+
+      --toolchain.android-ndk <toolchain.android-ndk>
+          the Android NDK (empty: ANDROID_NDK_HOME, then the SDK's newest)
+
+      --toolchain.codesign-identity <toolchain.codesign-identity>
+          the identity that signs macOS game builds, such as a Developer ID Application certificate name or its SHA-1 (empty: an ad-hoc signature)
+
+      --toolchain.codesign-keychain <toolchain.codesign-keychain>
+          the keychain that holds the signing identity (empty: the default keychain search list)
+
+      --emit.shard-kib <emit.shard-kib>
+          the most KiB of C per emitted file; clang needs about 120 bytes of memory per byte of C
+          
+          [default: 4096]
+
+      --emit.piece-kib <emit.piece-kib>
+          the most KiB of C per C function; a larger guest function is split into several
+          
+          [default: 1024]
+
+      --emit.cold [<emit.cold>]
+          also emit a cold copy of every function that dispatch enters at any instruction, so no guest code is missed
+          
+          [default: true]
+
+      --emit.cold-piece-kib <emit.cold-piece-kib>
+          the most KiB of C per C function of the cold copy
+          
+          [default: 4]
+
+      --emit.cold-first [<emit.cold-first>]
+          for tests: run every function from the cold copy, which then calls only itself
+          
+          [default: false]
+
+      --emit.fpcr-guards [<emit.fpcr-guards>]
+          for debugging: keep the FPCR guards of lifted code even when the build proves the FP mode constant (RELIFT_FP_EXACT=1 needs them)
+          
+          [default: false]
+
+      --emit.fenv-windows [<emit.fenv-windows>]
+          for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
+          
+          [default: false]
+
+      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+          on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
+          
+          [default: false]
+
+      --emit.trampoline [<emit.trampoline>]
+          make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
+          
+          [default: false]
+
+      --emit.line-tables [<emit.line-tables>]
+          give the lifted C of a host build line tables, so a crash names the guest function; false compiles it about 40% faster
+          
+          [default: true]
+
+      --package.appimage <package.appimage>
+          the desktop release output: an AppImage on Linux, a signed .app on macOS. auto (an AppImage when appimagetool is found), always (a Linux build without appimagetool fails) or never (no desktop package; the Android APK is always built)
+          
+          [default: auto]
+
+      --package.android-id <package.android-id>
+          the application id of the Android APK (empty: dev.relift.game.<project folder>)
+
+      --package.android-keystore <package.android-keystore>
+          the keystore that signs the APK, with the key alias relift (empty: a debug key in the cache)
+
+      --package.android-keystore-pass <package.android-keystore-pass>
+          the password of the keystore and its key
+
+      --package.notarize [<package.notarize>]
+          notarize a macOS game build with Apple (needs toolchain.codesign-identity and the notarize-* keys)
+          
+          [default: false]
+
+      --package.notarize-key <package.notarize-key>
+          the App Store Connect API key file (.p8) that notarization signs in with
+
+      --package.notarize-key-id <package.notarize-key-id>
+          the key ID of the notarization API key
+
+      --package.notarize-issuer <package.notarize-issuer>
+          the issuer ID of the notarization API key
+
+      --package.ios-id <package.ios-id>
+          the bundle identifier of the iOS app (empty: dev.relift.game.<project folder>)
+
+      --package.ios-identity <package.ios-identity>
+          the keychain identity that signs the iOS app for a device (empty: the first Apple Development identity)
+
+      --package.ios-data <package.ios-data>
+          where an iOS app finds the game data: bundle (copied into the app, sealed by its signature) or documents (added later to the app's Documents, for example with relift push)
+          
+          [default: bundle]
+
+      --package.ios-profile <package.ios-profile>
+          the provisioning profile of the iOS app (empty: one from Xcode's profile folders that covers the bundle identifier)
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+```
+<!-- /docgen:usage -->
+
+### relift mods check
+
+<!-- docgen:usage crate=relift bin=relift args="help mods check" -->
+```text
+The checks that need no game data, for any machine and hosted CI.
+
+`relift.toml` and every bundled mod parse and validate; each mod's C compiles against relift's mod headers for the game's CPU, with every warning an error; every `relift_setting_*` read names a declared setting of its type and every declared setting is read; hooks and `RL_ADDR` name pinned modules and patches pinned build ids; and the site lock `mods.lock` lists exactly the mods' hook and patch sites, for the pinned build ids.
+
+Usage: relift mods check [OPTIONS]
+
+Options:
+      --no-compile
+          Skip compiling the mods' C (no C compiler needed)
+
+  -q, --quiet
+          Print only the final summary and errors.
+          
+          A flag of its own, not a setting: configulator's boolean flags take an optional value and would swallow the subcommand in `relift -q build`.
+
+  -v, --verbose
+          Also print each file as it compiles and every instruction that does not lift
+
+  -c, --config <config>
+          config file
+          
+          [default: relift.toml]
+
+      --cache-dir <cache-dir>
+          where lifted, emitted and built artifacts are cached (empty: the user cache dir)
+
+  -j, --jobs <jobs>
+          worker threads for every parallel stage of a build: analysis, emit and compile (0: one per CPU)
+          
+          [default: 0]
+
+      --runtime-dir <runtime-dir>
+          the C runtime sources to build against (empty: the ones beside this relift's source)
+
+      --color <color>
+          color in output: auto (a terminal that shows it, and NO_COLOR unset), always or never
+          
+          [default: auto]
+
+      --shader-math <shader-math>
+          the GPU float math of the shader tables a build makes for this machine: exact (the console's results), or native or both (also the table of the host GPU's own math, which a run uses with gpu.math=native). Packages and phone targets always carry both
+          
+          [default: exact]
+
+      --toolchain.clang <toolchain.clang>
+          the clang driver
+
+      --toolchain.zig <toolchain.zig>
+          zig, for `zig cc` player builds
+
+      --toolchain.ninja <toolchain.ninja>
+          the ninja build tool
+
+      --toolchain.appimagetool <toolchain.appimagetool>
+          appimagetool, which packs the Linux release output
+
+      --toolchain.android-sdk <toolchain.android-sdk>
+          the Android SDK with build-tools and platforms (empty: ANDROID_HOME, then common places)
+
+      --toolchain.android-ndk <toolchain.android-ndk>
+          the Android NDK (empty: ANDROID_NDK_HOME, then the SDK's newest)
+
+      --toolchain.codesign-identity <toolchain.codesign-identity>
+          the identity that signs macOS game builds, such as a Developer ID Application certificate name or its SHA-1 (empty: an ad-hoc signature)
+
+      --toolchain.codesign-keychain <toolchain.codesign-keychain>
+          the keychain that holds the signing identity (empty: the default keychain search list)
+
+      --emit.shard-kib <emit.shard-kib>
+          the most KiB of C per emitted file; clang needs about 120 bytes of memory per byte of C
+          
+          [default: 4096]
+
+      --emit.piece-kib <emit.piece-kib>
+          the most KiB of C per C function; a larger guest function is split into several
+          
+          [default: 1024]
+
+      --emit.cold [<emit.cold>]
+          also emit a cold copy of every function that dispatch enters at any instruction, so no guest code is missed
+          
+          [default: true]
+
+      --emit.cold-piece-kib <emit.cold-piece-kib>
+          the most KiB of C per C function of the cold copy
+          
+          [default: 4]
+
+      --emit.cold-first [<emit.cold-first>]
+          for tests: run every function from the cold copy, which then calls only itself
+          
+          [default: false]
+
+      --emit.fpcr-guards [<emit.fpcr-guards>]
+          for debugging: keep the FPCR guards of lifted code even when the build proves the FP mode constant (RELIFT_FP_EXACT=1 needs them)
+          
+          [default: false]
+
+      --emit.fenv-windows [<emit.fenv-windows>]
+          for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
+          
+          [default: false]
+
+      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+          on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
+          
+          [default: false]
+
+      --emit.trampoline [<emit.trampoline>]
+          make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
+          
+          [default: false]
+
+      --emit.line-tables [<emit.line-tables>]
+          give the lifted C of a host build line tables, so a crash names the guest function; false compiles it about 40% faster
+          
+          [default: true]
+
+      --package.appimage <package.appimage>
+          the desktop release output: an AppImage on Linux, a signed .app on macOS. auto (an AppImage when appimagetool is found), always (a Linux build without appimagetool fails) or never (no desktop package; the Android APK is always built)
+          
+          [default: auto]
+
+      --package.android-id <package.android-id>
+          the application id of the Android APK (empty: dev.relift.game.<project folder>)
+
+      --package.android-keystore <package.android-keystore>
+          the keystore that signs the APK, with the key alias relift (empty: a debug key in the cache)
+
+      --package.android-keystore-pass <package.android-keystore-pass>
+          the password of the keystore and its key
+
+      --package.notarize [<package.notarize>]
+          notarize a macOS game build with Apple (needs toolchain.codesign-identity and the notarize-* keys)
+          
+          [default: false]
+
+      --package.notarize-key <package.notarize-key>
+          the App Store Connect API key file (.p8) that notarization signs in with
+
+      --package.notarize-key-id <package.notarize-key-id>
+          the key ID of the notarization API key
+
+      --package.notarize-issuer <package.notarize-issuer>
+          the issuer ID of the notarization API key
+
+      --package.ios-id <package.ios-id>
+          the bundle identifier of the iOS app (empty: dev.relift.game.<project folder>)
+
+      --package.ios-identity <package.ios-identity>
+          the keychain identity that signs the iOS app for a device (empty: the first Apple Development identity)
+
+      --package.ios-data <package.ios-data>
+          where an iOS app finds the game data: bundle (copied into the app, sealed by its signature) or documents (added later to the app's Documents, for example with relift push)
+          
+          [default: bundle]
+
+      --package.ios-profile <package.ios-profile>
+          the provisioning profile of the iOS app (empty: one from Xcode's profile folders that covers the bundle identifier)
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+```
+<!-- /docgen:usage -->
+
+### relift mods verify
+
+<!-- docgen:usage crate=relift bin=relift args="help mods verify" -->
+```text
+The checks that need the game: everything `check` does, then the fingerprint of each hook and patch site in `mods.lock` against the dump's bytes, then a full build (which checks each hook lands on an instruction of a function the analysis found)
+
+Usage: relift mods verify [OPTIONS]
+
+Options:
+      --game <DUMP>
+          The decrypted dump to import first, as `relift import` takes it; default: the project's existing import
+
+  -q, --quiet
+          Print only the final summary and errors.
+          
+          A flag of its own, not a setting: configulator's boolean flags take an optional value and would swallow the subcommand in `relift -q build`.
+
+      --update
+          Write the fingerprints into `mods.lock` instead of checking them, after a mod adds, moves or removes a site
+
+  -v, --verbose
+          Also print each file as it compiles and every instruction that does not lift
+
+      --no-build
+          Skip the build
 
   -c, --config <config>
           config file

@@ -10,6 +10,7 @@
 
 pub mod bundled;
 pub mod cache;
+pub mod check;
 pub mod conflicts;
 pub mod hooks;
 pub mod rom;
