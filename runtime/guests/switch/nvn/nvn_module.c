@@ -1026,6 +1026,10 @@ bool nvn_cuda_shared_words(const nvn_module *m, uint32_t dynamic, uint32_t limit
 bool nvn_base_range(const nvn_module *m, const uint8_t *c0, uint32_t c0_size, uint32_t off, uint64_t *start,
                     uint64_t *bytes)
 {
+    static int on = -1;
+    static int8_t is_ab = -1;
+    if (!nvn_flag_on("RELIFT_NVN_BASE_RANGE", &on, &is_ab))
+        return false;
     const nvn_iface_rec *found = NULL;
     for (uint32_t i = 0; i < m->nrecs; i++) {
         uint32_t k = m->recs[i].kind;
