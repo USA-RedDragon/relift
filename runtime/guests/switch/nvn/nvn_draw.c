@@ -1681,13 +1681,215 @@ static set_entry set_cache[SET_CACHE];
 /** @brief Constant set lookups, writes to set 0 and set 1, and new set pairs made, for the draw phase line. */
 static uint64_t set_stat[4];
 
-/** @brief Descriptor sets allocated and descriptor writes made by draws and dispatches, since the start. */
-static uint64_t sets_made, set_writes;
+/** @brief Descriptor sets allocated and descriptor writes made by draws and dispatches, and kept set pairs found, since the start. */
+static uint64_t sets_made, set_writes, kept_found;
 
-void nvn_draw_set_counts(uint64_t *made, uint64_t *writes)
+void nvn_draw_set_counts(uint64_t *made, uint64_t *writes, uint64_t *kept)
 {
     *made = sets_made;
     *writes = set_writes;
+    *kept = kept_found;
+}
+
+#define KEPT_BANKS 256u
+#define KEPT_PROBE 8u
+
+/**
+ * @brief Constant sets and bank copies that outlive their batch (RELIFT_NVN_SET_KEEP, on unless 0). A draw whose
+ * constant writes name no buffer of the batch's arena finds its sets here after a flush; driver banks c[0] and c[2]
+ * and the push bank are copied into banks of their own, found by their bytes, so that their draws qualify. A bank or
+ * set is kept while a batch that used it may run (its seq, nvn_vk_submitted of that batch, above nvn_vk_finished);
+ * every set goes when a pool span is dropped or moves (nvn_pool_cuts), since a buffer it names may be gone.
+ */
+static struct {
+    bool tried, ready;
+    VkDescriptorPool pool;
+    staging bank;
+    struct {
+        uint64_t hash, seq;
+        uint32_t n, len;
+    } banks[KEPT_BANKS];
+    struct {
+        set_entry e;
+        uint64_t seq;
+    } sets[SET_CACHE];
+    uint64_t cuts;
+    struct gone {
+        VkDescriptorSet set[2];
+        uint64_t seq;
+    } *gone;
+    uint32_t ngone, capgone;
+} kept;
+
+static bool keep_on(void)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    if (!nvn_flag_on("RELIFT_NVN_SET_KEEP", &on, &is_ab))
+        return false;
+    if (!kept.tried) {
+        kept.tried = true;
+        VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, SET_POOL_SETS * 8 },
+                                       { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, SET_POOL_SETS / 2 * NVN_STORAGE_SLOTS * NVN_STAGES } };
+        VkDescriptorPoolCreateInfo pci = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+                                           .flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT,
+                                           .maxSets = SET_POOL_SETS,
+                                           .poolSizeCount = 2,
+                                           .pPoolSizes = ps };
+        if (VK(vkCreateDescriptorPool)(g.dev, &pci, NULL, &kept.pool) != VK_SUCCESS)
+            return false;
+        if (!nvn_vk_staging_new(&kept.bank, (uint64_t)KEPT_BANKS * UBO_BYTES))
+            return false;
+        memset(kept.bank.map, 0, (size_t)KEPT_BANKS * UBO_BYTES);
+        kept.cuts = nvn_pool_cuts();
+        kept.ready = true;
+    }
+    return kept.ready;
+}
+
+/** @brief The seq the batch being recorded will have. */
+static uint64_t kept_seq(void) { return nvn_vk_submitted() + 1; }
+
+static uint64_t kept_hash(const uint8_t *p, uint32_t n)
+{
+    uint64_t h = 0x9e3779b97f4a7c15ull ^ n;
+    uint32_t i = 0;
+    for (; i + 8 <= n; i += 8) {
+        uint64_t w;
+        memcpy(&w, p + i, 8);
+        h = (h ^ w) * 0xff51afd7ed558ccdull;
+        h ^= h >> 32;
+    }
+    for (; i < n; i++)
+        h = (h ^ p[i]) * 0x100000001b3ull;
+    return h;
+}
+
+/** @brief A uniform buffer descriptor for the n bytes at src in a kept bank, padded with zeros to a whole bank; false when every bank it may take is in use. */
+static bool kept_bank(const void *src, uint64_t n, VkDescriptorBufferInfo *bi)
+{
+    if (!src || n > UBO_BYTES || !keep_on())
+        return false;
+    uint64_t h = kept_hash(src, (uint32_t)n), fin = nvn_vk_finished(), seq = kept_seq();
+    int64_t take = -1;
+    for (uint32_t p = 0; p < KEPT_PROBE; p++) {
+        uint32_t i = (uint32_t)((h + p) % KEPT_BANKS);
+        uint8_t *at = kept.bank.map + (size_t)i * UBO_BYTES;
+        if (kept.banks[i].seq && kept.banks[i].hash == h && kept.banks[i].n == n && !memcmp(at, src, n)) {
+            kept.banks[i].seq = seq;
+            *bi = (VkDescriptorBufferInfo){ kept.bank.buf, (VkDeviceSize)i * UBO_BYTES, UBO_BYTES };
+            return true;
+        }
+        if (kept.banks[i].seq <= fin && (take < 0 || kept.banks[i].seq < kept.banks[take].seq))
+            take = i;
+    }
+    if (take < 0)
+        return false;
+    uint8_t *at = kept.bank.map + (size_t)take * UBO_BYTES;
+    memcpy(at, src, n);
+    if (kept.banks[take].len > n)
+        memset(at + n, 0, kept.banks[take].len - n);
+    kept.banks[take].hash = h;
+    kept.banks[take].n = kept.banks[take].len = (uint32_t)n;
+    kept.banks[take].seq = seq;
+    rl_gpumem_count(RL_GPUMEM_UPLOAD_BYTES, n);
+    *bi = (VkDescriptorBufferInfo){ kept.bank.buf, (VkDeviceSize)take * UBO_BYTES, UBO_BYTES };
+    return true;
+}
+
+bool nvn_draw_kept_bank(const void *src, uint64_t n, VkDescriptorBufferInfo *bi) { return kept_bank(src, n, bi); }
+
+/** @brief bank_of for the constant banks of draws: a kept bank when one is free, so the draw's sets may be kept. */
+static int draw_bank(replay *r, const void *src, uint64_t n, VkDescriptorBufferInfo *bi)
+{
+    return kept_bank(src, n, bi) ? RL_OK : bank_of(r, src, n, bi);
+}
+
+/** @brief Frees the kept sets that no batch still running may use. */
+static void kept_reap(void)
+{
+    uint64_t fin = nvn_vk_finished();
+    uint32_t k = 0;
+    for (uint32_t i = 0; i < kept.ngone; i++) {
+        if (kept.gone[i].seq <= fin)
+            VK(vkFreeDescriptorSets)(g.dev, kept.pool, 2, kept.gone[i].set);
+        else
+            kept.gone[k++] = kept.gone[i];
+    }
+    kept.ngone = k;
+}
+
+static void kept_retire(uint32_t i)
+{
+    if (!kept.sets[i].seq)
+        return;
+    if (kept.ngone == kept.capgone) {
+        uint32_t cap = kept.capgone ? kept.capgone * 2 : 256;
+        struct gone *v = realloc(kept.gone, cap * sizeof *v);
+        if (!v) {
+            nvn_vk_wait_idle();
+            kept_reap();
+        } else {
+            kept.gone = v;
+            kept.capgone = cap;
+        }
+    }
+    if (kept.ngone < kept.capgone)
+        kept.gone[kept.ngone++] = (struct gone){ { kept.sets[i].e.set[0], kept.sets[i].e.set[1] }, kept.sets[i].seq };
+    else
+        VK(vkFreeDescriptorSets)(g.dev, kept.pool, 2, kept.sets[i].e.set);
+    kept.sets[i].seq = 0;
+}
+
+/**
+ * @brief The kept sets for the writes wr (key and hash h as constant_sets makes them), found or made and written;
+ * false when the kept pool has no room.
+ */
+static bool kept_sets(const VkDescriptorSetLayout *layouts_in, VkWriteDescriptorSet *wr, const uint8_t *which, uint32_t n,
+                      const uint64_t *key, uint64_t h, VkDescriptorSet sets[3])
+{
+    uint64_t cuts = nvn_pool_cuts();
+    if (cuts != kept.cuts) {
+        for (uint32_t i = 0; i < SET_CACHE; i++)
+            kept_retire(i);
+        kept.cuts = cuts;
+    }
+    uint32_t at = (uint32_t)((h ^ h >> 29) % SET_CACHE);
+    set_entry *e = &kept.sets[at].e;
+    if (kept.sets[at].seq && e->n == n && e->layout[0] == layouts_in[0] && e->layout[1] == layouts_in[1] &&
+        !memcmp(e->key, key, (size_t)n * KEY_WORDS * sizeof key[0])) {
+        kept.sets[at].seq = kept_seq();
+        sets[0] = e->set[0];
+        sets[1] = e->set[1];
+        kept_found++;
+        return true;
+    }
+    kept_retire(at);
+    kept_reap();
+    uint64_t *copy = realloc(e->key, (size_t)(n ? n : 1) * KEY_WORDS * sizeof key[0]);
+    if (!copy)
+        return false;
+    e->key = copy;
+    VkDescriptorSetAllocateInfo ai = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+                                       .descriptorPool = kept.pool,
+                                       .descriptorSetCount = 2,
+                                       .pSetLayouts = layouts_in };
+    if (VK(vkAllocateDescriptorSets)(g.dev, &ai, sets) != VK_SUCCESS)
+        return false;
+    for (uint32_t i = 0; i < n; i++)
+        wr[i].dstSet = sets[which[i]];
+    sets_made += 2;
+    set_writes += n;
+    if (n)
+        VK(vkUpdateDescriptorSets)(g.dev, n, wr, 0, NULL);
+    memcpy(e->key, key, (size_t)n * KEY_WORDS * sizeof key[0]);
+    e->n = n;
+    e->layout[0] = layouts_in[0];
+    e->layout[1] = layouts_in[1];
+    e->set[0] = sets[0];
+    e->set[1] = sets[1];
+    kept.sets[at].seq = kept_seq();
+    return true;
 }
 
 /**
@@ -1716,6 +1918,11 @@ static int constant_sets(replay *r, const VkDescriptorSetLayout *layouts_in, VkW
     set_stat[0]++;
     for (uint32_t i = 0; i < n; i++)
         set_stat[1 + which[i]]++;
+    bool keep = keep_on();
+    for (uint32_t i = 0; i < n && keep; i++)
+        keep = wr[i].pBufferInfo->buffer != g.arena.buf;
+    if (keep && kept_sets(layouts_in, wr, which, n, key, h, sets))
+        return RL_OK;
     if (e->flushes == g.flushes && e->n == n && e->layout[0] == layouts_in[0] && e->layout[1] == layouts_in[1] &&
         !memcmp(e->key, key, (size_t)n * KEY_WORDS * sizeof key[0])) {
         sets[0] = e->set[0];
@@ -2012,7 +2219,7 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
                 rc = nvn_draw_c1_bank(r, &r->st->consts[s], &bi[n]);
             } else if (b == 2) {
                 nvn_bank_kind = 2;
-                rc = bank_of(r, r->st->bank2_host[s], NVN_BANK2_BYTES, &bi[n]);
+                rc = draw_bank(r, r->st->bank2_host[s], NVN_BANK2_BYTES, &bi[n]);
             } else if (b == 0) {
                 for (uint32_t k = 0; k < NVN_STORAGE_SLOTS && s != NVN_STAGE_COMPUTE; k++) {
                     /* the program reaches these through the addresses in c[0] itself: one at 0 loses the device */
@@ -2032,7 +2239,7 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
                     if (s >= NVN_STAGE_TASK)
                         memcpy(c0 + MESH_FIRST_TASK_OFFSET, &first_task, 4);
                     nvn_bank_kind = 0;
-                    rc = bank_of(r, c0, cl ? c0_used(s) : sizeof c0, &bi[n]);
+                    rc = draw_bank(r, c0, cl ? c0_used(s) : sizeof c0, &bi[n]);
                     if (rc == RL_OK && cl)
                         c0_keep(cl, r->st, s, first_task, &bi[n]);
                 }
@@ -2056,7 +2263,7 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
                 continue;
             if (b == PUSH_BINDING) {
                 nvn_bank_kind = 4;
-                int trc = bank_of(r, r->st->gfx_push[0], NVN_PUSH_BYTES, &bi[n]);
+                int trc = draw_bank(r, r->st->gfx_push[0], NVN_PUSH_BYTES, &bi[n]);
                 if (trc != RL_OK)
                     return trc;
                 wr[n] = (VkWriteDescriptorSet){ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
