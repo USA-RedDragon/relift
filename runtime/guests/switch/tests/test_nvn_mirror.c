@@ -4323,3 +4323,35 @@ TEST(nvn_mirror_by_marks_merges_a_cpu_and_a_gpu_write_on_one_page_exactly)
     CHECK_EQ(m[at + 29 * hp], 0x78u);
     marks_done();
 }
+
+/**
+ * The pages a take found written, apart from each other, go to the device in one copy command with a region each, and
+ * every one arrives before the dispatch recorded after the sync reads it.
+ */
+TEST(nvn_mirror_by_marks_uploads_a_takes_pages_in_one_copy_command)
+{
+    rl_ctx *c;
+    uint8_t *m;
+    uint64_t at, gpu, hp;
+    replay r;
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    CHECK(marks_pool(&c, &m, &at, &gpu, &r, 0x280));
+    hp = hos.vm.host_page;
+    CHECK(run_copy(&r, gpu, gpu + 30 * hp, 1));
+    for (uint32_t k = 0; k < 5; k++)
+        guest_st32(m, at + (2 + 4 * k) * hp, 0x700 + k);
+    nvn_mirror_take();
+    uint64_t before = nvn_vk_calls[VKG_vkCmdCopyBuffer];
+    nvn_vk_count_on = 1;
+    CHECK(nvn_mirror_sync(&r, false));
+    nvn_vk_count_on = 0;
+    CHECK_EQ(nvn_vk_calls[VKG_vkCmdCopyBuffer] - before, 1u);
+    for (uint32_t k = 0; k < 5; k++) {
+        CHECK(run_copy(&r, gpu + (2 + 4 * k) * hp, gpu + 31 * hp, 1));
+        CHECK_EQ(rl_ld32(m, at + 31 * hp), 0x701u + k);
+    }
+    marks_done();
+}
