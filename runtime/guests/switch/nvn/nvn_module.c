@@ -1022,3 +1022,29 @@ bool nvn_cuda_shared_words(const nvn_module *m, uint32_t dynamic, uint32_t limit
     *words = bytes ? (uint32_t)((bytes + 3u) / 4u) : 1u;
     return true;
 }
+
+bool nvn_base_range(const nvn_module *m, const uint8_t *c0, uint32_t c0_size, uint32_t off, uint64_t *start,
+                    uint64_t *bytes)
+{
+    const nvn_iface_rec *found = NULL;
+    for (uint32_t i = 0; i < m->nrecs; i++) {
+        uint32_t k = m->recs[i].kind;
+        if (k == NVN_IFACE_GLOBAL_MEMORY || k == NVN_IFACE_GLOBAL_STORE || k == NVN_IFACE_BINDLESS)
+            return false;
+        if (k == NVN_IFACE_BASE_RANGE && m->recs[i].bank == off)
+            found = &m->recs[i];
+    }
+    if (!found || (uint64_t)off + 8 > c0_size)
+        return false;
+    uint64_t base;
+    memcpy(&base, c0 + off, 8);
+    int64_t lo = (int32_t)found->offset, hi = (int32_t)found->spec;
+    if (hi < lo)
+        return false;
+    uint64_t s = base + (uint64_t)lo;
+    if ((lo < 0 && s > base) || (lo >= 0 && s < base) || s + (uint64_t)(hi - lo) < s)
+        return false;
+    *start = s;
+    *bytes = (uint64_t)(hi - lo) + 1;
+    return true;
+}

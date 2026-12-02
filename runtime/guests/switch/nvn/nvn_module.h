@@ -277,5 +277,13 @@ bool nvn_cuda_shared_words(const nvn_module *m, uint32_t dynamic, uint32_t limit
  */
 uint32_t nvn_store_ranges(const nvn_module *m, const uint8_t *c0, uint32_t c0_size, const uint8_t *c1,
                           uint32_t c1_size, uint64_t *lo, uint64_t *hi, uint32_t max);
+/**
+ * @brief The GPU bytes [*start, *start + *bytes) m's loads, stores and atomics through its compute base at c[0] byte
+ * off reach at a dispatch whose c[0] is c0 (c0_size bytes), from its NVN_IFACE_BASE_RANGE record. False when the base
+ * has no such record, m also reaches guest memory by address (a global, global store or bindless record), the base is
+ * past c0 or the range wraps: the base may then be accessed anywhere past it.
+ */
+bool nvn_base_range(const nvn_module *m, const uint8_t *c0, uint32_t c0_size, uint32_t off, uint64_t *start,
+                    uint64_t *bytes);
 
 #endif
