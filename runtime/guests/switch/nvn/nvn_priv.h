@@ -204,6 +204,8 @@ int nvn_vk_timeline_check(void);
 bool nvn_vk_settle(void);
 /** @brief Waits for the batches in flight up to the one with sequence number seq; later batches keep running. Needs the lock. */
 bool nvn_vk_settle_through(uint64_t seq);
+/** @brief Test hook: RELIFT_NVN_SUBMIT_LAZY forced on (1), off (0) or back to the environment (-1). */
+void nvn_vk_submit_lazy_force(int on);
 /** @brief RELIFT_NVN_SYNC_THROUGH=1 (default off): nvnSyncWait waits only through its own batch, not for every batch in flight. */
 bool nvn_vk_sync_through(void);
 /** @brief RELIFT_NVN_WORKER_LOCK=narrow (default off): see nvn_vk_sync_retire. */

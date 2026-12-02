@@ -4639,6 +4639,19 @@ uint64_t nvn_vk_fence_seq(void)
 
 uint64_t nvn_vk_finished(void) { return __atomic_load_n(&g_finished, __ATOMIC_ACQUIRE); }
 
+/**
+ * @brief RELIFT_NVN_SUBMIT_LAZY=1, a measurement only (wrong where the guest or a later upload meets mirror pages a
+ * batch wrote before their readback lands): a submit whose batch copies mirrors back returns without waiting for it;
+ * the readback lands when its slot is next waited for. It says how much of the frame the submit's landing holds, as
+ * an upper bound for landing it lazily and exactly.
+ */
+static int submit_lazy_flag = -1;
+static int8_t submit_lazy_ab = -1;
+
+static bool submit_lazy(void) { return nvn_flag("RELIFT_NVN_SUBMIT_LAZY", &submit_lazy_flag, &submit_lazy_ab) == 1; }
+
+void nvn_vk_submit_lazy_force(int on) { submit_lazy_flag = on; }
+
 bool(nvn_vk_submit)(replay *r)
 {
     if (!g_recording)
@@ -4655,6 +4668,10 @@ bool(nvn_vk_submit)(replay *r)
     /* RELIFT_NVN_BOUND: the mirrors land when their slot is next waited for. */
     if (nvn_vk_bound_on() && !bound_keeps(nvn_wait_site)) {
         nvn_vk_bound_skip(nvn_wait_site);
+        return true;
+    }
+    if (submit_lazy()) {
+        __atomic_add_fetch(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);
         return true;
     }
     const char *site = nvn_wait_site;
