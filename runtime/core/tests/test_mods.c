@@ -9,6 +9,8 @@
 #include <relift/pad.h>
 #include <relift/settings.h>
 
+#include <unistd.h>
+
 static uint64_t v0(rl_ctx *c, uint8_t *mem) { (void)c; (void)mem; return 0; }
 static uint64_t v1(rl_ctx *c, uint8_t *mem) { (void)c; (void)mem; return 1; }
 static uint64_t v2(rl_ctx *c, uint8_t *mem) { (void)c; (void)mem; return 2; }
@@ -189,4 +191,23 @@ TEST(start_mods_ignore_changes_while_running)
     CHECK_EQ(rl_mods_frame(), 0u);
     CHECK(g_slot == v2 && !rl_mod_on(0));
     rl_mods_reset();
+}
+
+TEST(mods_log_a_line_under_the_mod_tag)
+{
+    int fds[2];
+    CHECK_EQ(pipe(fds), 0);
+    fflush(stderr);
+    int saved = dup(2);
+    dup2(fds[1], 2);
+    relift_log("teleport to %s: %d", "Market_Child", 1);
+    fflush(stderr);
+    dup2(saved, 2);
+    close(saved);
+    close(fds[1]);
+    char text[512] = "";
+    ssize_t n = read(fds[0], text, sizeof text - 1);
+    close(fds[0]);
+    CHECK(n > 0);
+    CHECK(strstr(text, "mod] teleport to Market_Child: 1") != NULL);
 }
