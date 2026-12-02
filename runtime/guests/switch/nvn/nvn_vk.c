@@ -1187,6 +1187,7 @@ static void bring_up(void)
             memcpy(&g.draw_mesh_indirect_count, &cnt, sizeof cnt);
         }
     }
+    nvn_rec_wrap_ext();
     g.queue = (VkQueue)(uintptr_t)core->guest_queue;
     VK(vkGetPhysicalDeviceMemoryProperties)(g.phys, &g.memprops);
     {
@@ -3193,6 +3194,7 @@ bool nvn_vk_begin(replay *r)
     nvn_dyn_reset();
     if (VK(vkResetCommandBuffer)(g.cb, 0) != VK_SUCCESS || VK(vkBeginCommandBuffer)(g.cb, &bi) != VK_SUCCESS)
         return false;
+    nvn_rec_start(g.cb);
     nvn_counters_batch_begin(g.cb);
     g_recording = true;
     g_batch_t0 = now_ns();

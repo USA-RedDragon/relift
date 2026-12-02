@@ -9,6 +9,7 @@
 #include "nvn_priv.h"
 #include "gpumem.h"
 #include "nvn_watch.h"
+#include "nvn_rec.h"
 #include "vkf.h"
 
 #include <relift/upscale.h>
@@ -505,6 +506,12 @@ static inline void (*nvn_vk_fn(unsigned cmd))(void)
     __atomic_fetch_add(&nvn_vk_call_seq, 1, __ATOMIC_RELAXED);
     if (__builtin_expect(nvn_vk_count_on != 0, 0))
         __atomic_fetch_add(&nvn_vk_calls[cmd], 1, __ATOMIC_RELAXED);
+    /* A vkCmd* goes to its encoder, which hands it to the recorder when its batch is recorded with it
+     * (nvn_rec.c); a call that must see the recorder's calls made first waits for them. */
+    if (nvn_rec_thunks[cmd])
+        return nvn_rec_thunks[cmd];
+    if (__builtin_expect(nvn_rec_busy != 0, 0) && nvn_rec_sync_cmds[cmd])
+        nvn_rec_sync_call(cmd);
     return g.fns.f[cmd];
 }
 

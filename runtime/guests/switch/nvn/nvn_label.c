@@ -78,6 +78,7 @@ void nvn_label_draw(VkCommandBuffer cb, const char *kind, const char *const keys
         if (keys[s])
             o += snprintf(text + o, sizeof text - (size_t)o, " %s %s", stage[s], short_key(keys[s], k));
     VkDebugUtilsLabelEXT l = { .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT, .pLabelName = text };
+    nvn_rec_drain();
     L.insert(cb, &l);
 }
 

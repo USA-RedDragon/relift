@@ -1452,6 +1452,7 @@ int nvn_upscale_run(replay *r, const nvn_upscale_job *j)
         if (!nvn_vk_begin(r))
             return nvn_vk_stop(r, "the host device could not begin a command buffer");
         nvn_vk_barrier(g.cb);
+        nvn_rec_drain();
         if (rl_upscaler_record(u, (uint64_t)(uintptr_t)g.cb, &ui))
             break;
     }
