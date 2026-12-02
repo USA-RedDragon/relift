@@ -1,0 +1,57 @@
+/**
+ * @file nvn_rec.h
+ * @brief The command recorder (nvn_rec.c): a thread that makes the layer's vkCmd* calls on the batch's command
+ * buffer in the order the replay encodes them.
+ */
+#ifndef RELIFT_NVN_REC_H
+#define RELIFT_NVN_REC_H
+
+#include "vkf.h"
+
+#include <stdbool.h>
+#include <stdint.h>
+
+/** @brief Set while a batch's command buffer is recorded with the recorder (or hashed in check mode). */
+extern uint32_t nvn_rec_busy;
+/** @brief The encoder VK() gives for a vkCmd*, by command; NULL where the command has none. */
+extern void (*const nvn_rec_thunks[VKG_COUNT])(void);
+/** @brief What a call with no encoder does while nvn_rec_busy: 0 nothing, NVN_REC_DRAIN or NVN_REC_STOP. */
+extern uint8_t nvn_rec_sync_cmds[VKG_COUNT];
+/** @brief The call waits for the recorder to make every call before it (a vkCmd* with no encoder). */
+#define NVN_REC_DRAIN 1u
+/** @brief The call ends the recorder's batch after draining (begin, end or reset of a command buffer, the pool's calls). */
+#define NVN_REC_STOP 2u
+
+/** @brief Fills nvn_rec_sync_cmds (once, before the first VK() call). */
+void nvn_rec_init(void);
+/** @brief Starts a batch on cb, which was just begun: from now its vkCmd* go to the recorder when the switch is on. */
+void nvn_rec_start(VkCommandBuffer cb);
+/** @brief Waits until the recorder has made every call handed to it; for a recorder the layer does not own. */
+void nvn_rec_drain(void);
+/** @brief Drains and ends the recorder's batch, as an end of the command buffer does. */
+void nvn_rec_sync(void);
+/** @brief Before a call on command buffer cb made outside VK(): drains when cb is not the recorder's batch. */
+void nvn_rec_other(VkCommandBuffer cb);
+/** @brief What VK() does before a call nvn_rec_sync_cmds names while nvn_rec_busy. */
+void nvn_rec_sync_call(unsigned cmd);
+/** @brief Points the layer's extension command pointers (g.begin_cond and kin) at their encoders, once they are loaded. */
+void nvn_rec_wrap_ext(void);
+
+/** @brief The recorder's counts since the start. */
+typedef struct nvn_rec_stats {
+    /** @brief Batches started with the recorder, calls encoded, calls made at once, drains that waited, waits for the recorder. */
+    uint64_t batches, calls, direct, drains, waits;
+    /** @brief Calls on another command buffer while a batch was recorded, and check-mode batches whose hashes differed. */
+    uint64_t others, mismatches;
+} nvn_rec_stats;
+void nvn_rec_stats_get(nvn_rec_stats *out);
+
+/**
+ * @brief Test hook: sets the switch (-1 reads RELIFT_NVN_RECORDER, 0 off, 1 on, 2 check) and, in check mode, whether
+ * the calls go through the ring and thread (else they are encoded, hashed and run at once).
+ */
+void nvn_rec_test_mode(int mode, bool ring);
+/** @brief Test hook: the encode hashes of the last check-mode batches (at most max, oldest first), then forgets them. */
+uint32_t nvn_rec_test_hashes(uint64_t *out, uint32_t max);
+
+#endif
