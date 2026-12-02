@@ -4199,10 +4199,27 @@ static bool writes_into_read(const write_set *w, uint64_t lo, uint64_t hi)
  */
 enum { EW_REC_ALL, EW_REC_RANGE, EW_REC_MARKS, EW_FLY_ALL, EW_FLY_RANGE, EW_FLY_MARKS, EW_REASONS };
 static struct {
-    uint64_t settles, held[EW_REASONS], deferred, mirror, ns;
-    /** @brief Set while sched_settled reads a word, so wait_writers counts its deferred readback flush. */
-    bool in;
+    uint64_t settles, held[EW_REASONS], signals, deferred, past, mirror, ns;
+    /**
+     * @brief in: set while sched_settled reads a word, so wait_writers counts its deferred readback flush; lands: the
+     * read is a signal's, which the deferred readback lands before.
+     */
+    bool in, lands;
 } evw;
+
+/** @brief The cache of RELIFT_NVN_READ_PAST_READBACK (nvn_flag), which nvn_vk_read_past_readback_check sets. */
+static int read_past_flag = -1;
+static int8_t read_past_ab = -1;
+
+/**
+ * @brief RELIFT_NVN_READ_PAST_READBACK (on; 0 for the path before, RELIFT_NVN_AB can name it): a read of guest memory
+ * that touches no mirror, held by a batch in flight while a mirror readback is deferred (g_readback_deferred), waits
+ * through its writer only, not for the recording batch and the readback as well: the readback lands only mirror pages.
+ */
+static bool read_past_readback_on(void)
+{
+    return nvn_flag_on("RELIFT_NVN_READ_PAST_READBACK", &read_past_flag, &read_past_ab) != 0;
+}
 
 static bool wait_writers(uint64_t lo, uint64_t hi, bool all)
 {
@@ -4212,12 +4229,16 @@ static bool wait_writers(uint64_t lo, uint64_t hi, bool all)
             seq = pending[s].seq;
     if (!seq)
         return true;
-    /* a writer may have written mirrors whose readback no batch carries yet: it goes now, and lands */
-    if (g_readback_deferred) {
+    /* A writer may have written mirrors whose readback no batch carries yet: it goes now, and lands. A readback
+     * writes only mirror pages, so a read that touches none waits through its writer alone; an event signal's does
+     * not, as the guest sees the writer's work done once the word changes (evw.lands). */
+    if (g_readback_deferred && (all || evw.lands || !read_past_readback_on() || nvn_mirror_guest(lo, hi - lo))) {
         if (evw.in)
             evw.deferred++;
         return (nvn_vk_flush)(NULL);
     }
+    if (g_readback_deferred && evw.in)
+        evw.past++;
     if (nvn_vk_bound_on() && !bound_keeps(nvn_wait_site)) {
         nvn_vk_bound_skip(nvn_wait_site);
         return true;
@@ -4250,21 +4271,27 @@ static int event_hold_reason(uint64_t lo, uint64_t hi)
     return (rec ? EW_REC_ALL : EW_FLY_ALL) + k;
 }
 
-/** @brief sched_settled's read of the event word at addr, counted by why it waits (evw). */
-static bool event_settled(uint64_t addr)
+/**
+ * @brief sched_settled's read of the event word at addr, counted by why it waits (evw). A signal (signal) lets the
+ * guest see the work before it as done, so it waits as a read of a mirror page does: a deferred mirror readback lands.
+ */
+static bool event_settled(uint64_t addr, bool signal)
 {
     evw.settles++;
     int why = event_hold_reason(addr, addr + 4);
     if (why < 0)
         return nvn_vk_reading_guest(addr, 4);
     evw.held[why]++;
+    if (signal)
+        evw.signals++;
     if (nvn_mirror_guest(addr, 4))
         evw.mirror++;
     nvn_vk_wait_why("event word", addr, addr + 4);
     int64_t t0 = now_ns();
     evw.in = true;
+    evw.lands = signal;
     bool ok = nvn_vk_reading_guest(addr, 4);
-    evw.in = false;
+    evw.in = evw.lands = false;
     evw.ns += (uint64_t)(now_ns() - t0);
     return ok;
 }
@@ -4276,14 +4303,16 @@ static void event_wait_report(double frames)
     for (uint32_t i = 0; i < EW_REASONS; i++)
         held += evw.held[i];
     rl_log(RL_LOG_INFO, "nvn",
-           "event word waits per present: %.1f of %.1f checks (%.2f ms); held by the recording batch: %.1f anywhere, "
-           "%.1f range, %.1f mirror marks; by a batch in flight: %.1f anywhere, %.1f range, %.1f mirror marks; %.1f "
-           "flushed for a deferred mirror readback; %.1f words in a mirror",
+           "event word waits per present: %.1f of %.1f checks (%.2f ms, %.1f for signals); held by the recording "
+           "batch: %.1f anywhere, %.1f range, %.1f mirror marks; by a batch in flight: %.1f anywhere, %.1f range, %.1f "
+           "mirror marks; %.1f flushed for a deferred mirror readback, %.1f waited past one "
+           "(RELIFT_NVN_READ_PAST_READBACK); %.1f words in a mirror",
            (double)held / frames, (double)evw.settles / frames, (double)evw.ns / 1e6 / frames,
+           (double)evw.signals / frames,
            (double)evw.held[EW_REC_ALL] / frames, (double)evw.held[EW_REC_RANGE] / frames,
            (double)evw.held[EW_REC_MARKS] / frames, (double)evw.held[EW_FLY_ALL] / frames,
            (double)evw.held[EW_FLY_RANGE] / frames, (double)evw.held[EW_FLY_MARKS] / frames,
-           (double)evw.deferred / frames, (double)evw.mirror / frames);
+           (double)evw.deferred / frames, (double)evw.past / frames, (double)evw.mirror / frames);
     memset(&evw, 0, sizeof evw);
 }
 
@@ -5019,6 +5048,61 @@ int nvn_vk_open_write_check(void)
     if (!rc && (!nvn_vk_reading_guest(0x10004ff0ull, 0x20) || g_recording || nvn_vk_finished() != nvn_vk_submitted()))
         rc = 3;
     nvn_vk_settle();
+    nvn_unlock();
+    return rc;
+}
+
+/**
+ * @brief For nvn_vk_read_past_readback_check: records a batch that may write anywhere, ends it as a set's batch does
+ * (its mirror readback deferred), and opens the next; the writer's number, or 0 when that did not hold.
+ */
+static uint64_t deferred_writer(replay *r)
+{
+    if (!nvn_vk_begin(r))
+        return 0;
+    nvn_vk_mark_write();
+    g_chunk_submit = true;
+    bool ok = nvn_vk_submit(r);
+    g_chunk_submit = false;
+    uint64_t writer = nvn_vk_submitted();
+    if (!ok || g_recording || !g_readback_deferred || !nvn_vk_begin(r))
+        return 0;
+    return writer;
+}
+
+int nvn_vk_read_past_readback_check(uint64_t mirror, uint64_t other)
+{
+    nvn_lock();
+    int rc = 0, was = read_past_flag;
+    replay r;
+    memset(&r, 0, sizeof r);
+    for (int arm = 1; arm >= 0 && !rc; arm--) {
+        read_past_flag = arm;
+        uint64_t writer = nvn_vk_settle() ? deferred_writer(&r) : 0;
+        if (!writer)
+            rc = 1;
+        /* a read of bytes in no mirror waits through the writer only (with the setting off, flushes all) */
+        if (!rc && (!nvn_vk_reading_guest(other, 4) || nvn_vk_finished() < writer))
+            rc = 2;
+        if (!rc && arm && (!g_recording || !g_readback_deferred))
+            rc = 3;
+        if (!rc && !arm && (g_recording || g_readback_deferred))
+            rc = 4;
+        nvn_vk_settle();
+        if (!arm)
+            continue;
+        /* an event signal on those bytes lands the readback first: the guest sees the writer's work done */
+        if (!rc &&
+            (!(writer = deferred_writer(&r)) || !event_settled(other, true) || g_recording || g_readback_deferred))
+            rc = 5;
+        nvn_vk_settle();
+        /* so does a read of a mirror page */
+        if (!rc && (!(writer = deferred_writer(&r)) || !nvn_vk_reading_guest(mirror, 4) || g_recording ||
+                    g_readback_deferred))
+            rc = 6;
+        nvn_vk_settle();
+    }
+    read_past_flag = was;
     nvn_unlock();
     return rc;
 }
@@ -10673,7 +10757,7 @@ static void sched_finished(void *user)
  * @brief Whether the event word at addr is settled: the device work that writes it is waited for (and nothing else), so
  * the flush before an event wait or signal is skipped. RELIFT_NVN_EVENT_FLUSH=1 keeps the flush before every event, for an A/B.
  */
-static bool sched_settled(void *user, uint64_t addr)
+static bool sched_settled(void *user, uint64_t addr, bool signal)
 {
     (void)user;
     static int always = -1;
@@ -10682,7 +10766,7 @@ static bool sched_settled(void *user, uint64_t addr)
         always = e && *e == '1';
     }
     /* waits for the device work that writes the word, and for nothing else */
-    return !always && event_settled(addr);
+    return !always && event_settled(addr, signal);
 }
 
 static const nvn_sched_ops sched_ops = { sched_exec, sched_flush, sched_word, sched_note, sched_signaled, sched_finished, sched_settled };

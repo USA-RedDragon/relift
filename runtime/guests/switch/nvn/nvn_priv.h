@@ -162,6 +162,13 @@ void nvn_vk_lock_poll_counts(uint64_t *drops, uint64_t *deferred);
  */
 int nvn_vk_open_write_check(void);
 /**
+ * @brief Checks RELIFT_NVN_READ_PAST_READBACK: behind a batch that may write anywhere and deferred its mirror readback,
+ * a read of guest bytes at other (in no mirror) waits through that batch only and leaves the recording batch open and
+ * the readback deferred (with the setting off, it flushes both), and a read at mirror (a mirror page) lands the
+ * readback. 0 when all hold.
+ */
+int nvn_vk_read_past_readback_check(uint64_t mirror, uint64_t other);
+/**
  * @brief Tests RELIFT_NVN_SPEC_KEY, RELIFT_NVN_SPEC_CODE and RELIFT_NVN_POOL_TEX_DEVICE on 256 guest bytes in imported
  * memory pool pool at at, behind a writer batch held on the device. mode 0: a buffer texture read through the upload
  * arena without waiting, its bytes unchanged at the check; 1: the writer fills the bytes, which the check copies to the
