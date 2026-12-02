@@ -23,6 +23,9 @@ pub const DRAWN: [Family; 5] = [
 
 /// How much wider than the game's glyph a drawing may be.
 const WIDE: f32 = 1.6;
+/// Codes whose first control is of one group (`lstick`, `lstick_x`, `lstick_y`; every `dpad_*`) are drawn at the
+/// size of the largest of the group's game glyphs, so a stick's press and its ways read as one set.
+///
 /// The step game glyphs' boxes are rounded to, in font units per em of 1000, so codes of about the same size share
 /// one drawing per input.
 const QUANTUM: f32 = 150.0;
@@ -160,10 +163,18 @@ pub fn build_font(
     let mut pool: HashMap<(Family, Vec<(Input, Option<Way>)>, [i32; 4]), Option<u16>> =
         HashMap::new();
     let mut plans: Vec<(u32, Vec<(u8, Vec<(u8, i8, u16)>, u16)>)> = Vec::new();
+    let group = |c: &[SlotControl]| c[0].control.split('_').next().unwrap_or("").to_string();
+    let mut sides: HashMap<String, f32> = HashMap::new();
+    for (&code, controls) in codes {
+        let (_, outline, _) = src.glyph_of(code).ok_or(Error::NoGlyph(code))?;
+        let b = outline.bounds().ok_or(Error::NoGlyph(code))?;
+        let e = sides.entry(group(controls)).or_insert(0.0);
+        *e = e.max(b.width().max(b.height()));
+    }
     for (&code, controls) in codes {
         let (_, outline, adv) = src.glyph_of(code).ok_or(Error::NoGlyph(code))?;
         let bounds = outline.bounds().ok_or(Error::NoGlyph(code))?;
-        let side = bounds.width().max(bounds.height());
+        let side = sides[&group(controls)];
         let key = [
             side,
             (bounds.x0 + bounds.x1) / 2.0,

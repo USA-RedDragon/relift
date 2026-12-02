@@ -463,26 +463,47 @@ fn crescent(cx: f32, cy: f32, rx: f32, ry: f32, ccx: f32, ccy: f32, r: f32) -> O
 /// down onto the cap. Pushed: an arrow outside it for each way.
 fn stick(letters: &FontOutlines, text: &str, ways: &[Way]) -> Option<Art> {
     let (cx, cy, r) = (MID, 560.0, 260.0);
-    let mut o = crescent(MID, 300.0, 340.0, 125.0, cx, cy, r + 45.0);
+    let (by, bry) = (300.0, 125.0);
+    let mut o = crescent(MID, by, 340.0, bry, cx, cy, r + 45.0);
     o.add(Outline::circle(cx, cy, r));
     o.cut(&label(letters, text, 230.0, 380.0, cx, cy)?);
-    let a = 230.0;
+    let a = 200.0;
     let h = a * 0.72;
+    let gap = 35.0;
     if ways.is_empty() {
-        o.add(arrow(Way::Down, cx, cy + r + 50.0, a));
+        o.add(arrow(Way::Down, cx, cy + r + gap, a));
     }
     for &w in ways {
         o.add(match w {
-            Way::Up => arrow(w, cx, cy + r + 50.0 + h, a),
-            Way::Down => arrow(w, cx, 300.0 - 125.0 - 50.0 - h, a),
-            Way::Left => arrow(w, cx - r - 60.0 - h, cy, a),
-            Way::Right => arrow(w, cx + r + 60.0 + h, cy, a),
+            Way::Up => arrow(w, cx, cy + r + gap + h, a),
+            Way::Down => arrow(w, cx, by - bry - gap - h, a),
+            Way::Left => arrow(w, cx - 340.0 - gap - h, by, a),
+            Way::Right => arrow(w, cx + 340.0 + gap + h, by, a),
         });
     }
-    Some(normalized(o))
+    let body = by - bry;
+    let top = cy + r;
+    Some(framed(o, body, top))
 }
 
-/// The d-pad: a cross outline with the arm of `way` filled; every arm filled for None.
+/// The drawing scaled so y0..y1 of it spans the 1000-unit height (what sticks out above or below, an arrow, goes
+/// past the box as a glyph's accents do) and moved to start at x 0.
+fn framed(o: Outline, y0: f32, y1: f32) -> Art {
+    let Some(b) = o.bounds() else {
+        return Art {
+            outline: o,
+            width: H,
+        };
+    };
+    let s = H / (y1 - y0);
+    Art {
+        outline: o.map(|p| pt((p.x - b.x0) * s, (p.y - y0) * s)),
+        width: b.width() * s,
+    }
+}
+
+/// The d-pad: a cross outline with the arm of `way` filled and an arrow beyond it pointing that way, so the
+/// direction reads at text size; every arm filled for None.
 fn dpad(way: Option<Way>) -> Art {
     let (a, b) = (330.0, 670.0);
     let cross = |lo: f32, hi: f32, e0: f32, e1: f32| {
@@ -508,17 +529,22 @@ fn dpad(way: Option<Way>) -> Art {
             width: H,
         };
     };
-    o.cut(&cross(a + 80.0, b - 80.0, 80.0, 920.0));
+    o.cut(&cross(a + 60.0, b - 60.0, 60.0, 940.0));
     o.add(match way {
-        Way::Up => Outline::rounded_rect(a, b, b, 1000.0, 40.0),
-        Way::Down => Outline::rounded_rect(a, 0.0, b, a, 40.0),
-        Way::Left => Outline::rounded_rect(0.0, a, a, b, 40.0),
-        Way::Right => Outline::rounded_rect(b, a, 1000.0, b, 40.0),
+        Way::Up => Outline::polygon(&[pt(a, b), pt(b, b), pt(b, 1000.0), pt(a, 1000.0)]),
+        Way::Down => Outline::polygon(&[pt(a, 0.0), pt(b, 0.0), pt(b, a), pt(a, a)]),
+        Way::Left => Outline::polygon(&[pt(0.0, a), pt(a, a), pt(a, b), pt(0.0, b)]),
+        Way::Right => Outline::polygon(&[pt(b, a), pt(1000.0, a), pt(1000.0, b), pt(b, b)]),
     });
-    Art {
-        outline: o,
-        width: H,
-    }
+    let (size, gap) = (300.0, 50.0);
+    let h = size * 0.72;
+    o.add(match way {
+        Way::Up => arrow(way, MID, 1000.0 + gap + h, size),
+        Way::Down => arrow(way, MID, -gap - h, size),
+        Way::Left => arrow(way, -gap - h, MID, size),
+        Way::Right => arrow(way, 1000.0 + gap + h, MID, size),
+    });
+    framed(o, 0.0, 1000.0)
 }
 
 /// The text on a key, by its USB HID usage; arrows are drawn, not written.
