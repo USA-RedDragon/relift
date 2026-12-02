@@ -27,7 +27,7 @@ A built program takes the same settings as `--relift-set debug.gdb=2345`. The se
 
 ## Trace function entries without a debugger
 
-`debug.trace_fn` (`RELIFT_TRACE_FN=<globs>`, or `relift run --trace <glob>`) needs no port: it plants a logging breakpoint on every lifted function a glob names and logs each entry as `trace <module>+0x<offset> <name> (x0, x1, x2)`. A glob is tried against the host symbol, the guest name, `module+0x<offset>` and `fn_<8 hex digits>` of the offset, so a stripped game is traced by address: `relift run --trace 'fn_008[0-3]*'`. It works in the same builds and on the same hosts as the breakpoints below (Linux on x86-64 and 64-bit Arm); anywhere else the log says so at start and nothing is traced.
+`debug.trace_fn` (`RELIFT_TRACE_FN=<globs>`, or `relift run --trace <glob>`) needs no port: it plants a logging breakpoint on every lifted function a glob names and logs each entry as `trace <module>+0x<offset> <name> (x0, x1, x2) from <return address>, <its caller's return address>` (the `from` part where the CPU keeps a frame chain: on 64-bit Arm, the link register and the frame records), so the line says which call site reached the function, as a save or event trace needs. A glob is tried against the host symbol, the guest name, `module+0x<offset>` and `fn_<8 hex digits>` of the offset, so a stripped game is traced by address: `relift run --trace 'fn_008[0-3]*'`. It works in the same builds and on the same hosts as the breakpoints below (Linux on x86-64 and 64-bit Arm); anywhere else the log says so at start and nothing is traced.
 
 ## Attach gdb
 

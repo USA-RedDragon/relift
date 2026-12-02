@@ -1043,7 +1043,7 @@ pub fn runtime_settings() -> Vec<Setting> {
         s(
             "debug.trace_fn",
             "Trace function calls (debugging)",
-            "Debugging, in a development build: comma separated globs of the lifted functions whose entry is logged (`trace` lines with the function and the first three argument registers). A glob is tried against the host symbol, the guest name, module+0x<offset> and fn_<8 hex digits> of the offset, so a stripped game's functions are named by address, as fn_008[0-3]* or tenpex+0x824e*. Empty: off",
+            "Debugging, in a development build: comma separated globs of the lifted functions whose entry is logged (`trace` lines with the function and the first three argument registers, then the return addresses of its caller and the caller's caller where the CPU keeps a frame chain). A glob is tried against the host symbol, the guest name, module+0x<offset> and fn_<8 hex digits> of the offset, so a stripped game's functions are named by address, as fn_008[0-3]* or tenpex+0x824e*. Empty: off",
             Value::String(String::new()),
             SettingKind::String,
         ),
