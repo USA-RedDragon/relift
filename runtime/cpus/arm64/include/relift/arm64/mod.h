@@ -254,6 +254,10 @@ static inline uint64_t *rl_a64_xp_(rl_ctx *c, int i) { return i == 31 ? &c->sp :
 #define S(n) rl_mod_f32_(rl_hc->v[(n)].s[0])
 /** @brief The double in the low bits of v<n>. */
 #define D(n) rl_mod_f64_(rl_hc->v[(n)].d[0])
+/** @brief The float in lane k (0 to 3) of v<n>. */
+#define S_LANE(n, k) rl_mod_f32_(rl_hc->v[(n)].s[(k)])
+/** @brief Sets lane k (0 to 3) of v<n> to the float v; the other lanes are kept. */
+#define rl_set_s_lane(n, k, val) (rl_hc->v[(n)].s[(k)] = rl_mod_b32_((float)(val)))
 /** @brief Sets the low 32 bits of v<n> to the float v; the rest is kept. */
 #define rl_set_s(n, val) (rl_hc->v[(n)].s[0] = rl_mod_b32_((float)(val)))
 /** @brief Sets the low 64 bits of v<n> to the double v; the rest is kept. */
