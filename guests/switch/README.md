@@ -77,7 +77,7 @@ choice.
 `relift build --mods <list>` builds code mods in: Atmosphere or Ryujinx mod
 directories, `.ips` files and `.pchtxt` files, applied in order. Two mods that
 write different bytes at one address are refused. Data mods and cheats are
-chosen at run time (`RELIFT_MODS`, `runtime/README.md`).
+chosen at run time (`RELIFT_MODS`, `runtime/README.md`; a cheat file may mark a cheat `#!off` and give it a description, and `RELIFT_CHEATS` or `rl_hos_mods_cheat_set` turns cheats on and off).
 
 Missed code, hot-loading, stop reports, `relift coverage` and `relift diff`
 are described in `docs/guides/usage.md`.
