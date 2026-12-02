@@ -747,7 +747,7 @@ void nvn_mirror_take(void)
 }
 
 /** @brief The layer's own writes that dirtied mirror pages, bytes by the code that made them (nvn_mirror_wrote_sites). */
-#define WROTE_SITES 16
+#define WROTE_SITES 128
 static struct {
     pthread_mutex_t mu;
     const void *at[WROTE_SITES];
@@ -776,7 +776,13 @@ void nvn_mirror_wrote_sites(char *out, size_t size, double frames)
     size_t o = 0;
     out[0] = 0;
     pthread_mutex_lock(&ws.mu);
-    for (uint32_t i = 0; i < WROTE_SITES && ws.at[i] && o + 48 < size; i++) {
+    for (uint32_t k = 0; k < 8 && o + 48 < size; k++) {
+        uint32_t i = WROTE_SITES;
+        for (uint32_t j = 0; j < WROTE_SITES && ws.at[j]; j++)
+            if (ws.bytes[j] && (i == WROTE_SITES || ws.bytes[j] > ws.bytes[i]))
+                i = j;
+        if (i == WROTE_SITES)
+            break;
         Dl_info di;
         uintptr_t off = (uintptr_t)ws.at[i];
         if (dladdr(ws.at[i], &di) && di.dli_fbase)
@@ -785,6 +791,8 @@ void nvn_mirror_wrote_sites(char *out, size_t size, double frames)
                               (double)ws.bytes[i] / 1024 / frames);
         ws.bytes[i] = 0;
     }
+    for (uint32_t j = 0; j < WROTE_SITES; j++)
+        ws.bytes[j] = 0;
     pthread_mutex_unlock(&ws.mu);
 }
 
