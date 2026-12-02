@@ -3,7 +3,7 @@
  * @brief The recorder: a thread that makes the layer's command buffer calls (vkCmd*) for the thread that replays.
  *
  * The replay thread spends a fifth of its time inside the host driver recording commands. With the recorder on
- * (RELIFT_NVN_RECORDER, on unless 0), VK() hands every vkCmd* the layer makes on the batch's command buffer to an
+ * (RELIFT_NVN_RECORDER=1; off by default: measured on Ocarina it cost 0.3 ms a present), VK() hands every vkCmd* the layer makes on the batch's command buffer to an
  * encoder (the thunk below of that command) that copies the call, its by-value arguments and every array or struct
  * they point to, into a byte ring; the recorder thread takes the records out in the order they were put in and makes
  * the same calls on the same command buffer. The device gets the same calls in the same order, so what it runs is
@@ -289,7 +289,7 @@ static int mode(void)
         return R.force;
     static int cache = -1;
     static int8_t is_ab = -1;
-    return nvn_flag_on("RELIFT_NVN_RECORDER", &cache, &is_ab);
+    return nvn_flag("RELIFT_NVN_RECORDER", &cache, &is_ab);
 }
 
 /**
