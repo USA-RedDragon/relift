@@ -6,9 +6,10 @@
  * by itself. Knows no guest.
  *
  * The setting `input.mouse.mode` picks what the mouse does: `off` (nothing,
- * the default), `stick` (the look deflection feeds bindings) or `delta` (the
- * look stays at rest and rl_mouse_take reports the motion). Sensitivity and
- * inversion apply to both.
+ * the default), `stick` (the look deflection feeds bindings) or `delta` (a
+ * program that calls rl_mouse_take at least every 150 ms gets the motion; motion
+ * it gives back, and all motion while it does not call, feeds the look).
+ * Sensitivity and inversion apply to both.
  */
 #ifndef RELIFT_MOUSE_H
 #define RELIFT_MOUSE_H

@@ -17,6 +17,7 @@
 #define TICK_NS INT64_C(10000000)
 #define MAX_TICKS 10
 #define WANT_NS INT64_C(1000000000)
+#define LIVE_NS INT64_C(150000000)
 #define PER_COUNT 0.03
 #define LEAST_LENGTH 0.2
 #define MOST_LENGTH 1.5
@@ -96,12 +97,16 @@ void rl_mouse_motion(int32_t dx, int32_t dy)
     double k = rl_mouse_sensitivity() * PER_COUNT;
     double sx = rl_setting_bool("input.mouse.invert_x") ? -1.0 : 1.0;
     double sy = rl_setting_bool("input.mouse.invert_y") ? 1.0 : -1.0;
+    int64_t now = (int64_t)rl_clock_ns();
     pthread_mutex_lock(&g.lock);
     if (g.captured) {
-        g.dx += dx;
-        g.dy += dy;
-        if (mode == RL_MOUSE_MODE_STICK)
+        bool live = g.taken && now - g.taken_ns < LIVE_NS;
+        if (mode == RL_MOUSE_MODE_DELTA && live) {
+            g.dx += dx;
+            g.dy += dy;
+        } else {
             look_add(sx * dx * k, sy * dy * k);
+        }
     }
     pthread_mutex_unlock(&g.lock);
 }
@@ -207,9 +212,12 @@ void rl_mouse_look(int64_t now_ns, float *x, float *y)
 bool rl_mouse_take(int32_t *dx, int32_t *dy)
 {
     int mode = rl_mouse_mode();
+    int64_t now = (int64_t)rl_clock_ns();
     pthread_mutex_lock(&g.lock);
+    if (g.taken && now - g.taken_ns >= LIVE_NS)
+        g.dx = g.dy = 0;
     g.taken = true;
-    g.taken_ns = (int64_t)rl_clock_ns();
+    g.taken_ns = now;
     bool ok = mode == RL_MOUSE_MODE_DELTA && g.captured;
     int64_t x = ok ? g.dx : 0, y = ok ? g.dy : 0;
     g.dx = g.dy = 0;
