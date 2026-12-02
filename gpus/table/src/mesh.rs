@@ -156,8 +156,10 @@ impl Pipelines {
 
 /// The interface record of a task or mesh program: the stage (6 or 7),
 /// whether the native back end draws it (else the compute one), whether
-/// the compute back end's draw is indexed, the guest workgroups per
-/// compute workgroup, and the topology (1 points, 2 lines, 3 triangles).
+/// the compute back end's draw is indexed, whether the first task may come
+/// from the push constants' array by `DrawIndex` (bit 10, the translation's
+/// `Interface::first_task_array`), the guest workgroups per compute
+/// workgroup, and the topology (1 points, 2 lines, 3 triangles).
 pub(crate) const RECORD_MESH: u32 = 4;
 /// The interface record of the limits of a pipeline: the vertices and
 /// primitives a mesh workgroup outputs, and the stage buffer's words.
@@ -168,8 +170,14 @@ pub(crate) const RECORD_MESH_LIMITS: u32 = 5;
 pub(crate) const RECORD_MESH_RECORD: u32 = 6;
 
 /// The records of a task or mesh program `m` translated for back end `path`
-/// with `mesh_slots`.
-pub(crate) fn records(m: &Member, path: MeshPath, mesh_slots: u32) -> Vec<[u32; 4]> {
+/// with `mesh_slots`, reading an indirect draw's first tasks by `DrawIndex`
+/// when `first_tasks`.
+pub(crate) fn records(
+    m: &Member,
+    path: MeshPath,
+    mesh_slots: u32,
+    first_tasks: bool,
+) -> Vec<[u32; 4]> {
     let p = &m.shape.pipeline;
     let stage = match m.role {
         Role::Task => 6,
@@ -186,7 +194,10 @@ pub(crate) fn records(m: &Member, path: MeshPath, mesh_slots: u32) -> Vec<[u32; 
     vec![
         [
             RECORD_MESH,
-            stage | u32::from(native) << 8 | u32::from(indexed(p)) << 9,
+            stage
+                | u32::from(native) << 8
+                | u32::from(indexed(p)) << 9
+                | u32::from(first_tasks) << 10,
             mesh_slots,
             topology,
         ],

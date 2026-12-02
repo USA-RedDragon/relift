@@ -45,7 +45,7 @@ pub use io::xfb::{
     SKIP as XFB_SKIP, XfbMemory, record_layout as xfb_record_layout,
 };
 pub use io::{A2C_SPEC, ALPHA_FUNC_SPEC};
-pub use io::{PUSH_WRITTEN_PAGES, WRITTEN_PAGE_BITS};
+pub use io::{PUSH_FIRST_TASKS, PUSH_WRITTEN_PAGES, WRITTEN_PAGE_BITS};
 
 /// [`Interface::unmarked_stores`]: a store or atomic through a buffer
 /// device address (an address no slot or pool holds, every global write of
@@ -151,6 +151,13 @@ pub struct Interface {
     /// The program dereferences 64-bit global addresses (buffer device
     /// addresses).
     pub global_memory: bool,
+    /// A task or mesh program of the native back end on a host with buffer
+    /// device addresses: the first task of its draw is the word of driver
+    /// bank c[0] at [`MESH_FIRST_TASK_OFFSET`] plus, when the 64-bit
+    /// address at [`PUSH_FIRST_TASKS`] in the push constants is not 0, the
+    /// u32 at that address plus 4 * `DrawIndex`. An indirect draw on the
+    /// device puts each record's first task there; a direct draw pushes 0.
+    pub first_task_array: bool,
     /// The program stores to, or does an atomic read-modify-write on, 64-bit
     /// global addresses.
     pub global_store: bool,
@@ -1480,7 +1487,7 @@ fn finish(mut c: Ctx, main: u32, entry: u32, var_at: usize) -> Res<Shader> {
     iface.extend(c.outputs.values());
     iface.extend(c.colors.values());
     iface.extend(c.globals.iter().copied());
-    if c.iface.global_memory {
+    if c.iface.global_memory || c.io.mesh.reads_first_tasks() {
         c.cap(5347);
         c.exts.insert("SPV_KHR_physical_storage_buffer");
     }
@@ -1498,7 +1505,11 @@ fn finish(mut c: Ctx, main: u32, entry: u32, var_at: usize) -> Res<Shader> {
     let mut e = vec![c.glsl];
     e.extend(crate::spirv::str_words("GLSL.std.450"));
     crate::spirv::inst(&mut c.m.ext, op::EXT_INST_IMPORT, &e);
-    let addressing = if c.iface.global_memory { 5348 } else { 0 };
+    let addressing = if c.iface.global_memory || c.io.mesh.reads_first_tasks() {
+        5348
+    } else {
+        0
+    };
     let model = if vmm {
         MEMORY_MODEL_VULKAN
     } else {
