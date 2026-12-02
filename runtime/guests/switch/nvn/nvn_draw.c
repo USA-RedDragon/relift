@@ -2981,8 +2981,10 @@ static void mark_stage_writes(const nvn_gfx *st, module *const *mods, uint32_t f
         if (rl_gpumem_on())
             memrep_anywhere(mods[s]);
         mirror_program(mods[s], s);
-        for (uint32_t j = 0; mods[s]->stores_guest && j < NVN_STORAGE_SLOTS; j++)
+        for (uint32_t j = 0; mods[s]->stores_guest && j < NVN_STORAGE_SLOTS; j++) {
             nvn_vk_mark_write_range(nvn_gpu_guest(st->gstorage[s][j].addr), st->gstorage[s][j].size);
+            nvn_pool_stored(st->gstorage[s][j].addr);
+        }
         if (!use)
             continue;
         nvn_pool_use_wide(mods[s]->pools, mods[s]->global_store);
@@ -4204,6 +4206,17 @@ static void diff_begin(replay *r, const module *m, const uint32_t groups[3], VkB
  * @brief RELIFT_NVN_POOL_USE: a dispatch's buffers as pool reads (its compute bases, storage and uniform buffers) and,
  * for a storing program, its bases and storage buffers as pool writes.
  */
+/** @brief A storing program's compute bases and storage buffers ask for their pools' move (nvn_pool_stored). */
+static void pool_store_dispatch(const nvn_gfx *st, const module *m, const uint8_t *c0, uint32_t nssbo)
+{
+    if (!m->stores_guest)
+        return;
+    for (uint32_t j = 0; j < m->ncbase; j++)
+        nvn_pool_stored(rl_ld64(c0, m->cbase[j]));
+    for (uint32_t i = 0; i < nssbo && i < NVN_STORAGE_SLOTS; i++)
+        nvn_pool_stored(st->storage[i].addr);
+}
+
 static void pool_use_dispatch(const nvn_gfx *st, const module *m, const uint8_t *c0, uint32_t nubo, uint32_t nssbo)
 {
     nvn_pool_use_wide(m->pools, m->global_store);
@@ -4434,6 +4447,7 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
         if (m->store_ranged && store_marked(m) && nvn_vk_wr_proof_on())
             store_ranges_proof(r, m, c0, &st->consts[NVN_STAGE_COMPUTE]);
     }
+    pool_store_dispatch(st, m, c0, nssbo);
     if (nvn_pool_use_on())
         pool_use_dispatch(st, m, c0, nubo, nssbo);
     if (dispatch_log_wants(m->key))
@@ -4577,6 +4591,7 @@ int nvn_cuda_dispatch(replay *r, const char *key, const uint8_t *params, uint32_
         }
     }
     mirror_program(m, NVN_STAGE_COMPUTE);
+    pool_store_dispatch(r->st, m, c0, 0);
     if (nvn_pool_use_on())
         pool_use_dispatch(r->st, m, c0, 0, 0);
     nvn_vk_begin_dispatch(r);
