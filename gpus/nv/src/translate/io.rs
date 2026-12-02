@@ -132,6 +132,12 @@ pub const PUSH_SCALED_SIGNED: u32 = 12;
 /// 32-bit words, so the runtime copies back only those pages.
 pub const PUSH_WRITTEN_PAGES: u32 = 16;
 
+/// Byte offset in the fixed-state push constant block of the 64-bit device
+/// address of the first tasks of an indirect mesh draw's records, one u32
+/// per draw in `DrawIndex` order, or 0 for a direct draw (see
+/// [`super::Interface::first_task_array`]).
+pub const PUSH_FIRST_TASKS: u32 = 32;
+
 /// Bits of the written-page bitmap (a power of two).
 pub const WRITTEN_PAGE_BITS: u32 = 1 << 20;
 
@@ -591,7 +597,10 @@ impl Ctx {
         let u = self.u32t();
         let xfb = self.xfb_memory();
         let v2 = self.m.t_vec(u, 2);
-        let st = if xfb {
+        let first_tasks = self.io.mesh.first_tasks();
+        let st = if first_tasks {
+            self.m.t_struct_unique(&[f, f, u, u, v2, v2, v2])
+        } else if xfb {
             self.m.t_struct_unique(&[f, f, u, u, v2, v2])
         } else if self.host.mirror_writes {
             self.m.t_struct_unique(&[f, f, u, u, v2])
@@ -603,11 +612,14 @@ impl Ctx {
         self.m.member_deco(st, 1, 35, &[PUSH_ALPHA_REF]);
         self.m.member_deco(st, 2, 35, &[PUSH_SCALED_UNSIGNED]);
         self.m.member_deco(st, 3, 35, &[PUSH_SCALED_SIGNED]);
-        if self.host.mirror_writes || xfb {
+        if self.host.mirror_writes || xfb || first_tasks {
             self.m.member_deco(st, 4, 35, &[PUSH_WRITTEN_PAGES]);
         }
-        if xfb {
+        if xfb || first_tasks {
             self.m.member_deco(st, 5, 35, &[xfb::PUSH_XFB_SCRATCH]);
+        }
+        if first_tasks {
+            self.m.member_deco(st, 6, 35, &[PUSH_FIRST_TASKS]);
         }
         let p = self.m.t_ptr(PUSH_CONSTANT, st);
         let var = self.m.global(p, PUSH_CONSTANT);
@@ -659,6 +671,21 @@ impl Ctx {
         let v2 = self.m.t_vec(u, 2);
         let p = self.m.t_ptr(PUSH_CONSTANT, v2);
         let i = self.m.c_u32(4);
+        let ptr = self.m.emit(op::ACCESS_CHAIN, p, &[var, i]);
+        let w = self.m.emit(op::LOAD, v2, &[ptr]);
+        let lo = self.m.emit(op::COMPOSITE_EXTRACT, u, &[w, 0]);
+        let hi = self.m.emit(op::COMPOSITE_EXTRACT, u, &[w, 1]);
+        (lo, hi)
+    }
+
+    /// The (low, high) words of the address of an indirect mesh draw's
+    /// first tasks (see [`PUSH_FIRST_TASKS`]).
+    pub(crate) fn push_first_tasks(&mut self) -> (u32, u32) {
+        let var = self.push_block();
+        let u = self.u32t();
+        let v2 = self.m.t_vec(u, 2);
+        let p = self.m.t_ptr(PUSH_CONSTANT, v2);
+        let i = self.m.c_u32(6);
         let ptr = self.m.emit(op::ACCESS_CHAIN, p, &[var, i]);
         let w = self.m.emit(op::LOAD, v2, &[ptr]);
         let lo = self.m.emit(op::COMPOSITE_EXTRACT, u, &[w, 0]);

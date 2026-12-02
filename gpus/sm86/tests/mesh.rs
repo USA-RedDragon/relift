@@ -439,6 +439,85 @@ fn lavapipe_writes_the_cull_flag_with_constant_stores() {
     assert_eq!(nv, [None]);
 }
 
+/// The ids of the variables decorated `BuiltIn b`.
+fn builtin_vars(words: &[u32], b: u32) -> Vec<u32> {
+    instructions(words)
+        .iter()
+        .filter(|(o, w)| *o == 71 && w[2] == 11 && w[3] == b)
+        .map(|(_, w)| w[1])
+        .collect()
+}
+
+/// The `Offset` decorations of the push constant block's members.
+fn push_offsets(words: &[u32]) -> Vec<u32> {
+    let ins = instructions(words);
+    let push_ptrs: Vec<u32> = ins
+        .iter()
+        .filter(|(o, w)| *o == 32 && w[2] == 9)
+        .map(|(_, w)| w[3])
+        .collect();
+    let mut offs: Vec<(u32, u32)> = ins
+        .iter()
+        .filter(|(o, w)| *o == 72 && push_ptrs.contains(&w[1]) && w[3] == 35)
+        .map(|(_, w)| (w[2], w[4]))
+        .collect();
+    offs.sort();
+    offs.into_iter().map(|(_, off)| off).collect()
+}
+
+/// On the native back end with buffer device addresses, the stage that
+/// starts the draw (task, or mesh without task) adds the u32 at the push
+/// constants' first-task address plus 4 * `DrawIndex` to c[0]'s first task
+/// (an indirect draw on the device), and only it reads `DrawIndex`; a host
+/// without buffer device addresses, and the compute back end, keep c[0]
+/// alone.
+#[test]
+fn native_root_stages_read_the_first_task_by_draw_index() {
+    const DRAW_INDEX: u32 = 4426;
+    for c in cases() {
+        let task = c.programs.iter().any(|(k, _)| k == "task");
+        for (k, p) in &c.programs {
+            if k == "frag" {
+                continue;
+            }
+            let root = k == "task" || !task;
+            let s = translate_with(p, &options(HostProfile::nvidia(), &c.pipe, false)).unwrap();
+            validate(&s.spirv);
+            let tag = format!("{} {k}", c.name);
+            assert_eq!(s.interface.host.mesh, MeshPath::Native, "{tag}");
+            assert!(s.interface.first_task_array, "{tag}");
+            let reads = !builtin_vars(&s.spirv, DRAW_INDEX).is_empty();
+            assert_eq!(reads, root, "{tag}");
+            if reads {
+                assert_eq!(
+                    push_offsets(&s.spirv),
+                    [
+                        0,
+                        4,
+                        8,
+                        12,
+                        16,
+                        24,
+                        relift_gpu_nv::translate::PUSH_FIRST_TASKS
+                    ],
+                    "{tag}"
+                );
+            }
+            let no_bda = HostProfile {
+                bda: false,
+                ..HostProfile::nvidia()
+            };
+            let s = translate_with(p, &options(no_bda, &c.pipe, false)).unwrap();
+            validate(&s.spirv);
+            assert!(!s.interface.first_task_array, "{tag}");
+            assert!(builtin_vars(&s.spirv, DRAW_INDEX).is_empty(), "{tag}");
+            let s = translate_with(p, &options(HostProfile::nvidia(), &c.pipe, true)).unwrap();
+            assert!(!s.interface.first_task_array, "{tag}");
+            assert!(builtin_vars(&s.spirv, DRAW_INDEX).is_empty(), "{tag}");
+        }
+    }
+}
+
 /// The scan pass is as wide as the host allows, up to 512 invocations, and
 /// the compute back end takes the host's guest workgroups per workgroup
 /// unless asked for others, never more than the host's workgroup holds.

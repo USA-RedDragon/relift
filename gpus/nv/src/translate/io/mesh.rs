@@ -102,6 +102,8 @@ const B_SUBGROUP_ID: u32 = 40;
 const B_SUBGROUP_LOCAL_INVOCATION_ID: u32 = 41;
 const CAP_GROUP_NON_UNIFORM: u32 = 61;
 const B_PRIMITIVE_ID: u32 = 7;
+const B_DRAW_INDEX: u32 = 4426;
+const MEMORY_ALIGNED: u32 = 2;
 const B_LAYER: u32 = 9;
 const B_VIEWPORT_INDEX: u32 = 10;
 const B_CULL_PRIMITIVE: u32 = 5299;
@@ -443,6 +445,26 @@ pub(crate) struct State {
     /// With more than one slot, private variables of this invocation's
     /// slot and its lane in the slot.
     slot: Option<(u32, u32)>,
+    /// Native back end with buffer device addresses: the first task may come
+    /// from the push constants' array (see
+    /// [`crate::translate::Interface::first_task_array`]).
+    first_tasks: bool,
+    /// The program reads that array.
+    read_first_tasks: bool,
+}
+
+impl State {
+    /// The push constants have the address of an indirect draw's first
+    /// tasks.
+    pub(crate) fn first_tasks(&self) -> bool {
+        self.first_tasks
+    }
+
+    /// The program reads an indirect draw's first task through a buffer
+    /// device address.
+    pub(crate) fn reads_first_tasks(&self) -> bool {
+        self.read_first_tasks
+    }
 }
 
 fn addr(c: &mut Ctx, f: Fields) -> u32 {
@@ -725,11 +747,59 @@ impl Ctx {
     }
 
     /// The hardware's index of a workgroup of the stage that starts the
-    /// draw: the linear dispatch index plus the draw's first task.
+    /// draw: the linear dispatch index plus the draw's first task, which is
+    /// c[0]'s word at [`MESH_FIRST_TASK_OFFSET`] plus, with
+    /// [`State::first_tasks`] and a nonzero address at
+    /// [`crate::translate::PUSH_FIRST_TASKS`], that array's word
+    /// `DrawIndex`.
     fn root_index(&mut self, linear: u32) -> Res<u32> {
         let first = self.load_cbuf(0, i64::from(MESH_FIRST_TASK_OFFSET))?;
         let u = self.u32t();
+        let first = if self.io.mesh.first_tasks {
+            let more = self.draw_first_task();
+            self.m.emit(op::I_ADD, u, &[first, more])
+        } else {
+            first
+        };
         Ok(self.m.emit(op::I_ADD, u, &[linear, first]))
+    }
+
+    /// The first task an indirect draw on the device gives draw `DrawIndex`:
+    /// the u32 at the push constants' address plus 4 * `DrawIndex`, or 0
+    /// when the address is 0 (a direct draw).
+    fn draw_first_task(&mut self) -> u32 {
+        self.io.mesh.read_first_tasks = true;
+        let u = self.u32t();
+        let b = self.boolt();
+        let (lo, hi) = self.push_first_tasks();
+        let any = self.m.emit(op::BITWISE_OR, u, &[lo, hi]);
+        let zero = self.m.c_u32(0);
+        let set = self.m.emit(op::I_NOT_EQUAL, b, &[any, zero]);
+        let var = self.private_u32();
+        self.m.emit_void(op::STORE, &[var, zero]);
+        let read = self.m.id();
+        let merge = self.m.id();
+        self.m.emit_void(op::SELECTION_MERGE, &[merge, 0]);
+        self.m
+            .emit_void(op::BRANCH_CONDITIONAL, &[set, read, merge]);
+        self.m.emit_void(op::LABEL, &[read]);
+        let draw = self.builtin_u32(B_DRAW_INDEX);
+        let off = self.m.c_u32(2);
+        let off = self.m.emit(op::SHIFT_LEFT_LOGICAL, u, &[draw, off]);
+        let base = self.addr_pair(lo, hi);
+        let off = self.addr_zext(off);
+        let at = self.addr_add(base, off);
+        let p = self.m.t_ptr(super::super::PHYSICAL_STORAGE_BUFFER, u);
+        let ptr = if self.host.int64 {
+            self.m.emit(op::CONVERT_U_TO_PTR, p, &[at])
+        } else {
+            self.m.emit(op::BITCAST, p, &[at])
+        };
+        let v = self.m.emit(op::LOAD, u, &[ptr, MEMORY_ALIGNED, 4]);
+        self.m.emit_void(op::STORE, &[var, v]);
+        self.m.emit_void(op::BRANCH, &[merge]);
+        self.m.emit_void(op::LABEL, &[merge]);
+        self.m.emit(op::LOAD, u, &[var])
     }
 
     fn local_index_in(&mut self) -> u32 {
@@ -969,6 +1039,8 @@ pub(crate) fn prescan(c: &mut Ctx, mesh_compute: bool) -> Res<()> {
     if c.io.mesh.path == MeshPath::Native {
         c.cap(CAP_MESH_SHADING);
         c.exts.insert("SPV_EXT_mesh_shader");
+        c.io.mesh.first_tasks = c.host.bda;
+        c.iface.first_task_array = c.host.bda;
     }
     if c.io.mesh.path == MeshPath::Compute && c.stage == Stage::Mesh && c.io.mesh.with_task {
         c.io.mesh.task_rec = Some(c.private_u32());

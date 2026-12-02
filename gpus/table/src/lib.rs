@@ -545,7 +545,12 @@ impl Translator {
                 let mut records = records(&interface);
                 records.extend(self.kernel_records(&key));
                 if let Some(m) = self.pipes.member(&key) {
-                    records.extend(mesh::records(m, interface.host.mesh, interface.mesh_slots));
+                    records.extend(mesh::records(
+                        m,
+                        interface.host.mesh,
+                        interface.mesh_slots,
+                        interface.first_task_array,
+                    ));
                 }
                 One::Done { words, records }
             }
@@ -632,7 +637,12 @@ impl Translator {
         records.extend(self.kernel_records(&key));
         let mut helpers = Vec::new();
         if let Some(m) = self.pipes.member(&key) {
-            records.extend(mesh::records(m, interface.host.mesh, interface.mesh_slots));
+            records.extend(mesh::records(
+                m,
+                interface.host.mesh,
+                interface.mesh_slots,
+                interface.first_task_array,
+            ));
             if m.role == mesh::Role::Mesh && interface.host.mesh == MeshPath::Compute {
                 match mesh::helpers(&key, m, &self.host, interface.mesh_slots) {
                     Ok(list) => {
