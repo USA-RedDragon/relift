@@ -2220,6 +2220,43 @@ static int bind_textures_from(replay *r, const module *m, uint32_t bank_no, cons
 {
     if (texrep_on())
         texrep_note(m, bank_no, src, len);
+    /* A set of sampled handles only: bound together, so nvn_texset_bind_set can take the program's last bind of it. */
+    uint32_t hs[32], ks[32], ds[32], ss[32], nh = 0;
+    bool whole = true;
+    for (uint32_t i = 0; i < m->nrecs && whole; i++) {
+        const nvn_iface_rec *h = &m->recs[i];
+        if (h->kind != NVN_IFACE_TEXTURE || h->bank != bank_no)
+            continue;
+        if (h->offset + 4 > len || (h->offset >= img_lo && h->offset < img_hi) || nh == 32)
+            whole = false;
+        else
+            memcpy(&hs[nh++], src + h->offset, 4);
+    }
+    if (whole && nh) {
+        int rc = nvn_texset_bind_set(r, m, bank_no, nh, hs, ks, ds, ss);
+        if (rc != RL_OK)
+            return rc;
+        uint32_t q = 0;
+        for (uint32_t i = 0; i < m->nrecs; i++) {
+            const nvn_iface_rec *h = &m->recs[i];
+            if (h->kind != NVN_IFACE_TEXTURE || h->bank != bank_no)
+                continue;
+            uint32_t slot = (hs[q] & 0xfff00000u) | ss[q];
+            memcpy(bank + h->offset, &slot, 4);
+            for (uint32_t j = 0; j < m->nrecs; j++) {
+                const nvn_iface_rec *c = &m->recs[j];
+                if ((c->kind != NVN_IFACE_TEXTURE_KIND && c->kind != NVN_IFACE_TEXTURE_DIM) || c->bank != h->bank ||
+                    c->offset != h->offset)
+                    continue;
+                if (*n == MAX_SPECS)
+                    return nvn_vk_stop(r, "program %s has more than %u specialization constants", m->key, MAX_SPECS);
+                map[*n] = (VkSpecializationMapEntry){ c->spec, 4 * *n, 4 };
+                vals[(*n)++] = c->kind != NVN_IFACE_TEXTURE_KIND ? ds[q] : ks[q];
+            }
+            q++;
+        }
+        return RL_OK;
+    }
     for (uint32_t i = 0; i < m->nrecs; i++) {
         const nvn_iface_rec *h = &m->recs[i];
         if (h->kind != NVN_IFACE_TEXTURE)
