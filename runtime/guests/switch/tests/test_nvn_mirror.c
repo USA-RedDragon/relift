@@ -332,6 +332,7 @@ TEST(nvn_mirror_submit_lands_its_readback_unless_measured_lazy_and_a_settle_land
     g_copy_submit = true;
     /* positive control: the submit's return has the device's words in guest memory and nothing in flight */
     nvn_vk_submit_lazy_force(0);
+    nvn_vk_land_force(0);
     CHECK(run_copy(&r, gpu, gpu + 8 * hp, n));
     CHECK_EQ(rl_ld32(m, p8 + 4 * 5), 106u);
     CHECK_EQ(nvn_vk_finished(), nvn_vk_submitted());
@@ -348,8 +349,173 @@ TEST(nvn_mirror_submit_lands_its_readback_unless_measured_lazy_and_a_settle_land
     CHECK_EQ(rl_ld32(m, p8 + 4 * 5), 306u);
     CHECK_EQ(rl_ld32(m, p8 + 4 * (n - 1)), 300u + n);
     nvn_vk_submit_lazy_force(-1);
+    nvn_vk_land_force(-1);
     g_copy_submit = false;
     rl_settings_set("nvn.memory", "auto");
+}
+
+/** @brief A run with a mirrored pool of 64 host pages at at (GPU address gpu) whose page 0 holds the words 100 + i. */
+typedef struct land_env {
+    rl_ctx *c;
+    uint8_t *m;
+    uint64_t heap, at, gpu, hp;
+    replay r;
+} land_env;
+
+static bool land_up(land_env *e)
+{
+    e->c = t_boot(NULL);
+    if (rl_settings_set("nvn.memory", "mirror") != RL_SETTING_OK)
+        return false;
+    if (!have_device()) {
+        rl_settings_set("nvn.memory", "auto");
+        return false;
+    }
+    e->heap = t_heap(e->c, 0x400000);
+    e->hp = hos.vm.host_page;
+    e->at = (e->heap + 0x20000 + 16 * e->hp - 1) / (16 * e->hp) * (16 * e->hp);
+    e->m = t_mem();
+    for (uint32_t i = 0; i < 64; i++)
+        rl_st32(e->m, e->at + 4ull * i, 100 + i);
+    if (!nvn_pool_make(e->heap + 0x100, e->at, 64 * e->hp, 0))
+        return false;
+    e->gpu = nvn_pool_gpu(e->heap + 0x100);
+    memset(&e->r, 0, sizeof e->r);
+    e->r.c = e->c;
+    e->r.mem = e->m;
+    nvn_vk_submit_lazy_force(0);
+    nvn_vk_land_force(1);
+    g_copy_submit = true;
+    return true;
+}
+
+static void land_down(void)
+{
+    nvn_vk_land_hold(false);
+    CHECK(nvn_vk_settle());
+    nvn_vk_land_force(-1);
+    nvn_vk_submit_lazy_force(-1);
+    g_copy_submit = false;
+    rl_settings_set("nvn.memory", "auto");
+}
+
+TEST(nvn_land_a_read_of_a_page_whose_landing_was_handed_off_waits_and_sees_the_device_bytes_and_the_queued_signal)
+{
+    land_env e;
+    bool up = land_up(&e);
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    uint64_t p8 = e.at + 8 * e.hp;
+    uint32_t *w = (uint32_t *)(void *)(e.m + e.heap + 0x10000);
+    *w = 0;
+    nvn_vk_land_hold(true);
+    uint64_t handed = nvn_vk_land_count(NVN_LANDRULE_RULES), reads = nvn_vk_land_count(NVN_LANDRULE_READ);
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64));
+    /* the submit returned with the landing handed off: not landed yet, and a signal now waits behind it */
+    CHECK_EQ(nvn_vk_land_count(NVN_LANDRULE_RULES), handed + 1);
+    CHECK(nvn_vk_land_outstanding());
+    CHECK_EQ(rl_ld32(e.m, p8 + 4 * 5), 0u);
+    CHECK(nvn_vk_land_defer(w, 7, false));
+    CHECK_EQ(*w, 0u);
+    /* a CPU read of the page waits for the batch and lands it, and the signal is written with it */
+    CHECK(nvn_vk_reading_guest(p8 + 4 * 5, 4));
+    CHECK(nvn_vk_land_count(NVN_LANDRULE_READ) > reads);
+    CHECK_EQ(rl_ld32(e.m, p8 + 4 * 5), 106u);
+    CHECK_EQ(__atomic_load_n(w, __ATOMIC_ACQUIRE), 7u);
+    CHECK(!nvn_vk_land_outstanding());
+    /* positive control: with nothing outstanding the caller writes the signal at once */
+    CHECK(!nvn_vk_land_defer(w, 8, false));
+    land_down();
+}
+
+TEST(nvn_land_an_event_wait_on_a_queued_word_lands_first)
+{
+    land_env e;
+    bool up = land_up(&e);
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    uint64_t p8 = e.at + 8 * e.hp;
+    uint32_t *w = (uint32_t *)(void *)(e.m + e.heap + 0x10000), *other = w + 1;
+    *w = 0;
+    *other = 0;
+    nvn_vk_land_hold(true);
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64));
+    CHECK(nvn_vk_land_defer(w, 3, true));
+    CHECK(nvn_vk_land_defer(w, 4, true));
+    /* a word with nothing queued is read as it stands */
+    CHECK(nvn_vk_land_word(other));
+    CHECK(nvn_vk_land_outstanding());
+    CHECK_EQ(*w, 0u);
+    uint64_t waits = nvn_vk_land_count(NVN_LANDRULE_EVENT_WAIT);
+    CHECK(nvn_vk_land_word(w));
+    CHECK_EQ(nvn_vk_land_count(NVN_LANDRULE_EVENT_WAIT), waits + 1);
+    CHECK_EQ(__atomic_load_n(w, __ATOMIC_ACQUIRE), 7u);
+    CHECK_EQ(rl_ld32(e.m, p8 + 4 * 5), 106u);
+    land_down();
+}
+
+TEST(nvn_land_an_upload_of_a_page_with_a_pending_landing_keeps_the_device_bytes)
+{
+    land_env e;
+    bool up = land_up(&e);
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    uint64_t p8 = e.at + 8 * e.hp;
+    nvn_vk_land_hold(true);
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64));
+    CHECK(nvn_vk_land_outstanding());
+    /* the guest writes the same page beside the device's words while their landing is pending: the next upload of
+     * the page must not put the guest's stale words over the device's */
+    rl_st32(e.m, p8 + 0x800, 500);
+    uint64_t uploads = nvn_vk_land_count(NVN_LANDRULE_UPLOAD);
+    g_copy_submit = false;
+    CHECK(run_copy(&e.r, e.gpu + 8 * e.hp + 0x800, e.gpu + 12 * e.hp, 1));
+    CHECK(run_copy(&e.r, e.gpu + 8 * e.hp, e.gpu + 13 * e.hp, 64));
+    CHECK(nvn_vk_land_count(NVN_LANDRULE_UPLOAD) > uploads);
+    CHECK_EQ(rl_ld32(e.m, p8 + 4 * 5), 106u);
+    CHECK_EQ(rl_ld32(e.m, p8 + 0x800), 500u);
+    CHECK_EQ(rl_ld32(e.m, e.at + 12 * e.hp), 501u);
+    CHECK_EQ(rl_ld32(e.m, e.at + 13 * e.hp + 4 * 5), 107u);
+    land_down();
+}
+
+TEST(nvn_land_many_batches_each_signal_is_seen_only_with_its_landed_bytes)
+{
+    land_env e;
+    bool up = land_up(&e);
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    uint64_t p8 = e.at + 8 * e.hp;
+    uint32_t *w = (uint32_t *)(void *)(e.m + e.heap + 0x10000);
+    *w = 0;
+    uint64_t handed = nvn_vk_land_count(NVN_LANDRULE_RULES), queued = nvn_vk_land_count(NVN_LANDRULE_RULES + 1);
+    uint32_t bad = 0;
+    for (uint32_t it = 1; it <= 200 && !bad; it++) {
+        for (uint32_t i = 0; i < 64; i++)
+            rl_st32(e.m, e.at + 4ull * i, 1000 * it + i);
+        if (!run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64)) {
+            bad = it;
+            break;
+        }
+        if (!nvn_vk_land_defer(w, it, false))
+            __atomic_store_n(w, it, __ATOMIC_RELEASE);
+        int64_t t0 = rl_clock_ns();
+        while (__atomic_load_n(w, __ATOMIC_ACQUIRE) != it && rl_clock_ns() - t0 < 2000000000ll)
+            ;
+        /* the word says the work is done: the device's words are in guest memory */
+        if (__atomic_load_n(w, __ATOMIC_ACQUIRE) != it || rl_ld32(e.m, p8 + 4 * 5) != 1000 * it + 6 ||
+            rl_ld32(e.m, p8 + 4 * 63) != 1000 * it + 64)
+            bad = it;
+    }
+    CHECK_EQ(bad, 0u);
+    /* the landings went to the thread, and some signals waited behind them */
+    CHECK(nvn_vk_land_count(NVN_LANDRULE_RULES) >= handed + 150);
+    CHECK(nvn_vk_land_count(NVN_LANDRULE_RULES + 1) > queued);
+    land_down();
 }
 
 TEST(nvn_mirror_readback_keeps_a_guest_cpu_write_made_after_the_batch_was_recorded)
@@ -2284,6 +2450,8 @@ TEST(nvn_a_mirror_readback_left_running_lands_before_an_upload_and_before_a_subm
     CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
     if (!up)
         return;
+    /* the path without the landing thread (RELIFT_NVN_LAND_THREAD=0), where the submit itself lands */
+    nvn_vk_land_force(0);
     uint64_t hp = hos.vm.host_page, gpu = nvn_pool_gpu(heap + 0x100), page = a + 37 * hp;
     uint8_t *m = t_mem();
     VkShaderModule sm = 0;
@@ -2326,6 +2494,18 @@ TEST(nvn_a_mirror_readback_left_running_lands_before_an_upload_and_before_a_subm
     nvn_vk_mark_reads(&w1, &s1);
     CHECK_EQ(w1 - w0, 2u);
     CHECK_EQ(s1 - s0, 2u);
+    /* with the landing thread the submit returns at once, and the settle the guest's sync makes lands it */
+    nvn_vk_land_force(1);
+    CHECK(nvn_mirror_sync(&r, false) && nvn_vk_begin(&r));
+    mark_dispatch(pl, pipe, gpu + 38 * hp + 8, 0x39);
+    CHECK(nvn_vk_reading_guest(b, 4));
+    rb = nvn_vk_submitted();
+    CHECK(nvn_vk_begin(&r));
+    CHECK(nvn_vk_submit(&r));
+    CHECK(nvn_vk_settle());
+    CHECK(nvn_vk_finished() >= rb);
+    CHECK_EQ(rl_ld32(m, a + 38 * hp + 8), 0x39u);
+    nvn_vk_land_force(-1);
     VK(vkDestroyPipeline)(g.dev, pipe, NULL);
     VK(vkDestroyPipelineLayout)(g.dev, pl, NULL);
     VK(vkDestroyShaderModule)(g.dev, sm, NULL);
