@@ -3152,6 +3152,7 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
         return nvn_vk_stop(r, "cannot make the pipeline layout");
     if (st->ncolor >= 4)
         nvn_trace_wide_draws++;
+    nvn_scene_draw(r);
     count_command();
     if (nvn_trace_active)
         nvn_trace_begin(r, "draw");
@@ -4347,6 +4348,7 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
     nvn_lookups[6]++;
     cph_start();
     nvn_gfx *st = r->st;
+    nvn_scene_capturing = false;
     memset(st->ubo_patched, 0, sizeof st->ubo_patched);
     count_command();
     if (!compute_layouts())
@@ -4365,6 +4367,7 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
     if (m->other_sets)
         return nvn_vk_stop(r, "compute program %s uses a guest memory set, which the layer does not bind yet", m->key);
     note_last("dispatch", &m, 1);
+    bool scene = nvn_scene_wants(m->key);
     {
         module *cm[NVN_STAGES] = { NULL };
         cm[NVN_STAGE_COMPUTE] = m;
@@ -4460,6 +4463,11 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
         return rc;
     if ((rc = bind_user_textures(r, m, NVN_STAGE_COMPUTE, &n, map, vals)) != RL_OK)
         return rc;
+    if (scene) {
+        bool done;
+        if ((rc = nvn_scene_replace(r, &done)) != RL_OK || done)
+            return rc;
+    }
     cph_mark(CPH_TEXTURES);
     nvn_spec_sort(&n, map, vals);
     VkPipeline p = nvn_pipe_compute(m->id, n, map, vals);

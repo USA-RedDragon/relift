@@ -12,6 +12,9 @@
  */
 #include "nvn_vk.h"
 
+#include <relift/frame.h>
+#include <relift/jitter.h>
+#include <relift/scene_upscale.h>
 #include <relift/settings.h>
 #include <relift/upscale.h>
 
@@ -1355,6 +1358,144 @@ int nvn_dlss_launch(replay *r, const nvn_cmd *e)
     return nvn_cuda_dispatch(r, g_kernels[i].key, params, (uint32_t)e->x[4], grid, block, (uint32_t)(e->x[5] >> 32));
 }
 
+/** @brief The side images of a DLSS evaluation, as nvn_upscale_run asks for them. */
+typedef struct dlss_sides {
+    const nvn_dlss_params *p;
+} dlss_sides;
+
+static int dlss_side_views(replay *r, void *arg, rl_upscale_inputs *ui)
+{
+    const nvn_dlss_params *p = ((const dlss_sides *)arg)->p;
+    int rc = side_view(r, p->depth, p->depth_view, &ui->depth);
+    if (rc == RL_OK)
+        rc = side_view(r, p->motion, p->motion_view, &ui->motion);
+    if (rc == RL_OK)
+        rc = side_view(r, p->exposure, p->exposure_view, &ui->exposure);
+    if (rc == RL_OK)
+        rc = side_view(r, p->bias, p->bias_view, &ui->reactive);
+    return rc;
+}
+
+int nvn_upscale_run(replay *r, const nvn_upscale_job *j)
+{
+    vimg *in = j->in, *out = j->out;
+    const nvn_view *cv = j->color_view, *ov = j->out_view;
+    rl_upscale_inputs ui = j->ui;
+    if (!out->storage_ok)
+        return nvn_vk_stop(r, "%s: the output texture's format %u cannot be written by a compute stage on the host", j->what,
+                           out->d.format);
+    rl_upscaler *u = stage_for(r, j->choice);
+    if (!u)
+        return nvn_vk_stop(r, "%s: the %s upscaler did not start", j->what, rl_upscale_name(j->choice));
+    uint32_t level = ov && ov->has_levels ? (uint32_t)ov->base_level : 0;
+    uint32_t in_level = cv && cv->has_levels ? (uint32_t)cv->base_level : 0;
+    uint32_t iw = in->d.width >> in_level, ih = in->d.height >> in_level;
+    uint32_t ow = out->d.width >> level, oh = out->d.height >> level;
+    iw = iw ? iw : 1, ih = ih ? ih : 1, ow = ow ? ow : 1, oh = oh ? oh : 1;
+    ui.color.width = iw, ui.color.height = ih;
+    ui.out.width = ow, ui.out.height = oh;
+    if (!ui.in.width || !ui.in.height) {
+        ui.in.width = iw - ui.in.x;
+        ui.in.height = ih - ui.in.y;
+    }
+    if (!ui.out_rect.width || !ui.out_rect.height) {
+        ui.out_rect.width = ow - ui.out_rect.x;
+        ui.out_rect.height = oh - ui.out_rect.y;
+    }
+    if (ui.in.x + ui.in.width > iw)
+        ui.in.width = iw > ui.in.x ? iw - ui.in.x : 0;
+    if (ui.in.y + ui.in.height > ih)
+        ui.in.height = ih > ui.in.y ? ih - ui.in.y : 0;
+    if (ui.out_rect.x + ui.out_rect.width > ow)
+        ui.out_rect.width = ow > ui.out_rect.x ? ow - ui.out_rect.x : 0;
+    if (ui.out_rect.y + ui.out_rect.height > oh)
+        ui.out_rect.height = oh > ui.out_rect.y ? oh - ui.out_rect.y : 0;
+    uint32_t sizes[4] = { ui.in.width, ui.in.height, ui.out_rect.width, ui.out_rect.height };
+    bool fresh = !nvn_dlss_continues(&st.seen, j->stream, sizes);
+    if (fresh)
+        ui.reset = true;
+    if (fresh && j->said)
+        j->said(j->said_arg, &ui, iw, ih);
+    bool temporal = rl_upscale_temporal(rl_upscaler_choice(u));
+    if (j->offer_jitter && temporal)
+        rl_jitter_offer(ui.in.width, ui.in.height, ui.out_rect.width, ui.out_rect.height);
+    else if (j->offer_jitter)
+        rl_jitter_withdraw();
+    for (int pass = 0;; pass++) {
+        if (pass == 2)
+            return nvn_vk_stop(r,
+                               "%s: %ux%u at %u,%u of a %ux%u input to %ux%u at %u,%u of a %ux%u output is not a size the "
+                               "upscaler takes",
+                               j->what, ui.in.width, ui.in.height, ui.in.x, ui.in.y, iw, ih, ui.out_rect.width,
+                               ui.out_rect.height, ui.out_rect.x, ui.out_rect.y, ow, oh);
+        if ((pass || st.nheld + 6 > MAX_HELD) && !nvn_vk_flush(r))
+            return nvn_vk_stop(r, "the host device failed a submit");
+        if (temporal && j->sides) {
+            int vrc = j->sides(r, j->sides_arg, &ui);
+            if (vrc != RL_OK)
+                return vrc;
+        }
+        VkImageView iv = nvn_vk_view(in, VK_IMAGE_VIEW_TYPE_2D, cv);
+        VkImageView owv = nvn_vk_storage_view(out, VK_IMAGE_VIEW_TYPE_2D, out->format, level, 0, 1);
+        if (cv && iv)
+            hold(iv);
+        if (owv)
+            hold(owv);
+        if (!iv || !owv)
+            return nvn_vk_stop(r, "%s: no host view of the input or output texture", j->what);
+        ui.color.handle = (uint64_t)(uintptr_t)iv;
+        ui.out.handle = (uint64_t)(uintptr_t)owv;
+        describe(in, cv, &ui.color);
+        ui.out.image = (uint64_t)(uintptr_t)out->image;
+        ui.out.format = (int32_t)out->format;
+        ui.out.level = level;
+        if (!nvn_vk_begin(r))
+            return nvn_vk_stop(r, "the host device could not begin a command buffer");
+        nvn_vk_barrier(g.cb);
+        if (rl_upscaler_record(u, (uint64_t)(uintptr_t)g.cb, &ui))
+            break;
+    }
+    nvn_vk_barrier(g.cb);
+    nvn_vk_written(out);
+    if (nvn_flash_on()) {
+        nvn_trace_note("upscale", "\"in\":\"0x%llx\",\"out\":\"0x%llx\",\"in_rect\":[%u,%u,%u,%u],\"reset\":%d,\"game_reset\":%d",
+                       (unsigned long long)in->storage, (unsigned long long)out->storage, ui.in.x, ui.in.y, ui.in.width,
+                       ui.in.height, (int)ui.reset, (int)j->ui.reset);
+        nvn_flash_wrote(out, level, 0);
+        nvn_flash_thumbs(r, "upscale");
+    }
+    /* The evaluation writes its output texture and nothing else of the game's: a reader of other guest memory need
+     * not wait for this batch (marking all of it made each frame's replay wait for the GPU, 20 ms a frame on a Thor). */
+    nvn_vk_mark_write_range(out->storage, out->d.size);
+    if (!st.evaluations++)
+        trace("%s: %ux%u -> %ux%u with %s", j->what, ui.in.width, ui.in.height, ui.out_rect.width, ui.out_rect.height,
+              rl_upscale_name(rl_upscaler_choice(u)));
+    return RL_OK;
+}
+
+/** @brief What dlss_said logs: the parameters, the network and its address. */
+typedef struct nvn_dlss_said {
+    const nvn_dlss_params *p;
+    const nvn_dlss_net *n;
+    uint64_t net;
+} nvn_dlss_said;
+
+/** @brief The first evaluation of a DLSS network at new sizes: says what it runs with. */
+static void dlss_said(void *arg, const rl_upscale_inputs *ui, uint32_t iw, uint32_t ih)
+{
+    const nvn_dlss_said *s = arg;
+    const nvn_dlss_params *p = s->p;
+    const nvn_dlss_net *n = s->n;
+    rl_log(RL_LOG_INFO, "nvn",
+           "DLSS evaluation on network 0x%llx (method %u, preset %u, flags 0x%x): %ux%u of a %ux%u input to %ux%u, "
+           "jitter %g,%g, motion vector scale %g,%g, pre-exposure %g, depth %s, motion vectors %s, exposure %s, "
+           "bias mask %s",
+           (unsigned long long)s->net, n ? n->method : 0, n ? n->preset : 0, n ? n->flags : 0, ui->in.width,
+           ui->in.height, iw, ih, ui->out_rect.width, ui->out_rect.height, (double)p->jitter[0], (double)p->jitter[1],
+           (double)p->motion_scale[0], (double)p->motion_scale[1], (double)p->pre_exposure, p->depth ? "yes" : "no",
+           p->motion ? "yes" : "no", p->exposure ? "yes" : "no", p->bias ? "yes" : "no");
+}
+
 int nvn_dlss_run(replay *r, const nvn_cmd *e)
 {
     const uint8_t *raw = nvn_cmd_bytes(r->s, e->x[2]);
@@ -1385,112 +1526,232 @@ int nvn_dlss_run(replay *r, const nvn_cmd *e)
     vimg *in = nvn_vk_image(r, p.color), *out = in ? nvn_vk_image(r, p.out) : NULL;
     if (!in || !out)
         return RL_PENDING;
-    if (!out->storage_ok)
-        return nvn_vk_stop(r, "nvnCommandBufferEvaluateDlss: the output texture's format %u cannot be written by a "
-                              "compute stage on the host",
-                           out->d.format);
-    rl_upscaler *u = stage_for(r, choice);
-    if (!u)
-        return nvn_vk_stop(r, "nvnCommandBufferEvaluateDlss: the %s upscaler did not start", rl_upscale_name(choice));
     uint32_t level = has_ov && ov.has_levels ? (uint32_t)ov.base_level : 0;
+    uint32_t ow = out->d.width >> level ? out->d.width >> level : 1, oh = out->d.height >> level ? out->d.height >> level : 1;
     uint32_t in_level = has_cv && cv.has_levels ? (uint32_t)cv.base_level : 0;
-    uint32_t iw = in->d.width >> in_level, ih = in->d.height >> in_level;
-    uint32_t ow = out->d.width >> level, oh = out->d.height >> level;
-    iw = iw ? iw : 1, ih = ih ? ih : 1, ow = ow ? ow : 1, oh = oh ? oh : 1;
-    rl_upscale_inputs ui = {
-        .color = { .width = iw, .height = ih },
-        .hdr = n && !(n->flags & NVN_DLSS_FLAG_LDR),
-        .depth_inverted = n && (n->flags & NVN_DLSS_FLAG_DEPTH_INVERTED),
-        .motion_display_size = n && !(n->flags & NVN_DLSS_FLAG_MV_LOW_RES),
-        .motion_jittered = n && (n->flags & NVN_DLSS_FLAG_MV_JITTERED),
-        .auto_exposure = n && (n->flags & NVN_DLSS_FLAG_AUTO_EXPOSURE),
-        .motion_scale = { p.motion_scale[0], p.motion_scale[1] },
-        .pre_exposure = p.pre_exposure,
-        .jitter = { p.jitter[0], p.jitter[1] },
-        .reset = p.reset,
-        .in = { p.color_base[0], p.color_base[1], p.in_size[0], p.in_size[1] },
-        .out_rect = { p.out_base[0], p.out_base[1], n ? n->out_w : ow - p.out_base[0],
-                      n ? n->out_h : oh - p.out_base[1] },
-        .out = { .width = ow, .height = oh },
+    uint32_t iw = in->d.width >> in_level ? in->d.width >> in_level : 1;
+    uint32_t ih = in->d.height >> in_level ? in->d.height >> in_level : 1;
+    nvn_upscale_job j = {
+        .what = "nvnCommandBufferEvaluateDlss",
+        .stream = e->x[1],
+        .choice = choice,
+        .in = in,
+        .color_view = has_cv ? &cv : NULL,
+        .out = out,
+        .out_view = has_ov ? &ov : NULL,
+        .ui = {
+            .hdr = n && !(n->flags & NVN_DLSS_FLAG_LDR),
+            .depth_inverted = n && (n->flags & NVN_DLSS_FLAG_DEPTH_INVERTED),
+            .motion_display_size = n && !(n->flags & NVN_DLSS_FLAG_MV_LOW_RES),
+            .motion_jittered = n && (n->flags & NVN_DLSS_FLAG_MV_JITTERED),
+            .auto_exposure = n && (n->flags & NVN_DLSS_FLAG_AUTO_EXPOSURE),
+            .motion_scale = { p.motion_scale[0], p.motion_scale[1] },
+            .pre_exposure = p.pre_exposure,
+            .jitter = { p.jitter[0], p.jitter[1] },
+            .reset = p.reset,
+            .in = { p.color_base[0], p.color_base[1], p.in_size[0], p.in_size[1] },
+            .out_rect = { p.out_base[0], p.out_base[1], n ? n->out_w : ow - p.out_base[0],
+                          n ? n->out_h : oh - p.out_base[1] },
+        },
     };
-    if (!ui.in.width || !ui.in.height) {
-        ui.in.width = n ? n->render_w : iw - ui.in.x;
-        ui.in.height = n ? n->render_h : ih - ui.in.y;
+    if (!j.ui.in.width || !j.ui.in.height) {
+        j.ui.in.width = n ? n->render_w : iw - j.ui.in.x;
+        j.ui.in.height = n ? n->render_h : ih - j.ui.in.y;
     }
-    if (ui.in.x + ui.in.width > iw)
-        ui.in.width = iw > ui.in.x ? iw - ui.in.x : 0;
-    if (ui.in.y + ui.in.height > ih)
-        ui.in.height = ih > ui.in.y ? ih - ui.in.y : 0;
-    if (ui.out_rect.x + ui.out_rect.width > ow)
-        ui.out_rect.width = ow > ui.out_rect.x ? ow - ui.out_rect.x : 0;
-    if (ui.out_rect.y + ui.out_rect.height > oh)
-        ui.out_rect.height = oh > ui.out_rect.y ? oh - ui.out_rect.y : 0;
-    uint32_t sizes[4] = { ui.in.width, ui.in.height, ui.out_rect.width, ui.out_rect.height };
-    if (!nvn_dlss_continues(&st.seen, e->x[1], sizes)) {
-        ui.reset = true;
-        rl_log(RL_LOG_INFO, "nvn",
-               "DLSS evaluation on network 0x%llx (method %u, preset %u, flags 0x%x): %ux%u of a %ux%u input to %ux%u, "
-               "jitter %g,%g, motion vector scale %g,%g, pre-exposure %g, depth %s, motion vectors %s, exposure %s, "
-               "bias mask %s",
-               (unsigned long long)e->x[1], n ? n->method : 0, n ? n->preset : 0, n ? n->flags : 0, ui.in.width,
-               ui.in.height, iw, ih, ui.out_rect.width, ui.out_rect.height, (double)p.jitter[0], (double)p.jitter[1],
-               (double)p.motion_scale[0], (double)p.motion_scale[1], (double)p.pre_exposure, p.depth ? "yes" : "no",
-               p.motion ? "yes" : "no", p.exposure ? "yes" : "no", p.bias ? "yes" : "no");
+    dlss_sides sd = { &p };
+    j.sides = dlss_side_views;
+    j.sides_arg = &sd;
+    nvn_dlss_said said = { &p, n, e->x[1] };
+    j.said = dlss_said;
+    j.said_arg = &said;
+    return nvn_upscale_run(r, &j);
+}
+
+/*
+ * A game's own upscale pass replaced by the same stage (relift/scene_upscale.h): the scene's camera and depth are
+ * taken from the frame's draws, the pass's picture and output from its bindings.
+ */
+
+/** @brief Most textures and images a replaced pass's bindings are kept of. */
+#define SCENE_BINDS 16u
+
+/** @brief The frame's scene camera, the camera before it, and what the pass being bound binds. Replay thread only. */
+static struct {
+    rl_scene_upscale d;
+    bool asked;
+    uint64_t asked_frame;
+    bool have;
+    uint64_t area;
+    float vp[16], ndc[2];
+    vimg *depth;
+    uint32_t tw, th;
+    bool prev_ok;
+    float prev_vp[16];
+    uint32_t prev_size[2];
+    bool capturing;
+    uint32_t ntex, nimg;
+    vimg *tex[SCENE_BINDS], *img[SCENE_BINDS];
+    uint64_t replaced;
+    bool said_binds;
+} sc;
+
+bool nvn_scene_capturing;
+
+/** @brief Whether a mod asks for a replacement now (looked up once per guest frame). */
+static bool scene_asked(void)
+{
+    uint64_t f = rl_frame_count();
+    if (f != sc.asked_frame || !sc.asked_frame) {
+        sc.asked_frame = f ? f : 1;
+        sc.asked = rl_scene_upscale_asked(&sc.d);
     }
-    for (int pass = 0;; pass++) {
-        if (pass == 2)
-            return nvn_vk_stop(r,
-                               "nvnCommandBufferEvaluateDlss: %ux%u at %u,%u of a %ux%u input to %ux%u at %u,%u of a "
-                               "%ux%u output is not a size the upscaler takes",
-                               ui.in.width, ui.in.height, ui.in.x, ui.in.y, iw, ih, ui.out_rect.width,
-                               ui.out_rect.height, ui.out_rect.x, ui.out_rect.y, ow, oh);
-        if ((pass || st.nheld + 6 > MAX_HELD) && !nvn_vk_flush(r))
-            return nvn_vk_stop(r, "the host device failed a submit");
-        if (rl_upscale_temporal(rl_upscaler_choice(u))) {
-            int vrc = side_view(r, p.depth, p.depth_view, &ui.depth);
-            if (vrc == RL_OK)
-                vrc = side_view(r, p.motion, p.motion_view, &ui.motion);
-            if (vrc == RL_OK)
-                vrc = side_view(r, p.exposure, p.exposure_view, &ui.exposure);
-            if (vrc == RL_OK)
-                vrc = side_view(r, p.bias, p.bias_view, &ui.reactive);
-            if (vrc != RL_OK)
-                return vrc;
-        }
-        VkImageView iv = nvn_vk_view(in, VK_IMAGE_VIEW_TYPE_2D, has_cv ? &cv : NULL);
-        VkImageView owv = nvn_vk_storage_view(out, VK_IMAGE_VIEW_TYPE_2D, out->format, level, 0, 1);
-        if (has_cv && iv)
-            hold(iv);
-        if (owv)
-            hold(owv);
-        if (!iv || !owv)
-            return nvn_vk_stop(r, "nvnCommandBufferEvaluateDlss: no host view of the input or output texture");
-        ui.color.handle = (uint64_t)(uintptr_t)iv;
-        ui.out.handle = (uint64_t)(uintptr_t)owv;
-        describe(in, has_cv ? &cv : NULL, &ui.color);
-        ui.out.image = (uint64_t)(uintptr_t)out->image;
-        ui.out.format = (int32_t)out->format;
-        ui.out.level = level;
-        if (!nvn_vk_begin(r))
-            return nvn_vk_stop(r, "the host device could not begin a command buffer");
-        nvn_vk_barrier(g.cb);
-        if (rl_upscaler_record(u, (uint64_t)(uintptr_t)g.cb, &ui))
-            break;
-    }
-    nvn_vk_barrier(g.cb);
-    nvn_vk_written(out);
-    if (nvn_flash_on()) {
-        nvn_trace_note("upscale", "\"in\":\"0x%llx\",\"out\":\"0x%llx\",\"in_rect\":[%u,%u,%u,%u],\"reset\":%d,\"game_reset\":%d",
-                       (unsigned long long)in->storage, (unsigned long long)out->storage, ui.in.x, ui.in.y, ui.in.width,
-                       ui.in.height, (int)ui.reset, (int)p.reset);
-        nvn_flash_wrote(out, level, 0);
-        nvn_flash_thumbs(r, "upscale");
-    }
-    /* The evaluation writes its output texture and nothing else of the game's: a reader of other guest memory need
-     * not wait for this batch (marking all of it made each frame's replay wait for the GPU, 20 ms a frame on a Thor). */
-    nvn_vk_mark_write_range(out->storage, out->d.size);
-    if (!st.evaluations++)
-        trace("nvnCommandBufferEvaluateDlss: %ux%u -> %ux%u with %s", ui.in.width, ui.in.height, ui.out_rect.width,
-              ui.out_rect.height, rl_upscale_name(rl_upscaler_choice(u)));
+    return sc.asked;
+}
+
+static float f32_at(const uint8_t *b, uint32_t off)
+{
+    float f;
+    memcpy(&f, b + off, sizeof f);
+    return f;
+}
+
+void nvn_scene_draw(replay *r)
+{
+    if (!scene_asked())
+        return;
+    nvn_gfx *gs = r->st;
+    const rl_scene_camera *c = &sc.d.camera;
+    if (!gs->ncolor || !gs->color[0].v || !gs->depth.v || c->stage >= NVN_STAGES || c->bank >= NVN_UBO_SLOTS)
+        return;
+    uint32_t tw = gs->color[0].v->d.width >> gs->color[0].level, th = gs->color[0].v->d.height >> gs->color[0].level;
+    uint64_t area = (uint64_t)tw * th;
+    if (area < sc.area)
+        return;
+    uint64_t gpu = gs->ubo[c->stage][c->bank].addr, size = gs->ubo[c->stage][c->bank].size;
+    uint32_t need = c->view_projection + 64;
+    need = c->projection + 64 > need ? c->projection + 64 : need;
+    need = c->target_size + 8 > need ? c->target_size + 8 : need;
+    if (!gpu || size < need || !nvn_gpu_mapped(gpu, need))
+        return;
+    const uint8_t *b = r->mem + nvn_gpu_guest(gpu);
+    if (f32_at(b, c->target_size) != (float)tw || f32_at(b, c->target_size + 4) != (float)th)
+        return;
+    uint32_t w = c->projection + 48;
+    if (f32_at(b, w) != 0.0f || f32_at(b, w + 4) != 0.0f || f32_at(b, w + 8) != -1.0f || f32_at(b, w + 12) != 0.0f)
+        return;
+    memcpy(sc.vp, b + c->view_projection, sizeof sc.vp);
+    float p02 = f32_at(b, c->projection + 8), p12 = f32_at(b, c->projection + 24);
+    sc.ndc[0] = -p02;
+    sc.ndc[1] = sc.d.clip_y_up ? p12 : -p12;
+    sc.depth = gs->depth.v;
+    sc.tw = tw;
+    sc.th = th;
+    sc.area = area;
+    sc.have = true;
+}
+
+bool nvn_scene_wants(const char *key)
+{
+    if (!scene_asked() || strlen(sc.d.program) < 8 || strncmp(key, sc.d.program, strlen(sc.d.program)))
+        return false;
+    sc.ntex = sc.nimg = 0;
+    nvn_scene_capturing = true;
+    return true;
+}
+
+void nvn_scene_note_texture(vimg *v, bool image)
+{
+    if (image && sc.nimg < SCENE_BINDS)
+        sc.img[sc.nimg++] = v;
+    else if (!image && sc.ntex < SCENE_BINDS)
+        sc.tex[sc.ntex++] = v;
+}
+
+/** @brief The scene's depth for a replaced pass, as nvn_upscale_run asks for side images. */
+static int scene_sides(replay *r, void *arg, rl_upscale_inputs *ui)
+{
+    (void)r;
+    vimg *d = arg;
+    memset(&ui->depth, 0, sizeof ui->depth);
+    if (!d)
+        return RL_OK;
+    VkImageView v = nvn_vk_view(d, VK_IMAGE_VIEW_TYPE_2D, NULL);
+    if (!v)
+        return RL_OK;
+    ui->depth.handle = (uint64_t)(uintptr_t)v;
+    describe(d, NULL, &ui->depth);
     return RL_OK;
+}
+
+static void scene_said(void *arg, const rl_upscale_inputs *ui, uint32_t iw, uint32_t ih)
+{
+    (void)arg;
+    rl_log(RL_LOG_INFO, "nvn",
+           "the game's upscale pass %s runs relift's upscaler: %ux%u of a %ux%u picture to %ux%u, camera %s, colour "
+           "transfer %u",
+           sc.d.program, ui->in.width, ui->in.height, iw, ih, ui->out_rect.width, ui->out_rect.height,
+           ui->camera_motion ? "seen" : "not seen (no jitter, no motion)", ui->color_transfer);
+}
+
+int nvn_scene_replace(replay *r, bool *done)
+{
+    *done = false;
+    nvn_scene_capturing = false;
+    bool have = sc.have;
+    sc.have = false;
+    sc.area = 0;
+    uint32_t choice = rl_upscale_resolve(rl_setting_enum("picture.upscaler"), true, false);
+    if (choice == RL_UPSCALE_GAME) {
+        rl_jitter_withdraw();
+        return RL_OK;
+    }
+    if (sc.d.color_texture >= sc.ntex || sc.d.out_image >= sc.nimg) {
+        if (!sc.said_binds)
+            rl_log(RL_LOG_WARN, "nvn",
+                   "the game's upscale pass %s binds %u textures and %u images, not the texture %u and image %u the mod "
+                   "names: the game's pass runs",
+                   sc.d.program, sc.ntex, sc.nimg, sc.d.color_texture, sc.d.out_image);
+        sc.said_binds = true;
+        rl_jitter_withdraw();
+        return RL_OK;
+    }
+    vimg *in = sc.tex[sc.d.color_texture], *out = sc.img[sc.d.out_image];
+    nvn_upscale_job j = {
+        .what = "the game's upscale pass",
+        .stream = 0x5ce4e000ull,
+        .choice = choice,
+        .in = in,
+        .out = out,
+        .ui = { .pre_exposure = 1.0f, .color_transfer = sc.d.color_transfer, .clip_y_up = sc.d.clip_y_up,
+                .depth_minus_one = sc.d.depth_minus_one },
+        .said = scene_said,
+        .offer_jitter = have,
+    };
+    if (have) {
+        float cur[16];
+        memcpy(cur, sc.vp, sizeof cur);
+        rl_upscale_unjitter(cur, sc.ndc, sc.d.clip_y_up);
+        j.ui.in = (rl_upscale_rect){ 0, 0, sc.tw, sc.th };
+        j.ui.jitter[0] = sc.ndc[0] * 0.5f * (float)sc.tw;
+        j.ui.jitter[1] = sc.ndc[1] * 0.5f * (float)sc.th;
+        j.ui.camera_motion = true;
+        bool same = sc.prev_ok && sc.prev_size[0] == sc.tw && sc.prev_size[1] == sc.th;
+        if (!same || !rl_upscale_reprojection(cur, sc.prev_vp, j.ui.reproject))
+            j.ui.reset = true;
+        memcpy(sc.prev_vp, cur, sizeof cur);
+        sc.prev_size[0] = sc.tw;
+        sc.prev_size[1] = sc.th;
+        sc.prev_ok = true;
+        j.sides = scene_sides;
+        j.sides_arg = sc.depth;
+    } else {
+        sc.prev_ok = false;
+        rl_jitter_withdraw();
+    }
+    int rc = nvn_upscale_run(r, &j);
+    if (rc == RL_OK) {
+        *done = true;
+        sc.replaced++;
+    }
+    return rc;
 }
