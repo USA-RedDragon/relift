@@ -279,7 +279,26 @@ mouse's motion since the previous call, x right and y up, in counts times
 zeroes) while no window holds the mouse. Calling it is what makes a click
 capture the mouse. Motion a frame does not use (a menu, an aiming mode) goes
 back to the stick with `relift_mouse_give_back(x, y)`; the look inputs then
-see it as in `stick` mode. `relift_input_family()` and `relift_input_family_serial()`
+see it as in `stick` mode.
+
+A program that drives a game's own menus with the mouse (hover a button to
+focus it, click it, scroll a list) points at the game's picture:
+`relift_pointer(&x, &y, &buttons, &pressed, &wheel)` gives the pointer's place
+over the picture as the window shows it, 0 to 1 across it from its top left
+corner (letterbox bars excluded, so window size and shape do not matter), the
+buttons held and those pressed since the previous call (bits of
+`rl_input_pointer_button`: 1 left, 2 right, 4 middle) and the wheel's notches
+since the previous call (away from the player positive). It returns false with
+zeroes while the pointer is off the picture or the runtime's own pause sheet or
+text entry is open. Calling it says the program points this frame: while any
+program called it in the last 150 ms the window lets the mouse go, shows the
+cursor and does not capture the mouse on a click; once the calls stop, a click
+captures the mouse again for the camera as before. `relift_picture_size(&w,
+&h)` gives the picture's size in its own pixels, to map the 0 to 1 onto a
+layout of the game's own units. `relift_wheel()` takes the wheel's notches
+alone and leaves the mouse as it is (a carousel turned while the mouse turns
+the camera). Clicks and notches count only while a program reads them, so a
+click made before a menu opened is never a press in it. `relift_input_family()` and `relift_input_family_serial()`
 are described under Button prompts.
 
 ## Input script

@@ -392,3 +392,120 @@ TEST(prompts_follow_rebinding_and_the_family)
     CHECK(relift_input_prompt("p1", "a", &p));
     CHECK_EQ(p.value, RL_BTN_NORTH);
 }
+
+TEST(mouse_pointer_gives_the_point_over_the_picture_and_its_size)
+{
+    setup("off");
+    uint32_t w, h;
+    CHECK(!relift_picture_size(&w, &h));
+    CHECK(w == 0 && h == 0);
+    float x, y;
+    uint32_t held, pressed;
+    int32_t wheel;
+    rl_mouse_point(true, 0.25f, 0.75f, 1u << RL_PTR_LEFT, 1920, 1080);
+    CHECK(relift_pointer(&x, &y, &held, &pressed, &wheel));
+    CHECK(near(x, 0.25f) && near(y, 0.75f));
+    CHECK_EQ(held, 1u << RL_PTR_LEFT);
+    CHECK_EQ(pressed, 0u);
+    CHECK_EQ(wheel, 0);
+    CHECK(relift_picture_size(&w, &h));
+    CHECK(w == 1920 && h == 1080);
+    rl_mouse_point(false, 0, 0, 0, 1920, 1080);
+    CHECK(!relift_pointer(&x, &y, &held, &pressed, &wheel));
+    CHECK(x == 0 && y == 0 && held == 0);
+    CHECK(relift_picture_size(&w, &h));
+    rl_mouse_point(true, 1.5f, 0.5f, 0, 1920, 1080);
+    CHECK(!relift_pointer(&x, &y, &held, &pressed, &wheel));
+}
+
+TEST(mouse_pointer_presses_count_once_and_only_while_a_program_points)
+{
+    setup("off");
+    float x, y;
+    uint32_t held, pressed;
+    int32_t wheel;
+    rl_mouse_point(true, 0.5f, 0.5f, 0, 640, 480);
+    rl_mouse_press(RL_PTR_LEFT);
+    CHECK(relift_pointer(&x, &y, &held, &pressed, &wheel));
+    CHECK_EQ(pressed, 0u);
+    rl_mouse_press(RL_PTR_LEFT);
+    rl_mouse_press(RL_PTR_RIGHT);
+    CHECK(relift_pointer(&x, &y, &held, &pressed, &wheel));
+    CHECK_EQ(pressed, (1u << RL_PTR_LEFT) | (1u << RL_PTR_RIGHT));
+    CHECK(relift_pointer(&x, &y, &held, &pressed, &wheel));
+    CHECK_EQ(pressed, 0u);
+    rl_mouse_press(RL_PTR_MIDDLE);
+    rl_mouse_point(false, 0, 0, 0, 640, 480);
+    CHECK(!relift_pointer(&x, &y, &held, &pressed, &wheel));
+    CHECK_EQ(pressed, 0u);
+    rl_mouse_point(true, 0.5f, 0.5f, 0, 640, 480);
+    CHECK(relift_pointer(&x, &y, &held, &pressed, &wheel));
+    CHECK_EQ(pressed, 0u);
+    usleep(200000);
+    CHECK(!rl_mouse_pointing());
+    rl_mouse_press(RL_PTR_LEFT);
+    CHECK(relift_pointer(&x, &y, &held, &pressed, &wheel));
+    CHECK_EQ(pressed, 0u);
+}
+
+TEST(mouse_wheel_adds_up_notches_while_a_program_reads_them)
+{
+    setup("off");
+    float x, y;
+    uint32_t held, pressed;
+    int32_t wheel;
+    rl_mouse_point(true, 0.5f, 0.5f, 0, 640, 480);
+    rl_mouse_wheel(1.0f);
+    CHECK(relift_pointer(&x, &y, &held, &pressed, &wheel));
+    CHECK_EQ(wheel, 0);
+    rl_mouse_wheel(1.0f);
+    rl_mouse_wheel(1.0f);
+    rl_mouse_wheel(-0.5f);
+    CHECK(relift_pointer(&x, &y, &held, &pressed, &wheel));
+    CHECK_EQ(wheel, 1);
+    rl_mouse_wheel(0.5f);
+    CHECK_EQ(relift_wheel(), 1);
+    rl_mouse_wheel(-2.0f);
+    CHECK_EQ(relift_wheel(), -2);
+    CHECK_EQ(relift_wheel(), 0);
+    usleep(200000);
+    rl_mouse_wheel(3.0f);
+    CHECK_EQ(relift_wheel(), 0);
+}
+
+TEST(mouse_wheel_alone_leaves_the_mouse_to_the_camera)
+{
+    setup("delta");
+    float x, y;
+    CHECK(!relift_mouse_delta(&x, &y));
+    rl_mouse_set_captured(true);
+    CHECK_EQ(relift_wheel(), 0);
+    rl_mouse_wheel(-1.0f);
+    CHECK_EQ(relift_wheel(), -1);
+    CHECK(!rl_mouse_pointing());
+    CHECK(rl_mouse_wanted());
+}
+
+TEST(mouse_pointing_lets_the_mouse_go_and_capture_comes_back_after)
+{
+    setup("delta");
+    float x, y;
+    uint32_t held, pressed;
+    int32_t wheel;
+    CHECK(!relift_mouse_delta(&x, &y));
+    CHECK(rl_mouse_wanted());
+    rl_mouse_set_captured(true);
+    rl_mouse_point(true, 0.5f, 0.5f, 0, 640, 480);
+    CHECK(!relift_pointer(&x, &y, &held, &pressed, &wheel));
+    CHECK(rl_mouse_pointing());
+    CHECK(!rl_mouse_wanted());
+    rl_mouse_set_captured(false);
+    rl_mouse_press(RL_PTR_LEFT);
+    CHECK(relift_pointer(&x, &y, &held, &pressed, &wheel));
+    CHECK_EQ(pressed, 1u << RL_PTR_LEFT);
+    CHECK(relift_mouse_delta(&x, &y) == false);
+    usleep(200000);
+    CHECK(!rl_mouse_pointing());
+    CHECK(!relift_mouse_delta(&x, &y));
+    CHECK(rl_mouse_wanted());
+}

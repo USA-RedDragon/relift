@@ -83,6 +83,30 @@ RL_RUNTIME_API bool relift_mouse_delta(float *x, float *y);
  */
 RL_RUNTIME_API void relift_mouse_give_back(float x, float y);
 /**
+ * @brief The mouse pointing at the game's picture, for a program that drives a game's own menus with it (hover,
+ * click, wheel): x and y from 0 to 1 across the picture as the window shows it, (0, 0) its top left corner, so they
+ * hold whatever the window's size and letterboxing; buttons held and buttons pressed since the last call, as bit
+ * masks of enum rl_input_pointer_button (bit 0 left, 1 right, 2 middle); wheel the notches turned since the last
+ * call, away from the player positive. Returns false with zeroes (and drops the presses and notches) while the
+ * pointer is outside the picture or the window, or the runtime's own pause sheet or text entry is open.
+ *
+ * Calling it says the program points this frame: while some program called it within the last 150 ms the window
+ * lets the mouse go and shows the cursor, and a click does not capture it for a camera; once calls stop, a click
+ * captures the mouse again as before. Call it every frame the menu wants the mouse, and not otherwise.
+ */
+RL_RUNTIME_API bool relift_pointer(float *x, float *y, uint32_t *buttons, uint32_t *pressed, int32_t *wheel);
+/**
+ * @brief The wheel's notches since the last call (by this or relift_pointer), away from the player positive, for a
+ * program that wants the wheel but not the pointer (a carousel turned while the mouse turns the camera): the mouse is
+ * left as it is. Notches count only while a program reads them at least every 150 ms.
+ */
+RL_RUNTIME_API int32_t relift_wheel(void);
+/**
+ * @brief The game's picture's size in its own pixels (its width over height is its shape), so a program can map
+ * relift_pointer's 0 to 1 to a layout of its own units. False with zeroes before a picture was shown.
+ */
+RL_RUNTIME_API bool relift_picture_size(uint32_t *width, uint32_t *height);
+/**
  * @brief The family of controller whose buttons to show: 0 keyboard, 1 Xbox,
  * 2 PlayStation 4, 3 PlayStation 5, 4 Switch, 5 Steam (enum rl_input_family
  * of input.h). Follows `input.prompts`, else the gamepad in use.
