@@ -19,6 +19,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <unistd.h>
 #include <sys/wait.h>
@@ -567,6 +568,35 @@ TEST(nvn_render_thread_submits_of_two_threads_wait_on_the_device_only_on_the_ren
         CHECK_EQ(got[1][0x600 + i], (uint8_t)(0x01020304u >> (8 * (i % 4))));
     }
     CHECK(!memcmp(got[0], got[1], sizeof got[0]));
+}
+
+static _Atomic uint32_t rt_exits;
+static void rt_exit_hook(uint32_t code)
+{
+    (void)code;
+    atomic_fetch_add(&rt_exits, 1);
+}
+
+/** A submit that stops on the render thread ends the game, as it does when the game's own thread replays it. */
+TEST(nvn_a_stop_on_the_render_thread_ends_the_game)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), cb = heap + 0x400;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, cb, heap, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, cb, heap, 0, 0x4000), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    /* a color clear with no render target set stops the replay */
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferClearColor, cb, 0, heap, 0xf), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    uint64_t h = c->x[0];
+    rl_set_exit_hook(rt_exit_hook);
+    atomic_store(&rt_exits, 0);
+    nvn_render_thread_force(1);
+    CHECK_EQ(nvn_cmd_submit(c, t_mem(), heap + 0x800, h), RL_OK);
+    CHECK_EQ(call(c, nvnh_nvnQueueFinish, heap + 0x800, 0, 0, 0), RET);
+    nvn_render_thread_force(-1);
+    rl_set_exit_hook(NULL);
+    CHECK_EQ(atomic_load(&rt_exits), 1u);
 }
 
 TEST(nvn_a_square_2d_array_of_six_layers_is_also_sampled_as_a_cube)
