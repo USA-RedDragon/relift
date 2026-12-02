@@ -163,6 +163,17 @@ fn the_bound_inputs_drawing_takes_each_button_code() {
         gid >= u32::from(made.font.first_new),
         "the variant points the code at an added glyph"
     );
+    assert_eq!(
+        glyph_of(font, xbox_east.code),
+        gid,
+        "the variant's own code shows its drawing in the font as made"
+    );
+    assert_eq!(
+        glyph_of(font, a.own),
+        1,
+        "the slot's own code shows the game's glyph"
+    );
+    assert_eq!(a.code, 0xE040);
     let drawn = outline_of(&served, gid);
     let b = drawn.bounds().expect("drawn");
     let (cx, cy) = ((b.x0 + b.x1) / 2.0, (b.y0 + b.y1) / 2.0);
@@ -421,9 +432,19 @@ fn every_drawing_takes_the_line_and_height_of_the_game_glyph() {
                 "U+{code:04X} family {} inputs {:?}: ink {:?} in the game's {:?}",
                 v.family, v.inputs, got, want
             );
+            // A keyboard cluster of moving keys is drawn taller (kenney::tall); everything else at the height.
+            let cluster = v.family == Family::Keyboard as u8
+                && codes[&code].iter().any(|c| c.way().is_some())
+                && v.inputs.iter().all(|i| i.0 == 3)
+                && (hr - relift_prompts::kenney::CLUSTER_TALL).abs() < 0.03;
+            let tall = if cluster {
+                relift_prompts::kenney::CLUSTER_TALL
+            } else {
+                1.0
+            };
             assert!(
-                (0.98..=1.01).contains(&hr),
-                "{what}: not the game glyph's height ({hr:.3})"
+                (0.98 * tall..=1.01 * tall).contains(&hr),
+                "{what}: not {tall} times the game glyph's height ({hr:.3})"
             );
             let dy = (got.y0 + got.y1 - want.y0 - want.y1) / 2.0;
             assert!(dy.abs() < 4.0, "{what}: off the game glyph's line");
@@ -437,7 +458,7 @@ fn every_drawing_takes_the_line_and_height_of_the_game_glyph() {
                 "{what}: outside its advance {adv}"
             );
             if *adv > game_adv {
-                let lsb = want.x0.max(0.0);
+                let lsb = want.x0.max(want.height() / 8.0);
                 assert!(
                     (got.x0 - lsb).abs() < 2.0
                         && (*adv - got.x1 - (game_adv - want.x1).max(0.0)).abs() < 2.0,

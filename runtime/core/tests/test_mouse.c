@@ -297,26 +297,85 @@ static void pad_source(void *user, rl_input_snapshot *out)
     }
 }
 
-TEST(input_family_follows_the_first_pad_with_a_family)
+TEST(input_family_starts_from_the_first_pad_with_a_family)
 {
     rl_settings_reset();
     rl_settings_declare_runtime();
-    CHECK_EQ(rl_input_family(), RL_FAMILY_KEYBOARD);
+    rl_input_use_reset();
     unsigned fam[3] = { 0, RL_FAMILY_PLAYSTATION5, RL_FAMILY_SWITCH };
     rl_input_set_source(pad_source, fam);
     CHECK_EQ(rl_input_family(), RL_FAMILY_PLAYSTATION5);
     CHECK_EQ(relift_input_family(), RL_FAMILY_PLAYSTATION5);
+    rl_input_use_reset();
     fam[1] = 0;
     CHECK_EQ(rl_input_family(), RL_FAMILY_SWITCH);
+    rl_input_use_reset();
     fam[2] = 0;
     CHECK_EQ(rl_input_family(), RL_FAMILY_KEYBOARD);
     rl_input_set_source(NULL, NULL);
+    rl_input_use_reset();
+}
+
+TEST(input_use_rule_names_the_family_a_device_switches_to)
+{
+    CHECK_EQ(rl_input_use_family(RL_INPUT_USE_KEY, 0, 0), RL_FAMILY_KEYBOARD);
+    CHECK_EQ(rl_input_use_family(RL_INPUT_USE_MOUSE_BUTTON, RL_FAMILY_XBOX, 0), RL_FAMILY_KEYBOARD);
+    CHECK_EQ(rl_input_use_family(RL_INPUT_USE_MOUSE_MOTION, 0, 30000), RL_FAMILY_COUNT);
+    CHECK_EQ(rl_input_use_family(RL_INPUT_USE_TOUCH, 0, 0), RL_FAMILY_COUNT);
+    CHECK_EQ(rl_input_use_family(RL_INPUT_USE_PAD_BUTTON, RL_FAMILY_PLAYSTATION5, 0), RL_FAMILY_PLAYSTATION5);
+    CHECK_EQ(rl_input_use_family(RL_INPUT_USE_PAD_BUTTON, 0, 0), RL_FAMILY_XBOX);
+    CHECK_EQ(rl_input_use_family(RL_INPUT_USE_PAD_BUTTON, 99, 0), RL_FAMILY_XBOX);
+    CHECK_EQ(rl_input_use_family(RL_INPUT_USE_PAD_AXIS, RL_FAMILY_SWITCH, RL_INPUT_USE_DEADZONE - 1), RL_FAMILY_COUNT);
+    CHECK_EQ(rl_input_use_family(RL_INPUT_USE_PAD_AXIS, RL_FAMILY_SWITCH, -(RL_INPUT_USE_DEADZONE - 1)), RL_FAMILY_COUNT);
+    CHECK_EQ(rl_input_use_family(RL_INPUT_USE_PAD_AXIS, RL_FAMILY_SWITCH, RL_INPUT_USE_DEADZONE), RL_FAMILY_SWITCH);
+    CHECK_EQ(rl_input_use_family(RL_INPUT_USE_PAD_AXIS, RL_FAMILY_SWITCH, -32768), RL_FAMILY_SWITCH);
+}
+
+TEST(input_family_follows_the_device_last_used)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_input_use_reset();
+    unsigned fam[3] = { 0, 0, 0 };
+    rl_input_set_source(pad_source, fam);
+    CHECK_EQ(rl_input_family(), RL_FAMILY_KEYBOARD);
+    uint32_t s0 = rl_input_family_serial();
+    /* A pad that connects switches nothing until it sends input. */
+    fam[0] = RL_FAMILY_XBOX;
+    CHECK_EQ(rl_input_family(), RL_FAMILY_KEYBOARD);
+    CHECK_EQ(rl_input_family_serial(), s0);
+    /* A stick resting inside the deadzone is not input; past it, it is. */
+    rl_input_used(RL_INPUT_USE_PAD_AXIS, RL_FAMILY_XBOX, 3000);
+    CHECK_EQ(rl_input_family(), RL_FAMILY_KEYBOARD);
+    rl_input_used(RL_INPUT_USE_PAD_AXIS, RL_FAMILY_XBOX, -20000);
+    CHECK_EQ(rl_input_family(), RL_FAMILY_XBOX);
+    uint32_t s1 = rl_input_family_serial();
+    CHECK(s1 != s0);
+    /* Mouse motion alone keeps the pad's; a click or a key takes the keyboard's. */
+    rl_input_used(RL_INPUT_USE_MOUSE_MOTION, 0, 0);
+    CHECK_EQ(rl_input_family(), RL_FAMILY_XBOX);
+    CHECK_EQ(rl_input_family_serial(), s1);
+    rl_input_used(RL_INPUT_USE_MOUSE_BUTTON, 0, 0);
+    CHECK_EQ(rl_input_family(), RL_FAMILY_KEYBOARD);
+    rl_input_used(RL_INPUT_USE_PAD_BUTTON, RL_FAMILY_PLAYSTATION4, 0);
+    CHECK_EQ(rl_input_family(), RL_FAMILY_PLAYSTATION4);
+    rl_input_used(RL_INPUT_USE_KEY, 0, 0);
+    CHECK_EQ(rl_input_family(), RL_FAMILY_KEYBOARD);
+    /* The setting still forces a family. */
+    CHECK_EQ(rl_settings_set("input.prompts", "steam"), RL_SETTING_OK);
+    rl_input_used(RL_INPUT_USE_PAD_BUTTON, RL_FAMILY_XBOX, 0);
+    CHECK_EQ(rl_input_family(), RL_FAMILY_STEAM);
+    CHECK_EQ(rl_settings_set("input.prompts", "auto"), RL_SETTING_OK);
+    CHECK_EQ(rl_input_family(), RL_FAMILY_XBOX);
+    rl_input_set_source(NULL, NULL);
+    rl_input_use_reset();
 }
 
 TEST(input_family_setting_overrides_the_pad_and_the_serial_counts_changes)
 {
     rl_settings_reset();
     rl_settings_declare_runtime();
+    rl_input_use_reset();
     unsigned fam[3] = { RL_FAMILY_XBOX, 0, 0 };
     rl_input_set_source(pad_source, fam);
     uint32_t s0 = rl_input_family_serial();

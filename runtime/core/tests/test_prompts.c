@@ -5,6 +5,7 @@
  */
 #include "runner.h"
 #include <relift/input.h>
+#include <relift/override.h>
 #include <relift/ports.h>
 #include <relift/prompts.h>
 #include <relift/settings.h>
@@ -42,7 +43,7 @@ static void putstr(buf *o, const char *s)
     put(o, s, strlen(s));
 }
 
-/** @brief A variant: family, one input (kind, half, value), one run of one byte at offset 2. */
+/** @brief A variant: family, one input (kind, half, value), its code 0xF000 + byte, one run of one byte at offset 2. */
 static void variant(buf *o, uint8_t family, int kind, int half, uint16_t value, uint8_t byte)
 {
     put8(o, family);
@@ -52,6 +53,7 @@ static void variant(buf *o, uint8_t family, int kind, int half, uint16_t value, 
         put8(o, (uint8_t)half);
         put16(o, value);
     }
+    put32(o, 0xF000u + byte);
     put32(o, 1);
     put32(o, 2);
     put32(o, 1);
@@ -93,7 +95,7 @@ TEST(the_bound_inputs_variant_is_written_and_follows_rebinding)
 
     buf o = { { 0 }, 0 };
     put(&o, "RLPROMPT", 8);
-    put32(&o, 1);
+    put32(&o, 2);
     put32(&o, 1);
     putstr(&o, "Font/Icons.otf");
     putstr(&o, "0.bin");
@@ -104,6 +106,8 @@ TEST(the_bound_inputs_variant_is_written_and_follows_rebinding)
     put8(&o, 1);
     putstr(&o, "a");
     put8(&o, 0);
+    put32(&o, 0xE040);
+    put32(&o, 0xF0FF);
     put32(&o, 4);
     variant(&o, RL_FAMILY_XBOX, RL_PROMPT_PAD_BUTTON, 0, RL_BTN_EAST, 'e');
     variant(&o, RL_FAMILY_XBOX, RL_PROMPT_PAD_BUTTON, 0, RL_BTN_NORTH, 'n');
@@ -119,7 +123,15 @@ TEST(the_bound_inputs_variant_is_written_and_follows_rebinding)
     CHECK_EQ(read_byte(served, 0), 'A');
     CHECK_EQ(read_byte(served, 2), 'e');
 
+    CHECK_EQ(rl_prompts_code(0xE040), 0xF000u + 'e');
+    uint32_t serial = rl_prompts_serial();
+    CHECK_EQ(rl_prompts_serial(), serial);
     CHECK(rl_ports_bind("p1", "a", "gamepad:north"));
+    CHECK(rl_prompts_serial() != serial);
+    /* A text's code, the button's or one rewritten before, follows the binding; any other code stays. */
+    CHECK_EQ(rl_prompts_code(0xE040), 0xF000u + 'n');
+    CHECK_EQ(rl_prompts_code(0xF000u + 'e'), 0xF000u + 'n');
+    CHECK_EQ(relift_prompts_code(0xE041), 0xE041u);
     CHECK(rl_prompts_update());
     CHECK_EQ(read_byte(served, 2), 'n');
     CHECK(!rl_prompts_update());
@@ -141,6 +153,8 @@ TEST(the_bound_inputs_variant_is_written_and_follows_rebinding)
     CHECK_EQ(rl_settings_set("input.prompts", "playstation4"), RL_SETTING_OK);
     CHECK(rl_prompts_update());
     CHECK_EQ(read_byte(served, 2), 'C');
+    /* No drawing for the family: the game's own glyph, under its own code. */
+    CHECK_EQ(rl_prompts_code(0xF000u + 'k'), 0xF0FFu);
 
     remove(served);
     snprintf(path, sizeof path, "%s/Font", out);
@@ -155,7 +169,7 @@ TEST(an_overlay_that_runs_past_its_file_is_refused)
 {
     buf o = { { 0 }, 0 };
     put(&o, "RLPROMPT", 8);
-    put32(&o, 1);
+    put32(&o, 2);
     put32(&o, 1);
     putstr(&o, "f");
     putstr(&o, "0.bin");
@@ -166,6 +180,8 @@ TEST(an_overlay_that_runs_past_its_file_is_refused)
     put8(&o, 1);
     putstr(&o, "a");
     put8(&o, 0);
+    put32(&o, 0);
+    put32(&o, 0);
     put32(&o, 1);
     variant(&o, 1, 0, 0, 0, 'x');
     CHECK(!rl_prompts_load(o.b, o.n, "."));

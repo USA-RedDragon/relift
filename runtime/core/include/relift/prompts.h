@@ -52,6 +52,25 @@ RL_RUNTIME_API bool rl_prompts_update(void);
  */
 RL_RUNTIME_API void *rl_prompts_file(const char *path, size_t *len);
 
+/**
+ * @brief The code a text shows control prompt code as now, for a change while
+ * the game runs. The game keeps each code's glyph once drawn, so the font's
+ * button codes keep the drawing served at start; every drawing (and each
+ * button's own glyph) also has a code of its own in the font, and a mod
+ * rewrites a text's codes with this before the game lays it out. code is a
+ * button code of the overlay or any code of its slots; the answer is the
+ * code of the drawing of the family and inputs in use now (the game's own
+ * glyph's when none is drawn for them). A code of no slot comes back as is.
+ */
+RL_RUNTIME_API uint32_t rl_prompts_code(uint32_t code);
+
+/**
+ * @brief A number that grows each time any prompt's drawing changes (a new
+ * family or a binding change), so a mod rewrites and lays its texts out
+ * again only then.
+ */
+RL_RUNTIME_API uint32_t rl_prompts_serial(void);
+
 /** @brief The number of files of the program's prompts overlay, 0 without one. */
 RL_RUNTIME_API size_t rl_prompts_count(void);
 

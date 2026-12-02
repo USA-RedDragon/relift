@@ -121,6 +121,20 @@ RL_RUNTIME_API unsigned relift_input_family(void);
 RL_RUNTIME_API bool relift_input_prompt(const char *port, const char *control, rl_prompt *out);
 /** @brief A number that changes when relift_input_family does, so a program redraws its prompts only then. */
 RL_RUNTIME_API uint32_t relift_input_family_serial(void);
+/**
+ * @brief For a mod that shows a change of prompts while the game runs: the
+ * code a text shows the button prompt code as now (rl_prompts_code of
+ * prompts.h). Rewrite a text's button codes with it before the game lays
+ * the text out; the game keeps each code's glyph once drawn, so each
+ * drawing has a code of its own.
+ */
+RL_RUNTIME_API uint32_t relift_prompts_code(uint32_t code);
+/**
+ * @brief A number that grows each time any prompt's drawing changes: the
+ * family in use (relift_input_family) or a binding. A mod lays its texts
+ * out again when it moves.
+ */
+RL_RUNTIME_API uint32_t relift_prompts_serial(void);
 
 #ifdef __cplusplus
 }

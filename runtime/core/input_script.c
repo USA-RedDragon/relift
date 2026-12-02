@@ -38,6 +38,16 @@
  * more appended and it reads as a whole step; until then a writer may still
  * be finishing it. A step whose frame has passed when it is read starts at
  * that frame.
+ *
+ * Port `host` stands for the player's devices: `<frame>:host.use_<family>`
+ * (use_keyboard, use_xbox, use_playstation4, ...) tells relift at that frame
+ * that a real device of that family sent input (rl_input_used), so a run
+ * shows the prompts following the device last used.
+ *
+ * RELIFT_SETTINGS_FOLLOW=<path> follows a file of `key=value` lines the same
+ * way: each line appended is applied at the next frame (rl_settings_set), so
+ * a driver can change a setting, a binding (`bind.<port>.<control>`)
+ * included, while the game runs.
  */
 #include "core.h"
 
@@ -46,6 +56,7 @@
 #include <relift/menu.h>
 #include <relift/mods.h>
 #include <relift/mouse.h>
+#include <relift/input.h>
 #include <relift/input_names.h>
 #include <relift/ports.h>
 #include <relift/settings.h>
@@ -105,6 +116,13 @@ static uint32_t g_nnotes;
 static bool g_mouse_on;
 static float g_mouse_x = 0.5f, g_mouse_y = 0.5f, g_mouse_wheel;
 static uint32_t g_mouse_held, g_mouse_pressed;
+
+/** @brief The followed settings file (RELIFT_SETTINGS_FOLLOW), its unfinished line, and whether it was looked for. */
+static pthread_mutex_t g_set_lock = PTHREAD_MUTEX_INITIALIZER;
+static FILE *g_set_follow;
+static char g_set_line[512];
+static size_t g_set_n;
+static bool g_set_looked;
 
 static bool parse_u64(const char **p, uint64_t *out)
 {
@@ -522,6 +540,67 @@ static void menu_step(const char *control, uint64_t frame)
     }
 }
 
+/** @brief A `host.<control>` step: `use_<family>` tells that a device of that family sent input. */
+static void host_step_locked(const char *control)
+{
+    if (strncmp(control, "use_", 4))
+        return;
+    for (unsigned f = 0; f < RL_FAMILY_COUNT; f++)
+        if (!strcmp(control + 4, rl_input_family_name(f))) {
+            if (f == RL_FAMILY_KEYBOARD)
+                rl_input_used(RL_INPUT_USE_KEY, 0, 0);
+            else
+                rl_input_used(RL_INPUT_USE_PAD_BUTTON, f, 0);
+            return;
+        }
+    rl_log(RL_LOG_WARN, "input", "input script: host.%s names no family; ignored", control);
+}
+
+/**
+ * @brief Applies the `key=value` lines appended to RELIFT_SETTINGS_FOLLOW's file since the last frame. Under its own
+ * lock, not the script's: a binding setting takes the ports' lock, which reads the script under it.
+ */
+static void follow_settings(void)
+{
+    pthread_mutex_lock(&g_set_lock);
+    if (!g_set_looked) {
+        g_set_looked = true;
+        const char *path = getenv("RELIFT_SETTINGS_FOLLOW");
+        if (path && *path) {
+            g_set_follow = fopen(path, "rb");
+            if (g_set_follow)
+                rl_log(RL_LOG_INFO, "settings", "settings: following %s", path);
+            else
+                rl_log(RL_LOG_WARN, "settings", "settings file %s: %s; ignored", path, strerror(errno));
+        }
+    }
+    if (!g_set_follow) {
+        pthread_mutex_unlock(&g_set_lock);
+        return;
+    }
+    int c;
+    while ((c = fgetc(g_set_follow)) != EOF) {
+        if (c != '\n') {
+            if (g_set_n + 1 < sizeof g_set_line)
+                g_set_line[g_set_n++] = (char)c;
+            continue;
+        }
+        g_set_line[g_set_n] = 0;
+        g_set_n = 0;
+        char *eq = strchr(g_set_line, '=');
+        if (!eq || eq == g_set_line) {
+            rl_log(RL_LOG_WARN, "settings", "settings file: \"%s\" is not key=value; ignored", g_set_line);
+            continue;
+        }
+        *eq = 0;
+        rl_setting_status st = rl_settings_set(g_set_line, eq + 1);
+        rl_log(st == RL_SETTING_OK ? RL_LOG_INFO : RL_LOG_WARN, "settings", "settings file: %s=%s %s", g_set_line,
+               eq + 1, st == RL_SETTING_OK ? "applied" : "refused");
+    }
+    clearerr(g_set_follow);
+    pthread_mutex_unlock(&g_set_lock);
+}
+
 void rl_ports_script_frame(uint64_t guest)
 {
     bool held = rl_warmup_blocking();
@@ -558,10 +637,13 @@ void rl_ports_script_frame(uint64_t guest)
             }
             continue;
         }
-        if (moved && st->start == frame)
+        if (moved && st->start == frame) {
             rl_log(RL_LOG_INFO, "input", "input script: frame %llu: %s.%s = %g for %llu frames",
                    (unsigned long long)frame, st->port, st->control, (double)st->value,
                    (unsigned long long)st->frames);
+            if (!strcmp(st->port, "host"))
+                host_step_locked(st->control);
+        }
     }
     bool point = mouse_frame_locked(frame);
     float mx = g_mouse_x, my = g_mouse_y, mwheel = g_mouse_wheel;
@@ -569,6 +651,7 @@ void rl_ports_script_frame(uint64_t guest)
     g_mouse_wheel = 0;
     g_mouse_pressed = 0;
     pthread_mutex_unlock(&g_lock);
+    follow_settings();
     if (point)
         rl_mouse_script_point(mx, my, mheld, mpressed, mwheel);
     rl_input_record_frame(frame);
@@ -687,4 +770,11 @@ void rl_ports_script_reset(void)
     g_mouse_held = g_mouse_pressed = 0;
     g_nnotes = 0;
     pthread_mutex_unlock(&g_lock);
+    pthread_mutex_lock(&g_set_lock);
+    if (g_set_follow)
+        fclose(g_set_follow);
+    g_set_follow = NULL;
+    g_set_n = 0;
+    g_set_looked = false;
+    pthread_mutex_unlock(&g_set_lock);
 }

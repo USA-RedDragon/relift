@@ -110,6 +110,34 @@ const char *rl_input_family_name(unsigned family) { return family < RL_FAMILY_CO
 
 static unsigned g_family_last = RL_FAMILY_COUNT;
 static uint32_t g_family_serial;
+/** @brief The family of the device that sent the last real input; RL_FAMILY_COUNT until the first answer or input. */
+static unsigned g_family_used = RL_FAMILY_COUNT;
+
+unsigned rl_input_use_family(enum rl_input_use use, unsigned family, int32_t value)
+{
+    switch (use) {
+    case RL_INPUT_USE_KEY:
+    case RL_INPUT_USE_MOUSE_BUTTON:
+        return RL_FAMILY_KEYBOARD;
+    case RL_INPUT_USE_PAD_AXIS:
+        if (value > -RL_INPUT_USE_DEADZONE && value < RL_INPUT_USE_DEADZONE)
+            return RL_FAMILY_COUNT;
+        /* fallthrough */
+    case RL_INPUT_USE_PAD_BUTTON:
+        return family > RL_FAMILY_KEYBOARD && family < RL_FAMILY_COUNT ? family : RL_FAMILY_XBOX;
+    default:
+        return RL_FAMILY_COUNT;
+    }
+}
+
+void rl_input_used(enum rl_input_use use, unsigned family, int32_t value)
+{
+    unsigned f = rl_input_use_family(use, family, value);
+    if (f < RL_FAMILY_COUNT)
+        __atomic_store_n(&g_family_used, f, __ATOMIC_RELAXED);
+}
+
+void rl_input_use_reset(void) { __atomic_store_n(&g_family_used, RL_FAMILY_COUNT, __ATOMIC_RELAXED); }
 
 unsigned rl_input_family(void)
 {
@@ -117,7 +145,10 @@ unsigned rl_input_family(void)
     unsigned f = RL_FAMILY_KEYBOARD;
     if (forced >= 1 && forced <= RL_FAMILY_COUNT) {
         f = forced - 1;
-    } else {
+    } else if ((f = __atomic_load_n(&g_family_used, __ATOMIC_RELAXED)) >= RL_FAMILY_COUNT) {
+        /* No input yet: the first connected pad with a family, else the keyboard, kept until a device is used, so a
+           pad that connects later changes nothing until it sends input. */
+        f = RL_FAMILY_KEYBOARD;
         rl_input_snapshot s;
         rl_input_sample(&s);
         for (int i = 0; i < RL_INPUT_PADS; i++)
@@ -125,6 +156,9 @@ unsigned rl_input_family(void)
                 f = s.pads[i].family;
                 break;
             }
+        unsigned none = RL_FAMILY_COUNT;
+        if (!__atomic_compare_exchange_n(&g_family_used, &none, f, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+            f = none;
     }
     if (__atomic_exchange_n(&g_family_last, f, __ATOMIC_RELAXED) != f)
         __atomic_add_fetch(&g_family_serial, 1, __ATOMIC_RELAXED);
