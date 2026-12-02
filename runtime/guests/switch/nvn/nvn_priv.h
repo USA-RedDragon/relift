@@ -2041,6 +2041,8 @@ static inline uint64_t nvn_ret(const rl_ctx *c) { return c->x[30]; }
  * @brief The layer wrote guest [addr, addr + size) (nvn_wrote): the pages of mirrors tracked by write marks are dirty
  * now, so a sync of the replay uploads them before GPU work that follows the write, with no take between.
  */
+/** @brief Per present: the bytes the layer's own writes dirtied in mirrors, by code offset in the binary (a measurement). */
+void nvn_mirror_wrote_sites(char *out, size_t size, double frames);
 void nvn_mirror_wrote(uint64_t addr, uint64_t size);
 /**
  * @brief Sets the write marks of guest [addr, addr + size) after the layer wrote those bytes into the guest's memory mem

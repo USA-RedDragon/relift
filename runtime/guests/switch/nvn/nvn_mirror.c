@@ -85,6 +85,7 @@
 #include "hos.h"
 #include "nvn_watch.h"
 
+#include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -745,10 +746,46 @@ void nvn_mirror_take(void)
     __atomic_add_fetch(&mi.stat_takes, 1, __ATOMIC_RELAXED);
 }
 
+/** @brief The layer's own writes that dirtied mirror pages, bytes by the code that made them (nvn_mirror_wrote_sites). */
+#define WROTE_SITES 16
+static struct {
+    pthread_mutex_t mu;
+    const void *at[WROTE_SITES];
+    uint64_t bytes[WROTE_SITES];
+} ws = { .mu = PTHREAD_MUTEX_INITIALIZER };
+
 void nvn_mirror_wrote(uint64_t addr, uint64_t size)
 {
-    if (__atomic_load_n(&mi.marks, __ATOMIC_ACQUIRE) && size)
-        nvn_track_dirty_all(addr, size);
+    if (!__atomic_load_n(&mi.marks, __ATOMIC_ACQUIRE) || !size)
+        return;
+    nvn_track_dirty_all(addr, size);
+    const void *at = __builtin_return_address(0);
+    pthread_mutex_lock(&ws.mu);
+    uint32_t i = 0;
+    while (i < WROTE_SITES && ws.at[i] && ws.at[i] != at)
+        i++;
+    if (i < WROTE_SITES) {
+        ws.at[i] = at;
+        ws.bytes[i] += size;
+    }
+    pthread_mutex_unlock(&ws.mu);
+}
+
+void nvn_mirror_wrote_sites(char *out, size_t size, double frames)
+{
+    size_t o = 0;
+    out[0] = 0;
+    pthread_mutex_lock(&ws.mu);
+    for (uint32_t i = 0; i < WROTE_SITES && ws.at[i] && o + 48 < size; i++) {
+        Dl_info di;
+        uintptr_t off = (uintptr_t)ws.at[i];
+        if (dladdr(ws.at[i], &di) && di.dli_fbase)
+            off -= (uintptr_t)di.dli_fbase;
+        o += (size_t)snprintf(out + o, size - o, "%s0x%llx %.1f KiB", o ? ", " : "", (unsigned long long)off,
+                              (double)ws.bytes[i] / 1024 / frames);
+        ws.bytes[i] = 0;
+    }
+    pthread_mutex_unlock(&ws.mu);
 }
 
 uint64_t nvn_mirror_takes(void) { return __atomic_load_n(&mi.stat_takes, __ATOMIC_RELAXED); }
