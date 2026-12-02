@@ -709,11 +709,6 @@ static int controls_rows(row *rows, int max)
         control_word(id, r->title, sizeof r->title);
         binding_words(rl_setting_binding(d->key), r->sub, sizeof r->sub, r->sub2, sizeof r->sub2);
     }
-    int base = k;
-    k += page_rows("Controls", rows + k, max - k);
-    for (int i = base; i < k; i++)
-        if (rows[i].col < 0)
-            rows[i].col = 1;
     if (k < max) {
         row *r = &rows[k++];
         memset(r, 0, sizeof *r);
@@ -740,6 +735,11 @@ static int controls_rows(row *rows, int max)
         snprintf(r->id, sizeof r->id, "reset_player");
         snprintf(r->title, sizeof r->title, "Reset player %d", g.player);
     }
+    int base = k;
+    k += page_rows("Controls", rows + k, max - k);
+    for (int i = base; i < k; i++)
+        if (rows[i].col < 0)
+            rows[i].col = 1;
     return k;
 }
 
