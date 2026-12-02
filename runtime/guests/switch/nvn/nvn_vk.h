@@ -197,6 +197,8 @@ typedef struct vimg {
     uint64_t retire_after;
     VkImage image;
     VkDeviceMemory memory;
+    /** @brief The device memory bound to image, in bytes (0 before it is bound). */
+    VkDeviceSize memory_size;
     VkImageView view;
     /** @brief Views of single levels and of count layers (depth slices of a 3D image) from layer, for render targets. */
     struct vsub {
