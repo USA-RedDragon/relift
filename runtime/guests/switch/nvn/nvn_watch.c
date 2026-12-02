@@ -1021,7 +1021,8 @@ static bool fault_hook(const rl_fault *f)
         if (fk & F_MIRROR)
             shadow_page(ck, c, k);
         put_cstamp(ck, k, stamp);
-        if (__atomic_load_n(&ck->flags[k], __ATOMIC_ACQUIRE) & F_MIRROR) {
+        /* a page tracked by marks is found written from its marks, and an open page loses none */
+        if ((__atomic_load_n(&ck->flags[k], __ATOMIC_ACQUIRE) & (F_MIRROR | F_MARK)) == F_MIRROR) {
             set_dirty(ck, k, stamp);
             __atomic_add_fetch(&g_epoch, 1, __ATOMIC_RELEASE);
         }
@@ -1253,9 +1254,9 @@ void nvn_watch_release(uint64_t addr, uint64_t size)
             shadow_page(ck, p / CHUNK_PAGES, i);
         put_cstamp(ck, i, stamp);
         __atomic_and_fetch(&ck->flags[i], (uint8_t)~F_ON, __ATOMIC_RELEASE);
-        /* a page a capture tracks is open now: guest writes to it would go unseen, so the next take copies it and
-         * arms it again */
-        if (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_MIRROR) {
+        /* a page a capture tracks by faults is open now: guest writes to it would go unseen, so the next take copies
+         * it and arms it again (one tracked by marks loses none) */
+        if ((__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & (F_MIRROR | F_MARK)) == F_MIRROR) {
             set_dirty(ck, i, stamp);
             __atomic_add_fetch(&g_epoch, 1, __ATOMIC_RELEASE);
         }
