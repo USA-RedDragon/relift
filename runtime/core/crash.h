@@ -93,6 +93,8 @@ typedef struct rl_crash_info {
     uintptr_t frames[RL_CRASH_MAX_FRAMES];
     /** @brief Number of frames. */
     int nframes;
+    /** @brief The faulting thread's name, empty when unknown. */
+    char thread[16];
 } rl_crash_info;
 
 /** @brief Formats and writes the report for ci to stderr. Safe in a signal handler. */

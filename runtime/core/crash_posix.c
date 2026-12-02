@@ -9,6 +9,10 @@
 #include "crash.h"
 
 #include <dlfcn.h>
+#if defined(__GLIBC__)
+#include <execinfo.h>
+#endif
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -128,6 +132,25 @@ void rl_crash_signal(int sig, void *siginfo, void *ucontext)
     ci.sp = r.sp;
     r.pc = ci.pc;
     ci.nframes = walk(r, ci.frames, RL_CRASH_MAX_FRAMES);
+#if defined(__GLIBC__)
+    /* Code built without frame pointers (a GPU driver) stops the walk at once: unwind by its tables instead, from
+     * the signal frame on, keeping the frames from the faulting pc. */
+    if (ci.nframes <= 2) {
+        void *bt[RL_CRASH_MAX_FRAMES + 8];
+        int nb = backtrace(bt, RL_CRASH_MAX_FRAMES + 8), at = -1;
+        for (int i = 0; i < nb && at < 0; i++)
+            if ((uintptr_t)bt[i] == ci.pc || (uintptr_t)bt[i] == ci.pc + 1)
+                at = i;
+        if (at >= 0 && nb - at > ci.nframes) {
+            ci.nframes = 0;
+            for (int i = at; i < nb && ci.nframes < RL_CRASH_MAX_FRAMES; i++)
+                ci.frames[ci.nframes++] = i == at ? ci.pc : (uintptr_t)bt[i];
+        }
+    }
+#endif
+#if defined(__linux__)
+    (void)pthread_getname_np(pthread_self(), ci.thread, sizeof ci.thread);
+#endif
     rl_crash_report(&ci);
     no_core();
     g_reporting = 0;
