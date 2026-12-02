@@ -1084,6 +1084,8 @@ static void count_host(const SDL_Event *e)
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP:
         rl_input_host_event(RL_INPUT_HOST_KEY);
+        if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat)
+            rl_input_used(RL_INPUT_USE_KEY, 0, 0);
         break;
     case SDL_EVENT_MOUSE_MOTION:
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -1091,12 +1093,22 @@ static void count_host(const SDL_Event *e)
     case SDL_EVENT_MOUSE_WHEEL:
         if (e->type != SDL_EVENT_MOUSE_MOTION || e->motion.which != SDL_TOUCH_MOUSEID)
             rl_input_host_event(RL_INPUT_HOST_MOUSE);
+        if ((e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && e->button.which != SDL_TOUCH_MOUSEID) ||
+            (e->type == SDL_EVENT_MOUSE_WHEEL && e->wheel.which != SDL_TOUCH_MOUSEID))
+            rl_input_used(RL_INPUT_USE_MOUSE_BUTTON, 0, 0);
         break;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
     case SDL_EVENT_GAMEPAD_BUTTON_UP:
-    case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
         rl_input_host_event(RL_INPUT_HOST_PAD);
+        const bool axis_moved = e->type == SDL_EVENT_GAMEPAD_AXIS_MOTION;
+        SDL_Gamepad *g = SDL_GetGamepadFromID(axis_moved ? e->gaxis.which : e->gbutton.which);
+        if (g && axis_moved)
+            rl_input_used(RL_INPUT_USE_PAD_AXIS, pad_family(g), e->gaxis.value);
+        else if (g && e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)
+            rl_input_used(RL_INPUT_USE_PAD_BUTTON, pad_family(g), 0);
         break;
+    }
     case SDL_EVENT_FINGER_DOWN:
     case SDL_EVENT_FINGER_UP:
         rl_input_host_event(RL_INPUT_HOST_TOUCH);

@@ -12,20 +12,28 @@
 //! family's own when no variant matches the inputs exactly; with none for
 //! the family either, the made file's bytes stay (the game's own button).
 //!
+//! A slot of a font also names codes of its own, for a change while the game
+//! runs: the game keeps each code's glyph once drawn, so a text shows a new
+//! drawing only under a code it has not drawn yet. `code` is the game's code
+//! the slot rewrites, `own` a code that always shows the game's own glyph,
+//! and each variant's `code` one that always shows that variant's drawing
+//! (0 for none). A mod rewrites a text's codes to the ones of the variants
+//! in use (`relift_prompts_code`).
+//!
 //! The file, all integers little-endian, strings a u16 length then bytes:
 //!
 //! ```text
 //! "RLPROMPT" u32 version (1) u32 files
 //! file:    str path, str made, u64 size, u32 slots
-//! slot:    str port, u8 controls, (str control, i8 half) per control, u32 variants
-//! variant: u8 family (0xff any), u8 inputs, (u8 kind, i8 half, u16 value) per input, u32 runs
+//! slot:    str port, u8 controls, (str control, i8 half) per control, u32 code, u32 own, u32 variants
+//! variant: u8 family (0xff any), u8 inputs, (u8 kind, i8 half, u16 value) per input, u32 code, u32 runs
 //! run:     u32 offset, u32 length, the bytes
 //! ```
 
 /// The overlay's magic.
 pub const MAGIC: &[u8; 8] = b"RLPROMPT";
 /// The overlay format version.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// The file name of the overlay in the program's `prompts/` folder.
 pub const FILE: &str = "overlay.bin";
 
@@ -45,6 +53,8 @@ pub struct Variant {
     pub family: u8,
     /// The host inputs (kind, half, value) of the slot's controls, in order; empty for the family's own.
     pub inputs: Vec<(u8, i8, u16)>,
+    /// A code that always shows this drawing, 0 for none.
+    pub code: u32,
     /// What to write.
     pub runs: Vec<Run>,
 }
@@ -56,6 +66,10 @@ pub struct Slot {
     pub port: String,
     /// The controls and their halves.
     pub controls: Vec<(String, i8)>,
+    /// The game's code this slot rewrites, 0 for none.
+    pub code: u32,
+    /// A code that always shows the game's own glyph of `code`, 0 for none.
+    pub own: u32,
     /// The ways to draw it.
     pub variants: Vec<Variant>,
 }
@@ -96,6 +110,8 @@ pub fn write(files: &[File]) -> Vec<u8> {
                 put_str(&mut out, c);
                 out.push(*h as u8);
             }
+            out.extend_from_slice(&s.code.to_le_bytes());
+            out.extend_from_slice(&s.own.to_le_bytes());
             out.extend_from_slice(&(s.variants.len() as u32).to_le_bytes());
             for v in &s.variants {
                 out.push(v.family);
@@ -105,6 +121,7 @@ pub fn write(files: &[File]) -> Vec<u8> {
                     out.push(h as u8);
                     out.extend_from_slice(&val.to_le_bytes());
                 }
+                out.extend_from_slice(&v.code.to_le_bytes());
                 out.extend_from_slice(&(v.runs.len() as u32).to_le_bytes());
                 for r in &v.runs {
                     out.extend_from_slice(&r.offset.to_le_bytes());
@@ -164,6 +181,7 @@ pub fn read(b: &[u8]) -> Option<Vec<File>> {
             for _ in 0..r.u8()? {
                 controls.push((r.str()?, r.u8()? as i8));
             }
+            let (code, own) = (r.u32()?, r.u32()?);
             let mut variants = Vec::new();
             for _ in 0..r.u32()? {
                 let family = r.u8()?;
@@ -171,6 +189,7 @@ pub fn read(b: &[u8]) -> Option<Vec<File>> {
                 for _ in 0..r.u8()? {
                     inputs.push((r.u8()?, r.u8()? as i8, r.u16()?));
                 }
+                let code = r.u32()?;
                 let mut runs = Vec::new();
                 for _ in 0..r.u32()? {
                     let offset = r.u32()?;
@@ -183,12 +202,15 @@ pub fn read(b: &[u8]) -> Option<Vec<File>> {
                 variants.push(Variant {
                     family,
                     inputs,
+                    code,
                     runs,
                 });
             }
             slots.push(Slot {
                 port,
                 controls,
+                code,
+                own,
                 variants,
             });
         }
@@ -215,9 +237,12 @@ mod tests {
             slots: vec![Slot {
                 port: "p1".into(),
                 controls: vec![("a".into(), 0), ("lstick_x".into(), -1)],
+                code: 0xE040,
+                own: 0xE100,
                 variants: vec![Variant {
                     family: 1,
                     inputs: vec![(1, 0, 1), (2, -1, 0)],
+                    code: 0xE101,
                     runs: vec![Run {
                         offset: 77,
                         bytes: vec![1, 2],

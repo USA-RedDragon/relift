@@ -364,6 +364,23 @@ fn moving_keys(keys: &[(u16, Way)]) -> Option<Outline> {
     Some(o)
 }
 
+/// How much taller than the game glyph it replaces a drawing of `inputs` is fitted: the keyboard's keys that move
+/// something are drawn in two rows (up on top; left, down and right below: a row of keys side by side reads as a
+/// sequence), and at the game glyph's height each key would read at half the size of a single key, so the cluster
+/// takes [`CLUSTER_TALL`] times the height, centred on the line, each key at 0.8 of a single key. 1 for the others.
+pub fn tall(family: Family, inputs: &[(Input, Option<Way>)]) -> f32 {
+    let keys = inputs.iter().all(|(i, _)| matches!(i, Input::Key(_)));
+    let moving = inputs.iter().any(|(_, w)| w.is_some());
+    if family == Family::Keyboard && keys && moving {
+        CLUSTER_TALL
+    } else {
+        1.0
+    }
+}
+
+/// The height of a key cluster over the game glyph's (see [`tall`]).
+pub const CLUSTER_TALL: f32 = 1.6;
+
 /// Kenney's glyph for a prompt of `family` showing `inputs` (each with the way its control moves something), or
 /// None when Kenney has none (the guide button, an unmapped key, the Switch family).
 pub fn draw(family: Family, inputs: &[(Input, Option<Way>)]) -> Option<Outline> {

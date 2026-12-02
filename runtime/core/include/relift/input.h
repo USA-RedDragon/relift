@@ -145,10 +145,48 @@ RL_RUNTIME_API void rl_input_sample(rl_input_snapshot *out);
 RL_RUNTIME_API const char *rl_input_family_name(unsigned family);
 /**
  * @brief The family of button faces to show now: the setting
- * `input.prompts` when it names one, else the family of the first connected
- * gamepad that has a family, else the keyboard's. A host reports an unrecognised standard gamepad as Xbox.
+ * `input.prompts` when it names one, else the family of the device that
+ * sent the last real input (rl_input_used). Before any input it is the
+ * family of the first connected gamepad that has one, else the keyboard's,
+ * taken at the first ask and kept: a gamepad that connects later changes it
+ * only once it sends input. A host reports an unrecognised standard gamepad as Xbox.
  */
 RL_RUNTIME_API unsigned rl_input_family(void);
+
+/** @brief Kinds of real device input that rl_input_used weighs. */
+enum rl_input_use {
+    /** @brief A key went down. */
+    RL_INPUT_USE_KEY,
+    /** @brief A mouse button went down or the wheel turned. */
+    RL_INPUT_USE_MOUSE_BUTTON,
+    /** @brief The mouse moved: never switches the family. */
+    RL_INPUT_USE_MOUSE_MOTION,
+    /** @brief A gamepad button went down. */
+    RL_INPUT_USE_PAD_BUTTON,
+    /** @brief A gamepad stick or trigger axis moved, to value (-32768 to 32767). */
+    RL_INPUT_USE_PAD_AXIS,
+    /** @brief A touch: never switches the family. */
+    RL_INPUT_USE_TOUCH
+};
+
+/** @brief An axis inside this distance of rest (about 24% of its travel) is not input for rl_input_used. */
+#define RL_INPUT_USE_DEADZONE 8000
+
+/**
+ * @brief The family a real device's input switches the prompts to, or
+ * RL_FAMILY_COUNT when it switches nothing: a key or a mouse button the
+ * keyboard's; a gamepad button, or an axis past RL_INPUT_USE_DEADZONE, the
+ * pad's family (Xbox when it has none); mouse motion and touches nothing.
+ */
+RL_RUNTIME_API unsigned rl_input_use_family(enum rl_input_use use, unsigned family, int32_t value);
+/**
+ * @brief A host tells that a real device sent input (family: a gamepad's
+ * family, value: an axis value), so rl_input_family follows the device last
+ * used by the rule of rl_input_use_family. Thread safe.
+ */
+RL_RUNTIME_API void rl_input_used(enum rl_input_use use, unsigned family, int32_t value);
+/** @brief Forgets the device last used, as at start (for tests). */
+RL_RUNTIME_API void rl_input_use_reset(void);
 /**
  * @brief A number that grows each time rl_input_family changes its answer
  * (counted when it is asked), so a program redraws its prompts only then.

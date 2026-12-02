@@ -93,18 +93,20 @@ struct Target {
     advance: f32,
 }
 
-/// The drawing scaled to the height of the game glyph's ink and centred on it, so a family's glyphs sit in a line
-/// of text as the game's own do, and the advance it takes: the game glyph's, or wider by what a drawing wider than
-/// that advance needs (Kenney's key composites), with the game glyph's side bearings.
+/// The drawing scaled to `tall` times the height of the game glyph's ink and centred on it, so a family's glyphs sit
+/// in a line of text as the game's own do, and the advance it takes: the game glyph's, or wider by what a drawing
+/// wider than that advance needs (Kenney's key composites), with the game glyph's right side bearing and a left one
+/// of at least an eighth of the game glyph's height, so it never touches the text before it.
 pub fn fit(
     outline: &crate::outline::Outline,
     ink: Bounds,
     advance: f32,
+    tall: f32,
 ) -> (crate::outline::Outline, f32) {
     let Some(a) = outline.ink_bounds() else {
         return (outline.clone(), advance);
     };
-    let s = ink.height() / a.height();
+    let s = tall * ink.height() / a.height();
     let w = s * a.width();
     let (lsb, rsb) = (ink.x0.max(0.0), (advance - ink.x1).max(0.0));
     let (cx, advance) = if w <= advance - lsb - rsb || w <= ink.width() {
@@ -113,6 +115,7 @@ pub fn fit(
             advance,
         )
     } else {
+        let lsb = lsb.max(ink.height() / 8.0);
         (lsb + w / 2.0, lsb + w + rsb)
     };
     let dx = cx - s * (a.x0 + a.x1) / 2.0;
@@ -142,6 +145,9 @@ pub enum Error {
     Font(font::Error),
     /// A code of the table has no glyph in the game's font.
     NoGlyph(u32),
+    /// The free private-use codes (U+E000 to U+F8FF less the font's own) are fewer than the drawings and slots
+    /// that need one: (needed, free).
+    OutOfCodes(usize, usize),
 }
 
 impl std::fmt::Display for Error {
@@ -149,11 +155,62 @@ impl std::fmt::Display for Error {
         match self {
             Error::Font(e) => e.fmt(f),
             Error::NoGlyph(c) => write!(f, "U+{c:04X} has no glyph in the font"),
+            Error::OutOfCodes(need, free) => write!(
+                f,
+                "the prompts need {need} codes of their own (one per drawing and one per button code) but the font \
+                 leaves {free} private-use codes (U+E000 to U+F8FF) free: draw fewer families or button codes"
+            ),
         }
     }
 }
 
 impl std::error::Error for Error {}
+
+/// The codes of their own a made font maps, for texts changed while the game runs.
+struct OwnCodes {
+    /// Each one to its glyph, for the font's cmap.
+    mapping: BTreeMap<u32, u16>,
+    /// Each drawing's code, by its glyph.
+    of_glyph: HashMap<u16, u32>,
+    /// Each button code's code for the game's own glyph.
+    own: BTreeMap<u32, u32>,
+}
+
+/// One private-use code (U+E000 to U+F8FF, three bytes in UTF-8 as the game's button codes) per drawing and per button
+/// code's own glyph, from the codes the game's font and the table leave free, given in glyph order so runs share cmap
+/// segments.
+fn private_codes(
+    cmap: &BTreeMap<u32, u16>,
+    codes: &BTreeMap<u32, Vec<SlotControl>>,
+    plans: &[(u32, Vec<Planned>)],
+) -> Result<OwnCodes, Error> {
+    let drawn: BTreeSet<u16> = plans
+        .iter()
+        .flat_map(|(_, v)| v.iter().map(|p| p.2))
+        .collect();
+    let mut free = (0xE000u32..=0xF8FF).filter(|c| !cmap.contains_key(c) && !codes.contains_key(c));
+    let available = free.clone().count();
+    let needed = drawn.len() + plans.len();
+    if needed > available {
+        return Err(Error::OutOfCodes(needed, available));
+    }
+    let mut out = OwnCodes {
+        mapping: BTreeMap::new(),
+        of_glyph: HashMap::new(),
+        own: BTreeMap::new(),
+    };
+    for (code, _) in plans {
+        let c = free.next().ok_or(Error::OutOfCodes(needed, available))?;
+        out.mapping.insert(c, cmap[code]);
+        out.own.insert(*code, c);
+    }
+    for g in drawn {
+        let c = free.next().ok_or(Error::OutOfCodes(needed, available))?;
+        out.mapping.insert(c, g);
+        out.of_glyph.insert(g, c);
+    }
+    Ok(out)
+}
 
 /// The game's font `source` with relift's drawing of every input each family's prompt can show at each code of
 /// `codes`, and the slots that point each code at the drawing of the input bound to its controls. `bindings` are
@@ -214,7 +271,8 @@ pub fn build_font(
                     .entry((family, with_ways.clone(), key))
                     .or_insert_with(|| {
                         let drawn = art::draw(family, &with_ways, letters)?;
-                        let (outline, advance) = fit(&drawn.outline, target.bounds, target.advance);
+                        let (outline, advance) =
+                            fit(&drawn.outline, target.bounds, target.advance, drawn.tall);
                         let advance = advance.round().clamp(0.0, 65535.0) as u16;
                         let gid = u16::try_from(first + extra.len()).ok()?;
                         extra.push(NewGlyph {
@@ -237,7 +295,9 @@ pub fn build_font(
         plans.push((code, variants));
     }
     let singles: BTreeSet<u32> = codes.keys().copied().collect();
-    let font = font::add_glyphs(source, &extra, &BTreeMap::new(), &singles).map_err(Error::Font)?;
+    let own_codes = private_codes(&src.cmap, codes, &plans)?;
+    let font =
+        font::add_glyphs(source, &extra, &own_codes.mapping, &singles).map_err(Error::Font)?;
     let slots = plans
         .into_iter()
         .map(|(code, variants)| {
@@ -249,11 +309,14 @@ pub fn build_font(
                     .iter()
                     .map(|c| (c.control.clone(), c.half))
                     .collect(),
+                code,
+                own: own_codes.own[&code],
                 variants: variants
                     .into_iter()
                     .map(|(family, inputs, gid)| Variant {
                         family,
                         inputs,
+                        code: own_codes.of_glyph[&gid],
                         runs: vec![Run {
                             offset: at,
                             bytes: Built::delta(code, gid).to_vec(),
@@ -268,4 +331,49 @@ pub fn build_font(
         font,
         slots,
     })
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A font mapping every private-use code but `free` of them, and one button code U+E040 at glyph 1.
+    fn crowded(free: u32) -> BTreeMap<u32, u16> {
+        (0xE000u32..=0xF8FF - free).map(|c| (c, 1)).collect()
+    }
+
+    #[test]
+    fn each_drawing_and_button_code_gets_a_free_code_of_its_own() {
+        let cmap = crowded(4);
+        let plans = vec![(
+            0xE040,
+            vec![(1, Vec::new(), 7), (2, Vec::new(), 8), (3, Vec::new(), 7)],
+        )];
+        let own = private_codes(&cmap, &BTreeMap::new(), &plans).expect("3 of 4 free codes");
+        assert_eq!(own.own[&0xE040], 0xF8FC);
+        assert_eq!(
+            own.mapping[&0xF8FC], 1,
+            "the own code shows the game's glyph"
+        );
+        assert_eq!(own.of_glyph[&7], 0xF8FD);
+        assert_eq!(own.of_glyph[&8], 0xF8FE);
+        assert_eq!(
+            own.mapping.len(),
+            3,
+            "a drawing shared by two variants takes one code"
+        );
+        assert!(own.mapping.keys().all(|c| !cmap.contains_key(c)));
+    }
+
+    #[test]
+    fn the_build_fails_when_the_free_codes_run_out() {
+        let plans = vec![(
+            0xE040,
+            vec![(1, Vec::new(), 7), (2, Vec::new(), 8), (3, Vec::new(), 9)],
+        )];
+        let e = private_codes(&crowded(3), &BTreeMap::new(), &plans)
+            .err()
+            .expect("4 codes needed, 3 free");
+        assert!(matches!(e, Error::OutOfCodes(4, 3)));
+        assert!(e.to_string().contains("need 4 codes"));
+    }
 }

@@ -147,6 +147,8 @@ pub struct Art {
     pub outline: Outline,
     /// The width of its box.
     pub width: f32,
+    /// Its height over the game glyph's when fitted (kenney::tall).
+    pub tall: f32,
 }
 
 const H: f32 = 1000.0;
@@ -214,6 +216,7 @@ fn face_letter(letters: &FontOutlines, text: &str) -> Option<Art> {
     Some(Art {
         outline: disc_with(Some(l), 480.0),
         width: H,
+        tall: 1.0,
     })
 }
 
@@ -268,6 +271,7 @@ fn ps_face(symbol: u8) -> Art {
     Art {
         outline: o,
         width: H,
+        tall: 1.0,
     }
 }
 
@@ -288,7 +292,11 @@ fn trigger(letters: &FontOutlines, text: &str) -> Option<Art> {
 /// An Art of a drawing, its width its ink's.
 fn art(outline: Outline) -> Art {
     let width = outline.bounds().map_or(H, |b| b.x1.max(H));
-    Art { outline, width }
+    Art {
+        outline,
+        width,
+        tall: 1.0,
+    }
 }
 
 fn bars(o: &mut Outline, cx: f32, cy: f32, w: f32) {
@@ -1019,7 +1027,10 @@ pub fn draw(
         return None;
     }
     if let Some(o) = crate::kenney::draw(family, inputs) {
-        return Some(art(o));
+        return Some(Art {
+            tall: crate::kenney::tall(family, inputs),
+            ..art(o)
+        });
     }
     let mut ways: Vec<Way> = Vec::new();
     let push = |x: Way, ways: &mut Vec<Way>| {

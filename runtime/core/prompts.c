@@ -4,6 +4,7 @@
  * serves (relift/prompts.h).
  */
 #include <relift/input.h>
+#include <relift/override.h>
 #include <relift/ports.h>
 #include <relift/prompts.h>
 
@@ -30,6 +31,7 @@ typedef struct {
 typedef struct {
     uint8_t family, ninputs;
     const uint8_t *inputs;
+    uint32_t code;
     uint32_t nruns;
     p_run *runs;
 } p_variant;
@@ -39,6 +41,7 @@ typedef struct {
     uint8_t ncontrols;
     char control[8][48];
     int8_t half[8];
+    uint32_t code, own;
     uint32_t nvariants;
     p_variant *variants;
     int chosen;
@@ -62,6 +65,8 @@ static char g_dir[1024];
 static bool g_loaded;
 static uint32_t g_family_serial = UINT32_MAX;
 static uint64_t g_bind_hash;
+/** @brief Grows each time a slot's chosen variant changes (rl_prompts_serial). */
+static uint32_t g_serial;
 
 typedef struct {
     const uint8_t *b;
@@ -130,7 +135,7 @@ static bool parse(void)
 {
     rd r = { g_overlay, g_overlay_len, 0, false };
     const uint8_t *magic = take(&r, 8);
-    if (!magic || memcmp(magic, "RLPROMPT", 8) || u32_(&r) != 1)
+    if (!magic || memcmp(magic, "RLPROMPT", 8) || u32_(&r) != 2)
         return false;
     uint32_t n = u32_(&r);
     if (r.bad || n > 4096)
@@ -162,6 +167,8 @@ static bool parse(void)
                 str_(&r, sl->control[c], sizeof sl->control[c]);
                 sl->half[c] = (int8_t)u8_(&r);
             }
+            sl->code = u32_(&r);
+            sl->own = u32_(&r);
             sl->nvariants = u32_(&r);
             if (r.bad || sl->nvariants > 1u << 16)
                 return false;
@@ -173,6 +180,7 @@ static bool parse(void)
                 va->family = (uint8_t)u8_(&r);
                 va->ninputs = (uint8_t)u8_(&r);
                 va->inputs = take(&r, 4u * va->ninputs);
+                va->code = u32_(&r);
                 va->nruns = u32_(&r);
                 if (r.bad || va->nruns > 1u << 16)
                     return false;
@@ -345,6 +353,8 @@ static bool rechoose(void)
                 changed = true;
             }
         }
+    if (changed)
+        __atomic_add_fetch(&g_serial, 1, __ATOMIC_RELAXED);
     return changed;
 }
 
@@ -468,3 +478,39 @@ void *rl_prompts_file(const char *path, size_t *len)
     pthread_mutex_unlock(&g_lock);
     return out;
 }
+uint32_t rl_prompts_serial(void)
+{
+    pthread_mutex_lock(&g_lock);
+    ensure_loaded();
+    if (g_nfiles)
+        rechoose();
+    uint32_t n = __atomic_load_n(&g_serial, __ATOMIC_RELAXED);
+    pthread_mutex_unlock(&g_lock);
+    return n;
+}
+
+uint32_t rl_prompts_code(uint32_t code)
+{
+    uint32_t out = 0;
+    pthread_mutex_lock(&g_lock);
+    ensure_loaded();
+    for (size_t i = 0; i < g_nfiles && !out; i++)
+        for (uint32_t s = 0; s < g_files[i].nslots && !out; s++) {
+            p_slot *sl = &g_files[i].slots[s];
+            bool mine = (sl->code && sl->code == code) || (sl->own && sl->own == code);
+            for (uint32_t v = 0; v < sl->nvariants && !mine; v++)
+                mine = sl->variants[v].code && sl->variants[v].code == code;
+            if (!mine)
+                continue;
+            if (sl->chosen == -2)
+                sl->chosen = choose(sl, rl_input_family());
+            uint32_t c = sl->chosen >= 0 ? sl->variants[sl->chosen].code : sl->own;
+            out = c ? c : code;
+        }
+    pthread_mutex_unlock(&g_lock);
+    return out ? out : code;
+}
+
+uint32_t relift_prompts_code(uint32_t code) { return rl_prompts_code(code); }
+
+uint32_t relift_prompts_serial(void) { return rl_prompts_serial(); }

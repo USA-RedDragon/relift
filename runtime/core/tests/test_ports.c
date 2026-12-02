@@ -529,6 +529,50 @@ TEST(ports_input_recording_plays_back_as_a_script_with_its_notes)
     unlink(path);
 }
 
+TEST(ports_input_script_host_steps_and_a_followed_settings_file_change_prompts_live)
+{
+    rl_ports_reset();
+    rl_ports_script_reset();
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_input_use_reset();
+    CHECK(rl_ports_declare(native, 2));
+    char path[512];
+    const char *tmp = getenv("TMPDIR");
+    snprintf(path, sizeof path, "%s/rl_settings_XXXXXX", tmp && *tmp ? tmp : "/tmp");
+    int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    FILE *f = fdopen(fd, "w");
+    CHECK(f != NULL);
+    CHECK(setenv("RELIFT_SETTINGS_FOLLOW", path, 1) == 0);
+    CHECK(rl_ports_set_script("2:host.use_xbox,4:host.use_keyboard,5:host.use_nothing"));
+    rl_ports_script_frame(1);
+    CHECK_EQ(rl_input_family(), RL_FAMILY_KEYBOARD);
+    rl_ports_script_frame(2);
+    CHECK_EQ(rl_input_family(), RL_FAMILY_XBOX);
+    fputs("input.prompts=playstation5\ninput.prompts=", f);
+    fflush(f);
+    rl_ports_script_frame(3);
+    CHECK_EQ(rl_input_family(), RL_FAMILY_PLAYSTATION5);
+    fputs("auto\n", f);
+    fflush(f);
+    rl_ports_script_frame(4);
+    CHECK_EQ(rl_input_family(), RL_FAMILY_KEYBOARD);
+    rl_prompt pr;
+    fputs("bind.p1.a=key:q\n", f);
+    fflush(f);
+    rl_ports_script_frame(5);
+    CHECK(rl_ports_prompt("p1", "a", true, &pr));
+    CHECK_EQ(pr.kind, RL_PROMPT_KEY);
+    CHECK_EQ(pr.value, 20);
+    fclose(f);
+    unsetenv("RELIFT_SETTINGS_FOLLOW");
+    rl_ports_script_reset();
+    rl_input_use_reset();
+    rl_settings_reset();
+    unlink(path);
+}
+
 TEST(ports_input_script_adds_a_last_step_with_no_separator_after)
 {
     rl_ports_reset();
