@@ -46,6 +46,13 @@ pub struct Settings {
     )]
     pub shader_math: String,
 
+    #[configulator(
+        name = "cpu",
+        default = "this-computer",
+        description = "the CPU a desktop build is compiled for: this-computer (the computer that builds), or for a game played on another computer modern-pc (AMD Ryzen 3000 / Intel Core 10th gen or newer), ryzen-3000 (AMD Ryzen 3000 or newer), intel-core-10 (Intel Core 10th gen or newer), steam-deck, any-pc (any 64-bit PC), apple-silicon (Apple silicon Mac), any-arm64; a compiler CPU name such as znver3 also works. The game stops at start, saying why, on a computer whose CPU lacks what it was built for"
+    )]
+    pub cpu: String,
+
     #[configulator(name = "toolchain", nested)]
     pub toolchain: Toolchain,
 
@@ -274,6 +281,7 @@ impl Validate for Settings {
     fn validate(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         relift_progress::ColorChoice::parse(&self.color)?;
         crate::appimage::Policy::parse(&self.package.appimage)?;
+        crate::cpu::check_form(&self.cpu)?;
         Ok(())
     }
 }

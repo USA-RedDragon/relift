@@ -8,6 +8,7 @@ pub mod appimage_runtime;
 pub mod build;
 pub mod cli;
 pub mod coverage;
+pub mod cpu;
 pub mod cross;
 pub mod datamanifest;
 pub mod dev;
