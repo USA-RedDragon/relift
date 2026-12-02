@@ -40,9 +40,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-/** @brief Bytes of the ring, and the largest record put into it (a larger call drains and is made at once). */
-#define RING (16u << 20)
+/**
+ * @brief Bytes of the ring, small enough to stay in the cache the two cores share, and the largest record put into it
+ * (a larger call drains and is made at once).
+ */
+#define RING (2u << 20)
 #define RECORD_MAX (RING / 4)
+/** @brief Bytes put in before the recorder is shown them (it is shown sooner by any wait). */
+#define PUBLISH 1024u
 #define A8(n) (((size_t)(n) + 7u) & ~(size_t)7u)
 /** @brief Bytes a record of n payload bytes takes in the ring (16-aligned, so a skip record always fits). */
 #define REC_SIZE(n) ((sizeof(rec_hdr) + A8(n) + 15u) & ~(size_t)15u)
@@ -68,6 +73,8 @@ static struct {
     /** @brief The replay's own: the hash and count of calls as encoded, the tail it last read, counts. */
     _Alignas(64) uint64_t h_enc, n_enc;
     uint64_t tail_seen;
+    /** @brief The bytes put in, and of them the ones published in head (every PUBLISH bytes, and at each wait). */
+    uint64_t put, published;
     nvn_rec_stats st;
     /** @brief Scratch for an encoding made to be hashed only (check mode without the ring). */
     uint8_t *scratch;
@@ -197,10 +204,24 @@ static void wake_recorder(void)
     }
 }
 
+/** @brief Shows the recorder every record put in (a waiting thread does first). */
+static void publish(void)
+{
+    if (R.put != R.published) {
+        R.published = R.put;
+        __atomic_store_n(&R.head, R.put, __ATOMIC_RELEASE);
+        if (__atomic_load_n(&R.sleeping, __ATOMIC_RELAXED))
+            wake_recorder();
+    }
+}
+
 /** @brief Waits until the ring holds at most keep bytes. */
 static void wait_tail(uint64_t keep)
 {
-    uint64_t head = R.head;
+    uint64_t head = R.put;
+    if (head - R.tail_seen <= keep)
+        return;
+    publish();
     if (head - R.tail_seen <= keep)
         return;
     if (head - (R.tail_seen = __atomic_load_n(&R.tail, __ATOMIC_ACQUIRE)) <= keep)
@@ -228,7 +249,7 @@ static void drain_for(unsigned why)
 {
     if (!nvn_rec_busy || !producer())
         return;
-    if (R.ring_on && R.head != (R.tail_seen = __atomic_load_n(&R.tail, __ATOMIC_ACQUIRE))) {
+    if (R.ring_on && R.put != (R.tail_seen = __atomic_load_n(&R.tail, __ATOMIC_ACQUIRE))) {
         R.st.drains++;
         drain_by[why]++;
         wait_tail(0);
@@ -313,6 +334,8 @@ void nvn_rec_start(VkCommandBuffer cb)
         pthread_cond_init(&R.wake, NULL);
         pthread_cond_init(&R.drained, NULL);
         R.ring = malloc(RING);
+        if (R.ring)
+            memset(R.ring, 0, RING); /* its pages are touched now, not on the first batches */
         R.scratch = malloc(RECORD_MAX + sizeof(rec_hdr));
         R.chk = malloc(RECORD_MAX + sizeof(rec_hdr));
         pthread_t th;
@@ -358,7 +381,7 @@ static void *take(VkCommandBuffer cb, size_t n, bool encodable)
     if (!R.ring_on)
         return R.scratch + sizeof(rec_hdr);
     size_t need = REC_SIZE(n);
-    uint64_t off = R.head % RING;
+    uint64_t off = R.put % RING;
     if (off + need > RING) {
         /* Skip to the ring's start with a record that only moves the reader on. */
         wait_tail(RING - (RING - off) - need);
@@ -366,7 +389,7 @@ static void *take(VkCommandBuffer cb, size_t n, bool encodable)
         s->run = NULL;
         s->size = (uint32_t)(RING - off);
         s->id = 0;
-        __atomic_store_n(&R.head, R.head + (RING - off), __ATOMIC_RELEASE);
+        R.put += RING - off;
         off = 0;
     }
     wait_tail(RING - need);
@@ -389,10 +412,11 @@ static void give(uint32_t id, void (*run)(const void *), void *p, size_t n)
     h->run = run;
     h->size = (uint32_t)REC_SIZE(n);
     h->id = id;
-    __atomic_store_n(&R.head, R.head + h->size, __ATOMIC_RELEASE);
-    /* Without a fence a sleep may be missed here; the next call or the next wait (wake_recorder) sees it. */
-    if (__atomic_load_n(&R.sleeping, __ATOMIC_RELAXED))
-        wake_recorder();
+    R.put += h->size;
+    /* The recorder sees new records in steps, so the line of head does not move between the threads per call; a
+     * sleep missed here is seen by the next step or the next wait (wake_recorder). */
+    if (R.put - R.published >= PUBLISH)
+        publish();
 }
 
 /* ---- Encoders. Each command has its argument record A_x, its encoder (the thunk VK() gives), and its run function
