@@ -11,6 +11,7 @@
 pub mod bundled;
 pub mod cache;
 pub mod conflicts;
+pub mod hooks;
 pub mod rom;
 pub mod stage;
 pub mod user;

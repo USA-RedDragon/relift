@@ -68,6 +68,14 @@ pub(crate) fn salt(fe: &dyn Frontend, opts: &Options) -> Vec<u8> {
     out.push(u8::from(opts.preempt_resume));
     out.push(u8::from(opts.count_insns));
     out.push(u8::from(opts.write_marks));
+    put_uvar(&mut out, opts.hooks.len() as u64);
+    for (pc, hs) in &opts.hooks {
+        put_uvar(&mut out, *pc);
+        for h in hs {
+            put_str(&mut out, &h.name);
+            out.push(u8::from(h.may_return));
+        }
+    }
     match opts.enter_anywhere {
         None => out.push(0),
         Some(m) => {

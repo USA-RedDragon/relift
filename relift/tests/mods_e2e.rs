@@ -172,6 +172,121 @@ fn a_bundled_mod_is_switched_at_start() {
     );
 }
 
+/// Three hook mods on the called function (`movz x1, #17; ret` at 0x30,
+/// called with the message in x0, its length printed from x1): a register
+/// binding, a return hook that reads the result as a pointer and scales the
+/// length by a float setting, and an entry hook that reads the message through a guest
+/// struct and returns at once.
+const HOOK_MODS: &[(&str, &str, &str)] = &[
+    (
+        "reg",
+        "[\"scale\", \"skip\"]",
+        "#include <relift/mod.h>\n\nRL_HOOK(main, 0x34, RL_REG(x1, uint64_t, len)) {\n    len = 5;\n}\n",
+    ),
+    (
+        "scale",
+        "[\"skip\"]",
+        "#include <relift/mod.h>\n\nRL_HOOK_RETURN(main, 0x30, RL_RET(const char *, s), RL_REG(x1, uint64_t, n)) {\n    if (s[0] == 'h')\n        n = (uint64_t)((double)n * relift_setting_float(\"len_scale\"));\n}\n",
+    ),
+    (
+        "skip",
+        "[]",
+        "#include <relift/mod.h>\n\nRL_GUEST_STRUCT(msg, RL_FIELD(0, char, first) RL_FIELD(6, char, f));\n\nRL_HOOK_ENTRY(main, 0x30, RL_ARG(0, struct msg *, m), RL_ARG(1, uint64_t, len)) {\n    if (m->first == 'h' && m->f == 'f' && rl_streq(rl_guest_addr(m), \"hello from relift\")) {\n        len = 9;\n        rl_return();\n    }\n}\n",
+    ),
+];
+
+#[test]
+fn bundled_hooks_bind_registers_and_are_switched_at_start() {
+    let Some(p) = Project::new("mods-e2e-hooks") else {
+        return;
+    };
+    p.add_game_toml(
+        "\n[settings.len_scale]\ntype = \"float\"\nlabel = \"Length scale\"\nmin = 0.0\nmax = 1.0\ndefault = 0.5\n",
+    );
+    for (name, exclusive, c) in HOOK_MODS {
+        put(&p.dir.join(format!("mods/{name}.c")), c.as_bytes());
+        p.add_game_toml(&format!(
+            "\n[[mods.bundled]]\nname = \"{name}\"\nsource = \"mods/{name}.c\"\nexclusive = {exclusive}\n"
+        ));
+    }
+    ok(&p.build(&[]));
+    assert_eq!(p.run(&[]), "hello from relift\n".repeat(3));
+    assert_eq!(
+        p.run(&["--relift-set", "mod.reg=true"]),
+        "hello\n".repeat(3)
+    );
+    assert_eq!(
+        p.run(&["--relift-set", "mod.scale=true"]),
+        "hello fr\n".repeat(3)
+    );
+    assert_eq!(
+        p.run(&[
+            "--relift-set",
+            "mod.scale=true",
+            "--relift-set",
+            "len_scale=0.25"
+        ]),
+        "hell\n".repeat(3)
+    );
+    assert_eq!(
+        p.run(&["--relift-set", "mod.skip=true"]),
+        "hello fro\n".repeat(3)
+    );
+    p.add_game_toml("\n[[mods.bundled]]\nname = \"bad\"\nsource = \"mods/bad.c\"\n");
+    let bad = |c: &str, want: &str| {
+        put(&p.dir.join("mods/bad.c"), c.as_bytes());
+        let e = refused(&p.build(&[]));
+        assert!(e.contains(want), "{e}");
+    };
+    bad(
+        "\n#include <relift/mod.h>\nRL_HOOK(main, 0x32) {}\n",
+        "mods.bundled bad: mods/bad.c:3: RL_HOOK at main+0x32",
+    );
+    bad(
+        "#include <relift/mod.h>\nRL_HOOK(main, 0x32) {}\n",
+        "is not the start of an instruction of a function the analysis found",
+    );
+    bad(
+        "#include <relift/mod.h>\nRL_HOOK_RETURN(main, 0x34) {}\n",
+        "RL_HOOK_RETURN at main+0x34 (0x",
+    );
+    bad(
+        "#include <relift/mod.h>\nRL_HOOK_RETURN(main, 0x34) {}\n",
+        "is not the entry of a function the analysis found",
+    );
+    bad(
+        "#include <relift/mod.h>\nRL_HOOK(sub, 0x30) {}\n",
+        "mods/bad.c:2: RL_HOOK names module sub, which this game does not have (it has main)",
+    );
+    bad(
+        "#include <relift/mod.h>\nRL_HOOK(main, 0x30) {\n    if (relift_setting_float(\"len_scal\") > 0) X[1] = 1;\n}\n",
+        "mods.bundled bad: mods/bad.c:3: relift_setting_float reads \"len_scal\", which relift.toml does not declare; did you mean \"len_scale\"?",
+    );
+    put(
+        &p.dir.join("mods/bad.c"),
+        b"#include <relift/mod.h>\nRL_HOOK(main, 0x30) {}\n",
+    );
+    p.add_game_toml("exclusive = [\"reg\", \"scale\", \"skip\"]\n");
+    bad(
+        "#include <relift/mod.h>\nRL_HOOK(main, 0x30) {\n    undeclared = 1;\n}\n",
+        "mods/bad.c:3:5: error",
+    );
+    put(
+        &p.dir.join("mods/bad.c"),
+        b"#include <relift/mod.h>\nRL_HOOK(main, 0x30) {}\n",
+    );
+    put(
+        &p.dir.join("mods/old/0123456789abcdef.ips"),
+        &ips32(&[(0x30, &movz_x1(5))]),
+    );
+    p.add_game_toml("\n[[mods.bundled]]\nname = \"old\"\npatch = \"mods/old\"\n");
+    let e = refused(&p.build(&[]));
+    assert!(
+        e.contains("mods.bundled old: its patches are for build id 0123456789abcdef, but this dump's modules are main 0000000000000000; the mod was made for another version of the game"),
+        "{e}"
+    );
+}
+
 #[test]
 fn the_stored_mods_section_lists_code_bundled_and_accepted_mods() {
     let Some(p) = Project::new("mods-e2e-section") else {

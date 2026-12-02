@@ -528,6 +528,7 @@ pub(crate) fn emit_function(
         count: opts.count_insns,
         marks: opts.write_marks,
         extras: &extras,
+        hooks: &opts.hooks,
     };
     let whole = emit_piece(&env, &all, None);
     let more: Vec<(u64, &String)> = f
@@ -654,6 +655,7 @@ pub(crate) struct Env<'a> {
     /// The entries a trampoline-mode function has besides its first: the
     /// instructions the table enters at with the context up to date.
     extras: &'a BTreeSet<u64>,
+    hooks: &'a BTreeMap<u64, Vec<crate::Hook>>,
 }
 
 /// One emitted C function over the instructions `pcs` of `f`.
@@ -683,6 +685,7 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
         count,
         marks,
         extras,
+        hooks,
         ..
     } = *env;
     let lp_reg = fe.stack_pointer().filter(|_| !resumes.is_empty());
@@ -863,6 +866,9 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
         let _ = writeln!(t, "{}: {{", label(pc));
         if count {
             t.push_str("    rl_count_insn();\n");
+        }
+        if let Some(hs) = hooks.get(&pc) {
+            t.push_str(&hook_calls(&mut cx, hs, blocks.get(&pc), pc));
         }
         let body = match (&f.insts[&pc], blocks.get(&pc)) {
             (Insn::Lifted { raw, .. }, Some(b)) => block(&mut cx, b, *raw),
@@ -1404,6 +1410,55 @@ fn next_expr(b: &Block, val: &dyn Fn(Value) -> String) -> String {
 /// The statements that reload the registers of `set` (of the piece's
 /// locals `used`) from the context, with the budget and the hoisted guard
 /// flags of the registers reloaded.
+/// The calls of the hooks at `pc` ([`Options::hooks`]): the registers
+/// stored before and read again after each, and for a hook that may return,
+/// the return through the link register when it asks for one.
+fn hook_calls(cx: &mut Ctx<'_>, hooks: &[crate::Hook], b: Option<&Block>, pc: u64) -> String {
+    let mut all = Regs::new(cx.fe.regs().len());
+    for &r in cx.used {
+        all.insert(r);
+    }
+    let st = Ctx::line(&cx.store(cx.plan.dirty_in(pc)), "    ");
+    let rl = Ctx::line(&cx.reload(&all), "    ");
+    let ret = match (b, cx.fe.link_register()) {
+        (Some(b), Some(lr)) => {
+            let mut bld = relift_ir::Builder::new(b.regs, b.addr_width, pc);
+            let v = bld.get(lr);
+            let r = bld.finish(
+                b.len,
+                relift_ir::Exit {
+                    next: Next::Dynamic(v),
+                    flow: Flow::Return,
+                },
+            );
+            Some(prepare(&r))
+        }
+        _ => None,
+    };
+    let mut t = String::new();
+    for h in hooks {
+        let _ = writeln!(t, "    extern int {}(rl_ctx *, uint8_t *);", h.name);
+        t.push_str(&st);
+        match &ret {
+            Some(r) if h.may_return => {
+                let saved = cx.dirty.clone();
+                let body = block(cx, r, 0).unwrap_or_else(|(_, e)| format!("#error {e}\n"));
+                cx.dirty = saved;
+                let _ = write!(
+                    t,
+                    "    if (RL_UNLIKELY({}(c, mem))) {{\n{rl}{body}    }}\n",
+                    h.name
+                );
+            }
+            _ => {
+                let _ = writeln!(t, "    (void){}(c, mem);", h.name);
+            }
+        }
+        t.push_str(&rl);
+    }
+    t
+}
+
 fn reload(
     fe: &dyn Frontend,
     clock: Option<&'static str>,

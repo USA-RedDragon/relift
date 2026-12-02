@@ -325,6 +325,23 @@ TEST(override_api_reads_the_same_values)
     CHECK_EQ(relift_setting_int("scale"), 5);
 }
 
+TEST(cells_hold_the_effective_value_and_follow_changes)
+{
+    fresh();
+    const uint64_t *gain = rl_setting_cell("gain", RL_SETTING_FLOAT);
+    const uint64_t *scale = rl_setting_cell("scale", RL_SETTING_INT);
+    double g;
+    uint64_t bits = __atomic_load_n(gain, __ATOMIC_RELAXED);
+    memcpy(&g, &bits, sizeof g);
+    CHECK(g == 0.5);
+    CHECK_EQ(__atomic_load_n(scale, __ATOMIC_RELAXED), 3u);
+    CHECK_EQ(rl_settings_set("scale", "7"), RL_SETTING_OK);
+    CHECK_EQ(__atomic_load_n(scale, __ATOMIC_RELAXED), 7u);
+    CHECK_EQ(*rl_setting_cell("scale", RL_SETTING_FLOAT), 0u);
+    CHECK_EQ(*rl_setting_cell("nope", RL_SETTING_INT), 0u);
+    CHECK_EQ(*rl_setting_cell("hud", RL_SETTING_BOOL), 1u);
+}
+
 TEST(settings_mod_list_orders_file_then_flags)
 {
     fresh();

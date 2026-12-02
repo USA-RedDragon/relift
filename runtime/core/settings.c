@@ -40,6 +40,8 @@ typedef struct slot {
     value envval;
     char *env_text;
     bool env_warned;
+    /** @brief The effective value's bits for rl_setting_cell: the int, or the double's bits. Stored under the lock. */
+    uint64_t cell;
 } slot;
 
 static const char *const g_video_choices[] = { "auto", "sdl3", "headless", "none" };
@@ -423,6 +425,8 @@ static char *g_app;
 static char *g_file;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 
+static void cell_sync(slot *s);
+
 static void value_free(value *v)
 {
     free(v->s);
@@ -651,6 +655,7 @@ rl_setting_status rl_settings_set(const char *key, const char *val)
     }
     value_free(&s->val);
     s->val = v;
+    cell_sync(s);
     const bool port_binding = s->def->type == RL_SETTING_BINDING && !strncmp(key, "bind.", 5);
     pthread_mutex_unlock(&g_lock);
     if (port_binding)
@@ -1173,6 +1178,7 @@ bool rl_settings_save(const char *key, const char *val)
     char *raw = val ? json_value(s->def, &v) : NULL;
     value_free(&s->val);
     s->val = v;
+    cell_sync(s);
     const bool port_binding = s->def->type == RL_SETTING_BINDING && !strncmp(key, "bind.", 5);
     const char *def_str = s->def->def_str;
     pthread_mutex_unlock(&g_lock);
@@ -1406,6 +1412,30 @@ static const value *effective(slot *s, value *dflt)
     dflt->f = d->def_float;
     dflt->s = (char *)(d->def_str ? d->def_str : "");
     return dflt;
+}
+
+/** @brief Stores s's effective value in its cell. Lock held. */
+static void cell_sync(slot *s)
+{
+    value d;
+    const value *v = effective(s, &d);
+    uint64_t bits = (uint64_t)v->i;
+    if (s->def->type == RL_SETTING_FLOAT)
+        memcpy(&bits, &v->f, sizeof bits);
+    else if (s->def->type == RL_SETTING_BOOL)
+        bits = v->i != 0;
+    __atomic_store_n(&s->cell, bits, __ATOMIC_RELAXED);
+}
+
+const uint64_t *rl_setting_cell(const char *key, rl_setting_type type)
+{
+    static const uint64_t none;
+    pthread_mutex_lock(&g_lock);
+    slot *s = typed(key, type);
+    if (s)
+        cell_sync(s);
+    pthread_mutex_unlock(&g_lock);
+    return s ? &s->cell : &none;
 }
 
 bool rl_setting_bool(const char *key)

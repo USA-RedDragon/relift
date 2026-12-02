@@ -212,6 +212,23 @@ pub struct Options {
     /// (`rl_guest_desc.write_marks`). A store is on the guest stack when its
     /// address is the stack pointer plus a constant.
     pub write_marks: bool,
+    /// Host C functions run before the instruction at an address, in order:
+    /// each is called as `int f(rl_ctx *c, uint8_t *mem)` with the
+    /// registers in the context, and the registers are read again after
+    /// it. For code built with [`Options::regs_in_context`], where the
+    /// context is the only copy of the registers.
+    pub hooks: BTreeMap<u64, Vec<Hook>>,
+}
+
+/// A host function run before an instruction ([`Options::hooks`]).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Hook {
+    /// The C function.
+    pub name: String,
+    /// Whether a nonzero result returns from the function at once, as a
+    /// return through the link register would (for a hook at a function's
+    /// entry). Otherwise the result is ignored.
+    pub may_return: bool,
 }
 
 /// Guest addresses a guess may name ([`Options::guess_ranges`]).
@@ -250,6 +267,7 @@ impl Default for Options {
             preempt_resume: false,
             count_insns: false,
             write_marks: false,
+            hooks: BTreeMap::new(),
         }
     }
 }

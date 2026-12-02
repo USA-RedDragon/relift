@@ -14,8 +14,8 @@ use relift_switch_formats::nso::Nso;
 use super::bundled::{self, Bundled, SwapC};
 use super::conflicts::{self, ModWrites};
 use super::user::{self, Loaded, UserMod};
-use super::variants::{self, ModulePlan, Variants};
-use super::{cache, hash_files};
+use super::variants::{self, ModulePlan, PlannedHook, Variants};
+use super::{cache, hash_files, hooks};
 use crate::import::BoxError;
 
 /// The mods of a build and what they did.
@@ -102,6 +102,7 @@ impl Stage {
             .map(|m| user::read(m, title_id))
             .collect::<Result<_, _>>()?;
         let bundled = bundled::read(game, game_dir, title_id)?;
+        bundled::check_targets(&bundled, modules)?;
         let before: Vec<Nso> = modules.iter().map(|m| m.nso.clone()).collect();
         let applied = user::apply(&user, modules)?;
         let n = modules.len();
@@ -259,14 +260,83 @@ impl Stage {
         let granule = fe.granule();
         let per_mod = bundled::per_mod(&self.bundled, build_id, &module.image)?;
         let guest = |r: &Range<u64>| module.base + r.start..module.base + r.end;
+        let hooked: Vec<(usize, &bundled::ModSource, &hooks::Hook, u64)> = self
+            .bundled
+            .iter()
+            .enumerate()
+            .filter_map(|(k, b)| b.source.as_ref().map(|s| (k, s)))
+            .flat_map(|(k, s)| s.scanned.hooks.iter().map(move |h| (k, s, h)))
+            .filter(|(_, _, h)| h.module == *name)
+            .map(|(k, s, h)| (k, s, h, module.base.wrapping_add(h.offset)))
+            .collect();
         let ranges: Vec<Range<u64>> = self.writes[i]
             .iter()
             .flat_map(|w| w.ranges.iter())
             .chain(per_mod.iter().flatten().flat_map(|m| m.ranges.iter()))
             .map(guest)
+            .chain(hooked.iter().map(|&(.., addr)| addr..addr + granule))
             .collect();
         let a = &relift_analyze::touching(fe, module, layout, &ranges);
-        let touched = variants::touched_by_mods(a, granule, module.base, &per_mod);
+        let mut touched = variants::touched_by_mods(a, granule, module.base, &per_mod);
+        let mut planned: Vec<Vec<PlannedHook>> = vec![Vec::new(); self.bundled.len()];
+        for &(k, s, h, addr) in &hooked {
+            let at = format!("{}:{}", s.file, h.line);
+            let fail = |why: &str| -> BoxError {
+                format!(
+                    "mods.bundled {}: {at}: {} at {name}+{:#x} ({addr:#x}) {why}",
+                    self.bundled[k].name,
+                    h.kind.macro_name(),
+                    h.offset
+                )
+                .into()
+            };
+            let fns: Vec<u64> = match h.kind {
+                hooks::Kind::At => {
+                    conflicts::touched(a, granule, std::slice::from_ref(&(addr..addr + granule)))
+                        .into_iter()
+                        .filter(|e| {
+                            a.functions
+                                .get(e)
+                                .is_some_and(|f| f.insts.contains_key(&addr))
+                        })
+                        .collect()
+                }
+                _ => a
+                    .functions
+                    .get(&addr)
+                    .map(|f| f.entry)
+                    .into_iter()
+                    .collect(),
+            };
+            if fns.is_empty() {
+                return Err(fail(if h.kind == hooks::Kind::At {
+                    "is not the start of an instruction of a function the analysis found"
+                } else {
+                    "is not the entry of a function the analysis found"
+                }));
+            }
+            if h.kind == hooks::Kind::Return
+                && !a.functions[&addr].insts.values().any(|i| {
+                    matches!(i, relift_analyze::Insn::Lifted(b) if b.exit.flow == relift_ir::Flow::Return)
+                })
+            {
+                return Err(fail("names a function with no return"));
+            }
+            for &e in &fns {
+                let ks = touched.entry(e).or_default();
+                if !ks.contains(&k) {
+                    ks.push(k);
+                    ks.sort_unstable();
+                }
+            }
+            planned[k].push(PlannedHook {
+                kind: h.kind,
+                addr,
+                symbol: h.symbol(k),
+                fns,
+                at,
+            });
+        }
         let label = |e: u64| conflicts::label(name, a.functions.get(&e), e);
         let swaps = bundled::swaps(&self.bundled, &touched, &label)?;
         let by_fn: BTreeMap<u64, Vec<String>> = touched
@@ -297,7 +367,14 @@ impl Stage {
                 }
             }
         }
-        Ok((ModulePlan { per_mod, swaps }, notes))
+        Ok((
+            ModulePlan {
+                per_mod,
+                swaps,
+                hooks: planned,
+            },
+            notes,
+        ))
     }
 
     /// Lifts and emits the variants of a module's swapped functions into
@@ -317,6 +394,56 @@ impl Stage {
     pub fn mods_c(&self, headers: &[&str]) -> Option<String> {
         (!self.bundled.is_empty())
             .then(|| bundled::mods_c(headers, &self.bundled, &self.swaps, &self.data))
+    }
+
+    /// Checks the settings reads of the bundled mods' sources against the
+    /// game's settings, as an override's are checked.
+    ///
+    /// # Errors
+    ///
+    /// Every misspelled, undeclared or mistyped key, each `file:line`.
+    pub fn check_settings(&self, settings: &[relift_info::Setting]) -> Result<(), BoxError> {
+        let errors: Vec<String> = self
+            .bundled
+            .iter()
+            .filter_map(|b| b.source.as_ref().map(|s| (b, s)))
+            .flat_map(|(b, s)| {
+                crate::game_settings::check_source(&s.file, &s.text, settings)
+                    .into_iter()
+                    .map(move |e| format!("mods.bundled {}: {e}", b.name))
+            })
+            .collect();
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors.join("\n").into())
+        }
+    }
+
+    /// Writes the C unit of each bundled mod's source into `dir`, for the
+    /// CPU's mod header `cpu_header`; returns the files.
+    ///
+    /// # Errors
+    ///
+    /// A file cannot be written.
+    pub fn write_hook_units(&self, dir: &Path, cpu_header: &str) -> Result<Vec<PathBuf>, BoxError> {
+        let mut out = Vec::new();
+        for (k, b) in self.bundled.iter().enumerate() {
+            let Some(s) = &b.source else { continue };
+            std::fs::create_dir_all(dir)?;
+            let path = dir.join(format!("hooks_{}.c", b.name));
+            let shown = std::path::absolute(&s.path).unwrap_or_else(|_| s.path.clone());
+            let text = hooks::unit_c(
+                k,
+                cpu_header,
+                relift_switch::WRITE_MARKS,
+                &shown.display().to_string(),
+                &s.scanned.c,
+            );
+            relift_cache::write_if_changed(&path, text.as_bytes())?;
+            out.push(path);
+        }
+        Ok(out)
     }
 
     /// The bundled mods' bool settings.

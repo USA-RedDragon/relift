@@ -8,10 +8,12 @@
 //! description = "Text appears at once."
 //! default = false
 //! patch = "mods/fast_text"     # a mod directory, an .ips or a .pchtxt
+//! source = "mods/fast_text.c"  # C hooks (relift/mod.h); patch, source or both
 //! exclusive = ["slow_text"]    # never on together
 //! after = ["base_fix"]         # applied after base_fix when both are on
 //! ```
 //!
+//! A function holding a hook of a mod's source counts as patched by it.
 //! Every function a bundled mod patches is lifted once per combination of
 //! the mods that patch it, and calls to it go through a slot the runtime
 //! points at the variant for the mods that are on (`relift/mods.h`). Two
@@ -23,7 +25,7 @@ use std::fmt::Write as _;
 use std::ops::Range;
 use std::path::Path;
 
-use super::{ExefsPatch, user};
+use super::{ExefsPatch, hash_files, hooks, user};
 use crate::import::BoxError;
 
 /// The most mods that may patch one function (the variants double with each).
@@ -46,8 +48,23 @@ pub struct Bundled {
     pub after: Vec<String>,
     /// Its exefs patches.
     pub patches: Vec<ExefsPatch>,
+    /// Its C hooks.
+    pub source: Option<ModSource>,
     /// SHA-256 of its files.
     pub hash: String,
+}
+
+/// The C source of a bundled mod.
+#[derive(Clone, Debug)]
+pub struct ModSource {
+    /// The file.
+    pub path: std::path::PathBuf,
+    /// The file as `relift.toml` names it, for messages.
+    pub file: String,
+    /// The text.
+    pub text: String,
+    /// Its hooks and the C to compile.
+    pub scanned: hooks::Scanned,
 }
 
 impl Bundled {
@@ -108,13 +125,51 @@ pub fn read(game: &toml::Table, dir: &Path, title_id: &str) -> Result<Vec<Bundle
         }
         if t.contains_key("override") {
             return Err(format!(
-                "mods.bundled {name}: override sources need game repo overrides, which relift does not build yet"
+                "mods.bundled {name}: override sources need game repo overrides, which relift does not build yet; write hooks in a source = \"<file>.c\" instead"
             )
             .into());
         }
-        let patch = s("patch").ok_or_else(|| format!("mods.bundled {name}: no patch"))?;
-        let m = user::read(&dir.join(&patch), title_id)
-            .map_err(|e| format!("mods.bundled {name}: {e}"))?;
+        let (patch, source) = (s("patch"), s("source"));
+        if patch.is_none() && source.is_none() {
+            return Err(format!(
+                "mods.bundled {name}: a mod needs a patch (a mod directory, an .ips or a .pchtxt), a source (a C file of hooks) or both"
+            )
+            .into());
+        }
+        let m = match &patch {
+            Some(p) => user::read(&dir.join(p), title_id)
+                .map_err(|e| format!("mods.bundled {name}: {e}"))?,
+            None => user::UserMod::default(),
+        };
+        let source = match source {
+            Some(f) => {
+                let path = dir.join(&f);
+                let text = std::fs::read_to_string(&path)
+                    .map_err(|e| format!("mods.bundled {name}: source {f}: {e}"))?;
+                let scanned = hooks::scan(&f, &text, &hooks::a64_register)
+                    .map_err(|e| format!("mods.bundled {name}:\n{e}"))?;
+                if scanned.hooks.is_empty() {
+                    return Err(format!(
+                        "mods.bundled {name}: {f} has no RL_HOOK, RL_HOOK_ENTRY or RL_HOOK_RETURN"
+                    )
+                    .into());
+                }
+                Some(ModSource {
+                    path,
+                    file: f,
+                    text,
+                    scanned,
+                })
+            }
+            None => None,
+        };
+        let hash = match &source {
+            None => m.hash.clone(),
+            Some(src) => hash_files(&BTreeMap::from([
+                ("patch".to_string(), m.hash.as_bytes().to_vec()),
+                (src.file.clone(), src.text.as_bytes().to_vec()),
+            ])),
+        };
         if !m.replacements.is_empty() {
             return Err(format!(
                 "mods.bundled {name}: a bundled mod patches functions; it cannot replace a whole module"
@@ -140,7 +195,8 @@ pub fn read(game: &toml::Table, dir: &Path, title_id: &str) -> Result<Vec<Bundle
             exclusive: strings(t, "exclusive", &name)?,
             after,
             patches: m.patches,
-            hash: m.hash,
+            source,
+            hash,
             name,
         });
     }
@@ -154,6 +210,75 @@ pub fn read(game: &toml::Table, dir: &Path, title_id: &str) -> Result<Vec<Bundle
         }
     }
     Ok(out)
+}
+
+/// A build id as patch files name it: hex, without the zero padding past
+/// the first 8 bytes.
+fn hex(id: &[u8]) -> String {
+    let used = id.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1).max(8);
+    id[..used.min(id.len())]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Checks that every bundled mod is for this game: at least one of its
+/// patch files names the build id of a module of `modules`, and every hook
+/// names one of their modules. A mod made for another version of the game
+/// would otherwise build and do nothing.
+///
+/// # Errors
+///
+/// A mod whose patches match no module, or a hook of an unknown module.
+pub fn check_targets(list: &[Bundled], modules: &[user::Loaded]) -> Result<(), BoxError> {
+    let ids = || {
+        modules
+            .iter()
+            .map(|m| format!("{} {}", m.name, hex(&m.nso.build_id)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    for b in list {
+        if !b.patches.is_empty()
+            && !b
+                .patches
+                .iter()
+                .any(|p| modules.iter().any(|m| p.matches(&m.nso.build_id)))
+        {
+            let wanted: BTreeSet<&str> = b.patches.iter().map(|p| p.build_id.as_str()).collect();
+            return Err(format!(
+                "mods.bundled {}: its patches are for build id {}, but this dump's modules are {}; the mod was made for another version of the game",
+                b.name,
+                wanted.into_iter().collect::<Vec<_>>().join(", "),
+                ids()
+            )
+            .into());
+        }
+        for h in b
+            .source
+            .iter()
+            .flat_map(|s| s.scanned.hooks.iter().map(move |h| (s, h)))
+        {
+            let (s, h) = h;
+            if !modules.iter().any(|m| m.name == h.module) {
+                return Err(format!(
+                    "mods.bundled {}: {}:{}: {} names module {}, which this game does not have (it has {})",
+                    b.name,
+                    s.file,
+                    h.line,
+                    h.kind.macro_name(),
+                    h.module,
+                    modules
+                        .iter()
+                        .map(|m| m.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+                .into());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Whether mods `i` and `j` are declared exclusive.
@@ -424,6 +549,7 @@ mod tests {
             exclusive: exclusive.iter().map(|s| s.to_string()).collect(),
             after: after.iter().map(|s| s.to_string()).collect(),
             patches: Vec::new(),
+            source: None,
             hash: String::new(),
         }
     }
@@ -441,6 +567,54 @@ mod tests {
         let s = swaps(&list, &t, &label).expect("exclusive");
         assert_eq!(s[0].on(&list, 3), None);
         assert_eq!(s[0].on(&list, 2), Some(vec![1]));
+    }
+
+    #[test]
+    fn a_mod_needs_a_patch_or_a_source_with_hooks() {
+        let dir = std::env::temp_dir().join(format!("relift-bundled-src-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("mods")).expect("dir");
+        let read_toml = |t: &str| {
+            let game: toml::Table = toml::from_str(t).expect("toml");
+            read(&game, &dir, "")
+        };
+        let e = read_toml("[[mods.bundled]]\nname = \"a\"\n").expect_err("nothing");
+        assert!(
+            e.to_string()
+                .contains("a source (a C file of hooks) or both"),
+            "{e}"
+        );
+        relift_cache::write_if_changed(
+            &dir.join("mods/a.c"),
+            "#include <relift/mod.h>\n".as_bytes(),
+        )
+        .expect("write");
+        let e = read_toml("[[mods.bundled]]\nname = \"a\"\nsource = \"mods/a.c\"\n")
+            .expect_err("no hooks");
+        assert!(e.to_string().contains("mods/a.c has no RL_HOOK"), "{e}");
+        relift_cache::write_if_changed(
+            &dir.join("mods/a.c"),
+            "RL_HOOK(main, 0x10) {}\nRL_HOOK(main, 16) {}\n".as_bytes(),
+        )
+        .expect("write");
+        let e =
+            read_toml("[[mods.bundled]]\nname = \"a\"\nsource = \"mods/a.c\"\n").expect_err("dup");
+        assert!(
+            e.to_string()
+                .contains("mods.bundled a:\nmods/a.c:2: a second RL_HOOK"),
+            "{e}"
+        );
+        relift_cache::write_if_changed(
+            &dir.join("mods/a.c"),
+            "RL_HOOK(main, 0x10) { X[1] = 2; }\n".as_bytes(),
+        )
+        .expect("write");
+        let list =
+            read_toml("[[mods.bundled]]\nname = \"a\"\nsource = \"mods/a.c\"\n").expect("ok");
+        let s = list[0].source.as_ref().expect("source");
+        assert_eq!(s.scanned.hooks[0].offset, 0x10);
+        assert!(list[0].patches.is_empty() && !list[0].hash.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
