@@ -211,6 +211,9 @@ static bool have_device(void)
  * @brief Runs the program over n words from GPU address src to dst as the layer's replay does around a dispatch;
  * between the dispatch's recording and the flush that submits it, calls before_flush (unless NULL).
  */
+/** @brief run_copy_then ends its batch with nvn_vk_submit, not nvn_vk_flush (a set's end on the replay thread). */
+static bool g_copy_submit;
+
 static bool run_copy_then(replay *r, uint64_t src, uint64_t dst, uint32_t n, void (*before_flush)(void))
 {
     VkShaderModuleCreateInfo smi = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
@@ -245,7 +248,7 @@ static bool run_copy_then(replay *r, uint64_t src, uint64_t dst, uint32_t n, voi
         nvn_mirror_written(dst, 4ull * n);
         if (before_flush)
             before_flush();
-        ok = nvn_vk_flush(r);
+        ok = g_copy_submit ? nvn_vk_submit(r) : nvn_vk_flush(r);
     }
     if (pipe)
         VK(vkDestroyPipeline)(g.dev, pipe, NULL);
@@ -301,6 +304,54 @@ static void merge_gain(uint64_t base[3], uint64_t out[3])
  * before the write gets one from the tracker's fault hook and is merged too. Without a CPU write the readback lands as
  * before.
  */
+TEST(nvn_mirror_submit_lands_its_readback_unless_measured_lazy_and_a_settle_lands_it_then)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up) {
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + 16 * hp - 1) / (16 * hp) * (16 * hp);
+    uint64_t size = 64 * hp, pool = heap + 0x100;
+    uint8_t *m = t_mem();
+    uint32_t n = 64;
+    for (uint32_t i = 0; i < n; i++)
+        rl_st32(m, at + 4ull * i, 100 + i);
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    uint64_t p8 = at + 8 * hp;
+    g_copy_submit = true;
+    /* positive control: the submit's return has the device's words in guest memory and nothing in flight */
+    nvn_vk_submit_lazy_force(0);
+    CHECK(run_copy(&r, gpu, gpu + 8 * hp, n));
+    CHECK_EQ(rl_ld32(m, p8 + 4 * 5), 106u);
+    CHECK_EQ(nvn_vk_finished(), nvn_vk_submitted());
+    /* measured lazy: the submit returns with the batch in flight; the settle lands its readback */
+    for (uint32_t i = 0; i < n; i++)
+        rl_st32(m, at + 4ull * i, 300 + i);
+    nvn_vk_submit_lazy_force(1);
+    uint64_t engaged = nvn_ab_engaged;
+    CHECK(run_copy(&r, gpu, gpu + 8 * hp, n));
+    CHECK(nvn_ab_engaged > engaged);
+    CHECK(nvn_vk_finished() < nvn_vk_submitted());
+    CHECK(nvn_vk_settle());
+    CHECK_EQ(nvn_vk_finished(), nvn_vk_submitted());
+    CHECK_EQ(rl_ld32(m, p8 + 4 * 5), 306u);
+    CHECK_EQ(rl_ld32(m, p8 + 4 * (n - 1)), 300u + n);
+    nvn_vk_submit_lazy_force(-1);
+    g_copy_submit = false;
+    rl_settings_set("nvn.memory", "auto");
+}
+
 TEST(nvn_mirror_readback_keeps_a_guest_cpu_write_made_after_the_batch_was_recorded)
 {
     rl_ctx *c = t_boot(NULL);
