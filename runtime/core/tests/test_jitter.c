@@ -6,9 +6,12 @@
 
 #include <relift/frame.h>
 #include <relift/jitter.h>
+#include <relift/scene_upscale.h>
+#include <relift/upscale.h>
 #include <relift/settings.h>
 
 #include <math.h>
+#include <string.h>
 
 static void fresh(void)
 {
@@ -16,6 +19,7 @@ static void fresh(void)
     rl_settings_declare_runtime();
     rl_frame_reset();
     rl_jitter_withdraw();
+    rl_scene_upscale_drop();
 }
 
 TEST(jitter_halton_is_the_radical_inverse)
@@ -113,5 +117,31 @@ TEST(jitter_offer_runs_out_when_the_stage_stops)
     CHECK_EQ(rl_jitter_now(&j), 0);
     rl_jitter_offer(1920, 1080, 1920, 1080);
     CHECK_EQ(rl_jitter_now(&j), 1);
+    fresh();
+}
+
+TEST(scene_upscale_ask_lasts_while_the_mod_asks)
+{
+    fresh();
+    rl_scene_upscale got;
+    CHECK_EQ(rl_scene_upscale_asked(&got), 0);
+    rl_scene_upscale d = { .program = "fd029a31", .color_texture = 1, .out_image = 0,
+                           .color_transfer = RL_UPSCALE_TRANSFER_SQRT,
+                           .camera = { 0, 3, 0x30, 0x70, 0x120 }, .clip_y_up = true, .depth_minus_one = true };
+    rl_scene_upscale_ask(&d);
+    CHECK_EQ(rl_scene_upscale_asked(&got), 1);
+    CHECK(!memcmp(&got, &d, sizeof d));
+    d.out_image = 2;
+    rl_scene_upscale_ask(&d);
+    CHECK_EQ(rl_scene_upscale_asked(&got), 1);
+    CHECK_EQ(got.out_image, 2);
+    CHECK_EQ(got.camera.target_size, 0x120);
+    for (int i = 0; i < 31; i++)
+        rl_frame_presented();
+    CHECK_EQ(rl_scene_upscale_asked(&got), 0);
+    rl_scene_upscale_ask(&d);
+    CHECK_EQ(rl_scene_upscale_asked(&got), 1);
+    rl_scene_upscale_drop();
+    CHECK_EQ(rl_scene_upscale_asked(&got), 0);
     fresh();
 }

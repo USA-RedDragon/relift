@@ -11,6 +11,8 @@
 #include "nvn_watch.h"
 #include "vkf.h"
 
+#include <relift/upscale.h>
+
 #include <pthread.h>
 
 /**
@@ -1684,6 +1686,49 @@ bool nvn_draw_slot_ready(uint32_t slot);
 void nvn_draw_slot(uint32_t slot);
 /** @brief Runs a recorded nvnCommandBufferEvaluateDlss with the player's upscaler (nvn_dlss.c); RL_OK or a pending stop. */
 int nvn_dlss_run(replay *r, const nvn_cmd *e);
+
+/**
+ * @brief One upscale by relift's stage inside the game's frame (relift/upscale.h place 1): a DLSS evaluation
+ * (nvn_dlss_run) or a game's own upscale pass a mod asked to replace (nvn_scene.c). in and out are the host images,
+ * seen through color_view and out_view (NULL: the whole image, level 0); ui has the flags, rectangles (0 sizes: the
+ * rest of the image) and jitter, its handles and sizes are filled here.
+ */
+typedef struct nvn_upscale_job {
+    /** @brief What runs, for messages. */
+    const char *what;
+    /** @brief Names the evaluation's history: a new stream or new sizes reset it. */
+    uint64_t stream;
+    /** @brief The stage's choice (rl_upscale_resolve's). */
+    uint32_t choice;
+    vimg *in, *out;
+    const nvn_view *color_view, *out_view;
+    rl_upscale_inputs ui;
+    /** @brief Fills ui's depth, motion and other side images for a temporal choice, after any flush; NULL for none. */
+    int (*sides)(replay *r, void *arg, rl_upscale_inputs *ui);
+    void *sides_arg;
+    /** @brief Called once when the history resets, to log what runs; NULL for none. */
+    void (*said)(void *arg, const rl_upscale_inputs *ui, uint32_t iw, uint32_t ih);
+    void *said_arg;
+    /** @brief The game's jitter comes from a mod (relift/jitter.h): offer it while a temporal choice runs. */
+    bool offer_jitter;
+} nvn_upscale_job;
+
+/** @brief Runs j (see nvn_upscale_job): RL_OK, RL_PENDING, or a stop. */
+int nvn_upscale_run(replay *r, const nvn_upscale_job *j);
+
+/** @brief Notes a draw for the scene camera a mod's replaced upscale pass needs (relift/scene_upscale.h). */
+void nvn_scene_draw(replay *r);
+/** @brief Whether the dispatch of program key is the pass a mod asked to replace; true starts noting its bindings. */
+bool nvn_scene_wants(const char *key);
+/** @brief Set while a pass's bindings are noted (nvn_scene_wants until nvn_scene_replace). */
+extern bool nvn_scene_capturing;
+/** @brief Notes one texture (image false) or image (true) the pass binds, in bind order. */
+void nvn_scene_note_texture(vimg *v, bool image);
+/**
+ * @brief Runs relift's stage in place of the pass nvn_scene_wants took: *done true when it ran (leave the dispatch
+ * out), false when the game's pass runs (the choice is the game's, or the bindings are not the mod's).
+ */
+int nvn_scene_replace(replay *r, bool *done);
 /** @brief Replays an NVN_CMD_CUDA_LAUNCH of the console DLSS library (nvn_dlss.c). */
 int nvn_dlss_launch(replay *r, const nvn_cmd *e);
 /** @brief Frees what DLSS evaluations held for slot's batch (called once that batch has finished). */

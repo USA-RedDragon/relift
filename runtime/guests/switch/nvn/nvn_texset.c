@@ -1488,6 +1488,12 @@ static int bind_texture(replay *r, uint32_t handle, uint32_t *kind, uint32_t *di
         nvn_diff_texture(t.tex_img[*slot], handle & 0xfffffu, *slot, *kind, *dim, image || as_image,
                          t.tex_level[*slot], t.tex_layer[*slot], view, with_sampler ? handle >> 20 : UINT32_MAX);
     }
+    if (rc == RL_OK && nvn_scene_capturing) {
+        uint8_t view[17] = { 0 };
+        bool has_view = false, image = false;
+        nvn_tex_registered(handle & 0xfffffu, view, &has_view, &image);
+        nvn_scene_note_texture(t.tex_img[*slot], image || as_image);
+    }
     if (rc == RL_OK && nvn_trace_active) {
         uint8_t view[17] = { 0 };
         bool has_view = false, image = false;
