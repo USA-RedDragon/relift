@@ -10,6 +10,10 @@
 
 #include <stdio.h>
 
+static uint64_t g_on;
+
+bool rl_mod_on(uint32_t index) { return index < 64 && (__atomic_load_n(&g_on, __ATOMIC_ACQUIRE) >> index & 1u); }
+
 int rl_mods_choose(const rl_mods *m, bool *on)
 {
     bool local[RL_MODS_MAX];
@@ -42,6 +46,10 @@ int rl_mods_choose(const rl_mods *m, bool *on)
         }
         __atomic_store_n(fn->slot, v, __ATOMIC_RELEASE);
     }
+    uint64_t mask = 0;
+    for (uint32_t i = 0; i < m->count; i++)
+        mask |= (uint64_t)local[i] << i;
+    __atomic_store_n(&g_on, mask, __ATOMIC_RELEASE);
     char set[256];
     size_t k = 0;
     set[0] = 0;

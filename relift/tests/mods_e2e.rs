@@ -465,11 +465,16 @@ fn a_hook_reads_and_sets_the_condition_flags() {
 
 /// A hook after the call (x1 the length) that sets the length from two of
 /// relift's own settings: the frame cap in tens, less one when the mouse
-/// mode is stick.
+/// mode is stick; and a pad filter, which must build beside it.
 const RELIFT_SETTINGS_MOD: &str = r#"#include <relift/mod.h>
 
 RL_HOOK(main, 0xc, RL_REG(x1, uint64_t, len)) {
     len = (uint64_t)relift_setting_int("video.frame_cap") / 10 - (relift_setting_is("input.mouse.mode", "stick") ? 1 : 0);
+}
+
+RL_PAD_FILTER(no_b) {
+    if (player == 0)
+        pad->buttons &= ~(uint32_t)RL_PAD_B;
 }
 "#;
 

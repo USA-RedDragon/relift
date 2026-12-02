@@ -5,6 +5,7 @@
 #include "core.h"
 
 #include <relift/frame.h>
+#include <relift/mods.h>
 #include <relift/pad.h>
 #include <relift/settings.h>
 
@@ -87,6 +88,39 @@ void rl_pad_publish(uint32_t player, const rl_pad_state *s)
     __atomic_store_n(&p->ry, bits_of(s->ry), __ATOMIC_RELAXED);
     __atomic_store_n(&p->seq, q + 2, __ATOMIC_RELEASE);
 }
+
+typedef struct pad_filter {
+    rl_pad_filter_fn *fn;
+    void *user;
+    int32_t mod;
+} pad_filter;
+
+static pad_filter g_filters[RL_PAD_FILTERS_MAX];
+static uint32_t g_nfilters;
+
+int rl_pad_filter_add(rl_pad_filter_fn *fn, void *user, int32_t mod)
+{
+    uint32_t n = __atomic_load_n(&g_nfilters, __ATOMIC_ACQUIRE);
+    if (!fn || n >= RL_PAD_FILTERS_MAX)
+        return -1;
+    g_filters[n] = (pad_filter){ fn, user, mod };
+    __atomic_store_n(&g_nfilters, n + 1, __ATOMIC_RELEASE);
+    return 0;
+}
+
+void rl_pad_filter(uint32_t player, rl_pad_state *s)
+{
+    uint32_t n = __atomic_load_n(&g_nfilters, __ATOMIC_ACQUIRE);
+    for (uint32_t i = 0; i < n; i++) {
+        const pad_filter *f = &g_filters[i];
+        if (f->mod < 0 || rl_mod_on((uint32_t)f->mod)) {
+            f->fn(player, s, f->user);
+            s->buttons &= RL_PAD_ALL;
+        }
+    }
+}
+
+void rl_pad_filters_reset(void) { __atomic_store_n(&g_nfilters, 0, __ATOMIC_RELEASE); }
 
 rl_pad_state rl_pad_read(uint32_t player)
 {
