@@ -32,6 +32,7 @@ cargo test --workspace
 | `relift-build` | `build` | Toolchain discovery and the Ninja writer |
 | `relift-input` | `input` | Input ports, controls and bindings; the C port tables (`docs/reference/input.md`) |
 | `relift-manifest` | `manifest` | The `relift.toml` types |
+| `relift-prompts` | `prompts` | Button prompts for any guest: each controller family's glyphs (Kenney's Input Prompts, CC0), the `[prompts]` table, the CFF font writer and the overlay a run picks from |
 
 `docs/concepts/architecture.md` lists the bands and the tests that enforce them. The C
 counterpart is `runtime/core`.

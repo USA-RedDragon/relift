@@ -1,6 +1,6 @@
 [package]
 name = "relift-prompts"
-description = "Button prompts for any guest: relift's own drawn glyph per controller family and input, the `[prompts]` table of relift.toml, the overlay a run picks from, and font backends that add the glyphs to a game's font"
+description = "Button prompts for any guest: each controller family's glyph per host input (Kenney's Input Prompts, CC0, and relift's own for what Kenney lacks), the `[prompts]` table of relift.toml, the overlay a run picks from, and font backends that add the glyphs to a game's font"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
