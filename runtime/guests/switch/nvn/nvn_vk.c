@@ -2667,14 +2667,28 @@ static void staging_destroy(staging *s)
 
 static void bar_note(void *at);
 
+uint64_t nvn_vk_call_seq;
+
+/** @brief The command buffer and call count right after the last full barrier recorded (nvn_vk_barrier). */
+static VkCommandBuffer bar_cb;
+static uint64_t bar_seq;
+
 void nvn_vk_barrier(VkCommandBuffer cb)
 {
+    /* A full barrier right after another in the same command buffer, with nothing recorded between them, orders
+     * nothing the first did not: it is left out. */
+    if (cb == bar_cb && __atomic_load_n(&nvn_vk_call_seq, __ATOMIC_RELAXED) == bar_seq) {
+
+        return;
+    }
     bar_note(__builtin_return_address(0));
     VkMemoryBarrier b = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
                           .srcAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
                           .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT };
     VK(vkCmdPipelineBarrier)(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &b, 0, NULL,
                              0, NULL);
+    bar_cb = cb;
+    bar_seq = __atomic_load_n(&nvn_vk_call_seq, __ATOMIC_RELAXED);
 }
 
 /** @brief The size of nvn_vk_fill's pattern buffer, the length of each copy past NVN_VK_FILL_LIMIT. */

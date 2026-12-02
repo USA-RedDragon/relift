@@ -479,8 +479,15 @@ void nvn_cmd_bind_vertex(uint32_t binding, VkBuffer buf, VkDeviceSize off);
 void nvn_cmd_bind_index(VkBuffer buf, VkDeviceSize off, VkIndexType type);
 
 /** @brief The host function of cmd, counted when nvn_vk_count_on is set. */
+/** @brief Counts host Vulkan calls (any thread): a full barrier with no call since the one before it is left out. */
+extern uint64_t nvn_vk_call_seq;
+
+/** @brief Counts a host Vulkan call made through a function pointer of its own (not VK()). */
+static inline void nvn_vk_call_note(void) { __atomic_fetch_add(&nvn_vk_call_seq, 1, __ATOMIC_RELAXED); }
+
 static inline void (*nvn_vk_fn(unsigned cmd))(void)
 {
+    __atomic_fetch_add(&nvn_vk_call_seq, 1, __ATOMIC_RELAXED);
     if (__builtin_expect(nvn_vk_count_on != 0, 0))
         __atomic_fetch_add(&nvn_vk_calls[cmd], 1, __ATOMIC_RELAXED);
     return g.fns.f[cmd];

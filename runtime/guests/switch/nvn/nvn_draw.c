@@ -2671,13 +2671,16 @@ void nvn_cond_begin(const nvn_gfx *st)
         VkDeviceSize offset;
         uint32_t flags;
     } bi = { (VkStructureType)1000081002, NULL, st->cond_buf, st->cond_off, 0 };
+    nvn_vk_call_note();
     g.begin_cond(g.cb, &bi);
 }
 
 void nvn_cond_end(const nvn_gfx *st)
 {
-    if (st->cond_buf)
+    if (st->cond_buf) {
+        nvn_vk_call_note();
         g.end_cond(g.cb);
+    }
 }
 
 static int render_enabled(replay *r, bool *run, bool gpu);
@@ -3363,6 +3366,7 @@ static int draw_mesh_native(replay *r, module *const *mods, pipe_key *k, uint32_
     nvn_cmd_push(d.layout, FIXED_STAGES, sizeof fp, &fp);
     dynamic_state(r, area);
     nvn_cond_begin(st);
+    nvn_vk_call_note();
     g.draw_mesh_tasks(g.cb, count, 1, 1);
     nvn_cond_end(st);
     nvn_counters_end(counted);
@@ -4841,7 +4845,9 @@ void nvn_shading_rate_bind(const nvn_gfx *st)
         uint32_t count;
         const uint32_t *entries;
     } pal = { 16, entries };
+    nvn_vk_call_note();
     g.bind_shading_rate_image(g.cb, st->shading.view, VK_IMAGE_LAYOUT_GENERAL);
+    nvn_vk_call_note();
     g.set_shading_rate_palette(g.cb, 0, 1, &pal);
 }
 
