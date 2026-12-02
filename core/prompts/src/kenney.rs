@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 
 use crate::art::{Family, Input, Way, button};
 use crate::font::FontOutlines;
-use crate::outline::{Bounds, Contour, Outline};
+use crate::outline::{Bounds, Contour, Outline, pt};
 
 const XBOX: &[u8] = include_bytes!("../third_party/kenney_input/kenney_input_xbox_series.otf");
 const PLAYSTATION: &[u8] =
@@ -183,11 +183,89 @@ fn into(o: &Outline, to: Bounds) -> Option<Outline> {
     Some(o.transformed(s, dx, dy))
 }
 
+/// Enter, Backspace and Space with symbols that read at text size: Kenney's keycap (its contour of largest area)
+/// with a bold return arrow down its tall column and along its foot (Enter), a bold delete tag holding a cross
+/// (Backspace) or a bold space bracket (Space), in place of Kenney's thin ones, which look alike at 32 pixels.
+fn symbol_key(usage: u16, kenney_key: &Outline) -> Option<Outline> {
+    let cap = kenney_key
+        .contours
+        .iter()
+        .max_by(|a, b| a.signed_area().abs().total_cmp(&b.signed_area().abs()))?
+        .clone();
+    let mut o = Outline {
+        contours: vec![cap],
+    };
+    if o.contours[0].signed_area() < 0.0 {
+        o = o.reversed();
+    }
+    let b = o.ink_bounds()?;
+    let at = |u: f32, v: f32| {
+        pt(
+            b.x0 + u * b.width() / 1000.0,
+            b.y0 + v * b.height() / 1000.0,
+        )
+    };
+    let poly = |p: &[(f32, f32)]| {
+        let s = Outline::polygon(&p.iter().map(|&(u, v)| at(u, v)).collect::<Vec<_>>());
+        if s.contours.iter().map(Contour::signed_area).sum::<f32>() < 0.0 {
+            s.reversed()
+        } else {
+            s
+        }
+    };
+    if usage == 40 {
+        o.cut(&poly(&[
+            (120.0, 261.0),
+            (340.0, 72.0),
+            (340.0, 200.0),
+            (822.0, 200.0),
+            (822.0, 830.0),
+            (700.0, 830.0),
+            (700.0, 322.0),
+            (340.0, 322.0),
+            (340.0, 450.0),
+        ]));
+    } else if usage == 44 {
+        o.cut(&poly(&[
+            (200.0, 280.0),
+            (800.0, 280.0),
+            (800.0, 620.0),
+            (660.0, 620.0),
+            (660.0, 420.0),
+            (340.0, 420.0),
+            (340.0, 620.0),
+            (200.0, 620.0),
+        ]));
+    } else {
+        o.cut(&poly(&[
+            (110.0, 500.0),
+            (340.0, 200.0),
+            (890.0, 200.0),
+            (890.0, 800.0),
+            (340.0, 800.0),
+        ]));
+        let (cx, cy) = (615.0, 500.0);
+        let bar = poly(&[
+            (cx - 200.0, cy - 60.0),
+            (cx + 200.0, cy - 60.0),
+            (cx + 200.0, cy + 60.0),
+            (cx - 200.0, cy + 60.0),
+        ]);
+        let c = at(cx, cy);
+        o.add(bar.rotated(45.0, c.x, c.y));
+        o.add(bar.rotated(-45.0, c.x, c.y));
+    }
+    Some(o)
+}
+
 /// A key's glyph: Kenney's key; a key both sides of the keyboard have (a wide, low key in Kenney's set) gets Kenney's
 /// L or R key above it on that side, which also makes it about as high as wide as the other keys.
 fn key(usage: u16) -> Option<Outline> {
     let (name, side) = key_name(usage)?;
     let mut o = glyph(Family::Keyboard, &format!("keyboard_{name}"))?;
+    if matches!(usage, 40 | 42 | 44) {
+        o = symbol_key(usage, &o)?;
+    }
     if let Some(side) = side {
         let b = o.ink_bounds()?;
         let mark = glyph(Family::Keyboard, &format!("keyboard_{side}"))?;
