@@ -530,7 +530,9 @@ bool nvn_mirror_make_at(uint64_t guest, uint64_t size, const nvn_import *again, 
 static bool mirror_make(uint64_t guest, uint64_t size, const nvn_import *again, nvn_import *out)
 {
     memset(out, 0, sizeof *out);
-    if (!nvn_vk_ready() || !size)
+    /* again: a pool's import is being replaced, so the device is up, and the caller may hold the NVN lock (the
+     * replay's pool move), which nvn_vk_ready takes */
+    if ((!again && !nvn_vk_ready()) || !size)
         return false;
     pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
