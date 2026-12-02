@@ -1822,12 +1822,8 @@ int nvn_counters_cond_gpu_check(replay *r, const uint64_t *values, uint32_t n, u
 int nvn_draw_c1_bank(replay *r, const nvn_consts *k, VkDescriptorBufferInfo *bi);
 /** @brief Driver bank c[1] binds since the start: from the pool's own buffer, and copied. */
 void nvn_draw_c1_counts(uint64_t *direct, uint64_t *copied);
-/**
- * @brief Descriptor sets allocated and descriptor writes made by draws and dispatches since the start, the kept set
- * and bank counts (RELIFT_NVN_SET_KEEP), and whether the kept banks are in device-local memory.
- */
-#define NVN_KEEP_STATS 8u
-void nvn_draw_set_counts(uint64_t *made, uint64_t *writes, uint64_t keep[NVN_KEEP_STATS], bool *vram);
+/** @brief Descriptor sets allocated and descriptor writes made by draws and dispatches, and kept set pairs draws found, since the start. */
+void nvn_draw_set_counts(uint64_t *made, uint64_t *writes, uint64_t *kept);
 /** @brief A draw's constant bank of n bytes at src in a bank kept across batches (RELIFT_NVN_SET_KEEP); false when none is free or keeping is off. */
 bool nvn_draw_kept_bank(const void *src, uint64_t n, VkDescriptorBufferInfo *bi);
 /** @brief NVNdrawPrimitive values a draw takes: triangles, triangle strip, triangle fan and patches. */
