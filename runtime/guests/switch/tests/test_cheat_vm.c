@@ -227,3 +227,58 @@ TEST(cheat_bad_opcodes_are_reported)
     CHECK_EQ(cheat_vm_length(truncated, 2, 0), 0);
     CHECK_EQ(cheat_vm_length(bad_width, 3, 0), 0);
 }
+
+TEST(cheat_pointer_chain_store)
+{
+    fenv e;
+    cheat_vm vm;
+    cheat_result r;
+    uint64_t p1 = 0x300, p2 = 0x400;
+    const uint32_t ops[] = {
+        0x58100000, 0x00000000, 0x58001000, 0x00000008, 0x40010000, 0x00000000, 0x00000063, 0xA4100200, 0x00000008,
+    };
+    memset(&e, 0, sizeof e);
+    memset(&vm, 0, sizeof vm);
+    memcpy(e.mem + 0x100, &p1, 8);
+    memcpy(e.mem + 0x308, &p2, 8);
+    r = run(&e, &vm, ops, sizeof ops / 4, NULL);
+    CHECK_EQ(r.bad_opcode, 0);
+    CHECK_EQ(r.writes, 1);
+    CHECK_EQ(m32(&e, 0x408), 0x63);
+}
+
+TEST(cheat_key_toggle_latches_in_a_static_register)
+{
+    fenv e;
+    cheat_vm vm;
+    uint8_t edge[16];
+    cheat_result r;
+    const uint32_t ops[] = {
+        0xC4000000, 0x00000000, 0x00000002, 0xC3000000, 0x94800100, 0x00000001, 0xC3000800, 0x20000000,
+        0xC3000002, 0xC0462400, 0x00000000, 0x04000000, 0x00000300, 0x0000000B, 0x20000000,
+    };
+    const size_t n = sizeof ops / 4;
+    memset(&e, 0, sizeof e);
+    memset(&vm, 0, sizeof vm);
+    memset(edge, 0, sizeof edge);
+    r = run(&e, &vm, ops, n, edge);
+    CHECK_EQ(r.bad_opcode, 0);
+    CHECK_EQ(r.writes, 0);
+    e.keys = 2;
+    r = run(&e, &vm, ops, n, edge);
+    CHECK_EQ(r.writes, 1);
+    CHECK_EQ(vm.statics[0], 1);
+    memset(e.mem + 0x300, 0, 4);
+    r = run(&e, &vm, ops, n, edge);
+    CHECK_EQ(r.writes, 1);
+    CHECK_EQ(m32(&e, 0x300), 0xB);
+    e.keys = 0;
+    r = run(&e, &vm, ops, n, edge);
+    CHECK_EQ(r.writes, 1);
+    e.keys = 2;
+    memset(e.mem + 0x300, 0, 4);
+    r = run(&e, &vm, ops, n, edge);
+    CHECK_EQ(vm.statics[0], 0);
+    CHECK_EQ(r.writes, 0);
+    CHECK_EQ(m32(&e, 0x300), 0);
+}

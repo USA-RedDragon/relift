@@ -468,6 +468,28 @@ pub struct ActiveMod {
     /// Cheats that write lifted code and need a rebuild.
     #[serde(default)]
     pub cheats_need_rebuild: u32,
+    /// Each cheat loaded, in file order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cheat_list: Vec<ActiveCheat>,
+}
+
+/// One cheat of an active mod.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActiveCheat {
+    /// The name in the cheat file.
+    pub name: String,
+    /// The one-line description under the name, empty for none.
+    #[serde(default)]
+    pub description: String,
+    /// Whether it runs each frame now.
+    #[serde(default)]
+    pub enabled: bool,
+    /// A `{master}` cheat: always on.
+    #[serde(default)]
+    pub master: bool,
+    /// False when the cheat could not be decoded and never runs.
+    #[serde(default)]
+    pub usable: bool,
 }
 
 impl Mods {
@@ -546,6 +568,13 @@ mod tests {
             romfs: true,
             cheats: 2,
             cheats_need_rebuild: 1,
+            cheat_list: vec![ActiveCheat {
+                name: "Infinite health".into(),
+                description: "Hearts stay full.".into(),
+                enabled: false,
+                master: false,
+                usable: true,
+            }],
         });
         m.conflicts.push("/a.txt: alpha wins over beta".into());
         let text = serde_json::to_string(&m).unwrap();

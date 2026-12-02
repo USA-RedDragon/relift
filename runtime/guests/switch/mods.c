@@ -40,9 +40,12 @@
 
 typedef struct cheat {
     char *name;
+    char *desc;
     uint32_t *ops;
     size_t n;
     uint8_t *edge;
+    bool master;
+    bool enabled;
     bool dead;
     bool warned_code;
     bool warned_fault;
@@ -95,6 +98,7 @@ static void cheats_free(mod *m)
 {
     for (size_t i = 0; i < m->ncheats; i++) {
         free(m->cheats[i].name);
+        free(m->cheats[i].desc);
         free(m->cheats[i].ops);
         free(m->cheats[i].edge);
     }
@@ -401,7 +405,7 @@ static bool parse_word(const char *s, size_t n, uint32_t *out)
     return true;
 }
 
-static cheat *new_cheat(mod *m, const char *name, size_t len)
+static cheat *new_cheat(mod *m, const char *name, size_t len, bool master)
 {
     cheat *g = realloc(m->cheats, (m->ncheats + 1) * sizeof *g);
     cheat *c;
@@ -410,6 +414,8 @@ static cheat *new_cheat(mod *m, const char *name, size_t len)
     m->cheats = g;
     c = &m->cheats[m->ncheats];
     memset(c, 0, sizeof *c);
+    c->master = master;
+    c->enabled = true;
     c->name = malloc(len + 1);
     if (!c->name)
         return NULL;
@@ -417,6 +423,35 @@ static cheat *new_cheat(mod *m, const char *name, size_t len)
     c->name[len] = 0;
     m->ncheats++;
     return c;
+}
+
+/**
+ * A comment line right after a cheat's name: `#!off` makes the cheat start
+ * off, any other comment is its one-line description (the first one counts).
+ */
+static void cheat_note(cheat *c, char *p)
+{
+    char *e;
+    p++;
+    if (*p == '!') {
+        for (p++; *p == ' ' || *p == '\t'; p++)
+            ;
+        if (strncasecmp(p, "off", 3) == 0)
+            c->enabled = false;
+        return;
+    }
+    while (*p == ' ' || *p == '\t')
+        p++;
+    e = p + strlen(p);
+    while (e > p && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r'))
+        e--;
+    if (e > p && !c->desc) {
+        c->desc = malloc((size_t)(e - p) + 1);
+        if (c->desc) {
+            memcpy(c->desc, p, (size_t)(e - p));
+            c->desc[e - p] = 0;
+        }
+    }
 }
 
 static void parse_cheat_text(mod *m, const char *file, char *text)
@@ -436,9 +471,11 @@ static void parse_cheat_text(mod *m, const char *file, char *text)
                 rl_log(RL_LOG_WARN, "mods", "%s: unterminated cheat name: %s", file, p);
                 cur = NULL;
             } else {
-                cur = new_cheat(m, p + 1, (size_t)(e - p - 1));
+                cur = new_cheat(m, p + 1, (size_t)(e - p - 1), close == '}');
                 cap = 0;
             }
+        } else if (cur && cur->n == 0 && (*p == '#' || *p == ';')) {
+            cheat_note(cur, p);
         } else if (*p && *p != '#' && *p != ';' && !(p[0] == '/' && p[1] == '/')) {
             while (*p) {
                 char *e;
@@ -516,6 +553,28 @@ static void validate_cheats(mod *m)
     }
 }
 
+/**
+ * $RELIFT_CHEATS is a comma separated list of cheat names (any case) that
+ * start on although their file says `#!off`; `all` turns every cheat on.
+ */
+static void enable_from_env(mod *m)
+{
+    const char *list = getenv("RELIFT_CHEATS");
+    while (list && *list) {
+        const char *e = strchr(list, ',');
+        size_t len = e ? (size_t)(e - list) : strlen(list);
+        while (len && (*list == ' ' || *list == '\t'))
+            list++, len--;
+        while (len && (list[len - 1] == ' ' || list[len - 1] == '\t'))
+            len--;
+        for (size_t i = 0; len && i < m->ncheats; i++)
+            if ((len == 3 && strncasecmp(list, "all", 3) == 0) ||
+                (strlen(m->cheats[i].name) == len && strncasecmp(m->cheats[i].name, list, len) == 0))
+                m->cheats[i].enabled = true;
+        list = e ? e + 1 : NULL;
+    }
+}
+
 static void load_cheats(mod *m, const char *build_id)
 {
     char dir[PATH_MAX];
@@ -562,6 +621,7 @@ static void load_cheats(mod *m, const char *build_id)
     }
     free(names);
     validate_cheats(m);
+    enable_from_env(m);
     m->info.cheats = 0;
     for (size_t i = 0; i < m->ncheats; i++)
         if (!m->cheats[i].dead)
@@ -655,7 +715,7 @@ void rl_hos_mods_frame(void)
                 cheat *c = &g_mods[i].cheats[k];
                 cheat_program p = { c->ops, c->n, c->edge };
                 cheat_result r;
-                if (c->dead || !c->n)
+                if (c->dead || !c->n || (!c->enabled && !c->master))
                     continue;
                 cheat_vm_run(&g_vm, &env, &p, &r);
                 if (r.code_writes && !c->warned_code) {
@@ -715,6 +775,31 @@ static void jstr(jw *w, const char *s)
     jput(w, "\"");
 }
 
+size_t rl_hos_mods_cheat_count(size_t mod_index)
+{
+    size_t n = 0;
+    pthread_mutex_lock(&g_lock);
+    if (mod_index < g_nmods)
+        n = g_mods[mod_index].ncheats;
+    pthread_mutex_unlock(&g_lock);
+    return n;
+}
+
+bool rl_hos_mods_cheat_set(size_t mod_index, size_t cheat_index, bool on)
+{
+    bool ok = false;
+    pthread_mutex_lock(&g_lock);
+    if (mod_index < g_nmods && cheat_index < g_mods[mod_index].ncheats) {
+        cheat *c = &g_mods[mod_index].cheats[cheat_index];
+        if (!c->master) {
+            c->enabled = on;
+            ok = true;
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    return ok;
+}
+
 size_t rl_hos_mods_json(char *buf, size_t cap)
 {
     jw w = { buf, cap, 0 };
@@ -726,9 +811,19 @@ size_t rl_hos_mods_json(char *buf, size_t cap)
         jstr(&w, m->name);
         jput(&w, ",\"path\":");
         jstr(&w, m->path);
-        jput(&w, ",\"layout\":\"%s\",\"romfs\":%s,\"cheats\":%u,\"cheats_need_rebuild\":%u}",
+        jput(&w, ",\"layout\":\"%s\",\"romfs\":%s,\"cheats\":%u,\"cheats_need_rebuild\":%u,\"cheat_list\":[",
              m->layout == RL_MOD_ATMOSPHERE ? "atmosphere" : "ryujinx", m->romfs ? "true" : "false", m->cheats,
              m->cheats_need_rebuild);
+        for (size_t k = 0; k < g_mods[i].ncheats; k++) {
+            const cheat *c = &g_mods[i].cheats[k];
+            jput(&w, "%s{\"name\":", k ? "," : "");
+            jstr(&w, c->name);
+            jput(&w, ",\"description\":");
+            jstr(&w, c->desc ? c->desc : "");
+            jput(&w, ",\"enabled\":%s,\"master\":%s,\"usable\":%s}", c->enabled || c->master ? "true" : "false",
+                 c->master ? "true" : "false", c->dead ? "false" : "true");
+        }
+        jput(&w, "]}");
     }
     jput(&w, "],\"conflicts\":[");
     for (size_t i = 0; i < g_nconflicts; i++) {

@@ -16,6 +16,12 @@
  *    in name order (a sub-folder named by this program's title id is entered
  *    first, as Ryujinx lays out mods/contents/<title id>/<mod>).
  * Exefs replacement and exefs patches are build-time mods and ignored here.
+ *
+ * Cheat files are the Atmosphere text format. A comment line right under a
+ * cheat's `[name]` line is the cheat's one-line description (shown by a
+ * launcher in the mod JSON's `cheat_list`); a comment line `#!off` there makes
+ * the cheat start off, to be turned on with rl_hos_mods_cheat_set or
+ * $RELIFT_CHEATS=<name>,<name> (or `all`).
  */
 #ifndef RELIFT_HOS_MODS_H
 #define RELIFT_HOS_MODS_H
@@ -90,7 +96,17 @@ RL_RUNTIME_API void rl_hos_mods_apply_romfs(const char *base);
  */
 RL_RUNTIME_API void rl_hos_mods_attach(uint64_t main_base, const char *build_id);
 
-/** @brief Runs every cheat once. The runtime calls it each time the guest queues a frame. */
+/** @brief Number of cheats mod mod_index loaded (all of them, usable or not), 0 for no such mod. */
+RL_RUNTIME_API size_t rl_hos_mods_cheat_count(size_t mod_index);
+/**
+ * @brief Turns cheat cheat_index of mod mod_index on or off, effective at the
+ * next frame. A cheat starts on unless its file marks it `#!off` (see
+ * the cheat file notes above) and $RELIFT_CHEATS does not name it; `{master}`
+ * cheats are always on and refuse. Returns false for no such cheat or a master.
+ */
+RL_RUNTIME_API bool rl_hos_mods_cheat_set(size_t mod_index, size_t cheat_index, bool on);
+
+/** @brief Runs every enabled cheat once. The runtime calls it each time the guest queues a frame. */
 RL_RUNTIME_API void rl_hos_mods_frame(void);
 
 /** @brief Sets the function that returns the held keys for cheat key conditions, in dmnt's mask encoding. */

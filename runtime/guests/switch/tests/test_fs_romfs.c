@@ -814,6 +814,57 @@ TEST(mods_cheat_writes_ram_every_frame)
     tree_remove(mod);
 }
 
+TEST(mods_cheat_start_state_description_and_switch)
+{
+    env e = boot();
+    char mod[512], json[4096];
+    uint32_t v;
+    uint8_t *heap = t_mem() + e.heap;
+    make_root(mod, sizeof mod);
+    put(mod, "cheats/0123456789ABCDEF.txt",
+        "[Health]\n# Hearts stay full.\n04100000 00000040 00000001\n"
+        "[Speed]\n#!off\n# Run faster.\n04100000 00000044 00000002\n"
+        "{Master}\n#!off\n04100000 00000048 00000003\n");
+    CHECK_EQ(rl_hos_mods_set(mod, hos.cfg.program_id), 1);
+    rl_hos_mods_set_keys(held_keys, NULL);
+    rl_hos_mods_attach(hos.lay.code_start, "0123456789abcdef0000000000000000");
+    CHECK_EQ(rl_hos_mods_cheat_count(0), 3);
+    rl_hos_mods_frame();
+    memcpy(&v, heap + 0x40, 4);
+    CHECK_EQ(v, 1);
+    memcpy(&v, heap + 0x44, 4);
+    CHECK_EQ(v, 0);
+    memcpy(&v, heap + 0x48, 4);
+    CHECK_EQ(v, 3);
+    rl_hos_mods_json(json, sizeof json);
+    CHECK(strstr(json, "\"description\":\"Hearts stay full.\"") != NULL);
+    CHECK(strstr(json, "\"name\":\"Speed\",\"description\":\"Run faster.\",\"enabled\":false") != NULL);
+    CHECK(rl_hos_mods_cheat_set(0, 1, true));
+    CHECK(rl_hos_mods_cheat_set(0, 0, false));
+    CHECK(!rl_hos_mods_cheat_set(0, 2, false));
+    CHECK(!rl_hos_mods_cheat_set(0, 3, true));
+    memset(heap + 0x40, 0, 12);
+    rl_hos_mods_frame();
+    memcpy(&v, heap + 0x40, 4);
+    CHECK_EQ(v, 0);
+    memcpy(&v, heap + 0x44, 4);
+    CHECK_EQ(v, 2);
+    memcpy(&v, heap + 0x48, 4);
+    CHECK_EQ(v, 3);
+    setenv("RELIFT_CHEATS", "health, SPEED", 1);
+    rl_hos_mods_attach(hos.lay.code_start, "0123456789abcdef0000000000000000");
+    unsetenv("RELIFT_CHEATS");
+    memset(heap + 0x40, 0, 12);
+    rl_hos_mods_frame();
+    memcpy(&v, heap + 0x40, 4);
+    CHECK_EQ(v, 1);
+    memcpy(&v, heap + 0x44, 4);
+    CHECK_EQ(v, 2);
+    rl_hos_mods_set_keys(NULL, NULL);
+    rl_hos_mods_clear();
+    tree_remove(mod);
+}
+
 /**
  * @brief SHA-256 of the image make_tree's tree makes. relift's Rust image
  * builder (guests/switch/formats/tests/romfs_image.rs) checks the same value

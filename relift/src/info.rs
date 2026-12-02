@@ -896,13 +896,15 @@ mod tests {
             accepts: Mods::switch_accepts(),
             ..Mods::default()
         };
-        let runtime = r#"{"active":[{"name":"alpha","path":"/m/alpha","layout":"ryujinx","romfs":true,"cheats":2,"cheats_need_rebuild":1}],"conflicts":["/a.txt: alpha wins over zeta"]}"#;
+        let runtime = r#"{"active":[{"name":"alpha","path":"/m/alpha","layout":"ryujinx","romfs":true,"cheats":2,"cheats_need_rebuild":1,"cheat_list":[{"name":"Fly","description":"Hold A to rise.","enabled":true,"master":false,"usable":true}]}],"conflicts":["/a.txt: alpha wins over zeta"]}"#;
         let m = with_runtime_mods(stored.clone(), runtime).unwrap();
         assert_eq!(m.code, stored.code);
         assert_eq!(m.bundled, stored.bundled);
         assert_eq!(m.accepts.len(), 4);
         assert_eq!(m.active[0].name, "alpha");
         assert_eq!(m.active[0].cheats_need_rebuild, 1);
+        assert_eq!(m.active[0].cheat_list[0].description, "Hold A to rise.");
+        assert!(m.active[0].cheat_list[0].enabled);
         assert_eq!(m.conflicts.len(), 1);
         let back: Mods = serde_json::from_str(&serde_json::to_string(&m).unwrap()).unwrap();
         assert_eq!(back, m);
