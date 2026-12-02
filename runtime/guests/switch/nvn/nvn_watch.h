@@ -295,6 +295,17 @@ void nvn_track_pend_land(uint64_t addr, uint64_t size, int cause);
  * cannot be moved aside (no mremap): the caller writes it in place and the write's fault dirties it.
  */
 bool nvn_track_write_quiet(uint64_t addr, void (*fn)(uint8_t *at, void *user), void *user);
+/** @brief Pages or runs moved aside so far for the layer's writes and landings (each two remaps). */
+uint64_t nvn_track_moves(void);
+/**
+ * @brief nvn_track_write_quiet for guest [addr, addr + size), within one chunk of tracked pages and 72 host pages:
+ * fn is called for each run of pages armed alike with where the run's first byte (guest) is now and its
+ * length; a run of armed pages is moved aside at once (two remaps and two protection changes for the run, not for
+ * each page). False when a page is pending or read only to the guest (nothing written), or a page could not be moved
+ * (the runs before it written): the caller writes the rest a page at a time.
+ */
+bool nvn_track_write_quiet_range(uint64_t addr, uint64_t size,
+                                 void (*fn)(uint8_t *dst, uint64_t guest, uint64_t n, void *user), void *user);
 /** @brief Whether a page that [addr, addr + size) touches is pending. */
 bool nvn_track_pend_any(uint64_t addr, uint64_t size);
 /**

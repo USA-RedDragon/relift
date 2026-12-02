@@ -1815,6 +1815,87 @@ static void land_now(mirror *m, uint64_t off, uint64_t n, uint8_t *dst, const ui
         memcpy(sh + off % PAGE, src, n);
 }
 
+/** @brief Mirror units a window of land_window takes at most (within the run scratch's 72 host pages). */
+#define WINDOW 64u
+
+/** @brief A window's pieces to land (land_window): where each lies in the segment, its kind, and its shadow. */
+typedef struct window {
+    const segment *s;
+    const uint8_t *src;
+    uint32_t n;
+    uint64_t done[WINDOW], len[WINDOW];
+    uint8_t kind[WINDOW];
+    uint8_t *sh[WINDOW];
+} window;
+
+/** @brief nvn_track_write_quiet_range's fn: lands the window's pieces in [guest, guest + n), now at dst. */
+static void land_run(uint8_t *dst, uint64_t guest, uint64_t n, void *user)
+{
+    const window *w = user;
+    const segment *s = w->s;
+    for (uint32_t i = 0; i < w->n; i++) {
+        uint64_t at = s->m->guest + s->off + w->done[i];
+        if (at < guest || at + w->len[i] > guest + n)
+            continue;
+        land_piece(dst + (at - guest), w->src + w->done[i], mi.base ? mi.base + s->rb + w->done[i] : NULL, w->kind[i],
+                   at, w->len[i]);
+    }
+}
+
+/**
+ * @brief Lands the pieces of segment s from done on, up to WINDOW of them, as land_now does each, with one quiet write
+ * over their guest range (an armed run is moved aside once, not a page at a time); returns where the next window
+ * starts. A range the quiet write cannot take lands a piece at a time.
+ */
+static uint64_t land_window(const segment *s, uint64_t done, uint32_t *piece, uint8_t *dst, const uint8_t *src)
+{
+    window w = { .s = s, .src = src };
+    mirror *m = s->m;
+    uint64_t lo = 0, hi = 0;
+    for (; done < s->len && w.n < WINDOW; (*piece)++) {
+        uint64_t n = piece_len(s, done);
+        uint8_t k = *piece < mi.nkind ? mi.kind[*piece] : BASE_NONE;
+        uint64_t off = s->off + done;
+        if (k != BASE_DROP && memcmp(dst + done, src + done, n)) {
+            uint64_t u = off / PAGE;
+            uint8_t *sh = shadow_unit(m, u, false);
+            if (!sh && k == BASE_GUEST)
+                sh = shadow_clean_unit(m, u);
+            if (!w.n)
+                lo = m->guest + off;
+            hi = m->guest + off + n;
+            w.done[w.n] = done;
+            w.len[w.n] = n;
+            w.kind[w.n] = k;
+            w.sh[w.n++] = sh;
+        }
+        done += n;
+    }
+    if (!w.n)
+        return done;
+    uint64_t down = mi.stat_down;
+    if (!nvn_track_write_quiet_range(lo, hi - lo, land_run, &w)) {
+        for (uint32_t i = 0; i < w.n; i++) {
+            uint64_t off = s->off + w.done[i];
+            land_job j = { src + w.done[i], mi.base ? mi.base + s->rb + w.done[i] : NULL, m->guest + off, w.len[i],
+                           w.kind[i] };
+            if (!nvn_track_write_quiet(m->guest + off, land_at, &j)) {
+                land_piece(dst + w.done[i], j.src, j.base, j.k, j.guest, j.n);
+                nvn_wrote(rl_mem_base(), j.guest, j.n);
+            }
+        }
+    }
+    if (mi.stat_down != down)
+        rl_gpumem_count(RL_GPUMEM_READBACK_BYTES, mi.stat_down - down);
+    for (uint32_t i = 0; i < w.n; i++) {
+        uint64_t off = s->off + w.done[i], u = off / PAGE;
+        uint8_t *sh = w.sh[i] ? w.sh[i] : shadow_unit(m, u, false);
+        if (sh && m->shadow_ver[u] <= mi.rec_up)
+            memcpy(sh + off % PAGE, src + w.done[i], w.len[i]);
+    }
+    return done;
+}
+
 /** @brief nvn_mirror_apply_readback under mi.lock. */
 static void apply_locked(void)
 {
@@ -1849,15 +1930,8 @@ static void apply_locked(void)
                 nvn_track_pend_protect(s->m->guest + s->off, s->len);
             continue;
         }
-        for (uint64_t done = 0, n; done < s->len; done += n) {
-            n = piece_len(s, done);
-            /* No bases recorded (memory was out): a piece is judged as one with no base. */
-            uint8_t k = piece < mi.nkind ? mi.kind[piece] : BASE_NONE;
-            piece++;
-            if (k == BASE_DROP)
-                continue;
-            land_now(s->m, s->off + done, n, dst + done, src + done, mi.base ? mi.base + s->rb + done : NULL, k);
-        }
+        for (uint64_t done = 0; done < s->len;)
+            done = land_window(s, done, &piece, dst, src);
     }
     uint64_t faults1;
     nvn_watch_stats(&faults1, &starts);

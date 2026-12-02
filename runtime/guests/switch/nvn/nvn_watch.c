@@ -376,9 +376,15 @@ void nvn_track_change_hook(nvn_track_change_fn *fn)
  * written while every other thread's access to the guest address faults (it is unmapped meanwhile); NULL when it
  * cannot be moved. Signal safe.
  */
+/** @brief Moves aside so far (move_aside, run_aside): each a remap there and back. */
+static uint64_t g_moves;
+
+uint64_t nvn_track_moves(void) { return __atomic_load_n(&g_moves, __ATOMIC_RELAXED); }
+
 static uint8_t *move_aside(uint64_t page, int b)
 {
 #if defined(__linux__)
+    __atomic_add_fetch(&g_moves, 1, __ATOMIC_RELAXED);
     uint64_t hp = hos.vm.host_page;
     uint8_t *slot = g_scratch + (uint64_t)b * hp;
     void *p = mremap(hos.vm.base + page, (size_t)hp, (size_t)hp, MREMAP_MAYMOVE | MREMAP_FIXED, slot);
@@ -565,6 +571,148 @@ bool nvn_track_write_quiet(uint64_t addr, void (*fn)(uint8_t *at, void *user), v
     }
     __atomic_and_fetch(&ck->flags[k], (uint8_t)~F_PEND, __ATOMIC_SEQ_CST);
     claim_drop(ck, k);
+    return ok;
+}
+
+/** @brief Host pages of the run scratch (nvn_track_write_quiet_range moves a run of armed pages there at once). */
+#define RUN_SCRATCH 72u
+static uint8_t *g_run_scratch;
+static bool g_run_dead;
+static pthread_mutex_t g_run_mu = PTHREAD_MUTEX_INITIALIZER;
+
+/**
+ * @brief Moves the n host pages at guest address page to the run scratch and makes them writable there; NULL when
+ * they cannot be moved (they span two mappings, or no scratch). Under g_run_mu.
+ */
+static uint8_t *run_aside(uint64_t page, uint64_t n)
+{
+#if defined(__linux__)
+    uint64_t hp = hos.vm.host_page, len = n * hp;
+    if (g_run_dead || n > RUN_SCRATCH)
+        return NULL;
+    if (!g_run_scratch) {
+        void *p = mmap(NULL, (size_t)(RUN_SCRATCH * hp), PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+        if (p == MAP_FAILED)
+            return NULL;
+        g_run_scratch = p;
+    }
+    __atomic_add_fetch(&g_moves, 1, __ATOMIC_RELAXED);
+    void *p = mremap(hos.vm.base + page, (size_t)len, (size_t)len, MREMAP_MAYMOVE | MREMAP_FIXED, g_run_scratch);
+    if (p != g_run_scratch)
+        return NULL;
+    if (mprotect(g_run_scratch, (size_t)len, PROT_READ | PROT_WRITE) != 0) {
+        mremap(g_run_scratch, (size_t)len, (size_t)len, MREMAP_MAYMOVE | MREMAP_FIXED, hos.vm.base + page);
+        return NULL;
+    }
+    return g_run_scratch;
+#else
+    (void)page;
+    (void)n;
+    return NULL;
+#endif
+}
+
+/** @brief Puts the n pages run_aside moved back read only, and reserves the scratch again. Under g_run_mu. */
+static bool run_back(uint64_t page, uint64_t n)
+{
+#if defined(__linux__)
+    uint64_t hp = hos.vm.host_page, len = n * hp;
+    mprotect(g_run_scratch, (size_t)len, PROT_READ);
+    if (mremap(g_run_scratch, (size_t)len, (size_t)len, MREMAP_MAYMOVE | MREMAP_FIXED, hos.vm.base + page) !=
+        hos.vm.base + page)
+        return false;
+    if (mmap(g_run_scratch, (size_t)len, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE,
+             -1, 0) != g_run_scratch)
+        g_run_dead = true;
+    return true;
+#else
+    (void)page;
+    (void)n;
+    return false;
+#endif
+}
+
+bool nvn_track_write_quiet_range(uint64_t addr, uint64_t size,
+                                 void (*fn)(uint8_t *dst, uint64_t guest, uint64_t n, void *user), void *user)
+{
+    rl_vm *vm = &hos.vm;
+    uint64_t hp = vm->host_page;
+    if (!hp || !size)
+        return false;
+    uint64_t p0 = addr / hp, p1 = (addr + size + hp - 1) / hp, end = addr + size;
+    if (p1 - p0 > RUN_SCRATCH || p0 / CHUNK_PAGES != (p1 - 1) / CHUNK_PAGES)
+        return false;
+    uint32_t k0;
+    chunk *ck = page_chunk(p0, &k0);
+    if (!ck)
+        return false;
+    uint32_t k1 = k0 + (uint32_t)(p1 - p0);
+    scratch_make();
+    pthread_mutex_lock(&g_run_mu);
+    for (uint32_t k = k0; k < k1; k++)
+        claim_take(ck, k);
+    bool pend = false, on = false;
+    for (uint32_t k = k0; k < k1; k++) {
+        uint8_t fl = __atomic_load_n(&ck->flags[k], __ATOMIC_SEQ_CST);
+        pend |= (fl & F_PEND) || !rl_vm_host_writable(vm, (p0 + (k - k0)) * hp);
+        on |= (fl & F_ON) != 0;
+    }
+    if (pend) {
+        for (uint32_t k = k0; k < k1; k++)
+            claim_drop(ck, k);
+        pthread_mutex_unlock(&g_run_mu);
+        return false;
+    }
+    /* As nvn_track_write_quiet for each page: a fault from here on waits for the claims. */
+    if (on) {
+        for (uint32_t k = k0; k < k1; k++)
+            __atomic_or_fetch(&ck->flags[k], F_PEND, __ATOMIC_SEQ_CST);
+        while (__atomic_load_n(&g_raising, __ATOMIC_SEQ_CST))
+            ;
+    }
+    bool ok = true;
+    for (uint32_t k = k0; k < k1;) {
+        bool armed = __atomic_load_n(&ck->flags[k], __ATOMIC_SEQ_CST) & F_ON;
+        uint32_t e = k + 1;
+        while (e < k1 && !!(__atomic_load_n(&ck->flags[e], __ATOMIC_SEQ_CST) & F_ON) == armed)
+            e++;
+        uint64_t page = (p0 + (k - k0)) * hp, lo = page > addr ? page : addr;
+        uint64_t hi = (p0 + (e - k0)) * hp < end ? (p0 + (e - k0)) * hp : end;
+        uint8_t *work = armed ? run_aside(page, e - k) : vm->base + page;
+        if (work) {
+            fn(work + (lo - page), lo, hi - lo, user);
+            if (armed) {
+                uint64_t stamp = __atomic_add_fetch(&g_stamp, 1, __ATOMIC_ACQ_REL);
+                for (uint32_t j = k; j < e; j++)
+                    put_stamp(ck, j, stamp);
+                ok = run_back(page, e - k) && ok;
+            }
+        } else {
+            /* the run spans two mappings: a page at a time */
+            for (uint32_t j = k; j < e && ok; j++) {
+                uint64_t pg = (p0 + (j - k0)) * hp, a = pg > lo ? pg : lo, b = pg + hp < hi ? pg + hp : hi;
+                int sb = scratch_take();
+                uint8_t *w = sb >= 0 ? move_aside(pg, sb) : NULL;
+                if (!w) {
+                    if (sb >= 0)
+                        scratch_put(sb);
+                    ok = false;
+                    break;
+                }
+                fn(w + (a - pg), a, b - a, user);
+                put_stamp(ck, j, __atomic_add_fetch(&g_stamp, 1, __ATOMIC_ACQ_REL));
+                ok = move_back(pg, sb, PROT_READ);
+                scratch_put(sb);
+            }
+        }
+        k = e;
+    }
+    for (uint32_t k = k0; k < k1; k++) {
+        if (on)
+            __atomic_and_fetch(&ck->flags[k], (uint8_t)~F_PEND, __ATOMIC_SEQ_CST);
+        claim_drop(ck, k);
+    }
+    pthread_mutex_unlock(&g_run_mu);
     return ok;
 }
 

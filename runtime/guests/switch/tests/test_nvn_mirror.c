@@ -4395,3 +4395,40 @@ TEST(nvn_mirror_by_marks_a_watch_opened_over_its_pages_dirties_nothing)
     nvn_watch_release(at + 8 * hp, 4 * hp);
     marks_done();
 }
+
+/**
+ * A readback that lands on a run of pages an exact watch has armed (an image the GPU writes, watched for CPU writes)
+ * moves the run aside once, not a page at a time: the device's words arrive on every page, the watch sees no CPU
+ * write, and the pages stay armed, so a CPU write after it is seen.
+ */
+TEST(nvn_mirror_readback_lands_a_run_of_armed_pages_with_one_move)
+{
+    rl_ctx *c;
+    uint8_t *m;
+    uint64_t at, gpu, hp;
+    replay r;
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    CHECK(marks_pool(&c, &m, &at, &gpu, &r, 0x300));
+    hp = hos.vm.host_page;
+    uint32_t words = (uint32_t)(8 * hp / 4);
+    for (uint32_t i = 0; i < words; i++)
+        guest_st32(m, at + 4ull * i, 0x3000 + i);
+    nvn_mirror_take();
+    CHECK(run_copy(&r, gpu, gpu + 16 * hp, 1));
+    nvn_watch w;
+    CHECK(nvn_watch_start_exact(&w, at + 16 * hp, 8 * hp));
+    uint64_t moves = nvn_track_moves();
+    CHECK(run_copy(&r, gpu, gpu + 16 * hp, words));
+    for (uint32_t i = 0; i < words; i += 97)
+        CHECK_EQ(rl_ld32(m, at + 16 * hp + 4ull * i), 0x3001u + i);
+    CHECK_EQ(rl_ld32(m, at + 24 * hp - 4), 0x3000u + words);
+    CHECK(nvn_track_moves() - moves >= 1 && nvn_track_moves() - moves <= 2);
+    CHECK(!nvn_watch_cpu_changed(&w));
+    CHECK(!t_write(at + 20 * hp + 8, 0x5a).faulted);
+    CHECK(nvn_watch_cpu_changed(&w));
+    nvn_watch_release(at + 16 * hp, 8 * hp);
+    marks_done();
+}
