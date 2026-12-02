@@ -16,6 +16,14 @@
 #include <stdlib.h>
 #include <time.h>
 
+/* Every lock here is held for a few loads and stores, and the game's job threads make and finalize buffers on several
+ * cores at once: a lock that spins before it sleeps saves each of them a futex sleep and wake. */
+#ifdef PTHREAD_ADAPTIVE_MUTEX_INITIALIZER_NP
+#define OBJ_LOCK_INIT PTHREAD_ADAPTIVE_MUTEX_INITIALIZER_NP
+#else
+#define OBJ_LOCK_INIT PTHREAD_MUTEX_INITIALIZER
+#endif
+
 #define MAP_MIN 64u
 
 #define GONE_RING 512u
@@ -39,7 +47,7 @@ static struct {
     uint32_t gone_next;
     uint64_t serials;
     uint64_t pools_removed;
-} objs = { .lock = PTHREAD_MUTEX_INITIALIZER };
+} objs = { .lock = OBJ_LOCK_INIT };
 
 /*
  * Lookups read the table without the lock. Memory a reader may still be reading (an object whose last reference went,
@@ -62,7 +70,7 @@ typedef struct obj_retired {
 static uint64_t epoch = 1;
 static obj_reader *readers;
 static _Thread_local obj_reader *me;
-static pthread_mutex_t retire_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t retire_lock = OBJ_LOCK_INIT;
 static obj_retired *retired;
 static uint32_t n_retired;
 
