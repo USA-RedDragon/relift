@@ -219,6 +219,15 @@ pub struct Interface {
     /// reaches through storage buffer descriptors (see
     /// [`compute_base_binding`]).
     pub compute_bases: BTreeSet<u32>,
+    /// For a compute base of [`Self::compute_bases`] every access through
+    /// whose descriptor (load, store or atomic) is at an offset the same
+    /// for every thread and known: the lowest and highest byte past the
+    /// base any of them reaches, inclusive. A base with no entry may be
+    /// accessed anywhere past it.
+    pub base_ranges: BTreeMap<u32, (i64, i64)>,
+    /// The compute bases some access reaches at an offset with no known
+    /// range (never in [`Self::base_ranges`]).
+    pub unranged_bases: BTreeSet<u32>,
     /// The program searches the pool table (see `mem::pools`).
     pub pools: bool,
     /// Bindings of set [`TEXTURE_SET`] the program declares.
