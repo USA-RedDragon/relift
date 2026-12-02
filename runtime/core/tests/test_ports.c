@@ -326,6 +326,22 @@ TEST(ports_input_script_points_clicks_and_turns_the_wheel)
     rl_ports_script_reset();
 }
 
+TEST(ports_input_script_holds_host_keys)
+{
+    rl_ports_script_reset();
+    CHECK(rl_ports_set_script("10+2:key.j,10:key.nosuchkey"));
+    uint64_t keys[4] = { 0 };
+    rl_ports_script_frame(9);
+    rl_ports_script_keys(keys);
+    CHECK(!keys[0] && !keys[1] && !keys[2] && !keys[3]);
+    rl_ports_script_frame(10);
+    CHECK(rl_ports_read_binding("key:j", 0) == 1.0f);
+    CHECK(rl_ports_read_binding("key:k", 0) == 0.0f);
+    rl_ports_script_frame(12);
+    CHECK(rl_ports_read_binding("key:j", 0) == 0.0f);
+    rl_ports_script_reset();
+}
+
 TEST(ports_input_script_sets_settings_at_guest_frames)
 {
     static const rl_setting_def defs[] = {

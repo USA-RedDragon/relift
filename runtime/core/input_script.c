@@ -22,7 +22,8 @@
  * the host's: `mouse.x` and `mouse.y` (0 to 1 across the picture, from the top left) put it there and it stays;
  * `mouse.left`, `mouse.right`, `mouse.middle`, `mouse.back` and `mouse.forward` hold the button for the step's
  * frames and press it once when the step starts; `mouse.wheel=<-1 to 1>` turns the wheel by that many notches once.
- * So a headless run can click in a game's own menus.
+ * So a headless run can click in a game's own menus. Steps on the port `key` hold a host keyboard key (`key.j`,
+ * names as in a `key:` binding) for their frames, as if pressed on the host: every binding that reads the key sees it.
  *
  * `@<path>` instead of steps follows a file: at each frame the steps
  * appended to it since the last frame are added, separated by commas or
@@ -35,6 +36,7 @@
 #include "core.h"
 
 #include <relift/mouse.h>
+#include <relift/input_names.h>
 #include <relift/ports.h>
 #include <relift/settings.h>
 #include <relift/warmup.h>
@@ -451,6 +453,39 @@ bool rl_ports_script_value(const char *port, const char *control, float *value)
     }
     pthread_mutex_unlock(&g_lock);
     return held;
+}
+
+/** @brief The USB HID usage of a `key.` step's control, -1 for a name no `key:` binding has. */
+static int key_usage(const char *control)
+{
+    static const struct {
+        const char *kind;
+        const char *name;
+        int value;
+    } table[] = {
+#define X(kind, name, value) { #kind, name, value },
+        RL_INPUT_NAMES(X)
+#undef X
+    };
+    for (size_t i = 0; i < sizeof table / sizeof table[0]; i++)
+        if (!strcmp(table[i].kind, "KEY") && !strcmp(table[i].name, control))
+            return table[i].value;
+    return -1;
+}
+
+void rl_ports_script_keys(uint64_t keys[4])
+{
+    pthread_mutex_lock(&g_lock);
+    for (uint32_t i = 0; i < g_nsteps; i++) {
+        const step *s = &g_steps[i];
+        if (s->key[0] || strcmp(s->port, "key") || g_frame < s->start || g_frame - s->start >= s->frames ||
+            s->value <= 0.5f)
+            continue;
+        int u = key_usage(s->control);
+        if (u >= 0 && u < 256)
+            keys[u / 64] |= UINT64_C(1) << (u % 64);
+    }
+    pthread_mutex_unlock(&g_lock);
 }
 
 bool rl_ports_script_in_use(void)
