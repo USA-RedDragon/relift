@@ -13,6 +13,7 @@
 #include "hostlib.h"
 
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -206,6 +207,22 @@ static bool make_instance(rlvk_dev *d)
     return true;
 }
 
+/** @brief The physical devices' names pick_device saw, for rl_vkdev_device_names. */
+#define NAMES_MAX 8
+static char g_names[NAMES_MAX][128];
+static uint32_t g_nnames;
+static pthread_mutex_t g_names_lock = PTHREAD_MUTEX_INITIALIZER;
+
+uint32_t rl_vkdev_device_names(char (*out)[128], uint32_t max)
+{
+    pthread_mutex_lock(&g_names_lock);
+    uint32_t n = g_nnames;
+    for (uint32_t i = 0; i < n && i < max; i++)
+        memcpy(out[i], g_names[i], sizeof g_names[i]);
+    pthread_mutex_unlock(&g_names_lock);
+    return n;
+}
+
 static bool pick_device(rlvk_dev *d)
 {
     rlvk_props_fn props = (rlvk_props_fn)d->gipa(d->instance, "vkGetPhysicalDeviceProperties");
@@ -232,6 +249,10 @@ static bool pick_device(rlvk_dev *d)
         rlvk_device_properties p = { 0 };
         if (props)
             props(devs[i], &p);
+        pthread_mutex_lock(&g_names_lock);
+        if (g_nnames < NAMES_MAX && p.deviceName[0])
+            snprintf(g_names[g_nnames++], sizeof g_names[0], "%s", p.deviceName);
+        pthread_mutex_unlock(&g_names_lock);
         if (want && *want && !strstr(p.deviceName, want))
             continue;
         for (uint32_t f = 0; f < nf; f++) {

@@ -10,6 +10,7 @@
 #include <relift/settings.h>
 
 #include "core.h"
+#include "vkdev.h"
 #include "warmup_int.h"
 
 #include <math.h>
@@ -183,8 +184,14 @@ static bool guest_in(const char *list)
     return false;
 }
 
+/** @brief The key of the graphics card setting, a row only where there are 2 or more devices to choose from. */
+#define CARD_KEY "vk.device"
+
 static bool shown_here(const rl_setting_def *d)
 {
+    char names[2][128];
+    if (d && !strcmp(d->key, CARD_KEY) && rl_vkdev_device_names(names, 2) < 2)
+        return false;
     return d && (!d->hosts || (d->hosts & g.host_bit)) && (!d->guests || !*d->guests || guest_in(d->guests));
 }
 
@@ -359,7 +366,17 @@ static void sentence(char *out, size_t n, const char *s)
 /** @brief The host's values for a string setting, with their words. */
 static uint32_t host_choices(const char *key, char (*v)[128], char (*l)[128], uint32_t max)
 {
-    return g.host && g.host->choices ? g.host->choices(key, v, l, max) : 0;
+    uint32_t n = g.host && g.host->choices ? g.host->choices(key, v, l, max) : 0;
+    if (n || strcmp(key, CARD_KEY) || max < 2)
+        return n;
+    /* the graphics cards: Automatic (the first that can present), then each device by name */
+    snprintf(v[0], 128, "%s", "");
+    snprintf(l[0], 128, "%s", "Automatic");
+    n = 1 + rl_vkdev_device_names(v + 1, max - 1);
+    n = n > max ? max : n;
+    for (uint32_t i = 1; i < n; i++)
+        snprintf(l[i], 128, "%s", v[i]);
+    return n;
 }
 
 /** @brief The key of the render resolution setting, whose choices are the running game's own sizes (rl_render_sizes). */
