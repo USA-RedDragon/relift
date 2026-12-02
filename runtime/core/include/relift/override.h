@@ -54,6 +54,13 @@ RL_RUNTIME_API float relift_input(const char *port, const char *control);
  */
 RL_RUNTIME_API bool relift_mouse_delta(float *x, float *y);
 /**
+ * @brief Gives motion from relift_mouse_delta back to the stick: x and y as
+ * returned, for a frame in which the program does not turn its camera (a
+ * menu, an aiming mode), so that `mouse:look_x` and `mouse:look_y` bindings
+ * still see it.
+ */
+RL_RUNTIME_API void relift_mouse_give_back(float x, float y);
+/**
  * @brief The family of controller whose buttons to show: 0 keyboard, 1 Xbox,
  * 2 PlayStation 4, 3 PlayStation 5, 4 Switch, 5 Steam (enum rl_input_family
  * of input.h). Follows `input.prompts`, else the gamepad in use.

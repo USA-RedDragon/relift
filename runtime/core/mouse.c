@@ -86,6 +86,8 @@ double rl_mouse_sensitivity(void)
     return s < 0.1 ? 0.1 : s > 5.0 ? 5.0 : s;
 }
 
+static void look_add(double ax, double ay);
+
 void rl_mouse_motion(int32_t dx, int32_t dy)
 {
     int mode = rl_mouse_mode();
@@ -98,16 +100,30 @@ void rl_mouse_motion(int32_t dx, int32_t dy)
     if (g.captured) {
         g.dx += dx;
         g.dy += dy;
-        if (mode == RL_MOUSE_MODE_STICK) {
-            g.lx += sx * dx * k;
-            g.ly += sy * dy * k;
-            double len = hypot(g.lx, g.ly);
-            if (len > 0 && len < LEAST_LENGTH) {
-                g.lx *= LEAST_LENGTH / len;
-                g.ly *= LEAST_LENGTH / len;
-            }
-        }
+        if (mode == RL_MOUSE_MODE_STICK)
+            look_add(sx * dx * k, sy * dy * k);
     }
+    pthread_mutex_unlock(&g.lock);
+}
+
+static void look_add(double ax, double ay)
+{
+    g.lx += ax;
+    g.ly += ay;
+    double len = hypot(g.lx, g.ly);
+    if (len > 0 && len < LEAST_LENGTH) {
+        g.lx *= LEAST_LENGTH / len;
+        g.ly *= LEAST_LENGTH / len;
+    }
+}
+
+void rl_mouse_give_back(float x, float y)
+{
+    if (rl_mouse_mode() == RL_MOUSE_MODE_OFF || (x == 0.0f && y == 0.0f))
+        return;
+    pthread_mutex_lock(&g.lock);
+    if (g.captured)
+        look_add(x * PER_COUNT, y * PER_COUNT);
     pthread_mutex_unlock(&g.lock);
 }
 
@@ -165,7 +181,7 @@ void rl_mouse_look(int64_t now_ns, float *x, float *y)
     *x = *y = 0;
     int mode = rl_mouse_mode();
     pthread_mutex_lock(&g.lock);
-    if (mode != RL_MOUSE_MODE_STICK || !g.captured) {
+    if (mode == RL_MOUSE_MODE_OFF || !g.captured) {
         g.lx = g.ly = 0;
         g.next_tick = 0;
         pthread_mutex_unlock(&g.lock);

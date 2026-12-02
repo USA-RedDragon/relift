@@ -215,7 +215,7 @@ keys). `input.mouse.mode` lets it turn a camera:
 
 | Setting | Values | Default |
 | --- | --- | --- |
-| `input.mouse.mode` | `off` (no mouse look), `stick` (the mouse feeds the look inputs below), `delta` (a program reads the motion itself, see Reading input) | `off` |
+| `input.mouse.mode` | `off` (no mouse look), `stick` (the mouse feeds the look inputs below), `delta` (a program reads the motion itself, see Reading input; the look inputs see only what it gives back) | `off` |
 | `input.mouse.sensitivity` | 0.1 to 5.0 in steps of 0.1 | 1.0 |
 | `input.mouse.invert_x` | `true`, `false`: moving right turns left | `false` |
 | `input.mouse.invert_y` | `true`, `false`: moving up looks down | `false` |
@@ -270,7 +270,9 @@ With `input.mouse.mode = delta`, `relift_mouse_delta(&x, &y)` returns the
 mouse's motion since the previous call, x right and y up, in counts times
 `input.mouse.sensitivity` with the inversion settings applied, and false (with
 zeroes) while no window holds the mouse. Calling it is what makes a click
-capture the mouse. `relift_input_family()` and `relift_input_family_serial()`
+capture the mouse. Motion a frame does not use (a menu, an aiming mode) goes
+back to the stick with `relift_mouse_give_back(x, y)`; the look inputs then
+see it as in `stick` mode. `relift_input_family()` and `relift_input_family_serial()`
 are described under Button prompts.
 
 ## Input script

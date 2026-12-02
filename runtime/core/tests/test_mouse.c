@@ -228,6 +228,27 @@ TEST(mouse_delta_mode_leaves_the_look_at_rest)
     CHECK(x == 0 && y == 0);
 }
 
+TEST(mouse_delta_a_program_may_give_motion_back_to_the_stick)
+{
+    setup("delta");
+    CHECK_EQ(rl_settings_set("input.mouse.sensitivity", "2.0"), RL_SETTING_OK);
+    rl_mouse_set_captured(true);
+    rl_mouse_motion(5, -5);
+    float x, y;
+    CHECK(relift_mouse_delta(&x, &y));
+    relift_mouse_give_back(x, y);
+    float lx, ly;
+    rl_mouse_look(0, &lx, &ly);
+    CHECK(near(lx, 0.3f));
+    CHECK(near(ly, 0.3f));
+    relift_mouse_give_back(0, 0);
+    setup("off");
+    rl_mouse_set_captured(true);
+    relift_mouse_give_back(5, 5);
+    rl_mouse_look(0, &lx, &ly);
+    CHECK(lx == 0 && ly == 0);
+}
+
 TEST(mouse_sensitivity_steps_stay_in_range)
 {
     setup("stick");
