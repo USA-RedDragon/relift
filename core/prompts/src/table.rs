@@ -41,13 +41,15 @@ pub struct SlotControl {
 }
 
 impl SlotControl {
-    /// The way the control moves something: a half of a control whose id ends in `_x` or `_y`.
+    /// The way the control moves something: a half of a control whose id ends in `_x` or `_y`, or a control whose id
+    /// ends in `up`, `down`, `left` or `right` (a d-pad's).
     pub fn way(&self) -> Option<Way> {
-        match (self.control.rsplit('_').next(), self.half) {
-            (Some("x"), 1) => Some(Way::Right),
-            (Some("x"), -1) => Some(Way::Left),
-            (Some("y"), 1) => Some(Way::Up),
-            (Some("y"), -1) => Some(Way::Down),
+        let last = self.control.rsplit('_').next();
+        match (last, self.half) {
+            (Some("x"), 1) | (Some("right"), 0) => Some(Way::Right),
+            (Some("x"), -1) | (Some("left"), 0) => Some(Way::Left),
+            (Some("y"), 1) | (Some("up"), 0) => Some(Way::Up),
+            (Some("y"), -1) | (Some("down"), 0) => Some(Way::Down),
             _ => None,
         }
     }

@@ -23,6 +23,9 @@ pub const DRAWN: [Family; 5] = [
 
 /// How much wider than the game's glyph a drawing may be.
 const WIDE: f32 = 1.6;
+/// The step game glyphs' boxes are rounded to, in font units per em of 1000, so codes of about the same size share
+/// one drawing per input.
+const QUANTUM: f32 = 150.0;
 
 fn input_of(h: &HostInput) -> Option<Input> {
     let n = host_names()
@@ -67,16 +70,21 @@ pub fn prompt_of(list: &[HostInput], keyboard: bool, half: i8) -> Option<Input> 
     }
 }
 
-/// Every single input a family's prompt can show.
-fn inputs_of(family: Family) -> Vec<Input> {
-    if family.is_pad() {
-        let mut v: Vec<Input> = (0..art::button::COUNT).map(Input::Button).collect();
+/// Every single input a family's prompt can show for one control: on a pad a button control's buttons, a stick
+/// half's axes and d-pad; on the keyboard every key and the mouse.
+fn inputs_of(family: Family, moves: bool) -> Vec<Input> {
+    if family.is_pad() && moves {
+        let mut v: Vec<Input> = (art::button::DPAD_UP..=art::button::DPAD_LEFT)
+            .map(Input::Button)
+            .collect();
         for a in 0..4 {
             for h in [-1, 0, 1] {
                 v.push(Input::Axis(a, h));
             }
         }
         v
+    } else if family.is_pad() {
+        (0..art::button::COUNT).map(Input::Button).collect()
     } else {
         let mut v: Vec<Input> = art::keys().into_iter().map(Input::Key).collect();
         v.extend((0..5).map(Input::Mouse));
@@ -149,17 +157,29 @@ pub fn build_font(
     let src = FontOutlines::read(source).map_err(Error::Font)?;
     let first = src.glyphs.len();
     let mut extra: Vec<NewGlyph> = Vec::new();
-    let mut pool: HashMap<(Family, Vec<(Input, Option<Way>)>, [i32; 5]), Option<u16>> =
+    let mut pool: HashMap<(Family, Vec<(Input, Option<Way>)>, [i32; 4]), Option<u16>> =
         HashMap::new();
     let mut plans: Vec<(u32, Vec<(u8, Vec<(u8, i8, u16)>, u16)>)> = Vec::new();
     for (&code, controls) in codes {
         let (_, outline, adv) = src.glyph_of(code).ok_or(Error::NoGlyph(code))?;
         let bounds = outline.bounds().ok_or(Error::NoGlyph(code))?;
+        let side = bounds.width().max(bounds.height());
+        let key = [
+            side,
+            (bounds.x0 + bounds.x1) / 2.0,
+            (bounds.y0 + bounds.y1) / 2.0,
+            *adv,
+        ]
+        .map(|v| (v / QUANTUM).round() as i32);
         let target = Target {
-            bounds,
-            advance: *adv,
+            bounds: Bounds {
+                x0: key[1] as f32 * QUANTUM - key[0] as f32 * QUANTUM / 2.0,
+                y0: key[2] as f32 * QUANTUM - key[0] as f32 * QUANTUM / 2.0,
+                x1: key[1] as f32 * QUANTUM + key[0] as f32 * QUANTUM / 2.0,
+                y1: key[2] as f32 * QUANTUM + key[0] as f32 * QUANTUM / 2.0,
+            },
+            advance: key[3] as f32 * QUANTUM,
         };
-        let key = [bounds.x0, bounds.y0, bounds.x1, bounds.y1, *adv].map(|v| v.round() as i32);
         let mut variants = Vec::new();
         for &family in families {
             let keyboard = !family.is_pad();
@@ -173,7 +193,11 @@ pub fn build_font(
                 })
                 .collect();
             if controls.len() == 1 {
-                tuples.extend(inputs_of(family).into_iter().map(|i| vec![i]));
+                tuples.extend(
+                    inputs_of(family, controls[0].way().is_some() && controls[0].half != 0)
+                        .into_iter()
+                        .map(|i| vec![i]),
+                );
             } else if let Some(d) = &default {
                 tuples.push(d.clone());
             }
