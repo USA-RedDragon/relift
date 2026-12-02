@@ -632,12 +632,21 @@ fn key_cluster(letters: &FontOutlines, keys: &[(u16, Option<Way>)]) -> Option<Ar
         Some(Way::Right) => (2.0, 0.0),
         None => (1.0, 0.0),
     };
+    let vertical = keys
+        .iter()
+        .any(|(_, w)| matches!(w, Some(Way::Up) | Some(Way::Down)));
     let mut o = Outline::new();
     let mut right = 0.0f32;
-    for &(k, way) in keys {
-        let (col, row) = slot(way);
-        let (cap, w) = keycap(letters, k, col * pitch, row * pitch + 15.0, h)?;
-        right = right.max(col * pitch + w);
+    let row_keys = !vertical || keys.iter().any(|(_, w)| w.is_none());
+    for (i, &(k, way)) in keys.iter().enumerate() {
+        let (col, row) = if row_keys { (i as f32, 0.5) } else { slot(way) };
+        let x = if row_keys {
+            right + if i > 0 { 30.0 } else { 0.0 }
+        } else {
+            col * pitch
+        };
+        let (cap, w) = keycap(letters, k, x, row * pitch + 15.0, h)?;
+        right = right.max(x + w);
         o.add(cap);
     }
     Some(Art {
