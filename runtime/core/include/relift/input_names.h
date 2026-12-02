@@ -4,7 +4,7 @@
  * that the runtime and the tool both read. X(kind, name, value): GAMEPAD is a
  * bit number of enum rl_input_button, AXIS an index into the four stick
  * axes (left x, left y, right x, right y), KEY a USB HID keyboard usage and
- * MOUSE a bit number of enum rl_input_pointer_button and TOUCH an index into
+ * MOUSE a bit number of enum rl_input_pointer_button, MOUSELOOK the index of a look axis of rl_input_pointer (x, y) and TOUCH an index into
  * rl_input_snapshot.touch_pad, the controls of the on-screen controller.
  */
 #ifndef RELIFT_INPUT_NAMES_H
@@ -114,6 +114,8 @@
     X(MOUSE, "middle", 2) \
     X(MOUSE, "back", 3) \
     X(MOUSE, "forward", 4) \
+    X(MOUSELOOK, "look_x", 0) \
+    X(MOUSELOOK, "look_y", 1) \
     X(TOUCH, "a", 0) \
     X(TOUCH, "b", 1) \
     X(TOUCH, "x", 2) \

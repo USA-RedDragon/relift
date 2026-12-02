@@ -25,8 +25,8 @@ static const rl_control_decl rl_switch_ports_0[] = {
     { "zr", 0, "gamepad:right_trigger,key:c" },
     { "plus", 0, "gamepad:start,key:enter" },
     { "rstick", 0, "gamepad:right_stick,key:right_shift" },
-    { "rstick_x", 2, "gamepad:right_x" },
-    { "rstick_y", 2, "gamepad:right_y" },
+    { "rstick_x", 2, "gamepad:right_x,mouse:look_x" },
+    { "rstick_y", 2, "gamepad:right_y,mouse:look_y" },
 };
 
 static const rl_control_decl rl_switch_ports_1[] = {

@@ -6,6 +6,7 @@
 #include <relift/ports.h>
 
 #include <relift/input_names.h>
+#include <relift/mouse.h>
 #include <relift/settings.h>
 #include <relift/touchpad.h>
 
@@ -16,7 +17,7 @@
 
 #define MAX_BINDINGS 8
 
-enum { DEV_PAD, DEV_AXIS, DEV_KEY, DEV_MOUSE, DEV_TOUCH };
+enum { DEV_PAD, DEV_AXIS, DEV_KEY, DEV_MOUSE, DEV_TOUCH, DEV_LOOK };
 enum { HALF_FULL, HALF_POS, HALF_NEG };
 
 typedef struct binding {
@@ -73,6 +74,11 @@ static bool lookup(const char *dev, size_t dlen, const char *name, size_t nlen, 
         bool match = strlen(table[i].name) == nlen && !strncmp(table[i].name, name, nlen);
         if (!match)
             continue;
+        if (!strcmp(want, "MOUSE") && !strcmp(table[i].kind, "MOUSELOOK")) {
+            out->dev = DEV_LOOK;
+            out->value = (uint16_t)table[i].value;
+            return true;
+        }
         if (!strcmp(table[i].kind, want)) {
             out->dev = !strcmp(want, "GAMEPAD") ? DEV_PAD
                        : !strcmp(want, "KEY")   ? DEV_KEY
@@ -446,6 +452,10 @@ static float one(const binding *b, int port_pad, const rl_input_snapshot *s)
         if (b->value < RL_INPUT_TOUCH_PAD)
             v = s->touch_pad[b->value];
         break;
+    case DEV_LOOK:
+        v = b->value == 0 ? s->pointer.look_x : s->pointer.look_y;
+        v = v > 1.0f ? 1.0f : v < -1.0f ? -1.0f : v;
+        break;
     default:
         if (s->pointer.buttons >> b->value & 1u)
             v = 1.0f;
@@ -471,6 +481,20 @@ static float strongest(const binding *b, uint8_t n, int pad, uint8_t kind, const
     else if (kind == RL_CONTROL_TRIGGER && best < 0.0f)
         best = 0.0f;
     return best;
+}
+
+bool rl_ports_look_bound(void)
+{
+    bool found = false;
+    pthread_mutex_lock(&g_lock);
+    for (uint32_t i = 0; i < g_nports && !found; i++)
+        for (uint32_t j = 0; j < g_ports[i].n && !found; j++) {
+            const control *c = &g_ports[i].c[j];
+            for (uint8_t k = 0; k < c->nb; k++)
+                found |= c->b[k].dev == DEV_LOOK;
+        }
+    pthread_mutex_unlock(&g_lock);
+    return found;
 }
 
 bool rl_ports_valid_binding(const char *text)
@@ -532,3 +556,9 @@ float relift_input(const char *port_id, const char *control_id)
 {
     return rl_ports_read(rl_ports_find(port_id, control_id));
 }
+
+bool relift_mouse_delta(float *x, float *y) { return rl_mouse_take_scaled(x, y); }
+
+unsigned relift_input_family(void) { return rl_input_family(); }
+
+uint32_t relift_input_family_serial(void) { return rl_input_family_serial(); }

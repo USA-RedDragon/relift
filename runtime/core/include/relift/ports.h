@@ -10,7 +10,8 @@
  * A bare `gamepad` means the pad of the control's port: port `pN` reads pad
  * N - 1 and every other port reads pad 0. A `+` or `-` suffix keeps the
  * positive or negative half of a range; a pressed button reads -1 with `-`.
- * `touch:<name>` is a control of the on-screen controller.
+ * `touch:<name>` is a control of the on-screen controller. `mouse:look_x` and
+ * `mouse:look_y` are the mouse's look deflection (mouse.h), -1 to 1 like a stick.
  *
  * Each control of port `p1` also reads the control of the same id on port
  * `touchpad` (RL_TOUCHPAD_PORT) when that port is declared: buttons are
@@ -84,6 +85,8 @@ RL_RUNTIME_API void rl_ports_bind_defaults(void);
  * the key is not a binding key or the value does not apply.
  */
 RL_RUNTIME_API bool rl_ports_apply_setting(const char *key, const char *value);
+/** @brief True when some control is bound to `mouse:look_x` or `mouse:look_y`. */
+RL_RUNTIME_API bool rl_ports_look_bound(void);
 /** @brief True when text is a valid binding list (empty is valid). */
 RL_RUNTIME_API bool rl_ports_valid_binding(const char *text);
 /** @brief Reads a binding list now: the strongest of its inputs. `pad` is the gamepad a bare `gamepad` means. */

@@ -3,6 +3,7 @@
  * @brief Host input snapshots: the source function and the published snapshot.
  */
 #include <relift/input.h>
+#include <relift/settings.h>
 #include <relift/touchpad.h>
 
 #include "core.h"
@@ -76,4 +77,54 @@ uint64_t rl_input_host_events(enum rl_input_host_kind kind)
     for (int i = 0; i < RL_INPUT_HOST_KINDS; i++)
         n += __atomic_load_n(&g_host[i], __ATOMIC_RELAXED);
     return n;
+}
+
+static const char *const g_family_names[RL_FAMILY_COUNT] = {"keyboard",     "xbox",  "playstation4",
+                                                            "playstation5", "switch", "steam"};
+
+static const char *const g_prompt_choices[] = {"auto",         "keyboard", "xbox",  "playstation4",
+                                               "playstation5", "switch",   "steam"};
+
+static const rl_setting_def g_input_defs[] = {
+    { .key = "input.prompts",
+      .type = RL_SETTING_ENUM,
+      .label = "Button prompts",
+      .description = "Which controller's buttons a game's prompts show: auto follows the gamepad in use (the keyboard's "
+                     "with none)",
+      .apply = RL_APPLY_LIVE,
+      .choices = g_prompt_choices,
+      .nchoices = 7 },
+};
+
+void rl_input_declare(void) { rl_settings_declare(g_input_defs, sizeof g_input_defs / sizeof g_input_defs[0]); }
+
+const char *rl_input_family_name(unsigned family) { return family < RL_FAMILY_COUNT ? g_family_names[family] : "unknown"; }
+
+static unsigned g_family_last = RL_FAMILY_COUNT;
+static uint32_t g_family_serial;
+
+unsigned rl_input_family(void)
+{
+    uint32_t forced = rl_setting_enum("input.prompts");
+    unsigned f = RL_FAMILY_KEYBOARD;
+    if (forced >= 1 && forced <= RL_FAMILY_COUNT) {
+        f = forced - 1;
+    } else {
+        rl_input_snapshot s;
+        rl_input_sample(&s);
+        for (int i = 0; i < RL_INPUT_PADS; i++)
+            if (s.pads[i].connected && s.pads[i].family > 0 && s.pads[i].family < RL_FAMILY_COUNT) {
+                f = s.pads[i].family;
+                break;
+            }
+    }
+    if (__atomic_exchange_n(&g_family_last, f, __ATOMIC_RELAXED) != f)
+        __atomic_add_fetch(&g_family_serial, 1, __ATOMIC_RELAXED);
+    return f;
+}
+
+uint32_t rl_input_family_serial(void)
+{
+    (void)rl_input_family();
+    return __atomic_load_n(&g_family_serial, __ATOMIC_RELAXED);
 }

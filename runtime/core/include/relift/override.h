@@ -45,6 +45,22 @@ RL_RUNTIME_API float relift_setting_binding_value(const char *key);
  * rl_ports_read.
  */
 RL_RUNTIME_API float relift_input(const char *port, const char *control);
+/**
+ * @brief The mouse's motion since the last call, for a program that turns a
+ * camera itself: x right and y up, scaled by `input.mouse.sensitivity` and
+ * the inversion settings (a count at sensitivity 1 is 1.0). Returns false
+ * with zeroes unless `input.mouse.mode` is `delta` and a window holds the
+ * mouse. Calling it is what makes a click capture the mouse.
+ */
+RL_RUNTIME_API bool relift_mouse_delta(float *x, float *y);
+/**
+ * @brief The family of controller whose buttons to show: 0 keyboard, 1 Xbox,
+ * 2 PlayStation 4, 3 PlayStation 5, 4 Switch, 5 Steam (enum rl_input_family
+ * of input.h). Follows `input.prompts`, else the gamepad in use.
+ */
+RL_RUNTIME_API unsigned relift_input_family(void);
+/** @brief A number that changes when relift_input_family does, so a program redraws its prompts only then. */
+RL_RUNTIME_API uint32_t relift_input_family_serial(void);
 
 #ifdef __cplusplus
 }

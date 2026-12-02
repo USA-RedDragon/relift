@@ -38,7 +38,7 @@ fn parse() -> Vec<HostName> {
             "GAMEPAD" => (Device::Gamepad, false),
             "AXIS" => (Device::Gamepad, true),
             "KEY" => (Device::Key, false),
-            "MOUSE" => (Device::Mouse, false),
+            "MOUSE" | "MOUSELOOK" => (Device::Mouse, false),
             "TOUCH" => (Device::Touch, false),
             _ => continue,
         };

@@ -1,0 +1,292 @@
+/**
+ * @file test_mouse.c
+ * @brief The mouse as a stick or a camera delta, and the controller family
+ * for button prompts.
+ */
+#include "runner.h"
+
+#include <relift/input.h>
+#include <relift/mouse.h>
+#include <relift/override.h>
+#include <relift/ports.h>
+#include <relift/settings.h>
+
+#include <math.h>
+#include <string.h>
+
+#define MS INT64_C(1000000)
+
+static const rl_control_decl look_controls[] = {
+    { "rx", RL_CONTROL_AXIS, "gamepad:right_x,mouse:look_x" },
+    { "ry", RL_CONTROL_AXIS, "gamepad:right_y,mouse:look_y" },
+};
+static const rl_port_decl look_ports[] = { { "p1", "Test pad", 2, look_controls } };
+
+static bool near(float a, float b) { return fabsf(a - b) < 0.01f; }
+
+static void setup(const char *mode)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_mouse_reset();
+    CHECK_EQ(rl_settings_set("input.mouse.mode", mode), RL_SETTING_OK);
+}
+
+TEST(mouse_the_modes_and_their_defaults)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_mouse_mode(), RL_MOUSE_MODE_OFF);
+    CHECK(rl_mouse_sensitivity() == 1.0);
+    CHECK_EQ(rl_settings_set("input.mouse.mode", "stick"), RL_SETTING_OK);
+    CHECK_EQ(rl_mouse_mode(), RL_MOUSE_MODE_STICK);
+    CHECK_EQ(rl_settings_set("input.mouse.mode", "delta"), RL_SETTING_OK);
+    CHECK_EQ(rl_mouse_mode(), RL_MOUSE_MODE_DELTA);
+    CHECK_EQ(rl_settings_set("input.mouse.sensitivity", "9"), RL_SETTING_INVALID);
+    CHECK_EQ(rl_settings_set("input.mouse.sensitivity", "2.5"), RL_SETTING_OK);
+    CHECK(rl_mouse_sensitivity() == 2.5);
+}
+
+TEST(mouse_off_ignores_motion)
+{
+    setup("off");
+    rl_mouse_set_captured(true);
+    rl_mouse_motion(100, 100);
+    float x, y;
+    rl_mouse_look(0, &x, &y);
+    CHECK(x == 0 && y == 0);
+    int32_t dx, dy;
+    CHECK(!rl_mouse_take(&dx, &dy));
+    CHECK(dx == 0 && dy == 0);
+}
+
+TEST(mouse_look_follows_motion_and_settles_when_it_stops)
+{
+    setup("stick");
+    rl_mouse_set_captured(true);
+    rl_mouse_motion(10, 0);
+    float x, y;
+    rl_mouse_look(0, &x, &y);
+    CHECK(near(x, 0.3f));
+    CHECK(near(y, 0.0f));
+    int64_t t = 10 * MS;
+    float prev = x;
+    int settled = 0;
+    for (int i = 0; i < 40 && !settled; i++, t += 10 * MS) {
+        rl_mouse_look(t, &x, &y);
+        CHECK(x <= prev + 1e-6f);
+        prev = x;
+        settled = x < 0.02f;
+    }
+    CHECK(settled);
+    CHECK(t <= 300 * MS);
+}
+
+TEST(mouse_look_lifts_a_small_motion_past_the_dead_zone_and_clamps_a_big_one)
+{
+    setup("stick");
+    rl_mouse_set_captured(true);
+    rl_mouse_motion(1, 0);
+    float x, y;
+    rl_mouse_look(0, &x, &y);
+    CHECK(near(x, 0.2f));
+    rl_mouse_reset();
+    rl_mouse_set_captured(true);
+    rl_mouse_motion(2000, -2000);
+    rl_mouse_look(0, &x, &y);
+    CHECK(near(x, 0.7071f));
+    CHECK(near(y, 0.7071f));
+}
+
+TEST(mouse_look_up_is_positive_and_inversion_flips_each_axis)
+{
+    setup("stick");
+    rl_mouse_set_captured(true);
+    rl_mouse_motion(0, -10);
+    float x, y;
+    rl_mouse_look(0, &x, &y);
+    CHECK(near(y, 0.3f));
+    CHECK_EQ(rl_settings_set("input.mouse.invert_y", "true"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("input.mouse.invert_x", "true"), RL_SETTING_OK);
+    rl_mouse_reset();
+    rl_mouse_set_captured(true);
+    rl_mouse_motion(10, -10);
+    rl_mouse_look(0, &x, &y);
+    CHECK(near(x, -0.3f));
+    CHECK(near(y, -0.3f));
+}
+
+TEST(mouse_look_scales_with_sensitivity)
+{
+    setup("stick");
+    CHECK_EQ(rl_settings_set("input.mouse.sensitivity", "2.0"), RL_SETTING_OK);
+    rl_mouse_set_captured(true);
+    rl_mouse_motion(10, 0);
+    float x, y;
+    rl_mouse_look(0, &x, &y);
+    CHECK(near(x, 0.6f));
+}
+
+TEST(mouse_look_is_zero_when_not_captured_or_released)
+{
+    setup("stick");
+    rl_mouse_motion(50, 50);
+    float x, y;
+    rl_mouse_look(0, &x, &y);
+    CHECK(x == 0 && y == 0);
+    rl_mouse_set_captured(true);
+    rl_mouse_motion(50, 0);
+    rl_mouse_set_captured(false);
+    rl_mouse_look(10 * MS, &x, &y);
+    CHECK(x == 0 && y == 0);
+}
+
+TEST(mouse_look_after_a_long_pause_starts_afresh)
+{
+    setup("stick");
+    rl_mouse_set_captured(true);
+    rl_mouse_motion(10, 0);
+    float x, y;
+    rl_mouse_look(0, &x, &y);
+    rl_mouse_look(5000 * MS, &x, &y);
+    CHECK(near(x, 0.24f));
+    rl_mouse_look(5010 * MS, &x, &y);
+    CHECK(x < 0.03f);
+}
+
+TEST(mouse_look_bindings_read_the_snapshot_and_merge_with_the_pad)
+{
+    setup("stick");
+    rl_ports_reset();
+    CHECK(rl_ports_declare(look_ports, 1));
+    CHECK(rl_ports_valid_binding("mouse:look_x,mouse:look_y-"));
+    CHECK(!rl_ports_valid_binding("mouse:look_z"));
+    CHECK(rl_ports_look_bound());
+    rl_control_ref rx = rl_ports_find("p1", "rx"), ry = rl_ports_find("p1", "ry");
+    rl_input_snapshot s;
+    memset(&s, 0, sizeof s);
+    s.pads[0].connected = true;
+    s.pointer.look_x = 0.5f;
+    s.pointer.look_y = -0.75f;
+    CHECK(near(rl_ports_eval(rx, &s), 0.5f));
+    CHECK(near(rl_ports_eval(ry, &s), -0.75f));
+    s.pads[0].rx = 32767;
+    CHECK(near(rl_ports_eval(rx, &s), 1.0f));
+    CHECK(rl_ports_bind("p1", "rx", "gamepad:right_x"));
+    CHECK(rl_ports_bind("p1", "ry", ""));
+    CHECK(!rl_ports_look_bound());
+}
+
+TEST(mouse_a_click_captures_only_when_something_reads_the_motion)
+{
+    setup("stick");
+    rl_ports_reset();
+    CHECK(!rl_mouse_wanted());
+    CHECK(rl_ports_declare(look_ports, 1));
+    CHECK(rl_mouse_wanted());
+    CHECK_EQ(rl_settings_set("input.mouse.capture", "false"), RL_SETTING_OK);
+    CHECK(!rl_mouse_wanted());
+    CHECK_EQ(rl_settings_set("input.mouse.capture", "true"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("input.mouse.mode", "off"), RL_SETTING_OK);
+    CHECK(!rl_mouse_wanted());
+}
+
+TEST(mouse_delta_is_taken_once_and_scaled)
+{
+    setup("delta");
+    rl_ports_reset();
+    float x, y;
+    CHECK(!relift_mouse_delta(&x, &y));
+    CHECK(rl_mouse_wanted());
+    rl_mouse_set_captured(true);
+    rl_mouse_motion(4, 6);
+    rl_mouse_motion(1, -2);
+    int32_t dx, dy;
+    CHECK(rl_mouse_take(&dx, &dy));
+    CHECK_EQ(dx, 5);
+    CHECK_EQ(dy, 4);
+    CHECK(rl_mouse_take(&dx, &dy));
+    CHECK(dx == 0 && dy == 0);
+    CHECK_EQ(rl_settings_set("input.mouse.sensitivity", "2.0"), RL_SETTING_OK);
+    rl_mouse_motion(3, 5);
+    CHECK(relift_mouse_delta(&x, &y));
+    CHECK(near(x, 6.0f));
+    CHECK(near(y, -10.0f));
+    CHECK_EQ(rl_settings_set("input.mouse.invert_y", "true"), RL_SETTING_OK);
+    rl_mouse_motion(0, 5);
+    CHECK(relift_mouse_delta(&x, &y));
+    CHECK(near(y, 10.0f));
+}
+
+TEST(mouse_delta_mode_leaves_the_look_at_rest)
+{
+    setup("delta");
+    rl_mouse_set_captured(true);
+    rl_mouse_motion(50, 50);
+    float x, y;
+    rl_mouse_look(0, &x, &y);
+    CHECK(x == 0 && y == 0);
+}
+
+TEST(mouse_sensitivity_steps_stay_in_range)
+{
+    setup("stick");
+    rl_mouse_sensitivity_step(1);
+    CHECK(near((float)rl_mouse_sensitivity(), 1.3f));
+    rl_mouse_sensitivity_step(-1);
+    rl_mouse_sensitivity_step(-1);
+    CHECK(near((float)rl_mouse_sensitivity(), 0.8f));
+    for (int i = 0; i < 40; i++)
+        rl_mouse_sensitivity_step(-1);
+    CHECK(near((float)rl_mouse_sensitivity(), 0.1f));
+    for (int i = 0; i < 60; i++)
+        rl_mouse_sensitivity_step(1);
+    CHECK(near((float)rl_mouse_sensitivity(), 5.0f));
+}
+
+static void pad_source(void *user, rl_input_snapshot *out)
+{
+    const unsigned *families = user;
+    for (int i = 0; i < 3; i++) {
+        out->pads[i].connected = true;
+        out->pads[i].family = (uint8_t)families[i];
+    }
+}
+
+TEST(input_family_follows_the_first_pad_with_a_family)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_input_family(), RL_FAMILY_KEYBOARD);
+    unsigned fam[3] = { 0, RL_FAMILY_PLAYSTATION5, RL_FAMILY_SWITCH };
+    rl_input_set_source(pad_source, fam);
+    CHECK_EQ(rl_input_family(), RL_FAMILY_PLAYSTATION5);
+    CHECK_EQ(relift_input_family(), RL_FAMILY_PLAYSTATION5);
+    fam[1] = 0;
+    CHECK_EQ(rl_input_family(), RL_FAMILY_SWITCH);
+    fam[2] = 0;
+    CHECK_EQ(rl_input_family(), RL_FAMILY_KEYBOARD);
+    rl_input_set_source(NULL, NULL);
+}
+
+TEST(input_family_setting_overrides_the_pad_and_the_serial_counts_changes)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    unsigned fam[3] = { RL_FAMILY_XBOX, 0, 0 };
+    rl_input_set_source(pad_source, fam);
+    uint32_t s0 = rl_input_family_serial();
+    CHECK_EQ(rl_input_family_serial(), s0);
+    CHECK_EQ(rl_settings_set("input.prompts", "playstation4"), RL_SETTING_OK);
+    CHECK_EQ(rl_input_family(), RL_FAMILY_PLAYSTATION4);
+    uint32_t s1 = rl_input_family_serial();
+    CHECK(s1 != s0);
+    CHECK_EQ(relift_input_family_serial(), s1);
+    CHECK_EQ(rl_settings_set("input.prompts", "keyboard"), RL_SETTING_OK);
+    CHECK_EQ(rl_input_family(), RL_FAMILY_KEYBOARD);
+    CHECK_EQ(rl_settings_set("input.prompts", "auto"), RL_SETTING_OK);
+    CHECK_EQ(rl_input_family(), RL_FAMILY_XBOX);
+    CHECK(!strcmp(rl_input_family_name(RL_FAMILY_STEAM), "steam"));
+    CHECK(!strcmp(rl_input_family_name(99), "unknown"));
+    rl_input_set_source(NULL, NULL);
+}
