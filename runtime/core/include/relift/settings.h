@@ -39,12 +39,19 @@ typedef enum rl_setting_type {
     RL_SETTING_BINDING = 5
 } rl_setting_type;
 
-/** @brief When a change takes effect. Only RL_APPLY_START exists so far. */
+/** @brief When a change takes effect. */
 typedef enum rl_setting_apply {
     /** @brief Read once at start. */
     RL_APPLY_START = 0,
     /** @brief Read while running. */
-    RL_APPLY_LIVE = 1
+    RL_APPLY_LIVE = 1,
+    /**
+     * @brief Read while running, a change taking effect at a frame boundary: once the guest presented its first
+     * frame, a value set (by a settings screen, a launcher, an input script) is held and published at the next
+     * rl_settings_frame, so code reading it sees one value for a whole frame. A game's `apply = "live"` settings and
+     * live bundled mods are of this kind.
+     */
+    RL_APPLY_FRAME = 2
 } rl_setting_apply;
 
 /** @brief The declaration of one setting. Every pointer must outlive the run. */
@@ -123,6 +130,13 @@ RL_RUNTIME_API void rl_settings_declare_runtime(void);
  * the key's type warns and is ignored, as is any default of a key binding. Returns the number held.
  */
 RL_RUNTIME_API int rl_settings_game_defaults(const char *const *pairs, size_t n);
+
+/**
+ * @brief The frame boundary: publishes every RL_APPLY_FRAME value set since the last call, and from now on holds such
+ * values until the next call. The core calls it when the guest presents a frame (rl_frame_presented), on the guest
+ * thread that presents. Returns the number of values published.
+ */
+RL_RUNTIME_API uint32_t rl_settings_frame(void);
 
 /** @brief Sets key from text, as a --relift-set would. Warns on failure. */
 RL_RUNTIME_API rl_setting_status rl_settings_set(const char *key, const char *value);

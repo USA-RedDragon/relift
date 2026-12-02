@@ -44,6 +44,10 @@ typedef struct slot {
     uint64_t cell;
     /** @brief The game's default (rl_settings_game_defaults), which replaces the declared one when set. */
     value gdef;
+    /** @brief An RL_APPLY_FRAME value set since the last frame boundary, published by rl_settings_frame. */
+    value pending;
+    /** @brief Whether pending holds a value to publish (an unset one returns the key to its default). */
+    bool has_pending;
 } slot;
 
 /** @brief Most game defaults a run can hold. */
@@ -444,6 +448,8 @@ static char *g_mods[RL_SETTINGS_MODS_MAX];
 static size_t g_nmods;
 static game_default g_gdefs[GAME_DEFAULTS_MAX];
 static size_t g_ngdefs;
+/** @brief Whether the guest presented a frame since the reset: RL_APPLY_FRAME values are held from then on. */
+static bool g_frames;
 static slot g_slots[RL_SETTINGS_MAX];
 static size_t g_nslots;
 static char *g_app;
@@ -664,6 +670,43 @@ static bool parse_value(const rl_setting_def *d, const char *t, value *out, char
     return true;
 }
 
+/**
+ * @brief Takes v as s's value (v.set false: back to the default), or holds it for the next frame boundary when s is
+ * RL_APPLY_FRAME and frames run. Lock held.
+ */
+static void take_value(slot *s, value v)
+{
+    if (s->def->apply == RL_APPLY_FRAME && g_frames) {
+        value_free(&s->pending);
+        s->pending = v;
+        s->has_pending = true;
+        return;
+    }
+    value_free(&s->val);
+    s->val = v;
+    cell_sync(s);
+}
+
+uint32_t rl_settings_frame(void)
+{
+    uint32_t n = 0;
+    pthread_mutex_lock(&g_lock);
+    g_frames = true;
+    for (size_t i = 0; i < g_nslots; i++) {
+        slot *s = &g_slots[i];
+        if (!s->has_pending)
+            continue;
+        value_free(&s->val);
+        s->val = s->pending;
+        memset(&s->pending, 0, sizeof s->pending);
+        s->has_pending = false;
+        cell_sync(s);
+        n++;
+    }
+    pthread_mutex_unlock(&g_lock);
+    return n;
+}
+
 rl_setting_status rl_settings_set(const char *key, const char *val)
 {
     char err[256];
@@ -680,9 +723,7 @@ rl_setting_status rl_settings_set(const char *key, const char *val)
         rl_log(RL_LOG_WARN, "settings", "%s: %s; ignored", key, err);
         return RL_SETTING_INVALID;
     }
-    value_free(&s->val);
-    s->val = v;
-    cell_sync(s);
+    take_value(s, v);
     const bool port_binding = s->def->type == RL_SETTING_BINDING && !strncmp(key, "bind.", 5);
     pthread_mutex_unlock(&g_lock);
     if (port_binding)
@@ -1262,9 +1303,7 @@ bool rl_settings_save(const char *key, const char *val)
         return false;
     }
     char *raw = val ? json_value(s->def, &v) : NULL;
-    value_free(&s->val);
-    s->val = v;
-    cell_sync(s);
+    take_value(s, v);
     const bool port_binding = s->def->type == RL_SETTING_BINDING && !strncmp(key, "bind.", 5);
     const char *def_str = s->def->def_str;
     pthread_mutex_unlock(&g_lock);
@@ -1441,6 +1480,7 @@ void rl_settings_reset(void)
         value_free(&g_slots[i].val);
         value_free(&g_slots[i].envval);
         value_free(&g_slots[i].gdef);
+        value_free(&g_slots[i].pending);
         free(g_slots[i].env_text);
     }
     for (size_t i = 0; i < g_ngdefs; i++) {
@@ -1448,6 +1488,7 @@ void rl_settings_reset(void)
         free(g_gdefs[i].val);
     }
     g_ngdefs = 0;
+    g_frames = false;
     for (size_t i = 0; i < g_nmods; i++)
         free(g_mods[i]);
     g_nmods = 0;
@@ -1701,7 +1742,7 @@ size_t rl_settings_schema_json(char *buf, size_t size)
         put_fmt(&k, ",\"type\":\"%s\"", types[d->type]);
         put_field(&k, "label", d->label);
         put_field(&k, "description", d->description);
-        put_fmt(&k, ",\"apply\":\"%s\"", d->apply == RL_APPLY_LIVE ? "live" : "start");
+        put_fmt(&k, ",\"apply\":\"%s\"", d->apply == RL_APPLY_START ? "start" : "live");
         const value *g = g_slots[i].gdef.set ? &g_slots[i].gdef : NULL;
         const int64_t def_int = g ? g->i : d->def_int;
         switch (d->type) {

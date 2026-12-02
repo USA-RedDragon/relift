@@ -32,6 +32,8 @@ static uint32_t bits_of(float f)
 
 void rl_frame_presented(void)
 {
+    rl_settings_frame();
+    rl_mods_frame();
     uint64_t now = rl_guest_clock_ns();
     uint64_t prev = __atomic_exchange_n(&g_last_ns, now, __ATOMIC_ACQ_REL);
     __atomic_fetch_add(&g_frames, 1, __ATOMIC_RELAXED);

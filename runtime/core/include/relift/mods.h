@@ -1,7 +1,8 @@
 /**
  * @file mods.h
  * @brief Bundled code mods: mods the game repo declares, built into the
- * binary and switched on or off at start.
+ * binary and switched on or off at start, live ones also while the game runs
+ * (rl_mods_frame).
  *
  * relift lifts every function a bundled mod patches once per combination of
  * the mods that patch it (the original is combination 0), and routes every
@@ -42,6 +43,8 @@ typedef struct rl_mod {
     uint32_t data_count;
     /** @brief What it writes, in patch order. */
     const rl_mod_data *data;
+    /** @brief Nonzero: switched on and off while the game runs (`apply = "live"`), at frame boundaries. */
+    uint32_t live;
 } rl_mod;
 
 /**
@@ -93,5 +96,28 @@ typedef void rl_mod_write_fn(void *user, uint64_t addr, const uint8_t *bytes, ui
 
 /** @brief Calls write for every rl_mod_data of the mods on, in mod order. */
 RL_RUNTIME_API void rl_mods_each_data(const rl_mods *m, const bool *on, rl_mod_write_fn *write, void *user);
+
+/** @brief Reads size bytes of guest memory at addr into bytes (the guest layer's, for rl_mods_attach). */
+typedef void rl_mod_read_fn(void *user, uint64_t addr, uint8_t *bytes, uint32_t size);
+
+/**
+ * @brief Chooses the mods at start as rl_mods_choose does, keeps the guest bytes every mod's data covers (read before
+ * any is written), writes the data of the mods on, and keeps m for rl_mods_frame, which switches the live mods
+ * (rl_mod.live) while the game runs. Returns as rl_mods_choose.
+ */
+RL_RUNTIME_API int rl_mods_attach(const rl_mods *m, rl_mod_read_fn *read, rl_mod_write_fn *write, void *user);
+
+/**
+ * @brief The frame boundary of the live mods, after rl_settings_frame: each live mod whose setting changed is switched
+ * on or off. Every slot its functions go through is pointed at the variant for the new set (a call already running
+ * finishes in the variant it entered), the data of mods turned off is returned to the game's bytes and the data of the
+ * mods on is written again in mod order, and rl_mod_on and the mod's pad filters follow. A mod turned on beside one
+ * it is exclusive with stays off and its setting is set back to off, with a warning. Called by the core when the guest
+ * presents a frame; does nothing before rl_mods_attach. Returns the number of mods switched.
+ */
+RL_RUNTIME_API uint32_t rl_mods_frame(void);
+
+/** @brief Forgets the mods of rl_mods_attach and turns every mod off (tests). */
+RL_RUNTIME_API void rl_mods_reset(void);
 
 #endif

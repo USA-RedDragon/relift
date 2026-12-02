@@ -471,6 +471,44 @@ TEST(enum_choices_are_found_by_name)
     rl_settings_reset();
 }
 
+TEST(frame_settings_are_held_until_the_frame_boundary)
+{
+    static const rl_setting_def defs[] = {
+        { .key = "live", .type = RL_SETTING_INT, .apply = RL_APPLY_FRAME, .min_int = 0, .max_int = 9, .def_int = 1 },
+        { .key = "now", .type = RL_SETTING_INT, .apply = RL_APPLY_LIVE, .min_int = 0, .max_int = 9 },
+    };
+    rl_settings_reset();
+    CHECK_EQ(rl_settings_declare(defs, 2), 2);
+    const uint64_t *cell = rl_setting_cell("live", RL_SETTING_INT);
+    CHECK_EQ(rl_settings_set("live", "2"), RL_SETTING_OK);
+    CHECK_EQ(rl_setting_int("live"), 2);
+    CHECK_EQ(rl_settings_frame(), 0u);
+    CHECK_EQ(rl_settings_set("live", "3"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("live", "4"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("now", "5"), RL_SETTING_OK);
+    CHECK_EQ(rl_setting_int("live"), 2);
+    CHECK_EQ(*cell, 2u);
+    CHECK_EQ(rl_setting_int("now"), 5);
+    CHECK_EQ(rl_settings_set("live", "12"), RL_SETTING_INVALID);
+    CHECK_EQ(rl_settings_frame(), 1u);
+    CHECK_EQ(rl_setting_int("live"), 4);
+    CHECK_EQ(*cell, 4u);
+    CHECK_EQ(rl_settings_frame(), 0u);
+    char *path = write_tmp("{}");
+    CHECK(path != NULL);
+    char *argv[] = { "x", "--relift-settings", path, NULL };
+    rl_settings_args(3, argv);
+    CHECK(rl_settings_save("live", NULL));
+    CHECK_EQ(rl_setting_int("live"), 4);
+    CHECK_EQ(rl_settings_frame(), 1u);
+    CHECK_EQ(rl_setting_int("live"), 1);
+    unlink(path);
+    char buf[2048];
+    rl_settings_schema_json(buf, sizeof buf);
+    CHECK(strstr(buf, "\"key\":\"live\"") && strstr(buf, "\"apply\":\"live\""));
+    rl_settings_reset();
+}
+
 TEST(settings_save_creates_the_user_file)
 {
     fresh();

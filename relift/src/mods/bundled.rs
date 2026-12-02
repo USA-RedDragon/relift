@@ -1,5 +1,6 @@
 //! Bundled mods: code mods the game repo declares in `relift.toml`, built
-//! into the binary and switched on or off at start.
+//! into the binary and switched on or off at start, or with `apply =
+//! "live"` also while the game runs, at frame boundaries.
 //!
 //! ```toml
 //! [[mods.bundled]]
@@ -11,6 +12,7 @@
 //! source = "mods/fast_text.c"  # C hooks (relift/mod.h); patch, source or both
 //! exclusive = ["slow_text"]    # never on together
 //! after = ["base_fix"]         # applied after base_fix when both are on
+//! apply = "live"               # switched while the game runs (default "start")
 //! ```
 //!
 //! A function holding a hook of a mod's source counts as patched by it.
@@ -50,6 +52,9 @@ pub struct Bundled {
     pub patches: Vec<ExefsPatch>,
     /// Its C hooks.
     pub source: Option<ModSource>,
+    /// Whether the player switches it while the game runs (`apply =
+    /// "live"`), at frame boundaries; else at start only.
+    pub live: bool,
     /// SHA-256 of its files.
     pub hash: String,
 }
@@ -176,6 +181,13 @@ pub fn read(game: &toml::Table, dir: &Path, title_id: &str) -> Result<Vec<Bundle
             )
             .into());
         }
+        let live = match t.get("apply").map(|v| v.as_str()) {
+            None | Some(Some("start")) => false,
+            Some(Some("live")) => true,
+            _ => {
+                return Err(format!("mods.bundled {name}: apply is \"start\" or \"live\"").into());
+            }
+        };
         let after = strings(t, "after", &name)?;
         for a in &after {
             if !out.iter().any(|b| &b.name == a) {
@@ -197,6 +209,7 @@ pub fn read(game: &toml::Table, dir: &Path, title_id: &str) -> Result<Vec<Bundle
             patches: m.patches,
             source,
             hash,
+            live,
             name,
         });
     }
@@ -533,9 +546,10 @@ pub fn mods_c(
     for (m, b) in list.iter().enumerate() {
         let _ = writeln!(
             t,
-            "    {{ {:?}, {}u, data{m} }},",
+            "    {{ {:?}, {}u, data{m}, {}u }},",
             b.key(),
-            data.get(m).map_or(0, Vec::len)
+            data.get(m).map_or(0, Vec::len),
+            u8::from(b.live)
         );
     }
     t.push_str("};\nstatic const rl_mod_fn fns[] = {\n");
@@ -580,6 +594,7 @@ mod tests {
             patches: Vec::new(),
             source: None,
             hash: String::new(),
+            live: false,
         }
     }
 
@@ -643,12 +658,25 @@ mod tests {
         let s = list[0].source.as_ref().expect("source");
         assert_eq!(s.scanned.hooks[0].offset, 0x10);
         assert!(list[0].patches.is_empty() && !list[0].hash.is_empty());
+        assert!(!list[0].live);
+        let live =
+            read_toml("[[mods.bundled]]\nname = \"a\"\nsource = \"mods/a.c\"\napply = \"live\"\n")
+                .expect("live");
+        assert!(live[0].live);
+        let e =
+            read_toml("[[mods.bundled]]\nname = \"a\"\nsource = \"mods/a.c\"\napply = \"now\"\n")
+                .expect_err("refused");
+        assert!(
+            e.to_string().contains("apply is \"start\" or \"live\""),
+            "{e}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn mods_c_lists_slots_variants_and_data() {
-        let list = [b("a", &["b"], &[]), b("b", &[], &[])];
+        let mut list = [b("a", &["b"], &[]), b("b", &[], &[])];
+        list[1].live = true;
         let c = mods_c(
             &["relift/arm64/abi.h"],
             &list,
@@ -672,7 +700,8 @@ mod tests {
         );
         assert!(c.contains("variants0[] = { f_m0,f_m1,f_m2,0, }"), "{c}");
         assert!(c.contains("{ UINT64_C(0x80000010), 2u, bytes0_0 },"), "{c}");
-        assert!(c.contains("{ \"mod.a\", 1u, data0 },"), "{c}");
+        assert!(c.contains("{ \"mod.a\", 1u, data0, 0u },"), "{c}");
+        assert!(c.contains("{ \"mod.b\", 0u, data1, 1u },"), "{c}");
         assert!(c.contains("= { 2u, list, 1u, fns, 1u, exclusive };"), "{c}");
     }
 

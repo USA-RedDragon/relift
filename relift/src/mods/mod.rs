@@ -226,7 +226,11 @@ pub fn info_section(
             key: b.key(),
             label: b.label.clone(),
             description: b.description.clone(),
-            apply: relift_info::Apply::Start,
+            apply: if b.live {
+                relift_info::Apply::Live
+            } else {
+                relift_info::Apply::Start
+            },
             default: serde_json::Value::Bool(b.default),
             kind: relift_info::SettingKind::Bool,
         })
