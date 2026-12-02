@@ -628,7 +628,16 @@ TEST(nvn_indirect_mesh_draws_stop_when_their_records_or_count_leave_the_pool)
     r.st = &st;
     rl_st32(t_mem(), storage + 0x40, 0);
     nvn_cmd e = { .op = NVN_CMD_MULTI_DRAW_MESH_TASKS_INDIRECT_COUNT, .x = { 0, gpu + 0x100, gpu + 0x40, 4, 16 } };
+    /* No mesh program is bound: the device path leaves the draw to the CPU path, which draws nothing for count 0. */
+    uint64_t was[NVN_MESH_IND_KINDS], now[NVN_MESH_IND_KINDS];
+    nvn_draw_mesh_ind_counts(was);
     CHECK_EQ(nvn_draw_cmd(&r, &e), RL_OK);
+    nvn_draw_mesh_ind_counts(now);
+    uint64_t cpu = 0;
+    for (int i = 1; i < NVN_MESH_IND_KINDS; i++)
+        cpu += now[i] - was[i];
+    CHECK_EQ(now[0], was[0]);
+    CHECK_EQ(cpu, 1);
     e.x[2] = gpu + 0x40000;
     CHECK_EQ(nvn_draw_cmd(&r, &e), RL_PENDING);
     nvn_cmd m = { .op = NVN_CMD_MULTI_DRAW_MESH_TASKS_INDIRECT, .x = { 0, gpu + 0x3fff0, 4, 16 } };

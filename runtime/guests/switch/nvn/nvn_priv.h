@@ -602,6 +602,18 @@ void nvn_draw_texrep_report(double frames);
 void nvn_draw_reach_report(double frames);
 /** @brief Mesh passes whose guest stores were bounded by their storage slots, not made write-anywhere, since the start. */
 uint64_t nvn_draw_mesh_ranged(void);
+/** @brief Kinds of nvn_draw_mesh_ind_counts. */
+#define NVN_MESH_IND_KINDS 11
+/**
+ * @brief Indirect mesh draws since the start: [0] drawn on the device, then those the CPU drew record by record
+ * after waiting for the device, by why: [1] RELIFT_NVN_MESH_GPU_INDIRECT=0, [2] the host lacks the commands,
+ * buffer device addresses or multiDrawIndirect, [3] a count without drawIndirectCount, [4] too many records or an
+ * odd stride, [5] records or count not in one pool, [6] trace, [7] compute back end, [8] a table without the
+ * first-task array, [9] no device buffer, [10] a state the draw stops on (the CPU path stops if a record draws).
+ */
+void nvn_draw_mesh_ind_counts(uint64_t out[NVN_MESH_IND_KINDS]);
+/** @brief Logs nvn_draw_mesh_ind_counts per present since the last report, when there were any. */
+void nvn_draw_mesh_ind_report(double frames);
 /** @brief Whether conditional render takes the values of pending reports known now without waiting (RELIFT_NVN_COND_KNOWN, default on). */
 bool nvn_draw_cond_known_on(void);
 /** @brief Depth images whose texels moved on the GPU through their color twin since the start, uploads and write-backs. */
@@ -900,10 +912,12 @@ typedef struct nvn_iface_rec {
  * @brief What relift build's translation of a task or mesh program says of its pipeline: the stage (6 or 7), whether
  * the native back end (VK_EXT_mesh_shader) draws it, else the compute back end does, whether that draw is indexed,
  * the guest workgroups its compute workgroups run, the output limits and topology (1 points, 2 lines, 3 triangles),
- * the stage buffer, mesh record and index words, and the task and mesh workgroup sizes.
+ * the stage buffer, mesh record and index words, and the task and mesh workgroup sizes. first_tasks: a native
+ * program whose first task is c[0]'s plus, when the push constants' first-task address is not 0, the u32 there
+ * at 4 * DrawIndex (the translator's Interface::first_task_array), which an indirect draw on the device needs.
  */
 typedef struct nvn_mesh_info {
-    bool present, native, indexed;
+    bool present, native, indexed, first_tasks;
     uint32_t stage, slots, topology, max_vertices, max_primitives, payload_words, record_words, index_words;
     uint32_t task_lanes, mesh_lanes;
 } nvn_mesh_info;

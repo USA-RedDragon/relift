@@ -719,6 +719,9 @@ TEST(nvn_a_mesh_pipeline_reads_back_from_its_interface_records)
     CHECK(m.slots == 2 && m.topology == 3);
     CHECK(m.max_vertices == 64 && m.max_primitives == 126 && m.payload_words == 36);
     CHECK(m.record_words == 500 && m.index_words == 378 && m.task_lanes == 32 && m.mesh_lanes == 32);
+    CHECK(!m.first_tasks);
+    recs[1].bank |= 1u << 10;
+    CHECK(nvn_mesh_info_of(recs, 4, &m) && m.first_tasks && m.native && m.indexed && m.stage == 7);
     CHECK(!nvn_mesh_info_of(recs, 1, &m));
 }
 
