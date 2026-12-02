@@ -1555,6 +1555,17 @@ name = "relift-progress"
 version = "0.1.0"
 
 [[package]]
+name = "relift-prompts"
+version = "0.1.0"
+dependencies = [
+ "read-fonts",
+ "relift-input",
+ "skrifa",
+ "toml",
+ "write-fonts",
+]
+
+[[package]]
 name = "relift-sail"
 version = "0.1.0"
 
