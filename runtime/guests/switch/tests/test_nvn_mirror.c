@@ -5044,6 +5044,7 @@ TEST(nvn_indirect_mesh_records_are_read_from_a_pool_before_and_after_its_move)
     void *before, *after;
     uint64_t off;
     CHECK(nvn_guest_buffer(a, 4, &before, &off));
+    CHECK(!nvn_mirror_buffer(before));
     nvn_pool_stored(gpu);
     CHECK(nvn_pool_migrations_due());
     nvn_lock();
@@ -5051,8 +5052,8 @@ TEST(nvn_indirect_mesh_records_are_read_from_a_pool_before_and_after_its_move)
     nvn_unlock();
     CHECK(moved);
     CHECK(nvn_guest_buffer(a, 4, &after, &off));
+    /* (the driver may give the mirror's buffer the freed import's handle) */
     CHECK(nvn_mirror_buffer(after));
-    CHECK(after != before);
     /* a CPU write after the move */
     rl_st32(m, a + 16, 7);
     rl_st32(m, a + 20, 700);
