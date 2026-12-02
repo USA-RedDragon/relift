@@ -74,6 +74,8 @@ RL_RUNTIME_API uint32_t rl_ports_count(void);
 RL_RUNTIME_API const char *rl_ports_id(uint32_t index);
 /** @brief Number of controls of a port, 0 when it does not exist. */
 RL_RUNTIME_API uint32_t rl_ports_control_count(const char *port);
+/** @brief Id of control index (declaration order) of a port, or NULL past the end. Its reference is (port index << 16) | index. */
+RL_RUNTIME_API const char *rl_ports_control_id(const char *port, uint32_t index);
 /** @brief Finds a control. */
 RL_RUNTIME_API rl_control_ref rl_ports_find(const char *port, const char *control);
 /** @brief Replaces a control's bindings from text; false when it does not parse or the control is absent. */
@@ -162,5 +164,9 @@ RL_RUNTIME_API bool rl_ports_script_value(const char *port, const char *control,
 RL_RUNTIME_API void rl_ports_script_keys(uint64_t keys[4]);
 /** @brief Drops the input script and the frame count (tests). */
 RL_RUNTIME_API void rl_ports_script_reset(void);
+/** @brief The input recording's frame (debug.input_record): rl_ports_script_frame calls it after the script's steps. */
+RL_RUNTIME_API void rl_input_record_frame(uint64_t frame);
+/** @brief Ends the input recording: writes the controls still held and closes the file (also at exit). */
+RL_RUNTIME_API void rl_input_record_stop(void);
 
 #endif

@@ -352,6 +352,23 @@ bindings, so a run with no window can test them.
 RELIFT_INPUT_SCRIPT='5000:mouse.x=0.3,5000:mouse.y=0.6,5010:mouse.left,5100:mouse.wheel=-1' ./my-program
 ```
 
+### Record input and play it back
+
+`debug.input_record=<file>` (`RELIFT_INPUT_RECORD`) records what every port
+control read each guest frame, from the first frame the input script counts,
+as an input script: a control away from rest becomes a step
+`<frame>+<frames>:<port>.<control>=<value>` (axes to 3 decimals), written when
+it changes. `RELIFT_INPUT_SCRIPT=@<file>` plays the recording back, frame for
+frame, and a recording can be edited as any script. A followed file is read
+only 600 frames ahead, so an hour-long recording plays in bounded memory.
+
+A program adds notes to the recording with `relift_record_note(tag, fmt, ...)`:
+lines `#<frame> <tag> <text>`, the state a replay must reach at that frame (a
+game's player position, its camera). While a recording plays,
+`relift_record_expected(tag, ...)` hands back the newest note of the tag that
+the replay has reached, once, so a mod can compare the game with the recording
+and correct a replay that drifted. Other lines starting with `#` are comments.
+
 `rl_ports_set_script` sets a script from code (tests).
 
 `RELIFT_INPUT_SCRIPT=@<path>` follows a file instead: at each guest frame the

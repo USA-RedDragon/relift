@@ -395,6 +395,15 @@ uint32_t rl_ports_control_count(const char *port_id)
     return n;
 }
 
+const char *rl_ports_control_id(const char *port_id, uint32_t index)
+{
+    pthread_mutex_lock(&g_lock);
+    const port *p = find_port(port_id);
+    const char *id = p && index < p->n ? p->c[index].id : NULL;
+    pthread_mutex_unlock(&g_lock);
+    return id;
+}
+
 rl_control_ref rl_ports_find(const char *port_id, const char *control_id)
 {
     rl_control_ref r = RL_PORT_NONE;

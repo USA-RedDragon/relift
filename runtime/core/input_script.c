@@ -35,6 +35,7 @@
  */
 #include "core.h"
 
+#include <relift/mods.h>
 #include <relift/mouse.h>
 #include <relift/input_names.h>
 #include <relift/ports.h>
@@ -78,6 +79,18 @@ static FILE *g_follow;
 static char g_pending[SCRIPT_STEP_TEXT_MAX];
 static size_t g_npending;
 static bool g_pending_bad;
+/** @brief A followed file is read only this many frames ahead of the current one, so a long recording streams. */
+#define SCRIPT_AHEAD_FRAMES 600u
+/** @brief Notes of a followed file (`#<frame> <tag> <text>` lines) not handed back yet. */
+#define SCRIPT_NOTES_MAX 64u
+typedef struct note {
+    uint64_t frame;
+    char tag[32];
+    char text[400];
+    bool taken;
+} note;
+static note g_notes[SCRIPT_NOTES_MAX];
+static uint32_t g_nnotes;
 /** @brief The script's pointer (`mouse.` steps): whether any started, where it is, buttons held, this frame's presses
  * and wheel notches. */
 static bool g_mouse_on;
@@ -240,8 +253,38 @@ bool rl_ports_follow_script(const char *path)
     return true;
 }
 
+/** @brief A `#<frame> <tag> <text>` note line of a followed file into the notes; other comment lines are skipped. */
+static void add_note_locked(const char *s, size_t n)
+{
+    char buf[SCRIPT_STEP_TEXT_MAX * 2];
+    if (n >= sizeof buf)
+        n = sizeof buf - 1;
+    memcpy(buf, s, n);
+    buf[n] = 0;
+    char *end;
+    unsigned long long f = strtoull(buf + 1, &end, 10);
+    if (end == buf + 1 || *end != ' ')
+        return;
+    char *tag = end + 1, *sp = strchr(tag, ' ');
+    if (!sp || sp == tag || (size_t)(sp - tag) >= sizeof g_notes[0].tag)
+        return;
+    if (g_nnotes == SCRIPT_NOTES_MAX) {
+        memmove(g_notes, g_notes + 1, (SCRIPT_NOTES_MAX - 1) * sizeof *g_notes);
+        g_nnotes--;
+    }
+    note *o = &g_notes[g_nnotes++];
+    memset(o, 0, sizeof *o);
+    o->frame = f;
+    memcpy(o->tag, tag, (size_t)(sp - tag));
+    snprintf(o->text, sizeof o->text, "%s", sp + 1);
+    while (*o->text && (o->text[strlen(o->text) - 1] == '\r' || o->text[strlen(o->text) - 1] == ' '))
+        o->text[strlen(o->text) - 1] = 0;
+}
+
 static void add_pending_locked(void)
 {
+    if (g_npending && g_pending[0] == '#')
+        return;
     bool blank = true;
     for (size_t i = 0; i < g_npending; i++)
         if (g_pending[i] != ' ' && g_pending[i] != '\r')
@@ -264,18 +307,46 @@ static void add_pending_locked(void)
     g_steps[g_nsteps++] = st;
 }
 
+/** @brief Whether the followed file's reading stops for now: enough steps held, or the last read is far ahead. */
+static bool far_enough_locked(uint64_t last)
+{
+    return g_nsteps >= SCRIPT_STEPS_MAX / 2 || last > g_frame + SCRIPT_AHEAD_FRAMES;
+}
+
 static void read_follow_locked(void)
 {
     char buf[4096];
     size_t got;
-    bool appended = false;
-    while ((got = fread(buf, 1, sizeof buf, g_follow)) > 0) {
+    bool appended = false, stop = false;
+    static char line[SCRIPT_STEP_TEXT_MAX * 2];
+    static size_t nline;
+    while (!stop && (got = fread(buf, 1, sizeof buf, g_follow)) > 0) {
         appended = true;
         for (size_t i = 0; i < got; i++) {
+            if (nline || (!g_npending && buf[i] == '#')) {
+                if (buf[i] == '\n') {
+                    add_note_locked(line, nline);
+                    nline = 0;
+                    if (g_nnotes && far_enough_locked(g_notes[g_nnotes - 1].frame)) {
+                        fseek(g_follow, (long)(i + 1) - (long)got, SEEK_CUR);
+                        stop = true;
+                        break;
+                    }
+                } else if (nline + 1 < sizeof line) {
+                    line[nline++] = buf[i];
+                }
+                continue;
+            }
             if (buf[i] == ',' || buf[i] == '\n') {
+                uint32_t before = g_nsteps;
                 add_pending_locked();
                 g_npending = 0;
                 g_pending_bad = false;
+                if (g_nsteps > before && far_enough_locked(g_steps[g_nsteps - 1].start)) {
+                    fseek(g_follow, (long)(i + 1) - (long)got, SEEK_CUR);
+                    stop = true;
+                    break;
+                }
             } else if (g_npending + 1 < sizeof g_pending) {
                 g_pending[g_npending++] = buf[i];
             } else {
@@ -283,6 +354,8 @@ static void read_follow_locked(void)
             }
         }
     }
+    if (stop)
+        return;
     clearerr(g_follow);
     step st;
     if (!appended && g_npending && !g_pending_bad && parse_step(g_pending, g_npending, &st)) {
@@ -423,6 +496,7 @@ void rl_ports_script_frame(uint64_t guest)
     pthread_mutex_unlock(&g_lock);
     if (point)
         rl_mouse_script_point(mx, my, mheld, mpressed, mwheel);
+    rl_input_record_frame(frame);
     for (uint32_t i = 0; i < nsets; i++) {
         rl_log(RL_LOG_INFO, "input", "input script: frame %llu: setting %s = %s", (unsigned long long)frame,
                sets[i].key, sets[i].text);
@@ -488,6 +562,28 @@ void rl_ports_script_keys(uint64_t keys[4])
     pthread_mutex_unlock(&g_lock);
 }
 
+bool relift_record_expected(const char *tag, char *out, size_t size, uint64_t *frame)
+{
+    bool found = false;
+    pthread_mutex_lock(&g_lock);
+    note *best = NULL;
+    for (uint32_t i = 0; i < g_nnotes; i++)
+        if (g_notes[i].frame <= g_frame && !strcmp(g_notes[i].tag, tag) && (!best || g_notes[i].frame >= best->frame))
+            best = &g_notes[i];
+    if (best && !best->taken) {
+        for (uint32_t i = 0; i < g_nnotes; i++)
+            if (!strcmp(g_notes[i].tag, tag) && g_notes[i].frame <= best->frame)
+                g_notes[i].taken = true;
+        if (size)
+            snprintf(out, size, "%s", best->text);
+        if (frame)
+            *frame = best->frame;
+        found = true;
+    }
+    pthread_mutex_unlock(&g_lock);
+    return found;
+}
+
 bool rl_ports_script_in_use(void)
 {
     pthread_mutex_lock(&g_lock);
@@ -512,5 +608,6 @@ void rl_ports_script_reset(void)
     g_mouse_x = g_mouse_y = 0.5f;
     g_mouse_wheel = 0;
     g_mouse_held = g_mouse_pressed = 0;
+    g_nnotes = 0;
     pthread_mutex_unlock(&g_lock);
 }
