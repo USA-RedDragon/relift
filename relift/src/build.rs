@@ -1556,7 +1556,10 @@ fn lift_and_emit(
     let mut game_settings = crate::game_settings::read(Path::new("relift.toml"))?;
     game_settings.extend(stage.settings());
     crate::game_settings::check_dir(Path::new("overrides"), &game_settings)?;
-    stage.check_settings(&game_settings)?;
+    stage.check_settings(
+        &game_settings,
+        &crate::game_settings::switch_section(Vec::new()).runtime,
+    )?;
     let emitted = emit_modules(settings, target_cpu, &placed, &cdir, ui, &hints, &mut stage)?;
     let mut emitted = emitted;
     let cpu = Arm64 { cpu: target_cpu };

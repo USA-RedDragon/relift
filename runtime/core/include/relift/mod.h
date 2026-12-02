@@ -352,7 +352,9 @@ static inline int rl_mod_streq_(const uint8_t *mem, uint64_t a, const char *s)
 /*
  * Settings reads in a hook: the same names and checks as in an override, but each call site looks its setting up
  * once and then reads its cell (rl_setting_cell), one load, so a hook that runs every frame pays nothing for them.
- * A hook sees a new value as soon as the runtime takes it.
+ * A hook sees a new value as soon as the runtime takes it. The key is a game setting of relift.toml or one of relift's
+ * own (`relift_setting_int("video.frame_cap")`), checked at build by key and type either way; relift_setting_is(key,
+ * "choice") tests an enum against a choice by name, the choice checked at build too.
  */
 #undef relift_setting_bool
 #undef relift_setting_int
@@ -362,5 +364,16 @@ static inline int rl_mod_streq_(const uint8_t *mem, uint64_t a, const char *s)
 #define relift_setting_int(key) ((int64_t)RL_MOD_CELL_(key, RL_SETTING_INT))
 #define relift_setting_enum(key) ((uint32_t)RL_MOD_CELL_(key, RL_SETTING_ENUM))
 #define relift_setting_float(key) rl_mod_f64_(RL_MOD_CELL_(key, RL_SETTING_FLOAT))
+#undef relift_setting_is
+#define relift_setting_is(key, name)                                                                                   \
+    __extension__({                                                                                                    \
+        static int64_t rl_choice_ = -2;                                                                                \
+        int64_t rl_i_ = __atomic_load_n(&rl_choice_, __ATOMIC_RELAXED);                                               \
+        if (__builtin_expect(rl_i_ == -2, 0)) {                                                                        \
+            rl_i_ = rl_setting_choice((key), (name));                                                                  \
+            __atomic_store_n(&rl_choice_, rl_i_, __ATOMIC_RELAXED);                                                    \
+        }                                                                                                              \
+        rl_i_ >= 0 && (int64_t)RL_MOD_CELL_(key, RL_SETTING_ENUM) == rl_i_;                                            \
+    })
 
 #endif
