@@ -629,6 +629,15 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .def_int = 0,
         .audience = RL_AUDIENCE_DEBUG,
     },
+    {
+        .key = "debug.input_record",
+        .type = RL_SETTING_STRING,
+        .label = "Record input (debugging)",
+        .description = "Debugging: <file> records what every input control read each guest frame, from the first frame on, as an "
+                       "input script (<frame>+<frames>:<port>.<control>=<value> steps, programs' notes as #<frame> "
+                       "lines), so RELIFT_INPUT_SCRIPT=@<file> plays it back. Empty: off",
+        .env = "RELIFT_INPUT_RECORD",
+    },
     /* docgen:end */
     {
         .key = "text_entry.text",

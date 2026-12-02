@@ -7,6 +7,7 @@
 
 #include <relift/frame.h>
 #include <relift/input.h>
+#include <relift/mods.h>
 #include <relift/mouse.h>
 #include <relift/override.h>
 #include <relift/settings.h>
@@ -470,6 +471,62 @@ TEST(ports_input_script_follows_a_file)
     rl_ports_script_reset();
     unlink(path);
     CHECK(!rl_ports_follow_script(path));
+}
+
+TEST(ports_input_recording_plays_back_as_a_script_with_its_notes)
+{
+    rl_ports_reset();
+    rl_ports_script_reset();
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK(rl_ports_declare(native, 2));
+    char path[512];
+    const char *tmp = getenv("TMPDIR");
+    snprintf(path, sizeof path, "%s/rl_record_XXXXXX", tmp && *tmp ? tmp : "/tmp");
+    int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    close(fd);
+    CHECK_EQ(rl_settings_set("debug.input_record", path), RL_SETTING_OK);
+    CHECK(rl_ports_set_script("3+3:p1.a,4+2:p2.stick_x=-0.25"));
+    for (uint64_t f = 1; f <= 8; f++) {
+        rl_ports_script_frame(f);
+        if (f == 4)
+            relift_record_note("pos", "1.5 2.5, 3.5");
+    }
+    CHECK(relift_recording());
+    rl_input_record_stop();
+    CHECK(!relift_recording());
+    char text[1024] = "";
+    FILE *f = fopen(path, "r");
+    CHECK(f != NULL);
+    size_t n = fread(text, 1, sizeof text - 1, f);
+    fclose(f);
+    text[n] = 0;
+    CHECK(strstr(text, "3+3:p1.a=1\n") != NULL);
+    CHECK(strstr(text, "4+2:p2.stick_x=-0.25\n") != NULL);
+    CHECK(strstr(text, "#4 pos 1.5 2.5  3.5\n") != NULL);
+    CHECK_EQ(rl_settings_set("debug.input_record", ""), RL_SETTING_OK);
+    rl_ports_script_reset();
+    CHECK(rl_ports_follow_script(path));
+    rl_input_snapshot s = blank();
+    rl_control_ref a = rl_ports_find("p1", "a"), x = rl_ports_find("p2", "stick_x");
+    char got[64];
+    uint64_t at = 0;
+    rl_ports_script_frame(2);
+    CHECK(rl_ports_eval(a, &s) == 0.0f);
+    CHECK(!relift_record_expected("pos", got, sizeof got, &at));
+    rl_ports_script_frame(4);
+    CHECK(rl_ports_eval(a, &s) == 1.0f);
+    CHECK(rl_ports_eval(x, &s) == -0.25f);
+    CHECK(relift_record_expected("pos", got, sizeof got, &at));
+    CHECK_EQ(at, 4u);
+    CHECK(!strcmp(got, "1.5 2.5  3.5"));
+    CHECK(!relift_record_expected("pos", got, sizeof got, &at));
+    rl_ports_script_frame(6);
+    CHECK(rl_ports_eval(a, &s) == 0.0f);
+    rl_ports_script_reset();
+    rl_settings_reset();
+    unlink(path);
 }
 
 TEST(ports_input_script_adds_a_last_step_with_no_separator_after)

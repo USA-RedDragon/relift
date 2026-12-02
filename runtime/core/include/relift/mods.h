@@ -20,6 +20,7 @@
 #include <relift/abi_core.h>
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /** @brief Most bundled mods in one binary. */
@@ -135,6 +136,25 @@ RL_RUNTIME_API void rl_mods_set_memory(rl_mod_memory_fn *fn);
  * layer has none to give. Never freed: take it once (a static) and reuse it. Any thread.
  */
 RL_RUNTIME_API uint64_t relift_guest_memory(uint64_t size);
+
+/** @brief Whether debug.input_record is writing a recording now. */
+RL_RUNTIME_API bool relift_recording(void);
+/**
+ * @brief Adds a note to the input recording at this frame: `#<frame> <tag> <text>`, printf-style text (commas and
+ * line breaks become spaces), the tag one word. For the state a replay must reach at that frame, such as the player's
+ * position, which a playback of the recording hands back with relift_record_expected. Nothing while not recording.
+ */
+RL_RUNTIME_API void relift_record_note(const char *tag, const char *fmt, ...)
+#if defined(__GNUC__) || defined(__clang__)
+    __attribute__((format(printf, 2, 3)))
+#endif
+    ;
+/**
+ * @brief While the input script plays a recording: the text of the newest note with this tag at or before the
+ * current frame, copied to out (size bytes), and its frame in *frame; false when there is none. A note is handed back
+ * once: the next call is false until a newer note of the tag is reached.
+ */
+RL_RUNTIME_API bool relift_record_expected(const char *tag, char *out, size_t size, uint64_t *frame);
 
 RL_RUNTIME_API void relift_log(const char *fmt, ...)
 #if defined(__GNUC__) || defined(__clang__)
