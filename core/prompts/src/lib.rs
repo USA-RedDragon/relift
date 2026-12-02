@@ -4,10 +4,11 @@
 //! GBA's. When the player holds an Xbox pad or plays on the keyboard, relift
 //! shows that device's buttons in the game's own text and HUD instead:
 //!
-//! - [`art`]: relift's own drawing of each host input per controller family
-//!   (face buttons, bumpers, triggers, sticks, the d-pad, keycaps, the
-//!   mouse), plain shapes with labels cut out in letters from a font of the
-//!   player's own game data;
+//! - [`kenney`]: each host input's glyph per controller family from Kenney's
+//!   Input Prompts (CC0, vendored in `third_party/kenney_input`), and [`art`]:
+//!   relift's own drawing for what Kenney lacks (the guide buttons, whose
+//!   Kenney glyphs are the makers' logos), labels cut out in letters from a
+//!   font of the player's own game data;
 //! - [`table`]: the `[prompts]` table of `relift.toml`, which says which of
 //!   the game's files show buttons and which controls each place stands for;
 //! - [`font`]: the font backends (the OpenType CFF writer) and [`build`],
@@ -23,6 +24,7 @@
 pub mod art;
 pub mod build;
 pub mod font;
+pub mod kenney;
 pub mod outline;
 pub mod overlay;
 pub mod table;

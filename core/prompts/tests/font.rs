@@ -23,20 +23,44 @@ fn glyph(name: &str, outline: Outline, advance: u16) -> NewGlyph {
     }
 }
 
-/// Letters that are plain bars of their own widths: enough to see a label cut out of a drawing.
+/// Letters that each are their own pattern of blocks on a 5 by 6 grid, at least 8 blocks apart from every other
+/// letter's, so drawings whose labels differ look different at text size as real letters do.
 fn letters() -> FontOutlines {
+    let chars: Vec<char> =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-=[]\\;'`,./"
+            .chars()
+            .collect();
+    let mut words: Vec<u32> = Vec::new();
+    let mut seed = 0x2545_f491_u32;
+    while words.len() < chars.len() {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        let w = seed & 0x3fff_ffff;
+        if w.count_ones() >= 10 && words.iter().all(|&o| (o ^ w).count_ones() >= 8) {
+            words.push(w);
+        }
+    }
     let mut glyphs = Vec::new();
     let mut codes = BTreeMap::new();
-    for (i, ch) in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-=[]\\;'`,./"
-        .chars()
-        .enumerate()
-    {
-        glyphs.push(glyph(
-            &ch.to_string(),
-            Outline::rounded_rect(50.0, 0.0, 150.0 + 30.0 * i as f32, 700.0, 0.0),
-            600,
-        ));
-        codes.insert(u32::from(ch), (i + 1) as u16);
+    for (i, (ch, w)) in chars.iter().zip(&words).enumerate() {
+        let mut o = Outline::new();
+        for cell in 0..30 {
+            if w >> cell & 1 == 1 {
+                let (cx, cy) = ((cell % 5) as f32, (cell / 5) as f32);
+                o.add(Outline::rounded_rect(
+                    50.0 + cx * 100.0,
+                    cy * 700.0 / 6.0,
+                    150.0 + cx * 100.0,
+                    (cy + 1.0) * 700.0 / 6.0,
+                    0.0,
+                ));
+            }
+        }
+        o.add(Outline::rounded_rect(50.0, 0.0, 550.0, 4.0, 0.0));
+        o.add(Outline::rounded_rect(50.0, 696.0, 550.0, 700.0, 0.0));
+        glyphs.push(glyph(&format!("l{i}"), o, 600));
+        codes.insert(u32::from(*ch), (i + 1) as u16);
     }
     FontOutlines::read(&new_font(1000, 800, -200, &glyphs, &codes).expect("letters")).expect("read")
 }
@@ -213,26 +237,71 @@ fn the_overlay_of_a_made_font_reads_back() {
     assert_eq!(overlay::read(&overlay::write(&files)), Some(files));
 }
 
+/// The glyph as a `px` by `px` picture: the outline scaled to `px` high (its own height) and centred, one bit per
+/// pixel, sampled at each pixel's centre.
+fn raster(o: &Outline, px: usize) -> Vec<bool> {
+    let b = o.ink_bounds().expect("ink");
+    let s = b.height().max(b.width()) / px as f32;
+    let (cx, cy) = ((b.x0 + b.x1) / 2.0, (b.y0 + b.y1) / 2.0);
+    let mut out = Vec::with_capacity(px * px);
+    for y in 0..px {
+        for x in 0..px {
+            let fx = cx + (x as f32 + 0.5 - px as f32 / 2.0) * s;
+            let fy = cy + (px as f32 / 2.0 - y as f32 - 0.5) * s;
+            out.push(o.filled_at(fx, fy));
+        }
+    }
+    out
+}
+
+/// A single key: two keys are one key shape with different faces, which is the key font's part (Kenney's).
+fn kenneys(family: Family, i: Input) -> bool {
+    relift_prompts::kenney::draw(family, &[(i, None)]).is_some()
+}
+
+fn text_key(i: Input) -> bool {
+    matches!(i, Input::Key(_))
+}
+
+/// No two inputs of one family draw the same glyph, nor glyphs that look alike at the 32 pixels a game draws text
+/// at: at least 4% of the pixels differ, about what two keys with different letters on them give. Two glyphs both
+/// Kenney's own (Kenney's L and R stick presses differ by their letter) and two single keys are left to their
+/// faces; relift's drawings are checked against everything.
 #[test]
-fn no_two_inputs_of_one_family_draw_the_same_glyph() {
+fn no_two_inputs_of_one_family_draw_glyphs_alike() {
     let letters = letters();
-    for family in Family::ALL {
-        let mut drawn: Vec<(Input, Outline)> = Vec::new();
+    for family in build::DRAWN {
+        let mut drawn: Vec<(Input, Outline, Vec<bool>)> = Vec::new();
         for moves in [false, true] {
             for i in build::inputs_of(family, moves) {
                 if drawn.iter().any(|d| d.0 == i) {
                     continue;
                 }
                 if let Some(a) = art::draw(family, &[(i, None)], &letters) {
-                    if let Some(same) = drawn.iter().find(|d| d.1 == a.outline) {
-                        panic!(
+                    let r = raster(&a.outline, 32);
+                    for d in &drawn {
+                        assert!(
+                            d.1 != a.outline,
                             "{}: {:?} and {:?} draw the same glyph",
                             family.name(),
-                            same.0,
+                            d.0,
+                            i
+                        );
+                        if text_key(d.0) && text_key(i)
+                            || kenneys(family, d.0) && kenneys(family, i)
+                        {
+                            continue;
+                        }
+                        let differ = d.2.iter().zip(&r).filter(|(p, q)| p != q).count();
+                        assert!(
+                            differ * 100 >= 4 * r.len(),
+                            "{}: {:?} and {:?} look alike at 32 px ({differ} pixels differ)",
+                            family.name(),
+                            d.0,
                             i
                         );
                     }
-                    drawn.push((i, a.outline));
+                    drawn.push((i, a.outline, r));
                 }
             }
         }
@@ -312,9 +381,8 @@ fn pad_ports() -> PortSet {
     .expect("ports")
 }
 
-/// Every drawing takes the ink line of the game glyph it replaces and stays inside its advance; each family's own
-/// prompt (the default bindings) takes its height exactly, and an input bound anew whose drawing is wider than the
-/// glyph's advance (a shoulder button bound to a stick press) may come out a little lower.
+/// Every drawing takes the ink height and line of the game glyph it replaces; one wider than the game glyph's
+/// advance (Kenney's key composites) widens the advance by what it needs and keeps the game glyph's side bearings.
 #[test]
 fn every_drawing_takes_the_line_and_height_of_the_game_glyph() {
     let (source, codes) = shaped_game_font();
@@ -353,22 +421,29 @@ fn every_drawing_takes_the_line_and_height_of_the_game_glyph() {
                 "U+{code:04X} family {} inputs {:?}: ink {:?} in the game's {:?}",
                 v.family, v.inputs, got, want
             );
-            let least = if v.inputs.is_empty() { 0.98 } else { 0.85 };
             assert!(
-                (least..=1.01).contains(&hr),
+                (0.98..=1.01).contains(&hr),
                 "{what}: not the game glyph's height ({hr:.3})"
             );
             let dy = (got.y0 + got.y1 - want.y0 - want.y1) / 2.0;
             assert!(dy.abs() < 4.0, "{what}: off the game glyph's line");
+            let game_adv = game.glyph_of(code).expect("game").2;
+            assert!(
+                *adv >= game_adv,
+                "{what}: advance {adv} under the game's {game_adv}"
+            );
             assert!(
                 got.x0 >= -1.0 && got.x1 <= *adv + 1.0,
-                "{what}: wider than the advance {adv}"
+                "{what}: outside its advance {adv}"
             );
-            assert_eq!(
-                *adv,
-                game.glyph_of(code).expect("game").2,
-                "{what}: advance"
-            );
+            if *adv > game_adv {
+                let lsb = want.x0.max(0.0);
+                assert!(
+                    (got.x0 - lsb).abs() < 2.0
+                        && (*adv - got.x1 - (game_adv - want.x1).max(0.0)).abs() < 2.0,
+                    "{what}: a widened glyph keeps the game glyph's side bearings"
+                );
+            }
             checked += 1;
         }
     }

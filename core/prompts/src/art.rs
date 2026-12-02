@@ -634,24 +634,33 @@ fn face_shape(
         }
         Face::Enter => poly(&[
             (1000.0, 1000.0),
-            (1000.0, 300.0),
-            (380.0, 300.0),
-            (380.0, 520.0),
-            (0.0, 200.0),
-            (380.0, -120.0),
-            (380.0, 100.0),
-            (800.0, 100.0),
-            (800.0, 1000.0),
-        ]),
-        Face::Backspace => poly(&[
-            (0.0, MID),
-            (420.0, 900.0),
-            (420.0, 620.0),
-            (1000.0, 620.0),
             (1000.0, 380.0),
             (420.0, 380.0),
-            (420.0, 100.0),
+            (420.0, 620.0),
+            (0.0, 260.0),
+            (420.0, -100.0),
+            (420.0, 140.0),
+            (760.0, 140.0),
+            (760.0, 1000.0),
         ]),
+        Face::Backspace => {
+            let mut o = poly(&[
+                (0.0, MID),
+                (300.0, 900.0),
+                (1000.0, 900.0),
+                (1000.0, 100.0),
+                (300.0, 100.0),
+            ]);
+            let bar = poly(&[
+                (560.0, 455.0),
+                (860.0, 455.0),
+                (860.0, 545.0),
+                (560.0, 545.0),
+            ]);
+            o.cut(&bar.rotated(45.0, at(710.0, MID).x, at(710.0, MID).y));
+            o.cut(&bar.rotated(-45.0, at(710.0, MID).x, at(710.0, MID).y));
+            o
+        }
         Face::Tab => {
             let mut o = poly(&[
                 (860.0, MID),
@@ -685,7 +694,8 @@ fn face_shape(
 
 /// A keycap 1000 high: the key filled, each `(usage, way)` key's face cut out of it where its way puts it (up on
 /// top; left, down and right below; one key alone in the middle), each with a small arrow at the edge it moves
-/// toward. A key on both sides of the keyboard gets its side letter small in the corner. Keys that move one way or
+/// toward. A key on both sides of the keyboard shows its side letter large on that side of the cap, its name or
+/// symbol on the other. Keys that move one way or
 /// one axis sit side by side or one over the other, so the cap stays about as wide as high.
 fn keycap(letters: &FontOutlines, keys: &[(u16, Option<Way>)]) -> Option<Art> {
     let faces: Vec<(Face, Option<&str>, Option<Way>)> = keys
@@ -728,16 +738,23 @@ fn keycap(letters: &FontOutlines, keys: &[(u16, Option<Way>)]) -> Option<Art> {
     for &(face, side, way) in &faces {
         let (cx, cy) = place(way);
         let most = if small { w * 0.36 } else { w - 220.0 };
-        let (cx, cy) = if side.is_some() && !small {
-            (cx - 60.0, cy + 40.0)
-        } else {
-            (cx, cy)
-        };
-        o.cut(&face_shape(letters, face, cx, cy, size, most)?);
-        if let Some(sd) = side {
-            o.cut(&label(letters, sd, 200.0, 200.0, w - 150.0, 150.0)?);
+        match side.filter(|_| !small) {
+            Some(sd) => {
+                let left = sd == "L";
+                let (lx, fx) = if left {
+                    (w * 0.27, w * 0.66)
+                } else {
+                    (w * 0.73, w * 0.34)
+                };
+                o.cut(&label(letters, sd, 420.0, w * 0.34, lx, cy)?);
+                o.cut(&face_shape(letters, face, fx, cy, size * 0.8, w * 0.5)?);
+            }
+            None => {
+                o.cut(&face_shape(letters, face, cx, cy, size, most)?);
+            }
         }
     }
+
     let edge_ways: Vec<Way> = faces
         .iter()
         .filter(|f| !matches!(f.0, Face::Arrow(_)))
@@ -820,8 +837,15 @@ fn mouse(filled: Option<u16>, ways: &[Way]) -> Art {
             ));
         }
         Some(m) => {
-            o.add(side(200.0, m == 3));
-            o.add(side(380.0, m == 4));
+            let back = m == 3;
+            o.add(side(200.0, back));
+            o.add(side(380.0, !back));
+            let y = if back { 275.0 } else { 455.0 };
+            o.add(if back {
+                arrow(Way::Left, x0 - 230.0, y, 220.0)
+            } else {
+                arrow(Way::Right, x0 - 40.0, y, 220.0)
+            });
         }
         None => {}
     }
@@ -981,7 +1005,8 @@ fn plus_minus(plus: bool) -> Art {
     art(o)
 }
 
-/// The drawing for a prompt of `family` showing `inputs`, each with the way the control it stands for moves (for a
+/// The drawing for a prompt of `family` showing `inputs`: Kenney's glyph (crate::kenney) where Kenney has one, else
+/// relift's own drawing below (the guide buttons, whose Kenney glyphs are the makers' logos, and the Switch family); each with the way the control it stands for moves (for a
 /// stick or keys that move something; None for a button). One input draws that input; several draw them together
 /// (the keys that move, on one keycap; a stick's ways as arrows round it; the d-pad's arms; mouse motion as a
 /// mouse). None when relift has no drawing for it, or `letters` lacks a letter it needs: the game's own glyph stays.
@@ -992,6 +1017,9 @@ pub fn draw(
 ) -> Option<Art> {
     if inputs.is_empty() {
         return None;
+    }
+    if let Some(o) = crate::kenney::draw(family, inputs) {
+        return Some(art(o));
     }
     let mut ways: Vec<Way> = Vec::new();
     let push = |x: Way, ways: &mut Vec<Way>| {
