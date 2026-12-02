@@ -115,6 +115,17 @@ pub fn runtime_settings() -> Vec<Setting> {
             },
         ),
         s(
+            "video.frame_cap",
+            "Frame rate cap",
+            "The rate, in frames a second, of the display a guest paces its frames to (its vsync timeline and swapchains, for a guest layer that has them). 60 is the console's and the default. A game made for 60 frames a second runs its game logic too fast at another rate: raise it only with a mod that makes the game follow the measured frame time",
+            Value::from(60),
+            SettingKind::Int {
+                min: 20,
+                max: 480,
+                step: 0,
+            },
+        ),
+        s(
             "video.present_trace",
             "Present trace",
             "A file to write a line to for each frame the core presenter shows: when the guest handed the frame over, when it was queued to the display and when the display showed it (nanoseconds of the host clock), where the device can wait for presents. Empty: off",
@@ -1363,8 +1374,8 @@ default = "gamepad:south,key:z"
         let listed: Vec<String> = runtime_settings().into_iter().map(|s| s.key).collect();
         assert_eq!(declared, listed);
         assert!(runtime_settings().iter().all(|s| key_ok(&s.key)));
-        assert_eq!(switch_section(Vec::new()).runtime.len(), 50);
-        assert_eq!(section(Vec::new()).runtime.len(), 49);
+        assert_eq!(switch_section(Vec::new()).runtime.len(), 57);
+        assert_eq!(section(Vec::new()).runtime.len(), 56);
     }
 
     #[test]
