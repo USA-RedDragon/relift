@@ -408,6 +408,54 @@ TEST(settings_save_keeps_other_entries_and_removes_defaults)
     unlink(path);
 }
 
+TEST(game_defaults_replace_the_declared_default_and_lose_to_the_player)
+{
+    rl_settings_reset();
+    unsetenv("RL_TEST_NAME");
+    static const char *const early[] = { "mode", "high", "scale", "8", "hud", "false" };
+    CHECK_EQ(rl_settings_game_defaults(early, 3), 3);
+    CHECK_EQ(rl_settings_declare(g_defs, NDEFS), (int)NDEFS);
+    CHECK_EQ(rl_setting_enum("mode"), 2u);
+    CHECK_EQ(rl_setting_int("scale"), 3);
+    CHECK(!rl_setting_bool("hud"));
+    CHECK_EQ(*rl_setting_cell("mode", RL_SETTING_ENUM), 2u);
+    static const char *const late[] = { "gain", "0.75", "name", "game", "jump", "key:x", "nope", "1" };
+    CHECK_EQ(rl_settings_game_defaults(late, 4), 4);
+    CHECK_EQ(rl_setting_float("gain"), 0.75);
+    CHECK(!strcmp(rl_setting_str("name"), "game"));
+    CHECK(!strcmp(rl_setting_binding("jump"), "gamepad:south,key:z"));
+    char buf[4096];
+    rl_settings_schema_json(buf, sizeof buf);
+    CHECK(strstr(buf, "\"key\":\"mode\"") && strstr(buf, "\"default\":\"high\",\"choices\""));
+    CHECK(strstr(buf, "\"default\":0.75,"));
+    CHECK_EQ(rl_settings_set("mode", "off"), RL_SETTING_OK);
+    CHECK_EQ(rl_setting_enum("mode"), 0u);
+    CHECK_EQ(*rl_setting_cell("mode", RL_SETTING_ENUM), 0u);
+    char *path = write_tmp("{}");
+    CHECK(path != NULL);
+    char *argv[] = { "x", "--relift-settings", path, NULL };
+    rl_settings_args(3, argv);
+    CHECK(rl_settings_save("mode", NULL));
+    CHECK_EQ(rl_setting_enum("mode"), 2u);
+    unlink(path);
+    setenv("RL_TEST_NAME", "env", 1);
+    CHECK(!strcmp(rl_setting_str("name"), "env"));
+    unsetenv("RL_TEST_NAME");
+    rl_settings_reset();
+    CHECK_EQ(rl_settings_declare(g_defs, NDEFS), (int)NDEFS);
+    CHECK_EQ(rl_setting_enum("mode"), 1u);
+}
+
+TEST(game_defaults_that_do_not_fit_are_ignored)
+{
+    fresh();
+    static const char *const bad[] = { "mode", "loud", "scale", "4" };
+    CHECK_EQ(rl_settings_game_defaults(bad, 2), 2);
+    CHECK_EQ(rl_setting_enum("mode"), 1u);
+    CHECK_EQ(rl_setting_int("scale"), 3);
+    rl_settings_reset();
+}
+
 TEST(enum_choices_are_found_by_name)
 {
     fresh();

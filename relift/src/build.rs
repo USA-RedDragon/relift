@@ -1626,6 +1626,8 @@ fn lift_and_emit(
     if doc.identity.icon.is_none() {
         doc.identity.icon = Some(crate::icon::generated_icon(name));
     }
+    let defaults =
+        crate::game_settings::take_defaults(Path::new("relift.toml"), &mut doc.settings.runtime)?;
     crate::kind::stamp(&mut doc)?;
     let info_c = cdir.join(crate::info::C_FILE);
     relift_cache::write_if_changed(
@@ -1641,7 +1643,9 @@ fn lift_and_emit(
     let settings_c = cdir.join("game_settings.c");
     relift_cache::write_if_changed(
         &settings_c,
-        crate::game_settings::generate_c(&game_settings).as_bytes(),
+        (crate::game_settings::generate_c(&game_settings)
+            + &crate::game_settings::defaults_c(&defaults))
+            .as_bytes(),
     )?;
     prog.push(settings_c);
     let ports_c = cdir.join("game_ports.c");

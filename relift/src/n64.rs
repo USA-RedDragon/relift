@@ -341,6 +341,8 @@ pub fn build(
     }
     let ports = relift_input::native_ports("n64")?;
     let mut doc = crate::info::n64_document(&title, &rom, game_settings.clone(), &picture, &ports);
+    let defaults =
+        crate::game_settings::take_defaults(Path::new("relift.toml"), &mut doc.settings.runtime)?;
     crate::kind::stamp(&mut doc)?;
     let info_c = cdir.join(crate::info::C_FILE);
     relift_cache::write_if_changed(&info_c, crate::info::c_file(&doc).as_bytes())?;
@@ -348,7 +350,9 @@ pub fn build(
     let settings_c = cdir.join("game_settings.c");
     relift_cache::write_if_changed(
         &settings_c,
-        crate::game_settings::generate_c(&game_settings).as_bytes(),
+        (crate::game_settings::generate_c(&game_settings)
+            + &crate::game_settings::defaults_c(&defaults))
+            .as_bytes(),
     )?;
     prog.push(settings_c);
     compile(

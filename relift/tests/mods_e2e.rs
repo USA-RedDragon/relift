@@ -463,6 +463,90 @@ fn a_hook_reads_and_sets_the_condition_flags() {
     assert!(e.contains("RL_A64_FLAG_Q"), "{e}");
 }
 
+/// A hook after the call (x1 the length) that sets the length from two of
+/// relift's own settings: the frame cap in tens, less one when the mouse
+/// mode is stick.
+const RELIFT_SETTINGS_MOD: &str = r#"#include <relift/mod.h>
+
+RL_HOOK(main, 0xc, RL_REG(x1, uint64_t, len)) {
+    len = (uint64_t)relift_setting_int("video.frame_cap") / 10 - (relift_setting_is("input.mouse.mode", "stick") ? 1 : 0);
+}
+"#;
+
+#[test]
+fn hooks_read_relifts_settings_and_the_game_sets_their_defaults() {
+    let Some(p) = Project::new("mods-e2e-relift-settings") else {
+        return;
+    };
+    put(&p.dir.join("mods/rs.c"), RELIFT_SETTINGS_MOD.as_bytes());
+    p.add_game_toml(
+        "\n[defaults]\ninput.mouse.mode = \"stick\"\n\n[[mods.bundled]]\nname = \"rs\"\nsource = \"mods/rs.c\"\n",
+    );
+    ok(&p.build(&[]));
+    assert_eq!(p.run(&[]), "hello from relift\n".repeat(3));
+    assert_eq!(p.run(&["--relift-set", "mod.rs=true"]), "hello\n".repeat(3));
+    assert_eq!(
+        p.run(&[
+            "--relift-set",
+            "mod.rs=true",
+            "--relift-set",
+            "input.mouse.mode=off"
+        ]),
+        "hello \n".repeat(3)
+    );
+    assert_eq!(
+        p.run(&[
+            "--relift-set",
+            "mod.rs=true",
+            "--relift-set",
+            "video.frame_cap=90"
+        ]),
+        "hello fr\n".repeat(3)
+    );
+    let info: serde_json::Value =
+        serde_json::from_str(&p.run(&["--relift-info"])).expect("--relift-info prints JSON");
+    let mouse = info["settings"]["runtime"]
+        .as_array()
+        .expect("runtime settings")
+        .iter()
+        .find(|s| s["key"] == "input.mouse.mode")
+        .expect("input.mouse.mode")
+        .clone();
+    assert_eq!(mouse["default"], "stick", "{mouse}");
+    let toml = std::fs::read_to_string(p.dir.join("relift.toml")).expect("relift.toml");
+    let refuse_toml = |extra: &str, want: &str| {
+        relift_cache::write_if_changed(
+            &p.dir.join("relift.toml"),
+            (toml.clone() + extra).as_bytes(),
+        )
+        .expect("write");
+        let e = refused(&p.build(&[]));
+        assert!(e.contains(want), "{e}");
+    };
+    refuse_toml(
+        "\n[defaults.video]\nframe_cap = 10\n",
+        "defaults.video.frame_cap: 10 is outside 20..480",
+    );
+    refuse_toml(
+        "\n[defaults.video]\nfram_cap = 30\n",
+        "defaults.video.fram_cap: relift has no setting \"video.fram_cap\"; did you mean \"video.frame_cap\"?",
+    );
+    relift_cache::write_if_changed(&p.dir.join("relift.toml"), toml.as_bytes()).expect("write");
+    let bad = |c: &str, want: &str| {
+        put(&p.dir.join("mods/rs.c"), c.as_bytes());
+        let e = refused(&p.build(&[]));
+        assert!(e.contains(want), "{e}");
+    };
+    bad(
+        "#include <relift/mod.h>\nRL_HOOK(main, 0xc) {\n    if (relift_setting_bool(\"video.frame_cap\")) X[1] = 1;\n}\n",
+        "mods/rs.c:3: relift_setting_bool reads \"video.frame_cap\", which relift declares as int",
+    );
+    bad(
+        "#include <relift/mod.h>\nRL_HOOK(main, 0xc) {\n    if (relift_setting_is(\"input.mouse.mode\", \"sticks\")) X[1] = 1;\n}\n",
+        "mods/rs.c:3: relift_setting_is: \"sticks\" is not a choice of \"input.mouse.mode\" (off, stick, delta)",
+    );
+}
+
 #[test]
 fn the_stored_mods_section_lists_code_bundled_and_accepted_mods() {
     let Some(p) = Project::new("mods-e2e-section") else {

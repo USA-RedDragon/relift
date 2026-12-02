@@ -976,6 +976,181 @@ fn c_str(s: &str) -> String {
     o
 }
 
+fn flatten(prefix: &str, t: &toml::Table, out: &mut Vec<(String, toml::Value)>) {
+    for (k, v) in t {
+        let key = if prefix.is_empty() {
+            k.clone()
+        } else {
+            format!("{prefix}.{k}")
+        };
+        match v {
+            toml::Value::Table(inner) => flatten(&key, inner, out),
+            _ => out.push((key, v.clone())),
+        }
+    }
+}
+
+/// The game's defaults for relift's own settings: the `[defaults]` table of
+/// a relift.toml text (`input.mouse.mode = "stick"`, dotted keys or nested
+/// tables alike), each checked against `relift` (the guest's run-time
+/// settings) and given as (key, value text) in key order.
+///
+/// # Errors
+///
+/// The text is not TOML, `defaults` is not a table, a key is not one of
+/// relift's settings (a game setting takes its default from its own
+/// `default`), a key binding (bindings take theirs from the game's ports), or
+/// a value does not fit the setting's type, range, step or choices.
+pub fn parse_defaults(
+    game_toml: &str,
+    relift: &[Setting],
+) -> Result<Vec<(String, String)>, BoxError> {
+    let doc: toml::Table = game_toml.parse().map_err(|e| format!("relift.toml: {e}"))?;
+    let Some(d) = doc.get("defaults") else {
+        return Ok(Vec::new());
+    };
+    let toml::Value::Table(d) = d else {
+        return Err(
+            "relift.toml: defaults must be a table of relift setting keys and values".into(),
+        );
+    };
+    let mut flat = Vec::new();
+    flatten("", d, &mut flat);
+    let game: BTreeSet<String> = parse(game_toml)?.into_iter().map(|s| s.key).collect();
+    let mut errors = Vec::new();
+    let mut out = Vec::new();
+    for (key, v) in flat {
+        let what = format!("defaults.{key}");
+        if game.contains(&key) {
+            errors.push(format!(
+                "{what}: {key} is a game setting; give its default in [settings.{key}]"
+            ));
+            continue;
+        }
+        let Some(s) = relift.iter().find(|s| s.key == key) else {
+            let near = relift
+                .iter()
+                .map(|s| s.key.as_str())
+                .min_by_key(|k| distance(k, &key))
+                .filter(|k| distance(k, &key) <= 2);
+            let hint = near.map_or(String::new(), |k| format!("; did you mean {k:?}?"));
+            errors.push(format!("{what}: relift has no setting {key:?}{hint}"));
+            continue;
+        };
+        let text = match (&s.kind, &v) {
+            (SettingKind::Bool, toml::Value::Boolean(b)) => Ok(b.to_string()),
+            (SettingKind::Int { min, max, step }, toml::Value::Integer(i)) => {
+                if i < min || i > max || (*step > 0 && (i - min) % step != 0) {
+                    Err(format!(
+                        "{i} is outside {min}..{max} or not on its step {step}"
+                    ))
+                } else {
+                    Ok(i.to_string())
+                }
+            }
+            (
+                SettingKind::Float { min, max, step },
+                toml::Value::Float(_) | toml::Value::Integer(_),
+            ) => {
+                let f = v
+                    .as_float()
+                    .unwrap_or_else(|| v.as_integer().unwrap_or(0) as f64);
+                let q = if *step > 0.0 { (f - min) / step } else { 0.0 };
+                if !f.is_finite() || f < *min || f > *max || (q - q.round()).abs() > 1e-6 {
+                    Err(format!(
+                        "{f} is outside {min}..{max} or not on its step {step}"
+                    ))
+                } else {
+                    Ok(format!("{f:?}"))
+                }
+            }
+            (SettingKind::Enum { choices }, toml::Value::String(c)) => {
+                if choices.contains(c) {
+                    Ok(c.clone())
+                } else {
+                    Err(format!("{c:?} is not one of {}", choices.join(", ")))
+                }
+            }
+            (SettingKind::String, toml::Value::String(t)) => Ok(t.clone()),
+            (SettingKind::KeyBinding, _) => {
+                Err("a key binding takes its default from the game's ports".into())
+            }
+            (k, _) => Err(format!("the value is not a {}", type_name(k))),
+        };
+        match text {
+            Ok(t) => out.push((key, t)),
+            Err(e) => errors.push(format!("{what}: {e}")),
+        }
+    }
+    if errors.is_empty() {
+        out.sort();
+        Ok(out)
+    } else {
+        Err(errors.join("\n").into())
+    }
+}
+
+/// [`parse_defaults`] of the relift.toml at `path`; none when it is absent.
+///
+/// # Errors
+///
+/// The file cannot be read or [`parse_defaults`] fails.
+pub fn read_defaults(path: &Path, relift: &[Setting]) -> Result<Vec<(String, String)>, BoxError> {
+    match std::fs::read_to_string(path) {
+        Ok(t) => parse_defaults(&t, relift),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(format!("{}: {e}", path.display()).into()),
+    }
+}
+
+/// The game's defaults of the relift.toml at `path` ([`read_defaults`]),
+/// also laid over the run-time settings `relift` of a self-description, so
+/// a launcher shows the game's default.
+///
+/// # Errors
+///
+/// As [`read_defaults`].
+pub fn take_defaults(
+    path: &Path,
+    relift: &mut [Setting],
+) -> Result<Vec<(String, String)>, BoxError> {
+    let defaults = read_defaults(path, relift)?;
+    for (k, v) in defaults.iter().cloned() {
+        if let Some(s) = relift.iter_mut().find(|s| s.key == k) {
+            s.default = match &s.kind {
+                SettingKind::Bool => Value::Bool(v == "true"),
+                SettingKind::Int { .. } => Value::from(v.parse::<i64>().unwrap_or(0)),
+                SettingKind::Float { .. } => v
+                    .parse::<f64>()
+                    .ok()
+                    .and_then(serde_json::Number::from_f64)
+                    .map_or(Value::Null, Value::Number),
+                _ => Value::String(v),
+            };
+        }
+    }
+    Ok(defaults)
+}
+
+/// The C that gives the runtime the game's `defaults` (from
+/// [`read_defaults`]) before `main` runs; empty without any.
+#[must_use]
+pub fn defaults_c(defaults: &[(String, String)]) -> String {
+    if defaults.is_empty() {
+        return String::new();
+    }
+    let mut s = String::from("\nstatic const char *const rl_game_defaults[] = {\n");
+    for (k, v) in defaults {
+        let _ = writeln!(s, "    {}, {},", c_str(k), c_str(v));
+    }
+    let _ = write!(
+        s,
+        "}};\n\n__attribute__((constructor)) static void rl_game_declare_defaults(void)\n{{\n    rl_settings_game_defaults(rl_game_defaults, {});\n}}\n",
+        defaults.len()
+    );
+    s
+}
+
 /// The C file that declares `settings` to the runtime before `main` runs.
 #[must_use]
 pub fn generate_c(settings: &[Setting]) -> String {
@@ -1673,6 +1848,61 @@ default = "gamepad:south,key:z"
             &relift,
         );
         assert!(e[0].contains("declares as int"), "{e:?}");
+    }
+
+    #[test]
+    fn defaults_set_relifts_settings_for_the_game() {
+        let relift = switch_section(Vec::new()).runtime;
+        let t = format!(
+            "{GOOD}\n[defaults]\n\"input.mouse.mode\" = \"stick\"\nvideo.frame_cap = 120\n\n[defaults.input.mouse]\nsensitivity = 1.5\ncapture = false\n"
+        );
+        let d = parse_defaults(&t, &relift).unwrap();
+        assert_eq!(
+            d,
+            [
+                ("input.mouse.capture".to_string(), "false".to_string()),
+                ("input.mouse.mode".into(), "stick".into()),
+                ("input.mouse.sensitivity".into(), "1.5".into()),
+                ("video.frame_cap".into(), "120".into()),
+            ]
+        );
+        let c = defaults_c(&d);
+        assert!(c.contains("\"input.mouse.mode\", \"stick\","), "{c}");
+        assert!(
+            c.contains("rl_settings_game_defaults(rl_game_defaults, 4)"),
+            "{c}"
+        );
+        assert!(defaults_c(&[]).is_empty());
+        assert!(parse_defaults(GOOD, &relift).unwrap().is_empty());
+        let bad = |extra: &str, want: &str| {
+            let e = parse_defaults(&format!("{GOOD}\n{extra}"), &relift)
+                .expect_err("refused")
+                .to_string();
+            assert!(e.contains(want), "{extra}: {e}");
+        };
+        bad("[defaults]\nfast_text = false", "is a game setting");
+        bad(
+            "[defaults]\n\"video.frame_cp\" = 60",
+            "did you mean \"video.frame_cap\"",
+        );
+        bad(
+            "[defaults]\n\"video.frame_cap\" = 10",
+            "10 is outside 20..480",
+        );
+        bad(
+            "[defaults]\n\"video.frame_cap\" = \"fast\"",
+            "the value is not a int",
+        );
+        bad(
+            "[defaults]\n\"input.mouse.mode\" = \"wheel\"",
+            "is not one of off, stick, delta",
+        );
+        bad(
+            "[defaults]\n\"input.mouse.sensitivity\" = 0.15",
+            "not on its step",
+        );
+        let e = parse_defaults("defaults = 1\n", &relift).expect_err("not a table");
+        assert!(e.to_string().contains("defaults must be a table"), "{e}");
     }
 
     #[test]

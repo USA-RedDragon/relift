@@ -96,6 +96,15 @@ What a game gets:
   (`rl_app_is_game`). An application keeps all its input; its settings screen
   is reached from outside, the app's icon menu.
 
+## Defaults for relift's settings
+
+A game repo sets its own default for any of relift's run-time settings in a `[defaults]` table of `relift.toml`; the player's choice (the settings file, a flag, the environment) still wins, and resetting a setting returns it to the game's default. The build checks each key and value against the guest's settings (a game setting takes its default from its own `default`, and key bindings from the game's ports), and `--relift-info` lists the game's default.
+
+```toml
+[defaults]
+input.mouse.mode = "stick"
+```
+
 ## Bundled code mods
 
 `[[mods.bundled]]` tables in a project's `relift.toml` declare code mods that are built into the program and switched at start. Each is a bool game setting `mod.<name>`, off unless `default = true`. A mod has a `patch`, a `source` or both.
