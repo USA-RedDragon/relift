@@ -253,6 +253,7 @@ void nvn_ab_present(uint64_t n)
 {
     ab_init();
     set_key_report(n);
+    nvn_rec_report(n);
     if (ab.on <= 0)
         return;
     int a = ab.arm;
@@ -10137,6 +10138,8 @@ static _Atomic uint64_t g_lock_ns;
 static __thread bool t_lock_held;
 
 static bool lock_held_here(void) { return t_lock_held; }
+
+bool nvn_vk_lock_held(void) { return t_lock_held; }
 
 /** @brief One host image as images_report groups them: its pool, storage address and device memory. */
 typedef struct img_row {
