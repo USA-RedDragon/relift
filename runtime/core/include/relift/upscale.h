@@ -14,6 +14,7 @@
 
 #include <relift/abi_core.h>
 #include <relift/post.h>
+#include <relift/scene_upscale.h>
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -127,14 +128,6 @@ typedef struct rl_upscale_inputs {
     uint32_t color_transfer;
 } rl_upscale_inputs;
 
-/** @brief The color transfers of rl_upscale_inputs::color_transfer. */
-enum {
-    /** @brief color is the picture itself. */
-    RL_UPSCALE_TRANSFER_LINEAR,
-    /** @brief color is the square root of the picture (a perceptual encoding some games give their own upscale). */
-    RL_UPSCALE_TRANSFER_SQRT,
-    RL_UPSCALE_TRANSFERS
-};
 
 /**
  * @brief The reprojection camera_motion takes: previous * inverse(current), both row major view-projections without

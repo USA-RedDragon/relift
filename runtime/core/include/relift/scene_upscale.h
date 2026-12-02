@@ -21,6 +21,15 @@
 extern "C" {
 #endif
 
+/** @brief The color transfers of rl_upscale_inputs::color_transfer (relift/upscale.h) and rl_scene_upscale. */
+enum {
+    /** @brief color is the picture itself. */
+    RL_UPSCALE_TRANSFER_LINEAR,
+    /** @brief color is the square root of the picture (a perceptual encoding some games give their own upscale). */
+    RL_UPSCALE_TRANSFER_SQRT,
+    RL_UPSCALE_TRANSFERS
+};
+
 /** @brief Where a game's scene draws keep their camera: a uniform bank of one program stage, and offsets in it. */
 typedef struct rl_scene_camera {
     /** @brief The program stage (0 vertex) and the uniform bank (constant buffer slot) that hold the camera. */
