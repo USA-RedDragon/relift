@@ -3527,7 +3527,8 @@ static bool mesh_ind_buffer(void)
     mind.tried = true;
     VkBufferCreateInfo bci = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
                                .size = MESH_IND_COUNT_AT + 4,
-                               .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
+                               .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                                        VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
                                         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT };
     if (VK(vkCreateBuffer)(g.dev, &bci, NULL, &mind.buf) != VK_SUCCESS) {
         mind.buf = NULL;
@@ -3560,6 +3561,13 @@ static bool mesh_ind_buffer(void)
 }
 
 uint64_t nvn_mesh_ind_first_tasks(void) { return mesh_ind_buffer() ? mind.addr + MESH_IND_FIRSTS : 0; }
+
+VkBuffer nvn_mesh_ind_device(uint64_t *firsts, uint64_t *count)
+{
+    *firsts = MESH_IND_FIRSTS;
+    *count = MESH_IND_COUNT_AT;
+    return mesh_ind_buffer() ? mind.buf : NULL;
+}
 
 bool nvn_mesh_ind_convert(VkCommandBuffer cb, const nvn_mesh_ind *ind)
 {
