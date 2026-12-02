@@ -687,6 +687,30 @@ What you can do: build, run, change settings and bindings, build ROM patches in 
 
 What you cannot fix yourself: a miss. Each miss is a gap in discovery or in the runtime, and the fix is a general one in relift. That is where a report helps.
 
+### Write a code mod
+
+A game repository can ship code mods of its own, built in and switched on or off at start (`[[mods.bundled]]`, [Bundled code mods](../reference/configuration.md#bundled-code-mods)). A mod is a patch, a C file of hooks, or both. A hook names the guest instruction it runs before and the registers it touches; nothing about the lifted code or the runtime shows:
+
+```c
+#include <relift/mod.h>
+
+RL_GUEST_STRUCT(letters, RL_FIELD(0x40, float, speed));
+
+RL_HOOK_ENTRY(main, 0xafe140, RL_ARG(0, struct letters *, anim), RL_FARG(0, float, dt)) {
+    if (anim->speed > 0)
+        dt *= (float)relift_setting_float("text_speed");
+}
+```
+
+```toml
+[[mods.bundled]]
+name = "fast_text"
+label = "Fast text"
+source = "mods/fast_text.c"
+```
+
+`RL_HOOK(module, offset, ...)` runs before one instruction, `RL_HOOK_ENTRY` at a function's entry (and may `rl_return()` to skip it), `RL_HOOK_RETURN` before its returns. The build checks every hook against the analysis and every setting against `relift.toml`, and stops with the file and line of a wrong one. Byte patches stay `.pchtxt` or `.ips`.
+
 ### Report a stop
 
 Open an issue at [github.com/USA-RedDragon/relift/issues](https://github.com/USA-RedDragon/relift/issues) with:

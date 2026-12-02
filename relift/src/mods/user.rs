@@ -18,7 +18,7 @@ use super::{ExefsPatch, hash_files, walk};
 use crate::import::BoxError;
 
 /// One code mod as read.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct UserMod {
     /// The mod's name: its directory or file name.
     pub name: String,

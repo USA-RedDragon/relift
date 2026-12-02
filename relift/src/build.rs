@@ -1556,6 +1556,7 @@ fn lift_and_emit(
     let mut game_settings = crate::game_settings::read(Path::new("relift.toml"))?;
     game_settings.extend(stage.settings());
     crate::game_settings::check_dir(Path::new("overrides"), &game_settings)?;
+    stage.check_settings(&game_settings)?;
     let emitted = emit_modules(settings, target_cpu, &placed, &cdir, ui, &hints, &mut stage)?;
     let mut emitted = emitted;
     let cpu = Arm64 { cpu: target_cpu };
@@ -1565,6 +1566,9 @@ fn lift_and_emit(
         relift_cache::write_if_changed(&path, text.as_bytes())?;
         emitted.files.push(path);
         emitted.files.extend(stage.files.iter().cloned());
+        emitted
+            .files
+            .extend(stage.write_hook_units(&cdir.join("mods"), "relift/arm64/mod.h")?);
     }
     relift_cache::write_if_changed(&out.join(ENTRIES), emitted.entries.as_bytes())?;
     relift_cache::write_if_changed(&out.join("total.txt"), emitted.total.as_bytes())?;

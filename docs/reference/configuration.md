@@ -6,7 +6,8 @@ The project folder has one `relift.toml` for both: the keys below go at the top
 level and in the `[toolchain]`, `[emit]` and `[package]` tables, and the
 project's own data goes in the tables `[game]`, `[hints]`, `[settings.<key>]`,
 `[input]`, `[mods]`, `[n64]` and `[nds]`, which `relift import` and `relift run` write and
-which this page does not list. The settings loader skips those tables, so a
+which this page does not list, apart from `[[mods.bundled]]` ([Bundled code
+mods](#bundled-code-mods)). The settings loader skips those tables, so a
 mistyped setting is still an error. A project folder from an earlier relift has
 a `game.toml`; relift stops and says to move its tables into `relift.toml`.
 `relift.example.toml` lists every key. The table below is generated from the
@@ -94,3 +95,52 @@ What a game gets:
 - Run time: the pause sheet and its hotkeys take input only in a game
   (`rl_app_is_game`). An application keeps all its input; its settings screen
   is reached from outside, the app's icon menu.
+
+## Bundled code mods
+
+`[[mods.bundled]]` tables in a project's `relift.toml` declare code mods that are built into the program and switched at start. Each is a bool game setting `mod.<name>`, off unless `default = true`. A mod has a `patch`, a `source` or both.
+
+| Key | Meaning |
+|-----|---------|
+| `name` | Lowercase letters, digits and `_`; the setting is `mod.<name>`. |
+| `label`, `description` | What a launcher shows. |
+| `default` | Whether the mod is on when the player has not chosen. |
+| `patch` | A mod directory (Atmosphere or Ryujinx layout), an `.ips` named for the module's build id, or a `.pchtxt`; relative to the project. |
+| `source` | One C file of hooks (`relift/mod.h`, below); relative to the project. |
+| `exclusive` | Mods never on together with this one. |
+| `after` | Mods declared earlier that this one applies after when both are on. |
+
+Every function a mod patches, or holds one of its hooks, is lifted once for each mix of the mods that touch it, and the program picks the variant at start. Two mods may touch one function only when they are `exclusive` or ordered with `after`; at most four may touch one function.
+
+### Hooks
+
+A hook is a few lines of C that lifted code runs before a guest instruction. The source includes `<relift/mod.h>` and holds any number of hooks:
+
+```c
+#include <relift/mod.h>
+
+RL_GUEST_STRUCT(res, RL_FIELD(0xe5c, float, scale) RL_FIELD(0xe2c, uint32_t, apply));
+
+RL_HOOK(main, 0x31d3efc, RL_REG(x20, struct res *, r), RL_REG(w8, uint32_t, flags)) {
+    if (r->scale != 1.0f)
+        flags |= 8;
+}
+
+RL_HOOK_ENTRY(main, 0xafe140, RL_FARG(0, float, dt)) {
+    dt *= (float)relift_setting_float("text_speed");
+}
+
+RL_HOOK_RETURN(main, 0x623f10, RL_RET(float, speed)) {
+    speed *= 2;
+}
+```
+
+- `RL_HOOK(module, offset, bindings...)` runs before the instruction at `offset` in `module`; `RL_HOOK_ENTRY` before the first instruction of the function whose entry is at `offset`; `RL_HOOK_RETURN` before each of that function's returns (`ret`; a tail call out of the function is not a return). `module` is the name of a module of the game (`main`, `subsdk0`); `offset` counts from the module's start, in hex (`0x...`) or decimal.
+- Bindings name registers as typed variables. The body reads and writes them, and each one the body changed goes back to its register when the body ends, by `return` too. On A64: `RL_REG(r, type, name)` for `x0`-`x30`, `sp`, `w0`-`w30` (written back zero-extended), `s0`-`s31` and `d0`-`d31` (the low bytes of the vector register; the rest is kept); `RL_ARG(i, type, name)` for the i-th integer or pointer argument (`x0`-`x7`) and `RL_FARG(i, type, name)` for the i-th floating-point argument (`v0`-`v7`), in `RL_HOOK_ENTRY` only; `RL_RET(type, name)` for the result (`x0`, or `v0` for `float` and `double`), in `RL_HOOK_RETURN` only.
+- A binding of pointer type points at guest memory, at the register's guest address. `RL_GUEST_STRUCT(name, RL_FIELD(offset, type, field) ...)` (no commas between fields) declares `struct name` by the offsets of the fields a hook uses, so `r->scale` reads the float at offset 0xe5c. Fields are `const`: write one with `RL_SET(r->scale, 1.0f)`, which stores as lifted code does and sets the write marks the runtime's caches watch (a plain store through a pointer would miss them).
+- In `RL_HOOK_ENTRY`, `rl_return()` returns to the caller at once, the function not run; `rl_return_u64(v)`, `rl_return_f32(v)` and `rl_return_f64(v)` also set the result.
+- Plain forms: `X[n]` and `SP` (lvalues), `W(n)`, `S(n)`, `D(n)`, `rl_set_s(n, v)`, `rl_set_d(n, v)`; guest loads `rl_u8`, `rl_u16`, `rl_u32`, `rl_u64`, `rl_f32`, `rl_f64` (address) and stores `rl_put_u8` ... `rl_put_f64` (address, value), with write marks; `rl_ptr(addr)` and `rl_guest_addr(ptr)`; `rl_str(addr, buf, n)` copies a guest C string and `rl_streq(addr, "text")` compares one.
+- `relift_setting_bool`, `_int`, `_float` and `_enum` read the game's `[settings.<key>]` as in an override, and the build checks each key and type the same way. Each call site looks its setting up once and then reads one word (`rl_setting_cell`), so a hook that runs every frame pays nothing; it sees a new value as soon as the runtime takes it.
+- A hook runs inside lifted code on the guest thread: it must not block or call into the runtime beyond `relift/mod.h`.
+
+The build finds hooks by scanning the source for `RL_HOOK(`, `RL_HOOK_ENTRY(` and `RL_HOOK_RETURN(` outside comments, strings and preprocessor lines, one hook per macro, and adds the bindings at the start of each body (on the same line, so compiler messages name the file's own lines). It refuses, naming the mod and `file:line`: a malformed hook or binding, two hooks of one kind at one offset, `rl_return` outside `RL_HOOK_ENTRY`, a module the game does not have, an offset that is not an instruction of a function the analysis found (`RL_HOOK`) or not a function entry (`RL_HOOK_ENTRY`, `RL_HOOK_RETURN`), a return hook on a function with no return, and an undeclared or mistyped setting. It also refuses a mod whose patch files all name build ids no module of the game has, naming the ids it was made for and the dump's: a mod for another version of the game would otherwise build and do nothing.

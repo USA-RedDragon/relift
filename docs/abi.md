@@ -1002,7 +1002,14 @@ table and passes it to the loader in `rl_switch_program` (`units` and
 patches is registered as a switch that tail-calls through a slot, and at
 start the loader points every slot at the variant lifted for the mods whose
 bool settings (`mod.<name>`) are on, then writes the mods' data patches into
-guest memory. The
+guest memory. A function that holds a hook of a mod's C source
+(`relift/mod.h`) counts as patched by it: its variants with the mod on are
+emitted with the registers in the context (`regs_in_context`) and call
+`int rl_hook_<mod>_<kind>_<module>_<offset>(rl_ctx *c, uint8_t *mem)` at the
+start of the hooked instruction, with the budget stored before and the
+hoisted guards read again after. A nonzero result of an entry hook returns
+from the function as its `ret` would, through the link register and the
+return check. The
 runtime library names no symbol that the program provides, so it links as a
 shared library on every host.
 
@@ -1778,14 +1785,18 @@ are also call boundaries. [inferred]
       setjmp, longjmp, the unwinder's `rl_arm64_unw_jumpto`). Signal
       handlers start on the kernel's default mode and the kernel restores
       the interrupted one.
-    - Code mods add no host code: a user mod patches guest code before
+    - Code mods add no host entries: a user mod patches guest code before
       analysis, and a bundled mod's variants are lifted code too, so they
       run on the guest's mode like the rest. A bundled mod's switch
       (`rl_modsw_<module>_<entry>`, `mods.c`) is registered as an override
       so it replaces the lifted entry, with `RL_FN_LIFTED`, which keeps
-      it out of the host funnel. Override sources in the game repo, which
-      would be host code, are not built yet (`mods.bundled` refuses
-      `override`).
+      it out of the host funnel. A bundled mod's hooks (`source`,
+      `relift/mod.h`) are host C that lifted code calls inside the
+      variant, like an inline helper: they run on the guest's mode, on the
+      guest thread, and must not block or call into the runtime beyond
+      `relift/mod.h` (whose settings reads take a lock once per call site,
+      then read a word). Override sources in the game repo, which would be
+      host code, are not built yet (`mods.bundled` refuses `override`).
     - Flag-producing code under FZ runs on a flushing host too, where an
       exact tiny sum or difference is a zero with UE and PE instead of
       A64's UFC: every inline operation sends a zero result of two nonzero

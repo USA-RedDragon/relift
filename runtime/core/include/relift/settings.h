@@ -184,6 +184,13 @@ RL_RUNTIME_API const char *rl_setting_str(const char *key);
  * key binding and rebinds that control when set.
  */
 RL_RUNTIME_API const char *rl_setting_binding(const char *key);
+/**
+ * @brief The cell of a bool, int, float or enum setting: a word that always holds its effective value (the int, the
+ * enum's index, 0 or 1, or the bits of the double), stored again on every change. Readers load it with a relaxed atomic
+ * load and no lock, so a caller may look the cell up once and read it on every run of hot code. The cell of a key that
+ * is not a declared setting of the type holds 0. Valid until rl_settings_reset.
+ */
+RL_RUNTIME_API const uint64_t *rl_setting_cell(const char *key, rl_setting_type type);
 
 /** @brief Writes every declared setting's effective value to out, one `key = value (default|env|set)` line each. */
 RL_RUNTIME_API void rl_settings_dump(FILE *out);

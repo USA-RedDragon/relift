@@ -86,6 +86,41 @@ fn registers_in_the_context_are_macros_with_nothing_to_store() {
 }
 
 #[test]
+fn hooks_are_called_before_their_instruction_and_may_return() {
+    let code = [
+        word(0x04, 0, 5),
+        branch(0x07, 1, 2),
+        word(0x05, 0, 1),
+        word(0x03, 0, 0),
+    ];
+    let blocks = lift_all(&code, 0x100);
+    let hook = |name: &str, may_return| Hook {
+        name: name.into(),
+        may_return,
+    };
+    let opts = Options {
+        regs_in_context: true,
+        hooks: BTreeMap::from([
+            (0x100, vec![hook("h_entry", true)]),
+            (0x108, vec![hook("h_a", false), hook("h_b", false)]),
+        ]),
+        ..Options::default()
+    };
+    let out = emit(&Toy, &[function(0x100, &blocks)], &[], &opts);
+    let s = shard(&out);
+    let entry = s.find("L_100: {").expect("entry label");
+    let call = s
+        .find("if (RL_UNLIKELY(h_entry(c, mem))) {")
+        .expect("entry hook");
+    assert!(entry < call, "{s}");
+    assert!(s[call..].contains("return RL_OK;\n    }"), "{s}");
+    let a = s.find("(void)h_a(c, mem);").expect("hook a");
+    let b = s.find("(void)h_b(c, mem);").expect("hook b");
+    assert!(s.find("L_108: {").expect("label") < a && a < b, "{s}");
+    assert!(s.contains("extern int h_a(rl_ctx *, uint8_t *);"), "{s}");
+}
+
+#[test]
 fn calls_check_pending_and_tail_calls_use_musttail() {
     let code = [
         branch(0x02, 0, 2),
@@ -423,6 +458,7 @@ fn shards_declare_their_foreign_callees() {
             preempt_resume: false,
             count_insns: false,
             write_marks: false,
+            hooks: BTreeMap::new(),
         },
     );
     assert_eq!(out.files.len(), 4);
@@ -945,6 +981,7 @@ fn emit_with_reports_the_functions_done_after_each_shard() {
         preempt_resume: false,
         count_insns: false,
         write_marks: false,
+        hooks: BTreeMap::new(),
     };
     let mut seen = Vec::new();
     let out = emit_with(&Toy, &fns, &[], &opts, &mut |d, t| seen.push((d, t)));
