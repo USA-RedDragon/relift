@@ -3169,7 +3169,7 @@ static int midpass_forced = -1;
 void nvn_vk_midpass_force(int on) { midpass_forced = on; }
 
 /**
- * @brief RELIFT_NVN_MIDPASS (off; RELIFT_NVN_AB can name it): a chunk that comes due inside an open render pass is
+ * @brief RELIFT_NVN_MIDPASS (on, 0 off; measured on Ocarina -0.22 ms a present): a chunk that comes due inside an open render pass is
  * handed to the GPU there, not at the pass's end, so the GPU starts a long pass while the replay still records it.
  * Vulkan cannot resume a suspended pass in a later queue submit (VUID-VkSubmitInfo2-commandBuffer-06010: suspended
  * instances must be resumed later within the same pCommandBufferInfos), so the pass ends there and the next batch
@@ -3183,7 +3183,7 @@ static bool midpass_on(void)
     static int8_t is_ab = -1;
     if (midpass_forced >= 0)
         return midpass_forced != 0;
-    return nvn_flag("RELIFT_NVN_MIDPASS", &on, &is_ab) == 1;
+    return nvn_flag_on("RELIFT_NVN_MIDPASS", &on, &is_ab) == 1;
 }
 
 /**
