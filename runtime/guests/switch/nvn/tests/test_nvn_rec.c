@@ -10,7 +10,9 @@
 #include "nvn_vk.h"
 #include "runner.h"
 
+#include <dirent.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -494,4 +496,78 @@ TEST(nvn_recorder_makes_indirect_mesh_draws_in_order)
     CHECK_EQ(t_off, 0u);
     /* every call but reset, begin and end ran on the recorder's thread */
     CHECK_EQ(t_on, n_on - 3);
+}
+
+/**
+ * @brief Lines of the layer's sources that hold a pointer to a vkCmd* of their own, outside NVN_EXT_CMDS: a field or
+ * variable of a PFN_vkCmd type or of a function taking a VkCommandBuffer. Allowed: the recorder itself, and the
+ * debug label, which drains the ring before each call (nvn_label.c).
+ */
+static uint32_t stray_cmd_pointers(void)
+{
+    uint32_t n = 0;
+    DIR *d = opendir(NVN_SRC_DIR);
+    if (!d) {
+        printf("  cannot open %s\n", NVN_SRC_DIR);
+        return 1;
+    }
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        size_t len = strlen(e->d_name);
+        if (len < 3 || (strcmp(e->d_name + len - 2, ".c") && strcmp(e->d_name + len - 2, ".h")) ||
+            !strcmp(e->d_name, "nvn_rec.c") || !strcmp(e->d_name, "nvn_label.c"))
+            continue;
+        char path[1024], line[4096];
+        snprintf(path, sizeof path, "%s/%s", NVN_SRC_DIR, e->d_name);
+        FILE *f = fopen(path, "r");
+        if (!f) {
+            printf("  cannot open %s\n", path);
+            n++;
+        }
+        for (uint32_t at = 1; f && fgets(line, sizeof line, f); at++) {
+            const char *p = strstr(line, "(*");
+            bool fn = p && strstr(p, ")(VkCommandBuffer");
+            bool pfn = strstr(line, "PFN_vkCmd") && !strstr(line, "VK(") && !strstr(line, "#define VK");
+            if (fn || pfn) {
+                printf("  %s:%u holds a vkCmd* pointer outside NVN_EXT_CMDS: %s", e->d_name, at, line);
+                n++;
+            }
+        }
+        if (f)
+            fclose(f);
+    }
+    closedir(d);
+    return n;
+}
+
+/* Every extension command the layer calls through a pointer of its own goes through the recorder: each entry of
+ * NVN_EXT_CMDS has an encoder (else it does not compile) that the loaded pointer is made to point at, and no source
+ * of the layer declares another such pointer. A command made beside the ring runs on the wrong thread, ahead of the
+ * calls encoded before it. */
+TEST(nvn_recorder_encodes_every_extension_command)
+{
+    nvn_rec_unwrap_ext();
+    nvn_vkdev saved = g;
+    uint32_t n = 0;
+#define STAND_IN(name, params)                                                                                         \
+    g.name = (void(*) params)(uintptr_t)(0x1000 + 16 * n++);
+    NVN_EXT_CMDS(STAND_IN)
+#undef STAND_IN
+    CHECK(!nvn_rec_ext_wrapped());
+    nvn_rec_wrap_ext();
+    bool wrapped = nvn_rec_ext_wrapped();
+    uint32_t left = 0;
+    n = 0;
+#define SAME(name, params) left += (uintptr_t)g.name == (uintptr_t)(0x1000 + 16 * n++);
+    NVN_EXT_CMDS(SAME)
+#undef SAME
+    nvn_rec_unwrap_ext();
+#define RESTORE(name, params) g.name = saved.name;
+    NVN_EXT_CMDS(RESTORE)
+#undef RESTORE
+    nvn_rec_wrap_ext();
+    CHECK(wrapped);
+    CHECK_EQ(left, 0u);
+    CHECK(n >= 10);
+    CHECK_EQ(stray_cmd_pointers(), 0u);
 }
