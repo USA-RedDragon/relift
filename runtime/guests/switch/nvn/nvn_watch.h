@@ -140,7 +140,10 @@ void nvn_track_check_counts(uint64_t out[3]);
 void nvn_watch_exact_pages(uint64_t *pages, uint64_t *armed);
 /** @brief Stops tracking the whole host pages that [addr, addr + size) touches. */
 void nvn_track_remove(uint64_t addr, uint64_t size);
-/** @brief Marks every tracked page of the range dirty (the guest map changed under it, or the layer wrote it). */
+/**
+ * @brief Marks every tracked page of the range dirty (the guest map changed under it, or the layer wrote it); the
+ * epoch moves only when the range holds a tracked page.
+ */
 void nvn_track_dirty_all(uint64_t addr, uint64_t size);
 /** @brief A number that changes whenever a tracked page was dirtied: equal to an earlier value, nothing is dirty. */
 uint64_t nvn_track_epoch(void);
@@ -164,6 +167,16 @@ void nvn_track_collect(void (*run)(void *user, uint64_t addr, uint64_t size, boo
  * it (nvn_track_since) before its dirty flag is cleared.
  */
 void nvn_track_collect_at(uint64_t take, void (*run)(void *user, uint64_t addr, uint64_t size, bool fresh), void *user);
+/**
+ * @brief nvn_track_collect without taking the write marks first: pages tracked by marks are collected as the last
+ * nvn_track_harvest (or a collect that took marks) found them written. For mirrors, whose marks are taken where the
+ * console's driver would see the commands (a queue submit, a CPU event signal), not at every sync.
+ */
+void nvn_track_collect_taken(void (*run)(void *user, uint64_t addr, uint64_t size, bool fresh), void *user);
+/** @brief Takes the write marks of the pages tracked by marks and dirties those written, as a collect first does. */
+void nvn_track_harvest(void);
+/** @brief Whether nvn_track_add_marks tracks by marks now (the guest space keeps them and no test forced faults). */
+bool nvn_track_marks_on(void);
 /** @brief The bytes of the pages tracked for captures now (a walk of every page: for reports). */
 uint64_t nvn_track_tracked_bytes(void);
 /** @brief nvn_track_since: a page of the range was written after the take. */

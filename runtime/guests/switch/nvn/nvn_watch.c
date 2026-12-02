@@ -1683,12 +1683,16 @@ void nvn_track_dirty_all(uint64_t addr, uint64_t size)
     uint64_t first, end;
     track_pages(addr, size, &first, &end);
     uint64_t stamp = __atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE) + 1;
+    bool any = false;
     for (uint64_t p = first; p < end && p / CHUNK_PAGES < g_nchunks; p++) {
         chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
-        if (ck && (ck->flags[p % CHUNK_PAGES] & F_MIRROR))
+        if (ck && (ck->flags[p % CHUNK_PAGES] & F_MIRROR)) {
             set_dirty(ck, (uint32_t)(p % CHUNK_PAGES), stamp);
+            any = true;
+        }
     }
-    __atomic_add_fetch(&g_epoch, 1, __ATOMIC_RELEASE);
+    if (any)
+        __atomic_add_fetch(&g_epoch, 1, __ATOMIC_RELEASE);
 }
 
 uint64_t nvn_track_epoch(void) { return __atomic_load_n(&g_epoch, __ATOMIC_ACQUIRE); }
@@ -1752,6 +1756,10 @@ bool nvn_track_cpu_since(uint64_t addr, uint64_t size, uint64_t stamp)
             return false;
         chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
         if (ck && __atomic_load_n(&ck->cstamp[p % CHUNK_PAGES], __ATOMIC_ACQUIRE) > stamp)
+            return true;
+        /* a page tracked by marks has no CPU stamp: a mark not yet taken may be one made after stamp */
+        if (ck && (__atomic_load_n(&ck->flags[p % CHUNK_PAGES], __ATOMIC_ACQUIRE) & F_MARK) &&
+            rl_dirty_any(&hos.vm, p * hp, (p + 1) * hp))
             return true;
     }
     return false;
@@ -1841,16 +1849,39 @@ static void arm(chunk *ck, uint64_t base, uint32_t first, uint32_t last)
     raise_leave();
 }
 
+static void collect(uint64_t take, bool take_marks, void (*run)(void *user, uint64_t addr, uint64_t size, bool fresh),
+                    void *user);
+
 void nvn_track_collect(void (*run)(void *user, uint64_t addr, uint64_t size, bool fresh), void *user)
 {
-    nvn_track_collect_at(0, run, user);
+    collect(0, true, run, user);
 }
 
 void nvn_track_collect_at(uint64_t take, void (*run)(void *user, uint64_t addr, uint64_t size, bool fresh), void *user)
 {
+    collect(take, true, run, user);
+}
+
+void nvn_track_collect_taken(void (*run)(void *user, uint64_t addr, uint64_t size, bool fresh), void *user)
+{
+    collect(0, false, run, user);
+}
+
+void nvn_track_harvest(void)
+{
+    if (g_ready)
+        harvest();
+}
+
+bool nvn_track_marks_on(void) { return marks_on(); }
+
+static void collect(uint64_t take, bool take_marks, void (*run)(void *user, uint64_t addr, uint64_t size, bool fresh),
+                    void *user)
+{
     if (!g_ready)
         return;
-    harvest();
+    if (take_marks)
+        harvest();
     uint64_t hp = hos.vm.host_page;
     for (uint64_t c = 0; c < g_nchunks; c++) {
         chunk *ck = __atomic_load_n(&g_chunks[c], __ATOMIC_ACQUIRE);
