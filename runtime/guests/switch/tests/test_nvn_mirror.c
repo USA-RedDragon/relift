@@ -391,7 +391,7 @@ static bool land_up(land_env *e)
 
 static void land_down(void)
 {
-    nvn_vk_land_hold(false);
+    nvn_vk_land_hold(0);
     CHECK(nvn_vk_settle());
     nvn_vk_land_force(-1);
     nvn_vk_submit_lazy_force(-1);
@@ -409,7 +409,7 @@ TEST(nvn_land_a_read_of_a_page_whose_landing_was_handed_off_waits_and_sees_the_d
     uint64_t p8 = e.at + 8 * e.hp;
     uint32_t *w = (uint32_t *)(void *)(e.m + e.heap + 0x10000);
     *w = 0;
-    nvn_vk_land_hold(true);
+    nvn_vk_land_hold(1);
     uint64_t handed = nvn_vk_land_count(NVN_LANDRULE_RULES), reads = nvn_vk_land_count(NVN_LANDRULE_READ);
     CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64));
     /* the submit returned with the landing handed off: not landed yet, and a signal now waits behind it */
@@ -440,7 +440,7 @@ TEST(nvn_land_an_event_wait_on_a_queued_word_lands_first)
     uint32_t *w = (uint32_t *)(void *)(e.m + e.heap + 0x10000), *other = w + 1;
     *w = 0;
     *other = 0;
-    nvn_vk_land_hold(true);
+    nvn_vk_land_hold(1);
     CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64));
     CHECK(nvn_vk_land_defer(w, 3, true));
     CHECK(nvn_vk_land_defer(w, 4, true));
@@ -464,7 +464,7 @@ TEST(nvn_land_an_upload_of_a_page_with_a_pending_landing_keeps_the_device_bytes)
     if (!up)
         return;
     uint64_t p8 = e.at + 8 * e.hp;
-    nvn_vk_land_hold(true);
+    nvn_vk_land_hold(1);
     CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64));
     CHECK(nvn_vk_land_outstanding());
     /* the guest writes the same page beside the device's words while their landing is pending: the next upload of
@@ -2351,6 +2351,247 @@ static bool two_mirrors(rl_ctx **c, uint64_t *heap, uint64_t *a, uint64_t *b)
     *a = (*heap + 0x20000 + hp - 1) / hp * hp;
     *b = *a + 64 * hp + 0x40000;
     return nvn_pool_make(*heap + 0x100, *a, 64 * hp, 0) && nvn_pool_make(*heap + 0x200, *b, 64 * hp, 0);
+}
+
+/** @brief A mirror test's marking pipeline and replay (chain_up). */
+typedef struct chain_env {
+    rl_ctx *c;
+    uint64_t heap, a, b, hp, gpu;
+    uint8_t *m;
+    VkShaderModule sm;
+    VkPipelineLayout pl;
+    VkPipeline pipe;
+    replay r;
+} chain_env;
+
+static bool chain_up(chain_env *e)
+{
+    memset(e, 0, sizeof *e);
+    if (!two_mirrors(&e->c, &e->heap, &e->a, &e->b))
+        return false;
+    e->hp = hos.vm.host_page;
+    e->gpu = nvn_pool_gpu(e->heap + 0x100);
+    e->m = t_mem();
+    e->r.c = e->c;
+    e->r.mem = e->m;
+    nvn_vk_land_force(1);
+    return mark_pipeline(&e->sm, &e->pl, &e->pipe);
+}
+
+static void chain_down(chain_env *e)
+{
+    nvn_vk_land_hold(0);
+    CHECK(nvn_vk_settle());
+    nvn_vk_land_force(-1);
+    VK(vkDestroyPipeline)(g.dev, e->pipe, NULL);
+    VK(vkDestroyPipelineLayout)(g.dev, e->pl, NULL);
+    VK(vkDestroyShaderModule)(g.dev, e->sm, NULL);
+    rl_settings_set("nvn.memory", "auto");
+}
+
+/** @brief A batch with a marking store of value at byte off of a's page pg, ended by a submit (a set's end). */
+static bool chain_submit(chain_env *e, uint32_t pg, uint32_t off, uint32_t value)
+{
+    if (!nvn_mirror_sync(&e->r, false) || !nvn_vk_begin(&e->r))
+        return false;
+    mark_dispatch(e->pl, e->pipe, e->gpu + pg * e->hp + off, value);
+    return nvn_vk_submit(&e->r);
+}
+
+/** @brief Waits up to 2 s for cond() to hold. */
+static bool within_2s(bool (*cond)(void *), void *arg)
+{
+    int64_t t0 = rl_clock_ns();
+    while (!cond(arg))
+        if (rl_clock_ns() - t0 > 2000000000ll)
+            return false;
+    return true;
+}
+
+typedef struct guest_word {
+    uint8_t *m;
+    uint64_t at;
+    uint32_t want;
+} guest_word;
+
+static bool guest_is(void *arg)
+{
+    guest_word *w = arg;
+    return __atomic_load_n((uint32_t *)(void *)(w->m + w->at), __ATOMIC_ACQUIRE) == w->want;
+}
+
+static bool owes(void *arg)
+{
+    (void)arg;
+    return nvn_mirror_owes_unrecorded();
+}
+
+/*
+ * A set's end whose batch carries a page bitmap (a marking store) is handed to the landing thread: the submit returns
+ * with the bitmap in flight and no sync on the batch met. The thread lands the bitmap, sends the marked page back from
+ * a batch of its own (the replay is idle) and lands it, and the device's word reaches guest memory with no settle.
+ * Positive control: without the thread the submit returns with the word landed.
+ */
+TEST(nvn_land_a_bitmap_chain_is_handed_off_and_completed_by_the_landing_thread)
+{
+    chain_env e;
+    bool up = chain_up(&e);
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    uint64_t page = e.a + 37 * e.hp;
+    nvn_vk_land_force(0);
+    CHECK(chain_submit(&e, 37, 20, 0x5eed));
+    CHECK_EQ(rl_ld32(e.m, page + 20), 0x5eedu);
+    CHECK_EQ(nvn_vk_finished(), nvn_vk_submitted());
+    nvn_vk_land_force(1);
+    nvn_vk_land_hold(1);
+    uint64_t handed = nvn_vk_land_count(NVN_LANDRULE_RULES), drove = nvn_vk_land_count(NVN_LANDRULE_RULES + 3);
+    CHECK(chain_submit(&e, 37, 20, 0x6eed));
+    CHECK_EQ(nvn_vk_land_count(NVN_LANDRULE_RULES), handed + 1);
+    CHECK(nvn_vk_finished() < nvn_vk_submitted());
+    CHECK_EQ(rl_ld32(e.m, page + 20), 0x5eedu);
+    nvn_vk_land_hold(0);
+    guest_word gw = { e.m, page + 20, 0x6eed };
+    CHECK(within_2s(guest_is, &gw));
+    CHECK(nvn_vk_land_count(NVN_LANDRULE_RULES + 3) > drove);
+    chain_down(&e);
+}
+
+/*
+ * An event signal behind a bitmap chain is not seen before the chain's marked page lands; a guest sync through the
+ * bitmap's batch lands the whole chain, and the signal, before it says done.
+ */
+TEST(nvn_land_a_signal_behind_a_bitmap_chain_is_seen_only_with_the_marked_page_and_a_sync_lands_it)
+{
+    chain_env e;
+    bool up = chain_up(&e);
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    uint64_t page = e.a + 37 * e.hp;
+    uint32_t *w = (uint32_t *)(void *)(e.m + e.heap + 0x10000);
+    *w = 0;
+    nvn_vk_land_hold(1);
+    CHECK(chain_submit(&e, 37, 20, 0x7eed));
+    uint64_t seq = nvn_vk_submitted(), syncs = nvn_vk_land_count(NVN_LANDRULE_SYNC);
+    CHECK(nvn_vk_land_defer(w, 9, false));
+    CHECK_EQ(*w, 0u);
+    CHECK(nvn_vk_finished() < seq);
+    /* the settle a guest sync makes: the bitmap batch, its marked page and the signal */
+    CHECK(nvn_vk_settle_through(seq));
+    CHECK(nvn_vk_land_count(NVN_LANDRULE_SYNC) > syncs);
+    CHECK_EQ(rl_ld32(e.m, page + 20), 0x7eedu);
+    CHECK_EQ(__atomic_load_n(w, __ATOMIC_ACQUIRE), 9u);
+    CHECK(nvn_vk_finished() >= seq);
+    chain_down(&e);
+}
+
+/* A CPU read of a marked page while the bitmap chain is pending waits for the chain and sees the device's word. */
+TEST(nvn_land_a_read_during_a_bitmap_chain_sees_the_marked_page)
+{
+    chain_env e;
+    bool up = chain_up(&e);
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    uint64_t page = e.a + 37 * e.hp;
+    /* the thread lands the bitmap but sends nothing back: the marked page is owed with no readback holding it */
+    nvn_vk_land_hold(2);
+    CHECK(chain_submit(&e, 37, 20, 0x8eed));
+    CHECK(within_2s(owes, NULL));
+    CHECK_EQ(rl_ld32(e.m, page + 20), 0u);
+    uint64_t reads = nvn_vk_land_count(NVN_LANDRULE_READ);
+    /* a read of another page of the mirror is not held by the chain */
+    CHECK(nvn_vk_reading_guest(e.a + 50 * e.hp, 4));
+    CHECK_EQ(nvn_vk_land_count(NVN_LANDRULE_READ), reads);
+    CHECK(nvn_mirror_owes_unrecorded());
+    CHECK(nvn_vk_reading_guest(page + 20, 4));
+    CHECK_EQ(nvn_vk_land_count(NVN_LANDRULE_READ), reads + 1);
+    CHECK_EQ(rl_ld32(e.m, page + 20), 0x8eedu);
+    CHECK(!nvn_mirror_owes_unrecorded());
+    chain_down(&e);
+}
+
+/*
+ * An upload of a page the bitmap chain owes (the guest wrote beside the device's word) records the page's copy back
+ * ahead of the upload: guest memory and the mirror keep both writes.
+ */
+TEST(nvn_land_an_upload_of_a_page_the_bitmap_chain_owes_keeps_the_device_bytes)
+{
+    chain_env e;
+    bool up = chain_up(&e);
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    uint64_t page = e.a + 37 * e.hp;
+    /* the guest wrote another page: the owed page's copy back is recorded ahead of the upload, no wait */
+    nvn_vk_land_hold(2);
+    CHECK(chain_submit(&e, 37, 20, 0x8eed));
+    CHECK(within_2s(owes, NULL));
+    rl_st32(e.m, e.a + 45 * e.hp, 0x45);
+    uint64_t early = nvn_vk_land_count(NVN_LANDRULE_RULES + 2), uploads = nvn_vk_land_count(NVN_LANDRULE_UPLOAD);
+    nvn_mirror_take();
+    CHECK(nvn_mirror_sync(&e.r, false));
+    CHECK_EQ(nvn_vk_land_count(NVN_LANDRULE_RULES + 2), early + 1);
+    CHECK_EQ(nvn_vk_land_count(NVN_LANDRULE_UPLOAD), uploads);
+    CHECK(!nvn_mirror_owes_unrecorded());
+    CHECK(nvn_vk_flush(&e.r));
+    CHECK_EQ(rl_ld32(e.m, page + 20), 0x8eedu);
+    CHECK_EQ(rl_ld32(e.m, e.a + 45 * e.hp), 0x45u);
+    /* the guest wrote the owed page beside the device's word: the chain lands before the page is staged */
+    CHECK(chain_submit(&e, 37, 20, 0x9eed));
+    CHECK(within_2s(owes, NULL));
+    rl_st32(e.m, page + 100, 0xc0);
+    nvn_mirror_take();
+    CHECK(nvn_mirror_sync(&e.r, false));
+    CHECK_EQ(nvn_vk_land_count(NVN_LANDRULE_UPLOAD), uploads + 1);
+    CHECK(!nvn_mirror_owes_unrecorded());
+    CHECK(nvn_vk_flush(&e.r));
+    CHECK_EQ(rl_ld32(e.m, page + 20), 0x9eedu);
+    CHECK_EQ(rl_ld32(e.m, page + 100), 0xc0u);
+    /* the mirror holds both: a later device write to the page reads both back with its own */
+    nvn_vk_land_hold(0);
+    CHECK(chain_submit(&e, 37, 24, 0x77));
+    CHECK(nvn_vk_settle());
+    CHECK_EQ(rl_ld32(e.m, page + 20), 0x9eedu);
+    CHECK_EQ(rl_ld32(e.m, page + 24), 0x77u);
+    CHECK_EQ(rl_ld32(e.m, page + 100), 0xc0u);
+    chain_down(&e);
+}
+
+/* Many marking batches, each followed by a signal: each signal is seen only with its batch's marked word landed. */
+TEST(nvn_land_many_bitmap_chains_each_signal_is_seen_only_with_its_marked_word)
+{
+    chain_env e;
+    bool up = chain_up(&e);
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    uint64_t page = e.a + 37 * e.hp;
+    uint32_t *w = (uint32_t *)(void *)(e.m + e.heap + 0x10000);
+    *w = 0;
+    uint64_t handed = nvn_vk_land_count(NVN_LANDRULE_RULES), queued = nvn_vk_land_count(NVN_LANDRULE_RULES + 1);
+    uint32_t bad = 0;
+    for (uint32_t it = 1; it <= 150 && !bad; it++) {
+        if (!chain_submit(&e, 37 + it % 3, 4 * (it % 16), 0x10000 + it)) {
+            bad = it;
+            break;
+        }
+        if (!nvn_vk_land_defer(w, it, false))
+            __atomic_store_n(w, it, __ATOMIC_RELEASE);
+        int64_t t0 = rl_clock_ns();
+        while (__atomic_load_n(w, __ATOMIC_ACQUIRE) != it && rl_clock_ns() - t0 < 2000000000ll)
+            ;
+        if (__atomic_load_n(w, __ATOMIC_ACQUIRE) != it ||
+            rl_ld32(e.m, e.a + (37 + it % 3) * e.hp + 4 * (it % 16)) != 0x10000 + it)
+            bad = it;
+    }
+    CHECK_EQ(bad, 0u);
+    CHECK(nvn_vk_land_count(NVN_LANDRULE_RULES) >= handed + 100);
+    CHECK(nvn_vk_land_count(NVN_LANDRULE_RULES + 1) > queued);
+    (void)page;
+    chain_down(&e);
 }
 
 /*

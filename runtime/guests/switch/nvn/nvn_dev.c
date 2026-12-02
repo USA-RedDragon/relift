@@ -2779,7 +2779,7 @@ static uint64_t sync_wait_body(rl_ctx *c, uint8_t *mem)
     uint64_t rc = SYNC_FAILED;
     if (s && !s->signaled) {
         rc = SYNC_TIMEOUT_EXPIRED;
-    } else if (s && s->seq <= nvn_vk_finished()) {
+    } else if (s && nvn_vk_seq_met(s->seq)) {
         rc = SYNC_ALREADY_SIGNALED;
     } else if (s) {
         uint64_t timeout = c->x[1];

@@ -139,6 +139,8 @@ uint64_t nvnh_nvnEventGetValue(rl_ctx *c, uint8_t *mem)
     nvn_event *e = event_of(c);
     if (!e)
         return RL_PENDING;
+    /* event signals queued behind mirror landings (nvn_vk.c, land) are made before the guest reads the word */
+    nvn_vk_land_event_read((uint32_t *)(void *)(mem + e->addr));
     c->x[0] = __atomic_load_n((uint32_t *)(void *)(mem + e->addr), __ATOMIC_ACQUIRE);
     return nvn_ret(c);
 }
