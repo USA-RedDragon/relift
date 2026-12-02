@@ -60,6 +60,11 @@ Options:
           
           [default: exact]
 
+      --cpu <cpu>
+          the CPU a desktop build is compiled for: this-computer (the computer that builds), or for a game played on another computer modern-pc (AMD Ryzen 3000 / Intel Core 10th gen or newer), ryzen-3000 (AMD Ryzen 3000 or newer), intel-core-10 (Intel Core 10th gen or newer), steam-deck, any-pc (any 64-bit PC), apple-silicon (Apple silicon Mac), any-arm64; a compiler CPU name such as znver3 also works. The game stops at start, saying why, on a computer whose CPU lacks what it was built for
+          
+          [default: this-computer]
+
       --toolchain.clang <toolchain.clang>
           the clang driver
 
@@ -248,6 +253,11 @@ Options:
           
           [default: exact]
 
+      --cpu <cpu>
+          the CPU a desktop build is compiled for: this-computer (the computer that builds), or for a game played on another computer modern-pc (AMD Ryzen 3000 / Intel Core 10th gen or newer), ryzen-3000 (AMD Ryzen 3000 or newer), intel-core-10 (Intel Core 10th gen or newer), steam-deck, any-pc (any 64-bit PC), apple-silicon (Apple silicon Mac), any-arm64; a compiler CPU name such as znver3 also works. The game stops at start, saying why, on a computer whose CPU lacks what it was built for
+          
+          [default: this-computer]
+
       --toolchain.clang <toolchain.clang>
           the clang driver
 
@@ -424,6 +434,11 @@ Options:
           
           [default: exact]
 
+      --cpu <cpu>
+          the CPU a desktop build is compiled for: this-computer (the computer that builds), or for a game played on another computer modern-pc (AMD Ryzen 3000 / Intel Core 10th gen or newer), ryzen-3000 (AMD Ryzen 3000 or newer), intel-core-10 (Intel Core 10th gen or newer), steam-deck, any-pc (any 64-bit PC), apple-silicon (Apple silicon Mac), any-arm64; a compiler CPU name such as znver3 also works. The game stops at start, saying why, on a computer whose CPU lacks what it was built for
+          
+          [default: this-computer]
+
       --toolchain.clang <toolchain.clang>
           the clang driver
 
@@ -596,6 +611,11 @@ Options:
           the GPU float math of the shader tables a build makes for this machine: exact (the console's results), or native or both (also the table of the host GPU's own math, which a run uses with gpu.math=native). Packages and phone targets always carry both
           
           [default: exact]
+
+      --cpu <cpu>
+          the CPU a desktop build is compiled for: this-computer (the computer that builds), or for a game played on another computer modern-pc (AMD Ryzen 3000 / Intel Core 10th gen or newer), ryzen-3000 (AMD Ryzen 3000 or newer), intel-core-10 (Intel Core 10th gen or newer), steam-deck, any-pc (any 64-bit PC), apple-silicon (Apple silicon Mac), any-arm64; a compiler CPU name such as znver3 also works. The game stops at start, saying why, on a computer whose CPU lacks what it was built for
+          
+          [default: this-computer]
 
       --toolchain.clang <toolchain.clang>
           the clang driver
@@ -780,6 +800,11 @@ Options:
           
           [default: exact]
 
+      --cpu <cpu>
+          the CPU a desktop build is compiled for: this-computer (the computer that builds), or for a game played on another computer modern-pc (AMD Ryzen 3000 / Intel Core 10th gen or newer), ryzen-3000 (AMD Ryzen 3000 or newer), intel-core-10 (Intel Core 10th gen or newer), steam-deck, any-pc (any 64-bit PC), apple-silicon (Apple silicon Mac), any-arm64; a compiler CPU name such as znver3 also works. The game stops at start, saying why, on a computer whose CPU lacks what it was built for
+          
+          [default: this-computer]
+
       --toolchain.clang <toolchain.clang>
           the clang driver
 
@@ -950,6 +975,11 @@ Options:
           the GPU float math of the shader tables a build makes for this machine: exact (the console's results), or native or both (also the table of the host GPU's own math, which a run uses with gpu.math=native). Packages and phone targets always carry both
           
           [default: exact]
+
+      --cpu <cpu>
+          the CPU a desktop build is compiled for: this-computer (the computer that builds), or for a game played on another computer modern-pc (AMD Ryzen 3000 / Intel Core 10th gen or newer), ryzen-3000 (AMD Ryzen 3000 or newer), intel-core-10 (Intel Core 10th gen or newer), steam-deck, any-pc (any 64-bit PC), apple-silicon (Apple silicon Mac), any-arm64; a compiler CPU name such as znver3 also works. The game stops at start, saying why, on a computer whose CPU lacks what it was built for
+          
+          [default: this-computer]
 
       --toolchain.clang <toolchain.clang>
           the clang driver
@@ -1147,6 +1177,11 @@ Options:
           
           [default: exact]
 
+      --cpu <cpu>
+          the CPU a desktop build is compiled for: this-computer (the computer that builds), or for a game played on another computer modern-pc (AMD Ryzen 3000 / Intel Core 10th gen or newer), ryzen-3000 (AMD Ryzen 3000 or newer), intel-core-10 (Intel Core 10th gen or newer), steam-deck, any-pc (any 64-bit PC), apple-silicon (Apple silicon Mac), any-arm64; a compiler CPU name such as znver3 also works. The game stops at start, saying why, on a computer whose CPU lacks what it was built for
+          
+          [default: this-computer]
+
       --toolchain.clang <toolchain.clang>
           the clang driver
 
@@ -1318,6 +1353,11 @@ Options:
           
           [default: exact]
 
+      --cpu <cpu>
+          the CPU a desktop build is compiled for: this-computer (the computer that builds), or for a game played on another computer modern-pc (AMD Ryzen 3000 / Intel Core 10th gen or newer), ryzen-3000 (AMD Ryzen 3000 or newer), intel-core-10 (Intel Core 10th gen or newer), steam-deck, any-pc (any 64-bit PC), apple-silicon (Apple silicon Mac), any-arm64; a compiler CPU name such as znver3 also works. The game stops at start, saying why, on a computer whose CPU lacks what it was built for
+          
+          [default: this-computer]
+
       --toolchain.clang <toolchain.clang>
           the clang driver
 
@@ -1488,6 +1528,11 @@ Options:
           the GPU float math of the shader tables a build makes for this machine: exact (the console's results), or native or both (also the table of the host GPU's own math, which a run uses with gpu.math=native). Packages and phone targets always carry both
           
           [default: exact]
+
+      --cpu <cpu>
+          the CPU a desktop build is compiled for: this-computer (the computer that builds), or for a game played on another computer modern-pc (AMD Ryzen 3000 / Intel Core 10th gen or newer), ryzen-3000 (AMD Ryzen 3000 or newer), intel-core-10 (Intel Core 10th gen or newer), steam-deck, any-pc (any 64-bit PC), apple-silicon (Apple silicon Mac), any-arm64; a compiler CPU name such as znver3 also works. The game stops at start, saying why, on a computer whose CPU lacks what it was built for
+          
+          [default: this-computer]
 
       --toolchain.clang <toolchain.clang>
           the clang driver
@@ -1661,6 +1706,11 @@ Options:
           the GPU float math of the shader tables a build makes for this machine: exact (the console's results), or native or both (also the table of the host GPU's own math, which a run uses with gpu.math=native). Packages and phone targets always carry both
           
           [default: exact]
+
+      --cpu <cpu>
+          the CPU a desktop build is compiled for: this-computer (the computer that builds), or for a game played on another computer modern-pc (AMD Ryzen 3000 / Intel Core 10th gen or newer), ryzen-3000 (AMD Ryzen 3000 or newer), intel-core-10 (Intel Core 10th gen or newer), steam-deck, any-pc (any 64-bit PC), apple-silicon (Apple silicon Mac), any-arm64; a compiler CPU name such as znver3 also works. The game stops at start, saying why, on a computer whose CPU lacks what it was built for
+          
+          [default: this-computer]
 
       --toolchain.clang <toolchain.clang>
           the clang driver
@@ -1840,6 +1890,11 @@ Options:
           the GPU float math of the shader tables a build makes for this machine: exact (the console's results), or native or both (also the table of the host GPU's own math, which a run uses with gpu.math=native). Packages and phone targets always carry both
           
           [default: exact]
+
+      --cpu <cpu>
+          the CPU a desktop build is compiled for: this-computer (the computer that builds), or for a game played on another computer modern-pc (AMD Ryzen 3000 / Intel Core 10th gen or newer), ryzen-3000 (AMD Ryzen 3000 or newer), intel-core-10 (Intel Core 10th gen or newer), steam-deck, any-pc (any 64-bit PC), apple-silicon (Apple silicon Mac), any-arm64; a compiler CPU name such as znver3 also works. The game stops at start, saying why, on a computer whose CPU lacks what it was built for
+          
+          [default: this-computer]
 
       --toolchain.clang <toolchain.clang>
           the clang driver

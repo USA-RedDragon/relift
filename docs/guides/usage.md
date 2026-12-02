@@ -109,6 +109,88 @@ Lifted RSP code of a Nintendo 64 program is always built at
 <!-- docgen:const crate=relift name=n64::RSP_OPT -->`-O2`<!-- /docgen:const -->. A Switch program's lifted code is
 built at -O2 in both builds, and its cold copy at -Os.
 
+## Building for another computer
+
+A relift game is built on the player's own computer, so a desktop build
+compiles its lifted code and the runtime for that computer's CPU: the
+setting `cpu` defaults to <!-- docgen:const crate=relift name=cpu::THIS_COMPUTER -->`this-computer`<!-- /docgen:const -->, the
+compiler's `native`. A build made on one computer and played on another
+(a desktop build copied to a Steam Deck, say) needs the other computer's
+CPU named, since a desktop CPU may have extensions the other lacks (a
+Ryzen 7950X has AVX-512, the Steam Deck does not):
+
+```text
+relift build --cpu steam-deck
+```
+
+or `cpu = "steam-deck"` at the top of `relift.toml`, or `RELIFT_CPU`.
+
+| Choice | Covers | Compiler CPU (x86-64) | Compiler CPU (arm64) |
+|---|---|---|---|
+| `this-computer` | the computer that builds | `native` | `native` |
+| `modern-pc` | AMD Ryzen 3000 / Intel Core 10th gen or newer | `x86-64-v3` | |
+| `ryzen-3000` | AMD Ryzen 3000 or newer | `znver1` | |
+| `intel-core-10` | Intel Core 10th gen or newer | `skylake` | |
+| `steam-deck` | Steam Deck | `znver2` | |
+| `any-pc` | any 64-bit PC | `x86-64` | |
+| `apple-silicon` | Apple silicon Mac | | `apple-m1` |
+| `any-arm64` | any 64-bit Arm computer | | `generic` |
+
+Each choice maps to the lowest compiler CPU that every chip of the family
+has:
+
+- `ryzen-3000` is `znver1`, not `znver2`: the Ryzen 3 3200G and Ryzen 5
+  3400G APUs are sold as Ryzen 3000 but are 12 nm "Picasso" Zen+ chips
+  ([TechPowerUp](https://www.techpowerup.com/256425/amd-ryzen-3-3200g-and-ryzen-5-3400g-detailed-new-slide-leak),
+  [WikiChip](https://en.wikichip.org/wiki/amd/ryzen_5/3400g)). With clang 23,
+  `znver1`'s instruction set extensions are a subset of every later Zen's.
+- `intel-core-10` is `skylake` (AVX2, no AVX-512): Intel's 10th generation
+  Core is both 14 nm Comet Lake, a Skylake-derived core, and 10 nm Ice Lake
+  with AVX-512 ([Ice Lake](https://en.wikipedia.org/wiki/Ice_Lake_(microprocessor)),
+  [Comet Lake](https://en.wikipedia.org/wiki/Comet_Lake)). With clang 23,
+  `skylake`'s extensions are a subset of Ice Lake's, Tiger Lake's, Alder
+  Lake's and every later Core's (only SGX differs, which compiled C never
+  uses). The choice says Core (i3 and up): the Pentium Gold and Celeron chips
+  of the same generation have no AVX at all; the Pentium Gold G6400 lists
+  only SSE4.1 and SSE4.2
+  ([Intel](https://www.intel.com/content/www/us/en/products/sku/199288/intel-pentium-gold-g6400-processor-4m-cache-4-00-ghz/specifications.html)).
+  Build those with `any-pc`.
+- `steam-deck` is `znver2`: the Steam Deck's CPU is a Zen 2 4-core APU, both
+  the LCD and OLED models ([Valve](https://www.steamdeck.com/en/tech)).
+- `modern-pc` is `x86-64-v3` (AVX2, BMI2, FMA, MOVBE), a subset of both
+  `znver1` and `skylake` with clang 23.
+- `apple-silicon` is `apple-m1`, the first Apple silicon chip.
+
+A compiler CPU name (`znver3`, `x86-64-v2`, `alderlake`, `apple-m2`) works
+too, for experts. A release build that packs an AppImage compiles with
+`zig cc`, which takes `-mcpu=` in its own spelling (`x86_64_v3`); relift
+writes the flag for whichever compiler it runs. Builds for `--target`
+(Android, iOS, Windows) keep the target's own flags.
+
+The build asks the compiler which extensions the choice enables and records
+them in the program's description (`needs.cpu` in `--relift-info`: the
+choice, its name in plain words, the compiler's CPU, the extensions). Before
+any other code of the program runs, it compares them with the running CPU
+(CPUID on x86-64, `getauxval` on Linux arm64, `sysctl` on macOS). When one
+is missing it stops with status 1, writes this to stderr and, on a desktop,
+shows it in a message box (not with `RELIFT_VIDEO=headless`).
+`RELIFT_CPU_HIDE`, a comma-separated list of extensions, makes the check
+treat those as missing, to see the message on a computer that has them; a
+`--cpu modern-pc` build run with `RELIFT_CPU_HIDE=avx,avx2,bmi2,fma,f16c` on
+a Ryzen 9 7950X prints:
+
+```text
+This build of the game was made for: AMD Ryzen 3000 / Intel Core 10th gen or newer (CPU type x86-64-v3).
+This computer's CPU, AMD Ryzen 9 7950X 16-Core Processor, lacks fma, avx, f16c, avx2, bmi2, which the build's code uses.
+
+To play on this computer, build the game again with relift:
+- on this computer: relift build, which builds for the computer it runs on; or
+- on the other computer: relift build --cpu NAME, with a NAME this computer's CPU is, such as --cpu any-pc, which runs on any 64-bit PC (relift build --help lists the names).
+```
+
+`--relift-info` skips the check, so a launcher reads the description on
+any computer.
+
 ## Picture scaling
 
 A built program scales each window's picture by the `picture.filter` setting
