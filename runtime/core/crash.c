@@ -327,7 +327,10 @@ size_t rl_crash_format(const rl_crash_info *ci, char *buf, size_t n)
         else
             put(&o, " (outside guest memory)");
     }
-    put(&o, ", host pc %p\n", (void *)ci->pc);
+    put(&o, ", host pc %p", (void *)ci->pc);
+    if (ci->thread[0])
+        put(&o, ", thread %s", ci->thread);
+    put(&o, "\n");
     bool guard = false;
     const rl_fiber *f = ci->sp ? rl_fiber_find(ci->sp, &guard) : NULL;
     bool addr_guard = false;
