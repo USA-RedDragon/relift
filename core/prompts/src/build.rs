@@ -120,6 +120,11 @@ pub fn fit(
     (outline.transformed(s, dx, dy), advance)
 }
 
+/// One drawing's identity: its family, inputs with their ways, and the game glyph box it is fitted to.
+type DrawingKey = (Family, Vec<(Input, Option<Way>)>, [i32; 5]);
+/// A variant planned for a code: its family, its inputs as the runtime reports them, and its glyph.
+type Planned = (u8, Vec<(u8, i8, u16)>, u16);
+
 /// What [`build_font`] made.
 pub struct Made {
     /// The font (inner, before any container of the guest's).
@@ -167,9 +172,8 @@ pub fn build_font(
     let src = FontOutlines::read(source).map_err(Error::Font)?;
     let first = src.glyphs.len();
     let mut extra: Vec<NewGlyph> = Vec::new();
-    let mut pool: HashMap<(Family, Vec<(Input, Option<Way>)>, [i32; 5]), Option<u16>> =
-        HashMap::new();
-    let mut plans: Vec<(u32, Vec<(u8, Vec<(u8, i8, u16)>, u16)>)> = Vec::new();
+    let mut pool: HashMap<DrawingKey, Option<u16>> = HashMap::new();
+    let mut plans: Vec<(u32, Vec<Planned>)> = Vec::new();
     for (&code, controls) in codes {
         let (_, outline, adv) = src.glyph_of(code).ok_or(Error::NoGlyph(code))?;
         let bounds = outline.ink_bounds().ok_or(Error::NoGlyph(code))?;

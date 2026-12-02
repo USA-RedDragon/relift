@@ -862,7 +862,7 @@ fn mouse(filled: Option<u16>, ways: &[Way]) -> Art {
 }
 
 fn stick_way(axis: u16, half: i8) -> Vec<Way> {
-    let x = axis % 2 == 0;
+    let x = axis.is_multiple_of(2);
     match (x, half) {
         (true, 1) => vec![Way::Right],
         (true, -1) => vec![Way::Left],

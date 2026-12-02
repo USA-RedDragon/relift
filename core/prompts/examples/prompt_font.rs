@@ -51,7 +51,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         }
-        std::fs::write(out.join(format!("{}.otf", family.name())), bytes)?;
+        relift_cache::write_if_changed(&out.join(format!("{}.otf", family.name())), &bytes)?;
     }
     let files = [File {
         path: entry.file.clone(),
@@ -59,7 +59,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         size: made.font.bytes.len() as u64,
         slots: made.slots,
     }];
-    std::fs::write(out.join(overlay::FILE), overlay::write(&files))?;
+    relift_cache::write_if_changed(&out.join(overlay::FILE), &overlay::write(&files))?;
     println!(
         "{} glyphs added, font {} bytes",
         made.added,
