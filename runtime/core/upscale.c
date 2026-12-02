@@ -14,11 +14,13 @@
 #include "fsr3.h"
 #include "taa.h"
 #include "dlss.h"
+#include "scenein.h"
 #include "hostlib.h"
 #include "post_data.h"
 #include "vkmin.h"
 #include "spirvval.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -109,6 +111,10 @@ struct rl_upscaler {
     rl_taa *taa;
     /** @brief NVIDIA DLSS, for its choice on images where it starts; frames without its inputs run FSR 1. */
     rl_dlss *dlss;
+    /** @brief The camera motion and colour decode passes, made the first time a frame asks for them. */
+    rl_scenein *scene;
+    /** @brief The device, for the passes made later. */
+    rl_post_device dev;
     uint32_t used, choice, kind;
 };
 
@@ -329,6 +335,7 @@ rl_upscaler *rl_upscaler_new(const rl_post_device *device, uint32_t choice, uint
     if (!u)
         return NULL;
     u->device = device->device;
+    u->dev = *device;
     u->choice = choice;
     u->kind = kind;
     void *(RLVK_CALL *gdpa)(rlvk_handle, const char *);
@@ -453,10 +460,147 @@ static bool rect_inside(const rl_upscale_rect *r, const rl_upscale_image *im)
            r->height <= im->height - r->y;
 }
 
+bool rl_upscale_reprojection(const float current[16], const float previous[16], float out[16])
+{
+    for (int i = 0; i < 16; i++)
+        out[i] = i % 5 == 0 ? 1.0f : 0.0f;
+    for (int i = 0; i < 16; i++)
+        if (!isfinite(current[i]) || !isfinite(previous[i]))
+            return false;
+    double a[4][8];
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 8; c++)
+            a[r][c] = c < 4 ? current[r * 4 + c] : (c - 4 == r ? 1.0 : 0.0);
+    for (int c = 0; c < 4; c++) {
+        int p = c;
+        for (int r = c + 1; r < 4; r++)
+            if (fabs(a[r][c]) > fabs(a[p][c]))
+                p = r;
+        if (fabs(a[p][c]) < 1e-12)
+            return false;
+        for (int k = 0; k < 8 && p != c; k++) {
+            double t = a[p][k];
+            a[p][k] = a[c][k];
+            a[c][k] = t;
+        }
+        double inv = 1.0 / a[c][c];
+        for (int k = 0; k < 8; k++)
+            a[c][k] *= inv;
+        for (int r = 0; r < 4; r++) {
+            if (r == c || a[r][c] == 0.0)
+                continue;
+            double f = a[r][c];
+            for (int k = 0; k < 8; k++)
+                a[r][k] -= f * a[c][k];
+        }
+    }
+    float m[16];
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++) {
+            double v = 0.0;
+            for (int k = 0; k < 4; k++)
+                v += (double)previous[r * 4 + k] * a[k][c + 4];
+            if (!isfinite(v) || fabs(v) > 3.4e38)
+                return false;
+            m[r * 4 + c] = (float)v;
+        }
+    memcpy(out, m, sizeof m);
+    return true;
+}
+
+void rl_upscale_unjitter(float m[16], const float ndc[2], bool clip_y_up)
+{
+    float dy = clip_y_up ? -ndc[1] : ndc[1];
+    for (int c = 0; c < 4; c++) {
+        m[0 * 4 + c] -= ndc[0] * m[3 * 4 + c];
+        m[1 * 4 + c] -= dy * m[3 * 4 + c];
+    }
+}
+
+bool rl_upscale_object_previous(const float previous[16], const float previous_model[12], const float model[12],
+                                float out[16])
+{
+    memcpy(out, previous, 16 * sizeof(float));
+    for (int i = 0; i < 12; i++)
+        if (!isfinite(previous_model[i]) || !isfinite(model[i]))
+            return false;
+    for (int i = 0; i < 16; i++)
+        if (!isfinite(previous[i]))
+            return false;
+    double l[3][3], t[3];
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 3; c++)
+            l[r][c] = model[r * 4 + c];
+        t[r] = model[r * 4 + 3];
+    }
+    double det = l[0][0] * (l[1][1] * l[2][2] - l[1][2] * l[2][1]) - l[0][1] * (l[1][0] * l[2][2] - l[1][2] * l[2][0]) +
+                 l[0][2] * (l[1][0] * l[2][1] - l[1][1] * l[2][0]);
+    if (!(fabs(det) > 1e-20))
+        return false;
+    double inv[4][4] = { { 0 } };
+    inv[0][0] = (l[1][1] * l[2][2] - l[1][2] * l[2][1]) / det;
+    inv[0][1] = (l[0][2] * l[2][1] - l[0][1] * l[2][2]) / det;
+    inv[0][2] = (l[0][1] * l[1][2] - l[0][2] * l[1][1]) / det;
+    inv[1][0] = (l[1][2] * l[2][0] - l[1][0] * l[2][2]) / det;
+    inv[1][1] = (l[0][0] * l[2][2] - l[0][2] * l[2][0]) / det;
+    inv[1][2] = (l[0][2] * l[1][0] - l[0][0] * l[1][2]) / det;
+    inv[2][0] = (l[1][0] * l[2][1] - l[1][1] * l[2][0]) / det;
+    inv[2][1] = (l[0][1] * l[2][0] - l[0][0] * l[2][1]) / det;
+    inv[2][2] = (l[0][0] * l[1][1] - l[0][1] * l[1][0]) / det;
+    for (int r = 0; r < 3; r++)
+        inv[r][3] = -(inv[r][0] * t[0] + inv[r][1] * t[1] + inv[r][2] * t[2]);
+    inv[3][3] = 1.0;
+    double pm[4][4] = { { 0 } }, both[4][4];
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 4; c++)
+            pm[r][c] = previous_model[r * 4 + c];
+    pm[3][3] = 1.0;
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++) {
+            double v = 0.0;
+            for (int k = 0; k < 4; k++)
+                v += pm[r][k] * inv[k][c];
+            both[r][c] = v;
+        }
+    float m[16];
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++) {
+            double v = 0.0;
+            for (int k = 0; k < 4; k++)
+                v += (double)previous[r * 4 + k] * both[k][c];
+            if (!isfinite(v) || fabs(v) > 3.4e38)
+                return false;
+            m[r * 4 + c] = (float)v;
+        }
+    memcpy(out, m, sizeof m);
+    return true;
+}
+
+static bool record_choice(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs *in);
+
 bool rl_upscaler_record(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs *in)
 {
     if (!u || !cmd || !in || !in->color.handle || !in->out.handle || !rect_inside(&in->in, &in->color) ||
         !rect_inside(&in->out_rect, &in->out) || u->used == SETS)
+        return false;
+    bool motion = in->camera_motion && in->depth.handle && !in->motion.handle && rl_upscale_temporal(u->choice);
+    if (!motion && !rl_scenein_decodes(in))
+        return record_choice(u, cmd, in);
+    if (u->kind != RL_UPSCALE_IMAGES)
+        return false;
+    if (!u->scene && !(u->scene = rl_scenein_new(&u->dev)))
+        return false;
+    rl_upscale_inputs staged;
+    rl_upscale_inputs ask = *in;
+    ask.camera_motion = motion;
+    if (!rl_scenein_before(u->scene, cmd, &ask, &staged))
+        return false;
+    return record_choice(u, cmd, &staged) && rl_scenein_after(u->scene, cmd, in);
+}
+
+static bool record_choice(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs *in)
+{
+    if (!rect_inside(&in->out_rect, &in->out) || u->used == SETS)
         return false;
     if (u->dlss && rl_dlss_takes(in))
         return rl_dlss_record(u->dlss, cmd, in);
@@ -554,6 +698,7 @@ void rl_upscaler_retire(rl_upscaler *u)
     rl_fsr3_retire(u->fsr3);
     rl_taa_retire(u->taa);
     rl_dlss_retire(u->dlss);
+    rl_scenein_retire(u->scene);
 }
 
 void rl_upscaler_free(rl_upscaler *u)
@@ -564,6 +709,7 @@ void rl_upscaler_free(rl_upscaler *u)
     rl_fsr3_free(u->fsr3);
     rl_taa_free(u->taa);
     rl_dlss_free(u->dlss);
+    rl_scenein_free(u->scene);
     buf_drop(u, &u->old);
     buf_drop(u, &u->work);
     if (u->sampler)

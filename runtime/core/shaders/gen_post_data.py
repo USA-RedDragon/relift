@@ -59,6 +59,8 @@ PASSES = [
     ("taa", "taa.comp", []),
     ("taa_rcas", "taa_rcas.comp", []),
     ("changemask", "changemask.comp", []),
+    ("cammotion", "cammotion.comp", []),
+    ("decode", "decode.comp", []),
     ("overlay", "overlay.comp", []),
 ]
 

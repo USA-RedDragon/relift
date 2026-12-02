@@ -105,7 +105,59 @@ typedef struct rl_upscale_inputs {
     rl_upscale_image reactive;
     /** @brief The picture written, at display size. */
     rl_upscale_image out;
+    /**
+     * @brief For a game that writes no motion vectors: with depth and no motion image, a temporal choice makes the
+     * camera's own from depth (each pixel's point taken back through the frame before's camera). Only what the
+     * camera's move moves gets its motion: an object that moves by itself gets the motion of what is behind it.
+     */
+    bool camera_motion;
+    /**
+     * @brief This frame's clip space, jitter taken off, to the frame before's (row major: clip = M * position), for
+     * camera_motion; ignored when reset is set.
+     */
+    float reproject[16];
+    /** @brief The game's clip y points up the picture (OpenGL's and NVN's), for camera_motion. */
+    bool clip_y_up;
+    /** @brief The game's clip depth runs from -1 to 1 for the depth image's 0 to 1 (NVN's default), for camera_motion. */
+    bool depth_minus_one;
+    /**
+     * @brief How color encodes the picture out gets (RL_UPSCALE_TRANSFER_*): the choice upscales the encoded colour
+     * and its result is decoded into out. 0, linear, writes it as it is.
+     */
+    uint32_t color_transfer;
 } rl_upscale_inputs;
+
+/** @brief The color transfers of rl_upscale_inputs::color_transfer. */
+enum {
+    /** @brief color is the picture itself. */
+    RL_UPSCALE_TRANSFER_LINEAR,
+    /** @brief color is the square root of the picture (a perceptual encoding some games give their own upscale). */
+    RL_UPSCALE_TRANSFER_SQRT,
+    RL_UPSCALE_TRANSFERS
+};
+
+/**
+ * @brief The reprojection camera_motion takes: previous * inverse(current), both row major view-projections without
+ * their jitter, into out (row major). False when either is not finite, current is singular, or the result does not
+ * fit in floats; out is then the identity.
+ */
+RL_RUNTIME_API bool rl_upscale_reprojection(const float current[16], const float previous[16], float out[16]);
+
+/**
+ * @brief Takes a jitter out of the row major matrix m (a projection or view-projection): the content shift ndc (x
+ * right and y down the picture, rl_jitter's ndc) comes off its first two rows, times its w row. clip_y_up: the
+ * matrix's clip y points up the picture.
+ */
+RL_RUNTIME_API void rl_upscale_unjitter(float m[16], const float ndc[2], bool clip_y_up);
+
+/**
+ * @brief The frame before's view-projection for one object that moved (relift-made motion vectors): previous *
+ * previous_model * inverse(model), in double, into out (row major 4x4); the models are row major 3x4 affine
+ * (object to world). A program computing previous clip = out * model * position then gets previous * previous_model *
+ * position, the object's own motion. False (out = previous) when model is not invertible or a value is not finite.
+ */
+RL_RUNTIME_API bool rl_upscale_object_previous(const float previous[16], const float previous_model[12],
+                                              const float model[12], float out[16]);
 
 /** @brief A stage started on one device for one choice. */
 typedef struct rl_upscaler rl_upscaler;

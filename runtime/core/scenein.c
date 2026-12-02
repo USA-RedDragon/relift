@@ -1,0 +1,290 @@
+/**
+ * @file scenein.c
+ * @brief The camera's motion vectors and the decoded output for games without an upscaler of their own (scenein.h):
+ * two compute passes, a motion image at the render size and a picture at the output rectangle's size, each made
+ * again when a frame needs it larger.
+ */
+#include "scenein.h"
+
+#include "core.h"
+#include "post_data.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#define RECORDS 32u
+#define CB_STRIDE 256u
+
+/** @brief cammotion.comp's Params, std140. */
+typedef struct cb_motion {
+    float reproject[16];
+    int32_t origin[2], size[2];
+    float jitter[2];
+    int32_t flags, pad;
+} cb_motion;
+
+/** @brief decode.comp's Params, std140. */
+typedef struct cb_decode {
+    int32_t origin[2], size[2];
+    uint32_t transfer;
+} cb_decode;
+
+enum { F_PREVIOUS = 1, F_Y_UP = 2, F_DEPTH_MINUS_ONE = 4 };
+
+static const rl_ffx_bind g_motion_binds[] = {
+    { 0, 0, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE },
+    { 0, 1, RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE },
+    { 0, 2, RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER },
+};
+static const rl_ffx_bind g_decode_binds[] = {
+    { 0, 0, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE },
+    { 0, 1, RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE },
+    { 0, 2, RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER },
+};
+
+struct rl_scenein {
+    rl_ffx_vk vk;
+    rl_ffx_pipeline motion_pipe, decode_pipe;
+    rlvk_handle pool, cb, cb_memory;
+    rl_ffx_image motion, picture;
+    uint32_t motion_size[2], picture_size[2], used;
+    bool pending, motion_fresh, picture_fresh;
+};
+
+static rl_scenein *failed(rl_scenein *s, const char *what, rlvk_result r)
+{
+    rl_log(RL_LOG_WARN, "upscale", "the camera motion pass did not start: %s failed (VkResult %d)", what, (int)r);
+    rl_scenein_free(s);
+    return NULL;
+}
+
+rl_scenein *rl_scenein_new(const rl_post_device *d)
+{
+    rl_scenein *s = calloc(1, sizeof *s);
+    if (!s)
+        return NULL;
+    if (!rl_ffx_vk_load(&s->vk, d, "camera motion")) {
+        free(s);
+        return NULL;
+    }
+    if (!rl_ffx_pipeline_new(&s->vk, rl_post_spv_cammotion, sizeof rl_post_spv_cammotion, g_motion_binds, 3, 0, NULL,
+                             0, 0, &s->motion_pipe))
+        return failed(s, "the motion pipeline", 0);
+    if (!rl_ffx_pipeline_new(&s->vk, rl_post_spv_decode, sizeof rl_post_spv_decode, g_decode_binds, 3, 0, NULL, 0, 0,
+                             &s->decode_pipe))
+        return failed(s, "the decode pipeline", 0);
+    rlvk_descriptor_pool_size ps[3] = {
+        { RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, RECORDS },
+        { RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, RECORDS },
+        { RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, RECORDS },
+    };
+    rlvk_descriptor_pool_create_info dp = {
+        .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = RECORDS, .poolSizeCount = 3, .pPoolSizes = ps
+    };
+    rlvk_result r;
+    if ((r = s->vk.vkCreateDescriptorPool(s->vk.device, &dp, NULL, &s->pool)) != RLVK_SUCCESS)
+        return failed(s, "vkCreateDescriptorPool", r);
+    rlvk_buffer_create_info bi = { .sType = RLVK_ST_BUFFER_CREATE_INFO,
+                                   .size = CB_STRIDE * RECORDS,
+                                   .usage = RLVK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | RLVK_BUFFER_USAGE_TRANSFER_DST_BIT };
+    if ((r = s->vk.vkCreateBuffer(s->vk.device, &bi, NULL, &s->cb)) != RLVK_SUCCESS)
+        return failed(s, "vkCreateBuffer", r);
+    rlvk_memory_requirements req;
+    s->vk.vkGetBufferMemoryRequirements(s->vk.device, s->cb, &req);
+    if (!rl_ffx_bind_memory(&s->vk, &req, &s->cb_memory) ||
+        s->vk.vkBindBufferMemory(s->vk.device, s->cb, s->cb_memory, 0) != RLVK_SUCCESS)
+        return failed(s, "the constant buffer's memory", 0);
+    return s;
+}
+
+/** @brief Makes *im at least w x h of format (sizes in size), unless records still use the old one. */
+static bool fit(rl_scenein *s, rl_ffx_image *im, uint32_t size[2], int32_t format, uint32_t w, uint32_t h, bool *fresh)
+{
+    if (size[0] >= w && size[1] >= h && im->image)
+        return true;
+    if (s->pending)
+        return false;
+    rl_ffx_image_free(&s->vk, im);
+    size[0] = size[1] = 0;
+    if (!rl_ffx_image_new(&s->vk, format, w, h, 1, im)) {
+        rl_ffx_image_free(&s->vk, im);
+        return false;
+    }
+    size[0] = w;
+    size[1] = h;
+    *fresh = true;
+    return true;
+}
+
+/** @brief A descriptor set of pipe p with a sampled view, a storage view and the constants at off. */
+static rlvk_handle set_of(rl_scenein *s, const rl_ffx_pipeline *p, rlvk_handle sampled, rlvk_handle storage,
+                          uint32_t off, uint32_t range)
+{
+    rlvk_handle set = 0;
+    rlvk_descriptor_set_allocate_info da = { .sType = RLVK_ST_DESCRIPTOR_SET_ALLOCATE_INFO,
+                                             .descriptorPool = s->pool,
+                                             .descriptorSetCount = 1,
+                                             .pSetLayouts = &p->set_layout };
+    if (s->vk.vkAllocateDescriptorSets(s->vk.device, &da, &set) != RLVK_SUCCESS)
+        return 0;
+    rlvk_descriptor_image_info ii[2] = {
+        { .imageView = sampled, .imageLayout = RLVK_IMAGE_LAYOUT_GENERAL },
+        { .imageView = storage, .imageLayout = RLVK_IMAGE_LAYOUT_GENERAL },
+    };
+    rlvk_descriptor_buffer_info bi = { .buffer = s->cb, .offset = off, .range = range };
+    rlvk_write_descriptor_set wr[3];
+    for (uint32_t i = 0; i < 2; i++)
+        wr[i] = (rlvk_write_descriptor_set){ .sType = RLVK_ST_WRITE_DESCRIPTOR_SET,
+                                             .dstSet = set,
+                                             .dstBinding = i,
+                                             .descriptorCount = 1,
+                                             .descriptorType = i ? RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE
+                                                                 : RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+                                             .pImageInfo = &ii[i] };
+    wr[2] = (rlvk_write_descriptor_set){ .sType = RLVK_ST_WRITE_DESCRIPTOR_SET,
+                                         .dstSet = set,
+                                         .dstBinding = 2,
+                                         .descriptorCount = 1,
+                                         .descriptorType = RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                                         .pBufferInfo = &bi };
+    s->vk.vkUpdateDescriptorSets(s->vk.device, 3, wr, 0, NULL);
+    return set;
+}
+
+/** @brief Moves a newly made image to the general layout (cleared) in cmd. */
+static void first_use(rl_scenein *s, uint64_t cmd, rlvk_handle image)
+{
+    const uint32_t cs = RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, xfer = RLVK_PIPELINE_STAGE_TRANSFER_BIT;
+    rlvk_image_memory_barrier ib = { .sType = RLVK_ST_IMAGE_MEMORY_BARRIER,
+                                     .dstAccessMask = RLVK_ACCESS_TRANSFER_WRITE_BIT | RLVK_ACCESS_SHADER_READ_BIT |
+                                                      RLVK_ACCESS_SHADER_WRITE_BIT,
+                                     .oldLayout = RLVK_IMAGE_LAYOUT_UNDEFINED,
+                                     .newLayout = RLVK_IMAGE_LAYOUT_GENERAL,
+                                     .srcQueueFamilyIndex = (uint32_t)RLVK_QUEUE_FAMILY_IGNORED,
+                                     .dstQueueFamilyIndex = (uint32_t)RLVK_QUEUE_FAMILY_IGNORED,
+                                     .image = image,
+                                     .subresourceRange = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+    s->vk.vkCmdPipelineBarrier(cmd, cs | xfer, cs | xfer, 0, 0, NULL, 0, NULL, 1, &ib);
+    rl_ffx_clear(&s->vk, cmd, image, 0.0f, 0.0f);
+}
+
+bool rl_scenein_before(rl_scenein *s, uint64_t cmd, const rl_upscale_inputs *in, rl_upscale_inputs *stage)
+{
+    *stage = *in;
+    bool motion = in->camera_motion && in->depth.handle && !in->motion.handle;
+    if (!s || !cmd || (!motion && !rl_scenein_decodes(in)))
+        return s != NULL && cmd != 0;
+    uint32_t rw = in->in.width, rh = in->in.height, ow = in->out_rect.width, oh = in->out_rect.height;
+    if (!rw || !rh || !ow || !oh || s->used + 2 > RECORDS)
+        return false;
+    if (motion && !fit(s, &s->motion, s->motion_size, RLVK_FORMAT_R16G16_SFLOAT, rw, rh, &s->motion_fresh))
+        return false;
+    if (rl_scenein_decodes(in) &&
+        !fit(s, &s->picture, s->picture_size, RLVK_FORMAT_R16G16B16A16_SFLOAT, ow, oh, &s->picture_fresh))
+        return false;
+    const uint32_t cs = RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, xfer = RLVK_PIPELINE_STAGE_TRANSFER_BIT;
+    const uint32_t rw_access = RLVK_ACCESS_SHADER_READ_BIT | RLVK_ACCESS_SHADER_WRITE_BIT;
+    if (s->motion_fresh && motion) {
+        first_use(s, cmd, s->motion.image);
+        s->motion_fresh = false;
+    }
+    if (s->picture_fresh && rl_scenein_decodes(in)) {
+        first_use(s, cmd, s->picture.image);
+        s->picture_fresh = false;
+    }
+    if (motion) {
+        uint32_t off = s->used * CB_STRIDE;
+        rlvk_handle set = set_of(s, &s->motion_pipe, in->depth.handle, s->motion.view, off, sizeof(cb_motion));
+        if (!set)
+            return false;
+        s->used++;
+        s->pending = true;
+        cb_motion c = {
+            .origin = { (int32_t)in->in.x, (int32_t)in->in.y },
+            .size = { (int32_t)rw, (int32_t)rh },
+            .jitter = { in->jitter[0], in->jitter[1] },
+            .flags = (in->reset ? 0 : F_PREVIOUS) | (in->clip_y_up ? F_Y_UP : 0) |
+                     (in->depth_minus_one ? F_DEPTH_MINUS_ONE : 0),
+        };
+        memcpy(c.reproject, in->reproject, sizeof c.reproject);
+        s->vk.vkCmdUpdateBuffer(cmd, s->cb, off, sizeof c, &c);
+        rl_ffx_barrier(&s->vk, cmd, cs | xfer, rw_access | RLVK_ACCESS_TRANSFER_WRITE_BIT, cs,
+                       rw_access | RLVK_ACCESS_UNIFORM_READ_BIT);
+        s->vk.vkCmdBindPipeline(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, s->motion_pipe.pipe);
+        s->vk.vkCmdBindDescriptorSets(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, s->motion_pipe.layout, 0, 1, &set, 0,
+                                      NULL);
+        s->vk.vkCmdDispatch(cmd, (rw + 7) / 8, (rh + 7) / 8, 1);
+        rl_ffx_barrier(&s->vk, cmd, cs, rw_access, cs, rw_access);
+        stage->motion = (rl_upscale_image){ .handle = s->motion.view,
+                                            .width = s->motion_size[0],
+                                            .height = s->motion_size[1],
+                                            .image = s->motion.image,
+                                            .format = RLVK_FORMAT_R16G16_SFLOAT };
+        stage->motion_display_size = false;
+        stage->motion_jittered = false;
+        stage->motion_scale[0] = stage->motion_scale[1] = 1.0f;
+    }
+    if (rl_scenein_decodes(in)) {
+        stage->out = (rl_upscale_image){ .handle = s->picture.view,
+                                         .width = s->picture_size[0],
+                                         .height = s->picture_size[1],
+                                         .image = s->picture.image,
+                                         .format = RLVK_FORMAT_R16G16B16A16_SFLOAT };
+        stage->out_rect = (rl_upscale_rect){ 0, 0, ow, oh };
+    }
+    return true;
+}
+
+bool rl_scenein_after(rl_scenein *s, uint64_t cmd, const rl_upscale_inputs *in)
+{
+    if (!rl_scenein_decodes(in))
+        return true;
+    if (!s || !cmd || s->used == RECORDS || !s->picture.image)
+        return false;
+    uint32_t off = s->used * CB_STRIDE;
+    rlvk_handle set = set_of(s, &s->decode_pipe, s->picture.view, in->out.handle, off, sizeof(cb_decode));
+    if (!set)
+        return false;
+    s->used++;
+    s->pending = true;
+    cb_decode c = { .origin = { (int32_t)in->out_rect.x, (int32_t)in->out_rect.y },
+                    .size = { (int32_t)in->out_rect.width, (int32_t)in->out_rect.height },
+                    .transfer = in->color_transfer };
+    const uint32_t cs = RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, xfer = RLVK_PIPELINE_STAGE_TRANSFER_BIT;
+    const uint32_t rw_access = RLVK_ACCESS_SHADER_READ_BIT | RLVK_ACCESS_SHADER_WRITE_BIT;
+    s->vk.vkCmdUpdateBuffer(cmd, s->cb, off, sizeof c, &c);
+    rl_ffx_barrier(&s->vk, cmd, cs | xfer, rw_access | RLVK_ACCESS_TRANSFER_WRITE_BIT, cs,
+                   rw_access | RLVK_ACCESS_UNIFORM_READ_BIT);
+    s->vk.vkCmdBindPipeline(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, s->decode_pipe.pipe);
+    s->vk.vkCmdBindDescriptorSets(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, s->decode_pipe.layout, 0, 1, &set, 0, NULL);
+    s->vk.vkCmdDispatch(cmd, (in->out_rect.width + 7) / 8, (in->out_rect.height + 7) / 8, 1);
+    return true;
+}
+
+void rl_scenein_retire(rl_scenein *s)
+{
+    if (!s || !s->pool)
+        return;
+    s->vk.vkResetDescriptorPool(s->vk.device, s->pool, 0);
+    s->used = 0;
+    s->pending = false;
+}
+
+void rl_scenein_free(rl_scenein *s)
+{
+    if (!s)
+        return;
+    if (s->vk.vkDestroyImageView) {
+        rl_ffx_image_free(&s->vk, &s->motion);
+        rl_ffx_image_free(&s->vk, &s->picture);
+        rl_ffx_pipeline_free(&s->vk, &s->motion_pipe);
+        rl_ffx_pipeline_free(&s->vk, &s->decode_pipe);
+        if (s->cb)
+            s->vk.vkDestroyBuffer(s->vk.device, s->cb, NULL);
+        if (s->cb_memory)
+            s->vk.vkFreeMemory(s->vk.device, s->cb_memory, NULL);
+        if (s->pool)
+            s->vk.vkDestroyDescriptorPool(s->vk.device, s->pool, NULL);
+    }
+    free(s);
+}

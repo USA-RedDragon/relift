@@ -1,0 +1,34 @@
+#version 450
+/**
+ * @file decode.comp
+ * @brief The upscaled picture decoded into the game's output (scenein.c), written for relift: for a game whose
+ * upscale takes its picture in an encoding (upscale.h's colour transfers) and writes the picture itself, the upscaler
+ * runs on the encoded colour and this pass turns its result back.
+ */
+#extension GL_EXT_samplerless_texture_functions : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform texture2D picture;
+layout(binding = 1) uniform writeonly image2D out_img;
+
+/** @brief The output rectangle (origin and size; the picture holds it at its top left) and the transfer. */
+layout(binding = 2, std140) uniform Params {
+    ivec2 origin;
+    ivec2 size;
+    uint transfer;
+} pc;
+
+const uint SQRT = 1u;
+
+void main()
+{
+    ivec2 g = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(g, pc.size)))
+        return;
+    vec4 c = texelFetch(picture, g, 0);
+    c.rgb = max(c.rgb, vec3(0.0));
+    if (pc.transfer == SQRT)
+        c.rgb *= c.rgb;
+    imageStore(out_img, pc.origin + g, c);
+}
