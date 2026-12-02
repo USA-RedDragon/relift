@@ -296,7 +296,7 @@ pub fn draw(family: Family, inputs: &[(Input, Option<Way>)]) -> Option<Outline> 
         }
     };
     let axis_ways = |a: u16, h: i8| -> Vec<Way> {
-        match (a % 2 == 0, h) {
+        match (a.is_multiple_of(2), h) {
             (true, 1) => vec![Way::Right],
             (true, -1) => vec![Way::Left],
             (true, _) => vec![Way::Left, Way::Right],

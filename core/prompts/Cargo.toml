@@ -17,5 +17,8 @@ skrifa = { workspace = true }
 toml = { workspace = true }
 write-fonts = { workspace = true }
 
+[dev-dependencies]
+relift-cache = { workspace = true }
+
 [lints]
 workspace = true
