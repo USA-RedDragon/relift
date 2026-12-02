@@ -39,8 +39,11 @@ typedef struct rl_scene_camera {
 
 /** @brief The game's upscale pass and what the stage needs to replace it. */
 typedef struct rl_scene_upscale {
-    /** @brief The pass: the start of its compute program's key (lowercase hex, at least 8 characters). */
-    char program[65];
+    /**
+     * @brief The pass: the start of its compute program's key (lowercase hex, at least 8 characters), or several
+     * separated by commas (a game with one pass per render share).
+     */
+    char program[128];
     /** @brief Which of the pass's bound textures is the picture it upscales, and which bound image it writes, in bind order. */
     uint32_t color_texture, out_image;
     /** @brief How the picture is encoded (RL_UPSCALE_TRANSFER_*, relift/upscale.h). */

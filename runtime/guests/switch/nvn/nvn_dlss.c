@@ -1652,7 +1652,15 @@ void nvn_scene_draw(replay *r)
 
 bool nvn_scene_wants(const char *key)
 {
-    if (!scene_asked() || strlen(sc.d.program) < 8 || strncmp(key, sc.d.program, strlen(sc.d.program)))
+    if (!scene_asked())
+        return false;
+    bool match = false;
+    for (const char *p = sc.d.program; *p && !match;) {
+        size_t n = strcspn(p, ",");
+        match = n >= 8 && !strncmp(key, p, n);
+        p += n + (p[n] == ',');
+    }
+    if (!match)
         return false;
     sc.ntex = sc.nimg = 0;
     nvn_scene_capturing = true;
