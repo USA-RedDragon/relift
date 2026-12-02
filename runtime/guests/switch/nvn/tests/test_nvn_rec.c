@@ -6,6 +6,7 @@
  * thread.
  */
 #include "nvn_priv.h"
+#include "nvn_rec.h"
 #include "nvn_vk.h"
 #include "runner.h"
 
@@ -409,4 +410,88 @@ TEST(nvn_recorder_makes_the_calls_made_at_once_in_the_same_order)
     /* The labels have no encoder and drained the ring; the ring wrapped. */
     CHECK(s1.drains > s0.drains);
     CHECK_EQ(s1.batches - s0.batches, 9u);
+}
+static void f_mesh(VkCommandBuffer cb, uint32_t x, uint32_t y, uint32_t z) { note(31); MIX(cb), MIX(x), MIX(y), MIX(z); drv.draws++; }
+static void f_mesh_ind(VkCommandBuffer cb, VkBuffer b, VkDeviceSize o, uint32_t n, uint32_t s)
+{
+    note(32);
+    MIX(cb), MIX(b), MIX(o), MIX(n), MIX(s);
+    drv.draws++;
+}
+static void f_mesh_ind_count(VkCommandBuffer cb, VkBuffer b, VkDeviceSize o, VkBuffer cbuf, VkDeviceSize co, uint32_t n,
+                             uint32_t s)
+{
+    note(33);
+    MIX(cb), MIX(b), MIX(o), MIX(cbuf), MIX(co), MIX(n), MIX(s);
+    drv.draws++;
+}
+
+/**
+ * @brief A pass of indirect mesh draws as the layer records one (nvn_mesh_ind_draw): the pass, the pipeline and the
+ * push constants are encoded, then the draws through the layer's extension pointers; returns the driver's hash.
+ */
+static uint64_t mesh_scene(int mode, uint64_t *off_thread, uint64_t *calls)
+{
+    memset(&drv, 0, sizeof drv);
+    drv.h = 0xcbf29ce484222325ull;
+    drv.main = pthread_self();
+    nvn_rec_test_mode(mode, true);
+    VkCommandBuffer cb = (VkCommandBuffer)H(0x88);
+    VkCommandBufferBeginInfo bi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+    VK(vkResetCommandBuffer)(cb, 0);
+    VK(vkBeginCommandBuffer)(cb, &bi);
+    nvn_rec_start(cb);
+    for (uint32_t i = 0; i < 50; i++) {
+        VkRenderingInfo ri = { .sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .layerCount = 1 };
+        ri.renderArea.extent.width = 16 + i;
+        VK(vkCmdBeginRendering)(cb, &ri);
+        VK(vkCmdBindPipeline)(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, (VkPipeline)H(0x300 + i));
+        uint64_t push[5] = { i, 0, 0, 0, 0x1000 + i };
+        VK(vkCmdPushConstants)(cb, (VkPipelineLayout)H(0x700), VK_SHADER_STAGE_ALL, 0, sizeof push, push);
+        g.draw_mesh_indirect(cb, (VkBuffer)H(0x1500), 0, 4 + i, 12);
+        g.draw_mesh_indirect_count(cb, (VkBuffer)H(0x1500), 12, (VkBuffer)H(0x1501), 4 * i, 7, 12);
+        g.draw_mesh_tasks(cb, i + 1, 1, 1);
+        VK(vkCmdEndRendering)(cb);
+    }
+    VK(vkEndCommandBuffer)(cb);
+    *off_thread = drv.off_thread;
+    *calls = drv.calls;
+    nvn_rec_test_mode(-1, true);
+    return drv.h;
+}
+
+/**
+ * The indirect mesh draws reach the driver in order with the pass and push constants recorded before them, on the
+ * recorder's thread like every other command: made at once beside the ring, they ran before the pass that holds them
+ * began, on the command buffer the recorder was using (the device loss of Ocarina's house scene).
+ */
+TEST(nvn_recorder_makes_indirect_mesh_draws_in_order)
+{
+    vkf_fns saved = g.fns;
+    nvn_rec_unwrap_ext();
+    void (*mt)(VkCommandBuffer, uint32_t, uint32_t, uint32_t) = g.draw_mesh_tasks;
+    void (*mi)(VkCommandBuffer, VkBuffer, VkDeviceSize, uint32_t, uint32_t) = g.draw_mesh_indirect;
+    void (*mc)(VkCommandBuffer, VkBuffer, VkDeviceSize, VkBuffer, VkDeviceSize, uint32_t, uint32_t) =
+        g.draw_mesh_indirect_count;
+    install();
+    g.draw_mesh_tasks = f_mesh;
+    g.draw_mesh_indirect = f_mesh_ind;
+    g.draw_mesh_indirect_count = f_mesh_ind_count;
+    nvn_rec_wrap_ext();
+    uint64_t t_off, n_off, t_on, n_on, t_chk, n_chk;
+    uint64_t h_off = mesh_scene(0, &t_off, &n_off);
+    uint64_t h_on = mesh_scene(1, &t_on, &n_on);
+    uint64_t h_chk = mesh_scene(2, &t_chk, &n_chk);
+    nvn_rec_unwrap_ext();
+    g.fns = saved;
+    g.draw_mesh_tasks = mt;
+    g.draw_mesh_indirect = mi;
+    g.draw_mesh_indirect_count = mc;
+    nvn_rec_wrap_ext();
+    CHECK_EQ(n_on, n_off);
+    CHECK_EQ(h_on, h_off);
+    CHECK_EQ(h_chk, h_off);
+    CHECK_EQ(t_off, 0u);
+    /* every call but reset, begin and end ran on the recorder's thread */
+    CHECK_EQ(t_on, n_on - 3);
 }

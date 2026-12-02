@@ -92,6 +92,9 @@ static struct {
     void (*begin_cond)(VkCommandBuffer, const void *);
     void (*end_cond)(VkCommandBuffer);
     void (*draw_mesh_tasks)(VkCommandBuffer, uint32_t, uint32_t, uint32_t);
+    void (*draw_mesh_indirect)(VkCommandBuffer, VkBuffer, VkDeviceSize, uint32_t, uint32_t);
+    void (*draw_mesh_indirect_count)(VkCommandBuffer, VkBuffer, VkDeviceSize, VkBuffer, VkDeviceSize, uint32_t,
+                                     uint32_t);
     void (*bind_sri)(VkCommandBuffer, VkImageView, VkImageLayout);
     void (*palette)(VkCommandBuffer, uint32_t, uint32_t, const void *);
     void (*bind_xfb)(VkCommandBuffer, uint32_t, uint32_t, const VkBuffer *, const VkDeviceSize *, const VkDeviceSize *);
@@ -1212,7 +1215,18 @@ static void t_update(VkDevice dev, uint32_t n, const VkWriteDescriptorSet *wr, u
 }
 
 /* The extension commands the layer calls through g's own pointers. Their ids are numbers past VKG_COUNT. */
-enum { X_BEGIN_COND = VKG_COUNT, X_END_COND, X_MESH, X_SRI, X_PALETTE, X_BIND_XFB, X_BEGIN_XFB, X_END_XFB };
+enum {
+    X_BEGIN_COND = VKG_COUNT,
+    X_END_COND,
+    X_MESH,
+    X_SRI,
+    X_PALETTE,
+    X_BIND_XFB,
+    X_BEGIN_XFB,
+    X_END_XFB,
+    X_MESH_IND,
+    X_MESH_IND_COUNT
+};
 
 /** @brief VkConditionalRenderingBeginInfoEXT. */
 typedef struct {
@@ -1278,6 +1292,44 @@ static void t_mesh(VkCommandBuffer cb, uint32_t x, uint32_t y, uint32_t z)
     memset(a, 0, sizeof *a);
     a->cb = cb, a->x = x, a->y = y, a->z = z;
     give(X_MESH, x_mesh, a, sizeof *a);
+}
+/** @brief vkCmdDrawMeshTasksIndirectEXT and its count form (buf2 and off2 the count's, unused without it). */
+typedef struct {
+    VkCommandBuffer cb;
+    VkBuffer buf, buf2;
+    VkDeviceSize off, off2;
+    uint32_t max, stride;
+} A_mesh_ind;
+static void x_mesh_ind(const void *p)
+{
+    const A_mesh_ind *a = p;
+    run_hash(X_MESH_IND, a, sizeof *a);
+    R.draw_mesh_indirect(a->cb, a->buf, a->off, a->max, a->stride);
+}
+static void t_mesh_ind(VkCommandBuffer cb, VkBuffer buf, VkDeviceSize off, uint32_t n, uint32_t stride)
+{
+    A_mesh_ind *a = take(cb, sizeof *a, true);
+    if (!a)
+        { R.draw_mesh_indirect(cb, buf, off, n, stride); return; }
+    memset(a, 0, sizeof *a);
+    a->cb = cb, a->buf = buf, a->off = off, a->max = n, a->stride = stride;
+    give(X_MESH_IND, x_mesh_ind, a, sizeof *a);
+}
+static void x_mesh_ind_count(const void *p)
+{
+    const A_mesh_ind *a = p;
+    run_hash(X_MESH_IND_COUNT, a, sizeof *a);
+    R.draw_mesh_indirect_count(a->cb, a->buf, a->off, a->buf2, a->off2, a->max, a->stride);
+}
+static void t_mesh_ind_count(VkCommandBuffer cb, VkBuffer buf, VkDeviceSize off, VkBuffer cbuf, VkDeviceSize coff,
+                             uint32_t max, uint32_t stride)
+{
+    A_mesh_ind *a = take(cb, sizeof *a, true);
+    if (!a)
+        { R.draw_mesh_indirect_count(cb, buf, off, cbuf, coff, max, stride); return; }
+    memset(a, 0, sizeof *a);
+    a->cb = cb, a->buf = buf, a->off = off, a->buf2 = cbuf, a->off2 = coff, a->max = max, a->stride = stride;
+    give(X_MESH_IND_COUNT, x_mesh_ind_count, a, sizeof *a);
 }
 typedef struct {
     VkCommandBuffer cb;
@@ -1423,6 +1475,24 @@ static void t_end_xfb(VkCommandBuffer cb, uint32_t first, uint32_t n, const VkBu
     give(X_END_XFB, x_end_xfb, w, e_xfb(w, cb, first, n, (const void *const[3]){ b, o, NULL }));
 }
 
+void nvn_rec_unwrap_ext(void)
+{
+#define UNWRAP(field, raw, thunk)                                                                                      \
+    if ((void *)g.field == (void *)thunk)                                                                              \
+        g.field = R.raw;
+    UNWRAP(begin_cond, begin_cond, t_begin_cond)
+    UNWRAP(end_cond, end_cond, t_end_cond)
+    UNWRAP(draw_mesh_tasks, draw_mesh_tasks, t_mesh)
+    UNWRAP(draw_mesh_indirect, draw_mesh_indirect, t_mesh_ind)
+    UNWRAP(draw_mesh_indirect_count, draw_mesh_indirect_count, t_mesh_ind_count)
+    UNWRAP(bind_shading_rate_image, bind_sri, t_sri)
+    UNWRAP(set_shading_rate_palette, palette, t_palette)
+    UNWRAP(bind_xfb, bind_xfb, t_bind_xfb)
+    UNWRAP(begin_xfb, begin_xfb, t_begin_xfb)
+    UNWRAP(end_xfb, end_xfb, t_end_xfb)
+#undef UNWRAP
+}
+
 void nvn_rec_wrap_ext(void)
 {
 #define WRAP(field, raw, thunk)                                                                                        \
@@ -1433,6 +1503,8 @@ void nvn_rec_wrap_ext(void)
     WRAP(begin_cond, begin_cond, t_begin_cond)
     WRAP(end_cond, end_cond, t_end_cond)
     WRAP(draw_mesh_tasks, draw_mesh_tasks, t_mesh)
+    WRAP(draw_mesh_indirect, draw_mesh_indirect, t_mesh_ind)
+    WRAP(draw_mesh_indirect_count, draw_mesh_indirect_count, t_mesh_ind_count)
     WRAP(bind_shading_rate_image, bind_sri, t_sri)
     WRAP(set_shading_rate_palette, palette, t_palette)
     WRAP(bind_xfb, bind_xfb, t_bind_xfb)

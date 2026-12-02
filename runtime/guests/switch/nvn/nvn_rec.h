@@ -38,6 +38,8 @@ void nvn_rec_other(VkCommandBuffer cb);
 void nvn_rec_sync_call(unsigned cmd);
 /** @brief Points the layer's extension command pointers (g.begin_cond and kin) at their encoders, once they are loaded. */
 void nvn_rec_wrap_ext(void);
+/** @brief Points the layer's extension commands back at their host functions (tests that stand in for them). */
+void nvn_rec_unwrap_ext(void);
 
 /** @brief The recorder's counts since the start. */
 typedef struct nvn_rec_stats {
