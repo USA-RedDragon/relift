@@ -48,6 +48,26 @@ RL_RUNTIME_API float relift_setting_binding_value(const char *key);
  */
 RL_RUNTIME_API float relift_input(const char *port, const char *control);
 /**
+ * @brief Holds a control of a port at value for the guest, in place of its
+ * inputs, until relift_input_release, or until 30 presented frames pass with
+ * no other call: a hook that stops running lets go by itself. A hook that
+ * swaps a game's buttons for a moment (a game mode with controls of its own)
+ * calls it every frame the swap lasts.
+ */
+RL_RUNTIME_API void relift_input_hold(const char *port, const char *control, float value);
+/** @brief Ends relift_input_hold: the control reads its inputs again. */
+RL_RUNTIME_API void relift_input_release(const char *port, const char *control);
+/**
+ * @brief Takes the host inputs of key_binding setting key for the program:
+ * they drive no port control (relift_setting_binding_value still reads them)
+ * until relift_input_unclaim, or until 30 presented frames pass with no other
+ * call. So one key can be a game control and, while the program wants it,
+ * a control of the program's own without pressing both.
+ */
+RL_RUNTIME_API void relift_input_claim(const char *key);
+/** @brief Ends relift_input_claim: the inputs drive their controls again. */
+RL_RUNTIME_API void relift_input_unclaim(const char *key);
+/**
  * @brief The mouse's motion since the last call, for a program that turns a
  * camera itself: x right and y up, scaled by `input.mouse.sensitivity` and
  * the inversion settings (a count at sensitivity 1 is 1.0). Returns false

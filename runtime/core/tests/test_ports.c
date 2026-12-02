@@ -5,6 +5,7 @@
  */
 #include "runner.h"
 
+#include <relift/frame.h>
 #include <relift/override.h>
 #include <relift/settings.h>
 #include <relift/warmup.h>
@@ -172,6 +173,65 @@ TEST(ports_controls_are_key_binding_settings)
     rl_settings_schema_json(buf, sizeof buf);
     CHECK(strstr(buf, "\"key\":\"bind.p1.stick_x\",\"type\":\"key_binding\""));
     CHECK(strstr(buf, "\"default\":\"gamepad:east,key:x\""));
+}
+
+TEST(ports_a_held_control_reads_its_value_until_released_or_left)
+{
+    rl_settings_reset();
+    rl_ports_reset();
+    rl_frame_reset();
+    CHECK(rl_ports_declare(native, 2));
+    rl_input_snapshot s = blank();
+    rl_control_ref a = rl_ports_find("p1", "a"), x = rl_ports_find("p1", "stick_x");
+    relift_input_hold("p1", "a", 1.0f);
+    relift_input_hold("p1", "stick_x", -0.25f);
+    relift_input_hold("p1", "missing", 1.0f);
+    CHECK(rl_ports_eval(a, &s) == 1.0f);
+    CHECK(rl_ports_eval(x, &s) == -0.25f);
+    CHECK(rl_ports_eval(rl_ports_find("p2", "a"), &s) == 0.0f);
+    s.pads[0].buttons = 1u << RL_BTN_EAST;
+    relift_input_hold("p1", "a", 0.0f);
+    CHECK(rl_ports_eval(a, &s) == 0.0f);
+    relift_input_release("p1", "a");
+    CHECK(rl_ports_eval(a, &s) == 1.0f);
+    for (int i = 0; i < 30; i++)
+        rl_frame_presented();
+    CHECK(rl_ports_eval(x, &s) == -0.25f);
+    rl_frame_presented();
+    CHECK(rl_ports_eval(x, &s) == 0.0f);
+    relift_input_hold("p1", "stick_x", 0.5f);
+    CHECK(rl_ports_eval(x, &s) == 0.5f);
+    rl_ports_reset();
+    CHECK(rl_ports_declare(native, 2));
+    CHECK(rl_ports_eval(rl_ports_find("p1", "stick_x"), &s) == 0.0f);
+}
+
+TEST(ports_claimed_inputs_drive_no_control_but_stay_readable)
+{
+    rl_settings_reset();
+    rl_ports_reset();
+    rl_frame_reset();
+    CHECK(rl_ports_declare(native, 2));
+    CHECK_EQ(rl_settings_set("bind.p2.b", "gamepad:east"), RL_SETTING_OK);
+    rl_input_snapshot s = blank();
+    s.pads[0].buttons = 1u << RL_BTN_EAST;
+    s.pads[1].buttons = 1u << RL_BTN_EAST;
+    rl_control_ref a = rl_ports_find("p1", "a");
+    CHECK(rl_ports_eval(a, &s) == 1.0f);
+    relift_input_claim("bind.p2.b");
+    relift_input_claim("no.such.key");
+    CHECK(rl_ports_eval(a, &s) == 0.0f);
+    CHECK(rl_ports_eval(rl_ports_find("p2", "a"), &s) == 1.0f);
+    s.keys[0] |= 1ull << 27;
+    CHECK(rl_ports_eval(a, &s) == 1.0f);
+    s.keys[0] = 0;
+    for (int i = 0; i < 31; i++)
+        rl_frame_presented();
+    CHECK(rl_ports_eval(a, &s) == 1.0f);
+    relift_input_claim("bind.p2.b");
+    CHECK(rl_ports_eval(a, &s) == 0.0f);
+    relift_input_unclaim("bind.p2.b");
+    CHECK(rl_ports_eval(a, &s) == 1.0f);
 }
 
 TEST(ports_a_value_set_before_the_declaration_applies)

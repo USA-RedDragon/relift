@@ -33,7 +33,7 @@ use serde_json::Value;
 use crate::import::BoxError;
 
 /// The reads an override can make, with the setting type each needs.
-const READS: [(&str, &str); 8] = [
+const READS: [(&str, &str); 10] = [
     ("relift_setting_is", "enum"),
     ("relift_setting_bool", "bool"),
     ("relift_setting_int", "int"),
@@ -42,6 +42,8 @@ const READS: [(&str, &str); 8] = [
     ("relift_setting_str", "string"),
     ("relift_setting_binding", "key_binding"),
     ("relift_setting_binding_value", "key_binding"),
+    ("relift_input_claim", "key_binding"),
+    ("relift_input_unclaim", "key_binding"),
 ];
 
 /// Whether `key` is a valid setting key: lowercase letters, digits, `_` and
@@ -1322,7 +1324,7 @@ pub fn reads_in(source: &str) -> Vec<Read> {
                     i += 1;
                 }
                 let word = &source[start..i];
-                if !word.starts_with("relift_setting_") || !READS.iter().any(|(n, _)| *n == word) {
+                if !word.starts_with("relift_") || !READS.iter().any(|(n, _)| *n == word) {
                     continue;
                 }
                 let mut j = i;
