@@ -172,6 +172,27 @@ static struct {
     nvn_sampler_info *sampler_info;
 } t;
 
+/** @brief Test override of narrow_on (-1: the setting). */
+static int narrow_forced = -1;
+
+void nvn_texset_narrow_force(int on) { narrow_forced = on; }
+
+/**
+ * @brief RELIFT_NVN_SWEEP_NARROW (default on, 0 off; the measuring switch, in-run A/B with RELIFT_NVN_AB=<NAME>:30):
+ * the registered sweep visits only the textures that can have changed. It turns on together the texture set generation
+ * that ignores ring slot writes (RELIFT_NVN_TEXSET_PINNED_GEN), the quiet refresh skip (RELIFT_NVN_SWEEP_QUIET), the
+ * visit by watch write log (RELIFT_NVN_SWEEP_LOG) and the valid key that only real changes move (RELIFT_NVN_GEN_CUTS);
+ * each of those stays on by default and 0 turns it off singly.
+ */
+bool nvn_texset_narrow_on(void)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    if (narrow_forced >= 0)
+        return narrow_forced;
+    return nvn_flag_on("RELIFT_NVN_SWEEP_NARROW", &on, &is_ab) != 0;
+}
+
 /** @brief RELIFT_NVN_TEXSET_PINNED_GEN; -1 until read. */
 static int pinned_gen_on = -1;
 static int8_t pinned_gen_ab = -1;
@@ -260,6 +281,25 @@ void nvn_texset_sweep_counts(uint64_t *visited, uint64_t *skipped, uint64_t *dif
     *diffs = sd.diffs;
 }
 
+/**
+ * @brief What the registered sweeps did, for RELIFT_NVN_DRAW_PHASES (nvn_texset_phase_report): sweeps by path (full with
+ * every id weighed, quiet = the generation unmoved, by the write log), the ids those sweeps held, and per rule the ids
+ * passed over without a visit (quiet refresh clean, dirty marks clean) and those refreshed.
+ */
+static struct {
+    uint64_t sweeps, full, quiet, by_log, log_lost, ids, quiet_skip, dirty_skip, refreshed, rebuilds, log_visits;
+} sw;
+
+/** @brief Sweeps by the write log and the ids they visited, since boot (never reset). */
+static uint64_t log_sweeps_total, log_visits_total;
+
+/** @brief The sweeps taken by the write log since boot, and the ids they visited by it, for tests. */
+void nvn_texset_log_counts(uint64_t *sweeps, uint64_t *visits)
+{
+    *sweeps = log_sweeps_total;
+    *visits = log_visits_total;
+}
+
 /** @brief Marks the ids the events since the last sweep may have changed (see sd). */
 static void sweep_mark(void)
 {
@@ -295,7 +335,8 @@ static void slot_touch(uint32_t sl)
         sd.dirty[sl] = 1;
     }
     if (t.ring_n && sl >= t.ring_lo && sl < t.ring_lo + t.ring_n &&
-        nvn_flag("RELIFT_NVN_TEXSET_PINNED_GEN", &pinned_gen_on, &pinned_gen_ab))
+        nvn_texset_narrow_on() &&
+        nvn_flag_on("RELIFT_NVN_TEXSET_PINNED_GEN", &pinned_gen_on, &pinned_gen_ab))
         return;
     nvn_texset_touch();
 }
@@ -1623,7 +1664,7 @@ static bool sweep_quiet_on(void)
 {
     static int on = -1;
     static int8_t is_ab = -1;
-    return nvn_flag("RELIFT_NVN_SWEEP_QUIET", &on, &is_ab);
+    return nvn_texset_narrow_on() && nvn_flag_on("RELIFT_NVN_SWEEP_QUIET", &on, &is_ab);
 }
 
 /** @brief RELIFT_NVN_SWEEP_LOG=1 (with SWEEP_QUIET): the sweep visits only the textures the watch write log names. */
@@ -1631,17 +1672,8 @@ static bool sweep_log_on(void)
 {
     static int on = -1;
     static int8_t is_ab = -1;
-    return nvn_flag("RELIFT_NVN_SWEEP_LOG", &on, &is_ab);
+    return nvn_texset_narrow_on() && nvn_flag_on("RELIFT_NVN_SWEEP_LOG", &on, &is_ab);
 }
-
-/**
- * @brief What the registered sweeps did, for RELIFT_NVN_DRAW_PHASES (nvn_texset_phase_report): sweeps by path (full with
- * every id weighed, quiet = the generation unmoved, by the write log), the ids those sweeps held, and per rule the ids
- * passed over without a visit (quiet refresh clean, dirty marks clean) and those refreshed.
- */
-static struct {
-    uint64_t sweeps, full, quiet, by_log, log_lost, ids, quiet_skip, dirty_skip, refreshed, rebuilds, log_visits;
-} sw;
 
 static int sweep_ent_cmp(const void *a, const void *b)
 {
@@ -1698,8 +1730,9 @@ static int sweep_by_log(replay *r)
         sw.log_lost++;
         return 1;
     }
-    sw.by_log++;
+    sw.by_log++, log_sweeps_total++;
     for (uint32_t i = 0; i < t.nalways; i++) {
+        sw.log_visits++, log_visits_total++;
         int rc = refresh_synced(r, t.always[i]);
         if (rc != RL_OK)
             return rc;
@@ -1721,6 +1754,7 @@ static int sweep_by_log(replay *r)
         }
         for (uint32_t j = a; j-- > 0 && t.by_storage[j].lo + longest > lo;)
             if (t.by_storage[j].hi > lo) {
+                sw.log_visits++, log_visits_total++;
                 int rc = refresh_synced(r, t.by_storage[j].id);
                 if (rc != RL_OK)
                     return rc;
@@ -2037,7 +2071,7 @@ bool nvn_gen_cuts_on(void)
     static int8_t is_ab = -1;
     if (gen_cuts_forced >= 0)
         return gen_cuts_forced;
-    return nvn_flag("RELIFT_NVN_GEN_CUTS", &gen_cuts, &is_ab);
+    return nvn_texset_narrow_on() && nvn_flag_on("RELIFT_NVN_GEN_CUTS", &gen_cuts, &is_ab);
 }
 
 void nvn_gen_cuts_set(int on) { gen_cuts_forced = on; }

@@ -1053,6 +1053,7 @@ TEST(nvn_the_dirty_sweep_revisits_only_a_texture_the_cpu_wrote)
     r.c = c;
     r.mem = m;
     r.st = &st;
+    nvn_texset_narrow_force(0);
     nvn_texset_sweep_dirty_force(1);
     c->x[3] = 0;
     c->x[1] = 61;
@@ -1087,6 +1088,90 @@ TEST(nvn_the_dirty_sweep_revisits_only_a_texture_the_cpu_wrote)
     nvn_texset_sweep_counts(&v1, &s1, &d1);
     CHECK(v1 - v0 >= 2);
     CHECK_EQ(d1, d0);
+    nvn_texset_sweep_dirty_force(0);
+    nvn_texset_narrow_force(-1);
+    CHECK(nvn_vk_flush(&r));
+}
+
+TEST(nvn_the_narrowed_sweep_finds_nothing_a_full_sweep_would_change)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up || !nvn_texset_layout())
+        return;
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x80000 + hp - 1) / hp * hp, size = 64 * hp, pool = heap + 0x300;
+    uint8_t *m = t_mem();
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    nvn_tex_desc da = { .target = 1, .format = 37, .width = 64, .height = 64, .depth = 1, .levels = 1, .flags = 1u << 4,
+                        .stride = 256, .pool = pool, .offset = 0 };
+    nvn_tex_desc db = da;
+    db.offset = 16 * hp;
+    CHECK(nvn_tex_layout(&da));
+    CHECK(nvn_tex_layout(&db));
+    const uint64_t ta = heap + 0x400, tb = heap + 0x500;
+    CHECK(nvn_texture_record(ta, &da, NULL));
+    CHECK(nvn_texture_record(tb, &db, NULL));
+    static nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    r.st = &st;
+    nvn_texset_narrow_force(1);
+    nvn_texset_sweep_dirty_force(1);
+    c->x[3] = 0;
+    c->x[1] = 61;
+    c->x[2] = ta;
+    nvnh_nvnTexturePoolRegisterTexture(c, m);
+    c->x[1] = 62;
+    c->x[2] = tb;
+    nvnh_nvnTexturePoolRegisterTexture(c, m);
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    CHECK(nvn_vk_flush(&r));
+    /* two quiet presents so the sweep index and the log cursor are made */
+    g.presents++;
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    g.presents++;
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    uint64_t l0, lv0, l1, lv1, v0, s0, d0, d1, u0;
+    /* Nothing written: the sweep goes by the log and visits no id. */
+    g.presents++;
+    nvn_texset_log_counts(&l0, &lv0);
+    u0 = nvn_vk_uploads();
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    nvn_texset_log_counts(&l1, &lv1);
+    CHECK_EQ(lv1 - lv0, 0u);
+    CHECK_EQ(nvn_vk_uploads(), u0);
+    /* The CPU writes the first texture: the log names it alone and its bytes are uploaded. */
+    m[at + 100] ^= 0x5a;
+    g.presents++;
+    nvn_texset_log_counts(&l0, &lv0);
+    u0 = nvn_vk_uploads();
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    nvn_texset_log_counts(&l1, &lv1);
+    CHECK_EQ(l1 - l0, 1u);
+    CHECK_EQ(lv1 - lv0, 1u);
+    CHECK(nvn_vk_uploads() > u0);
+    /* Exactness: the full sweep (check mode weighs every id) finds nothing left to change. */
+    nvn_texset_sweep_counts(&v0, &s0, &d0);
+    nvn_texset_sweep_dirty_force(2);
+    nvn_texset_narrow_force(0);
+    g.presents++;
+    u0 = nvn_vk_uploads();
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    nvn_texset_sweep_counts(&v0, &s0, &d1);
+    CHECK_EQ(d1, d0);
+    CHECK_EQ(nvn_vk_uploads(), u0);
+    /* Positive control: a write the narrowed sweep did not see is found by the full one, so the check can fail. */
+    m[at + 16 * hp + 100] ^= 0x33;
+    g.presents++;
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    CHECK(nvn_vk_uploads() > u0);
+    nvn_texset_narrow_force(-1);
     nvn_texset_sweep_dirty_force(0);
     CHECK(nvn_vk_flush(&r));
 }
