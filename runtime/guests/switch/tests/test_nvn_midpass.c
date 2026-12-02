@@ -1,0 +1,317 @@
+/**
+ * @file test_nvn_midpass.c
+ * @brief A chunk handed to the device inside an open render pass (nvn_vk_chunk_split, RELIFT_NVN_MIDPASS): the pass
+ * ends, the batch is submitted, and the next draw begins the pass again in the next batch. Real draws on the host
+ * device into a color and a depth target, with clears before, depth testing, order-dependent blending and a sample
+ * count around the split: the pixels and the count are the same as the unsplit pass's.
+ */
+#include "nvn/nvn_priv.h"
+#include "nvn/nvn_vk.h"
+#include "tc.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/*
+ * rectz_vert_spv: `glslc -O --target-env=vulkan1.3 -mfmt=num` of
+ *     layout(push_constant) uniform P { vec4 rect; float z; } p;
+ *     void main() { uint i = uint(gl_VertexIndex); uint c = (0x34u >> i) & 1u, r = (0x26u >> i) & 1u;
+ *                   gl_Position = vec4(c == 1u ? p.rect.z : p.rect.x, r == 1u ? p.rect.w : p.rect.y, p.z, 1); }
+ * (two triangles over the rectangle x0 y0 x1 y1 in clip space at depth z); white_frag_spv: `o = vec4(1)`.
+ */
+static const uint32_t rectz_vert_spv[] = {
+    0x07230203, 0x00010600, 0x000d000b, 0x00000048, 0x00000000, 0x00020011,
+    0x00000001, 0x0006000b, 0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e,
+    0x00000000, 0x0003000e, 0x00000000, 0x00000001, 0x0008000f, 0x00000000,
+    0x00000004, 0x6e69616d, 0x00000000, 0x0000000b, 0x0000001e, 0x00000029,
+    0x00040047, 0x0000000b, 0x0000000b, 0x0000002a, 0x00030047, 0x0000001c,
+    0x00000002, 0x00050048, 0x0000001c, 0x00000000, 0x0000000b, 0x00000000,
+    0x00050048, 0x0000001c, 0x00000001, 0x0000000b, 0x00000001, 0x00050048,
+    0x0000001c, 0x00000002, 0x0000000b, 0x00000003, 0x00050048, 0x0000001c,
+    0x00000003, 0x0000000b, 0x00000004, 0x00030047, 0x00000027, 0x00000002,
+    0x00050048, 0x00000027, 0x00000000, 0x00000023, 0x00000000, 0x00050048,
+    0x00000027, 0x00000001, 0x00000023, 0x00000010, 0x00020013, 0x00000002,
+    0x00030021, 0x00000003, 0x00000002, 0x00040015, 0x00000006, 0x00000020,
+    0x00000000, 0x00040015, 0x00000009, 0x00000020, 0x00000001, 0x00040020,
+    0x0000000a, 0x00000001, 0x00000009, 0x0004003b, 0x0000000a, 0x0000000b,
+    0x00000001, 0x0004002b, 0x00000006, 0x0000000f, 0x00000034, 0x0004002b,
+    0x00000006, 0x00000012, 0x00000001, 0x0004002b, 0x00000006, 0x00000015,
+    0x00000026, 0x00030016, 0x00000019, 0x00000020, 0x00040017, 0x0000001a,
+    0x00000019, 0x00000004, 0x0004001c, 0x0000001b, 0x00000019, 0x00000012,
+    0x0006001e, 0x0000001c, 0x0000001a, 0x00000019, 0x0000001b, 0x0000001b,
+    0x00040020, 0x0000001d, 0x00000003, 0x0000001c, 0x0004003b, 0x0000001d,
+    0x0000001e, 0x00000003, 0x0004002b, 0x00000009, 0x0000001f, 0x00000000,
+    0x00020014, 0x00000021, 0x0004001e, 0x00000027, 0x0000001a, 0x00000019,
+    0x00040020, 0x00000028, 0x00000009, 0x00000027, 0x0004003b, 0x00000028,
+    0x00000029, 0x00000009, 0x0004002b, 0x00000006, 0x0000002a, 0x00000002,
+    0x00040020, 0x0000002b, 0x00000009, 0x00000019, 0x0004002b, 0x00000006,
+    0x0000002f, 0x00000000, 0x0004002b, 0x00000006, 0x00000038, 0x00000003,
+    0x0004002b, 0x00000009, 0x0000003f, 0x00000001, 0x0004002b, 0x00000019,
+    0x00000042, 0x3f800000, 0x00040020, 0x00000044, 0x00000003, 0x0000001a,
+    0x00050036, 0x00000002, 0x00000004, 0x00000000, 0x00000003, 0x000200f8,
+    0x00000005, 0x0004003d, 0x00000009, 0x0000000c, 0x0000000b, 0x0004007c,
+    0x00000006, 0x0000000d, 0x0000000c, 0x000500c2, 0x00000006, 0x00000011,
+    0x0000000f, 0x0000000d, 0x000500c7, 0x00000006, 0x00000013, 0x00000011,
+    0x00000012, 0x000500c2, 0x00000006, 0x00000017, 0x00000015, 0x0000000d,
+    0x000500c7, 0x00000006, 0x00000018, 0x00000017, 0x00000012, 0x000500aa,
+    0x00000021, 0x00000022, 0x00000013, 0x00000012, 0x000300f7, 0x00000026,
+    0x00000000, 0x000400fa, 0x00000022, 0x00000025, 0x0000002e, 0x000200f8,
+    0x00000025, 0x00060041, 0x0000002b, 0x0000002c, 0x00000029, 0x0000001f,
+    0x0000002a, 0x0004003d, 0x00000019, 0x0000002d, 0x0000002c, 0x000200f9,
+    0x00000026, 0x000200f8, 0x0000002e, 0x00060041, 0x0000002b, 0x00000030,
+    0x00000029, 0x0000001f, 0x0000002f, 0x0004003d, 0x00000019, 0x00000031,
+    0x00000030, 0x000200f9, 0x00000026, 0x000200f8, 0x00000026, 0x000700f5,
+    0x00000019, 0x00000046, 0x0000002d, 0x00000025, 0x00000031, 0x0000002e,
+    0x000500aa, 0x00000021, 0x00000034, 0x00000018, 0x00000012, 0x000300f7,
+    0x00000037, 0x00000000, 0x000400fa, 0x00000034, 0x00000036, 0x0000003b,
+    0x000200f8, 0x00000036, 0x00060041, 0x0000002b, 0x00000039, 0x00000029,
+    0x0000001f, 0x00000038, 0x0004003d, 0x00000019, 0x0000003a, 0x00000039,
+    0x000200f9, 0x00000037, 0x000200f8, 0x0000003b, 0x00060041, 0x0000002b,
+    0x0000003c, 0x00000029, 0x0000001f, 0x00000012, 0x0004003d, 0x00000019,
+    0x0000003d, 0x0000003c, 0x000200f9, 0x00000037, 0x000200f8, 0x00000037,
+    0x000700f5, 0x00000019, 0x00000047, 0x0000003a, 0x00000036, 0x0000003d,
+    0x0000003b, 0x00050041, 0x0000002b, 0x00000040, 0x00000029, 0x0000003f,
+    0x0004003d, 0x00000019, 0x00000041, 0x00000040, 0x00070050, 0x0000001a,
+    0x00000043, 0x00000046, 0x00000047, 0x00000041, 0x00000042, 0x00050041,
+    0x00000044, 0x00000045, 0x0000001e, 0x0000001f, 0x0003003e, 0x00000045,
+    0x00000043, 0x000100fd, 0x00010038,};
+
+static const uint32_t white_frag_spv[] = {
+    0x07230203, 0x00010600, 0x000d000b, 0x0000000c, 0x00000000, 0x00020011,
+    0x00000001, 0x0006000b, 0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e,
+    0x00000000, 0x0003000e, 0x00000000, 0x00000001, 0x0006000f, 0x00000004,
+    0x00000004, 0x6e69616d, 0x00000000, 0x00000009, 0x00030010, 0x00000004,
+    0x00000007, 0x00040047, 0x00000009, 0x0000001e, 0x00000000, 0x00020013,
+    0x00000002, 0x00030021, 0x00000003, 0x00000002, 0x00030016, 0x00000006,
+    0x00000020, 0x00040017, 0x00000007, 0x00000006, 0x00000004, 0x00040020,
+    0x00000008, 0x00000003, 0x00000007, 0x0004003b, 0x00000008, 0x00000009,
+    0x00000003, 0x0004002b, 0x00000006, 0x0000000a, 0x3f800000, 0x0007002c,
+    0x00000007, 0x0000000b, 0x0000000a, 0x0000000a, 0x0000000a, 0x0000000a,
+    0x00050036, 0x00000002, 0x00000004, 0x00000000, 0x00000003, 0x000200f8,
+    0x00000005, 0x0003003e, 0x00000009, 0x0000000b, 0x000100fd, 0x00010038,
+};
+
+/**
+ * @brief The rectangle pipeline into an RGBA8 color and a D32F depth target, made once: depth test less with writes,
+ * and color = k * 1 + (1 - k) * color with k the blend constant, so the result depends on the draws' order.
+ */
+static VkPipeline rectz_pipe(VkPipelineLayout *layout)
+{
+    static VkPipeline p;
+    static VkPipelineLayout pl;
+    *layout = pl;
+    if (p)
+        return p;
+    VkShaderModuleCreateInfo vi_ = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+                                     .codeSize = sizeof rectz_vert_spv, .pCode = rectz_vert_spv };
+    VkShaderModuleCreateInfo fi = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+                                    .codeSize = sizeof white_frag_spv, .pCode = white_frag_spv };
+    VkShaderModule vm = NULL, fm = NULL;
+    VkPushConstantRange pr = { VK_SHADER_STAGE_VERTEX_BIT, 0, 20 };
+    VkPipelineLayoutCreateInfo li = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+                                      .pushConstantRangeCount = 1, .pPushConstantRanges = &pr };
+    if ((!pl && VK(vkCreatePipelineLayout)(g.dev, &li, NULL, &pl) != VK_SUCCESS) ||
+        VK(vkCreateShaderModule)(g.dev, &vi_, NULL, &vm) != VK_SUCCESS ||
+        VK(vkCreateShaderModule)(g.dev, &fi, NULL, &fm) != VK_SUCCESS)
+        return NULL;
+    VkPipelineShaderStageCreateInfo st[2] = {
+        { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT,
+          .module = vm, .pName = "main" },
+        { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
+          .module = fm, .pName = "main" },
+    };
+    VkPipelineVertexInputStateCreateInfo vi = { .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
+    VkPipelineInputAssemblyStateCreateInfo ia = { .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+                                                  .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST };
+    VkPipelineViewportStateCreateInfo vp = { .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+                                             .viewportCount = 1, .scissorCount = 1 };
+    VkPipelineRasterizationStateCreateInfo rs = { .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+                                                  .polygonMode = VK_POLYGON_MODE_FILL, .lineWidth = 1.0f };
+    VkPipelineMultisampleStateCreateInfo ms = { .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+                                                .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT };
+    VkPipelineDepthStencilStateCreateInfo dss = { .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
+                                                  .depthTestEnable = VK_TRUE, .depthWriteEnable = VK_TRUE,
+                                                  .depthCompareOp = VK_COMPARE_OP_LESS };
+    VkPipelineColorBlendAttachmentState ba = { .blendEnable = VK_TRUE,
+                                               .srcColorBlendFactor = VK_BLEND_FACTOR_CONSTANT_COLOR,
+                                               .dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR,
+                                               .colorBlendOp = VK_BLEND_OP_ADD,
+                                               .srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
+                                               .dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO,
+                                               .alphaBlendOp = VK_BLEND_OP_ADD,
+                                               .colorWriteMask = 0xf };
+    VkPipelineColorBlendStateCreateInfo cb = { .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+                                               .attachmentCount = 1, .pAttachments = &ba };
+    VkDynamicState dyn[3] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_BLEND_CONSTANTS };
+    VkPipelineDynamicStateCreateInfo ds = { .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+                                            .dynamicStateCount = 3, .pDynamicStates = dyn };
+    VkFormat cf = VK_FORMAT_R8G8B8A8_UNORM;
+    VkPipelineRenderingCreateInfo ri = { .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+                                         .colorAttachmentCount = 1, .pColorAttachmentFormats = &cf,
+                                         .depthAttachmentFormat = VK_FORMAT_D32_SFLOAT };
+    VkGraphicsPipelineCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &ri,
+                                        .stageCount = 2, .pStages = st, .pVertexInputState = &vi,
+                                        .pInputAssemblyState = &ia, .pViewportState = &vp, .pRasterizationState = &rs,
+                                        .pMultisampleState = &ms, .pDepthStencilState = &dss,
+                                        .pColorBlendState = &cb, .pDynamicState = &ds, .layout = pl };
+    VkPipeline np = NULL;
+    VkResult vr = VK(vkCreateGraphicsPipelines)(g.dev, NULL, 1, &ci, NULL, &np);
+    VK(vkDestroyShaderModule)(g.dev, vm, NULL);
+    VK(vkDestroyShaderModule)(g.dev, fm, NULL);
+    if (vr != VK_SUCCESS)
+        return NULL;
+    p = np;
+    *layout = pl;
+    return p;
+}
+
+/** @brief A counted draw of the w by h pixels at x, y of the 8 by 8 targets at depth z with blend constant k. */
+static bool rectz(replay *r, uint32_t x, uint32_t y, uint32_t w, uint32_t h, float z, float k)
+{
+    VkPipelineLayout pl;
+    VkPipeline p = rectz_pipe(&pl);
+    VkRect2D area;
+    if (!p || nvn_counters_prepare(r) != RL_OK || !nvn_vk_begin_rendering(r, &area))
+        return false;
+    if (nvn_counters_begin(r->st, false, false) == UINT32_MAX)
+        return false;
+    /* bound state does not carry into the next batch's command buffer: set it at each draw, as the replay does */
+    nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, p);
+    VkViewport vp = { 0, 0, 8, 8, 0, 1 };
+    VkRect2D sc = { { 0, 0 }, { 8, 8 } };
+    VK(vkCmdSetViewport)(g.cb, 0, 1, &vp);
+    VK(vkCmdSetScissor)(g.cb, 0, 1, &sc);
+    float bc[4] = { k, k, k, k };
+    VK(vkCmdSetBlendConstants)(g.cb, bc);
+    float pc[5] = { x / 4.0f - 1, y / 4.0f - 1, (x + w) / 4.0f - 1, (y + h) / 4.0f - 1, z };
+    nvn_cmd_push(pl, VK_SHADER_STAGE_VERTEX_BIT, sizeof pc, pc);
+    VK(vkCmdDraw)(g.cb, 6, 1, 0, 0);
+    return true;
+}
+
+typedef struct mrun {
+    uint8_t px[8 * 8 * 4];
+    uint64_t samples, submits, passes;
+} mrun;
+
+/**
+ * @brief Clears color to black and depth to 1 inside the pass, resets the sample count, draws A (top half, z 0.2),
+ * B (left half, z 0.1), [the hand-off when split], C (all, z 0.3: only where nothing was drawn), D (the middle 4 by
+ * 4, z 0.15), reports the count, waits and reads the color target back.
+ */
+static int midpass_run(replay *r, uint64_t at, bool split, vimg *cv, mrun *m)
+{
+    uint8_t *mem = r->mem;
+    memset(mem + at, 0xaa, 32);
+    rl_st64(mem, at + 16, 0);
+    uint64_t s0 = nvn_vk_submitted(), p0 = nvn_vk_passes_begun();
+    int rc = 0;
+#define STEP(n, e)                                                                                                     \
+    do {                                                                                                               \
+        if (!rc && !(e))                                                                                               \
+            rc = n;                                                                                                    \
+    } while (0)
+    VkRect2D area;
+    STEP(1, nvn_vk_begin(r));
+    STEP(2, nvn_vk_begin_rendering(r, &area));
+    if (!rc) {
+        VkClearAttachment ca[2] = { { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .clearValue.color = { { 0, 0, 0, 1 } } },
+                                    { .aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT, .clearValue.depthStencil = { 1, 0 } } };
+        VkClearRect cr = { .rect = { { 0, 0 }, { 8, 8 } }, .layerCount = 1 };
+        VK(vkCmdClearAttachments)(g.cb, 2, ca, 1, &cr);
+    }
+    STEP(3, nvn_counters_reset(r, 1) == RL_OK);
+    STEP(4, rectz(r, 0, 0, 8, 4, 0.2f, 0.5f));
+    STEP(5, rectz(r, 0, 0, 4, 8, 0.1f, 0.25f));
+    STEP(6, nvn_vk_pass_open());
+    if (split)
+        STEP(7, nvn_vk_chunk_split(r) && !nvn_vk_pass_open());
+    STEP(8, rectz(r, 0, 0, 8, 8, 0.3f, 0.5f));
+    STEP(9, rectz(r, 2, 2, 4, 4, 0.15f, 0.75f));
+    STEP(10, nvn_counters_report(r, 1, at) == RL_OK);
+    m->passes = nvn_vk_passes_begun() - p0;
+    STEP(11, nvn_vk_flush(r));
+    STEP(12, nvn_vk_settle());
+    m->submits = nvn_vk_submitted() - s0;
+    m->samples = rl_ld64(mem, at);
+    uint8_t *px = rc ? NULL : nvn_vk_read_rgba8(r, cv);
+    STEP(13, px != NULL);
+    if (px)
+        memcpy(m->px, px, sizeof m->px);
+    free(px);
+#undef STEP
+    return rc;
+}
+
+TEST(nvn_a_chunk_handed_off_inside_a_pass_draws_what_the_unsplit_pass_draws)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = nvn_vk_ready();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up || !g.query_ok) {
+        printf("  skipped: no host Vulkan device with counter queries\n");
+        return;
+    }
+    uint64_t heap = t_heap(c, 0x200000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t tat = (heap + 0x20000 + hp - 1) / hp * hp, pool = heap + 0x100, tex = heap + 0x800, dtex = heap + 0x900,
+             at = heap + 0x1000;
+    CHECK(nvn_pool_make(pool, tat, 0x20000, 0));
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 8, .height = 8, .depth = 1, .levels = 1,
+                       .flags = 1u << 4, .stride = 64, .swizzle = { 2, 3, 4, 5 }, .pool = pool };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    nvn_tex_desc dd = { .target = 1, .format = 52, .width = 8, .height = 8, .depth = 1, .levels = 1,
+                        .flags = 1u << 4, .stride = 32, .swizzle = { 2, 3, 4, 5 }, .pool = pool, .offset = 0x10000 };
+    CHECK(nvn_tex_layout(&dd));
+    CHECK(nvn_texture_record(dtex, &dd, NULL));
+    static nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    nvn_gfx_init(&st);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = t_mem();
+    r.st = &st;
+    vimg *v = nvn_vk_image(&r, tex), *dv = nvn_vk_image(&r, dtex);
+    CHECK(v != NULL && dv != NULL);
+    if (!v || !dv)
+        return;
+    CHECK_EQ((int)dv->format, (int)VK_FORMAT_D32_SFLOAT);
+    st.ncolor = 1;
+    st.color[0] = (rt){ .v = v, .layers = 1, .view = v->view, .format = v->format };
+    st.depth = (rt){ .v = dv, .layers = 1, .view = dv->view, .format = dv->format };
+    mrun whole, split;
+    memset(&whole, 0, sizeof whole);
+    memset(&split, 0, sizeof split);
+    nvn_lock();
+    nvn_counters_query_in_pass_force(1);
+    int rc_whole = midpass_run(&r, at, false, v, &whole);
+    int rc_split = midpass_run(&r, at + 0x100, true, v, &split);
+    nvn_counters_query_in_pass_force(-1);
+    nvn_unlock();
+    CHECK_EQ(rc_whole, 0);
+    CHECK_EQ(rc_split, 0);
+    printf("  whole: %llu submits, %llu passes, %llu samples; split: %llu submits, %llu passes, %llu samples\n",
+           (unsigned long long)whole.submits, (unsigned long long)whole.passes, (unsigned long long)whole.samples,
+           (unsigned long long)split.submits, (unsigned long long)split.passes, (unsigned long long)split.samples);
+    /* the same pixels and the same count, from two batches and two pass instances */
+    CHECK(!memcmp(whole.px, split.px, sizeof whole.px));
+    CHECK_EQ(split.samples, whole.samples);
+    CHECK_EQ(split.submits, whole.submits + 1);
+    CHECK_EQ(split.passes, whole.passes + 1);
+    if (g.occlusion_precise)
+        CHECK_EQ(whole.samples, 32u + 32u + 16u + 8u);
+    /* The split kept depth: C drew only the bottom right quarter (A and B's depth held it off elsewhere), and D
+     * blended over what A, B and C left where its z 0.15 passed (all but B's left half). */
+    const uint8_t *tl = whole.px + (0 * 8 + 0) * 4, *tr = whole.px + (0 * 8 + 7) * 4, *bl = whole.px + (7 * 8 + 0) * 4,
+                  *br = whole.px + (7 * 8 + 7) * 4, *mid_r = whole.px + (3 * 8 + 5) * 4;
+    CHECK(tl[0] >= 158 && tl[0] <= 161); /* A 0.5 then B: 0.25 + 0.75 * 0.5 */
+    CHECK(tr[0] >= 127 && tr[0] <= 129); /* A only */
+    CHECK(bl[0] >= 63 && bl[0] <= 65);   /* B only */
+    CHECK(br[0] >= 127 && br[0] <= 129); /* C only */
+    CHECK(mid_r[0] >= 222 && mid_r[0] <= 225); /* A then D: 0.75 + 0.25 * 0.5 */
+    for (uint32_t i = 0; i < 64; i++)
+        CHECK_EQ(whole.px[i * 4 + 3], 255);
+}
