@@ -30,6 +30,7 @@
 #endif
 
 #include <relift/frame.h>
+#include <relift/jitter.h>
 #include <relift/override.h>
 #include <relift/pad.h>
 #include <relift/settings.h>
