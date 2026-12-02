@@ -1899,6 +1899,11 @@ static void land_now(mirror *m, uint64_t off, uint64_t n, uint8_t *dst, const ui
 
 /** @brief Mirror units a window of land_window takes at most (within the run scratch's 72 host pages). */
 #define WINDOW 64u
+/**
+ * @brief Unchanged pieces in a row after which land_window ends its window: the quiet write moves every host page of
+ * a window's range aside (an armed one costs a remap per page), changed or not, so a long unchanged gap is left out.
+ */
+#define WINDOW_GAP 8u
 
 /** @brief A window's pieces to land (land_window): where each lies in the segment, its kind, and its shadow. */
 typedef struct window {
@@ -1931,14 +1936,22 @@ static void land_run(uint8_t *dst, uint64_t guest, uint64_t n, void *user)
  */
 static uint64_t land_window(const segment *s, uint64_t done, uint32_t *piece, uint8_t *dst, const uint8_t *src)
 {
+    static int gaps_cache;
+    static int8_t gaps_ab = -1;
+    bool gaps = nvn_flag_on("RELIFT_NVN_RBACK_GAPS", &gaps_cache, &gaps_ab) > 0;
     window w = { .s = s, .src = src };
     mirror *m = s->m;
     uint64_t lo = 0, hi = 0;
+    uint32_t same = 0;
     for (; done < s->len && w.n < WINDOW; (*piece)++) {
         uint64_t n = piece_len(s, done);
         uint8_t k = *piece < mi.nkind ? mi.kind[*piece] : BASE_NONE;
         uint64_t off = s->off + done;
-        if (k != BASE_DROP && memcmp(dst + done, src + done, n)) {
+        bool differs = k != BASE_DROP && memcmp(dst + done, src + done, n);
+        if (!differs && w.n && gaps && ++same > WINDOW_GAP)
+            break;
+        if (differs) {
+            same = 0;
             uint64_t u = off / PAGE;
             uint8_t *sh = shadow_unit(m, u, false);
             if (!sh && k == BASE_GUEST)
