@@ -11673,6 +11673,22 @@ static void present_rate(uint64_t total)
                (double)(marked - marked0) / frames, (double)(down - down0) / 1024 / frames,
                (double)(takes - takes0) / frames, (double)(harvest[1] - harvest0[1]) / frames);
     takes0 = takes;
+    if (up || down || read) {
+        char sites[900];
+        nvn_mirror_wrote_sites(sites, sizeof sites, frames);
+        if (*sites)
+            rl_log(RL_LOG_INFO, "nvn", "per present: mirror pages the layer's own writes dirtied, by code: %s", sites);
+        static uint64_t dc0[6];
+        uint64_t dc[6];
+        for (int i = 0; i < 6; i++)
+            dc[i] = nvn_track_dirty_cause(i);
+        rl_log(RL_LOG_INFO, "nvn",
+               "per present: mirror pages made dirty by mark take %.1f, fault %.1f, watch release %.1f, stack %.1f, "
+               "layer write %.1f, replay write %.1f",
+               (double)(dc[0] - dc0[0]) / frames, (double)(dc[1] - dc0[1]) / frames, (double)(dc[2] - dc0[2]) / frames,
+               (double)(dc[3] - dc0[3]) / frames, (double)(dc[4] - dc0[4]) / frames, (double)(dc[5] - dc0[5]) / frames);
+        memcpy(dc0, dc, sizeof dc0);
+    }
     harvest0[0] = harvest[0];
     harvest0[1] = harvest[1];
     {

@@ -412,4 +412,7 @@ void nvn_track_page_force(int on);
 /** @brief A test's choice (-1: read it again). */
 void nvn_watch_map_settle_force(int on);
 
+/** @brief Mirror pages made dirty so far by cause: 0 mark take, 1 fault, 2 watch release, 3 stack added, 4 layer write, 5 replay write (a measurement). */
+uint64_t nvn_track_dirty_cause(int i);
+
 #endif

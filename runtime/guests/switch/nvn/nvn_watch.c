@@ -859,8 +859,15 @@ bool nvn_track_dirty_before(uint64_t addr, uint64_t size, uint64_t stamp)
 }
 
 /** @brief Marks page i of ck dirty for the collector, at stamp. */
-static void set_dirty(chunk *ck, uint32_t i, uint64_t stamp)
+/** @brief Mirror pages made dirty, by who made them (nvn_track_dirty_causes; a measurement). */
+static uint64_t g_dirty_by[6];
+
+uint64_t nvn_track_dirty_cause(int i) { return __atomic_load_n(&g_dirty_by[i], __ATOMIC_RELAXED); }
+
+static void set_dirty_by(chunk *ck, uint32_t i, uint64_t stamp, int cause)
 {
+    if (__atomic_load_n(&ck->flags[i], __ATOMIC_RELAXED) & F_MIRROR)
+        __atomic_add_fetch(&g_dirty_by[cause], 1, __ATOMIC_RELAXED);
     __atomic_store_n(&ck->dstamp[i], stamp, __ATOMIC_RELEASE);
     __atomic_or_fetch(&ck->flags[i], F_DIRTY, __ATOMIC_RELEASE);
     __atomic_store_n(&ck->dirty, 1, __ATOMIC_RELEASE);
@@ -1035,7 +1042,7 @@ static void harvest(void)
                     uint8_t fl = __atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE);
                     if ((fl & (F_MIRROR | F_MARK)) != (F_MIRROR | F_MARK))
                         continue;
-                    set_dirty(ck, i, stamp);
+                    set_dirty_by(ck, i, stamp, 0);
                     pages++;
                     if (use) {
                         __atomic_add_fetch(&use[i], 1, __ATOMIC_RELAXED);
@@ -1171,7 +1178,7 @@ static bool fault_hook(const rl_fault *f)
         put_cstamp(ck, k, stamp);
         /* a page tracked by marks is found written from its marks, and an open page loses none */
         if ((__atomic_load_n(&ck->flags[k], __ATOMIC_ACQUIRE) & (F_MIRROR | F_MARK)) == F_MIRROR) {
-            set_dirty(ck, k, stamp);
+            set_dirty_by(ck, k, stamp, 1);
             __atomic_add_fetch(&g_epoch, 1, __ATOMIC_RELEASE);
         }
         __atomic_and_fetch(&ck->flags[k], (uint8_t)~F_ON, __ATOMIC_RELEASE);
@@ -1405,7 +1412,7 @@ void nvn_watch_release(uint64_t addr, uint64_t size)
         /* a page a capture tracks by faults is open now: guest writes to it would go unseen, so the next take copies
          * it and arms it again (one tracked by marks loses none) */
         if ((__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & (F_MIRROR | F_MARK)) == F_MIRROR) {
-            set_dirty(ck, i, stamp);
+            set_dirty_by(ck, i, stamp, 2);
             __atomic_add_fetch(&g_epoch, 1, __ATOMIC_RELEASE);
         }
         if (!n)
@@ -1736,7 +1743,7 @@ static void stack_added(uint64_t lo, uint64_t hi)
         if (!ck || !(__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_MARK) || !near_stack(span, 1, 1, p))
             continue;
         __atomic_and_fetch(&ck->flags[i], (uint8_t)~F_MARK, __ATOMIC_RELEASE);
-        set_dirty(ck, i, stamp);
+        set_dirty_by(ck, i, stamp, 3);
         n++;
     }
     if (n) {
@@ -1836,7 +1843,7 @@ void nvn_track_dirty_all(uint64_t addr, uint64_t size)
     for (uint64_t p = first; p < end && p / CHUNK_PAGES < g_nchunks; p++) {
         chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
         if (ck && (ck->flags[p % CHUNK_PAGES] & F_MIRROR)) {
-            set_dirty(ck, (uint32_t)(p % CHUNK_PAGES), stamp);
+            set_dirty_by(ck, (uint32_t)(p % CHUNK_PAGES), stamp, 4);
             any = true;
         }
     }
@@ -2138,7 +2145,7 @@ static void write_page(uint8_t *mem, const nvn_rw_seg *segs, uint32_t i, uint32_
         *stamp = __atomic_add_fetch(&g_stamp, 1, __ATOMIC_ACQ_REL);
     put_cstamp(ck, pi, *stamp);
     if (raced) {
-        set_dirty(ck, pi, *stamp);
+        set_dirty_by(ck, pi, *stamp, 5);
         __atomic_add_fetch(&g_epoch, 1, __ATOMIC_RELEASE);
         out->raced++;
     }
