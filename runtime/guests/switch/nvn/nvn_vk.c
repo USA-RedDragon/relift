@@ -3676,8 +3676,11 @@ static bool submit_recorded(replay *r)
     bool copies = !chunk && nvn_mirror_readback_pending();
     /* One readback's state is kept at a time: one still in flight lands before this batch records its own, and a
      * batch with nothing to read back records none, so the one in flight keeps its state. */
+    const char *end_site = nvn_wait_site;
+    nvn_wait_site = "batch end: the readback in flight lands first";
     if (copies && !nvn_vk_land_mirrors())
         rl_log(RL_LOG_ERROR, "nvn", "the host device failed the batch whose mirror readback was in flight");
+    nvn_wait_site = end_site;
     bool readback = !chunk && landing_slot() < 0 && nvn_mirror_record_readback(g.cb);
     if (!chunk)
         g_readback_deferred = false;
@@ -4371,7 +4374,10 @@ static void spec_bytes(uint64_t seq, const uint8_t *src, uint64_t guest, uint64_
 {
     if (spec.n == SPEC_CHECKS) {
         /* no room: the read is made exact now, as a waiting read would have been */
+        const char *site = nvn_wait_site;
+        nvn_wait_site = "spec_bytes: no room for the check";
         wait_through(seq);
+        nvn_wait_site = site;
         memcpy(g.arena.map + off, src, n);
         return;
     }
@@ -4651,9 +4657,13 @@ bool(nvn_vk_submit)(replay *r)
         nvn_vk_bound_skip(nvn_wait_site);
         return true;
     }
+    const char *site = nvn_wait_site;
+    nvn_wait_site = pending[s].copies ? "nvn_vk_submit: a batch that copies mirrors back" : "nvn_vk_submit: a readback let run on";
     bool ok = pending[s].copies ? wait_submitted() : nvn_vk_land_mirrors();
+    nvn_wait_site = "nvn_vk_submit: the readback batches after it";
     while (ok && nvn_mirror_readback_pending())
         ok = nvn_vk_begin(r) && flush_once(r);
+    nvn_wait_site = site;
     return ok;
 }
 
@@ -10184,7 +10194,10 @@ void nvn_vk_retire_poll(void)
     if (sig && reap_reached_now() < sig)
         return;
     /* The batch is done on the device: waiting for its fence does not block. Called with the lock held. */
+    const char *site = nvn_wait_site;
+    nvn_wait_site = "nvn_vk_retire_poll";
     wait_through(want);
+    nvn_wait_site = site;
     pthread_mutex_lock(&retire_mu);
     pthread_cond_broadcast(&retire_cv);
     pthread_mutex_unlock(&retire_mu);
