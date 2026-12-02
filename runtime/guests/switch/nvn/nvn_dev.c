@@ -84,7 +84,12 @@ typedef struct nvn_pool {
     bool cap_tracked;
     /** @brief RELIFT_NVN_MIRROR_POOLS picked it: it is mirrored while the others are imported, and kept when finalized. */
     bool picked;
+    /** @brief It was an import moved to a mirror at its GPU address (nvn_pool_migrate_due): kept when finalized. */
+    bool migrated;
 } nvn_pool;
+
+/** @brief NVN_MEMORY_POOL_FLAGS_CPU_UNCACHED: the CPU writes it write-combined (a streaming pool). */
+#define NVN_POOL_CPU_UNCACHED 0x2u
 
 /**
  * @brief RELIFT_NVN_CAPTURE_STATS=1: what a capture at each submit would copy. Every pool used in place has its pages
@@ -235,6 +240,11 @@ static struct {
         uint8_t where;
         /** @brief How the span reaches the host device (pool_backend), for the dispatch log. */
         const char *backend;
+        /** @brief An imported pool's own span: the guest object (0 otherwise) and its NVN flags. */
+        uint64_t owner;
+        uint32_t flags;
+        /** @brief Its move to a mirror (nvn_pool_stored): 0 not asked yet, 1 wanted, 2 decided (moved or kept). */
+        uint8_t migrate;
     } *v;
     uint32_t n, cap;
     uint64_t max;
@@ -362,6 +372,9 @@ static void pools_add(uint64_t gpu, uint64_t size, uint64_t memory, void *buf, u
     g_pools.v[i].base = base;
     g_pools.v[i].where = where;
     g_pools.v[i].backend = backend;
+    g_pools.v[i].owner = 0;
+    g_pools.v[i].flags = 0;
+    g_pools.v[i].migrate = 0;
     if (size > g_pools.max)
         g_pools.max = size;
     __atomic_add_fetch(&g_pools.gen, 1, __ATOMIC_RELEASE);
@@ -546,6 +559,262 @@ static void pools_remove(uint64_t gpu, uint64_t size, void *buf)
             break;
         }
     pthread_rwlock_unlock(&g_pools.lock);
+}
+
+/*
+ * Moving an imported pool to a mirror at run time, at its GPU address.
+ *
+ * On a discrete GPU an imported pool is host memory the device reaches over the bus: a program that stores into it,
+ * and above all one that updates it atomically, pays the bus for each access. A pool such a program writes is moved,
+ * once, to a mirror in device memory (nvn_mirror.c) at the same device address, so every address the game holds of it
+ * stays valid: the import is freed and the mirror made with the import's opaque capture addresses (host address
+ * replay, nvn_mirror_make_at) under the replay address lock, with no other allocation in between. The move is asked
+ * for where a draw or dispatch binds the pool as storage its program stores to (nvn_pool_stored), decided by
+ * nvn_pool_wants_mirror, and made on the replay thread between batches (nvn_pool_migrate_due): the batch that asked
+ * runs on the import, every batch is then finished (its writes are in the guest's pages), and the new mirror's pages
+ * all start dirty, so its first sync uploads the guest's bytes (the device's writes and every CPU write until then)
+ * before any work recorded after it. From then on it is a mirror like one made at the pool's creation. When the
+ * device does not give the address back, the import takes it back (the probe on NVIDIA gives it both ways); a pool
+ * that gets neither stops the replay, as no address the game holds may move.
+ *
+ * Pools not moved: a pool whose guest bytes another span reaches (a virtual pool's import or alias over it, a kept
+ * import, another pool over the same pages): two device buffers over the same bytes would not stay equal. Placed
+ * pools, hosts without address replay, the memory report (rl_gpumem_on, which tracks imports itself), and
+ * RELIFT_NVN_MIGRATE=0 (measuring only).
+ */
+
+/** @brief nvn.memory: how pools reach the host device (see nvn_pool_back). */
+enum { MEMORY_AUTO = 0, MEMORY_IMPORT = 1, MEMORY_MIRROR = 2, MEMORY_PLACED = 3 };
+
+/**
+ * @brief Held over a pool's creation, finalize and virtual mapping on the guest's threads and over a move on the
+ * replay thread, which only tries it (a busy lock leaves the move for a later batch boundary), so the replay never
+ * waits for a guest thread that waits for the replay.
+ */
+static pthread_mutex_t g_migrate = PTHREAD_MUTEX_INITIALIZER;
+/** @brief A span is wanted (migrate 1) and not moved yet. */
+static uint32_t g_migrate_wanted;
+static uint64_t g_migrated, g_migrate_kept;
+
+static int migrate_cache = -1;
+static int8_t migrate_ab = -1;
+
+void nvn_pool_migrate_force(int on) { migrate_cache = on; }
+
+/** @brief For tests: the mirror made for a move is taken as given another address (the import takes it back). */
+static bool g_migrate_fail;
+
+void nvn_pool_migrate_fail_force(bool on) { g_migrate_fail = on; }
+
+/**
+ * @brief Whether this run moves pools (RELIFT_NVN_MIGRATE, on unless 0; address replay, as replay says; imports in
+ * use).
+ */
+static bool migrate_on_with(bool replay)
+{
+    if (!replay || nvn_flag_on("RELIFT_NVN_MIGRATE", &migrate_cache, &migrate_ab) <= 0 || rl_gpumem_on())
+        return false;
+    int mode = rl_setting_enum("nvn.memory");
+    return mode == MEMORY_AUTO || mode == MEMORY_IMPORT;
+}
+
+static bool migrate_on(void) { return migrate_on_with(nvn_vk_address_replay()); }
+
+bool nvn_pool_wants_mirror(uint32_t flags, uint64_t size)
+{
+    (void)size;
+    /* A CPU-uncached pool is one the console's CPU streams into write-combined, every frame: as a mirror each such
+     * page is uploaded again (measured on Ocarina: moving 0x1042f80000, flags 0x22, about 230 CPU-written pages a
+     * present, made the frame slower). */
+    return !(flags & NVN_POOL_CPU_UNCACHED);
+}
+
+/** @brief Marks the imported pool span at gpu, made by nvn_pool_make for the guest object owner, as movable. */
+static void span_own(uint64_t gpu, uint64_t size, void *buf, uint64_t owner, uint32_t flags)
+{
+    pthread_rwlock_wrlock(&g_pools.lock);
+    for (uint32_t i = 0; i < g_pools.n; i++)
+        if (g_pools.v[i].buf == buf && g_pools.v[i].gpu == gpu && g_pools.v[i].size == size) {
+            g_pools.v[i].owner = owner;
+            g_pools.v[i].flags = flags;
+            break;
+        }
+    pthread_rwlock_unlock(&g_pools.lock);
+}
+
+/** @brief Gives the span at gpu over buffer from the buffer to (NULL: none while it changes) and where it lives. */
+static void span_rebind(uint64_t gpu, uint64_t size, void *from, void *to, uint8_t where, const char *backend)
+{
+    pthread_rwlock_wrlock(&g_pools.lock);
+    for (uint32_t i = 0; i < g_pools.n; i++)
+        if (g_pools.v[i].buf == from && g_pools.v[i].gpu == gpu && g_pools.v[i].size == size) {
+            g_pools.v[i].buf = to;
+            g_pools.v[i].where = where;
+            g_pools.v[i].backend = backend;
+            g_pools.v[i].migrate = 2;
+            __atomic_add_fetch(&g_pools.gen, 1, __ATOMIC_RELEASE);
+            __atomic_add_fetch(&g_pools.cuts, 1, __ATOMIC_RELEASE);
+            break;
+        }
+    pthread_rwlock_unlock(&g_pools.lock);
+}
+
+void nvn_pool_stored(uint64_t gpu)
+{
+    if (!gpu || !migrate_on())
+        return;
+    pthread_rwlock_rdlock(&g_pools.lock);
+    uint32_t a = 0, b = g_pools.n;
+    while (a < b) {
+        uint32_t m = a + (b - a) / 2;
+        if (g_pools.v[m].gpu <= gpu)
+            a = m + 1;
+        else
+            b = m;
+    }
+    for (uint32_t i = a; i-- > 0 && gpu - g_pools.v[i].gpu < g_pools.max;) {
+        struct pool_span *p = &g_pools.v[i];
+        if (gpu - p->gpu >= p->size || !p->owner)
+            continue;
+        /* a byte store under the read lock: another thread's store of the same decision races harmlessly */
+        if (!__atomic_load_n(&p->migrate, __ATOMIC_RELAXED)) {
+            bool want = nvn_pool_wants_mirror(p->flags, p->size);
+            __atomic_store_n(&p->migrate, want ? 1 : 2, __ATOMIC_RELAXED);
+            if (want)
+                __atomic_store_n(&g_migrate_wanted, 1, __ATOMIC_RELEASE);
+        }
+        break;
+    }
+    pthread_rwlock_unlock(&g_pools.lock);
+}
+
+bool nvn_pool_migrations_due(void) { return __atomic_load_n(&g_migrate_wanted, __ATOMIC_ACQUIRE) != 0; }
+
+void nvn_pool_migrate_counts(uint64_t *moved, uint64_t *kept)
+{
+    *moved = __atomic_load_n(&g_migrated, __ATOMIC_ACQUIRE);
+    *kept = __atomic_load_n(&g_migrate_kept, __ATOMIC_ACQUIRE);
+}
+
+static rl_gpumem_where pool_where(const nvn_pool *p);
+static const char *pool_backend(const nvn_pool *p);
+static void capst_untrack(nvn_pool *p);
+static void pu_set_backend(const nvn_pool *p);
+
+/** @brief Whether only span i reaches guest [memory, memory + size) and no kept buffer does. g_pools.lock held. */
+static bool span_alone(uint32_t i, uint64_t memory, uint64_t size)
+{
+    for (uint32_t k = 0; k < g_pools.n; k++)
+        if (k != i && g_pools.v[k].memory < memory + size && memory < g_pools.v[k].memory + g_pools.v[k].size)
+            return false;
+    bool alone = true;
+    pthread_mutex_lock(&g_kept_lock);
+    for (uint32_t k = 0; k < g_kept_n && alone; k++)
+        if (g_kept[k].memory < memory + size && memory < g_kept[k].memory + g_kept[k].size)
+            alone = false;
+    pthread_mutex_unlock(&g_kept_lock);
+    return alone;
+}
+
+/** @brief A wanted span, copied out of the list for its move. */
+typedef struct migrate_want {
+    uint64_t owner, gpu, size, memory;
+    void *buf;
+    bool alone;
+} migrate_want;
+
+/** @brief Moves one wanted pool (g_migrate held, nothing recording, device idle); false if its address is lost. */
+static bool migrate_one(const migrate_want *w)
+{
+    nvn_pool *p = (nvn_pool *)nvn_obj_get(w->owner, NVN_POOL);
+    if (!p || p->mirrored || p->alias || p->im.placed || (p->flags & NVN_POOL_VIRTUAL) || p->im.gpu != w->gpu ||
+        p->im.buf != w->buf || p->memory != w->memory || p->size != w->size || !p->im.mem_opaque)
+        return true;
+    if (!w->alone) {
+        __atomic_add_fetch(&g_migrate_kept, 1, __ATOMIC_RELAXED);
+        rl_log(RL_LOG_INFO, "nvn",
+               "memory pool over 0x%llx (0x%llx bytes) stays imported: another buffer reaches its bytes",
+               (unsigned long long)w->memory, (unsigned long long)w->size);
+        return true;
+    }
+    capst_untrack(p);
+    span_rebind(w->gpu, w->size, w->buf, NULL, RL_GPUMEM_HOST, "moving");
+    nvn_import old = p->im, gone = old, mirror;
+    nvn_vk_replay_va_lock();
+    nvn_vk_unimport_keep(&gone, true);
+    bool moved = nvn_mirror_make_at(w->memory, w->size, &old, &mirror);
+    if (moved && (mirror.gpu != old.gpu || g_migrate_fail)) {
+        nvn_mirror_free(&mirror);
+        moved = false;
+    }
+    bool ok = moved;
+    if (moved) {
+        p->im = mirror;
+        p->mirrored = p->migrated = true;
+    } else {
+        ok = nvn_vk_import(w->memory, w->size, &old, &p->im) && p->im.gpu == old.gpu;
+        if (!ok && p->im.buf)
+            nvn_vk_unimport(&p->im);
+    }
+    nvn_vk_replay_va_unlock();
+    if (!ok) {
+        rl_log(RL_LOG_ERROR, "nvn",
+               "memory pool over 0x%llx (0x%llx bytes) lost its GPU address 0x%llx moving to device memory: the device "
+               "gave neither a mirror nor its import the address again",
+               (unsigned long long)w->memory, (unsigned long long)w->size, (unsigned long long)old.gpu);
+        memset(&p->im, 0, sizeof p->im);
+        return false;
+    }
+    span_rebind(w->gpu, w->size, NULL, p->im.buf, pool_where(p), pool_backend(p));
+    pu_set_backend(p);
+    if (moved)
+        __atomic_add_fetch(&g_migrated, 1, __ATOMIC_RELAXED);
+    else
+        __atomic_add_fetch(&g_migrate_kept, 1, __ATOMIC_RELAXED);
+    rl_log(RL_LOG_INFO, "nvn",
+           "memory pool over 0x%llx (0x%llx bytes, flags 0x%x) %s at GPU 0x%llx (a program stores to it)",
+           (unsigned long long)w->memory, (unsigned long long)w->size, (unsigned)p->flags,
+           moved ? "moved to device memory" : "stays imported: the device gave a mirror another address",
+           (unsigned long long)w->gpu);
+    return true;
+}
+
+bool nvn_pool_migrate_due(void)
+{
+    if (!__atomic_exchange_n(&g_migrate_wanted, 0, __ATOMIC_ACQ_REL))
+        return true;
+    if (pthread_mutex_trylock(&g_migrate)) {
+        /* a guest thread makes, maps or finalizes a pool: at a later boundary */
+        __atomic_store_n(&g_migrate_wanted, 1, __ATOMIC_RELEASE);
+        return true;
+    }
+    migrate_want w[16];
+    uint32_t n = 0;
+    bool more = false;
+    pthread_rwlock_rdlock(&g_pools.lock);
+    for (uint32_t i = 0; i < g_pools.n; i++) {
+        struct pool_span *p = &g_pools.v[i];
+        if (__atomic_load_n(&p->migrate, __ATOMIC_RELAXED) != 1)
+            continue;
+        if (n == 16) {
+            more = true;
+            break;
+        }
+        w[n++] = (migrate_want){ p->owner, p->gpu, p->size, p->memory, p->buf, span_alone(i, p->memory, p->size) };
+        __atomic_store_n(&p->migrate, 2, __ATOMIC_RELAXED);
+    }
+    pthread_rwlock_unlock(&g_pools.lock);
+    if (more)
+        __atomic_store_n(&g_migrate_wanted, 1, __ATOMIC_RELEASE);
+    bool ok = true;
+    if (n) {
+        /* every batch finished: the import's device writes are in the guest's pages before the mirror's upload */
+        nvn_vk_wait_idle();
+        for (uint32_t i = 0; i < n && ok; i++)
+            ok = migrate_one(&w[i]);
+    }
+    pthread_mutex_unlock(&g_migrate);
+    return ok;
 }
 
 /**
@@ -1279,8 +1548,6 @@ uint64_t nvnh_nvnQueueWaitSync(rl_ctx *c, uint8_t *mem)
     return nvn_ret(c);
 }
 
-/** @brief nvn.memory: how pools reach the host device (see nvn_pool_back). */
-enum { MEMORY_AUTO = 0, MEMORY_IMPORT = 1, MEMORY_MIRROR = 2, MEMORY_PLACED = 3 };
 
 /**
  * @brief RELIFT_NVN_MIRROR_POOLS: the pools pool_back mirrors into device memory while the others are imported as
@@ -1448,6 +1715,18 @@ static void pu_take_cpu(pu_pool *e)
     e->faults += f;
     e->pages += pg;
     e->t_pages += pg;
+}
+
+/** @brief A moved pool's entry names its new backend. */
+static void pu_set_backend(const nvn_pool *p)
+{
+    if (!nvn_pool_use_on())
+        return;
+    pthread_mutex_lock(&pu.mu);
+    for (uint32_t i = 0; i < pu.n; i++)
+        if (pu.v[i].lo == p->memory && pu.v[i].hi == p->memory + p->size && !pu.v[i].gone)
+            pu.v[i].backend = pool_backend(p);
+    pthread_mutex_unlock(&pu.mu);
 }
 
 static void pu_add(const nvn_pool *p)
@@ -1711,6 +1990,11 @@ static bool pool_back(nvn_pool *p, uint64_t memory, uint64_t size)
     bool in_place = mode != MEMORY_MIRROR;
     if (in_place && kept_take(memory, size, &p->im))
         return true;
+    /* a pool moved to a mirror and finalized, made again over its bytes: its mirror, at the address it had */
+    if ((mode == MEMORY_AUTO || mode == MEMORY_IMPORT) && kept_take_kind(memory, size, &p->im, true)) {
+        p->mirrored = p->migrated = true;
+        return true;
+    }
     if ((mode == MEMORY_AUTO || mode == MEMORY_IMPORT) && nvn_vk_import(memory, size, NULL, &p->im))
         return true;
     if (in_place && nvn_vk_can_place()) {
@@ -1793,7 +2077,17 @@ static void pool_log(const char *what, uint64_t pool, const nvn_pool *p)
     rl_log(RL_LOG_INFO, "nvn-pool", "%s", line);
 }
 
+static bool pool_make_locked(uint64_t pool, uint64_t memory, uint64_t size, uint32_t flags);
+
 bool nvn_pool_make(uint64_t pool, uint64_t memory, uint64_t size, uint32_t flags)
+{
+    pthread_mutex_lock(&g_migrate);
+    bool ok = pool_make_locked(pool, memory, size, flags);
+    pthread_mutex_unlock(&g_migrate);
+    return ok;
+}
+
+static bool pool_make_locked(uint64_t pool, uint64_t memory, uint64_t size, uint32_t flags)
 {
     nvn_pool *p = (nvn_pool *)nvn_obj_new(pool, NVN_POOL, sizeof *p);
     if (p) {
@@ -1803,6 +2097,8 @@ bool nvn_pool_make(uint64_t pool, uint64_t memory, uint64_t size, uint32_t flags
         bool virt = p->flags & NVN_POOL_VIRTUAL;
         if (!virt && pool_back(p, memory, size)) {
             pools_add(p->im.gpu, size, memory, p->im.buf, memory, pool_where(p), pool_backend(p));
+            if (!p->mirrored && !p->im.placed)
+                span_own(p->im.gpu, size, p->im.buf, pool, flags);
             if (!p->mirrored && rl_gpumem_on())
                 (void)nvn_track_add(memory, size);
             capst_track(p);
@@ -1982,6 +2278,8 @@ uint64_t nvnh_nvnMemoryPoolInitialize(rl_ctx *c, uint8_t *mem)
 uint64_t nvnh_nvnMemoryPoolFinalize(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
+    /* no move to a mirror (nvn_pool_migrate_due) runs on the pool while it goes */
+    pthread_mutex_lock(&g_migrate);
     nvn_pool *p = (nvn_pool *)nvn_obj_get(c->x[0], NVN_POOL);
     pool_log("final", c->x[0], p);
     if (p && !p->im.gpu && !(p->flags & NVN_POOL_VIRTUAL))
@@ -1994,7 +2292,7 @@ uint64_t nvnh_nvnMemoryPoolFinalize(rl_ctx *c, uint8_t *mem)
         if (p->alias) {
             pools_remove(p->im.gpu, p->size, p->im.buf);
             memset(&p->im, 0, sizeof p->im);
-        } else if (p->mirrored && (mirror_keep() || p->picked)) {
+        } else if (p->mirrored && (mirror_keep() || p->picked || p->migrated)) {
             kept_put(p->memory, p->size, &p->im, true);
             memset(&p->im, 0, sizeof p->im);
         } else if (p->mirrored) {
@@ -2013,6 +2311,7 @@ uint64_t nvnh_nvnMemoryPoolFinalize(rl_ctx *c, uint8_t *mem)
         }
     }
     nvn_obj_free(p ? &p->o : NULL);
+    pthread_mutex_unlock(&g_migrate);
     return nvn_ret(c);
 }
 
@@ -2099,7 +2398,18 @@ uint64_t nvnh_nvnMemoryPoolGetSize(rl_ctx *c, uint8_t *mem)
  * and anything else stops. The storage class (the page kind) only chooses
  * how the console's GPU compresses the pages, which the host does not model.
  */
+static uint64_t map_virtual_locked(rl_ctx *c, uint8_t *mem);
+
+/** @brief nvnMemoryPoolMapVirtual: no move to a mirror runs on the physical pools meanwhile. */
 uint64_t nvnh_nvnMemoryPoolMapVirtual(rl_ctx *c, uint8_t *mem)
+{
+    pthread_mutex_lock(&g_migrate);
+    uint64_t r = map_virtual_locked(c, mem);
+    pthread_mutex_unlock(&g_migrate);
+    return r;
+}
+
+static uint64_t map_virtual_locked(rl_ctx *c, uint8_t *mem)
 {
     uint64_t pool = c->x[0], req = c->x[2];
     int32_t n = (int32_t)c->x[1];

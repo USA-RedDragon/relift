@@ -1130,6 +1130,29 @@ void nvn_pool_use_force(int on);
 void nvn_pool_use_read(uint64_t gpu, uint64_t size);
 /** @brief A draw or dispatch binds the bytes at gpu as storage its program may write: counted on the pool. */
 void nvn_pool_use_write(uint64_t gpu);
+/**
+ * @brief A draw or dispatch binds the bytes at gpu as storage its program stores to: an imported pool there that
+ * nvn_pool_wants_mirror picks is moved to a mirror at its GPU address at the next batch boundary (nvn_dev.c).
+ */
+void nvn_pool_stored(uint64_t gpu);
+/**
+ * @brief The rule: whether an imported pool with NVN flags flags and size bytes that a program stores to is moved to
+ * a mirror in device memory. Not for a CPU-uncached pool (the CPU streams into it).
+ */
+bool nvn_pool_wants_mirror(uint32_t flags, uint64_t size);
+/** @brief Whether a pool is wanted as a mirror and not moved yet (cheap; the replay checks it after each command). */
+bool nvn_pool_migrations_due(void);
+/**
+ * @brief On the replay thread with no batch recording: waits for the device and moves the wanted pools to mirrors at
+ * their GPU addresses. False when a pool lost its address (the replay stops).
+ */
+bool nvn_pool_migrate_due(void);
+/** @brief Pools moved to mirrors, and wanted ones left imported, so far. */
+void nvn_pool_migrate_counts(uint64_t *moved, uint64_t *kept);
+/** @brief For tests: 1 moves pools, 0 not, -1 reads RELIFT_NVN_MIGRATE again. */
+void nvn_pool_migrate_force(int on);
+/** @brief For tests: a move's mirror is taken as made at another address, so the import takes the address back. */
+void nvn_pool_migrate_fail_force(bool on);
 /** @brief A draw or dispatch binds the pool table (table), or stores through addresses it builds (anywhere). */
 void nvn_pool_use_wide(bool table, bool anywhere);
 /** @brief Once per present: counts the present on each pool and arms the imported pools' tracking again. */

@@ -9074,7 +9074,15 @@ static int run_one(replay *r, const nvn_cmd *e)
     }
 }
 
-int nvn_vk_cmd(replay *r, const nvn_cmd *e) { return run_cmd(r, e); }
+static int migrate_between(replay *r);
+
+int nvn_vk_cmd(replay *r, const nvn_cmd *e)
+{
+    int rc = run_cmd(r, e);
+    if (rc == RL_OK && nvn_pool_migrations_due())
+        rc = migrate_between(r);
+    return rc;
+}
 
 /**
  * @brief RELIFT_NVN_KIND_STATS=1: per-op replay time (wall, and the part spent blocked on a device fence) and counts,
@@ -10332,6 +10340,22 @@ static int sched_exec(void *user, const nvn_cmd *e, const nvn_cmdset *s)
     return rc;
 }
 
+/**
+ * @brief After a command that asked for pools to move to mirrors (nvn_pool_stored): the batch recorded so far is
+ * submitted and finished, then the pools move (nvn_pool_migrate_due), so no batch recorded with an import's buffer
+ * runs after the import is gone, and the next command's work is recorded against the mirrors.
+ */
+static int migrate_between(replay *r)
+{
+    if (g_recording && !nvn_vk_flush(r))
+        return nvn_vk_stop(r, "the host device failed a submit before moving pools to device memory");
+    if (g_recording)
+        return RL_OK;
+    if (!nvn_pool_migrate_due())
+        return nvn_vk_stop(r, "a memory pool lost its GPU address moving to device memory");
+    return RL_OK;
+}
+
 static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
 {
     nvn_vk_replay_yield();
@@ -10378,6 +10402,8 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
         if (!ok)
             rc = nvn_vk_stop(r, "the host device failed a chunk submit after %s", nvn_cmd_name(e->op));
     }
+    if (rc == RL_OK && nvn_pool_migrations_due())
+        rc = migrate_between(r);
     if (rc == RL_OK && sync_each_command() && !nvn_vk_flush(r)) {
         rl_log(RL_LOG_ERROR, "nvn", "the host device failed after %s; last %s", nvn_cmd_name(e->op), nvn_draw_last());
         if (gpu_trace)
