@@ -1331,11 +1331,40 @@ uint64_t nvn_mirror_landed_gen(void);
  */
 bool nvn_mirror_land_gen(uint64_t gen);
 /** @brief The exactness rules that make a thread wait for a landing handed to the landing thread (nvn_vk_land_note). */
-enum { NVN_LANDRULE_READ, NVN_LANDRULE_UPLOAD, NVN_LANDRULE_MAP, NVN_LANDRULE_EVENT_WAIT, NVN_LANDRULE_BATCH_END, NVN_LANDRULE_RULES };
+enum {
+    NVN_LANDRULE_READ,
+    NVN_LANDRULE_UPLOAD,
+    NVN_LANDRULE_MAP,
+    NVN_LANDRULE_EVENT_WAIT,
+    NVN_LANDRULE_BATCH_END,
+    NVN_LANDRULE_SYNC,
+    NVN_LANDRULE_RULES
+};
 /** @brief Counts a wait the rule forced (map changes: an early landing) while a handed landing was outstanding. */
 void nvn_vk_land_note(int rule);
 /** @brief Whether a mirror readback handed to the landing thread has not landed yet. */
 bool nvn_vk_land_outstanding(void);
+/** @brief Every readback up to this number landed together with the pages its page bitmap marked. */
+uint64_t nvn_mirror_settled_gen(void);
+/** @brief The batch whose page bitmap landed while its marked pages have not (the bitmap chain); 0 when none. */
+uint64_t nvn_mirror_owe_seq(void);
+/** @brief Whether [guest, guest + size) holds pages of the bitmap chain no readback holds yet. */
+bool nvn_mirror_owed_at(uint64_t guest, uint64_t size);
+/** @brief Units of the bitmap chain the guest wrote before their bitmap landed and that had no merge base, since the last call. */
+uint64_t nvn_mirror_owe_nobase(void);
+/** @brief Whether pages of the bitmap chain are held by no readback yet. */
+bool nvn_mirror_owes_unrecorded(void);
+/** @brief The sequence number of the batch the readback just recorded goes with (before nvn_mirror_readback_sent). */
+void nvn_mirror_readback_seq(uint64_t seq);
+/** @brief Whether a readback was recorded into the batch being recorded and not sent yet. */
+bool nvn_mirror_unsent_readback(void);
+/** @brief Whether noted bytes or page marks wait for a readback to be recorded (not a bitmap in flight). */
+bool nvn_mirror_spans_pending(void);
+/** @brief With the layer's lock held: lands the bitmap chain and every queued event signal (submits what is needed). */
+bool nvn_vk_land_complete_here(void);
+/** @brief A guest change of the map over pages of the bitmap chain: takes the layer's lock if needed and lands it. */
+void nvn_vk_land_for_change(void);
+
 /**
  * @brief Bytes uploaded, bytes read back that differed, uploads made, bytes copied back for compares, and pages the
  * written-page bitmap noted, for the stats line.
