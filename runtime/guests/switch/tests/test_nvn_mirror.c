@@ -25,6 +25,12 @@
 #include <time.h>
 #include <unistd.h>
 
+/**
+ * @brief The tests here store into pools with plain stores that set no write marks and make no takes, so their mirrors
+ * track by faults (the RELIFT_NVN_MIRROR_FAULTS path); the marks tests choose marks for theirs.
+ */
+__attribute__((constructor)) static void mirrors_by_faults(void) { nvn_mirror_marks_force(0); }
+
 /** @brief Bytes of a page of the written-page bitmap. */
 #define PAGE_BYTES 4096u
 
@@ -4155,4 +4161,165 @@ TEST(nvn_mirror_every_write_into_a_new_pool_reaches_the_cpu)
                 failed += !ok;
             }
     CHECK_EQ(failed, 0u);
+}
+
+/** @brief A pool of 32 host pages mirrored and tracked by write marks, words 0..15 of page 0 set to 0x9000 + i. */
+static bool marks_pool(rl_ctx **c, uint8_t **m, uint64_t *at, uint64_t *gpu, replay *r, uint64_t slot)
+{
+    *c = t_boot(NULL);
+    if (rl_settings_set("nvn.memory", "mirror") != RL_SETTING_OK)
+        return false;
+    nvn_mirror_marks_force(1);
+    nvn_mirror_on_demand_force(0);
+    uint64_t heap = t_heap(*c, 0x400000), hp = hos.vm.host_page, pool = heap + slot;
+    *at = (heap + 0x40000 + 16 * hp - 1) / (16 * hp) * (16 * hp);
+    *m = t_mem();
+    for (uint32_t i = 0; i < 16; i++)
+        guest_st32(*m, *at + 4ull * i, 0x9000 + i);
+    if (!nvn_pool_make(pool, *at, 32 * hp, 0))
+        return false;
+    *gpu = nvn_pool_gpu(pool);
+    nvn_mirror_take();
+    memset(r, 0, sizeof *r);
+    r->c = *c;
+    r->mem = *m;
+    return true;
+}
+
+static void marks_done(void)
+{
+    nvn_mirror_marks_force(0);
+    nvn_mirror_on_demand_force(-1);
+    rl_settings_set("nvn.memory", "auto");
+}
+
+/**
+ * A mirror tracked by write marks: a CPU write after a sync arms nothing and faults nothing, and reaches the device at
+ * the next take (a queue submit) before the dispatch recorded after it reads it; a write of the layer's own
+ * (nvn_wrote) reaches it with no take. The device's words land in guest memory when the batch completes, before the
+ * CPU reads them, and the landed page is not taken for a CPU write.
+ */
+TEST(nvn_mirror_by_marks_takes_cpu_writes_at_the_submit_and_lands_gpu_writes_before_a_read)
+{
+    rl_ctx *c;
+    uint8_t *m;
+    uint64_t at, gpu, hp;
+    replay r;
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    CHECK(marks_pool(&c, &m, &at, &gpu, &r, 0x200));
+    hp = hos.vm.host_page;
+    CHECK(run_copy(&r, gpu, gpu + 4 * hp, 16));
+    CHECK_EQ(rl_ld32(m, at + 4 * hp + 4 * 3), 0x9004u);
+    CHECK(!nvn_track_page_dirty(at + 4 * hp));
+    /* the CPU writes word 5 after the sync: a store that does not fault, taken at the submit */
+    uint64_t takes = nvn_mirror_takes();
+    t_probe w = t_write(at + 4 * 5, 0x41);
+    CHECK(!w.faulted);
+    CHECK(nvn_track_page_dirty(at));
+    nvn_mirror_take();
+    CHECK_EQ(nvn_mirror_takes(), takes + 1);
+    CHECK(run_copy(&r, gpu, gpu + 4 * hp, 16));
+    CHECK_EQ(rl_ld32(m, at + 4 * hp + 4 * 5), 0x9042u);
+    CHECK_EQ(rl_ld32(m, at + 4 * hp + 4 * 6), 0x9007u);
+    CHECK(!nvn_track_page_dirty(at));
+    /* a write of the layer's own reaches the device with no take */
+    nvn_st32(m, at + 4 * 7, 0x123);
+    CHECK(run_copy(&r, gpu, gpu + 4 * hp, 16));
+    CHECK_EQ(rl_ld32(m, at + 4 * hp + 4 * 7), 0x124u);
+    /* the device's words are in guest memory as the batch's submit returns, and the copy back is not a CPU write */
+    CHECK(run_copy(&r, gpu + 4 * hp, gpu + 6 * hp, 16));
+    CHECK_EQ(rl_ld32(m, at + 6 * hp + 4 * 7), 0x125u);
+    CHECK(!nvn_track_page_dirty(at + 6 * hp));
+    marks_done();
+}
+
+/** @brief A marked CPU store of 0x77 to g_race_at, as lifted code makes it (t_write), once; noted if it faulted. */
+static void race_marked(void)
+{
+    if (g_race_calls++)
+        return;
+    g_race_faulted = t_write(g_race_at, 0x77).faulted;
+}
+
+static void note_page_race_marked(void)
+{
+    nvn_mirror_written(g_page20, hos.vm.host_page);
+    race_marked();
+}
+
+/**
+ * A mirror tracked by write marks, where no fault copies a unit before its first CPU write: a CPU write and a GPU write
+ * on one page merge exactly by byte, against the bytes the upload sent (a page uploaded with data), the zeros of a
+ * page a fresh upload passed over, and a page the CPU wrote and the submit took; also with the CPU write made after
+ * the readback was recorded. No piece is kept whole.
+ */
+TEST(nvn_mirror_by_marks_merges_a_cpu_and_a_gpu_write_on_one_page_exactly)
+{
+    rl_ctx *c;
+    uint8_t *m;
+    uint64_t at, gpu, hp;
+    replay r;
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    CHECK(marks_pool(&c, &m, &at, &gpu, &r, 0x240));
+    hp = hos.vm.host_page;
+    for (uint64_t i = 0; i < hp; i += 8) {
+        rl_st64(m, at + 20 * hp + i, 0x0101010101010101ull);
+        rl_dirty_mark(at + 20 * hp + i, 8);
+    }
+    nvn_mirror_take();
+    CHECK(run_copy(&r, gpu, gpu + 4 * hp, 16));
+    uint64_t base[3] = { 0 }, gain[3];
+    merge_gain(base, gain);
+    /* page 20 (uploaded with data), page 24 (zero, passed over by the fresh upload), page 0 (written and taken) */
+    uint64_t pages[3] = { 20, 24, 0 };
+    for (int k = 0; k < 3; k++) {
+        uint64_t p = at + pages[k] * hp;
+        if (pages[k] == 0) {
+            t_write(at + 0x900, 0x33);
+            nvn_mirror_take();
+        }
+        CHECK(pages[k] == 0 || !nvn_track_page_dirty(p));
+        g_race_at = p + 0x800;
+        g_race_calls = 0;
+        g_race_faulted = false;
+        g_page20 = gpu + pages[k] * hp;
+        uint8_t before = m[p + 0x801];
+        /* the device writes words 0..15 of page 0 plus one over word 0 of the page; the CPU byte 0x800 meanwhile */
+        CHECK(run_copy_then(&r, gpu, gpu + pages[k] * hp + (pages[k] ? 0 : 0x40), 1, note_page_race_marked));
+        CHECK_EQ(g_race_calls, 1u);
+        CHECK(!g_race_faulted);
+        CHECK_EQ(rl_ld32(m, p + (pages[k] ? 0 : 0x40)), 0x9001u);
+        CHECK_EQ(m[p + 0x800], 0x77u);
+        CHECK_EQ(m[p + 0x801], before);
+        if (pages[k] == 0)
+            CHECK_EQ(m[at + 0x900], 0x33u);
+        merge_gain(base, gain);
+        CHECK_EQ(gain[0], 1u);
+        CHECK_EQ(gain[1], 0u);
+        CHECK_EQ(gain[2], 0u);
+        nvn_mirror_take();
+    }
+    /* after the readback was recorded: on page 28, a byte beside the word the device writes */
+    uint64_t p28 = at + 28 * hp;
+    g_race_at = p28 + 0x10;
+    g_race_calls = 0;
+    nvn_mirror_apply_hook(race_marked);
+    CHECK(run_copy(&r, gpu, gpu + 28 * hp, 1));
+    nvn_mirror_apply_hook(NULL);
+    CHECK(g_race_calls >= 1 && !g_race_faulted);
+    CHECK_EQ(rl_ld32(m, p28), 0x9001u);
+    CHECK_EQ(m[p28 + 0x10], 0x77u);
+    merge_gain(base, gain);
+    CHECK_EQ(gain[2], 0u);
+    /* the guest's byte goes to the device at the next take: copied from page 28 it arrives */
+    nvn_mirror_take();
+    CHECK(run_copy(&r, gpu + 28 * hp + 0x10, gpu + 29 * hp, 1));
+    CHECK_EQ(m[at + 29 * hp], 0x78u);
+    marks_done();
 }
