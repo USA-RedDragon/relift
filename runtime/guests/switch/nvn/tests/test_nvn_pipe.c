@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <dirent.h>
+#include <sys/stat.h>
 #if !defined(__APPLE__)
 #include <sys/wait.h>
 #endif
@@ -491,6 +492,82 @@ TEST(nvn_pipe_cache_is_kept_per_driver_and_a_switch_back_reuses_it)
         snprintf(pb, sizeof pb, "%s/b2000000000000000000000000000000/pipeline-cache.bin", dir);
         CHECK_EQ(access(pb, F_OK) == 0, i < 2); /* four folders: b, used least lately, goes */
         CHECK_EQ(access(pa, F_OK) == 0, i < 3); /* then a */
+    }
+    unsetenv("RELIFT_PIPELINE_CACHE");
+    nvn_pipe_cache_uuid_for_test(NULL);
+    rm_cache_dir(dir);
+    VK(vkDestroyShaderModule)(g.dev, vs, NULL);
+    VK(vkDestroyShaderModule)(g.dev, fs, NULL);
+}
+
+/** @brief The size of the file at path, or -1. */
+static long file_size(const char *path)
+{
+    struct stat st;
+    return stat(path, &st) == 0 ? (long)st.st_size : -1;
+}
+
+TEST(nvn_pipe_a_launch_after_a_cache_was_read_saves_only_its_own_pipelines)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    char dir[] = "nvn_pipe_play_XXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    char whole[300], play1[300], play2[300];
+    snprintf(whole, sizeof whole, "%s/" ZU "/pipeline-cache.bin", dir);
+    snprintf(play1, sizeof play1, "%s/" ZU "/pipeline-play-1.bin", dir);
+    snprintf(play2, sizeof play2, "%s/" ZU "/pipeline-play-2.bin", dir);
+    setenv("RELIFT_PIPELINE_CACHE", dir, 1);
+    nvn_pipe_cache_uuid_for_test(zero_uuid);
+    CHECK(nvn_draw_layouts());
+    VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
+    CHECK(vs && fs);
+    VkPhysicalDeviceVulkan13Features f13 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
+    VkPhysicalDeviceFeatures2 f2 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &f13 };
+    VK(vkGetPhysicalDeviceFeatures2)(g.phys, &f2);
+    bool split = f13.pipelineCreationCacheControl;
+    nvn_pipe_key k;
+    /* A first launch writes the whole cache. */
+    nvn_pipe_init();
+    make_key(&k, vs, fs, VK_FORMAT_R8G8B8A8_UNORM, 16);
+    CHECK(nvn_pipe_graphics(&k) != NULL);
+    nvn_pipe_save();
+    long w = file_size(whole);
+    CHECK(w > 0);
+    /* The next launch reads it, and its new pipeline goes to a play file of its own: the whole file is not rewritten. */
+    nvn_pipe_init();
+    CHECK_EQ(nvn_pipe_cache_bytes(), (uint64_t)w - (8u + 64u + 112u + 8u));
+    uint64_t made0, ns, late, lns, made1;
+    nvn_pipe_stats(&made0, &ns, &late, &lns);
+    /* a stride no earlier run used, so the driver's own disk cache cannot hand the pipeline over */
+    make_key(&k, vs, fs, VK_FORMAT_B8G8R8A8_UNORM, 20u + 4u * (uint32_t)((uint64_t)rl_clock_ns() % 400u));
+    CHECK(nvn_pipe_graphics(&k) != NULL);
+    nvn_pipe_stats(&made1, &ns, &late, &lns);
+    nvn_pipe_save();
+    if (!split) {
+        /* a device without pipelineCreationCacheControl keeps one cache: the whole file was written again */
+        CHECK(file_size(whole) >= w);
+    } else {
+        /* the whole file is never rewritten in play: a pipeline the driver had to compile went to play file 1 */
+        CHECK_EQ(file_size(whole), w);
+        CHECK(made1 > made0);
+        /* At CACHE_PLAY_KEEP play files the next launch merges them, and its first save writes the whole cache (which
+         * then holds them) and removes them. */
+        for (int i = 1; i <= 16; i++) {
+            char to[300], cmd[700];
+            snprintf(to, sizeof to, "%s/" ZU "/pipeline-play-%d.bin", dir, i);
+            snprintf(cmd, sizeof cmd, "cp '%s' '%s'", whole, to);
+            CHECK_EQ(system(cmd), 0);
+        }
+        nvn_pipe_init();
+        nvn_pipe_save();
+        CHECK(file_size(whole) > 0);
+        CHECK_EQ(file_size(play1), -1L);
+        CHECK_EQ(file_size(play2), -1L);
+        /* a launch after the fold has a play cache again, numbered past the removed files */
+        nvn_pipe_init();
+        CHECK_EQ(nvn_pipe_cache_bytes() > 0, true);
     }
     unsetenv("RELIFT_PIPELINE_CACHE");
     nvn_pipe_cache_uuid_for_test(NULL);
