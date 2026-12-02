@@ -3983,15 +3983,14 @@ static int draw_mesh(replay *r, uint32_t first, uint32_t count, mesh_ind *ind)
 }
 
 /**
- * @brief Whether indirect mesh draws run on the device (on; RELIFT_NVN_MESH_GPU_INDIRECT=0 reads the records on the
- * CPU after waiting for the work that wrote them, the path before, for a measurement; per draw, so an A/B switches
- * within a run).
+ * @brief Whether indirect mesh draws run on the device (RELIFT_NVN_MESH_GPU_INDIRECT=1; off by default: measured on
+ * Ocarina it cost 0.9 ms a present, its copies end the render pass; per draw, so an A/B switches within a run).
  */
 static bool mesh_gpu_indirect_on(void)
 {
     static int on = -1;
     static int8_t is_ab = -1;
-    return nvn_flag_on("RELIFT_NVN_MESH_GPU_INDIRECT", &on, &is_ab) != 0;
+    return nvn_flag("RELIFT_NVN_MESH_GPU_INDIRECT", &on, &is_ab) != 0;
 }
 
 /** @brief Why ind cannot be drawn on the device before the programs are looked at, else MESH_IND_GPU. */
