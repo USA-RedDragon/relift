@@ -223,7 +223,7 @@ void nvn_vk_land_event_read(uint32_t *word);
 bool nvn_vk_land_defer(uint32_t *word, uint32_t value, bool add);
 /** @brief Before the replay reads an event word: the landings and queued signals before a queued signal of it are made. */
 bool nvn_vk_land_word(uint32_t *word);
-/** @brief Test hook: 1, the landing thread takes landings but lands none; 2, it lands but sends no bitmap's pages back; 0, neither. */
+/** @brief Test hook: 1, the landing thread takes landings but lands none; 0, it lands them. */
 void nvn_vk_land_hold(int on);
 /** @brief Counts since the last per-present line: a rule's waits (NVN_LANDRULE_*), landings handed (NVN_LANDRULE_RULES), signals queued (NVN_LANDRULE_RULES + 1). */
 uint64_t nvn_vk_land_count(int what);

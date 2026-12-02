@@ -3379,14 +3379,18 @@ static struct {
     int64_t t1;
     /** @brief The host signals the value once the fence signals (see tl). */
     bool host;
+    /** @brief The number of the mirror readback the batch carries (nvn_mirror_recorded_gen when it was sent). */
+    uint64_t gen;
 } pending[NVN_SLOTS];
 static uint64_t g_submitted, g_finished;
 
 /** @brief The slot in flight whose mirror readback has not landed (pending.lands), or -1. */
 static int landing_slot(void)
 {
+    /* a slot whose readback the landing thread landed already is done with it, though not waited for yet */
+    uint64_t landed = nvn_mirror_landed_gen();
     for (uint32_t s = 0; s < NVN_SLOTS; s++)
-        if (pending[s].on && pending[s].lands)
+        if (pending[s].on && pending[s].lands && pending[s].gen > landed)
             return (int)s;
     return -1;
 }
@@ -3802,6 +3806,7 @@ static bool submit_recorded(replay *r)
     if (readback) {
         nvn_mirror_readback_seq(__atomic_load_n(&g_submitted, __ATOMIC_ACQUIRE) + 1);
         nvn_mirror_readback_sent(g.fence);
+        pending[s].gen = nvn_mirror_recorded_gen();
     }
     pending[s].lands = lands;
     pending[s].copies = copies;
@@ -4125,7 +4130,9 @@ static bool wait_slot(uint32_t s)
     }
     if (ok && pending[s].readback) {
         wr_proof_slot = (int)s;
-        nvn_mirror_apply_readback();
+        /* this batch's own readback only: with the landing thread it may have landed already, and a later one may be
+         * recorded (or in flight) by now, which this batch's completion says nothing about */
+        nvn_mirror_apply_readback_gen(pending[s].gen);
         wr_proof_slot = -1;
     }
     else if (pending[s].readback)
@@ -4248,20 +4255,18 @@ static struct {
     /** @brief The landing handed last: its readback number, timeline value and batch sequence number; want: not yet taken by the thread. */
     uint64_t gen, value, seq;
     bool want;
-    /** @brief Test hook (nvn_vk_land_hold): the thread takes a landing but does not land it while set; no_drive: it
-     * lands but sends no bitmap's pages back. */
-    bool hold, no_drive;
+    /** @brief Test hook (nvn_vk_land_hold): the thread takes a landing but does not land it while set. */
+    bool hold;
     /** @brief Queued event signals, [head, n) waiting. */
     land_signal *q;
     uint32_t head, n, cap;
     /** @brief Since the last per-present line: landings handed, landed by the thread, signals queued, the fallbacks to waiting, and the waits each rule forced. */
-    uint64_t handed, landed, queued, fallback, drove, rule[NVN_LANDRULE_RULES + 3];
+    uint64_t handed, landed, queued, fallback, rule[NVN_LANDRULE_RULES + 3];
 } land = { .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
 
 /** @brief A readback recorded has not landed with the pages its bitmap marked (a handed landing, the bitmap chain). */
 bool nvn_vk_land_outstanding(void) { return nvn_mirror_settled_gen() < nvn_mirror_recorded_gen(); }
 
-static bool land_drive(void);
 
 void nvn_vk_land_note(int rule) { __atomic_add_fetch(&land.rule[rule], 1, __ATOMIC_RELAXED); }
 
@@ -4307,24 +4312,10 @@ static void *land_main(void *arg)
         if (VK(vkWaitSemaphores)(g.dev, &wi, UINT64_MAX) == VK_SUCCESS && nvn_mirror_land_gen(gen))
             __atomic_add_fetch(&land.landed, 1, __ATOMIC_RELAXED);
         land_fire();
-        /* a page bitmap landed and queued its marked pages: their copies back are sent from here when the replay is
-         * idle (the replay's next batch carries them otherwise) */
+        /* A page bitmap landed and queued its marked pages: this thread records nothing (a command buffer is the
+         * replay's, whoever holds or skips the layer's lock). The replay's next batch end or upload records their copy
+         * back; a guest sync, a CPU read, an event read or a map change that needs them lands them first. */
         pthread_mutex_lock(&land.mu);
-        while (nvn_mirror_owes_unrecorded() && !land.want && !land.hold && !land.no_drive) {
-            pthread_mutex_unlock(&land.mu);
-            bool sent = land_drive();
-            pthread_mutex_lock(&land.mu);
-            if (sent || !nvn_mirror_owes_unrecorded() || land.want)
-                break;
-            struct timespec ts;
-            clock_gettime(CLOCK_REALTIME, &ts);
-            ts.tv_nsec += 200000;
-            if (ts.tv_nsec >= 1000000000) {
-                ts.tv_sec++;
-                ts.tv_nsec -= 1000000000;
-            }
-            pthread_cond_timedwait(&land.cv, &land.mu, &ts);
-        }
     }
     return NULL;
 }
@@ -4445,6 +4436,8 @@ static bool land_defer(uint32_t *word, uint32_t value, bool add)
 
 bool nvn_vk_land_defer(uint32_t *word, uint32_t value, bool add) { return land_defer(word, value, add); }
 
+void nvn_vk_land_fire_now(void) { land_fire(); }
+
 bool nvn_vk_land_word(uint32_t *word)
 {
     if (!land_queued_at(word))
@@ -4469,7 +4462,6 @@ void nvn_vk_land_hold(int on)
 {
     pthread_mutex_lock(&land.mu);
     land.hold = on == 1;
-    land.no_drive = on == 2;
     pthread_cond_broadcast(&land.cv);
     pthread_mutex_unlock(&land.mu);
 }
@@ -4480,7 +4472,7 @@ uint64_t nvn_vk_land_count(int what)
         return __atomic_load_n(&land.rule[what], __ATOMIC_RELAXED);
     pthread_mutex_lock(&land.mu);
     uint64_t n = what == NVN_LANDRULE_RULES ? land.handed : what == NVN_LANDRULE_RULES + 1 ? land.queued
-                 : what == NVN_LANDRULE_RULES + 2 ? land.rule[what] : land.drove;
+                 : land.rule[NVN_LANDRULE_RULES + 2];
     pthread_mutex_unlock(&land.mu);
     return n;
 }
@@ -4489,21 +4481,19 @@ uint64_t nvn_vk_land_count(int what)
 static void land_report(double frames)
 {
     pthread_mutex_lock(&land.mu);
-    uint64_t h = land.handed, l = land.landed, q = land.queued, f = land.fallback, d = land.drove,
-             r[NVN_LANDRULE_RULES + 3];
+    uint64_t h = land.handed, l = land.landed, q = land.queued, f = land.fallback, r[NVN_LANDRULE_RULES + 3];
     for (uint32_t i = 0; i < NVN_LANDRULE_RULES + 3; i++)
         r[i] = __atomic_exchange_n(&land.rule[i], 0, __ATOMIC_RELAXED);
-    land.handed = land.landed = land.queued = land.fallback = land.drove = 0;
+    land.handed = land.landed = land.queued = land.fallback = 0;
     pthread_mutex_unlock(&land.mu);
     rl_log(RL_LOG_INFO, "nvn",
            "mirror landings per present (RELIFT_NVN_LAND_THREAD %s): %.1f handed to the landing thread, %.1f landed "
            "there, %.1f event signals queued behind them, %.1f waited for as before (more bytes to read back than one "
-           "readback holds); bitmap chains: %.1f marked-page readbacks sent by the landing thread, %.1f recorded ahead "
-           "of an upload; waits the exactness rules forced: CPU reads %.1f, uploads %.1f, map changes %.1f, event "
+           "readback holds); bitmap chains: %.1f marked-page readbacks recorded ahead of an upload; waits the exactness rules forced: CPU reads %.1f, uploads %.1f, map changes %.1f, event "
            "waits on a queued word %.1f, batch ends with a readback in flight %.1f, guest syncs %.1f; %.1f chain units "
            "the guest wrote before their bitmap landed with no merge base",
            land_on() ? "on" : "off", (double)h / frames, (double)l / frames, (double)q / frames, (double)f / frames,
-           (double)d / frames, (double)r[NVN_LANDRULE_RULES + 2] / frames, (double)r[NVN_LANDRULE_READ] / frames,
+           (double)r[NVN_LANDRULE_RULES + 2] / frames, (double)r[NVN_LANDRULE_READ] / frames,
            (double)r[NVN_LANDRULE_UPLOAD] / frames, (double)r[NVN_LANDRULE_MAP] / frames,
            (double)r[NVN_LANDRULE_EVENT_WAIT] / frames, (double)r[NVN_LANDRULE_BATCH_END] / frames,
            (double)r[NVN_LANDRULE_SYNC] / frames, (double)nvn_mirror_owe_nobase() / frames);
@@ -10839,39 +10829,6 @@ bool nvn_vk_sync_retire(uint64_t seq)
     }
 }
 
-
-/**
- * @brief The landing thread's send of a bitmap's marked pages when the replay is idle: with the layer's lock taken
- * without waiting (not while a replay is parked or polls), an empty batch carries their readback and is handed to
- * the landing thread. False when the lock was busy.
- */
-static bool land_drive(void)
-{
-    if (pthread_mutex_trylock(&g.lock) != 0)
-        return false;
-    if (park.parked || lp.on) {
-        pthread_mutex_unlock(&g.lock);
-        return false;
-    }
-    t_lock_held = true;
-    __atomic_store_n(&g_holder, "land_drive", __ATOMIC_RELAXED);
-    __atomic_store_n(&g_holder_worker, false, __ATOMIC_RELAXED);
-    lock_since = now_ns();
-    /* the bitmap's own slot may still be in flight with its readback landed by this thread: a readback is recorded
-     * only when every one recorded has landed */
-    if (nvn_mirror_owes_unrecorded() && !g_recording && nvn_mirror_landed_gen() >= nvn_mirror_recorded_gen()) {
-        const char *site = nvn_wait_site;
-        nvn_wait_site = "land: the landing thread sends a bitmap's pages back";
-        if (nvn_vk_begin(NULL) && submit_recorded(NULL)) {
-            __atomic_add_fetch(&land.drove, 1, __ATOMIC_RELAXED);
-            if (!land_hand())
-                __atomic_add_fetch(&land.fallback, 1, __ATOMIC_RELAXED);
-        }
-        nvn_wait_site = site;
-    }
-    nvn_unlock();
-    return true;
-}
 
 /** @brief RELIFT_NVN_PRESENT_YIELD=0: a present takes the lock like any caller (waits for the whole replay and settles). */
 static bool present_yield_on(void)

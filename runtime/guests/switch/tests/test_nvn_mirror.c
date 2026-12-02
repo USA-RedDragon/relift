@@ -2428,9 +2428,9 @@ static bool owes(void *arg)
 
 /*
  * A set's end whose batch carries a page bitmap (a marking store) is handed to the landing thread: the submit returns
- * with the bitmap in flight and no sync on the batch met. The thread lands the bitmap, sends the marked page back from
- * a batch of its own (the replay is idle) and lands it, and the device's word reaches guest memory with no settle.
- * Positive control: without the thread the submit returns with the word landed.
+ * with the bitmap in flight and no sync on the batch met. The thread lands the bitmap; the replay's next set end
+ * records the marked page's copy back and hands it on, and the thread lands it: the device's word reaches guest memory
+ * with no settle. Positive control: without the thread the submit returns with the word landed.
  */
 TEST(nvn_land_a_bitmap_chain_is_handed_off_and_completed_by_the_landing_thread)
 {
@@ -2446,15 +2446,19 @@ TEST(nvn_land_a_bitmap_chain_is_handed_off_and_completed_by_the_landing_thread)
     CHECK_EQ(nvn_vk_finished(), nvn_vk_submitted());
     nvn_vk_land_force(1);
     nvn_vk_land_hold(1);
-    uint64_t handed = nvn_vk_land_count(NVN_LANDRULE_RULES), drove = nvn_vk_land_count(NVN_LANDRULE_RULES + 3);
+    uint64_t handed = nvn_vk_land_count(NVN_LANDRULE_RULES);
     CHECK(chain_submit(&e, 37, 20, 0x6eed));
     CHECK_EQ(nvn_vk_land_count(NVN_LANDRULE_RULES), handed + 1);
-    CHECK(nvn_vk_finished() < nvn_vk_submitted());
+    CHECK(!nvn_vk_seq_met(nvn_vk_submitted()));
     CHECK_EQ(rl_ld32(e.m, page + 20), 0x5eedu);
     nvn_vk_land_hold(0);
+    CHECK(within_2s(owes, NULL));
+    CHECK(!nvn_vk_seq_met(nvn_vk_submitted()));
+    /* the replay's next set end */
+    CHECK(nvn_vk_begin(&e.r) && nvn_vk_submit(&e.r));
+    CHECK_EQ(nvn_vk_land_count(NVN_LANDRULE_RULES), handed + 2);
     guest_word gw = { e.m, page + 20, 0x6eed };
     CHECK(within_2s(guest_is, &gw));
-    CHECK(nvn_vk_land_count(NVN_LANDRULE_RULES + 3) > drove);
     chain_down(&e);
 }
 
@@ -2497,7 +2501,7 @@ TEST(nvn_land_a_read_during_a_bitmap_chain_sees_the_marked_page)
         return;
     uint64_t page = e.a + 37 * e.hp;
     /* the thread lands the bitmap but sends nothing back: the marked page is owed with no readback holding it */
-    nvn_vk_land_hold(2);
+    nvn_vk_land_hold(0);
     CHECK(chain_submit(&e, 37, 20, 0x8eed));
     CHECK(within_2s(owes, NULL));
     CHECK_EQ(rl_ld32(e.m, page + 20), 0u);
@@ -2526,7 +2530,7 @@ TEST(nvn_land_an_upload_of_a_page_the_bitmap_chain_owes_keeps_the_device_bytes)
         return;
     uint64_t page = e.a + 37 * e.hp;
     /* the guest wrote another page: the owed page's copy back is recorded ahead of the upload, no wait */
-    nvn_vk_land_hold(2);
+    nvn_vk_land_hold(0);
     CHECK(chain_submit(&e, 37, 20, 0x8eed));
     CHECK(within_2s(owes, NULL));
     rl_st32(e.m, e.a + 45 * e.hp, 0x45);
@@ -2560,6 +2564,49 @@ TEST(nvn_land_an_upload_of_a_page_the_bitmap_chain_owes_keeps_the_device_bytes)
     chain_down(&e);
 }
 
+/*
+ * The race behind the flaky upload test: the landing thread lands a bitmap's readback while its batch's slot is not
+ * waited for yet, a later readback (the marked pages) is recorded and sent, and something then waits for the old slot.
+ * That wait must land the old slot's readback only, never the later one, whose batch is still on the GPU (held here
+ * on a semaphore): landing it would copy staging the device has not written, and mark it landed for good.
+ */
+TEST(nvn_land_a_wait_for_a_slot_whose_readback_landed_does_not_land_a_later_readback)
+{
+    chain_env e;
+    bool up = chain_up(&e);
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    uint64_t page = e.a + 37 * e.hp;
+    nvn_vk_land_hold(0);
+    CHECK(chain_submit(&e, 37, 20, 0xabcd));
+    CHECK(within_2s(owes, NULL));
+    /* the marked page's copy back goes ahead of an upload, in a batch held on the GPU */
+    rl_st32(e.m, e.a + 45 * e.hp, 0x45);
+    nvn_mirror_take();
+    CHECK(nvn_mirror_sync(&e.r, false));
+    CHECK(!nvn_mirror_owes_unrecorded());
+    VkSemaphoreTypeCreateInfo ti = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
+                                     .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE };
+    VkSemaphoreCreateInfo si = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &ti };
+    VkSemaphore sem = 0;
+    CHECK_EQ(VK(vkCreateSemaphore)(g.dev, &si, NULL, &sem), VK_SUCCESS);
+    nvn_vk_hold_next_submit(sem, 1);
+    CHECK(nvn_vk_submit(&e.r));
+    uint64_t later = nvn_mirror_recorded_gen();
+    /* a read of another mirror page waits for the bitmap's batch (it may write any mirror) and nothing else */
+    CHECK(nvn_vk_reading_guest(e.a + 50 * e.hp, 4));
+    CHECK(nvn_mirror_landed_gen() < later);
+    CHECK_EQ(rl_ld32(e.m, page + 20), 0u);
+    VkSemaphoreSignalInfo sg = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO, .semaphore = sem, .value = 1 };
+    CHECK_EQ(VK(vkSignalSemaphore)(g.dev, &sg), VK_SUCCESS);
+    CHECK(nvn_vk_settle());
+    CHECK_EQ(rl_ld32(e.m, page + 20), 0xabcdu);
+    CHECK_EQ(rl_ld32(e.m, e.a + 45 * e.hp), 0x45u);
+    VK(vkDestroySemaphore)(g.dev, sem, NULL);
+    chain_down(&e);
+}
+
 /* Many marking batches, each followed by a signal: each signal is seen only with its batch's marked word landed. */
 TEST(nvn_land_many_bitmap_chains_each_signal_is_seen_only_with_its_marked_word)
 {
@@ -2580,9 +2627,17 @@ TEST(nvn_land_many_bitmap_chains_each_signal_is_seen_only_with_its_marked_word)
         }
         if (!nvn_vk_land_defer(w, it, false))
             __atomic_store_n(w, it, __ATOMIC_RELEASE);
+        /* the signal is never seen before the marked word; the replay's next set end, once the bitmap landed,
+         * sends the word back and the landing thread lands both */
         int64_t t0 = rl_clock_ns();
-        while (__atomic_load_n(w, __ATOMIC_ACQUIRE) != it && rl_clock_ns() - t0 < 2000000000ll)
-            ;
+        bool sent = false;
+        while (__atomic_load_n(w, __ATOMIC_ACQUIRE) != it && rl_clock_ns() - t0 < 2000000000ll) {
+            if (!sent && nvn_mirror_owes_unrecorded()) {
+                sent = nvn_vk_begin(&e.r) && nvn_vk_submit(&e.r);
+                if (!sent)
+                    bad = it;
+            }
+        }
         if (__atomic_load_n(w, __ATOMIC_ACQUIRE) != it ||
             rl_ld32(e.m, e.a + (37 + it % 3) * e.hp + 4 * (it % 16)) != 0x10000 + it)
             bad = it;

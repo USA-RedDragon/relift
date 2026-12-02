@@ -291,6 +291,7 @@ static struct {
     uint32_t nowed, capowed;
     /** @brief The readback numbered live_gen went with a batch (nvn_mirror_readback_sent) and has not landed. */
     bool gen_sent;
+
     /** @brief Units of the bitmap chain the guest wrote before their bitmap landed, with no shadow (no merge base). */
     uint64_t stat_owe_nobase;
     /** @brief The guest range the recorded readback's segments span, set before rec_live: a lock-free look. */
@@ -535,6 +536,7 @@ static void mirror_destroy(mirror *m)
 
 static void readback_change(uint64_t addr, uint64_t size, int content);
 static bool owed_dirty(void);
+static void owe_clear(void);
 
 static bool mirror_make(uint64_t guest, uint64_t size, const nvn_import *again, nvn_import *out);
 
@@ -743,6 +745,14 @@ void nvn_mirror_free(nvn_import *im)
         mi.npending = keep;
         mi.cursor = 0;
         mi.cursor_off = 0;
+        /* the bitmap chain's pages in this mirror go with it: none of them can land now */
+        uint32_t kept = 0;
+        for (uint32_t k = 0; k < mi.nowed; k++)
+            if (mi.owed[k].hi <= m->guest || mi.owed[k].lo >= m->guest + m->size)
+                mi.owed[kept++] = mi.owed[k];
+        __atomic_store_n(&mi.nowed, kept, __ATOMIC_RELEASE);
+        if (mi.owe_from && !mi.owe_gen && !kept && mi.cursor >= mi.npending)
+            owe_clear();
         bool marks = false;
         for (uint32_t k = 0; k < mi.n; k++)
             marks |= mi.v[k]->marks;
@@ -2219,6 +2229,9 @@ static void apply_locked(void)
     }
     owe_landed(before);
     mi.rec_fence = NULL;
+    /* whoever landed it (the landing thread, a slot's wait, a map change, a mirror's free), the event signals queued
+     * behind it are written now, while the memory they point at is the guest's */
+    nvn_vk_land_fire_now();
     __atomic_store_n(&mi.rec_live, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&mi.landed_gen, mi.live_gen, __ATOMIC_RELEASE);
 }
@@ -2238,6 +2251,17 @@ bool nvn_mirror_land_gen(uint64_t gen)
     }
     pthread_mutex_unlock(&mi.lock);
     return landed;
+}
+
+void nvn_mirror_apply_readback_gen(uint64_t gen)
+{
+    pthread_once(&mi_once, mi_init);
+    if (mi.apply_hook)
+        mi.apply_hook();
+    pthread_mutex_lock(&mi.lock);
+    if (mi.live_gen == gen && mi.landed_gen < gen)
+        apply_locked();
+    pthread_mutex_unlock(&mi.lock);
 }
 
 void nvn_mirror_apply_readback(void)
@@ -2334,6 +2358,7 @@ void nvn_mirror_drop_readback(void)
     __atomic_store_n(&mi.rec_live, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&mi.landed_gen, mi.live_gen, __ATOMIC_RELEASE);
     owe_clear();
+    nvn_vk_land_fire_now();
     mi.npending = 0;
     mi.cursor = 0;
     mi.cursor_off = 0;
