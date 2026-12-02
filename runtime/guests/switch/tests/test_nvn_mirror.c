@@ -4965,6 +4965,117 @@ TEST(nvn_an_imported_pool_a_program_stores_to_moves_to_a_mirror_at_its_gpu_addre
     nvn_pool_migrate_force(-1);
 }
 
+/**
+ * @brief Converts the indirect mesh records at guest a (4 of 16 bytes, the count at a + 0x100) as an indirect mesh
+ * draw on the device does, through the buffer the pool spans name now, and reads back the task counts, the first
+ * tasks and the count.
+ */
+static bool mesh_ind_read(replay *r, uint64_t a, uint32_t out[9])
+{
+    nvn_mesh_ind ind = { .max = 4, .stride = 16 };
+    void *buf, *cbuf;
+    uint64_t firsts, count;
+    VkBuffer dev = nvn_mesh_ind_device(&firsts, &count);
+    staging rb;
+    if (!dev || !nvn_guest_buffer(a, 3 * 16 + 8, &buf, &ind.src_off) ||
+        !nvn_guest_buffer(a + 0x100, 4, &cbuf, &ind.cnt_off) || !nvn_vk_readback_new(&rb, 64))
+        return false;
+    ind.src = buf;
+    ind.cnt = cbuf;
+    /* as the draw's staging step: the mirrors take the CPU's writes first (nvn_vk_stage) */
+    bool ok = nvn_mirror_sync(r, false) && nvn_vk_begin(r) && nvn_mesh_ind_convert(g.cb, &ind);
+    if (ok) {
+        VkBufferCopy cp[6];
+        for (uint32_t i = 0; i < 4; i++)
+            cp[i] = (VkBufferCopy){ 12ull * i, 4ull * i, 4 };
+        cp[4] = (VkBufferCopy){ firsts, 16, 16 };
+        cp[5] = (VkBufferCopy){ count, 32, 4 };
+        VK(vkCmdCopyBuffer)(g.cb, dev, rb.buf, 6, cp);
+        nvn_vk_barrier(g.cb);
+        ok = nvn_vk_flush(r);
+    }
+    if (ok)
+        memcpy(out, rb.map, 9 * 4);
+    nvn_vk_staging_free(&rb);
+    return ok;
+}
+
+/* An indirect mesh draw on the device reads its records and count from the buffer the pool's span names at the
+ * draw: on the import, the device's writes (an earlier batch's copy) and the CPU's; after the pool moved to a mirror
+ * at its address, the CPU's writes after the move (uploaded first) and the device's through the mirror, never the
+ * freed import's buffer. */
+TEST(nvn_indirect_mesh_records_are_read_from_a_pool_before_and_after_its_move)
+{
+    rl_ctx *c;
+    uint64_t heap;
+    if (!migrate_up(&c, &heap))
+        return;
+    uint64_t hp = hos.vm.host_page;
+    uint64_t a = (heap + 0x20000 + 0xffff) & ~0xffffull, size = 16 * hp, pool = heap + 0x100;
+    uint8_t *m = t_mem();
+    for (uint32_t i = 0; i < 4; i++) {
+        rl_st32(m, a + 16ull * i, 10 + i);
+        rl_st32(m, a + 16ull * i + 4, 100 + i);
+    }
+    rl_st32(m, a + 0x100, 3);
+    CHECK(nvn_pool_make(pool, a, size, 0x24));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    uint32_t got[9];
+    CHECK(mesh_ind_read(&r, a, got));
+    for (uint32_t i = 0; i < 4; i++) {
+        CHECK_EQ(got[i], 10 + i);
+        CHECK_EQ(got[4 + i], 100 + i);
+    }
+    CHECK_EQ(got[8], 3u);
+    /* the device writes the records (a dispatch copies the words at a + 8 pages, each plus 1, over them) */
+    for (uint32_t i = 0; i < 16; i++)
+        rl_st32(m, a + 8 * hp + 4ull * i, 20 + i);
+    CHECK(run_copy(&r, gpu + 8 * hp, gpu, 16));
+    CHECK(mesh_ind_read(&r, a, got));
+    CHECK_EQ(got[0], 21u);
+    CHECK_EQ(got[4], 22u);
+    CHECK_EQ(got[3], 33u);
+    CHECK_EQ(got[7], 34u);
+    /* the pool moves to a mirror between commands */
+    void *before, *after;
+    uint64_t off;
+    CHECK(nvn_guest_buffer(a, 4, &before, &off));
+    nvn_pool_stored(gpu);
+    CHECK(nvn_pool_migrations_due());
+    nvn_lock();
+    bool moved = nvn_pool_migrate_due();
+    nvn_unlock();
+    CHECK(moved);
+    CHECK(nvn_guest_buffer(a, 4, &after, &off));
+    CHECK(nvn_mirror_buffer(after));
+    CHECK(after != before);
+    /* a CPU write after the move */
+    rl_st32(m, a + 16, 7);
+    rl_st32(m, a + 20, 700);
+    rl_st32(m, a + 0x100, 2);
+    CHECK(mesh_ind_read(&r, a, got));
+    CHECK_EQ(got[0], 21u);
+    CHECK_EQ(got[1], 7u);
+    CHECK_EQ(got[5], 700u);
+    CHECK_EQ(got[8], 2u);
+    /* the device writes the mirror */
+    for (uint32_t i = 0; i < 16; i++)
+        rl_st32(m, a + 8 * hp + 4ull * i, 50 + i);
+    CHECK(run_copy(&r, gpu + 8 * hp, gpu, 16));
+    CHECK(mesh_ind_read(&r, a, got));
+    CHECK_EQ(got[0], 51u);
+    CHECK_EQ(got[4], 52u);
+    CHECK_EQ(got[2], 59u);
+    CHECK_EQ(got[6], 60u);
+    c->x[0] = pool;
+    nvnh_nvnMemoryPoolFinalize(c, m);
+    nvn_pool_migrate_force(-1);
+}
+
 /* The rule leaves a CPU-uncached pool imported, a pool whose bytes another import reaches stays imported, and when
  * the mirror does not get the address the import takes it back: the GPU address never moves. */
 TEST(nvn_a_pool_move_keeps_uncached_and_shared_pools_imported_and_never_moves_an_address)

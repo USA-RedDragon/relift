@@ -1005,6 +1005,11 @@ bool nvn_mesh_ind_convert(VkCommandBuffer cb, const nvn_mesh_ind *ind);
 void nvn_mesh_ind_draw(VkCommandBuffer cb, const nvn_mesh_ind *ind);
 /** @brief The device address of the first-task array (the push constants' PUSH_FIRST_TASKS); 0 without the buffer. */
 uint64_t nvn_mesh_ind_first_tasks(void);
+/**
+ * @brief The device buffer nvn_mesh_ind_convert writes (NULL without it): commands at 0, first tasks at *firsts, the
+ * count at *count (tests read it back).
+ */
+VkBuffer nvn_mesh_ind_device(uint64_t *firsts, uint64_t *count);
 bool nvn_vk_begin(replay *r);
 /**
  * @brief Whether the host command buffer holds commands not yet submitted. There is one command buffer for every
