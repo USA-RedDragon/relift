@@ -1725,6 +1725,8 @@ TEST(nvn_guest_memory_counts_as_mirrored_whenever_the_run_may_mirror_a_pool)
     nvn_mirror_pools_force(NULL);
     unsetenv("RELIFT_NVN_MIRROR_POOLS");
     rl_settings_set("nvn.memory", "auto");
+    /* RELIFT_NVN_MIGRATE=0: pools move to mirrors only with it on (their default), see below */
+    nvn_pool_migrate_force(0);
     CHECK(!nvn_pools_may_mirror(true));
     CHECK(nvn_pools_may_mirror(false));
     rl_settings_set("nvn.memory", "import");
@@ -1738,6 +1740,11 @@ TEST(nvn_guest_memory_counts_as_mirrored_whenever_the_run_may_mirror_a_pool)
     CHECK(nvn_pools_may_mirror(true));
     nvn_mirror_pools_force(NULL);
     CHECK(!nvn_pools_may_mirror(true));
+    /* a host with address replay moves stored-to imports to mirrors at run time (nvn_pool_stored) */
+    nvn_pool_migrate_force(1);
+    bool replay = nvn_vk_address_replay();
+    CHECK(nvn_pools_may_mirror(true) == replay);
+    nvn_pool_migrate_force(-1);
 }
 
 TEST(nvn_mirror_pools_mirrors_the_listed_pools_and_imports_the_rest)

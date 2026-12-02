@@ -1064,6 +1064,8 @@ void nvn_dbg_hit(const char *what, uint64_t at, uint64_t size);
 void nvn_vk_unimport_keep(nvn_import *im, bool keep);
 /** @brief Whether the host gives an import the device address of an earlier one (host Vulkan up first). */
 bool nvn_vk_address_replay(void);
+/** @brief nvn_vk_address_replay as known now, without bringing host Vulkan up (for bring-up's own device.json). */
+bool nvn_vk_address_replay_now(void);
 /** @brief Frees an import (waits for the device). */
 void nvn_vk_unimport(nvn_import *im);
 /** @brief Imports of finalized pools kept for a pool made again over the same bytes (nvn_dev.c). */
@@ -1107,7 +1109,8 @@ bool nvn_mirror_pools_active(void);
 /**
  * @brief Whether this run keeps pools as device mirrors (nvn_dev.c): the host cannot import guest memory
  * (host_import false), nvn.memory is mirror or placed (a pool that cannot be placed is mirrored), or
- * RELIFT_NVN_MIRROR_POOLS picks pools. device.json's guestMemoryMirrored, so the tables made for the run mark the
+ * RELIFT_NVN_MIRROR_POOLS picks pools, or imported pools a program stores to move to mirrors (host address replay,
+ * RELIFT_NVN_MIGRATE not 0). device.json's guestMemoryMirrored, so the tables made for the run mark the
  * pages their stores write.
  */
 bool nvn_pools_may_mirror(bool host_import);

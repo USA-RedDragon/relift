@@ -2060,6 +2060,8 @@ static bool import_locked(uint64_t guest, uint64_t size, const nvn_import *again
     return out->gpu != 0;
 }
 
+bool nvn_vk_address_replay_now(void) { return g.address_replay; }
+
 bool nvn_vk_address_replay(void)
 {
     pthread_once(&g.once, bring_up);
