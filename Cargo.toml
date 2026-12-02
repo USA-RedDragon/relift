@@ -64,6 +64,7 @@ relift-diff = { path = "core/diff" }
 relift-objfile = { path = "core/objfile" }
 relift-patch = { path = "core/patch" }
 relift-progress = { path = "core/progress" }
+relift-prompts = { path = "core/prompts" }
 relift-sail = { path = "core/sail" }
 relift-switch = { path = "guests/switch/guest" }
 relift-switch-fonts = { path = "guests/switch/fonts" }
