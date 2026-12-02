@@ -11,3 +11,6 @@ core/include/relift/abi_core.h  a64-isa  RL_COLD_CALL names the host architectur
 core/gdbtrap.c  a64-isa  the host trap instruction and signal context of 64-bit Arm Linux hosts that plant the GDB server breakpoints and step a host instruction: the host CPU, not a guest CPU
 core/include/relift/input.h  switch-console  RL_FAMILY_SWITCH names the Nintendo gamepad family a host reports (its button faces), a peripheral, not the console
 core/include/relift/override.h  switch-console  the family numbers of relift_input_family name the gamepad family (Switch), a peripheral, not the console
+core/input.c  switch-console  the player's words for the Nintendo gamepad family's button prompts (input.prompts' choice labels), a peripheral, not the console
+core/menu.c  switch-console  the verb of the approved pause sheet's console mode row ("Switch to TV mode"), not the console
+core/tests/test_menu.c  switch-console  the approved mockups' sample platform line ("Nintendo Switch, version 1.2.0") and the pause sheet's "Switch to TV mode" row the tests look for
