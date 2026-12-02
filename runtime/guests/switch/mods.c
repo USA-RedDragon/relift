@@ -15,6 +15,7 @@
 #include "hos_fs.h"
 
 #include <relift/input.h>
+#include <relift/prompts.h>
 #include <relift/settings.h>
 
 #include <ctype.h>
@@ -350,19 +351,39 @@ static void on_conflict(void *user, const char *path, const char *winner, const 
     pthread_mutex_unlock(&g_lock);
 }
 
+/**
+ * @brief The folder the button prompts (relift/prompts.h) are written to for this program: `prompts/<program id>`
+ * in the per-user folder; false when the program has no prompts or the folder cannot be written.
+ */
+static bool prompts_dir(char *out, size_t cap)
+{
+    if (!rl_prompts_count())
+        return false;
+    char user[PATH_MAX];
+    const char *app = rl_settings_app();
+    if (!rl_settings_user_dir(user, sizeof user, app && *app ? app : "relift"))
+        return false;
+    int n = snprintf(out, cap, "%s/prompts/%016llx", user, (unsigned long long)hos.cfg.program_id);
+    return n > 0 && (size_t)n < cap && rl_prompts_install(out) > 0;
+}
+
 void rl_hos_mods_apply_romfs(const char *base)
 {
     rl_romfs_layer *layers;
     char (*paths)[PATH_MAX];
     size_t n = 0;
+    char prompts[PATH_MAX];
+    const bool have_prompts = base && *base && prompts_dir(prompts, sizeof prompts);
     pthread_mutex_lock(&g_lock);
-    layers = calloc(g_nmods + 1, sizeof *layers);
-    paths = calloc(g_nmods + 1, sizeof *paths);
+    layers = calloc(g_nmods + 2, sizeof *layers);
+    paths = calloc(g_nmods + 2, sizeof *paths);
     if (layers && paths) {
         if (base && *base)
             layers[n++] = (rl_romfs_layer) { "base", base, true };
         else if (g_nmods)
             rl_log(RL_LOG_WARN, "mods", "no base romfs tree: data mods are served alone");
+        if (have_prompts)
+            layers[n++] = (rl_romfs_layer) { "button prompts", prompts, false };
         for (size_t i = 0; i < g_nmods; i++) {
             if (!g_mods[i].info.romfs || !join(paths[n], PATH_MAX, g_mods[i].info.path, "romfs"))
                 continue;
@@ -706,6 +727,7 @@ static uint64_t env_keys(void *user)
 
 void rl_hos_mods_frame(void)
 {
+    rl_prompts_update();
     cheat_env env = { NULL, env_read, env_write, env_base, env_keys };
     pthread_mutex_lock(&g_lock);
     if (g_nmods && hos.up) {

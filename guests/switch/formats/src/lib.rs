@@ -20,6 +20,7 @@ pub mod nro;
 pub mod nso;
 pub mod nup;
 pub mod pchtxt;
+pub mod restbl;
 pub mod romfs;
 pub mod romfs_image;
 pub mod storage;

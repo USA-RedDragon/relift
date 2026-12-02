@@ -5,7 +5,9 @@
 //! The layout follows switchbrew.org (Shared Database services) and the
 //! public decoders built on it: the first word is a magic XORed with the key,
 //! the second the font's size, big-endian, XORed with the key, and the font follows with
-//! every 32-bit little-endian word XORed with the key.
+//! every 32-bit little-endian word XORed with the key. A game's own fonts
+//! (`.bfotf` OpenType, `.bfttf` TrueType in its RomFS) use the same wrapper
+//! with a key of their own ([`key`]).
 
 use crate::error::{Error, Result};
 
@@ -105,6 +107,13 @@ pub fn decode(b: &[u8]) -> Result<Vec<u8>> {
         .enumerate()
         .map(|(i, x)| x ^ k[i % 4])
         .collect())
+}
+
+/// The key a wrapped file was made with, None when it is too short.
+#[must_use]
+pub fn key(b: &[u8]) -> Option<u32> {
+    b.get(..4)
+        .map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]) ^ MAGIC)
 }
 
 /// `font` as a `.bfttf` file with `key`, the inverse of [`decode`].
