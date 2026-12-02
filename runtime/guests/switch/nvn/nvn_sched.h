@@ -75,6 +75,11 @@ typedef struct nvn_sched_ops {
      * the work before it as done), not a wait that only reads the word. Without it every event item flushes.
      */
     bool (*settled)(void *user, uint64_t addr, bool signal);
+    /**
+     * @brief Optional: takes the write of an event signal (the word, the value, add or set) to make later, in order;
+     * false: the signal writes the word now. Without it every signal writes at once.
+     */
+    bool (*defer)(void *user, uint32_t *word, uint32_t value, bool add);
 } nvn_sched_ops;
 
 /**

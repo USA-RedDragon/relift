@@ -170,6 +170,9 @@ static int advance(nvn_sched_run *r, const nvn_sched_ops *ops, bool *blocked, bo
                     *blocked = true;
                     return RL_OK;
                 }
+            } else if (ops->defer && ops->defer(r->user, w, (uint32_t)e->x[5], (uint32_t)e->x[2] == NVN_EVENT_SIGNAL_ADD)) {
+                if (ops->note)
+                    ops->note(r->user, e, r->pos, (uint32_t)e->x[5], true);
             } else {
                 uint32_t now = (uint32_t)e->x[2] == NVN_EVENT_SIGNAL_ADD
                                    ? __atomic_add_fetch(w, (uint32_t)e->x[5], __ATOMIC_RELEASE)

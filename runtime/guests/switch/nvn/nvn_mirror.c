@@ -272,6 +272,11 @@ static struct {
      */
     uint32_t rec_live;
     VkFence rec_fence;
+    /**
+     * @brief Readbacks with segments recorded so far (rec_gen), the number of the one recorded last (live_gen) and of
+     * the last one landed or dropped (landed_gen): the landing thread (nvn_vk.c, land) names the one it lands by it.
+     */
+    uint64_t rec_gen, live_gen, landed_gen;
     /** @brief The guest range the recorded readback's segments span, set before rec_live: a lock-free look. */
     uint64_t rec_lo, rec_hi;
     /**
@@ -1084,6 +1089,8 @@ bool nvn_mirror_sync(replay *r, bool may_flush)
         nvn_vk_barrier(g.cb);
         mi.pages_fresh = false;
     }
+    if (epoch != mi.epoch && nvn_vk_land_outstanding())
+        nvn_vk_land_note(NVN_LANDRULE_UPLOAD);
     if (epoch != mi.epoch && !nvn_vk_land_mirrors()) {
         snprintf(mi.fail, sizeof mi.fail, "the device failed a batch whose mirror readback was in flight");
         pthread_mutex_unlock(&mi.lock);
@@ -1665,6 +1672,8 @@ bool nvn_mirror_record_readback(VkCommandBuffer cb)
     }
     __atomic_store_n(&mi.rec_lo, lo, __ATOMIC_RELAXED);
     __atomic_store_n(&mi.rec_hi, hi, __ATOMIC_RELAXED);
+    if (mi.nseg)
+        __atomic_store_n(&mi.live_gen, ++mi.rec_gen, __ATOMIC_RELEASE);
     __atomic_store_n(&mi.rec_live, mi.nseg != 0, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&mi.lock);
     return ok;
@@ -1680,6 +1689,7 @@ void nvn_mirror_readback_sent(VkFence fence)
         mi.nseg = 0;
         mi.nkind = 0;
         __atomic_store_n(&mi.rec_live, 0, __ATOMIC_RELEASE);
+        __atomic_store_n(&mi.landed_gen, mi.live_gen, __ATOMIC_RELEASE);
     }
     pthread_mutex_unlock(&mi.lock);
 }
@@ -2046,6 +2056,24 @@ static void apply_locked(void)
     }
     mi.rec_fence = NULL;
     __atomic_store_n(&mi.rec_live, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&mi.landed_gen, mi.live_gen, __ATOMIC_RELEASE);
+}
+
+uint64_t nvn_mirror_recorded_gen(void) { return __atomic_load_n(&mi.live_gen, __ATOMIC_ACQUIRE); }
+
+uint64_t nvn_mirror_landed_gen(void) { return __atomic_load_n(&mi.landed_gen, __ATOMIC_ACQUIRE); }
+
+bool nvn_mirror_land_gen(uint64_t gen)
+{
+    pthread_once(&mi_once, mi_init);
+    pthread_mutex_lock(&mi.lock);
+    bool landed = false;
+    if (mi.rec_live && mi.rec_fence && mi.live_gen == gen && mi.landed_gen < gen) {
+        apply_locked();
+        landed = true;
+    }
+    pthread_mutex_unlock(&mi.lock);
+    return landed;
 }
 
 void nvn_mirror_apply_readback(void)
@@ -2113,6 +2141,7 @@ static void readback_change(uint64_t addr, uint64_t size, int content)
             if (VK(vkWaitForFences)(g.dev, 1, &mi.rec_fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS) {
                 apply_locked();
                 __atomic_add_fetch(&mi.chk.map_early, 1, __ATOMIC_RELAXED);
+                nvn_vk_land_note(NVN_LANDRULE_MAP);
             } else {
                 rl_log(RL_LOG_ERROR, "nvn", "the host device failed the batch whose mirror readback a change of the "
                                             "guest map waited for");
@@ -2131,6 +2160,7 @@ void nvn_mirror_drop_readback(void)
     pthread_mutex_lock(&mi.lock);
     mi.rec_fence = NULL;
     __atomic_store_n(&mi.rec_live, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&mi.landed_gen, mi.live_gen, __ATOMIC_RELEASE);
     mi.npending = 0;
     mi.cursor = 0;
     mi.cursor_off = 0;
@@ -2270,15 +2300,15 @@ void nvn_mirror_check_report(uint64_t frames)
            (double)(now.landed_bytes - last.landed_bytes) / 1024 / f,
            (double)(now.superseded_bytes - last.superseded_bytes) / 1024 / f,
            (double)(now.dropped_bytes - last.dropped_bytes) / 1024 / f, (double)land / f,
-           (double)(now.land[NVN_LAND_READ] - last.land[NVN_LAND_READ]) / f,
+           (double)(now.land[NVN_LANDRULE_READ] - last.land[NVN_LANDRULE_READ]) / f,
            (double)(now.land[NVN_LAND_WRITE] - last.land[NVN_LAND_WRITE]) / f,
            (double)(now.land[NVN_LAND_FAULT] - last.land[NVN_LAND_FAULT]) / f,
            (double)(now.land[NVN_LAND_SYNC] - last.land[NVN_LAND_SYNC]) / f,
-           (double)(now.land[NVN_LAND_UPLOAD] - last.land[NVN_LAND_UPLOAD]) / f,
+           (double)(now.land[NVN_LANDRULE_UPLOAD] - last.land[NVN_LANDRULE_UPLOAD]) / f,
            (double)(now.land[NVN_LAND_RECORD] - last.land[NVN_LAND_RECORD]) / f,
            (double)(now.land[NVN_LAND_REUSE] - last.land[NVN_LAND_REUSE]) / f,
            (double)(now.land[NVN_LAND_FREE] - last.land[NVN_LAND_FREE]) / f,
-           (double)(now.land[NVN_LAND_MAP] - last.land[NVN_LAND_MAP]) / f, (unsigned long long)now.pending_pages,
+           (double)(now.land[NVN_LANDRULE_MAP] - last.land[NVN_LANDRULE_MAP]) / f, (unsigned long long)now.pending_pages,
            (unsigned long long)now.map_early);
     if (check_mode())
         rl_log(now.unresolved || now.stale_upload || now.stale_bind || now.stale_map || now.null_bind ||

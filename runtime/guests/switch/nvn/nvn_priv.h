@@ -213,6 +213,16 @@ bool nvn_vk_settle(void);
 bool nvn_vk_settle_through(uint64_t seq);
 /** @brief Test hook: RELIFT_NVN_SUBMIT_LAZY forced on (1), off (0) or back to the environment (-1). */
 void nvn_vk_submit_lazy_force(int on);
+/** @brief Test hook: RELIFT_NVN_LAND_THREAD forced on (1), off (0) or back to the environment (-1). */
+void nvn_vk_land_force(int on);
+/** @brief The scheduler's defer of an event signal (land_defer in nvn_vk.c): true when queued behind a handed landing. */
+bool nvn_vk_land_defer(uint32_t *word, uint32_t value, bool add);
+/** @brief Before the replay reads an event word: the landings and queued signals before a queued signal of it are made. */
+bool nvn_vk_land_word(uint32_t *word);
+/** @brief Test hook: the landing thread takes landings but lands none while on. */
+void nvn_vk_land_hold(bool on);
+/** @brief Counts since the last per-present line: a rule's waits (NVN_LANDRULE_*), landings handed (NVN_LANDRULE_RULES), signals queued (NVN_LANDRULE_RULES + 1). */
+uint64_t nvn_vk_land_count(int what);
 /** @brief RELIFT_NVN_SYNC_THROUGH=1 (default off): nvnSyncWait waits only through its own batch, not for every batch in flight. */
 bool nvn_vk_sync_through(void);
 /** @brief RELIFT_NVN_WORKER_LOCK=narrow (default off): see nvn_vk_sync_retire. */

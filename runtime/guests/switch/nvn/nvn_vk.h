@@ -1302,6 +1302,21 @@ void nvn_mirror_apply_hook(void (*fn)(void));
 void nvn_mirror_apply_readback(void);
 /** @brief Forgets the noted bytes (the device failed). */
 void nvn_mirror_drop_readback(void);
+/** @brief The number of the readback with segments recorded last (0: none yet); see nvn_mirror_land_gen. */
+uint64_t nvn_mirror_recorded_gen(void);
+/** @brief The number of the last readback landed or dropped: every one up to it is in guest memory or gone. */
+uint64_t nvn_mirror_landed_gen(void);
+/**
+ * @brief Lands readback gen when it is still the one recorded and not landed and its batch was submitted; the caller
+ * knows that batch completed on the device. True when this call landed it (false: landed already, or not the one).
+ */
+bool nvn_mirror_land_gen(uint64_t gen);
+/** @brief The exactness rules that make a thread wait for a landing handed to the landing thread (nvn_vk_land_note). */
+enum { NVN_LANDRULE_READ, NVN_LANDRULE_UPLOAD, NVN_LANDRULE_MAP, NVN_LANDRULE_EVENT_WAIT, NVN_LANDRULE_BATCH_END, NVN_LANDRULE_RULES };
+/** @brief Counts a wait the rule forced (map changes: an early landing) while a handed landing was outstanding. */
+void nvn_vk_land_note(int rule);
+/** @brief Whether a mirror readback handed to the landing thread has not landed yet. */
+bool nvn_vk_land_outstanding(void);
 /**
  * @brief Bytes uploaded, bytes read back that differed, uploads made, bytes copied back for compares, and pages the
  * written-page bitmap noted, for the stats line.
