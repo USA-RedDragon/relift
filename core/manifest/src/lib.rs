@@ -12,14 +12,13 @@ pub struct Game {
     pub title_id: String,
     /// The title version that was imported.
     pub version: u32,
-    /// The import directory, as given to the importer.
-    pub import_dir: String,
     /// The imported modules, by name and build ID.
     pub modules: Vec<ModuleRef>,
     /// The dump the import came from, when it is a `.nup`: its absolute
     /// path and the SHA-256 of its table (lowercase hex), which covers the
     /// hash of every file in it. A build reads the title's name and icon
-    /// from it when the import kept no control data.
+    /// from it when the import kept no control data. Machine-local: it goes
+    /// to [`Game::to_local_toml`], not into the shared project file.
     pub dump: Option<(String, String)>,
 }
 
@@ -50,18 +49,15 @@ fn quote(s: &str) -> String {
 }
 
 impl Game {
-    /// The stub `relift.toml` text.
+    /// The stub `relift.toml` text: the identity of the game, which is the
+    /// same on every machine and safe to commit.
     pub fn to_toml(&self) -> String {
         let mut s = format!(
-            "# The project file, written by relift import.\n\n[game]\nguest = {}\ntitle_id = \"{}\"\nversion = {}\nimport_dir = {}\n",
+            "# The project file, written by relift import.\n\n[game]\nguest = {}\ntitle_id = \"{}\"\nversion = {}\n",
             quote(&self.guest),
             self.title_id,
             self.version,
-            quote(&self.import_dir)
         );
-        if let Some((path, toc)) = &self.dump {
-            s.push_str(&format!("dump = {}\ndump_toc = \"{toc}\"\n", quote(path)));
-        }
         for m in &self.modules {
             s.push_str(&format!(
                 "\n[[game.module]]\nname = {}\nbuild_id = \"{}\"\n",
@@ -70,5 +66,15 @@ impl Game {
             ));
         }
         s
+    }
+
+    /// The text of the machine-local file beside `relift.toml`: where the
+    /// dump is. `None` when the dump is not a `.nup`.
+    pub fn to_local_toml(&self) -> Option<String> {
+        let (path, toc) = self.dump.as_ref()?;
+        Some(format!(
+            "# Machine-local import state, written by relift import; do not commit.\n\n[game]\ndump = {}\ndump_toc = \"{toc}\"\n",
+            quote(path)
+        ))
     }
 }

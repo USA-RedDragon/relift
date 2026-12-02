@@ -41,6 +41,50 @@ pub fn cache_root(settings: &Settings) -> Result<PathBuf, BoxError> {
 /// # Errors
 ///
 /// As [`cache_root`].
+/// Checks the dump `game` was read from against the `[game]` pin of the
+/// project file `manifest`, if it has one.
+fn check_pin_of(manifest: &Path, game: &Game) -> Result<(), BoxError> {
+    let Ok(text) = std::fs::read_to_string(manifest) else {
+        return Ok(());
+    };
+    let pin: toml::Table = text
+        .parse()
+        .map_err(|e| format!("{}: {e}", manifest.display()))?;
+    let modules: Vec<(String, String)> = game
+        .modules
+        .iter()
+        .map(|m| (m.name.clone(), m.build_id.clone()))
+        .collect();
+    crate::projectfile::check_pin(
+        &pin,
+        &game.guest,
+        &crate::projectfile::DumpId {
+            title_id: &game.title_id,
+            version: game.version,
+            modules: &modules,
+        },
+    )
+    .map_err(Into::into)
+}
+
+/// The import directory a project's `[game]` table (`relift.toml` merged
+/// with the local file) names with `import_dir`, else the one derived from
+/// the project folder ([`import_dir`]).
+///
+/// # Errors
+///
+/// As [`import_dir`].
+pub fn import_dir_of(settings: &Settings, game: Option<&toml::Table>) -> Result<PathBuf, BoxError> {
+    match game
+        .and_then(|g| g.get("import_dir"))
+        .and_then(|d| d.as_str())
+    {
+        Some(d) if Path::new(d).is_absolute() => Ok(PathBuf::from(d)),
+        Some(d) => Ok(cache_root(settings)?.join(d)),
+        None => import_dir(settings, Path::new(".")),
+    }
+}
+
 /// The path and table hash of `dump` for `relift.toml`, when it is a
 /// `.nup` that opens; `None` for any other dump.
 fn dump_identity(dump: &Path) -> Option<(String, String)> {
@@ -181,7 +225,6 @@ pub fn run(
         guest: "switch".into(),
         title_id: format!("{:016x}", report.program_id),
         version: report.version,
-        import_dir: import_dir_value(settings, &out)?,
         dump: dump_identity(dump),
         modules: report
             .modules
@@ -192,6 +235,7 @@ pub fn run(
             })
             .collect(),
     };
+    check_pin_of(&project.join(crate::projectfile::FILE), &game)?;
     let fonts = match system_data {
         Some(sd) => {
             let (found, missing) =
@@ -212,6 +256,7 @@ pub fn run(
     };
     let manifest = project.join("relift.toml");
     let wrote_manifest = crate::projectfile::write_stub(&manifest, &game.to_toml())?;
+    crate::projectfile::write_local(project, game.to_local_toml().as_deref())?;
     ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
         " title {:016x} v{}, {}, {}, {} DLC{}, {} written into {}{}, {}",
         report.program_id,

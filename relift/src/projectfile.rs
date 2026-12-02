@@ -13,6 +13,10 @@ use serde::de::DeserializeOwned;
 /// The file name of the project file.
 pub const FILE: &str = "relift.toml";
 
+/// The file beside [`FILE`] that holds the machine-local `[game]` keys
+/// (`dump`, `dump_toc`, and an `import_dir` override); a repo ignores it.
+pub const LOCAL_FILE: &str = "relift.local.toml";
+
 /// The name an earlier relift gave the project data.
 const OLD_FILE: &str = "game.toml";
 
@@ -78,6 +82,158 @@ pub fn write_stub(path: &Path, stub: &str) -> std::io::Result<bool> {
     relift_cache::write_if_changed(path, text.as_bytes())
 }
 
+/// The project file `manifest`, as a table, with the `[game]` keys of the
+/// local file beside it laid over the ones in it. A project with every key
+/// in `manifest` reads as before.
+///
+/// # Errors
+///
+/// `manifest` cannot be read or is not TOML; the local file is not TOML.
+pub fn merged(manifest: &Path) -> Result<toml::Table, Box<dyn std::error::Error + Send + Sync>> {
+    let read = |p: &Path| -> Result<toml::Table, Box<dyn std::error::Error + Send + Sync>> {
+        let text = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
+        Ok(text.parse().map_err(|e| format!("{}: {e}", p.display()))?)
+    };
+    let mut table = read(manifest)?;
+    let local = manifest.with_file_name(LOCAL_FILE);
+    if local.is_file() {
+        overlay(&mut table, &read(&local)?);
+    }
+    Ok(table)
+}
+
+/// The `[game]` keys of `local` laid over `table`'s.
+fn overlay(table: &mut toml::Table, local: &toml::Table) {
+    let Some(keys) = local.get("game").and_then(|g| g.as_table()) else {
+        return;
+    };
+    let game = table
+        .entry("game")
+        .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+    if let Some(game) = game.as_table_mut() {
+        for (k, v) in keys {
+            game.insert(k.clone(), v.clone());
+        }
+    }
+}
+
+/// Writes the local file `dir` holds beside `relift.toml`: `text`, or no
+/// file when `text` is `None`.
+///
+/// # Errors
+///
+/// The file cannot be written or removed.
+pub fn write_local(dir: &Path, text: Option<&str>) -> std::io::Result<()> {
+    let path = dir.join(LOCAL_FILE);
+    match text {
+        Some(t) => relift_cache::write_if_changed(&path, t.as_bytes()).map(|_| ()),
+        None => match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        },
+    }
+}
+
+/// A Switch dump's identity, as `relift import` found it.
+pub struct DumpId<'a> {
+    pub title_id: &'a str,
+    pub version: u32,
+    pub modules: &'a [(String, String)],
+}
+
+fn short(id: &str) -> String {
+    if id.len() > 8 {
+        format!("{}...", &id[..8])
+    } else {
+        id.to_string()
+    }
+}
+
+/// Whether the dump `id` is the game the `[game]` table of `pin` names.
+/// Only the identity keys the pin holds are compared: `guest`, `title_id`,
+/// `version`, and the build id of every `[[game.module]]`.
+///
+/// # Errors
+///
+/// One message naming the pinned game and the dump's, then a line for each
+/// differing field.
+pub fn check_pin(pin: &toml::Table, guest: &str, id: &DumpId) -> Result<(), String> {
+    let Some(g) = pin.get("game").and_then(|g| g.as_table()) else {
+        return Ok(());
+    };
+    let mut diffs = Vec::new();
+    let mut note = |field: String, pinned: String, dump: String| {
+        diffs.push(format!("  {field}: project {pinned}, dump {dump}"));
+    };
+    if let Some(v) = g.get("guest").and_then(|v| v.as_str())
+        && v != guest
+    {
+        note("guest".into(), v.into(), guest.into());
+    }
+    let pin_tid = g.get("title_id").and_then(|v| v.as_str());
+    if let Some(v) = pin_tid
+        && !v.eq_ignore_ascii_case(id.title_id)
+    {
+        note("title id".into(), v.into(), id.title_id.into());
+    }
+    let pin_ver = g.get("version").and_then(|v| v.as_integer());
+    if let Some(v) = pin_ver
+        && v != i64::from(id.version)
+    {
+        note("version".into(), v.to_string(), id.version.to_string());
+    }
+    let pin_mods: Vec<(&str, &str)> = g
+        .get("module")
+        .and_then(|m| m.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|m| Some((m.get("name")?.as_str()?, m.get("build_id")?.as_str()?)))
+                .collect()
+        })
+        .unwrap_or_default();
+    if !pin_mods.is_empty() {
+        for (name, build) in &pin_mods {
+            match id.modules.iter().find(|(n, _)| n == name) {
+                Some((_, b)) if b.eq_ignore_ascii_case(build) => {}
+                Some((_, b)) => note(format!("{name} build id"), (*build).into(), b.clone()),
+                None => note(format!("{name} module"), (*build).into(), "missing".into()),
+            }
+        }
+        for (name, build) in id.modules {
+            if !pin_mods.iter().any(|(n, _)| n == name) {
+                note(format!("{name} module"), "missing".into(), build.clone());
+            }
+        }
+    }
+    if diffs.is_empty() {
+        return Ok(());
+    }
+    let main = |pin: bool| {
+        let b = if pin {
+            pin_mods
+                .iter()
+                .find(|(n, _)| *n == "main")
+                .map(|(_, b)| (*b).to_string())
+        } else {
+            id.modules
+                .iter()
+                .find(|(n, _)| n == "main")
+                .map(|(_, b)| b.clone())
+        };
+        b.map_or_else(String::new, |b| format!(" (main build {})", short(&b)))
+    };
+    Err(format!(
+        "this project is for title {} v{}{}; the dump is title {} v{}{}: import the matching version\n{}",
+        pin_tid.unwrap_or("?"),
+        pin_ver.map_or_else(|| "?".into(), |v| v.to_string()),
+        main(true),
+        id.title_id,
+        id.version,
+        main(false),
+        diffs.join("\n")
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,5 +282,64 @@ mod tests {
         relift_cache::write_if_changed(&d.join("game.toml"), b"[game]\n").unwrap();
         let e = refuse_old_file(&d).unwrap_err();
         assert!(e.contains("relift.toml") && e.contains("game.toml"), "{e}");
+    }
+
+    fn id_of<'a>(version: u32, mods: &'a [(String, String)]) -> DumpId<'a> {
+        DumpId {
+            title_id: "0100000000001000",
+            version,
+            modules: mods,
+        }
+    }
+
+    const PIN: &str = "[game]\nguest = \"switch\"\ntitle_id = \"0100000000001000\"\nversion = 1\n[[game.module]]\nname = \"main\"\nbuild_id = \"e0f3aaaabbbbccccdddd\"\n";
+
+    #[test]
+    fn a_matching_dump_passes_the_pin() {
+        let pin: toml::Table = PIN.parse().unwrap();
+        let mods = [("main".to_string(), "E0F3AAAABBBBCCCCDDDD".to_string())];
+        assert!(check_pin(&pin, "switch", &id_of(1, &mods)).is_ok());
+        let none: toml::Table = "jobs = 2\n".parse().unwrap();
+        assert!(check_pin(&none, "switch", &id_of(9, &mods)).is_ok());
+        let guest_only: toml::Table = "[game]\nguest = \"switch\"\n".parse().unwrap();
+        assert!(check_pin(&guest_only, "switch", &id_of(9, &mods)).is_ok());
+    }
+
+    #[test]
+    fn a_different_version_and_build_are_listed() {
+        let pin: toml::Table = PIN.parse().unwrap();
+        let mods = [
+            ("main".to_string(), "1234567890abcdef".to_string()),
+            ("sdk".to_string(), "ff".to_string()),
+        ];
+        let e = check_pin(&pin, "switch", &id_of(2, &mods)).unwrap_err();
+        assert!(
+            e.starts_with("this project is for title 0100000000001000 v1 (main build e0f3aaaa...); the dump is title 0100000000001000 v2 (main build 12345678...): import the matching version\n"),
+            "{e}"
+        );
+        assert!(e.contains("  version: project 1, dump 2"), "{e}");
+        assert!(
+            e.contains("  main build id: project e0f3aaaabbbbccccdddd, dump 1234567890abcdef"),
+            "{e}"
+        );
+        assert!(e.contains("  sdk module: project missing, dump ff"), "{e}");
+        assert!(!e.contains("guest"), "{e}");
+    }
+
+    #[test]
+    fn the_local_file_is_laid_over_the_project_file() {
+        let d = scratch("merge");
+        let m = d.join(FILE);
+        relift_cache::write_if_changed(&m, b"[game]\nguest = \"switch\"\ndump = \"old\"\n")
+            .unwrap();
+        assert_eq!(merged(&m).unwrap()["game"]["dump"].as_str(), Some("old"));
+        write_local(&d, Some("[game]\ndump = \"new\"\ndump_toc = \"ab\"\n")).unwrap();
+        let t = merged(&m).unwrap();
+        assert_eq!(t["game"]["guest"].as_str(), Some("switch"));
+        assert_eq!(t["game"]["dump"].as_str(), Some("new"));
+        assert_eq!(t["game"]["dump_toc"].as_str(), Some("ab"));
+        write_local(&d, None).unwrap();
+        assert_eq!(merged(&m).unwrap()["game"]["dump"].as_str(), Some("old"));
+        write_local(&d, None).unwrap();
     }
 }

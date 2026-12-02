@@ -127,6 +127,19 @@ relift import: --update is for Switch dumps; a cartridge ROM has no updates
 # exit status 1
 ```
 
+### Share a game project
+
+A project folder for one game can live in a git repository for others to use. Commit `relift.toml`: the `[game]` identity (`guest`, `title_id`, `version` and a `[[game.module]]` with `name` and `build_id` for each module, which a Switch import writes) and the project's own tables, such as `[hints]` and `[[mods.bundled]]`. Ignore `relift.local.toml`, which `relift import` writes beside it with the machine-local state (where the dump is); add it to the repository's `.gitignore`. The cache and the import directory are not in the folder.
+
+A user clones the repository, then runs `relift import <their dump>` and `relift run`. When `relift.toml` has a `[game]`, import compares the dump with it first and stops on any difference, so the mods are never built against another version of the game:
+
+```text
+$ relift import other-version.nup
+relift import: this project is for title 0100000000001000 v1 (main build e0f3aaaa...); the dump is title 0100000000001000 v2 (main build 12345678...): import the matching version
+  version: project 1, dump 2
+  main build id: project e0f3aaaabbbb..., dump 1234567890ab...
+```
+
 ### Build
 
 `relift build` makes a shipped build. The first build of a project also compiles the runtime and, for Game Boy, builds the device library with cargo, so it is the slow one:

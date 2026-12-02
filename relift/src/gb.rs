@@ -159,16 +159,10 @@ struct Project {
 }
 
 fn project(settings: &Settings) -> Result<Project, BoxError> {
-    let text = std::fs::read_to_string("relift.toml").map_err(|e| format!("relift.toml: {e}"))?;
-    let t: toml::Table = text.parse().map_err(|e| format!("relift.toml: {e}"))?;
+    let t = crate::projectfile::merged(Path::new("relift.toml"))?;
     let g = t.get("game").ok_or("relift.toml has no [game]")?;
     let s = |k: &str| g.get(k).and_then(|v| v.as_str()).map(String::from);
-    let dir = PathBuf::from(s("import_dir").ok_or("relift.toml has no game.import_dir")?);
-    let dir = if dir.is_absolute() {
-        dir
-    } else {
-        cache_root(settings)?.join(dir)
-    };
+    let dir = crate::import::import_dir_of(settings, g.as_table())?;
     let rom = std::fs::read(dir.join(ROM_FILE)).map_err(|e| {
         format!(
             "{}: {e}; run relift import again",
