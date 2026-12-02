@@ -819,6 +819,18 @@ pub fn draw(
         }
         return stick(letters, stick_name(family, axes[0].0), &ways);
     }
+    let dpad_buttons = [
+        button::DPAD_UP,
+        button::DPAD_DOWN,
+        button::DPAD_LEFT,
+        button::DPAD_RIGHT,
+    ];
+    if inputs
+        .iter()
+        .all(|(i, _)| matches!(i, Input::Button(b) if dpad_buttons.contains(b)))
+    {
+        return Some(dpad(None));
+    }
     let first = inputs[0];
     draw(family, &[first], letters)
 }
