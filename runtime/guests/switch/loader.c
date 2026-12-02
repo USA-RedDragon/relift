@@ -463,6 +463,12 @@ static void write_mod(void *user, uint64_t addr, const uint8_t *bytes, uint32_t 
     rl_vm_kernel_write(&hos.vm, addr, bytes, size);
 }
 
+static void read_mod(void *user, uint64_t addr, uint8_t *bytes, uint32_t size)
+{
+    (void)user;
+    rl_vm_kernel_read(&hos.vm, bytes, addr, size);
+}
+
 static int run_program(void *arg)
 {
     const rl_switch_program *p = ((main_args *)arg)->p;
@@ -555,12 +561,8 @@ static int run_program(void *arg)
             return 1;
         }
     }
-    if (p->mods) {
-        bool on[RL_MODS_MAX];
-        if (rl_mods_choose(p->mods, on) != 0)
-            return 1;
-        rl_mods_each_data(p->mods, on, write_mod, NULL);
-    }
+    if (p->mods && rl_mods_attach(p->mods, read_mod, write_mod, NULL) != 0)
+        return 1;
     c = rl_hos_attach_thread(p->main_prio, p->main_core);
     if (!c) {
         rl_log(RL_LOG_ERROR, "loader", "cannot attach the main thread");

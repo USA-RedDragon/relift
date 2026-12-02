@@ -233,6 +233,34 @@ TEST(ports_input_script_holds_controls_at_guest_frames)
     rl_ports_script_reset();
 }
 
+TEST(ports_input_script_sets_settings_at_guest_frames)
+{
+    static const rl_setting_def defs[] = {
+        { .key = "mod.fly", .type = RL_SETTING_BOOL },
+        { .key = "speed", .type = RL_SETTING_INT, .min_int = 0, .max_int = 9 },
+    };
+    rl_settings_reset();
+    rl_ports_reset();
+    rl_ports_script_reset();
+    CHECK_EQ(rl_settings_declare(defs, 2), 2);
+    CHECK(rl_ports_valid_script("5:set:mod.fly=true"));
+    CHECK(!rl_ports_valid_script("5:set:mod.fly"));
+    CHECK(!rl_ports_valid_script("5:set:=1"));
+    CHECK(rl_ports_set_script("5:set:mod.fly=true,8:set:speed=3,9:set:mod.fly=false"));
+    rl_ports_script_frame(4);
+    CHECK(!rl_setting_bool("mod.fly"));
+    rl_ports_script_frame(5);
+    CHECK(rl_setting_bool("mod.fly"));
+    CHECK_EQ(rl_settings_set("mod.fly", "false"), RL_SETTING_OK);
+    rl_ports_script_frame(6);
+    CHECK(!rl_setting_bool("mod.fly"));
+    rl_ports_script_frame(10);
+    CHECK_EQ(rl_setting_int("speed"), 3);
+    CHECK(!rl_setting_bool("mod.fly"));
+    rl_ports_script_reset();
+    rl_settings_reset();
+}
+
 TEST(ports_input_script_frames_behind_the_blocking_warm_up_screen_do_not_count)
 {
     rl_ports_reset();

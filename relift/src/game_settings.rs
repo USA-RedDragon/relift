@@ -9,6 +9,7 @@
 //! label = "Fast text"
 //! description = "Skips the text scroll."
 //! default = false
+//! apply = "live"         # changeable while the game runs, at frame boundaries
 //!
 //! [settings.scale]
 //! type = "int"
@@ -824,8 +825,8 @@ fn setting(key: &str, t: &toml::Table) -> Result<Setting, BoxError> {
     }
     let apply = match text(t, "apply", &what)?.as_str() {
         "" | "start" => Apply::Start,
-        "live" => return Err(format!("{what}: apply = \"live\" is not supported yet").into()),
-        o => return Err(format!("{what}: apply must be \"start\", not {o:?}").into()),
+        "live" => Apply::Live,
+        o => return Err(format!("{what}: apply must be \"start\" or \"live\", not {o:?}").into()),
     };
     let ty = text(t, "type", &what)?;
     let (kind, default) = match ty.as_str() {
@@ -1184,6 +1185,9 @@ pub fn generate_c(settings: &[Setting]) -> String {
             c_str(&d.label),
             c_str(&d.description)
         );
+        if d.apply == Apply::Live {
+            s.push_str(", .apply = RL_APPLY_FRAME");
+        }
         match &d.kind {
             SettingKind::Bool => {
                 let _ = write!(
@@ -1744,8 +1748,8 @@ default = "gamepad:south,key:z"
                 "unknown field labl",
             ),
             (
-                "[settings.a]\ntype = \"bool\"\napply = \"live\"",
-                "not supported",
+                "[settings.a]\ntype = \"bool\"\napply = \"now\"",
+                "apply must be \"start\" or \"live\"",
             ),
             ("[settings]\na = 1", "must be a table"),
             ("settings = 1", "table of settings"),

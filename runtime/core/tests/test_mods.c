@@ -6,6 +6,7 @@
 #include "runner.h"
 
 #include <relift/mods.h>
+#include <relift/pad.h>
 #include <relift/settings.h>
 
 static uint64_t v0(rl_ctx *c, uint8_t *mem) { (void)c; (void)mem; return 0; }
@@ -22,9 +23,9 @@ static const uint8_t g_b[] = {3};
 static const rl_mod_data g_da[] = {{0x2000, 2, g_a}};
 static const rl_mod_data g_db[] = {{0x2001, 1, g_b}};
 static const rl_mod g_list[] = {
-    {"mod.a", 1, g_da},
-    {"mod.b", 1, g_db},
-    {"mod.c", 0, NULL},
+    {"mod.a", 1, g_da, 0},
+    {"mod.b", 1, g_db, 0},
+    {"mod.c", 0, NULL, 0},
 };
 static const rl_setting_def g_defs[] = {
     {.key = "mod.a", .type = RL_SETTING_BOOL},
@@ -83,4 +84,109 @@ TEST(mods_exclusive_pair_on_is_refused)
     declare();
     rl_settings_args(3, argv);
     CHECK_EQ(rl_mods_choose(&g_mods, NULL), -1);
+}
+
+static const rl_mod g_live_list[] = {
+    {"mod.a", 1, g_da, 1},
+    {"mod.b", 1, g_db, 1},
+    {"mod.c", 0, NULL, 1},
+};
+static const rl_setting_def g_live_defs[] = {
+    {.key = "mod.a", .type = RL_SETTING_BOOL, .apply = RL_APPLY_FRAME},
+    {.key = "mod.b", .type = RL_SETTING_BOOL, .apply = RL_APPLY_FRAME},
+    {.key = "mod.c", .type = RL_SETTING_BOOL, .apply = RL_APPLY_FRAME},
+};
+static const rl_mods g_live_mods = {3, g_live_list, 1, g_fns, 1, g_excl};
+
+static void read_mem(void *user, uint64_t addr, uint8_t *bytes, uint32_t size)
+{
+    (void)user;
+    for (uint32_t i = 0; i < size; i++)
+        bytes[i] = g_mem[addr - 0x2000 + i];
+}
+
+static void press_x(uint32_t player, rl_pad_state *pad, void *user)
+{
+    (void)player;
+    (void)user;
+    pad->buttons |= RL_PAD_X;
+}
+
+TEST(live_mods_switch_at_the_frame_boundary_and_restore_the_game_bytes)
+{
+    rl_settings_reset();
+    rl_mods_reset();
+    rl_pad_filters_reset();
+    rl_settings_declare(g_live_defs, 3);
+    g_mem[0] = 7, g_mem[1] = 8, g_mem[2] = 9;
+    CHECK_EQ(rl_mods_attach(&g_live_mods, read_mem, write_mem, NULL), 0);
+    CHECK(g_slot == v0 && !rl_mod_on(0));
+    CHECK_EQ(rl_mods_frame(), 0u);
+    CHECK_EQ(rl_settings_frame(), 0u);
+    CHECK_EQ(rl_pad_filter_add(press_x, NULL, 0), 0);
+    rl_pad_state pad = {true, 0, 0, 0, 0, 0};
+    rl_pad_filter(0, &pad);
+    CHECK_EQ(pad.buttons, 0u);
+    CHECK_EQ(rl_settings_set("mod.a", "true"), RL_SETTING_OK);
+    CHECK(!rl_setting_bool("mod.a"));
+    CHECK_EQ(rl_mods_frame(), 0u);
+    CHECK(g_slot == v0);
+    CHECK_EQ(rl_settings_frame(), 1u);
+    CHECK_EQ(rl_mods_frame(), 1u);
+    CHECK(g_slot == v1 && rl_mod_on(0));
+    CHECK(g_mem[0] == 1 && g_mem[1] == 2 && g_mem[2] == 9);
+    rl_pad_filter(0, &pad);
+    CHECK_EQ(pad.buttons, (uint32_t)RL_PAD_X);
+    CHECK_EQ(rl_settings_set("mod.b", "true"), RL_SETTING_OK);
+    rl_settings_frame();
+    CHECK_EQ(rl_mods_frame(), 1u);
+    CHECK(g_slot == v3);
+    CHECK(g_mem[0] == 1 && g_mem[1] == 3);
+    CHECK_EQ(rl_settings_set("mod.a", "false"), RL_SETTING_OK);
+    rl_settings_frame();
+    CHECK_EQ(rl_mods_frame(), 1u);
+    CHECK(g_slot == v2 && !rl_mod_on(0) && rl_mod_on(1));
+    CHECK(g_mem[0] == 7 && g_mem[1] == 3 && g_mem[2] == 9);
+    pad.buttons = 0;
+    rl_pad_filter(0, &pad);
+    CHECK_EQ(pad.buttons, 0u);
+    CHECK_EQ(rl_settings_set("mod.b", "false"), RL_SETTING_OK);
+    rl_settings_frame();
+    rl_mods_frame();
+    CHECK(g_mem[0] == 7 && g_mem[1] == 8 && g_mem[2] == 9 && g_slot == v0);
+    rl_pad_filters_reset();
+    rl_mods_reset();
+}
+
+TEST(a_live_mod_beside_an_exclusive_one_stays_off)
+{
+    rl_settings_reset();
+    rl_mods_reset();
+    rl_settings_declare(g_live_defs, 3);
+    CHECK_EQ(rl_settings_set("mod.b", "true"), RL_SETTING_OK);
+    CHECK_EQ(rl_mods_attach(&g_live_mods, read_mem, write_mem, NULL), 0);
+    rl_settings_frame();
+    CHECK(rl_mod_on(1));
+    CHECK_EQ(rl_settings_set("mod.c", "true"), RL_SETTING_OK);
+    rl_settings_frame();
+    CHECK_EQ(rl_mods_frame(), 0u);
+    CHECK(rl_mod_on(1) && !rl_mod_on(2));
+    rl_settings_frame();
+    CHECK(!rl_setting_bool("mod.c"));
+    CHECK_EQ(rl_mods_frame(), 0u);
+    rl_mods_reset();
+}
+
+TEST(start_mods_ignore_changes_while_running)
+{
+    bool on[3];
+    declare();
+    CHECK_EQ(rl_mods_attach(&g_mods, read_mem, write_mem, NULL), 0);
+    (void)on;
+    CHECK(g_slot == v2);
+    CHECK_EQ(rl_settings_set("mod.a", "true"), RL_SETTING_OK);
+    rl_settings_frame();
+    CHECK_EQ(rl_mods_frame(), 0u);
+    CHECK(g_slot == v2 && !rl_mod_on(0));
+    rl_mods_reset();
 }

@@ -293,7 +293,10 @@ debugging tool, not a setting. Steps are comma separated:
 ```
 
 A step holds the control at the value (default 1; -1 to 1 for an axis) from
-guest frame `frame` for `frames` frames (default 6). While a step holds a
+guest frame `frame` for `frames` frames (default 6). A step
+`<frame>:set:<key>=<value>` instead sets a setting at that frame, as a
+settings screen would while the game runs (`600:set:mod.flight=true`): a live
+setting or bundled mod takes it at the next frame boundary. While a step holds a
 control, its value replaces what the control's bindings read; other controls
 keep reading the host. The guest layer counts frames, and it counts the
 guest's own clock, never host presents, so a run that presents slowly under

@@ -15,6 +15,9 @@
  * rl_ports_script_frame; while a step holds a control, the step's value
  * replaces what the bindings read.
  *
+ * A step `<frame>:set:<key>=<value>` sets a setting at guest frame `frame`, as a settings screen would while the
+ * game runs (a live setting or bundled mod takes it at the next frame boundary).
+ *
  * `@<path>` instead of steps follows a file: at each frame the steps
  * appended to it since the last frame are added, separated by commas or
  * newlines, so a driver can steer a running game. A step at the end of the
@@ -26,6 +29,7 @@
 #include "core.h"
 
 #include <relift/ports.h>
+#include <relift/settings.h>
 #include <relift/warmup.h>
 
 #include <errno.h>
@@ -45,6 +49,12 @@ typedef struct step {
     float value;
     char port[SCRIPT_ID_MAX];
     char control[SCRIPT_ID_MAX];
+    /** @brief A setting step (`<frame>:set:<key>=<value>`): the key, empty for a control step. */
+    char key[SCRIPT_ID_MAX];
+    /** @brief The setting step's value. */
+    char text[SCRIPT_ID_MAX];
+    /** @brief The setting step was applied. */
+    bool done;
 } step;
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -112,6 +122,17 @@ static bool parse_step(const char *s, size_t len, step *out)
     }
     if (*p++ != ':')
         return false;
+    if (!strncmp(p, "set:", 4)) {
+        const char *k = p + 4, *eq = strchr(k, '=');
+        size_t kn = eq ? (size_t)(eq - k) : 0;
+        if (!eq || !kn || kn >= sizeof out->key || strlen(eq + 1) >= sizeof out->text)
+            return false;
+        memcpy(out->key, k, kn);
+        out->key[kn] = 0;
+        strcpy(out->text, eq + 1);
+        out->frames = 1;
+        return true;
+    }
     const char *dot = strchr(p, '.');
     if (!dot || !parse_id(p, (size_t)(dot - p), out->port))
         return false;
@@ -321,12 +342,29 @@ void rl_ports_script_frame(uint64_t guest)
         drop_done_locked();
         read_follow_locked();
     }
-    for (uint32_t i = 0; i < g_nsteps; i++)
-        if (moved && g_steps[i].start == frame)
+    step sets[16];
+    uint32_t nsets = 0;
+    for (uint32_t i = 0; i < g_nsteps; i++) {
+        step *st = &g_steps[i];
+        if (st->key[0]) {
+            if (!st->done && st->start <= frame && nsets < sizeof sets / sizeof sets[0]) {
+                st->done = true;
+                st->frames = frame - st->start + 1;
+                sets[nsets++] = *st;
+            }
+            continue;
+        }
+        if (moved && st->start == frame)
             rl_log(RL_LOG_INFO, "input", "input script: frame %llu: %s.%s = %g for %llu frames",
-                   (unsigned long long)frame, g_steps[i].port, g_steps[i].control, (double)g_steps[i].value,
-                   (unsigned long long)g_steps[i].frames);
+                   (unsigned long long)frame, st->port, st->control, (double)st->value,
+                   (unsigned long long)st->frames);
+    }
     pthread_mutex_unlock(&g_lock);
+    for (uint32_t i = 0; i < nsets; i++) {
+        rl_log(RL_LOG_INFO, "input", "input script: frame %llu: setting %s = %s", (unsigned long long)frame,
+               sets[i].key, sets[i].text);
+        rl_settings_set(sets[i].key, sets[i].text);
+    }
 }
 
 bool rl_ports_script_wanted(void)
