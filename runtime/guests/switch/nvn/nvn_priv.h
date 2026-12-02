@@ -587,6 +587,8 @@ int nvn_counters_many_check(uint8_t *mem, uint64_t addr);
 void nvn_draw_cond_report(double frames);
 /** @brief Logs the programs that store through global addresses, by binds per present, then starts over. */
 void nvn_draw_store_report(double frames);
+/** @brief RELIFT_NVN_TEXREP=1: texture handle sets bound per present and how many repeat (a measurement). */
+void nvn_draw_texrep_report(double frames);
 /** @brief Logs whether program code read behind write-anywhere batches lies within their stores' reach, then starts over. */
 void nvn_draw_reach_report(double frames);
 /** @brief Mesh passes whose guest stores were bounded by their storage slots, not made write-anywhere, since the start. */

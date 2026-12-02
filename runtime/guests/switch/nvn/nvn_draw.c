@@ -2111,9 +2111,64 @@ static int bind_textures(replay *r, const module *m, uint32_t bank_no, uint8_t *
 }
 
 /** @brief bind_textures reading each handle from src and writing its slot into bank (the same bytes, or a copy of them). */
+/** @brief Measurement: texture handle sets bound, and those the same as the last bind of that program and bank under an
+ * unchanged texture-set key (RELIFT_NVN_TEXREP=1, reported per present). */
+static struct {
+    uint64_t calls, same, handles;
+    const module *m[64];
+    uint32_t bank[64];
+    uint64_t key[64], hash[64];
+} trep;
+
+static int texrep_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RELIFT_NVN_TEXREP");
+        on = e && *e == '1';
+    }
+    return on;
+}
+
+static void texrep_note(const module *m, uint32_t bank_no, const uint8_t *src, uint32_t len)
+{
+    uint64_t h = 0xcbf29ce484222325ull;
+    uint32_t k = 0;
+    for (uint32_t i = 0; i < m->nrecs; i++)
+        if (m->recs[i].kind == NVN_IFACE_TEXTURE && m->recs[i].bank == bank_no && m->recs[i].offset + 4 <= len) {
+            uint32_t v;
+            memcpy(&v, src + m->recs[i].offset, 4);
+            h = (h ^ v) * 0x100000001b3ull;
+            k++;
+        }
+    if (!k)
+        return;
+    uint32_t slot = (uint32_t)(((uintptr_t)m >> 4) ^ bank_no * 7u) & 63u;
+    uint64_t key = nvn_valid_key();
+    trep.calls++;
+    trep.handles += k;
+    if (trep.m[slot] == m && trep.bank[slot] == bank_no && trep.key[slot] == key && trep.hash[slot] == h)
+        trep.same++;
+    trep.m[slot] = m;
+    trep.bank[slot] = bank_no;
+    trep.key[slot] = key;
+    trep.hash[slot] = h;
+}
+
+void nvn_draw_texrep_report(double frames)
+{
+    if (!texrep_on() || frames <= 0)
+        return;
+    rl_log(RL_LOG_INFO, "nvn", "texture handle sets per present: %.1f bound (%.1f handles), %.1f the same as that program's last under an unchanged key",
+           (double)trep.calls / frames, (double)trep.handles / frames, (double)trep.same / frames);
+    trep.calls = trep.same = trep.handles = 0;
+}
+
 static int bind_textures_from(replay *r, const module *m, uint32_t bank_no, const uint8_t *src, uint8_t *bank, uint32_t len,
                               uint32_t *n, VkSpecializationMapEntry *map, uint32_t *vals, uint32_t img_lo, uint32_t img_hi)
 {
+    if (texrep_on())
+        texrep_note(m, bank_no, src, len);
     for (uint32_t i = 0; i < m->nrecs; i++) {
         const nvn_iface_rec *h = &m->recs[i];
         if (h->kind != NVN_IFACE_TEXTURE)
