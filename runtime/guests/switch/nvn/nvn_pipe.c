@@ -1910,6 +1910,10 @@ static void save_locked(void)
     size_t n = 0;
     if (VK(vkGetPipelineCacheData)(g.dev, P.cache, &n, NULL) != VK_SUCCESS || !n)
         return;
+    /* A cache that only grows and has the size of the file written or read holds nothing new: no gigabytes rewritten
+     * because a pipeline was made from what the cache already had. */
+    if (n == P.loaded)
+        return;
     uint8_t *buf = malloc(n);
     if (!buf)
         return;
