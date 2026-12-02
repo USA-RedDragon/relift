@@ -1091,6 +1091,9 @@ static bool device_hook(void *user, rl_vkdev_build *b)
         g.gpl = gp.graphicsPipelineLibraryFastLinking && gp.graphicsPipelineLibraryIndependentInterpolationDecoration;
     }
     g.mesh_shader = mesh_on && feat.mesh.b[0] && feat.mesh.b[1];
+    g.bda = feat.f12.bufferDeviceAddress;
+    g.multi_draw_indirect = feat.f2.features.multiDrawIndirect;
+    g.draw_indirect_count = feat.f12.drawIndirectCount;
     feat.mesh.b[2] = feat.mesh.b[3] = feat.mesh.b[4] = VK_FALSE;
     g.device_fault = fault_on && feat.fault.b[0];
     /* memoryMapPlaced, memoryMapRangePlaced, memoryUnmapReserve: placements map whole allocations only. */
@@ -1177,6 +1180,12 @@ static void bring_up(void)
         void *draw = gdpa(g.dev, "vkCmdDrawMeshTasksEXT");
         memcpy(&g.draw_mesh_tasks, &draw, sizeof draw);
         g.mesh_shader = g.draw_mesh_tasks != NULL;
+        if (g.bda && g.multi_draw_indirect) {
+            void *ind = gdpa(g.dev, "vkCmdDrawMeshTasksIndirectEXT");
+            void *cnt = g.draw_indirect_count ? gdpa(g.dev, "vkCmdDrawMeshTasksIndirectCountEXT") : NULL;
+            memcpy(&g.draw_mesh_indirect, &ind, sizeof ind);
+            memcpy(&g.draw_mesh_indirect_count, &cnt, sizeof cnt);
+        }
     }
     g.queue = (VkQueue)(uintptr_t)core->guest_queue;
     VK(vkGetPhysicalDeviceMemoryProperties)(g.phys, &g.memprops);
@@ -1184,6 +1193,7 @@ static void bring_up(void)
         VkPhysicalDeviceProperties dp;
         VK(vkGetPhysicalDeviceProperties)(g.phys, &dp);
         g.max_storage_range = dp.limits.maxStorageBufferRange;
+        g.max_draw_indirect = dp.limits.maxDrawIndirectCount;
         g.standard_samples = dp.limits.standardSampleLocations;
         g.sample_shading = feat.f2.features.sampleRateShading;
         g.formatless_write = feat.f2.features.shaderStorageImageWriteWithoutFormat;
@@ -6919,6 +6929,7 @@ void nvn_vk_alias_report(double frames)
     nvn_vk_op_times_report(frames);
     nvn_vk_pass_report(frames);
     nvn_draw_cond_report(frames);
+    nvn_draw_mesh_ind_report(frames);
     nvn_draw_store_report(frames);
     nvn_draw_reach_report(frames);
     nvn_vk_spec_report(frames);

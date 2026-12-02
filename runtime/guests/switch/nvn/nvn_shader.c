@@ -928,6 +928,7 @@ bool nvn_mesh_info_of(const nvn_iface_rec *recs, uint32_t n, nvn_mesh_info *out)
             out->stage = r->bank & 0xff;
             out->native = (r->bank >> 8 & 1) != 0;
             out->indexed = (r->bank >> 9 & 1) != 0;
+            out->first_tasks = (r->bank >> 10 & 1) != 0;
             out->slots = r->offset;
             out->topology = r->spec;
         } else if (r->kind == NVN_IFACE_MESH_LIMITS) {

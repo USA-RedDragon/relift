@@ -322,6 +322,11 @@ typedef struct fixed_push {
     uint64_t written_pages;
     /** @brief The device address of a memory path capture's records (nvn_xfb.c), at PUSH_XFB_SCRATCH. */
     uint64_t xfb_scratch;
+    /**
+     * @brief The device address of an indirect mesh draw's first tasks, one u32 per draw by DrawIndex, at
+     * PUSH_FIRST_TASKS (draw_mesh_gpu); 0 for every other draw.
+     */
+    uint64_t first_tasks;
 } fixed_push;
 
 typedef nvn_module module;
@@ -3433,19 +3438,188 @@ int nvn_draw_arrays(replay *r, uint32_t mode, uint32_t first, uint32_t count)
 static VkPipeline mesh_pass_pipeline(replay *r, const module *m, uint32_t n, const VkSpecializationMapEntry *map,
                                      const uint32_t *vals);
 
+/** @brief Records of an indirect mesh draw the device converts, and their count: at most MESH_IND_CAP. */
+#define MESH_IND_CAP 16384u
+
+/**
+ * @brief Why an indirect mesh draw was drawn record by record on the CPU (after waiting for the device work that
+ * wrote its records) instead of on the device (MESH_IND_GPU), counted since the start (nvn_draw_mesh_ind_counts).
+ */
+enum {
+    MESH_IND_GPU,
+    /** @brief RELIFT_NVN_MESH_GPU_INDIRECT=0. */
+    MESH_IND_OFF,
+    /** @brief The host lacks VK_EXT_mesh_shader's indirect draws, buffer device addresses or multiDrawIndirect. */
+    MESH_IND_HOST,
+    /** @brief A count in guest memory, without drawIndirectCount. */
+    MESH_IND_COUNT,
+    /** @brief More records than MESH_IND_CAP or maxDrawIndirectCount, or a stride not a multiple of 4. */
+    MESH_IND_MAX,
+    /** @brief The records or the count are not in one memory pool's buffer. */
+    MESH_IND_POOL,
+    /** @brief A trace (RELIFT_NVN_TRACE) or trace-mode programs. */
+    MESH_IND_TRACE,
+    /** @brief The programs run on the compute back end. */
+    MESH_IND_COMPUTE,
+    /** @brief The table's translation of a program has no first-task array (a table made before it). */
+    MESH_IND_TABLE,
+    /** @brief The device buffer of the converted records could not be made. */
+    MESH_IND_BUFFER,
+    /**
+     * @brief A state a mesh draw stops on (geometry mode, no mesh program or pipeline, a missing fragment variant):
+     * the CPU path stops only when a record draws something, as the console draws nothing for empty records.
+     */
+    MESH_IND_STATE,
+    MESH_IND_KINDS
+};
+
+static uint64_t mesh_ind_counts[MESH_IND_KINDS];
+
+void nvn_draw_mesh_ind_counts(uint64_t out[NVN_MESH_IND_KINDS])
+{
+    for (int i = 0; i < MESH_IND_KINDS && i < NVN_MESH_IND_KINDS; i++)
+        out[i] = __atomic_load_n(&mesh_ind_counts[i], __ATOMIC_RELAXED);
+}
+
+void nvn_draw_mesh_ind_report(double frames)
+{
+    static uint64_t was[MESH_IND_KINDS];
+    uint64_t now[NVN_MESH_IND_KINDS], any = 0;
+    double f[MESH_IND_KINDS];
+    nvn_draw_mesh_ind_counts(now);
+    for (int i = 0; i < MESH_IND_KINDS; i++) {
+        any |= now[i] - was[i];
+        f[i] = frames > 0 ? (double)(now[i] - was[i]) / frames : 0;
+        was[i] = now[i];
+    }
+    if (any)
+        rl_log(RL_LOG_INFO, "nvn",
+               "indirect mesh draws per present: %.1f on the device; on the CPU after a wait: off %.1f, host %.1f, "
+               "count feature %.1f, too many %.1f, pool %.1f, trace %.1f, compute back end %.1f, table %.1f, "
+               "buffer %.1f, state %.1f",
+               f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10]);
+}
+
+_Static_assert(MESH_IND_KINDS == NVN_MESH_IND_KINDS, "nvn_draw_mesh_ind_counts kinds");
+
+typedef nvn_mesh_ind mesh_ind;
+
+/**
+ * @brief The device buffer an indirect mesh draw's records become: MESH_IND_CAP VkDrawMeshTasksIndirectCommandEXT
+ * (12 bytes; y and z are 1 from the start, each draw writes x), then MESH_IND_CAP first tasks (the array the
+ * programs read at 4 * DrawIndex), then the count. Every draw uses the same bytes after a full barrier, as the
+ * compute back end's mesh buffer.
+ */
+static struct {
+    VkBuffer buf;
+    VkDeviceMemory mem;
+    uint64_t addr;
+    bool tried, filled;
+} mind;
+
+#define MESH_IND_FIRSTS (12ull * MESH_IND_CAP)
+#define MESH_IND_COUNT_AT (16ull * MESH_IND_CAP)
+
+static bool mesh_ind_buffer(void)
+{
+    if (mind.buf || mind.tried)
+        return mind.buf != NULL;
+    mind.tried = true;
+    VkBufferCreateInfo bci = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+                               .size = MESH_IND_COUNT_AT + 4,
+                               .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
+                                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT };
+    if (VK(vkCreateBuffer)(g.dev, &bci, NULL, &mind.buf) != VK_SUCCESS) {
+        mind.buf = NULL;
+        return false;
+    }
+    VkMemoryRequirements req;
+    VK(vkGetBufferMemoryRequirements)(g.dev, mind.buf, &req);
+    int32_t t = nvn_vk_mem_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (t < 0)
+        t = nvn_vk_mem_type(req.memoryTypeBits, 0);
+    VkMemoryAllocateFlagsInfo fl = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO,
+                                     .flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT };
+    VkMemoryAllocateInfo mai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+                                 .pNext = &fl,
+                                 .allocationSize = req.size,
+                                 .memoryTypeIndex = (uint32_t)t };
+    if (t < 0 || VK(vkAllocateMemory)(g.dev, &mai, NULL, &mind.mem) != VK_SUCCESS ||
+        VK(vkBindBufferMemory)(g.dev, mind.buf, mind.mem, 0) != VK_SUCCESS) {
+        if (mind.mem)
+            VK(vkFreeMemory)(g.dev, mind.mem, NULL);
+        VK(vkDestroyBuffer)(g.dev, mind.buf, NULL);
+        mind.buf = NULL;
+        mind.mem = NULL;
+        rl_log(RL_LOG_ERROR, "nvn", "cannot make the buffer of indirect mesh draws on the device");
+        return false;
+    }
+    VkBufferDeviceAddressInfo ai = { .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = mind.buf };
+    mind.addr = VK(vkGetBufferDeviceAddress)(g.dev, &ai);
+    return true;
+}
+
+uint64_t nvn_mesh_ind_first_tasks(void) { return mesh_ind_buffer() ? mind.addr + MESH_IND_FIRSTS : 0; }
+
+bool nvn_mesh_ind_convert(VkCommandBuffer cb, const nvn_mesh_ind *ind)
+{
+    if (!mesh_ind_buffer() || ind->max > MESH_IND_CAP)
+        return false;
+    nvn_vk_barrier(cb);
+    if (!mind.filled) {
+        VK(vkCmdFillBuffer)(cb, mind.buf, 0, MESH_IND_FIRSTS, 1);
+        nvn_vk_barrier(cb);
+        mind.filled = true;
+    }
+    VkBufferCopy cp[256];
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < ind->max; i++) {
+        uint64_t at = ind->src_off + (uint64_t)i * ind->stride;
+        cp[n++] = (VkBufferCopy){ at, 12ull * i, 4 };
+        cp[n++] = (VkBufferCopy){ at + 4, MESH_IND_FIRSTS + 4ull * i, 4 };
+        if (n == sizeof cp / sizeof cp[0] || i + 1 == ind->max) {
+            VK(vkCmdCopyBuffer)(cb, ind->src, mind.buf, n, cp);
+            n = 0;
+        }
+    }
+    if (ind->cnt) {
+        VkBufferCopy c = { ind->cnt_off, MESH_IND_COUNT_AT, 4 };
+        VK(vkCmdCopyBuffer)(cb, ind->cnt, mind.buf, 1, &c);
+    }
+    nvn_vk_barrier(cb);
+    return true;
+}
+
+void nvn_mesh_ind_draw(VkCommandBuffer cb, const nvn_mesh_ind *ind)
+{
+    nvn_vk_call_note();
+    if (ind->cnt)
+        g.draw_mesh_indirect_count(cb, mind.buf, 0, mind.buf, MESH_IND_COUNT_AT, ind->max, 12);
+    else
+        g.draw_mesh_indirect(cb, mind.buf, 0, ind->max, 12);
+}
+
+/** @brief nvn_mesh_ind_convert into the batch being recorded, outside a render pass. */
+static bool mesh_ind_convert(replay *r, const mesh_ind *ind) { return nvn_vk_begin(r) && nvn_mesh_ind_convert(g.cb, ind); }
+
 /** @brief What a mesh draw puts into the batch being recorded. */
 typedef struct mesh_data {
     module *const *mods;
     uint32_t first;
     const VkDescriptorSetLayout *layouts;
     VkDescriptorSet sets[3];
+    /** @brief An indirect draw on the device, whose records are converted with the banks (mesh_ind_convert). */
+    const mesh_ind *ind;
 } mesh_data;
 
 /** @brief Puts a mesh draw's constant banks into the batch being recorded (an nvn_vk_stage step). */
 static int stage_mesh(replay *r, void *arg)
 {
     mesh_data *dd = arg;
-    return write_constants(r, dd->mods, dd->first, dd->layouts, dd->sets);
+    int rc = write_constants(r, dd->mods, dd->first, dd->layouts, dd->sets);
+    if (rc == RL_OK && dd->ind && !mesh_ind_convert(r, dd->ind))
+        return nvn_vk_stop(r, "cannot record an indirect mesh draw's conversion");
+    return rc;
 }
 
 /** @brief The alpha test function constant of the fragment program, in k (as a draw makes it). */
@@ -3468,8 +3642,13 @@ static int mesh_alpha(replay *r, pipe_key *k, module *frag)
     return RL_OK;
 }
 
-/** @brief The draw of the native back end: vkCmdDrawMeshTasksEXT over the task workgroups. */
-static int draw_mesh_native(replay *r, module *const *mods, pipe_key *k, uint32_t first, uint32_t count)
+/**
+ * @brief The draw of the native back end: vkCmdDrawMeshTasksEXT over the task workgroups; with ind, the records of
+ * an indirect draw converted on the device (mesh_ind_convert) and drawn by vkCmdDrawMeshTasksIndirect(Count)EXT,
+ * each draw's first task read from the converted array by DrawIndex, c[0]'s first task 0.
+ */
+static int draw_mesh_native(replay *r, module *const *mods, pipe_key *k, uint32_t first, uint32_t count,
+                            const mesh_ind *ind)
 {
     nvn_gfx *st = r->st;
     int rc;
@@ -3486,7 +3665,7 @@ static int draw_mesh_native(replay *r, module *const *mods, pipe_key *k, uint32_
         return nvn_vk_stop(r, "a mesh draw with trace-mode programs needs RELIFT_NVN_GPU_TRACE=1");
     if (traced)
         memset(d.tbuf.map, 0, TRACE_BUF_BYTES);
-    mesh_data dd = { .mods = mods, .first = first, .layouts = d.set_layout };
+    mesh_data dd = { .mods = mods, .first = first, .layouts = d.set_layout, .ind = ind };
     if ((rc = nvn_vk_stage(r, stage_mesh, &dd, "a mesh draw")) != RL_OK)
         return rc;
     VkRect2D area;
@@ -3506,6 +3685,7 @@ static int draw_mesh_native(replay *r, module *const *mods, pipe_key *k, uint32_
         .point_size = st->point_size,
         .alpha_ref = st->alpha_ref,
         .written_pages = nvn_mirror_written_pages_address(),
+        .first_tasks = ind ? nvn_mesh_ind_first_tasks() : 0,
     };
     if (traced)
         nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, NVN_TRACE_SET, 1, &d.tset);
@@ -3513,7 +3693,10 @@ static int draw_mesh_native(replay *r, module *const *mods, pipe_key *k, uint32_
     dynamic_state(r, area);
     nvn_cond_begin(st);
     nvn_vk_call_note();
-    g.draw_mesh_tasks(g.cb, count, 1, 1);
+    if (!ind)
+        g.draw_mesh_tasks(g.cb, count, 1, 1);
+    else
+        nvn_mesh_ind_draw(g.cb, ind);
     nvn_cond_end(st);
     nvn_counters_end(counted);
     nvn_vk_end_rendering();
@@ -3697,23 +3880,26 @@ static int draw_mesh_compute(replay *r, module *const *mods, pipe_key *k, const 
 /**
  * @brief One draw of count task workgroups (mesh workgroups without a task program) from workgroup first, on the
  * programs bound to stages 6 and 7 and the fragment program: by VK_EXT_mesh_shader when the build translated them
- * for it, else by compute passes and an indirect draw.
+ * for it, else by compute passes and an indirect draw. With ind, the draws of an indirect command's records on the
+ * device instead (first and count unused), or, when they cannot be (ind->why says why), nothing.
  */
-static int draw_mesh(replay *r, uint32_t first, uint32_t count)
+static int draw_mesh(replay *r, uint32_t first, uint32_t count, mesh_ind *ind)
 {
     nvn_gfx *st = r->st;
     bool run;
     int rc = nvn_draw_render_enabled_gpu(r, &run);
-    if (rc != RL_OK || !run || !count)
+    if (rc != RL_OK || !run || (!count && !ind))
         return rc;
+    /* A state the draw stops on goes to the CPU path, which stops only when a record draws something. */
+#define MESH_IND_STOP(...) (ind ? (ind->why = MESH_IND_STATE, RL_OK) : nvn_vk_stop(r, __VA_ARGS__))
     if (!nvn_geometry_mode_draws(st->geometry_mode, true))
-        return nvn_vk_stop(r, "a mesh draw in geometry processing mode %u, which does not run the mesh pipeline",
-                           st->geometry_mode);
-    memset(st->ubo_patched, 0, sizeof st->ubo_patched);
+        return MESH_IND_STOP("a mesh draw in geometry processing mode %u, which does not run the mesh pipeline",
+                             st->geometry_mode);
     if (!layouts())
-        return nvn_vk_stop(r, "cannot make the pipeline layout");
+        return MESH_IND_STOP("cannot make the pipeline layout");
     if (!st->code[NVN_STAGE_MESH])
-        return nvn_vk_stop(r, "a mesh draw without a mesh program");
+        return MESH_IND_STOP("a mesh draw without a mesh program");
+    memset(st->ubo_patched, 0, sizeof st->ubo_patched);
     if (nvn_trace_active)
         nvn_trace_begin(r, "mesh");
     pipe_key k;
@@ -3726,12 +3912,25 @@ static int draw_mesh(replay *r, uint32_t first, uint32_t count)
     module *mesh = mods[NVN_STAGE_MESH], *task = mods[NVN_STAGE_TASK];
     nvn_mesh_info mi, ti;
     if (!nvn_mesh_info_of(mesh->recs, mesh->nrecs, &mi))
-        return nvn_vk_stop(r, "mesh program %s has no pipeline in the build's shader table", mesh->key);
+        return MESH_IND_STOP("mesh program %s has no pipeline in the build's shader table", mesh->key);
     if (task && (!nvn_mesh_info_of(task->recs, task->nrecs, &ti) || ti.native != mi.native))
-        return nvn_vk_stop(r, "task program %s and mesh program %s were not translated for one back end", task->key,
-                           mesh->key);
+        return MESH_IND_STOP("task program %s and mesh program %s were not translated for one back end", task->key,
+                             mesh->key);
     if ((rc = mesh_alpha(r, &k, mods[1])) != RL_OK)
         return rc;
+    if (ind) {
+        bool traced = (task && task->trace_words) || mesh->trace_words || (mods[1] && mods[1]->trace_words);
+        ind->why = !mi.native               ? MESH_IND_COMPUTE
+                   : traced                 ? MESH_IND_TRACE
+                   : !mi.first_tasks || (task && !ti.first_tasks) ? MESH_IND_TABLE
+                   : !g.mesh_shader         ? MESH_IND_STATE
+                   : mods[1] && !nvn_module_fragment_for(mesh, mods[1]) ? MESH_IND_STATE
+                   : !mesh_ind_buffer()     ? MESH_IND_BUFFER
+                                            : MESH_IND_GPU;
+        if (ind->why != MESH_IND_GPU)
+            return RL_OK;
+    }
+#undef MESH_IND_STOP
     note_last("mesh draw", mods, NVN_STAGES);
     check_slots(st, mods, NVN_STAGE_TASK, NVN_STAGE_MESH);
     {
@@ -3757,7 +3956,7 @@ static int draw_mesh(replay *r, uint32_t first, uint32_t count)
         if (mods[1] && !(k.mods[1] = nvn_module_fragment_for(mesh, mods[1])))
             return nvn_vk_stop(r, "cannot make the fragment program %s for the varyings the mesh program writes",
                                mods[1]->key);
-        rc = draw_mesh_native(r, mods, &k, first, count);
+        rc = draw_mesh_native(r, mods, &k, ind ? 0 : first, count, ind);
     } else {
         /* The compute back end runs passes before its draw; only the native draw is gated on the device. */
         if (st->cond_buf && ((rc = nvn_draw_render_enabled(r, &run)) != RL_OK || !run))
@@ -3776,10 +3975,51 @@ static int draw_mesh(replay *r, uint32_t first, uint32_t count)
 }
 
 /**
+ * @brief Whether indirect mesh draws run on the device (on; RELIFT_NVN_MESH_GPU_INDIRECT=0 reads the records on the
+ * CPU after waiting for the work that wrote them, the path before, for a measurement; per draw, so an A/B switches
+ * within a run).
+ */
+static bool mesh_gpu_indirect_on(void)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag_on("RELIFT_NVN_MESH_GPU_INDIRECT", &on, &is_ab) != 0;
+}
+
+/** @brief Why ind cannot be drawn on the device before the programs are looked at, else MESH_IND_GPU. */
+static int mesh_ind_plan(uint64_t indirect, uint64_t count_addr, uint32_t max, uint32_t stride, mesh_ind *ind)
+{
+    *ind = (mesh_ind){ .max = max, .stride = stride };
+    if (!mesh_gpu_indirect_on())
+        return MESH_IND_OFF;
+    if (!g.draw_mesh_indirect || !g.bda || !g.multi_draw_indirect)
+        return MESH_IND_HOST;
+    if (count_addr && !g.draw_mesh_indirect_count)
+        return MESH_IND_COUNT;
+    if (max > MESH_IND_CAP || max > g.max_draw_indirect || stride % 4)
+        return MESH_IND_MAX;
+    if (nvn_trace_active)
+        return MESH_IND_TRACE;
+    void *buf = NULL;
+    if (max && (!nvn_gpu_mapped(indirect, (uint64_t)(max - 1) * stride + 8) ||
+                !nvn_guest_buffer(nvn_gpu_guest(indirect), (uint64_t)(max - 1) * stride + 8, &buf, &ind->src_off)))
+        return MESH_IND_POOL;
+    ind->src = buf;
+    if (count_addr) {
+        if (!nvn_gpu_mapped(count_addr, 4) || !nvn_guest_buffer(nvn_gpu_guest(count_addr), 4, &buf, &ind->cnt_off))
+            return MESH_IND_POOL;
+        ind->cnt = buf;
+    }
+    return MESH_IND_GPU;
+}
+
+/**
  * @brief The draws of an indirect mesh command: up to max records of stride bytes at the GPU address indirect, each
  * {task count, first task} (NV_mesh_shader's VkDrawMeshTasksIndirectCommandNV), as many as the u32 at count_addr says
- * when it is not 0. They are read now, after the host device finished what was recorded before the command, the way
- * the GPU reads them when the draw reaches it.
+ * when it is not 0. The GPU reads them when the draw reaches it, after the work recorded before (which may write
+ * them). On the native back end the device does the same: the records and count are copied into the draw's
+ * indirect commands and first-task array after a barrier, in the batch (mesh_ind_convert). Otherwise (MESH_IND_*)
+ * they are read now, after the host device finished what was recorded before the command, and drawn one by one.
  */
 static int draw_mesh_indirect(replay *r, uint64_t indirect, uint64_t count_addr, uint32_t max, uint32_t stride)
 {
@@ -3787,6 +4027,21 @@ static int draw_mesh_indirect(replay *r, uint64_t indirect, uint64_t count_addr,
     int rc = nvn_draw_render_enabled_gpu(r, &run);
     if (rc != RL_OK || !run)
         return rc;
+    if (!max)
+        return RL_OK;
+    mesh_ind ind;
+    int why = mesh_ind_plan(indirect, count_addr, max, stride, &ind);
+    if (why == MESH_IND_GPU) {
+        ind.why = MESH_IND_GPU;
+        if ((rc = draw_mesh(r, 0, 0, &ind)) != RL_OK)
+            return rc;
+        why = ind.why;
+    }
+    __atomic_fetch_add(&mesh_ind_counts[why], 1, __ATOMIC_RELAXED);
+    if (why == MESH_IND_GPU) {
+        __atomic_fetch_add(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);
+        return RL_OK;
+    }
     /* The records and the count are read now: the device work that wrote them must have finished, nothing else need. */
     if (!nvn_vk_reading_guest(nvn_gpu_guest(indirect), (uint64_t)max * stride) ||
         (count_addr && !nvn_vk_reading_guest(nvn_gpu_guest(count_addr), 4)))
@@ -3810,7 +4065,7 @@ static int draw_mesh_indirect(replay *r, uint64_t indirect, uint64_t count_addr,
     }
     for (uint32_t i = 0; i < n; i++) {
         const uint8_t *rec = nvn_rd("mesh indirect record", r->mem, nvn_gpu_guest(indirect + (uint64_t)i * stride), 8);
-        rc = draw_mesh(r, rl_ld32(rec, 4), rl_ld32(rec, 0));
+        rc = draw_mesh(r, rl_ld32(rec, 4), rl_ld32(rec, 0), NULL);
         if (rc != RL_OK)
             return rc;
     }
@@ -5503,7 +5758,7 @@ int nvn_draw_cmd(replay *r, const nvn_cmd *e)
     case NVN_CMD_RESET_COUNTER:
         return nvn_counters_reset(r, (uint32_t)e->x[1]);
     case NVN_CMD_DRAW_MESH_TASKS:
-        return draw_mesh(r, (uint32_t)e->x[1], (uint32_t)e->x[2]);
+        return draw_mesh(r, (uint32_t)e->x[1], (uint32_t)e->x[2], NULL);
     case NVN_CMD_DRAW_MESH_TASKS_INDIRECT:
         return draw_mesh_indirect(r, e->x[1], 0, 1, 8);
     case NVN_CMD_MULTI_DRAW_MESH_TASKS_INDIRECT:

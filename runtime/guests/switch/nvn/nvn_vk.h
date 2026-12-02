@@ -343,6 +343,17 @@ typedef struct nvn_vkdev {
     void (*end_cond)(VkCommandBuffer);
     /** @brief vkCmdDrawMeshTasksEXT (loaded with the device when the extension is on). */
     void (*draw_mesh_tasks)(VkCommandBuffer, uint32_t, uint32_t, uint32_t);
+    /**
+     * @brief vkCmdDrawMeshTasksIndirectEXT, and vkCmdDrawMeshTasksIndirectCountEXT when drawIndirectCount is on
+     * (NULL otherwise); with the extension, bufferDeviceAddress and multiDrawIndirect, which an indirect mesh draw
+     * on the device needs (nvn_draw.c, draw_mesh_indirect).
+     */
+    void (*draw_mesh_indirect)(VkCommandBuffer, VkBuffer, VkDeviceSize, uint32_t, uint32_t);
+    void (*draw_mesh_indirect_count)(VkCommandBuffer, VkBuffer, VkDeviceSize, VkBuffer, VkDeviceSize, uint32_t,
+                                     uint32_t);
+    /** @brief bufferDeviceAddress and multiDrawIndirect are on; maxDrawIndirectCount of the device. */
+    bool bda, multi_draw_indirect, draw_indirect_count;
+    uint32_t max_draw_indirect;
     /** @brief VK_EXT_transform_feedback's transformFeedback is on, with its commands (nvn_xfb.c). */
     bool transform_feedback;
     void (*bind_xfb)(VkCommandBuffer, uint32_t, uint32_t, const VkBuffer *, const VkDeviceSize *,
@@ -961,6 +972,32 @@ bool nvn_vk_fill(VkCommandBuffer cb, VkBuffer buf, uint64_t off, uint64_t size, 
  * c0 (the driver table's group counts, NVN_C0_GROUPS past its start), behind a barrier.
  */
 void nvn_vk_dispatch_indirect(VkCommandBuffer cb, VkBuffer ibuf, uint64_t ioff, VkBuffer c0, uint64_t c0_off);
+/**
+ * @brief An indirect mesh draw on the device (nvn_draw.c, draw_mesh_indirect): up to max records, stride bytes apart,
+ * {task count, first task}, at src_off of buffer src, and the count at cnt_off of cnt (NULL without one). why is the
+ * draw layer's: whether it was recorded on the device, or why the CPU drew it instead.
+ */
+typedef struct nvn_mesh_ind {
+    VkBuffer src, cnt;
+    uint64_t src_off, cnt_off;
+    uint32_t max, stride;
+    int why;
+} nvn_mesh_ind;
+/**
+ * @brief Records into cb, outside a render pass and between full barriers (the work before it that wrote the records
+ * done, the result ready for the draw), the copy of ind's records into the device's indirect mesh commands
+ * ({task count, 1, 1} each) and first-task array, and of its count. False when the device buffer they go to cannot
+ * be made or ind has more records than it holds.
+ */
+bool nvn_mesh_ind_convert(VkCommandBuffer cb, const nvn_mesh_ind *ind);
+/**
+ * @brief Records into cb, in the render pass with the mesh pipeline bound, the draw of what nvn_mesh_ind_convert
+ * recorded: vkCmdDrawMeshTasksIndirectCountEXT over max commands with the count, else vkCmdDrawMeshTasksIndirectEXT
+ * over max. Draw i reads its first task at nvn_mesh_ind_first_tasks() + 4 * i (DrawIndex i).
+ */
+void nvn_mesh_ind_draw(VkCommandBuffer cb, const nvn_mesh_ind *ind);
+/** @brief The device address of the first-task array (the push constants' PUSH_FIRST_TASKS); 0 without the buffer. */
+uint64_t nvn_mesh_ind_first_tasks(void);
 bool nvn_vk_begin(replay *r);
 /**
  * @brief Whether the host command buffer holds commands not yet submitted. There is one command buffer for every
