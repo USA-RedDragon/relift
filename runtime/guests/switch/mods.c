@@ -873,7 +873,7 @@ void rl_hos_mods_install(void)
     }
     else if (list && *list)
         rl_hos_mods_set(list, hos.cfg.program_id);
-    else
+    else if (!rl_prompts_count())
         return;
     rl_hos_mods_apply_romfs(getenv("RELIFT_ROMFS"));
 }

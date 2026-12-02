@@ -119,7 +119,11 @@ RL_RUNTIME_API void rl_hos_mods_set_keys(uint64_t (*fn)(void *user), void *user)
  */
 RL_RUNTIME_API size_t rl_hos_mods_json(char *buf, size_t cap);
 
-/** @brief Applies the launcher's mod list (rl_settings_mod; else $RELIFT_MODS) with RELIFT_ROMFS as the base; rl_srv_install_fs calls it. */
+/**
+ * @brief Applies the launcher's mod list (rl_settings_mod; else $RELIFT_MODS) with RELIFT_ROMFS as the base, and the
+ * program's button prompts (relift/prompts.h) in front of the base when it has them, also with no data mods;
+ * rl_srv_install_fs calls it.
+ */
 void rl_hos_mods_install(void);
 
 #endif
