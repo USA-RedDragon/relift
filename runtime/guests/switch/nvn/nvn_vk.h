@@ -1319,6 +1319,8 @@ void nvn_mirror_merge_stats(uint64_t *merged, uint64_t *both, uint64_t *kept, ui
 void nvn_mirror_apply_hook(void (*fn)(void));
 /** @brief After the batch completed: writes the readback slice into guest memory, the pages that differ only. */
 void nvn_mirror_apply_readback(void);
+/** @brief nvn_mirror_apply_readback of readback gen only (nvn_mirror_recorded_gen when its batch was sent): nothing when it landed already or another is recorded. */
+void nvn_mirror_apply_readback_gen(uint64_t gen);
 /** @brief Forgets the noted bytes (the device failed). */
 void nvn_mirror_drop_readback(void);
 /** @brief The number of the readback with segments recorded last (0: none yet); see nvn_mirror_land_gen. */
@@ -1350,6 +1352,8 @@ uint64_t nvn_mirror_settled_gen(void);
 uint64_t nvn_mirror_owe_seq(void);
 /** @brief Whether [guest, guest + size) holds pages of the bitmap chain no readback holds yet. */
 bool nvn_mirror_owed_at(uint64_t guest, uint64_t size);
+/** @brief Writes the event signals queued behind landings that have landed (nvn_vk.c land_fire); any thread, mi.lock may be held. */
+void nvn_vk_land_fire_now(void);
 /** @brief Units of the bitmap chain the guest wrote before their bitmap landed and that had no merge base, since the last call. */
 uint64_t nvn_mirror_owe_nobase(void);
 /** @brief Whether pages of the bitmap chain are held by no readback yet. */
