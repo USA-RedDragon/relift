@@ -9,16 +9,22 @@
  * the same calls on the same command buffer. The device gets the same calls in the same order, so what it runs is
  * the same by construction.
  *
+ * Descriptor set updates (vkUpdateDescriptorSets) go to the recorder too, in order with the commands: an update runs
+ * before the bind encoded after it, as before. Only the updated set is used by both threads at once; the spec asks
+ * one thread at a time of the set, not of its pool, so the replay may allocate from the pool meanwhile.
+ *
  * What must see the command buffer complete, or touches it or its pool besides a vkCmd*, waits until the recorder
  * has made every call before it (it drains the ring): vkBeginCommandBuffer, vkEndCommandBuffer,
- * vkResetCommandBuffer, the pool's calls (a submit comes after the end), a vkCmd* with no encoder here, a call on another command
- * buffer while the ring holds calls (all come from one pool, which the spec says one thread at a time may use), and
- * the recorders the layer does not own (the debug label and the upscaler, nvn_rec_drain). Every other call (creating
- * objects, allocating and updating descriptor sets, fences, queries read on the host, maps) stays on the calling
- * thread as before: none of them is recorded into a command buffer. Descriptor updates run before the encoded bind
- * that names their set, as before, since the update is made at once and the bind only later. Objects a recorded
- * call names live until the batch finishes, as they must today (destroying one invalidates the command buffer), and
- * the ring is empty once the batch is ended, so the recorder never names an object after it is gone.
+ * vkResetCommandBuffer, the pool's calls, a vkCmd* or descriptor update with no encoder here, a call on another
+ * command buffer (all come from one pool, which one thread at a time may use), queue submits, destroying or freeing
+ * what a call may name (images, views, buffers, memory, pipelines, layouts, descriptor pools and sets, query pools,
+ * events, samplers), and the recorders the layer does not own (the debug label and the upscaler, nvn_rec_drain).
+ * So the driver sees each destroy after the calls that name the object, as before. Every other call (creating
+ * objects, allocating descriptor sets, fences, queries read on the host, maps) stays on the calling thread as
+ * before: none of them is recorded into a command buffer.
+ *
+ * Only the threads that record the batch (the one that began it, and those holding the layer's lock) encode or
+ * wait; any other thread's calls are made at once, as they were.
  *
  * The switch is read when a batch begins, so an A/B (RELIFT_NVN_AB=RELIFT_NVN_RECORDER:30) flips it between
  * batches. RELIFT_NVN_RECORDER=check runs the recorder and hashes every call twice, as encoded and as the recorder
@@ -30,6 +36,7 @@
 #include "nvn_rec.h"
 #include "nvn_vk.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -48,12 +55,25 @@ typedef struct rec_hdr {
 } rec_hdr;
 
 static struct {
-    bool started, thread_ok;
-    uint8_t *ring;
-    /** @brief Bytes put in and taken out since the start (they never wrap; the offset is the count mod RING). */
-    uint64_t head, tail;
+    /* Each group on its own cache lines, so the two threads do not take a line from each other per call. */
+    /** @brief Bytes put in since the start (they never wrap; the offset is the count mod RING); the replay writes it. */
+    _Alignas(64) uint64_t head;
+    /** @brief Bytes taken out since the start; the recorder writes it. */
+    _Alignas(64) uint64_t tail;
     /** @brief The recorder sleeps for records; a thread waits for the ring to empty or to make room. */
-    int sleeping, waiting;
+    _Alignas(64) int sleeping, waiting;
+    /** @brief The recorder's own: the batch's hash and count of calls as run, and the scratch for a re-encoding. */
+    _Alignas(64) uint64_t h_run, n_run;
+    uint8_t *chk;
+    /** @brief The replay's own: the hash and count of calls as encoded, the tail it last read, counts. */
+    _Alignas(64) uint64_t h_enc, n_enc;
+    uint64_t tail_seen;
+    nvn_rec_stats st;
+    /** @brief Scratch for an encoding made to be hashed only (check mode without the ring). */
+    uint8_t *scratch;
+    /** @brief Set when a batch starts and read by both. */
+    _Alignas(64) bool started, thread_ok;
+    uint8_t *ring;
     pthread_mutex_t mu;
     pthread_cond_t wake, drained;
     /** @brief The command buffer of the batch being recorded with the recorder, NULL when none. */
@@ -61,11 +81,6 @@ static struct {
     /** @brief The batch puts its records into the ring (else, in check mode, it encodes and runs them at once). */
     bool ring_on;
     bool check;
-    /** @brief The batch's hashes: of the calls as encoded and as run. */
-    uint64_t h_enc, h_run;
-    uint64_t n_enc, n_run;
-    /** @brief Scratch for an encoding made to be hashed only (check mode without the ring) and for a re-encoding. */
-    uint8_t *scratch, *chk;
     /** @brief The extension commands' host functions (the layer's g.begin_cond and kin point at the encoders). */
     void (*begin_cond)(VkCommandBuffer, const void *);
     void (*end_cond)(VkCommandBuffer);
@@ -78,13 +93,21 @@ static struct {
     /** @brief Test override of the switch: -1 reads it, else the mode (0 off, 1 on, 2 check). */
     int force;
     bool force_ring;
-    nvn_rec_stats st;
     /** @brief The last batches' hashes, for tests. */
     uint64_t hist[64];
     uint32_t nhist;
 } R = { .force = -1, .force_ring = true };
 
 uint32_t nvn_rec_busy;
+
+/** @brief The thread started a batch with the recorder (the replay thread); it stays a recording thread. */
+static __thread bool t_owner;
+
+/**
+ * @brief Whether the calling thread records the batch: the one that started it, or one holding the layer's lock (a
+ * present appends its copy so). Another thread's calls name nothing the batch's calls do and never wait for them.
+ */
+static inline bool producer(void) { return t_owner || nvn_vk_lock_held(); }
 
 static inline void relax(void)
 {
@@ -116,23 +139,36 @@ static void run_hash(uint32_t id, const void *p, size_t n)
     }
 }
 
+/** @brief Wakes the threads waiting in wait_tail (the recorder, after making calls). */
+static void wake_waiters(void)
+{
+    pthread_mutex_lock(&R.mu);
+    pthread_cond_broadcast(&R.drained);
+    pthread_mutex_unlock(&R.mu);
+}
+
 static void *recorder_main(void *arg)
 {
     (void)arg;
     for (;;) {
         uint64_t t = R.tail;
-        if (__atomic_load_n(&R.head, __ATOMIC_SEQ_CST) == t) {
+        if (__atomic_load_n(&R.head, __ATOMIC_ACQUIRE) == t) {
+            /* Made every call handed on: a thread waiting for that is told (the check after a full fence, so a
+             * waiter that set its flag before reading the tail is never missed). */
+            __atomic_thread_fence(__ATOMIC_SEQ_CST);
+            if (__atomic_load_n(&R.waiting, __ATOMIC_RELAXED))
+                wake_waiters();
             int spins = 0;
-            while (__atomic_load_n(&R.head, __ATOMIC_SEQ_CST) == t && spins < 4000) {
+            while (__atomic_load_n(&R.head, __ATOMIC_ACQUIRE) == t && spins < 4000) {
                 relax();
                 spins++;
             }
-            if (__atomic_load_n(&R.head, __ATOMIC_SEQ_CST) == t) {
+            if (__atomic_load_n(&R.head, __ATOMIC_ACQUIRE) == t) {
                 pthread_mutex_lock(&R.mu);
                 __atomic_store_n(&R.sleeping, 1, __ATOMIC_SEQ_CST);
                 while (__atomic_load_n(&R.head, __ATOMIC_SEQ_CST) == t)
                     pthread_cond_wait(&R.wake, &R.mu);
-                __atomic_store_n(&R.sleeping, 0, __ATOMIC_SEQ_CST);
+                __atomic_store_n(&R.sleeping, 0, __ATOMIC_RELAXED);
                 pthread_mutex_unlock(&R.mu);
             }
         }
@@ -142,51 +178,69 @@ static void *recorder_main(void *arg)
             if (r->run)
                 r->run(r + 1);
             t += r->size;
-            __atomic_store_n(&R.tail, t, __ATOMIC_SEQ_CST);
-            if (__atomic_load_n(&R.waiting, __ATOMIC_SEQ_CST)) {
-                pthread_mutex_lock(&R.mu);
-                pthread_cond_broadcast(&R.drained);
-                pthread_mutex_unlock(&R.mu);
-            }
+            __atomic_store_n(&R.tail, t, __ATOMIC_RELEASE);
+            if (__atomic_load_n(&R.waiting, __ATOMIC_RELAXED))
+                wake_waiters();
         }
     }
     return NULL;
+}
+
+/** @brief Wakes the recorder if it sleeps (a full fence first, so a recorder that went to sleep is seen). */
+static void wake_recorder(void)
+{
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    if (__atomic_load_n(&R.sleeping, __ATOMIC_RELAXED)) {
+        pthread_mutex_lock(&R.mu);
+        pthread_cond_signal(&R.wake);
+        pthread_mutex_unlock(&R.mu);
+    }
 }
 
 /** @brief Waits until the ring holds at most keep bytes. */
 static void wait_tail(uint64_t keep)
 {
     uint64_t head = R.head;
-    if (head - __atomic_load_n(&R.tail, __ATOMIC_SEQ_CST) <= keep)
+    if (head - R.tail_seen <= keep)
         return;
+    if (head - (R.tail_seen = __atomic_load_n(&R.tail, __ATOMIC_ACQUIRE)) <= keep)
+        return;
+    wake_recorder();
     for (int i = 0; i < 5000; i++) {
         relax();
-        if (head - __atomic_load_n(&R.tail, __ATOMIC_SEQ_CST) <= keep)
+        if (head - (R.tail_seen = __atomic_load_n(&R.tail, __ATOMIC_ACQUIRE)) <= keep)
             return;
     }
     R.st.waits++;
     pthread_mutex_lock(&R.mu);
     __atomic_store_n(&R.waiting, 1, __ATOMIC_SEQ_CST);
-    while (head - __atomic_load_n(&R.tail, __ATOMIC_SEQ_CST) > keep)
+    while (head - (R.tail_seen = __atomic_load_n(&R.tail, __ATOMIC_SEQ_CST)) > keep)
         pthread_cond_wait(&R.drained, &R.mu);
-    __atomic_store_n(&R.waiting, 0, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&R.waiting, 0, __ATOMIC_RELAXED);
     pthread_mutex_unlock(&R.mu);
 }
 
-void nvn_rec_drain(void)
+/** @brief Drains that found calls in the ring, by what drained: a command id, or one of the ids past VKG_COUNT. */
+static uint64_t drain_by[VKG_COUNT + 16];
+enum { DRAIN_OTHER = VKG_COUNT + 8, DRAIN_BIG, DRAIN_EXTERNAL, DRAIN_END };
+
+static void drain_for(unsigned why)
 {
-    if (!nvn_rec_busy)
+    if (!nvn_rec_busy || !producer())
         return;
-    if (R.ring_on && R.head != __atomic_load_n(&R.tail, __ATOMIC_SEQ_CST)) {
+    if (R.ring_on && R.head != (R.tail_seen = __atomic_load_n(&R.tail, __ATOMIC_ACQUIRE))) {
         R.st.drains++;
+        drain_by[why]++;
         wait_tail(0);
     }
 }
 
+void nvn_rec_drain(void) { drain_for(DRAIN_EXTERNAL); }
+
 /** @brief Ends the batch's recording with the recorder: drains, and in check mode compares the batch's hashes. */
 static void stop(void)
 {
-    nvn_rec_drain();
+    drain_for(DRAIN_END);
     if (R.check) {
         if (R.h_enc != R.h_run || R.n_enc != R.n_run) {
             R.st.mismatches++;
@@ -203,15 +257,15 @@ static void stop(void)
 
 void nvn_rec_sync(void)
 {
-    if (nvn_rec_busy)
+    if (nvn_rec_busy && producer())
         stop();
 }
 
 void nvn_rec_other(VkCommandBuffer cb)
 {
-    if (nvn_rec_busy && cb != R.cb) {
+    if (nvn_rec_busy && cb != R.cb && producer()) {
         R.st.others++;
-        nvn_rec_drain();
+        drain_for(DRAIN_OTHER);
     }
 }
 
@@ -223,6 +277,26 @@ static int mode(void)
     static int8_t is_ab = -1;
     return nvn_flag_on("RELIFT_NVN_RECORDER", &cache, &is_ab);
 }
+
+/**
+ * @brief In the child of a fork (the tests fork after the device is up): the recorder thread is not copied, so a new
+ * one is started that runs what the ring holds and what comes after.
+ */
+#if !defined(_WIN32)
+static void forked_child(void)
+{
+    pthread_mutex_init(&R.mu, NULL);
+    pthread_cond_init(&R.wake, NULL);
+    pthread_cond_init(&R.drained, NULL);
+    R.sleeping = R.waiting = 0;
+    pthread_t th;
+    R.thread_ok = pthread_create(&th, NULL, recorder_main, NULL) == 0;
+    if (R.thread_ok)
+        pthread_detach(th);
+    else
+        R.cb = NULL, nvn_rec_busy = 0;
+}
+#endif
 
 void nvn_rec_start(VkCommandBuffer cb)
 {
@@ -243,21 +317,27 @@ void nvn_rec_start(VkCommandBuffer cb)
         R.chk = malloc(RECORD_MAX + sizeof(rec_hdr));
         pthread_t th;
         R.thread_ok = R.ring && R.scratch && R.chk && pthread_create(&th, NULL, recorder_main, NULL) == 0;
-        if (R.thread_ok)
+        if (R.thread_ok) {
             pthread_detach(th);
-        else
+#if !defined(_WIN32)
+            pthread_atfork(NULL, NULL, forked_child);
+#endif
+        } else {
             rl_log(RL_LOG_WARN, "nvn", "the command recorder thread did not start; calls are made at once");
+        }
     }
     if (!R.thread_ok)
         return;
     if (!ring && m != 2)
         return;
+    t_owner = true;
     R.cb = cb;
     R.ring_on = ring;
     R.check = m == 2;
     R.h_enc = R.h_run = 0xcbf29ce484222325ull;
     R.n_enc = R.n_run = 0;
     R.st.batches++;
+    nvn_ab_engaged++;
     __atomic_store_n(&nvn_rec_busy, 1, __ATOMIC_RELAXED);
 }
 
@@ -268,11 +348,11 @@ void nvn_rec_start(VkCommandBuffer cb)
  */
 static void *take(VkCommandBuffer cb, size_t n, bool encodable)
 {
-    if (__builtin_expect(!nvn_rec_busy, 1))
+    if (__builtin_expect(!__atomic_load_n(&nvn_rec_busy, __ATOMIC_RELAXED), 1) || !producer())
         return NULL;
     if (cb != R.cb || !encodable || n > RECORD_MAX) {
         R.st.direct++;
-        nvn_rec_drain();
+        drain_for(cb != R.cb ? DRAIN_OTHER : DRAIN_BIG);
         return NULL;
     }
     if (!R.ring_on)
@@ -286,7 +366,7 @@ static void *take(VkCommandBuffer cb, size_t n, bool encodable)
         s->run = NULL;
         s->size = (uint32_t)(RING - off);
         s->id = 0;
-        __atomic_store_n(&R.head, R.head + (RING - off), __ATOMIC_SEQ_CST);
+        __atomic_store_n(&R.head, R.head + (RING - off), __ATOMIC_RELEASE);
         off = 0;
     }
     wait_tail(RING - need);
@@ -309,12 +389,10 @@ static void give(uint32_t id, void (*run)(const void *), void *p, size_t n)
     h->run = run;
     h->size = (uint32_t)REC_SIZE(n);
     h->id = id;
-    __atomic_store_n(&R.head, R.head + h->size, __ATOMIC_SEQ_CST);
-    if (__atomic_load_n(&R.sleeping, __ATOMIC_SEQ_CST)) {
-        pthread_mutex_lock(&R.mu);
-        pthread_cond_signal(&R.wake);
-        pthread_mutex_unlock(&R.mu);
-    }
+    __atomic_store_n(&R.head, R.head + h->size, __ATOMIC_RELEASE);
+    /* Without a fence a sleep may be missed here; the next call or the next wait (wake_recorder) sees it. */
+    if (__atomic_load_n(&R.sleeping, __ATOMIC_RELAXED))
+        wake_recorder();
 }
 
 /* ---- Encoders. Each command has its argument record A_x, its encoder (the thunk VK() gives), and its run function
@@ -1016,6 +1094,99 @@ static void t_vkCmdBeginRendering(VkCommandBuffer cb, const VkRenderingInfo *ri)
     give(VKG_vkCmdBeginRendering, x_vkCmdBeginRendering, w, e_vkCmdBeginRendering(w, cb, ri));
 }
 
+/**
+ * @brief vkUpdateDescriptorSets: the writes (their pointers zeroed), then each write's image, buffer or texel buffer
+ * infos in order. Copies between sets, pNext chains and other descriptor types are made at once after a drain.
+ */
+typedef struct {
+    VkDevice dev;
+    uint32_t n;
+} A_update;
+/** @brief Which array of a write of type t is read: 1 images, 2 buffers, 3 texel buffer views, 0 none known. */
+static int write_kind(VkDescriptorType t)
+{
+    switch (t) {
+    case VK_DESCRIPTOR_TYPE_SAMPLER:
+    case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
+    case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
+    case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
+    case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
+        return 1;
+    case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
+    case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
+    case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
+    case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
+        return 2;
+    case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
+    case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
+        return 3;
+    default:
+        return 0;
+    }
+}
+static size_t info_size(int kind)
+{
+    return kind == 1 ? sizeof(VkDescriptorImageInfo) : kind == 2 ? sizeof(VkDescriptorBufferInfo) : sizeof(VkBufferView);
+}
+static const void *info_of(const VkWriteDescriptorSet *w, int kind)
+{
+    return kind == 1 ? (const void *)w->pImageInfo : kind == 2 ? (const void *)w->pBufferInfo : (const void *)w->pTexelBufferView;
+}
+static size_t e_update(uint8_t *w, VkDevice dev, uint32_t n, const VkWriteDescriptorSet *wr)
+{
+    uint8_t *s = w;
+    A_update *a = put(&w, &(A_update){ 0 }, sizeof *a);
+    a->dev = dev, a->n = n;
+    VkWriteDescriptorSet *c = put(&w, wr, n * sizeof *wr);
+    canon(c, n, sizeof *c, 0);
+    for (uint32_t i = 0; i < n; i++) {
+        c[i].pImageInfo = NULL;
+        c[i].pBufferInfo = NULL;
+        c[i].pTexelBufferView = NULL;
+        int k = write_kind(wr[i].descriptorType);
+        put(&w, info_of(&wr[i], k), wr[i].descriptorCount * info_size(k));
+    }
+    return (size_t)(w - s);
+}
+static void x_update(const void *p)
+{
+    const uint8_t *r = p;
+    const A_update *a = get(&r, sizeof *a);
+    const VkWriteDescriptorSet *c = get(&r, a->n * sizeof *c);
+    VkWriteDescriptorSet wr[64];
+    uint32_t n = a->n <= 64 ? a->n : 64;
+    for (uint32_t i = 0; i < n; i++) {
+        wr[i] = c[i];
+        int k = write_kind(c[i].descriptorType);
+        const void *info = get(&r, c[i].descriptorCount * info_size(k));
+        if (k == 1)
+            wr[i].pImageInfo = info;
+        else if (k == 2)
+            wr[i].pBufferInfo = info;
+        else
+            wr[i].pTexelBufferView = info;
+    }
+    if (R.check)
+        run_hash(VKG_vkUpdateDescriptorSets, R.chk, e_update(R.chk, a->dev, n, wr));
+    FN(vkUpdateDescriptorSets)(a->dev, n, wr, 0, NULL);
+}
+static void t_update(VkDevice dev, uint32_t n, const VkWriteDescriptorSet *wr, uint32_t nc, const VkCopyDescriptorSet *cp)
+{
+    bool ok = !nc && n <= 64 && no_next(wr, n, sizeof *wr);
+    size_t size = sizeof(A_update) + A8(n * sizeof *wr);
+    for (uint32_t i = 0; i < n && ok; i++) {
+        int k = write_kind(wr[i].descriptorType);
+        ok = k != 0;
+        size += A8(wr[i].descriptorCount * info_size(k));
+    }
+    uint8_t *w = take(R.cb, size, ok);
+    if (!w) {
+        FN(vkUpdateDescriptorSets)(dev, n, wr, nc, cp);
+        return;
+    }
+    give(VKG_vkUpdateDescriptorSets, x_update, w, e_update(w, dev, n, wr));
+}
+
 /* The extension commands the layer calls through g's own pointers. Their ids are numbers past VKG_COUNT. */
 enum { X_BEGIN_COND = VKG_COUNT, X_END_COND, X_MESH, X_SRI, X_PALETTE, X_BIND_XFB, X_BEGIN_XFB, X_END_XFB };
 
@@ -1258,7 +1429,7 @@ void (*const nvn_rec_thunks[VKG_COUNT])(void) = {
     T(vkCmdPushConstants), T(vkCmdPipelineBarrier), T(vkCmdBindDescriptorSets), T(vkCmdBindVertexBuffers),
     T(vkCmdSetViewport), T(vkCmdSetScissor), T(vkCmdCopyBuffer), T(vkCmdCopyImageToBuffer), T(vkCmdCopyBufferToImage),
     T(vkCmdCopyImage), T(vkCmdBlitImage), T(vkCmdUpdateBuffer), T(vkCmdClearColorImage), T(vkCmdClearDepthStencilImage),
-    T(vkCmdClearAttachments), T(vkCmdBeginRendering),
+    T(vkCmdClearAttachments), T(vkCmdBeginRendering), [VKG_vkUpdateDescriptorSets] = (void (*)(void))t_update,
 };
 #undef T
 
@@ -1283,23 +1454,68 @@ void nvn_rec_init(void)
     for (size_t i = 0; i < sizeof ends / sizeof *ends; i++)
         nvn_rec_sync_cmds[ends[i]] = NVN_REC_STOP;
     /* Destroying what a call in the ring may name waits until the call is made, as the call was made before the
-     * destroy without the recorder (so the device driver sees the two in the order it saw them before). */
+     * destroy without the recorder (so the device driver sees the two in the order it saw them before); a submit
+     * of another command buffer waits for the descriptor updates before it. */
     static const int frees[] = { VKG_vkDestroyImage,          VKG_vkDestroyImageView,     VKG_vkDestroyBuffer,
                                  VKG_vkDestroyBufferView,     VKG_vkFreeMemory,           VKG_vkDestroyPipeline,
                                  VKG_vkDestroyPipelineLayout, VKG_vkDestroyDescriptorPool, VKG_vkFreeDescriptorSets,
                                  VKG_vkResetDescriptorPool,   VKG_vkDestroyQueryPool,     VKG_vkDestroyEvent,
                                  VKG_vkDestroySampler,        VKG_vkDestroyDescriptorSetLayout,
-                                 VKG_vkDestroyDevice };
+                                 VKG_vkDestroyDevice,         VKG_vkQueueSubmit,          VKG_vkQueueSubmit2 };
     for (size_t i = 0; i < sizeof frees / sizeof *frees; i++)
         nvn_rec_sync_cmds[frees[i]] = NVN_REC_DRAIN;
 }
 
 void nvn_rec_sync_call(unsigned cmd)
 {
+    if (!producer())
+        return;
     if (nvn_rec_sync_cmds[cmd] == NVN_REC_STOP)
         stop();
     else
-        nvn_rec_drain();
+        drain_for(cmd);
+}
+
+void nvn_rec_report(uint64_t presents)
+{
+    static nvn_rec_stats last;
+    static uint64_t last_by[VKG_COUNT + 16];
+    if (presents % 300 || R.st.batches == last.batches)
+        return;
+    nvn_rec_stats d = R.st;
+    d.batches -= last.batches, d.calls -= last.calls, d.direct -= last.direct, d.drains -= last.drains;
+    d.waits -= last.waits, d.others -= last.others, d.mismatches -= last.mismatches;
+    last = R.st;
+    /* The three causes that drained most. */
+    char top[160] = "";
+    size_t at = 0;
+    uint64_t taken[3] = { 0 };
+    for (int k = 0; k < 3; k++) {
+        unsigned best = 0;
+        uint64_t bn = 0;
+        for (unsigned i = 0; i < VKG_COUNT + 16; i++) {
+            uint64_t n = drain_by[i] - last_by[i];
+            if (n > bn && (k < 1 || i != taken[0]) && (k < 2 || i != taken[1]))
+                best = i, bn = n;
+        }
+        if (!bn)
+            break;
+        taken[k] = best;
+        const char *name = best < VKG_COUNT       ? vkg_cmds[best].name
+                           : best == DRAIN_OTHER  ? "another command buffer"
+                           : best == DRAIN_BIG    ? "a call made at once"
+                           : best == DRAIN_END    ? "end of batch"
+                                                  : "label or upscaler";
+        at += (size_t)snprintf(top + at, sizeof top - at, "%s%s %.1f", k ? ", " : "", name, (double)bn / 300);
+        if (at >= sizeof top)
+            break;
+    }
+    memcpy(last_by, drain_by, sizeof last_by);
+    rl_log(RL_LOG_INFO, "nvn",
+           "recorder per present: %.1f batches, %.0f calls handed on, %.1f made at once, %.1f drains (%s), %.1f waits; "
+           "%llu check mismatches",
+           (double)d.batches / 300, (double)d.calls / 300, (double)d.direct / 300, (double)d.drains / 300, top,
+           (double)d.waits / 300, (unsigned long long)d.mismatches);
 }
 
 void nvn_rec_test_mode(int mode, bool ring)

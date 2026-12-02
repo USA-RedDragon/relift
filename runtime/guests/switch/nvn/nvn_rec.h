@@ -13,7 +13,7 @@
 
 /** @brief Set while a batch's command buffer is recorded with the recorder (or hashed in check mode). */
 extern uint32_t nvn_rec_busy;
-/** @brief The encoder VK() gives for a vkCmd*, by command; NULL where the command has none. */
+/** @brief The encoder VK() gives for a vkCmd* or vkUpdateDescriptorSets, by command; NULL where the command has none. */
 extern void (*const nvn_rec_thunks[VKG_COUNT])(void);
 /** @brief What a call with no encoder does while nvn_rec_busy: 0 nothing, NVN_REC_DRAIN or NVN_REC_STOP. */
 extern uint8_t nvn_rec_sync_cmds[VKG_COUNT];
@@ -22,6 +22,8 @@ extern uint8_t nvn_rec_sync_cmds[VKG_COUNT];
 /** @brief The call ends the recorder's batch after draining (begin, end or reset of a command buffer, the pool's calls). */
 #define NVN_REC_STOP 2u
 
+/** @brief Whether the calling thread holds the layer's lock (nvn_vk.c). */
+bool nvn_vk_lock_held(void);
 /** @brief Fills nvn_rec_sync_cmds (once, before the first VK() call). */
 void nvn_rec_init(void);
 /** @brief Starts a batch on cb, which was just begun: from now its vkCmd* go to the recorder when the switch is on. */
@@ -45,6 +47,8 @@ typedef struct nvn_rec_stats {
     uint64_t others, mismatches;
 } nvn_rec_stats;
 void nvn_rec_stats_get(nvn_rec_stats *out);
+/** @brief Every 300 presents, logs the recorder's counts per present and what drained it most (when it ran). */
+void nvn_rec_report(uint64_t presents);
 
 /**
  * @brief Test hook: sets the switch (-1 reads RELIFT_NVN_RECORDER, 0 off, 1 on, 2 check) and, in check mode, whether

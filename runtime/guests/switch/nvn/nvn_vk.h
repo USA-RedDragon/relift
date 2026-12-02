@@ -510,7 +510,7 @@ static inline void (*nvn_vk_fn(unsigned cmd))(void)
      * (nvn_rec.c); a call that must see the recorder's calls made first waits for them. */
     if (nvn_rec_thunks[cmd])
         return nvn_rec_thunks[cmd];
-    if (__builtin_expect(nvn_rec_busy != 0, 0) && nvn_rec_sync_cmds[cmd])
+    if (__builtin_expect(__atomic_load_n(&nvn_rec_busy, __ATOMIC_RELAXED) != 0, 0) && nvn_rec_sync_cmds[cmd])
         nvn_rec_sync_call(cmd);
     return g.fns.f[cmd];
 }
