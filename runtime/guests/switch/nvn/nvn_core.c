@@ -63,6 +63,7 @@ NVN_RECORDED(NVN_DRAIN_WRAP_RECORDED)
  *    value is read as replay has left it: the game polls it (sleeping between looks) until the replay that signals it
  *    has run, as on the console, instead of waiting for every queued item (27.8 ms a present on the presenting
  *    thread with the render thread).
+ *    A texture registration is free too: it waits or queues by itself (register_texture in nvn_tex.c).
  *    A flush of a mapped range is free too: it only tells the driver the CPU wrote the range (here: a capture take,
  *    made on the game's thread by design), and as a drain each of the ~80 a frame held the game behind the worker.
  *  - QUEUED: becomes an item of the worker, behind the items before it (submit, present, fence and wait syncs, the
@@ -125,7 +126,7 @@ static const nvn_async_entry async_table[] = {
     AF(nvnTextureGetSwizzle), AF(nvnTextureGetTarget), AF(nvnTextureGetTextureAddress), AF(nvnTextureGetWidth),
     AF(nvnTextureInitialize), AD(nvnTextureInvalidateTexels), AD(nvnTexturePoolFinalize),
     AF(nvnTexturePoolGetMemoryOffset), AF(nvnTexturePoolGetMemoryPool), AF(nvnTexturePoolGetSize),
-    AD(nvnTexturePoolInitialize), AD(nvnTexturePoolRegisterImage), AD(nvnTexturePoolRegisterTexture),
+    AD(nvnTexturePoolInitialize), AF(nvnTexturePoolRegisterImage), AF(nvnTexturePoolRegisterTexture),
     AF(nvnTexturePoolSetDebugLabel), AD(nvnTextureReadTexels), AF(nvnTextureSetDebugLabel), AD(nvnTextureWriteTexels),
     AQ(nvnWindowAcquireTexture), AD(nvnWindowFinalize), AF(nvnWindowGetCrop), AF(nvnWindowGetNativeWindow),
     AF(nvnWindowGetNumActiveTextures), AF(nvnWindowGetNumTextures), AF(nvnWindowGetPresentInterval),

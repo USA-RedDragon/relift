@@ -1005,43 +1005,95 @@ bool nvn_tex_registered_desc(uint32_t id, nvn_tex_desc *out)
     return got;
 }
 
-static uint64_t register_texture(rl_ctx *c, uint8_t *mem, bool image)
-{
-    uint32_t id = (uint32_t)c->x[1];
-    /* the console's register copies the texture's descriptor into the pool entry: a later finalize or initialize of
-     * the NVNtexture leaves what the id samples alone (taken before the registry lock: the object table has its own) */
+/** @brief One texture registration, taken on the game's thread and applied to the registry in queue order. */
+typedef struct reg_job {
+    uint32_t id;
+    bool image, has_snap;
+    uint64_t tex;
+    uint8_t view[17];
     nvn_tex_desc snap;
-    bool has_snap = nvn_texture_desc(c->x[2], &snap);
+} reg_job;
+
+/** @brief Applies a registration; false when out of memory. */
+static bool reg_apply(const reg_job *j)
+{
+    uint32_t id = j->id;
     pthread_mutex_lock(&reg_lock);
     if (!tex_room(id)) {
         pthread_mutex_unlock(&reg_lock);
-        return (uint64_t)rl_guest_fatal(c, "nvn", "out of memory registering texture %u", id);
+        return false;
     }
-    uint8_t view[17] = { 0 };
-    view[16] = c->x[3] != 0;
-    if (c->x[3])
-        memcpy(view, mem + c->x[3], 16);
     /* the same texture object, view and kind registered again changes nothing a kept check read (RELIFT_NVN_GEN_CUTS) */
-    bool same = reg.tex[id] == c->x[2] && reg.image[id] == image && !memcmp(reg.view[id], view, sizeof view);
+    bool same = reg.tex[id] == j->tex && reg.image[id] == j->image && !memcmp(reg.view[id], j->view, sizeof j->view);
     if (same)
         nvn_valid_causes[5]++;
     if (!same || !nvn_gen_cuts_on())
         nvn_valid_touch_by(0);
-    if (has_snap && reg.has_desc[id] && memcmp(&reg.desc[id], &snap, sizeof snap))
-        same = false;
-    reg.tex[id] = c->x[2];
-    memcpy(reg.view[id], view, sizeof view);
-    reg.image[id] = image;
-    reg.has_desc[id] = has_snap;
-    if (has_snap)
-        reg.desc[id] = snap;
+    reg.tex[id] = j->tex;
+    memcpy(reg.view[id], j->view, sizeof j->view);
+    reg.image[id] = j->image;
+    reg.has_desc[id] = j->has_snap;
+    if (j->has_snap)
+        reg.desc[id] = j->snap;
     note_pending(0, id);
     pthread_mutex_unlock(&reg_lock);
+    return true;
+}
+
+static void reg_job_run(void *arg)
+{
+    reg_job *j = arg;
+    if (!reg_apply(j))
+        rl_log(RL_LOG_ERROR, "nvn", "out of memory registering texture %u", j->id);
+    free(j);
+}
+
+/**
+ * @brief Measuring switch RELIFT_NVN_REG_QUEUED=0: registrations wait for the render thread to be idle and apply at
+ * once, as before they were queued.
+ */
+static bool reg_queued_on(void)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag_on("RELIFT_NVN_REG_QUEUED", &on, &is_ab);
+}
+
+/**
+ * @brief A registration writes the pool entry the GPU reads when it runs later work: with the render thread on it is
+ * an item of the render thread, behind the replays submitted before it, so they read the entry as it was and later
+ * ones read it as written, as when the game's thread waited for the render thread to be idle first.
+ */
+static uint64_t register_texture(rl_ctx *c, uint8_t *mem, bool image)
+{
+    reg_job j = { .id = (uint32_t)c->x[1], .image = image, .tex = c->x[2] };
+    /* the console's register copies the texture's descriptor into the pool entry: a later finalize or initialize of
+     * the NVNtexture leaves what the id samples alone */
+    j.has_snap = nvn_texture_desc(c->x[2], &j.snap);
+    j.view[16] = c->x[3] != 0;
+    if (c->x[3])
+        memcpy(j.view, mem + c->x[3], 16);
+    bool posted = false;
+    if (reg_queued_on() && nvn_render_thread_on() && nvn_async_enabled() && !nvn_async_on_worker()) {
+        reg_job *q = malloc(sizeof *q);
+        if (q) {
+            *q = j;
+            posted = nvn_async_post(reg_job_run, q);
+            if (!posted)
+                free(q);
+        }
+    }
+    if (!posted) {
+        if (!nvn_async_on_worker())
+            nvn_async_drain();
+        if (!reg_apply(&j))
+            return (uint64_t)rl_guest_fatal(c, "nvn", "out of memory registering texture %u", j.id);
+    }
     if (nvn_pool_log_on()) {
         nvn_tex_desc d;
         bool known = nvn_texture_desc(c->x[2], &d);
         rl_log(RL_LOG_INFO, "nvn-pool", "tex %s %u: texture 0x%llx storage 0x%llx format %u %ux%u", image ? "image" : "id",
-               id, (unsigned long long)c->x[2],
+               j.id, (unsigned long long)c->x[2],
                (unsigned long long)(known ? nvn_pool_memory(d.pool, NULL) + d.offset : 0), known ? d.format : 0,
                known ? d.width : 0, known ? d.height : 0);
     }
