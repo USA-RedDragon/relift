@@ -1634,6 +1634,15 @@ static bool sweep_log_on(void)
     return nvn_flag("RELIFT_NVN_SWEEP_LOG", &on, &is_ab);
 }
 
+/**
+ * @brief What the registered sweeps did, for RELIFT_NVN_DRAW_PHASES (nvn_texset_phase_report): sweeps by path (full with
+ * every id weighed, quiet = the generation unmoved, by the write log), the ids those sweeps held, and per rule the ids
+ * passed over without a visit (quiet refresh clean, dirty marks clean) and those refreshed.
+ */
+static struct {
+    uint64_t sweeps, full, quiet, by_log, log_lost, ids, quiet_skip, dirty_skip, refreshed, rebuilds, log_visits;
+} sw;
+
 static int sweep_ent_cmp(const void *a, const void *b)
 {
     const struct sweep_ent *x = a, *y = b;
@@ -1661,6 +1670,7 @@ static bool sweep_index(void)
         t.capby = t.nsynced;
     }
     t.nby = t.nalways = 0;
+    sw.rebuilds++;
     for (uint32_t i = 0; i < t.nsynced; i++) {
         uint32_t id = t.synced[i];
         vimg *v = t.tex_img[id];
@@ -1684,8 +1694,11 @@ static int sweep_by_log(replay *r)
     enum { MAX_LOG = 2048 };
     static uint64_t ranges[MAX_LOG][2];
     uint32_t n = nvn_watch_log_read(&t.log_cursor, &t.log_map_gen, ranges, MAX_LOG);
-    if (n == UINT32_MAX || !sweep_index())
+    if (n == UINT32_MAX || !sweep_index()) {
+        sw.log_lost++;
         return 1;
+    }
+    sw.by_log++;
     for (uint32_t i = 0; i < t.nalways; i++) {
         int rc = refresh_synced(r, t.always[i]);
         if (rc != RL_OK)
@@ -1746,6 +1759,17 @@ void nvn_texset_phase_report(double draws)
            (double)(sd.skipped - s0) / ns, (double)(sd.all_marks - a0) / ns, (double)(sd.rep_marks - m0) / ns,
            (double)(sd.not_quiet - r0) / ns, (double)(sd.by_slot - bs0) / ns, (double)(sd.by_reg - br0) / ns,
            (double)(sd.by_rep - bp0) / ns);
+    if (sw.sweeps)
+        rl_log(RL_LOG_INFO, "nvn",
+               "registered sweeps since the last report: %llu, of which %llu full, %llu with the generation unmoved, %llu "
+               "by the write log (%llu lost it, %llu index rebuilds); %.0f ids held per sweep, of which per sweep %.0f "
+               "passed as quiet, %.0f as clean by the dirty marks, %.0f refreshed, %.0f visited by the log",
+               (unsigned long long)sw.sweeps, (unsigned long long)sw.full, (unsigned long long)sw.quiet,
+               (unsigned long long)sw.by_log, (unsigned long long)sw.log_lost, (unsigned long long)sw.rebuilds,
+               (double)sw.ids / (double)sw.sweeps, (double)sw.quiet_skip / (double)sw.sweeps,
+               (double)sw.dirty_skip / (double)sw.sweeps, (double)sw.refreshed / (double)sw.sweeps,
+               (double)sw.log_visits / (double)sw.sweeps);
+    memset(&sw, 0, sizeof sw);
     bs0 = sd.by_slot;
     br0 = sd.by_reg;
     bp0 = sd.by_rep;
@@ -1854,6 +1878,8 @@ static int sync_registered_body(replay *r)
     if (!refresh)
         return RL_OK;
     rsp.sweeps++;
+    sw.sweeps++;
+    sw.ids += t.nsynced;
     uint64_t stamp = nvn_watch_stamp();
     bool full = stamp != t.seen_stamp || t.nsynced != t.seen_count;
     t.seen_stamp = stamp;
@@ -1867,6 +1893,8 @@ static int sync_registered_body(replay *r)
     uint64_t gen = __atomic_load_n(&nvn_texset_gen, __ATOMIC_RELAXED);
     bool quiet_ok = sweep_quiet_on() && gen == t.sweep_gen;
     t.sweep_gen = gen;
+    sw.full += full;
+    sw.quiet += quiet_ok;
     if (full && quiet_ok && sweep_log_on()) {
         int lrc = sweep_by_log(r);
         if (lrc != 1) {
@@ -1896,18 +1924,22 @@ static int sync_registered_body(replay *r)
     uint64_t diffs0 = sd.diffs;
     for (uint32_t i = 0; i < n_ids; i++) {
         uint32_t id = full ? t.synced[i] : t.loose[i];
-        if (quiet_ok && t.tex_img[id] && t.tex_guest[id] && nvn_vk_refresh_quiet(t.tex_img[id]))
+        if (quiet_ok && t.tex_img[id] && t.tex_guest[id] && nvn_vk_refresh_quiet(t.tex_img[id])) {
+            sw.quiet_skip++;
             continue;
+        }
         if (dmode) {
             bool marked = sd.dirty[id] != 0;
             bool clean = !marked && t.tex_img[id] && t.tex_guest[id] && nvn_vk_refresh_quiet(t.tex_img[id]);
             sd.not_quiet += !marked && !clean;
             if (clean && dmode == 1) {
                 sd.skipped++;
+                sw.dirty_skip++;
                 if (!loose_note(t.tex_img[id], id))
                     return nvn_vk_stop(r, "out of memory");
                 continue;
             }
+            sw.refreshed++;
             vimg *img0 = t.tex_img[id];
             uint64_t g0 = t.tex_guest[id], up0 = nvn_vk_uploads();
             sd.dirty[id] = 0;
@@ -1943,6 +1975,7 @@ static int sync_registered_body(replay *r)
             }
             continue;
         }
+        sw.refreshed++;
         int rc = refresh_synced(r, id);
         if (rc != RL_OK)
             return rc;
