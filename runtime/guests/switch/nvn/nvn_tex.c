@@ -1062,7 +1062,8 @@ static bool reg_queued_on(void)
 /**
  * @brief A registration writes the pool entry the GPU reads when it runs later work: with the render thread on it is
  * an item of the render thread, behind the replays submitted before it, so they read the entry as it was and later
- * ones read it as written, as when the game's thread waited for the render thread to be idle first.
+ * ones read it as written, as when the game's thread waited for the render thread to be idle first. With nothing
+ * queued it applies at once. The game's thread goes on without waiting for the item.
  */
 static uint64_t register_texture(rl_ctx *c, uint8_t *mem, bool image)
 {
@@ -1074,11 +1075,11 @@ static uint64_t register_texture(rl_ctx *c, uint8_t *mem, bool image)
     if (c->x[3])
         memcpy(j.view, mem + c->x[3], 16);
     bool posted = false;
-    if (reg_queued_on() && nvn_render_thread_on() && nvn_async_enabled() && !nvn_async_on_worker()) {
+    if (reg_queued_on() && !nvn_async_on_worker() && nvn_async_pending() && nvn_render_thread_on() && nvn_async_enabled()) {
         reg_job *q = malloc(sizeof *q);
         if (q) {
             *q = j;
-            posted = nvn_async_post(reg_job_run, q);
+            posted = nvn_async_post_at("nvnTexturePoolRegisterTexture", reg_job_run, q);
             if (!posted)
                 free(q);
         }
