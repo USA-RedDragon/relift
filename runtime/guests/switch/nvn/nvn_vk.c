@@ -4191,6 +4191,19 @@ static bool writes_into_read(const write_set *w, uint64_t lo, uint64_t hi)
     return i < w->n && w->lo[i] < hi;
 }
 
+/**
+ * @brief Why the replay's checks of event words (sched_settled) waited, since the last per-present line: the write set
+ * that held the word, of the batch being recorded or of the newest batch in flight that may write it (anywhere, a
+ * noted range, a mirror page while its page marks are not back), the waits that flushed everything for a mirror
+ * readback a batch deferred (g_readback_deferred), the words held that lie in a mirror, and the time the waits took.
+ */
+enum { EW_REC_ALL, EW_REC_RANGE, EW_REC_MARKS, EW_FLY_ALL, EW_FLY_RANGE, EW_FLY_MARKS, EW_REASONS };
+static struct {
+    uint64_t settles, held[EW_REASONS], deferred, mirror, ns;
+    /** @brief Set while sched_settled reads a word, so wait_writers counts its deferred readback flush. */
+    bool in;
+} evw;
+
 static bool wait_writers(uint64_t lo, uint64_t hi, bool all)
 {
     uint64_t seq = 0;
@@ -4200,8 +4213,11 @@ static bool wait_writers(uint64_t lo, uint64_t hi, bool all)
     if (!seq)
         return true;
     /* a writer may have written mirrors whose readback no batch carries yet: it goes now, and lands */
-    if (g_readback_deferred)
+    if (g_readback_deferred) {
+        if (evw.in)
+            evw.deferred++;
         return (nvn_vk_flush)(NULL);
+    }
     if (nvn_vk_bound_on() && !bound_keeps(nvn_wait_site)) {
         nvn_vk_bound_skip(nvn_wait_site);
         return true;
@@ -4212,6 +4228,64 @@ static bool wait_writers(uint64_t lo, uint64_t hi, bool all)
 }
 
 static bool settle_writers(void) { return wait_writers(0, 0, true); }
+
+/** @brief The EW_* reason a read of [lo, hi) waits for (the recording batch first, else the newest writer in flight), or -1. */
+static int event_hold_reason(uint64_t lo, uint64_t hi)
+{
+    const write_set *w = NULL;
+    bool rec = g_recording && writes_into(&g_writes, lo, hi);
+    if (rec) {
+        w = &g_writes;
+    } else {
+        uint64_t seq = 0;
+        for (uint32_t s = 0; s < NVN_SLOTS; s++)
+            if (pending[s].on && writes_into_read(&pending[s].w, lo, hi) && pending[s].seq > seq) {
+                seq = pending[s].seq;
+                w = &pending[s].w;
+            }
+    }
+    if (!w)
+        return -1;
+    int k = w->all ? 0 : ranges_into(w, lo, hi) ? 1 : 2;
+    return (rec ? EW_REC_ALL : EW_FLY_ALL) + k;
+}
+
+/** @brief sched_settled's read of the event word at addr, counted by why it waits (evw). */
+static bool event_settled(uint64_t addr)
+{
+    evw.settles++;
+    int why = event_hold_reason(addr, addr + 4);
+    if (why < 0)
+        return nvn_vk_reading_guest(addr, 4);
+    evw.held[why]++;
+    if (nvn_mirror_guest(addr, 4))
+        evw.mirror++;
+    nvn_vk_wait_why("event word", addr, addr + 4);
+    int64_t t0 = now_ns();
+    evw.in = true;
+    bool ok = nvn_vk_reading_guest(addr, 4);
+    evw.in = false;
+    evw.ns += (uint64_t)(now_ns() - t0);
+    return ok;
+}
+
+/** @brief The per-present line of the event word waits (evw), then clears them. */
+static void event_wait_report(double frames)
+{
+    uint64_t held = 0;
+    for (uint32_t i = 0; i < EW_REASONS; i++)
+        held += evw.held[i];
+    rl_log(RL_LOG_INFO, "nvn",
+           "event word waits per present: %.1f of %.1f checks (%.2f ms); held by the recording batch: %.1f anywhere, "
+           "%.1f range, %.1f mirror marks; by a batch in flight: %.1f anywhere, %.1f range, %.1f mirror marks; %.1f "
+           "flushed for a deferred mirror readback; %.1f words in a mirror",
+           (double)held / frames, (double)evw.settles / frames, (double)evw.ns / 1e6 / frames,
+           (double)evw.held[EW_REC_ALL] / frames, (double)evw.held[EW_REC_RANGE] / frames,
+           (double)evw.held[EW_REC_MARKS] / frames, (double)evw.held[EW_FLY_ALL] / frames,
+           (double)evw.held[EW_FLY_RANGE] / frames, (double)evw.held[EW_FLY_MARKS] / frames,
+           (double)evw.deferred / frames, (double)evw.mirror / frames);
+    memset(&evw, 0, sizeof evw);
+}
 
 bool nvn_vk_unsettled(uint64_t guest, uint64_t size)
 {
@@ -10608,7 +10682,7 @@ static bool sched_settled(void *user, uint64_t addr)
         always = e && *e == '1';
     }
     /* waits for the device work that writes the word, and for nothing else */
-    return !always && nvn_vk_reading_guest(addr, 4);
+    return !always && event_settled(addr);
 }
 
 static const nvn_sched_ops sched_ops = { sched_exec, sched_flush, sched_word, sched_note, sched_signaled, sched_finished, sched_settled };
@@ -11791,6 +11865,7 @@ static void present_rate(uint64_t total)
         nvn_sched_event_counts(ev);
         rl_log(RL_LOG_INFO, "nvn", "event commands per present: %.1f waits, %.1f signals that set, %.1f signals that add",
                (double)ev[0] / frames, (double)ev[1] / frames, (double)ev[2] / frames);
+        event_wait_report(frames);
     }
     rl_log(RL_LOG_INFO, "nvn",
            "per present: wall %.2f ms, thread cpu %.2f ms, replay %.2f ms in %.1f submits (%.1f batches), submit call %.2f ms, "
