@@ -85,7 +85,13 @@ enum rl_hud_flag {
     /** @brief A fade: with rl_hud_shape.fill, its pane spanning the canvas covers the whole picture, and on a narrower
      * screen its other panes are planned as the HUD's. */
     RL_HUD_IS_FILL = 4,
+    /** @brief Not the HUD's, but its panes in a placement group (rl_hud_class.place) are placed with the HUD's: its
+     * trees are noted, never moved by shape. */
+    RL_HUD_IS_PLACED = 8,
 };
+
+/** @brief Placement groups at most (rl_hud_class.place, rl_hud_set_place). */
+#define RL_HUD_PLACES 8
 
 /** @brief What a pane is, by its layout and its name (rl_hud_game.classify). */
 typedef struct rl_hud_class {
@@ -95,6 +101,9 @@ typedef struct rl_hud_class {
     uint8_t rule;
     /** @brief enum rl_hud_flag of its own layout. */
     uint8_t flags;
+    /** @brief The placement group it heads, 1 to RL_HUD_PLACES (0: none): the player's place and size for the group
+     * (rl_hud_set_place) move and scale it, and its children with it. */
+    uint8_t place;
 } rl_hud_class;
 
 /** @brief The game half: what the planner asks of the game's 2D engine. Each runs on the thread of the call that needs it. */
@@ -136,6 +145,9 @@ typedef struct rl_hud_move {
     /** @brief The pane's drawn width and height times these (as rl_hud_size gives), for a pane the game half draws
      * without asking its size (a capture of the picture: scale the transform's across axis instead). */
     float wide, tall;
+    /** @brief A placement group's head (rl_hud_set_place), after dx and dy: scale the whole transform (matrix and
+     * translation) by place_scale, then add place_x and place_y to the translation; 1, 0 and 0 otherwise. */
+    float place_scale, place_x, place_y;
 } rl_hud_move;
 
 /** @brief A pane as the game just placed it: its final translation, size and anchor (rl_hud_placed). */
@@ -162,6 +174,20 @@ RL_RUNTIME_API void rl_hud_setup(const rl_hud_game *g);
  * on (the shape differs from the design's), else 0.
  */
 RL_RUNTIME_API int rl_hud_set_shape(const rl_hud_shape *s);
+/**
+ * @brief The player's place and size for placement group `place` (1 to RL_HUD_PLACES): x and y move it by those shares
+ * of the picture's width and height (right and up positive; a share of 0.1 moves it a tenth of the width), scale sizes
+ * it about its middle. The group is kept on the picture where it fits. 0, 0 and 1: where the plan puts it. Cheap when
+ * nothing changed, so call it each frame; it works at any shape, the design shape too.
+ */
+RL_RUNTIME_API void rl_hud_set_place(int place, float x, float y, float scale);
+/**
+ * @brief The rectangle placement group `place` spans, x0 to x1 across and y0 to y1 up in design canvas units where the
+ * game puts it, for a group whose panes' sizes do not show its drawn extent (a map drawn into a capture). It moves out
+ * with the HUD's side it sits on: right or left, up or down, by the plan's side moves. x1 below x0: measured from the
+ * panes again (the default).
+ */
+RL_RUNTIME_API void rl_hud_set_place_box(int place, float x0, float x1, float y0, float y1);
 /**
  * @brief The factors for the canvas's projection, across and up, for every screen the game half does not keep
  * whole: the design canvas at the picture's height in the middle of a wider picture, smaller on a narrower one.
