@@ -85,6 +85,9 @@ typedef struct rl_mods {
  */
 RL_RUNTIME_API int rl_mods_choose(const rl_mods *m, bool *on);
 
+/** @brief Whether bundled mod index (its place in rl_mods.mods) is on now; false before rl_mods_choose. Lock-free. */
+RL_RUNTIME_API bool rl_mod_on(uint32_t index);
+
 /** @brief Called by rl_mods_each_data for each write of a mod that is on. */
 typedef void rl_mod_write_fn(void *user, uint64_t addr, const uint8_t *bytes, uint32_t size);
 

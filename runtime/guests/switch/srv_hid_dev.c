@@ -11,6 +11,7 @@
 #include <relift/pad.h>
 #include <relift/touchpad.h>
 
+#include <math.h>
 #include <pthread.h>
 #include <string.h>
 
@@ -337,7 +338,23 @@ static int16_t axis_value(float v)
 }
 
 /** The pad of a player as the bound inputs report it. */
-static rl_input_pad bound_pad(uint32_t player, const rl_input_snapshot *s, uint64_t *buttons)
+static float axis_float(int32_t v) { return (float)v / 32767.0f; }
+
+static int32_t axis_of_float(float f)
+{
+    if (!(f > -1.0f))
+        return -32767;
+    if (f >= 1.0f)
+        return 32767;
+    return (int32_t)lrintf(f * 32767.0f);
+}
+
+/**
+ * @brief Player's pad as the bindings and input script give it (raw, published for rl_pad_read when not NULL), then
+ * through the mods' pad filters (rl_pad_filter): what the guest gets. The stick direction buttons follow the filtered
+ * sticks.
+ */
+static rl_input_pad bound_pad_raw(uint32_t player, const rl_input_snapshot *s, uint64_t *buttons, rl_pad_state *raw)
 {
     rl_input_pad p;
     memset(&p, 0, sizeof p);
@@ -350,6 +367,27 @@ static rl_input_pad bound_pad(uint32_t player, const rl_input_snapshot *s, uint6
     p.ly = axis_value(rl_ports_eval(g_port_ref[player][PORT_LY], s));
     p.rx = axis_value(rl_ports_eval(g_port_ref[player][PORT_RX], s));
     p.ry = axis_value(rl_ports_eval(g_port_ref[player][PORT_RY], s));
+    rl_pad_state f = {
+        .connected = p.connected,
+        .buttons = (uint32_t)(b & RL_PAD_ALL),
+        .lx = axis_float(p.lx),
+        .ly = axis_float(p.ly),
+        .rx = axis_float(p.rx),
+        .ry = axis_float(p.ry),
+    };
+    if (raw)
+        *raw = f;
+    const rl_pad_state was = f;
+    rl_pad_filter(player, &f);
+    b = (b & ~(uint64_t)RL_PAD_ALL) | (f.buttons & RL_PAD_ALL);
+    if (f.lx != was.lx || f.ly != was.ly) {
+        p.lx = axis_of_float(f.lx);
+        p.ly = axis_of_float(f.ly);
+    }
+    if (f.rx != was.rx || f.ry != was.ry) {
+        p.rx = axis_of_float(f.rx);
+        p.ry = axis_of_float(f.ry);
+    }
     const int32_t th = 32767 / 2;
     if (p.lx < -th)
         b |= HID_BTN_STICK_L_LEFT;
@@ -369,6 +407,11 @@ static rl_input_pad bound_pad(uint32_t player, const rl_input_snapshot *s, uint6
         b |= HID_BTN_STICK_R_UP;
     *buttons = b;
     return p;
+}
+
+static rl_input_pad bound_pad(uint32_t player, const rl_input_snapshot *s, uint64_t *buttons)
+{
+    return bound_pad_raw(player, s, buttons, NULL);
 }
 
 uint64_t hid_core_pad_buttons(uint32_t player, const rl_input_snapshot *s)
@@ -453,7 +496,8 @@ static void pad_publish(uint32_t player, const hid_npad_state *st)
 static void npad_write_input(hid_npad_internal *n, uint32_t player, const rl_input_snapshot *s)
 {
     uint64_t buttons;
-    const rl_input_pad bp = bound_pad(player, s, &buttons);
+    rl_pad_state raw;
+    const rl_input_pad bp = bound_pad_raw(player, s, &buttons, &raw);
     const rl_input_pad *p = &bp;
     hid_npad_state st;
     memset(&st, 0, sizeof st);
@@ -462,7 +506,8 @@ static void npad_write_input(hid_npad_internal *n, uint32_t player, const rl_inp
     st.l.y = clamp_axis(p->ly);
     st.r.x = clamp_axis(p->rx);
     st.r.y = clamp_axis(p->ry);
-    pad_publish(player, &st);
+    raw.connected = true;
+    rl_pad_publish(player, &raw);
     st.attributes = HID_ATTR_CONNECTED;
     switch (n->style_set) {
     case HID_STYLE_HANDHELD:

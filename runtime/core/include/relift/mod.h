@@ -225,8 +225,34 @@ static inline uint64_t rl_mod_alloc_(rl_hook_result *r, uint64_t sp, uint64_t n)
     return r->sp;
 }
 
-/** @brief Player player's pad (0 is player 1) as the guest reads it now (relift/pad.h); not connected when none. */
+/**
+ * @brief Player player's pad (0 is player 1) as the player holds it now (relift/pad.h), before the mods' pad filters;
+ * not connected when none.
+ */
 #define rl_pad(player) rl_pad_read((uint32_t)(player))
+
+#include <relift/mods.h>
+
+/**
+ * @brief A pad filter of this mod (relift/pad.h): `RL_PAD_FILTER(name) { if (flying) pad->buttons &= ~RL_PAD_B; }`
+ * runs on each pad state the guest layer makes, while the mod is on, before the game sees it, so the mod takes a
+ * button or stick for itself (clear it, and for a stick set its two axes to 0) or presses one. Its parameters are
+ * player (0 is player 1) and pad (rl_pad_state *), which holds the bindings' and input script's state after the
+ * filters of mods declared earlier. It runs on the input thread, not in lifted code: guest memory, registers and
+ * rl_call are not there, and it must not block; share state with the mod's hooks through atomics.
+ */
+#define RL_PAD_FILTER(name)                                                                                            \
+    static void name(uint32_t player __attribute__((unused)), rl_pad_state *pad __attribute__((unused)));             \
+    static void RL_MOD_CAT(rl_pf_, name)(uint32_t player, rl_pad_state * pad, void *user)                              \
+    {                                                                                                                  \
+        (void)user;                                                                                                    \
+        name(player, pad);                                                                                             \
+    }                                                                                                                  \
+    __attribute__((constructor)) static void RL_MOD_CAT(rl_pfr_, name)(void)                                           \
+    {                                                                                                                  \
+        rl_pad_filter_add(RL_MOD_CAT(rl_pf_, name), NULL, RL_MOD_ID);                                                  \
+    }                                                                                                                  \
+    static void name(uint32_t player __attribute__((unused)), rl_pad_state *pad __attribute__((unused)))
 
 /** @brief The host pointer to guest address a. */
 #define rl_ptr(a) ((void *)(rl_hm + (uint64_t)(a)))

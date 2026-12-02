@@ -317,6 +317,46 @@ TEST(hid_publishes_the_pad_the_game_reads)
     rl_hid_stop();
 }
 
+static void take_b_and_left_stick(uint32_t player, rl_pad_state *pad, void *user)
+{
+    (void)user;
+    if (player != 0)
+        return;
+    pad->buttons &= ~(uint32_t)RL_PAD_B;
+    pad->buttons |= RL_PAD_X;
+    pad->lx = 0;
+    pad->ly = 0;
+}
+
+TEST(hid_pad_filters_change_what_the_game_reads_and_not_the_published_pad)
+{
+    env e;
+    CHECK(start(&e));
+    CHECK_EQ(cmd_aruid(&e, 103), 0);
+    rl_pad_filters_reset();
+    CHECK_EQ(rl_pad_filter_add(take_b_and_left_stick, NULL, -1), 0);
+    rl_input_snapshot s = blank();
+    s.pads[0].buttons = (1u << RL_BTN_SOUTH) | (1u << RL_BTN_EAST);
+    s.pads[0].lx = -32767;
+    s.pads[0].rx = 32767;
+    publish(&s);
+    rl_hid_update_now();
+    hid_npad_state st[17];
+    CHECK_EQ(GET_STATES(e.mem->npads[0].state.full_key, st, 17), 16);
+    CHECK_EQ(st[0].buttons, HID_BTN_A | HID_BTN_X | HID_BTN_STICK_R_RIGHT);
+    CHECK_EQ(st[0].l.x, 0);
+    CHECK_EQ(st[0].r.x, 32767);
+    rl_pad_state p = rl_pad_read(0);
+    CHECK_EQ(p.buttons, RL_PAD_A | RL_PAD_B);
+    CHECK_EQ(p.lx == -1.0f, 1);
+    rl_pad_filters_reset();
+    rl_hid_update_now();
+    CHECK_EQ(GET_STATES(e.mem->npads[0].state.full_key, st, 17), 16);
+    CHECK_EQ(st[0].buttons, HID_BTN_A | HID_BTN_B | HID_BTN_STICK_L_LEFT | HID_BTN_STICK_R_RIGHT);
+    CHECK_EQ(st[0].l.x, -32767);
+    rl_hid_stop();
+}
+
 TEST(hid_npad_button_map)
 {
     static const struct {

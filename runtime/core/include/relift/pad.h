@@ -1,7 +1,8 @@
 /**
  * @file pad.h
- * @brief The game pads as the guest reads them: the guest layer publishes each player's pad when it writes the state
- * the game reads (after key bindings and the input script), and anyone (a mod's hook) reads it, lock-free.
+ * @brief The game pads: the guest layer publishes each player's pad when it makes the state the game reads (after key
+ * bindings and the input script, before pad filters), and anyone (a mod's hook) reads it, lock-free. Pad filters
+ * (rl_pad_filter_add) change the state the guest gets, so a mod can keep a button from the game.
  *
  * The button names are a game pad's with four face buttons, two shoulders, two triggers, two sticks that click,
  * plus, minus and a d-pad. A guest whose pad has fewer controls publishes the ones it has under the nearest names
@@ -63,6 +64,32 @@ typedef struct rl_pad_state {
 RL_RUNTIME_API void rl_pad_publish(uint32_t player, const rl_pad_state *s);
 /** @brief The pad of player (0 is player 1) last published; all zero (not connected) before any or for no such player. Lock-free. */
 RL_RUNTIME_API rl_pad_state rl_pad_read(uint32_t player);
+
+/**
+ * @brief A pad filter: changes the state pad of player before the guest sees it, so a mod can take a button or a
+ * stick for itself (clear it) or press one. pad holds what the key bindings and the input script give, after the
+ * filters added before this one. It runs on the guest layer's input thread each time the guest layer makes a pad
+ * state, not on a guest thread: it must not block or touch guest memory, and shares state with hooks through atomics.
+ */
+typedef void rl_pad_filter_fn(uint32_t player, rl_pad_state *pad, void *user);
+
+/** @brief Most pad filters. */
+#define RL_PAD_FILTERS_MAX 32u
+
+/**
+ * @brief Adds a pad filter. With mod 0 or more, the filter runs only while the bundled mod of that index is on
+ * (rl_mod_on); with -1 always. Returns 0, or -1 when RL_PAD_FILTERS_MAX are added.
+ */
+RL_RUNTIME_API int rl_pad_filter_add(rl_pad_filter_fn *fn, void *user, int32_t mod);
+
+/**
+ * @brief Runs the pad filters that are on, in the order they were added, on s, the state the guest layer is about to
+ * give the guest for player. rl_pad_publish keeps the state before the filters: rl_pad_read is what the player holds.
+ */
+RL_RUNTIME_API void rl_pad_filter(uint32_t player, rl_pad_state *s);
+
+/** @brief Removes every pad filter (tests). */
+RL_RUNTIME_API void rl_pad_filters_reset(void);
 
 #ifdef __cplusplus
 }
