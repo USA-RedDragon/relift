@@ -81,8 +81,18 @@ const SWITCH_RIGHT: &[Row] = &[
         "Right stick press",
         "gamepad:right_stick,key:right_shift",
     ),
-    ("rstick_x", X, "Right stick horizontal", "gamepad:right_x"),
-    ("rstick_y", X, "Right stick vertical", "gamepad:right_y"),
+    (
+        "rstick_x",
+        X,
+        "Right stick horizontal",
+        "gamepad:right_x,mouse:look_x",
+    ),
+    (
+        "rstick_y",
+        X,
+        "Right stick vertical",
+        "gamepad:right_y,mouse:look_y",
+    ),
 ];
 
 fn controls(groups: &[&[Row]], keyboard: bool) -> Vec<Control> {
@@ -92,7 +102,7 @@ fn controls(groups: &[&[Row]], keyboard: bool) -> Vec<Control> {
         .map(|(id, kind, label, default)| {
             let default = default
                 .split(',')
-                .filter(|b| keyboard || !b.starts_with("key:"))
+                .filter(|b| keyboard || !(b.starts_with("key:") || b.starts_with("mouse:")))
                 .collect::<Vec<_>>()
                 .join(",");
             Control::new(id, *kind).labeled(label).bound(&default)

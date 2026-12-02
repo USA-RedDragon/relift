@@ -61,6 +61,22 @@ fn only_switch_player_one_binds_the_keyboard() {
 }
 
 #[test]
+fn only_switch_player_one_binds_the_mouse_to_the_right_stick() {
+    let s = native_ports("switch").unwrap();
+    let b = Bindings::defaults(&s);
+    let list = |port: &str, control: &str| -> Vec<String> {
+        b.get(port, control)
+            .unwrap()
+            .iter()
+            .map(|i| i.to_string())
+            .collect()
+    };
+    assert_eq!(list("p1", "rstick_x"), ["gamepad:right_x", "mouse:look_x"]);
+    assert_eq!(list("p1", "rstick_y"), ["gamepad:right_y", "mouse:look_y"]);
+    assert_eq!(list("p2", "rstick_x"), ["gamepad:right_x"]);
+}
+
+#[test]
 fn joy_con_layouts_are_subsets() {
     let pair = switch_player(1, SwitchLayout::JoyConPair);
     let left = switch_player(1, SwitchLayout::JoyConLeft);

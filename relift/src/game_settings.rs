@@ -630,6 +630,79 @@ pub fn touch_pad_settings() -> Vec<Setting> {
     ]
 }
 
+/// The settings of the mouse and the button prompts (`runtime/core/mouse.c`
+/// and `runtime/core/input.c`).
+#[must_use]
+pub fn input_settings() -> Vec<Setting> {
+    let s = |key: &str, label: &str, description: &str, default: Value, kind| Setting {
+        key: key.into(),
+        label: label.into(),
+        description: description.into(),
+        apply: Apply::Live,
+        default,
+        kind,
+    };
+    let choices = |names: &[&str]| SettingKind::Enum {
+        choices: names.iter().map(|n| (*n).to_string()).collect(),
+    };
+    vec![
+        s(
+            "input.mouse.mode",
+            "Mouse",
+            "What the mouse does: off leaves it out, stick turns its motion into the look deflection that mouse:look_x and mouse:look_y bindings read, delta hands its motion to a program that turns a camera itself",
+            Value::String("off".into()),
+            choices(&["off", "stick", "delta"]),
+        ),
+        s(
+            "input.mouse.sensitivity",
+            "Mouse sensitivity",
+            "How far the mouse's motion turns the camera, 1 being the default",
+            Value::from(1.0),
+            SettingKind::Float {
+                min: 0.1,
+                max: 5.0,
+                step: 0.1,
+            },
+        ),
+        s(
+            "input.mouse.invert_x",
+            "Flip mouse left and right",
+            "Moving the mouse right turns left",
+            Value::Bool(false),
+            SettingKind::Bool,
+        ),
+        s(
+            "input.mouse.invert_y",
+            "Flip mouse up and down",
+            "Moving the mouse up looks down",
+            Value::Bool(false),
+            SettingKind::Bool,
+        ),
+        s(
+            "input.mouse.capture",
+            "Capture the mouse",
+            "A click in the window hides and holds the mouse while something reads its motion; Escape lets it go",
+            Value::Bool(true),
+            SettingKind::Bool,
+        ),
+        s(
+            "input.prompts",
+            "Button prompts",
+            "Which controller's buttons a game's prompts show: auto follows the gamepad in use (the keyboard's with none)",
+            Value::String("auto".into()),
+            choices(&[
+                "auto",
+                "keyboard",
+                "xbox",
+                "playstation4",
+                "playstation5",
+                "switch",
+                "steam",
+            ]),
+        ),
+    ]
+}
+
 /// The runtime settings that only the Switch and Switch 2 have: the console
 /// mode. No other guest has a docked mode, so [`section`] leaves it out and
 /// [`switch_section`] keeps it.
@@ -643,6 +716,7 @@ pub fn switch_section(game: Vec<Setting>) -> relift_info::Settings {
         runtime: runtime_settings()
             .into_iter()
             .chain(touch_pad_settings())
+            .chain(input_settings())
             .collect(),
         game,
     }
@@ -1321,6 +1395,30 @@ default = "gamepad:south,key:z"
             assert!(c.contains(&format!(".label = \"{label}\"")), "{}", s.key);
             assert!(
                 c.contains(&format!(".description = \"{}\"", s.description)),
+                "{}",
+                s.key
+            );
+        }
+    }
+
+    #[test]
+    fn input_settings_match_the_runtime_declarations() {
+        let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime/core");
+        let c = std::fs::read_to_string(rt.join("mouse.c")).unwrap()
+            + &std::fs::read_to_string(rt.join("input.c")).unwrap();
+        let declared: Vec<String> = c
+            .split(".key = \"")
+            .skip(1)
+            .map(|r| r.split('"').next().unwrap().to_string())
+            .collect();
+        let listed = input_settings();
+        assert_eq!(
+            declared,
+            listed.iter().map(|s| s.key.clone()).collect::<Vec<_>>()
+        );
+        for s in &listed {
+            assert!(
+                c.contains(&format!(".label = \"{}\"", s.label)),
                 "{}",
                 s.key
             );

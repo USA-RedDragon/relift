@@ -17,6 +17,7 @@
  */
 #include <relift/appinfo.h>
 #include <relift/input.h>
+#include <relift/mouse.h>
 #include <relift/post.h>
 #include <relift/settings.h>
 #include <relift/textentry.h>
@@ -664,6 +665,18 @@ static uint32_t pad_count(void)
     return n;
 }
 
+/** @brief The window that holds the mouse (relative mode), and the motion since the last publish. */
+static sdl_win *g_grab;
+static float g_motion_x, g_motion_y, g_carry_x, g_carry_y;
+
+static void mouse_release(void)
+{
+    if (g_grab)
+        SDL_SetWindowRelativeMouseMode(g_grab->w, false);
+    g_grab = NULL;
+    rl_mouse_set_captured(false);
+}
+
 static void window_event(const SDL_Event *e)
 {
     sdl_win *w = find(e->window.windowID);
@@ -677,6 +690,8 @@ static void window_event(const SDL_Event *e)
         rl_window_emit(&w->head, RL_WINDOW_FOCUS_GAINED);
         break;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
+        if (g_grab == w)
+            mouse_release();
         rl_window_emit(&w->head, RL_WINDOW_FOCUS_LOST);
         break;
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
@@ -731,8 +746,45 @@ static void finger_event(const SDL_Event *e)
     rl_touchpad_finger((uint64_t)e->tfinger.fingerID, phase, x, y);
 }
 
+static void mouse_event(const SDL_Event *e)
+{
+#ifndef RL_MOBILE
+    if (e->type == SDL_EVENT_MOUSE_MOTION) {
+        if (e->motion.which == SDL_TOUCH_MOUSEID)
+            return;
+        g_motion_x += e->motion.xrel;
+        g_motion_y += e->motion.yrel;
+        if (!g_grab)
+            return;
+        float fx = e->motion.xrel + g_carry_x, fy = e->motion.yrel + g_carry_y;
+        int32_t ix = (int32_t)SDL_roundf(fx), iy = (int32_t)SDL_roundf(fy);
+        g_carry_x = fx - (float)ix;
+        g_carry_y = fy - (float)iy;
+        rl_mouse_motion(ix, iy);
+    } else if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && !g_grab && e->button.which != SDL_TOUCH_MOUSEID &&
+               rl_mouse_wanted()) {
+        sdl_win *w = find(e->button.windowID);
+        if (w && SDL_SetWindowRelativeMouseMode(w->w, true)) {
+            g_grab = w;
+            g_carry_x = g_carry_y = 0;
+            rl_mouse_set_captured(true);
+        }
+    }
+#else
+    (void)e;
+#endif
+}
+
 static void key_event(const SDL_Event *e)
 {
+    if (g_grab && e->key.down && !e->key.repeat) {
+        if (e->key.scancode == SDL_SCANCODE_ESCAPE) {
+            mouse_release();
+            return;
+        }
+        if (e->key.scancode == SDL_SCANCODE_MINUS || e->key.scancode == SDL_SCANCODE_EQUALS)
+            rl_mouse_sensitivity_step(e->key.scancode == SDL_SCANCODE_EQUALS ? 1 : -1);
+    }
     if (e->key.scancode == SDL_SCANCODE_AC_BACK) {
         if (e->key.down && !e->key.repeat) {
             if (rl_touchpad_current())
@@ -785,6 +837,27 @@ static int16_t axis(SDL_Gamepad *g, SDL_GamepadAxis a, bool flip)
     return (int16_t)(v < -32767 ? -32767 : v > 32767 ? 32767 : v);
 }
 
+static uint8_t pad_family(SDL_Gamepad *g)
+{
+    const char *name = SDL_GetGamepadName(g);
+    if (name && (SDL_strcasestr(name, "steam deck") || SDL_strcasestr(name, "steam controller")))
+        return RL_FAMILY_STEAM;
+    switch (SDL_GetGamepadType(g)) {
+    case SDL_GAMEPAD_TYPE_PS3:
+    case SDL_GAMEPAD_TYPE_PS4:
+        return RL_FAMILY_PLAYSTATION4;
+    case SDL_GAMEPAD_TYPE_PS5:
+        return RL_FAMILY_PLAYSTATION5;
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+        return RL_FAMILY_SWITCH;
+    default:
+        return RL_FAMILY_XBOX;
+    }
+}
+
 static void publish(void)
 {
     rl_input_snapshot s;
@@ -796,6 +869,7 @@ static void publish(void)
             continue;
         rl_input_pad *p = &s.pads[n++];
         p->connected = true;
+        p->family = pad_family(g);
         for (size_t b = 0; b < sizeof g_buttons / sizeof g_buttons[0]; b++)
             if (SDL_GetGamepadButton(g, g_buttons[b].sdl))
                 p->buttons |= 1u << g_buttons[b].rl;
@@ -828,6 +902,12 @@ static void publish(void)
     s.pointer.y = (int32_t)y;
     s.pointer.buttons = ((mb & SDL_BUTTON_LMASK) ? 1u << RL_PTR_LEFT : 0) | ((mb & SDL_BUTTON_RMASK) ? 1u << RL_PTR_RIGHT : 0) |
                         ((mb & SDL_BUTTON_MMASK) ? 1u << RL_PTR_MIDDLE : 0);
+    if (g_grab && rl_mouse_mode() == RL_MOUSE_MODE_OFF)
+        mouse_release();
+    s.pointer.dx = (int32_t)SDL_roundf(g_motion_x);
+    s.pointer.dy = (int32_t)SDL_roundf(g_motion_y);
+    g_motion_x = g_motion_y = 0;
+    rl_mouse_look((int64_t)rl_clock_ns(), &s.pointer.look_x, &s.pointer.look_y);
     s.touch_count = rl_touchpad_game_touches(s.touches, RL_INPUT_TOUCHES);
     if (rl_text_entry_active()) {
         rl_input_snapshot quiet;
@@ -886,6 +966,8 @@ static void handle(const SDL_Event *e)
         pad_event(e);
     else if (e->type == SDL_EVENT_KEY_DOWN || e->type == SDL_EVENT_KEY_UP)
         key_event(e);
+    else if (e->type == SDL_EVENT_MOUSE_MOTION || e->type == SDL_EVENT_MOUSE_BUTTON_DOWN)
+        mouse_event(e);
     else if (e->type == SDL_EVENT_FINGER_DOWN || e->type == SDL_EVENT_FINGER_MOTION ||
              e->type == SDL_EVENT_FINGER_UP || e->type == SDL_EVENT_FINGER_CANCELED)
         finger_event(e);
@@ -907,6 +989,8 @@ static Sint32 wait_ms(void)
     if (SDL_HasJoystick())
         return 1;
 #endif
+    if (rl_mouse_captured())
+        return 10;
     return 100;
 }
 
@@ -919,8 +1003,9 @@ static void sdl_run(bool (*done)(void *user), void *user)
             handle(&e);
             while (SDL_PollEvent(&e))
                 handle(&e);
-            publish();
         }
+        if (got || rl_mouse_captured())
+            publish();
         wu_draw();
         wu_shots();
         if (rl_text_entry_active() && (g_te.dirty || rl_clock_ns() - __atomic_load_n(&g_te.drawn_ns, __ATOMIC_RELAXED) >=

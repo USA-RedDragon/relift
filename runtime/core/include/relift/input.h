@@ -51,6 +51,28 @@ enum rl_input_pointer_button {
     RL_PTR_FORWARD = 4
 };
 
+/**
+ * @brief Which family of button faces a gamepad has, so a program can show
+ * the prompts that match what the player holds. Values of rl_input_pad.family
+ * and of rl_input_family.
+ */
+enum rl_input_family {
+    /** @brief No gamepad: the keyboard and mouse. */
+    RL_FAMILY_KEYBOARD = 0,
+    /** @brief Xbox layout (also any unrecognised standard gamepad). */
+    RL_FAMILY_XBOX = 1,
+    /** @brief PlayStation 3 and 4 (cross, circle, square, triangle; Share and Options). */
+    RL_FAMILY_PLAYSTATION4 = 2,
+    /** @brief PlayStation 5 (Create and Options). */
+    RL_FAMILY_PLAYSTATION5 = 3,
+    /** @brief Nintendo Switch and its Joy-Con (A east, B south). */
+    RL_FAMILY_SWITCH = 4,
+    /** @brief Steam Deck and Steam Controller. */
+    RL_FAMILY_STEAM = 5,
+    /** @brief Number of families. */
+    RL_FAMILY_COUNT
+};
+
 /** @brief State of one gamepad. Sticks run from -32767 to 32767, up and right positive. */
 typedef struct rl_input_pad {
     /** @brief True while the pad is connected. */
@@ -61,6 +83,8 @@ typedef struct rl_input_pad {
     int16_t lx, ly;
     /** @brief Right stick. */
     int16_t rx, ry;
+    /** @brief enum rl_input_family of the pad; 0 for a stand-in pad (no real gamepad behind it) or a host that does not know. */
+    uint8_t family;
 } rl_input_pad;
 
 /** @brief One touch point: x and y run from 0 to 65535 across the view. */
@@ -81,6 +105,8 @@ typedef struct rl_input_pointer {
     int32_t wheel;
     /** @brief Bit mask of enum rl_input_pointer_button. */
     uint32_t buttons;
+    /** @brief The look deflection (mouse.h), -1 to 1, right and up positive; what `mouse:look_x` and `mouse:look_y` read. */
+    float look_x, look_y;
 } rl_input_pointer;
 
 /** @brief Everything the host reports at one moment. */
@@ -114,6 +140,22 @@ RL_RUNTIME_API void rl_input_publish(const rl_input_snapshot *s);
  * on-screen controller's controls come from the touch pad (touchpad.h).
  */
 RL_RUNTIME_API void rl_input_sample(rl_input_snapshot *out);
+
+/** @brief The names of the families, in enum rl_input_family order: "keyboard", "xbox", "playstation4", ... */
+RL_RUNTIME_API const char *rl_input_family_name(unsigned family);
+/**
+ * @brief The family of button faces to show now: the setting
+ * `input.prompts` when it names one, else the family of the first connected
+ * gamepad that has a family, else the keyboard's. A host reports an unrecognised standard gamepad as Xbox.
+ */
+RL_RUNTIME_API unsigned rl_input_family(void);
+/**
+ * @brief A number that grows each time rl_input_family changes its answer
+ * (counted when it is asked), so a program redraws its prompts only then.
+ */
+RL_RUNTIME_API uint32_t rl_input_family_serial(void);
+/** @brief Declares the `input.prompts` setting. Safe to call again. */
+RL_RUNTIME_API void rl_input_declare(void);
 
 /** @brief Kinds of host input event counted by rl_input_host_event. */
 enum rl_input_host_kind {

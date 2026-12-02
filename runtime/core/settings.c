@@ -4,6 +4,8 @@
  * values, the JSON file reader, the command-line flags, the schema writer
  * and the per-user folder.
  */
+#include <relift/input.h>
+#include <relift/mouse.h>
 #include <relift/override.h>
 #include <relift/settings.h>
 #include <relift/ports.h>
@@ -1336,6 +1338,8 @@ int rl_settings_args(int argc, char *const *argv)
 void rl_settings_declare_runtime(void)
 {
     rl_settings_declare(g_runtime_defs, sizeof g_runtime_defs / sizeof g_runtime_defs[0]);
+    rl_mouse_declare();
+    rl_input_declare();
 }
 
 void rl_settings_reset(void)

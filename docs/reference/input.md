@@ -95,7 +95,8 @@ pad 1 with no buttons, and the keys drive it through these bindings:
 | Plus | `enter` | Minus | `backspace` |
 | Left stick press | `left_shift` | Right stick press | `right_shift` |
 
-The right stick has no key. Rebind keys with `bind.p1.<control>`, such as
+The right stick has no key; player 1's right stick also reads the mouse's look
+(`mouse:look_x`, `mouse:look_y`, see Mouse). Rebind keys with `bind.p1.<control>`, such as
 `bind.p1.a=gamepad:east,key:f`, or give `p2` and up their own keys. A pad and the keyboard work together: a control follows whichever
 input is held hardest.
 
@@ -124,7 +125,7 @@ add controls. Extra ports and controls are marked in the self-description
 ## Bindings
 
 A binding is a comma separated list of host inputs: `gamepad:south`,
-`gamepad2:left_x-`, `key:z`, `mouse:left`. Names come from
+`gamepad2:left_x-`, `key:z`, `mouse:left`, `mouse:look_x`. Names come from
 `runtime/core/include/relift/input_names.h`. A bare `gamepad` is the pad of
 the control's port (`pN` reads pad N, any other port reads pad 1; `gamepadN`
 names a pad). A `+` or `-` suffix keeps one half of a range.
@@ -207,6 +208,56 @@ setting changes back into the settings file a launcher passed with
 `--relift-settings`, or the per-user `settings.json`, keeping the other
 entries.
 
+## Mouse
+
+By default the mouse only clicks (`mouse:left` and the other buttons bind like
+keys). `input.mouse.mode` lets it turn a camera:
+
+| Setting | Values | Default |
+| --- | --- | --- |
+| `input.mouse.mode` | `off` (no mouse look), `stick` (the mouse feeds the look inputs below), `delta` (a program reads the motion itself, see Reading input) | `off` |
+| `input.mouse.sensitivity` | 0.1 to 5.0 in steps of 0.1 | 1.0 |
+| `input.mouse.invert_x` | `true`, `false`: moving right turns left | `false` |
+| `input.mouse.invert_y` | `true`, `false`: moving up looks down | `false` |
+| `input.mouse.capture` | `true`, `false`: a click holds the mouse, see below | `true` |
+
+The look inputs are `mouse:look_x` (right positive) and `mouse:look_y` (up
+positive), each -1 to 1 like a stick axis, so `bind.p1.rstick_x =
+"gamepad:right_x,mouse:look_x"` makes the mouse the right stick. Player 1's
+right stick on Switch has these bindings by default; `off` keeps them at rest.
+In `stick` mode every count of motion adds to a held deflection, `sensitivity`
+times 0.03 a count, so at 1 a steady 100 to 700 counts a second reads 0.2 to
+about 0.9 and about 1000 reads full. A small motion is lifted to 0.2 so it
+clears a game's dead zone. The deflection decays on a fixed 10 ms tick, by
+at least 20% and by up to 30% of its square, so the camera settles in about
+0.1 s after the mouse stops, whatever the mouse's report rate and the game's
+frame rate.
+
+While a binding reads the look (in `stick` mode) or a program has asked for the
+motion in the last second (in `delta` mode), a click in the window hides the
+cursor and holds the mouse (relative mode on SDL hosts; desktop windows only).
+Escape lets it go and is not passed on; so does leaving the window. While it
+is held, <kbd>-</kbd> and <kbd>=</kbd> lower and raise `input.mouse.sensitivity`
+by about a quarter a press and save it. The mouse's buttons still work when it
+is not held. With `input.mouse.capture` off the mouse is never held, so the
+look stays at rest.
+
+## Button prompts
+
+`relift_input_family()` tells a program which controller's buttons to draw:
+the gamepad in use, as its host reports it (Xbox, PlayStation 4 (also 3),
+PlayStation 5, Switch (Pro Controller and Joy-Con), Steam (Steam Deck and
+Steam Controller); an unrecognised standard gamepad is Xbox), and the
+keyboard when no gamepad is connected. `input.prompts` forces one:
+
+| Setting | Values | Default |
+| --- | --- | --- |
+| `input.prompts` | `auto`, `keyboard`, `xbox`, `playstation4`, `playstation5`, `switch`, `steam` | `auto` |
+
+`relift_input_family_serial()` changes whenever the answer does, so a program
+redraws its prompts only then. The runtime draws no prompts itself: the
+program says which glyph a button gets.
+
 ## Reading input
 
 Overrides include `relift/override.h` and call `relift_input(port, control)`,
@@ -214,6 +265,13 @@ which returns a float (button 0 or 1, trigger 0 to 1, axis -1 to 1). For a
 control read every frame, keep the result of `rl_ports_find` and call
 `rl_ports_read`. The Switch hid service reads the native ports, so a
 rebinding changes what the guest sees.
+
+With `input.mouse.mode = delta`, `relift_mouse_delta(&x, &y)` returns the
+mouse's motion since the previous call, x right and y up, in counts times
+`input.mouse.sensitivity` with the inversion settings applied, and false (with
+zeroes) while no window holds the mouse. Calling it is what makes a click
+capture the mouse. `relift_input_family()` and `relift_input_family_serial()`
+are described under Button prompts.
 
 ## Input script
 
