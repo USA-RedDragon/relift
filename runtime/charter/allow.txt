@@ -14,3 +14,5 @@ core/include/relift/override.h  switch-console  the family numbers of relift_inp
 core/input.c  switch-console  the player's words for the Nintendo gamepad family's button prompts (input.prompts' choice labels), a peripheral, not the console
 core/menu.c  switch-console  the verb of the approved pause sheet's console mode row ("Switch to TV mode"), not the console
 core/tests/test_menu.c  switch-console  the approved mockups' sample platform line ("Nintendo Switch, version 1.2.0") and the pause sheet's "Switch to TV mode" row the tests look for
+core/cpucheck.c  a64-isa  the start check reads the host CPU's extensions on arm64 hosts (getauxval, sysctl) and names the host architecture in its message: the host CPU, not a guest CPU
+core/tests/test_cpucheck.c  a64-isa  the start check's tests pick a baseline and a hidden extension of the host CPU on arm64 hosts: the host CPU, not a guest CPU
