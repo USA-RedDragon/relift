@@ -32,7 +32,8 @@ use serde_json::Value;
 use crate::import::BoxError;
 
 /// The reads an override can make, with the setting type each needs.
-const READS: [(&str, &str); 7] = [
+const READS: [(&str, &str); 8] = [
+    ("relift_setting_is", "enum"),
     ("relift_setting_bool", "bool"),
     ("relift_setting_int", "int"),
     ("relift_setting_float", "float"),
@@ -1078,6 +1079,30 @@ pub struct Read {
     pub func: String,
     /// The key literal, or `None` when the argument is not a string literal.
     pub key: Option<String>,
+    /// The choice literal of `relift_setting_is(key, choice)`, or `None`.
+    pub choice: Option<String>,
+}
+
+/// The plain string literal (no escapes) at `j` of `source` and the index
+/// of the first non-blank after it.
+fn literal(source: &str, j: usize) -> Option<(String, usize)> {
+    let b = source.as_bytes();
+    if b.get(j) != Some(&b'"') {
+        return None;
+    }
+    let k = j + 1;
+    let mut e = k;
+    while e < b.len() && b[e] != b'"' && b[e] != b'\\' && b[e] != b'\n' {
+        e += 1;
+    }
+    if b.get(e) != Some(&b'"') {
+        return None;
+    }
+    let mut after = e + 1;
+    while after < b.len() && b[after].is_ascii_whitespace() {
+        after += 1;
+    }
+    Some((source[k..e].to_string(), after))
 }
 
 /// Every `relift_setting_*` call in `source`, skipping comments.
@@ -1132,26 +1157,31 @@ pub fn reads_in(source: &str) -> Vec<Read> {
                 while j < b.len() && b[j].is_ascii_whitespace() {
                     j += 1;
                 }
-                let key = if b.get(j) == Some(&b'"') {
-                    let k = j + 1;
-                    let mut e = k;
-                    while e < b.len() && b[e] != b'"' && b[e] != b'\\' && b[e] != b'\n' {
-                        e += 1;
-                    }
-                    let mut after = e + 1;
-                    while after < b.len() && b[after].is_ascii_whitespace() {
-                        after += 1;
-                    }
-                    let plain =
-                        b.get(e) == Some(&b'"') && matches!(b.get(after), Some(b',' | b')'));
-                    plain.then(|| source[k..e].to_string())
-                } else {
-                    None
-                };
+                let first = literal(source, j);
+                let key = first
+                    .as_ref()
+                    .filter(|(_, a)| matches!(b.get(*a), Some(b',' | b')')))
+                    .map(|(k, _)| k.clone());
+                let choice = (word == "relift_setting_is")
+                    .then(|| {
+                        let (_, a) = first.as_ref()?;
+                        if b.get(*a) != Some(&b',') {
+                            return None;
+                        }
+                        let mut c = a + 1;
+                        while c < b.len() && b[c].is_ascii_whitespace() {
+                            c += 1;
+                        }
+                        literal(source, c)
+                            .filter(|(_, a)| b.get(*a) == Some(&b')'))
+                            .map(|(s, _)| s)
+                    })
+                    .flatten();
                 out.push(Read {
                     line,
                     func: word.to_string(),
                     key,
+                    choice,
                 });
             }
             _ => i += 1,
@@ -1164,6 +1194,19 @@ pub fn reads_in(source: &str) -> Vec<Read> {
 /// per problem, each starting `file:line`.
 #[must_use]
 pub fn check_source(file: &str, source: &str, settings: &[Setting]) -> Vec<String> {
+    check_source_with(file, source, settings, &[])
+}
+
+/// As [`check_source`], for a source that may also read relift's own
+/// settings `relift` (a bundled mod's: `video.frame_cap`,
+/// `input.mouse.mode`), each by its key and type.
+#[must_use]
+pub fn check_source_with(
+    file: &str,
+    source: &str,
+    settings: &[Setting],
+    relift: &[Setting],
+) -> Vec<String> {
     let mut errors = Vec::new();
     for r in reads_in(source) {
         let Some(key) = &r.key else {
@@ -1177,25 +1220,52 @@ pub fn check_source(file: &str, source: &str, settings: &[Setting]) -> Vec<Strin
             .iter()
             .find(|(n, _)| *n == r.func)
             .map_or("", |(_, t)| *t);
-        match settings.iter().find(|s| &s.key == key) {
+        let (found, by) = match settings.iter().find(|s| &s.key == key) {
+            Some(s) => (Some(s), "relift.toml declares"),
+            None => (relift.iter().find(|s| &s.key == key), "relift declares"),
+        };
+        match found {
             None => {
                 let near = settings
                     .iter()
+                    .chain(relift)
                     .map(|s| s.key.as_str())
                     .min_by_key(|k| distance(k, key))
                     .filter(|k| distance(k, key) <= 2);
                 let hint = near.map_or(String::new(), |k| format!("; did you mean {k:?}?"));
+                let whose = if relift.is_empty() {
+                    "relift.toml does not declare"
+                } else {
+                    "neither relift.toml nor relift declares"
+                };
                 errors.push(format!(
-                    "{file}:{}: {} reads {key:?}, which relift.toml does not declare{hint}",
+                    "{file}:{}: {} reads {key:?}, which {whose}{hint}",
                     r.line, r.func
                 ));
             }
             Some(s) if type_name(&s.kind) != want => errors.push(format!(
-                "{file}:{}: {} reads {key:?}, which relift.toml declares as {}",
+                "{file}:{}: {} reads {key:?}, which {by} as {}",
                 r.line,
                 r.func,
                 type_name(&s.kind)
             )),
+            Some(s) if r.func == "relift_setting_is" => {
+                let SettingKind::Enum { choices } = &s.kind else {
+                    continue;
+                };
+                match &r.choice {
+                    None => errors.push(format!(
+                        "{file}:{}: relift_setting_is needs a string literal choice, so the build can check it",
+                        r.line
+                    )),
+                    Some(c) if !choices.contains(c) => errors.push(format!(
+                        "{file}:{}: relift_setting_is: {c:?} is not a choice of {key:?} ({})",
+                        r.line,
+                        choices.join(", ")
+                    )),
+                    Some(_) => {}
+                }
+            }
             Some(_) => {}
         }
     }
@@ -1555,6 +1625,54 @@ default = "gamepad:south,key:z"
         assert!(e[0].contains("string literal"));
         let e = check_source("a.c", "x = relift_setting_bool(\"zzzzzzzz\");", &s);
         assert!(!e[0].contains("did you mean"));
+    }
+
+    #[test]
+    fn a_mod_reads_relifts_settings_by_key_type_and_choice() {
+        let game = parse(GOOD).unwrap();
+        let relift = switch_section(Vec::new()).runtime;
+        let ok = "relift_setting_int(\"video.frame_cap\"); relift_setting_is(\"input.mouse.mode\", \"stick\"); relift_setting_is(\"mode\", \"high\");";
+        assert!(check_source_with("a.c", ok, &game, &relift).is_empty());
+        let e = check_source("a.c", "relift_setting_int(\"video.frame_cap\");", &game);
+        assert!(e[0].contains("which relift.toml does not declare"), "{e:?}");
+        let e = check_source_with(
+            "a.c",
+            "relift_setting_bool(\"video.frame_cap\");",
+            &game,
+            &relift,
+        );
+        assert!(e[0].ends_with("which relift declares as int"), "{e:?}");
+        let e = check_source_with(
+            "a.c",
+            "relift_setting_int(\"video.frame_cp\");",
+            &game,
+            &relift,
+        );
+        assert!(
+            e[0].contains(
+                "neither relift.toml nor relift declares; did you mean \"video.frame_cap\"?"
+            ),
+            "{e:?}"
+        );
+        let e = check_source_with(
+            "a.c",
+            "relift_setting_is(\"mode\", \"max\");",
+            &game,
+            &relift,
+        );
+        assert!(
+            e[0].contains("\"max\" is not a choice of \"mode\" (off, low, high)"),
+            "{e:?}"
+        );
+        let e = check_source_with("a.c", "relift_setting_is(\"mode\", name);", &game, &relift);
+        assert!(e[0].contains("needs a string literal choice"), "{e:?}");
+        let e = check_source_with(
+            "a.c",
+            "relift_setting_is(\"scale\", \"x\");",
+            &game,
+            &relift,
+        );
+        assert!(e[0].contains("declares as int"), "{e:?}");
     }
 
     #[test]

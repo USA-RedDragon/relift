@@ -260,7 +260,7 @@ fn bundled_hooks_bind_registers_and_are_switched_at_start() {
     );
     bad(
         "#include <relift/mod.h>\nRL_HOOK(main, 0x30) {\n    if (relift_setting_float(\"len_scal\") > 0) X[1] = 1;\n}\n",
-        "mods.bundled bad: mods/bad.c:3: relift_setting_float reads \"len_scal\", which relift.toml does not declare; did you mean \"len_scale\"?",
+        "mods.bundled bad: mods/bad.c:3: relift_setting_float reads \"len_scal\", which neither relift.toml nor relift declares; did you mean \"len_scale\"?",
     );
     put(
         &p.dir.join("mods/bad.c"),

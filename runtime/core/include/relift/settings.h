@@ -172,6 +172,8 @@ RL_RUNTIME_API int64_t rl_setting_int(const char *key);
 RL_RUNTIME_API double rl_setting_float(const char *key);
 /** @brief The index into choices of an enum; 0 when the key is not a declared enum. */
 RL_RUNTIME_API uint32_t rl_setting_enum(const char *key);
+/** @brief The index of the choice named name of the enum key; -1 when key is not a declared enum or has no such choice. */
+RL_RUNTIME_API int64_t rl_setting_choice(const char *key, const char *name);
 /**
  * @brief The text of a string; "" when the key is not a declared string. The
  * pointer stays valid until the key is set again.

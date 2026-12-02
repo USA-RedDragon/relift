@@ -32,6 +32,8 @@ RL_RUNTIME_API int64_t relift_setting_int(const char *key);
 RL_RUNTIME_API double relift_setting_float(const char *key);
 /** @brief The index into the declared choices of an enum setting. */
 RL_RUNTIME_API uint32_t relift_setting_enum(const char *key);
+/** @brief Whether the enum setting key is now its choice named choice: `relift_setting_is("input.mouse.mode", "stick")`. */
+RL_RUNTIME_API bool relift_setting_is(const char *key, const char *choice);
 /** @brief The text of a string setting; valid for the run. */
 RL_RUNTIME_API const char *relift_setting_str(const char *key);
 /** @brief The host inputs of a key-binding setting, as list text such as "gamepad:south,key:z". */

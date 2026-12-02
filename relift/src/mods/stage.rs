@@ -397,18 +397,24 @@ impl Stage {
     }
 
     /// Checks the settings reads of the bundled mods' sources against the
-    /// game's settings, as an override's are checked.
+    /// game's settings and relift's own `relift` (the guest's run-time
+    /// settings), as an override's are checked.
     ///
     /// # Errors
     ///
-    /// Every misspelled, undeclared or mistyped key, each `file:line`.
-    pub fn check_settings(&self, settings: &[relift_info::Setting]) -> Result<(), BoxError> {
+    /// Every misspelled, undeclared or mistyped key, and every choice of
+    /// `relift_setting_is` its enum lacks, each `file:line`.
+    pub fn check_settings(
+        &self,
+        settings: &[relift_info::Setting],
+        relift: &[relift_info::Setting],
+    ) -> Result<(), BoxError> {
         let errors: Vec<String> = self
             .bundled
             .iter()
             .filter_map(|b| b.source.as_ref().map(|s| (b, s)))
             .flat_map(|(b, s)| {
-                crate::game_settings::check_source(&s.file, &s.text, settings)
+                crate::game_settings::check_source_with(&s.file, &s.text, settings, relift)
                     .into_iter()
                     .map(move |e| format!("mods.bundled {}: {e}", b.name))
             })

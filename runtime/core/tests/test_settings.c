@@ -408,6 +408,21 @@ TEST(settings_save_keeps_other_entries_and_removes_defaults)
     unlink(path);
 }
 
+TEST(enum_choices_are_found_by_name)
+{
+    fresh();
+    CHECK_EQ(rl_setting_choice("mode", "off"), 0);
+    CHECK_EQ(rl_setting_choice("mode", "high"), 2);
+    CHECK_EQ(rl_setting_choice("mode", "loud"), -1);
+    CHECK_EQ(rl_setting_choice("scale", "off"), -1);
+    CHECK(relift_setting_is("mode", "low"));
+    CHECK(!relift_setting_is("mode", "high"));
+    CHECK(!relift_setting_is("mode", "loud"));
+    CHECK_EQ(rl_settings_set("mode", "high"), RL_SETTING_OK);
+    CHECK(relift_setting_is("mode", "high"));
+    rl_settings_reset();
+}
+
 TEST(settings_save_creates_the_user_file)
 {
     fresh();

@@ -1490,6 +1490,20 @@ uint32_t rl_setting_enum(const char *key)
     return r;
 }
 
+int64_t rl_setting_choice(const char *key, const char *name)
+{
+    int64_t r = -1;
+    pthread_mutex_lock(&g_lock);
+    slot *s = typed(key, RL_SETTING_ENUM);
+    for (uint32_t i = 0; s && name && i < s->def->nchoices; i++)
+        if (!strcmp(s->def->choices[i], name)) {
+            r = i;
+            break;
+        }
+    pthread_mutex_unlock(&g_lock);
+    return r;
+}
+
 const char *rl_setting_str(const char *key)
 {
     pthread_mutex_lock(&g_lock);
@@ -1727,6 +1741,11 @@ bool relift_setting_bool(const char *key) { return rl_setting_bool(key); }
 int64_t relift_setting_int(const char *key) { return rl_setting_int(key); }
 double relift_setting_float(const char *key) { return rl_setting_float(key); }
 uint32_t relift_setting_enum(const char *key) { return rl_setting_enum(key); }
+bool relift_setting_is(const char *key, const char *choice)
+{
+    int64_t i = rl_setting_choice(key, choice);
+    return i >= 0 && rl_setting_enum(key) == (uint32_t)i;
+}
 const char *relift_setting_str(const char *key) { return rl_setting_str(key); }
 const char *relift_setting_binding(const char *key)
 {
