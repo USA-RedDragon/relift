@@ -71,6 +71,9 @@ const SWITCH_LEFT: &[Row] = &[
         "gamepad:left_y,key:w+,key:s-",
     ),
 ];
+/// The Home button: the console's, which a game never reads; relift's menu opens on it (bound by the menu), and a
+/// prompt that names the menu button shows the glyph of its binding.
+const SWITCH_SYSTEM: &[Row] = &[("home", B, "Home", "gamepad:guide,key:f1")];
 const SWITCH_RIGHT: &[Row] = &[
     ("r", B, "R", "gamepad:right_shoulder,key:e"),
     ("zr", B, "ZR", "gamepad:right_trigger,key:c"),
@@ -114,10 +117,16 @@ fn controls(groups: &[&[Row]], keyboard: bool) -> Vec<Control> {
 pub fn switch_player(number: u8, layout: SwitchLayout) -> Port {
     let groups: Vec<&[Row]> = match layout {
         SwitchLayout::Pro | SwitchLayout::JoyConPair => {
-            vec![SWITCH_FACE, SWITCH_DPAD, SWITCH_LEFT, SWITCH_RIGHT]
+            vec![
+                SWITCH_FACE,
+                SWITCH_DPAD,
+                SWITCH_LEFT,
+                SWITCH_RIGHT,
+                SWITCH_SYSTEM,
+            ]
         }
         SwitchLayout::JoyConLeft => vec![SWITCH_DPAD, SWITCH_LEFT],
-        SwitchLayout::JoyConRight => vec![SWITCH_FACE, SWITCH_RIGHT],
+        SwitchLayout::JoyConRight => vec![SWITCH_FACE, SWITCH_RIGHT, SWITCH_SYSTEM],
     };
     Port::new(
         &format!("p{number}"),

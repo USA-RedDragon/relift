@@ -21,15 +21,6 @@ pub const DRAWN: [Family; 5] = [
     Family::Steam,
 ];
 
-/// How much wider than the game's glyph a drawing may be.
-const WIDE: f32 = 1.6;
-/// Codes whose first control is of one group (`lstick`, `lstick_x`, `lstick_y`; every `dpad_*`) are drawn at the
-/// size of the largest of the group's game glyphs, so a stick's press and its ways read as one set.
-///
-/// The step game glyphs' boxes are rounded to, in font units per em of 1000, so codes of about the same size share
-/// one drawing per input.
-const QUANTUM: f32 = 150.0;
-
 fn input_of(h: &HostInput) -> Option<Input> {
     let n = host_names()
         .iter()
@@ -96,21 +87,28 @@ pub fn inputs_of(family: Family, moves: bool) -> Vec<Input> {
     }
 }
 
-/// The game glyph's box and advance a drawing for `code` fills.
+/// The game glyph's ink box and advance a drawing for one code takes.
 struct Target {
     bounds: Bounds,
     advance: f32,
 }
 
-fn fit(art: &art::Art, t: &Target) -> (crate::outline::Outline, u16) {
-    let b = t.bounds;
-    let side = b.width().max(b.height());
-    let s = (side * WIDE / art.width).min(side / 1000.0);
-    let over = (s * art.width - side).max(0.0);
-    let dx = (b.x0 + b.x1 + over) / 2.0 - s * art.width / 2.0;
-    let dy = (b.y0 + b.y1) / 2.0 - s * 500.0;
-    let advance = (t.advance + over).round().clamp(0.0, 65535.0) as u16;
-    (art.outline.transformed(s, dx, dy), advance)
+/// The drawing scaled to the height of the game glyph's ink and centred on it, so a family's glyphs sit in a line
+/// of text as the game's own do; one wider than the game glyph's advance is narrowed to it (shrinking it whole).
+pub fn fit(
+    outline: &crate::outline::Outline,
+    ink: Bounds,
+    advance: f32,
+) -> crate::outline::Outline {
+    let Some(a) = outline.ink_bounds() else {
+        return outline.clone();
+    };
+    let s = (ink.height() / a.height()).min(advance / a.width());
+    let w = s * a.width();
+    let cx = ((ink.x0 + ink.x1) / 2.0).clamp(w / 2.0, (advance - w / 2.0).max(w / 2.0));
+    let dx = cx - s * (a.x0 + a.x1) / 2.0;
+    let dy = (ink.y0 + ink.y1) / 2.0 - s * (a.y0 + a.y1) / 2.0;
+    outline.transformed(s, dx, dy)
 }
 
 /// What [`build_font`] made.
@@ -160,36 +158,17 @@ pub fn build_font(
     let src = FontOutlines::read(source).map_err(Error::Font)?;
     let first = src.glyphs.len();
     let mut extra: Vec<NewGlyph> = Vec::new();
-    let mut pool: HashMap<(Family, Vec<(Input, Option<Way>)>, [i32; 4]), Option<u16>> =
+    let mut pool: HashMap<(Family, Vec<(Input, Option<Way>)>, [i32; 5]), Option<u16>> =
         HashMap::new();
     let mut plans: Vec<(u32, Vec<(u8, Vec<(u8, i8, u16)>, u16)>)> = Vec::new();
-    let group = |c: &[SlotControl]| c[0].control.split('_').next().unwrap_or("").to_string();
-    let mut sides: HashMap<String, f32> = HashMap::new();
-    for (&code, controls) in codes {
-        let (_, outline, _) = src.glyph_of(code).ok_or(Error::NoGlyph(code))?;
-        let b = outline.bounds().ok_or(Error::NoGlyph(code))?;
-        let e = sides.entry(group(controls)).or_insert(0.0);
-        *e = e.max(b.width().max(b.height()));
-    }
     for (&code, controls) in codes {
         let (_, outline, adv) = src.glyph_of(code).ok_or(Error::NoGlyph(code))?;
-        let bounds = outline.bounds().ok_or(Error::NoGlyph(code))?;
-        let side = sides[&group(controls)];
-        let key = [
-            side,
-            (bounds.x0 + bounds.x1) / 2.0,
-            (bounds.y0 + bounds.y1) / 2.0,
-            *adv,
-        ]
-        .map(|v| (v / QUANTUM).round() as i32);
+        let bounds = outline.ink_bounds().ok_or(Error::NoGlyph(code))?;
+        let key =
+            [bounds.x0, bounds.y0, bounds.x1, bounds.y1, *adv].map(|v| (v / 4.0).round() as i32);
         let target = Target {
-            bounds: Bounds {
-                x0: key[1] as f32 * QUANTUM - key[0] as f32 * QUANTUM / 2.0,
-                y0: key[2] as f32 * QUANTUM - key[0] as f32 * QUANTUM / 2.0,
-                x1: key[1] as f32 * QUANTUM + key[0] as f32 * QUANTUM / 2.0,
-                y1: key[2] as f32 * QUANTUM + key[0] as f32 * QUANTUM / 2.0,
-            },
-            advance: key[3] as f32 * QUANTUM,
+            bounds,
+            advance: *adv,
         };
         let mut variants = Vec::new();
         for &family in families {
@@ -222,7 +201,8 @@ pub fn build_font(
                     .entry((family, with_ways.clone(), key))
                     .or_insert_with(|| {
                         let drawn = art::draw(family, &with_ways, letters)?;
-                        let (outline, advance) = fit(&drawn, &target);
+                        let outline = fit(&drawn.outline, target.bounds, target.advance);
+                        let advance = target.advance.round().clamp(0.0, 65535.0) as u16;
                         let gid = u16::try_from(first + extra.len()).ok()?;
                         extra.push(NewGlyph {
                             name: format!("prompt{}", extra.len()),

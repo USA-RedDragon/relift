@@ -288,6 +288,47 @@ impl Outline {
         b
     }
 
+    /// The box around the ink: each curve's extent found by sampling it, not its control points.
+    pub fn ink_bounds(&self) -> Option<Bounds> {
+        let mut b: Option<Bounds> = None;
+        let mut add = |p: Point| {
+            let o = b.unwrap_or(Bounds {
+                x0: p.x,
+                y0: p.y,
+                x1: p.x,
+                y1: p.y,
+            });
+            b = Some(Bounds {
+                x0: o.x0.min(p.x),
+                y0: o.y0.min(p.y),
+                x1: o.x1.max(p.x),
+                y1: o.y1.max(p.y),
+            });
+        };
+        for c in &self.contours {
+            let mut at = c.start;
+            add(at);
+            for e in &c.edges {
+                match *e {
+                    Edge::Line(p) => add(p),
+                    Edge::Cubic(a, d, p) => {
+                        for k in 1..=32 {
+                            let t = k as f32 / 32.0;
+                            let u = 1.0 - t;
+                            let w = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
+                            add(pt(
+                                w[0] * at.x + w[1] * a.x + w[2] * d.x + w[3] * p.x,
+                                w[0] * at.y + w[1] * a.y + w[2] * d.y + w[3] * p.y,
+                            ));
+                        }
+                    }
+                }
+                at = e.end();
+            }
+        }
+        b
+    }
+
     /// Whether (x, y) is filled under the nonzero rule (curves taken as their control polygons' chords, enough for
     /// tests on points away from curved edges).
     pub fn filled_at(&self, x: f32, y: f32) -> bool {

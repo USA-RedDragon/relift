@@ -27,6 +27,7 @@ static const rl_control_decl rl_switch_ports_0[] = {
     { "rstick", 0, "gamepad:right_stick,key:right_shift" },
     { "rstick_x", 2, "gamepad:right_x,mouse:look_x" },
     { "rstick_y", 2, "gamepad:right_y,mouse:look_y" },
+    { "home", 0, "gamepad:guide,key:f1" },
 };
 
 static const rl_control_decl rl_switch_ports_1[] = {
@@ -50,6 +51,7 @@ static const rl_control_decl rl_switch_ports_1[] = {
     { "rstick", 0, "gamepad:right_stick" },
     { "rstick_x", 2, "gamepad:right_x" },
     { "rstick_y", 2, "gamepad:right_y" },
+    { "home", 0, "gamepad:guide" },
 };
 
 static const rl_control_decl rl_switch_ports_2[] = {
@@ -73,6 +75,7 @@ static const rl_control_decl rl_switch_ports_2[] = {
     { "rstick", 0, "gamepad:right_stick" },
     { "rstick_x", 2, "gamepad:right_x" },
     { "rstick_y", 2, "gamepad:right_y" },
+    { "home", 0, "gamepad:guide" },
 };
 
 static const rl_control_decl rl_switch_ports_3[] = {
@@ -96,6 +99,7 @@ static const rl_control_decl rl_switch_ports_3[] = {
     { "rstick", 0, "gamepad:right_stick" },
     { "rstick_x", 2, "gamepad:right_x" },
     { "rstick_y", 2, "gamepad:right_y" },
+    { "home", 0, "gamepad:guide" },
 };
 
 static const rl_control_decl rl_switch_ports_4[] = {
@@ -119,6 +123,7 @@ static const rl_control_decl rl_switch_ports_4[] = {
     { "rstick", 0, "gamepad:right_stick" },
     { "rstick_x", 2, "gamepad:right_x" },
     { "rstick_y", 2, "gamepad:right_y" },
+    { "home", 0, "gamepad:guide" },
 };
 
 static const rl_control_decl rl_switch_ports_5[] = {
@@ -142,6 +147,7 @@ static const rl_control_decl rl_switch_ports_5[] = {
     { "rstick", 0, "gamepad:right_stick" },
     { "rstick_x", 2, "gamepad:right_x" },
     { "rstick_y", 2, "gamepad:right_y" },
+    { "home", 0, "gamepad:guide" },
 };
 
 static const rl_control_decl rl_switch_ports_6[] = {
@@ -165,6 +171,7 @@ static const rl_control_decl rl_switch_ports_6[] = {
     { "rstick", 0, "gamepad:right_stick" },
     { "rstick_x", 2, "gamepad:right_x" },
     { "rstick_y", 2, "gamepad:right_y" },
+    { "home", 0, "gamepad:guide" },
 };
 
 static const rl_control_decl rl_switch_ports_7[] = {
@@ -188,6 +195,7 @@ static const rl_control_decl rl_switch_ports_7[] = {
     { "rstick", 0, "gamepad:right_stick" },
     { "rstick_x", 2, "gamepad:right_x" },
     { "rstick_y", 2, "gamepad:right_y" },
+    { "home", 0, "gamepad:guide" },
 };
 
 static const rl_control_decl rl_switch_ports_8[] = {
@@ -197,14 +205,14 @@ static const rl_control_decl rl_switch_ports_8[] = {
 };
 
 const rl_port_decl rl_switch_ports[] = {
-    { "p1", "Switch Pro Controller", 20, rl_switch_ports_0 },
-    { "p2", "Switch Pro Controller", 20, rl_switch_ports_1 },
-    { "p3", "Switch Pro Controller", 20, rl_switch_ports_2 },
-    { "p4", "Switch Pro Controller", 20, rl_switch_ports_3 },
-    { "p5", "Switch Pro Controller", 20, rl_switch_ports_4 },
-    { "p6", "Switch Pro Controller", 20, rl_switch_ports_5 },
-    { "p7", "Switch Pro Controller", 20, rl_switch_ports_6 },
-    { "p8", "Switch Pro Controller", 20, rl_switch_ports_7 },
+    { "p1", "Switch Pro Controller", 21, rl_switch_ports_0 },
+    { "p2", "Switch Pro Controller", 21, rl_switch_ports_1 },
+    { "p3", "Switch Pro Controller", 21, rl_switch_ports_2 },
+    { "p4", "Switch Pro Controller", 21, rl_switch_ports_3 },
+    { "p5", "Switch Pro Controller", 21, rl_switch_ports_4 },
+    { "p6", "Switch Pro Controller", 21, rl_switch_ports_5 },
+    { "p7", "Switch Pro Controller", 21, rl_switch_ports_6 },
+    { "p8", "Switch Pro Controller", 21, rl_switch_ports_7 },
     { "touch", "Touch screen", 3, rl_switch_ports_8 },
 };
 const uint32_t rl_switch_ports_count = 9;
