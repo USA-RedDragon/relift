@@ -9575,6 +9575,40 @@ bool nvn_vk_upload(replay *r, uint64_t addr, uint64_t n, uint64_t pad, uint64_t 
  * upload only zeroes the padding that is not zero already; a host copy of the uniform banks uploaded, and the banks
  * of the batch being recorded by their bytes, so a bank the batch already holds is not uploaded again.
  */
+static bool bank_fast_on(void)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag_on("RELIFT_NVN_BANK_FAST", &on, &is_ab) > 0;
+}
+
+uint64_t nvn_bank_hash(const void *src, uint64_t n)
+{
+    const uint8_t *p = src;
+    uint64_t h0 = 0x9e3779b97f4a7c15ull ^ n, h1 = h0 + 1, h2 = h0 + 2, h3 = h0 + 3, w[4];
+    uint64_t i = 0;
+    for (; i + 32 <= n; i += 32) {
+        memcpy(w, p + i, 32);
+        h0 = (h0 ^ w[0]) * 0xff51afd7ed558ccdull;
+        h1 = (h1 ^ w[1]) * 0xff51afd7ed558ccdull;
+        h2 = (h2 ^ w[2]) * 0xff51afd7ed558ccdull;
+        h3 = (h3 ^ w[3]) * 0xff51afd7ed558ccdull;
+        h0 ^= h0 >> 32;
+        h1 ^= h1 >> 32;
+        h2 ^= h2 >> 32;
+        h3 ^= h3 >> 32;
+    }
+    uint64_t h = (((h0 * 31 + h1) * 31 + h2) * 31 + h3);
+    for (; i + 8 <= n; i += 8) {
+        memcpy(&w[0], p + i, 8);
+        h = (h ^ w[0]) * 0xff51afd7ed558ccdull;
+        h ^= h >> 32;
+    }
+    for (; i < n; i++)
+        h = (h ^ p[i]) * 0x100000001b3ull;
+    return h;
+}
+
 static struct arena_track {
     uint64_t *dirty;
     uint8_t *shadow;
@@ -9674,7 +9708,7 @@ bool nvn_vk_upload_bank(replay *r, const void *src, uint64_t n, uint64_t pad, ui
 {
     if (!arena_tracking() || n > pad)
         return nvn_vk_upload_bytes(r, src, n, pad, align, off);
-    uint64_t h = bytes_hash(src, n) ^ n * 0x9e3779b97f4a7c15ull;
+    uint64_t h = (bank_fast_on() ? nvn_bank_hash(src, n) : bytes_hash(src, n)) ^ n * 0x9e3779b97f4a7c15ull;
     hash_stat[2] += n;
     bank_hash[nvn_bank_kind < 5 ? nvn_bank_kind : 5] += n;
     nvn_bank_kind = 5;

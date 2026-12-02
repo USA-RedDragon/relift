@@ -1571,6 +1571,11 @@ VkFormat nvn_vk_view_format(const vimg *v, uint32_t format, VkImageAspectFlags *
 /** @brief Copies n host bytes into the arena (zero-filled to pad bytes); offset of the copy in *off. */
 bool nvn_vk_upload_bytes(replay *r, const void *src, uint64_t n, uint64_t pad, uint64_t align, uint64_t *off);
 /**
+ * @brief A hash of n bytes for the bank cache: four independent multiply chains over 32-byte blocks (the cache still
+ * compares the bytes, so a collision costs a missed hit, never wrong bytes).
+ */
+uint64_t nvn_bank_hash(const void *src, uint64_t n);
+/**
  * @brief nvn_vk_upload_bytes for a uniform bank, which the GPU only reads: when the batch being recorded already
  * holds the same n bytes padded the same way, their offset is given instead of a new copy.
  */
