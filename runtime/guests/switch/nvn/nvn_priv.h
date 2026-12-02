@@ -1034,6 +1034,12 @@ typedef struct nvn_import {
  */
 bool nvn_vk_import(uint64_t guest, uint64_t size, const nvn_import *again, nvn_import *out);
 /**
+ * @brief The lock over allocations with capture-replay device addresses (imports, nvn_mirror_make_at): held from
+ * freeing an import to taking its address again, no other allocation takes the address. Recursive.
+ */
+void nvn_vk_replay_va_lock(void);
+void nvn_vk_replay_va_unlock(void);
+/**
  * @brief Gives guest [guest, guest + size) a device buffer by placed mapping (VK_EXT_map_memory_placed): driver memory
  * that takes the range's bytes is mapped at the range's own host address, so the game's CPU and the device share its
  * pages as they do an import's. The range must be the game's own readable and writable pages (the caller checks); false
@@ -1067,6 +1073,15 @@ uint32_t nvn_pools_kept(void);
  * bytes at guest (nvn_mirror.c), for a host that cannot import guest pages. False when the device refuses.
  */
 bool nvn_mirror_make(uint64_t guest, uint64_t size, nvn_import *out);
+/**
+ * @brief nvn_mirror_make at the device address of again, a freed import of the same bytes: the mirror's buffer and
+ * memory are made with again's opaque capture addresses (host address replay), and out keeps its own for a later take
+ * back. False when the host has no address replay, again has no memory capture address (a buffer's may be 0), or
+ * the device refuses; out->gpu may still differ from again->gpu (the replay is not promised across memory kinds),
+ * which the caller checks.
+ * Callers hold nvn_vk_replay_va_lock from freeing again through this.
+ */
+bool nvn_mirror_make_at(uint64_t guest, uint64_t size, const nvn_import *again, nvn_import *out);
 /**
  * @brief The pool span holding GPU address gpu: its guest base, its size and where its bytes live (rl_gpumem_where).
  * False when no span holds it.

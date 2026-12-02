@@ -1922,7 +1922,43 @@ static void placed_remove(uint64_t guest);
 /** @brief Imports and placements alive (nvn_import.direct). */
 static uint32_t g_direct;
 
+/**
+ * @brief Held over every allocation that takes device addresses from the capture-replay range (an import, a mirror
+ * made at an address, a take-back): the driver gives a fresh allocation the lowest free address there, so a pool
+ * moved to a mirror (nvn_pool_migrate) frees its import's address and takes it again under this lock, with no import
+ * of another thread taking it in between. Recursive: a refused take-back imports again under it.
+ */
+static pthread_mutex_t replay_va;
+static pthread_once_t replay_va_once = PTHREAD_ONCE_INIT;
+
+static void replay_va_init(void)
+{
+    pthread_mutexattr_t a;
+    pthread_mutexattr_init(&a);
+    pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&replay_va, &a);
+    pthread_mutexattr_destroy(&a);
+}
+
+void nvn_vk_replay_va_lock(void)
+{
+    pthread_once(&replay_va_once, replay_va_init);
+    pthread_mutex_lock(&replay_va);
+}
+
+void nvn_vk_replay_va_unlock(void) { pthread_mutex_unlock(&replay_va); }
+
+static bool import_locked(uint64_t guest, uint64_t size, const nvn_import *again, nvn_import *out);
+
 bool nvn_vk_import(uint64_t guest, uint64_t size, const nvn_import *again, nvn_import *out)
+{
+    nvn_vk_replay_va_lock();
+    bool ok = import_locked(guest, size, again, out);
+    nvn_vk_replay_va_unlock();
+    return ok;
+}
+
+static bool import_locked(uint64_t guest, uint64_t size, const nvn_import *again, nvn_import *out)
 {
     memset(out, 0, sizeof *out);
     pthread_once(&g.once, bring_up);
@@ -1939,11 +1975,12 @@ bool nvn_vk_import(uint64_t guest, uint64_t size, const nvn_import *again, nvn_i
         rl_log(RL_LOG_WARN, "nvn", "import of 0x%llx: vkGetMemoryHostPointerPropertiesEXT failed", (unsigned long long)guest);
         return false;
     }
-    bool replay = g.address_replay, take_back = replay && again && again->buf_opaque && again->mem_opaque;
+    /* NVIDIA gives buffers no opaque address (0): the memory's alone takes the address back */
+    bool replay = g.address_replay, take_back = replay && again && again->mem_opaque;
     VkBufferOpaqueCaptureAddressCreateInfo boc = { .sType = VK_STRUCTURE_TYPE_BUFFER_OPAQUE_CAPTURE_ADDRESS_CREATE_INFO,
                                                    .opaqueCaptureAddress = take_back ? again->buf_opaque : 0 };
     VkExternalMemoryBufferCreateInfo eb = { .sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO,
-                                            .pNext = take_back ? &boc : NULL,
+                                            .pNext = take_back && again->buf_opaque ? &boc : NULL,
                                             .handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT };
     VkBufferCreateInfo bci = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
                                .pNext = &eb,
@@ -1996,7 +2033,7 @@ bool nvn_vk_import(uint64_t guest, uint64_t size, const nvn_import *again, nvn_i
                (unsigned long long)guest, (unsigned long long)size, (int)ar, (int)br, t, req.memoryTypeBits,
                props.memoryTypeBits);
         nvn_vk_unimport(out);
-        return take_back ? nvn_vk_import(guest, size, NULL, out) : false;
+        return take_back ? import_locked(guest, size, NULL, out) : false;
     }
     VkBufferDeviceAddressInfo ai = { .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = buf };
     out->gpu = VK(vkGetBufferDeviceAddress)(g.dev, &ai);
