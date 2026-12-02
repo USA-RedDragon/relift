@@ -1,0 +1,370 @@
+/**
+ * @file test_nvn_rec.c
+ * @brief The command recorder makes the same calls, with the same arguments and in the same order, as the calls made
+ * at once: a scene of passes, draws, dispatches, barriers, clears, copies and updates is recorded into stand-in
+ * driver functions that hash every call they get, with the recorder off, on, and in check mode with and without its
+ * thread.
+ */
+#include "nvn_priv.h"
+#include "nvn_vk.h"
+#include "runner.h"
+
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+
+/** @brief What the stand-in driver got: the hash of every call and its arguments, the calls, and where they ran. */
+static struct {
+    uint64_t h;
+    uint64_t calls, at_end, off_thread, draws, barriers;
+    pthread_t main;
+} drv;
+
+static void mix(const void *p, size_t n)
+{
+    const uint8_t *b = p;
+    for (size_t i = 0; i < n; i++) {
+        drv.h ^= b[i];
+        drv.h *= 0x100000001b3ull;
+    }
+}
+
+static void note(uint32_t id)
+{
+    mix(&id, sizeof id);
+    drv.calls++;
+    if (!pthread_equal(pthread_self(), drv.main))
+        drv.off_thread++;
+}
+
+#define MIX(x) mix(&(x), sizeof(x))
+
+static VkResult f_begin(VkCommandBuffer cb, const VkCommandBufferBeginInfo *bi) { (void)bi; note(1); MIX(cb); return VK_SUCCESS; }
+static VkResult f_end(VkCommandBuffer cb) { note(2); MIX(cb); drv.at_end = drv.calls; return VK_SUCCESS; }
+static VkResult f_reset(VkCommandBuffer cb, VkCommandBufferResetFlags f) { note(3); MIX(cb); MIX(f); return VK_SUCCESS; }
+static void f_begin_rendering(VkCommandBuffer cb, const VkRenderingInfo *ri)
+{
+    note(4);
+    MIX(cb);
+    MIX(ri->renderArea);
+    MIX(ri->layerCount);
+    MIX(ri->colorAttachmentCount);
+    mix(ri->pColorAttachments, ri->colorAttachmentCount * sizeof *ri->pColorAttachments);
+    uint8_t d = ri->pDepthAttachment != NULL, s = ri->pStencilAttachment != NULL;
+    MIX(d);
+    MIX(s);
+    if (d)
+        mix(ri->pDepthAttachment, sizeof *ri->pDepthAttachment);
+    if (s)
+        mix(ri->pStencilAttachment, sizeof *ri->pStencilAttachment);
+}
+static void f_end_rendering(VkCommandBuffer cb) { note(5); MIX(cb); }
+static void f_viewport(VkCommandBuffer cb, uint32_t first, uint32_t n, const VkViewport *v) { note(6); MIX(cb); MIX(first); mix(v, n * sizeof *v); }
+static void f_scissor(VkCommandBuffer cb, uint32_t first, uint32_t n, const VkRect2D *v) { note(7); MIX(cb); MIX(first); mix(v, n * sizeof *v); }
+static void f_bind_pipeline(VkCommandBuffer cb, VkPipelineBindPoint at, VkPipeline p) { note(8); MIX(cb); MIX(at); MIX(p); }
+static void f_bind_sets(VkCommandBuffer cb, VkPipelineBindPoint at, VkPipelineLayout l, uint32_t first, uint32_t n,
+                        const VkDescriptorSet *sets, uint32_t nd, const uint32_t *dyn)
+{
+    note(9);
+    MIX(cb), MIX(at), MIX(l), MIX(first);
+    mix(sets, n * sizeof *sets);
+    mix(dyn, nd * sizeof *dyn);
+}
+static void f_push(VkCommandBuffer cb, VkPipelineLayout l, VkShaderStageFlags st, uint32_t off, uint32_t size, const void *v)
+{
+    note(10);
+    MIX(cb), MIX(l), MIX(st), MIX(off);
+    mix(v, size);
+}
+static void f_draw(VkCommandBuffer cb, uint32_t a, uint32_t b, uint32_t c, uint32_t d)
+{
+    note(11);
+    MIX(cb), MIX(a), MIX(b), MIX(c), MIX(d);
+    drv.draws++;
+}
+static void f_draw_indexed(VkCommandBuffer cb, uint32_t a, uint32_t b, uint32_t c, int32_t d, uint32_t e)
+{
+    note(12);
+    MIX(cb), MIX(a), MIX(b), MIX(c), MIX(d), MIX(e);
+    drv.draws++;
+}
+static void f_clear_att(VkCommandBuffer cb, uint32_t na, const VkClearAttachment *a, uint32_t nr, const VkClearRect *r)
+{
+    note(13);
+    MIX(cb);
+    mix(a, na * sizeof *a);
+    mix(r, nr * sizeof *r);
+}
+static void f_barrier(VkCommandBuffer cb, VkPipelineStageFlags src, VkPipelineStageFlags dst, VkDependencyFlags dep,
+                      uint32_t nm, const VkMemoryBarrier *m, uint32_t nb, const VkBufferMemoryBarrier *b, uint32_t ni,
+                      const VkImageMemoryBarrier *i)
+{
+    note(14);
+    MIX(cb), MIX(src), MIX(dst), MIX(dep);
+    mix(m, nm * sizeof *m);
+    mix(b, nb * sizeof *b);
+    mix(i, ni * sizeof *i);
+    drv.barriers++;
+}
+static void f_dispatch(VkCommandBuffer cb, uint32_t x, uint32_t y, uint32_t z) { note(15); MIX(cb), MIX(x), MIX(y), MIX(z); }
+static void f_copy_buffer(VkCommandBuffer cb, VkBuffer s, VkBuffer d, uint32_t n, const VkBufferCopy *c) { note(16); MIX(cb), MIX(s), MIX(d); mix(c, n * sizeof *c); }
+static void f_copy_image(VkCommandBuffer cb, VkImage s, VkImageLayout sl, VkImage d, VkImageLayout dl, uint32_t n, const VkImageCopy *c)
+{
+    note(17);
+    MIX(cb), MIX(s), MIX(sl), MIX(d), MIX(dl);
+    mix(c, n * sizeof *c);
+}
+static void f_buf_to_img(VkCommandBuffer cb, VkBuffer b, VkImage i, VkImageLayout l, uint32_t n, const VkBufferImageCopy *c)
+{
+    note(18);
+    MIX(cb), MIX(b), MIX(i), MIX(l);
+    mix(c, n * sizeof *c);
+}
+static void f_img_to_buf(VkCommandBuffer cb, VkImage i, VkImageLayout l, VkBuffer b, uint32_t n, const VkBufferImageCopy *c)
+{
+    note(19);
+    MIX(cb), MIX(b), MIX(i), MIX(l);
+    mix(c, n * sizeof *c);
+}
+static void f_blit(VkCommandBuffer cb, VkImage s, VkImageLayout sl, VkImage d, VkImageLayout dl, uint32_t n, const VkImageBlit *c, VkFilter f)
+{
+    note(20);
+    MIX(cb), MIX(s), MIX(sl), MIX(d), MIX(dl), MIX(f);
+    mix(c, n * sizeof *c);
+}
+static void f_update(VkCommandBuffer cb, VkBuffer b, VkDeviceSize off, VkDeviceSize size, const void *v) { note(21); MIX(cb), MIX(b), MIX(off); mix(v, (size_t)size); }
+static void f_fill(VkCommandBuffer cb, VkBuffer b, VkDeviceSize off, VkDeviceSize size, uint32_t v) { note(22); MIX(cb), MIX(b), MIX(off), MIX(size), MIX(v); }
+static void f_clear_color(VkCommandBuffer cb, VkImage i, VkImageLayout l, const VkClearColorValue *v, uint32_t n, const VkImageSubresourceRange *r)
+{
+    note(23);
+    MIX(cb), MIX(i), MIX(l);
+    mix(v, sizeof *v);
+    mix(r, n * sizeof *r);
+}
+static void f_clear_ds(VkCommandBuffer cb, VkImage i, VkImageLayout l, const VkClearDepthStencilValue *v, uint32_t n, const VkImageSubresourceRange *r)
+{
+    note(24);
+    MIX(cb), MIX(i), MIX(l);
+    mix(v, sizeof *v);
+    mix(r, n * sizeof *r);
+}
+static void f_blend(VkCommandBuffer cb, const float c[4]) { note(25); MIX(cb); mix(c, 4 * sizeof *c); }
+static void f_vertex(VkCommandBuffer cb, uint32_t first, uint32_t n, const VkBuffer *b, const VkDeviceSize *o) { note(26); MIX(cb), MIX(first); mix(b, n * sizeof *b); mix(o, n * sizeof *o); }
+static void f_stencil_op(VkCommandBuffer cb, VkStencilFaceFlags f, VkStencilOp a, VkStencilOp b, VkStencilOp c, VkCompareOp d) { note(27); MIX(cb), MIX(f), MIX(a), MIX(b), MIX(c), MIX(d); }
+static void f_depth_bias(VkCommandBuffer cb, float a, float b, float c) { note(28); MIX(cb), MIX(a), MIX(b), MIX(c); }
+static void f_label(VkCommandBuffer cb, const void *l) { (void)cb, (void)l; note(29); }
+
+#define SET(name, fn) g.fns.f[VKG_##name] = (void (*)(void))fn
+
+static void install(void)
+{
+    SET(vkBeginCommandBuffer, f_begin);
+    SET(vkEndCommandBuffer, f_end);
+    SET(vkResetCommandBuffer, f_reset);
+    SET(vkCmdBeginRendering, f_begin_rendering);
+    SET(vkCmdEndRendering, f_end_rendering);
+    SET(vkCmdSetViewport, f_viewport);
+    SET(vkCmdSetScissor, f_scissor);
+    SET(vkCmdBindPipeline, f_bind_pipeline);
+    SET(vkCmdBindDescriptorSets, f_bind_sets);
+    SET(vkCmdPushConstants, f_push);
+    SET(vkCmdDraw, f_draw);
+    SET(vkCmdDrawIndexed, f_draw_indexed);
+    SET(vkCmdClearAttachments, f_clear_att);
+    SET(vkCmdPipelineBarrier, f_barrier);
+    SET(vkCmdDispatch, f_dispatch);
+    SET(vkCmdCopyBuffer, f_copy_buffer);
+    SET(vkCmdCopyImage, f_copy_image);
+    SET(vkCmdCopyBufferToImage, f_buf_to_img);
+    SET(vkCmdCopyImageToBuffer, f_img_to_buf);
+    SET(vkCmdBlitImage, f_blit);
+    SET(vkCmdUpdateBuffer, f_update);
+    SET(vkCmdFillBuffer, f_fill);
+    SET(vkCmdClearColorImage, f_clear_color);
+    SET(vkCmdClearDepthStencilImage, f_clear_ds);
+    SET(vkCmdSetBlendConstants, f_blend);
+    SET(vkCmdBindVertexBuffers, f_vertex);
+    SET(vkCmdSetStencilOp, f_stencil_op);
+    SET(vkCmdSetDepthBias, f_depth_bias);
+    /* A command with no encoder: the recorder drains before it is made at once. */
+    SET(vkCmdInsertDebugUtilsLabelEXT, f_label);
+}
+
+#define H(x) ((uint64_t)(uintptr_t)(x))
+
+/** @brief One batch of the scene: iteration i of passes, draws, barriers, dispatches, clears, copies and updates. */
+static void scene(VkCommandBuffer cb, uint32_t batch, uint32_t iters)
+{
+    VkCommandBufferBeginInfo bi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+    VK(vkResetCommandBuffer)(cb, 0);
+    VK(vkBeginCommandBuffer)(cb, &bi);
+    nvn_rec_start(cb);
+    static uint8_t big[60000];
+    for (uint32_t i = 0; i < iters; i++) {
+        uint32_t k = batch * 1000 + i;
+        VkRenderingAttachmentInfo ca[2], da;
+        memset(ca, 0, sizeof ca);
+        memset(&da, 0, sizeof da);
+        for (int c = 0; c < 2; c++) {
+            ca[c].sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+            ca[c].imageView = (VkImageView)H(0x100 + c + k);
+            ca[c].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+            ca[c].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+            ca[c].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            ca[c].clearValue.color.float32[0] = (float)k;
+        }
+        da.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+        da.imageView = (VkImageView)H(0x200 + k);
+        da.clearValue.depthStencil.depth = 0.5f;
+        VkRenderingInfo ri;
+        memset(&ri, 0, sizeof ri);
+        ri.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+        ri.renderArea.extent.width = 64 + k % 7;
+        ri.renderArea.extent.height = 32;
+        ri.layerCount = 1;
+        ri.colorAttachmentCount = 1 + (k & 1);
+        ri.pColorAttachments = ca;
+        ri.pDepthAttachment = &da;
+        ri.pStencilAttachment = (k & 2) ? &da : NULL;
+        VK(vkCmdBeginRendering)(cb, &ri);
+        VkViewport vp[2];
+        memset(vp, 0, sizeof vp);
+        vp[0].width = 64, vp[1].height = (float)k;
+        VK(vkCmdSetViewport)(cb, 0, 2, vp);
+        VkRect2D sc = { { 0, (int32_t)k }, { 16, 16 } };
+        VK(vkCmdSetScissor)(cb, 0, 1, &sc);
+        float blend[4] = { 1, 2, 3, (float)k };
+        VK(vkCmdSetBlendConstants)(cb, blend);
+        VK(vkCmdSetStencilOp)(cb, VK_STENCIL_FACE_FRONT_BIT, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_ZERO, VK_STENCIL_OP_INVERT, VK_COMPARE_OP_LESS);
+        VK(vkCmdSetDepthBias)(cb, 1.0f, 0.0f, (float)k);
+        VK(vkCmdBindPipeline)(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, (VkPipeline)H(0x300 + k % 5));
+        VkDescriptorSet sets[3] = { (VkDescriptorSet)H(0x400 + k), (VkDescriptorSet)H(0x500), (VkDescriptorSet)H(0x600 + i) };
+        uint32_t dyn[2] = { k * 256, 512 };
+        VK(vkCmdBindDescriptorSets)(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, (VkPipelineLayout)H(0x700), 0, 3, sets, k & 1 ? 2 : 0, dyn);
+        uint32_t push[16];
+        for (int p = 0; p < 16; p++)
+            push[p] = k * 16 + (uint32_t)p;
+        VK(vkCmdPushConstants)(cb, (VkPipelineLayout)H(0x700), VK_SHADER_STAGE_ALL_GRAPHICS, 0, sizeof push, push);
+        VkBuffer vb[2] = { (VkBuffer)H(0x800), (VkBuffer)H(0x801 + k) };
+        VkDeviceSize vo[2] = { 0, k * 64ull };
+        VK(vkCmdBindVertexBuffers)(cb, 0, 2, vb, vo);
+        VK(vkCmdDraw)(cb, 3 + k, 1, k, 0);
+        VK(vkCmdDrawIndexed)(cb, 6, 2, k, -(int32_t)k, 1);
+        VkClearAttachment att = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .colorAttachment = 0 };
+        att.clearValue.color.uint32[2] = k;
+        VkClearRect cr = { .rect = { { 0, 0 }, { 8, 8 } }, .layerCount = 1 };
+        VK(vkCmdClearAttachments)(cb, 1, &att, 1, &cr);
+        VK(vkCmdEndRendering)(cb);
+        VkMemoryBarrier mb;
+        VkBufferMemoryBarrier bb;
+        VkImageMemoryBarrier ib[2];
+        memset(&mb, 0, sizeof mb);
+        memset(&bb, 0, sizeof bb);
+        memset(ib, 0, sizeof ib);
+        mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+        mb.srcAccessMask = k;
+        bb.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+        bb.buffer = (VkBuffer)H(0x900 + k);
+        bb.size = VK_WHOLE_SIZE;
+        for (int b = 0; b < 2; b++) {
+            ib[b].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+            ib[b].image = (VkImage)H(0xa00 + b + k);
+            ib[b].newLayout = VK_IMAGE_LAYOUT_GENERAL;
+            ib[b].subresourceRange.levelCount = 1 + (uint32_t)b;
+        }
+        VK(vkCmdPipelineBarrier)(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &mb, 1, &bb, 2, ib);
+        VK(vkCmdBindPipeline)(cb, VK_PIPELINE_BIND_POINT_COMPUTE, (VkPipeline)H(0xb00));
+        VK(vkCmdDispatch)(cb, k, 2, 1);
+        /* Two full barriers with nothing between: the second is left out in both modes. */
+        nvn_vk_barrier(cb);
+        nvn_vk_barrier(cb);
+        VkBufferCopy bc[2] = { { 0, k, 16 }, { 32, 64, k + 1 } };
+        VK(vkCmdCopyBuffer)(cb, (VkBuffer)H(0xc00), (VkBuffer)H(0xc01), 2, bc);
+        VkImageCopy ic;
+        memset(&ic, 0, sizeof ic);
+        ic.extent = (VkExtent3D){ k + 1, 2, 1 };
+        ic.srcSubresource.layerCount = 1;
+        VK(vkCmdCopyImage)(cb, (VkImage)H(0xd00), VK_IMAGE_LAYOUT_GENERAL, (VkImage)H(0xd01), VK_IMAGE_LAYOUT_GENERAL, 1, &ic);
+        VkBufferImageCopy bic;
+        memset(&bic, 0, sizeof bic);
+        bic.bufferOffset = k * 4ull;
+        bic.imageExtent = (VkExtent3D){ 4, 4, 1 };
+        VK(vkCmdCopyBufferToImage)(cb, (VkBuffer)H(0xe00), (VkImage)H(0xe01), VK_IMAGE_LAYOUT_GENERAL, 1, &bic);
+        VK(vkCmdCopyImageToBuffer)(cb, (VkImage)H(0xe01), VK_IMAGE_LAYOUT_GENERAL, (VkBuffer)H(0xe02), 1, &bic);
+        VkImageBlit blit;
+        memset(&blit, 0, sizeof blit);
+        blit.dstOffsets[1] = (VkOffset3D){ (int32_t)k, 1, 1 };
+        VK(vkCmdBlitImage)(cb, (VkImage)H(0xf00), VK_IMAGE_LAYOUT_GENERAL, (VkImage)H(0xf01), VK_IMAGE_LAYOUT_GENERAL, 1, &blit, VK_FILTER_LINEAR);
+        /* Large updates wrap the ring several times over the scene. */
+        size_t n = i % 3 == 0 ? sizeof big : 4u * (1 + k % 50);
+        memset(big, (int)k, n);
+        VK(vkCmdUpdateBuffer)(cb, (VkBuffer)H(0x1000), k * 4ull, n, big);
+        memset(big, 0xee, n); /* the encoding holds its own copy */
+        VK(vkCmdFillBuffer)(cb, (VkBuffer)H(0x1001), 0, 64, k);
+        VkClearColorValue cv = { .uint32 = { k, 1, 2, 3 } };
+        VkImageSubresourceRange rr = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+        VK(vkCmdClearColorImage)(cb, (VkImage)H(0x1100), VK_IMAGE_LAYOUT_GENERAL, &cv, 1, &rr);
+        VkClearDepthStencilValue dv = { (float)k, k };
+        rr.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+        VK(vkCmdClearDepthStencilImage)(cb, (VkImage)H(0x1101), VK_IMAGE_LAYOUT_GENERAL, &dv, 1, &rr);
+        if (i % 97 == 5)
+            VK(vkCmdInsertDebugUtilsLabelEXT)(cb, NULL);
+    }
+    VK(vkEndCommandBuffer)(cb);
+}
+
+/** @brief The driver hash and calls of the scene over 3 batches in a mode; batch hashes in check mode go to hashes. */
+static void run(int mode, bool ring, uint64_t *h, uint64_t *calls, uint64_t *off_thread, uint64_t hashes[3])
+{
+    memset(&drv, 0, sizeof drv);
+    drv.h = 0xcbf29ce484222325ull;
+    drv.main = pthread_self();
+    nvn_rec_test_mode(mode, ring);
+    uint64_t scratch[64];
+    nvn_rec_test_hashes(scratch, 64);
+    for (uint32_t b = 0; b < 3; b++) {
+        scene((VkCommandBuffer)H(0x77 + b), b, 400);
+        CHECK_EQ(drv.at_end, drv.calls);
+    }
+    *h = drv.h;
+    *calls = drv.calls;
+    *off_thread = drv.off_thread;
+    if (hashes) {
+        CHECK_EQ(nvn_rec_test_hashes(hashes, 3), 3u);
+    }
+    nvn_rec_test_mode(-1, true);
+}
+
+TEST(nvn_recorder_makes_the_calls_made_at_once_in_the_same_order)
+{
+    vkf_fns saved = g.fns;
+    install();
+    nvn_rec_stats s0, s1;
+    nvn_rec_stats_get(&s0);
+    uint64_t h_off, n_off, t_off, h_on, n_on, t_on, h_chk, n_chk, t_chk, h_inl, n_inl, t_inl;
+    uint64_t hc[3], hi[3];
+    run(0, true, &h_off, &n_off, &t_off, NULL);
+    run(1, true, &h_on, &n_on, &t_on, NULL);
+    run(2, true, &h_chk, &n_chk, &t_chk, hc);
+    run(2, false, &h_inl, &n_inl, &t_inl, hi);
+    nvn_rec_stats_get(&s1);
+    g.fns = saved;
+    /* The driver got the same calls with the same arguments in every mode. */
+    CHECK_EQ(h_on, h_off);
+    CHECK_EQ(n_on, n_off);
+    CHECK_EQ(h_chk, h_off);
+    CHECK_EQ(h_inl, h_off);
+    CHECK(n_off > 3 * 400 * 25);
+    /* Made at once with the recorder off and without its thread; on its thread otherwise (all but begin, end, reset and the labels). */
+    CHECK_EQ(t_off, 0u);
+    CHECK_EQ(t_inl, 0u);
+    CHECK_EQ(t_on, n_on - 3 * 3 - 3 * 5);
+    /* The encoded stream hashes the same with the ring as without, batch by batch, and as the recorder ran it. */
+    for (int i = 0; i < 3; i++)
+        CHECK_EQ(hc[i], hi[i]);
+    CHECK(hc[0] != hc[1]);
+    CHECK_EQ(s1.mismatches, s0.mismatches);
+    /* The labels have no encoder and drained the ring; the ring wrapped. */
+    CHECK(s1.drains > s0.drains);
+    CHECK_EQ(s1.batches - s0.batches, 9u);
+}
