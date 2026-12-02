@@ -1076,6 +1076,17 @@ bool nvn_pool_find(uint64_t gpu, uint64_t *memory, uint64_t *size, uint32_t *whe
 bool nvn_pool_find_guest(uint64_t guest, uint64_t *memory, uint64_t *size, uint32_t *where);
 /** @brief Whether any pool is mirrored (nvn_mirror.c). */
 bool nvn_mirror_any(void);
+/**
+ * @brief A take, on the guest's thread where the console's driver sees the work (a queue submit, a CPU event signal):
+ * the pages of mirrors tracked by write marks that the guest wrote since the last take are found from their marks
+ * and dirtied, so the next sync uploads them before any GPU work recorded after it. A CPU write after the take
+ * reaches the device at the next one (or a sync after the next take), as an unsynchronized write may on the console.
+ */
+void nvn_mirror_take(void);
+/** @brief Takes made so far (nvn_mirror_take, with a mirror tracked by marks). */
+uint64_t nvn_mirror_takes(void);
+/** @brief For tests: 1 tracks new mirrors by write marks, 0 by faults, -1 back to RELIFT_NVN_MIRROR_FAULTS. */
+void nvn_mirror_marks_force(int on);
 /** @brief Whether RELIFT_NVN_MIRROR_POOLS picks pools to mirror (nvn_dev.c): a list or auto, even an empty one. */
 bool nvn_mirror_pools_active(void);
 /**
@@ -2027,6 +2038,11 @@ int nvn_gpu_info_u32(rl_ctx *c, uint8_t *mem, int64_t off, uint32_t *out);
 static inline uint64_t nvn_ret(const rl_ctx *c) { return c->x[30]; }
 
 /**
+ * @brief The layer wrote guest [addr, addr + size) (nvn_wrote): the pages of mirrors tracked by write marks are dirty
+ * now, so a sync of the replay uploads them before GPU work that follows the write, with no take between.
+ */
+void nvn_mirror_wrote(uint64_t addr, uint64_t size);
+/**
  * @brief Sets the write marks of guest [addr, addr + size) after the layer wrote those bytes into the guest's memory mem
  * for the guest (relift/abi_core.h, RL_DIRTY_SHIFT): pages a capture tracks by marks are then copied by the next take,
  * as a guest store's would be. Nothing when mem is not the guest space's memory (a host buffer). Every write of the
@@ -2034,8 +2050,10 @@ static inline uint64_t nvn_ret(const rl_ctx *c) { return c->x[30]; }
  */
 static inline void nvn_wrote(const uint8_t *mem, uint64_t addr, uint64_t size)
 {
-    if (mem == hos.vm.base)
+    if (mem == hos.vm.base) {
         rl_dirty_mark_vm(&hos.vm, addr, size);
+        nvn_mirror_wrote(addr, size);
+    }
 }
 /** @brief rl_st8 into guest memory by the layer, with its write mark (nvn_wrote). */
 static inline void nvn_st8(uint8_t *mem, uint64_t a, uint8_t v)

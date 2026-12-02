@@ -158,6 +158,7 @@ static void capst_run(void *user, uint64_t addr, uint64_t size, bool fresh)
 
 void nvn_capture_stats_take(const uint8_t *mem)
 {
+    nvn_mirror_take();
     if (nvn_capture_on() && !nvn_mirror_any()) {
         nvn_capture_take(mem);
         return;

@@ -11662,11 +11662,19 @@ static void present_rate(uint64_t total)
     uint64_t up, down, syncs, read, marked;
     static uint64_t up0, down0, syncs0, read0, marked0;
     nvn_mirror_stats(&up, &down, &syncs, &read, &marked);
+    static uint64_t takes0, harvest0[2];
+    uint64_t takes = nvn_mirror_takes(), harvest[2];
+    nvn_track_mark_stats(harvest);
     if (up || down || read)
         rl_log(RL_LOG_INFO, "nvn",
-               "per present: mirror uploads %.1f KiB in %.2f syncs, read back %.1f KiB (%.1f pages marked), changed %.1f KiB",
+               "per present: mirror uploads %.1f KiB in %.2f syncs, read back %.1f KiB (%.1f pages marked), changed %.1f KiB; "
+               "%.1f takes by write marks, %.1f pages found written",
                (double)(up - up0) / 1024 / frames, (double)(syncs - syncs0) / frames, (double)(read - read0) / 1024 / frames,
-               (double)(marked - marked0) / frames, (double)(down - down0) / 1024 / frames);
+               (double)(marked - marked0) / frames, (double)(down - down0) / 1024 / frames,
+               (double)(takes - takes0) / frames, (double)(harvest[1] - harvest0[1]) / frames);
+    takes0 = takes;
+    harvest0[0] = harvest[0];
+    harvest0[1] = harvest[1];
     {
         /* the same bytes by cause: what the readback copies and why, what the uploads carry and what dirtied it */
         nvn_mirror_why w;
