@@ -5,6 +5,7 @@
 #include <relift/override.h>
 #include <relift/ports.h>
 
+#include <relift/frame.h>
 #include <relift/input_names.h>
 #include <relift/mouse.h>
 #include <relift/settings.h>
@@ -47,6 +48,31 @@ typedef struct port {
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static port *g_ports;
 static uint32_t g_nports;
+
+/** @brief Presented frames a hold or a claim lasts without another call. */
+#define RENEW_FRAMES 30u
+#define MAX_HOLDS 32
+#define MAX_CLAIMS 16
+
+/** @brief A control a program holds at a value in place of its inputs (relift_input_hold). */
+typedef struct hold {
+    rl_control_ref ref;
+    float value;
+    uint64_t frame;
+} hold;
+
+/** @brief Host inputs a program took for itself (relift_input_claim): they drive no control. */
+typedef struct claim {
+    char key[96];
+    binding b[MAX_BINDINGS];
+    uint8_t n;
+    uint64_t frame;
+} claim;
+
+static hold g_holds[MAX_HOLDS];
+static uint32_t g_nholds;
+static claim g_claims[MAX_CLAIMS];
+static uint32_t g_nclaims;
 
 static bool lookup(const char *dev, size_t dlen, const char *name, size_t nlen, binding *out)
 {
@@ -338,6 +364,8 @@ void rl_ports_reset(void)
     free(g_ports);
     g_ports = NULL;
     g_nports = 0;
+    g_nholds = 0;
+    g_nclaims = 0;
     pthread_mutex_unlock(&g_lock);
 }
 
@@ -549,24 +577,66 @@ float rl_ports_read_binding(const char *text, int pad)
     return strongest(b, n, pad, RL_CONTROL_AXIS, &s);
 }
 
+/** @brief Whether a hold or claim renewed at frame is still alive now. */
+static bool alive(uint64_t frame, uint64_t now) { return now - frame <= RENEW_FRAMES; }
+
+/** @brief Whether b, read for a control of a port on pad, is one of the inputs a live claim took. Lock held. */
+static bool claimed(const binding *b, int pad, uint64_t now)
+{
+    int bp = b->pad >= 0 ? b->pad : pad;
+    for (uint32_t i = 0; i < g_nclaims; i++) {
+        if (!alive(g_claims[i].frame, now))
+            continue;
+        for (uint8_t k = 0; k < g_claims[i].n; k++) {
+            const binding *c = &g_claims[i].b[k];
+            int cp = c->pad >= 0 ? c->pad : 0;
+            bool padded = c->dev == DEV_PAD || c->dev == DEV_AXIS;
+            if (c->dev == b->dev && c->value == b->value && (!padded || cp == bp) &&
+                (c->dev != DEV_AXIS || c->half == HALF_FULL || b->half == HALF_FULL || c->half == b->half))
+                return true;
+        }
+    }
+    return false;
+}
+
+/** @brief strongest() over the bindings no live claim took. Lock held. */
+static float strongest_free(const binding *b, uint8_t n, int pad, uint8_t kind, const rl_input_snapshot *s,
+                            uint64_t now)
+{
+    if (!g_nclaims)
+        return strongest(b, n, pad, kind, s);
+    binding f[MAX_BINDINGS];
+    uint8_t m = 0;
+    for (uint8_t i = 0; i < n; i++)
+        if (!claimed(&b[i], pad, now))
+            f[m++] = b[i];
+    return strongest(f, m, pad, kind, s);
+}
+
 float rl_ports_eval(rl_control_ref ref, const rl_input_snapshot *s)
 {
     if (ref == RL_PORT_NONE)
         return 0.0f;
     float best = 0.0f;
+    uint64_t now = g_nholds || g_nclaims ? rl_frame_count() : 0;
     pthread_mutex_lock(&g_lock);
     uint32_t pi = ref >> 16, ci = ref & 0xffffu;
     if (pi < g_nports && ci < g_ports[pi].n) {
         const port *p = &g_ports[pi];
         const control *c = &p->c[ci];
-        best = strongest(c->b, c->nb, p->pad, c->kind, s);
+        best = strongest_free(c->b, c->nb, p->pad, c->kind, s, now);
         port *tp = c->twin >= 0 ? find_port(RL_TOUCHPAD_PORT) : NULL;
         if (tp) {
             const control *t = &tp->c[c->twin];
-            float v = strongest(t->b, t->nb, tp->pad, c->kind, s);
+            float v = strongest_free(t->b, t->nb, tp->pad, c->kind, s, now);
             if ((v < 0 ? -v : v) > (best < 0 ? -best : best))
                 best = v;
         }
+        for (uint32_t i = 0; i < g_nholds; i++)
+            if (g_holds[i].ref == ref && alive(g_holds[i].frame, now))
+                best = c->kind == RL_CONTROL_BUTTON ? (g_holds[i].value > 0.5f || g_holds[i].value < -0.5f ? 1.0f : 0.0f)
+                       : c->kind == RL_CONTROL_TRIGGER && g_holds[i].value < 0.0f ? 0.0f
+                                                                                 : g_holds[i].value;
         float held;
         if (rl_ports_script_value(p->id, c->id, &held))
             best = c->kind == RL_CONTROL_BUTTON ? (held > 0.5f || held < -0.5f ? 1.0f : 0.0f)
@@ -589,6 +659,74 @@ float rl_ports_read(rl_control_ref ref)
 float relift_input(const char *port_id, const char *control_id)
 {
     return rl_ports_read(rl_ports_find(port_id, control_id));
+}
+
+void relift_input_hold(const char *port_id, const char *control_id, float value)
+{
+    rl_control_ref ref = rl_ports_find(port_id, control_id);
+    if (ref == RL_PORT_NONE)
+        return;
+    uint64_t now = rl_frame_count();
+    pthread_mutex_lock(&g_lock);
+    uint32_t i = 0;
+    while (i < g_nholds && g_holds[i].ref != ref)
+        i++;
+    if (i == g_nholds) {
+        for (i = 0; i < g_nholds && alive(g_holds[i].frame, now); i++)
+            ;
+        if (i == g_nholds && g_nholds < MAX_HOLDS)
+            g_nholds++;
+    }
+    if (i < g_nholds)
+        g_holds[i] = (hold){ ref, value, now };
+    pthread_mutex_unlock(&g_lock);
+}
+
+void relift_input_release(const char *port_id, const char *control_id)
+{
+    rl_control_ref ref = rl_ports_find(port_id, control_id);
+    pthread_mutex_lock(&g_lock);
+    for (uint32_t i = 0; i < g_nholds; i++)
+        if (g_holds[i].ref == ref)
+            g_holds[i] = g_holds[--g_nholds];
+    pthread_mutex_unlock(&g_lock);
+}
+
+void relift_input_claim(const char *key)
+{
+    const char *text = key ? rl_setting_binding(key) : NULL;
+    binding b[MAX_BINDINGS];
+    uint8_t n;
+    if (!text || strlen(key) >= sizeof g_claims[0].key || !parse_list(text, b, &n))
+        return;
+    uint64_t now = rl_frame_count();
+    pthread_mutex_lock(&g_lock);
+    uint32_t i = 0;
+    while (i < g_nclaims && strcmp(g_claims[i].key, key))
+        i++;
+    if (i == g_nclaims) {
+        for (i = 0; i < g_nclaims && alive(g_claims[i].frame, now); i++)
+            ;
+        if (i == g_nclaims && g_nclaims < MAX_CLAIMS)
+            g_nclaims++;
+    }
+    if (i < g_nclaims) {
+        claim *c = &g_claims[i];
+        strcpy(c->key, key);
+        memcpy(c->b, b, sizeof b);
+        c->n = n;
+        c->frame = now;
+    }
+    pthread_mutex_unlock(&g_lock);
+}
+
+void relift_input_unclaim(const char *key)
+{
+    pthread_mutex_lock(&g_lock);
+    for (uint32_t i = 0; key && i < g_nclaims; i++)
+        if (!strcmp(g_claims[i].key, key))
+            g_claims[i] = g_claims[--g_nclaims];
+    pthread_mutex_unlock(&g_lock);
 }
 
 bool relift_mouse_delta(float *x, float *y) { return rl_mouse_take_scaled(x, y); }
