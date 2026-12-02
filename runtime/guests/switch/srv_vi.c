@@ -11,6 +11,7 @@
 
 #include "srv_link.h"
 
+#include <relift/frame.h>
 #include <relift/ports.h>
 #include <relift/settings.h>
 
@@ -75,6 +76,7 @@ static void clock_start(void)
 {
     if (!clock_ready) {
         vi_clock_init(&vsync_clock, mono_ns(), !hos_fixed() && rl_setting_bool("vi.follow_display"));
+        vsync_clock.period = vi_clock_period_for(rl_setting_int("video.frame_cap"));
         clock_ready = true;
     }
 }
@@ -84,6 +86,15 @@ int64_t vi_vsync_after(int64_t t)
     pthread_mutex_lock(&clock_lock);
     clock_start();
     int64_t r = vi_clock_after(&vsync_clock, t);
+    pthread_mutex_unlock(&clock_lock);
+    return r;
+}
+
+int64_t vi_vsync_period(void)
+{
+    pthread_mutex_lock(&clock_lock);
+    clock_start();
+    int64_t r = vsync_clock.period;
     pthread_mutex_unlock(&clock_lock);
     return r;
 }
@@ -224,7 +235,7 @@ hos_revent *vi_vsync_event(bool start)
         vsync_ev = rl_hos_event_create();
     hos_revent *e = vsync_ev;
     if (start && hos_fixed() && !vsync_timer_h && !vsync_quit && e) {
-        vsync_timer_h = hos_fs_every((uint64_t)vi_vsync_after(mono_ns()), VI_VSYNC_NS, vsync_timer, NULL);
+        vsync_timer_h = hos_fs_every((uint64_t)vi_vsync_after(mono_ns()), (uint64_t)vi_vsync_period(), vsync_timer, NULL);
     } else if (start && !hos_fixed() && !vsync_running && !vsync_quit && e) {
         int rc = pthread_create(&vsync_thread, NULL, vsync_main, NULL);
         if (rc == 0) {
@@ -262,6 +273,7 @@ void rl_vi_stop(void)
 
 static void vsync_reset(void)
 {
+    rl_frame_reset();
     pthread_mutex_lock(&clock_lock);
     clock_ready = false;
     clock_start();

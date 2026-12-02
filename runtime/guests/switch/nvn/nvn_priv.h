@@ -1915,6 +1915,8 @@ uint64_t nvn_obj_pools_removed(void);
 bool nvn_obj_gone(uint64_t addr, char *out, size_t n);
 /** @brief The first vi vsync after t (CLOCK_MONOTONIC ns), for the headless pacing measurement mode. */
 int64_t nvn_vsync_after(int64_t t);
+/** @brief The time between two vsyncs of the vi timeline (ns). */
+int64_t nvn_vsync_period(void);
 /**
  * @brief Before a window texture is handed out: waits, as the console's window queue does, until a texture of the
  * window's textures is free (one is on screen, and at most textures - 2 presents wait to be shown).

@@ -89,6 +89,18 @@ static const rl_setting_def g_runtime_defs[] = {
         .nchoices = 6,
     },
     {
+        .key = "video.frame_cap",
+        .type = RL_SETTING_INT,
+        .label = "Frame rate cap",
+        .description = "The rate, in frames a second, of the display a guest paces its frames to (its vsync timeline \
+and swapchains, for a guest layer that has them). 60 is the console's and the default. A game made for 60 frames a second runs its \
+game logic too fast at another rate: raise it only with a mod that makes the game follow the measured frame time",
+        .env = "RELIFT_FRAME_CAP",
+        .def_int = 60,
+        .min_int = 20,
+        .max_int = 480,
+    },
+    {
         .key = "video.present_trace",
         .type = RL_SETTING_STRING,
         .label = "Present trace",

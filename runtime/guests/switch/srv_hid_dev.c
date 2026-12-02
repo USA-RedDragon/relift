@@ -8,6 +8,7 @@
  */
 #include "hid_priv.h"
 
+#include <relift/pad.h>
 #include <relift/touchpad.h>
 
 #include <pthread.h>
@@ -432,6 +433,23 @@ static void npad_write_six(hid_npad_internal *n)
     six_push(&n->joy_dual_right_six, n->style_set == HID_STYLE_JOY_DUAL ? live : idle);
 }
 
+_Static_assert(RL_PAD_A == HID_BTN_A && RL_PAD_LSTICK == HID_BTN_STICK_L && RL_PAD_ZR == HID_BTN_ZR &&
+                   RL_PAD_MINUS == HID_BTN_MINUS && RL_PAD_LEFT == HID_BTN_LEFT && RL_PAD_DOWN == HID_BTN_DOWN,
+               "rl_pad buttons are the hid button bits");
+
+static void pad_publish(uint32_t player, const hid_npad_state *st)
+{
+    rl_pad_state p = {
+        .connected = st != NULL,
+        .buttons = st ? (uint32_t)(st->buttons & RL_PAD_ALL) : 0,
+        .lx = st ? (float)st->l.x / 32767.0f : 0,
+        .ly = st ? (float)st->l.y / 32767.0f : 0,
+        .rx = st ? (float)st->r.x / 32767.0f : 0,
+        .ry = st ? (float)st->r.y / 32767.0f : 0,
+    };
+    rl_pad_publish(player, &p);
+}
+
 static void npad_write_input(hid_npad_internal *n, uint32_t player, const rl_input_snapshot *s)
 {
     uint64_t buttons;
@@ -444,6 +462,7 @@ static void npad_write_input(hid_npad_internal *n, uint32_t player, const rl_inp
     st.l.y = clamp_axis(p->ly);
     st.r.x = clamp_axis(p->rx);
     st.r.y = clamp_axis(p->ry);
+    pad_publish(player, &st);
     st.attributes = HID_ATTR_CONNECTED;
     switch (n->style_set) {
     case HID_STYLE_HANDHELD:
@@ -492,7 +511,7 @@ static void npad_write_disconnected(hid_npad_internal *n)
 static uint32_t update_npads(const rl_input_snapshot *s)
 {
     ports_init();
-    uint32_t changed = 0;
+    uint32_t changed = 0, live = 0;
     for (uint32_t slot = 0; slot < NPAD_SLOTS; slot++) {
         if (npad_setup(slot, desired_style(slot, s)))
             changed |= 1u << slot;
@@ -501,8 +520,13 @@ static uint32_t update_npads(const rl_input_snapshot *s)
             npad_write_disconnected(n);
             continue;
         }
-        npad_write_input(n, slot == HID_NPAD_HANDHELD ? 0 : slot, s);
+        uint32_t player = slot == HID_NPAD_HANDHELD ? 0 : slot;
+        live |= 1u << player;
+        npad_write_input(n, player, s);
     }
+    for (uint32_t player = 0; player < RL_PAD_PLAYERS; player++)
+        if (!(live & (1u << player)))
+            pad_publish(player, NULL);
     npad_write_disconnected(&g.mem->npads[9].state);
     return changed;
 }

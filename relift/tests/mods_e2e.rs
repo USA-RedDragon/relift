@@ -287,6 +287,146 @@ fn bundled_hooks_bind_registers_and_are_switched_at_start() {
     );
 }
 
+/// The general register bindings of float type: `real` binds w1 as a
+/// float, `real64` x1 as a double; each holds the register's bits, so
+/// x1 = 17 is a denormal, not 17.0, and the bits written back are what the
+/// body stored.
+const REAL_MODS: &[(&str, &str)] = &[
+    (
+        "real",
+        "#include <relift/mod.h>\n\nRL_HOOK(main, 0x34, RL_REG(w1, float, f)) {\n    uint32_t b;\n    memcpy(&b, &f, sizeof b);\n    if (f != 17.0f && b == 17) {\n        b = 6;\n        memcpy(&f, &b, sizeof f);\n    }\n}\n",
+    ),
+    (
+        "real64",
+        "#include <relift/mod.h>\n\nRL_HOOK(main, 0x34, RL_REG(x1, double, d)) {\n    uint64_t b;\n    memcpy(&b, &d, sizeof b);\n    if (d != 17.0 && b == 17) {\n        b = 7;\n        memcpy(&d, &b, sizeof d);\n    }\n}\n",
+    ),
+    (
+        "addr",
+        "#include <relift/mod.h>\n\nstatic const uint64_t msg = RL_ADDR(main, 0x1000);\n\nRL_HOOK_ENTRY(main, 0x30, RL_ARG(0, uint64_t, s), RL_ARG(1, uint64_t, len)) {\n    if (s == msg && rl_streq(RL_ADDR(main, 0x1000), \"hello from relift\") && rl_u8(RL_ADDR(main, 0x1004)) == 'o') {\n        len = 4;\n        rl_return();\n    }\n}\n",
+    ),
+];
+
+#[test]
+fn hook_bindings_of_floats_hold_the_register_bits_and_addresses_name_modules() {
+    let Some(p) = Project::new("mods-e2e-real") else {
+        return;
+    };
+    let names: Vec<String> = REAL_MODS.iter().map(|(n, _)| format!("\"{n}\"")).collect();
+    for (name, c) in REAL_MODS {
+        put(&p.dir.join(format!("mods/{name}.c")), c.as_bytes());
+        let others: Vec<&str> = names
+            .iter()
+            .map(String::as_str)
+            .filter(|n| *n != format!("\"{name}\""))
+            .collect();
+        p.add_game_toml(&format!(
+            "\n[[mods.bundled]]\nname = \"{name}\"\nsource = \"mods/{name}.c\"\nexclusive = [{}]\n",
+            others.join(", ")
+        ));
+    }
+    ok(&p.build(&[]));
+    assert_eq!(p.run(&[]), "hello from relift\n".repeat(3));
+    assert_eq!(
+        p.run(&["--relift-set", "mod.real=true"]),
+        "hello \n".repeat(3)
+    );
+    assert_eq!(
+        p.run(&["--relift-set", "mod.real64=true"]),
+        "hello f\n".repeat(3)
+    );
+    assert_eq!(
+        p.run(&["--relift-set", "mod.addr=true"]),
+        "hell\n".repeat(3)
+    );
+    p.add_game_toml(&format!(
+        "\n[[mods.bundled]]\nname = \"bad\"\nsource = \"mods/bad.c\"\nexclusive = [{}]\n",
+        names.join(", ")
+    ));
+    let bad = |c: &str, want: &str| {
+        put(&p.dir.join("mods/bad.c"), c.as_bytes());
+        let e = refused(&p.build(&[]));
+        assert!(e.contains(want), "{e}");
+    };
+    bad(
+        "#include <relift/mod.h>\nRL_HOOK(main, 0x30, RL_REG(x1, float, f)) { f = 1; }\n",
+        "an x register holds 64 bits, bind a float to a w register",
+    );
+    bad(
+        "#include <relift/mod.h>\nRL_HOOK(main, 0x30, RL_REG(w1, double, d)) { d = 1; }\n",
+        "a w register holds 32 bits, bind a double to an x register",
+    );
+    bad(
+        "#include <relift/mod.h>\nRL_HOOK(main, 0x30) {\n    X[2] = RL_ADDR(sub, 0x10);\n}\n",
+        "mods/bad.c:3: RL_ADDR names module sub, which this game does not have (it has main)",
+    );
+    bad(
+        "#include <relift/mod.h>\nRL_HOOK(main, 0x30) {\n    X[2] = RL_ADDR(main, 0x100000);\n}\n",
+        "mods/bad.c:3: RL_ADDR(main, 0x100000) is past the end of main",
+    );
+    bad(
+        "#include <relift/mod.h>\nRL_HOOK(main, 0x30) {\n    X[2] = RL_ADDR(main, 4 * 4);\n}\n",
+        "mods/bad.c:3: RL_ADDR takes (module, offset)",
+    );
+}
+
+/// A hook in the loop of the tiny program with the function in `.data`'s
+/// writer (`diff_program`: the function at 0x30 stores 17 at 0x2000 and
+/// returns): before the message is printed it calls that function with
+/// `rl_call`, which leaves every register as it was, and sets the length
+/// from what the call stored and returned, the frame time (no frame was
+/// presented, so one period of the frame cap) and the pad (none connected).
+const CALL_MOD: &str = r#"#include <relift/mod.h>
+
+RL_HOOK(main, 0x10, RL_REG(x1, uint64_t, len)) {
+    rl_put_u64(RL_ADDR(main, 0x2000), 0);
+    uint64_t sp = SP, x0 = X[0];
+    uint64_t scratch = rl_stack_alloc(32);
+    rl_put_u64(scratch, 3);
+    uint64_t r = rl_call(RL_ADDR(main, 0x30), rl_u64(scratch), 9);
+    if (r != 3 || rl_u64(RL_ADDR(main, 0x2000)) != 17 || SP != sp || X[0] != x0 || scratch % 16 || scratch >= sp)
+        return;
+    rl_pad_state pad = rl_pad(0);
+    if (pad.connected || pad.buttons)
+        return;
+    len = (uint64_t)(1.0f / rl_frame_seconds() + 0.5f) / 10 - 1 + (rl_time_seconds() > 0 ? 0 : 100);
+}
+"#;
+
+#[test]
+fn a_hook_calls_guest_code_and_reads_the_frame_time_and_pad() {
+    if relift_build::find_tool("clang").is_none() {
+        eprintln!("skipped: no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("mods-e2e-call");
+    let dir = tiny::dump_diff(&root);
+    let cache = root.join("cache").display().to_string();
+    let out = tiny::relift(&dir, &["--cache-dir", &cache, "import", "../dump"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let p = Project { root, dir, cache };
+    put(&p.dir.join("mods/call.c"), CALL_MOD.as_bytes());
+    p.add_game_toml("\n[[mods.bundled]]\nname = \"call\"\nsource = \"mods/call.c\"\n");
+    ok(&p.build(&[]));
+    assert_eq!(p.run(&[]), "hello from relift\n".repeat(3));
+    assert_eq!(
+        p.run(&["--relift-set", "mod.call=true"]),
+        "hello\n".repeat(3)
+    );
+    assert_eq!(
+        p.run(&[
+            "--relift-set",
+            "mod.call=true",
+            "--relift-set",
+            "video.frame_cap=30"
+        ]),
+        "he\n".repeat(3)
+    );
+}
+
 #[test]
 fn the_stored_mods_section_lists_code_bundled_and_accepted_mods() {
     let Some(p) = Project::new("mods-e2e-section") else {

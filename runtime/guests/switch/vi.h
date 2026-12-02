@@ -408,10 +408,16 @@ typedef struct vi_clock {
     bool steady;
     /** @brief Steer the grid toward the host's flips; false only measures. */
     bool lock;
+    /** @brief Time between two vsyncs of the grid (ns): VI_VSYNC_NS unless the frame cap asks for another rate. */
+    int64_t period;
 } vi_clock;
 
-/** @brief A grid through epoch, steered when lock is set. */
+/** @brief A grid through epoch at the console's 60 Hz, steered when lock is set. */
 void vi_clock_init(vi_clock *c, int64_t epoch, bool lock);
+/** @brief The vsync period of a rate of hz vsyncs a second: exactly VI_VSYNC_NS for 60 (and for 0 or less). */
+int64_t vi_clock_period_for(int64_t hz);
+/** @brief The period of the vi vsync timeline (ns): VI_VSYNC_NS unless video.frame_cap sets another rate. */
+int64_t vi_vsync_period(void);
 /** @brief The first vsync of the grid strictly after t. */
 int64_t vi_clock_after(const vi_clock *c, int64_t t);
 /**

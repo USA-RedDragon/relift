@@ -7,6 +7,7 @@
  */
 #include "arm64.h"
 
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -216,6 +217,34 @@ int rl_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry)
     c->entry_ra = outer_ra;
     c->entry_set = outer_set;
     return result;
+}
+
+uint64_t rl_arm64_hook_call(rl_ctx *c, uint8_t *mem, uint64_t fn, uint64_t sp, const uint64_t *args, unsigned n,
+                            rl_v128 *v0)
+{
+    unsigned char saved[offsetof(rl_ctx, pend)];
+    memcpy(saved, c, sizeof saved);
+    for (unsigned i = 0; i < 8; i++)
+        c->x[i] = i < n ? args[i] : 0;
+    c->x[30] = 0;
+    c->sp = sp & ~(uint64_t)15;
+    int r = rl_call_guest(c, mem, fn);
+    if (r != RL_OK) {
+        uint32_t kind = c->pend.kind, code = c->pend.code;
+        c->pend.kind = RL_PEND_NONE;
+        if (kind != RL_PEND_EXIT_PROCESS) {
+            rl_guest_fatal(c, "mods", "the guest function 0x%llx that a hook called (rl_call) %s; a call from a hook must return",
+                           (unsigned long long)fn, kind == RL_PEND_UNWIND ? "threw an exception out of it" : "ended its thread");
+            code = c->pend.code;
+            c->pend.kind = RL_PEND_NONE;
+        }
+        rl_process_exit(code);
+    }
+    uint64_t x0 = c->x[0];
+    if (v0)
+        *v0 = c->v[0];
+    memcpy(c, saved, sizeof saved);
+    return x0;
 }
 
 uint64_t rl_arm64_ret_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc)

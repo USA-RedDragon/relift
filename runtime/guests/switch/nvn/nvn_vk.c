@@ -11181,7 +11181,7 @@ static int64_t pace_shown(uint64_t k)
         earliest = done;
     if (k && k + PACE_RING > pace.n) {
         int64_t prev = pace_shown(k - 1);
-        int64_t after = prev + 1 + (int64_t)(pace.interval[i] > 1 ? pace.interval[i] - 1 : 0) * 16666667ll;
+        int64_t after = prev + 1 + (int64_t)(pace.interval[i] > 1 ? pace.interval[i] - 1 : 0) * nvn_vsync_period();
         if (after > earliest)
             earliest = after;
     }
@@ -11195,7 +11195,7 @@ static void pace_present(uint32_t interval)
     if (mode == 3 || interval == 0)
         return;
     int64_t now = now_ns();
-    int64_t earliest = pace.last + (int64_t)(interval > 1 ? interval - 1 : 0) * 16666667ll;
+    int64_t earliest = pace.last + (int64_t)(interval > 1 ? interval - 1 : 0) * nvn_vsync_period();
     int64_t at = nvn_vsync_after(now > earliest ? now : earliest);
     pace.last = at;
     if (mode == 2) {

@@ -8,6 +8,7 @@
 #include "srv_link.h"
 
 #include <relift/ports.h>
+#include <relift/settings.h>
 
 #include <dlfcn.h>
 #include <errno.h>
@@ -973,6 +974,35 @@ TEST(vi_vsync_grid_after)
     CHECK_EQ(vi_clock_after(&c, 1000 - VI_VSYNC_NS), 1000);
     CHECK_EQ(vi_clock_after(&c, 1000 - VI_VSYNC_NS - 1), 1000 - VI_VSYNC_NS);
     CHECK_EQ(vi_clock_after(&c, 1000 + 5 * VI_VSYNC_NS + 3), 1000 + 6 * VI_VSYNC_NS);
+}
+
+TEST(vi_frame_cap_sets_the_vsync_rate)
+{
+    CHECK_EQ(vi_clock_period_for(60), VI_VSYNC_NS);
+    CHECK_EQ(vi_clock_period_for(0), VI_VSYNC_NS);
+    CHECK_EQ(vi_clock_period_for(30), 33333333);
+    CHECK_EQ(vi_clock_period_for(120), 8333333);
+    vi_clock c;
+    vi_clock_init(&c, 1000, false);
+    CHECK_EQ(c.period, VI_VSYNC_NS);
+    c.period = vi_clock_period_for(120);
+    CHECK_EQ(vi_clock_after(&c, 1000), 1000 + 8333333);
+    CHECK_EQ(vi_clock_index(&c, 1000 + 7 * 8333333 + 100), 7);
+    CHECK_EQ(vi_clock_at(&c, 3), 1000 + 3 * 8333333);
+    int64_t last = -1;
+    CHECK_EQ(vi_clock_turn(&c, 1000 + 8333333 + 5, &last), 2);
+    CHECK_EQ(vi_clock_turn(&c, 1000 + 8333333 + 5, &last), 3);
+    fx f;
+    CHECK(fx_setup(&f, false));
+    CHECK_EQ(vi_vsync_period(), VI_VSYNC_NS);
+    CHECK_EQ(rl_settings_set("video.frame_cap", "120"), RL_SETTING_OK);
+    rl_srv_install_vi();
+    CHECK_EQ(vi_vsync_period(), 8333333);
+    int64_t a = vi_vsync_after(1000000000ll);
+    CHECK_EQ(vi_vsync_after(a), a + 8333333);
+    CHECK_EQ(rl_settings_set("video.frame_cap", "60"), RL_SETTING_OK);
+    rl_srv_install_vi();
+    CHECK_EQ(vi_vsync_period(), VI_VSYNC_NS);
 }
 
 static int g_fail_threads;

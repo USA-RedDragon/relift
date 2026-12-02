@@ -711,6 +711,25 @@ source = "mods/fast_text.c"
 
 `RL_HOOK(module, offset, ...)` runs before one instruction, `RL_HOOK_ENTRY` at a function's entry (and may `rl_return()` to skip it), `RL_HOOK_RETURN` before its returns. The build checks every hook against the analysis and every setting against `relift.toml`, and stops with the file and line of a wrong one. Byte patches stay `.pchtxt` or `.ips`.
 
+A hook can also read what the player sees and does, and call the game's own code. A frame-rate mod, for instance:
+
+```c
+RL_HOOK_ENTRY(main, 0x52a3c0, RL_ARG(0, uint64_t, world), RL_FARG(0, float, step)) {
+    if (rl_u64(world + 0x18) != RL_ADDR(main, 0x4bf8a88))
+        return;
+    step *= rl_frame_seconds() * 60.0f;
+    if (rl_pad(0).buttons & RL_PAD_ZR)
+        rl_call(RL_ADDR(main, 0x52b000), world, 1);
+}
+```
+
+- `RL_ADDR(module, offset)` is a guest address by module and offset, resolved by the build, so a hook holds no absolute address.
+- `rl_frame_seconds()` is the time the last presented frame took (1/60 until there are two); run with the `video.frame_cap` setting above 60 for the game to present faster than the console's display allows.
+- `rl_pad(0)` is player 1's pad as the game reads it: `buttons` (`RL_PAD_A` ... `RL_PAD_RSTICK`) and sticks from -1 to 1.
+- `rl_call(fn, args...)` runs a guest function and returns its `x0`, leaving every register of the hooked code as it was. The callee must return and must not reach the same hook again.
+
+A `float` bound to a `w` register (or a `double` to an `x` register) holds the register's bits, as when a game moves a float through a general register. [Hooks](../reference/configuration.md#hooks) lists every form.
+
 ### Report a stop
 
 Open an issue at [github.com/USA-RedDragon/relift/issues](https://github.com/USA-RedDragon/relift/issues) with:

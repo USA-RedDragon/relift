@@ -5,13 +5,24 @@
  *
  * Bindings, each a typed C variable the body reads and writes and that is written back when it changed:
  * - RL_REG(r, T, n): register r (x0 to x30, sp, w0 to w30: the low 32 bits, written back zero-extended as an A64
- *   W write does; s0 to s31 and d0 to d31: the low bytes of the vector register, the rest kept).
+ *   W write does; s0 to s31 and d0 to d31: the low bytes of the vector register, the rest kept). A float bound to a
+ *   w register, or a double to an x register, holds the register's bits (a game that moves a float through a general
+ *   register, `mov w9, #0x3f800000`, gives 1.0f); a float on an x register or a double on a w register does not
+ *   compile.
  * - RL_ARG(i, T, n): the i-th integer or pointer argument, x0 to x7 (RL_HOOK_ENTRY).
  * - RL_FARG(i, T, n): the i-th floating-point argument, v0 to v7, float or double by T (RL_HOOK_ENTRY).
  * - RL_RET(T, n): the result, x0 or (for float and double T) v0 (RL_HOOK_RETURN).
  * A binding of pointer type T holds the host pointer to the register's guest address.
  *
  * Plain views: X[n] (lvalue), SP (lvalue), W(n), S(n), D(n) (values), rl_set_s(n, val), rl_set_d(n, val).
+ *
+ * Calls: rl_call(fn, args...) runs the guest function at guest address fn (RL_ADDR) with x0 to x7 from the integer
+ * args, through dispatch as a BLR would (a lifted, overridden or mod-switched function alike), and returns its x0;
+ * rl_call_f32 and rl_call_f64 return its s0 or d0. Every register is as before afterwards, so the hooked code goes on
+ * unchanged and the body's bindings keep their values. The callee runs below the stack pointer (below what
+ * rl_stack_alloc reserved). Rules: the callee runs arbitrary guest code, so a hook must not call a function that
+ * reaches the same hook again, nor one that takes a lock the hooked code holds; and the callee must return, an
+ * exception thrown out of it or a thread exit ends the process.
  */
 #ifndef RELIFT_ARM64_MOD_H
 #define RELIFT_ARM64_MOD_H
@@ -160,16 +171,58 @@
 
 static inline uint64_t *rl_a64_xp_(rl_ctx *c, int i) { return i == 31 ? &c->sp : &c->x[i]; }
 
+#define RL_MOD_MIN_(a, b) ((a) < (b) ? (a) : (b))
 #define RL_MOD_LD_RLK_X(i, T)                                                                                          \
-    (RL_MOD_IS_PTR_(T) ? (T)(uintptr_t)(rl_hm + *rl_a64_xp_(rl_hc, (i))) : (T)*rl_a64_xp_(rl_hc, (i)))
-#define RL_MOD_ST_RLK_X(i, T, val)                                                                                       \
+    __extension__({                                                                                                    \
+        _Static_assert(!RL_MOD_IS_REAL_(T) || sizeof(T) == 8,                                                          \
+                       "a float binding of an x register: an x register holds 64 bits, bind a float to a w register"); \
+        RL_MOD_LD_X_(i, T);                                                                                            \
+    })
+#define RL_MOD_LD_X_(i, T)                                                                                             \
+    __extension__({                                                                                                    \
+        uint64_t rl_r_ = *rl_a64_xp_(rl_hc, (i));                                                                      \
+        T rl_t_;                                                                                                       \
+        if (RL_MOD_IS_PTR_(T)) {                                                                                       \
+            uintptr_t rl_p_ = (uintptr_t)(rl_hm + rl_r_);                                                              \
+            memcpy(&rl_t_, &rl_p_, RL_MOD_MIN_(sizeof rl_t_, sizeof rl_p_));                                           \
+        } else if (RL_MOD_IS_REAL_(T)) {                                                                               \
+            memcpy(&rl_t_, &rl_r_, RL_MOD_MIN_(sizeof rl_t_, sizeof rl_r_));                                           \
+        } else {                                                                                                       \
+            rl_t_ = (T)rl_r_;                                                                                          \
+        }                                                                                                              \
+        rl_t_;                                                                                                         \
+    })
+#define RL_MOD_ST_RLK_X(i, T, val)                                                                                     \
     do {                                                                                                               \
-        *rl_a64_xp_(rl_hc, (i)) = RL_MOD_IS_PTR_(T) ? rl_mod_addr_(rl_hm, &(val)) : (uint64_t)(val);                       \
+        uint64_t rl_r_ = 0;                                                                                            \
+        if (RL_MOD_IS_PTR_(T))                                                                                         \
+            rl_r_ = rl_mod_addr_(rl_hm, &(val));                                                                       \
+        else if (RL_MOD_IS_REAL_(T))                                                                                   \
+            memcpy(&rl_r_, &(val), RL_MOD_MIN_(sizeof(T), sizeof rl_r_));                                              \
+        else                                                                                                           \
+            rl_r_ = (uint64_t)(val);                                                                                   \
+        *rl_a64_xp_(rl_hc, (i)) = rl_r_;                                                                               \
     } while (0)
-#define RL_MOD_LD_RLK_W(i, T) ((T)(uintptr_t)(uint32_t)rl_hc->x[(i)])
-#define RL_MOD_ST_RLK_W(i, T, val)                                                                                       \
+#define RL_MOD_LD_RLK_W(i, T)                                                                                          \
+    __extension__({                                                                                                    \
+        _Static_assert(!RL_MOD_IS_REAL_(T) || sizeof(T) == 4,                                                          \
+                       "a double binding of a w register: a w register holds 32 bits, bind a double to an x register"); \
+        uint32_t rl_r_ = (uint32_t)rl_hc->x[(i)];                                                                      \
+        T rl_t_;                                                                                                       \
+        if (RL_MOD_IS_REAL_(T))                                                                                        \
+            memcpy(&rl_t_, &rl_r_, RL_MOD_MIN_(sizeof rl_t_, sizeof rl_r_));                                           \
+        else                                                                                                           \
+            rl_t_ = (T)(uintptr_t)rl_r_;                                                                               \
+        rl_t_;                                                                                                         \
+    })
+#define RL_MOD_ST_RLK_W(i, T, val)                                                                                     \
     do {                                                                                                               \
-        rl_hc->x[(i)] = (uint32_t)(uintptr_t)(val);                                                                      \
+        uint32_t rl_r_ = 0;                                                                                            \
+        if (RL_MOD_IS_REAL_(T))                                                                                        \
+            memcpy(&rl_r_, &(val), RL_MOD_MIN_(sizeof(T), sizeof rl_r_));                                              \
+        else                                                                                                           \
+            rl_r_ = (uint32_t)(uintptr_t)(val);                                                                        \
+        rl_hc->x[(i)] = rl_r_;                                                                                         \
     } while (0)
 #define RL_MOD_LD_RLK_V(i, T)                                                                                          \
     __extension__({                                                                                                    \
@@ -182,7 +235,7 @@ static inline uint64_t *rl_a64_xp_(rl_ctx *c, int i) { return i == 31 ? &c->sp :
     do {                                                                                                               \
         memcpy(&rl_hc->v[(i)], &(val), sizeof(T) < 16 ? sizeof(T) : 16);                                                 \
     } while (0)
-#define RL_MOD_LD_RLK_R(i, T) (RL_MOD_IS_REAL_(T) ? RL_MOD_LD_RLK_V(i, T) : RL_MOD_LD_RLK_X(i, T))
+#define RL_MOD_LD_RLK_R(i, T) (RL_MOD_IS_REAL_(T) ? RL_MOD_LD_RLK_V(i, T) : RL_MOD_LD_X_(i, T))
 #define RL_MOD_ST_RLK_R(i, T, val)                                                                                       \
     do {                                                                                                               \
         if (RL_MOD_IS_REAL_(T))                                                                                        \
@@ -205,6 +258,32 @@ static inline uint64_t *rl_a64_xp_(rl_ctx *c, int i) { return i == 31 ? &c->sp :
 #define rl_set_s(n, val) (rl_hc->v[(n)].s[0] = rl_mod_b32_((float)(val)))
 /** @brief Sets the low 64 bits of v<n> to the double v; the rest is kept. */
 #define rl_set_d(n, val) (rl_hc->v[(n)].d[0] = rl_mod_b64_((double)(val)))
+
+static inline uint64_t rl_mod_sp_(const rl_ctx *c) { return c->sp; }
+
+#define RL_MOD_CALL_(fn, v0, ...)                                                                                      \
+    __extension__({                                                                                                    \
+        const uint64_t rl_a_[] = { 0, ##__VA_ARGS__ };                                                                 \
+        _Static_assert(sizeof rl_a_ / sizeof rl_a_[0] <= 9, "rl_call takes at most 8 arguments (x0 to x7)");          \
+        rl_arm64_hook_call(rl_hc, rl_hm, (uint64_t)(fn), rl_hr->sp ? rl_hr->sp : rl_hc->sp, rl_a_ + 1,                \
+                           (unsigned)(sizeof rl_a_ / sizeof rl_a_[0] - 1), (v0));                                      \
+    })
+/** @brief Calls the guest function at guest address fn with up to 8 integer or guest address arguments; its x0. */
+#define rl_call(fn, ...) RL_MOD_CALL_(fn, NULL, ##__VA_ARGS__)
+/** @brief As rl_call; the float the callee returns (s0). */
+#define rl_call_f32(fn, ...)                                                                                           \
+    __extension__({                                                                                                    \
+        rl_v128 rl_v_;                                                                                                 \
+        (void)RL_MOD_CALL_(fn, &rl_v_, ##__VA_ARGS__);                                                                 \
+        rl_mod_f32_(rl_v_.s[0]);                                                                                       \
+    })
+/** @brief As rl_call; the double the callee returns (d0). */
+#define rl_call_f64(fn, ...)                                                                                           \
+    __extension__({                                                                                                    \
+        rl_v128 rl_v_;                                                                                                 \
+        (void)RL_MOD_CALL_(fn, &rl_v_, ##__VA_ARGS__);                                                                 \
+        rl_mod_f64_(rl_v_.d[0]);                                                                                       \
+    })
 
 /** @brief Puts a hook's return value in x0, s0 or d0 (AAPCS64) and gives whether to return. */
 static inline int rl_mod_finish_(rl_ctx *c, const rl_hook_result *r)

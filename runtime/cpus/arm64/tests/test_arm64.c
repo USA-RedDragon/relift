@@ -363,6 +363,89 @@ static rl_ctx *boot_ret(void)
     return c;
 }
 
+static uint64_t g_callee_sp, g_callee_x7;
+
+static uint64_t hook_callee(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    g_callee_sp = c->sp;
+    g_callee_x7 = c->x[7];
+    c->x[0] += c->x[1];
+    c->x[9] = 0xdead;
+    c->v[0].d[0] = 0x4000000000000000ull;
+    c->sp -= 64;
+    c->nzcv[1] = 1;
+    return rl_arm64_ret(c);
+}
+
+static uint64_t hook_callee_throws(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    c->pend.kind = RL_PEND_UNWIND;
+    c->pend.pc = 0x1234;
+    c->pend.sp = c->sp + 16;
+    return RL_PENDING;
+}
+
+static uint64_t hook_callee_exits(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    return (uint64_t)rl_pend_exit_process(c, 7);
+}
+
+static uint32_t g_exit_code = UINT32_MAX;
+
+static void catch_exit(uint32_t code) { g_exit_code = code; }
+
+TEST(arm64_a_hook_call_runs_the_callee_and_keeps_every_register)
+{
+    rl_ctx *c = boot_ret();
+    CHECK(c != NULL);
+    static const rl_fn_entry e[] = { { 0x30000, 4, 0, hook_callee }, { 0x30004, 4, 0, hook_callee_throws },
+                                     { 0x30008, 4, 0, hook_callee_exits } };
+    static rl_unit u;
+    memset(&u, 0, sizeof u);
+    u.abi_version = RL_ABI_VERSION;
+    u.ctx_size = sizeof(rl_ctx);
+    u.fn_count = 3;
+    u.fns = e;
+    u.name = "arm64-hook-call";
+    const rl_unit *list[] = { &u };
+    CHECK_EQ(rl_units_register(list, 1), 0);
+    rl_dispatch_view(c);
+    for (int i = 0; i < 31; i++)
+        c->x[i] = 0x100 + (uint64_t)i;
+    c->sp = 0x7000;
+    c->v[0].d[0] = 1;
+    c->nzcv[1] = 0;
+    rl_ctx before;
+    memcpy(&before, c, sizeof before);
+    const uint64_t args[] = { 40, 2 };
+    rl_v128 v0;
+    CHECK_EQ(rl_arm64_hook_call(c, rl_mem_base(), 0x30000, 0x6ff8, args, 2, &v0), 42);
+    CHECK_EQ(v0.d[0], 0x4000000000000000ull);
+    CHECK_EQ(g_callee_sp, 0x6ff0);
+    CHECK_EQ(g_callee_x7, 0);
+    CHECK_EQ(memcmp(c, &before, offsetof(rl_ctx, pend)), 0);
+    CHECK_EQ(c->pend.kind, RL_PEND_NONE);
+    CHECK_EQ(rl_arm64_hook_call(c, rl_mem_base(), 0x30000, c->sp, args, 1, NULL), 40);
+    rl_set_exit_hook(catch_exit);
+    int fds[2];
+    static char out[8192];
+    int saved = capture_begin(fds);
+    CHECK(saved >= 0);
+    rl_arm64_hook_call(c, rl_mem_base(), 0x30004, c->sp, args, 0, NULL);
+    capture_end(fds, saved, out, sizeof out);
+    CHECK_EQ(g_exit_code, RL_EXIT_SOFTWARE);
+    CHECK(strstr(out, "the guest function 0x30004 that a hook called (rl_call) threw an exception out of it") != NULL);
+    CHECK_EQ(memcmp(c, &before, offsetof(rl_ctx, pend)), 0);
+    CHECK_EQ(c->pend.kind, RL_PEND_NONE);
+    g_exit_code = UINT32_MAX;
+    rl_arm64_hook_call(c, rl_mem_base(), 0x30008, c->sp, args, 0, NULL);
+    CHECK_EQ(g_exit_code, 7);
+    rl_set_exit_hook(NULL);
+}
+
 TEST(arm64_a_return_elsewhere_continues_at_its_target)
 {
     rl_ctx *c = boot_ret();
