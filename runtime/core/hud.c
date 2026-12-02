@@ -50,8 +50,13 @@ typedef struct node {
     float moved_x, moved_y;
     /** @brief The part of moved_x and moved_y the plan's side moves made (a pane under a moved one is not moved again). */
     float pushed_x, pushed_y;
+    /** @brief The placement group's move and size for it when it heads one (rl_hud_set_place): scale, then add. */
+    float gs, gx, gy;
+    /** @brief The placement moves in its stored transform, its ancestors' and its own: the transform is scaled by ps
+     * about the canvas's origin, then moved by px and py. The panes made from it carry them. */
+    float ps, px, py;
     /** @brief What it is (rl_hud_class). */
-    uint8_t kind, rule, flags;
+    uint8_t kind, rule, flags, place;
     /** @brief It draws itself; it holds a nested layout. */
     uint8_t drawn, part;
     /** @brief The panes made from it are noted (a HUD tree's, a held or a fill layout's). */
@@ -67,7 +72,8 @@ typedef struct scratch {
     int32_t parent, child, sibling;
     float lo, hi, ylo, yhi, rest;
     float dx, dy, wide, tall;
-    uint8_t ext, exty, rested, menu, hud;
+    float gs, gx, gy;
+    uint8_t ext, exty, rested, menu, hud, placed;
 } scratch;
 
 /** @brief The scales and moves a shape gives (set_shape). */
@@ -96,8 +102,17 @@ static int g_log_each, g_log_left, g_log_read;
 static uint64_t g_marks[MARKS];
 static int g_mark_n;
 static _Thread_local uint64_t t_parent;
+/** @brief The player's place and size per placement group (rl_hud_set_place): share across, share up, scale. */
+static float g_place[RL_HUD_PLACES][3];
+/** @brief A placement group's rectangle at rest as the game half gives it (rl_hud_set_place_box): x0, x1, y0, y1. */
+static float g_box[RL_HUD_PLACES][4];
+/** @brief Some placement group was ever given a place: the plan runs at the design shape too. */
+static int g_place_on;
 
 static int on(void) { return __atomic_load_n(&g_sh.on, __ATOMIC_ACQUIRE); }
+
+/** @brief The plan runs: the shape differs from the design's, or the player placed a group. */
+static int active(void) { return on() || __atomic_load_n(&g_place_on, __ATOMIC_ACQUIRE); }
 
 static uint32_t home(uint64_t key) { return (uint32_t)((key >> 4) * 0x9E3779B1u) & (SLOTS - 1); }
 
@@ -115,7 +130,11 @@ static node *find(uint64_t key)
     return NULL;
 }
 
-static void fresh(node *n) { memset((char *)n + sizeof n->key, 0, sizeof *n - sizeof n->key); }
+static void fresh(node *n)
+{
+    memset((char *)n + sizeof n->key, 0, sizeof *n - sizeof n->key);
+    n->gs = n->ps = 1.0f;
+}
 
 /** @brief Empties the table; every pane is noted again when next placed. Called with g_lock held or before any use. */
 static void forget(void)
@@ -132,6 +151,8 @@ static void drop(node *n)
 {
     n->dx = n->dy = 0.0f;
     n->wide = n->tall = 1.0f;
+    n->gs = n->ps = 1.0f;
+    n->gx = n->gy = n->px = n->py = 0.0f;
     n->group = 0;
     __atomic_store_n(&n->dead, 1, __ATOMIC_RELEASE);
 }
@@ -195,6 +216,42 @@ void rl_hud_reset(void)
     g_planned_frame = 0;
     g_log_read = 0;
     g_mark_n = 0;
+    memset(g_place, 0, sizeof g_place);
+    memset(g_box, 0, sizeof g_box);
+    __atomic_store_n(&g_place_on, 0, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&g_lock);
+}
+
+void rl_hud_set_place(int place, float x, float y, float scale)
+{
+    if (place < 1 || place > RL_HUD_PLACES || !isfinite(x) || !isfinite(y) || !(scale > 0.0f))
+        return;
+    pthread_mutex_lock(&g_lock);
+    float *g = g_place[place - 1];
+    const float s = g[2] > 0.0f ? g[2] : 1.0f;
+    if (g[0] != x || g[1] != y || s != scale) {
+        g[0] = x;
+        g[1] = y;
+        g[2] = scale;
+        if (x != 0.0f || y != 0.0f || scale != 1.0f)
+            __atomic_store_n(&g_place_on, 1, __ATOMIC_RELEASE);
+        uint32_t f = __atomic_load_n(&g_force, __ATOMIC_RELAXED);
+        while (f < 2 && !__atomic_compare_exchange_n(&g_force, &f, 2, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+            ;
+    }
+    pthread_mutex_unlock(&g_lock);
+}
+
+void rl_hud_set_place_box(int place, float x0, float x1, float y0, float y1)
+{
+    if (place < 1 || place > RL_HUD_PLACES || !isfinite(x0) || !isfinite(x1) || !isfinite(y0) || !isfinite(y1))
+        return;
+    pthread_mutex_lock(&g_lock);
+    float *b = g_box[place - 1];
+    b[0] = x0;
+    b[1] = x1;
+    b[2] = y0;
+    b[3] = y1;
     pthread_mutex_unlock(&g_lock);
 }
 
@@ -298,7 +355,9 @@ void rl_hud_placed(const rl_hud_pane *p, rl_hud_move *move)
     t_parent = 0;
     move->dx = move->dy = 0.0f;
     move->fit = move->wide = move->tall = 1.0f;
-    if (!on() || !g_nodes || !g_game.classify)
+    move->place_scale = 1.0f;
+    move->place_x = move->place_y = 0.0f;
+    if (!active() || !g_nodes || !g_game.classify)
         return;
     const node *pn = parent ? find(parent) : NULL;
     if (parent && !(pn && pn->group && !__atomic_load_n(&pn->dead, __ATOMIC_ACQUIRE) && pn->tree)) {
@@ -315,6 +374,7 @@ void rl_hud_placed(const rl_hud_pane *p, rl_hud_move *move)
         n->kind = c.kind;
         n->rule = c.rule;
         n->flags = c.flags;
+        n->place = c.place <= RL_HUD_PLACES ? c.place : 0;
         if (!parent && g_log_each > 0 && g_game.name) {
             char name[96];
             g_game.name(p->key, p->group, name, sizeof name);
@@ -322,14 +382,18 @@ void rl_hud_placed(const rl_hud_pane *p, rl_hud_move *move)
                    (c.flags & RL_HUD_IS_HUD)    ? "the HUD's"
                    : (c.flags & RL_HUD_IS_FULL) ? "over the whole picture"
                    : c.kind == RL_HUD_HELD      ? "held at the HUD's size"
+                   : (c.flags & RL_HUD_IS_PLACED) ? "placed with the HUD's"
                                                 : "a menu's");
         }
     }
-    n->tree = (uint8_t)((n->kind == RL_HUD_PLAIN && (parent || (n->flags & (RL_HUD_IS_HUD | RL_HUD_IS_FILL)))) ||
+    n->tree = (uint8_t)((n->kind == RL_HUD_PLAIN &&
+                         (parent || (n->flags & (RL_HUD_IS_HUD | RL_HUD_IS_FILL | RL_HUD_IS_PLACED)))) ||
                         n->kind == RL_HUD_HELD);
     const float in_x = pn ? pn->moved_x : 0.0f, in_y = pn ? pn->moved_y : 0.0f;
     const float push_x = pn ? pn->pushed_x : 0.0f, push_y = pn ? pn->pushed_y : 0.0f;
-    const float x = p->x - in_x, y = p->y - in_y;
+    const float ps = pn && pn->ps > 0.0f ? pn->ps : 1.0f, ppx = pn ? pn->px : 0.0f, ppy = pn ? pn->py : 0.0f;
+    const float x = (p->x - ppx) / ps - in_x, y = (p->y - ppy) / ps - in_y;
+    const float pw = p->w / ps, ph = p->h / ps;
     n->parent = parent;
     n->group = p->group;
     n->drawn = p->drawn;
@@ -337,17 +401,28 @@ void rl_hud_placed(const rl_hud_pane *p, rl_hud_move *move)
     n->ox = x;
     n->oy = y;
     n->from = pn ? pn->ox : NAN;
-    n->x0 = x - (p->anchor_x == 1 ? p->w * 0.5f : p->anchor_x == 2 ? p->w : 0.0f);
-    n->x1 = n->x0 + p->w;
-    n->y1 = y + (p->anchor_y == 1 ? p->h * 0.5f : p->anchor_y == 2 ? p->h : 0.0f);
-    n->y0 = n->y1 - p->h;
+    n->x0 = x - (p->anchor_x == 1 ? pw * 0.5f : p->anchor_x == 2 ? pw : 0.0f);
+    n->x1 = n->x0 + pw;
+    n->y1 = y + (p->anchor_y == 1 ? ph * 0.5f : p->anchor_y == 2 ? ph : 0.0f);
+    n->y0 = n->y1 - ph;
     const float side_x = push_x != 0.0f ? 0.0f : n->dx, side_y = push_y != 0.0f ? 0.0f : n->dy;
     n->moved_x = in_x + side_x;
     n->pushed_x = push_x + side_x;
     n->moved_y = in_y + side_y;
     n->pushed_y = push_y + side_y;
-    move->dx = side_x;
-    move->dy = side_y;
+    move->dx = side_x * ps;
+    move->dy = side_y * ps;
+    n->ps = ps;
+    n->px = ppx;
+    n->py = ppy;
+    if (n->place && n->gs > 0.0f && (n->gs != 1.0f || n->gx != 0.0f || n->gy != 0.0f)) {
+        move->place_scale = n->gs;
+        move->place_x = n->gx;
+        move->place_y = n->gy;
+        n->ps = ps * n->gs;
+        n->px = ppx * n->gs + n->gx;
+        n->py = ppy * n->gs + n->gy;
+    }
     move->wide = n->wide > 0.0f ? n->wide : 1.0f;
     move->tall = n->tall > 0.0f ? n->tall : 1.0f;
     const float fit = g_sh.fit;
@@ -582,6 +657,77 @@ static void gather(void)
 /** @brief Live and still its layout's. */
 static int live(const node *n) { return n->key && n->group && !__atomic_load_n(&n->dead, __ATOMIC_ACQUIRE); }
 
+/**
+ * @brief One axis of a placement group spanning lo to hi: the move, after scaling by s about the canvas's origin, that
+ * puts its middle share of the picture (half extent `half`, canvas units) from where it was, kept on the picture.
+ */
+static float place_axis(float lo, float hi, float share, float s, float half)
+{
+    const float mid = (lo + hi) * 0.5f, reach = (hi - lo) * 0.5f * s;
+    const float room = fmaxf(0.0f, half * 0.99f - reach);
+    return fminf(room, fmaxf(-room, mid + 2.0f * half * share)) - s * mid;
+}
+
+/** @brief The placement groups' moves and sizes, from where their heads and what is in them reach after the plan. */
+static void place_groups(void)
+{
+    float place[RL_HUD_PLACES][3], box[RL_HUD_PLACES][4];
+    pthread_mutex_lock(&g_lock);
+    memcpy(place, g_place, sizeof place);
+    memcpy(box, g_box, sizeof box);
+    pthread_mutex_unlock(&g_lock);
+    float lo[RL_HUD_PLACES], hi[RL_HUD_PLACES], ylo[RL_HUD_PLACES], yhi[RL_HUD_PLACES];
+    for (int g = 0; g < RL_HUD_PLACES; g++) {
+        lo[g] = ylo[g] = INFINITY;
+        hi[g] = yhi[g] = -INFINITY;
+    }
+    EACH(i)
+    {
+        const node *n = &g_nodes[i];
+        if (!live(n) || !n->place || !g_scr[i].placed)
+            continue;
+        const int g = n->place - 1;
+        reach_x(i, 0);
+        reach_y(i, 0);
+        float dx = 0.0f, dy = 0.0f;
+        for (int a = i, d = 0; a >= 0 && d < 64; a = g_scr[a].parent, d++) {
+            if (dx == 0.0f)
+                dx = g_scr[a].dx;
+            if (dy == 0.0f)
+                dy = g_scr[a].dy;
+        }
+        if (box[g][1] > box[g][0] && box[g][3] > box[g][2]) {
+            const float bx = box[g][0] + box[g][1], by = box[g][2] + box[g][3];
+            dx = bx > 0.0f ? g_sh.ex : bx < 0.0f ? -g_sh.ex : 0.0f;
+            dy = by > 0.0f ? g_sh.ey : by < 0.0f ? -g_sh.ey : 0.0f;
+            lo[g] = box[g][0] + dx;
+            hi[g] = box[g][1] + dx;
+            ylo[g] = box[g][2] + dy;
+            yhi[g] = box[g][3] + dy;
+            continue;
+        }
+        lo[g] = fminf(lo[g], g_scr[i].lo + dx);
+        hi[g] = fmaxf(hi[g], g_scr[i].hi + dx);
+        ylo[g] = fminf(ylo[g], g_scr[i].ylo + dy);
+        yhi[g] = fmaxf(yhi[g], g_scr[i].yhi + dy);
+    }
+    const float hx = g_sh.half_w / (g_sh.qx > 0.0f ? g_sh.qx : 1.0f);
+    const float hy = g_sh.half_h / (g_sh.qy > 0.0f ? g_sh.qy : 1.0f);
+    EACH(i)
+    {
+        const node *n = &g_nodes[i];
+        if (!live(n) || !n->place || !g_scr[i].placed)
+            continue;
+        const int g = n->place - 1;
+        const float s = place[g][2] > 0.0f ? place[g][2] : 1.0f;
+        if ((place[g][0] == 0.0f && place[g][1] == 0.0f && s == 1.0f) || !(hi[g] >= lo[g]) || !(yhi[g] >= ylo[g]))
+            continue;
+        g_scr[i].gs = s;
+        g_scr[i].gx = place_axis(lo[g], hi[g], place[g][0], s, hx);
+        g_scr[i].gy = place_axis(ylo[g], yhi[g], place[g][1], s, hy);
+    }
+}
+
 /** @brief The plan from the noted panes; with the shape off, every pane goes back to the game's. */
 static void plan(void)
 {
@@ -592,8 +738,9 @@ static void plan(void)
         memset(s, 0, sizeof *s);
         s->parent = s->child = s->sibling = -1;
         s->wide = s->tall = 1.0f;
+        s->gs = 1.0f;
     }
-    if (g_sh.on) {
+    if (active()) {
         EACH(i)
         {
             node *n = &g_nodes[i];
@@ -635,6 +782,8 @@ static void plan(void)
             g_scr[top].menu = (uint8_t)((t->flags & RL_HUD_IS_HUD) && marked(t->group));
             g_scr[i].hud = (uint8_t)(((t->flags & RL_HUD_IS_HUD) && !g_scr[top].menu) ||
                                      ((t->flags & RL_HUD_IS_FILL) && g_sh.fill_hud));
+            g_scr[i].placed = (uint8_t)(((t->flags & RL_HUD_IS_HUD) && !g_scr[top].menu) ||
+                                        ((t->flags & RL_HUD_IS_PLACED) && t->kind == RL_HUD_PLAIN));
         }
         EACH(i)
         {
@@ -673,13 +822,17 @@ static void plan(void)
                     g_scr[i].tall = g_sh.fill_y;
                 }
             }
+        if (__atomic_load_n(&g_place_on, __ATOMIC_ACQUIRE))
+            place_groups();
     }
     int changed = 0;
     EACH(i)
     {
         node *n = &g_nodes[i];
         const scratch *s = &g_scr[i];
-        if (!n->key || (n->dx == s->dx && n->dy == s->dy && n->wide == s->wide && n->tall == s->tall && n->menu == s->menu))
+        if (!n->key || (n->dx == s->dx && n->dy == s->dy && n->wide == s->wide && n->tall == s->tall &&
+                        n->menu == s->menu && n->gs == s->gs && fabsf(n->gx - s->gx) < 0.5f &&
+                        fabsf(n->gy - s->gy) < 0.5f))
             continue;
         told(n, s);
         n->dx = s->dx;
@@ -687,6 +840,9 @@ static void plan(void)
         n->wide = s->wide;
         n->tall = s->tall;
         n->menu = s->menu;
+        n->gs = s->gs;
+        n->gx = s->gx;
+        n->gy = s->gy;
         changed = 1;
     }
     if (changed) {
@@ -710,7 +866,7 @@ void rl_hud_tick(void)
         uint32_t f = __atomic_load_n(&g_force, __ATOMIC_RELAXED);
         if (f)
             __atomic_compare_exchange_n(&g_force, &f, f - 1, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
-        if (on())
+        if (active())
             plan();
     }
     pthread_mutex_unlock(&g_plan_lock);
