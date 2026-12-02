@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use relift::game_settings::{gb_settings, nds_settings, runtime_settings, touch_pad_settings};
+use relift::game_settings::{
+    gb_settings, input_settings, nds_settings, runtime_settings, touch_pad_settings,
+};
 
 const HARNESS: &str = r#"#include <stdio.h>
 #include "core.h"
@@ -12,7 +14,7 @@ _Bool rl_warmup_blocking(void) { return 0; }
 size_t rl_switch_render_sizes(rl_render_size *out, size_t max) { (void)out; (void)max; return 0; }
 int main(void)
 {
-    static char b[65536];
+    static char b[1 << 20];
     DECLARE();
     rl_settings_schema_json(b, sizeof b);
     puts(b);
@@ -62,6 +64,8 @@ fn declared(
         "core/touchpad.c",
         "core/touchpad_draw.c",
         "core/touchpad_font.c",
+        "core/mouse.c",
+        "core/appinfo.c",
     ]
     .iter()
     .chain(sources)
@@ -110,6 +114,36 @@ fn numbers_as_floats(v: serde_json::Value) -> serde_json::Value {
     }
 }
 
+/// The keys of runtime_settings that the Vulkan forwarding and the Switch declare, not the core.
+const SWITCH_KEYS: &[&str] = &[
+    "vk.keep_attachments",
+    "vk.decode_bc",
+    "vi.follow_display",
+    "nvn.memory",
+    "kernel.layout",
+    "clock.fixed_step",
+    "net.mode",
+    "user.name",
+    "net.interface",
+    "cpu.pac",
+    "cpu.pac_seed",
+    "debug.hang_after",
+    "system.console_mode",
+];
+
+/// runtime_settings in the order the C declares them: rl_settings_declare_runtime declares the mouse and input
+/// settings (input_settings) right after the core's own list, which ends with stats.trace.
+fn core_settings() -> Vec<relift_info::Setting> {
+    let mut rust = runtime_settings();
+    let at = rust
+        .iter()
+        .position(|s| s.key == "stats.trace")
+        .expect("the core list ends with stats.trace")
+        + 1;
+    rust.splice(at..at, input_settings());
+    rust
+}
+
 #[test]
 fn the_runtime_schema_in_c_equals_the_list_in_rust() {
     let Some(mut c) = declared(
@@ -138,7 +172,7 @@ fn the_runtime_schema_in_c_equals_the_list_in_rust() {
             .starts_with("input.touch_pad.layout.switch.")
     });
     assert!(c.len() < layout);
-    let mut rust = runtime_settings();
+    let mut rust = core_settings();
     rust.extend(touch_pad_settings());
     assert_eq!(c, as_json(&rust));
 }
@@ -153,51 +187,8 @@ fn the_game_boy_schema_in_c_equals_the_lists_in_rust() {
     ) else {
         return;
     };
-    let mut rust = runtime_settings();
-    rust.retain(|s| {
-        matches!(
-            s.key.as_str(),
-            "menu.launch"
-                | "menu.script"
-                | "video.frame_limit"
-                | "video.window_size"
-                | "audio.volume"
-                | "audio.output"
-                | "audio.mute_background"
-                | "video"
-                | "language"
-                | "video.present_mode"
-                | "video.present_trace"
-                | "video.fullscreen"
-                | "video.gpu_driver"
-                | "gpu.math"
-                | "gpu.clock_floor"
-                | "video.render_resolution"
-                | "gpu.profile"
-                | "gpu.profile_memory"
-                | "picture.aa"
-                | "picture.aa_quality"
-                | "picture.filter"
-                | "picture.upscaler"
-                | "picture.upscale_scale"
-                | "picture.taa_sharpness"
-                | "renderdoc.capture"
-                | "renderdoc.capture_dir"
-                | "present.capture"
-                | "present.flash"
-                | "debug.gdb"
-                | "debug.trace_fn"
-                | "debug.gdb_wait"
-                | "debug.snapshot"
-                | "text_entry.text"
-                | "text_entry.default"
-                | "text_entry.panel"
-                | "save.dir"
-                | "vk.device"
-                | "stats.every"
-                | "stats.trace"
-        )
-    });
+    let mut rust = core_settings();
+    rust.retain(|s| !SWITCH_KEYS.contains(&s.key.as_str()));
     rust.extend(gb_settings());
     assert_eq!(c, as_json(&rust));
 }

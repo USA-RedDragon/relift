@@ -2264,12 +2264,12 @@ static void put_json_str(sink *k, const char *s)
 static void put_fmt(sink *k, const char *fmt, ...) RL_PRINTF(2, 3);
 static void put_fmt(sink *k, const char *fmt, ...)
 {
-    char tmp[64];
+    char tmp[256];
     va_list ap;
     va_start(ap, fmt);
     int n = vsnprintf(tmp, sizeof tmp, fmt, ap);
     va_end(ap);
-    put(k, tmp, n > 0 ? (size_t)n : 0);
+    put(k, tmp, n <= 0 ? 0 : (size_t)n < sizeof tmp ? (size_t)n : sizeof tmp - 1);
 }
 
 static void put_field(sink *k, const char *name, const char *val)
