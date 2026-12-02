@@ -275,6 +275,31 @@ pub struct Needs {
     /// Whether the binary needs a save folder.
     #[serde(default)]
     pub save_folder: bool,
+    /// The CPU the program's host code was compiled for, which the program
+    /// checks at start; none in a build for a phone or another fixed target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu: Option<CpuNeed>,
+}
+
+/// The CPU a host build was compiled for (`relift build --cpu`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CpuNeed {
+    /// The setting's value: a choice such as `this-computer` or
+    /// `ryzen-3000`, or a compiler CPU name.
+    pub choice: String,
+    /// The choice in plain words, as players see it: `AMD Ryzen 3000 or
+    /// newer`, or the computer the build was made on.
+    pub name: String,
+    /// The compiler's name of the CPU the code was tuned and compiled for,
+    /// such as `znver1` (for `this-computer`, the building machine's).
+    pub cpu: String,
+    /// The instruction set extensions the code may use, which the program
+    /// checks for at start, lowercase (`avx2`, `bmi2`).
+    pub features: Vec<String>,
+    /// Extensions the compiler enables for this CPU that relift does not
+    /// know, so the start check cannot test them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unchecked: Vec<String>,
 }
 
 /// A directory tree the binary expects.

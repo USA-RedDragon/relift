@@ -468,6 +468,7 @@ pub fn switch_document(
         },
         dlc: crate::gamedata::dlc(import).is_some(),
         save_folder: true,
+        cpu: None,
     };
     info.mods = Mods {
         accepts: Mods::switch_accepts(),

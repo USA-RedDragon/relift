@@ -111,9 +111,37 @@ fn report_lines(info: Option<&crate::Info>, doc: &[u8]) -> Vec<(String, String)>
                 code.join(", ")
             },
         ));
+        if let Some(c) = &i.needs.cpu {
+            out.push(("cpu".to_string(), format!("{} ({})", c.name, c.cpu)));
+        }
     }
     out.push(("build".to_string(), build_digest(doc)));
     out
+}
+
+/// The definition of `rl_cpu_build_info` (`relift/cpucheck.h`), the record
+/// of the CPU a host build was compiled for that the program checks at
+/// start; with no CPU it lists no features, and the check passes.
+fn cpu_c(cpu: Option<&crate::CpuNeed>) -> String {
+    let mut t = String::from("#include <relift/cpucheck.h>\n");
+    let Some(c) = cpu else {
+        t.push_str("const rl_cpu_build rl_cpu_build_info = { 0, 0, 0, 0, 0 };\n");
+        return t;
+    };
+    t.push_str("static const char *const relift_cpu_features[] = {\n");
+    for f in &c.features {
+        let _ = writeln!(t, "    {},", c_string(f));
+    }
+    t.push_str("    0\n};\n");
+    let _ = writeln!(
+        t,
+        "const rl_cpu_build rl_cpu_build_info = {{ {}, {}, {}, relift_cpu_features, {} }};",
+        c_string(&c.choice),
+        c_string(&c.name),
+        c_string(&c.cpu),
+        c.features.len()
+    );
+    t
 }
 
 /// The C file of a binary: the document in its own section, the same
@@ -178,6 +206,7 @@ pub fn c_source(doc: &[u8]) -> String {
         .iter()
         .map(|(k, v)| format!("    rl_report_info({}, {});\n", c_string(k), c_string(v)))
         .collect();
+    t.push_str(&cpu_c(info.as_ref().and_then(|i| i.needs.cpu.as_ref())));
     let game = info.as_ref().is_none_or(|i| i.identity.is_game());
     let _ = write!(
         t,
