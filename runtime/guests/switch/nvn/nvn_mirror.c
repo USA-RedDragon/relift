@@ -1419,10 +1419,20 @@ static void note_marked_pages(void)
     for (uint32_t i = 0; i < mi.n; i++) {
         mirror *m = mi.v[i];
         uint64_t run = 0, run_len = 0;
-        for (uint64_t off = 0; off < m->size; off += PAGE) {
-            uint64_t b = ((m->gpu + off) / PAGE) & (WRITTEN_PAGE_BITS - 1);
-            bool set = bits[b / 32] >> (b % 32) & 1;
-            if (proof && set) {
+        const uint64_t base = m->gpu / PAGE, np = (m->size + PAGE - 1) / PAGE;
+        for (uint64_t k = 0; k < np; k++) {
+            uint64_t b = (base + k) & (WRITTEN_PAGE_BITS - 1);
+            uint32_t v = bits[b / 32] >> (b % 32);
+            if (!v) {
+                k += 31 - b % 32;
+                continue;
+            }
+            k += (uint64_t)__builtin_ctz(v);
+            if (k >= np)
+                break;
+            const uint64_t off = k * PAGE;
+            const bool set = true;
+            if (proof) {
                 uint64_t lo = m->guest + off, hi = lo + (m->size - off < PAGE ? m->size - off : PAGE);
                 marked++;
                 if (!nvn_vk_wr_predicted(lo, hi, &anywhere) && !outside++)
