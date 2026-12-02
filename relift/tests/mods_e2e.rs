@@ -427,6 +427,42 @@ fn a_hook_calls_guest_code_and_reads_the_frame_time_and_pad() {
     );
 }
 
+/// A hook on the loop's `b.ne` (after `subs x19, x19, #1`) reads the flags
+/// the `subs` set and, on the first pass (x19 = 2: N 0, Z 0, C 1), sets Z,
+/// so the branch falls through and the message is printed once; x19 is not
+/// touched.
+const FLAG_MOD: &str = r#"#include <relift/mod.h>
+
+RL_HOOK(main, 0x14, RL_REG(x19, uint64_t, left)) {
+    if (left == 2 && !FLAG(N) && !FLAG(Z) && FLAG(C) && !FLAG(V))
+        rl_set_flag(Z, 1);
+}
+"#;
+
+#[test]
+fn a_hook_reads_and_sets_the_condition_flags() {
+    let Some(p) = Project::new("mods-e2e-flags") else {
+        return;
+    };
+    put(&p.dir.join("mods/flag.c"), FLAG_MOD.as_bytes());
+    p.add_game_toml("\n[[mods.bundled]]\nname = \"flag\"\nsource = \"mods/flag.c\"\n");
+    ok(&p.build(&[]));
+    assert_eq!(p.run(&[]), "hello from relift\n".repeat(3));
+    assert_eq!(
+        p.run(&["--relift-set", "mod.flag=true"]),
+        "hello from relift\n"
+    );
+    p.add_game_toml(
+        "\n[[mods.bundled]]\nname = \"bad\"\nsource = \"mods/bad.c\"\nexclusive = [\"flag\"]\n",
+    );
+    put(
+        &p.dir.join("mods/bad.c"),
+        b"#include <relift/mod.h>\nRL_HOOK(main, 0x14) {\n    rl_set_flag(Q, 1);\n}\n",
+    );
+    let e = refused(&p.build(&[]));
+    assert!(e.contains("RL_A64_FLAG_Q"), "{e}");
+}
+
 #[test]
 fn the_stored_mods_section_lists_code_bundled_and_accepted_mods() {
     let Some(p) = Project::new("mods-e2e-section") else {
