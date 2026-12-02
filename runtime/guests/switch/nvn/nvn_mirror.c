@@ -514,7 +514,20 @@ static void mirror_destroy(mirror *m)
 
 static void readback_change(uint64_t addr, uint64_t size, int content);
 
-bool nvn_mirror_make(uint64_t guest, uint64_t size, nvn_import *out)
+static bool mirror_make(uint64_t guest, uint64_t size, const nvn_import *again, nvn_import *out);
+
+bool nvn_mirror_make(uint64_t guest, uint64_t size, nvn_import *out) { return mirror_make(guest, size, NULL, out); }
+
+bool nvn_mirror_make_at(uint64_t guest, uint64_t size, const nvn_import *again, nvn_import *out)
+{
+    memset(out, 0, sizeof *out);
+    if (!again || !again->mem_opaque || !nvn_vk_address_replay())
+        return false;
+    return mirror_make(guest, size, again, out);
+}
+
+/** @brief A mirror; with again, at again's device address by its opaque capture addresses (nvn_mirror_make_at). */
+static bool mirror_make(uint64_t guest, uint64_t size, const nvn_import *again, nvn_import *out)
 {
     memset(out, 0, sizeof *out);
     if (!nvn_vk_ready() || !size)
@@ -553,7 +566,11 @@ bool nvn_mirror_make(uint64_t guest, uint64_t size, nvn_import *out)
         mirror_destroy(m);
         return false;
     }
+    VkBufferOpaqueCaptureAddressCreateInfo boc = { .sType = VK_STRUCTURE_TYPE_BUFFER_OPAQUE_CAPTURE_ADDRESS_CREATE_INFO,
+                                                   .opaqueCaptureAddress = again ? again->buf_opaque : 0 };
     VkBufferCreateInfo bci = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+                               .pNext = again && again->buf_opaque ? &boc : NULL,
+                               .flags = again ? VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT : 0,
                                .size = size,
                                .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
                                         VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
@@ -570,11 +587,18 @@ bool nvn_mirror_make(uint64_t guest, uint64_t size, nvn_import *out)
     int32_t t = nvn_vk_mem_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     if (t < 0)
         t = nvn_vk_mem_type(req.memoryTypeBits, 0);
+    VkMemoryOpaqueCaptureAddressAllocateInfo moc = {
+        .sType = VK_STRUCTURE_TYPE_MEMORY_OPAQUE_CAPTURE_ADDRESS_ALLOCATE_INFO,
+        .opaqueCaptureAddress = again ? again->mem_opaque : 0,
+    };
     VkMemoryAllocateFlagsInfo fl = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO,
-                                     .flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT };
+                                     .pNext = again ? &moc : NULL,
+                                     .flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT |
+                                              (again ? VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT : 0) };
+    /* at an import's address: the import's allocation size (its range), as the replayed allocation had */
     VkMemoryAllocateInfo mai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
                                  .pNext = &fl,
-                                 .allocationSize = req.size,
+                                 .allocationSize = again && req.size <= size ? size : req.size,
                                  .memoryTypeIndex = (uint32_t)t };
     if (t < 0 || VK(vkAllocateMemory)(g.dev, &mai, NULL, &m->mem) != VK_SUCCESS ||
         VK(vkBindBufferMemory)(g.dev, m->buf, m->mem, 0) != VK_SUCCESS) {
@@ -583,6 +607,15 @@ bool nvn_mirror_make(uint64_t guest, uint64_t size, nvn_import *out)
     }
     VkBufferDeviceAddressInfo ai = { .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = m->buf };
     m->gpu = VK(vkGetBufferDeviceAddress)(g.dev, &ai);
+    uint64_t buf_opaque = 0, mem_opaque = 0;
+    if (again) {
+        VkDeviceMemoryOpaqueCaptureAddressInfo mo = {
+            .sType = VK_STRUCTURE_TYPE_DEVICE_MEMORY_OPAQUE_CAPTURE_ADDRESS_INFO,
+            .memory = m->mem,
+        };
+        buf_opaque = VK(vkGetBufferOpaqueCaptureAddress)(g.dev, &ai);
+        mem_opaque = VK(vkGetDeviceMemoryOpaqueCaptureAddress)(g.dev, &mo);
+    }
     pthread_mutex_lock(&mi.lock);
     bool ok = m->gpu && grow((void **)&mi.v, mi.n, &mi.cap, sizeof *mi.v);
     if (ok && !mi.n) {
@@ -614,6 +647,8 @@ bool nvn_mirror_make(uint64_t guest, uint64_t size, nvn_import *out)
     out->buf = m->buf;
     out->memory = m->mem;
     out->gpu = m->gpu;
+    out->buf_opaque = buf_opaque;
+    out->mem_opaque = mem_opaque;
     return true;
 }
 
