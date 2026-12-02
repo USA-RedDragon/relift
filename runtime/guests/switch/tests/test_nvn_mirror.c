@@ -2392,6 +2392,35 @@ TEST(nvn_a_marking_store_beside_an_imported_pool_still_writes_anywhere)
     nvn_mirror_pools_force(NULL);
 }
 
+/*
+ * A mirror readback lands only mirror pages: behind a batch that may write anywhere and deferred its readback, a read
+ * of an imported pool's bytes waits through that batch alone, and a read of a mirror page still lands the readback.
+ */
+TEST(nvn_a_read_beside_the_mirrors_waits_past_a_deferred_readback_for_its_writer_only)
+{
+    rl_ctx *c;
+    uint64_t heap;
+    bool up = mixed_up(&c, &heap);
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    if (!nvn_vk_can_import()) {
+        printf("  skipped: the host device cannot import guest memory\n");
+        return;
+    }
+    uint64_t hp = hos.vm.host_page;
+    uint64_t a = (heap + 0x20000 + 0xffff) & ~0xffffull, b = a + 0x40000, size = 16 * hp;
+    char list[64];
+    snprintf(list, sizeof list, "0x%llx:0x%llx", (unsigned long long)a, (unsigned long long)size);
+    nvn_mirror_pools_force(list);
+    CHECK(nvn_pool_make(heap + 0x100, a, size, 0));
+    CHECK(nvn_pool_make(heap + 0x200, b, size, 0));
+    CHECK(nvn_mirror_guest(a, size));
+    CHECK(!nvn_mirror_guest(b, size));
+    CHECK_EQ(nvn_vk_read_past_readback_check(a + 0x40, b + 0x40), 0);
+    nvn_mirror_pools_force(NULL);
+}
+
 /** @brief A guest CPU store of v at guest a, with its write mark as lifted code sets one. */
 static void guest_st32(uint8_t *m, uint64_t a, uint32_t v)
 {

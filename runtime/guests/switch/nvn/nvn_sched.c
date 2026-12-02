@@ -158,7 +158,8 @@ static int advance(nvn_sched_run *r, const nvn_sched_ops *ops, bool *blocked, bo
             if (!w)
                 return ops->exec(r->user, e, r->items[r->pos].s);
             ev_count[e->op == NVN_CMD_WAIT_EVENT ? 0 : (uint32_t)e->x[2] == NVN_EVENT_SIGNAL_ADD ? 2 : 1]++;
-            if (!(ops->settled && ops->settled(r->user, e->x[1])) && !ops->flush(r->user))
+            bool signal = e->op == NVN_CMD_SIGNAL_EVENT;
+            if (!(ops->settled && ops->settled(r->user, e->x[1], signal)) && !ops->flush(r->user))
                 return ops->exec(r->user, e, r->items[r->pos].s);
             if (e->op == NVN_CMD_WAIT_EVENT) {
                 uint32_t cur = __atomic_load_n(w, __ATOMIC_ACQUIRE);

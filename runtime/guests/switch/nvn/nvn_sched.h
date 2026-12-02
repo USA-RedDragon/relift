@@ -71,9 +71,10 @@ typedef struct nvn_sched_ops {
     void (*finished)(void *user);
     /**
      * @brief Optional: whether no device work, finished or not, writes the event word at addr, so the flush before an
-     * event item has nothing to wait for and is skipped. Without it every event item flushes.
+     * event item has nothing to wait for and is skipped; signal says the item signals the event (the guest may then see
+     * the work before it as done), not a wait that only reads the word. Without it every event item flushes.
      */
-    bool (*settled)(void *user, uint64_t addr);
+    bool (*settled)(void *user, uint64_t addr, bool signal);
 } nvn_sched_ops;
 
 /**

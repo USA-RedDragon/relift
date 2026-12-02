@@ -35,9 +35,13 @@ static bool fake_flush(void *user)
     return true;
 }
 
-static bool fake_settled(void *user, uint64_t addr)
+/** @brief The kind of the last event item fake_settled was asked about: 1 a signal, 2 a wait. */
+static uint32_t g_settled_kind;
+
+static bool fake_settled(void *user, uint64_t addr, bool signal)
 {
     (void)user;
+    g_settled_kind = signal ? 1 : 2;
     return addr != 3; /* the event word at index 2 is written by device work */
 }
 
@@ -415,11 +419,13 @@ TEST(nvn_sched_an_event_item_flushes_only_when_device_work_writes_its_word)
     g_flushes = 0;
     CHECK_EQ(nvn_sched_pump(&sc, &settled, &done), RL_OK);
     CHECK_EQ(g_flushes, 0u);
+    CHECK_EQ(g_settled_kind, 2u);
     step b[] = { { NVN_CMD_SIGNAL_EVENT, 2, NVN_EVENT_SIGNAL_WRITE, 7 } };
     nvn_cmdset *sb = make_set(b, 1);
     submit(&sc, 1, sb, &f);
     CHECK_EQ(nvn_sched_pump(&sc, &settled, &done), RL_OK);
     CHECK_EQ(g_flushes, 1u);
+    CHECK_EQ(g_settled_kind, 1u);
     /* without the hook every event item flushes, as before */
     step c[] = { { NVN_CMD_SIGNAL_EVENT, 0, NVN_EVENT_SIGNAL_WRITE, 9 } };
     nvn_cmdset *sc2 = make_set(c, 1);
