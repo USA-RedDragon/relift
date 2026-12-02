@@ -4355,3 +4355,43 @@ TEST(nvn_mirror_by_marks_uploads_a_takes_pages_in_one_copy_command)
     }
     marks_done();
 }
+
+/**
+ * A watch over pages of a mirror tracked by write marks (a texture's, armed while idle) that is released, or that a
+ * CPU write faults open, leaves the pages clean: no upload follows for the opening, and the write itself, found from
+ * its mark at the take, reaches the device.
+ */
+TEST(nvn_mirror_by_marks_a_watch_opened_over_its_pages_dirties_nothing)
+{
+    rl_ctx *c;
+    uint8_t *m;
+    uint64_t at, gpu, hp;
+    replay r;
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    CHECK(marks_pool(&c, &m, &at, &gpu, &r, 0x2c0));
+    hp = hos.vm.host_page;
+    CHECK(run_copy(&r, gpu, gpu + 30 * hp, 1));
+    uint64_t up0, down, syncs, read, marked, up1;
+    nvn_mirror_stats(&up0, &down, &syncs, &read, &marked);
+    nvn_watch w;
+    CHECK(nvn_watch_start(&w, at + 8 * hp, 4 * hp));
+    nvn_watch_release(at + 8 * hp, 4 * hp);
+    CHECK(!nvn_track_page_dirty(at + 8 * hp));
+    CHECK(nvn_mirror_sync(&r, false));
+    nvn_mirror_stats(&up1, &down, &syncs, &read, &marked);
+    CHECK_EQ(up1 - up0, 0u);
+    /* armed again, then a CPU store faults it open: only the page written goes up, after the take */
+    CHECK(nvn_watch_start(&w, at + 8 * hp, 4 * hp));
+    CHECK(t_write(at + 9 * hp + 0x10, 0x55).faulted == false);
+    CHECK(nvn_watch_cpu_changed(&w));
+    nvn_mirror_take();
+    CHECK(run_copy(&r, gpu + 9 * hp + 0x10, gpu + 31 * hp, 1));
+    CHECK_EQ(m[at + 31 * hp], 0x56u);
+    nvn_mirror_stats(&up0, &down, &syncs, &read, &marked);
+    CHECK(up0 - up1 >= 1 && up0 - up1 <= hp);
+    nvn_watch_release(at + 8 * hp, 4 * hp);
+    marks_done();
+}
