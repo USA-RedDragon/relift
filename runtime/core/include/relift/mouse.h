@@ -50,7 +50,7 @@ RL_RUNTIME_API bool rl_mouse_wanted(void);
 
 /**
  * @brief The look deflection at time now_ns: x right and y up, each -1 to 1,
- * both 0 while the mouse is not captured or the mode is not `stick`. The
+ * both 0 while the mouse is not captured or the mode is off. The
  * deflection grows with motion and decays on a fixed 10 ms tick whatever
  * the rate of the mouse, the frames or the readers, so a turn settles
  * smoothly when the mouse stops.
@@ -69,6 +69,14 @@ RL_RUNTIME_API bool rl_mouse_take(int32_t *dx, int32_t *dy);
  * directions). A count at sensitivity 1 is 1.0.
  */
 RL_RUNTIME_API bool rl_mouse_take_scaled(float *x, float *y);
+
+/**
+ * @brief Hands motion taken with rl_mouse_take_scaled that the program did not
+ * use (x right, y up, as taken) to the look deflection, so that in `delta`
+ * mode the mouse is the stick while the program leaves a camera alone (a menu,
+ * for example). Ignored while the mouse is not held or the mode is off.
+ */
+RL_RUNTIME_API void rl_mouse_give_back(float x, float y);
 
 /** @brief Multiplies the sensitivity by 1.25 (dir > 0) or 0.8 (dir < 0), within its range, and saves it as the setting. */
 RL_RUNTIME_API void rl_mouse_sensitivity_step(int dir);

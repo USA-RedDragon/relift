@@ -559,6 +559,8 @@ float relift_input(const char *port_id, const char *control_id)
 
 bool relift_mouse_delta(float *x, float *y) { return rl_mouse_take_scaled(x, y); }
 
+void relift_mouse_give_back(float x, float y) { rl_mouse_give_back(x, y); }
+
 unsigned relift_input_family(void) { return rl_input_family(); }
 
 uint32_t relift_input_family_serial(void) { return rl_input_family_serial(); }
