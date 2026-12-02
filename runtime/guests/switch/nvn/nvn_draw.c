@@ -4440,8 +4440,8 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
         trace_report(r, m->key, NVN_STAGE_COMPUTE, m->trace_words);
     }
     if (nvn_gpuprof_on()) {
-        char k[16];
-        snprintf(k, sizeof k, "cs %.8s", m->key);
+        char k[48];
+        snprintf(k, sizeof k, "cs %.8s %ux%ux%u%s", m->key, x, y, z, ibuf ? " indirect" : "");
         nvn_gpuprof_note(k);
     }
     if (nvn_trace_active) {

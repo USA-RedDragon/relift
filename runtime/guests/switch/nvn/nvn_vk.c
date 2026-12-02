@@ -6528,6 +6528,9 @@ int nvn_vk_reading_buffer(replay *r, uint64_t guest, uint64_t size)
                                 "are not written back first",
                                 (unsigned long long)guest, (unsigned long long)size, n, n - READ_WB_MAX);
     int64_t t0 = now_ns();
+    bool prof = nvn_gpuprof_on() && g_recording && !open_pass.open;
+    if (prof)
+        nvn_gpuprof_mark_kinds();
     for (uint32_t i = 0; i < n && i < READ_WB_MAX; i++) {
         vimg *u = v[i];
         if (u->sync_pending && !sync_alias(r, u))
@@ -6546,6 +6549,8 @@ int nvn_vk_reading_buffer(replay *r, uint64_t guest, uint64_t size)
         wb_buffer++;
         ppc.wbs++;
     }
+    if (prof && g_recording && !open_pass.open)
+        nvn_gpuprof_mark("write-back (buffer read)");
     ppc.wb_ns += (uint64_t)(now_ns() - t0);
     return RL_OK;
 }
