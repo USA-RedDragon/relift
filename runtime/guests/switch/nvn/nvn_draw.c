@@ -4354,6 +4354,12 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
                                        st->ubo[NVN_STAGE_COMPUTE][i].size);
     for (uint32_t j = 0; j < m->ncbase && rc == RL_OK; j++) {
         uint64_t gpu, bytes;
+        /* RELIFT_NVN_WB_BOUND, a measurement only (wrong where the program reads or overwrites an image's bytes): no
+         * write-back before a dispatch over its bases, an upper bound for narrowing them */
+        static int wbb_on = -1;
+        static int8_t wbb_ab = -1;
+        if (nvn_flag("RELIFT_NVN_WB_BOUND", &wbb_on, &wbb_ab))
+            continue;
         if (base_bytes(m, c0, sizeof c0, m->cbase[j], &gpu, &bytes))
             rc = nvn_vk_reading_buffer(r, nvn_gpu_guest(gpu), bytes);
     }
