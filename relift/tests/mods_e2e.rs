@@ -302,7 +302,7 @@ const REAL_MODS: &[(&str, &str)] = &[
     ),
     (
         "addr",
-        "#include <relift/mod.h>\n\nstatic const uint64_t msg = RL_ADDR(main, 0x1000);\n\nRL_HOOK_ENTRY(main, 0x30, RL_ARG(0, uint64_t, s), RL_ARG(1, uint64_t, len)) {\n    if (s == msg && rl_streq(RL_ADDR(main, 0x1000), \"hello from relift\") && rl_u8(RL_ADDR(main, 0x1004)) == 'o') {\n        len = 4;\n        rl_return();\n    }\n}\n",
+        "#include <relift/mod.h>\n\nstatic const uint64_t msg = RL_ADDR(main, 0x1000);\n\nstatic int fifth_is_o(void) { return rl_u8(RL_ADDR(main, 0x1004)) == 'o'; }\n\nRL_HOOK_ENTRY(main, 0x30, RL_ARG(0, uint64_t, s), RL_ARG(1, uint64_t, len)) {\n    if (s == msg && rl_streq(RL_ADDR(main, 0x1000), \"hello from relift\") && fifth_is_o()) {\n        len = 4;\n        rl_return();\n    }\n}\n",
     ),
 ];
 

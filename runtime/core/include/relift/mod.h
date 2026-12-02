@@ -94,6 +94,15 @@ typedef struct rl_hook_result {
     if (memcmp(rl_b->n, rl_b->rl_o_##n, sizeof(T)))                                                                    \
         RL_MOD_ST_##k(i, T, *rl_b->n);
 
+/**
+ * @brief The running hook's guest context and memory, for helper functions a
+ * hook calls: the memory and register helpers work in any function of a mod
+ * file while a hook of that file runs on the thread.
+ */
+static _Thread_local rl_ctx *rl_hc;
+/** @brief See rl_hc. */
+static _Thread_local uint8_t *rl_hm;
+
 #define RL_MOD_DEF_(kind, ...) RL_MOD_DEF2_(kind, RL_MOD_1ST_(__VA_ARGS__, ~), RL_MOD_2ND_(__VA_ARGS__, ~, ~), __VA_ARGS__)
 #define RL_MOD_DEF2_(kind, mod, off, ...)                                                                               \
     struct RL_MOD_NAME(RL_MOD_ID, kind, mod, off, _b) {                                                                \
@@ -110,12 +119,18 @@ typedef struct rl_hook_result {
         RL_MOD_EACH(RL_MOD_BACK_, ~, __VA_ARGS__)                                                            \
     }                                                                                                                  \
     static void RL_MOD_NAME(RL_MOD_ID, kind, mod, off, _body)(rl_ctx * rl_hc, uint8_t * rl_hm, rl_hook_result * rl_hr); \
-    int RL_MOD_NAME(RL_MOD_ID, kind, mod, off, )(rl_ctx * rl_hc, uint8_t * rl_hm);                                     \
-    int RL_MOD_NAME(RL_MOD_ID, kind, mod, off, )(rl_ctx * rl_hc, uint8_t * rl_hm)                                      \
+    int RL_MOD_NAME(RL_MOD_ID, kind, mod, off, )(rl_ctx * rl_c_, uint8_t * rl_m_);                                     \
+    int RL_MOD_NAME(RL_MOD_ID, kind, mod, off, )(rl_ctx * rl_c_, uint8_t * rl_m_)                                      \
     {                                                                                                                  \
         rl_hook_result r = { 0, 0, 0, 0, 0, 0 };                                                                        \
-        RL_MOD_NAME(RL_MOD_ID, kind, mod, off, _body)(rl_hc, rl_hm, &r);                                               \
-        return rl_mod_finish_(rl_hc, &r);                                                                              \
+        rl_ctx *rl_c_was_ = rl_hc;                                                                                     \
+        uint8_t *rl_m_was_ = rl_hm;                                                                                    \
+        rl_hc = rl_c_;                                                                                                 \
+        rl_hm = rl_m_;                                                                                                 \
+        RL_MOD_NAME(RL_MOD_ID, kind, mod, off, _body)(rl_c_, rl_m_, &r);                                               \
+        rl_hc = rl_c_was_;                                                                                             \
+        rl_hm = rl_m_was_;                                                                                             \
+        return rl_mod_finish_(rl_c_, &r);                                                                              \
     }                                                                                                                  \
     static void RL_MOD_NAME(RL_MOD_ID, kind, mod, off, _body)(rl_ctx * rl_hc, uint8_t * rl_hm, rl_hook_result * rl_hr)
 
