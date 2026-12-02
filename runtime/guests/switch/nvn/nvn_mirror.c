@@ -771,11 +771,26 @@ void nvn_mirror_flushed(void)
     pthread_mutex_unlock(&mi.lock);
 }
 
+/** @brief Copy regions recorded as one vkCmdCopyBuffer, from one staging chunk into one mirror. */
+#define REGIONS 256u
+
 typedef struct sync_ctx {
     replay *r;
     bool can_flush, ok;
     uint64_t bytes;
+    /** @brief The copy being gathered: from sb into dst, nreg regions. */
+    VkBuffer sb, dst;
+    uint32_t nreg;
+    VkBufferCopy reg[REGIONS];
 } sync_ctx;
+
+/** @brief Records the gathered copy, if any, in the batch being recorded. */
+static void copies_out(sync_ctx *c)
+{
+    if (c->nreg)
+        VK(vkCmdCopyBuffer)(g.cb, c->sb, c->dst, c->nreg, c->reg);
+    c->nreg = 0;
+}
 
 static bool zero_page(const uint8_t *p, uint64_t n)
 {
@@ -865,8 +880,11 @@ static void upload_piece(sync_ctx *c, mirror *m, uint64_t guest, uint64_t n, boo
             return;
         }
         stage_copy(m, map, guest, len, shadow);
-        VkBufferCopy bc = { .srcOffset = so, .dstOffset = guest - m->guest, .size = len };
-        VK(vkCmdCopyBuffer)(g.cb, sb, m->buf, 1, &bc);
+        if (c->nreg && (c->sb != sb || c->dst != m->buf || c->nreg == REGIONS))
+            copies_out(c);
+        c->sb = sb;
+        c->dst = m->buf;
+        c->reg[c->nreg++] = (VkBufferCopy){ .srcOffset = so, .dstOffset = guest - m->guest, .size = len };
         mi.stat_up += len;
         rl_gpumem_count(RL_GPUMEM_MIRROR_UPLOAD_BYTES, len);
         if (keep)
@@ -877,6 +895,7 @@ static void upload_piece(sync_ctx *c, mirror *m, uint64_t guest, uint64_t n, boo
         guest += len;
         n -= len;
         if (c->can_flush && c->bytes >= SLICE) {
+            copies_out(c);
             nvn_vk_barrier(g.cb);
             c->ok = nvn_vk_flush(c->r);
             if (!c->ok)
@@ -1007,6 +1026,8 @@ bool nvn_mirror_sync(replay *r, bool may_flush)
             nvn_track_collect_taken(on_run, &c);
         else
             nvn_track_collect(on_run, &c);
+        if (nvn_vk_recording())
+            copies_out(&c);
         if (c.ok && nvn_vk_recording())
             nvn_vk_barrier(g.cb);
         mi.stat_syncs++;
