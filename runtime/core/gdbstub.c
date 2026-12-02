@@ -657,6 +657,7 @@ static int hook_break_at(const uint8_t *host)
 }
 
 static const rl_gdb_cpu *cpu_for(const rl_ctx *c);
+static bool frame_read(uint64_t a, void *dst, size_t n);
 
 static bool hook_break_hit(int slot, rl_ctx *c)
 {
@@ -668,10 +669,19 @@ static bool hook_break_hit(int slot, rl_ctx *c)
         uint64_t a[3];
         for (uint32_t i = 0; i < 3; i++)
             memcpy(&a[i], r[i], 8);
-        rl_log(RL_LOG_INFO, "trace", "%s+0x%llx %s (%llx, %llx, %llx)", t->map->module ? t->map->module : "?",
+        rl_gdb_frame fr[3];
+        const rl_gdb_cpu *cpu = cpu_for(c);
+        uint32_t nf = cpu->frames ? cpu->frames(c, t->fn->fn_addr, fr, 3, frame_read) : 0;
+        char from[64] = "";
+        if (nf > 2)
+            snprintf(from, sizeof from, " from 0x%llx, 0x%llx", (unsigned long long)fr[1].pc,
+                     (unsigned long long)fr[2].pc);
+        else if (nf > 1)
+            snprintf(from, sizeof from, " from 0x%llx", (unsigned long long)fr[1].pc);
+        rl_log(RL_LOG_INFO, "trace", "%s+0x%llx %s (%llx, %llx, %llx)%s", t->map->module ? t->map->module : "?",
                (unsigned long long)(t->fn->fn_addr - t->map->module_base),
                t->fn->guest_name ? t->fn->guest_name : t->fn->host_sym ? t->fn->host_sym : "?", (unsigned long long)a[0],
-               (unsigned long long)a[1], (unsigned long long)a[2]);
+               (unsigned long long)a[1], (unsigned long long)a[2], from);
         return true;
     }
     breakpoint *b = &G.bp[slot - 1];
