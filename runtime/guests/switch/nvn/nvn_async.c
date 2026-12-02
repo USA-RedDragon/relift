@@ -98,6 +98,9 @@ bool nvn_async_enabled(void)
 static void *worker_main(void *arg)
 {
     (void)arg;
+#if defined(__linux__)
+    pthread_setname_np(pthread_self(), "relift-render");
+#endif
     t_worker = true;
     pthread_mutex_lock(&A.mu);
     for (;;) {
