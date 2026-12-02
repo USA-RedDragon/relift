@@ -445,12 +445,12 @@ fn dpad(way: Option<Way>) -> Art {
             width: H,
         };
     };
-    o.cut(&cross(a + 70.0, b - 70.0, 70.0, 930.0));
+    o.cut(&cross(a + 80.0, b - 80.0, 80.0, 920.0));
     o.add(match way {
-        Way::Up => Outline::rounded_rect(a, MID, b, 1000.0, 40.0),
-        Way::Down => Outline::rounded_rect(a, 0.0, b, MID, 40.0),
-        Way::Left => Outline::rounded_rect(0.0, a, MID, b, 40.0),
-        Way::Right => Outline::rounded_rect(MID, a, 1000.0, b, 40.0),
+        Way::Up => Outline::rounded_rect(a, b, b, 1000.0, 40.0),
+        Way::Down => Outline::rounded_rect(a, 0.0, b, a, 40.0),
+        Way::Left => Outline::rounded_rect(0.0, a, a, b, 40.0),
+        Way::Right => Outline::rounded_rect(b, a, 1000.0, b, 40.0),
     });
     Art {
         outline: o,
@@ -488,10 +488,14 @@ fn key_text(usage: u16) -> Option<&'static str> {
         55 => ".",
         56 => "/",
         58..=69 => F[usize::from(usage - 58)],
-        224 | 228 => "Ctrl",
-        225 | 229 => "Shift",
-        226 | 230 => "Alt",
-        227 | 231 => "Meta",
+        224 => "LCtrl",
+        228 => "RCtrl",
+        225 => "LShift",
+        229 => "RShift",
+        226 => "LAlt",
+        230 => "RAlt",
+        227 => "LMeta",
+        231 => "RMeta",
         _ => return None,
     })
 }
