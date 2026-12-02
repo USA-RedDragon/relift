@@ -4525,7 +4525,10 @@ TEST(nvn_an_imported_pool_a_program_stores_to_moves_to_a_mirror_at_its_gpu_addre
     nvn_pool_stored(gpu + 8 * hp);
     CHECK(nvn_pool_migrations_due());
     CHECK(!nvn_vk_recording());
-    CHECK(nvn_pool_migrate_due());
+    nvn_lock();
+    bool moved_ok = nvn_pool_migrate_due();
+    nvn_unlock();
+    CHECK(moved_ok);
     CHECK(!nvn_pool_migrations_due());
     nvn_pool_migrate_counts(&moved1, &kept1);
     CHECK_EQ(moved1 - moved0, 1u);
@@ -4597,7 +4600,10 @@ TEST(nvn_a_pool_move_keeps_uncached_and_shared_pools_imported_and_never_moves_an
     CHECK(nvn_pool_make(heap + 0x300, b, size, 0x24));
     uint64_t gb = nvn_pool_gpu(heap + 0x200);
     nvn_pool_stored(gb);
-    CHECK(nvn_pool_migrate_due());
+    nvn_lock();
+    bool moved_ok = nvn_pool_migrate_due();
+    nvn_unlock();
+    CHECK(moved_ok);
     nvn_pool_migrate_counts(&moved1, &kept1);
     CHECK_EQ(moved1, moved0);
     CHECK_EQ(kept1 - kept0, 1u);
@@ -4611,7 +4617,9 @@ TEST(nvn_a_pool_move_keeps_uncached_and_shared_pools_imported_and_never_moves_an
     uint64_t gd = nvn_pool_gpu(heap + 0x400);
     nvn_pool_migrate_fail_force(true);
     nvn_pool_stored(gd + 4);
+    nvn_lock();
     bool ok = nvn_pool_migrate_due();
+    nvn_unlock();
     nvn_pool_migrate_fail_force(false);
     CHECK(ok);
     CHECK_EQ(nvn_pool_gpu(heap + 0x400), gd);
