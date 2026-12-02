@@ -98,7 +98,9 @@ enum rl_prompt_kind {
     /** @brief A key; value is its USB HID usage. */
     RL_PROMPT_KEY = 3,
     /** @brief A mouse button; value is an enum rl_input_pointer_button. */
-    RL_PROMPT_MOUSE = 4
+    RL_PROMPT_MOUSE = 4,
+    /** @brief Mouse motion; value is 0 for x, 1 for y (`mouse:look_x`, `mouse:look_y`). */
+    RL_PROMPT_MOUSE_LOOK = 5
 };
 
 /** @brief The host input to show as the way to press a control. */
@@ -119,6 +121,15 @@ typedef struct rl_prompt {
  * RL_PROMPT_NONE when the control is absent or has no such binding.
  */
 RL_RUNTIME_API bool rl_ports_prompt(const char *port, const char *control, bool keyboard, rl_prompt *out);
+/**
+ * @brief As rl_ports_prompt for one half of an axis control (half 1 its
+ * positive half, -1 its negative, 0 the whole): the first binding of that
+ * half wins over the others (`key:a-` for the left of `lstick_x`). With
+ * keyboard true, mouse motion (`mouse:look_x`) counts as a mouse input,
+ * kind RL_PROMPT_MOUSE_LOOK.
+ */
+RL_RUNTIME_API bool rl_ports_prompt_half(const char *port, const char *control, bool keyboard, int half,
+                                         rl_prompt *out);
 /** @brief True when some control is bound to `mouse:look_x` or `mouse:look_y`. */
 RL_RUNTIME_API bool rl_ports_look_bound(void);
 /** @brief True when text is a valid binding list (empty is valid). */

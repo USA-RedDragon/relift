@@ -376,6 +376,21 @@ TEST(prompts_name_the_first_binding_of_the_asked_device)
     CHECK(!rl_ports_prompt("p9", "a", false, &p));
 }
 
+TEST(a_prompt_of_one_half_takes_that_halfs_binding)
+{
+    rl_ports_reset();
+    CHECK(rl_ports_declare(prompt_ports, 1));
+    rl_prompt p;
+    CHECK(rl_ports_prompt_half("p1", "stick_x", true, -1, &p));
+    CHECK_EQ(p.kind, RL_PROMPT_KEY);
+    CHECK_EQ(p.value, 4);
+    CHECK(rl_ports_prompt_half("p1", "stick_x", true, 1, &p));
+    CHECK_EQ(p.value, 7);
+    CHECK(rl_ports_prompt_half("p1", "stick_x", false, -1, &p));
+    CHECK_EQ(p.kind, RL_PROMPT_PAD_AXIS);
+    CHECK_EQ(p.half, 0);
+}
+
 TEST(prompts_follow_rebinding_and_the_family)
 {
     rl_settings_reset();

@@ -1,0 +1,65 @@
+/**
+ * @file prompts.h
+ * @brief Button prompts of the player's controller in the game's own files.
+ *
+ * `relift build` writes `prompts/` beside the program when relift.toml has a
+ * `[prompts]` table (crate relift-prompts): files of the game with relift's
+ * drawing of every controller family's buttons added, and `overlay.bin`,
+ * which says, for each place in a file that shows a control's button, the
+ * bytes to write for each family and bound input. The runtime picks the
+ * variant of the family in use (rl_input_family) and the inputs bound now
+ * (rl_ports_prompt_half), writes the files out, and the guest serves them in
+ * place of the game's: a guest with a file system layers the folder of
+ * rl_prompts_install in front of the game's files; a guest without one reads
+ * a file with relift_prompt_asset and copies it into guest memory.
+ *
+ * The overlay's format is described in core/prompts/src/overlay.rs.
+ */
+#ifndef RELIFT_PROMPTS_H
+#define RELIFT_PROMPTS_H
+
+#include <relift/abi_core.h>
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/**
+ * @brief Writes every file of the program's prompts overlay, with the
+ * variants of the inputs bound now, under the folder dir (made if missing),
+ * at its path in the game's file system. A file that already holds those
+ * bytes is not written again. Returns the number of files, 0 when the
+ * program has no prompts, -1 when the folder cannot be written (logged).
+ * Later rl_prompts_update calls keep the same folder current.
+ */
+RL_RUNTIME_API int rl_prompts_install(const char *dir);
+
+/**
+ * @brief When the family or the bindings changed since the last write,
+ * rewrites the changed places of the installed files in place (their sizes
+ * never change, so a file system built over the folder stays valid). Cheap
+ * when nothing changed; a guest calls it once a frame. Returns true when
+ * anything was written.
+ */
+RL_RUNTIME_API bool rl_prompts_update(void);
+
+/**
+ * @brief The content of the overlay file at path (its path in the game's
+ * file system) with the variants of the inputs bound now, in a malloc'd
+ * block (free it) with *len set; NULL when the overlay has no such file.
+ * For a guest without a file system: a mod copies the image, tiles or
+ * texture into guest memory.
+ */
+RL_RUNTIME_API void *rl_prompts_file(const char *path, size_t *len);
+
+/** @brief The number of files of the program's prompts overlay, 0 without one. */
+RL_RUNTIME_API size_t rl_prompts_count(void);
+
+/**
+ * @brief Reads an overlay from memory in place of the program's
+ * `prompts/overlay.bin`, its made files from the folder made (for tests and
+ * tools). Returns false when the bytes are not an overlay.
+ */
+RL_RUNTIME_API bool rl_prompts_load(const void *overlay, size_t len, const char *made);
+
+#endif

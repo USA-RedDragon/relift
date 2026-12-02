@@ -523,33 +523,43 @@ static float strongest(const binding *b, uint8_t n, int pad, uint8_t kind, const
 
 bool rl_ports_prompt(const char *port_id, const char *control_id, bool keyboard, rl_prompt *out)
 {
+    return rl_ports_prompt_half(port_id, control_id, keyboard, 0, out);
+}
+
+static bool prompt_device(const binding *b, bool keyboard, bool mouse)
+{
+    if (mouse)
+        return b->dev == DEV_MOUSE || b->dev == DEV_LOOK;
+    return keyboard ? b->dev == DEV_KEY : (b->dev == DEV_PAD || b->dev == DEV_AXIS);
+}
+
+bool rl_ports_prompt_half(const char *port_id, const char *control_id, bool keyboard, int half, rl_prompt *out)
+{
     memset(out, 0, sizeof *out);
     pthread_mutex_lock(&g_lock);
     port *p = find_port(port_id);
     uint32_t c;
     if (p && find_in(p, control_id, &c)) {
         const control *ct = &p->c[c];
-        int best = 0;
-        for (uint8_t i = 0; i < ct->nb && !best; i++) {
-            const binding *b = &ct->b[i];
-            if (!keyboard && (b->dev == DEV_PAD || b->dev == DEV_AXIS)) {
-                out->kind = b->dev == DEV_PAD ? RL_PROMPT_PAD_BUTTON : RL_PROMPT_PAD_AXIS;
-                best = 1;
-            } else if (keyboard && b->dev == DEV_KEY) {
-                out->kind = RL_PROMPT_KEY;
-                best = 1;
-            } else {
-                continue;
-            }
-            out->value = b->value;
-            out->half = b->half == HALF_POS ? 1 : b->half == HALF_NEG ? -1 : 0;
+        const uint8_t want = half > 0 ? HALF_POS : half < 0 ? HALF_NEG : 0;
+        const binding *pick = NULL;
+        for (int mouse = 0; mouse <= (keyboard ? 1 : 0) && !pick; mouse++) {
+            for (uint8_t i = 0; i < ct->nb && !pick; i++)
+                if (prompt_device(&ct->b[i], keyboard, mouse) && (!want || ct->b[i].half == want))
+                    pick = &ct->b[i];
+            for (uint8_t i = 0; i < ct->nb && !pick; i++)
+                if (prompt_device(&ct->b[i], keyboard, mouse))
+                    pick = &ct->b[i];
         }
-        for (uint8_t i = 0; keyboard && !best && i < ct->nb; i++)
-            if (ct->b[i].dev == DEV_MOUSE) {
-                out->kind = RL_PROMPT_MOUSE;
-                out->value = ct->b[i].value;
-                best = 1;
-            }
+        if (pick) {
+            out->kind = pick->dev == DEV_PAD     ? RL_PROMPT_PAD_BUTTON
+                        : pick->dev == DEV_AXIS  ? RL_PROMPT_PAD_AXIS
+                        : pick->dev == DEV_KEY   ? RL_PROMPT_KEY
+                        : pick->dev == DEV_LOOK  ? RL_PROMPT_MOUSE_LOOK
+                                                 : RL_PROMPT_MOUSE;
+            out->value = pick->value;
+            out->half = pick->half == HALF_POS ? 1 : pick->half == HALF_NEG ? -1 : 0;
+        }
     }
     pthread_mutex_unlock(&g_lock);
     return out->kind != RL_PROMPT_NONE;
