@@ -1428,12 +1428,16 @@ static void settle_run(void *arg)
 {
     uint64_t seq = (uint64_t)(uintptr_t)arg;
     nvn_lock();
+    /* the poster named its site on its own thread; this one is the render thread's */
+    const char *site = nvn_wait_site;
+    nvn_wait_site = seq ? "settle_run: nvnSyncWait on the render thread" : "settle_run: nvnQueueFinish on the render thread";
     nvn_bound_guest_sync = true;
     if (seq)
         nvn_vk_settle_through(seq);
     else
         nvn_vk_settle();
     nvn_bound_guest_sync = false;
+    nvn_wait_site = site;
     nvn_unlock();
 }
 
