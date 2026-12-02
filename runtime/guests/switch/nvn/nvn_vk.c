@@ -6399,6 +6399,14 @@ static bool write_back_body(replay *r, vimg *u)
         nvn_watch_touch(u->storage, d->size);
         return ok;
     }
+    /* Storage in a mirror: the texels move into the mirror on the GPU and reach guest memory by its readback, so the
+     * mirror is not sent the same bytes back as a CPU write. */
+    if (gpu_moves() && nvn_mirror_guest(u->storage, d->size) && nvn_untile_write_back(r, u)) {
+        move_path = "gpu";
+        bool ok = nvn_vk_flush(r);
+        nvn_watch_touch(u->storage, d->size);
+        return ok;
+    }
     wb_open(u);
     uint32_t bpb, bw, bh;
     if (!nvn_tex_format(d->format, &bpb, &bw, &bh) || d->target == NVN_TARGET_BUFFER ||
