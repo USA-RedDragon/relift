@@ -1025,6 +1025,14 @@ bool nvn_vk_begin(replay *r);
 bool nvn_vk_recording(void);
 /** @brief Marks the command buffer as recording or not without touching it: for tests that replay over stand-ins of the device calls. */
 void nvn_vk_assume_recording(bool on);
+/**
+ * @brief Hands the batch recorded so far to the device as a chunk (the early hand-off's submit and mirror rules). An
+ * open render pass ends first, and the next draw begins it again in the next batch (RELIFT_NVN_MIDPASS says when the
+ * replay does this inside a pass); counted as a mid-pass hand-off. True when nothing was recorded.
+ */
+bool nvn_vk_chunk_split(replay *r);
+/** @brief Sets RELIFT_NVN_MIDPASS for a test: 1 on, 0 off, -1 back to the environment. */
+void nvn_vk_midpass_force(int on);
 
 /**
  * @brief Writes n elements of an integer vertex attribute of format f, read from src stride bytes apart, as four

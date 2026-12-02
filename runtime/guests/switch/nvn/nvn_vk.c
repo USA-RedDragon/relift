@@ -3021,6 +3021,9 @@ void nvn_vk_game_barrier(replay *r)
 /** @brief Render passes begun and ended since the start (nvn_vk_pass_report). */
 static uint64_t passes_begun, passes_ended;
 
+/** @brief Chunk hand-offs made inside an open render pass (nvn_vk_chunk_split), for nvn_vk_pass_report. */
+static uint64_t midpass_handoffs;
+
 bool nvn_vk_pass_open(void) { return g_recording && open_pass.open; }
 
 uint64_t nvn_vk_passes_begun(void) { return __atomic_load_n(&passes_begun, __ATOMIC_RELAXED); }
@@ -3029,17 +3032,19 @@ static void pass_sites_report(double frames);
 
 void nvn_vk_pass_report(double frames)
 {
-    static uint64_t begun_was, ended_was, breaks_was, kept_was;
+    static uint64_t begun_was, ended_was, breaks_was, kept_was, mid_was;
     uint64_t begun = __atomic_load_n(&passes_begun, __ATOMIC_RELAXED);
     uint64_t ended = __atomic_load_n(&passes_ended, __ATOMIC_RELAXED);
+    uint64_t mid = __atomic_load_n(&midpass_handoffs, __ATOMIC_RELAXED);
     uint64_t breaks, kept;
     nvn_counters_pass_counts(&breaks, &kept);
     rl_log(RL_LOG_INFO, "nvn",
            "render passes per present: %.1f begun, %.1f ended (%.1f at a counter event, %.1f otherwise); %.1f counter "
-           "events kept inside a pass",
+           "events kept inside a pass; %.1f mid-pass hand-offs",
            (double)(begun - begun_was) / frames, (double)(ended - ended_was) / frames,
            (double)(breaks - breaks_was) / frames, (double)(ended - ended_was - (breaks - breaks_was)) / frames,
-           (double)(kept - kept_was) / frames);
+           (double)(kept - kept_was) / frames, (double)(mid - mid_was) / frames);
+    mid_was = mid;
     begun_was = begun;
     ended_was = ended;
     breaks_was = breaks;
@@ -3156,6 +3161,29 @@ static int64_t chunk_ns(void)
 bool nvn_vk_chunk_due(int64_t age_ns, bool pass_open, bool compute_open, int64_t limit_ns)
 {
     return limit_ns > 0 && !pass_open && !compute_open && age_ns >= limit_ns;
+}
+
+/** @brief nvn_vk_midpass_force's value: -1 reads RELIFT_NVN_MIDPASS. */
+static int midpass_forced = -1;
+
+void nvn_vk_midpass_force(int on) { midpass_forced = on; }
+
+/**
+ * @brief RELIFT_NVN_MIDPASS (off; RELIFT_NVN_AB can name it): a chunk that comes due inside an open render pass is
+ * handed to the GPU there, not at the pass's end, so the GPU starts a long pass while the replay still records it.
+ * Vulkan cannot resume a suspended pass in a later queue submit (VUID-VkSubmitInfo2-commandBuffer-06010: suspended
+ * instances must be resumed later within the same pCommandBufferInfos), so the pass ends there and the next batch
+ * begins it again on the same attachments, as Longshot's parts do (gpu/vk/vk_replay.cpp split_part). Exact: relift's
+ * passes always load and store their attachments (begin_rendering), queries end at a pass end and their report sums
+ * the slots (nvn_counters.c query_in_pass), and conditional rendering and transform feedback begin and end per draw.
+ */
+static bool midpass_on(void)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    if (midpass_forced >= 0)
+        return midpass_forced != 0;
+    return nvn_flag("RELIFT_NVN_MIDPASS", &on, &is_ab) == 1;
 }
 
 /**
@@ -10955,6 +10983,20 @@ static int migrate_between(replay *r)
     return RL_OK;
 }
 
+bool nvn_vk_chunk_split(replay *r)
+{
+    if (!g_recording)
+        return true;
+    if (open_pass.open) {
+        __atomic_fetch_add(&midpass_handoffs, 1, __ATOMIC_RELAXED);
+        __atomic_add_fetch(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);
+    }
+    g_chunk_submit = true;
+    bool ok = nvn_vk_submit(r);
+    g_chunk_submit = false;
+    return ok;
+}
+
 static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
 {
     nvn_vk_replay_yield();
@@ -10993,14 +11035,10 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
         nvn_trace_command(r, e, true);
     if (g_want_retire)
         nvn_vk_retire_poll();
-    if (rc == RL_OK && g_recording && chunk_ns() > 0 && !open_pass.open && !open_cs.open &&
-        nvn_vk_chunk_due(now_ns() - g_batch_t0, false, false, chunk_ns())) {
-        g_chunk_submit = true;
-        bool ok = nvn_vk_submit(r);
-        g_chunk_submit = false;
-        if (!ok)
-            rc = nvn_vk_stop(r, "the host device failed a chunk submit after %s", nvn_cmd_name(e->op));
-    }
+    if (rc == RL_OK && g_recording && chunk_ns() > 0 &&
+        nvn_vk_chunk_due(now_ns() - g_batch_t0, open_pass.open && !midpass_on(), open_cs.open, chunk_ns()) &&
+        !nvn_vk_chunk_split(r))
+        rc = nvn_vk_stop(r, "the host device failed a chunk submit after %s", nvn_cmd_name(e->op));
     if (rc == RL_OK && nvn_pool_migrations_due())
         rc = migrate_between(r);
     if (rc == RL_OK && sync_each_command() && !nvn_vk_flush(r)) {
