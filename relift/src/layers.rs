@@ -174,9 +174,14 @@ pub(crate) fn compile_layers(
     let zig = cc.len() > 1;
     let cx16 = layers.cx16 && cross.is_none() && cfg!(target_arch = "x86_64");
     let pic = cross.filter(|c| c.pic()).map(|_| "-fPIC".to_string());
+    let cpu_flags: Vec<String> = match cross {
+        None => crate::cpu::host(settings)?.flags(&cc),
+        Some(_) => Vec::new(),
+    };
     let base: Vec<String> = ["-std=c11", "-O2", "-ffp-contract=off"]
         .iter()
         .map(|s| s.to_string())
+        .chain(cpu_flags.iter().cloned())
         .chain(cx16.then(|| "-mcx16".to_string()))
         .chain(zig.then_some("-fno-sanitize=undefined".to_string()))
         .chain(pic.clone())
@@ -318,7 +323,11 @@ pub(crate) fn compile_layers(
         .map(|s| Compile {
             src: s.clone(),
             obj: if shared { rt_obj(s) } else { obj(s, "rt") },
-            flags: rt_flags.clone(),
+            flags: if cross.is_none() && crate::cpu::is_check_source(s) {
+                crate::cpu::check_flags(&rt_flags, &cpu_flags, true)
+            } else {
+                rt_flags.clone()
+            },
             pool: None,
             stage: 0,
         })

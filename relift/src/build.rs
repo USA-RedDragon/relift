@@ -1176,11 +1176,23 @@ pub(crate) fn rcpc_flags(target: &str) -> Vec<String> {
     }
 }
 
-/// Whether a native arm64 build targets a host with FEAT_LRCPC: every Apple
-/// M-series chip does, so macOS always; Linux and Windows only when
-/// `RELIFT_RCPC=1` says the build's machine is the run's machine.
-pub(crate) fn host_rcpc() -> bool {
-    cfg!(target_os = "macos") || std::env::var("RELIFT_RCPC").is_ok_and(|v| v == "1")
+/// The architecture flags of a host build: the CPU flags `cpu_flags` of
+/// `cpu` ([`crate::cpu`]), with `-mcx16` on x86-64; on arm64, when the CPU
+/// has FEAT_LRCPC, the define that runs guest LDAPR as the host's LDAPR
+/// (`RELIFT_RCPC=0` leaves it off, so guest LDAPR stays LDAR).
+pub(crate) fn host_arch_flags(
+    cpu: Option<&crate::cpu::Target>,
+    cpu_flags: &[String],
+) -> Vec<String> {
+    let mut v = cpu_flags.to_vec();
+    if cfg!(target_arch = "x86_64") {
+        v.push("-mcx16".into());
+    } else if cpu.is_some_and(|t| t.has("rcpc"))
+        && !std::env::var("RELIFT_RCPC").is_ok_and(|v| v == "0")
+    {
+        v.push("-DRL_LIFTED_RCPC=1".into());
+    }
+    v
 }
 
 /// The optimization of a guest's lifted C: [`RELEASE_LIFTED_OPT`] in a
@@ -1647,6 +1659,7 @@ fn lift_and_emit(
     let defaults =
         crate::game_settings::take_defaults(Path::new("relift.toml"), &mut doc.settings.runtime)?;
     crate::kind::stamp(&mut doc)?;
+    crate::cpu::stamp(&mut doc, settings, !touchpad)?;
     let info_c = cdir.join(crate::info::C_FILE);
     relift_cache::write_if_changed(
         &info_c,
@@ -2048,14 +2061,14 @@ pub(crate) fn build_project(
         None if dev => c_compiler(&settings.toolchain)?,
         None => release_compiler(settings)?,
     };
-    let arch: Vec<String> = if let Some(c) = &cross {
-        rcpc_flags(c.name())
-    } else if cfg!(target_arch = "x86_64") {
-        vec!["-mcx16".into()]
-    } else if cfg!(target_arch = "aarch64") && host_rcpc() {
-        rcpc_flags("arm64")
-    } else {
-        Vec::new()
+    let cpu_target = match &cross {
+        None => Some(crate::cpu::host(settings)?),
+        Some(_) => None,
+    };
+    let cpu_flags: Vec<String> = cpu_target.as_ref().map_or_else(Vec::new, |t| t.flags(&cc));
+    let arch: Vec<String> = match &cross {
+        Some(c) => rcpc_flags(c.name()),
+        None => host_arch_flags(cpu_target.as_ref(), &cpu_flags),
     };
     let zig = cross.is_none() && cc.len() > 1;
     let base: Vec<String> = ["-std=c11", "-O2", "-g", "-ffp-contract=off"]
@@ -2272,8 +2285,12 @@ pub(crate) fn build_project(
         .into_iter()
         .map(|s| Compile {
             obj: obj(&s, "rt"),
+            flags: if crate::cpu::is_check_source(&s) {
+                crate::cpu::check_flags(&lib_flags, &cpu_flags, !dev)
+            } else {
+                lib_flags.clone()
+            },
             src: s,
-            flags: lib_flags.clone(),
             pool: None,
             stage: 0,
         })

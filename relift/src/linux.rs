@@ -673,6 +673,7 @@ pub fn build(
     }
     let mut doc = crate::info::linux_document(&p.title);
     crate::kind::stamp(&mut doc)?;
+    crate::cpu::stamp(&mut doc, settings, cross.is_none())?;
     let info_c = cdir.join(crate::info::C_FILE);
     relift_cache::write_if_changed(&info_c, crate::info::c_file(&doc).as_bytes())?;
     prog.push(info_c);

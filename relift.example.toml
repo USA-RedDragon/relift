@@ -3,6 +3,7 @@ jobs = 0
 runtime-dir = ""
 color = "auto"
 shader-math = "exact"
+cpu = "this-computer"
 
 [toolchain]
 clang = ""
