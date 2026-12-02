@@ -1,7 +1,7 @@
 /**
  * @file test_nvn_rec.c
  * @brief The command recorder makes the same calls, with the same arguments and in the same order, as the calls made
- * at once: a scene of passes, draws, dispatches, barriers, clears, copies and updates is recorded into stand-in
+ * at once: a scene of passes, draws, dispatches, barriers, clears, copies, buffer and descriptor set updates is recorded into stand-in
  * driver functions that hash every call they get, with the recorder off, on, and in check mode with and without its
  * thread.
  */
@@ -132,7 +132,7 @@ static void f_blit(VkCommandBuffer cb, VkImage s, VkImageLayout sl, VkImage d, V
     MIX(cb), MIX(s), MIX(sl), MIX(d), MIX(dl), MIX(f);
     mix(c, n * sizeof *c);
 }
-static void f_update(VkCommandBuffer cb, VkBuffer b, VkDeviceSize off, VkDeviceSize size, const void *v) { note(21); MIX(cb), MIX(b), MIX(off); mix(v, (size_t)size); }
+static void f_update_buffer(VkCommandBuffer cb, VkBuffer b, VkDeviceSize off, VkDeviceSize size, const void *v) { note(21); MIX(cb), MIX(b), MIX(off); mix(v, (size_t)size); }
 static void f_fill(VkCommandBuffer cb, VkBuffer b, VkDeviceSize off, VkDeviceSize size, uint32_t v) { note(22); MIX(cb), MIX(b), MIX(off), MIX(size), MIX(v); }
 static void f_clear_color(VkCommandBuffer cb, VkImage i, VkImageLayout l, const VkClearColorValue *v, uint32_t n, const VkImageSubresourceRange *r)
 {
@@ -153,6 +153,22 @@ static void f_vertex(VkCommandBuffer cb, uint32_t first, uint32_t n, const VkBuf
 static void f_stencil_op(VkCommandBuffer cb, VkStencilFaceFlags f, VkStencilOp a, VkStencilOp b, VkStencilOp c, VkCompareOp d) { note(27); MIX(cb), MIX(f), MIX(a), MIX(b), MIX(c), MIX(d); }
 static void f_depth_bias(VkCommandBuffer cb, float a, float b, float c) { note(28); MIX(cb), MIX(a), MIX(b), MIX(c); }
 static void f_label(VkCommandBuffer cb, const void *l) { (void)cb, (void)l; note(29); }
+static void f_update(VkDevice dev, uint32_t n, const VkWriteDescriptorSet *w, uint32_t nc, const VkCopyDescriptorSet *c)
+{
+    note(30);
+    MIX(dev);
+    for (uint32_t i = 0; i < n; i++) {
+        MIX(w[i].dstSet), MIX(w[i].dstBinding), MIX(w[i].dstArrayElement), MIX(w[i].descriptorType);
+        if (w[i].pImageInfo)
+            mix(w[i].pImageInfo, w[i].descriptorCount * sizeof *w[i].pImageInfo);
+        if (w[i].pBufferInfo)
+            mix(w[i].pBufferInfo, w[i].descriptorCount * sizeof *w[i].pBufferInfo);
+        if (w[i].pTexelBufferView)
+            mix(w[i].pTexelBufferView, w[i].descriptorCount * sizeof *w[i].pTexelBufferView);
+    }
+    MIX(nc);
+    mix(c, nc * sizeof *c);
+}
 
 #define SET(name, fn) g.fns.f[VKG_##name] = (void (*)(void))fn
 
@@ -178,7 +194,8 @@ static void install(void)
     SET(vkCmdCopyBufferToImage, f_buf_to_img);
     SET(vkCmdCopyImageToBuffer, f_img_to_buf);
     SET(vkCmdBlitImage, f_blit);
-    SET(vkCmdUpdateBuffer, f_update);
+    SET(vkCmdUpdateBuffer, f_update_buffer);
+    SET(vkUpdateDescriptorSets, f_update);
     SET(vkCmdFillBuffer, f_fill);
     SET(vkCmdClearColorImage, f_clear_color);
     SET(vkCmdClearDepthStencilImage, f_clear_ds);
@@ -240,6 +257,30 @@ static void scene(VkCommandBuffer cb, uint32_t batch, uint32_t iters)
         VK(vkCmdBindPipeline)(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, (VkPipeline)H(0x300 + k % 5));
         VkDescriptorSet sets[3] = { (VkDescriptorSet)H(0x400 + k), (VkDescriptorSet)H(0x500), (VkDescriptorSet)H(0x600 + i) };
         uint32_t dyn[2] = { k * 256, 512 };
+        VkDescriptorBufferInfo dbi[2] = { { (VkBuffer)H(0x1200), k * 256ull, 256 }, { (VkBuffer)H(0x1201), 0, VK_WHOLE_SIZE } };
+        VkDescriptorImageInfo dii = { (VkSampler)H(0x1300), (VkImageView)H(0x1301 + k), VK_IMAGE_LAYOUT_GENERAL };
+        VkBufferView tbv = (VkBufferView)H(0x1400 + k);
+        VkWriteDescriptorSet wr[3];
+        memset(wr, 0, sizeof wr);
+        for (int w = 0; w < 3; w++) {
+            wr[w].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            wr[w].dstSet = sets[w];
+            wr[w].dstBinding = (uint32_t)w + k % 3;
+            wr[w].descriptorCount = 1;
+        }
+        wr[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        wr[0].descriptorCount = 2;
+        wr[0].pBufferInfo = dbi;
+        wr[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        wr[1].pImageInfo = &dii;
+        wr[2].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER;
+        wr[2].pTexelBufferView = &tbv;
+        VK(vkUpdateDescriptorSets)((VkDevice)H(0x99), 3, wr, 0, NULL);
+        if (i % 97 == 5) {
+            /* A copy between sets has no encoder: it drains and is made at once. */
+            VkCopyDescriptorSet cp = { .sType = VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET, .srcSet = sets[0], .dstSet = sets[1], .descriptorCount = 1 };
+            VK(vkUpdateDescriptorSets)((VkDevice)H(0x99), 1, wr, 1, &cp);
+        }
         VK(vkCmdBindDescriptorSets)(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, (VkPipelineLayout)H(0x700), 0, 3, sets, k & 1 ? 2 : 0, dyn);
         uint32_t push[16];
         for (int p = 0; p < 16; p++)
@@ -355,10 +396,11 @@ TEST(nvn_recorder_makes_the_calls_made_at_once_in_the_same_order)
     CHECK_EQ(h_chk, h_off);
     CHECK_EQ(h_inl, h_off);
     CHECK(n_off > 3 * 400 * 25);
-    /* Made at once with the recorder off and without its thread; on its thread otherwise (all but begin, end, reset and the labels). */
+    /* Made at once with the recorder off and without its thread; on its thread otherwise (all but begin, end, reset,
+     * the labels and the set copies). */
     CHECK_EQ(t_off, 0u);
     CHECK_EQ(t_inl, 0u);
-    CHECK_EQ(t_on, n_on - 3 * 3 - 3 * 5);
+    CHECK_EQ(t_on, n_on - 3 * 3 - 3 * 5 - 3 * 5);
     /* The encoded stream hashes the same with the ring as without, batch by batch, and as the recorder ran it. */
     for (int i = 0; i < 3; i++)
         CHECK_EQ(hc[i], hi[i]);
