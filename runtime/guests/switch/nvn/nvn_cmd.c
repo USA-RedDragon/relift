@@ -983,8 +983,12 @@ static void async_submit_run(void *arg)
     for (uint32_t i = 0; i < a->s->n; i++)
         if (a->s->cmds[i].op == NVN_CMD_FENCE_SYNC)
             nvn_sync_queue_mark(a->s->cmds[i].x[1], -1);
-    if (rc != RL_OK)
+    if (rc == RL_PENDING && a->c->pend.kind == RL_PEND_EXIT_PROCESS) {
+        /* the pended exit lands on this copy of the context, which no guest thread runs */
+        rl_process_exit(a->c->pend.code);
+    } else if (rc != RL_OK) {
         rl_log(RL_LOG_ERROR, "nvn", "a submit replayed on the worker returned %d", rc);
+    }
     free(a->c);
     free(a);
 }
