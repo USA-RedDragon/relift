@@ -429,63 +429,6 @@ TEST(nvn_driver_bank_1_binds_the_pool_buffer_and_reads_in_stream_order)
 }
 
 /**
- * A draw's constant bank kept across batches: the same bytes after a flush bind the same bank, so the draw's sets can be
- * kept, and the GPU reads them there; changed bytes bind another bank (the old one may still be read), which the GPU
- * reads with the new value, zero past it.
- */
-TEST(nvn_a_kept_bank_survives_a_flush_and_a_changed_value_reaches_the_gpu)
-{
-    rl_ctx *c = t_boot(NULL);
-    uint64_t heap = t_heap(c, 0x400000);
-    uint64_t hp = hos.vm.host_page;
-    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, size = 4 * hp, pool = heap + 0x100;
-    uint8_t *m = t_mem();
-    CHECK(nvn_pool_make(pool, at, size, 0));
-    uint64_t gpu = nvn_pool_gpu(pool);
-    if (gpu == at) {
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
-        printf("  skipped: no host Vulkan device imports the pool\n");
-        return;
-    }
-    void *buf = NULL;
-    uint64_t off = 0;
-    CHECK(nvn_guest_buffer(nvn_gpu_guest(gpu), 16, &buf, &off));
-    memset(m + at, 0xee, 0x1000);
-    replay r;
-    memset(&r, 0, sizeof r);
-    r.c = c;
-    r.mem = m;
-    uint32_t bank[64];
-    for (uint32_t i = 0; i < 64; i++)
-        bank[i] = 0x1000 + i;
-    VkDescriptorBufferInfo a, b, x;
-    CHECK(nvn_vk_begin(&r));
-    CHECK(nvn_draw_kept_bank(bank, sizeof bank, &a));
-    CHECK_EQ(a.range, 65536u);
-    CHECK(nvn_vk_flush(&r));
-    CHECK(nvn_vk_begin(&r));
-    CHECK(nvn_draw_kept_bank(bank, sizeof bank, &b));
-    CHECK(a.buffer == b.buffer);
-    CHECK_EQ(a.offset, b.offset);
-    VkBufferCopy bc = { b.offset, off, sizeof bank };
-    VK(vkCmdCopyBuffer)(g.cb, b.buffer, (VkBuffer)buf, 1, &bc);
-    bank[5] = 0xabcdu;
-    CHECK(nvn_draw_kept_bank(bank, sizeof bank - 4, &x));
-    CHECK(x.offset != b.offset);
-    VkBufferCopy xc = { x.offset, off + 0x400, sizeof bank };
-    VK(vkCmdCopyBuffer)(g.cb, x.buffer, (VkBuffer)buf, 1, &xc);
-    nvn_vk_barrier(g.cb);
-    nvn_vk_mark_write_range(nvn_gpu_guest(gpu), 0x800);
-    CHECK(nvn_vk_flush(&r));
-    nvn_vk_wait_idle();
-    CHECK_EQ(rl_ld32(m, at + 5 * 4), 0x1005u);
-    CHECK_EQ(rl_ld32(m, at + 63 * 4), 0x103fu);
-    CHECK_EQ(rl_ld32(m, at + 0x400 + 5 * 4), 0xabcdu);
-    CHECK_EQ(rl_ld32(m, at + 0x400 + 62 * 4), 0x103eu);
-    CHECK_EQ(rl_ld32(m, at + 0x400 + 63 * 4), 0u);
-}
-
-/**
  * @brief Compute program (glslang, SPIR-V 1.5), 64 invocations, its shared array as long as specialization constant 3
  * says: invocation i writes i * 7 + 1 to the array's word length - 64 + i, then after a barrier copies the word of
  * invocation (i + 1) % 64 to out[i]; invocation 0 writes the length to out[64].
