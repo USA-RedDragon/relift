@@ -3769,6 +3769,28 @@ static bool compute_base_span(const uint8_t *c0, uint32_t off, void **buf, uint6
 }
 
 /**
+ * @brief The guest GPU bytes [*gpu, *gpu + *bytes) m's accesses through its compute base at c[0] byte off may reach:
+ * the base's range record (nvn_base_range) within the base's descriptor span, or without one the whole span
+ * (compute_base_span). False when there is no span, or the range and the span share no byte.
+ */
+static bool base_bytes(const module *m, const uint8_t *c0, uint32_t c0_size, uint32_t off, uint64_t *gpu,
+                       uint64_t *bytes)
+{
+    void *buf;
+    uint64_t boff, s, n;
+    if (!compute_base_span(c0, off, &buf, &boff, gpu, bytes))
+        return false;
+    if (!nvn_base_range(m, c0, c0_size, off, &s, &n))
+        return true;
+    uint64_t lo = s > *gpu ? s : *gpu, end = *gpu + *bytes, hi = s + n < end ? s + n : end;
+    if (hi <= lo)
+        return false;
+    *gpu = lo;
+    *bytes = hi - lo;
+    return true;
+}
+
+/**
  * @brief The storage buffer over a compute program's base at c[0] byte off (module.h cbase), and in *start the low word
  * of the GPU address it starts at (the base table's word). An address of 0 is a null descriptor where the device
  * allows it.
@@ -4331,9 +4353,8 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
             rc = nvn_vk_reading_buffer(r, nvn_gpu_guest(st->ubo[NVN_STAGE_COMPUTE][i].addr),
                                        st->ubo[NVN_STAGE_COMPUTE][i].size);
     for (uint32_t j = 0; j < m->ncbase && rc == RL_OK; j++) {
-        void *buf;
-        uint64_t boff, gpu, bytes;
-        if (compute_base_span(c0, m->cbase[j], &buf, &boff, &gpu, &bytes))
+        uint64_t gpu, bytes;
+        if (base_bytes(m, c0, sizeof c0, m->cbase[j], &gpu, &bytes))
             rc = nvn_vk_reading_buffer(r, nvn_gpu_guest(gpu), bytes);
     }
     if (rc != RL_OK)
@@ -4386,12 +4407,11 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
     }
     uint32_t storage_at = end - 8 * (ntex + nimg) - 16 * nssbo;
     for (uint32_t j = 0; m->stores_guest && j < m->ncbase; j++) {
-        void *buf;
-        uint64_t boff, gpu, bytes;
+        uint64_t gpu, bytes;
         uint32_t off = m->cbase[j];
         if (off >= storage_at && off < storage_at + 16 * nssbo && (off - storage_at) % 16 == 0)
             continue; /* a storage buffer of the dispatch, marked whole above */
-        if (compute_base_span(c0, off, &buf, &boff, &gpu, &bytes)) {
+        if (base_bytes(m, c0, sizeof c0, off, &gpu, &bytes)) {
             nvn_draw_mirror_storage(m, gpu, bytes, NVN_MW_BASE);
             nvn_vk_mark_write_range(nvn_gpu_guest(gpu), bytes);
         }

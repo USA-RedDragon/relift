@@ -935,6 +935,11 @@ void nvn_shader_gs_key(const char *name, const char *key, char gs_key[65]);
  * NVN_IFACE_GLOBAL_STORE record's spec is 1 when these records hold every such store of the program.
  */
 #define NVN_IFACE_STORE_RANGE 19u
+/**
+ * @brief Record kind: every load, store and atomic of a compute program through the descriptor of its base at the c[0]
+ * byte in bank reaches only the bytes from the base plus offset to the base plus spec (both signed 32-bit, inclusive).
+ */
+#define NVN_IFACE_BASE_RANGE 20u
 /** @brief Record kind: the program reads or writes a texture or image whose handle comes from a register. */
 #define NVN_IFACE_BINDLESS 8u
 /** @brief Record kind: the program reads a texture handle from a register, which can name any registered texture. */

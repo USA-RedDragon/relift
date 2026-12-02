@@ -490,6 +490,31 @@ TEST(nvn_a_cuda_launch_gets_the_declared_static_shared_memory_plus_the_dynamic)
     CHECK(!nvn_cuda_shared_words(&m, UINT32_MAX, 49152, &words));
 }
 
+TEST(nvn_base_range_gives_a_ranged_bases_bytes_or_none)
+{
+    nvn_iface_rec recs[2] = { { NVN_IFACE_BASE_RANGE, 0x120, (uint32_t)-3, 7 }, { NVN_IFACE_BOUND_STORE, 0, 0, 0 } };
+    nvn_module m;
+    memset(&m, 0, sizeof m);
+    m.recs = recs;
+    m.nrecs = 2;
+    uint8_t c0[0x130] = { 0 };
+    uint64_t b = 0x1000040, start = 0, bytes = 0;
+    memcpy(c0 + 0x120, &b, 8);
+    CHECK(nvn_base_range(&m, c0, sizeof c0, 0x120, &start, &bytes));
+    CHECK_EQ(start, 0x1000040ull - 3);
+    CHECK_EQ(bytes, 11ull);
+    /* A base with no record, a base past c[0], or a program that also reaches memory by address: no range. */
+    CHECK(!nvn_base_range(&m, c0, sizeof c0, 0x110, &start, &bytes));
+    CHECK(!nvn_base_range(&m, c0, 0x124, 0x120, &start, &bytes));
+    recs[1].kind = NVN_IFACE_GLOBAL_MEMORY;
+    CHECK(!nvn_base_range(&m, c0, sizeof c0, 0x120, &start, &bytes));
+    recs[1].kind = NVN_IFACE_BOUND_STORE;
+    /* A range that wraps below address 0. */
+    b = 1;
+    memcpy(c0 + 0x120, &b, 8);
+    CHECK(!nvn_base_range(&m, c0, sizeof c0, 0x120, &start, &bytes));
+}
+
 TEST(nvn_store_ranges_add_a_c1_word_to_a_c0_base_or_fail_whole)
 {
     nvn_iface_rec recs[3] = { { NVN_IFACE_GLOBAL_STORE, 0, NVN_UNMARKED_ADDRESS, 1 },
