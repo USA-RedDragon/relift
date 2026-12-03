@@ -714,7 +714,9 @@ TEST(nvn_pipe_only_a_compile_a_draw_waits_for_after_the_warm_up_is_late)
 #if !defined(__APPLE__)
 /**
  * @brief The stage libraries and the linked pipeline of one draw, made in a process of their own with the cache in dir:
- * with save, made cold and the cache written; else, after the warm-up, the count of late compiles they took (or -1).
+ * with save, made cold and the cache written; else, after the warm-up, the count of late compiles they took (or -1),
+ * or 254 when the cache file the device wrote is a bare header: a device that keeps no pipelines in its cache
+ * (lavapipe answers every create that may not compile with VK_PIPELINE_COMPILE_REQUIRED) has none to find.
  */
 static int libraries_in_a_process(const char *dir, bool save, uint32_t salt)
 {
@@ -748,6 +750,8 @@ static int libraries_in_a_process(const char *dir, bool save, uint32_t salt)
     k.nspec[1] = 1;
     k.spec_map[1][0] = (VkSpecializationMapEntry){ 0x7002, 0, 4 };
     k.spec[1][0] = salt;
+    if (!save && nvn_pipe_cache_bytes() && nvn_pipe_cache_bytes() <= sizeof(VkPipelineCacheHeaderVersionOne))
+        _exit(254);
     if (!save && (!nvn_pipe_cache_bytes() || nvn_pipe_recorded()))
         _exit(255);
     nvn_pipe_set_warmed(!save);
@@ -774,7 +778,12 @@ TEST(nvn_pipe_a_second_process_finds_its_libraries_in_the_cache_file_alone)
     CHECK_EQ(first, 0);
     /* The first process made the vertex input, pre-raster, fragment and output libraries and their link cold; the
      * second, warmed, must take every one from the file without a compile. */
-    CHECK_EQ(libraries_in_a_process(dir, false, salt), 0);
+    int second = libraries_in_a_process(dir, false, salt);
+    if (second == 254)
+        fprintf(stderr, "nvn_pipe_a_second_process_finds_its_libraries_in_the_cache_file_alone: the device's pipeline "
+                        "cache keeps no pipelines (its data is a bare header), skipped\n");
+    else
+        CHECK_EQ(second, 0);
     rm_cache_dir(dir);
 }
 #endif
