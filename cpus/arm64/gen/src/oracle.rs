@@ -257,8 +257,8 @@ fn finish(g: &mut Gen<'_, Concrete>, input: &State) -> Result<State, String> {
         mem: std::mem::take(&mut g.cpu.input.mem),
         ..input.clone()
     };
-    for i in 0..31 {
-        out.x[i] = bits(&g.reg(&format!("R{i}")).map_err(f)?).map_err(f)? as u64;
+    for (i, x) in out.x.iter_mut().enumerate().take(31) {
+        *x = bits(&g.reg(&format!("R{i}")).map_err(f)?).map_err(f)? as u64;
     }
     out.sp = bits(&g.reg("SP_EL0").map_err(f)?).map_err(f)? as u64;
     let V::Struct(_, ps) = g.reg("PSTATE").map_err(f)? else {

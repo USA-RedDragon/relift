@@ -2359,7 +2359,6 @@ pub(crate) fn build_project(
                     &["-static-libstdc++", "-lc++_static", "-lc++abi"][..]
                 }
                 Some(crate::cross::Build::Ios(_)) => &[][..],
-                Some(_) => &["-lc++"][..],
                 None if cc.first().is_some_and(|c| c.ends_with("zig"))
                     || cfg!(target_vendor = "apple") =>
                 {

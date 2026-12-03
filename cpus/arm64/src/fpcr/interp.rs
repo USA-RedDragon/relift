@@ -538,8 +538,8 @@ fn opaque(st: &St) -> St {
             out.regs[r] = TOP;
         }
     }
-    for r in regs::N.index()..TRACKED {
-        out.regs[r] = TOP;
+    for r in &mut out.regs[regs::N.index()..TRACKED] {
+        *r = TOP;
     }
     out.mem.escape_stored();
     out

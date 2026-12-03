@@ -682,8 +682,8 @@ impl Run<'_> {
         };
         for (st, k) in &self.returns {
             let mut bits = 0u64;
-            for i in 0..SLOTS {
-                if st.regs[i] == Abs::entry(i) {
+            for (i, r) in st.regs.iter().enumerate().take(SLOTS) {
+                if *r == Abs::entry(i) {
                     bits |= 1 << i;
                 }
             }

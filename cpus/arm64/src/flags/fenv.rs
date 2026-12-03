@@ -562,8 +562,8 @@ impl Run<'_, '_> {
         let mut several = false;
         // Not x8: a function with an indirect result there returns nothing
         // in x0 and x1 (AAPCS64).
-        for r in 0..8 {
-            if let Some((Base::Frame, k)) = st.regs[r].ptr()
+        for (r, v) in st.regs.iter().enumerate().take(8) {
+            if let Some((Base::Frame, k)) = v.ptr()
                 && uses.as_ref().is_none_or(|u| u.returns(r))
             {
                 match out {
@@ -574,9 +574,9 @@ impl Run<'_, '_> {
         }
         match out {
             Some(_) if several => {
-                for r in 0..8 {
-                    if matches!(st.regs[r].ptr(), Some((Base::Frame, _))) {
-                        self.lose(st.regs[r]);
+                for &v in &st.regs[..8] {
+                    if matches!(v.ptr(), Some((Base::Frame, _))) {
+                        self.lose(v);
                     }
                 }
                 V::Top
@@ -591,9 +591,9 @@ impl Run<'_, '_> {
     fn call(&mut self, pc: u64, target: Option<u64>, st: &mut St) {
         match self.mode {
             Mode::Args => {
-                for r in 0..=8 {
-                    if matches!(st.regs[r].ptr(), Some((Base::Arg(_), _))) {
-                        self.lose(st.regs[r]);
+                for &v in &st.regs[..=8] {
+                    if matches!(v.ptr(), Some((Base::Arg(_), _))) {
+                        self.lose(v);
                     }
                 }
             }
@@ -919,8 +919,8 @@ impl Run<'_, '_> {
             if run.mode == Mode::Args {
                 return;
             }
-            for r in 0..8 {
-                if out.taint[r].iter().any(Option::is_some) {
+            for t in &out.taint[..8] {
+                if t.iter().any(Option::is_some) {
                     run.fail = true;
                 }
             }
@@ -950,13 +950,13 @@ impl Run<'_, '_> {
             (Flow::Return, _) => {
                 // The results are x0 and x1 (AAPCS64; a larger result goes
                 // through memory at x8).
-                for r in 0..2 {
-                    match (self.mode, out.regs[r].ptr()) {
+                for &v in &out.regs[..2] {
+                    match (self.mode, v.ptr()) {
                         (Mode::Args, Some((Base::Arg(q), _))) => {
                             self.uses[q as usize].returns = true
                         }
                         (Mode::Args, _) => {}
-                        (_, _) => self.lose(out.regs[r]),
+                        (_, _) => self.lose(v),
                     }
                 }
                 if self.mode != Mode::Args && out.taint[..8].iter().flatten().any(Option::is_some) {

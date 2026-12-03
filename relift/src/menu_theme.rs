@@ -176,10 +176,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         let theme = root.join("theme");
         std::fs::create_dir_all(&theme).unwrap();
-        std::fs::write(theme.join("theme.rcss"), "body {}").unwrap();
-        std::fs::write(theme.join("menu.txt"), "tab Debug Debug\n").unwrap();
-        std::fs::write(theme.join("a.otf"), b"OTTO").unwrap();
-        std::fs::write(theme.join("fonts.txt"), "# fonts\nSans 400 normal a.otf\n").unwrap();
+        relift_cache::write_if_changed(&theme.join("theme.rcss"), "body {}".as_bytes()).unwrap();
+        relift_cache::write_if_changed(&theme.join("menu.txt"), "tab Debug Debug\n".as_bytes())
+            .unwrap();
+        relift_cache::write_if_changed(&theme.join("a.otf"), b"OTTO").unwrap();
+        relift_cache::write_if_changed(
+            &theme.join("fonts.txt"),
+            "# fonts\nSans 400 normal a.otf\n".as_bytes(),
+        )
+        .unwrap();
         let dir = install(&theme, &root.join("import"), &root.join("out")).unwrap();
         assert_eq!(
             std::fs::read_to_string(dir.join("fonts.txt")).unwrap(),

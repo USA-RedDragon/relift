@@ -275,9 +275,9 @@ impl Set {
                 s.r[n] = s.r[n].join(c);
             }
         }
-        for n in 0..64 {
+        for (n, u) in s.ur.iter_mut().enumerate().take(64) {
             if self.ur >> n & 1 == 1 {
-                s.ur[n] = s.ur[n].join(c);
+                *u = u.join(c);
             }
         }
         for n in 0..8 {

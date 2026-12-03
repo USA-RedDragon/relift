@@ -86,6 +86,7 @@ fn the_av1_backend_decodes_a_generated_stream_to_the_reference_frames() {
         dav1d_asm: None,
         video: true,
         xlate: None,
+        rmlui: None,
     };
     let own = vec![
         "-std=c11".to_string(),
