@@ -1,6 +1,7 @@
 /**
  * @file net.c
- * @brief Sockets: AF_UNIX, AF_INET and AF_INET6 over the host's, in the
+ * @brief Sockets: AF_UNIX, AF_INET, AF_INET6 and (on a Linux host)
+ * AF_NETLINK over the host's, in the
  * guest's descriptor table like any other host descriptor, so read, write,
  * poll, epoll, fcntl and close work on them unchanged.
  *

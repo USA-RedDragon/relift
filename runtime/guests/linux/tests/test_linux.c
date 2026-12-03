@@ -785,6 +785,34 @@ TEST(a_unix_socketpair_carries_bytes_and_a_descriptor_and_poll_sees_it)
     CHECK(memcmp(cstr(m + 0x900), "data", 4) == 0);
 }
 
+#if defined(__linux__)
+TEST(a_netlink_route_socket_binds_and_answers_a_link_dump)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const uint64_t m = 0x401000;
+    int64_t s = net(c, NR_socket, 16, 3 | 02000000, 0, 0, 0, 0);
+    CHECK(s >= 3);
+    uint8_t nl[12] = { 16, 0 };
+    rl_vm_kernel_write(&lx.vm, m, nl, sizeof nl);
+    CHECK_EQ(net(c, NR_bind, (uint64_t)s, m, 12, 0, 0, 0), 0);
+    uint32_t len = 64;
+    rl_vm_kernel_write(&lx.vm, m + 0x40, &len, 4);
+    CHECK_EQ(net(c, NR_getsockname, (uint64_t)s, m + 0x20, m + 0x40, 0, 0, 0), 0);
+    CHECK_EQ(rl_ld16(rl_mem_base(), m + 0x20), 16);
+    CHECK_EQ(rl_ld32(rl_mem_base(), m + 0x40), 12u);
+    const uint8_t rtm_getlink = 18, nlm_f_request = 0x01, nlm_f_dump_hi = 0x03;
+    uint8_t req[32] = { 32, 0, 0, 0, rtm_getlink, 0, nlm_f_request, nlm_f_dump_hi };
+    rl_vm_kernel_write(&lx.vm, m + 0x100, req, sizeof req);
+    CHECK_EQ(net(c, NR_sendto, (uint64_t)s, m + 0x100, 32, 0, 0, 0), 32);
+    int64_t n = net(c, NR_recvfrom, (uint64_t)s, m + 0x200, 0xc00, 0, 0, 0);
+    CHECK(n >= 16);
+    uint16_t type = rl_ld16(rl_mem_base(), m + 0x204);
+    CHECK(type == 16 || type == 3);
+    CHECK_EQ(sys(c, NR_close, (uint64_t)s, 0, 0, 0, 0, 0), 0);
+}
+#endif
+
 TEST(tcp_over_loopback_connects_accepts_and_honors_options_timeouts_and_signals)
 {
     rl_ctx *c = boot();
