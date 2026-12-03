@@ -2061,6 +2061,11 @@ pub(crate) fn predict(
         let mut f = Found::default();
         while let Some(&r) = roots.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
             m.run_root(m.start(r), &mut f);
+            if r.addr == 0x100 && r.bank == 0 {
+                let mut p = m.start(r);
+                p.r[RA] = calc(Some(if m.cgb { 0x11 } else { 0x01 }));
+                m.run_root(p, &mut f);
+            }
         }
         f
     })
