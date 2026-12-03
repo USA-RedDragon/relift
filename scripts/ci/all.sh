@@ -41,6 +41,13 @@
 # session) and lets go of the mac lock before it exits. The whole script is
 # one function called on its last line, so editing or replacing this file
 # while it runs (a checkout or rebase of the tree) does not change the run.
+#
+# Build output: CI_WORK and CARGO_TARGET_DIR, when not set, go under
+# CI_SCRATCH (default ~/spare when that folder exists, a disk kept for
+# builds), as relift-ci and relift-ci/target. The run refuses to start when
+# the disk of CI_WORK, of the target dir or of / has under CI_MIN_FREE_GB
+# (default 40) GB free: a full run writes tens of GB, and a full / stops the
+# whole machine.
 main() {
   case ${1:-} in
     -h | --help)
@@ -53,7 +60,24 @@ main() {
       ;;
   esac
 
+  local scratch=${CI_SCRATCH:-}
+  [ -n "$scratch" ] || [ ! -d "$HOME/spare" ] || scratch=$HOME/spare
+  if [ -n "$scratch" ]; then
+    export CI_WORK=${CI_WORK:-$scratch/relift-ci}
+    export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$scratch/relift-ci/target}
+  fi
+
   . "$(dirname "$0")/lib.sh"
+
+  local min=${CI_MIN_FREE_GB:-40} d free
+  mkdir -p "${CARGO_TARGET_DIR:-$ROOT/target}"
+  for d in "$CI_WORK" "${CARGO_TARGET_DIR:-$ROOT/target}" /; do
+    free=$(df -Pk "$d" | awk 'NR == 2 { print int($4 / 1048576) }')
+    if [ "$free" -lt "$min" ]; then
+      echo "all.sh: refused: $d has $free GB free, under $min GB (CI_MIN_FREE_GB); free space first" >&2
+      exit 98
+    fi
+  done
 
   logs="$CI_WORK/logs"
   mkdir -p "$logs"
