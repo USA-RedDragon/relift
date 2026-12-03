@@ -32,6 +32,7 @@
 
 #include <relift/control.h>
 #include <relift/frame.h>
+#include <relift/grade.h>
 #include <relift/hud.h>
 #include <relift/hwprofile.h>
 #include <relift/jitter.h>

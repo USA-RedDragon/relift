@@ -78,6 +78,7 @@ static const char *const g_aa_choices[] = { "off", "fxaa", "smaa" };
 static const char *const g_colour_vision_choices[] = { "off", "protan", "deutan", "tritan" };
 static const char *const g_fps_choices[] = { "off", "rate", "time", "graph" };
 static const char *const g_fps_corner_choices[] = { "top_right", "top_left", "bottom_right", "bottom_left" };
+static const char *const g_grade_choices[] = { "off", "warm", "cool" };
 static const char *const g_aa_quality_choices[] = { "low", "medium", "high", "ultra" };
 static const char *const g_filter_choices[] = { "default", "integer", "nearest", "sharp_bilinear" };
 static const char *const g_gpu_math_choices[] = { "exact", "native" };
@@ -155,6 +156,7 @@ static const char *const g_ui_fps_help[] = {
     "Adds the last four seconds of frame times and where the time goes",
 };
 static const char *const g_ui_fps_corner_labels[] = { "Top right", "Top left", "Bottom right", "Bottom left" };
+static const char *const g_ui_picture_grade_labels[] = { "Off", "Warm", "Cool" };
 static const char *const g_ui_picture_aa_quality_labels[] = { "Low", "Medium", "High", "Ultra" };
 static const char *const g_ui_picture_filter_labels[] = {
     "Automatic",
@@ -630,6 +632,20 @@ card, as the last frame drew them (for games whose layer reports them)",
         .page = "Picture",
         .order = 92,
         .help = "Adds the 3D size and the upscaler to the counter",
+    },
+    {
+        .key = "picture.grade",
+        .type = RL_SETTING_ENUM,
+        .label = "Colour grade",
+        .apply = RL_APPLY_LIVE,
+        .description = "A colour grade over the picture the window shows: warm or cool tints (a game's own looks come \
+from its mods). Anything but off changes the picture from the console's",
+        .choices = g_grade_choices,
+        .nchoices = 3,
+        .page = "Picture",
+        .order = 57,
+        .help = "Tints the picture warmer or cooler",
+        .choice_labels = g_ui_picture_grade_labels,
     },
     {
         .key = "picture.aa_quality",

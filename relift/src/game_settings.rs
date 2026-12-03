@@ -447,6 +447,16 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
             &[],
         ),
+        "picture.grade" => ui(
+            Audience::Player,
+            "Picture",
+            57,
+            &[],
+            Scope::Game,
+            "Tints the picture warmer or cooler",
+            &["Off", "Warm", "Cool"],
+            &[],
+        ),
         "picture.aa_quality" => ui(
             Audience::Player,
             "Picture",
@@ -1217,6 +1227,18 @@ pub fn runtime_settings() -> Vec<Setting> {
                 "Adds the size the 3D is drawn at, what upscales it and the size it gives to the FPS counter's card, as the last frame drew them (for games whose layer reports them)",
                 Value::Bool(false),
                 SettingKind::Bool,
+            )
+        },
+        Setting {
+            apply: Apply::Live,
+            ..s(
+                "picture.grade",
+                "Colour grade",
+                "A colour grade over the picture the window shows: warm or cool tints (a game's own looks come from its mods). Anything but off changes the picture from the console's",
+                Value::String("off".into()),
+                SettingKind::Enum {
+                    choices: ["off", "warm", "cool"].map(String::from).into(),
+                },
             )
         },
         Setting {
@@ -3318,8 +3340,8 @@ default = "gamepad:south,key:z"
         let listed: Vec<String> = runtime_settings().into_iter().map(|s| s.key).collect();
         assert_eq!(declared, listed);
         assert!(runtime_settings().iter().all(|s| key_ok(&s.key)));
-        assert_eq!(switch_section(Vec::new()).runtime.len(), 84);
-        assert_eq!(section(Vec::new()).runtime.len(), 82);
+        assert_eq!(switch_section(Vec::new()).runtime.len(), 85);
+        assert_eq!(section(Vec::new()).runtime.len(), 83);
     }
 
     #[test]

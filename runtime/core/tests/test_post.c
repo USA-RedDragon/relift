@@ -12,8 +12,11 @@
 
 #include "fxaa_ref.h"
 #include "hostlib.h"
+#include "postgpu.h"
 #include "vkmin.h"
 
+#include <relift/frame.h>
+#include <relift/grade.h>
 #include <relift/post.h>
 #include <relift/settings.h>
 #include <relift/window.h>
@@ -532,4 +535,148 @@ out:
     rl_post_sides(0.0f, RL_SIDES_OFF);
     free(ref);
     free(px);
+/** @brief grade.comp in C: one picture of w by h RGB888 pixels, the neighbours clamped at the edges. */
+static void grade_ref(const uint8_t *in, uint8_t *out, int w, int h, const rl_grade *g)
+{
+    static const float wt[3] = { 0.2126f, 0.7152f, 0.0722f };
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            float c[3];
+            for (int k = 0; k < 3; k++)
+                c[k] = (float)in[((size_t)y * (size_t)w + (size_t)x) * 3 + (size_t)k] / 255.0f;
+            if (g->sharpness > 0.0f) {
+                float avg[3] = { 0, 0, 0 };
+                static const int dx[4] = { 1, -1, 0, 0 }, dy[4] = { 0, 0, 1, -1 };
+                for (int n = 0; n < 4; n++) {
+                    int nx = x + dx[n] < 0 ? 0 : x + dx[n] >= w ? w - 1 : x + dx[n];
+                    int ny = y + dy[n] < 0 ? 0 : y + dy[n] >= h ? h - 1 : y + dy[n];
+                    for (int k = 0; k < 3; k++)
+                        avg[k] += (float)in[((size_t)ny * (size_t)w + (size_t)nx) * 3 + (size_t)k] / 255.0f;
+                }
+                float d = 0;
+                for (int k = 0; k < 3; k++)
+                    d += (c[k] - 0.25f * avg[k]) * wt[k];
+                d = fminf(fmaxf(d * g->sharpness, -0.045f), 0.045f);
+                for (int k = 0; k < 3; k++)
+                    c[k] += d;
+            }
+            for (int k = 0; k < 3; k++) {
+                float v = fminf(fmaxf(c[k], 0.0f), 1.0f);
+                v = v * g->exposure / (1.0f + (g->exposure - 1.0f) * v);
+                v = fminf(fmaxf((255.0f * v - g->levels[0]) / (g->levels[1] - g->levels[0]), 0.0f), 1.0f);
+                v = fminf(fmaxf((v + 0.5f * (g->lift[k] - 1.0f) * (1.0f - v)) * g->gain[k], 0.0f), 1.0f);
+                c[k] = powf(v, 1.0f / g->gamma[k]);
+            }
+            float luma = c[0] * wt[0] + c[1] * wt[1] + c[2] * wt[2], centered = luma - 0.5f;
+            float contrast_luma = 0.5f + centered / (0.5f + fabsf(centered));
+            float film_luma = luma * luma * (3.0f - 2.0f * luma);
+            for (int k = 0; k < 3; k++)
+                c[k] += (contrast_luma - luma) * g->contrast + (film_luma - luma) * g->film;
+            luma = c[0] * wt[0] + c[1] * wt[1] + c[2] * wt[2];
+            float hi = fmaxf(c[0], fmaxf(c[1], c[2])), lo = fminf(c[0], fminf(c[1], c[2]));
+            float s = g->saturation * (1.0f + g->vibrance * (1.0f - fminf(fmaxf(hi - lo, 0.0f), 1.0f)));
+            for (int k = 0; k < 3; k++) {
+                float v = fminf(fmaxf(luma + (c[k] - luma) * s, 0.0f), 1.0f);
+                out[((size_t)y * (size_t)w + (size_t)x) * 3 + (size_t)k] = (uint8_t)(v * 255.0f + 0.5f);
+            }
+        }
+}
+
+static int worst_diff(const uint8_t *a, const uint8_t *b, size_t n)
+{
+    int worst = 0;
+    for (size_t i = 0; i < n; i++) {
+        int d = abs((int)a[i] - (int)b[i]);
+        worst = d > worst ? d : worst;
+    }
+    return worst;
+}
+
+TEST(post_grade_is_off_by_default_and_neutral_numbers_change_nothing)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_grade_drop();
+    static uint8_t in[W * H * 3];
+    scene(in);
+    CHECK_EQ(rl_setting_enum("picture.grade"), RL_GRADE_OFF);
+    CHECK(apply(in) == in);
+    rl_grade neutral;
+    rl_grade_neutral(&neutral);
+    rl_grade_ask(&neutral);
+    CHECK(apply(in) == in);
+    rl_grade_drop();
+    rl_settings_reset();
+}
+
+TEST(post_grade_matches_the_c_reference_for_built_in_looks_and_a_mods_grade)
+{
+    if (!have_vulkan())
+        return;
+    static uint8_t in[W * H * 3], want[W * H * 3];
+    scene(in);
+    for (int look = 0; look < 4; look++) {
+        rl_settings_reset();
+        rl_settings_declare_runtime();
+        rl_grade_drop();
+        rl_grade g;
+        rl_grade_neutral(&g);
+        if (look < 2) {
+            CHECK(rl_settings_set("picture.grade", look ? "cool" : "warm") == RL_SETTING_OK);
+            g.gain[look ? 2 : 0] = look ? 1.04f : 1.04f;
+            if (look) {
+                g.gain[0] = 0.95f;
+                g.gain[2] = 1.04f;
+                g.saturation = 0.88f;
+            } else {
+                g.gain[2] = 0.94f;
+                g.saturation = 1.12f;
+            }
+        } else {
+            g.exposure = look == 2 ? 1.06f : 0.92f;
+            g.levels[0] = look == 2 ? 5.0f : 2.0f;
+            g.levels[1] = look == 2 ? 232.0f : 285.0f;
+            g.lift[0] = g.lift[1] = g.lift[2] = 0.98f;
+            g.gamma[0] = 0.91f;
+            g.gamma[1] = look == 2 ? 0.91f : 1.0f;
+            g.gamma[2] = 0.99f;
+            g.gain[0] = 1.06f;
+            g.contrast = look == 2 ? 0.2f : -0.35f;
+            g.saturation = 0.95f;
+            g.vibrance = 0.45f;
+            g.film = 0.22f;
+            g.sharpness = look == 2 ? 0.45f : 0.0f;
+            rl_grade_ask(&g);
+        }
+        grade_ref(in, want, W, H, &g);
+        CHECK(memcmp(in, want, sizeof in) != 0);
+        const uint8_t *got = apply(in);
+        CHECK(got != in);
+        int worst = worst_diff(got, want, sizeof in);
+        printf("    grade look %d vs reference: at most %d off\n", look, worst);
+        CHECK(worst <= 2);
+        CHECK(rl_settings_set("picture.aa", "fxaa") == RL_SETTING_OK);
+        CHECK(apply(in) != in);
+        CHECK(rl_settings_set("picture.colour_vision", "protan") == RL_SETTING_OK);
+        CHECK(apply(in) != in);
+    }
+    rl_grade_drop();
+    rl_settings_reset();
+}
+
+TEST(post_grade_ask_lapses_after_thirty_frames)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_frame_reset();
+    rl_grade g;
+    rl_grade_neutral(&g);
+    g.saturation = 1.3f;
+    rl_grade_ask(&g);
+    CHECK(rl_post_gpu_wanted());
+    for (int i = 0; i < 31; i++)
+        rl_frame_presented();
+    CHECK(!rl_post_gpu_wanted());
+    rl_grade_drop();
+    rl_settings_reset();
 }

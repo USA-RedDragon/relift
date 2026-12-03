@@ -20,12 +20,14 @@
 #include <relift/upscale.h>
 
 #include "core.h"
+#include "grade_int.h"
 #include "post_data.h"
 #include "postgpu.h"
 #include "vkdev.h"
 #include "spirvval.h"
 
 #include <pthread.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -37,11 +39,14 @@ typedef struct params {
     int32_t width, height;
     float threshold;
     int32_t max_search_steps, max_search_steps_diag, corner_rounding;
+    int32_t pad_[2];
+    float grade[20];
 } params;
+_Static_assert(offsetof(params, grade) == 32, "post.glsl Params.g");
 
 enum { B_SRC, B_IN, B_OUT, B_EDGES, B_BLEND, B_AREA, B_SEARCH, B_STAGE_IN, B_STAGE_OUT, B_COUNT };
 
-enum { P_FXAA, P_SMAA_EDGES, P_SMAA_WEIGHTS, P_SMAA_WEIGHTS_FAST, P_SMAA_BLEND, P_COLOUR_VISION, P_COUNT };
+enum { P_FXAA, P_SMAA_EDGES, P_SMAA_WEIGHTS, P_SMAA_WEIGHTS_FAST, P_SMAA_BLEND, P_COLOUR_VISION, P_GRADE, P_COUNT };
 
 typedef struct vk {
     const rlvk_dev *d;
@@ -63,6 +68,9 @@ typedef struct vk {
     bool plan_up;
     uint32_t plan_aa;
     uint32_t plan_cv;
+    /** @brief The grade the pass applies (rl_grade_pack) and whether there is one: set with the plan. */
+    bool grade_on;
+    float grade[20];
     bool tried, ok;
 } vk;
 
@@ -135,6 +143,7 @@ static const struct {
     [P_SMAA_WEIGHTS_FAST] = { rl_post_spv_smaa_weights_fast, sizeof rl_post_spv_smaa_weights_fast },
     [P_SMAA_BLEND] = { rl_post_spv_smaa_blend, sizeof rl_post_spv_smaa_blend },
     [P_COLOUR_VISION] = { rl_post_spv_colour_vision, sizeof rl_post_spv_colour_vision },
+    [P_GRADE] = { rl_post_spv_grade, sizeof rl_post_spv_grade },
 };
 
 /** @brief SMAA's quality presets (SMAA.hlsl SMAA_PRESET_*) by picture.aa_quality; low and medium skip the diagonal and
@@ -455,18 +464,31 @@ static void record_passes(vk *v, bool up, uint32_t aa, uint32_t cv, uint32_t sw,
         v->cur->record(v->cur_user, v->cmd, v->b[B_SRC].buffer, v->b[B_IN].buffer, sw, sh, w, h);
         barrier(v, xfer | cs, any_write, xfer | cs, any_read);
     }
-    if (aa != RL_POST_AA_OFF || cv != RL_POST_CV_OFF) {
+    if (aa != RL_POST_AA_OFF || cv != RL_POST_CV_OFF || v->grade_on) {
         v->d->vkCmdBindDescriptorSets(v->cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, v->layout, 0, 1, &v->set, 0, NULL);
         params pc = { .width = (int32_t)w, .height = (int32_t)h };
+        memcpy(pc.grade, v->grade, sizeof pc.grade);
         if (aa == RL_POST_AA_FXAA)
             dispatch(v, P_FXAA, &pc);
         else if (aa == RL_POST_AA_SMAA)
             record_smaa(v, pc, rl_setting_enum("picture.aa_quality"));
+        bool in_out = aa != RL_POST_AA_OFF;
+        if (v->grade_on) {
+            if (in_out) {
+                barrier(v, cs, RLVK_ACCESS_SHADER_WRITE_BIT, xfer, RLVK_ACCESS_TRANSFER_READ_BIT);
+                rlvk_buffer_copy back = { .size = (rlvk_size)w * h * 4 };
+                v->d->vkCmdCopyBuffer(v->cmd, v->b[B_OUT].buffer, v->b[B_IN].buffer, 1, &back);
+                barrier(v, xfer, RLVK_ACCESS_TRANSFER_WRITE_BIT, cs, RLVK_ACCESS_SHADER_READ_BIT);
+            }
+            pc.corner_rounding = 0;
+            dispatch(v, P_GRADE, &pc);
+            in_out = true;
+        }
         if (cv != RL_POST_CV_OFF) {
-            if (aa != RL_POST_AA_OFF)
+            if (in_out)
                 barrier(v, cs, RLVK_ACCESS_SHADER_WRITE_BIT, cs, RLVK_ACCESS_SHADER_READ_BIT | RLVK_ACCESS_SHADER_WRITE_BIT);
             pc.max_search_steps = (int32_t)cv;
-            pc.corner_rounding = aa != RL_POST_AA_OFF;
+            pc.corner_rounding = in_out;
             dispatch(v, P_COLOUR_VISION, &pc);
         }
         barrier(v, cs, RLVK_ACCESS_SHADER_WRITE_BIT, xfer, RLVK_ACCESS_TRANSFER_READ_BIT);
@@ -497,7 +519,7 @@ static bool run(vk *v, bool up, uint32_t aa, uint32_t cv, const uint8_t *rgb, ui
     rlvk_buffer_copy in_copy = { .size = (rlvk_size)sw * sh * 4 }, copy = { .size = (rlvk_size)n * 4 };
     v->d->vkCmdCopyBuffer(v->cmd, si->buffer, v->b[up ? B_SRC : B_IN].buffer, 1, &in_copy);
     record_passes(v, up, aa, cv, sw, sh, w, h);
-    v->d->vkCmdCopyBuffer(v->cmd, v->b[aa != RL_POST_AA_OFF || cv != RL_POST_CV_OFF ? B_OUT : B_IN].buffer, so->buffer, 1,
+    v->d->vkCmdCopyBuffer(v->cmd, v->b[aa != RL_POST_AA_OFF || cv != RL_POST_CV_OFF || v->grade_on ? B_OUT : B_IN].buffer, so->buffer, 1,
                           &copy);
     barrier(v, RLVK_PIPELINE_STAGE_TRANSFER_BIT, RLVK_ACCESS_TRANSFER_WRITE_BIT, RLVK_PIPELINE_STAGE_HOST_BIT,
             RLVK_ACCESS_HOST_READ_BIT);
@@ -554,10 +576,15 @@ const uint8_t *rl_post_apply(const uint8_t *rgb, uint32_t width, uint32_t height
     *out_width = width;
     *out_height = height;
     uint32_t aa = rl_setting_enum("picture.aa"), cv = rl_setting_enum("picture.colour_vision");
+    rl_grade gr;
+    bool grade = rl_grade_current(&gr);
     pthread_mutex_lock(&g_lock);
     void *user = NULL;
     const rl_post_stage *stage = stage_now(&g_vk, &user);
-    if ((aa == RL_POST_AA_OFF && cv == RL_POST_CV_OFF && !stage) || !width || !height) {
+    g_vk.grade_on = grade;
+    if (grade)
+        rl_grade_pack(&gr, g_vk.grade);
+    if ((aa == RL_POST_AA_OFF && cv == RL_POST_CV_OFF && !grade && !stage) || !width || !height) {
         pthread_mutex_unlock(&g_lock);
         return rgb;
     }
@@ -573,7 +600,7 @@ const uint8_t *rl_post_apply(const uint8_t *rgb, uint32_t width, uint32_t height
         w = width;
         h = height;
     }
-    if (!up && aa == RL_POST_AA_OFF && cv == RL_POST_CV_OFF) {
+    if (!up && aa == RL_POST_AA_OFF && cv == RL_POST_CV_OFF && !grade) {
         pthread_mutex_unlock(&g_lock);
         return rgb;
     }
@@ -639,7 +666,7 @@ bool rl_post_gpu_wanted(void)
 {
     rl_settings_declare_runtime();
     return rl_setting_enum("picture.aa") != RL_POST_AA_OFF || rl_setting_enum("picture.colour_vision") != RL_POST_CV_OFF ||
-           __atomic_load_n(&g_up, __ATOMIC_ACQUIRE) ||
+           rl_setting_enum("picture.grade") != RL_GRADE_OFF || rl_grade_asked() || __atomic_load_n(&g_up, __ATOMIC_ACQUIRE) ||
            (!rl_upscale_window_off() && rl_upscale_spatial(rl_setting_enum("picture.upscaler")) != RL_UPSCALE_OFF);
 }
 
@@ -649,9 +676,11 @@ bool rl_post_gpu_plan(rl_post_gpu *v, uint32_t width, uint32_t height, uint32_t 
     *out_width = width;
     *out_height = height;
     uint32_t aa = rl_setting_enum("picture.aa"), cv = rl_setting_enum("picture.colour_vision");
+    rl_grade gr;
+    bool grade = rl_grade_current(&gr);
     void *user = NULL;
     const rl_post_stage *stage = stage_now(v, &user);
-    if ((aa == RL_POST_AA_OFF && cv == RL_POST_CV_OFF && !stage) || !width || !height)
+    if ((aa == RL_POST_AA_OFF && cv == RL_POST_CV_OFF && !grade && !stage) || !width || !height)
         return false;
     uint32_t w = width, h = height;
     bool up = upscaler_ready(v, stage, user) && v->cur->plan(v->cur_user, width, height, &w, &h) && w && h;
@@ -659,8 +688,11 @@ bool rl_post_gpu_plan(rl_post_gpu *v, uint32_t width, uint32_t height, uint32_t 
         w = width;
         h = height;
     }
-    if (!up && aa == RL_POST_AA_OFF && cv == RL_POST_CV_OFF)
+    if (!up && aa == RL_POST_AA_OFF && cv == RL_POST_CV_OFF && !grade)
         return false;
+    v->grade_on = grade;
+    if (grade)
+        rl_grade_pack(&gr, v->grade);
     v->plan_up = up;
     v->plan_aa = aa;
     v->plan_cv = cv;
@@ -688,7 +720,7 @@ bool rl_post_gpu_record(rl_post_gpu *v, uint64_t cmd, uint64_t src, uint32_t sw,
         .imageSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
         .imageExtent = { w, h, 1 },
     };
-    d->vkCmdCopyBufferToImage(cmd, v->b[v->plan_aa != RL_POST_AA_OFF || v->plan_cv != RL_POST_CV_OFF ? B_OUT : B_IN].buffer,
+    d->vkCmdCopyBufferToImage(cmd, v->b[v->plan_aa != RL_POST_AA_OFF || v->plan_cv != RL_POST_CV_OFF || v->grade_on ? B_OUT : B_IN].buffer,
                           dst,
                               RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &out);
     v->cmd = own;
