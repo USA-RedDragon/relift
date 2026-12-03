@@ -432,7 +432,15 @@ fn emitted_simd_and_fp_c_matches_the_native_cpu() {
         }
         let e = ran.entry(v.class.clone()).or_default();
         e.0 += 1;
-        if !errs.is_empty() {
+        // Off x86-64 the transcendentals always take the binary128 fallback, which
+        // differs from the native CPU on the vectors `fallback` counts exactly below.
+        let soft_only = !cfg!(target_arch = "x86_64") && {
+            let code: String = cases[v.case].1.iter().map(|x| format!("{x:02x}")).collect();
+            FALLBACK_MISMATCHES.iter().any(|(c, _)| *c == code)
+        };
+        if !errs.is_empty() && soft_only {
+            e.1 += 1;
+        } else if !errs.is_empty() {
             e.1 += 1;
             let code: String = cases[v.case].1.iter().map(|x| format!("{x:02x}")).collect();
             let key = format!("{} {code} [{}]", v.class, errs.join(","));

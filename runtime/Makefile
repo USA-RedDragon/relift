@@ -324,7 +324,8 @@ GB_TESTS := $(BUILD)/gb_tests
 GBA_TESTS := $(BUILD)/gba_tests
 GBAR_TESTS := $(BUILD)/gba_run_tests
 LINUX_TESTS := $(BUILD)/linux_tests
-LINUX_I386_TESTS := $(BUILD)/linux_i386_tests
+# The i386 layer's tests wrap glibc host libraries (tg.c uses dladdr1 and fopencookie): glibc Linux hosts only.
+LINUX_I386_TESTS := $(if $(and $(findstring linux,$(MACHINE)),$(if $(ANDROID),,1)),$(BUILD)/linux_i386_tests)
 SMS_TESTS := $(BUILD)/sms_tests
 SMS_PSG_SCRIPT := $(BUILD)/sms_psg_script
 SMS_YM2413_SCRIPT := $(BUILD)/sms_ym2413_script
