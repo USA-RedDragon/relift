@@ -1523,12 +1523,15 @@ fn step_ld(cx: &Ctx<'_>, st: &mut State, ins: &Instruction, events: &mut Vec<Wri
             st.z = Some(false);
             st.c = None;
         }
-        (Operand::R16(Reg16::Sp), Operand::R16(Reg16::Hl), _) => {
-            st.sp = match st.word(Reg16::Hl) {
-                Word::Sym(s) if s.base == Base::Sp && s.step == 0 => Some(s.off as i16),
-                _ => None,
-            };
-        }
+        (Operand::R16(Reg16::Sp), Operand::R16(Reg16::Hl), _) => match st.word(Reg16::Hl) {
+            Word::Sym(s) if s.base == Base::Sp && s.step == 0 => st.sp = Some(s.off as i16),
+            Word::Const(_) => {
+                st.sp = Some(STACK_HI - 2);
+                st.clear_stack();
+                st.switched = true;
+            }
+            _ => st.sp = None,
+        },
         (Operand::R16(Reg16::Sp), Operand::Imm16, _) => {
             st.sp = Some(STACK_HI - 2);
             st.clear_stack();

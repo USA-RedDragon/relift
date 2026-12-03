@@ -1000,3 +1000,20 @@ fn a_bank_switch_that_skips_a_bank_already_mapped_keeps_the_bank_known() {
     assert!(has(&r, 2, 0x4000), "{:?}", r.unresolved);
     assert!(!kinds(&r).contains(&UnresolvedKind::UnknownBank));
 }
+
+#[test]
+fn a_stack_set_from_a_constant_pair_keeps_the_stack_known() {
+    let r = Cart::new(0x19, 0x04)
+        .put(
+            0,
+            0x150,
+            &[
+                0x21, 0x00, 0xC1, 0xF9, 0xCD, 0x00, 0x02, 0xCD, 0x00, 0x03, 0xC9,
+            ],
+        )
+        .put(0, 0x200, &[0xC9])
+        .put(0, 0x300, &[0xC9])
+        .analyze();
+    assert!(has(&r, 0, 0x300));
+    assert!(!kinds(&r).contains(&UnresolvedKind::IndirectCall));
+}
