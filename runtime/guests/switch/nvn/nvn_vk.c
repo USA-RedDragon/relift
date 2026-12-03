@@ -7247,6 +7247,7 @@ static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred);
  */
 static vimg *sync_alias(replay *r, vimg *v)
 {
+    v->used_present = g.presents;
     if (v->sync_pending) {
         v->sync_pending = false;
         return sync_from(r, v, v->sync_since, true);
@@ -7257,6 +7258,7 @@ static vimg *sync_alias(replay *r, vimg *v)
 /** @brief Defers v's sync_alias as a render target: what it holds is taken only when read (sync_pending). */
 static vimg *defer_sync(vimg *v)
 {
+    v->used_present = g.presents;
     if (!v->sync_pending) {
         v->sync_pending = true;
         v->sync_since = v->written;
@@ -8000,6 +8002,7 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
         return NULL;
     v->storage = storage;
     v->d = *d;
+    v->made_present = v->used_present = g.presents;
     v->pool_serial = nvn_obj_serial(d->pool, NVN_POOL);
     v->format = f;
     v->aspect = aspect;

@@ -102,6 +102,70 @@ static int by_size(const void *a, const void *b)
     return x->size < y->size ? 1 : x->size > y->size ? -1 : 0;
 }
 
+static int by_ptr(const void *a, const void *b)
+{
+    uintptr_t x = (uintptr_t)*(void *const *)a, y = (uintptr_t)*(void *const *)b;
+    return x < y ? -1 : x > y;
+}
+
+/**
+ * @brief Writes images.tsv: one row per host image with what decides whether its device memory is still needed: its
+ * pool and storage, guest and device bytes, format (decoded: an ASTC texture held as RGBA8), the presents it was made
+ * and last used in, whether the GPU wrote it, whether its storage changed since its last fill (cpu: by the guest CPU),
+ * and whether a texture set slot holds it. Takes the layer's lock.
+ */
+static void write_images(void)
+{
+    char path[1300];
+    snprintf(path, sizeof path, "%s/images.tsv", sn.dir);
+    FILE *f = fopen(path, "w");
+    if (!f)
+        return;
+    uint32_t cap = 1u << 16, ns = 0;
+    const vimg **slots = malloc(cap * sizeof *slots);
+    nvn_lock();
+    for (uint32_t s = 0; slots && s < (1u << 20); s++) {
+        const vimg *v = nvn_texset_slot_image(s);
+        if (!v)
+            continue;
+        if (ns == cap) {
+            const vimg **p = realloc(slots, 2 * cap * sizeof *p);
+            if (!p)
+                break;
+            slots = p;
+            cap *= 2;
+        }
+        slots[ns++] = v;
+    }
+    if (slots)
+        qsort(slots, ns, sizeof *slots, by_ptr);
+    fprintf(f, "pool\tstorage\tsize\tmemory\tformat\tvk_format\tdecoded\twidth\theight\tdepth\tlevels\ttarget\tsamples\t"
+               "made\tused\tdrawn\tgpu_written\tchanged\tcpu_changed\tsynced\tslots\taliases\tpresent\n");
+    for (uint32_t i = 0; i < g.nimages; i++) {
+        const vimg *v = g.images[i];
+        if (!v)
+            continue;
+        uint32_t in = 0;
+        if (slots) {
+            const vimg **hit = bsearch(&v, slots, ns, sizeof *slots, by_ptr);
+            for (const vimg **p = hit; p && p >= slots && *p == v; p--)
+                in++;
+            for (const vimg **p = hit ? hit + 1 : NULL; p && p < slots + ns && *p == v; p++)
+                in++;
+        }
+        fprintf(f, "0x%llx\t0x%llx\t%llu\t%llu\t%u\t%d\t%d\t%u\t%u\t%u\t%u\t%u\t%u\t%llu\t%llu\t%llu\t%d\t%d\t%d\t%d\t%u\t%u\t%llu\n",
+                (unsigned long long)v->d.pool, (unsigned long long)v->storage, (unsigned long long)v->d.size,
+                (unsigned long long)v->memory_size, v->d.format, (int)v->format, (int)v->decoded, v->d.width, v->d.height,
+                v->d.depth, v->d.levels, v->d.target, v->d.samples, (unsigned long long)v->made_present,
+                (unsigned long long)v->used_present, (unsigned long long)v->drawn_present, v->written != 0,
+                v->watch.on ? (int)nvn_watch_changed(&v->watch) : -1, v->watch.on ? (int)nvn_watch_cpu_changed(&v->watch) : -1,
+                (int)v->synced, in, v->naliases, (unsigned long long)g.presents);
+    }
+    nvn_unlock();
+    free(slots);
+    fclose(f);
+}
+
 /** @brief Writes memory_nvn.txt: everything the layer holds that costs host or device memory. Takes the layer's lock. */
 static void write_holdings(void)
 {
@@ -250,6 +314,7 @@ static void finish(void)
         fclose(sn.batches);
     sn.gpu = sn.batches = NULL;
     write_holdings();
+    write_images();
     atomic_store(&sn.state, SN_DONE);
 }
 
