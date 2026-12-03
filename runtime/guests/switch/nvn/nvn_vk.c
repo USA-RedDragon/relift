@@ -32,6 +32,7 @@
 #include "crash.h"
 #include "nvn_probe_spv.h"
 
+#include <relift/frame.h>
 #include <relift/input.h>
 #include <relift/menu.h>
 #include <relift/upscale.h>
@@ -12963,6 +12964,8 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
     uint64_t frame;
     bool capture = cropped && vkf_capture_due(&frame);
     bool counted = false;
+    if (cropped)
+        rl_frame_set_picture(rect[2], rect[3]);
     if (cropped && b && b->open) {
         pthread_mutex_unlock(&g.lock);
         if (rl_warmup_active())

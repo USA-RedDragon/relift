@@ -5,6 +5,7 @@
  * (menu_int.h) draws it: by default the approved mockups (menu_draw.c).
  */
 #include <relift/appinfo.h>
+#include <relift/frame.h>
 #include <relift/audio.h>
 #include <relift/menu.h>
 #include <relift/post.h>
@@ -2134,4 +2135,64 @@ void rl_menu_reset(void)
     g.dirty = false;
     g_nstarts = 0;
     pthread_mutex_unlock(&g.lock);
+}
+/** @brief Appends text to out at *at, as much as fits in n bytes with the terminator. */
+static void put_text(char *out, size_t n, size_t *at, const char *text, size_t len)
+{
+    while (len-- && *at + 1 < n)
+        out[(*at)++] = *text++;
+    out[*at] = 0;
+}
+
+char *rl_menu_format(const char *tmpl, const char *value, char *out, size_t n)
+{
+    if (!out || !n)
+        return out;
+    size_t at = 0;
+    out[0] = 0;
+    const char *v = value ? value : "";
+    double x = strtod(v, NULL);
+    for (const char *p = tmpl ? tmpl : ""; *p;) {
+        if ((p[0] == '{' && p[1] == '{') || (p[0] == '}' && p[1] == '}')) {
+            put_text(out, n, &at, p, 1);
+            p += 2;
+            continue;
+        }
+        const char *end = p[0] == '{' ? strchr(p, '}') : NULL;
+        if (!end) {
+            put_text(out, n, &at, p, 1);
+            p++;
+            continue;
+        }
+        char tok[48], buf[96];
+        size_t len = (size_t)(end - p - 1);
+        if (len >= sizeof tok) {
+            put_text(out, n, &at, p, (size_t)(end - p + 1));
+            p = end + 1;
+            continue;
+        }
+        memcpy(tok, p + 1, len);
+        tok[len] = 0;
+        buf[0] = 0;
+        if (!strcmp(tok, "value")) {
+            snprintf(buf, sizeof buf, "%s", v);
+        } else if (!strncmp(tok, "value:", 6) && strspn(tok + 6, "0123456789.") == strlen(tok + 6) - 1 &&
+                   strchr("fgeFGE", tok[len - 1]) && len > 7) {
+            char fmt[24];
+            snprintf(fmt, sizeof fmt, "%%%s", tok + 6);
+            snprintf(buf, sizeof buf, fmt, x);
+        } else if (!strcmp(tok, "percent")) {
+            snprintf(buf, sizeof buf, "%.0f", round(x * 100.0));
+        } else if (!strcmp(tok, "size")) {
+            uint32_t w, h;
+            rl_frame_picture(&w, &h);
+            if (w && h)
+                snprintf(buf, sizeof buf, "%ux%u", (unsigned)lround((double)w * x), (unsigned)lround((double)h * x));
+        } else {
+            snprintf(buf, sizeof buf, "{%s}", tok);
+        }
+        put_text(out, n, &at, buf, strlen(buf));
+        p = end + 1;
+    }
+    return out;
 }

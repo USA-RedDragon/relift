@@ -29,6 +29,13 @@ RL_RUNTIME_API float rl_frame_seconds(void);
 RL_RUNTIME_API uint64_t rl_frame_count(void);
 /** @brief Forgets every frame and the frame cap read, as at start (a guest layer's reset). */
 RL_RUNTIME_API void rl_frame_reset(void);
+/**
+ * @brief The size of the picture the guest presents (its frame before the window scales it), told by the guest layer
+ * with each present. Any thread.
+ */
+RL_RUNTIME_API void rl_frame_set_picture(uint32_t width, uint32_t height);
+/** @brief The size of the picture the guest presented last (rl_frame_set_picture); 0 by 0 before any. Lock-free. */
+RL_RUNTIME_API void rl_frame_picture(uint32_t *width, uint32_t *height);
 /** @brief The guest's clock in seconds (rl_guest_clock_ns): monotonic, from an arbitrary start. Lock-free. */
 RL_RUNTIME_API double rl_time_seconds(void);
 

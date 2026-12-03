@@ -183,5 +183,12 @@ RL_RUNTIME_API int rl_menu_test_pause_hint_lines(void);
 RL_RUNTIME_API int rl_menu_test_values_at_right(void);
 /** @brief Tests: forgets everything. */
 RL_RUNTIME_API void rl_menu_reset(void);
+/**
+ * @brief A row's value shown through a presenter's template, into out (n bytes, always terminated): `{value}` is the
+ * value as it is; `{value:<conversion>}` the value as a number through a printf conversion for a double such as `.2f`
+ * (`1` shows `1.00`); `{percent}` the value times 100, rounded; `{size}` the guest's picture (rl_frame_picture) times
+ * the value, as WIDTHxHEIGHT; `{{` and `}}` are braces. Returns out.
+ */
+RL_RUNTIME_API char *rl_menu_format(const char *tmpl, const char *value, char *out, size_t n);
 
 #endif
