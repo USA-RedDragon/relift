@@ -64,6 +64,123 @@ static void block(sha256 *s, const uint8_t *p)
     s->h[7] += h;
 }
 
+static void blocks_portable(uint32_t h[8], const uint8_t *p, size_t n)
+{
+    sha256 s;
+    memcpy(s.h, h, sizeof s.h);
+    for (; n; n--, p += 64)
+        block(&s, p);
+    memcpy(h, s.h, sizeof s.h);
+}
+
+#if defined(__x86_64__)
+#include <cpuid.h>
+#include <immintrin.h>
+
+/*
+ * SHA-NI keeps the state as ABEF and CDGH (words 3 to 0); SHA256RNDS2 does two rounds and returns the new ABEF, the old
+ * ABEF being the new CDGH. W(t) = MSG2(MSG1(W(t-4), W(t-3)) + W(t-1..t-2 aligned), W(t-1)), four words at a time.
+ */
+__attribute__((target("sha,ssse3,sse4.1"))) static void blocks_x86(uint32_t h[8], const uint8_t *p, size_t n)
+{
+    const __m128i swap = _mm_set_epi64x(0x0c0d0e0f08090a0bll, 0x0405060700010203ll);
+    __m128i t = _mm_shuffle_epi32(_mm_loadu_si128((const __m128i *)&h[0]), 0xb1);
+    __m128i s1 = _mm_shuffle_epi32(_mm_loadu_si128((const __m128i *)&h[4]), 0x1b);
+    __m128i s0 = _mm_alignr_epi8(t, s1, 8);
+    s1 = _mm_blend_epi16(s1, t, 0xf0);
+    for (; n; n--, p += 64) {
+        __m128i abef = s0, cdgh = s1, w[4];
+        for (int i = 0; i < 16; i++) {
+            __m128i m;
+            if (i < 4)
+                m = w[i] = _mm_shuffle_epi8(_mm_loadu_si128((const __m128i *)(p + 16 * i)), swap);
+            else
+                m = w[i & 3] = _mm_sha256msg2_epu32(
+                    _mm_add_epi32(_mm_sha256msg1_epu32(w[i & 3], w[(i + 1) & 3]),
+                                  _mm_alignr_epi8(w[(i + 3) & 3], w[(i + 2) & 3], 4)),
+                    w[(i + 3) & 3]);
+            m = _mm_add_epi32(m, _mm_loadu_si128((const __m128i *)&K[4 * i]));
+            s1 = _mm_sha256rnds2_epu32(s1, s0, m);
+            s0 = _mm_sha256rnds2_epu32(s0, s1, _mm_shuffle_epi32(m, 0x0e));
+        }
+        s0 = _mm_add_epi32(s0, abef);
+        s1 = _mm_add_epi32(s1, cdgh);
+    }
+    t = _mm_shuffle_epi32(s0, 0x1b);
+    s1 = _mm_shuffle_epi32(s1, 0xb1);
+    _mm_storeu_si128((__m128i *)&h[0], _mm_blend_epi16(t, s1, 0xf0));
+    _mm_storeu_si128((__m128i *)&h[4], _mm_alignr_epi8(s1, t, 8));
+}
+
+static bool hw_sha(void)
+{
+    unsigned a, b, c, d;
+    if (!__get_cpuid(1, &a, &b, &c, &d) || !(c & bit_SSSE3) || !(c & bit_SSE4_1))
+        return false;
+    return __get_cpuid_count(7, 0, &a, &b, &c, &d) && (b & bit_SHA);
+}
+#define HW_BLOCKS blocks_x86
+#elif defined(__aarch64__) && (defined(__linux__) || defined(__APPLE__))
+#include <arm_neon.h>
+#if defined(__linux__)
+#include <sys/auxv.h>
+#else
+#include <sys/sysctl.h>
+#endif
+
+__attribute__((target("sha2"))) static void blocks_arm(uint32_t h[8], const uint8_t *p, size_t n)
+{
+    uint32x4_t s0 = vld1q_u32(&h[0]), s1 = vld1q_u32(&h[4]);
+    for (; n; n--, p += 64) {
+        uint32x4_t abcd = s0, efgh = s1, w[4];
+        for (int i = 0; i < 16; i++) {
+            uint32x4_t m;
+            if (i < 4)
+                m = w[i] = vreinterpretq_u32_u8(vrev32q_u8(vld1q_u8(p + 16 * i)));
+            else
+                m = w[i & 3] = vsha256su1q_u32(vsha256su0q_u32(w[i & 3], w[(i + 1) & 3]), w[(i + 2) & 3],
+                                               w[(i + 3) & 3]);
+            m = vaddq_u32(m, vld1q_u32(&K[4 * i]));
+            uint32x4_t a = s0;
+            s0 = vsha256hq_u32(s0, s1, m);
+            s1 = vsha256h2q_u32(s1, a, m);
+        }
+        s0 = vaddq_u32(s0, abcd);
+        s1 = vaddq_u32(s1, efgh);
+    }
+    vst1q_u32(&h[0], s0);
+    vst1q_u32(&h[4], s1);
+}
+
+static bool hw_sha(void)
+{
+#if defined(__linux__)
+    return (getauxval(AT_HWCAP) & (1ul << 6)) != 0; /* HWCAP_SHA2 */
+#else
+    int v = 0;
+    size_t len = sizeof v;
+    return sysctlbyname("hw.optional.arm.FEAT_SHA256", &v, &len, NULL, 0) == 0 && v;
+#endif
+}
+#define HW_BLOCKS blocks_arm
+#endif
+
+/** @brief Hashes n whole 64-byte blocks into h, on the CPU's SHA-256 instructions when it has them. */
+static void blocks(uint32_t h[8], const uint8_t *p, size_t n)
+{
+#ifdef HW_BLOCKS
+    static _Atomic int hw = -1;
+    int v = hw;
+    if (v < 0)
+        hw = v = hw_sha();
+    if (v) {
+        HW_BLOCKS(h, p, n);
+        return;
+    }
+#endif
+    blocks_portable(h, p, n);
+}
+
 static void sha_init(sha256 *s)
 {
     static const uint32_t iv[8] = { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
@@ -76,17 +193,25 @@ static void sha_init(sha256 *s)
 static void sha_add(sha256 *s, const uint8_t *p, size_t n)
 {
     s->len += n;
-    while (n) {
+    if (s->fill) {
         size_t take = 64 - s->fill < n ? 64 - s->fill : n;
         memcpy(s->buf + s->fill, p, take);
         s->fill += take;
         p += take;
         n -= take;
-        if (s->fill == 64) {
-            block(s, s->buf);
-            s->fill = 0;
-        }
+        if (s->fill < 64)
+            return;
+        blocks(s->h, s->buf, 1);
+        s->fill = 0;
     }
+    if (n >= 64) {
+        blocks(s->h, p, n / 64);
+        p += n / 64 * 64;
+        n %= 64;
+    }
+    if (n)
+        memcpy(s->buf, p, n);
+    s->fill = n;
 }
 
 static void sha_hex(sha256 *s, char hex[65])
