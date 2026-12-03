@@ -12,6 +12,9 @@ const FCMP: [&str; 16] = [
 ];
 const ICMP: [&str; 8] = ["F", "LT", "EQ", "LE", "GT", "NE", "GE", "T"];
 const BOOL: [&str; 4] = ["AND", "OR", "XOR", "?"];
+const CSM_TEST: [&str; 8] = [
+    "F", "CSM_TA", "CSM_TR", "CSM_MX", "T", "FCSM_TA", "FCSM_TR", "FCSM_MX",
+];
 
 fn rnd(d: &mut D, lo: u32) {
     let r = RND[d.get(lo, 2) as usize];
@@ -120,6 +123,26 @@ pub(crate) fn decode(d: &mut D, op: u32) -> Result<bool> {
             d.op(a);
             let b = d.src(Slot::B, Num::F32, true)?;
             d.op(b);
+            let c = d.pred_src(87, 90);
+            d.op(c);
+        }
+        0x00d => {
+            // Clip-space mask test (the NVIDIA driver's capturing vertex
+            // programs): bits 62 and 63 the R and A modes, 76..78 the test,
+            // 74..75 the combine, the predicates as FSETP's, a 28-bit
+            // immediate at 32 (fields mapped against nvdisasm).
+            if d.form() != 4 || d.bit(91) {
+                return d.err(format!("form {}", d.form()));
+            }
+            d.i.mnemonic = "CSMTEST";
+            d.m(["INVALID0", "R", "A", "RA"][d.get(62, 2) as usize]);
+            d.m(CSM_TEST[d.get(76, 3) as usize]);
+            d.m(BOOL[d.get(74, 2) as usize]);
+            let p = d.pred_at(81);
+            d.op(p);
+            let q = d.pred_at(84);
+            d.op(q);
+            d.op(Operand::Hex(d.get(32, 28) as u64));
             let c = d.pred_src(87, 90);
             d.op(c);
         }

@@ -229,8 +229,45 @@ pub(crate) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
         "ISBEWR" => bad(format!("stage buffer {}", i.mnemonic)),
         "OUT" => vtg::out(c, i),
         "LEPC" => vtg::lepc(c, i),
+        "CSMTEST" => csmtest(c, i),
         _ => return None,
     })
+}
+
+/// CSMTEST: the NVIDIA desktop driver's capturing vertex programs record a
+/// clip-space mask from compares of the position (the R and A modes) and
+/// then exit before writing the position when the test says the vertex is
+/// trivially rejected, after the captured outputs are written. The
+/// hardware's mask is not modeled: the trivial-reject tests read as false,
+/// so the program always writes its position, which only clipping then
+/// drops (an inference from the program shape, no capture separates them);
+/// F and T read as their constants, and the trivial-accept and mixed tests,
+/// or a second destination, stop the translation.
+fn csmtest(c: &mut Ctx, i: &Inst) -> Res<()> {
+    let [mode, test, bop] = i.mods.as_slice() else {
+        return bad("CSMTEST form");
+    };
+    if !matches!(*mode, "R" | "A" | "RA") {
+        return bad(format!("CSMTEST mode {mode}"));
+    }
+    let value = match *test {
+        "F" | "CSM_TR" | "FCSM_TR" => false,
+        "T" => true,
+        t => return bad(format!("CSMTEST test {t}")),
+    };
+    let [p, q, Operand::Hex(_), src] = i.ops.as_slice() else {
+        return bad("CSMTEST form");
+    };
+    if !matches!(q, Operand::Pred(7, false)) {
+        return bad(format!("CSMTEST second destination {q}"));
+    }
+    if matches!(p, Operand::Pred(7, false)) {
+        return Ok(());
+    }
+    let k = c.m.c_bool(value);
+    let s = c.pred_operand(src)?;
+    let r = c.bool_op(bop, k, s)?;
+    c.store_pdst(p, r)
 }
 
 /// Where one 32-bit attribute word lives.

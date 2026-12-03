@@ -1293,3 +1293,37 @@ fn atoms_popc_inc() {
             .contains("type")
     );
 }
+
+#[test]
+fn clip_space_mask_test() {
+    // Words of the NVIDIA desktop driver's capturing vertex program and bit
+    // variants of them, with nvdisasm's text.
+    for (w, text) in [
+        (
+            0x000f_c800_03fe_0000_c432_1111_0000_780d,
+            "CSMTEST.RA.F.AND PT, PT, 0x4321111, PT",
+        ),
+        (
+            0x000f_da00_03f0_6000_8000_0000_0000_780d,
+            "CSMTEST.A.FCSM_TR.AND P0, PT, 0x0, PT",
+        ),
+        (
+            0x000f_c800_03fe_1400_c432_1111_0000_780d,
+            "CSMTEST.RA.CSM_TA.OR PT, PT, 0x4321111, PT",
+        ),
+        (
+            0x000f_da00_05fa_6000_4000_0000_0000_780d,
+            "CSMTEST.R.FCSM_TR.AND P5, PT, 0x0, !P3",
+        ),
+        (
+            0x000f_c800_03fe_7000_c432_1111_0000_780d,
+            "CSMTEST.RA.FCSM_MX.AND PT, PT, 0x4321111, PT",
+        ),
+        (
+            0x000f_c800_03fe_4000_c432_1111_0000_280d,
+            "@P2 CSMTEST.RA.T.AND PT, PT, 0x4321111, PT",
+        ),
+    ] {
+        assert_eq!(B(w).text(0), text);
+    }
+}
