@@ -159,6 +159,67 @@ impl Abs {
         }
     }
 
+    /// As [`Abs::join`], but a bounded index joined with values it already
+    /// takes stays as it is: the few constants paths set before one use
+    /// (a DMA source) stay that few however often the paths meet again.
+    pub(crate) fn join_alternatives(self, o: Abs) -> Abs {
+        if self.holds(o) {
+            self
+        } else if o.holds(self) {
+            o
+        } else {
+            self.join(o)
+        }
+    }
+
+    /// Whether every value `o` may take is one of the values of the bounded
+    /// index or table `self`: joining it changes nothing.
+    fn holds(self, o: Abs) -> bool {
+        let (base, stride, n, table) = match self {
+            Abs::Idx { base, stride, n } if n != UNBOUNDED => (base, stride, n, false),
+            Abs::Tab { base, stride, n } if n != UNBOUNDED => (base, stride, n, true),
+            _ => return false,
+        };
+        let at = |v: u32| {
+            v.checked_sub(base)
+                .is_some_and(|d| stride != 0 && d % stride == 0 && d / stride < n)
+        };
+        match (o, table) {
+            (Abs::K(v), false) => u32::try_from(v).is_ok_and(at),
+            (
+                Abs::S(Sym {
+                    base: Base::Mem(m),
+                    off: 0,
+                    align: 0,
+                }),
+                true,
+            ) => at(m),
+            (
+                Abs::Idx {
+                    base: b,
+                    stride: s,
+                    n: m,
+                },
+                false,
+            )
+            | (
+                Abs::Tab {
+                    base: b,
+                    stride: s,
+                    n: m,
+                },
+                true,
+            ) => {
+                m != UNBOUNDED
+                    && m > 0
+                    && at(b)
+                    && at(b.wrapping_add(s.wrapping_mul(m - 1)))
+                    && s % stride == 0
+            }
+            _ => false,
+        }
+    }
+
     /// The stack offset of an address relative to the entry stack pointer.
     pub(crate) fn stack_off(self) -> Option<i32> {
         match self {
@@ -175,6 +236,8 @@ impl Abs {
 /// The DMA registers tracked, as halfwords from `0x040000B0`.
 pub(crate) const DMA_BASE: u32 = 0x0400_00B0;
 pub(crate) const DMA_HALVES: usize = 24;
+/// The source and destination address of each DMA channel, as words.
+pub(crate) const DMA_WORDS: usize = 8;
 
 /// The abstract machine state at one instruction.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -184,6 +247,11 @@ pub(crate) struct State {
     /// Caller frame slots this run may have written.
     pub frame_dirty: std::collections::BTreeSet<i32>,
     pub dma: [Abs; DMA_HALVES],
+    /// The DMA source and destination addresses as words (source and
+    /// destination of channel 0, then of channel 1, ...): a word store
+    /// keeps its value whole, so paths that set different constants
+    /// join to the table of them rather than to two unknown halves.
+    pub dma_words: [Abs; DMA_WORDS],
     /// Words this run stored at addresses relative to an entry register
     /// other than the stack pointer, while no store could have overwritten
     /// them: address and value.
@@ -218,6 +286,7 @@ impl State {
             stack: BTreeMap::new(),
             frame_dirty: std::collections::BTreeSet::new(),
             dma: [Abs::Top; DMA_HALVES],
+            dma_words: [Abs::Top; DMA_WORDS],
             held: Vec::new(),
         }
     }
@@ -247,6 +316,13 @@ impl State {
                 } else {
                     j
                 };
+                changed = true;
+            }
+        }
+        for (a, b) in self.dma_words.iter_mut().zip(&o.dma_words) {
+            let j = a.join_alternatives(*b);
+            if j != *a {
+                *a = j;
                 changed = true;
             }
         }
@@ -288,6 +364,7 @@ impl State {
             *v = Abs::Top;
         }
         self.dma = [Abs::Top; DMA_HALVES];
+        self.dma_words = [Abs::Top; DMA_WORDS];
         self.held.clear();
     }
 
@@ -360,6 +437,25 @@ mod tests {
         let mut b = state(idx(8));
         assert!(b.merge(&state(idx(4)), false));
         assert_eq!(b.regs[0], idx(4));
+    }
+
+    #[test]
+    fn a_bounded_index_holds_the_constants_it_was_joined_from() {
+        let i = Abs::K(0x0800_1001).join(Abs::K(0x0800_10DD));
+        assert_eq!(
+            i,
+            Abs::Idx {
+                base: 0x0800_1001,
+                stride: 0xDC,
+                n: 2
+            }
+        );
+        assert_eq!(i.join_alternatives(Abs::K(0x0800_10DD)), i);
+        assert_eq!(Abs::K(0x0800_1001).join_alternatives(i), i);
+        assert!(matches!(
+            i.join_alternatives(Abs::K(0x0800_11B9)),
+            Abs::Idx { n: UNBOUNDED, .. }
+        ));
     }
 
     #[test]

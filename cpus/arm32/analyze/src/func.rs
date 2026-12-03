@@ -300,6 +300,21 @@ const MAX_PROBE_BODY: usize = 1 << 15;
 /// as such runs for kilobytes, compiled code branches far sooner.
 const MAX_PROBE_STRAIGHT: usize = 1 << 12;
 
+/// The most values a DMA address may take for a transfer to make a copy
+/// for each.
+const MAX_DMA_ALTERNATIVES: u32 = 4;
+
+/// The values of the word `a`: itself when constant, the entries of a
+/// bounded index of at most [`MAX_DMA_ALTERNATIVES`], else one unknown.
+fn alternatives(a: Abs) -> Vec<Option<u32>> {
+    match a {
+        Abs::Idx { base, stride, n } if n <= MAX_DMA_ALTERNATIVES => (0..n)
+            .map(|i| Some(base.wrapping_add(i.wrapping_mul(stride))))
+            .collect(),
+        _ => vec![a.k32()],
+    }
+}
+
 /// How deep runs of a function on its caller's constants nest.
 const MAX_SPEC_DEPTH: u8 = 3;
 
@@ -1203,16 +1218,23 @@ impl Run<'_> {
         }
     }
 
+    /// A DMA transfer started at `loc`: a copy for each source and
+    /// destination it may have, when they are constants or one of a few
+    /// (paths that set different constants before one start).
     fn dma(&mut self, loc: Loc, d: &DmaStart) {
-        let dma = Dma {
-            channel: d.channel,
-            src: d.src.k32(),
-            dst: d.dst.k32(),
-            count: d.count.k32(),
-            control: d.control,
-        };
-        if let Some((src, dst, len)) = self.env.image.platform.dma(&dma) {
-            self.copy(loc, CopyKind::Dma(d.channel), src, dst, len);
+        for src in alternatives(d.src) {
+            for dst in alternatives(d.dst) {
+                let dma = Dma {
+                    channel: d.channel,
+                    src,
+                    dst,
+                    count: d.count.k32(),
+                    control: d.control,
+                };
+                if let Some((src, dst, len)) = self.env.image.platform.dma(&dma) {
+                    self.copy(loc, CopyKind::Dma(d.channel), src, dst, len);
+                }
+            }
         }
     }
 

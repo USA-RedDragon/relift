@@ -338,19 +338,28 @@ fn dma_store(st: &mut State, addr: u32, n: u8, v: Abs, out: &mut Vec<DmaStart>) 
             _ => Abs::Top,
         };
         st.dma[i] = part;
+        let whole = n == 4 && off % 4 == 0;
+        if i % 6 < 4 && !(whole && i % 2 == 1) {
+            let w = i / 6 * 2 + i % 6 / 2;
+            let lo = i - i % 2;
+            st.dma_words[w] = if whole {
+                v
+            } else {
+                match (st.dma[lo], st.dma[lo + 1]) {
+                    (Abs::K(l), Abs::K(h)) => Abs::K(l | h << 16),
+                    _ => Abs::Top,
+                }
+            };
+        }
         if i % 6 == 5
             && let Abs::K(c) = part
             && c & 0x8000 != 0
         {
             let base = i - 5;
-            let word = |j: usize| match (st.dma[base + j], st.dma[base + j + 1]) {
-                (Abs::K(lo), Abs::K(hi)) => Abs::K(lo | hi << 16),
-                _ => Abs::Top,
-            };
             out.push(DmaStart {
                 channel: (i / 6) as u8,
-                src: word(0),
-                dst: word(2),
+                src: st.dma_words[i / 6 * 2],
+                dst: st.dma_words[i / 6 * 2 + 1],
                 count: st.dma[base + 4],
                 control: c as u16,
             });
