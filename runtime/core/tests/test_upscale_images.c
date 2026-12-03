@@ -70,7 +70,25 @@ static bool start(void)
                                   .pQueuePriorities = &prio };
     VkPhysicalDeviceFeatures feat = { .shaderStorageImageWriteWithoutFormat = VK_TRUE,
                                       .shaderStorageImageExtendedFormats = VK_TRUE };
+    VkPhysicalDeviceProperties props;
+    ((PFN_vkGetPhysicalDeviceProperties)gipa(T.inst, "vkGetPhysicalDeviceProperties"))(T.phys, &props);
+    PFN_vkEnumerateDeviceExtensionProperties ext_fn =
+        (PFN_vkEnumerateDeviceExtensionProperties)gipa(T.inst, "vkEnumerateDeviceExtensionProperties");
+    const char *const *want = NULL;
+    uint32_t nwant = rl_upscale_device_extensions(props.vendorID, &want), next = nwant ? 512 : 0, nexts = 0;
+    static VkExtensionProperties have[512];
+    static const char *exts[64];
+    if (nwant && ext_fn(T.phys, NULL, &next, have) < 0)
+        next = 0;
+    for (uint32_t k = 0; k < nwant && nexts < 64; k++)
+        for (uint32_t i = 0; i < next; i++)
+            if (!strcmp(have[i].extensionName, want[k])) {
+                exts[nexts++] = want[k];
+                break;
+            }
     VkDeviceCreateInfo di = { .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+                              .enabledExtensionCount = nexts,
+                              .ppEnabledExtensionNames = exts,
                               .queueCreateInfoCount = 1,
                               .pQueueCreateInfos = &q,
                               .pEnabledFeatures = &feat };
@@ -111,6 +129,16 @@ typedef struct img {
     uint32_t w, h, bpp;
     VkFormat format;
 } img;
+
+/** @brief The stage's description of m's view, with its image and format as a vendor library needs them. */
+static rl_upscale_image view_of(const img *m)
+{
+    return (rl_upscale_image){ .handle = (uint64_t)(uintptr_t)m->view,
+                               .width = m->w,
+                               .height = m->h,
+                               .image = (uint64_t)(uintptr_t)m->image,
+                               .format = (int32_t)m->format };
+}
 
 static img image(uint32_t w, uint32_t h, VkFormat f, uint32_t bpp)
 {
@@ -553,15 +581,15 @@ static double temporal_moving_as(uint32_t choice, uint32_t w, uint32_t h, float 
                 frame[y * w + x] = c | c << 8 | c << 16 | 0xff000000u;
             }
         fill(&color, frame);
-        rl_upscale_inputs ui = { .color = { .handle = (uint64_t)(uintptr_t)color.view, .width = w, .height = h },
-                                 .depth = { .handle = (uint64_t)(uintptr_t)dep.view, .width = w, .height = h },
-                                 .motion = { .handle = (uint64_t)(uintptr_t)mv.view, .width = w, .height = h },
+        rl_upscale_inputs ui = { .color = view_of(&color),
+                                 .depth = view_of(&dep),
+                                 .motion = view_of(&mv),
                                  .motion_scale = { 1.0f, 1.0f },
                                  .pre_exposure = 1.0f,
                                  .jitter = { jsign * jx, jsign * jy },
                                  .reset = k == 0,
                                  .in = { 0, 0, w, h },
-                                 .out = { .handle = (uint64_t)(uintptr_t)dst.view, .width = dw, .height = dh },
+                                 .out = view_of(&dst),
                                  .out_rect = { 0, 0, dw, dh } };
         if (camera) {
             ui.motion = (rl_upscale_image){ 0 };
@@ -696,6 +724,40 @@ TEST(upscale_fsr3_takes_the_jitter_and_motion_vectors_as_dlss_gives_them)
 {
     if (start())
         takes_dlss_conventions(RL_UPSCALE_FSR3, "fsr3");
+}
+
+/**
+ * @brief DLSS itself, where NVIDIA's library runs: it rebuilds detail() closer with the jitter and motion vectors as
+ * relift gives them than with either sign turned, and as close from the camera's motion relift makes from depth as
+ * from the same motion given as motion vectors.
+ */
+TEST(upscale_dlss_takes_the_jitter_motion_and_camera_as_relift_gives_them)
+{
+    if (!start())
+        return;
+    rl_post_device d = device();
+    rl_upscaler *u = rl_upscaler_new(&d, RL_UPSCALE_DLSS, RL_UPSCALE_IMAGES);
+    bool runs = u && rl_upscaler_choice(u) == RL_UPSCALE_DLSS;
+    rl_upscaler_free(u);
+    if (!runs) {
+        printf("    (DLSS does not run here: its fallback is checked elsewhere)\n");
+        return;
+    }
+    enum { W = 192, H = 128 };
+    double still = temporal_moving(RL_UPSCALE_DLSS, W, H, 0.0f, 1.0f, 1.0f);
+    double still_flip = temporal_moving(RL_UPSCALE_DLSS, W, H, 0.0f, -1.0f, 1.0f);
+    double still_none = temporal_moving(RL_UPSCALE_DLSS, W, H, 0.0f, 0.0f, 1.0f);
+    double moving = temporal_moving(RL_UPSCALE_DLSS, W, H, 1.0f, 1.0f, 1.0f);
+    double moving_flip = temporal_moving(RL_UPSCALE_DLSS, W, H, 1.0f, 1.0f, -1.0f);
+    double made = temporal_moving_as(RL_UPSCALE_DLSS, W, H, 1.0f, 1.0f, 1.0f, true);
+    double made_turned = temporal_moving_as(RL_UPSCALE_DLSS, W, H, 1.0f, 1.0f, -1.0f, true);
+    printf("    dlss %ux%u -> %ux%u, mean difference: still %.2f (jitter turned %.2f, left out %.2f), moving %.2f "
+           "(motion turned %.2f), camera motion %.2f (turned %.2f)\n",
+           W, H, 2 * W, 2 * H, still, still_flip, still_none, moving, moving_flip, made, made_turned);
+    CHECK(still < 0.7 * still_flip);
+    CHECK(moving < 0.7 * moving_flip);
+    CHECK(made < 1.1 * moving + 0.2);
+    CHECK(made < 0.7 * made_turned);
 }
 
 /** @brief Distance from (x, y) to the nearest of 4 spokes of length len from (cx, cy) at angle a (radians). */
@@ -916,6 +978,14 @@ TEST(upscale_dlss_where_it_cannot_run_runs_its_fallback)
 {
     if (!start())
         return;
+    rl_post_device d = device();
+    rl_upscaler *u = rl_upscaler_new(&d, RL_UPSCALE_DLSS, RL_UPSCALE_IMAGES);
+    bool runs = u && rl_upscaler_choice(u) == RL_UPSCALE_DLSS;
+    rl_upscaler_free(u);
+    if (runs) {
+        printf("    (DLSS runs here: its conventions are checked instead)\n");
+        return;
+    }
     int a, b, c, e;
     still_pictures(RL_UPSCALE_DLSS, "dlss", &a, &b);
     still_pictures(RL_UPSCALE_FALLBACK_TEMPORAL, "fallback", &c, &e);
