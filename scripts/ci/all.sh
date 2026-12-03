@@ -17,7 +17,8 @@
 # target directory under ~/relift-ci/cache on the Mac, kept between runs like
 # rust-cache, and pruned when they grow past CI_MAC_CACHE_GB (default 8)
 # gigabytes in all. The mac jobs fail without starting when the Mac's home
-# disk has under CI_MAC_MIN_FREE_GB (default 20) GB free. One lock, CI_MAC_LOCK (default ~/.cache/relift/mac.lock), is held
+# disk has under CI_MAC_MIN_FREE_GB (default 20) GB free, counting the cache
+# above its budget as free (each job prunes it before its own check). One lock, CI_MAC_LOCK (default ~/.cache/relift/mac.lock), is held
 # for the whole mac phase, so two runs of this script never share the Mac and
 # the second waits for the first.
 #
@@ -132,7 +133,8 @@ main() {
     mac_skip="CI_MAC is empty"
   elif ! ssh -o BatchMode=yes -o ConnectTimeout=8 "$CI_MAC" true 2>/dev/null; then
     mac_skip="ssh $CI_MAC is unreachable"
-  elif mac_free=$(ssh -o BatchMode=yes "$CI_MAC" 'df -Pk "$HOME"' | awk 'NR==2 {print int($4 / 1048576)}') &&
+  elif mac_free=$(ssh -o BatchMode=yes "$CI_MAC" 'df -Pk "$HOME" | awk "NR==2 {print \$4}"; du -sk "$HOME/relift-ci/cache" 2>/dev/null | cut -f1' |
+    awk -v budget="${CI_MAC_CACHE_GB:-8}" 'NR==1 {free=$1} NR==2 {over=$1 - budget * 1048576} END {if (over > 0) free += over; print int(free / 1048576)}') &&
     [ "${mac_free:-0}" -lt "${CI_MAC_MIN_FREE_GB:-20}" ]; then
     mac_refuse="$CI_MAC has ${mac_free:-0} GB free, under CI_MAC_MIN_FREE_GB=${CI_MAC_MIN_FREE_GB:-20}: not starting"
   elif ! ssh -o BatchMode=yes "$CI_MAC" "mkdir -p $mac_dir/src" || ! git ls-files -z | rsync -a --from0 --files-from=- "$ROOT/" "$CI_MAC:$mac_dir/src/"; then

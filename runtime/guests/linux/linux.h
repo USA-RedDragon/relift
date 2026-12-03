@@ -138,7 +138,7 @@ typedef struct rl_linux_program {
     const char *root;
     /** @brief i386 only: the guest address of the vDSO page (vdso_i386.h), page aligned and inside the range the units cover; 0 for a program without one. */
     uint64_t vdso_base;
-    /** @brief i386 only: the kernel's READ_IMPLIES_EXEC personality, set for an executable that asks for an executable stack: mmap and mprotect with PROT_READ then also grant PROT_EXEC. */
+    /** @brief i386 only: the kernel's READ_IMPLIES_EXEC personality, set for an executable that asks for an executable stack: mmap and mprotect asking read access then also grant execute access. */
     bool read_implies_exec;
     /** @brief The guest address of the thunk slot window (16 bytes a slot, page aligned, inside the range the units cover), or 0 for none. */
     uint64_t thunk_base;

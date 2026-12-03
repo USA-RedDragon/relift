@@ -6,6 +6,7 @@
 #define _GNU_SOURCE
 #endif
 #include "tg.h"
+#include "hostlib.h"
 
 #include <dlfcn.h>
 #include <link.h>
@@ -455,12 +456,13 @@ void tg_shadow_drop(uint32_t kind, uint32_t g)
 
 void *tg_dlsym(const char *soname, const char *name, const char *lookup)
 {
-    void *lib = dlopen(soname, RTLD_NOW | RTLD_LOCAL);
+    /* through relift's one library loader (core/hostlib.c), as the release guard requires */
+    void *lib = rl_hostlib_open((const char *const[]){ soname, NULL });
     if (!lib)
         return NULL;
-    void *f = dlsym(lib, name);
+    void *f = rl_hostlib_sym(lib, name);
     if (!f && lookup) {
-        void *(*get)(const unsigned char *) = (void *(*)(const unsigned char *))dlsym(lib, lookup);
+        void *(*get)(const unsigned char *) = (void *(*)(const unsigned char *))rl_hostlib_sym(lib, lookup);
         if (get)
             f = get((const unsigned char *)name);
     }
