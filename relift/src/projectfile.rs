@@ -22,8 +22,8 @@ const OLD_FILE: &str = "game.toml";
 
 /// The top-level tables that belong to the project, not to relift's
 /// settings.
-pub const PROJECT_TABLES: [&str; 10] = [
-    "game", "hints", "settings", "defaults", "input", "mods", "menu", "n64", "nds", "prompts",
+pub const PROJECT_TABLES: [&str; 11] = [
+    "game", "hints", "settings", "defaults", "places", "input", "mods", "menu", "n64", "nds", "prompts",
 ];
 
 /// `text`, the content of a project file, decoded as `T`, the settings, with

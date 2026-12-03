@@ -1739,6 +1739,7 @@ static bool identity_matches(const uint8_t *h)
 }
 
 static void keys_load(void);
+static bool keys_path(char *out, size_t n);
 
 static void cache_load(void **data, size_t *len)
 {
@@ -1797,6 +1798,7 @@ void nvn_pipe_init(void)
     free(data);
     P.loaded = len;
     keys_load();
+    rl_pipeline_list_register(keys_path);
     VkPhysicalDeviceVulkan13Features f13 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
     VkPhysicalDeviceFeatures2 f2 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &f13 };
     VK(vkGetPhysicalDeviceFeatures2)(g.phys, &f2);

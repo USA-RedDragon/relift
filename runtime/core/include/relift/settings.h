@@ -198,6 +198,18 @@ RL_RUNTIME_API void rl_settings_declare_runtime(void);
 RL_RUNTIME_API int rl_settings_game_defaults(const char *const *pairs, size_t n);
 
 /**
+ * @brief Places runtime setting key on the game's settings page (page, under section or none, at order), as a game
+ * repo's `[places]` of relift.toml asks: the row shows there instead of on relift's own page. A key not declared yet
+ * moves when it is declared. 0 when held, -1 when not.
+ */
+RL_RUNTIME_API int rl_settings_place(const char *key, const char *page, const char *section, int32_t order);
+
+/** @brief Set up for a weak laptop: the preset of the action video.weak_laptop (presets.c), applied now. */
+RL_RUNTIME_API void rl_presets_weak_laptop(void);
+/** @brief Watches the presets' actions (once; rl_settings_declare_runtime calls it). */
+RL_RUNTIME_API void rl_presets_start(void);
+
+/**
  * @brief The frame boundary: publishes every RL_APPLY_FRAME value set since the last call, and from now on holds such
  * values until the next call. The core calls it when the guest presents a frame (rl_frame_presented), on the guest
  * thread that presents. Returns the number of values published.

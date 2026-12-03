@@ -24,6 +24,7 @@
 #define PENDING_MAX 8
 #define LINES_MAX 8
 #define LINE_LEN 256
+#define FILTERS_MAX 12
 
 enum kind {
     K_ENUM,
@@ -117,6 +118,9 @@ struct rl_menu_model {
     int pause_focus;
     /** @brief The compact bar shows: the focused row alone over the game (a presenter without one draws the screen). */
     bool compact;
+    /** @brief On a page the presenter filters (rl_menu_presenter.filters): its sections, and the one shown (0: all). */
+    char filters[FILTERS_MAX][64];
+    int nfilters, filter;
     /* the message over the screen */
     bool dialog;
     char dlg_title[192], dlg_body[384];
@@ -178,6 +182,11 @@ typedef struct rl_menu_presenter {
     /** @brief The page the next (dir 1) or previous (-1) tab shows (a look with tabs of its own), -1 for the page
      * order's; NULL: the page order's. */
     int (*next_page)(const rl_menu_model *m, int dir);
+    /**
+     * @brief Whether page shows one section at a time, chosen with the page keys (Q and E, the shoulders) from tabs
+     * of its sections (rl_menu_model.filters); NULL: no page does.
+     */
+    bool (*filters)(const rl_menu_model *m, const char *page);
     /** @brief Whether it draws the compact bar (rl_menu_model.compact); RL_MENU_COMPACT does nothing otherwise. */
     bool compact_bar;
 } rl_menu_presenter;

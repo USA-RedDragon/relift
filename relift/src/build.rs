@@ -1687,7 +1687,11 @@ fn lift_and_emit(
     relift_cache::write_if_changed(
         &settings_c,
         (crate::game_settings::generate_c(&game_settings)
-            + &crate::game_settings::defaults_c(&defaults))
+            + &crate::game_settings::defaults_c(&defaults)
+            + &crate::game_settings::places_c(&crate::game_settings::read_places(
+                Path::new("relift.toml"),
+                &crate::game_settings::runtime_settings(),
+            )?))
             .as_bytes(),
     )?;
     prog.push(settings_c);

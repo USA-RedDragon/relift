@@ -265,6 +265,7 @@ static bool pick_device(rlvk_dev *d)
                 d->family = f;
                 d->queue_count = fam[f].queueCount;
                 memcpy(d->name, p.deviceName, sizeof d->name);
+                d->type = p.deviceType;
             }
         }
     }
@@ -472,6 +473,13 @@ void rl_vkdev_wait_idle(const rlvk_dev *d)
     pthread_mutex_unlock(&g_queue);
     if (!g_shared_queue)
         pthread_mutex_unlock(&g_guest_queue);
+}
+
+bool rl_vkdev_integrated(void)
+{
+    if (getenv("RELIFT_TEST_INTEGRATED_GPU"))
+        return true;
+    return rl_vkdev_made() && g_dev.type == 1;
 }
 
 const rlvk_dev *rl_vkdev(void)

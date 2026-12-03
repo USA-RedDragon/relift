@@ -25,6 +25,7 @@ extern "C" {
 #include <RmlUi/Core/SystemInterface.h>
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -605,7 +606,8 @@ struct Tab {
  * @brief A hint of the theme's footer or of its compact bar: its words ({title}: the focused row's; {enter}: its
  * enter label, else Open), its keys, and when it shows: always (""), or any of "|"-separated conditions: "value" (the
  * focused row changes with Left and Right), "value-only" (and has no enter label), "action" (Enter presses it),
- * "enter" (it has an enter label).
+ * "enter" (it has an enter label), "sub" (on a page a row opened), "top" (on a tab's page); terms joined by "&"
+ * must all hold.
  */
 struct Hint {
     std::string label;
@@ -641,6 +643,9 @@ struct State {
     std::vector<Hint> hints, compact_hints;
     std::string compact_tabs;
     std::vector<Button> buttons, enter_labels;
+    std::vector<std::string> filter_pages;
+    std::vector<Button> formats;
+    int help_shadow = 0;
     std::vector<Spin> spinners;
     std::string version;
     bool spins = false;
@@ -735,7 +740,11 @@ std::string rest(const std::string &l, int n)
  * (the footer; {title} in the words is the focused row's), `version <text>`, `button <setting key> <words>` (a setting
  * drawn as a button that opens its choices), `spin <action key> <choice key>` (an action row drawn as a spinner of the
  * choice setting), `spin_choices` (Left and Right step a choice row's value, and turn a switch off and on), and
- * `enter_label <setting key> <words>` (what Enter does on that row, for a hint's {enter}), and `compact_hint` (as
+ * `enter_label <setting key> <words>` (what Enter does on that row, for a hint's {enter}), `filters <page>` (the page
+ * shows one of its sections at a time, from tabs of them over its rows: #filters), `format <key prefix>[=<value>]
+ * <words>` (how a number row's value reads: the first that matches the key and, when given, the value; {value} in the
+ * words is the number), `help_shadow <n>` (n .help-shadow layers before #help in #helpwrap, for a soft shadow drawn
+ * as layers), and `compact_hint` (as
  * hint) and `compact_tabs <words>` (after the page's title) for the compact bar, which a theme with compact hints
  * draws (RL_MENU_COMPACT).
  */
@@ -762,6 +771,12 @@ void configure(State &s)
             s.spins = true;
         else if (w[0] == "enter_label" && w.size() >= 3)
             s.enter_labels.push_back({ w[1], rest(l, 2) });
+        else if (w[0] == "help_shadow" && w.size() >= 2)
+            s.help_shadow = std::clamp(std::atoi(w[1].c_str()), 0, 32);
+        else if (w[0] == "format" && w.size() >= 3)
+            s.formats.push_back({ w[1], rest(l, 2) });
+        else if (w[0] == "filters" && w.size() >= 2)
+            s.filter_pages.push_back(rest(l, 1));
         else if (w[0] == "compact_tabs")
             s.compact_tabs = rest(l, 1);
         else if (w[0] == "hint" || w[0] == "compact_hint") {
@@ -878,7 +893,30 @@ int page_index(const std::string &p)
     return -1;
 }
 
-/** @brief A row's markup: its .row element with its title and value cell. */
+/** @brief How the theme's `format` lines show value v of the setting key (v when none matches). */
+std::string formatted(const char *key, const char *v)
+{
+    for (const Button &f : S().formats) {
+        size_t eq = f.key.find('=');
+        std::string prefix = f.key.substr(0, eq);
+        if (strncmp(key, prefix.c_str(), prefix.size()) || (eq != std::string::npos && f.key.substr(eq + 1) != v))
+            continue;
+        std::string out = f.label;
+        size_t at = out.find("{value}");
+        if (at != std::string::npos)
+            out.replace(at, 7, v);
+        return out;
+    }
+    return v;
+}
+
+/** @brief The selection outline's element at the end of a value cell. */
+constexpr const char *RING = "<div class=\"ring\"></div>";
+
+/**
+ * @brief A row's markup: its .row element with its title and value cell; a number row is also .positive or
+ * .negative by its value.
+ */
 std::string row_markup(const rl_menu_model *m, const rl_menu_row &r, int i, bool focus)
 {
     std::string o;
@@ -887,36 +925,41 @@ std::string row_markup(const rl_menu_model *m, const rl_menu_row &r, int i, bool
     if (r.d)
         for (const char *k = r.d->key; *k; k++)
             keyclass += *k == '.' ? '-' : *k;
+    const char *sign = r.kind != K_SLIDER || !r.value[0] ? ""
+                       : std::atof(r.value) > 0       ? " positive"
+                       : std::atof(r.value) < 0       ? " negative"
+                                                      : "";
     o += std::string("<div class=\"row ") + (b ? "action" : kind_class(r.kind)) + (focus ? " focus" : "") +
-         (r.on ? " on" : "") + (keyclass.empty() ? "" : " key-" + keyclass) + "\" id=\"row-" +
+         (r.on ? " on" : "") + sign + (keyclass.empty() ? "" : " key-" + keyclass) + "\" id=\"row-" +
          std::to_string(i) + "\">";
     o += "<span class=\"title\">" + esc(r.title) + "</span>";
     const rl_setting_def *sp = r.d && r.d->type == RL_SETTING_ACTION ? p_spins(m, &r) : nullptr;
     if (b) {
-        o += "<div class=\"button\">" + esc(b->label.c_str()) + "</div>";
+        o += "<div class=\"button\">" + esc(b->label.c_str()) + RING + "</div>";
     } else if (sp) {
         char v[128];
         rl_setting_text(sp->key, RL_SOURCE_ENV, v, sizeof v);
         o += "<div class=\"spin\"><div class=\"arrow left\"></div><span class=\"value\">" + esc(v) +
-             "</span><div class=\"arrow right\"></div></div>";
+             "</span><div class=\"arrow right\"></div><div class=\"ring\"></div></div>";
     } else {
         switch (r.kind) {
         case K_BOOL:
             o += std::string("<div class=\"switch\"><span class=\"opt off") + (r.on ? "" : " selected") +
-                 "\">Off</span><span class=\"opt on" + (r.on ? " selected" : "") + "\">On</span></div>";
+                 "\">Off</span><span class=\"opt on" + (r.on ? " selected" : "") + "\">On</span>" + RING + "</div>";
             break;
         case K_ENUM:
         case K_STRCHOICE:
             o += "<div class=\"spin\"><div class=\"arrow left\"></div><span class=\"value\">" + esc(r.sub) +
-                 "</span><div class=\"arrow right\"></div></div>";
+                 "</span><div class=\"arrow right\"></div><div class=\"ring\"></div></div>";
             break;
         case K_SLIDER:
-            o += "<div class=\"spin\"><div class=\"arrow left\"></div><span class=\"value\">" + esc(r.value) +
-                 "</span><div class=\"arrow right\"></div></div>";
+            o += "<div class=\"spin\"><div class=\"arrow left\"></div><span class=\"value\">" +
+                 esc(r.d ? formatted(r.d->key, r.value).c_str() : r.value) +
+                 "</span><div class=\"arrow right\"></div><div class=\"ring\"></div></div>";
             break;
         case K_EXTRA:
         case K_BUTTON:
-            o += "<div class=\"button\">" + esc(r.kind == K_BUTTON ? r.title : r.sub) + "</div>";
+            o += "<div class=\"button\">" + esc(r.kind == K_BUTTON ? r.title : r.sub) + RING + "</div>";
             break;
         default:
             if (r.value[0])
@@ -953,9 +996,17 @@ std::string hints_markup(const rl_menu_model *m, const std::vector<Hint> &hints,
         bool shows = h.when.empty();
         for (size_t at = 0; !shows && at <= h.when.size();) {
             size_t bar = h.when.find('|', at);
-            std::string c = h.when.substr(at, bar == std::string::npos ? std::string::npos : bar - at);
-            shows = (c == "value" && value) || (c == "value-only" && value && !enter) ||
-                    (c == "action" && r && !value) || (c == "enter" && enter);
+            std::string any = h.when.substr(at, bar == std::string::npos ? std::string::npos : bar - at);
+            bool all = true;
+            for (size_t k = 0; all && k <= any.size();) {
+                size_t amp = any.find('&', k);
+                std::string c = any.substr(k, amp == std::string::npos ? std::string::npos : amp - k);
+                all = (c == "value" && value) || (c == "value-only" && value && !enter) ||
+                      (c == "action" && r && !value) || (c == "enter" && enter) || (c == "sub" && *m->sub) ||
+                      (c == "top" && !*m->sub);
+                k = amp == std::string::npos ? any.size() + 1 : amp + 1;
+            }
+            shows = all;
             at = bar == std::string::npos ? h.when.size() + 1 : bar + 1;
         }
         if (!shows)
@@ -995,36 +1046,57 @@ std::string compact_markup(const rl_menu_model *m, const rl_menu_row *rows, int 
 
 /**
  * @brief The view as markup: in #frame (a theme sizes and centres it), the page tabs (#top, each .tab with its
- * .tab-line), #main holding the rows' column (#colwrap > #column with #scroll and #rows) and the focused row's #help,
- * and the hints (#hints, its #hints-fade first).
+ * .tab-line; on a page a row opened, #top.titled with its #banner-title and #banner-count instead), #main holding
+ * the rows' column (#colwrap > #column with #scroll and #rows, each section's heading and rows in a
+ * .group.group-<title>; each value cell ends with a .ring for a selection outline drawn over it) and the focused
+ * row's #help in #helpwrap, and the hints (#hints, its #hints-fade first); #top starts with a #top-line.
  */
 std::string markup(const rl_menu_model *m, const rl_menu_row *rows, int n, const char *title)
 {
     State &s = S();
     std::string o;
-    o += "<div id=\"frame\"><div id=\"top\">";
-    if (m->keyboard && !s.tab_keys.empty())
-        o += "<div class=\"key tabkey\">" + esc(s.tab_keys[0].c_str()) + "</div>";
-    std::vector<Tab> tabs = s.tabs;
-    if (tabs.empty()) {
-        const char *names[PAGES_MAX];
-        int np = rl_menu_pages(names, PAGES_MAX);
-        for (int i = 0; i < np; i++)
-            tabs.push_back({ rl_menu_page_title(names[i]), names[i] });
+    o += "<div id=\"frame\"><div id=\"top\"" + std::string(*m->sub ? " class=\"titled\"" : "") + ">";
+    o += "<div id=\"top-line\"></div>";
+    if (*m->sub) {
+        int items = 0;
+        for (int i = 0; i < n; i++)
+            items += rows[i].kind != K_LABEL;
+        o += "<div id=\"banner-title\">" + esc(title) + "</div><div id=\"banner-count\">" + std::to_string(items) +
+             " items</div></div>";
+    } else {
+        if (m->keyboard && !s.tab_keys.empty())
+            o += "<div class=\"key tabkey\">" + esc(s.tab_keys[0].c_str()) + "</div>";
+        std::vector<Tab> tabs = s.tabs;
+        if (tabs.empty()) {
+            const char *names[PAGES_MAX];
+            int np = rl_menu_pages(names, PAGES_MAX);
+            for (int i = 0; i < np; i++)
+                tabs.push_back({ rl_menu_page_title(names[i]), names[i] });
+        }
+        for (size_t i = 0; i < tabs.size(); i++) {
+            int at = page_index(tabs[i].page);
+            o += "<div class=\"tab";
+            if (at >= 0 && at == m->page)
+                o += " current";
+            o += "\" id=\"tab-" + std::to_string(i) + "\" page=\"" + std::to_string(at) + "\">" +
+                 esc(tabs[i].title.c_str()) + "<div class=\"tab-line\"></div></div>";
+        }
+        if (m->keyboard && s.tab_keys.size() > 1)
+            o += "<div class=\"key tabkey\">" + esc(s.tab_keys[1].c_str()) + "</div>";
+        o += "<div id=\"version\">" + esc(s.version.c_str()) + "</div></div>";
     }
-    for (size_t i = 0; i < tabs.size(); i++) {
-        int at = page_index(tabs[i].page);
-        o += "<div class=\"tab";
-        if (at >= 0 && at == m->page)
-            o += " current";
-        o += "\" id=\"tab-" + std::to_string(i) + "\" page=\"" + std::to_string(at) + "\">" +
-             esc(tabs[i].title.c_str()) + "<div class=\"tab-line\"></div></div>";
+    std::string slug;
+    for (const char *c = title; c && *c; c++)
+        slug += std::isalnum((unsigned char)*c) ? (char)std::tolower((unsigned char)*c) : '-';
+    o += "<div id=\"main\" class=\"page-" + slug + "\"><div id=\"colwrap\"><div id=\"column\">";
+    if (m->nfilters) {
+        o += "<div id=\"filters\">";
+        for (int f = 0; f <= m->nfilters; f++)
+            o += std::string("<div class=\"filter") + (f == m->filter ? " current" : "") + "\" id=\"filter-" +
+                 std::to_string(f) + "\">" + esc(f ? m->filters[f - 1] : "All") + "</div>";
+        o += "</div>";
     }
-    if (m->keyboard && s.tab_keys.size() > 1)
-        o += "<div class=\"key tabkey\">" + esc(s.tab_keys[1].c_str()) + "</div>";
-    o += "<div id=\"version\">" + esc(s.version.c_str()) + "</div></div>";
-    o += "<div id=\"main\"><div id=\"colwrap\"><div id=\"column\"><div id=\"scroll\"><div id=\"thumb\"></div></div>"
-         "<div id=\"rows\">";
+    o += "<div id=\"scroll\"><div id=\"thumb\"></div></div><div id=\"rows\">";
     const rl_menu_row *focused = nullptr;
     bool in_section = false;
     for (int i = 0; i < n; i++) {
@@ -1033,16 +1105,22 @@ std::string markup(const rl_menu_model *m, const rl_menu_row *rows, int n, const
         if (focus)
             focused = &r;
         if (r.kind == K_LABEL) {
+            std::string group;
+            for (const char *c = r.title; *c; c++)
+                group += std::isalnum((unsigned char)*c) ? (char)std::tolower((unsigned char)*c) : '-';
             /* "after": a heading that follows another section's rows */
-            o += std::string("<div class=\"section") + (in_section ? " after" : "") +
-                 "\"><span class=\"section-title\">" + esc(r.title) +
-                 "</span><div class=\"section-rule\"></div></div>";
+            o += std::string(in_section ? "</div>" : "") + "<div class=\"group group-" + group +
+                 "\"><div class=\"section" + (in_section ? " after" : "") + "\"><span class=\"section-title\">" +
+                 esc(r.title) + "</span><div class=\"section-rule\"></div></div>";
             in_section = true;
             continue;
         }
         o += row_markup(m, r, i, focus);
     }
-    o += "</div></div></div><div id=\"help\">";
+    o += std::string(in_section ? "</div>" : "") + "</div></div></div><div id=\"helpwrap\">";
+    for (int k = 1; k <= s.help_shadow; k++)
+        o += "<div class=\"help-shadow s" + std::to_string(k) + "\"></div>";
+    o += "<div id=\"help\">";
     if (focused) {
         o += "<div class=\"help-title\">" + esc(focused->title) + "</div>";
         const char *body = focused->d && focused->d->description ? focused->d->description : focused->sub2;
@@ -1050,7 +1128,7 @@ std::string markup(const rl_menu_model *m, const rl_menu_row *rows, int n, const
     } else {
         o += "<div class=\"help-title\">" + esc(title) + "</div>";
     }
-    o += "</div></div><div id=\"hints\"><div id=\"hints-fade\"></div>";
+    o += "</div></div></div><div id=\"hints\"><div id=\"hints-fade\"></div>";
     std::vector<Hint> hints = s.hints;
     if (hints.empty())
         hints = { { "Choose", { "Up", "Down" }, "" }, { "Pages", { "Tab" }, "" }, { "Back", { "Esc" }, "" } };
@@ -1099,7 +1177,7 @@ void collect_hits(rl_menu_model *m, int n)
     (void)m;
 }
 
-/** @brief Places the theme's scroll thumb (#thumb in #scroll) from the list's scroll. */
+/** @brief Places the theme's scroll thumb (#thumb in #scroll, its track) from the list's scroll. */
 void place_thumb()
 {
     State &s = S();
@@ -1111,8 +1189,10 @@ void place_thumb()
         thumb->SetProperty("height", "0px");
         return;
     }
-    thumb->SetProperty("top", Rml::ToString(at / all * view) + "px");
-    thumb->SetProperty("height", Rml::ToString(view / all * view) + "px");
+    Rml::Element *track = thumb->GetParentNode();
+    float span = track ? track->GetClientHeight() : view;
+    thumb->SetProperty("top", Rml::ToString(at / all * span) + "px");
+    thumb->SetProperty("height", Rml::ToString(view / all * span) + "px");
 }
 
 /** @brief With RELIFT_MENU_RMLUI_BOXES=1: logs each element's border box (a theme author's check). */
@@ -1216,6 +1296,16 @@ const rl_setting_def *p_spins(const rl_menu_model *m, const rl_menu_row *r)
     return nullptr;
 }
 
+/** @brief Whether the theme shows page one section at a time (`filters <page>`). */
+bool p_filters(const rl_menu_model *m, const char *page)
+{
+    (void)m;
+    for (const std::string &p : S().filter_pages)
+        if (p == page)
+            return true;
+    return false;
+}
+
 /** @brief The page of the theme's tab before or after the current one (round the ends); -1 with no tabs. */
 int p_next_page(const rl_menu_model *m, int dir)
 {
@@ -1238,7 +1328,7 @@ int p_next_page(const rl_menu_model *m, int dir)
 
 const rl_menu_presenter k_rmlui = {
     "rmlui", p_portrait, p_draw_pause, p_draw_settings, p_hit, p_slider_at, p_pause_hint_lines, p_reset, p_spins,
-    p_next_page, true,
+    p_next_page, p_filters, true,
 };
 
 const char *const k_compact_keys[] = { "rshift", "rctrl" };

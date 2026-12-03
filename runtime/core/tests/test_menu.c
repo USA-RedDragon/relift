@@ -13,6 +13,7 @@
 
 #include "menu_int.h"
 #include "png.h"
+#include "zip.h"
 #include "present.h"
 #include "vkdev.h"
 #include "warmup_int.h"
@@ -766,5 +767,67 @@ TEST(menu_compact_bar_shows_with_a_presenter_that_draws_it_and_back_closes_it)
     rl_menu_open(RL_MENU_SETTINGS, false);
     CHECK(!rl_menu_compact());
     rl_menu_set_presenter(NULL);
+    cleanup();
+}
+
+TEST(menu_weak_laptop_row_shows_on_integrated_graphics_and_its_press_sets_the_light_settings)
+{
+    fresh(true, "laptop");
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK(rl_menu_show_page("Graphics"));
+    CHECK(find("Set up for a weak laptop") < 0);
+    setenv("RELIFT_TEST_INTEGRATED_GPU", "1", 1);
+    CHECK(find("Set up for a weak laptop") >= 0);
+    CHECK(rl_settings_save("picture.aa", "smaa"));
+    CHECK(rl_settings_save("video.weak_laptop", "press"));
+    CHECK_EQ(rl_setting_enum("picture.aa"), 0u);
+    CHECK_EQ(rl_setting_choice("picture.upscaler", "game"), (int)rl_setting_enum("picture.upscaler"));
+    CHECK_EQ(rl_setting_enum("system.console_mode"), 0u);
+    unsetenv("RELIFT_TEST_INTEGRATED_GPU");
+    cleanup();
+}
+
+static bool fake_list(char *out, size_t n)
+{
+    const char *tmp = getenv("TMPDIR");
+    return snprintf(out, n, "%s/rl_fake_keys.bin", tmp && *tmp ? tmp : ".") < (int)n;
+}
+
+TEST(menu_save_my_pipeline_list_shows_with_a_guests_list_and_zips_it_into_downloads)
+{
+    fresh(true, "pipes");
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK(rl_menu_show_page("Graphics"));
+    CHECK(find("Save my pipeline list") < 0);
+    char keys[600], dir[600], zip[1200];
+    CHECK(fake_list(keys, sizeof keys));
+    FILE *f = fopen(keys, "wb");
+    CHECK(f != NULL);
+    if (f) {
+        fwrite("RLPLK001keys", 1, 12, f);
+        fclose(f);
+    }
+    rl_pipeline_list_register(fake_list);
+    CHECK(find("Save my pipeline list") >= 0);
+    const char *tmp = getenv("TMPDIR");
+    snprintf(dir, sizeof dir, "%s/rl_dl_XXXXXX", tmp && *tmp ? tmp : ".");
+    CHECK(mkdtemp(dir) != NULL);
+    setenv("XDG_DOWNLOAD_DIR", dir, 1);
+    CHECK(rl_pipeline_list_save(zip, sizeof zip));
+    CHECK(!strncmp(zip, dir, strlen(dir)) && strstr(zip, "-pipelines-") && strstr(zip, ".zip"));
+    FILE *z = fopen(zip, "rb");
+    uint8_t buf[4096];
+    size_t n = z ? fread(buf, 1, sizeof buf, z) : 0;
+    if (z)
+        fclose(z);
+    CHECK(n > 100 && buf[0] == 'P' && buf[1] == 'K' && buf[2] == 3 && buf[3] == 4);
+    uint32_t crc = (uint32_t)buf[14] | (uint32_t)buf[15] << 8 | (uint32_t)buf[16] << 16 | (uint32_t)buf[17] << 24;
+    CHECK_EQ(crc, rl_zip_crc32((const uint8_t *)"RLPLK001keys", 12));
+    CHECK(!memcmp(buf + 30, "pipeline-keys.bin", 17) && !memcmp(buf + 47, "RLPLK001keys", 12));
+    unlink(zip);
+    rmdir(dir);
+    unlink(keys);
+    unsetenv("XDG_DOWNLOAD_DIR");
+    rl_pipeline_list_register(NULL);
     cleanup();
 }

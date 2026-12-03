@@ -461,6 +461,9 @@ pub enum SettingKind {
         /// The word on the button (such as `Record`); empty for the screen's own.
         #[serde(default, skip_serializing_if = "String::is_empty")]
         button: String,
+        /// The page of the game's a press opens (an editor of its own rows); empty for none.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        opens: String,
     },
 }
 
@@ -757,6 +760,7 @@ mod tests {
             (
                 SettingKind::Action {
                     button: String::new(),
+                    opens: String::new(),
                 },
                 "action",
             ),
