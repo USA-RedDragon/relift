@@ -196,8 +196,7 @@ impl Graph {
         for b in order {
             let mut st = entry[b].take().unwrap_or_default();
             let blk = &self.blocks[b];
-            for k in blk.first..blk.end {
-                let i = &code.insts[k];
+            for (k, i) in code.insts.iter().enumerate().take(blk.end).skip(blk.first) {
                 if i.mnemonic == "WARPSYNC"
                     && i.guard.as_ref().is_none_or(|g| st.same_pred(g))
                     && let Some(m @ Operand::Reg(..)) = i.ops.first()

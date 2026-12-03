@@ -532,8 +532,8 @@ impl Run<'_> {
             self.swi(loc, number, st);
             if self.env.image.platform.bios_call(number) != BiosCall::NoReturn {
                 let mut s = st.clone();
-                for r in 0..4 {
-                    s.regs[r] = Abs::Top;
+                for r in &mut s.regs[..4] {
+                    *r = Abs::Top;
                 }
                 self.succ(loc, fall, s);
             }
@@ -1842,8 +1842,8 @@ impl Run<'_> {
         let lifted = self.env.lift(site, w).ok()?;
         let at = |k: u32| {
             let mut st = State::entry(site.thumb);
-            for r in 0..15 {
-                st.regs[r] = Abs::K(u128::from(k));
+            for r in &mut st.regs[..15] {
+                *r = Abs::K(u128::from(k));
             }
             let out = eval::eval(&lifted.1, site, &st, self.env.image, false, None);
             match (out.targets.first(), out.data.is_empty() && !out.ptr_load) {

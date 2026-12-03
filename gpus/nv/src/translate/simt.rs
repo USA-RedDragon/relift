@@ -642,8 +642,7 @@ impl Emit<'_> {
                 }
             })
         };
-        for k in blk.first..blk.end {
-            let i = &code.insts[k];
+        for (k, i) in code.insts.iter().enumerate().take(blk.end).skip(blk.first) {
             let pc = 16 * k as u64;
             let kind = if c.warp_idioms.per_lane.contains(&k) {
                 Kind::Lane(Mem::None)

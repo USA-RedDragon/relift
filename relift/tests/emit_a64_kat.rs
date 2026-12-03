@@ -474,12 +474,12 @@ fn emitted_c_matches_the_thor_on_every_known_answer() {
             continue;
         }
         let mut s = State::base();
-        for i in 0..31 {
-            s.x[i] = word(r, 1 + i);
+        for (i, x) in s.x.iter_mut().enumerate().take(31) {
+            *x = word(r, 1 + i);
         }
         s.sp = word(r, 32);
-        for i in 0..32 {
-            s.v[i] = u128::from(word(r, 33 + 2 * i)) | (u128::from(word(r, 34 + 2 * i)) << 64);
+        for (i, v) in s.v.iter_mut().enumerate().take(32) {
+            *v = u128::from(word(r, 33 + 2 * i)) | (u128::from(word(r, 34 + 2 * i)) << 64);
         }
         s.nzcv = word(r, 97) as u8;
         s.fpcr = word(r, 98) as u32;

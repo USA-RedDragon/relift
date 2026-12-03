@@ -174,8 +174,8 @@ impl Rsp {
     }
 
     fn fill_common(&mut self, rng: &mut Rng) {
-        for i in 1..32 {
-            self.r[i] = match rng.below(4) {
+        for r in &mut self.r[1..32] {
+            *r = match rng.below(4) {
                 0 => rng.next() as u32,
                 1 => 0xFF0 + rng.below(16) as u32,
                 2 => rng.below(16) as u32,

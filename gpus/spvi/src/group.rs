@@ -181,7 +181,7 @@ impl SharedMemory {
         for k in 0..n as usize {
             let sh = 8 * ((o + k) % 4);
             let b = ((v >> (8 * k)) & 0xff) as u32;
-            let _ = w[(o + k) / 4].fetch_update(Ordering::Relaxed, Ordering::Relaxed, |x| {
+            let _ = w[(o + k) / 4].try_update(Ordering::Relaxed, Ordering::Relaxed, |x| {
                 Some((x & !(0xff << sh)) | (b << sh))
             });
         }

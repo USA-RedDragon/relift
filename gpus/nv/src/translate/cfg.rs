@@ -2196,8 +2196,7 @@ impl Graph {
         while let Some(b) = work.pop() {
             let Some(mut v) = entry[b] else { continue };
             let blk = &self.blocks[b];
-            for k in blk.first..blk.end {
-                let i = &code.insts[k];
+            for (k, i) in code.insts.iter().enumerate().take(blk.end).skip(blk.first) {
                 let gated = self.gate[b].is_some() && uniform::gated(i);
                 self.step(k, i, partial[b] || gated, &mut v);
             }

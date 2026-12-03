@@ -488,8 +488,8 @@ fn states(r: &mut Rng, lane: LaneWidth, n: usize) -> Vec<State> {
     (0..n)
         .map(|k| {
             let mut s = State::new(DECLS.len());
-            for i in 0..4 {
-                s.regs[i] = if k < 4 { r.wide() } else { edge(r, lane) };
+            for v in &mut s.regs[..4] {
+                *v = if k < 4 { r.wide() } else { edge(r, lane) };
             }
             for (i, w) in [8, 16, 32, 64].into_iter().enumerate() {
                 let m = (1u128 << w) - 1;
@@ -502,9 +502,9 @@ fn states(r: &mut Rng, lane: LaneWidth, n: usize) -> Vec<State> {
 
 fn record(head: u64, s: &State, out: &mut Vec<u64>) {
     out.push(head);
-    for i in 0..4 {
-        out.push(s.regs[i] as u64);
-        out.push((s.regs[i] >> 64) as u64);
+    for &v in &s.regs[..4] {
+        out.push(v as u64);
+        out.push((v >> 64) as u64);
     }
     out.extend(s.regs[4..].iter().map(|&v| v as u64));
 }
