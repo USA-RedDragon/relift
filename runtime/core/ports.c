@@ -54,6 +54,10 @@ static uint32_t g_nports;
 #define MAX_HOLDS 32
 #define MAX_CLAIMS 16
 
+/** @brief relift_input_key_tilt's share as float bits (0: none asked) and the frame it was last asked at. */
+static uint32_t g_tilt_bits;
+static uint64_t g_tilt_frame;
+
 /** @brief A control a program holds at a value in place of its inputs (relift_input_hold). */
 typedef struct hold {
     rl_control_ref ref;
@@ -367,6 +371,7 @@ bool rl_ports_declare(const rl_port_decl *ports, uint32_t count)
 
 void rl_ports_reset(void)
 {
+    __atomic_store_n(&g_tilt_bits, 0u, __ATOMIC_RELEASE);
     bindings_changed();
     pthread_mutex_lock(&g_lock);
     for (uint32_t i = 0; i < g_nports; i++)
@@ -517,11 +522,36 @@ static float one(const binding *b, int port_pad, const rl_input_snapshot *s)
     return v;
 }
 
-static float strongest(const binding *b, uint8_t n, int pad, uint8_t kind, const rl_input_snapshot *s)
+void relift_input_key_tilt(float share)
+{
+    share = share > 1.0f || !(share >= 0.0f) ? 1.0f : share;
+    uint32_t bits;
+    memcpy(&bits, &share, sizeof bits);
+    __atomic_store_n(&g_tilt_frame, rl_frame_count(), __ATOMIC_RELAXED);
+    __atomic_store_n(&g_tilt_bits, share == 1.0f ? 0u : bits, __ATOMIC_RELEASE);
+}
+
+/** @brief The share keys tilt axes by now (relift_input_key_tilt, while renewed), else 1. */
+static float key_tilt(void)
+{
+    uint32_t bits = __atomic_load_n(&g_tilt_bits, __ATOMIC_ACQUIRE);
+    if (!bits || rl_frame_count() - __atomic_load_n(&g_tilt_frame, __ATOMIC_RELAXED) > RENEW_FRAMES)
+        return 1.0f;
+    float share;
+    memcpy(&share, &bits, sizeof share);
+    return share;
+}
+
+/** @brief The strongest of n bindings for a control of kind; keys on an axis tilt it by tilt (key_tilt). */
+static float strongest(const binding *b, uint8_t n, int pad, uint8_t kind, const rl_input_snapshot *s, float tilt)
 {
     float best = 0.0f;
+    if (kind != RL_CONTROL_AXIS)
+        tilt = 1.0f;
     for (uint8_t i = 0; i < n; i++) {
         float v = one(&b[i], pad, s);
+        if (b[i].dev == DEV_KEY)
+            v *= tilt;
         if ((v < 0 ? -v : v) > (best < 0 ? -best : best))
             best = v;
     }
@@ -605,7 +635,7 @@ float rl_ports_read_binding(const char *text, int pad)
         return 0.0f;
     rl_input_snapshot s;
     rl_input_sample(&s);
-    return strongest(b, n, pad, RL_CONTROL_AXIS, &s);
+    return strongest(b, n, pad, RL_CONTROL_AXIS, &s, 1.0f);
 }
 
 /** @brief Whether a hold or claim renewed at frame is still alive now. */
@@ -635,13 +665,13 @@ static float strongest_free(const binding *b, uint8_t n, int pad, uint8_t kind, 
                             uint64_t now)
 {
     if (!g_nclaims)
-        return strongest(b, n, pad, kind, s);
+        return strongest(b, n, pad, kind, s, key_tilt());
     binding f[MAX_BINDINGS];
     uint8_t m = 0;
     for (uint8_t i = 0; i < n; i++)
         if (!claimed(&b[i], pad, now))
             f[m++] = b[i];
-    return strongest(f, m, pad, kind, s);
+    return strongest(f, m, pad, kind, s, key_tilt());
 }
 
 float rl_ports_eval(rl_control_ref ref, const rl_input_snapshot *s)

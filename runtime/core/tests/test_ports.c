@@ -13,6 +13,7 @@
 #include <relift/settings.h>
 #include <relift/warmup.h>
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -640,4 +641,31 @@ TEST(input_a_source_or_published_snapshot_is_not_host_input)
     rl_input_sample(&s);
     rl_input_set_source(NULL, NULL);
     CHECK_EQ(rl_input_host_events(RL_INPUT_HOST_KINDS), all);
+}
+
+TEST(ports_a_key_tilt_scales_only_keys_on_axes_until_left)
+{
+    rl_ports_reset();
+    rl_frame_reset();
+    CHECK(rl_ports_declare(native, 1));
+    CHECK(rl_ports_bind("p1", "stick_x", "gamepad:left_x,key:left-,key:right+"));
+    rl_control_ref x = rl_ports_find("p1", "stick_x"), a = rl_ports_find("p1", "a");
+    rl_input_snapshot s = blank();
+    s.keys[1] |= 1ull << (80 % 64);
+    s.keys[0] |= 1ull << 27;
+    relift_input_key_tilt(0.45f);
+    CHECK(fabsf(rl_ports_eval(x, &s) + 0.45f) < 1e-6f);
+    CHECK(rl_ports_eval(a, &s) == 1.0f);
+    CHECK(rl_ports_read_binding("key:left", 0) == 0.0f || rl_ports_read_binding("key:left", 0) == 1.0f);
+    s.pads[0].lx = 32767;
+    CHECK(rl_ports_eval(x, &s) == 1.0f);
+    s.pads[0].lx = 0;
+    for (int i = 0; i < 31; i++)
+        rl_frame_presented();
+    CHECK(rl_ports_eval(x, &s) == -1.0f);
+    relift_input_key_tilt(0.5f);
+    CHECK(rl_ports_eval(x, &s) == -0.5f);
+    relift_input_key_tilt(1.0f);
+    CHECK(rl_ports_eval(x, &s) == -1.0f);
+    rl_ports_reset();
 }
