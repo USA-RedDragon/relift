@@ -216,6 +216,7 @@ fn private_codes(
 /// The game's font `source` with relift's drawing of every input each family's prompt can show at each code of
 /// `codes`, and the slots that point each code at the drawing of the input bound to its controls. `bindings` are
 /// the defaults, which give each family's own variant (used when the bindings in force have no exact variant).
+/// A code in `only` is drawn for the families named there alone; the others keep the game's glyph at it.
 ///
 /// # Errors
 ///
@@ -223,6 +224,7 @@ fn private_codes(
 pub fn build_font(
     source: &[u8],
     codes: &BTreeMap<u32, Vec<SlotControl>>,
+    only: &BTreeMap<u32, Vec<String>>,
     letters: &FontOutlines,
     bindings: &Bindings,
     families: &[Family],
@@ -243,6 +245,12 @@ pub fn build_font(
         };
         let mut variants = Vec::new();
         for &family in families {
+            if only
+                .get(&code)
+                .is_some_and(|o| !o.iter().any(|n| n == family.name()))
+            {
+                continue;
+            }
             let keyboard = !family.is_pad();
             let mut tuples: Vec<Vec<Input>> = Vec::new();
             let default: Option<Vec<Input>> = controls
