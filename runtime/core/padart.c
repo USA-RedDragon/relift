@@ -501,6 +501,10 @@ const rl_pad_control *rl_pad_control_find(unsigned model, const char *id)
     return NULL;
 }
 
+static unsigned g_serial;
+
+unsigned rl_pad_art_serial(void) { return __atomic_load_n(&g_serial, __ATOMIC_ACQUIRE); }
+
 bool rl_pad_replace(unsigned model, const char *svg, size_t len)
 {
     if (model >= RL_PAD_MODEL_COUNT)
@@ -525,6 +529,7 @@ bool rl_pad_replace(unsigned model, const char *svg, size_t len)
     free(p->owned);
     free(p->controls);
     *p = next;
+    __atomic_add_fetch(&g_serial, 1, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&g_lock);
     return true;
 }
@@ -555,6 +560,7 @@ unsigned rl_pad_theme_set(const rl_pad_token *tokens, unsigned n)
             kept++;
         }
     g_theme_n = kept;
+    __atomic_add_fetch(&g_serial, 1, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&g_lock);
     return kept;
 }
