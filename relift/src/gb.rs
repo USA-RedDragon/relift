@@ -612,7 +612,11 @@ pub fn build(
 /// device library the program links.
 const GB_LAYERS: Layers = Layers {
     dirs: &["core", "cpus/sm83", "guests/gb/exact"],
-    files: &["guests/gb/ports_gen.c", "guests/gb/touchpad.c"],
+    files: &[
+        "guests/gb/gameid.c",
+        "guests/gb/ports_gen.c",
+        "guests/gb/touchpad.c",
+    ],
     mirror: &[
         "core",
         "cpus/sm83",
