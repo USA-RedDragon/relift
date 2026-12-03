@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # The relift crate's end-to-end test targets (every tests/e2e*.rs). With the
-# argument slow or linux, only the targets listed below for it; with rest,
-# every other one, so a new target lands in exactly one of the three; with
-# none, all of them. linux is the Linux corpus, whose dynamic program lifts
-# and compiles glibc: about four minutes cold, too much to add to rest.
-# Usage: tests-relift-e2e.sh [slow|linux|rest]
+# argument slow, linux or mods, only the targets listed below for it; with
+# rest, every other one, so a new target lands in exactly one of the four;
+# with none, all of them. linux is the Linux corpus, whose dynamic program
+# lifts and compiles glibc: about four minutes cold, too much to add to rest;
+# mods builds a Switch program with bundled mods several times, about four
+# minutes on a hosted runner.
+# Usage: tests-relift-e2e.sh [slow|linux|mods|rest]
 # The targets that build Switch programs run a second time with emit.trampoline.
 . "$(dirname "$0")/lib.sh"
 
 slow=(e2e_gb e2e_hotload e2e_n64)
 linux=(e2e_linux)
+mods=(e2e_mods)
 
 all=()
 while read -r name; do
@@ -17,10 +20,10 @@ while read -r name; do
 done < <(cargo metadata --no-deps --format-version 1 --locked |
   jq -r '.packages[] | select(.name == "relift") | .targets[] | select(.kind | index("test")) | .name | select(startswith("e2e"))')
 
-for name in "${slow[@]}" "${linux[@]}"; do
+for name in "${slow[@]}" "${linux[@]}" "${mods[@]}"; do
   case " ${all[*]} " in
     *" $name "*) ;;
-    *) echo "tests-relift-e2e.sh lists $name as slow or linux, but relift has no such e2e target" >&2; exit 1 ;;
+    *) echo "tests-relift-e2e.sh lists $name as slow, linux or mods, but relift has no such e2e target" >&2; exit 1 ;;
   esac
 done
 
@@ -33,10 +36,13 @@ for name in "${all[@]}"; do
   for s in "${linux[@]}"; do
     [ "$s" != "$name" ] || part=linux
   done
+  for s in "${mods[@]}"; do
+    [ "$s" != "$name" ] || part=mods
+  done
   case ${1:-all} in
     all) args+=(--test "$name") ;;
-    slow | linux | rest) [ "$part" != "$1" ] || args+=(--test "$name") ;;
-    *) echo "usage: tests-relift-e2e.sh [slow|linux|rest]" >&2; exit 2 ;;
+    slow | linux | mods | rest) [ "$part" != "$1" ] || args+=(--test "$name") ;;
+    *) echo "usage: tests-relift-e2e.sh [slow|linux|mods|rest]" >&2; exit 2 ;;
   esac
 done
 [ ${#args[@]} -gt 0 ] || { echo "no e2e targets selected" >&2; exit 1; }
