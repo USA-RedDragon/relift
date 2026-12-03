@@ -52,6 +52,7 @@ void rl_input_sample(rl_input_snapshot *out)
         memset(out, 0, sizeof *out);
         fn(user, out);
     }
+    rl_input_dead_zone(out);
     rl_touchpad_fill(out->touch_pad, RL_INPUT_TOUCH_PAD);
     rl_ports_script_keys(out->keys);
 }
@@ -102,7 +103,49 @@ static const rl_setting_def g_input_defs[] = {
       .order = 100,
       .help = "Which controller's buttons the game shows",
       .choice_labels = g_prompt_labels },
+    { .key = "input.stick_dead_zone",
+      .type = RL_SETTING_INT,
+      .label = "Stick dead zone",
+      .description = "How far in percent a controller's stick moves from center, in any direction, before the game sees it "
+                     "(the stick read as a pair, so it does not snap to an axis); 0 leaves the sticks as the controller "
+                     "reports them. The game's own dead zone still follows",
+      .apply = RL_APPLY_LIVE,
+      .min_int = 0,
+      .max_int = 50,
+      .step_int = 1,
+      .page = "Controls",
+      .order = 110,
+      .help = "Lower for a precise stick, higher for one that drifts" },
+    { .key = "input.pad_background",
+      .type = RL_SETTING_BOOL,
+      .label = "Controller in background",
+      .description = "Controllers play the game while another window has the focus (streaming, a second screen); the "
+                     "keyboard and mouse still need the game's window",
+      .apply = RL_APPLY_LIVE,
+      .page = "Controls",
+      .order = 120,
+      .hosts = RL_HOST_DESKTOP,
+      .help = "Controllers play the game behind other windows" },
 };
+
+/** @brief A stick's x and y with input.stick_dead_zone applied as a circle: both 0 inside it, as they are outside. */
+static void dead_zone(int16_t *x, int16_t *y, int64_t percent)
+{
+    if (percent <= 0)
+        return;
+    int64_t a = *x < -32767 ? -32767 : *x, b = *y < -32767 ? -32767 : *y, t = 32767 * percent / 100;
+    if (a * a + b * b <= t * t)
+        *x = *y = 0;
+}
+
+void rl_input_dead_zone(rl_input_snapshot *s)
+{
+    int64_t z = rl_setting_int("input.stick_dead_zone");
+    for (int i = 0; z > 0 && i < RL_INPUT_PADS; i++) {
+        dead_zone(&s->pads[i].lx, &s->pads[i].ly, z);
+        dead_zone(&s->pads[i].rx, &s->pads[i].ry, z);
+    }
+}
 
 void rl_input_declare(void) { rl_settings_declare(g_input_defs, sizeof g_input_defs / sizeof g_input_defs[0]); }
 

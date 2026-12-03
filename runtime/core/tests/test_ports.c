@@ -669,3 +669,26 @@ TEST(ports_a_key_tilt_scales_only_keys_on_axes_until_left)
     CHECK(rl_ports_eval(x, &s) == -1.0f);
     rl_ports_reset();
 }
+
+TEST(input_stick_dead_zone_cuts_a_circle_of_each_stick)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_input_snapshot s = blank();
+    s.pads[0].lx = 3000;
+    s.pads[0].ly = -3000;
+    s.pads[0].rx = 9000;
+    s.pads[1].ly = 6000;
+    rl_input_dead_zone(&s);
+    CHECK(s.pads[0].lx == 3000 && s.pads[0].ly == -3000 && s.pads[0].rx == 9000);
+    CHECK_EQ(rl_settings_set("input.stick_dead_zone", "15"), RL_SETTING_OK);
+    rl_input_dead_zone(&s);
+    CHECK(s.pads[0].lx == 0 && s.pads[0].ly == 0);
+    CHECK(s.pads[0].rx == 9000 && s.pads[0].ry == 0);
+    CHECK(s.pads[1].ly == 6000);
+    s.pads[1].lx = 4000;
+    s.pads[1].ly = 4000;
+    rl_input_dead_zone(&s);
+    CHECK(s.pads[1].lx == 4000 && s.pads[1].ly == 4000);
+    rl_settings_reset();
+}

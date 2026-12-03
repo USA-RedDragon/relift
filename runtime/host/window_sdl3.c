@@ -1013,8 +1013,20 @@ static uint8_t pad_family(SDL_Gamepad *g)
     }
 }
 
+/** @brief SDL's joystick events while no window of ours has the focus follow input.pad_background. */
+static void pad_background(void)
+{
+    static int set = -1;
+    int on = rl_setting_bool("input.pad_background");
+    if (on != set) {
+        SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, on ? "1" : "0");
+        set = on;
+    }
+}
+
 static void publish(void)
 {
+    pad_background();
     rl_input_snapshot s;
     memset(&s, 0, sizeof s);
     unsigned n = 0;

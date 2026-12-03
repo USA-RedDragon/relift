@@ -208,6 +208,15 @@ setting changes back into the settings file a launcher passed with
 `--relift-settings`, or the per-user `settings.json`, keeping the other
 entries.
 
+## Controllers
+
+| Setting | Values | Default |
+| --- | --- | --- |
+| `input.stick_dead_zone` | 0 to 50: how far in percent a stick moves from center before the game sees it, the stick read as a pair (a circle, so it never snaps to an axis); 0 leaves the sticks as the controller reports them. The game's own dead zone still follows | `0` |
+| `input.pad_background` | `true`, `false`: controllers play the game while another window has the focus (desktop); the keyboard and mouse still need the game's window | `false` |
+
+A game may set other defaults for them in its `[defaults]` table.
+
 ## Mouse
 
 By default the mouse only clicks (`mouse:left` and the other buttons bind like
