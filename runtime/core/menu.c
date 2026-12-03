@@ -509,7 +509,17 @@ static int by_order(const void *a, const void *b)
     return (x->order > y->order) - (x->order < y->order);
 }
 
-/** @brief The rows of a page (settings and host rows in order). */
+/** @brief Whether d shows: a mod's own row only while its mod (the setting mod.<owner>) is on. */
+static bool owner_on(const rl_setting_def *d)
+{
+    if (!d->owner || !*d->owner)
+        return true;
+    char key[160];
+    snprintf(key, sizeof key, "mod.%s", d->owner);
+    return rl_settings_def(key) && rl_setting_bool(key);
+}
+
+/** @brief The rows of a page (settings and host rows in order; a section's heading above its first row). */
 static int page_rows(const char *page, row *rows, int max)
 {
     entry e[ROWS_MAX];
@@ -520,7 +530,7 @@ static int page_rows(const char *page, row *rows, int max)
         const char *p = page_of(d);
         char sv[1][128], sl[1][128];
         if (p && !strcmp(p, page) && strncmp(d->key, "bind.", 5) &&
-            (strcmp(d->key, RENDER_KEY) || runtime_choices(d->key, sv, sl, 1)))
+            (strcmp(d->key, RENDER_KEY) || runtime_choices(d->key, sv, sl, 1)) && owner_on(d))
             e[n++] = (entry){ d->order, d, NULL };
     }
     for (uint32_t i = 0; i < g.nextras && n < ROWS_MAX; i++)
@@ -528,7 +538,17 @@ static int page_rows(const char *page, row *rows, int max)
             e[n++] = (entry){ g.extras[i].order, NULL, &g.extras[i] };
     qsort(e, (size_t)n, sizeof e[0], by_order);
     int k = 0;
+    const char *section = NULL;
     for (int i = 0; i < n && k < max; i++) {
+        const char *s = e[i].d && e[i].d->section && *e[i].d->section ? e[i].d->section : NULL;
+        if (s && (!section || strcmp(s, section)) && k + 1 < max) {
+            row *h = &rows[k++];
+            memset(h, 0, sizeof *h);
+            h->kind = K_LABEL;
+            h->col = -1;
+            sentence(h->title, sizeof h->title, s);
+        }
+        section = s;
         row *r = &rows[k++];
         if (e[i].d) {
             setting_row(r, e[i].d);

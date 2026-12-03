@@ -140,6 +140,16 @@ typedef struct rl_setting_def {
      * guests that translate GPU programs) shows only in their games.
      */
     const char *guests;
+    /**
+     * @brief The heading a settings screen shows it under on its page (such as "Input recording"), or NULL: rows of
+     * one section sit together in order, the heading above the first.
+     */
+    const char *section;
+    /**
+     * @brief The bundled mod that owns it, or NULL: a mod's own row, shown on the settings screen only while the
+     * setting `mod.<owner>` is on. Its value is the game's, read live by the mod's hooks.
+     */
+    const char *owner;
 } rl_setting_def;
 
 /** @brief The result of setting a key. */

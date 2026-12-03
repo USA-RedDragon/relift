@@ -28,6 +28,8 @@
 //! order = 10                                # its place on the page, smallest first
 //! audience = "player"                       # player, advanced (the Advanced page) or debug (never shown)
 //! hosts = ["desktop", "android"]            # where the screen shows it; absent: every host
+//! section = "Text"                          # the heading it shows under on its page
+//! mod = "fast_text"                         # a bundled mod's own row: shown only while that mod is on
 //! ```
 //!
 //! The settings screen of every host reads only these fields, so a setting's
@@ -104,6 +106,8 @@ pub fn runtime_ui(key: &str) -> SettingUi {
         scope,
         help: help.into(),
         guests: Vec::new(),
+        section: String::new(),
+        owner: String::new(),
     };
     let switch = |mut u: SettingUi| {
         u.guests = vec!["switch".into()];
@@ -1558,6 +1562,8 @@ fn setting(key: &str, t: &toml::Table) -> Result<Setting, BoxError> {
         "order",
         "hosts",
         "help",
+        "section",
+        "mod",
     ];
     if let Some(k) = t.keys().find(|k| !known.contains(&k.as_str())) {
         return Err(format!("{what}: unknown field {k}").into());
@@ -1732,6 +1738,8 @@ fn ui_fields(t: &toml::Table, kind: &SettingKind, what: &str) -> Result<SettingU
         scope: Scope::Game,
         help: text(t, "help", what)?,
         guests: Vec::new(),
+        section: text(t, "section", what)?,
+        owner: text(t, "mod", what)?,
     })
 }
 
@@ -1748,13 +1756,33 @@ pub fn parse(game_toml: &str) -> Result<Vec<Setting>, BoxError> {
     let toml::Value::Table(settings) = settings else {
         return Err("relift.toml: settings must be a table of settings".into());
     };
-    settings
+    let out: Vec<Setting> = settings
         .iter()
         .map(|(k, v)| match v {
             toml::Value::Table(t) => setting(k, t),
             _ => Err(format!("settings.{k} must be a table").into()),
         })
-        .collect()
+        .collect::<Result<_, _>>()?;
+    let bundled: Vec<&str> = doc
+        .get("mods")
+        .and_then(|m| m.get("bundled"))
+        .and_then(toml::Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|m| m.get("name").and_then(toml::Value::as_str))
+                .collect()
+        })
+        .unwrap_or_default();
+    for s in &out {
+        if !s.ui.owner.is_empty() && !bundled.contains(&s.ui.owner.as_str()) {
+            return Err(format!(
+                "settings.{}: mod {:?} is not a [[mods.bundled]] name",
+                s.key, s.ui.owner
+            )
+            .into());
+        }
+    }
+    Ok(out)
 }
 
 /// The settings of the relift.toml at `path`; none when the file is absent.
@@ -2077,6 +2105,12 @@ pub fn generate_c(settings: &[Setting]) -> String {
         }
         if !u.help.is_empty() {
             let _ = write!(s, ", .help = {}", c_str(&u.help));
+        }
+        if !u.section.is_empty() {
+            let _ = write!(s, ", .section = {}", c_str(&u.section));
+        }
+        if !u.owner.is_empty() {
+            let _ = write!(s, ", .owner = {}", c_str(&u.owner));
         }
         if !u.choice_labels.is_empty() {
             let _ = write!(s, ", .choice_labels = rl_game_labels_{i}");
@@ -2463,6 +2497,40 @@ audience = "advanced"
             assert!(parse(&t).is_err(), "{bad}");
         }
         assert!(parse("[settings.on]\ntype = \"bool\"\nchoice_labels = [\"On\"]\n").is_err());
+    }
+
+    #[test]
+    fn a_mods_own_row_names_its_mod_and_section() {
+        let toml = r#"
+[[mods.bundled]]
+name = "recorder"
+source = "mods/recorder.c"
+
+[settings.record_pace]
+type = "enum"
+choices = ["off", "every"]
+page = "Debug"
+order = 20
+section = "Input recording"
+mod = "recorder"
+"#;
+        let s = parse(toml).unwrap();
+        assert_eq!(
+            (s[0].ui.section.as_str(), s[0].ui.owner.as_str()),
+            ("Input recording", "recorder")
+        );
+        let c = generate_c(&s);
+        assert!(
+            c.contains(".section = \"Input recording\", .owner = \"recorder\""),
+            "{c}"
+        );
+        let json = serde_json::to_value(&s[0]).unwrap();
+        assert_eq!(json["mod"], "recorder");
+        assert_eq!(json["section"], "Input recording");
+        let e = parse(&toml.replace("mod = \"recorder\"", "mod = \"recorded\""))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("not a [[mods.bundled]] name"), "{e}");
     }
 
     #[test]
