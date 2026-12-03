@@ -23,6 +23,25 @@
 //! something as on a keyboard, a stick's ways as arrows. A guest may read
 //! settings of its own from `[prompts.<guest>]` (the file containers it
 //! knows), which this table keeps as they are.
+//!
+//! A `[[prompts.diagram]]` puts a family's own pictures in a texture archive
+//! of the game (a controller picture with lines to its controls), shown
+//! while that family's prompts are: each texture named in `textures` takes
+//! an image of the project (a PNG of the texture's size), a plain path or a
+//! table with `image` and either rule below. The guest encodes them in the
+//! textures' own formats.
+//!
+//! ```toml
+//! [[prompts.diagram]]
+//! file = "UI/Common.bntx.zs"
+//! family = "xbox"
+//! [prompts.diagram.textures]
+//! Pad = "faces/xbox/Pad.png"
+//! # each grey of the image (its RGB mean) takes the colour given for it, between two given greys the blend
+//! PadTinted = { image = "faces/xbox/Pad.png", recolor = { "51" = "#100c08", "100" = "#5a4a30" } }
+//! # the game's own texture kept inside these boxes (x0, y0, x1, y1), the image the lighter over it
+//! Lines = { image = "faces/xbox/Lines.png", keep = [[0, 0, 147, 1511]] }
+//! ```
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -94,6 +113,30 @@ pub struct Table {
     pub fonts: Vec<FontEntry>,
     /// `[prompts.<guest>]` tables, for the guest's own settings.
     pub guest: BTreeMap<String, toml::Table>,
+    /// The families' own pictures.
+    pub diagrams: Vec<Diagram>,
+}
+
+/// A family's own pictures in a texture archive of the game.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Diagram {
+    /// The archive, in the game's file system.
+    pub file: String,
+    /// The family (`crate::art::Family::name`).
+    pub family: String,
+    /// Each texture's picture.
+    pub textures: BTreeMap<String, Picture>,
+}
+
+/// The picture a texture takes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Picture {
+    /// The image, a path in the project.
+    pub image: String,
+    /// Greys (0..255) and the colour each takes; empty for the image as it is.
+    pub recolor: Vec<(u8, [u8; 3])>,
+    /// Boxes (x0, y0, x1, y1) of the game's own texture kept under the image.
+    pub keep: Vec<[u32; 4]>,
 }
 
 /// A `[prompts]` table that is not as described in the module docs.
@@ -126,6 +169,11 @@ impl Table {
                 ("font", toml::Value::Array(a)) => {
                     for f in a {
                         out.fonts.push(font_entry(f)?);
+                    }
+                }
+                ("diagram", toml::Value::Array(a)) => {
+                    for d in a {
+                        out.diagrams.push(diagram(d)?);
                     }
                 }
                 (_, toml::Value::Table(g)) => {
@@ -180,6 +228,105 @@ fn font_entry(v: &toml::Value) -> Result<FontEntry, Error> {
     Ok(FontEntry { file, codes })
 }
 
+fn diagram(v: &toml::Value) -> Result<Diagram, Error> {
+    let t = v
+        .as_table()
+        .ok_or_else(|| Error("prompts.diagram holds a non-table".into()))?;
+    let s = |k: &str| t.get(k).and_then(toml::Value::as_str).map(str::to_string);
+    let file = s("file").ok_or_else(|| Error("prompts.diagram needs file = \"<path>\"".into()))?;
+    let family = s("family").ok_or_else(|| {
+        Error(format!(
+            "prompts.diagram {file}: needs family = \"<family>\""
+        ))
+    })?;
+    if !crate::art::Family::ALL.iter().any(|f| f.name() == family) {
+        return Err(Error(format!(
+            "prompts.diagram {file}: `{family}` is not a family"
+        )));
+    }
+    let mut textures = BTreeMap::new();
+    let tx = t
+        .get("textures")
+        .and_then(toml::Value::as_table)
+        .ok_or_else(|| Error(format!("prompts.diagram {file}: needs a textures table")))?;
+    for (name, v) in tx {
+        let bad = |what: &str| Error(format!("prompts.diagram {file}: {name}: {what}"));
+        let pic = match v {
+            toml::Value::String(image) => Picture {
+                image: image.clone(),
+                recolor: Vec::new(),
+                keep: Vec::new(),
+            },
+            toml::Value::Table(p) => {
+                let image = p
+                    .get("image")
+                    .and_then(toml::Value::as_str)
+                    .ok_or_else(|| bad("needs image = \"<path>\""))?
+                    .to_string();
+                let mut recolor = Vec::new();
+                if let Some(r) = p.get("recolor") {
+                    let r = r.as_table().ok_or_else(|| bad("recolor is not a table"))?;
+                    for (grey, colour) in r {
+                        let g: u8 = grey
+                            .parse()
+                            .map_err(|_| bad("a recolor grey is not 0..255"))?;
+                        let c = colour
+                            .as_str()
+                            .and_then(|c| c.strip_prefix('#'))
+                            .filter(|c| c.len() == 6)
+                            .and_then(|c| u32::from_str_radix(c, 16).ok())
+                            .ok_or_else(|| bad("a recolor colour is not \"#rrggbb\""))?;
+                        recolor.push((g, [(c >> 16) as u8, (c >> 8) as u8, c as u8]));
+                    }
+                    recolor.sort_by_key(|e| e.0);
+                }
+                let mut keep = Vec::new();
+                if let Some(k) = p.get("keep") {
+                    for b in k.as_array().ok_or_else(|| bad("keep is not a list"))? {
+                        let n: Vec<u32> = b
+                            .as_array()
+                            .map(|a| {
+                                a.iter()
+                                    .filter_map(|v| v.as_integer())
+                                    .filter_map(|v| u32::try_from(v).ok())
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        let [x0, y0, x1, y1] = n[..] else {
+                            return Err(bad("a keep box is not [x0, y0, x1, y1]"));
+                        };
+                        keep.push([x0, y0, x1, y1]);
+                    }
+                }
+                for k in p.keys() {
+                    if !matches!(k.as_str(), "image" | "recolor" | "keep") {
+                        return Err(bad(&format!("`{k}` is not a key of it")));
+                    }
+                }
+                Picture {
+                    image,
+                    recolor,
+                    keep,
+                }
+            }
+            _ => return Err(bad("is not a path or a table")),
+        };
+        textures.insert(name.clone(), pic);
+    }
+    for k in t.keys() {
+        if !matches!(k.as_str(), "file" | "family" | "textures") {
+            return Err(Error(format!(
+                "prompts.diagram {file}: `{k}` is not a key of it"
+            )));
+        }
+    }
+    Ok(Diagram {
+        file,
+        family,
+        textures,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -210,6 +357,39 @@ mod tests {
             (Some(Way::Up), "p2", Some(Way::Left))
         );
         assert!(t.guest.contains_key("switch"));
+    }
+
+    #[test]
+    fn reads_a_diagram_with_plain_recolored_and_kept_pictures() {
+        let doc: toml::Table = toml::from_str(
+            r##"
+            [[prompts.diagram]]
+            file = "UI/Common.bntx"
+            family = "xbox"
+            [prompts.diagram.textures]
+            Pad = "faces/Pad.png"
+            Tint = { image = "faces/Pad.png", recolor = { "100" = "#5a4a30", "51" = "#100c08" } }
+            Lines = { image = "faces/Lines.png", keep = [[0, 0, 147, 1511]] }
+            "##,
+        )
+        .expect("toml");
+        let t = Table::from_manifest(&doc).expect("table").expect("some");
+        let d = &t.diagrams[0];
+        assert_eq!(
+            (d.file.as_str(), d.family.as_str()),
+            ("UI/Common.bntx", "xbox")
+        );
+        assert_eq!(d.textures["Pad"].image, "faces/Pad.png");
+        assert_eq!(
+            d.textures["Tint"].recolor,
+            [(51, [0x10, 0x0c, 0x08]), (100, [0x5a, 0x4a, 0x30])]
+        );
+        assert_eq!(d.textures["Lines"].keep, [[0, 0, 147, 1511]]);
+        let bad: toml::Table = toml::from_str(
+            "[[prompts.diagram]]\nfile = \"f\"\nfamily = \"gamecube\"\ntextures = {}",
+        )
+        .expect("toml");
+        assert!(Table::from_manifest(&bad).is_err());
     }
 
     #[test]
