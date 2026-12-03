@@ -18,6 +18,8 @@
 #include "hostlib.h"
 #include "vkmin.h"
 
+#include <relift/frame.h>
+#include <relift/hwprofile.h>
 #include <relift/settings.h>
 
 #include <dirent.h>
@@ -95,6 +97,11 @@ struct rl_dlss {
     /** @brief The feature's render and display sizes and flags; a change makes a new feature. */
     uint32_t made[4];
     int32_t made_flags;
+    /** @brief The preset (model) the feature was made with. */
+    uint32_t made_preset;
+    /** @brief The frame of the last evaluation, and failed evaluations in a row. */
+    uint64_t last_frame;
+    uint32_t failures;
     bool pending, first;
     char data_dir[1024];
     wchar_t *wdata_dir;
@@ -354,6 +361,41 @@ static ngx_resource resource(const rl_upscale_image *im, bool write)
     return r;
 }
 
+uint32_t rl_dlss_preset(uint32_t model, uint32_t vram_mb)
+{
+    /* NGX's preset numbers: 0 its own pick, then A (1) to M (13). */
+    switch (model) {
+    case RL_DLSS_MODEL_K:
+        return 11;
+    case RL_DLSS_MODEL_M:
+        return 13;
+    case RL_DLSS_MODEL_L:
+        return 12;
+    case RL_DLSS_MODEL_DEFAULT:
+        return 0;
+    case RL_DLSS_MODEL_E:
+        return 5;
+    case RL_DLSS_MODEL_F:
+        return 6;
+    default:
+        return vram_mb && vram_mb < 7168 ? 5 : 11;
+    }
+}
+
+uint32_t rl_dlss_quality_value(uint32_t rw, uint32_t ow)
+{
+    /* NGX's PerfQualityValue: 0 performance, 1 balanced, 2 quality, 3 ultra performance, 5 DLAA. */
+    if (!ow || rw * 100 >= ow * 99)
+        return NGX_QUALITY_DLAA;
+    if (rw * 100 >= ow * 64)
+        return 2;
+    if (rw * 100 >= ow * 55)
+        return 1;
+    if (rw * 100 >= ow * 45)
+        return 0;
+    return 3;
+}
+
 bool rl_dlss_record(rl_dlss *d, uint64_t cmd, const rl_upscale_inputs *in)
 {
     if (!d || !cmd || !rl_dlss_takes(in))
@@ -363,7 +405,15 @@ bool rl_dlss_record(rl_dlss *d, uint64_t cmd, const rl_upscale_inputs *in)
                     (in->depth_inverted ? NGX_FLAG_DEPTH_INVERTED : 0) |
                     (in->auto_exposure || !in->exposure.handle ? NGX_FLAG_AUTO_EXPOSURE : 0);
     uint32_t want[4] = { in->in.width, in->in.height, in->out_rect.width, in->out_rect.height };
-    if (!d->feature || memcmp(want, d->made, sizeof want) || flags != d->made_flags) {
+    rl_hw hw;
+    uint32_t preset = rl_dlss_preset(rl_setting_enum("picture.dlss_model"), rl_hwprofile_get(&hw) ? hw.vram_mb : 0);
+    if (d->failures >= 30 && d->feature && !d->pending) {
+        rl_log(RL_LOG_WARN, "upscale", "DLSS: 30 evaluations failed in a row; making its feature again");
+        d->f.release(d->feature);
+        d->feature = NULL;
+        d->failures = 0;
+    }
+    if (!d->feature || memcmp(want, d->made, sizeof want) || flags != d->made_flags || preset != d->made_preset) {
         if (d->feature) {
             if (d->pending)
                 return false;
@@ -377,14 +427,16 @@ bool rl_dlss_record(rl_dlss *d, uint64_t cmd, const rl_upscale_inputs *in)
         set_ui(p, "Height", want[1]);
         set_ui(p, "OutWidth", want[2]);
         set_ui(p, "OutHeight", want[3]);
-        set_i(p, "PerfQualityValue", NGX_QUALITY_DLAA);
+        uint32_t quality = rl_dlss_quality_value(want[0], want[2]);
+        set_i(p, "PerfQualityValue", (int32_t)quality);
         set_i(p, "DLSS.Feature.Create.Flags", flags);
         set_i(p, "DLSS.Enable.Output.Subrects", 0);
         static const char *const presets[] = { "DLSS.Hint.Render.Preset.DLAA", "DLSS.Hint.Render.Preset.Quality",
                                                "DLSS.Hint.Render.Preset.Balanced",
-                                               "DLSS.Hint.Render.Preset.Performance" };
+                                               "DLSS.Hint.Render.Preset.Performance",
+                                               "DLSS.Hint.Render.Preset.UltraPerformance" };
         for (size_t i = 0; i < sizeof presets / sizeof presets[0]; i++)
-            set_ui(p, presets[i], NGX_PRESET_K);
+            set_ui(p, presets[i], preset);
         uint32_t r = d->f.create(d->device, cmd, NGX_FEATURE_SUPER_SAMPLING, p, &d->feature);
         if (r != NGX_SUCCESS || !d->feature) {
             rl_log(RL_LOG_WARN, "upscale", "DLSS: NGX made no feature for %ux%u to %ux%u (result 0x%08x)", want[0],
@@ -394,8 +446,16 @@ bool rl_dlss_record(rl_dlss *d, uint64_t cmd, const rl_upscale_inputs *in)
         }
         memcpy(d->made, want, sizeof want);
         d->made_flags = flags;
+        d->made_preset = preset;
         d->first = true;
+        static const char *const qn[] = { "Performance", "Balanced", "Quality", "Ultra Performance", "?", "DLAA" };
+        rl_log(RL_LOG_INFO, "upscale", "DLSS draws %ux%u -> %ux%u, %s, preset %c", want[0], want[1], want[2], want[3],
+               qn[quality], preset ? (char)('A' + preset - 1) : '0');
     }
+    /* A gap of more than two frames since the last evaluation: the history no longer matches the picture. */
+    uint64_t frame = rl_frame_count();
+    bool gap = d->last_frame && frame > d->last_frame + 2;
+    d->last_frame = frame;
     ngx_resource color = resource(&in->color, false), out = resource(&in->out, true);
     ngx_resource depth = resource(&in->depth, false), motion = resource(&in->motion, false);
     ngx_resource exposure = resource(&in->exposure, false), bias = resource(&in->reactive, false);
@@ -409,7 +469,7 @@ bool rl_dlss_record(rl_dlss *d, uint64_t cmd, const rl_upscale_inputs *in)
     set_f(p, "Jitter.Offset.X", in->jitter[0]);
     set_f(p, "Jitter.Offset.Y", in->jitter[1]);
     set_f(p, "Sharpness", 0.0f);
-    set_i(p, "Reset", in->reset || d->first ? 1 : 0);
+    set_i(p, "Reset", in->reset || d->first || gap ? 1 : 0);
     set_f(p, "MV.Scale.X", in->motion_scale[0] != 0.0f ? in->motion_scale[0] : 1.0f);
     set_f(p, "MV.Scale.Y", in->motion_scale[1] != 0.0f ? in->motion_scale[1] : 1.0f);
     set_ui(p, "DLSS.Render.Subrect.Dimensions.Width", in->in.width);
@@ -419,9 +479,12 @@ bool rl_dlss_record(rl_dlss *d, uint64_t cmd, const rl_upscale_inputs *in)
     set_f(p, "FrameTimeDeltaInMsec", 1000.0f / 60.0f);
     uint32_t r = d->f.evaluate(cmd, d->feature, p, NULL);
     if (r != NGX_SUCCESS) {
-        rl_log(RL_LOG_WARN, "upscale", "DLSS: the evaluation failed (result 0x%08x)", r);
+        if (!d->failures++)
+            rl_log(RL_LOG_WARN, "upscale", "DLSS: the evaluation failed (result 0x%08x)", r);
+        d->first = true;
         return false;
     }
+    d->failures = 0;
     d->first = false;
     d->pending = true;
     return true;

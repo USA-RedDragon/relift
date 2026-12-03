@@ -5,6 +5,7 @@
  */
 #include "runner.h"
 
+#include "../dlss.h"
 #include "../hwprofile_int.h"
 
 #include <relift/hwprofile.h>
@@ -236,6 +237,21 @@ TEST(hwprofile_apply_sets_defaults_and_keeps_the_file)
     unsetenv("RELIFT_PROFILE_FILE");
     unlink(file);
     rmdir(dir);
+}
+
+TEST(hwprofile_dlss_model_and_quality_values)
+{
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_AUTO, 24576), 11u);
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_AUTO, 6144), 5u);
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_AUTO, 0), 11u);
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_F, 24576), 6u);
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_DEFAULT, 24576), 0u);
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_M, 24576), 13u);
+    CHECK_EQ(rl_dlss_quality_value(3840, 3840), 5u);
+    CHECK_EQ(rl_dlss_quality_value(2560, 3840), 2u);
+    CHECK_EQ(rl_dlss_quality_value(2227, 3840), 1u);
+    CHECK_EQ(rl_dlss_quality_value(1920, 3840), 0u);
+    CHECK_EQ(rl_dlss_quality_value(1280, 3840), 3u);
 }
 
 TEST(hwprofile_cpu_facts_are_read)
