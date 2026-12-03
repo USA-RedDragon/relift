@@ -185,7 +185,7 @@ struct Driver<'a> {
     image: Image<'a>,
     roots: BTreeMap<Loc, Origin>,
     origins: HashMap<Loc, Origin>,
-    arm_copies: HashMap<u16, bool>,
+    arm_copies: RefCell<HashMap<u16, bool>>,
     entries: HashSet<Loc>,
     runs: HashMap<Loc, FnRun>,
     run_count: HashMap<Loc, usize>,
@@ -243,7 +243,7 @@ impl<'a> Driver<'a> {
             image,
             roots: BTreeMap::new(),
             origins: HashMap::new(),
-            arm_copies: HashMap::new(),
+            arm_copies: RefCell::new(HashMap::new()),
             entries: HashSet::new(),
             runs: HashMap::new(),
             run_count: HashMap::new(),
@@ -500,7 +500,11 @@ impl<'a> Driver<'a> {
                 self.rejected.insert(l);
                 continue;
             }
-            if c.scanned && c.thumb && l.copy.is_some_and(|k| self.arm_copy(k)) {
+            if c.scanned
+                && c.thumb
+                && l.copy
+                    .is_some_and(|k| self.arm_copy(k) || self.arm_around(l))
+            {
                 self.rejected.insert(l);
                 continue;
             }
@@ -614,12 +618,39 @@ impl<'a> Driver<'a> {
             .collect()
     }
 
+    /// Whether at least four of the five words around `l` in its copy
+    /// lift as ARM instructions that run whatever the flags are: ARM code in a copy
+    /// that also holds Thumb code, where a halfword a ROM word names is
+    /// not the start of Thumb code.
+    fn arm_around(&self, l: Loc) -> bool {
+        let w = l.addr & !3;
+        let n = (0..5u32)
+            .filter(|i| {
+                w.checked_add(4 * i)
+                    .and_then(|a| a.checked_sub(8))
+                    .is_some_and(|addr| {
+                        self.always_runs(Loc {
+                            addr,
+                            thumb: false,
+                            ..l
+                        })
+                    })
+            })
+            .count();
+        n >= 4
+    }
+
     /// The functions the roots reach through edges: those a report lists.
     fn reached(&self) -> BTreeSet<Loc> {
+        self.reached_skipping(self.roots.keys().copied().collect(), &HashSet::new())
+    }
+
+    /// The functions `work` reaches through edges, never entering those in
+    /// `skip`.
+    fn reached_skipping(&self, mut work: Vec<Loc>, skip: &HashSet<Loc>) -> BTreeSet<Loc> {
         let mut seen: BTreeSet<Loc> = BTreeSet::new();
-        let mut work: Vec<Loc> = self.roots.keys().copied().collect();
         while let Some(l) = work.pop() {
-            if !seen.insert(l) {
+            if skip.contains(&l) || !seen.insert(l) {
                 continue;
             }
             if let Some(r) = self.runs.get(&l) {
@@ -686,8 +717,8 @@ impl<'a> Driver<'a> {
     /// Whether most words of copy `c` lift as ARM instructions that run
     /// whatever the flags are: ARM code, where a halfword a ROM word names
     /// is not the start of Thumb code. In Thumb code few words are.
-    fn arm_copy(&mut self, c: u16) -> bool {
-        if let Some(&v) = self.arm_copies.get(&c) {
+    fn arm_copy(&self, c: u16) -> bool {
+        if let Some(&v) = self.arm_copies.borrow().get(&c) {
             return v;
         }
         let Some(copy) = self.image.copies.get(usize::from(c)) else {
@@ -704,7 +735,7 @@ impl<'a> Driver<'a> {
             })
             .count();
         let v = words >= 4 && 4 * arm >= 3 * words as usize;
-        self.arm_copies.insert(c, v);
+        self.arm_copies.borrow_mut().insert(c, v);
         v
     }
 
@@ -1267,8 +1298,78 @@ impl<'a> Driver<'a> {
         }
     }
 
+    /// The functions a report lists: those the roots reach, less the ones
+    /// that read instructions across the bounds of instructions of code
+    /// that is more certain, in the same copy: where the two disagree on
+    /// what is code, the less certain one is wrong, and so are the
+    /// functions only it calls. From most certain: code the entries, hints
+    /// and interrupt handlers reach; code a call or jump of any discovered
+    /// function reaches; a function only a guess (a word that names an
+    /// address, code in RAM that may be rewritten) made.
+    fn listed(&self) -> BTreeSet<Loc> {
+        let guess = |l: &Loc| {
+            matches!(
+                self.roots.get(l),
+                Some(Origin::AddressTaken | Origin::Rewritten)
+            )
+        };
+        let mut wrong: HashSet<Loc> = HashSet::new();
+        for _ in 0..8 {
+            let all: Vec<Loc> = self.roots.keys().copied().collect();
+            let reach = self.reached_skipping(all, &wrong);
+            let solid = self.reached_skipping(
+                self.roots.keys().filter(|l| !guess(l)).copied().collect(),
+                &wrong,
+            );
+            let mut fed: HashSet<Loc> = HashSet::new();
+            for l in &reach {
+                if let Some(r) = self.runs.get(l) {
+                    fed.extend(r.edges.iter().map(|e| e.target).filter(|t| t != l));
+                }
+            }
+            let bytes = |keep: &dyn Fn(&Loc) -> bool| {
+                let mut m: HashMap<(Option<u16>, u32), (bool, u32)> = HashMap::new();
+                for l in reach.iter().filter(|l| keep(l)) {
+                    for (b, n) in self.runs.get(l).iter().flat_map(|r| r.body.iter()) {
+                        for i in 0..u32::from(*n) {
+                            m.insert((b.copy, b.addr.wrapping_add(i)), (b.thumb, b.addr));
+                        }
+                    }
+                }
+                m
+            };
+            let strong = bytes(&|l| solid.contains(l));
+            let medium = bytes(&|l| !solid.contains(l) && (!guess(l) || fed.contains(l)));
+            let crosses = |l: &Loc, m: &HashMap<(Option<u16>, u32), (bool, u32)>| {
+                self.runs.get(l).is_some_and(|r| {
+                    r.body.iter().any(|(b, n)| {
+                        (0..u32::from(*n)).any(|i| {
+                            m.get(&(b.copy, b.addr.wrapping_add(i)))
+                                .is_some_and(|&o| o != (b.thumb, b.addr))
+                        })
+                    })
+                })
+            };
+            let fresh: Vec<Loc> = reach
+                .iter()
+                .filter(|l| !solid.contains(l))
+                .filter(|l| {
+                    l.thumb && l.copy.is_some_and(|c| self.arm_copy(c))
+                        || crosses(l, &strong)
+                        || guess(l) && !fed.contains(l) && crosses(l, &medium)
+                })
+                .copied()
+                .collect();
+            if fresh.is_empty() {
+                break;
+            }
+            wrong.extend(fresh);
+        }
+        self.reached_skipping(self.roots.keys().copied().collect(), &wrong)
+    }
+
     fn report(&self) -> Report {
-        let seen = self.reached();
+        let seen = self.listed();
         let mut rep = Report {
             copies: self.image.copies.clone(),
             limits: self.limits.clone(),
@@ -1277,25 +1378,8 @@ impl<'a> Driver<'a> {
         let mut irq: BTreeSet<Loc> = BTreeSet::new();
         let mut unresolved = BTreeSet::new();
         let mut swis = BTreeSet::new();
-        let arm_words: HashSet<(u16, u32)> = seen
-            .iter()
-            .filter_map(|l| self.runs.get(l))
-            .flat_map(|r| r.body.keys())
-            .filter(|b| !b.thumb)
-            .filter_map(|b| Some((b.copy?, b.addr & !3)))
-            .collect();
         for l in &seen {
             let Some(r) = self.runs.get(l) else { continue };
-            if self.roots.get(l) == Some(&Origin::AddressTaken)
-                && l.thumb
-                && l.copy.is_some()
-                && r.body.keys().all(|b| {
-                    b.copy
-                        .is_some_and(|c| arm_words.contains(&(c, b.addr & !3)))
-                })
-            {
-                continue;
-            }
             let mut edges = r.edges.clone();
             edges.sort_unstable();
             edges.dedup();
