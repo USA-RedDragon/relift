@@ -454,6 +454,46 @@ impl Target {
         vec![flag(self.arch, &self.parsed.compiler, cc.len() > 1)]
     }
 
+    /// The compile flags of a host build with compiler `cc`: [`Target::flags`]
+    /// plus what keeps `cc` from crashing on this CPU, and the line the build
+    /// prints when it adds any. On x86-64 it compiles [`WIDE_VECTOR_PROBE`]
+    /// with the CPU flags; when that crashes and compiles with
+    /// [`NARROW_VECTORS`], the build takes that flag. The answer is kept in
+    /// `cache/cpu-probe`, one file per compiler identity and flags.
+    ///
+    /// # Errors
+    ///
+    /// The cache folder cannot be written.
+    pub fn build_flags(
+        &self,
+        cc: &[String],
+        cache: &Path,
+    ) -> Result<(Vec<String>, Option<String>), BoxError> {
+        let mut flags = self.flags(cc);
+        if self.arch != Arch::X86_64 {
+            return Ok((flags, None));
+        }
+        let probe_flags: Vec<String> = flags
+            .iter()
+            .cloned()
+            .chain(["-mcx16".to_string()])
+            .chain((cc.len() > 1).then(|| "-fno-sanitize=undefined".to_string()))
+            .collect();
+        let Some((found, version)) = wide_vector_probe(cc, &probe_flags, &cache.join("cpu-probe"))?
+        else {
+            return Ok((flags, None));
+        };
+        if found != Probe::NeedsNarrow {
+            return Ok((flags, None));
+        }
+        flags.push(NARROW_VECTORS.into());
+        let note = format!(
+            "cpu: the C compiler ({version}) fails on 512-bit vector code for {}, so this build keeps vectors at 256 bits ({NARROW_VECTORS}); a compiler with the fix needs no change",
+            self.cpu
+        );
+        Ok((flags, Some(note)))
+    }
+
     /// Whether the code may use `feature`.
     #[must_use]
     pub fn has(&self, feature: &str) -> bool {
@@ -471,6 +511,124 @@ impl Target {
             unchecked: self.unchecked.clone(),
         }
     }
+}
+
+/// C that LLVM 23.1.1's x86 code generator crashes on when it prefers 512-bit
+/// vectors, as it does for Zen 4 and Zen 5 (llvm-project issue 228264, fixed
+/// in 23.1.5): two pairs of 128-bit lanes cut to 64 bits and joined into one
+/// 256-bit vector. Lifted code of AArch64 vector registers makes this shape.
+/// `optnone` keeps the optimizer from reshaping it before code generation.
+pub const WIDE_VECTOR_PROBE: &str = "\
+typedef unsigned __int128 relift_w2 __attribute__((ext_vector_type(2)));
+typedef unsigned long long relift_n2 __attribute__((ext_vector_type(2)));
+typedef unsigned long long relift_n4 __attribute__((ext_vector_type(4)));
+__attribute__((optnone, noinline)) void relift_probe(const relift_w2 *a, const relift_w2 *b, relift_n4 *r) {
+    *r = __builtin_shufflevector(__builtin_convertvector(*a, relift_n2), __builtin_convertvector(*b, relift_n2), 0, 1, 2, 3);
+}
+";
+
+/// The flag that keeps the compiler's vector code at 256 bits.
+pub const NARROW_VECTORS: &str = "-mprefer-vector-width=256";
+
+/// What [`WIDE_VECTOR_PROBE`] found for one compiler and its flags.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Probe {
+    /// It compiles.
+    Fine,
+    /// It fails, and compiles with [`NARROW_VECTORS`].
+    NeedsNarrow,
+    /// It fails with [`NARROW_VECTORS`] too, so the probe says nothing.
+    Unknown,
+}
+
+impl Probe {
+    fn word(self) -> &'static str {
+        match self {
+            Probe::Fine => "fine",
+            Probe::NeedsNarrow => "narrow",
+            Probe::Unknown => "unknown",
+        }
+    }
+
+    fn from_word(w: &str) -> Option<Probe> {
+        [Probe::Fine, Probe::NeedsNarrow, Probe::Unknown]
+            .into_iter()
+            .find(|p| p.word() == w.trim())
+    }
+}
+
+/// Runs [`WIDE_VECTOR_PROBE`] with compiler `cc` and `flags`, or reads its
+/// earlier answer from `dir`; also gives the compiler's version line. `None`
+/// when the compiler does not say its version. A [`Probe::Unknown`] answer
+/// is not kept, so the next build asks again.
+///
+/// # Errors
+///
+/// `dir` cannot be written.
+pub fn wide_vector_probe(
+    cc: &[String],
+    flags: &[String],
+    dir: &Path,
+) -> Result<Option<(Probe, String)>, BoxError> {
+    use sha2::{Digest, Sha256};
+    let Ok((version, _)) = run(cc, &["--version".to_string()]) else {
+        return Ok(None);
+    };
+    let line = version
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let mut h = Sha256::new();
+    for part in [cc, flags].into_iter().flatten() {
+        h.update(part.as_bytes());
+        h.update([0]);
+    }
+    h.update(version.as_bytes());
+    h.update(WIDE_VECTOR_PROBE.as_bytes());
+    let key: String = h.finalize()[..12]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let file = dir.join(&key);
+    if let Some(p) = std::fs::read_to_string(&file)
+        .ok()
+        .and_then(|s| Probe::from_word(&s))
+    {
+        return Ok(Some((p, line)));
+    }
+    std::fs::create_dir_all(dir)?;
+    let src = dir.join(format!("{key}-{}.c", std::process::id()));
+    let obj = src.with_extension("o");
+    relift_cache::write_if_changed(&src, WIDE_VECTOR_PROBE.as_bytes())?;
+    let compiles = |extra: Option<&str>| {
+        let args: Vec<String> = flags
+            .iter()
+            .cloned()
+            .chain(extra.map(String::from))
+            .chain(["-std=c11", "-O2", "-c"].map(String::from))
+            .chain([
+                src.display().to_string(),
+                "-o".into(),
+                obj.display().to_string(),
+            ])
+            .collect();
+        run(cc, &args).is_ok()
+    };
+    let found = if compiles(None) {
+        Probe::Fine
+    } else if compiles(Some(NARROW_VECTORS)) {
+        Probe::NeedsNarrow
+    } else {
+        Probe::Unknown
+    };
+    let _ = std::fs::remove_file(&src);
+    let _ = std::fs::remove_file(&obj);
+    if found != Probe::Unknown {
+        relift_cache::write_if_changed(&file, format!("{}\n", found.word()).as_bytes())?;
+    }
+    Ok(Some((found, line)))
 }
 
 fn run(cc: &[String], args: &[String]) -> Result<(String, String), BoxError> {
@@ -795,6 +953,153 @@ mod tests {
             let any = resolve(parse("any-pc", arch).unwrap(), arch, &clang).unwrap();
             assert_eq!(any.features, ["cx16"]);
         }
+    }
+
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("relift-cpu-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn zen4() -> Target {
+        Target {
+            arch: Arch::X86_64,
+            parsed: parse("znver4", Arch::X86_64).unwrap(),
+            cpu: "znver4".into(),
+            features: Vec::new(),
+            unchecked: Vec::new(),
+        }
+    }
+
+    #[cfg(unix)]
+    fn fake_compiler(dir: &Path, body: &str) -> Vec<String> {
+        use std::os::unix::fs::PermissionsExt;
+        let cc = dir.join("cc");
+        let log = dir.join("calls");
+        relift_cache::write_if_changed(
+            &cc,
+            format!(
+                "#!/bin/sh\necho \"$*\" >> '{}'\ncase \" $* \" in *\" --version \"*) echo 'fake cc 23.1.1'; exit 0;; esac\n{body}\n",
+                log.display()
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        std::fs::set_permissions(&cc, std::fs::Permissions::from_mode(0o755)).unwrap();
+        vec![cc.display().to_string()]
+    }
+
+    #[cfg(unix)]
+    fn probe_runs(dir: &Path) -> usize {
+        std::fs::read_to_string(dir.join("calls"))
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.contains(" -c "))
+            .count()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_compiler_that_crashes_on_wide_vectors_gets_256_bit_vectors_once_per_identity() {
+        let dir = scratch("probe-crash");
+        let cc = fake_compiler(
+            &dir,
+            "case \" $* \" in *\" -mprefer-vector-width=256 \"*) exit 0;; esac\nkill -SEGV $$",
+        );
+        let cache = dir.join("cache");
+        let (flags, note) = zen4().build_flags(&cc, &cache).unwrap();
+        assert_eq!(flags, ["-march=znver4", NARROW_VECTORS]);
+        let note = note.expect("the build says why");
+        assert!(
+            note.contains("fake cc 23.1.1")
+                && note.contains("znver4")
+                && note.contains(NARROW_VECTORS),
+            "{note}"
+        );
+        assert_eq!(
+            probe_runs(&dir),
+            2,
+            "the probe, then the probe with 256-bit vectors"
+        );
+        let calls = std::fs::read_to_string(dir.join("calls")).unwrap();
+        assert!(calls.contains("-march=znver4 -mcx16"), "{calls}");
+        let again = zen4().build_flags(&cc, &cache).unwrap();
+        assert_eq!(again.0, flags);
+        assert_eq!(
+            probe_runs(&dir),
+            2,
+            "the second build reads the kept answer"
+        );
+        let other = Target {
+            parsed: parse("x86-64-v4", Arch::X86_64).unwrap(),
+            cpu: "x86-64-v4".into(),
+            ..zen4()
+        };
+        other.build_flags(&cc, &cache).unwrap();
+        assert_eq!(probe_runs(&dir), 4, "other flags probe again");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_compiler_that_compiles_the_probe_or_fails_both_ways_keeps_the_flags() {
+        let dir = scratch("probe-fine");
+        let cc = fake_compiler(&dir, "exit 0");
+        let (flags, note) = zen4().build_flags(&cc, &dir.join("cache")).unwrap();
+        assert_eq!(
+            (flags.as_slice(), note),
+            (["-march=znver4".to_string()].as_slice(), None)
+        );
+        let dir = scratch("probe-broken");
+        let cc = fake_compiler(&dir, "exit 1");
+        let (flags, note) = zen4().build_flags(&cc, &dir.join("cache")).unwrap();
+        assert_eq!(
+            (flags.as_slice(), note),
+            (["-march=znver4".to_string()].as_slice(), None)
+        );
+        zen4().build_flags(&cc, &dir.join("cache")).unwrap();
+        assert_eq!(
+            probe_runs(&dir),
+            4,
+            "an answer that says nothing is not kept"
+        );
+        let arm = Target {
+            arch: Arch::Aarch64,
+            ..zen4()
+        };
+        let before = probe_runs(&dir);
+        arm.build_flags(&cc, &dir.join("cache")).unwrap();
+        assert_eq!(probe_runs(&dir), before, "arm64 builds do not probe");
+    }
+
+    #[test]
+    fn the_flags_for_zen_4_compile_the_probe_with_this_computers_clang() {
+        let Some(clang) = relift_build::find_tool("clang") else {
+            eprintln!("skipped: needs clang");
+            return;
+        };
+        if Arch::host() != Some(Arch::X86_64) {
+            eprintln!("skipped: needs an x86-64 host");
+            return;
+        }
+        let dir = scratch("probe-clang");
+        let cc = vec![clang.display().to_string()];
+        let (flags, _) = zen4().build_flags(&cc, &dir.join("cache")).unwrap();
+        let src = dir.join("probe.c");
+        relift_cache::write_if_changed(&src, WIDE_VECTOR_PROBE.as_bytes()).unwrap();
+        let out = relift_proc::command(&cc[0])
+            .args(&flags)
+            .args(["-mcx16", "-std=c11", "-O2", "-c"])
+            .arg(&src)
+            .arg("-o")
+            .arg(dir.join("probe.o"))
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{flags:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 
     #[test]

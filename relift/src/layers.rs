@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use relift_build::{Compile, Plan};
-use relift_progress::{Line, noun};
+use relift_progress::{Line, Paint, noun};
 
 use crate::cross;
 use crate::import::{BoxError, cache_root};
@@ -175,7 +175,13 @@ pub(crate) fn compile_layers(
     let cx16 = layers.cx16 && cross.is_none() && cfg!(target_arch = "x86_64");
     let pic = cross.filter(|c| c.pic()).map(|_| "-fPIC".to_string());
     let cpu_flags: Vec<String> = match cross {
-        None => crate::cpu::host(settings)?.flags(&cc),
+        None => {
+            let (flags, note) = crate::cpu::host(settings)?.build_flags(&cc, &croot)?;
+            if let Some(n) = note {
+                ui.note(&Line::new().paint(Paint::Yellow, "warning").text(n));
+            }
+            flags
+        }
         Some(_) => Vec::new(),
     };
     let base: Vec<String> = ["-std=c11", "-O2", "-ffp-contract=off"]
