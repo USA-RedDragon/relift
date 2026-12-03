@@ -912,7 +912,7 @@ TEST(nvn_texset_a_handle_set_taken_from_the_memo_takes_an_alias_drawn_since)
     CHECK(nvn_vk_flush(&r));
 }
 
-TEST(nvn_texset_the_fine_memo_keeps_a_set_across_other_ids_changes_and_drops_it_on_its_own)
+TEST(nvn_texset_the_handle_set_memo_keeps_a_set_across_other_ids_changes_and_drops_it_on_its_own)
 {
     nvn_probes probes;
     if (!nvn_vk_probes(&probes))
@@ -931,7 +931,6 @@ TEST(nvn_texset_the_fine_memo_keeps_a_set_across_other_ids_changes_and_drops_it_
     r.c = &c;
     r.mem = mem;
     r.st = &st;
-    nvn_texset_fine_force(1);
     const uint64_t pool = 0x100, texa = 0x200, texb = 0x300, texc = 0x400, texd = 0x500;
     CHECK(nvn_pool_make(pool, 0, 0x10000, 0x2a1));
     nvn_tex_desc da = { .target = 1, .format = 37, .width = 4, .height = 4, .depth = 1, .levels = 1, .pool = pool,
@@ -1002,7 +1001,6 @@ TEST(nvn_texset_the_fine_memo_keeps_a_set_across_other_ids_changes_and_drops_it_
     CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 2, hs, k2, d2, s2), RL_OK);
     CHECK_EQ(nvn_texset_bind_set_hits, hits0 + 4);
     CHECK_EQ(va->written, ve->written);
-    nvn_texset_fine_force(-1);
     CHECK(nvn_vk_flush(&r));
 }
 
