@@ -44,10 +44,10 @@ static void translate(float x, float y, float z, float m[16])
 }
 
 /**
- * @brief The depth samples of a camera at (cx, cy, 0) looking down -z at a tilted wall z = -6 - 0.3 x: depth image
+ * @brief The depth samples of a camera at (cx, cy, 0) looking down -z at a tilted wall z = -6 - k x: depth image
  * values (0 to 1) of the projection p; also its view-projection into vp.
  */
-static void wall(const float p[16], float cx, float cy, float *depth, float vp[16])
+static void slope(const float p[16], float cx, float cy, double k, float *depth, float vp[16])
 {
     float v[16];
     translate(-cx, -cy, 0, v);
@@ -57,8 +57,7 @@ static void wall(const float p[16], float cx, float cy, float *depth, float vp[1
         for (uint32_t x = 0; x < RL_CAMFIND_W; x++) {
             double nx = 2 * (x + 0.5) / RL_CAMFIND_W - 1, ny = 1 - 2 * (y + 0.5) / RL_CAMFIND_H;
             double dx = nx * tx, dy = ny * ty, dz = -1;
-            /* cx + t dx = wx, wz = t dz; wz = -6 - 0.3 wx */
-            double t = (-6 - 0.3 * cx) / (dz + 0.3 * dx);
+            double t = (-6 - k * cx) / (dz + k * dx);
             double wx = cx + t * dx, wy = cy + t * dy, wz = t * dz;
             double c[4];
             for (int r = 0; r < 4; r++)
@@ -66,6 +65,9 @@ static void wall(const float p[16], float cx, float cy, float *depth, float vp[1
             depth[y * RL_CAMFIND_W + x] = (float)((c[2] / c[3] + 1) / 2);
         }
 }
+
+/** @brief slope() at the gentle tilt most checks use. */
+static void wall(const float p[16], float cx, float cy, float *depth, float vp[16]) { slope(p, cx, cy, 0.3, depth, vp); }
 
 TEST(camfind_tells_a_perspective_from_affine_and_bad_blocks)
 {
@@ -94,7 +96,7 @@ TEST(camfind_reprojection_picks_the_view_projection)
     wall(p, 0.0f, 0.0f, d0, vp0);
     wall(p, 0.4f, 0.1f, d1, vp1);
     const uint32_t f = RL_CAMFIND_Y_UP | RL_CAMFIND_DEPTH_MINUS_ONE;
-    const float tol = 2e-4f;
+    const float tol = 2e-5f;
     double right = rl_camfind_score(vp1, vp0, f, d1, d0, tol);
     double still = rl_camfind_score(NULL, NULL, f, d1, d0, tol);
     /* A model's own transform: the view-projection times a model that moved with the camera (a held object). */
@@ -116,4 +118,21 @@ TEST(camfind_reprojection_picks_the_view_projection)
     /* A camera that did not move: every candidate scores the same as a still camera. */
     double same = rl_camfind_score(vp0, vp0, f, d0, d0, tol);
     CHECK(same > 0.99 && rl_camfind_score(NULL, NULL, f, d0, d0, tol) > 0.99);
+}
+
+TEST(camfind_holds_a_small_move_over_a_steep_surface)
+{
+    /* A camera moving a fraction of a sample over a surface whose depth changes fast across the samples (a floor seen
+     * at a low angle): a point that lands between samples matches their depths read bilinearly, though it equals neither. */
+    static float d0[RL_CAMFIND_W * RL_CAMFIND_H], d1[RL_CAMFIND_W * RL_CAMFIND_H];
+    float p[16], vp0[16], vp1[16];
+    perspective(1.0f, 16.0f / 9, 0.1f, 100, p);
+    slope(p, 0.0f, 0.0f, 1.5, d0, vp0);
+    slope(p, 0.03f, 0.0f, 1.5, d1, vp1);
+    const uint32_t f = RL_CAMFIND_Y_UP | RL_CAMFIND_DEPTH_MINUS_ONE;
+    double right = rl_camfind_score(vp1, vp0, f, d1, d0, 2e-5f);
+    double still = rl_camfind_score(NULL, NULL, f, d1, d0, 2e-5f);
+    printf("    camfind steep surface, camera moved 0.03: view-projection %.3f, still camera %.3f\n", right, still);
+    CHECK(right > 0.95);
+    CHECK(1 - right <= 0.5 * (1 - still));
 }

@@ -26,7 +26,7 @@
 #define SAMPLES (RL_CAMFIND_W * RL_CAMFIND_H)
 #define MIN_DRAWS 8u
 #define MAX_CANDIDATES 48u
-#define TOL 2e-4f
+#define TOL 2e-5f
 
 /** @brief One frame's scene: its banks as at its first draw, which ones its draws shared, and its depth samples. */
 typedef struct record {
@@ -218,11 +218,16 @@ static void check(const record *a, const record *b)
     bool moved = false;
     for (uint32_t k = 0; k < NVN_UBO_SLOTS && n < MAX_CANDIDATES; k++)
         for (uint32_t off = 0; off + 64 <= a->len[k] && n < MAX_CANDIDATES; off += 16) {
+            /* Once a camera holds, only it is scored: the search runs again when it stops holding. */
+            if (M.found && (k != M.bank || off != M.off))
+                continue;
             const float *cur = mat_at(a, k, off), *prev = mat_at(b, k, off);
             if (!cur || !prev)
                 continue;
             for (uint32_t layout = 0; layout < 2; layout++) {
                 uint32_t lf = layout ? RL_CAMFIND_COLUMN_MAJOR : 0;
+                if (M.found && lf != (M.flags & RL_CAMFIND_COLUMN_MAJOR))
+                    continue;
                 if (!rl_camfind_perspective(cur, lf) || !rl_camfind_perspective(prev, lf))
                     continue;
                 n++;
@@ -231,6 +236,8 @@ static void check(const record *a, const record *b)
                 moved = true;
                 for (uint32_t conv = 0; conv < 4; conv++) {
                     uint32_t f = lf | conv;
+                    if (M.found && f != M.flags)
+                        continue;
                     double s = rl_camfind_score(cur, prev, f, a->depth, b->depth, TOL);
                     if (s > best) {
                         best = s;
