@@ -11,7 +11,9 @@
 # prepares it under a lock: units unused for CI_MAC_CACHE_DAYS days (default 4)
 # are pruned, and while the cache holds more than CI_MAC_CACHE_GB gigabytes in
 # all (default 8), the least recently used dirs that no job of this run has
-# prepared are removed. This dir is wiped if it alone is over that.
+# prepared are removed. This dir is wiped if it alone is over that. The job
+# then refuses to start when the home disk has under CI_MAC_MIN_FREE_GB
+# (default 20) GB free.
 set -euo pipefail
 
 job=${1:?usage: mac-run.sh JOB KIND COMMAND...}
@@ -71,6 +73,12 @@ if [ "$(cat "$cache/.run" 2>/dev/null)" != "$run" ]; then
 fi
 rmdir "$lock"
 trap - EXIT
+
+free_gb=$(df -Pk "$HOME" | awk 'NR==2 {print int($4 / 1048576)}')
+if [ "$free_gb" -lt "${CI_MAC_MIN_FREE_GB:-20}" ]; then
+  echo "$job: only $free_gb GB free on this Mac, under CI_MAC_MIN_FREE_GB=${CI_MAC_MIN_FREE_GB:-20}: not starting" >&2
+  exit 1
+fi
 
 work="$CI_MAC_WORK/$job"
 rm -rf "$work"
