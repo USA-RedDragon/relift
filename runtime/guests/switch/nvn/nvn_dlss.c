@@ -1587,7 +1587,7 @@ static struct {
     vimg *depth;
     uint32_t tw, th;
     bool prev_ok;
-    float prev_vp[16];
+    float prev_vp[16], prev_jitter[2];
     uint32_t prev_size[2];
     bool capturing;
     uint32_t ntex, nimg;
@@ -1791,13 +1791,27 @@ int nvn_scene_replace(replay *r, bool *done)
         j.ui.jitter[0] = sc.ndc[0] * 0.5f * (float)sc.tw;
         j.ui.jitter[1] = sc.ndc[1] * 0.5f * (float)sc.th;
         j.ui.camera_motion = true;
-        rl_jitter want;
-        if (!(sc.replaced % 600) && rl_jitter_now(&want))
-            rl_log(RL_LOG_INFO, "nvn",
-                   "scene jitter read back (%+.3f, %+.3f) px, sequence asks (%+.3f, %+.3f) px of %u phases",
-                   (double)j.ui.jitter[0], (double)j.ui.jitter[1], (double)want.pixels[0], (double)want.pixels[1],
-                   want.phases);
         bool same = sc.prev_ok && sc.prev_size[0] == sc.tw && sc.prev_size[1] == sc.th;
+        rl_jitter want;
+        if (sc.replaced % 600 < 4 && rl_jitter_now(&want)) {
+            float moved[2] = { 0.0f, 0.0f };
+            uint32_t c = 0;
+            for (uint32_t k = 1; k < 4; k++)
+                c = fabsf(cur[12 + k]) > fabsf(cur[12 + c]) ? k : c;
+            if (same && cur[12 + c] != 0.0f) {
+                moved[0] = (cur[c] - sc.prev_vp[c]) / cur[12 + c] * 0.5f * (float)sc.tw;
+                moved[1] = (cur[4 + c] - sc.prev_vp[4 + c]) / cur[12 + c] * 0.5f * (float)sc.th;
+                moved[1] = sc.d.clip_y_up ? -moved[1] : moved[1];
+            }
+            rl_log(RL_LOG_INFO, "nvn",
+                   "scene jitter read back (%+.3f, %+.3f) px, sequence asks (%+.3f, %+.3f) px of %u phases; since the "
+                   "frame before the jitter moved (%+.3f, %+.3f) px and the unjittered camera (%+.3f, %+.3f) px",
+                   (double)j.ui.jitter[0], (double)j.ui.jitter[1], (double)want.pixels[0], (double)want.pixels[1],
+                   want.phases, (double)(j.ui.jitter[0] - sc.prev_jitter[0]),
+                   (double)(j.ui.jitter[1] - sc.prev_jitter[1]), (double)moved[0], (double)moved[1]);
+        }
+        sc.prev_jitter[0] = j.ui.jitter[0];
+        sc.prev_jitter[1] = j.ui.jitter[1];
         if (!same || !rl_upscale_reprojection(cur, sc.prev_vp, j.ui.reproject))
             j.ui.reset = true;
         memcpy(sc.prev_vp, cur, sizeof cur);
