@@ -1345,6 +1345,8 @@ static bool menu_event(const SDL_Event *e)
         case SDLK_TAB: rl_menu_nav(shift ? RL_MENU_PREV : RL_MENU_NEXT); break;
         case SDLK_PAGEDOWN: rl_menu_nav(RL_MENU_NEXT); break;
         case SDLK_PAGEUP: rl_menu_nav(RL_MENU_PREV); break;
+        case SDLK_Q: rl_menu_nav(RL_MENU_PREV); break;
+        case SDLK_E: rl_menu_nav(RL_MENU_NEXT); break;
         default: break;
         }
         return true;

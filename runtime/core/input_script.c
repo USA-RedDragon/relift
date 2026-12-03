@@ -27,7 +27,8 @@
  * Steps on the port `menu` drive relift's own menu once when they start, as its keys do: `menu.open` (the pause
  * sheet), `menu.settings` (the settings screen), `menu.close`, `menu.up`, `menu.down`, `menu.left`, `menu.right`,
  * `menu.accept`, `menu.back`, `menu.next` and `menu.prev` (pages); `menu.shot` writes the menu's own picture as
- * menu-<frame>.png into the folder the setting debug.menu_shots names. So a headless run can check the menu.
+ * menu-<frame>.png into the folder the setting debug.menu_shots names, and the window as shown (the menu over the
+ * game) as window-<frame>.png where the window can be read back. So a headless run can check the menu.
  *
  * `@<path>` instead of steps follows a file: at each frame the steps
  * appended to it since the last frame are added, separated by commas or
@@ -491,6 +492,11 @@ static void menu_step(const char *control, uint64_t frame)
             rl_log(RL_LOG_WARN, "input", "input script: menu.shot at frame %llu: the menu is closed; no picture",
                    (unsigned long long)frame);
         } else {
+            /* the window as the player sees it (the menu over the game) where it can be read back, and the menu's
+               own pixels beside it */
+            snprintf(path, sizeof path, "%s/window-%06llu.png", dir, (unsigned long long)frame);
+            if (rl_menu_window_shot(path, 2000))
+                rl_log(RL_LOG_INFO, "input", "input script: menu.shot %s written", path);
             snprintf(path, sizeof path, "%s/menu-%06llu.png", dir, (unsigned long long)frame);
             bool ok = rl_png_write_rgb(path, w, h, px, (size_t)w * 4, false);
             rl_log(ok ? RL_LOG_INFO : RL_LOG_WARN, "input", "input script: menu.shot %s %s", path,
