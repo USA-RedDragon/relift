@@ -39,7 +39,12 @@ RL_RUNTIME_API int rl_prompts_install(const char *dir);
  * rewrites the changed places of the installed files in place (their sizes
  * never change, so a file system built over the folder stays valid). Cheap
  * when nothing changed; a guest calls it once a frame. Returns true when
- * anything was written.
+ * anything was written. A frame where neither the family nor a binding
+ * changed writes nothing. The write is in place, never a new file renamed
+ * over the old one: the guest's file system keeps each layer file open, so a
+ * renamed file would never be seen. A game that reads the file while it is
+ * written sees a mix of the two drawings for that read; the next change
+ * writes it whole again.
  */
 RL_RUNTIME_API bool rl_prompts_update(void);
 

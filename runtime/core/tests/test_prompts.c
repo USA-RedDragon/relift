@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -135,6 +136,16 @@ TEST(the_bound_inputs_variant_is_written_and_follows_rebinding)
     CHECK(rl_prompts_update());
     CHECK_EQ(read_byte(served, 2), 'n');
     CHECK(!rl_prompts_update());
+    /* Unchanged frames never touch the served file: its time is set back, and 100 updates keep it. */
+    struct timespec old[2] = { { 1000000000, 0 }, { 1000000000, 0 } };
+    CHECK(utimensat(AT_FDCWD, served, old, 0) == 0);
+    struct stat before, after;
+    CHECK(stat(served, &before) == 0);
+    for (int i = 0; i < 100; i++)
+        CHECK(!rl_prompts_update());
+    CHECK(stat(served, &after) == 0);
+    CHECK_EQ(after.st_mtim.tv_sec, 1000000000);
+    CHECK_EQ(after.st_ino, before.st_ino);
 
     CHECK(rl_ports_bind("p1", "a", "gamepad:guide"));
     CHECK(rl_prompts_update());
