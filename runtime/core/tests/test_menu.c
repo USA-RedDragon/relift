@@ -224,6 +224,36 @@ TEST(menu_an_action_row_presses_its_setting)
     cleanup();
 }
 
+TEST(menu_an_action_row_can_open_the_controls_page_with_its_bindings)
+{
+    fresh(false, "opencontrols");
+    static const rl_setting_def act = { .key = "controls_page", .type = RL_SETTING_ACTION, .label = "Controls",
+                                        .apply = RL_APPLY_LIVE, .def_str = "Controls", .page = "Input" };
+    CHECK_EQ(rl_settings_declare(&act, 1), 1);
+    const char *names[16];
+    int np = rl_menu_pages(names, 16);
+    for (int i = 0; i < np; i++)
+        CHECK(strcmp(names[i], "Controls") != 0);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    for (int p = 0; p < 16 && strcmp(g_title, "Input"); p++) {
+        look();
+        if (strcmp(g_title, "Input"))
+            rl_menu_nav(RL_MENU_NEXT);
+    }
+    int at = find("Controls");
+    CHECK(at >= 0);
+    for (int i = 0; i < 20 && rl_menu_test_focus() != at; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    look();
+    CHECK(!strcmp(g_title, "Controls"));
+    CHECK(find("A") >= 0 && find("B") >= 0);
+    rl_menu_nav(RL_MENU_BACK);
+    look();
+    CHECK(!strcmp(g_title, "Input"));
+    cleanup();
+}
+
 TEST(menu_keyboard_and_controller_navigation_reach_every_page_and_choice)
 {
     fresh(true, "nav");

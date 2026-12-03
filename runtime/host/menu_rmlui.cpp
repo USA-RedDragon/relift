@@ -723,6 +723,8 @@ struct State {
     std::vector<Hint> hints, compact_hints;
     std::string compact_tabs;
     std::vector<Button> buttons, enter_labels;
+    /** @brief Rows drawn as a page link (`opener <key>`): an empty well with a right arrow. */
+    std::vector<std::string> openers;
     std::vector<std::string> filter_pages;
     std::vector<Button> formats;
     std::vector<Cards> cards;
@@ -834,7 +836,9 @@ std::string rest(const std::string &l, int n)
  * page each shows; with none, every page), `tab_keys <before> <after>`, `hint <words> = <key> [key] [if value|action]`
  * (the footer; {title} in the words is the focused row's), `version <text>`, `button <setting key> <words>` (a setting
  * drawn as a button that opens its choices), `spin <action key> <choice key>` (an action row drawn as a spinner of the
- * choice setting), `spin_choices` (Left and Right step a choice row's value, and turn a switch off and on), and
+ * choice setting), `opener <setting key>` (an action row that opens a page, drawn as .row.page with an empty
+ * .spin.opener well and its right arrow), `spin_choices` (Left and Right step a choice row's value, and turn a switch
+ * off and on), and
  * `enter_label <setting key> <words>` (what Enter does on that row, for a hint's {enter}), `filters <page>` (the page
  * shows one of its sections at a time, from tabs of them over its rows: #filters), `format <key prefix>[=<value>]
  * <words>` (how a number row's value reads: the first that matches the key and, when given, the value; {value} in the
@@ -876,6 +880,8 @@ void configure(State &s)
             s.version = rest(l, 1);
         else if (w[0] == "button" && w.size() >= 3)
             s.buttons.push_back({ w[1], rest(l, 2) });
+        else if (w[0] == "opener" && w.size() >= 2)
+            s.openers.push_back(w[1]);
         else if (w[0] == "spin" && w.size() >= 3)
             s.spinners.push_back({ w[1], w[2] });
         else if (w[0] == "spin_choices")
@@ -1012,6 +1018,15 @@ const char *kind_class(int kind)
 
 const rl_setting_def *p_spins(const rl_menu_model *m, const rl_menu_row *r);
 
+/** @brief Whether the theme draws row r as a page link (`opener`). */
+bool opener_of(const rl_menu_row &r)
+{
+    for (const std::string &k : S().openers)
+        if (r.d && k == r.d->key)
+            return true;
+    return false;
+}
+
 const Button *button_of(const rl_menu_row &r)
 {
     for (const Button &b : S().buttons)
@@ -1108,12 +1123,15 @@ std::string row_markup(const rl_menu_model *m, const rl_menu_row &r, int i, bool
                        : std::atof(r.value) > 0       ? " positive"
                        : std::atof(r.value) < 0       ? " negative"
                                                       : "";
-    o += std::string("<div class=\"row ") + (b ? "action" : kind_class(r.kind)) + (focus ? " focus" : "") +
+    bool opener = opener_of(r);
+    o += std::string("<div class=\"row ") + (opener ? "page" : b ? "action" : kind_class(r.kind)) + (focus ? " focus" : "") +
          (r.on ? " on" : "") + sign + (keyclass.empty() ? "" : " key-" + keyclass) + "\" id=\"row-" +
          std::to_string(i) + "\">";
     o += "<span class=\"title\">" + esc(r.title) + "</span>";
     const rl_setting_def *sp = r.d && r.d->type == RL_SETTING_ACTION ? p_spins(m, &r) : nullptr;
-    if (b) {
+    if (opener) {
+        o += std::string("<div class=\"spin opener\"><div class=\"arrow right\"></div>") + RING + "</div>";
+    } else if (b) {
         o += "<div class=\"button\">" + esc(b->label.c_str()) + RING + "</div>";
     } else if (sp) {
         char v[128];
