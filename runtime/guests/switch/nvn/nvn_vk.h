@@ -215,6 +215,8 @@ typedef struct vimg {
     VkImageView rate_view;
     /** @brief The texture set keeps it for a registered texture's id (nvn_texset_sync_registered). */
     bool synced;
+    /** @brief The present it was made in, and the present of its last use (a read through sync_alias or a bind as a target). */
+    uint64_t made_present, used_present;
     /** @brief For a multisample image: what its sample moves keep (nvn_msaa.c), made at its first move. */
     struct nvn_msaa_img *msaa;
     /** @brief For a depth image: the color twin its GPU moves go through (nvn_untile.c), made at its first move. */
