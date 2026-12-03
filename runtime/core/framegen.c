@@ -582,13 +582,16 @@ static void drop_views(void)
         }
 }
 
-bool rl_fg_make(uint64_t device, uint64_t cmd, uint64_t number, const rl_fg_frame *prev, const rl_fg_frame *cur,
-                uint32_t made, uint64_t out[RL_FG_MADE_MAX])
+bool rl_fg_make(const rl_post_device *dev, uint64_t cmd, uint64_t number, const rl_fg_frame *prev,
+                const rl_fg_frame *cur, uint32_t made, uint64_t out[RL_FG_MADE_MAX])
 {
-    if (!cmd || !prev || !cur || !made || made > RL_FG_MADE_MAX || !number)
+    if (!dev || !cmd || !prev || !cur || !made || made > RL_FG_MADE_MAX || !number)
         return false;
+    uint64_t device = dev->device;
     pthread_mutex_lock(&g_mu);
     bool ok = false, flow = number == RL_FG_FLOW;
+    if (flow && !G.started)
+        (void)start(dev);
     field *f = flow ? &G.flow : &G.ring[number % RING];
     if (flow && G.started && G.dev.device == device) {
         uint32_t fw = (cur->width + 31) / 32, fh = (cur->height + 31) / 32;

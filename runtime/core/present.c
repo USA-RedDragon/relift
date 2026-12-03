@@ -982,8 +982,14 @@ static void made_source(rl_present *p, rlvk_handle *img)
         p->fg_make_due = false;
         const image *a = &p->slots[p->prev_slot].im, *b = &p->slots[p->cur_slot].im;
         rl_fg_frame fp = { (uint64_t)a->image, a->format, a->w, a->h }, fc = { (uint64_t)b->image, b->format, b->w, b->h };
-        p->fg_make_failed = !rl_fg_make((uint64_t)d->device, (uint64_t)p->cmd, p->fg_field, &fp, &fc, p->fg_made_n,
-                                        p->fg_made);
+        rl_post_device dev = { .instance = (uint64_t)d->instance,
+                               .physical_device = (uint64_t)d->phys,
+                               .device = (uint64_t)d->device,
+                               .queue = (uint64_t)d->queue,
+                               .queue_family = d->family };
+        void *gdpa = d->gipa(d->instance, "vkGetDeviceProcAddr");
+        memcpy(&dev.get_device_proc_addr, &gdpa, sizeof gdpa);
+        p->fg_make_failed = !rl_fg_make(&dev, (uint64_t)p->cmd, p->fg_field, &fp, &fc, p->fg_made_n, p->fg_made);
     }
     if (p->fg_show < 0 || p->fg_make_failed)
         return;

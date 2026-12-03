@@ -81,8 +81,8 @@ typedef struct rl_fg_frame {
  * format and size, in TRANSFER_SRC_OPTIMAL; prev and cur end where they started. False when nothing was recorded (the
  * field is gone or for a camera cut, another device, sizes that do not match, no memory): show the game's frame alone.
  */
-bool rl_fg_make(uint64_t device, uint64_t cmd, uint64_t field, const rl_fg_frame *prev, const rl_fg_frame *cur,
-                uint32_t made, uint64_t out[RL_FG_MADE_MAX]);
+bool rl_fg_make(const rl_post_device *device, uint64_t cmd, uint64_t field, const rl_fg_frame *prev,
+                const rl_fg_frame *cur, uint32_t made, uint64_t out[RL_FG_MADE_MAX]);
 
 /**
  * @brief Notes a present for the stats line: made (true) or the game's, when it was due and when it was queued
