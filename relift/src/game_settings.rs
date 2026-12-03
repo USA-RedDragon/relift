@@ -2219,6 +2219,8 @@ pub struct Place {
     pub label: String,
     /// The game's description (the row's help), empty for relift's.
     pub description: String,
+    /// The game's words for an enum's choices, one per choice ("" keeps relift's); empty for relift's.
+    pub choice_labels: Vec<String>,
 }
 
 /// The `[places]` of the project file text `game_toml`: each key a relift
@@ -2269,14 +2271,41 @@ pub fn parse_places(game_toml: &str, relift: &[Setting]) -> Result<Vec<Place>, B
         let order = t.get("order").map(|v| v.as_integer());
         let label = t.get("label").map(|v| v.as_str());
         let description = t.get("description").map(|v| v.as_str());
+        let choice_labels: Option<Option<Vec<String>>> = t.get("choice_labels").map(|v| {
+            v.as_array().and_then(|a| {
+                a.iter()
+                    .map(|x| x.as_str().map(String::from))
+                    .collect::<Option<Vec<_>>>()
+            })
+        });
+        if let Some(Some(l)) = &choice_labels {
+            let n = relift
+                .iter()
+                .find(|s| s.key == key)
+                .and_then(|s| match &s.kind {
+                    SettingKind::Enum { choices } => Some(choices.len()),
+                    _ => None,
+                });
+            if n != Some(l.len()) {
+                errors.push(format!(
+                    "{what}: choice_labels gives {} words, and {key} {}",
+                    l.len(),
+                    n.map_or("is no choice setting".to_string(), |n| format!(
+                        "has {n} choices"
+                    ))
+                ));
+                continue;
+            }
+        }
         if page.is_empty()
+            || choice_labels == Some(None)
             || section == Some(None)
             || order == Some(None)
             || label == Some(None)
             || description == Some(None)
         {
             errors.push(format!(
-                "{what}: needs page (a string), and section, label and description strings and order an integer when given"
+                "{what}: needs page (a string), and section, label and description strings, order an integer and choice_labels an array of strings when given"
             ));
             continue;
         }
@@ -2287,6 +2316,7 @@ pub fn parse_places(game_toml: &str, relift: &[Setting]) -> Result<Vec<Place>, B
             order: order.flatten().unwrap_or(0),
             label: label.flatten().unwrap_or("").to_string(),
             description: description.flatten().unwrap_or("").to_string(),
+            choice_labels: choice_labels.flatten().unwrap_or_default(),
         });
     }
     if errors.is_empty() {
@@ -2330,6 +2360,16 @@ pub fn places_c(places: &[Place]) -> String {
             c_str(&p.label),
             c_str(&p.description)
         );
+        if !p.choice_labels.is_empty() {
+            let words: Vec<String> = p.choice_labels.iter().map(|w| c_str(w)).collect();
+            let _ = writeln!(
+                s,
+                "    {{ static const char *const labels[] = {{ {} }}; rl_settings_place_choice_labels({}, labels, {}); }}",
+                words.join(", "),
+                c_str(&p.key),
+                p.choice_labels.len()
+            );
+        }
     }
     s.push_str("}\n");
     s
@@ -3112,7 +3152,8 @@ default = "gamepad:south,key:z"
                 section: "Developer".into(),
                 order: 300,
                 label: String::new(),
-                description: String::new()
+                description: String::new(),
+                choice_labels: Vec::new()
             }
         );
         assert_eq!(p[1].key, "video.weak_laptop");
@@ -3137,6 +3178,23 @@ default = "gamepad:south,key:z"
             .is_err()
         );
         assert!(places_c(&[]).is_empty());
+        let p = parse_places(
+            "[places.\"video.present_mode\"]\npage = \"Graphics\"\nchoice_labels = [\"Auto\", \"\", \"\", \"\", \"\", \"Off\"]\n",
+            &relift,
+        )
+        .expect("labels");
+        assert_eq!(p[0].choice_labels[0], "Auto");
+        let c = places_c(&p);
+        assert!(
+            c.contains("static const char *const labels[] = { \"Auto\", \"\", \"\", \"\", \"\", \"Off\" }; rl_settings_place_choice_labels(\"video.present_mode\", labels, 6);"),
+            "{c}"
+        );
+        let e = parse_places(
+            "[places.\"video.present_mode\"]\npage = \"Graphics\"\nchoice_labels = [\"Auto\"]\n",
+            &relift,
+        )
+        .expect_err("count");
+        assert!(e.to_string().contains("has 6 choices"), "{e}");
         let e = parse_places("[places.nope]\npage = \"Debug\"\n", &relift).expect_err("unknown");
         assert!(
             e.to_string().contains("relift has no setting \"nope\""),

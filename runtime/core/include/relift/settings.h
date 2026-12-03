@@ -210,6 +210,13 @@ RL_RUNTIME_API int rl_settings_game_defaults(const char *const *pairs, size_t n)
  */
 RL_RUNTIME_API int rl_settings_place(const char *key, const char *page, const char *section, int32_t order,
                                      const char *label, const char *description);
+/**
+ * @brief The game's words for the choices of enum setting key, placed by rl_settings_place before (a `[places]`
+ * table's `choice_labels`): labels[i] shows for its choice i, NULL or empty keeps relift's for that one. n must be
+ * the enum's choice count when the key is declared, else the labels are ignored with a warning. 0 when held, -1 when
+ * key has no placement.
+ */
+RL_RUNTIME_API int rl_settings_place_choice_labels(const char *key, const char *const *labels, size_t n);
 
 /** @brief Set up for a weak laptop: the preset of the action video.weak_laptop (presets.c), applied now. */
 RL_RUNTIME_API void rl_presets_weak_laptop(void);
