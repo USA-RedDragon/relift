@@ -81,6 +81,7 @@ TEST(dirty_store_marks_its_page_and_take_clears_it)
 {
     rl_vm vm;
     CHECK_EQ(boot(&vm, true, 36), 0);
+    int was = rl_dirty_test_rule(RL_DIRTY_ORDERED); /* one take clears a page; RL_DIRTY_LINGER owes a second */
     store(vm.base, 0x5008, 8, 1);
     CHECK(rl_dirty_any(&vm, 0x5000, 0x6000));
     CHECK(!rl_dirty_any(&vm, 0x6000, 0x7000));
@@ -89,6 +90,7 @@ TEST(dirty_store_marks_its_page_and_take_clears_it)
     CHECK_EQ(r[0].addr, 0x5000u);
     CHECK_EQ(r[0].size, RL_DIRTY_PAGE);
     CHECK_EQ(take_all(&vm, 0, vm.size, r, 4), 0u);
+    rl_dirty_test_rule(was);
     rl_vm_destroy(&vm);
 }
 
@@ -96,6 +98,7 @@ TEST(dirty_unaligned_store_across_a_page_marks_both)
 {
     rl_vm vm;
     CHECK_EQ(boot(&vm, true, 36), 0);
+    int was = rl_dirty_test_rule(RL_DIRTY_ORDERED); /* one take clears a page; RL_DIRTY_LINGER owes a second */
     rl_dirty_run r[4];
     for (unsigned n = 2; n <= 16; n *= 2) {
         uint64_t a = 0x20000 - n / 2u;
@@ -114,6 +117,7 @@ TEST(dirty_unaligned_store_across_a_page_marks_both)
     CHECK_EQ(take_all(&vm, 0, vm.size, r, 4), 1u);
     CHECK_EQ(r[0].addr, 0x1f000u);
     CHECK_EQ(r[0].size, RL_DIRTY_PAGE);
+    rl_dirty_test_rule(was);
     rl_vm_destroy(&vm);
 }
 
@@ -121,6 +125,7 @@ TEST(dirty_take_merges_runs_and_keeps_marks_outside_its_range)
 {
     rl_vm vm;
     CHECK_EQ(boot(&vm, true, 36), 0);
+    int was = rl_dirty_test_rule(RL_DIRTY_ORDERED); /* one take clears a page; RL_DIRTY_LINGER owes a second */
     uint64_t pages[] = { 3, 4, 5, 9, 16, 17, 23, 24, 31, 40, 63, 64, 65 };
     for (size_t i = 0; i < sizeof pages / sizeof pages[0]; i++)
         store(vm.base, pages[i] << RL_DIRTY_SHIFT, 4, i);
@@ -145,6 +150,7 @@ TEST(dirty_take_merges_runs_and_keeps_marks_outside_its_range)
     CHECK_EQ(r[0].addr, 3u << RL_DIRTY_SHIFT);
     CHECK_EQ(r[1].addr, 65u << RL_DIRTY_SHIFT);
     CHECK_EQ(r[1].size, RL_DIRTY_PAGE);
+    rl_dirty_test_rule(was);
     rl_vm_destroy(&vm);
 }
 
@@ -152,6 +158,7 @@ TEST(dirty_take_stops_when_out_fills_and_resumes)
 {
     rl_vm vm;
     CHECK_EQ(boot(&vm, true, 36), 0);
+    int was = rl_dirty_test_rule(RL_DIRTY_ORDERED); /* one take clears a page; RL_DIRTY_LINGER owes a second */
     for (uint64_t p = 0; p < 40; p += 2)
         store(vm.base, p << RL_DIRTY_SHIFT, 1, 1);
     store(vm.base, 1u << RL_DIRTY_SHIFT, 1, 1);
@@ -170,6 +177,7 @@ TEST(dirty_take_stops_when_out_fills_and_resumes)
     CHECK_EQ(total, 21u);
     CHECK_EQ(runs, 19u);
     CHECK(!rl_dirty_any(&vm, 0, vm.size));
+    rl_dirty_test_rule(was);
     rl_vm_destroy(&vm);
 }
 
@@ -177,6 +185,7 @@ TEST(dirty_runtime_writes_mark)
 {
     rl_vm vm;
     CHECK_EQ(boot(&vm, true, 36), 0);
+    int was = rl_dirty_test_rule(RL_DIRTY_ORDERED); /* one take clears a page; RL_DIRTY_LINGER owes a second */
     rl_dirty_run r[4];
     uint8_t buf[0x2001];
     memset(buf, 3, sizeof buf);
@@ -195,6 +204,7 @@ TEST(dirty_runtime_writes_mark)
     CHECK_EQ(take_all(&vm, 0, vm.size, r, 4), 1u);
     CHECK_EQ(r[0].addr, 0x100000u);
     CHECK_EQ(r[0].size, 3u * RL_DIRTY_PAGE);
+    rl_dirty_test_rule(was);
     rl_vm_destroy(&vm);
 }
 
