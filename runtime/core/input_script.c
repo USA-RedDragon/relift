@@ -24,6 +24,10 @@
  * frames and press it once when the step starts; `mouse.wheel=<-1 to 1>` turns the wheel by that many notches once.
  * So a headless run can click in a game's own menus. Steps on the port `key` hold a host keyboard key (`key.j`,
  * names as in a `key:` binding) for their frames, as if pressed on the host: every binding that reads the key sees it.
+ * Steps on the port `menu` drive relift's own menu once when they start, as its keys do: `menu.open` (the pause
+ * sheet), `menu.settings` (the settings screen), `menu.close`, `menu.up`, `menu.down`, `menu.left`, `menu.right`,
+ * `menu.accept`, `menu.back`, `menu.next` and `menu.prev` (pages); `menu.shot` writes the menu's own picture as
+ * menu-<frame>.png into the folder the setting debug.menu_shots names. So a headless run can check the menu.
  *
  * `@<path>` instead of steps follows a file: at each frame the steps
  * appended to it since the last frame are added, separated by commas or
@@ -35,6 +39,9 @@
  */
 #include "core.h"
 
+#include "png.h"
+
+#include <relift/menu.h>
 #include <relift/mods.h>
 #include <relift/mouse.h>
 #include <relift/input_names.h>
@@ -454,6 +461,51 @@ static bool mouse_frame_locked(uint64_t frame)
     return g_mouse_on;
 }
 
+/** @brief One `menu.` step: drives the menu as its keys do, or writes its picture (menu.shot). */
+static void menu_step(const char *control, uint64_t frame)
+{
+    static const struct {
+        const char *name;
+        int nav;
+    } navs[] = { { "up", RL_MENU_UP },         { "down", RL_MENU_DOWN }, { "left", RL_MENU_LEFT },
+                 { "right", RL_MENU_RIGHT },   { "accept", RL_MENU_ACCEPT }, { "back", RL_MENU_BACK },
+                 { "next", RL_MENU_NEXT },     { "prev", RL_MENU_PREV } };
+    uint32_t w, h;
+    int32_t d[4];
+    rl_menu_pixels(&w, &h, d);
+    if (!w || !h)
+        rl_menu_view(1920, 1080, 0); /* no window told the menu its size: a 1080p picture */
+    if (!strcmp(control, "open")) {
+        rl_menu_open(RL_MENU_PAUSE, false);
+    } else if (!strcmp(control, "settings")) {
+        rl_menu_open(RL_MENU_SETTINGS, false);
+    } else if (!strcmp(control, "close")) {
+        rl_menu_close();
+    } else if (!strcmp(control, "shot")) {
+        const char *dir = rl_setting_str("debug.menu_shots");
+        const uint8_t *px = rl_menu_pixels(&w, &h, d);
+        char path[4096];
+        if (!dir || !*dir) {
+            rl_log(RL_LOG_WARN, "input", "input script: menu.shot needs debug.menu_shots (a folder); no picture");
+        } else if (!px) {
+            rl_log(RL_LOG_WARN, "input", "input script: menu.shot at frame %llu: the menu is closed; no picture",
+                   (unsigned long long)frame);
+        } else {
+            snprintf(path, sizeof path, "%s/menu-%06llu.png", dir, (unsigned long long)frame);
+            bool ok = rl_png_write_rgb(path, w, h, px, (size_t)w * 4, false);
+            rl_log(ok ? RL_LOG_INFO : RL_LOG_WARN, "input", "input script: menu.shot %s %s", path,
+                   ok ? "written" : "could not be written");
+        }
+    } else {
+        for (size_t i = 0; i < sizeof navs / sizeof navs[0]; i++)
+            if (!strcmp(control, navs[i].name)) {
+                rl_menu_nav(navs[i].nav);
+                return;
+            }
+        rl_log(RL_LOG_WARN, "input", "input script: menu.%s is not a menu step; ignored", control);
+    }
+}
+
 void rl_ports_script_frame(uint64_t guest)
 {
     bool held = rl_warmup_blocking();
@@ -473,8 +525,15 @@ void rl_ports_script_frame(uint64_t guest)
     }
     step sets[16];
     uint32_t nsets = 0;
+    char menus[16][32];
+    uint32_t nmenus = 0;
     for (uint32_t i = 0; i < g_nsteps; i++) {
         step *st = &g_steps[i];
+        if (!st->key[0] && !st->done && !strcmp(st->port, "menu") && st->start <= frame &&
+            nmenus < sizeof menus / sizeof menus[0]) {
+            st->done = true;
+            snprintf(menus[nmenus++], sizeof menus[0], "%s", st->control);
+        }
         if (st->key[0]) {
             if (!st->done && st->start <= frame && nsets < sizeof sets / sizeof sets[0]) {
                 st->done = true;
@@ -497,6 +556,8 @@ void rl_ports_script_frame(uint64_t guest)
     if (point)
         rl_mouse_script_point(mx, my, mheld, mpressed, mwheel);
     rl_input_record_frame(frame);
+    for (uint32_t i = 0; i < nmenus; i++)
+        menu_step(menus[i], frame);
     for (uint32_t i = 0; i < nsets; i++) {
         rl_log(RL_LOG_INFO, "input", "input script: frame %llu: setting %s = %s", (unsigned long long)frame,
                sets[i].key, sets[i].text);

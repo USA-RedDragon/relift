@@ -639,6 +639,15 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .env = "RELIFT_INPUT_RECORD",
         .audience = RL_AUDIENCE_DEBUG,
     },
+    {
+        .key = "debug.menu_shots",
+        .type = RL_SETTING_STRING,
+        .label = "Menu pictures (debugging)",
+        .description = "Debugging: <folder> where an input script's menu.shot step writes relift's menu as menu-<frame>.png. "
+                       "Empty: none",
+        .env = "RELIFT_MENU_SHOTS",
+        .audience = RL_AUDIENCE_DEBUG,
+    },
     /* docgen:end */
     {
         .key = "text_entry.text",
