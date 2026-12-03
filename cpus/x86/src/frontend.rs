@@ -119,8 +119,9 @@ impl Frontend for X86 {
             (LOAD_SEG, [s, v]) => format!("rl_x86_load_seg(c, (unsigned)({s}), (uint16_t)({v}))"),
             (CPUID, [leaf, sub, reg]) => {
                 format!(
-                    "rl_x86_cpuid((uint32_t)({leaf}), (uint32_t)({sub}), (unsigned)({reg}), {}u)",
-                    crate::features::edx()
+                    "rl_x86_cpuid((uint32_t)({leaf}), (uint32_t)({sub}), (unsigned)({reg}), {}u, {}u)",
+                    crate::features::edx(),
+                    crate::features::ecx()
                 )
             }
             (RDTSC, []) => "rl_x86_rdtsc()".to_string(),

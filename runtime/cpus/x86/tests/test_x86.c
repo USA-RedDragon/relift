@@ -153,18 +153,20 @@ TEST(cpuid_gives_the_hosts_vendor_and_only_the_lifted_features)
 {
     unsigned a, b, c, d;
     __cpuid(0, a, b, c, d);
-    CHECK_EQ(rl_x86_cpuid(0, 0, 1, 0), b);
-    CHECK_EQ(rl_x86_cpuid(0, 0, 3, 0), d);
-    CHECK_EQ(rl_x86_cpuid(0, 0, 2, 0), c);
+    CHECK_EQ(rl_x86_cpuid(0, 0, 1, 0, 0), b);
+    CHECK_EQ(rl_x86_cpuid(0, 0, 3, 0, 0), d);
+    CHECK_EQ(rl_x86_cpuid(0, 0, 2, 0, 0), c);
     uint32_t lifted = (1u << 0) | (1u << 4) | (1u << 8) | (1u << 15) | (1u << 23) | (1u << 24) | (1u << 25);
-    uint32_t edx = rl_x86_cpuid(1, 0, 3, lifted);
+    uint32_t lifted_ecx = (1u << 0) | (1u << 9) | (1u << 19);
+    uint32_t edx = rl_x86_cpuid(1, 0, 3, lifted, lifted_ecx);
     __cpuid(1, a, b, c, d);
     CHECK_EQ(edx, d & lifted);
     CHECK_EQ(edx & ~lifted, 0);
-    CHECK_EQ(rl_x86_cpuid(1, 0, 2, lifted), 0);
-    CHECK_EQ(rl_x86_cpuid(1, 0, 0, lifted), a);
-    CHECK_EQ(rl_x86_cpuid(7, 0, 1, lifted), 0);
-    CHECK_EQ((rl_x86_cpuid(0x80000001u, 0, 3, lifted) & ~lifted), 0);
+    CHECK_EQ(rl_x86_cpuid(1, 0, 2, lifted, 0), 0);
+    CHECK_EQ(rl_x86_cpuid(1, 0, 2, lifted, lifted_ecx), c & lifted_ecx);
+    CHECK_EQ(rl_x86_cpuid(1, 0, 0, lifted, lifted_ecx), a);
+    CHECK_EQ(rl_x86_cpuid(7, 0, 1, lifted, lifted_ecx), 0);
+    CHECK_EQ((rl_x86_cpuid(0x80000001u, 0, 3, lifted, lifted_ecx) & ~lifted), 0);
 }
 #endif
 
