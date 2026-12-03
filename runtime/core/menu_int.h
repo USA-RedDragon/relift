@@ -1,0 +1,175 @@
+/**
+ * @file menu_int.h
+ * @brief Inside the menu (menu.h): the model (menu.c: the rows of the view that shows, built from the settings
+ * registry, focus, dialogs, navigation and the settings it writes) and the presenter interface that draws it. The
+ * default presenter (menu_draw.c) draws the approved mockups on the compile screen's canvas; another presenter draws
+ * the same model in another look. A presenter is called with the model's lock held.
+ */
+#ifndef RELIFT_MENU_INT_H
+#define RELIFT_MENU_INT_H
+
+#include <relift/menu.h>
+#include <relift/settings.h>
+
+#include "warmup_int.h"
+
+#include <pthread.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define ROWS_MAX 192
+#define PAGES_MAX 16
+#define CHOICES_MAX 48
+#define PENDING_MAX 8
+#define LINES_MAX 8
+#define LINE_LEN 256
+
+enum kind {
+    K_ENUM,
+    K_BOOL,
+    K_SLIDER,
+    K_STRCHOICE,
+    K_PLAIN,
+    K_EXTRA,
+    K_SUBPAGE,
+    K_PAGE,
+    K_BIND,
+    K_BINDHEAD,
+    K_TABS,
+    K_BUTTON,
+    K_RADIO,
+    K_ALLNAV,
+    K_NOTE,
+    K_LABEL,
+    K_BANNER,
+    K_HERO
+};
+
+enum pillkind { PL_NEXT, PL_ALL, PL_USE, PL_DEFAULT, PL_PENDING };
+
+typedef struct rl_menu_row {
+    int kind;
+    const rl_setting_def *d;
+    /** @brief An action or page id, or the value a radio saves ("" with null for "Same as all games"). */
+    char id[128];
+    bool null_value;
+    /** @brief A radio of the all-games default saves with rl_settings_save_all. */
+    bool to_all;
+    char title[128], sub[LINE_LEN], sub2[LINE_LEN], value[96];
+    int pills[3], npills;
+    bool on, selected;
+    float frac;
+    /** @brief The column on a two-column page (-1: flow). */
+    int col;
+    /** @brief Layout in content units (before scrolling). */
+    float x, y, w, h;
+} rl_menu_row;
+
+typedef struct rl_menu_pending {
+    char key[96];
+    char val[256];
+    bool null;
+    bool all;
+} rl_menu_pending;
+
+/** @brief The controls a presenter reports under a pointer (rl_menu_presenter.hit). */
+enum { H_ROW, H_PAGE, H_TOP, H_PAUSE, H_DLG, H_TAB, H_BACKARROW };
+
+/** @brief The dialog over the screen (rl_menu_model.dlg_kind). */
+enum { DLG_RESTART = 1, DLG_CAPTURE = 2 };
+
+/** @brief A button of the pause sheet. */
+typedef struct rl_menu_pitem {
+    const char *label, *key;
+    int id;
+} rl_menu_pitem;
+
+enum { PI_RESUME, PI_SETTINGS, PI_CONSOLE, PI_FULL, PI_LEAVE };
+
+/** @brief The menu's state. */
+struct rl_menu_model {
+    pthread_mutex_t lock;
+    pthread_cond_t cond;
+    const rl_menu_host *host;
+    const rl_menu_extra *extras;
+    uint32_t nextras;
+    uint32_t host_bit;
+    bool keyboard, dark;
+    char name[256], line[256];
+    uint8_t *icon;
+    uint32_t iw, ih;
+    uint32_t w, h;
+    float scale;
+    int state;
+    bool launcher, from_pause, changed_start;
+    /* the settings screen's view */
+    int page;
+    bool home, sidebar;
+    int focus;
+    char sub[64];
+    char choice_key[96];
+    bool choice_all;
+    int player;
+    bool capture;
+    char capture_key[96];
+    float scroll;
+    int pause_focus;
+    /* the message over the screen */
+    bool dialog;
+    char dlg_title[192], dlg_body[384];
+    int dlg_focus, dlg_kind;
+    /* the canvas the presenter draws on */
+    rl_tp_canvas cv;
+    uint8_t *old_px;
+    bool dirty;
+    int down_kind, down_index;
+    bool down;
+    rl_menu_pending todo[PENDING_MAX];
+    int ntodo;
+    /* the row list of the last drawing, for navigation */
+    int nrows;
+    int focusable[ROWS_MAX];
+    int nfocus;
+};
+typedef struct rl_menu_model rl_menu_model;
+
+/** @brief The pause sheet's buttons (at most 6); returns their count. */
+int rl_menu_pause_items(const rl_menu_model *m, rl_menu_pitem *it);
+/** @brief The settings pages in order (registry names, at most max); returns their count. */
+int rl_menu_pages(const char *names[], int max);
+/** @brief A page's title, and the line under it in the list of pages. */
+const char *rl_menu_page_title(const char *page);
+const char *rl_menu_page_sub(const char *page);
+/** @brief Whether a row takes the focus (and a pointer press). */
+bool rl_menu_row_focusable(const rl_menu_row *r);
+
+/**
+ * @brief What draws the model. Every member is called with the model's lock held and must not call back into
+ * menu.h.
+ */
+typedef struct rl_menu_presenter {
+    const char *name;
+    /** @brief Whether the window shows the portrait form (a list of pages, then one page at a time). */
+    bool (*portrait)(const rl_menu_model *m);
+    /** @brief Draws the pause sheet on m->cv. */
+    void (*draw_pause)(rl_menu_model *m);
+    /**
+     * @brief Draws the settings screen on m->cv: the view's rows (laid out in place: x, y, w, h), its title, and
+     * two columns where two_ok allows them. It may move m->scroll to keep the focused row in sight.
+     */
+    void (*draw_settings)(rl_menu_model *m, rl_menu_row *rows, int n, const char *title, bool two_ok);
+    /** @brief The control under window pixel (x, y) of the last drawing (H_*) and its index; -1 for none. */
+    int (*hit)(const rl_menu_model *m, float x, float y, int *index);
+    /** @brief Where window pixel x falls along slider row r of the last drawing: 0 at its left end, 1 at its right. */
+    float (*slider_at)(const rl_menu_model *m, const rl_menu_row *r, float x);
+    /** @brief Tests: the hint lines the last pause sheet drew under its card (0 with no keyboard). */
+    int (*pause_hint_lines)(const rl_menu_model *m);
+    /** @brief Forgets the last drawing. */
+    void (*reset)(void);
+} rl_menu_presenter;
+
+/** @brief The approved mockups on the compile screen's canvas (menu_draw.c). */
+extern const rl_menu_presenter rl_menu_default_presenter;
+
+#endif
