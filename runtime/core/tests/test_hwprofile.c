@@ -254,6 +254,19 @@ TEST(hwprofile_dlss_model_and_quality_values)
     CHECK_EQ(rl_dlss_quality_value(1280, 3840), 3u);
 }
 
+TEST(hwprofile_lod_bias_follows_the_reference_rule)
+{
+    CHECK(fabsf(rl_upscale_lod_bias_for(RL_UPSCALE_DLSS, 2.0f / 3.0f, 0.75f) - (log2f(0.8888889f) - 1.0f)) < 1e-4f);
+    CHECK(fabsf(rl_upscale_lod_bias_for(RL_UPSCALE_DLSS, 0.5f, 0.75f) - -1.585f) < 1e-3f);
+    CHECK(fabsf(rl_upscale_lod_bias_for(RL_UPSCALE_DLSS, 1.0f, 0.75f) - -0.585f) < 1e-3f);
+    CHECK(rl_upscale_lod_bias_for(RL_UPSCALE_FSR2, 1.0f, 0.75f) == 0.0f);
+    CHECK(fabsf(rl_upscale_lod_bias_for(RL_UPSCALE_FSR2, 0.5f, 0.75f) - -0.585f) < 1e-3f);
+    CHECK(rl_upscale_lod_bias_for(RL_UPSCALE_BILINEAR, 0.5f, 0.75f) == 0.0f);
+    CHECK(rl_upscale_lod_bias_for(RL_UPSCALE_DLSS, 0.5f, 0.0f) == 0.0f);
+    fresh();
+    CHECK(rl_upscale_lod_bias() == 0.0f);
+}
+
 TEST(hwprofile_cpu_facts_are_read)
 {
     rl_hw h;
