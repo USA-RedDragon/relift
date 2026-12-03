@@ -637,6 +637,7 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
                        "input script (<frame>+<frames>:<port>.<control>=<value> steps, programs' notes as #<frame> "
                        "lines), so RELIFT_INPUT_SCRIPT=@<file> plays it back. Empty: off",
         .env = "RELIFT_INPUT_RECORD",
+        .audience = RL_AUDIENCE_DEBUG,
     },
     /* docgen:end */
     {
