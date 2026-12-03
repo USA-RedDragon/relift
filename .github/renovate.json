@@ -2,5 +2,23 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "local>USA-RedDragon/renovate-configs"
+  ],
+  "packageRules": [
+    {
+      "description": "The nested Cargo workspaces build root crates by path, so a raised root pin must move their lock files in the same update.",
+      "matchManagers": ["cargo"],
+      "postUpgradeTasks": {
+        "commands": [
+          "cargo update --manifest-path gpus/xlate/Cargo.toml --workspace",
+          "cargo update --manifest-path check/Cargo.toml --workspace",
+          "cargo update --manifest-path guests/gb/devices/Cargo.toml --workspace"
+        ],
+        "fileFilters": ["**/Cargo.lock"],
+        "executionMode": "branch",
+        "installTools": {
+          "rust": {}
+        }
+      }
+    }
   ]
 }
