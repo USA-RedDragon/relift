@@ -236,6 +236,12 @@ enum {
     HID_STYLE_SYSTEM = 1u << 30
 };
 
+/**
+ * @brief The npad styles whose controllers are Switch 2 controllers, the ones with an "Ounce" vibration device. relift
+ * reports only the earlier controllers' styles (full key, handheld, Joy-Con, srv_hid_dev.c), so none.
+ */
+#define HID_STYLES_OUNCE 0u
+
 /** @brief Npad button bits. */
 enum {
     HID_BTN_A = 1u << 0,

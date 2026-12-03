@@ -822,6 +822,35 @@ TEST(hid_control_commands)
     rl_hid_stop();
 }
 
+/** @brief IsOunceVibrationDeviceMounted (220) for player `player`'s handle at position 0; 0xFF when it fails. */
+static uint8_t ounce_mounted(env *e, uint8_t player)
+{
+    tc_req q = hreq(220);
+    tc_put32(&q, vib_handle(3, player, 0));
+    tc_put32(&q, 0);
+    tc_put64(&q, 0x1234);
+    tc_res r = tc_send(e->c, e->hid, q);
+    return rc_of(r) == 0 ? r.data[0] : 0xFF;
+}
+
+TEST(hid_ounce_vibration_follows_the_reported_style)
+{
+    env e;
+    CHECK(start(&e));
+    CHECK_EQ(cmd_aruid(&e, 103), 0);
+    /* 220 is mounted exactly when the player's reported style is a Switch 2 controller's; relift reports the earlier
+       controllers' styles, so every player reads not mounted, whichever style it reports, and an unknown id too. */
+    const uint32_t styles[] = { HID_STYLE_FULL_KEY, HID_STYLE_HANDHELD, HID_STYLE_JOY_DUAL };
+    for (size_t i = 0; i < sizeof styles / sizeof styles[0]; i++) {
+        set_styles(&e, styles[i]);
+        rl_hid_update_now();
+        uint32_t reported = npad_style(&e, 0);
+        CHECK_EQ(reported & HID_STYLES_OUNCE, 0u);
+        CHECK_EQ(ounce_mounted(&e, 0), (reported & HID_STYLES_OUNCE) != 0);
+    }
+    CHECK_EQ(ounce_mounted(&e, 0x55), 0);
+}
+
 TEST(hid_vibration_commands)
 {
     env e;
