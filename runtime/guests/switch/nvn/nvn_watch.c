@@ -212,21 +212,36 @@ static struct objs {
 } g_objs[2];
 static uint32_t g_objs_at;
 
-/**
- * @brief Whether a write that faulted at host pc is the software device's: its code (lavapipe, gallium, LLVM) or code
- * it compiled at run time, outside every loaded object (relift compiles nothing at run time, so its own writes for the
- * guest, from the program, libc or a host library, come from a loaded object). Only on a device that runs on the host
- * CPU; an unknown pc is a guest CPU write.
- */
-static bool device_write(uintptr_t pc)
+/** @brief The loaded object host pc lies in: 1 the software device's, 0 another, -1 none (code compiled at run time). */
+static int object_of(uintptr_t pc)
 {
-    if (!pc || !__atomic_load_n(&g_device_cpu, __ATOMIC_ACQUIRE))
-        return false;
     const struct objs *o = &g_objs[__atomic_load_n(&g_objs_at, __ATOMIC_ACQUIRE) & 1];
     for (uint32_t i = 0; i < o->n; i++)
         if (pc >= o->lo[i] && pc < o->hi[i])
             return o->device[i];
-    return true;
+    return -1;
+}
+
+/**
+ * @brief Whether a write that faulted (f) is the software device's: its code (lavapipe, gallium, LLVM) or code it
+ * compiled at run time, outside every loaded object (relift compiles nothing at run time, so its own writes for the
+ * guest, from the program, libc or a host library, come from a loaded object). A write in another object is the
+ * device's too when its return address (f->host_ret, a leaf function's caller) is the device's code: lavapipe fills
+ * buffers with libc's memcpy. Only on a device that runs on the host CPU; an unknown pc is a guest CPU write.
+ */
+static bool device_write(const rl_fault *f)
+{
+    if (!f->host_pc || !__atomic_load_n(&g_device_cpu, __ATOMIC_ACQUIRE))
+        return false;
+    if (object_of(f->host_pc))
+        return true;
+    return f->host_ret && object_of(f->host_ret) == 1;
+}
+
+/** @brief Faults carry return addresses for the marks check's reports and to tell a software device's writes. */
+static void want_rets(bool check)
+{
+    rl_fault_want_rets(check || __atomic_load_n(&g_device_cpu, __ATOMIC_ACQUIRE));
 }
 /** @brief The use counts are on: chunks made from now on get them, and nvn_track_use_on gave the others theirs. */
 static bool g_use;
@@ -1142,7 +1157,7 @@ static bool fault_hook(const rl_fault *f)
     uint64_t stamp = __atomic_add_fetch(&g_stamp, 1, __ATOMIC_ACQ_REL);
     /* the layer's own write (a mirror readback), or on a device that runs on the host CPU the device's (device_write),
      * is not a guest CPU write */
-    bool device = device_write(f->host_pc), layer = t_internal || device;
+    bool device = device_write(f), layer = t_internal || device;
     if ((fl & (F_MARK | F_ON)) == (F_MARK | F_ON) && !device && check_on())
         check_note(page, f, t_internal);
     if (!layer) {
@@ -1219,7 +1234,7 @@ static bool ready(void)
         } else {
             g_check_setting = rl_setting_bool("debug.check_marks");
             if (g_check_setting)
-                rl_fault_want_rets(true);
+                want_rets(true);
             hos_stack_notify(stack_added);
             g_ready = true;
         }
@@ -1279,7 +1294,7 @@ void nvn_track_check_force(int on)
         if (g_chunks[c] && !g_chunks[c]->mgen)
             __atomic_store_n(&g_chunks[c]->mgen, calloc(CHUNK_PAGES, sizeof(uint32_t)), __ATOMIC_RELEASE);
     pthread_mutex_unlock(&g_lock);
-    rl_fault_want_rets(check_on());
+    want_rets(check_on());
 }
 
 void nvn_track_use_take(uint64_t addr, uint64_t size, uint64_t *faults, uint64_t *pages)
@@ -1569,6 +1584,7 @@ void nvn_watch_device_runs_on_cpu(bool on)
 #endif
     __atomic_store_n(&g_device_cpu, on, __ATOMIC_RELEASE);
     nvn_watch_objects();
+    want_rets(check_on());
 }
 
 uint64_t nvn_watch_rearm_calls(void) { return __atomic_load_n(&g_rearm_calls, __ATOMIC_RELAXED); }
