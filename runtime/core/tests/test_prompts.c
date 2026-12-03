@@ -150,7 +150,7 @@ TEST(the_bound_inputs_variant_is_written_and_follows_rebinding)
     for (int i = 0; i < 100; i++)
         CHECK(!rl_prompts_update());
     CHECK(stat(served, &after) == 0);
-    CHECK_EQ(after.st_mtim.tv_sec, 1000000000);
+    CHECK_EQ(after.st_mtime, 1000000000);
     CHECK_EQ(after.st_ino, before.st_ino);
 
     CHECK(rl_ports_bind("p1", "a", "gamepad:guide"));
