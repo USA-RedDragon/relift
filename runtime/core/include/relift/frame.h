@@ -8,6 +8,7 @@
 
 #include <relift/abi_core.h>
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -36,6 +37,19 @@ RL_RUNTIME_API void rl_frame_reset(void);
 RL_RUNTIME_API void rl_frame_set_picture(uint32_t width, uint32_t height);
 /** @brief The size of the picture the guest presented last (rl_frame_set_picture); 0 by 0 before any. Lock-free. */
 RL_RUNTIME_API void rl_frame_picture(uint32_t *width, uint32_t *height);
+/** @brief GPU programs watched at most (rl_frame_watch_program). */
+#define RL_FRAME_WATCHES 16
+/**
+ * @brief Watches the GPU program whose key starts with prefix (lowercase hex, 8 to 64 characters, as the shader
+ * table names programs): from now on rl_frame_program_seen says when it last ran, so a mod can tell what a frame
+ * drew (a game's scene pass: the world was drawn, no menu or movie covers it). Cheap when already watched: call it
+ * from a hook every frame. False when the prefix is not hex or RL_FRAME_WATCHES are taken.
+ */
+RL_RUNTIME_API bool rl_frame_watch_program(const char *prefix);
+/** @brief The frame (rl_frame_count) in which a watched program whose key starts with prefix last ran; 0 if never. */
+RL_RUNTIME_API uint64_t rl_frame_program_seen(const char *prefix);
+/** @brief A GPU program with this key ran a draw or dispatch now. Called by the guest layer; cheap with no watches. */
+RL_RUNTIME_API void rl_frame_program_ran(const char *key);
 /** @brief The guest's clock in seconds (rl_guest_clock_ns): monotonic, from an arbitrary start. Lock-free. */
 RL_RUNTIME_API double rl_time_seconds(void);
 
