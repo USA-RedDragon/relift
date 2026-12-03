@@ -365,7 +365,10 @@ bool nvn_shader_stamp_check(char *why, size_t why_n)
             rl_log(RL_LOG_ERROR, "nvn", "%s", g_stamp_why);
         } else if (want && (!stamped || strcmp(have, want))) {
             char made[128];
-            if (stamped)
+            if (stamped && nvn_tables_traced(dir))
+                snprintf(made, sizeof made, "are a trace-mode table (relift shaders --trace) made by translator %.16s",
+                         have);
+            else if (stamped)
                 snprintf(made, sizeof made, "were made by translator %s", have);
             else if (g_tables.native)
                 snprintf(made, sizeof made,
