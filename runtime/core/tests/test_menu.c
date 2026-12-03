@@ -706,6 +706,14 @@ TEST(menu_shot_keeps_the_menus_alpha_and_a_headless_window_shot_composes_it_over
     snprintf(path, sizeof path, "%s/window.png", dir);
     CHECK(!rl_menu_window_shot(path, 0));
     CHECK(rl_menu_window_shot_wanted());
+    uint32_t mw, mh;
+    int32_t d[4];
+    const uint8_t *now = rl_menu_pixels(&mw, &mh, d);
+    static uint8_t asked[640 * 540 * 4];
+    CHECK(now && mw == 640 && mh == 540);
+    if (now)
+        memcpy(asked, now, sizeof asked);
+    rl_menu_close();
     static uint8_t game[320 * 180 * 4];
     for (size_t i = 0; i < sizeof game; i += 4)
         game[i] = 200, game[i + 1] = 10, game[i + 2] = 20, game[i + 3] = 255;
@@ -713,11 +721,8 @@ TEST(menu_shot_keeps_the_menus_alpha_and_a_headless_window_shot_composes_it_over
     CHECK(!rl_menu_window_shot_wanted());
     uint8_t *shot = png_read(path, &w, &h);
     CHECK(shot && w == 640 && h == 540);
-    uint32_t mw, mh;
-    int32_t d[4];
-    const uint8_t *menu = rl_menu_pixels(&mw, &mh, d);
-    CHECK(menu && mw == 640 && mh == 540);
-    if (shot && menu) {
+    const uint8_t *menu = asked;
+    if (shot) {
         size_t bad = 0, see_through = 0;
         for (uint32_t y = 0; y < h; y++)
             for (uint32_t x = 0; x < w; x++) {
