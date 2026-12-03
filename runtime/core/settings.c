@@ -2523,6 +2523,7 @@ size_t rl_settings_schema_json(char *buf, size_t size)
             put_field(&k, "default", d->def_str);
             break;
         case RL_SETTING_ACTION:
+            puts_(&k, ",\"default\":null");
             if (d->nchoices)
                 put_field(&k, "button", d->choices[0]);
             break;

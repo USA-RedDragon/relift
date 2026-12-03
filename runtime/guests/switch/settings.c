@@ -25,6 +25,11 @@ static const char *const g_console_mode_help[] = {
     "Sharper picture. Needs a stronger GPU",
 };
 
+const char *const rl_switch_language_codes[RL_SWITCH_LANGUAGES] = {
+    "ja", "en-US", "fr", "de", "it", "es", "zh-CN", "ko", "nl", "pt", "ru", "zh-TW", "en-GB", "fr-CA", "es-419",
+    "zh-Hans", "zh-Hant", "pt-BR",
+};
+
 static const char *const g_language_labels[] = {
     "Japanese", "American English", "French", "German", "Italian", "Spanish", "Chinese", "Korean", "Dutch",
     "Portuguese", "Russian", "Taiwanese", "British English", "Canadian French", "Latin American Spanish",

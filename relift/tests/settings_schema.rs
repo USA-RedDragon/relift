@@ -32,6 +32,9 @@ _Bool rl_png_write_rgba(const char *p, uint32_t w, uint32_t h, const uint8_t *px
 }
 _Bool rl_text_entry_active(void) { return 0; }
 void rl_input_record_frame(uint64_t frame) { (void)frame; }
+/* Nor the weak-laptop preset or the pipeline list, whose action rows the runtime declaration starts. */
+void rl_presets_start(void) {}
+void rl_pipeline_list_start(void) {}
 int main(void)
 {
     static char b[1 << 20];
@@ -149,6 +152,7 @@ const SWITCH_KEYS: &[&str] = &[
     "cpu.pac_seed",
     "debug.hang_after",
     "system.console_mode",
+    "system.language",
 ];
 
 /// runtime_settings in the order the C declares them: rl_settings_declare_runtime declares the mouse and input
