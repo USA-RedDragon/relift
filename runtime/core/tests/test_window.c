@@ -7,6 +7,8 @@
  */
 #include "runner.h"
 
+#include <relift/hud.h>
+#include <relift/settings.h>
 #include <relift/window.h>
 
 #include <pthread.h>
@@ -70,6 +72,17 @@ static void reset(void)
 {
     g_inits = g_runs = g_wakes = g_nevents = g_fail_init = 0;
     unsetenv(RL_WINDOW_ENV);
+}
+
+TEST(window_screen_aspect_is_the_headless_size_without_a_backend_desktop)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK(rl_screen_aspect() == 0.0f);
+    CHECK_EQ(rl_settings_set("debug.headless_size", "5120x1440"), RL_SETTING_OK);
+    float r = rl_screen_aspect();
+    CHECK(r > 3.555f && r < 3.556f);
+    rl_settings_reset();
 }
 
 TEST(window_main_without_backend_runs_inline)

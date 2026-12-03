@@ -305,6 +305,26 @@ pub fn load(dir: &Path) -> Result<Project, BoxError> {
     })
 }
 
+/// The settings a mod owns (`mod = "<name>"`) and names as a string in its
+/// source: read by key at run time, such as from a table of keys
+/// (`rl_setting_int(item->key)`), which [`game_settings::reads_in`] cannot
+/// follow.
+fn owned_by_name(settings: &[relift_info::Setting], name: &str, source: &str) -> Vec<String> {
+    settings
+        .iter()
+        .filter(|s| s.ui.owner == name && source.contains(&format!("\"{}\"", s.key)))
+        .map(|s| s.key.clone())
+        .collect()
+}
+
+/// Whether `key` is an action that opens a page of the settings screen: a
+/// row of the screen's own, which no mod has to read.
+fn opens_a_page(settings: &[relift_info::Setting], key: &str) -> bool {
+    settings.iter().any(|s| {
+        s.key == key && matches!(&s.kind, relift_info::SettingKind::Action { opens, .. } if !opens.is_empty())
+    })
+}
+
 /// The hook and patch sites of the project's mods, in declared order.
 ///
 /// # Errors
@@ -450,6 +470,7 @@ pub fn offline(
                 .into_iter()
                 .filter_map(|r| r.key),
         );
+        read.extend(owned_by_name(&p.settings, &b.name, &s.text));
     }
     let overrides = dir.join("overrides");
     if let Err(e) = game_settings::check_dir(&overrides, &p.settings) {
@@ -468,7 +489,7 @@ pub fn offline(
         }
     }
     for k in &p.declared {
-        if !read.contains(k) {
+        if !read.contains(k) && !opens_a_page(&p.settings, k) {
             errors.push(format!(
                 "relift.toml: setting {k} is declared but no mod or override reads it; remove it or read it with relift_setting_*(\"{k}\")"
             ));
@@ -826,6 +847,42 @@ pub fn run_verify(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mods_table_of_its_own_keys_and_a_page_opener_count_as_read() {
+        let toml = r#"
+[[mods.bundled]]
+name = "tools"
+source = "mods/tools.c"
+
+[settings.inv_a]
+type = "int"
+min = -1
+max = 1
+mod = "tools"
+
+[settings.inv_b]
+type = "int"
+min = -1
+max = 1
+mod = "tools"
+
+[settings.editor]
+type = "action"
+opens = "Inventory"
+
+[settings.plain]
+type = "action"
+"#;
+        let s = game_settings::parse(toml).expect("parse");
+        let src =
+            "static const char *keys[] = {\"inv_a\"};\nint v = (int)rl_setting_int(keys[0]);\n";
+        assert_eq!(owned_by_name(&s, "tools", src), ["inv_a"]);
+        assert!(owned_by_name(&s, "other", src).is_empty());
+        assert!(opens_a_page(&s, "editor"));
+        assert!(!opens_a_page(&s, "plain"));
+        assert!(!opens_a_page(&s, "inv_b"));
+    }
 
     fn site(kind: &'static str, start: u64, end: u64) -> Site {
         Site {

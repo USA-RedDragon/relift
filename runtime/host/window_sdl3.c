@@ -1859,6 +1859,14 @@ static void sdl_screen(rl_window *h, uint32_t *width, uint32_t *height)
     *height = __atomic_load_n(&w->screen_h, __ATOMIC_RELAXED);
 }
 
+static void sdl_desktop(uint32_t *width, uint32_t *height)
+{
+    const SDL_DisplayMode *mode = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+    float d = mode && mode->pixel_density > 0 ? mode->pixel_density : 1;
+    *width = mode && mode->w > 0 ? (uint32_t)((float)mode->w * d) : 0;
+    *height = mode && mode->h > 0 ? (uint32_t)((float)mode->h * d) : 0;
+}
+
 static const char *const *sdl_vulkan_extensions(void) { return g_exts; }
 
 static void *sdl_vulkan_gipa(void)
@@ -2242,6 +2250,7 @@ static const rl_window_backend g_sdl = {
     .present_rgb = sdl_present_rgb,
     .presenter = sdl_presenter,
     .screen = sdl_screen,
+    .desktop = sdl_desktop,
     .frame_point = sdl_frame_point,
     .set_fit = sdl_set_fit,
 #ifdef __ANDROID__
