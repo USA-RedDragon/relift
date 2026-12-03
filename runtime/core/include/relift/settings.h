@@ -199,10 +199,12 @@ RL_RUNTIME_API int rl_settings_game_defaults(const char *const *pairs, size_t n)
 
 /**
  * @brief Places runtime setting key on the game's settings page (page, under section or none, at order), as a game
- * repo's `[places]` of relift.toml asks: the row shows there instead of on relift's own page. A key not declared yet
- * moves when it is declared. 0 when held, -1 when not.
+ * repo's `[places]` of relift.toml asks: the row shows there instead of on relift's own page, with the game's label
+ * and description when given (NULL or empty keeps relift's). A key not declared yet moves when it is declared. 0 when
+ * held, -1 when not.
  */
-RL_RUNTIME_API int rl_settings_place(const char *key, const char *page, const char *section, int32_t order);
+RL_RUNTIME_API int rl_settings_place(const char *key, const char *page, const char *section, int32_t order,
+                                     const char *label, const char *description);
 
 /** @brief Set up for a weak laptop: the preset of the action video.weak_laptop (presets.c), applied now. */
 RL_RUNTIME_API void rl_presets_weak_laptop(void);
