@@ -1267,3 +1267,100 @@ TEST(romfs_of_another_program_by_index_and_id)
     tree_remove(root);
     tree_remove(programs);
 }
+
+static const char ZSTD_GOOD[] = "\x28\xb5\x2f\xfd stand-in texture data";
+#define GOOD_LEN (sizeof ZSTD_GOOD - 1)
+
+static void make_damaged_tree(const char *root)
+{
+    uint8_t zeros[4096] = { 0 };
+    static const char whole[] = "\x28\xb5\x2f\xfd a texture that is fine";
+    mkdirs(root, "Tex");
+    write_file(root, "Tex/zeros.bntx.zs", zeros, sizeof zeros);
+    write_file(root, "Tex/stray.bntx.zs", "junk that is not zstd at all.....", 33);
+    write_file(root, "Tex/whole.bntx.zs", whole, sizeof whole - 1);
+    write_file(root, "Tex/like.bntx.zs", ZSTD_GOOD, GOOD_LEN);
+    write_file(root, "Tex/big.bntx.zs", zeros, 16);
+    write_file(root, "Tex/huge.bntx.zs", ZSTD_GOOD, GOOD_LEN);
+}
+
+static void check_stand_ins(rl_romfs_image *img)
+{
+    CHECK_EQ(rl_romfs_image_stand_in(img, "Tex/whole.bntx.zs", "Tex/like.bntx.zs", RL_ROMFS_NOT_ZSTD),
+             RL_ROMFS_STAND_IN_WHOLE);
+    CHECK_EQ(rl_romfs_image_stand_in(img, "Tex/absent.bntx.zs", "Tex/like.bntx.zs", RL_ROMFS_NOT_ZSTD),
+             RL_ROMFS_STAND_IN_NO_FILE);
+    CHECK_EQ(rl_romfs_image_stand_in(img, "Tex/zeros.bntx.zs", "Tex/absent.bntx.zs", RL_ROMFS_NOT_ZSTD),
+             RL_ROMFS_STAND_IN_NO_STAND_IN);
+    CHECK_EQ(rl_romfs_image_stand_in(img, "Tex/zeros.bntx.zs", "Tex/stray.bntx.zs", RL_ROMFS_NOT_ZSTD),
+             RL_ROMFS_STAND_IN_DAMAGED);
+    CHECK_EQ(rl_romfs_image_stand_in(img, "Tex/stray.bntx.zs", "Tex/like.bntx.zs", RL_ROMFS_ZERO_START),
+             RL_ROMFS_STAND_IN_WHOLE);
+    CHECK_EQ(rl_romfs_image_stand_in(img, "Tex/zeros.bntx.zs", "Tex/like.bntx.zs", RL_ROMFS_NOT_ZSTD),
+             RL_ROMFS_STAND_IN_USED);
+    CHECK_EQ(rl_romfs_image_stand_in(img, "Tex/stray.bntx.zs", "Tex/like.bntx.zs", RL_ROMFS_NOT_ZSTD),
+             RL_ROMFS_STAND_IN_USED);
+    CHECK_EQ(rl_romfs_image_stand_in(img, "Tex/big.bntx.zs", "Tex/like.bntx.zs", RL_ROMFS_ZERO_START),
+             RL_ROMFS_STAND_IN_USED);
+    {
+        uint64_t size = rl_romfs_image_size(img);
+        uint8_t *all = malloc((size_t)size);
+        unsigned copies = 0;
+        CHECK(all && rl_romfs_image_read(img, 0, all, size) == 0);
+        for (uint64_t i = 0; i + GOOD_LEN <= size; i++)
+            copies += memcmp(all + i, ZSTD_GOOD, GOOD_LEN) == 0;
+        CHECK_EQ(copies, 5);
+        free(all);
+    }
+}
+
+TEST(romfs_stand_ins_replace_damaged_files_in_trees_and_image_files)
+{
+    char root[512], out[512], path[1024];
+    rl_romfs_image *tree, *file;
+    uint8_t *bytes;
+    make_root(root, sizeof root);
+    make_root(out, sizeof out);
+    make_damaged_tree(root);
+    tree = rl_romfs_image_open(root);
+    CHECK(tree != NULL);
+    bytes = image_bytes(tree);
+    snprintf(path, sizeof path, "%s/romfs.img", out);
+    write_at(path, bytes, (size_t)rl_romfs_image_size(tree), false);
+    file = rl_romfs_image_open(path);
+    CHECK(file != NULL);
+    check_stand_ins(tree);
+    check_stand_ins(file);
+    CHECK(same_image(tree, file));
+    free(bytes);
+    rl_romfs_image_close(tree);
+    rl_romfs_image_close(file);
+    tree_remove(root);
+    tree_remove(out);
+}
+
+TEST(romfs_stand_ins_declared_by_mods_apply_when_the_image_opens)
+{
+    env e = boot();
+    tc_obj st;
+    image im;
+    char root[512];
+    make_root(root, sizeof root);
+    make_damaged_tree(root);
+    rl_romfs_stand_ins_reset();
+    CHECK_EQ(rl_romfs_stand_in_add("Tex/zeros.bntx.zs", "Tex/like.bntx.zs", RL_ROMFS_NOT_ZSTD, -1), 0);
+    CHECK_EQ(rl_romfs_stand_in_add("Tex/whole.bntx.zs", "Tex/like.bntx.zs", RL_ROMFS_NOT_ZSTD, -1), 0);
+    CHECK_EQ(rl_romfs_stand_in_add("Tex/stray.bntx.zs", "Tex/like.bntx.zs", RL_ROMFS_ALWAYS, 5), 0);
+    CHECK_EQ(rl_romfs_stand_in_count(), 3);
+    rl_hos_fs_set_romfs(root);
+    CHECK_EQ(open_cmd(&e, 200, NULL, 0, &st), 0);
+    CHECK(image_open(&im, &e, st));
+    CHECK(image_has(&im, "Tex/zeros.bntx.zs", ZSTD_GOOD));
+    CHECK(image_has(&im, "Tex/whole.bntx.zs", "\x28\xb5\x2f\xfd a texture that is fine"));
+    CHECK(!image_has(&im, "Tex/stray.bntx.zs", ZSTD_GOOD));
+    image_close(&im);
+    tc_close(e.c, st.handle);
+    rl_romfs_stand_ins_reset();
+    rl_hos_fs_set_romfs(NULL);
+    tree_remove(root);
+}
