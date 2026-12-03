@@ -590,6 +590,23 @@ static size_t fake_sizes(rl_render_size *out, size_t max)
     return n;
 }
 
+TEST(menu_sound_output_is_a_choice_of_the_backends_outputs_with_any_window_host)
+{
+    fresh(false, "output");
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    look();
+    while (strcmp(g_title, "Sound"))
+        rl_menu_nav(RL_MENU_NEXT), look();
+    int out = find("Output");
+    CHECK(out >= 0);
+    for (int i = 0; i < 10 && rl_menu_test_focus() != out; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    look();
+    CHECK(find("System default") >= 0);
+    cleanup();
+}
+
 TEST(menu_render_resolution_row_lists_the_games_own_sizes_and_hides_with_none)
 {
     fresh(true, "sizes");
