@@ -831,9 +831,10 @@ void nvn_gate_init(const nvn_gate_src *src, uint32_t wanted, uint64_t reserve);
 /** @brief Waits until a compile of the measured footprint fits, then counts it in; pair with nvn_gate_leave. */
 void nvn_gate_enter(void);
 /**
- * @brief Counts a compile out and raises the footprint to the largest per-compile growth seen so far: the process's
- * peak over the busy period (from the first compile in flight to the last) less what it held when it began, the whole
- * of it taken as one compile's (conservative when several ran).
+ * @brief Counts a compile out and raises the footprint to the largest per-compile size seen so far: the process's peak
+ * since the last compile left less what it holds now (the memory the compile gave back), the whole of it taken as one
+ * compile's (conservative when several ran); then starts a new peak window. Memory the rest of the process took and
+ * still holds is not counted.
  */
 void nvn_gate_leave(void);
 /** @brief How long, in ms, a compile that is alone at the gate waits for memory before it runs anyway (default 2000). */

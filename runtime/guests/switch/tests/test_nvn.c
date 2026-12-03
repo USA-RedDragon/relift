@@ -160,6 +160,36 @@ TEST(nvn_warm_gate_keeps_compiles_in_flight_within_the_memory)
     nvn_gate_set_lone_wait(2000);
 }
 
+/**
+ * @brief Memory the rest of the process takes and keeps while compiles run (a scene's textures loaded during a long
+ * warm-up) is not a compile's footprint: a 1 GiB compile during an 8 GiB load measures 1 GiB, so compiles still run
+ * side by side and none waits alone for memory.
+ */
+TEST(nvn_warm_gate_does_not_count_the_process_growth_as_a_compile)
+{
+    uint64_t G = 1ull << 30, small = 1 * G;
+    nvn_gate_src src = { fake_avail, fake_peak, fake_rss, fake_reset };
+    gate_avail = 24 * G;
+    atomic_store(&gate_cur, 2 * G);
+    atomic_store(&gate_peak, 2 * G);
+    nvn_gate_init(&src, 8, 2 * G);
+    nvn_gate_set_lone_wait(60);
+    nvn_gate_enter();
+    atomic_fetch_add(&gate_cur, 8 * G + small);
+    atomic_store(&gate_peak, atomic_load(&gate_cur));
+    atomic_fetch_sub(&gate_cur, small);
+    nvn_gate_leave();
+    CHECK(nvn_gate_footprint() >= small);
+    CHECK(nvn_gate_footprint() < 2 * small);
+    atomic_store(&gate_over, 0);
+    gate_run(&small, 8);
+    CHECK(atomic_load(&gate_over) >= 2u);
+    CHECK_EQ(nvn_gate_lone_runs(), 0u);
+    nvn_gate_set_lone_wait(2000);
+    atomic_store(&gate_cur, 0);
+    atomic_store(&gate_peak, 0);
+}
+
 /** @brief A compile made inside another on one thread (a warm-up item that makes libraries) counts once at the gate. */
 TEST(nvn_warm_gate_counts_a_nested_compile_once)
 {

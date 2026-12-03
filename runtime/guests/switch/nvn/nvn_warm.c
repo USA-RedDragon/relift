@@ -437,13 +437,17 @@ void nvn_gate_leave(void)
         return;
     pthread_mutex_lock(&G.lock);
     if (G.src.peak && G.busy_max) {
-        uint64_t peak = G.src.peak();
-        uint64_t grew = peak > G.idle_rss ? peak - G.idle_rss : 0;
-        /* Conservative: the whole growth is one compile's, however many ran, since one big program beside small ones
+        /* What the process held at its peak since the last compile left and no longer holds: the compile's scratch.
+         * Memory the rest of the process took meanwhile and still holds (a scene's textures loaded during a long
+         * warm-up) is in both and cancels; growth since the busy period began counted it as one compile's. Several
+         * compiles at the peak: the whole difference is one compile's, since one big program beside small ones
          * cannot be told from equal shares. */
-        uint64_t each = grew;
+        uint64_t peak = G.src.peak(), rss = G.src.rss ? G.src.rss() : G.idle_rss;
+        uint64_t each = peak > rss ? peak - rss : 0;
         if (each > G.est)
             G.est = each;
+        if (G.src.reset_peak)
+            G.src.reset_peak();
     }
     G.running--;
     pthread_cond_broadcast(&G.cv);
