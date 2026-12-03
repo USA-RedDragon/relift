@@ -33,6 +33,18 @@ static const rl_menu_presenter *pr = &rl_menu_default_presenter;
 
 static bool portrait(void) { return pr->portrait(&g); }
 
+static void wake(void);
+static void after(void);
+
+void rl_menu_set_presenter(const rl_menu_presenter *p)
+{
+    pthread_mutex_lock(&g.lock);
+    pr->reset();
+    pr = p ? p : &rl_menu_default_presenter;
+    wake();
+    after();
+}
+
 static void wake(void)
 {
     g.dirty = true;
