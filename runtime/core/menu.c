@@ -1349,6 +1349,10 @@ static float layout(row *rows, int n, float x, float y, float cw, int ncols, flo
     bool fixed = false;
     for (int i = 0; i < n; i++)
         fixed |= rows[i].col >= 0;
+    /* on a page of sections, the second column starts at the heading nearest the middle, so no section is split */
+    for (int i = 1, best = -1; ncols > 1 && i < n; i++)
+        if (rows[i].kind == K_LABEL && (best < 0 || abs(i - (n + 1) / 2) < abs(best - (n + 1) / 2)))
+            per = best = i;
     float bottom = y;
     for (int i = 0; i < n; i++) {
         int c = 0;
