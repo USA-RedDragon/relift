@@ -27,19 +27,6 @@ use crate::ui::Ui;
 /// `runtime-dir` setting is empty.
 pub(crate) const RUNTIME_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../runtime");
 
-/// The order the Switch loader maps exefs slots in.
-fn slot_rank(slot: &str) -> u32 {
-    match slot {
-        "rtld" => 0,
-        "main" => 1,
-        "sdk" => 20,
-        s => s
-            .strip_prefix("subsdk")
-            .and_then(|n| n.parse::<u32>().ok())
-            .map_or(30, |n| 2 + n),
-    }
-}
-
 fn read_toml(path: &Path) -> Result<toml::Table, BoxError> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     text.parse::<toml::Table>()
@@ -82,7 +69,7 @@ pub(crate) fn load_slots(
             nso,
         });
     }
-    mods.sort_by_key(|m| slot_rank(&m.slot));
+    mods.sort_by_key(|m| program::load_rank(&m.slot));
     Ok((mods, read_npdm(import)))
 }
 
