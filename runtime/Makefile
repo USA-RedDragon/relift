@@ -485,10 +485,12 @@ $(GBX_OBJS): $(BUILD)/obj/%.o: %.c $(GBX_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(GBX_INC) $(CFLAGS) -c $< -o $@
 
-# The alpha-to-coverage test reads measured tables from the source tree, wherever the tests run from.
-$(call obj,guests/switch/vk/tests/test_nvn_a2c.c): CFLAGS += -DA2C_TABLE_DIR='"$(CURDIR)/tools/a2c_gl"'
+# The alpha-to-coverage test reads measured tables from the source tree, wherever the tests run from. These
+# defines go in CFLAGS_BASE: a CFLAGS on the make command line (the runtime tests' RL_NO_DEBUG_STUB build) replaces
+# target-specific CFLAGS additions.
+$(call obj,guests/switch/vk/tests/test_nvn_a2c.c): CFLAGS_BASE += -DA2C_TABLE_DIR='"$(CURDIR)/tools/a2c_gl"'
 # The recorder test reads the layer's sources for command pointers made outside the recorder.
-$(call obj,guests/switch/nvn/tests/test_nvn_rec.c): CFLAGS += -DNVN_SRC_DIR='"$(CURDIR)/guests/switch/nvn"'
+$(call obj,guests/switch/nvn/tests/test_nvn_rec.c): CFLAGS_BASE += -DNVN_SRC_DIR='"$(CURDIR)/guests/switch/nvn"'
 $(VK_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(VK_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(VK_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
