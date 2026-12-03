@@ -408,12 +408,13 @@ rl_u128 rl_x86_f80_extract_significand(rl_u128, rl_u128);
  * (the intrinsic x86.cpuid): one fixed baseline CPU on every host, a
  * host's own answer for the vendor, family, model, brand string, cache and
  * topology leaves on an x86 host, with every feature bit the lifter does not
- * lift cleared (leaf 1 EDX is masked by edx1, which the lifter computes from
- * the instruction forms it lifts, cpus/x86 features.rs); a fixed
+ * lift cleared (leaf 1 EDX is masked by edx1 and ECX by ecx1, which the
+ * lifter computes from the instruction forms it lifts, cpus/x86
+ * features.rs); a fixed
  * "GenuineIntel" family 6 model CPU of the lifted set on another host, or on
  * an x86 host when the environment variable RELIFT_CPUID is "model".
  */
-RL_RUNTIME_API uint32_t rl_x86_cpuid(uint32_t leaf, uint32_t sub, unsigned reg, uint32_t edx1);
+RL_RUNTIME_API uint32_t rl_x86_cpuid(uint32_t leaf, uint32_t sub, unsigned reg, uint32_t edx1, uint32_t ecx1);
 
 /** @brief The time stamp counter, the intrinsic x86.rdtsc: nanoseconds of the host's monotonic clock. */
 RL_RUNTIME_API uint64_t rl_x86_rdtsc(void);

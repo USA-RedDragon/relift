@@ -466,13 +466,11 @@ uint64_t rl_x86_rdtsc(void) { return rl_clock_ns(); }
 #endif
 #include <stdlib.h>
 
-/** @brief Leaf 1 ECX features that lift: none (no SSE3 or later form is lifted). */
-#define CPUID1_ECX 0u
 /** @brief Extended leaf 0x80000001 EDX bits that duplicate the baseline of leaf 1 (FPU, TSC, CX8, CMOV, MMX, FXSR). */
 #define CPUID_EXT_EDX_KEEP ((1u << 0) | (1u << 4) | (1u << 8) | (1u << 15) | (1u << 23) | (1u << 24))
 
 /** @brief The fixed model CPU: a "GenuineIntel" family 6 part with only the lifted features. */
-static uint32_t model_cpuid(uint32_t leaf, unsigned reg, uint32_t edx1)
+static uint32_t model_cpuid(uint32_t leaf, unsigned reg, uint32_t edx1, uint32_t ecx1)
 {
     uint32_t r[4] = { 0, 0, 0, 0 };
     if (leaf == 0) {
@@ -482,6 +480,7 @@ static uint32_t model_cpuid(uint32_t leaf, unsigned reg, uint32_t edx1)
         r[2] = 0x6c65746e; /* "ntel" */
     } else if (leaf == 1) {
         r[0] = 0x00000633;
+        r[2] = ecx1;
         r[3] = edx1;
     } else if (leaf == 0x80000000u) {
         r[0] = 0x80000000u;
@@ -489,7 +488,7 @@ static uint32_t model_cpuid(uint32_t leaf, unsigned reg, uint32_t edx1)
     return r[reg];
 }
 
-uint32_t rl_x86_cpuid(uint32_t leaf, uint32_t sub, unsigned reg, uint32_t edx1)
+uint32_t rl_x86_cpuid(uint32_t leaf, uint32_t sub, unsigned reg, uint32_t edx1, uint32_t ecx1)
 {
     if (reg >= 4)
         return 0;
@@ -510,7 +509,7 @@ uint32_t rl_x86_cpuid(uint32_t leaf, uint32_t sub, unsigned reg, uint32_t edx1)
         if (leaf == 1 && max >= 1) {
             __cpuid(1, r[0], r[1], r[2], r[3]);
             r[1] &= 0x00ffffffu;
-            r[2] &= CPUID1_ECX;
+            r[2] &= ecx1;
             r[3] &= edx1;
             return r[reg];
         }
@@ -533,5 +532,5 @@ uint32_t rl_x86_cpuid(uint32_t leaf, uint32_t sub, unsigned reg, uint32_t edx1)
         return 0;
     }
 #endif
-    return model_cpuid(leaf, reg, edx1);
+    return model_cpuid(leaf, reg, edx1, ecx1);
 }
