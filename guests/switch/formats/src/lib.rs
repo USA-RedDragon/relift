@@ -25,6 +25,7 @@ pub mod romfs_image;
 pub mod storage;
 pub mod synth;
 pub mod zbic;
+pub mod zs;
 
 pub use bytes::{Sha256Writer, hex, sha256};
 pub use error::{Error, Result};
