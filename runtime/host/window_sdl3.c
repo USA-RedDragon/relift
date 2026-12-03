@@ -20,6 +20,7 @@
 #include <relift/mouse.h>
 #include <relift/input_names.h>
 #include <relift/menu.h>
+#include <relift/padart.h>
 #include <relift/post.h>
 #include <relift/audio.h>
 #include <relift/settings.h>
@@ -1028,6 +1029,30 @@ static void pad_background(void)
     }
 }
 
+static uint8_t pad_model(SDL_Gamepad *g)
+{
+    static const uint8_t kinds[SDL_GAMEPAD_TYPE_COUNT] = {
+        [SDL_GAMEPAD_TYPE_STANDARD] = RL_PAD_KIND_STANDARD,
+        [SDL_GAMEPAD_TYPE_XBOX360] = RL_PAD_KIND_XBOX360,
+        [SDL_GAMEPAD_TYPE_XBOXONE] = RL_PAD_KIND_XBOXONE,
+        [SDL_GAMEPAD_TYPE_PS3] = RL_PAD_KIND_PS3,
+        [SDL_GAMEPAD_TYPE_PS4] = RL_PAD_KIND_PS4,
+        [SDL_GAMEPAD_TYPE_PS5] = RL_PAD_KIND_PS5,
+        [SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO] = RL_PAD_KIND_SWITCH_PRO,
+        [SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT] = RL_PAD_KIND_SWITCH_JOYCON,
+        [SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT] = RL_PAD_KIND_SWITCH_JOYCON,
+        [SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR] = RL_PAD_KIND_SWITCH_JOYCON,
+        [SDL_GAMEPAD_TYPE_GAMECUBE] = RL_PAD_KIND_GAMECUBE,
+        [SDL_GAMEPAD_TYPE_STEAM] = RL_PAD_KIND_STEAM,
+    };
+    SDL_GamepadType t = SDL_GetGamepadType(g);
+    rl_pad_ident id = { .kind = t >= 0 && t < SDL_GAMEPAD_TYPE_COUNT ? kinds[t] : RL_PAD_KIND_UNKNOWN,
+                        .vendor = SDL_GetGamepadVendor(g),
+                        .product = SDL_GetGamepadProduct(g),
+                        .name = SDL_GetGamepadName(g) };
+    return (uint8_t)rl_pad_model_detect(&id);
+}
+
 static void publish(void)
 {
     pad_background();
@@ -1041,6 +1066,7 @@ static void publish(void)
         rl_input_pad *p = &s.pads[n++];
         p->connected = true;
         p->family = pad_family(g);
+        p->model = pad_model(g);
         for (size_t b = 0; b < sizeof g_buttons / sizeof g_buttons[0]; b++)
             if (SDL_GetGamepadButton(g, g_buttons[b].sdl))
                 p->buttons |= 1u << g_buttons[b].rl;

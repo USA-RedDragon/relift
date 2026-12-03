@@ -85,6 +85,8 @@ typedef struct rl_input_pad {
     int16_t rx, ry;
     /** @brief enum rl_input_family of the pad; 0 for a stand-in pad (no real gamepad behind it) or a host that does not know. */
     uint8_t family;
+    /** @brief enum rl_pad_model of the picture that shows this pad (padart.h); 0 with a family means the model the family gets (rl_pad_model_for_family). */
+    uint8_t model;
 } rl_input_pad;
 
 /** @brief One touch point: x and y run from 0 to 65535 across the view. */
