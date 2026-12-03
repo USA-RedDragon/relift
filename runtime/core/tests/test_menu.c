@@ -7,6 +7,7 @@
 #include "runner.h"
 
 #include <relift/appinfo.h>
+#include <relift/frame.h>
 #include <relift/menu.h>
 #include <relift/ports.h>
 #include <relift/settings.h>
@@ -926,4 +927,20 @@ TEST(menu_save_my_pipeline_list_shows_with_a_guests_list_and_zips_it_into_downlo
     unsetenv("XDG_DOWNLOAD_DIR");
     rl_pipeline_list_register(NULL);
     cleanup();
+}
+
+TEST(menu_format_shows_values_through_a_template)
+{
+    char out[64];
+    rl_frame_reset();
+    CHECK(!strcmp(rl_menu_format("{value}%", "100", out, sizeof out), "100%"));
+    CHECK(!strcmp(rl_menu_format("{value:.2f}", "1", out, sizeof out), "1.00"));
+    CHECK(!strcmp(rl_menu_format("{value:.2f}", "0.5", out, sizeof out), "0.50"));
+    CHECK(!strcmp(rl_menu_format("Quality {percent}% ({size})", "0.67", out, sizeof out), "Quality 67% ()"));
+    rl_frame_set_picture(1920, 1080);
+    CHECK(!strcmp(rl_menu_format("Quality {percent}% ({size})", "0.67", out, sizeof out), "Quality 67% (1286x724)"));
+    CHECK(!strcmp(rl_menu_format("{percent}% ({size})", "0.5", out, sizeof out), "50% (960x540)"));
+    CHECK(!strcmp(rl_menu_format("{{value}} {other} {value:%n}", "2", out, sizeof out), "{value} {other} {value:%n}"));
+    CHECK(!strcmp(rl_menu_format("{value}", "123456789", out, 5), "1234"));
+    rl_frame_reset();
 }

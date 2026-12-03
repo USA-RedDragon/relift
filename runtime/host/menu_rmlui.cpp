@@ -727,6 +727,8 @@ struct State {
     std::vector<std::string> openers;
     std::vector<std::string> filter_pages;
     std::vector<Button> formats;
+    /** @brief `stepper` lines: number rows shown as a stepped value, without the bar. */
+    std::vector<std::string> steppers;
     std::vector<Cards> cards;
     std::string cards_note, cards_width, editing_label;
     std::vector<Button> unavailable, enter_edit, enter_toggle, help_when;
@@ -841,8 +843,9 @@ std::string rest(const std::string &l, int n)
  * off and on), and
  * `enter_label <setting key> <words>` (what Enter does on that row, for a hint's {enter}), `filters <page>` (the page
  * shows one of its sections at a time, from tabs of them over its rows: #filters), `format <key prefix>[=<value>]
- * <words>` (how a number row's value reads: the first that matches the key and, when given, the value; {value} in the
- * words is the number), `help_shadow <n>` (n .help-shadow layers before #help in #helpbox, for a soft shadow drawn
+ * <words>` (how a row's value reads: the first that matches the key and, when given, the value; the words are a
+ * rl_menu_format template: {value}, {value:.2f}, {percent}, {size}), `stepper <key prefix>` (a number row shown as a
+ * stepped value with arrows, without its bar), `help_shadow <n>` (n .help-shadow layers before #help in #helpbox, for a soft shadow drawn
  * as layers), `help_fit` (on a tab's page #helpbox is as tall as the tallest help of the settings screen, centred), and
  * `compact_hint` (as hint) and `compact_tabs <words>` (after the page's title) for the compact bar, which a theme with
  * compact hints draws (RL_MENU_COMPACT).
@@ -894,6 +897,8 @@ void configure(State &s)
             s.help_shadow = std::clamp(std::atoi(w[1].c_str()), 0, 32);
         else if (w[0] == "format" && w.size() >= 3)
             s.formats.push_back({ w[1], rest(l, 2) });
+        else if (w[0] == "stepper" && w.size() >= 2)
+            s.steppers.push_back(w[1]);
         else if (w[0] == "filters" && w.size() >= 2)
             s.filter_pages.push_back(rest(l, 1));
         else if (w[0] == "compact_tabs")
@@ -1080,6 +1085,15 @@ const Button *first_match(const std::vector<Button> &list, const rl_menu_row *r)
     return nullptr;
 }
 
+/** @brief Whether a theme `stepper` line shows the number setting key as a stepped value, without its bar. */
+bool stepper(const char *key)
+{
+    for (const std::string &k : S().steppers)
+        if (matches(k, key, nullptr))
+            return true;
+    return false;
+}
+
 /** @brief Whether a theme `format` line takes value v of the setting key. */
 bool has_format(const char *key, const char *v)
 {
@@ -1095,11 +1109,8 @@ std::string formatted(const char *key, const char *v)
     for (const Button &f : S().formats) {
         if (!matches(f.key, key, v))
             continue;
-        std::string out = f.label;
-        size_t at = out.find("{value}");
-        if (at != std::string::npos)
-            out.replace(at, 7, v);
-        return out;
+        char out[256];
+        return rl_menu_format(f.label.c_str(), v, out, sizeof out);
     }
     return v;
 }
@@ -1155,6 +1166,12 @@ std::string row_markup(const rl_menu_model *m, const rl_menu_row &r, int i, bool
             break;
         }
         case K_SLIDER: {
+            if (r.d && stepper(r.d->key)) {
+                o += "<div class=\"spin\"><div class=\"arrow left\"></div><span class=\"value\">" +
+                     esc(formatted(r.d->key, r.value).c_str()) +
+                     "</span><div class=\"arrow right\"></div><div class=\"ring\"></div></div>";
+                break;
+            }
             float at = r.frac < 0 ? 0 : r.frac > 1 ? 100 : r.frac * 100;
             std::string pct = Rml::ToString(at) + "%";
             o += "<div class=\"spin\"><div class=\"arrow left\"></div><span class=\"value\">" +

@@ -14,6 +14,7 @@
 #include "png.h"
 #include "present.h"
 
+#include <relift/frame.h>
 #include <relift/post.h>
 #include <relift/settings.h>
 
@@ -1875,6 +1876,7 @@ void rl_present_frame(rl_present *p, const uint8_t *rgb, uint32_t width, uint32_
     }
     if (!p || !rgb || !width || !height)
         return;
+    rl_frame_set_picture(width, height);
     frame_limit(p);
     size_t bytes = (size_t)width * height * 3;
     pthread_mutex_lock(&p->lock);

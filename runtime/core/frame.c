@@ -57,6 +57,21 @@ float rl_frame_seconds(void)
 
 uint64_t rl_frame_count(void) { return __atomic_load_n(&g_frames, __ATOMIC_RELAXED); }
 
+/** @brief The guest's picture size: width in the low word, height above. */
+static uint64_t g_picture;
+
+void rl_frame_set_picture(uint32_t width, uint32_t height)
+{
+    __atomic_store_n(&g_picture, (uint64_t)height << 32 | width, __ATOMIC_RELAXED);
+}
+
+void rl_frame_picture(uint32_t *width, uint32_t *height)
+{
+    uint64_t v = __atomic_load_n(&g_picture, __ATOMIC_RELAXED);
+    *width = (uint32_t)v;
+    *height = (uint32_t)(v >> 32);
+}
+
 double rl_time_seconds(void) { return (double)rl_guest_clock_ns() * 1e-9; }
 
 void rl_frame_reset(void)
@@ -65,6 +80,7 @@ void rl_frame_reset(void)
     __atomic_store_n(&g_seconds_bits, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&g_frames, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&g_cap_bits, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_picture, 0, __ATOMIC_RELAXED);
 }
 
 typedef struct pad_slot {
