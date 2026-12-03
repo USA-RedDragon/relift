@@ -274,7 +274,7 @@ RL_RUNTIME_API void rl_io_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t
  * set through rl_dirty_mark. rl_dirty_take reads and clears them.
  *
  * The granule is a constant of the lifted code, not the host page: the marks are plain stores, so a 16 KiB host page
- * changes nothing, and 4 KiB is the guest page of every guest that uses them.
+ * changes nothing, and the granule is the guest page of every guest that uses them.
  */
 #define RL_DIRTY_SHIFT 12u
 /** @brief Bytes of guest memory one mark stands for. */
@@ -285,8 +285,8 @@ RL_RUNTIME_API void rl_io_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t
  * @brief How far from the stack pointer a plain store may land and set no mark (relift_emit's STACK_REACH): a store at
  * the stack pointer at block entry plus a constant of less than this either way. The exemption is sound only for
  * memory no layer tracks by marks, so such a layer keeps every page within this distance of a guest stack on another
- * kind of tracking (the Switch: nvn_track_add_marks and hos_stack_spans). More than any immediate offset reaches
- * (65520 for a 16-byte store), so only frames over 64 KiB that build an offset with an add mark their far stores.
+ * kind of tracking (the guest layer's own). More than any immediate offset reaches (65520 for a 16-byte store),
+ * so only frames larger than this that build an offset with an add mark their far stores.
  */
 #define RL_DIRTY_STACK_REACH (UINT64_C(1) << 16)
 /** @brief Most marks the table holds (a guest space of up to RL_DIRTY_CAP << RL_DIRTY_SHIFT bytes, 1 TiB). */
