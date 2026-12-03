@@ -449,6 +449,25 @@ static bool store_deferred(const module *m, int stage)
 /** @brief The module of the program with key key at code for stage (module_of, after its key is known). */
 static module *module_keyed(replay *r, uint64_t code, int stage, const char key[65]);
 
+#define MODULE_MEMO 64u
+
+static int module_memo_forced = -1;
+
+/**
+ * @brief RELIFT_NVN_MODULE_MEMO=1 (RELIFT_NVN_AB=MODULE_MEMO:<n> for the in-run A/B): module_keyed keeps, per stage, the
+ * modules of the last MODULE_MEMO program keys it found by a key-indexed table, not only the last one, so a draw that
+ * alternates programs takes its module without the module table's lock and hash. Modules live as long as the process.
+ * Stages past the graphics and compute ones (module_keyed's shared last slot) are looked up as before.
+ */
+static bool module_memo_on(void)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    if (module_memo_forced >= 0)
+        return module_memo_forced;
+    return nvn_flag("RELIFT_NVN_MODULE_MEMO", &on, &is_ab);
+}
+
 static module *module_of(replay *r, uint64_t code, int stage)
 {
     char key[65];
@@ -511,11 +530,36 @@ static module *module_keyed(replay *r, uint64_t code, int stage, const char key[
         }
         return last[ls].m;
     }
+    static _Thread_local struct {
+        char key[65];
+        module *m;
+    } seen[NVN_STAGES + 1][MODULE_MEMO];
+    uint32_t at = ((uint32_t)(uint8_t)key[0] * 31u + (uint8_t)key[1]) * 31u + (uint8_t)key[2];
+    at = (at ^ (uint32_t)(uint8_t)key[3] * 0x9E37u) % MODULE_MEMO;
+    bool memo = stage >= 0 && stage < (int)NVN_STAGES && module_memo_on();
+    module *m = NULL;
+    if (memo && seen[ls][at].m && !memcmp(seen[ls][at].key, key, 65)) {
+        m = seen[ls][at].m;
+        memcpy(last[ls].key, key, 65);
+        last[ls].m = m;
+        if (m->global_store) {
+            if (!store_deferred(m, stage)) {
+                nvn_vk_mark_program(m->key, stage);
+                nvn_vk_mark_store(store_marked(m));
+            }
+            store_note(m, stage);
+        }
+        return m;
+    }
     char why[800];
-    module *m = nvn_module_get(key, stage, why, sizeof why);
+    m = nvn_module_get(key, stage, why, sizeof why);
     if (m) {
         memcpy(last[ls].key, key, 65);
         last[ls].m = m;
+        if (memo) {
+            memcpy(seen[ls][at].key, key, 65);
+            seen[ls][at].m = m;
+        }
     }
     if (!m) {
         char noted[65];
