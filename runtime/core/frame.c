@@ -4,6 +4,8 @@
  */
 #include "core.h"
 
+#include <relift/control.h>
+#include <relift/fps.h>
 #include <relift/frame.h>
 #include <relift/mods.h>
 #include <relift/pad.h>
@@ -37,6 +39,8 @@ void rl_frame_presented(void)
     rl_mods_frame();
     uint64_t now = rl_guest_clock_ns();
     uint64_t prev = __atomic_exchange_n(&g_last_ns, now, __ATOMIC_ACQ_REL);
+    rl_fps_frame(now);
+    rl_control_start();
     __atomic_fetch_add(&g_frames, 1, __ATOMIC_RELAXED);
     if (prev && now > prev)
         __atomic_store_n(&g_seconds_bits, bits_of((float)((double)(now - prev) * 1e-9)), __ATOMIC_RELAXED);

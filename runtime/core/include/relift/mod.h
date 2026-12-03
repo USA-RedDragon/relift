@@ -30,6 +30,7 @@
 #error "relift/mod.h is for the source of a bundled mod, which relift build compiles with its CPU's header"
 #endif
 
+#include <relift/control.h>
 #include <relift/frame.h>
 #include <relift/hud.h>
 #include <relift/hwprofile.h>

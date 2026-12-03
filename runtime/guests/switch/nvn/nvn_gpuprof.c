@@ -24,6 +24,7 @@
 #include "gpumem.h"
 #include "hos.h"
 
+#include <relift/fps.h>
 #include <relift/settings.h>
 
 #include <stdarg.h>
@@ -541,6 +542,8 @@ void nvn_gpuprof_report(double frames)
            "(%.2f presents)",
            gp.span_ns / 1e6 / frames, (double)gp.batches / frames, gp.between_ns / 1e6 / frames,
            pres_ns / 1e6 / frames, pres_n / frames);
+    rl_fps_part(0, "GPU work", (float)(gp.span_ns / 1e6 / frames), 0xf87171);
+    rl_fps_part(1, "GPU waiting", (float)(gp.between_ns / 1e6 / frames), 0x7d838e);
     /* By kind: passes by target size, dispatches together, the rest by their first word. */
     struct {
         char key[24];

@@ -76,6 +76,8 @@ static const char *const g_video_choices[] = { "auto", "sdl3", "headless", "none
 static const char *const g_present_choices[] = { "auto", "fifo", "relaxed", "latest_ready", "mailbox", "immediate" };
 static const char *const g_aa_choices[] = { "off", "fxaa", "smaa" };
 static const char *const g_colour_vision_choices[] = { "off", "protan", "deutan", "tritan" };
+static const char *const g_fps_choices[] = { "off", "rate", "time", "graph" };
+static const char *const g_fps_corner_choices[] = { "top_right", "top_left", "bottom_right", "bottom_left" };
 static const char *const g_aa_quality_choices[] = { "low", "medium", "high", "ultra" };
 static const char *const g_filter_choices[] = { "default", "integer", "nearest", "sharp_bilinear" };
 static const char *const g_gpu_math_choices[] = { "exact", "native" };
@@ -145,6 +147,14 @@ static const char *const g_ui_picture_aa_help[] = {
 };
 static const char *const g_ui_picture_colour_vision_labels[] = { "Off", "Protan (red-green)", "Deutan (red-green)",
                                                                   "Tritan (blue-yellow)" };
+static const char *const g_ui_fps_labels[] = { "Off", "Rate", "Rate and frame time", "Graph and parts" };
+static const char *const g_ui_fps_help[] = {
+    "No counter",
+    "The frames per second",
+    "Adds the frame time and its slowest 1%",
+    "Adds the last four seconds of frame times and where the time goes",
+};
+static const char *const g_ui_fps_corner_labels[] = { "Top right", "Top left", "Bottom right", "Bottom left" };
 static const char *const g_ui_picture_aa_quality_labels[] = { "Low", "Medium", "High", "Ultra" };
 static const char *const g_ui_picture_filter_labels[] = {
     "Automatic",
@@ -234,6 +244,16 @@ static const rl_setting_def g_runtime_defs[] = {
                        "down, left, right, accept, back, next, prev, page=<title>, dark, light, quit and shot=<file.png> (what "
                        "the window shows). Empty: off",
         .env = "RELIFT_MENU_SCRIPT",
+        .audience = RL_AUDIENCE_DEBUG,
+    },
+    {
+        .key = "control.socket",
+        .type = RL_SETTING_STRING,
+        .label = "Control socket",
+        .description = "Starts the control bridge: a local socket (a Unix socket on Linux, macOS and Android; a pipe name on \
+Windows) that a tool reads the game's published values from, as newline-delimited JSON (docs/reference/control.md). The \
+folder must be yours and closed to others. Empty: off",
+        .env = "RELIFT_CONTROL",
         .audience = RL_AUDIENCE_DEBUG,
     },
     {
@@ -570,6 +590,46 @@ vision deficiency, keeping luminance and greys. Anything but off changes the pic
         .order = 55,
         .help = "Recolours the picture for colour vision deficiency",
         .choice_labels = g_ui_picture_colour_vision_labels,
+    },
+    {
+        .key = "overlay.fps",
+        .type = RL_SETTING_ENUM,
+        .label = "FPS counter",
+        .apply = RL_APPLY_LIVE,
+        .description = "A card in a corner of the window with the frame rate and, from the next levels, the frame time \
+with its slowest 1%, the last four seconds of frame times and where the time goes. Drawn over the picture by the \
+runtime, for every game; it is not in screenshots of the game",
+        .choices = g_fps_choices,
+        .nchoices = 4,
+        .page = "Picture",
+        .order = 90,
+        .help = "Shows the frame rate over the picture",
+        .choice_labels = g_ui_fps_labels,
+        .choice_help = g_ui_fps_help,
+    },
+    {
+        .key = "overlay.fps_corner",
+        .type = RL_SETTING_ENUM,
+        .label = "FPS counter corner",
+        .apply = RL_APPLY_LIVE,
+        .description = "The corner of the window the FPS counter's card sits in",
+        .choices = g_fps_corner_choices,
+        .nchoices = 4,
+        .page = "Picture",
+        .order = 91,
+        .help = "Where the FPS counter sits",
+        .choice_labels = g_ui_fps_corner_labels,
+    },
+    {
+        .key = "overlay.fps_resolution",
+        .type = RL_SETTING_BOOL,
+        .label = "FPS counter resolution lines",
+        .apply = RL_APPLY_LIVE,
+        .description = "Adds the size the 3D is drawn at, what upscales it and the size it gives to the FPS counter's \
+card, as the last frame drew them (for games whose layer reports them)",
+        .page = "Picture",
+        .order = 92,
+        .help = "Adds the 3D size and the upscaler to the counter",
     },
     {
         .key = "picture.aa_quality",

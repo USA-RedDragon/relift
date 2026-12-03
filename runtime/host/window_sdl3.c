@@ -34,6 +34,7 @@
 #endif
 
 #include "core.h"
+#include "fps_int.h"
 #include "hostlib.h"
 #include "present.h"
 #include "snapshot.h"
@@ -378,6 +379,9 @@ static struct {
     size_t cap;
     uint8_t *comp;
     size_t comp_cap;
+    uint8_t *fps;
+    size_t fps_cap;
+    const uint8_t *fps_base;
 } g_wu;
 
 /** @brief The first window of the program's own display that has a presenter: where the compile screen shows. */
@@ -2169,7 +2173,7 @@ static const uint8_t *wu_over_pad(uint64_t now_ns, const uint8_t *card, uint32_t
  * @brief The window's overlay, its time moved on first: the compile screen's corner card while it shows (over the
  * on-screen controller when that is in use), else the controller; NULL when neither is.
  */
-static const uint8_t *pad_pixels(void *user, uint64_t now_ns, uint32_t *width, uint32_t *height, int32_t dirty[4])
+static const uint8_t *base_pixels(void *user, uint64_t now_ns, uint32_t *width, uint32_t *height, int32_t dirty[4])
 {
     sdl_win *w = user;
     if (w && !w->head.extra && rl_menu_state() != RL_MENU_CLOSED) {
@@ -2198,6 +2202,69 @@ static const uint8_t *pad_pixels(void *user, uint64_t now_ns, uint32_t *width, u
         return NULL;
     rl_touchpad_tick(now_ns);
     return rl_touchpad_pixels(width, height, dirty);
+}
+
+/**
+ * @brief The window's overlay with the FPS counter's card over it (premultiplied over) in one buffer, since a presenter
+ * takes one overlay: the menu, the compile screen or the controller from base_pixels, or the card alone.
+ */
+static const uint8_t *pad_pixels(void *user, uint64_t now_ns, uint32_t *width, uint32_t *height, int32_t dirty[4])
+{
+    sdl_win *w = user;
+    uint32_t bw = 0, bh = 0;
+    int32_t bd[4] = { 0 };
+    const uint8_t *base = base_pixels(user, now_ns, &bw, &bh, bd);
+    uint32_t vw = w ? __atomic_load_n(&w->width, __ATOMIC_RELAXED) : 0, vh = w ? __atomic_load_n(&w->height, __ATOMIC_RELAXED) : 0;
+    int32_t cd[4] = { 0 };
+    const uint8_t *card = w && !w->head.extra ? rl_fps_pixels(now_ns, vw, vh, cd) : NULL;
+    if (!card) {
+        g_wu.fps_base = NULL;
+        *width = bw;
+        *height = bh;
+        memcpy(dirty, bd, sizeof bd);
+        return base;
+    }
+    if (!base || bw != vw || bh != vh) {
+        g_wu.fps_base = NULL;
+        *width = vw;
+        *height = vh;
+        memcpy(dirty, cd, sizeof cd);
+        return card;
+    }
+    size_t bytes = (size_t)vw * vh * 4;
+    bool fresh = bytes != g_wu.fps_cap || g_wu.fps_base != base;
+    if (fresh) {
+        uint8_t *g = realloc(g_wu.fps, bytes);
+        if (!g) {
+            *width = bw;
+            *height = bh;
+            memcpy(dirty, bd, sizeof bd);
+            return base;
+        }
+        g_wu.fps = g;
+        g_wu.fps_cap = bytes;
+    }
+    g_wu.fps_base = base;
+    *width = vw;
+    *height = vh;
+    memset(dirty, 0, 4 * sizeof *dirty);
+    if (!fresh && !(bd[2] > 0 && bd[3] > 0) && !(cd[2] > 0 && cd[3] > 0))
+        return g_wu.fps;
+    memcpy(g_wu.fps, base, bytes);
+    int32_t ext[4];
+    rl_fps_extent(ext);
+    for (int32_t y = ext[1]; y < ext[3] && y < (int32_t)vh; y++)
+        for (int32_t x = ext[0]; x < ext[2] && x < (int32_t)vw; x++) {
+            size_t at = ((size_t)y * vw + (size_t)x) * 4;
+            uint32_t a = card[at + 3];
+            if (!a)
+                continue;
+            for (int k = 0; k < 4; k++)
+                g_wu.fps[at + (size_t)k] = (uint8_t)(card[at + (size_t)k] + g_wu.fps[at + (size_t)k] * (255 - a) / 255);
+        }
+    dirty[2] = (int32_t)vw;
+    dirty[3] = (int32_t)vh;
+    return g_wu.fps;
 }
 
 /**

@@ -257,6 +257,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
         ),
         "menu.launch" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "menu.script" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
+        "control.socket" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "present.capture" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "video" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "language" => switch(ui(
@@ -409,6 +410,41 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "Deutan (red-green)",
                 "Tritan (blue-yellow)",
             ],
+            &[],
+        ),
+        "overlay.fps" => ui(
+            Audience::Player,
+            "Picture",
+            90,
+            &[],
+            Scope::Game,
+            "Shows the frame rate over the picture",
+            &["Off", "Rate", "Rate and frame time", "Graph and parts"],
+            &[
+                "No counter",
+                "The frames per second",
+                "Adds the frame time and its slowest 1%",
+                "Adds the last four seconds of frame times and where the time goes",
+            ],
+        ),
+        "overlay.fps_corner" => ui(
+            Audience::Player,
+            "Picture",
+            91,
+            &[],
+            Scope::Game,
+            "Where the FPS counter sits",
+            &["Top right", "Top left", "Bottom right", "Bottom left"],
+            &[],
+        ),
+        "overlay.fps_resolution" => ui(
+            Audience::Player,
+            "Picture",
+            92,
+            &[],
+            Scope::Game,
+            "Adds the 3D size and the upscaler to the counter",
+            &[],
             &[],
         ),
         "picture.aa_quality" => ui(
@@ -923,6 +959,13 @@ pub fn runtime_settings() -> Vec<Setting> {
             SettingKind::String,
         ),
         s(
+            "control.socket",
+            "Control socket",
+            "Starts the control bridge: a local socket (a Unix socket on Linux, macOS and Android; a pipe name on Windows) that a tool reads the game's published values from, as newline-delimited JSON (docs/reference/control.md). The folder must be yours and closed to others. Empty: off",
+            Value::String(String::new()),
+            SettingKind::String,
+        ),
+        s(
             "video.frame_limit",
             "Frame limit",
             "The most pictures a second the game hands the window: off, 30, 60 or 120. The game waits for its turn when it would hand more, so a fast guest does not run ahead of the limit",
@@ -1138,6 +1181,42 @@ pub fn runtime_settings() -> Vec<Setting> {
                         .map(String::from)
                         .into(),
                 },
+            )
+        },
+        Setting {
+            apply: Apply::Live,
+            ..s(
+                "overlay.fps",
+                "FPS counter",
+                "A card in a corner of the window with the frame rate and, from the next levels, the frame time with its slowest 1%, the last four seconds of frame times and where the time goes. Drawn over the picture by the runtime, for every game; it is not in screenshots of the game",
+                Value::String("off".into()),
+                SettingKind::Enum {
+                    choices: ["off", "rate", "time", "graph"].map(String::from).into(),
+                },
+            )
+        },
+        Setting {
+            apply: Apply::Live,
+            ..s(
+                "overlay.fps_corner",
+                "FPS counter corner",
+                "The corner of the window the FPS counter's card sits in",
+                Value::String("top_right".into()),
+                SettingKind::Enum {
+                    choices: ["top_right", "top_left", "bottom_right", "bottom_left"]
+                        .map(String::from)
+                        .into(),
+                },
+            )
+        },
+        Setting {
+            apply: Apply::Live,
+            ..s(
+                "overlay.fps_resolution",
+                "FPS counter resolution lines",
+                "Adds the size the 3D is drawn at, what upscales it and the size it gives to the FPS counter's card, as the last frame drew them (for games whose layer reports them)",
+                Value::Bool(false),
+                SettingKind::Bool,
             )
         },
         Setting {
@@ -3239,8 +3318,8 @@ default = "gamepad:south,key:z"
         let listed: Vec<String> = runtime_settings().into_iter().map(|s| s.key).collect();
         assert_eq!(declared, listed);
         assert!(runtime_settings().iter().all(|s| key_ok(&s.key)));
-        assert_eq!(switch_section(Vec::new()).runtime.len(), 80);
-        assert_eq!(section(Vec::new()).runtime.len(), 78);
+        assert_eq!(switch_section(Vec::new()).runtime.len(), 84);
+        assert_eq!(section(Vec::new()).runtime.len(), 82);
     }
 
     #[test]
