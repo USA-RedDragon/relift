@@ -3775,18 +3775,19 @@ static bool submit_recorded(replay *r)
     }
     VkSubmitInfo si = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &g.cb };
     uint64_t signal = g.timeline_value + 1;
-    VkTimelineSemaphoreSubmitInfo tsi = { .sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO,
-                                          .signalSemaphoreValueCount = 1,
-                                          .pSignalSemaphoreValues = &signal };
+    VkTimelineSemaphoreSubmitInfo tsi = { .sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO };
     bool host = g.timeline_ok && !tl_gpu();
     if (g.timeline_ok && !host) {
         si.pNext = &tsi;
         si.signalSemaphoreCount = 1;
         si.pSignalSemaphores = &g.timeline;
+        tsi.signalSemaphoreValueCount = 1;
+        tsi.pSignalSemaphoreValues = &signal;
     }
     VkPipelineStageFlags hold_stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
     VkSemaphore hold_sem = hold.sem;
     if (hold_sem && g.timeline_ok) {
+        si.pNext = &tsi;
         tsi.waitSemaphoreValueCount = 1;
         tsi.pWaitSemaphoreValues = &hold.value;
         si.waitSemaphoreCount = 1;
