@@ -704,6 +704,7 @@ const CHARTERS: &[Charter] = &[
             "configulator-rs",
             "image-webp",
             "jpeg-decoder",
+            "png",
             "relift-analyze",
             "relift-build",
             "relift-cache",
