@@ -533,13 +533,20 @@ The Switch layer also logs where the device memory of its host images goes, with
 setting:
 
 ```
-host images: 6076 holding 13307.4 MiB of device memory (1 retired, waiting to be freed); pool 0x10bd42dd28: 4397 images over 4397 addresses, 9959.8 MiB (0.0 MiB sharing an address); ...
+host images: 6076 holding 13307.4 MiB of device memory, 0.0 MiB of it in system memory (0 moved to the device, 0.0 MiB; 1 retired, waiting to be freed); pool 0x10bd42dd28: 4397 images over 4397 addresses, 9959.8 MiB (0.0 MiB sharing an address); ...
 ```
 
 Each image has device memory of its own, so the three pools named (those whose images hold the most) cost the sum of
 their images, not the pool's size; `sharing an address` is what images placed over the same storage address as a
 larger one add (a render target pool reused for several formats or sizes). Compare two runs' lines (a setting on and
 off) to name what a change adds to the device memory.
+
+`RELIFT_NVN_SYNC_SYSMEM=1` (opt-in while it is measured) places the images the registered-texture sync makes for
+textures nothing else has looked up (single-sample color images only) in system memory, which the GPU samples over the
+bus, where the device has such a memory type (a discrete GPU; on unified memory nothing changes). The first lookup of
+such an image by any other path (a draw's handle bind, a render target, a copy, DLSS) moves it to device memory: a
+copy on the GPU into a new image, whose views the texture set slots and render target state take. `in system memory`
+and `moved to the device` in the line above count them; the snapshot's images.tsv has a `sysmem` column.
 
 ## Where a thread waits (Android)
 

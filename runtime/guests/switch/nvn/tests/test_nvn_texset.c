@@ -407,6 +407,105 @@ TEST(nvn_texset_a_handle_read_out_of_memory_samples_the_texture_registered_under
     CHECK(nvn_texset_pinned() > 4097u);
 }
 
+TEST(nvn_sync_sysmem_takes_a_memory_type_outside_the_device)
+{
+    VkPhysicalDeviceMemoryProperties keep = g.memprops;
+    memset(&g.memprops, 0, sizeof g.memprops);
+    g.memprops.memoryHeapCount = 2;
+    g.memprops.memoryHeaps[0].flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT;
+    g.memprops.memoryTypeCount = 4;
+    g.memprops.memoryTypes[0] = (VkMemoryType){ VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0 };
+    g.memprops.memoryTypes[1] = (VkMemoryType){ 0, 0 };
+    g.memprops.memoryTypes[2] = (VkMemoryType){ 0, 1 };
+    g.memprops.memoryTypes[3] = (VkMemoryType){ VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, 1 };
+    CHECK_EQ(nvn_vk_mem_type_outside(0xfu), 2);
+    CHECK_EQ(nvn_vk_mem_type_outside(0x8u), 3);
+    CHECK_EQ(nvn_vk_mem_type_outside(0x3u), -1);
+    g.memprops.memoryHeaps[1].flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT;
+    CHECK_EQ(nvn_vk_mem_type_outside(0xfu), -1);
+    g.memprops = keep;
+}
+
+/**
+ * The registered sync makes its images in system memory where the device has a memory type there, and the first
+ * lookup by another path moves the image to device memory: the same image, the same texels through the same handle,
+ * including texels the GPU wrote (a clear), which the guest bytes do not hold.
+ */
+TEST(nvn_sync_sysmem_places_by_origin_and_a_draw_lookup_moves_it_with_its_texels)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    CHECK(nvn_texset_layout());
+    if (!hos.vm.host_page) {
+        hos.vm.host_page = 4096;
+        hos.vm.size = 0x10000;
+    }
+    nvn_vk_sync_sysmem_set(1);
+    static rl_ctx c;
+    static uint8_t mem[0x10000];
+    nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    static replay r;
+    memset(&r, 0, sizeof r);
+    r.c = &c;
+    r.mem = mem;
+    r.st = &st;
+    const uint64_t pool = 0x100, tex_a = 0x200, storage_a = 0x4000;
+    CHECK(nvn_pool_make(pool, 0, 0x10000, 0x2a1));
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 4, .height = 4, .depth = 1, .levels = 1, .flags = 1u << 4,
+                       .stride = 32, .swizzle = { 2, 3, 4, 5 }, .pool = pool, .offset = storage_a };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(tex_a, &d, NULL));
+    for (uint32_t y = 0; y < 4; y++)
+        for (uint32_t x = 0; x < 4; x++) {
+            uint8_t *a = mem + storage_a + y * 32 + x * 4;
+            a[0] = (uint8_t)(0x10 + x);
+            a[1] = (uint8_t)(0x20 + y);
+            a[2] = 0x33;
+            a[3] = 0x44;
+        }
+    c.x[1] = 5;
+    c.x[2] = tex_a;
+    c.x[3] = 0;
+    nvnh_nvnTexturePoolRegisterTexture(&c, mem);
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    CHECK(nvn_vk_flush(&r));
+    vimg *v = (vimg *)nvn_texset_slot_image(5);
+    CHECK(v != NULL);
+    VkMemoryRequirements req;
+    VK(vkGetImageMemoryRequirements)(g.dev, v->image, &req);
+    bool outside = nvn_vk_mem_type_outside(req.memoryTypeBits) >= 0;
+    CHECK_EQ(v->sysmem, outside);
+    uint32_t before[2] = { 0, 0 }, after[2] = { 0, 0 };
+    run_read_handle(5u | 7u << 20, before);
+    CHECK_EQ(before[1], 5u);
+    CHECK_EQ(before[0], 0x443320u << 8 | 0x11u);
+    CHECK(nvn_vk_begin(&r));
+    VkClearColorValue cc = { .float32 = { 10 / 255.0f, 11 / 255.0f, 12 / 255.0f, 13 / 255.0f } };
+    VkImageSubresourceRange cr = nvn_vk_image_range(v);
+    VK(vkCmdClearColorImage)(g.cb, v->image, VK_IMAGE_LAYOUT_GENERAL, &cc, 1, &cr);
+    nvn_vk_barrier(g.cb);
+    CHECK(nvn_vk_flush(&r));
+    run_read_handle(5u | 7u << 20, before);
+    CHECK_EQ(before[0], 0x0d0c0b0au);
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    CHECK(v->sysmem == outside);
+    VkImage old = v->image;
+    CHECK(nvn_vk_image(&r, tex_a) == v);
+    CHECK(!v->sysmem);
+    CHECK(outside ? v->image != old : v->image == old);
+    CHECK(nvn_texset_slot_image(5) == v);
+    CHECK(nvn_vk_flush(&r));
+    run_read_handle(5u | 7u << 20, after);
+    CHECK_EQ(after[0], before[0]);
+    CHECK_EQ(after[1], before[1]);
+    uint64_t moved, bytes;
+    nvn_vk_moved_stats(&moved, &bytes);
+    CHECK_EQ(moved, outside ? 1u : 0u);
+    nvn_vk_sync_sysmem_set(-1);
+}
+
 TEST(nvn_one_dimensional_textures_get_host_images_of_their_own_dimension)
 {
     nvn_probes probes;

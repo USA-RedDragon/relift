@@ -1352,6 +1352,85 @@ static int storage_live(replay *r, uint32_t id, uint64_t tex, bool *live)
                        id, (unsigned long long)tex, (unsigned long long)d.pool, (unsigned long long)d.storage);
 }
 
+/**
+ * @brief Writes slot sl's sampled descriptors for image v seen through view nv (NULL for none) as kind and dim, with
+ * null ones for the rest; the views made for nv are the slot's own, the slot's earlier own views are destroyed (its
+ * earlier readers have run or are in a submitted batch). UINT32_MAX, or the dimension whose view cannot be made.
+ */
+static uint32_t write_sampled(uint32_t sl, vimg *v, uint32_t kind, uint32_t dim, const nvn_view *nv)
+{
+    for (uint32_t d = 0; d < DIMS; d++)
+        if (t.tex_views[sl][d]) {
+            VK(vkDestroyImageView)(g.dev, t.tex_views[sl][d], NULL);
+            t.tex_views[sl][d] = NULL;
+        }
+    VkDescriptorImageInfo ii[DIMS];
+    VkWriteDescriptorSet w[DIMS];
+    uint32_t layers = nvn_texset_view_layers(v, nv);
+    uint32_t n = 0, fit = nvn_texset_fit(dim, v->d.width, v->d.height, layers);
+    for (uint32_t d = 0; d < DIMS; d++) {
+        if (!(fit & (1u << d)))
+            continue;
+        VkImageView iv = nvn_vk_view(v, view_types[d], nv);
+        if (!iv)
+            return d;
+        if (nv)
+            t.tex_views[sl][d] = iv;
+        ii[n] = (VkDescriptorImageInfo){ NULL, iv, VK_IMAGE_LAYOUT_GENERAL };
+        w[n] = (VkWriteDescriptorSet){ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                                       .dstSet = t.set,
+                                       .dstBinding = 1 + 10 * kind + d,
+                                       .dstArrayElement = sl,
+                                       .descriptorCount = 1,
+                                       .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+                                       .pImageInfo = &ii[n] };
+        n++;
+    }
+    VK(vkUpdateDescriptorSets)(g.dev, n, w, 0, NULL);
+    null_rest(sl, false, kind, fit);
+    return UINT32_MAX;
+}
+
+bool nvn_texset_syncing(void) { return t.syncing; }
+
+bool nvn_texset_image_moved(replay *r, vimg *v)
+{
+    if (!t.ok)
+        return true;
+    for (uint32_t sl = 0; sl < t.ntex; sl++) {
+        if (t.tex_img[sl] != v)
+            continue;
+        if (!slot_settle_at(r, sl, "nvn_texset.c: image moved to device memory"))
+            return false;
+        nvn_view nv;
+        bool has_view = t.tex_view[sl][16] != 0;
+        if (has_view && nvn_view_read(r->c, r->mem, t.tex_view[sl], &nv) != RL_OK)
+            return false;
+        uint32_t dim = dim_of(has_view && nv.has_target ? nv.target : v->d.target);
+        if (write_sampled(sl, v, t.tex_kind[sl], dim, has_view ? &nv : NULL) != UINT32_MAX) {
+            nvn_vk_fatal(r->c, "texture slot %u: no view of its image after the image moved to device memory", sl);
+            return false;
+        }
+        if (sl < t.nimg) {
+            for (uint32_t at = 0; at < IMAGE_KINDS * 8u; at++)
+                if (t.img_views[sl][at]) {
+                    if (t.ndead_views[t.cur_slot] == DEAD_VIEWS) {
+                        if (!nvn_vk_flush(r))
+                            return false;
+                        VK(vkDestroyImageView)(g.dev, t.img_views[sl][at], NULL);
+                    } else {
+                        t.dead_views[t.cur_slot][t.ndead_views[t.cur_slot]++] = t.img_views[sl][at];
+                    }
+                    t.img_views[sl][at] = NULL;
+                }
+            null_rest(sl, true, 0, 0);
+            t.img_done[sl] = false;
+        }
+        slot_touch(sl);
+    }
+    return true;
+}
+
 static int bind_texture_slot(replay *r, uint32_t handle, uint32_t *kind, uint32_t *dim, uint32_t *slot, bool with_sampler,
                              bool as_image)
 {
@@ -1484,35 +1563,9 @@ static int bind_texture_slot(replay *r, uint32_t handle, uint32_t *kind, uint32_
     if (!ring && t.tex_img[sl] && !slot_settle_at(r, sl, "nvn_texset.c: id's slot rebound"))
         return nvn_vk_stop(r, "the host device failed a submit");
     slot_busy(sl);
-    for (uint32_t d = 0; d < DIMS; d++)
-        if (t.tex_views[sl][d]) {
-            VK(vkDestroyImageView)(g.dev, t.tex_views[sl][d], NULL);
-            t.tex_views[sl][d] = NULL;
-        }
-    VkDescriptorImageInfo ii[DIMS];
-    VkWriteDescriptorSet w[DIMS];
-    uint32_t layers = nvn_texset_view_layers(v, has_view ? &nv : NULL);
-    uint32_t n = 0, fit = nvn_texset_fit(*dim, v->d.width, v->d.height, layers);
-    for (uint32_t d = 0; d < DIMS; d++) {
-        if (!(fit & (1u << d)))
-            continue;
-        VkImageView iv = nvn_vk_view(v, view_types[d], has_view ? &nv : NULL);
-        if (!iv)
-            return nvn_vk_stop(r, "cannot make a view of texture id %u as dimension %u", id, d);
-        if (has_view)
-            t.tex_views[sl][d] = iv;
-        ii[n] = (VkDescriptorImageInfo){ NULL, iv, VK_IMAGE_LAYOUT_GENERAL };
-        w[n] = (VkWriteDescriptorSet){ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                                       .dstSet = t.set,
-                                       .dstBinding = 1 + 10 * *kind + d,
-                                       .dstArrayElement = sl,
-                                       .descriptorCount = 1,
-                                       .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
-                                       .pImageInfo = &ii[n] };
-        n++;
-    }
-    VK(vkUpdateDescriptorSets)(g.dev, n, w, 0, NULL);
-    null_rest(sl, false, *kind, fit);
+    uint32_t bad = write_sampled(sl, v, *kind, *dim, has_view ? &nv : NULL);
+    if (bad != UINT32_MAX)
+        return nvn_vk_stop(r, "cannot make a view of texture id %u as dimension %u", id, bad);
     t.tex_level[sl] = has_view && nv.has_levels ? (uint32_t)nv.base_level : 0;
     t.img_done[sl] = false;
     t.tex_target[sl] = has_view && nv.has_target ? nv.target : v->d.target;

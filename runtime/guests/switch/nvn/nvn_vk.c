@@ -1913,6 +1913,30 @@ int32_t nvn_vk_mem_type(uint32_t bits, VkMemoryPropertyFlags want)
     return -1;
 }
 
+int32_t nvn_vk_mem_type_outside(uint32_t bits)
+{
+    for (uint32_t i = 0; i < g.memprops.memoryTypeCount; i++) {
+        const VkMemoryType *m = &g.memprops.memoryTypes[i];
+        if (bits & (1u << i) && !(m->propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) &&
+            m->heapIndex < g.memprops.memoryHeapCount &&
+            !(g.memprops.memoryHeaps[m->heapIndex].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT))
+            return (int32_t)i;
+    }
+    return -1;
+}
+
+static int sync_sysmem = -1, sync_sysmem_forced = -1;
+
+bool nvn_vk_sync_sysmem_on(void)
+{
+    static int8_t is_ab = -1;
+    if (sync_sysmem_forced >= 0)
+        return sync_sysmem_forced;
+    return nvn_flag("RELIFT_NVN_SYNC_SYSMEM", &sync_sysmem, &is_ab);
+}
+
+void nvn_vk_sync_sysmem_set(int on) { sync_sysmem_forced = on; }
+
 bool nvn_vk_can_import(void)
 {
     nvn_vk_ready();
@@ -6255,6 +6279,9 @@ VkImageView nvn_vk_rate_view(vimg *v)
 
 /** @brief The device memory bound to the host images that exist, in bytes (images_report). */
 static uint64_t image_bytes_live;
+/** @brief Of image_bytes_live, the bytes in system memory (vimg.sysmem). */
+static uint64_t image_bytes_sysmem;
+
 
 static void image_free(vimg *v)
 {
@@ -6277,6 +6304,8 @@ static void image_free(vimg *v)
     if (v->memory)
         VK(vkFreeMemory)(g.dev, v->memory, NULL);
     image_bytes_live -= v->memory_size;
+    if (v->sysmem)
+        image_bytes_sysmem -= v->memory_size;
     nvn_valid_touch_by(4);
     free(v);
 }
@@ -7965,6 +7994,25 @@ static uint32_t first_at(uint64_t storage)
     return by_storage.head[storage_bucket(storage)];
 }
 
+/** @brief Makes v->view, the view of all of v in its own format that render targets and copies use. */
+static VkResult main_view(vimg *v)
+{
+    VkImageSubresourceRange rr = range_of(v);
+    bool buffer = v->d.target == NVN_TARGET_BUFFER;
+    VkImageViewUsageCreateInfo vu;
+    VkImageViewCreateInfo vci = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+                                  .pNext = plain_usage(v, &vu),
+                                  .image = v->image,
+                                  .viewType = buffer || v->d.target == 0       ? VK_IMAGE_VIEW_TYPE_1D
+                                              : v->d.target == 3             ? VK_IMAGE_VIEW_TYPE_1D_ARRAY
+                                              : v->d.target == NVN_TARGET_3D ? VK_IMAGE_VIEW_TYPE_3D
+                                              : rr.layerCount > 1            ? VK_IMAGE_VIEW_TYPE_2D_ARRAY
+                                                                             : VK_IMAGE_VIEW_TYPE_2D,
+                                  .format = v->format,
+                                  .subresourceRange = rr };
+    return VK(vkCreateImageView)(g.dev, &vci, NULL, &v->view);
+}
+
 /**
  * @brief The host image of the texture d describes over its storage, made and filled from the storage the first
  * time; tex names the texture it came from in reports; target as for image_of_use.
@@ -7986,8 +8034,11 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
             continue;
         if (v->d.format == d->format && v->d.width == d->width && v->d.height == d->height &&
             v->d.depth == d->depth && v->d.levels == d->levels && v->d.target == d->target &&
-            v->d.samples == d->samples && v->d.flags == d->flags)
+            v->d.samples == d->samples && v->d.flags == d->flags) {
+            if (v->sysmem && !nvn_texset_syncing() && !nvn_vk_to_device(r, v))
+                return NULL;
             return target ? defer_sync(v) : sync_alias(r, v);
+        }
     }
     VkImageAspectFlags aspect;
     VkFormat f = nvn_vk_format(d->format, &aspect);
@@ -8067,7 +8118,13 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
         goto fail;
     VK(vkGetImageMemoryRequirements)(g.dev, v->image, &req);
     VkMemoryAllocateInfo mai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = req.size };
-    int32_t t = nvn_vk_mem_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    int32_t t = -1;
+    if (!target && !depth && !buffer && samples == VK_SAMPLE_COUNT_1_BIT && nvn_texset_syncing() &&
+        nvn_vk_sync_sysmem_on())
+        t = nvn_vk_mem_type_outside(req.memoryTypeBits);
+    v->sysmem = t >= 0;
+    if (t < 0)
+        t = nvn_vk_mem_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     mai.memoryTypeIndex = (uint32_t)t;
     why = t < 0 ? "no device-local memory type" : "vkAllocateMemory failed";
     if (t < 0 || (vr = VK(vkAllocateMemory)(g.dev, &mai, NULL, &v->memory)) != VK_SUCCESS)
@@ -8077,23 +8134,15 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
         goto fail;
     v->memory_size = req.size;
     image_bytes_live += req.size;
+    if (v->sysmem)
+        image_bytes_sysmem += req.size;
     v->usage = ci.usage;
+    v->ci = ci;
     nvn_label_object(VK_OBJECT_TYPE_IMAGE, (uint64_t)v->image, "nvn 0x%llx format %u %ux%ux%u%s%s",
                      (unsigned long long)storage, d->format, d->width, d->height, d->depth ? d->depth : 1,
                      depth ? " depth" : "", target ? " target" : "");
-    VkImageViewUsageCreateInfo vu;
-    VkImageViewCreateInfo vci = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-                                  .pNext = plain_usage(v, &vu),
-                                  .image = v->image,
-                                  .viewType = buffer || d->target == 0       ? VK_IMAGE_VIEW_TYPE_1D
-                                              : d->target == 3             ? VK_IMAGE_VIEW_TYPE_1D_ARRAY
-                                              : d->target == NVN_TARGET_3D ? VK_IMAGE_VIEW_TYPE_3D
-                                              : rr.layerCount > 1          ? VK_IMAGE_VIEW_TYPE_2D_ARRAY
-                                                                           : VK_IMAGE_VIEW_TYPE_2D,
-                                  .format = f,
-                                  .subresourceRange = rr };
     why = "vkCreateImageView failed";
-    if ((vr = VK(vkCreateImageView)(g.dev, &vci, NULL, &v->view)) != VK_SUCCESS)
+    if ((vr = main_view(v)) != VK_SUCCESS)
         goto fail;
     nvn_vk_begin(r);
     VkImageMemoryBarrier ib = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
@@ -8200,8 +8249,12 @@ vimg *nvn_vk_image(replay *r, uint64_t tex)
     nvn_vk_retire_images();
     uint64_t gen = nvn_valid_key();
     uint32_t k = (uint32_t)((tex >> 4) * 0x9E3779B97F4A7C15ull >> 54);
-    if (image_memo[k].tex == tex && image_memo[k].epoch == g.image_epoch && image_memo[k].gen == gen)
-        return sync_alias(r, image_memo[k].v);
+    if (image_memo[k].tex == tex && image_memo[k].epoch == g.image_epoch && image_memo[k].gen == gen) {
+        vimg *m = image_memo[k].v;
+        if (m->sysmem && !nvn_texset_syncing() && !nvn_vk_to_device(r, m))
+            return NULL;
+        return sync_alias(r, m);
+    }
     vimg *v = image_of(r, tex);
     if (v) {
         image_memo[k].tex = tex;
@@ -8969,6 +9022,153 @@ static int target_of(replay *r, uint64_t tex, const uint8_t *view, rt *t)
     if (!t->view)
         return nvn_vk_stop(r, "no host view of render target 0x%llx", (unsigned long long)tex);
     return RL_OK;
+}
+
+/** @brief Images moved to device memory and their bytes (nvn_vk_moved_stats). */
+static uint64_t moved_images, moved_bytes;
+
+void nvn_vk_moved_stats(uint64_t *images, uint64_t *bytes)
+{
+    *images = moved_images;
+    *bytes = moved_bytes;
+}
+
+/** @brief Makes t's view again after its image moved (nvn_vk_to_device), as target_of made it. */
+static void rt_view_again(rt *t)
+{
+    VkImageSubresourceRange rr = range_of(t->v);
+    VkFormat drawn = t->format ? t->format : t->v->format;
+    bool whole = rr.levelCount == 1 && rr.layerCount == 1 && t->v->d.target != NVN_TARGET_3D && drawn == t->v->format;
+    t->view = whole ? t->v->view : sub_view(t->v, t->level, t->layer, 1, drawn);
+}
+
+bool nvn_vk_to_device(replay *r, vimg *v)
+{
+    if (!v->sysmem)
+        return true;
+    int32_t t = -1;
+    VkImage image = NULL;
+    VkDeviceMemory memory = NULL;
+    VkMemoryRequirements req;
+    vimg *husk = calloc(1, sizeof *husk);
+    vimg **grown = g.nretired == g.capretired ? realloc(g.retired, (g.capretired ? 2 * g.capretired : 64) * sizeof *grown)
+                                              : g.retired;
+    if (grown && grown != g.retired) {
+        g.retired = grown;
+        g.capretired = g.capretired ? 2 * g.capretired : 64;
+    }
+    if (husk && grown && VK(vkCreateImage)(g.dev, &v->ci, NULL, &image) == VK_SUCCESS) {
+        VK(vkGetImageMemoryRequirements)(g.dev, image, &req);
+        t = nvn_vk_mem_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        VkMemoryAllocateInfo mai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+                                     .allocationSize = req.size,
+                                     .memoryTypeIndex = (uint32_t)t };
+        if (t < 0 || VK(vkAllocateMemory)(g.dev, &mai, NULL, &memory) != VK_SUCCESS ||
+            VK(vkBindImageMemory)(g.dev, image, memory, 0) != VK_SUCCESS)
+            t = -1;
+    }
+    if (t < 0) {
+        /* the image stays in system memory: it reads the same, only slower */
+        if (memory)
+            VK(vkFreeMemory)(g.dev, memory, NULL);
+        if (image)
+            VK(vkDestroyImage)(g.dev, image, NULL);
+        free(husk);
+        (void)rl_report_unknown(0x4e564e53594d4f56ull, "nvn",
+                                "an image in system memory could not be moved to device memory (no room or no memory): "
+                                "it stays there");
+        v->sysmem = false;
+        image_bytes_sysmem -= v->memory_size;
+        return true;
+    }
+    if (!nvn_vk_begin(r)) {
+        VK(vkFreeMemory)(g.dev, memory, NULL);
+        VK(vkDestroyImage)(g.dev, image, NULL);
+        free(husk);
+        nvn_vk_fatal(r->c, "the host device could not begin a command buffer");
+        return false;
+    }
+    VkImageSubresourceRange br = nvn_vk_barrier_range(v);
+    VkImageMemoryBarrier ib[2] = {
+        { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+          .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
+          .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT,
+          .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
+          .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+          .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+          .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+          .image = v->image,
+          .subresourceRange = br },
+        { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+          .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+          .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+          .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+          .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+          .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+          .image = image,
+          .subresourceRange = br },
+    };
+    VK(vkCmdPipelineBarrier)(g.cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 2,
+                             ib);
+    for (uint32_t l = 0; l < v->ci.mipLevels; l++) {
+        VkExtent3D e = { v->ci.extent.width >> l ? v->ci.extent.width >> l : 1,
+                         v->ci.extent.height >> l ? v->ci.extent.height >> l : 1,
+                         v->ci.extent.depth >> l ? v->ci.extent.depth >> l : 1 };
+        VkImageSubresourceLayers sl = { v->aspect, l, 0, v->ci.arrayLayers };
+        VkImageCopy ic = { .srcSubresource = sl, .dstSubresource = sl, .extent = e };
+        VK(vkCmdCopyImage)(g.cb, v->image, VK_IMAGE_LAYOUT_GENERAL, image, VK_IMAGE_LAYOUT_GENERAL, 1, &ic);
+    }
+    VkImageMemoryBarrier after = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+                                   .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+                                   .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
+                                   .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
+                                   .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+                                   .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                   .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                   .image = image,
+                                   .subresourceRange = br };
+    VK(vkCmdPipelineBarrier)(g.cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, NULL, 0, NULL,
+                             1, &after);
+    husk->image = v->image;
+    husk->memory = v->memory;
+    husk->memory_size = v->memory_size;
+    husk->sysmem = true;
+    husk->view = v->view;
+    memcpy(husk->views, v->views, sizeof husk->views);
+    husk->rate_view = v->rate_view;
+    husk->sub = v->sub;
+    husk->nsub = v->nsub;
+    husk->capsub = v->capsub;
+    husk->retire_after = nvn_vk_submitted() + 1;
+    g.retired[g.nretired++] = husk;
+    image_bytes_live += req.size;
+    moved_images++;
+    moved_bytes += req.size;
+    v->image = image;
+    v->memory = memory;
+    v->memory_size = req.size;
+    v->sysmem = false;
+    v->view = NULL;
+    memset(v->views, 0, sizeof v->views);
+    v->rate_view = NULL;
+    v->sub = NULL;
+    v->nsub = v->capsub = 0;
+    nvn_label_object(VK_OBJECT_TYPE_IMAGE, (uint64_t)v->image, "nvn 0x%llx format %u %ux%ux%u", (unsigned long long)v->storage,
+                     v->d.format, v->d.width, v->d.height, v->d.depth ? v->d.depth : 1);
+    if (main_view(v) != VK_SUCCESS) {
+        nvn_vk_fatal(r->c, "texture over 0x%llx: no view of it after its move to device memory",
+                     (unsigned long long)v->storage);
+        return false;
+    }
+    for (uint32_t q = 0; q < MAX_QUEUES && queues[q].st; q++) {
+        nvn_gfx *st = queues[q].st;
+        if (st->depth.v == v)
+            rt_view_again(&st->depth);
+        for (uint32_t i = 0; i < MAX_RT; i++)
+            if (st->color[i].v == v)
+                rt_view_again(&st->color[i]);
+    }
+    return nvn_texset_image_moved(r, v);
 }
 
 static int set_render_targets(replay *r, const nvn_cmd *e)
@@ -10556,7 +10756,7 @@ static void images_report(void)
     for (uint32_t i = 0; rows && i < n; i++)
         if (g.images[i])
             rows[k++] = (img_row){ g.images[i]->d.pool, g.images[i]->storage, g.images[i]->memory_size };
-    uint64_t live = image_bytes_live;
+    uint64_t live = image_bytes_live, sys = image_bytes_sysmem;
     uint32_t retired = g.nretired;
     if (take)
         nvn_unlock();
@@ -10596,8 +10796,11 @@ static void images_report(void)
                                  "%spool 0x%llx: %u images over %u addresses, %.1f MiB (%.1f MiB sharing an address)",
                                  t ? "; " : "", (unsigned long long)top[t].pool, top[t].images, top[t].addresses,
                                  (double)top[t].bytes / 1048576.0, (double)top[t].shared / 1048576.0);
-    rl_log(RL_LOG_INFO, "nvn", "host images: %u holding %.1f MiB of device memory (%u retired, waiting to be freed); %s", k,
-           (double)live / 1048576.0, retired, by_pool);
+    rl_log(RL_LOG_INFO, "nvn",
+           "host images: %u holding %.1f MiB of device memory, %.1f MiB of it in system memory (%llu moved to the device, "
+           "%.1f MiB; %u retired, waiting to be freed); %s",
+           k, (double)live / 1048576.0, (double)sys / 1048576.0, (unsigned long long)moved_images,
+           (double)moved_bytes / 1048576.0, retired, by_pool);
 }
 
 static void lock_waited(int64_t ns);
