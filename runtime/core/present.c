@@ -143,6 +143,8 @@ struct rl_present {
     rlvk_handle pool, cmd, fence, acquired;
     rlvk_buf stage, readback;
     image src, pre;
+    /** @brief The picture's sides (rl_post_sides): the blur's halvings, and a black pixel. */
+    image blur[4], black;
     uint64_t last_present_ns, last_log_ns;
     /** @brief When the newest frame was handed over, and when the one being drawn was (rl_clock_ns). */
     uint64_t next_ready_ns, work_ready_ns;
@@ -538,6 +540,83 @@ static void blit(rl_present *p, rlvk_handle from, uint32_t fw, uint32_t fh, rlvk
                          1, &r, filter);
 }
 
+/** @brief Blits the rectangle sx0..sx1 by sy0..sy1 of from into the rectangle at x, y, w by h of to. */
+static void blit_rect(rl_present *p, rlvk_handle from, int32_t sx0, int32_t sy0, int32_t sx1, int32_t sy1, rlvk_handle to,
+                      uint32_t x, uint32_t y, uint32_t w, uint32_t h, int32_t filter)
+{
+    rlvk_image_blit r = {
+        .srcSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+        .srcOffsets = { { sx0, sy0, 0 }, { sx1, sy1, 1 } },
+        .dstSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+        .dstOffsets = { { (int32_t)x, (int32_t)y, 0 }, { (int32_t)(x + w), (int32_t)(y + h), 1 } },
+    };
+    p->d->vkCmdBlitImage(p->cmd, from, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, to, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                         1, &r, filter);
+}
+
+/** @brief Makes the images the sides of a cw by ch picture need in style (rl_post_sides). */
+static bool sides_images(rl_present *p, int style, uint32_t cw, uint32_t ch, int32_t format)
+{
+    if (style == RL_SIDES_BLACK)
+        return image_make(p, &p->black, 1, 1, format);
+    for (int i = 0; i < 4; i++) {
+        uint32_t w = cw >> (i + 1), h = ch >> (i + 1);
+        if (!image_make(p, &p->blur[i], w ? w : 1, h ? h : 1, format))
+            return false;
+    }
+    return true;
+}
+
+/**
+ * @brief Records the sides over the picture just drawn at `at` in dst (TRANSFER_DST): sw window pixels each side,
+ * black, or the picture img (cw by ch, TRANSFER_SRC) out of focus: halved four times by linear blits, doubled twice
+ * back to a quarter, and that quarter's sides stretched over them (rl_post_sides_apply makes the same on the CPU).
+ */
+static void sides_record(rl_present *p, rlvk_handle img, uint32_t cw, uint32_t ch, rlvk_handle dst,
+                         const rl_present_rect *at, int style, float x0, uint32_t sw)
+{
+    const uint32_t xfer = RLVK_PIPELINE_STAGE_TRANSFER_BIT;
+    const uint32_t wr = RLVK_ACCESS_TRANSFER_WRITE_BIT, rd = RLVK_ACCESS_TRANSFER_READ_BIT;
+    const int32_t dl = RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, sl = RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    rlvk_handle from;
+    int32_t fw, fh, q;
+    if (style == RL_SIDES_BLUR) {
+        rlvk_handle prev = img;
+        uint32_t pw = cw, ph = ch;
+        for (int i = 0; i < 4; i++) {
+            image *b = &p->blur[i];
+            layout(p, b->image, RLVK_IMAGE_LAYOUT_UNDEFINED, dl, 0, wr, xfer, xfer);
+            blit(p, prev, pw, ph, b->image, 0, 0, b->w, b->h, RLVK_FILTER_LINEAR);
+            layout(p, b->image, dl, sl, wr, rd, xfer, xfer);
+            prev = b->image;
+            pw = b->w;
+            ph = b->h;
+        }
+        for (int i = 2; i >= 1; i--) {
+            image *b = &p->blur[i], *s = &p->blur[i + 1];
+            layout(p, b->image, sl, dl, rd, wr, xfer, xfer);
+            blit(p, s->image, s->w, s->h, b->image, 0, 0, b->w, b->h, RLVK_FILTER_LINEAR);
+            layout(p, b->image, dl, sl, wr, rd, xfer, xfer);
+        }
+        from = p->blur[1].image;
+        fw = (int32_t)p->blur[1].w;
+        fh = (int32_t)p->blur[1].h;
+        q = (int32_t)rl_post_sides_width(x0, (uint32_t)fw);
+        q = q ? q : 1;
+    } else {
+        layout(p, p->black.image, RLVK_IMAGE_LAYOUT_UNDEFINED, dl, 0, wr, xfer, xfer);
+        rlvk_clear_color black = { .float32 = { 0, 0, 0, 1 } };
+        rlvk_image_subresource_range all = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+        p->d->vkCmdClearColorImage(p->cmd, p->black.image, dl, &black, 1, &all);
+        layout(p, p->black.image, dl, sl, wr, rd, xfer, xfer);
+        from = p->black.image;
+        fw = fh = q = 1;
+    }
+    layout(p, dst, dl, dl, wr, wr, xfer, xfer);
+    blit_rect(p, from, 0, 0, q, fh, dst, at->x, at->y, sw, at->h, RLVK_FILTER_LINEAR);
+    blit_rect(p, from, fw - q, 0, fw, fh, dst, at->x + at->w - sw, at->y, sw, at->h, RLVK_FILTER_LINEAR);
+}
+
 static bool is_srgb(int32_t f) { return f == RLVK_FORMAT_R8G8B8A8_SRGB || f == RLVK_FORMAT_B8G8R8A8_SRGB; }
 
 /** @brief Packs a w by h RGB888 frame into RGBA8 words, turned the way transform turns the swapchain's content. */
@@ -911,6 +990,11 @@ static bool record(rl_present *p, uint32_t index, bool capture)
         rl_present_place(psw, psh, lw, lh, rl_post_integer(pfit), &logical);
     rl_present_turn(&logical, lw, lh, t, &at);
     bool over = !still && p->ov_on && p->ov_px && p->ov_w && p->ov_h && ov_ready(p, p->sc_w, p->sc_h, src_format);
+    float sides_x0 = 0.0f;
+    int sides = still || quarter ? RL_SIDES_OFF : rl_post_sides_now(&sides_x0);
+    uint32_t sides_w = sides && at.h ? rl_post_sides_width(sides_x0, at.w) : 0;
+    if (sides_w && !sides_images(p, sides, cw, ch, src_format))
+        sides_w = 0;
     if (!still) {
         pthread_mutex_lock(&p->lock);
         p->shown_at = logical;
@@ -1018,6 +1102,8 @@ static bool record(rl_present *p, uint32_t index, bool capture)
             blit(p, img, cw, ch, dst, at.x, at.y, at.w, at.h,
                  sampling == RL_POST_SAMPLE_LINEAR ? RLVK_FILTER_LINEAR : RLVK_FILTER_NEAREST);
         }
+        if (sides_w)
+            sides_record(p, img, cw, ch, dst, &at, sides, sides_x0, sides_w);
     }
     if (over) {
         layout(p, dst, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, wr, wr, xfer,
@@ -1728,6 +1814,9 @@ static void free_objects(rl_present *p)
     image_free(p, &p->src);
     image_free(p, &p->pre);
     image_free(p, &p->pic);
+    for (int i = 0; i < 4; i++)
+        image_free(p, &p->blur[i]);
+    image_free(p, &p->black);
     image_free(p, &p->frame);
     rl_vkdev_buf_free(d, &p->fr_buf);
     rl_vkdev_buf_free(d, &p->ov_buf);
