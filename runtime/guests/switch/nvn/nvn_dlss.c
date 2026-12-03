@@ -1722,6 +1722,7 @@ int nvn_scene_replace(replay *r, bool *done)
     *done = false;
     nvn_scene_capturing = false;
     bool have = sc.have;
+    uint64_t area = sc.area;
     sc.have = false;
     sc.area = 0;
     /* The game's own pass can always run, so auto keeps it (as for a game's DLSS call the device can run). */
@@ -1750,6 +1751,9 @@ int nvn_scene_replace(replay *r, bool *done)
                        have ? "seen" : "not seen", sc.tw, sc.th);
             }
         }
+        /* Not the pass: the frame's scene camera stays for the pass still to come. */
+        sc.have = have;
+        sc.area = area;
         return RL_OK;
     }
     if (sc.d.program[0] == '*' && sc.key && strncmp(sc.shape_key, sc.key, 16)) {
