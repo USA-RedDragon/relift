@@ -882,6 +882,17 @@ fn trace_mode_records_register_handles_of_texture_reads() {
     common::validate(&bindless.spirv);
     assert!(bindless.interface.trace_words > 0, "a trace buffer");
     assert!(stores_handle(&bindless), "a record of the handle word");
+    const ATOMIC_OR: u32 = 241;
+    let ids_at = |s: &relift_gpu_nv::translate::Shader| {
+        insts(&s.spirv, CONSTANT)
+            .iter()
+            .any(|c| c.len() == 4 && c[3] == relift_gpu_nv::translate::TRACE_IDS_AT)
+            && !insts(&s.spirv, ATOMIC_OR).is_empty()
+    };
+    assert!(
+        ids_at(&bindless),
+        "the texture id's bit set in the id bitmap"
+    );
     let uniform = build(word(
         0x160,
         7,
@@ -909,5 +920,6 @@ fn trace_mode_records_register_handles_of_texture_reads() {
         "no handle record for a bound texture"
     );
     assert_eq!(bound.interface.trace_words, 0, "nothing traced");
+    assert!(!ids_at(&bound), "no id bitmap for a bound texture");
     assert!(Trace::parse("handle").unwrap().handle);
 }

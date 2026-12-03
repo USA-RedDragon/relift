@@ -3195,8 +3195,15 @@ static void trace_report(const replay *r, const char *key, uint32_t stage, uint3
 /** @brief Bytes of the GPU trace buffer: room for a program of 16383 instructions. */
 /** @brief Words of each stage's region of the GPU trace buffer (the translator's TRACE_STAGE_WORDS). */
 #define TRACE_STAGE_WORDS (16u + 16u * 16384u)
-/** @brief Bytes of the GPU trace buffer: a region for each stage (vertex 0 to mesh 7), programs of up to 16383 instructions. */
-#define TRACE_BUF_BYTES (4u * NVN_STAGES * TRACE_STAGE_WORDS)
+/** @brief Word of the GPU trace buffer where the handle condition's texture id bitmap starts (the translator's TRACE_IDS_AT). */
+#define TRACE_IDS_AT (NVN_STAGES * TRACE_STAGE_WORDS)
+/** @brief Words of the texture id bitmap: a bit for each of the 2^20 texture ids (the translator's TRACE_IDS_WORDS). */
+#define TRACE_IDS_WORDS (1u << 15)
+/**
+ * @brief Bytes of the GPU trace buffer: a region for each stage (vertex 0 to mesh 7), programs of up to 16383
+ * instructions, then the texture id bitmap.
+ */
+#define TRACE_BUF_BYTES (4u * (TRACE_IDS_AT + TRACE_IDS_WORDS))
 
 /**
  * @brief RELIFT_NVN_STATE_MEMO=1: the pipeline key fixed_state, a2c_spec and vertex_state make, and the vertex scale
@@ -3716,7 +3723,7 @@ static int draw_mesh_native(replay *r, module *const *mods, pipe_key *k, uint32_
     if (traced && (!d.trace_on || !trace_buffer() || !nvn_vk_flush(r)))
         return nvn_vk_stop(r, "a mesh draw with trace-mode programs needs RELIFT_NVN_GPU_TRACE=1");
     if (traced)
-        memset(d.tbuf.map, 0, TRACE_BUF_BYTES);
+        memset(d.tbuf.map, 0, 4u * TRACE_IDS_AT);
     mesh_data dd = { .mods = mods, .first = first, .layouts = d.set_layout, .ind = ind };
     if ((rc = nvn_vk_stage(r, stage_mesh, &dd, "a mesh draw")) != RL_OK)
         return rc;
@@ -4419,6 +4426,7 @@ static bool trace_buffer(void)
         return true;
     if (!nvn_vk_staging_new(&d.tbuf, TRACE_BUF_BYTES))
         return false;
+    memset(d.tbuf.map, 0, TRACE_BUF_BYTES);
     VkDescriptorPoolSize ps = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1 };
     VkDescriptorPoolCreateInfo pi = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
                                       .maxSets = 1,
@@ -4472,6 +4480,88 @@ void trace_window(uint32_t *lines, uint32_t *from, uint32_t *to)
     }
 }
 
+/** @brief RELIFT_NVN_GPU_TRACE=ids: only the per-present texture id lines, no per-draw report. */
+static bool trace_ids_only(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *v = getenv("RELIFT_NVN_GPU_TRACE");
+        on = v && !strcmp(v, "ids");
+    }
+    return on > 0;
+}
+
+/** @brief The texture ids the handle condition saw: in the present being traced and in the whole run. */
+static struct {
+    uint32_t present[TRACE_IDS_WORDS], run[TRACE_IDS_WORDS], fresh[TRACE_IDS_WORDS];
+    uint64_t at;
+    bool any;
+} tid;
+
+static uint32_t bits_of(const uint32_t *w)
+{
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < TRACE_IDS_WORDS; i++)
+        n += (uint32_t)__builtin_popcount(w[i]);
+    return n;
+}
+
+/**
+ * @brief Logs the traced present's texture ids (`gpu-trace handle ids`): how many the programs read through register
+ * handles, how many of them no earlier present read, the device memory of their host images and the part of it that
+ * is ASTC decoded on the CPU (with its guest bytes, the decode's input), and the ids read in the run so far.
+ */
+static void trace_ids_log(void)
+{
+    uint64_t mem = 0, astc_mem = 0, astc_guest = 0;
+    uint32_t astc = 0, none = 0;
+    for (uint32_t i = 0; i < TRACE_IDS_WORDS; i++)
+        for (uint32_t w = tid.fresh[i]; w; w &= w - 1) {
+            const vimg *v = nvn_texset_slot_image(32u * i + (uint32_t)__builtin_ctz(w));
+            if (!v) {
+                none++;
+                continue;
+            }
+            mem += v->memory_size;
+            if (v->decoded) {
+                astc++;
+                astc_mem += v->memory_size;
+                astc_guest += v->d.size;
+            }
+        }
+    rl_log(RL_LOG_INFO, "gpu-trace",
+           "handle ids present %llu: %u read, %u first read in the run (%.1f MiB device; %u ASTC decoded, %.1f MiB "
+           "guest, %.1f MiB device; %u with no image in their slot), %u read in the run",
+           (unsigned long long)tid.at, bits_of(tid.present), bits_of(tid.fresh), (double)mem / 1048576.0, astc,
+           (double)astc_guest / 1048576.0, (double)astc_mem / 1048576.0, none, bits_of(tid.run));
+    memset(tid.present, 0, sizeof tid.present);
+    memset(tid.fresh, 0, sizeof tid.fresh);
+}
+
+/**
+ * @brief After a traced draw or dispatch: takes the texture id bitmap the handle condition set into the present's and
+ * the run's sets, and clears it. A new present first logs the previous one's line.
+ */
+static void trace_ids_take(void)
+{
+    if (tid.any && tid.at != g.presents) {
+        trace_ids_log();
+        tid.any = false;
+    }
+    tid.at = g.presents;
+    uint32_t *b = (uint32_t *)(void *)d.tbuf.map + TRACE_IDS_AT;
+    for (uint32_t i = 0; i < TRACE_IDS_WORDS; i++) {
+        uint32_t w = b[i];
+        if (!w)
+            continue;
+        b[i] = 0;
+        tid.any = true;
+        tid.present[i] |= w;
+        tid.fresh[i] |= w & ~tid.run[i];
+        tid.run[i] |= w;
+    }
+}
+
 /** @brief A word name for a trace source or destination: R<n>, UR<n> or c<bank>[0x<offset>]. */
 static void trace_name(uint32_t id, char *s, size_t n)
 {
@@ -4495,6 +4585,9 @@ static void trace_name(uint32_t id, char *s, size_t n)
  */
 static void trace_report(const replay *r, const char *key, uint32_t stage, uint32_t words)
 {
+    trace_ids_take();
+    if (trace_ids_only())
+        return;
     const uint32_t *t = (const uint32_t *)(const void *)d.tbuf.map + stage * TRACE_STAGE_WORDS;
     if (words < stage * TRACE_STAGE_WORDS + 32u)
         return;
@@ -4555,7 +4648,7 @@ static void trace_report(const replay *r, const char *key, uint32_t stage, uint3
         rl_log(RL_LOG_INFO, "gpu-trace", "present %llu command %llu program %.8s %s%s",
                (unsigned long long)d.cmd_present, (unsigned long long)d.cmd_index, key, line,
                k == first ? " [first in time]" : "");
-        if (s[3] == 0x200u) {
+        if (s[3] == 0x202u) {
             /* A texture or surface read through a handle from a register: the handle and what it names. */
             rl_log(RL_LOG_INFO, "gpu-trace", "present %llu command %llu program %.8s image read at pc 0x%04x: handle 0x%08x, "
                    "texture id %u, sampler id %u, %u reads",
