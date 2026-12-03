@@ -492,6 +492,7 @@ uint32_t rl_x86_cpuid(uint32_t leaf, uint32_t sub, unsigned reg, uint32_t edx1, 
 {
     if (reg >= 4)
         return 0;
+    (void)sub; /* only the host's leaves 2 to 4 read the subleaf */
 #ifdef RL_X86_HOST
     static int pinned = -1;
     if (pinned < 0) {

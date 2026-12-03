@@ -270,7 +270,7 @@ uint64_t lx_thunk_lookup(const char *soname, const char *name);
 /** @brief Whether the program wraps the library soname, so the loader skips lifting it. */
 bool lx_thunk_lib_wrapped(const char *soname);
 
-/** @brief Applies READ_IMPLIES_EXEC to a protection: PROT_READ also grants PROT_EXEC when the program's personality says so. */
+/** @brief Applies READ_IMPLIES_EXEC to a protection: read access also grants execute access when the program's personality says so. */
 uint32_t lx_prot_implied(uint32_t prot);
 
 /**

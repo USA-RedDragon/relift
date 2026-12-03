@@ -594,6 +594,7 @@ const CHARTERS: &[Charter] = &[
             "clap",
             "relift-cache",
             "relift-proc",
+            "roxmltree",
             "serde",
             "serde_json",
             "sha2",

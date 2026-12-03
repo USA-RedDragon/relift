@@ -1166,7 +1166,7 @@ the round structure the QARMA paper and the Arm pseudocode define.
 ```text
 ; 0x1000 dac10020 PACIA_64P_dp_1src
 block 0x1000 len 4 regs arm64
-  v74:i64 = pac v71, v1, v72, v73
+  v12:i64 = pac v9, v1, v10, v11
   exit jump 0x1004
 ```
 <!-- /docgen:output -->

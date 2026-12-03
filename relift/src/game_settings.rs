@@ -362,6 +362,11 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "NVIDIA graphics cards only",
             ],
         ),
+        // hwprofile's settings: environment and settings files only until their rows have an approved place.
+        "picture.upscale_quality" | "picture.dlss_model" | "profile" => SettingUi {
+            audience: Audience::Debug,
+            ..SettingUi::default()
+        },
         "picture.upscale_scale" => ui(
             Audience::Player,
             "Picture",
@@ -1161,6 +1166,48 @@ pub fn runtime_settings() -> Vec<Setting> {
                 },
             )
         },
+        Setting {
+            apply: Apply::Live,
+            ..s(
+                "picture.upscale_quality",
+                "Upscale quality",
+                "The size a temporal upscaler (dlss, fsr2, fsr3, taa) has a game draw at, for games whose render size relift sets: game keeps the game's own; native draws at the output size (DLAA); quality 67%, balanced 58%, performance 50% and ultra_performance 33% of each side",
+                Value::String("game".into()),
+                SettingKind::Enum {
+                    choices: [
+                        "game",
+                        "native",
+                        "quality",
+                        "balanced",
+                        "performance",
+                        "ultra_performance",
+                    ]
+                    .map(String::from)
+                    .into(),
+                },
+            )
+        },
+        Setting {
+            apply: Apply::Live,
+            ..s(
+                "picture.dlss_model",
+                "DLSS model",
+                "The network NVIDIA DLSS runs: auto is the transformer model K, or the CNN model E on a GPU with under 7 GB of memory; k, m and l are transformer models, e and f CNN ones; default lets NVIDIA's DLSS file pick per quality. A change makes the network again",
+                Value::String("auto".into()),
+                SettingKind::Enum {
+                    choices: ["auto", "k", "m", "l", "default", "e", "f"]
+                        .map(String::from)
+                        .into(),
+                },
+            )
+        },
+        s(
+            "profile",
+            "Settings for this PC",
+            "Measure this computer's GPU, its memory, CPU and RAM at start and use the defaults chosen for them (relift/hwprofile.h) wherever nothing else sets a setting. Off: relift's built-in defaults",
+            Value::Bool(true),
+            SettingKind::Bool,
+        ),
         Setting {
             apply: Apply::Live,
             ..s(
@@ -3165,8 +3212,8 @@ default = "gamepad:south,key:z"
         let listed: Vec<String> = runtime_settings().into_iter().map(|s| s.key).collect();
         assert_eq!(declared, listed);
         assert!(runtime_settings().iter().all(|s| key_ok(&s.key)));
-        assert_eq!(switch_section(Vec::new()).runtime.len(), 76);
-        assert_eq!(section(Vec::new()).runtime.len(), 74);
+        assert_eq!(switch_section(Vec::new()).runtime.len(), 79);
+        assert_eq!(section(Vec::new()).runtime.len(), 77);
     }
 
     #[test]
