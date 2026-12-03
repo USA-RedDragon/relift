@@ -16,3 +16,7 @@ core/menu.c  switch-console  the verb of the approved pause sheet's console mode
 core/tests/test_menu.c  switch-console  the approved mockups' sample platform line ("Nintendo Switch, version 1.2.0") and the pause sheet's "Switch to TV mode" row the tests look for
 core/cpucheck.c  a64-isa  the start check reads the host CPU's extensions on arm64 hosts (getauxval, sysctl) and names the host architecture in its message: the host CPU, not a guest CPU
 core/tests/test_cpucheck.c  a64-isa  the start check's tests pick a baseline and a hidden extension of the host CPU on arm64 hosts: the host CPU, not a guest CPU
+core/core.h  a64-isa  the write-mark ordering rules and fault reports name the host's architecture (aarch64 hosts need a barrier, the arm64 link register): the host CPU, not a guest CPU
+core/datacheck.c  a64-isa  SHA-256 on the SHA instructions of arm64 hosts (Linux and macOS): the host CPU, not a guest CPU
+core/dirty.c  a64-isa  the write-mark ordering rule of aarch64 hosts (membarrier on Linux, none on Apple): the host CPU, not a guest CPU
+core/tests/test_dirty.c  a64-isa  the test expects the barrier or linger rule on aarch64 hosts: the host CPU, not a guest CPU
