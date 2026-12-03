@@ -1999,6 +1999,8 @@ bool nvn_trace_on(void);
  * when the last reference is gone. NULL does nothing.
  */
 void nvn_obj_free(nvn_obj *o);
+/** @brief The object table's slots now: live objects, tombstones and empty slots. */
+uint32_t nvn_obj_table_slots(void);
 /**
  * @brief Like nvn_obj_get, and the object stays allocated until nvn_obj_release, whatever the guest finalizes or
  * re-initializes meanwhile. For a thread that uses an object past the call that found it.
