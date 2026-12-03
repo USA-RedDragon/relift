@@ -2253,6 +2253,8 @@ uint64_t nvn_mirror_landed_gen(void) { return __atomic_load_n(&mi.landed_gen, __
 bool nvn_mirror_land_gen(uint64_t gen)
 {
     pthread_once(&mi_once, mi_init);
+    if (mi.apply_hook)
+        mi.apply_hook();
     pthread_mutex_lock(&mi.lock);
     bool landed = false;
     if (mi.gen_sent && mi.live_gen == gen && mi.landed_gen < gen) {

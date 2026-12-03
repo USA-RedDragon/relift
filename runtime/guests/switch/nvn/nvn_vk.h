@@ -1345,7 +1345,10 @@ void nvn_mirror_readback_sent(VkFence fence);
  * device's bytes dropped); and the bytes of the mirrors' shadows.
  */
 void nvn_mirror_merge_stats(uint64_t *merged, uint64_t *both, uint64_t *kept, uint64_t *shadow_bytes);
-/** @brief A function nvn_mirror_apply_readback calls before it lands any byte (NULL: none), for tests. */
+/**
+ * @brief A function every landing of a readback calls before it lands any byte (nvn_mirror_apply_readback, _gen and
+ * nvn_mirror_land_gen, on the thread that lands it; NULL: none), for tests.
+ */
 void nvn_mirror_apply_hook(void (*fn)(void));
 /** @brief After the batch completed: writes the readback slice into guest memory, the pages that differ only. */
 void nvn_mirror_apply_readback(void);
