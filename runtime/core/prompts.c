@@ -64,7 +64,11 @@ static char g_made[1024];
 static char g_dir[1024];
 static bool g_loaded;
 static uint32_t g_family_serial = UINT32_MAX;
-static uint64_t g_bind_hash;
+static uint32_t g_ports_serial = UINT32_MAX;
+/** @brief g_serial when the served files were last written. */
+static uint32_t g_written;
+/** @brief Held for writing while a served file is rewritten; readers of the served files hold it (rl_prompts_read_lock). */
+static pthread_rwlock_t g_serve = PTHREAD_RWLOCK_INITIALIZER;
 /** @brief Grows each time a slot's chosen variant changes (rl_prompts_serial). */
 static uint32_t g_serial;
 
@@ -267,6 +271,7 @@ bool rl_prompts_load(const void *overlay, size_t len, const char *made)
     free_all();
     g_loaded = true;
     g_family_serial = UINT32_MAX;
+    g_ports_serial = UINT32_MAX;
     g_overlay = malloc(len ? len : 1);
     bool ok = g_overlay != NULL;
     if (ok) {
@@ -389,6 +394,7 @@ static int write_all(void)
         bool same = have && have_len == f->size && !memcmp(have, buf, (size_t)f->size);
         free(have);
         if (!same) {
+            pthread_rwlock_wrlock(&g_serve);
             FILE *o = mkdirs(path) ? fopen(path, "r+b") : NULL;
             if (!o || have_len != f->size) {
                 if (o)
@@ -398,6 +404,7 @@ static int write_all(void)
             bool ok = o && fwrite(buf, 1, (size_t)f->size, o) == f->size;
             if (o)
                 ok &= fclose(o) == 0;
+            pthread_rwlock_unlock(&g_serve);
             if (!ok) {
                 rl_log(RL_LOG_WARN, "prompts", "%s: cannot be written: the game's own buttons stay", path);
                 free(buf);
@@ -410,13 +417,18 @@ static int write_all(void)
     return n;
 }
 
-static uint64_t bind_hash(void)
+/**
+ * @brief Picks every slot's variant again when the family or any binding may have changed since the last pick; an
+ * unchanged call costs two loads. Lock held.
+ */
+static void refresh_locked(void)
 {
-    uint64_t h = 0xcbf29ce484222325ull;
-    for (size_t i = 0; i < g_nfiles; i++)
-        for (uint32_t s = 0; s < g_files[i].nslots; s++)
-            h = (h ^ (uint64_t)(int64_t)g_files[i].slots[s].chosen) * 0x100000001b3ull;
-    return h;
+    uint32_t fam = rl_input_family_serial(), ports = rl_ports_binding_serial();
+    if (fam == g_family_serial && ports == g_ports_serial)
+        return;
+    g_family_serial = fam;
+    g_ports_serial = ports;
+    rechoose();
 }
 
 int rl_prompts_install(const char *dir)
@@ -426,9 +438,8 @@ int rl_prompts_install(const char *dir)
     int n = 0;
     if (g_nfiles) {
         snprintf(g_dir, sizeof g_dir, "%s", dir);
-        g_family_serial = rl_input_family_serial();
-        rechoose();
-        g_bind_hash = bind_hash();
+        refresh_locked();
+        g_written = __atomic_load_n(&g_serial, __ATOMIC_RELAXED);
         n = write_all();
         if (n > 0) {
             const char *names[] = { "keyboard", "xbox", "playstation4", "playstation5", "switch", "steam" };
@@ -446,12 +457,10 @@ bool rl_prompts_update(void)
         return false;
     bool wrote = false;
     if (g_nfiles && g_dir[0]) {
-        uint32_t serial = rl_input_family_serial();
-        bool changed = rechoose();
-        uint64_t h = bind_hash();
-        if (serial != g_family_serial || changed || h != g_bind_hash) {
-            g_family_serial = serial;
-            g_bind_hash = h;
+        refresh_locked();
+        uint32_t now = __atomic_load_n(&g_serial, __ATOMIC_RELAXED);
+        if (now != g_written) {   /* (a drawing changed since the files were written) */
+            g_written = now;
             wrote = write_all() > 0;
         }
     }
@@ -468,7 +477,7 @@ void *rl_prompts_file(const char *path, size_t *len)
         p_file *f = &g_files[i];
         if (!f->base || strcmp(f->path, path))
             continue;
-        rechoose();
+        refresh_locked();
         out = malloc(f->size ? (size_t)f->size : 1);
         if (out) {
             compose(f, out);
@@ -483,7 +492,7 @@ uint32_t rl_prompts_serial(void)
     pthread_mutex_lock(&g_lock);
     ensure_loaded();
     if (g_nfiles)
-        rechoose();
+        refresh_locked();
     uint32_t n = __atomic_load_n(&g_serial, __ATOMIC_RELAXED);
     pthread_mutex_unlock(&g_lock);
     return n;
@@ -502,8 +511,7 @@ uint32_t rl_prompts_code(uint32_t code)
                 mine = sl->variants[v].code && sl->variants[v].code == code;
             if (!mine)
                 continue;
-            if (sl->chosen == -2)
-                sl->chosen = choose(sl, rl_input_family());
+            refresh_locked();
             uint32_t c = sl->chosen >= 0 ? sl->variants[sl->chosen].code : sl->own;
             out = c ? c : code;
         }
@@ -514,3 +522,6 @@ uint32_t rl_prompts_code(uint32_t code)
 uint32_t relift_prompts_code(uint32_t code) { return rl_prompts_code(code); }
 
 uint32_t relift_prompts_serial(void) { return rl_prompts_serial(); }
+void rl_prompts_read_lock(void) { pthread_rwlock_rdlock(&g_serve); }
+
+void rl_prompts_read_unlock(void) { pthread_rwlock_unlock(&g_serve); }

@@ -10,6 +10,7 @@
 #include <relift/prompts.h>
 #include <relift/settings.h>
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -197,4 +198,137 @@ TEST(an_overlay_that_runs_past_its_file_is_refused)
     variant(&o, 1, 0, 0, 0, 'x');
     CHECK(!rl_prompts_load(o.b, o.n, "."));
     CHECK_EQ(rl_prompts_count(), 0);
+}
+/* A served file 1 MiB long, every byte its variant's own: east 'e', north 'n'. */
+#define BIG (1u << 20)
+
+typedef struct {
+    const char *path;
+    volatile int stop;
+    int reads, mixed;
+} big_reader;
+
+static void *read_big(void *arg)
+{
+    big_reader *r = arg;
+    uint8_t *b = malloc(BIG);
+    while (!r->stop) {
+        rl_prompts_read_lock();
+        FILE *f = fopen(r->path, "rb");
+        size_t got = f ? fread(b, 1, BIG, f) : 0;
+        if (f)
+            fclose(f);
+        rl_prompts_read_unlock();
+        if (got != BIG)
+            continue;
+        r->reads++;
+        for (size_t i = 1; i < BIG; i++)
+            if (b[i] != b[0]) {
+                r->mixed++;
+                break;
+            }
+    }
+    free(b);
+    return NULL;
+}
+
+static void big_variant(uint8_t **o, uint8_t family, uint16_t button, uint8_t byte)
+{
+    uint8_t *p = *o;
+    *p++ = family;
+    *p++ = 1;
+    *p++ = RL_PROMPT_PAD_BUTTON;
+    *p++ = 0;
+    *p++ = (uint8_t)button;
+    *p++ = (uint8_t)(button >> 8);
+    for (int k = 0; k < 4; k++)
+        *p++ = (uint8_t)((0xF000u + byte) >> (8 * k));
+    const uint32_t words[3] = { 1, 0, BIG };
+    for (int w = 0; w < 3; w++)
+        for (int k = 0; k < 4; k++)
+            *p++ = (uint8_t)(words[w] >> (8 * k));
+    memset(p, byte, BIG);
+    *o = p + BIG;
+}
+
+TEST(a_read_holding_the_read_lock_never_sees_a_change_half_written)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_ports_reset();
+    CHECK(rl_ports_declare(ports, 1));
+    CHECK_EQ(rl_settings_set("input.prompts", "xbox"), RL_SETTING_OK);
+    char made[] = "./rl_prompts_made_XXXXXX";
+    char out[] = "./rl_prompts_out_XXXXXX";
+    CHECK(mkdtemp(made) != NULL);
+    CHECK(mkdtemp(out) != NULL);
+    char path[256];
+    snprintf(path, sizeof path, "%s/0.bin", made);
+    uint8_t *zero = calloc(1, BIG);
+    FILE *f = fopen(path, "wb");
+    CHECK(f && fwrite(zero, 1, BIG, f) == BIG);
+    fclose(f);
+    free(zero);
+    uint8_t *ov = malloc(2 * BIG + 256), *o = ov;
+    memcpy(o, "RLPROMPT", 8);
+    o += 8;
+    const uint32_t head[2] = { 2, 1 };
+    for (int w = 0; w < 2; w++)
+        for (int k = 0; k < 4; k++)
+            *o++ = (uint8_t)(head[w] >> (8 * k));
+    const char *strs[2] = { "Font/Big.otf", "0.bin" };
+    for (int i = 0; i < 2; i++) {
+        size_t n = strlen(strs[i]);
+        *o++ = (uint8_t)n;
+        *o++ = 0;
+        memcpy(o, strs[i], n);
+        o += n;
+    }
+    const uint32_t mid[3] = { BIG, 0, 1 };
+    for (int w = 0; w < 3; w++)
+        for (int k = 0; k < 4; k++)
+            *o++ = (uint8_t)(mid[w] >> (8 * k));
+    *o++ = 2;
+    *o++ = 0;
+    memcpy(o, "p1", 2);
+    o += 2;
+    *o++ = 1;
+    *o++ = 1;
+    *o++ = 0;
+    *o++ = 'a';
+    *o++ = 0;
+    const uint32_t codes[3] = { 0xE040, 0xF0FF, 2 };
+    for (int w = 0; w < 3; w++)
+        for (int k = 0; k < 4; k++)
+            *o++ = (uint8_t)(codes[w] >> (8 * k));
+    big_variant(&o, RL_FAMILY_XBOX, RL_BTN_EAST, 'e');
+    big_variant(&o, RL_FAMILY_XBOX, RL_BTN_NORTH, 'n');
+    CHECK(rl_prompts_load(ov, (size_t)(o - ov), made));
+    free(ov);
+    CHECK_EQ(rl_prompts_install(out), 1);
+    char served[256];
+    snprintf(served, sizeof served, "%s/Font/Big.otf", out);
+    CHECK_EQ(read_byte(served, BIG - 1), 'e');
+
+    big_reader r = { served, 0, 0, 0 };
+    pthread_t t;
+    CHECK(pthread_create(&t, NULL, read_big, &r) == 0);
+    int writes = 0;
+    for (int i = 0; i < 200; i++) {
+        CHECK(rl_ports_bind("p1", "a", i % 2 ? "gamepad:east" : "gamepad:north"));
+        writes += rl_prompts_update();
+    }
+    r.stop = 1;
+    pthread_join(t, NULL);
+    CHECK_EQ(writes, 200);
+    CHECK(r.reads > 0);
+    CHECK_EQ(r.mixed, 0);
+
+    remove(served);
+    snprintf(path, sizeof path, "%s/Font", out);
+    rmdir(path);
+    rmdir(out);
+    snprintf(path, sizeof path, "%s/0.bin", made);
+    remove(path);
+    rmdir(made);
 }
