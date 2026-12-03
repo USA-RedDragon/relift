@@ -464,6 +464,23 @@ int lx_arch_clone_regs(rl_ctx *n, const rl_ctx *c, uint64_t flags, const uint64_
 
 unsigned lx_arch_clone_ctid_arg(void) { return 4; }
 
+/* no GDB register set for x86 yet: the server stays off for i386 programs */
+const struct rl_gdb_cpu *lx_arch_gdb(void) { return NULL; }
+
+int lx_arch_fork_regs(rl_ctx *c, uint64_t flags, const uint64_t a[6])
+{
+    rl_x86_regs r = get_regs(c);
+    if (flags & L_CLONE_SETTLS) {
+        int64_t rc = install_tls(&r, a[3]);
+        if (rc < 0)
+            return (int)rc;
+    }
+    if (a[1])
+        r.esp = (uint32_t)a[1];
+    rl_x86_regs_set(c, &r);
+    return 0;
+}
+
 void lx_arch_start_regs(rl_ctx *c, uint64_t sp, uint64_t entry)
 {
     rl_x86_regs r;

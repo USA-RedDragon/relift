@@ -117,6 +117,9 @@ void lx_arch_redirect(rl_ctx *c, uint64_t resume_from);
 int lx_arch_clone_regs(rl_ctx *n, const rl_ctx *c, uint64_t flags, const uint64_t a[6]);
 /** @brief The clone argument that holds the child tid address: index into a. */
 unsigned lx_arch_clone_ctid_arg(void);
+/** @brief A fork-style clone's child, in place: the new TLS (CLONE_SETTLS) and stack (a[1] when nonzero) of the calling
+ * context; 0 or a negative errno. */
+int lx_arch_fork_regs(rl_ctx *c, uint64_t flags, const uint64_t a[6]);
 /** @brief Sets the initial stack pointer. */
 void lx_arch_start_regs(rl_ctx *c, uint64_t sp, uint64_t entry);
 

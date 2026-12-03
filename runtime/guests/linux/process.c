@@ -25,6 +25,7 @@
  * removes. Any other program finds nothing (ENOENT), and the path is
  * logged.
  */
+#include "arch.h"
 #include "hostio.h"
 #include "linux_priv.h"
 
@@ -220,15 +221,13 @@ int64_t lx_fork(rl_ctx *c, const uint64_t a[6])
     if (vfork)
         hio_close(vp[0]);
     int32_t t32 = me->tid;
+    unsigned ct = lx_arch_clone_ctid_arg();
     if (flags & L_CLONE_CHILD_SETTID)
-        lx_put(a[4], &t32, 4);
+        lx_put(a[ct], &t32, 4);
     if (flags & L_CLONE_CHILD_CLEARTID)
-        me->clear_child_tid = a[4];
-    if (flags & L_CLONE_SETTLS)
-        c->tpidr_el0 = a[3];
-    if (a[1])
-        c->sp = a[1];
-    return 0;
+        me->clear_child_tid = a[ct];
+    int rc = lx_arch_fork_regs(c, flags, a);
+    return rc < 0 ? rc : 0;
 }
 
 /** @brief Reads the NULL-terminated array of guest strings at addr into a host array; NULL on a bad address or too much. */

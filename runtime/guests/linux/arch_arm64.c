@@ -181,6 +181,15 @@ int lx_arch_clone_regs(rl_ctx *n, const rl_ctx *c, uint64_t flags, const uint64_
 
 unsigned lx_arch_clone_ctid_arg(void) { return 4; }
 
+int lx_arch_fork_regs(rl_ctx *c, uint64_t flags, const uint64_t a[6])
+{
+    if (flags & L_CLONE_SETTLS)
+        c->tpidr_el0 = a[3];
+    if (a[1])
+        c->sp = a[1];
+    return 0;
+}
+
 void lx_arch_start_regs(rl_ctx *c, uint64_t sp, uint64_t entry)
 {
     (void)entry;
