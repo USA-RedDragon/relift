@@ -3,17 +3,73 @@
   "extends": [
     "local>USA-RedDragon/renovate-configs"
   ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The Rust pins follow the rust-cross image's version tags, so the toolchain moves only once an image that carries it exists.",
+      "managerFilePatterns": [
+        "/(^|/)rust-toolchain\\.toml$/"
+      ],
+      "matchStrings": [
+        "channel = \"(?<currentValue>\\d+\\.\\d+\\.\\d+)\""
+      ],
+      "depNameTemplate": "ghcr.io/usa-reddragon/rust-cross",
+      "datasourceTemplate": "docker",
+      "depTypeTemplate": "rust-pin"
+    },
+    {
+      "customType": "regex",
+      "description": "The image the cross builds of relift run in.",
+      "managerFilePatterns": [
+        "/^scripts/ci/cross-image\\.sh$/"
+      ],
+      "matchStrings": [
+        "CROSS_IMAGE=(?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[0-9a-f]{64})"
+      ],
+      "datasourceTemplate": "docker",
+      "depTypeTemplate": "cross-image"
+    }
+  ],
   "packageRules": [
     {
+      "description": "Rust itself is pinned through the rust-cross image's tags (above), never on its own: a Rust pin ahead of the image fails every cross job.",
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchDepTypes": [
+        "toolchain"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "The rust-toolchain.toml channels have nowhere to write a digest.",
+      "matchDepTypes": [
+        "rust-pin"
+      ],
+      "pinDigests": false
+    },
+    {
+      "description": "Every Rust pin and the cross image move in one PR, separate from the weekly group, so they can never differ on main.",
+      "matchPackageNames": [
+        "ghcr.io/usa-reddragon/rust-cross"
+      ],
+      "groupName": "rust toolchain and cross image",
+      "groupSlug": "rust-toolchain"
+    },
+    {
       "description": "The nested Cargo workspaces build root crates by path, so a raised root pin must move their lock files in the same update.",
-      "matchManagers": ["cargo"],
+      "matchManagers": [
+        "cargo"
+      ],
       "postUpgradeTasks": {
         "commands": [
           "cargo update --manifest-path gpus/xlate/Cargo.toml --workspace",
           "cargo update --manifest-path check/Cargo.toml --workspace",
           "cargo update --manifest-path guests/gb/devices/Cargo.toml --workspace"
         ],
-        "fileFilters": ["**/Cargo.lock"],
+        "fileFilters": [
+          "**/Cargo.lock"
+        ],
         "executionMode": "branch",
         "installTools": {
           "rust": {}
