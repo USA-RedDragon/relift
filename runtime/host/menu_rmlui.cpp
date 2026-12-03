@@ -1020,8 +1020,29 @@ const rl_setting_def *p_spins(const rl_menu_model *m, const rl_menu_row *r)
     return nullptr;
 }
 
+/** @brief The page of the theme's tab before or after the current one (round the ends); -1 with no tabs. */
+int p_next_page(const rl_menu_model *m, int dir)
+{
+    State &s = S();
+    std::vector<int> pages;
+    for (const Tab &t : s.tabs) {
+        int at = page_index(t.page);
+        if (at >= 0)
+            pages.push_back(at);
+    }
+    if (s.drew_default || pages.empty())
+        return -1;
+    size_t i = 0;
+    while (i < pages.size() && pages[i] != m->page)
+        i++;
+    if (i == pages.size())
+        return pages[0];
+    return pages[(i + pages.size() + (dir > 0 ? 1 : pages.size() - 1)) % pages.size()];
+}
+
 const rl_menu_presenter k_rmlui = {
     "rmlui", p_portrait, p_draw_pause, p_draw_settings, p_hit, p_slider_at, p_pause_hint_lines, p_reset, p_spins,
+    p_next_page,
 };
 
 /** @brief A program built with this presenter draws its settings screen with it when it ships a theme (menu/). */

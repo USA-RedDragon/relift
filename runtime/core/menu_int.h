@@ -172,6 +172,9 @@ typedef struct rl_menu_presenter {
      * row shows), NULL where they move the focus; and a choice row it spins no longer opens its choices. NULL: none.
      */
     const rl_setting_def *(*spins)(const rl_menu_model *m, const rl_menu_row *r);
+    /** @brief The page the next (dir 1) or previous (-1) tab shows (a look with tabs of its own), -1 for the page
+     * order's; NULL: the page order's. */
+    int (*next_page)(const rl_menu_model *m, int dir);
 } rl_menu_presenter;
 
 /** @brief The approved mockups on the compile screen's canvas (menu_draw.c). */

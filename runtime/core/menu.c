@@ -1395,7 +1395,8 @@ static void change_page(int dir)
 {
     const char *names[PAGES_MAX];
     int np = pages(names, PAGES_MAX);
-    g.page = (g.page + dir + np) % np;
+    int to = pr->next_page ? pr->next_page(&g, dir) : -1;
+    g.page = to >= 0 && to < np ? to : (g.page + dir + np) % np;
     g.choice_key[0] = g.sub[0] = 0;
     g.focus = 0;
     g.scroll = 0;
