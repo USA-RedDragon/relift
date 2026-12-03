@@ -44,7 +44,8 @@ enum kind {
     K_NOTE,
     K_LABEL,
     K_BANNER,
-    K_HERO
+    K_HERO,
+    K_PICTURE
 };
 
 enum pillkind { PL_NEXT, PL_ALL, PL_USE, PL_DEFAULT, PL_PENDING };
@@ -63,6 +64,10 @@ typedef struct rl_menu_row {
     float frac;
     /** @brief The column on a two-column page (-1: flow). */
     int col;
+    /** @brief K_PICTURE: the enum rl_pad_model of the picture. */
+    int art;
+    /** @brief Stays where it is when the page scrolls (the controls page's tabs and picture). */
+    bool pin;
     /** @brief Layout in content units (before scrolling). */
     float x, y, w, h;
 } rl_menu_row;
@@ -217,6 +222,8 @@ typedef struct rl_menu_presenter {
      * neither): its bindings are then player 1's.
      */
     bool no_bind_head;
+    /** @brief Tests: what the last drawing of the controls page laid out (zeroed when it drew none). NULL: nothing. */
+    void (*test_controls)(const rl_menu_model *m, rl_menu_controls_info *info);
 } rl_menu_presenter;
 
 /** @brief The approved mockups on the compile screen's canvas (menu_draw.c). */

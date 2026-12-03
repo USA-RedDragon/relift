@@ -179,6 +179,22 @@ RL_RUNTIME_API int rl_menu_test_next_start(const char *title);
 RL_RUNTIME_API int rl_menu_test_focus(void);
 /** @brief Tests: the hint lines the open pause sheet draws under its card (1 or 2; 0 with no keyboard; -1 when it is not open). */
 RL_RUNTIME_API int rl_menu_test_pause_hint_lines(void);
+/** @brief Tests: what the last drawing of the controls page put where (pixels of the menu's canvas). */
+typedef struct rl_menu_controls_info {
+    /** @brief 0 when the last drawing had no picture, 1 the wide form (picture left of the rows), 2 the narrow one (picture over them). */
+    int layout;
+    /** @brief The picture card, and the first binding row. */
+    float card[4], first_row[4];
+    /** @brief The model drawn (enum rl_pad_model), how many controls are highlighted. */
+    int model, highlighted;
+    /** @brief The callout: whether there is one, where its line starts (on the control's edge) and ends, the label's box and text. */
+    bool callout;
+    float line[4], label[4];
+    char label_text[96];
+    /** @brief The controls' own boxes the line must not start inside of: the highlighted control's. */
+    float control[4];
+} rl_menu_controls_info;
+RL_RUNTIME_API void rl_menu_test_controls(rl_menu_controls_info *info);
 /** @brief Tests: how many rows of the open page (sliders aside) would draw a value at the right edge; always 0. */
 RL_RUNTIME_API int rl_menu_test_values_at_right(void);
 /** @brief Tests: forgets everything. */
