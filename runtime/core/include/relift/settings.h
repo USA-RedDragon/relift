@@ -36,7 +36,13 @@ typedef enum rl_setting_type {
     /** @brief Any text. */
     RL_SETTING_STRING = 4,
     /** @brief A comma separated list of host inputs, such as "gamepad:south,key:z" (see ports.h). */
-    RL_SETTING_BINDING = 5
+    RL_SETTING_BINDING = 5,
+    /**
+     * @brief A button: the value "press" presses it, and its value is the count of presses since the start (never
+     * saved). choices[0], when given, is the word on the button ("Record"). A mod sees each press once with
+     * relift_setting_pressed.
+     */
+    RL_SETTING_ACTION = 6
 } rl_setting_type;
 
 /** @brief When a change takes effect. */

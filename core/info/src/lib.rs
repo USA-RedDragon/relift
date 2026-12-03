@@ -431,6 +431,12 @@ pub enum SettingKind {
     String,
     /// A list of host inputs for a control; the value is text such as `gamepad:south,key:z`.
     KeyBinding,
+    /// A button: each press is an event the game's code reads once; nothing is kept.
+    Action {
+        /// The word on the button (such as `Record`); empty for the screen's own.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        button: String,
+    },
 }
 
 /// The `input` section.
@@ -723,6 +729,12 @@ mod tests {
             (SettingKind::Bool, "bool"),
             (SettingKind::String, "string"),
             (SettingKind::KeyBinding, "key_binding"),
+            (
+                SettingKind::Action {
+                    button: String::new(),
+                },
+                "action",
+            ),
             (SettingKind::Enum { choices: vec![] }, "enum"),
         ];
         for (kind, name) in kinds {
