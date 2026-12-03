@@ -112,7 +112,7 @@ fn report_lines(info: Option<&crate::Info>, doc: &[u8]) -> Vec<(String, String)>
             },
         ));
         if let Some(c) = &i.needs.cpu {
-            out.push(("cpu".to_string(), format!("{} ({})", c.name, c.cpu)));
+            out.push(("built for".to_string(), format!("{} ({})", c.name, c.cpu)));
         }
     }
     out.push(("build".to_string(), build_digest(doc)));

@@ -604,6 +604,7 @@ pub fn explain(r: &Report, out: Option<&Path>) -> String {
         "guest",
         "mods",
         "code mods",
+        "built for",
         "image",
     ] {
         if let Some(v) = r.get(k) {
