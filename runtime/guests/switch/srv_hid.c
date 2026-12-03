@@ -728,6 +728,10 @@ static const rl_ipc_cmd hid_cmds[] = {
     STUB_OUT(211, "IsVibrationDeviceMounted", out_true),
     { 213, "SendVibrationValueInMode", send_vibration_value_in_mode },
     RL_SRV_STUB(214, "SendVibrationValuesEnqueued"),
+    /* Switch 2 (20.0.0+): whether a Switch 2 controller's vibration device is mounted. relift presents only the
+       earlier controllers (srv_hid_dev.c), so none is: false. Unanswered, the call fails and Ocarina (Switch 2)
+       stops when the ocarina comes out. */
+    STUB_OUT(220, "IsOunceVibrationDeviceMounted", out_zero1),
     RL_SRV_STUB(300, "ActivateConsoleSixAxisSensor"),
     RL_SRV_STUB(301, "StartConsoleSixAxisSensor"),
     RL_SRV_STUB(302, "StopConsoleSixAxisSensor"),
