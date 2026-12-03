@@ -287,15 +287,15 @@ fn bundled_hooks_bind_registers_and_are_switched_at_start() {
     );
 }
 
-/// Eight hook mods on one instruction, each declared after all the ones before:
+/// Sixty-four hook mods on one instruction, each declared after all the ones before:
 /// the hooks chain in that order (each step `len = (len * 2 + k) % 17`,
 /// which differs by order) and each runs only while its mod is on.
 #[test]
-fn eight_bundled_mods_hook_one_function_in_declared_order() {
-    let Some(p) = Project::new("mods-e2e-eight") else {
+fn sixty_four_bundled_mods_hook_one_function_in_declared_order() {
+    let Some(p) = Project::new("mods-e2e-sixty-four") else {
         return;
     };
-    for k in 0..8 {
+    for k in 0..64 {
         let c = format!(
             "#include <relift/mod.h>\n\nRL_HOOK(main, 0x34, RL_REG(x1, uint64_t, len)) {{\n    len = (len * 2 + {k}) % 17;\n}}\n"
         );
@@ -324,11 +324,12 @@ fn eight_bundled_mods_hook_one_function_in_declared_order() {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         p.run(&args)
     };
-    let all: Vec<usize> = (0..8).collect();
+    let all: Vec<usize> = (0..64).collect();
     assert_eq!(run(&[]), "hello from relift\n".repeat(3));
     assert_eq!(run(&all), want(&all).repeat(3));
-    assert_ne!(want(&all), want(&[7, 6, 5, 4, 3, 2, 1, 0]));
-    let some = [1, 4, 6];
+    let backwards: Vec<usize> = (0..64).rev().collect();
+    assert_ne!(want(&all), want(&backwards));
+    let some = [1, 4, 6, 33, 63];
     assert_eq!(run(&some), want(&some).repeat(3));
     assert_ne!(run(&all), run(&some));
 }
