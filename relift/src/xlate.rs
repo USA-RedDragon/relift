@@ -117,15 +117,28 @@ pub fn library(
     Ok(lib)
 }
 
+/// The import library of the synchronization API set. Rust's std on
+/// Windows calls `WaitOnAddress` and `WakeByAddress*` from it, and a static
+/// library leaves that link to the program; mingw's `-lsynchronization` is
+/// missing from zig's import libraries, the API set's is not.
+pub const WINDOWS_SYNCH_LIB: &str = "-lapi-ms-win-core-synch-l1-2-0";
+
 /// The system libraries the library needs beyond the runtime's, for a
 /// program of `triple` (`None` for the host).
 #[must_use]
 pub fn system_libs(triple: Option<&str>) -> Vec<String> {
     let windows = triple.map_or(cfg!(windows), |t| t.contains("windows"));
     if windows {
-        ["-lunwind", "-lws2_32", "-lntdll", "-luserenv", "-lbcrypt"]
-            .map(String::from)
-            .into()
+        [
+            "-lunwind",
+            "-lws2_32",
+            "-lntdll",
+            "-luserenv",
+            "-lbcrypt",
+            WINDOWS_SYNCH_LIB,
+        ]
+        .map(String::from)
+        .into()
     } else if triple.map_or(cfg!(target_vendor = "apple"), |t| t.contains("apple")) {
         Vec::new()
     } else {
@@ -159,6 +172,9 @@ mod tests {
     fn windows_programs_take_the_libraries_rust_std_needs() {
         let w = system_libs(Some("x86_64-pc-windows-gnullvm"));
         assert!(w.contains(&"-lbcrypt".to_string()) && w.contains(&"-lunwind".to_string()));
+        assert!(w.contains(&WINDOWS_SYNCH_LIB.to_string()));
+        let cross = include_str!("../../runtime/tools/cross/gbcross.py");
+        assert!(cross.contains(&format!("\"{WINDOWS_SYNCH_LIB}\"")));
         assert_eq!(system_libs(Some("aarch64-linux-android")), ["-ldl"]);
         assert!(system_libs(Some("aarch64-apple-ios")).is_empty());
     }
