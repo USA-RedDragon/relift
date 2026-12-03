@@ -35,6 +35,8 @@ void rl_scene_upscale_ask(const rl_scene_upscale *d)
     if (!__atomic_compare_exchange_n(&g_published, &p, p | 0x100u, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
         return;
     uint32_t next = (p & 0xffu) == 1 ? 1u : 0u;
+    rl_log(RL_LOG_INFO, "upscale", "a mod asks for the game's upscale pass %.*s to be replaced (game share %.2f)",
+           (int)sizeof d->program, d->program, (double)d->game_share);
     memcpy(&g_copy[next], d, sizeof *d);
     g_copy[next].program[sizeof g_copy[next].program - 1] = 0;
     __atomic_store_n(&g_published, next + 1, __ATOMIC_RELEASE);
