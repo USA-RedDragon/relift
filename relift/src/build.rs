@@ -2051,9 +2051,7 @@ pub(crate) fn build_project(
     let arch: Vec<String> = if let Some(c) = &cross {
         rcpc_flags(c.name())
     } else if cfg!(target_arch = "x86_64") {
-        // A host build runs on the computer that builds it: its own instruction set (POPCNT, LZCNT, BMI, SSE4 and AVX
-        // for the guest's bit and vector operations), not the 2003 baseline.
-        vec!["-mcx16".into(), "-march=native".into()]
+        vec!["-mcx16".into()]
     } else if cfg!(target_arch = "aarch64") && host_rcpc() {
         rcpc_flags("arm64")
     } else {
