@@ -227,6 +227,25 @@ TEST(unknown_system_calls_fail_with_enosys_and_errors_are_negated_linux_values)
     CHECK_EQ(sys(c, NR_unlinkat, (uint64_t)(int64_t)L_AT_FDCWD, 0x401000, 0, 0, 0, 0), -L_ENOENT);
 }
 
+TEST(prctl_keeps_dumpable_and_no_new_privs_and_reads_the_bounding_set)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    CHECK_EQ(sys(c, NR_prctl, L_PR_GET_DUMPABLE, 0, 0, 0, 0, 0), 1);
+    CHECK_EQ(sys(c, NR_prctl, L_PR_SET_DUMPABLE, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_prctl, L_PR_GET_DUMPABLE, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_prctl, L_PR_SET_DUMPABLE, 2, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_prctl, L_PR_SET_DUMPABLE, 1, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_prctl, L_PR_CAPBSET_READ, 0, 0, 0, 0, 0), 1);
+    CHECK_EQ(sys(c, NR_prctl, L_PR_CAPBSET_READ, L_CAP_LAST_CAP, 0, 0, 0, 0), 1);
+    CHECK_EQ(sys(c, NR_prctl, L_PR_CAPBSET_READ, L_CAP_LAST_CAP + 1, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_prctl, L_PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_prctl, L_PR_SET_NO_NEW_PRIVS, 0, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_prctl, L_PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_prctl, L_PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0, 0), 1);
+    CHECK_EQ(sys(c, NR_prctl, 0x53564d41, 0, 0, 0, 0, 0), -L_EINVAL);
+}
+
 TEST(host_errno_values_map_to_linux_values)
 {
     CHECK_EQ(lx_errno(ENOENT), 2);
