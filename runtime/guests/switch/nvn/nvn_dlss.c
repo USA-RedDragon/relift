@@ -1594,6 +1594,9 @@ static struct {
     vimg *tex[SCENE_BINDS], *img[SCENE_BINDS];
     uint64_t replaced;
     bool said_binds;
+    /** @brief The key of the dispatch being bound, and the last pass a shape match took (for the log). */
+    const char *key;
+    char shape_key[17];
 } sc;
 
 bool nvn_scene_capturing;
@@ -1651,11 +1654,18 @@ void nvn_scene_draw(replay *r)
     sc.have = true;
 }
 
+bool nvn_scene_shape(bool have, uint32_t sw, uint32_t sh, uint32_t ntex, uint32_t nimg, uint32_t tw, uint32_t th,
+                     uint32_t ow, uint32_t oh)
+{
+    return have && ntex == 1 && nimg == 1 && tw == sw && th == sh && ow >= tw && oh >= th && (ow > tw || oh > th);
+}
+
 bool nvn_scene_wants(const char *key)
 {
     if (!scene_asked())
         return false;
-    bool match = false;
+    /* "*": any compute dispatch whose bindings have the pass's shape (nvn_scene_replace checks it). */
+    bool match = sc.d.program[0] == '*';
     for (const char *p = sc.d.program; *p && !match;) {
         size_t n = strcspn(p, ",");
         match = n >= 8 && !strncmp(key, p, n);
@@ -1664,9 +1674,10 @@ bool nvn_scene_wants(const char *key)
     if (!match)
         return false;
     static bool said;
-    if (!said)
+    if (!said && sc.d.program[0] != '*')
         rl_log(RL_LOG_INFO, "nvn", "the game's upscale pass %s is dispatched", key);
-    said = true;
+    said = said || sc.d.program[0] != '*';
+    sc.key = key;
     sc.ntex = sc.nimg = 0;
     nvn_scene_capturing = true;
     return true;
@@ -1719,6 +1730,15 @@ int nvn_scene_replace(replay *r, bool *done)
         rl_jitter_withdraw();
         return RL_OK;
     }
+    if (sc.d.program[0] == '*' && !nvn_scene_shape(have, sc.tw, sc.th, sc.ntex, sc.nimg,
+                                                   sc.ntex ? sc.tex[0]->d.width : 0, sc.ntex ? sc.tex[0]->d.height : 0,
+                                                   sc.nimg ? sc.img[0]->d.width : 0, sc.nimg ? sc.img[0]->d.height : 0))
+        return RL_OK;
+    if (sc.d.program[0] == '*' && sc.key && strncmp(sc.shape_key, sc.key, 16)) {
+        snprintf(sc.shape_key, sizeof sc.shape_key, "%.16s", sc.key);
+        rl_log(RL_LOG_INFO, "nvn", "the game's upscale pass by its shape is %s: %ux%u into %ux%u", sc.shape_key,
+               sc.tex[0]->d.width, sc.tex[0]->d.height, sc.img[0]->d.width, sc.img[0]->d.height);
+    }
     if (sc.d.color_texture >= sc.ntex || sc.d.out_image >= sc.nimg) {
         if (!sc.said_binds)
             rl_log(RL_LOG_WARN, "nvn",
@@ -1749,6 +1769,12 @@ int nvn_scene_replace(replay *r, bool *done)
         j.ui.jitter[0] = sc.ndc[0] * 0.5f * (float)sc.tw;
         j.ui.jitter[1] = sc.ndc[1] * 0.5f * (float)sc.th;
         j.ui.camera_motion = true;
+        rl_jitter want;
+        if (!(sc.replaced % 600) && rl_jitter_now(&want))
+            rl_log(RL_LOG_INFO, "nvn",
+                   "scene jitter read back (%+.3f, %+.3f) px, sequence asks (%+.3f, %+.3f) px of %u phases",
+                   (double)j.ui.jitter[0], (double)j.ui.jitter[1], (double)want.pixels[0], (double)want.pixels[1],
+                   want.phases);
         bool same = sc.prev_ok && sc.prev_size[0] == sc.tw && sc.prev_size[1] == sc.th;
         if (!same || !rl_upscale_reprojection(cur, sc.prev_vp, j.ui.reproject))
             j.ui.reset = true;

@@ -1907,6 +1907,13 @@ int nvn_upscale_run(replay *r, const nvn_upscale_job *j);
 void nvn_scene_draw(replay *r);
 /** @brief Whether the dispatch of program key is the pass a mod asked to replace; true starts noting its bindings. */
 bool nvn_scene_wants(const char *key);
+/**
+ * @brief Whether a pass's bindings have a game upscale's shape (the scene description's "*"): the scene camera was
+ * seen this frame (have) on a sw x sh target, the pass samples one texture of that size (tw x th) and writes one image
+ * (ow x oh) at least as large and larger on one side. Pure.
+ */
+bool nvn_scene_shape(bool have, uint32_t sw, uint32_t sh, uint32_t ntex, uint32_t nimg, uint32_t tw, uint32_t th,
+                     uint32_t ow, uint32_t oh);
 /** @brief Set while a pass's bindings are noted (nvn_scene_wants until nvn_scene_replace). */
 extern bool nvn_scene_capturing;
 /** @brief Notes one texture (image false) or image (true) the pass binds, in bind order. */
