@@ -24,6 +24,7 @@ layout(push_constant) uniform Params {
     int max_search_steps;
     int max_search_steps_diag;
     int corner_rounding;
+    vec4 g[5];
 } pc;
 
 const int TEX_COLOR = 0;
