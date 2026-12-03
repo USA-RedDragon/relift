@@ -18,7 +18,8 @@
  * Without the translator (no RL_NVN_XLATE) every function here does nothing, and the tables are the ones the build
  * made, as before. RELIFT_NVN_XLATE=off keeps those even with the translator linked, for a deliberate A/B run.
  * The translator is used only when its stamp is the one the build expects: a table it made for another stamp would
- * be refused anyway.
+ * be refused anyway. A trace-mode table (relift shaders --trace, nvn_tables_traced) in the table folder is never
+ * replaced: the stamp and device checks (nvn_shader_stamp_check) either take it or stop the run naming why.
  */
 #include "nvn_priv.h"
 #include "nvn_vk.h"
@@ -52,6 +53,19 @@ static struct {
     bool have_dir;
     uint32_t done, total;
 } X = { .lock = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
+
+bool nvn_tables_traced(const char *dir)
+{
+    char path[1200], head[128] = "";
+    snprintf(path, sizeof path, "%s/table.stamp", dir);
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return false;
+    size_t n = fread(head, 1, sizeof head - 1, f);
+    fclose(f);
+    head[n] = 0;
+    return strstr(head, " trace ") != NULL;
+}
 
 const char *nvn_xlate_table_dir(void)
 {
@@ -223,6 +237,11 @@ void nvn_xlate_start(void)
     const char *mode = getenv("RELIFT_NVN_XLATE");
     if ((mode && !strcmp(mode, "off")) || nvn_generation() != 2)
         return;
+    if (nvn_tables_traced(nvn_shader_table_dir())) {
+        rl_log(RL_LOG_INFO, "nvn", "the shader tables in %s are a trace-mode table: used as they are, never replaced",
+               nvn_shader_table_dir());
+        return;
+    }
     if (rlx_abi() != RLX_ABI) {
         rl_log(RL_LOG_ERROR, "nvn", "the shader translator's ABI is %u, the runtime's %u", rlx_abi(), RLX_ABI);
         return;

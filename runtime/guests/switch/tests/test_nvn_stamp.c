@@ -204,6 +204,36 @@ TEST(nvn_tables_without_a_stamp_are_refused_when_the_build_expects_one)
     nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
 }
 
+/**
+ * @brief A trace-mode table (relift shaders --trace) is recognised by its stamp; without RELIFT_NVN_TABLE_STAMP=allow
+ * it stops the run with a report that names it as one, and with it the run takes it.
+ */
+TEST(nvn_a_trace_table_is_taken_or_stops_naming_it)
+{
+    char dir[PATH_MAX], why[512] = "";
+    CHECK(make_scratch(dir));
+    setenv("RELIFT_NVN_TABLES", dir, 1);
+    unsetenv("RELIFT_NVN_TABLE_STAMP");
+    CHECK(!nvn_tables_traced(dir));
+    write_stamp(dir, "ffffffffffffffff\n");
+    CHECK(!nvn_tables_traced(dir));
+    write_stamp(dir, "fedcba9876543210 trace 002e2aeee7ebed18,0033fcbe1a6301d3:Trace { handle: true }\n");
+    CHECK(nvn_tables_traced(dir));
+    rl_nvn_set_table_stamp("0123456789abcdef");
+    CHECK(!nvn_shader_stamp_check(why, sizeof why));
+    CHECK(strstr(why, "trace-mode table") != NULL);
+    CHECK(strstr(why, "fedcba9876543210") != NULL);
+    CHECK(strstr(why, "RELIFT_NVN_TABLE_STAMP=allow") != NULL);
+    setenv("RELIFT_NVN_TABLE_STAMP", "allow", 1);
+    rl_nvn_set_table_stamp("0123456789abcdef");
+    CHECK(nvn_shader_stamp_check(why, sizeof why));
+    CHECK(!strcmp(nvn_shader_table_dir(), dir));
+    rl_nvn_set_table_stamp(NULL);
+    unsetenv("RELIFT_NVN_TABLE_STAMP");
+    unsetenv("RELIFT_NVN_TABLES");
+    nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
+}
+
 TEST(nvn_a_deliberate_run_may_use_tables_of_another_translator)
 {
     char dir[PATH_MAX], why[512] = "";

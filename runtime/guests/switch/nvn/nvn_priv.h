@@ -677,6 +677,11 @@ const char *nvn_shader_dir(void);
  */
 const char *nvn_shader_table_dir(void);
 /**
+ * @brief Whether the tables in dir are a trace-mode table (relift shaders --trace: its table.stamp holds " trace "
+ * after the translator stamp). The on-device translation never replaces one (nvn_xlate_start).
+ */
+bool nvn_tables_traced(const char *dir);
+/**
  * @brief Why the translator refused program key, from failed.txt beside the tables (nvn_shader_table_dir) into why;
  * false when it is not listed there.
  */

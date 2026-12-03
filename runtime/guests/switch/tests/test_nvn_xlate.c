@@ -209,4 +209,57 @@ TEST(nvn_the_device_makes_its_tables_and_keeps_them_until_the_device_changes)
     nftw(dir, rm_entry, 8, FTW_DEPTH | FTW_PHYS);
 }
 
+/**
+ * @brief A trace-mode table in RELIFT_NVN_TABLES is never replaced: though it fits neither the device (no
+ * table.device) nor the translator (another stamp) while <shader folder>/tables fits both, the translation leaves
+ * the trace table as the table folder, so the stamp check takes it or stops the run.
+ */
+TEST(nvn_a_trace_table_is_never_replaced_by_the_device_tables)
+{
+    char dir[PATH_MAX], tdir[PATH_MAX + 16], path[PATH_MAX + 64];
+    CHECK(make_scratch(dir));
+    snprintf(tdir, sizeof tdir, "%s/trace", dir);
+    CHECK(mkdir(tdir, 0755) == 0);
+    snprintf(path, sizeof path, "%s/device.json", dir);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    fputs("{}\n", f);
+    fclose(f);
+    snprintf(path, sizeof path, "%s/table.rlspv", tdir);
+    f = fopen(path, "wb");
+    CHECK(f != NULL);
+    fputs("RLSPV002", f);
+    fclose(f);
+    snprintf(path, sizeof path, "%s/table.stamp", tdir);
+    f = fopen(path, "wb");
+    CHECK(f != NULL);
+    fputs("fedcba9876543210 trace 002e2aeee7ebed18:Trace { handle: true }\n", f);
+    fclose(f);
+    static const char *const local[][2] = { { "table.rlspv", "RLSPV002" }, { "table.device", "{}\n" }, { "table.stamp", NULL } };
+    snprintf(path, sizeof path, "%s/tables", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    for (int i = 0; i < 3; i++) {
+        snprintf(path, sizeof path, "%s/tables/%s", dir, local[i][0]);
+        f = fopen(path, "wb");
+        CHECK(f != NULL);
+        if (local[i][1])
+            fputs(local[i][1], f);
+        else
+            fprintf(f, "%s\n", rlx_stamp());
+        fclose(f);
+    }
+    setenv("RELIFT_NVN_SHADERS", dir, 1);
+    setenv("RELIFT_NVN_TABLES", tdir, 1);
+    unsetenv("RELIFT_NVN_XLATE");
+    rl_nvn_set_table_stamp(rlx_stamp());
+    nvn_xlate_start();
+    nvn_xlate_wait();
+    CHECK(nvn_xlate_table_dir() == NULL);
+    CHECK(!strcmp(nvn_shader_table_dir(), tdir));
+    rl_nvn_set_table_stamp(NULL);
+    unsetenv("RELIFT_NVN_TABLES");
+    unsetenv("RELIFT_NVN_SHADERS");
+    nftw(dir, rm_entry, 8, FTW_DEPTH | FTW_PHYS);
+}
+
 #endif
