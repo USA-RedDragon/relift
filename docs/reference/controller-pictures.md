@@ -111,7 +111,7 @@ unsigned rl_pad_model_detect(const rl_pad_ident *id)
     if (has_word(id->name, "steam deck") || (id->vendor == 0x28de && id->product == 0x1205))
         return RL_PAD_STEAMDECK;
     if (has_word(id->name, "steam controller") || id->kind == RL_PAD_KIND_STEAM || id->vendor == 0x28de) {
-        bool first = id->product == 0x1102 || id->product == 0x1142 || id->product == 0x1106;
+        bool first = id->vendor == 0x28de && (id->product == 0x1102 || id->product == 0x1142 || id->product == 0x1106);
         return first ? RL_PAD_STEAM2015 : RL_PAD_STEAM2026;
     }
     switch (id->kind) {
