@@ -641,9 +641,8 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
         ),
         "gpu.profile" | "gpu.profile_memory" | "present.flash" | "debug.gdb" | "debug.trace_fn"
-        | "debug.gdb_wait" | "debug.snapshot" | "debug.check_marks" | "debug.hang_after" => {
-            ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[])
-        }
+        | "debug.gdb_wait" | "debug.snapshot" | "debug.check_marks" | "debug.hang_after"
+        | "debug.input_record" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "user.name" => ui(
             Audience::Player,
             "Console",
