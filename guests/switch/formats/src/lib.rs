@@ -13,6 +13,7 @@
 mod bytes;
 
 pub mod bfttf;
+pub mod bntx;
 pub mod error;
 pub mod import;
 pub mod npdm;
@@ -25,6 +26,7 @@ pub mod romfs;
 pub mod romfs_image;
 pub mod storage;
 pub mod synth;
+pub mod texenc;
 pub mod zbic;
 pub mod zs;
 
