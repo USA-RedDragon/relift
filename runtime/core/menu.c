@@ -859,6 +859,10 @@ static int build(row *rows, int max, char *title, size_t tn, bool *two_col_ok)
     }
     if (*g.sub) {
         snprintf(title, tn, "%s", g.sub);
+        if (!strcmp(g.sub, "Controls")) {
+            *two_col_ok = true;
+            return controls_rows(rows, max);
+        }
         int n = page_rows(g.sub, rows, max);
         return pr->filters && pr->filters(&g, g.sub) ? filtered(rows, n) : n;
     }
