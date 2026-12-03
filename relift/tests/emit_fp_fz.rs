@@ -10,7 +10,8 @@
 //! is: with FPSR flags (`-DRL_FP_FLAGS -ffp-exception-behavior=strict`,
 //! where FPSR must match too), without, and on x86-64 with
 //! `-DRL_FP_MXCSR_ENTRY` (the harness sets MXCSR's flush bits from FPCR.FZ
-//! as `rl_call_guest` does); on x86-64 each also runs as on a host without
+//! as `rl_call_guest` does; on arm64 the harness sets the host FPCR, as
+//! it does there); on x86-64 each also runs as on a host without
 //! FMA3. Skipped with a note when clang is not on `PATH`.
 //!
 //! `RELIFT_EMIT_FP_FZ_KEEP=<dir>` keeps the sources and the input there.
@@ -201,10 +202,14 @@ int main(int argc, char **argv)
         rl_fp_host_clear();
 #if defined(__x86_64__) && defined(RL_FP_MXCSR_ENTRY)
         _mm_setcsr((_mm_getcsr() & ~0x8040u) | ((fpcr & RL_FPCR_FZ) ? 0x8040u : 0u));
+#elif defined(__aarch64__)
+        rl_host_set_fpcr(fpcr); /* as rl_call_guest does on an arm64 host */
 #endif
         uint64_t ra = cases[rec[0]](&a, mem);
 #if defined(__x86_64__) && defined(RL_FP_MXCSR_ENTRY)
         _mm_setcsr(_mm_getcsr() & ~0x8040u);
+#elif defined(__aarch64__)
+        rl_host_set_fpcr(0);
 #endif
         uint32_t fa = (a.fpsr | rl_fp_host_flags()) & 0x9Fu;
         rl_fp_host_clear();
