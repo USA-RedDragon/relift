@@ -35,6 +35,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &letters,
         &bindings,
         &DRAWN,
+        table.box_fit,
     )?;
     let out = PathBuf::from(out);
     std::fs::create_dir_all(&out)?;

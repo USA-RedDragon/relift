@@ -13,6 +13,10 @@
 //! E05E = "lstick_y+ lstick_x- lstick_y- lstick_x+"
 //! ```
 //!
+//! `box_fit = <n>` (optional) draws a gamepad's buttons into each game
+//! glyph's box, a square around its centre, up to n times as wide
+//! (`build::fit_box`); without it a drawing takes the game glyph's height.
+//!
 //! Paths are inside the game's own file system (a Switch RomFS, a DS
 //! NitroFS, a Linux guest's tree). `label_font` is the game font relift's
 //! drawn glyphs take their letters from. Each `[[prompts.font]]` is a font
@@ -160,6 +164,8 @@ pub struct FontEntry {
 pub struct Table {
     /// The game font the drawn glyphs' letters come from.
     pub label_font: Option<String>,
+    /// Gamepad drawings fitted to the game glyph's box, up to this many times as wide.
+    pub box_fit: Option<f32>,
     /// The fonts with button glyphs.
     pub fonts: Vec<FontEntry>,
     /// `[prompts.<guest>]` tables, for the guest's own settings.
@@ -288,6 +294,16 @@ impl Table {
         for (k, v) in t {
             match (k.as_str(), v) {
                 ("label_font", toml::Value::String(s)) => out.label_font = Some(s.clone()),
+                ("box_fit", v @ (toml::Value::Float(_) | toml::Value::Integer(_))) => {
+                    let w = v
+                        .as_float()
+                        .or_else(|| v.as_integer().map(|i| i as f64))
+                        .unwrap_or(0.0);
+                    if w.is_nan() || w < 1.0 {
+                        return Err(Error("box_fit is under 1".into()));
+                    }
+                    out.box_fit = Some(w as f32);
+                }
                 ("font", toml::Value::Array(a)) => {
                     for f in a {
                         out.fonts.push(font_entry(f)?);
@@ -750,6 +766,7 @@ mod tests {
             r#"
             [prompts]
             label_font = "Font/Label.otf"
+            box_fit = 1.6
             [[prompts.font]]
             file = "Font/Icons.otf"
             [prompts.font.codes]
@@ -762,6 +779,7 @@ mod tests {
         .expect("toml");
         let t = Table::from_manifest(&doc).expect("table").expect("some");
         assert_eq!(t.label_font.as_deref(), Some("Font/Label.otf"));
+        assert_eq!(t.box_fit, Some(1.6));
         let f = &t.fonts[0];
         assert_eq!(f.codes[&0xE040][0].control, "a");
         let s = &f.codes[&0xE05E];
