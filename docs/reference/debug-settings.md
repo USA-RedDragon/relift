@@ -32,6 +32,7 @@ source declares them.
                    "window. file: capture the next present each time a file named capture-next appears in "
                    "the capture folder (the program removes it). Only Vulkan work is captured. Empty: off",
     .env = "RELIFT_RENDERDOC_CAPTURE",
+    .audience = RL_AUDIENCE_DEBUG,
 },
 {
     .key = "renderdoc.capture_dir",
@@ -40,6 +41,7 @@ source declares them.
     .description = "Where RenderDoc writes the captures renderdoc.capture asks for. Empty: the captures folder of "
                    "the user data folder",
     .env = "RELIFT_RENDERDOC_DIR",
+    .audience = RL_AUDIENCE_DEBUG,
 },
 {
     .key = "present.capture",
@@ -52,6 +54,7 @@ source declares them.
                    "(default 1), only draws of the frames from <from> to before <to> when given, with a log line "
                    "each saying what the presenter drew. Each capture waits for the GPU. Empty: off",
     .env = "RELIFT_PRESENT_CAPTURE",
+    .audience = RL_AUDIENCE_DEBUG,
 },
 {
     .key = "present.flash",
@@ -62,6 +65,7 @@ source declares them.
                    "<folder>/flash-<frame>/present-<n>.png with flash.json (threshold in luminance steps, default "
                    "10). Each new frame waits for the GPU. Empty: off",
     .env = "RELIFT_PRESENT_FLASH",
+    .audience = RL_AUDIENCE_DEBUG,
 },
 {
     .key = "debug.gdb",
@@ -73,6 +77,7 @@ source declares them.
     .def_int = 0,
     .min_int = 0,
     .max_int = 65535,
+    .audience = RL_AUDIENCE_DEBUG,
 },
 {
     .key = "debug.trace_fn",
@@ -85,6 +90,7 @@ source declares them.
                    "of the offset, so a stripped game's functions are named by address, as fn_008[0-3]* or "
                    "tenpex+0x824e*. Empty: off",
     .env = "RELIFT_TRACE_FN",
+    .audience = RL_AUDIENCE_DEBUG,
 },
 {
     .key = "debug.gdb_wait",
@@ -93,6 +99,7 @@ source declares them.
     .description = "With debug.gdb set, the game starts only once a debugger attached and continued",
     .env = "RELIFT_DEBUG_GDB_WAIT",
     .def_int = 0,
+    .audience = RL_AUDIENCE_DEBUG,
 },
 {
     .key = "debug.snapshot",
@@ -106,6 +113,7 @@ source declares them.
     .def_int = 3,
     .min_int = 0,
     .max_int = 600,
+    .audience = RL_AUDIENCE_DEBUG,
 },
 {
     .key = "debug.check_marks",
@@ -117,6 +125,35 @@ source declares them.
                    "such a page after each collection faults",
     .env = "RELIFT_DEBUG_CHECK_MARKS",
     .def_int = 0,
+    .audience = RL_AUDIENCE_DEBUG,
+},
+{
+    .key = "debug.input_record",
+    .type = RL_SETTING_STRING,
+    .label = "Record input (debugging)",
+    .description = "Debugging: <file> records what every input control read each guest frame, from the first frame on, as an "
+                   "input script (<frame>+<frames>:<port>.<control>=<value> steps, programs' notes as #<frame> "
+                   "lines), so RELIFT_INPUT_SCRIPT=@<file> plays it back. Empty: off",
+    .env = "RELIFT_INPUT_RECORD",
+    .audience = RL_AUDIENCE_DEBUG,
+},
+{
+    .key = "debug.menu_shots",
+    .type = RL_SETTING_STRING,
+    .label = "Menu pictures (debugging)",
+    .description = "Debugging: <folder> where an input script's menu.shot step writes relift's menu as menu-<frame>.png. "
+                   "Empty: none",
+    .env = "RELIFT_MENU_SHOTS",
+    .audience = RL_AUDIENCE_DEBUG,
+},
+{
+    .key = "debug.headless_size",
+    .type = RL_SETTING_STRING,
+    .label = "Headless window size (debugging)",
+    .description = "Debugging: the window size, <width>x<height> in pixels, a run without a window draws relift's "
+                   "menu and its window shots at. Empty: 1920x1080",
+    .env = "RELIFT_HEADLESS_SIZE",
+    .audience = RL_AUDIENCE_DEBUG,
 },
 ```
 <!-- /docgen:code -->

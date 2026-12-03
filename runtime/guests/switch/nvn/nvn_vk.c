@@ -32,6 +32,7 @@
 #include "nvn_probe_spv.h"
 
 #include <relift/input.h>
+#include <relift/menu.h>
 #include <relift/upscale.h>
 #include <relift/warmup.h>
 #include <relift/window.h>
@@ -12048,12 +12049,15 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
     }
     if (shown && capture && pres && capture_async(&r, v, rect, w, frame))
         capture = false;
-    bool pixels = capture || (cropped && win && !pres && b->present_rgb);
+    bool shot = cropped && !pres && rl_menu_window_shot_wanted();
+    bool pixels = capture || shot || (cropped && win && !pres && b->present_rgb);
     if (shown && pixels)
         px = present_readback(&r, v);
     if (shown && px && capture)
         vkf_capture_write(frame, (uint64_t)now_ns(), rect[2], rect[3], px + ((size_t)rect[1] * w + rect[0]) * 4,
                           (size_t)w * 4, false);
+    if (shown && px && shot)
+        rl_menu_window_shot_frame(px + ((size_t)rect[1] * w + rect[0]) * 4, rect[2], rect[3], (size_t)w * 4, false);
     uint8_t *rgb = NULL;
     if (px && win && !pres && b->present_rgb) {
         size_t need = (size_t)rect[2] * rect[3] * 3;

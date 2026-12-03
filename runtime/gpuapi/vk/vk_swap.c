@@ -1668,7 +1668,7 @@ static VkResult swap_present(vkf_swap *s, const vkf_dev *d, VkQueue q, const VkS
                              uint32_t i)
 {
     static bool shot_registered;
-    if (!shot_registered) {
+    if (!shot_registered && !s->pres) {
         shot_registered = true;
         rl_menu_set_window_shot(window_shot_sync);
     }

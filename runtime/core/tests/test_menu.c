@@ -12,6 +12,7 @@
 #include <relift/settings.h>
 
 #include "png.h"
+#include "present.h"
 #include "vkdev.h"
 #include "warmup_int.h"
 
@@ -626,4 +627,112 @@ TEST(menu_render_resolution_row_lists_the_games_own_sizes_and_hides_with_none)
     g_nsizes = 3;
     cleanup();
     rl_render_sizes_register(NULL);
+}
+
+/** @brief The pixels of a PNG rl_png_write_rgb or rl_png_write_rgba wrote (stored deflate blocks), 4 bytes each with
+ * alpha 255 for RGB; NULL when the file is not one of theirs. */
+static uint8_t *png_read(const char *path, uint32_t *w, uint32_t *h)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return NULL;
+    static uint8_t file[1 << 23];
+    size_t n = fread(file, 1, sizeof file, f);
+    fclose(f);
+    static uint8_t z[1 << 23];
+    size_t zn = 0, at = 8;
+    uint32_t type = 0;
+    while (at + 12 <= n) {
+        uint32_t len = (uint32_t)file[at] << 24 | (uint32_t)file[at + 1] << 16 | (uint32_t)file[at + 2] << 8 | file[at + 3];
+        const uint8_t *d = file + at + 8;
+        if (!memcmp(file + at + 4, "IHDR", 4)) {
+            *w = (uint32_t)d[0] << 24 | (uint32_t)d[1] << 16 | (uint32_t)d[2] << 8 | d[3];
+            *h = (uint32_t)d[4] << 24 | (uint32_t)d[5] << 16 | (uint32_t)d[6] << 8 | d[7];
+            type = d[9];
+        } else if (!memcmp(file + at + 4, "IDAT", 4) && zn + len <= sizeof z) {
+            memcpy(z + zn, d, len);
+            zn += len;
+        }
+        at += 12 + (size_t)len;
+    }
+    size_t ch = type == 6 ? 4 : 3, row = 1 + (size_t)*w * ch;
+    uint8_t *raw = malloc(row * *h), *out = malloc((size_t)*w * *h * 4);
+    size_t got = 0;
+    for (size_t p = 2; p + 5 <= zn && raw;) {
+        size_t len = (size_t)z[p + 1] | (size_t)z[p + 2] << 8;
+        bool last = z[p] & 1;
+        memcpy(raw + got, z + p + 5, len);
+        got += len;
+        p += 5 + len;
+        if (last)
+            break;
+    }
+    if (!raw || !out || got != row * *h || (type != 2 && type != 6)) {
+        free(raw);
+        free(out);
+        return NULL;
+    }
+    for (uint32_t y = 0; y < *h; y++)
+        for (uint32_t x = 0; x < *w; x++)
+            for (size_t k = 0; k < 4; k++)
+                out[((size_t)y * *w + x) * 4 + k] = k < ch ? raw[y * row + 1 + x * ch + k] : 255;
+    free(raw);
+    return out;
+}
+
+TEST(menu_shot_keeps_the_menus_alpha_and_a_headless_window_shot_composes_it_over_the_game)
+{
+    fresh(true, "shot");
+    char dir[512], path[600];
+    const char *tmp = getenv("TMPDIR");
+    snprintf(dir, sizeof dir, "%s/rl_menu_shot_XXXXXX", tmp && *tmp ? tmp : ".");
+    CHECK(mkdtemp(dir) != NULL);
+    const uint8_t pm[8] = { 128, 64, 0, 128, 0, 0, 0, 0 };
+    snprintf(path, sizeof path, "%s/a.png", dir);
+    CHECK(rl_png_write_rgba(path, 2, 1, pm, 8, true));
+    uint32_t w = 0, h = 0;
+    uint8_t *a = png_read(path, &w, &h);
+    CHECK(a && w == 2 && h == 1);
+    if (a) {
+        CHECK(a[0] == 255 && a[1] == 128 && a[2] == 0 && a[3] == 128);
+        CHECK(a[7] == 0);
+    }
+    free(a);
+    unlink(path);
+    rl_menu_view(640, 540, 0);
+    rl_menu_open(RL_MENU_PAUSE, false);
+    snprintf(path, sizeof path, "%s/window.png", dir);
+    CHECK(!rl_menu_window_shot(path, 0));
+    CHECK(rl_menu_window_shot_wanted());
+    static uint8_t game[320 * 180 * 4];
+    for (size_t i = 0; i < sizeof game; i += 4)
+        game[i] = 200, game[i + 1] = 10, game[i + 2] = 20, game[i + 3] = 255;
+    rl_menu_window_shot_frame(game, 320, 180, 320 * 4, false);
+    CHECK(!rl_menu_window_shot_wanted());
+    uint8_t *shot = png_read(path, &w, &h);
+    CHECK(shot && w == 640 && h == 540);
+    uint32_t mw, mh;
+    int32_t d[4];
+    const uint8_t *menu = rl_menu_pixels(&mw, &mh, d);
+    CHECK(menu && mw == 640 && mh == 540);
+    if (shot && menu) {
+        size_t bad = 0, see_through = 0;
+        for (uint32_t y = 0; y < h; y++)
+            for (uint32_t x = 0; x < w; x++) {
+                const uint8_t *m = menu + ((size_t)y * w + x) * 4, *o = shot + ((size_t)y * w + x) * 4;
+                bool in = y >= 90 && y < 450;
+                uint32_t g = in ? 200u | 10u << 8 | 20u << 16 : 0;
+                uint32_t want = rl_present_overlay_blend(g, (uint32_t)m[0] | (uint32_t)m[1] << 8 | (uint32_t)m[2] << 16 |
+                                                                (uint32_t)m[3] << 24);
+                see_through += m[3] < 255;
+                for (int k = 0; k < 3; k++)
+                    bad += abs((int)o[k] - (int)((want >> (8 * k)) & 255)) > 1;
+            }
+        CHECK_EQ((long)bad, 0);
+        CHECK(see_through > 0);
+    }
+    free(shot);
+    unlink(path);
+    rmdir(dir);
+    cleanup();
 }

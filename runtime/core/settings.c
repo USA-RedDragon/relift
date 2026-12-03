@@ -648,6 +648,15 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .env = "RELIFT_MENU_SHOTS",
         .audience = RL_AUDIENCE_DEBUG,
     },
+    {
+        .key = "debug.headless_size",
+        .type = RL_SETTING_STRING,
+        .label = "Headless window size (debugging)",
+        .description = "Debugging: the window size, <width>x<height> in pixels, a run without a window draws relift's "
+                       "menu and its window shots at. Empty: 1920x1080",
+        .env = "RELIFT_HEADLESS_SIZE",
+        .audience = RL_AUDIENCE_DEBUG,
+    },
     /* docgen:end */
     {
         .key = "text_entry.text",
