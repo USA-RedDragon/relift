@@ -22,7 +22,9 @@
 //! axis control). Several controls draw together: the keys that move
 //! something as on a keyboard, a stick's ways as arrows. A guest may read
 //! settings of its own from `[prompts.<guest>]` (the file containers it
-//! knows), which this table keeps as they are.
+//! knows), which this table keeps as they are. A code given as a table,
+//! `{ controls = "<controls>", families = ["keyboard"] }`, is drawn only for
+//! the families listed; the others show the game's own glyph there.
 //!
 //! A `[[prompts.diagram]]` puts a family's own pictures in a texture archive
 //! of the game (a controller picture with lines to its controls), shown
@@ -102,6 +104,8 @@ pub struct FontEntry {
     pub file: String,
     /// Each button code point and the controls it stands for.
     pub codes: BTreeMap<u32, Vec<SlotControl>>,
+    /// The codes drawn only for some families (`crate::art::Family::name`); the others keep the game's glyph.
+    pub families: BTreeMap<u32, Vec<String>>,
 }
 
 /// The `[prompts]` table.
@@ -196,6 +200,7 @@ fn font_entry(v: &toml::Value) -> Result<FontEntry, Error> {
         .ok_or_else(|| Error("prompts.font needs file = \"<path>\"".into()))?
         .to_string();
     let mut codes = BTreeMap::new();
+    let mut families = BTreeMap::new();
     let c = t
         .get("codes")
         .and_then(toml::Value::as_table)
@@ -206,9 +211,35 @@ fn font_entry(v: &toml::Value) -> Result<FontEntry, Error> {
                 "prompts.font {file}: `{k}` is not a hex code point"
             ))
         })?;
-        let s = v
-            .as_str()
-            .ok_or_else(|| Error(format!("prompts.font {file}: {k} is not a string")))?;
+        let bad = |what: &str| Error(format!("prompts.font {file}: {k} {what}"));
+        let s = match v {
+            toml::Value::String(s) => s.as_str(),
+            toml::Value::Table(e) => {
+                for key in e.keys() {
+                    if key != "controls" && key != "families" {
+                        return Err(bad(&format!("has `{key}`, not a key of a code")));
+                    }
+                }
+                if let Some(f) = e.get("families") {
+                    let names: Vec<String> = f
+                        .as_array()
+                        .ok_or_else(|| bad("families is not a list"))?
+                        .iter()
+                        .map(|n| {
+                            n.as_str()
+                                .filter(|n| crate::art::Family::ALL.iter().any(|f| f.name() == *n))
+                                .map(str::to_string)
+                                .ok_or_else(|| bad(&format!("families: {n} is not a family")))
+                        })
+                        .collect::<Result<_, _>>()?;
+                    families.insert(code, names);
+                }
+                e.get("controls")
+                    .and_then(toml::Value::as_str)
+                    .ok_or_else(|| bad("needs controls = \"<controls>\""))?
+            }
+            _ => return Err(bad("is not a string or a table")),
+        };
         let controls = s
             .split_whitespace()
             .map(SlotControl::parse)
@@ -225,7 +256,11 @@ fn font_entry(v: &toml::Value) -> Result<FontEntry, Error> {
             )));
         }
     }
-    Ok(FontEntry { file, codes })
+    Ok(FontEntry {
+        file,
+        codes,
+        families,
+    })
 }
 
 fn diagram(v: &toml::Value) -> Result<Diagram, Error> {
@@ -390,6 +425,36 @@ mod tests {
         )
         .expect("toml");
         assert!(Table::from_manifest(&bad).is_err());
+    }
+
+    #[test]
+    fn a_code_drawn_for_some_families_only() {
+        let doc: toml::Table = toml::from_str(
+            r#"
+            [[prompts.font]]
+            file = "f"
+            [prompts.font.codes]
+            E040 = "a"
+            E05E = { controls = "lstick_y+ lstick_x-", families = ["keyboard"] }
+            "#,
+        )
+        .expect("toml");
+        let t = Table::from_manifest(&doc).expect("table").expect("some");
+        let f = &t.fonts[0];
+        assert_eq!(f.codes[&0xE05E].len(), 2);
+        assert_eq!(f.families[&0xE05E], ["keyboard"]);
+        assert!(!f.families.contains_key(&0xE040));
+        for bad in [
+            "E05E = { controls = \"a\", families = [\"gamecube\"] }",
+            "E05E = { families = [\"xbox\"] }",
+            "E05E = { controls = \"a\", only = 1 }",
+        ] {
+            let doc: toml::Table = toml::from_str(&format!(
+                "[[prompts.font]]\nfile = \"f\"\n[prompts.font.codes]\n{bad}"
+            ))
+            .expect("toml");
+            assert!(Table::from_manifest(&doc).is_err(), "{bad}");
+        }
     }
 
     #[test]

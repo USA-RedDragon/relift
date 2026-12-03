@@ -225,7 +225,7 @@ pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Resul
     let mut made = Made::default();
     for f in &table.fonts {
         let (content, container) = fs.open(&f.file)?;
-        let font = build_font(&content, &f.codes, &letters, &bindings, &DRAWN)
+        let font = build_font(&content, &f.codes, &f.families, &letters, &bindings, &DRAWN)
             .map_err(|e| format!("{}: {e}", f.file))?;
         let bytes = container.wrap(&font.font.bytes);
         let name = format!("{}.bin", files.len());

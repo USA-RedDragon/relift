@@ -31,6 +31,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let made = build_font(
         &std::fs::read(font)?,
         &entry.codes,
+        &entry.families,
         &letters,
         &bindings,
         &DRAWN,

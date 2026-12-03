@@ -129,6 +129,7 @@ fn the_bound_inputs_drawing_takes_each_button_code() {
     let made = build::build_font(
         &source,
         &t.fonts[0].codes,
+        &t.fonts[0].families,
         &letters,
         &bindings,
         &build::DRAWN,
@@ -218,6 +219,41 @@ fn the_bound_inputs_drawing_takes_each_button_code() {
 }
 
 #[test]
+fn a_code_for_some_families_keeps_the_game_glyph_for_the_others() {
+    let doc: toml::Table = toml::from_str(
+        r#"
+        [[prompts.font]]
+        file = "Font/Icons.otf"
+        [prompts.font.codes]
+        E040 = "a"
+        E05E = { controls = "lstick_y+ lstick_x- lstick_y- lstick_x+", families = ["keyboard"] }
+        "#,
+    )
+    .expect("toml");
+    let t = Table::from_manifest(&doc).expect("table").expect("some");
+    let made = build::build_font(
+        &game_font(),
+        &t.fonts[0].codes,
+        &t.fonts[0].families,
+        &letters(),
+        &Bindings::defaults(&ports()),
+        &build::DRAWN,
+    )
+    .expect("build");
+    let stick = made.slots.iter().find(|s| s.code == 0xE05E).expect("slot");
+    assert!(
+        stick
+            .variants
+            .iter()
+            .all(|v| v.family == Family::Keyboard as u8),
+        "pads show the game's own stick"
+    );
+    assert!(!stick.variants.is_empty(), "the keyboard draws its keys");
+    let a = made.slots.iter().find(|s| s.code == 0xE040).expect("slot");
+    assert!(a.variants.iter().any(|v| v.family == Family::Xbox as u8));
+}
+
+#[test]
 fn a_prompt_is_the_first_binding_of_the_device_and_half() {
     let p = ports();
     let b = Bindings::defaults(&p);
@@ -234,6 +270,7 @@ fn the_overlay_of_a_made_font_reads_back() {
     let made = build::build_font(
         &game_font(),
         &table().fonts[0].codes,
+        &table().fonts[0].families,
         &letters(),
         &Bindings::defaults(&ports()),
         &build::DRAWN,
@@ -402,6 +439,7 @@ fn every_drawing_takes_the_line_and_height_of_the_game_glyph() {
     let made = build::build_font(
         &source,
         &codes,
+        &std::collections::BTreeMap::new(),
         &letters(),
         &Bindings::defaults(&pad_ports()),
         &[
