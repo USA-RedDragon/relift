@@ -3,6 +3,7 @@
 
 use super::{INPUT, Res, bad};
 use crate::fields::CbufIndex;
+use crate::program::Stage;
 use crate::spirv::op;
 use crate::{Inst, Operand};
 
@@ -148,6 +149,15 @@ fn s2r(c: &mut Ctx, i: &Inst) -> Res<()> {
         "SR_CTAID.X" => c.uvec3_input(BUILTIN_WORKGROUP_ID, 0),
         "SR_CTAID.Y" => c.uvec3_input(BUILTIN_WORKGROUP_ID, 1),
         "SR_CTAID.Z" => c.uvec3_input(BUILTIN_WORKGROUP_ID, 2),
+        // The viewport's w scaling factors (VK_NV_clip_space_w_scaling): 1.0
+        // with the scaling off, which no translated draw turns on. The NVIDIA
+        // desktop driver's vertex programs read them only into the clip-space
+        // mask compares of CSMTEST (io.rs).
+        "SR_WSCALEFACTOR_XY" | "SR_WSCALEFACTOR_Z"
+            if matches!(c.stage, Stage::Vertex | Stage::TessEval | Stage::Geometry) =>
+        {
+            c.m.c_u32(0x3f80_0000)
+        }
         s => match c.vtg_sysval(s) {
             Some(v) => v,
             None => return bad(format!("special register {s}")),
