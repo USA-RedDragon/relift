@@ -12,8 +12,9 @@ use relift_switch_formats::nso::Nso;
 
 use crate::cpu::Console;
 
-/// Where the first module loads: the start of the code region of the 39-bit
-/// and 36-bit address spaces, the runtime's default.
+/// Where the first module loads: the start of the loader's code map for
+/// the 39-bit and 36-bit address spaces, where the console's loader puts
+/// it when ASLR is off.
 pub const CODE_START: u64 = 0x800_0000;
 
 /// The general registers the runtime sets before it enters the program
@@ -56,16 +57,43 @@ pub struct Placed {
     pub nso: Nso,
 }
 
-/// Places `modules` (in exefs load order) one after another from
-/// [`CODE_START`], each page aligned.
+/// Where the exefs slot `slot` comes in the console loader's order: rtld,
+/// main, subsdk0 to subsdk9, sdk. Unknown slots go last.
+pub fn load_rank(slot: &str) -> u32 {
+    match slot {
+        "rtld" => 0,
+        "main" => 1,
+        "sdk" => 20,
+        s => s
+            .strip_prefix("subsdk")
+            .and_then(|n| n.parse::<u32>().ok())
+            .filter(|&n| n < 10)
+            .map_or(30, |n| 2 + n),
+    }
+}
+
+/// The address space `nso` takes, as the console's loader sizes it: the
+/// furthest end of text, rodata and data, plus .bss, page aligned.
+pub fn load_size(nso: &Nso) -> u64 {
+    let end = nso
+        .segments
+        .iter()
+        .map(|s| u64::from(s.memory_offset) + u64::from(s.size))
+        .max()
+        .unwrap_or(0);
+    (end + u64::from(nso.bss_size)).div_ceil(PAGE) * PAGE
+}
+
+/// Places `modules` (in load order, [`load_rank`]) one after another from
+/// [`CODE_START`], each taking [`load_size`], with no gaps: the layout of
+/// the console's loader with ASLR off and no program arguments.
 pub fn place(modules: Vec<(String, Nso)>) -> Vec<Placed> {
     let mut at = CODE_START;
     modules
         .into_iter()
         .map(|(name, nso)| {
             let base = at;
-            let size = nso.image.len() as u64 + u64::from(nso.bss_size);
-            at = (base + size).div_ceil(PAGE) * PAGE;
+            at = base + load_size(&nso);
             Placed { name, base, nso }
         })
         .collect()
@@ -1082,6 +1110,61 @@ mod tests {
         assert_eq!(m.roots[0].kind, RootKind::Entry);
         assert!(m.is_code(CODE_START + 4));
         assert_eq!(m.sections[2].kind, SectionKind::Data);
+    }
+
+    fn sized(text: usize, rodata: usize, data: usize, bss: u32) -> Nso {
+        Nso::parse(&build(&NsoSpec {
+            text: vec![0; text],
+            rodata: vec![0; rodata],
+            data: vec![0; data],
+            bss,
+            ..NsoSpec::default()
+        }))
+        .expect("parses")
+    }
+
+    #[test]
+    fn slots_sort_into_the_console_load_order() {
+        let mut slots = vec![
+            "sdk", "subsdk1", "main", "subsdk10", "subsdk0", "rtld", "subsdk9",
+        ];
+        slots.sort_by_key(|s| load_rank(s));
+        assert_eq!(
+            slots,
+            [
+                "rtld", "main", "subsdk0", "subsdk1", "subsdk9", "sdk", "subsdk10"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_module_takes_its_furthest_segment_end_plus_bss_page_aligned() {
+        let m = sized(10048, 2532, 49160, 65528);
+        assert_eq!(m.segments[2].memory_offset, 0x4000);
+        assert_eq!(load_size(&m), 0x20000);
+        assert_eq!(load_size(&sized(0x1000, 0x1000, 0x1000, 0)), 0x3000);
+        assert_eq!(load_size(&sized(0x1000, 0x1000, 0x1000, 1)), 0x4000);
+        assert_eq!(load_size(&sized(0x1000, 0x1000, 0x10, 0)), 0x3000);
+    }
+
+    #[test]
+    fn modules_sit_back_to_back_from_the_code_start_in_load_order() {
+        let p = place(vec![
+            ("rtld".into(), sized(10048, 2532, 49160, 65528)),
+            ("main".into(), sized(0x5000, 0x2000, 0x800, 0x2_3000)),
+            ("subsdk0".into(), sized(0x1000, 0x1000, 0x1000, 0)),
+            ("sdk".into(), sized(0x3000, 0x1000, 0x1000, 0x10)),
+        ]);
+        let bases: Vec<(&str, u64)> = p.iter().map(|m| (m.name.as_str(), m.base)).collect();
+        assert_eq!(
+            bases,
+            [
+                ("rtld", 0x800_0000),
+                ("main", 0x802_0000),
+                ("subsdk0", 0x804_b000),
+                ("sdk", 0x804_e000),
+            ]
+        );
     }
 
     #[test]
