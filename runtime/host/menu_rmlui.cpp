@@ -1065,6 +1065,15 @@ const Button *first_match(const std::vector<Button> &list, const rl_menu_row *r)
     return nullptr;
 }
 
+/** @brief Whether a theme `format` line takes value v of the setting key. */
+bool has_format(const char *key, const char *v)
+{
+    for (const Button &f : S().formats)
+        if (matches(f.key, key, v))
+            return true;
+    return false;
+}
+
 /** @brief How the theme's `format` lines show value v of the setting key (v when none matches). */
 std::string formatted(const char *key, const char *v)
 {
@@ -1132,7 +1141,9 @@ std::string row_markup(const rl_menu_model *m, const rl_menu_row &r, int i, bool
             o += "<div class=\"button\">" + esc(r.kind == K_BUTTON ? r.title : r.sub) + RING + "</div>";
             break;
         default:
-            if (r.value[0])
+            if (r.d && has_format(r.d->key, r.value))
+                o += "<span class=\"value\">" + esc(formatted(r.d->key, r.value).c_str()) + "</span>";
+            else if (r.value[0])
                 o += "<span class=\"value\">" + esc(r.value) + "</span>";
             else if (r.sub[0])
                 o += "<span class=\"value\">" + esc(r.sub) + "</span>";
@@ -1811,7 +1822,7 @@ int p_next_page(const rl_menu_model *m, int dir)
 
 const rl_menu_presenter k_rmlui = {
     "rmlui", p_portrait, p_draw_pause, p_draw_settings, p_hit, p_slider_at, p_pause_hint_lines, p_reset, p_spins,
-    p_next_page, p_filters, true, p_enter_does,
+    p_next_page, p_filters, true, p_enter_does, true,
 };
 
 const char *const k_compact_keys[] = { "rshift", "rctrl" };

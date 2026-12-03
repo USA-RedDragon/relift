@@ -775,6 +775,26 @@ TEST(menu_compact_bar_shows_with_a_presenter_that_draws_it_and_back_closes_it)
     cleanup();
 }
 
+TEST(menu_controls_page_without_bind_head_starts_at_the_first_binding)
+{
+    fresh(true, "bindhead");
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK(rl_menu_show_page("Controls"));
+    int with = find("A");
+    CHECK(with >= 2);
+    static rl_menu_presenter p;
+    p = rl_menu_default_presenter;
+    p.no_bind_head = true;
+    rl_menu_set_presenter(&p);
+    rl_menu_close();
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK(rl_menu_show_page("Controls"));
+    CHECK_EQ(find("A"), with - 2);
+    CHECK_EQ(rl_menu_test_focus(), find("A"));
+    rl_menu_set_presenter(NULL);
+    cleanup();
+}
+
 TEST(menu_weak_laptop_row_shows_on_integrated_graphics_and_its_press_sets_the_light_settings)
 {
     fresh(true, "laptop");

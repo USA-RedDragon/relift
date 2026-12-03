@@ -212,6 +212,11 @@ typedef struct rl_menu_presenter {
     bool compact_bar;
     /** @brief What Enter does on row r (RL_MENU_ENTER_*); NULL: the row's own action everywhere. */
     int (*enter_does)(const rl_menu_model *m, const rl_menu_row *r);
+    /**
+     * @brief Whether the Controls page leaves out its player tabs and the bindings' column head (a look that draws
+     * neither): its bindings are then player 1's.
+     */
+    bool no_bind_head;
 } rl_menu_presenter;
 
 /** @brief The approved mockups on the compile screen's canvas (menu_draw.c). */
