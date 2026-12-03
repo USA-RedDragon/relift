@@ -20,20 +20,32 @@
 //! (0 for none). A mod rewrites a text's codes to the ones of the variants
 //! in use (`relift_prompts_code`).
 //!
+//! A file the game keeps loaded in its memory (a texture archive the GPU
+//! reads) can change while the game runs as well: its variants also give
+//! `live` runs, at offsets of the file's content as the game loads it, and
+//! the slot a variant of family [`OWN`] with the game's own bytes there. The
+//! file's `samples` (content bytes no variant writes) and `anchors` (content
+//! offsets a loaded copy may start at) let the runtime find the copy in the
+//! memory the game hands its GPU; it then puts the game's own bytes back and
+//! writes the live runs of the variants in use.
+//!
 //! The file, all integers little-endian, strings a u16 length then bytes:
 //!
 //! ```text
-//! "RLPROMPT" u32 version (1) u32 files
-//! file:    str path, str made, u64 size, u32 slots
+//! "RLPROMPT" u32 version (3) u32 files
+//! file:    str path, str made, u64 size, u32 anchors, u32 per anchor, u32 samples, run per sample, u32 slots
 //! slot:    str port, u8 controls, (str control, i8 half) per control, u32 code, u32 own, u32 variants
-//! variant: u8 family (0xff any), u8 inputs, (u8 kind, i8 half, u16 value) per input, u32 code, u32 runs
+//! variant: u8 family (0xff any, 0xfe the game's own), u8 inputs, (u8 kind, i8 half, u16 value) per input, u32 code,
+//!          u32 runs, run per run, u32 live, run per live run
 //! run:     u32 offset, u32 length, the bytes
 //! ```
 
 /// The overlay's magic.
 pub const MAGIC: &[u8; 8] = b"RLPROMPT";
 /// The overlay format version.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
+/// The family of a slot's variant holding the game's own bytes at the live runs.
+pub const OWN: u8 = 0xfe;
 /// The file name of the overlay in the program's `prompts/` folder.
 pub const FILE: &str = "overlay.bin";
 
@@ -57,6 +69,8 @@ pub struct Variant {
     pub code: u32,
     /// What to write.
     pub runs: Vec<Run>,
+    /// What to write in a loaded copy of the file (offsets of its content).
+    pub live: Vec<Run>,
 }
 
 /// A place in a file that shows controls' buttons.
@@ -83,6 +97,10 @@ pub struct File {
     pub made: String,
     /// The made file's size.
     pub size: u64,
+    /// Content offsets a loaded copy of it may start at (none: never changed while loaded).
+    pub anchors: Vec<u32>,
+    /// Content bytes no variant writes, to know a loaded copy by.
+    pub samples: Vec<Run>,
     /// Its slots.
     pub slots: Vec<Slot>,
 }
@@ -90,6 +108,15 @@ pub struct File {
 fn put_str(out: &mut Vec<u8>, s: &str) {
     out.extend_from_slice(&(s.len() as u16).to_le_bytes());
     out.extend_from_slice(s.as_bytes());
+}
+
+fn put_runs(out: &mut Vec<u8>, runs: &[Run]) {
+    out.extend_from_slice(&(runs.len() as u32).to_le_bytes());
+    for r in runs {
+        out.extend_from_slice(&r.offset.to_le_bytes());
+        out.extend_from_slice(&(r.bytes.len() as u32).to_le_bytes());
+        out.extend_from_slice(&r.bytes);
+    }
 }
 
 /// The overlay's bytes.
@@ -102,6 +129,11 @@ pub fn write(files: &[File]) -> Vec<u8> {
         put_str(&mut out, &f.path);
         put_str(&mut out, &f.made);
         out.extend_from_slice(&f.size.to_le_bytes());
+        out.extend_from_slice(&(f.anchors.len() as u32).to_le_bytes());
+        for a in &f.anchors {
+            out.extend_from_slice(&a.to_le_bytes());
+        }
+        put_runs(&mut out, &f.samples);
         out.extend_from_slice(&(f.slots.len() as u32).to_le_bytes());
         for s in &f.slots {
             put_str(&mut out, &s.port);
@@ -122,12 +154,8 @@ pub fn write(files: &[File]) -> Vec<u8> {
                     out.extend_from_slice(&val.to_le_bytes());
                 }
                 out.extend_from_slice(&v.code.to_le_bytes());
-                out.extend_from_slice(&(v.runs.len() as u32).to_le_bytes());
-                for r in &v.runs {
-                    out.extend_from_slice(&r.offset.to_le_bytes());
-                    out.extend_from_slice(&(r.bytes.len() as u32).to_le_bytes());
-                    out.extend_from_slice(&r.bytes);
-                }
+                put_runs(&mut out, &v.runs);
+                put_runs(&mut out, &v.live);
             }
         }
     }
@@ -158,6 +186,18 @@ impl Reader<'_> {
     fn u64(&mut self) -> Option<u64> {
         Some(u64::from(self.u32()?) | u64::from(self.u32()?) << 32)
     }
+    fn runs(&mut self) -> Option<Vec<Run>> {
+        let mut runs = Vec::new();
+        for _ in 0..self.u32()? {
+            let offset = self.u32()?;
+            let len = self.u32()? as usize;
+            runs.push(Run {
+                offset,
+                bytes: self.take(len)?.to_vec(),
+            });
+        }
+        Some(runs)
+    }
     fn str(&mut self) -> Option<String> {
         let n = usize::from(self.u16()?);
         String::from_utf8(self.take(n)?.to_vec()).ok()
@@ -174,6 +214,11 @@ pub fn read(b: &[u8]) -> Option<Vec<File>> {
     let mut files = Vec::new();
     for _ in 0..n {
         let (path, made, size) = (r.str()?, r.str()?, r.u64()?);
+        let mut anchors = Vec::new();
+        for _ in 0..r.u32()? {
+            anchors.push(r.u32()?);
+        }
+        let samples = r.runs()?;
         let mut slots = Vec::new();
         for _ in 0..r.u32()? {
             let port = r.str()?;
@@ -190,20 +235,14 @@ pub fn read(b: &[u8]) -> Option<Vec<File>> {
                     inputs.push((r.u8()?, r.u8()? as i8, r.u16()?));
                 }
                 let code = r.u32()?;
-                let mut runs = Vec::new();
-                for _ in 0..r.u32()? {
-                    let offset = r.u32()?;
-                    let len = r.u32()? as usize;
-                    runs.push(Run {
-                        offset,
-                        bytes: r.take(len)?.to_vec(),
-                    });
-                }
+                let runs = r.runs()?;
+                let live = r.runs()?;
                 variants.push(Variant {
                     family,
                     inputs,
                     code,
                     runs,
+                    live,
                 });
             }
             slots.push(Slot {
@@ -218,6 +257,8 @@ pub fn read(b: &[u8]) -> Option<Vec<File>> {
             path,
             made,
             size,
+            anchors,
+            samples,
             slots,
         });
     }
@@ -234,6 +275,11 @@ mod tests {
             path: "Font/Icons.otf".into(),
             made: "0.bin".into(),
             size: 1234,
+            anchors: vec![0, 0x40],
+            samples: vec![Run {
+                offset: 0x80,
+                bytes: vec![9; 4],
+            }],
             slots: vec![Slot {
                 port: "p1".into(),
                 controls: vec![("a".into(), 0), ("lstick_x".into(), -1)],
@@ -246,6 +292,10 @@ mod tests {
                     runs: vec![Run {
                         offset: 77,
                         bytes: vec![1, 2],
+                    }],
+                    live: vec![Run {
+                        offset: 70,
+                        bytes: vec![3],
                     }],
                 }],
             }],

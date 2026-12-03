@@ -43,6 +43,12 @@ pub trait Files {
     ///
     /// Such a file cannot be read or changed.
     fn also(&self, grown: &[(String, i64)]) -> Result<Vec<(String, Vec<u8>)>, BoxError>;
+    /// The offsets of a texture archive's content a copy the game loads for its GPU may start at (its start, and
+    /// where its texture data begins when the game hands only that to the GPU); none when the guest has none.
+    fn loaded_starts(&self, path: &str, content: &[u8]) -> Vec<u32> {
+        let _ = (path, content);
+        Vec::new()
+    }
     /// The size (width, height) of texture `name` of the texture archive `content` (the file at `path`).
     ///
     /// # Errors
@@ -76,6 +82,41 @@ pub trait Files {
         let _ = (content, name, rgba);
         Err(format!("{path}: this guest writes no texture archives").into())
     }
+}
+
+/// Bytes of `content` to know a loaded copy by: up to 4 runs of 64 bytes, past the last anchor (all of them are in a
+/// copy whichever anchor it starts at), spread over the rest, none in a live run of any slot and none all one byte.
+pub fn samples_outside(content: &[u8], anchors: &[u32], slots: &[overlay::Slot]) -> Vec<Run> {
+    const LEN: usize = 64;
+    let from = anchors.iter().copied().max().unwrap_or(0) as usize;
+    let written: Vec<(usize, usize)> = slots
+        .iter()
+        .flat_map(|s| &s.variants)
+        .flat_map(|v| &v.live)
+        .map(|r| (r.offset as usize, r.offset as usize + r.bytes.len()))
+        .collect();
+    let mut out = Vec::new();
+    if content.len() < from + LEN {
+        return out;
+    }
+    let span = content.len() - from - LEN;
+    for k in 0..64 {
+        if out.len() == 4 {
+            break;
+        }
+        let at = from + span * (2 * k + 1) / 128;
+        let bytes = &content[at..at + LEN];
+        if written.iter().any(|&(a, b)| at < b && a < at + LEN)
+            || bytes.iter().all(|&b| b == bytes[0])
+        {
+            continue;
+        }
+        out.push(Run {
+            offset: at as u32,
+            bytes: bytes.to_vec(),
+        });
+    }
+    out
 }
 
 /// A PNG of the project as RGBA (4 bytes a pixel), with its size.
@@ -212,6 +253,8 @@ pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Resul
             path: f.file.clone(),
             made: name,
             size: bytes.len() as u64,
+            anchors: Vec::new(),
+            samples: Vec::new(),
             slots,
         });
     }
@@ -229,7 +272,7 @@ pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Resul
                 .iter()
                 .find(|f| f.name() == d.family)
                 .ok_or_else(|| format!("prompts.diagram {path}: `{}` is not a family", d.family))?;
-            let mut runs = Vec::new();
+            let (mut runs, mut live) = (Vec::new(), Vec::new());
             for (name, pic) in &d.textures {
                 let (mut rgba, w, h) = read_png(Path::new(&pic.image))?;
                 let size = fs.texture_size(path, &content, name)?;
@@ -250,6 +293,10 @@ pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Resul
                     );
                 }
                 for (at, bytes) in fs.texture_runs(path, &content, name, &rgba)? {
+                    live.push(Run {
+                        offset: at as u32,
+                        bytes: bytes.clone(),
+                    });
                     runs.extend(
                         container
                             .runs(at, &bytes)
@@ -262,19 +309,38 @@ pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Resul
                 }
             }
             made.pictures += d.textures.len();
+            let own = live
+                .iter()
+                .map(|r| Run {
+                    offset: r.offset,
+                    bytes: content[r.offset as usize..r.offset as usize + r.bytes.len()].to_vec(),
+                })
+                .collect();
             slots.push(overlay::Slot {
                 port: "p1".into(),
                 controls: Vec::new(),
                 code: 0,
                 own: 0,
-                variants: vec![overlay::Variant {
-                    family: *family as u8,
-                    inputs: Vec::new(),
-                    code: 0,
-                    runs,
-                }],
+                variants: vec![
+                    overlay::Variant {
+                        family: *family as u8,
+                        inputs: Vec::new(),
+                        code: 0,
+                        runs,
+                        live,
+                    },
+                    overlay::Variant {
+                        family: overlay::OWN,
+                        inputs: Vec::new(),
+                        code: 0,
+                        runs: Vec::new(),
+                        live: own,
+                    },
+                ],
             });
         }
+        let anchors = fs.loaded_starts(path, &content);
+        let samples = samples_outside(&content, &anchors, &slots);
         let bytes = container.wrap(&content);
         let name = format!("{}.bin", files.len());
         relift_cache::write_if_changed(&dir.join(&name), &bytes)?;
@@ -282,6 +348,8 @@ pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Resul
             path: path.to_string(),
             made: name,
             size: bytes.len() as u64,
+            anchors,
+            samples,
             slots,
         });
     }
@@ -292,6 +360,8 @@ pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Resul
             path,
             made: name,
             size: bytes.len() as u64,
+            anchors: Vec::new(),
+            samples: Vec::new(),
             slots: Vec::new(),
         });
     }

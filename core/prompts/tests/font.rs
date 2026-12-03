@@ -243,6 +243,8 @@ fn the_overlay_of_a_made_font_reads_back() {
         path: "Font/Icons.otf".into(),
         made: "0".into(),
         size: made.font.bytes.len() as u64,
+        anchors: Vec::new(),
+        samples: Vec::new(),
         slots: made.slots,
     }];
     assert_eq!(overlay::read(&overlay::write(&files)), Some(files));

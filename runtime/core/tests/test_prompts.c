@@ -60,6 +60,7 @@ static void variant(buf *o, uint8_t family, int kind, int half, uint16_t value, 
     put32(o, 2);
     put32(o, 1);
     put8(o, byte);
+    put32(o, 0);   /* (no live runs) */
 }
 
 static const rl_control_decl controls[] = {
@@ -97,11 +98,13 @@ TEST(the_bound_inputs_variant_is_written_and_follows_rebinding)
 
     buf o = { { 0 }, 0 };
     put(&o, "RLPROMPT", 8);
-    put32(&o, 2);
+    put32(&o, 3);
     put32(&o, 1);
     putstr(&o, "Font/Icons.otf");
     putstr(&o, "0.bin");
     put32(&o, 4);
+    put32(&o, 0);
+    put32(&o, 0);   /* (no anchors, no samples) */
     put32(&o, 0);
     put32(&o, 1);
     putstr(&o, "p1");
@@ -181,11 +184,13 @@ TEST(an_overlay_that_runs_past_its_file_is_refused)
 {
     buf o = { { 0 }, 0 };
     put(&o, "RLPROMPT", 8);
-    put32(&o, 2);
+    put32(&o, 3);
     put32(&o, 1);
     putstr(&o, "f");
     putstr(&o, "0.bin");
     put32(&o, 2);
+    put32(&o, 0);
+    put32(&o, 0);
     put32(&o, 0);
     put32(&o, 1);
     putstr(&o, "p1");
@@ -243,12 +248,14 @@ static void big_variant(uint8_t **o, uint8_t family, uint16_t button, uint8_t by
     *p++ = (uint8_t)(button >> 8);
     for (int k = 0; k < 4; k++)
         *p++ = (uint8_t)((0xF000u + byte) >> (8 * k));
-    const uint32_t words[3] = { 1, 0, BIG };
+    const uint32_t words[3] = { 1, 0, BIG };   /* (then the live count, 0, after the bytes) */
     for (int w = 0; w < 3; w++)
         for (int k = 0; k < 4; k++)
             *p++ = (uint8_t)(words[w] >> (8 * k));
     memset(p, byte, BIG);
-    *o = p + BIG;
+    p += BIG;
+    memset(p, 0, 4);
+    *o = p + 4;
 }
 
 TEST(a_read_holding_the_read_lock_never_sees_a_change_half_written)
@@ -272,7 +279,7 @@ TEST(a_read_holding_the_read_lock_never_sees_a_change_half_written)
     uint8_t *ov = malloc(2 * BIG + 256), *o = ov;
     memcpy(o, "RLPROMPT", 8);
     o += 8;
-    const uint32_t head[2] = { 2, 1 };
+    const uint32_t head[2] = { 3, 1 };
     for (int w = 0; w < 2; w++)
         for (int k = 0; k < 4; k++)
             *o++ = (uint8_t)(head[w] >> (8 * k));
@@ -284,8 +291,8 @@ TEST(a_read_holding_the_read_lock_never_sees_a_change_half_written)
         memcpy(o, strs[i], n);
         o += n;
     }
-    const uint32_t mid[3] = { BIG, 0, 1 };
-    for (int w = 0; w < 3; w++)
+    const uint32_t mid[5] = { BIG, 0, 0, 0, 1 };   /* (size, no anchors, no samples, one slot) */
+    for (int w = 0; w < 5; w++)
         for (int k = 0; k < 4; k++)
             *o++ = (uint8_t)(mid[w] >> (8 * k));
     *o++ = 2;
@@ -326,6 +333,121 @@ TEST(a_read_holding_the_read_lock_never_sees_a_change_half_written)
 
     remove(served);
     snprintf(path, sizeof path, "%s/Font", out);
+    rmdir(path);
+    rmdir(out);
+    snprintf(path, sizeof path, "%s/0.bin", made);
+    remove(path);
+    rmdir(made);
+}
+
+typedef struct {
+    uint64_t addr[16];
+    uint8_t byte[16];
+    size_t n, calls;
+} seen;
+
+static void note_write(void *user, const rl_prompts_seg *segs, size_t n)
+{
+    seen *w = user;
+    w->calls++;
+    for (size_t i = 0; i < n && w->n < 16; i++, w->n++) {
+        w->addr[w->n] = segs[i].addr;
+        w->byte[w->n] = segs[i].bytes[0];
+    }
+}
+
+/* A live variant: family, no inputs, no code, no served runs, one live run of one byte at content offset 6. */
+static void live_variant(buf *o, uint8_t family, uint8_t byte)
+{
+    put8(o, family);
+    put8(o, 0);
+    put32(o, 0);
+    put32(o, 0);
+    put32(o, 1);
+    put32(o, 6);
+    put32(o, 1);
+    put8(o, byte);
+}
+
+TEST(a_loaded_copy_found_by_its_samples_follows_the_family)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_ports_reset();
+    CHECK(rl_ports_declare(ports, 1));
+    CHECK_EQ(rl_settings_set("input.prompts", "keyboard"), RL_SETTING_OK);
+    char made[] = "./rl_prompts_made_XXXXXX";
+    char out[] = "./rl_prompts_out_XXXXXX";
+    CHECK(mkdtemp(made) != NULL);
+    CHECK(mkdtemp(out) != NULL);
+    char path[256];
+    snprintf(path, sizeof path, "%s/0.bin", made);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    fwrite("HEADpqXrs", 1, 9, f);
+    fclose(f);
+
+    buf o = { { 0 }, 0 };
+    put(&o, "RLPROMPT", 8);
+    put32(&o, 3);
+    put32(&o, 1);
+    putstr(&o, "UI/Pics.bntx");
+    putstr(&o, "0.bin");
+    put32(&o, 9);
+    put32(&o, 0);
+    put32(&o, 2);   /* anchors: the file's start, or its data at 4 */
+    put32(&o, 0);
+    put32(&o, 4);
+    put32(&o, 1);   /* one sample: "pq" at 4 */
+    put32(&o, 4);
+    put32(&o, 2);
+    put(&o, "pq", 2);
+    put32(&o, 1);
+    putstr(&o, "p1");
+    put8(&o, 0);
+    put32(&o, 0);
+    put32(&o, 0);
+    put32(&o, 2);
+    live_variant(&o, RL_FAMILY_XBOX, 'x');
+    live_variant(&o, RL_PROMPTS_OWN, 'X');
+    CHECK(rl_prompts_load(o.b, o.n, made));
+    seen w = { { 0 }, { 0 }, 0, 0 };
+    rl_prompts_set_writer(note_write, &w);
+    CHECK_EQ(rl_prompts_install(out), 1);
+
+    /* guest memory: another pool, then the file's data alone (from its offset 4) at 0x100 */
+    static uint8_t mem[0x200];
+    memcpy(mem + 0x40, "pz", 2);
+    rl_prompts_loaded(mem, 0x40, 2);   /* (other bytes where a sample would be: not the file) */
+    memcpy(mem + 0x100, "pqXrs", 5);
+    rl_prompts_loaded(mem, 0x100, 5);
+
+    CHECK_EQ(rl_settings_set("input.prompts", "xbox"), RL_SETTING_OK);
+    CHECK(rl_prompts_update());
+    /* the game's own byte back, then the family's, at content offset 6 of a copy whose content starts at 0xfc */
+    CHECK_EQ(w.n, 2);
+    CHECK_EQ(w.addr[0], 0x102);
+    CHECK_EQ(w.byte[0], 'X');
+    CHECK_EQ(w.addr[1], 0x102);
+    CHECK_EQ(w.byte[1], 'x');
+    CHECK(!rl_prompts_update());
+    CHECK_EQ(w.calls, 1);
+
+    CHECK_EQ(rl_settings_set("input.prompts", "keyboard"), RL_SETTING_OK);
+    CHECK(rl_prompts_update());
+    CHECK_EQ(w.n, 3);
+    CHECK_EQ(w.byte[2], 'X');
+
+    /* given back: nothing written there any more */
+    rl_prompts_unloaded(0x100);
+    CHECK_EQ(rl_settings_set("input.prompts", "xbox"), RL_SETTING_OK);
+    rl_prompts_update();
+    CHECK_EQ(w.n, 3);
+    rl_prompts_set_writer(NULL, NULL);
+
+    snprintf(path, sizeof path, "%s/UI/Pics.bntx", out);
+    remove(path);
+    snprintf(path, sizeof path, "%s/UI", out);
     rmdir(path);
     rmdir(out);
     snprintf(path, sizeof path, "%s/0.bin", made);

@@ -19,6 +19,7 @@
 #include "gpumem.h"
 #include "vkdev.h"
 #include "services.h"
+#include <relift/prompts.h>
 #include <relift/settings.h>
 #include "vi.h"
 
@@ -2249,6 +2250,24 @@ static bool native_handle_take(uint64_t builder, uint32_t *handle)
     return false;
 }
 
+/**
+ * @brief The button prompts' writer (relift/prompts.h): a new family's picture into a texture archive the game keeps
+ * in a pool, through the layer's own guest write, which moves the texture watches' stamps so the host images are
+ * uploaded again.
+ */
+static void prompts_write(void *user, const rl_prompts_seg *segs, size_t n)
+{
+    (void)user;
+    for (size_t i = 0; i < n;) {
+        nvn_rw_seg w[256];
+        uint32_t k = 0;
+        for (; k < 256 && i < n; k++, i++)
+            w[k] = (nvn_rw_seg){ segs[i].addr, segs[i].len, segs[i].bytes };
+        nvn_rw_count cnt = { 0 };
+        nvn_track_write(rl_mem_base(), w, k, &cnt);
+    }
+}
+
 /** @brief nvnMemoryPoolInitialize(NVNmemoryPool *, const NVNmemoryPoolBuilder *): NVNboolean. */
 uint64_t nvnh_nvnMemoryPoolInitialize(rl_ctx *c, uint8_t *mem)
 {
@@ -2275,6 +2294,12 @@ uint64_t nvnh_nvnMemoryPoolInitialize(rl_ctx *c, uint8_t *mem)
     bool ok = nvn_pool_make(pool, memory, size, (uint32_t)flags);
     if (ok && (rc = pool_fields(c, mem, pool, builder)) != RL_OK)
         return (uint64_t)rc;
+    if (ok && memory && size) {   /* (a texture archive the button prompts change while the game runs?) */
+        static atomic_bool writer;
+        if (!atomic_exchange(&writer, true))
+            rl_prompts_set_writer(prompts_write, NULL);
+        rl_prompts_loaded(mem, memory, size);
+    }
     trace("nvnMemoryPoolInitialize(0x%llx, memory 0x%llx, size 0x%llx, flags 0x%x)", (unsigned long long)pool,
           (unsigned long long)memory, (unsigned long long)size, (unsigned)flags);
     c->x[0] = ok;
@@ -2289,6 +2314,8 @@ uint64_t nvnh_nvnMemoryPoolFinalize(rl_ctx *c, uint8_t *mem)
     pthread_mutex_lock(&g_migrate);
     nvn_pool *p = (nvn_pool *)nvn_obj_get(c->x[0], NVN_POOL);
     pool_log("final", c->x[0], p);
+    if (p)
+        rl_prompts_unloaded(p->memory);
     if (p && !p->im.gpu && !(p->flags & NVN_POOL_VIRTUAL))
         pools_remove(p->memory, p->size, NULL);
     pu_gone(p);
