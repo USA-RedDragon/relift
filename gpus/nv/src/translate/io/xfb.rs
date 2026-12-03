@@ -223,7 +223,7 @@ impl Ctx {
     /// Whether the program captures through the memory path.
     pub(crate) fn xfb_memory(&self) -> bool {
         self.io.xfb.layout.is_some()
-            && !self.host.transform_feedback
+            && (!self.host.transform_feedback || self.gs_compute)
             && self.stage == Stage::Geometry
             && self.sph().output_topology() == 1
     }
