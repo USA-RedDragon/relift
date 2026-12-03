@@ -10021,7 +10021,7 @@ static void kind_report(double frames, double replay_ms)
     memset(bank_hash, 0, sizeof bank_hash);
     {
         extern uint64_t nvn_span_stat[3];
-        rl_log(RL_LOG_INFO, "nvn", "[DEBUG-span] per present: %.0f guest span lookups, %.0f last-span hits, %.0f searches",
+        rl_log(RL_LOG_INFO, "nvn", "[DEBUG-span] per present: %.0f guest span lookups, %.0f taken from the span memo, %.0f searches",
                (double)nvn_span_stat[0] / frames, (double)nvn_span_stat[1] / frames, (double)nvn_span_stat[2] / frames);
         memset(nvn_span_stat, 0, sizeof nvn_span_stat);
     }
