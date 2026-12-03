@@ -362,11 +362,6 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "NVIDIA graphics cards only",
             ],
         ),
-        // hwprofile's settings: environment and settings files only until their rows have an approved place.
-        "picture.upscale_quality" | "picture.dlss_model" | "profile" => SettingUi {
-            audience: Audience::Debug,
-            ..SettingUi::default()
-        },
         "picture.upscale_scale" => ui(
             Audience::Player,
             "Picture",
@@ -746,6 +741,9 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
         ),
         "gpu.profile"
+        | "picture.upscale_quality"
+        | "picture.dlss_model"
+        | "profile"
         | "gpu.profile_memory"
         | "present.flash"
         | "debug.gdb"

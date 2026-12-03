@@ -1954,6 +1954,16 @@ rl_present *rl_present_open(rl_window *w)
         return NULL;
     }
     atomic_store(&g_last_open, p);
+    if (rl_setting_enum("video.frame_generation") != RL_FG_OFF) {
+        rl_post_device dev = { .instance = (uint64_t)d->instance,
+                               .physical_device = (uint64_t)d->phys,
+                               .device = (uint64_t)d->device,
+                               .queue = (uint64_t)d->queue,
+                               .queue_family = d->family };
+        void *gdpa = d->gipa(d->instance, "vkGetDeviceProcAddr");
+        memcpy(&dev.get_device_proc_addr, &gdpa, sizeof gdpa);
+        rl_fg_prepare(&dev);
+    }
     return p;
 }
 

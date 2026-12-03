@@ -582,6 +582,15 @@ static void drop_views(void)
         }
 }
 
+void rl_fg_prepare(const rl_post_device *d)
+{
+    if (!d)
+        return;
+    pthread_mutex_lock(&g_mu);
+    (void)start(d);
+    pthread_mutex_unlock(&g_mu);
+}
+
 bool rl_fg_make(const rl_post_device *dev, uint64_t cmd, uint64_t number, const rl_fg_frame *prev,
                 const rl_fg_frame *cur, uint32_t made, uint64_t out[RL_FG_MADE_MAX])
 {

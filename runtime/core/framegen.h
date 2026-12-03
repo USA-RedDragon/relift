@@ -94,6 +94,12 @@ void rl_fg_note_present(bool made, int64_t due, int64_t queued);
 /** @brief Notes a game frame that got no made frames, and why (for the stats line). */
 void rl_fg_note_skip(const char *why);
 
+/**
+ * @brief Makes frame generation's pipelines on d now, ahead of the first capture: building them there stalled the game
+ * for that frame (about half a second on MoltenVK), so the first made frame was skipped as after a hitch.
+ */
+void rl_fg_prepare(const rl_post_device *d);
+
 /** @brief Frees everything (the device must be idle); the next capture starts again. For tests and shutdown. */
 void rl_fg_reset(void);
 

@@ -797,6 +797,35 @@ jobs:
       - name: the other end-to-end tests of relift (macOS)
         run: scripts/ci/tests.sh e2e-rest
 
+  macos-relift-e2e-linux:
+    name: the Linux corpus and mods end-to-end tests of relift (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: macos-debug
+          workspaces: |
+            .
+
+      - name: Restore the settings screen's font source
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/relift/sdk/fonts
+          key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
+
+      - name: the Linux corpus and mods end-to-end tests of relift (macOS)
+        run: scripts/ci/tests.sh e2e-linux
+
   cross:
     name: cross ${{ matrix.target }}
     runs-on: ubuntu-latest

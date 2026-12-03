@@ -7,15 +7,18 @@
 #              tests for 5 on a hosted three-core runner
 #   relift     the relift crate without its end-to-end targets
 #   e2e-slow   the end-to-end targets that take longest
-#   e2e-rest   the other end-to-end targets, the Linux corpus and the mods
-#              among them (on macOS the corpus's dynamic programs are
-#              skipped, so it stays small)
+#   e2e-rest   the other end-to-end targets
+#   e2e-linux  the Linux corpus and the mods end-to-end targets (on macOS the
+#              corpus's dynamic programs are skipped, so it stays small); apart
+#              from e2e-rest, which with them took 15.5 minutes on a hosted
+#              macOS runner
 . "$(dirname "$0")/lib.sh"
 
 case ${1:-} in
   workspace) scripts/ci/tests-workspace-part.sh "${2:-}" ;;
   relift) scripts/ci/tests-relift.sh ;;
   e2e-slow) scripts/ci/tests-relift-e2e.sh slow ;;
-  e2e-rest) scripts/ci/tests-relift-e2e.sh rest && scripts/ci/tests-relift-e2e.sh linux && scripts/ci/tests-relift-e2e.sh mods ;;
-  *) echo "usage: tests.sh workspace cpus|workspace switch|workspace rest|relift|e2e-slow|e2e-rest" >&2; exit 2 ;;
+  e2e-rest) scripts/ci/tests-relift-e2e.sh rest ;;
+  e2e-linux) scripts/ci/tests-relift-e2e.sh linux && scripts/ci/tests-relift-e2e.sh mods ;;
+  *) echo "usage: tests.sh workspace cpus|workspace switch|workspace rest|relift|e2e-slow|e2e-rest|e2e-linux" >&2; exit 2 ;;
 esac
