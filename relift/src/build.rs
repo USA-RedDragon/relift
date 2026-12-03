@@ -1550,8 +1550,8 @@ fn button_prompts(
     let fs = crate::switch::prompts::RomfsFiles::open(import, table.guest.get("switch"))?;
     let made = crate::prompts::make(&table, ports, &fs, out)?;
     ui.note(&Line::new().text(format!(
-        "prompts: {} files, {} glyphs drawn for other controllers",
-        made.files, made.glyphs
+        "prompts: {} files, {} glyphs drawn for other controllers, {} pictures",
+        made.files, made.glyphs, made.pictures
     )));
     Ok(())
 }

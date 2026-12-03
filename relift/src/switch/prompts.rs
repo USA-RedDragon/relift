@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use relift_switch_formats::romfs::Romfs;
-use relift_switch_formats::{bfttf, restbl, romfs_image, zs};
+use relift_switch_formats::{bfttf, bntx, restbl, romfs_image, zs};
 
 use crate::import::BoxError;
 use crate::prompts::{Container, Files};
@@ -114,7 +114,37 @@ fn font_ext(path: &str) -> bool {
     p.ends_with(".bfotf") || p.ends_with(".bfttf")
 }
 
+fn texture(path: &str, content: &[u8], name: &str) -> Result<bntx::Texture, BoxError> {
+    bntx::textures(content)
+        .map_err(|e| format!("{path}: {e}"))?
+        .into_iter()
+        .find(|t| t.name == name)
+        .ok_or_else(|| format!("{path}: no texture {name}").into())
+}
+
 impl Files for RomfsFiles {
+    fn texture_size(&self, path: &str, content: &[u8], name: &str) -> Result<(u32, u32), BoxError> {
+        let t = texture(path, content, name)?;
+        Ok((t.width, t.height))
+    }
+
+    fn texture_pixels(&self, path: &str, content: &[u8], name: &str) -> Result<Vec<u8>, BoxError> {
+        let t = texture(path, content, name)?;
+        let one = t.decode_bc4(content).map_err(|e| format!("{path}: {e}"))?;
+        Ok(one.iter().flat_map(|&v| [v, v, v, 255]).collect())
+    }
+
+    fn texture_runs(
+        &self,
+        path: &str,
+        content: &[u8],
+        name: &str,
+        rgba: &[u8],
+    ) -> Result<Vec<(usize, Vec<u8>)>, BoxError> {
+        let t = texture(path, content, name)?;
+        Ok(t.encode(rgba, None).map_err(|e| format!("{path}: {e}"))?)
+    }
+
     fn open(&self, path: &str) -> Result<(Vec<u8>, Box<dyn Container>), BoxError> {
         let raw = self.read(path)?;
         let zs = path.ends_with(".zs");
