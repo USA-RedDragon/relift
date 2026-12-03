@@ -27,8 +27,9 @@
  * Steps on the port `menu` drive relift's own menu once when they start, as its keys do: `menu.open` (the pause
  * sheet), `menu.settings` (the settings screen), `menu.close`, `menu.up`, `menu.down`, `menu.left`, `menu.right`,
  * `menu.accept`, `menu.back`, `menu.next` and `menu.prev` (pages); `menu.shot` writes the menu's own picture as
- * menu-<frame>.png into the folder the setting debug.menu_shots names, and the window as shown (the menu over the
- * game) as window-<frame>.png where the window can be read back. So a headless run can check the menu.
+ * menu-<frame>.png (RGBA, its alpha kept) into the folder the setting debug.menu_shots names, and the window as shown
+ * (the menu over the game) as window-<frame>.png: read back from the window, or in a headless run composed from the
+ * game's next frame at the size debug.headless_size names. So a headless run can check the menu.
  *
  * `@<path>` instead of steps follows a file: at each frame the steps
  * appended to it since the last frame are added, separated by commas or
@@ -474,8 +475,13 @@ static void menu_step(const char *control, uint64_t frame)
     uint32_t w, h;
     int32_t d[4];
     rl_menu_pixels(&w, &h, d);
-    if (!w || !h)
-        rl_menu_view(1920, 1080, 0); /* no window told the menu its size: a 1080p picture */
+    if (!w || !h) {
+        unsigned hw = 0, hh = 0;
+        const char *size = rl_setting_str("debug.headless_size");
+        if (!size || sscanf(size, "%ux%u", &hw, &hh) != 2 || !hw || !hh || hw > 16384 || hh > 16384)
+            hw = 1920, hh = 1080;
+        rl_menu_view(hw, hh, 0);
+    }
     if (!strcmp(control, "open")) {
         rl_menu_open(RL_MENU_PAUSE, false);
     } else if (!strcmp(control, "settings")) {
@@ -497,8 +503,12 @@ static void menu_step(const char *control, uint64_t frame)
             snprintf(path, sizeof path, "%s/window-%06llu.png", dir, (unsigned long long)frame);
             if (rl_menu_window_shot(path, 2000))
                 rl_log(RL_LOG_INFO, "input", "input script: menu.shot %s written", path);
+            else if (rl_menu_window_shot_wanted())
+                rl_log(RL_LOG_INFO, "input", "input script: menu.shot %s waits for the game's next frame", path);
+            else
+                rl_log(RL_LOG_WARN, "input", "input script: menu.shot %s could not be read back", path);
             snprintf(path, sizeof path, "%s/menu-%06llu.png", dir, (unsigned long long)frame);
-            bool ok = rl_png_write_rgb(path, w, h, px, (size_t)w * 4, false);
+            bool ok = rl_png_write_rgba(path, w, h, px, (size_t)w * 4, true);
             rl_log(ok ? RL_LOG_INFO : RL_LOG_WARN, "input", "input script: menu.shot %s %s", path,
                    ok ? "written" : "could not be written");
         }

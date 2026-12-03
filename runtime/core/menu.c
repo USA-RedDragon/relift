@@ -7,9 +7,12 @@
 #include <relift/appinfo.h>
 #include <relift/menu.h>
 #include <relift/settings.h>
+#include <relift/window.h>
 
 #include "core.h"
 #include "menu_int.h"
+#include "png.h"
+#include "present.h"
 #include "vkdev.h"
 #include "warmup_int.h"
 
@@ -1744,10 +1747,106 @@ static rl_menu_window_shot_fn g_window_shot;
 
 void rl_menu_set_window_shot(rl_menu_window_shot_fn fn) { __atomic_store_n(&g_window_shot, fn, __ATOMIC_RELEASE); }
 
+/** @brief The path of the headless window shot waiting for the guest's next frame; empty for none. */
+static char g_shot_wait[4096];
+static pthread_mutex_t g_shot_lock = PTHREAD_MUTEX_INITIALIZER;
+
 bool rl_menu_window_shot(const char *path, uint32_t timeout_ms)
 {
     rl_menu_window_shot_fn fn = __atomic_load_n(&g_window_shot, __ATOMIC_ACQUIRE);
-    return fn && fn(path, timeout_ms);
+    if (fn)
+        return fn(path, timeout_ms);
+    if (rl_window_backend_current()) {
+        uint32_t w = 0, h = 0;
+        uint8_t *img = rl_present_last_picture(timeout_ms, &w, &h);
+        bool ok = img && rl_png_write_rgb(path, w, h, img, (size_t)w * 4, false);
+        free(img);
+        if (img)
+            return ok;
+    }
+    pthread_mutex_lock(&g_shot_lock);
+    snprintf(g_shot_wait, sizeof g_shot_wait, "%s", path);
+    pthread_mutex_unlock(&g_shot_lock);
+    return false;
+}
+
+bool rl_menu_window_shot_wanted(void)
+{
+    pthread_mutex_lock(&g_shot_lock);
+    bool w = g_shot_wait[0] != 0;
+    pthread_mutex_unlock(&g_shot_lock);
+    return w;
+}
+
+/** @brief Pixel (x, y) of a frame of 4-byte pixels as 0xAABBGGRR, opaque. */
+static uint32_t frame_px(const uint8_t *px, size_t stride, bool bgra, uint32_t x, uint32_t y)
+{
+    const uint8_t *p = px + (size_t)y * stride + (size_t)x * 4;
+    uint32_t cr = p[bgra ? 2 : 0], cg = p[1], cb = p[bgra ? 0 : 2];
+    return cr | cg << 8 | cb << 16 | 0xff000000u;
+}
+
+/** @brief The bilinear sample of a frame at (u, v) in its pixels, as 0xAABBGGRR. */
+static uint32_t frame_sample(const uint8_t *px, uint32_t w, uint32_t h, size_t stride, bool bgra, float u, float v)
+{
+    u = u < 0 ? 0 : u > (float)(w - 1) ? (float)(w - 1) : u;
+    v = v < 0 ? 0 : v > (float)(h - 1) ? (float)(h - 1) : v;
+    uint32_t x0 = (uint32_t)u, y0 = (uint32_t)v;
+    uint32_t x1 = x0 + 1 < w ? x0 + 1 : x0, y1 = y0 + 1 < h ? y0 + 1 : y0;
+    float fx = u - (float)x0, fy = v - (float)y0;
+    uint32_t q[4] = { frame_px(px, stride, bgra, x0, y0), frame_px(px, stride, bgra, x1, y0),
+                      frame_px(px, stride, bgra, x0, y1), frame_px(px, stride, bgra, x1, y1) };
+    uint32_t out = 0xff000000u;
+    for (uint32_t s = 0; s < 24; s += 8) {
+        float a = (float)((q[0] >> s) & 255) * (1 - fx) + (float)((q[1] >> s) & 255) * fx;
+        float b = (float)((q[2] >> s) & 255) * (1 - fx) + (float)((q[3] >> s) & 255) * fx;
+        out |= (uint32_t)(a * (1 - fy) + b * fy + 0.5f) << s;
+    }
+    return out;
+}
+
+void rl_menu_window_shot_frame(const uint8_t *px, uint32_t w, uint32_t h, size_t stride, bool bgra)
+{
+    char path[sizeof g_shot_wait];
+    pthread_mutex_lock(&g_shot_lock);
+    memcpy(path, g_shot_wait, sizeof path);
+    g_shot_wait[0] = 0;
+    pthread_mutex_unlock(&g_shot_lock);
+    if (!path[0] || !px || !w || !h)
+        return;
+    uint32_t ww, wh;
+    int32_t d[4];
+    const uint8_t *menu = rl_menu_pixels(&ww, &wh, d);
+    if (!ww || !wh) {
+        ww = w;
+        wh = h;
+    }
+    uint32_t *out = malloc((size_t)ww * wh * 4);
+    if (!out) {
+        rl_log(RL_LOG_WARN, "menu", "window shot %s: out of memory", path);
+        return;
+    }
+    rl_present_rect at;
+    rl_present_place(w, h, ww, wh, false, &at);
+    pthread_mutex_lock(&g.lock);
+    for (uint32_t y = 0; y < wh; y++)
+        for (uint32_t x = 0; x < ww; x++) {
+            uint32_t c = 0xff000000u;
+            if (x >= at.x && x < at.x + at.w && y >= at.y && y < at.y + at.h)
+                c = frame_sample(px, w, h, stride, bgra, ((float)(x - at.x) + 0.5f) * (float)w / (float)at.w - 0.5f,
+                                 ((float)(y - at.y) + 0.5f) * (float)h / (float)at.h - 0.5f);
+            if (menu && g.cv.px == menu && g.cv.w == ww && g.cv.h == wh) {
+                const uint8_t *m = menu + ((size_t)y * ww + x) * 4;
+                c = rl_present_overlay_blend(c, (uint32_t)m[0] | (uint32_t)m[1] << 8 | (uint32_t)m[2] << 16 |
+                                                    (uint32_t)m[3] << 24);
+            }
+            out[(size_t)y * ww + x] = c;
+        }
+    pthread_mutex_unlock(&g.lock);
+    bool ok = rl_png_write_rgb(path, ww, wh, (const uint8_t *)out, (size_t)ww * 4, false);
+    free(out);
+    rl_log(ok ? RL_LOG_INFO : RL_LOG_WARN, "menu", "window shot %s (%ux%u, the game's %ux%u frame at %u,%u %ux%u): %s",
+           path, ww, wh, w, h, at.x, at.y, at.w, at.h, ok ? "written" : "could not be written");
 }
 
 int rl_menu_test_pause_hint_lines(void)

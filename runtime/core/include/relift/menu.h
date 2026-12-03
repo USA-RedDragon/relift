@@ -145,8 +145,20 @@ RL_RUNTIME_API bool rl_menu_toggle_console_mode(void);
  */
 typedef bool (*rl_menu_window_shot_fn)(const char *path, uint32_t timeout_ms);
 RL_RUNTIME_API void rl_menu_set_window_shot(rl_menu_window_shot_fn fn);
-/** @brief Reads the window back through the registered function; false when none is registered or it failed. */
+/**
+ * @brief Writes the window's picture as the user sees it (the menu over the game) to path: through the registered
+ * function, else from the window's presenter; with no window (a headless run) the shot waits for the guest's next
+ * frame (rl_menu_window_shot_frame) and this returns false with rl_menu_window_shot_wanted true. True when written.
+ */
 RL_RUNTIME_API bool rl_menu_window_shot(const char *path, uint32_t timeout_ms);
+/** @brief True while a headless window shot waits for the guest's next frame. */
+RL_RUNTIME_API bool rl_menu_window_shot_wanted(void);
+/**
+ * @brief A guest's frame for a waiting headless window shot (px: w by h pixels, RGBA or BGRA, rows stride bytes
+ * apart): fitted into the menu's window size as a window shows it (letterboxed, centred), the menu blended over it, and
+ * written as the waiting shot's PNG. Does nothing when no shot waits.
+ */
+RL_RUNTIME_API void rl_menu_window_shot_frame(const uint8_t *px, uint32_t w, uint32_t h, size_t stride, bool bgra);
 
 /** @brief Tests: the current view's title and its rows' titles (at most max, 128 bytes each); returns the count. */
 RL_RUNTIME_API uint32_t rl_menu_test_rows(char *title, size_t title_size, char (*rows)[128], uint32_t max);
