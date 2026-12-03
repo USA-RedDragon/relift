@@ -511,15 +511,20 @@ TEST(game_defaults_replace_the_declared_default_and_lose_to_the_player)
 TEST(a_game_places_a_runtime_setting_on_its_own_page_before_or_after_it_is_declared)
 {
     rl_settings_reset();
-    CHECK_EQ(rl_settings_place("mode", "Debug", "Developer", 300), 0);
+    CHECK_EQ(rl_settings_place("mode", "Debug", "Developer", 300, NULL, NULL), 0);
     CHECK_EQ(rl_settings_declare(g_defs, NDEFS), (int)NDEFS);
     const rl_setting_def *d = rl_settings_def("mode");
     CHECK(d && d->page && !strcmp(d->page, "Debug") && d->section && !strcmp(d->section, "Developer"));
     CHECK_EQ(d->order, 300);
+    CHECK(!d->label && !d->description);
     CHECK_EQ(rl_settings_declare(g_defs, NDEFS), 0);
-    CHECK_EQ(rl_settings_place("scale", "Debug", NULL, 5), 0);
+    CHECK_EQ(rl_settings_place("scale", "Debug", NULL, 5, "Game's scale", ""), 0);
     d = rl_settings_def("scale");
     CHECK(d && d->page && !strcmp(d->page, "Debug") && !d->section);
+    CHECK(d->label && !strcmp(d->label, "Game's scale") && !d->description);
+    CHECK_EQ(rl_settings_place("hud", "Debug", NULL, 6, NULL, "The game's words"), 0);
+    d = rl_settings_def("hud");
+    CHECK(d && d->label && !strcmp(d->label, "HUD") && d->description && !strcmp(d->description, "The game's words"));
     CHECK_EQ(rl_setting_int("scale"), 3);
     rl_settings_reset();
     CHECK_EQ(rl_settings_declare(g_defs, NDEFS), (int)NDEFS);

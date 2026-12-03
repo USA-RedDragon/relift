@@ -106,7 +106,7 @@ A game repo sets its own default for any of relift's run-time settings in a `[de
 input.mouse.mode = "stick"
 ```
 
-A `[places]` table shows some of relift's own settings on the game's pages instead of relift's: each key a relift setting, with the game's `page`, a `section` heading and an `order` there. The build checks each key.
+A `[places]` table shows some of relift's own settings on the game's pages instead of relift's: each key a relift setting, with the game's `page`, a `section` heading and an `order` there, and optionally the game's own `label` and `description` for the row (its words for the setting in the game's look). The build checks each key.
 
 ```toml
 [places."video.frame_pacing"]

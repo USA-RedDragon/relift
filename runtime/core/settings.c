@@ -1176,7 +1176,7 @@ static void game_default_take(slot *s)
 
 /** @brief A game's placement of a runtime setting (rl_settings_place), kept until its key is declared. */
 typedef struct place {
-    char *key, *page, *section;
+    char *key, *page, *section, *label, *description;
     int32_t order;
 } place;
 
@@ -1196,6 +1196,10 @@ static void place_take(slot *s)
         d->page = g_places[i].page;
         d->section = g_places[i].section;
         d->order = g_places[i].order;
+        if (g_places[i].label)
+            d->label = g_places[i].label;
+        if (g_places[i].description)
+            d->description = g_places[i].description;
         if (!s->orig)
             s->orig = s->def;
         s->def = d;
@@ -1203,7 +1207,8 @@ static void place_take(slot *s)
     }
 }
 
-int rl_settings_place(const char *key, const char *page, const char *section, int32_t order)
+int rl_settings_place(const char *key, const char *page, const char *section, int32_t order, const char *label,
+                      const char *description)
 {
     if (!key || !page)
         return -1;
@@ -1214,14 +1219,18 @@ int rl_settings_place(const char *key, const char *page, const char *section, in
         return -1;
     }
     char *k = dup_str(key), *p = dup_str(page), *c = section && *section ? dup_str(section) : NULL;
-    if (!k || !p || (section && *section && !c)) {
+    char *l = label && *label ? dup_str(label) : NULL;
+    char *t = description && *description ? dup_str(description) : NULL;
+    if (!k || !p || (section && *section && !c) || (label && *label && !l) || (description && *description && !t)) {
         pthread_mutex_unlock(&g_lock);
         free(k);
         free(p);
         free(c);
+        free(l);
+        free(t);
         return -1;
     }
-    g_places[g_nplaces++] = (place){ k, p, c, order };
+    g_places[g_nplaces++] = (place){ k, p, c, l, t, order };
     slot *s = find(key);
     if (s)
         place_take(s);
@@ -2122,6 +2131,8 @@ void rl_settings_reset(void)
         free(g_places[i].key);
         free(g_places[i].page);
         free(g_places[i].section);
+        free(g_places[i].label);
+        free(g_places[i].description);
     }
     g_nplaces = 0;
     g_frames = false;

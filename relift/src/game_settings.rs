@@ -2087,10 +2087,15 @@ pub struct Place {
     pub section: String,
     /// Its place on the page.
     pub order: i64,
+    /// The game's label for the row, empty for relift's.
+    pub label: String,
+    /// The game's description (the row's help), empty for relift's.
+    pub description: String,
 }
 
 /// The `[places]` of the project file text `game_toml`: each key a relift
-/// setting, its table `page`, an optional `section` and `order`.
+/// setting, its table `page`, an optional `section`, `order`, `label` and
+/// `description`.
 ///
 /// # Errors
 ///
@@ -2134,9 +2139,16 @@ pub fn parse_places(game_toml: &str, relift: &[Setting]) -> Result<Vec<Place>, B
         let page = t.get("page").and_then(|v| v.as_str()).unwrap_or("");
         let section = t.get("section").map(|v| v.as_str());
         let order = t.get("order").map(|v| v.as_integer());
-        if page.is_empty() || section == Some(None) || order == Some(None) {
+        let label = t.get("label").map(|v| v.as_str());
+        let description = t.get("description").map(|v| v.as_str());
+        if page.is_empty()
+            || section == Some(None)
+            || order == Some(None)
+            || label == Some(None)
+            || description == Some(None)
+        {
             errors.push(format!(
-                "{what}: needs page (a string), and section a string and order an integer when given"
+                "{what}: needs page (a string), and section, label and description strings and order an integer when given"
             ));
             continue;
         }
@@ -2145,6 +2157,8 @@ pub fn parse_places(game_toml: &str, relift: &[Setting]) -> Result<Vec<Place>, B
             page: page.to_string(),
             section: section.flatten().unwrap_or("").to_string(),
             order: order.flatten().unwrap_or(0),
+            label: label.flatten().unwrap_or("").to_string(),
+            description: description.flatten().unwrap_or("").to_string(),
         });
     }
     if errors.is_empty() {
@@ -2180,11 +2194,13 @@ pub fn places_c(places: &[Place]) -> String {
     for p in places {
         let _ = writeln!(
             s,
-            "    rl_settings_place({}, {}, {}, {});",
+            "    rl_settings_place({}, {}, {}, {}, {}, {});",
             c_str(&p.key),
             c_str(&p.page),
             c_str(&p.section),
-            p.order
+            p.order,
+            c_str(&p.label),
+            c_str(&p.description)
         );
     }
     s.push_str("}\n");
@@ -2927,7 +2943,7 @@ default = "gamepad:south,key:z"
     #[test]
     fn places_put_relift_settings_on_the_games_pages() {
         let relift = runtime_settings();
-        let toml = "[places.\"video.frame_pacing\"]\npage = \"Debug\"\nsection = \"Developer\"\norder = 300\n[places.video.weak_laptop]\npage = \"Debug\"\n";
+        let toml = "[places.\"video.frame_pacing\"]\npage = \"Debug\"\nsection = \"Developer\"\norder = 300\n[places.video.weak_laptop]\npage = \"Debug\"\nlabel = \"Weak laptop\"\n";
         let mut p = parse_places(toml, &relift).expect("places");
         p.sort_by(|a, b| a.key.cmp(&b.key));
         assert_eq!(p.len(), 2);
@@ -2937,15 +2953,31 @@ default = "gamepad:south,key:z"
                 key: "video.frame_pacing".into(),
                 page: "Debug".into(),
                 section: "Developer".into(),
-                order: 300
+                order: 300,
+                label: String::new(),
+                description: String::new()
             }
         );
         assert_eq!(p[1].key, "video.weak_laptop");
         assert_eq!(p[1].section, "");
+        assert_eq!(p[1].label, "Weak laptop");
         let c = places_c(&p);
         assert!(
-            c.contains("rl_settings_place(\"video.frame_pacing\", \"Debug\", \"Developer\", 300);"),
+            c.contains(
+                "rl_settings_place(\"video.frame_pacing\", \"Debug\", \"Developer\", 300, \"\", \"\");"
+            ),
             "{c}"
+        );
+        assert!(
+            c.contains("rl_settings_place(\"video.weak_laptop\", \"Debug\", \"\", 0, \"Weak laptop\", \"\");"),
+            "{c}"
+        );
+        assert!(
+            parse_places(
+                "[places.\"video.frame_pacing\"]\npage = \"Debug\"\nlabel = 3\n",
+                &relift
+            )
+            .is_err()
         );
         assert!(places_c(&[]).is_empty());
         let e = parse_places("[places.nope]\npage = \"Debug\"\n", &relift).expect_err("unknown");
