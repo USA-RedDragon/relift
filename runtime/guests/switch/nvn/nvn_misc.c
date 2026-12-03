@@ -7,6 +7,7 @@
 #include "nvn_priv.h"
 
 #include <pthread.h>
+#include <stdlib.h>
 #include "nvn_async.h"
 
 /** @brief nvnDeviceGetSeparateTextureHandle(const NVNdevice *, int id): the id with the NVN1 mark, as the driver encodes it. */

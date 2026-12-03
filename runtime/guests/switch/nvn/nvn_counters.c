@@ -34,6 +34,7 @@
 #include "nvn_vk.h"
 
 #include <pthread.h>
+#include <stdlib.h>
 
 #define BATCH 1024u
 #define STATS 10u

@@ -60,7 +60,6 @@ TEST(driver_cache_leaves_what_the_user_set)
     CHECK(stat("./rl_driver_cache_unused", &st) != 0);
     clear_env();
 }
-#endif
 
 /* A game links the Vulkan loader and never opens it through rl_hostlib_open: asking for the loader's entry point (the
  * path every instance takes) must set the cache up first. */
@@ -124,3 +123,4 @@ TEST(driver_cache_is_set_up_for_a_program_that_never_named_itself)
     rl_driver_cache_rearm();
     clear_env();
 }
+#endif
