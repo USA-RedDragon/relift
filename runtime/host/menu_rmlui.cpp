@@ -1573,9 +1573,13 @@ void fit_filters(float dp)
     if (total() > room && words > 0)
         size = std::max(s.filters_min_px * dp * FONT_STEPS, font * (room - (total() - words)) / words);
     for (int i = 0; i < bar->GetNumChildren(); i++) {
+        /* the padding is the room beside the words to the tab's outer edge: its border is inside it */
         Rml::Element *e = bar->GetChild(i);
-        e->SetProperty("padding-left", px(pad * 0.5f));
-        e->SetProperty("padding-right", px(pad * 0.5f));
+        const Rml::Box &box = e->GetBox();
+        float l = box.GetEdge(Rml::BoxArea::Border, Rml::BoxEdge::Left),
+              r = box.GetEdge(Rml::BoxArea::Border, Rml::BoxEdge::Right);
+        e->SetProperty("padding-left", px(std::max(0.0f, pad * 0.5f - l)));
+        e->SetProperty("padding-right", px(std::max(0.0f, pad * 0.5f - r)));
         e->SetProperty("margin-right", px(i + 1 < bar->GetNumChildren() ? gap : 0));
         if (size < font)
             e->SetProperty("font-size", px(size));
