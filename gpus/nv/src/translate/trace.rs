@@ -51,6 +51,14 @@ pub const TRACE_UREG: u32 = 0x100;
 /// surface instruction read from a register (one loaded from memory, such as
 /// a material table): the texture id in bits 0..20, the sampler id above.
 pub const TRACE_HANDLE: u32 = 0x202;
+/// Word where the `handle` condition's texture id bitmap starts, past the
+/// eight stage regions: bit `id % 32` of word `TRACE_IDS_AT + id / 32` is
+/// set for every texture id a texture or surface instruction read through a
+/// register handle, by any invocation of any traced stage. The runtime
+/// reads and clears it; it is not part of a program's `trace_words`.
+pub const TRACE_IDS_AT: u32 = 8 * TRACE_STAGE_WORDS;
+/// Words of the texture id bitmap: one bit for each of the 2^20 ids.
+pub const TRACE_IDS_WORDS: u32 = 1 << 15;
 
 const STORAGE_BUFFER: u32 = 12;
 const SCOPE_DEVICE: u32 = 1;
@@ -361,6 +369,9 @@ impl Ctx {
         if let Some(g) = self.store_guard {
             cond = self.m.emit(op::LOGICAL_AND, b, &[cond, g]);
         }
+        if reg == TRACE_HANDLE {
+            self.trace_id_bit(cond, val);
+        }
         let block = self.m.block();
         let srcs: Vec<(u32, u32)> = self
             .trace
@@ -397,6 +408,49 @@ impl Ctx {
         let missed = self.m.emit(op::LOGICAL_NOT, b, &[found]);
         let (lo, hi) = self.addr_words(addr);
         self.trace_record(missed, TRACE_MISS, lo, &[(TRACE_MISS + 1, hi)]);
+    }
+
+    /// Sets the bit of the texture id in handle word `h` in the id bitmap
+    /// when `cond` holds. The word is read first and the atomic OR is made
+    /// only when the bit is still clear, so after the first read of an id the
+    /// invocations reading it again add no atomics.
+    fn trace_id_bit(&mut self, cond: u32, h: u32) {
+        let u = self.u32t();
+        let b = self.boolt();
+        let var = self.trace_var();
+        let pu = self.m.t_ptr(STORAGE_BUFFER, u);
+        let zero = self.m.c_u32(0);
+        let scope = self.m.c_u32(SCOPE_DEVICE);
+        let sem = self.m.c_u32(0);
+        let mask = self.m.c_u32(0xf_ffff);
+        let id = self.m.emit(op::BITWISE_AND, u, &[h, mask]);
+        let five = self.m.c_u32(5);
+        let word = self.m.emit(op::SHIFT_RIGHT_LOGICAL, u, &[id, five]);
+        let at = self.m.c_u32(TRACE_IDS_AT);
+        let word = self.m.emit(op::I_ADD, u, &[word, at]);
+        let low = self.m.c_u32(31);
+        let sh = self.m.emit(op::BITWISE_AND, u, &[id, low]);
+        let one = self.m.c_u32(1);
+        let bit = self.m.emit(op::SHIFT_LEFT_LOGICAL, u, &[one, sh]);
+        let (hit, set_l, merge_set, merge_hit) =
+            (self.m.id(), self.m.id(), self.m.id(), self.m.id());
+        self.m.emit_void(op::SELECTION_MERGE, &[merge_hit, 0]);
+        self.m
+            .emit_void(op::BRANCH_CONDITIONAL, &[cond, hit, merge_hit]);
+        self.m.emit_void(op::LABEL, &[hit]);
+        let p = self.m.emit(op::ACCESS_CHAIN, pu, &[var, zero, word]);
+        let w = self.m.emit(op::LOAD, u, &[p]);
+        let have = self.m.emit(op::BITWISE_AND, u, &[w, bit]);
+        let clear = self.m.emit(op::I_EQUAL, b, &[have, zero]);
+        self.m.emit_void(op::SELECTION_MERGE, &[merge_set, 0]);
+        self.m
+            .emit_void(op::BRANCH_CONDITIONAL, &[clear, set_l, merge_set]);
+        self.m.emit_void(op::LABEL, &[set_l]);
+        self.m.emit(ATOMIC_OR, u, &[p, scope, sem, bit]);
+        self.m.emit_void(op::BRANCH, &[merge_set]);
+        self.m.emit_void(op::LABEL, &[merge_set]);
+        self.m.emit_void(op::BRANCH, &[merge_hit]);
+        self.m.emit_void(op::LABEL, &[merge_hit]);
     }
 
     /// The record of the instruction being translated when `cond` holds: its
@@ -468,6 +522,7 @@ impl Ctx {
 }
 
 const ATOMIC_I_ADD: u16 = 234;
+const ATOMIC_OR: u16 = 241;
 
 /// Checks a trace spec against a program: the instruction `@pc` names
 /// must exist.
