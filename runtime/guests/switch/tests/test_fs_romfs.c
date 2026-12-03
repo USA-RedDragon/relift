@@ -698,7 +698,7 @@ static size_t one_file_overlay(uint8_t *out, const char *path, const char *made,
     size_t n = 0;
     memcpy(out, "RLPROMPT", 8);
     n = 8;
-    const uint32_t head[2] = { 2, 1 };
+    const uint32_t head[2] = { 3, 1 };
     memcpy(out + n, head, sizeof head);
     n += sizeof head;
     const char *strs[2] = { path, made };
@@ -708,7 +708,8 @@ static size_t one_file_overlay(uint8_t *out, const char *path, const char *made,
         memcpy(out + n + 2, strs[i], l);
         n += 2u + l;
     }
-    const uint32_t tail[3] = { size, 0, 0 };
+    /* size low and high words, no anchors, no samples, no slots */
+    const uint32_t tail[5] = { size, 0, 0, 0, 0 };
     memcpy(out + n, tail, sizeof tail);
     return n + sizeof tail;
 }
