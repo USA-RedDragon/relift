@@ -34,6 +34,9 @@ typedef struct {
     uint32_t code;
     uint32_t nruns;
     p_run *runs;
+    /** @brief Runs for a loaded copy of the file (content offsets). */
+    uint32_t nlive;
+    p_run *live;
 } p_variant;
 
 typedef struct {
@@ -45,6 +48,8 @@ typedef struct {
     uint32_t nvariants;
     p_variant *variants;
     int chosen;
+    /** @brief The variant the file was served with last, and the one a loaded copy shows now (-1 the game's own). */
+    int served, shown;
 } p_slot;
 
 typedef struct {
@@ -53,6 +58,11 @@ typedef struct {
     uint32_t nslots;
     p_slot *slots;
     uint8_t *base;
+    uint32_t nanchors, nsamples;
+    const uint8_t *anchors;
+    p_run *samples;
+    /** @brief A loaded copy: the guest range it lies in and where its content begins; base 0 when none is known. */
+    uint64_t lo, hi, at;
 } p_file;
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -117,15 +127,37 @@ static void str_(rd *r, char *out, size_t cap)
     out[n] = 0;
 }
 
+/** @brief A u32 count then that many runs (offset, length, bytes), each within limit; false when malformed. */
+static bool read_runs(rd *r, uint32_t *n, p_run **out, uint64_t limit)
+{
+    *n = u32_(r);
+    if (r->bad || *n > 1u << 20)
+        return false;
+    *out = calloc(*n ? *n : 1, sizeof **out);
+    if (!*out)
+        return false;
+    for (uint32_t k = 0; k < *n && !r->bad; k++) {
+        (*out)[k].offset = u32_(r);
+        (*out)[k].len = u32_(r);
+        (*out)[k].bytes = take(r, (*out)[k].len);
+        if (!r->bad && (uint64_t)(*out)[k].offset + (*out)[k].len > limit)
+            r->bad = true;
+    }
+    return !r->bad;
+}
+
 static void free_all(void)
 {
     for (size_t i = 0; i < g_nfiles; i++) {
         for (uint32_t s = 0; s < g_files[i].nslots; s++) {
-            for (uint32_t v = 0; v < g_files[i].slots[s].nvariants; v++)
+            for (uint32_t v = 0; v < g_files[i].slots[s].nvariants; v++) {
                 free(g_files[i].slots[s].variants[v].runs);
+                free(g_files[i].slots[s].variants[v].live);
+            }
             free(g_files[i].slots[s].variants);
         }
         free(g_files[i].slots);
+        free(g_files[i].samples);
         free(g_files[i].base);
     }
     free(g_files);
@@ -139,7 +171,7 @@ static bool parse(void)
 {
     rd r = { g_overlay, g_overlay_len, 0, false };
     const uint8_t *magic = take(&r, 8);
-    if (!magic || memcmp(magic, "RLPROMPT", 8) || u32_(&r) != 2)
+    if (!magic || memcmp(magic, "RLPROMPT", 8) || u32_(&r) != 3)
         return false;
     uint32_t n = u32_(&r);
     if (r.bad || n > 4096)
@@ -154,6 +186,12 @@ static bool parse(void)
         str_(&r, f->made, sizeof f->made);
         f->size = (uint64_t)u32_(&r);
         f->size |= (uint64_t)u32_(&r) << 32;
+        f->nanchors = u32_(&r);
+        if (r.bad || f->nanchors > 16)
+            return false;
+        f->anchors = take(&r, 4u * f->nanchors);
+        if (!read_runs(&r, &f->nsamples, &f->samples, UINT64_MAX))
+            return false;
         f->nslots = u32_(&r);
         if (r.bad || f->nslots > 1u << 16)
             return false;
@@ -163,6 +201,7 @@ static bool parse(void)
         for (uint32_t s = 0; s < f->nslots && !r.bad; s++) {
             p_slot *sl = &f->slots[s];
             sl->chosen = -2;
+            sl->served = sl->shown = -1;
             str_(&r, sl->port, sizeof sl->port);
             sl->ncontrols = (uint8_t)u8_(&r);
             if (sl->ncontrols > 8)
@@ -198,6 +237,8 @@ static bool parse(void)
                     if (!r.bad && (uint64_t)va->runs[k].offset + va->runs[k].len > f->size)
                         r.bad = true;
                 }
+                if (!r.bad && !read_runs(&r, &va->nlive, &va->live, UINT64_MAX))
+                    return false;
             }
         }
     }
@@ -331,8 +372,10 @@ static int choose(const p_slot *sl, unsigned family)
 }
 
 /** @brief The current content of file f (base with the chosen variants' runs) into out (f->size bytes). */
-static void compose(const p_file *f, uint8_t *out)
+static void compose(p_file *f, uint8_t *out)
 {
+    for (uint32_t s = 0; s < f->nslots; s++)
+        f->slots[s].served = f->slots[s].chosen;
     memcpy(out, f->base, (size_t)f->size);
     for (uint32_t s = 0; s < f->nslots; s++) {
         const p_slot *sl = &f->slots[s];
@@ -378,9 +421,10 @@ static bool mkdirs(char *path)
 
 static int write_all(void)
 {
+    /* (each served file's variants: what a copy the game loads from now on shows, rl_prompts_loaded) */
     int n = 0;
     for (size_t i = 0; i < g_nfiles; i++) {
-        const p_file *f = &g_files[i];
+        p_file *f = &g_files[i];
         if (!f->base)
             continue;
         uint8_t *buf = malloc(f->size ? (size_t)f->size : 1);
@@ -451,6 +495,114 @@ int rl_prompts_install(const char *dir)
     return n;
 }
 
+static rl_prompts_write_fn *g_writer;
+static void *g_writer_user;
+
+void rl_prompts_set_writer(rl_prompts_write_fn *fn, void *user)
+{
+    pthread_mutex_lock(&g_lock);
+    g_writer = fn;
+    g_writer_user = user;
+    pthread_mutex_unlock(&g_lock);
+}
+
+/** @brief Whether every sample of f lies in [lo, hi) and reads as in the file, its content starting at guest at. */
+static bool samples_match(const p_file *f, const uint8_t *mem, uint64_t lo, uint64_t hi, uint64_t at)
+{
+    for (uint32_t k = 0; k < f->nsamples; k++) {
+        uint64_t a = at + f->samples[k].offset;
+        if (a < lo || a + f->samples[k].len > hi || memcmp(mem + a, f->samples[k].bytes, f->samples[k].len))
+            return false;
+    }
+    return f->nsamples > 0;
+}
+
+void rl_prompts_loaded(const uint8_t *mem, uint64_t addr, uint64_t size)
+{
+    pthread_mutex_lock(&g_lock);
+    ensure_loaded();
+    for (size_t i = 0; i < g_nfiles; i++) {
+        p_file *f = &g_files[i];
+        if (f->at || !f->nsamples)
+            continue;
+        for (uint32_t a = 0; a < f->nanchors; a++) {
+            uint32_t off = (uint32_t)f->anchors[4 * a] | (uint32_t)f->anchors[4 * a + 1] << 8 |
+                           (uint32_t)f->anchors[4 * a + 2] << 16 | (uint32_t)f->anchors[4 * a + 3] << 24;
+            if (addr < off || !samples_match(f, mem, addr, addr + size, addr - off))
+                continue;
+            f->lo = addr;
+            f->hi = addr + size;
+            f->at = addr - off;
+            for (uint32_t s = 0; s < f->nslots; s++)   /* (it holds the file as last served) */
+                f->slots[s].shown = f->slots[s].served;
+            rl_log(RL_LOG_INFO, "prompts", "%s loaded at %#llx (+%#llx): a new family shows in it at once", f->path,
+                   (unsigned long long)addr, (unsigned long long)size);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+}
+
+void rl_prompts_unloaded(uint64_t addr)
+{
+    pthread_mutex_lock(&g_lock);
+    for (size_t i = 0; i < g_nfiles; i++)
+        if (g_files[i].at && g_files[i].lo == addr) {
+            g_files[i].at = 0;
+            rl_log(RL_LOG_INFO, "prompts", "%s at %#llx let go: written again only once the game loads it again",
+                   g_files[i].path, (unsigned long long)addr);
+        }
+    pthread_mutex_unlock(&g_lock);
+}
+
+/** @brief Adds variant va's live runs of file f to the segments (within its loaded range only). */
+static void add_live(const p_file *f, const p_variant *va, rl_prompts_seg **segs, size_t *n, size_t *cap)
+{
+    for (uint32_t k = 0; k < va->nlive; k++) {
+        uint64_t a = f->at + va->live[k].offset;
+        if (a < f->lo || a + va->live[k].len > f->hi)
+            continue;
+        if (*n == *cap) {
+            size_t c = *cap ? *cap * 2 : 256;
+            rl_prompts_seg *g = realloc(*segs, c * sizeof *g);
+            if (!g)
+                return;
+            *segs = g;
+            *cap = c;
+        }
+        (*segs)[(*n)++] = (rl_prompts_seg){ a, va->live[k].len, va->live[k].bytes };
+    }
+}
+
+/** @brief Loaded copies brought to the variants chosen now: the game's own bytes back, then the new ones. Lock held. */
+static void write_loaded(void)
+{
+    for (size_t i = 0; i < g_nfiles && g_writer; i++) {
+        p_file *f = &g_files[i];
+        if (!f->at)
+            continue;
+        rl_prompts_seg *segs = NULL;
+        size_t n = 0, cap = 0;
+        for (uint32_t s = 0; s < f->nslots; s++) {
+            p_slot *sl = &f->slots[s];
+            int want = sl->chosen >= 0 ? sl->chosen : -1;
+            if (want == sl->shown)
+                continue;
+            for (uint32_t v = 0; v < sl->nvariants; v++)
+                if (sl->variants[v].family == RL_PROMPTS_OWN)
+                    add_live(f, &sl->variants[v], &segs, &n, &cap);
+            if (want >= 0)
+                add_live(f, &sl->variants[want], &segs, &n, &cap);
+            sl->shown = want;
+        }
+        if (n) {
+            g_writer(g_writer_user, segs, n);
+            rl_log(RL_LOG_INFO, "prompts", "%s: %zu runs written where the game loaded it", f->path, n);
+        }
+        free(segs);
+    }
+}
+
 bool rl_prompts_update(void)
 {
     if (pthread_mutex_trylock(&g_lock) != 0)
@@ -462,6 +614,7 @@ bool rl_prompts_update(void)
         if (now != g_written) {   /* (a drawing changed since the files were written) */
             g_written = now;
             wrote = write_all() > 0;
+            write_loaded();
         }
     }
     pthread_mutex_unlock(&g_lock);

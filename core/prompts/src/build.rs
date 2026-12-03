@@ -322,6 +322,7 @@ pub fn build_font(
                             offset: at,
                             bytes: Built::delta(code, gid).to_vec(),
                         }],
+                        live: Vec::new(),
                     })
                     .collect(),
             }

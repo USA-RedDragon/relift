@@ -90,6 +90,11 @@ pub fn textures(b: &[u8]) -> Result<Vec<Texture>> {
     Ok(out)
 }
 
+/// Where a BNTX's texture data begins (its BRTD block's contents), which the game may hand its GPU alone.
+pub fn data_start(b: &[u8]) -> Option<usize> {
+    b.windows(4).position(|w| w == b"BRTD").map(|p| p + 16)
+}
+
 impl Texture {
     /// Bytes per 4x4 block; None for a format these writers do not handle.
     pub fn block_bytes(&self) -> Option<usize> {

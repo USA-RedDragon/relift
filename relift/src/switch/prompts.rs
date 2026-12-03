@@ -123,6 +123,14 @@ fn texture(path: &str, content: &[u8], name: &str) -> Result<bntx::Texture, BoxE
 }
 
 impl Files for RomfsFiles {
+    fn loaded_starts(&self, _path: &str, content: &[u8]) -> Vec<u32> {
+        let mut v = vec![0];
+        if let Some(d) = bntx::data_start(content) {
+            v.push(d as u32);
+        }
+        v
+    }
+
     fn texture_size(&self, path: &str, content: &[u8], name: &str) -> Result<(u32, u32), BoxError> {
         let t = texture(path, content, name)?;
         Ok((t.width, t.height))

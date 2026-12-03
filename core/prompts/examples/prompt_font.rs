@@ -57,6 +57,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         path: entry.file.clone(),
         made: "0".into(),
         size: made.font.bytes.len() as u64,
+        anchors: Vec::new(),
+        samples: Vec::new(),
         slots: made.slots,
     }];
     relift_cache::write_if_changed(&out.join(overlay::FILE), &overlay::write(&files))?;

@@ -95,4 +95,29 @@ RL_RUNTIME_API size_t rl_prompts_count(void);
  */
 RL_RUNTIME_API bool rl_prompts_load(const void *overlay, size_t len, const char *made);
 
+/** @brief A slot variant's family that holds the game's own bytes at the live runs (relift-prompts overlay::OWN). */
+#define RL_PROMPTS_OWN 0xfe
+
+/** @brief Bytes to write at a guest address. */
+typedef struct {
+    uint64_t addr, len;
+    const uint8_t *bytes;
+} rl_prompts_seg;
+
+/** @brief How a guest writes segments into its memory so that what reads them (its GPU's copies) sees the change. */
+typedef void rl_prompts_write_fn(void *user, const rl_prompts_seg *segs, size_t n);
+
+/** @brief Sets the guest's writer for loaded copies of served files (none: they change only at the next start). */
+RL_RUNTIME_API void rl_prompts_set_writer(rl_prompts_write_fn *fn, void *user);
+
+/**
+ * @brief The guest handed [addr, addr + size) of its memory mem (the space's base) to its GPU (a memory pool): a
+ * served file with live runs (a texture archive) that it holds, known by the file's samples at one of its anchors,
+ * is noted there, and from then on a new family or binding is written into it at once (rl_prompts_update, through
+ * the writer), starting from the variants it was served with.
+ */
+RL_RUNTIME_API void rl_prompts_loaded(const uint8_t *mem, uint64_t addr, uint64_t size);
+/** @brief The range noted at addr (rl_prompts_loaded) was given back: nothing is written there any more. */
+RL_RUNTIME_API void rl_prompts_unloaded(uint64_t addr);
+
 #endif
