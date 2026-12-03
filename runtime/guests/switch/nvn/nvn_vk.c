@@ -3625,7 +3625,9 @@ static void use_slot(uint32_t s)
  * @brief Each slot's last finished batch number, written by the GPU at the end of the batch after all its work
  * (done_mark). The CPU learns that a batch finished by reading it: on kgsl every driver query (vkGetFenceStatus,
  * vkGetSemaphoreCounterValue) blocks until the GPU gets there, so it cannot be asked without waiting. The word only
- * picks the next slot; reusing one still waits for its fence (wait_slot), which stays the authority.
+ * picks the next slot; reusing one still waits for its fence (wait_slot), which stays the authority. It may read done
+ * before the batch's other writes are visible to the host (only a host wait makes them so), so nothing may read a
+ * batch's results on the word's say: wait for the fence first.
  */
 static staging done_buf;
 
@@ -5732,13 +5734,14 @@ int nvn_vk_done_word_check(void)
     uint32_t s = g.slot;
     VkFence f = g.fence;
     int rc = nvn_vk_submit(&r) ? 0 : 2;
-    bool seen_running = false;
-    /* Until the fence signals: the word may say done only once the batch's last write is visible. */
+    bool seen_running = false, early = false;
+    /* Until the fence signals the word only hints: Vulkan makes device writes visible to the host at a host wait, so
+     * the word may say done before the batch's other writes are (MoltenVK shows it). Nothing reads results by the
+     * word; it only picks a slot, and reuse waits for the fence. */
     for (int64_t t0 = now_ns(); !rc && VK(vkGetFenceStatus)(g.dev, f) == VK_NOT_READY;) {
         bool done = slot_done(s);
         uint32_t last = __atomic_load_n((const uint32_t *)(const void *)out.map + 1023, __ATOMIC_ACQUIRE);
-        if (done && last != 0x5a5a5a5au)
-            rc = 3;
+        early |= done && last != 0x5a5a5a5au;
         seen_running |= !done;
         if (now_ns() - t0 > 10000000000ll)
             rc = 4;
@@ -5747,8 +5750,13 @@ int nvn_vk_done_word_check(void)
         rc = 5; /* the fence signaled and the word still says running */
     if (!rc && !seen_running)
         printf("  done word: the batch finished before the first poll\n");
+    if (early)
+        printf("  done word: read done before the batch's last write was visible (allowed before the fence)\n");
     if (!nvn_vk_settle() && !rc)
         rc = 6;
+    /* after the fence and a settle, the batch's writes are visible */
+    if (!rc && __atomic_load_n((const uint32_t *)(const void *)out.map + 1023, __ATOMIC_ACQUIRE) != 0x5a5a5a5au)
+        rc = 3;
     nvn_vk_staging_free(&big);
     nvn_vk_staging_free(&out);
     nvn_unlock();

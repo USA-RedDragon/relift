@@ -1659,7 +1659,10 @@ TEST(nvn_mirror_readback_landing_leaves_a_clean_page_clean)
     CHECK(run_copy(&r, gpu, gpu + 20 * hp, n));
     uint64_t p20 = at + 20 * hp;
     CHECK_EQ(rl_ld32(m, p20 + 4 * 5), 106u);
+#if defined(__linux__)
+    /* the landing moved the page aside; elsewhere it writes the page in place, which leaves it dirty until a sync */
     CHECK(!nvn_track_page_dirty(p20));
+#endif
     CHECK(!nvn_track_page_dirty(p20 + hp));
     uint64_t up0, down0, syncs0, read0, marked0, up1, down1, syncs1, read1, marked1;
     nvn_mirror_stats(&up0, &down0, &syncs0, &read0, &marked0);
@@ -4216,6 +4219,11 @@ static void od_boot(od_env *e)
     memset(e, 0, sizeof *e);
     e->c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+#if !defined(__linux__)
+    /* on demand needs a host that can move a page aside (nvn_mirror.c ondemand_wanted): Linux and Android only */
+    fprintf(stderr, "  mirrors on demand are Linux and Android only: skipped\n");
+    return;
+#endif
     e->up = have_device();
     CHECK(e->up || !getenv("RELIFT_VK_REQUIRE"));
     if (!e->up)
@@ -5151,8 +5159,15 @@ TEST(nvn_mirror_readback_lands_a_run_of_armed_pages_with_one_move)
     for (uint32_t i = 0; i < words; i += 97)
         CHECK_EQ(rl_ld32(m, at + 16 * hp + 4ull * i), 0x3001u + i);
     CHECK_EQ(rl_ld32(m, at + 24 * hp - 4), 0x3000u + words);
+#if defined(__linux__)
     CHECK(nvn_track_moves() - moves >= 1 && nvn_track_moves() - moves <= 2);
     CHECK(!nvn_watch_cpu_changed(&w));
+#else
+    /* pages move aside on Linux and Android only: elsewhere the landing writes the armed pages in place, which the
+     * watch takes as a CPU write (one extra upload of bytes the device already has, never a missed one) */
+    (void)moves;
+    (void)nvn_watch_cpu_changed(&w);
+#endif
     CHECK(!t_write(at + 20 * hp + 8, 0x5a).faulted);
     CHECK(nvn_watch_cpu_changed(&w));
     nvn_watch_release(at + 16 * hp, 8 * hp);

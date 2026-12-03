@@ -2403,11 +2403,11 @@ TEST(nvn_a_host_signaled_timeline_value_never_comes_before_its_fence)
     CHECK_EQ(nvn_vk_timeline_check(), 0);
 }
 
-TEST(nvn_a_batch_reads_done_only_once_its_writes_are_visible)
+TEST(nvn_a_batch_reads_done_by_its_fence_and_its_writes_are_visible_after)
 {
     nvn_probes p;
     if (!nvn_vk_probes(&p)) {
-        fprintf(stderr, "nvn_a_batch_reads_done_only_once_its_writes_are_visible: no host Vulkan device, skipped\n");
+        fprintf(stderr, "nvn_a_batch_reads_done_by_its_fence_and_its_writes_are_visible_after: no host Vulkan device, skipped\n");
         return;
     }
     CHECK_EQ(nvn_vk_done_word_check(), 0);
