@@ -641,27 +641,31 @@ pub fn closure(
 }
 
 /// The files the guest paths `patterns` name in the sysroot, for
-/// [`closure_with`]: a file; a directory, for every aarch64 ELF file
+/// [`closure_with`]: a file; a directory, for every ELF file of `machine`
 /// below it; or a pattern whose last component holds `*` or `?`, for the
-/// aarch64 ELF files of its directory it matches.
+/// ELF files of `machine` in its directory it matches.
 ///
 /// # Errors
 ///
 /// A pattern names nothing in the sysroot, or a file that is not an
-/// aarch64 ELF file.
-pub fn expand_extra(sysroot: &Sysroot, patterns: &[String]) -> Result<Vec<String>, String> {
-    fn walk(sysroot: &Sysroot, dir: &str, depth: usize, out: &mut Vec<String>) {
+/// ELF file of `machine`.
+pub fn expand_extra(
+    sysroot: &Sysroot,
+    patterns: &[String],
+    machine: Machine,
+) -> Result<Vec<String>, String> {
+    fn walk(sysroot: &Sysroot, dir: &str, depth: usize, machine: Machine, out: &mut Vec<String>) {
         for (name, is_dir) in sysroot.list(dir) {
             let path = format!("{}/{name}", dir.trim_end_matches('/'));
             if !is_dir {
                 if sysroot
                     .read(&path)
-                    .is_some_and(|(b, _)| is_aarch64(&b).is_some())
+                    .is_some_and(|(b, _)| is_of(&b, machine).is_some())
                 {
                     out.push(path);
                 }
             } else if depth < 8 {
-                walk(sysroot, &path, depth + 1, out);
+                walk(sysroot, &path, depth + 1, machine, out);
             }
         }
     }
@@ -680,24 +684,30 @@ pub fn expand_extra(sysroot: &Sysroot, patterns: &[String]) -> Result<Vec<String
                 .filter(|p| {
                     sysroot
                         .read(p)
-                        .is_some_and(|(b, _)| is_aarch64(&b).is_some())
+                        .is_some_and(|(b, _)| is_of(&b, machine).is_some())
                 })
                 .collect();
             names.sort();
             out.extend(names);
         } else if let Some((bytes, _)) = sysroot.read(&pat) {
-            if is_aarch64(&bytes).is_none() {
-                return Err(format!("{pat} is not an aarch64 ELF file"));
+            if is_of(&bytes, machine).is_none() {
+                return Err(format!(
+                    "{pat} is not an {} ELF file",
+                    machine_name(machine)
+                ));
             }
             out.push(pat.clone());
         } else {
             let mut found = Vec::new();
-            walk(sysroot, &pat, 0, &mut found);
+            walk(sysroot, &pat, 0, machine, &mut found);
             found.sort();
             out.extend(found);
         }
         if out.len() == before {
-            return Err(format!("{pat} names no aarch64 ELF file in the sysroot"));
+            return Err(format!(
+                "{pat} names no {} ELF file in the sysroot",
+                machine_name(machine)
+            ));
         }
     }
     out.dedup();
@@ -811,8 +821,13 @@ pub fn closure_with(
         if let Some(path) = extra.next() {
             // After the closure the loader loads at start, as `dlopen`
             // adds a file after the libraries already in the search order.
-            let found = find(sysroot, std::slice::from_ref(path))
-                .ok_or_else(|| format!("{path} is not an aarch64 ELF file in the sysroot"))?;
+            let found =
+                find(sysroot, std::slice::from_ref(path), exe.machine).ok_or_else(|| {
+                    format!(
+                        "{path} is not an {} ELF file in the sysroot",
+                        machine_name(exe.machine)
+                    )
+                })?;
             let name = file_name(path);
             if !w.names.contains(&name) {
                 w.add(0, &name, found);
@@ -983,12 +998,13 @@ mod tests {
         );
         let s = Sysroot::new(&dir).expect("sysroot");
         let o = elf::parse(&exe).expect("elf");
-        let all = expand_extra(&s, &["/usr/lib/py/dyn".into()]).expect("dir");
+        let all = expand_extra(&s, &["/usr/lib/py/dyn".into()], Machine::Aarch64).expect("dir");
         assert_eq!(all, ["/usr/lib/py/dyn/_json.so", "/usr/lib/py/dyn/_ssl.so"]);
-        let one = expand_extra(&s, &["/usr/lib/py/dyn/_s*.so".into()]).expect("glob");
+        let one =
+            expand_extra(&s, &["/usr/lib/py/dyn/_s*.so".into()], Machine::Aarch64).expect("glob");
         assert_eq!(one, ["/usr/lib/py/dyn/_ssl.so"]);
-        assert!(expand_extra(&s, &["/usr/lib/py/dyn/README".into()]).is_err());
-        assert!(expand_extra(&s, &["/usr/lib/none".into()]).is_err());
+        assert!(expand_extra(&s, &["/usr/lib/py/dyn/README".into()], Machine::Aarch64).is_err());
+        assert!(expand_extra(&s, &["/usr/lib/none".into()], Machine::Aarch64).is_err());
         let c = closure_with(&o, &exe, "/", &s, &one, &[]).expect("closure");
         assert_eq!(names(&c.libraries), ["libc.so.6", "_ssl.so", "libssl.so.3"]);
         let ssl = c

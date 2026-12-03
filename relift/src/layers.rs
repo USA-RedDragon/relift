@@ -73,6 +73,10 @@ pub(crate) struct Layers {
     pub(crate) libraries: Option<Libraries>,
     /// Compiles the guest adds to the runtime object.
     pub(crate) runtime_extra: Option<RuntimeExtra>,
+    /// Runtime files, as paths below the runtime root, that the layers do
+    /// not compile: another architecture's implementation of a file the
+    /// layer picks one of.
+    pub(crate) skip: &'static [&'static str],
 }
 
 /// Builds the libraries of [`Layers::libraries`]: the settings, the
@@ -125,6 +129,7 @@ impl Layers {
         file_opt: guest_opt,
         libraries: None,
         runtime_extra: None,
+        skip: &[],
     };
 }
 
@@ -135,6 +140,7 @@ pub(crate) fn runtime_sources(rt: &Path, layers: &Layers) -> Result<Vec<PathBuf>
     for layer in layers.dirs {
         out.extend(c_files(&rt.join(layer))?);
     }
+    out.retain(|f| !layers.skip.iter().any(|s| f.ends_with(s)));
     out.extend(layers.files.iter().map(|f| rt.join(f)));
     Ok(out)
 }

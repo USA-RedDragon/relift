@@ -279,8 +279,8 @@ impl P<'_> {
     /// Index of the token after the parenthesis that closes the one at `i`.
     fn close(&self, i: usize) -> Result<usize, Error> {
         let mut depth = 0;
-        for j in i..self.t.len() {
-            match self.t[j] {
+        for (j, tok) in self.t.iter().enumerate().skip(i) {
+            match tok {
                 Tok::LParen => depth += 1,
                 Tok::RParen => {
                     depth -= 1;

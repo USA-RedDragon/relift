@@ -817,13 +817,23 @@ mod tests {
     #[test]
     fn the_program_description_names_the_vdso_page_and_the_i386_hwcap() {
         let p = place(vec![input("tiny", Role::Main, TINY32)], Vec::new()).expect("places");
-        let c = program_c(&p, "/tiny", (&[], &[]), [0; 32], true);
+        let c = program_c(
+            &p,
+            crate::cpu::GuestCpu::CortexA57,
+            "/tiny",
+            (&[], &[]),
+            [0; 32],
+            true,
+        );
         assert!(c.contains("RL_LINUX_VDSO"));
         assert!(c.contains(&format!(
             ".vdso_base = UINT64_C({:#x})",
             p.vdso_base.unwrap_or(0)
         )));
-        assert!(c.contains(&format!(".hwcap = UINT64_C({:#x})", Arch::I386.hwcap())));
+        assert!(c.contains(&format!(
+            ".hwcap = UINT64_C({:#x})",
+            Arch::I386.hwcap(crate::cpu::GuestCpu::CortexA57)
+        )));
         assert!(c.contains("rl_x86_set_trampoline(1)"));
         assert!(c.contains("#include \"x86.h\""));
     }
@@ -878,14 +888,31 @@ mod tests {
             &[zlib()],
         )
         .expect("places");
-        let c = program_c(&p, "/tiny", (&[], &[]), [0; 32], false);
+        let c = program_c(
+            &p,
+            crate::cpu::GuestCpu::CortexA57,
+            "/tiny",
+            (&[], &[]),
+            [0; 32],
+            false,
+        );
         assert!(c.contains("#include \"thunks/tg.h\""));
         assert!(c.contains("extern const tg_lib tg_lib_z;"));
         assert!(c.contains("thunk_libs[] = { &tg_lib_z, }"));
         assert!(c.contains(".thunk_libs = thunk_libs"));
         assert!(c.contains(".thunk_lib_count = 1u"));
         let plain = place(vec![input("tiny", Role::Main, TINY32)], Vec::new()).expect("places");
-        assert!(!program_c(&plain, "/tiny", (&[], &[]), [0; 32], false).contains("thunk_libs"));
+        assert!(
+            !program_c(
+                &plain,
+                crate::cpu::GuestCpu::CortexA57,
+                "/tiny",
+                (&[], &[]),
+                [0; 32],
+                false
+            )
+            .contains("thunk_libs")
+        );
     }
 
     #[test]
@@ -973,7 +1000,14 @@ mod tests {
     #[test]
     fn the_program_description_lists_the_lifted_symbols_and_the_preload() {
         let p = split_program();
-        let c = program_c(&p, "/tiny", (&[], &[]), [0; 32], false);
+        let c = program_c(
+            &p,
+            crate::cpu::GuestCpu::CortexA57,
+            "/tiny",
+            (&[], &[]),
+            [0; 32],
+            false,
+        );
         assert!(c.contains("static const rl_linux_sym lifted_syms[]"));
         assert!(c.contains(&format!(
             "\"dso32.so\", \"api\", UINT64_C({:#x})",

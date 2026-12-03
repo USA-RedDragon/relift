@@ -87,6 +87,7 @@ const LINUX_LAYERS_I386: Layers = Layers {
     cx16: false,
     share_lifted: true,
     skip: &["guests/linux/arch_arm64.c"],
+    ..Layers::BASE
 };
 
 /// The runtime layers of a program's architecture.
@@ -194,7 +195,7 @@ pub fn import(
             .map_or("/", |(d, _)| if d.is_empty() { "/" } else { d });
         let root =
             Sysroot::new(dir)?.with_overlay(origin, path.parent().unwrap_or(Path::new(".")))?;
-        let extra = sysroot::expand_extra(&root, extra)?;
+        let extra = sysroot::expand_extra(&root, extra, object.machine)?;
         let wrapped = wrapped_sonames(settings, &object)?;
         sysroot::closure_with(&object, &bytes, origin, &root, &extra, &wrapped)
             .map_err(|e| format!("{}: {e}", path.display()))?
