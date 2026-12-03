@@ -184,9 +184,18 @@ static void accumulate(uint32_t sl, const uint64_t *occ, const uint64_t (*stats)
 }
 
 /**
+ * @brief The latest report time walk wrote without a calibrated pair. Those times hang off the moment a batch's
+ * completion was seen, which can come later after one batch's end than the next batch's start does, so a later
+ * report's time could come before an earlier one's; it is kept from going back past this. Completions run one at a
+ * time in stream order (claim_or_wait), so no lock is needed.
+ */
+static uint64_t uncal_floor;
+
+/**
  * @brief The completion's work on read-back results: the events in stream order, each draw's queries added to its
  * queue's counters before the events after it, a counter zeroed at its reset, and each report's value and time
- * (from ts on the calibrated pair or the fallback, or seen without ts) written to guest memory.
+ * (from ts on the calibrated pair or the fallback, or seen without ts, never before uncal_floor) written to guest
+ * memory.
  */
 static void walk(uint32_t s, const uint64_t *occ, const uint64_t (*stats)[STATS], const uint64_t *ts, uint32_t np,
                  uint32_t n, uint64_t seen)
@@ -209,6 +218,10 @@ static void walk(uint32_t s, const uint64_t *occ, const uint64_t (*stats)[STATS]
         } else if (ts) {
             uint64_t back = (uint64_t)((double)(ts[n] - ts[i]) * g.timestamp_period_ns);
             when = back < seen ? seen - back : 0;
+        }
+        if (!(ts && rps[s].cal)) {
+            when = when < uncal_floor ? uncal_floor : when;
+            uncal_floor = when;
         }
         if (nvn_replay_writes_on()) {
             /* the value before the time, as the stores below order them */
