@@ -2095,7 +2095,11 @@ pub(crate) fn build_project(
         Some(t) => {
             let (flags, note) = t.build_flags(&cc, &croot)?;
             if let Some(n) = note {
-                ui.note(&Line::new().paint(Paint::Yellow, "warning").text(n));
+                ui.note(
+                    &Line::new()
+                        .paint(Paint::Yellow, "warning")
+                        .text(format!(": {n}")),
+                );
             }
             flags
         }

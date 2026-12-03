@@ -119,6 +119,17 @@ fn build_prints_plain_lines_that_match_the_snapshot() {
         ("RELIFT_OPUS_DIR", no_opus.as_str()),
         ("RELIFT_LIBVPX_DIR", "off"),
         ("RELIFT_DAV1D_DIR", "off"),
+        // The building computer's CPU can add a compiler note (cpu.rs); the
+        // baseline CPU of the host's architecture gives the same lines on
+        // every computer.
+        (
+            "RELIFT_CPU",
+            if cfg!(target_arch = "aarch64") {
+                "any-arm64"
+            } else {
+                "any-pc"
+            },
+        ),
     ];
     let out = run(&project, &env, &["--cache-dir", &cache, "-j", "4", "build"]);
     assert!(out.status.success(), "{}", stderr(&out));
