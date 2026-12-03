@@ -1273,7 +1273,7 @@ static const rl_menu_host g_menu_host = {
 #ifdef __ANDROID__
     .restart = android_restart,
     .opens = android_opens,
-#elif !defined(_WIN32)
+#elif !defined(_WIN32) && !defined(RL_MOBILE)
     .restart = menu_restart,
 #endif
 };
