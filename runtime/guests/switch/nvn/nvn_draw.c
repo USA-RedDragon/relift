@@ -3100,6 +3100,11 @@ static int prepare_stage(replay *r, pipe_key *k, module **mods, uint32_t s, uint
  * @brief Checks that the host can run geometry program gs after a draw of primitive mode: the device has geometry
  * shaders, the program writes no viewport index (the layer sets one viewport), and the draw's primitives are ones a
  * geometry program takes (gs is already the translation for their input primitive, geometry_of).
+ *
+ * Not done yet: hosts without geometry shaders. MoltenVK on Apple GPUs (the M2) reports geometryShader false, so
+ * every geometry draw stops there, and with it every transform feedback capture found so far, as each capturing
+ * program is a geometry program. Running them there needs the geometry stage emulated (run as a compute pass
+ * whose output the rasterizing draw reads).
  */
 static int geometry_draw(replay *r, const module *gs, uint32_t mode)
 {
