@@ -8,6 +8,7 @@
 
 #include <relift/input.h>
 #include <relift/padart.h>
+#include <relift/padview.h>
 #include <relift/settings.h>
 
 #include <math.h>
@@ -303,4 +304,94 @@ TEST(padart_the_picture_in_use_follows_the_pad_and_falls_back_to_the_family)
     CHECK_EQ(rl_pad_model_in_use(), RL_PAD_KBM);
     rl_input_set_source(NULL, NULL);
     rl_input_use_reset();
+}
+
+static unsigned targets_text(unsigned model, const char *binding, char *out, size_t n)
+{
+    rl_padview_target t[RL_PADVIEW_TARGETS];
+    unsigned c = rl_padview_targets(model, binding, t, RL_PADVIEW_TARGETS);
+    out[0] = 0;
+    for (unsigned i = 0; i < c; i++)
+        snprintf(out + strlen(out), n - strlen(out), "%s%s", i ? "," : "", t[i].id);
+    return c;
+}
+
+TEST(padview_a_binding_names_the_controls_of_the_picture_by_the_pads_own_ids)
+{
+    char s[200];
+    CHECK_EQ(targets_text(RL_PAD_XBOXONE, "gamepad:east,key:x", s, sizeof s), 1u);
+    CHECK(!strcmp(s, "b"));
+    targets_text(RL_PAD_DS4, "gamepad:south,gamepad2:east", s, sizeof s);
+    CHECK(!strcmp(s, "cross,circle"));
+    targets_text(RL_PAD_SWITCHPRO, "gamepad:east", s, sizeof s);
+    CHECK(!strcmp(s, "a"));
+    targets_text(RL_PAD_XBOXONE, "gamepad:left_x-,gamepad:left_y+,gamepad:left_stick,gamepad:left_x+", s, sizeof s);
+    CHECK(!strcmp(s, "lstick"));
+    targets_text(RL_PAD_XBOXONE, "gamepad:left_shoulder,gamepad:right_trigger,gamepad:back,gamepad:start,gamepad:guide", s, sizeof s);
+    CHECK(!strcmp(s, "lb,rt,view,menu,guide"));
+    targets_text(RL_PAD_DS4, "gamepad:dpad_up", s, sizeof s);
+    CHECK(!strcmp(s, "dpad-up"));
+    targets_text(RL_PAD_XBOXONE, "gamepad:dpad_left", s, sizeof s);
+    CHECK(!strcmp(s, "dpad-left"));
+    targets_text(RL_PAD_XBOXONE, "gamepad:misc", s, sizeof s);
+    CHECK(!strcmp(s, "share"));
+    CHECK_EQ(targets_text(RL_PAD_XBOXONE, "key:x,touch:a,gamepad:nonsense,gamepad:", s, sizeof s), 0u);
+    CHECK_EQ(targets_text(RL_PAD_STEAM2015, "gamepad:right_stick", s, sizeof s), 0u);
+    rl_padview_target t[2];
+    CHECK_EQ(rl_padview_targets(RL_PAD_DS4, "gamepad:south,gamepad:east,gamepad:west", t, 2), 2u);
+    CHECK_EQ(rl_padview_targets(RL_PAD_XBOXONE, NULL, t, 2), 0u);
+    CHECK_EQ(rl_padview_targets(RL_PAD_MODEL_COUNT, "gamepad:south", t, 2), 0u);
+    for (unsigned m = 0; m < RL_PAD_MODEL_COUNT; m++) {
+        static const char *const all = "gamepad:south,gamepad:east,gamepad:west,gamepad:north,gamepad:left_shoulder,"
+                                       "gamepad:right_shoulder,gamepad:left_trigger,gamepad:right_trigger,gamepad:left_stick,"
+                                       "gamepad:right_stick,gamepad:start,gamepad:back,gamepad:guide,gamepad:dpad_up,gamepad:dpad_down,"
+                                       "gamepad:dpad_left,gamepad:dpad_right";
+        rl_padview_target all_t[RL_PADVIEW_TARGETS];
+        unsigned c = rl_padview_targets(m, all, all_t, RL_PADVIEW_TARGETS);
+        CHECK(m == RL_PAD_KBM ? c == 0 : c >= 5);
+        for (unsigned i = 0; i < c; i++) {
+            CHECK(rl_pad_control_find(m, all_t[i].id) != NULL);
+            CHECK(rl_pad_control_find(m, all_t[i].anchor) != NULL);
+        }
+    }
+}
+
+TEST(padview_the_keyboard_picture_reads_keys_and_the_mouse)
+{
+    char s[300];
+    targets_text(RL_PAD_KBM, "key:space,key:w+,mouse:left,mouse:look_x,key:escape,key:enter,key:left_shift,key:left_bracket,key:f5", s, sizeof s);
+    CHECK(!strcmp(s, "key-space,key-w,mouse-left,mouse-move,key-esc,key-enter,key-lshift,key-lbracket,key-f5") ||
+          !strcmp(s, "key-space,key-w,mouse-left,mouse-move,key-esc,key-enter,key-lshift,key-lbracket"));
+    CHECK_EQ(targets_text(RL_PAD_KBM, "gamepad:south,key:nonsense,mouse:nothing", s, sizeof s), 0u);
+}
+
+TEST(padview_words_use_the_names_of_the_pad_in_the_picture)
+{
+    char w[64];
+    rl_padview_pad_word(RL_PAD_XBOXONE, "east", w, sizeof w);
+    CHECK(!strcmp(w, "B"));
+    rl_padview_pad_word(RL_PAD_DS4, "east", w, sizeof w);
+    CHECK(!strcmp(w, "Circle"));
+    rl_padview_pad_word(RL_PAD_SWITCHPRO, "east", w, sizeof w);
+    CHECK(!strcmp(w, "A"));
+    rl_padview_pad_word(RL_PAD_SWITCHPRO, "left_trigger", w, sizeof w);
+    CHECK(!strcmp(w, "ZL"));
+    rl_padview_pad_word(RL_PAD_XBOXONE, "left_x-", w, sizeof w);
+    CHECK(!strcmp(w, "Left stick left"));
+    rl_padview_pad_word(RL_PAD_XBOXONE, "right_y+", w, sizeof w);
+    CHECK(!strcmp(w, "Right stick down"));
+    rl_padview_pad_word(RL_PAD_XBOXONE, "left_stick", w, sizeof w);
+    CHECK(!strcmp(w, "Left stick press"));
+    rl_padview_pad_word(RL_PAD_DUALSENSE, "back", w, sizeof w);
+    CHECK(!strcmp(w, "Create"));
+    rl_padview_pad_word(RL_PAD_XBOXONE, "dpad_up", w, sizeof w);
+    CHECK(!strcmp(w, "D-pad up"));
+    rl_padview_pad_word(RL_PAD_XBOXONE, "something", w, sizeof w);
+    CHECK(!strcmp(w, "something"));
+    rl_padview_pad_word(RL_PAD_KBM, "south", w, sizeof w);
+    CHECK(!strcmp(w, "A (south)"));
+    rl_padview_pad_word(RL_PAD_XBOXONE, NULL, w, sizeof w);
+    CHECK(!w[0]);
+    for (unsigned m = 0; m < RL_PAD_MODEL_COUNT; m++)
+        CHECK(rl_padview_name(m)[0] != 0);
 }

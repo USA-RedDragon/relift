@@ -155,6 +155,8 @@ RL_RUNTIME_API unsigned rl_pad_theme_set(const rl_pad_token *tokens, unsigned n)
  * by the ids above; otherwise nothing changes and it returns false. NULL restores the built-in picture.
  */
 RL_RUNTIME_API bool rl_pad_replace(unsigned model, const char *svg, size_t len);
+/** @brief Grows every time rl_pad_theme_set or rl_pad_replace changes what a picture looks like, so a caller that keeps a drawing knows when to draw it again. */
+RL_RUNTIME_API unsigned rl_pad_art_serial(void);
 /**
  * @brief A copy of the model's picture with the theme, then tokens (the later wins), written into it: each
  * `var(--rl-<name>, fallback)` whose name a token sets becomes the token's value, so a renderer without CSS variables
