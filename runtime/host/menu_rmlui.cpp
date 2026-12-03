@@ -6,8 +6,9 @@
  * every host shows it as it shows the default presenter. Text uses relift's font reader (ttf.c), so RmlUi needs no
  * font library.
  *
- * Built only when relift's build has RmlUi's source (runtime_link.rs). The theme folder holds theme.rcss and
- * fonts.txt, one font per line: "<family> <weight> <normal|italic> <file>", the file relative to the folder.
+ * Built only when relift's build has RmlUi's source (runtime_link.rs); then the program uses it when it ships a theme
+ * (menu/ beside it, read through rl_asset_load): theme.rcss, fonts.txt (one font per line: "<family> <weight>
+ * <normal|italic> <file>", the file relative to the folder) and menu.txt (configure below).
  */
 extern "C" {
 #include "core.h"
@@ -17,6 +18,7 @@ extern "C" {
 
 #include <RmlUi/Core.h>
 #include <RmlUi/Core/CallbackTexture.h>
+#include <RmlUi/Core/FileInterface.h>
 #include <RmlUi/Core/FontEngineInterface.h>
 #include <RmlUi/Core/RenderInterface.h>
 #include <RmlUi/Core/RenderManager.h>
@@ -424,22 +426,117 @@ private:
 
 /* ---- the presenter */
 
+/** @brief The bytes of a theme file: an absolute path as it is, else through rl_asset_load (beside the program, in
+ * its package). */
+bool read_file(const std::string &path, std::vector<uint8_t> &out)
+{
+    out.clear();
+    if (!path.empty() && path[0] == '/') {
+        FILE *f = std::fopen(path.c_str(), "rb");
+        if (!f)
+            return false;
+        uint8_t buf[65536];
+        size_t n;
+        while ((n = std::fread(buf, 1, sizeof buf, f)) > 0)
+            out.insert(out.end(), buf, buf + n);
+        std::fclose(f);
+        return true;
+    }
+    size_t n = 0;
+    void *d = rl_asset_load(path.c_str(), &n);
+    if (!d)
+        return false;
+    out.assign((uint8_t *)d, (uint8_t *)d + n);
+    free(d);
+    return true;
+}
+
+/** @brief RmlUi's files (the theme's style sheet) through read_file. */
+class Files final : public Rml::FileInterface {
+public:
+    Rml::FileHandle Open(const Rml::String &path) override
+    {
+        auto *f = new File;
+        if (!read_file(path, f->data)) {
+            delete f;
+            return 0;
+        }
+        return reinterpret_cast<Rml::FileHandle>(f);
+    }
+    void Close(Rml::FileHandle h) override { delete reinterpret_cast<File *>(h); }
+    size_t Read(void *buffer, size_t size, Rml::FileHandle h) override
+    {
+        File *f = reinterpret_cast<File *>(h);
+        size_t n = std::min(size, f->data.size() - f->at);
+        std::memcpy(buffer, f->data.data() + f->at, n);
+        f->at += n;
+        return n;
+    }
+    bool Seek(Rml::FileHandle h, long offset, int origin) override
+    {
+        File *f = reinterpret_cast<File *>(h);
+        long base = origin == SEEK_SET ? 0 : origin == SEEK_CUR ? (long)f->at : (long)f->data.size();
+        long at = base + offset;
+        if (at < 0 || at > (long)f->data.size())
+            return false;
+        f->at = (size_t)at;
+        return true;
+    }
+    size_t Tell(Rml::FileHandle h) override { return reinterpret_cast<File *>(h)->at; }
+
+private:
+    struct File {
+        std::vector<uint8_t> data;
+        size_t at = 0;
+    };
+};
+
 struct Hit {
     float x0, y0, x1, y1;
     int kind, index;
 };
 
+/** @brief A tab of the theme's strip: its title and the settings page it shows. */
+struct Tab {
+    std::string title, page;
+};
+
+/** @brief A hint of the theme's footer: its words and its keys. */
+struct Hint {
+    std::string label;
+    std::vector<std::string> keys;
+};
+
+/** @brief An action row the theme draws as a spinner of another setting (Left and Right step it, the action applies). */
+struct Spin {
+    std::string key, shows;
+};
+
+/** @brief A row the theme draws as a button with its own words (a setting whose choices open from it). */
+struct Button {
+    std::string key, label;
+};
+
 struct State {
-    bool ready = false, failed = false;
-    std::string theme;
+    bool ready = false, failed = false, configured = false;
+    std::string theme = "menu";
     System system;
     Canvas canvas;
     Fonts fonts;
+    Files files;
     Rml::Context *context = nullptr;
     Rml::ElementDocument *doc = nullptr;
     std::string body;
     std::vector<Hit> hits;
     bool drew_default = false;
+    /* the theme's menu.txt */
+    std::vector<Tab> tabs;
+    std::vector<std::string> tab_keys;
+    std::vector<Hint> hints;
+    std::vector<Button> buttons;
+    std::vector<Spin> spinners;
+    std::string version;
+    bool spins = false;
 
     ~State()
     {
@@ -472,6 +569,98 @@ std::string esc(const char *s)
     return o;
 }
 
+std::vector<std::string> lines_of(const std::string &path)
+{
+    std::vector<uint8_t> d;
+    std::vector<std::string> out;
+    if (!read_file(path, d))
+        return out;
+    std::string cur;
+    for (uint8_t c : d) {
+        if (c == '\n') {
+            out.push_back(cur);
+            cur.clear();
+        } else if (c != '\r') {
+            cur += (char)c;
+        }
+    }
+    if (!cur.empty())
+        out.push_back(cur);
+    return out;
+}
+
+std::vector<std::string> words(const std::string &l)
+{
+    std::vector<std::string> w;
+    std::string cur;
+    for (char c : l) {
+        if (c == ' ' || c == '\t') {
+            if (!cur.empty())
+                w.push_back(cur);
+            cur.clear();
+        } else {
+            cur += c;
+        }
+    }
+    if (!cur.empty())
+        w.push_back(cur);
+    return w;
+}
+
+/** @brief The rest of line l after its first n words. */
+std::string rest(const std::string &l, int n)
+{
+    size_t i = 0;
+    for (int k = 0; k < n; k++) {
+        while (i < l.size() && (l[i] == ' ' || l[i] == '\t'))
+            i++;
+        while (i < l.size() && l[i] != ' ' && l[i] != '\t')
+            i++;
+    }
+    while (i < l.size() && (l[i] == ' ' || l[i] == '\t'))
+        i++;
+    return l.substr(i);
+}
+
+/**
+ * @brief Reads the theme's menu.txt, one item per line: `tab <page> <title>` (the strip's tabs in order: the settings
+ * page each shows; with none, every page), `tab_keys <before> <after>`, `hint <words> = <key> [key]` (the footer),
+ * `version <text>`, `button <setting key> <words>` (a setting drawn as a button that opens its choices),
+ * `spin <action key> <choice key>` (an action row drawn as a spinner of the choice setting) and `spin_choices` (Left
+ * and Right step a choice row's value).
+ */
+void configure(State &s)
+{
+    if (s.configured)
+        return;
+    s.configured = true;
+    for (const std::string &l : lines_of(s.theme + "/menu.txt")) {
+        std::vector<std::string> w = words(l);
+        if (w.empty() || w[0][0] == '#')
+            continue;
+        if (w[0] == "tab" && w.size() >= 3)
+            s.tabs.push_back({ rest(l, 2), w[1] });
+        else if (w[0] == "tab_keys")
+            s.tab_keys.assign(w.begin() + 1, w.end());
+        else if (w[0] == "version")
+            s.version = rest(l, 1);
+        else if (w[0] == "button" && w.size() >= 3)
+            s.buttons.push_back({ w[1], rest(l, 2) });
+        else if (w[0] == "spin" && w.size() >= 3)
+            s.spinners.push_back({ w[1], w[2] });
+        else if (w[0] == "spin_choices")
+            s.spins = true;
+        else if (w[0] == "hint") {
+            std::string r = rest(l, 1);
+            size_t eq = r.find(" = ");
+            if (eq == std::string::npos)
+                continue;
+            Hint h{ r.substr(0, eq), words(r.substr(eq + 3)) };
+            s.hints.push_back(h);
+        }
+    }
+}
+
 /** @brief Loads the theme's fonts (fonts.txt) and starts RmlUi; false (once, logged) when it cannot. */
 bool start(rl_menu_model *m)
 {
@@ -479,29 +668,30 @@ bool start(rl_menu_model *m)
     if (s.ready || s.failed)
         return s.ready;
     s.failed = true;
+    std::vector<uint8_t> probe;
+    if (!read_file(s.theme + "/theme.rcss", probe))
+        return false; /* no theme: the default presenter draws */
+    configure(s);
     Rml::SetSystemInterface(&s.system);
     Rml::SetRenderInterface(&s.canvas);
     Rml::SetFontEngineInterface(&s.fonts);
+    Rml::SetFileInterface(&s.files);
     if (!Rml::Initialise())
         return false;
-    std::string list = s.theme + "/fonts.txt";
-    FILE *f = std::fopen(list.c_str(), "r");
-    if (f) {
-        char line[1024];
-        while (std::fgets(line, sizeof line, f)) {
-            char family[128], style[32], file[800];
-            int weight;
-            if (line[0] == '#' || std::sscanf(line, "%127s %d %31s %799[^\n]", family, &weight, style, file) != 4)
-                continue;
-            std::string path = file[0] == '/' ? std::string(file) : s.theme + "/" + file;
-            s.fonts.load_file(path, family,
-                              !std::strcmp(style, "italic") ? Rml::Style::FontStyle::Italic
-                                                             : Rml::Style::FontStyle::Normal,
-                              (Rml::Style::FontWeight)weight);
+    for (const std::string &l : lines_of(s.theme + "/fonts.txt")) {
+        std::vector<std::string> w = words(l);
+        if (w.size() < 4 || w[0][0] == '#')
+            continue;
+        std::string file = rest(l, 3);
+        std::string path = file[0] == '/' ? file : s.theme + "/" + file;
+        std::vector<uint8_t> d;
+        if (!read_file(path, d)) {
+            rl_log(RL_LOG_WARN, "menu", "rmlui: no font %s", path.c_str());
+            continue;
         }
-        std::fclose(f);
-    } else {
-        rl_log(RL_LOG_WARN, "menu", "rmlui: no %s", list.c_str());
+        s.fonts.LoadFontFace(Rml::Span<const Rml::byte>(d.data(), d.size()), 0, w[0],
+                             w[2] == "italic" ? Rml::Style::FontStyle::Italic : Rml::Style::FontStyle::Normal,
+                             (Rml::Style::FontWeight)std::atoi(w[1].c_str()), false);
     }
     s.context = Rml::CreateContext("menu", Rml::Vector2i((int)m->w, (int)m->h));
     if (!s.context)
@@ -513,6 +703,7 @@ bool start(rl_menu_model *m)
     s.doc->Show();
     s.failed = false;
     s.ready = true;
+    rl_log(RL_LOG_INFO, "menu", "settings screen: RmlUi with the theme in %s", s.theme.c_str());
     return true;
 }
 
@@ -535,59 +726,121 @@ const char *kind_class(int kind)
     }
 }
 
+const rl_setting_def *p_spins(const rl_menu_model *m, const rl_menu_row *r);
+
+const Button *button_of(const rl_menu_row &r)
+{
+    for (const Button &b : S().buttons)
+        if (r.d && b.key == r.d->key)
+            return &b;
+    return nullptr;
+}
+
+std::string key_markup(const std::string &k)
+{
+    static const char *const arrows[] = { "Up", "Down", "Left", "Right" };
+    for (const char *a : arrows)
+        if (k == a)
+            return std::string("<span class=\"key arrow-key ") + a + "\"><div class=\"tri\"></div></span>";
+    return "<span class=\"key\">" + esc(k.c_str()) + "</span>";
+}
+
+/** @brief The model's index of settings page p, -1 for none. */
+int page_index(const std::string &p)
+{
+    const char *names[PAGES_MAX];
+    int np = rl_menu_pages(names, PAGES_MAX);
+    for (int i = 0; i < np; i++)
+        if (p == names[i] || p == rl_menu_page_title(names[i]))
+            return i;
+    return -1;
+}
+
 /** @brief The view as markup: the page tabs, the rows, the focused row's help, and the hints. */
 std::string markup(const rl_menu_model *m, const rl_menu_row *rows, int n, const char *title)
 {
+    State &s = S();
     std::string o;
     o += "<div id=\"top\">";
-    if (m->keyboard)
-        o += "<div class=\"key tabkey\">Shift+Tab</div>";
-    const char *names[PAGES_MAX];
-    int np = rl_menu_pages(names, PAGES_MAX);
-    for (int i = 0; i < np; i++) {
-        o += "<div class=\"tab";
-        if (i == m->page)
-            o += " current";
-        o += "\" id=\"page-" + std::to_string(i) + "\">" + esc(rl_menu_page_title(names[i])) + "</div>";
+    if (m->keyboard && !s.tab_keys.empty())
+        o += "<div class=\"key tabkey\">" + esc(s.tab_keys[0].c_str()) + "</div>";
+    std::vector<Tab> tabs = s.tabs;
+    if (tabs.empty()) {
+        const char *names[PAGES_MAX];
+        int np = rl_menu_pages(names, PAGES_MAX);
+        for (int i = 0; i < np; i++)
+            tabs.push_back({ rl_menu_page_title(names[i]), names[i] });
     }
-    if (m->keyboard)
-        o += "<div class=\"key tabkey\">Tab</div>";
-    o += "<div id=\"version\">relift</div></div>";
-    o += "<div id=\"main\"><div id=\"rows\">";
+    for (size_t i = 0; i < tabs.size(); i++) {
+        int at = page_index(tabs[i].page);
+        o += "<div class=\"tab";
+        if (at >= 0 && at == m->page)
+            o += " current";
+        o += "\" id=\"tab-" + std::to_string(i) + "\" page=\"" + std::to_string(at) + "\">" +
+             esc(tabs[i].title.c_str()) + "</div>";
+    }
+    if (m->keyboard && s.tab_keys.size() > 1)
+        o += "<div class=\"key tabkey\">" + esc(s.tab_keys[1].c_str()) + "</div>";
+    o += "<div id=\"version\">" + esc(s.version.c_str()) + "</div></div>";
+    o += "<div id=\"main\"><div id=\"scroll\"><div id=\"thumb\"></div></div><div id=\"rows\">";
     const rl_menu_row *focused = nullptr;
+    bool in_section = false;
     for (int i = 0; i < n; i++) {
         const rl_menu_row &r = rows[i];
         bool focus = !m->sidebar && !m->dialog && i == m->focus;
         if (focus)
             focused = &r;
         if (r.kind == K_LABEL) {
-            o += "<div class=\"section\"><span class=\"section-title\">" + esc(r.title) +
+            /* "after": a heading that follows another section's rows */
+            o += std::string("<div class=\"section") + (in_section ? " after" : "") +
+                 "\"><span class=\"section-title\">" + esc(r.title) +
                  "</span><div class=\"section-rule\"></div></div>";
+            in_section = true;
             continue;
         }
-        o += std::string("<div class=\"row ") + kind_class(r.kind) + (focus ? " focus" : "") +
-             (r.on ? " on" : "") + "\" id=\"row-" + std::to_string(i) + "\">";
+        const Button *b = button_of(r);
+        std::string keyclass;
+        if (r.d)
+            for (const char *k = r.d->key; *k; k++)
+                keyclass += *k == '.' ? '-' : *k;
+        o += std::string("<div class=\"row ") + (b ? "action" : kind_class(r.kind)) + (focus ? " focus" : "") +
+             (r.on ? " on" : "") + (keyclass.empty() ? "" : " key-" + keyclass) + "\" id=\"row-" +
+             std::to_string(i) + "\">";
         o += "<span class=\"title\">" + esc(r.title) + "</span>";
-        switch (r.kind) {
-        case K_BOOL:
-            o += std::string("<div class=\"switch\"><span class=\"opt off") + (r.on ? "" : " selected") +
-                 "\">Off</span><span class=\"opt on" + (r.on ? " selected" : "") + "\">On</span></div>";
-            break;
-        case K_ENUM:
-        case K_STRCHOICE:
-            o += "<div class=\"spin\"><div class=\"arrow left\"></div><span class=\"value\">" + esc(r.sub) +
+        const rl_setting_def *sp = r.d && r.d->type == RL_SETTING_ACTION ? p_spins(m, &r) : nullptr;
+        if (b) {
+            o += "<div class=\"button\">" + esc(b->label.c_str()) + "</div>";
+        } else if (sp) {
+            char v[128];
+            rl_setting_text(sp->key, RL_SOURCE_ENV, v, sizeof v);
+            o += "<div class=\"spin\"><div class=\"arrow left\"></div><span class=\"value\">" + esc(v) +
                  "</span><div class=\"arrow right\"></div></div>";
-            break;
-        case K_EXTRA:
-        case K_BUTTON:
-            o += "<div class=\"button\">" + esc(r.kind == K_BUTTON ? r.title : r.sub) + "</div>";
-            break;
-        default:
-            if (r.value[0])
-                o += "<span class=\"value\">" + esc(r.value) + "</span>";
-            else if (r.sub[0])
-                o += "<span class=\"value\">" + esc(r.sub) + "</span>";
-            break;
+        } else {
+            switch (r.kind) {
+            case K_BOOL:
+                o += std::string("<div class=\"switch\"><span class=\"opt off") + (r.on ? "" : " selected") +
+                     "\">Off</span><span class=\"opt on" + (r.on ? " selected" : "") + "\">On</span></div>";
+                break;
+            case K_ENUM:
+            case K_STRCHOICE:
+                o += "<div class=\"spin\"><div class=\"arrow left\"></div><span class=\"value\">" + esc(r.sub) +
+                     "</span><div class=\"arrow right\"></div></div>";
+                break;
+            case K_SLIDER:
+                o += "<div class=\"spin\"><div class=\"arrow left\"></div><span class=\"value\">" + esc(r.value) +
+                     "</span><div class=\"arrow right\"></div></div>";
+                break;
+            case K_EXTRA:
+            case K_BUTTON:
+                o += "<div class=\"button\">" + esc(r.kind == K_BUTTON ? r.title : r.sub) + "</div>";
+                break;
+            default:
+                if (r.value[0])
+                    o += "<span class=\"value\">" + esc(r.value) + "</span>";
+                else if (r.sub[0])
+                    o += "<span class=\"value\">" + esc(r.sub) + "</span>";
+                break;
+            }
         }
         o += "</div>";
     }
@@ -600,27 +853,13 @@ std::string markup(const rl_menu_model *m, const rl_menu_row *rows, int n, const
         o += "<div class=\"help-title\">" + esc(title) + "</div>";
     }
     o += "</div></div><div id=\"hints\">";
-    struct {
-        const char *label, *keys[2];
-    } h[] = { { "Choose", { "Up", "Down" } },
-              { "Change", { "Left", "Right" } },
-              { "Pages", { "Shift+Tab", "Tab" } },
-              { "Back", { "Esc", nullptr } } };
-    for (auto &e : h) {
-        o += std::string("<span class=\"hint\">") + e.label + "</span>";
-        for (const char *k : e.keys) {
-            if (!k)
-                continue;
-            static const char *const arrows[] = { "Up", "Down", "Left", "Right" };
-            const char *arrow = nullptr;
-            for (const char *w : arrows)
-                if (!std::strcmp(k, w))
-                    arrow = w;
-            if (arrow)
-                o += std::string("<span class=\"key arrow-key ") + arrow + "\"><div class=\"tri\"></div></span>";
-            else
-                o += std::string("<span class=\"key\">") + k + "</span>";
-        }
+    std::vector<Hint> hints = s.hints;
+    if (hints.empty())
+        hints = { { "Choose", { "Up", "Down" } }, { "Pages", { "Tab" } }, { "Back", { "Esc" } } };
+    for (const Hint &h : hints) {
+        o += "<span class=\"hint\">" + esc(h.label.c_str()) + "</span>";
+        for (const std::string &k : h.keys)
+            o += key_markup(k);
     }
     o += "</div>";
     return o;
@@ -637,13 +876,49 @@ void collect_hits(rl_menu_model *m, int n)
         Rml::Vector2f z = e->GetBox().GetSize(Rml::BoxArea::Border);
         s.hits.push_back({ p.x, p.y, p.x + z.x, p.y + z.y, kind, index });
     };
-    const char *names[PAGES_MAX];
-    int np = rl_menu_pages(names, PAGES_MAX);
-    for (int i = 0; i < np; i++)
-        add(s.doc->GetElementById("page-" + std::to_string(i)), H_PAGE, i);
-    for (int i = 0; i < n; i++)
-        add(s.doc->GetElementById("row-" + std::to_string(i)), H_ROW, i);
+    for (int i = 0;; i++) {
+        Rml::Element *t = s.doc->GetElementById("tab-" + std::to_string(i));
+        if (!t)
+            break;
+        int at = std::atoi(t->GetAttribute<Rml::String>("page", "-1").c_str());
+        if (at >= 0)
+            add(t, H_PAGE, at);
+    }
+    /* rows only where the list shows them */
+    Rml::Element *list = s.doc->GetElementById("rows");
+    float top = list ? list->GetAbsoluteOffset(Rml::BoxArea::Padding).y : 0;
+    float bottom = list ? top + list->GetClientHeight() : 1e9f;
+    for (int i = 0; i < n; i++) {
+        Rml::Element *e = s.doc->GetElementById("row-" + std::to_string(i));
+        if (!e)
+            continue;
+        size_t before = s.hits.size();
+        add(e, H_ROW, i);
+        if (s.hits.size() > before) {
+            Hit &h = s.hits.back();
+            h.y0 = std::max(h.y0, top);
+            h.y1 = std::min(h.y1, bottom);
+            if (h.y1 <= h.y0)
+                s.hits.pop_back();
+        }
+    }
     (void)m;
+}
+
+/** @brief Places the theme's scroll thumb (#thumb in #scroll) from the list's scroll. */
+void place_thumb()
+{
+    State &s = S();
+    Rml::Element *list = s.doc->GetElementById("rows"), *thumb = s.doc->GetElementById("thumb");
+    if (!list || !thumb)
+        return;
+    float view = list->GetClientHeight(), all = list->GetScrollHeight(), at = list->GetScrollTop();
+    if (all <= view + 0.5f) {
+        thumb->SetProperty("height", "0px");
+        return;
+    }
+    thumb->SetProperty("top", Rml::ToString(at / all * view) + "px");
+    thumb->SetProperty("height", Rml::ToString(view / all * view) + "px");
 }
 
 /** @brief With RELIFT_MENU_RMLUI_BOXES=1: logs each element's border box (a theme author's check). */
@@ -693,6 +968,8 @@ void p_draw_settings(rl_menu_model *m, rl_menu_row *rows, int n, const char *tit
         if (Rml::Element *e = s.doc->GetElementById("row-" + std::to_string(m->focus)))
             e->ScrollIntoView(Rml::ScrollIntoViewOptions(Rml::ScrollAlignment::Nearest));
     s.context->Update();
+    place_thumb();
+    s.context->Update();
     std::memset(m->cv.px, 0, (size_t)m->cv.w * m->cv.h * 4);
     s.context->Render();
     collect_hits(m, n);
@@ -729,13 +1006,32 @@ void p_reset(void)
     rl_menu_default_presenter.reset();
 }
 
+const rl_setting_def *p_spins(const rl_menu_model *m, const rl_menu_row *r)
+{
+    (void)m;
+    State &s = S();
+    if (s.drew_default || !r->d)
+        return nullptr;
+    for (const Spin &p : s.spinners)
+        if (p.key == r->d->key)
+            return rl_settings_def(p.shows.c_str());
+    if (s.spins && !button_of(*r) && r->kind == K_ENUM)
+        return r->d;
+    return nullptr;
+}
+
 const rl_menu_presenter k_rmlui = {
-    "rmlui", p_portrait, p_draw_pause, p_draw_settings, p_hit, p_slider_at, p_pause_hint_lines, p_reset,
+    "rmlui", p_portrait, p_draw_pause, p_draw_settings, p_hit, p_slider_at, p_pause_hint_lines, p_reset, p_spins,
 };
+
+/** @brief A program built with this presenter draws its settings screen with it when it ships a theme (menu/). */
+struct Install {
+    Install() { rl_menu_set_presenter(&k_rmlui); }
+} g_install;
 
 } // namespace
 
-/** @brief Draws the settings screen with RmlUi in the theme of folder dir from now on. */
+/** @brief Draws the settings screen with RmlUi in the theme of folder dir from now on (a tool or test). */
 extern "C" void rl_menu_use_rmlui(const char *dir)
 {
     S().theme = dir;

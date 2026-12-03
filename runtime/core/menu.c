@@ -36,6 +36,13 @@ static bool portrait(void) { return pr->portrait(&g); }
 static void wake(void);
 static void after(void);
 
+/** @brief The choice setting the presenter steps in place on row r (a spinner), or NULL. */
+static const rl_setting_def *spun(const row *r)
+{
+    const rl_setting_def *d = pr->spins ? pr->spins(&g, r) : NULL;
+    return d && d->type == RL_SETTING_ENUM && d->nchoices ? d : NULL;
+}
+
 void rl_menu_set_presenter(const rl_menu_presenter *p)
 {
     pthread_mutex_lock(&g.lock);
@@ -938,7 +945,8 @@ static void activate(const row *r, int index)
     switch (r->kind) {
     case K_ENUM:
     case K_STRCHOICE:
-        open_choice(r->d->key, false);
+        if (!spun(r))
+            open_choice(r->d->key, false);
         break;
     case K_BOOL:
         queue(r->d->key, r->on ? "false" : "true", false);
@@ -1453,7 +1461,15 @@ void rl_menu_nav(int nav)
                 move_focus(-1);
             else if (nav == RL_MENU_DOWN)
                 move_focus(1);
-            else if ((nav == RL_MENU_LEFT || nav == RL_MENU_RIGHT) && r && r->kind == K_SLIDER)
+            else if ((nav == RL_MENU_LEFT || nav == RL_MENU_RIGHT) && r && spun(r)) {
+                /* a spinner: the choice before or after, round the ends */
+                const rl_setting_def *d = spun(r);
+                char v[256];
+                rl_setting_text(d->key, RL_SOURCE_ENV, v, sizeof v);
+                int i = choice_index(d, v), nc = (int)d->nchoices;
+                i = ((i < 0 ? 0 : i) + (nav == RL_MENU_LEFT ? nc - 1 : 1)) % nc;
+                queue(d->key, d->choices[i], false);
+            } else if ((nav == RL_MENU_LEFT || nav == RL_MENU_RIGHT) && r && r->kind == K_SLIDER)
                 slider_step(r->d, nav == RL_MENU_LEFT ? -1 : 1, 0);
             else if ((nav == RL_MENU_LEFT || nav == RL_MENU_RIGHT) && r && r->kind == K_TABS) {
                 int p = g.player + (nav == RL_MENU_LEFT ? -1 : 1);
