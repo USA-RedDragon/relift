@@ -259,8 +259,8 @@ impl Emu {
             *v = u128::from_le_bytes(a);
         }
         let f = uc.reg_read(R::NZCV)?;
-        for i in 0..4 {
-            out.nzcv[i] = (f >> (31 - i)) & 1 == 1;
+        for (i, n) in out.nzcv.iter_mut().enumerate() {
+            *n = (f >> (31 - i)) & 1 == 1;
         }
         uc.mem_read(DATA, &mut out.mem)?;
         Ok(Outcome::Done(Box::new(out)))
