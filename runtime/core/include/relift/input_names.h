@@ -85,6 +85,7 @@
     X(KEY, "comma", 54) \
     X(KEY, "period", 55) \
     X(KEY, "slash", 56) \
+    X(KEY, "caps_lock", 57) \
     X(KEY, "f1", 58) \
     X(KEY, "f2", 59) \
     X(KEY, "f3", 60) \
