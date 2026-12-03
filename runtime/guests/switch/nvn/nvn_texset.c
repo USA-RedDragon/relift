@@ -20,6 +20,9 @@
 #include "nvn_vk.h"
 #include "nvn_slots.h"
 
+#include <relift/frame.h>
+
+#include <math.h>
 #include <stdlib.h>
 
 #define SAMPLERS 4096u
@@ -646,6 +649,14 @@ static VkSamplerAddressMode wrap(uint32_t m)
 /** @brief The create info of the last sampler make_sampler made, for nvn_texset_sampler_info. */
 static nvn_sampler_info made_info;
 
+/**
+ * @brief The texture LOD bias a temporal upscaler adds to samplers the game biases below 0 (rl_upscale_lod_bias,
+ * relift/scene_upscale.h), read once per guest frame, and the bias each sampler was made with.
+ */
+static float g_lod_extra;
+static uint64_t g_lod_frame;
+static float sampler_extra[SAMPLERS];
+
 /** @brief A host sampler for the NVNsamplerBuilder bytes b, read through the SDK driver's getters. */
 static int make_sampler(replay *r, const uint64_t b[16], VkSampler *out)
 {
@@ -666,6 +677,8 @@ static int make_sampler(replay *r, const uint64_t b[16], VkSampler *out)
     if (rc == RL_OK)
         rc = nvn_vk_getter(r, "nvnSamplerBuilderGetLodBias", b, 128, NULL, 0, 0, NULL, &ret);
     bias = r->fret;
+    if (bias < 0.0f)
+        bias += g_lod_extra;
     if (rc == RL_OK)
         rc = nvn_vk_getter(r, "nvnSamplerBuilderGetMaxAnisotropy", b, 128, NULL, 0, 0, NULL, &ret);
     aniso = r->fret;
@@ -747,6 +760,17 @@ static int bind_sampler(replay *r, uint32_t id)
 {
     if (id >= SAMPLERS)
         return nvn_vk_stop(r, "sampler id %u is past the layer's %u", id, SAMPLERS);
+    uint64_t frame = rl_frame_count();
+    if (frame != g_lod_frame) {
+        g_lod_frame = frame;
+        float extra = roundf(rl_upscale_lod_bias() * 64.0f) / 64.0f;
+        if (extra != g_lod_extra) {
+            rl_log(RL_LOG_INFO, "nvn", "samplers the game biases get %+.2f more texture LOD bias for the upscaler",
+                   (double)extra);
+            g_lod_extra = extra;
+            memset(sampler_gen, 0, sizeof sampler_gen);
+        }
+    }
     if (!sampler_valid_on())
         return bind_sampler_checked(r, id);
     uint64_t vg = nvn_valid_key();
@@ -763,7 +787,8 @@ static int bind_sampler_checked(replay *r, uint32_t id)
     static const uint8_t zero[128];
     bool none = !nvn_sampler_registered(id, found);
     const uint8_t *bytes = none ? zero : found;
-    if (t.samplers[id] && !memcmp(t.sampler_bytes[id], bytes, 128) && (!none || t.samplers[id] == t.fallback))
+    if (t.samplers[id] && !memcmp(t.sampler_bytes[id], bytes, 128) && (!none || t.samplers[id] == t.fallback) &&
+        sampler_extra[id] == g_lod_extra)
         return RL_OK;
     nvn_texset_touch();
     nvn_texset_touch_rare();
@@ -793,6 +818,7 @@ static int bind_sampler_checked(replay *r, uint32_t id)
     }
     t.samplers[id] = s;
     memcpy(t.sampler_bytes[id], bytes, 128);
+    sampler_extra[id] = g_lod_extra;
     if (t.sampler_info) {
         t.sampler_info[id] = made_info;
         if (none)
