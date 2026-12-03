@@ -1663,6 +1663,10 @@ bool nvn_scene_wants(const char *key)
     }
     if (!match)
         return false;
+    static bool said;
+    if (!said)
+        rl_log(RL_LOG_INFO, "nvn", "the game's upscale pass %s is dispatched", key);
+    said = true;
     sc.ntex = sc.nimg = 0;
     nvn_scene_capturing = true;
     return true;
