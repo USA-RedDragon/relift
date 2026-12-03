@@ -2361,14 +2361,14 @@ size_t rl_settings_schema_json(char *buf, size_t size)
             puts_(&k, ",\"scope\":\"device\"");
         if (d->guests && *d->guests) {
             puts_(&k, ",\"guests\":[");
-            for (const char *g = d->guests, *e; *g; g = *e ? e + 1 : e) {
-                e = strchr(g, ',');
+            for (const char *gu = d->guests, *e; *gu; gu = *e ? e + 1 : e) {
+                e = strchr(gu, ',');
                 if (!e)
-                    e = g + strlen(g);
-                if (g != d->guests)
+                    e = gu + strlen(gu);
+                if (gu != d->guests)
                     puts_(&k, ",");
                 puts_(&k, "\"");
-                put(&k, g, (size_t)(e - g));
+                put(&k, gu, (size_t)(e - gu));
                 puts_(&k, "\"");
             }
             puts_(&k, "]");
