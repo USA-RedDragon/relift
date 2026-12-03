@@ -8,8 +8,9 @@
 //! game's own fonts come from the player's dump and relift ships none: a
 //! `.zs` file is a zstd frame (made with the dictionary a `dictionary <pack>
 //! <name>` line names, a file of a SARC pack in the RomFS), and a `.bfotf` or
-//! `.bfttf` file is the console's font wrapper. A build writes the theme and
-//! the decoded fonts to `menu/` beside the program.
+//! `.bfttf` file is the console's font wrapper. A build writes the theme, its
+//! pictures (each `.png` in the folder, for the style sheet and `menu.txt`)
+//! and the decoded fonts to `menu/` beside the program.
 
 use std::path::{Path, PathBuf};
 
@@ -100,6 +101,19 @@ pub fn install(theme: &Path, import: &Path, out: &Path) -> Result<PathBuf, BoxEr
             std::fs::read(&src).map_err(|e| format!("[menu] theme: {}: {e}", src.display()))?;
         relift_cache::write_if_changed(&dir.join(name), &bytes)?;
     }
+    let mut pictures: Vec<PathBuf> = std::fs::read_dir(theme)
+        .map_err(|e| format!("[menu] theme: {}: {e}", theme.display()))?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("png")))
+        .collect();
+    pictures.sort();
+    for p in pictures {
+        let bytes = std::fs::read(&p).map_err(|e| format!("[menu] theme: {}: {e}", p.display()))?;
+        if let Some(name) = p.file_name() {
+            relift_cache::write_if_changed(&dir.join(name), &bytes)?;
+        }
+    }
     let list = theme.join("fonts.txt");
     let text = std::fs::read_to_string(&list)
         .map_err(|e| format!("[menu] theme: {}: {e}", list.display()))?;
@@ -169,7 +183,7 @@ mod tests {
     }
 
     #[test]
-    fn local_fonts_are_copied_and_listed() {
+    fn local_fonts_and_pictures_are_copied_and_listed() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../target/tmp")
             .join(format!("menu-theme-{}", std::process::id()));
@@ -180,6 +194,7 @@ mod tests {
         relift_cache::write_if_changed(&theme.join("menu.txt"), "tab Debug Debug\n".as_bytes())
             .unwrap();
         relift_cache::write_if_changed(&theme.join("a.otf"), b"OTTO").unwrap();
+        relift_cache::write_if_changed(&theme.join("logo.png"), b"\x89PNG").unwrap();
         relift_cache::write_if_changed(
             &theme.join("fonts.txt"),
             "# fonts\nSans 400 normal a.otf\n".as_bytes(),
@@ -191,6 +206,7 @@ mod tests {
             "Sans 400 normal fonts/0.otf\n"
         );
         assert_eq!(std::fs::read(dir.join("fonts/0.otf")).unwrap(), b"OTTO");
+        assert_eq!(std::fs::read(dir.join("logo.png")).unwrap(), b"\x89PNG");
         assert_eq!(
             std::fs::read_to_string(dir.join("menu.txt")).unwrap(),
             "tab Debug Debug\n"
