@@ -642,7 +642,9 @@ pub fn runtime_ui(key: &str) -> SettingUi {
         ),
         "gpu.profile" | "gpu.profile_memory" | "present.flash" | "debug.gdb" | "debug.trace_fn"
         | "debug.gdb_wait" | "debug.snapshot" | "debug.check_marks" | "debug.hang_after"
-        | "debug.input_record" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
+        | "debug.input_record" | "debug.menu_shots" => {
+            ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[])
+        }
         "user.name" => ui(
             Audience::Player,
             "Console",
@@ -1075,6 +1077,13 @@ pub fn runtime_settings() -> Vec<Setting> {
             "debug.input_record",
             "Record input (debugging)",
             "Debugging: <file> records what every input control read each guest frame, from the first frame on, as an input script (<frame>+<frames>:<port>.<control>=<value> steps, programs' notes as #<frame> lines), so RELIFT_INPUT_SCRIPT=@<file> plays it back. Empty: off",
+            Value::String(String::new()),
+            SettingKind::String,
+        ),
+        s(
+            "debug.menu_shots",
+            "Menu pictures (debugging)",
+            "Debugging: <folder> where an input script's menu.shot step writes relift's menu as menu-<frame>.png. Empty: none",
             Value::String(String::new()),
             SettingKind::String,
         ),
@@ -2710,8 +2719,8 @@ default = "gamepad:south,key:z"
         let listed: Vec<String> = runtime_settings().into_iter().map(|s| s.key).collect();
         assert_eq!(declared, listed);
         assert!(runtime_settings().iter().all(|s| key_ok(&s.key)));
-        assert_eq!(switch_section(Vec::new()).runtime.len(), 65);
-        assert_eq!(section(Vec::new()).runtime.len(), 64);
+        assert_eq!(switch_section(Vec::new()).runtime.len(), 66);
+        assert_eq!(section(Vec::new()).runtime.len(), 65);
     }
 
     #[test]
