@@ -15,6 +15,7 @@
 #include "taa.h"
 #include "dlss.h"
 #include "scenein.h"
+#include "framegen.h"
 #include "hostlib.h"
 #include "post_data.h"
 #include "vkmin.h"
@@ -584,8 +585,13 @@ bool rl_upscaler_record(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs *i
         !rect_inside(&in->out_rect, &in->out) || u->used == SETS)
         return false;
     bool motion = in->camera_motion && in->depth.handle && !in->motion.handle && rl_upscale_temporal(u->choice);
-    if (!motion && !rl_scenein_decodes(in))
-        return record_choice(u, cmd, in);
+    if (!motion && !rl_scenein_decodes(in)) {
+        if (!record_choice(u, cmd, in))
+            return false;
+        if (u->kind == RL_UPSCALE_IMAGES && rl_upscale_temporal(u->choice))
+            rl_fg_capture(&u->dev, cmd, in);
+        return true;
+    }
     if (u->kind != RL_UPSCALE_IMAGES)
         return false;
     if (!u->scene && !(u->scene = rl_scenein_new(&u->dev)))
@@ -595,7 +601,15 @@ bool rl_upscaler_record(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs *i
     ask.camera_motion = motion;
     if (!rl_scenein_before(u->scene, cmd, &ask, &staged))
         return false;
-    return record_choice(u, cmd, &staged) && rl_scenein_after(u->scene, cmd, in);
+    if (!record_choice(u, cmd, &staged) || !rl_scenein_after(u->scene, cmd, in))
+        return false;
+    if (rl_upscale_temporal(u->choice)) {
+        /* The field maps onto the game's output (in's), not the decode pass's own picture. */
+        staged.out = in->out;
+        staged.out_rect = in->out_rect;
+        rl_fg_capture(&u->dev, cmd, &staged);
+    }
+    return true;
 }
 
 static bool record_choice(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs *in)
@@ -699,6 +713,7 @@ void rl_upscaler_retire(rl_upscaler *u)
     rl_taa_retire(u->taa);
     rl_dlss_retire(u->dlss);
     rl_scenein_retire(u->scene);
+    rl_fg_capture_retire();
 }
 
 void rl_upscaler_free(rl_upscaler *u)

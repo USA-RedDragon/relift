@@ -1,0 +1,60 @@
+#version 450
+/**
+ * @file fg_field.comp
+ * @brief Frame generation's motion field (framegen.c), written for relift: at the game's upscaler call, each render
+ * pixel's motion (the game's motion vectors, or the camera's from depth) in the output rectangle's UV with the jitter
+ * taken out, so that uv + field.xy is where the pixel was the frame before, and its nearness (1 near, 0 far).
+ */
+#extension GL_EXT_samplerless_texture_functions : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform texture2D motion_img;
+layout(binding = 1) uniform texture2D depth_img;
+layout(binding = 2, rgba16f) uniform writeonly image2D field;
+
+/**
+ * @brief The render rectangle's origin in depth and render-size motion, and its size; the motion image's scale to
+ * its own pixels; the jitter to take out, in render pixels; the motion image's rectangle when it is at display size;
+ * flags: bit 0 motion at display size, bit 1 depth inverted (1 near), bit 2 depth given, bit 3 motion given.
+ */
+layout(binding = 3, std140) uniform Params {
+    ivec2 origin;
+    ivec2 size;
+    vec2 scale;
+    vec2 unjitter;
+    ivec2 morigin;
+    ivec2 msize;
+    int flags;
+} pc;
+
+const int DISPLAY_SIZE = 1;
+const int INVERTED = 2;
+const int HAS_DEPTH = 4;
+const int HAS_MOTION = 8;
+
+void main()
+{
+    ivec2 g = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(g, pc.size)))
+        return;
+    vec2 mv = vec2(0.0);
+    if ((pc.flags & HAS_MOTION) != 0) {
+        if ((pc.flags & DISPLAY_SIZE) != 0) {
+            vec2 k = vec2(pc.msize) / vec2(pc.size);
+            ivec2 m = pc.morigin + ivec2((vec2(g) + 0.5) * k);
+            mv = texelFetch(motion_img, m, 0).xy * pc.scale / k;
+        } else {
+            mv = texelFetch(motion_img, pc.origin + g, 0).xy * pc.scale;
+        }
+        mv -= pc.unjitter;
+        if (any(isnan(mv)) || any(greaterThan(abs(mv), vec2(16384.0))))
+            mv = vec2(0.0);
+    }
+    float nearness = 0.5;
+    if ((pc.flags & HAS_DEPTH) != 0) {
+        float d = clamp(texelFetch(depth_img, pc.origin + g, 0).r, 0.0, 1.0);
+        nearness = (pc.flags & INVERTED) != 0 ? d : 1.0 - d;
+    }
+    imageStore(field, g, vec4(mv / vec2(pc.size), nearness, 1.0));
+}
