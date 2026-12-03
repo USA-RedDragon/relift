@@ -23,6 +23,33 @@ TEST(sha256_matches_the_fips_vectors)
     const char *two = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
     rl_data_sha256(two, strlen(two), h);
     CHECK(!strcmp(h, "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"));
+    char *million = malloc(1000000);
+    CHECK(million != NULL);
+    if (million) {
+        memset(million, 'a', 1000000);
+        rl_data_sha256(million, 1000000, h);
+        CHECK(!strcmp(h, "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"));
+        free(million);
+    }
+}
+
+TEST(sha256_of_a_file_read_in_pieces_matches_the_whole)
+{
+    char path[256], h[65], g[65];
+    snprintf(path, sizeof path, "%s/relift-sha-%d", getenv("TMPDIR") ? getenv("TMPDIR") : ".", (int)getpid());
+    static uint8_t data[200003];
+    for (size_t i = 0; i < sizeof data; i++)
+        data[i] = (uint8_t)(i * 2654435761u >> 13);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    if (!f)
+        return;
+    fwrite(data, 1, sizeof data, f);
+    fclose(f);
+    CHECK_EQ(rl_data_sha256_file(path, h), 0);
+    rl_data_sha256(data, sizeof data, g);
+    CHECK(!strcmp(h, g));
+    remove(path);
 }
 
 static void put(const char *path, const char *text)
