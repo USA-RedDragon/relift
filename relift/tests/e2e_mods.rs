@@ -287,6 +287,52 @@ fn bundled_hooks_bind_registers_and_are_switched_at_start() {
     );
 }
 
+/// Eight hook mods on one instruction, each declared after all the ones before:
+/// the hooks chain in that order (each step `len = (len * 2 + k) % 17`,
+/// which differs by order) and each runs only while its mod is on.
+#[test]
+fn eight_bundled_mods_hook_one_function_in_declared_order() {
+    let Some(p) = Project::new("mods-e2e-eight") else {
+        return;
+    };
+    for k in 0..8 {
+        let c = format!(
+            "#include <relift/mod.h>\n\nRL_HOOK(main, 0x34, RL_REG(x1, uint64_t, len)) {{\n    len = (len * 2 + {k}) % 17;\n}}\n"
+        );
+        put(&p.dir.join(format!("mods/m{k}.c")), c.as_bytes());
+        let after = if k == 0 {
+            String::new()
+        } else {
+            let names: Vec<String> = (0..k).map(|j| format!("\"m{j}\"")).collect();
+            format!("after = [{}]\n", names.join(", "))
+        };
+        p.add_game_toml(&format!(
+            "\n[[mods.bundled]]\nname = \"m{k}\"\nsource = \"mods/m{k}.c\"\n{after}"
+        ));
+    }
+    ok(&p.build(&[]));
+    let want = |on: &[usize]| {
+        let n = on.iter().fold(17u64, |n, &k| (n * 2 + k as u64) % 17);
+        "hello from relift"[..n as usize].to_string() + "\n"
+    };
+    let run = |on: &[usize]| {
+        let mut args = Vec::new();
+        for k in on {
+            args.push("--relift-set".to_string());
+            args.push(format!("mod.m{k}=true"));
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        p.run(&args)
+    };
+    let all: Vec<usize> = (0..8).collect();
+    assert_eq!(run(&[]), "hello from relift\n".repeat(3));
+    assert_eq!(run(&all), want(&all).repeat(3));
+    assert_ne!(want(&all), want(&[7, 6, 5, 4, 3, 2, 1, 0]));
+    let some = [1, 4, 6];
+    assert_eq!(run(&some), want(&some).repeat(3));
+    assert_ne!(run(&all), run(&some));
+}
+
 /// The general register bindings of float type: `real` binds w1 as a
 /// float, `real64` x1 as a double; each holds the register's bits, so
 /// x1 = 17 is a denormal, not 17.0, and the bits written back are what the

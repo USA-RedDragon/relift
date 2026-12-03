@@ -19,10 +19,12 @@
 //!
 //! A function holding a hook of a mod's source counts as patched by it.
 //! Every function a bundled mod patches is lifted once per combination of
-//! the mods that patch it, and calls to it go through a slot the runtime
-//! points at the variant for the mods that are on (`relift/mods.h`). Two
-//! mods may patch one function only when they are declared exclusive or
-//! ordered. Each mod is a bool setting `mod.<name>`.
+//! the mods whose code patches land in it, and calls to it go through a slot
+//! the runtime points at the variant for the mods that are on
+//! (`relift/mods.h`). Hooks add no variants: any number of mods may hook one
+//! function, and their hooks run in the mods' declared order, each only while
+//! its mod is on. Two mods may touch one function only when they are declared
+//! exclusive or ordered. Each mod is a bool setting `mod.<name>`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -32,7 +34,9 @@ use std::path::Path;
 use super::{ExefsPatch, hash_files, hooks, user};
 use crate::import::BoxError;
 
-/// The most mods that may patch one function (the variants double with each).
+/// The most mods whose code patches may land in one function (the variants
+/// double with each). Mods that only hook a function are not counted: their
+/// hooks are chained in the one emitted function, gated by each mod's switch.
 pub const MAX_PER_FUNCTION: usize = 4;
 
 /// One bundled mod.
@@ -435,8 +439,12 @@ pub fn combine(image: &[u8], mods: &[Option<ModImage>], on: &[usize]) -> Vec<u8>
 pub struct Swap {
     /// The guest entry.
     pub entry: u64,
-    /// The mods that patch it, in declared order.
+    /// The mods whose code patches land in it, in declared order: one bit
+    /// of the variant mask each.
     pub mods: Vec<usize>,
+    /// The mods that only hook it, in declared order: their hooks are in
+    /// every variant, gated by the mod's switch.
+    pub hooked: Vec<usize>,
 }
 
 impl Swap {
@@ -461,30 +469,44 @@ impl Swap {
     }
 }
 
-/// The functions bundled mods patch, from each function's entry to the
-/// mods (in declared order) whose writes touch it.
+/// The functions bundled mods patch or hook, from each function's entry to
+/// the mods (in declared order) whose writes touch it (`patched`) and the
+/// further mods that only hook it (`hooked`).
 ///
 /// # Errors
 ///
-/// Two mods patch one function and are neither exclusive nor ordered, or
-/// more than [`MAX_PER_FUNCTION`] mods patch one function.
+/// Two mods touch one function and are neither exclusive nor ordered, or
+/// more than [`MAX_PER_FUNCTION`] mods patch the code of one function.
 pub fn swaps(
     list: &[Bundled],
-    touched: &BTreeMap<u64, Vec<usize>>,
+    patched: &BTreeMap<u64, Vec<usize>>,
+    hooked: &BTreeMap<u64, Vec<usize>>,
     label: &dyn Fn(u64) -> String,
 ) -> Result<Vec<Swap>, BoxError> {
+    let mut entries: BTreeSet<u64> = patched.keys().copied().collect();
+    entries.extend(hooked.keys().copied());
     let mut out = Vec::new();
-    for (&e, mods) in touched {
-        if mods.len() > MAX_PER_FUNCTION {
+    for e in entries {
+        let patchers = patched.get(&e).cloned().unwrap_or_default();
+        let hookers: Vec<usize> = hooked
+            .get(&e)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|k| !patchers.contains(k))
+            .collect();
+        if patchers.len() > MAX_PER_FUNCTION {
             return Err(format!(
-                "{} is patched by {} bundled mods; at most {MAX_PER_FUNCTION} may patch one function",
+                "{} is patched by {} bundled mods; at most {MAX_PER_FUNCTION} may patch the code of one function",
                 label(e),
-                mods.len()
+                patchers.len()
             )
             .into());
         }
-        for (x, &i) in mods.iter().enumerate() {
-            for &j in &mods[x + 1..] {
+        let mut all: Vec<usize> = patchers.iter().chain(&hookers).copied().collect();
+        all.sort_unstable();
+        for (x, &i) in all.iter().enumerate() {
+            for &j in &all[x + 1..] {
                 if !exclusive(list, i, j) && !ordered(list, i, j) {
                     return Err(format!(
                         "the bundled mods {} and {} both patch {}; declare them exclusive or give one an after = [...] on the other",
@@ -498,7 +520,8 @@ pub fn swaps(
         }
         out.push(Swap {
             entry: e,
-            mods: mods.clone(),
+            mods: patchers,
+            hooked: hookers,
         });
     }
     Ok(out)
@@ -550,7 +573,7 @@ pub fn mods_c(
         );
         let _ = writeln!(
             t,
-            "static const uint16_t fn_mods{k}[] = {{ {} }};\nstatic const rl_fn variants{k}[] = {{ {} }};",
+            "static const uint16_t fn_mods{k}[] = {{ {} 0u }};\nstatic const rl_fn variants{k}[] = {{ {} }};",
             s.mods.iter().map(|m| format!("{m}u,")).collect::<String>(),
             s.variants
                 .iter()
@@ -635,16 +658,55 @@ mod tests {
     #[test]
     fn mods_on_one_function_need_exclusive_or_after() {
         let label = |e: u64| format!("f{e:x}");
+        let none = BTreeMap::new();
         let t = BTreeMap::from([(0x10, vec![0, 1])]);
         let list = [b("a", &[], &[]), b("b", &[], &[])];
-        let e = swaps(&list, &t, &label).expect_err("refused").to_string();
+        let e = swaps(&list, &t, &none, &label)
+            .expect_err("refused")
+            .to_string();
         assert!(e.contains("a and b both patch f10"), "{e}");
         let list = [b("a", &[], &[]), b("b", &[], &["a"])];
-        assert_eq!(swaps(&list, &t, &label).expect("ordered").len(), 1);
+        assert_eq!(swaps(&list, &t, &none, &label).expect("ordered").len(), 1);
         let list = [b("a", &["b"], &[]), b("b", &[], &[])];
-        let s = swaps(&list, &t, &label).expect("exclusive");
+        let s = swaps(&list, &t, &none, &label).expect("exclusive");
         assert_eq!(s[0].on(&list, 3), None);
         assert_eq!(s[0].on(&list, 2), Some(vec![1]));
+    }
+
+    #[test]
+    fn eight_mods_may_hook_one_function_in_declared_order() {
+        let label = |e: u64| format!("f{e:x}");
+        let names = ["m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7"];
+        let list: Vec<Bundled> = names
+            .iter()
+            .enumerate()
+            .map(|(k, n)| {
+                let after: Vec<&str> = names[..k].to_vec();
+                b(n, &[], &after)
+            })
+            .collect();
+        let hooked = BTreeMap::from([(0x10, vec![0, 1, 2, 3, 4, 5, 6, 7])]);
+        let s = swaps(&list, &BTreeMap::new(), &hooked, &label).expect("eight hooks");
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].hooked, [0, 1, 2, 3, 4, 5, 6, 7]);
+        assert!(s[0].mods.is_empty());
+        let unordered: Vec<Bundled> = names.iter().map(|n| b(n, &[], &[])).collect();
+        let e = swaps(&unordered, &BTreeMap::new(), &hooked, &label)
+            .expect_err("unordered")
+            .to_string();
+        assert!(e.contains("m0 and m1 both patch f10"), "{e}");
+        let patched = BTreeMap::from([(0x10, vec![0, 1, 2, 3, 4])]);
+        let e = swaps(&list, &patched, &BTreeMap::new(), &label)
+            .expect_err("too many patches")
+            .to_string();
+        assert!(e.contains("may patch the code of one function"), "{e}");
+        let mixed = BTreeMap::from([(0x10, vec![0, 1, 2, 3, 4, 5])]);
+        let s = swaps(&list, &BTreeMap::from([(0x10, vec![1, 3])]), &mixed, &label)
+            .expect("patchers and hookers");
+        assert_eq!(
+            (s[0].mods.clone(), s[0].hooked.clone()),
+            (vec![1, 3], vec![0, 2, 4, 5])
+        );
     }
 
     #[test]

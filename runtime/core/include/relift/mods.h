@@ -5,7 +5,7 @@
  * (rl_mods_frame).
  *
  * relift lifts every function a bundled mod patches once per combination of
- * the mods that patch it (the original is combination 0), and routes every
+ * the mods whose code patches land in it (the original is combination 0), and routes every
  * call and dispatch entry of such a function through one slot. Each mod is a
  * bool game setting (relift/settings.h) the build declares. At start, after
  * the settings are read, the guest layer calls rl_mods_choose, which reads
@@ -13,6 +13,9 @@
  * two exclusive mods on together, and points every slot at the variant for
  * the mods that are on; then rl_mods_each_data gives it the bytes the mods
  * that are on write into guest memory, in mod order.
+ *
+ * A hook adds no variant: any number of mods may hook one function, each hook is in the function's one lifted copy
+ * (in the mods' declared order) and returns at once while its mod is off (rl_mod_on).
  */
 #ifndef RELIFT_MODS_H
 #define RELIFT_MODS_H
