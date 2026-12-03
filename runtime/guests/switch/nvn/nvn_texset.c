@@ -1565,46 +1565,9 @@ int nvn_texset_bind(replay *r, uint32_t handle, uint32_t *kind, uint32_t *dim, u
     return rc;
 }
 
-/**
- * @brief RELIFT_NVN_TEXBIND_MEMO (on unless 0; RELIFT_NVN_AB=TEXBIND_MEMO:30 flips it at presents): nvn_texset_bind_set
- * remembers what a program's handle set of one bank bound last.
- */
-static bool texbind_memo_on(void)
-{
-    static int on = -1;
-    static int8_t is_ab = -1;
-    return nvn_flag_on("RELIFT_NVN_TEXBIND_MEMO", &on, &is_ab);
-}
-
-#define BIND_SET_SLOTS 128u
 #define BIND_SET_MAX 32u
-typedef struct bind_set {
-    const void *owner;
-    uint32_t bank, n;
-    uint64_t gen;
-    uint32_t handle[BIND_SET_MAX], kind[BIND_SET_MAX], dim[BIND_SET_MAX], slot[BIND_SET_MAX];
-    vimg *img[BIND_SET_MAX];
-} bind_set;
 
 uint64_t nvn_texset_bind_set_hits, nvn_texset_bind_set_calls;
-
-/**
- * @brief RELIFT_NVN_TEXBIND_FINE=1 (RELIFT_NVN_AB=TEXBIND_FINE:<n> for the in-run A/B): nvn_texset_bind_set keeps its
- * sets by owner, bank and handles, each valid while what its own handles read stands (fine_set), instead of while
- * nothing anywhere in the texture set changed.
- */
-static int fine_forced = -1;
-
-void nvn_texset_fine_force(int on) { fine_forced = on; }
-
-static bool texbind_fine_on(void)
-{
-    static int on = -1;
-    static int8_t is_ab = -1;
-    if (fine_forced >= 0)
-        return fine_forced;
-    return nvn_flag("RELIFT_NVN_TEXBIND_FINE", &on, &is_ab);
-}
 
 /**
  * @brief A handle set nvn_texset_bind_set bound, and what its binds read: the rare key (nvn_texset_rare_key), the
@@ -1621,7 +1584,7 @@ typedef struct fine_set {
     vimg *img[BIND_SET_MAX];
 } fine_set;
 
-/** @brief The fine memo's calls and why each that was not a hit missed: no set kept for the handles, the rare key or
+/** @brief The handle set memo's calls and why each that was not a hit missed: no set kept for the handles, the rare key or
  * the texture object generation moved, a handle's registration changed, a slot was written. */
 static struct {
     uint64_t calls, hits, empty, rare, reg, slot, kept;
@@ -1633,7 +1596,7 @@ void nvn_texset_bind_set_report(double frames)
         return;
     if (fine_n.calls)
         rl_log(RL_LOG_INFO, "nvn",
-               "texture handle sets per present (fine memo): %.1f bound, %.1f taken from the memo; misses: %.1f none kept, "
+               "texture handle sets per present: %.1f bound, %.1f taken from the memo; misses: %.1f none kept, "
                "%.1f rare key, %.1f registration, %.1f slot written; %.1f kept",
                fine_n.calls / frames, fine_n.hits / frames, fine_n.empty / frames, fine_n.rare / frames,
                fine_n.reg / frames, fine_n.slot / frames, fine_n.kept / frames);
@@ -1734,86 +1697,26 @@ static int bind_set_fine(replay *r, const void *owner, uint32_t bank, uint32_t n
 
 /**
  * @brief nvn_texset_bind for each of n handles (as a program of owner reads them from bank), in order, giving each its
- * kind, dim and slot. When the same owner and bank bound exactly these handles last, and nvn_texset_gen has not moved
- * since (it moves with every registration, object made or freed, host image freed and slot or sampler written), each
- * handle still names the same image in the same slot, so a hit does only what a bind owes per draw: the image's alias
- * sync (what the GPU drew over its bytes since), the read mark, the refresh from guest storage, the slot's use by this
- * batch and the image's barrier use. A ring slot is also checked to still be its id's (a pinned-generation ring write
- * does not move the generation). Sets with an unregistered handle, a handle past the pinned ids or more than
- * BIND_SET_MAX handles are bound the long way.
+ * kind, dim and slot. A set bound before by the same owner and bank with exactly these handles, whose ids'
+ * registrations, slots and the rare key (nvn_texset_rare_key) have not changed since, still names the same image in
+ * the same slot for each handle (fine_set), so a hit does only what a bind owes per draw: the image's alias sync (what
+ * the GPU drew over its bytes since), the read mark, the refresh from guest storage, the slot's use by this batch and
+ * the image's barrier use. Sets with an unregistered handle or more than BIND_SET_MAX handles, and binds while the
+ * registered sync runs, a late registration is pending or a trace or differential capture is on, are bound the long
+ * way.
  */
 int nvn_texset_bind_set(replay *r, const void *owner, uint32_t bank, uint32_t n, const uint32_t *handles, uint32_t *kind,
                         uint32_t *dim, uint32_t *slot)
 {
-    static _Thread_local bind_set *memo;
-    bool can = texbind_memo_on() && !t.syncing && n && n <= BIND_SET_MAX && sd.nlate == 0 && !nvn_diff_on() &&
-               !nvn_trace_active &&
-               (memo || (memo = calloc(BIND_SET_SLOTS, sizeof *memo)));
-    if (can && texbind_fine_on()) {
+    if (!t.syncing && n && n <= BIND_SET_MAX && sd.nlate == 0 && !nvn_diff_on() && !nvn_trace_active) {
         int rc = bind_set_fine(r, owner, bank, n, handles, kind, dim, slot);
         if (rc != -1)
             return rc;
-        can = false;
     }
-    bind_set *b = NULL;
-    uint64_t gen = 0;
-    if (can) {
-        nvn_texset_bind_set_calls++;
-        b = &memo[(((uintptr_t)owner >> 4) * 0x9E3779B97F4A7C15ull + bank * 0xC2B2AE3D27D4EB4Full) >> 57];
-        gen = __atomic_load_n(&nvn_texset_gen, __ATOMIC_RELAXED);
-        if (b->owner == owner && b->bank == bank && b->n == n && b->gen == gen &&
-            !memcmp(b->handle, handles, 4u * n)) {
-            bool ok = true;
-            for (uint32_t i = 0; i < n && ok; i++) {
-                uint32_t sl = b->slot[i], id = handles[i] & 0xfffffu;
-                ok = t.tex_img[sl] == b->img[i] && (sl < t.ring_lo || sl >= t.ring_lo + t.ring_n ||
-                                                    (t.ring_owner[sl] == id + 1 && t.dyn_of[id] == sl + 1));
-            }
-            if (ok) {
-                for (uint32_t i = 0; i < n; i++) {
-                    vimg *v = b->img[i];
-                    uint32_t sl = b->slot[i];
-                    if (!nvn_vk_image_sync(r, v))
-                        return RL_PENDING;
-                    nvn_vk_reading(v);
-                    if (!nvn_vk_refresh(r, v))
-                        return nvn_vk_stop(r, "cannot refill a texture from its storage");
-                    slot_busy(sl);
-                    nvn_vk_dispatch_image(v, t.tex_level[sl], false, t.tex_layer[sl], t.tex_layers[sl], false);
-                    kind[i] = b->kind[i];
-                    dim[i] = b->dim[i];
-                    slot[i] = sl;
-                }
-                if (__atomic_load_n(&nvn_texset_gen, __ATOMIC_RELAXED) != gen)
-                    b->owner = NULL;
-                nvn_texset_bind_set_hits++;
-                return RL_OK;
-            }
-        }
-        b->owner = NULL;
-    }
-    bool keep = can;
     for (uint32_t i = 0; i < n; i++) {
         int rc = nvn_texset_bind(r, handles[i], &kind[i], &dim[i], &slot[i]);
         if (rc != RL_OK)
             return rc;
-        if (can) {
-            uint32_t sl = slot[i];
-            if (sl >= t.ntex || !t.tex_img[sl])
-                keep = false;
-            else
-                b->img[i] = t.tex_img[sl];
-        }
-    }
-    if (keep && __atomic_load_n(&nvn_texset_gen, __ATOMIC_RELAXED) == gen) {
-        b->owner = owner;
-        b->bank = bank;
-        b->n = n;
-        b->gen = gen;
-        memcpy(b->handle, handles, 4u * n);
-        memcpy(b->kind, kind, 4u * n);
-        memcpy(b->dim, dim, 4u * n);
-        memcpy(b->slot, slot, 4u * n);
     }
     return RL_OK;
 }
