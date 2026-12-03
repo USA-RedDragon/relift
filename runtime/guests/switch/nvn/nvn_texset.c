@@ -1581,10 +1581,11 @@ uint64_t nvn_texset_bind_set_hits, nvn_texset_bind_set_calls;
  * @brief nvn_texset_bind for each of n handles (as a program of owner reads them from bank), in order, giving each its
  * kind, dim and slot. When the same owner and bank bound exactly these handles last, and nvn_texset_gen has not moved
  * since (it moves with every registration, object made or freed, host image freed and slot or sampler written), each
- * handle still names the same image in the same slot, so a hit does only what a bind owes per draw: the read mark, the
- * refresh from guest storage, the slot's use by this batch and the image's barrier use. A ring slot is also checked to
- * still be its id's (a pinned-generation ring write does not move the generation). Sets with an unregistered handle,
- * a handle past the pinned ids or more than BIND_SET_MAX handles are bound the long way.
+ * handle still names the same image in the same slot, so a hit does only what a bind owes per draw: the image's alias
+ * sync (what the GPU drew over its bytes since), the read mark, the refresh from guest storage, the slot's use by this
+ * batch and the image's barrier use. A ring slot is also checked to still be its id's (a pinned-generation ring write
+ * does not move the generation). Sets with an unregistered handle, a handle past the pinned ids or more than
+ * BIND_SET_MAX handles are bound the long way.
  */
 int nvn_texset_bind_set(replay *r, const void *owner, uint32_t bank, uint32_t n, const uint32_t *handles, uint32_t *kind,
                         uint32_t *dim, uint32_t *slot)
@@ -1611,6 +1612,8 @@ int nvn_texset_bind_set(replay *r, const void *owner, uint32_t bank, uint32_t n,
                 for (uint32_t i = 0; i < n; i++) {
                     vimg *v = b->img[i];
                     uint32_t sl = b->slot[i];
+                    if (!nvn_vk_image_sync(r, v))
+                        return RL_PENDING;
                     nvn_vk_reading(v);
                     if (!nvn_vk_refresh(r, v))
                         return nvn_vk_stop(r, "cannot refill a texture from its storage");
@@ -2202,8 +2205,8 @@ void nvn_valid_touch(void)
  * @brief RELIFT_NVN_WORDS_MEMO=1: what a handle source bound last, by its caller's key. Valid while the words read are
  * the same and nvn_texset_gen is: that counter moves with every texture or sampler registration, every object made or
  * freed (textures, samplers, pools), every host image freed, and every texture set slot or sampler written, which is
- * everything the binds read besides the words. A hit redoes only what each draw owes per texture: the read mark,
- * the refresh from guest storage, the slot's use by this batch, and the image's barrier use.
+ * everything the binds read besides the words. A hit redoes only what each draw owes per texture: the alias sync, the
+ * read mark, the refresh from guest storage, the slot's use by this batch, and the image's barrier use.
  */
 #define WORDS_MEMO_SLOTS 256u
 #define WORDS_MEMO_WORDS 64u
@@ -2247,6 +2250,8 @@ int nvn_texset_bind_words_keyed(replay *r, uint64_t key, const uint8_t *bytes, u
         for (uint32_t i = 0; i < wm->nbound; i++) {
             vimg *v = wm->bound[i].v;
             uint32_t sl = wm->bound[i].sl;
+            if (!nvn_vk_image_sync(r, v))
+                return RL_PENDING;
             nvn_vk_reading(v);
             if (!nvn_vk_refresh(r, v))
                 return nvn_vk_stop(r, "cannot refill a texture from its storage");
