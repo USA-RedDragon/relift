@@ -7,6 +7,8 @@
 
 #include <relift/settings.h>
 
+#include <pthread.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -164,4 +166,58 @@ TEST(gpumem_a_pool_bound_twice_in_one_command_reads_once_and_sums_its_bytes)
     CHECK(has(&l, "pool Y (host): GPU reads 1.0 (12.0 KiB bound), GPU writes 0.0 (0 B bound)"));
     /* The interval's own line merges the two slots too, capped by the pool's size. */
     CHECK(has(&l, "pool Y (host, 1.0 MiB): 12.0 KiB bound, load"));
+}
+
+static void count_in_handler(int sig)
+{
+    (void)sig;
+    rl_gpumem_count(RL_GPUMEM_UPLOAD_BYTES, 4096);
+}
+
+static void raise_in_sink(void *ctx, const char *line)
+{
+    (void)line;
+    int *lines_seen = ctx;
+    if (++*lines_seen == 2)
+        raise(SIGUSR1);
+}
+
+TEST(gpumem_a_count_from_a_signal_handler_does_not_wait_for_the_report_lock)
+{
+    start();
+    CHECK(rl_gpumem_on());
+    struct sigaction sa = { .sa_handler = count_in_handler }, old;
+    sigemptyset(&sa.sa_mask);
+    CHECK_EQ(sigaction(SIGUSR1, &sa, &old), 0);
+    rl_gpumem_count(RL_GPUMEM_UPLOAD_BYTES, 4096);
+    int lines_seen = 0;
+    rl_gpumem_report(1, raise_in_sink, &lines_seen);
+    CHECK(lines_seen >= 2);
+    lines l = { .n = 0 };
+    rl_gpumem_report(1, take, &l);
+    CHECK(has(&l, "uploads 4.0 KiB,"));
+    sigaction(SIGUSR1, &old, NULL);
+}
+
+enum { COUNTERS = 4, ADDS = 20000 };
+
+static void *adder(void *arg)
+{
+    (void)arg;
+    for (int i = 0; i < ADDS; i++)
+        rl_gpumem_count(RL_GPUMEM_FALLBACK_UNMARKED, 1);
+    return NULL;
+}
+
+TEST(gpumem_counts_from_many_threads_add_up_exactly)
+{
+    start();
+    pthread_t th[COUNTERS];
+    for (int i = 0; i < COUNTERS; i++)
+        CHECK_EQ(pthread_create(&th[i], NULL, adder, NULL), 0);
+    for (int i = 0; i < COUNTERS; i++)
+        pthread_join(th[i], NULL);
+    lines l = { .n = 0 };
+    rl_gpumem_report(1, take, &l);
+    CHECK(has(&l, "unmarked store 80000.00,"));
 }

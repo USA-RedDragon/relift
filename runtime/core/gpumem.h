@@ -82,7 +82,10 @@ void rl_gpumem_bind_anywhere(uint32_t use);
 uint32_t rl_gpumem_mark(const char *label);
 /** @brief The interval of record rec (from rl_gpumem_mark) took ns of GPU time; frees the record. rec 0 is ignored. */
 void rl_gpumem_time(const char *label, uint32_t rec, double ns);
-/** @brief Adds n (bytes or events) to a counter. */
+/**
+ * @brief Adds n (bytes or events) to a counter. Lock-free and async-signal-safe, so a fault hook may call it, once
+ * rl_gpumem_on has answered on some thread (until then the call reads the settings, which a signal handler must not).
+ */
 void rl_gpumem_count(rl_gpumem_count_kind kind, uint64_t n);
 /** @brief The CPU wrote pages of 4096 bytes of the pool with key (named and placed as rl_gpumem_bind does) since the last call. */
 void rl_gpumem_cpu_pages(uint64_t key, const char *name, rl_gpumem_where where, uint64_t size, uint64_t pages);
