@@ -33,6 +33,8 @@
  * logs one warning and draws without the effect, except a swizzle that is not
  * the identity, which stops.
  */
+#include <relift/frame.h>
+
 #include "nvn_capture.h"
 #include "nvn_module.h"
 #include "nvn_pipe.h"
@@ -4680,6 +4682,9 @@ static void note_last(const char *kind, module *const *mods, uint32_t n)
     for (uint32_t s = 0; s < n && at > 0 && (size_t)at < sizeof d.last; s++)
         if (mods[s])
             at += snprintf(d.last + at, sizeof d.last - (size_t)at, " %.8s", mods[s]->key);
+    for (uint32_t s = 0; s < n; s++)
+        if (mods[s])
+            rl_frame_program_ran(mods[s]->key);
 }
 
 bool nvn_compute_shared_words(const uint8_t *mem, uint64_t ctl, uint32_t limit, uint32_t *words)

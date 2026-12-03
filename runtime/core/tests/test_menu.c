@@ -965,3 +965,23 @@ TEST(menu_opens_with_the_keys_and_button_the_settings_name)
     CHECK(!rl_menu_opens_with(RL_MENU_PAD_HOME, false) && !rl_menu_opens_with(RL_MENU_PAD_PADDLE_LEFT, false));
     rl_settings_reset();
 }
+
+TEST(frame_watched_programs_say_the_frame_they_last_ran_in)
+{
+    rl_frame_reset();
+    CHECK(!rl_frame_watch_program("3c3b"));
+    CHECK(!rl_frame_watch_program("3C3BBD6CC0E65ABD"));
+    CHECK(rl_frame_watch_program("3c3bbd6cc0e65abd"));
+    CHECK(rl_frame_watch_program("3c3bbd6cc0e65abd"));
+    CHECK(rl_frame_program_seen("3c3bbd6cc0e65abd") == 0);
+    rl_frame_presented();
+    rl_frame_presented();
+    rl_frame_program_ran("3c3bbd6cc0e65abd00112233445566778899aabbccddeeff00112233445566");
+    rl_frame_program_ran("ffffffffffffffff00112233445566778899aabbccddeeff00112233445566");
+    CHECK(rl_frame_program_seen("3c3bbd6cc0e65abd") == 2);
+    rl_frame_presented();
+    CHECK(rl_frame_program_seen("3c3bbd6cc0e65abd") == 2);
+    CHECK(rl_frame_program_seen("ffffffffffffffff") == 0);
+    rl_frame_reset();
+    CHECK(rl_frame_program_seen("3c3bbd6cc0e65abd") == 0);
+}
