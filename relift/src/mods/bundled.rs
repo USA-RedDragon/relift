@@ -674,21 +674,22 @@ mod tests {
     }
 
     #[test]
-    fn eight_mods_may_hook_one_function_in_declared_order() {
+    fn any_number_of_mods_may_hook_one_function_in_declared_order() {
         let label = |e: u64| format!("f{e:x}");
-        let names = ["m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7"];
+        let names: Vec<String> = (0..300).map(|k| format!("m{k}")).collect();
         let list: Vec<Bundled> = names
             .iter()
             .enumerate()
             .map(|(k, n)| {
-                let after: Vec<&str> = names[..k].to_vec();
+                let after: Vec<&str> = names[..k].iter().map(String::as_str).collect();
                 b(n, &[], &after)
             })
             .collect();
-        let hooked = BTreeMap::from([(0x10, vec![0, 1, 2, 3, 4, 5, 6, 7])]);
-        let s = swaps(&list, &BTreeMap::new(), &hooked, &label).expect("eight hooks");
+        let every: Vec<usize> = (0..300).collect();
+        let hooked = BTreeMap::from([(0x10, every.clone())]);
+        let s = swaps(&list, &BTreeMap::new(), &hooked, &label).expect("many hooks");
         assert_eq!(s.len(), 1);
-        assert_eq!(s[0].hooked, [0, 1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(s[0].hooked, every);
         assert!(s[0].mods.is_empty());
         let unordered: Vec<Bundled> = names.iter().map(|n| b(n, &[], &[])).collect();
         let e = swaps(&unordered, &BTreeMap::new(), &hooked, &label)
