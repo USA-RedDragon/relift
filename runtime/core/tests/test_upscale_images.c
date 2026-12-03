@@ -1159,6 +1159,57 @@ TEST(framegen_keeps_a_still_hud_over_a_moving_background)
     rl_fg_reset();
 }
 
+/** @brief A smooth, non-repeating pattern for block matching: v at (x, y). */
+static uint32_t pattern(int x, int y)
+{
+    float v = 0.5f + 0.25f * sinf(x * 0.21f + y * 0.05f) + 0.25f * cosf(y * 0.17f - x * 0.03f + sinf(x * 0.013f) * 3);
+    uint32_t c = (uint32_t)(v * 255.0f);
+    return c | c << 8 | c << 16 | 0xff000000u;
+}
+
+TEST(framegen_optical_flow_makes_a_pan_halfway_without_motion_vectors)
+{
+    if (!start())
+        return;
+    fg_fresh("2x");
+    enum { W = 256, H = 128, SHIFT = 8 };
+    static uint32_t prev[W * H], cur[W * H], got[W * H];
+    static float mv[W * H * 2], depth[W * H];
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            prev[y * W + x] = pattern(x, y);
+            cur[y * W + x] = pattern(x - SHIFT, y);
+        }
+    /* A capture starts the stage on this device; its own field is then left out (RL_FG_FLOW). */
+    CHECK(fg_one(prev, cur, mv, depth, W, H, false, got));
+    img a = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4), b = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    fill(&a, prev);
+    fill(&b, cur);
+    to_transfer_src(a.image);
+    to_transfer_src(b.image);
+    rl_fg_frame fp = { (uint64_t)(uintptr_t)a.image, VK_FORMAT_R8G8B8A8_UNORM, W, H };
+    rl_fg_frame fc = { (uint64_t)(uintptr_t)b.image, VK_FORMAT_R8G8B8A8_UNORM, W, H };
+    uint64_t out[RL_FG_MADE_MAX] = { 0 };
+    begin();
+    bool made = rl_fg_make((uint64_t)(uintptr_t)T.dev, (uint64_t)(uintptr_t)T.cb, RL_FG_FLOW, &fp, &fc, 1, out);
+    submit();
+    CHECK(made);
+    int off = 0, n = 0;
+    if (made) {
+        read_src((VkImage)(uintptr_t)out[0], W, H, got);
+        for (int y = 32; y < H - 32; y++)
+            for (int x = 40; x < W - 40; x++, n++) {
+                int want = (int)(pattern(x - SHIFT / 2, y) & 0xff), have = (int)(got[y * W + x] & 0xff);
+                off += abs(want - have) > 3;
+            }
+    }
+    printf("    framegen optical flow %dx%d pan of %d px: %d of %d inner pixels off the half-way pan\n", W, H, SHIFT, off, n);
+    CHECK(made && off * 50 < n);
+    image_free(&a);
+    image_free(&b);
+    rl_fg_reset();
+}
+
 TEST(framegen_makes_nothing_off_or_after_a_camera_cut)
 {
     if (!start())

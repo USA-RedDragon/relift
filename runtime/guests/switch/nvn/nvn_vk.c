@@ -12978,6 +12978,7 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
         shown = v != NULL;
     }
     if (shown && cropped && pres) {
+        nvn_motion_present(&r);
         rl_present_slot slot;
         shown = rl_present_slot_begin(pres, rect[2], rect[3], &slot);
         uint64_t after = 0;

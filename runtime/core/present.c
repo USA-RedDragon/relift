@@ -176,7 +176,7 @@ struct rl_present {
      * made), when the last game frame came, the smoothed game frame time and the field it had.
      */
     int prev_slot;
-    int64_t fg_last_ready, fg_frame;
+    int64_t fg_last_ready, fg_frame, fg_field_ns;
     uint64_t fg_last_field;
     /** @brief The made frame the next draw shows (-1: the game's), and the make its record does first. */
     int fg_show;
@@ -1689,6 +1689,13 @@ static bool show_frame(rl_present *p, bool capture)
     uint64_t field = p->cur_slot >= 0 ? p->slots[p->cur_slot].fg_field : 0;
     bool new_field = field && field != p->fg_last_field;
     p->fg_last_field = field;
+    if (new_field)
+        p->fg_field_ns = ready;
+    /* Optical flow for a game that gives no motion: not for the menus, movies and loads of one that does (no field in
+     * the last 2 s), whose made frames would only bend its pictures. */
+    bool flow = !new_field && (!p->fg_field_ns || ready - p->fg_field_ns > 2000000000ll) && rl_fg_flow_allowed();
+    if (flow)
+        field = RL_FG_FLOW;
     uint32_t shown = choice == RL_FG_OFF ? 1 : rl_fg_shown(choice, p->fg_frame, refresh_ns(p));
     const char *why = NULL;
     if (shown > 1) {
@@ -1696,7 +1703,7 @@ static bool show_frame(rl_present *p, bool capture)
             why = "no game frame before";
         else if (gap <= 0 || gap >= RL_FG_HITCH_NS)
             why = "a hitch";
-        else if (!new_field)
+        else if (!new_field && !flow)
             why = "no motion";
         else if (p->slots[p->prev_slot].im.w != p->slots[p->cur_slot].im.w ||
                  p->slots[p->prev_slot].im.h != p->slots[p->cur_slot].im.h)

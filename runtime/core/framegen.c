@@ -8,7 +8,9 @@
 #include "core.h"
 #include "ffx.h"
 #include "post_data.h"
+#include "scenein.h"
 
+#include <relift/frame.h>
 #include <relift/settings.h>
 
 #include <math.h>
@@ -123,6 +125,8 @@ void rl_fg_note_skip(const char *why)
 #define CB_STRIDE 256u
 #define GRAVE 16u
 #define MUTABLE_EXTENDED 0x108u
+/** @brief Guest frames a capture's descriptors live: the presenter never runs further behind than its slots. */
+#define CAP_FRAMES 6u
 
 /** @brief fg_field.comp's Params, std140. */
 typedef struct cb_field {
@@ -166,6 +170,17 @@ static const rl_ffx_bind g_resolve_binds[] = {
     { 0, 6, RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE }, { 0, 7, RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER },
 };
 
+static const rl_ffx_bind g_flow_binds[] = {
+    { 0, 0, RLVK_DESCRIPTOR_TYPE_SAMPLER },       { 0, 1, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE },
+    { 0, 2, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE }, { 0, 3, RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE },
+    { 0, 4, RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER },
+};
+
+/** @brief fg_flow.comp's Params, std140. */
+typedef struct cb_flow {
+    int32_t fsize[2], size[2];
+} cb_flow;
+
 /** @brief One motion field of the ring: its image (as large as the largest render size seen), the frame's part. */
 typedef struct field {
     rl_ffx_image im;
@@ -194,12 +209,18 @@ static struct {
     bool started, failed;
     rl_post_device dev;
     rl_ffx_vk vk;
-    rl_ffx_pipeline field_pipe, splat_pipe, resolve_pipe;
+    rl_ffx_pipeline field_pipe, splat_pipe, resolve_pipe, flow_pipe;
+    /** @brief The optical flow's field (rl_fg_make with RL_FG_FLOW). */
+    field flow;
     rlvk_handle sampler;
     field ring[RING];
     uint64_t number;
     float prev_jitter[2];
-    side cap, mk;
+    /** @brief The capture side's constants and sets, one per guest frame of the last CAP_FRAMES (reset on reuse). */
+    side caps[CAP_FRAMES], mk;
+    uint64_t cap_frame[CAP_FRAMES];
+    /** @brief The camera motion passes for captures made from a detected camera, one per guest frame as caps. */
+    rl_scenein *scene[CAP_FRAMES];
     rl_ffx_image key, mid;
     uint32_t key_w, key_h;
     bool key_fresh;
@@ -273,7 +294,10 @@ static bool start(const rl_post_device *d)
                              0, &G.splat_pipe) ||
         !rl_ffx_pipeline_new(&G.vk, rl_post_spv_fg_resolve, sizeof rl_post_spv_fg_resolve, g_resolve_binds, 8, 0,
                              NULL, 0, G.sampler, &G.resolve_pipe) ||
-        !side_new(&G.cap) || !side_new(&G.mk)) {
+        !rl_ffx_pipeline_new(&G.vk, rl_post_spv_fg_flow, sizeof rl_post_spv_fg_flow, g_flow_binds, 5, 0, NULL, 0,
+                             G.sampler, &G.flow_pipe) ||
+        !side_new(&G.caps[0]) || !side_new(&G.caps[1]) || !side_new(&G.caps[2]) || !side_new(&G.caps[3]) ||
+        !side_new(&G.caps[4]) || !side_new(&G.caps[5]) || !side_new(&G.mk)) {
         rl_log(RL_LOG_WARN, "present", "frame generation did not start: its pipelines or buffers failed");
         return false;
     }
@@ -375,6 +399,20 @@ static void dig(bool all)
 
 /* ------------------------------------------------------------------------------------------------ capture */
 
+/** @brief This guest frame's capture side (lock held, started): the one of CAP_FRAMES frames ago, reset. */
+static side *cap_side(void)
+{
+    uint64_t f = rl_frame_count();
+    uint32_t i = (uint32_t)(f % CAP_FRAMES);
+    if (G.cap_frame[i] != f + 1) {
+        G.vk.vkResetDescriptorPool(G.vk.device, G.caps[i].pool, 0);
+        G.caps[i].used = 0;
+        rl_scenein_retire(G.scene[i]);
+        G.cap_frame[i] = f + 1;
+    }
+    return &G.caps[i];
+}
+
 void rl_fg_capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_inputs *in)
 {
     if (!d || !cmd || !in || rl_setting_enum("video.frame_generation") == RL_FG_OFF)
@@ -384,7 +422,8 @@ void rl_fg_capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_input
     if (!motion || !rw || !rh || !in->out.width || !in->out.height)
         return;
     pthread_mutex_lock(&g_mu);
-    if (!start(d) || G.cap.used + 1 > RECORDS) {
+    side *cap = start(d) ? cap_side() : NULL;
+    if (!cap || cap->used + 1 > RECORDS) {
         pthread_mutex_unlock(&g_mu);
         return;
     }
@@ -422,17 +461,17 @@ void rl_fg_capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_input
     }
     G.prev_jitter[0] = in->jitter[0];
     G.prev_jitter[1] = in->jitter[1];
-    uint32_t off = constants(&G.cap, cmd, &c, sizeof c);
+    uint32_t off = constants(cap, cmd, &c, sizeof c);
     rlvk_descriptor_image_info ii[3] = {
         { .imageView = motion ? in->motion.handle : in->depth.handle, .imageLayout = RLVK_IMAGE_LAYOUT_GENERAL },
         { .imageView = depth ? in->depth.handle : in->motion.handle, .imageLayout = RLVK_IMAGE_LAYOUT_GENERAL },
         { .imageView = f->im.view, .imageLayout = RLVK_IMAGE_LAYOUT_GENERAL },
     };
-    rlvk_descriptor_buffer_info bi = { .buffer = G.cap.cb, .offset = off, .range = sizeof c };
+    rlvk_descriptor_buffer_info bi = { .buffer = cap->cb, .offset = off, .range = sizeof c };
     rlvk_write_descriptor_set wr[4] = { img_write(0, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &ii[0]),
                                         img_write(1, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &ii[1]),
                                         img_write(2, RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &ii[2]), cb_write(3, &bi) };
-    rlvk_handle set = set_of(&G.cap, &G.field_pipe, wr, 4);
+    rlvk_handle set = set_of(cap, &G.field_pipe, wr, 4);
     if (!set) {
         pthread_mutex_unlock(&g_mu);
         return;
@@ -453,15 +492,44 @@ void rl_fg_capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_input
     pthread_mutex_unlock(&g_mu);
 }
 
+bool rl_fg_capture_camera(const rl_post_device *d, uint64_t cmd, const rl_upscale_inputs *in)
+{
+    if (!d || !cmd || !in || !in->depth.handle || !in->camera_motion ||
+        rl_setting_enum("video.frame_generation") == RL_FG_OFF)
+        return false;
+    pthread_mutex_lock(&g_mu);
+    bool ok = start(d);
+    rl_scenein *sc = NULL;
+    if (ok) {
+        (void)cap_side();
+        uint32_t i = (uint32_t)(rl_frame_count() % CAP_FRAMES);
+        if (!G.scene[i])
+            G.scene[i] = rl_scenein_new(d);
+        sc = G.scene[i];
+    }
+    pthread_mutex_unlock(&g_mu);
+    rl_upscale_inputs staged;
+    if (!sc || !rl_scenein_before(sc, cmd, in, &staged) || !staged.motion.handle)
+        return false;
+    uint64_t before = rl_fg_latest();
+    rl_fg_capture(d, cmd, &staged);
+    return rl_fg_latest() != before;
+}
+
 void rl_fg_capture_retire(void)
 {
     pthread_mutex_lock(&g_mu);
-    if (G.started && G.cap.pool) {
-        G.vk.vkResetDescriptorPool(G.vk.device, G.cap.pool, 0);
-        G.cap.used = 0;
-    }
+    /* Each guest frame's captures have their own pool, reset when the frame CAP_FRAMES later takes it. */
     pthread_mutex_unlock(&g_mu);
 }
+
+bool rl_fg_flow_allowed(void)
+{
+    const char *e = getenv("RELIFT_FG_FLOW");
+    return !(e && !strcmp(e, "0"));
+}
+
+bool rl_fg_wanted(void) { return rl_setting_enum("video.frame_generation") != RL_FG_OFF; }
 
 uint64_t rl_fg_latest(void) { return __atomic_load_n(&G.number, __ATOMIC_ACQUIRE); }
 
@@ -520,8 +588,26 @@ bool rl_fg_make(uint64_t device, uint64_t cmd, uint64_t number, const rl_fg_fram
     if (!cmd || !prev || !cur || !made || made > RL_FG_MADE_MAX || !number)
         return false;
     pthread_mutex_lock(&g_mu);
-    bool ok = false;
-    field *f = &G.ring[number % RING];
+    bool ok = false, flow = number == RL_FG_FLOW;
+    field *f = flow ? &G.flow : &G.ring[number % RING];
+    if (flow && G.started && G.dev.device == device) {
+        uint32_t fw = (cur->width + 31) / 32, fh = (cur->height + 31) / 32;
+        if (f->cap_w != fw || f->cap_h != fh) {
+            rl_ffx_image_free(&G.vk, &f->im);
+            f->cap_w = f->cap_h = 0;
+            if (!rl_ffx_image_new(&G.vk, RLVK_FORMAT_R16G16B16A16_SFLOAT, fw, fh, 1, &f->im))
+                goto out;
+            f->cap_w = fw;
+            f->cap_h = fh;
+            f->fresh = true;
+        }
+        f->w = fw;
+        f->h = fh;
+        f->number = number;
+        f->reset = false;
+        f->rect[0] = f->rect[1] = 0;
+        f->rect[2] = f->rect[3] = 1;
+    }
     if (!G.started || G.dev.device != device || f->number != number || f->reset || !f->w ||
         prev->width != cur->width || prev->height != cur->height || prev->format != cur->format)
         goto out;
@@ -556,6 +642,31 @@ bool rl_fg_make(uint64_t device, uint64_t cmd, uint64_t number, const rl_fg_fram
               RLVK_ACCESS_SHADER_READ_BIT);
     to_layout(cmd, cur->image, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, RLVK_IMAGE_LAYOUT_GENERAL, rd,
               RLVK_ACCESS_SHADER_READ_BIT);
+    if (flow) {
+        if (f->fresh) {
+            to_layout(cmd, f->im.image, RLVK_IMAGE_LAYOUT_UNDEFINED, RLVK_IMAGE_LAYOUT_GENERAL, 0, RW);
+            f->fresh = false;
+        }
+        cb_flow c = { .fsize = { (int32_t)f->w, (int32_t)f->h }, .size = { (int32_t)cur->width, (int32_t)cur->height } };
+        uint32_t off = constants(&G.mk, cmd, &c, sizeof c);
+        if (off == ~0u)
+            goto out;
+        rlvk_descriptor_image_info ii[3] = {
+            { .imageView = G.views[0], .imageLayout = RLVK_IMAGE_LAYOUT_GENERAL },
+            { .imageView = G.views[1], .imageLayout = RLVK_IMAGE_LAYOUT_GENERAL },
+            { .imageView = f->im.view, .imageLayout = RLVK_IMAGE_LAYOUT_GENERAL },
+        };
+        rlvk_descriptor_buffer_info bi = { .buffer = G.mk.cb, .offset = off, .range = sizeof c };
+        rlvk_write_descriptor_set wr[4] = { img_write(1, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &ii[0]),
+                                            img_write(2, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &ii[1]),
+                                            img_write(3, RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &ii[2]), cb_write(4, &bi) };
+        rlvk_handle set = set_of(&G.mk, &G.flow_pipe, wr, 4);
+        if (!set)
+            goto out;
+        dispatch(cmd, &G.flow_pipe, set, f->w, f->h);
+        rl_ffx_barrier(&G.vk, cmd, RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, RW, RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                       RW);
+    }
     bool srgb = cur->format == RLVK_FORMAT_R8G8B8A8_SRGB || cur->format == 50 /* B8G8R8A8_SRGB */;
     for (uint32_t k = 0; k < made; k++) {
         float t = (float)(k + 1) / (float)(made + 1);
@@ -647,11 +758,16 @@ void rl_fg_reset(void)
             if (m->memory)
                 G.vk.vkFreeMemory(G.vk.device, m->memory, NULL);
         }
-        side_free(&G.cap);
+        for (uint32_t i = 0; i < CAP_FRAMES; i++) {
+            side_free(&G.caps[i]);
+            rl_scenein_free(G.scene[i]);
+        }
         side_free(&G.mk);
         rl_ffx_pipeline_free(&G.vk, &G.field_pipe);
         rl_ffx_pipeline_free(&G.vk, &G.splat_pipe);
         rl_ffx_pipeline_free(&G.vk, &G.resolve_pipe);
+        rl_ffx_pipeline_free(&G.vk, &G.flow_pipe);
+        rl_ffx_image_free(&G.vk, &G.flow.im);
         if (G.sampler)
             G.vk.vkDestroySampler(G.vk.device, G.sampler, NULL);
     }

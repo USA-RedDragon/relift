@@ -983,6 +983,10 @@ void nvn_vk_moved_stats(uint64_t *images, uint64_t *bytes);
 bool nvn_vk_staging_new(staging *s, uint64_t size);
 /** @brief A staging buffer the CPU reads after the device writes it: host-cached memory where the device has it. */
 bool nvn_vk_readback_new(staging *s, uint64_t size);
+/** @brief Notes a draw for finding the scene's camera (nvn_motion.c); replay thread, before the draw is recorded. */
+void nvn_motion_draw(replay *r);
+/** @brief The frame's end for nvn_motion.c: keeps its banks and depth samples, checks, makes its motion field. */
+void nvn_motion_present(replay *r);
 /** @brief A device-local buffer of size bytes with the given usage (storage, index, indirect and transfer ones). */
 bool nvn_vk_gpu_buffer(VkBuffer *buf, VkDeviceMemory *memory, uint64_t size);
 /** @brief Frees s once the device is done with it: a pooled buffer goes back to the staging pool for reuse. */

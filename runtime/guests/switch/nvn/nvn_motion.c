@@ -1,0 +1,363 @@
+/**
+ * @file nvn_motion.c
+ * @brief The scene's camera found in the game's own constants (relift/camfind.h), for motion without a mod: each
+ * frame the scene target (the largest colour target drawn with depth) and the vertex stage's uniform banks its draws
+ * share are noted; at the present those banks are kept and a grid of depth samples is read back. Two frames later,
+ * every perspective 4x4 in the shared banks is checked by reprojecting the depth samples into the frame before; one
+ * that holds while the camera moves is the camera. With frame generation on, each present then gets a motion field
+ * from depth and that camera (rl_fg_capture_camera), unless the frame's upscaler call made one. Replay thread only.
+ * RELIFT_NVN_MOTION_LOG=1 logs every check.
+ */
+#include "nvn_vk.h"
+
+#include <relift/camfind.h>
+#include <relift/frame.h>
+#include <relift/framegen.h>
+#include <relift/upscale.h>
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#define BANK_BYTES 4096u
+#define RECORDS 3u
+#define SAMPLES (RL_CAMFIND_W * RL_CAMFIND_H)
+#define MIN_DRAWS 8u
+#define MAX_CANDIDATES 24u
+#define TOL 2e-4f
+
+/** @brief One frame's scene: its banks as at its first draw, which ones its draws shared, and its depth samples. */
+typedef struct record {
+    bool valid;
+    uint64_t frame;
+    uint32_t w, h, shared;
+    uint8_t bank[NVN_UBO_SLOTS][BANK_BYTES];
+    uint32_t len[NVN_UBO_SLOTS];
+    staging st;
+    uint64_t value;
+    VkFormat format;
+    float depth[SAMPLES];
+    bool have_depth;
+} record;
+
+static struct {
+    /* the frame being drawn */
+    vimg *color, *depth;
+    uint64_t area;
+    uint32_t w, h, draws;
+    uint64_t addr[NVN_UBO_SLOTS];
+    uint32_t same[NVN_UBO_SLOTS];
+    record *cur;
+    /* the frames before */
+    record rec[RECORDS];
+    uint64_t frames;
+    /* the camera found: bank, offset, flags; votes for and against */
+    bool found;
+    uint32_t bank, off, flags;
+    int votes, fails;
+    uint32_t cand_bank, cand_off, cand_flags;
+    double spent_ns, last_score, last_still;
+    uint64_t checks, since_log;
+    int log;
+} M;
+
+static double now_s(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec + t.tv_nsec / 1e9;
+}
+
+static void snapshot(replay *r, record *rc)
+{
+    nvn_gfx *gs = r->st;
+    for (uint32_t b = 0; b < NVN_UBO_SLOTS; b++) {
+        uint64_t gpu = gs->ubo[NVN_STAGE_VERTEX][b].addr, size = gs->ubo[NVN_STAGE_VERTEX][b].size;
+        uint32_t n = size > BANK_BYTES ? BANK_BYTES : (uint32_t)size;
+        rc->len[b] = 0;
+        M.addr[b] = gpu;
+        M.same[b] = 1;
+        if (!gpu || n < 64 || !nvn_gpu_mapped(gpu, n))
+            continue;
+        memcpy(rc->bank[b], r->mem + nvn_gpu_guest(gpu), n);
+        rc->len[b] = n;
+    }
+}
+
+void nvn_motion_draw(replay *r)
+{
+    if (!rl_fg_wanted())
+        return;
+    double t0 = now_s();
+    nvn_gfx *gs = r->st;
+    if (!gs->ncolor || !gs->color[0].v || !gs->depth.v || gs->depth.v->aspect == VK_IMAGE_ASPECT_COLOR_BIT)
+        return;
+    vimg *c = gs->color[0].v;
+    if (c == M.color && gs->depth.v == M.depth) {
+        M.draws++;
+        for (uint32_t b = 0; b < NVN_UBO_SLOTS; b++)
+            M.same[b] += gs->ubo[NVN_STAGE_VERTEX][b].addr && gs->ubo[NVN_STAGE_VERTEX][b].addr == M.addr[b];
+    } else {
+        uint32_t w = c->d.width >> gs->color[0].level, h = c->d.height >> gs->color[0].level;
+        uint64_t area = (uint64_t)w * h;
+        if (area <= M.area)
+            return;
+        if (!M.cur)
+            M.cur = &M.rec[M.frames % RECORDS];
+        M.color = c;
+        M.depth = gs->depth.v;
+        M.area = area;
+        M.w = w;
+        M.h = h;
+        M.draws = 1;
+        snapshot(r, M.cur);
+    }
+    M.spent_ns += (now_s() - t0) * 1e9;
+}
+
+/** @brief Records the copy of the depth samples of the scene's depth image into rc's staging (g.cb open). */
+static bool sample_depth(replay *r, record *rc, vimg *d)
+{
+    if (!rc->st.buf && !nvn_vk_readback_new(&rc->st, SAMPLES * 4))
+        return false;
+    if (!nvn_vk_begin(r))
+        return false;
+    static VkBufferImageCopy regions[SAMPLES];
+    VkImageAspectFlags aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
+    for (uint32_t y = 0; y < RL_CAMFIND_H; y++)
+        for (uint32_t x = 0; x < RL_CAMFIND_W; x++) {
+            VkBufferImageCopy *b = &regions[y * RL_CAMFIND_W + x];
+            *b = (VkBufferImageCopy){ .bufferOffset = (VkDeviceSize)(y * RL_CAMFIND_W + x) * 4,
+                                      .imageSubresource = { aspect, 0, 0, 1 },
+                                      .imageOffset = { (int32_t)((2 * x + 1) * M.w / (2 * RL_CAMFIND_W)),
+                                                       (int32_t)((2 * y + 1) * M.h / (2 * RL_CAMFIND_H)), 0 },
+                                      .imageExtent = { 1, 1, 1 } };
+        }
+    nvn_vk_barrier(g.cb);
+    VK(vkCmdCopyImageToBuffer)(g.cb, d->image, VK_IMAGE_LAYOUT_GENERAL, rc->st.buf, SAMPLES, regions);
+    nvn_vk_barrier(g.cb);
+    rc->format = d->format;
+    return true;
+}
+
+/** @brief Reads rc's samples once the device has finished them; false while it has not. */
+static bool samples_ready(record *rc)
+{
+    if (rc->have_depth)
+        return true;
+    if (!rc->value || !g.timeline_ok)
+        return false;
+    uint64_t v = 0;
+    VK(vkGetSemaphoreCounterValue)(g.dev, g.timeline, &v);
+    if (v < rc->value)
+        return false;
+    const uint32_t *w = (const uint32_t *)rc->st.map;
+    for (uint32_t i = 0; i < SAMPLES; i++) {
+        if (rc->format == VK_FORMAT_D24_UNORM_S8_UINT || rc->format == VK_FORMAT_X8_D24_UNORM_PACK32)
+            rc->depth[i] = (float)(w[i] & 0xffffffu) / 16777215.0f;
+        else if (rc->format == VK_FORMAT_D16_UNORM)
+            rc->depth[i] = (float)(w[i] & 0xffffu) / 65535.0f;
+        else
+            memcpy(&rc->depth[i], &w[i], 4);
+    }
+    rc->have_depth = true;
+    return true;
+}
+
+/** @brief The 16 floats at off of bank b of rc, or NULL. */
+static const float *mat_at(const record *rc, uint32_t b, uint32_t off)
+{
+    return b < NVN_UBO_SLOTS && off + 64 <= rc->len[b] && (rc->shared >> b & 1) ? (const float *)(rc->bank[b] + off)
+                                                                                 : NULL;
+}
+
+/** @brief Checks the candidates of a (newer) against b (the frame before), both with depth samples. */
+static void check(const record *a, const record *b)
+{
+    if (a->w != b->w || a->h != b->h)
+        return;
+    double still = rl_camfind_score(NULL, NULL, RL_CAMFIND_Y_UP | RL_CAMFIND_DEPTH_MINUS_ONE, a->depth, b->depth, TOL);
+    double best = -1;
+    uint32_t bb = 0, bo = 0, bf = 0, n = 0;
+    bool moved = false;
+    for (uint32_t k = 0; k < NVN_UBO_SLOTS && n < MAX_CANDIDATES; k++)
+        for (uint32_t off = 0; off + 64 <= a->len[k] && n < MAX_CANDIDATES; off += 16) {
+            const float *cur = mat_at(a, k, off), *prev = mat_at(b, k, off);
+            if (!cur || !prev)
+                continue;
+            for (uint32_t layout = 0; layout < 2; layout++) {
+                uint32_t lf = layout ? RL_CAMFIND_COLUMN_MAJOR : 0;
+                if (!rl_camfind_perspective(cur, lf) || !rl_camfind_perspective(prev, lf))
+                    continue;
+                n++;
+                if (!memcmp(cur, prev, 64))
+                    continue;
+                moved = true;
+                for (uint32_t conv = 0; conv < 4; conv++) {
+                    uint32_t f = lf | conv;
+                    double s = rl_camfind_score(cur, prev, f, a->depth, b->depth, TOL);
+                    if (s > best) {
+                        best = s;
+                        bb = k;
+                        bo = off;
+                        bf = f;
+                    }
+                }
+            }
+        }
+    M.checks++;
+    M.last_score = best;
+    M.last_still = still;
+    bool good = moved && best > 0.85 && best > still + 0.25;
+    if (M.log)
+        rl_log(RL_LOG_INFO, "nvn",
+               "motion check: %u candidates, best bank %u +0x%x flags %u scores %.3f, still camera %.3f%s", n, bb, bo,
+               bf, best, still, moved ? "" : " (no candidate moved)");
+    if (!moved)
+        return;
+    if (good && (!M.votes || (bb == M.cand_bank && bo == M.cand_off && bf == M.cand_flags))) {
+        M.cand_bank = bb;
+        M.cand_off = bo;
+        M.cand_flags = bf;
+        if (++M.votes >= 3 && !M.found) {
+            M.found = true;
+            M.bank = bb;
+            M.off = bo;
+            M.flags = bf;
+            M.fails = 0;
+            rl_log(RL_LOG_INFO, "nvn",
+                   "motion: the scene's camera is vertex bank %u +0x%x (%s major, clip y %s, depth %s), reprojected "
+                   "depth holds for %.0f%% of samples against %.0f%% for a still camera",
+                   bb, bo, bf & RL_CAMFIND_COLUMN_MAJOR ? "column" : "row", bf & RL_CAMFIND_Y_UP ? "up" : "down",
+                   bf & RL_CAMFIND_DEPTH_MINUS_ONE ? "-1..1" : "0..1", best * 100, still * 100);
+        }
+    } else {
+        M.votes = good ? 1 : 0;
+        if (good) {
+            M.cand_bank = bb;
+            M.cand_off = bo;
+            M.cand_flags = bf;
+        }
+        if (M.found && !(good && bb == M.bank && bo == M.off && bf == M.flags) && ++M.fails >= 3) {
+            rl_log(RL_LOG_INFO, "nvn", "motion: the camera at vertex bank %u +0x%x no longer holds (best %.3f)",
+                   M.bank, M.off, best);
+            M.found = false;
+        }
+    }
+    if (M.found && good && bb == M.bank && bo == M.off && bf == M.flags)
+        M.fails = 0;
+}
+
+/** @brief The device as relift's stages take it. */
+static rl_post_device device(void)
+{
+    void (*raw)(void) = g.fns.f[VKG_vkGetDeviceProcAddr];
+    rl_post_device d = {
+        .instance = (uint64_t)(uintptr_t)g.instance,
+        .physical_device = (uint64_t)(uintptr_t)g.phys,
+        .device = (uint64_t)(uintptr_t)g.dev,
+        .queue = (uint64_t)(uintptr_t)g.queue,
+        .queue_family = g.family,
+    };
+    memcpy(&d.get_device_proc_addr, &raw, sizeof raw);
+    return d;
+}
+
+/** @brief A motion field for this frame from its depth and the camera found (g.cb open). */
+static void field(replay *r, const record *now, const record *before)
+{
+    const float *cur = mat_at(now, M.bank, M.off), *prev = mat_at(before, M.bank, M.off);
+    if (!cur || !prev || now->w != before->w || now->h != before->h)
+        return;
+    float c[16], p[16];
+    rl_camfind_row_major(cur, M.flags, c);
+    rl_camfind_row_major(prev, M.flags, p);
+    rl_upscale_inputs in = {
+        .depth_inverted = false,
+        .camera_motion = true,
+        .clip_y_up = (M.flags & RL_CAMFIND_Y_UP) != 0,
+        .depth_minus_one = (M.flags & RL_CAMFIND_DEPTH_MINUS_ONE) != 0,
+        .in = { 0, 0, now->w, now->h },
+        .out_rect = { 0, 0, now->w, now->h },
+        .out = { .handle = 1, .width = now->w, .height = now->h },
+    };
+    if (!rl_upscale_reprojection(c, p, in.reproject))
+        in.reset = true;
+    VkImageView v = nvn_vk_view(M.depth, VK_IMAGE_VIEW_TYPE_2D, NULL);
+    if (!v)
+        return;
+    in.depth = (rl_upscale_image){ .handle = (uint64_t)(uintptr_t)v, .width = M.depth->d.width,
+                                   .height = M.depth->d.height, .image = (uint64_t)(uintptr_t)M.depth->image,
+                                   .format = (int32_t)M.depth->format };
+    rl_post_device d = device();
+    if (!nvn_vk_begin(r))
+        return;
+    nvn_vk_barrier(g.cb);
+    rl_fg_capture_camera(&d, (uint64_t)(uintptr_t)g.cb, &in);
+    nvn_vk_barrier(g.cb);
+}
+
+void nvn_motion_present(replay *r)
+{
+    if (!rl_fg_wanted()) {
+        M.cur = NULL;
+        M.area = 0;
+        M.color = M.depth = NULL;
+        return;
+    }
+    if (M.log == 0) {
+        const char *e = getenv("RELIFT_NVN_MOTION_LOG");
+        M.log = e && *e && strcmp(e, "0") ? 1 : -1;
+    }
+    double t0 = now_s();
+    static uint64_t field_seen;
+    record *now = M.cur;
+    bool fresh = rl_fg_latest() != field_seen;
+    if (now && M.draws >= MIN_DRAWS && M.depth) {
+        now->shared = 0;
+        for (uint32_t b = 0; b < NVN_UBO_SLOTS; b++)
+            if (now->len[b] && M.same[b] * 4 >= M.draws * 3)
+                now->shared |= 1u << b;
+        now->w = M.w;
+        now->h = M.h;
+        now->frame = M.frames;
+        now->have_depth = false;
+        now->value = 0;
+        now->valid = sample_depth(r, now, M.depth);
+        record *before = &M.rec[(M.frames + RECORDS - 1) % RECORDS];
+        if (now->valid && M.found && !fresh && before->valid && before->frame + 1 == M.frames)
+            field(r, now, before);
+        if (now->valid && nvn_vk_submit(r))
+            now->value = g.timeline_value;
+        else
+            now->valid = false;
+    } else if (now) {
+        now->valid = false;
+    }
+    /* Check the two frames before this one, whose samples should be back by now. */
+    record *a = &M.rec[(M.frames + RECORDS - 1) % RECORDS], *b = &M.rec[(M.frames + RECORDS - 2) % RECORDS];
+    if (M.frames >= 2 && a->valid && b->valid && b->frame + 1 == a->frame && samples_ready(a) && samples_ready(b) &&
+        a->value != (uint64_t)-1) {
+        check(a, b);
+        a->value = (uint64_t)-1; /* checked: never again */
+        a->have_depth = true;
+    }
+    field_seen = rl_fg_latest();
+    M.frames++;
+    M.cur = &M.rec[M.frames % RECORDS];
+    M.cur->valid = false;
+    M.area = 0;
+    M.color = M.depth = NULL;
+    M.draws = 0;
+    M.spent_ns += (now_s() - t0) * 1e9;
+    if (M.frames - M.since_log >= 300) {
+        rl_log(RL_LOG_INFO, "nvn",
+               "motion: %.3f ms a frame on the replay thread finding the camera, %llu checks, camera %s, last best %.3f "
+               "against still %.3f",
+               M.spent_ns / 1e6 / (double)(M.frames - M.since_log), (unsigned long long)M.checks,
+               M.found ? "found" : "not found", M.last_score, M.last_still);
+        M.spent_ns = 0;
+        M.since_log = M.frames;
+    }
+}
