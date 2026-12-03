@@ -4682,22 +4682,29 @@ static struct gw_state {
     rl_ctx *c;
     uint64_t at, size;
     int way;
-    bool armed, done;
+    bool armed, busy, done;
 } gw;
 
 /**
  * @brief The landing hook (nvn_mirror_apply_hook): once armed, at the first landing of a readback with segments, the
- * guest change of gw.way, through the svc path, before any byte of it lands.
+ * guest change of gw.way, through the svc path, before any byte of it lands. The replay's thread or the landing thread
+ * may land it: one takes the arming, and the other waits until the change is made (busy) before it lands; the
+ * change's own svc may land the readback, so gw_case also waits for busy before it reads gw.done.
  */
 static void gw_change(void)
 {
-    if (!gw.armed || !nvn_mirror_lands())
+    if (!nvn_mirror_lands())
         return;
-    gw.armed = false;
+    if (!__atomic_exchange_n(&gw.armed, false, __ATOMIC_ACQ_REL)) {
+        while (__atomic_load_n(&gw.busy, __ATOMIC_ACQUIRE))
+            rl_host_yield();
+        return;
+    }
     if (gw.way == GW_READ_ONLY)
         gw.done = t_svc(gw.c, SVC_SET_MEMORY_PERMISSION, gw.at, gw.size, HOS_PERM_R, 0, 0, 0) == 0;
     else if (gw.way == GW_UNMAP)
         gw.done = t_svc(gw.c, SVC_SET_HEAP_SIZE, 0, 0, 0, 0, 0, 0) == 0;
+    __atomic_store_n(&gw.busy, false, __ATOMIC_RELEASE);
 }
 
 /** @brief gw_case reached its end: no check failed (the exit status of its process). */
@@ -4780,12 +4787,15 @@ static void gw_case(int kind, bool od, int way)
     nvn_mirror_check k0, k1;
     nvn_mirror_check_take(&k0);
     gw = (struct gw_state){ .c = c, .at = dat, .size = 4 * hp, .way = way, .armed = way != GW_PLAIN };
+    gw.busy = gw.armed;
     nvn_mirror_apply_hook(gw_change);
     if (s) {
         CHECK_EQ(nvn_vk_run(c, t_mem(), queue, s), RL_OK);
         CHECK(nvn_vk_settle());
     }
     nvn_mirror_apply_hook(NULL);
+    while (!__atomic_load_n(&gw.armed, __ATOMIC_ACQUIRE) && __atomic_load_n(&gw.busy, __ATOMIC_ACQUIRE))
+        rl_host_yield();
     /* a CPU copy writes guest memory itself: no readback, nothing comes between */
     CHECK(gw.done == (way != GW_PLAIN && kind != GW_COPY_BUFFER));
     if (way != GW_UNMAP) {
