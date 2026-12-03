@@ -708,6 +708,21 @@ bool nvn_shader_key(const uint8_t *mem, uint64_t code, char key[65], uint64_t *l
 extern uint64_t nvn_texset_gen;
 void nvn_texset_touch(void);
 /**
+ * @brief Moves the rare part of nvn_texset_gen: what a texture bind reads besides its handle words, its id's registration
+ * (nvn_tex_reg_serial), its slot (per-slot serials) and texture objects made: sampler registrations and samplers
+ * written, objects freed, host images freed, and objects made that are not textures.
+ */
+void nvn_texset_touch_rare(void);
+/** @brief The rare generation with the pools' (as nvn_valid_key keys them): equal keys mean nothing rare changed. */
+uint64_t nvn_texset_rare_key(void);
+/** @brief Moves with every texture object made or remade (read only by binds that take the live object, not a snapshot). */
+extern uint64_t nvn_texset_texobj_gen;
+/** @brief nvn_valid_touch_by(2) for an object made over or where a validity-touching object may be: texture says it and
+ * what it replaced (if anything) are textures. */
+void nvn_valid_touch_object(bool texture);
+/** @brief Moves after every change of texture id's registration (object, view, kind or snapshot), never otherwise. */
+uint32_t nvn_tex_reg_serial(uint32_t id);
+/**
  * @brief A replay setting's value: name from the environment (0 off, "check" 2, anything else 1), read once into
  * *cache; or, when RELIFT_NVN_AB names it, the A/B arm of the present being replayed. *is_ab starts at -1.
  */

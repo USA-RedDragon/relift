@@ -1724,6 +1724,10 @@ int nvn_texset_bind(replay *r, uint32_t handle, uint32_t *kind, uint32_t *dim, u
 int nvn_texset_bind_set(replay *r, const void *owner, uint32_t bank, uint32_t n, const uint32_t *handles, uint32_t *kind,
                         uint32_t *dim, uint32_t *slot);
 extern uint64_t nvn_texset_bind_set_hits, nvn_texset_bind_set_calls;
+/** @brief Logs the fine handle set memo's binds, hits and misses by cause per present since the last call. */
+void nvn_texset_bind_set_report(double frames);
+/** @brief Test override of RELIFT_NVN_TEXBIND_FINE (-1: the setting). */
+void nvn_texset_fine_force(int on);
 /**
  * @brief nvn_texset_bind for a separate texture handle: the texture only, no sampler, whose id the handle leaves 0.
  * *slot gets UINT32_MAX when no texture is registered under the handle's id (the program then reads a null

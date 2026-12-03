@@ -1014,6 +1014,30 @@ typedef struct reg_job {
     nvn_tex_desc snap;
 } reg_job;
 
+/** @brief Each texture id's registration serial (nvn_tex_reg_serial), for all 2^20 ids a handle names; NULL until the first. */
+static uint32_t *reg_serials;
+
+/** @brief Moves id's registration serial, after the registry holds its new registration; the registry lock is held. */
+static void reg_serial_bump(uint32_t id)
+{
+    uint32_t *s = __atomic_load_n(&reg_serials, __ATOMIC_ACQUIRE);
+    if (!s) {
+        s = calloc(1u << 20, sizeof *s);
+        if (!s) {
+            nvn_texset_touch_rare();
+            return;
+        }
+        __atomic_store_n(&reg_serials, s, __ATOMIC_RELEASE);
+    }
+    __atomic_add_fetch(&s[id & 0xfffffu], 1, __ATOMIC_RELEASE);
+}
+
+uint32_t nvn_tex_reg_serial(uint32_t id)
+{
+    uint32_t *s = __atomic_load_n(&reg_serials, __ATOMIC_ACQUIRE);
+    return s ? __atomic_load_n(&s[id & 0xfffffu], __ATOMIC_ACQUIRE) : 0;
+}
+
 /** @brief Applies a registration; false when out of memory. */
 static bool reg_apply(const reg_job *j)
 {
@@ -1029,12 +1053,16 @@ static bool reg_apply(const reg_job *j)
         nvn_valid_causes[5]++;
     if (!same || !nvn_gen_cuts_on())
         nvn_valid_touch_by(0);
+    bool same_snap = same && reg.has_desc[id] == j->has_snap &&
+                     (!j->has_snap || !memcmp(&reg.desc[id], &j->snap, sizeof j->snap));
     reg.tex[id] = j->tex;
     memcpy(reg.view[id], j->view, sizeof j->view);
     reg.image[id] = j->image;
     reg.has_desc[id] = j->has_snap;
     if (j->has_snap)
         reg.desc[id] = j->snap;
+    if (!same_snap)
+        reg_serial_bump(id);
     note_pending(0, id);
     pthread_mutex_unlock(&reg_lock);
     return true;
