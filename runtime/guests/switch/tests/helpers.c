@@ -3,6 +3,7 @@
  * @brief Shared helpers of the Switch guest tests: boot, svc calls, the heap
  * and guest function registration.
  */
+#include "core.h"
 #include "t.h"
 #include "tc.h"
 
@@ -48,6 +49,9 @@ __attribute__((constructor)) static void sdmc_default(void)
 
 rl_ctx *t_boot(const rl_hos_config *cfg)
 {
+    /* One take clears a page on every host here: the tests count the pages the layers collect, and Apple aarch64's
+     * RL_DIRTY_LINGER reports each page to a second take too. core/tests/test_dirty.c tests the rules themselves. */
+    rl_dirty_test_rule(RL_DIRTY_ORDERED);
     if (rl_hos_init(cfg) != 0) {
         fprintf(stderr, "  rl_hos_init failed\n");
         exit(2);
