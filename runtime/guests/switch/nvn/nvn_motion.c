@@ -20,18 +20,21 @@
 #include <string.h>
 #include <time.h>
 
-#define BANK_BYTES 4096u
+#define BANK_BYTES 1024u
+#define ROWS (BANK_BYTES / 16u)
 #define RECORDS 3u
 #define SAMPLES (RL_CAMFIND_W * RL_CAMFIND_H)
 #define MIN_DRAWS 8u
-#define MAX_CANDIDATES 24u
+#define MAX_CANDIDATES 48u
 #define TOL 2e-4f
 
 /** @brief One frame's scene: its banks as at its first draw, which ones its draws shared, and its depth samples. */
 typedef struct record {
     bool valid;
     uint64_t frame;
-    uint32_t w, h, shared;
+    uint32_t w, h;
+    /** @brief The 16-byte rows of each bank most of the scene's draws read unchanged (bit per row). */
+    uint64_t shared[NVN_UBO_SLOTS];
     uint8_t bank[NVN_UBO_SLOTS][BANK_BYTES];
     uint32_t len[NVN_UBO_SLOTS];
     staging st;
@@ -47,7 +50,10 @@ static struct {
     uint64_t area;
     uint32_t w, h, draws;
     uint64_t addr[NVN_UBO_SLOTS];
-    uint32_t same[NVN_UBO_SLOTS];
+    /** @brief Per bank and row: draws that read the row as at the snapshot, and draws that did not. */
+    uint16_t same[NVN_UBO_SLOTS][ROWS], differ[NVN_UBO_SLOTS][ROWS];
+    /** @brief Rows still worth comparing (a row that differed in 8 draws and a third of them stops). */
+    uint64_t live[NVN_UBO_SLOTS];
     record *cur;
     /* the frames before */
     record rec[RECORDS];
@@ -77,11 +83,17 @@ static void snapshot(replay *r, record *rc)
         uint32_t n = size > BANK_BYTES ? BANK_BYTES : (uint32_t)size;
         rc->len[b] = 0;
         M.addr[b] = gpu;
-        M.same[b] = 1;
+        M.live[b] = 0;
+        memset(M.same[b], 0, sizeof M.same[b]);
+        memset(M.differ[b], 0, sizeof M.differ[b]);
         if (!gpu || n < 64 || !nvn_gpu_mapped(gpu, n))
             continue;
         memcpy(rc->bank[b], r->mem + nvn_gpu_guest(gpu), n);
         rc->len[b] = n;
+        uint32_t rows = n / 16;
+        M.live[b] = rows >= 64 ? ~0ull : (1ull << rows) - 1;
+        for (uint32_t i = 0; i < rows; i++)
+            M.same[b][i] = 1;
     }
 }
 
@@ -96,8 +108,29 @@ void nvn_motion_draw(replay *r)
     vimg *c = gs->color[0].v;
     if (c == M.color && gs->depth.v == M.depth) {
         M.draws++;
-        for (uint32_t b = 0; b < NVN_UBO_SLOTS; b++)
-            M.same[b] += gs->ubo[NVN_STAGE_VERTEX][b].addr && gs->ubo[NVN_STAGE_VERTEX][b].addr == M.addr[b];
+        record *rc = M.cur;
+        for (uint32_t b = 0; b < NVN_UBO_SLOTS; b++) {
+            uint64_t live = M.live[b];
+            if (!live)
+                continue;
+            uint64_t gpu = gs->ubo[NVN_STAGE_VERTEX][b].addr;
+            if (gpu == M.addr[b]) {
+                /* The same memory: the rows are the snapshot's (written in the frame's own order) */
+                for (uint64_t m = live; m; m &= m - 1)
+                    M.same[b][__builtin_ctzll(m)]++;
+                continue;
+            }
+            uint32_t n = rc->len[b];
+            const uint8_t *now = gpu && nvn_gpu_mapped(gpu, n) ? r->mem + nvn_gpu_guest(gpu) : NULL;
+            for (uint64_t m = live; m; m &= m - 1) {
+                uint32_t i = (uint32_t)__builtin_ctzll(m);
+                if (now && gs->ubo[NVN_STAGE_VERTEX][b].size >= (i + 1) * 16u && !memcmp(now + i * 16, rc->bank[b] + i * 16, 16)) {
+                    M.same[b][i]++;
+                } else if (++M.differ[b][i] >= 8 && M.differ[b][i] * 3 > M.same[b][i]) {
+                    M.live[b] &= ~(1ull << i);
+                }
+            }
+        }
     } else {
         uint32_t w = c->d.width >> gs->color[0].level, h = c->d.height >> gs->color[0].level;
         uint64_t area = (uint64_t)w * h;
@@ -168,8 +201,10 @@ static bool samples_ready(record *rc)
 /** @brief The 16 floats at off of bank b of rc, or NULL. */
 static const float *mat_at(const record *rc, uint32_t b, uint32_t off)
 {
-    return b < NVN_UBO_SLOTS && off + 64 <= rc->len[b] && (rc->shared >> b & 1) ? (const float *)(rc->bank[b] + off)
-                                                                                 : NULL;
+    if (b >= NVN_UBO_SLOTS || off + 64 > rc->len[b] || off % 16)
+        return NULL;
+    uint64_t rows = 0xfull << (off / 16);
+    return (rc->shared[b] & rows) == rows ? (const float *)(rc->bank[b] + off) : NULL;
 }
 
 /** @brief Checks the candidates of a (newer) against b (the frame before), both with depth samples. */
@@ -207,9 +242,19 @@ static void check(const record *a, const record *b)
             }
         }
     M.checks++;
+    if (M.log && !moved) {
+        uint32_t shared = 0;
+        for (uint32_t k = 0; k < NVN_UBO_SLOTS; k++)
+            shared += (uint32_t)__builtin_popcountll(a->shared[k]);
+        rl_log(RL_LOG_INFO, "nvn", "motion check: frames %llu and %llu, %u shared rows, bank 0 +0x30 %s",
+               (unsigned long long)b->frame, (unsigned long long)a->frame, shared,
+               mat_at(a, 0, 0x30) && mat_at(b, 0, 0x30) ? (memcmp(mat_at(a, 0, 0x30), mat_at(b, 0, 0x30), 64) ? "moved" : "same") : "not shared");
+    }
     M.last_score = best;
     M.last_still = still;
-    bool good = moved && best > 0.85 && best > still + 0.25;
+    /* The camera moved enough to tell (a still camera's reprojection misses 5% of samples or more), and the candidate
+     * at least halves what a still camera misses. */
+    bool good = moved && still >= 0 && still <= 0.95 && best > 0.85 && 1.0 - best <= 0.5 * (1.0 - still);
     if (M.log)
         rl_log(RL_LOG_INFO, "nvn",
                "motion check: %u candidates, best bank %u +0x%x flags %u scores %.3f, still camera %.3f%s", n, bb, bo,
@@ -315,10 +360,12 @@ void nvn_motion_present(replay *r)
     record *now = M.cur;
     bool fresh = rl_fg_latest() != field_seen;
     if (now && M.draws >= MIN_DRAWS && M.depth) {
-        now->shared = 0;
-        for (uint32_t b = 0; b < NVN_UBO_SLOTS; b++)
-            if (now->len[b] && M.same[b] * 4 >= M.draws * 3)
-                now->shared |= 1u << b;
+        for (uint32_t b = 0; b < NVN_UBO_SLOTS; b++) {
+            now->shared[b] = 0;
+            for (uint32_t i = 0; i < now->len[b] / 16 && i < ROWS; i++)
+                if ((M.live[b] >> i & 1) && M.same[b][i] * 4u >= M.draws * 3u)
+                    now->shared[b] |= 1ull << i;
+        }
         now->w = M.w;
         now->h = M.h;
         now->frame = M.frames;
