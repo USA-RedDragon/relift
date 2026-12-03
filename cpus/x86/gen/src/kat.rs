@@ -185,6 +185,11 @@ pub fn forms(class: &str) -> Option<Vec<Form>> {
             for op in [0xB8u8, 0xBC, 0xBD] {
                 rm(&[0xF3], &[0x0F, op], 2, 0, &mut f);
             }
+            for pre in [&[0xF2][..], &[0x66, 0xF2]] {
+                for op in [0xF0u8, 0xF1] {
+                    rm(pre, &[0x0F, 0x38, op], 2, 0, &mut f);
+                }
+            }
         }
         "mov" => {
             for op in [0x88u8, 0x89, 0x8A, 0x8B, 0x8D] {

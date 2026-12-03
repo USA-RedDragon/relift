@@ -483,8 +483,20 @@ fn emitted_simd_and_fp_c_matches_the_native_cpu() {
 /// the test.
 /// F2XM1, FYL2X, FPATAN and FYL2XP1, measured on the AMD Ryzen 9 7950X that
 /// recorded the vectors: each a last-bit or C1 difference where the CPU's
-/// own result is not correctly rounded.
-const FALLBACK_MISMATCHES: &[(&str, usize)] = &[("d9f0", 5), ("d9f1", 2), ("d9f3", 9), ("d9f9", 4)];
+/// own result is not correctly rounded. FPTAN, FSINCOS, FSIN and FCOS
+/// reduce by the CPU's 66-bit pi as the CPU does; most of their differences
+/// are operands so small that the sine is the operand itself, where the
+/// CPU gives it, or one unit less, with C1 set by a rule not measured yet.
+const FALLBACK_MISMATCHES: &[(&str, usize)] = &[
+    ("d9f0", 5),
+    ("d9f1", 2),
+    ("d9f3", 9),
+    ("d9f9", 4),
+    ("d9f2", 22),
+    ("d9fb", 47),
+    ("d9fe", 372),
+    ("d9ff", 376),
+];
 
 /// Runs the vectors of [`FALLBACK_MISMATCHES`] through the harness built
 /// with the binary128 fallback and checks each form's count of vectors
