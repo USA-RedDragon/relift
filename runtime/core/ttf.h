@@ -1,8 +1,10 @@
 /**
  * @file ttf.h
- * @brief A small TrueType reader and rasterizer for the runtime's own text:
- * glyph outlines (glyf, simple and composite) found through cmap formats 4
- * and 12, drawn with exact area coverage. No hinting, kerning or shaping.
+ * @brief A small OpenType reader and rasterizer for the runtime's own text:
+ * glyph outlines (TrueType glyf, simple and composite, or CFF Type 2
+ * charstrings with their subroutines, name- or CID-keyed) found through cmap
+ * formats 4 and 12, drawn with exact area coverage. No hinting, kerning or
+ * shaping.
  */
 #ifndef RELIFT_CORE_TTF_H
 #define RELIFT_CORE_TTF_H
@@ -20,6 +22,8 @@ typedef struct rl_ttf {
     bool loca_long;
     uint16_t upem, nglyphs, nmetrics;
     int16_t ascent, descent;
+    /** @brief CFF outlines (an OpenType 'OTTO' font): the CFF table and the offsets of its INDEXes, 0 for glyf. */
+    uint32_t cff, charstrings, gsubrs, subrs, fdarray, fdselect;
 } rl_ttf;
 
 /** @brief A coverage bitmap of one glyph: w by h bytes, its top left at (x, y) from the pen on the baseline. */
@@ -29,7 +33,7 @@ typedef struct rl_ttf_bitmap {
     uint32_t w, h;
 } rl_ttf_bitmap;
 
-/** @brief Reads the tables of a TrueType font; false when data is not one (or is CFF-flavored). */
+/** @brief Reads the tables of an OpenType font (TrueType or CFF outlines); false when data is not one. */
 bool rl_ttf_init(rl_ttf *f, const uint8_t *data, size_t n);
 /** @brief The glyph of code point cp, 0 (the missing glyph) when the font has none. */
 uint32_t rl_ttf_glyph(const rl_ttf *f, uint32_t cp);
