@@ -3299,6 +3299,7 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     if (st->ncolor >= 4)
         nvn_trace_wide_draws++;
     nvn_scene_draw(r);
+    nvn_motion_draw(r);
     count_command();
     if (nvn_trace_active)
         nvn_trace_begin(r, "draw");

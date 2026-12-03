@@ -13,6 +13,7 @@
 #ifndef RELIFT_CORE_FRAMEGEN_H
 #define RELIFT_CORE_FRAMEGEN_H
 
+#include <relift/framegen.h>
 #include <relift/post.h>
 #include <relift/upscale.h>
 
@@ -60,8 +61,12 @@ void rl_fg_capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_input
 /** @brief The GPU has finished the captures recorded so far (rl_upscaler_retire). */
 void rl_fg_capture_retire(void);
 
-/** @brief The newest field's number, 0 for none: a game frame whose present sees a new number has motion. */
-uint64_t rl_fg_latest(void);
+
+/** @brief rl_fg_make's field number for optical flow between the two frames, for frames with no field. */
+#define RL_FG_FLOW UINT64_MAX
+
+/** @brief Whether optical flow may stand in for a missing field (RELIFT_FG_FLOW=0 turns it off for an A/B). */
+bool rl_fg_flow_allowed(void);
 
 /** @brief A game frame for rl_fg_make: a VkImage in TRANSFER_SRC_OPTIMAL with SAMPLED usage, its format and size. */
 typedef struct rl_fg_frame {
