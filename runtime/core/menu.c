@@ -831,6 +831,7 @@ static int build(row *rows, int max, char *title, size_t tn, bool *two_col_ok)
     if (g.page < 0)
         g.page = 0;
     *two_col_ok = false;
+    g.nfilters = 0;
     if (*g.choice_key) {
         const rl_setting_def *d = rl_settings_def(g.choice_key);
         if (d)
@@ -840,7 +841,7 @@ static int build(row *rows, int max, char *title, size_t tn, bool *two_col_ok)
     if (*g.sub) {
         snprintf(title, tn, "%s", g.sub);
         int n = page_rows(g.sub, rows, max);
-        return pr->filters && pr->filters(&g, g.sub) ? filtered(rows, n) : (g.nfilters = 0, n);
+        return pr->filters && pr->filters(&g, g.sub) ? filtered(rows, n) : n;
     }
     const char *p = names[g.page];
     snprintf(title, tn, "%s", page_title(p));
