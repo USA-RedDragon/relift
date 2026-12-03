@@ -380,6 +380,26 @@ uint64_t hos_used_memory_walk(void)
     return hos.stack_bytes + used_in(0, hos.vm.size);
 }
 
+size_t hos_rw_regions(void *user, uint64_t (*out)[2], size_t cap)
+{
+    (void)user;
+    size_t n = 0;
+    for (uint64_t a = 0; a < hos.vm.size;) {
+        rl_vm_block b = rl_vm_query(&hos.vm, a);
+        if (!b.size)
+            break;
+        if ((b.perm & RL_VM_RW) == RL_VM_RW && counts_as_used(state_of(&b))) {
+            if (n < cap) {
+                out[n][0] = b.addr;
+                out[n][1] = b.addr + b.size;
+            }
+            n++;
+        }
+        a = b.addr + b.size;
+    }
+    return n;
+}
+
 rl_result hos_set_heap_size(uint64_t size, uint64_t *out)
 {
     rl_result rc = KR_SUCCESS;

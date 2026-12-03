@@ -120,4 +120,18 @@ RL_RUNTIME_API void rl_prompts_loaded(const uint8_t *mem, uint64_t addr, uint64_
 /** @brief The range noted at addr (rl_prompts_loaded) was given back: nothing is written there any more. */
 RL_RUNTIME_API void rl_prompts_unloaded(uint64_t addr);
 
+/**
+ * @brief How a guest lists the ranges of its memory a game keeps its loaded files in: up to cap of them into out
+ * ({first, end}); returns how many there are.
+ */
+typedef size_t rl_prompts_regions_fn(void *user, uint64_t (*out)[2], size_t cap);
+
+/**
+ * @brief Sets the guest's lister of its memory ranges. A served file the game keeps in its own memory (a layout
+ * archive: the overlay's seek files) is looked for there, at page starts by its first bytes, when a change needs it,
+ * and written only where it still holds the bytes shown there last (the game makes values of some of a loaded
+ * file's bytes, such as offsets into pointers). Without a lister such a file changes only at the next start.
+ */
+RL_RUNTIME_API void rl_prompts_set_regions(rl_prompts_regions_fn *fn, void *user);
+
 #endif

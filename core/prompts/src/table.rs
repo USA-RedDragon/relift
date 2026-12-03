@@ -37,12 +37,59 @@
 //! [[prompts.diagram]]
 //! file = "UI/Common.bntx.zs"
 //! family = "xbox"
+//! # textures that show the input bound to a control: one picture per gamepad input ({input}: its name); with
+//! # over, drawn over the plain picture and written only where some picture changes it
+//! bound = [
+//!     { texture = "LetterA", control = "a", images = "faces/xbox/bound/letter.{input}.png" },
+//!     { texture = "Lines", control = "a", images = "faces/xbox/bound/lines.a.{input}.png", over = true },
+//! ]
 //! [prompts.diagram.textures]
 //! Pad = "faces/xbox/Pad.png"
 //! # each grey of the image (its RGB mean) takes the colour given for it, between two given greys the blend
 //! PadTinted = { image = "faces/xbox/Pad.png", recolor = { "51" = "#100c08", "100" = "#5a4a30" } }
 //! # the game's own texture kept inside these boxes (x0, y0, x1, y1), the image the lighter over it
 //! Lines = { image = "faces/xbox/Lines.png", keep = [[0, 0, 147, 1511]] }
+//! ```
+//!
+//! A `[[prompts.places]]` moves parts of a layout to where the gamepad inputs
+//! bound to some controls are (a ring of buttons whose places follow a
+//! rebind). `places` names the pad input at each place, control i's own
+//! place being place i. Each control goes to the place of its bound input,
+//! unless an earlier control took it; one bound elsewhere (or not to a pad)
+//! to its own place when free, else to the first free one. `moves` gives,
+//! for a control at a place, what to write in each copy of the layout
+//! (`copies`: each `start` in the file that holds `holds` before the next
+//! one), at offsets in the copy: bytes copied from elsewhere in it, or
+//! 32-bit floats. `expect` checks the copy is the layout known (the parts
+//! stay as the game has them when it is not). Keyboards keep the own places.
+//!
+//! ```toml
+//! [[prompts.places]]
+//! file = "UI/Layouts.blarc.zs"
+//! copies = { start = "BFFH", holds = "Ring\u0000RootPane" }
+//! controls = ["a", "b"]
+//! places = ["east", "south"]
+//! expect = [{ at = 0x100, f32 = [320.0, 320.0] }]
+//! [prompts.places.moves]
+//! "a.south" = [{ to = 0x204, from = 0x304, len = 8 }, { to = 0x220, f32 = [0.0, -80.0] }]
+//! ```
+//!
+//! A `[[prompts.spacing]]` makes room in a layout for wide buttons: a row of
+//! button icons (`icons`: each one's control and the font code its text
+//! shows it with) laid out from the left, each a fixed step apart. An icon
+//! whose drawing's advance is past `fits` font units moves the icons before
+//! it and the row's text left by the excess times `scale` (layout units per
+//! font unit, rounded); the last icon stays. `xs` names the floats (an x) of
+//! each icon's panes and of the text's (slot = the number of icons), as
+//! offsets of the file's content.
+//!
+//! ```toml
+//! [[prompts.spacing]]
+//! file = "UI/Layouts.blarc.zs"
+//! fits = 720
+//! scale = 0.1
+//! icons = [["l", "E044"], ["a", "E040"]]
+//! xs = [[0x1000, 0], [0x1044, 1], [0x0ff0, 2]]
 //! ```
 
 use std::collections::BTreeMap;
@@ -119,6 +166,57 @@ pub struct Table {
     pub guest: BTreeMap<String, toml::Table>,
     /// The families' own pictures.
     pub diagrams: Vec<Diagram>,
+    /// Layout parts that follow the controls' inputs.
+    pub places: Vec<Places>,
+    /// Rows of icons spaced for wide buttons.
+    pub spacing: Vec<Spacing>,
+}
+
+/// A row of button icons in a layout, spaced for wide drawings.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spacing {
+    /// The file, in the game's file system.
+    pub file: String,
+    /// The port of the controls.
+    pub port: String,
+    /// The advance (font units) an icon takes with no room made.
+    pub fits: f32,
+    /// Layout units per font unit past `fits`.
+    pub scale: f32,
+    /// Each icon's control and its font code, left to right.
+    pub icons: Vec<(String, u32)>,
+    /// Each float x of the row: its content offset and slot (an icon's index, or the number of icons for the text).
+    pub xs: Vec<(u32, usize)>,
+}
+
+/// One write of a [`Places`] move, at an offset of a layout copy.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Write {
+    /// `len` bytes copied from `from` of the same copy.
+    Copy { to: u32, from: u32, len: u32 },
+    /// Little-endian 32-bit floats.
+    Floats { to: u32, values: Vec<f32> },
+}
+
+/// Parts of a layout placed where the inputs bound to some controls are.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Places {
+    /// The file, in the game's file system.
+    pub file: String,
+    /// The bytes each copy of the layout starts with.
+    pub start: Vec<u8>,
+    /// Bytes a copy holds before the next start.
+    pub holds: Vec<u8>,
+    /// The port of the controls.
+    pub port: String,
+    /// The controls; control i's own place is place i.
+    pub controls: Vec<String>,
+    /// The gamepad input (relift input name) at each place.
+    pub places: Vec<String>,
+    /// Values a copy has when it is the layout known.
+    pub expect: Vec<Write>,
+    /// For (control, place): what to write in each copy.
+    pub moves: BTreeMap<(usize, usize), Vec<Write>>,
 }
 
 /// A family's own pictures in a texture archive of the game.
@@ -130,6 +228,26 @@ pub struct Diagram {
     pub family: String,
     /// Each texture's picture.
     pub textures: BTreeMap<String, Picture>,
+    /// Textures whose picture follows the input bound to a control.
+    pub bound: Vec<Bound>,
+}
+
+/// A texture showing the input bound to a control: one picture per gamepad input.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Bound {
+    /// The texture.
+    pub texture: String,
+    /// The port of the control.
+    pub port: String,
+    /// The control.
+    pub control: String,
+    /// The pictures' path, `{input}` standing for each gamepad input's name.
+    pub images: String,
+    /// Each picture is drawn over the texture's plain picture (`textures`, required), the lighter of the two, and only
+    /// the blocks some picture changes are written (several controls' lines on one texture); the family's own is the
+    /// picture of the control's default input. Otherwise each picture is the whole texture, and an input without a
+    /// file keeps the plain picture, else the game's own.
+    pub over: bool,
 }
 
 /// The picture a texture takes.
@@ -178,6 +296,16 @@ impl Table {
                 ("diagram", toml::Value::Array(a)) => {
                     for d in a {
                         out.diagrams.push(diagram(d)?);
+                    }
+                }
+                ("spacing", toml::Value::Array(a)) => {
+                    for p in a {
+                        out.spacing.push(spacing(p)?);
+                    }
+                }
+                ("places", toml::Value::Array(a)) => {
+                    for p in a {
+                        out.places.push(places(p)?);
                     }
                 }
                 (_, toml::Value::Table(g)) => {
@@ -348,8 +476,49 @@ fn diagram(v: &toml::Value) -> Result<Diagram, Error> {
         };
         textures.insert(name.clone(), pic);
     }
+    let mut bound = Vec::new();
+    if let Some(b) = t.get("bound") {
+        let b = b
+            .as_array()
+            .ok_or_else(|| Error(format!("prompts.diagram {file}: bound is not a list")))?;
+        for v in b {
+            let bad = |what: &str| Error(format!("prompts.diagram {file}: bound: {what}"));
+            let e = v.as_table().ok_or_else(|| bad("holds a non-table"))?;
+            let s = |k: &str| e.get(k).and_then(toml::Value::as_str).map(str::to_string);
+            let texture = s("texture").ok_or_else(|| bad("needs texture = \"<name>\""))?;
+            let control = s("control").ok_or_else(|| bad("needs control = \"<control>\""))?;
+            let images = s("images")
+                .filter(|i| i.contains("{input}"))
+                .ok_or_else(|| bad("needs images = \"<path with {input}>\""))?;
+            let over = match e.get("over") {
+                None => false,
+                Some(toml::Value::Boolean(o)) => *o,
+                Some(_) => return Err(bad("over is not true or false")),
+            };
+            if over && !textures.contains_key(&texture) {
+                return Err(bad(&format!(
+                    "{texture} is drawn over its plain picture, and has none"
+                )));
+            }
+            for k in e.keys() {
+                if !matches!(
+                    k.as_str(),
+                    "texture" | "control" | "images" | "port" | "over"
+                ) {
+                    return Err(bad(&format!("`{k}` is not a key of it")));
+                }
+            }
+            bound.push(Bound {
+                texture,
+                port: s("port").unwrap_or_else(|| "p1".into()),
+                control,
+                images,
+                over,
+            });
+        }
+    }
     for k in t.keys() {
-        if !matches!(k.as_str(), "file" | "family" | "textures") {
+        if !matches!(k.as_str(), "file" | "family" | "textures" | "bound") {
             return Err(Error(format!(
                 "prompts.diagram {file}: `{k}` is not a key of it"
             )));
@@ -359,6 +528,215 @@ fn diagram(v: &toml::Value) -> Result<Diagram, Error> {
         file,
         family,
         textures,
+        bound,
+    })
+}
+
+fn write_of(v: &toml::Value, bad: &dyn Fn(&str) -> Error, key: &str) -> Result<Write, Error> {
+    let t = v.as_table().ok_or_else(|| bad("a write is not a table"))?;
+    let n = |k: &str| {
+        t.get(k)
+            .and_then(toml::Value::as_integer)
+            .and_then(|v| u32::try_from(v).ok())
+    };
+    let to = n(key).ok_or_else(|| bad(&format!("a write needs {key} = <offset>")))?;
+    if let Some(f) = t.get("f32") {
+        let values = f
+            .as_array()
+            .ok_or_else(|| bad("f32 is not a list"))?
+            .iter()
+            .map(|v| {
+                v.as_float()
+                    .or_else(|| v.as_integer().map(|i| i as f64))
+                    .map(|v| v as f32)
+                    .ok_or_else(|| bad("an f32 value is not a number"))
+            })
+            .collect::<Result<_, _>>()?;
+        return Ok(Write::Floats { to, values });
+    }
+    match (n("from"), n("len")) {
+        (Some(from), Some(len)) => Ok(Write::Copy { to, from, len }),
+        _ => Err(bad("a write needs from and len, or f32")),
+    }
+}
+
+fn spacing(v: &toml::Value) -> Result<Spacing, Error> {
+    let t = v
+        .as_table()
+        .ok_or_else(|| Error("prompts.spacing holds a non-table".into()))?;
+    let file = t
+        .get("file")
+        .and_then(toml::Value::as_str)
+        .ok_or_else(|| Error("prompts.spacing needs file = \"<path>\"".into()))?
+        .to_string();
+    let bad = |what: &str| Error(format!("prompts.spacing {file}: {what}"));
+    let num = |k: &str| {
+        t.get(k)
+            .and_then(|v| v.as_float().or_else(|| v.as_integer().map(|i| i as f64)))
+            .map(|v| v as f32)
+            .ok_or_else(|| bad(&format!("needs {k} = <number>")))
+    };
+    let (fits, scale) = (num("fits")?, num("scale")?);
+    let mut icons = Vec::new();
+    for i in t
+        .get("icons")
+        .and_then(toml::Value::as_array)
+        .ok_or_else(|| bad("needs icons = [[control, code], ...]"))?
+    {
+        let pair = i.as_array().map(|a| (a.first(), a.get(1), a.len()));
+        let Some((Some(c), Some(code), 2)) = pair else {
+            return Err(bad("an icon is not [control, code]"));
+        };
+        let code = code
+            .as_str()
+            .and_then(|s| u32::from_str_radix(s.trim_start_matches("U+"), 16).ok())
+            .ok_or_else(|| bad("an icon's code is not hex"))?;
+        let c = c
+            .as_str()
+            .ok_or_else(|| bad("an icon's control is not a string"))?;
+        icons.push((c.to_string(), code));
+    }
+    if icons.len() < 2 {
+        return Err(bad("needs two icons or more"));
+    }
+    let mut xs = Vec::new();
+    for x in t
+        .get("xs")
+        .and_then(toml::Value::as_array)
+        .ok_or_else(|| bad("needs xs = [[offset, slot], ...]"))?
+    {
+        let n: Vec<i64> = x
+            .as_array()
+            .map(|a| a.iter().filter_map(toml::Value::as_integer).collect())
+            .unwrap_or_default();
+        let [at, slot] = n[..] else {
+            return Err(bad("an x is not [offset, slot]"));
+        };
+        let at = u32::try_from(at).map_err(|_| bad("an x's offset is not a u32"))?;
+        let slot = usize::try_from(slot)
+            .ok()
+            .filter(|s| *s <= icons.len())
+            .ok_or_else(|| bad("an x's slot is past the text's"))?;
+        xs.push((at, slot));
+    }
+    for k in t.keys() {
+        if !matches!(
+            k.as_str(),
+            "file" | "port" | "fits" | "scale" | "icons" | "xs"
+        ) {
+            return Err(bad(&format!("`{k}` is not a key of it")));
+        }
+    }
+    let port = t
+        .get("port")
+        .and_then(toml::Value::as_str)
+        .unwrap_or("p1")
+        .to_string();
+    Ok(Spacing {
+        file,
+        port,
+        fits,
+        scale,
+        icons,
+        xs,
+    })
+}
+
+fn places(v: &toml::Value) -> Result<Places, Error> {
+    let t = v
+        .as_table()
+        .ok_or_else(|| Error("prompts.places holds a non-table".into()))?;
+    let file = t
+        .get("file")
+        .and_then(toml::Value::as_str)
+        .ok_or_else(|| Error("prompts.places needs file = \"<path>\"".into()))?
+        .to_string();
+    let bad = |what: &str| Error(format!("prompts.places {file}: {what}"));
+    let strings = |k: &str| -> Result<Vec<String>, Error> {
+        t.get(k)
+            .and_then(toml::Value::as_array)
+            .ok_or_else(|| bad(&format!("needs {k} = [...]")))?
+            .iter()
+            .map(|s| {
+                s.as_str()
+                    .map(str::to_string)
+                    .ok_or_else(|| bad(&format!("{k} holds a non-string")))
+            })
+            .collect()
+    };
+    let controls = strings("controls")?;
+    let places = strings("places")?;
+    if controls.len() != places.len() || controls.is_empty() {
+        return Err(bad("needs as many places as controls"));
+    }
+    let copies = t
+        .get("copies")
+        .and_then(toml::Value::as_table)
+        .ok_or_else(|| bad("needs copies = { start, holds }"))?;
+    let text = |k: &str| {
+        copies
+            .get(k)
+            .and_then(toml::Value::as_str)
+            .map(|s| s.as_bytes().to_vec())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| bad(&format!("copies needs {k}")))
+    };
+    let (start, holds) = (text("start")?, text("holds")?);
+    let mut expect = Vec::new();
+    for e in t
+        .get("expect")
+        .map(|e| e.as_array().ok_or_else(|| bad("expect is not a list")))
+        .transpose()?
+        .into_iter()
+        .flatten()
+    {
+        expect.push(write_of(e, &bad, "at")?);
+    }
+    let mut moves = BTreeMap::new();
+    let m = t
+        .get("moves")
+        .and_then(toml::Value::as_table)
+        .ok_or_else(|| bad("needs a moves table"))?;
+    for (k, v) in m {
+        let (c, p) = k
+            .split_once('.')
+            .and_then(|(c, p)| {
+                Some((
+                    controls.iter().position(|x| x == c)?,
+                    places.iter().position(|x| x == p)?,
+                ))
+            })
+            .ok_or_else(|| bad(&format!("moves: `{k}` is not <control>.<place>")))?;
+        let writes = v
+            .as_array()
+            .ok_or_else(|| bad(&format!("moves: {k} is not a list")))?
+            .iter()
+            .map(|w| write_of(w, &bad, "to"))
+            .collect::<Result<_, _>>()?;
+        moves.insert((c, p), writes);
+    }
+    for k in t.keys() {
+        if !matches!(
+            k.as_str(),
+            "file" | "port" | "copies" | "controls" | "places" | "expect" | "moves"
+        ) {
+            return Err(bad(&format!("`{k}` is not a key of it")));
+        }
+    }
+    let port = t
+        .get("port")
+        .and_then(toml::Value::as_str)
+        .unwrap_or("p1")
+        .to_string();
+    Ok(Places {
+        file,
+        start,
+        holds,
+        port,
+        controls,
+        places,
+        expect,
+        moves,
     })
 }
 
@@ -401,6 +779,10 @@ mod tests {
             [[prompts.diagram]]
             file = "UI/Common.bntx"
             family = "xbox"
+            bound = [
+                { texture = "LetterA", control = "a", images = "faces/LetterA.{input}.png" },
+                { texture = "Lines", control = "zl", images = "faces/l.{input}.png", over = true },
+            ]
             [prompts.diagram.textures]
             Pad = "faces/Pad.png"
             Tint = { image = "faces/Pad.png", recolor = { "100" = "#5a4a30", "51" = "#100c08" } }
@@ -420,6 +802,15 @@ mod tests {
             [(51, [0x10, 0x0c, 0x08]), (100, [0x5a, 0x4a, 0x30])]
         );
         assert_eq!(d.textures["Lines"].keep, [[0, 0, 147, 1511]]);
+        assert_eq!(
+            (
+                d.bound[0].texture.as_str(),
+                d.bound[0].control.as_str(),
+                d.bound[0].over
+            ),
+            ("LetterA", "a", false)
+        );
+        assert!(d.bound[1].over);
         let bad: toml::Table = toml::from_str(
             "[[prompts.diagram]]\nfile = \"f\"\nfamily = \"gamecube\"\ntextures = {}",
         )
@@ -455,6 +846,88 @@ mod tests {
             .expect("toml");
             assert!(Table::from_manifest(&doc).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn reads_places_with_copies_expectations_and_moves() {
+        let doc: toml::Table = toml::from_str(
+            r#"
+            [[prompts.places]]
+            file = "UI/L.blarc"
+            copies = { start = "BFFH", holds = "Ring" }
+            controls = ["a", "b"]
+            places = ["east", "south"]
+            expect = [{ at = 0x100, f32 = [320.0, 320] }]
+            [prompts.places.moves]
+            "a.south" = [{ to = 4, from = 8, len = 2 }, { to = 0x20, f32 = [0.0, -80.0] }]
+            "#,
+        )
+        .expect("toml");
+        let t = Table::from_manifest(&doc).expect("table").expect("some");
+        let p = &t.places[0];
+        assert_eq!(
+            (p.start.as_slice(), p.holds.as_slice()),
+            (&b"BFFH"[..], &b"Ring"[..])
+        );
+        assert_eq!(
+            p.expect,
+            [Write::Floats {
+                to: 0x100,
+                values: vec![320.0, 320.0]
+            }]
+        );
+        assert_eq!(
+            p.moves[&(0, 1)],
+            [
+                Write::Copy {
+                    to: 4,
+                    from: 8,
+                    len: 2
+                },
+                Write::Floats {
+                    to: 0x20,
+                    values: vec![0.0, -80.0]
+                }
+            ]
+        );
+        for bad in [
+            "controls = [\"a\"]\nplaces = [\"east\", \"south\"]",
+            "controls = [\"a\"]\nplaces = [\"east\"]\nmoves = { \"a.west\" = [] }",
+        ] {
+            let doc: toml::Table = toml::from_str(&format!(
+                "[[prompts.places]]\nfile = \"f\"\ncopies = {{ start = \"B\", holds = \"R\" }}\n{bad}"
+            ))
+            .expect("toml");
+            assert!(Table::from_manifest(&doc).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn reads_a_row_spaced_for_wide_icons() {
+        let doc: toml::Table = toml::from_str(
+            r#"
+            [[prompts.spacing]]
+            file = "UI/L.blarc"
+            fits = 720
+            scale = 0.1
+            icons = [["l", "E044"], ["a", "E040"]]
+            xs = [[0x1000, 0], [0x1044, 1], [0x0ff0, 2]]
+            "#,
+        )
+        .expect("toml");
+        let t = Table::from_manifest(&doc).expect("table").expect("some");
+        let s = &t.spacing[0];
+        assert_eq!(
+            s.icons,
+            [("l".to_string(), 0xE044), ("a".to_string(), 0xE040)]
+        );
+        assert_eq!(s.xs, [(0x1000, 0), (0x1044, 1), (0x0ff0, 2)]);
+        assert_eq!((s.fits, s.scale), (720.0, 0.1));
+        let bad: toml::Table = toml::from_str(
+            "[[prompts.spacing]]\nfile = \"f\"\nfits = 1\nscale = 1\nicons = [[\"l\", \"E044\"], [\"a\", \"E040\"]]\nxs = [[4, 3]]",
+        )
+        .expect("toml");
+        assert!(Table::from_manifest(&bad).is_err());
     }
 
     #[test]

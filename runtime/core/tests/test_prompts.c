@@ -98,12 +98,13 @@ TEST(the_bound_inputs_variant_is_written_and_follows_rebinding)
 
     buf o = { { 0 }, 0 };
     put(&o, "RLPROMPT", 8);
-    put32(&o, 3);
+    put32(&o, 4);
     put32(&o, 1);
     putstr(&o, "Font/Icons.otf");
     putstr(&o, "0.bin");
     put32(&o, 4);
     put32(&o, 0);
+    put8(&o, 0);
     put32(&o, 0);   /* (no anchors, no samples) */
     put32(&o, 0);
     put32(&o, 1);
@@ -113,6 +114,7 @@ TEST(the_bound_inputs_variant_is_written_and_follows_rebinding)
     put8(&o, 0);
     put32(&o, 0xE040);
     put32(&o, 0xF0FF);
+    put8(&o, 0);
     put32(&o, 4);
     variant(&o, RL_FAMILY_XBOX, RL_PROMPT_PAD_BUTTON, 0, RL_BTN_EAST, 'e');
     variant(&o, RL_FAMILY_XBOX, RL_PROMPT_PAD_BUTTON, 0, RL_BTN_NORTH, 'n');
@@ -184,12 +186,13 @@ TEST(an_overlay_that_runs_past_its_file_is_refused)
 {
     buf o = { { 0 }, 0 };
     put(&o, "RLPROMPT", 8);
-    put32(&o, 3);
+    put32(&o, 4);
     put32(&o, 1);
     putstr(&o, "f");
     putstr(&o, "0.bin");
     put32(&o, 2);
     put32(&o, 0);
+    put8(&o, 0);
     put32(&o, 0);
     put32(&o, 0);
     put32(&o, 1);
@@ -199,6 +202,7 @@ TEST(an_overlay_that_runs_past_its_file_is_refused)
     put8(&o, 0);
     put32(&o, 0);
     put32(&o, 0);
+    put8(&o, 0);
     put32(&o, 1);
     variant(&o, 1, 0, 0, 0, 'x');
     CHECK(!rl_prompts_load(o.b, o.n, "."));
@@ -279,7 +283,7 @@ TEST(a_read_holding_the_read_lock_never_sees_a_change_half_written)
     uint8_t *ov = malloc(2 * BIG + 256), *o = ov;
     memcpy(o, "RLPROMPT", 8);
     o += 8;
-    const uint32_t head[2] = { 3, 1 };
+    const uint32_t head[2] = { 4, 1 };
     for (int w = 0; w < 2; w++)
         for (int k = 0; k < 4; k++)
             *o++ = (uint8_t)(head[w] >> (8 * k));
@@ -291,10 +295,13 @@ TEST(a_read_holding_the_read_lock_never_sees_a_change_half_written)
         memcpy(o, strs[i], n);
         o += n;
     }
-    const uint32_t mid[5] = { BIG, 0, 0, 0, 1 };   /* (size, no anchors, no samples, one slot) */
-    for (int w = 0; w < 5; w++)
+    const uint32_t mid[5] = { BIG, 0, 0, 0, 1 };   /* (size, not sought, no anchors, no samples, one slot) */
+    for (int w = 0; w < 5; w++) {
         for (int k = 0; k < 4; k++)
             *o++ = (uint8_t)(mid[w] >> (8 * k));
+        if (w == 1)
+            *o++ = 0;
+    }
     *o++ = 2;
     *o++ = 0;
     memcpy(o, "p1", 2);
@@ -305,9 +312,12 @@ TEST(a_read_holding_the_read_lock_never_sees_a_change_half_written)
     *o++ = 'a';
     *o++ = 0;
     const uint32_t codes[3] = { 0xE040, 0xF0FF, 2 };
-    for (int w = 0; w < 3; w++)
+    for (int w = 0; w < 3; w++) {
+        if (w == 2)
+            *o++ = 0;
         for (int k = 0; k < 4; k++)
             *o++ = (uint8_t)(codes[w] >> (8 * k));
+    }
     big_variant(&o, RL_FAMILY_XBOX, RL_BTN_EAST, 'e');
     big_variant(&o, RL_FAMILY_XBOX, RL_BTN_NORTH, 'n');
     CHECK(rl_prompts_load(ov, (size_t)(o - ov), made));
@@ -389,12 +399,13 @@ TEST(a_loaded_copy_found_by_its_samples_follows_the_family)
 
     buf o = { { 0 }, 0 };
     put(&o, "RLPROMPT", 8);
-    put32(&o, 3);
+    put32(&o, 4);
     put32(&o, 1);
     putstr(&o, "UI/Pics.bntx");
     putstr(&o, "0.bin");
     put32(&o, 9);
     put32(&o, 0);
+    put8(&o, 0);
     put32(&o, 2);   /* anchors: the file's start, or its data at 4 */
     put32(&o, 0);
     put32(&o, 4);
@@ -407,6 +418,7 @@ TEST(a_loaded_copy_found_by_its_samples_follows_the_family)
     put8(&o, 0);
     put32(&o, 0);
     put32(&o, 0);
+    put8(&o, 0);
     put32(&o, 2);
     live_variant(&o, RL_FAMILY_XBOX, 'x');
     live_variant(&o, RL_PROMPTS_OWN, 'X');
@@ -451,6 +463,126 @@ TEST(a_loaded_copy_found_by_its_samples_follows_the_family)
     rmdir(path);
     rmdir(out);
     snprintf(path, sizeof path, "%s/0.bin", made);
+    remove(path);
+    rmdir(made);
+}
+
+TEST(a_variant_with_any_input_serves_when_no_exact_one_matches)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_ports_reset();
+    CHECK(rl_ports_declare(ports, 1));
+    CHECK_EQ(rl_settings_set("input.prompts", "xbox"), RL_SETTING_OK);
+    char made[] = "./rl_prompts_made_XXXXXX";
+    CHECK(mkdtemp(made) != NULL);
+    char path[256];
+    snprintf(path, sizeof path, "%s/0.bin", made);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    fwrite("ABCD", 1, 4, f);
+    fclose(f);
+
+    buf o = { { 0 }, 0 };
+    put(&o, "RLPROMPT", 8);
+    put32(&o, 4);
+    put32(&o, 1);
+    putstr(&o, "UI/Ring.blarc");
+    putstr(&o, "0.bin");
+    put32(&o, 4);
+    put32(&o, 0);
+    put8(&o, 1);
+    put32(&o, 0);
+    put32(&o, 0);
+    put32(&o, 1);
+    putstr(&o, "p1");
+    put8(&o, 1);
+    putstr(&o, "a");
+    put8(&o, 0);
+    put32(&o, 0);
+    put32(&o, 0);
+    put8(&o, 0);
+    put32(&o, 2);
+    variant(&o, 0xff, 0xff, 0, 0, 'w');
+    variant(&o, 0xff, RL_PROMPT_PAD_BUTTON, 0, RL_BTN_EAST, 'e');
+    CHECK(rl_prompts_load(o.b, o.n, made));
+    size_t n = 0;
+    char *b = rl_prompts_file("UI/Ring.blarc", &n);
+    CHECK(b != NULL && n == 4);
+    CHECK_EQ(b[2], 'e');
+    free(b);
+    CHECK(rl_ports_bind("p1", "a", "gamepad:north"));
+    b = rl_prompts_file("UI/Ring.blarc", &n);
+    CHECK(b != NULL);
+    CHECK_EQ(b[2], 'w');
+    free(b);
+    remove(path);
+    rmdir(made);
+}
+
+TEST(an_add_slots_deltas_sum_onto_the_files_floats)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_ports_reset();
+    CHECK(rl_ports_declare(ports, 1));
+    CHECK_EQ(rl_settings_set("input.prompts", "xbox"), RL_SETTING_OK);
+    char made[] = "./rl_prompts_made_XXXXXX";
+    CHECK(mkdtemp(made) != NULL);
+    char path[256];
+    snprintf(path, sizeof path, "%s/0.bin", made);
+    const float xs[2] = { 100.0f, 5.0f };
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    fwrite(xs, 4, 2, f);
+    fclose(f);
+
+    buf o = { { 0 }, 0 };
+    put(&o, "RLPROMPT", 8);
+    put32(&o, 4);
+    put32(&o, 1);
+    putstr(&o, "UI/Row.blarc");
+    putstr(&o, "0.bin");
+    put32(&o, 8);
+    put32(&o, 0);
+    put8(&o, 1);
+    put32(&o, 0);
+    put32(&o, 0);
+    put32(&o, 2);
+    const float d = -31.0f;
+    for (int s = 0; s < 2; s++) {
+        putstr(&o, "p1");
+        put8(&o, 1);
+        putstr(&o, "a");
+        put8(&o, 0);
+        put32(&o, 0);
+        put32(&o, 0);
+        put8(&o, 1);
+        put32(&o, 1);
+        put8(&o, RL_FAMILY_XBOX);
+        put8(&o, 1);
+        put8(&o, RL_PROMPT_PAD_BUTTON);
+        put8(&o, 0);
+        put16(&o, RL_BTN_EAST);
+        put32(&o, 0);
+        put32(&o, 1);
+        put32(&o, 0);
+        put32(&o, 4);
+        put(&o, &d, 4);
+        put32(&o, 0);
+    }
+    CHECK(rl_prompts_load(o.b, o.n, made));
+    size_t n = 0;
+    float *b = rl_prompts_file("UI/Row.blarc", &n);
+    CHECK(b != NULL && n == 8);
+    CHECK(b[0] == 38.0f);
+    CHECK(b[1] == 5.0f);
+    free(b);
+    CHECK(rl_ports_bind("p1", "a", "gamepad:north"));
+    b = rl_prompts_file("UI/Row.blarc", &n);
+    CHECK(b != NULL);
+    CHECK(b[0] == 100.0f);
+    free(b);
     remove(path);
     rmdir(made);
 }
