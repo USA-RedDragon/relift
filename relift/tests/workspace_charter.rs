@@ -320,7 +320,43 @@ const CHARTERS: &[Charter] = &[
     Charter {
         member: "relift-cpu-x86",
         why: "the IA-32 decoder, lifter and frontend over the templates generated from the MIT Sail x86 model; the i386 Linux guest wires it in",
-        normal: &["relift-guest", "relift-ir"],
+        normal: &[
+            "relift-cpu-x86-rt",
+            "relift-cpu-x86-t32-base-0",
+            "relift-cpu-x86-t32-base-1",
+            "relift-cpu-x86-t32-base-2",
+            "relift-cpu-x86-t32-m0f-0",
+            "relift-cpu-x86-t32-m0f-1",
+            "relift-cpu-x86-t32-m0f-2",
+            "relift-cpu-x86-t32-m0f38-0",
+            "relift-cpu-x86-t32-m0f3a-0",
+            "relift-cpu-x86-t64-base-0",
+            "relift-cpu-x86-t64-base-1",
+            "relift-cpu-x86-t64-base-2",
+            "relift-cpu-x86-t64-base-3",
+            "relift-cpu-x86-t64-m0f-0",
+            "relift-cpu-x86-t64-m0f-1",
+            "relift-cpu-x86-t64-m0f-2",
+            "relift-cpu-x86-t64-m0f-3",
+            "relift-cpu-x86-t64-m0f38-0",
+            "relift-cpu-x86-t64-m0f3a-0",
+            "relift-guest",
+            "relift-ir",
+        ],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-cpu-x86-rt",
+        why: "what the x86 frontend shares with its generated template crates: the decoder, the register files and the template runtime",
+        normal: &["relift-ir"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: X86_TEMPLATES,
+        why: "a crate of generated x86 templates (cpus/x86/templates), over the template runtime only; the generator makes and names them",
+        normal: &["relift-cpu-x86-rt", "relift-ir"],
         dev: NONE,
         build: NONE,
     },
@@ -841,6 +877,7 @@ impl Folder {
             ["override", _] => Folder::Override,
             ["relift"] => Folder::Tool,
             ["cpus", _, "gen"] => Folder::Generator,
+            ["cpus", _, "templates", _] => Folder::Cpus,
             ["cpus", _, _] => Folder::Cpus,
             _ => {
                 panic!("member at {rel} sits in no folder the charter knows; add it to Folder::of")
@@ -1109,7 +1146,22 @@ impl Workspace {
     }
 }
 
+/// The row of every generated x86 template crate (`cpus/x86/templates/*`,
+/// named `relift-cpu-x86-t<bits>-<map>-<k>`): the generator fixes how many
+/// there are, so they share one row.
+const X86_TEMPLATES: &str = "relift-cpu-x86-t*";
+
+/// The charter row name of member `name`.
+fn row_name(name: &str) -> &str {
+    if name.starts_with("relift-cpu-x86-t") {
+        X86_TEMPLATES
+    } else {
+        name
+    }
+}
+
 fn charter(member: &str) -> &'static Charter {
+    let member = row_name(member);
     CHARTERS
         .iter()
         .find(|c| c.member == member)
@@ -1131,7 +1183,7 @@ fn report(what: &str, broken: Vec<String>) {
 #[test]
 fn every_member_has_a_charter_row() {
     let ws = workspace();
-    let members: BTreeSet<&str> = ws.members.values().map(|m| m.name.as_str()).collect();
+    let members: BTreeSet<&str> = ws.members.values().map(|m| row_name(&m.name)).collect();
     let rows: BTreeSet<&str> = CHARTERS.iter().map(|c| c.member).collect();
     assert_eq!(rows.len(), CHARTERS.len(), "a member has two charter rows");
     assert_eq!(
@@ -1298,9 +1350,11 @@ fn core_reaches_no_cpu_and_no_guest() {
     report("core/ reaches no CPU and no guest", broken);
 }
 
-/// `cpus/` crates reach only `core/ir` and `core/guest` among the members;
-/// a crate in a folder under `cpus/<cpu>/` (the generator aside) may also
-/// reach its own frontend `cpus/<cpu>`, and no other CPU's.
+/// `cpus/` crates reach only `core/ir` and `core/guest` among the members,
+/// and the crates of their own CPU: a crate in a folder under `cpus/<cpu>/`
+/// (the generator aside) its frontend `cpus/<cpu>`, the frontend its parts
+/// (the x86 frontend dispatches to its generated template crates), and no
+/// other CPU's.
 #[test]
 fn cpus_reach_only_ir_and_guest() {
     let ws = workspace();
@@ -1322,9 +1376,15 @@ fn cpus_reach_only_ir_and_guest() {
         let part = m.rel != own;
         let reached: Vec<_> = ws.members_reached(id);
         if part {
+            let from_frontend = cpus
+                .iter()
+                .find(|(_, f)| f.rel == own)
+                .is_some_and(|(fid, _)| {
+                    ws.members_reached(fid).iter().any(|(r, _)| r.rel == m.rel)
+                });
             assert!(
-                reached.iter().any(|(r, _)| r.rel == own),
-                "control: {} does not reach its frontend {own}, so the exception is not needed",
+                from_frontend || reached.iter().any(|(r, _)| r.rel == own),
+                "control: {} and its frontend {own} do not reach each other, so the exception is not needed",
                 m.name
             );
         }
@@ -1339,7 +1399,8 @@ fn cpus_reach_only_ir_and_guest() {
             );
         }
         for (r, route) in reached {
-            if !allowed.contains(&r.rel.as_str()) && !(part && r.rel == own) {
+            let mine = r.rel == own || r.rel.starts_with(&format!("{own}/"));
+            if !allowed.contains(&r.rel.as_str()) && !mine {
                 broken.push(format!(
                     "{} reaches {}: {}",
                     m.name,
@@ -1350,7 +1411,7 @@ fn cpus_reach_only_ir_and_guest() {
         }
     }
     report(
-        "cpus/ reach only core/ir, core/guest and their own frontend",
+        "cpus/ reach only core/ir, core/guest and their own CPU's crates",
         broken,
     );
 }
