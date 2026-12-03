@@ -30,6 +30,7 @@ pub mod kind;
 pub mod layers;
 pub mod linux;
 pub mod macapp;
+pub mod menu_theme;
 pub mod mods;
 pub mod n64;
 pub mod n64_picture;

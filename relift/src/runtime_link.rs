@@ -37,6 +37,13 @@
 //! with the generic configuration in `runtime/host/dav1d`. With
 //! `RELIFT_DAV1D_DIR=off` AV1 movies stay undecoded.
 
+//!
+//! RmlUi (MIT), which draws a game's own look of the settings screen
+//! (`[menu] theme`, crate::menu_theme), is compiled from source the same way
+//! when the project has a theme: `RELIFT_RMLUI_DIR` or
+//! `<cache>/sdk/rmlui/<version>/`, its core only (no font engine: the
+//! runtime's font reader draws its text), as C++17 without exceptions or RTTI.
+
 use std::path::{Path, PathBuf};
 
 use crate::import::BoxError;
@@ -370,6 +377,111 @@ pub const LIBVPX_PIN: Pinned = Pinned {
     top: "libvpx-1.17.0",
 };
 
+/// The pinned RmlUi release.
+pub const RMLUI_PIN: Pinned = Pinned {
+    name: "rmlui",
+    env: "RELIFT_RMLUI_DIR",
+    version: "6.3",
+    url: "https://github.com/mikke89/RmlUi/archive/refs/tags/6.3.tar.gz",
+    sha256: "d977298bb6147610e5984d5db85ddf284020d655a8713913f6982074f1dbdede",
+    top: "RmlUi-6.3",
+};
+
+/// RmlUi's source tree: `RELIFT_RMLUI_DIR`, else the pinned one in the cache.
+#[must_use]
+pub fn find_rmlui(cache_root: &Path) -> Option<PathBuf> {
+    let dir = match std::env::var_os(RMLUI_PIN.env) {
+        Some(v) if v == "off" => return None,
+        Some(v) if !v.is_empty() => PathBuf::from(v),
+        _ => pinned_dir(cache_root, &RMLUI_PIN),
+    };
+    dir.join("Source/Core/Core.cpp").is_file().then_some(dir)
+}
+
+/// Makes sure a build with a menu theme has RmlUi's source: the pinned
+/// release, fetched into the cache the first time, checked against its
+/// SHA-256 and unpacked into place in one rename.
+///
+/// # Errors
+///
+/// The source is not in the cache and cannot be fetched, does not match its
+/// hash, or does not unpack.
+pub fn ensure_rmlui_source(cache_root: &Path) -> Result<(), BoxError> {
+    ensure_pinned(cache_root, &RMLUI_PIN, |r| find_rmlui(r).is_some())
+}
+
+/// The defines RmlUi and the code using it are compiled with: a static
+/// library, and its bundled containers without exceptions.
+const RMLUI_DEFS: [&str; 3] = [
+    "-DRMLUI_STATIC_LIB",
+    "-DITLIB_FLAT_MAP_NO_THROW",
+    "-DITLIB_FLAT_SET_NO_THROW",
+];
+
+/// RmlUi's core sources (its own font engine left out) and the presenter
+/// glue (`runtime/host/menu_rmlui.cpp`), as C++17 with no exceptions or RTTI.
+fn rmlui_compiles(
+    rt: &Path,
+    src: &Path,
+    rt_flags: &[String],
+    obj: &dyn Fn(&Path) -> PathBuf,
+) -> std::io::Result<Vec<Compile>> {
+    let cxx = |f: &String| !f.starts_with("-std=") && !f.starts_with("-W") && f != "-pedantic";
+    let lang: Vec<String> = ["-x", "c++", "-std=c++17", "-fno-exceptions", "-fno-rtti"]
+        .map(String::from)
+        .into_iter()
+        .chain(RMLUI_DEFS.map(String::from))
+        .chain([format!("-I{}", src.join("Include").display())])
+        .collect();
+    let own: Vec<String> = rt_flags
+        .iter()
+        .filter(|f| cxx(f) && !f.starts_with("-I") && !f.starts_with("-D"))
+        .cloned()
+        .collect();
+    let mut files = Vec::new();
+    let mut dirs = vec![src.join("Source/Core")];
+    while let Some(d) = dirs.pop() {
+        for e in std::fs::read_dir(&d)? {
+            let p = e?.path();
+            if p.is_dir() {
+                if p.file_name().is_none_or(|n| n != "FontEngineDefault") {
+                    dirs.push(p);
+                }
+            } else if p.extension().is_some_and(|x| x == "cpp") {
+                files.push(p);
+            }
+        }
+    }
+    files.sort();
+    let mut out: Vec<Compile> = files
+        .into_iter()
+        .map(|s| {
+            let rel = s.strip_prefix(src).unwrap_or(&s).to_path_buf();
+            Compile {
+                obj: obj(&rt.join("host").join("rmlui").join(rel)),
+                src: s,
+                flags: own.iter().cloned().chain(lang.iter().cloned()).collect(),
+                pool: None,
+                stage: 0,
+            }
+        })
+        .collect();
+    let glue = rt.join("host").join("menu_rmlui.cpp");
+    out.push(Compile {
+        obj: obj(&glue),
+        src: glue,
+        flags: rt_flags
+            .iter()
+            .filter(|f| cxx(f))
+            .cloned()
+            .chain(lang)
+            .collect(),
+        pool: None,
+        stage: 0,
+    });
+    Ok(out)
+}
+
 /// The pinned dav1d release.
 pub const DAV1D_PIN: Pinned = Pinned {
     name: "dav1d",
@@ -537,6 +649,8 @@ pub struct Extras {
     /// links to make its shader tables on the device, and the flags it
     /// links with.
     pub xlate: Option<Xlate>,
+    /// RmlUi's source tree, compiled in for a game's own menu look.
+    pub rmlui: Option<PathBuf>,
 }
 
 /// The shader translator library a program links (see [`Extras::with_xlate`]).
@@ -740,6 +854,7 @@ pub fn extras(rt: &Path, cache_root: &Path) -> std::io::Result<Extras> {
         dav1d_asm: dav1d.as_ref().and_then(|_| native_dav1d_asm()),
         video: has_video(rt),
         xlate: None,
+        rmlui: None,
         dav1d,
     })
 }
@@ -804,6 +919,7 @@ pub fn android_extras(
         dav1d_asm: (target.abi == "arm64-v8a").then(aarch64_dav1d_asm),
         video: has_video(rt),
         xlate: None,
+        rmlui: None,
     })
 }
 
@@ -861,6 +977,7 @@ pub fn ios_extras(rt: &Path, deps: &crate::ios::Deps, with_vk: bool) -> std::io:
         dav1d_asm: None,
         video: has_video(rt),
         xlate: None,
+        rmlui: None,
     })
 }
 
@@ -1041,6 +1158,15 @@ impl Extras {
         }
         if let Some(v) = &self.vpx {
             out.extend(vpx_compiles(rt, v, rt_flags, obj));
+        }
+        if let Some(src) = &self.rmlui {
+            match rmlui_compiles(rt, src, rt_flags, obj) {
+                Ok(c) => out.extend(c),
+                Err(e) => eprintln!(
+                    "relift: RmlUi's source in {} cannot be listed: {e}",
+                    src.display()
+                ),
+            }
         }
         if let Some(v) = &self.dav1d {
             out.extend(dav1d_compiles(
@@ -1405,6 +1531,7 @@ mod tests {
             dav1d_asm: None,
             video: true,
             xlate: None,
+            rmlui: None,
         };
         e.with_xlate(Xlate {
             lib: PathBuf::from("/c/librelift_gpu_xlate.a"),
@@ -1436,6 +1563,7 @@ mod tests {
             dav1d_asm: None,
             video: true,
             xlate: None,
+            rmlui: None,
         };
         assert!(e.note().contains("headless"));
         assert!(e.defines().is_empty());
@@ -1463,6 +1591,7 @@ mod tests {
             dav1d_asm: None,
             video: true,
             xlate: None,
+            rmlui: None,
         };
         assert_eq!(e.defines(), ["-DRL_ADRENOTOOLS", "-I/a/include"]);
         assert_eq!(e.libs(), ["/a/lib/libadrenotools.so"]);
@@ -1487,6 +1616,7 @@ mod tests {
             dav1d_asm: None,
             video: true,
             xlate: None,
+            rmlui: None,
         };
         assert!(e.note().contains("vp9: libvpx (t)"));
         assert_eq!(e.defines(), ["-DRL_HOST_VP9"]);
@@ -1525,6 +1655,7 @@ mod tests {
             dav1d_asm: None,
             video: true,
             xlate: None,
+            rmlui: None,
         };
         assert!(e.note().contains("av1: dav1d (t)"));
         assert_eq!(e.assembler(), None);
@@ -1574,6 +1705,7 @@ mod tests {
             }),
             video: true,
             xlate: None,
+            rmlui: None,
         };
         assert_eq!(e.assembler(), Some(vec!["/bin/nasm".to_string()]));
         let rt = Path::new("/rt");
@@ -1619,6 +1751,7 @@ mod tests {
             dav1d_asm: Some(aarch64_dav1d_asm()),
             video: true,
             xlate: None,
+            rmlui: None,
         };
         assert_eq!(e.assembler(), None, "no NASM for arm64");
         let rt = Path::new("/rt");
@@ -1712,6 +1845,7 @@ mod tests {
             dav1d_asm: None,
             video: true,
             xlate: None,
+            rmlui: None,
         };
         std::fs::remove_dir_all(&m).unwrap();
         assert!(e.note().contains("MoltenVK linked (t)"));
