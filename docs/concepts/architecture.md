@@ -79,7 +79,7 @@ list of hard rules; read it before changing anything.
 ## 1. The crate graph
 
 One Cargo workspace (`Cargo.toml`), resolver <!-- docgen:cargo field=workspace.resolver -->`2`<!-- /docgen:cargo -->, edition <!-- docgen:cargo field=workspace.package.edition -->`2024`<!-- /docgen:cargo -->,
-toolchain pinned exactly in `rust-toolchain.toml` (channel <!-- docgen:cargo file=rust-toolchain.toml field=toolchain.channel -->`1.98.1`<!-- /docgen:cargo -->). Crates are grouped in
+toolchain pinned exactly in `rust-toolchain.toml` (channel <!-- docgen:cargo file=rust-toolchain.toml field=toolchain.channel -->`1.100.1`<!-- /docgen:cargo -->). Crates are grouped in
 folders by kind; package names stay flat (`relift-<area>`). `members` uses
 globs (`core/*`, `cpus/*`, `guests/*/*`, `override/*`) plus `relift` and
 `testguest`. No crate sits at the root of a folder that also holds nested
