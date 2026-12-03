@@ -1276,7 +1276,9 @@ RL_RUNTIME_API _Noreturn void rl_fp_mxcsr_bad(int fz, uint32_t csr);
 
 /**
  * @brief After MSR FPCR, with fpcr the new value of the slot: in RL_FP_MXCSR code, sets MXCSR's flush bits to FPCR.FZ
- * (one MXCSR read, a write only on a change); nothing elsewhere.
+ * (one MXCSR read, a write only on a change). On an arm64 host it sets the host's FPCR to the guest's, as
+ * rl_host_set_fpcr does: the inline fast paths there compute in the host's mode (rl_fp_fastz) and rely on it. Nothing
+ * elsewhere.
  */
 static inline void rl_msr_fpcr_mode(uint32_t fpcr)
 {
@@ -1284,6 +1286,9 @@ static inline void rl_msr_fpcr_mode(uint32_t fpcr)
     uint32_t csr = rl_csr_get(), want = (fpcr & RL_FPCR_FZ) ? RL_CSR_FZ : 0u;
     if ((csr & RL_CSR_FZ) != want)
         rl_csr_put((csr & ~RL_CSR_FZ) | want);
+#elif defined(__aarch64__)
+    uint64_t v = fpcr & RL_FPCR_GUEST;
+    __asm__ volatile("msr fpcr, %0" ::"r"(v));
 #else
     (void)fpcr;
 #endif
