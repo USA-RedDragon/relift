@@ -1287,6 +1287,22 @@ static uint64_t g_combo_ns;
  * program: only a game offers them (`game` in relift.toml, rl_app_is_game). An application keeps all its input. */
 static bool hotkeys_on(void) { return rl_app_is_game() != 0; }
 
+/** @brief Whether key k opens and closes the menu by menu.shortcut (F1 always; Insert, then Esc too). */
+static bool menu_key(SDL_Keycode k, bool open)
+{
+    return (k == SDLK_F1 && rl_menu_opens_with(RL_MENU_KEY_F1, open)) ||
+           (k == SDLK_INSERT && rl_menu_opens_with(RL_MENU_KEY_INSERT, open)) ||
+           (k == SDLK_ESCAPE && rl_menu_opens_with(RL_MENU_KEY_ESCAPE, open));
+}
+
+/** @brief Whether controller button b opens and closes the menu by menu.pad_button. */
+static bool menu_button(int b)
+{
+    return (b == SDL_GAMEPAD_BUTTON_GUIDE && rl_menu_opens_with(RL_MENU_PAD_HOME, false)) ||
+           (b == SDL_GAMEPAD_BUTTON_LEFT_PADDLE1 && rl_menu_opens_with(RL_MENU_PAD_PADDLE_LEFT, false)) ||
+           (b == SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1 && rl_menu_opens_with(RL_MENU_PAD_PADDLE_RIGHT, false));
+}
+
 static void menu_toggle(void)
 {
     if (!hotkeys_on() && rl_menu_state() == RL_MENU_CLOSED)
@@ -1331,7 +1347,7 @@ static bool menu_event(const SDL_Event *e)
         SDL_Keycode k = e->key.key;
         if (!hotkeys_on() && !open)
             return false;
-        if (k == SDLK_F1 && !e->key.repeat) {
+        if (menu_key(k, open) && !e->key.repeat) {
             menu_toggle();
             return true;
         }
@@ -1384,10 +1400,10 @@ static bool menu_event(const SDL_Event *e)
         return true;
     }
     case SDL_EVENT_KEY_UP:
-        return open || (hotkeys_on() && (e->key.key == SDLK_F1 || e->key.key == SDLK_F11));
+        return open || (hotkeys_on() && (menu_key(e->key.key, false) || e->key.key == SDLK_F11));
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
         int b = e->gbutton.button;
-        if (b == SDL_GAMEPAD_BUTTON_GUIDE && (hotkeys_on() || open)) {
+        if (menu_button(b) && (hotkeys_on() || open)) {
             menu_toggle();
             return true;
         }

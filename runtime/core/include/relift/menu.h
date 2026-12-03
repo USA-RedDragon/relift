@@ -189,6 +189,20 @@ RL_RUNTIME_API void rl_menu_reset(void);
  * (`1` shows `1.00`); `{percent}` the value times 100, rounded; `{size}` the guest's picture (rl_frame_picture) times
  * the value, as WIDTHxHEIGHT; `{{` and `}}` are braces. Returns out.
  */
+/** @brief Keys and controller buttons that may open the menu (rl_menu_opens_with). */
+enum rl_menu_opener {
+    RL_MENU_KEY_F1,
+    RL_MENU_KEY_INSERT,
+    RL_MENU_KEY_ESCAPE,
+    RL_MENU_PAD_HOME,
+    RL_MENU_PAD_PADDLE_LEFT,
+    RL_MENU_PAD_PADDLE_RIGHT,
+};
+/**
+ * @brief Whether a press of what opens and closes the menu by the settings menu.shortcut and menu.pad_button. Esc
+ * opens it only while closed (open, it goes back a page); open says whether the menu is open now.
+ */
+RL_RUNTIME_API bool rl_menu_opens_with(int what, bool open);
 RL_RUNTIME_API char *rl_menu_format(const char *tmpl, const char *value, char *out, size_t n);
 
 #endif

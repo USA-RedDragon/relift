@@ -944,3 +944,24 @@ TEST(menu_format_shows_values_through_a_template)
     CHECK(!strcmp(rl_menu_format("{value}", "123456789", out, 5), "1234"));
     rl_frame_reset();
 }
+
+TEST(menu_opens_with_the_keys_and_button_the_settings_name)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK(rl_menu_opens_with(RL_MENU_KEY_F1, false));
+    CHECK(!rl_menu_opens_with(RL_MENU_KEY_INSERT, false));
+    CHECK(!rl_menu_opens_with(RL_MENU_KEY_ESCAPE, false));
+    CHECK(rl_menu_opens_with(RL_MENU_PAD_HOME, false));
+    CHECK(!rl_menu_opens_with(RL_MENU_PAD_PADDLE_LEFT, false));
+    CHECK_EQ(rl_settings_set("menu.shortcut", "f1_insert_escape"), RL_SETTING_OK);
+    CHECK(rl_menu_opens_with(RL_MENU_KEY_INSERT, false));
+    CHECK(rl_menu_opens_with(RL_MENU_KEY_ESCAPE, false));
+    CHECK(!rl_menu_opens_with(RL_MENU_KEY_ESCAPE, true));
+    CHECK_EQ(rl_settings_set("menu.pad_button", "paddle_right"), RL_SETTING_OK);
+    CHECK(!rl_menu_opens_with(RL_MENU_PAD_HOME, false));
+    CHECK(rl_menu_opens_with(RL_MENU_PAD_PADDLE_RIGHT, false));
+    CHECK_EQ(rl_settings_set("menu.pad_button", "none"), RL_SETTING_OK);
+    CHECK(!rl_menu_opens_with(RL_MENU_PAD_HOME, false) && !rl_menu_opens_with(RL_MENU_PAD_PADDLE_LEFT, false));
+    rl_settings_reset();
+}

@@ -157,7 +157,42 @@ static const char *const g_window_size_choices[] = { "auto", "1280x720", "1600x9
 static const char *const g_window_size_labels[] = { "Automatic", "1280 x 720", "1600 x 900", "1920 x 1080",
                                                     "2560 x 1440" };
 
+static const char *const g_menu_shortcut_choices[] = { "f1", "f1_insert", "f1_insert_escape" };
+static const char *const g_menu_shortcut_labels[] = { "F1 only", "Insert or F1", "Insert, F1 or Esc" };
+static const char *const g_menu_pad_choices[] = { "home", "none", "paddle_left", "paddle_right" };
+static const char *const g_menu_pad_labels[] = { "Home", "None", "Back left", "Back right" };
+
 static const rl_setting_def g_runtime_defs[] = {
+    {
+        .key = "menu.shortcut",
+        .type = RL_SETTING_ENUM,
+        .label = "Menu shortcut",
+        .description = "Which keys open and close relift's menu while the game runs: F1 always does; Insert too, and Esc "
+                       "too as a PC game's pause menu (while the menu is open Esc still goes back a page or closes it)",
+        .apply = RL_APPLY_LIVE,
+        .choices = g_menu_shortcut_choices,
+        .nchoices = 3,
+        .choice_labels = g_menu_shortcut_labels,
+        .page = "Controls",
+        .order = 130,
+        .hosts = RL_HOST_DESKTOP,
+        .help = "Which keys open and close this menu",
+    },
+    {
+        .key = "menu.pad_button",
+        .type = RL_SETTING_ENUM,
+        .label = "Controller menu button",
+        .description = "Which of the controller's buttons opens and closes relift's menu, so that no keyboard is needed: "
+                       "Home, or one of the back buttons of a pad that has them; none leaves all of them to the game",
+        .apply = RL_APPLY_LIVE,
+        .choices = g_menu_pad_choices,
+        .nchoices = 4,
+        .choice_labels = g_menu_pad_labels,
+        .page = "Controls",
+        .order = 140,
+        .hosts = RL_HOST_DESKTOP,
+        .help = "Which controller button opens and closes this menu",
+    },
     {
         .key = "menu.launch",
         .type = RL_SETTING_BOOL,
