@@ -5,6 +5,7 @@
  * (menu_int.h) draws it: by default the approved mockups (menu_draw.c).
  */
 #include <relift/appinfo.h>
+#include <relift/audio.h>
 #include <relift/menu.h>
 #include <relift/settings.h>
 #include <relift/window.h>
@@ -91,6 +92,9 @@ static bool guest_in(const char *list)
 
 /** @brief The key of the graphics card setting, a row only where there are 2 or more devices to choose from. */
 #define CARD_KEY "vk.device"
+
+/** @brief The key of the sound device setting, a choice of the audio backend's outputs. */
+#define OUTPUT_KEY "audio.output"
 
 static bool shown_here(const rl_setting_def *d)
 {
@@ -284,6 +288,15 @@ static void sentence(char *out, size_t n, const char *s)
 static uint32_t host_choices(const char *key, char (*v)[128], char (*l)[128], uint32_t max)
 {
     uint32_t n = g.host && g.host->choices ? g.host->choices(key, v, l, max) : 0;
+    if (!n && !strcmp(key, OUTPUT_KEY) && max >= 2) {
+        /* the sound devices: the system's default (empty), then each output the audio backend names */
+        snprintf(v[0], 128, "%s", "");
+        snprintf(l[0], 128, "%s", "System default");
+        n = 1 + rl_audio_outputs(v + 1, max - 1);
+        for (uint32_t i = 1; i < n; i++)
+            snprintf(l[i], 128, "%s", v[i]);
+        return n;
+    }
     if (n || strcmp(key, CARD_KEY) || max < 2)
         return n;
     /* the graphics cards: Automatic (the first that can present), then each device by name */

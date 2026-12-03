@@ -1127,15 +1127,24 @@ std::string row_markup(const rl_menu_model *m, const rl_menu_row &r, int i, bool
                  "\">Off</span><span class=\"opt on" + (r.on ? " selected" : "") + "\">On</span>" + RING + "</div>";
             break;
         case K_ENUM:
-        case K_STRCHOICE:
-            o += "<div class=\"spin\"><div class=\"arrow left\"></div><span class=\"value\">" + esc(r.sub) +
+        case K_STRCHOICE: {
+            char v[256] = "";
+            if (r.d)
+                rl_setting_text(r.d->key, RL_SOURCE_ENV, v, sizeof v);
+            std::string shown = r.d && has_format(r.d->key, v) ? formatted(r.d->key, v) : std::string(r.sub);
+            o += "<div class=\"spin\"><div class=\"arrow left\"></div><span class=\"value\">" + esc(shown.c_str()) +
                  "</span><div class=\"arrow right\"></div><div class=\"ring\"></div></div>";
             break;
-        case K_SLIDER:
+        }
+        case K_SLIDER: {
+            float at = r.frac < 0 ? 0 : r.frac > 1 ? 100 : r.frac * 100;
+            std::string pct = Rml::ToString(at) + "%";
             o += "<div class=\"spin\"><div class=\"arrow left\"></div><span class=\"value\">" +
-                 esc(r.d ? formatted(r.d->key, r.value).c_str() : r.value) +
-                 "</span><div class=\"arrow right\"></div><div class=\"ring\"></div></div>";
+                 esc(r.d ? formatted(r.d->key, r.value).c_str() : r.value) + "</span><div class=\"track\"><div class=\"fill\" style=\"width: " +
+                 pct + ";\"></div><div class=\"knob\" style=\"left: " + pct +
+                 ";\"></div></div><div class=\"arrow right\"></div><div class=\"ring\"></div></div>";
             break;
+        }
         case K_EXTRA:
         case K_BUTTON:
             o += "<div class=\"button\">" + esc(r.kind == K_BUTTON ? r.title : r.sub) + RING + "</div>";

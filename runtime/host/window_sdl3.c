@@ -1191,16 +1191,6 @@ static uint32_t menu_choices(const char *key, char (*values)[128], char (*labels
         return 2;
     }
 #endif
-    if (!strcmp(key, "audio.output")) {
-        if (max < 2)
-            return 0;
-        SDL_strlcpy(values[0], "", 128);
-        SDL_strlcpy(labels[0], "System default", 128);
-        uint32_t n = rl_audio_outputs(values + 1, max - 1);
-        for (uint32_t i = 0; i < n; i++)
-            SDL_strlcpy(labels[i + 1], values[i + 1], 128);
-        return n + 1;
-    }
     return 0;
 }
 
