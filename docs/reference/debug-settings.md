@@ -210,6 +210,7 @@ source declares them.
 | `RELIFT_COMPILE_CHECK_FAULT` | `runtime/guests/switch/nvn/tools/compile_check.c` | A self-test aid: RELIFT_COMPILE_CHECK_FAULT=<index>:crash or <index>:hang makes the child die or stall on that |
 | `RELIFT_FP_SLOW_STATS` | `runtime/cpus/arm64/fp_slow.c` | RELIFT_FP_SLOW_STATS=1 counts the calls of rl_fp_slow by instruction (its register fields cleared) and FPCR, and prints |
 | `RELIFT_GUEST_WRITE_WATCH` | `runtime/guests/switch/nvn/nvn_watch.c` | The guest write watch, a debug tool: RELIFT_GUEST_WRITE_WATCH=<addr>:<len>[,<addr>:<len>...] (hex with 0x, |
+| `RELIFT_HUD_LOG` | `runtime/core/hud.c` | Logs a pane's change of plan, while RELIFT_HUD_LOG has some left. |
 | `RELIFT_N64_TRACE` | `runtime/guests/n64/run/n64main.c` | RELIFT_N64_TRACE=<file>: a development trace of the first VI frame and cycle of every lifted call site, written to the file (in the build with RL_N64_TRACE). |
 | `RELIFT_NVN_CAPTURE_DIFF` | `runtime/guests/switch/nvn/nvn_capture.c` | RELIFT_NVN_CAPTURE_DIFF=1: pages copied, and of them equal to the page in the newest older capture holding it, |
 | `RELIFT_NVN_CODE_WAIT_LOG` | `runtime/guests/switch/nvn/nvn_vk.c` | For RELIFT_NVN_CODE_WAIT_LOG: the program (key prefix) and the line that first set all. |

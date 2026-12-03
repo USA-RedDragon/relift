@@ -9,7 +9,7 @@ This step builds relift and its tools from the repository, so that you can run t
 <!-- docgen:code file=rust-toolchain.toml -->
 ```toml
 [toolchain]
-channel = "1.98.1"
+channel = "1.100.1"
 components = ["clippy", "rustfmt"]
 ```
 <!-- /docgen:code -->

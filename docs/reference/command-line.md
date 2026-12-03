@@ -99,7 +99,7 @@ Options:
           
           [default: 1024]
 
-      --emit.cold [<emit.cold>]
+      --emit.cold[=<emit.cold>]
           also emit a cold copy of every function that dispatch enters at any instruction, so no guest code is missed
           
           [default: true]
@@ -109,32 +109,32 @@ Options:
           
           [default: 4]
 
-      --emit.cold-first [<emit.cold-first>]
+      --emit.cold-first[=<emit.cold-first>]
           for tests: run every function from the cold copy, which then calls only itself
           
           [default: false]
 
-      --emit.fpcr-guards [<emit.fpcr-guards>]
+      --emit.fpcr-guards[=<emit.fpcr-guards>]
           for debugging: keep the FPCR guards of lifted code even when the build proves the FP mode constant (RELIFT_FP_EXACT=1 needs them)
           
           [default: false]
 
-      --emit.fenv-windows [<emit.fenv-windows>]
+      --emit.fenv-windows[=<emit.fenv-windows>]
           for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
           
           [default: false]
 
-      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+      --emit.fp-mxcsr-entry[=<emit.fp-mxcsr-entry>]
           on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
           
           [default: false]
 
-      --emit.trampoline [<emit.trampoline>]
+      --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
           [default: false]
 
-      --emit.line-tables [<emit.line-tables>]
+      --emit.line-tables[=<emit.line-tables>]
           give the lifted C of a host build line tables, so a crash names the guest function; false compiles it about 40% faster
           
           [default: true]
@@ -153,7 +153,7 @@ Options:
       --package.android-keystore-pass <package.android-keystore-pass>
           the password of the keystore and its key
 
-      --package.notarize [<package.notarize>]
+      --package.notarize[=<package.notarize>]
           notarize a macOS game build with Apple (needs toolchain.codesign-identity and the notarize-* keys)
           
           [default: false]
@@ -292,7 +292,7 @@ Options:
           
           [default: 1024]
 
-      --emit.cold [<emit.cold>]
+      --emit.cold[=<emit.cold>]
           also emit a cold copy of every function that dispatch enters at any instruction, so no guest code is missed
           
           [default: true]
@@ -302,32 +302,32 @@ Options:
           
           [default: 4]
 
-      --emit.cold-first [<emit.cold-first>]
+      --emit.cold-first[=<emit.cold-first>]
           for tests: run every function from the cold copy, which then calls only itself
           
           [default: false]
 
-      --emit.fpcr-guards [<emit.fpcr-guards>]
+      --emit.fpcr-guards[=<emit.fpcr-guards>]
           for debugging: keep the FPCR guards of lifted code even when the build proves the FP mode constant (RELIFT_FP_EXACT=1 needs them)
           
           [default: false]
 
-      --emit.fenv-windows [<emit.fenv-windows>]
+      --emit.fenv-windows[=<emit.fenv-windows>]
           for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
           
           [default: false]
 
-      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+      --emit.fp-mxcsr-entry[=<emit.fp-mxcsr-entry>]
           on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
           
           [default: false]
 
-      --emit.trampoline [<emit.trampoline>]
+      --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
           [default: false]
 
-      --emit.line-tables [<emit.line-tables>]
+      --emit.line-tables[=<emit.line-tables>]
           give the lifted C of a host build line tables, so a crash names the guest function; false compiles it about 40% faster
           
           [default: true]
@@ -346,7 +346,7 @@ Options:
       --package.android-keystore-pass <package.android-keystore-pass>
           the password of the keystore and its key
 
-      --package.notarize [<package.notarize>]
+      --package.notarize[=<package.notarize>]
           notarize a macOS game build with Apple (needs toolchain.codesign-identity and the notarize-* keys)
           
           [default: false]
@@ -473,7 +473,7 @@ Options:
           
           [default: 1024]
 
-      --emit.cold [<emit.cold>]
+      --emit.cold[=<emit.cold>]
           also emit a cold copy of every function that dispatch enters at any instruction, so no guest code is missed
           
           [default: true]
@@ -483,32 +483,32 @@ Options:
           
           [default: 4]
 
-      --emit.cold-first [<emit.cold-first>]
+      --emit.cold-first[=<emit.cold-first>]
           for tests: run every function from the cold copy, which then calls only itself
           
           [default: false]
 
-      --emit.fpcr-guards [<emit.fpcr-guards>]
+      --emit.fpcr-guards[=<emit.fpcr-guards>]
           for debugging: keep the FPCR guards of lifted code even when the build proves the FP mode constant (RELIFT_FP_EXACT=1 needs them)
           
           [default: false]
 
-      --emit.fenv-windows [<emit.fenv-windows>]
+      --emit.fenv-windows[=<emit.fenv-windows>]
           for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
           
           [default: false]
 
-      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+      --emit.fp-mxcsr-entry[=<emit.fp-mxcsr-entry>]
           on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
           
           [default: false]
 
-      --emit.trampoline [<emit.trampoline>]
+      --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
           [default: false]
 
-      --emit.line-tables [<emit.line-tables>]
+      --emit.line-tables[=<emit.line-tables>]
           give the lifted C of a host build line tables, so a crash names the guest function; false compiles it about 40% faster
           
           [default: true]
@@ -527,7 +527,7 @@ Options:
       --package.android-keystore-pass <package.android-keystore-pass>
           the password of the keystore and its key
 
-      --package.notarize [<package.notarize>]
+      --package.notarize[=<package.notarize>]
           notarize a macOS game build with Apple (needs toolchain.codesign-identity and the notarize-* keys)
           
           [default: false]
@@ -651,7 +651,7 @@ Options:
           
           [default: 1024]
 
-      --emit.cold [<emit.cold>]
+      --emit.cold[=<emit.cold>]
           also emit a cold copy of every function that dispatch enters at any instruction, so no guest code is missed
           
           [default: true]
@@ -661,32 +661,32 @@ Options:
           
           [default: 4]
 
-      --emit.cold-first [<emit.cold-first>]
+      --emit.cold-first[=<emit.cold-first>]
           for tests: run every function from the cold copy, which then calls only itself
           
           [default: false]
 
-      --emit.fpcr-guards [<emit.fpcr-guards>]
+      --emit.fpcr-guards[=<emit.fpcr-guards>]
           for debugging: keep the FPCR guards of lifted code even when the build proves the FP mode constant (RELIFT_FP_EXACT=1 needs them)
           
           [default: false]
 
-      --emit.fenv-windows [<emit.fenv-windows>]
+      --emit.fenv-windows[=<emit.fenv-windows>]
           for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
           
           [default: false]
 
-      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+      --emit.fp-mxcsr-entry[=<emit.fp-mxcsr-entry>]
           on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
           
           [default: false]
 
-      --emit.trampoline [<emit.trampoline>]
+      --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
           [default: false]
 
-      --emit.line-tables [<emit.line-tables>]
+      --emit.line-tables[=<emit.line-tables>]
           give the lifted C of a host build line tables, so a crash names the guest function; false compiles it about 40% faster
           
           [default: true]
@@ -705,7 +705,7 @@ Options:
       --package.android-keystore-pass <package.android-keystore-pass>
           the password of the keystore and its key
 
-      --package.notarize [<package.notarize>]
+      --package.notarize[=<package.notarize>]
           notarize a macOS game build with Apple (needs toolchain.codesign-identity and the notarize-* keys)
           
           [default: false]
@@ -839,7 +839,7 @@ Options:
           
           [default: 1024]
 
-      --emit.cold [<emit.cold>]
+      --emit.cold[=<emit.cold>]
           also emit a cold copy of every function that dispatch enters at any instruction, so no guest code is missed
           
           [default: true]
@@ -849,32 +849,32 @@ Options:
           
           [default: 4]
 
-      --emit.cold-first [<emit.cold-first>]
+      --emit.cold-first[=<emit.cold-first>]
           for tests: run every function from the cold copy, which then calls only itself
           
           [default: false]
 
-      --emit.fpcr-guards [<emit.fpcr-guards>]
+      --emit.fpcr-guards[=<emit.fpcr-guards>]
           for debugging: keep the FPCR guards of lifted code even when the build proves the FP mode constant (RELIFT_FP_EXACT=1 needs them)
           
           [default: false]
 
-      --emit.fenv-windows [<emit.fenv-windows>]
+      --emit.fenv-windows[=<emit.fenv-windows>]
           for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
           
           [default: false]
 
-      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+      --emit.fp-mxcsr-entry[=<emit.fp-mxcsr-entry>]
           on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
           
           [default: false]
 
-      --emit.trampoline [<emit.trampoline>]
+      --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
           [default: false]
 
-      --emit.line-tables [<emit.line-tables>]
+      --emit.line-tables[=<emit.line-tables>]
           give the lifted C of a host build line tables, so a crash names the guest function; false compiles it about 40% faster
           
           [default: true]
@@ -893,7 +893,7 @@ Options:
       --package.android-keystore-pass <package.android-keystore-pass>
           the password of the keystore and its key
 
-      --package.notarize [<package.notarize>]
+      --package.notarize[=<package.notarize>]
           notarize a macOS game build with Apple (needs toolchain.codesign-identity and the notarize-* keys)
           
           [default: false]
@@ -1015,7 +1015,7 @@ Options:
           
           [default: 1024]
 
-      --emit.cold [<emit.cold>]
+      --emit.cold[=<emit.cold>]
           also emit a cold copy of every function that dispatch enters at any instruction, so no guest code is missed
           
           [default: true]
@@ -1025,32 +1025,32 @@ Options:
           
           [default: 4]
 
-      --emit.cold-first [<emit.cold-first>]
+      --emit.cold-first[=<emit.cold-first>]
           for tests: run every function from the cold copy, which then calls only itself
           
           [default: false]
 
-      --emit.fpcr-guards [<emit.fpcr-guards>]
+      --emit.fpcr-guards[=<emit.fpcr-guards>]
           for debugging: keep the FPCR guards of lifted code even when the build proves the FP mode constant (RELIFT_FP_EXACT=1 needs them)
           
           [default: false]
 
-      --emit.fenv-windows [<emit.fenv-windows>]
+      --emit.fenv-windows[=<emit.fenv-windows>]
           for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
           
           [default: false]
 
-      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+      --emit.fp-mxcsr-entry[=<emit.fp-mxcsr-entry>]
           on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
           
           [default: false]
 
-      --emit.trampoline [<emit.trampoline>]
+      --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
           [default: false]
 
-      --emit.line-tables [<emit.line-tables>]
+      --emit.line-tables[=<emit.line-tables>]
           give the lifted C of a host build line tables, so a crash names the guest function; false compiles it about 40% faster
           
           [default: true]
@@ -1069,7 +1069,7 @@ Options:
       --package.android-keystore-pass <package.android-keystore-pass>
           the password of the keystore and its key
 
-      --package.notarize [<package.notarize>]
+      --package.notarize[=<package.notarize>]
           notarize a macOS game build with Apple (needs toolchain.codesign-identity and the notarize-* keys)
           
           [default: false]
@@ -1216,7 +1216,7 @@ Options:
           
           [default: 1024]
 
-      --emit.cold [<emit.cold>]
+      --emit.cold[=<emit.cold>]
           also emit a cold copy of every function that dispatch enters at any instruction, so no guest code is missed
           
           [default: true]
@@ -1226,32 +1226,32 @@ Options:
           
           [default: 4]
 
-      --emit.cold-first [<emit.cold-first>]
+      --emit.cold-first[=<emit.cold-first>]
           for tests: run every function from the cold copy, which then calls only itself
           
           [default: false]
 
-      --emit.fpcr-guards [<emit.fpcr-guards>]
+      --emit.fpcr-guards[=<emit.fpcr-guards>]
           for debugging: keep the FPCR guards of lifted code even when the build proves the FP mode constant (RELIFT_FP_EXACT=1 needs them)
           
           [default: false]
 
-      --emit.fenv-windows [<emit.fenv-windows>]
+      --emit.fenv-windows[=<emit.fenv-windows>]
           for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
           
           [default: false]
 
-      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+      --emit.fp-mxcsr-entry[=<emit.fp-mxcsr-entry>]
           on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
           
           [default: false]
 
-      --emit.trampoline [<emit.trampoline>]
+      --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
           [default: false]
 
-      --emit.line-tables [<emit.line-tables>]
+      --emit.line-tables[=<emit.line-tables>]
           give the lifted C of a host build line tables, so a crash names the guest function; false compiles it about 40% faster
           
           [default: true]
@@ -1270,7 +1270,7 @@ Options:
       --package.android-keystore-pass <package.android-keystore-pass>
           the password of the keystore and its key
 
-      --package.notarize [<package.notarize>]
+      --package.notarize[=<package.notarize>]
           notarize a macOS game build with Apple (needs toolchain.codesign-identity and the notarize-* keys)
           
           [default: false]
@@ -1392,7 +1392,7 @@ Options:
           
           [default: 1024]
 
-      --emit.cold [<emit.cold>]
+      --emit.cold[=<emit.cold>]
           also emit a cold copy of every function that dispatch enters at any instruction, so no guest code is missed
           
           [default: true]
@@ -1402,32 +1402,32 @@ Options:
           
           [default: 4]
 
-      --emit.cold-first [<emit.cold-first>]
+      --emit.cold-first[=<emit.cold-first>]
           for tests: run every function from the cold copy, which then calls only itself
           
           [default: false]
 
-      --emit.fpcr-guards [<emit.fpcr-guards>]
+      --emit.fpcr-guards[=<emit.fpcr-guards>]
           for debugging: keep the FPCR guards of lifted code even when the build proves the FP mode constant (RELIFT_FP_EXACT=1 needs them)
           
           [default: false]
 
-      --emit.fenv-windows [<emit.fenv-windows>]
+      --emit.fenv-windows[=<emit.fenv-windows>]
           for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
           
           [default: false]
 
-      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+      --emit.fp-mxcsr-entry[=<emit.fp-mxcsr-entry>]
           on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
           
           [default: false]
 
-      --emit.trampoline [<emit.trampoline>]
+      --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
           [default: false]
 
-      --emit.line-tables [<emit.line-tables>]
+      --emit.line-tables[=<emit.line-tables>]
           give the lifted C of a host build line tables, so a crash names the guest function; false compiles it about 40% faster
           
           [default: true]
@@ -1446,7 +1446,7 @@ Options:
       --package.android-keystore-pass <package.android-keystore-pass>
           the password of the keystore and its key
 
-      --package.notarize [<package.notarize>]
+      --package.notarize[=<package.notarize>]
           notarize a macOS game build with Apple (needs toolchain.codesign-identity and the notarize-* keys)
           
           [default: false]
@@ -1568,7 +1568,7 @@ Options:
           
           [default: 1024]
 
-      --emit.cold [<emit.cold>]
+      --emit.cold[=<emit.cold>]
           also emit a cold copy of every function that dispatch enters at any instruction, so no guest code is missed
           
           [default: true]
@@ -1578,32 +1578,32 @@ Options:
           
           [default: 4]
 
-      --emit.cold-first [<emit.cold-first>]
+      --emit.cold-first[=<emit.cold-first>]
           for tests: run every function from the cold copy, which then calls only itself
           
           [default: false]
 
-      --emit.fpcr-guards [<emit.fpcr-guards>]
+      --emit.fpcr-guards[=<emit.fpcr-guards>]
           for debugging: keep the FPCR guards of lifted code even when the build proves the FP mode constant (RELIFT_FP_EXACT=1 needs them)
           
           [default: false]
 
-      --emit.fenv-windows [<emit.fenv-windows>]
+      --emit.fenv-windows[=<emit.fenv-windows>]
           for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
           
           [default: false]
 
-      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+      --emit.fp-mxcsr-entry[=<emit.fp-mxcsr-entry>]
           on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
           
           [default: false]
 
-      --emit.trampoline [<emit.trampoline>]
+      --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
           [default: false]
 
-      --emit.line-tables [<emit.line-tables>]
+      --emit.line-tables[=<emit.line-tables>]
           give the lifted C of a host build line tables, so a crash names the guest function; false compiles it about 40% faster
           
           [default: true]
@@ -1622,7 +1622,7 @@ Options:
       --package.android-keystore-pass <package.android-keystore-pass>
           the password of the keystore and its key
 
-      --package.notarize [<package.notarize>]
+      --package.notarize[=<package.notarize>]
           notarize a macOS game build with Apple (needs toolchain.codesign-identity and the notarize-* keys)
           
           [default: false]
@@ -1746,7 +1746,7 @@ Options:
           
           [default: 1024]
 
-      --emit.cold [<emit.cold>]
+      --emit.cold[=<emit.cold>]
           also emit a cold copy of every function that dispatch enters at any instruction, so no guest code is missed
           
           [default: true]
@@ -1756,32 +1756,32 @@ Options:
           
           [default: 4]
 
-      --emit.cold-first [<emit.cold-first>]
+      --emit.cold-first[=<emit.cold-first>]
           for tests: run every function from the cold copy, which then calls only itself
           
           [default: false]
 
-      --emit.fpcr-guards [<emit.fpcr-guards>]
+      --emit.fpcr-guards[=<emit.fpcr-guards>]
           for debugging: keep the FPCR guards of lifted code even when the build proves the FP mode constant (RELIFT_FP_EXACT=1 needs them)
           
           [default: false]
 
-      --emit.fenv-windows [<emit.fenv-windows>]
+      --emit.fenv-windows[=<emit.fenv-windows>]
           for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
           
           [default: false]
 
-      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+      --emit.fp-mxcsr-entry[=<emit.fp-mxcsr-entry>]
           on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
           
           [default: false]
 
-      --emit.trampoline [<emit.trampoline>]
+      --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
           [default: false]
 
-      --emit.line-tables [<emit.line-tables>]
+      --emit.line-tables[=<emit.line-tables>]
           give the lifted C of a host build line tables, so a crash names the guest function; false compiles it about 40% faster
           
           [default: true]
@@ -1800,7 +1800,7 @@ Options:
       --package.android-keystore-pass <package.android-keystore-pass>
           the password of the keystore and its key
 
-      --package.notarize [<package.notarize>]
+      --package.notarize[=<package.notarize>]
           notarize a macOS game build with Apple (needs toolchain.codesign-identity and the notarize-* keys)
           
           [default: false]
@@ -1930,7 +1930,7 @@ Options:
           
           [default: 1024]
 
-      --emit.cold [<emit.cold>]
+      --emit.cold[=<emit.cold>]
           also emit a cold copy of every function that dispatch enters at any instruction, so no guest code is missed
           
           [default: true]
@@ -1940,32 +1940,32 @@ Options:
           
           [default: 4]
 
-      --emit.cold-first [<emit.cold-first>]
+      --emit.cold-first[=<emit.cold-first>]
           for tests: run every function from the cold copy, which then calls only itself
           
           [default: false]
 
-      --emit.fpcr-guards [<emit.fpcr-guards>]
+      --emit.fpcr-guards[=<emit.fpcr-guards>]
           for debugging: keep the FPCR guards of lifted code even when the build proves the FP mode constant (RELIFT_FP_EXACT=1 needs them)
           
           [default: false]
 
-      --emit.fenv-windows [<emit.fenv-windows>]
+      --emit.fenv-windows[=<emit.fenv-windows>]
           for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
           
           [default: false]
 
-      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+      --emit.fp-mxcsr-entry[=<emit.fp-mxcsr-entry>]
           on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
           
           [default: false]
 
-      --emit.trampoline [<emit.trampoline>]
+      --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
           [default: false]
 
-      --emit.line-tables [<emit.line-tables>]
+      --emit.line-tables[=<emit.line-tables>]
           give the lifted C of a host build line tables, so a crash names the guest function; false compiles it about 40% faster
           
           [default: true]
@@ -1984,7 +1984,7 @@ Options:
       --package.android-keystore-pass <package.android-keystore-pass>
           the password of the keystore and its key
 
-      --package.notarize [<package.notarize>]
+      --package.notarize[=<package.notarize>]
           notarize a macOS game build with Apple (needs toolchain.codesign-identity and the notarize-* keys)
           
           [default: false]
@@ -2068,6 +2068,11 @@ Options:
           
           [default: exact]
 
+      --cpu <cpu>
+          the CPU a desktop build is compiled for: this-computer (the computer that builds), or for a game played on another computer modern-pc (AMD Ryzen 3000 / Intel Core 10th gen or newer), ryzen-3000 (AMD Ryzen 3000 or newer), intel-core-10 (Intel Core 10th gen or newer), steam-deck, any-pc (any 64-bit PC), apple-silicon (Apple silicon Mac), any-arm64; a compiler CPU name such as znver3 also works. The game stops at start, saying why, on a computer whose CPU lacks what it was built for
+          
+          [default: this-computer]
+
       --toolchain.clang <toolchain.clang>
           the clang driver
 
@@ -2102,7 +2107,7 @@ Options:
           
           [default: 1024]
 
-      --emit.cold [<emit.cold>]
+      --emit.cold[=<emit.cold>]
           also emit a cold copy of every function that dispatch enters at any instruction, so no guest code is missed
           
           [default: true]
@@ -2112,32 +2117,32 @@ Options:
           
           [default: 4]
 
-      --emit.cold-first [<emit.cold-first>]
+      --emit.cold-first[=<emit.cold-first>]
           for tests: run every function from the cold copy, which then calls only itself
           
           [default: false]
 
-      --emit.fpcr-guards [<emit.fpcr-guards>]
+      --emit.fpcr-guards[=<emit.fpcr-guards>]
           for debugging: keep the FPCR guards of lifted code even when the build proves the FP mode constant (RELIFT_FP_EXACT=1 needs them)
           
           [default: false]
 
-      --emit.fenv-windows [<emit.fenv-windows>]
+      --emit.fenv-windows[=<emit.fenv-windows>]
           for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
           
           [default: false]
 
-      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+      --emit.fp-mxcsr-entry[=<emit.fp-mxcsr-entry>]
           on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
           
           [default: false]
 
-      --emit.trampoline [<emit.trampoline>]
+      --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
           [default: false]
 
-      --emit.line-tables [<emit.line-tables>]
+      --emit.line-tables[=<emit.line-tables>]
           give the lifted C of a host build line tables, so a crash names the guest function; false compiles it about 40% faster
           
           [default: true]
@@ -2156,7 +2161,7 @@ Options:
       --package.android-keystore-pass <package.android-keystore-pass>
           the password of the keystore and its key
 
-      --package.notarize [<package.notarize>]
+      --package.notarize[=<package.notarize>]
           notarize a macOS game build with Apple (needs toolchain.codesign-identity and the notarize-* keys)
           
           [default: false]
@@ -2244,6 +2249,11 @@ Options:
           
           [default: exact]
 
+      --cpu <cpu>
+          the CPU a desktop build is compiled for: this-computer (the computer that builds), or for a game played on another computer modern-pc (AMD Ryzen 3000 / Intel Core 10th gen or newer), ryzen-3000 (AMD Ryzen 3000 or newer), intel-core-10 (Intel Core 10th gen or newer), steam-deck, any-pc (any 64-bit PC), apple-silicon (Apple silicon Mac), any-arm64; a compiler CPU name such as znver3 also works. The game stops at start, saying why, on a computer whose CPU lacks what it was built for
+          
+          [default: this-computer]
+
       --toolchain.clang <toolchain.clang>
           the clang driver
 
@@ -2278,7 +2288,7 @@ Options:
           
           [default: 1024]
 
-      --emit.cold [<emit.cold>]
+      --emit.cold[=<emit.cold>]
           also emit a cold copy of every function that dispatch enters at any instruction, so no guest code is missed
           
           [default: true]
@@ -2288,32 +2298,32 @@ Options:
           
           [default: 4]
 
-      --emit.cold-first [<emit.cold-first>]
+      --emit.cold-first[=<emit.cold-first>]
           for tests: run every function from the cold copy, which then calls only itself
           
           [default: false]
 
-      --emit.fpcr-guards [<emit.fpcr-guards>]
+      --emit.fpcr-guards[=<emit.fpcr-guards>]
           for debugging: keep the FPCR guards of lifted code even when the build proves the FP mode constant (RELIFT_FP_EXACT=1 needs them)
           
           [default: false]
 
-      --emit.fenv-windows [<emit.fenv-windows>]
+      --emit.fenv-windows[=<emit.fenv-windows>]
           for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
           
           [default: false]
 
-      --emit.fp-mxcsr-entry [<emit.fp-mxcsr-entry>]
+      --emit.fp-mxcsr-entry[=<emit.fp-mxcsr-entry>]
           on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
           
           [default: false]
 
-      --emit.trampoline [<emit.trampoline>]
+      --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
           [default: false]
 
-      --emit.line-tables [<emit.line-tables>]
+      --emit.line-tables[=<emit.line-tables>]
           give the lifted C of a host build line tables, so a crash names the guest function; false compiles it about 40% faster
           
           [default: true]
@@ -2332,7 +2342,7 @@ Options:
       --package.android-keystore-pass <package.android-keystore-pass>
           the password of the keystore and its key
 
-      --package.notarize [<package.notarize>]
+      --package.notarize[=<package.notarize>]
           notarize a macOS game build with Apple (needs toolchain.codesign-identity and the notarize-* keys)
           
           [default: false]
