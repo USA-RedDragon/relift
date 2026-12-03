@@ -386,6 +386,12 @@ pub struct SettingUi {
     /// The guests whose games show it (such as `switch`); empty for every guest.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub guests: Vec<String>,
+    /// The heading it shows under on its page (such as `Input recording`); empty for none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub section: String,
+    /// The bundled mod that owns it: shown only while that mod is on; empty for none.
+    #[serde(default, rename = "mod", skip_serializing_if = "String::is_empty")]
+    pub owner: String,
 }
 
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {

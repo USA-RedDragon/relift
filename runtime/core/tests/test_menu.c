@@ -153,6 +153,46 @@ TEST(menu_rows_follow_hosts_and_audiences_from_the_schema)
     cleanup();
 }
 
+TEST(menu_a_mods_own_rows_show_under_their_section_only_while_the_mod_is_on)
+{
+    fresh(false, "modrows");
+    static const char *const pace[] = { "off", "every" };
+    static const rl_setting_def defs[] = {
+        { .key = "mod.recorder", .type = RL_SETTING_BOOL, .label = "Recorder", .apply = RL_APPLY_LIVE },
+        { .key = "record_pace", .type = RL_SETTING_ENUM, .label = "Drift correction", .apply = RL_APPLY_LIVE,
+          .choices = pace, .nchoices = 2, .page = "Debug", .order = 20, .section = "Input recording",
+          .owner = "recorder" },
+        { .key = "record_now", .type = RL_SETTING_BOOL, .label = "Record input", .apply = RL_APPLY_LIVE,
+          .page = "Debug", .order = 10, .section = "Input recording", .owner = "recorder" },
+        { .key = "god_mode", .type = RL_SETTING_BOOL, .label = "Debug tools", .apply = RL_APPLY_LIVE,
+          .page = "Debug", .order = 1 },
+    };
+    CHECK_EQ(rl_settings_declare(defs, 4), 4);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    for (int p = 0; p < 16 && strcmp(g_title, "Debug"); p++) {
+        look();
+        if (strcmp(g_title, "Debug"))
+            rl_menu_nav(RL_MENU_NEXT);
+    }
+    CHECK(!strcmp(g_title, "Debug"));
+    /* the mod is off: its rows and their heading are not there, the page's own row is */
+    CHECK(find("Debug tools") >= 0);
+    CHECK(find("Record input") < 0 && find("Drift correction") < 0 && find("Input recording") < 0);
+    CHECK_EQ(rl_settings_set("mod.recorder", "true"), RL_SETTING_OK);
+    int head = find("Input recording"), rec = find("Record input"), drift = find("Drift correction");
+    CHECK(find("Debug tools") >= 0 && head > find("Debug tools"));
+    CHECK_EQ(rec, head + 1);
+    CHECK_EQ(drift, rec + 1);
+    /* one heading for the section */
+    int heads = 0;
+    for (uint32_t i = 0; i < g_n; i++)
+        heads += !strcmp(g_rows[i], "Input recording");
+    CHECK_EQ(heads, 1);
+    CHECK_EQ(rl_settings_set("mod.recorder", "false"), RL_SETTING_OK);
+    CHECK(find("Record input") < 0 && find("Input recording") < 0);
+    cleanup();
+}
+
 TEST(menu_keyboard_and_controller_navigation_reach_every_page_and_choice)
 {
     fresh(true, "nav");
