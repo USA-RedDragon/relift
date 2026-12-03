@@ -18,7 +18,8 @@
 # rust-cache, and pruned when they grow past CI_MAC_CACHE_GB (default 8)
 # gigabytes in all. The mac jobs fail without starting when the Mac's home
 # disk has under CI_MAC_MIN_FREE_GB (default 20) GB free, counting the cache
-# above its budget as free (each job prunes it before its own check). One lock, CI_MAC_LOCK (default ~/.cache/relift/mac.lock), is held
+# above its budget as free (each job prunes it before its own check), and
+# each job when under CI_MAC_JOB_MIN_FREE_GB (default 10). One lock, CI_MAC_LOCK (default ~/.cache/relift/mac.lock), is held
 # for the whole mac phase, so two runs of this script never share the Mac and
 # the second waits for the first.
 #
@@ -225,7 +226,7 @@ main() {
   mac_run=$mac_dir-$$-$(date +%s)
   on_mac() {
     ssh -tt -o BatchMode=yes "$CI_MAC" "eval \"\$(/opt/homebrew/bin/brew shellenv 2>/dev/null || true)\"
-      cd \"\$HOME/$mac_dir/src\" && CI_MAC_WORK=\"\$HOME/$mac_dir/work\" CI_MAC_RUN=$mac_run ${CI_MAC_CACHE_GB:+CI_MAC_CACHE_GB=$CI_MAC_CACHE_GB} ${CI_MAC_MIN_FREE_GB:+CI_MAC_MIN_FREE_GB=$CI_MAC_MIN_FREE_GB} scripts/ci/mac-run.sh $1 $2 $3"
+      cd \"\$HOME/$mac_dir/src\" && CI_MAC_WORK=\"\$HOME/$mac_dir/work\" CI_MAC_RUN=$mac_run ${CI_MAC_CACHE_GB:+CI_MAC_CACHE_GB=$CI_MAC_CACHE_GB} ${CI_MAC_JOB_MIN_FREE_GB:+CI_MAC_JOB_MIN_FREE_GB=$CI_MAC_JOB_MIN_FREE_GB} scripts/ci/mac-run.sh $1 $2 $3"
   }
 
   # job NAME: run one job; exit 77 means skipped, with the reason on stdout.
