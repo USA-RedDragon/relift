@@ -54,6 +54,7 @@ const HARNESS: &str = r#"
 #include <stdlib.h>
 #include <sys/mman.h>
 #include <string.h>
+#include <unistd.h>
 #include <relift/arm64/abi.h>
 #include <relift/arm64/fp_slow.h>
 #include <relift/arm64/pac.h>
@@ -62,7 +63,7 @@ const HARNESS: &str = r#"
 extern const rl_fn cases[];
 extern const unsigned case_count;
 
-static uint8_t buf[WINDOW] __attribute__((aligned(64)));
+static uint8_t *buf;
 static uint8_t before[WINDOW];
 static int fatal;
 
@@ -110,11 +111,19 @@ int main(int argc, char **argv)
         rl_pac_keys[i] = keys[i];
     static rl_ctx c;
     uint64_t rec[IN_WORDS];
+    /* The window at a fixed high address, so that its write marks (RL_DIRTY_OFF below guest address 0, that is BASE
+       and more below the window) are a mappable address too: a binary loaded low, as on macOS arm64, which keeps the
+       low 4 GiB unmapped, has no room under its own data. Whole host pages (16 KiB on Apple arm64). */
+    size_t pg = (size_t)sysconf(_SC_PAGESIZE);
+    void *want = (void *)(uintptr_t)UINT64_C(0x200000000000);
+    buf = mmap(want, (WINDOW + pg - 1) & ~(pg - 1), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (buf != want)
+        return 4;
     uint8_t *mem = (uint8_t *)((uintptr_t)buf - (uintptr_t)BASE);
     /* the write marks of the window's pages, where lifted code puts them (relift/abi_core.h) */
     uint8_t *marks = mem - RL_DIRTY_OFF + (BASE >> RL_DIRTY_SHIFT);
-    uintptr_t at = (uintptr_t)marks & ~(uintptr_t)4095;
-    size_t len = (size_t)((uintptr_t)marks - at) + WINDOW / RL_DIRTY_PAGE + 4096;
+    uintptr_t at = (uintptr_t)marks & ~(uintptr_t)(pg - 1);
+    size_t len = ((size_t)((uintptr_t)marks - at) + WINDOW / RL_DIRTY_PAGE + pg - 1) & ~(pg - 1);
     if (mmap((void *)at, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) != (void *)at)
         return 4;
     while (fread(rec, sizeof rec, 1, in) == 1) {
