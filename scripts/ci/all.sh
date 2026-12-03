@@ -15,8 +15,9 @@
 # Mac's cores and memory), the way each runs alone on a CI runner; a job's time
 # starts when it does, and the wait is printed apart. Each has its own cargo
 # target directory under ~/relift-ci/cache on the Mac, kept between runs like
-# rust-cache, and wiped when it grows past CI_MAC_CACHE_GB (default 5)
-# gigabytes. One lock, CI_MAC_LOCK (default ~/.cache/relift/mac.lock), is held
+# rust-cache, and pruned when they grow past CI_MAC_CACHE_GB (default 8)
+# gigabytes in all. The mac jobs fail without starting when the Mac's home
+# disk has under CI_MAC_MIN_FREE_GB (default 20) GB free. One lock, CI_MAC_LOCK (default ~/.cache/relift/mac.lock), is held
 # for the whole mac phase, so two runs of this script never share the Mac and
 # the second waits for the first.
 #
@@ -123,6 +124,7 @@ main() {
   CI_MAC=${CI_MAC-mac}
   mac_dir="relift-ci/$(basename "$ROOT")-$(printf %s "$ROOT" | sha256sum | cut -c1-8)"
   mac_skip=
+  mac_refuse=
   mac_cap=1
   if [ -z "$has_mac" ]; then
     :
@@ -130,6 +132,9 @@ main() {
     mac_skip="CI_MAC is empty"
   elif ! ssh -o BatchMode=yes -o ConnectTimeout=8 "$CI_MAC" true 2>/dev/null; then
     mac_skip="ssh $CI_MAC is unreachable"
+  elif mac_free=$(ssh -o BatchMode=yes "$CI_MAC" 'df -Pk "$HOME"' | awk 'NR==2 {print int($4 / 1048576)}') &&
+    [ "${mac_free:-0}" -lt "${CI_MAC_MIN_FREE_GB:-20}" ]; then
+    mac_refuse="$CI_MAC has ${mac_free:-0} GB free, under CI_MAC_MIN_FREE_GB=${CI_MAC_MIN_FREE_GB:-20}: not starting"
   elif ! ssh -o BatchMode=yes "$CI_MAC" "mkdir -p $mac_dir/src" || ! git ls-files -z | rsync -a --from0 --files-from=- "$ROOT/" "$CI_MAC:$mac_dir/src/"; then
     mac_skip="could not copy the tree to $CI_MAC"
   fi
@@ -218,7 +223,7 @@ main() {
   mac_run=$mac_dir-$$-$(date +%s)
   on_mac() {
     ssh -tt -o BatchMode=yes "$CI_MAC" "eval \"\$(/opt/homebrew/bin/brew shellenv 2>/dev/null || true)\"
-      cd \"\$HOME/$mac_dir/src\" && CI_MAC_WORK=\"\$HOME/$mac_dir/work\" CI_MAC_RUN=$mac_run ${CI_MAC_CACHE_GB:+CI_MAC_CACHE_GB=$CI_MAC_CACHE_GB} scripts/ci/mac-run.sh $1 $2 $3"
+      cd \"\$HOME/$mac_dir/src\" && CI_MAC_WORK=\"\$HOME/$mac_dir/work\" CI_MAC_RUN=$mac_run ${CI_MAC_CACHE_GB:+CI_MAC_CACHE_GB=$CI_MAC_CACHE_GB} ${CI_MAC_MIN_FREE_GB:+CI_MAC_MIN_FREE_GB=$CI_MAC_MIN_FREE_GB} scripts/ci/mac-run.sh $1 $2 $3"
   }
 
   # job NAME: run one job; exit 77 means skipped, with the reason on stdout.
@@ -240,6 +245,7 @@ main() {
         ;;
       mac-*)
         [ -z "$mac_skip" ] || { echo "$mac_skip"; return 77; }
+        [ -z "$mac_refuse" ] || { echo "$mac_refuse"; return 1; }
         case $1 in
           mac-runtime-tests) on_mac "$1" runtime "scripts/ci/runtime-tests.sh" ;;
           mac-tests-workspace-*) on_mac "$1" debug "scripts/ci/tests.sh workspace ${1#mac-tests-workspace-}" ;;
