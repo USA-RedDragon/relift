@@ -10,7 +10,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "..", "core", "padart_data.h")
-MODELS = ["kbm", "xbox360", "xboxone", "ds4", "dualsense", "switchpro", "steam2015", "steam2026", "steamdeck"]
+MODELS = ["kbm", "xbox360", "xboxone", "ds4", "dualsense", "switchpro", "steam2015", "steam2026", "steamdeck", "xboxseries"]
 
 
 def literal(text):

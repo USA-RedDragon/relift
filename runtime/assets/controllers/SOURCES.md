@@ -16,12 +16,15 @@ engineering drawings or product renders were opened or used. Full-resolution ori
 | steam2015.svg | [File:CyberPower Syber Steam Machine I (23254677306) (cropped) (transparent).png](https://commons.wikimedia.org/wiki/File:CyberPower_Syber_Steam_Machine_I_(23254677306)_(cropped)_(transparent).png) | CC BY-SA 2.0 | Gareth Halfacree | 160 x 120 (PC Gamer spec) |
 | steam2026.svg | [File:Steam-controllers.jpg](https://commons.wikimedia.org/wiki/File:Steam-controllers.jpg) (right-hand controller) | CC BY-SA 4.0 | PacoCity3124 | 159 x 111 (Valve spec) |
 | steamdeck.svg | [File:JOSM on the Steam Deck.jpg](https://commons.wikimedia.org/wiki/File:JOSM_on_the_Steam_Deck.jpg) | CC BY-SA 4.0 | Riiga (wiki.openstreetmap.org/wiki/User:Riiga) | 298 x 117 (Valve spec) |
+| xboxseries.svg | none traced: proportions only from two front product pictures supplied by the project owner (Xbox Series X|S controller, black and blue); outline fitted and every control measured and redrawn as primitives, no photo is shipped | - | relift | about 151 x 105 (width assumed, no published figure for the pad) |
 | kbm.svg | none: ANSI 104-key layout at 19.05 mm pitch + generic mouse (round 1 geometry, restyled) | - | relift | - |
 
 Looked at, not traced (angled or cut off): Sony DualShock 4 (black / metallic blue) "top view" (CC BY-SA 4.0, ITEagle;
 actually front-on 3/4), Steam Controller (top) (24525157630) (CC BY 2.0), Steam Controller (2026) (cropped) and Steam
 Controller with Puck (CC BY-SA 4.0; top cut off / steep angle), Steam Deck (front) and System 7 on the Steamdeck
 (sides or top cut off).
+
+The Xbox 360 guide ring is drawn dark, as on the real pad (its lit green state is not drawn).
 
 Brand marks (Xbox sphere, PlayStation P/S, Steam wheel, Switch home house) are relift's own simplified drawings.
 

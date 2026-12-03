@@ -35,7 +35,8 @@ static char g_theme[THEME_MAX][2][TOKEN_LEN];
 static unsigned g_theme_n;
 
 static const char *const g_names[RL_PAD_MODEL_COUNT] = { "kbm",       "xbox360",   "xboxone",   "ds4",       "dualsense",
-                                                         "switchpro", "steam2015", "steam2026", "steamdeck" };
+                                                         "switchpro", "steam2015", "steam2026", "steamdeck",
+                                                         "xboxseries" };
 
 static const char *builtin(unsigned model, size_t *len)
 {
@@ -49,7 +50,8 @@ static const char *builtin(unsigned model, size_t *len)
     case RL_PAD_SWITCHPRO: s = g_padart_switchpro; break;
     case RL_PAD_STEAM2015: s = g_padart_steam2015; break;
     case RL_PAD_STEAM2026: s = g_padart_steam2026; break;
-    default: s = g_padart_steamdeck; break;
+    case RL_PAD_STEAMDECK: s = g_padart_steamdeck; break;
+    default: s = g_padart_xboxseries; break;
     }
     *len = strlen(s);
     return s;
@@ -101,10 +103,23 @@ static bool has_word(const char *hay, const char *needle)
 }
 
 /* docgen:region detect */
+/* The Series controller: Microsoft's USB ids of its wired and Bluetooth forms, or "Series" in the product name. The Xbox One
+ * family, the Elite and the Adaptive Controller keep the One picture. */
+static bool is_series(const rl_pad_ident *id)
+{
+    if (id->kind == RL_PAD_KIND_XBOX360 || id->vendor == 0x28de)
+        return false;
+    if (id->vendor == 0x045e && (id->product == 0x0b12 || id->product == 0x0b13))
+        return true;
+    return has_word(id->name, "xbox series") && !has_word(id->name, "elite");
+}
+
 unsigned rl_pad_model_detect(const rl_pad_ident *id)
 {
     if (!id)
         return RL_PAD_XBOXONE;
+    if (is_series(id))
+        return RL_PAD_XBOXSERIES;
     if (has_word(id->name, "steam deck") || (id->vendor == 0x28de && id->product == 0x1205))
         return RL_PAD_STEAMDECK;
     if (has_word(id->name, "steam controller") || id->kind == RL_PAD_KIND_STEAM || id->vendor == 0x28de) {
@@ -149,6 +164,7 @@ static const char *const g_roles[RL_PAD_MODEL_COUNT][RL_PAD_ROLE_COUNT] = {
     [RL_PAD_STEAM2015] = { "a", "b", "x", "y", "lb", "rb", "lt", "rt", "lstick", 0, 0, "back", "start", "steam" },
     [RL_PAD_STEAM2026] = { "a", "b", "x", "y", "lb", "rb", "lt", "rt", "lstick", "rstick", "dpad", "view", "menu", "steam" },
     [RL_PAD_STEAMDECK] = { "a", "b", "x", "y", "lb", "rb", "lt", "rt", "lstick", "rstick", "dpad", "view", "menu", "steam" },
+    [RL_PAD_XBOXSERIES] = { "a", "b", "x", "y", "lb", "rb", "lt", "rt", "lstick", "rstick", "dpad", "view", "menu", "guide" },
 };
 /* docgen:end */
 
