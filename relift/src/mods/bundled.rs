@@ -13,6 +13,8 @@
 //! exclusive = ["slow_text"]    # never on together
 //! after = ["base_fix"]         # applied after base_fix when both are on
 //! apply = "live"               # switched while the game runs (default "start")
+//! page = "Debug"                # where the settings screen shows its switch (with section, order, help)
+//! mod = "debug_tools"           # shown only while that bundled mod is on
 //! ```
 //!
 //! A function holding a hook of a mod's source counts as patched by it.
@@ -55,6 +57,9 @@ pub struct Bundled {
     /// Whether the player switches it while the game runs (`apply =
     /// "live"`), at frame boundaries; else at start only.
     pub live: bool,
+    /// Where the settings screen shows its switch: `page`, `order`, `section`, `help`, and `mod` (another bundled mod
+    /// whose switch must be on for this one's to show), as a game setting's.
+    pub ui: relift_info::SettingUi,
     /// SHA-256 of its files.
     pub hash: String,
 }
@@ -197,7 +202,24 @@ pub fn read(game: &toml::Table, dir: &Path, title_id: &str) -> Result<Vec<Bundle
                 .into());
             }
         }
+        let order = t.get("order").map_or(Ok(0), |v| {
+            v.as_integer()
+                .and_then(|o| i32::try_from(o).ok())
+                .ok_or_else(|| format!("mods.bundled {name}: order is a whole number"))
+        })?;
+        let ui = relift_info::SettingUi {
+            page: s("page").unwrap_or_default(),
+            order,
+            section: s("section").unwrap_or_default(),
+            help: s("help").unwrap_or_default(),
+            owner: s("mod").unwrap_or_default(),
+            ..relift_info::SettingUi::default()
+        };
+        if ui.owner == name {
+            return Err(format!("mods.bundled {name}: mod names the mod itself").into());
+        }
         out.push(Bundled {
+            ui,
             label: s("label").unwrap_or_else(|| name.clone()),
             description: s("description").unwrap_or_default(),
             default: t
@@ -220,6 +242,13 @@ pub fn read(game: &toml::Table, dir: &Path, title_id: &str) -> Result<Vec<Bundle
                     format!("mods.bundled {}: exclusive names unknown mod {x}", b.name).into(),
                 );
             }
+        }
+        if !b.ui.owner.is_empty() && !out.iter().any(|o| o.name == b.ui.owner) {
+            return Err(format!(
+                "mods.bundled {}: mod names unknown mod {}",
+                b.name, b.ui.owner
+            )
+            .into());
         }
     }
     Ok(out)
@@ -585,6 +614,7 @@ mod tests {
 
     fn b(name: &str, exclusive: &[&str], after: &[&str]) -> Bundled {
         Bundled {
+            ui: relift_info::SettingUi::default(),
             name: name.into(),
             label: name.into(),
             description: String::new(),
@@ -670,6 +700,24 @@ mod tests {
             e.to_string().contains("apply is \"start\" or \"live\""),
             "{e}"
         );
+        let two = "[[mods.bundled]]\nname = \"tools\"\nsource = \"mods/a.c\"\n[[mods.bundled]]\nname = \"fly\"\nsource = \"mods/a.c\"\npage = \"Debug\"\nsection = \"Player\"\norder = 30\nhelp = \"Up and away\"\nmod = \"tools\"\n";
+        let list = read_toml(two).expect("rows");
+        let u = &list[1].ui;
+        assert_eq!(
+            (
+                u.page.as_str(),
+                u.section.as_str(),
+                u.order,
+                u.help.as_str(),
+                u.owner.as_str()
+            ),
+            ("Debug", "Player", 30, "Up and away", "tools")
+        );
+        let s = crate::mods::info_section(&[], &list).1;
+        assert_eq!(s[1].key, "mod.fly");
+        assert_eq!(s[1].ui.owner, "tools");
+        let e = read_toml(&two.replace("mod = \"tools\"", "mod = \"tool\"")).expect_err("unknown");
+        assert!(e.to_string().contains("mod names unknown mod tool"), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
