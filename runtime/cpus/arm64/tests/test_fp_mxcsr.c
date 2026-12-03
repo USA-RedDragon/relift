@@ -544,10 +544,32 @@ TEST(mxcsr_mode_checks_catch_lifted_code_run_on_the_wrong_mode)
     CHECK(WIFSIGNALED(st) && WTERMSIG(st) == SIGABRT);
 }
 
+/** @brief A barrier of two threads: macOS has no pthread_barrier_t. */
+typedef struct two_bar {
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+    unsigned waiting, round;
+} two_bar;
+
+static void two_bar_wait(two_bar *b)
+{
+    pthread_mutex_lock(&b->mu);
+    unsigned round = b->round;
+    if (++b->waiting == 2) {
+        b->waiting = 0;
+        b->round++;
+        pthread_cond_broadcast(&b->cv);
+    } else {
+        while (b->round == round)
+            pthread_cond_wait(&b->cv, &b->mu);
+    }
+    pthread_mutex_unlock(&b->mu);
+}
+
 /** @brief One thread's run: its own FPCR, the multiply many times, the misses counted. */
 typedef struct thread_run {
     uint32_t fpcr;
-    pthread_barrier_t *bar;
+    two_bar *bar;
     uint64_t bad;
     uint32_t mode_after;
 } thread_run;
@@ -557,11 +579,11 @@ static void *run_thread(void *p)
     thread_run *t = p;
     uint32_t mode = rl_arm64_guest_enter(t->fpcr);
     uint32_t want = t->fpcr & RL_FPCR_FZ ? 0u : 0x200u;
-    pthread_barrier_wait(t->bar);
+    two_bar_wait(t->bar);
     for (int i = 0; i < 200000; i++) {
         t->bad += rl_fmul32(0x1C800000u, 0x1C800000u, t->fpcr, 0) != want;
         if (i % 1000 == 0)
-            pthread_barrier_wait(t->bar);
+            two_bar_wait(t->bar);
     }
     t->mode_after = rl_csr_get() & RL_CSR_FZ;
     rl_arm64_host_leave(mode);
@@ -571,15 +593,13 @@ static void *run_thread(void *p)
 TEST(mxcsr_mode_two_threads_with_different_fz_keep_their_own_modes)
 {
     rl_arm64_set_fp_mxcsr(RL_FP_MXCSR_ENTRY_VERSION);
-    pthread_barrier_t bar;
-    CHECK_EQ(pthread_barrier_init(&bar, NULL, 2), 0);
+    two_bar bar = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 0 };
     thread_run r[2] = { { RL_FPCR_FZ, &bar, 0, 9 }, { 0, &bar, 0, 9 } };
     pthread_t th[2];
     for (int i = 0; i < 2; i++)
         CHECK_EQ(pthread_create(&th[i], NULL, run_thread, &r[i]), 0);
     for (int i = 0; i < 2; i++)
         pthread_join(th[i], NULL);
-    pthread_barrier_destroy(&bar);
     CHECK_EQ(r[0].bad, 0u);
     CHECK_EQ(r[1].bad, 0u);
     CHECK_EQ(r[0].mode_after, RL_CSR_FZ);
