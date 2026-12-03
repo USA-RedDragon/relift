@@ -1,0 +1,129 @@
+//! What moves the hash the analysis and emit caches are keyed on: the
+//! lifting sources do, nothing else does.
+
+#[path = "../lift_hash.rs"]
+mod lift_hash;
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+fn workspace() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the relift crate sits in the workspace")
+        .to_path_buf()
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(&d).expect("scratch folder");
+    d
+}
+
+fn put(root: &Path, rel: &str, bytes: &[u8]) {
+    let p = root.join(rel);
+    fs::create_dir_all(p.parent().expect("a folder")).expect("folder");
+    relift_cache::write_if_changed(&p, bytes).expect("file");
+}
+
+fn tree(name: &str) -> PathBuf {
+    let root = scratch(name);
+    for c in lift_hash::CRATES.iter().chain(lift_hash::GLUE) {
+        put(&root, &format!("{c}/src/lib.rs"), c.as_bytes());
+        put(&root, &format!("{c}/Cargo.toml"), b"[package]\n");
+    }
+    root
+}
+
+fn hash(root: &Path) -> [u8; 32] {
+    lift_hash::hash(root).expect("hash")
+}
+
+#[test]
+fn a_change_outside_the_lifting_sources_keeps_the_hash() {
+    let root = tree("lift-hash-outside");
+    let before = hash(&root);
+    put(&root, "relift/src/settings.rs", b"pub fn a() {}");
+    put(&root, "relift/src/build.rs", b"pub fn b() {}");
+    put(&root, "gpus/nv/src/lib.rs", b"pub fn c() {}");
+    put(&root, "guests/switch/shaders/src/lib.rs", b"pub fn d() {}");
+    put(&root, "runtime/core/x.c", b"int e;");
+    put(&root, "Cargo.lock", b"lock");
+    put(&root, "core/emit/tests/t.rs", b"fn f() {}");
+    put(&root, "core/emit/README.md", b"words");
+    put(&root, "core/emit/target/debug/x", b"output");
+    put(&root, "core/emit/gen/Cargo.toml", b"[package]\n");
+    put(&root, "core/emit/gen/src/lib.rs", b"nested crate");
+    assert_eq!(hash(&root), before);
+}
+
+#[test]
+fn a_change_in_a_lifting_crate_moves_the_hash() {
+    for c in lift_hash::CRATES.iter().chain(lift_hash::GLUE) {
+        let root = tree("lift-hash-inside");
+        let before = hash(&root);
+        put(&root, &format!("{c}/src/lib.rs"), b"changed");
+        assert_ne!(hash(&root), before, "{c}");
+    }
+}
+
+#[test]
+fn a_new_file_in_a_lifting_crate_moves_the_hash() {
+    let root = tree("lift-hash-new");
+    let before = hash(&root);
+    put(&root, "cpus/arm64/src/new.rs", b"fn x() {}");
+    assert_ne!(hash(&root), before);
+}
+
+fn deps_of(root: &Path, krate: &str) -> BTreeSet<String> {
+    let t = fs::read_to_string(root.join(krate).join("Cargo.toml")).expect("Cargo.toml");
+    let mut out = BTreeSet::new();
+    let mut on = false;
+    for line in t.lines() {
+        if line.starts_with('[') {
+            on = line.contains("dependencies") && !line.contains("dev-dependencies");
+        } else if on
+            && line.starts_with("relift-")
+            && let Some(n) = line.split(['=', ' ']).next()
+        {
+            out.insert(n.to_string());
+        }
+    }
+    out
+}
+
+#[test]
+fn every_crate_a_lifting_crate_links_is_hashed() {
+    let root = workspace();
+    let ws = fs::read_to_string(root.join("Cargo.toml")).expect("workspace manifest");
+    let path_of = |name: &str| -> String {
+        ws.lines()
+            .find(|l| l.starts_with(&format!("{name} = ")))
+            .and_then(|l| l.split("path = \"").nth(1))
+            .and_then(|r| r.split('"').next())
+            .unwrap_or_else(|| panic!("{name} has no path in the workspace manifest"))
+            .to_string()
+    };
+    let listed: BTreeSet<&str> = lift_hash::CRATES.iter().copied().collect();
+    for c in lift_hash::CRATES {
+        for d in deps_of(&root, c) {
+            let p = path_of(&d);
+            assert!(
+                listed.contains(p.as_str()),
+                "{c} links {d} ({p}), which is not hashed"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_real_tree_hashes_and_ignores_the_runtime() {
+    let root = workspace();
+    let files = lift_hash::files(&root).expect("files");
+    assert!(files.len() > 100, "{}", files.len());
+    assert!(files.iter().all(|f| !f.starts_with(root.join("runtime"))));
+    assert!(files.iter().all(|f| !f.starts_with(root.join("gpus"))));
+    assert!(files.iter().any(|f| f.ends_with("core/emit/src/lib.rs")));
+}

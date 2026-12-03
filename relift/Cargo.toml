@@ -64,6 +64,9 @@ relift-names = { workspace = true }
 relift-testguest = { workspace = true }
 serde_json = { workspace = true }
 
+[build-dependencies]
+sha2 = { workspace = true }
+
 [dev-dependencies]
 relift-cpu-x86 = { workspace = true }
 relift-cpu-z80 = { workspace = true }
