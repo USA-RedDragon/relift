@@ -207,9 +207,17 @@ struct Glyph {
 
 constexpr int ATLAS = 1024;
 
+/**
+ * @brief RmlUi hands the font engine whole font sizes (it truncates the computed size), which moves text by up to a
+ * pixel per letter from a theme's fractional sizes. So the presenter asks for every size in steps of 1/FONT_STEPS of a
+ * pixel: Files scales each font-size of a style sheet by FONT_STEPS, and the engine divides it back.
+ */
+constexpr int FONT_STEPS = 64;
+
 struct Handle {
     Face *face = nullptr;
     int size = 0;
+    float px = 0;
     Rml::FontMetrics metrics{};
     std::unordered_map<Rml::Character, Glyph> glyphs;
     std::vector<uint8_t> atlas;
@@ -274,19 +282,20 @@ public:
         auto h = std::make_unique<Handle>();
         h->face = best;
         h->size = size;
+        h->px = (float)size / FONT_STEPS;
         float asc, desc;
-        rl_ttf_metrics(&best->ttf, (float)size, &asc, &desc);
-        h->metrics.size = size;
+        rl_ttf_metrics(&best->ttf, h->px, &asc, &desc);
+        h->metrics.size = (int)std::lround(h->px);
         h->metrics.ascent = asc;
         h->metrics.descent = -desc;
         h->metrics.line_spacing = asc - desc;
         rl_ttf_bitmap b;
         uint32_t xg = rl_ttf_glyph(&best->ttf, 'x');
-        h->metrics.x_height = rl_ttf_render(&best->ttf, xg, (float)size, 0, &b) ? (float)b.h : (float)size * 0.5f;
+        h->metrics.x_height = rl_ttf_render(&best->ttf, xg, h->px, 0, &b) ? (float)b.h : h->px * 0.5f;
         if (b.px)
             free(b.px);
         h->metrics.underline_position = h->metrics.descent * 0.4f;
-        h->metrics.underline_thickness = std::max(1.0f, (float)size / 16.0f);
+        h->metrics.underline_thickness = std::max(1.0f, h->px / 16.0f);
         h->metrics.has_ellipsis = rl_ttf_glyph(&best->ttf, 0x2026) != 0;
         h->atlas.assign((size_t)ATLAS * ATLAS * 4, 0);
         handles_.push_back(std::move(h));
@@ -392,9 +401,9 @@ private:
             return it->second;
         Glyph g;
         uint32_t id = rl_ttf_glyph(&h->face->ttf, (uint32_t)c);
-        g.advance = rl_ttf_advance(&h->face->ttf, id, (float)h->size);
+        g.advance = rl_ttf_advance(&h->face->ttf, id, h->px);
         rl_ttf_bitmap b;
-        if (rl_ttf_render(&h->face->ttf, id, (float)h->size, 0, &b)) {
+        if (rl_ttf_render(&h->face->ttf, id, h->px, 0, &b)) {
             if (h->pen_x + (int)b.w + 1 > ATLAS) {
                 h->pen_x = 1;
                 h->pen_y += h->row_h + 1;
@@ -461,7 +470,98 @@ public:
             delete f;
             return 0;
         }
+        if (path.size() > 5 && path.compare(path.size() - 5, 5, ".rcss") == 0)
+            f->data = fine_font_sizes(f->data);
         return reinterpret_cast<Rml::FileHandle>(f);
+    }
+
+    /**
+     * @brief The style sheet with its font sizes in FONT_STEPS (see FONT_STEPS) and what is relative to a font size
+     * kept as it was: each absolute font-size times FONT_STEPS; a unitless or percent line-height, and every em or
+     * rem length, divided by it; and the initial line-height (1.2) given to body divided by it too.
+     */
+    static std::vector<uint8_t> fine_font_sizes(const std::vector<uint8_t> &in)
+    {
+        std::string s(in.begin(), in.end()), out = "body { line-height: " + number(1.2 / FONT_STEPS) + "; }\n";
+        for (size_t c; (c = s.find("/*")) != std::string::npos;) {
+            size_t e = s.find("*/", c + 2);
+            s.erase(c, e == std::string::npos ? std::string::npos : e + 2 - c);
+        }
+        size_t i = 0;
+        while (i < s.size()) {
+            size_t open = s.find('{', i);
+            if (open == std::string::npos)
+                break;
+            out.append(s, i, open + 1 - i);
+            i = open + 1;
+            size_t next = s.find_first_of(";{}", i);
+            if (next != std::string::npos && s[next] == '{')
+                continue;
+            while (i < s.size() && s[i] != '}') {
+                size_t end = s.find_first_of(";}", i);
+                if (end == std::string::npos)
+                    end = s.size();
+                std::string decl = s.substr(i, end - i);
+                size_t colon = decl.find(':');
+                if (colon == std::string::npos) {
+                    out += decl;
+                } else {
+                    std::string name = decl.substr(0, colon);
+                    name.erase(0, name.find_first_not_of(" \t\r\n"));
+                    name.erase(name.find_last_not_of(" \t\r\n") + 1);
+                    out += decl.substr(0, colon + 1) + scaled_value(name, decl.substr(colon + 1));
+                }
+                i = end;
+                if (i < s.size() && s[i] == ';')
+                    out += s[i++];
+            }
+            while (i < s.size() && s[i] == '}')
+                out += s[i++];
+        }
+        out.append(s, std::min(i, s.size()), std::string::npos);
+        return std::vector<uint8_t>(out.begin(), out.end());
+    }
+
+    static std::string number(double v)
+    {
+        char b[64];
+        std::snprintf(b, sizeof b, "%.9g", v);
+        return b;
+    }
+
+    /** @brief One declaration's value with its numbers scaled as fine_font_sizes says. */
+    static std::string scaled_value(const std::string &name, const std::string &v)
+    {
+        std::string out;
+        size_t i = 0;
+        while (i < v.size()) {
+            bool starts = (std::isdigit((unsigned char)v[i]) || (v[i] == '.' && i + 1 < v.size() &&
+                                                                  std::isdigit((unsigned char)v[i + 1]))) &&
+                          (i == 0 || !(std::isalnum((unsigned char)v[i - 1]) || v[i - 1] == '#' || v[i - 1] == '-' ||
+                                       v[i - 1] == '_'));
+            if (!starts) {
+                out += v[i++];
+                continue;
+            }
+            size_t e = i;
+            while (e < v.size() && (std::isdigit((unsigned char)v[e]) || v[e] == '.'))
+                e++;
+            size_t u = e;
+            while (u < v.size() && (std::isalpha((unsigned char)v[u]) || v[u] == '%'))
+                u++;
+            std::string unit = v.substr(e, u - e);
+            double x = std::atof(v.substr(i, e - i).c_str());
+            bool relative = unit == "em" || unit == "rem";
+            if (name == "font-size") {
+                if (!relative && unit != "%")
+                    x *= FONT_STEPS;
+            } else if (relative || (name == "line-height" && (unit.empty() || unit == "%"))) {
+                x /= FONT_STEPS;
+            }
+            out += number(x) + unit;
+            i = u;
+        }
+        return out;
     }
     void Close(Rml::FileHandle h) override { delete reinterpret_cast<File *>(h); }
     size_t Read(void *buffer, size_t size, Rml::FileHandle h) override
@@ -756,12 +856,16 @@ int page_index(const std::string &p)
     return -1;
 }
 
-/** @brief The view as markup: the page tabs, the rows, the focused row's help, and the hints. */
+/**
+ * @brief The view as markup: in #frame (a theme sizes and centres it), the page tabs (#top, each .tab with its
+ * .tab-line), #main holding the rows' column (#colwrap > #column with #scroll and #rows) and the focused row's #help,
+ * and the hints (#hints, its #hints-fade first).
+ */
 std::string markup(const rl_menu_model *m, const rl_menu_row *rows, int n, const char *title)
 {
     State &s = S();
     std::string o;
-    o += "<div id=\"top\">";
+    o += "<div id=\"frame\"><div id=\"top\">";
     if (m->keyboard && !s.tab_keys.empty())
         o += "<div class=\"key tabkey\">" + esc(s.tab_keys[0].c_str()) + "</div>";
     std::vector<Tab> tabs = s.tabs;
@@ -777,12 +881,13 @@ std::string markup(const rl_menu_model *m, const rl_menu_row *rows, int n, const
         if (at >= 0 && at == m->page)
             o += " current";
         o += "\" id=\"tab-" + std::to_string(i) + "\" page=\"" + std::to_string(at) + "\">" +
-             esc(tabs[i].title.c_str()) + "</div>";
+             esc(tabs[i].title.c_str()) + "<div class=\"tab-line\"></div></div>";
     }
     if (m->keyboard && s.tab_keys.size() > 1)
         o += "<div class=\"key tabkey\">" + esc(s.tab_keys[1].c_str()) + "</div>";
     o += "<div id=\"version\">" + esc(s.version.c_str()) + "</div></div>";
-    o += "<div id=\"main\"><div id=\"scroll\"><div id=\"thumb\"></div></div><div id=\"rows\">";
+    o += "<div id=\"main\"><div id=\"colwrap\"><div id=\"column\"><div id=\"scroll\"><div id=\"thumb\"></div></div>"
+         "<div id=\"rows\">";
     const rl_menu_row *focused = nullptr;
     bool in_section = false;
     for (int i = 0; i < n; i++) {
@@ -844,7 +949,7 @@ std::string markup(const rl_menu_model *m, const rl_menu_row *rows, int n, const
         }
         o += "</div>";
     }
-    o += "</div><div id=\"help\">";
+    o += "</div></div></div><div id=\"help\">";
     if (focused) {
         o += "<div class=\"help-title\">" + esc(focused->title) + "</div>";
         const char *body = focused->d && focused->d->description ? focused->d->description : focused->sub2;
@@ -852,7 +957,7 @@ std::string markup(const rl_menu_model *m, const rl_menu_row *rows, int n, const
     } else {
         o += "<div class=\"help-title\">" + esc(title) + "</div>";
     }
-    o += "</div></div><div id=\"hints\">";
+    o += "</div></div><div id=\"hints\"><div id=\"hints-fade\"></div>";
     std::vector<Hint> hints = s.hints;
     if (hints.empty())
         hints = { { "Choose", { "Up", "Down" } }, { "Pages", { "Tab" } }, { "Back", { "Esc" } } };
@@ -861,7 +966,7 @@ std::string markup(const rl_menu_model *m, const rl_menu_row *rows, int n, const
         for (const std::string &k : h.keys)
             o += key_markup(k);
     }
-    o += "</div>";
+    o += "</div></div>";
     return o;
 }
 
@@ -924,7 +1029,7 @@ void place_thumb()
 /** @brief With RELIFT_MENU_RMLUI_BOXES=1: logs each element's border box (a theme author's check). */
 void log_boxes(Rml::Element *e, int depth)
 {
-    if (depth > 6)
+    if (depth > 12)
         return;
     Rml::Vector2f p = e->GetAbsoluteOffset(Rml::BoxArea::Border);
     Rml::Vector2f z = e->GetBox().GetSize(Rml::BoxArea::Border);
