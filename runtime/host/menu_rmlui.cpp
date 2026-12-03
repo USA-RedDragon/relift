@@ -601,10 +601,16 @@ struct Tab {
     std::string title, page;
 };
 
-/** @brief A hint of the theme's footer: its words and its keys. */
+/**
+ * @brief A hint of the theme's footer or of its compact bar: its words ({title}: the focused row's; {enter}: its
+ * enter label, else Open), its keys, and when it shows: always (""), or any of "|"-separated conditions: "value" (the
+ * focused row changes with Left and Right), "value-only" (and has no enter label), "action" (Enter presses it),
+ * "enter" (it has an enter label).
+ */
 struct Hint {
     std::string label;
     std::vector<std::string> keys;
+    std::string when;
 };
 
 /** @brief An action row the theme draws as a spinner of another setting (Left and Right step it, the action applies). */
@@ -632,8 +638,9 @@ struct State {
     /* the theme's menu.txt */
     std::vector<Tab> tabs;
     std::vector<std::string> tab_keys;
-    std::vector<Hint> hints;
-    std::vector<Button> buttons;
+    std::vector<Hint> hints, compact_hints;
+    std::string compact_tabs;
+    std::vector<Button> buttons, enter_labels;
     std::vector<Spin> spinners;
     std::string version;
     bool spins = false;
@@ -724,10 +731,13 @@ std::string rest(const std::string &l, int n)
 
 /**
  * @brief Reads the theme's menu.txt, one item per line: `tab <page> <title>` (the strip's tabs in order: the settings
- * page each shows; with none, every page), `tab_keys <before> <after>`, `hint <words> = <key> [key]` (the footer),
- * `version <text>`, `button <setting key> <words>` (a setting drawn as a button that opens its choices),
- * `spin <action key> <choice key>` (an action row drawn as a spinner of the choice setting) and `spin_choices` (Left
- * and Right step a choice row's value).
+ * page each shows; with none, every page), `tab_keys <before> <after>`, `hint <words> = <key> [key] [if value|action]`
+ * (the footer; {title} in the words is the focused row's), `version <text>`, `button <setting key> <words>` (a setting
+ * drawn as a button that opens its choices), `spin <action key> <choice key>` (an action row drawn as a spinner of the
+ * choice setting), `spin_choices` (Left and Right step a choice row's value, and turn a switch off and on), and
+ * `enter_label <setting key> <words>` (what Enter does on that row, for a hint's {enter}), and `compact_hint` (as
+ * hint) and `compact_tabs <words>` (after the page's title) for the compact bar, which a theme with compact hints
+ * draws (RL_MENU_COMPACT).
  */
 void configure(State &s)
 {
@@ -750,16 +760,26 @@ void configure(State &s)
             s.spinners.push_back({ w[1], w[2] });
         else if (w[0] == "spin_choices")
             s.spins = true;
-        else if (w[0] == "hint") {
+        else if (w[0] == "enter_label" && w.size() >= 3)
+            s.enter_labels.push_back({ w[1], rest(l, 2) });
+        else if (w[0] == "compact_tabs")
+            s.compact_tabs = rest(l, 1);
+        else if (w[0] == "hint" || w[0] == "compact_hint") {
             std::string r = rest(l, 1);
             size_t eq = r.find(" = ");
             if (eq == std::string::npos)
                 continue;
-            Hint h{ r.substr(0, eq), words(r.substr(eq + 3)) };
-            s.hints.push_back(h);
+            Hint h{ r.substr(0, eq), words(r.substr(eq + 3)), "" };
+            if (h.keys.size() >= 2 && h.keys[h.keys.size() - 2] == "if") {
+                h.when = h.keys.back();
+                h.keys.resize(h.keys.size() - 2);
+            }
+            (w[0] == "hint" ? s.hints : s.compact_hints).push_back(h);
         }
     }
 }
+
+const rl_setting_def *compact_key_def();
 
 /** @brief Loads the theme's fonts (fonts.txt) and starts RmlUi; false (once, logged) when it cannot. */
 bool start(rl_menu_model *m)
@@ -803,6 +823,8 @@ bool start(rl_menu_model *m)
     s.doc->Show();
     s.failed = false;
     s.ready = true;
+    if (!s.compact_hints.empty() && !rl_settings_def(compact_key_def()->key))
+        rl_settings_declare(compact_key_def(), 1);
     rl_log(RL_LOG_INFO, "menu", "settings screen: RmlUi with the theme in %s", s.theme.c_str());
     return true;
 }
@@ -856,6 +878,121 @@ int page_index(const std::string &p)
     return -1;
 }
 
+/** @brief A row's markup: its .row element with its title and value cell. */
+std::string row_markup(const rl_menu_model *m, const rl_menu_row &r, int i, bool focus)
+{
+    std::string o;
+    const Button *b = button_of(r);
+    std::string keyclass;
+    if (r.d)
+        for (const char *k = r.d->key; *k; k++)
+            keyclass += *k == '.' ? '-' : *k;
+    o += std::string("<div class=\"row ") + (b ? "action" : kind_class(r.kind)) + (focus ? " focus" : "") +
+         (r.on ? " on" : "") + (keyclass.empty() ? "" : " key-" + keyclass) + "\" id=\"row-" +
+         std::to_string(i) + "\">";
+    o += "<span class=\"title\">" + esc(r.title) + "</span>";
+    const rl_setting_def *sp = r.d && r.d->type == RL_SETTING_ACTION ? p_spins(m, &r) : nullptr;
+    if (b) {
+        o += "<div class=\"button\">" + esc(b->label.c_str()) + "</div>";
+    } else if (sp) {
+        char v[128];
+        rl_setting_text(sp->key, RL_SOURCE_ENV, v, sizeof v);
+        o += "<div class=\"spin\"><div class=\"arrow left\"></div><span class=\"value\">" + esc(v) +
+             "</span><div class=\"arrow right\"></div></div>";
+    } else {
+        switch (r.kind) {
+        case K_BOOL:
+            o += std::string("<div class=\"switch\"><span class=\"opt off") + (r.on ? "" : " selected") +
+                 "\">Off</span><span class=\"opt on" + (r.on ? " selected" : "") + "\">On</span></div>";
+            break;
+        case K_ENUM:
+        case K_STRCHOICE:
+            o += "<div class=\"spin\"><div class=\"arrow left\"></div><span class=\"value\">" + esc(r.sub) +
+                 "</span><div class=\"arrow right\"></div></div>";
+            break;
+        case K_SLIDER:
+            o += "<div class=\"spin\"><div class=\"arrow left\"></div><span class=\"value\">" + esc(r.value) +
+                 "</span><div class=\"arrow right\"></div></div>";
+            break;
+        case K_EXTRA:
+        case K_BUTTON:
+            o += "<div class=\"button\">" + esc(r.kind == K_BUTTON ? r.title : r.sub) + "</div>";
+            break;
+        default:
+            if (r.value[0])
+                o += "<span class=\"value\">" + esc(r.value) + "</span>";
+            else if (r.sub[0])
+                o += "<span class=\"value\">" + esc(r.sub) + "</span>";
+            break;
+        }
+    }
+    o += "</div>";
+    return o;
+}
+
+/** @brief Whether the focused row r changes with Left and Right (a hint's "value") rather than with Enter. */
+bool changes_in_place(const rl_menu_model *m, const rl_menu_row *r)
+{
+    if (!r || button_of(*r))
+        return false;
+    if (r->d && r->d->type == RL_SETTING_ACTION)
+        return p_spins(m, r) != nullptr;
+    return r->kind == K_BOOL || r->kind == K_ENUM || r->kind == K_STRCHOICE || r->kind == K_SLIDER;
+}
+
+/** @brief The hints that show for focused row r, as markup. */
+std::string hints_markup(const rl_menu_model *m, const std::vector<Hint> &hints, const rl_menu_row *r)
+{
+    std::string o;
+    bool value = changes_in_place(m, r);
+    const char *enter = nullptr;
+    for (const Button &e : S().enter_labels)
+        if (r && r->d && e.key == r->d->key)
+            enter = e.label.c_str();
+    for (const Hint &h : hints) {
+        bool shows = h.when.empty();
+        for (size_t at = 0; !shows && at <= h.when.size();) {
+            size_t bar = h.when.find('|', at);
+            std::string c = h.when.substr(at, bar == std::string::npos ? std::string::npos : bar - at);
+            shows = (c == "value" && value) || (c == "value-only" && value && !enter) ||
+                    (c == "action" && r && !value) || (c == "enter" && enter);
+            at = bar == std::string::npos ? h.when.size() + 1 : bar + 1;
+        }
+        if (!shows)
+            continue;
+        std::string label = h.label;
+        size_t t = label.find("{title}");
+        if (t != std::string::npos)
+            label.replace(t, 7, r ? r->title : "");
+        t = label.find("{enter}");
+        if (t != std::string::npos)
+            label.replace(t, 7, enter ? enter : "Open");
+        o += "<span class=\"hint\">" + esc(label.c_str()) + "</span>";
+        for (const std::string &k : h.keys)
+            o += key_markup(k);
+    }
+    return o;
+}
+
+/** @brief The compact bar's markup: the page's title, the focused row, and the compact hints. */
+std::string compact_markup(const rl_menu_model *m, const rl_menu_row *rows, int n, const char *title)
+{
+    State &s = S();
+    const rl_menu_row *r = m->focus >= 0 && m->focus < n ? &rows[m->focus] : nullptr;
+    std::string page = title;
+    const char *names[PAGES_MAX];
+    int np = rl_menu_pages(names, PAGES_MAX);
+    if (m->page >= 0 && m->page < np)
+        page = rl_menu_page_title(names[m->page]);
+    std::string o = "<div id=\"frame\"><div id=\"compact\"><div id=\"compact-head\"><span class=\"compact-title\">" +
+                    esc(page.c_str()) + "</span><span class=\"compact-tabs\">" + esc(s.compact_tabs.c_str()) +
+                    "</span></div>";
+    if (r)
+        o += row_markup(m, *r, m->focus, true);
+    o += "<div id=\"compact-hints\">" + hints_markup(m, s.compact_hints, r) + "</div></div></div>";
+    return o;
+}
+
 /**
  * @brief The view as markup: in #frame (a theme sizes and centres it), the page tabs (#top, each .tab with its
  * .tab-line), #main holding the rows' column (#colwrap > #column with #scroll and #rows) and the focused row's #help,
@@ -903,51 +1040,7 @@ std::string markup(const rl_menu_model *m, const rl_menu_row *rows, int n, const
             in_section = true;
             continue;
         }
-        const Button *b = button_of(r);
-        std::string keyclass;
-        if (r.d)
-            for (const char *k = r.d->key; *k; k++)
-                keyclass += *k == '.' ? '-' : *k;
-        o += std::string("<div class=\"row ") + (b ? "action" : kind_class(r.kind)) + (focus ? " focus" : "") +
-             (r.on ? " on" : "") + (keyclass.empty() ? "" : " key-" + keyclass) + "\" id=\"row-" +
-             std::to_string(i) + "\">";
-        o += "<span class=\"title\">" + esc(r.title) + "</span>";
-        const rl_setting_def *sp = r.d && r.d->type == RL_SETTING_ACTION ? p_spins(m, &r) : nullptr;
-        if (b) {
-            o += "<div class=\"button\">" + esc(b->label.c_str()) + "</div>";
-        } else if (sp) {
-            char v[128];
-            rl_setting_text(sp->key, RL_SOURCE_ENV, v, sizeof v);
-            o += "<div class=\"spin\"><div class=\"arrow left\"></div><span class=\"value\">" + esc(v) +
-                 "</span><div class=\"arrow right\"></div></div>";
-        } else {
-            switch (r.kind) {
-            case K_BOOL:
-                o += std::string("<div class=\"switch\"><span class=\"opt off") + (r.on ? "" : " selected") +
-                     "\">Off</span><span class=\"opt on" + (r.on ? " selected" : "") + "\">On</span></div>";
-                break;
-            case K_ENUM:
-            case K_STRCHOICE:
-                o += "<div class=\"spin\"><div class=\"arrow left\"></div><span class=\"value\">" + esc(r.sub) +
-                     "</span><div class=\"arrow right\"></div></div>";
-                break;
-            case K_SLIDER:
-                o += "<div class=\"spin\"><div class=\"arrow left\"></div><span class=\"value\">" + esc(r.value) +
-                     "</span><div class=\"arrow right\"></div></div>";
-                break;
-            case K_EXTRA:
-            case K_BUTTON:
-                o += "<div class=\"button\">" + esc(r.kind == K_BUTTON ? r.title : r.sub) + "</div>";
-                break;
-            default:
-                if (r.value[0])
-                    o += "<span class=\"value\">" + esc(r.value) + "</span>";
-                else if (r.sub[0])
-                    o += "<span class=\"value\">" + esc(r.sub) + "</span>";
-                break;
-            }
-        }
-        o += "</div>";
+        o += row_markup(m, r, i, focus);
     }
     o += "</div></div></div><div id=\"help\">";
     if (focused) {
@@ -960,12 +1053,8 @@ std::string markup(const rl_menu_model *m, const rl_menu_row *rows, int n, const
     o += "</div></div><div id=\"hints\"><div id=\"hints-fade\"></div>";
     std::vector<Hint> hints = s.hints;
     if (hints.empty())
-        hints = { { "Choose", { "Up", "Down" } }, { "Pages", { "Tab" } }, { "Back", { "Esc" } } };
-    for (const Hint &h : hints) {
-        o += "<span class=\"hint\">" + esc(h.label.c_str()) + "</span>";
-        for (const std::string &k : h.keys)
-            o += key_markup(k);
-    }
+        hints = { { "Choose", { "Up", "Down" }, "" }, { "Pages", { "Tab" }, "" }, { "Back", { "Esc" }, "" } };
+    o += hints_markup(m, hints, focused);
     o += "</div></div>";
     return o;
 }
@@ -1061,11 +1150,13 @@ void p_draw_settings(rl_menu_model *m, rl_menu_row *rows, int n, const char *tit
     if (s.context->GetDimensions() != dims)
         s.context->SetDimensions(dims);
     s.context->SetDensityIndependentPixelRatio((float)m->h / 1080.0f);
-    std::string body = markup(m, rows, n, title);
+    bool compact = m->compact && !s.compact_hints.empty();
+    std::string body = compact ? compact_markup(m, rows, n, title) : markup(m, rows, n, title);
     if (body != s.body) {
         s.body = body;
         s.doc->SetInnerRML(body);
     }
+    s.doc->SetClass("compact", compact);
     s.doc->SetClass("dark", m->dark);
     s.doc->SetClass("light", !m->dark);
     s.context->Update();
@@ -1120,7 +1211,7 @@ const rl_setting_def *p_spins(const rl_menu_model *m, const rl_menu_row *r)
     for (const Spin &p : s.spinners)
         if (p.key == r->d->key)
             return rl_settings_def(p.shows.c_str());
-    if (s.spins && !button_of(*r) && r->kind == K_ENUM)
+    if (s.spins && !button_of(*r) && (r->kind == K_ENUM || r->kind == K_BOOL))
         return r->d;
     return nullptr;
 }
@@ -1147,8 +1238,34 @@ int p_next_page(const rl_menu_model *m, int dir)
 
 const rl_menu_presenter k_rmlui = {
     "rmlui", p_portrait, p_draw_pause, p_draw_settings, p_hit, p_slider_at, p_pause_hint_lines, p_reset, p_spins,
-    p_next_page,
+    p_next_page, true,
 };
+
+const char *const k_compact_keys[] = { "rshift", "rctrl" };
+const char *const k_compact_key_labels[] = { "Right Shift", "Right Ctrl" };
+
+/** @brief The setting of the key a host turns the compact bar on and off with (a theme with a compact bar has it). */
+const rl_setting_def *compact_key_def()
+{
+    static rl_setting_def d = [] {
+        rl_setting_def k{};
+        k.key = "menu.compact_key";
+        k.type = RL_SETTING_ENUM;
+        k.label = "Compact menu key";
+        k.description = "Which key switches the settings screen between the whole screen and the compact bar (the "
+                        "focused row alone, over the game) when it is let go alone. A controller's X does the same";
+        k.env = "RELIFT_MENU_COMPACT_KEY";
+        k.choices = k_compact_keys;
+        k.nchoices = 2;
+        k.page = "Controls";
+        k.order = 120;
+        k.hosts = RL_HOST_DESKTOP;
+        k.help = "The key for the compact bar";
+        k.choice_labels = k_compact_key_labels;
+        return k;
+    }();
+    return &d;
+}
 
 /** @brief A program built with this presenter draws its settings screen with it when it ships a theme (menu/). */
 struct Install {

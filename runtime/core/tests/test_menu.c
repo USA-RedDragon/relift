@@ -11,6 +11,7 @@
 #include <relift/ports.h>
 #include <relift/settings.h>
 
+#include "menu_int.h"
 #include "png.h"
 #include "present.h"
 #include "vkdev.h"
@@ -734,5 +735,36 @@ TEST(menu_shot_keeps_the_menus_alpha_and_a_headless_window_shot_composes_it_over
     free(shot);
     unlink(path);
     rmdir(dir);
+    cleanup();
+}
+
+TEST(menu_compact_bar_shows_with_a_presenter_that_draws_it_and_back_closes_it)
+{
+    fresh(true, "compact");
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    rl_menu_nav(RL_MENU_COMPACT);
+    CHECK(!rl_menu_compact());
+    static rl_menu_presenter p;
+    p = rl_menu_default_presenter;
+    p.compact_bar = true;
+    rl_menu_set_presenter(&p);
+    rl_menu_close();
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    uint32_t w, h;
+    int32_t d[4];
+    rl_menu_pixels(&w, &h, d);
+    rl_menu_nav(RL_MENU_COMPACT);
+    CHECK(rl_menu_compact());
+    int was = rl_menu_test_focus();
+    rl_menu_nav(RL_MENU_DOWN);
+    CHECK(rl_menu_test_focus() != was);
+    rl_menu_nav(RL_MENU_COMPACT);
+    CHECK(!rl_menu_compact());
+    rl_menu_nav(RL_MENU_COMPACT);
+    rl_menu_nav(RL_MENU_BACK);
+    CHECK_EQ(rl_menu_state(), RL_MENU_CLOSED);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK(!rl_menu_compact());
+    rl_menu_set_presenter(NULL);
     cleanup();
 }

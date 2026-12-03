@@ -26,10 +26,11 @@
  * names as in a `key:` binding) for their frames, as if pressed on the host: every binding that reads the key sees it.
  * Steps on the port `menu` drive relift's own menu once when they start, as its keys do: `menu.open` (the pause
  * sheet), `menu.settings` (the settings screen), `menu.close`, `menu.up`, `menu.down`, `menu.left`, `menu.right`,
- * `menu.accept`, `menu.back`, `menu.next` and `menu.prev` (pages); `menu.shot` writes the menu's own picture as
- * menu-<frame>.png (RGBA, its alpha kept) into the folder the setting debug.menu_shots names, and the window as shown
- * (the menu over the game) as window-<frame>.png: read back from the window, or in a headless run composed from the
- * game's next frame at the size debug.headless_size names. So a headless run can check the menu.
+ * `menu.accept`, `menu.back`, `menu.next` and `menu.prev` (pages), `menu.compact` (the compact bar); `menu.shot`
+ * writes the menu's own picture as menu-<frame>.png (RGBA, its alpha kept) into the folder the setting
+ * debug.menu_shots names, and the window as shown (the menu over the game) as window-<frame>.png: read back from the
+ * window, or in a headless run composed from the game's next frame at the size debug.headless_size names. So a
+ * headless run can check the menu.
  *
  * `@<path>` instead of steps follows a file: at each frame the steps
  * appended to it since the last frame are added, separated by commas or
@@ -489,7 +490,7 @@ static void menu_step(const char *control, uint64_t frame)
         int nav;
     } navs[] = { { "up", RL_MENU_UP },         { "down", RL_MENU_DOWN }, { "left", RL_MENU_LEFT },
                  { "right", RL_MENU_RIGHT },   { "accept", RL_MENU_ACCEPT }, { "back", RL_MENU_BACK },
-                 { "next", RL_MENU_NEXT },     { "prev", RL_MENU_PREV } };
+                 { "next", RL_MENU_NEXT },     { "prev", RL_MENU_PREV },     { "compact", RL_MENU_COMPACT } };
     uint32_t w, h;
     int32_t d[4];
     rl_menu_pixels(&w, &h, d);
