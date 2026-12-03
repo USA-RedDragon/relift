@@ -1732,8 +1732,26 @@ int nvn_scene_replace(replay *r, bool *done)
     }
     if (sc.d.program[0] == '*' && !nvn_scene_shape(have, sc.tw, sc.th, sc.ntex, sc.nimg,
                                                    sc.ntex ? sc.tex[0]->d.width : 0, sc.ntex ? sc.tex[0]->d.height : 0,
-                                                   sc.nimg ? sc.img[0]->d.width : 0, sc.nimg ? sc.img[0]->d.height : 0))
+                                                   sc.nimg ? sc.img[0]->d.width : 0, sc.nimg ? sc.img[0]->d.height : 0)) {
+        /* A near miss (one texture into one larger image) is logged once per program, for the mod's author. */
+        static char missed[8][17];
+        static uint32_t nmissed;
+        if (sc.ntex == 1 && sc.nimg == 1 && sc.key && nmissed < 8 &&
+            (sc.img[0]->d.width > sc.tex[0]->d.width || sc.img[0]->d.height > sc.tex[0]->d.height)) {
+            bool seen = false;
+            for (uint32_t i = 0; i < nmissed && !seen; i++)
+                seen = !strncmp(missed[i], sc.key, 16);
+            if (!seen) {
+                snprintf(missed[nmissed++], 17, "%.16s", sc.key);
+                rl_log(RL_LOG_INFO, "nvn",
+                       "compute %.16s samples %ux%u into %ux%u but is not the scene's upscale: scene camera %s, "
+                       "target %ux%u",
+                       sc.key, sc.tex[0]->d.width, sc.tex[0]->d.height, sc.img[0]->d.width, sc.img[0]->d.height,
+                       have ? "seen" : "not seen", sc.tw, sc.th);
+            }
+        }
         return RL_OK;
+    }
     if (sc.d.program[0] == '*' && sc.key && strncmp(sc.shape_key, sc.key, 16)) {
         snprintf(sc.shape_key, sizeof sc.shape_key, "%.16s", sc.key);
         rl_log(RL_LOG_INFO, "nvn", "the game's upscale pass by its shape is %s: %ux%u into %ux%u", sc.shape_key,
