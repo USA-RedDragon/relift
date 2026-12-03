@@ -25,7 +25,7 @@ wait
 EOF
 chmod +x "$tree/scripts/ci/lint.sh"
 
-MARKS="$marks" CI_WORK="$tree/work" CI_MAC= "$tree/scripts/ci/all.sh" lint >"$tree/out.log" 2>&1 &
+MARKS="$marks" CI_WORK="$tree/work" CI_MAC= CI_MIN_FREE_GB=0 "$tree/scripts/ci/all.sh" lint >"$tree/out.log" 2>&1 &
 run=$!
 for _ in $(seq 1 600); do
   [ "$(wc -l <"$marks")" -ge 3 ] && break
