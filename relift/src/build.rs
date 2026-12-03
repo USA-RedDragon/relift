@@ -2165,6 +2165,16 @@ pub(crate) fn build_project(
             "shaders: the program makes its shader tables on the device when they do not fit it",
         ));
     }
+    // a game's own look of the settings screen: RmlUi compiled in, the theme beside the program
+    let theme = crate::menu_theme::of(&crate::projectfile::merged(Path::new("relift.toml"))?)?;
+    if theme.is_some() {
+        crate::runtime_link::ensure_rmlui_source(&croot)?;
+        extras.rmlui = crate::runtime_link::find_rmlui(&croot);
+        ui.note(&Line::new().text(match &extras.rmlui {
+            Some(d) => format!("menu: the theme's look, with RmlUi ({})", d.display()),
+            None => "menu: RmlUi is off (RELIFT_RMLUI_DIR=off), the theme is not used".into(),
+        }));
+    }
     ui.note(&Line::new().text(extras.note()));
     let rt_flags: Vec<String> = base
         .iter()
@@ -2285,6 +2295,27 @@ pub(crate) fn build_project(
         relift_cache::write_if_changed(&script, COLD_SCRIPT.as_bytes())?;
         libs.push("-T".into());
         libs.push(script.display().to_string());
+    }
+    if let (Some(t), Some(_)) = (&theme, &extras.rmlui) {
+        crate::menu_theme::install(t, &import_dir(settings)?, &bdir)?;
+        // RmlUi is C++: its standard library, as the C++ layers link it (layers.rs)
+        libs.extend(
+            match &cross {
+                Some(crate::cross::Build::Android(_)) => {
+                    &["-static-libstdc++", "-lc++_static", "-lc++abi"][..]
+                }
+                Some(crate::cross::Build::Ios(_)) => &[][..],
+                Some(_) => &["-lc++"][..],
+                None if cc.first().is_some_and(|c| c.ends_with("zig"))
+                    || cfg!(target_vendor = "apple") =>
+                {
+                    &["-lc++"][..]
+                }
+                None => &["-lstdc++"][..],
+            }
+            .iter()
+            .map(|l| (*l).to_string()),
+        );
     }
     let rt_lib = if cfg!(windows) {
         bdir.join(runtime_lib_name())
