@@ -42,6 +42,14 @@ void rl_dlss_retire(rl_dlss *d);
 bool rl_dlss_find(const char *dir, char *found, size_t found_size, char *why, size_t why_size);
 
 /**
+ * @brief Whether DLSS could start without a device: the driver's NGX core loads and NVIDIA's DLSS file is in the
+ * program's folder (the only folder the core, called directly, looks in: measured with driver 615.78, where the
+ * data folder and its models folder were not looked in, and a symbolic link in the program's folder was). False with
+ * why set otherwise.
+ */
+bool rl_dlss_installed(char *why, size_t why_size);
+
+/**
  * @brief Frees d's feature and parameters (the device must be idle for it); NGX itself stays up until the process
  * exits. NULL does nothing.
  */

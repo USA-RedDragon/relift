@@ -44,6 +44,8 @@ typedef struct slot {
     value val;
     /** @brief The all-games layer's value (desktop), below val. */
     value allval;
+    /** @brief The hardware profile's value (rl_settings_profile): below the game's default, above relift's. */
+    value prof;
     value envval;
     char *env_text;
     bool env_warned;
@@ -77,6 +79,10 @@ static const char *const g_aa_quality_choices[] = { "low", "medium", "high", "ul
 static const char *const g_filter_choices[] = { "default", "integer", "nearest", "sharp_bilinear" };
 static const char *const g_gpu_math_choices[] = { "exact", "native" };
 static const char *const g_panel_choices[] = { "auto", "always", "never" };
+static const char *const g_upscale_quality_choices[] = {
+    "game", "native", "quality", "balanced", "performance", "ultra_performance",
+};
+static const char *const g_dlss_model_choices[] = { "auto", "k", "m", "l", "default", "e", "f" };
 static const char *const g_upscaler_choices[] = {
     "auto", "game", "off", "nearest", "bilinear", "sharp_bilinear", "lanczos", "fsr1", "fsr2", "fsr3", "taa", "dlss",
 };
@@ -607,6 +613,40 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .help = "Makes the game's picture bigger and sharper",
         .choice_labels = g_ui_picture_upscaler_labels,
         .choice_help = g_ui_picture_upscaler_help,
+    },
+    {
+        .key = "picture.upscale_quality",
+        .type = RL_SETTING_ENUM,
+        .label = "Upscale quality",
+        .apply = RL_APPLY_LIVE,
+        .description = "The size a temporal upscaler (dlss, fsr2, fsr3, taa) has a game draw at, for games whose "
+                       "render size relift sets: game keeps the game's own; native draws at the output size (DLAA); "
+                       "quality 67%, balanced 58%, performance 50% and ultra_performance 33% of each side",
+        .env = "RELIFT_UPSCALE_QUALITY",
+        .choices = g_upscale_quality_choices,
+        .nchoices = 6,
+    },
+    {
+        .key = "picture.dlss_model",
+        .type = RL_SETTING_ENUM,
+        .label = "DLSS model",
+        .apply = RL_APPLY_LIVE,
+        .description = "The network NVIDIA DLSS runs: auto is the transformer model K, or the CNN model E on a GPU with "
+                       "under 7 GB of memory; k, m and l are transformer models, e and f CNN ones; default lets "
+                       "NVIDIA's DLSS file pick per quality. A change makes the network again",
+        .env = "RELIFT_DLSS_MODEL",
+        .choices = g_dlss_model_choices,
+        .nchoices = 7,
+    },
+    {
+        .key = "profile",
+        .type = RL_SETTING_BOOL,
+        .label = "Settings for this PC",
+        .description = "Measure this computer's GPU, its memory, CPU and RAM at start and use the defaults chosen "
+                       "for them (relift/hwprofile.h) wherever nothing else sets a setting. Off: relift's built-in "
+                       "defaults",
+        .env = "RELIFT_PROFILE",
+        .def_int = 1,
     },
     {
         .key = "picture.upscale_scale",
@@ -1382,6 +1422,48 @@ int rl_settings_game_defaults(const char *const *pairs, size_t n)
     }
     pthread_mutex_unlock(&g_lock);
     return held;
+}
+
+rl_setting_status rl_settings_profile(const char *key, const char *val)
+{
+    char err[256];
+    value v = { 0 };
+    pthread_mutex_lock(&g_lock);
+    slot *s = find(key);
+    if (!s) {
+        pthread_mutex_unlock(&g_lock);
+        rl_log(RL_LOG_DEBUG, "settings", "profile: unknown setting %s; ignored", key ? key : "(null)");
+        return RL_SETTING_UNKNOWN;
+    }
+    if (val && !parse_value(s->def, val, &v, err, sizeof err)) {
+        pthread_mutex_unlock(&g_lock);
+        rl_log(RL_LOG_WARN, "settings", "profile: %s: %s; ignored", key, err);
+        return RL_SETTING_INVALID;
+    }
+    value_free(&s->prof);
+    s->prof = v;
+    cell_sync(s);
+    pthread_mutex_unlock(&g_lock);
+    return RL_SETTING_OK;
+}
+
+rl_setting_origin rl_settings_origin(const char *key)
+{
+    pthread_mutex_lock(&g_lock);
+    slot *s = find(key);
+    rl_setting_origin o = RL_SETTING_FROM_DEFAULT;
+    if (!s)
+        o = RL_SETTING_FROM_NOWHERE;
+    else if (s->def->env && getenv(s->def->env) && *getenv(s->def->env))
+        o = RL_SETTING_FROM_ENV;
+    else if (s->val.set || s->allval.set)
+        o = RL_SETTING_FROM_SET;
+    else if (s->gdef.set)
+        o = RL_SETTING_FROM_DEFAULT;
+    else if (s->prof.set)
+        o = RL_SETTING_FROM_PROFILE;
+    pthread_mutex_unlock(&g_lock);
+    return o;
 }
 
 typedef struct jp {
@@ -2226,6 +2308,7 @@ void rl_settings_reset(void)
     for (size_t i = 0; i < g_nslots; i++) {
         value_free(&g_slots[i].val);
         value_free(&g_slots[i].allval);
+        value_free(&g_slots[i].prof);
         value_free(&g_slots[i].envval);
         value_free(&g_slots[i].gdef);
         value_free(&g_slots[i].pending);
@@ -2278,7 +2361,10 @@ static slot *typed(const char *key, rl_setting_type type)
     return s;
 }
 
-/** @brief The value that wins for s: the environment, the set value, the default. Lock held. */
+/**
+ * @brief The value that wins for s: the environment, the set value, the all-games value, the game's default, the
+ * hardware profile's, the default. Lock held.
+ */
 static const value *effective(slot *s, value *dflt)
 {
     const rl_setting_def *d = s->def;
@@ -2304,6 +2390,8 @@ static const value *effective(slot *s, value *dflt)
         return &s->allval;
     if (s->gdef.set)
         return &s->gdef;
+    if (s->prof.set)
+        return &s->prof;
     memset(dflt, 0, sizeof *dflt);
     dflt->i = d->def_int;
     dflt->f = d->def_float;

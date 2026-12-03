@@ -1,0 +1,249 @@
+/**
+ * @file test_hwprofile.c
+ * @brief The hardware profile (relift/hwprofile.h): the tier and upscaler rules, the GPU facts, the settings' profile
+ * layer and the profile file.
+ */
+#include "runner.h"
+
+#include "../hwprofile_int.h"
+
+#include <relift/hwprofile.h>
+#include <relift/settings.h>
+#include <relift/upscale.h>
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static void fresh(void)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+}
+
+/** @brief A discrete NVIDIA card with mb of memory, matrix units and the DLSS file, on a PC with 32 GB of RAM. */
+static rl_hw rtx(uint32_t mb, bool dlss)
+{
+    rl_hw h;
+    memset(&h, 0, sizeof h);
+    h.vendor_id = RL_HW_NVIDIA;
+    h.vram_mb = mb;
+    h.matrix = true;
+    h.mesh = true;
+    h.dlss_ready = dlss;
+    h.ram_mb = 32768;
+    h.threads = 16;
+    return h;
+}
+
+TEST(hwprofile_tiers_follow_gpu_memory)
+{
+    static const struct {
+        uint32_t mb;
+        int tier;
+    } cases[] = { { 2048, 1 }, { 4096, 1 }, { 4608, 1 }, { 6144, 2 }, { 8192, 3 }, { 10240, 3 },
+                  { 11776, 3 }, { 12288, 4 }, { 16384, 5 }, { 24576, 5 } };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        rl_hw h = rtx(cases[i].mb, true);
+        CHECK_EQ(rl_hw_tier(&h), cases[i].tier);
+    }
+}
+
+TEST(hwprofile_shared_memory_and_little_ram_lower_the_tier)
+{
+    rl_hw h = rtx(24576, true);
+    h.shared_memory = true;
+    CHECK_EQ(rl_hw_tier(&h), 1);
+    h = rtx(16384, true);
+    h.ram_mb = 8192;
+    CHECK_EQ(rl_hw_tier(&h), 2);
+    h.ram_mb = 0;
+    CHECK_EQ(rl_hw_tier(&h), 5);
+    h.vram_mb = 0;
+    CHECK_EQ(rl_hw_tier(&h), 1);
+}
+
+TEST(hwprofile_dlss_quality_by_tier)
+{
+    static const struct {
+        uint32_t mb, quality;
+    } cases[] = { { 6144, RL_UPSCALE_QUALITY_PERFORMANCE },
+                  { 8192, RL_UPSCALE_QUALITY_BALANCED },
+                  { 12288, RL_UPSCALE_QUALITY_QUALITY },
+                  { 24576, RL_UPSCALE_QUALITY_QUALITY } };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        rl_hw h = rtx(cases[i].mb, true);
+        rl_hw_choice c;
+        rl_hw_choose(&h, &c);
+        CHECK_EQ(c.upscaler, (uint32_t)RL_UPSCALE_DLSS);
+        CHECK_EQ(c.quality, cases[i].quality);
+        CHECK(strstr(c.why, "DLSS") != NULL);
+    }
+    rl_hw h = rtx(4096, true);
+    rl_hw_choice c;
+    rl_hw_choose(&h, &c);
+    CHECK_EQ(c.upscaler, (uint32_t)RL_UPSCALE_AUTO);
+    CHECK_EQ(c.quality, (uint32_t)RL_UPSCALE_QUALITY_GAME);
+}
+
+TEST(hwprofile_no_dlss_without_its_file_or_matrix_units)
+{
+    rl_hw h = rtx(24576, false);
+    rl_hw_choice c;
+    rl_hw_choose(&h, &c);
+    CHECK_EQ(c.upscaler, (uint32_t)RL_UPSCALE_AUTO);
+    CHECK(strstr(c.why, "DLSS file") != NULL);
+    h.vendor_id = RL_HW_AMD;
+    h.matrix = false;
+    rl_hw_choose(&h, &c);
+    CHECK_EQ(c.upscaler, (uint32_t)RL_UPSCALE_AUTO);
+    CHECK_EQ(c.tier, 5);
+}
+
+TEST(hwprofile_a_shared_gpu_beside_four_threads_draws_a_third)
+{
+    rl_hw h = rtx(8192, false);
+    h.vendor_id = RL_HW_INTEL;
+    h.shared_memory = true;
+    h.threads = 4;
+    rl_hw_choice c;
+    rl_hw_choose(&h, &c);
+    CHECK_EQ(c.tier, 1);
+    CHECK_EQ(c.quality, (uint32_t)RL_UPSCALE_QUALITY_ULTRA_PERFORMANCE);
+    CHECK_EQ(c.upscale_scale, 2);
+    h.threads = 8;
+    rl_hw_choose(&h, &c);
+    CHECK_EQ(c.quality, (uint32_t)RL_UPSCALE_QUALITY_GAME);
+}
+
+TEST(hwprofile_gpu_facts_come_from_the_device)
+{
+    static const char *const exts[] = { "VK_KHR_swapchain", "VK_KHR_cooperative_matrix", "VK_EXT_mesh_shader" };
+    rl_hw_gpu_in g = { .vendor_id = RL_HW_NVIDIA,
+                       .device_id = 0x2204,
+                       .driver_version = (615u << 22) | (78u << 14),
+                       .device_type = 2,
+                       .name = "NVIDIA GeForce RTX 3090",
+                       .heap_count = 3,
+                       .heap_size = { 24ull << 30, 46ull << 30, 214ull << 20 },
+                       .heap_flags = { 1, 0, 1 },
+                       .exts = exts,
+                       .ext_count = 3,
+                       .dlss_installed = true };
+    rl_hw h;
+    memset(&h, 0, sizeof h);
+    rl_hw_gpu_facts(&h, &g);
+    CHECK_EQ(h.vram_mb, 24576u);
+    CHECK(!h.shared_memory);
+    CHECK(h.matrix && h.mesh && h.dlss_ready);
+    CHECK(!strcmp(h.driver, "615.78"));
+    g.device_type = 1;
+    g.vendor_id = 0x5143;
+    g.ext_count = 1;
+    rl_hw_gpu_facts(&h, &g);
+    CHECK(h.shared_memory && !h.matrix && !h.dlss_ready);
+}
+
+TEST(hwprofile_fingerprint_follows_the_facts_that_matter)
+{
+    rl_hw a = rtx(24576, true), b = a;
+    CHECK(rl_hw_fingerprint(&a) == rl_hw_fingerprint(&b));
+    b.threads = 32;
+    CHECK(rl_hw_fingerprint(&a) == rl_hw_fingerprint(&b));
+    b.dlss_ready = false;
+    CHECK(rl_hw_fingerprint(&a) != rl_hw_fingerprint(&b));
+    b = a;
+    b.vram_mb = 12288;
+    CHECK(rl_hw_fingerprint(&a) != rl_hw_fingerprint(&b));
+}
+
+TEST(hwprofile_shares)
+{
+    CHECK(rl_upscale_quality_share(RL_UPSCALE_QUALITY_GAME) == 0.0f);
+    CHECK(rl_upscale_quality_share(RL_UPSCALE_QUALITY_NATIVE) == 1.0f);
+    CHECK(fabsf(rl_upscale_quality_share(RL_UPSCALE_QUALITY_QUALITY) - 0.6667f) < 1e-3f);
+    CHECK(rl_upscale_quality_share(RL_UPSCALE_QUALITY_BALANCED) == 0.58f);
+    CHECK(rl_upscale_quality_share(RL_UPSCALE_QUALITY_PERFORMANCE) == 0.5f);
+    CHECK(rl_upscale_quality_share(99) == 0.0f);
+}
+
+TEST(hwprofile_layer_sits_under_every_set_value)
+{
+    fresh();
+    unsetenv("RELIFT_UPSCALER");
+    CHECK_EQ(rl_setting_enum("picture.upscaler"), (uint32_t)RL_UPSCALE_AUTO);
+    CHECK_EQ(rl_settings_origin("picture.upscaler"), RL_SETTING_FROM_DEFAULT);
+    CHECK_EQ(rl_settings_profile("picture.upscaler", "dlss"), RL_SETTING_OK);
+    CHECK_EQ(rl_setting_enum("picture.upscaler"), (uint32_t)RL_UPSCALE_DLSS);
+    CHECK_EQ(rl_settings_origin("picture.upscaler"), RL_SETTING_FROM_PROFILE);
+    CHECK_EQ(rl_settings_set("picture.upscaler", "taa"), RL_SETTING_OK);
+    CHECK_EQ(rl_setting_enum("picture.upscaler"), (uint32_t)RL_UPSCALE_TAA);
+    CHECK_EQ(rl_settings_origin("picture.upscaler"), RL_SETTING_FROM_SET);
+    CHECK_EQ(rl_settings_profile("picture.upscaler", "fsr2"), RL_SETTING_OK);
+    CHECK_EQ(rl_setting_enum("picture.upscaler"), (uint32_t)RL_UPSCALE_TAA);
+    setenv("RELIFT_UPSCALER", "off", 1);
+    CHECK_EQ(rl_settings_origin("picture.upscaler"), RL_SETTING_FROM_ENV);
+    unsetenv("RELIFT_UPSCALER");
+    CHECK_EQ(rl_settings_profile("picture.upscaler", "nonsense"), RL_SETTING_INVALID);
+    CHECK_EQ(rl_settings_profile("no.such", "1"), RL_SETTING_UNKNOWN);
+}
+
+TEST(hwprofile_apply_sets_defaults_and_keeps_the_file)
+{
+    fresh();
+    unsetenv("RELIFT_UPSCALER");
+    unsetenv("RELIFT_UPSCALE_QUALITY");
+    unsetenv("RELIFT_PROFILE");
+    char dir[512], file[600];
+    const char *tmp = getenv("TMPDIR");
+    snprintf(dir, sizeof dir, "%s/rl_hwp_XXXXXX", tmp && *tmp ? tmp : "/tmp");
+    CHECK(mkdtemp(dir) != NULL);
+    snprintf(file, sizeof file, "%s/profile.json", dir);
+    setenv("RELIFT_PROFILE_FILE", file, 1);
+    rl_hw h = rtx(8192, true);
+    rl_hwprofile_apply(&h);
+    CHECK_EQ(rl_setting_enum("picture.upscaler"), (uint32_t)RL_UPSCALE_DLSS);
+    CHECK_EQ(rl_setting_enum("picture.upscale_quality"), (uint32_t)RL_UPSCALE_QUALITY_BALANCED);
+    CHECK(fabsf(rl_upscale_share() - 0.58f) < 1e-6f);
+    CHECK_EQ(rl_setting_int("picture.upscale_scale"), 3);
+    FILE *f = fopen(file, "r");
+    CHECK(f != NULL);
+    char buf[4096] = { 0 };
+    if (f) {
+        size_t n = fread(buf, 1, sizeof buf - 1, f);
+        buf[n] = 0;
+        fclose(f);
+    }
+    CHECK(strstr(buf, "\"fingerprint\"") != NULL);
+    CHECK(strstr(buf, "\"tier\": 3") != NULL);
+    rl_hw got;
+    CHECK(rl_hwprofile_get(&got));
+    CHECK_EQ(got.vram_mb, 8192u);
+    /* The player's choice stays theirs when the hardware changes. */
+    CHECK_EQ(rl_settings_set("picture.upscale_quality", "performance"), RL_SETTING_OK);
+    h = rtx(24576, true);
+    rl_hwprofile_apply(&h);
+    CHECK_EQ(rl_setting_enum("picture.upscale_quality"), (uint32_t)RL_UPSCALE_QUALITY_PERFORMANCE);
+    CHECK_EQ(rl_setting_int("picture.upscale_scale"), 4);
+    /* profile=false: relift's own defaults. */
+    fresh();
+    setenv("RELIFT_PROFILE", "false", 1);
+    rl_hwprofile_apply(&h);
+    CHECK_EQ(rl_setting_enum("picture.upscaler"), (uint32_t)RL_UPSCALE_AUTO);
+    unsetenv("RELIFT_PROFILE");
+    unsetenv("RELIFT_PROFILE_FILE");
+    unlink(file);
+    rmdir(dir);
+}
+
+TEST(hwprofile_cpu_facts_are_read)
+{
+    rl_hw h;
+    memset(&h, 0, sizeof h);
+    rl_hw_cpu(&h);
+    CHECK(h.threads > 0);
+    CHECK(h.ram_mb > 0);
+    CHECK(h.big_cores <= h.cores);
+}
