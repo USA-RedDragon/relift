@@ -520,6 +520,11 @@ def diagnostics(text, head=10, tail=30):
     return hits[:head] + [f"... {len(hits) - head - tail} more ..."] + hits[-tail:]
 
 
+# Public headers that refuse to compile on their own by design: relift/mod.h is for a bundled mod's source, which
+# relift build compiles after the mod's CPU header (its #error says so); the mods tests build it that way.
+NOT_ALONE = {"mod.h"}
+
+
 def check_headers(tool):
     """Compiles every public runtime header on its own with the target's compiler: a generated program includes the
     header of its own target (relift/android.h only in an Android program), which this script's host-generated program
@@ -527,6 +532,8 @@ def check_headers(tool):
     inc = os.path.join(ROOT, "runtime", "core", "include")
     bad = []
     for h in sorted(glob.glob(os.path.join(inc, "relift", "*.h"))):
+        if os.path.basename(h) in NOT_ALONE:
+            continue
         r = subprocess.run(tool.cc + ["-std=c11", "-c", "-o", os.devnull, "-I" + inc, "-x", "c", "-"],
                            input=f"#include <relift/{os.path.basename(h)}>\n", capture_output=True, text=True, errors="replace")
         if r.returncode:
