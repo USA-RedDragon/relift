@@ -81,6 +81,37 @@ def outputs(lines):
     return sorted({t[3:] for line in lines for t in line.split() if t.startswith('OUT')})
 
 
+def pages_check(lines, answers, krun_out, got):
+    """The written-page bitmap of a translation that marks the pages it stores to: each page of an output that
+    holds a nonzero reference word is marked, and no page outside the outputs is. A page's bit is its address's
+    low word over 4 KiB; the addresses are the ones krun printed, buffer k being the k-th buf or out line."""
+    bufs = [line.split()[1] for line in lines if line.split()[0] in ('buf', 'out')]
+    addr = {}
+    for line in krun_out.splitlines():
+        w = line.split()
+        if len(w) == 3 and w[0] == 'buf':
+            addr[int(w[1])] = int(w[2], 16)
+    need, may = set(), set()
+    for k, name in enumerate(bufs):
+        if not name.startswith('OUT') or name[3:] == '.pages' or k not in addr:
+            continue
+        ref = answers[name[3:]]
+        for i in range(0, len(ref), 4):
+            page = ((addr[k] + i) & 0xffffffff) >> 12
+            may.add(page)
+            if ref[i:i + 4] != bytes(4):
+                need.add(page)
+    n = len(got) // 4
+    words = struct.unpack('<%dI' % n, got)
+    marked = {i * 32 + b for i, v in enumerate(words) if v for b in range(32) if v >> b & 1}
+    msgs = []
+    if need - marked:
+        msgs.append('.pages: %d written pages not marked, first %x' % (len(need - marked), min(need - marked)))
+    if marked - may:
+        msgs.append('.pages: %d pages marked outside the outputs, first %x' % (len(marked - may), min(marked - may)))
+    return msgs
+
+
 def spec_for(lines, o, spv, out, inputs):
     """Writes the inputs and the spec with its placeholders filled; gives the spec's path."""
     s = []
@@ -172,9 +203,15 @@ def check(work, name, prog, lines, inputs, answers):
                 ok = False
                 continue
             msgs = []
+            marks = 'marks_written_pages: true' in x or 'bound_stores_marked: true' in x
             for k, ref in answers.items():
                 got = open(out + k, 'rb').read()[:len(ref)]
                 os.remove(out + k)
+                if k == '.pages' and marks:
+                    wrong = pages_check(lines, answers, r.stdout, got)
+                    ok &= not wrong
+                    msgs += wrong
+                    continue
                 n = len(ref) // 4
                 a, g = struct.unpack('<%dI' % n, ref), struct.unpack('<%dI' % n, got)
                 diff = [i for i in range(n) if a[i] != g[i]]
