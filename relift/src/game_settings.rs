@@ -772,6 +772,26 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
             &[],
         ),
+        "input.stick_dead_zone" => ui(
+            Audience::Player,
+            "Controls",
+            110,
+            &[],
+            Scope::Game,
+            "Lower for a precise stick, higher for one that drifts",
+            &[],
+            &[],
+        ),
+        "input.pad_background" => ui(
+            Audience::Player,
+            "Controls",
+            120,
+            &["desktop"],
+            Scope::Game,
+            "Controllers play the game behind other windows",
+            &[],
+            &[],
+        ),
         "input.prompts" => ui(
             Audience::Player,
             "Controls",
@@ -1592,6 +1612,24 @@ pub fn input_settings() -> Vec<Setting> {
                 "switch",
                 "steam",
             ]),
+        ),
+        s(
+            "input.stick_dead_zone",
+            "Stick dead zone",
+            "How far in percent a controller's stick moves from center, in any direction, before the game sees it (the stick read as a pair, so it does not snap to an axis); 0 leaves the sticks as the controller reports them. The game's own dead zone still follows",
+            Value::from(0),
+            SettingKind::Int {
+                min: 0,
+                max: 50,
+                step: 1,
+            },
+        ),
+        s(
+            "input.pad_background",
+            "Controller in background",
+            "Controllers play the game while another window has the focus (streaming, a second screen); the keyboard and mouse still need the game's window",
+            Value::Bool(false),
+            SettingKind::Bool,
         ),
     ]
 }

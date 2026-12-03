@@ -192,8 +192,13 @@ RL_RUNTIME_API void rl_input_use_reset(void);
  * (counted when it is asked), so a program redraws its prompts only then.
  */
 RL_RUNTIME_API uint32_t rl_input_family_serial(void);
-/** @brief Declares the `input.prompts` setting. Safe to call again. */
+/** @brief Declares the `input.prompts`, `input.stick_dead_zone` and `input.pad_background` settings. Safe to call again. */
 RL_RUNTIME_API void rl_input_declare(void);
+/**
+ * @brief Applies `input.stick_dead_zone` to every pad's sticks in s: each stick read as a pair, both 0 while it is
+ * within that percent of center, as reported outside it. rl_input_sample does it to every snapshot.
+ */
+RL_RUNTIME_API void rl_input_dead_zone(rl_input_snapshot *s);
 
 /** @brief Kinds of host input event counted by rl_input_host_event. */
 enum rl_input_host_kind {
