@@ -1709,7 +1709,8 @@ int nvn_scene_replace(replay *r, bool *done)
     bool have = sc.have;
     sc.have = false;
     sc.area = 0;
-    uint32_t choice = rl_upscale_resolve(rl_setting_enum("picture.upscaler"), true, false);
+    /* The game's own pass can always run, so auto keeps it (as for a game's DLSS call the device can run). */
+    uint32_t choice = rl_upscale_resolve(rl_setting_enum("picture.upscaler"), true, true);
     if (choice == RL_UPSCALE_GAME) {
         rl_jitter_withdraw();
         return RL_OK;
