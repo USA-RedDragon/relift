@@ -52,6 +52,7 @@ use std::collections::BTreeMap;
 
 use super::Ctx;
 
+pub mod gscomp;
 pub(crate) mod mesh;
 pub(crate) mod vtg;
 pub mod xfb;
@@ -632,10 +633,14 @@ impl Ctx {
         }
         let f = self.f32t();
         let u = self.u32t();
-        let xfb = self.xfb_memory();
+        let xfb = self.xfb_memory() || self.gs_compute;
         let v2 = self.m.t_vec(u, 2);
         let first_tasks = self.io.mesh.first_tasks();
-        let st = if first_tasks {
+        // A geometry program as compute is never a mesh program: their
+        // push words from offset 32 do not meet.
+        let st = if self.gs_compute {
+            self.m.t_struct_unique(&[f, f, u, u, v2, v2, v2, v2, u])
+        } else if first_tasks {
             self.m.t_struct_unique(&[f, f, u, u, v2, v2, v2])
         } else if xfb {
             self.m.t_struct_unique(&[f, f, u, u, v2, v2])
@@ -655,7 +660,11 @@ impl Ctx {
         if xfb || first_tasks {
             self.m.member_deco(st, 5, 35, &[xfb::PUSH_XFB_SCRATCH]);
         }
-        if first_tasks {
+        if self.gs_compute {
+            self.m.member_deco(st, 6, 35, &[gscomp::PUSH_GS_RECORDS]);
+            self.m.member_deco(st, 7, 35, &[gscomp::PUSH_GS_TABLE]);
+            self.m.member_deco(st, 8, 35, &[gscomp::PUSH_GS_COUNT]);
+        } else if first_tasks {
             self.m.member_deco(st, 6, 35, &[PUSH_FIRST_TASKS]);
         }
         let p = self.m.t_ptr(PUSH_CONSTANT, st);

@@ -342,6 +342,10 @@ pub struct Options {
     /// Translate task and mesh programs for the compute back end even on
     /// a host with mesh shaders.
     pub mesh_compute: bool,
+    /// Translate geometry programs for the compute back end even on a host
+    /// with geometry shaders (a host without them always does): see
+    /// [`io::xfb`].
+    pub gs_compute: bool,
     /// Compute back end: guest task or mesh workgroups to run in one
     /// workgroup, each in its own 32 invocations (1, 2 or 4; 0 takes the
     /// host's [`HostProfile::mesh_slots`]), so that a workgroup fills a host
@@ -407,6 +411,8 @@ pub(crate) struct Code {
 }
 
 pub(crate) struct Ctx {
+    /// A geometry program running as a compute shader ([`Options::gs_compute`]).
+    pub(crate) gs_compute: bool,
     pub m: Module,
     pub glsl: u32,
     pub stage: Stage,
@@ -1286,6 +1292,7 @@ fn translate_once(p: &Program, o: &Options, split: bool) -> Res<Shader> {
     c.m.emit_void(op::LABEL, &[entry]);
     let var_at = c.m.body.len();
     c.tcs_prologue()?;
+    c.gs_prologue();
     c.position_defaults();
     let body = c.m.id();
     c.m.emit_void(op::BRANCH, &[body]);
@@ -1348,6 +1355,7 @@ impl Ctx {
             exact_mufu: o.math == Math::Exact && (o.exact_mufu || !o.host.native_mufu),
             math: o.math,
             host: o.host.clone(),
+            gs_compute: stage == Stage::Geometry && (o.gs_compute || !o.host.geometry_shader),
             denorm: denorm::State::default(),
             funcs: Vec::new(),
             clock_vars: None,
@@ -1490,6 +1498,9 @@ fn finish(mut c: Ctx, main: u32, entry: u32, var_at: usize) -> Res<Shader> {
     io::finish(&mut c, entry);
     io::xfb::finish(&mut c, entry);
     io::vtg::modes(&mut c, entry)?;
+    if c.gs_compute {
+        io::gscomp::lower(&mut c);
+    }
     let mut iface: Vec<u32> = Vec::new();
     iface.extend(c.inputs.values());
     iface.extend(c.outputs.values());
@@ -1528,6 +1539,7 @@ fn finish(mut c: Ctx, main: u32, entry: u32, var_at: usize) -> Res<Shader> {
         Stage::Vertex => 0,
         Stage::TessControl => 1,
         Stage::TessEval => 2,
+        Stage::Geometry if c.gs_compute => 5,
         Stage::Geometry => 3,
         Stage::Fragment => 4,
         Stage::Compute => 5,
@@ -1540,6 +1552,11 @@ fn finish(mut c: Ctx, main: u32, entry: u32, var_at: usize) -> Res<Shader> {
     match stage {
         Stage::Fragment => crate::spirv::inst(&mut c.m.modes, op::EXECUTION_MODE, &[entry, 7]),
         Stage::Task | Stage::Mesh => io::mesh::modes(&mut c, entry),
+        Stage::Geometry if c.gs_compute => crate::spirv::inst(
+            &mut c.m.modes,
+            op::EXECUTION_MODE,
+            &[entry, 17, io::gscomp::LOCAL_SIZE, 1, 1],
+        ),
         Stage::Compute => {
             crate::spirv::inst(&mut c.m.modes, op::EXECUTION_MODE, &[main, 17, 1, 1, 1]);
             if c.iface.compute_derivatives {

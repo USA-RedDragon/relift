@@ -805,8 +805,10 @@ fn a_host_without_transform_feedback_captures_a_geometry_program_through_memory(
     ]);
     let sph = [(0, 1 << 28), (2, 1 << 24), (3, 1 << 24), (4, 1)];
     let p = program(4, &sph, &code);
+    let mut host = relift_gpu_nv::translate::HostProfile::moltenvk();
+    host.geometry_shader = true;
     let o = Options {
-        host: relift_gpu_nv::translate::HostProfile::moltenvk(),
+        host,
         xfb: Some(point_capture(&[0x20, 0x21, 0x22, 0x24], 16)),
         ..Options::default()
     };
@@ -818,5 +820,34 @@ fn a_host_without_transform_feedback_captures_a_geometry_program_through_memory(
     assert_eq!(m.select, [vec![0x20, 0x21, 0x22, 0x24]]);
     assert!(capture_vars(&s.spirv).is_empty());
     assert!(!modes(&s.spirv).contains(&vec![11]));
+    assert!(s.interface.global_store);
+}
+
+#[test]
+fn a_geometry_program_for_the_compute_back_end_reads_vertices_from_memory() {
+    let mut code = handles(0, &[4]);
+    code.extend([
+        mov_imm(1, 0),
+        ald(8, 0x80, 4, 4, false, false),
+        ast(0x80, 8, 1, 4, false),
+        out(OUT_EMIT, 1, 1),
+        out(OUT_FINAL, RZ, 1),
+    ]);
+    let sph = [(0, 1 << 28), (2, 1 << 24), (3, 1 << 24), (4, 1)];
+    let p = program(4, &sph, &code);
+    let o = Options {
+        gs_compute: true,
+        xfb: Some(point_capture(&[0x20, 0x21, 0x22, 0x24], 16)),
+        ..Options::default()
+    };
+    let s = translate_with(&p, &o).unwrap_or_else(|e| panic!("{e}"));
+    dump("geometry_compute", &s.spirv);
+    assert_eq!(model(&s.spirv), 5);
+    assert!(modes(&s.spirv).contains(&vec![17, 64, 1, 1]));
+    assert_eq!(count(&s.spirv, 218), 0, "no OpEmitVertex");
+    assert!(!builtin(&s.spirv, 7) && !builtin(&s.spirv, 8));
+    assert!(builtin(&s.spirv, 28));
+    let m = s.interface.xfb_memory.as_ref().expect("the memory path");
+    assert_eq!((m.record_bytes, m.slots_per_primitive), (20, 1));
     assert!(s.interface.global_store);
 }
