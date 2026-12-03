@@ -141,8 +141,9 @@ source declares them.
     .key = "debug.menu_shots",
     .type = RL_SETTING_STRING,
     .label = "Menu pictures (debugging)",
-    .description = "Debugging: <folder> where an input script's menu.shot step writes relift's menu as menu-<frame>.png. "
-                   "Empty: none",
+    .description = "Debugging: <folder> where an input script's menu.shot step writes the window as the player sees "
+                   "it as window-<frame>.png (the game, with relift's menu over it when open) and relift's menu as "
+                   "menu-<frame>.png. Empty: none",
     .env = "RELIFT_MENU_SHOTS",
     .audience = RL_AUDIENCE_DEBUG,
 },

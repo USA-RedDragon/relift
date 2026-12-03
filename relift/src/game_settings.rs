@@ -1177,7 +1177,7 @@ pub fn runtime_settings() -> Vec<Setting> {
         s(
             "debug.menu_shots",
             "Menu pictures (debugging)",
-            "Debugging: <folder> where an input script's menu.shot step writes relift's menu as menu-<frame>.png. Empty: none",
+            "Debugging: <folder> where an input script's menu.shot step writes the window as the player sees it as window-<frame>.png (the game, with relift's menu over it when open) and relift's menu as menu-<frame>.png. Empty: none",
             Value::String(String::new()),
             SettingKind::String,
         ),
