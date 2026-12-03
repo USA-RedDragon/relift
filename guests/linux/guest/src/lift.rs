@@ -550,9 +550,15 @@ mod tests {
     #[test]
     fn i386_lifts_through_the_generic_driver_too() {
         assert_eq!(
-            lift_program(&[], Arch::I386, [0; 32], (false, false), &|_, _| {})
-                .expect("i386 lifts")
-                .len(),
+            lift_program(
+                &[],
+                (Arch::I386, cpu::GuestCpu::CortexA57),
+                [0; 32],
+                (false, false),
+                &|_, _| {}
+            )
+            .expect("i386 lifts")
+            .len(),
             0
         );
     }
@@ -560,9 +566,15 @@ mod tests {
     #[test]
     fn aarch64_lifts_through_the_generic_driver_and_reads_little_endian_words() {
         assert_eq!(
-            lift_program(&[], Arch::Aarch64, [0; 32], (false, false), &|_, _| {})
-                .expect("aarch64 lifts")
-                .len(),
+            lift_program(
+                &[],
+                (Arch::Aarch64, cpu::GuestCpu::CortexA57),
+                [0; 32],
+                (false, false),
+                &|_, _| {}
+            )
+            .expect("aarch64 lifts")
+            .len(),
             0
         );
         let module = relift_guest::Module {
@@ -573,7 +585,10 @@ mod tests {
             roots: Vec::new(),
             pads: Vec::new(),
         };
-        assert_eq!(frontend().raw(&module, 0x1000), 0xd503_201f);
-        assert_eq!(frontend().raw(&module, 0x2000), 0);
+        assert_eq!(
+            frontend(cpu::GuestCpu::CortexA57).raw(&module, 0x1000),
+            0xd503_201f
+        );
+        assert_eq!(frontend(cpu::GuestCpu::CortexA57).raw(&module, 0x2000), 0);
     }
 }
