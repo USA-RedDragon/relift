@@ -1177,7 +1177,8 @@ fn a_word_in_a_copy_naming_code_of_that_copy_is_a_candidate() {
         ],
     );
     m.arm(pool, &[src, wram]);
-    let mut block = vec![A_BX_LR; 0x20];
+    let mut block = vec![0; 0x20];
+    block[0] = A_BX_LR;
     block.extend([(wram + 0x84) | 1, 0x4770_2001]);
     block.resize(0x24, 0);
     m.arm(src, &block);
@@ -1398,4 +1399,58 @@ fn a_candidate_whose_run_never_ends_is_rejected() {
     m.thumb(OTHER + 2 + 6 * units as u32, &[T_POP_PC]);
     let r = m.run(all(), arm(BASE));
     assert!(!found(&r, thumb(OTHER)));
+}
+
+#[test]
+fn a_scanned_thumb_candidate_in_a_copy_of_arm_code_is_rejected() {
+    let mut m = Machine::new(Profile::V4t);
+    let ram = 0x02F0_0000;
+    let pool = BASE + 0x80;
+    let src = BASE + 0x100;
+    m.arm(
+        BASE,
+        &[
+            a_ldr_lit(0, BASE, pool),
+            a_ldr_lit(1, BASE + 4, pool + 4),
+            0xE3A0_2008,
+            0xE490_3004,
+            0xE481_3004,
+            0xE252_2001,
+            0x1AFF_FFFB,
+            a_ldr_lit(0, BASE + 28, pool + 4),
+            0xE12F_FF10,
+        ],
+    );
+    m.arm(pool, &[src, ram, (ram + 0x0A) | 1]);
+    m.arm(
+        src,
+        &[
+            A_MOV_R0_1, A_BX_LR, A_MOV_R0_1, A_BX_LR, A_MOV_R0_1, A_BX_LR, A_MOV_R0_1, A_BX_LR,
+        ],
+    );
+    let r = m.run(all(), arm(BASE));
+    assert!(
+        !r.functions
+            .keys()
+            .any(|l| l.thumb && l.copy.is_some() && l.addr == ram + 0x0A),
+        "{:?}",
+        r.functions.keys().collect::<Vec<_>>()
+    );
+    assert!(r.functions.keys().any(|l| !l.thumb && l.addr == ram));
+}
+
+#[test]
+fn a_guessed_function_over_the_bounds_of_called_code_is_not_listed() {
+    let mut m = Machine::new(Profile::V5te);
+    let table = BASE + 0x800;
+    m.arm(
+        BASE,
+        &[A_PUSH_R4_LR, a_bl(BASE + 4, BASE + 0x100), A_POP_R4_PC],
+    );
+    m.arm(BASE + 0x100, &[A_MOV_R0_1, A_MOV_R0_1, A_MOV_R0_1, A_BX_LR]);
+    m.arm(table, &[(BASE + 0x106) | 1]);
+    m.thumb(BASE + 0x106, &[T_MOVS_R0_1, T_BX_LR]);
+    let r = m.run(all(), arm(BASE));
+    assert!(found(&r, arm(BASE + 0x100)), "control: the called code");
+    assert!(!found(&r, thumb(BASE + 0x106)));
 }
