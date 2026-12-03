@@ -617,10 +617,14 @@ static void control_word(const char *id, char *out, size_t n)
 static int controls_rows(row *rows, int max)
 {
     int k = 0;
-    row *t = &rows[k++];
-    memset(t, 0, sizeof *t);
-    t->kind = K_TABS;
-    t->col = 0;
+    if (pr->no_bind_head) {
+        g.player = 1;
+    } else {
+        row *t = &rows[k++];
+        memset(t, 0, sizeof *t);
+        t->kind = K_TABS;
+        t->col = 0;
+    }
     size_t count = rl_settings_count();
     char prefix[32];
     snprintf(prefix, sizeof prefix, "bind.p%d.", g.player);
@@ -634,10 +638,12 @@ static int controls_rows(row *rows, int max)
             sentence(r->sub, sizeof r->sub, g.extras[i].sub);
             sentence(r->sub2, sizeof r->sub2, g.extras[i].sub2);
         }
-    row *h = &rows[k++];
-    memset(h, 0, sizeof *h);
-    h->kind = K_BINDHEAD;
-    h->col = 0;
+    if (!pr->no_bind_head) {
+        row *h = &rows[k++];
+        memset(h, 0, sizeof *h);
+        h->kind = K_BINDHEAD;
+        h->col = 0;
+    }
     for (size_t i = 0; i < count && k < max; i++) {
         const rl_setting_def *d = rl_settings_def_at(i);
         if (!d || strncmp(d->key, prefix, strlen(prefix)))
