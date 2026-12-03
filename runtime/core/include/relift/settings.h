@@ -185,7 +185,7 @@ typedef enum rl_setting_status {
 RL_RUNTIME_API int rl_settings_declare(const rl_setting_def *defs, size_t n);
 
 /** @brief Choices of the runtime's `video` setting, as rl_setting_enum returns them. */
-enum { RL_VIDEO_AUTO, RL_VIDEO_SDL3, RL_VIDEO_HEADLESS, RL_VIDEO_NONE };
+enum { RL_VIDEO_AUTO, RL_VIDEO_SDL3, RL_VIDEO_HEADLESS, RL_VIDEO_NONE, RL_VIDEO_OFFSCREEN };
 
 /**
  * @brief Declares the settings of the runtime core: `video` (the window

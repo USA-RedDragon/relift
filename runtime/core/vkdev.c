@@ -11,6 +11,7 @@
 #include "core.h"
 #include "gpu_floor.h"
 #include "hostlib.h"
+#include "present.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -489,6 +490,8 @@ const rlvk_dev *rl_vkdev(void)
         g_tried = true;
         g_dev.gipa = (rlvk_gipa_fn)rl_hostlib_vulkan_gipa();
         g_ok = g_dev.gipa ? make_instance(&g_dev) && pick_device(&g_dev) && make_device(&g_dev) : fail("loading Vulkan", 0);
+        if (g_ok && rl_window_backend_current() == rl_offscreen_backend())
+            rl_offscreen_wsi(&g_dev);
         if (g_ok)
             rl_log(RL_LOG_INFO, "vulkan", "core device up on %s, queue family %u, %u queue%s, %s", g_dev.name, g_dev.family,
                    g_shared_queue ? 1u : 2u, g_shared_queue ? "" : "s", g_dev.surfaces ? "with swapchains" : "without swapchains");

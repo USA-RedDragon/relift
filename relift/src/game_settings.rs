@@ -963,10 +963,10 @@ pub fn runtime_settings() -> Vec<Setting> {
         s(
             "video",
             "Window backend",
-            "auto opens SDL3 when it is built in and a display exists; sdl3 skips the display check; headless (or none) opens no window",
+            "auto opens SDL3 when it is built in and a display exists; sdl3 skips the display check; headless (or none) opens no window; offscreen opens one window without a display (a headless Vulkan surface), so the presenter and its pacing run in headless runs and tests",
             Value::String("auto".into()),
             SettingKind::Enum {
-                choices: ["auto", "sdl3", "headless", "none"]
+                choices: ["auto", "sdl3", "headless", "none", "offscreen"]
                     .map(String::from)
                     .into(),
             },
@@ -3165,8 +3165,8 @@ default = "gamepad:south,key:z"
         let listed: Vec<String> = runtime_settings().into_iter().map(|s| s.key).collect();
         assert_eq!(declared, listed);
         assert!(runtime_settings().iter().all(|s| key_ok(&s.key)));
-        assert_eq!(switch_section(Vec::new()).runtime.len(), 75);
-        assert_eq!(section(Vec::new()).runtime.len(), 73);
+        assert_eq!(switch_section(Vec::new()).runtime.len(), 76);
+        assert_eq!(section(Vec::new()).runtime.len(), 74);
     }
 
     #[test]

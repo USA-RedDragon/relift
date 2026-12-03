@@ -11,6 +11,8 @@
  */
 #include "runner.h"
 
+#include "ffx.h"
+#include "framegen.h"
 #include "hostlib.h"
 #include "present.h"
 #include "vkdev.h"
@@ -607,7 +609,8 @@ static int body(void *arg)
     uint32_t got = 0;
     for (; got < 4 && rl_present_slot_begin(p, 4, 2, &s[got]); got++)
         ;
-    EXPECT(got == 2);
+    /* Every slot but the one shown (one more is kept as the frame before only while frame generation is on). */
+    EXPECT(got == 3);
     for (uint32_t i = 0; i < got; i++)
         rl_present_slot_abort(p, &s[i]);
     rl_present_close(p);
@@ -789,6 +792,199 @@ TEST(present_headless_swapchain_shows_frames)
     CHECK_EQ(rl_window_main(body, &failures), 0);
     CHECK_EQ(failures, 0);
     rl_window_set_backend(NULL);
+    rl_settings_reset();
+}
+
+/** @brief Stripes 8 px wide, moved right by shift, in a w by h RGBA picture. */
+static void stripes(uint8_t *rgba, uint32_t w, uint32_t h, uint32_t shift)
+{
+    for (uint32_t y = 0; y < h; y++)
+        for (uint32_t x = 0; x < w; x++) {
+            uint8_t *q = rgba + ((size_t)y * w + x) * 4;
+            uint32_t v = ((x + 64 - shift) / 8) & 1 ? 200u : 40u;
+            q[0] = (uint8_t)v;
+            q[1] = (uint8_t)(255 - v);
+            q[2] = (uint8_t)(x * 4);
+            q[3] = 255;
+        }
+}
+
+/**
+ * @brief Plays the upscaler call of a frame that pans right by shift pixels: a motion field from motion vectors of
+ * -shift (each pixel was shift to the left the frame before), recorded on the core's device as a guest layer does.
+ */
+static bool pan_field(uint32_t w, uint32_t h, float shift)
+{
+    const rlvk_dev *d = rl_vkdev();
+    rl_post_device dev = { .instance = (uint64_t)d->instance,
+                           .physical_device = (uint64_t)d->phys,
+                           .device = (uint64_t)d->device,
+                           .queue = (uint64_t)d->guest_queue,
+                           .queue_family = d->family };
+    void *gdpa = d->gipa(d->instance, "vkGetDeviceProcAddr");
+    memcpy(&dev.get_device_proc_addr, &gdpa, sizeof gdpa);
+    rl_ffx_vk vk;
+    rl_ffx_image mv = { 0 }, depth = { 0 };
+    if (!rl_ffx_vk_load(&vk, &dev, "test") || !rl_ffx_image_new(&vk, 103 /* R32G32_SFLOAT */, w, h, 1, &mv) ||
+        !rl_ffx_image_new(&vk, 100 /* R32_SFLOAT */, w, h, 1, &depth))
+        return false;
+    rlvk_handle pool = 0, cmd = 0, fence = 0;
+    rlvk_command_pool_create_info pi = { .sType = RLVK_ST_COMMAND_POOL_CREATE_INFO, .queueFamilyIndex = d->family };
+    d->vkCreateCommandPool(d->device, &pi, NULL, &pool);
+    rlvk_command_buffer_allocate_info ai = {
+        .sType = RLVK_ST_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = pool, .commandBufferCount = 1
+    };
+    d->vkAllocateCommandBuffers(d->device, &ai, &cmd);
+    rlvk_fence_create_info fi = { .sType = RLVK_ST_FENCE_CREATE_INFO };
+    d->vkCreateFence(d->device, &fi, NULL, &fence);
+    rlvk_command_buffer_begin_info bi = { .sType = RLVK_ST_COMMAND_BUFFER_BEGIN_INFO };
+    d->vkBeginCommandBuffer(cmd, &bi);
+    rlvk_handle imgs[2] = { mv.image, depth.image };
+    for (int i = 0; i < 2; i++) {
+        rlvk_image_memory_barrier b = {
+            .sType = RLVK_ST_IMAGE_MEMORY_BARRIER,
+            .dstAccessMask = RLVK_ACCESS_TRANSFER_WRITE_BIT,
+            .oldLayout = RLVK_IMAGE_LAYOUT_UNDEFINED,
+            .newLayout = RLVK_IMAGE_LAYOUT_GENERAL,
+            .srcQueueFamilyIndex = RLVK_QUEUE_FAMILY_IGNORED,
+            .dstQueueFamilyIndex = RLVK_QUEUE_FAMILY_IGNORED,
+            .image = imgs[i],
+            .subresourceRange = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
+        };
+        d->vkCmdPipelineBarrier(cmd, RLVK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, RLVK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL,
+                                0, NULL, 1, &b);
+    }
+    rl_ffx_clear(&vk, (uint64_t)cmd, mv.image, -shift, 0.0f);
+    rl_ffx_clear(&vk, (uint64_t)cmd, depth.image, 0.5f, 0.0f);
+    rl_ffx_barrier(&vk, (uint64_t)cmd, RLVK_PIPELINE_STAGE_TRANSFER_BIT, RLVK_ACCESS_TRANSFER_WRITE_BIT,
+                   RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, RLVK_ACCESS_SHADER_READ_BIT);
+    rl_upscale_inputs in = {
+        .depth = { .handle = (uint64_t)depth.view, .width = w, .height = h },
+        .depth_inverted = true,
+        .motion = { .handle = (uint64_t)mv.view, .width = w, .height = h },
+        .motion_scale = { 1.0f, 1.0f },
+        .in = { 0, 0, w, h },
+        .out_rect = { 0, 0, w, h },
+        .out = { .handle = 1, .width = w, .height = h },
+    };
+    uint64_t before = rl_fg_latest();
+    rl_fg_capture(&dev, (uint64_t)cmd, &in);
+    d->vkEndCommandBuffer(cmd);
+    rlvk_submit_info si = { .sType = RLVK_ST_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cmd };
+    rl_vkdev_guest_queue_lock();
+    bool ok = d->vkQueueSubmit(d->guest_queue, 1, &si, fence) == RLVK_SUCCESS;
+    rl_vkdev_guest_queue_unlock();
+    ok = ok && d->vkWaitForFences(d->device, 1, &fence, 1, ~(uint64_t)0) == RLVK_SUCCESS;
+    rl_fg_capture_retire();
+    d->vkDestroyFence(d->device, fence, NULL);
+    d->vkDestroyCommandPool(d->device, pool, NULL);
+    rl_ffx_image_free(&vk, &mv);
+    rl_ffx_image_free(&vk, &depth);
+    return ok && rl_fg_latest() != before;
+}
+
+/** @brief The capture of draw n (present.capture names it present-<frame>-d<n>.png), loaded; NULL when missing. */
+static uint8_t *pc_draw(uint64_t n, uint32_t *w, uint32_t *h)
+{
+    DIR *dir = opendir(pc_folder());
+    char want[32], path[1024] = "";
+    snprintf(want, sizeof want, "-d%06llu.png", (unsigned long long)n);
+    for (struct dirent *e; dir && (e = readdir(dir));)
+        if (!strncmp(e->d_name, "present-", 8) && strstr(e->d_name, want))
+            snprintf(path, sizeof path, "%s/%s", pc_folder(), e->d_name);
+    if (dir)
+        closedir(dir);
+    return path[0] ? pc_load(path, w, h) : NULL;
+}
+
+/** @brief Removes the capture folder and its pictures. */
+static void pc_clean(void)
+{
+    DIR *dir = opendir(pc_folder());
+    for (struct dirent *e; dir && (e = readdir(dir));)
+        if (!strncmp(e->d_name, "present-", 8)) {
+            char path[1024];
+            snprintf(path, sizeof path, "%s/%s", pc_folder(), e->d_name);
+            unlink(path);
+        }
+    if (dir)
+        closedir(dir);
+    char parent[512];
+    snprintf(parent, sizeof parent, "%s", pc_folder());
+    rmdir(parent);
+    *strrchr(parent, '/') = 0;
+    rmdir(parent);
+}
+
+/**
+ * @brief Frame generation through the presenter on the offscreen backend: two game frames 16 ms apart, the second
+ * with a pan's motion field, show the first, then a made frame half way, then the second unchanged.
+ */
+static int framegen_body(void *arg)
+{
+    int *failures = arg;
+    enum { W = 64, H = 32, SHIFT = 8 };
+    const rl_window_backend *b = rl_window_backend_current();
+    rl_window *win = b && b->open ? b->open("framegen", W, H) : NULL;
+    rl_present *p = win ? rl_window_presenter(win) : NULL;
+    if (!p) {
+        printf("    (no Vulkan with headless surfaces: the presenter is not run)\n");
+        if (win)
+            b->close(win);
+        return 0;
+    }
+    static uint8_t a[W * H * 4], c[W * H * 4];
+    stripes(a, W, H, 0);
+    stripes(c, W, H, SHIFT);
+    rl_present_set_fit(p, true);
+    rl_present_slot s;
+    EXPECT(rl_present_slot_begin(p, W, H, &s) && fill_slot(&s, a, W, H));
+    rl_present_slot_end(p, &s, W, H);
+    rl_sleep_ns(16000000);
+    EXPECT(pan_field(W, H, (float)SHIFT));
+    EXPECT(rl_present_slot_begin(p, W, H, &s) && fill_slot(&s, c, W, H));
+    rl_present_slot_end(p, &s, W, H);
+    rl_sleep_ns(200000000);
+    b->close(win);
+    uint32_t w = 0, h = 0;
+    uint8_t *d1 = pc_draw(1, &w, &h), *d2 = pc_draw(2, &w, &h), *d3 = pc_draw(3, &w, &h), *d4 = pc_draw(4, &w, &h);
+    EXPECT(d1 && d2 && d3 && !d4 && w == W && h == H);
+    int first = 0, made = 0, last = 0;
+    static uint8_t half[W * H * 4];
+    stripes(half, W, H, SHIFT / 2);
+    for (uint32_t y = 0; d1 && d2 && d3 && y < H; y++)
+        for (uint32_t x = SHIFT; x < W - SHIFT; x++) {
+            size_t i = ((size_t)y * W + x) * 4;
+            first += memcmp(d1 + i, a + i, 3) != 0;
+            made += abs((int)d2[i] - (int)half[i]) > 2 || abs((int)d2[i + 1] - (int)half[i + 1]) > 2;
+            last += memcmp(d3 + i, c + i, 3) != 0;
+        }
+    printf("    framegen through the presenter: pixels off in the first game frame %d, the made frame %d, the second "
+           "game frame %d\n", first, made, last);
+    EXPECT(first == 0 && made == 0 && last == 0);
+    free(d1);
+    free(d2);
+    free(d3);
+    free(d4);
+    pc_clean();
+    return 0;
+}
+
+TEST(framegen_presenter_shows_a_made_frame_between_two_game_frames)
+{
+    setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
+    unsetenv(RL_WINDOW_ENV);
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK(rl_settings_set("present.capture", pc_folder()) == RL_SETTING_OK);
+    CHECK(rl_settings_set("picture.filter", "integer") == RL_SETTING_OK);
+    CHECK(rl_settings_set("video.frame_generation", "2x") == RL_SETTING_OK);
+    rl_window_set_backend(rl_offscreen_backend());
+    int failures = 0;
+    CHECK_EQ(rl_window_main(framegen_body, &failures), 0);
+    CHECK_EQ(failures, 0);
+    rl_window_set_backend(NULL);
+    rl_fg_reset();
     rl_settings_reset();
 }
 

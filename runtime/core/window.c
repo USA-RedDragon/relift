@@ -278,6 +278,8 @@ static const rl_window_backend *wanted(void)
     uint32_t v = rl_setting_enum("video");
     if (v == RL_VIDEO_HEADLESS || v == RL_VIDEO_NONE)
         return NULL;
+    if (v == RL_VIDEO_OFFSCREEN)
+        return rl_offscreen_backend();
     if (v == RL_VIDEO_SDL3) {
         const rl_window_backend *b = g_set ? g_set : host_backend();
         if (!b)
