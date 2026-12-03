@@ -1584,6 +1584,11 @@ bool nvn_vk_can_image(const nvn_tex_desc *d);
 vimg *nvn_vk_image(replay *r, uint64_t tex);
 /** @brief The host image of the texture described by d (texture tex names it in messages), as nvn_vk_image. */
 vimg *nvn_vk_image_desc(replay *r, const nvn_tex_desc *d, uint64_t tex);
+/**
+ * @brief What every lookup of v's texture does to v before returning it: v takes the newer writes of the images over
+ * its storage (its alias sync). Returns v, or NULL with the game stopped when a newer image cannot be written back.
+ */
+vimg *nvn_vk_image_sync(replay *r, vimg *v);
 /** @brief Refills v from its storage when the CPU may have changed the bytes (nvn_vk.c); false when the refill fails. */
 /**
  * @brief Brings up to date, by an image copy, the images the texture set keeps for every registered texture

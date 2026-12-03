@@ -8211,6 +8211,8 @@ vimg *nvn_vk_image(replay *r, uint64_t tex)
 
 vimg *nvn_vk_image_desc(replay *r, const nvn_tex_desc *d, uint64_t tex) { return image_of_desc(r, d, tex, false); }
 
+vimg *nvn_vk_image_sync(replay *r, vimg *v) { return sync_alias(r, v); }
+
 bool nvn_vk_fill_plain(replay *r, vimg *v) { return nvn_vk_sample_bits(&v->d) == VK_SAMPLE_COUNT_1_BIT && upload_body(r, v); }
 
 bool nvn_vk_store_plain(replay *r, vimg *v)
