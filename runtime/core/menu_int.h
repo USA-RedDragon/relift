@@ -74,6 +74,18 @@ typedef struct rl_menu_pending {
     bool all;
 } rl_menu_pending;
 
+/** @brief What Enter does on a row (rl_menu_presenter.enter_does). */
+enum {
+    /** @brief The row's own action. */
+    RL_MENU_ENTER_DEFAULT,
+    /** @brief Starts an edit step on a number row (Left and Right change it while it lasts; Enter or Back ends it). */
+    RL_MENU_ENTER_EDIT,
+    /** @brief Turns a number row between 0 and 1. */
+    RL_MENU_ENTER_TOGGLE,
+    /** @brief Nothing: the row's value is not available now. */
+    RL_MENU_ENTER_NONE
+};
+
 /** @brief The controls a presenter reports under a pointer (rl_menu_presenter.hit). */
 enum { H_ROW, H_PAGE, H_TOP, H_PAUSE, H_DLG, H_TAB, H_BACKARROW };
 
@@ -121,6 +133,15 @@ struct rl_menu_model {
     /** @brief On a page the presenter filters (rl_menu_presenter.filters): its sections, and the one shown (0: all). */
     char filters[FILTERS_MAX][64];
     int nfilters, filter;
+    /**
+     * @brief On a page the presenter draws as cards (pages of them, grid_cols to a row and grid_per_page to a page:
+     * written by the presenter as it draws, 0 elsewhere): Up and Down move by a row of cards, Left and Right by one.
+     */
+    int grid_cols, grid_per_page;
+    /** @brief An edit step runs on the focused row (RL_MENU_ENTER_EDIT): Left and Right change its value. */
+    bool editing;
+    /** @brief The focus on the page an action row opened a page from, given back when that page is left. */
+    int opener_focus;
     /* the message over the screen */
     bool dialog;
     char dlg_title[192], dlg_body[384];
@@ -189,6 +210,8 @@ typedef struct rl_menu_presenter {
     bool (*filters)(const rl_menu_model *m, const char *page);
     /** @brief Whether it draws the compact bar (rl_menu_model.compact); RL_MENU_COMPACT does nothing otherwise. */
     bool compact_bar;
+    /** @brief What Enter does on row r (RL_MENU_ENTER_*); NULL: the row's own action everywhere. */
+    int (*enter_does)(const rl_menu_model *m, const rl_menu_row *r);
 } rl_menu_presenter;
 
 /** @brief The approved mockups on the compile screen's canvas (menu_draw.c). */

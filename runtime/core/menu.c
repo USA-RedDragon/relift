@@ -902,12 +902,20 @@ static void queue(const char *key, const char *val, bool all)
     p->all = all;
 }
 
+/** @brief Ends an edit step and forgets the cards' layout (a view change; lock held). */
+static void view_changed(void)
+{
+    g.editing = false;
+    g.grid_cols = g.grid_per_page = 0;
+}
+
 static void close_screen(int next)
 {
     g.state = RL_MENU_CLOSED;
     g.dialog = false;
     g.compact = false;
     g.capture = false;
+    view_changed();
     g.choice_key[0] = g.sub[0] = 0;
     g.scroll = 0;
     if (next == RL_MENU_NEXT_PAUSE)
@@ -1005,6 +1013,8 @@ static void activate(const row *r, int index)
             queue(r->d->key, "press", false);
             if (r->d->def_str && *r->d->def_str) {
                 snprintf(g.sub, sizeof g.sub, "%s", r->d->def_str);
+                view_changed();
+                g.opener_focus = index;
                 g.filter = 0;
                 g.focus = 0;
                 g.scroll = 0;
@@ -1401,7 +1411,9 @@ static void back(void)
         g.scroll = 0;
     } else if (*g.sub) {
         g.sub[0] = 0;
-        g.focus = 0;
+        view_changed();
+        g.focus = g.opener_focus;
+        g.opener_focus = 0;
         g.scroll = 0;
     } else if (portrait() && !g.home) {
         g.home = true;
@@ -1437,6 +1449,40 @@ static void dialog_choose(int i)
     wake();
 }
 
+/**
+ * @brief An edit step's change of number row r: dir steps of one (or of its setting's step), never to a value the
+ * presenter makes unavailable (RL_MENU_ENTER_NONE).
+ */
+static void edit_step(const row *r, int dir)
+{
+    const rl_setting_def *d = r->d;
+    if (!d || d->type != RL_SETTING_INT) {
+        if (d)
+            slider_step(d, dir, 0);
+        return;
+    }
+    int64_t step = d->step_int > 1 ? d->step_int : 1, x = atoll(r->value) + dir * step;
+    x = x < d->min_int ? d->min_int : x > d->max_int ? d->max_int : x;
+    row next = *r;
+    snprintf(next.value, sizeof next.value, "%lld", (long long)x);
+    if (pr->enter_does && pr->enter_does(&g, &next) == RL_MENU_ENTER_NONE)
+        return;
+    queue(d->key, next.value, false);
+}
+
+/** @brief Moves the focus by step places among the focusable rows, kept to the first and last (cards). */
+static void move_in_grid(int step)
+{
+    int at = 0;
+    for (int i = 0; i < g.nfocus; i++)
+        if (g.focusable[i] == g.focus)
+            at = i;
+    at += step;
+    at = at < 0 ? 0 : at >= g.nfocus ? g.nfocus - 1 : at;
+    if (at >= 0 && g.nfocus)
+        g.focus = g.focusable[at];
+}
+
 static void move_focus(int dir)
 {
     int at = -1;
@@ -1459,6 +1505,7 @@ static void change_page(int dir)
     int to = pr->next_page ? pr->next_page(&g, dir) : -1;
     g.page = to >= 0 && to < np ? to : (g.page + dir + np) % np;
     g.choice_key[0] = g.sub[0] = 0;
+    view_changed();
     g.focus = 0;
     g.scroll = 0;
     if (portrait())
@@ -1510,6 +1557,17 @@ void rl_menu_nav(int nav)
             leave_screen();
         } else if (nav == RL_MENU_BACK) {
             back();
+        } else if (g.editing) {
+            const row *r = g.focus >= 0 && g.focus < n ? &rows[g.focus] : NULL;
+            if (nav == RL_MENU_ACCEPT || nav == RL_MENU_BACK || !r)
+                g.editing = false;
+            else if (nav == RL_MENU_NEXT || nav == RL_MENU_PREV) {
+                g.editing = false;
+                g.filter = (g.filter + (nav == RL_MENU_NEXT ? 1 : g.nfilters)) % (g.nfilters + 1);
+                g.focus = 0;
+            } else if (nav == RL_MENU_LEFT || nav == RL_MENU_RIGHT)
+                edit_step(r, nav == RL_MENU_LEFT ? -1 : 1);
+            wake();
         } else if ((nav == RL_MENU_NEXT || nav == RL_MENU_PREV) && *g.sub && g.nfilters) {
             g.filter = (g.filter + (nav == RL_MENU_NEXT ? 1 : g.nfilters)) % (g.nfilters + 1);
             g.focus = 0;
@@ -1533,7 +1591,16 @@ void rl_menu_nav(int nav)
             wake();
         } else {
             const row *r = g.focus >= 0 && g.focus < n ? &rows[g.focus] : NULL;
-            if (nav == RL_MENU_UP)
+            int enter = r && pr->enter_does ? pr->enter_does(&g, r) : RL_MENU_ENTER_DEFAULT;
+            if (g.grid_cols > 0 && *g.sub && (nav == RL_MENU_UP || nav == RL_MENU_DOWN))
+                move_in_grid(nav == RL_MENU_UP ? -g.grid_cols : g.grid_cols);
+            else if (g.grid_cols > 0 && *g.sub && (nav == RL_MENU_LEFT || nav == RL_MENU_RIGHT))
+                move_in_grid(nav == RL_MENU_LEFT ? -1 : 1);
+            else if (nav == RL_MENU_ACCEPT && r && enter == RL_MENU_ENTER_EDIT)
+                g.editing = true;
+            else if (nav == RL_MENU_ACCEPT && r && enter == RL_MENU_ENTER_TOGGLE)
+                queue(r->d->key, atoll(r->value) > 0 ? "0" : "1", false);
+            else if (nav == RL_MENU_UP)
                 move_focus(-1);
             else if (nav == RL_MENU_DOWN)
                 move_focus(1);
@@ -1583,7 +1650,7 @@ void rl_menu_nav(int nav)
                             break;
                     }
                 }
-            } else if (nav == RL_MENU_ACCEPT && r) {
+            } else if (nav == RL_MENU_ACCEPT && r && enter == RL_MENU_ENTER_DEFAULT) {
                 activate(r, g.focus);
             }
             wake();
@@ -1609,7 +1676,8 @@ void rl_menu_pointer(int phase, float x, float y)
         g.down_kind = kind;
         g.down_index = index;
     }
-    bool slide = g.down && g.down_kind == H_ROW && g.down_index < n && rows[g.down_index].kind == K_SLIDER;
+    bool cards = g.grid_cols > 0 && *g.sub;
+    bool slide = !cards && g.down && g.down_kind == H_ROW && g.down_index < n && rows[g.down_index].kind == K_SLIDER;
     if (slide && phase <= 2) {
         const row *r = &rows[g.down_index];
         float f = pr->slider_at(&g, r, x);
@@ -1634,8 +1702,13 @@ void rl_menu_pointer(int phase, float x, float y)
             g.focus = 0;
             g.scroll = 0;
             g.choice_key[0] = g.sub[0] = 0;
+            view_changed();
         } else if (kind == H_TAB) {
             g.player = index;
+        } else if (kind == H_ROW && index < n && !g.dialog && cards) {
+            /* a card: chosen, not changed */
+            g.focus = index;
+            g.editing = false;
         } else if (kind == H_ROW && index < n && !g.dialog) {
             g.focus = index;
             g.sidebar = false;
@@ -1761,6 +1834,7 @@ bool rl_menu_show_page(const char *title)
         g.scroll = 0;
         g.choice_key[0] = g.sub[0] = 0;
         g.dialog = false;
+        view_changed();
         wake();
     }
     after();

@@ -13,6 +13,7 @@
 extern "C" {
 #include "core.h"
 #include "menu_int.h"
+#include "png.h"
 #include "ttf.h"
 }
 
@@ -64,7 +65,11 @@ private:
 struct Texture {
     int w = 0, h = 0;
     std::vector<uint8_t> px; /* premultiplied RGBA8 */
+    /** @brief Sampled between texels (a theme's picture); glyphs are drawn texel for pixel. */
+    bool linear = false;
 };
+
+bool read_file(const std::string &path, std::vector<uint8_t> &out);
 
 struct Geometry {
     std::vector<Rml::Vertex> v;
@@ -91,11 +96,28 @@ public:
         for (size_t k = 0; k + 2 < g->i.size(); k += 3)
             triangle(g->v[(size_t)g->i[k]], g->v[(size_t)g->i[k + 1]], g->v[(size_t)g->i[k + 2]], t, x);
     }
+    /** @brief A theme's picture (a PNG beside its style sheet), premultiplied, sampled between texels. */
     Rml::TextureHandle LoadTexture(Rml::Vector2i &dims, const Rml::String &source) override
     {
-        rl_log(RL_LOG_WARN, "menu", "rmlui: images are not drawn yet (%s)", source.c_str());
-        dims = { 0, 0 };
-        return 0;
+        std::vector<uint8_t> file;
+        uint32_t w = 0, h = 0;
+        uint8_t *rgba = read_file(source, file) ? rl_png_read_rgba(file.data(), file.size(), &w, &h) : nullptr;
+        if (!rgba) {
+            rl_log(RL_LOG_WARN, "menu", "rmlui: no picture %s (a PNG the reader knows)", source.c_str());
+            dims = { 0, 0 };
+            return 0;
+        }
+        auto *x = new Texture;
+        x->w = (int)w;
+        x->h = (int)h;
+        x->linear = true;
+        x->px.assign(rgba, rgba + (size_t)w * h * 4);
+        free(rgba);
+        for (size_t i = 0; i < x->px.size(); i += 4)
+            for (int k = 0; k < 3; k++)
+                x->px[i + (size_t)k] = (uint8_t)((x->px[i + (size_t)k] * x->px[i + 3] + 127) / 255);
+        dims = { (int)w, (int)h };
+        return reinterpret_cast<Rml::TextureHandle>(x);
     }
     Rml::TextureHandle GenerateTexture(Rml::Span<const Rml::byte> src, Rml::Vector2i dims) override
     {
@@ -108,10 +130,51 @@ public:
     void ReleaseTexture(Rml::TextureHandle h) override { delete reinterpret_cast<Texture *>(h); }
     void EnableScissorRegion(bool on) override { scissor_ = on; }
     void SetScissorRegion(Rml::Rectanglei r) override { clip_ = r; }
+    /** @brief A theme's transform (rotate, scale): applied to each vertex as it is drawn (2D: z is 0). */
+    void SetTransform(const Rml::Matrix4f *m) override
+    {
+        transformed_ = m != nullptr;
+        if (m)
+            transform_ = *m;
+    }
 
 private:
     bool scissor_ = false;
     Rml::Rectanglei clip_;
+    bool transformed_ = false;
+    Rml::Matrix4f transform_;
+
+    /** @brief A vertex's place on the canvas: moved by t, then the transform's. */
+    Rml::Vector2f place(const Rml::Vertex &v, Rml::Vector2f t) const
+    {
+        Rml::Vector2f p = v.position + t;
+        if (!transformed_)
+            return p;
+        Rml::Vector4f q = transform_ * Rml::Vector4f(p.x, p.y, 0, 1);
+        return q.w != 0 ? Rml::Vector2f(q.x / q.w, q.y / q.w) : Rml::Vector2f(q.x, q.y);
+    }
+
+    /** @brief Texture t at (u, v): the nearest texel, or the four round it blended (a linear texture), clamped. */
+    static void sample(const Texture &t, float u, float v, float out[4])
+    {
+        auto at = [&](int x, int y) {
+            x = std::clamp(x, 0, t.w - 1);
+            y = std::clamp(y, 0, t.h - 1);
+            return &t.px[((size_t)y * (size_t)t.w + (size_t)x) * 4];
+        };
+        if (!t.linear) {
+            const uint8_t *p = at((int)std::floor(u * (float)t.w), (int)std::floor(v * (float)t.h));
+            for (int k = 0; k < 4; k++)
+                out[k] = p[k];
+            return;
+        }
+        float x = u * (float)t.w - 0.5f, y = v * (float)t.h - 0.5f;
+        int x0 = (int)std::floor(x), y0 = (int)std::floor(y);
+        float fx = x - (float)x0, fy = y - (float)y0;
+        const uint8_t *a = at(x0, y0), *b = at(x0 + 1, y0), *c = at(x0, y0 + 1), *d = at(x0 + 1, y0 + 1);
+        for (int k = 0; k < 4; k++)
+            out[k] = (a[k] * (1 - fx) + b[k] * fx) * (1 - fy) + (c[k] * (1 - fx) + d[k] * fx) * fy;
+    }
 
     static float edge(float ax, float ay, float bx, float by, float px, float py)
     {
@@ -123,9 +186,8 @@ private:
     void triangle(const Rml::Vertex &a, const Rml::Vertex &b, const Rml::Vertex &c, Rml::Vector2f t,
                   const Texture *tex)
     {
-        float ax = a.position.x + t.x, ay = a.position.y + t.y;
-        float bx = b.position.x + t.x, by = b.position.y + t.y;
-        float cx = c.position.x + t.x, cy = c.position.y + t.y;
+        Rml::Vector2f pa = place(a, t), pb = place(b, t), pc = place(c, t);
+        float ax = pa.x, ay = pa.y, bx = pb.x, by = pb.y, cx = pc.x, cy = pc.y;
         float area = edge(ax, ay, bx, by, cx, cy);
         if (area == 0)
             return;
@@ -173,9 +235,8 @@ private:
                 if (tex && tex->w > 0) {
                     float u = w0 * v0->tex_coord.x + w1 * v1->tex_coord.x + w2 * v2->tex_coord.x;
                     float v = w0 * v0->tex_coord.y + w1 * v1->tex_coord.y + w2 * v2->tex_coord.y;
-                    int tx = std::clamp((int)std::floor(u * (float)tex->w), 0, tex->w - 1);
-                    int ty = std::clamp((int)std::floor(v * (float)tex->h), 0, tex->h - 1);
-                    const uint8_t *s = &tex->px[((size_t)ty * (size_t)tex->w + (size_t)tx) * 4];
+                    float s[4];
+                    sample(*tex, u, v, s);
                     for (int k = 0; k < 4; k++)
                         col[k] *= s[k] / 255.0f;
                 }
@@ -606,13 +667,32 @@ struct Tab {
  * @brief A hint of the theme's footer or of its compact bar: its words ({title}: the focused row's; {enter}: its
  * enter label, else Open), its keys, and when it shows: always (""), or any of "|"-separated conditions: "value" (the
  * focused row changes with Left and Right), "value-only" (and has no enter label), "action" (Enter presses it),
- * "enter" (it has an enter label), "sub" (on a page a row opened), "top" (on a tab's page); terms joined by "&"
- * must all hold.
+ * "enter" (it has an enter label), "sub" (on a page a row opened), "top" (on a tab's page), "cards" (on a page of
+ * cards), "editing" (an edit step runs), "available" (the focused row's value is available); terms joined by "&"
+ * must all hold, and a term after "!" must not.
  */
 struct Hint {
     std::string label;
     std::vector<std::string> keys;
     std::string when;
+};
+
+/**
+ * @brief A page the theme draws as cards (`cards`): whole pages of them under the section tabs, as many to a row as
+ * fit the longest title (at most cols), with a strip under them (the page, the range, Enter's button). Lengths in dp:
+ * the gap between cards, the room a card needs beside its title, a card's least width, and the pitch of a row of
+ * cards with values and without (no value available: bare).
+ */
+struct Cards {
+    std::string page;
+    int cols = 5;
+    float gap = 0, pad = 0, min = 0, pitch = 0, pitch_bare = 0;
+};
+
+/** @brief A page of cards as drawn: columns, cards on a page, a card's pitch across and down and the gap, in pixels. */
+struct Grid {
+    int cols = 0, per = 0;
+    float across = 0, down = 0, gap = 0;
 };
 
 /** @brief An action row the theme draws as a spinner of another setting (Left and Right step it, the action applies). */
@@ -645,6 +725,20 @@ struct State {
     std::vector<Button> buttons, enter_labels;
     std::vector<std::string> filter_pages;
     std::vector<Button> formats;
+    std::vector<Cards> cards;
+    std::string cards_note, cards_width, editing_label;
+    std::vector<Button> unavailable, enter_edit, enter_toggle, help_when;
+    float filters_fit[4] = { 0, 0, 0, 0 };
+    float filters_min_px = 0;
+    /** @brief More helps help_fit fits (`help_fit_text`): room below the words (dp), a title, and words. */
+    struct FitText {
+        float extra;
+        std::string title, words;
+    };
+    std::vector<FitText> fit_texts;
+    /** @brief The banner's logo (`logo`): its picture, words, and how it fits (dp). */
+    std::string logo_file, logo_name;
+    float logo_inset = 0, logo_least = 0, logo_step = 0, logo_gap = 0;
     int help_shadow = 0;
     bool help_fit = false;
     std::vector<Spin> spinners;
@@ -748,6 +842,22 @@ std::string rest(const std::string &l, int n)
  * as layers), `help_fit` (on a tab's page #helpbox is as tall as the tallest help of the settings screen, centred), and
  * `compact_hint` (as hint) and `compact_tabs <words>` (after the page's title) for the compact bar, which a theme with
  * compact hints draws (RL_MENU_COMPACT).
+ *
+ * Pages of cards: `cards <page> <columns> <gap> <pad> <min> <pitch> <bare pitch>` (see Cards), `cards_note <words>`
+ * (over the cards when no value is available), `cards_width <words>` (Enter's button in the strip is as wide as these
+ * words), `filters_fit <pad> <gap> <small pad> <small gap> <least font px>` (the section tabs kept on one line: their
+ * padding and gap made small, then their text, as far as needed; dp). What Enter does on a number row and how it
+ * reads take patterns, `<key>` (that setting), `<prefix_>` or `<prefix>=<value>` (the settings it starts, at that
+ * value): `unavailable <pattern>` (no value now: Enter does nothing), `enter_edit <pattern>` (Enter starts an edit
+ * step), `enter_toggle <pattern>` (Enter turns it between 0 and 1), `editing_label <words>` (a hint's {enter} in an
+ * edit step) and `help_when <pattern> <words>` (the help's words for such a row). `enter_label` takes patterns too.
+ *
+ * `help_fit_text <room> <title> = <words>`: another help help_fit makes room for (a row the game's look has that
+ * relift does not, as its help box shows it): its title, its words (\n ends a line) and room dp tall under them.
+ *
+ * `logo <picture> <inset> <least> <step> <gap> <words>`: on a tab's page, #logo at the banner's left: the picture (a PNG
+ * in the theme's folder, as tall as 1.25 of the words' size) and #logo-name (the words) after a gap, made smaller by
+ * step until they fit the room left of the first tab less inset, and not drawn when not even least does (dp).
  */
 void configure(State &s)
 {
@@ -782,6 +892,40 @@ void configure(State &s)
             s.filter_pages.push_back(rest(l, 1));
         else if (w[0] == "compact_tabs")
             s.compact_tabs = rest(l, 1);
+        else if (w[0] == "cards" && w.size() >= 8)
+            s.cards.push_back({ w[1], std::atoi(w[2].c_str()), (float)std::atof(w[3].c_str()),
+                                (float)std::atof(w[4].c_str()), (float)std::atof(w[5].c_str()),
+                                (float)std::atof(w[6].c_str()), (float)std::atof(w[7].c_str()) });
+        else if (w[0] == "help_fit_text" && w.size() >= 4) {
+            std::string r = rest(l, 2);
+            size_t eq = r.find(" = ");
+            if (eq != std::string::npos)
+                s.fit_texts.push_back({ (float)std::atof(w[1].c_str()), r.substr(0, eq), r.substr(eq + 3) });
+        } else if (w[0] == "logo" && w.size() >= 7) {
+            s.logo_file = w[1];
+            s.logo_inset = (float)std::atof(w[2].c_str());
+            s.logo_least = (float)std::atof(w[3].c_str());
+            s.logo_step = (float)std::atof(w[4].c_str());
+            s.logo_gap = (float)std::atof(w[5].c_str());
+            s.logo_name = rest(l, 6);
+        } else if (w[0] == "cards_note")
+            s.cards_note = rest(l, 1);
+        else if (w[0] == "cards_width")
+            s.cards_width = rest(l, 1);
+        else if (w[0] == "editing_label")
+            s.editing_label = rest(l, 1);
+        else if (w[0] == "filters_fit" && w.size() >= 6) {
+            for (int k = 0; k < 4; k++)
+                s.filters_fit[k] = (float)std::atof(w[(size_t)k + 1].c_str());
+            s.filters_min_px = (float)std::atof(w[5].c_str());
+        } else if (w[0] == "unavailable" && w.size() >= 2)
+            s.unavailable.push_back({ w[1], "" });
+        else if (w[0] == "enter_edit" && w.size() >= 2)
+            s.enter_edit.push_back({ w[1], "" });
+        else if (w[0] == "enter_toggle" && w.size() >= 2)
+            s.enter_toggle.push_back({ w[1], "" });
+        else if (w[0] == "help_when" && w.size() >= 3)
+            s.help_when.push_back({ w[1], rest(l, 2) });
         else if (w[0] == "hint" || w[0] == "compact_hint") {
             std::string r = rest(l, 1);
             size_t eq = r.find(" = ");
@@ -896,13 +1040,36 @@ int page_index(const std::string &p)
     return -1;
 }
 
+/**
+ * @brief Whether a theme pattern takes setting key at value v: `<key>` that setting, `<prefix_>` the settings it
+ * starts, `<prefix>=<value>` those at that value.
+ */
+bool matches(const std::string &pattern, const char *key, const char *v)
+{
+    size_t eq = pattern.find('=');
+    std::string prefix = pattern.substr(0, eq);
+    bool starts = eq != std::string::npos || (!prefix.empty() && prefix.back() == '_');
+    if (starts ? strncmp(key, prefix.c_str(), prefix.size()) != 0 : prefix != key)
+        return false;
+    return eq == std::string::npos || pattern.compare(eq + 1, std::string::npos, v ? v : "") == 0;
+}
+
+/** @brief The first of list that takes row r (its setting at its value), or NULL. */
+const Button *first_match(const std::vector<Button> &list, const rl_menu_row *r)
+{
+    if (!r || !r->d)
+        return nullptr;
+    for (const Button &b : list)
+        if (matches(b.key, r->d->key, r->value))
+            return &b;
+    return nullptr;
+}
+
 /** @brief How the theme's `format` lines show value v of the setting key (v when none matches). */
 std::string formatted(const char *key, const char *v)
 {
     for (const Button &f : S().formats) {
-        size_t eq = f.key.find('=');
-        std::string prefix = f.key.substr(0, eq);
-        if (strncmp(key, prefix.c_str(), prefix.size()) || (eq != std::string::npos && f.key.substr(eq + 1) != v))
+        if (!matches(f.key, key, v))
             continue;
         std::string out = f.label;
         size_t at = out.find("{value}");
@@ -977,6 +1144,8 @@ std::string row_markup(const rl_menu_model *m, const rl_menu_row &r, int i, bool
 }
 
 /** @brief Whether the focused row r changes with Left and Right (a hint's "value") rather than with Enter. */
+int p_enter_does(const rl_menu_model *m, const rl_menu_row *r);
+
 bool changes_in_place(const rl_menu_model *m, const rl_menu_row *r)
 {
     if (!r || button_of(*r))
@@ -992,9 +1161,11 @@ std::string hints_markup(const rl_menu_model *m, const std::vector<Hint> &hints,
     std::string o;
     bool value = changes_in_place(m, r);
     const char *enter = nullptr;
-    for (const Button &e : S().enter_labels)
-        if (r && r->d && e.key == r->d->key)
-            enter = e.label.c_str();
+    if (const Button *e = first_match(S().enter_labels, r))
+        enter = e->label.c_str();
+    if (m->editing && !S().editing_label.empty())
+        enter = S().editing_label.c_str();
+    bool cards = m->grid_cols > 0 && *m->sub, available = r && p_enter_does(m, r) != RL_MENU_ENTER_NONE;
     for (const Hint &h : hints) {
         bool shows = h.when.empty();
         for (size_t at = 0; !shows && at <= h.when.size();) {
@@ -1004,9 +1175,14 @@ std::string hints_markup(const rl_menu_model *m, const std::vector<Hint> &hints,
             for (size_t k = 0; all && k <= any.size();) {
                 size_t amp = any.find('&', k);
                 std::string c = any.substr(k, amp == std::string::npos ? std::string::npos : amp - k);
-                all = (c == "value" && value) || (c == "value-only" && value && !enter) ||
-                      (c == "action" && r && !value) || (c == "enter" && enter) || (c == "sub" && *m->sub) ||
-                      (c == "top" && !*m->sub);
+                bool no = !c.empty() && c[0] == '!';
+                if (no)
+                    c.erase(0, 1);
+                bool holds = (c == "value" && value) || (c == "value-only" && value && !enter) ||
+                             (c == "action" && r && !value) || (c == "enter" && enter) || (c == "sub" && *m->sub) ||
+                             (c == "top" && !*m->sub) || (c == "cards" && cards) || (c == "editing" && m->editing) ||
+                             (c == "available" && available);
+                all = holds != no;
                 k = amp == std::string::npos ? any.size() + 1 : amp + 1;
             }
             shows = all;
@@ -1053,7 +1229,117 @@ std::string help_markup(const rl_menu_row *r, const char *title)
     if (!r)
         return "<div class=\"help-title\">" + esc(title) + "</div>";
     const char *body = r->d && r->d->description ? r->d->description : r->sub2;
+    if (const Button *h = first_match(S().help_when, r))
+        body = h->label.c_str();
     return "<div class=\"help-title\">" + esc(r->title) + "</div><div class=\"help-body\">" + esc(body) + "</div>";
+}
+
+/** @brief The theme's cards of page title, or NULL. */
+const Cards *cards_of(const char *title)
+{
+    for (const Cards &c : S().cards)
+        if (title && c.page == title)
+            return &c;
+    return nullptr;
+}
+
+/** @brief Whether any row of the view has a value now (none matches `unavailable`). */
+bool any_available(const rl_menu_row *rows, int n)
+{
+    if (S().unavailable.empty())
+        return true;
+    for (int i = 0; i < n; i++)
+        if (rows[i].kind != K_LABEL && rows[i].d && !first_match(S().unavailable, &rows[i]))
+            return true;
+    return false;
+}
+
+std::string px(float v) { return Rml::ToString(v) + "px"; }
+
+/**
+ * @brief A page of cards in #column (after #filters): #cards-note when no value is available, #cards holding the
+ * focused card's page of them (each .row.card at its place, .owned above 0, .unavailable, .focus, .editing; its
+ * .card-bar, .title, .amount with .tri arrows in an edit step, .ring and .glow), and #cards-strip under them
+ * (#cards-line, the .page-arrow and #cards-page when there are pages, #cards-range, Enter's #cards-enter with its
+ * .frame, and in an edit step #cards-amount in it). Without g (the layout's first pass) #cards is empty and
+ * #card-names holds every title of the page for the longest.
+ */
+std::string cards_markup(const rl_menu_model *m, const rl_menu_row *rows, int n, const char *page, const Grid *g,
+                         bool loaded)
+{
+    State &s = S();
+    std::string o;
+    if (!loaded && !s.cards_note.empty())
+        o += "<div id=\"cards-note\"><div class=\"diamond\"></div>" + esc(s.cards_note.c_str()) + "</div>";
+    o += std::string("<div id=\"cards\"") + (loaded ? "" : " class=\"bare\"") + ">";
+    std::vector<int> items;
+    for (int i = 0; i < n; i++)
+        if (rows[i].kind != K_LABEL)
+            items.push_back(i);
+    int at = 0;
+    for (size_t k = 0; k < items.size(); k++)
+        if (items[k] == m->focus)
+            at = (int)k;
+    const rl_menu_row *focused = nullptr;
+    int first = 0, pages = 1, count = (int)items.size();
+    if (!g) {
+        o += "</div><div id=\"card-names\">";
+        for (size_t i = 0, c = rl_settings_count(); i < c; i++) {
+            const rl_setting_def *d = rl_settings_def_at(i);
+            if (d && d->page && !strcmp(d->page, page) && d->label)
+                o += "<span class=\"card-name\">" + esc(d->label) + "</span>";
+        }
+        o += "</div>";
+    } else {
+        int per = std::max(1, g->per);
+        pages = std::max(1, (count + per - 1) / per);
+        first = std::min(at / per, pages - 1) * per;
+        for (int k = first; k < std::min(count, first + per); k++) {
+            const rl_menu_row &r = rows[items[(size_t)k]];
+            int cell = k - first;
+            bool focus = items[(size_t)k] == m->focus && !m->dialog, off = r.d && first_match(s.unavailable, &r),
+                 editing = focus && m->editing;
+            if (focus)
+                focused = &r;
+            std::string value = loaded || !off ? (r.d ? formatted(r.d->key, r.value) : r.value) : "";
+            o += std::string("<div class=\"row card") + (std::atof(r.value) > 0 ? " owned" : "") +
+                 (off ? " unavailable" : "") + (focus ? " focus" : "") + (editing ? " editing" : "") +
+                 "\" id=\"row-" + std::to_string(items[(size_t)k]) + "\" style=\"left: " +
+                 px((float)(cell % g->cols) * g->across) + "; top: " + px((float)(cell / g->cols) * g->down) +
+                 "; width: " + px(g->across - g->gap) + "; height: " + px(g->down - g->gap) + ";\">";
+            o += "<div class=\"card-bar\"></div><span class=\"title\">" + esc(r.title) + "</span>";
+            o += "<div class=\"amount\">" + std::string(editing ? "<div class=\"tri left\"></div>" : "") +
+                 "<span class=\"amount-text\">" + esc(value.c_str()) + "</span>" +
+                 (editing ? "<div class=\"tri right\"></div>" : "") + "</div>" + RING + "<div class=\"glow\"></div></div>";
+        }
+        o += "</div>";
+    }
+    o += "<div id=\"cards-strip\"><div id=\"cards-line\"></div>";
+    if (pages > 1) {
+        int page_at = first / std::max(1, g ? g->per : 1);
+        o += std::string("<div class=\"page-arrow prev") + (page_at > 0 ? "" : " off") +
+             "\"><div class=\"tri\"></div></div><span id=\"cards-page\">Page " + std::to_string(page_at + 1) +
+             " of " + std::to_string(pages) + "</span><div class=\"page-arrow next" +
+             (page_at + 1 < pages ? "" : " off") + "\"><div class=\"tri\"></div></div>";
+    }
+    int last = g ? std::min(count, first + std::max(1, g->per)) : count;
+    o += "<span id=\"cards-range\">" + std::to_string(count ? first + 1 : 0) + "\u2013" + std::to_string(last) +
+         " of " + std::to_string(count) + "</span>";
+    if (focused && p_enter_does(m, focused) != RL_MENU_ENTER_NONE) {
+        const char *label = "Open";
+        if (const Button *e = first_match(s.enter_labels, focused))
+            label = e->label.c_str();
+        if (m->editing && !s.editing_label.empty())
+            label = s.editing_label.c_str();
+        o += "<div id=\"cards-enter\"><div class=\"frame\"></div><span class=\"cards-width\">" +
+             esc(s.cards_width.c_str()) + "</span><span class=\"cards-label\">" + esc(label) + "</span>";
+        if (m->editing)
+            o += "<div id=\"cards-amount\"><div class=\"arrow left\"></div><span class=\"value\">" +
+                 esc(focused->value) + "</span><div class=\"arrow right\"></div>" + RING + "</div>";
+        o += "</div>";
+    }
+    o += "</div>";
+    return o;
 }
 
 /**
@@ -1084,9 +1370,10 @@ void fit_help()
  * row's #help in #helpwrap > #helpbox (with #help-measure beside it for help_fit), and the hints (#hints, its
  * #hints-fade first); #top starts with a #top-line.
  */
-std::string markup(const rl_menu_model *m, const rl_menu_row *rows, int n, const char *title)
+std::string markup(const rl_menu_model *m, const rl_menu_row *rows, int n, const char *title, const Grid *grid)
 {
     State &s = S();
+    const Cards *cards = *m->sub ? cards_of(m->sub) : nullptr;
     std::string o;
     o += "<div id=\"frame\"><div id=\"top\"" + std::string(*m->sub ? " class=\"titled\"" : "") + ">";
     o += "<div id=\"top-line\"></div>";
@@ -1097,6 +1384,9 @@ std::string markup(const rl_menu_model *m, const rl_menu_row *rows, int n, const
         o += "<div id=\"banner-title\">" + esc(title) + "</div><div id=\"banner-count\">" + std::to_string(items) +
              " items</div></div>";
     } else {
+        if (!s.logo_name.empty())
+            o += "<div id=\"logo\"><img id=\"logo-img\" src=\"" + esc(s.logo_file.c_str()) +
+                 "\"/><span id=\"logo-name\">" + esc(s.logo_name.c_str()) + "</span></div>";
         if (m->keyboard && !s.tab_keys.empty())
             o += "<div class=\"key tabkey\">" + esc(s.tab_keys[0].c_str()) + "</div>";
         std::vector<Tab> tabs = s.tabs;
@@ -1128,11 +1418,23 @@ std::string markup(const rl_menu_model *m, const rl_menu_row *rows, int n, const
             o += std::string("<div class=\"filter") + (f == m->filter ? " current" : "") + "\" id=\"filter-" +
                  std::to_string(f) + "\">" + esc(f ? m->filters[f - 1] : "All") + "</div>";
         o += "</div>";
+        if (s.filters_fit[0] > 0) {
+            o += "<div id=\"filters-measure\">";
+            for (int f = 0; f <= m->nfilters; f++)
+                o += std::string("<span class=\"filter\">") + esc(f ? m->filters[f - 1] : "All") + "</span>";
+            o += "</div>";
+        }
     }
-    o += "<div id=\"scroll\"><div id=\"thumb\"></div></div><div id=\"rows\">";
     const rl_menu_row *focused = nullptr;
+    if (cards) {
+        if (m->focus >= 0 && m->focus < n && !m->dialog)
+            focused = &rows[m->focus];
+        o += cards_markup(m, rows, n, m->sub, grid, any_available(rows, n));
+    } else {
+        o += "<div id=\"scroll\"><div id=\"thumb\"></div></div><div id=\"rows\">";
+    }
     bool in_section = false;
-    for (int i = 0; i < n; i++) {
+    for (int i = 0; i < n && !cards; i++) {
         const rl_menu_row &r = rows[i];
         bool focus = !m->sidebar && !m->dialog && i == m->focus;
         if (focus)
@@ -1150,7 +1452,8 @@ std::string markup(const rl_menu_model *m, const rl_menu_row *rows, int n, const
         }
         o += row_markup(m, r, i, focus);
     }
-    o += std::string(in_section ? "</div>" : "") + "</div></div></div><div id=\"helpwrap\"><div id=\"helpbox\">";
+    o += std::string(in_section ? "</div>" : "") + (cards ? "" : "</div>") +
+         "</div></div><div id=\"helpwrap\"><div id=\"helpbox\">";
     for (int k = 1; k <= s.help_shadow; k++)
         o += "<div class=\"help-shadow s" + std::to_string(k) + "\"></div>";
     o += "<div id=\"help\">" + help_markup(focused, title) + "</div></div>";
@@ -1161,6 +1464,14 @@ std::string markup(const rl_menu_model *m, const rl_menu_row *rows, int n, const
             if (d && d->page && d->audience != RL_AUDIENCE_DEBUG && d->description && *d->description)
                 o += "<div class=\"help-m\"><div class=\"help-title\">" + esc(d->label) +
                      "</div><div class=\"help-body\">" + esc(d->description) + "</div></div>";
+        }
+        for (const State::FitText &f : s.fit_texts) {
+            std::string words = esc(f.words.c_str());
+            for (size_t at; (at = words.find("\\n")) != std::string::npos;)
+                words.replace(at, 2, "<br/>");
+            o += "<div class=\"help-m\"><div class=\"help-title\">" + esc(f.title.c_str()) +
+                 "</div><div class=\"help-body\">" + words + "</div><div style=\"height: " + Rml::ToString(f.extra) +
+                 "dp;\"></div></div>";
         }
         o += "</div>";
     }
@@ -1211,6 +1522,105 @@ void collect_hits(rl_menu_model *m, int n)
         }
     }
     (void)m;
+}
+
+/**
+ * @brief After a first pass of a page of cards: its Grid from #cards' room and the longest title in #card-names (the
+ * theme's Cards lengths in dp at this window's dp of dp pixels).
+ */
+Grid layout_cards(const Cards &c, bool loaded, float dp)
+{
+    State &s = S();
+    Grid g;
+    Rml::Element *box = s.doc->GetElementById("cards"), *names = s.doc->GetElementById("card-names");
+    if (!box)
+        return g;
+    float w = box->GetClientWidth(), h = box->GetClientHeight(), name_w = 0;
+    for (int i = 0; names && i < names->GetNumChildren(); i++)
+        name_w = std::max(name_w, names->GetChild(i)->GetBox().GetSize(Rml::BoxArea::Content).x);
+    g.gap = c.gap * dp;
+    float need = std::max(name_w + c.pad * dp + g.gap, c.min * dp);
+    g.cols = std::clamp((int)((w + g.gap) / std::max(1.0f, need)), 1, std::max(1, c.cols));
+    g.down = (loaded ? c.pitch : c.pitch_bare) * dp;
+    g.per = g.cols * std::max(1, (int)((h + g.gap) / std::max(1.0f, g.down)));
+    g.across = (w + g.gap) / (float)g.cols;
+    return g;
+}
+
+/**
+ * @brief With the theme's filters_fit: the section tabs (#filters) on one line, from their words' widths in
+ * #filters-measure: their padding and gap made small when they do not fit, then their text, to the least size.
+ */
+void fit_filters(float dp)
+{
+    State &s = S();
+    Rml::Element *bar = s.doc->GetElementById("filters"), *measure = s.doc->GetElementById("filters-measure");
+    if (!bar || !measure || s.filters_fit[0] <= 0 || !measure->GetNumChildren())
+        return;
+    std::vector<float> text;
+    float words = 0;
+    for (int i = 0; i < measure->GetNumChildren(); i++) {
+        text.push_back(measure->GetChild(i)->GetBox().GetSize(Rml::BoxArea::Content).x);
+        words += text.back();
+    }
+    float room = bar->GetClientWidth(), pad = s.filters_fit[0] * dp, gap = s.filters_fit[1] * dp;
+    auto total = [&] { return words + (float)text.size() * pad + (float)(text.size() - 1) * gap; };
+    if (total() > room) {
+        pad = s.filters_fit[2] * dp;
+        gap = s.filters_fit[3] * dp;
+    }
+    float font = measure->GetChild(0)->GetComputedValues().font_size(), size = font;
+    if (total() > room && words > 0)
+        size = std::max(s.filters_min_px * dp * FONT_STEPS, font * (room - (total() - words)) / words);
+    for (int i = 0; i < bar->GetNumChildren(); i++) {
+        Rml::Element *e = bar->GetChild(i);
+        e->SetProperty("padding-left", px(pad * 0.5f));
+        e->SetProperty("padding-right", px(pad * 0.5f));
+        e->SetProperty("margin-right", px(i + 1 < bar->GetNumChildren() ? gap : 0));
+        if (size < font)
+            e->SetProperty("font-size", px(size));
+    }
+}
+
+/**
+ * @brief The theme's logo (#logo: #logo-img and #logo-name) at the largest size from its CSS font size down by its
+ * step that fits left of the first tab (its inset kept), hidden when the least does not; the picture 1.25 of the size
+ * tall, both centred on #logo's middle.
+ */
+void fit_logo(float dp)
+{
+    State &s = S();
+    Rml::Element *logo = s.doc->GetElementById("logo"), *img = s.doc->GetElementById("logo-img"),
+                 *name = s.doc->GetElementById("logo-name"), *tab = s.doc->GetElementById("tab-0");
+    if (!logo || !img || !name || !tab)
+        return;
+    if (logo->GetLocalProperty("display") || name->GetLocalProperty("font-size")) {
+        logo->RemoveProperty("display");
+        name->RemoveProperty("font-size");
+        s.context->Update();
+    }
+    Rml::Vector2f natural;
+    float ratio = 1;
+    float aspect = img->GetIntrinsicDimensions(natural, ratio) && natural.y > 0 ? natural.x / natural.y : 1;
+    float room = tab->GetAbsoluteOffset(Rml::BoxArea::Border).x - logo->GetAbsoluteOffset(Rml::BoxArea::Border).x -
+                 s.logo_inset * dp;
+    float font = name->GetComputedValues().font_size(), size = font / FONT_STEPS;
+    float words = name->GetBox().GetSize(Rml::BoxArea::Content).x, gap = s.logo_gap * dp;
+    auto width = [&](float p) { return p * 1.25f * aspect + gap + words * p / size; };
+    float p = size;
+    while (p >= s.logo_least * dp && width(p) > room)
+        p -= std::max(0.01f, s.logo_step * dp);
+    if (p < s.logo_least * dp) {
+        logo->SetProperty("display", "none");
+        return;
+    }
+    float tall = p * 1.25f, middle = logo->GetClientHeight() * 0.5f;
+    img->SetProperty("width", px(tall * aspect));
+    img->SetProperty("height", px(tall));
+    img->SetProperty("top", px(middle - tall * 0.5f));
+    name->SetProperty("left", px(tall * aspect + gap));
+    if (p < size)
+        name->SetProperty("font-size", px(p * FONT_STEPS));
 }
 
 /** @brief Places the theme's scroll thumb (#thumb in #scroll, its track) from the list's scroll. */
@@ -1267,11 +1677,28 @@ void p_draw_settings(rl_menu_model *m, rl_menu_row *rows, int n, const char *tit
         s.context->SetDimensions(dims);
     s.context->SetDensityIndependentPixelRatio((float)m->h / 1080.0f);
     bool compact = m->compact && !s.compact_hints.empty();
-    std::string body = compact ? compact_markup(m, rows, n, title) : markup(m, rows, n, title);
+    const Cards *cards = !compact && *m->sub ? cards_of(m->sub) : nullptr;
+    float dp = (float)m->h / 1080.0f;
+    m->grid_cols = m->grid_per_page = 0;
+    Grid grid;
+    if (cards) {
+        /* a first pass lays out the room for the cards and measures their titles */
+        std::string first = markup(m, rows, n, title, nullptr);
+        s.body = first;
+        s.doc->SetInnerRML(first);
+        s.context->Update();
+        grid = layout_cards(*cards, any_available(rows, n), dp);
+        m->grid_cols = grid.cols;
+        m->grid_per_page = grid.per;
+    }
+    std::string body = compact ? compact_markup(m, rows, n, title) : markup(m, rows, n, title, cards ? &grid : nullptr);
     if (body != s.body) {
         s.body = body;
         s.doc->SetInnerRML(body);
     }
+    s.context->Update();
+    fit_filters(dp);
+    fit_logo(dp);
     s.doc->SetClass("compact", compact);
     s.doc->SetClass("dark", m->dark);
     s.doc->SetClass("light", !m->dark);
@@ -1288,6 +1715,21 @@ void p_draw_settings(rl_menu_model *m, rl_menu_row *rows, int n, const char *tit
     collect_hits(m, n);
     if (const char *e = std::getenv("RELIFT_MENU_RMLUI_BOXES"); e && *e == '1')
         log_boxes(s.doc, 0);
+}
+
+int p_enter_does(const rl_menu_model *m, const rl_menu_row *r)
+{
+    (void)m;
+    State &s = S();
+    if (s.drew_default || !r || !r->d)
+        return RL_MENU_ENTER_DEFAULT;
+    if (first_match(s.unavailable, r))
+        return RL_MENU_ENTER_NONE;
+    if (first_match(s.enter_edit, r))
+        return RL_MENU_ENTER_EDIT;
+    if (first_match(s.enter_toggle, r))
+        return RL_MENU_ENTER_TOGGLE;
+    return RL_MENU_ENTER_DEFAULT;
 }
 
 int p_hit(const rl_menu_model *m, float x, float y, int *index)
@@ -1365,7 +1807,7 @@ int p_next_page(const rl_menu_model *m, int dir)
 
 const rl_menu_presenter k_rmlui = {
     "rmlui", p_portrait, p_draw_pause, p_draw_settings, p_hit, p_slider_at, p_pause_hint_lines, p_reset, p_spins,
-    p_next_page, p_filters, true,
+    p_next_page, p_filters, true, p_enter_does,
 };
 
 const char *const k_compact_keys[] = { "rshift", "rctrl" };
