@@ -136,11 +136,8 @@ static void retire(void *p)
     pthread_mutex_unlock(&retire_lock);
 }
 
-static void note_gone_locked(const nvn_obj *o, uint32_t how)
+static void note_gone_locked(const nvn_obj *o, uint32_t how, const hos_thread *h, struct timespec ts)
 {
-    hos_thread *h = hos_current();
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
     if (o->kind == NVN_POOL)
         __atomic_add_fetch(&objs.pools_removed, 1, __ATOMIC_RELEASE);
     uint32_t i = objs.gone_next++ % GONE_RING;
@@ -174,10 +171,16 @@ bool nvn_obj_gone(uint64_t addr, char *out, size_t n)
 
 static uint32_t hash(uint64_t a) { return (uint32_t)((a >> 3) * 0x9E3779B97F4A7C15ull >> 32); }
 
+/**
+ * @brief Rebuilds the table without its tombstones, at four times the live objects: a game that makes and finalizes
+ * buffers every frame fills slots with tombstones, and doubling at each rebuild would grow the table without end.
+ */
 static void grow_locked(void)
 {
     obj_tbl *o = objs.tbl;
-    uint32_t cap = o ? o->cap * 2 : MAP_MIN;
+    uint32_t cap = MAP_MIN;
+    while (cap < (objs.used + 1) * 4)
+        cap *= 2;
     obj_tbl *t = calloc(1, sizeof *t + cap * sizeof t->slots[0]);
     if (!t)
         return;
@@ -252,7 +255,9 @@ nvn_obj *nvn_obj_publish(nvn_obj *o)
         nvn_texset_note_replaced(addr);
     if (old) {
         __atomic_store_n(&t->slots[k], o, __ATOMIC_RELEASE);
-        note_gone_locked(old, 1);
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        note_gone_locked(old, 1, hos_current(), ts);
     } else {
         if (free_slot != UINT32_MAX)
             k = free_slot;
@@ -304,6 +309,14 @@ uint64_t nvn_obj_serial(uint64_t addr, uint32_t kind)
     return serial;
 }
 
+uint32_t nvn_obj_table_slots(void)
+{
+    pthread_mutex_lock(&objs.lock);
+    uint32_t n = objs.tbl ? objs.tbl->cap : 0;
+    pthread_mutex_unlock(&objs.lock);
+    return n;
+}
+
 uint64_t nvn_obj_pools_removed(void) { return __atomic_load_n(&objs.pools_removed, __ATOMIC_ACQUIRE); }
 
 static uint64_t lookup_retries;
@@ -349,6 +362,9 @@ void nvn_obj_free(nvn_obj *o)
     if (!o)
         return;
     bool unlinked = false;
+    const hos_thread *h = hos_current();
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
     pthread_mutex_lock(&objs.lock);
     obj_tbl *t = objs.tbl;
     for (uint32_t k = t ? hash(o->addr) & (t->cap - 1) : 0; t && t->slots[k]; k = (k + 1) & (t->cap - 1))
@@ -357,7 +373,7 @@ void nvn_obj_free(nvn_obj *o)
             if (touches_validity(o->kind))
                 nvn_valid_touch_by(3);
             objs.used--;
-            note_gone_locked(o, 0);
+            note_gone_locked(o, 0, h, ts);
             unlinked = true;
             break;
         }

@@ -2673,6 +2673,23 @@ TEST(nvn_a_replaced_object_is_never_missing_from_a_lookup)
     nvn_obj_free(nvn_obj_get(h.base, 0));
 }
 
+TEST(nvn_objects_made_and_finalized_every_frame_keep_the_table_small)
+{
+    uint64_t base = 0x7a0000000000ull;
+    uint32_t before = nvn_obj_table_slots();
+    for (uint32_t n = 0; n < 200000; n++) {
+        uint64_t addr = base + 0x40ull * n;
+        nvn_obj *o = nvn_obj_publish(nvn_obj_new(addr, NVN_BUFFER, sizeof(nvn_obj)));
+        CHECK(o != NULL);
+        CHECK(nvn_obj_get(addr, NVN_BUFFER) == o);
+        nvn_obj_free(o);
+        if (n % 1000 == 0)
+            CHECK(nvn_obj_get(addr, NVN_BUFFER) == NULL);
+    }
+    uint32_t after = nvn_obj_table_slots();
+    CHECK(after <= (before > 1024 ? before * 2 : 2048));
+}
+
 TEST(nvn_gpu_describe_names_the_live_and_the_freed_pool_that_held_an_address)
 {
     rl_ctx *c = t_boot(NULL);
