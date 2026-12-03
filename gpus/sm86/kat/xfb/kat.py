@@ -332,6 +332,11 @@ def main():
         export = args[3] if args[2:3] == ['--export'] else None
         d = os.path.abspath(export) if export else os.path.join(work, 'spv')
         os.makedirs(d, exist_ok=True)
+        if os.environ.get('KAT_XFB_MEMORY'):
+            for rec in recs:
+                if 'geom' not in rec['progs']:
+                    print('%s: memory path: only a geometry program takes it' % rec['name'])
+            recs = [rec for rec in recs if 'geom' in rec['progs']]
         entries = [translate_recorded(work, rec, d) for rec in recs]
         if not entries:
             sys.exit('no cases in %s' % args[1])

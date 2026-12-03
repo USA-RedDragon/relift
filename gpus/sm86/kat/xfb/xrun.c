@@ -3,11 +3,12 @@
 // vertex, with the rasterizer discarding; writes the buffer's bytes (capture.bin) and the byte count the counter
 // buffer holds (count.txt). Then draws the captured vertices (vec4 at byte 0 of each, as attribute 0) as points into a
 // 64x64 RGBA32F target with vkCmdDrawIndirectByteCountEXT, the host's DRAW_AUTO, and writes it (image.raw), for
-// kat.py. XRUN_DEV picks the device by a part of its name (default NVIDIA); XRUN_CACHE=<file> writes the pipeline
-// cache, from which kat.py carves the driver's code. XRUN_MEM=<record bytes>:<slots> runs a memory path translation
-// instead: no transform feedback, a zeroed scratch of that many records whose device address goes to the push
-// constants at byte 24 (and a written-page bitmap's at byte 16), written to scratch.bin; no draw follows. XRUN_TOPO
-// (points, lines, triangles, lines-adjacency, triangles-adjacency; default points) is the capture draw's primitive.
+// kat.py. XRUN_DEV picks the device by a part of its name (default NVIDIA); XRUN_CACHE=<file> writes the capture
+// pipeline's cache, from which kat.py carves the driver's code. XRUN_MEM=<record bytes>:<slots> runs a memory path
+// translation instead: no transform feedback, a zeroed scratch of that many records whose device address goes to the
+// push constants at byte 24 (and a written-page bitmap's at byte 16), written to scratch.bin; no draw follows.
+// XRUN_TOPO (points, lines, triangles, lines-adjacency, triangles-adjacency; default points) is the capture draw's
+// primitive.
 #include <vulkan/vulkan.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -72,7 +73,8 @@ static VkPipelineLayout layout(void) {
    0 of binding 0, drawn into the RGBA32F target. */
 static VkPrimitiveTopology topo = VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
 
-static VkPipeline pipeline(VkPipelineLayout l, VkShaderModule vs, VkShaderModule gs, VkShaderModule fs, uint32_t stride) {
+static VkPipeline pipeline(VkPipelineCache c, VkPipelineLayout l, VkShaderModule vs, VkShaderModule gs, VkShaderModule fs,
+                           uint32_t stride) {
     VkPipelineShaderStageCreateInfo st[3]; uint32_t ns = 0;
     st[ns++] = (VkPipelineShaderStageCreateInfo){ VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, 0, 0, VK_SHADER_STAGE_VERTEX_BIT, vs, "main", 0 };
     if (gs) st[ns++] = (VkPipelineShaderStageCreateInfo){ VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, 0, 0, VK_SHADER_STAGE_GEOMETRY_BIT, gs, "main", 0 };
@@ -93,7 +95,7 @@ static VkPipeline pipeline(VkPipelineLayout l, VkShaderModule vs, VkShaderModule
     VkFormat fmt = VK_FORMAT_R32G32B32A32_SFLOAT;
     VkPipelineRenderingCreateInfo ri = { VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, 0, 0, fs ? 1u : 0u, &fmt };
     VkGraphicsPipelineCreateInfo pi = { VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &ri, 0, ns, st, &vi, &ia, 0, &vps, &rs, &ms, 0, &cb, 0, l };
-    VkPipeline p; CK(vkCreateGraphicsPipelines(dev, pcache, 1, &pi, 0, &p)); return p;
+    VkPipeline p; CK(vkCreateGraphicsPipelines(dev, c, 1, &pi, 0, &p)); return p;
 }
 
 static VkCommandBuffer begin(void) {
@@ -170,8 +172,9 @@ int main(int argc, char **argv) {
     Buf cnt = mkbuf(4, VK_BUFFER_USAGE_TRANSFORM_FEEDBACK_COUNTER_BUFFER_BIT_EXT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
     Buf rb = mkbuf((size_t)W * H * 16, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
     VkPipelineLayout l = layout();
-    VkPipeline cap = pipeline(l, shader(argv[1]), strcmp(argv[2], "-") ? shader(argv[2]) : 0, 0, 0);
-    VkPipeline drw = pipeline(l, shader(argv[5]), 0, shader(argv[6]), stride);
+    VkPipeline cap = pipeline(pcache, l, shader(argv[1]), strcmp(argv[2], "-") ? shader(argv[2]) : 0, 0, 0);
+    /* The draw pipeline stays out of the cache: XRUN_CACHE holds the capture programs alone. */
+    VkPipeline drw = pipeline(VK_NULL_HANDLE, l, shader(argv[5]), 0, shader(argv[6]), stride);
 
     VkCommandBuffer cb = begin();
     VkImageMemoryBarrier to_att = { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, 0, 0, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
