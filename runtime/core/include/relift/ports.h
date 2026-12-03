@@ -80,6 +80,8 @@ RL_RUNTIME_API const char *rl_ports_control_id(const char *port, uint32_t index)
 RL_RUNTIME_API rl_control_ref rl_ports_find(const char *port, const char *control);
 /** @brief Replaces a control's bindings from text; false when it does not parse or the control is absent. */
 RL_RUNTIME_API bool rl_ports_bind(const char *port, const char *control, const char *text);
+/** @brief A number that grows each time any control's bindings may have changed (bind, defaults, declare, reset). */
+RL_RUNTIME_API uint32_t rl_ports_binding_serial(void);
 /** @brief Restores the default bindings of every control. */
 RL_RUNTIME_API void rl_ports_bind_defaults(void);
 /**

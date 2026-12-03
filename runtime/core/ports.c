@@ -314,8 +314,16 @@ static void link_twins(void)
     }
 }
 
+/** @brief Grows on every change of any control's bindings (rl_ports_binding_serial). */
+static uint32_t g_bind_serial;
+
+uint32_t rl_ports_binding_serial(void) { return __atomic_load_n(&g_bind_serial, __ATOMIC_ACQUIRE); }
+
+static void bindings_changed(void) { __atomic_add_fetch(&g_bind_serial, 1, __ATOMIC_RELEASE); }
+
 bool rl_ports_declare(const rl_port_decl *ports, uint32_t count)
 {
+    bindings_changed();
     pthread_mutex_lock(&g_lock);
     bool ok = validate(ports, count);
     for (uint32_t i = 0; ok && i < count; i++) {
@@ -359,6 +367,7 @@ bool rl_ports_declare(const rl_port_decl *ports, uint32_t count)
 
 void rl_ports_reset(void)
 {
+    bindings_changed();
     pthread_mutex_lock(&g_lock);
     for (uint32_t i = 0; i < g_nports; i++)
         free_port(&g_ports[i]);
@@ -432,6 +441,7 @@ bool rl_ports_bind(const char *port_id, const char *control_id, const char *text
             memcpy(p->c[c].b, b, sizeof b);
             p->c[c].nb = n;
             ok = true;
+            bindings_changed();
         }
     }
     pthread_mutex_unlock(&g_lock);
@@ -440,6 +450,7 @@ bool rl_ports_bind(const char *port_id, const char *control_id, const char *text
 
 void rl_ports_bind_defaults(void)
 {
+    bindings_changed();
     pthread_mutex_lock(&g_lock);
     for (uint32_t i = 0; i < g_nports; i++)
         for (uint32_t j = 0; j < g_ports[i].n; j++) {

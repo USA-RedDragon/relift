@@ -40,13 +40,22 @@ RL_RUNTIME_API int rl_prompts_install(const char *dir);
  * never change, so a file system built over the folder stays valid). Cheap
  * when nothing changed; a guest calls it once a frame. Returns true when
  * anything was written. A frame where neither the family nor a binding
- * changed writes nothing. The write is in place, never a new file renamed
- * over the old one: the guest's file system keeps each layer file open, so a
- * renamed file would never be seen. A game that reads the file while it is
- * written sees a mix of the two drawings for that read; the next change
- * writes it whole again.
+ * changed touches no file and costs two loads. The write is in place (the
+ * file keeps its size and identity) while no reader holds
+ * rl_prompts_read_lock, so a guest's file request that holds it sees the
+ * drawing before the change or after it, never a mix.
  */
 RL_RUNTIME_API bool rl_prompts_update(void);
+
+/**
+ * @brief Held around one read of the served files (a guest's whole file
+ * request), so the read sees the drawing before a change or after it, never
+ * a mix: rl_prompts_update rewrites a file in place only while no read holds
+ * it. Readers do not block each other.
+ */
+RL_RUNTIME_API void rl_prompts_read_lock(void);
+/** @brief Ends rl_prompts_read_lock. */
+RL_RUNTIME_API void rl_prompts_read_unlock(void);
 
 /**
  * @brief The content of the overlay file at path (its path in the game's

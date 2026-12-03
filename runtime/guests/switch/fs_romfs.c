@@ -14,6 +14,8 @@
 #include "romfs_image.h"
 #include "services.h"
 
+#include <relift/prompts.h>
+
 #include <dirent.h>
 #include <errno.h>
 #include <limits.h>
@@ -455,11 +457,14 @@ static rl_result storage_read(rl_ipc_req *r)
     buf = malloc(in.size < STORAGE_CHUNK ? (size_t)in.size : STORAGE_CHUNK);
     if (!buf)
         return KR_OUT_OF_RESOURCE;
+    /* The whole request sees the button prompts' files before a change or after it (relift/prompts.h). */
+    rl_prompts_read_lock();
     while (done < in.size) {
         uint64_t want = in.size - done < STORAGE_CHUNK ? in.size - done : STORAGE_CHUNK;
         rl_ipc_buf piece;
         int rc = rl_romfs_image_read(img, (uint64_t)in.offset + done, buf, want);
         if (rc) {
+            rl_prompts_read_unlock();
             free(buf);
             return rc == RL_ROMFS_RANGE ? FS_OUT_OF_RANGE : FS_UNEXPECTED;
         }
@@ -467,11 +472,13 @@ static rl_result storage_read(rl_ipc_req *r)
         piece.size = want;
         piece.attr = out.attr;
         if (!rl_ipc_buf_write(&piece, buf, want)) {
+            rl_prompts_read_unlock();
             free(buf);
             return KR_INVALID_MEM_STATE;
         }
         done += want;
     }
+    rl_prompts_read_unlock();
     free(buf);
     return KR_SUCCESS;
 }
