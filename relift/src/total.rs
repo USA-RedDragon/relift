@@ -289,6 +289,37 @@ mod tests {
         assert!(c.contains("{ RL_CODE_MAP_VERSION, 3u, 1u, UINT64_C(0x80000000), pages, patterns, &h, &c, \"main\" };"), "{c}");
     }
 
+    /// x86's `call 1f; 1: pop reg` reads the program counter: the address
+    /// it pushes is no entry, so one function holds the pop.
+    #[test]
+    fn an_x86_call_to_the_next_instruction_reads_the_pc_and_is_no_entry() {
+        let fe = relift_cpu_x86::X86;
+        let code = vec![
+            0xe8, 0, 0, 0, 0, 0x5e, 0x81, 0xc6, 0x10, 0, 0, 0, 0x89, 0xf0, 0xc3,
+        ];
+        let m = Module {
+            name: "x".into(),
+            base: BASE,
+            sections: vec![Section {
+                addr: BASE,
+                size: code.len() as u64,
+                kind: SectionKind::Code,
+            }],
+            image: code,
+            roots: vec![Root {
+                addr: BASE,
+                kind: RootKind::Entry,
+                name: None,
+            }],
+            pads: Vec::new(),
+        };
+        let hot = relift_analyze::outline_with(&fe, &m, &mut |_| {});
+        let entries: Vec<u64> = hot.functions.keys().map(|e| e - BASE).collect();
+        assert_eq!(entries, vec![0]);
+        let pcs: Vec<u64> = hot.functions[&BASE].pcs().map(|p| p - BASE).collect();
+        assert_eq!(pcs, vec![0, 5, 6, 12, 14]);
+    }
+
     /// A variable-length ISA: instructions are covered at their starts, and
     /// the bytes inside an instruction or after padding are not words that
     /// need an entry.
