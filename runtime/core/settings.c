@@ -996,8 +996,32 @@ static game_default g_gdefs[GAME_DEFAULTS_MAX];
 static size_t g_ngdefs;
 /** @brief Whether the guest presented a frame since the reset: RL_APPLY_FRAME values are held from then on. */
 static bool g_frames;
-static slot g_slots[RL_SETTINGS_MAX];
+/** @brief The settings' slots in chunks of SLOT_CHUNK that are never moved, so a pointer into a slot stays valid while more are declared. */
+enum { SLOT_CHUNK = 256 };
+static slot **g_chunks;
+static size_t g_nchunks;
 static size_t g_nslots;
+
+static slot *slot_at(size_t i) { return &g_chunks[i / SLOT_CHUNK][i % SLOT_CHUNK]; }
+
+/** @brief Makes room for count slots in all; false when memory is out. */
+static bool slots_reserve(size_t count)
+{
+    size_t need = (count + SLOT_CHUNK - 1) / SLOT_CHUNK;
+    if (need <= g_nchunks)
+        return true;
+    slot **grown = realloc(g_chunks, need * sizeof *grown);
+    if (!grown)
+        return false;
+    g_chunks = grown;
+    while (g_nchunks < need) {
+        slot *c = calloc(SLOT_CHUNK, sizeof *c);
+        if (!c)
+            return false;
+        g_chunks[g_nchunks++] = c;
+    }
+    return true;
+}
 static char *g_app;
 static char *g_file;
 /** @brief The game's id for its own settings file (rl_settings_set_game), or NULL. */
@@ -1089,8 +1113,8 @@ static bool def_ok(const rl_setting_def *d, const char **why)
 static slot *find(const char *key)
 {
     for (size_t i = 0; key && i < g_nslots; i++)
-        if (!strcmp(g_slots[i].def->key, key))
-            return &g_slots[i];
+        if (!strcmp(slot_at(i)->def->key, key))
+            return slot_at(i);
     return NULL;
 }
 
@@ -1119,17 +1143,17 @@ int rl_settings_declare(const rl_setting_def *defs, size_t n)
         }
         fresh++;
     }
-    if (g_nslots + fresh > RL_SETTINGS_MAX) {
-        rl_log(RL_LOG_ERROR, "settings", "more than %u settings", RL_SETTINGS_MAX);
+    if (!slots_reserve(g_nslots + fresh)) {
+        rl_log(RL_LOG_ERROR, "settings", "no memory for %zu more settings", fresh);
         goto fail;
     }
     for (size_t i = 0; i < n; i++) {
         slot *s = find(defs[i].key);
         if (s)
             continue;
-        g_slots[g_nslots++] = (slot){ .def = &defs[i] };
-        game_default_take(&g_slots[g_nslots - 1]);
-        place_take(&g_slots[g_nslots - 1]);
+        *slot_at(g_nslots++) = (slot){ .def = &defs[i] };
+        game_default_take(slot_at(g_nslots - 1));
+        place_take(slot_at(g_nslots - 1));
         added++;
     }
     pthread_mutex_unlock(&g_lock);
@@ -1279,7 +1303,7 @@ uint32_t rl_settings_frame(void)
     pthread_mutex_lock(&g_lock);
     g_frames = true;
     for (size_t i = 0; i < g_nslots; i++) {
-        slot *s = &g_slots[i];
+        slot *s = slot_at(i);
         if (!s->has_pending)
             continue;
         value *into = s->pending_all ? &s->allval : &s->val;
@@ -2402,13 +2426,13 @@ void rl_settings_reset(void)
 {
     pthread_mutex_lock(&g_lock);
     for (size_t i = 0; i < g_nslots; i++) {
-        value_free(&g_slots[i].val);
-        value_free(&g_slots[i].allval);
-        value_free(&g_slots[i].prof);
-        value_free(&g_slots[i].envval);
-        value_free(&g_slots[i].gdef);
-        value_free(&g_slots[i].pending);
-        free(g_slots[i].env_text);
+        value_free(&slot_at(i)->val);
+        value_free(&slot_at(i)->allval);
+        value_free(&slot_at(i)->prof);
+        value_free(&slot_at(i)->envval);
+        value_free(&slot_at(i)->gdef);
+        value_free(&slot_at(i)->pending);
+        free(slot_at(i)->env_text);
     }
     for (size_t i = 0; i < g_ngdefs; i++) {
         free(g_gdefs[i].key);
@@ -2427,7 +2451,11 @@ void rl_settings_reset(void)
     for (size_t i = 0; i < g_nmods; i++)
         free(g_mods[i]);
     g_nmods = 0;
-    memset(g_slots, 0, sizeof g_slots);
+    for (size_t c = 0; c < g_nchunks; c++)
+        free(g_chunks[c]);
+    free(g_chunks);
+    g_chunks = NULL;
+    g_nchunks = 0;
     g_nslots = 0;
     free(g_app);
     g_app = NULL;
@@ -2530,7 +2558,7 @@ size_t rl_settings_count(void)
 const rl_setting_def *rl_settings_def_at(size_t index)
 {
     pthread_mutex_lock(&g_lock);
-    const rl_setting_def *d = index < g_nslots ? g_slots[index].def : NULL;
+    const rl_setting_def *d = index < g_nslots ? slot_at(index)->def : NULL;
     pthread_mutex_unlock(&g_lock);
     return d;
 }
@@ -2680,7 +2708,7 @@ void rl_settings_dump(FILE *out)
 {
     pthread_mutex_lock(&g_lock);
     for (size_t i = 0; i < g_nslots; i++) {
-        slot *s = &g_slots[i];
+        slot *s = slot_at(i);
         value d;
         const value *v = effective(s, &d);
         const char *src = s->envval.set ? "env" : s->val.set ? "set" : s->gdef.set ? "game" : "default";
@@ -2777,14 +2805,14 @@ size_t rl_settings_schema_json(char *buf, size_t size)
     pthread_mutex_lock(&g_lock);
     puts_(&k, "[");
     for (size_t i = 0; i < g_nslots; i++) {
-        const rl_setting_def *d = g_slots[i].def;
+        const rl_setting_def *d = slot_at(i)->def;
         puts_(&k, i ? ",{\"key\":" : "{\"key\":");
         put_json_str(&k, d->key);
         put_fmt(&k, ",\"type\":\"%s\"", types[d->type]);
         put_field(&k, "label", d->label);
         put_field(&k, "description", d->description);
         put_fmt(&k, ",\"apply\":\"%s\"", d->apply == RL_APPLY_START ? "start" : "live");
-        const value *g = g_slots[i].gdef.set ? &g_slots[i].gdef : NULL;
+        const value *g = slot_at(i)->gdef.set ? &slot_at(i)->gdef : NULL;
         const int64_t def_int = g ? g->i : d->def_int;
         switch (d->type) {
         case RL_SETTING_BOOL:

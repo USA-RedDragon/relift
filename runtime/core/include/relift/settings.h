@@ -173,9 +173,6 @@ typedef enum rl_setting_status {
     RL_SETTING_INVALID = 2
 } rl_setting_status;
 
-/** @brief Most settings a run can declare. */
-#define RL_SETTINGS_MAX 512u
-
 /**
  * @brief Declares settings. A def already declared (the same pointer) is
  * skipped. Returns the number declared, or -1 and logs when a key repeats a
