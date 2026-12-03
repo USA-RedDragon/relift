@@ -38,6 +38,7 @@
 #include "nvn_capture.h"
 #include "nvn_module.h"
 #include "nvn_pipe.h"
+#include <relift/progconst.h>
 #include "gpumem.h"
 
 #include <math.h>
@@ -1712,10 +1713,20 @@ int nvn_draw_c1_bank(replay *r, const nvn_consts *k, VkDescriptorBufferInfo *bi)
  * buffer when the bytes lie in imported guest memory, so the draw reads them when it executes, after the GPU
  * writes that precede it in the batch, as the hardware reads a bound buffer; else a copy of the bytes (bank_of).
  */
-static int nvn_ubo_bind(replay *r, uint32_t s, uint32_t b, uint64_t addr, uint64_t size, VkDescriptorBufferInfo *bi)
+static int nvn_ubo_bind(replay *r, uint32_t s, uint32_t b, uint64_t addr, uint64_t size, const char *key,
+                        VkDescriptorBufferInfo *bi)
 {
     void *pool;
     uint64_t off;
+    if (key && addr && size && rl_prog_const_wants(key, b + 3)) {
+        static _Thread_local uint8_t patched[UBO_BYTES];
+        uint64_t n = size > UBO_BYTES ? UBO_BYTES : size;
+        if (!nvn_vk_sync_uniforms(r))
+            return nvn_vk_stop(r, "the host device failed a submit");
+        memcpy(patched, user_bank(r, s, b, addr, size), (size_t)n);
+        rl_prog_const_apply(key, b + 3, patched, (size_t)n);
+        return bank_of(r, patched, n, bi);
+    }
     if (addr && size && !(r->st->ubo_patched[s] & 1u << b) && nvn_guest_buffer(nvn_gpu_guest(addr), size, &pool, &off) &&
         off % 256 == 0) {
         *bi = (VkDescriptorBufferInfo){ (VkBuffer)pool, off, size > UBO_BYTES ? UBO_BYTES : size };
@@ -2172,7 +2183,7 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
                                    mods[s]->key, s, b + 3, d.mesh_ubos);
             uint64_t addr = r->st->ubo[s][b].addr, size = r->st->ubo[s][b].size;
             nvn_bank_kind = 3;
-            int rc = nvn_ubo_bind(r, s, b, addr, size, &bi[n]);
+            int rc = nvn_ubo_bind(r, s, b, addr, size, mods[s]->key, &bi[n]);
             if (rc != RL_OK)
                 return rc;
             wr[n] = (VkWriteDescriptorSet){ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
@@ -4360,7 +4371,7 @@ static int stage_dispatch(replay *r, void *arg)
         if (b >= NVN_UBO_SLOTS)
             return nvn_vk_stop(r, "compute program %s reads constant bank c[%u]", m->key, b + 3);
         uint64_t addr = st->ubo[NVN_STAGE_COMPUTE][b].addr, size = st->ubo[NVN_STAGE_COMPUTE][b].size;
-        if ((rc = nvn_ubo_bind(r, NVN_STAGE_COMPUTE, b, addr, size, &bi[nw])) != RL_OK)
+        if ((rc = nvn_ubo_bind(r, NVN_STAGE_COMPUTE, b, addr, size, m->key, &bi[nw])) != RL_OK)
             return rc;
         wr[nw] = (VkWriteDescriptorSet){ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
                                          .dstSet = sets[0],

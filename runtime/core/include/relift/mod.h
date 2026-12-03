@@ -39,6 +39,7 @@
 #include <relift/override.h>
 #include <relift/pad.h>
 #include <relift/post.h>
+#include <relift/progconst.h>
 #include <relift/romfs.h>
 #include <relift/scene_upscale.h>
 #include <relift/settings.h>
@@ -241,6 +242,21 @@ static inline uint64_t rl_mod_alloc_(rl_hook_result *r, uint64_t sp, uint64_t n)
 #define rl_pad(player) rl_pad_read((uint32_t)(player))
 
 #include <relift/mods.h>
+
+/**
+ * @brief A patch of a constant a GPU program reads (relift/progconst.h): `RL_PROGRAM_CONST(reach, "stage:383a566958350efe", 3, 75)
+ * { return value > 0 ? value * 2.0f : value; }` makes word 75 of the program's constant bank c[3] read as the body
+ * returns for the program's draws and dispatches while the mod is on. The body is a function of `value`, the float
+ * the game wrote; it runs on a render thread for each draw that binds the bank, so it must be quick, not block and share
+ * state with the mod's hooks through atomics. name only has to differ from the mod's other patches.
+ */
+#define RL_PROGRAM_CONST(name, program, bank, word)                                                                    \
+    static float name(float value);                                                                                    \
+    __attribute__((constructor)) static void RL_MOD_CAT(rl_pcr_, name)(void)                                           \
+    {                                                                                                                  \
+        rl_prog_const_add(program, bank, word, name, RL_MOD_ID);                                                       \
+    }                                                                                                                  \
+    static float name(float value)
 
 /**
  * @brief A stand-in of this mod for a damaged file of the game's RomFS (relift/romfs.h):
