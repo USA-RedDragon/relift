@@ -151,6 +151,18 @@ TEST(padart_devices_map_to_models_with_fallbacks)
     CHECK_EQ(rl_pad_model_detect(&s15), RL_PAD_STEAM2015);
     CHECK_EQ(rl_pad_model_detect(&s15d), RL_PAD_STEAM2015);
     CHECK_EQ(rl_pad_model_detect(&s26), RL_PAD_STEAM2026);
+    static const uint16_t first_ids[] = { 0x1102, 0x1142, 0x1106 }, triton_ids[] = { 0x1302, 0x1303, 0x1304, 0x1305 };
+    for (unsigned i = 0; i < 3; i++) {
+        rl_pad_ident a = { RL_PAD_KIND_UNKNOWN, 0x28de, first_ids[i], NULL };
+        CHECK_EQ(rl_pad_model_detect(&a), RL_PAD_STEAM2015);
+    }
+    for (unsigned i = 0; i < 4; i++) {
+        rl_pad_ident a = { RL_PAD_KIND_UNKNOWN, 0x28de, triton_ids[i], NULL }, b = { RL_PAD_KIND_STEAM, 0x28de, triton_ids[i], NULL };
+        CHECK_EQ(rl_pad_model_detect(&a), RL_PAD_STEAM2026);
+        CHECK_EQ(rl_pad_model_detect(&b), RL_PAD_STEAM2026);
+    }
+    rl_pad_ident other_vendor = { RL_PAD_KIND_STANDARD, 0x1234, 0x1102, NULL };
+    CHECK_EQ(rl_pad_model_detect(&other_vendor), RL_PAD_XBOXONE);
     CHECK_EQ(rl_pad_model_detect(&s26n), RL_PAD_STEAM2026);
     CHECK_EQ(rl_pad_model_detect(&deck), RL_PAD_STEAMDECK);
     CHECK_EQ(rl_pad_model_detect(&decn), RL_PAD_STEAMDECK);
