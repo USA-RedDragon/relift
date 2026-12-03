@@ -4,7 +4,8 @@ use relift::game_settings::{
     gb_settings, input_settings, nds_settings, runtime_settings, touch_pad_settings,
 };
 
-const HARNESS: &str = r#"#include <stdio.h>
+const HARNESS: &str = r#"#include <stdint.h>
+#include <stdio.h>
 #include "core.h"
 #include <relift/settings.h>
 void DECLARE(void);
@@ -12,6 +13,25 @@ const rl_guest_desc *rl_core_guest(void) { return NULL; }
 /* The harness links neither the warm-up screen nor the Switch render size list. */
 _Bool rl_warmup_blocking(void) { return 0; }
 size_t rl_switch_render_sizes(rl_render_size *out, size_t max) { (void)out; (void)max; return 0; }
+/* Nor the frame counter, the mods, the menu, the PNG writer, text entry or the input recorder, which the input
+   script and the ports call at run time. */
+uint64_t rl_frame_count(void) { return 0; }
+_Bool rl_mod_on(uint32_t index) { (void)index; return 0; }
+uint32_t rl_mods_frame(void) { return 0; }
+void rl_menu_view(uint32_t w, uint32_t h, float scale) { (void)w; (void)h; (void)scale; }
+void rl_menu_open(int what, _Bool launcher) { (void)what; (void)launcher; }
+void rl_menu_close(void) {}
+void rl_menu_nav(int nav) { (void)nav; }
+const uint8_t *rl_menu_pixels(uint32_t *w, uint32_t *h, int32_t dirty[4]) { *w = *h = 0; (void)dirty; return 0; }
+_Bool rl_menu_window_shot(const char *path, uint32_t ms) { (void)path; (void)ms; return 0; }
+_Bool rl_menu_window_shot_wanted(void) { return 0; }
+_Bool rl_png_write_rgba(const char *p, uint32_t w, uint32_t h, const uint8_t *px, size_t s, _Bool pm)
+{
+    (void)p; (void)w; (void)h; (void)px; (void)s; (void)pm;
+    return 0;
+}
+_Bool rl_text_entry_active(void) { return 0; }
+void rl_input_record_frame(uint64_t frame) { (void)frame; }
 int main(void)
 {
     static char b[1 << 20];
