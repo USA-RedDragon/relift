@@ -1960,7 +1960,7 @@ pub(crate) fn mirror_runtime(src: &Path, dst: &Path, layers: &[&str]) -> Result<
             &src.join(layer),
             &dst.join(layer),
             &|rel| match rel.extension() {
-                Some(e) => e == "c" || e == "h" || e == "S" || e == "asm",
+                Some(e) => e == "c" || e == "cpp" || e == "h" || e == "S" || e == "asm",
                 None => !rel
                     .file_name()
                     .is_some_and(|n| n == "tests" || n == "devtests"),
