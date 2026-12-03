@@ -437,6 +437,14 @@ static bool dims_shadow_on(void)
 
 void nvn_texset_layout_only(void) { g_layout_only = true; }
 
+/**
+ * @brief The most sampled image descriptors, and the most storage image descriptors, the texture set holds. The
+ * NVIDIA driver's own limit (1048572) is what the set was sized for; a driver that reports far more (Mesa's Intel
+ * driver, 33554432 a stage) gives a pool its device memory cannot hold (the Arc A380 fails the pool with
+ * VK_ERROR_OUT_OF_DEVICE_MEMORY), and a console texture pool has far fewer ids than either.
+ */
+#define TEXSET_DESCRIPTORS 1048572u
+
 static bool make(void)
 {
     if (t.tried)
@@ -448,12 +456,16 @@ static bool make(void)
     uint32_t budget = p12.maxDescriptorSetUpdateAfterBindSampledImages;
     if (p12.maxPerStageDescriptorUpdateAfterBindSampledImages < budget)
         budget = p12.maxPerStageDescriptorUpdateAfterBindSampledImages;
+    if (budget > TEXSET_DESCRIPTORS)
+        budget = TEXSET_DESCRIPTORS;
     t.ntex = budget / (KINDS * DIMS);
     if (t.ntex > 1u << 20)
         t.ntex = 1u << 20;
     uint32_t images = p12.maxDescriptorSetUpdateAfterBindStorageImages;
     if (p12.maxPerStageDescriptorUpdateAfterBindStorageImages < images)
         images = p12.maxPerStageDescriptorUpdateAfterBindStorageImages;
+    if (images > TEXSET_DESCRIPTORS)
+        images = TEXSET_DESCRIPTORS;
     if (!nvn_shader_image_arrays(&t.img_used))
         t.img_used = (1ull << (IMAGE_KINDS * IMAGE_DIMS)) - 1;
     uint32_t arrays = (uint32_t)__builtin_popcountll(t.img_used);
@@ -510,14 +522,20 @@ static bool make(void)
                                        .maxSets = 1,
                                        .poolSizeCount = 4,
                                        .pPoolSizes = ps };
-    if (VK(vkCreateDescriptorPool)(g.dev, &pci, NULL, &t.pool) != VK_SUCCESS)
+    VkResult pool_rc = VK(vkCreateDescriptorPool)(g.dev, &pci, NULL, &t.pool);
+    if (pool_rc != VK_SUCCESS) {
+        rl_log(RL_LOG_WARN, "nvn", "texture set: the descriptor pool failed (%d)", (int)pool_rc);
         return false;
+    }
     VkDescriptorSetAllocateInfo ai = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
                                        .descriptorPool = t.pool,
                                        .descriptorSetCount = 1,
                                        .pSetLayouts = &t.layout };
-    if (VK(vkAllocateDescriptorSets)(g.dev, &ai, &t.set) != VK_SUCCESS)
+    VkResult set_rc = VK(vkAllocateDescriptorSets)(g.dev, &ai, &t.set);
+    if (set_rc != VK_SUCCESS) {
+        rl_log(RL_LOG_WARN, "nvn", "texture set: the descriptor set failed (%d)", (int)set_rc);
         return false;
+    }
     if (!nvn_vk_staging_new(&t.dims, 4ull * t.ntex))
         return false;
     memset(t.dims.map, 0, 4ull * t.ntex);
@@ -562,6 +580,8 @@ static bool make(void)
     t.sampler_bytes = calloc(SAMPLERS, sizeof *t.sampler_bytes);
     t.sampler_info = calloc(SAMPLERS, sizeof *t.sampler_info);
     bool filled = fill_samplers();
+    if (!filled)
+        rl_log(RL_LOG_WARN, "nvn", "texture set: the descriptors could not be filled");
     t.ok = filled && t.tex_img && t.tex_guest && t.tex_epoch && t.bound && t.tex_kind && t.tex_view && t.tex_views && t.img_views && t.tex_level && t.tex_target && t.tex_layer && t.tex_layers && t.img_done && t.img_surface && t.is_synced && slots_ok && t.samplers && t.sampler_bytes;
     return t.ok;
 }
