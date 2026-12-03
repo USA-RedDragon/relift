@@ -218,13 +218,23 @@ impl State {
         self.regs[regs::T.index()].k().map(|t| t & 1 == 1)
     }
 
-    /// Joins `o` into `self`; whether anything changed.
-    pub(crate) fn merge(&mut self, o: &State) -> bool {
+    /// Joins `o` into `self`; whether anything changed. With `widen`, a
+    /// unbounded index that still changes joins to unknown: a pointer
+    /// stepping through memory would otherwise move its base for ever.
+    pub(crate) fn merge(&mut self, o: &State, widen: bool) -> bool {
         let mut changed = false;
         for (a, b) in self.regs.iter_mut().zip(&o.regs) {
             let j = a.join(*b);
             if j != *a {
-                *a = j;
+                *a = if widen
+                    && matches!(
+                        j,
+                        Abs::Idx { n: UNBOUNDED, .. } | Abs::Tab { n: UNBOUNDED, .. }
+                    ) {
+                    Abs::Top
+                } else {
+                    j
+                };
                 changed = true;
             }
         }
@@ -313,4 +323,30 @@ pub(crate) fn add(a: Abs, off: u32) -> Abs {
 
 fn gcd(a: u32, b: u32) -> u32 {
     if b == 0 { a } else { gcd(b, a % b) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state(r0: Abs) -> State {
+        let mut s = State::entry(false);
+        s.regs[0] = r0;
+        s
+    }
+
+    #[test]
+    fn a_register_that_still_changes_joins_to_unknown_when_widening() {
+        let idx = |base| Abs::Idx {
+            base,
+            stride: 4,
+            n: UNBOUNDED,
+        };
+        let mut a = state(idx(0x0200_0044));
+        assert!(a.merge(&state(idx(0x0200_0040)), true));
+        assert_eq!(a.regs[0], Abs::Top);
+        let mut b = state(idx(0x0200_0044));
+        assert!(b.merge(&state(idx(0x0200_0040)), false));
+        assert_eq!(b.regs[0], idx(0x0200_0040));
+    }
 }

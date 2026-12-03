@@ -309,6 +309,7 @@ struct Run<'a> {
     states: HashMap<(Loc, Flags), State>,
     merged: HashMap<Loc, State>,
     work: Vec<(Loc, Flags)>,
+    changes: HashMap<(Loc, Flags), u32>,
     no_tables: &'a BTreeSet<Loc>,
 }
 
@@ -353,6 +354,10 @@ fn refine(st: &State, c: u32, holds: bool) -> Option<State> {
 }
 
 /// The most entries a table without a bound check is read for.
+/// Changes of the state at one instruction in a run before a register that
+/// still changes joins to unknown.
+const WIDEN_AFTER: u32 = 32768;
+
 const MAX_TABLE: u32 = 4096;
 
 /// The most instructions that leave the flags between the compare that
@@ -448,6 +453,7 @@ pub(crate) fn run(
         states: HashMap::new(),
         merged: HashMap::new(),
         work: Vec::new(),
+        changes: HashMap::new(),
         no_tables,
     };
     r.add(entry, entry_state);
@@ -507,7 +513,7 @@ impl Run<'_> {
     fn add(&mut self, to: Loc, st: State) {
         match self.merged.get_mut(&to) {
             Some(m) => {
-                m.merge(&st);
+                m.merge(&st, false);
             }
             None => {
                 self.merged.insert(to, st.clone());
@@ -516,7 +522,9 @@ impl Run<'_> {
         let key = (to, flags(&st));
         match self.states.get_mut(&key) {
             Some(old) => {
-                if old.merge(&st) {
+                let n = self.changes.entry(key).or_default();
+                if old.merge(&st, *n >= WIDEN_AFTER) {
+                    *n += 1;
                     self.work.push(key);
                 }
             }
