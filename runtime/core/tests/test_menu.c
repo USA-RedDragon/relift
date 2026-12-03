@@ -404,6 +404,15 @@ TEST(menu_draws_at_every_size_in_both_themes)
     cleanup();
 }
 
+/** @brief With RELIFT_MENU_SHOTS, writes the drawing now as every-<w>x<h>-<seq>.png (a presenter change compares them). */
+static void shot_every(uint32_t w, uint32_t h)
+{
+    static unsigned seq;
+    char name[96];
+    snprintf(name, sizeof name, "every-%ux%u-%03u", w, h, seq++);
+    shot(name);
+}
+
 /** @brief Draws every page, every choice page and the pause sheet; returns the text the font could not draw. */
 static uint32_t draw_everything(uint32_t w, uint32_t h, float scale, char *bad, size_t bad_size)
 {
@@ -413,6 +422,7 @@ static uint32_t draw_everything(uint32_t w, uint32_t h, float scale, char *bad, 
     rl_menu_view(w, h, scale);
     rl_menu_open(RL_MENU_PAUSE, false);
     rl_menu_pixels(&pw, &ph, d);
+    shot_every(w, h);
     rl_menu_open(RL_MENU_SETTINGS, false);
     char first[192];
     look();
@@ -421,6 +431,7 @@ static uint32_t draw_everything(uint32_t w, uint32_t h, float scale, char *bad, 
         rl_menu_view(w + 1, h, scale);
         rl_menu_view(w, h, scale);
         rl_menu_pixels(&pw, &ph, d);
+        shot_every(w, h);
         /* open each row's choices (or page) and come back */
         look();
         uint32_t n = g_n;
@@ -433,10 +444,12 @@ static uint32_t draw_everything(uint32_t w, uint32_t h, float scale, char *bad, 
                 strcmp(g_rows[f], "Fullscreen") && strcmp(g_rows[f], "Copy details for a bug report")) {
                 rl_menu_nav(RL_MENU_ACCEPT);
                 rl_menu_pixels(&pw, &ph, d);
+                shot_every(w, h);
                 look();
                 if (strcmp(g_title, t)) {
                     rl_menu_nav(RL_MENU_BACK);
                     rl_menu_pixels(&pw, &ph, d);
+                    shot_every(w, h);
                 }
                 look();
             }
