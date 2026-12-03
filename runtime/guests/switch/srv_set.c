@@ -10,6 +10,8 @@
  */
 #include "services.h"
 
+#include <relift/settings.h>
+
 #include <stdio.h>
 #include <string.h>
 
@@ -28,11 +30,11 @@ static const uint8_t k_firmware[3] = { 19, 0, 0 };
 #define PROGRAM_ID_QLAUNCH 0x0100000000001000ull
 #define PROGRAM_ID_OVERLAY 0x010000000000100Cull
 
-static const char *const k_language_codes[] = {
+const char *const rl_switch_language_codes[RL_SWITCH_LANGUAGES] = {
     "ja", "en-US", "fr", "de", "it", "es", "zh-CN", "ko", "nl", "pt", "ru", "zh-TW", "en-GB", "fr-CA", "es-419",
     "zh-Hans", "zh-Hant", "pt-BR",
 };
-#define N_LANGUAGES ((uint32_t)(sizeof k_language_codes / sizeof k_language_codes[0]))
+#define N_LANGUAGES ((uint32_t)RL_SWITCH_LANGUAGES)
 #define LEGACY_LANGUAGE_MAX 0xFu
 #define DEFAULT_LANGUAGE 1u
 
@@ -145,10 +147,16 @@ static struct {
 static uint64_t language_code(uint32_t index)
 {
     uint64_t code = 0;
-    const char *s = k_language_codes[index];
+    const char *s = rl_switch_language_codes[index];
     for (uint32_t i = 0; s[i]; i++)
         code |= (uint64_t)(uint8_t)s[i] << (8 * i);
     return code;
+}
+
+uint64_t rl_switch_language(void)
+{
+    uint32_t i = rl_settings_def("system.language") ? rl_setting_enum("system.language") : DEFAULT_LANGUAGE;
+    return language_code(i < N_LANGUAGES ? i : DEFAULT_LANGUAGE);
 }
 
 static uint8_t *slot_by_get(uint32_t get)
@@ -173,7 +181,7 @@ static void set_reset(void)
         if (ev[i])
             hos_kobj_unref(&ev[i]->obj);
     memset(&g_set, 0, sizeof g_set);
-    g_set.language = language_code(DEFAULT_LANGUAGE);
+    g_set.language = rl_switch_language();
     g_set.region = SET_REGION_USA;
     for (uint32_t i = 0; i < AUDIO_TARGETS; i++)
         g_set.audio_mode[i] = AUDIO_MODE_DEFAULT;

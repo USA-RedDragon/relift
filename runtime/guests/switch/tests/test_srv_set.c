@@ -4,7 +4,10 @@
  * setInitialize, setsysInitialize and setsysGetFirmwareVersion use them,
  * with the structure layouts of libnx set.h checked byte by byte.
  */
+#include "services.h"
 #include "tc.h"
+
+#include <relift/settings.h>
 
 #define SET_RC(desc) (105u | ((desc) << 9))
 #define LANG_EN_US 0x53552D6E65ull
@@ -98,6 +101,20 @@ TEST(set_and_sys_appear_through_sm)
     tc_obj cal = tc_open_service(e.c, e.heap, "set:cal");
     CHECK(cal.handle);
     CHECK_EQ(tc_cmd(e.c, cal, 0), SF_RESULT_UNKNOWN_COMMAND);
+}
+
+TEST(set_language_follows_the_game_language_setting)
+{
+    rl_settings_reset();
+    rl_switch_declare_settings();
+    CHECK_EQ(rl_settings_set("system.language", "fr"), RL_SETTING_OK);
+    env e = boot();
+    tc_obj s = tc_open_service(e.c, e.heap, "set");
+    CHECK(s.handle);
+    tc_res r = call(&e, s, 0, NULL, 0);
+    CHECK_EQ(rc_of(r), 0);
+    CHECK_EQ(tc_u64(&r, 0), 0x7266ull);
+    rl_settings_reset();
 }
 
 TEST(set_language_codes)

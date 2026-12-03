@@ -49,6 +49,12 @@ void rl_srv_install_nv(void);
 void rl_srv_install_fs(void);
 /** @brief Declares the settings of the Switch layer (and the core's); idempotent. */
 void rl_switch_declare_settings(void);
+
+/** @brief The console languages, in the order of set's language codes: the choices of system.language. */
+#define RL_SWITCH_LANGUAGES 18
+extern const char *const rl_switch_language_codes[RL_SWITCH_LANGUAGES];
+/** @brief The language code of system.language (American English while it is not declared). */
+uint64_t rl_switch_language(void);
 /** @brief Declares the Switch ports and their bind.* settings; idempotent. Call before reading arguments so --relift-set and settings files can rebind keys. */
 void rl_switch_declare_ports(void);
 /** @brief Declares the on-screen controller port once it is wanted; call again after reading arguments, which can ask for it. */

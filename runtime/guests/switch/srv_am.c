@@ -7,6 +7,7 @@
  * Command ids and behavior follow Ryujinx (MIT, Copyright (c) Ryujinx Team
  * and Contributors) and libnx (ISC, Copyright (c) libnx Authors).
  */
+#include "services.h"
 #include "srv_am_priv.h"
 
 #include <relift/settings.h>
@@ -454,7 +455,7 @@ void rl_srv_install_am(void)
     am_docked = rl_setting_enum("system.console_mode") == 1;
     rl_settings_watch(console_mode_changed, NULL);
     rl_log(RL_LOG_INFO, "am", "console mode at start: %s", am_docked ? "docked" : "handheld");
-    am_language = RL_AM_LANGUAGE_CODE_EN_US;
+    am_language = rl_switch_language();
     am_user_high = 1;
     am_user_low = 0;
     am_npids = 0;
