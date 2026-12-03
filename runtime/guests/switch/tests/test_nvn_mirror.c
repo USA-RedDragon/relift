@@ -214,8 +214,22 @@ static bool have_device(void)
 /** @brief run_copy_then ends its batch with nvn_vk_submit, not nvn_vk_flush (a set's end on the replay thread). */
 static bool g_copy_submit;
 
-static bool run_copy_then(replay *r, uint64_t src, uint64_t dst, uint32_t n, void (*before_flush)(void))
+/**
+ * @brief The copy program's pipeline and layout, made once for the device: a batch that runs it may still be in
+ * flight when run_copy_then returns (a submit that does not wait, a landing handed off), and a pipeline must outlive
+ * every batch that uses it (lavapipe reads it as it runs the batch).
+ */
+static struct {
+    VkDevice dev;
+    VkPipelineLayout pl;
+    VkPipeline pipe;
+} copy_prog;
+
+/** @brief Makes copy_prog for the current device the first time; false when the device refuses. */
+static bool copy_prog_ready(void)
 {
+    if (copy_prog.pipe && copy_prog.dev == g.dev)
+        return true;
     VkShaderModuleCreateInfo smi = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
                                      .codeSize = sizeof copy_spv,
                                      .pCode = copy_spv };
@@ -237,12 +251,26 @@ static bool run_copy_then(replay *r, uint64_t src, uint64_t dst, uint32_t n, voi
                                             .layout = pl };
         ok = VK(vkCreateComputePipelines)(g.dev, NULL, 1, &cpi, NULL, &pipe) == VK_SUCCESS;
     }
-    if (ok)
-        ok = nvn_mirror_sync(r, false) && nvn_vk_begin(r);
+    if (sm)
+        VK(vkDestroyShaderModule)(g.dev, sm, NULL);
+    if (!ok) {
+        if (pl)
+            VK(vkDestroyPipelineLayout)(g.dev, pl, NULL);
+        return false;
+    }
+    copy_prog.dev = g.dev;
+    copy_prog.pl = pl;
+    copy_prog.pipe = pipe;
+    return true;
+}
+
+static bool run_copy_then(replay *r, uint64_t src, uint64_t dst, uint32_t n, void (*before_flush)(void))
+{
+    bool ok = copy_prog_ready() && nvn_mirror_sync(r, false) && nvn_vk_begin(r);
     if (ok) {
         copy_push p = { src, dst, n };
-        VK(vkCmdBindPipeline)(g.cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
-        VK(vkCmdPushConstants)(g.cb, pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof p, &p);
+        VK(vkCmdBindPipeline)(g.cb, VK_PIPELINE_BIND_POINT_COMPUTE, copy_prog.pipe);
+        VK(vkCmdPushConstants)(g.cb, copy_prog.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof p, &p);
         VK(vkCmdDispatch)(g.cb, (n + 63) / 64, 1, 1);
         nvn_vk_barrier(g.cb);
         nvn_mirror_written(dst, 4ull * n);
@@ -250,12 +278,6 @@ static bool run_copy_then(replay *r, uint64_t src, uint64_t dst, uint32_t n, voi
             before_flush();
         ok = g_copy_submit ? nvn_vk_submit(r) : nvn_vk_flush(r);
     }
-    if (pipe)
-        VK(vkDestroyPipeline)(g.dev, pipe, NULL);
-    if (pl)
-        VK(vkDestroyPipelineLayout)(g.dev, pl, NULL);
-    if (sm)
-        VK(vkDestroyShaderModule)(g.dev, sm, NULL);
     return ok;
 }
 
