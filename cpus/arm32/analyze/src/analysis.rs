@@ -185,6 +185,7 @@ struct Driver<'a> {
     image: Image<'a>,
     roots: BTreeMap<Loc, Origin>,
     origins: HashMap<Loc, Origin>,
+    arm_copies: HashMap<u16, bool>,
     entries: HashSet<Loc>,
     runs: HashMap<Loc, FnRun>,
     run_count: HashMap<Loc, usize>,
@@ -242,6 +243,7 @@ impl<'a> Driver<'a> {
             image,
             roots: BTreeMap::new(),
             origins: HashMap::new(),
+            arm_copies: HashMap::new(),
             entries: HashSet::new(),
             runs: HashMap::new(),
             run_count: HashMap::new(),
@@ -498,6 +500,10 @@ impl<'a> Driver<'a> {
                 self.rejected.insert(l);
                 continue;
             }
+            if c.scanned && c.thumb && l.copy.is_some_and(|k| self.arm_copy(k)) {
+                self.rejected.insert(l);
+                continue;
+            }
             if c.far && !func::opens_frame(&self.image, l) {
                 continue;
             }
@@ -675,6 +681,31 @@ impl<'a> Driver<'a> {
             None,
         );
         out.may_run && !out.may_skip
+    }
+
+    /// Whether most words of copy `c` lift as ARM instructions that run
+    /// whatever the flags are: ARM code, where a halfword a ROM word names
+    /// is not the start of Thumb code. In Thumb code few words are.
+    fn arm_copy(&mut self, c: u16) -> bool {
+        if let Some(&v) = self.arm_copies.get(&c) {
+            return v;
+        }
+        let Some(copy) = self.image.copies.get(usize::from(c)) else {
+            return false;
+        };
+        let (dst, words) = (copy.dst, copy.len() / 4);
+        let arm = (0..words)
+            .filter(|i| {
+                self.always_runs(Loc {
+                    addr: dst + 4 * i,
+                    thumb: false,
+                    copy: Some(c),
+                })
+            })
+            .count();
+        let v = words >= 4 && 4 * arm >= 3 * words as usize;
+        self.arm_copies.insert(c, v);
+        v
     }
 
     /// Whether a Thumb run covers ARM code: half or more of its halfwords
