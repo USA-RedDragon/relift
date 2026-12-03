@@ -1246,8 +1246,25 @@ impl<'a> Driver<'a> {
         let mut irq: BTreeSet<Loc> = BTreeSet::new();
         let mut unresolved = BTreeSet::new();
         let mut swis = BTreeSet::new();
+        let arm_words: HashSet<(u16, u32)> = seen
+            .iter()
+            .filter_map(|l| self.runs.get(l))
+            .flat_map(|r| r.body.keys())
+            .filter(|b| !b.thumb)
+            .filter_map(|b| Some((b.copy?, b.addr & !3)))
+            .collect();
         for l in &seen {
             let Some(r) = self.runs.get(l) else { continue };
+            if self.roots.get(l) == Some(&Origin::AddressTaken)
+                && l.thumb
+                && l.copy.is_some()
+                && r.body.keys().all(|b| {
+                    b.copy
+                        .is_some_and(|c| arm_words.contains(&(c, b.addr & !3)))
+                })
+            {
+                continue;
+            }
             let mut edges = r.edges.clone();
             edges.sort_unstable();
             edges.dedup();
