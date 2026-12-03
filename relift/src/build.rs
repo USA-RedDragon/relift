@@ -1690,7 +1690,7 @@ fn lift_and_emit(
             + &crate::game_settings::defaults_c(&defaults)
             + &crate::game_settings::places_c(&crate::game_settings::read_places(
                 Path::new("relift.toml"),
-                &crate::game_settings::runtime_settings(),
+                &doc.settings.runtime,
             )?))
             .as_bytes(),
     )?;
