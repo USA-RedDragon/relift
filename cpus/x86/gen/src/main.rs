@@ -10,6 +10,7 @@
 //! relift-cpu-x86-gen gen64 SAIL_LIB MODEL_DIR
 //! relift-cpu-x86-gen gen-all SAIL_LIB MODEL_DIR OUT_DIR MISSING_TXT
 //! relift-cpu-x86-gen kat|kat-fp SAIL_LIB MODEL_DIR RUNNER OUT_DIR
+//! relift-cpu-x86-gen split FILE...
 //! ```
 //!
 //! A command with the suffix `64` (`gen64`, `try64`, `missing64`,
@@ -299,6 +300,152 @@ fn flatten(code: &str) -> String {
     out
 }
 
+/// `text`, a formatted file of templates, with each template longer than
+/// [`SPLIT_LINES`] cut by [`split`]. A template starts at its doc comment
+/// before a line `pub(super) fn ` and ends at the line `}`.
+fn split_file(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + text.len() / 64);
+    let mut cur = String::new();
+    let mut inside = false;
+    for line in text.lines() {
+        if !inside && line.starts_with("pub(super) fn ") {
+            inside = true;
+        }
+        if inside {
+            cur.push_str(line);
+            cur.push('\n');
+            if line == "}" {
+                out.push_str(&split(&cur));
+                cur.clear();
+                inside = false;
+            }
+        } else {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out.push_str(&cur);
+    out
+}
+
+/// Most lines of one generated function before [`split`] cuts it.
+const SPLIT_LINES: usize = 1200;
+
+/// `code`, one flattened template, cut into functions of at most about
+/// [`SPLIT_LINES`] lines when it is longer: each run of the top-level
+/// `match word & MASK` arms becomes `NAME_K` with the same prelude, and
+/// `NAME` matches the same mask and calls the part that holds the arm.
+/// rustc's memory and time grow faster than a function's length, and the
+/// largest templates (the `F7` group in 64-bit mode, 56,000 lines) made one
+/// crate need over 13 GB to compile. An arm is never cut.
+fn split(code: &str) -> String {
+    let lines: Vec<&str> = code.lines().collect();
+    if lines.len() <= SPLIT_LINES {
+        return code.to_string();
+    }
+    let Some(sig) = lines.iter().position(|l| l.starts_with("pub(super) fn ")) else {
+        return code.to_string();
+    };
+    let Some(m) = lines
+        .iter()
+        .position(|l| l.starts_with("    match word & "))
+    else {
+        return code.to_string();
+    };
+    let Some(name) = lines[sig]
+        .strip_prefix("pub(super) fn ")
+        .and_then(|r| r.split_once('('))
+        .map(|(n, _)| n.to_string())
+    else {
+        return code.to_string();
+    };
+    // The arms: (pattern, first line, one past the last line).
+    let mut arms: Vec<(String, usize, usize)> = Vec::new();
+    let mut default: Option<String> = None;
+    let mut i = m + 1;
+    while i < lines.len() {
+        let l = lines[i];
+        if l == "    }" {
+            break;
+        }
+        if let Some(p) = l
+            .strip_prefix("        ")
+            .and_then(|r| r.strip_suffix(" => {"))
+            .filter(|p| !p.starts_with(' '))
+        {
+            let start = i;
+            while i < lines.len() && lines[i] != "        }" {
+                i += 1;
+            }
+            arms.push((p.to_string(), start, i + 1));
+            i += 1;
+            continue;
+        }
+        if let Some(d) = l.strip_prefix("        _ => ") {
+            default = Some(d.to_string());
+            i += 1;
+            continue;
+        }
+        // A shape this does not know: leave the template whole.
+        return code.to_string();
+    }
+    let end = i;
+    if arms.len() < 2
+        || default.as_deref() != Some("unreachable!(),")
+        || lines[end + 1..]
+            .iter()
+            .any(|l| !l.trim().is_empty() && *l != "}")
+    {
+        return code.to_string();
+    }
+    let prelude = &lines[sig + 1..m];
+    let mut parts: Vec<Vec<usize>> = vec![Vec::new()];
+    let mut size = 0;
+    for (k, (_, a, b)) in arms.iter().enumerate() {
+        if size > 0 && size + (b - a) > SPLIT_LINES {
+            parts.push(Vec::new());
+            size = 0;
+        }
+        parts.last_mut().unwrap_or_else(|| unreachable!()).push(k);
+        size += b - a;
+    }
+    let mut out = String::new();
+    for l in &lines[..=sig] {
+        out.push_str(l);
+        out.push('\n');
+    }
+    out.push_str(lines[m]);
+    out.push('\n');
+    for (n, part) in parts.iter().enumerate() {
+        let pats: Vec<&str> = part.iter().map(|&k| arms[k].0.as_str()).collect();
+        let _ = writeln!(
+            out,
+            "        {} => {name}_{n}(word, b, st),",
+            pats.join(" | ")
+        );
+    }
+    out.push_str("        _ => unreachable!(),\n    }\n}\n");
+    for (n, part) in parts.iter().enumerate() {
+        let _ = writeln!(out, "\n/// Part {n} of [`{name}`].");
+        out.push_str(&lines[sig].replacen(&format!("fn {name}("), &format!("fn {name}_{n}("), 1));
+        out.push('\n');
+        for l in prelude {
+            out.push_str(l);
+            out.push('\n');
+        }
+        out.push_str(lines[m]);
+        out.push('\n');
+        for &k in part {
+            for l in &lines[arms[k].1..arms[k].2] {
+                out.push_str(l);
+                out.push('\n');
+            }
+        }
+        out.push_str("        _ => unreachable!(),\n    }\n}\n");
+    }
+    out
+}
+
 /// `line` with the identifiers `vN` and `sN` of [`flatten`]'s bindings as
 /// their array elements; string literals are left alone.
 fn rename(line: &str, types: &std::collections::HashMap<u32, String>, vmax: Option<u32>) -> String {
@@ -416,6 +563,24 @@ fn main() -> ExitCode {
         );
         ExitCode::from(2)
     };
+    if args.get(1).map(String::as_str) == Some("split") {
+        for path in &args[2..] {
+            let text = match std::fs::read_to_string(path) {
+                Ok(t) => t,
+                Err(e) => {
+                    eprintln!("{path}: {e}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            if let Err(e) =
+                relift_cache::write_if_changed(Path::new(path), split_file(&text).as_bytes())
+            {
+                eprintln!("{path}: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+        return ExitCode::SUCCESS;
+    }
     if args.len() < 4 {
         return usage();
     }
