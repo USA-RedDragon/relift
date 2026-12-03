@@ -8,6 +8,7 @@
 #include <relift/settings.h>
 
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -62,7 +63,7 @@ typedef struct label {
 
 static struct {
     pthread_mutex_t lock;
-    int on;
+    _Atomic int on;
     pool pools[POOLS];
     uint32_t npools;
     label labels[LABELS];
@@ -71,28 +72,32 @@ static struct {
     uint32_t nrecs, caprecs, free_head;
     rec cur;
     uint64_t cmd;
-    uint64_t counts[RL_GPUMEM_COUNT_N];
+    _Atomic uint64_t counts[RL_GPUMEM_COUNT_N];
     double cls_ns[CLS_N];
 } gm = { .lock = PTHREAD_MUTEX_INITIALIZER };
 
 bool rl_gpumem_on(void)
 {
-    if (!gm.on)
-        gm.on = rl_setting_bool("gpu.profile") && rl_setting_bool("gpu.profile_memory") ? 1 : -1;
-    return gm.on > 0;
+    int on = atomic_load_explicit(&gm.on, memory_order_relaxed);
+    if (!on) {
+        on = rl_setting_bool("gpu.profile") && rl_setting_bool("gpu.profile_memory") ? 1 : -1;
+        atomic_store_explicit(&gm.on, on, memory_order_relaxed);
+    }
+    return on > 0;
 }
 
 void rl_gpumem_reset(void)
 {
     pthread_mutex_lock(&gm.lock);
     free(gm.recs);
-    gm.on = 0;
+    atomic_store_explicit(&gm.on, 0, memory_order_relaxed);
     gm.npools = gm.nlabels = 0;
     gm.recs = NULL;
     gm.nrecs = gm.caprecs = gm.free_head = 0;
     memset(&gm.cur, 0, sizeof gm.cur);
     gm.cmd = 0;
-    memset(gm.counts, 0, sizeof gm.counts);
+    for (int k = 0; k < RL_GPUMEM_COUNT_N; k++)
+        atomic_store_explicit(&gm.counts[k], 0, memory_order_relaxed);
     memset(gm.cls_ns, 0, sizeof gm.cls_ns);
     pthread_mutex_unlock(&gm.lock);
 }
@@ -279,9 +284,7 @@ void rl_gpumem_count(rl_gpumem_count_kind kind, uint64_t n)
 {
     if (kind >= RL_GPUMEM_COUNT_N || !rl_gpumem_on())
         return;
-    pthread_mutex_lock(&gm.lock);
-    gm.counts[kind] += n;
-    pthread_mutex_unlock(&gm.lock);
+    atomic_fetch_add_explicit(&gm.counts[kind], n, memory_order_relaxed);
 }
 
 void rl_gpumem_cpu_pages(uint64_t key, const char *name, rl_gpumem_where where, uint64_t size, uint64_t pages)
@@ -328,16 +331,19 @@ void rl_gpumem_report(double frames, rl_gpumem_sink sink, void *ctx)
              total / 1e6 / frames, gm.cls_ns[CLS_HOST_WRITE] / 1e6 / frames, gm.cls_ns[CLS_HOST_LOAD] / 1e6 / frames,
              gm.cls_ns[CLS_DEVICE] / 1e6 / frames);
     sink(ctx, line);
+    uint64_t counts[RL_GPUMEM_COUNT_N];
+    for (int k = 0; k < RL_GPUMEM_COUNT_N; k++)
+        counts[k] = atomic_exchange_explicit(&gm.counts[k], 0, memory_order_relaxed);
     char up[32], rb[32], mu[32];
-    size_text((uint64_t)((double)gm.counts[RL_GPUMEM_UPLOAD_BYTES] / frames), up, sizeof up);
-    size_text((uint64_t)((double)gm.counts[RL_GPUMEM_READBACK_BYTES] / frames), rb, sizeof rb);
-    size_text((uint64_t)((double)gm.counts[RL_GPUMEM_MIRROR_UPLOAD_BYTES] / frames), mu, sizeof mu);
+    size_text((uint64_t)((double)counts[RL_GPUMEM_UPLOAD_BYTES] / frames), up, sizeof up);
+    size_text((uint64_t)((double)counts[RL_GPUMEM_READBACK_BYTES] / frames), rb, sizeof rb);
+    size_text((uint64_t)((double)counts[RL_GPUMEM_MIRROR_UPLOAD_BYTES] / frames), mu, sizeof mu);
     snprintf(line, sizeof line,
              "GPU memory per present: uploads %s, readbacks %s, mirror uploads %s; full-readback fallbacks: all-store %.2f, "
              "unmarked store %.2f, write ranges lost %.2f, device may write %.2f",
-             up, rb, mu, (double)gm.counts[RL_GPUMEM_FALLBACK_ALL_STORE] / frames,
-             (double)gm.counts[RL_GPUMEM_FALLBACK_UNMARKED] / frames, (double)gm.counts[RL_GPUMEM_FALLBACK_OVERFLOW] / frames,
-             (double)gm.counts[RL_GPUMEM_FALLBACK_DEVICE] / frames);
+             up, rb, mu, (double)counts[RL_GPUMEM_FALLBACK_ALL_STORE] / frames,
+             (double)counts[RL_GPUMEM_FALLBACK_UNMARKED] / frames, (double)counts[RL_GPUMEM_FALLBACK_OVERFLOW] / frames,
+             (double)counts[RL_GPUMEM_FALLBACK_DEVICE] / frames);
     sink(ctx, line);
     for (uint32_t k = 0; k < TOP; k++) {
         uint32_t best = LABELS;
@@ -407,7 +413,6 @@ void rl_gpumem_report(double frames, rl_gpumem_sink sink, void *ctx)
     for (uint32_t j = 0; j < gm.npools; j++)
         gm.pools[j].reads = gm.pools[j].writes = gm.pools[j].read_bytes = gm.pools[j].write_bytes = gm.pools[j].cpu_pages = 0;
     gm.nlabels = 0;
-    memset(gm.counts, 0, sizeof gm.counts);
     memset(gm.cls_ns, 0, sizeof gm.cls_ns);
     pthread_mutex_unlock(&gm.lock);
 }
