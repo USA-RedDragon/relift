@@ -1569,6 +1569,22 @@ static inline void nvn_vk_sample_locations(const uint8_t nib[16], uint32_t n, Vk
     for (uint32_t i = 0; i < n && i < 16; i++)
         out[i] = (VkSampleLocationEXT){ (float)(nib[i] & 15u) / 16.0f, (float)(nib[i] >> 4) / 16.0f };
 }
+/**
+ * @brief Whether the 16 stored sample locations (x | y << 4) of a multisample state with the sample location grid on
+ * give the positions it gives with the grid off, at n samples (the raster samples when above the state's samples).
+ * The driver's BindMultisampleState (SDK 22.2.8 sdk 0x69a210 to 0x69a26c) writes the 16 stored slots as they are with
+ * the grid; without it, it repeats the first n over the 16 slots at 2, 4 and 8 samples, writes them as stored at 16,
+ * and repeats the first one at any other count. Without sample locations on it writes the standard positions and
+ * never reads the grid flag.
+ */
+static inline bool nvn_ms_grid_is_plain(const uint8_t loc[16], uint32_t n)
+{
+    uint32_t p = n == 16 ? 16u : (n == 2 || n == 4 || n == 8) ? n : 1u;
+    for (uint32_t i = p; i < 16; i++)
+        if (loc[i] != loc[i % p])
+            return false;
+    return true;
+}
 /** @brief The dither flag of nvn_pipe_key.alpha_to_coverage and of the A2C_SPEC constant. */
 #define NVN_A2C_DITHER 0x100u
 /**
