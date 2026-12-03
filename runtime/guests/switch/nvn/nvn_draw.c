@@ -1125,15 +1125,17 @@ typedef struct ms_read {
 } ms_read;
 
 /**
- * @brief Reads the bound multisample state through the driver's getters, once for each distinct state (the last
- * one read is kept with its bytes). Its fields the layer does not replay stop: coverage truncation (bit 5) and the
- * sample location grid (4), each off in nvnMultisampleStateSetDefaults (SDK 22.2.8 sdk 0x668bf0). Raster samples
+ * Reads the bound multisample state through the driver's getters, once for each distinct state (the last
+ * one read is kept with its bytes). Its fields the layer does not replay stop: coverage truncation (bit 5), and the
+ * sample location grid (4) over locations that differ per pixel (nvn_ms_grid_is_plain), each off in
+ * nvnMultisampleStateSetDefaults (SDK 22.2.8 sdk 0x668bf0).
  * (bits 15 to 19), coverage modulation (13, 14) and coverage to color (20, its target 21 to 23) go to NVIDIA's own
  * hardware states (nvn_tir). Programmable sample
  * locations (3) without the grid are the first n of the state's 16, which the driver's BindMultisampleState copies to
  * every pixel's slots of SET_ANTI_ALIAS_SAMPLE_POSITIONS (sdk 0x69a210 to 0x69a268); with the grid it writes all 16
  * slots as they are, whose pixel order is in no public source (NVK writes slot n for pixel n / samples of a 2x2 grid,
- * the driver's GetSampleLocationsGrid names a 16 / samples pixel grid), so the grid stops.
+ * the driver's GetSampleLocationsGrid names a 16 / samples pixel grid), so the grid stops unless the slots already
+ * repeat as they would without it.
  */
 static int read_multisample(replay *r, ms_read *out)
 {
@@ -1173,7 +1175,7 @@ static int read_multisample(replay *r, ms_read *out)
         int rc = nvn_vk_getter(r, getters[i], st->multisample, 24, NULL, 0, 0, NULL, &v[i]);
         if (rc != RL_OK)
             return rc;
-        if ((i == 6 || i == 7) && ((uint32_t)v[i] & 0xff))
+        if (i == 6 && ((uint32_t)v[i] & 0xff))
             return nvn_vk_stop(r, "multisample state with %s %u, which is not replayed yet", getters[i] + 23,
                                (uint32_t)v[i] & 0xff);
     }
@@ -1205,6 +1207,10 @@ static int read_multisample(replay *r, ms_read *out)
         }
     }
     out->samples = (uint32_t)v[0] > 1 ? (uint32_t)v[0] : 1;
+    uint32_t n = out->raster > (uint32_t)v[0] ? out->raster : (uint32_t)v[0];
+    if ((v[7] & 0xff) && out->locations_on && !nvn_ms_grid_is_plain(out->locations, n))
+        return nvn_vk_stop(r, "multisample state with the sample location grid over locations that differ per pixel, "
+                              "which is not replayed yet");
     out->a2c = (v[1] & 0xff) != 0;
     out->dither = (v[2] & 0xff) != 0;
     memcpy(last, st->multisample, sizeof last);
