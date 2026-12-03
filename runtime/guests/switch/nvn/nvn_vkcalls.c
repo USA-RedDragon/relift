@@ -10,11 +10,11 @@
  * that runs the guest's NVN commands) and for all threads.
  */
 #include "nvn_vk.h"
+#include "crash.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <dlfcn.h>
 #include <time.h>
 
 /** @brief What a thread did in one wrapped entry point. */
@@ -277,7 +277,7 @@ static void report_set(const char *who, vkcall_stat *last, const vkcall_stat *no
 
 /**
  * @brief Logs the busiest calling sites of name in t since the last report, per present: the function that called
- * (dladdr) and its offset, so addr2line can name the line.
+ * (from the host OS's symbols) and its offset, so addr2line can name the line.
  */
 static void sites_report(const char *name, vkcall_site *t, double frames)
 {
@@ -294,10 +294,10 @@ static void sites_report(const char *name, vkcall_site *t, double frames)
         last_calls[which][k] = c;
         if (!n)
             continue;
-        Dl_info di;
-        const char *fn = dladdr(at, &di) && di.dli_sname ? di.dli_sname : "?";
-        uintptr_t off = di.dli_saddr ? (uintptr_t)at - (uintptr_t)di.dli_saddr : 0;
-        uintptr_t rel = di.dli_fbase ? (uintptr_t)at - (uintptr_t)di.dli_fbase : (uintptr_t)at;
+        const char *fn = NULL;
+        uintptr_t off = 0;
+        uintptr_t rel = rl_crash_os_module_offset(at, &fn, &off);
+        fn = fn ? fn : "?";
         o += (size_t)snprintf(line + o, sizeof line - o, "%s%s+0x%llx (0x%llx) %.1f", o ? "; " : "", fn,
                               (unsigned long long)off, (unsigned long long)rel, (double)n / frames);
     }

@@ -36,6 +36,7 @@ int rl_arm64_trampoline(void) { return rl_arm64_trampoline_on; }
 
 void rl_arm64_set_fp_flags(int on) { rl_arm64_fp_flags_on = on != 0; }
 
+#if defined(__x86_64__)
 /**
  * @brief The funnel of every host override function in the MXCSR mode (rl_dispatch_set_host_wrap): runs the function at
  * c->pc, the address every dispatch to a slot records first, on the host's default mode, and gives lifted code its mode
@@ -51,6 +52,7 @@ static uint64_t host_override(rl_ctx *c, uint8_t *mem)
     rl_arm64_host_leave_ctx(c);
     return r;
 }
+#endif
 
 int rl_arm64_fp_mxcsr_version_ok(int version) { return version == 0 || version == RL_FP_MXCSR_ENTRY_VERSION; }
 

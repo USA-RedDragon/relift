@@ -84,8 +84,8 @@
 
 #include "hos.h"
 #include "nvn_watch.h"
+#include "crash.h"
 
-#include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -852,10 +852,7 @@ void nvn_mirror_wrote_sites(char *out, size_t size, double frames)
                 i = j;
         if (i == WROTE_SITES)
             break;
-        Dl_info di;
-        uintptr_t off = (uintptr_t)ws.at[i];
-        if (dladdr(ws.at[i], &di) && di.dli_fbase)
-            off -= (uintptr_t)di.dli_fbase;
+        uintptr_t off = rl_crash_os_module_offset(ws.at[i], NULL, NULL);
         o += (size_t)snprintf(out + o, size - o, "%s0x%llx %.1f KiB", o ? ", " : "", (unsigned long long)off,
                               (double)ws.bytes[i] / 1024 / frames);
         ws.bytes[i] = 0;
