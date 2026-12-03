@@ -396,3 +396,29 @@ fn a_dma_walk_that_runs_data_without_bound_adds_no_roots() {
     assert!(r.roots.len() < 64, "{} roots", r.roots.len());
     assert!(r.unbounded.contains(&0x154), "{:?}", r.unbounded);
 }
+
+#[test]
+fn a_call_in_unreached_window_code_names_the_ram_code_it_runs() {
+    let r = predict(&[
+        (
+            0x150,
+            &[
+                0x21, 0x00, 0x03, 0x11, 0x00, 0xC0, 0x01, 0x04, 0x00, 0xCD, 0x00, 0x02, 0x18, 0xFE,
+            ],
+        ),
+        (
+            0x200,
+            &[0x2A, 0x12, 0x13, 0x0B, 0x78, 0xB1, 0x20, 0xF8, 0xC9],
+        ),
+        (0x300, &[0x3E, 0x05, 0x3C, 0xC9]),
+        (0x400, &[0xCD, 0x00, 0xC0, 0xC9]),
+    ]);
+    assert_eq!(
+        ops(&r),
+        [
+            (0xC000, 0x3E, RamClass::Copied),
+            (0xC002, 0x3C, RamClass::Copied),
+            (0xC003, 0xC9, RamClass::Copied),
+        ]
+    );
+}
