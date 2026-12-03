@@ -6,6 +6,7 @@
 #include "core.h"
 #include "crash.h"
 #include "fiber.h"
+#include "ws_floor.h"
 
 #include <signal.h>
 #include <stdio.h>
@@ -295,6 +296,7 @@ void rl_fault_install(rl_vm *vm)
     rl_crash_set_extra(crash_extra);
     rl_report_prepare();
     rl_crash_install();
+    rl_ws_floor_start();
     rl_fault_thread_init();
     if (g_installed)
         return;
