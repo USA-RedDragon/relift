@@ -162,7 +162,8 @@ RL_RUNTIME_API bool rl_menu_window_shot(const char *path, uint32_t timeout_ms);
 RL_RUNTIME_API bool rl_menu_window_shot_wanted(void);
 /**
  * @brief A guest's frame for a waiting headless window shot (px: w by h pixels, RGBA or BGRA, rows stride bytes
- * apart): fitted into the menu's window size as a window shows it (letterboxed, centred), the menu blended over it, and
+ * apart): fitted into the menu's window size as a window shows it (letterboxed, centred), the menu as it was when the
+ * shot was asked for blended over it, and
  * written as the waiting shot's PNG. Does nothing when no shot waits.
  */
 RL_RUNTIME_API void rl_menu_window_shot_frame(const uint8_t *px, uint32_t w, uint32_t h, size_t stride, bool bgra);
