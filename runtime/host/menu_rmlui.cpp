@@ -646,6 +646,7 @@ struct State {
     std::vector<std::string> filter_pages;
     std::vector<Button> formats;
     int help_shadow = 0;
+    bool help_fit = false;
     std::vector<Spin> spinners;
     std::string version;
     bool spins = false;
@@ -743,10 +744,10 @@ std::string rest(const std::string &l, int n)
  * `enter_label <setting key> <words>` (what Enter does on that row, for a hint's {enter}), `filters <page>` (the page
  * shows one of its sections at a time, from tabs of them over its rows: #filters), `format <key prefix>[=<value>]
  * <words>` (how a number row's value reads: the first that matches the key and, when given, the value; {value} in the
- * words is the number), `help_shadow <n>` (n .help-shadow layers before #help in #helpwrap, for a soft shadow drawn
- * as layers), and `compact_hint` (as
- * hint) and `compact_tabs <words>` (after the page's title) for the compact bar, which a theme with compact hints
- * draws (RL_MENU_COMPACT).
+ * words is the number), `help_shadow <n>` (n .help-shadow layers before #help in #helpbox, for a soft shadow drawn
+ * as layers), `help_fit` (on a tab's page #helpbox is as tall as the tallest help of the settings screen, centred), and
+ * `compact_hint` (as hint) and `compact_tabs <words>` (after the page's title) for the compact bar, which a theme with
+ * compact hints draws (RL_MENU_COMPACT).
  */
 void configure(State &s)
 {
@@ -771,6 +772,8 @@ void configure(State &s)
             s.spins = true;
         else if (w[0] == "enter_label" && w.size() >= 3)
             s.enter_labels.push_back({ w[1], rest(l, 2) });
+        else if (w[0] == "help_fit")
+            s.help_fit = true;
         else if (w[0] == "help_shadow" && w.size() >= 2)
             s.help_shadow = std::clamp(std::atoi(w[1].c_str()), 0, 32);
         else if (w[0] == "format" && w.size() >= 3)
@@ -1044,12 +1047,42 @@ std::string compact_markup(const rl_menu_model *m, const rl_menu_row *rows, int 
     return o;
 }
 
+/** @brief The help of row r (none: the view's title alone): its .help-title and .help-body. */
+std::string help_markup(const rl_menu_row *r, const char *title)
+{
+    if (!r)
+        return "<div class=\"help-title\">" + esc(title) + "</div>";
+    const char *body = r->d && r->d->description ? r->d->description : r->sub2;
+    return "<div class=\"help-title\">" + esc(r->title) + "</div><div class=\"help-body\">" + esc(body) + "</div>";
+}
+
+/**
+ * @brief With the theme's help_fit: #helpbox as tall as the tallest help of any setting on a page (each laid out
+ * hidden in #help-measure), at most #helpwrap's height, and centred in it, so the box keeps its size everywhere.
+ */
+void fit_help()
+{
+    State &s = S();
+    Rml::Element *wrap = s.doc->GetElementById("helpwrap"), *box = s.doc->GetElementById("helpbox"),
+                 *measure = s.doc->GetElementById("help-measure");
+    if (!wrap || !box || !measure)
+        return;
+    float tall = 0;
+    for (int i = 0; i < measure->GetNumChildren(); i++)
+        tall = std::max(tall, measure->GetChild(i)->GetBox().GetSize(Rml::BoxArea::Border).y);
+    float room = wrap->GetClientHeight();
+    tall = std::min(tall, room);
+    box->SetProperty("top", Rml::ToString(std::floor((room - tall) * 0.5f)) + "px");
+    box->SetProperty("height", Rml::ToString(tall) + "px");
+}
+
 /**
  * @brief The view as markup: in #frame (a theme sizes and centres it), the page tabs (#top, each .tab with its
  * .tab-line; on a page a row opened, #top.titled with its #banner-title and #banner-count instead), #main holding
  * the rows' column (#colwrap > #column with #scroll and #rows, each section's heading and rows in a
  * .group.group-<title>; each value cell ends with a .ring for a selection outline drawn over it) and the focused
- * row's #help in #helpwrap, and the hints (#hints, its #hints-fade first); #top starts with a #top-line.
+ * row's #help in #helpwrap > #helpbox (with #help-measure beside it for help_fit), and the hints (#hints, its
+ * #hints-fade first); #top starts with a #top-line.
  */
 std::string markup(const rl_menu_model *m, const rl_menu_row *rows, int n, const char *title)
 {
@@ -1117,18 +1150,21 @@ std::string markup(const rl_menu_model *m, const rl_menu_row *rows, int n, const
         }
         o += row_markup(m, r, i, focus);
     }
-    o += std::string(in_section ? "</div>" : "") + "</div></div></div><div id=\"helpwrap\">";
+    o += std::string(in_section ? "</div>" : "") + "</div></div></div><div id=\"helpwrap\"><div id=\"helpbox\">";
     for (int k = 1; k <= s.help_shadow; k++)
         o += "<div class=\"help-shadow s" + std::to_string(k) + "\"></div>";
-    o += "<div id=\"help\">";
-    if (focused) {
-        o += "<div class=\"help-title\">" + esc(focused->title) + "</div>";
-        const char *body = focused->d && focused->d->description ? focused->d->description : focused->sub2;
-        o += "<div class=\"help-body\">" + esc(body) + "</div>";
-    } else {
-        o += "<div class=\"help-title\">" + esc(title) + "</div>";
+    o += "<div id=\"help\">" + help_markup(focused, title) + "</div></div>";
+    if (s.help_fit && !*m->sub) {
+        o += "<div id=\"help-measure\">";
+        for (size_t i = 0, c = rl_settings_count(); i < c; i++) {
+            const rl_setting_def *d = rl_settings_def_at(i);
+            if (d && d->page && d->audience != RL_AUDIENCE_DEBUG && d->description && *d->description)
+                o += "<div class=\"help-m\"><div class=\"help-title\">" + esc(d->label) +
+                     "</div><div class=\"help-body\">" + esc(d->description) + "</div></div>";
+        }
+        o += "</div>";
     }
-    o += "</div></div></div><div id=\"hints\"><div id=\"hints-fade\"></div>";
+    o += "</div></div><div id=\"hints\"><div id=\"hints-fade\"></div>";
     std::vector<Hint> hints = s.hints;
     if (hints.empty())
         hints = { { "Choose", { "Up", "Down" }, "" }, { "Pages", { "Tab" }, "" }, { "Back", { "Esc" }, "" } };
@@ -1245,6 +1281,7 @@ void p_draw_settings(rl_menu_model *m, rl_menu_row *rows, int n, const char *tit
             e->ScrollIntoView(Rml::ScrollIntoViewOptions(Rml::ScrollAlignment::Nearest));
     s.context->Update();
     place_thumb();
+    fit_help();
     s.context->Update();
     std::memset(m->cv.px, 0, (size_t)m->cv.w * m->cv.h * 4);
     s.context->Render();
