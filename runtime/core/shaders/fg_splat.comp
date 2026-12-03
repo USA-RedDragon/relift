@@ -1,0 +1,38 @@
+#version 450
+/**
+ * @file fg_splat.comp
+ * @brief Frame generation's motion at a made frame's time t (framegen.c), written for relift: each motion field texel
+ * moves to where its point is at t (t 0 the frame before, 1 the new frame) and the nearest point there wins. Mode 0
+ * takes the largest key (nearness in the high 16 bits) at each target texel; mode 1 has the texel whose key won write
+ * its motion there. 32-bit atomics only.
+ */
+#extension GL_EXT_samplerless_texture_functions : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform texture2D field;
+layout(binding = 1, r32ui) uniform coherent uimage2D key;
+layout(binding = 2, rg16f) uniform writeonly image2D mid;
+
+layout(binding = 3, std140) uniform Params {
+    ivec2 size;
+    float t;
+    int mode;
+} pc;
+
+void main()
+{
+    ivec2 g = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(g, pc.size)))
+        return;
+    vec4 f = texelFetch(field, g, 0);
+    vec2 at = (vec2(g) + 0.5) / vec2(pc.size) + f.xy * (1.0 - pc.t);
+    ivec2 p = ivec2(floor(at * vec2(pc.size)));
+    if (any(lessThan(p, ivec2(0))) || any(greaterThanEqual(p, pc.size)))
+        return;
+    uint k = (uint(clamp(f.z, 0.0, 1.0) * 65534.0 + 1.0) << 16) | uint(min(length(f.xy * vec2(pc.size)), 65535.0));
+    if (pc.mode == 0)
+        imageAtomicMax(key, p, k);
+    else if (imageLoad(key, p).x == k)
+        imageStore(mid, p, vec4(f.xy, 0.0, 0.0));
+}

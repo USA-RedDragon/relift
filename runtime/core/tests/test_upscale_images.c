@@ -9,6 +9,7 @@
 #include "runner.h"
 
 #include "changemask.h"
+#include "framegen.h"
 #include "ffx.h"
 #include "hostlib.h"
 
@@ -994,5 +995,183 @@ TEST(upscale_taa_takes_the_jitter_and_motion_vectors_as_dlss_gives_them)
 {
     if (start())
         takes_dlss_conventions(RL_UPSCALE_TAA, "taa");
+}
+
+/* ---------------------------------------------------------------- frame generation (framegen.h) */
+
+/** @brief Moves m from GENERAL to TRANSFER_SRC_OPTIMAL, where the presenter's slot images are when it makes frames. */
+static void to_transfer_src(VkImage image)
+{
+    begin();
+    VkImageMemoryBarrier ib = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+                                .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
+                                .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT,
+                                .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
+                                .newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                .image = image,
+                                .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+    T.vkCmdPipelineBarrier(T.cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, NULL, 0,
+                           NULL, 1, &ib);
+    submit();
+}
+
+/** @brief Reads w x h RGBA8 of an image in TRANSFER_SRC_OPTIMAL. */
+static void read_src(VkImage image, uint32_t w, uint32_t h, uint32_t *out)
+{
+    hbuf b = hbuf_new((size_t)w * h * 4);
+    begin();
+    barrier_all();
+    VkBufferImageCopy c = { .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .imageExtent = { w, h, 1 } };
+    T.vkCmdCopyImageToBuffer(T.cb, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, b.buf, 1, &c);
+    barrier_all();
+    submit();
+    memcpy(out, b.map, (size_t)w * h * 4);
+    hbuf_free(&b);
+}
+
+/**
+ * @brief Makes one frame at t = 1/2 between prev and cur (w x h RGBA8) from motion vectors mv (two floats a pixel,
+ * pointing from cur to where the pixel was in prev, in pixels) and depth (1 near), as the upscaler's capture and the
+ * presenter's make do; got receives the made frame. False when nothing was made.
+ */
+static bool fg_one(const uint32_t *prev, const uint32_t *cur, const float *mv, const float *depth, uint32_t w,
+                   uint32_t h, bool reset, uint32_t *got)
+{
+    img a = image(w, h, VK_FORMAT_R8G8B8A8_UNORM, 4), b = image(w, h, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    img m = image(w, h, VK_FORMAT_R32G32_SFLOAT, 8), d = image(w, h, VK_FORMAT_R32_SFLOAT, 4);
+    fill(&a, prev);
+    fill(&b, cur);
+    fill(&m, mv);
+    fill(&d, depth);
+    rl_upscale_inputs in = {
+        .color = { .handle = (uint64_t)(uintptr_t)b.view, .width = w, .height = h },
+        .depth = { .handle = (uint64_t)(uintptr_t)d.view, .width = w, .height = h },
+        .depth_inverted = true,
+        .motion = { .handle = (uint64_t)(uintptr_t)m.view, .width = w, .height = h },
+        .motion_scale = { 1.0f, 1.0f },
+        .reset = reset,
+        .in = { 0, 0, w, h },
+        .out_rect = { 0, 0, w, h },
+        .out = { .handle = 1, .width = w, .height = h },
+    };
+    rl_post_device dev = device();
+    uint64_t before = rl_fg_latest();
+    begin();
+    barrier_all();
+    rl_fg_capture(&dev, (uint64_t)(uintptr_t)T.cb, &in);
+    barrier_all();
+    submit();
+    rl_fg_capture_retire();
+    uint64_t field = rl_fg_latest();
+    to_transfer_src(a.image);
+    to_transfer_src(b.image);
+    rl_fg_frame fp = { (uint64_t)(uintptr_t)a.image, VK_FORMAT_R8G8B8A8_UNORM, w, h };
+    rl_fg_frame fc = { (uint64_t)(uintptr_t)b.image, VK_FORMAT_R8G8B8A8_UNORM, w, h };
+    uint64_t out[RL_FG_MADE_MAX] = { 0 };
+    begin();
+    bool made = field != before &&
+                rl_fg_make((uint64_t)(uintptr_t)T.dev, (uint64_t)(uintptr_t)T.cb, field, &fp, &fc, 1, out);
+    submit();
+    if (made)
+        read_src((VkImage)(uintptr_t)out[0], w, h, got);
+    image_free(&a);
+    image_free(&b);
+    image_free(&m);
+    image_free(&d);
+    return made;
+}
+
+static void fg_fresh(const char *choice)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK(rl_settings_set("video.frame_generation", choice) == RL_SETTING_OK);
+}
+
+TEST(framegen_moves_a_square_halfway_over_a_still_background)
+{
+    if (!start())
+        return;
+    fg_fresh("2x");
+    enum { W = 64, H = 32 };
+    static uint32_t prev[W * H], cur[W * H], got[W * H];
+    static float mv[W * H * 2], depth[W * H];
+    const uint32_t bg = 0xff404040u, red = 0xff0000f0u;
+    for (uint32_t y = 0; y < H; y++)
+        for (uint32_t x = 0; x < W; x++) {
+            bool in_prev = x >= 10 && x < 18 && y >= 12 && y < 20, in_cur = x >= 18 && x < 26 && y >= 12 && y < 20;
+            prev[y * W + x] = in_prev ? red : bg;
+            cur[y * W + x] = in_cur ? red : bg;
+            mv[(y * W + x) * 2] = in_cur ? -8.0f : 0.0f;
+            depth[y * W + x] = in_cur ? 0.9f : 0.1f;
+        }
+    CHECK(fg_one(prev, cur, mv, depth, W, H, false, got));
+    int wrong = 0;
+    for (uint32_t y = 0; y < H; y++)
+        for (uint32_t x = 0; x < W; x++) {
+            bool want_red = x >= 14 && x < 22 && y >= 12 && y < 20;
+            wrong += got[y * W + x] != (want_red ? red : bg);
+        }
+    printf("    framegen 64x32: a square moving 8 px a frame is made 4 px along, %d of %d pixels wrong\n", wrong,
+           W * H);
+    CHECK_EQ(wrong, 0);
+    rl_fg_reset();
+}
+
+TEST(framegen_keeps_a_still_hud_over_a_moving_background)
+{
+    if (!start())
+        return;
+    fg_fresh("2x");
+    enum { W = 64, H = 32, SHIFT = 6 };
+    static uint32_t prev[W * H], cur[W * H], got[W * H];
+    static float mv[W * H * 2], depth[W * H];
+    const uint32_t hud = 0xffffffffu;
+    /* A background that pans SHIFT px right a frame (each pixel was SHIFT px to the left the frame before), with a
+     * HUD bar the game draws after its upscaler: the motion vectors there still say the background's motion. */
+    for (uint32_t y = 0; y < H; y++)
+        for (uint32_t x = 0; x < W; x++) {
+            uint32_t vp = (x * 7 + 40) & 0xff, vc = ((x - SHIFT) * 7 + 40) & 0xff;
+            bool bar = y < 4;
+            prev[y * W + x] = bar ? hud : (0xff000000u | vp | vp << 8);
+            cur[y * W + x] = bar ? hud : (0xff000000u | vc | vc << 8);
+            mv[(y * W + x) * 2] = -(float)SHIFT;
+            depth[y * W + x] = 0.5f;
+        }
+    CHECK(fg_one(prev, cur, mv, depth, W, H, false, got));
+    int hud_wrong = 0, bg_wrong = 0;
+    for (uint32_t y = 0; y < H; y++)
+        for (uint32_t x = SHIFT; x < W - SHIFT; x++) {
+            if (y < 4) {
+                hud_wrong += got[y * W + x] != hud;
+            } else {
+                uint32_t v = ((x - SHIFT / 2) * 7 + 40) & 0xff;
+                int r = (int)(got[y * W + x] & 0xff);
+                bg_wrong += abs(r - (int)v) > 2;
+            }
+        }
+    printf("    framegen 64x32 pan of %d px: HUD pixels moved %d, background pixels off the half-way pan %d\n", SHIFT,
+           hud_wrong, bg_wrong);
+    CHECK_EQ(hud_wrong, 0);
+    CHECK_EQ(bg_wrong, 0);
+    rl_fg_reset();
+}
+
+TEST(framegen_makes_nothing_off_or_after_a_camera_cut)
+{
+    if (!start())
+        return;
+    enum { W = 16, H = 8 };
+    static uint32_t prev[W * H], cur[W * H], got[W * H];
+    static float mv[W * H * 2], depth[W * H];
+    fg_fresh("off");
+    CHECK(!fg_one(prev, cur, mv, depth, W, H, false, got));
+    fg_fresh("auto");
+    CHECK(!fg_one(prev, cur, mv, depth, W, H, true, got));
+    CHECK(fg_one(prev, cur, mv, depth, W, H, false, got));
+    rl_fg_reset();
+    rl_settings_reset();
 }
 #endif

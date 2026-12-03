@@ -153,6 +153,19 @@ static const char *const g_ui_text_entry_panel_labels[] = { "Automatic", "Always
 
 static const char *const g_frame_limit_choices[] = { "off", "30", "60", "120" };
 static const char *const g_frame_limit_labels[] = { "No limit", "30 fps", "60 fps", "120 fps" };
+static const char *const g_frame_generation_choices[] = { "off", "auto", "2x", "3x", "4x", "5x", "6x", "7x", "8x" };
+static const char *const g_frame_generation_labels[] = { "Off", "Automatic", "2x", "3x", "4x", "5x", "6x", "7x", "8x" };
+static const char *const g_frame_generation_help[] = {
+    "Only the game's own frames",
+    "A made frame for each refresh of the screen the game leaves empty",
+    "One made frame after each of the game's: 120 fps from 60",
+    "Two made frames: 180 fps from 60",
+    "Three made frames: 240 fps from 60",
+    "Four made frames: 300 fps from 60",
+    "Five made frames: 360 fps from 60",
+    "Six made frames: 420 fps from 60",
+    "Seven made frames: 480 fps from 60",
+};
 static const char *const g_window_size_choices[] = { "auto", "1280x720", "1600x900", "1920x1080", "2560x1440" };
 static const char *const g_window_size_labels[] = { "Automatic", "1280 x 720", "1600 x 900", "1920 x 1080",
                                                     "2560 x 1440" };
@@ -229,6 +242,26 @@ static const rl_setting_def g_runtime_defs[] = {
         .order = 15,
         .help = "Never draw more pictures per second than this",
         .choice_labels = g_frame_limit_labels,
+    },
+    {
+        .key = "video.frame_generation",
+        .type = RL_SETTING_ENUM,
+        .label = "Frame generation",
+        .description = "Frames the window shows between two of the game's own, made from the depth and motion the "
+                       "game's frame handed relift's upscaler (its motion vectors, or the camera's motion from depth): "
+                       "off; auto, a made frame for each refresh of the screen the game's frames leave empty; 2x to "
+                       "8x, that many frames shown for each of the game's. The game's own frames are shown unchanged "
+                       "and the game keeps its own rate; frames without motion (menus, movies, loading screens, games "
+                       "without an upscaler) get no made frames",
+        .env = "RELIFT_FRAME_GENERATION",
+        .apply = RL_APPLY_LIVE,
+        .choices = g_frame_generation_choices,
+        .nchoices = 9,
+        .page = "Graphics",
+        .order = 16,
+        .help = "Adds frames between the game's own for smoother motion",
+        .choice_labels = g_frame_generation_labels,
+        .choice_help = g_frame_generation_help,
     },
     {
         .key = "video.window_size",

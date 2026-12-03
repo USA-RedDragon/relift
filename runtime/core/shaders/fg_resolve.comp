@@ -1,0 +1,97 @@
+#version 450
+/**
+ * @file fg_resolve.comp
+ * @brief A made frame at time t between two of the game's frames (framegen.c), written for relift. Each pixel takes
+ * the motion that reached it at t (fg_splat.comp; a hole takes its nearest neighbour's, then the new frame's own
+ * motion there), and blends the frame before, sampled where the point was, with the new frame, sampled where it will
+ * be. Where they disagree, the side whose own motion holds wins: the new frame where its motion field agrees (the
+ * frame before showed something in front), else the frame before. A pixel equal in both frames stays as it is, so a
+ * still HUD over moving 3D does not move with it. Pictures outside the motion field's rectangle do not move.
+ */
+#extension GL_EXT_samplerless_texture_functions : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler smp;
+layout(binding = 1) uniform texture2D prev_img;
+layout(binding = 2) uniform texture2D cur_img;
+layout(binding = 3) uniform texture2D field;
+layout(binding = 4) uniform utexture2D key;
+layout(binding = 5) uniform texture2D mid;
+layout(binding = 6, rgba8) uniform writeonly image2D out_img;
+
+/**
+ * @brief The made frame's size; the motion field's size; the field's rectangle in the frame's UV (x, y, w, h); t;
+ * flags: bit 0 the frames are sRGB images (sampling decodes, so the store encodes).
+ */
+layout(binding = 7, std140) uniform Params {
+    ivec2 size;
+    ivec2 fsize;
+    vec4 rect;
+    float t;
+    int flags;
+} pc;
+
+const int SRGB = 1;
+
+vec3 encode(vec3 c)
+{
+    c = clamp(c, 0.0, 1.0);
+    return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+}
+
+/** @brief The field texel under frame UV uv, and whether uv lies in the field's rectangle. */
+bool field_at(vec2 uv, out ivec2 p)
+{
+    vec2 f = (uv - pc.rect.xy) / pc.rect.zw;
+    p = clamp(ivec2(floor(f * vec2(pc.fsize))), ivec2(0), pc.fsize - 1);
+    return all(greaterThanEqual(f, vec2(0.0))) && all(lessThan(f, vec2(1.0)));
+}
+
+void main()
+{
+    ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(q, pc.size)))
+        return;
+    vec2 px = 1.0 / vec2(pc.size);
+    vec2 uv = (vec2(q) + 0.5) * px;
+    vec4 pq = textureLod(sampler2D(prev_img, smp), uv, 0.0);
+    vec4 cq = textureLod(sampler2D(cur_img, smp), uv, 0.0);
+    vec4 col = cq;
+    ivec2 fp;
+    if (any(greaterThan(abs(pq - cq), vec4(1.5 / 255.0))) && field_at(uv, fp)) {
+        uint best = texelFetch(key, fp, 0).x;
+        vec2 m = texelFetch(mid, fp, 0).xy;
+        for (int dy = -1; dy <= 1 && best == 0u; dy++)
+            for (int dx = -1; dx <= 1; dx++) {
+                ivec2 n = clamp(fp + ivec2(dx, dy), ivec2(0), pc.fsize - 1);
+                uint k = texelFetch(key, n, 0).x;
+                if (k > best) {
+                    best = k;
+                    m = texelFetch(mid, n, 0).xy;
+                }
+            }
+        if (best == 0u)
+            m = texelFetch(field, fp, 0).xy;
+        m *= pc.rect.zw;
+        vec2 up = uv + m * pc.t, uc = uv - m * (1.0 - pc.t);
+        vec4 p = textureLod(sampler2D(prev_img, smp), up, 0.0);
+        vec4 c = textureLod(sampler2D(cur_img, smp), uc, 0.0);
+        ivec2 cp;
+        bool c_holds = true;
+        if (field_at(uc, cp)) {
+            vec2 mc = texelFetch(field, cp, 0).xy * pc.rect.zw;
+            c_holds = length((mc - m) * vec2(pc.size)) < 2.0;
+        }
+        float apart = max(max(abs(p.r - c.r), abs(p.g - c.g)), abs(p.b - c.b));
+        if (!c_holds)
+            col = p;
+        else if (apart > 0.2)
+            col = c;
+        else
+            col = mix(p, c, pc.t);
+    }
+    if ((pc.flags & SRGB) != 0)
+        col.rgb = encode(col.rgb);
+    imageStore(out_img, q, vec4(col.rgb, 1.0));
+}
