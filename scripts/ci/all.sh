@@ -344,6 +344,9 @@ main() {
       esac
       note="$logs/$j.log"
       [ "$r" = SKIP ] && note="skipped: $(tail -n 1 "$logs/$j.log")"
+      if [ "$r" = FAIL ] && missing=$(grep -m1 '^missing: ' "$logs/$j.log"); then
+        note="this machine lacks a part the job needs, so the job did not check the code: $missing ($logs/$j.log)"
+      fi
       [ "$queued" -eq 0 ] || note="$note (queued ${queued}s)"
       printf '%-40s %-4s %5ss  %s\n' "$j" "$r" "$(($(date +%s) - s))" "$note" >"$logs/$j.status"
     ) &

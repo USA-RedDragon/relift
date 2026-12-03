@@ -59,6 +59,16 @@ class Missing(Exception):
     pass
 
 
+def pinned_toolchain(folder):
+    """The channel the rust-toolchain.toml in folder pins, or the default one."""
+    try:
+        with open(os.path.join(folder, "rust-toolchain.toml")) as f:
+            m = re.search(r'^channel\s*=\s*"([^"]+)"', f.read(), re.M)
+        return m.group(1) if m else "stable"
+    except OSError:
+        return "stable"
+
+
 def run(cmd, **kw):
     return subprocess.run(cmd, capture_output=True, text=True, errors="replace", **kw)
 
@@ -116,7 +126,7 @@ def tool_for(name):
             raise Missing(f"{cc}: not in the NDK at {root}")
         return Tool(name, t, [cc], [os.path.join(bindir, "llvm-ar")], [], ["-Wl,-z,max-page-size=16384"], ["-lm", "-ldl"], f"NDK r{ndk_revision(root)} at {root}, API {ANDROID_API}")
     if t["kind"] == "windows":
-        libs = ["-lm", "-lws2_32", "-luserenv", "-lntdll", "-lbcrypt", "-lunwind"]
+        libs = ["-lm", "-lws2_32", "-luserenv", "-lntdll", "-lbcrypt", "-lapi-ms-win-core-synch-l1-2-0", "-lunwind"]
         flags = ["-DRL_STATIC_RUNTIME"]
         if shutil.which(t["mingw"]):
             return Tool(name, t, [t["mingw"]], [t["mingw"].replace("clang", "ar")], flags, [], ["-lpthread"] + libs, t["mingw"])
@@ -337,7 +347,8 @@ def device_library(args, tool, env):
     r = run(cmd, env=e)
     if r.returncode:
         if "may not be installed" in r.stderr or "can't find crate for `std`" in r.stderr:
-            raise Missing(f"the Rust std for {tool.target['rust']}: run `rustup target add {tool.target['rust']}`")
+            chain = args.rust_toolchain or pinned_toolchain(os.path.dirname(manifest))
+            raise Missing(f"the Rust std for {tool.target['rust']} in toolchain {chain}: run `rustup target add --toolchain {chain} {tool.target['rust']}`")
         sys.exit(f"{' '.join(cmd)}\n{r.stderr}")
     lib = glob.glob(os.path.join(target_dir, tool.target["rust"], "release", "librelift_gb_devices.a")) + glob.glob(os.path.join(target_dir, tool.target["rust"], "release", "relift_gb_devices.lib"))
     if not lib:

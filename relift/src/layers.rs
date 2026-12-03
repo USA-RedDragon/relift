@@ -435,6 +435,7 @@ pub(crate) fn compile_layers(
             "-luserenv",
             "-lntdll",
             "-lbcrypt",
+            crate::xlate::WINDOWS_SYNCH_LIB,
         ]
         .map(String::from)
         .into()
