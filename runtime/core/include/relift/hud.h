@@ -194,6 +194,12 @@ RL_RUNTIME_API void rl_hud_set_place_box(int place, float x0, float x1, float y0
  * 1 and 1 at the design shape.
  */
 RL_RUNTIME_API void rl_hud_scale(float *qx, float *qy);
+/**
+ * @brief The shape of the screen the game shows on, width over height, for a picture that matches the monitor: the
+ * main display's size as the window backend reports it before any window opens, or in a headless run the size
+ * debug.headless_size names. 0 when neither is known.
+ */
+RL_RUNTIME_API float rl_screen_aspect(void);
 /** @brief Plans once per presented frame (rl_frame_count): call it from a hook that runs every frame. */
 RL_RUNTIME_API void rl_hud_tick(void);
 /** @brief Nonzero while every pane should remake its transform: a few frames after a change of the shape or the plan. */
