@@ -997,59 +997,12 @@ static bool index_spans(void)
  * spans overlap, as a scan of the list finds it: the candidates start at or below guest and within the longest span
  * of it, found by a binary search.
  */
-/** @brief Guest span lookups, answers taken from the span memo (RELIFT_NVN_SPAN_MEMO), and index searches. */
+/** @brief Guest span lookups, last-span hits (none: the index has no cache), and index searches. */
 uint64_t nvn_span_stat[3];
-
-static const struct pool_span *guest_span_search(uint64_t guest, uint64_t size, bool whole);
-
-/**
- * @brief RELIFT_NVN_SPAN_MEMO=1 (RELIFT_NVN_AB=SPAN_MEMO:<n> for the in-run A/B): this thread's last answers of
- * guest_span by guest address, size and wholeness, each for the spans' generation it was found in (plus one); any span
- * made, changed or gone moves the generation. g_pools.lock held for reading.
- */
-#define SPAN_MEMO 512u
-static __thread struct {
-    uint64_t gen, guest, size;
-    bool whole;
-    const struct pool_span *p;
-} span_memo[SPAN_MEMO];
-
-static int span_memo_forced = -1;
-
-void nvn_span_memo_force(int on) { span_memo_forced = on; }
-
-static bool span_memo_on(void)
-{
-    static int on = -1;
-    static int8_t is_ab = -1;
-    if (span_memo_forced >= 0)
-        return span_memo_forced;
-    return nvn_flag("RELIFT_NVN_SPAN_MEMO", &on, &is_ab);
-}
 
 static const struct pool_span *guest_span(uint64_t guest, uint64_t size, bool whole)
 {
     nvn_span_stat[0]++;
-    if (!span_memo_on())
-        return guest_span_search(guest, size, whole);
-    uint64_t gen = g_pools.gen + 1;
-    uint64_t h = (guest * 0x9E3779B97F4A7C15ull ^ size * 0xC2B2AE3D27D4EB4Full ^ whole) * 0x9E3779B97F4A7C15ull;
-    uint32_t k = (uint32_t)(h >> 55);
-    if (span_memo[k].gen == gen && span_memo[k].guest == guest && span_memo[k].size == size && span_memo[k].whole == whole) {
-        nvn_span_stat[1]++;
-        return span_memo[k].p;
-    }
-    const struct pool_span *p = guest_span_search(guest, size, whole);
-    span_memo[k].gen = gen;
-    span_memo[k].guest = guest;
-    span_memo[k].size = size;
-    span_memo[k].whole = whole;
-    span_memo[k].p = p;
-    return p;
-}
-
-static const struct pool_span *guest_span_search(uint64_t guest, uint64_t size, bool whole)
-{
     nvn_span_stat[2]++;
     if (!index_spans()) {
         for (uint32_t i = 0; i < g_pools.n; i++) {

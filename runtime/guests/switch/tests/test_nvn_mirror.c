@@ -5142,53 +5142,6 @@ static bool migrate_up(rl_ctx **c, uint64_t *heap)
     return true;
 }
 
-/** @brief Whether the span memo and a plain search give the same answer for guest, size, both looked up twice. */
-static bool span_memo_agrees(uint64_t guest, uint64_t size)
-{
-    void *b[3];
-    uint64_t o[3];
-    bool f[3];
-    nvn_span_memo_force(1);
-    f[0] = nvn_guest_buffer(guest, size, &b[0], &o[0]);
-    f[1] = nvn_guest_buffer(guest, size, &b[1], &o[1]);
-    nvn_span_memo_force(0);
-    f[2] = nvn_guest_buffer(guest, size, &b[2], &o[2]);
-    nvn_span_memo_force(1);
-    for (int k = 0; k < 2; k++)
-        if (f[k] != f[2] || (f[k] && (b[k] != b[2] || o[k] != o[2])))
-            return false;
-    return true;
-}
-
-TEST(nvn_guest_buffer_lookups_from_the_span_memo_follow_pools_made_and_finalized)
-{
-    rl_ctx *c;
-    uint64_t heap;
-    if (!migrate_up(&c, &heap))
-        return;
-    uint64_t hp = hos.vm.host_page;
-    uint64_t a = (heap + 0x60000 + 0xffff) & ~0xffffull, size = 16 * hp, pool = heap + 0x300;
-    CHECK(span_memo_agrees(a + 0x40, 4));
-    CHECK(nvn_pool_make(pool, a, size, 0));
-    uint64_t hits = nvn_span_stat[1];
-    CHECK(span_memo_agrees(a + 0x40, 4));
-    CHECK(nvn_span_stat[1] > hits);
-    CHECK(span_memo_agrees(a + size - 2, 4));
-    CHECK(span_memo_agrees(a + size + 0x40, 4));
-    CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool, 0, 0, 0), RET);
-    CHECK(span_memo_agrees(a + 0x40, 4));
-    CHECK(span_memo_agrees(a + size + 0x40, 4));
-    CHECK(nvn_pool_make(pool, a, 2 * size, 0));
-    CHECK(span_memo_agrees(a + 0x40, 4));
-    CHECK(span_memo_agrees(a + size - 2, 4));
-    CHECK(span_memo_agrees(a + size + 0x40, 4));
-    void *buf;
-    uint64_t off;
-    CHECK(nvn_guest_buffer(a + size + 0x40, 4, &buf, &off));
-    CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool, 0, 0, 0), RET);
-    nvn_span_memo_force(-1);
-}
-
 /* A mirror made at a freed import's device address by the import's opaque capture addresses takes that address, and
  * after its first sync a program reading through the address sees the guest's bytes. */
 TEST(nvn_mirror_made_at_a_freed_imports_address_takes_it_and_holds_the_guests_bytes)
