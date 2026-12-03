@@ -813,6 +813,27 @@ int64_t hio_epoll_wait(int ep, hio_epoll_event *out, int max, int64_t timeout_ns
     (void)waker;
     return -L_ENOSYS;
 }
+int64_t hio_inotify_init1(uint32_t flags)
+{
+    (void)flags;
+    return -L_ENOSYS;
+}
+
+int64_t hio_inotify_add_watch(int fd, const char *path, uint32_t mask)
+{
+    (void)fd;
+    (void)path;
+    (void)mask;
+    return -L_ENOSYS;
+}
+
+int64_t hio_inotify_rm_watch(int fd, int wd)
+{
+    (void)fd;
+    (void)wd;
+    return -L_ENOSYS;
+}
+
 int64_t hio_eventfd(uint32_t init, uint32_t flags)
 {
     (void)init;

@@ -1,6 +1,6 @@
 /**
  * @file event.c
- * @brief eventfd, timerfd and epoll: a runtime with its own scheduler (Go's
+ * @brief eventfd, timerfd, inotify and epoll: a runtime with its own scheduler (Go's
  * netpoller and timers) sleeps in an epoll wait and is woken through an
  * eventfd or a timerfd. Each call forwards to the host layer (hostio.h),
  * which gives the host's own object where it has one.
@@ -19,6 +19,9 @@ enum {
     TFD_CLOEXEC = 02000000,
     TFD_TIMER_ABSTIME = 1,
     EPOLL_CLOEXEC = 02000000,
+    IN_NONBLOCK = 04000,
+    IN_CLOEXEC = 02000000,
+    IN_DONT_FOLLOW = 0x02000000,
     EP_MAX_EVENTS = 1024
 };
 
@@ -148,9 +151,47 @@ static int64_t sys_epoll_pwait(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     }
 }
 
+/** @brief inotify_init1(2): the host's inotify object, whose events read as Linux records on a Linux host. */
+static int64_t sys_inotify_init1(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    uint32_t flags = (uint32_t)a[0];
+    if (flags & ~(uint32_t)(IN_NONBLOCK | IN_CLOEXEC))
+        return -L_EINVAL;
+    return install(hio_inotify_init1(flags), (flags & IN_CLOEXEC) != 0);
+}
+
+/** @brief inotify_add_watch(2) on the guest path, mapped as every path call maps it. */
+static int64_t sys_inotify_add_watch(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    int h = lx_host_fd((int)a[0]);
+    if (h < 0)
+        return -L_EBADF;
+    char path[4096], hp[4096];
+    int64_t rc = lx_cstr(a[1], path, sizeof path);
+    if (rc < 0)
+        return rc;
+    rc = lx_host_path_at(path, hp, sizeof hp, ((uint32_t)a[2] & IN_DONT_FOLLOW) == 0);
+    return rc < 0 ? rc : hio_inotify_add_watch(h, hp, (uint32_t)a[2]);
+}
+
+static int64_t sys_inotify_rm_watch(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    int h = lx_host_fd((int)a[0]);
+    return h < 0 ? -L_EBADF : hio_inotify_rm_watch(h, (int)a[1]);
+}
+
 lx_sys_fn *lx_event_call(uint32_t nr)
 {
     switch (nr) {
+    case NR_inotify_init1: return sys_inotify_init1;
+    case NR_inotify_add_watch: return sys_inotify_add_watch;
+    case NR_inotify_rm_watch: return sys_inotify_rm_watch;
     case NR_eventfd2: return sys_eventfd2;
     case NR_epoll_create1: return sys_epoll_create1;
     case NR_epoll_ctl: return sys_epoll_ctl;

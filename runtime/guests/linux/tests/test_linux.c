@@ -1117,6 +1117,39 @@ TEST(a_signal_interrupts_a_blocking_pipe_read_and_a_sleep)
     CHECK_EQ(lx_wait(lx_host_fd(fds[0]), L_POLLIN, 1000000000ll), L_POLLIN);
 }
 
+#if defined(__linux__)
+TEST(inotify_reports_a_file_made_in_a_watched_directory)
+{
+    char cwd[1024], dir[1200], p[1400];
+    CHECK(getcwd(cwd, sizeof cwd) != NULL);
+    snprintf(dir, sizeof dir, "%s/lxino.XXXXXX", cwd);
+    CHECK(mkdtemp(dir) != NULL);
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const uint64_t at = 0x401000, buf = 0x401800;
+    CHECK_EQ(sys(c, NR_inotify_init1, 0x1234, 0, 0, 0, 0, 0), -L_EINVAL);
+    int64_t fd = sys(c, NR_inotify_init1, 04000, 0, 0, 0, 0, 0);
+    CHECK(fd >= 3);
+    put_str(at, dir);
+    int64_t wd = sys(c, NR_inotify_add_watch, (uint64_t)fd, at, 0x100, 0, 0, 0);
+    CHECK(wd >= 1);
+    CHECK_EQ(sys(c, NR_read, (uint64_t)fd, buf, 256, 0, 0, 0), -L_EAGAIN);
+    snprintf(p, sizeof p, "%s/made", dir);
+    write_text(p, "x");
+    int64_t n = sys(c, NR_read, (uint64_t)fd, buf, 256, 0, 0, 0);
+    CHECK(n >= 16 + 5);
+    CHECK_EQ((int64_t)rl_ld32(rl_mem_base(), buf), wd);
+    CHECK_EQ(rl_ld32(rl_mem_base(), buf + 4), 0x100u);
+    CHECK(strcmp(cstr(buf + 16), "made") == 0);
+    CHECK_EQ(sys(c, NR_inotify_rm_watch, (uint64_t)fd, (uint64_t)wd, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_inotify_rm_watch, (uint64_t)fd, (uint64_t)wd, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_inotify_add_watch, 77, at, 0x100, 0, 0, 0), -L_EBADF);
+    CHECK_EQ(sys(c, NR_close, (uint64_t)fd, 0, 0, 0, 0, 0), 0);
+    unlink(p);
+    rmdir(dir);
+}
+#endif
+
 #ifndef _WIN32
 TEST(a_guest_root_holds_the_programs_paths_and_the_kernel_views_stay_the_hosts)
 {
