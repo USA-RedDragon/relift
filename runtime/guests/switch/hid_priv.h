@@ -65,6 +65,8 @@ uint32_t hid_core_styles(void);
 void hid_core_set_players(const uint32_t *ids, uint32_t n);
 /** @brief True when the slot is among the supported ids. */
 bool hid_core_player_supported(uint32_t slot);
+/** @brief The npad style (HID_STYLE_*) slot reports now, 0 when it has none (no controller there). */
+uint32_t hid_core_npad_style(uint32_t slot);
 /** @brief Joy hold type. */
 void hid_core_set_joy_hold(uint64_t hold);
 uint64_t hid_core_joy_hold(void);

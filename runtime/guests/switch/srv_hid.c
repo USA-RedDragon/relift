@@ -524,6 +524,24 @@ static rl_result send_vibration_value_in_mode(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/**
+ * @brief IsOunceVibrationDeviceMounted (220, 20.0.0+): the vibration device handle and the ARUID (with a PID), a bool
+ * out. The layout is the game's SDK proxy's (the handle at +0x10 of the raw data, the ARUID at +0x18, one byte out).
+ * Mounted only for a player whose reported style is a Switch 2 controller's (HID_STYLES_OUNCE), so it follows what
+ * GetNpadStyleSet and the shared memory say; 211 answers for the earlier controllers' vibration devices.
+ */
+static rl_result is_ounce_vibration_device_mounted(rl_ipc_req *r)
+{
+    NEED(r, in_u32_aruid, in);
+    vib_handle h;
+    memcpy(&h, &in.v, sizeof h);
+    uint32_t slot;
+    bool mounted = hid_slot_from_id(h.player_id, &slot) && (hid_core_npad_style(slot) & HID_STYLES_OUNCE) != 0;
+    uint8_t *o = rl_ipc_out(r, 1);
+    o[0] = mounted ? 1 : 0;
+    return KR_SUCCESS;
+}
+
 static rl_result get_actual_vibration_value(rl_ipc_req *r)
 {
     NEED(r, in_u32_aruid, in);
@@ -728,10 +746,7 @@ static const rl_ipc_cmd hid_cmds[] = {
     STUB_OUT(211, "IsVibrationDeviceMounted", out_true),
     { 213, "SendVibrationValueInMode", send_vibration_value_in_mode },
     RL_SRV_STUB(214, "SendVibrationValuesEnqueued"),
-    /* Switch 2 (20.0.0+): whether a Switch 2 controller's vibration device is mounted. relift presents only the
-       earlier controllers (srv_hid_dev.c), so none is: false. Unanswered, the call fails and Ocarina (Switch 2)
-       stops when the ocarina comes out. */
-    STUB_OUT(220, "IsOunceVibrationDeviceMounted", out_zero1),
+    { 220, "IsOunceVibrationDeviceMounted", is_ounce_vibration_device_mounted },
     RL_SRV_STUB(300, "ActivateConsoleSixAxisSensor"),
     RL_SRV_STUB(301, "StartConsoleSixAxisSensor"),
     RL_SRV_STUB(302, "StopConsoleSixAxisSensor"),

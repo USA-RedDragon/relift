@@ -940,6 +940,14 @@ void hid_core_set_players(const uint32_t *ids, uint32_t n)
     pthread_mutex_unlock(&g_m);
 }
 
+uint32_t hid_core_npad_style(uint32_t slot)
+{
+    pthread_mutex_lock(&g_m);
+    uint32_t v = g.mem && slot < NPAD_SLOTS ? g.mem->npads[slot].state.style_set : 0;
+    pthread_mutex_unlock(&g_m);
+    return v;
+}
+
 bool hid_core_player_supported(uint32_t slot)
 {
     pthread_mutex_lock(&g_m);
