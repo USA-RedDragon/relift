@@ -43,7 +43,7 @@ static void after(void);
 static const rl_setting_def *spun(const row *r)
 {
     const rl_setting_def *d = pr->spins ? pr->spins(&g, r) : NULL;
-    return d && d->type == RL_SETTING_ENUM && d->nchoices ? d : NULL;
+    return d && ((d->type == RL_SETTING_ENUM && d->nchoices) || d->type == RL_SETTING_BOOL) ? d : NULL;
 }
 
 void rl_menu_set_presenter(const rl_menu_presenter *p)
@@ -864,6 +864,7 @@ static void close_screen(int next)
 {
     g.state = RL_MENU_CLOSED;
     g.dialog = false;
+    g.compact = false;
     g.capture = false;
     g.choice_key[0] = g.sub[0] = 0;
     g.scroll = 0;
@@ -1289,6 +1290,7 @@ void rl_menu_open(int what, bool launcher)
     g.sidebar = false;
     g.home = true;
     g.dialog = g.capture = false;
+    g.compact = false;
     g.choice_key[0] = g.sub[0] = 0;
     g.scroll = 0;
     wake();
@@ -1308,6 +1310,14 @@ int rl_menu_state(void)
     int s = g.state;
     pthread_mutex_unlock(&g.lock);
     return s;
+}
+
+bool rl_menu_compact(void)
+{
+    pthread_mutex_lock(&g.lock);
+    bool c = g.state == RL_MENU_SETTINGS && g.compact;
+    pthread_mutex_unlock(&g.lock);
+    return c;
 }
 
 bool rl_menu_launcher(void)
@@ -1441,6 +1451,15 @@ void rl_menu_nav(int nav)
                 g.capture = g.dialog = false;
             }
             wake();
+        } else if (nav == RL_MENU_COMPACT) {
+            g.compact = pr->compact_bar && !g.compact;
+            g.sidebar = false;
+            g.choice_key[0] = 0;
+            if (g.compact && (g.focus < 0 || g.focus >= n || !rl_menu_row_focusable(&rows[g.focus])))
+                g.focus = g.nfocus ? g.focusable[0] : 0;
+            wake();
+        } else if (nav == RL_MENU_BACK && g.compact) {
+            leave_screen();
         } else if (nav == RL_MENU_BACK) {
             back();
         } else if (nav == RL_MENU_NEXT || nav == RL_MENU_PREV) {
@@ -1468,11 +1487,15 @@ void rl_menu_nav(int nav)
             else if ((nav == RL_MENU_LEFT || nav == RL_MENU_RIGHT) && r && spun(r)) {
                 /* a spinner: the choice before or after, round the ends */
                 const rl_setting_def *d = spun(r);
-                char v[256];
-                rl_setting_text(d->key, RL_SOURCE_ENV, v, sizeof v);
-                int i = choice_index(d, v), nc = (int)d->nchoices;
-                i = ((i < 0 ? 0 : i) + (nav == RL_MENU_LEFT ? nc - 1 : 1)) % nc;
-                queue(d->key, d->choices[i], false);
+                if (d->type == RL_SETTING_BOOL) {
+                    queue(d->key, nav == RL_MENU_LEFT ? "false" : "true", false);
+                } else {
+                    char v[256];
+                    rl_setting_text(d->key, RL_SOURCE_ENV, v, sizeof v);
+                    int i = choice_index(d, v), nc = (int)d->nchoices;
+                    i = ((i < 0 ? 0 : i) + (nav == RL_MENU_LEFT ? nc - 1 : 1)) % nc;
+                    queue(d->key, d->choices[i], false);
+                }
             } else if ((nav == RL_MENU_LEFT || nav == RL_MENU_RIGHT) && r && r->kind == K_SLIDER)
                 slider_step(r->d, nav == RL_MENU_LEFT ? -1 : 1, 0);
             else if ((nav == RL_MENU_LEFT || nav == RL_MENU_RIGHT) && r && r->kind == K_TABS) {
@@ -1487,7 +1510,7 @@ void rl_menu_nav(int nav)
                         break;
                     }
                 }
-            } else if (nav == RL_MENU_LEFT && !portrait()) {
+            } else if (nav == RL_MENU_LEFT && !portrait() && !g.compact) {
                 /* the left column, then the pages */
                 if (r && two && r->x > rows[0].x + 10) {
                     for (int i = 0; i < g.nfocus; i++) {

@@ -37,7 +37,12 @@ enum rl_menu_nav {
     /** @brief Shift+Tab, L: the page before. */
     RL_MENU_PREV = 7,
     /** @brief Delete: clears a button's binding while one is asked for. */
-    RL_MENU_CLEAR = 8
+    RL_MENU_CLEAR = 8,
+    /**
+     * @brief The compact menu key (setting menu.compact_key) let go alone, X: the settings screen as a compact bar
+     * (the focused row alone, over the game) or back to the whole screen.
+     */
+    RL_MENU_COMPACT = 9
 };
 
 /** @brief Why the settings screen closed (rl_menu_host.closed). */
@@ -114,6 +119,8 @@ RL_RUNTIME_API void rl_menu_close(void);
 RL_RUNTIME_API int rl_menu_state(void);
 /** @brief True when a screen opened before the game started is showing (launcher mode). */
 RL_RUNTIME_API bool rl_menu_launcher(void);
+/** @brief True while the settings screen shows as the compact bar (RL_MENU_COMPACT). */
+RL_RUNTIME_API bool rl_menu_compact(void);
 
 /** @brief Keyboard and controller navigation (enum rl_menu_nav). */
 RL_RUNTIME_API void rl_menu_nav(int nav);

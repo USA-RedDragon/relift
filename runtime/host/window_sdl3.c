@@ -1302,10 +1302,28 @@ static void toggle_fullscreen(void)
     rl_settings_save("video.fullscreen", rl_setting_bool("video.fullscreen") ? "false" : "true");
 }
 
+/** @brief The compact menu key (setting menu.compact_key, declared by a presenter that draws the compact bar). */
+static SDL_Keycode compact_key(void)
+{
+    return rl_settings_def("menu.compact_key") && rl_setting_enum("menu.compact_key") == 1 ? SDLK_RCTRL : SDLK_RSHIFT;
+}
+
+/** @brief The compact menu key is down and no other key was pressed since: letting it go is RL_MENU_COMPACT. */
+static bool g_compact_armed;
+
 /** @brief The keys every guest gets (F1, F2, F11) and the menu's own input; true when the event was the menu's. */
 static bool menu_event(const SDL_Event *e)
 {
     bool open = rl_menu_state() != RL_MENU_CLOSED;
+    if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat)
+        g_compact_armed = e->key.key == compact_key() && rl_menu_state() == RL_MENU_SETTINGS;
+    if (e->type == SDL_EVENT_KEY_UP && e->key.key == compact_key() && g_compact_armed) {
+        g_compact_armed = false;
+        if (rl_menu_state() == RL_MENU_SETTINGS && !rl_menu_capturing()) {
+            rl_menu_nav(RL_MENU_COMPACT);
+            return true;
+        }
+    }
     switch (e->type) {
     case SDL_EVENT_KEY_DOWN: {
         SDL_Keycode k = e->key.key;
@@ -1396,6 +1414,7 @@ static bool menu_event(const SDL_Event *e)
         case SDL_GAMEPAD_BUTTON_START: rl_menu_nav(RL_MENU_BACK); break;
         case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: rl_menu_nav(RL_MENU_PREV); break;
         case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: rl_menu_nav(RL_MENU_NEXT); break;
+        case SDL_GAMEPAD_BUTTON_WEST: rl_menu_nav(RL_MENU_COMPACT); break;
         default: break;
         }
         return true;

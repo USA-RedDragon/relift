@@ -115,6 +115,8 @@ struct rl_menu_model {
     char capture_key[96];
     float scroll;
     int pause_focus;
+    /** @brief The compact bar shows: the focused row alone over the game (a presenter without one draws the screen). */
+    bool compact;
     /* the message over the screen */
     bool dialog;
     char dlg_title[192], dlg_body[384];
@@ -169,12 +171,15 @@ typedef struct rl_menu_presenter {
     void (*reset)(void);
     /**
      * @brief The choice setting Left and Right step in place on row r (a spinner: the row's own, or another an action
-     * row shows), NULL where they move the focus; and a choice row it spins no longer opens its choices. NULL: none.
+     * row shows; a switch's Left is off and Right on), NULL where they move the focus; and a choice row it spins no
+     * longer opens its choices. NULL: none.
      */
     const rl_setting_def *(*spins)(const rl_menu_model *m, const rl_menu_row *r);
     /** @brief The page the next (dir 1) or previous (-1) tab shows (a look with tabs of its own), -1 for the page
      * order's; NULL: the page order's. */
     int (*next_page)(const rl_menu_model *m, int dir);
+    /** @brief Whether it draws the compact bar (rl_menu_model.compact); RL_MENU_COMPACT does nothing otherwise. */
+    bool compact_bar;
 } rl_menu_presenter;
 
 /** @brief The approved mockups on the compile screen's canvas (menu_draw.c). */
