@@ -20,6 +20,12 @@ enum {
     PINNED = 0x1500,
     MENU_ROOT = 0x2000,
     MENU_ITEM = 0x2100,
+    MENU_SPAN = 0x2200,
+    MENU_GROW = 0x2300,
+    STRIP = 0x2400,
+    PAGE0 = 0x2410,
+    SPLIT_BG = 0x2420,
+    LIST = 0x2500,
     HUD_LAYOUT = 0x9000,
     MENU_LAYOUT = 0x9100,
 };
@@ -37,6 +43,14 @@ static rl_hud_class classify(uint64_t pane, uint64_t group)
         c.place = 1;
     if (pane == MAP)
         c.place = 2;
+    if (pane == MENU_GROW)
+        c.rule = RL_HUD_GROW;
+    if (pane == STRIP)
+        c.rule = RL_HUD_STRIP;
+    if (pane == SPLIT_BG)
+        c.rule = RL_HUD_SPLIT;
+    if (pane == LIST)
+        c.rule = RL_HUD_KEEP_WIDE;
     return c;
 }
 
@@ -51,14 +65,14 @@ static const rl_hud_game g_game = { classify, alive, NULL };
 
 static rl_hud_shape shape(float ratio)
 {
-    rl_hud_shape s = { ratio, 16.0f / 9.0f, 1920.0f, 1080.0f, 1, 12.0f / 5.0f, 48.0f / 9.0f, 1.5f, 0 };
+    rl_hud_shape s = { ratio, 16.0f / 9.0f, 1920.0f, 1080.0f, 1, 12.0f / 5.0f, 48.0f / 9.0f, 1.5f, 0, 0, 0.0f };
     return s;
 }
 
 /** @brief Places a pane under parent (0: a root) and returns what the planner said. */
 static rl_hud_move place(uint64_t key, uint64_t parent, uint64_t group, float x, float y, float w, float h, int drawn)
 {
-    rl_hud_pane p = { key, group, x, y, w, h, 1, 1, (uint8_t)drawn, 0 };
+    rl_hud_pane p = { key, group, x, y, w, h, 1, 1, (uint8_t)drawn, 0, 0, 0, 0.0f };
     rl_hud_move m;
     rl_hud_parent(parent);
     rl_hud_placed(&p, &m);
@@ -248,4 +262,56 @@ TEST(hud_a_placed_group_can_span_a_given_rectangle)
     const float mid = 1530.0f + ex;
     CHECK(near(placed_at(mid, m[3].place_scale, m[3].place_x), mid - 0.3f * half));
     CHECK(near(placed_at(-700.0f, m[3].place_scale, m[3].place_y), -700.0f));
+}
+
+/** @brief One frame of a made-up menu: a side pane, a spanning bar, a panel, a strip of two pages, a list. */
+static void menu_frame(rl_hud_move m[8], float list_w)
+{
+    m[0] = place(MENU_ROOT, 0, MENU_LAYOUT, 0, 0, 3840, 2160, 0);
+    m[1] = place(MENU_ITEM, MENU_ROOT, MENU_LAYOUT, -1700, 0, 200, 200, 1);
+    m[2] = place(MENU_SPAN, MENU_ROOT, MENU_LAYOUT, 0, 500, 3840, 100, 1);
+    m[3] = place(MENU_GROW, MENU_ROOT, MENU_LAYOUT, 900, 0, 1000, 1000, 1);
+    m[4] = place(STRIP, MENU_ROOT, MENU_LAYOUT, -4280, 0, 0, 0, 0);
+    m[5] = place(PAGE0, STRIP, MENU_LAYOUT, -4280 + m[4].dx, 0, 100, 100, 1);
+    m[6] = place(SPLIT_BG, STRIP, MENU_LAYOUT, m[4].dx, 0, 3840, 2160, 1);
+    rl_hud_pane p = { LIST, MENU_LAYOUT, 0, -500, list_w, 100, 1, 1, 1, 0, 0, 1, list_w };
+    rl_hud_parent(MENU_ROOT);
+    rl_hud_placed(&p, &m[7]);
+}
+
+TEST(hud_extended_menus_move_out_by_the_whole_extra_width)
+{
+    start();
+    rl_hud_shape s = shape(32.0f / 9.0f);
+    s.menus = 1;
+    s.page_stride = 4280.0f;
+    CHECK_EQ(rl_hud_set_shape(&s), 1);
+    CHECK(near(rl_hud_built(LIST, MENU_LAYOUT, 600.0f), 1200.0f));
+    CHECK(rl_hud_built(MENU_ITEM, MENU_LAYOUT, 200.0f) == 0.0f);
+    rl_hud_move m[8];
+    menu_frame(m, 1200);
+    CHECK(m[7].set_width == 0.0f);
+    menu_frame(m, 600);
+    rl_frame_presented();
+    rl_hud_tick();
+    menu_frame(m, 600);
+    CHECK(near(m[1].dx, -1920.0f));
+    CHECK(near(m[2].wide, 2.0f) && m[2].dx == 0.0f);
+    CHECK(near(m[3].wide, (1000.0f + 3840.0f) / 1000.0f) && m[3].dx == 0.0f);
+    CHECK(near(m[4].dx, -3840.0f));
+    CHECK(near(m[5].dx, 0.0f));
+    CHECK(near(m[6].dx, 3840.0f));
+    CHECK(near(rl_hud_split(SPLIT_BG), 1920.0f));
+    CHECK(rl_hud_split(PAGE0) == 0.0f);
+    CHECK(near(m[7].set_width, 1200.0f) && m[7].wide == 1.0f);
+    menu_frame(m, 1200);
+    CHECK(m[7].set_width == 0.0f);
+    s.menus = 0;
+    rl_hud_set_shape(&s);
+    menu_frame(m, 1200);
+    rl_frame_presented();
+    rl_hud_tick();
+    menu_frame(m, 1200);
+    CHECK(m[1].dx == 0.0f && m[2].wide == 1.0f && m[4].dx == 0.0f && m[6].dx == 0.0f);
+    CHECK(rl_hud_split(SPLIT_BG) == 0.0f);
 }

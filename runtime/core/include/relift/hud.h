@@ -26,6 +26,11 @@
  * across the middle is looked into; what is off the canvas or wider than it (a scrolling strip) is left alone. Up and
  * down the same, when the HUD is drawn smaller than its design size (a narrower screen).
  *
+ * With rl_hud_shape.menus on a wider picture, every menu's layout (a root that is not the HUD's, not held, not placed
+ * from the world and not kept whole) is planned the same way by the picture's whole extra width: its side panes at the
+ * screen's edges, its spanning panes the screen's width, the pages of a strip spaced wider apart (RL_HUD_STRIP), and
+ * the rules RL_HUD_GROW, RL_HUD_KEEP_WIDE and RL_HUD_SPLIT for what the game half draws by hand.
+ *
  * Canvas units: the design canvas spans -half_w to half_w across and -half_h to half_h up, y up, origin in its middle.
  * The planner keeps one table of panes for the process. Every function is safe from any thread; rl_hud_placed and
  * rl_hud_size are lock-free, the plan runs on the thread that calls rl_hud_tick first after a present.
@@ -52,6 +57,12 @@ enum rl_hud_kind {
     RL_HUD_WHOLE = 2,
     /** @brief A layout held at the HUD's size where the game puts it, moved only by rule (RL_HUD_IN_RIGHT). */
     RL_HUD_HELD = 3,
+    /** @brief A page of a menu that the menu places by hand (one of a strip's): never planned as a whole; its own
+     * panes are, while the menus are planned. */
+    RL_HUD_PAGE = 4,
+    /** @brief A page with its own canvas: its root, held by a pane of another layout, counts as at the canvas's origin
+     * and is planned as a root while the menus are planned. */
+    RL_HUD_CANVAS = 5,
 };
 
 /** @brief How a pane is planned, by its name (rl_hud_class.rule). */
@@ -74,6 +85,19 @@ enum rl_hud_rule {
     RL_HUD_MARK = 7,
     /** @brief In a held layout: moved in to the right side when the canvas at the HUD's size is wider than the screen. */
     RL_HUD_IN_RIGHT = 8,
+    /** @brief In a menu: left where it is, its own width (a list's, which cuts off what is in it) made the screen's. */
+    RL_HUD_KEEP_WIDE = 9,
+    /** @brief In a menu: left where it is, its drawn width grown by the menus' extra width at each side (a panel). */
+    RL_HUD_GROW = 10,
+    /** @brief In a menu: a strip of pages, its children rl_hud_shape.page_stride apart; the pages are spaced wider by
+     * twice the menus' extra width, each by its place along the strip, and the strip slides at the wider spacing. */
+    RL_HUD_STRIP = 11,
+    /** @brief In a menu: in a strip, its children are pages along it too, spaced as the strip's own. */
+    RL_HUD_PAGES = 12,
+    /** @brief In a menu: a background the game half draws in pieces when it is spaced (rl_hud_split): never moved. */
+    RL_HUD_SPLIT = 13,
+    /** @brief Never moved while its root layout is shown as a menu (RL_HUD_MARK): kept over what that menu shows. */
+    RL_HUD_KEEP_TAB = 14,
 };
 
 /** @brief Flags of a pane's own layout (rl_hud_class.flags). */
@@ -134,6 +158,10 @@ typedef struct rl_hud_shape {
     float full;
     /** @brief 1: layouts with RL_HUD_IS_FILL are planned (their screen is not kept whole by the game half). */
     int fill;
+    /** @brief 1: on a wider picture the menus' layouts are planned by its whole extra width (an extended menu). */
+    int menus;
+    /** @brief The distance between the pages of a strip (RL_HUD_STRIP), in canvas units; 0 when none. */
+    float page_stride;
 } rl_hud_shape;
 
 /** @brief What the game half does with a pane it just placed (rl_hud_placed). */
@@ -148,6 +176,9 @@ typedef struct rl_hud_move {
     /** @brief A placement group's head (rl_hud_set_place), after dx and dy: scale the whole transform (matrix and
      * translation) by place_scale, then add place_x and place_y to the translation; 1, 0 and 0 otherwise. */
     float place_scale, place_x, place_y;
+    /** @brief A list or clip in a planned menu (rl_hud_pane.own_width): the width to store as the pane's own and mark
+     * its rectangle to be remade (wider, or the game's own again); 0: leave it. */
+    float set_width;
 } rl_hud_move;
 
 /** @brief A pane as the game just placed it: its final translation, size and anchor (rl_hud_placed). */
@@ -164,6 +195,13 @@ typedef struct rl_hud_pane {
     uint8_t drawn;
     /** @brief 1 when it holds another layout (a part): one at the canvas's origin is looked into as its parent's. */
     uint8_t part;
+    /** @brief 1 when it clips what is in it (a scissor): it moves with its contents when they all move one way. */
+    uint8_t clip;
+    /** @brief 1 when what is in it is cut off at its own width (a list or a clip): widened in a planned menu by its
+     * stored width (rl_hud_move.set_width), not by its drawn size. */
+    uint8_t own_width;
+    /** @brief Its own width as stored (before the drawn scale), for own_width panes. */
+    float stored_w;
 } rl_hud_pane;
 
 /** @brief Sets the game half; call once before the others. A second call replaces it and forgets every pane. */
@@ -210,6 +248,18 @@ RL_RUNTIME_API void rl_hud_parent(uint64_t parent);
 RL_RUNTIME_API void rl_hud_placed(const rl_hud_pane *p, rl_hud_move *move);
 /** @brief A pane's drawn size: widened or made taller when the plan says so. */
 RL_RUNTIME_API void rl_hud_size(uint64_t key, float *w, float *h);
+/**
+ * @brief For an RL_HUD_SPLIT pane while it is spaced along a strip: the menus' extra width, in canvas units, that the
+ * game half draws its background apart by (its left half that far left, its right half that far right, the middle
+ * stretched between); 0 otherwise.
+ */
+RL_RUNTIME_API float rl_hud_split(uint64_t key);
+/**
+ * @brief A pane of a layout just made, before the game first lays it out, with its stored width: the width to store
+ * now (an RL_HUD_KEEP_WIDE list in a planned menu, which places its items by its width as it opens, so widening it
+ * at its first placing left them where the narrower width put them), or 0 to leave it.
+ */
+RL_RUNTIME_API float rl_hud_built(uint64_t key, uint64_t group, float stored_w);
 /** @brief Forgets the game half, the shape and every pane (tests). */
 RL_RUNTIME_API void rl_hud_reset(void);
 
