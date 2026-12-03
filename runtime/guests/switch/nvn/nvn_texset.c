@@ -1588,6 +1588,10 @@ typedef struct fine_set {
  * the texture object generation moved, a handle's registration changed, a slot was written. */
 static struct {
     uint64_t calls, hits, empty, rare, reg, slot, kept;
+    /** @brief Of the sets with none kept, those whose entry another set held (an eviction); and the sets bound the
+     * long way that were not kept, by why: a handle left without an image (unregistered, or its storage gone), a
+     * slot or registration that moved during the binds, the rare key or texture object generation that moved. */
+    uint64_t evicted, nk_null, nk_moved, nk_rare;
 } fine_n;
 
 void nvn_texset_bind_set_report(double frames)
@@ -1597,9 +1601,11 @@ void nvn_texset_bind_set_report(double frames)
     if (fine_n.calls)
         rl_log(RL_LOG_INFO, "nvn",
                "texture handle sets per present: %.1f bound, %.1f taken from the memo; misses: %.1f none kept, "
-               "%.1f rare key, %.1f registration, %.1f slot written; %.1f kept",
+               "%.1f rare key, %.1f registration, %.1f slot written; %.1f kept; of none kept %.1f evicted by another set; "
+               "not kept: %.1f a handle without an image, %.1f a slot or registration moved, %.1f the rare key moved",
                fine_n.calls / frames, fine_n.hits / frames, fine_n.empty / frames, fine_n.rare / frames,
-               fine_n.reg / frames, fine_n.slot / frames, fine_n.kept / frames);
+               fine_n.reg / frames, fine_n.slot / frames, fine_n.kept / frames, fine_n.evicted / frames,
+               fine_n.nk_null / frames, fine_n.nk_moved / frames, fine_n.nk_rare / frames);
     memset(&fine_n, 0, sizeof fine_n);
 }
 
@@ -1659,9 +1665,10 @@ static int bind_set_fine(replay *r, const void *owner, uint32_t bank, uint32_t n
         }
     } else {
         fine_n.empty++;
+        fine_n.evicted += b->owner != NULL;
     }
     b->owner = NULL;
-    bool keep = true, live = false;
+    bool keep = true, live = false, null = false;
     for (uint32_t i = 0; i < n; i++) {
         int rc = nvn_texset_bind(r, handles[i], &kind[i], &dim[i], &slot[i]);
         if (rc != RL_OK)
@@ -1669,6 +1676,7 @@ static int bind_set_fine(replay *r, const void *owner, uint32_t bank, uint32_t n
         uint32_t sl = slot[i];
         if (sl >= t.ntex || !t.tex_img[sl]) {
             keep = false;
+            null = true;
             continue;
         }
         live |= !t.last_by_snap;
@@ -1678,8 +1686,14 @@ static int bind_set_fine(replay *r, const void *owner, uint32_t bank, uint32_t n
     for (uint32_t i = 0; i < n && keep; i++)
         keep = __atomic_load_n(&t.slot_ser[slot[i]], __ATOMIC_ACQUIRE) == b->ser[i] &&
                t.tex_img[slot[i]] == b->img[i] && nvn_tex_reg_serial(handles[i] & 0xfffffu) == reg[i];
-    if (keep && nvn_texset_rare_key() == rare &&
-        __atomic_load_n(&nvn_texset_texobj_gen, __ATOMIC_ACQUIRE) == texobj) {
+    bool same_rare = nvn_texset_rare_key() == rare && __atomic_load_n(&nvn_texset_texobj_gen, __ATOMIC_ACQUIRE) == texobj;
+    if (null)
+        fine_n.nk_null++;
+    else if (!keep)
+        fine_n.nk_moved++;
+    else if (!same_rare)
+        fine_n.nk_rare++;
+    if (keep && same_rare) {
         b->owner = owner;
         b->bank = bank;
         b->n = n;
