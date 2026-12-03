@@ -30,10 +30,6 @@ static const uint8_t k_firmware[3] = { 19, 0, 0 };
 #define PROGRAM_ID_QLAUNCH 0x0100000000001000ull
 #define PROGRAM_ID_OVERLAY 0x010000000000100Cull
 
-const char *const rl_switch_language_codes[RL_SWITCH_LANGUAGES] = {
-    "ja", "en-US", "fr", "de", "it", "es", "zh-CN", "ko", "nl", "pt", "ru", "zh-TW", "en-GB", "fr-CA", "es-419",
-    "zh-Hans", "zh-Hant", "pt-BR",
-};
 #define N_LANGUAGES ((uint32_t)RL_SWITCH_LANGUAGES)
 #define LEGACY_LANGUAGE_MAX 0xFu
 #define DEFAULT_LANGUAGE 1u
