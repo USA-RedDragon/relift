@@ -43,13 +43,23 @@ bool rl_camfind_perspective(const float m[16], uint32_t flags)
     return w > 1e-4 * scale;
 }
 
-/** @brief The sample nearest to uv (0..1) of a W x H grid, or NAN outside it. */
+/**
+ * @brief The depth of a W x H grid of depth samples at uv (0 to 1), read bilinearly between the sample centres (edges
+ * clamped): exact on a flat surface, whose depth image values change linearly across the picture. NAN outside it.
+ */
 static float sample(const float *grid, double u, double v)
 {
     if (u < 0 || v < 0 || u >= 1 || v >= 1)
         return NAN;
-    uint32_t x = (uint32_t)(u * RL_CAMFIND_W), y = (uint32_t)(v * RL_CAMFIND_H);
-    return grid[y * RL_CAMFIND_W + x];
+    double gx = u * RL_CAMFIND_W - 0.5, gy = v * RL_CAMFIND_H - 0.5;
+    gx = gx < 0 ? 0 : gx > RL_CAMFIND_W - 1 ? RL_CAMFIND_W - 1 : gx;
+    gy = gy < 0 ? 0 : gy > RL_CAMFIND_H - 1 ? RL_CAMFIND_H - 1 : gy;
+    uint32_t x0 = (uint32_t)gx, y0 = (uint32_t)gy;
+    uint32_t x1 = x0 + 1 < RL_CAMFIND_W ? x0 + 1 : x0, y1 = y0 + 1 < RL_CAMFIND_H ? y0 + 1 : y0;
+    double fx = gx - x0, fy = gy - y0;
+    double top = grid[y0 * RL_CAMFIND_W + x0] * (1 - fx) + grid[y0 * RL_CAMFIND_W + x1] * fx;
+    double bottom = grid[y1 * RL_CAMFIND_W + x0] * (1 - fx) + grid[y1 * RL_CAMFIND_W + x1] * fx;
+    return (float)(top * (1 - fy) + bottom * fy);
 }
 
 double rl_camfind_score(const float *cur, const float *prev, uint32_t flags, const float *cur_depth,

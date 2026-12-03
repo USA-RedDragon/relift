@@ -43,7 +43,8 @@ RL_RUNTIME_API void rl_camfind_row_major(const float m[16], uint32_t flags, floa
 /**
  * @brief How well cur and prev (the candidate's 16 floats this frame and the frame before, as stored) take this
  * frame's depth samples (cur_depth, W x H, depth image values) to the frame before's (prev_depth): the share of the
- * samples that land in the picture and whose reprojected depth matches the frame before's within tol (in depth units),
+ * samples that land in the picture and whose reprojected depth matches the frame before's, read bilinearly between its
+ * samples, within tol (in depth units),
  * from 0 to 1; with no candidate (cur NULL: the identity) the share for a camera that did not move. -1 when fewer than
  * a quarter of the samples land in the picture or a matrix is not invertible.
  */
