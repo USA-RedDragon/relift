@@ -26,9 +26,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/** @brief Most bundled mods in one binary. */
-#define RL_MODS_MAX 64u
-
 /** @brief Bytes a mod writes into guest memory when it is on. */
 typedef struct rl_mod_data {
     /** @brief Guest address. */
@@ -91,6 +88,20 @@ typedef struct rl_mods {
  * has no variant.
  */
 RL_RUNTIME_API int rl_mods_choose(const rl_mods *m, bool *on);
+
+/** @brief One consistent set of on flags for every mod, as published by one start or one live switch. */
+typedef struct rl_mod_snapshot rl_mod_snapshot;
+
+/**
+ * @brief The newest snapshot, NULL before rl_mods_choose. It never changes and stays valid until at least 64 newer ones
+ * are published, so read what you need from it at once. Lock-free, any thread. Use it when several mods' flags must
+ * be read together; a sequence of rl_mod_on calls may span a switch.
+ */
+RL_RUNTIME_API const rl_mod_snapshot *rl_mods_snapshot(void);
+/** @brief Whether mod index is on in s; false for a NULL s or an index past the count. */
+RL_RUNTIME_API bool rl_mod_snapshot_on(const rl_mod_snapshot *s, uint32_t index);
+/** @brief The number of mods s covers (0 for NULL). */
+RL_RUNTIME_API uint32_t rl_mod_snapshot_count(const rl_mod_snapshot *s);
 
 /** @brief Whether bundled mod index (its place in rl_mods.mods) is on now; false before rl_mods_choose. Lock-free. */
 RL_RUNTIME_API bool rl_mod_on(uint32_t index);

@@ -9,6 +9,7 @@
 #include <relift/pad.h>
 #include <relift/settings.h>
 
+#include <pthread.h>
 #include <unistd.h>
 
 static uint64_t v0(rl_ctx *c, uint8_t *mem) { (void)c; (void)mem; return 0; }
@@ -190,6 +191,90 @@ TEST(start_mods_ignore_changes_while_running)
     rl_settings_frame();
     CHECK_EQ(rl_mods_frame(), 0u);
     CHECK(g_slot == v2 && !rl_mod_on(0));
+    rl_mods_reset();
+}
+
+enum { MANY = 1000 };
+
+TEST(a_thousand_live_mods_are_chosen_and_switched)
+{
+    static char keys[MANY][16];
+    static rl_setting_def defs[MANY];
+    static rl_mod list[MANY];
+    for (unsigned k = 0; k < MANY; k++) {
+        snprintf(keys[k], sizeof keys[k], "mod.n%u", k);
+        defs[k] = (rl_setting_def){.key = keys[k], .type = RL_SETTING_BOOL, .def_int = k % 3 == 0};
+        list[k] = (rl_mod){keys[k], 0, NULL, k % 2};
+    }
+    const rl_mods many = {MANY, list, 0, NULL, 0, NULL};
+    rl_settings_reset();
+    rl_mods_reset();
+    rl_settings_declare(defs, MANY);
+    CHECK_EQ(rl_mods_attach(&many, read_mem, write_mem, NULL), 0);
+    for (unsigned k = 0; k < MANY; k++)
+        CHECK_EQ(rl_mod_on(k), k % 3 == 0);
+    CHECK(!rl_mod_on(MANY) && !rl_mod_on(100000));
+    CHECK_EQ(rl_settings_set("mod.n997", "true"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("mod.n998", "true"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("mod.n3", "false"), RL_SETTING_OK);
+    rl_settings_frame();
+    CHECK_EQ(rl_mods_frame(), 2u);
+    CHECK(rl_mod_on(997) && rl_mod_on(999) && !rl_mod_on(998) && !rl_mod_on(3));
+    CHECK(!rl_mod_on(1) && rl_mod_on(0) && rl_mod_on(996));
+    rl_mods_reset();
+    CHECK(!rl_mod_on(0) && !rl_mod_on(999));
+}
+
+enum { FLIP_MODS = 200 };
+
+static volatile bool g_flip_done;
+static volatile uint32_t g_flip_mixed, g_flip_reads, g_flip_seen_on;
+
+static void *flip_reader(void *unused)
+{
+    (void)unused;
+    while (!g_flip_done) {
+        const rl_mod_snapshot *s = rl_mods_snapshot();
+        uint32_t on = 0;
+        for (uint32_t k = 0; k < rl_mod_snapshot_count(s); k++)
+            on += rl_mod_snapshot_on(s, k);
+        g_flip_reads++;
+        if (on == FLIP_MODS)
+            g_flip_seen_on++;
+        if (on != 0 && on != FLIP_MODS)
+            g_flip_mixed++;
+    }
+    return NULL;
+}
+
+TEST(a_snapshot_never_mixes_the_flags_of_two_live_switches)
+{
+    static char keys[FLIP_MODS][16];
+    static rl_setting_def defs[FLIP_MODS];
+    static rl_mod list[FLIP_MODS];
+    for (unsigned k = 0; k < FLIP_MODS; k++) {
+        snprintf(keys[k], sizeof keys[k], "mod.f%u", k);
+        defs[k] = (rl_setting_def){.key = keys[k], .type = RL_SETTING_BOOL, .apply = RL_APPLY_FRAME};
+        list[k] = (rl_mod){keys[k], 0, NULL, 1};
+    }
+    const rl_mods many = {FLIP_MODS, list, 0, NULL, 0, NULL};
+    rl_settings_reset();
+    rl_mods_reset();
+    rl_settings_declare(defs, FLIP_MODS);
+    CHECK_EQ(rl_mods_attach(&many, read_mem, write_mem, NULL), 0);
+    pthread_t t;
+    CHECK_EQ(pthread_create(&t, NULL, flip_reader, NULL), 0);
+    for (int round = 0; round < 1500; round++) {
+        const char *v = round % 2 ? "false" : "true";
+        for (unsigned k = 0; k < FLIP_MODS; k++)
+            CHECK_EQ(rl_settings_set(keys[k], v), RL_SETTING_OK);
+        rl_settings_frame();
+        CHECK_EQ(rl_mods_frame(), (uint32_t)FLIP_MODS);
+    }
+    g_flip_done = true;
+    pthread_join(t, NULL);
+    CHECK(g_flip_reads > 100);
+    CHECK_EQ(g_flip_mixed, 0u);
     rl_mods_reset();
 }
 
