@@ -156,6 +156,11 @@ typedef struct rl_setting_def {
      * setting `mod.<owner>` is on. Its value is the game's, read live by the mod's hooks.
      */
     const char *owner;
+    /**
+     * @brief `<setting key>=<value>`, or NULL: shown on the settings screen only while that setting's value (as
+     * rl_setting_text gives it: a choice's name, true or false, a number) is the one named.
+     */
+    const char *shown_when;
 } rl_setting_def;
 
 /** @brief The result of setting a key. */

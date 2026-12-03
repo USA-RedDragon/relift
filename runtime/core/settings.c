@@ -2570,6 +2570,8 @@ size_t rl_settings_schema_json(char *buf, size_t size)
             put_field(&k, "section", d->section);
         if (d->owner && *d->owner)
             put_field(&k, "mod", d->owner);
+        if (d->shown_when && *d->shown_when)
+            put_field(&k, "shown_when", d->shown_when);
         if (d->env)
             put_field(&k, "env", d->env);
         puts_(&k, "}");
