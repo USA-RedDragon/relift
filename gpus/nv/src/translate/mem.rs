@@ -35,8 +35,6 @@ use crate::{Inst, Operand};
 use order::Order;
 
 const ALIGNED: u32 = 2;
-/// `OpAtomicOr`.
-const ATOMIC_OR: u16 = 242;
 /// Device scope, for the written-page marks.
 const SCOPE_DEVICE_MARK: u32 = 1;
 const SCOPE_DEVICE: u32 = 1;
@@ -331,7 +329,7 @@ impl Ctx {
         self.m.emit_void(op::LABEL, &[set]);
         let scope = self.m.c_u32(SCOPE_DEVICE_MARK);
         let sem = self.m.c_u32(0);
-        self.m.emit(ATOMIC_OR, u, &[p, scope, sem, bit]);
+        self.m.emit(spv::ATOMIC_OR, u, &[p, scope, sem, bit]);
         self.m.emit_void(op::BRANCH, &[merge]);
         self.m.emit_void(op::LABEL, &[merge]);
     }
