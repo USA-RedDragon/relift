@@ -1,0 +1,53 @@
+#version 450
+/**
+ * @file colour_vision.comp
+ * @brief Colour vision correction: a luminance-preserving, pixel-local redistribution of the error a protan, deutan
+ * or tritan viewer cannot see, in linear display light. The error coefficients are rows of I-S from Machado et al.'s
+ * severity-1 Rec. 709 simulation; the error is moved onto a visible opponent axis (yellow-blue for protan and deutan,
+ * red-green for tritan) at 0.75 and the chroma is compressed toward neutral where it would leave the display's gamut,
+ * so luminance and neutral greys stay fixed. pc.max_search_steps is the mode (1 protan, 2 deutan, 3 tritan); with
+ * pc.corner_rounding 0 it reads color_in and writes color_out, with 1 it works in place on color_out.
+ */
+#include "post.glsl"
+
+layout(std430, set = 0, binding = 1) buffer ColorInOut { uint color_inout[]; };
+
+const vec3 Y709 = vec3(0.2126, 0.7152, 0.0722);
+
+vec3 decode_srgb(vec3 c)
+{
+    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), greaterThan(c, vec3(0.04045)));
+}
+
+vec3 encode_srgb(vec3 c)
+{
+    return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, greaterThan(c, vec3(0.0031308)));
+}
+
+vec3 correct(vec3 rgb, int mode)
+{
+    const vec3 error_row = mode == 1 ? vec3(0.847714, 0.0, 0.204868)
+                         : mode == 2 ? vec3(0.632678, 0.0, 0.227968)
+                                     : vec3(-0.004733, 0.0, 0.696100);
+    float error = dot(rgb - rgb.g, error_row);
+    float yellow = -Y709.b / (1.0 - Y709.b);
+    vec3 axis = mode == 3 ? vec3(1.0, -Y709.r / Y709.g, 0.0) : vec3(yellow, yellow, 1.0);
+    float y = dot(rgb, Y709);
+    vec3 chroma = rgb + 0.75 * error * axis - y;
+    float low = min(chroma.r, min(chroma.g, chroma.b));
+    float high = max(chroma.r, max(chroma.g, chroma.b));
+    float scale = min(1.0, min(y / max(-low, 1e-9), (1.0 - y) / max(high, 1e-9)));
+    return clamp(y + max(scale, 0.0) * chroma, 0.0, 1.0);
+}
+
+void main()
+{
+    ivec2 px;
+    if (!this_pixel(px))
+        return;
+    int idx = px.y * pc.size.x + px.x;
+    uint word = pc.corner_rounding != 0 ? color_inout[idx] : color_in[idx];
+    vec4 c = unpackUnorm4x8(word);
+    vec3 out_rgb = encode_srgb(correct(decode_srgb(c.rgb), pc.max_search_steps));
+    color_inout[idx] = packUnorm4x8(vec4(out_rgb, c.a));
+}

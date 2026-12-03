@@ -1,0 +1,836 @@
+relift runtime tests: host page 4096
+ok   a_locale_picks_the_language_it_stands_for (0 ms)
+ok   a_missing_language_falls_back_to_the_default_then_the_first (0 ms)
+ok   the_first_matching_tag_wins (0 ms)
+ok   a_program_without_identity_has_no_title_and_no_icon (1 ms)
+ok   the_icon_is_decoded_from_base64 (0 ms)
+ok   a_program_is_not_a_game_until_it_says_so (0 ms)
+[relift info audio] output null, 48000 Hz, 2 channels
+ok   audio_null_output_drains_at_its_rate (71 ms)
+ok   audio_packet_frames_follow_the_toc (1 ms)
+ok   audio_stub_decoder_returns_silence (1 ms)
+[relift warn audio] hang output did not open within 200 ms, using the null output until it does
+[relift info audio] output hang, 48000 Hz, 2 channels
+ok   audio_open_survives_a_backend_that_never_returns (202 ms)
+[relift warn audio] slow output did not open within 200 ms, using the null output until it does
+[relift info audio] output slow, 48000 Hz, 2 channels
+[relift info audio] slow output opened after the deadline, switching from the null output
+ok   audio_late_open_switches_the_stream_to_the_host_backend (512 ms)
+[relift warn audio] slow output did not open within 100 ms, using the null output until it does
+[relift info audio] output slow, 48000 Hz, 2 channels
+ok   audio_late_open_after_close_is_closed_by_the_helper (511 ms)
+ok   audio_lead_is_not_seen_by_the_guest (0 ms)
+ok   audio_clock_plays_between_device_pulls (1 ms)
+ok   audio_drift_holds_the_queue_for_an_hour (40 ms)
+ok   audio_drift_leaves_out_a_pause (1 ms)
+ok   audio_drift_stays_within_its_bound (1 ms)
+ok   audio_volume_and_background_mute_scale_what_the_host_gets (0 ms)
+ok   camera_reprojection_of_a_translation_is_that_translation (2 ms)
+ok   camera_reprojection_takes_a_point_to_where_it_was (0 ms)
+ok   camera_reprojection_refuses_a_singular_or_bad_camera (0 ms)
+ok   camera_unjitter_undoes_a_content_shift (1 ms)
+ok   camera_object_previous_gives_the_object_its_own_motion (2 ms)
+ok   camera_jitter_through_a_projection_moves_the_picture_by_its_pixels (1 ms)
+[relift error dispatch] units registered before rl_core_init
+[relift error core] malformed guest or CPU descriptor
+[relift error core] malformed guest or CPU descriptor
+[relift error core] malformed guest or CPU descriptor
+[relift error core] malformed guest or CPU descriptor
+ok   core_needs_descriptors (3 ms)
+ok   core_vm_uses_the_guest_page_and_width (1 ms)
+ok   core_faults_report_guest_addresses (0 ms)
+ok   core_fault_finds_every_readable_copy_of_a_word (3 ms)
+ok   core_permissions_are_its_own_encoding (0 ms)
+ok   vm_block_map_coalesces (1 ms)
+ok   capture_tool_is_seen_from_renderdocs_layer_variable (1 ms)
+ok   vm_keeps_the_ranges_of_recent_map_changes (2 ms)
+ok   vm_region_changes_answer_past_the_ring_only_where_a_change_was (1 ms)
+ok   vm_changes_since_names_the_parts_a_change_touched (0 ms)
+ok   vm_kernel_writes_keep_access_while_the_map_changes (25 ms)
+ok   core_clock_uses_the_guest_rate (10 ms)
+ok   core_guest_byte_order (0 ms)
+ok   core_threads_carry_the_cpu_context (3 ms)
+[relift error dispatch] unit fake: misaligned entry 0x1003
+[relift error dispatch] unit fake refused: abi 18 ctx 896, runtime abi 18 ctx 136
+ok   core_dispatch_uses_the_code_granule (1 ms)
+ok   core_hot_units_fill_a_fixed_table (1 ms)
+[relift error dispatch] unit fake refused: its lifted code sets no write marks, which this runtime needs to see the guest's writes; rebuild the game with this relift
+ok   core_a_guest_with_write_marks_refuses_units_without_them (0 ms)
+[relift error dispatch] code map of fake: 1 slots disagree with its units, the first at 0x1006 (class cold, hot entry no, slot empty)
+[relift error dispatch] code map of fake: 2 slots disagree with its units, the first at 0x1002 (class hot, hot entry no, slot set)
+[relift error dispatch] code map of fake: 1 slots disagree with its units, the first at 0x1000 (class cold, hot entry yes, slot set)
+[relift error dispatch] code map of fake: 1 slots disagree with its units, the first at 0x1004 (class trap, hot entry no, slot set)
+[relift error dispatch] code map of fake: page 0 names pattern 0 of 0
+[relift info cold] first entry to cold code at 0x1002 (fake+0x2)
+ok   core_code_maps_fill_every_slot_of_their_pages (1 ms)
+ok   core_dev_miss_without_a_server_says_why (0 ms)
+ok   core_pending_and_fatal_reports (1 ms)
+ok   core_unknown_calls_are_reported_once (0 ms)
+ok   core_config_names_no_guest (1 ms)
+ok   core_stop_report_names_the_jump_site_and_the_target (1 ms)
+ok   core_stop_reports_of_one_second_get_files_of_their_own (3 ms)
+ok   core_a_host_fault_report_goes_to_a_file_too (0 ms)
+ok   core_stop_report_takes_a_call_site_from_the_cpu (1 ms)
+ok   core_finds_shipped_files_by_the_executable_not_the_working_directory (2 ms)
+ok   core_the_process_exit_runs_what_layers_added_once_before_it_ends (0 ms)
+ok   codewatch_a_write_to_lifted_code_drops_its_dispatch (3 ms)
+ok   codewatch_run_pages_fault_only_while_watched (2 ms)
+ok   codewatch_a_read_only_code_page_still_faults_for_the_guest (1 ms)
+ok   codewatch_kernel_writes_and_remaps_end_the_code (0 ms)
+ok   codewatch_watch_races_writes_and_ends_consistent (60 ms)
+ok   cpu_check_knows_the_baseline_and_not_made_up_names (0 ms)
+ok   cpu_check_names_a_forced_missing_extension (0 ms)
+ok   cpu_check_passes_a_build_with_nothing_to_check (0 ms)
+ok   sha256_matches_the_fips_vectors (1 ms)
+ok   sha256_of_a_file_read_in_pieces_matches_the_whole (2 ms)
+ok   data_check_names_the_first_bad_file (1 ms)
+ok   data_check_reads_romfs_img_as_the_romfs_path_itself (0 ms)
+[relift info dirty] write marks: release marks
+ok   dirty_space_with_marks_has_a_table_below_it (5 ms)
+[relift info dirty] write marks: release marks
+ok   dirty_store_marks_its_page_and_take_clears_it (8 ms)
+[relift info dirty] write marks: release marks
+ok   dirty_unaligned_store_across_a_page_marks_both (20 ms)
+[relift info dirty] write marks: release marks
+ok   dirty_take_merges_runs_and_keeps_marks_outside_its_range (4 ms)
+[relift info dirty] write marks: release marks
+ok   dirty_take_stops_when_out_fills_and_resumes (4 ms)
+[relift info dirty] write marks: release marks
+ok   dirty_runtime_writes_mark (9 ms)
+[relift info dirty] write marks: release marks
+ok   dirty_linger_reports_a_page_to_two_takes (29 ms)
+[relift info dirty] write marks: release marks
+ok   dirty_rule_is_chosen_and_logged_once (1 ms)
+[relift info dirty] write marks: release marks
+ok   dirty_take_then_copy_never_misses_a_store (244 ms)
+[relift info dirty] write marks: release marks
+ok   dirty_take_then_copy_never_misses_a_store_with_a_barrier (262 ms)
+[relift info dirty] write marks: release marks
+ok   dirty_take_then_copy_never_misses_a_store_with_linger (173 ms)
+[relift info driver-cache] driver shader cache: ./rl_driver_cache_RB1vza/nvidia-abc123 (NVIDIA, size limit 32 GiB, cleanup off)
+[relift info driver-cache] driver shader cache: ./rl_driver_cache_RB1vza/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+ok   driver_cache_sets_all_three_and_makes_the_folder (1 ms)
+[relift info driver-cache] driver shader cache: set by the user (/mine)
+ok   driver_cache_leaves_what_the_user_set (0 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/spare/relift/lanes/parity-gaps/relift/runtime/rl_driver_cache_zFA5OF/driver-cache-test/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+ok   driver_cache_is_set_up_when_the_vulkan_entry_point_is_asked_for (3 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/spare/relift/lanes/parity-gaps/relift/runtime/rl_driver_cache_4V1vaE/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+ok   driver_cache_is_set_up_for_a_program_that_never_named_itself (4 ms)
+ok   two_processes_replacing_one_file_both_succeed_and_never_tear_it (1346 ms)
+ok   a_failed_save_leaves_the_old_file_and_no_temporary (7 ms)
+[relift info present] present.flash: watching every new frame for one-frame flashes into /tmp/rl_flash_gkTrGX/out
+[relift warn present] present.flash: frame 4 shows frame 2's picture again after frame 3 (0.0 steps from 2, 210.0 from 3; 1 such frames so far)
+[relift warn present] present.flash: frame 3 flashed between 2 and 4 (210.0 and 210.0 steps off, they 0.0 apart): /tmp/rl_flash_gkTrGX/out/flash-000003
+ok   flashwatch_writes_a_one_frame_flash_and_not_a_cut (1 ms)
+ok   fnmap_guest_lookup (2 ms)
+ok   fnmap_refuses_bad_maps (0 ms)
+ok   fnmap_host_lookup_with_a_section (0 ms)
+ok   fnmap_host_lookup_without_a_section_is_nearest (1 ms)
+ok   fnmap_report_text (0 ms)
+ok   fnmap_pieces_resolve_to_their_function_in_any_host_order (2 ms)
+ok   fnmap_registrations_merge_into_one_host_order_and_a_bad_map_changes_nothing (1 ms)
+ok   fnmap_globs (1 ms)
+ok   fnmap_patterns_name_a_stripped_function_by_address (1 ms)
+ok   fnmap_each_visits_every_function (0 ms)
+[relift warn settings] video.frame_cap: 10 is outside 20 to 480; ignored
+ok   frame_seconds_before_a_frame_is_one_cap_period (1 ms)
+ok   frame_seconds_is_the_time_between_the_last_two_frames (1 ms)
+ok   pad_reads_are_whole_snapshots (2 ms)
+ok   frame_jump_signature_samples_the_center_of_each_cell (1 ms)
+ok   frame_jump_back_finds_an_older_picture_between_newer_ones (0 ms)
+ok   frame_jump_finds_one_flashed_frame_in_a_fade (3 ms)
+ok   frame_jump_finds_a_flash_that_changes_color_and_keeps_brightness (1 ms)
+ok   frame_jump_ignores_a_cut_a_fade_and_a_change_that_stays (5 ms)
+ok   frame_jump_takes_two_neighbours_before_it_can_answer (1 ms)
+ok   gpu_driver_names (2 ms)
+ok   gpu_drivers_live_under_home_unless_the_env_names_a_folder (2 ms)
+[relift warn gpu] /tmp/rl_gpu_i7QEoy/nolib/missing.so: the package's driver library is missing
+[relift warn gpu] /tmp/rl_gpu_i7QEoy/escape/: no meta.json with a libraryName; not a driver package
+[relift warn gpu] /tmp/rl_gpu_i7QEoy/nometa/: no meta.json with a libraryName; not a driver package
+[relift warn gpu] /tmp/rl_gpu_i7QEoy/absent/: no meta.json with a libraryName; not a driver package
+[relift warn gpu] ..: not a driver package name
+ok   gpu_driver_reads_meta_json (3 ms)
+ok   gpu_driver_list_names_usable_packages_sorted (1 ms)
+ok   gpu_driver_setting_defaults_to_the_system_driver (1 ms)
+[relift info hostlib] video.gpu_driver=Turnip_v26.0.0_R8 ignored: this app offers no GPU driver choice; using the system driver
+ok   gpu_driver_choice_is_ignored_when_the_app_offers_none (1 ms)
+ok   gpu_floor_is_android_only_and_prefers_the_queue_hint (2 ms)
+ok   gpu_floor_span_is_a_frame_or_nothing (1 ms)
+ok   gpu_floor_setting_is_on_by_default_and_does_nothing_off_android (1 ms)
+ok   gpumem_is_off_unless_both_settings_are_set (0 ms)
+ok   gpumem_splits_time_by_where_the_memory_lives (3 ms)
+ok   gpumem_counts_reads_and_writes_per_command_and_cpu_pages (0 ms)
+ok   gpumem_counts_transfers_and_fallbacks_per_present (2 ms)
+ok   gpumem_a_store_through_built_addresses_is_host_time_with_a_host_pool (0 ms)
+ok   gpumem_a_pool_bound_twice_in_one_command_reads_once_and_sums_its_bytes (2 ms)
+[relift info hud] picture 1.7778: HUD at 100% of its design size, sides moved 0 and top and bottom 0 canvas units, menus at 100%
+ok   hud_at_the_design_shape_moves_nothing (3 ms)
+[relift info hud] picture 2.3889: HUD at 100% of its design size, sides moved 660 and top and bottom 0 canvas units, menus at 100%
+ok   hud_at_21_9_moves_corners_to_the_edges_and_widens_spans (4 ms)
+[relift info hud] picture 3.5556: HUD at 100% of its design size, sides moved 672 and top and bottom 0 canvas units, menus at 100%
+[relift info hud] picture 3.5556: HUD at 100% of its design size, sides moved 1920 and top and bottom 0 canvas units, menus at 100%
+ok   hud_at_32_9_stops_at_the_reach_unless_told_the_edges (5 ms)
+[relift info hud] picture 3.5556: HUD at 100% of its design size, sides moved 0 and top and bottom 0 canvas units, menus at 100%
+ok   hud_in_the_middle_scales_only (5 ms)
+[relift info hud] picture 1.3333: HUD at 89% of its design size, sides moved -300 and top and bottom 135 canvas units, menus at 75%
+ok   hud_at_4_3_draws_smaller_and_fits_menus (3 ms)
+[relift info hud] picture 2.3889: HUD at 100% of its design size, sides moved 660 and top and bottom 0 canvas units, menus at 100%
+ok   hud_panes_let_go_go_back_to_the_game (4 ms)
+[relift info hud] picture 1.7778: HUD at 100% of its design size, sides moved 0 and top and bottom 0 canvas units, menus at 100%
+ok   hud_a_placed_group_moves_by_a_share_of_the_picture_at_the_design_shape (5 ms)
+[relift info hud] picture 2.3889: HUD at 100% of its design size, sides moved 660 and top and bottom 0 canvas units, menus at 100%
+ok   hud_a_placed_group_is_sized_about_its_middle_and_kept_on_the_picture (2 ms)
+[relift info hud] picture 2.3889: HUD at 100% of its design size, sides moved 660 and top and bottom 0 canvas units, menus at 100%
+ok   hud_a_placed_group_can_span_a_given_rectangle (2 ms)
+ok   jitter_halton_is_the_radical_inverse (3 ms)
+ok   jitter_offsets_stay_in_the_pixel_and_cover_it_evenly (1 ms)
+ok   jitter_phases_follow_the_upscale (0 ms)
+ok   jitter_is_none_without_an_offer (0 ms)
+ok   jitter_follows_the_frame_while_offered (0 ms)
+ok   jitter_offer_runs_out_when_the_stage_stops (0 ms)
+ok   scene_upscale_ask_lasts_while_the_mod_asks (0 ms)
+ok   menu_pause_sheet_and_its_console_mode_switch_only_for_a_game_with_one (3 ms)
+ok   menu_a_non_switch_game_lists_no_console_mode_row (1 ms)
+ok   menu_rows_follow_hosts_and_audiences_from_the_schema (1 ms)
+ok   menu_a_mods_own_rows_show_under_their_section_only_while_the_mod_is_on (1 ms)
+ok   menu_an_action_row_presses_its_setting (0 ms)
+ok   menu_keyboard_and_controller_navigation_reach_every_page_and_choice (2 ms)
+ok   menu_live_switches_sliders_and_rebinding (1 ms)
+ok   menu_before_the_game_starts_has_no_next_start_and_starts_it (0 ms)
+[relift warn menu] no shipped font (fonts/0.ttf beside the program): the settings screen draws ASCII only, and game names in other scripts show as '?'
+ok   menu_draws_at_every_size_in_both_themes (246 ms)
+[relift warn menu] no shipped font (fonts/0.ttf beside the program): the settings screen draws ASCII only, and game names in other scripts show as '?'
+ok   menu_every_word_it_shows_is_drawable_by_the_font (8310 ms)
+ok   menu_next_start_pill_is_muted_until_a_change_waits_and_again_when_it_is_undone (1 ms)
+ok   menu_no_row_places_its_value_at_the_right (1 ms)
+[relift warn menu] no shipped font (fonts/0.ttf beside the program): the settings screen draws ASCII only, and game names in other scripts show as '?'
+ok   menu_pause_hints_sit_on_one_line_below_the_sheet_when_the_window_is_wide (61 ms)
+ok   menu_render_resolution_row_lists_the_games_own_sizes_and_hides_with_none (1 ms)
+[relift warn menu] no shipped font (fonts/0.ttf beside the program): the settings screen draws ASCII only, and game names in other scripts show as '?'
+[relift info menu] window shot ./rl_menu_shot_rB5QQe/window.png (640x540, the game's 320x180 frame at 0,90 640x360): written
+ok   menu_shot_keeps_the_menus_alpha_and_a_headless_window_shot_composes_it_over_the_game (28 ms)
+[relift warn menu] no shipped font (fonts/0.ttf beside the program): the settings screen draws ASCII only, and game names in other scripts show as '?'
+ok   menu_compact_bar_shows_with_a_presenter_that_draws_it_and_back_closes_it (58 ms)
+[relift info mods] bundled mod mod.b is on
+ok   mods_defaults_pick_their_variant (0 ms)
+[relift info settings] the game names no id: its settings are kept as game
+[relift info mods] bundled mod mod.a is on
+[relift info mods] bundled mod mod.b is on
+ok   mods_settings_choose_and_later_wins (1 ms)
+[relift info settings] the game names no id: its settings are kept as game
+[relift error mods] mod.b and mod.c are exclusive; turn one of them off
+ok   mods_exclusive_pair_on_is_refused (1 ms)
+[relift info mods] bundled mod mod.a is on
+[relift info mods] bundled mod mod.b is on
+[relift info mods] bundled mod mod.a is off
+[relift info mods] bundled mod mod.b is off
+ok   live_mods_switch_at_the_frame_boundary_and_restore_the_game_bytes (1 ms)
+[relift info mods] bundled mod mod.b is on
+[relift warn mods] mod.c stays off: it is exclusive with mod.b, which is on
+ok   a_live_mod_beside_an_exclusive_one_stays_off (3 ms)
+[relift info mods] bundled mod mod.b is on
+ok   start_mods_ignore_changes_while_running (0 ms)
+ok   mods_log_a_line_under_the_mod_tag (0 ms)
+ok   mods_guest_memory_comes_in_chunks_from_the_guest_layer (0 ms)
+[relift warn settings] input.mouse.sensitivity: 9 is outside 0.1 to 5; ignored
+ok   mouse_the_modes_and_their_defaults (1 ms)
+ok   mouse_off_ignores_motion (0 ms)
+ok   mouse_look_follows_motion_and_settles_when_it_stops (0 ms)
+ok   mouse_look_lifts_a_small_motion_past_the_dead_zone_and_clamps_a_big_one (0 ms)
+ok   mouse_look_up_is_positive_and_inversion_flips_each_axis (0 ms)
+ok   mouse_look_scales_with_sensitivity (0 ms)
+ok   mouse_look_is_zero_when_not_captured_or_released (1 ms)
+ok   mouse_look_after_a_long_pause_starts_afresh (0 ms)
+ok   mouse_look_bindings_read_the_snapshot_and_merge_with_the_pad (0 ms)
+ok   mouse_a_click_captures_only_when_something_reads_the_motion (0 ms)
+ok   mouse_delta_is_taken_once_and_scaled (0 ms)
+ok   mouse_delta_mode_leaves_the_look_at_rest_while_a_program_takes_the_motion (0 ms)
+ok   mouse_delta_mode_is_the_stick_when_no_program_takes_the_motion (201 ms)
+ok   mouse_delta_a_program_may_give_motion_back_to_the_stick (0 ms)
+ok   mouse_sensitivity_steps_stay_in_range (6 ms)
+ok   input_family_starts_from_the_first_pad_with_a_family (0 ms)
+ok   input_use_rule_names_the_family_a_device_switches_to (2 ms)
+ok   input_family_follows_the_device_last_used (0 ms)
+ok   input_family_setting_overrides_the_pad_and_the_serial_counts_changes (3 ms)
+ok   prompts_name_the_first_binding_of_the_asked_device (1 ms)
+ok   a_prompt_of_one_half_takes_that_halfs_binding (3 ms)
+ok   prompts_follow_rebinding_and_the_family (0 ms)
+ok   mouse_pointer_gives_the_point_over_the_picture_and_its_size (1 ms)
+ok   mouse_pointer_presses_count_once_and_only_while_a_program_points (200 ms)
+ok   mouse_wheel_adds_up_notches_while_a_program_reads_them (204 ms)
+ok   mouse_wheel_alone_leaves_the_mouse_to_the_camera (1 ms)
+ok   mouse_pointing_lets_the_mouse_go_and_capture_comes_back_after (201 ms)
+ok   ports_declare_and_find (1 ms)
+ok   ports_refuse_bad_declarations (2 ms)
+ok   ports_a_port_gains_extra_controls (0 ms)
+ok   ports_default_bindings_resolve_per_port_pad (1 ms)
+ok   ports_rebinding_and_settings (2 ms)
+ok   ports_axis_halves_and_triggers (0 ms)
+ok   ports_an_extra_port_is_readable_through_the_override_api (0 ms)
+[relift warn settings] bind.p2.b: 'key:nope' is not a comma separated list of host inputs such as gamepad:south,key:z; ignored
+ok   ports_controls_are_key_binding_settings (1 ms)
+ok   ports_a_held_control_reads_its_value_until_released_or_left (0 ms)
+ok   ports_claimed_inputs_drive_no_control_but_stay_readable (0 ms)
+ok   ports_a_value_set_before_the_declaration_applies (1 ms)
+ok   ports_extras_may_be_declared_before_the_native_ports (1 ms)
+[relift info input] input script: 4 steps
+[relift info input] input script: frame 10: p1.a = 1 for 6 frames
+[relift info input] input script: frame 30: p1.zr = -1 for 6 frames
+ok   ports_input_script_holds_controls_at_guest_frames (0 ms)
+[relift info input] input script: 4 steps
+[relift info input] input script: frame 5: mouse.x = 0.25 for 6 frames
+[relift info input] input script: frame 5: mouse.y = 0.75 for 6 frames
+[relift info input] input script: frame 6: mouse.left = 1 for 3 frames
+[relift info input] input script: frame 8: mouse.wheel = -1 for 6 frames
+ok   ports_input_script_points_clicks_and_turns_the_wheel (1 ms)
+[relift info input] input script: 2 steps
+[relift info input] input script: frame 10: key.j = 1 for 2 frames
+[relift info input] input script: frame 10: key.nosuchkey = 1 for 6 frames
+ok   ports_input_script_holds_host_keys (1 ms)
+[relift info input] input script: 3 steps
+[relift info input] input script: frame 5: setting mod.fly = true
+[relift info input] input script: frame 10: setting speed = 3
+[relift info input] input script: frame 10: setting mod.fly = false
+ok   ports_input_script_sets_settings_at_guest_frames (1 ms)
+[relift info input] input script: 1 steps
+[relift info input] input script: frame 10: p1.a = 1 for 6 frames
+ok   ports_input_script_frames_behind_the_blocking_warm_up_screen_do_not_count (1 ms)
+[relift info input] input script: 1 steps
+[relift warn input] input script "x" is not <frame>[+<frames>]:<port>.<control>[=<value>],...; ignored
+[relift info input] input script: frame 1: p1.a = 1 for 6 frames
+ok   ports_input_script_refuses_bad_steps (0 ms)
+[relift info input] input script: 1 steps
+[relift info input] input script: frame 3: p1.b = 1 for 6 frames
+ok   ports_input_script_reads_the_environment_at_the_first_frame (1 ms)
+[relift info input] input script: following /tmp/rl_script_Rq7u22
+[relift info input] input script: frame 2: p1.a = 1 for 2 frames
+[relift info input] input script: frame 4: p1.a = 1 for 3 frames
+[relift info input] input script: frame 5: p2.b = 1 for 6 frames
+[relift warn input] input script: step "bad" is not <frame>[+<frames>]:<port>.<control>[=<value>] or too many steps are held; ignored
+[relift warn input] input script file /tmp/rl_script_Rq7u22: No such file or directory; ignored
+ok   ports_input_script_follows_a_file (0 ms)
+[relift info input] input script: 2 steps
+[relift info input] input recording: writing /tmp/rl_record_tRi2kO
+[relift info input] input script: frame 3: p1.a = 1 for 3 frames
+[relift info input] input script: frame 4: p2.stick_x = -0.25 for 2 frames
+[relift info input] input recording: /tmp/rl_record_tRi2kO ends at frame 8
+[relift info input] input script: following /tmp/rl_record_tRi2kO
+[relift info input] input script: frame 4: p2.stick_x = -0.25 for 2 frames
+ok   ports_input_recording_plays_back_as_a_script_with_its_notes (1 ms)
+[relift info input] input script: 3 steps
+[relift info settings] settings: following /tmp/rl_settings_lYznaP
+[relift info input] input script: frame 2: host.use_xbox = 1 for 6 frames
+[relift info settings] settings file: input.prompts=playstation5 applied
+[relift info input] input script: frame 4: host.use_keyboard = 1 for 6 frames
+[relift info settings] settings file: input.prompts=auto applied
+[relift info input] input script: frame 5: host.use_nothing = 1 for 6 frames
+[relift warn input] input script: host.use_nothing names no family; ignored
+[relift info settings] settings file: bind.p1.a=key:q applied
+ok   ports_input_script_host_steps_and_a_followed_settings_file_change_prompts_live (0 ms)
+[relift info input] input script: following /tmp/rl_script_7NXUSd
+[relift info input] input script: frame 2: p1.a = 1 for 4 frames
+[relift info input] input script: frame 6: p2.b = 1 for 6 frames
+ok   ports_input_script_adds_a_last_step_with_no_separator_after (1 ms)
+[relift info input] host input: first event (key); this run has manual input
+ok   input_host_events_are_counted_by_kind (1 ms)
+ok   input_a_source_or_published_snapshot_is_not_host_input (1 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+[relift info vulkan] core device up on llvmpipe (LLVM 23.1.1, 256 bits), queue family 0, 1 queue, without swapchains
+ok   post_off_a_window_shows_the_frame_it_was_given (245 ms)
+ok   post_with_every_option_off_gives_the_frame_itself (1 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+[relift info vulkan] core device up on llvmpipe (LLVM 23.1.1, 256 bits), queue family 0, 1 queue, without swapchains
+ok   post_fxaa_keeps_a_flat_picture_byte_for_byte (252 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+[relift info vulkan] core device up on llvmpipe (LLVM 23.1.1, 256 bits), queue family 0, 1 queue, without swapchains
+    fxaa vs reference: 0 of 20736 bytes differ, by at most 0
+ok   post_fxaa_matches_the_c_reference (251 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+[relift info vulkan] core device up on llvmpipe (LLVM 23.1.1, 256 bits), queue family 0, 1 queue, without swapchains
+    colour vision 1 vs reference: at most 0 off
+    colour vision 2 vs reference: at most 0 off
+    colour vision 3 vs reference: at most 0 off
+ok   post_colour_vision_matches_the_c_reference_alone_and_after_fxaa (317 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+[relift info vulkan] core device up on llvmpipe (LLVM 23.1.1, 256 bits), queue family 0, 1 queue, without swapchains
+ok   post_colour_vision_keeps_greys_and_is_off_by_default (597 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+[relift info vulkan] core device up on llvmpipe (LLVM 23.1.1, 256 bits), queue family 0, 1 queue, without swapchains
+    smaa low: 221 pixels changed, 0 away from an edge
+    smaa medium: 237 pixels changed, 0 away from an edge
+    smaa high: 254 pixels changed, 0 away from an edge
+    smaa ultra: 277 pixels changed, 0 away from an edge
+ok   post_smaa_keeps_flat_pictures_and_softens_only_edges (326 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+[relift info vulkan] core device up on llvmpipe (LLVM 23.1.1, 256 bits), queue family 0, 1 queue, without swapchains
+ok   post_an_upscaler_runs_first_and_sets_the_size (439 ms)
+ok   present_capture_picks_every_nth_draw_of_the_frames_in_its_window (0 ms)
+ok   present_place_integer_and_fill (1 ms)
+ok   present_turn_maps_the_picture_into_a_turned_swapchain (1 ms)
+ok   present_mode_choice_follows_the_setting_and_falls_back (1 ms)
+[relift warn settings] picture.filter: 'bilinear' is not one of default, integer, nearest, sharp_bilinear; ignored
+ok   present_filter_setting_picks_the_scaling (2 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+[relift info vulkan] core device up on llvmpipe (LLVM 23.1.1, 256 bits), queue family 0, 1 queue, with swapchains
+[relift info present] headless test window: swapchain 300x200, 5 images, format 37, mailbox, transform 0x1 of 0x1
+ok   a_still_taken_away_before_the_first_frame_lets_the_frame_through (577 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+[relift info vulkan] core device up on llvmpipe (LLVM 23.1.1, 256 bits), queue family 0, 1 queue, with swapchains
+[relift info present] present.capture: every 1 window pictures into ./relift-present-capture-1512725/sub
+[relift info present] headless test window: swapchain 300x200, 5 images, format 37, mailbox, transform 0x1 of 0x1
+[relift info present] present.capture ./relift-present-capture-1512725/sub/present-000001-d000001.png: draw 1, frame 1 (new), swapchain 300x200 format 37; source host pixels -1, 4x2 format 37, picture 4x2, shown at 0,25 300x150 (nearest), overlay off
+ok   present_capture_writes_the_swapchain_image_the_window_shows (96 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+[relift info vulkan] core device up on llvmpipe (LLVM 23.1.1, 256 bits), queue family 0, 1 queue, with swapchains
+[relift info present] headless test window: swapchain 300x200, 5 images, format 37, mailbox, transform 0x1 of 0x1
+[relift info present] headless test window: swapchain 310x200, 5 images, format 37, mailbox, transform 0x1 of 0x1
+[relift info present] headless test window: swapchain 310x200, 5 images, format 37, mailbox, transform 0x1 of 0x1
+[relift info present] headless test window: swapchain 310x200, 5 images, format 37, mailbox, transform 0x1 of 0x1
+[relift info present] headless test window: swapchain 350x200, 5 images, format 37, mailbox, transform 0x1 of 0x1
+[relift info present] headless test window: swapchain 640x400, 5 images, format 37, mailbox, transform 0x1 of 0x1
+[relift info present] headless test window: swapchain 310x200, 5 images, format 37, mailbox, transform 0x1 of 0x1
+ok   present_headless_swapchain_shows_frames (2441 ms)
+ok   vkdev_chain_links_a_whole_chain_in_front_of_what_was_there (1 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+[relift info vulkan] core device up on llvmpipe (LLVM 23.1.1, 256 bits), queue family 0, 1 queue, with swapchains
+[relift info present] headless test window: swapchain 300x200, 5 images, format 37, mailbox, transform 0x1 of 0x1
+[relift info present] headless test window: swapchain 310x200, 5 images, format 37, mailbox, transform 0x1 of 0x1
+[relift info present] headless test window: swapchain 310x200, 5 images, format 37, mailbox, transform 0x1 of 0x1
+[relift info present] headless test window: swapchain 310x200, 5 images, format 37, mailbox, transform 0x1 of 0x1
+Validation Layer Info - Logging validation error to ./present_validation.txt
+[relift info present] headless test window: swapchain 350x200, 5 images, format 37, mailbox, transform 0x1 of 0x1
+[relift info present] headless test window: swapchain 640x400, 5 images, format 37, mailbox, transform 0x1 of 0x1
+[relift info present] headless test window: swapchain 310x200, 5 images, format 37, mailbox, transform 0x1 of 0x1
+ok   present_headless_swapchain_frames_pass_validation (2496 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+[relift info vulkan] core device up on llvmpipe (LLVM 23.1.1, 256 bits), queue family 0, 1 queue, without swapchains
+ok   vkdev_instance_is_made_for_vulkan_1_1_where_the_loader_has_it (46 ms)
+ok   present_frame_limit_waits_only_when_a_frame_comes_early (0 ms)
+[relift info prompts] 1 files with the xbox buttons in ./rl_prompts_out_sd7dB1
+ok   the_bound_inputs_variant_is_written_and_follows_rebinding (1 ms)
+ok   an_overlay_that_runs_past_its_file_is_refused (0 ms)
+[relift info prompts] 1 files with the xbox buttons in ./rl_prompts_out_dKtmwa
+ok   a_read_holding_the_read_lock_never_sees_a_change_half_written (112 ms)
+[relift info prompts] 1 files with the keyboard buttons in ./rl_prompts_out_QBfzT7
+[relift info prompts] UI/Pics.bntx loaded at 0x100 (+0x5): a new family shows in it at once
+[relift info prompts] UI/Pics.bntx: 2 runs written where the game loaded it
+[relift info prompts] UI/Pics.bntx: 1 runs written where the game loaded it
+[relift info prompts] UI/Pics.bntx at 0x100 let go: written again only once the game loads it again
+ok   a_loaded_copy_found_by_its_samples_follows_the_family (2 ms)
+ok   a_variant_with_any_input_serves_when_no_exact_one_matches (0 ms)
+ok   an_add_slots_deltas_sum_onto_the_files_floats (0 ms)
+ok   render_async_draws_what_sync_draws (4 ms)
+ok   render_drain_leaves_nothing_pending (3 ms)
+ok   runner_lays_an_xid_to_the_test_by_its_pid_or_its_time (0 ms)
+ok   runner_xid_probe_passes_slowly (301 ms)
+ok   runner_fails_a_passing_test_whose_run_faulted_the_gpu (314 ms)
+ok   sched_timer_raises_its_line_on_its_tick (2 ms)
+ok   sched_counter_read_is_exact_to_the_tick (2 ms)
+ok   sched_counter_check_fails_a_short_catch_up (1 ms)
+ok   sched_catch_up_is_lazy (0 ms)
+ok   sched_access_catches_up_the_named_devices_in_order (1 ms)
+ok   sched_an_observer_is_exact_only_when_named (1 ms)
+ok   sched_events_fire_by_tick_then_post_order (0 ms)
+ok   sched_posting_cuts_the_budget (2 ms)
+ok   sched_an_access_runs_the_events_due_first (0 ms)
+ok   sched_rates_share_one_timeline (1 ms)
+ok   sched_masked_lines_wait_for_the_mask (0 ms)
+ok   sched_an_access_that_straddles_ranges_goes_byte_by_byte (2 ms)
+ok   sched_an_access_that_leaves_the_mapped_ranges_mixes_in_ones (1 ms)
+ok   sched_halt_skips_to_the_next_interrupt (1 ms)
+ok   sched_map_refuses_overlaps (0 ms)
+ok   sched_two_cpus_stay_within_the_quantum_and_repeat (1 ms)
+ok   sched_ordered_accesses_follow_the_tick_then_the_rank (1 ms)
+ok   sched_ordered_halt_leaves_the_order_until_a_raise (1 ms)
+ok   sched_ordered_halt_alone_runs_to_the_next_event (0 ms)
+ok   sched_sync_enters_the_interrupt_and_returns_to_next (1 ms)
+ok   sched_sync_propagates_a_pending_handler (1 ms)
+ok   sched_sync_returning_to_next_does_not_redirect (1 ms)
+ok   sched_sync_redirects_a_handler_that_returns_elsewhere (0 ms)
+[relift error stop] sched: 8 interrupt entries are open at once; a handler neither returns nor leaves the interrupt state; report written to /home/reddragon/.local/share/relift/reports/relift-stop-20261203-183616-1515306.txt
+relift stop report 1
+kind: sched
+summary: 8 interrupt entries are open at once; a handler neither returns nor leaves the interrupt state
+guest layer: clocked
+cpu: clocked
+pid: 1515306
+thread: 0
+time: 1796322976
+registers:
+guest backtrace: lifted frames, innermost first; tail calls leave no frame
+  none
+host backtrace:
+  #0 0x5641212b4488 core_tests+0xb9488
+  #1 0x5641212c83ff core_tests+0xcd3ff
+  #2 0x5641212c367a core_tests+0xc867a
+  #3 0x56412124a9a9 core_tests+0x4f9a9
+  #4 0x5641212c35bf core_tests+0xc85bf
+  #5 0x56412124a9a9 core_tests+0x4f9a9
+  #6 0x5641212c35bf core_tests+0xc85bf
+  #7 0x56412124a9a9 core_tests+0x4f9a9
+  #8 0x5641212c35bf core_tests+0xc85bf
+  #9 0x56412124a9a9 core_tests+0x4f9a9
+  #10 0x5641212c35bf core_tests+0xc85bf
+  #11 0x56412124a9a9 core_tests+0x4f9a9
+  #12 0x5641212c35bf core_tests+0xc85bf
+  #13 0x56412124a9a9 core_tests+0x4f9a9
+  #14 0x5641212c35bf core_tests+0xc85bf
+  #15 0x56412124a9a9 core_tests+0x4f9a9
+  #16 0x5641212c35bf core_tests+0xc85bf
+  #17 0x56412124a9a9 core_tests+0x4f9a9
+  #18 0x5641212c35bf core_tests+0xc85bf
+  #19 0x564121248d74 core_tests+0x4dd74
+  #20 0x56412126b71f core_tests+0x7071f
+  #21 0x56412126b6d4 core_tests+0x706d4
+  #22 0x7f2f38827781 libc.so.6+0x27781
+  #23 0x7f2f388278b9 __libc_start_main+0x89 [libc.so.6]
+  #24 0x56412120f275 core_tests+0x14275
+end of report
+ok   sched_sync_nested_entries_are_bounded (1 ms)
+ok   sched_sync_run_from_keeps_the_host_stack_flat_across_redirects (1 ms)
+ok   sched_sync_run_from_restarts_at_the_redirect_target (1 ms)
+ok   sched_set_irq_mask_from_the_cpu_layer_gates_the_entry (1 ms)
+[relift error core] malformed guest or CPU descriptor
+[relift error core] malformed guest or CPU descriptor
+ok   sched_core_init_checks_the_clock_offset (0 ms)
+ok   sched_preempt_runs_the_hook_or_clears_the_budget (0 ms)
+ok   stacked_and_side_by_side_place_the_screens_edge_to_edge (0 ms)
+ok   a_large_screen_is_twice_the_size_beside_or_below_the_small_one (0 ms)
+ok   one_screen_alone_fills_the_picture (0 ms)
+ok   touches_map_back_through_every_layout (2 ms)
+ok   a_point_on_no_screen_hits_nothing (1 ms)
+ok   composition_scales_each_screen_by_whole_multiples (2 ms)
+ok   auto_stacks_a_tall_window_and_takes_no_room_for_the_controller (0 ms)
+ok   displays_split_the_screens_by_the_setting (0 ms)
+ok   two_displays_each_show_a_screen_touches_on_the_second_reach_the_pen_and_unplugging_falls_back (2 ms)
+ok   settings_defaults (3 ms)
+[relift warn settings] hud: 'maybe' is not true or false; ignored
+[relift warn settings] scale: 10 is outside 1 to 9; ignored
+[relift warn settings] scale: 0 is outside 1 to 9; ignored
+[relift warn settings] scale: 4 is not a multiple of 2 from 1; ignored
+[relift warn settings] scale: '3x' is not an integer; ignored
+[relift warn settings] scale: '' is not an integer; ignored
+[relift warn settings] gain: 0.8 is not a multiple of 0.25 from 0; ignored
+[relift warn settings] gain: 1.25 is outside 0 to 1; ignored
+[relift warn settings] gain: 'nan' is not a number; ignored
+[relift warn settings] mode: 'extreme' is not one of off, low, high; ignored
+[relift warn settings] jump: 'pad:a' is not a comma separated list of host inputs such as gamepad:south,key:z; ignored
+[relift warn settings] jump: 'key:nope' is not a comma separated list of host inputs such as gamepad:south,key:z; ignored
+ok   settings_types_ranges_and_steps (1 ms)
+[relift warn settings] unknown setting nope; ignored
+[relift info settings] the game names no id: its settings are kept as x
+[relift warn settings] unknown setting nope; ignored
+[relift warn settings] --relift-set bad is not key=value; ignored
+ok   settings_unknown_keys_warn_and_never_fail (1 ms)
+[relift warn settings] unknown setting extra; ignored
+[relift warn settings] t is not a JSON object of settings; ignored
+[relift warn settings] t is not a JSON object of settings; ignored
+[relift warn settings] t is not a JSON object of settings; ignored
+[relift warn settings] t is not a JSON object of settings; ignored
+[relift warn settings] cannot read /nonexistent/rl.json: No such file or directory; ignored
+ok   settings_json_file (2 ms)
+[relift info settings] the game names no id: its settings are kept as x
+ok   settings_set_flag_beats_file_whatever_the_order (0 ms)
+[relift info settings] the game names no id: its settings are kept as x
+[relift warn settings] cannot read /nonexistent/x.json: No such file or directory; ignored
+[relift warn settings] cannot read : No such file or directory; ignored
+ok   settings_later_file_wins_and_a_missing_file_is_skipped (2 ms)
+ok   settings_environment_overrides_every_layer (3 ms)
+[relift warn settings] RL_TEST_LVL=99: 99 is outside 0 to 3; ignored
+ok   settings_invalid_environment_is_ignored (0 ms)
+[relift error settings] a is declared twice
+[relift error settings] Bad: the key must be lowercase letters, digits, '_' and '.', starting with a letter
+[relift error settings] r: the int range is empty, the step is negative or the default is outside it
+[relift error settings] r: the int range is empty, the step is negative or the default is outside it
+[relift error settings] e: an enum needs choices and a default that is one of them
+[relift error settings] hud is declared twice
+ok   settings_declare_checks_defs (1 ms)
+ok   settings_schema_json (2 ms)
+[relift error settings] u: choice_labels needs words for every choice
+[relift error settings] h: unknown audience, scope or host bits
+[relift error settings] a: unknown audience, scope or host bits
+ok   settings_schema_json_screen_fields (3 ms)
+ok   settings_user_dir_per_host_system (0 ms)
+[relift info settings] the game names no id: its settings are kept as x
+ok   settings_user_file_is_read_only_with_an_app_and_no_launcher_file (1 ms)
+ok   override_api_reads_the_same_values (0 ms)
+ok   cells_hold_the_effective_value_and_follow_changes (1 ms)
+[relift info settings] the game names no id: its settings are kept as x
+[relift warn settings] t is not a JSON object of settings; ignored
+ok   settings_mod_list_orders_file_then_flags (2 ms)
+[relift info settings] the game names no id: its settings are kept as x
+[relift warn settings] unknown setting other; ignored
+[relift warn settings] scale: 8 is not a multiple of 2 from 1; not saved
+[relift warn settings] nope: unknown setting; not saved
+[relift warn settings] unknown setting other; ignored
+ok   settings_save_keeps_other_entries_and_removes_defaults (1 ms)
+[relift error settings] marks: an action has at most one choice: the word on its button
+[relift warn settings] mark: an action takes only "press", not '1'; ignored
+[relift info settings] the game names no id: its settings are kept as x
+[relift warn settings] unknown setting other; ignored
+ok   settings_an_action_counts_presses_and_is_never_saved (2 ms)
+[relift warn settings] scale: game default: 8 is not a multiple of 2 from 1; ignored
+[relift warn settings] jump: a key binding takes its default from the game's ports; game default ignored
+[relift info settings] the game names no id: its settings are kept as x
+ok   game_defaults_replace_the_declared_default_and_lose_to_the_player (0 ms)
+[relift warn settings] mode: game default: 'loud' is not one of off, low, high; ignored
+[relift warn settings] scale: game default: 4 is not a multiple of 2 from 1; ignored
+ok   game_defaults_that_do_not_fit_are_ignored (0 ms)
+ok   enum_choices_are_found_by_name (0 ms)
+[relift warn settings] live: 12 is outside 0 to 9; ignored
+[relift info settings] the game names no id: its settings are kept as x
+ok   frame_settings_are_held_until_the_frame_boundary (0 ms)
+ok   settings_save_creates_the_user_file (1 ms)
+[relift warn settings] video.render_resolution: '4k' is not an integer; ignored
+ok   render_resolution_is_a_core_setting_any_guest_reads (1 ms)
+ok   render_sizes_are_the_guests_list_and_empty_without_one (1 ms)
+ok   settings_game_file_over_the_all_games_file (1 ms)
+ok   settings_registry_lists_its_declarations (0 ms)
+[relift info settings] the game names no id: its settings are kept as x
+ok   settings_android_has_no_all_games_layer (1 ms)
+ok   settings_a_game_with_no_app_name_keeps_its_settings_in_relift_s_folder (0 ms)
+ok   snapshot_writes_nothing_until_triggered (0 ms)
+[relift info test] a line the log tail must hold
+[relift info snapshot] snapshot started at present 2: 3 presents into build/relift-snapshot-scratch/snapshots/20261203-123617-p2
+[relift warn snapshot] no picture: the process has no presenter with a frame to read back
+[relift info snapshot] snapshot written to build/relift-snapshot-scratch/snapshots/20261203-123617-p2 (8 files, 0.0 s)
+ok   snapshot_request_writes_every_listed_file_after_the_window (2 ms)
+[relift info snapshot] snapshot started at present 1: 1 presents into build/relift-snapshot-scratch/snapshots/20261203-123617-p1
+[relift warn snapshot] no picture: the process has no presenter with a frame to read back
+[relift info snapshot] snapshot written to build/relift-snapshot-scratch/snapshots/20261203-123617-p1 (8 files, 0.0 s)
+ok   snapshot_file_trigger_starts_a_window_and_is_taken (41 ms)
+ok   snapshot_setting_zero_turns_the_triggers_off (1 ms)
+error: line 10: Function end cannot be called in blocks
+  OpFunctionEnd
+
+[relift error spirv] the test module is not valid SPIR-V (35 words; spirv-val --target-env vulkan1.3 - rejected it, status 256)
+ok   spirv_check_stops_at_an_invalid_module (251 ms)
+ok   ttf_square_glyph_has_exact_coverage (1 ms)
+[relift info text] text entry "Name": answered "Ada" from text_entry.text
+ok   text_entry_answers_from_the_setting_without_a_panel (0 ms)
+[relift info text] text entry "Name": answered "Mira" from the game's initial text
+[relift info text] text entry "Name": answered "Player" from text_entry.default
+ok   text_entry_answers_with_the_initial_text_then_the_default (1 ms)
+[relift info text] text entry "Enter a 4-digit passcode.": answered "1234" from text_entry.default
+[relift info text] text entry "Name": answered "Playerrr" from text_entry.default
+[relift info text] text entry "Name": answered "Player" from text_entry.default
+ok   text_entry_default_satisfies_a_numeric_pad_and_the_fewest_characters (1 ms)
+[relift info text] text entry "Name": the panel is shown
+[relift info text] text entry: the player entered "B名x•"
+ok   text_entry_panel_edits_and_confirms (16 ms)
+[relift info text] text entry "Name": the panel is shown
+[relift info text] text entry: the player entered "Ada"
+[relift info text] text entry "Name": the panel is shown
+[relift info text] text entry: the player canceled "Ada"
+ok   text_entry_taps_hit_the_buttons_of_either_layout (0 ms)
+[relift info text] text entry "Name": the panel is shown
+ok   text_entry_close_drops_the_entry_without_an_answer (0 ms)
+[relift info text] text entry "Name": answered "Mira" from the game's initial text
+ok   text_entry_panel_never_answers_at_once (0 ms)
+[relift info text] text entry "AAAA AAAA AAAA AAAA AAAA AAAA AAAA AAAA AAAA AAAA AAAA AAAA AAAA AAAA": the panel is shown
+[relift info text] text entry: the player entered ""
+ok   text_entry_prompt_wraps_whole_above_the_field (0 ms)
+[relift info settings] the game names no id: its settings are kept as x
+ok   touchpad_places_groups_in_dp_from_the_edges_and_holds_quick_taps (3 ms)
+[relift info settings] the game names no id: its settings are kept as x
+ok   touchpad_merges_into_p1_and_keeps_bindings (1 ms)
+[relift info settings] the game names no id: its settings are kept as x
+ok   touchpad_dpad_zones_slide_and_corners (2 ms)
+[relift info settings] the game names no id: its settings are kept as x
+ok   touchpad_face_buttons_slide_and_a_finger_keeps_its_shape (1 ms)
+[relift info settings] the game names no id: its settings are kept as x
+ok   touchpad_game_touch_takes_the_gaps (2 ms)
+[relift info settings] the game names no id: its settings are kept as x
+ok   touchpad_stick_dead_zone_and_clamp (1 ms)
+[relift info settings] the game names no id: its settings are kept as x
+ok   touchpad_hides_on_a_gamepad_and_releases_held_controls (5 ms)
+[relift info settings] the game names no id: its settings are kept as x
+ok   touchpad_hide_button_and_pause_sheet (3 ms)
+[relift info settings] the game names no id: its settings are kept as x
+ok   touchpad_settings_open_the_host_page_and_its_controller_row_returns_to_it (1 ms)
+[relift info settings] the game names no id: its settings are kept as x
+ok   touchpad_editor_saves_groups_and_detached_buttons (2 ms)
+[relift info settings] the game names no id: its settings are kept as x
+ok   touchpad_an_application_gets_no_pause_sheet (0 ms)
+ok   trace_kinds_filter_lines_and_name_the_guest_thread (1 ms)
+[relift info trigger] present 7: jump: d 3
+[relift info trigger] present 9: zband: x
+[relift info trigger] present 0: t: 0
+[relift info trigger] present 1: t: 1
+[relift info trigger] present 2: t: 2
+[relift info trigger] present 3: t: 3
+[relift info trigger] present 4: t: 4
+[relift info trigger] present 5: t: 5
+[relift info trigger] present 6: t: 6
+[relift info trigger] present 7: t: 7
+[relift info trigger] present 8: t: 8
+[relift info trigger] present 9: t: 9
+[relift info trigger] present 10: t: 10
+[relift info trigger] present 11: t: 11
+[relift info trigger] present 12: t: 12
+[relift info trigger] present 13: t: 13
+[relift info trigger] present 14: t: 14
+[relift info trigger] present 15: t: 15
+[relift info trigger] present 16: t: 16
+[relift info trigger] present 17: t: 17
+[relift info trigger] present 18: t: 18
+ok   trigger_keeps_hits_in_order_and_counts_drops (1 ms)
+[relift info trigger] present 5: at: RELIFT_TRIGGER_AT names present 5
+[relift info trigger] present 12: at: RELIFT_TRIGGER_AT names present 12
+[relift info trigger] present 15: file: test_trigger_fire.tmp appeared
+ok   trigger_fires_at_listed_presents_and_on_a_file (1 ms)
+ok   zero_band_finds_thin_black_over_content (1 ms)
+ok   zero_band_ignores_old_black_wide_black_and_short_runs (1 ms)
+ok   ttf_cff_square_through_a_subroutine_has_exact_coverage (1 ms)
+ok   ttf_cff_circle_of_curves_covers_its_area (0 ms)
+ok   ttf_reads_no_otto_font_without_a_cff_table (0 ms)
+[relift warn upscale] the bilinear upscaler is not one relift runs
+ok   upscale_names_and_spatial_siblings (2 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+[relift info vulkan] core device up on llvmpipe (LLVM 23.1.1, 256 bits), queue family 0, 1 queue, without swapchains
+ok   upscale_every_choice_keeps_a_picture_at_its_own_size (333 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+[relift info vulkan] core device up on llvmpipe (LLVM 23.1.1, 256 bits), queue family 0, 1 queue, without swapchains
+ok   upscale_bilinear_and_nearest_give_the_known_ramp (324 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+[relift info vulkan] core device up on llvmpipe (LLVM 23.1.1, 256 bits), queue family 0, 1 queue, without swapchains
+    nearest 37x23 -> 64x41: worst difference 0
+    bilinear 37x23 -> 64x41: worst difference 0
+    sharp_bilinear 37x23 -> 64x41: worst difference 0
+    lanczos 37x23 -> 64x41: worst difference 0
+    nearest 40x30 -> 120x90: worst difference 0
+    bilinear 40x30 -> 120x90: worst difference 0
+    sharp_bilinear 40x30 -> 120x90: worst difference 0
+    lanczos 40x30 -> 120x90: worst difference 0
+    nearest 64x41 -> 37x23: worst difference 0
+    bilinear 64x41 -> 37x23: worst difference 0
+    sharp_bilinear 64x41 -> 37x23: worst difference 0
+    lanczos 64x41 -> 37x23: worst difference 0
+ok   upscale_every_choice_matches_the_c_reference (421 ms)
+ok   upscale_reference_reads_only_the_input_rectangle (2 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+[relift info vulkan] core device up on llvmpipe (LLVM 23.1.1, 256 bits), queue family 0, 1 queue, without swapchains
+ok   upscale_window_runs_relifts_choice_at_the_scale_setting (299 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+[relift info vulkan] core device up on llvmpipe (LLVM 23.1.1, 256 bits), queue family 0, 1 queue, without swapchains
+    fsr1 37x23 -> 64x41: worst difference 0 at pixel 0, 0 channels over 2
+    fsr1 40x30 -> 60x45: worst difference 0 at pixel 0, 0 channels over 2
+    fsr1 32x18 -> 32x18: worst difference 0 at pixel 0, 0 channels over 2
+ok   upscale_fsr1_keeps_flat_pictures_and_matches_its_c_port (336 ms)
+ok   upscale_dlss_looks_beside_the_program_and_names_the_folder (1 ms)
+ok   upscale_auto_picks_by_gpu_class (1 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+ok   upscale_images_spatial_choices_run_on_images (585 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+    bilinear jitter +0.2500,-0.1667: mean difference 1.07 taken out, 4.58 left in, 8.96 turned (1.17 without jitter)
+    bilinear jitter -0.3750,+0.2778: mean difference 1.06 taken out, 7.01 left in, 13.88 turned (1.17 without jitter)
+    bilinear jitter +0.4375,-0.4630: mean difference 1.17 taken out, 9.69 left in, 19.12 turned (1.17 without jitter)
+    sharp_bilinear jitter +0.2500,-0.1667: mean difference 1.82 taken out, 6.62 left in, 9.02 turned (5.42 without jitter)
+    sharp_bilinear jitter -0.3750,+0.2778: mean difference 2.17 taken out, 8.38 left in, 14.08 turned (5.42 without jitter)
+    sharp_bilinear jitter +0.4375,-0.4630: mean difference 4.48 taken out, 10.83 left in, 19.72 turned (5.42 without jitter)
+    lanczos jitter +0.2500,-0.1667: mean difference 0.28 taken out, 4.52 left in, 8.95 turned (0.37 without jitter)
+    lanczos jitter -0.3750,+0.2778: mean difference 0.30 taken out, 7.00 left in, 13.97 turned (0.37 without jitter)
+    lanczos jitter +0.4375,-0.4630: mean difference 0.37 taken out, 9.78 left in, 19.37 turned (0.37 without jitter)
+    fsr1 jitter +0.2500,-0.1667: mean difference 3.72 taken out, 5.40 left in, 10.28 turned (2.84 without jitter)
+    fsr1 jitter -0.3750,+0.2778: mean difference 3.83 taken out, 7.68 left in, 14.38 turned (2.84 without jitter)
+    fsr1 jitter +0.4375,-0.4630: mean difference 3.18 taken out, 10.43 left in, 19.81 turned (2.84 without jitter)
+ok   upscale_spatial_choices_take_out_the_jitter_inside_a_frame (1354 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+    fsr2 64x48 still, 16 frames: flat worst difference 0, ramp worst difference 1
+ok   upscale_fsr2_keeps_still_pictures_at_ratio_one (814 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+    fsr3 64x48 still, 16 frames: flat worst difference 0, ramp worst difference 2
+ok   upscale_fsr3_keeps_still_pictures_at_ratio_one (928 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+    fsr2 48x32 -> 96x64 panning, mean difference: motion vectors 16.44, camera motion 16.45 (camera turned 40.47)
+ok   upscale_fsr2_makes_the_camera_motion_from_depth (1253 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+    taa 48x32 -> 96x64 panning, mean difference: motion vectors 18.32, camera motion 18.33 (camera turned 45.14)
+ok   upscale_taa_makes_the_camera_motion_from_depth (852 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+    square root colour decoded: worst difference 1
+ok   upscale_decodes_a_square_root_colour_into_the_output (529 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+    fsr2 48x32 -> 96x64, mean difference: still 14.11 (jitter turned 46.96), moving 16.44 (motion turned 40.47)
+ok   upscale_fsr2_takes_the_jitter_and_motion_vectors_as_dlss_gives_them (1391 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+    fsr3 48x32 -> 96x64, mean difference: still 22.65 (jitter turned 42.75), moving 21.33 (motion turned 41.90)
+ok   upscale_fsr3_takes_the_jitter_and_motion_vectors_as_dlss_gives_them (1655 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+    fsr2 spokes 1 render pixel wide, still: 0.00 above the background away from them; turning 0.05 radians a frame with zero motion vectors: 0.04
+    fsr3 spokes 1 render pixel wide, still: 0.00 above the background away from them; turning 0.05 radians a frame with zero motion vectors: 0.16
+    taa spokes 1 render pixel wide, still: 0.00 above the background away from them; turning 0.05 radians a frame with zero motion vectors: 0.03
+ok   upscale_temporal_choices_leave_no_trail_behind_spokes_turned_without_motion_vectors (2350 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+    mask pixels of 2048: still 0, camera pan with motion vectors 0, still box 0, box moved without motion vectors 83 (and under a pan 47)
+ok   upscale_moved_surface_mask_is_empty_where_motion_vectors_hold_and_marks_unmoved_motion (606 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+[relift info upscale] DLSS does not run: no libnvidia-ngx-dlss.so.* in /home/reddragon/spare/relift/lanes/parity-gaps/build/host, the folder of the running program and the one folder NVIDIA's NGX looks in: copy NVIDIA's DLSS library (from github.com/NVIDIA/DLSS) into it
+[relift info upscale] the dlss upscaler runs fsr2 instead
+[relift info upscale] DLSS does not run: no libnvidia-ngx-dlss.so.* in /home/reddragon/spare/relift/lanes/parity-gaps/build/host, the folder of the running program and the one folder NVIDIA's NGX looks in: copy NVIDIA's DLSS library (from github.com/NVIDIA/DLSS) into it
+[relift info upscale] the dlss upscaler runs fsr2 instead
+    dlss 64x48 still, 16 frames: flat worst difference 0, ramp worst difference 1
+    fallback 64x48 still, 16 frames: flat worst difference 0, ramp worst difference 1
+ok   upscale_dlss_where_it_cannot_run_runs_its_fallback (820 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+[relift info upscale] DLSS does not run: no libnvidia-ngx-dlss.so.* in /home/reddragon/spare/relift/lanes/parity-gaps/build/host, the folder of the running program and the one folder NVIDIA's NGX looks in: copy NVIDIA's DLSS library (from github.com/NVIDIA/DLSS) into it
+[relift info upscale] auto runs the fsr2 upscaler: a discrete GPU without DLSS (another vendor, or no DLSS library found)
+ok   upscale_auto_runs_the_choice_for_its_device_class (287 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+    taa 64x48 still, 16 frames: flat worst difference 0, ramp worst difference 1
+ok   upscale_taa_keeps_still_pictures_at_ratio_one (321 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+    taa 64x48 soft edge: sharpened differs by up to 6, plain by 1 from the input; flat field by 1
+ok   upscale_taa_sharpening_changes_a_soft_edge_and_keeps_a_flat_field (913 ms)
+[relift info driver-cache] driver shader cache: /home/reddragon/.local/share/relift/driver-cache/nvidia-shared (NVIDIA, size limit 32 GiB, cleanup off)
+    taa 48x32 -> 96x64, mean difference: still 13.19 (jitter turned 51.10), moving 18.32 (motion turned 45.13)
+ok   upscale_taa_takes_the_jitter_and_motion_vectors_as_dlss_gives_them (1059 ms)
+ok   vkdev_wait_idle_holds_every_queue (61 ms)
+ok   the_time_left_is_the_average_rate_so_far_rounded_up (0 ms)
+ok   no_time_is_given_before_five_seconds_or_twenty_shaders (2 ms)
+ok   a_small_queue_trusts_half_of_it_and_a_finished_one_has_no_time_left (3 ms)
+ok   the_time_left_reads_in_seconds_under_a_minute_and_whole_minutes_above (0 ms)
+ok   counts_times_and_percents_are_written_plainly (0 ms)
+ok   nothing_shows_until_a_compile_begins (0 ms)
+ok   the_blocking_screen_covers_the_window_and_asks_the_host_for_a_base (36 ms)
+ok   the_corner_card_draws_only_itself_and_leaves_the_game_visible (50 ms)
+ok   the_corner_card_is_centered_on_a_tall_window (53 ms)
+ok   a_screen_is_measuring_until_the_rate_is_measured_then_compiling (41 ms)
+ok   progress_after_the_end_does_not_move_a_finished_screen (32 ms)
+ok   the_ready_card_goes_away_after_five_seconds (31 ms)
+ok   a_compile_that_ends_before_the_corner_card_shows_leaves_nothing_to_say (17 ms)
+ok   a_corner_card_with_failures_stays_until_it_is_tapped_or_escaped (31 ms)
+ok   the_corner_card_does_not_take_a_key_or_tap_meant_for_the_game (22 ms)
+ok   escape_quits_from_the_blocking_screen_and_ends_the_wait (0 ms)
+ok   the_quit_button_quits_and_a_tap_elsewhere_is_taken_and_ignored (36 ms)
+ok   a_blocking_screen_after_a_good_run_waits_a_moment_and_starts (1 ms)
+ok   a_blocking_screen_after_failures_waits_for_start_anyway (1 ms)
+[relift info input] input script: 1 steps
+[relift info warmup] 2 shaders were refused; an input script drives this run, so the game starts without an answer
+ok   a_blocking_screen_after_failures_starts_by_itself_when_an_input_script_drives_the_run (0 ms)
+ok   the_blocking_screen_does_not_quit_while_the_cache_is_saved (0 ms)
+ok   the_note_shows_for_the_first_eight_seconds_of_the_corner_card (35 ms)
+ok   the_blocking_card_places_its_buttons_by_state (75 ms)
+ok   queued_compiles_start_a_pass_whose_card_shows_after_a_second (20 ms)
+ok   a_pass_the_queue_started_has_an_open_total_and_ends_when_all_is_done (40 ms)
+ok   a_short_pass_leaves_nothing_behind_and_the_window_is_asked_for_before_the_game (1 ms)
+ok   failed_compiles_of_a_queued_pass_show_as_failures_that_stay (52 ms)
+ok   a_launch_warm_up_with_late_compiles_beside_it_counts_up_on_the_screen (431 ms)
+ok   the_corner_card_keeps_one_size_for_every_count_and_time_left (13233 ms)
+[relift info window] fake has no display; running headless
+ok   window_main_without_backend_runs_inline (1 ms)
+ok   window_main_runs_the_loop_on_the_caller (6 ms)
+ok   window_headless_sigterm_and_sigint_close (2 ms)
+[relift info window] the guest did not leave within the grace after the quit signal: ending the process
+[relift info window] the guest did not leave within the grace after the quit signal: ending the process
+ok   window_a_quit_signal_ends_a_guest_that_ignores_the_close (1208 ms)
+[relift warn settings] RELIFT_VIDEO=bogus: 'bogus' is not one of auto, sdl3, headless, none; ignored
+ok   window_env_headless_and_sdl3_override (5 ms)
+[relift warn window] video=sdl3, but this runtime was built without SDL3; running headless
+ok   window_env_sdl3_without_the_backend_is_headless (0 ms)
+ok   window_frame_point_and_fit_reach_a_backend_that_has_them (0 ms)
+ok   ws_floor_default_is_a_quarter_of_the_ram_at_most_4096 (1 ms)
+ok   ws_floor_switch_is_megabytes_capped_at_half_the_ram (2 ms)
+ok   ws_floor_off_words_mean_none_and_anything_else_the_default (0 ms)
+ok   ws_floor_start_does_nothing_off_windows (0 ms)
+405 tests, 0 failed
