@@ -167,6 +167,16 @@ too, for experts. A release build that packs an AppImage compiles with
 writes the flag for whichever compiler it runs. Builds for `--target`
 (Android, iOS, Windows) keep the target's own flags.
 
+clang 23.1.1 crashes while compiling lifted code for a CPU where it prefers
+512-bit vectors (Zen 4 and Zen 5, so `this-computer` on a Ryzen 7000 or
+9000); LLVM fixed it in 23.1.5 (llvm-project issue 228264). Each x86-64
+build compiles a small probe of that code with the build's CPU flags, once
+per compiler and flags (the answer is kept in the cache folder's
+`cpu-probe`). When the probe crashes and compiles with
+`-mprefer-vector-width=256`, the build adds that flag and prints a warning
+saying so. The CPU and its extensions stay the same; only vector width
+changes, and a compiler with the fix gets no flag.
+
 The build asks the compiler which extensions the choice enables and records
 them in the program's description (`needs.cpu` in `--relift-info`: the
 choice, its name in plain words, the compiler's CPU, the extensions). Before
