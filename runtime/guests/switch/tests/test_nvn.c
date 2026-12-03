@@ -842,6 +842,25 @@ TEST(nvn_dlss_parameters_read_as_the_setters_store_them)
     CHECK_EQ(p.out_base[1], 4);
 }
 
+/** @brief From nvn_vk.h (see above). */
+bool nvn_scene_shape(bool have, uint32_t sw, uint32_t sh, uint32_t ntex, uint32_t nimg, uint32_t tw, uint32_t th,
+                     uint32_t ow, uint32_t oh);
+
+TEST(nvn_a_scene_upscale_pass_is_known_by_its_shape)
+{
+    /* Ocarina's networks: each share's scene into the 1920x1080 picture. */
+    CHECK(nvn_scene_shape(true, 1280, 720, 1, 1, 1280, 720, 1920, 1080));
+    CHECK(nvn_scene_shape(true, 1440, 810, 1, 1, 1440, 810, 1920, 1080));
+    CHECK(nvn_scene_shape(true, 640, 360, 1, 1, 640, 360, 1920, 1080));
+    /* No scene camera this frame, another input size, more bindings, a same-size or smaller output: not the pass. */
+    CHECK(!nvn_scene_shape(false, 1280, 720, 1, 1, 1280, 720, 1920, 1080));
+    CHECK(!nvn_scene_shape(true, 1280, 720, 1, 1, 640, 360, 1280, 720));
+    CHECK(!nvn_scene_shape(true, 1280, 720, 2, 1, 1280, 720, 1920, 1080));
+    CHECK(!nvn_scene_shape(true, 1280, 720, 1, 2, 1280, 720, 1920, 1080));
+    CHECK(!nvn_scene_shape(true, 1280, 720, 1, 1, 1280, 720, 1280, 720));
+    CHECK(!nvn_scene_shape(true, 1280, 720, 1, 1, 1280, 720, 640, 360));
+}
+
 TEST(nvn_dlss_history_starts_again_on_another_network_or_size)
 {
     nvn_dlss_seen seen = { 0 };

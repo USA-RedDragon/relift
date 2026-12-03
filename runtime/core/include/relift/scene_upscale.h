@@ -50,7 +50,9 @@ typedef struct rl_scene_camera {
 typedef struct rl_scene_upscale {
     /**
      * @brief The pass: the start of its compute program's key (lowercase hex, at least 8 characters), or several
-     * separated by commas (a game with one pass per render share).
+     * separated by commas (a game with one pass per render share), or "*": by its shape, any compute dispatch that
+     * samples one texture of the scene camera's target size and writes one larger image (a game with a network per
+     * render share, whatever their keys).
      */
     char program[128];
     /** @brief Which of the pass's bound textures is the picture it upscales, and which bound image it writes, in bind order. */
