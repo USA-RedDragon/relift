@@ -106,7 +106,13 @@ fn global_stores_mark_their_pages_where_memory_is_mirrored() {
         assert!(s.interface.global_store, "{}", h.name);
         let marks = h.mirror_writes && h.bda;
         assert_eq!(s.interface.marks_written_pages, marks, "{}", h.name);
-        assert_eq!(spirv_ops(&s.spirv).contains(&242), marks, "{}", h.name);
+        let ops = spirv_ops(&s.spirv);
+        assert_eq!(ops.contains(&241), marks, "{}", h.name);
+        assert!(
+            !ops.contains(&242),
+            "{}: a mark toggles its bit (OpAtomicXor)",
+            h.name
+        );
     }
     assert!(
         HostProfile::presets()
@@ -1417,7 +1423,7 @@ fn stores_through_slots_and_pools_mark_their_pages() {
     };
     let s = common::translate_with(&p, &o).unwrap_or_else(|e| panic!("{e}"));
     assert!(s.interface.marks_written_pages);
-    let marks = spirv_ops(&s.spirv).iter().filter(|&&o| o == 242).count();
+    let marks = spirv_ops(&s.spirv).iter().filter(|&&o| o == 241).count();
     assert_eq!(marks, 6, "page marks");
 }
 
@@ -1471,7 +1477,7 @@ fn stores_and_atomics_through_built_addresses_mark_where_memory_is_mirrored() {
             let s = common::translate_with(&p, &o).unwrap_or_else(|e| panic!("{name}: {e}"));
             let i = &s.interface;
             assert!(i.global_store, "{name}");
-            let marks = spirv_ops(&s.spirv).iter().filter(|&&o| o == 242).count();
+            let marks = spirv_ops(&s.spirv).iter().filter(|&&o| o == 241).count();
             if mirrored {
                 assert!(i.marks_written_pages, "{name}");
                 assert_eq!(i.unmarked_stores, 0, "{name}");
@@ -1556,7 +1562,7 @@ fn stores_and_atomics_through_slots_and_bases_mark_where_memory_is_mirrored() {
             assert!(i.bound_stores, "{name}");
             assert!(!i.global_store, "{name}");
             assert_eq!(i.bound_stores_marked, mirrored, "{name}");
-            let marks = spirv_ops(&s.spirv).iter().filter(|&&o| o == 242).count();
+            let marks = spirv_ops(&s.spirv).iter().filter(|&&o| o == 241).count();
             assert_eq!(marks, if mirrored { 2 } else { 0 }, "{name} page marks");
         }
     }
