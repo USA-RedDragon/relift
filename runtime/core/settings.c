@@ -1214,6 +1214,9 @@ static void game_default_take(slot *s)
 typedef struct place {
     char *key, *page, *section, *label, *description;
     int32_t order;
+    /** @brief The game's choice words (rl_settings_place_choice_labels), n of them; NULL for relift's. */
+    const char **choice_labels;
+    size_t nchoice_labels;
 } place;
 
 static place g_places[PLACES_MAX];
@@ -1236,6 +1239,19 @@ static void place_take(slot *s)
             d->label = g_places[i].label;
         if (g_places[i].description)
             d->description = g_places[i].description;
+        const char **cl = g_places[i].choice_labels && d->type == RL_SETTING_ENUM &&
+                                  g_places[i].nchoice_labels == d->nchoices
+                              ? calloc(d->nchoices, sizeof *cl)
+                              : NULL;
+        for (uint32_t c = 0; cl && c < d->nchoices; c++)
+            cl[c] = g_places[i].choice_labels[c]      ? g_places[i].choice_labels[c]
+                    : d->choice_labels && d->choice_labels[c] ? d->choice_labels[c]
+                                                              : d->choices[c];
+        if (cl)
+            d->choice_labels = cl;
+        else if (g_places[i].choice_labels)
+            rl_log(RL_LOG_WARN, "settings", "places.%s: %zu choice labels for %u choices; relift's kept", d->key,
+                   g_places[i].nchoice_labels, d->type == RL_SETTING_ENUM ? (unsigned)d->nchoices : 0u);
         if (!s->orig)
             s->orig = s->def;
         s->def = d;
@@ -1266,12 +1282,35 @@ int rl_settings_place(const char *key, const char *page, const char *section, in
         free(t);
         return -1;
     }
-    g_places[g_nplaces++] = (place){ k, p, c, l, t, order };
+    g_places[g_nplaces++] = (place){ k, p, c, l, t, order, NULL, 0 };
     slot *s = find(key);
     if (s)
         place_take(s);
     pthread_mutex_unlock(&g_lock);
     return 0;
+}
+
+int rl_settings_place_choice_labels(const char *key, const char *const *labels, size_t n)
+{
+    if (!key || !labels || !n)
+        return -1;
+    pthread_mutex_lock(&g_lock);
+    place *p = NULL;
+    for (size_t i = 0; i < g_nplaces; i++)
+        if (!strcmp(g_places[i].key, key))
+            p = &g_places[i];
+    const char **l = p ? calloc(n, sizeof *l) : NULL;
+    for (size_t i = 0; l && i < n; i++)
+        l[i] = labels[i] && *labels[i] ? dup_str(labels[i]) : NULL;
+    if (l) {
+        slot *s = find(key);
+        p->choice_labels = l;
+        p->nchoice_labels = n;
+        if (s)
+            place_take(s);
+    }
+    pthread_mutex_unlock(&g_lock);
+    return l ? 0 : -1;
 }
 
 int rl_settings_game_defaults(const char *const *pairs, size_t n)

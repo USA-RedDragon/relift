@@ -843,3 +843,21 @@ TEST(settings_a_game_with_no_app_name_keeps_its_settings_in_relift_s_folder)
     free(old);
     free(oldx);
 }
+
+TEST(a_placed_enum_shows_the_games_choice_words)
+{
+    rl_settings_reset();
+    static const char *const words[] = { "Gentle", "", "Wild" };
+    CHECK_EQ(rl_settings_place_choice_labels("mode", words, 3), -1);
+    CHECK_EQ(rl_settings_place("mode", "Debug", NULL, 1, NULL, NULL), 0);
+    CHECK_EQ(rl_settings_place_choice_labels("mode", words, 3), 0);
+    CHECK_EQ(rl_settings_declare(g_defs, NDEFS), (int)NDEFS);
+    const rl_setting_def *d = rl_settings_def("mode");
+    CHECK(d && d->choice_labels && !strcmp(d->choice_labels[0], "Gentle") &&
+          !strcmp(d->choice_labels[1], d->choices[1]) && !strcmp(d->choice_labels[2], "Wild"));
+    CHECK_EQ(rl_settings_place("scale", "Debug", NULL, 2, NULL, NULL), 0);
+    CHECK_EQ(rl_settings_place_choice_labels("scale", words, 2), 0);
+    d = rl_settings_def("scale");
+    CHECK(d && !d->choice_labels);
+    rl_settings_reset();
+}
