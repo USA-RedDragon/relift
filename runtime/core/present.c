@@ -11,6 +11,7 @@
  */
 #include "capture.h"
 #include "flashwatch.h"
+#include "framegen.h"
 #include "png.h"
 #include "present.h"
 
@@ -40,7 +41,8 @@
 #include <time.h>
 
 #define MAX_IMAGES 8
-#define SLOTS 3
+/** @brief Slot images: the frame shown, the one before (kept for frame generation), and two the guest may fill. */
+#define SLOTS 4
 #define IDLE_WAIT_MS 250
 /** @brief How often an overlay is asked for changes while no frame comes (the pause sheet over a paused game). */
 #define OVERLAY_POLL_MS 16
@@ -72,6 +74,8 @@ typedef struct slot {
     uint64_t wait_value;
     /** @brief The value comes from the host: the presenter waits for it on the CPU before its submit. */
     bool wait_cpu;
+    /** @brief The newest frame generation motion field when the slot was handed over (rl_fg_latest). */
+    uint64_t fg_field;
 } slot;
 
 struct rl_present {
@@ -167,6 +171,21 @@ struct rl_present {
     bool ov_failed;
     /** @brief A present came back suboptimal with the surface unchanged (logged once). */
     bool suboptimal_seen;
+    /**
+     * @brief Frame generation (framegen.h): the game frame before the one shown (its slot, kept while frames are
+     * made), when the last game frame came, the smoothed game frame time and the field it had.
+     */
+    int prev_slot;
+    int64_t fg_last_ready, fg_frame;
+    uint64_t fg_last_field;
+    /** @brief The made frame the next draw shows (-1: the game's), and the make its record does first. */
+    int fg_show;
+    bool fg_make_due, fg_make_failed;
+    uint64_t fg_field;
+    uint32_t fg_made_n;
+    uint64_t fg_made[RL_FG_MADE_MAX];
+    /** @brief When the last present was queued (rl_clock_ns). */
+    int64_t last_queued_ns;
 };
 
 /** @brief The blend pass's push constants (overlay.comp). */
@@ -240,7 +259,8 @@ static bool image_make(rl_present *p, image *im, uint32_t w, uint32_t h, int32_t
         .arrayLayers = 1,
         .samples = RLVK_SAMPLE_COUNT_1_BIT,
         .tiling = RLVK_IMAGE_TILING_OPTIMAL,
-        .usage = RLVK_IMAGE_USAGE_TRANSFER_SRC_BIT | RLVK_IMAGE_USAGE_TRANSFER_DST_BIT,
+        /* Sampled: frame generation reads the slots' pictures (framegen.c). */
+        .usage = RLVK_IMAGE_USAGE_TRANSFER_SRC_BIT | RLVK_IMAGE_USAGE_TRANSFER_DST_BIT | RLVK_IMAGE_USAGE_SAMPLED_BIT,
         .initialLayout = RLVK_IMAGE_LAYOUT_UNDEFINED,
     };
     rlvk_result r = d->vkCreateImage(d->device, &ci, NULL, &im->image);
@@ -951,6 +971,31 @@ static void gpu_time_read(const rlvk_dev *d)
 }
 
 /** @brief Records the frame into swapchain image index: upload, post passes, clear, scale. A still replaces it. */
+/**
+ * @brief Frame generation in a draw's recording: the set's make first (on the first made frame of a set), then the
+ * made frame this draw shows in place of the slot's picture (*img). A failed make shows the game's frame.
+ */
+static void made_source(rl_present *p, rlvk_handle *img)
+{
+    const rlvk_dev *d = p->d;
+    if (p->fg_make_due) {
+        p->fg_make_due = false;
+        const image *a = &p->slots[p->prev_slot].im, *b = &p->slots[p->cur_slot].im;
+        rl_fg_frame fp = { (uint64_t)a->image, a->format, a->w, a->h }, fc = { (uint64_t)b->image, b->format, b->w, b->h };
+        p->fg_make_failed = !rl_fg_make((uint64_t)d->device, (uint64_t)p->cmd, p->fg_field, &fp, &fc, p->fg_made_n,
+                                        p->fg_made);
+    }
+    if (p->fg_show < 0 || p->fg_make_failed)
+        return;
+    rlvk_memory_barrier mb = { .sType = RLVK_ST_MEMORY_BARRIER,
+                               .srcAccessMask = RLVK_ACCESS_SHADER_WRITE_BIT | RLVK_ACCESS_TRANSFER_WRITE_BIT,
+                               .dstAccessMask = RLVK_ACCESS_TRANSFER_READ_BIT };
+    d->vkCmdPipelineBarrier(p->cmd, RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | RLVK_PIPELINE_STAGE_TRANSFER_BIT,
+                            RLVK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+    *img = (rlvk_handle)p->fg_made[p->fg_show];
+    p->drew.source = "made";
+}
+
 static bool record(rl_present *p, uint32_t index, bool capture)
 {
     const rlvk_dev *d = p->d;
@@ -1074,6 +1119,7 @@ static bool record(rl_present *p, uint32_t index, bool capture)
         img = p->src.image;
     } else {
         img = slot_im->image;
+        made_source(p, &img);
     }
     if (post) {
         layout(p, p->pic.image, RLVK_IMAGE_LAYOUT_UNDEFINED, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, wr,
@@ -1505,7 +1551,7 @@ static bool draw(rl_present *p, bool capture, bool frame)
     d->vkResetCommandBuffer(p->cmd, 0);
     uint64_t n = ++p->draws;
     bool keep = p->pc_dir[0] && p->sc_readable && rl_present_capture_due(n, p->work_number, p->pc_every, p->pc_from, p->pc_to);
-    bool watch = frame && p->sc_readable && rl_flashwatch_on(&p->flash);
+    bool watch = frame && p->fg_show < 0 && p->sc_readable && rl_flashwatch_on(&p->flash);
     if (!record(p, index, capture || keep || watch)) {
         drop_surface(p);
         p->create_failed = true;
@@ -1594,6 +1640,7 @@ static bool draw(rl_present *p, bool capture, bool frame)
         drop_surface(p);
     else if (pr != RLVK_SUCCESS)
         fail("vkQueuePresentKHR", pr);
+    p->last_queued_ns = (int64_t)queued_ns;
     if (id && pr == RLVK_SUCCESS)
         trace_queue(p->swapchain, id, p->work_ready_ns, queued_ns, frame);
     count_present(p, rl_clock_ns() - t0);
@@ -1609,6 +1656,88 @@ static bool draw(rl_present *p, bool capture, bool frame)
     if (capture)
         keep_capture(p);
     return pr == RLVK_SUCCESS || pr == RLVK_SUBOPTIMAL_KHR;
+}
+
+/** @brief Sleeps the presenter's thread until due (rl_clock_ns); a time already past returns at once. */
+static void wait_until(int64_t due)
+{
+    int64_t now = (int64_t)rl_clock_ns();
+    if (due > now)
+        rl_sleep_ns((uint64_t)(due - now));
+}
+
+/** @brief The refresh period of the window's screen in ns, 0 when the backend does not know it. */
+static int64_t refresh_ns(const rl_present *p)
+{
+    uint32_t mhz = p->win && p->win->b && p->win->b->refresh_mhz ? p->win->b->refresh_mhz(p->win) : 0;
+    return mhz ? (int64_t)(1000000000000ull / mhz) : 0;
+}
+
+/**
+ * @brief Shows a new game frame (lock not held): with frame generation, the set of made frames from the frame before
+ * and the game's, each at its due time on the game's own timeline; else the game's frame at once (frame pacing, on the
+ * game's thread, has already held it to its beat). The game's frame itself is drawn as without frame generation.
+ */
+static bool show_frame(rl_present *p, bool capture)
+{
+    int64_t ready = (int64_t)p->work_ready_ns;
+    int64_t gap = p->fg_last_ready ? ready - p->fg_last_ready : 0;
+    if (gap > 0 && gap < RL_FG_HITCH_NS)
+        p->fg_frame = rl_fg_smooth(p->fg_frame, gap);
+    p->fg_last_ready = ready;
+    uint32_t choice = rl_setting_enum("video.frame_generation");
+    uint64_t field = p->cur_slot >= 0 ? p->slots[p->cur_slot].fg_field : 0;
+    bool new_field = field && field != p->fg_last_field;
+    p->fg_last_field = field;
+    uint32_t shown = choice == RL_FG_OFF ? 1 : rl_fg_shown(choice, p->fg_frame, refresh_ns(p));
+    const char *why = NULL;
+    if (shown > 1) {
+        if (p->prev_slot < 0 || p->cur_slot < 0)
+            why = "no game frame before";
+        else if (gap <= 0 || gap >= RL_FG_HITCH_NS)
+            why = "a hitch";
+        else if (!new_field)
+            why = "no motion";
+        else if (p->slots[p->prev_slot].im.w != p->slots[p->cur_slot].im.w ||
+                 p->slots[p->prev_slot].im.h != p->slots[p->cur_slot].im.h)
+            why = "the size changed";
+    }
+    bool note = choice != RL_FG_OFF;
+    if (shown <= 1 || why) {
+        if (why)
+            rl_fg_note_skip(why);
+        bool ok = draw(p, capture, true);
+        if (ok && note)
+            rl_fg_note_present(false, 0, p->last_queued_ns);
+        return ok;
+    }
+    int64_t due[RL_FG_MADE_MAX + 1];
+    rl_fg_dues(ready - gap, ready, rl_fg_lead(p->fg_frame, shown), shown, due);
+    p->fg_field = field;
+    p->fg_made_n = shown - 1;
+    p->fg_make_due = true;
+    p->fg_make_failed = false;
+    bool ok = true;
+    for (uint32_t k = 0; k + 1 < shown && ok && !p->fg_make_failed; k++) {
+        wait_until(due[k]);
+        p->fg_show = (int)k;
+        ok = draw(p, false, true);
+        bool made = !p->fg_make_failed;
+        p->fg_show = -1;
+        if (ok)
+            rl_fg_note_present(made, made ? due[k] : 0, p->last_queued_ns);
+        if (p->fg_make_failed)
+            rl_fg_note_skip("the make failed");
+        if (!made)
+            return ok;
+    }
+    p->fg_make_due = false;
+    p->fg_show = -1;
+    wait_until(due[shown - 1]);
+    ok = draw(p, capture, true);
+    if (ok)
+        rl_fg_note_present(false, due[shown - 1], p->last_queued_ns);
+    return ok;
 }
 
 static void deadline(struct timespec *t, uint32_t ms)
@@ -1714,7 +1843,13 @@ static void *thread_main(void *arg)
             }
             bool frame = p->fresh;
             if (p->fresh) {
-                if (p->cur_slot >= 0)
+                /* Frame generation keeps the frame shown as the one before; otherwise both go. */
+                bool keep = p->next_slot >= 0 && p->cur_slot >= 0 &&
+                            rl_setting_enum("video.frame_generation") != RL_FG_OFF;
+                if (p->prev_slot >= 0)
+                    p->release_mask |= 1u << p->prev_slot;
+                p->prev_slot = keep ? p->cur_slot : -1;
+                if (p->cur_slot >= 0 && !keep)
                     p->release_mask |= 1u << p->cur_slot;
                 if (p->next_slot >= 0) {
                     p->cur_slot = p->next_slot;
@@ -1749,7 +1884,7 @@ static void *thread_main(void *arg)
             p->holds = true;
             p->last_draw_ns = rl_clock_ns();
             pthread_mutex_unlock(&p->lock);
-            bool shown = draw(p, capture, frame);
+            bool shown = frame ? show_frame(p, capture) : draw(p, capture, false);
             pthread_mutex_lock(&p->lock);
             if (!p->surface)
                 p->holds = false;
@@ -1792,7 +1927,8 @@ rl_present *rl_present_open(rl_window *w)
     p->win = w;
     p->d = d;
     p->surface_ok = true;
-    p->next_slot = p->cur_slot = -1;
+    p->next_slot = p->cur_slot = p->prev_slot = -1;
+    p->fg_show = -1;
     p->stats.mode = -1;
     pthread_mutex_init(&p->lock, NULL);
     pthread_cond_init(&p->cond, NULL);
@@ -1969,6 +2105,7 @@ void rl_present_slot_end_after(rl_present *p, const rl_present_slot *s, uint32_t
     sl->wait_sem = (rlvk_handle)(uintptr_t)semaphore;
     sl->wait_value = value;
     sl->wait_cpu = host_signaled && semaphore;
+    sl->fg_field = rl_fg_latest();
     if (p->fresh)
         p->stats.replaced++;
     if (p->next_slot >= 0)

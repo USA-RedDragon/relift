@@ -109,6 +109,8 @@ struct rl_window_backend {
     /** @brief Optional. The size in pixels of the main display, before any window is open; any thread. Zeros when
      * unknown. */
     void (*desktop)(uint32_t *width, uint32_t *height);
+    /** @brief Optional. The refresh rate of the screen w is on, in millihertz; 0 when unknown. Any thread. */
+    uint32_t (*refresh_mhz)(rl_window *w);
 };
 
 /**

@@ -70,7 +70,7 @@ typedef struct game_default {
 
 static const char *const g_apply_choices[] = { "Apply" };
 static const char *const g_save_choices[] = { "Save" };
-static const char *const g_video_choices[] = { "auto", "sdl3", "headless", "none" };
+static const char *const g_video_choices[] = { "auto", "sdl3", "headless", "none", "offscreen" };
 static const char *const g_present_choices[] = { "auto", "fifo", "relaxed", "latest_ready", "mailbox", "immediate" };
 static const char *const g_aa_choices[] = { "off", "fxaa", "smaa" };
 static const char *const g_aa_quality_choices[] = { "low", "medium", "high", "ultra" };
@@ -322,10 +322,11 @@ static const rl_setting_def g_runtime_defs[] = {
         .type = RL_SETTING_ENUM,
         .label = "Window backend",
         .description = "auto opens SDL3 when it is built in and a display exists; sdl3 skips the display check; "
-                       "headless (or none) opens no window",
+                       "headless (or none) opens no window; offscreen opens one window without a display (a headless "
+                       "Vulkan surface), so the presenter and its pacing run in headless runs and tests",
         .env = "RELIFT_VIDEO",
         .choices = g_video_choices,
-        .nchoices = 4,
+        .nchoices = 5,
         .audience = RL_AUDIENCE_DEBUG,
     },
     {

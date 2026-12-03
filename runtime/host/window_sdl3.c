@@ -69,6 +69,8 @@ typedef struct sdl_win {
     SDL_WindowID id;
     uint32_t width, height;
     uint32_t screen_w, screen_h;
+    /** @brief The screen's refresh rate in millihertz, 0 unknown. */
+    uint32_t screen_mhz;
     SDL_Renderer *r;
     SDL_Texture *t;
     uint32_t tw, th;
@@ -732,6 +734,8 @@ static void pixel_size(sdl_win *w)
     float md = mode && mode->pixel_density > 0 ? mode->pixel_density : 1;
     __atomic_store_n(&w->screen_w, mode && mode->w > 0 ? (uint32_t)((float)mode->w * md) : 0, __ATOMIC_RELAXED);
     __atomic_store_n(&w->screen_h, mode && mode->h > 0 ? (uint32_t)((float)mode->h * md) : 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&w->screen_mhz, mode && mode->refresh_rate > 0 ? (uint32_t)(mode->refresh_rate * 1000.0f) : 0,
+                     __ATOMIC_RELAXED);
 }
 
 static uint32_t pad_count(void)
@@ -1895,6 +1899,8 @@ static void sdl_desktop(uint32_t *width, uint32_t *height)
     *height = mode && mode->h > 0 ? (uint32_t)((float)mode->h * d) : 0;
 }
 
+static uint32_t sdl_refresh_mhz(rl_window *h) { return __atomic_load_n(&((sdl_win *)h)->screen_mhz, __ATOMIC_RELAXED); }
+
 static const char *const *sdl_vulkan_extensions(void) { return g_exts; }
 
 static void *sdl_vulkan_gipa(void)
@@ -2279,6 +2285,7 @@ static const rl_window_backend g_sdl = {
     .presenter = sdl_presenter,
     .screen = sdl_screen,
     .desktop = sdl_desktop,
+    .refresh_mhz = sdl_refresh_mhz,
     .frame_point = sdl_frame_point,
     .set_fit = sdl_set_fit,
 #ifdef __ANDROID__

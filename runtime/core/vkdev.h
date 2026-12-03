@@ -130,6 +130,12 @@ void rl_vkdev_queue_unlock(void);
 void rl_vkdev_wait_idle(const rlvk_dev *d);
 /** @brief A memory type in bits with every flag of want, preferring one that also has every flag of nice; -1 if none. */
 int rl_vkdev_memory_type(const rlvk_dev *d, uint32_t bits, uint32_t want, uint32_t nice);
+
+/**
+ * @brief The offscreen backend's virtual display (offscreen.c): puts its surface and swapchain functions in d, the
+ * core's device, when the offscreen backend is up.
+ */
+void rl_offscreen_wsi(rlvk_dev *d);
 /** @brief Makes b (freeing what it held): device-local, or host-visible and mapped (cached when asked). */
 bool rl_vkdev_buf_make(const rlvk_dev *d, rlvk_buf *b, rlvk_size size, uint32_t usage, bool host, bool cached);
 /** @brief Frees b and zeroes it. */
