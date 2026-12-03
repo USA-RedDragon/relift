@@ -132,6 +132,8 @@ static _Thread_local uint8_t *rl_hm;
     int RL_MOD_NAME(RL_MOD_ID, kind, mod, off, )(rl_ctx * rl_c_, uint8_t * rl_m_);                                     \
     int RL_MOD_NAME(RL_MOD_ID, kind, mod, off, )(rl_ctx * rl_c_, uint8_t * rl_m_)                                      \
     {                                                                                                                  \
+        if (!rl_mod_on(RL_MOD_ID))                                                                                     \
+            return 0;                                                                                                  \
         rl_hook_result r = { 0, 0, 0, 0, 0, 0 };                                                                        \
         rl_ctx *rl_c_was_ = rl_hc;                                                                                     \
         uint8_t *rl_m_was_ = rl_hm;                                                                                    \

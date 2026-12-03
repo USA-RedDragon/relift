@@ -222,7 +222,15 @@ pub fn emit(v: &Variants<'_>, dir: &Path) -> Result<(Vec<PathBuf>, Vec<SwapC>), 
                 guesses: Default::default(),
                 entries: BTreeMap::new(),
             }];
-            let hooks = hooks_of(v, &on, s.entry, f)?;
+            let mut chained = on.clone();
+            chained.extend(
+                s.hooked
+                    .iter()
+                    .copied()
+                    .filter(|&h| !on.iter().any(|&o| bundled::exclusive(v.list, h, o))),
+            );
+            chained.sort_unstable();
+            let hooks = hooks_of(v, &chained, s.entry, f)?;
             let mut ovs: Vec<relift_emit::Override> = Vec::new();
             for t in targets(f) {
                 if let Some(o) = v.overrides.iter().find(|o| o.entry == t) {

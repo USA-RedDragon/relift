@@ -277,7 +277,8 @@ impl Stage {
             .chain(hooked.iter().map(|&(.., addr)| addr..addr + granule))
             .collect();
         let a = &relift_analyze::touching(fe, module, layout, &ranges);
-        let mut touched = variants::touched_by_mods(a, granule, module.base, &per_mod);
+        let touched = variants::touched_by_mods(a, granule, module.base, &per_mod);
+        let mut hook_touched: BTreeMap<u64, Vec<usize>> = BTreeMap::new();
         let mut planned: Vec<Vec<PlannedHook>> = vec![Vec::new(); self.bundled.len()];
         for &(k, s, h, addr) in &hooked {
             let at = format!("{}:{}", s.file, h.line);
@@ -323,7 +324,7 @@ impl Stage {
                 return Err(fail("names a function with no return"));
             }
             for &e in &fns {
-                let ks = touched.entry(e).or_default();
+                let ks = hook_touched.entry(e).or_default();
                 if !ks.contains(&k) {
                     ks.push(k);
                     ks.sort_unstable();
@@ -338,12 +339,14 @@ impl Stage {
             });
         }
         let label = |e: u64| conflicts::label(name, a.functions.get(&e), e);
-        let swaps = bundled::swaps(&self.bundled, &touched, &label)?;
-        let by_fn: BTreeMap<u64, Vec<String>> = touched
+        let swaps = bundled::swaps(&self.bundled, &touched, &hook_touched, &label)?;
+        let by_fn: BTreeMap<u64, Vec<String>> = swaps
             .iter()
-            .map(|(e, ks)| {
+            .map(|s| {
+                let mut ks: Vec<usize> = s.mods.iter().chain(&s.hooked).copied().collect();
+                ks.sort_unstable();
                 (
-                    *e,
+                    s.entry,
                     ks.iter().map(|&k| self.bundled[k].name.clone()).collect(),
                 )
             })
