@@ -134818,13 +134818,12 @@ pub(super) fn Op0fC3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), 
 /// `Op0fC4`.
 ///
 /// Split on the word bits `0x000dc000`.
-/// 4 of 32 arms are unsupported: signature mismatch zero_extend [Bits].
 ///
 /// Cut: CONFIG, DECODE, FAULT, MEM, STATE.
 pub(super) fn Op0fC4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
     let mut v = vec![relift_ir::Value(0); 57];
     let mut s_bool: Vec<bool> = vec![Default::default(); 37];
-    let mut s_i128: Vec<i128> = vec![Default::default(); 30];
+    let mut s_i128: Vec<i128> = vec![Default::default(); 46];
     let mut s_u128: Vec<u128> = vec![Default::default(); 41];
     const ENC: Encoding = Encoding::Op0fC4;
     let w = u128::from(word);
@@ -135054,19 +135053,190 @@ pub(super) fn Op0fC4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), 
             Ok(())
         }
         0x00010000 => {
-            return Err(LiftError::Unsupported64(ENC));
+            s_bool[2] = (w & 0x100000) != 0;
+            s_u128[6] = (w >> 35) & 0x1;
+            st.used(1);
+            if s_bool[2] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used(2);
+            s_u128[16] = (w >> 8) & 0xff;
+            s_u128[17] = (s_u128[16] >> 3) & 0x7;
+            s_u128[18] = (s_u128[6] << 3) | s_u128[17];
+            s_i128[19] = s_u128[18] as i128;
+            s_i128[20] = st.ea_seg();
+            v[21] = st.ea(b);
+            s_u128[22] = st.imm(0);
+            v[23] = st.seg_base(b, (s_i128[20]) as u32);
+            v[24] = b.bin(BinOp::Add, v[21], v[23]);
+            v[25] = b.extract(v[24], 47, Width::new(17));
+            v[26] = b.konst(Width::new(17), 0x0);
+            v[27] = b.cmp(CmpOp::Ne, v[25], v[26]);
+            v[28] = b.konst(Width::new(17), 0x1ffff);
+            v[29] = b.cmp(CmpOp::Ne, v[25], v[28]);
+            v[30] = b.and(v[27], v[29]);
+            s_bool[31] = s_i128[20] == (2i128);
+            if s_bool[31] {
+                st.fault(b, 12u8, Some(v[30]));
+            }
+            s_bool[32] = !s_bool[31];
+            if s_bool[32] {
+                st.fault(b, 13u8, Some(v[30]));
+            }
+            v[34] = st.load(b, v[24], 16, None);
+            s_u128[35] = (s_u128[22] >> 0) & 0x7;
+            s_i128[36] = s_u128[35] as i128;
+            s_i128[37] = s_i128[36].wrapping_mul((16i128));
+            s_u128[38] = rt::shl(0xffffu128, s_i128[37], 128);
+            s_u128[39] = !s_u128[38] & 0xffffffffffffffffffffffffffffffff;
+            v[40] = st.get(b, regs::xmm((s_i128[19]) as u32));
+            v[42] = b.konst(Width::new(128), s_u128[39]);
+            v[43] = b.bin(BinOp::And, v[40], v[42]);
+            v[44] = b.zext(v[34], Width::new(128));
+            s_i128[45] = s_i128[36].wrapping_mul((16i128));
+            v[46] = b.konst(Width::new(128), (s_i128[45]) as u128);
+            v[47] = b.bin(BinOp::Shl, v[44], v[46]);
+            v[48] = b.bin(BinOp::Or, v[43], v[47]);
+            v[50] = st.get(b, regs::ymmh((s_i128[19]) as u32));
+            st.set(b, regs::xmm((s_i128[19]) as u32), v[48], None);
+            st.set(b, regs::ymmh((s_i128[19]) as u32), v[50], None);
             Ok(())
         }
         0x00014000 => {
-            return Err(LiftError::Unsupported64(ENC));
+            s_bool[2] = (w & 0x100000) != 0;
+            s_u128[6] = (w >> 35) & 0x1;
+            st.used(1);
+            if s_bool[2] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used(2);
+            s_u128[16] = (w >> 8) & 0xff;
+            s_u128[17] = (s_u128[16] >> 3) & 0x7;
+            s_u128[18] = (s_u128[6] << 3) | s_u128[17];
+            s_i128[19] = s_u128[18] as i128;
+            s_i128[20] = st.ea_seg();
+            v[21] = st.ea(b);
+            s_u128[22] = st.imm(0);
+            v[23] = st.seg_base(b, (s_i128[20]) as u32);
+            v[24] = b.bin(BinOp::Add, v[21], v[23]);
+            v[25] = b.extract(v[24], 47, Width::new(17));
+            v[26] = b.konst(Width::new(17), 0x0);
+            v[27] = b.cmp(CmpOp::Ne, v[25], v[26]);
+            v[28] = b.konst(Width::new(17), 0x1ffff);
+            v[29] = b.cmp(CmpOp::Ne, v[25], v[28]);
+            v[30] = b.and(v[27], v[29]);
+            s_bool[31] = s_i128[20] == (2i128);
+            if s_bool[31] {
+                st.fault(b, 12u8, Some(v[30]));
+            }
+            s_bool[32] = !s_bool[31];
+            if s_bool[32] {
+                st.fault(b, 13u8, Some(v[30]));
+            }
+            v[34] = st.load(b, v[24], 16, None);
+            s_u128[35] = (s_u128[22] >> 0) & 0x7;
+            s_i128[36] = s_u128[35] as i128;
+            s_i128[37] = s_i128[36].wrapping_mul((16i128));
+            s_u128[38] = rt::shl(0xffffu128, s_i128[37], 128);
+            s_u128[39] = !s_u128[38] & 0xffffffffffffffffffffffffffffffff;
+            v[40] = st.get(b, regs::xmm((s_i128[19]) as u32));
+            v[42] = b.konst(Width::new(128), s_u128[39]);
+            v[43] = b.bin(BinOp::And, v[40], v[42]);
+            v[44] = b.zext(v[34], Width::new(128));
+            s_i128[45] = s_i128[36].wrapping_mul((16i128));
+            v[46] = b.konst(Width::new(128), (s_i128[45]) as u128);
+            v[47] = b.bin(BinOp::Shl, v[44], v[46]);
+            v[48] = b.bin(BinOp::Or, v[43], v[47]);
+            v[50] = st.get(b, regs::ymmh((s_i128[19]) as u32));
+            st.set(b, regs::xmm((s_i128[19]) as u32), v[48], None);
+            st.set(b, regs::ymmh((s_i128[19]) as u32), v[50], None);
             Ok(())
         }
         0x00018000 => {
-            return Err(LiftError::Unsupported64(ENC));
+            s_bool[2] = (w & 0x100000) != 0;
+            s_u128[6] = (w >> 35) & 0x1;
+            st.used(1);
+            if s_bool[2] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used(2);
+            s_u128[16] = (w >> 8) & 0xff;
+            s_u128[17] = (s_u128[16] >> 3) & 0x7;
+            s_u128[18] = (s_u128[6] << 3) | s_u128[17];
+            s_i128[19] = s_u128[18] as i128;
+            s_i128[20] = st.ea_seg();
+            v[21] = st.ea(b);
+            s_u128[22] = st.imm(0);
+            v[23] = st.seg_base(b, (s_i128[20]) as u32);
+            v[24] = b.bin(BinOp::Add, v[21], v[23]);
+            v[25] = b.extract(v[24], 47, Width::new(17));
+            v[26] = b.konst(Width::new(17), 0x0);
+            v[27] = b.cmp(CmpOp::Ne, v[25], v[26]);
+            v[28] = b.konst(Width::new(17), 0x1ffff);
+            v[29] = b.cmp(CmpOp::Ne, v[25], v[28]);
+            v[30] = b.and(v[27], v[29]);
+            s_bool[31] = s_i128[20] == (2i128);
+            if s_bool[31] {
+                st.fault(b, 12u8, Some(v[30]));
+            }
+            s_bool[32] = !s_bool[31];
+            if s_bool[32] {
+                st.fault(b, 13u8, Some(v[30]));
+            }
+            v[34] = st.load(b, v[24], 16, None);
+            s_u128[35] = (s_u128[22] >> 0) & 0x7;
+            s_i128[36] = s_u128[35] as i128;
+            s_i128[37] = s_i128[36].wrapping_mul((16i128));
+            s_u128[38] = rt::shl(0xffffu128, s_i128[37], 128);
+            s_u128[39] = !s_u128[38] & 0xffffffffffffffffffffffffffffffff;
+            v[40] = st.get(b, regs::xmm((s_i128[19]) as u32));
+            v[42] = b.konst(Width::new(128), s_u128[39]);
+            v[43] = b.bin(BinOp::And, v[40], v[42]);
+            v[44] = b.zext(v[34], Width::new(128));
+            s_i128[45] = s_i128[36].wrapping_mul((16i128));
+            v[46] = b.konst(Width::new(128), (s_i128[45]) as u128);
+            v[47] = b.bin(BinOp::Shl, v[44], v[46]);
+            v[48] = b.bin(BinOp::Or, v[43], v[47]);
+            v[50] = st.get(b, regs::ymmh((s_i128[19]) as u32));
+            st.set(b, regs::xmm((s_i128[19]) as u32), v[48], None);
+            st.set(b, regs::ymmh((s_i128[19]) as u32), v[50], None);
             Ok(())
         }
         0x0001c000 => {
-            return Err(LiftError::Unsupported64(ENC));
+            s_bool[2] = (w & 0x100000) != 0;
+            s_u128[6] = (w >> 35) & 0x1;
+            st.used(1);
+            if s_bool[2] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used(2);
+            s_u128[16] = (w >> 8) & 0xff;
+            s_u128[17] = (s_u128[16] >> 3) & 0x7;
+            s_u128[18] = (s_u128[6] << 3) | s_u128[17];
+            s_i128[19] = s_u128[18] as i128;
+            s_u128[20] = (w >> 8) & 0x7;
+            s_u128[21] = (w >> 33) & 0x1;
+            s_u128[22] = (s_u128[21] << 3) | s_u128[20];
+            s_bool[23] = (w & 0x100000000) != 0;
+            s_i128[24] = s_u128[22] as i128;
+            s_u128[25] = st.byte(3);
+            v[26] = st.gpr(b, (s_i128[24]) as u32, 16, !(s_bool[23]));
+            s_u128[27] = (s_u128[25] >> 0) & 0x7;
+            s_i128[28] = s_u128[27] as i128;
+            s_i128[29] = s_i128[28].wrapping_mul((16i128));
+            s_u128[30] = rt::shl(0xffffu128, s_i128[29], 128);
+            s_u128[31] = !s_u128[30] & 0xffffffffffffffffffffffffffffffff;
+            v[32] = st.get(b, regs::xmm((s_i128[19]) as u32));
+            v[34] = b.konst(Width::new(128), s_u128[31]);
+            v[35] = b.bin(BinOp::And, v[32], v[34]);
+            v[36] = b.zext(v[26], Width::new(128));
+            s_i128[37] = s_i128[28].wrapping_mul((16i128));
+            v[38] = b.konst(Width::new(128), (s_i128[37]) as u128);
+            v[39] = b.bin(BinOp::Shl, v[36], v[38]);
+            v[40] = b.bin(BinOp::Or, v[35], v[39]);
+            v[42] = st.get(b, regs::ymmh((s_i128[19]) as u32));
+            st.set(b, regs::xmm((s_i128[19]) as u32), v[40], None);
+            st.set(b, regs::ymmh((s_i128[19]) as u32), v[42], None);
             Ok(())
         }
         0x00040000 => {
@@ -135292,11 +135462,10 @@ pub(super) fn Op0fC4(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), 
 /// `Op0fC5`.
 ///
 /// Split on the word bits `0x000dc000`.
-/// 4 of 32 arms are unsupported: symbolic slice width.
 ///
 /// Cut: CONFIG, DECODE, FAULT, STATE.
 pub(super) fn Op0fC5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 40];
+    let mut v = vec![relift_ir::Value(0); 42];
     let mut s_bool: Vec<bool> = vec![Default::default(); 17];
     let mut s_i128: Vec<i128> = vec![Default::default(); 36];
     let mut s_u128: Vec<u128> = vec![Default::default(); 34];
@@ -135305,19 +135474,187 @@ pub(super) fn Op0fC5(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), 
     let pc = u128::from(b.pc());
     match word & 0x000dc000 {
         0x00000000 => {
-            return Err(LiftError::Unsupported64(ENC));
+            s_bool[2] = (w & 0x100000) != 0;
+            s_u128[6] = (w >> 35) & 0x1;
+            s_bool[9] = (w & 0x100000000) != 0;
+            st.used(1);
+            if s_bool[2] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_u128[11] = (w >> 8) & 0xff;
+            s_u128[12] = (s_u128[11] >> 6) & 0x3;
+            s_bool[13] = s_u128[12] == 0x3u128;
+            s_bool[16] = !s_bool[13];
+            if s_bool[16] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used(2);
+            s_u128[18] = (w >> 8) & 0xff;
+            s_u128[19] = (s_u128[18] >> 3) & 0x7;
+            s_u128[20] = (s_u128[6] << 3) | s_u128[19];
+            s_i128[21] = s_u128[20] as i128;
+            s_u128[22] = (s_u128[18] >> 0) & 0x7;
+            s_i128[23] = s_u128[22] as i128;
+            s_u128[24] = st.byte(3);
+            s_u128[25] = (s_u128[24] >> 0) & 0x3;
+            s_i128[26] = s_u128[25] as i128;
+            v[27] = st.get(b, regs::st((s_i128[23]) as u32));
+            v[28] = b.extract(v[27], 0, Width::new(64));
+            s_i128[29] = s_i128[26].wrapping_mul((16i128));
+            v[30] = b.konst(Width::new(128), (s_i128[29]) as u128);
+            v[31] = b.bin(BinOp::LShr, v[28], v[30]);
+            v[32] = b.extract(v[31], 0, Width::new(16));
+            v[33] = b.zext(v[32], Width::new(32));
+            st.set_gpr(b, (s_i128[21]) as u32, v[33], !(s_bool[9]), None);
+            v[34] = st.get(b, regs::FSW);
+            v[35] = b.extract(v[34], 14, Width::new(2));
+            v[36] = b.konst(Width::new(3), 0x0);
+            v[37] = b.concat(v[35], v[36]);
+            v[38] = b.extract(v[34], 0, Width::new(11));
+            v[39] = b.concat(v[37], v[38]);
+            st.set(b, regs::FSW, v[39], None);
+            v[40] = b.konst(Width::new(16), 0x0);
+            st.set(b, regs::FTW, v[40], None);
+            v[41] = b.konst(Width::new(1), 0x1);
+            st.set(b, regs::MMX_LAST, v[41], None);
             Ok(())
         }
         0x00004000 => {
-            return Err(LiftError::Unsupported64(ENC));
+            s_bool[2] = (w & 0x100000) != 0;
+            s_u128[6] = (w >> 35) & 0x1;
+            s_bool[9] = (w & 0x100000000) != 0;
+            st.used(1);
+            if s_bool[2] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_u128[11] = (w >> 8) & 0xff;
+            s_u128[12] = (s_u128[11] >> 6) & 0x3;
+            s_bool[13] = s_u128[12] == 0x3u128;
+            s_bool[16] = !s_bool[13];
+            if s_bool[16] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used(2);
+            s_u128[18] = (w >> 8) & 0xff;
+            s_u128[19] = (s_u128[18] >> 3) & 0x7;
+            s_u128[20] = (s_u128[6] << 3) | s_u128[19];
+            s_i128[21] = s_u128[20] as i128;
+            s_u128[22] = (s_u128[18] >> 0) & 0x7;
+            s_i128[23] = s_u128[22] as i128;
+            s_u128[24] = st.byte(3);
+            s_u128[25] = (s_u128[24] >> 0) & 0x3;
+            s_i128[26] = s_u128[25] as i128;
+            v[27] = st.get(b, regs::st((s_i128[23]) as u32));
+            v[28] = b.extract(v[27], 0, Width::new(64));
+            s_i128[29] = s_i128[26].wrapping_mul((16i128));
+            v[30] = b.konst(Width::new(128), (s_i128[29]) as u128);
+            v[31] = b.bin(BinOp::LShr, v[28], v[30]);
+            v[32] = b.extract(v[31], 0, Width::new(16));
+            v[33] = b.zext(v[32], Width::new(32));
+            st.set_gpr(b, (s_i128[21]) as u32, v[33], !(s_bool[9]), None);
+            v[34] = st.get(b, regs::FSW);
+            v[35] = b.extract(v[34], 14, Width::new(2));
+            v[36] = b.konst(Width::new(3), 0x0);
+            v[37] = b.concat(v[35], v[36]);
+            v[38] = b.extract(v[34], 0, Width::new(11));
+            v[39] = b.concat(v[37], v[38]);
+            st.set(b, regs::FSW, v[39], None);
+            v[40] = b.konst(Width::new(16), 0x0);
+            st.set(b, regs::FTW, v[40], None);
+            v[41] = b.konst(Width::new(1), 0x1);
+            st.set(b, regs::MMX_LAST, v[41], None);
             Ok(())
         }
         0x00008000 => {
-            return Err(LiftError::Unsupported64(ENC));
+            s_bool[2] = (w & 0x100000) != 0;
+            s_u128[6] = (w >> 35) & 0x1;
+            s_bool[9] = (w & 0x100000000) != 0;
+            st.used(1);
+            if s_bool[2] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_u128[11] = (w >> 8) & 0xff;
+            s_u128[12] = (s_u128[11] >> 6) & 0x3;
+            s_bool[13] = s_u128[12] == 0x3u128;
+            s_bool[16] = !s_bool[13];
+            if s_bool[16] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used(2);
+            s_u128[18] = (w >> 8) & 0xff;
+            s_u128[19] = (s_u128[18] >> 3) & 0x7;
+            s_u128[20] = (s_u128[6] << 3) | s_u128[19];
+            s_i128[21] = s_u128[20] as i128;
+            s_u128[22] = (s_u128[18] >> 0) & 0x7;
+            s_i128[23] = s_u128[22] as i128;
+            s_u128[24] = st.byte(3);
+            s_u128[25] = (s_u128[24] >> 0) & 0x3;
+            s_i128[26] = s_u128[25] as i128;
+            v[27] = st.get(b, regs::st((s_i128[23]) as u32));
+            v[28] = b.extract(v[27], 0, Width::new(64));
+            s_i128[29] = s_i128[26].wrapping_mul((16i128));
+            v[30] = b.konst(Width::new(128), (s_i128[29]) as u128);
+            v[31] = b.bin(BinOp::LShr, v[28], v[30]);
+            v[32] = b.extract(v[31], 0, Width::new(16));
+            v[33] = b.zext(v[32], Width::new(32));
+            st.set_gpr(b, (s_i128[21]) as u32, v[33], !(s_bool[9]), None);
+            v[34] = st.get(b, regs::FSW);
+            v[35] = b.extract(v[34], 14, Width::new(2));
+            v[36] = b.konst(Width::new(3), 0x0);
+            v[37] = b.concat(v[35], v[36]);
+            v[38] = b.extract(v[34], 0, Width::new(11));
+            v[39] = b.concat(v[37], v[38]);
+            st.set(b, regs::FSW, v[39], None);
+            v[40] = b.konst(Width::new(16), 0x0);
+            st.set(b, regs::FTW, v[40], None);
+            v[41] = b.konst(Width::new(1), 0x1);
+            st.set(b, regs::MMX_LAST, v[41], None);
             Ok(())
         }
         0x0000c000 => {
-            return Err(LiftError::Unsupported64(ENC));
+            s_bool[2] = (w & 0x100000) != 0;
+            s_u128[6] = (w >> 35) & 0x1;
+            s_bool[9] = (w & 0x100000000) != 0;
+            st.used(1);
+            if s_bool[2] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            s_u128[11] = (w >> 8) & 0xff;
+            s_u128[12] = (s_u128[11] >> 6) & 0x3;
+            s_bool[13] = s_u128[12] == 0x3u128;
+            s_bool[16] = !s_bool[13];
+            if s_bool[16] {
+                return Err(LiftError::Undefined64(ENC));
+            }
+            st.used(2);
+            s_u128[18] = (w >> 8) & 0xff;
+            s_u128[19] = (s_u128[18] >> 3) & 0x7;
+            s_u128[20] = (s_u128[6] << 3) | s_u128[19];
+            s_i128[21] = s_u128[20] as i128;
+            s_u128[22] = (s_u128[18] >> 0) & 0x7;
+            s_i128[23] = s_u128[22] as i128;
+            s_u128[24] = st.byte(3);
+            s_u128[25] = (s_u128[24] >> 0) & 0x3;
+            s_i128[26] = s_u128[25] as i128;
+            v[27] = st.get(b, regs::st((s_i128[23]) as u32));
+            v[28] = b.extract(v[27], 0, Width::new(64));
+            s_i128[29] = s_i128[26].wrapping_mul((16i128));
+            v[30] = b.konst(Width::new(128), (s_i128[29]) as u128);
+            v[31] = b.bin(BinOp::LShr, v[28], v[30]);
+            v[32] = b.extract(v[31], 0, Width::new(16));
+            v[33] = b.zext(v[32], Width::new(32));
+            st.set_gpr(b, (s_i128[21]) as u32, v[33], !(s_bool[9]), None);
+            v[34] = st.get(b, regs::FSW);
+            v[35] = b.extract(v[34], 14, Width::new(2));
+            v[36] = b.konst(Width::new(3), 0x0);
+            v[37] = b.concat(v[35], v[36]);
+            v[38] = b.extract(v[34], 0, Width::new(11));
+            v[39] = b.concat(v[37], v[38]);
+            st.set(b, regs::FSW, v[39], None);
+            v[40] = b.konst(Width::new(16), 0x0);
+            st.set(b, regs::FTW, v[40], None);
+            v[41] = b.konst(Width::new(1), 0x1);
+            st.set(b, regs::MMX_LAST, v[41], None);
             Ok(())
         }
         0x00010000 => {

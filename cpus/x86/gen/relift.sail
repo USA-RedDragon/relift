@@ -103,6 +103,36 @@ $relift patch sat_* zero_extend(0b1) << ('n - 1) ==> zero_extend('n, 0b1) << ('n
 // only at lift time.
 $relift patch dispatch_mmx d[(lo + 15) .. lo] = v(src); ==> let w16 : word = v(src);\n      d = (d & ~(0x000000000000FFFF << lo)) | ((zero_extend(64, w16) : qword) << lo);
 
+// PEXTRW mm reads the word with a shift for the same reason.
+$relift patch dispatch_mmx let w : word = x[(lo + 15) .. lo]; ==> let w : word = (x >> lo)[15 .. 0];
+
+// PINSRW xmm: the widths of the mask and of the inserted word are given.
+$relift patch dispatch_2byte_sse_int let mask : xmmword = ~(zero_extend(0xFFFF) << (sel * 16)); ==> let mask : xmmword = ~(zero_extend(128, 0xFFFF) << (sel * 16));
+$relift patch dispatch_2byte_sse_int | (zero_extend(x) << (sel * 16)) ==> | (zero_extend(128, x) << (sel * 16))
+
+// SSE4.1 inserts and extracts: widths given, and elements read from the
+// low 128 bits with shifts.
+$relift patch insert_byte ~(zero_extend(0xFF) << shift) ==> ~(zero_extend(128, 0xFF) << shift)
+$relift patch insert_byte (zero_extend(b) << shift) ==> (zero_extend(128, b) << shift)
+$relift patch insert_dword ~(zero_extend(0xFFFFFFFF) << shift) ==> ~(zero_extend(128, 0xFFFFFFFF) << shift)
+$relift patch insert_dword (zero_extend(d) << shift) ==> (zero_extend(128, d) << shift)
+$relift patch dispatch_3byte_3a_sse_int velem(8, ZMM[xreg], imm[3..0]) ==> velem(8, ZMM[xreg][127..0], imm[3..0])
+$relift patch dispatch_3byte_3a_sse_fp velem(16, ZMM[xreg], sel) ==> velem(16, ZMM[xreg][127..0], sel)
+$relift patch dispatch_3byte_3a_sse_fp velem(32, ZMM[xreg], imm[1..0]) ==> velem(32, ZMM[xreg][127..0], imm[1..0])
+$relift patch exec_insertps b[(src_sel * 32 + 31) .. (src_sel * 32)] ==> (b >> (src_sel * 32))[31 .. 0]
+$relift patch mpsadbw let s0 : byte = src[(src_off + 7) .. src_off]; ==> let s32 : dword = (src >> src_off)[31 .. 0];\n  let s0 : byte = s32[7 .. 0];
+$relift patch mpsadbw src[(src_off + 15) .. (src_off + 8)] ==> s32[15 .. 8]
+$relift patch mpsadbw src[(src_off + 23) .. (src_off + 16)] ==> s32[23 .. 16]
+$relift patch mpsadbw src[(src_off + 31) .. (src_off + 24)] ==> s32[31 .. 24]
+$relift patch mpsadbw let d0 : byte = dst[(base + 7) .. base]; ==> let d32 : dword = (dst >> base)[31 .. 0];\n    let d0 : byte = d32[7 .. 0];
+$relift patch mpsadbw dst[(base + 15) .. (base + 8)] ==> d32[15 .. 8]
+$relift patch mpsadbw dst[(base + 23) .. (base + 16)] ==> d32[23 .. 16]
+$relift patch mpsadbw dst[(base + 31) .. (base + 24)] ==> d32[31 .. 24]
+
+// PALIGNR xmm: the 256-bit concatenation shifted by the immediate is
+// taken apart into 128-bit shifts.
+$relift patch dispatch_3byte_3a_sse_int let concat : ymmword = read_simd(xreg) @ src_xmm;\n      ZMM[xreg][127..0] = (concat >> (unsigned(imm) * 8))[127..0] ==> let pa_s : nat = unsigned(imm);\n      let pa_d : xmmword = read_simd(xreg);\n      ZMM[xreg][127..0] = if pa_s >= 32 then zeros(128) else if pa_s >= 16 then pa_d >> ((pa_s - 16) * 8) else if pa_s == 0 then src_xmm else (src_xmm >> (pa_s * 8)) | (pa_d << ((16 - pa_s) * 8))
+
 // The fences, which the model leaves empty: MFENCE is a sequentially
 // consistent fence; LFENCE an acquire and SFENCE a release fence, the
 // order they add to the x86 memory model for the accesses relift lifts
