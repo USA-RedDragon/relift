@@ -340,7 +340,11 @@ static struct {
     uint32_t uploads, wbs, gpu_alias;
 } ppc;
 
-/** @brief Two timestamps around each submit: the device's busy time per frame. */
+/**
+ * @brief Two timestamps around each submit: the device's busy time per frame. None on a device that runs on the host
+ * CPU: lavapipe's vkGetQueryPoolResults waits for the whole device to go idle, so a slot's wait (wait_slot) that read
+ * them would wait for every later batch, also one held until the caller's own later step.
+ */
 static struct {
     VkQueryPool pool;
     double period_ns;
@@ -3251,7 +3255,7 @@ bool nvn_vk_begin(replay *r)
     nvn_counters_batch_begin(g.cb);
     g_recording = true;
     g_batch_t0 = now_ns();
-    if (!gpu_ts.pool && !gpu_ts.failed && gpu_ts.period_ns > 0) {
+    if (!gpu_ts.pool && !gpu_ts.failed && gpu_ts.period_ns > 0 && !g.device_on_cpu) {
         VkQueryPoolCreateInfo qi = { .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
                                      .queryType = VK_QUERY_TYPE_TIMESTAMP,
                                      .queryCount = 2 * NVN_SLOTS };
