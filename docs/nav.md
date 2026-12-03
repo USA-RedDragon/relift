@@ -28,6 +28,7 @@ This page lists the pages of the docs site in reading order, by section; the sit
   - [Settings](reference/configuration.md)
   - [Command line](reference/command-line.md)
   - [Input ports and bindings](reference/input.md)
+  - [Controller pictures](reference/controller-pictures.md)
   - [Debugging settings](reference/debug-settings.md)
   - [GDB server](reference/gdb-stub.md)
   - [Diagnostic snapshot](reference/snapshot.md)
