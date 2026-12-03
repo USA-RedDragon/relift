@@ -161,9 +161,10 @@ pub fn read(game: &toml::Table, dir: &Path, title_id: &str) -> Result<Vec<Bundle
                 if scanned.hooks.is_empty()
                     && !text.contains("RL_ROMFS_STAND_IN(")
                     && !text.contains("RL_PAD_FILTER(")
+                    && !text.contains("RL_PROGRAM_CONST(")
                 {
                     return Err(format!(
-                        "mods.bundled {name}: {f} has no RL_HOOK, RL_HOOK_ENTRY, RL_HOOK_RETURN, RL_PAD_FILTER or RL_ROMFS_STAND_IN"
+                        "mods.bundled {name}: {f} has no RL_HOOK, RL_HOOK_ENTRY, RL_HOOK_RETURN, RL_PAD_FILTER, RL_PROGRAM_CONST or RL_ROMFS_STAND_IN"
                     )
                     .into());
                 }

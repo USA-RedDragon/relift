@@ -17,6 +17,7 @@
  * bank c[1]; code addresses are kept as guest addresses.
  */
 #include "nvn_priv.h"
+#include <relift/progconst.h>
 #include "nvn_watch.h"
 #include "hos.h"
 
@@ -63,6 +64,15 @@ uint64_t nvnh_nvnProgramFinalize(rl_ctx *c, uint8_t *mem)
 }
 
 static uint64_t set_stages(rl_ctx *c, uint8_t *mem, nvn_program *p, uint64_t prog, int32_t n);
+
+/** @brief Tells the program constant patches (relift/progconst.h) the stage hash of the program with key. */
+static void learn_stage(const uint8_t *mem, uint64_t code, uint64_t ctl, const char *key)
+{
+    uint32_t len = rl_ld32(mem, ctl + 0x38), c1o = rl_ld32(mem, ctl + 0x40), end = rl_ld32(mem, ctl + 0x44);
+    if (!len || end > 16u << 20 || c1o > end || len > end || rl_ld16(mem, ctl + 0x56) > 7)
+        return;
+    rl_prog_const_learn(key, rl_stage_hash(mem + ctl, mem + code, end));
+}
 
 /** @brief Gives program prog the n stages at guest address shaders (NVNshaderData each); sets x0 to true. */
 static uint64_t set_shaders(rl_ctx *c, uint8_t *mem, uint64_t prog, int32_t n, uint64_t shaders)
@@ -218,6 +228,8 @@ static uint64_t set_stages(rl_ctx *c, uint8_t *mem, nvn_program *p, uint64_t pro
         if (!nvn_shader_note(mem, code, key))
             return (uint64_t)rl_guest_fatal(c, "nvn", "nvnProgramSetShaders(0x%llx): stage %u at 0x%llx has no end",
                                             (unsigned long long)c->x[0], i, (unsigned long long)p->stages[i].data);
+        if (p->control[i] && rl_prog_const_count())
+            learn_stage(mem, code, p->control[i], key);
         nvn_warm_program(mem, code, p->control[i]);
         if (set_key_kept())
             nvn_set_key_note(mem, code);
