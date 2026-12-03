@@ -32,6 +32,7 @@ This page lists the pages of the docs site in reading order, by section; the sit
   - [Debugging settings](reference/debug-settings.md)
   - [GDB server](reference/gdb-stub.md)
   - [Diagnostic snapshot](reference/snapshot.md)
+  - [Control bridge](reference/control.md)
   - [Runtime ABI contract](abi.md)
   - [The IR](reference/ir.md)
   - [ARM64 CPU](../cpus/arm64/README.md)

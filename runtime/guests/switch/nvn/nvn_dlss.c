@@ -12,6 +12,7 @@
  */
 #include "nvn_vk.h"
 
+#include <relift/fps.h>
 #include <relift/frame.h>
 #include <relift/jitter.h>
 #include <relift/scene_upscale.h>
@@ -1453,8 +1454,11 @@ int nvn_upscale_run(replay *r, const nvn_upscale_job *j)
             return nvn_vk_stop(r, "the host device could not begin a command buffer");
         nvn_vk_barrier(g.cb);
         nvn_rec_drain();
-        if (rl_upscaler_record(u, (uint64_t)(uintptr_t)g.cb, &ui))
+        if (rl_upscaler_record(u, (uint64_t)(uintptr_t)g.cb, &ui)) {
+            rl_fps_render(ui.in.width, ui.in.height, rl_upscale_name(rl_upscaler_choice(u)), ui.out_rect.width,
+                          ui.out_rect.height);
             break;
+        }
     }
     nvn_vk_barrier(g.cb);
     nvn_vk_written(out);
