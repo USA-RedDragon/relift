@@ -1444,8 +1444,14 @@ pub enum Encoding {
     Op0f3a12,
     /// `Op0f3a13`.
     Op0f3a13,
+    /// `Op0f3a14`.
+    Op0f3a14,
+    /// `Op0f3a15`.
+    Op0f3a15,
     /// `Op0f3a16`.
     Op0f3a16,
+    /// `Op0f3a17`.
+    Op0f3a17,
     /// `Op0f3a18`.
     Op0f3a18,
     /// `Op0f3a19`.
@@ -1462,6 +1468,12 @@ pub enum Encoding {
     Op0f3a1E,
     /// `Op0f3a1F`.
     Op0f3a1F,
+    /// `Op0f3a20`.
+    Op0f3a20,
+    /// `Op0f3a21`.
+    Op0f3a21,
+    /// `Op0f3a22`.
+    Op0f3a22,
     /// `Op0f3a23`.
     Op0f3a23,
     /// `Op0f3a24`.
@@ -1524,6 +1536,8 @@ pub enum Encoding {
     Op0f3a40,
     /// `Op0f3a41`.
     Op0f3a41,
+    /// `Op0f3a42`.
+    Op0f3a42,
     /// `Op0f3a43`.
     Op0f3a43,
     /// `Op0f3a45`.
@@ -2609,7 +2623,10 @@ pub(super) fn template(map: u8, code: u8) -> Option<super::GenFn> {
         (3, 0x11) => m0f3a::Op0f3a11,
         (3, 0x12) => m0f3a::Op0f3a12,
         (3, 0x13) => m0f3a::Op0f3a13,
+        (3, 0x14) => m0f3a::Op0f3a14,
+        (3, 0x15) => m0f3a::Op0f3a15,
         (3, 0x16) => m0f3a::Op0f3a16,
+        (3, 0x17) => m0f3a::Op0f3a17,
         (3, 0x18) => m0f3a::Op0f3a18,
         (3, 0x19) => m0f3a::Op0f3a19,
         (3, 0x1a) => m0f3a::Op0f3a1A,
@@ -2618,6 +2635,9 @@ pub(super) fn template(map: u8, code: u8) -> Option<super::GenFn> {
         (3, 0x1d) => m0f3a::Op0f3a1D,
         (3, 0x1e) => m0f3a::Op0f3a1E,
         (3, 0x1f) => m0f3a::Op0f3a1F,
+        (3, 0x20) => m0f3a::Op0f3a20,
+        (3, 0x21) => m0f3a::Op0f3a21,
+        (3, 0x22) => m0f3a::Op0f3a22,
         (3, 0x23) => m0f3a::Op0f3a23,
         (3, 0x24) => m0f3a::Op0f3a24,
         (3, 0x25) => m0f3a::Op0f3a25,
@@ -2649,6 +2669,7 @@ pub(super) fn template(map: u8, code: u8) -> Option<super::GenFn> {
         (3, 0x3f) => m0f3a::Op0f3a3F,
         (3, 0x40) => m0f3a::Op0f3a40,
         (3, 0x41) => m0f3a::Op0f3a41,
+        (3, 0x42) => m0f3a::Op0f3a42,
         (3, 0x43) => m0f3a::Op0f3a43,
         (3, 0x45) => m0f3a::Op0f3a45,
         (3, 0x46) => m0f3a::Op0f3a46,

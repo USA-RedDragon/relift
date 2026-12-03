@@ -1,4 +1,4 @@
-# Opcodes without a template: 925 of 994 generate.
+# Opcodes without a template: 932 of 994 generate.
 Op6C: signature mismatch zeros []
 Op6D: signature mismatch zeros []
 Op6E: signature mismatch zeros []
@@ -54,13 +54,6 @@ Op0f38DC: AES rounds: the model's bit-by-bit S-box and MixColumns unroll to some
 Op0f38DD: AES rounds: the model's bit-by-bit S-box and MixColumns unroll to some 60,000 lines (a runtime intrinsic's work)
 Op0f38DE: AES rounds: the model's bit-by-bit S-box and MixColumns unroll to some 60,000 lines (a runtime intrinsic's work)
 Op0f38DF: AES rounds: the model's bit-by-bit S-box and MixColumns unroll to some 60,000 lines (a runtime intrinsic's work)
-Op0f3a14: wide shift by a non-concrete amount
-Op0f3a15: wide shift by a non-concrete amount
-Op0f3a17: wide shift by a non-concrete amount
-Op0f3a20: signature mismatch zero_extend [Bits]
-Op0f3a21: symbolic slice width
-Op0f3a22: signature mismatch zero_extend [Bits]
-Op0f3a42: symbolic slice width
 Op0f3a44: signature mismatch zero_extend [Bits]
 Op0f3a60: symbolic slice width
 Op0f3a61: symbolic slice width

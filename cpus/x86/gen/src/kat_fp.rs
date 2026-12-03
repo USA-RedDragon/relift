@@ -307,6 +307,11 @@ pub fn forms(class: &str) -> Option<Vec<Form>> {
             for op in [0x20u8, 0x22] {
                 rm(&[0x66], &[0x0F, 0x3A, op], 2, 1, &mut f);
             }
+            for op in [0x10u8, 0x17, 0x41] {
+                rm(&[0x66], &[0x0F, 0x38, op], 2, 0, &mut f);
+            }
+            mm(&[0x66], &[0x0F, 0x38, 0x2A], 2, 0, &mut f);
+            rm(&[0x66], &[0x0F, 0x3A, 0x42], 2, 1, &mut f);
         }
         "sse-move" => {
             for (pre, op) in [
@@ -440,6 +445,12 @@ pub fn forms(class: &str) -> Option<Vec<Form>> {
                 rm(pre, &[0x0F, 0xD0], 2, 0, &mut f);
             }
             for op in [0x08u8, 0x09, 0x0A, 0x0B, 0x40, 0x41] {
+                rm(&[0x66], &[0x0F, 0x3A, op], 2, 1, &mut f);
+            }
+            for op in [0x14u8, 0x15] {
+                rm(&[0x66], &[0x0F, 0x38, op], 2, 0, &mut f);
+            }
+            for op in [0x0Cu8, 0x0D, 0x17, 0x21] {
                 rm(&[0x66], &[0x0F, 0x3A, op], 2, 1, &mut f);
             }
         }
