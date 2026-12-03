@@ -260,10 +260,17 @@ static bool written(uint64_t addr, uint64_t size, bool count_fault)
 
 void rl_cw_will_write(uint64_t addr, uint64_t size)
 {
-    if (!size || !__atomic_load_n(&g_vm, __ATOMIC_ACQUIRE))
+    rl_vm *vm = __atomic_load_n(&g_vm, __ATOMIC_ACQUIRE);
+    if (!size || !vm)
         return;
-    if (written(addr, size, false))
-        reprotect(addr, size);
+    /* Protection is per host page: a write the runtime (or the kernel, for a system call's buffer) makes to any guest
+     * page of a host page that holds a watched page needs the host page open, as rl_cw_fault opens it for the guest.
+     * With 16 KiB host pages a data page often shares one with code. */
+    uint64_t hp = vm->host_page, s0 = addr & ~(hp - 1), e0 = (addr + size + hp - 1) & ~(hp - 1);
+    if (e0 > vm->size)
+        e0 = vm->size;
+    if (written(s0, e0 - s0, false))
+        reprotect(s0, e0 - s0);
 }
 
 bool rl_cw_written(uint64_t addr, uint64_t size) { return written(addr, size, false); }
