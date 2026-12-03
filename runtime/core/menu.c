@@ -2196,3 +2196,18 @@ char *rl_menu_format(const char *tmpl, const char *value, char *out, size_t n)
     }
     return out;
 }
+
+bool rl_menu_opens_with(int what, bool open)
+{
+    uint32_t keys = rl_settings_def("menu.shortcut") ? rl_setting_enum("menu.shortcut") : 0;
+    uint32_t pad = rl_settings_def("menu.pad_button") ? rl_setting_enum("menu.pad_button") : 0;
+    switch (what) {
+    case RL_MENU_KEY_F1: return true;
+    case RL_MENU_KEY_INSERT: return keys >= 1;
+    case RL_MENU_KEY_ESCAPE: return keys == 2 && !open;
+    case RL_MENU_PAD_HOME: return pad == 0;
+    case RL_MENU_PAD_PADDLE_LEFT: return pad == 2;
+    case RL_MENU_PAD_PADDLE_RIGHT: return pad == 3;
+    default: return false;
+    }
+}

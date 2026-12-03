@@ -215,6 +215,26 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             ],
             &[],
         ),
+        "menu.shortcut" => ui(
+            Audience::Player,
+            "Controls",
+            130,
+            &["desktop"],
+            Scope::Game,
+            "Which keys open and close this menu",
+            &["F1 only", "Insert or F1", "Insert, F1 or Esc"],
+            &[],
+        ),
+        "menu.pad_button" => ui(
+            Audience::Player,
+            "Controls",
+            140,
+            &["desktop"],
+            Scope::Game,
+            "Which controller button opens and closes this menu",
+            &["Home", "None", "Back left", "Back right"],
+            &[],
+        ),
         "menu.launch" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "menu.script" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "present.capture" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
@@ -829,6 +849,28 @@ pub fn runtime_settings() -> Vec<Setting> {
     };
     let mut v = vec![
         s(
+            "menu.shortcut",
+            "Menu shortcut",
+            "Which keys open and close relift's menu while the game runs: F1 always does; Insert too, and Esc too as a PC game's pause menu (while the menu is open Esc still goes back a page or closes it)",
+            Value::String("f1".into()),
+            SettingKind::Enum {
+                choices: ["f1", "f1_insert", "f1_insert_escape"]
+                    .map(String::from)
+                    .into(),
+            },
+        ),
+        s(
+            "menu.pad_button",
+            "Controller menu button",
+            "Which of the controller's buttons opens and closes relift's menu, so that no keyboard is needed: Home, or one of the back buttons of a pad that has them; none leaves all of them to the game",
+            Value::String("home".into()),
+            SettingKind::Enum {
+                choices: ["home", "none", "paddle_left", "paddle_right"]
+                    .map(String::from)
+                    .into(),
+            },
+        ),
+        s(
             "menu.launch",
             "Open the settings screen first",
             "Opens the settings screen as the window opens, before the game shows anything, with Start game to go on: the game icon's Settings entry on a desktop and the Game settings shortcut on Android start the program with it. A next-start setting changed there starts the program again",
@@ -1404,6 +1446,8 @@ pub fn runtime_settings() -> Vec<Setting> {
                 | "audio.volume"
                 | "audio.output"
                 | "audio.mute_background"
+                | "menu.shortcut"
+                | "menu.pad_button"
         ) {
             d.apply = Apply::Live;
         }
@@ -3049,8 +3093,8 @@ default = "gamepad:south,key:z"
         let listed: Vec<String> = runtime_settings().into_iter().map(|s| s.key).collect();
         assert_eq!(declared, listed);
         assert!(runtime_settings().iter().all(|s| key_ok(&s.key)));
-        assert_eq!(switch_section(Vec::new()).runtime.len(), 73);
-        assert_eq!(section(Vec::new()).runtime.len(), 71);
+        assert_eq!(switch_section(Vec::new()).runtime.len(), 75);
+        assert_eq!(section(Vec::new()).runtime.len(), 73);
     }
 
     #[test]
