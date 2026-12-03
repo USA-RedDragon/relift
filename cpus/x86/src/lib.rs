@@ -3,14 +3,13 @@
 //! one set per mode, and the `Frontend`s for the emitters and the run-time
 //! code interpreter: [`X86`] for 32-bit code, [`X64`] for 64-bit mode.
 
-pub mod decode;
 pub mod features;
 mod frontend;
 mod frontend64;
 pub mod lift;
 pub mod profile;
-pub mod regs;
-pub mod regs64;
+
+pub use relift_cpu_x86_rt::{decode, regs, regs64};
 
 pub use frontend::X86;
 pub use frontend64::X64;

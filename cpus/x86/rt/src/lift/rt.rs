@@ -25,7 +25,7 @@ use crate::decode::{Head, Map, Mode, modrm_tail, word};
 use crate::{regs, regs64};
 
 pub use super::LiftError;
-pub use super::generated::Encoding;
+pub use super::encoding::Encoding;
 
 /// Where a branch goes.
 #[derive(Clone, Copy, Debug)]
@@ -759,7 +759,7 @@ impl<'a> St<'a> {
     }
 
     /// Refuses an instruction that reaches an undefined value at `site`
-    /// (`function#n`, see `crate::profile::UNDEFINED`) that no native
+    /// (`function#n`, see `relift_cpu_x86::profile::UNDEFINED`) that no native
     /// measurement covers. The template calls it under the lift-time
     /// condition the value is made under.
     ///

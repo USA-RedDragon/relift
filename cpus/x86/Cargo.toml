@@ -13,6 +13,25 @@ band = "2"
 [dependencies]
 relift-guest = { workspace = true }
 relift-ir = { workspace = true }
+relift-cpu-x86-rt = { workspace = true }
+relift-cpu-x86-t32-base-0 = { path = "templates/32-base-0" }
+relift-cpu-x86-t32-base-1 = { path = "templates/32-base-1" }
+relift-cpu-x86-t32-base-2 = { path = "templates/32-base-2" }
+relift-cpu-x86-t32-m0f-0 = { path = "templates/32-m0f-0" }
+relift-cpu-x86-t32-m0f-1 = { path = "templates/32-m0f-1" }
+relift-cpu-x86-t32-m0f-2 = { path = "templates/32-m0f-2" }
+relift-cpu-x86-t32-m0f38-0 = { path = "templates/32-m0f38-0" }
+relift-cpu-x86-t32-m0f3a-0 = { path = "templates/32-m0f3a-0" }
+relift-cpu-x86-t64-base-0 = { path = "templates/64-base-0" }
+relift-cpu-x86-t64-base-1 = { path = "templates/64-base-1" }
+relift-cpu-x86-t64-base-2 = { path = "templates/64-base-2" }
+relift-cpu-x86-t64-base-3 = { path = "templates/64-base-3" }
+relift-cpu-x86-t64-m0f-0 = { path = "templates/64-m0f-0" }
+relift-cpu-x86-t64-m0f-1 = { path = "templates/64-m0f-1" }
+relift-cpu-x86-t64-m0f-2 = { path = "templates/64-m0f-2" }
+relift-cpu-x86-t64-m0f-3 = { path = "templates/64-m0f-3" }
+relift-cpu-x86-t64-m0f38-0 = { path = "templates/64-m0f38-0" }
+relift-cpu-x86-t64-m0f3a-0 = { path = "templates/64-m0f3a-0" }
 
 [lints]
 workspace = true
