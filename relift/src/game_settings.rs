@@ -396,6 +396,21 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "Smooths edges more, costs more GPU",
             ],
         ),
+        "picture.colour_vision" => ui(
+            Audience::Player,
+            "Picture",
+            55,
+            &[],
+            Scope::Game,
+            "Recolours the picture for colour vision deficiency",
+            &[
+                "Off",
+                "Protan (red-green)",
+                "Deutan (red-green)",
+                "Tritan (blue-yellow)",
+            ],
+            &[],
+        ),
         "picture.aa_quality" => ui(
             Audience::Player,
             "Picture",
@@ -1108,6 +1123,20 @@ pub fn runtime_settings() -> Vec<Setting> {
                 Value::String("off".into()),
                 SettingKind::Enum {
                     choices: ["off", "fxaa", "smaa"].map(String::from).into(),
+                },
+            )
+        },
+        Setting {
+            apply: Apply::Live,
+            ..s(
+                "picture.colour_vision",
+                "Colour vision correction",
+                "Recolours the picture the window shows for red-green (protan, deutan) or blue-yellow (tritan) colour vision deficiency, keeping luminance and greys. Anything but off changes the picture from the console's",
+                Value::String("off".into()),
+                SettingKind::Enum {
+                    choices: ["off", "protan", "deutan", "tritan"]
+                        .map(String::from)
+                        .into(),
                 },
             )
         },
@@ -3210,8 +3239,8 @@ default = "gamepad:south,key:z"
         let listed: Vec<String> = runtime_settings().into_iter().map(|s| s.key).collect();
         assert_eq!(declared, listed);
         assert!(runtime_settings().iter().all(|s| key_ok(&s.key)));
-        assert_eq!(switch_section(Vec::new()).runtime.len(), 79);
-        assert_eq!(section(Vec::new()).runtime.len(), 77);
+        assert_eq!(switch_section(Vec::new()).runtime.len(), 80);
+        assert_eq!(section(Vec::new()).runtime.len(), 78);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 /**
  * @file post.h
  * @brief Player picture options applied to a frame before the window shows
- * it: anti-aliasing passes on the guest's picture, run on the host's Vulkan
+ * it: anti-aliasing passes and the colour vision correction on the guest's picture, run on the host's Vulkan
  * device by the core picture pipeline. Every option changes the picture
  * from the console's and is off by default; with every option off and no
  * upscaler stage, rl_post_apply returns the frame it was given, untouched,
@@ -18,6 +18,9 @@
 
 /** @brief Choices of the runtime's `picture.aa` setting, as rl_setting_enum returns them. */
 enum { RL_POST_AA_OFF, RL_POST_AA_FXAA, RL_POST_AA_SMAA };
+
+/** @brief Choices of `picture.colour_vision`: the deficiency the picture is recoloured for. */
+enum { RL_POST_CV_OFF, RL_POST_CV_PROTAN, RL_POST_CV_DEUTAN, RL_POST_CV_TRITAN };
 
 /** @brief Choices of `picture.aa_quality` (SMAA's presets). */
 enum { RL_POST_QUALITY_LOW, RL_POST_QUALITY_MEDIUM, RL_POST_QUALITY_HIGH, RL_POST_QUALITY_ULTRA };

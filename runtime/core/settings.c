@@ -75,6 +75,7 @@ static const char *const g_save_choices[] = { "Save" };
 static const char *const g_video_choices[] = { "auto", "sdl3", "headless", "none", "offscreen" };
 static const char *const g_present_choices[] = { "auto", "fifo", "relaxed", "latest_ready", "mailbox", "immediate" };
 static const char *const g_aa_choices[] = { "off", "fxaa", "smaa" };
+static const char *const g_colour_vision_choices[] = { "off", "protan", "deutan", "tritan" };
 static const char *const g_aa_quality_choices[] = { "low", "medium", "high", "ultra" };
 static const char *const g_filter_choices[] = { "default", "integer", "nearest", "sharp_bilinear" };
 static const char *const g_gpu_math_choices[] = { "exact", "native" };
@@ -142,6 +143,8 @@ static const char *const g_ui_picture_aa_help[] = {
     "Quick, softens edges a little",
     "Smooths edges more, costs more GPU",
 };
+static const char *const g_ui_picture_colour_vision_labels[] = { "Off", "Protan (red-green)", "Deutan (red-green)",
+                                                                  "Tritan (blue-yellow)" };
 static const char *const g_ui_picture_aa_quality_labels[] = { "Low", "Medium", "High", "Ultra" };
 static const char *const g_ui_picture_filter_labels[] = {
     "Automatic",
@@ -553,6 +556,20 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .help = "Smooths jagged edges",
         .choice_labels = g_ui_picture_aa_labels,
         .choice_help = g_ui_picture_aa_help,
+    },
+    {
+        .key = "picture.colour_vision",
+        .type = RL_SETTING_ENUM,
+        .label = "Colour vision correction",
+        .apply = RL_APPLY_LIVE,
+        .description = "Recolours the picture the window shows for red-green (protan, deutan) or blue-yellow (tritan) colour \
+vision deficiency, keeping luminance and greys. Anything but off changes the picture from the console's",
+        .choices = g_colour_vision_choices,
+        .nchoices = 4,
+        .page = "Picture",
+        .order = 55,
+        .help = "Recolours the picture for colour vision deficiency",
+        .choice_labels = g_ui_picture_colour_vision_labels,
     },
     {
         .key = "picture.aa_quality",

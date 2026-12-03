@@ -18,6 +18,7 @@
 #include <relift/settings.h>
 #include <relift/window.h>
 
+#include <math.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -269,6 +270,89 @@ TEST(post_fxaa_matches_the_c_reference)
     printf("    fxaa vs reference: %d of %zu bytes differ, by at most %d\n", off, sizeof in, worst);
     CHECK(worst <= 2);
     CHECK(off * 100 <= (int)sizeof in);
+    rl_settings_reset();
+}
+
+/** @brief One pixel of the colour vision correction in C: linear light, the error moved onto the opponent axis at 0.75,
+ * chroma compressed into the gamut, luminance kept. */
+static void cv_ref(const uint8_t *in, uint8_t *out, int mode)
+{
+    const float wr = 0.2126f, wg = 0.7152f, wb = 0.0722f, yellow = -wb / (1.0f - wb);
+    float c[3];
+    for (int i = 0; i < 3; i++) {
+        float v = in[i] / 255.0f;
+        c[i] = v <= 0.04045f ? v / 12.92f : powf((v + 0.055f) / 1.055f, 2.4f);
+    }
+    float r = c[0], g = c[1], b = c[2];
+    float error = mode == 1 ? 0.847714f * (r - g) + 0.204868f * (b - g)
+                : mode == 2 ? 0.632678f * (r - g) + 0.227968f * (b - g)
+                            : -0.004733f * (r - g) + 0.696100f * (b - g);
+    float axis[3] = { yellow, yellow, 1.0f };
+    if (mode == 3)
+        axis[0] = 1.0f, axis[1] = -wr / wg, axis[2] = 0.0f;
+    float y = wr * r + wg * g + wb * b, low = 1e9f, high = -1e9f;
+    for (int i = 0; i < 3; i++) {
+        c[i] += 0.75f * error * axis[i] - y;
+        low = c[i] < low ? c[i] : low;
+        high = c[i] > high ? c[i] : high;
+    }
+    float scale = fminf(1.0f, fminf(y / fmaxf(-low, 1e-9f), (1.0f - y) / fmaxf(high, 1e-9f)));
+    for (int i = 0; i < 3; i++) {
+        float v = fminf(fmaxf(y + fmaxf(scale, 0.0f) * c[i], 0.0f), 1.0f);
+        v = v <= 0.0031308f ? 12.92f * v : 1.055f * powf(v, 1.0f / 2.4f) - 0.055f;
+        out[i] = (uint8_t)(v * 255.0f + 0.5f);
+    }
+}
+
+TEST(post_colour_vision_matches_the_c_reference_alone_and_after_fxaa)
+{
+    if (!have_vulkan())
+        return;
+    static uint8_t in[W * H * 3], want[W * H * 3];
+    for (int mode = 1; mode <= 3; mode++) {
+        rl_settings_reset();
+        rl_settings_declare_runtime();
+        scene(in);
+        for (size_t i = 0; i < sizeof in; i += 3)
+            cv_ref(in + i, want + i, mode);
+        CHECK(memcmp(in, want, sizeof in) != 0);
+        CHECK(rl_settings_set("picture.colour_vision", mode == 1 ? "protan" : mode == 2 ? "deutan" : "tritan") ==
+              RL_SETTING_OK);
+        const uint8_t *got = apply(in);
+        CHECK(got != in);
+        int worst = 0;
+        for (size_t i = 0; i < sizeof in; i++) {
+            int d = abs((int)got[i] - (int)want[i]);
+            worst = d > worst ? d : worst;
+        }
+        printf("    colour vision %d vs reference: at most %d off\n", mode, worst);
+        CHECK(worst <= 2);
+        CHECK(rl_settings_set("picture.aa", "fxaa") == RL_SETTING_OK);
+        CHECK(apply(in) != in);
+    }
+    rl_settings_reset();
+}
+
+TEST(post_colour_vision_keeps_greys_and_is_off_by_default)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    static uint8_t rgb[W * H * 3];
+    for (size_t i = 0; i < sizeof rgb; i++)
+        rgb[i] = (uint8_t)(i / 3 % 251);
+    CHECK_EQ(rl_setting_enum("picture.colour_vision"), RL_POST_CV_OFF);
+    CHECK(apply(rgb) == rgb);
+    if (have_vulkan()) {
+        CHECK(rl_settings_set("picture.colour_vision", "protan") == RL_SETTING_OK);
+        const uint8_t *out = apply(rgb);
+        CHECK(out != rgb);
+        int worst = 0;
+        for (size_t i = 0; i < sizeof rgb; i++) {
+            int d = abs((int)out[i] - (int)rgb[i]);
+            worst = d > worst ? d : worst;
+        }
+        CHECK(worst <= 1);
+    }
     rl_settings_reset();
 }
 

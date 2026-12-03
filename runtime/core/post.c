@@ -41,7 +41,7 @@ typedef struct params {
 
 enum { B_SRC, B_IN, B_OUT, B_EDGES, B_BLEND, B_AREA, B_SEARCH, B_STAGE_IN, B_STAGE_OUT, B_COUNT };
 
-enum { P_FXAA, P_SMAA_EDGES, P_SMAA_WEIGHTS, P_SMAA_WEIGHTS_FAST, P_SMAA_BLEND, P_COUNT };
+enum { P_FXAA, P_SMAA_EDGES, P_SMAA_WEIGHTS, P_SMAA_WEIGHTS_FAST, P_SMAA_BLEND, P_COLOUR_VISION, P_COUNT };
 
 typedef struct vk {
     const rlvk_dev *d;
@@ -62,6 +62,7 @@ typedef struct vk {
     /** @brief What rl_post_gpu_plan decided for the frame being recorded. */
     bool plan_up;
     uint32_t plan_aa;
+    uint32_t plan_cv;
     bool tried, ok;
 } vk;
 
@@ -133,6 +134,7 @@ static const struct {
     [P_SMAA_WEIGHTS] = { rl_post_spv_smaa_weights, sizeof rl_post_spv_smaa_weights },
     [P_SMAA_WEIGHTS_FAST] = { rl_post_spv_smaa_weights_fast, sizeof rl_post_spv_smaa_weights_fast },
     [P_SMAA_BLEND] = { rl_post_spv_smaa_blend, sizeof rl_post_spv_smaa_blend },
+    [P_COLOUR_VISION] = { rl_post_spv_colour_vision, sizeof rl_post_spv_colour_vision },
 };
 
 /** @brief SMAA's quality presets (SMAA.hlsl SMAA_PRESET_*) by picture.aa_quality; low and medium skip the diagonal and
@@ -442,7 +444,8 @@ static bool upscaler_ready(vk *v, const rl_post_stage *stage, void *user)
  * @brief Records the passes between the picture in B_SRC (or B_IN without an upscaler) and the result, which ends in
  * B_OUT with aa on and in B_IN otherwise.
  */
-static void record_passes(vk *v, bool up, uint32_t aa, uint32_t sw, uint32_t sh, uint32_t w, uint32_t h)
+static void record_passes(vk *v, bool up, uint32_t aa, uint32_t cv, uint32_t sw, uint32_t sh, uint32_t w,
+                          uint32_t h)
 {
     const uint32_t xfer = RLVK_PIPELINE_STAGE_TRANSFER_BIT, cs = RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
     const uint32_t any_read = RLVK_ACCESS_SHADER_READ_BIT | RLVK_ACCESS_TRANSFER_READ_BIT;
@@ -452,13 +455,20 @@ static void record_passes(vk *v, bool up, uint32_t aa, uint32_t sw, uint32_t sh,
         v->cur->record(v->cur_user, v->cmd, v->b[B_SRC].buffer, v->b[B_IN].buffer, sw, sh, w, h);
         barrier(v, xfer | cs, any_write, xfer | cs, any_read);
     }
-    if (aa != RL_POST_AA_OFF) {
+    if (aa != RL_POST_AA_OFF || cv != RL_POST_CV_OFF) {
         v->d->vkCmdBindDescriptorSets(v->cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, v->layout, 0, 1, &v->set, 0, NULL);
         params pc = { .width = (int32_t)w, .height = (int32_t)h };
         if (aa == RL_POST_AA_FXAA)
             dispatch(v, P_FXAA, &pc);
-        else
+        else if (aa == RL_POST_AA_SMAA)
             record_smaa(v, pc, rl_setting_enum("picture.aa_quality"));
+        if (cv != RL_POST_CV_OFF) {
+            if (aa != RL_POST_AA_OFF)
+                barrier(v, cs, RLVK_ACCESS_SHADER_WRITE_BIT, cs, RLVK_ACCESS_SHADER_READ_BIT | RLVK_ACCESS_SHADER_WRITE_BIT);
+            pc.max_search_steps = (int32_t)cv;
+            pc.corner_rounding = aa != RL_POST_AA_OFF;
+            dispatch(v, P_COLOUR_VISION, &pc);
+        }
         barrier(v, cs, RLVK_ACCESS_SHADER_WRITE_BIT, xfer, RLVK_ACCESS_TRANSFER_READ_BIT);
     }
 }
@@ -467,7 +477,7 @@ static void record_passes(vk *v, bool up, uint32_t aa, uint32_t sw, uint32_t sh,
  * @brief Runs the upscaler (when up) and the passes of aa on sw by sh RGB888 pixels into out, which is w by h (the
  * upscaler's output size).
  */
-static bool run(vk *v, bool up, uint32_t aa, const uint8_t *rgb, uint8_t *out, uint32_t sw, uint32_t sh, uint32_t w,
+static bool run(vk *v, bool up, uint32_t aa, uint32_t cv, const uint8_t *rgb, uint8_t *out, uint32_t sw, uint32_t sh, uint32_t w,
                 uint32_t h)
 {
     if (!size_buffers(v, sw, sh, w, h, true))
@@ -486,8 +496,9 @@ static bool run(vk *v, bool up, uint32_t aa, const uint8_t *rgb, uint8_t *out, u
         return fail("vkBeginCommandBuffer", r);
     rlvk_buffer_copy in_copy = { .size = (rlvk_size)sw * sh * 4 }, copy = { .size = (rlvk_size)n * 4 };
     v->d->vkCmdCopyBuffer(v->cmd, si->buffer, v->b[up ? B_SRC : B_IN].buffer, 1, &in_copy);
-    record_passes(v, up, aa, sw, sh, w, h);
-    v->d->vkCmdCopyBuffer(v->cmd, v->b[aa != RL_POST_AA_OFF ? B_OUT : B_IN].buffer, so->buffer, 1, &copy);
+    record_passes(v, up, aa, cv, sw, sh, w, h);
+    v->d->vkCmdCopyBuffer(v->cmd, v->b[aa != RL_POST_AA_OFF || cv != RL_POST_CV_OFF ? B_OUT : B_IN].buffer, so->buffer, 1,
+                          &copy);
     barrier(v, RLVK_PIPELINE_STAGE_TRANSFER_BIT, RLVK_ACCESS_TRANSFER_WRITE_BIT, RLVK_PIPELINE_STAGE_HOST_BIT,
             RLVK_ACCESS_HOST_READ_BIT);
     r = v->d->vkEndCommandBuffer(v->cmd);
@@ -542,11 +553,11 @@ const uint8_t *rl_post_apply(const uint8_t *rgb, uint32_t width, uint32_t height
     rl_settings_declare_runtime();
     *out_width = width;
     *out_height = height;
-    uint32_t aa = rl_setting_enum("picture.aa");
+    uint32_t aa = rl_setting_enum("picture.aa"), cv = rl_setting_enum("picture.colour_vision");
     pthread_mutex_lock(&g_lock);
     void *user = NULL;
     const rl_post_stage *stage = stage_now(&g_vk, &user);
-    if ((aa == RL_POST_AA_OFF && !stage) || !width || !height) {
+    if ((aa == RL_POST_AA_OFF && cv == RL_POST_CV_OFF && !stage) || !width || !height) {
         pthread_mutex_unlock(&g_lock);
         return rgb;
     }
@@ -562,7 +573,7 @@ const uint8_t *rl_post_apply(const uint8_t *rgb, uint32_t width, uint32_t height
         w = width;
         h = height;
     }
-    if (!up && aa == RL_POST_AA_OFF) {
+    if (!up && aa == RL_POST_AA_OFF && cv == RL_POST_CV_OFF) {
         pthread_mutex_unlock(&g_lock);
         return rgb;
     }
@@ -577,7 +588,7 @@ const uint8_t *rl_post_apply(const uint8_t *rgb, uint32_t width, uint32_t height
         }
     }
     if (g_vk.ok)
-        g_vk.ok = run(&g_vk, up, aa, rgb, g_out, width, height, w, h);
+        g_vk.ok = run(&g_vk, up, aa, cv, rgb, g_out, width, height, w, h);
     if (g_vk.ok) {
         shown = g_out;
         *out_width = w;
@@ -627,7 +638,8 @@ void rl_post_gpu_free(rl_post_gpu *v)
 bool rl_post_gpu_wanted(void)
 {
     rl_settings_declare_runtime();
-    return rl_setting_enum("picture.aa") != RL_POST_AA_OFF || __atomic_load_n(&g_up, __ATOMIC_ACQUIRE) ||
+    return rl_setting_enum("picture.aa") != RL_POST_AA_OFF || rl_setting_enum("picture.colour_vision") != RL_POST_CV_OFF ||
+           __atomic_load_n(&g_up, __ATOMIC_ACQUIRE) ||
            (!rl_upscale_window_off() && rl_upscale_spatial(rl_setting_enum("picture.upscaler")) != RL_UPSCALE_OFF);
 }
 
@@ -636,10 +648,10 @@ bool rl_post_gpu_plan(rl_post_gpu *v, uint32_t width, uint32_t height, uint32_t 
     rl_settings_declare_runtime();
     *out_width = width;
     *out_height = height;
-    uint32_t aa = rl_setting_enum("picture.aa");
+    uint32_t aa = rl_setting_enum("picture.aa"), cv = rl_setting_enum("picture.colour_vision");
     void *user = NULL;
     const rl_post_stage *stage = stage_now(v, &user);
-    if ((aa == RL_POST_AA_OFF && !stage) || !width || !height)
+    if ((aa == RL_POST_AA_OFF && cv == RL_POST_CV_OFF && !stage) || !width || !height)
         return false;
     uint32_t w = width, h = height;
     bool up = upscaler_ready(v, stage, user) && v->cur->plan(v->cur_user, width, height, &w, &h) && w && h;
@@ -647,10 +659,11 @@ bool rl_post_gpu_plan(rl_post_gpu *v, uint32_t width, uint32_t height, uint32_t 
         w = width;
         h = height;
     }
-    if (!up && aa == RL_POST_AA_OFF)
+    if (!up && aa == RL_POST_AA_OFF && cv == RL_POST_CV_OFF)
         return false;
     v->plan_up = up;
     v->plan_aa = aa;
+    v->plan_cv = cv;
     *out_width = w;
     *out_height = h;
     return true;
@@ -670,12 +683,13 @@ bool rl_post_gpu_record(rl_post_gpu *v, uint64_t cmd, uint64_t src, uint32_t sw,
     };
     d->vkCmdCopyImageToBuffer(cmd, src, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, v->b[v->plan_up ? B_SRC : B_IN].buffer,
                               1, &in);
-    record_passes(v, v->plan_up, v->plan_aa, sw, sh, w, h);
+    record_passes(v, v->plan_up, v->plan_aa, v->plan_cv, sw, sh, w, h);
     rlvk_buffer_image_copy out = {
         .imageSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
         .imageExtent = { w, h, 1 },
     };
-    d->vkCmdCopyBufferToImage(cmd, v->b[v->plan_aa != RL_POST_AA_OFF ? B_OUT : B_IN].buffer, dst,
+    d->vkCmdCopyBufferToImage(cmd, v->b[v->plan_aa != RL_POST_AA_OFF || v->plan_cv != RL_POST_CV_OFF ? B_OUT : B_IN].buffer,
+                          dst,
                               RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &out);
     v->cmd = own;
     return true;
