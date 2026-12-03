@@ -205,6 +205,17 @@ bool rl_crash_os_symbolize(uintptr_t pc, char *buf, size_t n)
     return true;
 }
 
+uintptr_t rl_crash_os_module_offset(const void *pc, const char **sym, uintptr_t *sym_off)
+{
+    Dl_info d;
+    bool ok = dladdr(pc, &d) != 0;
+    if (sym)
+        *sym = ok && d.dli_sname ? d.dli_sname : NULL;
+    if (sym_off)
+        *sym_off = ok && d.dli_saddr ? (uintptr_t)pc - (uintptr_t)d.dli_saddr : 0;
+    return ok && d.dli_fbase ? (uintptr_t)pc - (uintptr_t)d.dli_fbase : (uintptr_t)pc;
+}
+
 __attribute__((noinline)) int rl_crash_capture(uintptr_t *frames, int max)
 {
     uintptr_t fp = (uintptr_t)__builtin_frame_address(0);

@@ -15,6 +15,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
+#if defined(_WIN32)
+#include <malloc.h>
+#endif
 
 /* Every lock here is held for a few loads and stores, and the game's job threads make and finalize buffers on several
  * cores at once: a lock that spins before it sleeps saves each of them a futex sleep and wake. */
@@ -78,7 +81,11 @@ static obj_reader *reader_enter(uint64_t *prev)
 {
     obj_reader *r = me;
     if (__builtin_expect(!r, 0)) {
+#if defined(_WIN32)
+        r = _aligned_malloc(sizeof *r, 64); /* a reader lives as long as its thread's process: never freed */
+#else
         r = aligned_alloc(64, sizeof *r);
+#endif
         if (!r)
             abort();
         r->epoch = 0;

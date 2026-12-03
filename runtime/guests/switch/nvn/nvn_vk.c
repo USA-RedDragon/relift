@@ -29,6 +29,7 @@
 #include "nvn_module.h"
 #include "nvn_pipe.h"
 #include "capture.h"
+#include "crash.h"
 #include "nvn_probe_spv.h"
 
 #include <relift/input.h>
@@ -50,7 +51,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
-#include <dlfcn.h>
 #if defined(__linux__) && !defined(__ANDROID__)
 #include <linux/perf_event.h>
 #include <sys/syscall.h>
@@ -3124,9 +3124,7 @@ static void pass_sites_report(double frames)
             continue;
         uintptr_t rel[2];
         for (int j = 0; j < 2; j++) {
-            Dl_info di;
-            rel[j] = dladdr(ps->at[j], &di) && di.dli_fbase ? (uintptr_t)ps->at[j] - (uintptr_t)di.dli_fbase
-                                                            : (uintptr_t)ps->at[j];
+            rel[j] = rl_crash_os_module_offset(ps->at[j], NULL, NULL);
         }
         o += (size_t)snprintf(line + o, sizeof line - o, "%s0x%llx<0x%llx %.1f/%.1f", o ? "; " : "",
                               (unsigned long long)rel[0], (unsigned long long)rel[1], (double)d0 / fr[0],
@@ -5592,7 +5590,7 @@ static void lpc_hook(void)
     lpc.started = pthread_create(&lpc.th, NULL, lpc_main, NULL) == 0;
     /* The first thread waits here, the lock let go, until the second took it (or 2 s passed: the check fails). */
     for (int i = 0; lpc.started && i < 2000 && !__atomic_load_n(&lpc.took, __ATOMIC_ACQUIRE); i++)
-        usleep(1000);
+        rl_sleep_ns(1000000);
 }
 
 /** @brief One fill-then-copy pair of batches flushed with a replay's pump depth; the copy's first and last words. */

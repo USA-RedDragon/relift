@@ -29,6 +29,10 @@
 #include <sys/mman.h>
 #include <sys/uio.h>
 #include <unistd.h>
+#else
+/* The protections move_back takes; away from Linux the watch moves no page, so they are only names. */
+#define PROT_READ 1
+#define PROT_WRITE 2
 #endif
 
 /** @brief Protection calls this file makes, by the layer's threads ([0], nvn_watch_internal) and guest threads ([1]). */
@@ -591,8 +595,10 @@ bool nvn_track_write_quiet(uint64_t addr, void (*fn)(uint8_t *at, void *user), v
 
 /** @brief Host pages of the run scratch (nvn_track_write_quiet_range moves a run of armed pages there at once). */
 #define RUN_SCRATCH 72u
+#if defined(__linux__)
 static uint8_t *g_run_scratch;
 static bool g_run_dead;
+#endif
 static pthread_mutex_t g_run_mu = PTHREAD_MUTEX_INITIALIZER;
 
 /**

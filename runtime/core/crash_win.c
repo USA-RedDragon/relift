@@ -131,6 +131,19 @@ void rl_crash_signal(int sig, void *siginfo, void *ucontext)
     (void)ucontext;
 }
 
+uintptr_t rl_crash_os_module_offset(const void *pc, const char **sym, uintptr_t *sym_off)
+{
+    if (sym)
+        *sym = NULL;
+    if (sym_off)
+        *sym_off = 0;
+    HMODULE m = NULL;
+    if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            (LPCSTR)pc, &m) || !m)
+        return (uintptr_t)pc;
+    return (uintptr_t)pc - (uintptr_t)m;
+}
+
 bool rl_crash_os_symbolize(uintptr_t pc, char *buf, size_t n)
 {
     HMODULE m = NULL;

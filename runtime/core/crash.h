@@ -119,6 +119,12 @@ RL_RUNTIME_API void rl_crash_signal(int sig, void *siginfo, void *ucontext);
 
 /** @brief Writes "module+0xoff" or "symbol+0xoff [module]" for a host pc into buf; false when nothing is known. Host-OS part. */
 RL_RUNTIME_API bool rl_crash_os_symbolize(uintptr_t pc, char *buf, size_t n);
+/**
+ * @brief pc as an offset into the host module (executable or library) that holds it, or pc itself when none is known;
+ * with sym, the nearest exported symbol before pc and pc's offset from it where the host OS knows them (NULL and 0
+ * otherwise). For logs that name code sites so they can be found in the binary. Host-OS part.
+ */
+RL_RUNTIME_API uintptr_t rl_crash_os_module_offset(const void *pc, const char **sym, uintptr_t *sym_off);
 /** @brief Writes n bytes to stderr. Host-OS part. */
 void rl_crash_os_write(const char *s, size_t n);
 /**

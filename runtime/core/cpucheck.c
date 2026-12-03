@@ -207,6 +207,7 @@ size_t rl_cpu_missing(const rl_cpu_build *b, const char **out, size_t cap)
     return n;
 }
 
+#if defined(RL_CPU_X86) || defined(RL_CPU_APPLE_ARM)
 static void trim(char *s)
 {
     size_t a = 0, n = strlen(s);
@@ -217,6 +218,7 @@ static void trim(char *s)
     memmove(s, s + a, n - a);
     s[n - a] = 0;
 }
+#endif
 
 const char *rl_cpu_model(char *buf, size_t cap)
 {
