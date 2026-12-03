@@ -35,6 +35,7 @@
 #include <relift/jitter.h>
 #include <relift/override.h>
 #include <relift/pad.h>
+#include <relift/post.h>
 #include <relift/scene_upscale.h>
 #include <relift/settings.h>
 

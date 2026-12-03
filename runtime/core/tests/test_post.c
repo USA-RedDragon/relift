@@ -387,3 +387,65 @@ TEST(post_an_upscaler_runs_first_and_sets_the_size)
     CHECK_EQ(h, H);
     rl_settings_reset();
 }
+
+/** @brief A w by h RGBA picture of vertical stripes, 2 pixels red and 2 blue, rows stride w * 4. */
+static uint8_t *stripes(uint32_t w, uint32_t h)
+{
+    uint8_t *px = malloc((size_t)w * h * 4);
+    for (uint32_t i = 0; px && i < w * h; i++) {
+        bool red = (i % w) / 2 % 2 == 0;
+        px[i * 4] = red ? 255 : 0;
+        px[i * 4 + 1] = 0;
+        px[i * 4 + 2] = red ? 0 : 255;
+        px[i * 4 + 3] = 255;
+    }
+    return px;
+}
+
+TEST(post_sides_black_and_blurred_cover_only_the_sides)
+{
+    const uint32_t w = 64, h = 16;
+    float x0 = 1.0f;
+    rl_post_sides(0.0f, RL_SIDES_BLACK);
+    CHECK_EQ(rl_post_sides_now(&x0), RL_SIDES_OFF);
+    CHECK(x0 == 0.0f);
+    rl_post_sides(0.9f, RL_SIDES_BLACK);
+    CHECK_EQ(rl_post_sides_now(&x0), RL_SIDES_BLACK);
+    CHECK(x0 == 0.5f);
+    CHECK_EQ(rl_post_sides_width(0.25f, 64), 16u);
+    CHECK_EQ(rl_post_sides_width(0.5f, 7), 3u);
+    uint8_t *ref = stripes(w, h), *px = stripes(w, h);
+    CHECK(ref && px);
+    if (!ref || !px)
+        goto out;
+    rl_post_sides(0.0f, RL_SIDES_OFF);
+    rl_post_sides_apply(px, w, h, w * 4, false);
+    CHECK(!memcmp(px, ref, (size_t)w * h * 4));
+    rl_post_sides(0.25f, RL_SIDES_BLACK);
+    rl_post_sides_apply(px, w, h, w * 4, false);
+    for (uint32_t y = 0; y < h; y++)
+        for (uint32_t x = 0; x < w; x++) {
+            const uint8_t *a = px + ((size_t)y * w + x) * 4, *b = ref + ((size_t)y * w + x) * 4;
+            if (x < 16 || x >= 48)
+                CHECK(a[0] == 0 && a[1] == 0 && a[2] == 0);
+            else
+                CHECK(!memcmp(a, b, 4));
+        }
+    memcpy(px, ref, (size_t)w * h * 4);
+    rl_post_sides(0.25f, RL_SIDES_BLUR);
+    rl_post_sides_apply(px, w, h, w * 4, false);
+    for (uint32_t y = 0; y < h; y++)
+        for (uint32_t x = 0; x < w; x++) {
+            const uint8_t *a = px + ((size_t)y * w + x) * 4, *b = ref + ((size_t)y * w + x) * 4;
+            if (x < 16 || x >= 48) {
+                CHECK(a[0] > 100 && a[0] < 155 && a[2] > 100 && a[2] < 155);
+                CHECK(a[3] == 255);
+            } else {
+                CHECK(!memcmp(a, b, 4));
+            }
+        }
+out:
+    rl_post_sides(0.0f, RL_SIDES_OFF);
+    free(ref);
+    free(px);
+}

@@ -7,6 +7,7 @@
 #include <relift/appinfo.h>
 #include <relift/audio.h>
 #include <relift/menu.h>
+#include <relift/post.h>
 #include <relift/settings.h>
 #include <relift/window.h>
 
@@ -2049,12 +2050,16 @@ void rl_menu_window_shot_frame(const uint8_t *px, uint32_t w, uint32_t h, size_t
             if (x >= at.x && x < at.x + at.w && y >= at.y && y < at.y + at.h)
                 c = frame_sample(px, w, h, stride, bgra, ((float)(x - at.x) + 0.5f) * (float)w / (float)at.w - 0.5f,
                                  ((float)(y - at.y) + 0.5f) * (float)h / (float)at.h - 0.5f);
-            if (menu) {
-                const uint8_t *m = menu + ((size_t)y * ww + x) * 4;
-                c = rl_present_overlay_blend(c, (uint32_t)m[0] | (uint32_t)m[1] << 8 | (uint32_t)m[2] << 16 |
-                                                    (uint32_t)m[3] << 24);
-            }
             out[(size_t)y * ww + x] = c;
+        }
+    if (at.w && at.h)
+        rl_post_sides_apply((uint8_t *)(out + (size_t)at.y * ww + at.x), at.w, at.h, (size_t)ww * 4, false);
+    for (uint32_t y = 0; menu && y < wh; y++)
+        for (uint32_t x = 0; x < ww; x++) {
+            const uint8_t *m = menu + ((size_t)y * ww + x) * 4;
+            uint32_t *c = &out[(size_t)y * ww + x];
+            *c = rl_present_overlay_blend(*c, (uint32_t)m[0] | (uint32_t)m[1] << 8 | (uint32_t)m[2] << 16 |
+                                                  (uint32_t)m[3] << 24);
         }
     free(menu);
     bool ok = rl_png_write_rgb(path, ww, wh, (const uint8_t *)out, (size_t)ww * 4, false);

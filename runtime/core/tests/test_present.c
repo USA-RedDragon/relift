@@ -301,6 +301,41 @@ static uint8_t *diagonal(uint32_t w, uint32_t h)
         }                                                                                                            \
     } while (0)
 
+/**
+ * @brief The picture's sides (rl_post_sides) on a presenter: the 4 by 2 frame at 300 by 150, its outer columns black,
+ * then out of focus, the middle as it was, frames from the CPU and from a slot alike.
+ */
+static void sides_checks(rl_present *p, int *failures)
+{
+    rl_settings_set("picture.filter", "integer");
+    static const uint8_t black[3] = { 0, 0, 0 };
+    for (int style = RL_SIDES_BLUR; style <= RL_SIDES_BLACK; style++) {
+        rl_post_sides(0.25f, style);
+        uint32_t w = 0, h = 0, sw = 0, sh = 0;
+        uint8_t *cpu = capture(p, &w, &h);
+        uint8_t *gpu = capture_slot(p, g_frame, 4, 2, &sw, &sh);
+        EXPECT(cpu && gpu && w == g_w && h == g_h && sw == w && sh == h);
+        for (int i = 0; i < 2 && cpu && gpu && w == g_w && h == g_h; i++) {
+            const uint8_t *img = i ? gpu : cpu;
+            EXPECT(same(px(img, w, 100, 60), &g_frame[3]));
+            EXPECT(same(px(img, w, 190, 140), &g_frame[18]));
+            EXPECT(same(px(img, w, 150, 10), black));
+            if (style == RL_SIDES_BLACK) {
+                EXPECT(same(px(img, w, 10, 60), black));
+                EXPECT(same(px(img, w, 290, 140), black));
+            } else {
+                EXPECT(!same(px(img, w, 10, 60), &g_frame[0]) && !same(px(img, w, 10, 60), black));
+                EXPECT(!same(px(img, w, 290, 140), &g_frame[21]) && !same(px(img, w, 290, 140), black));
+            }
+        }
+        if (cpu && gpu && sw == w && sh == h)
+            EXPECT(!memcmp(cpu, gpu, (size_t)w * h * 4));
+        free(cpu);
+        free(gpu);
+    }
+    rl_post_sides(0.0f, RL_SIDES_OFF);
+}
+
 /** @brief The test overlay: where it puts the picture and its pixels, the view's size, changed by the test. */
 static uint8_t *g_ov;
 static int32_t g_ov_place[4] = { 10, 20, 100, 50 };
@@ -565,6 +600,7 @@ static int body(void *arg)
     free(aa_cpu);
     free(aa_gpu);
 
+    sides_checks(p, failures);
     overlay_checks(p, failures);
 
     rl_present_slot s[4];
