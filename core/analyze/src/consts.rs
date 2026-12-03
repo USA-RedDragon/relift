@@ -61,7 +61,11 @@ fn eval(b: &Block, vals: &[Option<u128>], known: &HashMap<Reg, u128>, i: usize) 
     Some(r & w.mask())
 }
 
-/// Code addresses computed in `insts`.
+/// Code addresses computed in `insts`. A call's own return address is not
+/// one, and neither is the address a call to the next instruction stores
+/// (x86's `call 1f; 1: pop reg`, which reads the program counter): it is
+/// data the code pops, and an entry there would cut the function at the
+/// very instruction that needs what comes before it.
 pub(crate) fn code_addresses(
     module: &Module,
     granule: u64,
@@ -102,6 +106,8 @@ pub(crate) fn code_addresses(
             Flow::Call { ret } => Some(ret),
             _ => None,
         };
+        let end = pc + u64::from(b.len);
+        let pc_get = matches!((b.exit.flow, b.exit.next), (Flow::Jump, Next::Const(t)) if t == end);
         let mut vals = Vec::with_capacity(b.insts.len());
         let mut sets = Vec::new();
         for (n, inst) in b.insts.iter().enumerate() {
@@ -119,7 +125,9 @@ pub(crate) fn code_addresses(
                     sets.push((*r, k));
                 }
                 Op::Store { value, .. } => {
-                    if let Some(a) = get(value).and_then(is_addr) {
+                    if let Some(a) = get(value).and_then(is_addr)
+                        && !(pc_get && a == end)
+                    {
                         out.insert(a);
                     }
                 }
@@ -144,7 +152,6 @@ pub(crate) fn code_addresses(
         if matches!(b.exit.flow, Flow::Call { .. } | Flow::Trap(_)) {
             known.clear();
         }
-        let end = pc + u64::from(b.len);
         let falls = match (b.exit.flow, b.exit.next) {
             (Flow::Return, _) => false,
             (Flow::Call { ret }, _) => ret == end,
