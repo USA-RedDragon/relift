@@ -4,2817 +4,941 @@
 //!
 //! The 64-bit mode templates.
 
-#![allow(non_snake_case, unused, clippy::all)]
-
-mod base;
-mod m0f;
-mod m0f38;
-mod m0f3a;
-
-/// The templates.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Encoding {
-    /// `Op00`.
-    Op00,
-    /// `Op01`.
-    Op01,
-    /// `Op02`.
-    Op02,
-    /// `Op03`.
-    Op03,
-    /// `Op04`.
-    Op04,
-    /// `Op05`.
-    Op05,
-    /// `Op06`.
-    Op06,
-    /// `Op07`.
-    Op07,
-    /// `Op08`.
-    Op08,
-    /// `Op09`.
-    Op09,
-    /// `Op0A`.
-    Op0A,
-    /// `Op0B`.
-    Op0B,
-    /// `Op0C`.
-    Op0C,
-    /// `Op0D`.
-    Op0D,
-    /// `Op0E`.
-    Op0E,
-    /// `Op10`.
-    Op10,
-    /// `Op11`.
-    Op11,
-    /// `Op12`.
-    Op12,
-    /// `Op13`.
-    Op13,
-    /// `Op14`.
-    Op14,
-    /// `Op15`.
-    Op15,
-    /// `Op16`.
-    Op16,
-    /// `Op17`.
-    Op17,
-    /// `Op18`.
-    Op18,
-    /// `Op19`.
-    Op19,
-    /// `Op1A`.
-    Op1A,
-    /// `Op1B`.
-    Op1B,
-    /// `Op1C`.
-    Op1C,
-    /// `Op1D`.
-    Op1D,
-    /// `Op1E`.
-    Op1E,
-    /// `Op1F`.
-    Op1F,
-    /// `Op20`.
-    Op20,
-    /// `Op21`.
-    Op21,
-    /// `Op22`.
-    Op22,
-    /// `Op23`.
-    Op23,
-    /// `Op24`.
-    Op24,
-    /// `Op25`.
-    Op25,
-    /// `Op27`.
-    Op27,
-    /// `Op28`.
-    Op28,
-    /// `Op29`.
-    Op29,
-    /// `Op2A`.
-    Op2A,
-    /// `Op2B`.
-    Op2B,
-    /// `Op2C`.
-    Op2C,
-    /// `Op2D`.
-    Op2D,
-    /// `Op2F`.
-    Op2F,
-    /// `Op30`.
-    Op30,
-    /// `Op31`.
-    Op31,
-    /// `Op32`.
-    Op32,
-    /// `Op33`.
-    Op33,
-    /// `Op34`.
-    Op34,
-    /// `Op35`.
-    Op35,
-    /// `Op37`.
-    Op37,
-    /// `Op38`.
-    Op38,
-    /// `Op39`.
-    Op39,
-    /// `Op3A`.
-    Op3A,
-    /// `Op3B`.
-    Op3B,
-    /// `Op3C`.
-    Op3C,
-    /// `Op3D`.
-    Op3D,
-    /// `Op3F`.
-    Op3F,
-    /// `Op50`.
-    Op50,
-    /// `Op51`.
-    Op51,
-    /// `Op52`.
-    Op52,
-    /// `Op53`.
-    Op53,
-    /// `Op54`.
-    Op54,
-    /// `Op55`.
-    Op55,
-    /// `Op56`.
-    Op56,
-    /// `Op57`.
-    Op57,
-    /// `Op58`.
-    Op58,
-    /// `Op59`.
-    Op59,
-    /// `Op5A`.
-    Op5A,
-    /// `Op5B`.
-    Op5B,
-    /// `Op5C`.
-    Op5C,
-    /// `Op5D`.
-    Op5D,
-    /// `Op5E`.
-    Op5E,
-    /// `Op5F`.
-    Op5F,
-    /// `Op60`.
-    Op60,
-    /// `Op61`.
-    Op61,
-    /// `Op62`.
-    Op62,
-    /// `Op63`.
-    Op63,
-    /// `Op68`.
-    Op68,
-    /// `Op69`.
-    Op69,
-    /// `Op6A`.
-    Op6A,
-    /// `Op6B`.
-    Op6B,
-    /// `Op70`.
-    Op70,
-    /// `Op71`.
-    Op71,
-    /// `Op72`.
-    Op72,
-    /// `Op73`.
-    Op73,
-    /// `Op74`.
-    Op74,
-    /// `Op75`.
-    Op75,
-    /// `Op76`.
-    Op76,
-    /// `Op77`.
-    Op77,
-    /// `Op78`.
-    Op78,
-    /// `Op79`.
-    Op79,
-    /// `Op7A`.
-    Op7A,
-    /// `Op7B`.
-    Op7B,
-    /// `Op7C`.
-    Op7C,
-    /// `Op7D`.
-    Op7D,
-    /// `Op7E`.
-    Op7E,
-    /// `Op7F`.
-    Op7F,
-    /// `Op80`.
-    Op80,
-    /// `Op81`.
-    Op81,
-    /// `Op82`.
-    Op82,
-    /// `Op83`.
-    Op83,
-    /// `Op84`.
-    Op84,
-    /// `Op85`.
-    Op85,
-    /// `Op86`.
-    Op86,
-    /// `Op87`.
-    Op87,
-    /// `Op88`.
-    Op88,
-    /// `Op89`.
-    Op89,
-    /// `Op8A`.
-    Op8A,
-    /// `Op8B`.
-    Op8B,
-    /// `Op8C`.
-    Op8C,
-    /// `Op8D`.
-    Op8D,
-    /// `Op8E`.
-    Op8E,
-    /// `Op8F`.
-    Op8F,
-    /// `Op90`.
-    Op90,
-    /// `Op91`.
-    Op91,
-    /// `Op92`.
-    Op92,
-    /// `Op93`.
-    Op93,
-    /// `Op94`.
-    Op94,
-    /// `Op95`.
-    Op95,
-    /// `Op96`.
-    Op96,
-    /// `Op97`.
-    Op97,
-    /// `Op98`.
-    Op98,
-    /// `Op99`.
-    Op99,
-    /// `Op9A`.
-    Op9A,
-    /// `Op9B`.
-    Op9B,
-    /// `Op9C`.
-    Op9C,
-    /// `Op9D`.
-    Op9D,
-    /// `Op9E`.
-    Op9E,
-    /// `Op9F`.
-    Op9F,
-    /// `OpA0`.
-    OpA0,
-    /// `OpA1`.
-    OpA1,
-    /// `OpA2`.
-    OpA2,
-    /// `OpA3`.
-    OpA3,
-    /// `OpA8`.
-    OpA8,
-    /// `OpA9`.
-    OpA9,
-    /// `OpB0`.
-    OpB0,
-    /// `OpB1`.
-    OpB1,
-    /// `OpB2`.
-    OpB2,
-    /// `OpB3`.
-    OpB3,
-    /// `OpB4`.
-    OpB4,
-    /// `OpB5`.
-    OpB5,
-    /// `OpB6`.
-    OpB6,
-    /// `OpB7`.
-    OpB7,
-    /// `OpB8`.
-    OpB8,
-    /// `OpB9`.
-    OpB9,
-    /// `OpBA`.
-    OpBA,
-    /// `OpBB`.
-    OpBB,
-    /// `OpBC`.
-    OpBC,
-    /// `OpBD`.
-    OpBD,
-    /// `OpBE`.
-    OpBE,
-    /// `OpBF`.
-    OpBF,
-    /// `OpC0`.
-    OpC0,
-    /// `OpC1`.
-    OpC1,
-    /// `OpC3`.
-    OpC3,
-    /// `OpC6`.
-    OpC6,
-    /// `OpC7`.
-    OpC7,
-    /// `OpC9`.
-    OpC9,
-    /// `OpCC`.
-    OpCC,
-    /// `OpCD`.
-    OpCD,
-    /// `OpCE`.
-    OpCE,
-    /// `OpD0`.
-    OpD0,
-    /// `OpD1`.
-    OpD1,
-    /// `OpD2`.
-    OpD2,
-    /// `OpD3`.
-    OpD3,
-    /// `OpD4`.
-    OpD4,
-    /// `OpD5`.
-    OpD5,
-    /// `OpD6`.
-    OpD6,
-    /// `OpD8`.
-    OpD8,
-    /// `OpD9`.
-    OpD9,
-    /// `OpDA`.
-    OpDA,
-    /// `OpDB`.
-    OpDB,
-    /// `OpDC`.
-    OpDC,
-    /// `OpDD`.
-    OpDD,
-    /// `OpDE`.
-    OpDE,
-    /// `OpDF`.
-    OpDF,
-    /// `OpE0`.
-    OpE0,
-    /// `OpE1`.
-    OpE1,
-    /// `OpE2`.
-    OpE2,
-    /// `OpE3`.
-    OpE3,
-    /// `OpE8`.
-    OpE8,
-    /// `OpE9`.
-    OpE9,
-    /// `OpEA`.
-    OpEA,
-    /// `OpEB`.
-    OpEB,
-    /// `OpF1`.
-    OpF1,
-    /// `OpF4`.
-    OpF4,
-    /// `OpF5`.
-    OpF5,
-    /// `OpF6`.
-    OpF6,
-    /// `OpF7`.
-    OpF7,
-    /// `OpF8`.
-    OpF8,
-    /// `OpF9`.
-    OpF9,
-    /// `OpFA`.
-    OpFA,
-    /// `OpFB`.
-    OpFB,
-    /// `OpFC`.
-    OpFC,
-    /// `OpFD`.
-    OpFD,
-    /// `OpFE`.
-    OpFE,
-    /// `OpFF`.
-    OpFF,
-    /// `Op0f04`.
-    Op0f04,
-    /// `Op0f06`.
-    Op0f06,
-    /// `Op0f08`.
-    Op0f08,
-    /// `Op0f09`.
-    Op0f09,
-    /// `Op0f0A`.
-    Op0f0A,
-    /// `Op0f0B`.
-    Op0f0B,
-    /// `Op0f0C`.
-    Op0f0C,
-    /// `Op0f0D`.
-    Op0f0D,
-    /// `Op0f0E`.
-    Op0f0E,
-    /// `Op0f0F`.
-    Op0f0F,
-    /// `Op0f10`.
-    Op0f10,
-    /// `Op0f11`.
-    Op0f11,
-    /// `Op0f12`.
-    Op0f12,
-    /// `Op0f13`.
-    Op0f13,
-    /// `Op0f14`.
-    Op0f14,
-    /// `Op0f15`.
-    Op0f15,
-    /// `Op0f16`.
-    Op0f16,
-    /// `Op0f17`.
-    Op0f17,
-    /// `Op0f18`.
-    Op0f18,
-    /// `Op0f19`.
-    Op0f19,
-    /// `Op0f1A`.
-    Op0f1A,
-    /// `Op0f1B`.
-    Op0f1B,
-    /// `Op0f1C`.
-    Op0f1C,
-    /// `Op0f1D`.
-    Op0f1D,
-    /// `Op0f1E`.
-    Op0f1E,
-    /// `Op0f1F`.
-    Op0f1F,
-    /// `Op0f21`.
-    Op0f21,
-    /// `Op0f23`.
-    Op0f23,
-    /// `Op0f24`.
-    Op0f24,
-    /// `Op0f25`.
-    Op0f25,
-    /// `Op0f26`.
-    Op0f26,
-    /// `Op0f27`.
-    Op0f27,
-    /// `Op0f28`.
-    Op0f28,
-    /// `Op0f29`.
-    Op0f29,
-    /// `Op0f2A`.
-    Op0f2A,
-    /// `Op0f2B`.
-    Op0f2B,
-    /// `Op0f2C`.
-    Op0f2C,
-    /// `Op0f2D`.
-    Op0f2D,
-    /// `Op0f2E`.
-    Op0f2E,
-    /// `Op0f2F`.
-    Op0f2F,
-    /// `Op0f33`.
-    Op0f33,
-    /// `Op0f36`.
-    Op0f36,
-    /// `Op0f37`.
-    Op0f37,
-    /// `Op0f39`.
-    Op0f39,
-    /// `Op0f3B`.
-    Op0f3B,
-    /// `Op0f3C`.
-    Op0f3C,
-    /// `Op0f3D`.
-    Op0f3D,
-    /// `Op0f3E`.
-    Op0f3E,
-    /// `Op0f3F`.
-    Op0f3F,
-    /// `Op0f40`.
-    Op0f40,
-    /// `Op0f41`.
-    Op0f41,
-    /// `Op0f42`.
-    Op0f42,
-    /// `Op0f43`.
-    Op0f43,
-    /// `Op0f44`.
-    Op0f44,
-    /// `Op0f45`.
-    Op0f45,
-    /// `Op0f46`.
-    Op0f46,
-    /// `Op0f47`.
-    Op0f47,
-    /// `Op0f48`.
-    Op0f48,
-    /// `Op0f49`.
-    Op0f49,
-    /// `Op0f4A`.
-    Op0f4A,
-    /// `Op0f4B`.
-    Op0f4B,
-    /// `Op0f4C`.
-    Op0f4C,
-    /// `Op0f4D`.
-    Op0f4D,
-    /// `Op0f4E`.
-    Op0f4E,
-    /// `Op0f4F`.
-    Op0f4F,
-    /// `Op0f50`.
-    Op0f50,
-    /// `Op0f51`.
-    Op0f51,
-    /// `Op0f54`.
-    Op0f54,
-    /// `Op0f55`.
-    Op0f55,
-    /// `Op0f56`.
-    Op0f56,
-    /// `Op0f57`.
-    Op0f57,
-    /// `Op0f58`.
-    Op0f58,
-    /// `Op0f59`.
-    Op0f59,
-    /// `Op0f5A`.
-    Op0f5A,
-    /// `Op0f5B`.
-    Op0f5B,
-    /// `Op0f5C`.
-    Op0f5C,
-    /// `Op0f5D`.
-    Op0f5D,
-    /// `Op0f5E`.
-    Op0f5E,
-    /// `Op0f5F`.
-    Op0f5F,
-    /// `Op0f60`.
-    Op0f60,
-    /// `Op0f61`.
-    Op0f61,
-    /// `Op0f62`.
-    Op0f62,
-    /// `Op0f63`.
-    Op0f63,
-    /// `Op0f64`.
-    Op0f64,
-    /// `Op0f65`.
-    Op0f65,
-    /// `Op0f66`.
-    Op0f66,
-    /// `Op0f67`.
-    Op0f67,
-    /// `Op0f68`.
-    Op0f68,
-    /// `Op0f69`.
-    Op0f69,
-    /// `Op0f6A`.
-    Op0f6A,
-    /// `Op0f6B`.
-    Op0f6B,
-    /// `Op0f6C`.
-    Op0f6C,
-    /// `Op0f6D`.
-    Op0f6D,
-    /// `Op0f6E`.
-    Op0f6E,
-    /// `Op0f6F`.
-    Op0f6F,
-    /// `Op0f70`.
-    Op0f70,
-    /// `Op0f71`.
-    Op0f71,
-    /// `Op0f72`.
-    Op0f72,
-    /// `Op0f73`.
-    Op0f73,
-    /// `Op0f74`.
-    Op0f74,
-    /// `Op0f75`.
-    Op0f75,
-    /// `Op0f76`.
-    Op0f76,
-    /// `Op0f77`.
-    Op0f77,
-    /// `Op0f78`.
-    Op0f78,
-    /// `Op0f79`.
-    Op0f79,
-    /// `Op0f7A`.
-    Op0f7A,
-    /// `Op0f7B`.
-    Op0f7B,
-    /// `Op0f7C`.
-    Op0f7C,
-    /// `Op0f7D`.
-    Op0f7D,
-    /// `Op0f7E`.
-    Op0f7E,
-    /// `Op0f7F`.
-    Op0f7F,
-    /// `Op0f80`.
-    Op0f80,
-    /// `Op0f81`.
-    Op0f81,
-    /// `Op0f82`.
-    Op0f82,
-    /// `Op0f83`.
-    Op0f83,
-    /// `Op0f84`.
-    Op0f84,
-    /// `Op0f85`.
-    Op0f85,
-    /// `Op0f86`.
-    Op0f86,
-    /// `Op0f87`.
-    Op0f87,
-    /// `Op0f88`.
-    Op0f88,
-    /// `Op0f89`.
-    Op0f89,
-    /// `Op0f8A`.
-    Op0f8A,
-    /// `Op0f8B`.
-    Op0f8B,
-    /// `Op0f8C`.
-    Op0f8C,
-    /// `Op0f8D`.
-    Op0f8D,
-    /// `Op0f8E`.
-    Op0f8E,
-    /// `Op0f8F`.
-    Op0f8F,
-    /// `Op0f90`.
-    Op0f90,
-    /// `Op0f91`.
-    Op0f91,
-    /// `Op0f92`.
-    Op0f92,
-    /// `Op0f93`.
-    Op0f93,
-    /// `Op0f94`.
-    Op0f94,
-    /// `Op0f95`.
-    Op0f95,
-    /// `Op0f96`.
-    Op0f96,
-    /// `Op0f97`.
-    Op0f97,
-    /// `Op0f98`.
-    Op0f98,
-    /// `Op0f99`.
-    Op0f99,
-    /// `Op0f9A`.
-    Op0f9A,
-    /// `Op0f9B`.
-    Op0f9B,
-    /// `Op0f9C`.
-    Op0f9C,
-    /// `Op0f9D`.
-    Op0f9D,
-    /// `Op0f9E`.
-    Op0f9E,
-    /// `Op0f9F`.
-    Op0f9F,
-    /// `Op0fA0`.
-    Op0fA0,
-    /// `Op0fA1`.
-    Op0fA1,
-    /// `Op0fA3`.
-    Op0fA3,
-    /// `Op0fA4`.
-    Op0fA4,
-    /// `Op0fA5`.
-    Op0fA5,
-    /// `Op0fA6`.
-    Op0fA6,
-    /// `Op0fA7`.
-    Op0fA7,
-    /// `Op0fA8`.
-    Op0fA8,
-    /// `Op0fA9`.
-    Op0fA9,
-    /// `Op0fAA`.
-    Op0fAA,
-    /// `Op0fAB`.
-    Op0fAB,
-    /// `Op0fAC`.
-    Op0fAC,
-    /// `Op0fAD`.
-    Op0fAD,
-    /// `Op0fAE`.
-    Op0fAE,
-    /// `Op0fAF`.
-    Op0fAF,
-    /// `Op0fB0`.
-    Op0fB0,
-    /// `Op0fB1`.
-    Op0fB1,
-    /// `Op0fB3`.
-    Op0fB3,
-    /// `Op0fB6`.
-    Op0fB6,
-    /// `Op0fB7`.
-    Op0fB7,
-    /// `Op0fB8`.
-    Op0fB8,
-    /// `Op0fB9`.
-    Op0fB9,
-    /// `Op0fBA`.
-    Op0fBA,
-    /// `Op0fBB`.
-    Op0fBB,
-    /// `Op0fBC`.
-    Op0fBC,
-    /// `Op0fBD`.
-    Op0fBD,
-    /// `Op0fBE`.
-    Op0fBE,
-    /// `Op0fBF`.
-    Op0fBF,
-    /// `Op0fC0`.
-    Op0fC0,
-    /// `Op0fC1`.
-    Op0fC1,
-    /// `Op0fC2`.
-    Op0fC2,
-    /// `Op0fC3`.
-    Op0fC3,
-    /// `Op0fC4`.
-    Op0fC4,
-    /// `Op0fC5`.
-    Op0fC5,
-    /// `Op0fC6`.
-    Op0fC6,
-    /// `Op0fC7`.
-    Op0fC7,
-    /// `Op0fC8`.
-    Op0fC8,
-    /// `Op0fC9`.
-    Op0fC9,
-    /// `Op0fCA`.
-    Op0fCA,
-    /// `Op0fCB`.
-    Op0fCB,
-    /// `Op0fCC`.
-    Op0fCC,
-    /// `Op0fCD`.
-    Op0fCD,
-    /// `Op0fCE`.
-    Op0fCE,
-    /// `Op0fCF`.
-    Op0fCF,
-    /// `Op0fD0`.
-    Op0fD0,
-    /// `Op0fD1`.
-    Op0fD1,
-    /// `Op0fD2`.
-    Op0fD2,
-    /// `Op0fD3`.
-    Op0fD3,
-    /// `Op0fD4`.
-    Op0fD4,
-    /// `Op0fD5`.
-    Op0fD5,
-    /// `Op0fD6`.
-    Op0fD6,
-    /// `Op0fD7`.
-    Op0fD7,
-    /// `Op0fD8`.
-    Op0fD8,
-    /// `Op0fD9`.
-    Op0fD9,
-    /// `Op0fDA`.
-    Op0fDA,
-    /// `Op0fDB`.
-    Op0fDB,
-    /// `Op0fDC`.
-    Op0fDC,
-    /// `Op0fDD`.
-    Op0fDD,
-    /// `Op0fDE`.
-    Op0fDE,
-    /// `Op0fDF`.
-    Op0fDF,
-    /// `Op0fE0`.
-    Op0fE0,
-    /// `Op0fE1`.
-    Op0fE1,
-    /// `Op0fE2`.
-    Op0fE2,
-    /// `Op0fE3`.
-    Op0fE3,
-    /// `Op0fE4`.
-    Op0fE4,
-    /// `Op0fE5`.
-    Op0fE5,
-    /// `Op0fE6`.
-    Op0fE6,
-    /// `Op0fE7`.
-    Op0fE7,
-    /// `Op0fE8`.
-    Op0fE8,
-    /// `Op0fE9`.
-    Op0fE9,
-    /// `Op0fEA`.
-    Op0fEA,
-    /// `Op0fEB`.
-    Op0fEB,
-    /// `Op0fEC`.
-    Op0fEC,
-    /// `Op0fED`.
-    Op0fED,
-    /// `Op0fEE`.
-    Op0fEE,
-    /// `Op0fEF`.
-    Op0fEF,
-    /// `Op0fF0`.
-    Op0fF0,
-    /// `Op0fF1`.
-    Op0fF1,
-    /// `Op0fF2`.
-    Op0fF2,
-    /// `Op0fF3`.
-    Op0fF3,
-    /// `Op0fF4`.
-    Op0fF4,
-    /// `Op0fF5`.
-    Op0fF5,
-    /// `Op0fF6`.
-    Op0fF6,
-    /// `Op0fF7`.
-    Op0fF7,
-    /// `Op0fF8`.
-    Op0fF8,
-    /// `Op0fF9`.
-    Op0fF9,
-    /// `Op0fFA`.
-    Op0fFA,
-    /// `Op0fFB`.
-    Op0fFB,
-    /// `Op0fFC`.
-    Op0fFC,
-    /// `Op0fFD`.
-    Op0fFD,
-    /// `Op0fFE`.
-    Op0fFE,
-    /// `Op0fFF`.
-    Op0fFF,
-    /// `Op0f3800`.
-    Op0f3800,
-    /// `Op0f3801`.
-    Op0f3801,
-    /// `Op0f3802`.
-    Op0f3802,
-    /// `Op0f3803`.
-    Op0f3803,
-    /// `Op0f3804`.
-    Op0f3804,
-    /// `Op0f3805`.
-    Op0f3805,
-    /// `Op0f3806`.
-    Op0f3806,
-    /// `Op0f3807`.
-    Op0f3807,
-    /// `Op0f3808`.
-    Op0f3808,
-    /// `Op0f3809`.
-    Op0f3809,
-    /// `Op0f380A`.
-    Op0f380A,
-    /// `Op0f380B`.
-    Op0f380B,
-    /// `Op0f380C`.
-    Op0f380C,
-    /// `Op0f380D`.
-    Op0f380D,
-    /// `Op0f380E`.
-    Op0f380E,
-    /// `Op0f380F`.
-    Op0f380F,
-    /// `Op0f3810`.
-    Op0f3810,
-    /// `Op0f3811`.
-    Op0f3811,
-    /// `Op0f3812`.
-    Op0f3812,
-    /// `Op0f3813`.
-    Op0f3813,
-    /// `Op0f3814`.
-    Op0f3814,
-    /// `Op0f3815`.
-    Op0f3815,
-    /// `Op0f3816`.
-    Op0f3816,
-    /// `Op0f3817`.
-    Op0f3817,
-    /// `Op0f3818`.
-    Op0f3818,
-    /// `Op0f3819`.
-    Op0f3819,
-    /// `Op0f381A`.
-    Op0f381A,
-    /// `Op0f381B`.
-    Op0f381B,
-    /// `Op0f381C`.
-    Op0f381C,
-    /// `Op0f381D`.
-    Op0f381D,
-    /// `Op0f381E`.
-    Op0f381E,
-    /// `Op0f381F`.
-    Op0f381F,
-    /// `Op0f3820`.
-    Op0f3820,
-    /// `Op0f3821`.
-    Op0f3821,
-    /// `Op0f3822`.
-    Op0f3822,
-    /// `Op0f3823`.
-    Op0f3823,
-    /// `Op0f3824`.
-    Op0f3824,
-    /// `Op0f3825`.
-    Op0f3825,
-    /// `Op0f3826`.
-    Op0f3826,
-    /// `Op0f3827`.
-    Op0f3827,
-    /// `Op0f3828`.
-    Op0f3828,
-    /// `Op0f3829`.
-    Op0f3829,
-    /// `Op0f382A`.
-    Op0f382A,
-    /// `Op0f382B`.
-    Op0f382B,
-    /// `Op0f382C`.
-    Op0f382C,
-    /// `Op0f382D`.
-    Op0f382D,
-    /// `Op0f382E`.
-    Op0f382E,
-    /// `Op0f382F`.
-    Op0f382F,
-    /// `Op0f3830`.
-    Op0f3830,
-    /// `Op0f3831`.
-    Op0f3831,
-    /// `Op0f3832`.
-    Op0f3832,
-    /// `Op0f3833`.
-    Op0f3833,
-    /// `Op0f3834`.
-    Op0f3834,
-    /// `Op0f3835`.
-    Op0f3835,
-    /// `Op0f3836`.
-    Op0f3836,
-    /// `Op0f3837`.
-    Op0f3837,
-    /// `Op0f3838`.
-    Op0f3838,
-    /// `Op0f3839`.
-    Op0f3839,
-    /// `Op0f383A`.
-    Op0f383A,
-    /// `Op0f383B`.
-    Op0f383B,
-    /// `Op0f383C`.
-    Op0f383C,
-    /// `Op0f383D`.
-    Op0f383D,
-    /// `Op0f383E`.
-    Op0f383E,
-    /// `Op0f383F`.
-    Op0f383F,
-    /// `Op0f3840`.
-    Op0f3840,
-    /// `Op0f3841`.
-    Op0f3841,
-    /// `Op0f3842`.
-    Op0f3842,
-    /// `Op0f3843`.
-    Op0f3843,
-    /// `Op0f3844`.
-    Op0f3844,
-    /// `Op0f3845`.
-    Op0f3845,
-    /// `Op0f3846`.
-    Op0f3846,
-    /// `Op0f3847`.
-    Op0f3847,
-    /// `Op0f3848`.
-    Op0f3848,
-    /// `Op0f3849`.
-    Op0f3849,
-    /// `Op0f384A`.
-    Op0f384A,
-    /// `Op0f384B`.
-    Op0f384B,
-    /// `Op0f384C`.
-    Op0f384C,
-    /// `Op0f384D`.
-    Op0f384D,
-    /// `Op0f384E`.
-    Op0f384E,
-    /// `Op0f384F`.
-    Op0f384F,
-    /// `Op0f3850`.
-    Op0f3850,
-    /// `Op0f3851`.
-    Op0f3851,
-    /// `Op0f3852`.
-    Op0f3852,
-    /// `Op0f3853`.
-    Op0f3853,
-    /// `Op0f3854`.
-    Op0f3854,
-    /// `Op0f3855`.
-    Op0f3855,
-    /// `Op0f3856`.
-    Op0f3856,
-    /// `Op0f3857`.
-    Op0f3857,
-    /// `Op0f3858`.
-    Op0f3858,
-    /// `Op0f3859`.
-    Op0f3859,
-    /// `Op0f385A`.
-    Op0f385A,
-    /// `Op0f385B`.
-    Op0f385B,
-    /// `Op0f385C`.
-    Op0f385C,
-    /// `Op0f385D`.
-    Op0f385D,
-    /// `Op0f385E`.
-    Op0f385E,
-    /// `Op0f385F`.
-    Op0f385F,
-    /// `Op0f3860`.
-    Op0f3860,
-    /// `Op0f3861`.
-    Op0f3861,
-    /// `Op0f3862`.
-    Op0f3862,
-    /// `Op0f3863`.
-    Op0f3863,
-    /// `Op0f3864`.
-    Op0f3864,
-    /// `Op0f3865`.
-    Op0f3865,
-    /// `Op0f3866`.
-    Op0f3866,
-    /// `Op0f3867`.
-    Op0f3867,
-    /// `Op0f3868`.
-    Op0f3868,
-    /// `Op0f3869`.
-    Op0f3869,
-    /// `Op0f386A`.
-    Op0f386A,
-    /// `Op0f386B`.
-    Op0f386B,
-    /// `Op0f386C`.
-    Op0f386C,
-    /// `Op0f386D`.
-    Op0f386D,
-    /// `Op0f386E`.
-    Op0f386E,
-    /// `Op0f386F`.
-    Op0f386F,
-    /// `Op0f3870`.
-    Op0f3870,
-    /// `Op0f3871`.
-    Op0f3871,
-    /// `Op0f3872`.
-    Op0f3872,
-    /// `Op0f3873`.
-    Op0f3873,
-    /// `Op0f3874`.
-    Op0f3874,
-    /// `Op0f3875`.
-    Op0f3875,
-    /// `Op0f3876`.
-    Op0f3876,
-    /// `Op0f3877`.
-    Op0f3877,
-    /// `Op0f3878`.
-    Op0f3878,
-    /// `Op0f3879`.
-    Op0f3879,
-    /// `Op0f387A`.
-    Op0f387A,
-    /// `Op0f387B`.
-    Op0f387B,
-    /// `Op0f387C`.
-    Op0f387C,
-    /// `Op0f387D`.
-    Op0f387D,
-    /// `Op0f387E`.
-    Op0f387E,
-    /// `Op0f387F`.
-    Op0f387F,
-    /// `Op0f3880`.
-    Op0f3880,
-    /// `Op0f3881`.
-    Op0f3881,
-    /// `Op0f3883`.
-    Op0f3883,
-    /// `Op0f3884`.
-    Op0f3884,
-    /// `Op0f3885`.
-    Op0f3885,
-    /// `Op0f3886`.
-    Op0f3886,
-    /// `Op0f3887`.
-    Op0f3887,
-    /// `Op0f3888`.
-    Op0f3888,
-    /// `Op0f3889`.
-    Op0f3889,
-    /// `Op0f388A`.
-    Op0f388A,
-    /// `Op0f388B`.
-    Op0f388B,
-    /// `Op0f388C`.
-    Op0f388C,
-    /// `Op0f388D`.
-    Op0f388D,
-    /// `Op0f388E`.
-    Op0f388E,
-    /// `Op0f388F`.
-    Op0f388F,
-    /// `Op0f3890`.
-    Op0f3890,
-    /// `Op0f3891`.
-    Op0f3891,
-    /// `Op0f3892`.
-    Op0f3892,
-    /// `Op0f3893`.
-    Op0f3893,
-    /// `Op0f3894`.
-    Op0f3894,
-    /// `Op0f3895`.
-    Op0f3895,
-    /// `Op0f3896`.
-    Op0f3896,
-    /// `Op0f3897`.
-    Op0f3897,
-    /// `Op0f3898`.
-    Op0f3898,
-    /// `Op0f3899`.
-    Op0f3899,
-    /// `Op0f389A`.
-    Op0f389A,
-    /// `Op0f389B`.
-    Op0f389B,
-    /// `Op0f389C`.
-    Op0f389C,
-    /// `Op0f389D`.
-    Op0f389D,
-    /// `Op0f389E`.
-    Op0f389E,
-    /// `Op0f389F`.
-    Op0f389F,
-    /// `Op0f38A0`.
-    Op0f38A0,
-    /// `Op0f38A1`.
-    Op0f38A1,
-    /// `Op0f38A2`.
-    Op0f38A2,
-    /// `Op0f38A3`.
-    Op0f38A3,
-    /// `Op0f38A4`.
-    Op0f38A4,
-    /// `Op0f38A5`.
-    Op0f38A5,
-    /// `Op0f38A6`.
-    Op0f38A6,
-    /// `Op0f38A7`.
-    Op0f38A7,
-    /// `Op0f38A8`.
-    Op0f38A8,
-    /// `Op0f38A9`.
-    Op0f38A9,
-    /// `Op0f38AA`.
-    Op0f38AA,
-    /// `Op0f38AB`.
-    Op0f38AB,
-    /// `Op0f38AC`.
-    Op0f38AC,
-    /// `Op0f38AD`.
-    Op0f38AD,
-    /// `Op0f38AE`.
-    Op0f38AE,
-    /// `Op0f38AF`.
-    Op0f38AF,
-    /// `Op0f38B0`.
-    Op0f38B0,
-    /// `Op0f38B1`.
-    Op0f38B1,
-    /// `Op0f38B2`.
-    Op0f38B2,
-    /// `Op0f38B3`.
-    Op0f38B3,
-    /// `Op0f38B4`.
-    Op0f38B4,
-    /// `Op0f38B5`.
-    Op0f38B5,
-    /// `Op0f38B6`.
-    Op0f38B6,
-    /// `Op0f38B7`.
-    Op0f38B7,
-    /// `Op0f38B8`.
-    Op0f38B8,
-    /// `Op0f38B9`.
-    Op0f38B9,
-    /// `Op0f38BA`.
-    Op0f38BA,
-    /// `Op0f38BB`.
-    Op0f38BB,
-    /// `Op0f38BC`.
-    Op0f38BC,
-    /// `Op0f38BD`.
-    Op0f38BD,
-    /// `Op0f38BE`.
-    Op0f38BE,
-    /// `Op0f38BF`.
-    Op0f38BF,
-    /// `Op0f38C0`.
-    Op0f38C0,
-    /// `Op0f38C1`.
-    Op0f38C1,
-    /// `Op0f38C2`.
-    Op0f38C2,
-    /// `Op0f38C3`.
-    Op0f38C3,
-    /// `Op0f38C4`.
-    Op0f38C4,
-    /// `Op0f38C5`.
-    Op0f38C5,
-    /// `Op0f38C6`.
-    Op0f38C6,
-    /// `Op0f38C7`.
-    Op0f38C7,
-    /// `Op0f38C8`.
-    Op0f38C8,
-    /// `Op0f38C9`.
-    Op0f38C9,
-    /// `Op0f38CA`.
-    Op0f38CA,
-    /// `Op0f38CB`.
-    Op0f38CB,
-    /// `Op0f38CC`.
-    Op0f38CC,
-    /// `Op0f38CD`.
-    Op0f38CD,
-    /// `Op0f38CE`.
-    Op0f38CE,
-    /// `Op0f38CF`.
-    Op0f38CF,
-    /// `Op0f38D0`.
-    Op0f38D0,
-    /// `Op0f38D1`.
-    Op0f38D1,
-    /// `Op0f38D2`.
-    Op0f38D2,
-    /// `Op0f38D3`.
-    Op0f38D3,
-    /// `Op0f38D4`.
-    Op0f38D4,
-    /// `Op0f38D5`.
-    Op0f38D5,
-    /// `Op0f38D6`.
-    Op0f38D6,
-    /// `Op0f38D7`.
-    Op0f38D7,
-    /// `Op0f38D8`.
-    Op0f38D8,
-    /// `Op0f38D9`.
-    Op0f38D9,
-    /// `Op0f38DA`.
-    Op0f38DA,
-    /// `Op0f38E0`.
-    Op0f38E0,
-    /// `Op0f38E1`.
-    Op0f38E1,
-    /// `Op0f38E2`.
-    Op0f38E2,
-    /// `Op0f38E3`.
-    Op0f38E3,
-    /// `Op0f38E4`.
-    Op0f38E4,
-    /// `Op0f38E5`.
-    Op0f38E5,
-    /// `Op0f38E6`.
-    Op0f38E6,
-    /// `Op0f38E7`.
-    Op0f38E7,
-    /// `Op0f38E8`.
-    Op0f38E8,
-    /// `Op0f38E9`.
-    Op0f38E9,
-    /// `Op0f38EA`.
-    Op0f38EA,
-    /// `Op0f38EB`.
-    Op0f38EB,
-    /// `Op0f38EC`.
-    Op0f38EC,
-    /// `Op0f38ED`.
-    Op0f38ED,
-    /// `Op0f38EE`.
-    Op0f38EE,
-    /// `Op0f38EF`.
-    Op0f38EF,
-    /// `Op0f38F0`.
-    Op0f38F0,
-    /// `Op0f38F1`.
-    Op0f38F1,
-    /// `Op0f38F2`.
-    Op0f38F2,
-    /// `Op0f38F3`.
-    Op0f38F3,
-    /// `Op0f38F4`.
-    Op0f38F4,
-    /// `Op0f38F5`.
-    Op0f38F5,
-    /// `Op0f38F6`.
-    Op0f38F6,
-    /// `Op0f38F7`.
-    Op0f38F7,
-    /// `Op0f38F8`.
-    Op0f38F8,
-    /// `Op0f38F9`.
-    Op0f38F9,
-    /// `Op0f38FA`.
-    Op0f38FA,
-    /// `Op0f38FB`.
-    Op0f38FB,
-    /// `Op0f38FC`.
-    Op0f38FC,
-    /// `Op0f38FD`.
-    Op0f38FD,
-    /// `Op0f38FE`.
-    Op0f38FE,
-    /// `Op0f38FF`.
-    Op0f38FF,
-    /// `Op0f3a00`.
-    Op0f3a00,
-    /// `Op0f3a01`.
-    Op0f3a01,
-    /// `Op0f3a02`.
-    Op0f3a02,
-    /// `Op0f3a03`.
-    Op0f3a03,
-    /// `Op0f3a04`.
-    Op0f3a04,
-    /// `Op0f3a05`.
-    Op0f3a05,
-    /// `Op0f3a06`.
-    Op0f3a06,
-    /// `Op0f3a07`.
-    Op0f3a07,
-    /// `Op0f3a08`.
-    Op0f3a08,
-    /// `Op0f3a09`.
-    Op0f3a09,
-    /// `Op0f3a0A`.
-    Op0f3a0A,
-    /// `Op0f3a0B`.
-    Op0f3a0B,
-    /// `Op0f3a0C`.
-    Op0f3a0C,
-    /// `Op0f3a0D`.
-    Op0f3a0D,
-    /// `Op0f3a0E`.
-    Op0f3a0E,
-    /// `Op0f3a0F`.
-    Op0f3a0F,
-    /// `Op0f3a10`.
-    Op0f3a10,
-    /// `Op0f3a11`.
-    Op0f3a11,
-    /// `Op0f3a12`.
-    Op0f3a12,
-    /// `Op0f3a13`.
-    Op0f3a13,
-    /// `Op0f3a14`.
-    Op0f3a14,
-    /// `Op0f3a15`.
-    Op0f3a15,
-    /// `Op0f3a16`.
-    Op0f3a16,
-    /// `Op0f3a17`.
-    Op0f3a17,
-    /// `Op0f3a18`.
-    Op0f3a18,
-    /// `Op0f3a19`.
-    Op0f3a19,
-    /// `Op0f3a1A`.
-    Op0f3a1A,
-    /// `Op0f3a1B`.
-    Op0f3a1B,
-    /// `Op0f3a1C`.
-    Op0f3a1C,
-    /// `Op0f3a1D`.
-    Op0f3a1D,
-    /// `Op0f3a1E`.
-    Op0f3a1E,
-    /// `Op0f3a1F`.
-    Op0f3a1F,
-    /// `Op0f3a20`.
-    Op0f3a20,
-    /// `Op0f3a21`.
-    Op0f3a21,
-    /// `Op0f3a22`.
-    Op0f3a22,
-    /// `Op0f3a23`.
-    Op0f3a23,
-    /// `Op0f3a24`.
-    Op0f3a24,
-    /// `Op0f3a25`.
-    Op0f3a25,
-    /// `Op0f3a26`.
-    Op0f3a26,
-    /// `Op0f3a27`.
-    Op0f3a27,
-    /// `Op0f3a28`.
-    Op0f3a28,
-    /// `Op0f3a29`.
-    Op0f3a29,
-    /// `Op0f3a2A`.
-    Op0f3a2A,
-    /// `Op0f3a2B`.
-    Op0f3a2B,
-    /// `Op0f3a2C`.
-    Op0f3a2C,
-    /// `Op0f3a2D`.
-    Op0f3a2D,
-    /// `Op0f3a2E`.
-    Op0f3a2E,
-    /// `Op0f3a2F`.
-    Op0f3a2F,
-    /// `Op0f3a30`.
-    Op0f3a30,
-    /// `Op0f3a31`.
-    Op0f3a31,
-    /// `Op0f3a32`.
-    Op0f3a32,
-    /// `Op0f3a33`.
-    Op0f3a33,
-    /// `Op0f3a34`.
-    Op0f3a34,
-    /// `Op0f3a35`.
-    Op0f3a35,
-    /// `Op0f3a36`.
-    Op0f3a36,
-    /// `Op0f3a37`.
-    Op0f3a37,
-    /// `Op0f3a38`.
-    Op0f3a38,
-    /// `Op0f3a39`.
-    Op0f3a39,
-    /// `Op0f3a3A`.
-    Op0f3a3A,
-    /// `Op0f3a3B`.
-    Op0f3a3B,
-    /// `Op0f3a3C`.
-    Op0f3a3C,
-    /// `Op0f3a3D`.
-    Op0f3a3D,
-    /// `Op0f3a3E`.
-    Op0f3a3E,
-    /// `Op0f3a3F`.
-    Op0f3a3F,
-    /// `Op0f3a40`.
-    Op0f3a40,
-    /// `Op0f3a41`.
-    Op0f3a41,
-    /// `Op0f3a42`.
-    Op0f3a42,
-    /// `Op0f3a43`.
-    Op0f3a43,
-    /// `Op0f3a45`.
-    Op0f3a45,
-    /// `Op0f3a46`.
-    Op0f3a46,
-    /// `Op0f3a47`.
-    Op0f3a47,
-    /// `Op0f3a48`.
-    Op0f3a48,
-    /// `Op0f3a49`.
-    Op0f3a49,
-    /// `Op0f3a4A`.
-    Op0f3a4A,
-    /// `Op0f3a4B`.
-    Op0f3a4B,
-    /// `Op0f3a4C`.
-    Op0f3a4C,
-    /// `Op0f3a4D`.
-    Op0f3a4D,
-    /// `Op0f3a4E`.
-    Op0f3a4E,
-    /// `Op0f3a4F`.
-    Op0f3a4F,
-    /// `Op0f3a50`.
-    Op0f3a50,
-    /// `Op0f3a51`.
-    Op0f3a51,
-    /// `Op0f3a52`.
-    Op0f3a52,
-    /// `Op0f3a53`.
-    Op0f3a53,
-    /// `Op0f3a54`.
-    Op0f3a54,
-    /// `Op0f3a55`.
-    Op0f3a55,
-    /// `Op0f3a56`.
-    Op0f3a56,
-    /// `Op0f3a57`.
-    Op0f3a57,
-    /// `Op0f3a58`.
-    Op0f3a58,
-    /// `Op0f3a59`.
-    Op0f3a59,
-    /// `Op0f3a5A`.
-    Op0f3a5A,
-    /// `Op0f3a5B`.
-    Op0f3a5B,
-    /// `Op0f3a5C`.
-    Op0f3a5C,
-    /// `Op0f3a5D`.
-    Op0f3a5D,
-    /// `Op0f3a5E`.
-    Op0f3a5E,
-    /// `Op0f3a5F`.
-    Op0f3a5F,
-    /// `Op0f3a64`.
-    Op0f3a64,
-    /// `Op0f3a65`.
-    Op0f3a65,
-    /// `Op0f3a66`.
-    Op0f3a66,
-    /// `Op0f3a67`.
-    Op0f3a67,
-    /// `Op0f3a68`.
-    Op0f3a68,
-    /// `Op0f3a69`.
-    Op0f3a69,
-    /// `Op0f3a6A`.
-    Op0f3a6A,
-    /// `Op0f3a6B`.
-    Op0f3a6B,
-    /// `Op0f3a6C`.
-    Op0f3a6C,
-    /// `Op0f3a6D`.
-    Op0f3a6D,
-    /// `Op0f3a6E`.
-    Op0f3a6E,
-    /// `Op0f3a6F`.
-    Op0f3a6F,
-    /// `Op0f3a70`.
-    Op0f3a70,
-    /// `Op0f3a71`.
-    Op0f3a71,
-    /// `Op0f3a72`.
-    Op0f3a72,
-    /// `Op0f3a73`.
-    Op0f3a73,
-    /// `Op0f3a74`.
-    Op0f3a74,
-    /// `Op0f3a75`.
-    Op0f3a75,
-    /// `Op0f3a76`.
-    Op0f3a76,
-    /// `Op0f3a77`.
-    Op0f3a77,
-    /// `Op0f3a78`.
-    Op0f3a78,
-    /// `Op0f3a79`.
-    Op0f3a79,
-    /// `Op0f3a7A`.
-    Op0f3a7A,
-    /// `Op0f3a7B`.
-    Op0f3a7B,
-    /// `Op0f3a7C`.
-    Op0f3a7C,
-    /// `Op0f3a7D`.
-    Op0f3a7D,
-    /// `Op0f3a7E`.
-    Op0f3a7E,
-    /// `Op0f3a7F`.
-    Op0f3a7F,
-    /// `Op0f3a80`.
-    Op0f3a80,
-    /// `Op0f3a81`.
-    Op0f3a81,
-    /// `Op0f3a82`.
-    Op0f3a82,
-    /// `Op0f3a83`.
-    Op0f3a83,
-    /// `Op0f3a84`.
-    Op0f3a84,
-    /// `Op0f3a85`.
-    Op0f3a85,
-    /// `Op0f3a86`.
-    Op0f3a86,
-    /// `Op0f3a87`.
-    Op0f3a87,
-    /// `Op0f3a88`.
-    Op0f3a88,
-    /// `Op0f3a89`.
-    Op0f3a89,
-    /// `Op0f3a8A`.
-    Op0f3a8A,
-    /// `Op0f3a8B`.
-    Op0f3a8B,
-    /// `Op0f3a8C`.
-    Op0f3a8C,
-    /// `Op0f3a8D`.
-    Op0f3a8D,
-    /// `Op0f3a8E`.
-    Op0f3a8E,
-    /// `Op0f3a8F`.
-    Op0f3a8F,
-    /// `Op0f3a90`.
-    Op0f3a90,
-    /// `Op0f3a91`.
-    Op0f3a91,
-    /// `Op0f3a92`.
-    Op0f3a92,
-    /// `Op0f3a93`.
-    Op0f3a93,
-    /// `Op0f3a94`.
-    Op0f3a94,
-    /// `Op0f3a95`.
-    Op0f3a95,
-    /// `Op0f3a96`.
-    Op0f3a96,
-    /// `Op0f3a97`.
-    Op0f3a97,
-    /// `Op0f3a98`.
-    Op0f3a98,
-    /// `Op0f3a99`.
-    Op0f3a99,
-    /// `Op0f3a9A`.
-    Op0f3a9A,
-    /// `Op0f3a9B`.
-    Op0f3a9B,
-    /// `Op0f3a9C`.
-    Op0f3a9C,
-    /// `Op0f3a9D`.
-    Op0f3a9D,
-    /// `Op0f3a9E`.
-    Op0f3a9E,
-    /// `Op0f3a9F`.
-    Op0f3a9F,
-    /// `Op0f3aA0`.
-    Op0f3aA0,
-    /// `Op0f3aA1`.
-    Op0f3aA1,
-    /// `Op0f3aA2`.
-    Op0f3aA2,
-    /// `Op0f3aA3`.
-    Op0f3aA3,
-    /// `Op0f3aA4`.
-    Op0f3aA4,
-    /// `Op0f3aA5`.
-    Op0f3aA5,
-    /// `Op0f3aA6`.
-    Op0f3aA6,
-    /// `Op0f3aA7`.
-    Op0f3aA7,
-    /// `Op0f3aA8`.
-    Op0f3aA8,
-    /// `Op0f3aA9`.
-    Op0f3aA9,
-    /// `Op0f3aAA`.
-    Op0f3aAA,
-    /// `Op0f3aAB`.
-    Op0f3aAB,
-    /// `Op0f3aAC`.
-    Op0f3aAC,
-    /// `Op0f3aAD`.
-    Op0f3aAD,
-    /// `Op0f3aAE`.
-    Op0f3aAE,
-    /// `Op0f3aAF`.
-    Op0f3aAF,
-    /// `Op0f3aB0`.
-    Op0f3aB0,
-    /// `Op0f3aB1`.
-    Op0f3aB1,
-    /// `Op0f3aB2`.
-    Op0f3aB2,
-    /// `Op0f3aB3`.
-    Op0f3aB3,
-    /// `Op0f3aB4`.
-    Op0f3aB4,
-    /// `Op0f3aB5`.
-    Op0f3aB5,
-    /// `Op0f3aB6`.
-    Op0f3aB6,
-    /// `Op0f3aB7`.
-    Op0f3aB7,
-    /// `Op0f3aB8`.
-    Op0f3aB8,
-    /// `Op0f3aB9`.
-    Op0f3aB9,
-    /// `Op0f3aBA`.
-    Op0f3aBA,
-    /// `Op0f3aBB`.
-    Op0f3aBB,
-    /// `Op0f3aBC`.
-    Op0f3aBC,
-    /// `Op0f3aBD`.
-    Op0f3aBD,
-    /// `Op0f3aBE`.
-    Op0f3aBE,
-    /// `Op0f3aBF`.
-    Op0f3aBF,
-    /// `Op0f3aC0`.
-    Op0f3aC0,
-    /// `Op0f3aC1`.
-    Op0f3aC1,
-    /// `Op0f3aC2`.
-    Op0f3aC2,
-    /// `Op0f3aC3`.
-    Op0f3aC3,
-    /// `Op0f3aC4`.
-    Op0f3aC4,
-    /// `Op0f3aC5`.
-    Op0f3aC5,
-    /// `Op0f3aC6`.
-    Op0f3aC6,
-    /// `Op0f3aC7`.
-    Op0f3aC7,
-    /// `Op0f3aC8`.
-    Op0f3aC8,
-    /// `Op0f3aC9`.
-    Op0f3aC9,
-    /// `Op0f3aCA`.
-    Op0f3aCA,
-    /// `Op0f3aCB`.
-    Op0f3aCB,
-    /// `Op0f3aCC`.
-    Op0f3aCC,
-    /// `Op0f3aCD`.
-    Op0f3aCD,
-    /// `Op0f3aCE`.
-    Op0f3aCE,
-    /// `Op0f3aD0`.
-    Op0f3aD0,
-    /// `Op0f3aD1`.
-    Op0f3aD1,
-    /// `Op0f3aD2`.
-    Op0f3aD2,
-    /// `Op0f3aD3`.
-    Op0f3aD3,
-    /// `Op0f3aD4`.
-    Op0f3aD4,
-    /// `Op0f3aD5`.
-    Op0f3aD5,
-    /// `Op0f3aD6`.
-    Op0f3aD6,
-    /// `Op0f3aD7`.
-    Op0f3aD7,
-    /// `Op0f3aD8`.
-    Op0f3aD8,
-    /// `Op0f3aD9`.
-    Op0f3aD9,
-    /// `Op0f3aDA`.
-    Op0f3aDA,
-    /// `Op0f3aDB`.
-    Op0f3aDB,
-    /// `Op0f3aDC`.
-    Op0f3aDC,
-    /// `Op0f3aDD`.
-    Op0f3aDD,
-    /// `Op0f3aDE`.
-    Op0f3aDE,
-    /// `Op0f3aE0`.
-    Op0f3aE0,
-    /// `Op0f3aE1`.
-    Op0f3aE1,
-    /// `Op0f3aE2`.
-    Op0f3aE2,
-    /// `Op0f3aE3`.
-    Op0f3aE3,
-    /// `Op0f3aE4`.
-    Op0f3aE4,
-    /// `Op0f3aE5`.
-    Op0f3aE5,
-    /// `Op0f3aE6`.
-    Op0f3aE6,
-    /// `Op0f3aE7`.
-    Op0f3aE7,
-    /// `Op0f3aE8`.
-    Op0f3aE8,
-    /// `Op0f3aE9`.
-    Op0f3aE9,
-    /// `Op0f3aEA`.
-    Op0f3aEA,
-    /// `Op0f3aEB`.
-    Op0f3aEB,
-    /// `Op0f3aEC`.
-    Op0f3aEC,
-    /// `Op0f3aED`.
-    Op0f3aED,
-    /// `Op0f3aEE`.
-    Op0f3aEE,
-    /// `Op0f3aEF`.
-    Op0f3aEF,
-    /// `Op0f3aF0`.
-    Op0f3aF0,
-    /// `Op0f3aF1`.
-    Op0f3aF1,
-    /// `Op0f3aF2`.
-    Op0f3aF2,
-    /// `Op0f3aF3`.
-    Op0f3aF3,
-    /// `Op0f3aF4`.
-    Op0f3aF4,
-    /// `Op0f3aF5`.
-    Op0f3aF5,
-    /// `Op0f3aF6`.
-    Op0f3aF6,
-    /// `Op0f3aF7`.
-    Op0f3aF7,
-    /// `Op0f3aF8`.
-    Op0f3aF8,
-    /// `Op0f3aF9`.
-    Op0f3aF9,
-    /// `Op0f3aFA`.
-    Op0f3aFA,
-    /// `Op0f3aFB`.
-    Op0f3aFB,
-    /// `Op0f3aFC`.
-    Op0f3aFC,
-    /// `Op0f3aFD`.
-    Op0f3aFD,
-    /// `Op0f3aFE`.
-    Op0f3aFE,
-    /// `Op0f3aFF`.
-    Op0f3aFF,
-}
-
 /// The template of `code` in map `map` (0 one-byte, 1 0F, 2 0F 38, 3 0F 3A).
 pub(super) fn template(map: u8, code: u8) -> Option<super::GenFn> {
     Some(match (map, code) {
-        (0, 0x00) => base::Op00,
-        (0, 0x01) => base::Op01,
-        (0, 0x02) => base::Op02,
-        (0, 0x03) => base::Op03,
-        (0, 0x04) => base::Op04,
-        (0, 0x05) => base::Op05,
-        (0, 0x06) => base::Op06,
-        (0, 0x07) => base::Op07,
-        (0, 0x08) => base::Op08,
-        (0, 0x09) => base::Op09,
-        (0, 0x0a) => base::Op0A,
-        (0, 0x0b) => base::Op0B,
-        (0, 0x0c) => base::Op0C,
-        (0, 0x0d) => base::Op0D,
-        (0, 0x0e) => base::Op0E,
-        (0, 0x10) => base::Op10,
-        (0, 0x11) => base::Op11,
-        (0, 0x12) => base::Op12,
-        (0, 0x13) => base::Op13,
-        (0, 0x14) => base::Op14,
-        (0, 0x15) => base::Op15,
-        (0, 0x16) => base::Op16,
-        (0, 0x17) => base::Op17,
-        (0, 0x18) => base::Op18,
-        (0, 0x19) => base::Op19,
-        (0, 0x1a) => base::Op1A,
-        (0, 0x1b) => base::Op1B,
-        (0, 0x1c) => base::Op1C,
-        (0, 0x1d) => base::Op1D,
-        (0, 0x1e) => base::Op1E,
-        (0, 0x1f) => base::Op1F,
-        (0, 0x20) => base::Op20,
-        (0, 0x21) => base::Op21,
-        (0, 0x22) => base::Op22,
-        (0, 0x23) => base::Op23,
-        (0, 0x24) => base::Op24,
-        (0, 0x25) => base::Op25,
-        (0, 0x27) => base::Op27,
-        (0, 0x28) => base::Op28,
-        (0, 0x29) => base::Op29,
-        (0, 0x2a) => base::Op2A,
-        (0, 0x2b) => base::Op2B,
-        (0, 0x2c) => base::Op2C,
-        (0, 0x2d) => base::Op2D,
-        (0, 0x2f) => base::Op2F,
-        (0, 0x30) => base::Op30,
-        (0, 0x31) => base::Op31,
-        (0, 0x32) => base::Op32,
-        (0, 0x33) => base::Op33,
-        (0, 0x34) => base::Op34,
-        (0, 0x35) => base::Op35,
-        (0, 0x37) => base::Op37,
-        (0, 0x38) => base::Op38,
-        (0, 0x39) => base::Op39,
-        (0, 0x3a) => base::Op3A,
-        (0, 0x3b) => base::Op3B,
-        (0, 0x3c) => base::Op3C,
-        (0, 0x3d) => base::Op3D,
-        (0, 0x3f) => base::Op3F,
-        (0, 0x50) => base::Op50,
-        (0, 0x51) => base::Op51,
-        (0, 0x52) => base::Op52,
-        (0, 0x53) => base::Op53,
-        (0, 0x54) => base::Op54,
-        (0, 0x55) => base::Op55,
-        (0, 0x56) => base::Op56,
-        (0, 0x57) => base::Op57,
-        (0, 0x58) => base::Op58,
-        (0, 0x59) => base::Op59,
-        (0, 0x5a) => base::Op5A,
-        (0, 0x5b) => base::Op5B,
-        (0, 0x5c) => base::Op5C,
-        (0, 0x5d) => base::Op5D,
-        (0, 0x5e) => base::Op5E,
-        (0, 0x5f) => base::Op5F,
-        (0, 0x60) => base::Op60,
-        (0, 0x61) => base::Op61,
-        (0, 0x62) => base::Op62,
-        (0, 0x63) => base::Op63,
-        (0, 0x68) => base::Op68,
-        (0, 0x69) => base::Op69,
-        (0, 0x6a) => base::Op6A,
-        (0, 0x6b) => base::Op6B,
-        (0, 0x70) => base::Op70,
-        (0, 0x71) => base::Op71,
-        (0, 0x72) => base::Op72,
-        (0, 0x73) => base::Op73,
-        (0, 0x74) => base::Op74,
-        (0, 0x75) => base::Op75,
-        (0, 0x76) => base::Op76,
-        (0, 0x77) => base::Op77,
-        (0, 0x78) => base::Op78,
-        (0, 0x79) => base::Op79,
-        (0, 0x7a) => base::Op7A,
-        (0, 0x7b) => base::Op7B,
-        (0, 0x7c) => base::Op7C,
-        (0, 0x7d) => base::Op7D,
-        (0, 0x7e) => base::Op7E,
-        (0, 0x7f) => base::Op7F,
-        (0, 0x80) => base::Op80,
-        (0, 0x81) => base::Op81,
-        (0, 0x82) => base::Op82,
-        (0, 0x83) => base::Op83,
-        (0, 0x84) => base::Op84,
-        (0, 0x85) => base::Op85,
-        (0, 0x86) => base::Op86,
-        (0, 0x87) => base::Op87,
-        (0, 0x88) => base::Op88,
-        (0, 0x89) => base::Op89,
-        (0, 0x8a) => base::Op8A,
-        (0, 0x8b) => base::Op8B,
-        (0, 0x8c) => base::Op8C,
-        (0, 0x8d) => base::Op8D,
-        (0, 0x8e) => base::Op8E,
-        (0, 0x8f) => base::Op8F,
-        (0, 0x90) => base::Op90,
-        (0, 0x91) => base::Op91,
-        (0, 0x92) => base::Op92,
-        (0, 0x93) => base::Op93,
-        (0, 0x94) => base::Op94,
-        (0, 0x95) => base::Op95,
-        (0, 0x96) => base::Op96,
-        (0, 0x97) => base::Op97,
-        (0, 0x98) => base::Op98,
-        (0, 0x99) => base::Op99,
-        (0, 0x9a) => base::Op9A,
-        (0, 0x9b) => base::Op9B,
-        (0, 0x9c) => base::Op9C,
-        (0, 0x9d) => base::Op9D,
-        (0, 0x9e) => base::Op9E,
-        (0, 0x9f) => base::Op9F,
-        (0, 0xa0) => base::OpA0,
-        (0, 0xa1) => base::OpA1,
-        (0, 0xa2) => base::OpA2,
-        (0, 0xa3) => base::OpA3,
-        (0, 0xa8) => base::OpA8,
-        (0, 0xa9) => base::OpA9,
-        (0, 0xb0) => base::OpB0,
-        (0, 0xb1) => base::OpB1,
-        (0, 0xb2) => base::OpB2,
-        (0, 0xb3) => base::OpB3,
-        (0, 0xb4) => base::OpB4,
-        (0, 0xb5) => base::OpB5,
-        (0, 0xb6) => base::OpB6,
-        (0, 0xb7) => base::OpB7,
-        (0, 0xb8) => base::OpB8,
-        (0, 0xb9) => base::OpB9,
-        (0, 0xba) => base::OpBA,
-        (0, 0xbb) => base::OpBB,
-        (0, 0xbc) => base::OpBC,
-        (0, 0xbd) => base::OpBD,
-        (0, 0xbe) => base::OpBE,
-        (0, 0xbf) => base::OpBF,
-        (0, 0xc0) => base::OpC0,
-        (0, 0xc1) => base::OpC1,
-        (0, 0xc3) => base::OpC3,
-        (0, 0xc6) => base::OpC6,
-        (0, 0xc7) => base::OpC7,
-        (0, 0xc9) => base::OpC9,
-        (0, 0xcc) => base::OpCC,
-        (0, 0xcd) => base::OpCD,
-        (0, 0xce) => base::OpCE,
-        (0, 0xd0) => base::OpD0,
-        (0, 0xd1) => base::OpD1,
-        (0, 0xd2) => base::OpD2,
-        (0, 0xd3) => base::OpD3,
-        (0, 0xd4) => base::OpD4,
-        (0, 0xd5) => base::OpD5,
-        (0, 0xd6) => base::OpD6,
-        (0, 0xd8) => base::OpD8,
-        (0, 0xd9) => base::OpD9,
-        (0, 0xda) => base::OpDA,
-        (0, 0xdb) => base::OpDB,
-        (0, 0xdc) => base::OpDC,
-        (0, 0xdd) => base::OpDD,
-        (0, 0xde) => base::OpDE,
-        (0, 0xdf) => base::OpDF,
-        (0, 0xe0) => base::OpE0,
-        (0, 0xe1) => base::OpE1,
-        (0, 0xe2) => base::OpE2,
-        (0, 0xe3) => base::OpE3,
-        (0, 0xe8) => base::OpE8,
-        (0, 0xe9) => base::OpE9,
-        (0, 0xea) => base::OpEA,
-        (0, 0xeb) => base::OpEB,
-        (0, 0xf1) => base::OpF1,
-        (0, 0xf4) => base::OpF4,
-        (0, 0xf5) => base::OpF5,
-        (0, 0xf6) => base::OpF6,
-        (0, 0xf7) => base::OpF7,
-        (0, 0xf8) => base::OpF8,
-        (0, 0xf9) => base::OpF9,
-        (0, 0xfa) => base::OpFA,
-        (0, 0xfb) => base::OpFB,
-        (0, 0xfc) => base::OpFC,
-        (0, 0xfd) => base::OpFD,
-        (0, 0xfe) => base::OpFE,
-        (0, 0xff) => base::OpFF,
-        (1, 0x04) => m0f::Op0f04,
-        (1, 0x06) => m0f::Op0f06,
-        (1, 0x08) => m0f::Op0f08,
-        (1, 0x09) => m0f::Op0f09,
-        (1, 0x0a) => m0f::Op0f0A,
-        (1, 0x0b) => m0f::Op0f0B,
-        (1, 0x0c) => m0f::Op0f0C,
-        (1, 0x0d) => m0f::Op0f0D,
-        (1, 0x0e) => m0f::Op0f0E,
-        (1, 0x0f) => m0f::Op0f0F,
-        (1, 0x10) => m0f::Op0f10,
-        (1, 0x11) => m0f::Op0f11,
-        (1, 0x12) => m0f::Op0f12,
-        (1, 0x13) => m0f::Op0f13,
-        (1, 0x14) => m0f::Op0f14,
-        (1, 0x15) => m0f::Op0f15,
-        (1, 0x16) => m0f::Op0f16,
-        (1, 0x17) => m0f::Op0f17,
-        (1, 0x18) => m0f::Op0f18,
-        (1, 0x19) => m0f::Op0f19,
-        (1, 0x1a) => m0f::Op0f1A,
-        (1, 0x1b) => m0f::Op0f1B,
-        (1, 0x1c) => m0f::Op0f1C,
-        (1, 0x1d) => m0f::Op0f1D,
-        (1, 0x1e) => m0f::Op0f1E,
-        (1, 0x1f) => m0f::Op0f1F,
-        (1, 0x21) => m0f::Op0f21,
-        (1, 0x23) => m0f::Op0f23,
-        (1, 0x24) => m0f::Op0f24,
-        (1, 0x25) => m0f::Op0f25,
-        (1, 0x26) => m0f::Op0f26,
-        (1, 0x27) => m0f::Op0f27,
-        (1, 0x28) => m0f::Op0f28,
-        (1, 0x29) => m0f::Op0f29,
-        (1, 0x2a) => m0f::Op0f2A,
-        (1, 0x2b) => m0f::Op0f2B,
-        (1, 0x2c) => m0f::Op0f2C,
-        (1, 0x2d) => m0f::Op0f2D,
-        (1, 0x2e) => m0f::Op0f2E,
-        (1, 0x2f) => m0f::Op0f2F,
-        (1, 0x33) => m0f::Op0f33,
-        (1, 0x36) => m0f::Op0f36,
-        (1, 0x37) => m0f::Op0f37,
-        (1, 0x39) => m0f::Op0f39,
-        (1, 0x3b) => m0f::Op0f3B,
-        (1, 0x3c) => m0f::Op0f3C,
-        (1, 0x3d) => m0f::Op0f3D,
-        (1, 0x3e) => m0f::Op0f3E,
-        (1, 0x3f) => m0f::Op0f3F,
-        (1, 0x40) => m0f::Op0f40,
-        (1, 0x41) => m0f::Op0f41,
-        (1, 0x42) => m0f::Op0f42,
-        (1, 0x43) => m0f::Op0f43,
-        (1, 0x44) => m0f::Op0f44,
-        (1, 0x45) => m0f::Op0f45,
-        (1, 0x46) => m0f::Op0f46,
-        (1, 0x47) => m0f::Op0f47,
-        (1, 0x48) => m0f::Op0f48,
-        (1, 0x49) => m0f::Op0f49,
-        (1, 0x4a) => m0f::Op0f4A,
-        (1, 0x4b) => m0f::Op0f4B,
-        (1, 0x4c) => m0f::Op0f4C,
-        (1, 0x4d) => m0f::Op0f4D,
-        (1, 0x4e) => m0f::Op0f4E,
-        (1, 0x4f) => m0f::Op0f4F,
-        (1, 0x50) => m0f::Op0f50,
-        (1, 0x51) => m0f::Op0f51,
-        (1, 0x54) => m0f::Op0f54,
-        (1, 0x55) => m0f::Op0f55,
-        (1, 0x56) => m0f::Op0f56,
-        (1, 0x57) => m0f::Op0f57,
-        (1, 0x58) => m0f::Op0f58,
-        (1, 0x59) => m0f::Op0f59,
-        (1, 0x5a) => m0f::Op0f5A,
-        (1, 0x5b) => m0f::Op0f5B,
-        (1, 0x5c) => m0f::Op0f5C,
-        (1, 0x5d) => m0f::Op0f5D,
-        (1, 0x5e) => m0f::Op0f5E,
-        (1, 0x5f) => m0f::Op0f5F,
-        (1, 0x60) => m0f::Op0f60,
-        (1, 0x61) => m0f::Op0f61,
-        (1, 0x62) => m0f::Op0f62,
-        (1, 0x63) => m0f::Op0f63,
-        (1, 0x64) => m0f::Op0f64,
-        (1, 0x65) => m0f::Op0f65,
-        (1, 0x66) => m0f::Op0f66,
-        (1, 0x67) => m0f::Op0f67,
-        (1, 0x68) => m0f::Op0f68,
-        (1, 0x69) => m0f::Op0f69,
-        (1, 0x6a) => m0f::Op0f6A,
-        (1, 0x6b) => m0f::Op0f6B,
-        (1, 0x6c) => m0f::Op0f6C,
-        (1, 0x6d) => m0f::Op0f6D,
-        (1, 0x6e) => m0f::Op0f6E,
-        (1, 0x6f) => m0f::Op0f6F,
-        (1, 0x70) => m0f::Op0f70,
-        (1, 0x71) => m0f::Op0f71,
-        (1, 0x72) => m0f::Op0f72,
-        (1, 0x73) => m0f::Op0f73,
-        (1, 0x74) => m0f::Op0f74,
-        (1, 0x75) => m0f::Op0f75,
-        (1, 0x76) => m0f::Op0f76,
-        (1, 0x77) => m0f::Op0f77,
-        (1, 0x78) => m0f::Op0f78,
-        (1, 0x79) => m0f::Op0f79,
-        (1, 0x7a) => m0f::Op0f7A,
-        (1, 0x7b) => m0f::Op0f7B,
-        (1, 0x7c) => m0f::Op0f7C,
-        (1, 0x7d) => m0f::Op0f7D,
-        (1, 0x7e) => m0f::Op0f7E,
-        (1, 0x7f) => m0f::Op0f7F,
-        (1, 0x80) => m0f::Op0f80,
-        (1, 0x81) => m0f::Op0f81,
-        (1, 0x82) => m0f::Op0f82,
-        (1, 0x83) => m0f::Op0f83,
-        (1, 0x84) => m0f::Op0f84,
-        (1, 0x85) => m0f::Op0f85,
-        (1, 0x86) => m0f::Op0f86,
-        (1, 0x87) => m0f::Op0f87,
-        (1, 0x88) => m0f::Op0f88,
-        (1, 0x89) => m0f::Op0f89,
-        (1, 0x8a) => m0f::Op0f8A,
-        (1, 0x8b) => m0f::Op0f8B,
-        (1, 0x8c) => m0f::Op0f8C,
-        (1, 0x8d) => m0f::Op0f8D,
-        (1, 0x8e) => m0f::Op0f8E,
-        (1, 0x8f) => m0f::Op0f8F,
-        (1, 0x90) => m0f::Op0f90,
-        (1, 0x91) => m0f::Op0f91,
-        (1, 0x92) => m0f::Op0f92,
-        (1, 0x93) => m0f::Op0f93,
-        (1, 0x94) => m0f::Op0f94,
-        (1, 0x95) => m0f::Op0f95,
-        (1, 0x96) => m0f::Op0f96,
-        (1, 0x97) => m0f::Op0f97,
-        (1, 0x98) => m0f::Op0f98,
-        (1, 0x99) => m0f::Op0f99,
-        (1, 0x9a) => m0f::Op0f9A,
-        (1, 0x9b) => m0f::Op0f9B,
-        (1, 0x9c) => m0f::Op0f9C,
-        (1, 0x9d) => m0f::Op0f9D,
-        (1, 0x9e) => m0f::Op0f9E,
-        (1, 0x9f) => m0f::Op0f9F,
-        (1, 0xa0) => m0f::Op0fA0,
-        (1, 0xa1) => m0f::Op0fA1,
-        (1, 0xa3) => m0f::Op0fA3,
-        (1, 0xa4) => m0f::Op0fA4,
-        (1, 0xa5) => m0f::Op0fA5,
-        (1, 0xa6) => m0f::Op0fA6,
-        (1, 0xa7) => m0f::Op0fA7,
-        (1, 0xa8) => m0f::Op0fA8,
-        (1, 0xa9) => m0f::Op0fA9,
-        (1, 0xaa) => m0f::Op0fAA,
-        (1, 0xab) => m0f::Op0fAB,
-        (1, 0xac) => m0f::Op0fAC,
-        (1, 0xad) => m0f::Op0fAD,
-        (1, 0xae) => m0f::Op0fAE,
-        (1, 0xaf) => m0f::Op0fAF,
-        (1, 0xb0) => m0f::Op0fB0,
-        (1, 0xb1) => m0f::Op0fB1,
-        (1, 0xb3) => m0f::Op0fB3,
-        (1, 0xb6) => m0f::Op0fB6,
-        (1, 0xb7) => m0f::Op0fB7,
-        (1, 0xb8) => m0f::Op0fB8,
-        (1, 0xb9) => m0f::Op0fB9,
-        (1, 0xba) => m0f::Op0fBA,
-        (1, 0xbb) => m0f::Op0fBB,
-        (1, 0xbc) => m0f::Op0fBC,
-        (1, 0xbd) => m0f::Op0fBD,
-        (1, 0xbe) => m0f::Op0fBE,
-        (1, 0xbf) => m0f::Op0fBF,
-        (1, 0xc0) => m0f::Op0fC0,
-        (1, 0xc1) => m0f::Op0fC1,
-        (1, 0xc2) => m0f::Op0fC2,
-        (1, 0xc3) => m0f::Op0fC3,
-        (1, 0xc4) => m0f::Op0fC4,
-        (1, 0xc5) => m0f::Op0fC5,
-        (1, 0xc6) => m0f::Op0fC6,
-        (1, 0xc7) => m0f::Op0fC7,
-        (1, 0xc8) => m0f::Op0fC8,
-        (1, 0xc9) => m0f::Op0fC9,
-        (1, 0xca) => m0f::Op0fCA,
-        (1, 0xcb) => m0f::Op0fCB,
-        (1, 0xcc) => m0f::Op0fCC,
-        (1, 0xcd) => m0f::Op0fCD,
-        (1, 0xce) => m0f::Op0fCE,
-        (1, 0xcf) => m0f::Op0fCF,
-        (1, 0xd0) => m0f::Op0fD0,
-        (1, 0xd1) => m0f::Op0fD1,
-        (1, 0xd2) => m0f::Op0fD2,
-        (1, 0xd3) => m0f::Op0fD3,
-        (1, 0xd4) => m0f::Op0fD4,
-        (1, 0xd5) => m0f::Op0fD5,
-        (1, 0xd6) => m0f::Op0fD6,
-        (1, 0xd7) => m0f::Op0fD7,
-        (1, 0xd8) => m0f::Op0fD8,
-        (1, 0xd9) => m0f::Op0fD9,
-        (1, 0xda) => m0f::Op0fDA,
-        (1, 0xdb) => m0f::Op0fDB,
-        (1, 0xdc) => m0f::Op0fDC,
-        (1, 0xdd) => m0f::Op0fDD,
-        (1, 0xde) => m0f::Op0fDE,
-        (1, 0xdf) => m0f::Op0fDF,
-        (1, 0xe0) => m0f::Op0fE0,
-        (1, 0xe1) => m0f::Op0fE1,
-        (1, 0xe2) => m0f::Op0fE2,
-        (1, 0xe3) => m0f::Op0fE3,
-        (1, 0xe4) => m0f::Op0fE4,
-        (1, 0xe5) => m0f::Op0fE5,
-        (1, 0xe6) => m0f::Op0fE6,
-        (1, 0xe7) => m0f::Op0fE7,
-        (1, 0xe8) => m0f::Op0fE8,
-        (1, 0xe9) => m0f::Op0fE9,
-        (1, 0xea) => m0f::Op0fEA,
-        (1, 0xeb) => m0f::Op0fEB,
-        (1, 0xec) => m0f::Op0fEC,
-        (1, 0xed) => m0f::Op0fED,
-        (1, 0xee) => m0f::Op0fEE,
-        (1, 0xef) => m0f::Op0fEF,
-        (1, 0xf0) => m0f::Op0fF0,
-        (1, 0xf1) => m0f::Op0fF1,
-        (1, 0xf2) => m0f::Op0fF2,
-        (1, 0xf3) => m0f::Op0fF3,
-        (1, 0xf4) => m0f::Op0fF4,
-        (1, 0xf5) => m0f::Op0fF5,
-        (1, 0xf6) => m0f::Op0fF6,
-        (1, 0xf7) => m0f::Op0fF7,
-        (1, 0xf8) => m0f::Op0fF8,
-        (1, 0xf9) => m0f::Op0fF9,
-        (1, 0xfa) => m0f::Op0fFA,
-        (1, 0xfb) => m0f::Op0fFB,
-        (1, 0xfc) => m0f::Op0fFC,
-        (1, 0xfd) => m0f::Op0fFD,
-        (1, 0xfe) => m0f::Op0fFE,
-        (1, 0xff) => m0f::Op0fFF,
-        (2, 0x00) => m0f38::Op0f3800,
-        (2, 0x01) => m0f38::Op0f3801,
-        (2, 0x02) => m0f38::Op0f3802,
-        (2, 0x03) => m0f38::Op0f3803,
-        (2, 0x04) => m0f38::Op0f3804,
-        (2, 0x05) => m0f38::Op0f3805,
-        (2, 0x06) => m0f38::Op0f3806,
-        (2, 0x07) => m0f38::Op0f3807,
-        (2, 0x08) => m0f38::Op0f3808,
-        (2, 0x09) => m0f38::Op0f3809,
-        (2, 0x0a) => m0f38::Op0f380A,
-        (2, 0x0b) => m0f38::Op0f380B,
-        (2, 0x0c) => m0f38::Op0f380C,
-        (2, 0x0d) => m0f38::Op0f380D,
-        (2, 0x0e) => m0f38::Op0f380E,
-        (2, 0x0f) => m0f38::Op0f380F,
-        (2, 0x10) => m0f38::Op0f3810,
-        (2, 0x11) => m0f38::Op0f3811,
-        (2, 0x12) => m0f38::Op0f3812,
-        (2, 0x13) => m0f38::Op0f3813,
-        (2, 0x14) => m0f38::Op0f3814,
-        (2, 0x15) => m0f38::Op0f3815,
-        (2, 0x16) => m0f38::Op0f3816,
-        (2, 0x17) => m0f38::Op0f3817,
-        (2, 0x18) => m0f38::Op0f3818,
-        (2, 0x19) => m0f38::Op0f3819,
-        (2, 0x1a) => m0f38::Op0f381A,
-        (2, 0x1b) => m0f38::Op0f381B,
-        (2, 0x1c) => m0f38::Op0f381C,
-        (2, 0x1d) => m0f38::Op0f381D,
-        (2, 0x1e) => m0f38::Op0f381E,
-        (2, 0x1f) => m0f38::Op0f381F,
-        (2, 0x20) => m0f38::Op0f3820,
-        (2, 0x21) => m0f38::Op0f3821,
-        (2, 0x22) => m0f38::Op0f3822,
-        (2, 0x23) => m0f38::Op0f3823,
-        (2, 0x24) => m0f38::Op0f3824,
-        (2, 0x25) => m0f38::Op0f3825,
-        (2, 0x26) => m0f38::Op0f3826,
-        (2, 0x27) => m0f38::Op0f3827,
-        (2, 0x28) => m0f38::Op0f3828,
-        (2, 0x29) => m0f38::Op0f3829,
-        (2, 0x2a) => m0f38::Op0f382A,
-        (2, 0x2b) => m0f38::Op0f382B,
-        (2, 0x2c) => m0f38::Op0f382C,
-        (2, 0x2d) => m0f38::Op0f382D,
-        (2, 0x2e) => m0f38::Op0f382E,
-        (2, 0x2f) => m0f38::Op0f382F,
-        (2, 0x30) => m0f38::Op0f3830,
-        (2, 0x31) => m0f38::Op0f3831,
-        (2, 0x32) => m0f38::Op0f3832,
-        (2, 0x33) => m0f38::Op0f3833,
-        (2, 0x34) => m0f38::Op0f3834,
-        (2, 0x35) => m0f38::Op0f3835,
-        (2, 0x36) => m0f38::Op0f3836,
-        (2, 0x37) => m0f38::Op0f3837,
-        (2, 0x38) => m0f38::Op0f3838,
-        (2, 0x39) => m0f38::Op0f3839,
-        (2, 0x3a) => m0f38::Op0f383A,
-        (2, 0x3b) => m0f38::Op0f383B,
-        (2, 0x3c) => m0f38::Op0f383C,
-        (2, 0x3d) => m0f38::Op0f383D,
-        (2, 0x3e) => m0f38::Op0f383E,
-        (2, 0x3f) => m0f38::Op0f383F,
-        (2, 0x40) => m0f38::Op0f3840,
-        (2, 0x41) => m0f38::Op0f3841,
-        (2, 0x42) => m0f38::Op0f3842,
-        (2, 0x43) => m0f38::Op0f3843,
-        (2, 0x44) => m0f38::Op0f3844,
-        (2, 0x45) => m0f38::Op0f3845,
-        (2, 0x46) => m0f38::Op0f3846,
-        (2, 0x47) => m0f38::Op0f3847,
-        (2, 0x48) => m0f38::Op0f3848,
-        (2, 0x49) => m0f38::Op0f3849,
-        (2, 0x4a) => m0f38::Op0f384A,
-        (2, 0x4b) => m0f38::Op0f384B,
-        (2, 0x4c) => m0f38::Op0f384C,
-        (2, 0x4d) => m0f38::Op0f384D,
-        (2, 0x4e) => m0f38::Op0f384E,
-        (2, 0x4f) => m0f38::Op0f384F,
-        (2, 0x50) => m0f38::Op0f3850,
-        (2, 0x51) => m0f38::Op0f3851,
-        (2, 0x52) => m0f38::Op0f3852,
-        (2, 0x53) => m0f38::Op0f3853,
-        (2, 0x54) => m0f38::Op0f3854,
-        (2, 0x55) => m0f38::Op0f3855,
-        (2, 0x56) => m0f38::Op0f3856,
-        (2, 0x57) => m0f38::Op0f3857,
-        (2, 0x58) => m0f38::Op0f3858,
-        (2, 0x59) => m0f38::Op0f3859,
-        (2, 0x5a) => m0f38::Op0f385A,
-        (2, 0x5b) => m0f38::Op0f385B,
-        (2, 0x5c) => m0f38::Op0f385C,
-        (2, 0x5d) => m0f38::Op0f385D,
-        (2, 0x5e) => m0f38::Op0f385E,
-        (2, 0x5f) => m0f38::Op0f385F,
-        (2, 0x60) => m0f38::Op0f3860,
-        (2, 0x61) => m0f38::Op0f3861,
-        (2, 0x62) => m0f38::Op0f3862,
-        (2, 0x63) => m0f38::Op0f3863,
-        (2, 0x64) => m0f38::Op0f3864,
-        (2, 0x65) => m0f38::Op0f3865,
-        (2, 0x66) => m0f38::Op0f3866,
-        (2, 0x67) => m0f38::Op0f3867,
-        (2, 0x68) => m0f38::Op0f3868,
-        (2, 0x69) => m0f38::Op0f3869,
-        (2, 0x6a) => m0f38::Op0f386A,
-        (2, 0x6b) => m0f38::Op0f386B,
-        (2, 0x6c) => m0f38::Op0f386C,
-        (2, 0x6d) => m0f38::Op0f386D,
-        (2, 0x6e) => m0f38::Op0f386E,
-        (2, 0x6f) => m0f38::Op0f386F,
-        (2, 0x70) => m0f38::Op0f3870,
-        (2, 0x71) => m0f38::Op0f3871,
-        (2, 0x72) => m0f38::Op0f3872,
-        (2, 0x73) => m0f38::Op0f3873,
-        (2, 0x74) => m0f38::Op0f3874,
-        (2, 0x75) => m0f38::Op0f3875,
-        (2, 0x76) => m0f38::Op0f3876,
-        (2, 0x77) => m0f38::Op0f3877,
-        (2, 0x78) => m0f38::Op0f3878,
-        (2, 0x79) => m0f38::Op0f3879,
-        (2, 0x7a) => m0f38::Op0f387A,
-        (2, 0x7b) => m0f38::Op0f387B,
-        (2, 0x7c) => m0f38::Op0f387C,
-        (2, 0x7d) => m0f38::Op0f387D,
-        (2, 0x7e) => m0f38::Op0f387E,
-        (2, 0x7f) => m0f38::Op0f387F,
-        (2, 0x80) => m0f38::Op0f3880,
-        (2, 0x81) => m0f38::Op0f3881,
-        (2, 0x83) => m0f38::Op0f3883,
-        (2, 0x84) => m0f38::Op0f3884,
-        (2, 0x85) => m0f38::Op0f3885,
-        (2, 0x86) => m0f38::Op0f3886,
-        (2, 0x87) => m0f38::Op0f3887,
-        (2, 0x88) => m0f38::Op0f3888,
-        (2, 0x89) => m0f38::Op0f3889,
-        (2, 0x8a) => m0f38::Op0f388A,
-        (2, 0x8b) => m0f38::Op0f388B,
-        (2, 0x8c) => m0f38::Op0f388C,
-        (2, 0x8d) => m0f38::Op0f388D,
-        (2, 0x8e) => m0f38::Op0f388E,
-        (2, 0x8f) => m0f38::Op0f388F,
-        (2, 0x90) => m0f38::Op0f3890,
-        (2, 0x91) => m0f38::Op0f3891,
-        (2, 0x92) => m0f38::Op0f3892,
-        (2, 0x93) => m0f38::Op0f3893,
-        (2, 0x94) => m0f38::Op0f3894,
-        (2, 0x95) => m0f38::Op0f3895,
-        (2, 0x96) => m0f38::Op0f3896,
-        (2, 0x97) => m0f38::Op0f3897,
-        (2, 0x98) => m0f38::Op0f3898,
-        (2, 0x99) => m0f38::Op0f3899,
-        (2, 0x9a) => m0f38::Op0f389A,
-        (2, 0x9b) => m0f38::Op0f389B,
-        (2, 0x9c) => m0f38::Op0f389C,
-        (2, 0x9d) => m0f38::Op0f389D,
-        (2, 0x9e) => m0f38::Op0f389E,
-        (2, 0x9f) => m0f38::Op0f389F,
-        (2, 0xa0) => m0f38::Op0f38A0,
-        (2, 0xa1) => m0f38::Op0f38A1,
-        (2, 0xa2) => m0f38::Op0f38A2,
-        (2, 0xa3) => m0f38::Op0f38A3,
-        (2, 0xa4) => m0f38::Op0f38A4,
-        (2, 0xa5) => m0f38::Op0f38A5,
-        (2, 0xa6) => m0f38::Op0f38A6,
-        (2, 0xa7) => m0f38::Op0f38A7,
-        (2, 0xa8) => m0f38::Op0f38A8,
-        (2, 0xa9) => m0f38::Op0f38A9,
-        (2, 0xaa) => m0f38::Op0f38AA,
-        (2, 0xab) => m0f38::Op0f38AB,
-        (2, 0xac) => m0f38::Op0f38AC,
-        (2, 0xad) => m0f38::Op0f38AD,
-        (2, 0xae) => m0f38::Op0f38AE,
-        (2, 0xaf) => m0f38::Op0f38AF,
-        (2, 0xb0) => m0f38::Op0f38B0,
-        (2, 0xb1) => m0f38::Op0f38B1,
-        (2, 0xb2) => m0f38::Op0f38B2,
-        (2, 0xb3) => m0f38::Op0f38B3,
-        (2, 0xb4) => m0f38::Op0f38B4,
-        (2, 0xb5) => m0f38::Op0f38B5,
-        (2, 0xb6) => m0f38::Op0f38B6,
-        (2, 0xb7) => m0f38::Op0f38B7,
-        (2, 0xb8) => m0f38::Op0f38B8,
-        (2, 0xb9) => m0f38::Op0f38B9,
-        (2, 0xba) => m0f38::Op0f38BA,
-        (2, 0xbb) => m0f38::Op0f38BB,
-        (2, 0xbc) => m0f38::Op0f38BC,
-        (2, 0xbd) => m0f38::Op0f38BD,
-        (2, 0xbe) => m0f38::Op0f38BE,
-        (2, 0xbf) => m0f38::Op0f38BF,
-        (2, 0xc0) => m0f38::Op0f38C0,
-        (2, 0xc1) => m0f38::Op0f38C1,
-        (2, 0xc2) => m0f38::Op0f38C2,
-        (2, 0xc3) => m0f38::Op0f38C3,
-        (2, 0xc4) => m0f38::Op0f38C4,
-        (2, 0xc5) => m0f38::Op0f38C5,
-        (2, 0xc6) => m0f38::Op0f38C6,
-        (2, 0xc7) => m0f38::Op0f38C7,
-        (2, 0xc8) => m0f38::Op0f38C8,
-        (2, 0xc9) => m0f38::Op0f38C9,
-        (2, 0xca) => m0f38::Op0f38CA,
-        (2, 0xcb) => m0f38::Op0f38CB,
-        (2, 0xcc) => m0f38::Op0f38CC,
-        (2, 0xcd) => m0f38::Op0f38CD,
-        (2, 0xce) => m0f38::Op0f38CE,
-        (2, 0xcf) => m0f38::Op0f38CF,
-        (2, 0xd0) => m0f38::Op0f38D0,
-        (2, 0xd1) => m0f38::Op0f38D1,
-        (2, 0xd2) => m0f38::Op0f38D2,
-        (2, 0xd3) => m0f38::Op0f38D3,
-        (2, 0xd4) => m0f38::Op0f38D4,
-        (2, 0xd5) => m0f38::Op0f38D5,
-        (2, 0xd6) => m0f38::Op0f38D6,
-        (2, 0xd7) => m0f38::Op0f38D7,
-        (2, 0xd8) => m0f38::Op0f38D8,
-        (2, 0xd9) => m0f38::Op0f38D9,
-        (2, 0xda) => m0f38::Op0f38DA,
-        (2, 0xe0) => m0f38::Op0f38E0,
-        (2, 0xe1) => m0f38::Op0f38E1,
-        (2, 0xe2) => m0f38::Op0f38E2,
-        (2, 0xe3) => m0f38::Op0f38E3,
-        (2, 0xe4) => m0f38::Op0f38E4,
-        (2, 0xe5) => m0f38::Op0f38E5,
-        (2, 0xe6) => m0f38::Op0f38E6,
-        (2, 0xe7) => m0f38::Op0f38E7,
-        (2, 0xe8) => m0f38::Op0f38E8,
-        (2, 0xe9) => m0f38::Op0f38E9,
-        (2, 0xea) => m0f38::Op0f38EA,
-        (2, 0xeb) => m0f38::Op0f38EB,
-        (2, 0xec) => m0f38::Op0f38EC,
-        (2, 0xed) => m0f38::Op0f38ED,
-        (2, 0xee) => m0f38::Op0f38EE,
-        (2, 0xef) => m0f38::Op0f38EF,
-        (2, 0xf0) => m0f38::Op0f38F0,
-        (2, 0xf1) => m0f38::Op0f38F1,
-        (2, 0xf2) => m0f38::Op0f38F2,
-        (2, 0xf3) => m0f38::Op0f38F3,
-        (2, 0xf4) => m0f38::Op0f38F4,
-        (2, 0xf5) => m0f38::Op0f38F5,
-        (2, 0xf6) => m0f38::Op0f38F6,
-        (2, 0xf7) => m0f38::Op0f38F7,
-        (2, 0xf8) => m0f38::Op0f38F8,
-        (2, 0xf9) => m0f38::Op0f38F9,
-        (2, 0xfa) => m0f38::Op0f38FA,
-        (2, 0xfb) => m0f38::Op0f38FB,
-        (2, 0xfc) => m0f38::Op0f38FC,
-        (2, 0xfd) => m0f38::Op0f38FD,
-        (2, 0xfe) => m0f38::Op0f38FE,
-        (2, 0xff) => m0f38::Op0f38FF,
-        (3, 0x00) => m0f3a::Op0f3a00,
-        (3, 0x01) => m0f3a::Op0f3a01,
-        (3, 0x02) => m0f3a::Op0f3a02,
-        (3, 0x03) => m0f3a::Op0f3a03,
-        (3, 0x04) => m0f3a::Op0f3a04,
-        (3, 0x05) => m0f3a::Op0f3a05,
-        (3, 0x06) => m0f3a::Op0f3a06,
-        (3, 0x07) => m0f3a::Op0f3a07,
-        (3, 0x08) => m0f3a::Op0f3a08,
-        (3, 0x09) => m0f3a::Op0f3a09,
-        (3, 0x0a) => m0f3a::Op0f3a0A,
-        (3, 0x0b) => m0f3a::Op0f3a0B,
-        (3, 0x0c) => m0f3a::Op0f3a0C,
-        (3, 0x0d) => m0f3a::Op0f3a0D,
-        (3, 0x0e) => m0f3a::Op0f3a0E,
-        (3, 0x0f) => m0f3a::Op0f3a0F,
-        (3, 0x10) => m0f3a::Op0f3a10,
-        (3, 0x11) => m0f3a::Op0f3a11,
-        (3, 0x12) => m0f3a::Op0f3a12,
-        (3, 0x13) => m0f3a::Op0f3a13,
-        (3, 0x14) => m0f3a::Op0f3a14,
-        (3, 0x15) => m0f3a::Op0f3a15,
-        (3, 0x16) => m0f3a::Op0f3a16,
-        (3, 0x17) => m0f3a::Op0f3a17,
-        (3, 0x18) => m0f3a::Op0f3a18,
-        (3, 0x19) => m0f3a::Op0f3a19,
-        (3, 0x1a) => m0f3a::Op0f3a1A,
-        (3, 0x1b) => m0f3a::Op0f3a1B,
-        (3, 0x1c) => m0f3a::Op0f3a1C,
-        (3, 0x1d) => m0f3a::Op0f3a1D,
-        (3, 0x1e) => m0f3a::Op0f3a1E,
-        (3, 0x1f) => m0f3a::Op0f3a1F,
-        (3, 0x20) => m0f3a::Op0f3a20,
-        (3, 0x21) => m0f3a::Op0f3a21,
-        (3, 0x22) => m0f3a::Op0f3a22,
-        (3, 0x23) => m0f3a::Op0f3a23,
-        (3, 0x24) => m0f3a::Op0f3a24,
-        (3, 0x25) => m0f3a::Op0f3a25,
-        (3, 0x26) => m0f3a::Op0f3a26,
-        (3, 0x27) => m0f3a::Op0f3a27,
-        (3, 0x28) => m0f3a::Op0f3a28,
-        (3, 0x29) => m0f3a::Op0f3a29,
-        (3, 0x2a) => m0f3a::Op0f3a2A,
-        (3, 0x2b) => m0f3a::Op0f3a2B,
-        (3, 0x2c) => m0f3a::Op0f3a2C,
-        (3, 0x2d) => m0f3a::Op0f3a2D,
-        (3, 0x2e) => m0f3a::Op0f3a2E,
-        (3, 0x2f) => m0f3a::Op0f3a2F,
-        (3, 0x30) => m0f3a::Op0f3a30,
-        (3, 0x31) => m0f3a::Op0f3a31,
-        (3, 0x32) => m0f3a::Op0f3a32,
-        (3, 0x33) => m0f3a::Op0f3a33,
-        (3, 0x34) => m0f3a::Op0f3a34,
-        (3, 0x35) => m0f3a::Op0f3a35,
-        (3, 0x36) => m0f3a::Op0f3a36,
-        (3, 0x37) => m0f3a::Op0f3a37,
-        (3, 0x38) => m0f3a::Op0f3a38,
-        (3, 0x39) => m0f3a::Op0f3a39,
-        (3, 0x3a) => m0f3a::Op0f3a3A,
-        (3, 0x3b) => m0f3a::Op0f3a3B,
-        (3, 0x3c) => m0f3a::Op0f3a3C,
-        (3, 0x3d) => m0f3a::Op0f3a3D,
-        (3, 0x3e) => m0f3a::Op0f3a3E,
-        (3, 0x3f) => m0f3a::Op0f3a3F,
-        (3, 0x40) => m0f3a::Op0f3a40,
-        (3, 0x41) => m0f3a::Op0f3a41,
-        (3, 0x42) => m0f3a::Op0f3a42,
-        (3, 0x43) => m0f3a::Op0f3a43,
-        (3, 0x45) => m0f3a::Op0f3a45,
-        (3, 0x46) => m0f3a::Op0f3a46,
-        (3, 0x47) => m0f3a::Op0f3a47,
-        (3, 0x48) => m0f3a::Op0f3a48,
-        (3, 0x49) => m0f3a::Op0f3a49,
-        (3, 0x4a) => m0f3a::Op0f3a4A,
-        (3, 0x4b) => m0f3a::Op0f3a4B,
-        (3, 0x4c) => m0f3a::Op0f3a4C,
-        (3, 0x4d) => m0f3a::Op0f3a4D,
-        (3, 0x4e) => m0f3a::Op0f3a4E,
-        (3, 0x4f) => m0f3a::Op0f3a4F,
-        (3, 0x50) => m0f3a::Op0f3a50,
-        (3, 0x51) => m0f3a::Op0f3a51,
-        (3, 0x52) => m0f3a::Op0f3a52,
-        (3, 0x53) => m0f3a::Op0f3a53,
-        (3, 0x54) => m0f3a::Op0f3a54,
-        (3, 0x55) => m0f3a::Op0f3a55,
-        (3, 0x56) => m0f3a::Op0f3a56,
-        (3, 0x57) => m0f3a::Op0f3a57,
-        (3, 0x58) => m0f3a::Op0f3a58,
-        (3, 0x59) => m0f3a::Op0f3a59,
-        (3, 0x5a) => m0f3a::Op0f3a5A,
-        (3, 0x5b) => m0f3a::Op0f3a5B,
-        (3, 0x5c) => m0f3a::Op0f3a5C,
-        (3, 0x5d) => m0f3a::Op0f3a5D,
-        (3, 0x5e) => m0f3a::Op0f3a5E,
-        (3, 0x5f) => m0f3a::Op0f3a5F,
-        (3, 0x64) => m0f3a::Op0f3a64,
-        (3, 0x65) => m0f3a::Op0f3a65,
-        (3, 0x66) => m0f3a::Op0f3a66,
-        (3, 0x67) => m0f3a::Op0f3a67,
-        (3, 0x68) => m0f3a::Op0f3a68,
-        (3, 0x69) => m0f3a::Op0f3a69,
-        (3, 0x6a) => m0f3a::Op0f3a6A,
-        (3, 0x6b) => m0f3a::Op0f3a6B,
-        (3, 0x6c) => m0f3a::Op0f3a6C,
-        (3, 0x6d) => m0f3a::Op0f3a6D,
-        (3, 0x6e) => m0f3a::Op0f3a6E,
-        (3, 0x6f) => m0f3a::Op0f3a6F,
-        (3, 0x70) => m0f3a::Op0f3a70,
-        (3, 0x71) => m0f3a::Op0f3a71,
-        (3, 0x72) => m0f3a::Op0f3a72,
-        (3, 0x73) => m0f3a::Op0f3a73,
-        (3, 0x74) => m0f3a::Op0f3a74,
-        (3, 0x75) => m0f3a::Op0f3a75,
-        (3, 0x76) => m0f3a::Op0f3a76,
-        (3, 0x77) => m0f3a::Op0f3a77,
-        (3, 0x78) => m0f3a::Op0f3a78,
-        (3, 0x79) => m0f3a::Op0f3a79,
-        (3, 0x7a) => m0f3a::Op0f3a7A,
-        (3, 0x7b) => m0f3a::Op0f3a7B,
-        (3, 0x7c) => m0f3a::Op0f3a7C,
-        (3, 0x7d) => m0f3a::Op0f3a7D,
-        (3, 0x7e) => m0f3a::Op0f3a7E,
-        (3, 0x7f) => m0f3a::Op0f3a7F,
-        (3, 0x80) => m0f3a::Op0f3a80,
-        (3, 0x81) => m0f3a::Op0f3a81,
-        (3, 0x82) => m0f3a::Op0f3a82,
-        (3, 0x83) => m0f3a::Op0f3a83,
-        (3, 0x84) => m0f3a::Op0f3a84,
-        (3, 0x85) => m0f3a::Op0f3a85,
-        (3, 0x86) => m0f3a::Op0f3a86,
-        (3, 0x87) => m0f3a::Op0f3a87,
-        (3, 0x88) => m0f3a::Op0f3a88,
-        (3, 0x89) => m0f3a::Op0f3a89,
-        (3, 0x8a) => m0f3a::Op0f3a8A,
-        (3, 0x8b) => m0f3a::Op0f3a8B,
-        (3, 0x8c) => m0f3a::Op0f3a8C,
-        (3, 0x8d) => m0f3a::Op0f3a8D,
-        (3, 0x8e) => m0f3a::Op0f3a8E,
-        (3, 0x8f) => m0f3a::Op0f3a8F,
-        (3, 0x90) => m0f3a::Op0f3a90,
-        (3, 0x91) => m0f3a::Op0f3a91,
-        (3, 0x92) => m0f3a::Op0f3a92,
-        (3, 0x93) => m0f3a::Op0f3a93,
-        (3, 0x94) => m0f3a::Op0f3a94,
-        (3, 0x95) => m0f3a::Op0f3a95,
-        (3, 0x96) => m0f3a::Op0f3a96,
-        (3, 0x97) => m0f3a::Op0f3a97,
-        (3, 0x98) => m0f3a::Op0f3a98,
-        (3, 0x99) => m0f3a::Op0f3a99,
-        (3, 0x9a) => m0f3a::Op0f3a9A,
-        (3, 0x9b) => m0f3a::Op0f3a9B,
-        (3, 0x9c) => m0f3a::Op0f3a9C,
-        (3, 0x9d) => m0f3a::Op0f3a9D,
-        (3, 0x9e) => m0f3a::Op0f3a9E,
-        (3, 0x9f) => m0f3a::Op0f3a9F,
-        (3, 0xa0) => m0f3a::Op0f3aA0,
-        (3, 0xa1) => m0f3a::Op0f3aA1,
-        (3, 0xa2) => m0f3a::Op0f3aA2,
-        (3, 0xa3) => m0f3a::Op0f3aA3,
-        (3, 0xa4) => m0f3a::Op0f3aA4,
-        (3, 0xa5) => m0f3a::Op0f3aA5,
-        (3, 0xa6) => m0f3a::Op0f3aA6,
-        (3, 0xa7) => m0f3a::Op0f3aA7,
-        (3, 0xa8) => m0f3a::Op0f3aA8,
-        (3, 0xa9) => m0f3a::Op0f3aA9,
-        (3, 0xaa) => m0f3a::Op0f3aAA,
-        (3, 0xab) => m0f3a::Op0f3aAB,
-        (3, 0xac) => m0f3a::Op0f3aAC,
-        (3, 0xad) => m0f3a::Op0f3aAD,
-        (3, 0xae) => m0f3a::Op0f3aAE,
-        (3, 0xaf) => m0f3a::Op0f3aAF,
-        (3, 0xb0) => m0f3a::Op0f3aB0,
-        (3, 0xb1) => m0f3a::Op0f3aB1,
-        (3, 0xb2) => m0f3a::Op0f3aB2,
-        (3, 0xb3) => m0f3a::Op0f3aB3,
-        (3, 0xb4) => m0f3a::Op0f3aB4,
-        (3, 0xb5) => m0f3a::Op0f3aB5,
-        (3, 0xb6) => m0f3a::Op0f3aB6,
-        (3, 0xb7) => m0f3a::Op0f3aB7,
-        (3, 0xb8) => m0f3a::Op0f3aB8,
-        (3, 0xb9) => m0f3a::Op0f3aB9,
-        (3, 0xba) => m0f3a::Op0f3aBA,
-        (3, 0xbb) => m0f3a::Op0f3aBB,
-        (3, 0xbc) => m0f3a::Op0f3aBC,
-        (3, 0xbd) => m0f3a::Op0f3aBD,
-        (3, 0xbe) => m0f3a::Op0f3aBE,
-        (3, 0xbf) => m0f3a::Op0f3aBF,
-        (3, 0xc0) => m0f3a::Op0f3aC0,
-        (3, 0xc1) => m0f3a::Op0f3aC1,
-        (3, 0xc2) => m0f3a::Op0f3aC2,
-        (3, 0xc3) => m0f3a::Op0f3aC3,
-        (3, 0xc4) => m0f3a::Op0f3aC4,
-        (3, 0xc5) => m0f3a::Op0f3aC5,
-        (3, 0xc6) => m0f3a::Op0f3aC6,
-        (3, 0xc7) => m0f3a::Op0f3aC7,
-        (3, 0xc8) => m0f3a::Op0f3aC8,
-        (3, 0xc9) => m0f3a::Op0f3aC9,
-        (3, 0xca) => m0f3a::Op0f3aCA,
-        (3, 0xcb) => m0f3a::Op0f3aCB,
-        (3, 0xcc) => m0f3a::Op0f3aCC,
-        (3, 0xcd) => m0f3a::Op0f3aCD,
-        (3, 0xce) => m0f3a::Op0f3aCE,
-        (3, 0xd0) => m0f3a::Op0f3aD0,
-        (3, 0xd1) => m0f3a::Op0f3aD1,
-        (3, 0xd2) => m0f3a::Op0f3aD2,
-        (3, 0xd3) => m0f3a::Op0f3aD3,
-        (3, 0xd4) => m0f3a::Op0f3aD4,
-        (3, 0xd5) => m0f3a::Op0f3aD5,
-        (3, 0xd6) => m0f3a::Op0f3aD6,
-        (3, 0xd7) => m0f3a::Op0f3aD7,
-        (3, 0xd8) => m0f3a::Op0f3aD8,
-        (3, 0xd9) => m0f3a::Op0f3aD9,
-        (3, 0xda) => m0f3a::Op0f3aDA,
-        (3, 0xdb) => m0f3a::Op0f3aDB,
-        (3, 0xdc) => m0f3a::Op0f3aDC,
-        (3, 0xdd) => m0f3a::Op0f3aDD,
-        (3, 0xde) => m0f3a::Op0f3aDE,
-        (3, 0xe0) => m0f3a::Op0f3aE0,
-        (3, 0xe1) => m0f3a::Op0f3aE1,
-        (3, 0xe2) => m0f3a::Op0f3aE2,
-        (3, 0xe3) => m0f3a::Op0f3aE3,
-        (3, 0xe4) => m0f3a::Op0f3aE4,
-        (3, 0xe5) => m0f3a::Op0f3aE5,
-        (3, 0xe6) => m0f3a::Op0f3aE6,
-        (3, 0xe7) => m0f3a::Op0f3aE7,
-        (3, 0xe8) => m0f3a::Op0f3aE8,
-        (3, 0xe9) => m0f3a::Op0f3aE9,
-        (3, 0xea) => m0f3a::Op0f3aEA,
-        (3, 0xeb) => m0f3a::Op0f3aEB,
-        (3, 0xec) => m0f3a::Op0f3aEC,
-        (3, 0xed) => m0f3a::Op0f3aED,
-        (3, 0xee) => m0f3a::Op0f3aEE,
-        (3, 0xef) => m0f3a::Op0f3aEF,
-        (3, 0xf0) => m0f3a::Op0f3aF0,
-        (3, 0xf1) => m0f3a::Op0f3aF1,
-        (3, 0xf2) => m0f3a::Op0f3aF2,
-        (3, 0xf3) => m0f3a::Op0f3aF3,
-        (3, 0xf4) => m0f3a::Op0f3aF4,
-        (3, 0xf5) => m0f3a::Op0f3aF5,
-        (3, 0xf6) => m0f3a::Op0f3aF6,
-        (3, 0xf7) => m0f3a::Op0f3aF7,
-        (3, 0xf8) => m0f3a::Op0f3aF8,
-        (3, 0xf9) => m0f3a::Op0f3aF9,
-        (3, 0xfa) => m0f3a::Op0f3aFA,
-        (3, 0xfb) => m0f3a::Op0f3aFB,
-        (3, 0xfc) => m0f3a::Op0f3aFC,
-        (3, 0xfd) => m0f3a::Op0f3aFD,
-        (3, 0xfe) => m0f3a::Op0f3aFE,
-        (3, 0xff) => m0f3a::Op0f3aFF,
+        (0, 0x00) => relift_cpu_x86_t64_base_0::Op00,
+        (0, 0x01) => relift_cpu_x86_t64_base_0::Op01,
+        (0, 0x02) => relift_cpu_x86_t64_base_0::Op02,
+        (0, 0x03) => relift_cpu_x86_t64_base_0::Op03,
+        (0, 0x04) => relift_cpu_x86_t64_base_0::Op04,
+        (0, 0x05) => relift_cpu_x86_t64_base_0::Op05,
+        (0, 0x06) => relift_cpu_x86_t64_base_0::Op06,
+        (0, 0x07) => relift_cpu_x86_t64_base_0::Op07,
+        (0, 0x08) => relift_cpu_x86_t64_base_0::Op08,
+        (0, 0x09) => relift_cpu_x86_t64_base_0::Op09,
+        (0, 0x0a) => relift_cpu_x86_t64_base_0::Op0A,
+        (0, 0x0b) => relift_cpu_x86_t64_base_0::Op0B,
+        (0, 0x0c) => relift_cpu_x86_t64_base_0::Op0C,
+        (0, 0x0d) => relift_cpu_x86_t64_base_0::Op0D,
+        (0, 0x0e) => relift_cpu_x86_t64_base_0::Op0E,
+        (0, 0x10) => relift_cpu_x86_t64_base_0::Op10,
+        (0, 0x11) => relift_cpu_x86_t64_base_0::Op11,
+        (0, 0x12) => relift_cpu_x86_t64_base_0::Op12,
+        (0, 0x13) => relift_cpu_x86_t64_base_0::Op13,
+        (0, 0x14) => relift_cpu_x86_t64_base_0::Op14,
+        (0, 0x15) => relift_cpu_x86_t64_base_0::Op15,
+        (0, 0x16) => relift_cpu_x86_t64_base_0::Op16,
+        (0, 0x17) => relift_cpu_x86_t64_base_0::Op17,
+        (0, 0x18) => relift_cpu_x86_t64_base_0::Op18,
+        (0, 0x19) => relift_cpu_x86_t64_base_0::Op19,
+        (0, 0x1a) => relift_cpu_x86_t64_base_0::Op1A,
+        (0, 0x1b) => relift_cpu_x86_t64_base_0::Op1B,
+        (0, 0x1c) => relift_cpu_x86_t64_base_0::Op1C,
+        (0, 0x1d) => relift_cpu_x86_t64_base_0::Op1D,
+        (0, 0x1e) => relift_cpu_x86_t64_base_0::Op1E,
+        (0, 0x1f) => relift_cpu_x86_t64_base_0::Op1F,
+        (0, 0x20) => relift_cpu_x86_t64_base_0::Op20,
+        (0, 0x21) => relift_cpu_x86_t64_base_0::Op21,
+        (0, 0x22) => relift_cpu_x86_t64_base_0::Op22,
+        (0, 0x23) => relift_cpu_x86_t64_base_0::Op23,
+        (0, 0x24) => relift_cpu_x86_t64_base_0::Op24,
+        (0, 0x25) => relift_cpu_x86_t64_base_0::Op25,
+        (0, 0x27) => relift_cpu_x86_t64_base_0::Op27,
+        (0, 0x28) => relift_cpu_x86_t64_base_0::Op28,
+        (0, 0x29) => relift_cpu_x86_t64_base_0::Op29,
+        (0, 0x2a) => relift_cpu_x86_t64_base_0::Op2A,
+        (0, 0x2b) => relift_cpu_x86_t64_base_0::Op2B,
+        (0, 0x2c) => relift_cpu_x86_t64_base_0::Op2C,
+        (0, 0x2d) => relift_cpu_x86_t64_base_0::Op2D,
+        (0, 0x2f) => relift_cpu_x86_t64_base_0::Op2F,
+        (0, 0x30) => relift_cpu_x86_t64_base_0::Op30,
+        (0, 0x31) => relift_cpu_x86_t64_base_0::Op31,
+        (0, 0x32) => relift_cpu_x86_t64_base_0::Op32,
+        (0, 0x33) => relift_cpu_x86_t64_base_0::Op33,
+        (0, 0x34) => relift_cpu_x86_t64_base_0::Op34,
+        (0, 0x35) => relift_cpu_x86_t64_base_0::Op35,
+        (0, 0x37) => relift_cpu_x86_t64_base_0::Op37,
+        (0, 0x38) => relift_cpu_x86_t64_base_0::Op38,
+        (0, 0x39) => relift_cpu_x86_t64_base_0::Op39,
+        (0, 0x3a) => relift_cpu_x86_t64_base_0::Op3A,
+        (0, 0x3b) => relift_cpu_x86_t64_base_0::Op3B,
+        (0, 0x3c) => relift_cpu_x86_t64_base_0::Op3C,
+        (0, 0x3d) => relift_cpu_x86_t64_base_0::Op3D,
+        (0, 0x3f) => relift_cpu_x86_t64_base_0::Op3F,
+        (0, 0x50) => relift_cpu_x86_t64_base_0::Op50,
+        (0, 0x51) => relift_cpu_x86_t64_base_0::Op51,
+        (0, 0x52) => relift_cpu_x86_t64_base_0::Op52,
+        (0, 0x53) => relift_cpu_x86_t64_base_0::Op53,
+        (0, 0x54) => relift_cpu_x86_t64_base_0::Op54,
+        (0, 0x55) => relift_cpu_x86_t64_base_0::Op55,
+        (0, 0x56) => relift_cpu_x86_t64_base_0::Op56,
+        (0, 0x57) => relift_cpu_x86_t64_base_0::Op57,
+        (0, 0x58) => relift_cpu_x86_t64_base_0::Op58,
+        (0, 0x59) => relift_cpu_x86_t64_base_0::Op59,
+        (0, 0x5a) => relift_cpu_x86_t64_base_0::Op5A,
+        (0, 0x5b) => relift_cpu_x86_t64_base_0::Op5B,
+        (0, 0x5c) => relift_cpu_x86_t64_base_0::Op5C,
+        (0, 0x5d) => relift_cpu_x86_t64_base_0::Op5D,
+        (0, 0x5e) => relift_cpu_x86_t64_base_0::Op5E,
+        (0, 0x5f) => relift_cpu_x86_t64_base_0::Op5F,
+        (0, 0x60) => relift_cpu_x86_t64_base_0::Op60,
+        (0, 0x61) => relift_cpu_x86_t64_base_0::Op61,
+        (0, 0x62) => relift_cpu_x86_t64_base_0::Op62,
+        (0, 0x63) => relift_cpu_x86_t64_base_0::Op63,
+        (0, 0x68) => relift_cpu_x86_t64_base_0::Op68,
+        (0, 0x69) => relift_cpu_x86_t64_base_0::Op69,
+        (0, 0x6a) => relift_cpu_x86_t64_base_0::Op6A,
+        (0, 0x6b) => relift_cpu_x86_t64_base_0::Op6B,
+        (0, 0x70) => relift_cpu_x86_t64_base_0::Op70,
+        (0, 0x71) => relift_cpu_x86_t64_base_0::Op71,
+        (0, 0x72) => relift_cpu_x86_t64_base_0::Op72,
+        (0, 0x73) => relift_cpu_x86_t64_base_0::Op73,
+        (0, 0x74) => relift_cpu_x86_t64_base_0::Op74,
+        (0, 0x75) => relift_cpu_x86_t64_base_0::Op75,
+        (0, 0x76) => relift_cpu_x86_t64_base_0::Op76,
+        (0, 0x77) => relift_cpu_x86_t64_base_0::Op77,
+        (0, 0x78) => relift_cpu_x86_t64_base_0::Op78,
+        (0, 0x79) => relift_cpu_x86_t64_base_0::Op79,
+        (0, 0x7a) => relift_cpu_x86_t64_base_0::Op7A,
+        (0, 0x7b) => relift_cpu_x86_t64_base_0::Op7B,
+        (0, 0x7c) => relift_cpu_x86_t64_base_0::Op7C,
+        (0, 0x7d) => relift_cpu_x86_t64_base_0::Op7D,
+        (0, 0x7e) => relift_cpu_x86_t64_base_0::Op7E,
+        (0, 0x7f) => relift_cpu_x86_t64_base_0::Op7F,
+        (0, 0x80) => relift_cpu_x86_t64_base_0::Op80,
+        (0, 0x81) => relift_cpu_x86_t64_base_0::Op81,
+        (0, 0x82) => relift_cpu_x86_t64_base_0::Op82,
+        (0, 0x83) => relift_cpu_x86_t64_base_0::Op83,
+        (0, 0x84) => relift_cpu_x86_t64_base_0::Op84,
+        (0, 0x85) => relift_cpu_x86_t64_base_0::Op85,
+        (0, 0x86) => relift_cpu_x86_t64_base_0::Op86,
+        (0, 0x87) => relift_cpu_x86_t64_base_0::Op87,
+        (0, 0x88) => relift_cpu_x86_t64_base_0::Op88,
+        (0, 0x89) => relift_cpu_x86_t64_base_0::Op89,
+        (0, 0x8a) => relift_cpu_x86_t64_base_0::Op8A,
+        (0, 0x8b) => relift_cpu_x86_t64_base_0::Op8B,
+        (0, 0x8c) => relift_cpu_x86_t64_base_1::Op8C,
+        (0, 0x8d) => relift_cpu_x86_t64_base_1::Op8D,
+        (0, 0x8e) => relift_cpu_x86_t64_base_1::Op8E,
+        (0, 0x8f) => relift_cpu_x86_t64_base_1::Op8F,
+        (0, 0x90) => relift_cpu_x86_t64_base_1::Op90,
+        (0, 0x91) => relift_cpu_x86_t64_base_1::Op91,
+        (0, 0x92) => relift_cpu_x86_t64_base_1::Op92,
+        (0, 0x93) => relift_cpu_x86_t64_base_1::Op93,
+        (0, 0x94) => relift_cpu_x86_t64_base_1::Op94,
+        (0, 0x95) => relift_cpu_x86_t64_base_1::Op95,
+        (0, 0x96) => relift_cpu_x86_t64_base_1::Op96,
+        (0, 0x97) => relift_cpu_x86_t64_base_1::Op97,
+        (0, 0x98) => relift_cpu_x86_t64_base_1::Op98,
+        (0, 0x99) => relift_cpu_x86_t64_base_1::Op99,
+        (0, 0x9a) => relift_cpu_x86_t64_base_1::Op9A,
+        (0, 0x9b) => relift_cpu_x86_t64_base_1::Op9B,
+        (0, 0x9c) => relift_cpu_x86_t64_base_1::Op9C,
+        (0, 0x9d) => relift_cpu_x86_t64_base_1::Op9D,
+        (0, 0x9e) => relift_cpu_x86_t64_base_1::Op9E,
+        (0, 0x9f) => relift_cpu_x86_t64_base_1::Op9F,
+        (0, 0xa0) => relift_cpu_x86_t64_base_1::OpA0,
+        (0, 0xa1) => relift_cpu_x86_t64_base_1::OpA1,
+        (0, 0xa2) => relift_cpu_x86_t64_base_1::OpA2,
+        (0, 0xa3) => relift_cpu_x86_t64_base_1::OpA3,
+        (0, 0xa8) => relift_cpu_x86_t64_base_1::OpA8,
+        (0, 0xa9) => relift_cpu_x86_t64_base_1::OpA9,
+        (0, 0xb0) => relift_cpu_x86_t64_base_1::OpB0,
+        (0, 0xb1) => relift_cpu_x86_t64_base_1::OpB1,
+        (0, 0xb2) => relift_cpu_x86_t64_base_1::OpB2,
+        (0, 0xb3) => relift_cpu_x86_t64_base_1::OpB3,
+        (0, 0xb4) => relift_cpu_x86_t64_base_1::OpB4,
+        (0, 0xb5) => relift_cpu_x86_t64_base_1::OpB5,
+        (0, 0xb6) => relift_cpu_x86_t64_base_1::OpB6,
+        (0, 0xb7) => relift_cpu_x86_t64_base_1::OpB7,
+        (0, 0xb8) => relift_cpu_x86_t64_base_1::OpB8,
+        (0, 0xb9) => relift_cpu_x86_t64_base_1::OpB9,
+        (0, 0xba) => relift_cpu_x86_t64_base_1::OpBA,
+        (0, 0xbb) => relift_cpu_x86_t64_base_1::OpBB,
+        (0, 0xbc) => relift_cpu_x86_t64_base_1::OpBC,
+        (0, 0xbd) => relift_cpu_x86_t64_base_1::OpBD,
+        (0, 0xbe) => relift_cpu_x86_t64_base_1::OpBE,
+        (0, 0xbf) => relift_cpu_x86_t64_base_1::OpBF,
+        (0, 0xc0) => relift_cpu_x86_t64_base_1::OpC0,
+        (0, 0xc1) => relift_cpu_x86_t64_base_1::OpC1,
+        (0, 0xc3) => relift_cpu_x86_t64_base_1::OpC3,
+        (0, 0xc6) => relift_cpu_x86_t64_base_1::OpC6,
+        (0, 0xc7) => relift_cpu_x86_t64_base_1::OpC7,
+        (0, 0xc9) => relift_cpu_x86_t64_base_1::OpC9,
+        (0, 0xcc) => relift_cpu_x86_t64_base_1::OpCC,
+        (0, 0xcd) => relift_cpu_x86_t64_base_1::OpCD,
+        (0, 0xce) => relift_cpu_x86_t64_base_1::OpCE,
+        (0, 0xd0) => relift_cpu_x86_t64_base_1::OpD0,
+        (0, 0xd1) => relift_cpu_x86_t64_base_1::OpD1,
+        (0, 0xd2) => relift_cpu_x86_t64_base_1::OpD2,
+        (0, 0xd3) => relift_cpu_x86_t64_base_1::OpD3,
+        (0, 0xd4) => relift_cpu_x86_t64_base_1::OpD4,
+        (0, 0xd5) => relift_cpu_x86_t64_base_1::OpD5,
+        (0, 0xd6) => relift_cpu_x86_t64_base_1::OpD6,
+        (0, 0xd8) => relift_cpu_x86_t64_base_1::OpD8,
+        (0, 0xd9) => relift_cpu_x86_t64_base_1::OpD9,
+        (0, 0xda) => relift_cpu_x86_t64_base_2::OpDA,
+        (0, 0xdb) => relift_cpu_x86_t64_base_2::OpDB,
+        (0, 0xdc) => relift_cpu_x86_t64_base_2::OpDC,
+        (0, 0xdd) => relift_cpu_x86_t64_base_2::OpDD,
+        (0, 0xde) => relift_cpu_x86_t64_base_2::OpDE,
+        (0, 0xdf) => relift_cpu_x86_t64_base_2::OpDF,
+        (0, 0xe0) => relift_cpu_x86_t64_base_2::OpE0,
+        (0, 0xe1) => relift_cpu_x86_t64_base_2::OpE1,
+        (0, 0xe2) => relift_cpu_x86_t64_base_2::OpE2,
+        (0, 0xe3) => relift_cpu_x86_t64_base_2::OpE3,
+        (0, 0xe8) => relift_cpu_x86_t64_base_2::OpE8,
+        (0, 0xe9) => relift_cpu_x86_t64_base_2::OpE9,
+        (0, 0xea) => relift_cpu_x86_t64_base_2::OpEA,
+        (0, 0xeb) => relift_cpu_x86_t64_base_2::OpEB,
+        (0, 0xf1) => relift_cpu_x86_t64_base_2::OpF1,
+        (0, 0xf4) => relift_cpu_x86_t64_base_2::OpF4,
+        (0, 0xf5) => relift_cpu_x86_t64_base_2::OpF5,
+        (0, 0xf6) => relift_cpu_x86_t64_base_2::OpF6,
+        (0, 0xf7) => relift_cpu_x86_t64_base_3::OpF7,
+        (0, 0xf8) => relift_cpu_x86_t64_base_3::OpF8,
+        (0, 0xf9) => relift_cpu_x86_t64_base_3::OpF9,
+        (0, 0xfa) => relift_cpu_x86_t64_base_3::OpFA,
+        (0, 0xfb) => relift_cpu_x86_t64_base_3::OpFB,
+        (0, 0xfc) => relift_cpu_x86_t64_base_3::OpFC,
+        (0, 0xfd) => relift_cpu_x86_t64_base_3::OpFD,
+        (0, 0xfe) => relift_cpu_x86_t64_base_3::OpFE,
+        (0, 0xff) => relift_cpu_x86_t64_base_3::OpFF,
+        (1, 0x04) => relift_cpu_x86_t64_m0f_0::Op0f04,
+        (1, 0x06) => relift_cpu_x86_t64_m0f_0::Op0f06,
+        (1, 0x08) => relift_cpu_x86_t64_m0f_0::Op0f08,
+        (1, 0x09) => relift_cpu_x86_t64_m0f_0::Op0f09,
+        (1, 0x0a) => relift_cpu_x86_t64_m0f_0::Op0f0A,
+        (1, 0x0b) => relift_cpu_x86_t64_m0f_0::Op0f0B,
+        (1, 0x0c) => relift_cpu_x86_t64_m0f_0::Op0f0C,
+        (1, 0x0d) => relift_cpu_x86_t64_m0f_0::Op0f0D,
+        (1, 0x0e) => relift_cpu_x86_t64_m0f_0::Op0f0E,
+        (1, 0x0f) => relift_cpu_x86_t64_m0f_0::Op0f0F,
+        (1, 0x10) => relift_cpu_x86_t64_m0f_0::Op0f10,
+        (1, 0x11) => relift_cpu_x86_t64_m0f_0::Op0f11,
+        (1, 0x12) => relift_cpu_x86_t64_m0f_0::Op0f12,
+        (1, 0x13) => relift_cpu_x86_t64_m0f_0::Op0f13,
+        (1, 0x14) => relift_cpu_x86_t64_m0f_0::Op0f14,
+        (1, 0x15) => relift_cpu_x86_t64_m0f_0::Op0f15,
+        (1, 0x16) => relift_cpu_x86_t64_m0f_0::Op0f16,
+        (1, 0x17) => relift_cpu_x86_t64_m0f_0::Op0f17,
+        (1, 0x18) => relift_cpu_x86_t64_m0f_0::Op0f18,
+        (1, 0x19) => relift_cpu_x86_t64_m0f_0::Op0f19,
+        (1, 0x1a) => relift_cpu_x86_t64_m0f_0::Op0f1A,
+        (1, 0x1b) => relift_cpu_x86_t64_m0f_0::Op0f1B,
+        (1, 0x1c) => relift_cpu_x86_t64_m0f_0::Op0f1C,
+        (1, 0x1d) => relift_cpu_x86_t64_m0f_0::Op0f1D,
+        (1, 0x1e) => relift_cpu_x86_t64_m0f_0::Op0f1E,
+        (1, 0x1f) => relift_cpu_x86_t64_m0f_0::Op0f1F,
+        (1, 0x21) => relift_cpu_x86_t64_m0f_0::Op0f21,
+        (1, 0x23) => relift_cpu_x86_t64_m0f_0::Op0f23,
+        (1, 0x24) => relift_cpu_x86_t64_m0f_0::Op0f24,
+        (1, 0x25) => relift_cpu_x86_t64_m0f_0::Op0f25,
+        (1, 0x26) => relift_cpu_x86_t64_m0f_0::Op0f26,
+        (1, 0x27) => relift_cpu_x86_t64_m0f_0::Op0f27,
+        (1, 0x28) => relift_cpu_x86_t64_m0f_0::Op0f28,
+        (1, 0x29) => relift_cpu_x86_t64_m0f_0::Op0f29,
+        (1, 0x2a) => relift_cpu_x86_t64_m0f_0::Op0f2A,
+        (1, 0x2b) => relift_cpu_x86_t64_m0f_0::Op0f2B,
+        (1, 0x2c) => relift_cpu_x86_t64_m0f_0::Op0f2C,
+        (1, 0x2d) => relift_cpu_x86_t64_m0f_0::Op0f2D,
+        (1, 0x2e) => relift_cpu_x86_t64_m0f_0::Op0f2E,
+        (1, 0x2f) => relift_cpu_x86_t64_m0f_0::Op0f2F,
+        (1, 0x33) => relift_cpu_x86_t64_m0f_0::Op0f33,
+        (1, 0x36) => relift_cpu_x86_t64_m0f_0::Op0f36,
+        (1, 0x37) => relift_cpu_x86_t64_m0f_0::Op0f37,
+        (1, 0x39) => relift_cpu_x86_t64_m0f_0::Op0f39,
+        (1, 0x3b) => relift_cpu_x86_t64_m0f_0::Op0f3B,
+        (1, 0x3c) => relift_cpu_x86_t64_m0f_0::Op0f3C,
+        (1, 0x3d) => relift_cpu_x86_t64_m0f_0::Op0f3D,
+        (1, 0x3e) => relift_cpu_x86_t64_m0f_0::Op0f3E,
+        (1, 0x3f) => relift_cpu_x86_t64_m0f_0::Op0f3F,
+        (1, 0x40) => relift_cpu_x86_t64_m0f_0::Op0f40,
+        (1, 0x41) => relift_cpu_x86_t64_m0f_0::Op0f41,
+        (1, 0x42) => relift_cpu_x86_t64_m0f_0::Op0f42,
+        (1, 0x43) => relift_cpu_x86_t64_m0f_0::Op0f43,
+        (1, 0x44) => relift_cpu_x86_t64_m0f_0::Op0f44,
+        (1, 0x45) => relift_cpu_x86_t64_m0f_0::Op0f45,
+        (1, 0x46) => relift_cpu_x86_t64_m0f_0::Op0f46,
+        (1, 0x47) => relift_cpu_x86_t64_m0f_0::Op0f47,
+        (1, 0x48) => relift_cpu_x86_t64_m0f_0::Op0f48,
+        (1, 0x49) => relift_cpu_x86_t64_m0f_0::Op0f49,
+        (1, 0x4a) => relift_cpu_x86_t64_m0f_0::Op0f4A,
+        (1, 0x4b) => relift_cpu_x86_t64_m0f_0::Op0f4B,
+        (1, 0x4c) => relift_cpu_x86_t64_m0f_0::Op0f4C,
+        (1, 0x4d) => relift_cpu_x86_t64_m0f_0::Op0f4D,
+        (1, 0x4e) => relift_cpu_x86_t64_m0f_0::Op0f4E,
+        (1, 0x4f) => relift_cpu_x86_t64_m0f_0::Op0f4F,
+        (1, 0x50) => relift_cpu_x86_t64_m0f_0::Op0f50,
+        (1, 0x51) => relift_cpu_x86_t64_m0f_0::Op0f51,
+        (1, 0x54) => relift_cpu_x86_t64_m0f_0::Op0f54,
+        (1, 0x55) => relift_cpu_x86_t64_m0f_0::Op0f55,
+        (1, 0x56) => relift_cpu_x86_t64_m0f_0::Op0f56,
+        (1, 0x57) => relift_cpu_x86_t64_m0f_0::Op0f57,
+        (1, 0x58) => relift_cpu_x86_t64_m0f_0::Op0f58,
+        (1, 0x59) => relift_cpu_x86_t64_m0f_0::Op0f59,
+        (1, 0x5a) => relift_cpu_x86_t64_m0f_0::Op0f5A,
+        (1, 0x5b) => relift_cpu_x86_t64_m0f_0::Op0f5B,
+        (1, 0x5c) => relift_cpu_x86_t64_m0f_0::Op0f5C,
+        (1, 0x5d) => relift_cpu_x86_t64_m0f_0::Op0f5D,
+        (1, 0x5e) => relift_cpu_x86_t64_m0f_0::Op0f5E,
+        (1, 0x5f) => relift_cpu_x86_t64_m0f_0::Op0f5F,
+        (1, 0x60) => relift_cpu_x86_t64_m0f_0::Op0f60,
+        (1, 0x61) => relift_cpu_x86_t64_m0f_0::Op0f61,
+        (1, 0x62) => relift_cpu_x86_t64_m0f_0::Op0f62,
+        (1, 0x63) => relift_cpu_x86_t64_m0f_0::Op0f63,
+        (1, 0x64) => relift_cpu_x86_t64_m0f_0::Op0f64,
+        (1, 0x65) => relift_cpu_x86_t64_m0f_0::Op0f65,
+        (1, 0x66) => relift_cpu_x86_t64_m0f_0::Op0f66,
+        (1, 0x67) => relift_cpu_x86_t64_m0f_1::Op0f67,
+        (1, 0x68) => relift_cpu_x86_t64_m0f_1::Op0f68,
+        (1, 0x69) => relift_cpu_x86_t64_m0f_1::Op0f69,
+        (1, 0x6a) => relift_cpu_x86_t64_m0f_1::Op0f6A,
+        (1, 0x6b) => relift_cpu_x86_t64_m0f_1::Op0f6B,
+        (1, 0x6c) => relift_cpu_x86_t64_m0f_1::Op0f6C,
+        (1, 0x6d) => relift_cpu_x86_t64_m0f_1::Op0f6D,
+        (1, 0x6e) => relift_cpu_x86_t64_m0f_1::Op0f6E,
+        (1, 0x6f) => relift_cpu_x86_t64_m0f_1::Op0f6F,
+        (1, 0x70) => relift_cpu_x86_t64_m0f_1::Op0f70,
+        (1, 0x71) => relift_cpu_x86_t64_m0f_1::Op0f71,
+        (1, 0x72) => relift_cpu_x86_t64_m0f_1::Op0f72,
+        (1, 0x73) => relift_cpu_x86_t64_m0f_1::Op0f73,
+        (1, 0x74) => relift_cpu_x86_t64_m0f_1::Op0f74,
+        (1, 0x75) => relift_cpu_x86_t64_m0f_1::Op0f75,
+        (1, 0x76) => relift_cpu_x86_t64_m0f_1::Op0f76,
+        (1, 0x77) => relift_cpu_x86_t64_m0f_1::Op0f77,
+        (1, 0x78) => relift_cpu_x86_t64_m0f_1::Op0f78,
+        (1, 0x79) => relift_cpu_x86_t64_m0f_1::Op0f79,
+        (1, 0x7a) => relift_cpu_x86_t64_m0f_1::Op0f7A,
+        (1, 0x7b) => relift_cpu_x86_t64_m0f_1::Op0f7B,
+        (1, 0x7c) => relift_cpu_x86_t64_m0f_1::Op0f7C,
+        (1, 0x7d) => relift_cpu_x86_t64_m0f_1::Op0f7D,
+        (1, 0x7e) => relift_cpu_x86_t64_m0f_1::Op0f7E,
+        (1, 0x7f) => relift_cpu_x86_t64_m0f_1::Op0f7F,
+        (1, 0x80) => relift_cpu_x86_t64_m0f_1::Op0f80,
+        (1, 0x81) => relift_cpu_x86_t64_m0f_1::Op0f81,
+        (1, 0x82) => relift_cpu_x86_t64_m0f_1::Op0f82,
+        (1, 0x83) => relift_cpu_x86_t64_m0f_1::Op0f83,
+        (1, 0x84) => relift_cpu_x86_t64_m0f_1::Op0f84,
+        (1, 0x85) => relift_cpu_x86_t64_m0f_1::Op0f85,
+        (1, 0x86) => relift_cpu_x86_t64_m0f_1::Op0f86,
+        (1, 0x87) => relift_cpu_x86_t64_m0f_1::Op0f87,
+        (1, 0x88) => relift_cpu_x86_t64_m0f_1::Op0f88,
+        (1, 0x89) => relift_cpu_x86_t64_m0f_1::Op0f89,
+        (1, 0x8a) => relift_cpu_x86_t64_m0f_1::Op0f8A,
+        (1, 0x8b) => relift_cpu_x86_t64_m0f_1::Op0f8B,
+        (1, 0x8c) => relift_cpu_x86_t64_m0f_1::Op0f8C,
+        (1, 0x8d) => relift_cpu_x86_t64_m0f_1::Op0f8D,
+        (1, 0x8e) => relift_cpu_x86_t64_m0f_1::Op0f8E,
+        (1, 0x8f) => relift_cpu_x86_t64_m0f_1::Op0f8F,
+        (1, 0x90) => relift_cpu_x86_t64_m0f_1::Op0f90,
+        (1, 0x91) => relift_cpu_x86_t64_m0f_1::Op0f91,
+        (1, 0x92) => relift_cpu_x86_t64_m0f_1::Op0f92,
+        (1, 0x93) => relift_cpu_x86_t64_m0f_1::Op0f93,
+        (1, 0x94) => relift_cpu_x86_t64_m0f_1::Op0f94,
+        (1, 0x95) => relift_cpu_x86_t64_m0f_1::Op0f95,
+        (1, 0x96) => relift_cpu_x86_t64_m0f_1::Op0f96,
+        (1, 0x97) => relift_cpu_x86_t64_m0f_1::Op0f97,
+        (1, 0x98) => relift_cpu_x86_t64_m0f_1::Op0f98,
+        (1, 0x99) => relift_cpu_x86_t64_m0f_1::Op0f99,
+        (1, 0x9a) => relift_cpu_x86_t64_m0f_1::Op0f9A,
+        (1, 0x9b) => relift_cpu_x86_t64_m0f_1::Op0f9B,
+        (1, 0x9c) => relift_cpu_x86_t64_m0f_1::Op0f9C,
+        (1, 0x9d) => relift_cpu_x86_t64_m0f_1::Op0f9D,
+        (1, 0x9e) => relift_cpu_x86_t64_m0f_1::Op0f9E,
+        (1, 0x9f) => relift_cpu_x86_t64_m0f_1::Op0f9F,
+        (1, 0xa0) => relift_cpu_x86_t64_m0f_1::Op0fA0,
+        (1, 0xa1) => relift_cpu_x86_t64_m0f_1::Op0fA1,
+        (1, 0xa3) => relift_cpu_x86_t64_m0f_1::Op0fA3,
+        (1, 0xa4) => relift_cpu_x86_t64_m0f_1::Op0fA4,
+        (1, 0xa5) => relift_cpu_x86_t64_m0f_1::Op0fA5,
+        (1, 0xa6) => relift_cpu_x86_t64_m0f_1::Op0fA6,
+        (1, 0xa7) => relift_cpu_x86_t64_m0f_1::Op0fA7,
+        (1, 0xa8) => relift_cpu_x86_t64_m0f_1::Op0fA8,
+        (1, 0xa9) => relift_cpu_x86_t64_m0f_1::Op0fA9,
+        (1, 0xaa) => relift_cpu_x86_t64_m0f_1::Op0fAA,
+        (1, 0xab) => relift_cpu_x86_t64_m0f_1::Op0fAB,
+        (1, 0xac) => relift_cpu_x86_t64_m0f_1::Op0fAC,
+        (1, 0xad) => relift_cpu_x86_t64_m0f_1::Op0fAD,
+        (1, 0xae) => relift_cpu_x86_t64_m0f_2::Op0fAE,
+        (1, 0xaf) => relift_cpu_x86_t64_m0f_2::Op0fAF,
+        (1, 0xb0) => relift_cpu_x86_t64_m0f_2::Op0fB0,
+        (1, 0xb1) => relift_cpu_x86_t64_m0f_2::Op0fB1,
+        (1, 0xb3) => relift_cpu_x86_t64_m0f_2::Op0fB3,
+        (1, 0xb6) => relift_cpu_x86_t64_m0f_2::Op0fB6,
+        (1, 0xb7) => relift_cpu_x86_t64_m0f_2::Op0fB7,
+        (1, 0xb8) => relift_cpu_x86_t64_m0f_2::Op0fB8,
+        (1, 0xb9) => relift_cpu_x86_t64_m0f_2::Op0fB9,
+        (1, 0xba) => relift_cpu_x86_t64_m0f_2::Op0fBA,
+        (1, 0xbb) => relift_cpu_x86_t64_m0f_2::Op0fBB,
+        (1, 0xbc) => relift_cpu_x86_t64_m0f_2::Op0fBC,
+        (1, 0xbd) => relift_cpu_x86_t64_m0f_2::Op0fBD,
+        (1, 0xbe) => relift_cpu_x86_t64_m0f_2::Op0fBE,
+        (1, 0xbf) => relift_cpu_x86_t64_m0f_2::Op0fBF,
+        (1, 0xc0) => relift_cpu_x86_t64_m0f_2::Op0fC0,
+        (1, 0xc1) => relift_cpu_x86_t64_m0f_2::Op0fC1,
+        (1, 0xc2) => relift_cpu_x86_t64_m0f_2::Op0fC2,
+        (1, 0xc3) => relift_cpu_x86_t64_m0f_2::Op0fC3,
+        (1, 0xc4) => relift_cpu_x86_t64_m0f_2::Op0fC4,
+        (1, 0xc5) => relift_cpu_x86_t64_m0f_2::Op0fC5,
+        (1, 0xc6) => relift_cpu_x86_t64_m0f_2::Op0fC6,
+        (1, 0xc7) => relift_cpu_x86_t64_m0f_2::Op0fC7,
+        (1, 0xc8) => relift_cpu_x86_t64_m0f_2::Op0fC8,
+        (1, 0xc9) => relift_cpu_x86_t64_m0f_2::Op0fC9,
+        (1, 0xca) => relift_cpu_x86_t64_m0f_2::Op0fCA,
+        (1, 0xcb) => relift_cpu_x86_t64_m0f_2::Op0fCB,
+        (1, 0xcc) => relift_cpu_x86_t64_m0f_2::Op0fCC,
+        (1, 0xcd) => relift_cpu_x86_t64_m0f_2::Op0fCD,
+        (1, 0xce) => relift_cpu_x86_t64_m0f_2::Op0fCE,
+        (1, 0xcf) => relift_cpu_x86_t64_m0f_2::Op0fCF,
+        (1, 0xd0) => relift_cpu_x86_t64_m0f_2::Op0fD0,
+        (1, 0xd1) => relift_cpu_x86_t64_m0f_2::Op0fD1,
+        (1, 0xd2) => relift_cpu_x86_t64_m0f_2::Op0fD2,
+        (1, 0xd3) => relift_cpu_x86_t64_m0f_2::Op0fD3,
+        (1, 0xd4) => relift_cpu_x86_t64_m0f_2::Op0fD4,
+        (1, 0xd5) => relift_cpu_x86_t64_m0f_2::Op0fD5,
+        (1, 0xd6) => relift_cpu_x86_t64_m0f_2::Op0fD6,
+        (1, 0xd7) => relift_cpu_x86_t64_m0f_2::Op0fD7,
+        (1, 0xd8) => relift_cpu_x86_t64_m0f_2::Op0fD8,
+        (1, 0xd9) => relift_cpu_x86_t64_m0f_2::Op0fD9,
+        (1, 0xda) => relift_cpu_x86_t64_m0f_2::Op0fDA,
+        (1, 0xdb) => relift_cpu_x86_t64_m0f_2::Op0fDB,
+        (1, 0xdc) => relift_cpu_x86_t64_m0f_3::Op0fDC,
+        (1, 0xdd) => relift_cpu_x86_t64_m0f_3::Op0fDD,
+        (1, 0xde) => relift_cpu_x86_t64_m0f_3::Op0fDE,
+        (1, 0xdf) => relift_cpu_x86_t64_m0f_3::Op0fDF,
+        (1, 0xe0) => relift_cpu_x86_t64_m0f_3::Op0fE0,
+        (1, 0xe1) => relift_cpu_x86_t64_m0f_3::Op0fE1,
+        (1, 0xe2) => relift_cpu_x86_t64_m0f_3::Op0fE2,
+        (1, 0xe3) => relift_cpu_x86_t64_m0f_3::Op0fE3,
+        (1, 0xe4) => relift_cpu_x86_t64_m0f_3::Op0fE4,
+        (1, 0xe5) => relift_cpu_x86_t64_m0f_3::Op0fE5,
+        (1, 0xe6) => relift_cpu_x86_t64_m0f_3::Op0fE6,
+        (1, 0xe7) => relift_cpu_x86_t64_m0f_3::Op0fE7,
+        (1, 0xe8) => relift_cpu_x86_t64_m0f_3::Op0fE8,
+        (1, 0xe9) => relift_cpu_x86_t64_m0f_3::Op0fE9,
+        (1, 0xea) => relift_cpu_x86_t64_m0f_3::Op0fEA,
+        (1, 0xeb) => relift_cpu_x86_t64_m0f_3::Op0fEB,
+        (1, 0xec) => relift_cpu_x86_t64_m0f_3::Op0fEC,
+        (1, 0xed) => relift_cpu_x86_t64_m0f_3::Op0fED,
+        (1, 0xee) => relift_cpu_x86_t64_m0f_3::Op0fEE,
+        (1, 0xef) => relift_cpu_x86_t64_m0f_3::Op0fEF,
+        (1, 0xf0) => relift_cpu_x86_t64_m0f_3::Op0fF0,
+        (1, 0xf1) => relift_cpu_x86_t64_m0f_3::Op0fF1,
+        (1, 0xf2) => relift_cpu_x86_t64_m0f_3::Op0fF2,
+        (1, 0xf3) => relift_cpu_x86_t64_m0f_3::Op0fF3,
+        (1, 0xf4) => relift_cpu_x86_t64_m0f_3::Op0fF4,
+        (1, 0xf5) => relift_cpu_x86_t64_m0f_3::Op0fF5,
+        (1, 0xf6) => relift_cpu_x86_t64_m0f_3::Op0fF6,
+        (1, 0xf7) => relift_cpu_x86_t64_m0f_3::Op0fF7,
+        (1, 0xf8) => relift_cpu_x86_t64_m0f_3::Op0fF8,
+        (1, 0xf9) => relift_cpu_x86_t64_m0f_3::Op0fF9,
+        (1, 0xfa) => relift_cpu_x86_t64_m0f_3::Op0fFA,
+        (1, 0xfb) => relift_cpu_x86_t64_m0f_3::Op0fFB,
+        (1, 0xfc) => relift_cpu_x86_t64_m0f_3::Op0fFC,
+        (1, 0xfd) => relift_cpu_x86_t64_m0f_3::Op0fFD,
+        (1, 0xfe) => relift_cpu_x86_t64_m0f_3::Op0fFE,
+        (1, 0xff) => relift_cpu_x86_t64_m0f_3::Op0fFF,
+        (2, 0x00) => relift_cpu_x86_t64_m0f38_0::Op0f3800,
+        (2, 0x01) => relift_cpu_x86_t64_m0f38_0::Op0f3801,
+        (2, 0x02) => relift_cpu_x86_t64_m0f38_0::Op0f3802,
+        (2, 0x03) => relift_cpu_x86_t64_m0f38_0::Op0f3803,
+        (2, 0x04) => relift_cpu_x86_t64_m0f38_0::Op0f3804,
+        (2, 0x05) => relift_cpu_x86_t64_m0f38_0::Op0f3805,
+        (2, 0x06) => relift_cpu_x86_t64_m0f38_0::Op0f3806,
+        (2, 0x07) => relift_cpu_x86_t64_m0f38_0::Op0f3807,
+        (2, 0x08) => relift_cpu_x86_t64_m0f38_0::Op0f3808,
+        (2, 0x09) => relift_cpu_x86_t64_m0f38_0::Op0f3809,
+        (2, 0x0a) => relift_cpu_x86_t64_m0f38_0::Op0f380A,
+        (2, 0x0b) => relift_cpu_x86_t64_m0f38_0::Op0f380B,
+        (2, 0x0c) => relift_cpu_x86_t64_m0f38_0::Op0f380C,
+        (2, 0x0d) => relift_cpu_x86_t64_m0f38_0::Op0f380D,
+        (2, 0x0e) => relift_cpu_x86_t64_m0f38_0::Op0f380E,
+        (2, 0x0f) => relift_cpu_x86_t64_m0f38_0::Op0f380F,
+        (2, 0x10) => relift_cpu_x86_t64_m0f38_0::Op0f3810,
+        (2, 0x11) => relift_cpu_x86_t64_m0f38_0::Op0f3811,
+        (2, 0x12) => relift_cpu_x86_t64_m0f38_0::Op0f3812,
+        (2, 0x13) => relift_cpu_x86_t64_m0f38_0::Op0f3813,
+        (2, 0x14) => relift_cpu_x86_t64_m0f38_0::Op0f3814,
+        (2, 0x15) => relift_cpu_x86_t64_m0f38_0::Op0f3815,
+        (2, 0x16) => relift_cpu_x86_t64_m0f38_0::Op0f3816,
+        (2, 0x17) => relift_cpu_x86_t64_m0f38_0::Op0f3817,
+        (2, 0x18) => relift_cpu_x86_t64_m0f38_0::Op0f3818,
+        (2, 0x19) => relift_cpu_x86_t64_m0f38_0::Op0f3819,
+        (2, 0x1a) => relift_cpu_x86_t64_m0f38_0::Op0f381A,
+        (2, 0x1b) => relift_cpu_x86_t64_m0f38_0::Op0f381B,
+        (2, 0x1c) => relift_cpu_x86_t64_m0f38_0::Op0f381C,
+        (2, 0x1d) => relift_cpu_x86_t64_m0f38_0::Op0f381D,
+        (2, 0x1e) => relift_cpu_x86_t64_m0f38_0::Op0f381E,
+        (2, 0x1f) => relift_cpu_x86_t64_m0f38_0::Op0f381F,
+        (2, 0x20) => relift_cpu_x86_t64_m0f38_0::Op0f3820,
+        (2, 0x21) => relift_cpu_x86_t64_m0f38_0::Op0f3821,
+        (2, 0x22) => relift_cpu_x86_t64_m0f38_0::Op0f3822,
+        (2, 0x23) => relift_cpu_x86_t64_m0f38_0::Op0f3823,
+        (2, 0x24) => relift_cpu_x86_t64_m0f38_0::Op0f3824,
+        (2, 0x25) => relift_cpu_x86_t64_m0f38_0::Op0f3825,
+        (2, 0x26) => relift_cpu_x86_t64_m0f38_0::Op0f3826,
+        (2, 0x27) => relift_cpu_x86_t64_m0f38_0::Op0f3827,
+        (2, 0x28) => relift_cpu_x86_t64_m0f38_0::Op0f3828,
+        (2, 0x29) => relift_cpu_x86_t64_m0f38_0::Op0f3829,
+        (2, 0x2a) => relift_cpu_x86_t64_m0f38_0::Op0f382A,
+        (2, 0x2b) => relift_cpu_x86_t64_m0f38_0::Op0f382B,
+        (2, 0x2c) => relift_cpu_x86_t64_m0f38_0::Op0f382C,
+        (2, 0x2d) => relift_cpu_x86_t64_m0f38_0::Op0f382D,
+        (2, 0x2e) => relift_cpu_x86_t64_m0f38_0::Op0f382E,
+        (2, 0x2f) => relift_cpu_x86_t64_m0f38_0::Op0f382F,
+        (2, 0x30) => relift_cpu_x86_t64_m0f38_0::Op0f3830,
+        (2, 0x31) => relift_cpu_x86_t64_m0f38_0::Op0f3831,
+        (2, 0x32) => relift_cpu_x86_t64_m0f38_0::Op0f3832,
+        (2, 0x33) => relift_cpu_x86_t64_m0f38_0::Op0f3833,
+        (2, 0x34) => relift_cpu_x86_t64_m0f38_0::Op0f3834,
+        (2, 0x35) => relift_cpu_x86_t64_m0f38_0::Op0f3835,
+        (2, 0x36) => relift_cpu_x86_t64_m0f38_0::Op0f3836,
+        (2, 0x37) => relift_cpu_x86_t64_m0f38_0::Op0f3837,
+        (2, 0x38) => relift_cpu_x86_t64_m0f38_0::Op0f3838,
+        (2, 0x39) => relift_cpu_x86_t64_m0f38_0::Op0f3839,
+        (2, 0x3a) => relift_cpu_x86_t64_m0f38_0::Op0f383A,
+        (2, 0x3b) => relift_cpu_x86_t64_m0f38_0::Op0f383B,
+        (2, 0x3c) => relift_cpu_x86_t64_m0f38_0::Op0f383C,
+        (2, 0x3d) => relift_cpu_x86_t64_m0f38_0::Op0f383D,
+        (2, 0x3e) => relift_cpu_x86_t64_m0f38_0::Op0f383E,
+        (2, 0x3f) => relift_cpu_x86_t64_m0f38_0::Op0f383F,
+        (2, 0x40) => relift_cpu_x86_t64_m0f38_0::Op0f3840,
+        (2, 0x41) => relift_cpu_x86_t64_m0f38_0::Op0f3841,
+        (2, 0x42) => relift_cpu_x86_t64_m0f38_0::Op0f3842,
+        (2, 0x43) => relift_cpu_x86_t64_m0f38_0::Op0f3843,
+        (2, 0x44) => relift_cpu_x86_t64_m0f38_0::Op0f3844,
+        (2, 0x45) => relift_cpu_x86_t64_m0f38_0::Op0f3845,
+        (2, 0x46) => relift_cpu_x86_t64_m0f38_0::Op0f3846,
+        (2, 0x47) => relift_cpu_x86_t64_m0f38_0::Op0f3847,
+        (2, 0x48) => relift_cpu_x86_t64_m0f38_0::Op0f3848,
+        (2, 0x49) => relift_cpu_x86_t64_m0f38_0::Op0f3849,
+        (2, 0x4a) => relift_cpu_x86_t64_m0f38_0::Op0f384A,
+        (2, 0x4b) => relift_cpu_x86_t64_m0f38_0::Op0f384B,
+        (2, 0x4c) => relift_cpu_x86_t64_m0f38_0::Op0f384C,
+        (2, 0x4d) => relift_cpu_x86_t64_m0f38_0::Op0f384D,
+        (2, 0x4e) => relift_cpu_x86_t64_m0f38_0::Op0f384E,
+        (2, 0x4f) => relift_cpu_x86_t64_m0f38_0::Op0f384F,
+        (2, 0x50) => relift_cpu_x86_t64_m0f38_0::Op0f3850,
+        (2, 0x51) => relift_cpu_x86_t64_m0f38_0::Op0f3851,
+        (2, 0x52) => relift_cpu_x86_t64_m0f38_0::Op0f3852,
+        (2, 0x53) => relift_cpu_x86_t64_m0f38_0::Op0f3853,
+        (2, 0x54) => relift_cpu_x86_t64_m0f38_0::Op0f3854,
+        (2, 0x55) => relift_cpu_x86_t64_m0f38_0::Op0f3855,
+        (2, 0x56) => relift_cpu_x86_t64_m0f38_0::Op0f3856,
+        (2, 0x57) => relift_cpu_x86_t64_m0f38_0::Op0f3857,
+        (2, 0x58) => relift_cpu_x86_t64_m0f38_0::Op0f3858,
+        (2, 0x59) => relift_cpu_x86_t64_m0f38_0::Op0f3859,
+        (2, 0x5a) => relift_cpu_x86_t64_m0f38_0::Op0f385A,
+        (2, 0x5b) => relift_cpu_x86_t64_m0f38_0::Op0f385B,
+        (2, 0x5c) => relift_cpu_x86_t64_m0f38_0::Op0f385C,
+        (2, 0x5d) => relift_cpu_x86_t64_m0f38_0::Op0f385D,
+        (2, 0x5e) => relift_cpu_x86_t64_m0f38_0::Op0f385E,
+        (2, 0x5f) => relift_cpu_x86_t64_m0f38_0::Op0f385F,
+        (2, 0x60) => relift_cpu_x86_t64_m0f38_0::Op0f3860,
+        (2, 0x61) => relift_cpu_x86_t64_m0f38_0::Op0f3861,
+        (2, 0x62) => relift_cpu_x86_t64_m0f38_0::Op0f3862,
+        (2, 0x63) => relift_cpu_x86_t64_m0f38_0::Op0f3863,
+        (2, 0x64) => relift_cpu_x86_t64_m0f38_0::Op0f3864,
+        (2, 0x65) => relift_cpu_x86_t64_m0f38_0::Op0f3865,
+        (2, 0x66) => relift_cpu_x86_t64_m0f38_0::Op0f3866,
+        (2, 0x67) => relift_cpu_x86_t64_m0f38_0::Op0f3867,
+        (2, 0x68) => relift_cpu_x86_t64_m0f38_0::Op0f3868,
+        (2, 0x69) => relift_cpu_x86_t64_m0f38_0::Op0f3869,
+        (2, 0x6a) => relift_cpu_x86_t64_m0f38_0::Op0f386A,
+        (2, 0x6b) => relift_cpu_x86_t64_m0f38_0::Op0f386B,
+        (2, 0x6c) => relift_cpu_x86_t64_m0f38_0::Op0f386C,
+        (2, 0x6d) => relift_cpu_x86_t64_m0f38_0::Op0f386D,
+        (2, 0x6e) => relift_cpu_x86_t64_m0f38_0::Op0f386E,
+        (2, 0x6f) => relift_cpu_x86_t64_m0f38_0::Op0f386F,
+        (2, 0x70) => relift_cpu_x86_t64_m0f38_0::Op0f3870,
+        (2, 0x71) => relift_cpu_x86_t64_m0f38_0::Op0f3871,
+        (2, 0x72) => relift_cpu_x86_t64_m0f38_0::Op0f3872,
+        (2, 0x73) => relift_cpu_x86_t64_m0f38_0::Op0f3873,
+        (2, 0x74) => relift_cpu_x86_t64_m0f38_0::Op0f3874,
+        (2, 0x75) => relift_cpu_x86_t64_m0f38_0::Op0f3875,
+        (2, 0x76) => relift_cpu_x86_t64_m0f38_0::Op0f3876,
+        (2, 0x77) => relift_cpu_x86_t64_m0f38_0::Op0f3877,
+        (2, 0x78) => relift_cpu_x86_t64_m0f38_0::Op0f3878,
+        (2, 0x79) => relift_cpu_x86_t64_m0f38_0::Op0f3879,
+        (2, 0x7a) => relift_cpu_x86_t64_m0f38_0::Op0f387A,
+        (2, 0x7b) => relift_cpu_x86_t64_m0f38_0::Op0f387B,
+        (2, 0x7c) => relift_cpu_x86_t64_m0f38_0::Op0f387C,
+        (2, 0x7d) => relift_cpu_x86_t64_m0f38_0::Op0f387D,
+        (2, 0x7e) => relift_cpu_x86_t64_m0f38_0::Op0f387E,
+        (2, 0x7f) => relift_cpu_x86_t64_m0f38_0::Op0f387F,
+        (2, 0x80) => relift_cpu_x86_t64_m0f38_0::Op0f3880,
+        (2, 0x81) => relift_cpu_x86_t64_m0f38_0::Op0f3881,
+        (2, 0x83) => relift_cpu_x86_t64_m0f38_0::Op0f3883,
+        (2, 0x84) => relift_cpu_x86_t64_m0f38_0::Op0f3884,
+        (2, 0x85) => relift_cpu_x86_t64_m0f38_0::Op0f3885,
+        (2, 0x86) => relift_cpu_x86_t64_m0f38_0::Op0f3886,
+        (2, 0x87) => relift_cpu_x86_t64_m0f38_0::Op0f3887,
+        (2, 0x88) => relift_cpu_x86_t64_m0f38_0::Op0f3888,
+        (2, 0x89) => relift_cpu_x86_t64_m0f38_0::Op0f3889,
+        (2, 0x8a) => relift_cpu_x86_t64_m0f38_0::Op0f388A,
+        (2, 0x8b) => relift_cpu_x86_t64_m0f38_0::Op0f388B,
+        (2, 0x8c) => relift_cpu_x86_t64_m0f38_0::Op0f388C,
+        (2, 0x8d) => relift_cpu_x86_t64_m0f38_0::Op0f388D,
+        (2, 0x8e) => relift_cpu_x86_t64_m0f38_0::Op0f388E,
+        (2, 0x8f) => relift_cpu_x86_t64_m0f38_0::Op0f388F,
+        (2, 0x90) => relift_cpu_x86_t64_m0f38_0::Op0f3890,
+        (2, 0x91) => relift_cpu_x86_t64_m0f38_0::Op0f3891,
+        (2, 0x92) => relift_cpu_x86_t64_m0f38_0::Op0f3892,
+        (2, 0x93) => relift_cpu_x86_t64_m0f38_0::Op0f3893,
+        (2, 0x94) => relift_cpu_x86_t64_m0f38_0::Op0f3894,
+        (2, 0x95) => relift_cpu_x86_t64_m0f38_0::Op0f3895,
+        (2, 0x96) => relift_cpu_x86_t64_m0f38_0::Op0f3896,
+        (2, 0x97) => relift_cpu_x86_t64_m0f38_0::Op0f3897,
+        (2, 0x98) => relift_cpu_x86_t64_m0f38_0::Op0f3898,
+        (2, 0x99) => relift_cpu_x86_t64_m0f38_0::Op0f3899,
+        (2, 0x9a) => relift_cpu_x86_t64_m0f38_0::Op0f389A,
+        (2, 0x9b) => relift_cpu_x86_t64_m0f38_0::Op0f389B,
+        (2, 0x9c) => relift_cpu_x86_t64_m0f38_0::Op0f389C,
+        (2, 0x9d) => relift_cpu_x86_t64_m0f38_0::Op0f389D,
+        (2, 0x9e) => relift_cpu_x86_t64_m0f38_0::Op0f389E,
+        (2, 0x9f) => relift_cpu_x86_t64_m0f38_0::Op0f389F,
+        (2, 0xa0) => relift_cpu_x86_t64_m0f38_0::Op0f38A0,
+        (2, 0xa1) => relift_cpu_x86_t64_m0f38_0::Op0f38A1,
+        (2, 0xa2) => relift_cpu_x86_t64_m0f38_0::Op0f38A2,
+        (2, 0xa3) => relift_cpu_x86_t64_m0f38_0::Op0f38A3,
+        (2, 0xa4) => relift_cpu_x86_t64_m0f38_0::Op0f38A4,
+        (2, 0xa5) => relift_cpu_x86_t64_m0f38_0::Op0f38A5,
+        (2, 0xa6) => relift_cpu_x86_t64_m0f38_0::Op0f38A6,
+        (2, 0xa7) => relift_cpu_x86_t64_m0f38_0::Op0f38A7,
+        (2, 0xa8) => relift_cpu_x86_t64_m0f38_0::Op0f38A8,
+        (2, 0xa9) => relift_cpu_x86_t64_m0f38_0::Op0f38A9,
+        (2, 0xaa) => relift_cpu_x86_t64_m0f38_0::Op0f38AA,
+        (2, 0xab) => relift_cpu_x86_t64_m0f38_0::Op0f38AB,
+        (2, 0xac) => relift_cpu_x86_t64_m0f38_0::Op0f38AC,
+        (2, 0xad) => relift_cpu_x86_t64_m0f38_0::Op0f38AD,
+        (2, 0xae) => relift_cpu_x86_t64_m0f38_0::Op0f38AE,
+        (2, 0xaf) => relift_cpu_x86_t64_m0f38_0::Op0f38AF,
+        (2, 0xb0) => relift_cpu_x86_t64_m0f38_0::Op0f38B0,
+        (2, 0xb1) => relift_cpu_x86_t64_m0f38_0::Op0f38B1,
+        (2, 0xb2) => relift_cpu_x86_t64_m0f38_0::Op0f38B2,
+        (2, 0xb3) => relift_cpu_x86_t64_m0f38_0::Op0f38B3,
+        (2, 0xb4) => relift_cpu_x86_t64_m0f38_0::Op0f38B4,
+        (2, 0xb5) => relift_cpu_x86_t64_m0f38_0::Op0f38B5,
+        (2, 0xb6) => relift_cpu_x86_t64_m0f38_0::Op0f38B6,
+        (2, 0xb7) => relift_cpu_x86_t64_m0f38_0::Op0f38B7,
+        (2, 0xb8) => relift_cpu_x86_t64_m0f38_0::Op0f38B8,
+        (2, 0xb9) => relift_cpu_x86_t64_m0f38_0::Op0f38B9,
+        (2, 0xba) => relift_cpu_x86_t64_m0f38_0::Op0f38BA,
+        (2, 0xbb) => relift_cpu_x86_t64_m0f38_0::Op0f38BB,
+        (2, 0xbc) => relift_cpu_x86_t64_m0f38_0::Op0f38BC,
+        (2, 0xbd) => relift_cpu_x86_t64_m0f38_0::Op0f38BD,
+        (2, 0xbe) => relift_cpu_x86_t64_m0f38_0::Op0f38BE,
+        (2, 0xbf) => relift_cpu_x86_t64_m0f38_0::Op0f38BF,
+        (2, 0xc0) => relift_cpu_x86_t64_m0f38_0::Op0f38C0,
+        (2, 0xc1) => relift_cpu_x86_t64_m0f38_0::Op0f38C1,
+        (2, 0xc2) => relift_cpu_x86_t64_m0f38_0::Op0f38C2,
+        (2, 0xc3) => relift_cpu_x86_t64_m0f38_0::Op0f38C3,
+        (2, 0xc4) => relift_cpu_x86_t64_m0f38_0::Op0f38C4,
+        (2, 0xc5) => relift_cpu_x86_t64_m0f38_0::Op0f38C5,
+        (2, 0xc6) => relift_cpu_x86_t64_m0f38_0::Op0f38C6,
+        (2, 0xc7) => relift_cpu_x86_t64_m0f38_0::Op0f38C7,
+        (2, 0xc8) => relift_cpu_x86_t64_m0f38_0::Op0f38C8,
+        (2, 0xc9) => relift_cpu_x86_t64_m0f38_0::Op0f38C9,
+        (2, 0xca) => relift_cpu_x86_t64_m0f38_0::Op0f38CA,
+        (2, 0xcb) => relift_cpu_x86_t64_m0f38_0::Op0f38CB,
+        (2, 0xcc) => relift_cpu_x86_t64_m0f38_0::Op0f38CC,
+        (2, 0xcd) => relift_cpu_x86_t64_m0f38_0::Op0f38CD,
+        (2, 0xce) => relift_cpu_x86_t64_m0f38_0::Op0f38CE,
+        (2, 0xcf) => relift_cpu_x86_t64_m0f38_0::Op0f38CF,
+        (2, 0xd0) => relift_cpu_x86_t64_m0f38_0::Op0f38D0,
+        (2, 0xd1) => relift_cpu_x86_t64_m0f38_0::Op0f38D1,
+        (2, 0xd2) => relift_cpu_x86_t64_m0f38_0::Op0f38D2,
+        (2, 0xd3) => relift_cpu_x86_t64_m0f38_0::Op0f38D3,
+        (2, 0xd4) => relift_cpu_x86_t64_m0f38_0::Op0f38D4,
+        (2, 0xd5) => relift_cpu_x86_t64_m0f38_0::Op0f38D5,
+        (2, 0xd6) => relift_cpu_x86_t64_m0f38_0::Op0f38D6,
+        (2, 0xd7) => relift_cpu_x86_t64_m0f38_0::Op0f38D7,
+        (2, 0xd8) => relift_cpu_x86_t64_m0f38_0::Op0f38D8,
+        (2, 0xd9) => relift_cpu_x86_t64_m0f38_0::Op0f38D9,
+        (2, 0xda) => relift_cpu_x86_t64_m0f38_0::Op0f38DA,
+        (2, 0xe0) => relift_cpu_x86_t64_m0f38_0::Op0f38E0,
+        (2, 0xe1) => relift_cpu_x86_t64_m0f38_0::Op0f38E1,
+        (2, 0xe2) => relift_cpu_x86_t64_m0f38_0::Op0f38E2,
+        (2, 0xe3) => relift_cpu_x86_t64_m0f38_0::Op0f38E3,
+        (2, 0xe4) => relift_cpu_x86_t64_m0f38_0::Op0f38E4,
+        (2, 0xe5) => relift_cpu_x86_t64_m0f38_0::Op0f38E5,
+        (2, 0xe6) => relift_cpu_x86_t64_m0f38_0::Op0f38E6,
+        (2, 0xe7) => relift_cpu_x86_t64_m0f38_0::Op0f38E7,
+        (2, 0xe8) => relift_cpu_x86_t64_m0f38_0::Op0f38E8,
+        (2, 0xe9) => relift_cpu_x86_t64_m0f38_0::Op0f38E9,
+        (2, 0xea) => relift_cpu_x86_t64_m0f38_0::Op0f38EA,
+        (2, 0xeb) => relift_cpu_x86_t64_m0f38_0::Op0f38EB,
+        (2, 0xec) => relift_cpu_x86_t64_m0f38_0::Op0f38EC,
+        (2, 0xed) => relift_cpu_x86_t64_m0f38_0::Op0f38ED,
+        (2, 0xee) => relift_cpu_x86_t64_m0f38_0::Op0f38EE,
+        (2, 0xef) => relift_cpu_x86_t64_m0f38_0::Op0f38EF,
+        (2, 0xf0) => relift_cpu_x86_t64_m0f38_0::Op0f38F0,
+        (2, 0xf1) => relift_cpu_x86_t64_m0f38_0::Op0f38F1,
+        (2, 0xf2) => relift_cpu_x86_t64_m0f38_0::Op0f38F2,
+        (2, 0xf3) => relift_cpu_x86_t64_m0f38_0::Op0f38F3,
+        (2, 0xf4) => relift_cpu_x86_t64_m0f38_0::Op0f38F4,
+        (2, 0xf5) => relift_cpu_x86_t64_m0f38_0::Op0f38F5,
+        (2, 0xf6) => relift_cpu_x86_t64_m0f38_0::Op0f38F6,
+        (2, 0xf7) => relift_cpu_x86_t64_m0f38_0::Op0f38F7,
+        (2, 0xf8) => relift_cpu_x86_t64_m0f38_0::Op0f38F8,
+        (2, 0xf9) => relift_cpu_x86_t64_m0f38_0::Op0f38F9,
+        (2, 0xfa) => relift_cpu_x86_t64_m0f38_0::Op0f38FA,
+        (2, 0xfb) => relift_cpu_x86_t64_m0f38_0::Op0f38FB,
+        (2, 0xfc) => relift_cpu_x86_t64_m0f38_0::Op0f38FC,
+        (2, 0xfd) => relift_cpu_x86_t64_m0f38_0::Op0f38FD,
+        (2, 0xfe) => relift_cpu_x86_t64_m0f38_0::Op0f38FE,
+        (2, 0xff) => relift_cpu_x86_t64_m0f38_0::Op0f38FF,
+        (3, 0x00) => relift_cpu_x86_t64_m0f3a_0::Op0f3a00,
+        (3, 0x01) => relift_cpu_x86_t64_m0f3a_0::Op0f3a01,
+        (3, 0x02) => relift_cpu_x86_t64_m0f3a_0::Op0f3a02,
+        (3, 0x03) => relift_cpu_x86_t64_m0f3a_0::Op0f3a03,
+        (3, 0x04) => relift_cpu_x86_t64_m0f3a_0::Op0f3a04,
+        (3, 0x05) => relift_cpu_x86_t64_m0f3a_0::Op0f3a05,
+        (3, 0x06) => relift_cpu_x86_t64_m0f3a_0::Op0f3a06,
+        (3, 0x07) => relift_cpu_x86_t64_m0f3a_0::Op0f3a07,
+        (3, 0x08) => relift_cpu_x86_t64_m0f3a_0::Op0f3a08,
+        (3, 0x09) => relift_cpu_x86_t64_m0f3a_0::Op0f3a09,
+        (3, 0x0a) => relift_cpu_x86_t64_m0f3a_0::Op0f3a0A,
+        (3, 0x0b) => relift_cpu_x86_t64_m0f3a_0::Op0f3a0B,
+        (3, 0x0c) => relift_cpu_x86_t64_m0f3a_0::Op0f3a0C,
+        (3, 0x0d) => relift_cpu_x86_t64_m0f3a_0::Op0f3a0D,
+        (3, 0x0e) => relift_cpu_x86_t64_m0f3a_0::Op0f3a0E,
+        (3, 0x0f) => relift_cpu_x86_t64_m0f3a_0::Op0f3a0F,
+        (3, 0x10) => relift_cpu_x86_t64_m0f3a_0::Op0f3a10,
+        (3, 0x11) => relift_cpu_x86_t64_m0f3a_0::Op0f3a11,
+        (3, 0x12) => relift_cpu_x86_t64_m0f3a_0::Op0f3a12,
+        (3, 0x13) => relift_cpu_x86_t64_m0f3a_0::Op0f3a13,
+        (3, 0x14) => relift_cpu_x86_t64_m0f3a_0::Op0f3a14,
+        (3, 0x15) => relift_cpu_x86_t64_m0f3a_0::Op0f3a15,
+        (3, 0x16) => relift_cpu_x86_t64_m0f3a_0::Op0f3a16,
+        (3, 0x17) => relift_cpu_x86_t64_m0f3a_0::Op0f3a17,
+        (3, 0x18) => relift_cpu_x86_t64_m0f3a_0::Op0f3a18,
+        (3, 0x19) => relift_cpu_x86_t64_m0f3a_0::Op0f3a19,
+        (3, 0x1a) => relift_cpu_x86_t64_m0f3a_0::Op0f3a1A,
+        (3, 0x1b) => relift_cpu_x86_t64_m0f3a_0::Op0f3a1B,
+        (3, 0x1c) => relift_cpu_x86_t64_m0f3a_0::Op0f3a1C,
+        (3, 0x1d) => relift_cpu_x86_t64_m0f3a_0::Op0f3a1D,
+        (3, 0x1e) => relift_cpu_x86_t64_m0f3a_0::Op0f3a1E,
+        (3, 0x1f) => relift_cpu_x86_t64_m0f3a_0::Op0f3a1F,
+        (3, 0x20) => relift_cpu_x86_t64_m0f3a_0::Op0f3a20,
+        (3, 0x21) => relift_cpu_x86_t64_m0f3a_0::Op0f3a21,
+        (3, 0x22) => relift_cpu_x86_t64_m0f3a_0::Op0f3a22,
+        (3, 0x23) => relift_cpu_x86_t64_m0f3a_0::Op0f3a23,
+        (3, 0x24) => relift_cpu_x86_t64_m0f3a_0::Op0f3a24,
+        (3, 0x25) => relift_cpu_x86_t64_m0f3a_0::Op0f3a25,
+        (3, 0x26) => relift_cpu_x86_t64_m0f3a_0::Op0f3a26,
+        (3, 0x27) => relift_cpu_x86_t64_m0f3a_0::Op0f3a27,
+        (3, 0x28) => relift_cpu_x86_t64_m0f3a_0::Op0f3a28,
+        (3, 0x29) => relift_cpu_x86_t64_m0f3a_0::Op0f3a29,
+        (3, 0x2a) => relift_cpu_x86_t64_m0f3a_0::Op0f3a2A,
+        (3, 0x2b) => relift_cpu_x86_t64_m0f3a_0::Op0f3a2B,
+        (3, 0x2c) => relift_cpu_x86_t64_m0f3a_0::Op0f3a2C,
+        (3, 0x2d) => relift_cpu_x86_t64_m0f3a_0::Op0f3a2D,
+        (3, 0x2e) => relift_cpu_x86_t64_m0f3a_0::Op0f3a2E,
+        (3, 0x2f) => relift_cpu_x86_t64_m0f3a_0::Op0f3a2F,
+        (3, 0x30) => relift_cpu_x86_t64_m0f3a_0::Op0f3a30,
+        (3, 0x31) => relift_cpu_x86_t64_m0f3a_0::Op0f3a31,
+        (3, 0x32) => relift_cpu_x86_t64_m0f3a_0::Op0f3a32,
+        (3, 0x33) => relift_cpu_x86_t64_m0f3a_0::Op0f3a33,
+        (3, 0x34) => relift_cpu_x86_t64_m0f3a_0::Op0f3a34,
+        (3, 0x35) => relift_cpu_x86_t64_m0f3a_0::Op0f3a35,
+        (3, 0x36) => relift_cpu_x86_t64_m0f3a_0::Op0f3a36,
+        (3, 0x37) => relift_cpu_x86_t64_m0f3a_0::Op0f3a37,
+        (3, 0x38) => relift_cpu_x86_t64_m0f3a_0::Op0f3a38,
+        (3, 0x39) => relift_cpu_x86_t64_m0f3a_0::Op0f3a39,
+        (3, 0x3a) => relift_cpu_x86_t64_m0f3a_0::Op0f3a3A,
+        (3, 0x3b) => relift_cpu_x86_t64_m0f3a_0::Op0f3a3B,
+        (3, 0x3c) => relift_cpu_x86_t64_m0f3a_0::Op0f3a3C,
+        (3, 0x3d) => relift_cpu_x86_t64_m0f3a_0::Op0f3a3D,
+        (3, 0x3e) => relift_cpu_x86_t64_m0f3a_0::Op0f3a3E,
+        (3, 0x3f) => relift_cpu_x86_t64_m0f3a_0::Op0f3a3F,
+        (3, 0x40) => relift_cpu_x86_t64_m0f3a_0::Op0f3a40,
+        (3, 0x41) => relift_cpu_x86_t64_m0f3a_0::Op0f3a41,
+        (3, 0x42) => relift_cpu_x86_t64_m0f3a_0::Op0f3a42,
+        (3, 0x43) => relift_cpu_x86_t64_m0f3a_0::Op0f3a43,
+        (3, 0x45) => relift_cpu_x86_t64_m0f3a_0::Op0f3a45,
+        (3, 0x46) => relift_cpu_x86_t64_m0f3a_0::Op0f3a46,
+        (3, 0x47) => relift_cpu_x86_t64_m0f3a_0::Op0f3a47,
+        (3, 0x48) => relift_cpu_x86_t64_m0f3a_0::Op0f3a48,
+        (3, 0x49) => relift_cpu_x86_t64_m0f3a_0::Op0f3a49,
+        (3, 0x4a) => relift_cpu_x86_t64_m0f3a_0::Op0f3a4A,
+        (3, 0x4b) => relift_cpu_x86_t64_m0f3a_0::Op0f3a4B,
+        (3, 0x4c) => relift_cpu_x86_t64_m0f3a_0::Op0f3a4C,
+        (3, 0x4d) => relift_cpu_x86_t64_m0f3a_0::Op0f3a4D,
+        (3, 0x4e) => relift_cpu_x86_t64_m0f3a_0::Op0f3a4E,
+        (3, 0x4f) => relift_cpu_x86_t64_m0f3a_0::Op0f3a4F,
+        (3, 0x50) => relift_cpu_x86_t64_m0f3a_0::Op0f3a50,
+        (3, 0x51) => relift_cpu_x86_t64_m0f3a_0::Op0f3a51,
+        (3, 0x52) => relift_cpu_x86_t64_m0f3a_0::Op0f3a52,
+        (3, 0x53) => relift_cpu_x86_t64_m0f3a_0::Op0f3a53,
+        (3, 0x54) => relift_cpu_x86_t64_m0f3a_0::Op0f3a54,
+        (3, 0x55) => relift_cpu_x86_t64_m0f3a_0::Op0f3a55,
+        (3, 0x56) => relift_cpu_x86_t64_m0f3a_0::Op0f3a56,
+        (3, 0x57) => relift_cpu_x86_t64_m0f3a_0::Op0f3a57,
+        (3, 0x58) => relift_cpu_x86_t64_m0f3a_0::Op0f3a58,
+        (3, 0x59) => relift_cpu_x86_t64_m0f3a_0::Op0f3a59,
+        (3, 0x5a) => relift_cpu_x86_t64_m0f3a_0::Op0f3a5A,
+        (3, 0x5b) => relift_cpu_x86_t64_m0f3a_0::Op0f3a5B,
+        (3, 0x5c) => relift_cpu_x86_t64_m0f3a_0::Op0f3a5C,
+        (3, 0x5d) => relift_cpu_x86_t64_m0f3a_0::Op0f3a5D,
+        (3, 0x5e) => relift_cpu_x86_t64_m0f3a_0::Op0f3a5E,
+        (3, 0x5f) => relift_cpu_x86_t64_m0f3a_0::Op0f3a5F,
+        (3, 0x64) => relift_cpu_x86_t64_m0f3a_0::Op0f3a64,
+        (3, 0x65) => relift_cpu_x86_t64_m0f3a_0::Op0f3a65,
+        (3, 0x66) => relift_cpu_x86_t64_m0f3a_0::Op0f3a66,
+        (3, 0x67) => relift_cpu_x86_t64_m0f3a_0::Op0f3a67,
+        (3, 0x68) => relift_cpu_x86_t64_m0f3a_0::Op0f3a68,
+        (3, 0x69) => relift_cpu_x86_t64_m0f3a_0::Op0f3a69,
+        (3, 0x6a) => relift_cpu_x86_t64_m0f3a_0::Op0f3a6A,
+        (3, 0x6b) => relift_cpu_x86_t64_m0f3a_0::Op0f3a6B,
+        (3, 0x6c) => relift_cpu_x86_t64_m0f3a_0::Op0f3a6C,
+        (3, 0x6d) => relift_cpu_x86_t64_m0f3a_0::Op0f3a6D,
+        (3, 0x6e) => relift_cpu_x86_t64_m0f3a_0::Op0f3a6E,
+        (3, 0x6f) => relift_cpu_x86_t64_m0f3a_0::Op0f3a6F,
+        (3, 0x70) => relift_cpu_x86_t64_m0f3a_0::Op0f3a70,
+        (3, 0x71) => relift_cpu_x86_t64_m0f3a_0::Op0f3a71,
+        (3, 0x72) => relift_cpu_x86_t64_m0f3a_0::Op0f3a72,
+        (3, 0x73) => relift_cpu_x86_t64_m0f3a_0::Op0f3a73,
+        (3, 0x74) => relift_cpu_x86_t64_m0f3a_0::Op0f3a74,
+        (3, 0x75) => relift_cpu_x86_t64_m0f3a_0::Op0f3a75,
+        (3, 0x76) => relift_cpu_x86_t64_m0f3a_0::Op0f3a76,
+        (3, 0x77) => relift_cpu_x86_t64_m0f3a_0::Op0f3a77,
+        (3, 0x78) => relift_cpu_x86_t64_m0f3a_0::Op0f3a78,
+        (3, 0x79) => relift_cpu_x86_t64_m0f3a_0::Op0f3a79,
+        (3, 0x7a) => relift_cpu_x86_t64_m0f3a_0::Op0f3a7A,
+        (3, 0x7b) => relift_cpu_x86_t64_m0f3a_0::Op0f3a7B,
+        (3, 0x7c) => relift_cpu_x86_t64_m0f3a_0::Op0f3a7C,
+        (3, 0x7d) => relift_cpu_x86_t64_m0f3a_0::Op0f3a7D,
+        (3, 0x7e) => relift_cpu_x86_t64_m0f3a_0::Op0f3a7E,
+        (3, 0x7f) => relift_cpu_x86_t64_m0f3a_0::Op0f3a7F,
+        (3, 0x80) => relift_cpu_x86_t64_m0f3a_0::Op0f3a80,
+        (3, 0x81) => relift_cpu_x86_t64_m0f3a_0::Op0f3a81,
+        (3, 0x82) => relift_cpu_x86_t64_m0f3a_0::Op0f3a82,
+        (3, 0x83) => relift_cpu_x86_t64_m0f3a_0::Op0f3a83,
+        (3, 0x84) => relift_cpu_x86_t64_m0f3a_0::Op0f3a84,
+        (3, 0x85) => relift_cpu_x86_t64_m0f3a_0::Op0f3a85,
+        (3, 0x86) => relift_cpu_x86_t64_m0f3a_0::Op0f3a86,
+        (3, 0x87) => relift_cpu_x86_t64_m0f3a_0::Op0f3a87,
+        (3, 0x88) => relift_cpu_x86_t64_m0f3a_0::Op0f3a88,
+        (3, 0x89) => relift_cpu_x86_t64_m0f3a_0::Op0f3a89,
+        (3, 0x8a) => relift_cpu_x86_t64_m0f3a_0::Op0f3a8A,
+        (3, 0x8b) => relift_cpu_x86_t64_m0f3a_0::Op0f3a8B,
+        (3, 0x8c) => relift_cpu_x86_t64_m0f3a_0::Op0f3a8C,
+        (3, 0x8d) => relift_cpu_x86_t64_m0f3a_0::Op0f3a8D,
+        (3, 0x8e) => relift_cpu_x86_t64_m0f3a_0::Op0f3a8E,
+        (3, 0x8f) => relift_cpu_x86_t64_m0f3a_0::Op0f3a8F,
+        (3, 0x90) => relift_cpu_x86_t64_m0f3a_0::Op0f3a90,
+        (3, 0x91) => relift_cpu_x86_t64_m0f3a_0::Op0f3a91,
+        (3, 0x92) => relift_cpu_x86_t64_m0f3a_0::Op0f3a92,
+        (3, 0x93) => relift_cpu_x86_t64_m0f3a_0::Op0f3a93,
+        (3, 0x94) => relift_cpu_x86_t64_m0f3a_0::Op0f3a94,
+        (3, 0x95) => relift_cpu_x86_t64_m0f3a_0::Op0f3a95,
+        (3, 0x96) => relift_cpu_x86_t64_m0f3a_0::Op0f3a96,
+        (3, 0x97) => relift_cpu_x86_t64_m0f3a_0::Op0f3a97,
+        (3, 0x98) => relift_cpu_x86_t64_m0f3a_0::Op0f3a98,
+        (3, 0x99) => relift_cpu_x86_t64_m0f3a_0::Op0f3a99,
+        (3, 0x9a) => relift_cpu_x86_t64_m0f3a_0::Op0f3a9A,
+        (3, 0x9b) => relift_cpu_x86_t64_m0f3a_0::Op0f3a9B,
+        (3, 0x9c) => relift_cpu_x86_t64_m0f3a_0::Op0f3a9C,
+        (3, 0x9d) => relift_cpu_x86_t64_m0f3a_0::Op0f3a9D,
+        (3, 0x9e) => relift_cpu_x86_t64_m0f3a_0::Op0f3a9E,
+        (3, 0x9f) => relift_cpu_x86_t64_m0f3a_0::Op0f3a9F,
+        (3, 0xa0) => relift_cpu_x86_t64_m0f3a_0::Op0f3aA0,
+        (3, 0xa1) => relift_cpu_x86_t64_m0f3a_0::Op0f3aA1,
+        (3, 0xa2) => relift_cpu_x86_t64_m0f3a_0::Op0f3aA2,
+        (3, 0xa3) => relift_cpu_x86_t64_m0f3a_0::Op0f3aA3,
+        (3, 0xa4) => relift_cpu_x86_t64_m0f3a_0::Op0f3aA4,
+        (3, 0xa5) => relift_cpu_x86_t64_m0f3a_0::Op0f3aA5,
+        (3, 0xa6) => relift_cpu_x86_t64_m0f3a_0::Op0f3aA6,
+        (3, 0xa7) => relift_cpu_x86_t64_m0f3a_0::Op0f3aA7,
+        (3, 0xa8) => relift_cpu_x86_t64_m0f3a_0::Op0f3aA8,
+        (3, 0xa9) => relift_cpu_x86_t64_m0f3a_0::Op0f3aA9,
+        (3, 0xaa) => relift_cpu_x86_t64_m0f3a_0::Op0f3aAA,
+        (3, 0xab) => relift_cpu_x86_t64_m0f3a_0::Op0f3aAB,
+        (3, 0xac) => relift_cpu_x86_t64_m0f3a_0::Op0f3aAC,
+        (3, 0xad) => relift_cpu_x86_t64_m0f3a_0::Op0f3aAD,
+        (3, 0xae) => relift_cpu_x86_t64_m0f3a_0::Op0f3aAE,
+        (3, 0xaf) => relift_cpu_x86_t64_m0f3a_0::Op0f3aAF,
+        (3, 0xb0) => relift_cpu_x86_t64_m0f3a_0::Op0f3aB0,
+        (3, 0xb1) => relift_cpu_x86_t64_m0f3a_0::Op0f3aB1,
+        (3, 0xb2) => relift_cpu_x86_t64_m0f3a_0::Op0f3aB2,
+        (3, 0xb3) => relift_cpu_x86_t64_m0f3a_0::Op0f3aB3,
+        (3, 0xb4) => relift_cpu_x86_t64_m0f3a_0::Op0f3aB4,
+        (3, 0xb5) => relift_cpu_x86_t64_m0f3a_0::Op0f3aB5,
+        (3, 0xb6) => relift_cpu_x86_t64_m0f3a_0::Op0f3aB6,
+        (3, 0xb7) => relift_cpu_x86_t64_m0f3a_0::Op0f3aB7,
+        (3, 0xb8) => relift_cpu_x86_t64_m0f3a_0::Op0f3aB8,
+        (3, 0xb9) => relift_cpu_x86_t64_m0f3a_0::Op0f3aB9,
+        (3, 0xba) => relift_cpu_x86_t64_m0f3a_0::Op0f3aBA,
+        (3, 0xbb) => relift_cpu_x86_t64_m0f3a_0::Op0f3aBB,
+        (3, 0xbc) => relift_cpu_x86_t64_m0f3a_0::Op0f3aBC,
+        (3, 0xbd) => relift_cpu_x86_t64_m0f3a_0::Op0f3aBD,
+        (3, 0xbe) => relift_cpu_x86_t64_m0f3a_0::Op0f3aBE,
+        (3, 0xbf) => relift_cpu_x86_t64_m0f3a_0::Op0f3aBF,
+        (3, 0xc0) => relift_cpu_x86_t64_m0f3a_0::Op0f3aC0,
+        (3, 0xc1) => relift_cpu_x86_t64_m0f3a_0::Op0f3aC1,
+        (3, 0xc2) => relift_cpu_x86_t64_m0f3a_0::Op0f3aC2,
+        (3, 0xc3) => relift_cpu_x86_t64_m0f3a_0::Op0f3aC3,
+        (3, 0xc4) => relift_cpu_x86_t64_m0f3a_0::Op0f3aC4,
+        (3, 0xc5) => relift_cpu_x86_t64_m0f3a_0::Op0f3aC5,
+        (3, 0xc6) => relift_cpu_x86_t64_m0f3a_0::Op0f3aC6,
+        (3, 0xc7) => relift_cpu_x86_t64_m0f3a_0::Op0f3aC7,
+        (3, 0xc8) => relift_cpu_x86_t64_m0f3a_0::Op0f3aC8,
+        (3, 0xc9) => relift_cpu_x86_t64_m0f3a_0::Op0f3aC9,
+        (3, 0xca) => relift_cpu_x86_t64_m0f3a_0::Op0f3aCA,
+        (3, 0xcb) => relift_cpu_x86_t64_m0f3a_0::Op0f3aCB,
+        (3, 0xcc) => relift_cpu_x86_t64_m0f3a_0::Op0f3aCC,
+        (3, 0xcd) => relift_cpu_x86_t64_m0f3a_0::Op0f3aCD,
+        (3, 0xce) => relift_cpu_x86_t64_m0f3a_0::Op0f3aCE,
+        (3, 0xd0) => relift_cpu_x86_t64_m0f3a_0::Op0f3aD0,
+        (3, 0xd1) => relift_cpu_x86_t64_m0f3a_0::Op0f3aD1,
+        (3, 0xd2) => relift_cpu_x86_t64_m0f3a_0::Op0f3aD2,
+        (3, 0xd3) => relift_cpu_x86_t64_m0f3a_0::Op0f3aD3,
+        (3, 0xd4) => relift_cpu_x86_t64_m0f3a_0::Op0f3aD4,
+        (3, 0xd5) => relift_cpu_x86_t64_m0f3a_0::Op0f3aD5,
+        (3, 0xd6) => relift_cpu_x86_t64_m0f3a_0::Op0f3aD6,
+        (3, 0xd7) => relift_cpu_x86_t64_m0f3a_0::Op0f3aD7,
+        (3, 0xd8) => relift_cpu_x86_t64_m0f3a_0::Op0f3aD8,
+        (3, 0xd9) => relift_cpu_x86_t64_m0f3a_0::Op0f3aD9,
+        (3, 0xda) => relift_cpu_x86_t64_m0f3a_0::Op0f3aDA,
+        (3, 0xdb) => relift_cpu_x86_t64_m0f3a_0::Op0f3aDB,
+        (3, 0xdc) => relift_cpu_x86_t64_m0f3a_0::Op0f3aDC,
+        (3, 0xdd) => relift_cpu_x86_t64_m0f3a_0::Op0f3aDD,
+        (3, 0xde) => relift_cpu_x86_t64_m0f3a_0::Op0f3aDE,
+        (3, 0xe0) => relift_cpu_x86_t64_m0f3a_0::Op0f3aE0,
+        (3, 0xe1) => relift_cpu_x86_t64_m0f3a_0::Op0f3aE1,
+        (3, 0xe2) => relift_cpu_x86_t64_m0f3a_0::Op0f3aE2,
+        (3, 0xe3) => relift_cpu_x86_t64_m0f3a_0::Op0f3aE3,
+        (3, 0xe4) => relift_cpu_x86_t64_m0f3a_0::Op0f3aE4,
+        (3, 0xe5) => relift_cpu_x86_t64_m0f3a_0::Op0f3aE5,
+        (3, 0xe6) => relift_cpu_x86_t64_m0f3a_0::Op0f3aE6,
+        (3, 0xe7) => relift_cpu_x86_t64_m0f3a_0::Op0f3aE7,
+        (3, 0xe8) => relift_cpu_x86_t64_m0f3a_0::Op0f3aE8,
+        (3, 0xe9) => relift_cpu_x86_t64_m0f3a_0::Op0f3aE9,
+        (3, 0xea) => relift_cpu_x86_t64_m0f3a_0::Op0f3aEA,
+        (3, 0xeb) => relift_cpu_x86_t64_m0f3a_0::Op0f3aEB,
+        (3, 0xec) => relift_cpu_x86_t64_m0f3a_0::Op0f3aEC,
+        (3, 0xed) => relift_cpu_x86_t64_m0f3a_0::Op0f3aED,
+        (3, 0xee) => relift_cpu_x86_t64_m0f3a_0::Op0f3aEE,
+        (3, 0xef) => relift_cpu_x86_t64_m0f3a_0::Op0f3aEF,
+        (3, 0xf0) => relift_cpu_x86_t64_m0f3a_0::Op0f3aF0,
+        (3, 0xf1) => relift_cpu_x86_t64_m0f3a_0::Op0f3aF1,
+        (3, 0xf2) => relift_cpu_x86_t64_m0f3a_0::Op0f3aF2,
+        (3, 0xf3) => relift_cpu_x86_t64_m0f3a_0::Op0f3aF3,
+        (3, 0xf4) => relift_cpu_x86_t64_m0f3a_0::Op0f3aF4,
+        (3, 0xf5) => relift_cpu_x86_t64_m0f3a_0::Op0f3aF5,
+        (3, 0xf6) => relift_cpu_x86_t64_m0f3a_0::Op0f3aF6,
+        (3, 0xf7) => relift_cpu_x86_t64_m0f3a_0::Op0f3aF7,
+        (3, 0xf8) => relift_cpu_x86_t64_m0f3a_0::Op0f3aF8,
+        (3, 0xf9) => relift_cpu_x86_t64_m0f3a_0::Op0f3aF9,
+        (3, 0xfa) => relift_cpu_x86_t64_m0f3a_0::Op0f3aFA,
+        (3, 0xfb) => relift_cpu_x86_t64_m0f3a_0::Op0f3aFB,
+        (3, 0xfc) => relift_cpu_x86_t64_m0f3a_0::Op0f3aFC,
+        (3, 0xfd) => relift_cpu_x86_t64_m0f3a_0::Op0f3aFD,
+        (3, 0xfe) => relift_cpu_x86_t64_m0f3a_0::Op0f3aFE,
+        (3, 0xff) => relift_cpu_x86_t64_m0f3a_0::Op0f3aFF,
         _ => return None,
     })
 }

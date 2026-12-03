@@ -8,7 +8,7 @@
 //! relift-cpu-x86-gen try SAIL_LIB MODEL_DIR OPCODE...
 //! relift-cpu-x86-gen gen SAIL_LIB MODEL_DIR
 //! relift-cpu-x86-gen gen64 SAIL_LIB MODEL_DIR
-//! relift-cpu-x86-gen gen-all SAIL_LIB MODEL_DIR OUT_DIR MISSING_TXT
+//! relift-cpu-x86-gen gen-all SAIL_LIB MODEL_DIR REPO_ROOT MISSING_TXT
 //! relift-cpu-x86-gen kat|kat-fp SAIL_LIB MODEL_DIR RUNNER OUT_DIR
 //! relift-cpu-x86-gen split FILE...
 //! ```
@@ -215,7 +215,12 @@ fn generate(m: &Model, class: &str) -> Result<String, String> {
         ok.len(),
         ok.len() + bad.len()
     );
-    Ok(render(&ok, class))
+    if class == "mod" {
+        return Ok(render_dispatch(&ok));
+    }
+    Ok((0..chunks(class))
+        .map(|k| render_chunk(&ok, class, k))
+        .collect())
 }
 
 /// The `missing.txt` text of the failures.
@@ -302,13 +307,13 @@ fn flatten(code: &str) -> String {
 
 /// `text`, a formatted file of templates, with each template longer than
 /// [`SPLIT_LINES`] cut by [`split`]. A template starts at its doc comment
-/// before a line `pub(super) fn ` and ends at the line `}`.
+/// before a line `pub fn ` and ends at the line `}`.
 fn split_file(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + text.len() / 64);
     let mut cur = String::new();
     let mut inside = false;
     for line in text.lines() {
-        if !inside && line.starts_with("pub(super) fn ") {
+        if !inside && line.starts_with("pub fn ") {
             inside = true;
         }
         if inside {
@@ -343,7 +348,7 @@ fn split(code: &str) -> String {
     if lines.len() <= SPLIT_LINES {
         return code.to_string();
     }
-    let Some(sig) = lines.iter().position(|l| l.starts_with("pub(super) fn ")) else {
+    let Some(sig) = lines.iter().position(|l| l.starts_with("pub fn ")) else {
         return code.to_string();
     };
     let Some(m) = lines
@@ -353,7 +358,7 @@ fn split(code: &str) -> String {
         return code.to_string();
     };
     let Some(name) = lines[sig]
-        .strip_prefix("pub(super) fn ")
+        .strip_prefix("pub fn ")
         .and_then(|r| r.split_once('('))
         .map(|(n, _)| n.to_string())
     else {
@@ -427,7 +432,11 @@ fn split(code: &str) -> String {
     out.push_str("        _ => unreachable!(),\n    }\n}\n");
     for (n, part) in parts.iter().enumerate() {
         let _ = writeln!(out, "\n/// Part {n} of [`{name}`].");
-        out.push_str(&lines[sig].replacen(&format!("fn {name}("), &format!("fn {name}_{n}("), 1));
+        out.push_str(&lines[sig].replacen(
+            &format!("pub fn {name}("),
+            &format!("fn {name}_{n}("),
+            1,
+        ));
         out.push('\n');
         for l in prelude {
             out.push_str(l);
@@ -498,48 +507,135 @@ fn rename(line: &str, types: &std::collections::HashMap<u32, String>, vmax: Opti
     out
 }
 
-/// Output file `class` of the generated templates `ok`.
-fn render(ok: &[(Op, String)], class: &str) -> String {
+/// How many crates the templates of each map are split over, 32-bit and
+/// 64-bit mode (`cpus/x86/templates/<bits>-<map>-<k>`). The counts are
+/// fixed so that regenerating never adds or drops a crate; raise one (and
+/// add the crates to `cpus/x86/Cargo.toml`) when its crates grow past about
+/// 3 MB of source. rustc's memory grows faster than a crate's size: all
+/// templates in one crate needed over 13 GB to compile.
+const CHUNKS: &[(&str, usize, usize)] = &[
+    ("base", 3, 4),
+    ("m0f", 3, 4),
+    ("m0f38", 1, 1),
+    ("m0f3a", 1, 1),
+];
+
+/// The number of crates of map `class` in the current mode.
+fn chunks(class: &str) -> usize {
     let long = MODE.with(std::cell::Cell::get) == Mode::Long;
+    CHUNKS
+        .iter()
+        .find(|(c, _, _)| *c == class)
+        .map_or(1, |&(_, a, b)| if long { b } else { a })
+}
+
+/// `32` or `64`, the current mode in the templates' crate names.
+fn bits() -> &'static str {
+    if MODE.with(std::cell::Cell::get) == Mode::Long {
+        "64"
+    } else {
+        "32"
+    }
+}
+
+/// The folder of crate `k` of map `class`, from the repository root.
+fn chunk_dir(class: &str, k: usize) -> String {
+    format!("cpus/x86/templates/{}-{class}-{k}", bits())
+}
+
+/// The Rust name of crate `k` of map `class`.
+fn chunk_crate(class: &str, k: usize) -> String {
+    format!("relift_cpu_x86_t{}_{class}_{k}", bits())
+}
+
+/// The crate of each template of `ok` (by index), within its map: in order,
+/// by the length of its code, so that each crate holds about as much.
+fn assign(ok: &[(Op, String)]) -> Vec<usize> {
+    let mut out = vec![0; ok.len()];
+    for class in &CLASSES[1..] {
+        let n = chunks(class);
+        let mine: Vec<usize> = (0..ok.len())
+            .filter(|&i| class_of(ok[i].0.map) == *class)
+            .collect();
+        let total: usize = mine.iter().map(|&i| ok[i].1.len()).sum::<usize>().max(1);
+        let mut before = 0;
+        for &i in &mine {
+            let size = ok[i].1.len();
+            out[i] = ((before + size / 2) * n / total).min(n - 1);
+            before += size;
+        }
+    }
+    out
+}
+
+/// The template names of the current mode (`encoding.rs` or
+/// `encoding64.rs` of `relift-cpu-x86-rt`).
+fn render_encoding(ok: &[(Op, String)]) -> String {
     let mut out = String::from(HEADER);
-    if long {
+    if bits() == "64" {
         out.push_str("//!\n//! The 64-bit mode templates.\n");
     }
-    if class == "mod" {
-        out.push_str("\n#![allow(non_snake_case, unused, clippy::all)]\n\n");
-        for c in &CLASSES[1..] {
-            let _ = writeln!(out, "mod {c};");
-        }
-        out.push_str("\n/// The templates.\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum Encoding {\n");
-        for (o, _) in ok {
-            let _ = writeln!(out, "    /// `{}`.\n    {},", o.name(), o.name());
-        }
-        out.push_str(
-            "}\n\n/// The template of `code` in map `map` (0 one-byte, 1 0F, 2 0F 38, 3 0F 3A).\n",
-        );
-        out.push_str("pub(super) fn template(map: u8, code: u8) -> Option<super::GenFn> {\n    Some(match (map, code) {\n");
-        for (o, _) in ok {
-            let _ = writeln!(
-                out,
-                "        ({}, {:#04x}) => {}::{},",
-                o.map as u8,
-                o.code,
-                class_of(o.map),
-                o.name()
-            );
-        }
-        out.push_str("        _ => return None,\n    })\n}\n");
-        return out;
+    out.push_str("\n#![allow(non_snake_case)]\n\n/// The templates.\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum Encoding {\n");
+    for (o, _) in ok {
+        let _ = writeln!(out, "    /// `{}`.\n    {},", o.name(), o.name());
     }
-    out.push_str("\nuse relift_ir::{BinOp, Builder, CmpOp, Order, UnOp, Width};\n\nuse super::Encoding;\nuse crate::lift::rt::{self, LiftError, St, Target};\n");
+    out.push_str("}\n");
+    out
+}
+
+/// The lifter's dispatch to the templates of the current mode
+/// (`cpus/x86/src/lift/generated{,64}/mod.rs`).
+fn render_dispatch(ok: &[(Op, String)]) -> String {
+    let at = assign(ok);
+    let mut out = String::from(HEADER);
+    if bits() == "64" {
+        out.push_str("//!\n//! The 64-bit mode templates.\n");
+    }
+    out.push_str(
+        "\n/// The template of `code` in map `map` (0 one-byte, 1 0F, 2 0F 38, 3 0F 3A).\n",
+    );
+    out.push_str("pub(super) fn template(map: u8, code: u8) -> Option<super::GenFn> {\n    Some(match (map, code) {\n");
+    for (i, (o, _)) in ok.iter().enumerate() {
+        let _ = writeln!(
+            out,
+            "        ({}, {:#04x}) => {}::{},",
+            o.map as u8,
+            o.code,
+            chunk_crate(class_of(o.map), at[i]),
+            o.name()
+        );
+    }
+    out.push_str("        _ => return None,\n    })\n}\n");
+    out
+}
+
+/// `lib.rs` of crate `k` of map `class`: its templates of `ok`.
+fn render_chunk(ok: &[(Op, String)], class: &str, k: usize) -> String {
+    let long = bits() == "64";
+    let at = assign(ok);
+    let mut out = String::from(HEADER);
+    let _ = writeln!(
+        out,
+        "//!\n//! Part {k} of the {} templates of map `{class}`; `relift-cpu-x86` dispatches to them.",
+        if long { "64-bit mode" } else { "32-bit" }
+    );
+    out.push_str("\n#![allow(non_snake_case, unused, clippy::all)]\n\nuse relift_ir::{BinOp, Builder, CmpOp, Order, UnOp, Width};\n\n");
     out.push_str(if long {
-        "use crate::regs64 as regs;\n\n"
+        "use relift_cpu_x86_rt::lift::encoding64::Encoding;\n"
     } else {
-        "use crate::regs;\n\n"
+        "use relift_cpu_x86_rt::lift::encoding::Encoding;\n"
     });
-    for (o, code) in ok {
-        if class_of(o.map) == class {
-            let mut code = flatten(&code.replace("st: &mut St)", "st: &mut St<'_>)"));
+    out.push_str("use relift_cpu_x86_rt::lift::rt::{self, LiftError, St, Target};\n");
+    out.push_str(if long {
+        "use relift_cpu_x86_rt::regs64 as regs;\n\n"
+    } else {
+        "use relift_cpu_x86_rt::regs;\n\n"
+    });
+    for (i, (o, code)) in ok.iter().enumerate() {
+        if class_of(o.map) == class && at[i] == k {
+            let mut code = flatten(&code.replace("st: &mut St)", "st: &mut St<'_>)"))
+                .replace("pub(super) fn ", "pub fn ")
+                .replace("crate::", "relift_cpu_x86_rt::");
             if long {
                 code = code
                     .replace("LiftError::Undefined(ENC)", "LiftError::Undefined64(ENC)")
@@ -550,6 +646,67 @@ fn render(ok: &[(Op, String)], class: &str) -> String {
             }
             out.push_str(&code);
             out.push('\n');
+        }
+    }
+    out
+}
+
+/// `Cargo.toml` of crate `k` of map `class`.
+fn render_manifest(class: &str, k: usize) -> String {
+    let long = bits() == "64";
+    format!(
+        "# Generated by relift-cpu-x86-gen (cpus/x86/gen/README.md); do not edit.\n\
+         [package]\n\
+         name = \"{}\"\n\
+         description = \"Part {k} of the {} templates of map {class} of relift-cpu-x86, generated from the MIT Sail x86 model\"\n\
+         version.workspace = true\n\
+         edition.workspace = true\n\
+         license.workspace = true\n\
+         repository.workspace = true\n\
+         publish.workspace = true\n\
+         \n\
+         [package.metadata.relift]\n\
+         band = \"2\"\n\
+         \n\
+         [dependencies]\n\
+         relift-cpu-x86-rt = {{ workspace = true }}\n\
+         relift-ir = {{ workspace = true }}\n\
+         \n\
+         [lints]\n\
+         workspace = true\n",
+        chunk_crate(class, k).replace('_', "-"),
+        if long { "64-bit mode" } else { "32-bit" }
+    )
+}
+
+/// Every file of the current mode's templates, as (path from the
+/// repository root, text).
+fn render_all(ok: &[(Op, String)]) -> Vec<(String, String)> {
+    let set = if bits() == "64" {
+        "generated64"
+    } else {
+        "generated"
+    };
+    let enc = if bits() == "64" {
+        "encoding64"
+    } else {
+        "encoding"
+    };
+    let mut out = vec![
+        (
+            format!("cpus/x86/src/lift/{set}/mod.rs"),
+            render_dispatch(ok),
+        ),
+        (
+            format!("cpus/x86/rt/src/lift/{enc}.rs"),
+            render_encoding(ok),
+        ),
+    ];
+    for class in &CLASSES[1..] {
+        for k in 0..chunks(class) {
+            let dir = chunk_dir(class, k);
+            out.push((format!("{dir}/src/lib.rs"), render_chunk(ok, class, k)));
+            out.push((format!("{dir}/Cargo.toml"), render_manifest(class, k)));
         }
     }
     out
@@ -707,9 +864,9 @@ fn main() -> ExitCode {
                 ok.len(),
                 ok.len() + bad.len()
             );
-            for class in CLASSES {
-                let p = Path::new(out).join(format!("{class}.rs"));
-                if let Err(e) = relift_cache::write_if_changed(&p, render(&ok, class).as_bytes()) {
+            for (rel, text) in render_all(&ok) {
+                let p = Path::new(out).join(rel);
+                if let Err(e) = relift_cache::write_if_changed(&p, text.as_bytes()) {
                     eprintln!("{}: {e}", p.display());
                     return ExitCode::FAILURE;
                 }

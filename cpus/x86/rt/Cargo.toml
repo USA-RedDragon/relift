@@ -1,0 +1,17 @@
+[package]
+name = "relift-cpu-x86-rt"
+description = "What the IA-32 and x86-64 lifter of relift-cpu-x86 shares with its generated templates: the decoder, the register files, the template runtime (the cut line) and the template names"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-ir = { workspace = true }
+
+[lints]
+workspace = true
