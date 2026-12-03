@@ -233,7 +233,7 @@ pub fn info_section(
             },
             default: serde_json::Value::Bool(b.default),
             kind: relift_info::SettingKind::Bool,
-            ui: relift_info::SettingUi::default(),
+            ui: b.ui.clone(),
         })
         .collect();
     (mods, settings)
