@@ -623,6 +623,7 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
                        "render size relift sets: game keeps the game's own; native draws at the output size (DLAA); "
                        "quality 67%, balanced 58%, performance 50% and ultra_performance 33% of each side",
         .env = "RELIFT_UPSCALE_QUALITY",
+        .audience = RL_AUDIENCE_DEBUG,
         .choices = g_upscale_quality_choices,
         .nchoices = 6,
     },
@@ -635,6 +636,7 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
                        "under 7 GB of memory; k, m and l are transformer models, e and f CNN ones; default lets "
                        "NVIDIA's DLSS file pick per quality. A change makes the network again",
         .env = "RELIFT_DLSS_MODEL",
+        .audience = RL_AUDIENCE_DEBUG,
         .choices = g_dlss_model_choices,
         .nchoices = 7,
     },
@@ -646,6 +648,7 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
                        "for them (relift/hwprofile.h) wherever nothing else sets a setting. Off: relift's built-in "
                        "defaults",
         .env = "RELIFT_PROFILE",
+        .audience = RL_AUDIENCE_DEBUG,
         .def_int = 1,
     },
     {
