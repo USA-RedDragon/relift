@@ -13,6 +13,8 @@
 //!   the game's files show buttons and which controls each place stands for;
 //! - [`font`]: the font backends (the OpenType CFF writer) and [`build`],
 //!   which adds every drawing to a game's font;
+//! - [`places`]: layout parts that move to where the inputs bound to some
+//!   controls are, and [`spacing`]: rows of icons spaced for wide ones;
 //! - [`overlay`]: what the build writes beside the program, from which the
 //!   runtime picks, at start, the drawings of the inputs bound in that run
 //!   and serves the result in place of the game's file (the runtime side is
@@ -27,4 +29,6 @@ pub mod font;
 pub mod kenney;
 pub mod outline;
 pub mod overlay;
+pub mod places;
+pub mod spacing;
 pub mod table;

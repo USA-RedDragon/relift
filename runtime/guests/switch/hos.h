@@ -774,6 +774,8 @@ uint64_t hos_writable_below(uint64_t addr);
 uint64_t hos_used_memory(void);
 /** @brief hos_used_memory by a walk of the whole map (tests check the count against it). Lock held. */
 uint64_t hos_used_memory_walk(void);
+/** @brief The guest's read-write ranges in use (heap and mapped memory), for rl_prompts_set_regions. */
+size_t hos_rw_regions(void *user, uint64_t (*out)[2], size_t cap);
 /** @brief Allocates a TLS slot; returns its guest address or 0. Lock held. */
 uint64_t hos_tls_alloc(void);
 /** @brief Frees a TLS slot. Lock held. */

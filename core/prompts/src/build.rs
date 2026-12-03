@@ -128,6 +128,9 @@ type DrawingKey = (Family, Vec<(Input, Option<Way>)>, [i32; 5]);
 /// A variant planned for a code: its family, its inputs as the runtime reports them, and its glyph.
 type Planned = (u8, Vec<(u8, i8, u16)>, u16);
 
+/// A drawing's advance: its code, family, inputs as the runtime reports them, and advance in font units.
+pub type Advance = (u32, u8, Vec<(u8, i8, u16)>, u16);
+
 /// What [`build_font`] made.
 pub struct Made {
     /// The font (inner, before any container of the guest's).
@@ -136,6 +139,8 @@ pub struct Made {
     pub slots: Vec<Slot>,
     /// How many glyphs were added.
     pub added: usize,
+    /// Each variant's advance.
+    pub advances: Vec<Advance>,
 }
 
 /// A failure to make a prompt font.
@@ -303,6 +308,18 @@ pub fn build_font(
         }
         plans.push((code, variants));
     }
+    let advances = plans
+        .iter()
+        .flat_map(|(code, v)| {
+            v.iter().map(|(family, inputs, gid)| {
+                let adv = usize::from(*gid)
+                    .checked_sub(first)
+                    .and_then(|i| extra.get(i))
+                    .map_or(0, |g| g.advance);
+                (*code, *family, inputs.clone(), adv)
+            })
+        })
+        .collect();
     let singles: BTreeSet<u32> = codes.keys().copied().collect();
     let own_codes = private_codes(&src.cmap, codes, &plans)?;
     let font =
@@ -320,6 +337,7 @@ pub fn build_font(
                     .collect(),
                 code,
                 own: own_codes.own[&code],
+                add: false,
                 variants: variants
                     .into_iter()
                     .map(|(family, inputs, gid)| Variant {
@@ -338,6 +356,7 @@ pub fn build_font(
         .collect();
     Ok(Made {
         added: extra.len(),
+        advances,
         font,
         slots,
     })

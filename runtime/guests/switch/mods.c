@@ -364,6 +364,7 @@ static bool prompts_dir(char *out, size_t cap)
     if (!rl_settings_user_dir(user, sizeof user, app && *app ? app : "relift"))
         return false;
     int n = snprintf(out, cap, "%s/prompts/%016llx", user, (unsigned long long)hos.cfg.program_id);
+    rl_prompts_set_regions(hos_rw_regions, NULL);
     return n > 0 && (size_t)n < cap && rl_prompts_install(out) > 0;
 }
 

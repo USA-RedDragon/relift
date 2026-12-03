@@ -16,6 +16,9 @@ use relift_prompts::table::Table;
 
 use crate::import::BoxError;
 
+/// A host input as the runtime reports it (kind, half, value).
+type Wire = (u8, i8, u16);
+
 /// The folder beside the program the prompts go in.
 pub const DIR: &str = "prompts";
 
@@ -203,6 +206,8 @@ pub struct Made {
     pub glyphs: usize,
     /// Pictures put in texture archives.
     pub pictures: usize,
+    /// Layouts whose parts follow the controls.
+    pub places: usize,
 }
 
 /// Writes `out/prompts/` for `table`: each font with every family's drawings, its slots, and the files the guest
@@ -223,6 +228,7 @@ pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Resul
     let mut files = Vec::new();
     let mut grown = Vec::new();
     let mut made = Made::default();
+    let mut advances = Vec::new();
     for f in &table.fonts {
         let (content, container) = fs.open(&f.file)?;
         let font = build_font(&content, &f.codes, &f.families, &letters, &bindings, &DRAWN)
@@ -249,10 +255,12 @@ pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Resul
             }
         }
         made.glyphs += font.added;
+        advances.extend(font.advances);
         files.push(overlay::File {
             path: f.file.clone(),
             made: name,
             size: bytes.len() as u64,
+            seek: false,
             anchors: Vec::new(),
             samples: Vec::new(),
             slots,
@@ -272,55 +280,92 @@ pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Resul
                 .iter()
                 .find(|f| f.name() == d.family)
                 .ok_or_else(|| format!("prompts.diagram {path}: `{}` is not a family", d.family))?;
-            let (mut runs, mut live) = (Vec::new(), Vec::new());
-            for (name, pic) in &d.textures {
-                let (mut rgba, w, h) = read_png(Path::new(&pic.image))?;
-                let size = fs.texture_size(path, &content, name)?;
-                if (w, h) != size {
-                    return Err(format!(
-                        "prompts.diagram {path}: {} is {w}x{h}, the texture {name} {}x{}",
-                        pic.image, size.0, size.1
-                    )
-                    .into());
-                }
-                recolor(&mut rgba, &pic.recolor);
-                if !pic.keep.is_empty() {
-                    keep_under(
-                        &mut rgba,
-                        &fs.texture_pixels(path, &content, name)?,
-                        w,
-                        &pic.keep,
-                    );
-                }
-                for (at, bytes) in fs.texture_runs(path, &content, name, &rgba)? {
-                    live.push(Run {
+            let rgba_of =
+                |name: &str, pic: &relift_prompts::table::Picture| -> Result<Vec<u8>, BoxError> {
+                    let (mut rgba, w, h) = read_png(Path::new(&pic.image))?;
+                    let size = fs.texture_size(path, &content, name)?;
+                    if (w, h) != size {
+                        return Err(format!(
+                            "prompts.diagram {path}: {} is {w}x{h}, the texture {name} {}x{}",
+                            pic.image, size.0, size.1
+                        )
+                        .into());
+                    }
+                    recolor(&mut rgba, &pic.recolor);
+                    if !pic.keep.is_empty() {
+                        keep_under(
+                            &mut rgba,
+                            &fs.texture_pixels(path, &content, name)?,
+                            w,
+                            &pic.keep,
+                        );
+                    }
+                    Ok(rgba)
+                };
+            let to_runs = |live: Vec<Run>| -> (Vec<Run>, Vec<Run>) {
+                let runs = live
+                    .iter()
+                    .flat_map(|r| container.runs(r.offset as usize, &r.bytes))
+                    .map(|(at, bytes)| Run {
                         offset: at as u32,
-                        bytes: bytes.clone(),
-                    });
-                    runs.extend(
-                        container
-                            .runs(at, &bytes)
-                            .into_iter()
-                            .map(|(at, bytes)| Run {
-                                offset: at as u32,
-                                bytes,
-                            }),
-                    );
-                }
-            }
-            made.pictures += d.textures.len();
-            let own = live
+                        bytes,
+                    })
+                    .collect();
+                (runs, live)
+            };
+            let encode = |name: &str, rgba: &[u8]| -> Result<Vec<Run>, BoxError> {
+                Ok(fs
+                    .texture_runs(path, &content, name, rgba)?
+                    .into_iter()
+                    .map(|(at, bytes)| Run {
+                        offset: at as u32,
+                        bytes,
+                    })
+                    .collect())
+            };
+            let picture = |name: &str,
+                           pic: &relift_prompts::table::Picture|
+             -> Result<(Vec<Run>, Vec<Run>), BoxError> {
+                Ok(to_runs(encode(name, &rgba_of(name, pic)?)?))
+            };
+            let own_of = |live: &[Run]| -> Vec<Run> {
+                let mut spans: Vec<(u32, usize)> =
+                    live.iter().map(|r| (r.offset, r.bytes.len())).collect();
+                spans.sort_unstable();
+                spans.dedup();
+                spans
+                    .into_iter()
+                    .map(|(at, len)| Run {
+                        offset: at,
+                        bytes: content[at as usize..at as usize + len].to_vec(),
+                    })
+                    .collect()
+            };
+            let own_variant = |live: Vec<Run>| overlay::Variant {
+                family: overlay::OWN,
+                inputs: Vec::new(),
+                code: 0,
+                runs: Vec::new(),
+                live,
+            };
+            let (mut runs, mut live) = (Vec::new(), Vec::new());
+            for (name, pic) in d
+                .textures
                 .iter()
-                .map(|r| Run {
-                    offset: r.offset,
-                    bytes: content[r.offset as usize..r.offset as usize + r.bytes.len()].to_vec(),
-                })
-                .collect();
+                .filter(|(n, _)| !d.bound.iter().any(|b| &b.texture == *n && !b.over))
+            {
+                let (r, l) = picture(name, pic)?;
+                runs.extend(r);
+                live.extend(l);
+                made.pictures += 1;
+            }
+            let own = own_of(&live);
             slots.push(overlay::Slot {
                 port: "p1".into(),
                 controls: Vec::new(),
                 code: 0,
                 own: 0,
+                add: false,
                 variants: vec![
                     overlay::Variant {
                         family: *family as u8,
@@ -329,15 +374,142 @@ pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Resul
                         runs,
                         live,
                     },
-                    overlay::Variant {
-                        family: overlay::OWN,
-                        inputs: Vec::new(),
-                        code: 0,
-                        runs: Vec::new(),
-                        live: own,
-                    },
+                    own_variant(own),
                 ],
             });
+            for b in &d.bound {
+                let name = b.texture.as_str();
+                let inputs: Vec<(&str, u16)> = relift_input::host_names()
+                    .iter()
+                    .filter(|n| n.device == relift_input::Device::Gamepad && !n.axis)
+                    .filter_map(|n| Some((n.name.as_str(), u16::try_from(n.value).ok()?)))
+                    .filter(|(n, _)| Path::new(&b.images.replace("{input}", n)).is_file())
+                    .collect();
+                let image = |n: &str| relift_prompts::table::Picture {
+                    image: b.images.replace("{input}", n),
+                    recolor: Vec::new(),
+                    keep: Vec::new(),
+                };
+                let mut variants = Vec::new();
+                if b.over {
+                    let base = rgba_of(name, &d.textures[name])?;
+                    let base_enc = encode(name, &base)?;
+                    let over = |n: &str| -> Result<Vec<Run>, BoxError> {
+                        let mut px = rgba_of(name, &image(n))?;
+                        for (p, q) in px.iter_mut().zip(&base) {
+                            *p = (*p).max(*q);
+                        }
+                        encode(name, &px)
+                    };
+                    let default = bindings
+                        .get(&b.port, &b.control)
+                        .and_then(|l| relift_prompts::build::prompt_of(l, false, 0))
+                        .and_then(|i| match i {
+                            relift_prompts::art::Input::Button(v) => {
+                                inputs.iter().find(|x| x.1 == v).map(|x| x.0)
+                            }
+                            _ => None,
+                        });
+                    let mut encs: Vec<(Vec<Wire>, Vec<Run>)> = Vec::new();
+                    if let Some(n) = default {
+                        encs.push((Vec::new(), over(n)?));
+                    }
+                    for &(n, v) in &inputs {
+                        encs.push((vec![relift_prompts::art::Input::Button(v).wire()], over(n)?));
+                    }
+                    const GRAIN: usize = 16;
+                    let mut changed: std::collections::BTreeSet<usize> = Default::default();
+                    for (_, enc) in &encs {
+                        for (r, br) in enc.iter().zip(&base_enc) {
+                            for (g, (x, y)) in r
+                                .bytes
+                                .chunks(GRAIN)
+                                .zip(br.bytes.chunks(GRAIN))
+                                .enumerate()
+                            {
+                                if x != y {
+                                    changed.insert(r.offset as usize + g * GRAIN);
+                                }
+                            }
+                        }
+                    }
+                    let only = |enc: &[Run]| -> Vec<Run> {
+                        let mut out: Vec<Run> = Vec::new();
+                        for r in enc {
+                            for (g, x) in r.bytes.chunks(GRAIN).enumerate() {
+                                let at = r.offset as usize + g * GRAIN;
+                                if !changed.contains(&at) {
+                                    continue;
+                                }
+                                match out.last_mut() {
+                                    Some(l) if l.offset as usize + l.bytes.len() == at => {
+                                        l.bytes.extend_from_slice(x)
+                                    }
+                                    _ => out.push(Run {
+                                        offset: at as u32,
+                                        bytes: x.to_vec(),
+                                    }),
+                                }
+                            }
+                        }
+                        out
+                    };
+                    for (ins, enc) in &encs {
+                        let (runs, live) = to_runs(only(enc));
+                        variants.push(overlay::Variant {
+                            family: *family as u8,
+                            inputs: ins.clone(),
+                            code: 0,
+                            runs,
+                            live,
+                        });
+                        made.pictures += 1;
+                    }
+                } else {
+                    if let Some(pic) = d.textures.get(name) {
+                        let (runs, live) = picture(name, pic)?;
+                        variants.push(overlay::Variant {
+                            family: *family as u8,
+                            inputs: Vec::new(),
+                            code: 0,
+                            runs,
+                            live,
+                        });
+                        made.pictures += 1;
+                    }
+                    for &(n, v) in &inputs {
+                        let (runs, live) = picture(name, &image(n))?;
+                        variants.push(overlay::Variant {
+                            family: *family as u8,
+                            inputs: vec![relift_prompts::art::Input::Button(v).wire()],
+                            code: 0,
+                            runs,
+                            live,
+                        });
+                        made.pictures += 1;
+                    }
+                }
+                if variants.is_empty() {
+                    return Err(format!(
+                        "prompts.diagram {path}: {name}: no picture of {}",
+                        b.images
+                    )
+                    .into());
+                }
+                let all_live: Vec<Run> = variants
+                    .iter()
+                    .flat_map(|v| v.live.iter().cloned())
+                    .collect();
+                variants.push(own_variant(own_of(&all_live)));
+                slots.push(overlay::Slot {
+                    port: b.port.clone(),
+                    controls: vec![(b.control.clone(), 0)],
+                    code: 0,
+                    own: 0,
+                    add: false,
+                    variants,
+                });
+            }
         }
         let anchors = fs.loaded_starts(path, &content);
         let samples = samples_outside(&content, &anchors, &slots);
@@ -348,7 +520,86 @@ pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Resul
             path: path.to_string(),
             made: name,
             size: bytes.len() as u64,
+            seek: false,
             anchors,
+            samples,
+            slots,
+        });
+    }
+    let mut layouts: Vec<&str> = table
+        .places
+        .iter()
+        .map(|p| p.file.as_str())
+        .chain(table.spacing.iter().map(|s| s.file.as_str()))
+        .collect();
+    layouts.sort_unstable();
+    layouts.dedup();
+    for path in layouts {
+        if files.iter().any(|f: &overlay::File| f.path == path) {
+            return Err(format!(
+                "[prompts]: {path} is a font or texture archive as well as a layout"
+            )
+            .into());
+        }
+        let (content, container) = fs.open(path)?;
+        let mut slots = Vec::new();
+        for p in table.places.iter().filter(|p| p.file == path) {
+            slots.push(
+                relift_prompts::places::slot(p, &content)
+                    .map_err(|e| format!("prompts.places {path}: {e}"))?,
+            );
+            made.places += 1;
+        }
+        for s in table.spacing.iter().filter(|s| s.file == path) {
+            slots.extend(
+                relift_prompts::spacing::slots(s, &content, &advances)
+                    .map_err(|e| format!("prompts.spacing {path}: {e}"))?,
+            );
+            made.places += 1;
+        }
+        for slot in &mut slots {
+            for v in &mut slot.variants {
+                let mut runs = Vec::new();
+                for r in &v.runs {
+                    let mapped = container.runs(r.offset as usize, &r.bytes);
+                    if slot.add && (mapped.len() != 1 || mapped[0].1 != r.bytes) {
+                        return Err(format!(
+                            "prompts.spacing {path}: the float at {:#x} is not stored as is in the file",
+                            r.offset
+                        )
+                        .into());
+                    }
+                    runs.extend(mapped.into_iter().map(|(at, bytes)| Run {
+                        offset: at as u32,
+                        bytes,
+                    }));
+                }
+                v.runs = runs;
+            }
+        }
+        const HEAD: usize = 32;
+        let head_free = slots
+            .iter()
+            .flat_map(|s| &s.variants)
+            .flat_map(|v| &v.live)
+            .all(|r| r.offset as usize >= HEAD);
+        let samples = if head_free && content.len() >= HEAD {
+            vec![Run {
+                offset: 0,
+                bytes: content[..HEAD].to_vec(),
+            }]
+        } else {
+            Vec::new()
+        };
+        let bytes = container.wrap(&content);
+        let name = format!("{}.bin", files.len());
+        relift_cache::write_if_changed(&dir.join(&name), &bytes)?;
+        files.push(overlay::File {
+            path: path.to_string(),
+            made: name,
+            size: bytes.len() as u64,
+            seek: true,
+            anchors: vec![0],
             samples,
             slots,
         });
@@ -360,6 +611,7 @@ pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Resul
             path,
             made: name,
             size: bytes.len() as u64,
+            seek: false,
             anchors: Vec::new(),
             samples: Vec::new(),
             slots: Vec::new(),
