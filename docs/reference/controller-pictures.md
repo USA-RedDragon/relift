@@ -14,7 +14,7 @@ enum rl_pad_model {
     /** @brief Keyboard and mouse. */
     RL_PAD_KBM = 0,
     RL_PAD_XBOX360 = 1,
-    /** @brief Xbox One, Xbox Series and any unrecognised standard gamepad. */
+    /** @brief Xbox One and any unrecognised standard gamepad. */
     RL_PAD_XBOXONE = 2,
     RL_PAD_DS4 = 3,
     RL_PAD_DUALSENSE = 4,
@@ -24,6 +24,8 @@ enum rl_pad_model {
     /** @brief The Steam Controller of 2026. */
     RL_PAD_STEAM2026 = 7,
     RL_PAD_STEAMDECK = 8,
+    /** @brief The Xbox Series X|S controller: a Share button, a hybrid d-pad and textured bumpers and triggers. */
+    RL_PAD_XBOXSERIES = 9,
     /** @brief Number of models. */
     RL_PAD_MODEL_COUNT
 };
@@ -78,6 +80,7 @@ static const char *const g_roles[RL_PAD_MODEL_COUNT][RL_PAD_ROLE_COUNT] = {
     [RL_PAD_STEAM2015] = { "a", "b", "x", "y", "lb", "rb", "lt", "rt", "lstick", 0, 0, "back", "start", "steam" },
     [RL_PAD_STEAM2026] = { "a", "b", "x", "y", "lb", "rb", "lt", "rt", "lstick", "rstick", "dpad", "view", "menu", "steam" },
     [RL_PAD_STEAMDECK] = { "a", "b", "x", "y", "lb", "rb", "lt", "rt", "lstick", "rstick", "dpad", "view", "menu", "steam" },
+    [RL_PAD_XBOXSERIES] = { "a", "b", "x", "y", "lb", "rb", "lt", "rt", "lstick", "rstick", "dpad", "view", "menu", "guide" },
 };
 ```
 <!-- /docgen:code -->
@@ -88,10 +91,23 @@ static const char *const g_roles[RL_PAD_MODEL_COUNT][RL_PAD_ROLE_COUNT] = {
 
 <!-- docgen:code file=runtime/core/padart.c region=detect -->
 ```c
+/* The Series controller: Microsoft's USB ids of its wired and Bluetooth forms, or "Series" in the product name. The Xbox One
+ * family, the Elite and the Adaptive Controller keep the One picture. */
+static bool is_series(const rl_pad_ident *id)
+{
+    if (id->kind == RL_PAD_KIND_XBOX360 || id->vendor == 0x28de)
+        return false;
+    if (id->vendor == 0x045e && (id->product == 0x0b12 || id->product == 0x0b13))
+        return true;
+    return has_word(id->name, "xbox series") && !has_word(id->name, "elite");
+}
+
 unsigned rl_pad_model_detect(const rl_pad_ident *id)
 {
     if (!id)
         return RL_PAD_XBOXONE;
+    if (is_series(id))
+        return RL_PAD_XBOXSERIES;
     if (has_word(id->name, "steam deck") || (id->vendor == 0x28de && id->product == 0x1205))
         return RL_PAD_STEAMDECK;
     if (has_word(id->name, "steam controller") || id->kind == RL_PAD_KIND_STEAM || id->vendor == 0x28de) {
@@ -111,7 +127,7 @@ unsigned rl_pad_model_detect(const rl_pad_ident *id)
 ```
 <!-- /docgen:code -->
 
-The Steam Controller of 2026 has no product id the runtime relies on: any Steam Controller whose ids are not the 2015 controller's gets the 2026 picture, and so does a Steam family pad with no ids. A device the table does not know gets the Xbox One picture, which is also what the prompts do.
+The Steam Controller of 2026 has no product id the runtime relies on: any Steam Controller whose ids are not the 2015 controller's gets the 2026 picture, and so does a Steam family pad with no ids. The Xbox Series X|S controller has its own picture (a Share button between View and Menu, a hybrid d-pad, textured bumpers and triggers): Microsoft's wired and Bluetooth USB ids (`0x045e:0x0b12`, `0x045e:0x0b13`) or "Xbox Series" in the product name pick it, an Elite pad does not. A device the table does not know gets the Xbox One picture, which is also what the prompts do.
 
 ## Themes
 

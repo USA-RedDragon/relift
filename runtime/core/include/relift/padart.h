@@ -24,7 +24,7 @@ enum rl_pad_model {
     /** @brief Keyboard and mouse. */
     RL_PAD_KBM = 0,
     RL_PAD_XBOX360 = 1,
-    /** @brief Xbox One, Xbox Series and any unrecognised standard gamepad. */
+    /** @brief Xbox One and any unrecognised standard gamepad. */
     RL_PAD_XBOXONE = 2,
     RL_PAD_DS4 = 3,
     RL_PAD_DUALSENSE = 4,
@@ -34,6 +34,8 @@ enum rl_pad_model {
     /** @brief The Steam Controller of 2026. */
     RL_PAD_STEAM2026 = 7,
     RL_PAD_STEAMDECK = 8,
+    /** @brief The Xbox Series X|S controller: a Share button, a hybrid d-pad and textured bumpers and triggers. */
+    RL_PAD_XBOXSERIES = 9,
     /** @brief Number of models. */
     RL_PAD_MODEL_COUNT
 };
@@ -104,7 +106,7 @@ enum rl_pad_role {
     RL_PAD_ROLE_COUNT
 };
 
-/** @brief The model's name as `input.pad_picture` and file names spell it: "xboxone", "steam2026", "kbm". */
+/** @brief The model's name as `input.pad_picture` and file names spell it: "xboxone", "xboxseries", "kbm". */
 RL_RUNTIME_API const char *rl_pad_model_name(unsigned model);
 /** @brief The model of a name from rl_pad_model_name; -1 when none. */
 RL_RUNTIME_API int rl_pad_model_by_name(const char *name);
@@ -116,8 +118,8 @@ RL_RUNTIME_API unsigned rl_pad_model_for_family(unsigned family);
 /**
  * @brief The model of a detected device. The type decides first (Xbox 360, Xbox One, PS3 and PS4, PS5, Pro pad and
  * Joy-Con); a Steam Deck or a Steam Controller is named by its product name or USB ids, the 2015 controller by its
- * known product ids and any other Steam Controller as the 2026 one; every other device, standard or unknown, gets the
- * Xbox One picture.
+ * known product ids and any other Steam Controller as the 2026 one; an Xbox Series controller by its Microsoft USB ids or
+ * its product name; every other device, standard or unknown, gets the Xbox One picture.
  */
 RL_RUNTIME_API unsigned rl_pad_model_detect(const rl_pad_ident *id);
 /**

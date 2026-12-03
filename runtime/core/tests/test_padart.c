@@ -130,6 +130,16 @@ TEST(padart_devices_map_to_models_with_fallbacks)
     rl_pad_ident decn = { RL_PAD_KIND_UNKNOWN, 0, 0, "Valve Steam Deck Controller" };
     rl_pad_ident std = { RL_PAD_KIND_STANDARD, 0x1234, 0x5678, "Generic Pad" };
     rl_pad_ident unk = { RL_PAD_KIND_UNKNOWN, 0, 0, NULL };
+    /* Series: Microsoft's wired (0x0b12) and Bluetooth (0x0b13) ids, or "Xbox Series" in the name; the One S (0x02ea, 0x02fd),
+     * the Elite Series 2 (0x0b00) and a 360 type never become it. */
+    rl_pad_ident xs_usb = { RL_PAD_KIND_XBOXONE, 0x045e, 0x0b12, NULL };
+    rl_pad_ident xs_bt = { RL_PAD_KIND_UNKNOWN, 0x045e, 0x0b13, NULL };
+    rl_pad_ident xs_name = { RL_PAD_KIND_XBOXONE, 0, 0, "Xbox Series X|S Controller" };
+    rl_pad_ident xs_std = { RL_PAD_KIND_STANDARD, 0x045e, 0x0b12, "Controller" };
+    rl_pad_ident xone_s = { RL_PAD_KIND_XBOXONE, 0x045e, 0x02fd, "Xbox Wireless Controller" };
+    rl_pad_ident elite = { RL_PAD_KIND_XBOXONE, 0x045e, 0x0b00, "Xbox Elite Series 2 Controller" };
+    rl_pad_ident elite_name = { RL_PAD_KIND_XBOXONE, 0, 0, "Xbox Series Elite 2 Controller" };
+    rl_pad_ident xs_360 = { RL_PAD_KIND_XBOX360, 0x045e, 0x0b12, NULL };
     rl_pad_ident gc = { RL_PAD_KIND_GAMECUBE, 0, 0, "GameCube Adapter" };
     CHECK_EQ(rl_pad_model_detect(&x360), RL_PAD_XBOX360);
     CHECK_EQ(rl_pad_model_detect(&xone), RL_PAD_XBOXONE);
@@ -145,9 +155,46 @@ TEST(padart_devices_map_to_models_with_fallbacks)
     CHECK_EQ(rl_pad_model_detect(&deck), RL_PAD_STEAMDECK);
     CHECK_EQ(rl_pad_model_detect(&decn), RL_PAD_STEAMDECK);
     CHECK_EQ(rl_pad_model_detect(&std), RL_PAD_XBOXONE);
+    CHECK_EQ(rl_pad_model_detect(&xs_usb), RL_PAD_XBOXSERIES);
+    CHECK_EQ(rl_pad_model_detect(&xs_bt), RL_PAD_XBOXSERIES);
+    CHECK_EQ(rl_pad_model_detect(&xs_name), RL_PAD_XBOXSERIES);
+    CHECK_EQ(rl_pad_model_detect(&xs_std), RL_PAD_XBOXSERIES);
+    CHECK_EQ(rl_pad_model_detect(&xone_s), RL_PAD_XBOXONE);
+    CHECK_EQ(rl_pad_model_detect(&elite), RL_PAD_XBOXONE);
+    CHECK_EQ(rl_pad_model_detect(&elite_name), RL_PAD_XBOXONE);
+    CHECK_EQ(rl_pad_model_detect(&xs_360), RL_PAD_XBOX360);
     CHECK_EQ(rl_pad_model_detect(&unk), RL_PAD_XBOXONE);
     CHECK_EQ(rl_pad_model_detect(&gc), RL_PAD_XBOXONE);
     CHECK_EQ(rl_pad_model_detect(NULL), RL_PAD_XBOXONE);
+}
+
+TEST(padart_the_series_controller_is_its_own_picture_with_a_share_button)
+{
+    CHECK_EQ(strcmp(rl_pad_model_name(RL_PAD_XBOXSERIES), "xboxseries"), 0);
+    CHECK_EQ(rl_pad_model_by_name("xboxseries"), RL_PAD_XBOXSERIES);
+    CHECK_EQ(rl_pad_model_family(RL_PAD_XBOXSERIES), RL_FAMILY_XBOX);
+    CHECK_EQ(rl_pad_model_for_family(RL_FAMILY_XBOX), RL_PAD_XBOXONE);
+    const char *one = rl_pad_picture(RL_PAD_XBOXONE, NULL), *xs = rl_pad_picture(RL_PAD_XBOXSERIES, NULL);
+    CHECK(strcmp(one, xs) != 0);
+    /* every control of the One picture is also on the Series one, the roles name the same ids, and Share is a drawn button */
+    const rl_pad_info *i1 = rl_pad_info_of(RL_PAD_XBOXONE);
+    for (uint32_t k = 0; k < i1->ncontrols; k++)
+        CHECK(rl_pad_control_find(RL_PAD_XBOXSERIES, i1->controls[k].id) != NULL);
+    for (unsigned r = 0; r < RL_PAD_ROLE_COUNT; r++)
+        CHECK_EQ(strcmp(rl_pad_role_id(RL_PAD_XBOXSERIES, r), rl_pad_role_id(RL_PAD_XBOXONE, r)), 0);
+    const rl_pad_control *share = rl_pad_control_find(RL_PAD_XBOXSERIES, "share");
+    const rl_pad_control *view = rl_pad_control_find(RL_PAD_XBOXSERIES, "view");
+    const rl_pad_control *menu = rl_pad_control_find(RL_PAD_XBOXSERIES, "menu");
+    CHECK(share != NULL && view != NULL && menu != NULL);
+    CHECK(share->has_hit && (share->x1 - share->x0) > 8.0f);      /* a drawn 8.6 mm button, not the One S's 6 mm hidden hit area */
+    CHECK(share->ax > view->ax && share->ax < menu->ax);          /* between View and Menu */
+    CHECK(share->ay > view->ay);                                  /* below them */
+    CHECK((rl_pad_control_find(RL_PAD_XBOXONE, "share")->x1 - rl_pad_control_find(RL_PAD_XBOXONE, "share")->x0) < 7.0f);
+    /* the d-pad is a round dish with the cross in it: the hit box is about as wide as it is tall, 25 mm across */
+    const rl_pad_control *dp = rl_pad_control_find(RL_PAD_XBOXSERIES, "dpad");
+    CHECK(dp != NULL && dp->has_hit);
+    CHECK(fabsf((dp->x1 - dp->x0) - (dp->y1 - dp->y0)) < 1.5f);
+    CHECK((dp->x1 - dp->x0) > 24.0f);
 }
 
 TEST(padart_a_styled_picture_is_well_formed_and_carries_the_theme)
