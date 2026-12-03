@@ -158,9 +158,12 @@ pub fn read(game: &toml::Table, dir: &Path, title_id: &str) -> Result<Vec<Bundle
                     .map_err(|e| format!("mods.bundled {name}: source {f}: {e}"))?;
                 let scanned = hooks::scan(&f, &text, &hooks::a64_register)
                     .map_err(|e| format!("mods.bundled {name}:\n{e}"))?;
-                if scanned.hooks.is_empty() {
+                if scanned.hooks.is_empty()
+                    && !text.contains("RL_ROMFS_STAND_IN(")
+                    && !text.contains("RL_PAD_FILTER(")
+                {
                     return Err(format!(
-                        "mods.bundled {name}: {f} has no RL_HOOK, RL_HOOK_ENTRY or RL_HOOK_RETURN"
+                        "mods.bundled {name}: {f} has no RL_HOOK, RL_HOOK_ENTRY, RL_HOOK_RETURN, RL_PAD_FILTER or RL_ROMFS_STAND_IN"
                     )
                     .into());
                 }

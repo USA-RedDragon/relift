@@ -14,6 +14,7 @@
 #include "romfs_image.h"
 #include "services.h"
 
+#include <relift/mods.h>
 #include <relift/prompts.h>
 
 #include <dirent.h>
@@ -228,6 +229,29 @@ void rl_fs_romfs_env(void)
 
 static rl_result open_error(int e) { return e == ENOENT || e == ENOTDIR ? FS_TARGET_NOT_FOUND : FS_UNEXPECTED; }
 
+static void apply_stand_ins(rl_romfs_image *img)
+{
+    for (size_t i = 0; i < rl_romfs_stand_in_count(); i++) {
+        const rl_romfs_stand_in *si = rl_romfs_stand_in_get(i);
+        if (si->mod >= 0 && !rl_mod_on((uint32_t)si->mod))
+            continue;
+        switch (rl_romfs_image_stand_in(img, si->path, si->with, si->when)) {
+        case RL_ROMFS_STAND_IN_USED:
+            rl_log(RL_LOG_WARN, "fs", "%s is damaged in this copy of the game: %s is read in its place. The dump is "
+                   "incomplete; dump the game again for the original", si->path, si->with);
+            break;
+        case RL_ROMFS_STAND_IN_NO_STAND_IN:
+        case RL_ROMFS_STAND_IN_DAMAGED:
+            rl_log(RL_LOG_WARN, "fs", "%s is damaged in this copy of the game and its stand-in %s is missing or damaged "
+                   "too: the game goes without it. The dump is incomplete; dump the game again", si->path,
+                   si->with);
+            break;
+        default:
+            break;
+        }
+    }
+}
+
 static rl_romfs_image *source_image(source *s, rl_result *rc)
 {
     if (!s->dir && !s->nlayers) {
@@ -243,6 +267,8 @@ static rl_romfs_image *source_image(source *s, rl_result *rc)
                             : rl_romfs_image_open(s->dir);
         s->err = s->img ? 0 : errno;
         clock_gettime(CLOCK_MONOTONIC, &t1);
+        if (s->img && s == &g_main)
+            apply_stand_ins(s->img);
         if (s->img)
             rl_log(RL_LOG_INFO, "fs", "romfs %s: %u files, %llu MiB, opened in %lld ms", what,
                    rl_romfs_image_file_count(s->img), (unsigned long long)(rl_romfs_image_size(s->img) >> 20),

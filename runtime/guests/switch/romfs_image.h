@@ -30,6 +30,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <relift/romfs.h>
+
 /** @brief An open image. Reads are safe from several threads at once. */
 typedef struct rl_romfs_image rl_romfs_image;
 
@@ -101,5 +103,29 @@ uint32_t rl_romfs_image_file_count(const rl_romfs_image *img);
  * since the scan).
  */
 int rl_romfs_image_read(const rl_romfs_image *img, uint64_t off, void *dst, uint64_t n);
+
+/** @brief What rl_romfs_image_stand_in did. */
+typedef enum rl_romfs_stand_in_result {
+    /** @brief The file is whole: nothing changed. */
+    RL_ROMFS_STAND_IN_WHOLE,
+    /** @brief The file is damaged and now reads as the stand-in. */
+    RL_ROMFS_STAND_IN_USED,
+    /** @brief The image has no such file. */
+    RL_ROMFS_STAND_IN_NO_FILE,
+    /** @brief The file is damaged and the image has no stand-in. */
+    RL_ROMFS_STAND_IN_NO_STAND_IN,
+    /** @brief The file is damaged and the stand-in is damaged by the same test. */
+    RL_ROMFS_STAND_IN_DAMAGED,
+    /** @brief A read failed. */
+    RL_ROMFS_STAND_IN_IO
+} rl_romfs_stand_in_result;
+
+/**
+ * @brief When the file at path (inside the image, no leading slash) is damaged by the test when, makes it read as
+ * the file at with: the image grows by a copy of the stand-in's bytes after its end, and the file's record in the
+ * metadata names that copy and its size. Nothing on disk changes. Call it before the image is shared with readers.
+ */
+rl_romfs_stand_in_result rl_romfs_image_stand_in(rl_romfs_image *img, const char *path, const char *with,
+                                                 rl_romfs_when when);
 
 #endif

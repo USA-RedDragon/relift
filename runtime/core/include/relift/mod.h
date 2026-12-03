@@ -39,6 +39,7 @@
 #include <relift/override.h>
 #include <relift/pad.h>
 #include <relift/post.h>
+#include <relift/romfs.h>
 #include <relift/scene_upscale.h>
 #include <relift/settings.h>
 
@@ -240,6 +241,18 @@ static inline uint64_t rl_mod_alloc_(rl_hook_result *r, uint64_t sp, uint64_t n)
 #define rl_pad(player) rl_pad_read((uint32_t)(player))
 
 #include <relift/mods.h>
+
+/**
+ * @brief A stand-in of this mod for a damaged file of the game's RomFS (relift/romfs.h):
+ * `RL_ROMFS_STAND_IN(tex, "Tex/a.zs", "Tex/b.zs", RL_ROMFS_NOT_ZSTD)` serves Tex/b.zs's bytes as Tex/a.zs when the
+ * dump's Tex/a.zs is damaged by that test, while the mod is on, from the next start. name only has to differ from
+ * the mod's other stand-ins.
+ */
+#define RL_ROMFS_STAND_IN(name, path, with, when)                                                                      \
+    __attribute__((constructor)) static void RL_MOD_CAT(rl_rsi_, name)(void)                                           \
+    {                                                                                                                  \
+        rl_romfs_stand_in_add(path, with, when, RL_MOD_ID);                                                            \
+    }
 
 /**
  * @brief A pad filter of this mod (relift/pad.h): `RL_PAD_FILTER(name) { if (flying) pad->buttons &= ~RL_PAD_B; }`
