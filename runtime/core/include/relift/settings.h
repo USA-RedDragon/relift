@@ -234,6 +234,24 @@ RL_RUNTIME_API uint32_t rl_settings_frame(void);
 RL_RUNTIME_API rl_setting_status rl_settings_set(const char *key, const char *value);
 
 /**
+ * @brief Sets key's hardware-profile value (relift/hwprofile.h) from text; NULL clears it. It is used only while
+ * nothing else sets key (the environment, a settings file, a flag, the player): it stands in for the built-in default.
+ */
+RL_RUNTIME_API rl_setting_status rl_settings_profile(const char *key, const char *value);
+
+/** @brief Where the value key has now comes from. */
+typedef enum rl_setting_origin {
+    RL_SETTING_FROM_NOWHERE,
+    RL_SETTING_FROM_DEFAULT,
+    RL_SETTING_FROM_PROFILE,
+    RL_SETTING_FROM_SET,
+    RL_SETTING_FROM_ENV,
+} rl_setting_origin;
+
+/** @brief Where key's value comes from: its environment variable, a set value, the hardware profile, its default. */
+RL_RUNTIME_API rl_setting_origin rl_settings_origin(const char *key);
+
+/**
  * @brief The settings file a run writes back to: the last `--relift-settings` file (a launcher's), else the per-user
  * settings file. False when there is neither.
  */

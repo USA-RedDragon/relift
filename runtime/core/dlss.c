@@ -248,6 +248,21 @@ bool rl_dlss_find(const char *dir, char *found, size_t found_size, char *why, si
     return false;
 }
 
+bool rl_dlss_installed(char *why, size_t why_size)
+{
+    ngx_fns f;
+    const char *w = NULL;
+    void *lib = open_core(&f, &w);
+    if (!lib) {
+        snprintf(why, why_size, "%s", w ? w : "no NGX core");
+        return false;
+    }
+    char dir[1024], found[1200];
+    if (!rl_exe_dir(dir, sizeof dir))
+        dir[0] = 0;
+    return rl_dlss_find(dir, found, sizeof found, why, why_size);
+}
+
 static rl_dlss *fail(rl_dlss *d, const char *why)
 {
     rl_log(RL_LOG_INFO, "upscale", "DLSS does not run: %s", why);

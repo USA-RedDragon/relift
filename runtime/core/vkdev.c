@@ -11,6 +11,7 @@
 #include "core.h"
 #include "gpu_floor.h"
 #include "hostlib.h"
+#include "hwprofile_int.h"
 #include "present.h"
 
 #include <pthread.h>
@@ -222,6 +223,41 @@ uint32_t rl_vkdev_device_names(char (*out)[128], uint32_t max)
         memcpy(out[i], g_names[i], sizeof g_names[i]);
     pthread_mutex_unlock(&g_names_lock);
     return n;
+}
+
+/** @brief Hands the hardware profile the facts of d's GPU (relift/hwprofile.h). */
+static void profile_gpu(rlvk_dev *d)
+{
+    rlvk_props_fn props = (rlvk_props_fn)d->gipa(d->instance, "vkGetPhysicalDeviceProperties");
+    rlvk_device_properties p = { 0 };
+    if (props)
+        props(d->phys, &p);
+    rl_hw_gpu_in g = { .vendor_id = p.vendorID,
+                       .device_id = p.deviceID,
+                       .driver_version = p.driverVersion,
+                       .device_type = p.deviceType,
+                       .name = p.deviceName,
+                       .heap_count = d->mem.memoryHeapCount > 16 ? 16 : d->mem.memoryHeapCount };
+    for (uint32_t i = 0; i < g.heap_count; i++) {
+        g.heap_size[i] = d->mem.memoryHeaps[i].size;
+        g.heap_flags[i] = (uint32_t)d->mem.memoryHeaps[i].flags;
+    }
+    uint32_t n = 0;
+    rlvk_extension_properties *e = NULL;
+    const char **names = NULL;
+    if (d->vkEnumerateDeviceExtensionProperties(d->phys, NULL, &n, NULL) == RLVK_SUCCESS && n &&
+        (e = calloc(n, sizeof *e)) && (names = calloc(n, sizeof *names)) &&
+        d->vkEnumerateDeviceExtensionProperties(d->phys, NULL, &n, e) >= RLVK_SUCCESS) {
+        for (uint32_t i = 0; i < n; i++)
+            names[i] = e[i].extensionName;
+        g.exts = names;
+        g.ext_count = n;
+    }
+    char why[1600];
+    g.dlss_installed = p.vendorID == RL_HW_NVIDIA && rl_hw_dlss_installed(why, sizeof why);
+    rl_hwprofile_device(&g);
+    free(names);
+    free(e);
 }
 
 static bool pick_device(rlvk_dev *d)
@@ -497,6 +533,8 @@ const rlvk_dev *rl_vkdev(void)
                    g_shared_queue ? 1u : 2u, g_shared_queue ? "" : "s", g_dev.surfaces ? "with swapchains" : "without swapchains");
         if (g_ok)
             rl_capture_vulkan_up();
+        if (g_ok)
+            profile_gpu(&g_dev);
         g_dev.debug_utils = g_ok && g_debug_utils;
         if (g_dev.debug_utils)
             rl_log(RL_LOG_INFO, "vulkan", "a capture tool is loaded: VK_EXT_debug_utils on, for command labels and object names");
