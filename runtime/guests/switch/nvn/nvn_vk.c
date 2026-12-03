@@ -12393,6 +12393,7 @@ static void present_rate(uint64_t total)
            (double)tm.all_store / frames, (double)tm.all_ranges / frames, (double)tm.all_device / frames,
            (double)tm.marked_store / frames, (double)tm.mark_waited / frames, (double)tm.mark_skipped / frames);
     nvn_draw_texrep_report(frames);
+    nvn_texset_bind_set_report(frames);
     pm0 = pm;
     pn0 = pn;
     pl0 = pl;

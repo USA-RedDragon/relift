@@ -912,6 +912,100 @@ TEST(nvn_texset_a_handle_set_taken_from_the_memo_takes_an_alias_drawn_since)
     CHECK(nvn_vk_flush(&r));
 }
 
+TEST(nvn_texset_the_fine_memo_keeps_a_set_across_other_ids_changes_and_drops_it_on_its_own)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    CHECK(nvn_texset_layout());
+    if (!hos.vm.host_page) {
+        hos.vm.host_page = 4096;
+        hos.vm.size = 0x10000;
+    }
+    static rl_ctx c;
+    static uint8_t mem[0x10000];
+    nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    static replay r;
+    memset(&r, 0, sizeof r);
+    r.c = &c;
+    r.mem = mem;
+    r.st = &st;
+    nvn_texset_fine_force(1);
+    const uint64_t pool = 0x100, texa = 0x200, texb = 0x300, texc = 0x400, texd = 0x500;
+    CHECK(nvn_pool_make(pool, 0, 0x10000, 0x2a1));
+    nvn_tex_desc da = { .target = 1, .format = 37, .width = 4, .height = 4, .depth = 1, .levels = 1, .pool = pool,
+                        .offset = 0xc000 };
+    nvn_tex_desc db = da, dc = da, dd = da;
+    db.offset = 0xc400;
+    dc.offset = 0xc800;
+    dd.offset = 0xcc00;
+    CHECK(nvn_tex_layout(&da));
+    CHECK(nvn_tex_layout(&db));
+    CHECK(nvn_tex_layout(&dc));
+    CHECK(nvn_tex_layout(&dd));
+    CHECK(nvn_texture_record(texa, &da, NULL));
+    CHECK(nvn_texture_record(texb, &db, NULL));
+    CHECK(nvn_texture_record(texc, &dc, NULL));
+    c.x[3] = 0;
+    c.x[1] = 44;
+    c.x[2] = texa;
+    nvnh_nvnTexturePoolRegisterTexture(&c, mem);
+    c.x[1] = 45;
+    c.x[2] = texb;
+    nvnh_nvnTexturePoolRegisterTexture(&c, mem);
+    const uint32_t hs[2] = { 44u, 45u };
+    uint32_t k1[2], d1[2], s1[2], k2[2], d2[2], s2[2];
+    static const int owner;
+    for (int i = 0; i < 2; i++) {
+        CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 2, hs, k1, d1, s1), RL_OK);
+        nvn_texset_uses_recorded();
+    }
+    uint64_t hits0 = nvn_texset_bind_set_hits;
+    c.x[1] = 46;
+    c.x[2] = texc;
+    nvnh_nvnTexturePoolRegisterTexture(&c, mem);
+    CHECK(nvn_texture_record(texd, &dd, NULL));
+    CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 2, hs, k2, d2, s2), RL_OK);
+    nvn_texset_uses_recorded();
+    CHECK_EQ(nvn_texset_bind_set_hits, hits0 + 1);
+    for (int i = 0; i < 2; i++) {
+        CHECK(k2[i] == k1[i] && d2[i] == d1[i] && s2[i] == s1[i]);
+        uint32_t kp, dp, sp;
+        CHECK_EQ(nvn_texset_bind(&r, hs[i], &kp, &dp, &sp), RL_OK);
+        CHECK(kp == k2[i] && dp == d2[i] && sp == s2[i]);
+    }
+    vimg *before = nvn_texset_slot_image(s1[1]);
+    c.x[1] = 45;
+    c.x[2] = texc;
+    nvnh_nvnTexturePoolRegisterTexture(&c, mem);
+    CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 2, hs, k2, d2, s2), RL_OK);
+    nvn_texset_uses_recorded();
+    CHECK_EQ(nvn_texset_bind_set_hits, hits0 + 1);
+    CHECK(nvn_texset_slot_image(s2[1]) != NULL && nvn_texset_slot_image(s2[1]) != before);
+    CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 2, hs, k1, d1, s1), RL_OK);
+    CHECK_EQ(nvn_texset_bind_set_hits, hits0 + 2);
+    CHECK(s1[0] == s2[0] && s1[1] == s2[1]);
+    const uint32_t hs2[2] = { 45u, 44u };
+    CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 2, hs2, k2, d2, s2), RL_OK);
+    CHECK_EQ(nvn_texset_bind_set_hits, hits0 + 2);
+    CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 2, hs, k2, d2, s2), RL_OK);
+    CHECK_EQ(nvn_texset_bind_set_hits, hits0 + 3);
+    vimg *va = nvn_texset_slot_image(s2[0]);
+    nvn_tex_desc de = da;
+    de.height = 2;
+    CHECK(nvn_tex_layout(&de));
+    CHECK(nvn_texture_record(0x600, &de, NULL));
+    vimg *ve = nvn_vk_image(&r, 0x600);
+    CHECK(va != NULL && ve != NULL && va != ve);
+    nvn_vk_written(ve);
+    CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 2, hs, k2, d2, s2), RL_OK);
+    CHECK_EQ(nvn_texset_bind_set_hits, hits0 + 4);
+    CHECK_EQ(va->written, ve->written);
+    nvn_texset_fine_force(-1);
+    CHECK(nvn_vk_flush(&r));
+}
+
 TEST(nvn_texset_a_texture_whose_pool_is_gone_reads_zeros)
 {
     nvn_probes probes;

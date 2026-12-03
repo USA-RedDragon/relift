@@ -123,6 +123,10 @@ static struct {
     uint32_t ring_lo, ring_n, ring_cur;
     uint64_t *slot_seq;
     uint32_t *dyn_of, *ring_owner;
+    /** @brief Each slot's write serial: moves with every write of what the slot holds (slot_touch). */
+    uint32_t *slot_ser;
+    /** @brief Whether bind_texture_slot's last bind took its texture as its id's registration snapshot described it. */
+    bool last_by_snap;
     uint64_t ring_taken, ring_exhausted;
     /** @brief The most ring slots held by unfinished batches at once, sampled at every 8th take, since the last nvn_texset_ring_stats. */
     uint32_t ring_high;
@@ -330,6 +334,8 @@ static void sweep_mark(void)
 
 static void slot_touch(uint32_t sl)
 {
+    if (t.slot_ser && sl < t.ntex)
+        __atomic_add_fetch(&t.slot_ser[sl], 1, __ATOMIC_RELEASE);
     if (sd.dirty && sl < t.ntex) {
         sd.by_slot += !sd.dirty[sl];
         sd.dirty[sl] = 1;
@@ -538,9 +544,11 @@ static bool make(void)
     t.ring_n = dyn / 2;
     t.ring_lo = t.ntex - t.ring_n;
     t.slot_seq = calloc(t.ntex, sizeof *t.slot_seq);
+    t.slot_ser = calloc(t.ntex, sizeof *t.slot_ser);
     t.dyn_of = calloc(pinned ? pinned : 1, sizeof *t.dyn_of);
     t.ring_owner = calloc(t.ntex, sizeof *t.ring_owner);
-    bool slots_ok = nvn_slots_init(&t.slots, t.ntex - t.ring_n, 1u << 20, pinned) && t.slot_seq && t.dyn_of && t.ring_owner;
+    bool slots_ok = nvn_slots_init(&t.slots, t.ntex - t.ring_n, 1u << 20, pinned) && t.slot_seq && t.slot_ser && t.dyn_of &&
+                    t.ring_owner;
     t.is_synced = calloc(t.ntex, sizeof *t.is_synced);
     sd.dirty = calloc(t.ntex, 1);
     t.img_done = calloc(t.ntex, sizeof *t.img_done);
@@ -758,6 +766,7 @@ static int bind_sampler_checked(replay *r, uint32_t id)
     if (t.samplers[id] && !memcmp(t.sampler_bytes[id], bytes, 128) && (!none || t.samplers[id] == t.fallback))
         return RL_OK;
     nvn_texset_touch();
+    nvn_texset_touch_rare();
     VkSampler s;
     int rc = RL_OK;
     if (none) {
@@ -1349,6 +1358,7 @@ static int bind_texture_slot(replay *r, uint32_t handle, uint32_t *kind, uint32_
     if (!make_whole())
         return nvn_vk_stop(r, "cannot make the texture set");
     uint32_t id = handle & 0xfffffu, sid = handle >> 20;
+    t.last_by_snap = false;
     if (__builtin_expect(sd.nlate != 0, 0) && !t.syncing)
         sweep_late_bind(id);
     uint8_t view[17] = { 0 };
@@ -1386,6 +1396,7 @@ static int bind_texture_slot(replay *r, uint32_t handle, uint32_t *kind, uint32_
     nvn_tex_desc snap;
     int snap_mode = nvn_tex_snapshot_on();
     bool by_snap = snap_mode && nvn_tex_registered_desc(id, &snap);
+    t.last_by_snap = by_snap;
     if (by_snap && snap_mode == 2) {
         nvn_tex_desc live;
         snap_binds++;
@@ -1578,6 +1589,150 @@ typedef struct bind_set {
 uint64_t nvn_texset_bind_set_hits, nvn_texset_bind_set_calls;
 
 /**
+ * @brief RELIFT_NVN_TEXBIND_FINE=1 (RELIFT_NVN_AB=TEXBIND_FINE:<n> for the in-run A/B): nvn_texset_bind_set keeps its
+ * sets by owner, bank and handles, each valid while what its own handles read stands (fine_set), instead of while
+ * nothing anywhere in the texture set changed.
+ */
+static int fine_forced = -1;
+
+void nvn_texset_fine_force(int on) { fine_forced = on; }
+
+static bool texbind_fine_on(void)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    if (fine_forced >= 0)
+        return fine_forced;
+    return nvn_flag("RELIFT_NVN_TEXBIND_FINE", &on, &is_ab);
+}
+
+/**
+ * @brief A handle set nvn_texset_bind_set bound, and what its binds read: the rare key (nvn_texset_rare_key), the
+ * texture object generation when a handle took its live texture object rather than its registration snapshot (else 0),
+ * and per handle its id's registration serial and its slot's write serial after the binds.
+ */
+#define FINE_SLOTS 1024u
+typedef struct fine_set {
+    const void *owner;
+    uint32_t bank, n;
+    uint64_t rare, texobj;
+    uint32_t handle[BIND_SET_MAX], kind[BIND_SET_MAX], dim[BIND_SET_MAX], slot[BIND_SET_MAX];
+    uint32_t reg[BIND_SET_MAX], ser[BIND_SET_MAX];
+    vimg *img[BIND_SET_MAX];
+} fine_set;
+
+/** @brief The fine memo's calls and why each that was not a hit missed: no set kept for the handles, the rare key or
+ * the texture object generation moved, a handle's registration changed, a slot was written. */
+static struct {
+    uint64_t calls, hits, empty, rare, reg, slot, kept;
+} fine_n;
+
+void nvn_texset_bind_set_report(double frames)
+{
+    if (frames <= 0)
+        return;
+    if (fine_n.calls)
+        rl_log(RL_LOG_INFO, "nvn",
+               "texture handle sets per present (fine memo): %.1f bound, %.1f taken from the memo; misses: %.1f none kept, "
+               "%.1f rare key, %.1f registration, %.1f slot written; %.1f kept",
+               fine_n.calls / frames, fine_n.hits / frames, fine_n.empty / frames, fine_n.rare / frames,
+               fine_n.reg / frames, fine_n.slot / frames, fine_n.kept / frames);
+    memset(&fine_n, 0, sizeof fine_n);
+}
+
+static int bind_set_fine(replay *r, const void *owner, uint32_t bank, uint32_t n, const uint32_t *handles, uint32_t *kind,
+                         uint32_t *dim, uint32_t *slot)
+{
+    static _Thread_local fine_set *memo;
+    if (!memo && !(memo = calloc(FINE_SLOTS, sizeof *memo)))
+        return -1;
+    fine_n.calls++;
+    nvn_texset_bind_set_calls++;
+    uint64_t h = ((uintptr_t)owner >> 4) * 0x9E3779B97F4A7C15ull ^ bank * 0xC2B2AE3D27D4EB4Full;
+    for (uint32_t i = 0; i < n; i++)
+        h = (h ^ handles[i]) * 0x100000001b3ull;
+    fine_set *b = &memo[(h * 0x9E3779B97F4A7C15ull) >> 54];
+    uint64_t rare = nvn_texset_rare_key(), texobj = __atomic_load_n(&nvn_texset_texobj_gen, __ATOMIC_ACQUIRE);
+    uint32_t reg[BIND_SET_MAX];
+    for (uint32_t i = 0; i < n; i++)
+        reg[i] = nvn_tex_reg_serial(handles[i] & 0xfffffu);
+    if (b->owner == owner && b->bank == bank && b->n == n && !memcmp(b->handle, handles, 4u * n)) {
+        bool ok = b->rare == rare && (!b->texobj || b->texobj == texobj);
+        if (!ok)
+            fine_n.rare++;
+        for (uint32_t i = 0; i < n && ok; i++)
+            if (b->reg[i] != reg[i]) {
+                ok = false;
+                fine_n.reg++;
+            }
+        for (uint32_t i = 0; i < n && ok; i++) {
+            uint32_t sl = b->slot[i], id = handles[i] & 0xfffffu;
+            ok = __atomic_load_n(&t.slot_ser[sl], __ATOMIC_ACQUIRE) == b->ser[i] && t.tex_img[sl] == b->img[i] &&
+                 (sl < t.ring_lo || sl >= t.ring_lo + t.ring_n ||
+                  (t.ring_owner[sl] == id + 1 && t.dyn_of[id] == sl + 1));
+            if (!ok)
+                fine_n.slot++;
+        }
+        if (ok) {
+            for (uint32_t i = 0; i < n; i++) {
+                vimg *v = b->img[i];
+                uint32_t sl = b->slot[i];
+                if (!nvn_vk_image_sync(r, v))
+                    return RL_PENDING;
+                nvn_vk_reading(v);
+                if (!nvn_vk_refresh(r, v))
+                    return nvn_vk_stop(r, "cannot refill a texture from its storage");
+                slot_busy(sl);
+                nvn_vk_dispatch_image(v, t.tex_level[sl], false, t.tex_layer[sl], t.tex_layers[sl], false);
+                kind[i] = b->kind[i];
+                dim[i] = b->dim[i];
+                slot[i] = sl;
+            }
+            if (nvn_texset_rare_key() != rare)
+                b->owner = NULL;
+            fine_n.hits++;
+            nvn_texset_bind_set_hits++;
+            return RL_OK;
+        }
+    } else {
+        fine_n.empty++;
+    }
+    b->owner = NULL;
+    bool keep = true, live = false;
+    for (uint32_t i = 0; i < n; i++) {
+        int rc = nvn_texset_bind(r, handles[i], &kind[i], &dim[i], &slot[i]);
+        if (rc != RL_OK)
+            return rc;
+        uint32_t sl = slot[i];
+        if (sl >= t.ntex || !t.tex_img[sl]) {
+            keep = false;
+            continue;
+        }
+        live |= !t.last_by_snap;
+        b->img[i] = t.tex_img[sl];
+        b->ser[i] = __atomic_load_n(&t.slot_ser[sl], __ATOMIC_ACQUIRE);
+    }
+    for (uint32_t i = 0; i < n && keep; i++)
+        keep = __atomic_load_n(&t.slot_ser[slot[i]], __ATOMIC_ACQUIRE) == b->ser[i] &&
+               t.tex_img[slot[i]] == b->img[i] && nvn_tex_reg_serial(handles[i] & 0xfffffu) == reg[i];
+    if (keep && nvn_texset_rare_key() == rare &&
+        __atomic_load_n(&nvn_texset_texobj_gen, __ATOMIC_ACQUIRE) == texobj) {
+        b->owner = owner;
+        b->bank = bank;
+        b->n = n;
+        b->rare = rare;
+        b->texobj = live ? texobj : 0;
+        memcpy(b->handle, handles, 4u * n);
+        memcpy(b->kind, kind, 4u * n);
+        memcpy(b->dim, dim, 4u * n);
+        memcpy(b->slot, slot, 4u * n);
+        memcpy(b->reg, reg, 4u * n);
+        fine_n.kept++;
+    }
+    return RL_OK;
+}
+
+/**
  * @brief nvn_texset_bind for each of n handles (as a program of owner reads them from bank), in order, giving each its
  * kind, dim and slot. When the same owner and bank bound exactly these handles last, and nvn_texset_gen has not moved
  * since (it moves with every registration, object made or freed, host image freed and slot or sampler written), each
@@ -1594,6 +1749,12 @@ int nvn_texset_bind_set(replay *r, const void *owner, uint32_t bank, uint32_t n,
     bool can = texbind_memo_on() && !t.syncing && n && n <= BIND_SET_MAX && sd.nlate == 0 && !nvn_diff_on() &&
                !nvn_trace_active &&
                (memo || (memo = calloc(BIND_SET_SLOTS, sizeof *memo)));
+    if (can && texbind_fine_on()) {
+        int rc = bind_set_fine(r, owner, bank, n, handles, kind, dim, slot);
+        if (rc != -1)
+            return rc;
+        can = false;
+    }
     bind_set *b = NULL;
     uint64_t gen = 0;
     if (can) {
@@ -2186,8 +2347,30 @@ uint64_t nvn_valid_key(void)
     return nvn_gen_cuts_on() ? v ^ (nvn_pool_cuts() * 0xC2B2AE3D27D4EB4Full + 1) : v ^ nvn_pool_generation();
 }
 
+static uint64_t texset_rare_gen = 1;
+uint64_t nvn_texset_texobj_gen = 1;
+
+void nvn_texset_touch_rare(void) { __atomic_add_fetch(&texset_rare_gen, 1, __ATOMIC_RELEASE); }
+
+uint64_t nvn_texset_rare_key(void)
+{
+    uint64_t v = __atomic_load_n(&texset_rare_gen, __ATOMIC_ACQUIRE) * 0x9E3779B97F4A7C15ull;
+    return nvn_gen_cuts_on() ? v ^ (nvn_pool_cuts() * 0xC2B2AE3D27D4EB4Full + 1) : v ^ nvn_pool_generation();
+}
+
+void nvn_valid_touch_object(bool texture)
+{
+    if (texture)
+        __atomic_add_fetch(&nvn_texset_texobj_gen, 1, __ATOMIC_RELEASE);
+    else
+        nvn_texset_touch_rare();
+    nvn_valid_touch_by(2);
+}
+
 void nvn_valid_touch_by(uint32_t cause)
 {
+    if (cause != 0 && cause != 2)
+        nvn_texset_touch_rare();
     /* registrations (0) are marked through the pending list, replaced objects (2) by nvn_texset_note_replaced */
     if (cause != 0 && cause != 2)
         __atomic_add_fetch(&sd.all_gen, 1, __ATOMIC_RELEASE);
