@@ -390,6 +390,18 @@ static inline int rl_mod_streq_(const uint8_t *mem, uint64_t a, const char *s)
 #define relift_setting_int(key) ((int64_t)RL_MOD_CELL_(key, RL_SETTING_INT))
 #define relift_setting_enum(key) ((uint32_t)RL_MOD_CELL_(key, RL_SETTING_ENUM))
 #define relift_setting_float(key) rl_mod_f64_(RL_MOD_CELL_(key, RL_SETTING_FLOAT))
+/*
+ * relift_setting_pressed(key): true once for each press of the game's action setting key (a button row of the
+ * settings screen, or the value "press" from an input script or --relift-set) since this call site last looked; two
+ * presses between two looks count once. Each call site keeps its own count, so read it in one place.
+ */
+#define relift_setting_pressed(key)                                                                                    \
+    __extension__({                                                                                                    \
+        static uint64_t rl_seen_;                                                                                      \
+        uint64_t rl_n_ = RL_MOD_CELL_(key, RL_SETTING_ACTION);                                                         \
+        uint64_t rl_was_ = __atomic_exchange_n(&rl_seen_, rl_n_, __ATOMIC_RELAXED);                                    \
+        rl_n_ != rl_was_;                                                                                              \
+    })
 #undef relift_setting_is
 #define relift_setting_is(key, name)                                                                                   \
     __extension__({                                                                                                    \

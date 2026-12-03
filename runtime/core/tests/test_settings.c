@@ -441,6 +441,35 @@ TEST(settings_save_keeps_other_entries_and_removes_defaults)
     unlink(path);
 }
 
+TEST(settings_an_action_counts_presses_and_is_never_saved)
+{
+    fresh();
+    static const char *const word[] = { "Mark" };
+    static const char *const two[] = { "Mark", "Return" };
+    const rl_setting_def act = { .key = "mark", .type = RL_SETTING_ACTION, .label = "Mark position",
+                                 .apply = RL_APPLY_LIVE, .choices = word, .nchoices = 1 };
+    const rl_setting_def bad = { .key = "marks", .type = RL_SETTING_ACTION, .choices = two, .nchoices = 2 };
+    CHECK_EQ(rl_settings_declare(&act, 1), 1);
+    CHECK_EQ(rl_settings_declare(&bad, 1), -1);
+    const uint64_t *cell = rl_setting_cell("mark", RL_SETTING_ACTION);
+    CHECK_EQ(*cell, 0u);
+    CHECK_EQ(rl_settings_set("mark", "press"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("mark", "press"), RL_SETTING_OK);
+    CHECK_EQ(*cell, 2u);
+    CHECK_EQ(rl_settings_set("mark", "1"), RL_SETTING_INVALID);
+    CHECK_EQ(*cell, 2u);
+    /* a press from the settings screen counts and writes nothing */
+    char *path = write_tmp("{ \"other\": 1 }");
+    CHECK(path != NULL);
+    char *argv[] = { "x", "--relift-settings", path, NULL };
+    rl_settings_args(3, argv);
+    CHECK(rl_settings_save("mark", "press"));
+    CHECK_EQ(*cell, 3u);
+    const char *t = slurp(path);
+    CHECK(t != NULL && strstr(t, "mark") == NULL);
+    unlink(path);
+}
+
 TEST(game_defaults_replace_the_declared_default_and_lose_to_the_player)
 {
     rl_settings_reset();

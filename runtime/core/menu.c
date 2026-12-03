@@ -446,6 +446,13 @@ static void setting_row(row *r, const rl_setting_def *d)
         sentence(r->sub2, sizeof r->sub2, d->help);
         break;
     }
+    case RL_SETTING_ACTION:
+        /* a button: choosing it presses it */
+        r->kind = K_EXTRA;
+        sentence(r->id, sizeof r->id, d->key);
+        sentence(r->sub, sizeof r->sub, d->nchoices ? d->choices[0] : "Press");
+        sentence(r->sub2, sizeof r->sub2, d->help);
+        break;
     case RL_SETTING_BOOL:
         r->kind = K_BOOL;
         r->on = !strcmp(v, "true");
@@ -1045,7 +1052,9 @@ static void activate(const row *r, int index)
         break;
     case K_EXTRA:
     case K_BUTTON:
-        if (!strcmp(r->id, "reset_player")) {
+        if (r->d && r->d->type == RL_SETTING_ACTION) {
+            queue(r->d->key, "press", false);
+        } else if (!strcmp(r->id, "reset_player")) {
             char prefix[32];
             snprintf(prefix, sizeof prefix, "bind.p%d.", g.player);
             size_t n = rl_settings_count();

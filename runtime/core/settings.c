@@ -787,6 +787,10 @@ static bool def_ok(const rl_setting_def *d, const char **why)
     case RL_SETTING_STRING:
     case RL_SETTING_BINDING:
         break;
+    case RL_SETTING_ACTION:
+        if (d->nchoices > 1 || (d->nchoices && (!d->choices || !d->choices[0] || !*d->choices[0])))
+            return *why = "an action has at most one choice: the word on its button", false;
+        break;
     default:
         return *why = "unknown type", false;
     }
@@ -943,6 +947,13 @@ static bool parse_value(const rl_setting_def *d, const char *t, value *out, char
         }
         v.s = dup_str(t);
         break;
+    case RL_SETTING_ACTION:
+        if (strcmp(t, "press")) {
+            snprintf(err, errsz, "an action takes only \"press\", not '%s'", t);
+            return false;
+        }
+        v.i = 1;
+        break;
     }
     if ((d->type == RL_SETTING_STRING || d->type == RL_SETTING_BINDING) && !v.s) {
         snprintf(err, errsz, "out of memory");
@@ -968,6 +979,14 @@ static void take_value(slot *s, value v, bool all)
     value *into = all ? &s->allval : &s->val;
     value_free(into);
     *into = v;
+    cell_sync(s);
+}
+
+/** @brief Counts a press of the action s, at once (a press is an event, not a value held for a frame). Lock held. */
+static void press(slot *s)
+{
+    s->val.i++;
+    s->val.set = true;
     cell_sync(s);
 }
 
@@ -1037,6 +1056,12 @@ rl_setting_status rl_settings_set(const char *key, const char *val)
         pthread_mutex_unlock(&g_lock);
         rl_log(RL_LOG_WARN, "settings", "%s: %s; ignored", key, err);
         return RL_SETTING_INVALID;
+    }
+    if (s->def->type == RL_SETTING_ACTION) {
+        press(s);
+        pthread_mutex_unlock(&g_lock);
+        notify(key);
+        return RL_SETTING_OK;
     }
     take_value(s, v, g_into_all);
     const bool port_binding = s->def->type == RL_SETTING_BINDING && !strncmp(key, "bind.", 5);
@@ -1770,6 +1795,13 @@ static bool save_in(const char *key, const char *val, bool all)
         rl_log(RL_LOG_WARN, "settings", "%s: %s; not saved", key ? key : "(null)", s ? err : "unknown setting");
         return false;
     }
+    if (s->def->type == RL_SETTING_ACTION) {   /* a press, never written to a file */
+        if (val)
+            press(s);
+        pthread_mutex_unlock(&g_lock);
+        notify(key);
+        return val != NULL;
+    }
     char *raw = val ? json_value(s->def, &v) : NULL;
     take_value(s, v, all);
     const bool port_binding = s->def->type == RL_SETTING_BINDING && !strncmp(key, "bind.", 5);
@@ -1976,6 +2008,7 @@ static slot *typed(const char *key, rl_setting_type type)
                : type == RL_SETTING_FLOAT ? "float"
                : type == RL_SETTING_ENUM  ? "enum"
                : type == RL_SETTING_STRING ? "string"
+               : type == RL_SETTING_ACTION ? "action"
                                            : "binding");
         return NULL;
     }
@@ -2292,7 +2325,7 @@ static void put_list(sink *k, const char *name, const char *const *list, uint32_
 
 size_t rl_settings_schema_json(char *buf, size_t size)
 {
-    static const char *const types[] = { "bool", "int", "float", "enum", "string", "key_binding" };
+    static const char *const types[] = { "bool", "int", "float", "enum", "string", "key_binding", "action" };
     sink k = { buf, size, 0 };
     pthread_mutex_lock(&g_lock);
     puts_(&k, "[");
@@ -2334,6 +2367,10 @@ size_t rl_settings_schema_json(char *buf, size_t size)
             break;
         case RL_SETTING_BINDING:
             put_field(&k, "default", d->def_str);
+            break;
+        case RL_SETTING_ACTION:
+            if (d->nchoices)
+                put_field(&k, "button", d->choices[0]);
             break;
         }
         if (d->type == RL_SETTING_ENUM && d->choice_labels)

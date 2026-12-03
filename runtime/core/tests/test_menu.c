@@ -193,6 +193,34 @@ TEST(menu_a_mods_own_rows_show_under_their_section_only_while_the_mod_is_on)
     cleanup();
 }
 
+TEST(menu_an_action_row_presses_its_setting)
+{
+    fresh(false, "action");
+    static const char *const word[] = { "Mark" };
+    static const rl_setting_def act = { .key = "mark", .type = RL_SETTING_ACTION, .label = "Mark position",
+                                        .apply = RL_APPLY_LIVE, .choices = word, .nchoices = 1, .page = "Debug" };
+    CHECK_EQ(rl_settings_declare(&act, 1), 1);
+    const uint64_t *cell = rl_setting_cell("mark", RL_SETTING_ACTION);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    for (int p = 0; p < 16 && strcmp(g_title, "Debug"); p++) {
+        look();
+        if (strcmp(g_title, "Debug"))
+            rl_menu_nav(RL_MENU_NEXT);
+    }
+    int at = find("Mark position");
+    CHECK(at >= 0);
+    for (int i = 0; i < 20 && rl_menu_test_focus() != at; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    CHECK_EQ(rl_menu_test_focus(), at);
+    CHECK_EQ(*cell, 0u);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK_EQ(*cell, 1u);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK_EQ(*cell, 2u);
+    CHECK(rl_menu_state() == RL_MENU_SETTINGS);
+    cleanup();
+}
+
 TEST(menu_keyboard_and_controller_navigation_reach_every_page_and_choice)
 {
     fresh(true, "nav");
