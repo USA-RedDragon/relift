@@ -417,6 +417,10 @@ pub struct SettingUi {
     /// The bundled mod that owns it: shown only while that mod is on; empty for none.
     #[serde(default, rename = "mod", skip_serializing_if = "String::is_empty")]
     pub owner: String,
+    /// `<setting key>=<value>`: shown only while that setting has that value (a choice's name, `true` or `false`, a
+    /// number); empty for always.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub shown_when: String,
 }
 
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {

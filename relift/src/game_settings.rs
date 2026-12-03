@@ -110,6 +110,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
         guests: Vec::new(),
         section: String::new(),
         owner: String::new(),
+        shown_when: String::new(),
     };
     let switch = |mut u: SettingUi| {
         u.guests = vec!["switch".into()];
@@ -184,6 +185,35 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "Lighter on the GPU. The picture the game draws for the console's own screen",
                 "Sharper picture. Needs a stronger GPU",
             ],
+        ),
+        "system.language" => ui(
+            Audience::Player,
+            "Console",
+            20,
+            &[],
+            Scope::Game,
+            "The language the game shows",
+            &[
+                "Japanese",
+                "American English",
+                "French",
+                "German",
+                "Italian",
+                "Spanish",
+                "Chinese",
+                "Korean",
+                "Dutch",
+                "Portuguese",
+                "Russian",
+                "Taiwanese",
+                "British English",
+                "Canadian French",
+                "Latin American Spanish",
+                "Simplified Chinese",
+                "Traditional Chinese",
+                "Brazilian Portuguese",
+            ],
+            &[],
         ),
         "menu.launch" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "menu.script" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
@@ -1328,6 +1358,20 @@ pub fn runtime_settings() -> Vec<Setting> {
                 choices: ["handheld", "docked"].map(String::from).into(),
             },
         ),
+        s(
+            "system.language",
+            "Game language",
+            "The console's language, which the game reads to pick its texts and voices (set's language code and am's desired language). A game without that language falls back to its own choice",
+            Value::String("en-US".into()),
+            SettingKind::Enum {
+                choices: [
+                    "ja", "en-US", "fr", "de", "it", "es", "zh-CN", "ko", "nl", "pt", "ru",
+                    "zh-TW", "en-GB", "fr-CA", "es-419", "zh-Hans", "zh-Hant", "pt-BR",
+                ]
+                .map(String::from)
+                .into(),
+            },
+        ),
     ];
     for d in &mut v {
         if matches!(
@@ -1553,9 +1597,9 @@ pub fn input_settings() -> Vec<Setting> {
 }
 
 /// The runtime settings that only the Switch and Switch 2 have: the console
-/// mode. No other guest has a docked mode, so [`section`] leaves it out and
+/// mode and the console language. No other guest has a docked mode, so [`section`] leaves it out and
 /// [`switch_section`] keeps it.
-pub const SWITCH_ONLY: &[&str] = &["system.console_mode"];
+pub const SWITCH_ONLY: &[&str] = &["system.console_mode", "system.language"];
 
 /// The `settings` section of the self-description for a Switch or Switch 2
 /// game's settings.
@@ -1653,6 +1697,7 @@ fn setting(key: &str, t: &toml::Table) -> Result<Setting, BoxError> {
         "help",
         "section",
         "mod",
+        "shown_when",
         "button",
         "opens",
     ];
@@ -1843,6 +1888,7 @@ fn ui_fields(t: &toml::Table, kind: &SettingKind, what: &str) -> Result<SettingU
         guests: Vec::new(),
         section: text(t, "section", what)?,
         owner: text(t, "mod", what)?,
+        shown_when: text(t, "shown_when", what)?,
     })
 }
 
@@ -2368,6 +2414,9 @@ pub fn generate_c(settings: &[Setting]) -> String {
         if !u.owner.is_empty() {
             let _ = write!(s, ", .owner = {}", c_str(&u.owner));
         }
+        if !u.shown_when.is_empty() {
+            let _ = write!(s, ", .shown_when = {}", c_str(&u.shown_when));
+        }
         if !u.choice_labels.is_empty() {
             let _ = write!(s, ", .choice_labels = rl_game_labels_{i}");
         }
@@ -2825,6 +2874,32 @@ mod = "recorder"
     }
 
     #[test]
+    fn a_row_shown_while_another_setting_has_a_value() {
+        let toml = r#"
+[settings.layout]
+type = "enum"
+choices = ["Edges", "Custom"]
+page = "Graphics"
+
+[settings.place_x]
+type = "int"
+min = -15
+max = 15
+page = "Graphics"
+shown_when = "layout=Custom"
+"#;
+        let s = parse(toml).unwrap();
+        let x = s.iter().find(|s| s.key == "place_x").unwrap();
+        assert_eq!(x.ui.shown_when, "layout=Custom");
+        let c = generate_c(&s);
+        assert!(c.contains(".shown_when = \"layout=Custom\""), "{c}");
+        assert_eq!(
+            serde_json::to_value(x).unwrap()["shown_when"],
+            "layout=Custom"
+        );
+    }
+
+    #[test]
     fn a_game_boy_section_adds_the_colour_correction_after_the_runtime_ones() {
         let gb = gb_section(Vec::new());
         let plain = section(Vec::new());
@@ -2936,7 +3011,7 @@ default = "gamepad:south,key:z"
         let listed: Vec<String> = runtime_settings().into_iter().map(|s| s.key).collect();
         assert_eq!(declared, listed);
         assert!(runtime_settings().iter().all(|s| key_ok(&s.key)));
-        assert_eq!(switch_section(Vec::new()).runtime.len(), 70);
+        assert_eq!(switch_section(Vec::new()).runtime.len(), 71);
         assert_eq!(section(Vec::new()).runtime.len(), 69);
     }
 

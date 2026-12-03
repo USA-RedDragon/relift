@@ -446,9 +446,26 @@ static int by_order(const void *a, const void *b)
     return (x->order > y->order) - (x->order < y->order);
 }
 
-/** @brief Whether d shows: a mod's own row only while its mod (the setting mod.<owner>) is on. */
+/** @brief Whether d's shown_when (`key=value`) holds now; true without one. */
+static bool shown_when_holds(const rl_setting_def *d)
+{
+    const char *eq = d->shown_when ? strchr(d->shown_when, '=') : NULL;
+    if (!eq)
+        return true;
+    char key[160], v[256];
+    snprintf(key, sizeof key, "%.*s", (int)(eq - d->shown_when), d->shown_when);
+    if (!rl_settings_def(key))
+        return false;
+    rl_setting_text(key, RL_SOURCE_ENV, v, sizeof v);
+    return !strcmp(v, eq + 1);
+}
+
+/** @brief Whether d shows: a mod's own row only while its mod (the setting mod.<owner>) is on, and a row with
+ * shown_when only while that setting has that value. */
 static bool owner_on(const rl_setting_def *d)
 {
+    if (!shown_when_holds(d))
+        return false;
     if (!d->owner || !*d->owner)
         return true;
     char key[160];

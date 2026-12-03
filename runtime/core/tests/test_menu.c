@@ -620,6 +620,30 @@ static size_t fake_sizes(rl_render_size *out, size_t max)
     return n;
 }
 
+TEST(menu_a_row_with_shown_when_shows_only_while_that_setting_has_the_value)
+{
+    fresh(false, "shownwhen");
+    static const char *const layouts[] = { "edges", "custom" };
+    static const rl_setting_def defs[] = {
+        { .key = "layout", .type = RL_SETTING_ENUM, .label = "HUD layout", .apply = RL_APPLY_LIVE, .choices = layouts,
+          .nchoices = 2, .page = "Debug", .order = 10 },
+        { .key = "place_x", .type = RL_SETTING_INT, .label = "Hearts horizontal", .apply = RL_APPLY_LIVE,
+          .min_int = -15, .max_int = 15, .page = "Debug", .order = 20, .shown_when = "layout=custom" },
+    };
+    CHECK_EQ(rl_settings_declare(defs, 2), 2);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    for (int p = 0; p < 16 && strcmp(g_title, "Debug"); p++) {
+        look();
+        if (strcmp(g_title, "Debug"))
+            rl_menu_nav(RL_MENU_NEXT);
+    }
+    CHECK(find("HUD layout") >= 0);
+    CHECK(find("Hearts horizontal") < 0);
+    CHECK_EQ(rl_settings_set("layout", "custom"), RL_SETTING_OK);
+    CHECK(find("Hearts horizontal") >= 0);
+    cleanup();
+}
+
 TEST(menu_sound_output_is_a_choice_of_the_backends_outputs_with_any_window_host)
 {
     fresh(false, "output");
