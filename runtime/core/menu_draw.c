@@ -872,4 +872,5 @@ const rl_menu_presenter rl_menu_default_presenter = {
     .slider_at = p_slider_at,
     .pause_hint_lines = p_pause_hint_lines,
     .reset = p_reset,
+    .spins = NULL,
 };

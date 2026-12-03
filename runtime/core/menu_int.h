@@ -167,6 +167,11 @@ typedef struct rl_menu_presenter {
     int (*pause_hint_lines)(const rl_menu_model *m);
     /** @brief Forgets the last drawing. */
     void (*reset)(void);
+    /**
+     * @brief The choice setting Left and Right step in place on row r (a spinner: the row's own, or another an action
+     * row shows), NULL where they move the focus; and a choice row it spins no longer opens its choices. NULL: none.
+     */
+    const rl_setting_def *(*spins)(const rl_menu_model *m, const rl_menu_row *r);
 } rl_menu_presenter;
 
 /** @brief The approved mockups on the compile screen's canvas (menu_draw.c). */
