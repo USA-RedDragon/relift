@@ -610,6 +610,36 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &["Bob", "Weave"],
             &[],
         ),
+        "video.frame_pacing" => ui(
+            Audience::Player,
+            "Graphics",
+            16,
+            &["desktop"],
+            Scope::Game,
+            "When each frame is shown",
+            &[],
+            &[],
+        ),
+        "video.save_pipeline_list" => ui(
+            Audience::Player,
+            "Graphics",
+            18,
+            &["desktop"],
+            Scope::Game,
+            "Save the pipelines your play built, to share",
+            &[],
+            &[],
+        ),
+        "video.weak_laptop" => ui(
+            Audience::Player,
+            "Graphics",
+            17,
+            &["desktop"],
+            Scope::Game,
+            "The lightest settings at once",
+            &[],
+            &[],
+        ),
         "video.frame_cap" => ui(
             Audience::Advanced,
             "",
@@ -852,6 +882,33 @@ pub fn runtime_settings() -> Vec<Setting> {
                 min: 20,
                 max: 480,
                 step: 0,
+            },
+        ),
+        s(
+            "video.frame_pacing",
+            "Frame pacing",
+            "When each frame is shown. Off: as soon as it is ready. On: at an even interval, the frames' average, for less stutter at up to one frame of delay",
+            Value::Bool(false),
+            SettingKind::Bool,
+        ),
+        s(
+            "video.save_pipeline_list",
+            "Save my pipeline list",
+            "Helps remove first-load stutter for everyone: saves the pipelines your play built (their keys: shader hashes and draw state, no game data) with a report as a zip in Downloads, to send to the game's maintainers. Nothing is uploaded for you",
+            Value::Null,
+            SettingKind::Action {
+                button: "Save".into(),
+                opens: String::new(),
+            },
+        ),
+        s(
+            "video.weak_laptop",
+            "Set up for a weak laptop",
+            "For integrated graphics: the game's smallest render size with its own upscaler, the plain window scale without sharpening, no edge smoothing, and handheld mode, which applies after a restart. Shown on integrated graphics only",
+            Value::Null,
+            SettingKind::Action {
+                button: "Apply".into(),
+                opens: String::new(),
             },
         ),
         s(
@@ -1279,6 +1336,7 @@ pub fn runtime_settings() -> Vec<Setting> {
                 | "video.fullscreen"
                 | "system.console_mode"
                 | "video.frame_limit"
+                | "video.frame_pacing"
                 | "audio.volume"
                 | "audio.output"
                 | "audio.mute_background"
@@ -1596,6 +1654,7 @@ fn setting(key: &str, t: &toml::Table) -> Result<Setting, BoxError> {
         "section",
         "mod",
         "button",
+        "opens",
     ];
     if let Some(k) = t.keys().find(|k| !known.contains(&k.as_str())) {
         return Err(format!("{what}: unknown field {k}").into());
@@ -1691,6 +1750,7 @@ fn setting(key: &str, t: &toml::Table) -> Result<Setting, BoxError> {
             (
                 SettingKind::Action {
                     button: text(t, "button", &what)?,
+                    opens: text(t, "opens", &what)?,
                 },
                 Value::Null,
             )
@@ -2014,6 +2074,123 @@ pub fn take_defaults(
     Ok(defaults)
 }
 
+/// One `[places]` entry of `relift.toml`: a relift setting the game shows on
+/// a page of its own (`page`, under `section`, at `order`) instead of on
+/// relift's page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    /// The relift setting's key.
+    pub key: String,
+    /// The game's page.
+    pub page: String,
+    /// The heading it shows under there, empty for none.
+    pub section: String,
+    /// Its place on the page.
+    pub order: i64,
+}
+
+/// The `[places]` of the project file text `game_toml`: each key a relift
+/// setting, its table `page`, an optional `section` and `order`.
+///
+/// # Errors
+///
+/// The text is not TOML, `places` or an entry is not a table, a key is not
+/// one of relift's settings, or an entry has no page or a field of the
+/// wrong type.
+pub fn parse_places(game_toml: &str, relift: &[Setting]) -> Result<Vec<Place>, BoxError> {
+    let doc: toml::Table = game_toml.parse().map_err(|e| format!("relift.toml: {e}"))?;
+    let Some(p) = doc.get("places") else {
+        return Ok(Vec::new());
+    };
+    let toml::Value::Table(p) = p else {
+        return Err("relift.toml: places must be a table of relift setting keys".into());
+    };
+    let mut leaves = Vec::new();
+    fn walk<'a>(prefix: &str, t: &'a toml::Table, out: &mut Vec<(String, &'a toml::Table)>) {
+        for (k, v) in t {
+            let key = if prefix.is_empty() {
+                k.clone()
+            } else {
+                format!("{prefix}.{k}")
+            };
+            if let toml::Value::Table(sub) = v {
+                if sub.contains_key("page") {
+                    out.push((key, sub));
+                } else {
+                    walk(&key, sub, out);
+                }
+            }
+        }
+    }
+    walk("", p, &mut leaves);
+    let mut errors = Vec::new();
+    let mut out = Vec::new();
+    for (key, t) in leaves {
+        let what = format!("places.{key}");
+        if !relift.iter().any(|s| s.key == key) {
+            errors.push(format!("{what}: relift has no setting {key:?}"));
+            continue;
+        }
+        let page = t.get("page").and_then(|v| v.as_str()).unwrap_or("");
+        let section = t.get("section").map(|v| v.as_str());
+        let order = t.get("order").map(|v| v.as_integer());
+        if page.is_empty() || section == Some(None) || order == Some(None) {
+            errors.push(format!(
+                "{what}: needs page (a string), and section a string and order an integer when given"
+            ));
+            continue;
+        }
+        out.push(Place {
+            key,
+            page: page.to_string(),
+            section: section.flatten().unwrap_or("").to_string(),
+            order: order.flatten().unwrap_or(0),
+        });
+    }
+    if errors.is_empty() {
+        Ok(out)
+    } else {
+        Err(errors.join("\n").into())
+    }
+}
+
+/// [`parse_places`] of the relift.toml at `path`; none when it is absent.
+///
+/// # Errors
+///
+/// The file cannot be read or [`parse_places`] fails.
+pub fn read_places(path: &Path, relift: &[Setting]) -> Result<Vec<Place>, BoxError> {
+    match std::fs::read_to_string(path) {
+        Ok(t) => parse_places(&t, relift),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(format!("{}: {e}", path.display()).into()),
+    }
+}
+
+/// The C that places the game's `[places]` (from [`read_places`]) before
+/// `main` runs; empty without any.
+#[must_use]
+pub fn places_c(places: &[Place]) -> String {
+    if places.is_empty() {
+        return String::new();
+    }
+    let mut s = String::from(
+        "\n__attribute__((constructor)) static void rl_game_declare_places(void)\n{\n",
+    );
+    for p in places {
+        let _ = writeln!(
+            s,
+            "    rl_settings_place({}, {}, {}, {});",
+            c_str(&p.key),
+            c_str(&p.page),
+            c_str(&p.section),
+            p.order
+        );
+    }
+    s.push_str("}\n");
+    s
+}
+
 /// The C that gives the runtime the game's `defaults` (from
 /// [`read_defaults`]) before `main` runs; empty without any.
 #[must_use]
@@ -2040,7 +2217,7 @@ pub fn generate_c(settings: &[Setting]) -> String {
         "/* Generated by relift: the game's settings. */\n#include <relift/settings.h>\n\n",
     );
     for (i, d) in settings.iter().enumerate() {
-        if let SettingKind::Action { button } = &d.kind
+        if let SettingKind::Action { button, .. } = &d.kind
             && !button.is_empty()
         {
             let _ = writeln!(
@@ -2137,9 +2314,12 @@ pub fn generate_c(settings: &[Setting]) -> String {
                     c_str(d.default.as_str().unwrap_or(""))
                 );
             }
-            SettingKind::Action { button } => {
+            SettingKind::Action { button, opens } => {
                 if !button.is_empty() {
                     let _ = write!(s, ", .choices = rl_game_choices_{i}, .nchoices = 1");
+                }
+                if !opens.is_empty() {
+                    let _ = write!(s, ", .def_str = {}", c_str(opens));
                 }
             }
         }
@@ -2568,7 +2748,8 @@ audience = "advanced"
         assert_eq!(
             s[0].kind,
             SettingKind::Action {
-                button: "Mark".into()
+                button: "Mark".into(),
+                opens: String::new()
             }
         );
         let c = generate_c(&s);
@@ -2581,6 +2762,12 @@ audience = "advanced"
             "{c}"
         );
         assert!(parse("[settings.mark]\ntype = \"action\"\ndefault = 1\n").is_err());
+        let e = parse("[settings.items]\ntype = \"action\"\nlabel = \"Inventory\"\nbutton = \"Edit items\"\nopens = \"Inventory\"\n").unwrap();
+        assert!(
+            generate_c(&e).contains(".nchoices = 1, .def_str = \"Inventory\""),
+            "{}",
+            generate_c(&e)
+        );
         let reads = check_source("m.c", "if (relift_setting_pressed(\"mark\")) x();", &s);
         assert!(reads.is_empty(), "{reads:?}");
         let bad = check_source("m.c", "if (relift_setting_bool(\"mark\")) x();", &s);
@@ -2733,8 +2920,45 @@ default = "gamepad:south,key:z"
         let listed: Vec<String> = runtime_settings().into_iter().map(|s| s.key).collect();
         assert_eq!(declared, listed);
         assert!(runtime_settings().iter().all(|s| key_ok(&s.key)));
-        assert_eq!(switch_section(Vec::new()).runtime.len(), 67);
-        assert_eq!(section(Vec::new()).runtime.len(), 66);
+        assert_eq!(switch_section(Vec::new()).runtime.len(), 70);
+        assert_eq!(section(Vec::new()).runtime.len(), 69);
+    }
+
+    #[test]
+    fn places_put_relift_settings_on_the_games_pages() {
+        let relift = runtime_settings();
+        let toml = "[places.\"video.frame_pacing\"]\npage = \"Debug\"\nsection = \"Developer\"\norder = 300\n[places.video.weak_laptop]\npage = \"Debug\"\n";
+        let mut p = parse_places(toml, &relift).expect("places");
+        p.sort_by(|a, b| a.key.cmp(&b.key));
+        assert_eq!(p.len(), 2);
+        assert_eq!(
+            p[0],
+            Place {
+                key: "video.frame_pacing".into(),
+                page: "Debug".into(),
+                section: "Developer".into(),
+                order: 300
+            }
+        );
+        assert_eq!(p[1].key, "video.weak_laptop");
+        assert_eq!(p[1].section, "");
+        let c = places_c(&p);
+        assert!(
+            c.contains("rl_settings_place(\"video.frame_pacing\", \"Debug\", \"Developer\", 300);"),
+            "{c}"
+        );
+        assert!(places_c(&[]).is_empty());
+        let e = parse_places("[places.nope]\npage = \"Debug\"\n", &relift).expect_err("unknown");
+        assert!(
+            e.to_string().contains("relift has no setting \"nope\""),
+            "{e}"
+        );
+        let e = parse_places(
+            "[places.\"video.frame_pacing\"]\npage = \"Debug\"\norder = \"x\"\n",
+            &relift,
+        )
+        .expect_err("type");
+        assert!(e.to_string().contains("needs page"), "{e}");
     }
 
     #[test]

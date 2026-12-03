@@ -131,6 +131,8 @@ struct rl_present {
     uint32_t mode_seen;
     /** @brief When the last frame was handed over (the frame limit's clock). */
     uint64_t limit_last_ns;
+    /** @brief The frames' average interval, for frame pacing (video.frame_pacing). */
+    uint64_t pace_avg_ns;
 
     rlvk_handle surface, swapchain;
     rlvk_handle images[MAX_IMAGES], done[MAX_IMAGES];
@@ -1331,7 +1333,22 @@ uint64_t rl_present_limit_wait_ns(uint64_t last_ns, uint64_t now_ns, uint32_t li
     return now_ns - last_ns < period ? period - (now_ns - last_ns) : 0;
 }
 
-/** @brief Waits out the frame limit (video.frame_limit) on the game's thread before it hands a frame over. */
+uint64_t rl_present_pace_wait_ns(uint64_t last_ns, uint64_t now_ns, uint64_t *avg_ns)
+{
+    if (!last_ns || now_ns <= last_ns)
+        return 0;
+    uint64_t dt = now_ns - last_ns;
+    if (dt < 2000000ull || dt > 100000000ull)
+        return 0;
+    *avg_ns = *avg_ns ? *avg_ns - *avg_ns / 8 + dt / 8 : dt;
+    uint64_t period = *avg_ns - *avg_ns / 50;
+    return dt < period ? period - dt : 0;
+}
+
+/**
+ * @brief Waits out the frame limit (video.frame_limit) on the game's thread before it hands a frame over, and with
+ * frame pacing on (video.frame_pacing) holds a frame that came early to the frames' average interval.
+ */
 static void frame_limit(rl_present *p)
 {
     static const uint32_t limits[] = { 0, 30, 60, 120 };
@@ -1339,6 +1356,10 @@ static void frame_limit(rl_present *p)
     uint32_t limit = c < 4 ? limits[c] : 0;
     uint64_t now = rl_clock_ns();
     uint64_t wait = rl_present_limit_wait_ns(p->limit_last_ns, now, limit);
+    if (rl_setting_bool("video.frame_pacing")) {
+        uint64_t even = rl_present_pace_wait_ns(p->limit_last_ns, now, &p->pace_avg_ns);
+        wait = even > wait ? even : wait;
+    }
     if (wait) {
         rl_sleep_ns(wait);
         now += wait;

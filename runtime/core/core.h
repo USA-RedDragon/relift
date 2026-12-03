@@ -867,6 +867,20 @@ RL_RUNTIME_API void rl_report_set_guest(const rl_report_guest *g);
  * build <id>`). A key may repeat. Copies both; up to 64 lines.
  */
 RL_RUNTIME_API void rl_report_info(const char *key, const char *value);
+
+/** @brief Writes the path of the guest's recorded pipeline list (its keys file) to out; false when it has none. */
+typedef bool (*rl_pipeline_list_fn)(char *out, size_t n);
+/** @brief A guest that records the pipelines play built registers where (pipeline_list.c, Save my pipeline list). */
+RL_RUNTIME_API void rl_pipeline_list_register(rl_pipeline_list_fn fn);
+/** @brief True when the guest registered a pipeline list (the settings screen shows Save my pipeline list then). */
+RL_RUNTIME_API bool rl_pipeline_list_available(void);
+/**
+ * @brief Save my pipeline list: the guest's recorded list and a report as a zip in the Downloads folder; true when
+ * written, its path in out (n bytes, out may be NULL).
+ */
+RL_RUNTIME_API bool rl_pipeline_list_save(char *out, size_t n);
+/** @brief Watches the action video.save_pipeline_list (once; rl_settings_declare_runtime calls it). */
+RL_RUNTIME_API void rl_pipeline_list_start(void);
 /** @brief Calls fn for each header line rl_report_info kept (the build stamp: version, game, mods, build digest, modules). */
 RL_RUNTIME_API void rl_report_info_each(void (*fn)(void *user, const char *key, const char *value), void *user);
 /**

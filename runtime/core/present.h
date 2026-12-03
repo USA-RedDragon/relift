@@ -42,6 +42,11 @@ int32_t rl_present_mode_choose(uint32_t choice, int32_t base, const int32_t *ava
  * last one at last_ns (0 for none); a 2% slack keeps a game paced at the limit from ever waiting.
  */
 uint64_t rl_present_limit_wait_ns(uint64_t last_ns, uint64_t now_ns, uint32_t limit);
+/**
+ * @brief Frame pacing: how long a frame handed over at now_ns, the one before at last_ns, waits to keep the frames'
+ * average interval (*avg_ns, updated with this one's); 0 when it is not early, or after a pause or a burst.
+ */
+uint64_t rl_present_pace_wait_ns(uint64_t last_ns, uint64_t now_ns, uint64_t *avg_ns);
 
 /** @brief A VkPresentModeKHR's name for logs. */
 const char *rl_present_mode_name(int32_t mode);

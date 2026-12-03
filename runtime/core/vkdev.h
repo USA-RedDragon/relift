@@ -30,6 +30,8 @@ typedef struct rlvk_dev {
     rlvk_handle queue, guest_queue;
     uint32_t family, queue_count;
     char name[256];
+    /** @brief The device's VkPhysicalDeviceType (1: integrated graphics). */
+    int32_t type;
     rlvk_memory_properties mem;
     /** @brief The instance has VK_KHR_surface and the backend's surface extensions, the device VK_KHR_swapchain. */
     /** @brief The API version the instance was made for. */
@@ -98,6 +100,8 @@ void rl_vkdev_require(const char *who, uint32_t api_version, uint32_t queue_flag
 void rl_vkdev_want_instance_ext(const char *who, const char *name);
 /** @brief Whether the device was made (or tried) already, so a requirement now would come too late. */
 bool rl_vkdev_made(void);
+/** @brief True when the device made (or, before one is made, none: false) is integrated graphics. */
+bool rl_vkdev_integrated(void);
 /** @brief Enables a device extension from a hook; false when the list is full. */
 bool rl_vkdev_add_ext(rl_vkdev_build *b, const char *name);
 /** @brief Takes the guest queue for a submit (the core's queue lock when the guest shares that queue). */

@@ -152,6 +152,18 @@ static const char *page_of(const rl_setting_def *d)
     return d->page && *d->page ? d->page : NULL;
 }
 
+/** @brief True when an action row opens page p (its def_str names it): the page is no tab of its own. */
+static bool opened_by_action(const char *p)
+{
+    size_t n = rl_settings_count();
+    for (size_t i = 0; i < n; i++) {
+        const rl_setting_def *d = rl_settings_def_at(i);
+        if (d && d->type == RL_SETTING_ACTION && d->def_str && !strcmp(d->def_str, p))
+            return true;
+    }
+    return false;
+}
+
 static bool has_page(const char *names[], int n, const char *p)
 {
     for (int i = 0; i < n; i++)
@@ -168,7 +180,7 @@ static int pages(const char *names[], int max)
     size_t n = rl_settings_count();
     for (size_t i = 0; i < n; i++) {
         const char *p = page_of(rl_settings_def_at(i));
-        if (p && ns < 64 && !has_page(seen, ns, p))
+        if (p && ns < 64 && !has_page(seen, ns, p) && !opened_by_action(p))
             seen[ns++] = p;
     }
     for (uint32_t i = 0; i < g.nextras; i++) {
@@ -442,7 +454,9 @@ static int page_rows(const char *page, row *rows, int max)
         const char *p = page_of(d);
         char sv[1][128], sl[1][128];
         if (p && !strcmp(p, page) && strncmp(d->key, "bind.", 5) &&
-            (strcmp(d->key, RENDER_KEY) || runtime_choices(d->key, sv, sl, 1)) && owner_on(d))
+            (strcmp(d->key, RENDER_KEY) || runtime_choices(d->key, sv, sl, 1)) &&
+            (strcmp(d->key, "video.weak_laptop") || rl_vkdev_integrated()) &&
+            (strcmp(d->key, "video.save_pipeline_list") || rl_pipeline_list_available()) && owner_on(d))
             e[n++] = (entry){ d->order, d, NULL };
     }
     for (uint32_t i = 0; i < g.nextras && n < ROWS_MAX; i++)
@@ -806,6 +820,8 @@ static int about_rows(row *rows, int max)
 }
 
 /** @brief The rows of the view that shows now, and its title. */
+static int filtered(row *rows, int n);
+
 static int build(row *rows, int max, char *title, size_t tn, bool *two_col_ok)
 {
     const char *names[PAGES_MAX];
@@ -823,7 +839,8 @@ static int build(row *rows, int max, char *title, size_t tn, bool *two_col_ok)
     }
     if (*g.sub) {
         snprintf(title, tn, "%s", g.sub);
-        return page_rows(g.sub, rows, max);
+        int n = page_rows(g.sub, rows, max);
+        return pr->filters && pr->filters(&g, g.sub) ? filtered(rows, n) : (g.nfilters = 0, n);
     }
     const char *p = names[g.page];
     snprintf(title, tn, "%s", page_title(p));
@@ -838,6 +855,30 @@ static int build(row *rows, int max, char *title, size_t tn, bool *two_col_ok)
                  "These change how the game runs. Leave them on Automatic unless a guide or a bug report asks you to "
                  "change one.");
     k += page_rows(p, rows + k, max - k);
+    return k;
+}
+
+/**
+ * @brief Keeps the rows of the section the filter chooses (g.filter: 0 all, k the k-th section of the page), and
+ * notes the page's sections in g.filters for the presenter's tabs (lock held).
+ */
+static int filtered(row *rows, int n)
+{
+    g.nfilters = 0;
+    for (int i = 0; i < n; i++)
+        if (rows[i].kind == K_LABEL && g.nfilters < FILTERS_MAX)
+            snprintf(g.filters[g.nfilters++], sizeof g.filters[0], "%s", rows[i].title);
+    if (g.filter > g.nfilters)
+        g.filter = 0;
+    if (!g.filter)
+        return n;
+    int k = 0, section = 0;
+    for (int i = 0; i < n; i++) {
+        if (rows[i].kind == K_LABEL)
+            section++;
+        if (section == g.filter && rows[i].kind != K_LABEL)
+            rows[k++] = rows[i];
+    }
     return k;
 }
 
@@ -961,6 +1002,12 @@ static void activate(const row *r, int index)
     case K_BUTTON:
         if (r->d && r->d->type == RL_SETTING_ACTION) {
             queue(r->d->key, "press", false);
+            if (r->d->def_str && *r->d->def_str) {
+                snprintf(g.sub, sizeof g.sub, "%s", r->d->def_str);
+                g.filter = 0;
+                g.focus = 0;
+                g.scroll = 0;
+            }
         } else if (!strcmp(r->id, "reset_player")) {
             char prefix[32];
             snprintf(prefix, sizeof prefix, "bind.p%d.", g.player);
@@ -1462,6 +1509,11 @@ void rl_menu_nav(int nav)
             leave_screen();
         } else if (nav == RL_MENU_BACK) {
             back();
+        } else if ((nav == RL_MENU_NEXT || nav == RL_MENU_PREV) && *g.sub && g.nfilters) {
+            g.filter = (g.filter + (nav == RL_MENU_NEXT ? 1 : g.nfilters)) % (g.nfilters + 1);
+            g.focus = 0;
+            g.scroll = 0;
+            wake();
         } else if (nav == RL_MENU_NEXT || nav == RL_MENU_PREV) {
             change_page(nav == RL_MENU_NEXT ? 1 : -1);
             wake();

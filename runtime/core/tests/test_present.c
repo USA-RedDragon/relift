@@ -894,4 +894,11 @@ TEST(present_frame_limit_waits_only_when_a_frame_comes_early)
     /* a game paced at 60 Hz never waits on a 60 fps limit */
     CHECK_EQ(rl_present_limit_wait_ns(1000000000ull, 1016666667ull, 60), 0u);
     CHECK_EQ(rl_present_limit_wait_ns(1000000000ull, 1100000000ull, 120), 0u);
+    uint64_t avg = 0;
+    CHECK_EQ(rl_present_pace_wait_ns(0, 1000000000ull, &avg), 0u);
+    CHECK_EQ(rl_present_pace_wait_ns(1000000000ull, 1020000000ull, &avg), 0u);
+    CHECK_EQ(avg, 20000000u);
+    uint64_t early = rl_present_pace_wait_ns(1020000000ull, 1030000000ull, &avg);
+    CHECK(early > 5000000u && early < 10000000u);
+    CHECK_EQ(rl_present_pace_wait_ns(1030000000ull, 1530000000ull, &avg), 0u);
 }

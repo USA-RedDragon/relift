@@ -39,6 +39,8 @@ typedef struct value {
 /** @brief A declared setting and its value. */
 typedef struct slot {
     const rl_setting_def *def;
+    /** @brief The declaration as declared, when def is a copy that a placement moved (rl_settings_place). */
+    const rl_setting_def *orig;
     value val;
     /** @brief The all-games layer's value (desktop), below val. */
     value allval;
@@ -66,6 +68,8 @@ typedef struct game_default {
     char *val;
 } game_default;
 
+static const char *const g_apply_choices[] = { "Apply" };
+static const char *const g_save_choices[] = { "Save" };
 static const char *const g_video_choices[] = { "auto", "sdl3", "headless", "none" };
 static const char *const g_present_choices[] = { "auto", "fifo", "relaxed", "latest_ready", "mailbox", "immediate" };
 static const char *const g_aa_choices[] = { "off", "fxaa", "smaa" };
@@ -302,6 +306,48 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
         .max_int = 480,
         .audience = RL_AUDIENCE_ADVANCED,
         .help = "Raise it only with a mod made for a faster rate",
+    },
+    {
+        .key = "video.frame_pacing",
+        .type = RL_SETTING_BOOL,
+        .label = "Frame pacing",
+        .description = "When each frame is shown. Off: as soon as it is ready. On: at an even interval, the frames' "
+                       "average, for less stutter at up to one frame of delay",
+        .env = "RELIFT_FRAME_PACING",
+        .def_int = 0,
+        .apply = RL_APPLY_LIVE,
+        .page = "Graphics",
+        .order = 16,
+        .hosts = RL_HOST_DESKTOP,
+        .help = "When each frame is shown",
+    },
+    {
+        .key = "video.save_pipeline_list",
+        .type = RL_SETTING_ACTION,
+        .label = "Save my pipeline list",
+        .description = "Helps remove first-load stutter for everyone: saves the pipelines your play built (their keys: "
+                       "shader hashes and draw state, no game data) with a report as a zip in Downloads, to send to the "
+                       "game's maintainers. Nothing is uploaded for you",
+        .choices = g_save_choices,
+        .nchoices = 1,
+        .page = "Graphics",
+        .order = 18,
+        .hosts = RL_HOST_DESKTOP,
+        .help = "Save the pipelines your play built, to share",
+    },
+    {
+        .key = "video.weak_laptop",
+        .type = RL_SETTING_ACTION,
+        .label = "Set up for a weak laptop",
+        .description = "For integrated graphics: the game's smallest render size with its own upscaler, the plain "
+                       "window scale without sharpening, no edge smoothing, and handheld mode, which applies after a "
+                       "restart. Shown on integrated graphics only",
+        .choices = g_apply_choices,
+        .nchoices = 1,
+        .page = "Graphics",
+        .order = 17,
+        .hosts = RL_HOST_DESKTOP,
+        .help = "The lightest settings at once",
     },
     {
         .key = "video.present_trace",
@@ -762,6 +808,7 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void cell_sync(slot *s);
 static void game_default_take(slot *s);
+static void place_take(slot *s);
 
 static void value_free(value *v)
 {
@@ -849,7 +896,7 @@ int rl_settings_declare(const rl_setting_def *defs, size_t n)
     for (size_t i = 0; i < n; i++) {
         const char *why = NULL;
         slot *s = find(defs[i].key);
-        if (s && s->def == &defs[i])
+        if (s && (s->def == &defs[i] || s->orig == &defs[i]))
             continue;
         if (s) {
             rl_log(RL_LOG_ERROR, "settings", "%s is declared twice", defs[i].key);
@@ -876,6 +923,7 @@ int rl_settings_declare(const rl_setting_def *defs, size_t n)
             continue;
         g_slots[g_nslots++] = (slot){ .def = &defs[i] };
         game_default_take(&g_slots[g_nslots - 1]);
+        place_take(&g_slots[g_nslots - 1]);
         added++;
     }
     pthread_mutex_unlock(&g_lock);
@@ -1121,6 +1169,64 @@ static void game_default_take(slot *s)
         cell_sync(s);
         return;
     }
+}
+
+/** @brief Most placements a run can hold. */
+#define PLACES_MAX 32u
+
+/** @brief A game's placement of a runtime setting (rl_settings_place), kept until its key is declared. */
+typedef struct place {
+    char *key, *page, *section;
+    int32_t order;
+} place;
+
+static place g_places[PLACES_MAX];
+static size_t g_nplaces;
+
+/** @brief Moves slot s to the page its placement names, when it has one (lock held). */
+static void place_take(slot *s)
+{
+    for (size_t i = 0; i < g_nplaces; i++) {
+        if (strcmp(g_places[i].key, s->def->key))
+            continue;
+        rl_setting_def *d = malloc(sizeof *d);
+        if (!d)
+            return;
+        *d = s->orig ? *s->orig : *s->def;
+        d->page = g_places[i].page;
+        d->section = g_places[i].section;
+        d->order = g_places[i].order;
+        if (!s->orig)
+            s->orig = s->def;
+        s->def = d;
+        return;
+    }
+}
+
+int rl_settings_place(const char *key, const char *page, const char *section, int32_t order)
+{
+    if (!key || !page)
+        return -1;
+    pthread_mutex_lock(&g_lock);
+    if (g_nplaces == PLACES_MAX) {
+        pthread_mutex_unlock(&g_lock);
+        rl_log(RL_LOG_WARN, "settings", "more than %u placements; %s ignored", PLACES_MAX, key);
+        return -1;
+    }
+    char *k = dup_str(key), *p = dup_str(page), *c = section && *section ? dup_str(section) : NULL;
+    if (!k || !p || (section && *section && !c)) {
+        pthread_mutex_unlock(&g_lock);
+        free(k);
+        free(p);
+        free(c);
+        return -1;
+    }
+    g_places[g_nplaces++] = (place){ k, p, c, order };
+    slot *s = find(key);
+    if (s)
+        place_take(s);
+    pthread_mutex_unlock(&g_lock);
+    return 0;
 }
 
 int rl_settings_game_defaults(const char *const *pairs, size_t n)
@@ -1992,6 +2098,8 @@ void rl_settings_declare_runtime(void)
     rl_settings_declare(g_runtime_defs, sizeof g_runtime_defs / sizeof g_runtime_defs[0]);
     rl_mouse_declare();
     rl_input_declare();
+    rl_presets_start();
+    rl_pipeline_list_start();
 }
 
 void rl_settings_reset(void)
@@ -2010,6 +2118,12 @@ void rl_settings_reset(void)
         free(g_gdefs[i].val);
     }
     g_ngdefs = 0;
+    for (size_t i = 0; i < g_nplaces; i++) {
+        free(g_places[i].key);
+        free(g_places[i].page);
+        free(g_places[i].section);
+    }
+    g_nplaces = 0;
     g_frames = false;
     for (size_t i = 0; i < g_nmods; i++)
         free(g_mods[i]);
