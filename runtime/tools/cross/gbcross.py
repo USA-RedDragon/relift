@@ -367,6 +367,10 @@ def adjust(flags, tool):
             continue
         if f == "-mcx16" and tool.target["arch"] != "x86_64":
             continue
+        # The host build compiles for the building computer's CPU (relift build --cpu); a cross build is for the
+        # target's baseline, whatever this computer is.
+        if f.startswith(("-march=", "-mcpu=", "-mtune=", "-mprefer-vector-width=")):
+            continue
         out.append(f)
     if tool.target["arch"] == "x86_64" and "-mcx16" not in out:
         out.append("-mcx16")
