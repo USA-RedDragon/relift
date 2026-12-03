@@ -193,6 +193,13 @@ static inline void rl_st64(uint8_t *mem, uint64_t a, uint64_t v) { memcpy(mem + 
 /** @brief A 128-bit store. */
 static inline void rl_st128(uint8_t *mem, uint64_t a, rl_u128 v) { memcpy(mem + (uint32_t)a, &v, 16); }
 
+/** @brief MFENCE: a sequentially consistent fence. */
+static inline void rl_dmb_full(void) { __atomic_thread_fence(__ATOMIC_SEQ_CST); }
+/** @brief LFENCE: an acquire fence. */
+static inline void rl_dmb_ld(void) { __atomic_thread_fence(__ATOMIC_ACQUIRE); }
+/** @brief SFENCE: a release fence (the order it adds to the weakly ordered non-temporal stores). */
+static inline void rl_dmb_st(void) { __atomic_thread_fence(__ATOMIC_RELEASE); }
+
 /** @brief Order selector of rl_cas: relaxed. */
 #define RL_ORD_PLAIN 0
 /** @brief Order selector of rl_cas: sequentially consistent. */
@@ -398,6 +405,9 @@ rl_u128 rl_x86_f80_atan2(rl_u128, rl_u128, rl_u128);
 rl_u128 rl_x86_f80_yl2x(rl_u128, rl_u128, rl_u128);
 rl_u128 rl_x86_f80_yl2xp1(rl_u128, rl_u128, rl_u128);
 rl_u128 rl_x86_f80_2xm1(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_sin(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_cos(rl_u128, rl_u128);
+rl_u128 rl_x86_f80_tan(rl_u128, rl_u128);
 rl_u128 rl_x86_f80_to_bcd(rl_u128, rl_u128);
 rl_u128 rl_x86_f80_extract_exponent(rl_u128, rl_u128);
 rl_u128 rl_x86_f80_extract_significand(rl_u128, rl_u128);

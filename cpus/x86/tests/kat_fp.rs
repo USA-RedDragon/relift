@@ -39,7 +39,7 @@ const FLOORS: &[(&str, usize)] = &[
     ("sse-int", 2928),
     ("sse-move", 1016),
     ("mmx", 2072),
-    ("sse-state", 48),
+    ("sse-state", 72),
     ("sse-fp", 432),
     ("cmpxchg", 48),
     ("x87-arith", 281),

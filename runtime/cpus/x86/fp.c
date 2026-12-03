@@ -850,7 +850,7 @@ static rl_u128 x87_status(rl_u128 bits, uint16_t sw)
 }
 
 
-/** @brief Runs x87 operation `op` (0 FPATAN, 1 FYL2X, 2 FYL2XP1, 3 F2XM1) with ST(1) = y and ST(0) = x. */
+/** @brief Runs x87 operation `op` (0 FPATAN, 1 FYL2X, 2 FYL2XP1, 3 F2XM1, 4 FSIN, 5 FCOS, 6 FPTAN's tangent) with ST(1) = y and ST(0) = x. */
 static rl_u128 x87_native(int op, rl_u128 y, rl_u128 x, rl_u128 ctl)
 {
     x87_mem80 a = mem80(y), b = mem80(x), r;
@@ -867,8 +867,17 @@ static rl_u128 x87_native(int op, rl_u128 y, rl_u128 x, rl_u128 ctl)
     case 2:
         __asm__ volatile("fldt %2; fldt %3; fyl2xp1; fnstsw %1; fstpt %0" : "=m"(r), "=m"(sw) : "m"(a), "m"(b));
         break;
-    default:
+    case 3:
         __asm__ volatile("fldt %2; f2xm1; fnstsw %1; fstpt %0" : "=m"(r), "=m"(sw) : "m"(b));
+        break;
+    case 4:
+        __asm__ volatile("fldt %2; fsin; fnstsw %1; fstpt %0" : "=m"(r), "=m"(sw) : "m"(b));
+        break;
+    case 5:
+        __asm__ volatile("fldt %2; fcos; fnstsw %1; fstpt %0" : "=m"(r), "=m"(sw) : "m"(b));
+        break;
+    default:
+        __asm__ volatile("fldt %2; fptan; fnstsw %1; fstp %%st(0); fstpt %0" : "=m"(r), "=m"(sw) : "m"(b));
         break;
     }
     __asm__ volatile("fnclex; fldcw %0" : : "m"(saved));
@@ -980,10 +989,53 @@ static rl_u128 x87_round_q(float128_t r, rl_u128 ctl, unsigned extra)
 }
 
 
+/**
+ * @brief The x87's pi/2 (pi rounded to 66 bits, 0xC90FDAA22168C234C * 2^-66, halved) in two 34-bit
+ * parts, so that their products with an integer below 2^64 are exact: the CPU reduces its
+ * operand by this, not by pi, and so does the fallback.
+ */
+static const float128_t Q_PIO2[2] = {
+    {{UINT64_C(0x0000000000000000), UINT64_C(0x3fff921fb5440000)}},
+    {{UINT64_C(0x0000000000000000), UINT64_C(0x3fdd0b4611a60000)}},
+};
+/** @brief 2/pi rounded to binary128. */
+static const float128_t Q_2OPI = {{UINT64_C(0x2a53f84eafa3ea69), UINT64_C(0x3ffe45f306dc9c88)}};
+
+/** @brief The sum of (-1)^k r^(2k+first)/(2k+first)!: sin for first 1, cos for first 0. */
+static float128_t q_trig_series(float128_t r, int32_t first)
+{
+    float128_t r2 = f128_mul(r, r), p = first ? r : q_int(1), s = p;
+    for (int32_t k = 1; k < 200; k++) {
+        int32_t n = 2 * k + first;
+        p = f128_div(f128_mul(p, r2), q_int((n - 1) * n));
+        s = (k & 1) ? f128_sub(s, p) : f128_add(s, p);
+        if (q_small(p, s))
+            break;
+    }
+    return s;
+}
+
+/** @brief sin (op 4), cos (5) or tan (6) of a finite x below 2^63 in magnitude: x reduced by the x87's pi/2 to about [-pi/4, pi/4]. */
+static float128_t q_trig(int op, float128_t x)
+{
+    float128_t k = f128_roundToInt(f128_mul(x, Q_2OPI), softfloat_round_near_even, false);
+    float128_t r = x;
+    for (int i = 0; i < 2; i++)
+        r = f128_sub(r, f128_mul(k, Q_PIO2[i]));
+    unsigned n = (unsigned)f128_to_i64(k, softfloat_round_near_even, false) & 3u;
+    float128_t s = q_trig_series(r, 1), c = q_trig_series(r, 0);
+    float128_t sn = (n & 1) ? c : s, cs = (n & 1) ? q_neg(s) : c;
+    if (n & 2) {
+        sn = q_neg(sn);
+        cs = q_neg(cs);
+    }
+    return op == 4 ? sn : op == 5 ? cs : f128_div(sn, cs);
+}
+
 static rl_u128 x87_native(int op, rl_u128 ry, rl_u128 rx, rl_u128 ctl)
 {
     extFloat80_t y = f80_of(ry), x = f80_of(rx);
-    bool two = op != 3;
+    bool two = op < 3;
     if (f80_unsupported(x) || (two && f80_unsupported(y)))
         return X87_INDEFINITE | (rl_u128)FL_IE << 96;
     if (f80_nan(x) || (two && f80_nan(y)))
@@ -1057,6 +1109,17 @@ static rl_u128 x87_native(int op, rl_u128 ry, rl_u128 rx, rl_u128 ctl)
             return x87_zero(yneg != (lzero ? false : q_neg_p(l))) | (rl_u128)de << 96;
         return x87_round_q(f128_mul(qy, l), ctl, de);
     }
+    case 4:
+    case 5:
+    case 6: {
+        if (xinf)
+            return X87_INDEFINITE | (rl_u128)FL_IE << 96;
+        if (xzero)
+            return (op == 5 ? (rl_u128)0x3FFF << 64 | (rl_u128)1 << 63 : rx) | (rl_u128)de << 96;
+        float128_t q = q_trig(op, qx);
+        bool lost = op == 5 ? f128_eq(q, q_int(1)) : f128_eq(q, qx);
+        return x87_round_q(q, ctl, de | (lost ? FL_PE : 0u));
+    }
     default: {
         if (xzero)
             return rx | (rl_u128)de << 96;
@@ -1082,3 +1145,6 @@ rl_u128 rl_x86_f80_atan2(rl_u128 y, rl_u128 x, rl_u128 ctl) { return x87_native(
 rl_u128 rl_x86_f80_yl2x(rl_u128 y, rl_u128 x, rl_u128 ctl) { return x87_native(1, y, x, ctl); }
 rl_u128 rl_x86_f80_yl2xp1(rl_u128 y, rl_u128 x, rl_u128 ctl) { return x87_native(2, y, x, ctl); }
 rl_u128 rl_x86_f80_2xm1(rl_u128 x, rl_u128 ctl) { return x87_native(3, 0, x, ctl); }
+rl_u128 rl_x86_f80_sin(rl_u128 x, rl_u128 ctl) { return x87_native(4, 0, x, ctl); }
+rl_u128 rl_x86_f80_cos(rl_u128 x, rl_u128 ctl) { return x87_native(5, 0, x, ctl); }
+rl_u128 rl_x86_f80_tan(rl_u128 x, rl_u128 ctl) { return x87_native(6, 0, x, ctl); }

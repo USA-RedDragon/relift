@@ -129,6 +129,9 @@ $relift patch mpsadbw dst[(base + 15) .. (base + 8)] ==> d32[15 .. 8]
 $relift patch mpsadbw dst[(base + 23) .. (base + 16)] ==> d32[23 .. 16]
 $relift patch mpsadbw dst[(base + 31) .. (base + 24)] ==> d32[31 .. 24]
 
+// CRC32 counts its bytes from the operand's width.
+$relift patch crc32c foreach (i from 0 to (n - 1)) { ==> foreach (i from 0 to (length(data) / 8 - 1)) {
+
 // PALIGNR xmm: the 256-bit concatenation shifted by the immediate is
 // taken apart into 128-bit shifts.
 $relift patch dispatch_3byte_3a_sse_int let concat : ymmword = read_simd(xreg) @ src_xmm;\n      ZMM[xreg][127..0] = (concat >> (unsigned(imm) * 8))[127..0] ==> let pa_s : nat = unsigned(imm);\n      let pa_d : xmmword = read_simd(xreg);\n      ZMM[xreg][127..0] = if pa_s >= 32 then zeros(128) else if pa_s >= 16 then pa_d >> ((pa_s - 16) * 8) else if pa_s == 0 then src_xmm else (src_xmm >> (pa_s * 8)) | (pa_d << ((16 - pa_s) * 8))
@@ -242,10 +245,18 @@ function cache_line_access(m) = {
   ()
 }
 
-// RDFSBASE, RDGSBASE, WRFSBASE and WRGSBASE are #UD outside 64-bit mode
-// (SDM Vol.2B RDFSBASE, Protected Mode Exceptions), which the model leaves
-// to its mode checks elsewhere.
-$relift patch dispatch_2byte_gpr if CR4[16] != 0b1 then raise_UD(); ==> if CR4[16] != 0b1 | cur_mode != LongMode then raise_UD();
+// RDFSBASE, RDGSBASE, WRFSBASE and WRGSBASE are #UD: CR4.FSGSBASE is clear
+// for the programs relift runs (neither CPUID nor the auxiliary vector
+// offers it), and outside 64-bit mode they are #UD anyway. Without their
+// segment cache the register forms of 0F AE, the fences among them, lift.
+// So do TPAUSE, UMWAIT and UMONITOR, which the profile's CPU lacks, and
+// LDMXCSR and STMXCSR, which have no register form.
+$relift patch dispatch_2byte_gpr if pfx.has_rep & reg_field <= 3 then {\n        if CR4[16] != 0b1 then raise_UD();\n        match dest {\n          RM_reg(r) => match (reg_field, pfx.rex_w) {\n            // F3 0F AE /0 mod=11: RDFSBASE r32/r64\n            (0, true)  => v(r) = SegCache[FS].seg_base,\n            (0, false) => v(r) = SegCache[FS].seg_base[31..0],\n            // F3 0F AE /1 mod=11: RDGSBASE r32/r64\n            (1, true)  => v(r) = SegCache[GS].seg_base,\n            (1, false) => v(r) = SegCache[GS].seg_base[31..0],\n            // F3 0F AE /2 mod=11: WRFSBASE r32/r64\n            (2, true)  => SegCache[FS].seg_base = v(64, r),\n            (2, false) => SegCache[FS].seg_base = zero_extend(v(32, r)),\n            // F3 0F AE /3 mod=11: WRGSBASE r32/r64\n            (3, true)  => SegCache[GS].seg_base = v(64, r),\n            (3, false) => SegCache[GS].seg_base = zero_extend(v(32, r)),\n            _ => raise_UD(),\n          },\n          RM_mem(_) => raise_UD(),\n        }\n      } else match reg_field { ==> if pfx.has_rep & reg_field <= 3 then {\n        raise_UD()\n      } else match reg_field {
+$relift patch dispatch_2byte_gpr 2 => { check_cr0_sse(); load_mxcsr(rm_mem(dest)) }, ==> 2 => match dest { RM_mem(_) => { check_cr0_sse(); load_mxcsr(rm_mem(dest)) }, _ => raise_UD() },
+$relift patch dispatch_2byte_gpr 3 => { check_cr0_sse(); rm_mem(dest) = __stmxcsr() }, ==> 3 => match dest { RM_mem(_) => { check_cr0_sse(); rm_mem(dest) = __stmxcsr() }, _ => raise_UD() },
+$relift patch dispatch_2byte_gpr MP_66   => exec_tpause_umwait(r, false), ==> MP_66   => raise_UD(),
+$relift patch dispatch_2byte_gpr MP_F2   => exec_tpause_umwait(r, true), ==> MP_F2   => raise_UD(),
+$relift patch dispatch_2byte_gpr MP_F3   => exec_umonitor(r, pfx), ==> MP_F3   => raise_UD(),
 
 // The profile's CPU (Zen 4) has no VMX: VMXON, VMPTRLD, VMCLEAR and VMPTRST
 // are #UD (checked by the native vectors of kat-fp's cmpxchg class).
@@ -429,13 +440,6 @@ function __f80_log2_10() = x87_const(0x4000D49A784BCD1B8AFE, false)
 function __f80_log10_2() = x87_const(0x3FFD9A209A84FBCFF798, true)
 function __f80_ln_2() = x87_const(0x3FFEB17217F7D1CF79AB, true)
 
-// Not lifted yet: the transcendentals (whose results must be the Zen 4's
-// bit for bit, not yet measured), FPREM and FPREM1, FSCALE, FXTRACT and
-// the packed BCD forms. relift_unsupported_f80 refuses the form.
-val relift_unsupported_f80 : fp80 -> fp80
-function __f80_sin(x) = relift_unsupported_f80(x)
-function __f80_cos(x) = relift_unsupported_f80(x)
-function __f80_tan(x) = relift_unsupported_f80(x)
 
 // The tag word as FSTENV and FSAVE store it, with the widths written out.
 function x87_tag_word() = {
@@ -473,12 +477,6 @@ function x87_init() = {
   x87_fdp = zeros(64);
   x87_fds = zeros(16);
   ()
-}
-
-// FSIN, FCOS, FSINCOS and FPTAN refuse with the other transcendentals.
-function x87_trig_source(pushes) = {
-  relift_unsupported();
-  None()
 }
 
 // FUCOMI, FCOMI, FUCOMIP and FCOMIP leave C1 alone on the Zen 4; FFREEP,
@@ -553,3 +551,26 @@ $relift patch dispatch_x87_d9 x87_write_result(0, __f80_extract_exponent(val80))
 // next waiting x87 instruction would, and otherwise does nothing; the
 // model's __wait is that check.
 $relift patch decode_execute __wait(); ==> relift_mf(x87_sw[7] == bitone);
+
+// FSIN, FCOS, FSINCOS and FPTAN: an operand of 2^63 or more sets C2 and
+// leaves the stack alone. The check is a condition on the value, not an
+// option the template would have to split on. FSINCOS and FPTAN check for
+// a stack overflow first and then compute nothing (no precision flag): the
+// Zen 4 writes the indefinite to ST(0) and pushes it, whatever the operand.
+// FPTAN pushes its NaN result instead of 1.0 (an infinite operand pushes
+// the indefinite twice). FSINCOS leaves C1 as the sine's rounding sets it.
+val x87_nan80 : fp80 -> bool
+function x87_nan80(v) = unsigned(v[78..64]) == 32767 & v[62..0] != zeros(63)
+val x87_trig_ok : (fp80, bool) -> bool
+function x87_trig_ok(x, pushes) = {
+  x87_sw[10] = 0b0;
+  if pushes then x87_check_second_result();
+  let exp = unsigned(x[78..64]);
+  let out : bool = ~(x87_stack_faulted) & exp >= 16446 & exp < 32767 & x[63] == bitone;
+  if out then x87_sw[10] = 0b1;
+  ~(out)
+}
+$relift patch dispatch_x87_d9 242 => match x87_trig_source(true) {\n              Some(x) => {\n                x87_write_result(0, __f80_tan(x));\n                x87_push(if x87_stack_faulted then x87_indefinite else __f80_one())\n              },\n              None() => (),\n            } ==> 242 => {\n              let x = x87_operand(0);\n              if x87_trig_ok(x, true) then {\n                if x87_stack_faulted then {\n                  x87_write_result(0, x87_indefinite);\n                  x87_push(x87_indefinite)\n                } else {\n                  let t = __f80_tan(x);\n                  x87_write_result(0, t);\n                  x87_push(if x87_nan80(t) then t else __f80_one())\n                }\n              }\n            }
+$relift patch dispatch_x87_d9 251 => match x87_trig_source(true) {\n              Some(src) => {\n                x87_write_result(0, __f80_sin(src));\n                x87_push(if x87_stack_faulted then x87_indefinite else __f80_cos(src))\n              },\n              None() => (),\n            } ==> 251 => {\n              let src = x87_operand(0);\n              if x87_trig_ok(src, true) then {\n                if x87_stack_faulted then {\n                  x87_write_result(0, x87_indefinite);\n                  x87_push(x87_indefinite)\n                } else {\n                  let c = __f80_cos(src);\n                  x87_write_result(0, __f80_sin(src));\n                  x87_push(c)\n                }\n              }\n            }
+$relift patch dispatch_x87_d9 254 => match x87_trig_source(false) {\n              Some(x) => x87_write_result(0, __f80_sin(x)),\n              None() => (),\n            } ==> 254 => {\n              let x = x87_operand(0);\n              if x87_trig_ok(x, false) then x87_write_result(0, __f80_sin(x))\n            }
+$relift patch dispatch_x87_d9 255 => match x87_trig_source(false) {\n              Some(x) => x87_write_result(0, __f80_cos(x)),\n              None() => (),\n            } ==> 255 => {\n              let x = x87_operand(0);\n              if x87_trig_ok(x, false) then x87_write_result(0, __f80_cos(x))\n            }

@@ -544,6 +544,12 @@ pub fn forms(class: &str) -> Option<Vec<Form>> {
             }
             mm(&[], &[0xDF], 4, 0, &mut f);
             mm(&[], &[0xDF], 6, 0, &mut f);
+            for m in [0xFEu8, 0xFF, 0xFB, 0xF2] {
+                f.push(Form {
+                    bytes: vec![0xD9, m],
+                    imm: 0,
+                });
+            }
         }
         "x87-cmp" => {
             for (op, regs) in [
