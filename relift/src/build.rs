@@ -2065,7 +2065,16 @@ pub(crate) fn build_project(
         None => Some(crate::cpu::host(settings)?),
         Some(_) => None,
     };
-    let cpu_flags: Vec<String> = cpu_target.as_ref().map_or_else(Vec::new, |t| t.flags(&cc));
+    let cpu_flags: Vec<String> = match &cpu_target {
+        Some(t) => {
+            let (flags, note) = t.build_flags(&cc, &croot)?;
+            if let Some(n) = note {
+                ui.note(&Line::new().paint(Paint::Yellow, "warning").text(n));
+            }
+            flags
+        }
+        None => Vec::new(),
+    };
     let arch: Vec<String> = match &cross {
         Some(c) => rcpc_flags(c.name()),
         None => host_arch_flags(cpu_target.as_ref(), &cpu_flags),
