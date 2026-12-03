@@ -9,6 +9,7 @@
 #include <relift/appinfo.h>
 #include <relift/frame.h>
 #include <relift/menu.h>
+#include <relift/padart.h>
 #include <relift/ports.h>
 #include <relift/settings.h>
 
@@ -19,6 +20,7 @@
 #include "vkdev.h"
 #include "warmup_int.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,6 +54,8 @@ static const rl_setting_def k_console = { .key = "system.console_mode", .type = 
                                           .apply = RL_APPLY_LIVE, .choices = g_console_modes, .nchoices = 2,
                                           .page = "Graphics", .order = 45, .choice_labels = g_console_labels };
 
+static const rl_port_decl *g_fresh_port;
+
 /** @brief A fresh registry and menu in a scratch home; switch_guest also declares the Switch-only console mode. */
 static void fresh(bool switch_guest, const char *home_tag)
 {
@@ -65,7 +69,7 @@ static void fresh(bool switch_guest, const char *home_tag)
                                            { "b", RL_CONTROL_BUTTON, "key:k,gamepad:south" } };
     static const rl_port_decl port = { "p1", "pad", 2, ctl };
     rl_ports_reset();
-    rl_ports_declare(&port, 1);
+    rl_ports_declare(g_fresh_port ? g_fresh_port : &port, 1);
     char home[512];
     const char *tmp = getenv("TMPDIR");
     snprintf(home, sizeof home, "%s/rl_menu_%s_%d", tmp && *tmp ? tmp : "/tmp", home_tag, (int)getpid());
@@ -84,6 +88,7 @@ static void fresh(bool switch_guest, const char *home_tag)
 
 static void cleanup(void)
 {
+    g_fresh_port = NULL;
     char f[600];
     if (rl_settings_game_file(f, sizeof f))
         unlink(f);
@@ -984,4 +989,209 @@ TEST(frame_watched_programs_say_the_frame_they_last_ran_in)
     CHECK(rl_frame_program_seen("ffffffffffffffff") == 0);
     rl_frame_reset();
     CHECK(rl_frame_program_seen("3c3bbd6cc0e65abd") == 0);
+}
+static void mock_controls(void)
+{
+    static const rl_control_decl ctl[] = {
+        { "a", RL_CONTROL_BUTTON, "key:space,key:l,gamepad:south" },
+        { "b", RL_CONTROL_BUTTON, "key:k,key:escape,gamepad:east" },
+        { "x", RL_CONTROL_BUTTON, "key:i,gamepad:west" },
+        { "y", RL_CONTROL_BUTTON, "key:j,gamepad:north" },
+        { "lstick", RL_CONTROL_BUTTON, "key:w,key:a,key:s,key:d,gamepad:left_stick" },
+        { "rstick", RL_CONTROL_BUTTON, "mouse:left,gamepad:right_stick" },
+        { "l", RL_CONTROL_BUTTON, "key:q,gamepad:left_shoulder" },
+        { "r", RL_CONTROL_BUTTON, "key:e,gamepad:right_shoulder" },
+        { "zl", RL_CONTROL_BUTTON, "key:z,gamepad:left_trigger" },
+        { "zr", RL_CONTROL_BUTTON, "key:c,gamepad:right_trigger" },
+        { "minus", RL_CONTROL_BUTTON, "key:backspace,gamepad:back" },
+        { "plus", RL_CONTROL_BUTTON, "key:enter,gamepad:start" },
+    };
+    static const rl_port_decl port = { "p1", "pad", 12, ctl };
+    g_fresh_port = &port;
+}
+
+/** @brief The controls page drawn at a size with its first binding row selected. */
+static rl_menu_controls_info controls_page(uint32_t w, uint32_t h, float scale, bool dark, const char *shot_name)
+{
+    rl_menu_controls_info info;
+    rl_menu_view(w, h, scale);
+    rl_menu_set_dark(dark);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    rl_menu_show_page("Controls");
+    uint32_t pw, ph;
+    int32_t d[4];
+    rl_menu_pixels(&pw, &ph, d);
+    rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_pixels(&pw, &ph, d);
+    if (shot_name)
+        shot(shot_name);
+    rl_menu_test_controls(&info);
+    return info;
+}
+
+static float mid(const float *b, int axis) { return axis ? (b[1] + b[3]) / 2 : (b[0] + b[2]) / 2; }
+
+static bool inside_box(const float *b, float x, float y) { return x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]; }
+
+TEST(menu_controls_page_puts_the_picture_left_of_the_rows_on_a_wide_window_and_over_them_on_a_narrow_one)
+{
+    mock_controls();
+    fresh(true, "layouts");
+    CHECK_EQ(rl_settings_set("input.prompts", "xbox"), RL_SETTING_OK);
+    rl_menu_controls_info wide = controls_page(1920, 1080, 0, true, NULL);
+    CHECK_EQ(wide.layout, 1);
+    CHECK_EQ(wide.model, RL_PAD_XBOXONE);
+    CHECK(wide.card[2] <= wide.first_row[0]);
+    CHECK(wide.card[1] < wide.first_row[1] + 10 && wide.card[3] > wide.first_row[1]);
+    rl_menu_controls_info narrow = controls_page(1024, 768, 0, true, NULL);
+    CHECK_EQ(narrow.layout, 2);
+    CHECK(narrow.card[3] <= narrow.first_row[1]);
+    CHECK(fabsf(narrow.card[0] - narrow.first_row[0]) < 2 && fabsf(narrow.card[2] - narrow.first_row[2]) < 2);
+    rl_menu_controls_info phone = controls_page(1080, 2400, 1.0f, false, NULL);
+    CHECK_EQ(phone.layout, 2);
+    CHECK(phone.card[3] <= phone.first_row[1]);
+    CHECK(phone.card[2] - phone.card[0] > 900);
+    /* the threshold is the content's width: 16:10 is wide, 3:2 is not */
+    CHECK_EQ(controls_page(1600, 1000, 0, true, NULL).layout, 1);
+    CHECK_EQ(controls_page(1500, 1000, 0, true, NULL).layout, 2);
+    cleanup();
+}
+
+TEST(menu_controls_page_lights_the_control_of_the_selected_row_with_a_callout_from_its_edge)
+{
+    mock_controls();
+    fresh(true, "callout");
+    CHECK_EQ(rl_settings_set("input.prompts", "xbox"), RL_SETTING_OK);
+    rl_menu_controls_info a = controls_page(1920, 1080, 0, true, NULL);
+    CHECK_EQ(a.highlighted, 1);
+    CHECK(a.callout);
+    CHECK(!strcmp(a.label_text, "A: Space, L"));
+    float cx = mid(a.control, 0), cy = mid(a.control, 1);
+    float half = fminf(a.control[2] - a.control[0], a.control[3] - a.control[1]) / 2;
+    float r = hypotf(a.line[0] - cx, a.line[1] - cy);
+    CHECK(r > half * 0.85f && r < half * 1.2f);
+    CHECK(!inside_box(a.label, a.line[0], a.line[1]));
+    CHECK(inside_box(a.card, a.label[0], a.label[1]) && inside_box(a.card, a.label[2], a.label[3]));
+    CHECK(a.label[2] - a.label[0] > 100);
+    /* the next row lights another control, and a stick row lights the stick */
+    rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_controls_info b;
+    rl_menu_test_controls(&b);
+    CHECK(!strcmp(b.label_text, "B: K, Esc"));
+    CHECK(fabsf(mid(b.control, 0) - cx) > 20 || fabsf(mid(b.control, 1) - cy) > 20);
+    for (int i = 0; i < 3; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    uint32_t pw, ph;
+    int32_t d[4];
+    rl_menu_pixels(&pw, &ph, d);
+    rl_menu_test_controls(&b);
+    CHECK(!strncmp(b.label_text, "Left stick: W, A", 16));
+    CHECK_EQ(b.highlighted, 1);
+    CHECK(b.callout);
+    cleanup();
+}
+
+TEST(menu_controls_page_shows_the_keyboard_picture_to_keyboard_players_and_the_pad_in_use_otherwise)
+{
+    mock_controls();
+    fresh(true, "kbm");
+    rl_menu_controls_info k = controls_page(1920, 1080, 0, true, NULL);
+    CHECK_EQ(k.model, RL_PAD_KBM);
+    CHECK_EQ(k.highlighted, 2);
+    CHECK(k.callout && !strcmp(k.label_text, "A: Space, L"));
+    CHECK(!inside_box(k.label, k.line[0], k.line[1]));
+    static const struct {
+        const char *prompts;
+        int model;
+    } t[] = { { "playstation4", RL_PAD_DS4 }, { "playstation5", RL_PAD_DUALSENSE }, { "switch", RL_PAD_SWITCHPRO },
+              { "steam", RL_PAD_STEAM2026 }, { "xbox", RL_PAD_XBOXONE } };
+    for (size_t i = 0; i < sizeof t / sizeof t[0]; i++) {
+        CHECK_EQ(rl_settings_set("input.prompts", t[i].prompts), RL_SETTING_OK);
+        rl_menu_controls_info p = controls_page(1920, 1080, 0, true, NULL);
+        CHECK_EQ(p.model, t[i].model);
+        CHECK_EQ(p.highlighted, 1);
+        CHECK(p.callout);
+    }
+    cleanup();
+}
+
+TEST(menu_controls_page_a_press_on_a_control_of_the_picture_opens_the_rebind_of_its_row)
+{
+    mock_controls();
+    fresh(true, "click");
+    CHECK_EQ(rl_settings_set("input.prompts", "xbox"), RL_SETTING_OK);
+    rl_menu_controls_info a = controls_page(1920, 1080, 0, true, NULL);
+    float x = mid(a.control, 0), y = mid(a.control, 1);
+    CHECK(!rl_menu_capturing());
+    rl_menu_pointer(0, x, y);
+    rl_menu_pointer(2, x, y);
+    CHECK(rl_menu_capturing());
+    char t[192];
+    uint32_t n = rl_menu_test_rows(t, sizeof t, g_rows, 64);
+    (void)n;
+    rl_menu_nav(RL_MENU_BACK);
+    CHECK(!rl_menu_capturing());
+    cleanup();
+}
+
+TEST(menu_controls_page_keeps_the_picture_in_place_while_the_rows_scroll)
+{
+    mock_controls();
+    fresh(true, "scroll");
+    CHECK_EQ(rl_settings_set("input.prompts", "xbox"), RL_SETTING_OK);
+    rl_menu_controls_info first = controls_page(800, 600, 0, true, NULL);
+    CHECK_EQ(first.layout, 2);
+    for (int i = 0; i < 11; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    uint32_t pw, ph;
+    int32_t d[4];
+    rl_menu_pixels(&pw, &ph, d);
+    rl_menu_controls_info last;
+    rl_menu_test_controls(&last);
+    CHECK(fabsf(last.card[1] - first.card[1]) < 1 && fabsf(last.card[3] - first.card[3]) < 1);
+    CHECK(last.callout);
+    CHECK(!strncmp(last.label_text, "Plus", 4));
+    CHECK(last.first_row[1] < first.first_row[1] - 50);
+    CHECK(last.card[3] < (float)ph * 0.7f);
+    cleanup();
+}
+
+static void load_test_fonts(void)
+{
+    const char *dir = getenv("RELIFT_TEST_FONTS");
+    for (int i = 0; dir && *dir && i < 5; i++) {
+        char path[600];
+        snprintf(path, sizeof path, "%s/%d.ttf", dir, i);
+        FILE *f = fopen(path, "rb");
+        if (!f)
+            continue;
+        fseek(f, 0, SEEK_END);
+        long len = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        uint8_t *data = malloc((size_t)len);
+        if (data && fread(data, 1, (size_t)len, f) == (size_t)len)
+            rl_wu_add_font(data, (size_t)len);
+        fclose(f);
+    }
+}
+
+TEST(menu_controls_page_screenshots_wide_narrow_phone_light_dark_and_keyboard)
+{
+    mock_controls();
+    fresh(true, "shots");
+    load_test_fonts();
+    CHECK_EQ(rl_settings_set("input.prompts", "xbox"), RL_SETTING_OK);
+    CHECK_EQ(controls_page(2400, 1350, 0, true, "controls-wide-dark").layout, 1);
+    CHECK_EQ(controls_page(2400, 1350, 0, false, "controls-wide-light").layout, 1);
+    CHECK_EQ(controls_page(1440, 1080, 0, true, "controls-narrow-dark").layout, 2);
+    CHECK_EQ(controls_page(1440, 1080, 0, false, "controls-narrow-light").layout, 2);
+    CHECK_EQ(controls_page(1080, 2400, 1.0f, true, "controls-phone-dark").layout, 2);
+    CHECK_EQ(controls_page(1080, 2400, 1.0f, false, "controls-phone-light").layout, 2);
+    CHECK_EQ(rl_settings_set("input.prompts", "playstation5"), RL_SETTING_OK);
+    CHECK_EQ(controls_page(2400, 1350, 0, true, "controls-wide-dualsense").layout, 1);
+    CHECK_EQ(rl_settings_set("input.prompts", "keyboard"), RL_SETTING_OK);
+    CHECK_EQ(controls_page(2400, 1350, 0, true, "controls-wide-keyboard").layout, 1);
+    CHECK_EQ(controls_page(1440, 1080, 0, false, "controls-narrow-keyboard").layout, 2);
+    rl_wu_reset_fonts();
+    cleanup();
 }

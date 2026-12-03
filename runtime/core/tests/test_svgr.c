@@ -273,7 +273,7 @@ static bool path_of(char *out, size_t n, const char *name)
 {
     const char *file = __FILE__, *slash = strrchr(file, '/');
     int dirn = slash ? (int)(slash - file) : 0;
-    return snprintf(out, n, "%.*s%s../assets/controllers/ref/%s.png", dirn, file, slash ? "/" : "", name) < (int)n;
+    return snprintf(out, n, "%.*s%s../../assets/controllers/ref/%s.png", dirn, file, slash ? "/" : "", name) < (int)n;
 }
 
 TEST(svgr_draws_every_controller_picture_like_rsvg_convert)

@@ -9,6 +9,8 @@
 #include <relift/audio.h>
 #include <relift/menu.h>
 #include <relift/post.h>
+#include <relift/padart.h>
+#include <relift/padview.h>
 #include <relift/settings.h>
 #include <relift/window.h>
 
@@ -544,41 +546,6 @@ static int page_rows(const char *page, row *rows, int max)
 
 /* ---- bindings */
 
-static const char *pad_word(const char *n, char *buf, size_t size)
-{
-    static const struct {
-        const char *n, *w;
-    } t[] = {
-        { "south", "A (south)" },
-        { "east", "B (east)" },
-        { "west", "X (west)" },
-        { "north", "Y (north)" },
-        { "left_shoulder", "LB" },
-        { "right_shoulder", "RB" },
-        { "left_trigger", "LT" },
-        { "right_trigger", "RT" },
-        { "start", "Start" },
-        { "back", "Back" },
-        { "guide", "Home" },
-        { "dpad_up", "D-pad up" },
-        { "dpad_down", "D-pad down" },
-        { "dpad_left", "D-pad left" },
-        { "dpad_right", "D-pad right" },
-        { "left_stick", "Left stick press" },
-        { "right_stick", "Right stick press" },
-        { "left_x", "Left stick" },
-        { "left_y", "Left stick" },
-        { "right_x", "Right stick" },
-        { "right_y", "Right stick" },
-    };
-    for (size_t i = 0; i < sizeof t / sizeof t[0]; i++)
-        if (!strncmp(n, t[i].n, strlen(t[i].n)) && (!n[strlen(t[i].n)] || n[strlen(t[i].n)] == '+' ||
-                                                    n[strlen(t[i].n)] == '-'))
-            return t[i].w;
-    snprintf(buf, size, "%s", n);
-    return buf;
-}
-
 static void key_word(const char *n, char *out, size_t size)
 {
     static const struct {
@@ -601,8 +568,15 @@ static void key_word(const char *n, char *out, size_t size)
             *c = ' ';
 }
 
-/** @brief Splits a binding into its keyboard words and its controller words. */
-static void binding_words(const char *b, char *keys, size_t kn, char *pads, size_t pn)
+/** @brief The pad whose names the controller column uses: the picture's, or the Xbox One's with the keyboard's. */
+static unsigned words_model(void)
+{
+    unsigned m = rl_pad_model_in_use();
+    return m == RL_PAD_KBM ? RL_PAD_XBOXONE : m;
+}
+
+/** @brief Splits a binding into its keyboard words and its controller words (in the names of model's pad). */
+static void binding_words(unsigned model, const char *b, char *keys, size_t kn, char *pads, size_t pn)
 {
     keys[0] = pads[0] = 0;
     const char *s = b ? b : "";
@@ -620,11 +594,22 @@ static void binding_words(const char *b, char *keys, size_t kn, char *pads, size
                 key_word(name, w, sizeof w);
                 if (!strstr(keys, w))
                     snprintf(keys + strlen(keys), kn - strlen(keys), "%s%s", *keys ? ", " : "", w);
+            } else if (!strcmp(tok, "mouse")) {
+                static const struct {
+                    const char *n, *w;
+                } m[] = { { "left", "Left click" },   { "right", "Right click" }, { "middle", "Middle click" },
+                          { "back", "Mouse back" },   { "forward", "Mouse forward" }, { "look_x", "Mouse look" },
+                          { "look_y", "Mouse look" } };
+                snprintf(w, sizeof w, "Mouse %s", name);
+                for (size_t i = 0; i < sizeof m / sizeof m[0]; i++)
+                    if (!strcmp(name, m[i].n))
+                        snprintf(w, sizeof w, "%s", m[i].w);
+                if (!strstr(keys, w))
+                    snprintf(keys + strlen(keys), kn - strlen(keys), "%s%s", *keys ? ", " : "", w);
             } else if (!strncmp(tok, "gamepad", 7)) {
-                char buf[96];
-                const char *pw = pad_word(name, buf, sizeof buf);
-                if (!strstr(pads, pw))
-                    snprintf(pads + strlen(pads), pn - strlen(pads), "%s%s", *pads ? ", " : "", pw);
+                rl_padview_pad_word(model, name, w, sizeof w);
+                if (!strstr(pads, w))
+                    snprintf(pads + strlen(pads), pn - strlen(pads), "%s%s", *pads ? ", " : "", w);
             }
         }
         s = e ? e + 1 : s + n;
@@ -657,6 +642,7 @@ static int controls_rows(row *rows, int max)
         t->kind = K_TABS;
         t->col = 0;
     }
+    unsigned wm = words_model();
     size_t count = rl_settings_count();
     char prefix[32];
     snprintf(prefix, sizeof prefix, "bind.p%d.", g.player);
@@ -670,6 +656,14 @@ static int controls_rows(row *rows, int max)
             sentence(r->sub, sizeof r->sub, g.extras[i].sub);
             sentence(r->sub2, sizeof r->sub2, g.extras[i].sub2);
         }
+    if (k < max) {
+        row *p = &rows[k++];
+        memset(p, 0, sizeof *p);
+        p->kind = K_PICTURE;
+        p->col = 0;
+        p->art = (int)rl_pad_model_in_use();
+        sentence(p->title, sizeof p->title, rl_padview_name((unsigned)p->art));
+    }
     if (!pr->no_bind_head) {
         row *h = &rows[k++];
         memset(h, 0, sizeof *h);
@@ -691,7 +685,7 @@ static int controls_rows(row *rows, int max)
         r->d = d;
         r->col = 0;
         control_word(id, r->title, sizeof r->title);
-        binding_words(rl_setting_binding(d->key), r->sub, sizeof r->sub, r->sub2, sizeof r->sub2);
+        binding_words(wm, rl_setting_binding(d->key), r->sub, sizeof r->sub, r->sub2, sizeof r->sub2);
     }
     if (k < max) {
         row *r = &rows[k++];
@@ -928,7 +922,7 @@ static int filtered(row *rows, int n)
 static bool focusable(const row *r)
 {
     return r->kind != K_NOTE && r->kind != K_LABEL && r->kind != K_BANNER && r->kind != K_HERO &&
-           r->kind != K_BINDHEAD && !(r->kind == K_PLAIN && !r->d);
+           r->kind != K_BINDHEAD && r->kind != K_PICTURE && !(r->kind == K_PLAIN && !r->d);
 }
 
 /* ---- actions (lock held; settings are written after it is released) */
@@ -1105,7 +1099,7 @@ static void activate(const row *r, int index)
         g.dlg_focus = 0;
         {
             char keys[256], pads[256], all[600];
-            binding_words(rl_setting_binding(r->d->key), keys, sizeof keys, pads, sizeof pads);
+            binding_words(words_model(), rl_setting_binding(r->d->key), keys, sizeof keys, pads, sizeof pads);
             snprintf(all, sizeof all, "%s%s%s", keys, *keys && *pads ? ", " : "", pads);
             snprintf(g.dlg_title, sizeof g.dlg_title, "Press a key or button for %s", r->title);
             snprintf(g.dlg_body, sizeof g.dlg_body, "Player %d. It adds to what %s already has%s%s.%s", g.player,
@@ -2067,6 +2061,18 @@ void rl_menu_window_shot_frame(const uint8_t *px, uint32_t w, uint32_t h, size_t
     free(out);
     rl_log(ok ? RL_LOG_INFO : RL_LOG_WARN, "menu", "window shot %s (%ux%u, the game's %ux%u frame at %u,%u %ux%u): %s",
            path, ww, wh, w, h, at.x, at.y, at.w, at.h, ok ? "written" : "could not be written");
+}
+
+void rl_menu_test_controls(rl_menu_controls_info *info)
+{
+    uint32_t w, h;
+    int32_t d[4];
+    rl_menu_pixels(&w, &h, d);
+    memset(info, 0, sizeof *info);
+    pthread_mutex_lock(&g.lock);
+    if (g.state == RL_MENU_SETTINGS && pr->test_controls)
+        pr->test_controls(&g, info);
+    pthread_mutex_unlock(&g.lock);
 }
 
 int rl_menu_test_pause_hint_lines(void)

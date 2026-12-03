@@ -138,6 +138,19 @@ Every color in a picture is a CSS variable with the picture's own color as its f
 
 A token name takes letters, digits and `-`; a value takes letters, digits and `-#(),.% `. Anything else is dropped, so a theme cannot break out of a value.
 
+## Drawing them
+
+`runtime/core/svgr.c` (`relift/svgr.h`) draws a picture on the CPU: paths with lines, arcs and beziers, circles and rectangles, fills and strokes, linear gradients, clip paths, transforms and the pictures' own style sheet (classes, descendant selectors, `var(--name, fallback)`). It is not a general SVG renderer: filters, masks, patterns, `use`, dashes and radial gradients are ignored. It draws antialiased into premultiplied RGBA, hands `<text>` to a callback so the host uses its own font, and can draw one control (`only`, `ctl-<name>`) as a highlight. `core/tests/test_svgr.c` compares every picture with an `rsvg-convert` rendering (`assets/controllers/ref/`, made by `ref/gen.py`) within a small tolerance.
+
+## The controls page
+
+The settings screen's Controls page shows the picture of the pad in use (`rl_pad_model_in_use`: the keyboard's for keyboard and mouse players) beside or over the bindings, chosen by the width of the page:
+
+- **Wide** (a page at least 2000 units wide, which is a window about 16:10 or wider): the picture card sits left, the bindings right, and the tabs and the card stay while the rows scroll.
+- **Narrow** (a smaller window, a phone): the card sits over the rows, full width on a phone, with a line of words beside the picture on a tablet.
+
+Selecting a binding row lights the control it is bound to (`rl_padview_targets` reads the row's `gamepad:`, `key:` and `mouse:` inputs against the picture's ids) and puts a callout on it: a line that starts on the control's edge, so no label is covered, and a pill with the row's name and its keys. A press on a control of the picture selects its row. The Controller column names the buttons in the picture's own words (`rl_padview_pad_word`: east is B on an Xbox pad, Circle on a DualShock). A game theme restyles the pictures with `rl_pad_theme_set` or replaces one with `rl_pad_replace`; the card draws what those give.
+
 ## Checking
 
-`core/tests/test_padart.c` checks that every model resolves, that anchors and hit areas parse and lie inside the view, that every role names a control that exists, the family and device maps with their fallbacks, themes and replacements, and that every styled picture is well formed. `runtime/assets/controllers/render_check.py` renders each picture and a recolored copy with `rsvg-convert` (skipped when it is missing) and fails on a blank or unchanged result.
+`core/tests/test_padart.c` checks that every model resolves, that anchors and hit areas parse and lie inside the view, that every role names a control that exists, the family and device maps with their fallbacks, themes and replacements, and that every styled picture is well formed. `core/tests/test_menu.c` checks the Controls page at every size and for each picture, the callout and the press on a control. `runtime/assets/controllers/render_check.py` renders each picture and a recolored copy with `rsvg-convert` (skipped when it is missing) and fails on a blank or unchanged result.
