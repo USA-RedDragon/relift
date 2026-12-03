@@ -172,4 +172,7 @@ typedef struct rl_menu_presenter {
 /** @brief The approved mockups on the compile screen's canvas (menu_draw.c). */
 extern const rl_menu_presenter rl_menu_default_presenter;
 
+/** @brief Draws the menu with p from the next drawing on (NULL: the default presenter). p must outlive the run. */
+void rl_menu_set_presenter(const rl_menu_presenter *p);
+
 #endif
