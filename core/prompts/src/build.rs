@@ -123,6 +123,26 @@ pub fn fit(
     (outline.transformed(s, dx, dy), advance)
 }
 
+/// The drawing scaled into the game glyph's ink box taken as a square of its larger side around its centre: as high
+/// as the square, or up to `wide` times as wide as it (a pill on a round button), whichever is smaller; a drawing
+/// wider than the square widens the advance by the excess and moves right by half of it.
+pub fn fit_box(
+    outline: &crate::outline::Outline,
+    ink: Bounds,
+    advance: f32,
+    wide: f32,
+) -> (crate::outline::Outline, f32) {
+    let Some(a) = outline.ink_bounds() else {
+        return (outline.clone(), advance);
+    };
+    let side = ink.width().max(ink.height());
+    let s = (side * wide / a.width()).min(side / a.height());
+    let over = (s * a.width() - side).max(0.0);
+    let dx = (ink.x0 + ink.x1 + over) / 2.0 - s * (a.x0 + a.x1) / 2.0;
+    let dy = (ink.y0 + ink.y1) / 2.0 - s * (a.y0 + a.y1) / 2.0;
+    (outline.transformed(s, dx, dy), advance + over.round())
+}
+
 /// One drawing's identity: its family, inputs with their ways, and the game glyph box it is fitted to.
 type DrawingKey = (Family, Vec<(Input, Option<Way>)>, [i32; 5]);
 /// A variant planned for a code: its family, its inputs as the runtime reports them, and its glyph.
@@ -221,7 +241,8 @@ fn private_codes(
 /// The game's font `source` with relift's drawing of every input each family's prompt can show at each code of
 /// `codes`, and the slots that point each code at the drawing of the input bound to its controls. `bindings` are
 /// the defaults, which give each family's own variant (used when the bindings in force have no exact variant).
-/// A code in `only` is drawn for the families named there alone; the others keep the game's glyph at it.
+/// A code in `only` is drawn for the families named there alone; the others keep the game's glyph at it. With
+/// `box_fit`, a gamepad family's drawings take [`fit_box`] with that width limit instead of [`fit`].
 ///
 /// # Errors
 ///
@@ -233,6 +254,7 @@ pub fn build_font(
     letters: &FontOutlines,
     bindings: &Bindings,
     families: &[Family],
+    box_fit: Option<f32>,
 ) -> Result<Made, Error> {
     let src = FontOutlines::read(source).map_err(Error::Font)?;
     let first = src.glyphs.len();
@@ -285,8 +307,12 @@ pub fn build_font(
                     .entry((family, with_ways.clone(), key))
                     .or_insert_with(|| {
                         let drawn = art::draw(family, &with_ways, letters)?;
-                        let (outline, advance) =
-                            fit(&drawn.outline, target.bounds, target.advance, drawn.tall);
+                        let (outline, advance) = match box_fit {
+                            Some(w) if family.is_pad() => {
+                                fit_box(&drawn.outline, target.bounds, target.advance, w)
+                            }
+                            _ => fit(&drawn.outline, target.bounds, target.advance, drawn.tall),
+                        };
                         let advance = advance.round().clamp(0.0, 65535.0) as u16;
                         let gid = u16::try_from(first + extra.len()).ok()?;
                         extra.push(NewGlyph {
@@ -402,6 +428,28 @@ mod tests {
         let own = private_codes(&crowded(8), &BTreeMap::new(), &plans).expect("4 of 8");
         assert_ne!(own.of_glyph[&(0xE040, 7)], own.of_glyph[&(0xE041, 7)]);
         assert_eq!(own.mapping[&own.of_glyph[&(0xE041, 7)]], 7);
+    }
+
+    #[test]
+    fn a_box_fit_pill_takes_up_to_the_width_limit_and_widens_the_advance() {
+        use crate::outline::Outline;
+        let ink = Bounds {
+            x0: 10.0,
+            y0: 0.0,
+            x1: 110.0,
+            y1: 100.0,
+        };
+        let pill = Outline::rounded_rect(0.0, 0.0, 200.0, 100.0, 0.0);
+        let (o, adv) = fit_box(&pill, ink, 120.0, 1.6);
+        let b = o.ink_bounds().expect("ink");
+        assert!((b.width() - 160.0).abs() < 0.01 && (b.height() - 80.0).abs() < 0.01);
+        assert_eq!(adv, 180.0);
+        assert!(((b.x0 + b.x1) / 2.0 - 90.0).abs() < 0.01);
+        let disc = Outline::circle(0.0, 0.0, 10.0);
+        let (o, adv) = fit_box(&disc, ink, 120.0, 1.6);
+        let b = o.ink_bounds().expect("ink");
+        assert!((b.height() - 100.0).abs() < 0.5 && (b.width() - 100.0).abs() < 0.5);
+        assert_eq!(adv, 120.0);
     }
 
     #[test]

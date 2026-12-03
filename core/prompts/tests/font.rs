@@ -133,6 +133,7 @@ fn the_bound_inputs_drawing_takes_each_button_code() {
         &letters,
         &bindings,
         &build::DRAWN,
+        None,
     )
     .expect("build");
     assert!(made.added > 0);
@@ -238,6 +239,7 @@ fn a_code_for_some_families_keeps_the_game_glyph_for_the_others() {
         &letters(),
         &Bindings::defaults(&ports()),
         &build::DRAWN,
+        None,
     )
     .expect("build");
     let stick = made.slots.iter().find(|s| s.code == 0xE05E).expect("slot");
@@ -274,6 +276,7 @@ fn the_overlay_of_a_made_font_reads_back() {
         &letters(),
         &Bindings::defaults(&ports()),
         &build::DRAWN,
+        None,
     )
     .expect("build");
     let files = vec![File {
@@ -451,6 +454,7 @@ fn every_drawing_takes_the_line_and_height_of_the_game_glyph() {
             Family::Switch,
             Family::Steam,
         ],
+        None,
     )
     .expect("build");
     let game = FontOutlines::read(&source).expect("read");
