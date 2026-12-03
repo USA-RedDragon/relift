@@ -140,7 +140,7 @@ static void write_images(void)
     if (slots)
         qsort(slots, ns, sizeof *slots, by_ptr);
     fprintf(f, "pool\tstorage\tsize\tmemory\tformat\tvk_format\tdecoded\twidth\theight\tdepth\tlevels\ttarget\tsamples\t"
-               "made\tused\tdrawn\tgpu_written\tchanged\tcpu_changed\tsynced\tslots\taliases\tpresent\n");
+               "made\tused\tdrawn\tgpu_written\tchanged\tcpu_changed\tsynced\tslots\taliases\tpresent\tsysmem\n");
     for (uint32_t i = 0; i < g.nimages; i++) {
         const vimg *v = g.images[i];
         if (!v)
@@ -153,13 +153,13 @@ static void write_images(void)
             for (const vimg **p = hit ? hit + 1 : NULL; p && p < slots + ns && *p == v; p++)
                 in++;
         }
-        fprintf(f, "0x%llx\t0x%llx\t%llu\t%llu\t%u\t%d\t%d\t%u\t%u\t%u\t%u\t%u\t%u\t%llu\t%llu\t%llu\t%d\t%d\t%d\t%d\t%u\t%u\t%llu\n",
+        fprintf(f, "0x%llx\t0x%llx\t%llu\t%llu\t%u\t%d\t%d\t%u\t%u\t%u\t%u\t%u\t%u\t%llu\t%llu\t%llu\t%d\t%d\t%d\t%d\t%u\t%u\t%llu\t%d\n",
                 (unsigned long long)v->d.pool, (unsigned long long)v->storage, (unsigned long long)v->d.size,
                 (unsigned long long)v->memory_size, v->d.format, (int)v->format, (int)v->decoded, v->d.width, v->d.height,
                 v->d.depth, v->d.levels, v->d.target, v->d.samples, (unsigned long long)v->made_present,
                 (unsigned long long)v->used_present, (unsigned long long)v->drawn_present, v->written != 0,
                 v->watch.on ? (int)nvn_watch_changed(&v->watch) : -1, v->watch.on ? (int)nvn_watch_cpu_changed(&v->watch) : -1,
-                (int)v->synced, in, v->naliases, (unsigned long long)g.presents);
+                (int)v->synced, in, v->naliases, (unsigned long long)g.presents, (int)v->sysmem);
     }
     nvn_unlock();
     free(slots);

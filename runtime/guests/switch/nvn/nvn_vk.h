@@ -215,6 +215,13 @@ typedef struct vimg {
     VkImageView rate_view;
     /** @brief The texture set keeps it for a registered texture's id (nvn_texset_sync_registered). */
     bool synced;
+    /**
+     * @brief Made by the registered sync alone and placed in memory outside the device (RELIFT_NVN_SYNC_SYSMEM), which
+     * the device samples over the bus; the first lookup by any other path moves it into device memory (nvn_vk_to_device).
+     */
+    bool sysmem;
+    /** @brief What the image was made with (pNext NULL): a move to device memory makes its twin from it. */
+    VkImageCreateInfo ci;
     /** @brief The present it was made in, and the present of its last use (a read through sync_alias or a bind as a target). */
     uint64_t made_present, used_present;
     /** @brief For a multisample image: what its sample moves keep (nvn_msaa.c), made at its first move. */
@@ -952,6 +959,27 @@ VkFormat nvn_vk_color_twin(VkFormat f);
 /** @brief Widens n 8-bit indices to 16 bits for the host device, which has no 8-bit index type; with restart, the 8-bit restart index 0xff becomes the 16-bit one, 0xffff. */
 void nvn_widen_indices(const uint8_t *src, uint32_t n, bool restart, uint16_t *dst);
 int32_t nvn_vk_mem_type(uint32_t bits, VkMemoryPropertyFlags want);
+/**
+ * @brief The first memory type of bits that is neither device-local nor in a device-local heap (system memory the device
+ * reads over the bus), or -1 when the device has none (unified memory): there every image stays where it is.
+ */
+int32_t nvn_vk_mem_type_outside(uint32_t bits);
+/**
+ * @brief RELIFT_NVN_SYNC_SYSMEM=1: single-sample color images the registered sync makes for textures nothing else has
+ * looked up go in system memory (nvn_vk_mem_type_outside). The placement is taken when the image is made.
+ */
+bool nvn_vk_sync_sysmem_on(void);
+/** @brief Forces RELIFT_NVN_SYNC_SYSMEM on (1) or off (0), or back to the environment (-1), for tests. */
+void nvn_vk_sync_sysmem_set(int on);
+/**
+ * @brief Moves v, an image in system memory (vimg.sysmem), into device memory: a twin image there takes all of its
+ * levels and layers by a copy on the device, v takes the twin's image, memory and views, the old ones are freed once the
+ * batch being recorded has run, and the texture set slots and render target state naming v are written again. Nothing
+ * for an image in device memory. False when the device fails a submit (the game is stopped).
+ */
+bool nvn_vk_to_device(replay *r, vimg *v);
+/** @brief Images moved to device memory by nvn_vk_to_device and their bytes, since the start. */
+void nvn_vk_moved_stats(uint64_t *images, uint64_t *bytes);
 bool nvn_vk_staging_new(staging *s, uint64_t size);
 /** @brief A staging buffer the CPU reads after the device writes it: host-cached memory where the device has it. */
 bool nvn_vk_readback_new(staging *s, uint64_t size);
@@ -2115,6 +2143,14 @@ uint32_t nvn_vk_retired_count(void);
  * slots' descriptors made null. Called under the NVN lock once no batch that may use them is in flight.
  */
 void nvn_texset_image_gone(const vimg *v);
+/**
+ * @brief Image v has a new image and views (nvn_vk_to_device): every slot that holds it is written again with views of
+ * the new image, once the work that may read the slot is in a submitted batch; storage descriptors are written again at
+ * their next bind. False when the device fails a submit.
+ */
+bool nvn_texset_image_moved(replay *r, vimg *v);
+/** @brief Whether the registered sync (nvn_texset_sync_registered) is running: images it makes are its own. */
+bool nvn_texset_syncing(void);
 /**
  * @brief The draw or dispatch that bound texture slots is now in its batch: they were last used at the current flush epoch.
  * Until then (and for a use no site notes) a slot counts as busy, and rewriting it waits for the device.
