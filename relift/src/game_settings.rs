@@ -640,11 +640,18 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
             &[],
         ),
-        "gpu.profile" | "gpu.profile_memory" | "present.flash" | "debug.gdb" | "debug.trace_fn"
-        | "debug.gdb_wait" | "debug.snapshot" | "debug.check_marks" | "debug.hang_after"
-        | "debug.input_record" | "debug.menu_shots" => {
-            ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[])
-        }
+        "gpu.profile"
+        | "gpu.profile_memory"
+        | "present.flash"
+        | "debug.gdb"
+        | "debug.trace_fn"
+        | "debug.gdb_wait"
+        | "debug.snapshot"
+        | "debug.check_marks"
+        | "debug.hang_after"
+        | "debug.input_record"
+        | "debug.menu_shots"
+        | "debug.headless_size" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "user.name" => ui(
             Audience::Player,
             "Console",
@@ -1084,6 +1091,13 @@ pub fn runtime_settings() -> Vec<Setting> {
             "debug.menu_shots",
             "Menu pictures (debugging)",
             "Debugging: <folder> where an input script's menu.shot step writes relift's menu as menu-<frame>.png. Empty: none",
+            Value::String(String::new()),
+            SettingKind::String,
+        ),
+        s(
+            "debug.headless_size",
+            "Headless window size (debugging)",
+            "Debugging: the window size, <width>x<height> in pixels, a run without a window draws relift's menu and its window shots at. Empty: 1920x1080",
             Value::String(String::new()),
             SettingKind::String,
         ),
@@ -2719,8 +2733,8 @@ default = "gamepad:south,key:z"
         let listed: Vec<String> = runtime_settings().into_iter().map(|s| s.key).collect();
         assert_eq!(declared, listed);
         assert!(runtime_settings().iter().all(|s| key_ok(&s.key)));
-        assert_eq!(switch_section(Vec::new()).runtime.len(), 66);
-        assert_eq!(section(Vec::new()).runtime.len(), 65);
+        assert_eq!(switch_section(Vec::new()).runtime.len(), 67);
+        assert_eq!(section(Vec::new()).runtime.len(), 66);
     }
 
     #[test]
