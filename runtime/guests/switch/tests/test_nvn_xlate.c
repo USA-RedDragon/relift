@@ -3,8 +3,8 @@
  * @brief Shader tables made on the device (nvn_xlate.c). Without the translator linked the runtime keeps the build's
  * tables. With it (make XLATE_LIB=..., run by scripts/ci/tests-gpu-xlate.sh with RELIFT_XLATE_KAT set to a shader
  * folder of programs/ and device.json, and RELIFT_XLATE_KAT_RUST to the tables relift-gpu-table made from them), the
- * first start makes the tables, byte for byte the Rust ones, a second start keeps them, a changed device.json makes
- * them again, and a translator of another stamp is left alone. A table read before the tables were made (it found
+ * first start makes the tables, byte for byte the Rust ones, a second start keeps them, a device.json that differs
+ * only in what the translator does not read keeps them and one that differs in what it reads makes them again, and a translator of another stamp is left alone. A table read before the tables were made (it found
  * none) does not hide them.
  */
 #include "nvn/nvn_module.h"
@@ -141,6 +141,45 @@ static bool marked(const char *path)
     return ok;
 }
 
+/** @brief Replaces the first occurrence of from in the file at path by to; false when the file has none. */
+static bool replace_in(const char *path, const char *from, const char *to)
+{
+    size_t n = 0;
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return false;
+    fseek(f, 0, SEEK_END);
+    long len = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    size_t lt = strlen(to);
+    char *b = malloc((size_t)len + lt + 1);
+    if (b)
+        n = fread(b, 1, (size_t)len, f);
+    fclose(f);
+    if (!b || n != (size_t)len) {
+        free(b);
+        return false;
+    }
+    b[n] = 0;
+    char *at = strstr(b, from);
+    bool ok = at != NULL;
+    if (ok) {
+        char *tail = strdup(at + strlen(from));
+        ok = tail != NULL;
+        if (ok) {
+            memcpy(at, to, lt);
+            memcpy(at + lt, tail, strlen(tail) + 1);
+            f = fopen(path, "wb");
+            ok = f && fwrite(b, 1, strlen(b), f) == strlen(b);
+            if (f)
+                fclose(f);
+        }
+        free(tail);
+    }
+    free(b);
+    return ok;
+}
+
 TEST(nvn_the_device_makes_its_tables_and_keeps_them_until_the_device_changes)
 {
     const char *kat = getenv("RELIFT_XLATE_KAT"), *rust = getenv("RELIFT_XLATE_KAT_RUST");
@@ -186,13 +225,26 @@ TEST(nvn_the_device_makes_its_tables_and_keeps_them_until_the_device_changes)
     nvn_xlate_wait();
     CHECK(marked(table));
 
+    /* What the translator does not read (white space, the sample locations and counts) keeps the tables. */
     FILE *f = fopen(from, "ab");
     CHECK(f != NULL);
     fputs(" ", f);
     fclose(f);
+    CHECK(replace_in(from, "\"maxComputeSharedMemorySize\": ",
+                     "\"standardSampleLocations\": true, \"framebufferColorSampleCounts\": 31, "
+                     "\"maxComputeSharedMemorySize\": "));
     nvn_xlate_start();
     nvn_xlate_wait();
     snprintf(path, sizeof path, "%s/tables/table.device", dir);
+    CHECK(!same(path, from));
+    CHECK(marked(table));
+
+    /* What it reads makes them again, for the device the run describes. */
+    CHECK(replace_in(from, "\"maxComputeSharedMemorySize\": 49152", "\"maxComputeSharedMemorySize\": 16384") ||
+          replace_in(from, "\"maxComputeSharedMemorySize\": 32768", "\"maxComputeSharedMemorySize\": 16384") ||
+          replace_in(from, "\"maxComputeSharedMemorySize\": 65536", "\"maxComputeSharedMemorySize\": 16384"));
+    nvn_xlate_start();
+    nvn_xlate_wait();
     CHECK(same(path, from));
     CHECK(!marked(table));
 

@@ -3,9 +3,10 @@
  * @brief Shader tables made on the player's device: the NVIDIA program translator (gpus/xlate, rlx.h) linked into
  * the program translates the game's programs for this device when no table fits it.
  *
- * A table fits when its table.stamp is the translator stamp the build expects and its table.device holds the same
- * bytes as the device.json this run wrote (another driver, another GPU or a changed device probe gives other
- * bytes). nvn_xlate_start runs right after device.json is written: it keeps the table folder when its tables fit,
+ * A table fits when its table.stamp is the translator stamp the build expects and its table.device describes the
+ * same device as the device.json this run wrote: the same translator key (rlx_device_key), so another driver, another
+ * GPU or a changed device probe the translator reads makes the tables again, and a change to what it does not read
+ * (sample locations, framebuffer sample counts) keeps them. nvn_xlate_start runs right after device.json is written: it keeps the table folder when its tables fit,
  * else uses <shader folder>/tables when those fit, else translates the game's programs into <shader folder>/tables
  * on a worker thread. The programs are programs.rlsp (the program pack that goes with the game data) in the folder
  * of the build's tables (nvn_shader_table_dir) or in the shader folder, or, in a development build, the shader
@@ -141,7 +142,30 @@ static bool same_file(const char *dir, const char *name, const uint8_t *want, si
     return same;
 }
 
-/** @brief Whether the tables in dir fit: the stamp is stamp and table.device is device (n bytes), with a table. */
+/**
+ * @brief Whether the table file dir/table.device describes the device (n bytes of device.json) the tables of this run
+ * are for: the same bytes, or the same translator key (rlx_device_key), which leaves out what the translator does not
+ * read. Without a readable table.device, false.
+ */
+static bool same_device(const char *dir, const uint8_t *device, size_t n)
+{
+    if (same_file(dir, "table.device", device, n))
+        return true;
+#ifdef RL_NVN_XLATE
+    char path[1200];
+    snprintf(path, sizeof path, "%s/table.device", dir);
+    size_t have_n;
+    uint8_t *have = slurp(path, &have_n);
+    uint8_t a[32], b[32];
+    bool same = have && rlx_device_key(have, have_n, a) == 0 && rlx_device_key(device, n, b) == 0 && !memcmp(a, b, 32);
+    free(have);
+    return same;
+#else
+    return false;
+#endif
+}
+
+/** @brief Whether the tables in dir fit: the stamp is stamp and table.device is the device (n bytes), with a table. */
 static bool fits(const char *dir, const char *stamp, const uint8_t *device, size_t n)
 {
     char line[32];
@@ -152,8 +176,7 @@ static bool fits(const char *dir, const char *stamp, const uint8_t *device, size
     if (!f)
         return false;
     fclose(f);
-    return same_file(dir, "table.stamp", (const uint8_t *)line, strlen(line)) &&
-           same_file(dir, "table.device", device, n);
+    return same_file(dir, "table.stamp", (const uint8_t *)line, strlen(line)) && same_device(dir, device, n);
 }
 
 static int on_progress(void *user, uint32_t done, uint32_t total)

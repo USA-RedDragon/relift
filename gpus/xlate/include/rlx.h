@@ -21,7 +21,7 @@ extern "C" {
 #endif
 
 /** @brief The ABI version this header describes; rlx_abi() of the library must equal it. */
-#define RLX_ABI 1
+#define RLX_ABI 2
 
 /** @brief A device's translator and the programs it translates. */
 typedef struct rlx rlx;
@@ -54,6 +54,14 @@ const char *rlx_stamp(void);
  * meshes.json; NULL for none. NULL on an error, with the reason in why (why_len bytes, may be NULL).
  */
 rlx *rlx_new(const char *programs, const uint8_t *device, size_t device_len, char *why, size_t why_len);
+
+/**
+ * @brief The key of the device description device (device_len bytes of a device.json): 32 bytes in out, equal for two
+ * descriptions exactly when the tables made for them are byte for byte the same. A description differing only in what
+ * the translator does not read (sample locations, framebuffer sample counts, member order, white space) has the same
+ * key. 0 on success, -1 when device is not a device description.
+ */
+int rlx_device_key(const uint8_t *device, size_t device_len, uint8_t out[32]);
 
 /** @brief Frees a translator; NULL is allowed. */
 void rlx_free(rlx *x);
