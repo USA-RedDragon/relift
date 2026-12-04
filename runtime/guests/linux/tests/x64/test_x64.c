@@ -118,6 +118,12 @@ static int64_t sys(rl_ctx *c, uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a2
     return rc == RL_PENDING ? INT64_MIN : (int64_t)regs(c)->r[RL_X64_RAX];
 }
 
+/** @brief The XSAVE area size the CPU layer's XCR0 gives a frame: with AVX only when the layer lifts it. */
+static uint32_t xsave_expected(void)
+{
+    return (rl_x64_xcr0() & RL_X64_XF_AVX) ? X64_XSAVE_AVX_BYTES : X64_XSAVE_SSE_BYTES;
+}
+
 TEST(the_initial_stack_has_8_byte_words_and_the_x86_64_auxiliary_vector)
 {
     setenv("RELIFT_LX_TEST", "value", 1);
@@ -156,7 +162,7 @@ TEST(the_initial_stack_has_8_byte_words_and_the_x86_64_auxiliary_vector)
     CHECK_EQ(phdr, IMG + 0x40);
     CHECK_EQ(hwcap, 0x178bfbff);
     CHECK_EQ(sysinfo, VDSO);
-    CHECK(minsig > X64_FRAME_BYTES + X64_XSAVE_AVX_BYTES);
+    CHECK(minsig > X64_FRAME_BYTES + xsave_expected());
     CHECK(strcmp((char *)at(platform), "x86_64") == 0);
     CHECK_EQ(regs(c)->rflags, 0x202);
     CHECK_EQ(regs(c)->cs, 0x33);
@@ -319,10 +325,12 @@ static uint64_t rt_handler(rl_ctx *c, uint8_t *mem)
     seen_xsave_size = rd32(seen_fp + X64_FX_SW_RESERVED + 16);
     seen_magic2 = rd32(seen_fp + seen_xsave_size);
     memcpy(seen_xmm1, at(seen_fp + 160 + 16), 16);
-    memcpy(seen_ymm1, at(seen_fp + X64_XSAVE_YMMH + 16), 16);
+    if (seen_xsave_size == X64_XSAVE_AVX_BYTES)
+        memcpy(seen_ymm1, at(seen_fp + X64_XSAVE_YMMH + 16), 16);
     wr64(sc + X64_SC_RAX, 0x4242);
     memset(at(seen_fp + 160 + 16), 0x77, 16);
-    memset(at(seen_fp + X64_XSAVE_YMMH + 16), 0x88, 16);
+    if (seen_xsave_size == X64_XSAVE_AVX_BYTES)
+        memset(at(seen_fp + X64_XSAVE_YMMH + 16), 0x88, 16);
     r->r[RL_X64_RAX] = X64_rt_sigreturn;
     sync(c);
     rl_syscall(c, mem);
@@ -354,10 +362,11 @@ TEST(an_rt_sigframe_has_the_kernel_layout_with_an_xsave_area_and_sigreturn_resto
     CHECK_EQ(seen_fp % 64, 0);
     CHECK(seen_fp >= seen_info + 128);
     CHECK(seen_fp < sp0 - X64_REDZONE);
-    CHECK_EQ(seen_xsave_size, X64_XSAVE_AVX_BYTES);
+    CHECK_EQ(seen_xsave_size, xsave_expected());
     CHECK_EQ(seen_magic2, X64_FP_XSTATE_MAGIC2);
     CHECK_EQ(seen_xmm1[0], 0x11);
-    CHECK_EQ(seen_ymm1[0], 0x22);
+    if (rl_x64_xcr0() & RL_X64_XF_AVX)
+        CHECK_EQ(seen_ymm1[0], 0x22);
     CHECK_EQ((seen_ret == IMG + 0x300) ? ((seen_info - X64_UCONTEXT_BYTES - X64_FRAME_UC + 8) % 16) : 1, 0);
     r = regs(c);
     CHECK_EQ(r->r[RL_X64_RAX], 0x4242);
@@ -365,7 +374,8 @@ TEST(an_rt_sigframe_has_the_kernel_layout_with_an_xsave_area_and_sigreturn_resto
     CHECK_EQ(r->rip, IMG + 0x150);
     CHECK_EQ(r->r[RL_X64_RBX], 0xb0b);
     CHECK_EQ(((uint8_t *)&c->xmm[1])[3], 0x77);
-    CHECK_EQ(((uint8_t *)&c->ymmh[1])[3], 0x88);
+    if (rl_x64_xcr0() & RL_X64_XF_AVX)
+        CHECK_EQ(((uint8_t *)&c->ymmh[1])[3], 0x88);
 }
 
 TEST(a_handler_without_a_restorer_cannot_be_delivered)
