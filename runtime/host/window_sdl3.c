@@ -23,6 +23,7 @@
 #include <relift/padart.h>
 #include <relift/post.h>
 #include <relift/audio.h>
+#include <relift/pad_audio.h>
 #include <relift/settings.h>
 #include <relift/textentry.h>
 #include <relift/touchpad.h>
@@ -659,6 +660,7 @@ static int sdl_init(void)
 #endif
     rl_text_entry_set_host(&g_te_host);
     rl_warmup_set_host(&g_wu_host);
+    rl_pad_hw_set(&g_pad_hw);
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         rl_log(RL_LOG_INFO, "window", "SDL video init failed: %s", SDL_GetError());
         return -1;
@@ -793,6 +795,39 @@ static void window_event(const SDL_Event *e)
         break;
     }
 }
+
+/** @brief The motors of player's pad (rl_pad_hw): 0 to 1 each, the heavy one on the low band. */
+static void pad_rumble(uint32_t player, float low, float high)
+{
+    if (player >= RL_INPUT_PADS || !g_pads[player])
+        return;
+    Uint16 l = (Uint16)(low * 65535.0f), h = (Uint16)(high * 65535.0f);
+    SDL_RumbleGamepad(g_pads[player], l, h, 250);
+}
+
+/**
+ * @brief Routes the sound of the first pad with a speaker to it, at volume 0 to 1 (0: back to the headphone jack, speaker
+ * off). The pad is told through SDL's raw effect packet, whose layout is the pad's USB output report from its second
+ * byte (the enable flags, the motors, the headphone and speaker volumes, the audio path), as the public descriptions
+ * of that report give it. Pads of another make are left alone.
+ */
+static void pad_speaker(float volume)
+{
+    for (int i = 0; i < RL_INPUT_PADS; i++) {
+        if (!g_pads[i] || SDL_GetGamepadType(g_pads[i]) != SDL_GAMEPAD_TYPE_PS5)
+            continue;
+        Uint8 fx[47];
+        SDL_memset(fx, 0, sizeof fx);
+        fx[0] = 0x20 | 0x80;
+        fx[5] = (Uint8)(volume * 100.0f);
+        fx[7] = volume > 0.0f ? 0x30 : 0x00;
+        if (!SDL_SendGamepadEffect(g_pads[i], fx, (int)sizeof fx))
+            rl_log(RL_LOG_WARN, "pad audio", "the pad did not take the speaker packet: %s", SDL_GetError());
+        return;
+    }
+}
+
+static const rl_pad_hw g_pad_hw = { pad_rumble, pad_speaker };
 
 static void pad_event(const SDL_Event *e)
 {

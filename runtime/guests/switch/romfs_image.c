@@ -1223,6 +1223,45 @@ static int file_damaged(const rl_romfs_image *img, uint64_t data, uint64_t size,
     return !((b[0] & 0xf0) == 0x50 && b[1] == 0x2a && b[2] == 0x4d && b[3] == 0x18);
 }
 
+uint8_t *rl_romfs_image_load(const rl_romfs_image *img, const char *path, uint64_t *size)
+{
+    uint64_t hdr[10], rec, data, n;
+    uint8_t h[HEADER_SIZE];
+    if (rl_romfs_image_read(img, 0, h, sizeof h))
+        return NULL;
+    for (int i = 0; i < 10; i++)
+        hdr[i] = get64(h + 8 * i);
+    if (!find_file(img, hdr, path, &rec, &data, &n) || n > (UINT64_C(1) << 31))
+        return NULL;
+    uint8_t *out = malloc(n ? n : 1);
+    if (!out || rl_romfs_image_read(img, data, out, n)) {
+        free(out);
+        return NULL;
+    }
+    *size = n;
+    return out;
+}
+
+void rl_romfs_image_list(const rl_romfs_image *img, const char *dir, void (*each)(void *user, const char *path),
+                         void *user)
+{
+    char rel[4096];
+    size_t dn = strlen(dir);
+    if (img->pass)
+        return;
+    for (uint32_t f = 0; f < img->nfiles; f++) {
+        if (!rel_path(img, img->files[f].parent, rel, sizeof rel))
+            continue;
+        size_t used = strlen(rel);
+        if (snprintf(rel + used, sizeof rel - used, "/%s", img->files[f].name) < 0)
+            continue;
+        const char *p = rel + 1;
+        if (dn && (strncmp(p, dir, dn) || p[dn] != '/'))
+            continue;
+        each(user, p);
+    }
+}
+
 rl_romfs_stand_in_result rl_romfs_image_stand_in(rl_romfs_image *img, const char *path, const char *with,
                                                  rl_romfs_when when)
 {

@@ -8,6 +8,8 @@
 
 #include "hos_audio.h"
 
+#include <relift/pad_audio.h>
+
 /** @brief Wave buffers per voice. */
 #define AR_WAVEBUFS 4
 /** @brief Most mix buffers per mix, and the side of a mix's routing matrix. */
@@ -60,6 +62,11 @@ typedef struct ar_voice {
     uint16_t adpcm_pred;
     int16_t adpcm_h0, adpcm_h1;
     float prev[AR_VOICE_CH];
+    /** @brief The wave buffer's address and size the pad class below was found for (relift/pad_audio.h). */
+    uint64_t pad_addr, pad_size;
+    /** @brief The class of that wave (-1 none) and where it plays (rl_pad_route). */
+    int32_t pad_class;
+    uint32_t pad_route;
 } ar_voice;
 
 /** @brief A voice channel resource: the volume of each mix buffer. */
@@ -114,6 +121,8 @@ typedef struct audren {
     void *tick;
     rl_audio_out *host;
     float *tmp;
+    /** @brief The game's own output held back for a negative audio.pad_sync. */
+    rl_delay tv_delay;
 } audren;
 
 /** @brief Renders one frame of the renderer's current state, with ar->lock held. */

@@ -218,11 +218,14 @@ size_t rl_hos_fs_addon_ids(uint64_t *out, size_t cap)
     return n;
 }
 
+static void reader_register(void);
+
 void rl_fs_romfs_env(void)
 {
     const char *romfs = getenv("RELIFT_ROMFS");
     const char *dlc = getenv("RELIFT_DLC");
     rl_hos_fs_set_romfs(romfs);
+    reader_register();
     rl_hos_fs_set_addons(dlc);
     rl_hos_fs_set_programs(getenv("RELIFT_PROGRAMS"));
 }
@@ -286,6 +289,29 @@ static rl_romfs_image *source_image(source *s, rl_result *rc)
         *rc = open_error(s->err);
     return s->img;
 }
+
+static uint8_t *reader_read(const char *path, size_t *n)
+{
+    rl_result rc = 0;
+    rl_romfs_image *img = source_image(&g_main, &rc);
+    uint64_t size = 0;
+    uint8_t *b = img ? rl_romfs_image_load(img, path, &size) : NULL;
+    if (b)
+        *n = (size_t)size;
+    return b;
+}
+
+static void reader_list(const char *dir, void (*each)(void *user, const char *path), void *user)
+{
+    rl_result rc = 0;
+    rl_romfs_image *img = source_image(&g_main, &rc);
+    if (img)
+        rl_romfs_image_list(img, dir, each, user);
+}
+
+static const rl_romfs_reader g_reader = { reader_read, reader_list };
+
+static void reader_register(void) { rl_romfs_set_reader(&g_reader); }
 
 bool rl_hos_fs_romfs_unservable(void)
 {
