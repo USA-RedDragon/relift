@@ -7801,7 +7801,7 @@ void nvn_vk_written(vimg *v)
      * next write (cpu_superseded), an image nothing was made over has none and costs nothing here. */
     if (v->alias_armed) {
         /* pages a CPU write opened since the last draw are armed again, or the next CPU write to them goes unseen */
-        if (!v->watch.on || !v->watch.exact || nvn_watch_cpu_after(v->storage, v->d.size, v->gpu_wstamp))
+        if (!v->watch.on || !v->watch.exact || nvn_watch_cpu_opened_after(v->storage, v->d.size, v->gpu_wstamp))
             watch_storage_exact(v);
         v->gpu_wstamp = nvn_watch_now();
     }

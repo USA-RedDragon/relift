@@ -67,6 +67,9 @@ static int count_prot(void)
  */
 #define F_MARK 128u
 
+/** @brief CPU faults a page remembers (cpu_hist): the writes of the last arming intervals, newest over oldest. */
+#define CPU_HIST 4u
+
 /** @brief Pages per stamp group: a chunk keeps the largest stamp and cstamp of each group, so a check skips groups. */
 #define STAMP_GROUP 64u
 
@@ -82,6 +85,11 @@ typedef struct chunk {
     uint8_t flags[CHUNK_PAGES];
     /** @brief Per page, the stamp of the last write by the guest CPU that faulted on it (nvn_watch_cpu_after), 0 for none. */
     uint64_t cpu[CHUNK_PAGES];
+    /** @brief Per page, the stamps of its last CPU_HIST guest CPU faults and the offsets in the page they hit (cpu_hist_add). */
+    uint64_t hstamp[CHUNK_PAGES][CPU_HIST];
+    uint32_t hoff[CHUNK_PAGES][CPU_HIST];
+    /** @brief Per page, the guest CPU faults ever recorded in hstamp, so the slot the next one takes. */
+    uint32_t hcount[CHUNK_PAGES];
     /** @brief Per page, the stamp of the last write by the layer that faulted on it while exactly watched, 0 for none. */
     uint64_t lopen[CHUNK_PAGES];
     /**
@@ -1133,6 +1141,33 @@ static void shadow_page(chunk *ck, uint64_t c, uint32_t k)
     __atomic_sub_fetch(&g_shadow_busy, 1, __ATOMIC_SEQ_CST);
 }
 
+/** @brief Records a guest CPU fault at offset off of page i (signal safe: atomics only), before the page's cpu stamp is raised. */
+static void cpu_hist_add(chunk *ck, uint32_t i, uint64_t off, uint64_t stamp)
+{
+    uint32_t slot = __atomic_fetch_add(&ck->hcount[i], 1, __ATOMIC_ACQ_REL) % CPU_HIST;
+    __atomic_store_n(&ck->hoff[i][slot], (uint32_t)off, __ATOMIC_RELAXED);
+    __atomic_store_n(&ck->hstamp[i][slot], stamp, __ATOMIC_RELEASE);
+}
+
+/**
+ * @brief Whether the guest CPU wrote bytes [lo, hi) of page p (in the page) after since: a fault that began inside
+ * them. A fault outside them is a neighbour's and does not count. When every remembered fault is after since, older
+ * ones may have been forgotten, and the answer is yes: the bytes cannot be told from a write.
+ */
+static bool cpu_hist_hits(const chunk *ck, uint32_t i, uint64_t lo, uint64_t hi, uint64_t since)
+{
+    uint32_t after = 0;
+    for (uint32_t k = 0; k < CPU_HIST; k++) {
+        if (__atomic_load_n(&ck->hstamp[i][k], __ATOMIC_ACQUIRE) <= since)
+            continue;
+        after++;
+        uint64_t off = __atomic_load_n(&ck->hoff[i][k], __ATOMIC_RELAXED);
+        if (off >= lo && off < hi)
+            return true;
+    }
+    return after == CPU_HIST;
+}
+
 static bool fault_hook(const rl_fault *f)
 {
     rl_vm *vm = &hos.vm;
@@ -1167,6 +1202,7 @@ static bool fault_hook(const rl_fault *f)
     if ((fl & (F_MARK | F_ON)) == (F_MARK | F_ON) && !device && check_on())
         check_note(page, f, t_internal);
     if (!layer) {
+        cpu_hist_add(ck, i, f->guest_addr % hp, stamp);
         __atomic_store_n(&ck->cpu[i], stamp, __ATOMIC_RELEASE);
         __atomic_store_n(&g_cpu_last, stamp, __ATOMIC_RELEASE);
     } else if ((fl & F_EXACT) && (fl & F_ON)) {
@@ -1643,11 +1679,46 @@ void nvn_watch_rearm_layer_opened(void)
     rearm_page(vm, UINT64_MAX / 2, &run, &n);
 }
 
+/**
+ * @brief Whether the guest CPU wrote the bytes of page p that [addr, addr + size) covers after since: any fault on a
+ * page the range covers whole, only a fault inside the range on a page it covers in part.
+ */
+static bool page_cpu_after(uint64_t p, uint64_t addr, uint64_t size, uint64_t since)
+{
+    uint64_t hp = hos.vm.host_page;
+    chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
+    if (!ck)
+        return false;
+    uint32_t i = (uint32_t)(p % CHUNK_PAGES);
+    if (__atomic_load_n(&ck->cpu[i], __ATOMIC_ACQUIRE) <= since)
+        return false;
+    uint64_t lo = addr > p * hp ? addr - p * hp : 0, hi = addr + size < (p + 1) * hp ? addr + size - p * hp : hp;
+    return (lo == 0 && hi == hp) || cpu_hist_hits(ck, i, lo, hi, since);
+}
+
 bool nvn_watch_cpu_after(uint64_t addr, uint64_t size, uint64_t since)
 {
     if (!g_ready || !size || __atomic_load_n(&g_cpu_last, __ATOMIC_ACQUIRE) <= since)
         return false;
-    uint64_t hp = hos.vm.host_page, first = (addr + hp - 1) / hp, end = (addr + size) / hp;
+    uint64_t hp = hos.vm.host_page, first = addr / hp, end = (addr + size + hp - 1) / hp;
+    if (end > g_nchunks * CHUNK_PAGES)
+        end = g_nchunks * CHUNK_PAGES;
+    for (uint64_t p = first; p < end; p++) {
+        if (!__atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE)) {
+            p = (p / CHUNK_PAGES + 1) * CHUNK_PAGES - 1;
+            continue;
+        }
+        if (page_cpu_after(p, addr, size, since))
+            return true;
+    }
+    return false;
+}
+
+bool nvn_watch_cpu_opened_after(uint64_t addr, uint64_t size, uint64_t since)
+{
+    if (!g_ready || !size || __atomic_load_n(&g_cpu_last, __ATOMIC_ACQUIRE) <= since)
+        return false;
+    uint64_t hp = hos.vm.host_page, first = addr / hp, end = (addr + size + hp - 1) / hp;
     if (end > g_nchunks * CHUNK_PAGES)
         end = g_nchunks * CHUNK_PAGES;
     for (uint64_t p = first; p < end; p++) {
@@ -1666,15 +1737,14 @@ void nvn_watch_cpu_pages(uint64_t addr, uint64_t size, uint64_t since, uint64_t 
 {
     *pages = *written = 0;
     uint64_t hp = hos.vm.host_page;
-    if (!g_ready || !hp)
+    if (!g_ready || !hp || !size)
         return;
-    uint64_t first = (addr + hp - 1) / hp, end = (addr + size) / hp;
+    uint64_t first = addr / hp, end = (addr + size + hp - 1) / hp;
     if (end > g_nchunks * CHUNK_PAGES)
         end = g_nchunks * CHUNK_PAGES;
     for (uint64_t p = first; p < end; p++) {
-        chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
         (*pages)++;
-        *written += ck && __atomic_load_n(&ck->cpu[p % CHUNK_PAGES], __ATOMIC_ACQUIRE) > since;
+        *written += page_cpu_after(p, addr, size, since);
     }
 }
 
