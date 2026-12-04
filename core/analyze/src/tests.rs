@@ -198,6 +198,90 @@ fn jump_tables_are_resolved_into_the_function() {
     assert_eq!(unresolved_transfers(f, &Toy.preserved()), []);
 }
 
+fn unchecked_table(mask: Option<u16>) -> Module {
+    let table = BASE + 0x30;
+    let first = match mask {
+        Some(m) => word(0x0f, 1, m),
+        None => word(0x00, 0, 0),
+    };
+    module(
+        &[
+            first,                       // 0x00 andi r1, mask (or nop)
+            word(0x04, 0, table as u16), // 0x04 li r0, table
+            word(0x05, 1, 1),            // 0x08 add r1, r1
+            word(0x05, 1, 1),            // 0x0c add r1, r1
+            word(0x05, 1, 1),            // 0x10 add r1, r1 (r1 *= 8)
+            word(0x05, 0, 1),            // 0x14 add r0, r1
+            word(0x0a, 0, 0),            // 0x18 ld r0, [r0]
+            word(0x06, 0, 0),            // 0x1c br r0
+            word(0x03, 0, 0),            // 0x20 ret
+            word(0x03, 0, 0),            // 0x24 ret
+            word(0x03, 0, 0),            // 0x28 ret
+            word(0x03, 0, 0),            // 0x2c ret
+        ],
+        &[0x20u64, 0x24, 0x28, 0x2c]
+            .iter()
+            .flat_map(|v| (BASE + v).to_le_bytes())
+            .collect::<Vec<u8>>(),
+        &[BASE],
+    )
+}
+
+#[test]
+fn a_jump_table_without_a_check_takes_its_size_from_the_index_mask() {
+    let a = discover(&Toy, &unchecked_table(Some(3)));
+    let f = &a.functions[&BASE];
+    assert_eq!(
+        f.tables[&(BASE + 0x1c)],
+        [BASE + 0x20, BASE + 0x24, BASE + 0x28, BASE + 0x2c]
+    );
+    assert_eq!(unresolved_transfers(f, &Toy.preserved()), []);
+}
+
+#[test]
+fn a_jump_table_without_a_check_or_a_proven_range_is_refused() {
+    let a = discover(&Toy, &unchecked_table(None));
+    let f = &a.functions[&BASE];
+    assert!(f.tables.is_empty());
+    assert_eq!(unresolved_transfers(f, &Toy.preserved()).len(), 1);
+    let a = discover(&Toy, &unchecked_table(Some(0x7fff)));
+    assert!(a.functions[&BASE].tables.is_empty());
+}
+
+#[test]
+fn a_sum_of_shifted_sign_bits_is_bounded() {
+    use relift_ir::{Builder, Exit, Width};
+    let regs = Toy.regs();
+    let mut b = Builder::new(regs, Width::W64, 0x1000);
+    let x = b.get(Reg(1));
+    let k = b.konst(Width::W64, 63);
+    let hi = b.bin(relift_ir::BinOp::LShr, x, k);
+    let y = b.get(Reg(0));
+    let lo = b.bin(relift_ir::BinOp::LShr, y, k);
+    let two = b.konst(Width::W64, 1);
+    let sh = b.bin(relift_ir::BinOp::Shl, hi, two);
+    let idx = b.add(lo, sh);
+    b.set(Reg(1), idx);
+    let blk = b.finish(
+        4,
+        Exit {
+            next: relift_ir::Next::Const(0x1004),
+            flow: relift_ir::Flow::Jump,
+        },
+    );
+    let insts = std::collections::BTreeMap::from([
+        (0x1000, Insn::Lifted(std::sync::Arc::new(blk))),
+        (
+            0x1004,
+            Insn::Lifted(std::sync::Arc::new(
+                Toy.lift(&word(0x03, 0, 0), 0x1004).unwrap(),
+            )),
+        ),
+    ]);
+    let s = ranges::in_states(&insts, &Default::default(), 0x1000, &[]);
+    assert_eq!(s[&0x1004][&Reg(1)], 3);
+}
+
 #[test]
 fn unresolved_transfers_say_where_their_target_came_from() {
     let m = module(

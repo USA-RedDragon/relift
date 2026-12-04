@@ -20,6 +20,7 @@ mod consts;
 pub mod escape;
 mod incremental;
 mod inline;
+mod ranges;
 mod slots;
 pub mod stack;
 mod tables;
@@ -351,6 +352,8 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
         }
         let states = consts::in_states(&insts, &tables, entry, &preserved);
         let known = |a: u64| states.get(&a).cloned().unwrap_or_default();
+        let bounds = ranges::in_states(&insts, &tables, entry, &preserved);
+        let bounded = |a: u64| bounds.get(&a).cloned().unwrap_or_default();
         let sp = lifter.fe.stack_pointer();
         let stack = std::cell::OnceCell::new();
         let frame = |r: Reg, at: u64| {
@@ -366,6 +369,7 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
         };
         let facts = tables::Known {
             regs: &known,
+            bounds: &bounded,
             frame: &frame,
         };
         let module = lifter.module;
