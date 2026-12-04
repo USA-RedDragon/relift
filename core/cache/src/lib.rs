@@ -49,7 +49,12 @@ fn temp_beside(path: &Path) -> io::Result<PathBuf> {
         .file_name()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no file name"))?
         .to_os_string();
-    name.push(".relift-tmp");
+    // One name per process and call: two builds that write the same file at
+    // once (a shared cache entry) each rename their own temporary file in,
+    // where one shared name let one remove the other's before its rename.
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    name.push(format!(".relift-tmp-{}-{n}", std::process::id()));
     Ok(path.with_file_name(name))
 }
 
