@@ -39,7 +39,7 @@ static void declare(void)
     rl_settings_declare(g_defs, 3);
 }
 static const uint16_t g_excl[] = {1, 2};
-static const rl_mods g_mods = {3, g_list, 1, 1, g_excl};
+static const rl_mods g_mods = {3, g_list, 1, g_excl};
 
 static uint8_t g_mem[4];
 
@@ -96,7 +96,7 @@ static const rl_setting_def g_live_defs[] = {
     {.key = "mod.b", .type = RL_SETTING_BOOL, .apply = RL_APPLY_FRAME},
     {.key = "mod.c", .type = RL_SETTING_BOOL, .apply = RL_APPLY_FRAME},
 };
-static const rl_mods g_live_mods = {3, g_live_list, 1, 1, g_excl};
+static const rl_mods g_live_mods = {3, g_live_list, 1, g_excl};
 
 static void read_mem(void *user, uint64_t addr, uint8_t *bytes, uint32_t size)
 {
