@@ -6,3 +6,4 @@
 
 pub mod cpu;
 pub mod image;
+pub mod images;
