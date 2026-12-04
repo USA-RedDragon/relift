@@ -2069,6 +2069,7 @@ dependencies = [
 name = "relift-windows-thunkgen"
 version = "0.1.0"
 dependencies = [
+ "relift-cache",
  "sha2 0.11.3",
 ]
 

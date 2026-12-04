@@ -40,8 +40,11 @@ fn run() -> Result<(), String> {
     );
     let w = relift_windows_thunkgen::Win32::new(bytes).map_err(|e| e.0)?;
     let funcs = w.functions();
-    std::fs::write(&out, relift_windows_thunkgen::table(&funcs, &source))
-        .map_err(|e| format!("{out}: {e}"))?;
+    relift_cache::write_if_changed(
+        std::path::Path::new(&out),
+        relift_windows_thunkgen::table(&funcs, &source).as_bytes(),
+    )
+    .map_err(|e| format!("{out}: {e}"))?;
     eprintln!("{} functions with callbacks", funcs.len());
     Ok(())
 }
