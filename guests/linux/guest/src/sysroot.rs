@@ -525,6 +525,24 @@ fn plugin_wanted(nodes: &[Node], at: usize, dir: &str) -> bool {
     })
 }
 
+/// The Mesa driver files: with `libGL.so.1` wrapped the host's own driver
+/// draws, so these never run in the guest. Without the rule `libgbm` and
+/// `libGLX` pull the software driver (`libgallium`, `libLLVM`, `libz3`:
+/// 200 of 271 MiB of a Neverball import) into the build for nothing.
+const HOST_DRIVER_PREFIXES: [&str; 6] = [
+    "libgallium",
+    "libGLX_mesa",
+    "libEGL_mesa",
+    "libvulkan_",
+    "libdril_dri",
+    "dri_gbm",
+];
+
+/// Whether `name` is a Mesa driver file a host GL replaces.
+fn host_driver(name: &str) -> bool {
+    HOST_DRIVER_PREFIXES.iter().any(|p| name.starts_with(p)) || name.ends_with("_dri.so")
+}
+
 struct Walk {
     out: Closure,
     plugin_dirs: BTreeSet<String>,
@@ -597,6 +615,11 @@ impl Walk {
             bytes,
             object,
         } = found;
+        if self.wrapped.iter().any(|w| w == "libGL.so.1")
+            && (host_driver(need) || host_driver(&file_name(&real)))
+        {
+            return;
+        }
         self.names.insert(need.to_string());
         if !self.seen_real.insert(real.clone()) {
             add_path(&mut self.out, &mut self.libs, &real, &searched);
@@ -1038,6 +1061,30 @@ mod tests {
         assert_eq!(names(&c.libraries), ["libc.so.6"]);
         assert_eq!(c.wrapped, ["libz.so.1"]);
         assert!(!names(&c.libraries).iter().any(|n| n.starts_with("libz")));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn mesa_drivers_stay_out_of_the_closure_when_libgl_is_wrapped() {
+        let mut spell = elf(&[], None, None);
+        spell.extend_from_slice(b"\0libgallium-25.so\0libGLX_mesa.so.0\0");
+        let exe = elf(&["libc.so.6"], None, Some("/lib/ld.so.1"));
+        let dir = root(
+            "mesa",
+            &[
+                ("/lib/ld.so.1", elf(&[], None, None)),
+                ("/lib/libc.so.6", spell),
+                ("/lib/libgallium-25.so", elf(&[], None, None)),
+                ("/lib/libGLX_mesa.so.0", elf(&[], None, None)),
+            ],
+        );
+        let sys = Sysroot::new(&dir).expect("sysroot");
+        let object = elf::parse(&exe).expect("parses");
+        let plain = closure(&object, &exe, "/app", &sys).expect("closure");
+        assert!(names(&plain.libraries).contains(&"libgallium-25.so"));
+        let w = ["libGL.so.1".to_string()];
+        let c = closure_with(&object, &exe, "/app", &sys, &[], &w).expect("closure");
+        assert_eq!(names(&c.libraries), ["libc.so.6"]);
         let _ = std::fs::remove_dir_all(dir);
     }
 
