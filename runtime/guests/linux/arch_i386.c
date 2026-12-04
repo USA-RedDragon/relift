@@ -739,6 +739,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case I386_fsync: id = NR_fsync; break;
     case I386_fdatasync: id = NR_fdatasync; break;
     case I386_getdents64: id = NR_getdents64; break;
+    case I386_fcntl:
     case I386_fcntl64: {
         id = NR_fcntl;
         if (a[1] == L_F_SETFL)
