@@ -36,10 +36,20 @@ enum { RL_X64_XF_X87 = 1, RL_X64_XF_SSE = 2, RL_X64_XF_AVX = 4 };
 /** @brief The handler of lifted code's traps (rl_x64_trap), installed by the guest layer. */
 typedef int rl_x64_trap_hook(rl_ctx *c, uint8_t *mem, uint32_t code);
 
+/**
+ * @brief The guest layer's look at a dispatch miss before the core's: a
+ * function with the lifted signature that takes the transfer to target (in
+ * c->pc), or NULL for the core's missed-code path. The Windows guest sends
+ * calls into the system's DLLs through it.
+ */
+typedef rl_fn rl_x64_miss_hook(rl_ctx *c, uint64_t target);
+
 /** @brief The x86-64 CPU descriptor. */
 RL_RUNTIME_API const rl_cpu_desc *rl_x64_cpu(void);
 /** @brief Installs the guest layer's trap handler. */
 RL_RUNTIME_API void rl_x64_set_trap_hook(rl_x64_trap_hook *hook);
+/** @brief Installs the guest layer's miss hook (rl_x64_miss_hook). */
+RL_RUNTIME_API void rl_x64_set_miss_hook(rl_x64_miss_hook *hook);
 /** @brief Sets whether the build was emitted in trampoline mode. */
 RL_RUNTIME_API void rl_x64_set_trampoline(int on);
 /** @brief Whether the build returns through dispatch. */

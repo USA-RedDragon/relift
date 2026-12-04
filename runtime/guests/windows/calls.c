@@ -1,0 +1,308 @@
+/**
+ * @file calls.c
+ * @brief Calls from lifted code into system code (.work/design/windows-guest.md
+ * 3.1, 3.3, 3.4): a dispatch miss on an address outside the program's own
+ * modules is a call into the system, made by rl_win_fwd with the guest's
+ * registers. Before the call, every guest function the system function
+ * takes as a callback (rl_win_func's positions, from the signatures) is
+ * replaced by its reverse stub; the roles (unwinds, context captures,
+ * GetProcAddress) are handled around it.
+ *
+ * The vectored handler is the safety net: guest code is never executable,
+ * so a call the positions missed faults here; it is served lifted and
+ * counted (rl_win_stat_net), and names the guest function and its caller.
+ */
+#include "win.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <windows.h>
+
+uint64_t rl_win_stat_calls, rl_win_stat_callbacks, rl_win_stat_net, rl_win_stat_slab;
+
+/** @brief Slots of the host address map: a power of two. */
+#define MAP_SLOTS 8192u
+
+typedef struct map_slot {
+    uint64_t addr;
+    uint32_t func;
+} map_slot;
+
+static map_slot g_map[MAP_SLOTS];
+static SRWLOCK g_map_lock = SRWLOCK_INIT;
+static SRWLOCK g_slab_lock = SRWLOCK_INIT;
+static uint32_t g_slab_used;
+uint64_t rl_win_slab_targets[RL_WIN_SLAB];
+
+static uint32_t hash(uint64_t a) { return (uint32_t)((a * 0x9E3779B97F4A7C15ull) >> 51) & (MAP_SLOTS - 1); }
+
+static void map_put(uint64_t addr, uint32_t func)
+{
+    if (!addr)
+        return;
+    AcquireSRWLockExclusive(&g_map_lock);
+    for (uint32_t i = hash(addr), n = 0; n < MAP_SLOTS; i = (i + 1) & (MAP_SLOTS - 1), n++) {
+        if (g_map[i].addr == addr || g_map[i].addr == 0) {
+            g_map[i].func = func;
+            __atomic_store_n(&g_map[i].addr, addr, __ATOMIC_RELEASE);
+            break;
+        }
+    }
+    ReleaseSRWLockExclusive(&g_map_lock);
+}
+
+static uint32_t map_get(uint64_t addr)
+{
+    for (uint32_t i = hash(addr), n = 0; n < MAP_SLOTS; i = (i + 1) & (MAP_SLOTS - 1), n++) {
+        uint64_t a = __atomic_load_n(&g_map[i].addr, __ATOMIC_ACQUIRE);
+        if (a == addr)
+            return g_map[i].func;
+        if (a == 0)
+            break;
+    }
+    return UINT32_MAX;
+}
+
+static uint32_t func_by_name(const char *name)
+{
+    uint32_t lo = 0, hi = rl_win_func_count;
+    while (lo < hi) {
+        uint32_t mid = (lo + hi) / 2;
+        int k = strcmp(rl_win_funcs[mid].name, name);
+        if (k == 0)
+            return mid;
+        if (k < 0)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return UINT32_MAX;
+}
+
+/** @brief The reverse stub of guest function g: its own, or a spare one bound to it now. */
+static uint64_t stub_of(uint64_t g)
+{
+    const rl_win_desc *p = rl_win_find_module(g);
+    if (p) {
+        uint32_t lo = 0, hi = p->stub_count;
+        while (lo < hi) {
+            uint32_t mid = (lo + hi) / 2;
+            if (p->stubs[mid].guest < g)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        if (lo < p->stub_count && p->stubs[lo].guest == g)
+            return (uint64_t)(uintptr_t)p->stubs[lo].stub;
+    }
+    uint64_t s = 0;
+    AcquireSRWLockExclusive(&g_slab_lock);
+    for (uint32_t i = 0; i < g_slab_used; i++)
+        if (rl_win_slab_targets[i] == g)
+            s = (uint64_t)(uintptr_t)(rl_win_slab_stubs + (size_t)i * RL_WIN_SLAB_BYTES);
+    if (!s && g_slab_used < RL_WIN_SLAB) {
+        __atomic_store_n(&rl_win_slab_targets[g_slab_used], g, __ATOMIC_RELEASE);
+        s = (uint64_t)(uintptr_t)(rl_win_slab_stubs + (size_t)g_slab_used * RL_WIN_SLAB_BYTES);
+        g_slab_used++;
+        __atomic_add_fetch(&rl_win_stat_slab, 1, __ATOMIC_RELAXED);
+        rl_log(RL_LOG_INFO, "windows", "guest function 0x%llx has no stub of its own; spare stub %u bound",
+               (unsigned long long)g, g_slab_used - 1);
+    }
+    ReleaseSRWLockExclusive(&g_slab_lock);
+    return s ? s : g;
+}
+
+/** @brief The reverse stub for v when v is a guest code address, else v. */
+static uint64_t as_callback(uint64_t v) { return v && rl_win_find_module(v) ? stub_of(v) : v; }
+
+static const int k_arg_reg[4] = { 1, 2, 8, 9 };
+
+static uint64_t *arg_at(rl_ctx *c, unsigned i)
+{
+    if (i < 4)
+        return &c->r[k_arg_reg[i]];
+    return (uint64_t *)(uintptr_t)(c->r[4] + 8 + 8 * (uint64_t)i);
+}
+
+/** @brief A structure field patched for the length of one call. */
+typedef struct patch {
+    uint64_t *at;
+    uint64_t old;
+} patch;
+
+/** @brief The most structure fields one call patches. */
+#define MAX_PATCHES 8
+
+static uint64_t call_host(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    win_thread *w = rl_win_self();
+    uint64_t target = c->pc;
+    uint32_t fi = map_get(target);
+    const rl_win_func *f = fi < rl_win_func_count ? &rl_win_funcs[fi] : NULL;
+    patch patches[MAX_PATCHES];
+    unsigned np = 0;
+    uint64_t *arrays[2] = { NULL, NULL };
+    unsigned na = 0;
+    __atomic_add_fetch(&rl_win_stat_calls, 1, __ATOMIC_RELAXED);
+    if (f) {
+        for (unsigned k = 0; k < f->cb_count; k++) {
+            const rl_win_cb *cb = &rl_win_cbs[f->cb_first + k];
+            uint64_t *a = arg_at(c, cb->arg);
+            switch (cb->kind) {
+            case RL_WIN_CB_ARG:
+                *a = as_callback(*a);
+                break;
+            case RL_WIN_CB_ARG_IF:
+                if ((int64_t)*arg_at(c, cb->arg2) == cb->value)
+                    *a = as_callback(*a);
+                break;
+            case RL_WIN_CB_FIELD:
+                if (*a && np < MAX_PATCHES) {
+                    uint64_t *fld = (uint64_t *)(uintptr_t)(*a + cb->offset);
+                    uint64_t v = as_callback(*fld);
+                    if (v != *fld) {
+                        patches[np].at = fld;
+                        patches[np].old = *fld;
+                        np++;
+                        *fld = v;
+                    }
+                }
+                break;
+            case RL_WIN_CB_ARRAY: {
+                uint64_t *b = arg_at(c, cb->arg2);
+                uint64_t first = *a, end = *b;
+                if (na < 2 && first && end > first && (end - first) % 8 == 0) {
+                    uint64_t n = (end - first) / 8;
+                    uint64_t *copy = malloc(n * 8 + 8);
+                    if (copy) {
+                        for (uint64_t i = 0; i < n; i++)
+                            copy[i] = as_callback(((const uint64_t *)(uintptr_t)first)[i]);
+                        arrays[na++] = copy;
+                        *a = (uint64_t)(uintptr_t)copy;
+                        *b = (uint64_t)(uintptr_t)(copy + n);
+                    }
+                }
+                break;
+            }
+            default:
+                break;
+            }
+        }
+        if (f->role == RL_WIN_ROLE_UNWIND && c->r[2]) {
+            w->land_pc = c->r[2];
+            c->r[2] = (uint64_t)(uintptr_t)rl_win_land;
+        } else if (f->role == RL_WIN_ROLE_CAPTURE) {
+            CONTEXT *x = (CONTEXT *)(uintptr_t)c->r[1];
+            uint64_t ra = *(const uint64_t *)(uintptr_t)c->r[4];
+            rl_win_fwd(c, target, w);
+            DWORD64 *gp = &x->Rax;
+            for (int i = 0; i < 16; i++)
+                gp[i] = c->r[i];
+            x->Rsp = c->r[4] + 8;
+            x->Rip = ra;
+            for (int i = 0; i < 16; i++)
+                memcpy(&x->Xmm0 + i, &c->xmm[i], 16);
+            x->MxCsr = c->mxcsr;
+            c->r[4] += 8;
+            return ra;
+        }
+    }
+    rl_win_fwd(c, target, w);
+    while (np)
+        *patches[np - 1].at = patches[np - 1].old, np--;
+    while (na)
+        free(arrays[--na]);
+    uint64_t ra = *(const uint64_t *)(uintptr_t)c->r[4];
+    c->r[4] += 8;
+    return ra;
+}
+
+static uint64_t getproc_host(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t name = c->r[2];
+    uint64_t ra = call_host(c, mem);
+    if (c->r[0] && (name >> 16) != 0)
+        map_put(c->r[0], func_by_name((const char *)(uintptr_t)name));
+    return ra;
+}
+
+rl_fn rl_win_miss(rl_ctx *c, uint64_t target)
+{
+    if (rl_win_module_of(target))
+        return NULL;
+    if (rl_win_find_module(target))
+        return rl_find(c, target);
+    uint32_t fi = map_get(target);
+    if (fi < rl_win_func_count && rl_win_funcs[fi].role == RL_WIN_ROLE_GETPROC)
+        return getproc_host;
+    MEMORY_BASIC_INFORMATION mbi;
+    if (fi == UINT32_MAX &&
+        (!VirtualQuery((const void *)(uintptr_t)target, &mbi, sizeof mbi) || mbi.State != MEM_COMMIT ||
+         !(mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY))))
+        return NULL;
+    return call_host;
+}
+
+static int guest_code(uint64_t a) { return rl_win_find_module(a) != NULL; }
+
+static LONG CALLBACK safety_net(EXCEPTION_POINTERS *ep)
+{
+    EXCEPTION_RECORD *r = ep->ExceptionRecord;
+    CONTEXT *x = ep->ContextRecord;
+    if (r->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || r->NumberParameters < 2 ||
+        r->ExceptionInformation[0] != 8 || !guest_code(x->Rip))
+        return EXCEPTION_CONTINUE_SEARCH;
+    win_thread *w = rl_win_self();
+    if (!w)
+        w = rl_win_attach((rl_win_desc *)(uintptr_t)rl_win_find_module(x->Rip));
+    rl_ctx *c = w->c;
+    uint64_t caller = *(const uint64_t *)(uintptr_t)x->Rsp;
+    __atomic_add_fetch(&rl_win_stat_net, 1, __ATOMIC_RELAXED);
+    rl_log(RL_LOG_WARN, "windows", "the system called guest function 0x%llx (from 0x%llx) through the safety net",
+           (unsigned long long)x->Rip, (unsigned long long)caller);
+    const DWORD64 *gp = &x->Rax;
+    for (int i = 0; i < 16; i++)
+        c->r[i] = gp[i];
+    for (int i = 0; i < 16; i++)
+        memcpy(&c->xmm[i], &x->Xmm0 + i, 16);
+    c->mxcsr = x->MxCsr;
+    rl_win_run(w, x->Rip);
+    DWORD64 *out = &x->Rax;
+    for (int i = 0; i < 16; i++)
+        out[i] = c->r[i];
+    for (int i = 0; i < 16; i++)
+        memcpy(&x->Xmm0 + i, &c->xmm[i], 16);
+    x->MxCsr = c->mxcsr;
+    x->Rip = caller;
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+
+void rl_win_calls_add(const rl_win_desc *d)
+{
+    for (uint32_t i = 0; i < d->import_count; i++) {
+        if (!d->imports[i].name)
+            continue;
+        uint32_t fi = func_by_name(d->imports[i].name);
+        if (fi != UINT32_MAX)
+            map_put(*(const uint64_t *)(uintptr_t)d->imports[i].iat, fi);
+    }
+}
+
+int rl_win_calls_init(void)
+{
+    static const char *const known[] = { "RtlUnwindEx", "RtlUnwind", "RtlCaptureContext", "GetProcAddress" };
+    static const char *const from[] = { "ntdll.dll", "kernel32.dll", "kernelbase.dll" };
+    for (unsigned i = 0; i < sizeof known / sizeof known[0]; i++) {
+        uint32_t fi = func_by_name(known[i]);
+        for (unsigned k = 0; k < sizeof from / sizeof from[0]; k++) {
+            HMODULE m = GetModuleHandleA(from[k]);
+            uint64_t a = m ? (uint64_t)(uintptr_t)GetProcAddress(m, known[i]) : 0;
+            if (a && fi != UINT32_MAX)
+                map_put(a, fi);
+        }
+    }
+    return AddVectoredExceptionHandler(1, safety_net) ? 0 : -1;
+}

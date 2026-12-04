@@ -1,0 +1,11 @@
+filter sees e0001234
+caught e0001234
+filter sees e0001234
+filter sees e0001234
+finally ran
+outer caught, finally runs 1
+filter sees e0001235
+caught across qsort
+parameters passed
+done
+exit 0

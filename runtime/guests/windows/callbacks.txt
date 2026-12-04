@@ -1,0 +1,41 @@
+# The system functions that take guest functions the system later calls,
+# and the functions the runtime handles around the call (relift-windows
+# table.rs reads this; format there). Arguments count from 0.
+#
+# C runtime (UCRT and msvcrt; not in the Win32 metadata).
+_initterm array:0:1
+_initterm_e array:0:1
+atexit arg:0
+_onexit arg:0
+_crt_atexit arg:0
+_crt_at_quick_exit arg:0
+at_quick_exit arg:0
+_register_onexit_function arg:1
+_set_invalid_parameter_handler arg:0
+_set_thread_local_invalid_parameter_handler arg:0
+_set_purecall_handler arg:0
+_set_new_handler arg:0
+__setusermatherr arg:0
+_configthreadlocale
+signal arg:1
+qsort arg:3
+qsort_s arg:3
+bsearch arg:4
+bsearch_s arg:4
+_lfind arg:4
+_lsearch arg:4
+_beginthread arg:0
+_beginthreadex arg:2
+# Win32: what the metadata's types cannot say (the generated part,
+# gen/win32-callbacks.txt, has every delegate-typed parameter and field).
+SetWindowLongPtrA argif:2:1:-4
+SetWindowLongPtrW argif:2:1:-4
+SetWindowLongA argif:2:1:-4
+SetWindowLongW argif:2:1:-4
+SetClassLongPtrA argif:2:1:-24
+SetClassLongPtrW argif:2:1:-24
+# Roles.
+RtlUnwindEx role:unwind
+RtlUnwind role:unwind
+RtlCaptureContext role:capture
+GetProcAddress role:getproc

@@ -1154,6 +1154,7 @@ dependencies = [
  "relift-switch-formats",
  "relift-switch-shaders",
  "relift-testguest",
+ "relift-windows",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -2048,6 +2049,26 @@ version = "0.1.0"
 dependencies = [
  "relift-guest",
  "relift-ir",
+]
+
+[[package]]
+name = "relift-windows"
+version = "0.1.0"
+dependencies = [
+ "relift-analyze",
+ "relift-cpu-x86",
+ "relift-emit",
+ "relift-guest",
+ "relift-ir",
+ "relift-objfile",
+ "relift-proc",
+]
+
+[[package]]
+name = "relift-windows-thunkgen"
+version = "0.1.0"
+dependencies = [
+ "sha2 0.11.3",
 ]
 
 [[package]]
