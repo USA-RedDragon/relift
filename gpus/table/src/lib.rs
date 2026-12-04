@@ -411,6 +411,35 @@ pub fn host_of(device: &[u8]) -> Result<HostProfile, BoxError> {
     Ok(HostProfile::from_device("device", &caps))
 }
 
+/// What decides the translation of a device `device` describes (the
+/// runtime's `device.json`): the translator's profile of it, with what the
+/// profile reads but this device never lets matter left out. Two device
+/// descriptions with the same key give byte-identical tables, whatever else
+/// they differ in (sample locations, framebuffer sample counts, member order,
+/// white space), so a table made for one fits the other.
+///
+/// # Errors
+///
+/// `device` is not capabilities JSON.
+pub fn device_key(device: &[u8]) -> Result<String, BoxError> {
+    let mut host = host_of(device)?;
+    host.name.clear();
+    if host.fused_fma {
+        host.glsl_fma = false;
+    }
+    Ok(format!("{host:?}"))
+}
+
+/// The SHA-256 of [`device_key`], the form the runtime compares.
+///
+/// # Errors
+///
+/// As [`device_key`].
+pub fn device_key_hash(device: &[u8]) -> Result<[u8; 32], BoxError> {
+    use sha2::{Digest as _, Sha256};
+    Ok(Sha256::digest(device_key(device)?.as_bytes()).into())
+}
+
 /// What a table holds.
 #[derive(Debug, Default)]
 pub struct Built {
@@ -1221,6 +1250,52 @@ pub(crate) mod tests {
 
     const CAPS: &str =
         r#"{"capabilities": {"device": {"extensions": {}, "features": {}, "properties": {}}}}"#;
+
+    fn caps(properties: &str, features: &str, extensions: &str) -> Vec<u8> {
+        format!(
+            r#"{{"capabilities": {{"device": {{"extensions": {{{extensions}}}, "features": {{{features}}}, "properties": {{{properties}}}}}}}}}"#
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn the_device_key_ignores_what_the_translator_does_not_read() {
+        let base = device_key(&caps(r#""maxComputeSharedMemorySize": 49152"#, "", "")).unwrap();
+        let other = device_key(&caps(
+            r#""maxComputeSharedMemorySize": 49152, "standardSampleLocations": true, "framebufferColorSampleCounts": 31"#,
+            "",
+            "",
+        ))
+        .unwrap();
+        assert_eq!(base, other);
+        let spaced =
+            device_key(&caps(r#"  "maxComputeSharedMemorySize":   49152 "#, "", "")).unwrap();
+        assert_eq!(base, spaced);
+        let changed = device_key(&caps(r#""maxComputeSharedMemorySize": 32768"#, "", "")).unwrap();
+        assert_ne!(base, changed);
+        let feature = device_key(&caps(
+            r#""maxComputeSharedMemorySize": 49152"#,
+            r#""shaderInt64": true"#,
+            "",
+        ))
+        .unwrap();
+        assert_ne!(base, feature);
+    }
+
+    #[test]
+    fn glsl_fma_matters_only_without_a_fused_fma_extension() {
+        let fma = |glsl: u8, ext: &str, feat: &str| {
+            device_key(&caps(&format!(r#""glslFmaFused32": {glsl}"#), feat, ext)).unwrap()
+        };
+        let fused = (r#""VK_KHR_shader_fma": 1"#, r#""shaderFmaFloat32": true"#);
+        assert_eq!(fma(0, fused.0, fused.1), fma(1, fused.0, fused.1));
+        assert_ne!(fma(0, "", ""), fma(1, "", ""));
+    }
+
+    #[test]
+    fn the_device_key_of_something_else_is_an_error() {
+        assert!(device_key(b"{}").is_err());
+    }
 
     fn exit() -> u128 {
         0x14d | (4 << 9) | (7 << 12) | (7 << 87) | (7 << 110) | (7 << 113)

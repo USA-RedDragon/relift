@@ -19,7 +19,7 @@ use std::path::Path;
 use relift_gpu_table::{BoxError, One, Programs, Translator};
 
 /// The version of this ABI; `rlx.h`'s `RLX_ABI` must equal it.
-pub const ABI: u32 = 1;
+pub const ABI: u32 = 2;
 
 /// The translator stamp as a C string (16 hex digits and a NUL).
 static STAMP: [u8; 17] = {
@@ -180,6 +180,29 @@ pub unsafe extern "C" fn rlx_new(
     // SAFETY: the caller gives `why_len` bytes at `why`.
     unsafe { guard(why, why_len, run) };
     out
+}
+
+/// The key of a device description: 32 bytes that are equal for two
+/// descriptions exactly when they give the same tables. Returns 0 and writes
+/// `out`, or -1 when `device` is not a device description.
+///
+/// # Safety
+///
+/// `device` points to `device_len` bytes and `out` to 32 writable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlx_device_key(device: *const u8, device_len: usize, out: *mut u8) -> c_int {
+    let run = catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: the caller gives `device_len` bytes at `device`.
+        relift_gpu_table::device_key_hash(unsafe { bytes(device, device_len) })
+    }));
+    match run {
+        Ok(Ok(h)) if !out.is_null() => {
+            // SAFETY: the caller gives 32 writable bytes at `out`.
+            unsafe { std::ptr::copy_nonoverlapping(h.as_ptr(), out, 32) };
+            0
+        }
+        _ => -1,
+    }
 }
 
 /// Frees a translator; NULL is allowed.
