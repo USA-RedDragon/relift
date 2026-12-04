@@ -626,7 +626,7 @@ const CHARTERS: &[Charter] = &[
     Charter {
         member: "relift-windows-thunkgen",
         why: "generates the Windows guest's callback table from the Win32 metadata (a pinned winmd file it reads itself)",
-        normal: &["sha2"],
+        normal: &["relift-cache", "sha2"],
         dev: NONE,
         build: NONE,
     },
