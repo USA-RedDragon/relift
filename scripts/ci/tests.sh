@@ -20,5 +20,5 @@ case ${1:-} in
   e2e-slow) scripts/ci/tests-relift-e2e.sh slow ;;
   e2e-rest) scripts/ci/tests-relift-e2e.sh rest ;;
   e2e-linux) scripts/ci/tests-relift-e2e.sh linux && scripts/ci/tests-relift-e2e.sh mods ;;
-  *) echo "usage: tests.sh workspace cpus|workspace switch|workspace rest|relift|e2e-slow|e2e-rest|e2e-linux" >&2; exit 2 ;;
+  *) echo "usage: tests.sh workspace cpus|workspace switch|workspace rest|workspace x86|relift|e2e-slow|e2e-rest|e2e-linux" >&2; exit 2 ;;
 esac

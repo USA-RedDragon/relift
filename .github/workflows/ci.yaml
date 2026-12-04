@@ -49,6 +49,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-workspace-crates: true
           key: lint
           workspaces: |
             .
@@ -82,6 +83,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-workspace-crates: true
           key: tests-workspace
           workspaces: |
             .
@@ -123,6 +125,64 @@ jobs:
       - name: tests of every crate but relift and the GB devices, SPIR-V validation
         run: scripts/ci/tests-workspace.sh
 
+  tests-x86:
+    name: the x86 lifter's tests and its emitted C against the native CPU
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-workspace-crates: true
+          key: tests-x86
+          workspaces: |
+            .
+
+      - name: Restore the settings screen's font source
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/relift/sdk/fonts
+          key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
+
+      - name: Restore the cached packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.job }}
+          restore-keys: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install i386 zlib, Mesa and SDL2 and the wrapped libraries' headers for the thunk generator
+        run: |
+          sudo dpkg --add-architecture i386
+          scripts/ci/apt-install.sh lib32z1 libsdl2-dev libasound2-dev libx11-dev mesa-common-dev \
+            libegl-dev libegl1 libgl1 libegl-mesa0 libgl1-mesa-dri libegl1:i386 libgl1:i386 libegl-mesa0:i386 libgl1-mesa-dri:i386 \
+            libsdl2-2.0-0 libsdl2-2.0-0:i386
+          echo "RELIFT_REQUIRE_NATIVE=1" >> "$GITHUB_ENV"
+
+      - name: Install the pinned zig for the thunk generator's clang
+        run: scripts/ci/install-zig.sh
+
+      - name: Fetch the pinned zlib and SDL2 headers and gl.xml for the thunk generator
+        run: |
+          . scripts/ci/lib.sh
+          scripts/ci/thunkgen-headers.sh guests/linux/thunkgen/libs/z.toml "$CI_WORK/thunkgen-zlib"
+          scripts/ci/thunkgen-headers.sh guests/linux/thunkgen/libs/gl.toml "$CI_WORK/thunkgen-gl"
+          echo "RELIFT_THUNKGEN_ZLIB=$CI_WORK/thunkgen-zlib" >> "$GITHUB_ENV"
+          scripts/ci/thunkgen-headers.sh guests/linux/thunkgen/libs/sdl2.toml "$CI_WORK/thunkgen-sdl2"
+          echo "RELIFT_THUNKGEN_GL=$CI_WORK/thunkgen-gl" >> "$GITHUB_ENV"
+          echo "RELIFT_THUNKGEN_SDL2=$CI_WORK/thunkgen-sdl2" >> "$GITHUB_ENV"
+
+      - name: the x86 lifter's tests and its emitted C against the native CPU
+        run: scripts/ci/tests-x86.sh
+
   tests-gb-devices:
     name: Game Boy devices tests, release profile
     runs-on: ubuntu-latest
@@ -139,6 +199,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-workspace-crates: true
           key: tests-gb-devices
           workspaces: |
             guests/gb/devices
@@ -169,6 +230,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-workspace-crates: true
           key: tests-gpu-xlate
           workspaces: |
             gpus/xlate
@@ -235,6 +297,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-workspace-crates: true
           key: tests-relift
           workspaces: |
             .
@@ -268,6 +331,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-workspace-crates: true
           key: tests-relift-e2e-${{ matrix.part }}
           workspaces: |
             .
@@ -346,6 +410,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-workspace-crates: true
           key: nds-timing-sdk-${{ matrix.part }}
           workspaces: |
             .
@@ -379,6 +444,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-workspace-crates: true
           key: docs
 
       - name: Restore the settings screen's font source
@@ -440,6 +506,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-workspace-crates: true
           key: a64-kat
           workspaces: |
             .
@@ -475,6 +542,8 @@ jobs:
           rustc --version
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-workspace-crates: true
 
       - name: Restore the settings screen's font source
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -511,6 +580,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-workspace-crates: true
           workspaces: |
             .
             guests/gb/devices
@@ -559,6 +629,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-workspace-crates: true
           workspaces: |
             check/oracle/rustyboi
 
@@ -581,6 +652,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-workspace-crates: true
           workspaces: check
 
       - name: Restore the settings screen's font source
@@ -608,6 +680,8 @@ jobs:
           clang --version
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-workspace-crates: true
 
       - name: Restore the settings screen's font source
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -634,6 +708,8 @@ jobs:
           clang --version
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-workspace-crates: true
 
       - name: Restore the settings screen's font source
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -665,6 +741,8 @@ jobs:
           rustc --version
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-workspace-crates: true
 
       - name: Restore the settings screen's font source
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -684,7 +762,7 @@ jobs:
       matrix:
         # The parts and their crates are listed in tests-workspace-part.sh,
         # which puts every crate in exactly one of them.
-        part: [cpus, switch, rest]
+        part: [cpus, switch, rest, x86]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -697,6 +775,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-workspace-crates: true
           key: macos-debug-workspace-${{ matrix.part }}
           workspaces: |
             .
@@ -726,6 +805,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-workspace-crates: true
           key: macos-debug
           workspaces: |
             .
@@ -755,6 +835,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-workspace-crates: true
           key: macos-debug
           workspaces: |
             .
@@ -784,6 +865,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-workspace-crates: true
           key: macos-debug
           workspaces: |
             .
@@ -813,6 +895,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-workspace-crates: true
           key: macos-debug
           workspaces: |
             .

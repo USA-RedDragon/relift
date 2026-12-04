@@ -8,7 +8,8 @@
 
 args=(--lib --bins)
 while read -r name; do
-  case $name in e2e*) ;; *) args+=(--test "$name") ;; esac
+  # e2e*: tests-relift-e2e.sh; emit_x86*, emit_x64: tests-x86.sh.
+  case $name in e2e* | emit_x86* | emit_x64) ;; *) args+=(--test "$name") ;; esac
 done < <(cargo metadata --no-deps --format-version 1 --locked |
   jq -r '.packages[] | select(.name == "relift") | .targets[] | select(.kind | index("test")) | .name')
 cargo test -p relift --locked --no-run "${args[@]}"
