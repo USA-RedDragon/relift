@@ -8,7 +8,7 @@
 . "$(dirname "$0")/lib.sh"
 
 part=${1:?usage: tests-i386-corpus.sh PART [PARTS]}
-parts=${2:-16}
+parts=${2:-24}
 [ "$part" -ge 1 ] && [ "$part" -le "$parts" ] || { echo "tests-i386-corpus.sh: part $part is not in 1..$parts" >&2; exit 2; }
 
 target=${CARGO_TARGET_DIR:-target}
