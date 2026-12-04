@@ -1030,6 +1030,8 @@ int rl_gb_trap(rl_ctx *c, uint8_t *mem, uint32_t code)
 /** @brief Bytes of an instruction and the code after it that rt_written compares with the cartridge. */
 #define RT_BYTES 8u
 #define RT_CACHE 4096u
+/** @brief Distinct byte values a run needs to count as a copy of the cartridge's: a ret before padding is in every ROM. */
+#define RT_DISTINCT 3
 
 typedef struct rt_slot {
     uint64_t key;
@@ -1065,19 +1067,24 @@ static bool rom_holds(const uint8_t *b, size_t n)
  * @brief Whether the instruction at the RAM address pc was written at run
  * time: the RT_BYTES bytes from it are not those the machine started with
  * (a wild jump into untouched memory), not a run of the cartridge's bytes
- * (a copy of a routine from the ROM is, and missed code) and not one
- * repeated byte (cleared or filled memory). The answer for each distinct
- * run is kept.
+ * with at least RT_DISTINCT distinct values (a copy of a routine from the
+ * ROM is, and missed code). Memory the program cleared or filled, which it
+ * may run as a sled, counts as written. The answer for each distinct run is
+ * kept.
  */
 static bool rt_written(uint16_t pc)
 {
     uint8_t b[RT_BYTES];
     uint64_t k = 0xCBF29CE484222325ull;
-    bool same = true, changed = false;
+    bool changed = false;
+    uint8_t seen[32] = {0}, distinct = 0;
     for (uint32_t i = 0; i < RT_BYTES; i++) {
         uint16_t a = (uint16_t)(pc + i);
         b[i] = rlgbd_peek(G.h, a);
-        same = same && b[i] == b[0];
+        if (!(seen[b[i] >> 3] & (1u << (b[i] & 7)))) {
+            seen[b[i] >> 3] |= (uint8_t)(1u << (b[i] & 7));
+            distinct++;
+        }
         changed = changed || (a >= 0xC000 && b[i] != g_boot[a - 0xC000]);
         k = (k ^ b[i]) * 0x100000001B3ull;
     }
@@ -1085,7 +1092,7 @@ static bool rt_written(uint16_t pc)
     if (!s->known || s->key != k) {
         s->key = k;
         s->known = 1;
-        s->written = changed && !same && !rom_holds(b, RT_BYTES);
+        s->written = changed && !(distinct >= RT_DISTINCT && rom_holds(b, RT_BYTES));
     }
     return s->written;
 }
