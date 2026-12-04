@@ -52,6 +52,7 @@ if [ -n "$gcc" ] && [ "$arch" = aarch64 ]; then
         name=$(basename "$dir")
         [ -f "$dir/main.go" ] && continue
         [ -f "$dir/i386_only" ] && continue
+        [ -f "$dir/x86_64_only" ] && continue
         if [ -f "$dir/main.cpp" ]; then
             cc=$gxx
             src="$dir/main.cpp"
