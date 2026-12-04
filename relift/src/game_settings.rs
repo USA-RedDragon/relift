@@ -833,6 +833,26 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &["Auto", "Off", "Peak", "Standard"],
             &[],
         ),
+        "picture.upscale_lod_bias" => ui(
+            Audience::Player,
+            "Graphics",
+            44,
+            &[],
+            Scope::Game,
+            "Keeps textures sharp when the game draws smaller",
+            &[],
+            &[],
+        ),
+        "video.auto_resolution" => ui(
+            Audience::Player,
+            "Graphics",
+            46,
+            &[],
+            Scope::Game,
+            "Lets the game find the sharpest size this PC holds",
+            &[],
+            &[],
+        ),
         "video.render_resolution" => ui(
             Audience::Player,
             "Graphics",
@@ -1239,6 +1259,20 @@ pub fn runtime_settings() -> Vec<Setting> {
             SettingKind::Enum {
                 choices: ["auto", "off", "peak", "standard"].map(String::from).into(),
             },
+        ),
+        s(
+            "picture.upscale_lod_bias",
+            "Sharper textures for upscaling",
+            "When a temporal upscaler (FSR 2, FSR 3 or DLSS) is chosen and the game draws at a smaller size than the console, adds a texture detail bias to the samplers the game biases below zero, log2 of the share over the 3/4 the game was made for (DLSS one step finer), so the upscaler has the output's detail to work from. Switch games, at start; takes effect for samplers made after the change",
+            Value::Bool(true),
+            SettingKind::Bool,
+        ),
+        s(
+            "video.auto_resolution",
+            "Auto render resolution",
+            "Steps the render resolution one size at a time in the first minutes of play toward what this PC holds at its frame rate cap: smaller where frames are missed and the GPU is the cause, larger with room to spare. At most two steps, never up after down. Needs a game that offers sizes and a layer that reports its GPU time (the Switch layer with gpu.profile on)",
+            Value::Bool(false),
+            SettingKind::Bool,
         ),
         s(
             "video.render_resolution",

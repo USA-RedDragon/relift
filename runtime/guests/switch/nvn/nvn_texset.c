@@ -684,6 +684,13 @@ static int make_sampler(replay *r, const uint64_t b[16], VkSampler *out)
     aniso = r->fret;
     if (rc != RL_OK)
         return rc;
+    if (bias < 0.0f && rl_setting_bool("picture.upscale_lod_bias")) {
+        rl_render_size sizes[16];
+        size_t ns = rl_render_sizes(sizes, 16);
+        uint32_t now = rl_render_resolution_lines(), full = ns ? sizes[0].lines : 0;
+        if (now && full && now != full)
+            bias += rl_upscale_lod_bias(rl_setting_enum("picture.upscaler"), (float)now / (float)full);
+    }
     uint32_t min = mm[0], mag = mm[1];
     if (min > 5 || mag > 1 || (uint32_t)red > 2 || cmp[0] > 1 || (cmp[0] && (cmp[1] < 1 || cmp[1] > 8)))
         return nvn_vk_stop(r, "sampler state min %u mag %u reduction %u compare %u/%u", min, mag, (uint32_t)red,
