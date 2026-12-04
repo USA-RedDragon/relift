@@ -44,8 +44,14 @@ fn main() -> ExitCode {
         .iter()
         .map(|s| u16::from_str_radix(s.trim_start_matches("0x"), 16).expect("hex"))
         .collect();
-    let dump: usize = std::env::var("RAMTRACE_DUMP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
-    let steps_after: u32 = std::env::var("RAMTRACE_STEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let dump: usize = std::env::var("RAMTRACE_DUMP")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let steps_after: u32 = std::env::var("RAMTRACE_STEPS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
     let mut following = 0u32;
     let mut m = Rlgbd::new(model, &rom).expect("cartridge");
     let mut seen = BTreeSet::new();
@@ -82,7 +88,12 @@ fn main() -> ExitCode {
                 let run: Vec<String> = (0..8)
                     .map(|i| format!("{:02x}", m.read_memory(pc.wrapping_add(i))))
                     .collect();
-                println!("X {pc:04x} {:02x} {} {}", m.read_memory(pc), m.rom_bank(), run.join(""));
+                println!(
+                    "X {pc:04x} {:02x} {} {}",
+                    m.read_memory(pc),
+                    m.rom_bank(),
+                    run.join("")
+                );
             }
             prev_rom = false;
         } else {
