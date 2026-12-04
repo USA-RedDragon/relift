@@ -82,6 +82,8 @@ static const char *const g_grade_choices[] = { "off", "warm", "cool" };
 static const char *const g_aa_quality_choices[] = { "low", "medium", "high", "ultra" };
 static const char *const g_filter_choices[] = { "default", "integer", "nearest", "sharp_bilinear" };
 static const char *const g_gpu_math_choices[] = { "exact", "native" };
+static const char *const g_gpu_hold_choices[] = { "auto", "off", "peak", "standard" };
+static const char *const g_ui_gpu_hold_labels[] = { "Auto", "Off", "Peak", "Standard" };
 static const char *const g_panel_choices[] = { "auto", "always", "never" };
 static const char *const g_upscale_quality_choices[] = {
     "game", "native", "quality", "balanced", "performance", "ultra_performance",
@@ -349,6 +351,71 @@ folder must be yours and closed to others. Empty: off",
         .help = "When another window is in front",
     },
     {
+        .key = "audio.pad_volume",
+        .type = RL_SETTING_INT,
+        .label = "Controller speaker volume",
+        .description = "How loud the controller's own speaker plays the sounds a game sends it, in percent of the sound's "
+                       "level; 0 turns the speaker off",
+        .env = "RELIFT_PAD_VOLUME",
+        .apply = RL_APPLY_LIVE,
+        .def_int = 100,
+        .min_int = 0,
+        .max_int = 200,
+        .step_int = 5,
+        .page = "Sound",
+        .order = 40,
+        .help = "How loud the controller's speaker plays",
+    },
+    {
+        .key = "audio.pad_sync",
+        .type = RL_SETTING_INT,
+        .label = "Controller sync",
+        .description = "Lines up the sounds that play on both the controller and the game's output, in milliseconds: "
+                       "above 0 the controller waits, below 0 the game's output waits",
+        .env = "RELIFT_PAD_SYNC",
+        .apply = RL_APPLY_LIVE,
+        .def_int = 0,
+        .min_int = -200,
+        .max_int = 200,
+        .step_int = 5,
+        .page = "Sound",
+        .order = 50,
+        .help = "Lines up the controller with the game's output",
+    },
+    {
+        .key = "audio.pad_output",
+        .type = RL_SETTING_STRING,
+        .label = "Controller sound device",
+        .description = "Part of the name of the sound device of the controller that plays the game's sounds and HD "
+                       "haptics; empty is the first controller whose sound card the host finds",
+        .env = "RELIFT_PAD_OUTPUT",
+        .audience = RL_AUDIENCE_ADVANCED,
+    },
+    {
+        .key = "audio.source_trace",
+        .type = RL_SETTING_BOOL,
+        .label = "Sound class trace",
+        .description = "Logs each sound a voice starts that a game classes for the controller's speaker, with its id "
+                       "and class, to check the game's classes",
+        .env = "RELIFT_AUDIO_SOURCE_TRACE",
+        .audience = RL_AUDIENCE_DEBUG,
+    },
+    {
+        .key = "input.rumble_strength",
+        .type = RL_SETTING_INT,
+        .label = "Vibration strength",
+        .description = "Scales the game's vibration on every controller, in percent",
+        .env = "RELIFT_RUMBLE_STRENGTH",
+        .apply = RL_APPLY_LIVE,
+        .def_int = 100,
+        .min_int = 25,
+        .max_int = 200,
+        .step_int = 5,
+        .page = "Controls",
+        .order = 70,
+        .help = "How strong the vibration is",
+    },
+    {
         .key = "video",
         .type = RL_SETTING_ENUM,
         .label = "Window backend",
@@ -522,6 +589,25 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
         .order = 47,
         .hosts = RL_HOST_ANDROID,
         .help = "Keeps the GPU from slowing down mid-game",
+    },
+    {
+        .key = "gpu.clock_hold",
+        .type = RL_SETTING_ENUM,
+        .label = "GPU clock hold",
+        .description = "Linux with an AMD GPU: asks the driver for a stable power state while the game runs, so the "
+                       "GPU clock does not drop in the gaps between frames. auto holds the peak on a handheld's own "
+                       "APU while its power level is automatic; off leaves the driver's clocks; peak and standard "
+                       "hold that state on any AMD GPU, whatever its power level. It costs power. Other GPUs and "
+                       "hosts: no effect",
+        .env = "RELIFT_GPU_CLOCK_HOLD",
+        .choices = g_gpu_hold_choices,
+        .nchoices = 4,
+        .page = "Graphics",
+        .order = 48,
+        .hosts = RL_HOST_DESKTOP,
+        .audience = RL_AUDIENCE_ADVANCED,
+        .help = "Keeps an AMD GPU's clock up",
+        .choice_labels = g_ui_gpu_hold_labels,
     },
     {
         .key = "video.render_resolution",

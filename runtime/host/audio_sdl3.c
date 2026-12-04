@@ -3,6 +3,7 @@
  * @brief Host audio output through SDL3 (zlib license). Built with AUDIO=real.
  */
 #include <relift/audio.h>
+#include <relift/pad_audio.h>
 
 #include "core.h"
 
@@ -267,3 +268,81 @@ static const rl_audio_backend g_sdl = {
 };
 
 const rl_audio_backend *rl_host_audio_backend(void) { return &g_sdl; }
+
+/** @brief A stream on a controller's own sound card (relift/pad_audio.h). */
+typedef struct pad_out {
+    SDL_AudioStream *stream;
+    uint32_t channels;
+} pad_out;
+
+static bool pad_card(const char *name, const char *want)
+{
+    if (want && *want)
+        return SDL_strcasestr(name, want) != NULL;
+    return SDL_strcasestr(name, "DualSense") || SDL_strcasestr(name, "Wireless Controller");
+}
+
+static rl_pad_out *pad_open(uint32_t rate, const char *device, uint32_t *channels)
+{
+    if (!SDL_WasInit(SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO))
+        return NULL;
+    int n = 0;
+    SDL_AudioDeviceID *ids = SDL_GetAudioPlaybackDevices(&n);
+    SDL_AudioDeviceID found = 0;
+    for (int i = 0; ids && i < n && !found; i++) {
+        const char *d = SDL_GetAudioDeviceName(ids[i]);
+        if (d && pad_card(d, device))
+            found = ids[i];
+    }
+    SDL_free(ids);
+    if (!found)
+        return NULL;
+    SDL_AudioSpec have = { 0 };
+    SDL_GetAudioDeviceFormat(found, &have, NULL);
+    uint32_t ch = have.channels >= 4 ? 4 : 2;
+    SDL_AudioSpec spec = { .format = SDL_AUDIO_S16, .channels = (int)ch, .freq = (int)rate };
+    SDL_AudioStream *st = SDL_OpenAudioDeviceStream(found, &spec, NULL, NULL);
+    if (!st) {
+        rl_log(RL_LOG_WARN, "pad audio", "SDL could not open %s: %s", SDL_GetAudioDeviceName(found), SDL_GetError());
+        return NULL;
+    }
+    SDL_ResumeAudioStreamDevice(st);
+    pad_out *o = calloc(1, sizeof *o);
+    if (!o) {
+        SDL_DestroyAudioStream(st);
+        return NULL;
+    }
+    o->stream = st;
+    o->channels = ch;
+    *channels = ch;
+    return (rl_pad_out *)o;
+}
+
+static void pad_close(rl_pad_out *p)
+{
+    pad_out *o = (pad_out *)p;
+    if (!o)
+        return;
+    SDL_DestroyAudioStream(o->stream);
+    free(o);
+}
+
+static void pad_write(rl_pad_out *p, const int16_t *pcm, uint32_t frames)
+{
+    pad_out *o = (pad_out *)p;
+    int queued = SDL_GetAudioStreamQueued(o->stream);
+    if (queued > 0 && (uint32_t)queued > frames * o->channels * 2u * 20u)
+        return;
+    SDL_PutAudioStreamData(o->stream, pcm, (int)(frames * o->channels * sizeof *pcm));
+}
+
+static uint32_t pad_queued(rl_pad_out *p)
+{
+    pad_out *o = (pad_out *)p;
+    int q = SDL_GetAudioStreamQueued(o->stream);
+    return q > 0 ? (uint32_t)q / (o->channels * 2u) : 0;
+}
+
+static const rl_pad_audio_backend g_pad_sdl = { "SDL3", pad_open, pad_close, pad_write, pad_queued };
+
+const rl_pad_audio_backend *rl_host_pad_audio_backend(void) { return &g_pad_sdl; }

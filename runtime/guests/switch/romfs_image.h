@@ -104,6 +104,16 @@ uint32_t rl_romfs_image_file_count(const rl_romfs_image *img);
  */
 int rl_romfs_image_read(const rl_romfs_image *img, uint64_t off, void *dst, uint64_t n);
 
+/**
+ * @brief Reads the whole file at path (inside the image, no leading slash) into a new allocation and puts its size in
+ * *size. NULL when the image has no such file or a read fails.
+ */
+uint8_t *rl_romfs_image_load(const rl_romfs_image *img, const char *path, uint64_t *size);
+
+/** @brief Calls each with the path (inside the image, no leading slash) of every file below dir (no slashes at its ends; "" is the root). */
+void rl_romfs_image_list(const rl_romfs_image *img, const char *dir, void (*each)(void *user, const char *path),
+                         void *user);
+
 /** @brief What rl_romfs_image_stand_in did. */
 typedef enum rl_romfs_stand_in_result {
     /** @brief The file is whole: nothing changed. */

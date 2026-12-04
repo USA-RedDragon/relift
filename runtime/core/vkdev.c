@@ -10,6 +10,7 @@
 #include "capture.h"
 #include "core.h"
 #include "gpu_floor.h"
+#include "gpu_hold.h"
 #include "hostlib.h"
 #include "hwprofile_int.h"
 #include "present.h"
@@ -429,6 +430,7 @@ static bool make_device(rlvk_dev *d)
         d->vkGetDeviceQueue(d->device, d->family, 1, &d->queue);
     g_shared_queue = d->queue == d->guest_queue;
     rl_gpu_floor_start(d);
+    rl_gpu_hold_start(d);
     return true;
 }
 

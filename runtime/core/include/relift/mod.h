@@ -37,6 +37,7 @@
 #include <relift/hwprofile.h>
 #include <relift/jitter.h>
 #include <relift/override.h>
+#include <relift/pad_audio.h>
 #include <relift/pad.h>
 #include <relift/post.h>
 #include <relift/progconst.h>
@@ -270,6 +271,23 @@ static inline uint64_t rl_mod_alloc_(rl_hook_result *r, uint64_t sp, uint64_t n)
     __attribute__((constructor)) static void RL_MOD_CAT(rl_rsi_, name)(void)                                           \
     {                                                                                                                  \
         rl_romfs_stand_in_add(path, with, when, RL_MOD_ID);                                                            \
+    }
+
+/**
+ * @brief The kinds of sound of this mod's game and the function that classes a wave (relift/pad_audio.h):
+ * `RL_SOUND_CLASSES(classify, { "pad_speaker_voice", "voice" }, { "pad_speaker_ui", "ui" })` declares two classes, each
+ * routed by the game setting it names (an enum with the choices tv, controller and both), while the mod is on.
+ * `static int32_t classify(void *user, rl_sound_read_fn *read, uint64_t addr, uint64_t size, uint32_t format,
+ * uint32_t *id)` (declared before the macro) returns the class's index, or -1; it runs on the audio thread, not in
+ * lifted code, and reads guest memory only through read.
+ */
+#define RL_SOUND_CLASSES(classify, ...)                                                                                \
+    static const rl_sound_class RL_MOD_CAT(rl_scl_, classify)[] = { __VA_ARGS__ };                                     \
+    __attribute__((constructor)) static void RL_MOD_CAT(rl_scr_, classify)(void)                                       \
+    {                                                                                                                  \
+        rl_pad_audio_classes(RL_MOD_CAT(rl_scl_, classify),                                                            \
+                             sizeof RL_MOD_CAT(rl_scl_, classify) / sizeof *RL_MOD_CAT(rl_scl_, classify), classify,  \
+                             NULL, RL_MOD_ID);                                                                         \
     }
 
 /**

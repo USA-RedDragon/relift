@@ -60,6 +60,23 @@ RL_RUNTIME_API const rl_romfs_stand_in *rl_romfs_stand_in_get(size_t i);
 /** @brief Removes every stand-in (tests). */
 RL_RUNTIME_API void rl_romfs_stand_ins_reset(void);
 
+/** @brief The guest layer's access to the game's files, for a mod that reads them (an archive it classes sounds by). */
+typedef struct rl_romfs_reader {
+    /** @brief The whole file at path (no leading slash) in a new allocation, its size in *n; NULL when there is none. */
+    uint8_t *(*read)(const char *path, size_t *n);
+    /** @brief Calls each with the path of every file below dir (no slashes at its ends). */
+    void (*list)(const char *dir, void (*each)(void *user, const char *path), void *user);
+} rl_romfs_reader;
+
+/** @brief Sets the guest layer's reader (it must outlive the process); NULL: none. */
+RL_RUNTIME_API void rl_romfs_set_reader(const rl_romfs_reader *r);
+
+/** @brief The whole file at path of the game's RomFS (free it), its size in *n; NULL when there is no file or reader. Any thread. */
+RL_RUNTIME_API uint8_t *rl_romfs_read(const char *path, size_t *n);
+
+/** @brief Calls each with the path of every file of the game's RomFS below dir; nothing without a reader. Any thread. */
+RL_RUNTIME_API void rl_romfs_list(const char *dir, void (*each)(void *user, const char *path), void *user);
+
 #ifdef __cplusplus
 }
 #endif
