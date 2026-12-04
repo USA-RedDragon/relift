@@ -402,13 +402,13 @@ jobs:
         run: scripts/ci/tests-relift-e2e.sh ${{ matrix.part }}
 
   tests-i386-corpus:
-    name: i386 Linux corpus through relift (part ${{ matrix.part }} of 16)
+    name: i386 Linux corpus through relift (part ${{ matrix.part }} of 24)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -422,6 +422,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
+          cache-workspace-crates: true
           key: tests-i386-corpus
           workspaces: |
             .
@@ -436,7 +437,7 @@ jobs:
         run: scripts/ci/install-zig.sh
 
       - name: Lift, build and run the i386 corpus programs of this part
-        run: scripts/ci/tests-i386-corpus.sh ${{ matrix.part }} 16
+        run: scripts/ci/tests-i386-corpus.sh ${{ matrix.part }} 24
 
   nds-timing-sdk:
     name: Nintendo DS timing test ROM, devkitPro build (${{ matrix.part }})
