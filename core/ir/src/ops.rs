@@ -885,6 +885,22 @@ impl Op {
         }
     }
 
+    /// Whether the operation is a call of an arithmetic intrinsic: one that
+    /// only computes its result from its arguments (the x86 floating-point
+    /// and conversion helpers, `x86.f32_*`, `x86.f64_*`, `x86.f80_*`,
+    /// `x86.int32_*` and `x86.int64_*`). A guard may follow it, since the
+    /// slow path that restarts the instruction computes it again.
+    pub fn is_arithmetic_intrinsic(&self) -> bool {
+        const PREFIXES: [&str; 5] = [
+            "x86.f32_",
+            "x86.f64_",
+            "x86.f80_",
+            "x86.int32_",
+            "x86.int64_",
+        ];
+        matches!(self, Op::Intrinsic(call) if PREFIXES.iter().any(|p| call.name.starts_with(p)))
+    }
+
     /// Whether the operation has an effect besides its result: state, memory,
     /// the monitor, the guest clock, devices, or an intrinsic the IR cannot
     /// see into (one that is not pure).

@@ -626,6 +626,16 @@ fn a_guard_may_follow_a_pure_intrinsic_but_not_an_effectful_one() {
 }
 
 #[test]
+fn a_guard_after_an_arithmetic_intrinsic_verifies() {
+    let mut b = Builder::new(file(), Width::W64, 0);
+    let x = b.get(Reg(0));
+    let _ = b.intrinsic("x86.f80_to_f32", &[x], Some(Width::W32));
+    let c = b.konst(Width::W1, 1);
+    b.guard(c, 1);
+    let _ = b.jump(4, 4);
+}
+
+#[test]
 fn binary16_to_integer_saturates_at_every_width() {
     let to = |op: FpOp, h: u128, bits: u32| interp::eval_fp(op, &[h], Width::W16, Width::new(bits));
     let s = FpOp::ToSInt(FpRound::Zero);
