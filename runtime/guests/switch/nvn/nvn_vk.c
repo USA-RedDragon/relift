@@ -10783,7 +10783,7 @@ bool nvn_vk_lock_held(void) { return t_lock_held; }
 
 /** @brief One host image as images_report groups them: its pool, storage address and device memory. */
 typedef struct img_row {
-    uint64_t pool, storage, bytes;
+    uint64_t pool, storage, bytes, size, made, used;
 } img_row;
 
 static int img_row_order(const void *a, const void *b)
@@ -10800,8 +10800,13 @@ static int img_row_order(const void *a, const void *b)
  * @brief Logs the device memory the host images hold, in all and for the three memory pools whose images hold the
  * most: images, storage addresses they cover, and the bytes of images that share a storage address with a larger one
  * (each such image has memory of its own, so a pool whose storage the game places many textures over costs the sum
- * of those textures, not its own size).
+ * of those textures, not its own size). Per pool also the guest bytes the images' storage covers (overlaps counted
+ * once), the device memory of images whose storage a later-made image overlaps (the game reused the memory), and of
+ * images no lookup took in the last REPORT_IDLE_PRESENTS presents.
  */
+/** @brief An image no lookup took in this many presents counts as idle in images_report. */
+#define REPORT_IDLE_PRESENTS 600u
+
 static void images_report(void)
 {
     bool take = !lock_held_here();
@@ -10812,7 +10817,9 @@ static void images_report(void)
     uint32_t k = 0;
     for (uint32_t i = 0; rows && i < n; i++)
         if (g.images[i])
-            rows[k++] = (img_row){ g.images[i]->d.pool, g.images[i]->storage, g.images[i]->memory_size };
+            rows[k++] = (img_row){ g.images[i]->d.pool, g.images[i]->storage, g.images[i]->memory_size,
+                                   g.images[i]->d.size, g.images[i]->made_present, g.images[i]->used_present };
+    uint64_t now = g.presents;
     uint64_t live = image_bytes_live, sys = image_bytes_sysmem;
     uint32_t retired = g.nretired;
     if (take)
@@ -10821,7 +10828,7 @@ static void images_report(void)
         return;
     qsort(rows, k, sizeof *rows, img_row_order);
     struct {
-        uint64_t pool, bytes, shared;
+        uint64_t pool, bytes, shared, covered, overlapped, idle, end;
         uint32_t images, addresses;
     } top[3] = { { 0 } }, cur = { 0 };
     for (uint32_t i = 0; i <= k; i++) {
@@ -10840,19 +10847,42 @@ static void images_report(void)
         cur.pool = rows[i].pool;
         cur.images++;
         cur.bytes += rows[i].bytes;
+        uint64_t lo = rows[i].storage, hi = rows[i].storage + rows[i].size;
+        if (hi > cur.end) {
+            cur.covered += hi - (lo > cur.end ? lo : cur.end);
+            cur.end = hi;
+        }
+        if (now - rows[i].used >= REPORT_IDLE_PRESENTS)
+            cur.idle += rows[i].bytes;
+        /* Rows are by storage: an image overlapped by one made later is found among the rows that start inside it. */
+        for (uint32_t j = i + 1; j < k && rows[j].pool == rows[i].pool && rows[j].storage < hi; j++)
+            if (rows[j].made > rows[i].made) {
+                cur.overlapped += rows[i].bytes;
+                break;
+            }
+        for (uint32_t j = i; j-- > 0 && rows[j].pool == rows[i].pool;)
+            if (rows[j].storage + rows[j].size > lo && rows[j].made > rows[i].made) {
+                cur.overlapped += rows[i].bytes;
+                break;
+            } else if (rows[j].storage + (1ull << 31) < lo) {
+                break;
+            }
         if (i && rows[i].pool == rows[i - 1].pool && rows[i].storage == rows[i - 1].storage)
             cur.shared += rows[i].bytes;
         else
             cur.addresses++;
     }
     free(rows);
-    char by_pool[400] = "";
+    char by_pool[900] = "";
     size_t used = 0;
     for (uint32_t t = 0; t < 3 && top[t].images && used < sizeof by_pool; t++)
         used += (size_t)snprintf(by_pool + used, sizeof by_pool - used,
-                                 "%spool 0x%llx: %u images over %u addresses, %.1f MiB (%.1f MiB sharing an address)",
+                                 "%spool 0x%llx: %u images over %u addresses, %.1f MiB (%.1f MiB sharing an address) "
+                                 "over %.1f MiB of storage, %.1f MiB overlapped by a newer image, %.1f MiB idle",
                                  t ? "; " : "", (unsigned long long)top[t].pool, top[t].images, top[t].addresses,
-                                 (double)top[t].bytes / 1048576.0, (double)top[t].shared / 1048576.0);
+                                 (double)top[t].bytes / 1048576.0, (double)top[t].shared / 1048576.0,
+                                 (double)top[t].covered / 1048576.0, (double)top[t].overlapped / 1048576.0,
+                                 (double)top[t].idle / 1048576.0);
     rl_log(RL_LOG_INFO, "nvn",
            "host images: %u holding %.1f MiB of device memory, %.1f MiB of it in system memory (%llu moved to the device, "
            "%.1f MiB; %u retired, waiting to be freed); %s",
