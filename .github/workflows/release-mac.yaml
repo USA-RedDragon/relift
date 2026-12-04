@@ -42,7 +42,11 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-workspace-crates: true
           key: release-${{ matrix.rust }}
+
+      - name: Keep the cached x86 template crates current
+        run: . scripts/ci/lib.sh
 
       - name: Build relift
         run: cargo build --release --locked -p relift --target ${{ matrix.rust }}

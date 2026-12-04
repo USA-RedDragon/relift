@@ -12,13 +12,14 @@
 
 part=${1:-all}
 case $part in
-  cpus | switch | rest | all) ;;
-  *) echo "usage: tests-workspace-part.sh [cpus|switch|rest|all]" >&2; exit 2 ;;
+  cpus | switch | rest | x86 | all) ;;
+  *) echo "usage: tests-workspace-part.sh [cpus|switch|rest|x86|all]" >&2; exit 2 ;;
 esac
 
 # part_of RELATIVE-MANIFEST-DIR: the part the crate there belongs to.
 part_of() {
   case $1 in
+    cpus/x86 | cpus/x86/*) echo x86 ;;
     cpus/*) echo cpus ;;
     gpus/* | guests/switch/*) echo switch ;;
     *) echo rest ;;
@@ -37,3 +38,5 @@ done < <(cargo metadata --no-deps --format-version 1 --locked |
 [ ${#args[@]} -gt 0 ] || { echo "no crates in part $part ($count crates in the workspace)" >&2; exit 1; }
 
 cargo test --locked "${args[@]}"
+# The x86 part also runs relift's emitted x86 C tests (tests-x86.sh).
+[ "$part" != x86 ] || cargo test --locked -p relift --test emit_x86 --test emit_x86_fp --test emit_x86_avx --test emit_x64

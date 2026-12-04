@@ -122,3 +122,22 @@ lavapipe_icd() {
   fi
   echo "$dir/lvp_icd.json"
 }
+
+# ci_x86_templates_fresh: on a GitHub runner, the generated x86 template crates
+# (cpus/x86/templates, about 30 crates of generated code that change only when
+# regenerated) come back from rust-cache (cache-workspace-crates) instead of
+# being compiled by every job: when the target dir's record says the cache was
+# built from the same template files, their sources get an old mtime, so cargo
+# takes the cached builds as current. Another set of files rebuilds them and
+# records the new one. Never on a developer's tree, where an edit must rebuild.
+ci_x86_templates_fresh() {
+  [ "${GITHUB_ACTIONS:-}" = true ] || return 0
+  local target=${CARGO_TARGET_DIR:-$ROOT/target} sum
+  sum=$(git ls-files -s cpus/x86/templates | sha256sum | cut -c1-16)
+  mkdir -p "$target"
+  if [ "$(cat "$target/.x86-templates" 2>/dev/null)" = "$sum" ]; then
+    git ls-files -z cpus/x86/templates | xargs -0 touch -t 200001010000
+  fi
+  printf '%s\n' "$sum" >"$target/.x86-templates"
+}
+ci_x86_templates_fresh

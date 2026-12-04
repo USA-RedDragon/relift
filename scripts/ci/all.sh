@@ -86,7 +86,7 @@ main() {
   mkdir -p "$logs"
   rm -f "$logs"/*.status "$logs"/*.pgid
 
-  jobs=(lint tests-workspace tests-gb-devices tests-gpu-xlate tests-gpuapi tests-relift tests-relift-e2e-slow tests-relift-e2e-linux tests-relift-e2e-mods tests-relift-e2e-rest mesh-kat nds-timing-sdk docs gb-corpus gb-cdev z80-sst z80-zexdoc generated workflows runtime-charter runtime-tests release-guard)
+  jobs=(lint tests-workspace tests-x86 tests-gb-devices tests-gpu-xlate tests-gpuapi tests-relift tests-relift-e2e-slow tests-relift-e2e-linux tests-relift-e2e-mods tests-relift-e2e-rest mesh-kat nds-timing-sdk docs gb-corpus gb-cdev z80-sst z80-zexdoc generated workflows runtime-charter runtime-tests release-guard)
   image_targets=(x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-gnullvm aarch64-pc-windows-gnullvm)
   if [ "$(uname -s)" = Linux ]; then
     jobs+=(appimage cross-windows-x64 cross-windows-arm64 cross-android-arm64)
@@ -96,7 +96,7 @@ main() {
     jobs+=(cross-nds-windows-x64 cross-nds-windows-arm64 cross-nds-android-arm64)
     for t in "${image_targets[@]}"; do jobs+=("image-$t"); done
   fi
-  jobs+=(mac-tests-workspace-cpus mac-tests-workspace-switch mac-tests-workspace-rest mac-release-aarch64-apple-darwin mac-release-x86_64-apple-darwin mac-tests-relift)
+  jobs+=(mac-tests-workspace-cpus mac-tests-workspace-switch mac-tests-workspace-rest mac-tests-workspace-x86 mac-release-aarch64-apple-darwin mac-release-x86_64-apple-darwin mac-tests-relift)
   jobs+=(mac-tests-relift-e2e-slow mac-tests-relift-e2e-rest mac-tests-relift-e2e-linux mac-cross-ios-arm64 mac-cross-gba-ios-arm64)
   jobs+=(mac-cross-n64-ios-arm64 mac-cross-sms-ios-arm64 mac-cross-macos-x64 mac-cross-gba-macos-x64)
   jobs+=(mac-cross-n64-macos-x64 mac-cross-sms-macos-x64 mac-runtime-tests)
@@ -167,7 +167,7 @@ main() {
     local wf=
     case $1 in
       tests-relift-e2e-*) wf=ci.yaml:tests-relift-e2e ;;
-      lint | tests-workspace | tests-gb-devices | tests-gpu-xlate | tests-gpuapi | tests-relift | mesh-kat | nds-timing-sdk | docs | gb-corpus | gb-cdev | z80-sst | z80-zexdoc | generated | workflows | appimage) wf=ci.yaml:$1 ;;
+      lint | tests-workspace | tests-x86 | tests-gb-devices | tests-gpu-xlate | tests-gpuapi | tests-relift | mesh-kat | nds-timing-sdk | docs | gb-corpus | gb-cdev | z80-sst | z80-zexdoc | generated | workflows | appimage) wf=ci.yaml:$1 ;;
       mac-runtime-tests) wf=runtime.yaml:c-tests ;;
       mac-tests-workspace-*) wf=ci.yaml:macos-workspace ;;
       mac-tests-*) wf=ci.yaml:macos-${1#mac-tests-} ;;
