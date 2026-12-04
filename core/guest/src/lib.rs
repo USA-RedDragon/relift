@@ -387,6 +387,9 @@ pub enum RootKind {
     /// A code address a dev run reached that analysis had not found (a
     /// hot-load hint).
     Hint,
+    /// A code address a language runtime's function table names: a Go function entry or the
+    /// address its recovery resumes at, which only the runtime's computed jump reaches.
+    Table,
 }
 
 /// A function entry the guest knows before analysis.

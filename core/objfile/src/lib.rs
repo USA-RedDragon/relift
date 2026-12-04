@@ -11,6 +11,7 @@
 //! address a guest places it at.
 
 pub mod elf;
+pub mod gopclntab;
 pub mod synth;
 pub mod unwind;
 
@@ -335,6 +336,9 @@ pub enum SeedKind {
     /// find it by (a file linked for fixed addresses): an aligned word
     /// that holds the address of an instruction.
     Pointer,
+    /// A code address the Go runtime's function table (`.gopclntab`) names: a function entry or
+    /// the address a recovered panic resumes at.
+    Table,
 }
 
 /// A code address the file names itself.
@@ -613,6 +617,9 @@ impl Object {
             for a in self.data_pointers() {
                 add(a, SeedKind::Pointer, None);
             }
+        }
+        for a in gopclntab::targets(self) {
+            add(a, SeedKind::Table, None);
         }
         let mut lists: Vec<(u64, u64)> = self
             .sections

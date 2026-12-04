@@ -385,6 +385,7 @@ pub fn module(p: &Placed) -> Module {
                 SeedKind::Entry => RootKind::Entry,
                 SeedKind::Symbol => RootKind::Symbol,
                 SeedKind::Unwind => RootKind::Unwind,
+                SeedKind::Table => RootKind::Table,
                 SeedKind::Relocation | SeedKind::Initializer | SeedKind::Pointer => {
                     RootKind::Pointer
                 }
