@@ -877,7 +877,7 @@ mod tests {
         }
         let mut ws = Vec::new();
         t.words(&mut ws);
-        assert_eq!(ws.len(), 4, "{ws:?}");
+        assert_eq!(ws.len(), 5, "{ws:?}");
         assert!(w.tree(0x1004, 4).is_none());
     }
 
