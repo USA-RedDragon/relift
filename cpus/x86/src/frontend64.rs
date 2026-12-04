@@ -12,7 +12,7 @@
 use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure, ReturnLink};
 use relift_ir::{Block, FpOp, Reg, RegFile, Width};
 
-use crate::lift::{EIP, LOAD_IF, LOAD_SEG, STORE_IF, STR, STRV, lift_bytes64};
+use crate::lift::{CPUID, EIP, LOAD_IF, LOAD_SEG, RDTSC, STORE_IF, STR, STRV, lift_bytes64};
 use crate::regs64 as regs;
 
 /// The intrinsics the lifted blocks call.
@@ -25,6 +25,16 @@ const INTRINSICS: &[IntrinsicSig] = &[
     IntrinsicSig {
         name: LOAD_SEG,
         args: 2,
+        result: true,
+    },
+    IntrinsicSig {
+        name: CPUID,
+        args: 3,
+        result: true,
+    },
+    IntrinsicSig {
+        name: RDTSC,
+        args: 0,
         result: true,
     },
     IntrinsicSig {
@@ -132,6 +142,14 @@ impl Frontend for X64 {
                 "rl_x64_store_if(mem, (unsigned)({g}), (uint64_t)({a}), (rl_u128)({v}), (unsigned)({n}))"
             ),
             (LOAD_SEG, [s, v]) => format!("rl_x64_load_seg(c, (unsigned)({s}), (uint16_t)({v}))"),
+            (CPUID, [leaf, sub, reg]) => {
+                format!(
+                    "rl_x86_cpuid((uint32_t)({leaf}), (uint32_t)({sub}), (unsigned)({reg}), {}u, {}u)",
+                    crate::features::edx(),
+                    crate::features::ecx()
+                )
+            }
+            (RDTSC, []) => "rl_x86_rdtsc()".to_string(),
             (STR, [spec, rsi, rdi, rcx, rax, df]) => format!(
                 "rl_x64_str(mem, (uint32_t)({spec}), (uint64_t)({rsi}), (uint64_t)({rdi}), (uint64_t)({rcx}), (uint64_t)({rax}), (uint64_t)({df}))"
             ),

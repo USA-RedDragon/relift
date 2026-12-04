@@ -262,6 +262,18 @@ TEST(x64_address_bits_are_kept)
     CHECK_EQ(rl_x64_xcr0() & RL_X64_XF_SSE, RL_X64_XF_SSE);
 }
 
+TEST(x64_cpuid_answers_the_ia32_cpu_plus_long_mode)
+{
+    uint32_t edx1 = (1u << 0) | (1u << 4) | (1u << 8) | (1u << 15) | (1u << 23) | (1u << 24) | (1u << 25) | (1u << 26);
+    CHECK(rl_x86_cpuid(0x80000000u, 0, 0, edx1, 0) >= 0x80000001u);
+    uint32_t ext = rl_x86_cpuid(0x80000001u, 0, 3, edx1, 0);
+    CHECK_EQ(ext & ((1u << 11) | (1u << 29)), (1u << 11) | (1u << 29));
+    CHECK_EQ(ext & ~((1u << 11) | (1u << 29)) & ~edx1, 0);
+    CHECK_EQ(rl_x86_cpuid(1, 0, 3, edx1, 0) & ~edx1, 0);
+    CHECK_EQ(rl_x86_cpuid(7, 0, 1, edx1, 0), 0);
+    CHECK_EQ(rl_x86_cpuid(0, 0, 0, edx1, 0) != 0, 1);
+}
+
 TEST(x64_links_the_x87_arithmetic_of_the_ia32_layer)
 {
     rl_u128 one = rl_x86_f80_from_int32(1, RL_X64_FCW_DEFAULT);

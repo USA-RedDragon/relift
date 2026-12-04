@@ -44,6 +44,23 @@ fn rdtsc_sets_eax_and_edx_from_the_counter_intrinsic() {
 }
 
 #[test]
+fn rdtsc_in_long_mode_writes_zero_extended_rax_and_rdx() {
+    let l = relift_cpu_x86::lift::lift_bytes64(&[0x0f, 0x31], 0x1000).expect("lifts");
+    assert_eq!(l.len, 2);
+    let sets: Vec<_> = l
+        .block
+        .insts
+        .iter()
+        .filter_map(|i| match i.op {
+            Op::Set(r, _) => Some(r),
+            _ => None,
+        })
+        .collect();
+    use relift_cpu_x86::regs64::{RAX, RDX};
+    assert_eq!(sets, [RAX, RDX]);
+}
+
+#[test]
 fn cpuid_reads_four_registers_through_the_cpuid_intrinsic() {
     let l = lift_bytes(&[0x0f, 0xa2], 0x1000).expect("lifts");
     assert_eq!(l.len, 2);
@@ -54,6 +71,30 @@ fn cpuid_reads_four_registers_through_the_cpuid_intrinsic() {
         .filter(|i| matches!(&i.op, Op::Intrinsic(x) if x.name == "x86.cpuid"))
         .count();
     assert_eq!(n, 4);
+}
+
+#[test]
+fn cpuid_in_long_mode_reads_the_low_halves_and_writes_zero_extended_registers() {
+    let l = relift_cpu_x86::lift::lift_bytes64(&[0x0f, 0xa2], 0x1000).expect("lifts");
+    assert_eq!(l.len, 2);
+    let n = l
+        .block
+        .insts
+        .iter()
+        .filter(|i| matches!(&i.op, Op::Intrinsic(x) if x.name == "x86.cpuid"))
+        .count();
+    assert_eq!(n, 4);
+    let sets: Vec<_> = l
+        .block
+        .insts
+        .iter()
+        .filter_map(|i| match i.op {
+            Op::Set(r, _) => Some(r),
+            _ => None,
+        })
+        .collect();
+    use relift_cpu_x86::regs64::{RAX, RBX, RCX, RDX};
+    assert_eq!(sets, [RAX, RBX, RCX, RDX]);
 }
 
 #[test]
